@@ -7252,14 +7252,12 @@
         const bk = resolveDesktopBookEquiv(th);
         const curPref = getDesktopDisplayCurrencyPref();
         const fxRates = th.fx_rates || null;
-        const primaryCode = curPref === "auto" ? "USD" : curPref;
         const localAutoCode = desktopDefaultCurrency();
+        const primaryCode = curPref === "auto" ? localAutoCode : curPref;
         const primaryCostStr = fmtDesktopCurrency(s.estimated_cost_usd, primaryCode, fxRates, s);
         const roiPart = s.monthly_roi_multiple ? `${Number(s.monthly_roi_multiple).toFixed(1)}x` : "";
         let secondaryCostStr = "";
-        if (curPref === "auto" && localAutoCode !== "USD") {
-          secondaryCostStr = `≈ ${fmtDesktopCurrency(s.estimated_cost_usd, localAutoCode, fxRates, s)}${roiPart ? ` · ${roiPart}` : ""}`;
-        } else if (curPref !== "auto" && curPref !== "USD") {
+        if (primaryCode !== "USD") {
           secondaryCostStr = `≈ ${fmtDesktopCurrency(s.estimated_cost_usd, "USD", fxRates, s)}${roiPart ? ` · ${roiPart}` : ""}`;
         } else if (roiPart) {
           secondaryCostStr = roiPart;

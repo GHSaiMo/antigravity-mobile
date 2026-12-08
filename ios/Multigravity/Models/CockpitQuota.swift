@@ -904,8 +904,8 @@ public enum DisplayCurrencyFormatter {
         return byCode[upper] != nil ? upper : "auto"
     }
 
-    public static func defaultCurrencyForCurrentLanguage() -> String {
-        switch AppUILanguage.current {
+    public static func defaultCurrency(for language: AppUILanguage) -> String {
+        switch language {
         case .zhHans: return "CNY"
         case .zhHant: return "TWD"
         case .ja: return "JPY"
@@ -921,9 +921,13 @@ public enum DisplayCurrencyFormatter {
         }
     }
 
-    public static func effectivePrimaryCode(preference: String) -> String {
+    public static func defaultCurrencyForCurrentLanguage() -> String {
+        defaultCurrency(for: AppUILanguage.current)
+    }
+
+    public static func effectivePrimaryCode(preference: String, language: AppUILanguage = AppUILanguage.current) -> String {
         let norm = normalize(preference)
-        return norm == "auto" ? "USD" : norm
+        return norm == "auto" ? defaultCurrency(for: language) : norm
     }
 
     public static func rate(for code: String, fxRates: [String: Double]?, summary: TokenHistorySummary? = nil) -> Double {
@@ -969,11 +973,12 @@ public enum DisplayCurrencyFormatter {
 
     public static func summaryDisplay(
         history: TokenHistoryResponse,
-        preference: String
+        preference: String,
+        language: AppUILanguage = AppUILanguage.current
     ) -> (primaryText: String, primaryNum: Double, secondaryText: String) {
         let s = history.summary
         let fx = history.fxRates
-        let norm = normalize(preference)
+        let effectiveCode = effectivePrimaryCode(preference: preference, language: language)
         let roiPart: String = {
             if let roi = s.monthlyRoiMultiple, roi > 0, let tier = s.planTier, !tier.isEmpty {
                 return "\(tier) \(String(format: "%.1fx", roi))"
@@ -981,24 +986,7 @@ public enum DisplayCurrencyFormatter {
             return ""
         }()
 
-        if norm == "auto" {
-            let primary = format(usdAmount: s.estimatedCostUsd, code: "USD", fxRates: fx, summary: s)
-            let localCode = defaultCurrencyForCurrentLanguage()
-            if localCode != "USD" {
-                let sec = format(usdAmount: s.estimatedCostUsd, code: localCode, fxRates: fx, summary: s)
-                let sub = roiPart.isEmpty ? "≈ \(sec.text)" : "≈ \(sec.text) · \(roiPart)"
-                return (primary.text, primary.numeric, sub)
-            }
-            if let roi = s.monthlyRoiMultiple, roi > 0,
-               let tier = s.planTier, !tier.isEmpty,
-               let monthUsd = s.thisMonthCostUsd, monthUsd > 0 {
-                let monthFmt = format(usdAmount: monthUsd, code: "USD", fxRates: fx, summary: s)
-                return (primary.text, primary.numeric, String(localized: "本月 \(monthFmt.text) · \(tier) \(String(format: "%.1fx", roi))"))
-            }
-            return (primary.text, primary.numeric, roiPart.isEmpty ? String(localized: "API 估算 (USD)") : roiPart)
-        }
-
-        if norm == "USD" {
+        if effectiveCode == "USD" {
             let primary = format(usdAmount: s.estimatedCostUsd, code: "USD", fxRates: fx, summary: s)
             if let roi = s.monthlyRoiMultiple, roi > 0,
                let tier = s.planTier, !tier.isEmpty,
@@ -1009,7 +997,7 @@ public enum DisplayCurrencyFormatter {
             return (primary.text, primary.numeric, roiPart.isEmpty ? String(localized: "API 估算 (USD)") : roiPart)
         }
 
-        let primary = format(usdAmount: s.estimatedCostUsd, code: norm, fxRates: fx, summary: s)
+        let primary = format(usdAmount: s.estimatedCostUsd, code: effectiveCode, fxRates: fx, summary: s)
         let usdRef = format(usdAmount: s.estimatedCostUsd, code: "USD", fxRates: fx, summary: s)
         let sub = roiPart.isEmpty ? "≈ \(usdRef.text)" : "≈ \(usdRef.text) · \(roiPart)"
         return (primary.text, primary.numeric, sub)

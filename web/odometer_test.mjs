@@ -209,3 +209,63 @@ test("setOdometerText respects reduced motion and settles cleanly back to plain 
   assert.equal(el2.textContent, "238.91M");
   assert.equal(el2.getAttribute("aria-label"), null);
 });
+
+test("MgyCurrency auto mode uses active language currency as primary and USD as reference", () => {
+  const ctx = loadCockpitContext({ reducedMotion: true });
+  const sampleHistory = {
+    summary: {
+      estimated_cost_usd: 100,
+      estimated_cost_cny: 720,
+      plan_tier: "ULTRA",
+      monthly_roi_multiple: 8.5
+    },
+    fx_rates: { CNY: 7.2, JPY: 150, EUR: 0.9 }
+  };
+
+  // Default Simplified Chinese -> CNY primary, ≈ $USD secondary
+  ctx.window.I18n = { isZhHans: () => true };
+  assert.equal(ctx.window.MgyCurrency.getPreference(), "auto");
+  assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "CNY");
+  const zhPair = ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory);
+  assert.equal(zhPair.activeCode, "CNY");
+  assert.equal(zhPair.secondaryCode, "USD");
+  assert.equal(zhPair.primaryText, "¥720.00");
+  assert.equal(zhPair.secondaryText, "≈ $100.00 · ULTRA 8.5x");
+
+  // Japanese -> JPY primary (0 decimals), ≈ $USD secondary
+  ctx.window.I18n = { isJa: () => true };
+  assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "JPY");
+  const jaPair = ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory);
+  assert.equal(jaPair.activeCode, "JPY");
+  assert.equal(jaPair.primaryText, "¥15,000");
+  assert.equal(jaPair.secondaryText, "≈ $100.00 · ULTRA 8.5x");
+
+  // English -> USD primary
+  ctx.window.I18n = {};
+  assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "USD");
+  const enPair = ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory);
+  assert.equal(enPair.activeCode, "USD");
+  assert.equal(enPair.primaryText, "$100.00");
+  assert.equal(enPair.secondaryText, "ULTRA 8.5x");
+
+  // Explicit USD under Chinese overrides auto
+  ctx.window.I18n = { isZhHans: () => true };
+  ctx.window.MgyCurrency.setPreference("USD", { skipSync: true });
+  assert.equal(ctx.window.MgyCurrency.effectiveCode(), "USD");
+  const usdOverride = ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory);
+  assert.equal(usdOverride.activeCode, "USD");
+  assert.equal(usdOverride.primaryText, "$100.00");
+  assert.equal(usdOverride.secondaryText, "ULTRA 8.5x");
+
+  // Switch back to auto -> CNY primary again
+  ctx.window.MgyCurrency.setPreference("auto", { skipSync: true });
+  assert.equal(ctx.window.MgyCurrency.effectiveCode(), "CNY");
+  assert.equal(ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory).primaryText, "¥720.00");
+
+  // Desktop Power Tools also resolves auto -> localAutoCode as primary
+  const desktopSrc = fs.readFileSync(
+    path.join(__dirname, "..", "internal", "proxy", "desktop_power_tools.js"),
+    "utf8"
+  );
+  assert.match(desktopSrc, /const primaryCode = curPref === "auto" \? localAutoCode : curPref;/);
+});

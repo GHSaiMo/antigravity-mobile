@@ -451,6 +451,11 @@ function formatCurrencyValue(usdAmount, code, fxRates, opts = {}) {
   return { text: `${meta.symbol}${numStr}`, numeric: converted, code: meta.code };
 }
 
+function effectiveDisplayCurrencyCode(pref = selectedDisplayCurrency) {
+  const norm = normalizeDisplayCurrencyCode(pref);
+  return norm === "auto" ? defaultCurrencyForActiveLanguage() : norm;
+}
+
 function resolveDisplayCurrencyPair(history) {
   const s = history?.summary || {};
   const fxRates = history?.fx_rates || null;
@@ -459,31 +464,9 @@ function resolveDisplayCurrencyPair(history) {
     ? `${s.plan_tier} ${Number(s.monthly_roi_multiple).toFixed(1)}x`
     : "";
 
-  if (selectedDisplayCurrency === "auto") {
-    const localCode = defaultCurrencyForActiveLanguage();
-    const primary = formatCurrencyValue(usd, "USD", fxRates, { summary: s });
-    if (localCode !== "USD") {
-      const sec = formatCurrencyValue(usd, localCode, fxRates, { summary: s });
-      return {
-        primaryText: primary.text,
-        primaryNum: primary.numeric,
-        secondaryText: `≈ ${sec.text}${roiText ? ` · ${roiText}` : ""}`,
-        secondaryNum: sec.numeric,
-        activeCode: "USD",
-        secondaryCode: localCode,
-      };
-    }
-    return {
-      primaryText: primary.text,
-      primaryNum: primary.numeric,
-      secondaryText: roiText || "USD",
-      secondaryNum: Number(s.monthly_roi_multiple) || 0,
-      activeCode: "USD",
-      secondaryCode: "USD",
-    };
-  }
+  const activeCode = effectiveDisplayCurrencyCode(selectedDisplayCurrency);
 
-  if (selectedDisplayCurrency === "USD") {
+  if (activeCode === "USD") {
     const primary = formatCurrencyValue(usd, "USD", fxRates, { summary: s });
     return {
       primaryText: primary.text,
@@ -495,14 +478,14 @@ function resolveDisplayCurrencyPair(history) {
     };
   }
 
-  const primary = formatCurrencyValue(usd, selectedDisplayCurrency, fxRates, { summary: s });
+  const primary = formatCurrencyValue(usd, activeCode, fxRates, { summary: s });
   const usdSec = formatCurrencyValue(usd, "USD", fxRates, { summary: s });
   return {
     primaryText: primary.text,
     primaryNum: primary.numeric,
     secondaryText: `≈ ${usdSec.text}${roiText ? ` · ${roiText}` : ""}`,
     secondaryNum: usdSec.numeric,
-    activeCode: selectedDisplayCurrency,
+    activeCode,
     secondaryCode: "USD",
   };
 }
@@ -595,6 +578,7 @@ window.MgyCurrency = {
   getPreference: () => selectedDisplayCurrency,
   setPreference: setDisplayCurrencyPref,
   defaultForLanguage: defaultCurrencyForActiveLanguage,
+  effectiveCode: effectiveDisplayCurrencyCode,
   formatAmount: formatCurrencyValue,
   resolveSummaryPair: resolveDisplayCurrencyPair,
   closePopover: closeCurrencyPopover,
@@ -2546,7 +2530,7 @@ function renderInspector(rec, opts = {}) {
   const tr = typeof t === "function" ? t : (s) => s;
   if (dateEl) dateEl.textContent = rec.date || tr("当日明细");
   if (costEl) {
-    const activeCode = selectedDisplayCurrency === "auto" ? "USD" : selectedDisplayCurrency;
+    const activeCode = effectiveDisplayCurrencyCode(selectedDisplayCurrency);
     const fxRates = currentTokenHistory?.fx_rates || null;
     const formatted = rec.cost_usd
       ? formatCurrencyValue(rec.cost_usd, activeCode, fxRates, { fine: true, summary: currentTokenHistory?.summary })

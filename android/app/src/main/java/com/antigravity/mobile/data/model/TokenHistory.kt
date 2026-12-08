@@ -132,8 +132,10 @@ object DisplayCurrencyFormatter {
         return if (byCode.containsKey(upper)) upper else "auto"
     }
 
-    fun defaultCurrencyForCurrentLanguage(): String =
-        when (com.antigravity.mobile.ui.util.L10n.currentLang) {
+    fun defaultCurrencyForLanguage(
+        lang: com.antigravity.mobile.ui.util.L10n.AppLang = com.antigravity.mobile.ui.util.L10n.currentLang
+    ): String =
+        when (lang) {
             com.antigravity.mobile.ui.util.L10n.AppLang.ZH -> "CNY"
             com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT -> "TWD"
             com.antigravity.mobile.ui.util.L10n.AppLang.JA -> "JPY"
@@ -150,9 +152,15 @@ object DisplayCurrencyFormatter {
             com.antigravity.mobile.ui.util.L10n.AppLang.EN -> "USD"
         }
 
-    fun effectivePrimaryCode(preference: String): String {
+    fun defaultCurrencyForCurrentLanguage(): String =
+        defaultCurrencyForLanguage(com.antigravity.mobile.ui.util.L10n.currentLang)
+
+    fun effectivePrimaryCode(
+        preference: String,
+        lang: com.antigravity.mobile.ui.util.L10n.AppLang = com.antigravity.mobile.ui.util.L10n.currentLang
+    ): String {
         val norm = normalize(preference)
-        return if (norm == "auto") "USD" else norm
+        return if (norm == "auto") defaultCurrencyForLanguage(lang) else norm
     }
 
     fun rateFor(code: String, fxRates: Map<String, Double>, summary: TokenHistorySummary? = null): Double {
@@ -191,33 +199,19 @@ object DisplayCurrencyFormatter {
 
     fun summaryDisplay(
         history: TokenHistoryResponse,
-        preference: String
+        preference: String,
+        lang: com.antigravity.mobile.ui.util.L10n.AppLang = com.antigravity.mobile.ui.util.L10n.currentLang
     ): SummaryCurrencyDisplay {
         val s = history.summary
         val fx = history.fxRates
-        val norm = normalize(preference)
+        val effectiveCode = effectivePrimaryCode(preference, lang)
         val roiPart = if (s.monthlyRoiMultiple > 0.0 && s.planTier.isNotBlank()) {
             String.format(java.util.Locale.US, "%s %.1fx", s.planTier, s.monthlyRoiMultiple)
         } else {
             ""
         }
 
-        if (norm == "auto") {
-            val primary = format(s.estimatedCostUsd, "USD", fx, s)
-            val localCode = defaultCurrencyForCurrentLanguage()
-            if (localCode != "USD") {
-                val sec = format(s.estimatedCostUsd, localCode, fx, s)
-                val sub = if (roiPart.isNotEmpty()) "≈ ${sec.text} · $roiPart" else "≈ ${sec.text}"
-                return SummaryCurrencyDisplay(primary.text, primary.numeric, sub)
-            }
-            return SummaryCurrencyDisplay(
-                primary.text,
-                primary.numeric,
-                if (roiPart.isNotEmpty()) roiPart else "USD"
-            )
-        }
-
-        if (norm == "USD") {
+        if (effectiveCode == "USD") {
             val primary = format(s.estimatedCostUsd, "USD", fx, s)
             return SummaryCurrencyDisplay(
                 primary.text,
@@ -226,7 +220,7 @@ object DisplayCurrencyFormatter {
             )
         }
 
-        val primary = format(s.estimatedCostUsd, norm, fx, s)
+        val primary = format(s.estimatedCostUsd, effectiveCode, fx, s)
         val usdRef = format(s.estimatedCostUsd, "USD", fx, s)
         val sub = if (roiPart.isNotEmpty()) "≈ ${usdRef.text} · $roiPart" else "≈ ${usdRef.text}"
         return SummaryCurrencyDisplay(primary.text, primary.numeric, sub)

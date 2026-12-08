@@ -119,6 +119,7 @@ fun AccountQuotaSheet(
     val currentOnLoadTokenHistory by rememberUpdatedState(onLoadTokenHistory)
     val currentOnLazyRefresh by rememberUpdatedState(onLazyRefresh)
     val prefs = remember(context) { com.antigravity.mobile.data.service.PreferencesManager.shared(context) }
+    val displayCurrency by prefs.displayCurrencyFlow.collectAsState()
 
     LaunchedEffect(selectedTab) {
         if (selectedTab == 0) {
@@ -425,7 +426,6 @@ fun AccountQuotaSheet(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (selectedTab == 1) {
-                    val displayCurrency by prefs.displayCurrencyFlow.collectAsState()
                     TokenHistoryTabContent(
                         tokenHistory = tokenHistory,
                         isLoading = isLoadingTokenHistory,
@@ -772,7 +772,8 @@ fun AccountQuotaSheet(
                         tokenHistory = tokenHistory,
                         selectedRecord = selectedRecord,
                         chartType = selectedChartType,
-                        skin = prefs.resolvedShareCardSkin(isSystemDark)
+                        skin = prefs.resolvedShareCardSkin(isSystemDark),
+                        displayCurrency = displayCurrency
                     )
                 }
             }
