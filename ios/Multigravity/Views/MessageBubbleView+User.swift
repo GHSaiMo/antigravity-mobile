@@ -49,7 +49,7 @@ extension MessageBubbleView {
                                 file: videoFile,
                                 size: userVideoFiles.count == 1 ? 136 : 96,
                                 onPreview: { item in
-                                    previewVideoItem = item
+                                    onPreviewVideo?(item)
                                 }
                             )
                         }
@@ -185,13 +185,13 @@ extension MessageBubbleView {
                 ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     Button(action: {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        previewGallery = ImageGalleryData(items: items, initialIndex: index)
+                        onPreviewGallery?(ImageGalleryData(items: items, initialIndex: index))
                     }) {
                         thumbnailView(for: item)
                     }
                     .buttonStyle(.plain)
                     .imageContextMenu(item: item) {
-                        previewGallery = ImageGalleryData(items: items, initialIndex: index)
+                        onPreviewGallery?(ImageGalleryData(items: items, initialIndex: index))
                     }
                 }
             }
@@ -204,13 +204,13 @@ extension MessageBubbleView {
                     ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button(action: {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            previewGallery = ImageGalleryData(items: items, initialIndex: index)
+                            onPreviewGallery?(ImageGalleryData(items: items, initialIndex: index))
                         }) {
                             thumbnailView(for: item)
                         }
                         .buttonStyle(.plain)
                         .imageContextMenu(item: item) {
-                            previewGallery = ImageGalleryData(items: items, initialIndex: index)
+                            onPreviewGallery?(ImageGalleryData(items: items, initialIndex: index))
                         }
                     }
                 }
@@ -273,7 +273,7 @@ extension MessageBubbleView {
         return Button(action: {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             let effectiveItems = gallery.isEmpty ? [IdentifiableImage(image: uiImg)] : gallery
-            previewGallery = ImageGalleryData(items: effectiveItems, initialIndex: index)
+            onPreviewGallery?(ImageGalleryData(items: effectiveItems, initialIndex: index))
         }) {
             Image(uiImage: uiImg)
                 .resizable()
@@ -290,7 +290,7 @@ extension MessageBubbleView {
         .buttonStyle(.plain)
         .imageContextMenu(item: IdentifiableImage(image: uiImg)) {
             let effectiveItems = gallery.isEmpty ? [IdentifiableImage(image: uiImg)] : gallery
-            previewGallery = ImageGalleryData(items: effectiveItems, initialIndex: index)
+            onPreviewGallery?(ImageGalleryData(items: effectiveItems, initialIndex: index))
         }
     }
     
@@ -308,7 +308,7 @@ extension MessageBubbleView {
             gallery: gallery,
             index: index
         ) { effectiveItems, effectiveIndex in
-            previewGallery = ImageGalleryData(items: effectiveItems, initialIndex: effectiveIndex)
+            onPreviewGallery?(ImageGalleryData(items: effectiveItems, initialIndex: effectiveIndex))
         }
     }
 
@@ -318,7 +318,7 @@ extension MessageBubbleView {
             gallery: gallery,
             index: index
         ) { effectiveItems, effectiveIndex in
-            previewGallery = ImageGalleryData(items: effectiveItems, initialIndex: effectiveIndex)
+            onPreviewGallery?(ImageGalleryData(items: effectiveItems, initialIndex: effectiveIndex))
         }
     }
 }

@@ -11,7 +11,7 @@ import os
 ///    仅返回 HTTP 200 的节点才允许成为 verifiedPrimaryIP；返回 403/1034 的节点自动拉黑 24 小时。
 /// 3. 在首个节点通过 HTTPS 验活前（或节点全部受限时），verifiedPrimaryIP 返回 nil，让上层直接走系统原生
 ///    URLSession / DNS，杜绝冷启动误连受限边缘 IP；运行时命中 403/1034 亦可瞬时拉黑并回退系统栈。
-public final class CloudflareAnycastAccelerator: @unchecked Sendable {
+public nonisolated final class CloudflareAnycastAccelerator: @unchecked Sendable {
     public static let shared = CloudflareAnycastAccelerator()
 
     nonisolated private static let probeHost = "dispatcher.multigravity.app"

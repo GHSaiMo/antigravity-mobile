@@ -36,6 +36,8 @@ public struct ChatView: View {
     @State var showVoiceTroubleshootBubble = false
     @State var previewDraftGallery: ImageGalleryData? = nil
     @State var previewVideoItem: DraftVideoPreviewItem? = nil
+    @State var bubbleShareCardPresentation: BubbleShareCardPresentation? = nil
+    @State var bubbleTextSelectionPresentation: BubbleTextSelectionPresentation? = nil
     @State var settledMessageIds: Set<String>? = nil
     @State var showAttachmentSheet = false
     @State var showNavigatorSheet = false
@@ -978,6 +980,25 @@ public struct ChatView: View {
                 handleURLTap(url)
             })
             .environment(\.currentCascadeId, viewModel.cascadeId)
+            .sheet(item: $bubbleShareCardPresentation, onDismiss: {
+                AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
+            }) { presentation in
+                MessageShareCardSheet(
+                    message: presentation.message,
+                    context: presentation.context,
+                    extraImages: presentation.extraImages
+                )
+                .presentationDetents([.large])
+                .presentationDragIndicator(.visible)
+            }
+            .sheet(item: $bubbleTextSelectionPresentation) { presentation in
+                TextSelectionSheet(
+                    title: presentation.title,
+                    content: presentation.content
+                )
+                .presentationDetents([.medium, .large])
+                .presentationDragIndicator(.visible)
+            }
     }
 
     @ViewBuilder

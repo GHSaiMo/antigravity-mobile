@@ -1,5 +1,12 @@
 import Foundation
 
+private nonisolated struct JetboxWriteStateRequest: Encodable, Sendable {
+    nonisolated struct AppState: Encodable, Sendable {
+        let lastSelectedAgentModel: String
+    }
+    let appState: AppState
+}
+
 extension APIClient {
     internal static let sendMessageDefaultTimeout: TimeInterval = 30.0
     internal static let sendMessageMediaTimeout: TimeInterval = 90.0
@@ -51,7 +58,7 @@ extension APIClient {
         if let m = model, !m.isEmpty {
             headers["X-Antigravity-Model"] = m
         }
-        if deliveryStrategy == 2 && AppSettings.shared.managedQueueMergeEnabled {
+        if deliveryStrategy == 2, await MainActor.run(body: { AppSettings.shared.managedQueueMergeEnabled }) {
             headers["X-Mgy-Queue-Aware"] = "1"
         }
         let rpcTimeout = Self.sendMessageRPCTimeout(
@@ -243,12 +250,6 @@ extension APIClient {
     
     // Switch active model in upstream Language Server via JetboxWriteState
     public func switchModel(to modelEnum: String, cascadeId: String? = nil, baseURL: URL) async throws {
-        struct JetboxWriteStateRequest: Encodable {
-            struct AppState: Encodable {
-                let lastSelectedAgentModel: String
-            }
-            let appState: AppState
-        }
         var headers: [String: String] = [:]
         if let cid = cascadeId, !cid.isEmpty {
             headers["X-Cascade-Id"] = cid

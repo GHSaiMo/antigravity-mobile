@@ -284,28 +284,48 @@ extension ChatViewModel {
         if base.isEmpty {
             base = incoming
         } else {
-            // Find overlap between incoming and base using multi-dimensional matching:
+            // Find overlap between incoming and base in O(N+M) using prebuilt index tables:
             // 1. Exact ID match
             // 2. Non-nil effectiveStepIndex match with identical sender
             // 3. User message identical content match ONLY when neither message has a step index
+            struct StepSenderKey: Hashable {
+                let step: Int
+                let sender: ChatMessage.MessageSender
+            }
+            var incomingIndexById: [String: Int] = [:]
+            incomingIndexById.reserveCapacity(incoming.count)
+            var incomingIndexByStepSender: [StepSenderKey: Int] = [:]
+            incomingIndexByStepSender.reserveCapacity(incoming.count)
+            var incomingIndexByUnsteppedUserContent: [String: Int] = [:]
+            for (incIdx, inc) in incoming.enumerated() {
+                if incomingIndexById[inc.id] == nil {
+                    incomingIndexById[inc.id] = incIdx
+                }
+                if let step = self.extractStepIndex(from: inc) {
+                    let key = StepSenderKey(step: step, sender: inc.sender)
+                    if incomingIndexByStepSender[key] == nil {
+                        incomingIndexByStepSender[key] = incIdx
+                    }
+                } else if inc.isUser && !inc.content.isEmpty {
+                    if incomingIndexByUnsteppedUserContent[inc.content] == nil {
+                        incomingIndexByUnsteppedUserContent[inc.content] = incIdx
+                    }
+                }
+            }
+
             var firstBaseMatchIdx: Int? = nil
             var incomingMatchIdxForFirstBaseMatch: Int? = nil
             
             for (baseIdx, baseMsg) in base.enumerated() {
-                if let incIdx = incoming.firstIndex(where: { inc in
-                    if inc.id == baseMsg.id { return true }
-                    let bs = self.extractStepIndex(from: baseMsg)
-                    let is_ = self.extractStepIndex(from: inc)
-                    if let bs, let is_ {
-                        return bs == is_ && baseMsg.sender == inc.sender
-                    }
-                    if bs == nil && is_ == nil &&
-                       baseMsg.isUser && inc.isUser &&
-                       !baseMsg.content.isEmpty && baseMsg.content == inc.content {
-                        return true
-                    }
-                    return false
-                }) {
+                var bestIncIdx: Int? = incomingIndexById[baseMsg.id]
+                let bs = self.extractStepIndex(from: baseMsg)
+                if let bs, let stepMatch = incomingIndexByStepSender[StepSenderKey(step: bs, sender: baseMsg.sender)] {
+                    bestIncIdx = bestIncIdx.map { min($0, stepMatch) } ?? stepMatch
+                } else if bs == nil && baseMsg.isUser && !baseMsg.content.isEmpty,
+                          let contentMatch = incomingIndexByUnsteppedUserContent[baseMsg.content] {
+                    bestIncIdx = bestIncIdx.map { min($0, contentMatch) } ?? contentMatch
+                }
+                if let incIdx = bestIncIdx {
                     firstBaseMatchIdx = baseIdx
                     incomingMatchIdxForFirstBaseMatch = incIdx
                     break

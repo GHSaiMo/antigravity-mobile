@@ -2102,30 +2102,16 @@ public struct ConversationListView: View {
     }
 
     private var listView: some View {
-        let _ = draftsVersion
-        let activeDraftIDs: Set<String> = {
-            var set = CacheManager.shared.activeDraftKeys()
-            for item in viewModel.visibleConversations where item.isDraft {
-                set.insert(item.id)
-            }
-            return set
-        }()
-        let statusCounts = viewModel.computeStatusFilterCounts(activeDraftIDs: activeDraftIDs)
-        let isQueryEmpty = viewModel.searchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        let filtered = viewModel.filteredConversations
-        let allUnfilteredSections = (viewModel.isGroupedByWorkspace && viewModel.selectedStatusFilter != .all)
-            ? viewModel.makeWorkspaceSections(from: viewModel.workspaceFilteredConversations)
-            : []
-        let workspaceSections = viewModel.isGroupedByWorkspace
-            ? viewModel.makeWorkspaceSections(from: filtered)
-            : []
-        let headerSections = allUnfilteredSections.isEmpty ? workspaceSections : allUnfilteredSections
-        let displayRows = makeDisplayRows(sections: workspaceSections, filteredConversations: filtered, activeDraftIDs: activeDraftIDs)
-        let firstConversationId = displayRows.lazy.compactMap { row -> String? in
-            if case .conversation(let item, _, _, _, _, _) = row { return item.id }
-            return nil
-        }.first
-        let overflowExpandedFolderIDs = Set(workspaceSections.filter { !$0.isCollapsed && $0.isOverflowExpanded }.map(\.id))
+        let snapshot = viewModel.derivedListSnapshot(draftsVersion: draftsVersion)
+        let activeDraftIDs = snapshot.activeDraftIDs
+        let statusCounts = snapshot.statusCounts
+        let isQueryEmpty = snapshot.isQueryEmpty
+        let filtered = snapshot.filtered
+        let workspaceSections = snapshot.workspaceSections
+        let headerSections = snapshot.headerSections
+        let displayRows = snapshot.displayRows
+        let firstConversationId = snapshot.firstConversationId
+        let overflowExpandedFolderIDs = snapshot.overflowExpandedFolderIDs
         let showWorkbenchToolbar = viewModel.isGroupedByWorkspace
         let showStatusFilter = settings.showHomeStatusFilterBar
         let showPinnedWorkbenchChrome = isQueryEmpty && (!viewModel.conversations.isEmpty || viewModel.selectedWorkspaceFilter == .archived) && (showWorkbenchToolbar || showStatusFilter)
@@ -3125,46 +3111,7 @@ public struct ConversationListView: View {
         }
     }
     
-    private enum ConversationListRow: Identifiable {
-        case workspaceHeader(ConversationListViewModel.WorkspaceSection, isFirstSection: Bool)
-        case workspaceOverflow(ConversationListViewModel.WorkspaceSection)
-        case conversation(
-            ConversationItem,
-            hasAttachedBranches: Bool,
-            isInWorkspaceFolder: Bool,
-            overflowFolderID: String?,
-            peerIndex: Int,
-            peerCount: Int
-        )
-        case branchDrawer(
-            parentId: String,
-            branches: [ConversationItem],
-            isExpanded: Bool,
-            aggregateStatus: BranchAggregateStatus
-        )
-
-        var id: String {
-            switch self {
-            case .workspaceHeader(let section, _):
-                return "ws-header-\(section.id)"
-            case .workspaceOverflow(let section):
-                return "ws-overflow-\(section.id)"
-            case .conversation(let item, _, _, _, _, _):
-                return item.id
-            case .branchDrawer(let parentId, _, _, _):
-                return "btw-drawer-\(parentId)"
-            }
-        }
-    }
-
-    private func aggregateBranchStatus(for branches: [ConversationItem], activeDraftIDs: Set<String>) -> BranchAggregateStatus {
-        if branches.contains(where: { $0.status.needsAction }) { return .action }
-        if branches.contains(where: { $0.status.isError }) { return .error }
-        if branches.contains(where: { $0.isWorking }) { return .working }
-        if branches.contains(where: { $0.isDraft || activeDraftIDs.contains($0.id) }) { return .draft }
-        if branches.contains(where: { $0.isUnread }) { return .unread }
-        return .none
-    }
+    private typealias ConversationListRow = ConversationListViewModel.ListDisplayRow
 
     private func aggregateFolderStatus(
         for groups: [ConversationListViewModel.BranchGroup],
@@ -3193,53 +3140,6 @@ public struct ConversationListView: View {
             return (.unread, unreadCount, workingCount)
         }
         return (.none, 0, 0)
-    }
-
-    private func appendGroupRows(
-        _ groups: [ConversationListViewModel.BranchGroup],
-        allFolderGroups: [ConversationListViewModel.BranchGroup],
-        isInWorkspaceFolder: Bool,
-        overflowFolderID: String? = nil,
-        activeDraftIDs: Set<String>,
-        into rows: inout [ConversationListRow]
-    ) {
-        var peerBucketIDs: [Bool: [String]] = [true: [], false: []]
-        for g in allFolderGroups where !g.root.isDraft {
-            peerBucketIDs[g.root.isPinned, default: []].append(g.root.id)
-        }
-        var peerIndexByID: [String: (index: Int, count: Int)] = [:]
-        for (_, ids) in peerBucketIDs {
-            let cnt = ids.count
-            for (i, id) in ids.enumerated() {
-                peerIndexByID[id] = (i, cnt)
-            }
-        }
-
-        for group in groups {
-            let hasBranches = !group.branches.isEmpty
-            let meta = peerIndexByID[group.root.id] ?? (0, 0)
-            rows.append(.conversation(
-                group.root,
-                hasAttachedBranches: hasBranches,
-                isInWorkspaceFolder: isInWorkspaceFolder,
-                overflowFolderID: overflowFolderID,
-                peerIndex: meta.index,
-                peerCount: meta.count
-            ))
-            if hasBranches {
-                let agg = aggregateBranchStatus(for: group.branches, activeDraftIDs: activeDraftIDs)
-                let isExpanded = viewModel.isBranchGroupExpanded(
-                    parentId: group.root.id,
-                    hasAction: agg == .action
-                )
-                rows.append(.branchDrawer(
-                    parentId: group.root.id,
-                    branches: group.branches,
-                    isExpanded: isExpanded,
-                    aggregateStatus: agg
-                ))
-            }
-        }
     }
 
     private func handleDisplayRowMove(
@@ -3325,89 +3225,6 @@ public struct ConversationListView: View {
         case .workspaceOverflow, .branchDrawer:
             break
         }
-    }
-
-    private func makeDisplayRows(
-        sections: [ConversationListViewModel.WorkspaceSection],
-        filteredConversations: [ConversationItem],
-        activeDraftIDs: Set<String>
-    ) -> [ConversationListRow] {
-        if viewModel.isGroupedByWorkspace {
-            var rows: [ConversationListRow] = []
-            rows.reserveCapacity(sections.count * 4)
-            for (idx, section) in sections.enumerated() {
-                rows.append(.workspaceHeader(section, isFirstSection: idx == 0))
-                if !section.isCollapsed {
-                    appendGroupRows(
-                        section.visibleGroups,
-                        allFolderGroups: section.groups,
-                        isInWorkspaceFolder: true,
-                        overflowFolderID: section.isOverflowExpanded ? section.id : nil,
-                        activeDraftIDs: activeDraftIDs,
-                        into: &rows
-                    )
-                    if section.hiddenOverflowCount > 0 || section.isOverflowExpanded {
-                        if !section.isOverflowExpanded,
-                           case .conversation(let lastItem, false, let inFolder, let overflowID, let peerIdx, let peerCnt) = rows.last {
-                            rows[rows.count - 1] = .conversation(
-                                lastItem,
-                                hasAttachedBranches: true,
-                                isInWorkspaceFolder: inFolder,
-                                overflowFolderID: overflowID,
-                                peerIndex: peerIdx,
-                                peerCount: peerCnt
-                            )
-                        }
-                        rows.append(.workspaceOverflow(section))
-                    }
-                }
-            }
-            return rows
-        }
-
-        let groups = ConversationListViewModel.groupConversationsWithBranches(filteredConversations)
-        var rows: [ConversationListRow] = []
-        rows.reserveCapacity(groups.count * 2)
-        // Group peer buckets by folderID + isPinned when ungrouped
-        var byFolder: [String: [ConversationListViewModel.BranchGroup]] = [:]
-        for g in groups {
-            byFolder[g.root.manualFolderID, default: []].append(g)
-        }
-        var peerIndexByID: [String: (index: Int, count: Int)] = [:]
-        for (_, folderGroups) in byFolder {
-            for pinned in [true, false] {
-                let ids = folderGroups.filter { !$0.root.isDraft && $0.root.isPinned == pinned }.map(\.root.id)
-                for (i, id) in ids.enumerated() {
-                    peerIndexByID[id] = (i, ids.count)
-                }
-            }
-        }
-        for group in groups {
-            let hasBranches = !group.branches.isEmpty
-            let meta = peerIndexByID[group.root.id] ?? (0, 0)
-            rows.append(.conversation(
-                group.root,
-                hasAttachedBranches: hasBranches,
-                isInWorkspaceFolder: false,
-                overflowFolderID: nil,
-                peerIndex: meta.index,
-                peerCount: meta.count
-            ))
-            if hasBranches {
-                let agg = aggregateBranchStatus(for: group.branches, activeDraftIDs: activeDraftIDs)
-                let isExpanded = viewModel.isBranchGroupExpanded(
-                    parentId: group.root.id,
-                    hasAction: agg == .action
-                )
-                rows.append(.branchDrawer(
-                    parentId: group.root.id,
-                    branches: group.branches,
-                    isExpanded: isExpanded,
-                    aggregateStatus: agg
-                ))
-            }
-        }
-        return rows
     }
 
     private var compactBackgroundTasksPill: some View {
@@ -7499,14 +7316,7 @@ private struct ConversationRowConfirmationDialogModifier: ViewModifier {
     }
 }
 
-fileprivate enum BranchAggregateStatus: Equatable {
-    case action
-    case error
-    case working
-    case draft
-    case unread
-    case none
-}
+fileprivate typealias BranchAggregateStatus = ConversationListViewModel.BranchAggregateStatus
 
 @Observable
 @MainActor

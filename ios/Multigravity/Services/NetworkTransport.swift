@@ -5,7 +5,7 @@ import os
 import Security
 
 extension Notification.Name {
-    public static let deviceTokenRevoked = Notification.Name("antigravity.device_token_revoked")
+    public nonisolated static let deviceTokenRevoked = Notification.Name("antigravity.device_token_revoked")
 }
 
 public enum NetworkTransportError: Error, LocalizedError, Sendable {
@@ -19,7 +19,7 @@ public enum NetworkTransportError: Error, LocalizedError, Sendable {
     }
 }
 
-public final class NetworkTransport: Sendable {
+public nonisolated final class NetworkTransport: Sendable {
     public static let shared = NetworkTransport()
     
     private enum AnycastDispatchError: Error {
@@ -374,7 +374,32 @@ public final class NetworkTransport: Sendable {
         return false
     }
 
-    nonisolated public static func configuredGatewayHosts() -> Set<String> {
+    private struct GatewayConfigCacheState: Sendable {
+        var hosts: Set<String> = []
+        var origins: Set<String> = []
+        var loaded: Bool = false
+    }
+
+    private static let gatewayConfigCacheLock = OSAllocatedUnfairLock(initialState: GatewayConfigCacheState())
+    private static let gatewayConfigObserverToken: NSObjectProtocol = NotificationCenter.default.addObserver(
+        forName: UserDefaults.didChangeNotification,
+        object: UserDefaults.standard,
+        queue: nil
+    ) { _ in
+        NetworkTransport.invalidateConfiguredGatewayCache()
+    }
+
+    public static func invalidateConfiguredGatewayCache() {
+        gatewayConfigCacheLock.withLock { $0.loaded = false }
+    }
+
+    private static func snapshotConfiguredGatewayConfig() -> (hosts: Set<String>, origins: Set<String>) {
+        _ = gatewayConfigObserverToken
+        if let cached = gatewayConfigCacheLock.withLock({ state -> (Set<String>, Set<String>)? in
+            state.loaded ? (state.hosts, state.origins) : nil
+        }) {
+            return cached
+        }
         let keys = [
             "antigravity.server_url",
             "antigravity.primary_cloud_url",
@@ -384,43 +409,43 @@ public final class NetworkTransport: Sendable {
             "antigravity.active_server_url"
         ]
         var hosts = Set<String>()
-        let defaults = UserDefaults.standard
-        for key in keys {
-            if let raw = defaults.string(forKey: key) {
-                let h = extractHost(from: raw)
-                if !h.isEmpty {
-                    hosts.insert(h)
-                }
-            }
-        }
-        return hosts
-    }
-
-    nonisolated public static func configuredGatewayOrigins() -> Set<String> {
-        let keys = [
-            "antigravity.server_url",
-            "antigravity.primary_cloud_url",
-            "antigravity.lan_server_url",
-            "antigravity.relay_server_url",
-            "antigravity.custom_server_url",
-            "antigravity.active_server_url"
-        ]
         var origins = Set<String>()
         let defaults = UserDefaults.standard
         for key in keys {
             guard let raw = defaults.string(forKey: key)?.trimmingCharacters(in: .whitespacesAndNewlines),
-                  !raw.isEmpty,
-                  let parsed = URL(string: raw),
-                  let scheme = parsed.scheme?.lowercased(),
-                  (scheme == "http" || scheme == "https") else {
+                  !raw.isEmpty else {
                 continue
             }
-            let host = (parsed.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
-            guard !host.isEmpty else { continue }
-            let port = parsed.port ?? (scheme == "https" ? 443 : 80)
-            origins.insert("\(scheme)://\(host):\(port)")
+            let h = extractHost(from: raw)
+            if !h.isEmpty {
+                hosts.insert(h)
+            }
+            if let parsed = URL(string: raw),
+               let scheme = parsed.scheme?.lowercased(),
+               (scheme == "http" || scheme == "https") {
+                let host = (parsed.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+                if !host.isEmpty {
+                    let port = parsed.port ?? (scheme == "https" ? 443 : 80)
+                    origins.insert("\(scheme)://\(host):\(port)")
+                }
+            }
         }
-        return origins
+        let finalHosts = hosts
+        let finalOrigins = origins
+        gatewayConfigCacheLock.withLock { state in
+            state.hosts = finalHosts
+            state.origins = finalOrigins
+            state.loaded = true
+        }
+        return (finalHosts, finalOrigins)
+    }
+
+    nonisolated public static func configuredGatewayHosts() -> Set<String> {
+        snapshotConfiguredGatewayConfig().hosts
+    }
+
+    nonisolated public static func configuredGatewayOrigins() -> Set<String> {
+        snapshotConfiguredGatewayConfig().origins
     }
 
     nonisolated public static func isConfiguredGatewayOrigin(_ url: URL?) -> Bool {
@@ -550,6 +575,7 @@ public final class NetworkTransport: Sendable {
         return isLanOnlyHost(host)
     }
 
+    @concurrent
     private func sendRaw(_ req: URLRequest, preferCellular: Bool) async throws -> (Data, URLResponse, Bool) {
         if Self.requiresCleartextATSBypass(req.url) {
             let (data, response) = try await sendCleartextHTTP(req)
@@ -703,6 +729,7 @@ public final class NetworkTransport: Sendable {
         return snippet.contains("invalid_inner_request")
     }
 
+    @concurrent
     private func sendOverE2EEOnce(
         _ req: URLRequest,
         preferCellular: Bool,
@@ -800,6 +827,7 @@ public final class NetworkTransport: Sendable {
     /// Sends an E2EE request with transparent recovery for relay-layer failures (`503 gateway_offline`,
     /// `502 gateway_unreachable`, `429 tunnel_busy`, or transient pre-response transport drops) so
     /// recoverable glitches heal silently without popping spurious errors in the UI.
+    @concurrent
     private func sendOverE2EE(_ req: URLRequest, preferCellular: Bool, reqEpoch: UInt64) async throws -> (Data, URLResponse) {
         guard let originalURL = req.url else {
             throw URLError(.badURL)
@@ -893,6 +921,7 @@ public final class NetworkTransport: Sendable {
     /// Streams an E2EE-encrypted file upload (`POST /api/v1/e2ee/rpc`) through a dedicated streaming
     /// uploader with long resource timeouts, real chunk-level progress (0...0.95), automatic `req-bin2`
     /// fallback for older gateways, and transparent retry/failover on transient drops or relay 502/503/429.
+    @concurrent
     public func uploadOverE2EE(
         request: URLRequest,
         fileURL: URL,
@@ -910,6 +939,7 @@ public final class NetworkTransport: Sendable {
         )
     }
 
+    @concurrent
     private func uploadOverE2EEInternal(
         request: URLRequest,
         fileURL: URL,
@@ -1110,6 +1140,7 @@ public final class NetworkTransport: Sendable {
     /// Sends a request using URLSession, except cleartext HTTP to Tailscale private tunnel nodes
     /// which App Transport Security blocks. Cleartext HTTP to public internet hosts is rejected.
     /// Requests targeting E2EE relay hosts are transparently wrapped inside AES-256-GCM envelopes.
+    @concurrent
     public func send(request: URLRequest, preferCellular: Bool = false) async throws -> (Data, URLResponse) {
         let reqEpoch = GatewayRuntimeState.shared.epoch
         var req = request
@@ -1220,6 +1251,7 @@ public final class NetworkTransport: Sendable {
     /// Sends a side-effect-free request using an explicit `GatewayRequestContext` (for background multi-gateway
     /// summary probes, cross-gateway push token sync, and lock-screen quick approvals).
     /// Never reads or mutates global active gateway credentials, active URLs, or 401 revocation broadcasts.
+    @concurrent
     public func send(
         request: URLRequest,
         context: GatewayRequestContext,
@@ -1337,6 +1369,7 @@ public final class NetworkTransport: Sendable {
     /// Downloads a file to a temporary URL, transparently handling E2EE relay encryption
     /// (`POST /api/v1/e2ee/rpc`) with `HTTP 426 e2ee_required` auto-recovery, Tailscale
     /// cleartext ATS bypass, streaming progress updates, and Swift Task cancellation.
+    @concurrent
     public func download(
         request: URLRequest,
         allowE2EE: Bool? = nil,
@@ -1393,6 +1426,7 @@ public final class NetworkTransport: Sendable {
         return (tempURL, decorated)
     }
 
+    @concurrent
     private func downloadOverE2EEOnce(
         _ req: URLRequest,
         reqEpoch: UInt64,
@@ -1443,6 +1477,7 @@ public final class NetworkTransport: Sendable {
         return (plainTempURL, decorated, 200)
     }
 
+    @concurrent
     private func downloadOverE2EE(
         _ req: URLRequest,
         reqEpoch: UInt64,
@@ -1570,6 +1605,7 @@ public final class NetworkTransport: Sendable {
 
     /// Fetches data with `URLCache.shared` support while routing Tailscale cleartext HTTP and
     /// Cloudflare Anycast HTTPS through `NetworkTransport` so image/media loaders never fail ATS.
+    @concurrent
     public func fetchCachedData(for request: URLRequest) async throws -> (Data, URLResponse) {
         if request.cachePolicy == .returnCacheDataElseLoad || request.cachePolicy == .returnCacheDataDontLoad {
             if let cached = URLCache.shared.cachedResponse(for: request) {
@@ -1741,6 +1777,7 @@ public final class NetworkTransport: Sendable {
 
     /// Streams a file upload over cleartext HTTP via `NWConnection` (for Tailscale ATS bypass),
     /// reporting chunk-level upload progress (0...0.95) without buffering the entire file in memory.
+    @concurrent
     public func uploadCleartextHTTP(
         request: URLRequest,
         fileURL: URL,
@@ -1781,6 +1818,7 @@ public final class NetworkTransport: Sendable {
 
     /// Streams a file upload over HTTPS via Cloudflare Anycast acceleration (`NWConnection` + TLS + SNI),
     /// reporting 32 KB chunk-level upload progress (0...0.95) without URLSession's 1–2 MB chunk buffering.
+    @concurrent
     public func uploadCloudflareAcceleratedHTTPS(
         request: URLRequest,
         fileURL: URL,
@@ -1834,6 +1872,7 @@ public final class NetworkTransport: Sendable {
         return (data, decorateResponse(response, url: req.url, authenticatedRequest: Self.hasAuthCredentials(req), requestEpoch: reqEpoch))
     }
 
+    @concurrent
     private static func streamFileUpload(
         connection: NWConnection,
         request: URLRequest,
@@ -1879,6 +1918,7 @@ public final class NetworkTransport: Sendable {
     /// Streams a file download over cleartext HTTP via `NWConnection` (for Tailscale ATS bypass),
     /// writing incoming chunks directly to a temporary file on disk and reporting throttled progress
     /// without buffering large files in memory.
+    @concurrent
     public func downloadCleartextHTTP(
         request: URLRequest,
         reqEpoch: UInt64? = nil,

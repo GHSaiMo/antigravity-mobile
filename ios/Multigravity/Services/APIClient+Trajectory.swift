@@ -1,12 +1,12 @@
 import Foundation
 import os
 
-private struct CachedMessagesETagEntry: Sendable {
+private nonisolated struct CachedMessagesETagEntry: Sendable {
     let etag: String
     let result: FetchMessagesResult
 }
 
-private let cascadeMessagesETagCache = OSAllocatedUnfairLock(initialState: [String: CachedMessagesETagEntry]())
+private nonisolated let cascadeMessagesETagCache = OSAllocatedUnfairLock(initialState: [String: CachedMessagesETagEntry]())
 
 extension APIClient {
     public func invalidateMessagesETagCache(for cascadeId: String) {
@@ -17,7 +17,7 @@ extension APIClient {
         }
     }
 
-    internal func decodeFetchMessagesResult(from data: Data, baseURL: URL, cascadeId: String? = nil) throws -> FetchMessagesResult {
+    internal nonisolated func decodeFetchMessagesResult(from data: Data, baseURL: URL, cascadeId: String? = nil) throws -> FetchMessagesResult {
         let decoded = try JSONDecoder().decode(PaginatedMessagesResponse.self, from: data)
         let chatMessages = (decoded.messages ?? []).map { item -> ChatMessage in
             let sender = ChatMessage.MessageSender.resolve(
@@ -143,6 +143,7 @@ extension APIClient {
     }
 
     // Fast lightweight paginated / incremental messages endpoint served by Go gateway
+    @concurrent
     public func fetchMessages(
         cascadeId: String,
         limit: Int = 10,

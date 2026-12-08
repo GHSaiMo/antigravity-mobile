@@ -17,7 +17,13 @@ extension APIClient {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        if let token = KeychainHelper.shared.read(key: .deviceToken) ?? AppSettings.shared.deviceToken, !token.isEmpty {
+        let fallbackDeviceToken: String?
+        if let keychainToken = KeychainHelper.shared.read(key: .deviceToken) {
+            fallbackDeviceToken = keychainToken
+        } else {
+            fallbackDeviceToken = await MainActor.run { AppSettings.shared.deviceToken }
+        }
+        if let token = fallbackDeviceToken, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
             request.setValue(token, forHTTPHeaderField: "x-device-token")
         }
@@ -51,7 +57,9 @@ extension APIClient {
             
             var decoded = try JSONDecoder().decode(GatewayStatusResponse.self, from: data)
             if let plat = decoded.platform ?? decoded.os {
-                AppSettings.shared.gatewayPlatform = plat
+                await MainActor.run {
+                    AppSettings.shared.gatewayPlatform = plat
+                }
             }
             let ifaceHeader = (httpResp.allHeaderFields["X-Antigravity-Interface"] as? String) ??
                               (httpResp.allHeaderFields["x-antigravity-interface"] as? String)
@@ -62,7 +70,9 @@ extension APIClient {
                 isCellular = NetworkTransport.shared.isCellular && !NetworkTransport.shared.isWifi
             }
             decoded.usedInterface = isCellular ? "cellular" : "wifi"
-            decoded.connectionDescription = AppSettings.describeEndpoint(url: baseURL, isCellular: isCellular)
+            decoded.connectionDescription = await MainActor.run {
+                AppSettings.describeEndpoint(url: baseURL, isCellular: isCellular)
+            }
             return decoded
         } catch {
             let desc = error.localizedDescription

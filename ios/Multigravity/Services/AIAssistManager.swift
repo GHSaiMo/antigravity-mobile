@@ -317,7 +317,7 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
 /// - English (`en*`): Smart Translation module is hidden.
 /// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`) & Thai (`th`): native localized menu.
 /// - All other non-English languages (e.g. `it`, `nl`): English menu dynamically naming the user's language.
-public struct DeviceTitleTargetLanguage: Equatable, Sendable {
+public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case english
         case simplifiedChinese

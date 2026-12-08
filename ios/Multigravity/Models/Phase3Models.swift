@@ -1,6 +1,6 @@
 import Foundation
 
-public enum JSONValue: Codable, Hashable, Sendable {
+public nonisolated enum JSONValue: Codable, Hashable, Sendable {
     case string(String)
     case int(Int)
     case double(Double)
@@ -251,7 +251,7 @@ public struct ToolDetailItem: Codable, Hashable, Sendable {
     }
 }
 
-public struct ContextMentionItem: Codable, Hashable, Sendable, Identifiable {
+public nonisolated struct ContextMentionItem: Codable, Hashable, Sendable, Identifiable {
     public let id: String
     public let type: String // "file" | "directory" | "conversation"
     public let label: String

@@ -190,22 +190,22 @@ private struct DiagnosticSessionState: Codable {
 /// - Background auto-upload of pending crash reports to the user's own `mgy` gateway
 /// - Structured `.md` diagnostic report export + Files app (`Documents/Diagnostics/latest-diagnostic.md`) fallback
 public final class DiagnosticLogStore: @unchecked Sendable {
-    public static let shared = DiagnosticLogStore()
+    public nonisolated static let shared = DiagnosticLogStore()
 
-    private let maxRingEntries = 250
-    private let maxSessionFileBytes = 96 * 1024
+    private nonisolated let maxRingEntries = 250
+    private nonisolated let maxSessionFileBytes = 96 * 1024
     private let maxStoredReports = 10
     private let maxPendingUploads = 10
     private let maxSingleCrashBytes = 16 * 1024
     private let legacyCrashFileName = "mgy_last_crashes.txt"
     private let crashSeparator = "\n--- CRASH ENTRY ---\n"
 
-    private let lock = NSLock()
-    private let ioQueue = DispatchQueue(label: "com.multigravity.diagnostics.io", qos: .utility)
+    private nonisolated let lock = NSLock()
+    private nonisolated let ioQueue = DispatchQueue(label: "com.multigravity.diagnostics.io", qos: .utility)
 
-    private var ring: [String] = []
-    private var pendingDiskLines: [String] = []
-    private var diskFlushScheduled = false
+    private nonisolated(unsafe) var ring: [String] = []
+    private nonisolated(unsafe) var pendingDiskLines: [String] = []
+    private nonisolated(unsafe) var diskFlushScheduled = false
     private var previousSessionTail: [String] = []
     private var savedReports: [ClientDiagnosticReportPayload] = []
     private var pendingUploadReports: [ClientDiagnosticReportPayload] = []
@@ -227,7 +227,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
     private let watchdogHangThresholdSec: Double = 3.5
     private let watchdogCooldownSec: Double = 30.0
 
-    private static let timeFormatter: DateFormatter = {
+    private nonisolated static let timeFormatter: DateFormatter = {
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "HH:mm:ss.SSS"
@@ -247,31 +247,31 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         return f
     }()
 
-    private static let pairURIRegex = try? NSRegularExpression(
+    private nonisolated static let pairURIRegex = try? NSRegularExpression(
         pattern: "(?i)\\b(?:agy|multigravity)://pair\\?[^\\s\"']+"
     )
-    private static let authHeaderRegex = try? NSRegularExpression(
+    private nonisolated static let authHeaderRegex = try? NSRegularExpression(
         pattern: "(?i)(authorization\\s*[:=]\\s*(?:bearer|basic)\\s+|bearer\\s+)([A-Za-z0-9._\\-+/=]{8,})"
     )
-    private static let cookieHeaderRegex = try? NSRegularExpression(
+    private nonisolated static let cookieHeaderRegex = try? NSRegularExpression(
         pattern: "(?i)([\"']?\\b(?:set-cookie|cookie)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\r\\n\"'\\}]+)"
     )
-    private static let urlUserinfoRegex = try? NSRegularExpression(
+    private nonisolated static let urlUserinfoRegex = try? NSRegularExpression(
         pattern: "(?i)([a-z][a-z0-9+.\\-]*://)([^\\s/@:]+:[^\\s/@]+)@"
     )
-    private static let querySecretRegex = try? NSRegularExpression(
+    private nonisolated static let querySecretRegex = try? NSRegularExpression(
         pattern: "(?i)([?&](?:token|auth_token|access_token|refresh_token|device_token|relay_token|session_token|code|pk|secret|key|api_key|apikey|auth|csrf|sig|signature|x-amz-signature|x-amz-credential|x-amz-security-token)=)([^&\\s\"']+)"
     )
-    private static let sensitiveKVRegex = try? NSRegularExpression(
+    private nonisolated static let sensitiveKVRegex = try? NSRegularExpression(
         pattern: "(?i)([\"']?\\b(?:[a-z0-9_\\-]*_(?:token|secret|key)|token|csrf|secret|password|passwd|apikey|jwt|sig|signature|x-auth-token|x-admin-token|x-codeium-csrf-token|x-amz-signature|pk|pair_code|pairing_code)\\b[\"']?\\s*[:=]\\s*[\"']?)([^\\s\"&,;'\\]\\}]+)"
     )
-    private static let cliTokenFlagRegex = try? NSRegularExpression(
+    private nonisolated static let cliTokenFlagRegex = try? NSRegularExpression(
         pattern: "(?i)(--[a-z0-9_\\-]*(?:token|secret|key|password|passwd|auth|csrf)[a-z0-9_\\-]*(?:\\s*=\\s*|\\s+)[\"']?)([^\\s\"'&;]+)"
     )
-    private static let standaloneTokenRegex = try? NSRegularExpression(
+    private nonisolated static let standaloneTokenRegex = try? NSRegularExpression(
         pattern: "(?<![A-Za-z0-9_])(?:mgyr1\\.[A-Za-z0-9._\\-+/=]{8,}|tok_[A-Za-z0-9._\\-]{8,}|ya29\\.[A-Za-z0-9._\\-]{8,}|1//[A-Za-z0-9._\\-]{12,}|eyJ[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,}\\.[A-Za-z0-9_\\-]{6,}|(?:sk|rk|pk)-[A-Za-z0-9_\\-]{16,}|(?:sk|rk|pk)_[A-Za-z0-9_\\-]{16,}|AIza[0-9A-Za-z_\\-]{20,}|gh[pousr]_[A-Za-z0-9]{16,})"
     )
-    private static let emailMaskRegex = try? NSRegularExpression(
+    private nonisolated static let emailMaskRegex = try? NSRegularExpression(
         pattern: "(?<![A-Za-z0-9._%+\\-/])([A-Za-z0-9])[A-Za-z0-9._%+\\-]*(@(?!2x\\.|3x\\.)[A-Za-z0-9.\\-]+\\.[A-Za-z]{2,})\\b"
     )
 
@@ -279,7 +279,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
 
     // MARK: - Directory & File Locations
 
-    private func diagnosticsStorageDir() -> URL? {
+    private nonisolated func diagnosticsStorageDir() -> URL? {
         guard let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask).first else {
             return nil
         }
@@ -297,7 +297,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         return dir
     }
 
-    private func currentSessionLogURL() -> URL? {
+    private nonisolated func currentSessionLogURL() -> URL? {
         diagnosticsStorageDir()?.appendingPathComponent("session_current.log")
     }
 
@@ -775,7 +775,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         }
     }
 
-    public func record(tag: String, message: String, level: String = "INFO") {
+    public nonisolated func record(tag: String, message: String, level: String = "INFO") {
         let safeMsg = Self.sanitize(message)
             .replacingOccurrences(of: "\n", with: " ")
             .prefix(400)
@@ -802,7 +802,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         }
     }
 
-    public func recordError(tag: String, message: String, error: Error? = nil) {
+    public nonisolated func recordError(tag: String, message: String, error: Error? = nil) {
         if let error {
             let detail = Self.describeError(error)
             record(tag: tag, message: "\(message) | \(detail)", level: "ERROR")
@@ -811,7 +811,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         }
     }
 
-    public static func describeError(_ error: Error) -> String {
+    public nonisolated static func describeError(_ error: Error) -> String {
         if let urlErr = error as? URLError {
             return "URLError(\(urlErr.code.rawValue)): \(urlErr.localizedDescription)"
         }
@@ -839,7 +839,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         return Array(previousSessionTail.suffix(limit))
     }
 
-    private func flushPendingDiskLinesSync() {
+    private nonisolated func flushPendingDiskLinesSync() {
         lock.lock()
         let batch = pendingDiskLines
         pendingDiskLines.removeAll(keepingCapacity: true)
@@ -981,25 +981,32 @@ public final class DiagnosticLogStore: @unchecked Sendable {
 
     // MARK: - Gateway Sync (Upload Pending Crash Reports + Fetch Gateway Logs)
 
+    private nonisolated func withLock<T>(_ body: () -> T) -> T {
+        lock.lock()
+        defer { lock.unlock() }
+        return body()
+    }
+
     @MainActor
     public func flushPendingReportsToGatewayIfNeeded() async {
         let settings = AppSettings.shared
         guard settings.isPaired, !settings.isDemoMode, let baseURL = settings.serverURL else {
             return
         }
-        lock.lock()
-        if isFlushingUploads || pendingUploadReports.isEmpty {
-            lock.unlock()
+        guard let batch: [ClientDiagnosticReportPayload] = withLock({
+            if isFlushingUploads || pendingUploadReports.isEmpty {
+                return nil
+            }
+            isFlushingUploads = true
+            return Array(pendingUploadReports.prefix(5))
+        }) else {
             return
         }
-        isFlushingUploads = true
-        let batch = Array(pendingUploadReports.prefix(5))
-        lock.unlock()
 
         defer {
-            lock.lock()
-            isFlushingUploads = false
-            lock.unlock()
+            withLock {
+                isFlushingUploads = false
+            }
         }
 
         let endpoint = baseURL.appendingPathComponent("gateway/diagnostics/client-reports")
@@ -1018,10 +1025,10 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                 return
             }
             let sentIds = Set(batch.map { $0.id })
-            lock.lock()
-            pendingUploadReports.removeAll { sentIds.contains($0.id) }
-            let remaining = pendingUploadReports
-            lock.unlock()
+            let remaining: [ClientDiagnosticReportPayload] = withLock {
+                pendingUploadReports.removeAll { sentIds.contains($0.id) }
+                return pendingUploadReports
+            }
             if let url = pendingUploadsFileURL(),
                let data = try? JSONEncoder().encode(remaining) {
                 try? data.write(to: url, options: .atomic)
@@ -1411,7 +1418,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
 
     // MARK: - Sanitization & Device Info
 
-    public static func sanitize(_ raw: String) -> String {
+    public nonisolated static func sanitize(_ raw: String) -> String {
         var s = raw
         if let rx = pairURIRegex {
             s = rx.stringByReplacingMatches(in: s, range: NSRange(s.startIndex..., in: s), withTemplate: "<redacted-pair-uri>")

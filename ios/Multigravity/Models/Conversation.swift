@@ -1,6 +1,6 @@
 import Foundation
 
-public struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
+public nonisolated struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
     public let trajectorySummaries: [String: TrajectorySummary]?
     public let archivedCount: Int?
 
@@ -60,7 +60,7 @@ public struct GetAllCascadeTrajectoriesResponse: Codable, Sendable {
     }
 }
 
-public struct ArchivedConversationsPageResponse: Codable, Sendable {
+public nonisolated struct ArchivedConversationsPageResponse: Codable, Sendable {
     public let trajectorySummaries: [String: TrajectorySummary]?
     public let orderedIds: [String]?
     public let total: Int
@@ -112,7 +112,7 @@ public struct ArchivedConversationsPageResponse: Codable, Sendable {
     }
 }
 
-public struct TrajectorySummary: Codable, Sendable {
+public nonisolated struct TrajectorySummary: Codable, Sendable {
     public let summary: String?
     public let stepCount: Int?
     public let createdTime: String?
@@ -188,11 +188,11 @@ public struct TrajectorySummary: Codable, Sendable {
     }
 }
 
-public struct WorkspaceItem: Codable, Sendable {
+public nonisolated struct WorkspaceItem: Codable, Sendable {
     public let workspaceFolderAbsoluteUri: String?
 }
 
-public struct Annotations: Codable, Sendable {
+public nonisolated struct Annotations: Codable, Sendable {
     public let title: String?
     public let lastUserViewTime: String?
     public let markedAsUnread: Bool?
@@ -202,7 +202,7 @@ public struct Annotations: Codable, Sendable {
     public let muted: Bool?
 }
 
-public struct TrajectoryMetadata: Codable, Sendable {
+public nonisolated struct TrajectoryMetadata: Codable, Sendable {
     public let workspaceUris: [String]?
     public let projectId: String?
     public let createdAt: String?
@@ -500,7 +500,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         }
     }
     
-    public func withTitle(_ newTitle: String) -> ConversationItem {
+    public nonisolated func withTitle(_ newTitle: String) -> ConversationItem {
         ConversationItem(
             id: self.id,
             title: newTitle,
@@ -1052,7 +1052,7 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
         self.forkStepIndex = summary.forkStepIndex
     }
     
-    public init(
+    public nonisolated init(
         id: String,
         title: String,
         status: ConversationStatus = .idle,

@@ -1,7 +1,7 @@
 import Foundation
 
 /// Actionable, user-friendly diagnostic model translated from raw HTTP / gateway / upstream errors.
-public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
+public nonisolated struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
     public enum Category: String, Sendable, Equatable {
         case gatewayOffline = "gateway_offline"
         case upstreamNotConnected = "upstream_not_connected"
@@ -90,7 +90,7 @@ public struct FriendlyErrorGuide: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct DiagnosticHopResult: Identifiable, Sendable, Equatable {
+public nonisolated struct DiagnosticHopResult: Identifiable, Sendable, Equatable {
     public enum Status: Sendable, Equatable {
         case pending
         case running
@@ -114,7 +114,7 @@ public struct DiagnosticHopResult: Identifiable, Sendable, Equatable {
     }
 }
 
-public struct StructuredErrorContext: Sendable {
+public nonisolated struct StructuredErrorContext: Sendable {
     public let statusCode: Int?
     public let mgyError: String?
     public let upstreamReason: String?
@@ -142,7 +142,7 @@ public struct StructuredErrorContext: Sendable {
     }
 }
 
-public enum ErrorDiagnostics {
+public nonisolated enum ErrorDiagnostics {
     /// Structured error codes returned by `/api/v1/cockpit/switch` whose gateway-localized
     /// error strings already carry actionable user guidance and must not be overwritten.
     public static let cockpitSwitchErrorCodes: Set<String> = [

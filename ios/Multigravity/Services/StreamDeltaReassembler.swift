@@ -1,25 +1,29 @@
 import Foundation
 
-/// Rebuilds complete message windows from the gateway's `delta=1` stream frames.
+/// Rebuilds complete message windows from the gateway's `delta=1` and `delta=2` stream frames.
 ///
 /// A delta frame carries only new/changed messages plus `messageIds`, the full ordered ID list of
-/// the current window. The baseline is whatever this connection last received, so call `reset()` on
-/// every (re)connect: the server always opens with a complete `init` frame. The baseline starts
-/// empty because the server's per-connection baseline does too (its placeholder `init` for an
-/// unreadable trajectory carries no messages and is followed by a delta against that empty baseline).
-struct StreamDeltaReassembler<Item> {
-    enum Outcome {
+/// the current window. Under `delta=2`, changed items may carry append-only suffixes (`textAppend` +
+/// `textBaseLen` / `thinkingAppend` + `thinkingBaseLen`) resolved via `merge`; any UTF-16 base length
+/// mismatch returns `.resync` so the client drops and reconnects cleanly.
+nonisolated struct StreamDeltaReassembler<Item: Sendable>: Sendable {
+    enum Outcome: Sendable {
         /// Use these messages for the payload (nil leaves the payload's messages untouched).
         case messages([Item]?)
         /// The delta does not line up with the baseline; drop the connection and reconnect.
         case resync
     }
 
-    private let idOf: (Item) -> String
+    private let idOf: @Sendable (Item) -> String
+    private let merge: (@Sendable (Item?, Item) -> Item?)?
     private var baseline: [Item] = []
 
-    init(idOf: @escaping (Item) -> String) {
+    init(
+        idOf: @escaping @Sendable (Item) -> String,
+        merge: (@Sendable (Item?, Item) -> Item?)? = nil
+    ) {
         self.idOf = idOf
+        self.merge = merge
     }
 
     mutating func reset() {
@@ -44,7 +48,17 @@ struct StreamDeltaReassembler<Item> {
         var byId: [String: Item] = [:]
         byId.reserveCapacity(baseline.count + (messages?.count ?? 0))
         for item in baseline { byId[idOf(item)] = item }
-        for item in messages ?? [] { byId[idOf(item)] = item }
+        for incoming in messages ?? [] {
+            let itemId = idOf(incoming)
+            if let merge {
+                guard let resolved = merge(byId[itemId], incoming) else {
+                    return .resync
+                }
+                byId[itemId] = resolved
+            } else {
+                byId[itemId] = incoming
+            }
+        }
 
         var rebuilt: [Item] = []
         rebuilt.reserveCapacity(ids.count)

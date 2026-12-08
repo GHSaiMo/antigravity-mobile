@@ -2,7 +2,7 @@ import Foundation
 
 // MARK: - MCP Server Models
 
-public struct McpServerSpec: Codable, Sendable, Hashable {
+public nonisolated struct McpServerSpec: Codable, Sendable, Hashable {
     public let serverName: String
     public let command: String?
     public let args: [String]?
@@ -81,7 +81,7 @@ public struct McpServerSpec: Codable, Sendable, Hashable {
     }
 }
 
-public struct McpServerInfoDetail: Codable, Sendable, Hashable {
+public nonisolated struct McpServerInfoDetail: Codable, Sendable, Hashable {
     public let name: String?
     public let version: String?
 
@@ -91,7 +91,7 @@ public struct McpServerInfoDetail: Codable, Sendable, Hashable {
     }
 }
 
-public struct McpToolParamInfo: Sendable, Hashable {
+public nonisolated struct McpToolParamInfo: Sendable, Hashable {
     public let name: String
     public let type: String
     public let description: String
@@ -99,7 +99,7 @@ public struct McpToolParamInfo: Sendable, Hashable {
     public let defaultValue: String?
 }
 
-public struct McpToolDefinition: Codable, Sendable, Identifiable, Hashable {
+public nonisolated struct McpToolDefinition: Codable, Sendable, Identifiable, Hashable {
     public var id: String { "\(serverName ?? "")_\(name)" }
     public let name: String
     public let description: String?
@@ -142,8 +142,8 @@ public struct McpToolDefinition: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
-public struct McpServerState: Codable, Sendable, Identifiable, Hashable {
-    public enum HealthKind: Sendable, Hashable {
+public nonisolated struct McpServerState: Codable, Sendable, Identifiable, Hashable {
+    public nonisolated enum HealthKind: Sendable, Hashable {
         case ready
         case pending
         case needsAuth
@@ -278,7 +278,7 @@ public struct McpServerState: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
-public struct GetMcpServerStatesResponse: Codable, Sendable {
+public nonisolated struct GetMcpServerStatesResponse: Codable, Sendable {
     public let states: [McpServerState]?
 
     public init(states: [McpServerState]? = nil) {
@@ -288,7 +288,7 @@ public struct GetMcpServerStatesResponse: Codable, Sendable {
 
 // MARK: - Skills Models
 
-public struct SkillInfo: Codable, Sendable, Identifiable, Hashable {
+public nonisolated struct SkillInfo: Codable, Sendable, Identifiable, Hashable {
     public var id: String { name }
     public let name: String
     public let description: String?
@@ -313,7 +313,7 @@ public struct SkillInfo: Codable, Sendable, Identifiable, Hashable {
     }
 }
 
-public struct GetAllSkillsResponse: Codable, Sendable {
+public nonisolated struct GetAllSkillsResponse: Codable, Sendable {
     public let skills: [SkillInfo]?
 
     public init(skills: [SkillInfo]? = nil) {

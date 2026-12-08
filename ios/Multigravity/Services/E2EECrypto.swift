@@ -25,7 +25,7 @@ public enum E2EEError: Error, LocalizedError, Sendable {
 
 /// Zero-knowledge end-to-end encryption (mgy-e2ee-v1) matching Go `internal/e2ee`:
 /// ECDH P-256 (65B uncompressed SEC1) + single-block RFC 5869 HKDF-SHA256 + AES-256-GCM.
-public final class E2EECrypto: Sendable {
+public nonisolated final class E2EECrypto: Sendable {
     public static let shared = E2EECrypto()
 
     public static let deviceHeader = "X-Mgy-E2EE-Device"
@@ -634,6 +634,7 @@ public final class E2EECrypto: Sendable {
 
     /// Silently negotiates an E2EE device key for previously paired devices upgrading to v1.2.5+
     /// over LAN or legacy Cloudflare Tunnel, without requiring a QR re-scan.
+    @concurrent
     public func silentUpgradeIfNeeded(reachableBaseURL: String, expectedEpoch: UInt64? = nil) async {
         let reqEpoch = expectedEpoch ?? GatewayRuntimeState.shared.epoch
         guard !isReady, GatewayRuntimeState.shared.epoch == reqEpoch else { return }

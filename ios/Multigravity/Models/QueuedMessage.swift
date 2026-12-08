@@ -2,7 +2,7 @@ import Foundation
 import UIKit
 
 /// Represents a user follow-up message queued during an active Agent execution.
-public struct QueuedMessageItem: Identifiable, Sendable, Codable, Hashable {
+public nonisolated struct QueuedMessageItem: Identifiable, Sendable, Codable, Hashable {
     public let id: String
     public let text: String
     public let createdAt: String?

@@ -1,6 +1,6 @@
 import Foundation
 
-public enum APIError: LocalizedError, Sendable {
+public nonisolated enum APIError: LocalizedError, Sendable {
     case invalidURL
     case upstreamNotConnected(reason: String?, canLaunch: Bool = false, launchTarget: String? = nil)
     case serverError(statusCode: Int, message: String)
@@ -123,15 +123,15 @@ public enum APIError: LocalizedError, Sendable {
     }
 }
 
-public struct EmptyResponse: Codable, Sendable {
+public nonisolated struct EmptyResponse: Codable, Sendable {
     public init() {}
 }
 
-public struct EmptyRequest: Codable, Sendable {
+public nonisolated struct EmptyRequest: Codable, Sendable {
     public init() {}
 }
 
-public struct FileContentResponse: Codable, Sendable {
+public nonisolated struct FileContentResponse: Codable, Sendable {
     public let uri: String
     public let filename: String
     public let content: String
@@ -181,7 +181,7 @@ public struct FileContentResponse: Codable, Sendable {
     }
 }
 
-public struct GatewayStatusResponse: Codable, Sendable {
+public nonisolated struct GatewayStatusResponse: Codable, Sendable {
     public let status: String
     public let os: String?
     public let platform: String?
@@ -208,13 +208,13 @@ public struct GatewayStatusResponse: Codable, Sendable {
         case unifiedCursor = "unified_cursor"
     }
     
-    public struct UpstreamInfo: Codable, Sendable {
+    public nonisolated struct UpstreamInfo: Codable, Sendable {
         public let pid: Int?
         public let port: Int?
         public let is_healthy: Bool?
     }
     
-    public struct UnifiedCursorInfo: Codable, Sendable {
+    public nonisolated struct UnifiedCursorInfo: Codable, Sendable {
         public let cascadeId: String
         public let title: String?
         public let source: String
@@ -233,7 +233,7 @@ public struct GatewayStatusResponse: Codable, Sendable {
     }
 }
 
-public struct UpstreamLaunchResponse: Codable, Sendable {
+public nonisolated struct UpstreamLaunchResponse: Codable, Sendable {
     public let ok: Bool
     public let status: String?
     public let target: String?
@@ -253,7 +253,7 @@ public struct UpstreamLaunchResponse: Codable, Sendable {
     }
 }
 
-public struct PaginatedMessagesResponse: Codable, Sendable {
+public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
     public let cascadeId: String
     public let title: String?
     public let status: String
@@ -301,7 +301,7 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
     public let sideQuestions: [SideQuestionCardItem]?
     public let isScheduledTask: Bool?
     
-    public struct GatewayMessageItem: Codable, Sendable {
+    public nonisolated struct GatewayMessageItem: Codable, Sendable {
         public let id: String
         public let type: String
         public let text: String
@@ -340,10 +340,214 @@ public struct PaginatedMessagesResponse: Codable, Sendable {
         public let errorKind: String?
         public let isOverflow: Bool?
         public let isScheduledTask: Bool?
+        /// delta=2 append-only streaming fields (UTF-16 code unit base length + appended suffix).
+        public let textAppend: String?
+        public let textBaseLen: Int?
+        public let thinkingAppend: String?
+        public let thinkingBaseLen: Int?
+
+        enum CodingKeys: String, CodingKey {
+            case id, type, text, thinking, thinkingDuration, thinkingBlocks
+            case focusText, startedAt, toolCount, toolNames, toolDetails
+            case media, imageUrls, artifacts, stepIndex, attemptCount, maxAttempts
+            case model, modelName, timestamp, completedAt, durationMs
+            case subagent, workflow, stepPlan, answeredQuestion, slashCommands
+            case clientMessageId, errorKind, isOverflow, isScheduledTask
+            case textAppend, textBaseLen, thinkingAppend, thinkingBaseLen
+        }
+
+        public init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: CodingKeys.self)
+            self.id = try c.decode(String.self, forKey: .id)
+            self.type = try c.decode(String.self, forKey: .type)
+            // delta=2 frames omit `text` when `textAppend` + `textBaseLen` carry the suffix.
+            self.text = try c.decodeIfPresent(String.self, forKey: .text) ?? ""
+            self.thinking = try c.decodeIfPresent(String.self, forKey: .thinking)
+            self.thinkingDuration = try c.decodeIfPresent(String.self, forKey: .thinkingDuration)
+            self.thinkingBlocks = try c.decodeIfPresent([ThinkingBlockItem].self, forKey: .thinkingBlocks)
+            self.focusText = try c.decodeIfPresent(String.self, forKey: .focusText)
+            self.startedAt = try c.decodeIfPresent(String.self, forKey: .startedAt)
+            self.toolCount = try c.decodeIfPresent(Int.self, forKey: .toolCount)
+            self.toolNames = try c.decodeIfPresent([String].self, forKey: .toolNames)
+            self.toolDetails = try c.decodeIfPresent([ToolDetailItem].self, forKey: .toolDetails)
+            self.media = try c.decodeIfPresent([String].self, forKey: .media)
+            self.imageUrls = try c.decodeIfPresent([String].self, forKey: .imageUrls)
+            self.artifacts = try c.decodeIfPresent([ArtifactItem].self, forKey: .artifacts)
+            self.stepIndex = try c.decodeIfPresent(Int.self, forKey: .stepIndex)
+            self.attemptCount = try c.decodeIfPresent(Int.self, forKey: .attemptCount)
+            self.maxAttempts = try c.decodeIfPresent(Int.self, forKey: .maxAttempts)
+            self.model = try c.decodeIfPresent(String.self, forKey: .model)
+            self.modelName = try c.decodeIfPresent(String.self, forKey: .modelName)
+            self.timestamp = try c.decodeIfPresent(String.self, forKey: .timestamp)
+            self.completedAt = try c.decodeIfPresent(String.self, forKey: .completedAt)
+            self.durationMs = try c.decodeIfPresent(Int64.self, forKey: .durationMs)
+            self.subagent = try c.decodeIfPresent(SubagentItem.self, forKey: .subagent)
+            self.workflow = try c.decodeIfPresent(WorkflowItem.self, forKey: .workflow)
+            self.stepPlan = try c.decodeIfPresent(StepPlanItem.self, forKey: .stepPlan)
+            self.answeredQuestion = try c.decodeIfPresent(AnsweredQuestionItem.self, forKey: .answeredQuestion)
+            self.slashCommands = try c.decodeIfPresent([SlashCommandMention].self, forKey: .slashCommands)
+            self.clientMessageId = try c.decodeIfPresent(String.self, forKey: .clientMessageId)
+            self.errorKind = try c.decodeIfPresent(String.self, forKey: .errorKind)
+            self.isOverflow = try c.decodeIfPresent(Bool.self, forKey: .isOverflow)
+            self.isScheduledTask = try c.decodeIfPresent(Bool.self, forKey: .isScheduledTask)
+            self.textAppend = try c.decodeIfPresent(String.self, forKey: .textAppend)
+            self.textBaseLen = try c.decodeIfPresent(Int.self, forKey: .textBaseLen)
+            self.thinkingAppend = try c.decodeIfPresent(String.self, forKey: .thinkingAppend)
+            self.thinkingBaseLen = try c.decodeIfPresent(Int.self, forKey: .thinkingBaseLen)
+        }
+
+        public init(
+            id: String,
+            type: String,
+            text: String,
+            thinking: String? = nil,
+            thinkingDuration: String? = nil,
+            thinkingBlocks: [ThinkingBlockItem]? = nil,
+            focusText: String? = nil,
+            startedAt: String? = nil,
+            toolCount: Int? = nil,
+            toolNames: [String]? = nil,
+            toolDetails: [ToolDetailItem]? = nil,
+            media: [String]? = nil,
+            imageUrls: [String]? = nil,
+            artifacts: [ArtifactItem]? = nil,
+            stepIndex: Int? = nil,
+            attemptCount: Int? = nil,
+            maxAttempts: Int? = nil,
+            model: String? = nil,
+            modelName: String? = nil,
+            timestamp: String? = nil,
+            completedAt: String? = nil,
+            durationMs: Int64? = nil,
+            subagent: SubagentItem? = nil,
+            workflow: WorkflowItem? = nil,
+            stepPlan: StepPlanItem? = nil,
+            answeredQuestion: AnsweredQuestionItem? = nil,
+            slashCommands: [SlashCommandMention]? = nil,
+            clientMessageId: String? = nil,
+            errorKind: String? = nil,
+            isOverflow: Bool? = nil,
+            isScheduledTask: Bool? = nil,
+            textAppend: String? = nil,
+            textBaseLen: Int? = nil,
+            thinkingAppend: String? = nil,
+            thinkingBaseLen: Int? = nil
+        ) {
+            self.id = id
+            self.type = type
+            self.text = text
+            self.thinking = thinking
+            self.thinkingDuration = thinkingDuration
+            self.thinkingBlocks = thinkingBlocks
+            self.focusText = focusText
+            self.startedAt = startedAt
+            self.toolCount = toolCount
+            self.toolNames = toolNames
+            self.toolDetails = toolDetails
+            self.media = media
+            self.imageUrls = imageUrls
+            self.artifacts = artifacts
+            self.stepIndex = stepIndex
+            self.attemptCount = attemptCount
+            self.maxAttempts = maxAttempts
+            self.model = model
+            self.modelName = modelName
+            self.timestamp = timestamp
+            self.completedAt = completedAt
+            self.durationMs = durationMs
+            self.subagent = subagent
+            self.workflow = workflow
+            self.stepPlan = stepPlan
+            self.answeredQuestion = answeredQuestion
+            self.slashCommands = slashCommands
+            self.clientMessageId = clientMessageId
+            self.errorKind = errorKind
+            self.isOverflow = isOverflow
+            self.isScheduledTask = isScheduledTask
+            self.textAppend = textAppend
+            self.textBaseLen = textBaseLen
+            self.thinkingAppend = thinkingAppend
+            self.thinkingBaseLen = thinkingBaseLen
+        }
+
+        /// Reconstructs a full message item from a `delta=2` append-only delta against `existing`.
+        /// Returns `nil` if the UTF-16 base length does not match (signaling the caller to resync).
+        public func mergingDeltaAppend(onto existing: GatewayMessageItem?) -> GatewayMessageItem? {
+            let hasTextAppend = (textAppend != nil || textBaseLen != nil)
+            let hasThinkingAppend = (thinkingAppend != nil || thinkingBaseLen != nil)
+            guard hasTextAppend || hasThinkingAppend else {
+                return self
+            }
+            guard let prev = existing else {
+                return nil
+            }
+            let mergedText: String
+            if hasTextAppend {
+                guard let append = textAppend,
+                      let baseLen = textBaseLen,
+                      text.isEmpty,
+                      prev.text.utf16.count == baseLen else {
+                    return nil
+                }
+                mergedText = prev.text + append
+            } else {
+                mergedText = text
+            }
+            let mergedThinking: String?
+            if hasThinkingAppend {
+                let prevThinking = prev.thinking ?? ""
+                guard let append = thinkingAppend,
+                      let baseLen = thinkingBaseLen,
+                      (thinking == nil || thinking?.isEmpty == true),
+                      prevThinking.utf16.count == baseLen else {
+                    return nil
+                }
+                mergedThinking = prevThinking + append
+            } else {
+                mergedThinking = thinking
+            }
+            return GatewayMessageItem(
+                id: id,
+                type: type,
+                text: mergedText,
+                thinking: mergedThinking,
+                thinkingDuration: thinkingDuration ?? prev.thinkingDuration,
+                thinkingBlocks: thinkingBlocks ?? prev.thinkingBlocks,
+                focusText: focusText ?? prev.focusText,
+                startedAt: startedAt ?? prev.startedAt,
+                toolCount: toolCount ?? prev.toolCount,
+                toolNames: toolNames ?? prev.toolNames,
+                toolDetails: toolDetails ?? prev.toolDetails,
+                media: media ?? prev.media,
+                imageUrls: imageUrls ?? prev.imageUrls,
+                artifacts: artifacts ?? prev.artifacts,
+                stepIndex: stepIndex ?? prev.stepIndex,
+                attemptCount: attemptCount ?? prev.attemptCount,
+                maxAttempts: maxAttempts ?? prev.maxAttempts,
+                model: model ?? prev.model,
+                modelName: modelName ?? prev.modelName,
+                timestamp: timestamp ?? prev.timestamp,
+                completedAt: completedAt ?? prev.completedAt,
+                durationMs: durationMs ?? prev.durationMs,
+                subagent: subagent ?? prev.subagent,
+                workflow: workflow ?? prev.workflow,
+                stepPlan: stepPlan ?? prev.stepPlan,
+                answeredQuestion: answeredQuestion ?? prev.answeredQuestion,
+                slashCommands: slashCommands ?? prev.slashCommands,
+                clientMessageId: clientMessageId ?? prev.clientMessageId,
+                errorKind: errorKind ?? prev.errorKind,
+                isOverflow: isOverflow ?? prev.isOverflow,
+                isScheduledTask: isScheduledTask ?? prev.isScheduledTask,
+                textAppend: nil,
+                textBaseLen: nil,
+                thinkingAppend: nil,
+                thinkingBaseLen: nil
+            )
+        }
     }
 }
 
-public struct FetchMessagesResult: Sendable {
+public nonisolated struct FetchMessagesResult: Sendable {
     public let status: String
     public let messages: [ChatMessage]
     public let totalSteps: Int

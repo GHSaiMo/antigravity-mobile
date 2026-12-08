@@ -1,9 +1,9 @@
 import Foundation
 
-private struct EmptyBody: Encodable {}
+private nonisolated struct EmptyBody: Encodable, Sendable {}
 
 /// 网关统一错误体 {"error": "..."}。
-private struct GatewayErrorBody: Decodable { let error: String? }
+private nonisolated struct GatewayErrorBody: Decodable, Sendable { let error: String? }
 
 extension APIClient {
     // MARK: - 改动 diff / Git / 搜索 / 导出

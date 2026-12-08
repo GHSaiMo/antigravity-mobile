@@ -947,7 +947,7 @@ extension ChatView {
         let canExport = GatewayCompatStore.shared.isAvailable(GatewayFeature.export)
         let highlightedId = highlightedTurnMessageId
         let branchOrigin = viewModel.branchOrigin
-        let sideQuestionsMap = sideQuestionsByAnchorMessageId()
+        let sideQuestionsMap = viewModel.cachedSideQuestionsByAnchorMessageId()
 
         // 按时间顺序连续切分共享前文与旁路分支，避免无 stepIndex 的工具摘要/旧缓存项泄漏到折叠区之外或打乱顺序。
         let (sharedPrefixMessages, branchOnlyMessages): ([ChatMessage], [ChatMessage]) = {
@@ -1010,7 +1010,7 @@ extension ChatView {
                     if viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
                         loadOlderMessagesButton(proxy: proxy)
                     }
-                    let sharedTSMap = timestampDecorations(in: sharedPrefixMessages)
+                    let sharedTSMap = viewModel.cachedTimestampDecorations(for: sharedPrefixMessages, sliceKey: "shared")
                     ForEach(sharedPrefixMessages, id: \.stableRenderId) { message in
                         let tsInfo = sharedTSMap[message.id]
                         messageRow(
@@ -1042,7 +1042,7 @@ extension ChatView {
                     emptyStateView
                 }
 
-                let branchTSMap = timestampDecorations(in: branchOnlyMessages)
+                let branchTSMap = viewModel.cachedTimestampDecorations(for: branchOnlyMessages, sliceKey: "branch")
                 ForEach(branchOnlyMessages, id: \.stableRenderId) { message in
                     let tsInfo = branchTSMap[message.id]
                     messageRow(
@@ -1090,8 +1090,8 @@ extension ChatView {
                         }
                 }
 
-                let subagentGrouping = consecutiveSubagentGrouping(in: viewModel.messages)
-                let messageTSMap = timestampDecorations(in: viewModel.messages)
+                let subagentGrouping = viewModel.cachedConsecutiveSubagentGrouping()
+                let messageTSMap = viewModel.cachedTimestampDecorations(for: viewModel.messages, sliceKey: "main")
                 ForEach(viewModel.messages, id: \.stableRenderId) { message in
                     if subagentGrouping.absorbedIds.contains(message.id) {
                         EmptyView()
@@ -1178,83 +1178,8 @@ extension ChatView {
         .frame(maxWidth: .infinity)
     }
 
-    private func consecutiveSubagentGrouping(in messages: [ChatMessage]) -> (groupByHeadId: [String: [SubagentItem]], absorbedIds: Set<String>) {
-        var groupByHeadId: [String: [SubagentItem]] = [:]
-        var absorbedIds: Set<String> = []
-        var i = 0
-        while i < messages.count {
-            if messages[i].sender == .subagent, let firstSub = messages[i].subagent {
-                var runSubs: [SubagentItem] = [firstSub]
-                var j = i + 1
-                while j < messages.count, messages[j].sender == .subagent, let nextSub = messages[j].subagent {
-                    runSubs.append(nextSub)
-                    j += 1
-                }
-                if runSubs.count >= 2 {
-                    groupByHeadId[messages[i].id] = runSubs
-                    for k in (i + 1)..<j {
-                        absorbedIds.insert(messages[k].id)
-                    }
-                }
-                i = j
-            } else {
-                i += 1
-            }
-        }
-        return (groupByHeadId, absorbedIds)
-    }
-
-    private func sideQuestionsByAnchorMessageId() -> [String: [SideQuestionCardItem]] {
-        guard !viewModel.sideQuestions.isEmpty, !viewModel.messages.isEmpty else { return [:] }
-        let loadedIds = Set(viewModel.messages.map(\.id))
-        let firstLoadedStep = viewModel.messages.compactMap(\.effectiveStepIndex).min() ?? 0
-        var map: [String: [SideQuestionCardItem]] = [:]
-
-        for item in viewModel.sideQuestions {
-            if let anchorId = item.anchorMessageId, !anchorId.isEmpty, loadedIds.contains(anchorId) {
-                map[anchorId, default: []].append(item)
-                continue
-            }
-            if let forkStep = item.forkStepIndex, forkStep >= firstLoadedStep {
-                if let match = viewModel.messages.last(where: { msg in
-                    guard let si = msg.effectiveStepIndex else { return false }
-                    return si <= forkStep && (msg.isAgent || msg.isUser)
-                }) ?? viewModel.messages.last(where: { ($0.effectiveStepIndex ?? Int.max) <= forkStep }) {
-                    map[match.id, default: []].append(item)
-                    continue
-                }
-            }
-            if item.forkStepIndex == nil, let lastId = viewModel.messages.last?.id {
-                map[lastId, default: []].append(item)
-            }
-        }
-        return map
-    }
-    
     var shouldShowThinkingBubble: Bool {
         (viewModel.isAwaitingResponse || viewModel.isRunning) && (viewModel.messages.last?.isToolBatch != true)
-    }
-    
-    private struct MessageTimestampDecoration {
-        let divider: String?
-        let prevTimestamp: String?
-    }
-
-    private func timestampDecorations(in messages: [ChatMessage]) -> [String: MessageTimestampDecoration] {
-        var map: [String: MessageTimestampDecoration] = [:]
-        map.reserveCapacity(messages.count)
-        let now = Date()
-        var prevDate: Date? = nil
-        var prevISO: String? = nil
-        for msg in messages {
-            guard msg.isUser || msg.isAgent else { continue }
-            guard let date = MessageTimestampFormatter.parseDate(msg.timestamp) else { continue }
-            let divider = MessageTimestampFormatter.dividerLabel(for: date, previousDate: prevDate, now: now)
-            map[msg.id] = MessageTimestampDecoration(divider: divider, prevTimestamp: prevISO)
-            prevDate = date
-            prevISO = msg.timestamp
-        }
-        return map
     }
 
     @ViewBuilder
@@ -1324,7 +1249,19 @@ extension ChatView {
             onInsertToParent: { text in
                 viewModel.insertConclusionIntoParent(text: text)
             },
-            makeShareContext: { shareContext(for: message) }
+            makeShareContext: { shareContext(for: message) },
+            onPreviewGallery: { gallery in
+                previewDraftGallery = gallery
+            },
+            onPreviewVideo: { videoItem in
+                previewVideoItem = videoItem
+            },
+            onPresentShareCard: { presentation in
+                bubbleShareCardPresentation = presentation
+            },
+            onPresentTextSelection: { presentation in
+                bubbleTextSelectionPresentation = presentation
+            }
         )
         .equatable()
         .modifier(LiveRowEntranceModifier(
@@ -2016,6 +1953,10 @@ private struct EquatableMessageRow: View, Equatable {
     let onOpenSideQuestion: (String) -> Void
     let onInsertToParent: (String) -> Void
     let makeShareContext: () -> ShareCardContext
+    let onPreviewGallery: (ImageGalleryData) -> Void
+    let onPreviewVideo: (DraftVideoPreviewItem) -> Void
+    let onPresentShareCard: (BubbleShareCardPresentation) -> Void
+    let onPresentTextSelection: (BubbleTextSelectionPresentation) -> Void
 
     static func == (lhs: EquatableMessageRow, rhs: EquatableMessageRow) -> Bool {
         lhs.message == rhs.message
@@ -2051,7 +1992,11 @@ private struct EquatableMessageRow: View, Equatable {
                 onNarrate: onNarrate,
                 onAskBtw: onAskBtw,
                 onInsertToParent: canInsertToParent ? onInsertToParent : nil,
-                makeShareContext: makeShareContext
+                makeShareContext: makeShareContext,
+                onPreviewGallery: onPreviewGallery,
+                onPreviewVideo: onPreviewVideo,
+                onPresentShareCard: onPresentShareCard,
+                onPresentTextSelection: onPresentTextSelection
             )
         }
         let showSwipeRail = (message.isUser || message.isAgent) && message.timestamp != nil

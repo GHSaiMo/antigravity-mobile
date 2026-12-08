@@ -91,7 +91,15 @@ public final class ChatViewModel {
     public var messages: [ChatMessage] = [] {
         didSet {
             messagesRevision &+= 1
-            syncTurnsCountIfNeeded()
+            if isApplyingTailOnlyMutation {
+                return
+            }
+            let sig = Self.computeStructuralSignature(for: messages)
+            if sig != lastStructuralSignature {
+                lastStructuralSignature = sig
+                structuralMessagesRevision &+= 1
+                syncTurnsCountIfNeeded()
+            }
         }
     }
     public var turnOutline: [TurnOutlineItem] = [] {
@@ -107,12 +115,139 @@ public final class ChatViewModel {
     /// messages / turnOutline / chapterTitles 每次赋值（含整体替换与原地修改）都会递增的版本号，
     /// 用作 turns / chapters 缓存键：O(1) 比较，且不会漏掉列表中间消息或同名章节标题的变化。
     @ObservationIgnored private var messagesRevision: UInt64 = 0
+    @ObservationIgnored private(set) var structuralMessagesRevision: UInt64 = 0
+    @ObservationIgnored private var lastStructuralSignature: Int = 0
+    @ObservationIgnored var isApplyingTailOnlyMutation: Bool = false
     @ObservationIgnored private var turnOutlineRevision: UInt64 = 0
     @ObservationIgnored private var chapterTitlesRevision: UInt64 = 0
     @ObservationIgnored private var _cachedTurnsKey: String = ""
     @ObservationIgnored private var _cachedTurns: [ConversationTurn] = []
     @ObservationIgnored private var _cachedChaptersKey: String = ""
     @ObservationIgnored private var _cachedChapters: [ConversationChapter] = []
+
+    public struct MessageTimestampDecoration {
+        public let divider: String?
+        public let prevTimestamp: String?
+    }
+
+    @ObservationIgnored private var _cachedSubagentGroupingRev: UInt64 = .max
+    @ObservationIgnored private var _cachedSubagentGrouping: (groupByHeadId: [String: [SubagentItem]], absorbedIds: Set<String>) = ([:], [])
+    @ObservationIgnored private var _cachedSideQuestionsRev: UInt64 = .max
+    @ObservationIgnored private var _cachedSideQuestionsInput: [SideQuestionCardItem] = []
+    @ObservationIgnored private var _cachedSideQuestionsMap: [String: [SideQuestionCardItem]] = [:]
+    @ObservationIgnored private var _cachedTimestampDecorationsBySlice: [String: (key: String, map: [String: MessageTimestampDecoration])] = [:]
+
+    private static func computeStructuralSignature(for messages: [ChatMessage]) -> Int {
+        var hasher = Hasher()
+        hasher.combine(messages.count)
+        for msg in messages {
+            hasher.combine(msg.id)
+            hasher.combine(msg.effectiveStepIndex)
+            hasher.combine(msg.timestamp)
+            switch msg.sender {
+            case .user: hasher.combine(1)
+            case .agent: hasher.combine(2)
+            case .toolBatch: hasher.combine(3)
+            case .error: hasher.combine(4)
+            case .subagent:
+                hasher.combine(5)
+                hasher.combine(msg.subagent?.id)
+                hasher.combine(msg.subagent?.status)
+            case .workflow: hasher.combine(6)
+            case .stepPlan: hasher.combine(7)
+            case .answeredQuestion: hasher.combine(8)
+            }
+        }
+        return hasher.finalize()
+    }
+
+    func cachedConsecutiveSubagentGrouping() -> (groupByHeadId: [String: [SubagentItem]], absorbedIds: Set<String>) {
+        if _cachedSubagentGroupingRev == structuralMessagesRevision {
+            return _cachedSubagentGrouping
+        }
+        var groupByHeadId: [String: [SubagentItem]] = [:]
+        var absorbedIds: Set<String> = []
+        var i = 0
+        while i < messages.count {
+            if messages[i].sender == .subagent, let firstSub = messages[i].subagent {
+                var runSubs: [SubagentItem] = [firstSub]
+                var j = i + 1
+                while j < messages.count, messages[j].sender == .subagent, let nextSub = messages[j].subagent {
+                    runSubs.append(nextSub)
+                    j += 1
+                }
+                if runSubs.count >= 2 {
+                    groupByHeadId[messages[i].id] = runSubs
+                    for k in (i + 1)..<j {
+                        absorbedIds.insert(messages[k].id)
+                    }
+                }
+                i = j
+            } else {
+                i += 1
+            }
+        }
+        _cachedSubagentGroupingRev = structuralMessagesRevision
+        _cachedSubagentGrouping = (groupByHeadId, absorbedIds)
+        return _cachedSubagentGrouping
+    }
+
+    func cachedSideQuestionsByAnchorMessageId() -> [String: [SideQuestionCardItem]] {
+        guard !sideQuestions.isEmpty, !messages.isEmpty else { return [:] }
+        if _cachedSideQuestionsRev == structuralMessagesRevision && _cachedSideQuestionsInput == sideQuestions {
+            return _cachedSideQuestionsMap
+        }
+        let loadedIds = Set(messages.map(\.id))
+        let firstLoadedStep = messages.compactMap(\.effectiveStepIndex).min() ?? 0
+        var map: [String: [SideQuestionCardItem]] = [:]
+
+        for item in sideQuestions {
+            if let anchorId = item.anchorMessageId, !anchorId.isEmpty, loadedIds.contains(anchorId) {
+                map[anchorId, default: []].append(item)
+                continue
+            }
+            if let forkStep = item.forkStepIndex, forkStep >= firstLoadedStep {
+                if let match = messages.last(where: { msg in
+                    guard let si = msg.effectiveStepIndex else { return false }
+                    return si <= forkStep && (msg.isAgent || msg.isUser)
+                }) ?? messages.last(where: { ($0.effectiveStepIndex ?? Int.max) <= forkStep }) {
+                    map[match.id, default: []].append(item)
+                    continue
+                }
+            }
+            if item.forkStepIndex == nil, let lastId = messages.last?.id {
+                map[lastId, default: []].append(item)
+            }
+        }
+        _cachedSideQuestionsRev = structuralMessagesRevision
+        _cachedSideQuestionsInput = sideQuestions
+        _cachedSideQuestionsMap = map
+        return map
+    }
+
+    func cachedTimestampDecorations(for slice: [ChatMessage], sliceKey: String) -> [String: MessageTimestampDecoration] {
+        guard !slice.isEmpty else { return [:] }
+        let now = Date()
+        let dayBucket = Int(now.timeIntervalSince1970 / 3600.0)
+        let cacheKey = "\(structuralMessagesRevision)|\(slice.count)|\(slice.first?.id ?? "")|\(slice.last?.id ?? "")|\(dayBucket)"
+        if let hit = _cachedTimestampDecorationsBySlice[sliceKey], hit.key == cacheKey {
+            return hit.map
+        }
+        var map: [String: MessageTimestampDecoration] = [:]
+        map.reserveCapacity(slice.count)
+        var prevDate: Date? = nil
+        var prevISO: String? = nil
+        for msg in slice {
+            guard msg.isUser || msg.isAgent else { continue }
+            guard let date = MessageTimestampFormatter.parseDate(msg.timestamp) else { continue }
+            let divider = MessageTimestampFormatter.dividerLabel(for: date, previousDate: prevDate, now: now)
+            map[msg.id] = MessageTimestampDecoration(divider: divider, prevTimestamp: prevISO)
+            prevDate = date
+            prevISO = msg.timestamp
+        }
+        _cachedTimestampDecorationsBySlice[sliceKey] = (cacheKey, map)
+        return map
+    }
     @ObservationIgnored private var draftSaveTask: Task<Void, Never>? = nil
     @ObservationIgnored private var draftRestoreTask: Task<Void, Never>? = nil
     @ObservationIgnored private var draftMutationGeneration: UInt64 = 0

@@ -84,7 +84,7 @@ public struct GitHubBranchTarget: Codable, Sendable, Hashable {
     public let branch: String?
 }
 
-public struct GitPullRequestItem: Codable, Sendable, Identifiable, Hashable {
+public nonisolated struct GitPullRequestItem: Codable, Sendable, Identifiable, Hashable {
     public var id: String { "\(number)-\(url)" }
     public let host: String?
     public let owner: String?
@@ -357,12 +357,12 @@ public struct GitCommitResponse: Codable, Sendable {
 // MARK: - 会话内容搜索 / 导出
 
 /// 命中区间，偏移量按 Unicode 码点（scalar）计，不是 UTF-16 单元。
-public struct SearchMatchRange: Codable, Sendable, Hashable {
+public nonisolated struct SearchMatchRange: Codable, Sendable, Hashable {
     public let startOffset: Int
     public let endOffsetExclusive: Int
 }
 
-public struct ConversationSearchResult: Codable, Sendable, Identifiable, Hashable {
+public nonisolated struct ConversationSearchResult: Codable, Sendable, Identifiable, Hashable {
     public var id: String { cascadeId }
     public let cascadeId: String
     public let title: String
@@ -394,11 +394,11 @@ public struct ConversationSearchResult: Codable, Sendable, Identifiable, Hashabl
     }
 }
 
-struct ConversationSearchRequest: Encodable {
+nonisolated struct ConversationSearchRequest: Encodable, Sendable {
     let query: String
 }
 
-struct ConversationSearchResponse: Decodable {
+nonisolated struct ConversationSearchResponse: Decodable, Sendable {
     let results: [ConversationSearchResult]
 
     init(from decoder: Decoder) throws {
@@ -408,11 +408,11 @@ struct ConversationSearchResponse: Decodable {
     enum CodingKeys: String, CodingKey { case results }
 }
 
-struct MarkdownExportRequest: Encodable {
+nonisolated struct MarkdownExportRequest: Encodable, Sendable {
     let conversationId: String
 }
 
-struct MarkdownExportResponse: Decodable {
+nonisolated struct MarkdownExportResponse: Decodable, Sendable {
     let markdown: String
 }
 
@@ -733,7 +733,7 @@ public enum SlashCommandFilter {
 }
 
 /// 用户消息中引用的斜杠命令 / 技能（由网关从 trajectory.userInput.items 提取）。
-public struct SlashCommandMention: Codable, Sendable, Hashable {
+public nonisolated struct SlashCommandMention: Codable, Sendable, Hashable {
     public let name: String
     public let icon: String?
     public let kind: String
@@ -757,7 +757,7 @@ public struct SlashCommandMention: Codable, Sendable, Hashable {
 }
 
 /// 桌面端（Antigravity Desktop）斜杠命令与技能图标矢量目录（统一归一化到 0..960 坐标系，仅含 M/L/Q/Z 指令）。
-public enum SlashCommandIconCatalog {
+public nonisolated enum SlashCommandIconCatalog {
     public static let defaultSystemIcons: [String: String] = [
         "grill-me": "forum",
         "plan": "ballot",

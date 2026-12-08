@@ -25,7 +25,7 @@ extension MarkdownContentView {
     }
     
     @ViewBuilder
-    func codeBlockView(lang: String, code: String, codeScale: CGFloat? = nil) -> some View {
+    func codeBlockView(lang: String, code: String, codeScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let info = FileIconResolver.resolve(for: lang)
         let sharePreset: ThemePreset? = {
             if let themeID = shareCardThemeID, !themeID.isEmpty {
@@ -43,7 +43,7 @@ extension MarkdownContentView {
         let cardBorder = sharePreset.map { $0.isDefaultStyle ? Color.secondary.opacity(0.2) : $0.border }
             ?? Color.secondary.opacity(0.2)
         
-        return VStack(alignment: .leading, spacing: 0) {
+        VStack(alignment: .leading, spacing: 0) {
             // Header bar
             HStack(spacing: 8) {
                 HStack(spacing: 6) {
@@ -92,7 +92,8 @@ extension MarkdownContentView {
                 language: lang,
                 isDark: sharePreset?.isDark ?? (colorScheme == .dark),
                 useNord: sharePreset?.id == "nord",
-                themeID: sharePreset?.storageKey
+                themeID: sharePreset?.storageKey,
+                isStreaming: isStreaming
             )
             let codeFg = sharePreset.flatMap { $0.isDefaultStyle ? nil : $0.fg } ?? .primary
             let chunks: [AttributedString] = isShareExport

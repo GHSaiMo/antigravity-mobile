@@ -109,21 +109,65 @@ extension MarkdownContentView {
     // MARK: - Rich Text with File Icons and Inline Code Styler
     
     final class InlineMarkdownCache: @unchecked Sendable {
+        struct Key: Hashable {
+            let text: String
+            let sizeCenti: Int
+            let weight: Font.Weight
+            let schemeTag: Int
+        }
+
         static let shared = InlineMarkdownCache()
         private let lock = NSLock()
         private let maxEntries = 1200
-        private var cache: [Int: AttributedString] = [:]
-        private var insertionOrder: [Int] = []
-        
-        func get(_ key: Int) -> AttributedString? {
+        private var cache: [Key: AttributedString] = [:]
+        private var insertionOrder: [Key] = []
+        /// 1-slot buffer for active streaming frames so intermediate snapshots never evict completed history.
+        private var streamingSlot: (key: Key, value: AttributedString)? = nil
+        private nonisolated(unsafe) var memoryWarningObserver: NSObjectProtocol?
+
+        private init() {
+            memoryWarningObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                self?.clearAll()
+            }
+        }
+
+        deinit {
+            if let obs = memoryWarningObserver {
+                NotificationCenter.default.removeObserver(obs)
+            }
+        }
+
+        func clearAll() {
             lock.lock()
-            defer { lock.unlock() }
-            return cache[key]
+            cache.removeAll(keepingCapacity: false)
+            insertionOrder.removeAll(keepingCapacity: false)
+            streamingSlot = nil
+            lock.unlock()
         }
         
-        func set(_ key: Int, value: AttributedString) {
+        func get(_ key: Key, isStreaming: Bool = false) -> AttributedString? {
             lock.lock()
             defer { lock.unlock() }
+            if let hit = cache[key] {
+                return hit
+            }
+            if isStreaming, let slot = streamingSlot, slot.key == key {
+                return slot.value
+            }
+            return nil
+        }
+        
+        func set(_ key: Key, value: AttributedString, isStreaming: Bool = false) {
+            lock.lock()
+            defer { lock.unlock() }
+            if isStreaming {
+                streamingSlot = (key, value)
+                return
+            }
             if cache[key] == nil {
                 if cache.count >= maxEntries {
                     let evictCount = min(300, insertionOrder.count)
@@ -158,16 +202,53 @@ extension MarkdownContentView {
         private let maxEntries = 1000
         private var cache: [Key: Entry] = [:]
         private var insertionOrder: [Key] = []
+        /// 1-slot buffer for active streaming frames so 60Hz snapshots never evict completed history.
+        private var streamingSlot: (key: Key, entry: Entry)? = nil
+        private nonisolated(unsafe) var memoryWarningObserver: NSObjectProtocol?
 
-        func get(_ key: Key) -> Entry? {
-            lock.lock()
-            defer { lock.unlock() }
-            return cache[key]
+        private init() {
+            memoryWarningObserver = NotificationCenter.default.addObserver(
+                forName: UIApplication.didReceiveMemoryWarningNotification,
+                object: nil,
+                queue: nil
+            ) { [weak self] _ in
+                self?.clearAll()
+            }
         }
 
-        func set(_ key: Key, value: Entry) {
+        deinit {
+            if let obs = memoryWarningObserver {
+                NotificationCenter.default.removeObserver(obs)
+            }
+        }
+
+        func clearAll() {
+            lock.lock()
+            cache.removeAll(keepingCapacity: false)
+            insertionOrder.removeAll(keepingCapacity: false)
+            streamingSlot = nil
+            lock.unlock()
+        }
+
+        func get(_ key: Key, isStreaming: Bool = false) -> Entry? {
             lock.lock()
             defer { lock.unlock() }
+            if let hit = cache[key] {
+                return hit
+            }
+            if isStreaming, let slot = streamingSlot, slot.key == key {
+                return slot.entry
+            }
+            return nil
+        }
+
+        func set(_ key: Key, value: Entry, isStreaming: Bool = false) {
+            lock.lock()
+            defer { lock.unlock() }
+            if isStreaming {
+                streamingSlot = (key, value)
+                return
+            }
             if cache[key] == nil {
                 if cache.count >= maxEntries {
                     let evictCount = min(250, insertionOrder.count)
@@ -306,7 +387,8 @@ extension MarkdownContentView {
         size: CGFloat = 15,
         weight: Font.Weight = .regular,
         colorScheme: ColorScheme? = nil,
-        inlineMathImages: [String: RenderedMathFormula] = [:]
+        inlineMathImages: [String: RenderedMathFormula] = [:],
+        isStreaming: Bool = false
     ) -> Text {
         let hasInlineMathDelimiters = rawText.contains("$") || rawText.contains(#"\("#) || rawText.contains(#"\["#)
         let canUsePreparedCache = inlineMathImages.isEmpty && !hasInlineMathDelimiters
@@ -318,7 +400,7 @@ extension MarkdownContentView {
                 schemeTag: schemeCacheTag(colorScheme)
             )
             : nil
-        if let key = preparedKey, let cached = RichTextPreparedCache.shared.get(key) {
+        if let key = preparedKey, let cached = RichTextPreparedCache.shared.get(key, isStreaming: isStreaming) {
             return buildText(from: cached.attr, icons: cached.icons, size: size)
         }
 
@@ -432,7 +514,7 @@ extension MarkdownContentView {
             text = autoLinkBareLocalPaths(in: text)
         }
         
-        var attr = renderInlineMarkdownNormalized(text, size: size, weight: weight, colorScheme: colorScheme)
+        var attr = renderInlineMarkdownNormalized(text, size: size, weight: weight, colorScheme: colorScheme, isStreaming: isStreaming)
         
         enum InlineOverlayOp {
             case icon(name: String, at: AttributedString.Index)
@@ -545,7 +627,7 @@ extension MarkdownContentView {
                 }
                 return nil
             }.sorted { $0.index < $1.index }
-            RichTextPreparedCache.shared.set(key, value: .init(attr: attr, icons: iconList))
+            RichTextPreparedCache.shared.set(key, value: .init(attr: attr, icons: iconList), isStreaming: isStreaming)
             return buildText(from: attr, icons: iconList, size: size)
         }
 
@@ -1967,7 +2049,13 @@ extension MarkdownContentView {
         }.joined()
     }
 
-    private static func renderInlineMarkdownNormalized(_ unwrappedText: String, size: CGFloat = 15, weight: Font.Weight = .regular, colorScheme: ColorScheme? = nil) -> AttributedString {
+    private static func renderInlineMarkdownNormalized(
+        _ unwrappedText: String,
+        size: CGFloat = 15,
+        weight: Font.Weight = .regular,
+        colorScheme: ColorScheme? = nil,
+        isStreaming: Bool = false
+    ) -> AttributedString {
         let displayCleaned = stripWeChatDisplayPrefixes(in: unwrappedText)
         let schemeTag: Int = {
             switch colorScheme {
@@ -1977,13 +2065,13 @@ extension MarkdownContentView {
             @unknown default: return 0
             }
         }()
-        var hasher = Hasher()
-        hasher.combine(displayCleaned)
-        hasher.combine(Int(size * 100))
-        hasher.combine(weight)
-        hasher.combine(schemeTag)
-        let cacheKey = hasher.finalize()
-        if let cached = InlineMarkdownCache.shared.get(cacheKey) {
+        let cacheKey = InlineMarkdownCache.Key(
+            text: displayCleaned,
+            sizeCenti: Int(size * 100),
+            weight: weight,
+            schemeTag: schemeTag
+        )
+        if let cached = InlineMarkdownCache.shared.get(cacheKey, isStreaming: isStreaming) {
             return cached
         }
         
@@ -1993,7 +2081,7 @@ extension MarkdownContentView {
         options.interpretedSyntax = .inlineOnlyPreservingWhitespace
         guard var attr = try? AttributedString(markdown: preprocessedText, options: options) else {
             let fallback = AttributedString(displayCleaned)
-            InlineMarkdownCache.shared.set(cacheKey, value: fallback)
+            InlineMarkdownCache.shared.set(cacheKey, value: fallback, isStreaming: isStreaming)
             return fallback
         }
         
@@ -2028,7 +2116,7 @@ extension MarkdownContentView {
                 attr[run.range].font = .system(size: size * 0.88, weight: runWeight, design: .monospaced)
             }
         }
-        InlineMarkdownCache.shared.set(cacheKey, value: attr)
+        InlineMarkdownCache.shared.set(cacheKey, value: attr, isStreaming: isStreaming)
         return attr
     }
     

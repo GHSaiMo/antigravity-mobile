@@ -123,7 +123,7 @@ public struct UploadedAttachment: Codable, Sendable {
 }
 
 /// Reference sent in SendUserCascadeMessage; the gateway resolves it to a path block in the text.
-public struct AttachmentRef: Codable, Sendable {
+public nonisolated struct AttachmentRef: Codable, Sendable {
     public let id: String
 }
 

@@ -6,7 +6,7 @@ import os
 /// the client queries the public read-only pool manifest (`GET /api/relay/pool`), expands
 /// the user's deterministic subdomain ID (`r-{sid}.*`), and concurrently probes `/healthz`
 /// to re-lock onto the active VPS with zero app updates or user intervention.
-public final class RelayPoolResolver: Sendable {
+public nonisolated final class RelayPoolResolver: Sendable {
     public static let shared = RelayPoolResolver()
 
     public static let defaultPoolURL = URL(string: "https://dispatcher.multigravity.app/api/relay/pool")!
@@ -112,10 +112,11 @@ public final class RelayPoolResolver: Sendable {
                         }
                     }
                 }
+                let finalSuffixes = suffixes
                 cacheLock.withLock { state in
                     state.nodes = nodes
                     state.fetchedAt = Date()
-                    state.trustedSuffixes.formUnion(suffixes)
+                    state.trustedSuffixes.formUnion(finalSuffixes)
                 }
                 return nodes
             } catch {

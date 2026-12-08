@@ -256,6 +256,7 @@ public final class CacheManager: @unchecked Sendable {
         memDraftDates.removeAll()
         memDeletedConversations.removeAll()
         hasLoadedDeletedConversations = false
+        _deletedTombstonesRevision &+= 1
         memPinnedConversations = nil
         memMediaAliases = nil
         memMediaStemIndex = nil
@@ -299,6 +300,7 @@ public final class CacheManager: @unchecked Sendable {
             memDraftDates.removeAll()
             memDeletedConversations.removeAll()
             hasLoadedDeletedConversations = false
+            _deletedTombstonesRevision &+= 1
             memPinnedConversations = nil
             memMediaAliases = nil
             memMediaStemIndex = nil
@@ -352,14 +354,14 @@ public final class CacheManager: @unchecked Sendable {
         return false
     }
     
-    private var memConversations: [ConversationItem]?
+    private nonisolated(unsafe) var memConversations: [ConversationItem]?
     private var memMcpServers: [McpServerState]?
     private var memSkills: [SkillInfo]?
     private var memTokenHistory: TokenHistoryResponse?
-    private var memSessions: [String: CachedChatSession] = [:]
-    private var memSessionOrder: [String] = []
-    private var memSessionTitles: [String: String] = [:]
-    private static let maxMemSessions = 15
+    private nonisolated(unsafe) var memSessions: [String: CachedChatSession] = [:]
+    private nonisolated(unsafe) var memSessionOrder: [String] = []
+    private nonisolated(unsafe) var memSessionTitles: [String: String] = [:]
+    private nonisolated static let maxMemSessions = 15
     private nonisolated static let maxDiskSessions = 100
     private nonisolated static let safeCascadeIDRegex = try! NSRegularExpression(
         pattern: #"^(?:local_draft_|draft_)?[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"#
@@ -371,7 +373,7 @@ public final class CacheManager: @unchecked Sendable {
         return safeCascadeIDRegex.firstMatch(in: raw, options: [], range: range) != nil
     }
 
-    private func insertMemSessionLocked(_ session: CachedChatSession) {
+    private nonisolated func insertMemSessionLocked(_ session: CachedChatSession) {
         let id = session.cascadeId
         if let existingIdx = memSessionOrder.firstIndex(of: id) {
             memSessionOrder.remove(at: existingIdx)
@@ -390,7 +392,7 @@ public final class CacheManager: @unchecked Sendable {
         }
     }
 
-    private static func deriveTitle(from session: CachedChatSession) -> String? {
+    private nonisolated static func deriveTitle(from session: CachedChatSession) -> String? {
         if let t = session.title?.trimmingCharacters(in: .whitespacesAndNewlines),
            !t.isEmpty, t != "未命名会话", t != "会话详情" {
             return t
@@ -489,12 +491,13 @@ public final class CacheManager: @unchecked Sendable {
     private var knownNonEmptyDraftKeys: Set<String>? = nil
     private var memDraftImages: [String: [Data]] = [:]
     private var draftImagesExistingDirs: Set<String>? = nil
-    private var pendingSaveConversationsWorkItem: DispatchWorkItem? = nil
+    private nonisolated(unsafe) var pendingSaveConversationsWorkItem: DispatchWorkItem? = nil
     private var memLocalDraftSessions: [String: LocalDraftSession]?
     private var memTouchDates: [String: CachedDateEntry] = [:]
     private var memDraftDates: [String: CachedDateEntry] = [:]
     private var memDeletedConversations: [String: Date] = [:]
     private var hasLoadedDeletedConversations: Bool = false
+    private nonisolated(unsafe) var _deletedTombstonesRevision: UInt64 = 0
     private let deletedTombstoneTTL: TimeInterval = 600.0 // 10 minutes
     private var memPinnedConversations: Set<String>?
     private nonisolated(unsafe) var memMediaAliases: [String: String]?
@@ -742,6 +745,7 @@ public final class CacheManager: @unchecked Sendable {
         ensureDeletedConversationsLoadedLocked()
         let nowDate = Date()
         memDeletedConversations[cascadeId] = nowDate
+        _deletedTombstonesRevision &+= 1
         if var set = memPinnedConversations, set.contains(cascadeId) {
             set.remove(cascadeId)
             memPinnedConversations = set
@@ -776,7 +780,51 @@ public final class CacheManager: @unchecked Sendable {
             return true
         }
         memDeletedConversations.removeValue(forKey: cascadeId)
+        _deletedTombstonesRevision &+= 1
         return false
+    }
+
+    public var deletedTombstonesRevision: UInt64 {
+        lock.lock()
+        defer { lock.unlock() }
+        ensureDeletedConversationsLoadedLocked()
+        if !memDeletedConversations.isEmpty {
+            let now = Date()
+            var removedAny = false
+            for (cid, deletedAt) in memDeletedConversations {
+                if now.timeIntervalSince(deletedAt) >= deletedTombstoneTTL {
+                    memDeletedConversations.removeValue(forKey: cid)
+                    removedAny = true
+                }
+            }
+            if removedAny {
+                _deletedTombstonesRevision &+= 1
+            }
+        }
+        return _deletedTombstonesRevision
+    }
+
+    public func deletedConversationIDsSnapshot() -> Set<String> {
+        lock.lock()
+        defer { lock.unlock() }
+        ensureDeletedConversationsLoadedLocked()
+        guard !memDeletedConversations.isEmpty else { return [] }
+        let now = Date()
+        var active: Set<String> = []
+        active.reserveCapacity(memDeletedConversations.count)
+        var removedAny = false
+        for (cid, deletedAt) in memDeletedConversations {
+            if now.timeIntervalSince(deletedAt) < deletedTombstoneTTL {
+                active.insert(cid)
+            } else {
+                memDeletedConversations.removeValue(forKey: cid)
+                removedAny = true
+            }
+        }
+        if removedAny {
+            _deletedTombstonesRevision &+= 1
+        }
+        return active
     }
     
     public func getLastViewDate(for cascadeId: String) -> Date? {
@@ -1054,7 +1102,8 @@ public final class CacheManager: @unchecked Sendable {
     
     public func saveConversations(_ items: [ConversationItem]) {
         // Persist active non-archived conversations only so large 2,000+ archives never bloat disk writes.
-        let snapshot = items.filter { !$0.isSubagent && !$0.isDraft && !$0.isArchived && !isDeletedConversation(cascadeId: $0.id) }
+        let deletedIDs = deletedConversationIDsSnapshot()
+        let snapshot = items.filter { !$0.isSubagent && !$0.isDraft && !$0.isArchived && !deletedIDs.contains($0.id) }
         lock.lock()
         let existingMap = Dictionary((memConversations ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { _, new in new })
         let protected = snapshot.map { item -> ConversationItem in
@@ -1107,9 +1156,10 @@ public final class CacheManager: @unchecked Sendable {
     }
     
     public func loadConversations() -> [ConversationItem] {
+        let deletedIDs = deletedConversationIDsSnapshot()
         lock.lock()
         if let mem = memConversations {
-            let filtered = mem.filter { !$0.isSubagent && !$0.isDraft && !isDeletedConversation(cascadeId: $0.id) }.map { healConversationTitleIfNeeded($0) }
+            let filtered = mem.filter { !$0.isSubagent && !$0.isDraft && !deletedIDs.contains($0.id) }.map { healConversationTitleIfNeeded($0) }
             memConversations = filtered
             lock.unlock()
             return filtered
@@ -1123,7 +1173,7 @@ public final class CacheManager: @unchecked Sendable {
         }
         
         var hasChanges = false
-        let filtered = items.filter { !$0.isSubagent && !$0.isDraft && !isDeletedConversation(cascadeId: $0.id) }.map { item -> ConversationItem in
+        let filtered = items.filter { !$0.isSubagent && !$0.isDraft && !deletedIDs.contains($0.id) }.map { item -> ConversationItem in
             let healed = healConversationTitleIfNeeded(item)
             if healed.title != item.title {
                 hasChanges = true
@@ -1169,7 +1219,7 @@ public final class CacheManager: @unchecked Sendable {
         }
     }
     
-    public func updateConversationTitle(cascadeId: String, newTitle: String) {
+    public nonisolated func updateConversationTitle(cascadeId: String, newTitle: String) {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "未命名会话" else { return }
         lock.lock()
@@ -1454,7 +1504,7 @@ public final class CacheManager: @unchecked Sendable {
     
     // MARK: - Chat Session Cache
     
-    public func saveSession(_ session: CachedChatSession) {
+    public nonisolated func saveSession(_ session: CachedChatSession) {
         guard Self.isValidCascadeId(session.cascadeId) else { return }
         lock.lock()
         insertMemSessionLocked(session)
@@ -1998,7 +2048,7 @@ public final class CacheManager: @unchecked Sendable {
         }
     }
     
-    public func loadMemoryCachedSession(for cascadeId: String) -> CachedChatSession? {
+    public nonisolated func loadMemoryCachedSession(for cascadeId: String) -> CachedChatSession? {
         guard Self.isValidCascadeId(cascadeId) else { return nil }
         lock.lock()
         defer { lock.unlock() }

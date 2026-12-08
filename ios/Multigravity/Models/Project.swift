@@ -1,6 +1,6 @@
 import Foundation
 
-public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
+public nonisolated struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
     public var id: String {
         if let rawId, !rawId.isEmpty { return rawId }
         return uri
@@ -116,7 +116,7 @@ public struct ProjectItem: Identifiable, Hashable, Codable, Sendable {
     }
 }
 
-public struct CreateCascadeResponsePayload: Codable, Sendable {
+public nonisolated struct CreateCascadeResponsePayload: Codable, Sendable {
     public let cascadeId: String?
     public let status: String?
     public let error: String?

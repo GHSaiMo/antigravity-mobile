@@ -40,7 +40,13 @@ struct MathAwareInlineTextView: View {
         let complexFormulas = MathSymbolProcessor.complexInlineFormulas(in: text)
         if complexFormulas.isEmpty {
             renderStyledText(
-                MarkdownContentView.renderRichText(text, size: size, weight: weight, colorScheme: colorScheme)
+                MarkdownContentView.renderRichText(
+                    text,
+                    size: size,
+                    weight: weight,
+                    colorScheme: colorScheme,
+                    isStreaming: isStreaming
+                )
             )
         } else {
             let isDark = (colorScheme == .dark)
@@ -52,7 +58,8 @@ struct MathAwareInlineTextView: View {
                     size: size,
                     weight: weight,
                     colorScheme: colorScheme,
-                    inlineMathImages: inlineMathImages
+                    inlineMathImages: inlineMathImages,
+                    isStreaming: isStreaming
                 )
             )
             .task(id: taskKey) {

@@ -335,6 +335,109 @@ extension ChatViewModel {
         }
         
         if let rawMessages = payload.messages {
+            // O(1) tail-only fast path: during 20Hz streaming, if the preceding window is structurally
+            // unchanged and ONLY the last agent message mutated in place, map and patch just that 1 message.
+            let didApplyTailFastPath: Bool = {
+                guard !rawMessages.isEmpty,
+                      !self.messages.isEmpty,
+                      self.pendingOptimisticMessageId == nil,
+                      self.revertedStepFloor == nil,
+                      let lastRaw = rawMessages.last,
+                      let lastMsg = self.messages.last,
+                      lastMsg.id == lastRaw.id,
+                      lastMsg.isAgent else {
+                    return false
+                }
+                let lastSender = ChatMessage.MessageSender.resolve(
+                    type: lastRaw.type,
+                    text: lastRaw.text,
+                    artifacts: lastRaw.artifacts,
+                    toolCount: lastRaw.toolCount,
+                    toolNames: lastRaw.toolNames,
+                    toolDetails: lastRaw.toolDetails
+                )
+                guard lastSender == lastMsg.sender,
+                      lastRaw.timestamp == lastMsg.timestamp else {
+                    return false
+                }
+                let offset = self.messages.count - rawMessages.count
+                guard offset >= 0 else { return false }
+                for idx in 0..<(rawMessages.count - 1) {
+                    let cur = self.messages[offset + idx]
+                    let inc = rawMessages[idx]
+                    if cur.id != inc.id
+                        || cur.content.utf8.count != inc.text.utf8.count
+                        || (cur.thinking?.utf8.count ?? -1) != (inc.thinking?.utf8.count ?? -1)
+                        || cur.toolCount != (inc.toolCount ?? 0)
+                        || cur.artifacts.count != (inc.artifacts?.count ?? 0)
+                        || (cur.toolDetails?.count ?? 0) != (inc.toolDetails?.count ?? 0)
+                        || cur.timestamp != inc.timestamp {
+                        return false
+                    }
+                }
+                let imgDataList: [Data] = {
+                    guard let media = lastRaw.media, !media.isEmpty else { return [] }
+                    if !lastRaw.id.isEmpty,
+                       let cachedMedia = self.decodedStreamMediaCache[lastRaw.id],
+                       cachedMedia.rawMedia == media {
+                        return cachedMedia.decoded
+                    }
+                    let decoded = media.compactMap { Data(base64Encoded: $0, options: .ignoreUnknownCharacters) }
+                    if !lastRaw.id.isEmpty {
+                        if self.decodedStreamMediaCache.count >= 32 {
+                            self.decodedStreamMediaCache.removeAll(keepingCapacity: true)
+                        }
+                        self.decodedStreamMediaCache[lastRaw.id] = (media, decoded)
+                    }
+                    return decoded
+                }()
+                let resolvedImageUrls: [String] = {
+                    let rawList = lastRaw.imageUrls ?? []
+                    if rawList.isEmpty { return [] }
+                    guard let baseURL = self.settings.gatewayURL else { return rawList }
+                    return rawList.map { self.apiClient.resolveMediaURL($0, baseURL: baseURL, cascadeId: self.cascadeId) }
+                }()
+                let updatedLast = ChatMessage(
+                    id: lastRaw.id,
+                    sender: lastSender,
+                    content: lastRaw.text,
+                    thinking: lastRaw.thinking,
+                    toolCount: lastRaw.toolCount ?? 0,
+                    toolNames: lastRaw.toolNames ?? [],
+                    imageDataList: imgDataList,
+                    imageUrls: resolvedImageUrls,
+                    artifacts: lastRaw.artifacts ?? [],
+                    stepIndex: lastRaw.stepIndex ?? (lastRaw.id.hasPrefix("step-") ? Int(lastRaw.id.dropFirst(5)) : nil),
+                    attemptCount: lastRaw.attemptCount,
+                    maxAttempts: lastRaw.maxAttempts,
+                    model: lastRaw.model,
+                    modelName: lastRaw.modelName,
+                    subagent: lastRaw.subagent,
+                    workflow: lastRaw.workflow,
+                    stepPlan: lastRaw.stepPlan,
+                    answeredQuestion: lastRaw.answeredQuestion,
+                    focusText: lastRaw.focusText,
+                    startedAt: lastRaw.startedAt,
+                    timestamp: lastRaw.timestamp,
+                    durationMs: lastRaw.durationMs,
+                    slashCommands: lastRaw.slashCommands,
+                    clientMessageId: lastRaw.clientMessageId,
+                    errorKind: lastRaw.errorKind,
+                    isOverflow: lastRaw.isOverflow,
+                    thinkingDuration: lastRaw.thinkingDuration,
+                    thinkingBlocks: lastRaw.thinkingBlocks,
+                    toolDetails: lastRaw.toolDetails,
+                    isScheduledTask: lastRaw.isScheduledTask
+                )
+                if updatedLast != lastMsg {
+                    self.isApplyingTailOnlyMutation = true
+                    defer { self.isApplyingTailOnlyMutation = false }
+                    self.messages[self.messages.count - 1] = updatedLast
+                }
+                return true
+            }()
+
+            if !didApplyTailFastPath {
             let parsedMessages = rawMessages.map { item -> ChatMessage in
                 let sender = ChatMessage.MessageSender.resolve(
                     type: item.type,
@@ -461,6 +564,7 @@ extension ChatViewModel {
                         self.nextOffset = no
                     }
                 }
+            }
             }
         }
         

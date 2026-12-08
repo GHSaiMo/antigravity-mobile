@@ -1,6 +1,19 @@
 import SwiftUI
 import Photos
 
+struct BubbleShareCardPresentation: Identifiable {
+    let id = UUID()
+    let message: ChatMessage
+    let context: ShareCardContext
+    let extraImages: [IdentifiableImage]
+}
+
+struct BubbleTextSelectionPresentation: Identifiable {
+    let id = UUID()
+    let title: String
+    let content: String
+}
+
 public struct MessageBubbleView: View {
     @Environment(\.openURL) var openURL
     @Environment(\.isShareExport) var isShareExport
@@ -21,17 +34,16 @@ public struct MessageBubbleView: View {
     let onAskBtw: ((Int?, String) -> Void)?
     let onInsertToParent: ((String) -> Void)?
     let makeShareContext: (() -> ShareCardContext)?
-    @State var showShareCard: Bool = false
+    let onPreviewGallery: ((ImageGalleryData) -> Void)?
+    let onPreviewVideo: ((DraftVideoPreviewItem) -> Void)?
+    let onPresentShareCard: ((BubbleShareCardPresentation) -> Void)?
+    let onPresentTextSelection: ((BubbleTextSelectionPresentation) -> Void)?
     @State var isThinkingExpanded: Bool = false
     @State var isScheduledPromptExpanded: Bool = false
     @State var translatedAgentContent: String? = nil
     @State var showOriginalAgentContent: Bool = false
     @State var translatedInlineThinking: String? = nil
     @State var showOriginalInlineThinking: Bool = false
-    
-    @State var previewGallery: ImageGalleryData? = nil
-    @State var previewVideoItem: DraftVideoPreviewItem? = nil
-    @State var showTextSelectionSheet: Bool = false
     
     init(
         message: ChatMessage,
@@ -50,7 +62,11 @@ public struct MessageBubbleView: View {
         onNarrate: ((String) -> Void)? = nil,
         onAskBtw: ((Int?, String) -> Void)? = nil,
         onInsertToParent: ((String) -> Void)? = nil,
-        makeShareContext: (() -> ShareCardContext)? = nil
+        makeShareContext: (() -> ShareCardContext)? = nil,
+        onPreviewGallery: ((ImageGalleryData) -> Void)? = nil,
+        onPreviewVideo: ((DraftVideoPreviewItem) -> Void)? = nil,
+        onPresentShareCard: ((BubbleShareCardPresentation) -> Void)? = nil,
+        onPresentTextSelection: ((BubbleTextSelectionPresentation) -> Void)? = nil
     ) {
         self.message = message
         self.isActiveToolBatch = isActiveToolBatch
@@ -69,6 +85,10 @@ public struct MessageBubbleView: View {
         self.onAskBtw = onAskBtw
         self.onInsertToParent = onInsertToParent
         self.makeShareContext = makeShareContext
+        self.onPreviewGallery = onPreviewGallery
+        self.onPreviewVideo = onPreviewVideo
+        self.onPresentShareCard = onPresentShareCard
+        self.onPresentTextSelection = onPresentTextSelection
     }
     
     public var body: some View {
@@ -153,33 +173,6 @@ public struct MessageBubbleView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 4)
-        .fullScreenCover(item: $previewGallery) { gallery in
-            ImageViewerSheet(gallery: gallery)
-                .presentationBackground(.clear)
-                .ignoresSafeArea()
-        }
-        .sheet(isPresented: $showShareCard, onDismiss: {
-            AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
-        }) {
-            MessageShareCardSheet(
-                message: message,
-                context: makeShareContext?() ?? ShareCardContext(sessionTitle: "", modelName: nil, previousMessage: nil),
-                extraImages: shareCardImages
-            )
-            .presentationDetents([.large])
-            .presentationDragIndicator(.visible)
-        }
-        .fullScreenCover(item: $previewVideoItem) { videoItem in
-            DraftVideoPreviewSheet(item: videoItem)
-        }
-        .sheet(isPresented: $showTextSelectionSheet) {
-            TextSelectionSheet(
-                title: String(localized: "选择文本"),
-                content: agentPlainText
-            )
-            .presentationDetents([.medium, .large])
-            .presentationDragIndicator(.visible)
-        }
     }
 }
 
@@ -196,7 +189,12 @@ extension MessageBubbleView {
     @ViewBuilder
     var shareLongImageButton: some View {
         Button {
-            showShareCard = true
+            let presentation = BubbleShareCardPresentation(
+                message: message,
+                context: makeShareContext?() ?? ShareCardContext(sessionTitle: "", modelName: nil, previousMessage: nil),
+                extraImages: shareCardImages
+            )
+            onPresentShareCard?(presentation)
         } label: {
             Label("分享长图", systemImage: "photo.badge.plus")
         }

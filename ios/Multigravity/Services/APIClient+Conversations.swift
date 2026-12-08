@@ -14,6 +14,39 @@ public struct ArchivedConversationsPage: Sendable {
     public let nextOffset: Int
 }
 
+private nonisolated struct ConversationsEmptyBody: Encodable, Sendable {}
+
+private nonisolated struct ConversationDeleteReq: Encodable, Sendable {
+    let cascadeId: String
+}
+
+private nonisolated struct ConversationAnnotationUpdateReq<Payload: Encodable & Sendable>: Encodable, Sendable {
+    let cascadeIds: [String]
+    let annotations: Payload
+    let mergeAnnotations: Bool
+}
+
+private nonisolated struct MarkReadAnnotationsPayload: Encodable, Sendable {
+    let markedAsUnread: Bool
+    let lastUserViewTime: String
+}
+
+private nonisolated struct MarkUnreadAnnotationsPayload: Encodable, Sendable {
+    let markedAsUnread: Bool
+}
+
+private nonisolated struct RenameAnnotationsPayload: Encodable, Sendable {
+    let title: String
+}
+
+private nonisolated struct PinAnnotationsPayload: Encodable, Sendable {
+    let pinned: Bool
+}
+
+private nonisolated struct ArchiveAnnotationsPayload: Encodable, Sendable {
+    let archived: Bool
+}
+
 extension APIClient {
     // Conditional conversation-list fetch supporting ETag / 304 Not Modified, X-Exclude-Archived, and X-Hub-Partial-Nodes.
     public func fetchConversationsConditional(
@@ -203,10 +236,9 @@ extension APIClient {
     
     // Direct title lookup from GetAllCascadeTrajectories
     public func fetchConversationTitle(cascadeId: String, baseURL: URL) async throws -> String? {
-        struct EmptyBody: Encodable {}
         let resp: GetAllCascadeTrajectoriesResponse = try await rpc(
             method: "GetAllCascadeTrajectories",
-            body: EmptyBody(),
+            body: ConversationsEmptyBody(),
             baseURL: baseURL
         )
         guard let summaries = resp.trajectorySummaries, let summary = summaries[cascadeId] else {
@@ -251,28 +283,17 @@ extension APIClient {
         }
         CacheManager.shared.markConversationAsRead(cascadeId: cascadeId)
         
-        struct AnnotationsPayload: Encodable {
-            let markedAsUnread: Bool
-            let lastUserViewTime: String
-        }
-        struct UpdateReq: Encodable {
-            let cascadeIds: [String]
-            let annotations: AnnotationsPayload
-            let mergeAnnotations: Bool
-        }
-        
         let formatter = ISO8601DateFormatter()
         formatter.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         let nowStr = formatter.string(from: Date())
         
-        let body = UpdateReq(
+        let body = ConversationAnnotationUpdateReq(
             cascadeIds: [cascadeId],
-            annotations: AnnotationsPayload(markedAsUnread: false, lastUserViewTime: nowStr),
+            annotations: MarkReadAnnotationsPayload(markedAsUnread: false, lastUserViewTime: nowStr),
             mergeAnnotations: true
         )
         
-        struct EmptyResp: Decodable {}
-        _ = try? await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResp
+        _ = try? await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResponse
     }
 
     /// Manually mark a conversation as unread (or read) and sync to upstream annotations.
@@ -280,24 +301,15 @@ extension APIClient {
         guard !cascadeId.isEmpty else { return }
         if unread {
             CacheManager.shared.markConversationAsUnread(cascadeId: cascadeId)
-            struct AnnotationsPayload: Encodable {
-                let markedAsUnread: Bool
-            }
-            struct UpdateReq: Encodable {
-                let cascadeIds: [String]
-                let annotations: AnnotationsPayload
-                let mergeAnnotations: Bool
-            }
-            struct EmptyResp: Decodable {}
             _ = try await rpc(
                 method: "UpdateConversationAnnotations",
-                body: UpdateReq(
+                body: ConversationAnnotationUpdateReq(
                     cascadeIds: [cascadeId],
-                    annotations: AnnotationsPayload(markedAsUnread: true),
+                    annotations: MarkUnreadAnnotationsPayload(markedAsUnread: true),
                     mergeAnnotations: true
                 ),
                 baseURL: baseURL
-            ) as EmptyResp
+            ) as EmptyResponse
         } else {
             await markConversationAsRead(cascadeId: cascadeId, baseURL: baseURL)
         }
@@ -305,68 +317,37 @@ extension APIClient {
     
     // Delete conversation from upstream language_server
     public func deleteConversation(cascadeId: String, baseURL: URL) async throws {
-        struct DeleteReq: Encodable {
-            let cascadeId: String
-        }
-        struct EmptyResp: Decodable {}
-        _ = try await rpc(method: "DeleteCascadeTrajectory", body: DeleteReq(cascadeId: cascadeId), baseURL: baseURL) as EmptyResp
+        _ = try await rpc(method: "DeleteCascadeTrajectory", body: ConversationDeleteReq(cascadeId: cascadeId), baseURL: baseURL) as EmptyResponse
     }
     
     // Rename conversation title in upstream language_server
     public func renameConversation(cascadeId: String, newTitle: String, baseURL: URL) async throws {
-        struct AnnotationsPayload: Encodable {
-            let title: String
-        }
-        struct UpdateReq: Encodable {
-            let cascadeIds: [String]
-            let annotations: AnnotationsPayload
-            let mergeAnnotations: Bool
-        }
-        let body = UpdateReq(
+        let body = ConversationAnnotationUpdateReq(
             cascadeIds: [cascadeId],
-            annotations: AnnotationsPayload(title: newTitle),
+            annotations: RenameAnnotationsPayload(title: newTitle),
             mergeAnnotations: true
         )
-        struct EmptyResp: Decodable {}
-        _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResp
+        _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResponse
     }
 
     // Update pinned state of a conversation in upstream language_server
     public func setConversationPinned(cascadeId: String, pinned: Bool, baseURL: URL) async throws {
-        struct AnnotationsPayload: Encodable {
-            let pinned: Bool
-        }
-        struct UpdateReq: Encodable {
-            let cascadeIds: [String]
-            let annotations: AnnotationsPayload
-            let mergeAnnotations: Bool
-        }
-        let body = UpdateReq(
+        let body = ConversationAnnotationUpdateReq(
             cascadeIds: [cascadeId],
-            annotations: AnnotationsPayload(pinned: pinned),
+            annotations: PinAnnotationsPayload(pinned: pinned),
             mergeAnnotations: true
         )
-        struct EmptyResp: Decodable {}
-        _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResp
+        _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResponse
     }
 
     /// Update archived state of a conversation (Antigravity 2.35+ supports archiving idle and running conversations).
     public func setConversationArchived(cascadeId: String, archived: Bool, baseURL: URL) async throws {
-        struct AnnotationsPayload: Encodable {
-            let archived: Bool
-        }
-        struct UpdateReq: Encodable {
-            let cascadeIds: [String]
-            let annotations: AnnotationsPayload
-            let mergeAnnotations: Bool
-        }
-        let body = UpdateReq(
+        let body = ConversationAnnotationUpdateReq(
             cascadeIds: [cascadeId],
-            annotations: AnnotationsPayload(archived: archived),
+            annotations: ArchiveAnnotationsPayload(archived: archived),
             mergeAnnotations: true
         )
-        struct EmptyResp: Decodable {}
-        _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResp
+        _ = try await rpc(method: "UpdateConversationAnnotations", body: body, baseURL: baseURL) as EmptyResponse
     }
     
     /// Unpairs this device from the gateway and cleans up server-side state.
@@ -377,9 +358,17 @@ extension APIClient {
         deviceID: String? = nil,
         context: GatewayRequestContext? = nil
     ) async {
-        let primaryURL = baseURL ?? (context == nil ? AppSettings.shared.serverURL : nil)
-        let deviceToken = token ?? context?.deviceToken ?? KeychainHelper.shared.read(key: .deviceToken) ?? AppSettings.shared.deviceToken
-        let targetDeviceID = deviceID ?? context?.deviceID ?? KeychainHelper.shared.read(key: .deviceID) ?? AppSettings.shared.deviceID
+        let settingsSnapshot: (serverURL: URL?, deviceToken: String?, deviceID: String?, candidateURLs: [URL]) = await MainActor.run {
+            (
+                AppSettings.shared.serverURL,
+                AppSettings.shared.deviceToken,
+                AppSettings.shared.deviceID,
+                AppSettings.shared.candidateEndpoints.compactMap { URL(string: $0.urlString) }
+            )
+        }
+        let primaryURL = baseURL ?? (context == nil ? settingsSnapshot.serverURL : nil)
+        let deviceToken = token ?? context?.deviceToken ?? KeychainHelper.shared.read(key: .deviceToken) ?? settingsSnapshot.deviceToken
+        let targetDeviceID = deviceID ?? context?.deviceID ?? KeychainHelper.shared.read(key: .deviceID) ?? settingsSnapshot.deviceID
         
         guard let deviceToken, !deviceToken.isEmpty else { return }
         
@@ -399,7 +388,7 @@ extension APIClient {
             )
         }
         if targetURLs.isEmpty && context == nil {
-            targetURLs = AppSettings.shared.candidateEndpoints.compactMap { URL(string: $0.urlString) }
+            targetURLs = settingsSnapshot.candidateURLs
         }
         guard !targetURLs.isEmpty else { return }
         

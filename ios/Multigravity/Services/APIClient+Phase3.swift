@@ -99,6 +99,7 @@ extension APIClient {
         return try Self.sharedDecoder.decode(Resp.self, from: data)
     }
 
+    @MainActor
     public func authorizedWebSocketRequest(pathAndQuery: String, baseURL: URL) -> URLRequest? {
         var components = URLComponents(url: baseURL, resolvingAgainstBaseURL: false)
         components?.scheme = (baseURL.scheme?.lowercased() == "https") ? "wss" : "ws"

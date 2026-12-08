@@ -77,8 +77,9 @@ public struct MarkdownContentView: View {
         self.content = content
         self.isStreaming = isStreaming
         self.onImageTap = onImageTap
-        let effectiveContent = isStreaming ? StreamingMarkdownStabilizer.stabilize(content) : content
-        self.blocks = MarkdownBlockCache.shared.blocks(for: effectiveContent, cacheExactResult: !isStreaming)
+        self.blocks = isStreaming
+            ? MarkdownBlockCache.shared.streamingBlocks(for: content)
+            : MarkdownBlockCache.shared.blocks(for: content, cacheExactResult: true)
     }
     
     private var shouldUseLazyBlockStack: Bool {
@@ -180,7 +181,7 @@ public struct MarkdownContentView: View {
                         let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
                         shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
                     } else {
-                        codeBlockView(lang: lang, code: code, codeScale: codeScale)
+                        codeBlockView(lang: lang, code: code, codeScale: codeScale, isStreaming: isStreamingTail)
                     }
                 }
             } else if primaryLang == "latex" || primaryLang == "tex" {
@@ -219,14 +220,14 @@ public struct MarkdownContentView: View {
                         let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
                         shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
                     } else {
-                        codeBlockView(lang: lang, code: code, codeScale: codeScale)
+                        codeBlockView(lang: lang, code: code, codeScale: codeScale, isStreaming: isStreamingTail)
                     }
                 }
             } else if isShareExport {
                 let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
                 shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
             } else {
-                codeBlockView(lang: lang, code: code, codeScale: codeScale)
+                codeBlockView(lang: lang, code: code, codeScale: codeScale, isStreaming: isStreamingTail)
             }
             
         case .mathBlock(_, let latex):

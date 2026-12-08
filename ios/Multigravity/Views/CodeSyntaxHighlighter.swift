@@ -34,6 +34,9 @@ public enum CodeSyntaxHighlighter {
         }
     }
 
+    private static let streamingSlotLock = NSLock()
+    nonisolated(unsafe) private static var streamingSlot: (key: String, source: String, attributed: AttributedString)? = nil
+
     nonisolated(unsafe) private static let cache: NSCache<NSString, Entry> = {
         let c = NSCache<NSString, Entry>()
         c.countLimit = 128
@@ -44,6 +47,9 @@ public enum CodeSyntaxHighlighter {
             queue: nil
         ) { _ in
             c.removeAllObjects()
+            streamingSlotLock.lock()
+            streamingSlot = nil
+            streamingSlotLock.unlock()
         }
         return c
     }()
@@ -82,7 +88,8 @@ public enum CodeSyntaxHighlighter {
         language: String,
         isDark: Bool,
         useNord: Bool = false,
-        themeID: String? = nil
+        themeID: String? = nil,
+        isStreaming: Bool = false
     ) -> AttributedString {
         let utf16Len = (code as NSString).length
         guard utf16Len > 0, utf16Len <= maxHighlightUTF16Length else {
@@ -102,9 +109,18 @@ public enum CodeSyntaxHighlighter {
         } else {
             resolvedKey = isDark ? "default-dark" : "default-light"
         }
-        let cacheKey = "\(resolvedKey):\(isDark ? 1 : 0):\(normLang):\(utf16Len):\(code.hashValue)" as NSString
+        let cacheKeyStr = "\(resolvedKey):\(isDark ? 1 : 0):\(normLang):\(utf16Len):\(code.hashValue)"
+        let cacheKey = cacheKeyStr as NSString
         if let hit = cache.object(forKey: cacheKey), hit.source == code {
             return hit.attributed
+        }
+        if isStreaming {
+            streamingSlotLock.lock()
+            let slotHit = (streamingSlot?.key == cacheKeyStr && streamingSlot?.source == code) ? streamingSlot?.attributed : nil
+            streamingSlotLock.unlock()
+            if let slotHit {
+                return slotHit
+            }
         }
 
         let palette = ThemePresetCatalog.findByThemeKey(resolvedKey, fallbackIsDark: isDark).syntax
@@ -201,7 +217,13 @@ public enum CodeSyntaxHighlighter {
         }
 
         let result = (try? AttributedString(nsAttr, including: \.uiKit)) ?? AttributedString(code)
-        cache.setObject(Entry(source: code, attributed: result), forKey: cacheKey, cost: max(64, utf16Len * 8))
+        if isStreaming {
+            streamingSlotLock.lock()
+            streamingSlot = (cacheKeyStr, code, result)
+            streamingSlotLock.unlock()
+        } else {
+            cache.setObject(Entry(source: code, attributed: result), forKey: cacheKey, cost: max(64, utf16Len * 8))
+        }
         return result
     }
 

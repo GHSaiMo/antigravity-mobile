@@ -1,6 +1,6 @@
 import Foundation
 
-public struct GetCascadeTrajectoryRequest: Codable, Sendable {
+public nonisolated struct GetCascadeTrajectoryRequest: Codable, Sendable {
     public let cascadeId: String
     
     public init(cascadeId: String) {
@@ -8,12 +8,12 @@ public struct GetCascadeTrajectoryRequest: Codable, Sendable {
     }
 }
 
-public struct GetCascadeTrajectoryResponse: Codable, Sendable {
+public nonisolated struct GetCascadeTrajectoryResponse: Codable, Sendable {
     public let trajectory: TrajectoryDetails?
     public let status: String?
 }
 
-public struct TrajectoryDetails: Codable, Sendable {
+public nonisolated struct TrajectoryDetails: Codable, Sendable {
     public let trajectoryId: String?
     public let cascadeId: String?
     public let steps: [CortexStep]?
@@ -24,7 +24,7 @@ public struct TrajectoryDetails: Codable, Sendable {
     public let errorMessage: String?
 }
 
-public struct CortexStep: Codable, Sendable {
+public nonisolated struct CortexStep: Codable, Sendable {
     public let type: String?
     public let status: String?
     public let metadata: CortexStepMetadata?
@@ -35,14 +35,14 @@ public struct CortexStep: Codable, Sendable {
     public let error: ErrorPayload?
 }
 
-public struct ToolCallPayload: Codable, Sendable {
+public nonisolated struct ToolCallPayload: Codable, Sendable {
     public let id: String?
     public let name: String?
     public let toolSummary: String?
     public let toolAction: String?
 }
 
-public struct ErrorMessagePayload: Codable, Sendable {
+public nonisolated struct ErrorMessagePayload: Codable, Sendable {
     public let message: String?
     public let shortError: String?
     public let userErrorMessage: String?
@@ -50,19 +50,19 @@ public struct ErrorMessagePayload: Codable, Sendable {
     public let shouldShowModel: Bool?
 }
 
-public struct ErrorPayload: Codable, Sendable {
+public nonisolated struct ErrorPayload: Codable, Sendable {
     public let message: String?
     public let detail: String?
 }
 
-public struct CortexStepMetadata: Codable, Sendable {
+public nonisolated struct CortexStepMetadata: Codable, Sendable {
     public let createdAt: String?
     public let toolCall: ToolCallPayload?
     public let toolSummary: String?
     public let toolAction: String?
 }
 
-public struct UserInputPayload: Codable, Sendable {
+public nonisolated struct UserInputPayload: Codable, Sendable {
     public let items: [TextItem]?
     public let userResponse: String?
     public let media: [UserMediaItem]?
@@ -98,12 +98,12 @@ public struct UserInputPayload: Codable, Sendable {
     }
 }
 
-public struct UserImageItem: Codable, Sendable {
+public nonisolated struct UserImageItem: Codable, Sendable {
     public let base64Data: String?
     public let mimeType: String?
 }
 
-public struct UserMediaItem: Codable, Sendable {
+public nonisolated struct UserMediaItem: Codable, Sendable {
     public let mimeType: String?
     public let description: String?
     public let thumbnail: String?
@@ -111,40 +111,40 @@ public struct UserMediaItem: Codable, Sendable {
     public let uri: String?
 }
 
-public struct TextItem: Codable, Sendable {
+public nonisolated struct TextItem: Codable, Sendable {
     public let text: String?
     public let item: UserInputScopeItem?
 
-    public struct UserInputScopeItem: Codable, Sendable {
+    public nonisolated struct UserInputScopeItem: Codable, Sendable {
         public let slashCommand: UserInputSlashCommand?
         public let chunk: UserInputChunk?
     }
-    public struct UserInputSlashCommand: Codable, Sendable {
+    public nonisolated struct UserInputSlashCommand: Codable, Sendable {
         public let info: UserInputSlashCommandInfo?
     }
-    public struct UserInputSlashCommandInfo: Codable, Sendable {
+    public nonisolated struct UserInputSlashCommandInfo: Codable, Sendable {
         public let name: String?
         public let type: String?
         public let icon: String?
         public let definitionPath: String?
     }
-    public struct UserInputChunk: Codable, Sendable {
+    public nonisolated struct UserInputChunk: Codable, Sendable {
         public let text: String?
     }
 }
 
 /// 发送消息时 `items[]` 的一个元素：文本，或带 scope 的条目（目前只用斜杠命令）。两个分支互斥。
 /// 斜杠命令只需带名称，网关会补全权威定义（modelFacingText 等）。
-public struct SendItem: Codable, Sendable {
+public nonisolated struct SendItem: Codable, Sendable {
     public let text: String?
     public let item: ScopeItem?
 
-    public struct ScopeItem: Codable, Sendable {
+    public nonisolated struct ScopeItem: Codable, Sendable {
         public let slashCommand: SlashCommandRef?
     }
-    public struct SlashCommandRef: Codable, Sendable {
+    public nonisolated struct SlashCommandRef: Codable, Sendable {
         public let info: Info
-        public struct Info: Codable, Sendable { public let name: String }
+        public nonisolated struct Info: Codable, Sendable { public let name: String }
     }
 
     public static func text(_ value: String) -> SendItem { SendItem(text: value, item: nil) }
@@ -153,12 +153,12 @@ public struct SendItem: Codable, Sendable {
     }
 }
 
-public struct PlannerResponsePayload: Codable, Sendable {
+public nonisolated struct PlannerResponsePayload: Codable, Sendable {
     public let response: String?
     public let thinking: String?
 }
 
-public struct ArtifactCommentPayload: Codable, Sendable {
+public nonisolated struct ArtifactCommentPayload: Codable, Sendable {
     public let artifactUri: String
     public let fullFile: [String: String]
     public let approvalStatus: Int
@@ -451,7 +451,7 @@ public struct InteractionSubmitRequest: Codable, Sendable {
     }
 }
 
-public struct ImageDataPayload: Codable, Sendable {
+public nonisolated struct ImageDataPayload: Codable, Sendable {
     public let base64Data: String
     public let mimeType: String
     
@@ -461,7 +461,7 @@ public struct ImageDataPayload: Codable, Sendable {
     }
 }
 
-public struct MediaDataPayload: Codable, Sendable {
+public nonisolated struct MediaDataPayload: Codable, Sendable {
     public let inlineData: String
     public let mimeType: String
     
@@ -472,7 +472,7 @@ public struct MediaDataPayload: Codable, Sendable {
 }
 
 // Request to send a message
-public struct SendUserCascadeMessageRequest: Codable, Sendable {
+public nonisolated struct SendUserCascadeMessageRequest: Codable, Sendable {
     public let cascadeId: String
     public let model: String?
     public let items: [SendItem]
@@ -545,7 +545,7 @@ public struct SendUserCascadeMessageRequest: Codable, Sendable {
 }
 
 // Request to delete a queued agent message
-public struct DeleteAgentMessageRequest: Codable, Sendable {
+public nonisolated struct DeleteAgentMessageRequest: Codable, Sendable {
     public let messageId: String
     public let recipient: String
     
@@ -556,7 +556,7 @@ public struct DeleteAgentMessageRequest: Codable, Sendable {
 }
 
 // Request to cancel a task
-public struct CancelCascadeInvocationRequest: Codable, Sendable {
+public nonisolated struct CancelCascadeInvocationRequest: Codable, Sendable {
     public let cascadeId: String
     public let killBackgroundTasks: Bool?
     
@@ -833,7 +833,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         return id
     }
     
-    public enum MessageSender: Hashable, Sendable, Codable {
+    public nonisolated enum MessageSender: Hashable, Sendable, Codable {
         case user
         case agent
         case toolBatch(count: Int, tools: [String])
@@ -933,7 +933,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         }
     }
     
-    public init(
+    public nonisolated init(
         id: String = UUID().uuidString,
         sender: MessageSender,
         content: String,
@@ -1009,22 +1009,22 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         return nil
     }
     
-    public var isUser: Bool {
+    public nonisolated var isUser: Bool {
         if case .user = sender { return true }
         return false
     }
 
-    public var isAgent: Bool {
+    public nonisolated var isAgent: Bool {
         if case .agent = sender { return true }
         return false
     }
 
-    public var isToolBatch: Bool {
+    public nonisolated var isToolBatch: Bool {
         if case .toolBatch = sender { return true }
         return false
     }
 
-    public var isError: Bool {
+    public nonisolated var isError: Bool {
         if case .error = sender { return true }
         return false
     }
@@ -1063,7 +1063,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
 
     /// Self-heals cached `tools-*` messages that were briefly misclassified as `.agent`
     /// when `case "tools":` was missing from REST decoding.
-    public func repairedFromLegacyToolMisclassification() -> ChatMessage {
+    public nonisolated func repairedFromLegacyToolMisclassification() -> ChatMessage {
         guard isAgent,
               id.hasPrefix("tools-"),
               artifacts.isEmpty,

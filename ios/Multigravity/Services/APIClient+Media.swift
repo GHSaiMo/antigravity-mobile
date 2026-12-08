@@ -38,7 +38,7 @@ extension APIClient {
 
     /// Resolves a raw media/image URI into a loadable HTTP URL for the mobile client.
     /// Authentication is injected via HTTP `Authorization: Bearer` header in `NetworkTransport` (never in query URLs).
-    public func resolveMediaURL(_ raw: String, baseURL: URL, cascadeId: String? = nil) -> String {
+    public nonisolated func resolveMediaURL(_ raw: String, baseURL: URL, cascadeId: String? = nil) -> String {
         var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.hasPrefix("MEDIA:") {
             clean = String(clean.dropFirst(6)).trimmingCharacters(in: .whitespaces)
@@ -538,7 +538,7 @@ extension APIClient {
         return data
     }
 
-    private func stripFileSchemeForGateway(_ raw: String) -> String {
+    private nonisolated func stripFileSchemeForGateway(_ raw: String) -> String {
         guard raw.count >= 7, raw.prefix(7).lowercased() == "file://" else { return raw }
         var dropped = String(raw.dropFirst(7))
         // Per RFC 8089, strip optional "localhost" authority when followed by a path separator.

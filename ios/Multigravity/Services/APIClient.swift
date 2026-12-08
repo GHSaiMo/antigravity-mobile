@@ -1,6 +1,6 @@
 import Foundation
 
-public final class APIClient: Sendable {
+public nonisolated final class APIClient: Sendable {
     public static let shared = APIClient()
     
     let transport: NetworkTransport
@@ -81,7 +81,8 @@ public final class APIClient: Sendable {
     }
 
     // Core ConnectRPC POST request
-    public func rpc<Req: Encodable, Resp: Decodable>(
+    @concurrent
+    public func rpc<Req: Encodable & Sendable, Resp: Decodable & Sendable>(
         method: String,
         body: Req,
         baseURL: URL,

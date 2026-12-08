@@ -5,7 +5,7 @@ import os
 
 /// Thread-safe monotonic epoch & active-profile state readable from any isolation context
 /// (including `nonisolated` `NetworkTransport` and `E2EECrypto`).
-public final class GatewayRuntimeState: Sendable {
+public nonisolated final class GatewayRuntimeState: Sendable {
     public static let shared = GatewayRuntimeState()
 
     private struct State {
@@ -300,7 +300,7 @@ public struct GatewayProfile: Codable, Identifiable, Equatable, Sendable {
 
 /// Self-contained, side-effect-free credentials and endpoints for sending requests to any paired gateway
 /// (active or inactive) without reading or mutating global `AppSettings` / `KeychainHelper` state.
-public struct GatewayRequestContext: Sendable {
+public nonisolated struct GatewayRequestContext: Sendable {
     public let profileId: String
     public let gatewayId: String?
     public let displayName: String

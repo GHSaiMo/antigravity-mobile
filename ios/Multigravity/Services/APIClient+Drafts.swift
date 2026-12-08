@@ -239,7 +239,13 @@ extension APIClient {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
         request.timeoutInterval = 30.0
-        if let token = KeychainHelper.shared.read(key: .deviceToken) ?? AppSettings.shared.deviceToken, !token.isEmpty {
+        let resolvedToken: String?
+        if let keychainToken = KeychainHelper.shared.read(key: .deviceToken) {
+            resolvedToken = keychainToken
+        } else {
+            resolvedToken = await MainActor.run { AppSettings.shared.deviceToken }
+        }
+        if let token = resolvedToken, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 

@@ -4,7 +4,7 @@ import Security
 
 /// KeychainHelper provides secure storage for sensitive gateway credentials using iOS Keychain.
 /// Supports per-gateway profile namespaces while remaining 100% backward-compatible with legacy single-gateway keys.
-public final class KeychainHelper: Sendable {
+public nonisolated final class KeychainHelper: Sendable {
     public static let shared = KeychainHelper()
     
     private let serviceName = "com.antigravity.mobile.auth"

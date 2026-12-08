@@ -1163,13 +1163,13 @@ public enum FileIconResolver {
         return regex.stringByReplacingMatches(in: text, range: NSRange(location: 0, length: ns.length), withTemplate: "$1")
     }
 
-    private static let imageExtensionsSet: Set<String> = [
+    private nonisolated static let imageExtensionsSet: Set<String> = [
         "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif"
     ]
 
     /// Checks whether a given path, URL or filename represents an image format.
     /// Also inspects the `uri` query parameter for gateway `/api/v1/files/raw?uri=...` URLs.
-    public static func isImage(for pathOrName: String) -> Bool {
+    public nonisolated static func isImage(for pathOrName: String) -> Bool {
         let trimmed = pathOrName.trimmingCharacters(in: .whitespacesAndNewlines)
             .trimmingCharacters(in: CharacterSet(charactersIn: "`'\""))
         guard !trimmed.isEmpty else { return false }
