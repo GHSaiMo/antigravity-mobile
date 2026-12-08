@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 
 	"github.com/gorilla/websocket"
 )
@@ -31,7 +32,7 @@ func (s *atomicStubInspector) Stop()                                 {}
 func (s *atomicStubInspector) OnUpdate(func(inspector.InstanceInfo)) {}
 
 func TestHubEvents_SharedStateBroadcasterPreparedMessage(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	insp := &atomicStubInspector{port: 12345}
 	insp.healthy.Store(true)
@@ -98,7 +99,7 @@ func TestHubEvents_SharedStateBroadcasterPreparedMessage(t *testing.T) {
 }
 
 func BenchmarkHubAggregatedList(b *testing.B) {
-	b.Setenv("HOME", b.TempDir())
+	testutil.TempHome(b)
 
 	makeNodeSummaries := func(prefix string, count int) map[string]any {
 		m := make(map[string]any, count)

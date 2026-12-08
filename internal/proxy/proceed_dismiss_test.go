@@ -8,6 +8,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 type recordingAlertClearSink struct {
@@ -39,7 +41,7 @@ func (s *recordingAlertClearSink) OnCascadeAlertCleared(cascadeID, dismissKey, f
 }
 
 func TestProceedDismissPersistenceAndStepAdvancement(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	cid := "11111111-1111-1111-1111-111111111111"
 
 	if IsProceedDismissed(cid, 122) {
@@ -74,7 +76,7 @@ func TestProceedDismissPersistenceAndStepAdvancement(t *testing.T) {
 }
 
 func TestHandleDismissProceedAndArchiveTriggerAlertClear(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	cid := "22222222-2222-2222-2222-222222222222"
 
 	p := &Proxy{}
@@ -134,7 +136,7 @@ func TestHandleDismissProceedAndArchiveTriggerAlertClear(t *testing.T) {
 }
 
 func TestIsCascadeArchivedChecksSummaryAndDisk(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	cid := "33333333-3333-3333-3333-333333333333"
 
 	if IsCascadeArchived(cid, map[string]interface{}{}) {
@@ -157,7 +159,7 @@ func TestIsCascadeArchivedChecksSummaryAndDisk(t *testing.T) {
 }
 
 func TestHandleDismissAttentionErrorAndInteractionWithAutoRevive(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	cid := "44444444-4444-4444-4444-444444444444"
 
 	p := &Proxy{}

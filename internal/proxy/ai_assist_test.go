@@ -16,6 +16,7 @@ import (
 
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestAIAssistPrefs_DefaultsAndPersistence(t *testing.T) {
@@ -119,7 +120,7 @@ func TestTitleNeedsTranslation_MultiLocaleRules(t *testing.T) {
 
 func TestTitleTranslator_FutureOnlyOverwriteAndSkipExisting(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	oldDebounce := titleTranslateDebounce
 	titleTranslateDebounce = 15 * time.Millisecond
@@ -299,7 +300,7 @@ func TestTitleTranslator_FutureOnlyOverwriteAndSkipExisting(t *testing.T) {
 }
 
 func TestExtractFutureTitleCandidate_SanitizedAnnotationFallback(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	enabledAt := time.Now().Add(-1 * time.Minute)
 	futureStr := time.Now().Add(5 * time.Second).UTC().Format(time.RFC3339Nano)
@@ -528,7 +529,7 @@ func TestTitleTranslator_LongTitleAbove36RunesEndToEnd(t *testing.T) {
 
 func TestNextPrompt_GatesSanitizationAndAsyncResolution(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	enabled := true
@@ -646,7 +647,7 @@ func TestNextPrompt_GatesSanitizationAndAsyncResolution(t *testing.T) {
 
 func TestNextPrompt_StaleSessionServesCachedWithoutRescheduling(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	enabled := true
@@ -783,7 +784,7 @@ func TestLiveTextNeedsTranslation_MixedLanguageAndLocales(t *testing.T) {
 
 func TestLiveTextTranslator_SeparateTogglesCopyOnWriteAndLiveActivity(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	lang := "zh-Hans"
@@ -924,7 +925,7 @@ func TestLiveTextTranslator_SeparateTogglesCopyOnWriteAndLiveActivity(t *testing
 
 func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// 1. cleanTranslatedTitleOutput must NOT truncate titles longer than 36 runes (up to 80 runes).
 	longTranslated := "Antigravity Context Viewer 移动端功能设计与多端适配方案总结"
@@ -1040,7 +1041,7 @@ func TestTitleTranslator_OutputValidationFallbackAndNoTruncation(t *testing.T) {
 
 func TestLiveTextTranslator_RejectsEchoAndRetriesFallbackModel(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := NewProxy(inspector.NewInspector(time.Second))
 	lang := "zh-Hans"
@@ -1092,7 +1093,7 @@ func TestLiveTextTranslator_RejectsEchoAndRetriesFallbackModel(t *testing.T) {
 
 func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	prevNative := i18n.GetNativeLocale()
 	t.Cleanup(func() { i18n.SetNativeLocale(prevNative) })
 	i18n.SetNativeLocale("zh-CN")
@@ -1805,7 +1806,7 @@ func TestAIAssistCustomAPIKey_SecurityIsolationSSRFRedirectsAndProtocols(t *test
 
 func TestAIAssist_BuiltinNeverDefaultUnlessExplicitlySelected(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MGY_AI_ASSIST_ENGINE", "")
 	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
 
@@ -1880,7 +1881,7 @@ func TestAIAssist_BuiltinNeverDefaultUnlessExplicitlySelected(t *testing.T) {
 
 func TestAIAssist_DecoupledTranslationAndNextPromptEngines(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	translateHits := 0
 	mtServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -2072,7 +2073,7 @@ func TestScriptCheckSkipsChineseWithCodeTokensAndLinks(t *testing.T) {
 func TestAIAssistEngineProfiles_PersistAcrossSwitchesAndReload(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MGY_AI_ASSIST_ENGINE", "")
 	t.Setenv("MGY_AI_ASSIST_API_KEY", "")
 
@@ -2208,7 +2209,7 @@ func TestAIAssistEngineProfiles_PersistAcrossSwitchesAndReload(t *testing.T) {
 func TestAIAssistEngineProfiles_LegacyDiskUpgradeBackfill(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// Simulate pre-upgrade ai_assist_prefs.json without providerProfiles / slotProfiles
 	legacyJSON := `{
@@ -2348,7 +2349,7 @@ func TestNextPromptLanguageDetection_QuotedAndMixedProse(t *testing.T) {
 func TestLiveSummaryTitleTranslations_LocaleIsolationAndCachePartition(t *testing.T) {
 	tmp := t.TempDir()
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	const (
 		cid      = "cid-locale-iso-1"

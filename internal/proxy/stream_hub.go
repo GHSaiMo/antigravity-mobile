@@ -9,6 +9,14 @@ import (
 	"time"
 )
 
+// streamFirstFetchErrBackoff controls retry backoffs when a cascade stream's initial
+// upstream fetch fails. Package-level vars so unit tests can shorten retry wait times.
+var (
+	streamFirstFetchErrBackoff      = 1000 * time.Millisecond
+	streamFirstFetchErrBackoffMid   = 2000 * time.Millisecond
+	streamFirstFetchErrBackoffHeavy = 5000 * time.Millisecond
+)
+
 // cascadeStreamHubKey identifies a shared stream producer. Clients sharing the same
 // (cascadeID, uiLang, langHint) share one upstream polling/reactive producer and parse pass,
 // while projecting independent wire shapes (format=messages vs steps, messages=0, paged/stepWindow,
@@ -416,11 +424,11 @@ func (s *cascadeStreamSlot) run() {
 				desktopModelName: desktopModelName,
 				fallbackTitle:    s.initialTitle,
 			})
-			backoff := 1000 * time.Millisecond
+			backoff := streamFirstFetchErrBackoff
 			if firstFetchErrCount >= 6 {
-				backoff = 5000 * time.Millisecond
+				backoff = streamFirstFetchErrBackoffHeavy
 			} else if firstFetchErrCount >= 3 {
-				backoff = 2000 * time.Millisecond
+				backoff = streamFirstFetchErrBackoffMid
 			}
 			resetTickerSafe(ticker, backoff)
 			return

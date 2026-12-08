@@ -303,11 +303,11 @@ func isDarwinAntigravityForeground(bundleID, name, bundlePath, execPath, customA
 			return true
 		}
 		if custom := strings.TrimSpace(customAppPath); custom != "" {
-			lowerCustom := strings.ToLower(filepath.Clean(custom))
-			if lowerP == lowerCustom {
+			lowerCustom := strings.ToLower(filepath.ToSlash(filepath.Clean(custom)))
+			if strings.ToLower(filepath.ToSlash(filepath.Clean(p))) == lowerCustom {
 				return true
 			}
-			if !strings.HasSuffix(lowerCustom, ".app") && strings.ToLower(filepath.Clean(execPath)) == lowerCustom {
+			if !strings.HasSuffix(lowerCustom, ".app") && strings.ToLower(filepath.ToSlash(filepath.Clean(execPath))) == lowerCustom {
 				return true
 			}
 		}

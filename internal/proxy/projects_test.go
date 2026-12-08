@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestProjectsEndpoint(t *testing.T) {
@@ -1006,8 +1007,7 @@ func TestGetProjects_StrictOfficialAlignment(t *testing.T) {
 }
 
 func TestBuildWorkspaceDisplayNameResolver(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
 	t.Setenv("MULTIGRAVITY_DATA_DIR", filepath.Join(tmpHome, ".multigravity"))
 	t.Setenv("APPDATA", "")

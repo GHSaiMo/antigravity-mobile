@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 	"syscall"
 	"testing"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHandleFileRaw_TempDirFIFODoesNotHang(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.TempHome(t)
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
 	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
 	resetWorkspaceRootsForTest()

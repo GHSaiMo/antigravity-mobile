@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func newMockArchivedUpstreamProxy(t *testing.T, summaries map[string]map[string]interface{}) (*Proxy, func()) {
@@ -198,8 +199,7 @@ func TestExcludeArchivedAndPaginatedArchivedConversations(t *testing.T) {
 }
 
 func TestArchivedConversations_PreservesCloudEmptyDraftsTopLevelAndDiskTitles(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	convDir := filepath.Join(home, ".gemini", "antigravity", "conversations")
 	annDir := filepath.Join(home, ".gemini", "antigravity", "annotations")
 	if err := os.MkdirAll(convDir, 0o700); err != nil {

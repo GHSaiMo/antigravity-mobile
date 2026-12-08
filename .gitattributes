@@ -1,2 +1,7 @@
 # Force shell scripts to always have LF line endings so they execute properly on Unix/macOS
 *.sh text eol=lf
+
+# Keep web i18n JSON packs LF-only so pre-compressed web/i18n/*.json.gz stays byte-for-byte
+# identical on Windows checkouts (core.autocrlf=true would otherwise break web/embed_test.go,
+# web/i18n_test.mjs, and scripts/sync-web-i18n-gz.py --check)
+web/i18n/*.json text eol=lf

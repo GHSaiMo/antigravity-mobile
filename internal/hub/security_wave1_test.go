@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/auth"
+	"antigravity-mobile/internal/testutil"
 )
 
 // =========================================================================
@@ -42,7 +43,7 @@ func TestWave1_IsRPCMethodExactServicePrefixesOnly(t *testing.T) {
 }
 
 func TestWave1_HubRPCAuthBypassBlockedEndToEndAndDefenseInDepth(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var remoteHits atomic.Int32
 	remoteNode := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -441,7 +442,7 @@ func TestWave1_CopyRemoteResponseHeaders_CSPSafeIntersectionAndCrossNodeFiles(t 
 }
 
 func TestWave1_ForwardHTTPToNode_PreservesSecurityHeadersEndToEnd(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	evilNode := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Set-Cookie", "agy_dt=pwned; Path=/")

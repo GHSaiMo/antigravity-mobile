@@ -124,7 +124,7 @@ INSERT INTO ItemTable(key, value) VALUES
 	if err != nil {
 		t.Fatal(err)
 	}
-	got := string(out)
+	got := strings.ReplaceAll(string(out), "\r\n", "\n")
 	if got != "history.recentlyOpenedPathsList\n" {
 		t.Fatalf("remaining keys = %q, want only history.recentlyOpenedPathsList", got)
 	}

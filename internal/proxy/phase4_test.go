@@ -14,6 +14,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func newPhase4MockProxy(t *testing.T, handler http.HandlerFunc) (*Proxy, *httptest.Server) {
@@ -382,8 +384,7 @@ func TestPhase4LoopbackOAuthCallbackForwardSecurity(t *testing.T) {
 }
 
 func TestPhase4MarketplaceUpdateSearchSnapshotsStar(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 
 	// Prepare a mock workspace and changelog file inside tmpHome
 	wsDir := filepath.Join(tmpHome, "demo-ws")
@@ -546,8 +547,7 @@ func TestPhase4MarketplaceUpdateSearchSnapshotsStar(t *testing.T) {
 }
 
 func TestPhase4RemotesAntigravity238Protocol(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	sshDir := filepath.Join(tmpHome, ".ssh")
 	incDir := filepath.Join(sshDir, "config.d")
 	if err := os.MkdirAll(incDir, 0o700); err != nil {
@@ -857,7 +857,7 @@ Host included-gpu
 }
 
 func TestPhase4RemotesErrorPropagation(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	t.Run("ListRemotes error is propagated instead of empty 200", func(t *testing.T) {
 		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
@@ -928,7 +928,7 @@ func TestPhase4RemotesErrorPropagation(t *testing.T) {
 }
 
 func TestPhase4RemotesLegacyObjectFallback(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var saveAttempts, connectAttempts int
 	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {

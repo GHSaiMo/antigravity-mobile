@@ -16,6 +16,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/service"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestExtractGlobalCLIFlags(t *testing.T) {
@@ -105,8 +106,7 @@ func TestGlobalDataDirOverrideTakesEffectBeforeLoadDotEnv(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_ENV", "")
 	t.Setenv("MULTIGRAVITY_PORT", "")
 	t.Setenv("MULTIGRAVITY_TRUST_LAN", "")
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("USERPROFILE", t.TempDir())
+	testutil.TempHome(t)
 
 	resolved, err := applyGlobalDataDirOverride(customDir)
 	if err != nil {

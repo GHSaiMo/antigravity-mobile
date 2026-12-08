@@ -15,6 +15,7 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestWatcherStateTransitions(t *testing.T) {
@@ -726,8 +727,7 @@ func TestWatcherSuppressesCanceledRunAndChildSubagentCompletion(t *testing.T) {
 }
 
 func TestWatcherSwarmCollaborationSuppressesIntermediateCompletion(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	coordID := "cas-swarm-coord-59"
 	workerID := "cas-swarm-worker-59"
@@ -971,8 +971,7 @@ func TestWatcherSwarmCollaborationSuppressesIntermediateCompletion(t *testing.T)
 }
 
 func TestWatcherSwarmUnkilledWorkersNotifyAfterQuiescenceGrace(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	coordID := "cas-swarm-grace-59"
 	workerID := "cas-swarm-grace-worker-59"
@@ -1104,4 +1103,3 @@ func TestWatcherSwarmUnkilledWorkersNotifyAfterQuiescenceGrace(t *testing.T) {
 		t.Fatalf("expected 1 push after Swarm quiescence grace elapsed, got %d", sender.count.Load())
 	}
 }
-

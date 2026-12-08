@@ -23,11 +23,11 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/proxy"
 	"antigravity-mobile/internal/securefile"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	t.Setenv("BARK_URL", "")
 	t.Setenv("FEISHU_WEBHOOK_URL", "")
 	t.Setenv("DINGTALK_WEBHOOK_URL", "")
@@ -192,7 +192,7 @@ func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
 }
 
 func TestBark_Plaintext_Markdown_Icons_AutoRecall_ClickModes(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	var (
 		mu       sync.Mutex
 		requests []struct {
@@ -333,7 +333,7 @@ func TestBark_Plaintext_Markdown_Icons_AutoRecall_ClickModes(t *testing.T) {
 }
 
 func TestBark_AES256GCM_Encryption_Recall_And_4KBBudget(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const encKey = "0123456789abcdef0123456789abcdef"
 
 	var (
@@ -444,7 +444,7 @@ func TestBark_AES256GCM_Encryption_Recall_And_4KBBudget(t *testing.T) {
 }
 
 func TestProviders_Feishu_DingTalk_Telegram_GenericWebhook(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	fixedNow := time.Unix(1700000123, 456000000).UTC()
 
 	var (
@@ -743,7 +743,7 @@ func TestWebhookSSRFGuard_And_RedirectBlocking(t *testing.T) {
 }
 
 func TestWebhookPushRedaction_AllProviders(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	secretTitle := "TopSecretMergerProject"
 	secretCmd := "psql postgres://prod-db/finance -c 'SELECT * FROM salaries'"
 	secretReason := "matches_prod_finance_rule"
@@ -833,7 +833,7 @@ func TestWebhookPushRedaction_AllProviders(t *testing.T) {
 }
 
 func TestWebhookDispatcher_EventFiltering_Localization_Retry_DesktopMute(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	var (
 		mu         sync.Mutex
 		jaPayloads []GenericWebhookEnvelope
@@ -924,7 +924,7 @@ func TestWebhookDispatcher_EventFiltering_Localization_Retry_DesktopMute(t *test
 }
 
 func TestWebhookSecurityHardening_NoSecretExfiltrationOnDraftOrURLOrTypeChange(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("TELEGRAM_BOT_TOKEN", "999888:SUPER_SECRET_ENV_TG_TOKEN")
 	t.Setenv("TELEGRAM_CHAT_ID", "-100999")
 	t.Setenv("FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/env-feishu-hook")
@@ -1032,7 +1032,7 @@ func TestWebhookSecurityHardening_NoSecretExfiltrationOnDraftOrURLOrTypeChange(t
 }
 
 func TestWebhookSecurityHardening_Redirects_ErrorMasking_Ports_RedactedProceed_And_Nonce(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// 1. ALL HTTP redirects (even to another valid local endpoint) MUST be rejected
 	var targetHits int32

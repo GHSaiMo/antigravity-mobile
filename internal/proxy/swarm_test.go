@@ -9,11 +9,12 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestSwarmParsingAndEndpoints(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	coordID := "cascade-swarm-coord"
 	swarmDir := filepath.Join(home, ".gemini", "antigravity", "brain", coordID, ".system_generated", "swarm")
@@ -114,8 +115,7 @@ func TestSwarmParsingAndEndpoints(t *testing.T) {
 }
 
 func TestSwarmNumericWaitSinceMtimeSortAndTranscript(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	// Clear cache between test runs
 	swarmCoordMu.Lock()
@@ -210,8 +210,7 @@ func TestSwarmNumericWaitSinceMtimeSortAndTranscript(t *testing.T) {
 }
 
 func TestSwarmNarratorNumericVersionFallbackAndTranscriptETag(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	brainBase := filepath.Join(home, ".gemini", "antigravity", "brain")
 	coordID := "coord-2321"
@@ -294,8 +293,7 @@ func TestSwarmNarratorNumericVersionFallbackAndTranscriptETag(t *testing.T) {
 }
 
 func TestSwarmPlanJsonAndToolActivityLabels(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	brainBase := filepath.Join(home, ".gemini", "antigravity", "brain")
 	coordID := "coord-hive-plan"
@@ -373,8 +371,7 @@ func TestSwarmPlanJsonAndToolActivityLabels(t *testing.T) {
 }
 
 func TestGetAllCascadeTrajectoriesPropagatesSwarmAndSubagentActivity(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	brainBase := filepath.Join(home, ".gemini", "antigravity", "brain")
 
@@ -593,8 +590,7 @@ func TestGetAllCascadeTrajectoriesPropagatesSwarmAndSubagentActivity(t *testing.
 }
 
 func TestInspectSwarmActivityForWatcher(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 
 	now := time.Date(2026, 12, 4, 23, 0, 0, 0, time.UTC)
 	brainBase := filepath.Join(home, ".gemini", "antigravity", "brain")

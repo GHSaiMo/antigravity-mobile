@@ -10,10 +10,11 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/notifier"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHubForwardedPushPreservesPushMeta(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	sender := newCaptureSender()
 	hubNotif := notifier.NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)

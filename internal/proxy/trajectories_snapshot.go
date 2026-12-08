@@ -19,7 +19,7 @@ import (
 // The Watcher (1.5-3.5s), every client list poll (4-10s per device) and several one-off
 // lookups all need the same list; sharing one upstream call per TTL window keeps the
 // language_server (and our JSON decoding) from being hit once per consumer.
-const allTrajectoriesTTL = time.Second
+var allTrajectoriesTTL = time.Second
 
 // summariesHubReconcileInterval bounds how often a full GetAllCascadeTrajectories RPC runs
 // for reconciliation while JetboxSubscribeToSummaries is actively streaming live deltas.

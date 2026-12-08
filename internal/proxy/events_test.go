@@ -14,6 +14,7 @@ import (
 	"github.com/gorilla/websocket"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestListSignature(t *testing.T) {
@@ -107,9 +108,9 @@ func TestEventsHubDetectorLifecycle(t *testing.T) {
 // End to end against a fake upstream: hello on connect, one "changed" frame when the list changes,
 // and silence while it does not.
 func TestHandleEventsEndToEnd(t *testing.T) {
-	oldPoll, oldNudge := eventsPollInterval, eventsNudgeSpacing
-	eventsPollInterval, eventsNudgeSpacing = 40*time.Millisecond, 0
-	defer func() { eventsPollInterval, eventsNudgeSpacing = oldPoll, oldNudge }()
+	oldPoll, oldNudge, oldTTL := eventsPollInterval, eventsNudgeSpacing, allTrajectoriesTTL
+	eventsPollInterval, eventsNudgeSpacing, allTrajectoriesTTL = 30*time.Millisecond, 0, 80*time.Millisecond
+	defer func() { eventsPollInterval, eventsNudgeSpacing, allTrajectoriesTTL = oldPoll, oldNudge, oldTTL }()
 
 	var mu sync.Mutex
 	status := "IDLE"
@@ -158,8 +159,8 @@ func TestHandleEventsEndToEnd(t *testing.T) {
 		t.Fatalf("hello: %+v ok=%v", hello, ok)
 	}
 
-	// Unchanged upstream (several poll cycles; the snapshot TTL is 1s) -> no frame.
-	if f, got := next(1300 * time.Millisecond); got {
+	// Unchanged upstream (several poll cycles beyond the shortened 80ms snapshot TTL) -> no frame.
+	if f, got := next(180 * time.Millisecond); got {
 		t.Fatalf("unexpected frame while nothing changed: %+v", f)
 	}
 
@@ -445,7 +446,7 @@ func TestProxy_WSDeviceTrackingDisconnectDeviceAndAll(t *testing.T) {
 }
 
 func TestGatewayStatusSummary_WaitingSubagentDismissedErrorAndBtwExclusion(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	insp := inspector.NewInspector(10 * time.Second)
 	p := NewProxy(insp)
@@ -486,4 +487,3 @@ func TestGatewayStatusSummary_WaitingSubagentDismissedErrorAndBtwExclusion(t *te
 		t.Fatalf("expected ErrorCount=0 because c-err-dismissed was dismissed, got %d", sum.ErrorCount)
 	}
 }
-

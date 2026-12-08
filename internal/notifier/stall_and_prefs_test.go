@@ -14,6 +14,7 @@ import (
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 )
 
 func boolPtr(v bool) *bool { return &v }
@@ -279,7 +280,7 @@ func TestWatcherStallDetectionProgressResetAndExemptions(t *testing.T) {
 }
 
 func TestNotifierSuppressesAllPushesForMutedCascade(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	n, sender := newQuotaTestNotifier()
 

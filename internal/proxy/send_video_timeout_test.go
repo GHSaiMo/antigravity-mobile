@@ -17,10 +17,11 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestSendUserCascadeMessage_SurvivesClientDisconnectDuringSlowVideoProcessing(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	inbox := setupInbox(t)
 	videoAtt := decodeAttachment(t, upload(t, "ScreenRecording_9mb.mp4", bytes.Repeat([]byte("M"), 4096)))
 
@@ -151,7 +152,7 @@ func TestSendUserCascadeMessage_SurvivesClientDisconnectDuringSlowVideoProcessin
 }
 
 func TestSendUserCascadeMessage_UpstreamErrorReleasesClientMessageDedup(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	var calls atomic.Int32
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
@@ -215,7 +216,7 @@ func TestSendUserCascadeMessage_UpstreamErrorReleasesClientMessageDedup(t *testi
 }
 
 func TestSendUserCascadeMessage_PreUpstreamErrorReleasesDedupAndCleansStagedDir(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	inbox := setupInbox(t)
 	videoAtt := decodeAttachment(t, upload(t, "clip.mp4", []byte("fake-mp4-bytes")))
 
@@ -283,7 +284,7 @@ func TestSendUserCascadeMessage_PreUpstreamErrorReleasesDedupAndCleansStagedDir(
 }
 
 func TestSendUserCascadeMessage_HashDedupNormalizesStagedMediaURI(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	inbox := setupInbox(t)
 	videoAtt := decodeAttachment(t, upload(t, "demo.mp4", []byte("mp4-payload-bytes")))
 
@@ -343,7 +344,7 @@ func TestSendUserCascadeMessage_HashDedupNormalizesStagedMediaURI(t *testing.T) 
 }
 
 func TestSendUserCascadeMessage_RespectsUpstreamTimeoutCeiling(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	origTimeout := sendUserCascadeUpstreamTimeout
 	sendUserCascadeUpstreamTimeout = 80 * time.Millisecond
 	defer func() { sendUserCascadeUpstreamTimeout = origTimeout }()
@@ -411,7 +412,7 @@ func TestSendUserCascadeMessage_RespectsUpstreamTimeoutCeiling(t *testing.T) {
 }
 
 func TestBtwStartAndReply_SlowVideoAttachmentUsesLongClient(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	setupInbox(t)
 	videoAtt := decodeAttachment(t, upload(t, "btw_clip.mp4", []byte("fake-mp4")))
 

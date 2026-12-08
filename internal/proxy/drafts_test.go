@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/e2ee"
+	"antigravity-mobile/internal/testutil"
 
 	"github.com/gorilla/websocket"
 )
@@ -664,8 +665,7 @@ func TestClearSentDraftTombstoneForCascadeAfterRevert(t *testing.T) {
 }
 
 func TestCloudDraftDirectSend_HydratesTextImageFileAndMarksSent(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
 	inbox := filepath.Join(tmp, "Inbox")
 	t.Setenv("MGY_INBOX_DIR", inbox)
@@ -866,8 +866,7 @@ func TestRoamingDrafts_NonDraftCommandsSkipPhantomTombstoneAndPopulateWSSentFing
 }
 
 func TestCloudDraftDirectSend_ConcurrentInFlightReturns409DraftInFlight(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
 	t.Setenv("MGY_INBOX_DIR", filepath.Join(tmp, "Inbox"))
 
@@ -951,8 +950,7 @@ func TestCloudDraftDirectSend_ConcurrentInFlightReturns409DraftInFlight(t *testi
 }
 
 func TestDeleteCascadeTrajectory_TombstonesActiveRoamingDraft(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
 	t.Setenv("MGY_INBOX_DIR", filepath.Join(tmp, "Inbox"))
 

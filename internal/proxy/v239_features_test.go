@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestV239_RPCBaselineAndCompatibility(t *testing.T) {
@@ -92,7 +94,7 @@ func TestV239_ErrorClassify_FiveHourLimitAndGeminiAPIKey(t *testing.T) {
 }
 
 func TestV239_ForkLineagePersistenceAndResolveOrigin(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	forkLineageMu.Lock()
 	forkLineageCache = nil
 	forkLineagePath = ""
@@ -307,8 +309,7 @@ func TestV239_RemoteToolsHandlers_SuccessAndUnsupportedFallback(t *testing.T) {
 		}
 
 		// 2. Upload remote skill from temp HOME skill file
-		tmpHome := t.TempDir()
-		t.Setenv("HOME", tmpHome)
+		tmpHome := testutil.TempHome(t)
 		skillDir := filepath.Join(tmpHome, ".gemini", "antigravity", "skills", "demo-skill")
 		if err := os.MkdirAll(skillDir, 0o755); err != nil {
 			t.Fatal(err)

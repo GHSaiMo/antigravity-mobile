@@ -16,12 +16,13 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 
 	"github.com/gorilla/websocket"
 )
 
 func TestHubAggregatedTrajectories_SingleflightRevETag304AndInvalidation(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var remoteCalls atomic.Int32
 	var localCalls atomic.Int32
@@ -163,7 +164,7 @@ func TestHubAggregatedTrajectories_SingleflightRevETag304AndInvalidation(t *test
 }
 
 func TestHubEvents_RemoteSummariesDeltaPropagationAndLegacyFallback(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	remotePushCh := make(chan hubEventsFrame, 4)
@@ -319,7 +320,7 @@ func TestHubEvents_RemoteSummariesDeltaPropagationAndLegacyFallback(t *testing.T
 }
 
 func TestHubProbeCascadeOwner_SingleflightAndNegativeCache(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var remoteListCalls atomic.Int32
 	var remoteProbeCalls atomic.Int32
@@ -426,7 +427,7 @@ func TestHubProbeCascadeOwner_SingleflightAndNegativeCache(t *testing.T) {
 }
 
 func TestHubBoundedMapCaps(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	h, err := NewHub(Options{
 		HubID:            "hub-p2-caps",
@@ -509,7 +510,7 @@ func TestHubBoundedMapCaps(t *testing.T) {
 }
 
 func TestHubSingleNodeFastPath_BootstrapAndStreamingWSBridge(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	if hubWSUpgrader.WriteBufferPool == nil {
 		t.Fatal("expected hubWSUpgrader.WriteBufferPool to be initialized")

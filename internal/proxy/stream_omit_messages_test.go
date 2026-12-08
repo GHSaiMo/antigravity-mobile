@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 	"github.com/gorilla/websocket"
 )
 
@@ -35,7 +36,7 @@ func readStreamInit(t *testing.T, serverURL, cascadeID, extra string) map[string
 }
 
 func TestCascadeStreamMessagesZeroOmitsMessagesWindow(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cascade-omit-messages"
 	trajectory := `{"status":"CASCADE_RUN_STATUS_IDLE","trajectory":{"cascadeId":"` + cid + `","steps":[` +
 		`{"type":"CORTEX_STEP_TYPE_USER_INPUT","status":"CORTEX_STEP_STATUS_DONE","userInput":{"items":[{"text":"hello"}]}},` +

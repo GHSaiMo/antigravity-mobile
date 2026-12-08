@@ -6,11 +6,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHandleWorkflowTemplates_Lifecycle(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	tmpDir := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
 
 	p := &Proxy{}
@@ -112,8 +113,7 @@ func TestHandleWorkflowTemplates_Lifecycle(t *testing.T) {
 }
 
 func TestHandleWorkflowTemplates_Validation(t *testing.T) {
-	tmpDir := t.TempDir()
-	t.Setenv("HOME", tmpDir)
+	tmpDir := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
 
 	p := &Proxy{}

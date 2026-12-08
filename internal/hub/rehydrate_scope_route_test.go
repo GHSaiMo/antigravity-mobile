@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/auth"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHubAIAssistPrefs_RehydrateScopeNotBroadcast(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var peer1Hits, peer2Hits, localHits atomic.Int32
 	peer1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -186,7 +187,7 @@ func TestHubAIAssistPrefs_RehydrateScopeNotBroadcast(t *testing.T) {
 }
 
 func TestHubAIAssistPrefs_HeadlessRejectsExplicitLocalNode(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var localHits, peerHits atomic.Int32
 	peer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

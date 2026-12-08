@@ -9,11 +9,13 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHandleCascadeChapters_AsyncPollConvergence(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	origInterval := chapterPollInterval
 	origMaxWait := chapterPollMaxWait
@@ -89,7 +91,7 @@ func TestHandleCascadeChapters_AsyncPollConvergence(t *testing.T) {
 
 func TestHandleCascadeChapters_SmartTranslationAndCache(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		if !strings.HasSuffix(r.URL.Path, "/GetChapterTitles") {

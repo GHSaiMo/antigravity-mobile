@@ -15,10 +15,11 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestWebhookDispatcher_HTTP2AndSelfHostIPCache(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	d := NewWebhookDispatcher(nil, WebhookDispatcherOptions{})
 	tr, ok := d.client.Transport.(*http.Transport)
@@ -57,7 +58,7 @@ func TestWebhookDispatcher_HTTP2AndSelfHostIPCache(t *testing.T) {
 }
 
 func TestFCMClient_HTTP2BoundedSemaphoreNo4xxRetryAnd429Backoff(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// 1. Verify dedicated HTTP/2 transport config.
 	fBase := NewFCMClient(config.NotificationConfig{FCMDeviceToken: "tok"})
@@ -166,7 +167,7 @@ func TestFCMClient_HTTP2BoundedSemaphoreNo4xxRetryAnd429Backoff(t *testing.T) {
 }
 
 func TestLiveActivityDispatcher_ParallelSendsAndVictimEvictionLockSafety(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var inFlight atomic.Int32
 	var maxInFlight atomic.Int32

@@ -18,6 +18,7 @@ import (
 	"unicode/utf16"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 	"github.com/gorilla/websocket"
 )
 
@@ -28,7 +29,7 @@ func utf16LenRef(s string) int {
 // --- #9.1: Incremental stepsUpdate tail-patch, fallback, parse cache parity & COW resume ---
 
 func TestPhase2IncrementalStepsUpdateTailPatchAndFallback(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cid-p2-inc-steps"
 	defer ClearTrajectoryCache(cid)
 
@@ -177,7 +178,7 @@ func TestPhase2IncrementalStepsUpdateTailPatchAndFallback(t *testing.T) {
 }
 
 func TestPhase2ParseCacheBitForBitParity(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	p := &Proxy{}
 
 	buildResp := func(turns int, tailAppend string, tailRunning bool) *upstreamTrajectoryResp {
@@ -331,7 +332,7 @@ func TestPhase2StreamResumeCOWStepSigsRace(t *testing.T) {
 // --- #9.2: Per-ID enriched summary cache, relaxed reconcile & prewarm classify cache ---
 
 func TestPhase2PerIDEnrichedSummaryCacheHitRatio(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	p := &Proxy{}
 
 	entries := make(map[string]json.RawMessage, 30)
@@ -394,7 +395,7 @@ func TestPhase2PerIDEnrichedSummaryCacheHitRatio(t *testing.T) {
 }
 
 func TestPhase2RelaxedReconcileWhenSummariesHubLive(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	// Clear any recent-mutation flags left over from earlier tests in the same package run.
 	defaultTrajCache.trajCacheMu.Lock()
 	defaultTrajCache.mutatedUntil = make(map[string]time.Time)
@@ -479,7 +480,7 @@ func TestPhase2PrewarmClassifyCache(t *testing.T) {
 // --- #9.3: Precomputed childrenByParent COW, cached swarm members & async ContextMeter ---
 
 func TestPhase2ChildrenByParentCOWAndSubagentView(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	rawMap := map[string]json.RawMessage{
 		"parent-1": json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":4,"summary":"Parent"}`),
 		"child-1":  json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":2,"summary":"Child","parentConversationId":"parent-1"}`),
@@ -529,8 +530,7 @@ func TestPhase2ChildrenByParentCOWAndSubagentView(t *testing.T) {
 }
 
 func TestPhase2DirectSwarmMembersCachedAndNegativeMiss(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	setActiveAntigravityDataDir("")
 	t.Cleanup(func() { setActiveAntigravityDataDir("") })
 
@@ -564,7 +564,7 @@ func TestPhase2DirectSwarmMembersCachedAndNegativeMiss(t *testing.T) {
 }
 
 func TestPhase2SubagentContextMeterAsyncRefreshBoundedParallel(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const rootID = "root-cm-async"
 
 	var inFlight atomic.Int32
@@ -635,7 +635,7 @@ func TestPhase2SubagentContextMeterAsyncRefreshBoundedParallel(t *testing.T) {
 // --- #9.4: Shared Broadcast Hub Fan-out & Decoupled Writer/Ping Liveness ---
 
 func TestPhase2StreamHubFanoutSharesSingleProducer(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	oldLinger := agentStateStreamLinger
 	agentStateStreamLinger = 0
 	defer func() { agentStateStreamLinger = oldLinger }()
@@ -762,7 +762,7 @@ func TestPhase2StreamHubFanoutSharesSingleProducer(t *testing.T) {
 }
 
 func TestPhase2StreamPingNotStarvedBySlowUpstreamRPC(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	oldPing := streamPingInterval
 	streamPingInterval = 40 * time.Millisecond
 	defer func() { streamPingInterval = oldPing }()
@@ -1082,7 +1082,7 @@ func TestPhase2Delta2StepPlannerResponseUTF16Append(t *testing.T) {
 // --- Cross-Layer GET /gateway/bootstrap ---
 
 func TestPhase2GatewayBootstrapEndpoint(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")

@@ -20,13 +20,14 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
+	"antigravity-mobile/internal/testutil"
 	"github.com/gorilla/websocket"
 )
 
 // --- #9.11: Context cancellation & HTTP keep-alive connection reuse on non-200 errors ---
 
 func TestPhase3ContextCancellationAbortsUpstreamRPCs(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	stopSrv := make(chan struct{})
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -109,7 +110,7 @@ func TestPhase3ContextCancellationAbortsUpstreamRPCs(t *testing.T) {
 }
 
 func TestPhase3Non200DrainsBodyForKeepAliveReuse(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	errPayload := []byte(`{"code":"internal","message":"` + strings.Repeat("upstream busy ", 40) + `"}`)
 	var mu sync.Mutex
@@ -179,7 +180,7 @@ func TestPhase3Non200DrainsBodyForKeepAliveReuse(t *testing.T) {
 // --- #9.13: Zero-parse browser frames & HandleWSProxy write deadline coordination ---
 
 func TestPhase3BrowserFrameZeroParseSpliceAndFallbacks(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// 1. Large 1 MiB base64 payload + nested "ok":false + URL with \u0026 must take zero-parse fast path.
 	bigB64 := strings.Repeat("QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVo0NTY3ODkw", 24000) // ~1 MiB
@@ -271,7 +272,7 @@ func TestPhase3BrowserFrameZeroParseSpliceAndFallbacks(t *testing.T) {
 }
 
 func TestPhase3WSConnWriterNoPingDeadlineRace(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// 1. Direct wsConnWriter unit & -race verification:
 	// - Mid-frame SendPing defers without racing or shortening active write deadline.
@@ -374,7 +375,7 @@ func TestPhase3WSConnWriterNoPingDeadlineRace(t *testing.T) {
 }
 
 func TestPhase3HandleWSProxyLargeStreamWithRapidHeartbeats(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	oldHB := wsProxyHeartbeatInterval
 	wsProxyHeartbeatInterval = 25 * time.Millisecond
 	defer func() { wsProxyHeartbeatInterval = oldHB }()
@@ -604,7 +605,7 @@ func BenchmarkStreamDeltaV2Append(b *testing.B) {
 // BenchmarkSummariesDeltaSingleChange measures Phase 2 O(|Δ|) per-ID enriched summary caching
 // when 1 of 100 conversations updates vs cold full-list enrichment.
 func BenchmarkSummariesDeltaSingleChange(b *testing.B) {
-	b.Setenv("HOME", b.TempDir())
+	testutil.TempHome(b)
 	p := &Proxy{}
 
 	const totalConvs = 100
@@ -679,8 +680,7 @@ func BenchmarkSummariesDeltaSingleChange(b *testing.B) {
 // on EnrichSummariesHierarchy (verifying ns/op & 0 allocs/op on cached idle hit + fast stamp hit
 // on running conversations).
 func BenchmarkEnrichSummariesHierarchyCached(b *testing.B) {
-	home := b.TempDir()
-	b.Setenv("HOME", home)
+	home := testutil.TempHome(b)
 
 	activeAntigravityDataDirMu.RLock()
 	prevDataDir := activeAntigravityDataDir

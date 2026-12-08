@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestParseSimpleYAMLKeyValues(t *testing.T) {
@@ -64,8 +65,7 @@ func TestAntigravityManifestFilename(t *testing.T) {
 }
 
 func TestResolveDesktopUpdateConfigFromBundleAndStagingID(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 	if runtime.GOOS == "linux" {
 		t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmp, ".config"))
 	}

@@ -11,10 +11,11 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestCascadeMessagesETagAnd304(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cascade-etag-test"
 	var version atomic.Int32
 	version.Store(1)
@@ -89,7 +90,7 @@ func TestCascadeMessagesETagAnd304(t *testing.T) {
 }
 
 func TestCascadeMessagesFieldsMetaAnd304(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cascade-meta-test"
 
 	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

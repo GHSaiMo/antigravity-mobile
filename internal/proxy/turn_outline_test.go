@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestBuildTurnOutline(t *testing.T) {
@@ -56,7 +57,7 @@ func TestBuildTurnOutline(t *testing.T) {
 }
 
 func TestCascadeMessagesTurnOutlineAndFromOffset(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cascade-outline-range-test"
 
 	// Build a 25-turn (50-message) trajectory.

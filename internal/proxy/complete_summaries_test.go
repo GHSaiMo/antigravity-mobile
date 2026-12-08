@@ -15,6 +15,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestJetboxChunkedBurstMergesWithGetAllCascadeTrajectoriesAndSurvivesInvalidate(t *testing.T) {
@@ -115,8 +117,8 @@ func TestJetboxChunkedBurstMergesWithGetAllCascadeTrajectoriesAndSurvivesInvalid
 			cp.Timeout = 0
 			return &cp
 		}(),
-		activePort:   port,
-		activeToken:  "tok",
+		activePort:  port,
+		activeToken: "tok",
 	}
 	t.Cleanup(func() { p.summariesHub.StopAll() })
 
@@ -245,8 +247,8 @@ func TestJetboxExactMultipleOf100CommitsAfterIdleDelay(t *testing.T) {
 			cp.Timeout = 0
 			return &cp
 		}(),
-		activePort:   port,
-		activeToken:  "tok",
+		activePort:  port,
+		activeToken: "tok",
 	}
 	t.Cleanup(func() { p.summariesHub.StopAll() })
 
@@ -343,8 +345,7 @@ func TestZeroRPCExecutorTerminationErrorDetection(t *testing.T) {
 }
 
 func TestSyncHistoricalTrajectoriesSkipsArchivedSessions(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
 	t.Setenv("MGY_MAX_HISTORICAL_SYNC", "3")
 

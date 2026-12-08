@@ -10,11 +10,12 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHandleListBackgroundTasks_AndLogTail(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	tasksDir := filepath.Join(home, ".gemini", "antigravity", "brain", "conv-1", ".system_generated", "tasks")
 	if err := os.MkdirAll(tasksDir, 0o755); err != nil {
 		t.Fatal(err)
@@ -115,7 +116,7 @@ func TestHandleListBackgroundTasks_AndLogTail(t *testing.T) {
 }
 
 func TestHandleListBackgroundTasks_CacheTruncationETagAndSignature(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	longCmd := strings.Repeat("x", 400)
 	var upstreamCalls atomic.Int32
 

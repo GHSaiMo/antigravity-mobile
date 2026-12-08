@@ -11,13 +11,14 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 	"github.com/gorilla/websocket"
 )
 
 // An idle stream only refetches the full trajectory every 15s; a run started elsewhere must still show
 // up within a couple of idle ticks because the cascade's list entry changes.
 func TestCascadeStreamIdleNoticesExternalChange(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cascade-idle-detect"
 	var version atomic.Int32
 	version.Store(1)

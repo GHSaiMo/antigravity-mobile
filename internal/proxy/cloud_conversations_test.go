@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func readConnectRequestBody(r *http.Request) []byte {
@@ -29,8 +31,7 @@ func readConnectRequestBody(r *http.Request) []byte {
 
 func TestCloudConversationsSyncReadAndZombieExemption(t *testing.T) {
 	// Set up an isolated HOME with a real local conversation .db so filterDeletedZombieSummaries activates.
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	convDir := filepath.Join(tmpHome, ".gemini", "antigravity", "conversations")
 	if err := os.MkdirAll(convDir, 0o755); err != nil {
 		t.Fatal(err)

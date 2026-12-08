@@ -29,6 +29,27 @@ jobs:
       - name: Test
         run: go test ./...
 
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+        with:
+          go-version-file: go.mod
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
+
+      # Phased Windows coverage: run all verified-green packages first; internal/proxy will join
+      # once the remaining Windows path-normalization test cases are cleared.
+      - name: Test (green packages)
+        run: go test ./cmd/... ./internal/auth ./internal/cockpit ./internal/config ./internal/e2ee ./internal/hub ./internal/i18n ./internal/inspector ./internal/localtls ./internal/logx ./internal/netutil ./internal/notifier ./internal/power ./internal/procutil ./internal/relay ./internal/securefile ./internal/service ./internal/testutil ./internal/tunnel ./internal/updater ./web
+
   web:
     runs-on: ubuntu-latest
     steps:
