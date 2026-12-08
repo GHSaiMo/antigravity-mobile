@@ -141,16 +141,8 @@ func main() {
 	if len(args) > 0 {
 		cmd := normalizeTopLevelCommand(args[0])
 		if cliOpts.JSON && cmd != "version" && cmd != "status" {
-			if strings.HasPrefix(args[0], "-") {
-				_ = writeCLIJSONError(os.Stdout, "run", cliErrInvalidArgs, `command "run" does not support --json (check capabilities via mgy version --json)`, nil, nil)
-				os.Exit(1)
-			}
-			switch cmd {
-			case "pair", "cockpit", "cloudflare", "cf", "lan", "list", "clear", "update", "upgrade", "service", "daemon", "help", "run", "hub", "node":
-				_ = writeCLIJSONError(os.Stdout, cmd, cliErrInvalidArgs, fmt.Sprintf("command %q does not support --json in this version (check capabilities via mgy version --json)", cmd), nil, nil)
-			default:
-				_ = writeCLIJSONError(os.Stdout, cmd, cliErrInvalidArgs, fmt.Sprintf("unknown subcommand: %s", args[0]), nil, nil)
-			}
+			errCmd, errMsg := unsupportedJSONCommandError(args[0])
+			_ = writeCLIJSONError(os.Stdout, errCmd, cliErrInvalidArgs, errMsg, nil, nil)
 			os.Exit(1)
 		}
 

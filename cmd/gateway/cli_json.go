@@ -120,16 +120,20 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 
 		// --lang / -lang / --lang=<val> / -lang=<val>
 		if arg == "--lang" || arg == "-lang" {
-			if i+1 < len(args) {
-				opts.Lang = args[i+1]
-				i++
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a language code value", arg)
+				}
 				continue
 			}
+			opts.Lang = strings.TrimSpace(args[i+1])
+			i++
+			continue
 		} else if strings.HasPrefix(arg, "--lang=") {
-			opts.Lang = strings.TrimPrefix(arg, "--lang=")
+			opts.Lang = strings.TrimSpace(strings.TrimPrefix(arg, "--lang="))
 			continue
 		} else if strings.HasPrefix(arg, "-lang=") {
-			opts.Lang = strings.TrimPrefix(arg, "-lang=")
+			opts.Lang = strings.TrimSpace(strings.TrimPrefix(arg, "-lang="))
 			continue
 		}
 
@@ -224,13 +228,28 @@ func inferCommandName(args []string) string {
 	return "mgy"
 }
 
+// unsupportedJSONCommandError resolves the command name and error message when --json is
+// passed to a subcommand (or gateway startup flag) that does not implement v1 JSON output.
+func unsupportedJSONCommandError(rawArg string) (command, message string) {
+	cmd := normalizeTopLevelCommand(rawArg)
+	switch cmd {
+	case "pair", "url", "web", "cockpit", "cloudflare", "cf", "lan", "list", "clear", "update", "upgrade", "service", "daemon", "help", "run", "hub", "node":
+		return cmd, fmt.Sprintf("command %q does not support --json in this version (check capabilities via mgy version --json)", cmd)
+	}
+	if strings.HasPrefix(rawArg, "-") {
+		return "run", `command "run" does not support --json (check capabilities via mgy version --json)`
+	}
+	return cmd, fmt.Sprintf("unknown subcommand: %s", rawArg)
+}
+
 func absCleanPath(p string) string {
 	trimmed := strings.TrimSpace(p)
 	if trimmed == "" {
 		return ""
 	}
-	if abs, err := filepath.Abs(trimmed); err == nil {
+	expanded := expandHomePath(trimmed)
+	if abs, err := filepath.Abs(expanded); err == nil {
 		return filepath.Clean(abs)
 	}
-	return filepath.Clean(trimmed)
+	return filepath.Clean(expanded)
 }

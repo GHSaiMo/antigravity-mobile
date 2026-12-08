@@ -79,6 +79,19 @@ func TestExtractGlobalCLIFlags(t *testing.T) {
 			t.Fatalf("expected JSON=true on invalid --json=<val> so caller gets JSON error")
 		}
 	})
+
+	t.Run("rejects missing lang value without swallowing trailing --json", func(t *testing.T) {
+		_, opts, err := extractGlobalCLIFlags([]string{"status", "--lang", "--json"})
+		if err == nil {
+			t.Fatalf("expected error for missing --lang value")
+		}
+		if !opts.JSON {
+			t.Fatalf("expected trailing --json to remain recognized when --lang is missing its value")
+		}
+		if opts.Lang != "" {
+			t.Fatalf("expected empty Lang, got %q", opts.Lang)
+		}
+	})
 }
 
 func TestGlobalDataDirOverrideTakesEffectBeforeLoadDotEnv(t *testing.T) {
@@ -530,5 +543,83 @@ func TestNormalizeServiceStateAndBuildServiceArgsDataDir(t *testing.T) {
 	joined := strings.Join(args, " ")
 	if !strings.Contains(joined, "--data-dir "+tmpDir) {
 		t.Fatalf("expected --data-dir persisted in service args, got %v", args)
+	}
+}
+
+func TestNormalizeServiceBackend(t *testing.T) {
+	cases := []struct {
+		in   string
+		want string
+	}{
+		{service.WindowsBackendTaskScheduler, "windows-task-scheduler"},
+		{service.WindowsBackendHKCURun, "windows-hkcu-run"},
+		{"macOS launchd (LaunchAgent)", "macos-launchd"},
+		{"Linux systemd (--user)", "linux-systemd"},
+		{"windows-task-scheduler", "windows-task-scheduler"},
+		{"windows-hkcu-run", "windows-hkcu-run"},
+		{"macos-launchd", "macos-launchd"},
+		{"linux-systemd", "linux-systemd"},
+		{"unsupported", "unsupported"},
+		{"", "unknown"},
+		{"custom-init", "unknown"},
+	}
+	for _, tc := range cases {
+		if got := normalizeServiceBackend(tc.in); got != tc.want {
+			t.Errorf("normalizeServiceBackend(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}
+
+func TestUnsupportedJSONCommandError(t *testing.T) {
+	cases := []struct {
+		rawArg      string
+		wantCmd     string
+		wantContain string
+	}{
+		{"url", "url", `command "url" does not support --json`},
+		{"web", "web", `command "web" does not support --json`},
+		{"--help", "help", `command "help" does not support --json`},
+		{"-h", "help", `command "help" does not support --json`},
+		{"-port", "run", `command "run" does not support --json`},
+		{"bogus", "bogus", "unknown subcommand: bogus"},
+	}
+	for _, tc := range cases {
+		gotCmd, gotMsg := unsupportedJSONCommandError(tc.rawArg)
+		if gotCmd != tc.wantCmd || !strings.Contains(gotMsg, tc.wantContain) {
+			t.Errorf("unsupportedJSONCommandError(%q) = (%q, %q), want (%q, containing %q)",
+				tc.rawArg, gotCmd, gotMsg, tc.wantCmd, tc.wantContain)
+		}
+	}
+}
+
+func TestFormatLoopbackProbeURLAndEnvDataDirTildeExpansion(t *testing.T) {
+	if got := formatLoopbackProbeURL("127.0.0.1", 58900); got != "http://127.0.0.1:58900" {
+		t.Fatalf("IPv4 probe URL = %q", got)
+	}
+	if got := formatLoopbackProbeURL("[::1]", 58900); got != "http://[::1]:58900" {
+		t.Fatalf("bracketed IPv6 probe URL = %q", got)
+	}
+	if got := formatLoopbackProbeURL("::1", 58900); got != "http://[::1]:58900" {
+		t.Fatalf("bare IPv6 probe URL = %q", got)
+	}
+
+	fakeHome := t.TempDir()
+	customSub := filepath.Join(fakeHome, "mgy-tilde-data")
+	if err := os.MkdirAll(customSub, 0o700); err != nil {
+		t.Fatalf("mkdir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(customSub, "admin_token"), []byte("tok_from_tilde_env\n"), 0o600); err != nil {
+		t.Fatalf("write admin_token: %v", err)
+	}
+	t.Setenv("HOME", fakeHome)
+	t.Setenv("USERPROFILE", fakeHome)
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "")
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "~/mgy-tilde-data")
+
+	if got := absCleanPath(config.GetDataDir()); got != absCleanPath(customSub) {
+		t.Fatalf("absCleanPath(~/...) = %q, want %q", got, absCleanPath(customSub))
+	}
+	if got := readLocalAdminTokenReadOnly(); got != "tok_from_tilde_env" {
+		t.Fatalf("readLocalAdminTokenReadOnly() = %q, want tok_from_tilde_env", got)
 	}
 }

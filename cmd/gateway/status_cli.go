@@ -6,10 +6,12 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -165,7 +167,7 @@ func readLocalAdminTokenReadOnly() string {
 	if tok := strings.TrimSpace(auth.GetAdminToken()); tok != "" {
 		return tok
 	}
-	tokenPath := filepath.Join(config.GetDataDir(), "admin_token")
+	tokenPath := filepath.Join(expandHomePath(config.GetDataDir()), "admin_token")
 	b, err := os.ReadFile(tokenPath)
 	if err != nil {
 		return ""
@@ -176,22 +178,22 @@ func readLocalAdminTokenReadOnly() string {
 func queryLocalServiceStatus(ctx context.Context) (*cliStatusService, string) {
 	mgr, err := service.NewManager()
 	if err != nil {
-		return &cliStatusService{State: "unsupported"}, "service_manager_unavailable"
+		return &cliStatusService{Backend: "unsupported", State: "unsupported"}, "service_manager_unavailable"
 	}
 	qCtx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
 	st, err := mgr.Status(qCtx)
 	if err != nil {
 		return &cliStatusService{
-			Backend:    mgr.BackendName(),
+			Backend:    normalizeServiceBackend(mgr.BackendName()),
 			Name:       mgr.ServiceName(),
 			State:      "unknown",
 			ConfigPath: mgr.ConfigPath(),
-			LogPath:    mgr.LogPath(),
+			LogPath:    absCleanPath(mgr.LogPath()),
 		}, "service_status_error"
 	}
 	return &cliStatusService{
-		Backend:    st.Backend,
+		Backend:    normalizeServiceBackend(st.Backend),
 		Name:       st.Name,
 		Installed:  st.Installed,
 		Running:    st.Running,
@@ -199,8 +201,29 @@ func queryLocalServiceStatus(ctx context.Context) (*cliStatusService, string) {
 		State:      normalizeServiceState(st),
 		BinaryPath: st.BinaryPath,
 		ConfigPath: st.ConfigPath,
-		LogPath:    st.LogPath,
+		LogPath:    absCleanPath(st.LogPath),
 	}, ""
+}
+
+// normalizeServiceBackend maps OS service manager backend display names to the stable v1 enum.
+func normalizeServiceBackend(raw string) string {
+	lower := strings.ToLower(strings.TrimSpace(raw))
+	switch {
+	case lower == "":
+		return "unknown"
+	case lower == "windows-task-scheduler" || strings.Contains(lower, "task scheduler"):
+		return "windows-task-scheduler"
+	case lower == "windows-hkcu-run" || strings.Contains(lower, "hkcu run") || strings.Contains(lower, "startup registry"):
+		return "windows-hkcu-run"
+	case lower == "macos-launchd" || strings.Contains(lower, "launchd") || strings.Contains(lower, "launchagent"):
+		return "macos-launchd"
+	case lower == "linux-systemd" || strings.Contains(lower, "systemd"):
+		return "linux-systemd"
+	case lower == "unsupported":
+		return "unsupported"
+	default:
+		return "unknown"
+	}
 }
 
 // normalizeServiceState maps OS backend state labels (e.g., "not installed") to the stable v1 enum.
@@ -355,7 +378,7 @@ func collectStatusData(ctx context.Context, port int, noService bool, deps statu
 		lanMode = "trust"
 	}
 
-	probeBase := fmt.Sprintf("http://%s:%d", host, port)
+	probeBase := formatLoopbackProbeURL(host, port)
 	data := cliStatusData{
 		ObservedAt: now().UTC().Format(time.RFC3339),
 		State:      "offline",
@@ -398,7 +421,7 @@ func collectStatusData(ctx context.Context, port int, noService bool, deps statu
 	// Build candidate loopback probe hosts: primary controlHost first, plus [::1] fallback when
 	// probing default IPv4 loopback so gateways launched with `-host ::1` are still discovered.
 	probeHosts := []string{host}
-	if host == "127.0.0.1" {
+	if strings.Trim(strings.TrimSpace(host), "[]") == "127.0.0.1" {
 		probeHosts = append(probeHosts, "[::1]")
 	}
 
@@ -412,7 +435,7 @@ func collectStatusData(ctx context.Context, port int, noService bool, deps statu
 	verifiedBase := ""
 	nonMgyDetected := false
 	for _, candidateHost := range probeHosts {
-		candidateBase := fmt.Sprintf("http://%s:%d", candidateHost, port)
+		candidateBase := formatLoopbackProbeURL(candidateHost, port)
 		var verResp struct {
 			Version string `json:"version"`
 			AppName string `json:"app_name"`
@@ -529,6 +552,14 @@ func collectStatusData(ctx context.Context, port int, noService bool, deps statu
 	return data
 }
 
+func formatLoopbackProbeURL(host string, port int) string {
+	clean := strings.Trim(strings.TrimSpace(host), "[]")
+	if clean == "" {
+		clean = "127.0.0.1"
+	}
+	return "http://" + net.JoinHostPort(clean, strconv.Itoa(port))
+}
+
 func fetchLocalJSON(ctx context.Context, client *http.Client, targetURL, bearerToken string, out any) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
 	if err != nil {
@@ -593,21 +624,22 @@ func printStatusHuman(w io.Writer, d cliStatusData) {
 	))
 	_, _ = fmt.Fprintln(w, "--------------------------------------------------")
 
+	listenAddr := net.JoinHostPort(strings.Trim(strings.TrimSpace(d.Listen.Host), "[]"), strconv.Itoa(d.Listen.Port))
 	if d.State == "online" {
 		verText := ""
 		if d.RunningVersion != "" {
 			verText = " v" + strings.TrimPrefix(d.RunningVersion, "v")
 		}
-		_, _ = fmt.Fprintf(w, "  %-14s %s (%s:%d%s)\n",
+		_, _ = fmt.Fprintf(w, "  %-14s %s (%s%s)\n",
 			i18n.T14("网关状态:", "閘道狀態:", "Gateway:", "ゲートウェイ:", "Gateway:", "Gateway:", "게이트웨이:", "Gateway:", "Шлюз:", "Gateway:", "Gateway:", "Passerelle :", "Gateway:", "เกตเวย์:"),
 			i18n.T14("🟢 在线", "🟢 線上", "🟢 Online", "🟢 オンライン", "🟢 Çevrimiçi", "🟢 Trực tuyến", "🟢 온라인", "🟢 Online", "🟢 В сети", "🟢 En línea", "🟢 Online", "🟢 En ligne", "🟢 Online", "🟢 ออนไลน์"),
-			d.Listen.Host, d.Listen.Port, verText,
+			listenAddr, verText,
 		)
 	} else {
-		_, _ = fmt.Fprintf(w, "  %-14s %s (%s:%d)\n",
+		_, _ = fmt.Fprintf(w, "  %-14s %s (%s)\n",
 			i18n.T14("网关状态:", "閘道狀態:", "Gateway:", "ゲートウェイ:", "Gateway:", "Gateway:", "게이트웨이:", "Gateway:", "Шлюз:", "Gateway:", "Gateway:", "Passerelle :", "Gateway:", "เกตเวย์:"),
 			i18n.T14("⚪ 离线", "⚪ 離線", "⚪ Offline", "⚪ オフライン", "⚪ Çevrimdışı", "⚪ Ngoại tuyến", "⚪ 오프라인", "⚪ Offline", "⚪ Офлайн", "⚪ Sin conexión", "⚪ Offline", "⚪ Hors ligne", "⚪ Offline", "⚪ ออฟไลน์"),
-			d.Listen.Host, d.Listen.Port,
+			listenAddr,
 		)
 	}
 

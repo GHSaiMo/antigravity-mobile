@@ -157,9 +157,10 @@ Aggregates local gateway health, upstream Antigravity connection state, configur
 ```
 
 #### Field & Security Guarantees
-- **`--no-service`**: Sets `data.service` to `null` and skips OS service queries (recommended for high-frequency desktop polling on Windows where `schtasks` / PowerShell checks take ~0.5–2s).
+- **`--no-service` & polling interval**: Sets `data.service` to `null` and skips OS service queries (recommended for high-frequency desktop polling on Windows where `schtasks` / PowerShell checks take ~0.5–2s). Because `/api/v1/auth/endpoints` is rate-limited at `60 req/min` per loopback IP (emitting `"endpoints_rate_limited"` in `warnings` on HTTP 429), desktop pollers should keep intervals `>= 2s`.
 - **Offline semantics**: When the local gateway is unreachable (or the probed port belongs to a non-Multigravity process, in which case `warnings` includes `"port_not_multigravity"` and no credentials are sent), `ok` is `true` (exit code `0`), `state` is `"offline"`, `upstream.state` is `"unknown"`, `endpoints` is `[]`, and `paired_device_count` is `null`.
 - **Loopback discovery & identity check**: Probes `127.0.0.1:<port>` (with `[::1]:<port>` fallback when probing default loopback) via credential-free `/api/v1/version` (`app_name == "Multigravity"`) and `/healthz` before sending `admin_token`. PR #2 will further bind discovery to single-instance runtime metadata.
+- **`service.backend` enum**: Normalized to `"windows-task-scheduler"` | `"windows-hkcu-run"` | `"macos-launchd"` | `"linux-systemd"` | `"unsupported"` | `"unknown"`.
 - **`service.state` enum**: Normalized to `"not_installed"` | `"running"` | `"stopped"` | `"unknown"` | `"unsupported"`.
 - **`lan` policy**: `lan.source` is `"config"`, indicating the value resolved from `.env` / environment for `--data-dir` (one-off `-trust-lan` CLI overrides on an already-running process are not inferred without live policy reporting).
 - **Nullable vs. zero**: `paired_device_count` is `0` only when verified online with zero devices; it is `null` whenever the gateway is offline or authentication fails (`401`).
