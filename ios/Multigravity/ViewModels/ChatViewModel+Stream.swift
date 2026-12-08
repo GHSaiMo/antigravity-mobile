@@ -215,11 +215,20 @@ extension ChatViewModel {
         // Live WS frame arrived: clear any stale cache / sync banner immediately and briefly show green "已同步".
         let wasSyncPillVisible = self.isSyncingLive || self.isShowingCachedMessages || self.syncFailureWhileCached || self.isRetryingSync
         self.markLiveSyncCompleted(wasVisible: wasSyncPillVisible)
-        if let ed = payload.errorDismissed {
-            self.errorDismissed = ed
+        let incomingStepsForDismiss = payload.totalSteps ?? self.stepCount
+        let keepLocalDismissGuard = incomingStepsForDismiss == self.localAttentionDismissedStepCount
+            && Date().timeIntervalSince(self.localAttentionDismissedAt) < 2.0
+        let incomingErrorDismissed = payload.errorDismissed ?? false
+        if incomingErrorDismissed || !keepLocalDismissGuard {
+            if self.errorDismissed != incomingErrorDismissed {
+                self.errorDismissed = incomingErrorDismissed
+            }
         }
-        if let id = payload.interactionDismissed {
-            self.interactionDismissed = id
+        let incomingInteractionDismissed = payload.interactionDismissed ?? false
+        if incomingInteractionDismissed || !keepLocalDismissGuard || payload.pendingInteraction == nil {
+            if self.interactionDismissed != incomingInteractionDismissed {
+                self.interactionDismissed = incomingInteractionDismissed
+            }
         }
         let existingClientMaxStep = self.messages.compactMap { self.extractStepIndex(from: $0) }.max() ?? -1
         if !self.messages.isEmpty {
@@ -366,12 +375,43 @@ extension ChatViewModel {
                     let cur = self.messages[offset + idx]
                     let inc = rawMessages[idx]
                     if cur.id != inc.id
-                        || cur.content.utf8.count != inc.text.utf8.count
-                        || (cur.thinking?.utf8.count ?? -1) != (inc.thinking?.utf8.count ?? -1)
+                        || cur.content != inc.text
+                        || cur.thinking != inc.thinking
                         || cur.toolCount != (inc.toolCount ?? 0)
-                        || cur.artifacts.count != (inc.artifacts?.count ?? 0)
-                        || (cur.toolDetails?.count ?? 0) != (inc.toolDetails?.count ?? 0)
-                        || cur.timestamp != inc.timestamp {
+                        || cur.toolNames != (inc.toolNames ?? [])
+                        || cur.artifacts != (inc.artifacts ?? [])
+                        || cur.toolDetails != inc.toolDetails
+                        || cur.thinkingBlocks != inc.thinkingBlocks
+                        || cur.subagent != inc.subagent
+                        || cur.workflow != inc.workflow
+                        || cur.stepPlan != inc.stepPlan
+                        || cur.answeredQuestion != inc.answeredQuestion
+                        || cur.focusText != inc.focusText
+                        || cur.startedAt != inc.startedAt
+                        || cur.timestamp != inc.timestamp
+                        || cur.durationMs != inc.durationMs
+                        || cur.model != inc.model
+                        || cur.modelName != inc.modelName
+                        || cur.errorKind != inc.errorKind
+                        || cur.isOverflow != inc.isOverflow
+                        || cur.isScheduledTask != inc.isScheduledTask
+                        || cur.attemptCount != inc.attemptCount
+                        || cur.maxAttempts != inc.maxAttempts
+                        || cur.thinkingDuration != inc.thinkingDuration
+                        || cur.slashCommands != inc.slashCommands
+                        || cur.imageUrls.count != (inc.imageUrls?.count ?? 0)
+                        || cur.imageDataList.count != (inc.media?.count ?? 0) {
+                        return false
+                    }
+                    let incSender = ChatMessage.MessageSender.resolve(
+                        type: inc.type,
+                        text: inc.text,
+                        artifacts: inc.artifacts,
+                        toolCount: inc.toolCount,
+                        toolNames: inc.toolNames,
+                        toolDetails: inc.toolDetails
+                    )
+                    if cur.sender != incSender {
                         return false
                     }
                 }
@@ -647,8 +687,8 @@ extension ChatViewModel {
         
         
         if self.isRunning && !self.interactionDismissed {
-            if let pi = payload.pendingInteraction, self.pendingInteraction != pi {
-                self.pendingInteraction = pi
+            if self.pendingInteraction != payload.pendingInteraction {
+                self.pendingInteraction = payload.pendingInteraction
             }
         } else if self.pendingInteraction != nil {
             self.pendingInteraction = nil
@@ -686,10 +726,9 @@ extension ChatViewModel {
             self.subagentModel = normalizedSubModel
         }
         
-        if let tasks = payload.runningTasks {
-            if self.runningTasks != tasks { self.runningTasks = tasks }
-        } else if !self.isRunning && !self.isAwaitingResponse && !self.runningTasks.isEmpty {
-            self.runningTasks = []
+        let newRunningTasks = payload.runningTasks ?? []
+        if self.runningTasks != newRunningTasks {
+            self.runningTasks = newRunningTasks
         }
         
         syncLiveActivity()

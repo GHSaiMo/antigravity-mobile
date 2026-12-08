@@ -507,7 +507,8 @@ extension ChatViewModel {
         slashCommands: [String] = [],
         slashOptions: [SlashCommandOption]? = nil,
         contextItems: [ContextMentionItem]? = nil,
-        clearsDraft: Bool = false
+        clearsDraft: Bool = false,
+        forceImmediate: Bool = false
     ) async -> Bool {
         guard !isSending else { return false }
         let isDraftSend = clearsDraft || customText == nil
@@ -578,7 +579,7 @@ extension ChatViewModel {
         
         // Queue whenever the agent/background tasks are running OR earlier items are already waiting in queue,
         // preventing a newer message from ever jumping ahead of older queued items!
-        if self.shouldQueueNewMessage && !self.cascadeId.isEmpty {
+        if !forceImmediate && self.shouldQueueNewMessage && !self.cascadeId.isEmpty {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             let targetCascadeId = self.cascadeId
             let targetDraftKey = self.draftKey

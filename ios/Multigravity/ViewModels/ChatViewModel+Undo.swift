@@ -123,13 +123,21 @@ extension ChatViewModel {
                 self.isRunning = false
                 self.isAwaitingResponse = false
                 self.awaitingResponseSince = nil
+                self.runningTasks = []
+                self.subagents = []
+                self.pendingInteraction = nil
+                self.updateProceedState(canProceed: false, artifactUri: nil)
+                self.hasError = false
+                self.trajectoryErrorMessage = nil
+                self.initialConversationStatus = .idle
                 self.isReverting = false
                 self.cancelUndoSheet()
                 if shouldResend {
                     _ = await self.sendMessage(
                         text: trimmedEdited,
                         images: message.imageDataList,
-                        clearsDraft: true
+                        clearsDraft: true,
+                        forceImmediate: true
                     )
                 } else {
                     self.focusInputTrigger &+= 1
@@ -183,6 +191,15 @@ extension ChatViewModel {
                 self.isRunning = false
                 self.isAwaitingResponse = false
                 self.awaitingResponseSince = nil
+                self.runningTasks = []
+                self.subagents = []
+                self.pendingInteraction = nil
+                self.updateProceedState(canProceed: false, artifactUri: nil)
+                self.hasError = false
+                self.trajectoryErrorMessage = nil
+                self.initialConversationStatus = .idle
+                self.cacheManager.updateConversationStatus(cascadeId: activeCid, status: .idle)
+                self.syncLiveActivity()
 
                 self.isReverting = false
                 self.cancelUndoSheet()
@@ -230,7 +247,8 @@ extension ChatViewModel {
                         slashCommands: [],
                         slashOptions: [],
                         contextItems: [],
-                        clearsDraft: false
+                        clearsDraft: false,
+                        forceImmediate: true
                     )
                     if !sent {
                         // Revert succeeded but resend failed: safely preserve edited content as restored draft

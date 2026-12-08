@@ -151,8 +151,7 @@ public final class ChatViewModel {
             case .error: hasher.combine(4)
             case .subagent:
                 hasher.combine(5)
-                hasher.combine(msg.subagent?.id)
-                hasher.combine(msg.subagent?.status)
+                hasher.combine(msg.subagent)
             case .workflow: hasher.combine(6)
             case .stepPlan: hasher.combine(7)
             case .answeredQuestion: hasher.combine(8)
@@ -942,10 +941,15 @@ public final class ChatViewModel {
     /// Attention dismissal flags synced from gateway.
     public var errorDismissed: Bool = false
     public var interactionDismissed: Bool = false
+    /// Short guard window after a local dismiss tap so an in-flight pre-RPC WS frame (which omits `false` via Go `omitempty`) does not briefly resurrect the banner.
+    @ObservationIgnored var localAttentionDismissedAt: Date = .distantPast
+    @ObservationIgnored var localAttentionDismissedStepCount: Int = -1
 
     @MainActor
     public func dismissCurrentAttention(kind: String) async {
         guard !cascadeId.isEmpty, let url = settings.serverURL else { return }
+        self.localAttentionDismissedAt = Date()
+        self.localAttentionDismissedStepCount = self.stepCount
         if kind == "error" || kind == "all" {
             self.errorDismissed = true
         }

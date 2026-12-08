@@ -444,6 +444,7 @@ private final class TerminalStreamSession {
     var errorText: String? = nil
 
     private var wsTask: GatewayWebSocketTask?
+    private var connectionGeneration: UInt64 = 0
 
     func refreshTerminals() async {
         guard let gwUrl = AppSettings.shared.gatewayURL else { return }
@@ -460,19 +461,22 @@ private final class TerminalStreamSession {
     func connect(terminalId: String) {
         disconnect()
         selectedTerminalId = terminalId
+        errorText = nil
         guard !terminalId.isEmpty, let gwUrl = AppSettings.shared.gatewayURL else { return }
         let q = terminalId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? terminalId
         guard let req = APIClient.shared.authorizedWebSocketRequest(pathAndQuery: "gateway/terminal/stream?terminalId=\(q)", baseURL: gwUrl) else { return }
+        let gen = connectionGeneration
         let ws = GatewayWebSocketTask(request: req)
         wsTask = ws
         isConnected = true
         liveTitle = nil
         outputText = ""
         ws.resume()
-        receiveNext()
+        receiveNext(task: ws, generation: gen)
     }
 
     func disconnect() {
+        connectionGeneration &+= 1
         isConnected = false
         wsTask?.cancel()
         wsTask = nil
@@ -486,11 +490,11 @@ private final class TerminalStreamSession {
         }
     }
 
-    private func receiveNext() {
-        guard isConnected, let ws = wsTask else { return }
-        ws.receive { [weak self] result in
-            Task { @MainActor in
-                guard let self, self.isConnected else { return }
+    private func receiveNext(task ws: GatewayWebSocketTask, generation gen: UInt64) {
+        guard isConnected, wsTask === ws, connectionGeneration == gen else { return }
+        ws.receive { [weak self, weak ws] result in
+            Task { @MainActor [weak self, weak ws] in
+                guard let self, let ws, self.isConnected, self.wsTask === ws, self.connectionGeneration == gen else { return }
                 switch result {
                 case .success(let msg):
                     if case .string(let str) = msg {
@@ -498,7 +502,7 @@ private final class TerminalStreamSession {
                     } else if case .data(let data) = msg, let str = String(data: data, encoding: .utf8) {
                         self.appendOutput(str)
                     }
-                    self.receiveNext()
+                    self.receiveNext(task: ws, generation: gen)
                 case .failure(let err):
                     self.errorText = err.localizedDescription
                     self.isConnected = false
