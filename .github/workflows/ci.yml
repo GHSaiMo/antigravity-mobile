@@ -9,7 +9,98 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      android: ${{ steps.filter.outputs.android }}
+      ios: ${{ steps.filter.outputs.ios }}
+      go_windows: ${{ steps.filter.outputs.go_windows }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 2
+          filter: blob:none
+          sparse-checkout: .github
+
+      - name: Detect changed surfaces
+        id: filter
+        shell: bash
+        env:
+          EVENT_BEFORE: ${{ github.event.before }}
+        run: |
+          set -euo pipefail
+
+          set_all() {
+            echo "android=$1" >> "$GITHUB_OUTPUT"
+            echo "ios=$1" >> "$GITHUB_OUTPUT"
+            echo "go_windows=$1" >> "$GITHUB_OUTPUT"
+          }
+
+          CHANGED=""
+          if [ "${GITHUB_EVENT_NAME}" = "pull_request" ]; then
+            if git rev-parse --verify -q HEAD^2 >/dev/null 2>&1; then
+              CHANGED="$(git -c core.quotepath=false diff --name-only --no-renames HEAD^1 HEAD)" || {
+                echo "⚠️ git diff failed on pull_request; running all jobs (fail-open)."
+                set_all true
+                exit 0
+              }
+            else
+              echo "⚠️ Could not verify PR merge parents; running all jobs (fail-open)."
+              set_all true
+              exit 0
+            fi
+          elif [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            BEFORE="${EVENT_BEFORE:-}"
+            if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+              echo "ℹ️ Push without previous commit; running all jobs."
+              set_all true
+              exit 0
+            fi
+            if ! git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+              git fetch --no-tags --filter=blob:none --depth=1 origin "$BEFORE" || {
+                echo "⚠️ Could not fetch base commit $BEFORE; running all jobs (fail-open)."
+                set_all true
+                exit 0
+              }
+            fi
+            CHANGED="$(git -c core.quotepath=false diff --name-only --no-renames "$BEFORE" HEAD)" || {
+              echo "⚠️ git diff failed on push; running all jobs (fail-open)."
+              set_all true
+              exit 0
+            }
+          else
+            echo "ℹ️ Event ${GITHUB_EVENT_NAME}; running all jobs."
+            set_all true
+            exit 0
+          fi
+
+          echo "Changed files:"
+          printf '%s\n' "$CHANGED"
+
+          ANDROID=false
+          IOS=false
+          GO_WINDOWS=false
+
+          if grep -Eq '^(android/|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
+            ANDROID=true
+          fi
+          if grep -Eq '^(ios/|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
+            IOS=true
+          fi
+          if grep -Eq '^(cmd/|internal/|web/|go\.(mod|sum)$|\.gitattributes$|\.github/workflows/ci\.yml$)' <<< "$CHANGED"; then
+            GO_WINDOWS=true
+          fi
+
+          echo "android=${ANDROID}" >> "$GITHUB_OUTPUT"
+          echo "ios=${IOS}" >> "$GITHUB_OUTPUT"
+          echo "go_windows=${GO_WINDOWS}" >> "$GITHUB_OUTPUT"
+          echo "Decision -> android=${ANDROID}, ios=${IOS}, go_windows=${GO_WINDOWS}"
+
   build:
     runs-on: ubuntu-latest
     steps:
@@ -30,24 +121,34 @@ jobs:
         run: go test ./...
 
   build-windows:
-    runs-on: windows-latest
+    needs: [changes]
+    runs-on: ${{ needs.changes.outputs.go_windows == 'true' && 'windows-latest' || 'ubuntu-latest' }}
     steps:
+      - name: Skip Windows Go checks (no Go/Web changes)
+        if: needs.changes.outputs.go_windows != 'true'
+        run: echo "No Go/Web files changed; skipping Windows build and tests."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.changes.outputs.go_windows == 'true'
 
       - name: Set up Go
+        if: needs.changes.outputs.go_windows == 'true'
         uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
         with:
           go-version-file: go.mod
 
       - name: Vet
+        if: needs.changes.outputs.go_windows == 'true'
         run: go vet ./...
 
       - name: Build
+        if: needs.changes.outputs.go_windows == 'true'
         run: go build ./...
 
       # Phased Windows coverage: run all verified-green packages first; internal/proxy will join
       # once the remaining Windows path-normalization test cases are cleared.
       - name: Test (green packages)
+        if: needs.changes.outputs.go_windows == 'true'
         run: go test ./cmd/... ./internal/auth ./internal/cockpit ./internal/config ./internal/e2ee ./internal/hub ./internal/i18n ./internal/inspector ./internal/localtls ./internal/logx ./internal/netutil ./internal/notifier ./internal/power ./internal/procutil ./internal/relay ./internal/securefile ./internal/service ./internal/testutil ./internal/tunnel ./internal/updater ./web
 
   web:
@@ -69,34 +170,58 @@ jobs:
         run: node --test web/media_render_test.mjs
 
   android:
+    needs: [changes]
     runs-on: ubuntu-latest
     steps:
+      - name: Skip Android build (no Android changes)
+        if: needs.changes.outputs.android != 'true'
+        run: echo "No Android files changed; skipping Gradle build."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.changes.outputs.android == 'true'
 
       - name: Set up JDK 17
+        if: needs.changes.outputs.android == 'true'
         uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6
         with:
           distribution: 'temurin'
           java-version: '17'
 
       - name: Accept Android SDK licenses
+        if: needs.changes.outputs.android == 'true'
         run: yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
 
       - name: Setup Gradle
+        if: needs.changes.outputs.android == 'true'
         uses: gradle/actions/setup-gradle@0723195856401067f7a2779048b490ace7a47d7c # v5
 
       - name: Compile Kotlin (release)
+        if: needs.changes.outputs.android == 'true'
+        env:
+          GRADLE_OPTS: -Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8
         run: |
           cd android
           chmod +x gradlew
-          ./gradlew compileReleaseKotlin --no-daemon
+          ./gradlew compileReleaseKotlin \
+            --no-daemon \
+            --max-workers=1 \
+            -Dorg.gradle.jvmargs="-Xmx6g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" \
+            -Pkotlin.compiler.execution.strategy=in-process \
+            -Dkotlin.compiler.execution.strategy=in-process
 
   ios:
-    runs-on: macos-latest
+    needs: [changes]
+    runs-on: ${{ needs.changes.outputs.ios == 'true' && 'macos-latest' || 'ubuntu-latest' }}
     steps:
+      - name: Skip iOS build (no iOS changes)
+        if: needs.changes.outputs.ios != 'true'
+        run: echo "No iOS files changed; skipping xcodebuild."
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: needs.changes.outputs.ios == 'true'
 
       - name: Build iOS (unsigned)
+        if: needs.changes.outputs.ios == 'true'
         run: |
           xcodebuild \
             -project ios/Multigravity.xcodeproj \
