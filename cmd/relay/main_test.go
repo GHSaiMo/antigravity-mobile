@@ -2,7 +2,10 @@ package main
 
 import (
 	"bytes"
+	"crypto/tls"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -85,5 +88,50 @@ func TestParseTrustedProxyCIDRs(t *testing.T) {
 	}
 	if _, err := parseTrustedProxyCIDRs("not-a-cidr"); err == nil {
 		t.Fatal("expected error for invalid CIDR")
+	}
+}
+
+func TestHostDispatchAndSNICertSelection(t *testing.T) {
+	relayHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("relay"))
+	})
+	pushHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("push"))
+	})
+
+	h := newHostDispatchHandler(relayHandler, pushHandler, []string{"push.multigravity.app", "PUSH.JIUGE.SPACE."})
+
+	for _, tc := range []struct {
+		host string
+		want string
+	}{
+		{"push.multigravity.app", "push"},
+		{"push.multigravity.app:443", "push"},
+		{"push.jiuge.space", "push"},
+		{"usw1.multigravity.app", "relay"},
+		{"abc12345.usw1.multigravity.app:443", "relay"},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+		req.Host = tc.host
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+		if got := rec.Body.String(); got != tc.want {
+			t.Errorf("host %q routed to %q, want %q", tc.host, got, tc.want)
+		}
+	}
+
+	defaultCert := &tls.Certificate{Certificate: [][]byte{[]byte("default-cert")}}
+	pushCert := &tls.Certificate{Certificate: [][]byte{[]byte("push-cert")}}
+	tlsCfg := buildSNITLSConfig(defaultCert, pushCert, []string{"push.multigravity.app", "push.jiuge.space"})
+
+	gotPush, err := tlsCfg.GetCertificate(&tls.ClientHelloInfo{ServerName: "PUSH.MULTIGRAVITY.APP."})
+	if err != nil || gotPush != pushCert {
+		t.Fatalf("expected pushCert for push.multigravity.app, got %v (err=%v)", gotPush, err)
+	}
+	gotDefault, err := tlsCfg.GetCertificate(&tls.ClientHelloInfo{ServerName: "usw1.multigravity.app"})
+	if err != nil || gotDefault != defaultCert {
+		t.Fatalf("expected defaultCert for usw1.multigravity.app, got %v (err=%v)", gotDefault, err)
 	}
 }

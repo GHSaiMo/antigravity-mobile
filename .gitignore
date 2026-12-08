@@ -64,6 +64,9 @@ fastlane/test_output
 certs/
 credentials.json
 client_secret*.json
+google-services.json
+firebase-service-account*.json
+fcm-sa.json
 
 # --- Temporary & Swap Files ---
 tmp/

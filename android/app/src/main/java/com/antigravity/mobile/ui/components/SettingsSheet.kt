@@ -2425,6 +2425,14 @@ private fun MainSettingsContent(
                             coroutineScope.launch {
                                 ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
                             }
+                            if (it) {
+                                com.antigravity.mobile.data.service.FcmTokenManager.refreshAndSyncIfPaired(
+                                    context = localContext,
+                                    prefs = prefs,
+                                    apiClient = ApiClient.defaultInstance,
+                                    force = true
+                                )
+                            }
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = Color.White,
@@ -2747,12 +2755,12 @@ private fun MainSettingsContent(
                     onSelect = { selected ->
                         prefs.appLanguage = selected
                         NotificationChannelManager.syncSoundChannels(localContext, prefs)
-                        val cachedFcm = prefs.fcmPushToken
-                        if (prefs.isPaired() && !cachedFcm.isNullOrBlank()) {
-                            coroutineScope.launch {
-                                ApiClient.defaultInstance?.registerPushToken(cachedFcm)
-                            }
-                        }
+                        com.antigravity.mobile.data.service.FcmTokenManager.refreshAndSyncIfPaired(
+                            context = localContext,
+                            prefs = prefs,
+                            apiClient = ApiClient.defaultInstance,
+                            force = true
+                        )
                     }
                 )
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)

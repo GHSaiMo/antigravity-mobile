@@ -43,18 +43,85 @@ type FCMPayload struct {
 	Data         map[string]string `json:"data,omitempty"`
 }
 
+// FCMRelayRequest is the JSON contract accepted by POST /v1/push/fcm on the unified stateless push relay.
+type FCMRelayRequest struct {
+	DeviceToken string            `json:"device_token"`
+	Priority    string            `json:"priority,omitempty"`     // "high" | "normal"
+	TTLSec      int               `json:"ttl_sec,omitempty"`      // seconds
+	CollapseKey string            `json:"collapse_key,omitempty"` // max 64 chars
+	Silent      bool              `json:"silent,omitempty"`
+	Data        map[string]string `json:"data"`
+}
+
+// FCMRelayResponse is the structured response returned by POST /v1/push/fcm on the stateless push relay.
+type FCMRelayResponse struct {
+	OK           bool   `json:"ok"`
+	Status       int    `json:"status"`
+	MessageID    string `json:"message_id,omitempty"`
+	Reason       string `json:"reason,omitempty"`
+	Source       string `json:"source,omitempty"`
+	RetryAfter   int    `json:"retry_after,omitempty"`
+	Unregistered bool   `json:"unregistered,omitempty"`
+	Throttled    bool   `json:"throttled,omitempty"`
+	Error        string `json:"error,omitempty"`
+}
+
 // FCMClient handles sending push notifications to Android devices running Multigravity.
+// By default it dispatches Data-only payloads through the unified stateless push relay
+// (POST <FCMRelayURL>/v1/push/fcm) with automatic failover to FCMRelayFallbackURL; when
+// an explicit legacy FCMEndpoint / FCMServerKey is configured, it preserves legacy direct mode.
 type FCMClient struct {
-	mu          sync.RWMutex
-	endpoint    string
-	serverKey   string
-	deviceToken string
-	deviceLang  string
-	iconURL     string
-	redact      bool
-	store       *PushDeviceStore
-	client      *http.Client
-	sem         chan struct{}
+	mu           sync.RWMutex
+	relayMode    bool
+	relayURL     string
+	relayAuthTok string
+	failover     *relayFailover
+	endpoint     string
+	serverKey    string
+	deviceToken  string
+	deviceLang   string
+	iconURL      string
+	redact       bool
+	store        *PushDeviceStore
+	client       *http.Client
+	nowFunc      func() time.Time
+	sem          chan struct{}
+}
+
+// SetFallbackRelayURL overrides the standby push relay URL used on primary outage (502/503/504/52x).
+func (f *FCMClient) SetFallbackRelayURL(fallbackURL string) {
+	if f == nil || f.failover == nil {
+		return
+	}
+	f.failover.setFallbackURL(fallbackURL)
+}
+
+// FallbackRelayURL returns the configured standby push relay URL, if any.
+func (f *FCMClient) FallbackRelayURL() string {
+	if f == nil || f.failover == nil {
+		return ""
+	}
+	return f.failover.getFallbackURL()
+}
+
+// IsRelayMode reports whether this FCMClient dispatches via the stateless push relay (/v1/push/fcm).
+func (f *FCMClient) IsRelayMode() bool {
+	if f == nil {
+		return false
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.relayMode
+}
+
+// RelayURL returns the configured stateless push relay base URL (when in relay mode).
+func (f *FCMClient) RelayURL() string {
+	if f == nil {
+		return ""
+	}
+	f.mu.RLock()
+	defer f.mu.RUnlock()
+	return f.relayURL
 }
 
 // SetRedact toggles strict push redaction (suppressing custom gateway labels on outgoing FCM payloads).
@@ -76,10 +143,36 @@ func (f *FCMClient) SetPushStore(store *PushDeviceStore) {
 
 // NewFCMClient creates an FCMClient from configuration.
 func NewFCMClient(cfg config.NotificationConfig) *FCMClient {
-	endpoint := strings.TrimSpace(cfg.FCMEndpoint)
-	if endpoint == "" {
-		endpoint = "https://fcm.googleapis.com/fcm/send"
+	rawEndpoint := strings.TrimSpace(cfg.FCMEndpoint)
+	serverKey := strings.TrimSpace(cfg.FCMServerKey)
+	relayURL := strings.TrimRight(strings.TrimSpace(cfg.FCMRelayURL), "/")
+	fallbackURL := strings.TrimRight(strings.TrimSpace(cfg.FCMRelayFallbackURL), "/")
+	relayAuth := strings.TrimSpace(cfg.FCMRelayAuthToken)
+	if relayAuth == "" {
+		relayAuth = strings.TrimSpace(cfg.APNSRelayAuthToken)
 	}
+
+	// Preserve legacy direct HTTP mode whenever an explicit custom FCMEndpoint or legacy
+	// FCMServerKey is configured (and FCMRelayURL was not explicitly specified alongside).
+	useLegacyDirect := rawEndpoint != "" && (relayURL == "" || serverKey != "" || rawEndpoint != config.LegacyDefaultFCMEndpoint)
+	if !useLegacyDirect && serverKey != "" && relayURL == "" {
+		useLegacyDirect = true
+	}
+
+	endpoint := rawEndpoint
+	if useLegacyDirect && endpoint == "" {
+		endpoint = config.LegacyDefaultFCMEndpoint
+	}
+	if !useLegacyDirect {
+		if relayURL == "" {
+			relayURL = strings.TrimRight(strings.TrimSpace(cfg.APNSRelayURL), "/")
+		}
+		if relayURL == "" {
+			relayURL = config.DefaultAPNSRelayURL
+		}
+		endpoint = relayURL + "/v1/push/fcm"
+	}
+
 	transport := &http.Transport{
 		Proxy: http.ProxyFromEnvironment,
 		DialContext: (&net.Dialer{
@@ -92,13 +185,17 @@ func NewFCMClient(cfg config.NotificationConfig) *FCMClient {
 		IdleConnTimeout:     90 * time.Second,
 		TLSHandshakeTimeout: 5 * time.Second,
 	}
-	return &FCMClient{
-		endpoint:    endpoint,
-		serverKey:   strings.TrimSpace(cfg.FCMServerKey),
-		deviceToken: strings.TrimSpace(cfg.FCMDeviceToken),
-		iconURL:     cfg.IconURL,
-		redact:      cfg.PushRedact,
-		sem:         make(chan struct{}, fcmMaxConcurrency),
+	fc := &FCMClient{
+		relayMode:    !useLegacyDirect,
+		relayURL:     relayURL,
+		relayAuthTok: relayAuth,
+		endpoint:     endpoint,
+		serverKey:    serverKey,
+		deviceToken:  strings.TrimSpace(cfg.FCMDeviceToken),
+		iconURL:      cfg.IconURL,
+		redact:       cfg.PushRedact,
+		nowFunc:      time.Now,
+		sem:          make(chan struct{}, fcmMaxConcurrency),
 		client: &http.Client{
 			Timeout:   10 * time.Second,
 			Transport: transport,
@@ -107,6 +204,17 @@ func NewFCMClient(cfg config.NotificationConfig) *FCMClient {
 			},
 		},
 	}
+	if fc.relayMode {
+		fc.failover = newRelayFailover(relayURL, fallbackURL, fc.now)
+	}
+	return fc
+}
+
+func (f *FCMClient) now() time.Time {
+	if f != nil && f.nowFunc != nil {
+		return f.nowFunc()
+	}
+	return time.Now()
 }
 
 // SetDeviceToken updates the target Android device registration token dynamically.
@@ -163,6 +271,7 @@ func (f *FCMClient) Endpoint() string {
 // Send dispatches a push notification to all registered FCM Android devices (or the legacy single token).
 func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 	f.mu.RLock()
+	relayMode := f.relayMode
 	endpoint := f.endpoint
 	serverKey := f.serverKey
 	legacyToken := f.deviceToken
@@ -171,8 +280,10 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 	store := f.store
 	f.mu.RUnlock()
 
-	if err := validatePushEndpointURL(endpoint); err != nil {
-		return err
+	if !relayMode {
+		if err := validatePushEndpointURL(endpoint); err != nil {
+			return err
+		}
 	}
 
 	var targets []FCMAlertTarget
@@ -194,8 +305,15 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 		return fmt.Errorf("fcm device token not configured")
 	}
 
+	dispatchOne := func(t FCMAlertTarget) error {
+		if relayMode {
+			return f.sendOneRelay(ctx, store, t, payload)
+		}
+		return f.sendOne(ctx, endpoint, serverKey, iconURL, store, t, payload)
+	}
+
 	if len(targets) == 1 {
-		return f.sendOne(ctx, endpoint, serverKey, iconURL, store, targets[0], payload)
+		return dispatchOne(targets[0])
 	}
 
 	sem := f.sem
@@ -218,7 +336,7 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 				errCh <- ctx.Err()
 				return
 			}
-			if err := f.sendOne(ctx, endpoint, serverKey, iconURL, store, t, payload); err != nil {
+			if err := dispatchOne(t); err != nil {
 				errCh <- err
 			}
 		}(target)
@@ -234,6 +352,333 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 		return errs[0]
 	}
 	return nil
+}
+
+func (f *FCMClient) sendOneRelay(
+	ctx context.Context,
+	store *PushDeviceStore,
+	target FCMAlertTarget,
+	payload PushPayload,
+) error {
+	deviceToken := target.Token
+	deviceLang := target.Lang
+	gwID := strings.TrimSpace(payload.GatewayID)
+	cascadeID := strings.TrimSpace(payload.CascadeID)
+	if cascadeID == "" {
+		cascadeID = extractCascadeIDFromURL(payload.URL)
+	}
+
+	f.mu.RLock()
+	redact := f.redact
+	authToken := f.relayAuthTok
+	f.mu.RUnlock()
+
+	gwLabel := ""
+	if target.ShowGatewayLabel && !redact {
+		lbl := strings.TrimSpace(target.GatewayLabel)
+		if lbl == "" {
+			lbl = strings.TrimSpace(payload.GatewayName)
+		}
+		if lbl != "" {
+			gwLabel = truncateString(SanitizePushText(lbl), 32)
+		}
+	}
+
+	var (
+		relayReq FCMRelayRequest
+		logLabel string
+	)
+
+	if payload.Silent {
+		action := strings.TrimSpace(payload.Action)
+		if action == "" {
+			action = strings.TrimSpace(payload.Category)
+		}
+		data := map[string]string{
+			"action":    action,
+			"category":  payload.Category,
+			"cascadeId": cascadeID,
+			"silent":    "true",
+		}
+		if strings.TrimSpace(payload.URL) != "" {
+			data["url"] = payload.URL
+			data["deeplink"] = payload.URL
+		}
+		if gwID != "" {
+			data["gatewayId"] = gwID
+		}
+		collapseKey := ""
+		if cascadeID != "" {
+			collapseKey = "dismiss-" + cascadeID
+			if len(collapseKey) > 64 {
+				collapseKey = collapseKey[:64]
+			}
+		}
+		relayReq = FCMRelayRequest{
+			DeviceToken: deviceToken,
+			Priority:    "high",
+			TTLSec:      300,
+			CollapseKey: collapseKey,
+			Silent:      true,
+			Data:        data,
+		}
+		logLabel = "silent:" + action
+	} else {
+		priority := "normal"
+		if !strings.EqualFold(payload.Level, "passive") &&
+			(strings.EqualFold(payload.Level, "timeSensitive") ||
+				strings.EqualFold(payload.Level, "time-sensitive") ||
+				strings.EqualFold(payload.Level, "active") ||
+				strings.Contains(payload.Category, "action") ||
+				strings.Contains(payload.Category, "proceed") ||
+				strings.Contains(payload.Category, "error") ||
+				strings.Contains(payload.Category, "complete") ||
+				strings.Contains(payload.Category, "quota") ||
+				strings.Contains(payload.Category, "stall") ||
+				strings.Contains(payload.Category, "cache_miss")) {
+			priority = "high"
+		}
+
+		resolved := resolveFCMSoundAndChannel(target, payload)
+		rawTitle := payload.Title
+		rawBody := payload.Body
+		if payload.Localize != nil && deviceLang != "" {
+			if locTitle, locBody := payload.Localize(deviceLang); locTitle != "" || locBody != "" {
+				if locTitle != "" {
+					rawTitle = locTitle
+				}
+				if locBody != "" {
+					rawBody = locBody
+				}
+			}
+		}
+		cleanTitle := truncateString(SanitizePushText(rawTitle), 120)
+		cleanBody := truncateString(SanitizePushText(rawBody), 240)
+		logLabel = cleanTitle
+
+		data := map[string]string{
+			"title":            cleanTitle,
+			"body":             cleanBody,
+			"level":            payload.Level,
+			"sound":            resolved.sound,
+			"androidChannelId": resolved.channelID,
+			"soundCategory":    resolved.group,
+			"group":            payload.Group,
+			"category":         payload.Category,
+			"cascadeId":        cascadeID,
+		}
+		if strings.TrimSpace(payload.URL) != "" {
+			data["url"] = payload.URL
+			data["deeplink"] = payload.URL
+		}
+		if gwID != "" {
+			data["gatewayId"] = gwID
+		}
+		if gwLabel != "" {
+			data["gatewayLabel"] = gwLabel
+		}
+
+		collapseKey := ""
+		if cascadeID != "" {
+			collapseKey = "cascade-" + cascadeID
+			if len(collapseKey) > 64 {
+				collapseKey = collapseKey[:64]
+			}
+		} else if payload.Category == "quota_alert" && gwID != "" {
+			collapseKey = "quota-" + gwID
+			if len(collapseKey) > 64 {
+				collapseKey = collapseKey[:64]
+			}
+		}
+
+		relayReq = FCMRelayRequest{
+			DeviceToken: deviceToken,
+			Priority:    priority,
+			TTLSec:      3600,
+			CollapseKey: collapseKey,
+			Silent:      false,
+			Data:        data,
+		}
+	}
+
+	bodyBytes, err := json.Marshal(relayReq)
+	if err != nil {
+		return fmt.Errorf("failed to marshal fcm relay payload: %w", err)
+	}
+
+	candidates := []string{f.relayURL}
+	if f.failover != nil {
+		candidates = f.failover.candidateBaseURLs()
+	}
+
+	var parsed *FCMRelayResponse
+	if len(candidates) > 1 {
+		parsed, err = f.postFCMRelayWithFailover(ctx, candidates, authToken, bodyBytes)
+	} else {
+		parsed, err = f.postFCMRelaySingle(ctx, candidates[0], authToken, bodyBytes)
+	}
+	if err != nil {
+		return err
+	}
+	if parsed.Unregistered {
+		if store != nil && target.DeviceID != "" {
+			slog.Info("[FCM] 🧹 Clearing unregistered FCM device token", "device_id", target.DeviceID, "reason", parsed.Reason)
+			store.ClearFCMToken(target.DeviceID, deviceToken)
+		}
+		return nil
+	}
+	if !parsed.OK {
+		return fmt.Errorf("fcm relay rejected (%d %s)", parsed.Status, parsed.Reason)
+	}
+	slog.Info(fmt.Sprintf("[FCM] 🚀 推送成功: %s", logLabel))
+	return nil
+}
+
+func (f *FCMClient) postFCMRelayWithFailover(ctx context.Context, candidates []string, authToken string, bodyBytes []byte) (*FCMRelayResponse, error) {
+	primaryURL := f.relayURL
+	if f.failover != nil {
+		primaryURL = f.failover.getPrimaryURL()
+	}
+
+	var lastErr error
+	var lastResp *FCMRelayResponse
+	for idx, baseURL := range candidates {
+		if err := validatePushEndpointURL(baseURL); err != nil {
+			if idx == 0 && len(candidates) > 1 {
+				lastErr = err
+				continue
+			}
+			return nil, err
+		}
+
+		parsed, rawResp, reqErr := f.doFCMRelayOnce(ctx, baseURL+"/v1/push/fcm", authToken, bodyBytes)
+		if reqErr != nil {
+			lastErr = reqErr
+			if ctx.Err() != nil || strings.Contains(reqErr.Error(), "redirect blocked") {
+				return nil, reqErr
+			}
+			if baseURL == primaryURL && f.failover != nil {
+				f.failover.markPrimaryFailed()
+			}
+			if idx+1 < len(candidates) {
+				slog.Warn("[FCM] primary push relay failed, failing over to standby relay", "err", reqErr)
+				continue
+			}
+			return nil, reqErr
+		}
+
+		if isFailoverStatus(rawResp.StatusCode) {
+			lastResp = parsed
+			lastErr = fmt.Errorf("fcm relay server error %d: %s", rawResp.StatusCode, strings.TrimSpace(parsed.Error))
+			if baseURL == primaryURL && f.failover != nil {
+				f.failover.markPrimaryFailed()
+			}
+			if idx+1 < len(candidates) {
+				slog.Warn("[FCM] primary push relay returned outage status, failing over to standby relay", "status", rawResp.StatusCode)
+				continue
+			}
+			return parsed, nil
+		}
+
+		if baseURL == primaryURL && f.failover != nil {
+			f.failover.markPrimaryHealthy()
+		}
+		if rawResp.StatusCode == http.StatusOK {
+			parsed.OK = true
+		}
+		return parsed, nil
+	}
+	if lastResp != nil {
+		return lastResp, nil
+	}
+	return nil, lastErr
+}
+
+func (f *FCMClient) postFCMRelaySingle(ctx context.Context, baseURL, authToken string, bodyBytes []byte) (*FCMRelayResponse, error) {
+	if err := validatePushEndpointURL(baseURL); err != nil {
+		return nil, err
+	}
+	endpoint := baseURL + "/v1/push/fcm"
+	var lastErr error
+	nextWait := fcmDefaultRetryWait
+	for attempt := 0; attempt < 2; attempt++ {
+		if attempt > 0 {
+			timer := time.NewTimer(nextWait)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil, ctx.Err()
+			case <-timer.C:
+			}
+		}
+
+		parsed, rawResp, reqErr := f.doFCMRelayOnce(ctx, endpoint, authToken, bodyBytes)
+		if reqErr != nil {
+			if strings.Contains(reqErr.Error(), "redirect blocked") || ctx.Err() != nil {
+				return nil, reqErr
+			}
+			lastErr = reqErr
+			nextWait = fcmDefaultRetryWait
+			continue
+		}
+
+		if rawResp.StatusCode == http.StatusOK {
+			parsed.OK = true
+			return parsed, nil
+		}
+		if attempt == 0 && (rawResp.StatusCode >= 500 || rawResp.StatusCode == http.StatusTooManyRequests) {
+			if rawResp.StatusCode == http.StatusTooManyRequests {
+				nextWait = parseFCMRetryAfter(rawResp.Header.Get("Retry-After"))
+			} else {
+				nextWait = fcmDefaultRetryWait
+			}
+			lastErr = fmt.Errorf("fcm relay server error %d: %s", rawResp.StatusCode, strings.TrimSpace(parsed.Error))
+			continue
+		}
+		return parsed, nil
+	}
+	return nil, lastErr
+}
+
+func (f *FCMClient) doFCMRelayOnce(ctx context.Context, endpoint, authToken string, bodyBytes []byte) (*FCMRelayResponse, *http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, nil, fmt.Errorf("create fcm relay request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if authToken != "" {
+		req.Header.Set("Authorization", "Bearer "+authToken)
+	}
+
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	resp.Body.Close()
+
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, nil, fmt.Errorf("fcm relay redirect blocked (%d)", resp.StatusCode)
+	}
+
+	var parsed FCMRelayResponse
+	_ = json.Unmarshal(respBody, &parsed)
+	if parsed.Status == 0 {
+		parsed.Status = resp.StatusCode
+	}
+	if parsed.Reason == "" && parsed.Error != "" {
+		parsed.Reason = parsed.Error
+	}
+	if parsed.Error == "" && resp.StatusCode >= 500 {
+		parsed.Error = strings.TrimSpace(string(respBody))
+	}
+	if resp.StatusCode == http.StatusNotFound ||
+		parsed.Reason == "UNREGISTERED" ||
+		parsed.Reason == "SENDER_ID_MISMATCH" {
+		parsed.Unregistered = true
+	}
+	return &parsed, resp, nil
 }
 
 func (f *FCMClient) sendOne(

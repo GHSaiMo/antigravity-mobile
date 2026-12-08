@@ -13,8 +13,16 @@ import (
 // DefaultAntigravityIcon is the public URL for the Antigravity icon in this repository.
 const DefaultAntigravityIcon = "https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/web/icons/icon-192.png"
 
-// DefaultAPNSRelayURL is the default stateless APNs relay Worker URL for App Store iOS clients.
+// DefaultAPNSRelayURL is the default stateless push relay URL (APNs + FCM HTTP v1).
 const DefaultAPNSRelayURL = "https://push.multigravity.app"
+
+// DefaultPushRelayFallbackURL is the standby Cloudflare Worker push relay URL used only
+// when the primary push relay is unreachable or returns a gateway/origin outage (502/503/504/52x).
+const DefaultPushRelayFallbackURL = "https://push-cf.multigravity.app"
+
+// LegacyDefaultFCMEndpoint is Google's deprecated legacy FCM HTTP endpoint, retained only
+// for explicit legacy configurations.
+const LegacyDefaultFCMEndpoint = "https://fcm.googleapis.com/fcm/send"
 
 // NotificationConfig holds settings for push notifications (APNs / FCM / Webhook).
 type NotificationConfig struct {
@@ -26,17 +34,22 @@ type NotificationConfig struct {
 
 	// APNs (iOS Native Push & Live Activity) fields
 	APNSEnabled             bool
-	APNSRelayURL            string // Stateless APNs relay endpoint (defaults to DefaultAPNSRelayURL)
-	APNSRelayAuthToken      string // Optional Bearer token for self-hosted/private APNs relay Workers (APNS_RELAY_AUTH_TOKEN)
+	APNSRelayURL            string // Stateless push relay endpoint (defaults to DefaultAPNSRelayURL)
+	APNSRelayFallbackURL    string // Optional automatic failover relay (defaults to DefaultPushRelayFallbackURL only for official primary)
+	APNSRelayAuthToken      string // Optional Bearer token for self-hosted/private push relays (APNS_RELAY_AUTH_TOKEN)
 	LiveActivityPushEnabled bool   // Enable remote Dynamic Island / Live Activity updates via APNs
 	PushStorePath           string // Persisted push token store path (defaults to ~/.multigravity/push_devices.json)
 	PushRedact              bool   // Strip session titles, commands, paths, and text previews from outgoing push relays
 
 	// FCM (Android Push) fields
-	FCMEnabled     bool
-	FCMServerKey   string // Legacy FCM Server Key
-	FCMDeviceToken string // Android device registration token
-	FCMEndpoint    string // Custom FCM endpoint (defaults to https://fcm.googleapis.com/fcm/send)
+	FCMEnabled          bool   // Eagerly instantiate FCM client on startup (auto-activates on Android registration unless FCMDisabled)
+	FCMDisabled         bool   // Explicitly opted out via FCM_ENABLED=0 / FCM_ENABLE=0
+	FCMRelayURL         string // Unified stateless push relay URL (defaults to FCM_RELAY_URL or APNSRelayURL)
+	FCMRelayFallbackURL string // Automatic failover relay URL (defaults to DefaultPushRelayFallbackURL only for official primary)
+	FCMRelayAuthToken   string // Optional Bearer token (defaults to FCM_RELAY_AUTH_TOKEN or APNSRelayAuthToken)
+	FCMServerKey        string // Legacy FCM Server Key (only used when targeting custom/legacy FCMEndpoint directly)
+	FCMDeviceToken      string // Optional static Android device registration token
+	FCMEndpoint         string // Optional legacy direct FCM HTTP endpoint (empty means use stateless FCMRelayURL)
 
 	// External Push Channels (Bark / Feishu / DingTalk / Telegram / Generic Webhook)
 	PushChannelsPath string // Persisted external push channel store path (defaults to ~/.multigravity/push_channels.json)
@@ -202,22 +215,60 @@ func parseEnvFile(filename string) {
 	}
 }
 
+// isOfficialPushRelayURL reports whether u points at an official Multigravity push relay
+// that is eligible for automatic failover to DefaultPushRelayFallbackURL.
+func isOfficialPushRelayURL(u string) bool {
+	norm := strings.ToLower(strings.TrimRight(strings.TrimSpace(u), "/"))
+	return norm == "https://push.multigravity.app" || norm == "https://push.jiuge.space"
+}
+
+func resolvePushRelayFallbackURL(primaryURL string, envKeys ...string) string {
+	for _, k := range envKeys {
+		if raw, ok := os.LookupEnv(k); ok {
+			v := strings.TrimSpace(raw)
+			if v == "" {
+				continue
+			}
+			switch strings.ToLower(v) {
+			case "0", "false", "no", "off", "none", "disabled":
+				return ""
+			default:
+				return strings.TrimRight(v, "/")
+			}
+		}
+	}
+	if isOfficialPushRelayURL(primaryURL) {
+		return DefaultPushRelayFallbackURL
+	}
+	return ""
+}
+
 // GetNotificationConfig parses environment variables and returns a NotificationConfig.
 func GetNotificationConfig() NotificationConfig {
 	fcmServerKey := strings.TrimSpace(os.Getenv("FCM_SERVER_KEY"))
 	fcmDeviceToken := strings.TrimSpace(os.Getenv("FCM_DEVICE_TOKEN"))
 	fcmEndpoint := strings.TrimSpace(os.Getenv("FCM_ENDPOINT"))
-	if fcmEndpoint == "" {
-		fcmEndpoint = "https://fcm.googleapis.com/fcm/send"
+	if fcmEndpoint == "" && fcmServerKey != "" {
+		fcmEndpoint = LegacyDefaultFCMEndpoint
 	}
 
 	fcmEnabled := fcmServerKey != "" && fcmDeviceToken != ""
-	if v := os.Getenv("FCM_ENABLE"); v != "" {
-		vLower := strings.ToLower(v)
-		fcmEnabled = (vLower == "1" || vLower == "true" || vLower == "yes")
+	fcmDisabled := false
+	fcmToggleRaw := strings.TrimSpace(os.Getenv("FCM_ENABLED"))
+	if fcmToggleRaw == "" {
+		fcmToggleRaw = strings.TrimSpace(os.Getenv("FCM_ENABLE"))
+	}
+	if fcmToggleRaw != "" {
+		vLower := strings.ToLower(fcmToggleRaw)
+		if vLower == "1" || vLower == "true" || vLower == "yes" || vLower == "on" {
+			fcmEnabled = true
+		} else if vLower == "0" || vLower == "false" || vLower == "no" || vLower == "off" {
+			fcmEnabled = false
+			fcmDisabled = true
+		}
 	}
 
-	// Enabled if explicitly set or if FCM is configured (APNs dynamically activates when iOS devices register)
+	// Enabled if explicitly set or if static FCM is configured (APNs & Android FCM dynamically activate when devices register)
 	enabled := fcmEnabled
 	if v := os.Getenv("NOTIFICATION_ENABLE"); v != "" {
 		vLower := strings.ToLower(v)
@@ -239,9 +290,24 @@ func GetNotificationConfig() NotificationConfig {
 
 	apnsRelayURL := strings.TrimRight(strings.TrimSpace(os.Getenv("APNS_RELAY_URL")), "/")
 	if apnsRelayURL == "" {
+		apnsRelayURL = strings.TrimRight(strings.TrimSpace(os.Getenv("PUSH_RELAY_URL")), "/")
+	}
+	if apnsRelayURL == "" {
 		apnsRelayURL = DefaultAPNSRelayURL
 	}
+	apnsRelayFallbackURL := resolvePushRelayFallbackURL(apnsRelayURL, "APNS_RELAY_FALLBACK_URL", "PUSH_RELAY_FALLBACK_URL")
 	apnsRelayAuthToken := strings.TrimSpace(os.Getenv("APNS_RELAY_AUTH_TOKEN"))
+
+	fcmRelayURL := strings.TrimRight(strings.TrimSpace(os.Getenv("FCM_RELAY_URL")), "/")
+	if fcmRelayURL == "" {
+		fcmRelayURL = apnsRelayURL
+	}
+	fcmRelayFallbackURL := resolvePushRelayFallbackURL(fcmRelayURL, "FCM_RELAY_FALLBACK_URL", "PUSH_RELAY_FALLBACK_URL")
+	fcmRelayAuthToken := strings.TrimSpace(os.Getenv("FCM_RELAY_AUTH_TOKEN"))
+	if fcmRelayAuthToken == "" {
+		fcmRelayAuthToken = apnsRelayAuthToken
+	}
+
 	apnsEnabled := true
 	if v := strings.TrimSpace(os.Getenv("APNS_ENABLED")); v != "" {
 		vLower := strings.ToLower(v)
@@ -278,11 +344,16 @@ func GetNotificationConfig() NotificationConfig {
 		SoundComplete:           soundComplete,
 		APNSEnabled:             apnsEnabled,
 		APNSRelayURL:            apnsRelayURL,
+		APNSRelayFallbackURL:    apnsRelayFallbackURL,
 		APNSRelayAuthToken:      apnsRelayAuthToken,
 		LiveActivityPushEnabled: liveActivityPushEnabled,
 		PushStorePath:           pushStorePath,
 		PushRedact:              pushRedact,
 		FCMEnabled:              fcmEnabled,
+		FCMDisabled:             fcmDisabled,
+		FCMRelayURL:             fcmRelayURL,
+		FCMRelayFallbackURL:     fcmRelayFallbackURL,
+		FCMRelayAuthToken:       fcmRelayAuthToken,
 		FCMServerKey:            fcmServerKey,
 		FCMDeviceToken:          fcmDeviceToken,
 		FCMEndpoint:             fcmEndpoint,

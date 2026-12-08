@@ -1,8 +1,8 @@
-# Multigravity APNs 无状态推送中继 Worker 部署指南 / APNs Stateless Push Relay Worker
+# Multigravity 统一无状态推送中继 Worker（APNs + FCM HTTP v1）/ Unified Stateless Push Relay Worker
 
 > 🌐 **简体中文** &nbsp;|&nbsp; [English Quick Guide](#english-quick-guide)
 
-本服务托管在 Cloudflare Workers（**免费版即可**，每日 100,000 次免费请求），用于在**不暴露 `.p8` 私钥**的前提下，将本地 `mgy` 网关的推送事件转发至 Apple APNs，驱动 iOS 原生通知与灵动岛（Live Activity）后台远程刷新。
+本服务托管在 Cloudflare Workers（**免费版即可**，每日 100,000 次免费请求），在官方架构中作为 **`push-cf.multigravity.app` 自动兜底节点**（主推送由双地域 GCP `mgy-relay` 节点承接 `push.multigravity.app`，零 Workers 额度消耗），同时支持社区用户一键自建。用于在**不暴露 Apple `.p8` 私钥与 Firebase Service Account 私钥**的前提下，将本地 `mgy` 网关的推送事件转发至 **Apple APNs（iOS 通知与灵动岛）** 与 **Google FCM HTTP v1（Android Data-only 推送）**。
 
 - **零数据库 / 无状态**：仅在内存中缓存 45 分钟 ES256 JWT，不落盘、不记录日志、不保存任何用户数据。
 - **独立隔离**：与隧道调度 Worker（`dispatcher.multigravity.app`）完全隔离，互不影响密钥安全与配额。
@@ -29,7 +29,8 @@
 | `APNS_PRIVATE_KEY` | **Secret**（加密） | 是 | 从 Apple Developer 下载的 `AuthKey_XXXXXXXXXX.p8` 完整内容（含 `-----BEGIN/END PRIVATE KEY-----`） |
 | `APNS_KEY_ID` | Text | 是 | 苹果后台生成的 10 位 Key ID |
 | `APNS_TEAM_ID` | Text | 是 | Apple Developer Team ID（如 `7ZW5X4CFNP`） |
-| `APNS_BUNDLE_ID` | Text | 是 | 你重签后的主 App Bundle ID（例如 `com.yourname.multigravity`） |
+| `APNS_BUNDLE_ID` | Text | 是（若启 iOS） | 你重签后的主 App Bundle ID（例如 `com.yourname.multigravity`） |
+| `FIREBASE_SERVICE_ACCOUNT_JSON` | **Secret**（加密） | 否（若启 Android） | Firebase 控制台生成的 Service Account JSON 完整文本（驱动 `POST /v1/push/fcm` HTTP v1 推送） |
 | `APNS_RELAY_AUTH_TOKEN` | **Secret**（加密） | 否 | 可选共享鉴权令牌；配置后仅放行携带 `Authorization: Bearer <token>` 的请求（推荐自建私有推送时开启） |
 
 ### 4. 配置防刷限流（推荐，免费）
@@ -39,8 +40,8 @@
 
 ### 5. 验证部署
 ```bash
-curl -s https://push.example.com/healthz
-# 预期返回：{"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.1","configured":true,"metrics":false}
+curl -s https://push-cf.multigravity.app/healthz
+# 预期返回：{"status":"ok","service":"Multigravity Unified Stateless Push Relay","version":"1.4.0","configured":true,"apns_configured":true,"fcm_configured":true,"metrics":false}
 ```
 
 > 可选可观测性：如需按端点与拦截原因统计推送构成（零 PII，不记录 token 或正文），可在 Worker 的 **Settings → Bindings** 添加 **Workers Analytics Engine** 绑定：变量名 `APNS_METRICS`、Dataset `mgy_apns_metrics`（Workers Paid 套餐含 1,000 万免费数据点/月）。
@@ -59,10 +60,11 @@ This stateless Cloudflare Worker forwards Apple Push Notification service (APNs)
    - `APNS_KEY_ID` *(Text)*: 10-character Apple Key ID.
    - `APNS_TEAM_ID` *(Text)*: Apple Developer Team ID.
    - `APNS_BUNDLE_ID` *(Text)*: Your signed iOS app Bundle ID (`APP_BUNDLE_ID_BASE`).
+   - `FIREBASE_SERVICE_ACCOUNT_JSON` *(Secret, optional)*: Full Firebase Service Account JSON for Android `POST /v1/push/fcm` (FCM HTTP v1 Data-only dispatch).
    - `APNS_RELAY_AUTH_TOKEN` *(Secret, optional)*: Bearer token required on `POST` requests when running a private push relay.
 4. **Verify**:
    ```bash
-   curl -s https://push.example.com/healthz
-   # {"status":"ok","service":"Multigravity APNs Stateless Push Relay","version":"1.3.1","configured":true,"metrics":false}
+   curl -s https://push-cf.multigravity.app/healthz
+   # {"status":"ok","service":"Multigravity Unified Stateless Push Relay","version":"1.4.0","configured":true,"apns_configured":true,"fcm_configured":true,"metrics":false}
    ```
    *(Optional)* Bind a **Workers Analytics Engine** dataset named `mgy_apns_metrics` to `APNS_METRICS` for zero-PII endpoint/coalescing observability.

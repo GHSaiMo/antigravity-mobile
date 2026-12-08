@@ -1,0 +1,365 @@
+package pushrelay
+
+import (
+	"bytes"
+	"context"
+	"crypto"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/sha256"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	defaultFCMTokenURL       = "https://oauth2.googleapis.com/token"
+	defaultFCMAPIBaseURL     = "https://fcm.googleapis.com"
+	fcmMessagingScope        = "https://www.googleapis.com/auth/firebase.messaging"
+	fcmTokenCacheTTL         = 50 * time.Minute // < Google OAuth2 60m access token TTL
+	fcmUpstreamRetryAfterSec = 60
+	maxFCMPayloadBytes       = 4096
+)
+
+type serviceAccountFile struct {
+	ProjectID   string `json:"project_id"`
+	ClientEmail string `json:"client_email"`
+	PrivateKey  string `json:"private_key"`
+	TokenURI    string `json:"token_uri"`
+}
+
+type fcmDispatcher struct {
+	projectID   string
+	clientEmail string
+	privateKey  *rsa.PrivateKey
+	tokenURL    string
+	apiBaseURL  string
+	client      *http.Client
+	nowFunc     func() time.Time
+
+	tokenMu       sync.Mutex
+	cachedToken   string
+	tokenExpireAt time.Time
+}
+
+func newFCMDispatcher(cfg FCMConfig, client *http.Client, nowFunc func() time.Time) (*fcmDispatcher, error) {
+	rawJSON := strings.TrimSpace(cfg.ServiceAccountJSON)
+	if rawJSON == "" {
+		return nil, nil
+	}
+	var sa serviceAccountFile
+	if err := json.Unmarshal([]byte(rawJSON), &sa); err != nil {
+		return nil, fmt.Errorf("parse FCM service account JSON: %w", err)
+	}
+	sa.ProjectID = strings.TrimSpace(sa.ProjectID)
+	sa.ClientEmail = strings.TrimSpace(sa.ClientEmail)
+	sa.PrivateKey = strings.TrimSpace(sa.PrivateKey)
+	if sa.ProjectID == "" || sa.ClientEmail == "" || sa.PrivateKey == "" {
+		return nil, errors.New("incomplete FCM service account JSON: project_id, client_email, and private_key are required")
+	}
+	privKey, err := parseRSAPrivateKey(sa.PrivateKey)
+	if err != nil {
+		return nil, fmt.Errorf("parse FCM service account private_key: %w", err)
+	}
+
+	tokenURL := strings.TrimSpace(cfg.TokenURL)
+	if tokenURL == "" {
+		tokenURL = strings.TrimSpace(sa.TokenURI)
+	}
+	if tokenURL == "" {
+		tokenURL = defaultFCMTokenURL
+	}
+	apiBaseURL := strings.TrimRight(strings.TrimSpace(cfg.APIBaseURL), "/")
+	if apiBaseURL == "" {
+		apiBaseURL = defaultFCMAPIBaseURL
+	}
+	if nowFunc == nil {
+		nowFunc = time.Now
+	}
+
+	return &fcmDispatcher{
+		projectID:   sa.ProjectID,
+		clientEmail: sa.ClientEmail,
+		privateKey:  privKey,
+		tokenURL:    tokenURL,
+		apiBaseURL:  apiBaseURL,
+		client:      client,
+		nowFunc:     nowFunc,
+	}, nil
+}
+
+func parseRSAPrivateKey(raw string) (*rsa.PrivateKey, error) {
+	normalized := strings.ReplaceAll(strings.TrimSpace(raw), `\n`, "\n")
+	block, _ := pem.Decode([]byte(normalized))
+	if block == nil {
+		return nil, errors.New("invalid PEM block")
+	}
+	if k, err := x509.ParsePKCS8PrivateKey(block.Bytes); err == nil {
+		rsaKey, ok := k.(*rsa.PrivateKey)
+		if !ok {
+			return nil, fmt.Errorf("expected RSA private key, got %T", k)
+		}
+		return rsaKey, nil
+	}
+	if rsaKey, err := x509.ParsePKCS1PrivateKey(block.Bytes); err == nil {
+		return rsaKey, nil
+	}
+	return nil, errors.New("failed to parse PKCS8/PKCS1 RSA private key")
+}
+
+func (f *fcmDispatcher) mintAssertionJWT(now time.Time) (string, error) {
+	headerBytes, err := json.Marshal(map[string]string{
+		"alg": "RS256",
+		"typ": "JWT",
+	})
+	if err != nil {
+		return "", err
+	}
+	iat := now.Unix()
+	payloadBytes, err := json.Marshal(map[string]any{
+		"iss":   f.clientEmail,
+		"sub":   f.clientEmail,
+		"scope": fcmMessagingScope,
+		"aud":   f.tokenURL,
+		"iat":   iat,
+		"exp":   iat + 3600,
+	})
+	if err != nil {
+		return "", err
+	}
+
+	signingInput := base64.RawURLEncoding.EncodeToString(headerBytes) + "." + base64.RawURLEncoding.EncodeToString(payloadBytes)
+	digest := sha256.Sum256([]byte(signingInput))
+	sig, err := rsa.SignPKCS1v15(rand.Reader, f.privateKey, crypto.SHA256, digest[:])
+	if err != nil {
+		return "", err
+	}
+	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
+}
+
+func (f *fcmDispatcher) getAccessToken(ctx context.Context, forceRefresh bool) (string, error) {
+	f.tokenMu.Lock()
+	defer f.tokenMu.Unlock()
+
+	now := f.nowFunc()
+	if !forceRefresh && f.cachedToken != "" && now.Before(f.tokenExpireAt) {
+		return f.cachedToken, nil
+	}
+
+	assertion, err := f.mintAssertionJWT(now)
+	if err != nil {
+		return "", fmt.Errorf("sign oauth assertion: %w", err)
+	}
+
+	form := url.Values{}
+	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer")
+	form.Set("assertion", assertion)
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.tokenURL, strings.NewReader(form.Encode()))
+	if err != nil {
+		return "", fmt.Errorf("create oauth request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+
+	resp, err := f.client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("oauth token request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+	if resp.StatusCode != http.StatusOK {
+		snippet := strings.TrimSpace(string(respBody))
+		if len(snippet) > 200 {
+			snippet = snippet[:200]
+		}
+		return "", fmt.Errorf("oauth token endpoint returned %d: %s", resp.StatusCode, snippet)
+	}
+
+	var parsed struct {
+		AccessToken string `json:"access_token"`
+		ExpiresIn   int    `json:"expires_in"`
+	}
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		return "", fmt.Errorf("decode oauth token response: %w", err)
+	}
+	tok := strings.TrimSpace(parsed.AccessToken)
+	if tok == "" {
+		return "", errors.New("oauth token response missing access_token")
+	}
+
+	ttl := fcmTokenCacheTTL
+	if parsed.ExpiresIn > 120 {
+		candidate := time.Duration(parsed.ExpiresIn-600) * time.Second
+		if candidate > 60*time.Second && candidate < ttl {
+			ttl = candidate
+		}
+	}
+	f.cachedToken = tok
+	f.tokenExpireAt = now.Add(ttl)
+	return tok, nil
+}
+
+type fcmV1Envelope struct {
+	Message fcmV1Message `json:"message"`
+}
+
+type fcmV1Message struct {
+	Token   string             `json:"token"`
+	Data    map[string]string  `json:"data"`
+	Android *fcmV1AndroidBlock `json:"android,omitempty"`
+}
+
+type fcmV1AndroidBlock struct {
+	Priority    string `json:"priority,omitempty"`     // "HIGH" | "NORMAL"
+	TTL         string `json:"ttl,omitempty"`          // e.g. "3600s"
+	CollapseKey string `json:"collapse_key,omitempty"` // max 64 chars
+}
+
+func (f *fcmDispatcher) dispatch(ctx context.Context, payload []byte) (int, map[string]any, map[string]string) {
+	accessToken, err := f.getAccessToken(ctx, false)
+	if err != nil {
+		return http.StatusBadGateway, map[string]any{
+			"ok":     false,
+			"status": http.StatusBadGateway,
+			"source": "fcm",
+			"error":  "fcm oauth failed: " + err.Error(),
+		}, nil
+	}
+
+	endpoint := f.apiBaseURL + "/v1/projects/" + url.PathEscape(f.projectID) + "/messages:send"
+	var lastErr error
+
+	for attempt := 0; attempt < 2; attempt++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(payload))
+		if err != nil {
+			return http.StatusInternalServerError, map[string]any{
+				"ok":    false,
+				"error": "create fcm request failed: " + err.Error(),
+			}, nil
+		}
+		req.Header.Set("Authorization", "Bearer "+accessToken)
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+
+		resp, err := f.client.Do(req)
+		if err != nil {
+			lastErr = err
+			if attempt == 0 {
+				continue
+			}
+			break
+		}
+
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+		resp.Body.Close()
+
+		if resp.StatusCode == http.StatusOK {
+			var okResp struct {
+				Name string `json:"name"`
+			}
+			_ = json.Unmarshal(respBody, &okResp)
+			return http.StatusOK, map[string]any{
+				"ok":         true,
+				"status":     http.StatusOK,
+				"message_id": strings.TrimSpace(okResp.Name),
+			}, nil
+		}
+
+		if attempt == 0 && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode >= 500) {
+			if resp.StatusCode == http.StatusUnauthorized {
+				if refreshed, refErr := f.getAccessToken(ctx, true); refErr == nil {
+					accessToken = refreshed
+				}
+			}
+			continue
+		}
+
+		reason, unregistered := parseFCMv1Error(resp.StatusCode, respBody)
+		outStatus := resp.StatusCode
+		if outStatus < 400 || outStatus >= 600 {
+			outStatus = http.StatusBadGateway
+		}
+		outPayload := map[string]any{
+			"ok":           false,
+			"status":       resp.StatusCode,
+			"reason":       reason,
+			"source":       "fcm",
+			"unregistered": unregistered,
+		}
+		var outHeaders map[string]string
+		if resp.StatusCode == http.StatusTooManyRequests {
+			retrySec := parseRetryAfterSeconds(resp.Header.Get("Retry-After"), f.nowFunc())
+			if retrySec <= 0 {
+				retrySec = fcmUpstreamRetryAfterSec
+			}
+			outPayload["retry_after"] = retrySec
+			outHeaders = map[string]string{"Retry-After": strconv.Itoa(retrySec)}
+		}
+		return outStatus, outPayload, outHeaders
+	}
+
+	errMsg := "unknown"
+	if lastErr != nil {
+		errMsg = lastErr.Error()
+	}
+	return http.StatusBadGateway, map[string]any{
+		"ok":     false,
+		"status": http.StatusBadGateway,
+		"source": "fcm",
+		"error":  "fcm upstream error: " + errMsg,
+	}, nil
+}
+
+func parseFCMv1Error(statusCode int, body []byte) (reason string, unregistered bool) {
+	var parsed struct {
+		Error struct {
+			Code    int    `json:"code"`
+			Message string `json:"message"`
+			Status  string `json:"status"`
+			Details []struct {
+				Type      string `json:"@type"`
+				ErrorCode string `json:"errorCode"`
+			} `json:"details"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(body, &parsed) == nil {
+		fcmCode := ""
+		for _, d := range parsed.Error.Details {
+			if c := strings.TrimSpace(d.ErrorCode); c != "" {
+				fcmCode = c
+				break
+			}
+		}
+		reason = fcmCode
+		if reason == "" {
+			reason = strings.TrimSpace(parsed.Error.Status)
+		}
+		if reason == "" {
+			reason = strings.TrimSpace(parsed.Error.Message)
+		}
+		msgLower := strings.ToLower(parsed.Error.Message)
+		if fcmCode == "UNREGISTERED" ||
+			fcmCode == "SENDER_ID_MISMATCH" ||
+			statusCode == http.StatusNotFound ||
+			(statusCode == http.StatusBadRequest && (strings.Contains(msgLower, "not a valid fcm registration token") || strings.Contains(msgLower, "registration token is not a valid"))) {
+			unregistered = true
+		}
+	}
+	if reason == "" {
+		reason = strings.TrimSpace(string(body))
+		if len(reason) > 200 {
+			reason = reason[:200]
+		}
+	}
+	return reason, unregistered
+}

@@ -1228,6 +1228,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		notif.AttachPushStore(pushStore)
 		if notifCfg.APNSEnabled {
 			apnsClient := notifier.NewAPNsRelayClient(notifCfg.APNSRelayURL, pushStore)
+			if notifCfg.APNSRelayFallbackURL != "" {
+				apnsClient.SetFallbackRelayURL(notifCfg.APNSRelayFallbackURL)
+			}
 			if notifCfg.APNSRelayAuthToken != "" {
 				apnsClient.SetAuthToken(notifCfg.APNSRelayAuthToken)
 			}

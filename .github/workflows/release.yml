@@ -138,6 +138,17 @@ jobs:
           printf '%s' "$MGY_ANDROID_KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/mgy-release.jks"
           chmod 600 "$RUNNER_TEMP/mgy-release.jks"
 
+      - name: Decode Optional Firebase google-services.json
+        env:
+          MGY_ANDROID_GOOGLE_SERVICES_BASE64: ${{ secrets.MGY_ANDROID_GOOGLE_SERVICES_BASE64 }}
+        run: |
+          if [ -n "${MGY_ANDROID_GOOGLE_SERVICES_BASE64:-}" ]; then
+            printf '%s' "$MGY_ANDROID_GOOGLE_SERVICES_BASE64" | base64 -d > android/app/google-services.json
+            echo "✅ Injected android/app/google-services.json for FCM push delivery"
+          else
+            echo "ℹ️ MGY_ANDROID_GOOGLE_SERVICES_BASE64 not set; building Direct APK without Firebase google-services.json"
+          fi
+
       - name: Build Android Direct Release APK
         env:
           MGY_KEYSTORE_PATH: ${{ runner.temp }}/mgy-release.jks
@@ -153,9 +164,9 @@ jobs:
           chmod +x gradlew
           ./gradlew assembleDirectRelease --no-daemon
 
-      - name: Cleanup Temporary Keystore
+      - name: Cleanup Temporary Keystore and Firebase Config
         if: always()
-        run: rm -f "$RUNNER_TEMP/mgy-release.jks"
+        run: rm -f "$RUNNER_TEMP/mgy-release.jks" android/app/google-services.json
 
       - name: Verify APK Release Signature
         run: |

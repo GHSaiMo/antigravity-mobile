@@ -79,9 +79,10 @@ type APNsRelayResponse struct {
 	Error        string `json:"error,omitempty"`
 }
 
-// APNsRelayClient dispatches native iOS alerts and Live Activity updates through the stateless APNs relay Worker.
+// APNsRelayClient dispatches native iOS alerts and Live Activity updates through the stateless push relay.
 type APNsRelayClient struct {
 	relayURL               string
+	failover               *relayFailover
 	store                  *PushDeviceStore
 	client                 *http.Client
 	nowFunc                func() time.Time
@@ -93,6 +94,23 @@ type APNsRelayClient struct {
 	redact                 bool
 	authTokenMu            sync.RWMutex
 	authToken              string
+}
+
+// SetFallbackRelayURL configures an optional standby push relay URL (e.g. Cloudflare Worker)
+// used automatically when the primary push relay is unreachable or returns 502/503/504/52x.
+func (c *APNsRelayClient) SetFallbackRelayURL(fallbackURL string) {
+	if c == nil || c.failover == nil {
+		return
+	}
+	c.failover.setFallbackURL(fallbackURL)
+}
+
+// FallbackRelayURL returns the configured standby push relay URL, if any.
+func (c *APNsRelayClient) FallbackRelayURL() string {
+	if c == nil || c.failover == nil {
+		return ""
+	}
+	return c.failover.getFallbackURL()
 }
 
 // SetAuthToken configures an optional Bearer token sent in Authorization headers to the APNs relay.
@@ -142,7 +160,7 @@ func NewAPNsRelayClient(relayURL string, store *PushDeviceStore) *APNsRelayClien
 	if relayURL == "" {
 		relayURL = config.DefaultAPNSRelayURL
 	}
-	return &APNsRelayClient{
+	c := &APNsRelayClient{
 		relayURL: relayURL,
 		store:    store,
 		nowFunc:  time.Now,
@@ -160,6 +178,8 @@ func NewAPNsRelayClient(relayURL string, store *PushDeviceStore) *APNsRelayClien
 			},
 		},
 	}
+	c.failover = newRelayFailover(relayURL, "", c.now)
+	return c
 }
 
 // Store returns the underlying PushDeviceStore.
@@ -532,15 +552,85 @@ func (c *APNsRelayClient) SendLiveActivity(ctx context.Context, target APNsLiveA
 }
 
 func (c *APNsRelayClient) postRelay(ctx context.Context, path string, body any, critical bool) (*APNsRelayResponse, error) {
-	if err := validatePushEndpointURL(c.relayURL); err != nil {
-		return nil, err
-	}
 	bodyBytes, err := json.Marshal(body)
 	if err != nil {
 		return nil, fmt.Errorf("marshal apns relay payload: %w", err)
 	}
 
-	endpoint := c.relayURL + path
+	candidates := []string{c.relayURL}
+	if c.failover != nil {
+		candidates = c.failover.candidateBaseURLs()
+	}
+
+	if len(candidates) > 1 {
+		return c.postRelayWithFailover(ctx, candidates, path, bodyBytes, critical)
+	}
+	return c.postRelaySingle(ctx, candidates[0], path, bodyBytes, critical)
+}
+
+func (c *APNsRelayClient) postRelayWithFailover(ctx context.Context, candidates []string, path string, bodyBytes []byte, critical bool) (*APNsRelayResponse, error) {
+	primaryURL := c.relayURL
+	if c.failover != nil {
+		primaryURL = c.failover.getPrimaryURL()
+	}
+
+	var lastErr error
+	var lastResp *APNsRelayResponse
+	for idx, baseURL := range candidates {
+		if err := validatePushEndpointURL(baseURL); err != nil {
+			if idx == 0 && len(candidates) > 1 {
+				lastErr = err
+				continue
+			}
+			return nil, err
+		}
+
+		parsed, rawResp, reqErr := c.doRelayOnce(ctx, baseURL+path, bodyBytes)
+		if reqErr != nil {
+			lastErr = reqErr
+			if ctx.Err() != nil || strings.Contains(reqErr.Error(), "redirect blocked") {
+				return nil, reqErr
+			}
+			if baseURL == primaryURL && c.failover != nil {
+				c.failover.markPrimaryFailed()
+			}
+			if idx+1 < len(candidates) {
+				slog.Warn("[APNs] primary push relay failed, failing over to standby relay", "path", path, "err", reqErr)
+				continue
+			}
+			return nil, reqErr
+		}
+
+		if isFailoverStatus(rawResp.StatusCode) {
+			lastResp = parsed
+			lastErr = fmt.Errorf("apns relay server error %d: %s", rawResp.StatusCode, strings.TrimSpace(parsed.Error))
+			if baseURL == primaryURL && c.failover != nil {
+				c.failover.markPrimaryFailed()
+			}
+			if idx+1 < len(candidates) {
+				slog.Warn("[APNs] primary push relay returned outage status, failing over to standby relay", "path", path, "status", rawResp.StatusCode)
+				continue
+			}
+			return parsed, nil
+		}
+
+		if baseURL == primaryURL && c.failover != nil {
+			c.failover.markPrimaryHealthy()
+		}
+		return c.finalizeRelayResponse(rawResp, parsed, critical), nil
+	}
+	if lastResp != nil {
+		return lastResp, nil
+	}
+	return nil, lastErr
+}
+
+func (c *APNsRelayClient) postRelaySingle(ctx context.Context, baseURL, path string, bodyBytes []byte, critical bool) (*APNsRelayResponse, error) {
+	if err := validatePushEndpointURL(baseURL); err != nil {
+		return nil, err
+	}
+
+	endpoint := baseURL + path
 	var lastErr error
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
@@ -551,58 +641,75 @@ func (c *APNsRelayClient) postRelay(ctx context.Context, path string, body any, 
 			}
 		}
 
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
-		if err != nil {
-			return nil, fmt.Errorf("create apns relay request: %w", err)
-		}
-		req.Header.Set("Content-Type", "application/json; charset=utf-8")
-		if tok := c.AuthToken(); tok != "" {
-			req.Header.Set("Authorization", "Bearer "+tok)
-		}
-
-		resp, err := c.client.Do(req)
-		if err != nil {
-			lastErr = err
-			slog.Warn("[APNs] relay request failed", "path", path, "attempt", attempt+1, "err", err)
-			continue
-		}
-
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		resp.Body.Close()
-
-		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
-			return nil, fmt.Errorf("apns relay redirect blocked (%d)", resp.StatusCode)
-		}
-
-		var parsed APNsRelayResponse
-		_ = json.Unmarshal(respBody, &parsed)
-		if parsed.Status == 0 {
-			parsed.Status = resp.StatusCode
-		}
-
-		if resp.StatusCode >= 500 && attempt == 0 {
-			lastErr = fmt.Errorf("apns relay server error %d: %s", resp.StatusCode, strings.TrimSpace(string(respBody)))
-			continue
-		}
-
-		if resp.StatusCode == http.StatusOK {
-			parsed.OK = true
-			return &parsed, nil
-		}
-		if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && parsed.Reason == "") {
-			backoff := parseAPNsRetryAfter(resp, &parsed)
-			escalateCritical := critical || strings.EqualFold(strings.TrimSpace(parsed.Source), "apns")
-			c.markRateLimited(escalateCritical, backoff)
-			if parsed.Reason == "" {
-				parsed.Reason = "TooManyRequests"
+		parsed, rawResp, reqErr := c.doRelayOnce(ctx, endpoint, bodyBytes)
+		if reqErr != nil {
+			if strings.Contains(reqErr.Error(), "redirect blocked") || ctx.Err() != nil {
+				return nil, reqErr
 			}
+			lastErr = reqErr
+			slog.Warn("[APNs] relay request failed", "path", path, "attempt", attempt+1, "err", reqErr)
+			continue
 		}
-		if resp.StatusCode == http.StatusGone || isPermanentTokenRejection(parsed.Reason) {
-			parsed.Unregistered = true
+
+		if rawResp.StatusCode >= 500 && attempt == 0 {
+			lastErr = fmt.Errorf("apns relay server error %d: %s", rawResp.StatusCode, strings.TrimSpace(parsed.Error))
+			continue
 		}
-		return &parsed, nil
+		return c.finalizeRelayResponse(rawResp, parsed, critical), nil
 	}
 	return nil, lastErr
+}
+
+func (c *APNsRelayClient) doRelayOnce(ctx context.Context, endpoint string, bodyBytes []byte) (*APNsRelayResponse, *http.Response, error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(bodyBytes))
+	if err != nil {
+		return nil, nil, fmt.Errorf("create apns relay request: %w", err)
+	}
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	if tok := c.AuthToken(); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+
+	resp, err := c.client.Do(req)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
+	resp.Body.Close()
+
+	if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+		return nil, nil, fmt.Errorf("apns relay redirect blocked (%d)", resp.StatusCode)
+	}
+
+	var parsed APNsRelayResponse
+	_ = json.Unmarshal(respBody, &parsed)
+	if parsed.Status == 0 {
+		parsed.Status = resp.StatusCode
+	}
+	if parsed.Error == "" && resp.StatusCode >= 500 {
+		parsed.Error = strings.TrimSpace(string(respBody))
+	}
+	return &parsed, resp, nil
+}
+
+func (c *APNsRelayClient) finalizeRelayResponse(resp *http.Response, parsed *APNsRelayResponse, critical bool) *APNsRelayResponse {
+	if resp.StatusCode == http.StatusOK {
+		parsed.OK = true
+		return parsed
+	}
+	if resp.StatusCode == http.StatusTooManyRequests || (resp.StatusCode == http.StatusForbidden && parsed.Reason == "") {
+		backoff := parseAPNsRetryAfter(resp, parsed)
+		escalateCritical := critical || strings.EqualFold(strings.TrimSpace(parsed.Source), "apns")
+		c.markRateLimited(escalateCritical, backoff)
+		if parsed.Reason == "" {
+			parsed.Reason = "TooManyRequests"
+		}
+	}
+	if resp.StatusCode == http.StatusGone || isPermanentTokenRejection(parsed.Reason) {
+		parsed.Unregistered = true
+	}
+	return parsed
 }
 
 func isPermanentTokenRejection(reason string) bool {

@@ -11,21 +11,35 @@
  *   - 移除浏览器跨域通配符 CORS (*)，且限制跳转 `url` 仅允许应用内安全协议 (`antigravity://`, `agy://`) 或站内相对路径 (`/`)。
  */
 
-const WORKER_VERSION = "1.3.1";
+const WORKER_VERSION = "1.4.0";
 const APNS_PROD_HOST = "https://api.push.apple.com";
 const APNS_SANDBOX_HOST = "https://api.sandbox.push.apple.com";
-const JWT_CACHE_TTL_MS = 45 * 60 * 1000; // 45 minutes (< Apple 50-minute refresh ceiling)
-const MAX_REQUEST_BYTES = 8 * 1024;      // 8 KB request guard
-const MAX_APNS_PAYLOAD_BYTES = 4096;     // Apple APNs hard limit (4 KB)
+const FCM_DEFAULT_TOKEN_URL = "https://oauth2.googleapis.com/token";
+const FCM_API_BASE_URL = "https://fcm.googleapis.com";
+const FCM_MESSAGING_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
+const JWT_CACHE_TTL_MS = 45 * 60 * 1000;       // 45 minutes (< Apple 50-minute refresh ceiling)
+const FCM_TOKEN_CACHE_TTL_MS = 50 * 60 * 1000; // 50 minutes (< Google OAuth2 60-minute TTL)
+const MAX_REQUEST_BYTES = 8 * 1024;            // 8 KB request guard
+const MAX_APNS_PAYLOAD_BYTES = 4096;           // Apple APNs hard limit (4 KB)
+const MAX_FCM_PAYLOAD_BYTES = 4096;            // Firebase FCM data payload hard limit (4 KB)
+const MAX_FCM_DATA_KEYS = 32;
 const HEX_TOKEN_RE = /^[0-9a-fA-F]{64,256}$/;
-const SAFE_APP_SCHEME_RE = /^(?:agy|antigravity):\/\/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$/;
+const FCM_TOKEN_RE = /^[A-Za-z0-9:_-]{20,512}$/;
+const SAFE_APP_SCHEME_RE = /^(?:agy|antigravity|multigravity):\/\/[A-Za-z0-9._~:/?#\[\]@!$&'()*+,;=%-]+$/;
 const SAFE_BG_ACTION_RE = /^[a-z0-9][a-z0-9_.-]{0,63}$/i;
+const SAFE_FCM_DATA_KEY_RE = /^[A-Za-z0-9_.-]{1,64}$/;
+const SAFE_COLLAPSE_KEY_RE = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 // Isolate-level in-memory cache (zero persistence, zero PII)
 let cachedSigningKey = null;
 let cachedKeyFingerprint = "";
 let cachedJWT = "";
 let cachedJWTIssuedAt = 0;
+
+let cachedFCMSigningKey = null;
+let cachedFCMKeyFingerprint = "";
+let cachedFCMAccessToken = "";
+let cachedFCMAccessTokenExpiresAt = 0;
 
 // Per-token coalescing & tiered rate limits
 const TOKEN_THROTTLE_MAX_ENTRIES = 2000;
@@ -148,9 +162,9 @@ function newTokenEntry(now) {
   };
 }
 
-function checkTokenThrottle(rawToken, event, priority, dedupSig = "") {
+function checkTokenThrottle(rawToken, event, priority, dedupSig = "", keyPrefix = "") {
   const now = Date.now();
-  const kind = event === "alert" ? "a" : event === "background" ? "bg" : "la";
+  const kind = keyPrefix || (event === "alert" ? "a" : event === "background" ? "bg" : "la");
   const key = `${kind}:${rawToken.slice(0, 16)}:${rawToken.slice(-8)}`;
   if (!tokenThrottleMap.has(key)) {
     evictMapFIFO(tokenThrottleMap, TOKEN_THROTTLE_MAX_ENTRIES, TOKEN_ENTRY_IDLE_EVICT_MS, now);
@@ -371,17 +385,16 @@ export default {
     const url = new URL(request.url);
 
     if (request.method === "GET" && (url.pathname === "/" || url.pathname === "/healthz")) {
-      const configured = Boolean(
-        (env.APNS_PRIVATE_KEY || "").trim() &&
-        (env.APNS_KEY_ID || "").trim() &&
-        (env.APNS_TEAM_ID || "").trim() &&
-        (env.APNS_BUNDLE_ID || "").trim()
-      );
+      const apnsConfigured = Boolean(readAPNsConfig(env));
+      const fcmConfigured = Boolean(readFCMConfig(env));
+      const configured = apnsConfigured || fcmConfigured;
       return jsonResponse({
         status: configured ? "ok" : "unconfigured",
-        service: "Multigravity APNs Stateless Push Relay",
+        service: "Multigravity Unified Stateless Push Relay",
         version: WORKER_VERSION,
         configured,
+        apns_configured: apnsConfigured,
+        fcm_configured: fcmConfigured,
         metrics: Boolean(env && env.APNS_METRICS && typeof env.APNS_METRICS.writeDataPoint === "function"),
       });
     }
@@ -434,6 +447,10 @@ export default {
 
     if (url.pathname === "/v1/push/live-activity") {
       return handleLiveActivityPush(body, env, clientIP);
+    }
+
+    if (url.pathname === "/v1/push/fcm") {
+      return handleFCMPush(body, env, clientIP);
     }
 
     return jsonResponse({ ok: false, error: "not found" }, 404);
@@ -768,6 +785,371 @@ async function handleLiveActivityPush(body, env, clientIP) {
     event,
     priority,
   });
+}
+
+function isReservedFCMDataKey(key) {
+  const lower = String(key || "").toLowerCase();
+  if (lower === "from" || lower === "message_type" || lower === "collapse_key") {
+    return true;
+  }
+  return lower.startsWith("google.") || lower.startsWith("gcm.");
+}
+
+async function handleFCMPush(body, env, clientIP) {
+  const cfg = readFCMConfig(env);
+  if (!cfg) {
+    return jsonResponse({ ok: false, error: "fcm relay not configured" }, 503);
+  }
+
+  const deviceToken = String(body.device_token || "").trim();
+  if (!FCM_TOKEN_RE.test(deviceToken)) {
+    return jsonResponse({ ok: false, error: "invalid device_token" }, 400);
+  }
+
+  if (!body.data || typeof body.data !== "object" || Array.isArray(body.data)) {
+    return jsonResponse({ ok: false, error: "data map is required" }, 400);
+  }
+  const rawEntries = Object.entries(body.data);
+  if (rawEntries.length === 0) {
+    return jsonResponse({ ok: false, error: "data map is required" }, 400);
+  }
+  if (rawEntries.length > MAX_FCM_DATA_KEYS) {
+    return jsonResponse({ ok: false, error: "too many data keys" }, 400);
+  }
+
+  const cleanData = {};
+  for (const [rawKey, rawVal] of rawEntries) {
+    const key = String(rawKey || "").trim();
+    if (!SAFE_FCM_DATA_KEY_RE.test(key) || isReservedFCMDataKey(key)) {
+      return jsonResponse({ ok: false, error: `invalid or reserved data key: ${key}` }, 400);
+    }
+    cleanData[key] = rawVal === null || rawVal === undefined ? "" : String(rawVal);
+  }
+
+  for (const urlKey of ["url", "deeplink"]) {
+    const candidate = String(cleanData[urlKey] || "").trim();
+    if (candidate) {
+      if (!isSafePushTargetURL(candidate)) {
+        return jsonResponse({ ok: false, error: "disallowed url scheme (only relative '/' or app deep-links permitted)" }, 400);
+      }
+      cleanData[urlKey] = candidate;
+    }
+  }
+
+  const isSilent = Boolean(body.silent) || String(cleanData.silent || "").trim().toLowerCase() === "true";
+  const rawCollapseKey = String(body.collapse_key || "").trim().slice(0, 64);
+  const collapseKey = rawCollapseKey && SAFE_COLLAPSE_KEY_RE.test(rawCollapseKey) ? rawCollapseKey : "";
+
+  if (isSilent) {
+    const action = String(cleanData.action || cleanData.category || "").trim();
+    if (!SAFE_BG_ACTION_RE.test(action)) {
+      return jsonResponse({ ok: false, error: "invalid or missing silent action" }, 400);
+    }
+    cleanData.silent = "true";
+    if (
+      !checkIPBucket(clientIP, "r", IP_ROUTINE_MAX_PER_WINDOW) ||
+      !(await checkOptionalEdgeRateLimiter(env.APNS_ROUTINE_LIMITER, `fcmbg:${clientIP}`))
+    ) {
+      recordMetric(env, { endpoint: "fcm", event: "background", priority: "5", outcome: "coalesced", status: 200, reason: "coalesced_ip_limit", apnsEnv: "fcm" });
+      return jsonResponse({ ok: true, status: 200, throttled: true, reason: "coalesced_ip_limit" });
+    }
+    const bgSig = `${action}|${String(cleanData.cascadeId || "").trim()}|${collapseKey}`;
+    const throttle = checkTokenThrottle(deviceToken, "background", "5", bgSig, "fcm_bg");
+    if (throttle.action === "coalesce") {
+      recordMetric(env, { endpoint: "fcm", event: "background", priority: "5", outcome: "coalesced", status: 200, reason: throttle.reason, apnsEnv: "fcm" });
+      return jsonResponse({ ok: true, status: 200, throttled: true, reason: throttle.reason || "coalesced_background" });
+    }
+    if (throttle.action === "ratelimit") {
+      recordMetric(env, { endpoint: "fcm", event: "background", priority: "5", outcome: "ratelimited", status: 429, reason: throttle.reason, apnsEnv: "fcm" });
+      return relayRateLimitResponse(throttle.reason, throttle.retryAfter);
+    }
+  } else {
+    if (!String(cleanData.title || "").trim() && !String(cleanData.body || "").trim()) {
+      return jsonResponse({ ok: false, error: "data.title or data.body is required" }, 400);
+    }
+    if (
+      !checkIPBucket(clientIP, "c", IP_CRITICAL_MAX_PER_WINDOW) ||
+      !(await checkOptionalEdgeRateLimiter(env.APNS_CRITICAL_LIMITER, `fcm:${clientIP}`))
+    ) {
+      recordMetric(env, { endpoint: "fcm", event: "alert", priority: "10", outcome: "ratelimited", status: 429, reason: "CriticalIPLimit", apnsEnv: "fcm" });
+      return relayRateLimitResponse("RelayRateLimited", RELAY_BURST_RETRY_AFTER_SEC);
+    }
+    const throttle = checkTokenThrottle(deviceToken, "alert", "10", "", "fcm_a");
+    if (throttle.action === "ratelimit") {
+      recordMetric(env, { endpoint: "fcm", event: "alert", priority: "10", outcome: "ratelimited", status: 429, reason: throttle.reason, apnsEnv: "fcm" });
+      return relayRateLimitResponse(throttle.reason, throttle.retryAfter);
+    }
+  }
+
+  const androidPriority = String(body.priority || "").trim().toLowerCase() === "normal" ? "NORMAL" : "HIGH";
+  let ttlSec = Number(body.ttl_sec) || 0;
+  if (isSilent) {
+    if (ttlSec <= 0) ttlSec = APNS_TTL_BACKGROUND_SEC;
+    ttlSec = Math.max(30, Math.min(3600, Math.floor(ttlSec)));
+  } else {
+    if (ttlSec <= 0) ttlSec = APNS_TTL_ALERT_SEC;
+    ttlSec = Math.max(60, Math.min(86400, Math.floor(ttlSec)));
+  }
+
+  const androidCfg = {
+    priority: androidPriority,
+    ttl: `${ttlSec}s`,
+  };
+  if (collapseKey) {
+    androidCfg.collapse_key = collapseKey;
+  }
+
+  // Strictly Data-only message (NO top-level notification block) so Android
+  // AntigravityMessagingService.onMessageReceived() always runs in background/killed states.
+  const payloadStr = JSON.stringify({
+    message: {
+      token: deviceToken,
+      data: cleanData,
+      android: androidCfg,
+    },
+  });
+  if (new TextEncoder().encode(payloadStr).byteLength > MAX_FCM_PAYLOAD_BYTES) {
+    return jsonResponse({ ok: false, error: "fcm payload exceeds 4KB limit" }, 400);
+  }
+
+  return dispatchToFCM(cfg, env, payloadStr, {
+    endpoint: "fcm",
+    event: isSilent ? "background" : "alert",
+    priority: androidPriority === "HIGH" ? "10" : "5",
+  });
+}
+
+async function dispatchToFCM(cfg, env, payloadStr, metricMeta) {
+  let accessToken;
+  try {
+    accessToken = await getOrMintFCMAccessToken(cfg, false);
+  } catch (err) {
+    recordMetric(env, { ...metricMeta, outcome: "error", status: 502, reason: "FCMOAuthFailed", apnsEnv: "fcm" });
+    return jsonResponse({ ok: false, status: 502, source: "fcm", error: `fcm oauth failed: ${err.message}` }, 502);
+  }
+
+  const endpoint = `${FCM_API_BASE_URL}/v1/projects/${encodeURIComponent(cfg.projectId)}/messages:send`;
+  let lastErr = null;
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      const resp = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${accessToken}`,
+          "content-type": "application/json; charset=utf-8",
+        },
+        body: payloadStr,
+      });
+
+      if (resp.status === 200) {
+        let messageId = "";
+        try {
+          const parsed = await resp.json();
+          messageId = String(parsed.name || "").trim();
+        } catch {
+          // ignore
+        }
+        recordMetric(env, { ...metricMeta, outcome: "sent", status: 200, reason: "", apnsEnv: "fcm" });
+        return jsonResponse({
+          ok: true,
+          status: 200,
+          message_id: messageId,
+        });
+      }
+
+      const errText = await resp.text();
+      if (attempt === 0 && (resp.status === 401 || resp.status >= 500)) {
+        if (resp.status === 401) {
+          accessToken = await getOrMintFCMAccessToken(cfg, true);
+        }
+        continue;
+      }
+
+      const { reason, unregistered } = parseFCMv1Error(resp.status, errText);
+      const outStatus = resp.status >= 400 && resp.status < 600 ? resp.status : 502;
+      const outPayload = {
+        ok: false,
+        status: resp.status,
+        reason,
+        source: "fcm",
+        unregistered,
+      };
+      const extraRespHeaders = {};
+      if (resp.status === 429) {
+        const upstreamRetry = parseRetryAfterSeconds(resp.headers.get("retry-after"));
+        const retrySec = upstreamRetry > 0 ? upstreamRetry : APNS_UPSTREAM_RETRY_AFTER_SEC;
+        outPayload.retry_after = retrySec;
+        extraRespHeaders["Retry-After"] = String(retrySec);
+      }
+
+      recordMetric(env, {
+        ...metricMeta,
+        outcome: unregistered ? "unregistered" : resp.status === 429 ? "fcm_429" : "fcm_err",
+        status: resp.status,
+        reason: reason || `http_${resp.status}`,
+        apnsEnv: "fcm",
+      });
+      return jsonResponse(outPayload, outStatus, extraRespHeaders);
+    } catch (err) {
+      lastErr = err;
+      if (attempt === 0) {
+        continue;
+      }
+    }
+  }
+
+  recordMetric(env, { ...metricMeta, outcome: "upstream_error", status: 502, reason: "FetchFailed", apnsEnv: "fcm" });
+  return jsonResponse(
+    {
+      ok: false,
+      status: 502,
+      source: "fcm",
+      error: `fcm upstream error: ${lastErr ? lastErr.message : "unknown"}`,
+    },
+    502
+  );
+}
+
+function parseFCMv1Error(statusCode, rawText) {
+  let reason = "";
+  let unregistered = false;
+  try {
+    const parsed = JSON.parse(rawText);
+    const errObj = parsed && parsed.error ? parsed.error : null;
+    if (errObj) {
+      let fcmCode = "";
+      if (Array.isArray(errObj.details)) {
+        for (const d of errObj.details) {
+          if (d && typeof d.errorCode === "string" && d.errorCode.trim()) {
+            fcmCode = d.errorCode.trim();
+            break;
+          }
+        }
+      }
+      reason = fcmCode || String(errObj.status || "").trim() || String(errObj.message || "").trim();
+      const msgLower = String(errObj.message || "").toLowerCase();
+      if (
+        fcmCode === "UNREGISTERED" ||
+        fcmCode === "SENDER_ID_MISMATCH" ||
+        statusCode === 404 ||
+        (statusCode === 400 &&
+          (msgLower.includes("not a valid fcm registration token") ||
+            msgLower.includes("registration token is not a valid")))
+      ) {
+        unregistered = true;
+      }
+    }
+  } catch {
+    reason = String(rawText || "").slice(0, 200);
+  }
+  return { reason: reason || String(rawText || "").slice(0, 200), unregistered };
+}
+
+function readFCMConfig(env) {
+  const raw = String((env && env.FIREBASE_SERVICE_ACCOUNT_JSON) || "").trim();
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    const projectId = String(parsed.project_id || "").trim();
+    const clientEmail = String(parsed.client_email || "").trim();
+    const privateKey = String(parsed.private_key || "").trim();
+    const tokenUri = String(parsed.token_uri || FCM_DEFAULT_TOKEN_URL).trim() || FCM_DEFAULT_TOKEN_URL;
+    if (!projectId || !clientEmail || !privateKey) {
+      return null;
+    }
+    return { projectId, clientEmail, privateKey, tokenUri };
+  } catch {
+    return null;
+  }
+}
+
+async function getOrMintFCMAccessToken(cfg, forceRefresh = false) {
+  const now = Date.now();
+  const fingerprint = `${cfg.projectId}:${cfg.clientEmail}:${cfg.privateKey.length}`;
+  if (
+    !forceRefresh &&
+    cachedFCMAccessToken &&
+    cachedFCMKeyFingerprint === fingerprint &&
+    now < cachedFCMAccessTokenExpiresAt
+  ) {
+    return cachedFCMAccessToken;
+  }
+
+  if (!cachedFCMSigningKey || cachedFCMKeyFingerprint !== fingerprint) {
+    cachedFCMSigningKey = await importRSAPrivateKey(cfg.privateKey);
+    cachedFCMKeyFingerprint = fingerprint;
+  }
+
+  const iat = Math.floor(now / 1000);
+  const header = base64UrlEncodeString(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+  const payload = base64UrlEncodeString(
+    JSON.stringify({
+      iss: cfg.clientEmail,
+      sub: cfg.clientEmail,
+      scope: FCM_MESSAGING_SCOPE,
+      aud: cfg.tokenUri,
+      iat,
+      exp: iat + 3600,
+    })
+  );
+  const signingInput = `${header}.${payload}`;
+  const signature = await crypto.subtle.sign(
+    { name: "RSASSA-PKCS1-v1_5" },
+    cachedFCMSigningKey,
+    new TextEncoder().encode(signingInput)
+  );
+  const assertion = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
+
+  const formBody = new URLSearchParams({
+    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+    assertion,
+  }).toString();
+
+  const resp = await fetch(cfg.tokenUri, {
+    method: "POST",
+    headers: { "content-type": "application/x-www-form-urlencoded" },
+    body: formBody,
+  });
+  const text = await resp.text();
+  if (resp.status !== 200) {
+    throw new Error(`oauth token endpoint returned ${resp.status}: ${text.slice(0, 200)}`);
+  }
+  const parsed = JSON.parse(text);
+  const token = String(parsed.access_token || "").trim();
+  if (!token) {
+    throw new Error("oauth token response missing access_token");
+  }
+  let ttlMs = FCM_TOKEN_CACHE_TTL_MS;
+  const expiresIn = Number(parsed.expires_in) || 0;
+  if (expiresIn > 120) {
+    const candidateMs = (expiresIn - 600) * 1000;
+    if (candidateMs > 60_000 && candidateMs < ttlMs) {
+      ttlMs = candidateMs;
+    }
+  }
+  cachedFCMAccessToken = token;
+  cachedFCMAccessTokenExpiresAt = now + ttlMs;
+  return token;
+}
+
+async function importRSAPrivateKey(pem) {
+  const normalized = pem.replace(/\\n/g, "\n");
+  const base64 = normalized
+    .replace(/-----BEGIN PRIVATE KEY-----/g, "")
+    .replace(/-----END PRIVATE KEY-----/g, "")
+    .replace(/\s+/g, "");
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return crypto.subtle.importKey(
+    "pkcs8",
+    bytes.buffer,
+    { name: "RSASSA-PKCS1-v1_5", hash: { name: "SHA-256" } },
+    false,
+    ["sign"]
+  );
 }
 
 async function dispatchToAPNs(cfg, env, apnsEnv, token, extraHeaders, payloadStr, metricMeta) {

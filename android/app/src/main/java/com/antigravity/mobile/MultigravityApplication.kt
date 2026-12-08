@@ -1,6 +1,7 @@
 package com.antigravity.mobile
 
 import android.app.Application
+import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.ui.util.L10n
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,6 +16,7 @@ class MultigravityApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         L10n.init(this)
+        FcmTokenManager.init(this)
     }
 
     companion object {

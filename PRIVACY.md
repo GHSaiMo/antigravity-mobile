@@ -20,7 +20,7 @@ Multigravity ("the App") is an open-source mobile and web companion client (iOS,
 ### 1. Data Collection & Analytics
 - **No Tracking or Third-Party Analytics:** Multigravity does not include third-party advertising SDKs, behavioral tracking, crash-reporting telemetry, or analytics services.
 - **Local-First & Zero-Knowledge End-to-End Encryption:** All conversations, code previews, files, terminal outputs, and project states travel directly between your device and the gateway running on your computer (via LAN Wi-Fi, Tailscale, IPv6 direct HTTPS, self-hosted BYO-Relay, or the official multi-region relay pool). Over remote relay routes, traffic is protected with mandatory end-to-end encryption (`mgy-e2ee-v1`: ECDH P-256 + HKDF-SHA256 + AES-256-GCM; plaintext rejected with HTTP 426) so relay nodes only forward opaque ciphertext.
-- **Optional Stateless Push Relay (APNs / FCM):** When you enable push notifications or remote iOS Live Activity updates, the App registers an anonymous push token with your own gateway. To sign and deliver Apple APNs notifications without exposing signing keys, your gateway forwards notification payloads through a stateless push relay (`push.multigravity.app`). The relay has no database, logs no message content, and never links push tokens to any personal identity. You can further redact titles, commands, and paths with `MGY_PUSH_REDACT=1` or disable push completely (`APNS_ENABLED=0` / Settings).
+- **Optional Stateless Push Relay (APNs / FCM):** When you enable push notifications or remote iOS Live Activity updates, the App registers an anonymous push token (Apple APNs or Google Firebase Cloud Messaging) with your own gateway. To sign and deliver APNs and FCM HTTP v1 notifications without exposing signing keys, your gateway forwards notification payloads through a stateless push relay (`push.multigravity.app`, with automatic failover to `push-cf.multigravity.app`). The relay has no database, logs no message content, and never links push tokens to any personal identity. Firebase Analytics and Advertising ID collection are explicitly disabled in the Android app. You can further redact titles, commands, and paths with `MGY_PUSH_REDACT=1` or disable push completely (`APNS_ENABLED=0` / `FCM_ENABLED=0` / Settings).
 
 ### 2. Information Stored on Your Device
 To make the App function seamlessly across sessions, the following information is stored locally on your device (in system Keychain / `UserDefaults` on iOS, `EncryptedSharedPreferences` / local storage on Android, and local browser storage on Web):
@@ -56,7 +56,7 @@ Multigravity（下称“本应用”）是一款用于连接您个人电脑上�
 ### 1. 数据收集与统计分析
 - **无广告追踪与第三方统计：** 本应用不包含任何第三方广告 SDK、行为追踪、崩溃遥测或数据统计服务。
 - **本地优先与零知识端到端加密：** 所有对话内容、代码预览、文件、终端输出与项目状态均仅在您的设备与您电脑本地运行的 `mgy` 网关之间传输（支持局域网 Wi-Fi、Tailscale、IPv6 原生 HTTPS、自建 BYO-Relay 或官方多地域中继池）。经公网中继路径传输时强制启用零知识端到端加密（`mgy-e2ee-v1`：ECDH P-256 + HKDF-SHA256 + AES-256-GCM，明文直拒 HTTP 426），中继节点仅透传密文、无法查看正文。
-- **可选无状态推送中继（APNs / FCM）：** 当您启用推送通知或 iOS 灵动岛远程更新时，应用会将匿名的推送令牌注册至您自己的本地网关。网关发送 iOS 通知时，通过无状态推送中继（`push.multigravity.app`）瞬时签名并转发至 Apple APNs 服务。该中继不建数据库、不存储或记录任何通知正文，也不关联任何个人身份信息；您还可开启 `MGY_PUSH_REDACT=1` 对正文强脱敏，或随时关闭推送（`APNS_ENABLED=0` 或在应用设置中关闭）。
+- **可选无状态推送中继（APNs / FCM）：** 当您启用推送通知或 iOS 灵动岛远程更新时，应用会将匿名的推送令牌（Apple APNs 或 Google Firebase Cloud Messaging）注册至您自己的本地网关。网关发送 iOS / Android 通知时，通过无状态推送中继（`push.multigravity.app`，主节点异常时自动切换至 `push-cf.multigravity.app`）瞬时签名并转发至 Apple APNs 或 Google FCM HTTP v1 服务。该中继不建数据库、不存储或记录任何通知正文，也不关联任何个人身份信息；Android 端已显式禁用 Firebase Analytics 与广告 ID 采集。您还可开启 `MGY_PUSH_REDACT=1` 对正文强脱敏，或随时关闭推送（`APNS_ENABLED=0` / `FCM_ENABLED=0` 或在应用设置中关闭）。
 
 ### 2. 本地存储的信息
 为保障断线重连与使用体验，应用仅在您的设备本地（iOS 存于系统 Keychain / `UserDefaults` 与沙盒目录，Android 存于 `EncryptedSharedPreferences` 与应用私有目录）保存以下必要信息：
@@ -92,7 +92,7 @@ Multigravity（以下簡稱「本應用程式」）是一款用於連線您個�
 ### 1. 資料收集與統計分析
 - **無廣告追蹤與第三方統計：** 本應用程式不包含任何第三方廣告 SDK、行為追蹤、當機遙測或數據分析服務。
 - **本機優先與零知識端對端加密：** 所有對話內容、程式碼預覽、檔案、終端機輸出與專案狀態，皆僅在您的裝置與個人電腦本機執行的 `mgy` 閘道之間傳輸（支援區網 Wi-Fi、Tailscale、IPv6 原生 HTTPS、自建 BYO-Relay 或官方多地域中繼池）。經公網中繼路徑傳輸時強制啟用零知識端對端加密（`mgy-e2ee-v1`：ECDH P-256 + HKDF-SHA256 + AES-256-GCM，明文直拒 HTTP 426），中繼節點僅轉發密文、無法檢視內容。
-- **選配無狀態推播中繼（APNs / FCM）：** 當您啟用推播通知或 iOS 動態島遠端更新時，應用程式會將匿名的推播權杖註冊至您的本機閘道。發送 iOS 通知時，閘道會透過無狀態推播中繼（`push.multigravity.app`）瞬時簽章並轉送至 Apple APNs 服務。該中繼無資料庫、不記錄任何訊息正文，亦不連結任何個人身分；您也可設定 `MGY_PUSH_REDACT=1` 進行正文脫敏，或隨時於設定中關閉推播（或設定 `APNS_ENABLED=0`）。
+- **選配無狀態推播中繼（APNs / FCM）：** 當您啟用推播通知或 iOS 動態島遠端更新時，應用程式會將匿名的推播權杖（Apple APNs 或 Google FCM）註冊至您的本機閘道。發送 iOS / Android 通知時，閘道會透過無狀態推播中繼（`push.multigravity.app`，主節點異常時自動切換至 `push-cf.multigravity.app`）瞬時簽章並轉送至 Apple APNs 或 Google FCM HTTP v1 服務。該中繼無資料庫、不記錄任何訊息正文，亦不連結任何個人身分；Android 端已明確停用 Firebase Analytics 與廣告 ID 收集。您也可設定 `MGY_PUSH_REDACT=1` 進行正文脫敏，或隨時於設定中關閉推播（或設定 `APNS_ENABLED=0` / `FCM_ENABLED=0`）。
 
 ### 2. 儲存於本機裝置的資訊
 為確保斷線重連與順暢操作，應用程式僅於您的裝置本機（iOS 存於系統 Keychain / `UserDefaults` 與沙盒目錄，Android 存於 `EncryptedSharedPreferences` 與私有目錄）儲存必要資料：
@@ -128,7 +128,7 @@ Multigravity（以下「本アプリ」）は、ユーザーご自身の PC 上�
 ### 1. データ収集および解析
 - **追跡・第三者アナリティクスなし：** 本アプリには第三者広告 SDK、行動追跡、クラッシュレポート収集、解析ツールは一切組み込まれていません。
 - **ローカルファースト＆ゼロ知識エンドツーエンド暗号化：** すべての会話、コードプレビュー、添付ファイル、端末出力、プロジェクト状態は、お使いの端末とご自身の PC 上の `mgy` ゲートウェイ間でのみ通信されます（LAN Wi-Fi / Tailscale / IPv6 直結 HTTPS / セルフホスト BYO-Relay / 公式マルチリージョンリレー）。リレー経由の通信ではエンドツーエンド暗号化（`mgy-e2ee-v1`：ECDH P-256 + HKDF-SHA256 + AES-256-GCM、平文は HTTP 426 で拒否）が強制され、中継サーバーは暗号文のみを転送します。
-- **オプションのステートレス通知リレー（APNs / FCM）：** プッシュ通知や iOS ライブアクティビティのリモート更新を有効にした場合、匿名のプッシュトークンをご自身のゲートウェイへ登録します。iOS 通知の署名・配信にはステートレス中継（`push.multigravity.app`）を経由しますが、データベースやログは一切保持せず、個人識別情報とも紐付けません。さらに `MGY_PUSH_REDACT=1` による本文秘匿化、または `APNS_ENABLED=0`／アプリ設定からの完全無効化もいつでも可能です。
+- **オプションのステートレス通知リレー（APNs / FCM）：** プッシュ通知や iOS ライブアクティビティのリモート更新を有効にした場合、匿名のプッシュトークン（Apple APNs または Google FCM）をご自身のゲートウェイへ登録します。iOS / Android 通知の署名・配信にはステートレス中継（`push.multigravity.app`、障害時は自動で `push-cf.multigravity.app` へフェイルオーバー）を経由しますが、データベースやログは一切保持せず、個人識別情報とも紐付けません。Android アプリでは Firebase Analytics および広告 ID 収集を明示的に無効化しています。さらに `MGY_PUSH_REDACT=1` による本文秘匿化、または `APNS_ENABLED=0`／`FCM_ENABLED=0`／アプリ設定からの完全無効化もいつでも可能です。
 
 ### 2. 端末ローカルに保存される情報
 セッション継続と利便性のため、以下の情報のみ端末内（iOS は Keychain / `UserDefaults` およびアプリコンテナ、Android は `EncryptedSharedPreferences` および専用ストレージ）に保存されます：

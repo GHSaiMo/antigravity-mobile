@@ -57,6 +57,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
             category.equals("dismiss_approval", ignoreCase = true)
         ) {
             if (!cascadeId.isNullOrBlank()) {
+                NotificationAlertDedup.clearCascade(cascadeId)
                 dismissAlertNotification(applicationContext, cascadeId, gatewayId)
             }
             return
@@ -168,6 +169,22 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         if (isTerminalPush && !cascadeId.isNullOrBlank()) {
             // Clear any stale local "running" live notification / foreground service when a terminal push arrives
             LiveActivityNotificationManager.sharedInstanceOrNull()?.cancelActivity(cascadeId)
+        }
+
+        val dedupBucket = when {
+            isAction -> "action"
+            isError -> "error"
+            lowerCat.contains("quota") -> "quota"
+            else -> "complete"
+        }
+        if (!NotificationAlertDedup.shouldPost(
+                cascadeId = cascadeId,
+                gatewayId = gatewayId,
+                bucket = dedupBucket,
+                stepIndex = expectedStepIndex
+            )
+        ) {
+            return
         }
         if (!cascadeId.isNullOrBlank()) {
             if (isStandardApproval) {

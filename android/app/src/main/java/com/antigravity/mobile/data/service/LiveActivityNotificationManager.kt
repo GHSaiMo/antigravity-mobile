@@ -931,6 +931,22 @@ class LiveActivityNotificationManager(
         if (!resolvedPrefs.enableLiveNotifications) return
 
         val effectiveGatewayId = resolveAlertGatewayId(gatewayId, deeplink)
+        val effectiveStepForDedup = expectedStepIndex?.takeIf { it >= 0 }
+            ?: AntigravityMessagingService.extractExpectedStepIndex(emptyMap(), deeplink)
+        val dedupBucket = when {
+            isAction || soundCategory == AlertSoundCategory.ACTION -> "action"
+            soundCategory == AlertSoundCategory.ERROR -> "error"
+            else -> "complete"
+        }
+        if (!NotificationAlertDedup.shouldPost(
+                cascadeId = cascadeId,
+                gatewayId = effectiveGatewayId,
+                bucket = dedupBucket,
+                stepIndex = effectiveStepForDedup
+            )
+        ) {
+            return
+        }
         val channelId = NotificationChannelManager.channelIdForCategory(context, resolvedPrefs, soundCategory)
 
         val intent = Intent(context, MainActivity::class.java).apply {

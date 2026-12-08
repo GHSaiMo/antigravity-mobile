@@ -19,14 +19,16 @@ function hexToken(seed) {
   return String(seed).repeat(Math.ceil(64 / String(seed).length)).slice(0, 64);
 }
 
-test("GET /healthz reports version 1.3.1, configured state, and metrics binding flag", async () => {
+test("GET /healthz reports version 1.4.0, configured state, APNs/FCM flags, and metrics binding flag", async () => {
   const envNoMetrics = makeTestAPNsEnv();
   let resp = await worker.fetch(new Request("https://push.multigravity.app/healthz"), envNoMetrics);
   assert.equal(resp.status, 200);
   let body = await resp.json();
   assert.equal(body.status, "ok");
-  assert.equal(body.version, "1.3.1");
+  assert.equal(body.version, "1.4.0");
   assert.equal(body.configured, true);
+  assert.equal(body.apns_configured, true);
+  assert.equal(body.fcm_configured, false);
   assert.equal(body.metrics, false);
 
   const envWithMetrics = makeTestAPNsEnv({ APNS_METRICS: { writeDataPoint() {} } });
@@ -482,6 +484,175 @@ test("Background push coalesces identical bursts within 2s window and sets 300s 
     });
     assert.equal(r.status, 200);
     assert.equal(captured.length, 2);
+  } finally {
+    globalThis.fetch = origFetch;
+    Date.now = origNow;
+  }
+});
+
+test("POST /v1/push/fcm sends Data-only FCM HTTP v1, caches OAuth2 token, refreshes on 401, and maps UNREGISTERED", async () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", { modulusLength: 2048 });
+  const rsaPem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const saJSON = JSON.stringify({
+    type: "service_account",
+    project_id: "mgy-worker-test",
+    client_email: "fcm-worker@mgy-worker-test.iam.gserviceaccount.com",
+    private_key: rsaPem,
+    token_uri: "https://oauth2.googleapis.com/token",
+  });
+  const env = makeTestAPNsEnv({ FIREBASE_SERVICE_ACCOUNT_JSON: saJSON });
+
+  // Healthz reports fcm_configured: true
+  const hz = await (await worker.fetch(new Request("https://push-cf.multigravity.app/healthz"), env)).json();
+  assert.equal(hz.fcm_configured, true);
+
+  const origFetch = globalThis.fetch;
+  const origNow = Date.now;
+  let fakeNow = 1_800_900_000_000;
+  let oauthCount = 0;
+  let fcmCount = 0;
+  let next401 = false;
+  let nextUnregistered = false;
+  const fcmBodies = [];
+
+  Date.now = () => fakeNow;
+  globalThis.fetch = async (url, init) => {
+    if (String(url).includes("oauth2.googleapis.com")) {
+      oauthCount += 1;
+      const params = new URLSearchParams(init.body);
+      assert.equal(params.get("grant_type"), "urn:ietf:params:oauth:grant-type:jwt-bearer");
+      const assertion = params.get("assertion");
+      const [h, p, s] = assertion.split(".");
+      const sigBuf = Buffer.from(s.replace(/-/g, "+").replace(/_/g, "/"), "base64");
+      const ok = crypto.verify("RSA-SHA256", Buffer.from(`${h}.${p}`), publicKey, sigBuf);
+      assert.equal(ok, true, "RS256 assertion signature must verify");
+      return new Response(JSON.stringify({ access_token: `ya29.worker-${oauthCount}`, expires_in: 3600 }), { status: 200 });
+    }
+    fcmCount += 1;
+    assert.equal(String(url), "https://fcm.googleapis.com/v1/projects/mgy-worker-test/messages:send");
+    if (next401) {
+      next401 = false;
+      return new Response(JSON.stringify({ error: { code: 401, status: "UNAUTHENTICATED" } }), { status: 401 });
+    }
+    if (nextUnregistered) {
+      nextUnregistered = false;
+      return new Response(
+        JSON.stringify({
+          error: {
+            code: 404,
+            status: "NOT_FOUND",
+            message: "Requested entity was not found.",
+            details: [{ "@type": "type.googleapis.com/google.firebase.fcm.v1.FcmError", errorCode: "UNREGISTERED" }],
+          },
+        }),
+        { status: 404 }
+      );
+    }
+    fcmBodies.push({ auth: init.headers.authorization, body: JSON.parse(init.body) });
+    return new Response(JSON.stringify({ name: `projects/mgy-worker-test/messages/m-${fcmCount}` }), { status: 200 });
+  };
+
+  try {
+    const fcmTok = "fcm_worker_tok_1234567890:APA91b_test_token";
+    const postFCM = (payload) =>
+      worker.fetch(
+        new Request("https://push-cf.multigravity.app/v1/push/fcm", {
+          method: "POST",
+          headers: { "content-type": "application/json", "CF-Connecting-IP": "198.51.100.44" },
+          body: JSON.stringify(payload),
+        }),
+        env
+      );
+
+    // 1. Alert push -> Data-only (no notification block), HIGH priority
+    let r = await postFCM({
+      device_token: fcmTok,
+      priority: "high",
+      ttl_sec: 3600,
+      collapse_key: "cascade-w1",
+      data: {
+        title: "Approval",
+        body: "Run tests",
+        category: "antigravity_action",
+        deeplink: "multigravity://cascade/w1?action=review&step=2",
+      },
+    });
+    assert.equal(r.status, 200);
+    let j = await r.json();
+    assert.equal(j.ok, true);
+    assert.equal(oauthCount, 1);
+    assert.equal(fcmBodies[0].body.message.notification, undefined);
+    assert.equal(fcmBodies[0].body.message.android.priority, "HIGH");
+    assert.equal(fcmBodies[0].body.message.android.ttl, "3600s");
+    assert.equal(fcmBodies[0].body.message.android.collapse_key, "cascade-w1");
+
+    // 2. Subsequent request reuses cached OAuth token
+    fakeNow += 5 * 60 * 1000;
+    r = await postFCM({
+      device_token: fcmTok,
+      priority: "normal",
+      data: { title: "Done", body: "Completed" },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(oauthCount, 1);
+
+    // 3. 401 triggers refresh & retry
+    next401 = true;
+    r = await postFCM({
+      device_token: fcmTok,
+      priority: "high",
+      data: { title: "Refresh", body: "After 401" },
+    });
+    assert.equal(r.status, 200);
+    assert.equal(oauthCount, 2);
+    assert.equal(fcmBodies[fcmBodies.length - 1].auth, "Bearer ya29.worker-2");
+
+    // 4. UNREGISTERED 404 -> unregistered: true, source: "fcm"
+    nextUnregistered = true;
+    r = await postFCM({
+      device_token: fcmTok,
+      priority: "high",
+      data: { title: "Gone", body: "Uninstalled" },
+    });
+    assert.equal(r.status, 404);
+    j = await r.json();
+    assert.equal(j.unregistered, true);
+    assert.equal(j.reason, "UNREGISTERED");
+    assert.equal(j.source, "fcm");
+
+    // 5. Reserved key & bad URL rejected
+    r = await postFCM({
+      device_token: fcmTok,
+      data: { title: "Bad", "google.foo": "1" },
+    });
+    assert.equal(r.status, 400);
+
+    r = await postFCM({
+      device_token: fcmTok,
+      data: { title: "Bad", deeplink: "https://evil.example.com" },
+    });
+    assert.equal(r.status, 400);
+
+    // 6. Silent dismiss_approval dedup within 2s
+    const callsBefore = fcmCount;
+    r = await postFCM({
+      device_token: fcmTok,
+      silent: true,
+      collapse_key: "dismiss-w1",
+      data: { action: "dismiss_approval", cascadeId: "w1", silent: "true" },
+    });
+    assert.equal(r.status, 200);
+    r = await postFCM({
+      device_token: fcmTok,
+      silent: true,
+      collapse_key: "dismiss-w1",
+      data: { action: "dismiss_approval", cascadeId: "w1", silent: "true" },
+    });
+    j = await r.json();
+    assert.equal(r.status, 200);
+    assert.equal(j.throttled, true);
+    assert.equal(j.reason, "coalesced_background");
+    assert.equal(fcmCount, callsBefore + 1);
   } finally {
     globalThis.fetch = origFetch;
     Date.now = origNow;

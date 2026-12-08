@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.antigravity.mobile.data.model.PairingInfo
 import com.antigravity.mobile.data.service.ApiClient
+import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.PreferencesManager
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -65,16 +66,7 @@ class PairingViewModel(
         viewModelScope.launch {
             val result = apiClient.pair(info)
             result.onSuccess {
-                val cachedPushToken = prefs.fcmPushToken
-                if (!cachedPushToken.isNullOrBlank()) {
-                    launch {
-                        try {
-                            apiClient.registerPushToken(cachedPushToken)
-                        } catch (e: Exception) {
-                            Log.w("PairingViewModel", "Failed to register cached FCM token: ${e.message}")
-                        }
-                    }
-                }
+                FcmTokenManager.refreshAndSyncIfPaired(prefs = prefs, apiClient = apiClient, force = true)
                 _uiState.value = PairingUiState.Pairing("正在同步会话与工作区...".loc)
                 try {
                     onPreheatData?.invoke()

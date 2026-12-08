@@ -37,6 +37,7 @@ import com.antigravity.mobile.data.service.CacheManager
 import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.DemoGateway
 import com.antigravity.mobile.data.service.DraftSyncManager
+import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.GatewayProfileStore
 import com.antigravity.mobile.data.service.GatewaySwitcher
 import com.antigravity.mobile.data.service.NotificationActionReceiver
@@ -276,20 +277,17 @@ class MainActivity : ComponentActivity() {
         notificationPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { isGranted ->
-            if (!isGranted) {
+            if (isGranted) {
+                FcmTokenManager.refreshAndSyncIfPaired(applicationContext, prefs, apiClient, force = true)
+            } else {
                 Log.d("MainActivity", "POST_NOTIFICATIONS permission not granted by user")
             }
         }
         checkNotificationPermission()
 
-        // Re-sync cached FCM token & current device language with the paired gateway on launch
-        // so system locale switches take effect for server-generated push notifications.
-        val cachedFcmToken = prefs.fcmPushToken
-        if (prefs.isPaired() && !cachedFcmToken.isNullOrBlank()) {
-            lifecycleScope.launch(Dispatchers.IO) {
-                apiClient.registerPushToken(cachedFcmToken)
-            }
-        }
+        // Actively fetch (if GMS + Firebase configured) and re-sync FCM token & device language
+        // across all paired gateways on launch so remote pushes and locale switches work seamlessly.
+        FcmTokenManager.refreshAndSyncIfPaired(applicationContext, prefs, apiClient)
 
         // Handle DeepLink if opened from URL
         handleDeepLink(intent)
@@ -1085,7 +1083,9 @@ class MainActivity : ComponentActivity() {
         Toast.makeText(this, "正在连接并配对新主机...".loc, Toast.LENGTH_SHORT).show()
         lifecycleScope.launch {
             val pairRes = apiClient.pair(info)
-            pairRes.onFailure { err ->
+            pairRes.onSuccess {
+                FcmTokenManager.refreshAndSyncIfPaired(applicationContext, prefs, apiClient, force = true)
+            }.onFailure { err ->
                 Toast.makeText(
                     this@MainActivity,
                     "配对失败: %s".loc(err.message ?: "请检查网络和网关".loc),

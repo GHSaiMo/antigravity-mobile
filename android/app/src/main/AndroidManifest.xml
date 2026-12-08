@@ -34,6 +34,20 @@
             android:name="com.google.mlkit.vision.DEPENDENCIES"
             android:value="document_ui" />
 
+        <!-- Explicitly disable Firebase Analytics & Advertising ID collection (zero telemetry / Play Data Safety compliance) -->
+        <meta-data
+            android:name="firebase_analytics_collection_deactivated"
+            android:value="true" />
+        <meta-data
+            android:name="google_analytics_adid_collection_enabled"
+            android:value="false" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_icon"
+            android:resource="@drawable/ic_stat_antigravity" />
+        <meta-data
+            android:name="com.google.firebase.messaging.default_notification_channel_id"
+            android:value="antigravity_alerts" />
+
         <activity
             android:name=".MainActivity"
             android:exported="true"

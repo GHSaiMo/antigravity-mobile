@@ -19,6 +19,7 @@ import (
 	"syscall"
 	"time"
 
+	"antigravity-mobile/internal/pushrelay"
 	"antigravity-mobile/internal/relay"
 )
 
@@ -53,6 +54,11 @@ func main() {
 	dailyHardGB := flag.Float64("daily-hard-gb", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_DAILY_HARD_GB", 10), "Rolling 24h per-tunnel GiB triggering hard 429 cutoff (<=0 disables)")
 	throttleKBps := flag.Int("throttle-kbps", envIntAllowDisable("MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS", 256), "Downgraded per-tunnel rate in KiB/s when soft-throttled")
 	perTunnelRPS := flag.Float64("per-tunnel-rps", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_RPS", 30), "Sustained per-tunnel HTTP requests per second (<=0 disables)")
+	pushHostsRaw := flag.String("push-hosts", strings.TrimSpace(os.Getenv("MGY_PUSH_HOSTS")), "Comma-separated hostnames serving the opt-in stateless APNs/FCM push relay (empty disables)")
+	pushTLSCert := flag.String("push-tls-cert", strings.TrimSpace(os.Getenv("MGY_PUSH_TLS_CERT")), "Optional dedicated TLS certificate path for -push-hosts (served via SNI)")
+	pushTLSKey := flag.String("push-tls-key", strings.TrimSpace(os.Getenv("MGY_PUSH_TLS_KEY")), "Optional dedicated TLS private key path for -push-hosts (served via SNI)")
+	pushAuthToken := flag.String("push-auth-token", firstNonEmptyEnv("MGY_PUSH_AUTH_TOKEN", "APNS_RELAY_AUTH_TOKEN"), "Optional Bearer auth token required on -push-hosts")
+	pushNodeName := flag.String("push-node-name", strings.TrimSpace(os.Getenv("MGY_PUSH_NODE_NAME")), "Optional node identifier returned by push relay /healthz")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -79,11 +85,17 @@ func main() {
 		os.Exit(1)
 	}
 
+	pushHosts := normalizeHostList(splitCSV(*pushHostsRaw))
+	reservedHostList := splitCSV(*reservedHosts)
+	if len(pushHosts) > 0 {
+		reservedHostList = append(reservedHostList, pushHosts...)
+	}
+
 	relaySrv, err := relay.NewServer(relay.ServerConfig{
 		SigningSecret:                 secret,
 		ControlHosts:                  splitCSV(*controlHosts),
 		AllowedSuffixes:               splitCSV(*allowedSuffixes),
-		ReservedHosts:                 splitCSV(*reservedHosts),
+		ReservedHosts:                 reservedHostList,
 		TrustedProxyCIDRs:             trustedProxyCIDRs,
 		MaxTunnels:                    *maxTunnels,
 		MaxStreamsPerTunnel:           *maxStreams,
@@ -102,16 +114,61 @@ func main() {
 	}
 	defer relaySrv.Close()
 
+	var rootHandler http.Handler = relaySrv
+	var pushSrv *pushrelay.Server
+	if len(pushHosts) > 0 {
+		apnsKeyPEM, err := loadInlineOrFileSecret("MGY_PUSH_APNS_PRIVATE_KEY", "MGY_PUSH_APNS_PRIVATE_KEY_FILE")
+		if err != nil {
+			logger.Error("failed to load MGY_PUSH_APNS_PRIVATE_KEY(_FILE)", "err", err)
+			os.Exit(1)
+		}
+		fcmSAJSON, err := loadInlineOrFileSecret("MGY_PUSH_FCM_SERVICE_ACCOUNT_JSON", "MGY_PUSH_FCM_SERVICE_ACCOUNT_FILE")
+		if err != nil {
+			logger.Error("failed to load MGY_PUSH_FCM_SERVICE_ACCOUNT_JSON(_FILE)", "err", err)
+			os.Exit(1)
+		}
+		pushSrv, err = pushrelay.NewServer(pushrelay.Config{
+			NodeName:  *pushNodeName,
+			AuthToken: *pushAuthToken,
+			APNs: pushrelay.APNsConfig{
+				PrivateKeyPEM: apnsKeyPEM,
+				KeyID:         strings.TrimSpace(os.Getenv("MGY_PUSH_APNS_KEY_ID")),
+				TeamID:        strings.TrimSpace(os.Getenv("MGY_PUSH_APNS_TEAM_ID")),
+				BundleID:      strings.TrimSpace(os.Getenv("MGY_PUSH_APNS_BUNDLE_ID")),
+			},
+			FCM: pushrelay.FCMConfig{
+				ServiceAccountJSON: fcmSAJSON,
+			},
+			TrustedProxyCIDRs: trustedProxyCIDRs,
+			Logger:            logger,
+		})
+		if err != nil {
+			logger.Error("failed to initialize push relay module", "err", err)
+			os.Exit(1)
+		}
+		rootHandler = newHostDispatchHandler(relaySrv, pushSrv, pushHosts)
+	}
+
+	tlsConfig, useTLS, err := buildServerTLSConfig(
+		strings.TrimSpace(*tlsCert),
+		strings.TrimSpace(*tlsKey),
+		strings.TrimSpace(*pushTLSCert),
+		strings.TrimSpace(*pushTLSKey),
+		pushHosts,
+	)
+	if err != nil {
+		logger.Error("failed to load TLS certificates", "err", err)
+		os.Exit(1)
+	}
+
 	httpSrv := &http.Server{
 		Addr:              *listenAddr,
-		Handler:           relaySrv,
+		Handler:           rootHandler,
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       0, // intentionally 0 for long-lived WebSocket tunnels; non-WS requests enforce per-request ResponseController deadlines
 		MaxHeaderBytes:    64 << 10,
 		IdleTimeout:       120 * time.Second,
-		TLSConfig: &tls.Config{
-			MinVersion: tls.VersionTLS12,
-		},
+		TLSConfig:         tlsConfig,
 	}
 
 	stopCh := make(chan os.Signal, 1)
@@ -119,12 +176,15 @@ func main() {
 
 	go func() {
 		var srvErr error
-		if strings.TrimSpace(*tlsCert) != "" && strings.TrimSpace(*tlsKey) != "" {
+		if useTLS {
 			logger.Info("mgy-relay starting (TLS)",
 				"version", relay.RelayVersion,
 				"listen", *listenAddr,
 				"control_hosts", *controlHosts,
 				"allowed_suffixes", *allowedSuffixes,
+				"push_hosts", strings.Join(pushHosts, ","),
+				"push_apns_ready", pushSrv != nil && pushSrv.APNsConfigured(),
+				"push_fcm_ready", pushSrv != nil && pushSrv.FCMConfigured(),
 				"max_streams", *maxStreams,
 				"max_req_body_mb", *maxReqBodyMB,
 				"per_tunnel_mbps", *perTunnelMbps,
@@ -132,13 +192,16 @@ func main() {
 				"daily_hard_gb", *dailyHardGB,
 				"per_tunnel_rps", *perTunnelRPS,
 			)
-			srvErr = httpSrv.ListenAndServeTLS(*tlsCert, *tlsKey)
+			srvErr = httpSrv.ListenAndServeTLS("", "")
 		} else {
 			logger.Info("mgy-relay starting (plain HTTP)",
 				"version", relay.RelayVersion,
 				"listen", *listenAddr,
 				"control_hosts", *controlHosts,
 				"allowed_suffixes", *allowedSuffixes,
+				"push_hosts", strings.Join(pushHosts, ","),
+				"push_apns_ready", pushSrv != nil && pushSrv.APNsConfigured(),
+				"push_fcm_ready", pushSrv != nil && pushSrv.FCMConfigured(),
 				"max_streams", *maxStreams,
 				"max_req_body_mb", *maxReqBodyMB,
 				"per_tunnel_mbps", *perTunnelMbps,
@@ -188,7 +251,12 @@ Server Flags:
   -daily-soft-gb      Rolling 24h GiB triggering soft-throttle (default 2, env: MGY_RELAY_PER_TUNNEL_DAILY_SOFT_GB)
   -daily-hard-gb      Rolling 24h GiB triggering hard 429 cutoff (default 10, env: MGY_RELAY_PER_TUNNEL_DAILY_HARD_GB)
   -throttle-kbps      Soft-throttled rate in KiB/s (default 256, env: MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS)
-  -per-tunnel-rps     Per-tunnel HTTP req/s limit (default 30, env: MGY_RELAY_PER_TUNNEL_RPS)`)
+  -per-tunnel-rps     Per-tunnel HTTP req/s limit (default 30, env: MGY_RELAY_PER_TUNNEL_RPS)
+  -push-hosts         Comma-separated hostnames for opt-in stateless APNs/FCM push relay (env: MGY_PUSH_HOSTS)
+  -push-tls-cert      Optional SNI TLS cert for -push-hosts (env: MGY_PUSH_TLS_CERT)
+  -push-tls-key       Optional SNI TLS private key for -push-hosts (env: MGY_PUSH_TLS_KEY)
+  -push-auth-token    Optional Bearer token for -push-hosts (env: MGY_PUSH_AUTH_TOKEN)
+  -push-node-name     Optional node label in push /healthz (env: MGY_PUSH_NODE_NAME)`)
 }
 
 func runTokenCmd(args []string, stdout, stderr io.Writer) error {
@@ -372,4 +440,119 @@ func parseTrustedProxyCIDRs(raw string) ([]*net.IPNet, error) {
 		out = append(out, ipNet)
 	}
 	return out, nil
+}
+
+func firstNonEmptyEnv(keys ...string) string {
+	for _, k := range keys {
+		if v := strings.TrimSpace(os.Getenv(k)); v != "" {
+			return v
+		}
+	}
+	return ""
+}
+
+func loadInlineOrFileSecret(inlineEnv, fileEnv string) (string, error) {
+	if p := strings.TrimSpace(os.Getenv(fileEnv)); p != "" {
+		b, err := os.ReadFile(p)
+		if err != nil {
+			return "", fmt.Errorf("read %s (%s): %w", fileEnv, p, err)
+		}
+		return strings.TrimSpace(string(b)), nil
+	}
+	return strings.TrimSpace(os.Getenv(inlineEnv)), nil
+}
+
+func normalizeHostname(raw string) string {
+	h := strings.TrimSpace(strings.ToLower(raw))
+	if h == "" {
+		return ""
+	}
+	if host, _, err := net.SplitHostPort(h); err == nil {
+		h = host
+	}
+	h = strings.Trim(h, "[]")
+	return strings.TrimSuffix(h, ".")
+}
+
+func normalizeHostList(hosts []string) []string {
+	out := make([]string, 0, len(hosts))
+	seen := make(map[string]struct{}, len(hosts))
+	for _, h := range hosts {
+		norm := normalizeHostname(h)
+		if norm == "" {
+			continue
+		}
+		if _, ok := seen[norm]; ok {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	return out
+}
+
+func newHostDispatchHandler(relayHandler, pushHandler http.Handler, pushHosts []string) http.Handler {
+	hostSet := make(map[string]struct{}, len(pushHosts))
+	for _, h := range normalizeHostList(pushHosts) {
+		hostSet[h] = struct{}{}
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if pushHandler != nil {
+			if _, ok := hostSet[normalizeHostname(r.Host)]; ok {
+				rc := http.NewResponseController(w)
+				now := time.Now()
+				_ = rc.SetReadDeadline(now.Add(15 * time.Second))
+				_ = rc.SetWriteDeadline(now.Add(15 * time.Second))
+				pushHandler.ServeHTTP(w, r)
+				return
+			}
+		}
+		relayHandler.ServeHTTP(w, r)
+	})
+}
+
+func buildServerTLSConfig(defaultCertPath, defaultKeyPath, pushCertPath, pushKeyPath string, pushHosts []string) (*tls.Config, bool, error) {
+	if defaultCertPath == "" || defaultKeyPath == "" {
+		return &tls.Config{MinVersion: tls.VersionTLS12}, false, nil
+	}
+	defaultCert, err := tls.LoadX509KeyPair(defaultCertPath, defaultKeyPath)
+	if err != nil {
+		return nil, false, fmt.Errorf("load default TLS keypair: %w", err)
+	}
+
+	var pushCert *tls.Certificate
+	if pushCertPath != "" || pushKeyPath != "" {
+		if pushCertPath == "" || pushKeyPath == "" {
+			return nil, false, fmt.Errorf("both MGY_PUSH_TLS_CERT and MGY_PUSH_TLS_KEY must be set together")
+		}
+		loaded, err := tls.LoadX509KeyPair(pushCertPath, pushKeyPath)
+		if err != nil {
+			return nil, false, fmt.Errorf("load push TLS keypair: %w", err)
+		}
+		pushCert = &loaded
+	}
+
+	return buildSNITLSConfig(&defaultCert, pushCert, pushHosts), true, nil
+}
+
+func buildSNITLSConfig(defaultCert, pushCert *tls.Certificate, pushHosts []string) *tls.Config {
+	hostSet := make(map[string]struct{}, len(pushHosts))
+	for _, h := range normalizeHostList(pushHosts) {
+		hostSet[h] = struct{}{}
+	}
+	cfg := &tls.Config{
+		MinVersion: tls.VersionTLS12,
+	}
+	if defaultCert != nil {
+		cfg.Certificates = []tls.Certificate{*defaultCert}
+	}
+	cfg.GetCertificate = func(hello *tls.ClientHelloInfo) (*tls.Certificate, error) {
+		if pushCert != nil && hello != nil {
+			if _, ok := hostSet[normalizeHostname(hello.ServerName)]; ok {
+				return pushCert, nil
+			}
+		}
+		return defaultCert, nil
+	}
+	return cfg
 }

@@ -171,7 +171,7 @@ func NewNotifier(cfg config.NotificationConfig) *Notifier {
 		desktopPresence:  NewDesktopPresenceDetector(),
 		cacheMissAuditor: NewCacheMissShadowAuditor("", ""),
 	}
-	if cfg.FCMEnabled || (cfg.FCMServerKey != "" && cfg.FCMDeviceToken != "") {
+	if !cfg.FCMDisabled && (cfg.FCMEnabled || (cfg.FCMServerKey != "" && cfg.FCMDeviceToken != "")) {
 		n.senders = append(n.senders, NewFCMClient(cfg))
 	}
 	return n
@@ -434,6 +434,9 @@ func (n *Notifier) UpdateFCMDeviceTokenWithLang(token, lang string) {
 	if token == "" {
 		return
 	}
+	if n.cfg.FCMDisabled {
+		return
+	}
 	for _, s := range n.senders {
 		if fcm, ok := s.(*FCMClient); ok {
 			fcm.SetDeviceToken(token)
@@ -507,7 +510,7 @@ func (n *Notifier) AttachPushStore(store *PushDeviceStore) {
 			break
 		}
 	}
-	if fcmClient == nil && (n.cfg.FCMEnabled || store.HasFCMTargets()) {
+	if fcmClient == nil && !n.cfg.FCMDisabled && (n.cfg.FCMEnabled || store.HasFCMTargets()) {
 		fcmCfg := n.cfg
 		fcmCfg.FCMEnabled = true
 		fcmClient = NewFCMClient(fcmCfg)
@@ -604,13 +607,13 @@ func (n *Notifier) UpsertFCMDeviceWithSounds(
 			break
 		}
 	}
-	if fcmClient == nil && (cleanToken != "" || hasTargets) {
+	if fcmClient == nil && !n.cfg.FCMDisabled && (cleanToken != "" || hasTargets) {
 		fcmCfg := n.cfg
 		fcmCfg.FCMEnabled = true
 		n.cfg.Enabled = true
 		fcmClient = NewFCMClient(fcmCfg)
 		n.senders = append(n.senders, fcmClient)
-	} else if fcmClient != nil && (cleanToken != "" || hasTargets) {
+	} else if fcmClient != nil && !n.cfg.FCMDisabled && (cleanToken != "" || hasTargets) {
 		n.cfg.Enabled = true
 	}
 	n.mu.Unlock()
