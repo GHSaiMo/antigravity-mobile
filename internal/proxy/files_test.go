@@ -1913,3 +1913,127 @@ func TestHandleFileRaw_TildeSymlinkToExternalCascadeWorkspace(t *testing.T) {
 		}
 	}
 }
+
+func TestIsSafeCodeWorkspaceTargetPath(t *testing.T) {
+	winAllowed := []string{
+		`C:\Work\studio.code-workspace`,
+		`D:\dotfiles\studio.json`,
+		`\\wsl.localhost\Ubuntu\home\dev\app.code-workspace`,
+	}
+	for _, p := range winAllowed {
+		if !isSafeCodeWorkspaceTargetPathForOS("windows", p) {
+			t.Errorf("expected Windows path %q to be allowed", p)
+		}
+	}
+
+	winBlocked := []string{
+		"",
+		`relative\studio.code-workspace`,
+		`C:relative.code-workspace`,
+		`C:\Windows\System32\studio.code-workspace`,
+		`C:\Work\..\Windows\System32\studio.code-workspace`,
+		`C:\ProgramData\studio.code-workspace`,
+		`C:\Program Files\App\studio.code-workspace`,
+		`C:\Users\dev\.ssh\studio.code-workspace`,
+		`C:\Work\.env`,
+		`C:\Work\studio.code-workspace::$DATA`,
+		`C:\Work\CON.code-workspace`,
+	}
+	for _, p := range winBlocked {
+		if isSafeCodeWorkspaceTargetPathForOS("windows", p) {
+			t.Errorf("expected Windows path %q to be blocked", p)
+		}
+	}
+
+	unixAllowed := []string{
+		"/data/work/studio.code-workspace",
+		"/home/dev/dotfiles/studio.json",
+	}
+	for _, p := range unixAllowed {
+		if !isSafeCodeWorkspaceTargetPathForOS("linux", p) {
+			t.Errorf("expected Unix path %q to be allowed", p)
+		}
+	}
+
+	unixBlocked := []string{
+		"",
+		"relative/studio.code-workspace",
+		"/etc/studio.code-workspace",
+		"/private/etc/studio.code-workspace",
+		"/system/studio.code-workspace",
+		"/home/dev/.ssh/studio.code-workspace",
+		"/home/dev/proj/.env",
+		"/home/dev/proj/auth_store.json",
+	}
+	for _, p := range unixBlocked {
+		if isSafeCodeWorkspaceTargetPathForOS("linux", p) {
+			t.Errorf("expected Unix path %q to be blocked", p)
+		}
+	}
+}
+
+func TestExtractCodeWorkspaceFolderPaths_SymlinkAndValidator(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	wsDir := filepath.Join(root, "workspaces")
+	dotfilesDir := filepath.Join(root, "dotfiles")
+	repoDir := filepath.Join(root, "repo-linked")
+	sshDir := filepath.Join(root, ".ssh")
+	for _, d := range []string{wsDir, dotfilesDir, repoDir, sshDir} {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	targetJSON := filepath.Join(dotfilesDir, "studio.json")
+	if err := os.WriteFile(targetJSON, []byte(`{"folders":[{"path":"../repo-linked"}]}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify readRegularFileLimitedNoFollowWithValidator enforces custom final-path validator.
+	if _, err := readRegularFileLimitedNoFollowWithValidator(targetJSON, maxCodeWorkspaceFileBytes, func(string) bool { return false }); err == nil {
+		t.Fatalf("expected readRegularFileLimitedNoFollowWithValidator to fail when validator rejects path")
+	}
+	if data, err := readRegularFileLimitedNoFollowWithValidator(targetJSON, maxCodeWorkspaceFileBytes, func(string) bool { return true }); err != nil || len(data) == 0 {
+		t.Fatalf("expected readRegularFileLimitedNoFollowWithValidator to succeed when validator allows path, got len=%d err=%v", len(data), err)
+	}
+
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX symlink test")
+	}
+
+	// Symlinked .code-workspace whose target uses a different filename (.json) must remain readable.
+	aliasWS := filepath.Join(wsDir, "studio.code-workspace")
+	if err := os.Symlink(targetJSON, aliasWS); err != nil {
+		t.Fatal(err)
+	}
+	folders := extractCodeWorkspaceFolderPaths(aliasWS)
+	if len(folders) != 1 || folders[0] != repoDir {
+		t.Fatalf("extractCodeWorkspaceFolderPaths(symlink -> .json) = %v, want [%q]", folders, repoDir)
+	}
+
+	// Symlinks pointing to sensitive files or directories must remain blocked.
+	envFile := filepath.Join(dotfilesDir, ".env")
+	sshFile := filepath.Join(sshDir, "ws.json")
+	for _, p := range []string{envFile, sshFile} {
+		if err := os.WriteFile(p, []byte(`{"folders":[{"path":"../repo-linked"}]}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	evilEnvWS := filepath.Join(wsDir, "evil-env.code-workspace")
+	evilSSHWS := filepath.Join(wsDir, "evil-ssh.code-workspace")
+	if err := os.Symlink(envFile, evilEnvWS); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(sshFile, evilSSHWS); err != nil {
+		t.Fatal(err)
+	}
+	if got := extractCodeWorkspaceFolderPaths(evilEnvWS); len(got) != 0 {
+		t.Errorf("expected symlink targeting .env to be rejected, got %v", got)
+	}
+	if got := extractCodeWorkspaceFolderPaths(evilSSHWS); len(got) != 0 {
+		t.Errorf("expected symlink targeting .ssh to be rejected, got %v", got)
+	}
+}

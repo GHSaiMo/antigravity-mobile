@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -720,16 +721,46 @@ func expandWorkspaceRootCandidates(raw string) []string {
 }
 
 func isSafeCodeWorkspaceTargetPath(p string) bool {
+	return isSafeCodeWorkspaceTargetPathForOS(runtime.GOOS, p)
+}
+
+func isSafeCodeWorkspaceTargetPathForOS(goos, p string) bool {
 	p = strings.TrimSpace(p)
-	if p == "" || strings.ContainsRune(p, 0) || !filepath.IsAbs(p) {
+	if p == "" || strings.ContainsRune(p, 0) {
 		return false
 	}
-	cleanWS := filepath.Clean(p)
-	resolvedWS := evalSymlinksExistingPrefix(cleanWS)
-	if hasSensitiveDirComponent(resolvedWS) {
+	var normPath string
+	if goos == "windows" {
+		if hasUnsafeWindowsPathSyntax(p, goos) {
+			return false
+		}
+		slash := strings.ReplaceAll(p, `\`, "/")
+		switch {
+		case len(slash) >= 3 && isWindowsDriveLetter(slash[0]) && slash[1] == ':' && slash[2] == '/':
+			normPath = slash[:2] + path.Clean(slash[2:])
+		case strings.HasPrefix(slash, "//"):
+			rest := strings.TrimPrefix(slash, "//")
+			if rest == "" || strings.HasPrefix(rest, "/") {
+				return false
+			}
+			cleaned := path.Clean("/" + rest)
+			if cleaned == "/" || strings.HasPrefix(cleaned, "/..") {
+				return false
+			}
+			normPath = "/" + cleaned
+		default:
+			return false
+		}
+	} else {
+		if !strings.HasPrefix(p, "/") {
+			return false
+		}
+		normPath = path.Clean(p)
+	}
+	if isBlockedSensitiveResolvedPath(normPath) {
 		return false
 	}
-	lowerSlash := strings.ToLower(filepath.ToSlash(resolvedWS))
+	lowerSlash := strings.ToLower(normPath)
 	for _, sysPrefix := range []string{"/etc/", "/private/etc/", "/system/", "/proc/", "/sys/", "/dev/"} {
 		if strings.HasPrefix(lowerSlash, sysPrefix) {
 			return false
