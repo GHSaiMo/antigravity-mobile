@@ -1083,6 +1083,19 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			}
 		}
 	}
+	webhookStore, wsErr := notifier.NewWebhookChannelStore(notifCfg.PushChannelsPath)
+	if wsErr != nil {
+		slog.Warn("[WebhookStore] Failed to initialize external push channels store", "path", notifCfg.PushChannelsPath, "err", wsErr)
+		webhookStore, _ = notifier.NewWebhookChannelStore("")
+	}
+	webhookDispatcher := notifier.NewWebhookDispatcher(webhookStore, notifier.WebhookDispatcherOptions{
+		GatewayPort: func() int { return *port },
+		UpstreamLSPort: func() int {
+			lsPort, _ := p.ActiveUpstream()
+			return lsPort
+		},
+	})
+	notif.AttachWebhookDispatcher(webhookDispatcher)
 	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
 	var hubMgrRef atomic.Pointer[hub.Hub]
 	authStore.SetOnDeviceRemoved(func(deviceID string) {
@@ -1279,6 +1292,27 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 		if notifCfg.FCMEnabled {
 			pushes = append(pushes, "FCM (Android)")
+		}
+		if wd := notif.WebhookDispatcher(); wd != nil {
+			if cnt := wd.EnabledChannelCount(); cnt > 0 {
+				pushes = append(pushes, i18n.Sprintf14(
+					"外部推送 (%d 渠道)",
+					"外部推播 (%d 渠道)",
+					"External Push (%d channel(s))",
+					"外部プッシュ (%d チャネル)",
+					"Harici Bildirim (%d kanal)",
+					"Đẩy bên ngoài (%d kênh)",
+					"외부 푸시 (%d개 채널)",
+					"Push externo (%d canal(is))",
+					"Внешние каналы (%d)",
+					"Push externo (%d canal(es))",
+					"Externer Push (%d Kanal/Kanäle)",
+					"Push externe (%d canal/canaux)",
+					"Push Eksternal (%d kanal)",
+					"การแจ้งเตือนภายนอก (%d ช่องทาง)",
+					cnt,
+				))
+			}
 		}
 		if len(pushes) > 0 {
 			pushSummary = strings.Join(pushes, " + ")
@@ -4983,6 +5017,9 @@ func buildRouterWithOptions(
 		)
 		writeJSON(w, http.StatusOK, updated)
 	})
+
+	// External push channels management (Bark / Feishu / DingTalk / Telegram / Generic Webhook)
+	registerPushChannelRoutes(rootMux, authStore, p, setJSONDeadline)
 
 	// Read-only background shadow audit summary for prompt cache miss monitoring
 	rootMux.HandleFunc("GET /api/v1/audit/cache-miss", func(w http.ResponseWriter, r *http.Request) {

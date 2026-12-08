@@ -1604,16 +1604,18 @@ func (h *Hub) handleInternalNodeEvent(w http.ResponseWriter, r *http.Request, lo
 				}
 			}
 			payload := notifier.PushPayload{
-				Title:     title,
-				Body:      body,
-				URL:       ev.URL,
-				Level:     ev.Level,
-				Sound:     ev.Sound,
-				Category:  ev.Category,
-				CascadeID: ev.CascadeID,
-				Silent:    ev.Silent,
-				Action:    ev.Action,
-				Localize:  localizeFn,
+				Title:       title,
+				Body:        body,
+				URL:         ev.URL,
+				Level:       ev.Level,
+				Sound:       ev.Sound,
+				Category:    ev.Category,
+				CascadeID:   ev.CascadeID,
+				GatewayName: nodeName,
+				Silent:      ev.Silent,
+				Action:      ev.Action,
+				Meta:        ev.Meta.Clone(),
+				Localize:    localizeFn,
 			}
 			go func() {
 				if err := h.opts.Notifier.DispatchForwardedPush(context.Background(), payload); err != nil {

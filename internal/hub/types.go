@@ -151,6 +151,7 @@ type NodeEventPayload struct {
 	Category  string               `json:"category,omitempty"`
 	Silent    bool                 `json:"silent,omitempty"`
 	Action    string               `json:"action,omitempty"`
+	Meta      *notifier.PushMeta   `json:"meta,omitempty"`
 	Localized map[string][2]string `json:"localized,omitempty"` // lang -> [title, body]
 
 	// Live Activity fields (when Type == "live_activity" or "live_activity_end")
