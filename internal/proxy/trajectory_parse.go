@@ -18,11 +18,19 @@ import (
 // It is an orchestrator over small stage functions; stage order matters because some stages
 // have side effects (config/title caches) and some read on-disk metadata.
 func (p *Proxy) ParseTrajectoryDetails(rawResp *upstreamTrajectoryResp) TrajectoryDetails {
+	details, _ := p.ParseTrajectoryDetailsWithCache(rawResp, nil, nil)
+	return details
+}
+
+// ParseTrajectoryDetailsWithCache parses rawResp while reusing immutable closed-step parse checkpoints
+// from prev when stepHashes match the unchanged prefix [0..lcp-1], avoiding O(N) regex/message rebuilds
+// on every streaming tick.
+func (p *Proxy) ParseTrajectoryDetailsWithCache(rawResp *upstreamTrajectoryResp, stepHashes []uint64, prev *stepParseCache) (TrajectoryDetails, *stepParseCache) {
 	p.warmLiveModels() // 非阻塞：让新枚举尽快能反查成模型 id / 展示名
 	steps := rawResp.Trajectory.Steps
 	totalSteps := len(steps)
 
-	allMessages, totalToolsCount := buildTrajectoryMessages(steps)
+	allMessages, totalToolsCount, nextParseCache := buildTrajectoryMessagesIncremental(steps, stepHashes, prev)
 	cacheMcpAppStepContexts(rawResp.Trajectory.CascadeID, steps)
 	turnOutline := buildTurnOutline(allMessages)
 	duration := trajectoryDuration(steps)
@@ -123,7 +131,7 @@ func (p *Proxy) ParseTrajectoryDetails(rawResp *upstreamTrajectoryResp) Trajecto
 			applyScheduledTaskFlag(&details, true)
 		}
 	}
-	return details
+	return details, nextParseCache
 }
 
 func (p *Proxy) isScheduledFromTrajectoryMetadata(rawResp *upstreamTrajectoryResp) bool {
@@ -389,9 +397,94 @@ func parseStepTimestamp(raw string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+const (
+	stepParseCheckpointStride = 16
+	maxStepParseCheckpoints   = 64
+)
+
+type stepParseCheckpoint struct {
+	stepCount               int
+	allMessages             []CascadeMessageItem
+	pendingTools            int
+	toolNames               []string
+	toolDetails             []ToolDetailItem
+	pendingThinking         string
+	pendingThinkingDuration string
+	pendingThinkingBlocks   []ThinkingBlockItem
+	pendingFocus            string
+	pendingToolsStartedAt   string
+	preventToolMerge        bool
+	totalToolsCount         int
+	turnPlan                *StepPlanItem
+	turnPlanAnchorIdx       int
+	turnPlanTimestamp       string
+	turnStartMsgIdx         int
+	turnAnchorTime          time.Time
+	turnArtifacts           []ArtifactItem
+	seenArtifactURIs        map[string]bool
+}
+
+type stepParseCache struct {
+	stepHashes  []uint64
+	checkpoints []stepParseCheckpoint
+}
+
+func cloneCascadeMessagesForMutation(src []CascadeMessageItem) []CascadeMessageItem {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]CascadeMessageItem, len(src))
+	copy(out, src)
+	// Clone mutable slices on the trailing tools/error message and the last agent message
+	// so flushTools merges, attempt-error merges, and trailing turnArtifacts attachments never
+	// mutate an immutable checkpoint snapshot.
+	lastIdx := len(out) - 1
+	if last := &out[lastIdx]; last.Type == "tools" {
+		if len(last.ToolNames) > 0 {
+			last.ToolNames = append([]string(nil), last.ToolNames...)
+		}
+		if len(last.ToolDetails) > 0 {
+			last.ToolDetails = append([]ToolDetailItem(nil), last.ToolDetails...)
+		}
+		if len(last.ThinkingBlocks) > 0 {
+			last.ThinkingBlocks = append([]ThinkingBlockItem(nil), last.ThinkingBlocks...)
+		}
+	}
+	for i := lastIdx; i >= 0; i-- {
+		if out[i].Type == "agent" {
+			if len(out[i].Artifacts) > 0 {
+				out[i].Artifacts = append([]ArtifactItem(nil), out[i].Artifacts...)
+			}
+			break
+		}
+	}
+	return out
+}
+
+func longestMatchingHashPrefix(a, b []uint64) int {
+	limit := len(a)
+	if len(b) < limit {
+		limit = len(b)
+	}
+	i := 0
+	for i < limit && a[i] == b[i] {
+		i++
+	}
+	return i
+}
+
 // buildTrajectoryMessages folds raw steps into chat messages: user/agent/error messages, with
 // consecutive tool steps collapsed into a single "tools" capsule. It also returns the tool total.
 func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int) {
+	msgs, total, _ := buildTrajectoryMessagesIncremental(steps, nil, nil)
+	return msgs, total
+}
+
+func buildTrajectoryMessagesIncremental(
+	steps []TrajectoryStep,
+	stepHashes []uint64,
+	prev *stepParseCache,
+) ([]CascadeMessageItem, int, *stepParseCache) {
 	var allMessages []CascadeMessageItem
 	pendingTools := 0
 	var toolNames []string
@@ -413,6 +506,116 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 
 	var turnArtifacts []ArtifactItem
 	seenArtifactURIs := make(map[string]bool)
+
+	var keptCheckpoints []stepParseCheckpoint
+	startIdx := 0
+	if prev != nil && len(stepHashes) == len(steps) && len(prev.stepHashes) > 0 && len(prev.checkpoints) > 0 {
+		lcp := longestMatchingHashPrefix(prev.stepHashes, stepHashes)
+		bestIdx := -1
+		for i := range prev.checkpoints {
+			if prev.checkpoints[i].stepCount <= lcp {
+				bestIdx = i
+			} else {
+				break
+			}
+		}
+		if bestIdx >= 0 {
+			cp := prev.checkpoints[bestIdx]
+			startIdx = cp.stepCount
+			allMessages = cloneCascadeMessagesForMutation(cp.allMessages)
+			pendingTools = cp.pendingTools
+			if len(cp.toolNames) > 0 {
+				toolNames = append([]string(nil), cp.toolNames...)
+			}
+			if len(cp.toolDetails) > 0 {
+				toolDetails = append([]ToolDetailItem(nil), cp.toolDetails...)
+			}
+			pendingThinking = cp.pendingThinking
+			pendingThinkingDuration = cp.pendingThinkingDuration
+			if len(cp.pendingThinkingBlocks) > 0 {
+				pendingThinkingBlocks = append([]ThinkingBlockItem(nil), cp.pendingThinkingBlocks...)
+			}
+			pendingFocus = cp.pendingFocus
+			pendingToolsStartedAt = cp.pendingToolsStartedAt
+			preventToolMerge = cp.preventToolMerge
+			totalToolsCount = cp.totalToolsCount
+			if cp.turnPlan != nil {
+				tpCopy := *cp.turnPlan
+				if len(cp.turnPlan.Items) > 0 {
+					tpCopy.Items = append([]StepPlanItemEntry(nil), cp.turnPlan.Items...)
+				}
+				turnPlan = &tpCopy
+			}
+			turnPlanAnchorIdx = cp.turnPlanAnchorIdx
+			turnPlanTimestamp = cp.turnPlanTimestamp
+			turnStartMsgIdx = cp.turnStartMsgIdx
+			turnAnchorTime = cp.turnAnchorTime
+			if len(cp.turnArtifacts) > 0 {
+				turnArtifacts = append([]ArtifactItem(nil), cp.turnArtifacts...)
+			}
+			if len(cp.seenArtifactURIs) > 0 {
+				seenArtifactURIs = make(map[string]bool, len(cp.seenArtifactURIs))
+				for k, v := range cp.seenArtifactURIs {
+					seenArtifactURIs[k] = v
+				}
+			}
+			keptCheckpoints = append(keptCheckpoints, prev.checkpoints[:bestIdx+1]...)
+		}
+	}
+
+	recordCheckpoint := func(stepCount int) {
+		if len(stepHashes) != len(steps) || stepCount <= 0 || stepCount >= len(steps) {
+			return
+		}
+		if len(keptCheckpoints) > 0 && keptCheckpoints[len(keptCheckpoints)-1].stepCount == stepCount {
+			return
+		}
+		var tpCopy *StepPlanItem
+		if turnPlan != nil {
+			cp := *turnPlan
+			if len(turnPlan.Items) > 0 {
+				cp.Items = append([]StepPlanItemEntry(nil), turnPlan.Items...)
+			}
+			tpCopy = &cp
+		}
+		var seenCopy map[string]bool
+		if len(seenArtifactURIs) > 0 {
+			seenCopy = make(map[string]bool, len(seenArtifactURIs))
+			for k, v := range seenArtifactURIs {
+				seenCopy[k] = v
+			}
+		}
+		keptCheckpoints = append(keptCheckpoints, stepParseCheckpoint{
+			stepCount:               stepCount,
+			allMessages:             cloneCascadeMessagesForMutation(allMessages),
+			pendingTools:            pendingTools,
+			toolNames:               append([]string(nil), toolNames...),
+			toolDetails:             append([]ToolDetailItem(nil), toolDetails...),
+			pendingThinking:         pendingThinking,
+			pendingThinkingDuration: pendingThinkingDuration,
+			pendingThinkingBlocks:   append([]ThinkingBlockItem(nil), pendingThinkingBlocks...),
+			pendingFocus:            pendingFocus,
+			pendingToolsStartedAt:   pendingToolsStartedAt,
+			preventToolMerge:        preventToolMerge,
+			totalToolsCount:         totalToolsCount,
+			turnPlan:                tpCopy,
+			turnPlanAnchorIdx:       turnPlanAnchorIdx,
+			turnPlanTimestamp:       turnPlanTimestamp,
+			turnStartMsgIdx:         turnStartMsgIdx,
+			turnAnchorTime:          turnAnchorTime,
+			turnArtifacts:           append([]ArtifactItem(nil), turnArtifacts...),
+			seenArtifactURIs:        seenCopy,
+		})
+		if len(keptCheckpoints) > maxStepParseCheckpoints {
+			// Retain the newest half + keep the earliest boundary stride so long chats stay bounded.
+			trimmed := make([]stepParseCheckpoint, 0, maxStepParseCheckpoints)
+			for i := 0; i < len(keptCheckpoints)-maxStepParseCheckpoints/2; i += 2 {
+				trimmed = append(trimmed, keptCheckpoints[i])
+			}
+			trimmed = append(trimmed, keptCheckpoints[len(keptCheckpoints)-maxStepParseCheckpoints/2:]...)
+			keptCheckpoints = trimmed
+		}
+	}
 
 	addTurnArtifact := func(art ArtifactItem) {
 		norm := strings.TrimSpace(art.URI)
@@ -546,8 +749,12 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 		turnPlanTimestamp = ""
 	}
 
-	for idx, s := range steps {
+	for idx := startIdx; idx < len(steps); idx++ {
+		s := steps[idx]
 		stepType := s.Type
+		if idx > startIdx && (stepType == "CORTEX_STEP_TYPE_USER_INPUT" || idx%stepParseCheckpointStride == 0) {
+			recordCheckpoint(idx)
+		}
 
 		// Extract any artifacts created or edited in this step
 		for _, art := range extractArtifactsFromStep(s) {
@@ -1003,7 +1210,14 @@ func buildTrajectoryMessages(steps []TrajectoryStep) ([]CascadeMessageItem, int)
 		}
 	}
 
-	return allMessages, totalToolsCount
+	var nextCache *stepParseCache
+	if len(stepHashes) == len(steps) && len(keptCheckpoints) > 0 {
+		nextCache = &stepParseCache{
+			stepHashes:  stepHashes,
+			checkpoints: keptCheckpoints,
+		}
+	}
+	return allMessages, totalToolsCount, nextCache
 }
 
 // extractAnsweredQuestionFromStep extracts a completed Q&A card from a CORTEX_STEP_TYPE_ASK_QUESTION step

@@ -45,6 +45,9 @@ func (p *Proxy) invalidateProjectsListCache() {
 	p.cachedProjectsList = nil
 	p.cachedProjectsAt = time.Time{}
 	p.projectsCacheMu.Unlock()
+	if p != nil {
+		p.enrichedList.bumpPerIDGen()
+	}
 }
 
 func (p *Proxy) invalidateProjectsCache() {

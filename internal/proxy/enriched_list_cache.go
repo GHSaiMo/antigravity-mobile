@@ -10,14 +10,40 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 const (
-	enrichedListCacheTTL   = 2 * time.Second
-	maxSummariesDeltaItems = 25
-	maxSummariesDeltaBytes = 256 * 1024
+	enrichedListCacheTTL          = 2 * time.Second
+	maxSummariesDeltaItems        = 25
+	maxSummariesDeltaBytes        = 256 * 1024
+	maxPerIDEnrichedCacheEntries  = 8192
+	perIDEnrichedActiveTTL        = 15 * time.Second
+	perIDEnrichedArchivedTTL      = 60 * time.Second
 )
+
+type perIDEnrichedSummaryKey struct {
+	id         string
+	variant    string
+	port       int
+	rawHash    uint64
+	enrichSig  uint64
+}
+
+type perIDEnrichedSummaryEntry struct {
+	key            perIDEnrichedSummaryKey
+	marshaled      json.RawMessage
+	isArchived     bool
+	filteredOut    bool
+	inspectedFresh bool
+	hasError       bool
+	needsInput     bool
+	isLikelyUnread bool
+	wasUntitled    bool
+	isCloud        bool
+	cachedAt       time.Time
+}
 
 type enrichedListCacheKey struct {
 	variant         string
@@ -49,7 +75,12 @@ type pendingDeltaWork struct {
 type enrichedListCache struct {
 	mu                     sync.Mutex
 	invalidationGen        uint64
+	perIDGlobalGen         atomic.Uint64
 	variants               map[string]*enrichedListCacheEntry
+	perIDMu                sync.RWMutex
+	perIDEntries           map[string]*perIDEnrichedSummaryEntry // key: variant + "\x00" + id
+	perIDHits              atomic.Uint64
+	perIDMisses            atomic.Uint64
 	lastDeltaRev           uint64
 	lastDeltaItems         map[string]json.RawMessage
 	lastActiveDeltaRev     uint64
@@ -58,6 +89,85 @@ type enrichedListCache struct {
 	hasActiveArchivedCount bool
 	deltaWorkerRunning     bool
 	pendingDelta           *pendingDeltaWork
+}
+
+func (c *enrichedListCache) bumpPerIDGen() {
+	c.perIDGlobalGen.Add(1)
+}
+
+func (c *enrichedListCache) currentPerIDGen() uint64 {
+	return c.perIDGlobalGen.Load()
+}
+
+func perIDCacheMapKey(variant, id string) string {
+	return variant + "\x00" + id
+}
+
+func (c *enrichedListCache) getPerID(
+	id, variant string,
+	port int,
+	rawHash, enrichSig uint64,
+	now time.Time,
+) (*perIDEnrichedSummaryEntry, bool) {
+	mk := perIDCacheMapKey(variant, id)
+	c.perIDMu.RLock()
+	ent, ok := c.perIDEntries[mk]
+	c.perIDMu.RUnlock()
+	if !ok || ent == nil {
+		return nil, false
+	}
+	if ent.key.port != port || ent.key.rawHash != rawHash || ent.key.enrichSig != enrichSig {
+		return nil, false
+	}
+	ttl := perIDEnrichedActiveTTL
+	if ent.isArchived {
+		ttl = perIDEnrichedArchivedTTL
+	}
+	if now.Sub(ent.cachedAt) >= ttl {
+		return nil, false
+	}
+	c.perIDHits.Add(1)
+	return ent, true
+}
+
+func (c *enrichedListCache) putPerIDBatch(items []*perIDEnrichedSummaryEntry) {
+	if len(items) == 0 {
+		return
+	}
+	c.perIDMu.Lock()
+	if c.perIDEntries == nil {
+		c.perIDEntries = make(map[string]*perIDEnrichedSummaryEntry, len(items)*2)
+	}
+	if len(c.perIDEntries)+len(items) >= maxPerIDEnrichedCacheEntries {
+		now := time.Now()
+		for k, v := range c.perIDEntries {
+			ttl := perIDEnrichedActiveTTL
+			if v.isArchived {
+				ttl = perIDEnrichedArchivedTTL
+			}
+			if now.Sub(v.cachedAt) >= ttl {
+				delete(c.perIDEntries, k)
+			}
+		}
+		if len(c.perIDEntries)+len(items) >= maxPerIDEnrichedCacheEntries {
+			evictTarget := len(c.perIDEntries) / 2
+			evicted := 0
+			for k := range c.perIDEntries {
+				delete(c.perIDEntries, k)
+				evicted++
+				if evicted >= evictTarget {
+					break
+				}
+			}
+		}
+	}
+	for _, ent := range items {
+		if ent == nil {
+			continue
+		}
+		c.perIDEntries[perIDCacheMapKey(ent.key.variant, ent.key.id)] = ent
+	}
+	c.perIDMu.Unlock()
 }
 
 func (c *enrichedListCache) currentGen() uint64 {
@@ -273,6 +383,34 @@ func marshalSummariesByID(summaries map[string]map[string]interface{}) (map[stri
 	return perID, json.RawMessage(out), nil
 }
 
+// assembleSummariesObjectJSON stitches pre-marshaled per-ID canonical JSON values into a single
+// deterministic JSON object string in sorted ID order without re-marshaling unchanged entries.
+func assembleSummariesObjectJSON(perID map[string]json.RawMessage) json.RawMessage {
+	ids := make([]string, 0, len(perID))
+	total := 4
+	for id, raw := range perID {
+		ids = append(ids, id)
+		total += len(id) + len(raw) + 6
+	}
+	sort.Strings(ids)
+
+	var buf bytes.Buffer
+	buf.Grow(total)
+	buf.WriteByte('{')
+	for i, id := range ids {
+		if i > 0 {
+			buf.WriteByte(',')
+		}
+		buf.WriteString(strconv.Quote(id))
+		buf.WriteByte(':')
+		buf.Write(perID[id])
+	}
+	buf.WriteByte('}')
+	out := make([]byte, buf.Len())
+	copy(out, buf.Bytes())
+	return json.RawMessage(out)
+}
+
 func (p *Proxy) invalidateEnrichedListCache() {
 	if p == nil {
 		return
@@ -373,46 +511,34 @@ func (p *Proxy) computeAndPublishSummariesDelta(ctx context.Context, prevRev, ne
 	cctx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
 
-	snap, _, err := p.fetchAllTrajectoriesMaxAge(cctx, port, token, allTrajectoriesTTL)
-	if err != nil || len(snap) == 0 {
+	rawEntries, idx, err := p.fetchAllTrajectoriesEntriesMaxAge(cctx, port, token, allTrajectoriesTTL)
+	if err != nil || len(rawEntries) == 0 {
 		p.events.wakeDeltaSubs()
 		return
 	}
 
 	var fullDelta, activeDelta *SummariesDeltaPayload
 	var prewarmSource map[string]json.RawMessage
-	var rawMap map[string]json.RawMessage
-	if err := json.Unmarshal(snap, &rawMap); err == nil {
-		if needFullDelta {
-			_, fullPerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, false, false, "")
-			if err == nil && fullPerID != nil {
-				fullDelta = p.enrichedList.computeDelta(prevRev, newRev, fullPerID)
-				if needActiveDelta {
-					activePerID := make(map[string]json.RawMessage, len(fullPerID))
-					for id, rawEntry := range fullPerID {
-						var probe struct {
-							Archived    bool `json:"archived"`
-							Annotations *struct {
-								Archived bool `json:"archived"`
-							} `json:"annotations"`
-						}
-						if json.Unmarshal(rawEntry, &probe) == nil && (probe.Archived || (probe.Annotations != nil && probe.Annotations.Archived)) {
-							continue
-						}
-						activePerID[id] = rawEntry
-					}
-					activeDelta = p.enrichedList.computeActiveDelta(prevRev, newRev, activePerID, archivedCount)
-					prewarmSource = activePerID
-				} else {
-					prewarmSource = fullPerID
-				}
-			}
-		} else if needActiveDelta {
-			_, activePerID, archivedCount, err := p.enrichRawTrajectoriesMap(cctx, rawMap, port, token, true, false, true, false, "")
-			if err == nil && activePerID != nil {
+	if needFullDelta {
+		_, fullPerID, activePerID, archivedCount, err := p.enrichRawTrajectoriesEntries(
+			cctx, rawEntries, nil, idx, port, token, true, false, false, false, "", needActiveDelta,
+		)
+		if err == nil && fullPerID != nil {
+			fullDelta = p.enrichedList.computeDelta(prevRev, newRev, fullPerID)
+			if needActiveDelta && activePerID != nil {
 				activeDelta = p.enrichedList.computeActiveDelta(prevRev, newRev, activePerID, archivedCount)
 				prewarmSource = activePerID
+			} else {
+				prewarmSource = fullPerID
 			}
+		}
+	} else if needActiveDelta {
+		_, activePerID, _, archivedCount, err := p.enrichRawTrajectoriesEntries(
+			cctx, rawEntries, nil, idx, port, token, true, false, true, false, "", false,
+		)
+		if err == nil && activePerID != nil {
+			activeDelta = p.enrichedList.computeActiveDelta(prevRev, newRev, activePerID, archivedCount)
+			prewarmSource = activePerID
 		}
 	}
 	prefs := p.AIAssistPrefs()

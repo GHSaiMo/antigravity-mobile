@@ -3,7 +3,6 @@ package proxy
 import (
 	"antigravity-mobile/internal/cockpit"
 	"context"
-	"encoding/json"
 	"fmt"
 	"math"
 	"net/http"
@@ -29,6 +28,30 @@ var (
 
 	subagentLiveModelMu    sync.Mutex
 	subagentLiveModelCache = make(map[string]subagentLiveModelEntry)
+
+	// Cached overlaid ContextMeterItem per parent cascade + async singleflight refresh deduplication (#9.3).
+	subagentOverlayMu       sync.RWMutex
+	subagentOverlayCache    = make(map[string]subagentOverlayCacheEntry)
+	subagentOverlayInFlight = make(map[string]bool)
+
+	// Short negative stat cache for directSwarmMemberConversationIDs to avoid repeated disk stats on non-swarms.
+	directSwarmMissMu    sync.RWMutex
+	directSwarmMissCache = make(map[string]time.Time)
+)
+
+type subagentOverlayCacheEntry struct {
+	keySig     uint64
+	item       ContextMeterItem
+	cachedAt   time.Time
+	hasRunning bool
+}
+
+const (
+	maxSubagentOverlayCacheEntries = 256
+	subagentUsageRefreshWorkers    = 4
+	subagentUsageRefreshBudget     = 500 * time.Millisecond
+	directSwarmMissTTL             = 2 * time.Second
+	maxDirectSwarmMissEntries      = 1024
 )
 
 type subagentLiveUsageEntry struct {
@@ -74,6 +97,15 @@ func ClearSubagentTokenCaches() {
 	subagentLiveModelMu.Lock()
 	subagentLiveModelCache = make(map[string]subagentLiveModelEntry)
 	subagentLiveModelMu.Unlock()
+
+	subagentOverlayMu.Lock()
+	subagentOverlayCache = make(map[string]subagentOverlayCacheEntry)
+	subagentOverlayInFlight = make(map[string]bool)
+	subagentOverlayMu.Unlock()
+
+	directSwarmMissMu.Lock()
+	directSwarmMissCache = make(map[string]time.Time)
+	directSwarmMissMu.Unlock()
 }
 
 func registerSubagentLink(parentID, childID string) {
@@ -195,22 +227,27 @@ func directSwarmMemberConversationIDs(coordID string) []string {
 	if coordID == "" || !cascadeIDRe.MatchString(coordID) {
 		return nil
 	}
+	now := time.Now()
+	directSwarmMissMu.RLock()
+	if missedAt, ok := directSwarmMissCache[coordID]; ok && now.Sub(missedAt) < directSwarmMissTTL {
+		directSwarmMissMu.RUnlock()
+		return nil
+	}
+	directSwarmMissMu.RUnlock()
+
 	for _, agDir := range antigravityHomeCandidates() {
-		membersPath := filepath.Join(agDir, "brain", coordID, ".system_generated", "swarm", "members.json")
-		data, err := os.ReadFile(membersPath)
-		if err != nil {
+		brainBase := filepath.Join(agDir, "brain")
+		membersPath := filepath.Join(brainBase, coordID, ".system_generated", "swarm", "members.json")
+		fi, err := os.Stat(membersPath)
+		if err != nil || fi.IsDir() {
 			continue
 		}
-		var raw struct {
-			Members map[string]struct {
-				ConversationID string `json:"conversation_id"`
-			} `json:"members"`
-		}
-		if json.Unmarshal(data, &raw) != nil || len(raw.Members) == 0 {
+		members, err := loadCachedSwarmMembers(brainBase+"\x00"+coordID, membersPath, fi)
+		if err != nil || len(members) == 0 {
 			continue
 		}
-		out := make([]string, 0, len(raw.Members))
-		for _, m := range raw.Members {
+		out := make([]string, 0, len(members))
+		for _, m := range members {
 			cid := strings.TrimSpace(m.ConversationID)
 			if cid != "" && cid != coordID && cascadeIDRe.MatchString(cid) {
 				out = append(out, cid)
@@ -218,6 +255,13 @@ func directSwarmMemberConversationIDs(coordID string) []string {
 		}
 		return out
 	}
+
+	directSwarmMissMu.Lock()
+	if len(directSwarmMissCache) >= maxDirectSwarmMissEntries {
+		directSwarmMissCache = make(map[string]time.Time)
+	}
+	directSwarmMissCache[coordID] = now
+	directSwarmMissMu.Unlock()
 	return nil
 }
 
@@ -266,8 +310,21 @@ func collectDescendantSubagentIDs(rootID string) []string {
 }
 
 func (p *Proxy) fetchSubagentLiveUsage(subID string, port int, token string, fallbackModel string) *cockpit.ConversationSessionUsage {
+	return p.fetchSubagentLiveUsageCtx(context.Background(), subID, port, token, fallbackModel)
+}
+
+func (p *Proxy) fetchSubagentLiveUsageCtx(ctx context.Context, subID string, port int, token string, fallbackModel string) *cockpit.ConversationSessionUsage {
 	if port <= 0 || subID == "" {
 		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if ctx.Err() != nil {
+		subagentLiveUsageMu.Lock()
+		cached := subagentLiveUsageCache[subID].usage
+		subagentLiveUsageMu.Unlock()
+		return cached
 	}
 	ttl := subagentIdleCacheTTL
 	if isSubagentMarkedRunning(subID) {
@@ -289,6 +346,9 @@ func (p *Proxy) fetchSubagentLiveUsage(subID string, port int, token string, fal
 	subagentLiveUsageMu.Unlock()
 
 	doQuery := func(offset int) (*ContextMeterItem, generatorMetaSummary, bool) {
+		if ctx.Err() != nil {
+			return nil, generatorMetaSummary{}, false
+		}
 		buf := GetSmallBuffer()
 		defer PutSmallBuffer(buf)
 		buf.WriteString(`{"cascadeId":`)
@@ -298,7 +358,7 @@ func (p *Proxy) fetchSubagentLiveUsage(subID string, port int, token string, fal
 		buf.WriteString(`,"includeMessages":false}`)
 
 		url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
-		req, err := http.NewRequest(http.MethodPost, url, buf)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
 		if err != nil {
 			return nil, generatorMetaSummary{}, false
 		}
@@ -520,28 +580,138 @@ func (p *Proxy) resolveSubagentRuntimeModelLive(subID string, isRunning bool, al
 	return resolved
 }
 
-func (p *Proxy) resolveSingleSubagentUsage(subID string, port int, token string, fallbackModel string) *cockpit.ConversationSessionUsage {
+func (p *Proxy) resolveSingleSubagentUsageCtx(ctx context.Context, subID string, port int, token string, fallbackModel string, allowLiveRPC bool) (*cockpit.ConversationSessionUsage, bool) {
 	var localUsage *cockpit.ConversationSessionUsage
 	if resolveSubagentSessionUsage != nil {
 		localUsage = resolveSubagentSessionUsage(subID, fallbackModel)
 	}
+	running := isSubagentMarkedRunning(subID)
 	// Completed subagent already persisted in local SQLite -> 0 upstream RPCs needed.
-	if localUsage != nil && localUsage.Steps > 0 && !isSubagentMarkedRunning(subID) {
-		return localUsage
+	if localUsage != nil && localUsage.Steps > 0 && !running {
+		return localUsage, false
 	}
-	liveUsage := p.fetchSubagentLiveUsage(subID, port, token, fallbackModel)
+	ttl := subagentIdleCacheTTL
+	if running {
+		ttl = subagentActiveCacheTTL
+	}
+	var cachedLive *cockpit.ConversationSessionUsage
+	needsRefresh := port > 0
+	subagentLiveUsageMu.Lock()
+	if ent, ok := subagentLiveUsageCache[subID]; ok {
+		cachedLive = ent.usage
+		if time.Since(ent.at) < ttl {
+			needsRefresh = false
+		}
+	}
+	subagentLiveUsageMu.Unlock()
+
+	liveUsage := cachedLive
+	if needsRefresh && allowLiveRPC {
+		liveUsage = p.fetchSubagentLiveUsageCtx(ctx, subID, port, token, fallbackModel)
+		needsRefresh = false
+	}
+
 	if liveUsage == nil {
-		return localUsage
+		return localUsage, needsRefresh
 	}
 	if localUsage == nil {
-		return liveUsage
+		return liveUsage, needsRefresh
 	}
 	liveTotal := liveUsage.InputTokens + liveUsage.OutputTokens + liveUsage.CacheReadTokens
 	localTotal := localUsage.InputTokens + localUsage.OutputTokens + localUsage.CacheReadTokens
 	if liveUsage.Steps > localUsage.Steps || liveTotal > localTotal {
-		return liveUsage
+		return liveUsage, needsRefresh
 	}
-	return localUsage
+	return localUsage, needsRefresh
+}
+
+func computeSubagentOverlayKeySig(port int, base *ContextMeterItem, descendants []string) uint64 {
+	h := newFNV64()
+	h.num(port)
+	h.i64(base.UsedTokens)
+	h.i64(base.MaxTokens)
+	h.num(base.SessionSteps)
+	h.i64(base.SessionInputTokens)
+	h.i64(base.SessionOutputTokens)
+	h.i64(base.SessionCacheReadTokens)
+	h.i64(base.SessionThinkingTokens)
+	h.i64(base.SessionTotalTokens)
+	h.str(base.ModelName)
+	h.str(base.LastActivityAt)
+	h.num(len(descendants))
+	for _, id := range descendants {
+		h.str(id)
+	}
+	return uint64(h)
+}
+
+func (p *Proxy) refreshSubagentUsagesParallel(
+	ctx context.Context,
+	subIDs []string,
+	port int,
+	token string,
+	fallbackModel string,
+) {
+	if len(subIDs) == 0 || port <= 0 {
+		return
+	}
+	workers := subagentUsageRefreshWorkers
+	if workers > len(subIDs) {
+		workers = len(subIDs)
+	}
+	workCh := make(chan string, len(subIDs))
+	for _, id := range subIDs {
+		workCh <- id
+	}
+	close(workCh)
+
+	var wg sync.WaitGroup
+	for i := 0; i < workers; i++ {
+		wg.Add(1)
+		safeGo("subagent.usageRefreshWorker", func() {
+			defer wg.Done()
+			for subID := range workCh {
+				if ctx.Err() != nil {
+					return
+				}
+				_ = p.fetchSubagentLiveUsageCtx(ctx, subID, port, token, fallbackModel)
+			}
+		})
+	}
+	wg.Wait()
+}
+
+func (p *Proxy) scheduleAsyncSubagentOverlayRefresh(
+	cascadeID string,
+	staleSubIDs []string,
+	port int,
+	token string,
+	fallbackModel string,
+) {
+	if p == nil || cascadeID == "" || len(staleSubIDs) == 0 || port <= 0 {
+		return
+	}
+	subagentOverlayMu.Lock()
+	if subagentOverlayInFlight[cascadeID] {
+		subagentOverlayMu.Unlock()
+		return
+	}
+	subagentOverlayInFlight[cascadeID] = true
+	subagentOverlayMu.Unlock()
+
+	idsCopy := append([]string(nil), staleSubIDs...)
+	safeGo("subagent.asyncOverlayRefresh", func() {
+		defer func() {
+			subagentOverlayMu.Lock()
+			delete(subagentOverlayInFlight, cascadeID)
+			delete(subagentOverlayCache, cascadeID)
+			subagentOverlayMu.Unlock()
+			p.notifyStreamTouch(cascadeID)
+		}()
+		ctx, cancel := context.WithTimeout(context.Background(), subagentUsageRefreshBudget)
+		defer cancel()
+		p.refreshSubagentUsagesParallel(ctx, idsCopy, port, token, fallbackModel)
+	})
 }
 
 func (p *Proxy) overlaySubagentSessionUsage(cascadeID string, port int, token string, base *ContextMeterItem) *ContextMeterItem {
@@ -553,14 +723,67 @@ func (p *Proxy) overlaySubagentSessionUsage(cascadeID string, port int, token st
 		return base
 	}
 
+	anyRunning := false
+	for _, subID := range descendants {
+		if isSubagentMarkedRunning(subID) {
+			anyRunning = true
+			break
+		}
+	}
+	overlayTTL := subagentIdleCacheTTL
+	if anyRunning {
+		overlayTTL = subagentActiveCacheTTL
+	}
+	keySig := computeSubagentOverlayKeySig(port, base, descendants)
+
+	now := time.Now()
+	var hasPrevOverlay bool
+	subagentOverlayMu.RLock()
+	if ent, ok := subagentOverlayCache[cascadeID]; ok {
+		hasPrevOverlay = true
+		if ent.keySig == keySig && now.Sub(ent.cachedAt) < overlayTTL {
+			cp := ent.item
+			subagentOverlayMu.RUnlock()
+			return &cp
+		}
+	}
+	subagentOverlayMu.RUnlock()
+
 	fallbackModel := strings.TrimSpace(base.ModelName)
 	var subSteps int
 	var subInp, subOut, subCache, subThink int64
 	var subCost float64
 	activeCount := len(descendants)
 
-	for _, subID := range descendants {
-		u := p.resolveSingleSubagentUsage(subID, port, token, fallbackModel)
+	// Pass 1: zero-blocking local SQLite + warm subagentLiveUsageCache lookup.
+	usages := make([]*cockpit.ConversationSessionUsage, len(descendants))
+	var staleRPCIDs []string
+	for i, subID := range descendants {
+		u, needsRPC := p.resolveSingleSubagentUsageCtx(context.Background(), subID, port, token, fallbackModel, false)
+		usages[i] = u
+		if needsRPC {
+			staleRPCIDs = append(staleRPCIDs, subID)
+		}
+	}
+
+	if len(staleRPCIDs) > 0 && port > 0 {
+		if hasPrevOverlay {
+			// Hot path: never block the stream loop on live subagent RPCs when we already have
+			// warm cached data; refresh stale subagents asynchronously with singleflight + concurrency 4.
+			p.scheduleAsyncSubagentOverlayRefresh(cascadeID, staleRPCIDs, port, token, fallbackModel)
+		} else {
+			// Cold path: bounded parallel fetch (concurrency 4, 500ms budget) so first paint is fast and bounded.
+			ctx, cancel := context.WithTimeout(context.Background(), subagentUsageRefreshBudget)
+			p.refreshSubagentUsagesParallel(ctx, staleRPCIDs, port, token, fallbackModel)
+			cancel()
+			for i, subID := range descendants {
+				u, _ := p.resolveSingleSubagentUsageCtx(context.Background(), subID, port, token, fallbackModel, false)
+				usages[i] = u
+			}
+		}
+	}
+
+	for _, u := range usages {
 		if u == nil {
 			continue
 		}
@@ -621,6 +844,36 @@ func (p *Proxy) overlaySubagentSessionUsage(cascadeID string, port int, token st
 	} else {
 		cp.SessionCacheHitRate = nil
 	}
+
+	subagentOverlayMu.Lock()
+	if len(subagentOverlayCache) >= maxSubagentOverlayCacheEntries {
+		for k, v := range subagentOverlayCache {
+			ttl := subagentIdleCacheTTL
+			if v.hasRunning {
+				ttl = subagentActiveCacheTTL
+			}
+			if now.Sub(v.cachedAt) >= ttl {
+				delete(subagentOverlayCache, k)
+			}
+		}
+		if len(subagentOverlayCache) >= maxSubagentOverlayCacheEntries {
+			evicted := 0
+			for k := range subagentOverlayCache {
+				delete(subagentOverlayCache, k)
+				evicted++
+				if evicted >= maxSubagentOverlayCacheEntries/2 {
+					break
+				}
+			}
+		}
+	}
+	subagentOverlayCache[cascadeID] = subagentOverlayCacheEntry{
+		keySig:     keySig,
+		item:       cp,
+		cachedAt:   now,
+		hasRunning: anyRunning,
+	}
+	subagentOverlayMu.Unlock()
 
 	return &cp
 }

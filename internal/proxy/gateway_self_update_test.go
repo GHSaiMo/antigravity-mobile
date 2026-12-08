@@ -275,6 +275,19 @@ func TestGatewaySelfUpdate_ApplyReusesFreshCheckedTag(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Fatalf("timed out waiting for selfUpdateRunFn")
 	}
+
+	// Wait for the background selfUpdate.run goroutine (including SaveCachedLatestTag) to settle
+	// so t.TempDir() cleanup never races with ~/.multigravity writes.
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p.selfUpdate.mu.Lock()
+		st := p.selfUpdate.state
+		p.selfUpdate.mu.Unlock()
+		if st == "completed" || st == "failed" || st == "restarting" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func TestGatewaySelfUpdate_StaleActiveJobAutoRecovers(t *testing.T) {

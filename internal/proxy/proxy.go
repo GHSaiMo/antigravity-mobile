@@ -232,6 +232,7 @@ type Proxy struct {
 	agentStateHub reactiveAgentStateHub
 	summariesHub  reactiveSummariesHub
 	streamResume  streamResumeStore
+	streamHub     cascadeStreamHub
 
 	activeStreamMu        sync.RWMutex
 	activeStreamCascadeID string
@@ -1110,6 +1111,7 @@ func (p *Proxy) Shutdown() {
 	p.stopManagedQueueWatcher()
 	p.stopUpstreamLaunchProbes()
 	p.cancelPendingPermissionRestore()
+	p.streamHub.StopAll()
 	p.agentStateHub.StopAll()
 	p.summariesHub.StopAll()
 	p.cancelAllCloneJobs()
@@ -1366,6 +1368,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	// Gateway meta APIs
 	if r.URL.Path == "/gateway/status" {
 		p.handleStatus(w, r)
+		return
+	}
+	if r.URL.Path == "/gateway/bootstrap" {
+		p.handleBootstrap(w, r)
 		return
 	}
 	if r.URL.Path == "/gateway/diagnostics/logs" {
@@ -1906,8 +1912,20 @@ func (p *Proxy) GatewayIdentity() (string, string) {
 	return p.gatewayID, p.gatewayName
 }
 
-func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
-	cur := p.insp.Current()
+// GatewayBootstrapResponse aggregates the cold-boot handshake payloads
+// (/gateway/status, /gateway/models, /gateway/file-limits) into a single RTT.
+type GatewayBootstrapResponse struct {
+	OK         bool              `json:"ok"`
+	Status     GatewayStatus     `json:"status"`
+	Models     ModelsResponse    `json:"models"`
+	FileLimits FileTransferPrefs `json:"fileLimits"`
+}
+
+func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
+	var cur *inspector.InstanceInfo
+	if p.insp != nil {
+		cur = p.insp.Current()
+	}
 	status := "disconnected"
 	upstreamReason := ""
 	canLaunchUpstream := false
@@ -1935,7 +1953,11 @@ func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 	wantSummary := r != nil && (r.URL.Query().Get("summary") == "1" || strings.EqualFold(r.URL.Query().Get("summary"), "true"))
 	var summary *GatewaySummary
 	if status == "connected" {
-		summary = p.computeGatewaySummary(r.Context(), wantSummary)
+		reqCtx := context.Background()
+		if r != nil {
+			reqCtx = r.Context()
+		}
+		summary = p.computeGatewaySummary(reqCtx, wantSummary)
 	}
 
 	cloudBackend := ""
@@ -1943,7 +1965,7 @@ func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 		cloudBackend = p.CloudBackend()
 	}
 
-	data, err := json.Marshal(GatewayStatus{
+	return GatewayStatus{
 		Status:                status,
 		OS:                    runtime.GOOS,
 		Platform:              runtime.GOOS,
@@ -1962,12 +1984,61 @@ func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
 		Compat:                p.currentCompatibility(cur),
 		CloudConversations:    cloudBackend != "",
 		CloudBackend:          cloudBackend,
+	}
+}
+
+func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
+	data, err := json.Marshal(p.buildStatusPayload(r))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
+	w.WriteHeader(http.StatusOK)
+	w.Write(data)
+}
+
+// handleBootstrap serves GET /gateway/bootstrap, concurrently collecting the proxy-owned
+// cold-boot handshake payloads (status, models, fileLimits) in-process in a single RTT.
+func (p *Proxy) handleBootstrap(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	forceRefresh := r.URL.Query().Get("refresh") == "1"
+	modelsCtx, cancelModels := context.WithTimeout(r.Context(), 4*time.Second)
+	defer cancelModels()
+
+	var (
+		statusResp GatewayStatus
+		modelsResp ModelsResponse
+		wg         sync.WaitGroup
+	)
+	wg.Add(2)
+	safeGo("bootstrap.status", func() {
+		defer wg.Done()
+		statusResp = p.buildStatusPayload(r)
+	})
+	safeGo("bootstrap.models", func() {
+		defer wg.Done()
+		modelsResp = p.buildModelsPayload(modelsCtx, forceRefresh)
+	})
+	limitsResp := GetActiveFileTransferPrefs()
+	wg.Wait()
+
+	data, err := json.Marshal(GatewayBootstrapResponse{
+		OK:         true,
+		Status:     statusResp,
+		Models:     modelsResp,
+		FileLimits: limitsResp,
 	})
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
 	}
 	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Content-Length", strconv.Itoa(len(data)))
 	w.WriteHeader(http.StatusOK)
 	w.Write(data)

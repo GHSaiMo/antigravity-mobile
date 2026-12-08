@@ -111,15 +111,75 @@ func itoaFast(n int) string {
 	return string(buf[i:])
 }
 
+type prewarmClassifyCacheEntry struct {
+	rawHash  uint64
+	cand     prewarmCandidate
+	eligible bool
+	cachedAt time.Time
+}
+
+const (
+	prewarmClassifyCacheTTL = 15 * time.Second
+	maxPrewarmClassifyCache = 4096
+)
+
+var (
+	prewarmClassifyMu    sync.RWMutex
+	prewarmClassifyCache = make(map[string]prewarmClassifyCacheEntry)
+)
+
+func classifyPrewarmCandidateCached(id string, raw json.RawMessage, now time.Time) (prewarmCandidate, bool) {
+	if strings.TrimSpace(id) == "" || IsDeletedCascade(id) {
+		return prewarmCandidate{}, false
+	}
+	rawHash := hashRawSummaryBytes(raw)
+	prewarmClassifyMu.RLock()
+	if ent, ok := prewarmClassifyCache[id]; ok && ent.rawHash == rawHash && now.Sub(ent.cachedAt) < prewarmClassifyCacheTTL {
+		prewarmClassifyMu.RUnlock()
+		return ent.cand, ent.eligible
+	}
+	prewarmClassifyMu.RUnlock()
+
+	cand, eligible := classifyPrewarmCandidate(id, raw)
+	prewarmClassifyMu.Lock()
+	if len(prewarmClassifyCache) >= maxPrewarmClassifyCache {
+		evicted := 0
+		for k, v := range prewarmClassifyCache {
+			if now.Sub(v.cachedAt) >= prewarmClassifyCacheTTL {
+				delete(prewarmClassifyCache, k)
+				evicted++
+			}
+		}
+		if len(prewarmClassifyCache) >= maxPrewarmClassifyCache {
+			for k := range prewarmClassifyCache {
+				delete(prewarmClassifyCache, k)
+				evicted++
+				if evicted >= maxPrewarmClassifyCache/2 {
+					break
+				}
+			}
+		}
+	}
+	prewarmClassifyCache[id] = prewarmClassifyCacheEntry{
+		rawHash:  rawHash,
+		cand:     cand,
+		eligible: eligible,
+		cachedAt: now,
+	}
+	prewarmClassifyMu.Unlock()
+	return cand, eligible
+}
+
 // selectTopPrewarmCandidates picks up to limit active non-archived cascades ranked by
 // urgency (running > needs attention > recently active) and recency (lastModifiedTime desc).
 func selectTopPrewarmCandidates(perID map[string]json.RawMessage, limit int) []prewarmCandidate {
 	if len(perID) == 0 || limit <= 0 {
 		return nil
 	}
+	now := time.Now()
 	cands := make([]prewarmCandidate, 0, len(perID))
 	for id, raw := range perID {
-		if c, ok := classifyPrewarmCandidate(id, raw); ok {
+		if c, ok := classifyPrewarmCandidateCached(id, raw, now); ok {
 			cands = append(cands, c)
 		}
 	}

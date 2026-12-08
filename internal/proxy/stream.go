@@ -2,7 +2,6 @@ package proxy
 
 import (
 	"compress/flate"
-	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -12,7 +11,6 @@ import (
 	"sort"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"github.com/gorilla/websocket"
@@ -28,6 +26,9 @@ const (
 
 // streamRunningKeepaliveInterval bounds silent periods while RUNNING so proxies/tunnels stay alive across >5 min thinking.
 var streamRunningKeepaliveInterval = 25 * time.Second
+
+// streamPingInterval controls WebSocket control ping cadence in the decoupled per-connection writer loop.
+var streamPingInterval = 20 * time.Second
 
 // StreamUpdatePayload represents a real-time event pushed over WebSocket.
 type StreamUpdatePayload struct {
@@ -261,6 +262,154 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 	return fmt.Sprintf("%s:%t:%d:%d:%t:%d:%s:%s:%d:%s:%t:%t:%t:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%x:%x", p.Status, p.HasError, p.TotalSteps, p.StepsOffset, p.HasMoreSteps, p.TotalTools, last.Type, last.Status, lastLen, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey, contentHash, stepsHash)
 }
 
+// hashStepLight computes a fast, allocation-free per-step FNV-64 light digest
+// (index + type + status + interaction presence + output/content lengths) so
+// hashStepsLightSummary can reuse cached closed-step digests in O(1) per closed step.
+func hashStepLight(idx int, s *TrajectoryStep) uint64 {
+	h := newFNV64()
+	h.num(idx)
+	h.str(s.Type)
+	h.str(s.Status)
+	h.num(len(s.Content))
+	h.flag(s.RequestedInteraction != nil)
+	if s.PlannerResponse != nil {
+		h.num(len(s.PlannerResponse.Response))
+		h.num(len(s.PlannerResponse.Thinking))
+		h.num(len(s.PlannerResponse.RawThinking))
+	}
+	if s.RunCommand != nil {
+		h.num(len(s.RunCommand.CommandLine))
+		h.num(len(s.RunCommand.StdoutBuffer))
+		h.num(len(s.RunCommand.StderrBuffer))
+		h.flag(s.RunCommand.UserRejected)
+		if s.RunCommand.ExitCode != nil {
+			h.u8(1)
+			h.num(*s.RunCommand.ExitCode)
+		}
+		if s.RunCommand.CombinedOutput != nil {
+			h.num(len(s.RunCommand.CombinedOutput.Full))
+			h.num(len(s.RunCommand.CombinedOutput.Truncated))
+		}
+		if s.RunCommand.StdoutOutput != nil {
+			h.num(len(s.RunCommand.StdoutOutput.Full))
+			h.num(len(s.RunCommand.StdoutOutput.Truncated))
+		}
+		if s.RunCommand.StderrOutput != nil {
+			h.num(len(s.RunCommand.StderrOutput.Full))
+			h.num(len(s.RunCommand.StderrOutput.Truncated))
+		}
+	}
+	if s.ToolCall != nil {
+		h.num(len(s.ToolCall.Name))
+		h.num(len(s.ToolCall.ToolSummary))
+		h.num(len(s.ToolCall.ArgumentsJson))
+	}
+	if s.Metadata.ToolCall != nil {
+		h.num(len(s.Metadata.ToolCall.Name))
+		h.num(len(s.Metadata.ToolCall.ArgumentsJson))
+	}
+	if s.Generic != nil && s.Generic.Result != nil && s.Generic.Result.StepRenderInfo != nil {
+		ri := s.Generic.Result.StepRenderInfo
+		h.num(len(ri.Title))
+		h.num(len(ri.Markdown))
+		h.num(len(ri.TitleParts))
+		h.num(len(ri.ContentBlocks))
+		for j := range ri.ContentBlocks {
+			cb := &ri.ContentBlocks[j]
+			if cb.Terminal != nil {
+				h.num(len(cb.Terminal.Output))
+				h.num(len(cb.Terminal.Command))
+			}
+			h.num(len(cb.Markdown))
+		}
+	}
+	if s.TaskDetails != nil {
+		h.num(len(s.TaskDetails.ID))
+		h.num(len(s.TaskDetails.Description))
+	}
+	if s.ErrorMessage != nil {
+		h.num(len(s.ErrorMessage.Error.ShortError))
+		h.num(len(s.ErrorMessage.Error.UserErrorMessage))
+	}
+	if s.InvokeSubagent != nil {
+		h.num(len(s.InvokeSubagent.Subagents))
+		h.num(len(s.InvokeSubagent.Results))
+	}
+	return uint64(h)
+}
+
+func combineStepLightHashes(hashes []uint64) uint64 {
+	h := newFNV64()
+	h.num(len(hashes))
+	for _, v := range hashes {
+		h.i64(int64(v))
+	}
+	return uint64(h)
+}
+
+func computeStepHashesIncremental(steps []TrajectoryStep, prevHashes []uint64, reusePrefix int) []uint64 {
+	n := len(steps)
+	if n == 0 {
+		return nil
+	}
+	if reusePrefix > n {
+		reusePrefix = n
+	}
+	if reusePrefix > len(prevHashes) {
+		reusePrefix = len(prevHashes)
+	}
+	if reusePrefix < 0 {
+		reusePrefix = 0
+	}
+	out := make([]uint64, n)
+	if reusePrefix > 0 {
+		copy(out[:reusePrefix], prevHashes[:reusePrefix])
+	}
+	for i := reusePrefix; i < n; i++ {
+		out[i] = hashStep(&steps[i])
+	}
+	return out[:n:n]
+}
+
+func computeStepLightHashesIncremental(steps []TrajectoryStep, prevHashes []uint64, reusePrefix int) []uint64 {
+	n := len(steps)
+	if n == 0 {
+		return nil
+	}
+	if reusePrefix > n {
+		reusePrefix = n
+	}
+	if reusePrefix > len(prevHashes) {
+		reusePrefix = len(prevHashes)
+	}
+	if reusePrefix < 0 {
+		reusePrefix = 0
+	}
+	out := make([]uint64, n)
+	if reusePrefix > 0 {
+		copy(out[:reusePrefix], prevHashes[:reusePrefix])
+	}
+	for i := reusePrefix; i < n; i++ {
+		out[i] = hashStepLight(i, &steps[i])
+	}
+	return out[:n:n]
+}
+
+// cachedStepHashesForTrajectory returns the cached per-step FNV-64 hashes for rawResp if present in trajCache.
+func cachedStepHashesForTrajectory(raw *upstreamTrajectoryResp) []uint64 {
+	if raw == nil || raw.Trajectory.CascadeID == "" || len(raw.Trajectory.Steps) == 0 {
+		return nil
+	}
+	defaultTrajCache.trajCacheMu.RLock()
+	cached, ok := defaultTrajCache.trajCache[raw.Trajectory.CascadeID]
+	var hashes []uint64
+	if ok && cached != nil && cached.data == raw && len(cached.stepHashes) == len(raw.Trajectory.Steps) {
+		hashes = cached.stepHashes
+	}
+	defaultTrajCache.trajCacheMu.RUnlock()
+	return hashes
+}
+
 // hashStepsLightSummary computes a fast, allocation-free FNV-64 fingerprint across ALL steps
 // (index + type + status + interaction presence + output/content lengths) so mutations in
 // earlier steps[0..n-2] (parallel tools, background tasks, subagent calls) are always detected.
@@ -268,75 +417,7 @@ func hashStepsLightSummary(steps []TrajectoryStep) uint64 {
 	h := newFNV64()
 	h.num(len(steps))
 	for i := range steps {
-		s := &steps[i]
-		h.num(i)
-		h.str(s.Type)
-		h.str(s.Status)
-		h.num(len(s.Content))
-		h.flag(s.RequestedInteraction != nil)
-		if s.PlannerResponse != nil {
-			h.num(len(s.PlannerResponse.Response))
-			h.num(len(s.PlannerResponse.Thinking))
-			h.num(len(s.PlannerResponse.RawThinking))
-		}
-		if s.RunCommand != nil {
-			h.num(len(s.RunCommand.CommandLine))
-			h.num(len(s.RunCommand.StdoutBuffer))
-			h.num(len(s.RunCommand.StderrBuffer))
-			h.flag(s.RunCommand.UserRejected)
-			if s.RunCommand.ExitCode != nil {
-				h.u8(1)
-				h.num(*s.RunCommand.ExitCode)
-			}
-			if s.RunCommand.CombinedOutput != nil {
-				h.num(len(s.RunCommand.CombinedOutput.Full))
-				h.num(len(s.RunCommand.CombinedOutput.Truncated))
-			}
-			if s.RunCommand.StdoutOutput != nil {
-				h.num(len(s.RunCommand.StdoutOutput.Full))
-				h.num(len(s.RunCommand.StdoutOutput.Truncated))
-			}
-			if s.RunCommand.StderrOutput != nil {
-				h.num(len(s.RunCommand.StderrOutput.Full))
-				h.num(len(s.RunCommand.StderrOutput.Truncated))
-			}
-		}
-		if s.ToolCall != nil {
-			h.num(len(s.ToolCall.Name))
-			h.num(len(s.ToolCall.ToolSummary))
-			h.num(len(s.ToolCall.ArgumentsJson))
-		}
-		if s.Metadata.ToolCall != nil {
-			h.num(len(s.Metadata.ToolCall.Name))
-			h.num(len(s.Metadata.ToolCall.ArgumentsJson))
-		}
-		if s.Generic != nil && s.Generic.Result != nil && s.Generic.Result.StepRenderInfo != nil {
-			ri := s.Generic.Result.StepRenderInfo
-			h.num(len(ri.Title))
-			h.num(len(ri.Markdown))
-			h.num(len(ri.TitleParts))
-			h.num(len(ri.ContentBlocks))
-			for j := range ri.ContentBlocks {
-				cb := &ri.ContentBlocks[j]
-				if cb.Terminal != nil {
-					h.num(len(cb.Terminal.Output))
-					h.num(len(cb.Terminal.Command))
-				}
-				h.num(len(cb.Markdown))
-			}
-		}
-		if s.TaskDetails != nil {
-			h.num(len(s.TaskDetails.ID))
-			h.num(len(s.TaskDetails.Description))
-		}
-		if s.ErrorMessage != nil {
-			h.num(len(s.ErrorMessage.Error.ShortError))
-			h.num(len(s.ErrorMessage.Error.UserErrorMessage))
-		}
-		if s.InvokeSubagent != nil {
-			h.num(len(s.InvokeSubagent.Subagents))
-			h.num(len(s.InvokeSubagent.Results))
-		}
+		h.i64(int64(hashStepLight(i, &steps[i])))
 	}
 	return uint64(h)
 }
@@ -370,7 +451,17 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 		return fmt.Sprintf("%s:%d:%s:%d:%s:%d", raw.Status, n, title, pamCount, lastPamID, lastPamLen)
 	}
 
-	allStepsHash := hashStepsLightSummary(steps)
+	var allStepsHash uint64
+	if cid := raw.Trajectory.CascadeID; cid != "" {
+		defaultTrajCache.trajCacheMu.RLock()
+		if cached, ok := defaultTrajCache.trajCache[cid]; ok && cached != nil && cached.data == raw && len(cached.stepLightHashes) == n {
+			allStepsHash = combineStepLightHashes(cached.stepLightHashes)
+		}
+		defaultTrajCache.trajCacheMu.RUnlock()
+	}
+	if allStepsHash == 0 {
+		allStepsHash = hashStepsLightSummary(steps)
+	}
 	last := steps[n-1]
 	hasPI := (last.RequestedInteraction != nil)
 
@@ -388,6 +479,9 @@ func rawTrajectorySignature(raw *upstreamTrajectoryResp) string {
 }
 
 // HandleCascadeStream serves a WebSocket connection for continuous real-time trajectory updates.
+// Clients watching the same (cascadeID, uiLang, langHint) share a single producer via p.streamHub,
+// while each connection runs a dedicated non-blocking writer/ping loop so slow upstream RPCs
+// never starve WebSocket control pings or keepalive frames.
 func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	cascadeID := r.URL.Query().Get("cascadeId")
 	if cascadeID == "" {
@@ -401,7 +495,14 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	isMessagesOnly := format == "messages" || clientType == "ios" ||
 		((strings.Contains(ua, "CFNetwork") || strings.Contains(ua, "Darwin") || strings.Contains(ua, "Antigravity")) && !strings.Contains(ua, "Mozilla"))
 
-	wantDelta := r.URL.Query().Get("delta") == "1"
+	deltaVersion := 0
+	switch r.URL.Query().Get("delta") {
+	case "2":
+		deltaVersion = 2
+	case "1":
+		deltaVersion = 1
+	}
+	wantDelta := deltaVersion > 0
 	wantFullSteps := r.URL.Query().Get("full") == "1"
 	stepWindow := 0
 	if !wantFullSteps {
@@ -426,7 +527,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	omitMessages := !isMessagesOnly && r.URL.Query().Get("messages") == "0"
 	streamUILang := resolveRequestUILang(r)
 	streamLangHint := extractRequestLangHint(r)
-	var deltaState streamDeltaState
+	deltaState := streamDeltaState{deltaVersion: deltaVersion}
 
 	streamDeviceID := p.resolveDeviceID(r)
 	sanitizeWebSocketHeaders(r)
@@ -444,11 +545,8 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer p.trackDeviceStream(streamDeviceID, cascadeID)()
 
-	releaseReactive := p.agentStateHub.Acquire(p, cascadeID)
-	defer releaseReactive()
-
 	if verboseRPC {
-		slog.Info("[Stream] WS client connected", "cascadeId", cascadeID, "remote", r.RemoteAddr, "client", clientType, "format", format)
+		slog.Info("[Stream] WS client connected", "cascadeId", cascadeID, "remote", r.RemoteAddr, "client", clientType, "format", format, "delta", deltaVersion)
 		defer slog.Info("[Stream] WS client disconnected", "cascadeId", cascadeID, "remote", r.RemoteAddr)
 	}
 
@@ -463,19 +561,6 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	streamTitle := p.lookupCascadeTitle(cascadeID, curPort, curToken)
 	if streamTitle == "" {
 		streamTitle = i18n.T14For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション", "Mevcut Oturum", "Phiên hiện tại", "현재 세션", "Sessão atual", "Текущая сессия", "Sesión actual", "Aktuelle Sitzung", "Session actuelle", "Sesi saat ini", "เซสชันปัจจุบัน")
-	}
-	p.SetActiveStream(cascadeID, streamTitle)
-	defer p.ClearActiveStream(cascadeID)
-
-	touchCh, cleanupTouch := p.registerStreamTouchListener(cascadeID)
-	defer cleanupTouch()
-
-	var writeMu sync.Mutex
-	writeJSON := func(v interface{}) error {
-		writeMu.Lock()
-		defer writeMu.Unlock()
-		clientConn.SetWriteDeadline(time.Now().Add(15 * time.Second))
-		return clientConn.WriteJSON(v)
 	}
 
 	closeCh := make(chan struct{})
@@ -498,21 +583,13 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		}
 	})
 
-	// P7: do the first fetch synchronously before entering the select loop to
-	// eliminate the 50ms latency on initial stream push.
-	ticker := time.NewTicker(250 * time.Millisecond)
-	defer ticker.Stop()
-
-	pingTicker := time.NewTicker(20 * time.Second)
-	defer pingTicker.Stop()
-
 	lastFingerprint := ""
-	lastRawSig := ""
 	firstPush := true
 	firstFetchErrCount := 0
 	lastFirstFetchErrMsg := ""
 	lastFirstFetchEmitAt := time.Time{}
 	lastJSONWriteAt := time.Now()
+	lastStatus := ""
 	var connStreamRev uint64
 	resumedFromRev := false
 	stepsBaseOffset := 0
@@ -523,6 +600,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			// Only resume when pagination mode is compatible with the saved window offset.
 			if wantPagedSteps || !hasOff || savedOff == 0 {
 				deltaState = savedDelta
+				deltaState.deltaVersion = deltaVersion
 				lastFingerprint = savedFP
 				connStreamRev = sinceRev
 				resumedFromRev = true
@@ -533,40 +611,26 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	cachedStreamTitle := streamTitle
-	lastTitleLookupTime := time.Time{}
-	var lastDetails TrajectoryDetails
-	var lastSummarySig uint64
-	haveSummarySig := false
-	var lastFetchAt time.Time
-	forceFreshNext := false
-	const streamTouchCoalesceWindow = 65 * time.Millisecond
 
-	var lastWriteMu sync.Mutex
+	// Single-writer helpers (exclusively called from this goroutine).
 	emitJSON := func(v interface{}) error {
-		lastWriteMu.Lock()
 		lastJSONWriteAt = time.Now()
-		lastWriteMu.Unlock()
-		return writeJSON(v)
+		clientConn.SetWriteDeadline(time.Now().Add(15 * time.Second))
+		return clientConn.WriteJSON(v)
 	}
-	getLastJSONWriteAt := func() time.Time {
-		lastWriteMu.Lock()
-		defer lastWriteMu.Unlock()
-		return lastJSONWriteAt
-	}
-	emitProgress := func(stage string, percent int, detail string, loadedSteps, expectedSteps int, bytesLoaded int64) {
+	emitProgress := func(stage string, percent int, detail string, loadedSteps, expectedSteps int, bytesLoaded int64) bool {
 		if !wantProgress || !firstPush || resumedFromRev {
-			return
+			return true
 		}
 		if percent < 0 {
 			percent = 0
 		} else if percent > 99 {
 			percent = 99
 		}
-		_ = emitJSON(StreamUpdatePayload{
+		return emitJSON(StreamUpdatePayload{
 			Type:            "progress",
 			CascadeID:       cascadeID,
-			Title:           cachedStreamTitle,
+			Title:           streamTitle,
 			Status:          "CASCADE_RUN_STATUS_IDLE",
 			ProgressStage:   stage,
 			ProgressPercent: percent,
@@ -574,105 +638,61 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			LoadedSteps:     loadedSteps,
 			ExpectedSteps:   expectedSteps,
 			BytesLoaded:     bytesLoaded,
-		})
+		}) == nil
 	}
+
+	var progCh <-chan TrajectoryFetchProgress
+	var unsubProg func()
+	stopProgress := func() {
+		if unsubProg != nil {
+			unsubProg()
+			unsubProg = nil
+		}
+		progCh = nil
+	}
+	defer stopProgress()
+
 	if wantProgress && !resumedFromRev {
-		emitProgress("connecting", 12, "", 0, 0, 0)
+		if !emitProgress("connecting", 12, "", 0, 0, 0) {
+			return
+		}
+		progCh, unsubProg = defaultTrajectoryProgressHub.subscribe(cascadeID)
 	}
 
-	// fetchAndSend does one poll + send cycle. Returns false if the connection should close.
-	fetchAndSend := func() bool {
-		lastFetchAt = time.Now()
-		p.mu.RLock()
-		port := p.activePort
-		token := p.activeToken
-		p.mu.RUnlock()
+	// Join the shared per-(cascadeID, uiLang, langHint) broadcast producer.
+	sub, unsubHub := p.streamHub.Subscribe(p, cascadeStreamHubKey{
+		cascadeID: cascadeID,
+		uiLang:    streamUILang,
+		langHint:  streamLangHint,
+	}, streamTitle)
+	defer unsubHub()
 
-		if port == 0 {
-			ticker.Reset(1000 * time.Millisecond)
+	pingInterval := streamPingInterval
+	if pingInterval <= 0 {
+		pingInterval = 20 * time.Second
+	}
+	pingTicker := time.NewTicker(pingInterval)
+	defer pingTicker.Stop()
+
+	keepaliveCheck := streamRunningKeepaliveInterval / 2
+	if keepaliveCheck < 10*time.Millisecond {
+		keepaliveCheck = 10 * time.Millisecond
+	}
+	if keepaliveCheck > 5*time.Second {
+		keepaliveCheck = 5 * time.Second
+	}
+	keepaliveTicker := time.NewTicker(keepaliveCheck)
+	defer keepaliveTicker.Stop()
+
+	handleSnapshot := func(snap *cascadeStreamSnapshot) bool {
+		if snap == nil {
 			return true
 		}
-
-		recentlyMutated := isCascadeRecentlyMutated(cascadeID)
-		maxAge := 340 * time.Millisecond
-		if forceFreshNext {
-			maxAge = 0
-			forceFreshNext = false
-		} else if firstPush {
-			// Baseline for the idle change detector below, taken before the first full fetch.
-			lastSummarySig, haveSummarySig = p.cascadeSummarySignature(cascadeID, port, token)
-		} else if recentlyMutated {
-			maxAge = 250 * time.Millisecond
-		} else if lastDetails.Status != "" && lastDetails.Status != "CASCADE_RUN_STATUS_RUNNING" && len(lastDetails.QueuedMessages) == 0 {
-			// Idle: the full trajectory is only refetched every 15s, but a run started elsewhere (e.g. on
-			// the desktop) must show up promptly. The shared conversation list (1s TTL, also used by list
-			// clients and the events hub) is a cheap change detector: refetch as soon as this cascade's
-			// entry changes.
-			maxAge = 15 * time.Second
-			if sig, ok := p.cascadeSummarySignature(cascadeID, port, token); ok {
-				if haveSummarySig && sig != lastSummarySig {
-					maxAge = 0
-				}
-				lastSummarySig, haveSummarySig = sig, true
+		if snap.err != nil {
+			safeErr := snap.errMsg
+			if safeErr == "" {
+				safeErr = sanitizeStreamErrorForClient(snap.err)
 			}
-		}
-
-		var stopProgressRelay func()
-		if firstPush && wantProgress && !resumedFromRev {
-			emitProgress("loading_trajectory", 18, "", 0, 0, 0)
-			progCh, unsub := defaultTrajectoryProgressHub.subscribe(cascadeID)
-			doneRelay := make(chan struct{})
-			relayExited := make(chan struct{})
-			var relayOnce sync.Once
-			safeGo("stream.progressRelay", func() {
-				defer close(relayExited)
-				for {
-					select {
-					case pg := <-progCh:
-						emitProgress(pg.Stage, pg.Percent, "", pg.LoadedSteps, pg.ExpectedSteps, pg.BytesLoaded)
-					case <-doneRelay:
-						return
-					case <-closeCh:
-						return
-					}
-				}
-			})
-			stopProgressRelay = func() {
-				relayOnce.Do(func() {
-					close(doneRelay)
-					unsub()
-					<-relayExited
-				})
-			}
-		}
-
-		t1 := time.Now()
-		rawResp, err := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, maxAge)
-		// Fallback on initial stream load: if an unloaded/historical trajectory is not yet in
-		// upstream memory (returns error or 0 steps), invoke LoadTrajectory and retry once so the
-		// stream never stalls in a 1000ms empty-init retry loop.
-		if firstPush && (err != nil || (rawResp != nil && len(rawResp.Trajectory.Steps) == 0)) && port > 0 && !strings.Contains(fmt.Sprint(err), errUpstreamTrajectoryTooLarge.Error()) {
-			emitProgress("loading_trajectory", 32, "disk_restore", 0, 0, 0)
-			if loadErr := p.LoadTrajectory(cascadeID, port, token); loadErr == nil {
-				defaultTrajCache.trajCacheMu.Lock()
-				delete(defaultTrajCache.trajCache, cascadeID)
-				defaultTrajCache.trajCacheMu.Unlock()
-				trajFlights.forget(cascadeID)
-				if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
-					rawResp = retryResp
-					err = nil
-				}
-			}
-		}
-		if stopProgressRelay != nil {
-			stopProgressRelay()
-		}
-		if time.Since(t1) > 100*time.Millisecond {
-			slog.Debug("stream perf: slow fetchUpstream", "cascade_id", cascadeID, "took", time.Since(t1))
-		}
-		desktopModel, desktopModelName := readDesktopSelectedModelCached(time.Second)
-		if err != nil {
-			safeErr := sanitizeStreamErrorForClient(err)
 			firstFetchErrCount++
 			if firstPush {
 				shouldEmit := firstFetchErrCount == 1 ||
@@ -682,7 +702,6 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 					var emitErr error
 					switch {
 					case wantRetryFrames:
-						// Client explicitly opted in to non-destructive "retry" frames (e.g. ?retry=1).
 						emitErr = emitJSON(StreamUpdatePayload{
 							Type:                   "retry",
 							Rev:                    connStreamRev,
@@ -690,12 +709,10 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 							Title:                  streamTitle,
 							Status:                 "CASCADE_RUN_STATUS_IDLE",
 							Error:                  safeErr,
-							DesktopActiveModel:     desktopModel,
-							DesktopActiveModelName: desktopModelName,
+							DesktopActiveModel:     snap.desktopModel,
+							DesktopActiveModelName: snap.desktopModelName,
 						})
 					case resumedFromRev:
-						// Legacy client resuming from sinceRev does not recognize "retry" and would
-						// wipe its delta baseline on an empty "init". Send a non-destructive "noop".
 						emitErr = emitJSON(StreamUpdatePayload{
 							Type:      "noop",
 							Rev:       connStreamRev,
@@ -703,9 +720,6 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 							Status:    "CASCADE_RUN_STATUS_IDLE",
 						})
 					default:
-						// Legacy cold-start client: emit a single "init" error frame on the first
-						// failure so it exits loading state instead of spinning forever, without
-						// spamming every second on permanent failures.
 						if firstFetchErrCount == 1 {
 							emitErr = emitJSON(StreamUpdatePayload{
 								Type:                   "init",
@@ -714,8 +728,8 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 								Title:                  streamTitle,
 								Status:                 "CASCADE_RUN_STATUS_IDLE",
 								Error:                  safeErr,
-								DesktopActiveModel:     desktopModel,
-								DesktopActiveModelName: desktopModelName,
+								DesktopActiveModel:     snap.desktopModel,
+								DesktopActiveModelName: snap.desktopModelName,
 							})
 						}
 					}
@@ -726,177 +740,14 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 					lastFirstFetchEmitAt = time.Now()
 				}
 			}
-			// Progressive backoff on persistent initial fetch errors to avoid hammering upstream.
-			backoff := 1000 * time.Millisecond
-			if firstFetchErrCount >= 6 {
-				backoff = 5000 * time.Millisecond
-			} else if firstFetchErrCount >= 3 {
-				backoff = 2000 * time.Millisecond
-			}
-			ticker.Reset(backoff)
 			return true
 		}
+
 		firstFetchErrCount = 0
 		lastFirstFetchErrMsg = ""
+		details := &snap.details
+		lastStatus = details.Status
 
-		cmSig := p.contextMeterCacheSignature(cascadeID)
-		rawSig := rawTrajectorySignature(rawResp) + "|" + p.subagentLiveSignature(rawResp) + "|" + p.sideQuestionLiveSignature(cascadeID) + "|" + GetSwarmSignature(cascadeID) + "|" + desktopModel + "|" + p.liveStreamAuxSignature(cascadeID) + "|" + p.proceedDismissedSignature(cascadeID, len(rawResp.Trajectory.Steps)) + "|" + p.nextPromptSignature(cascadeID) + "|" + p.liveTextTranslateSignature(cascadeID) + "|" + cmSig
-		if !firstPush && rawSig == lastRawSig && (time.Since(lastTitleLookupTime) < 2*time.Second || cachedStreamTitle != "") {
-			// Fast path: Upstream trajectory has not changed at all.
-			// Keep L7 stream alive across >5 minute silent thinking via lightweight JSON noop every 25s.
-			if lastDetails.Status == "CASCADE_RUN_STATUS_RUNNING" && time.Since(getLastJSONWriteAt()) >= streamRunningKeepaliveInterval {
-				if errKeepalive := emitJSON(StreamUpdatePayload{
-					Type:      "noop",
-					CascadeID: cascadeID,
-					Status:    lastDetails.Status,
-					Rev:       connStreamRev,
-				}); errKeepalive != nil {
-					return false
-				}
-			}
-			// Skip full steps scan, regex image extraction, and payload construction.
-			if lastDetails.Status == "CASCADE_RUN_STATUS_RUNNING" || len(lastDetails.QueuedMessages) > 0 {
-				if p.agentStateHub.IsLive(cascadeID) {
-					ticker.Reset(900 * time.Millisecond)
-				} else {
-					ticker.Reset(350 * time.Millisecond)
-				}
-			} else if recentlyMutated {
-				ticker.Reset(300 * time.Millisecond)
-			} else {
-				ticker.Reset(2000 * time.Millisecond)
-			}
-			return true
-		}
-		lastRawSig = rawSig
-
-		emitProgress("parsing", 80, "", len(rawResp.Trajectory.Steps), rawResp.NumTotalSteps, 0)
-		t2 := time.Now()
-		prevQueuedCount := len(lastDetails.QueuedMessages)
-		details := p.ParseTrajectoryDetailsCached(rawResp)
-		if !details.IsScheduledTask && details.ParentConversation == "" {
-			parentBranchID := ""
-			if details.BranchOrigin != nil {
-				parentBranchID = details.BranchOrigin.ParentCascadeID
-			}
-			if p.resolveCascadeScheduledTask(r.Context(), cascadeID, rawResp, parentBranchID, port, token) {
-				applyScheduledTaskFlag(&details, true)
-			}
-		}
-		if time.Since(t2) > 100*time.Millisecond {
-			slog.Debug("stream perf: slow ParseTrajectoryDetails", "cascade_id", cascadeID, "took", time.Since(t2))
-		}
-		details.Subagents = p.enrichSubagents(details.Subagents)
-		for _, sa := range details.Subagents {
-			if sa.Status == subagentStatusRunning {
-				details.Status = "CASCADE_RUN_STATUS_RUNNING"
-				details.HasRunningSubagents = true
-				break
-			}
-		}
-		if !details.HasRunningSubagents && p.hasRunningSubagentDescendant(cascadeID) {
-			details.Status = "CASCADE_RUN_STATUS_RUNNING"
-			details.HasRunningSubagents = true
-		}
-		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
-		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
-		if details.BranchOrigin == nil {
-			if forkOrigin := p.resolveForkOriginForCascade(cascadeID, port, token); forkOrigin != nil {
-				details.BranchOrigin = forkOrigin
-			}
-		}
-		if details.BranchOrigin != nil && details.BranchOrigin.ParentCascadeID != "" && details.BranchOrigin.ParentTitle == "" {
-			originCopy := *details.BranchOrigin
-			if pt := p.lookupCascadeTitle(originCopy.ParentCascadeID, port, token); pt != "" {
-				originCopy.ParentTitle = pt
-			}
-			details.BranchOrigin = &originCopy
-		}
-		if details.BranchOrigin == nil || !details.BranchOrigin.IsSideQuestion {
-			if firstPush {
-				cards, _ := p.buildSideQuestionCardsForLangFast(cascadeID, details.AllMessages, streamUILang)
-				details.SideQuestions = cards
-				cid, pPort, pTok := cascadeID, port, token
-				safeGo("stream.sideQuestions", func() {
-					p.collectSideQuestionEntries(context.Background(), cid, pPort, pTok)
-					p.notifyStreamTouch(cid)
-				})
-			} else {
-				details.SideQuestions = p.buildSideQuestionCardsForLang(r.Context(), cascadeID, details.AllMessages, port, token, streamUILang)
-			}
-		}
-		if details.Title != "" && !isUntitledPlaceholderTitle(details.Title) {
-			cachedStreamTitle = details.Title
-		} else if cachedStreamTitle != "" && !isUntitledPlaceholderTitle(cachedStreamTitle) {
-			details.Title = cachedStreamTitle
-		} else if firstPush || time.Since(lastTitleLookupTime) >= 2*time.Second {
-			lastTitleLookupTime = time.Now()
-			if t := p.lookupCascadeTitle(cascadeID, port, token); t != "" {
-				details.Title = t
-				cachedStreamTitle = t
-			}
-		}
-		fetchedLivePending := false
-		if firstPush && details.Status != "CASCADE_RUN_STATUS_RUNNING" && len(details.QueuedMessages) == 0 {
-			if qm, ok := p.PeekCachedPendingMessages(cascadeID); ok {
-				details.QueuedMessages = qm
-				fetchedLivePending = true
-			} else {
-				cid, pPort, pTok := cascadeID, port, token
-				safeGo("stream.pendingMessages", func() {
-					if qm := p.GetCachedOrFetchPendingMessages(cid, pPort, pTok); len(qm) > 0 {
-						p.notifyStreamTouch(cid)
-					}
-				})
-			}
-		} else if firstPush || details.Status == "CASCADE_RUN_STATUS_RUNNING" || len(details.QueuedMessages) > 0 || prevQueuedCount > 0 {
-			if qm := p.GetCachedOrFetchPendingMessages(cascadeID, port, token); qm != nil {
-				details.QueuedMessages = qm
-				fetchedLivePending = true
-			}
-		}
-		if details.QueuedMessages == nil {
-			details.QueuedMessages = []QueuedMessageItem{}
-		}
-		details.QueuedMessages = p.MergeWithManagedQueuedMessages(cascadeID, details.QueuedMessages)
-		if len(details.QueuedMessages) > 0 && (fetchedLivePending || len(details.AllMessages) > 0) {
-			details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
-		}
-		p.TryDispatchManagedQueueAsync(cascadeID, &details)
-		emitProgress("syncing_meta", 92, "", len(rawResp.Trajectory.Steps), rawResp.NumTotalSteps, 0)
-		var baseMeta *ContextMeterItem
-		if firstPush {
-			if cachedMeta, ok := p.peekCachedUpstreamGeneratorMetadata(cascadeID); ok {
-				baseMeta = cachedMeta
-			} else {
-				// Defer cold upstream generator metadata + subagent BFS so the first chat frame paints immediately.
-				cid, pPort, pTok := cascadeID, port, token
-				safeGo("stream.generatorMetadata", func() {
-					if m := p.fetchUpstreamGeneratorMetadata(cid, pPort, pTok); m != nil {
-						p.notifyStreamTouch(cid)
-					}
-				})
-			}
-		} else {
-			baseMeta = p.fetchUpstreamGeneratorMetadata(cascadeID, port, token)
-		}
-		if baseMeta != nil || !firstPush {
-			details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
-				withLastActivityAt(
-					baseMeta,
-					extractLastActivityAt(rawResp.Trajectory.Steps),
-				),
-				rawResp.Trajectory.Steps,
-				details.AllMessages,
-				streamUILang,
-			)
-		}
-		if sink := p.NotificationSink(); sink != nil {
-			// Deliver clean untranslated details so LiveActivityDispatcher translates per-device using each device's locale.
-			sink.OnTrajectoryUpdate(&details)
-		}
-		liveTranslations := p.ApplyLiveTextTranslations(cascadeID, &details, streamLangHint, true)
-		lastDetails = details
 		totalMsgs := len(details.AllMessages)
 		streamLimit := 15
 		streamStart := totalMsgs - streamLimit
@@ -906,7 +757,6 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		slicedMessages := details.AllMessages[streamStart:totalMsgs]
 		hasMore := streamStart > 0
 
-		sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, true)
 		payload := StreamUpdatePayload{
 			Type:                    "update",
 			CascadeID:               details.CascadeID,
@@ -924,14 +774,14 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			Messages:                slicedMessages,
 			TurnOutline:             details.TurnOutline,
 			QueuedMessages:          details.QueuedMessages,
-			QueueMode:               p.GetQueueMode(cascadeID),
-			ManagedQueueEnabled:     p.GetManagedQueueEnabled(),
+			QueueMode:               snap.queueMode,
+			ManagedQueueEnabled:     snap.managedQueueEnabled,
 			RunningTasks:            details.RunningTasks,
 			Subagents:               details.Subagents,
 			HasRunningSubagents:     details.HasRunningSubagents,
 			ParentConversation:      details.ParentConversation,
 			SubagentRole:            details.SubagentRole,
-			SubagentModel:           resolveSubagentSessionModel(cascadeID, &details),
+			SubagentModel:           snap.subagentModel,
 			BranchOrigin:            details.BranchOrigin,
 			SideQuestions:           details.SideQuestions,
 			IsFullSnapshot:          !hasMore,
@@ -946,22 +796,23 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			ActiveModel:             details.ActiveModel,
 			ActiveModelName:         details.ActiveModelName,
 			ModelDisplayName:        details.ModelDisplayName,
-			DesktopActiveModel:      desktopModel,
-			DesktopActiveModelName:  desktopModelName,
+			DesktopActiveModel:      snap.desktopModel,
+			DesktopActiveModelName:  snap.desktopModelName,
 			StartedAt:               details.StartedAt,
-			Swarm:                   p.ApplySwarmBriefTranslation(cascadeID, GetSwarmBrief(cascadeID), streamLangHint, true),
-			ContextMeter:            sanitizeContextMeterForClient(details.ContextMeter),
-			SuggestedResponses:      sugResponses,
-			SuggestedResponseSource: sugSource,
+			Swarm:                   snap.swarmBrief,
+			ContextMeter:            details.ContextMeter,
+			SuggestedResponses:      snap.sugResponses,
+			SuggestedResponseSource: snap.sugSource,
 			TaskProgress:            details.TaskProgress,
 			ActiveFocus:             details.ActiveFocus,
 			ActiveFocusStarted:      details.ActiveFocusStarted,
 			ActivePlan:              details.ActivePlan,
 			IsScheduledTask:         details.IsScheduledTask,
-			IsCloud:                 p.IsCloudCascade(cascadeID),
+			IsCloud:                 snap.isCloud,
 		}
 
 		stepsOffsetShifted := false
+		var stepHashesWindow []uint64
 		if !isMessagesOnly {
 			totalSteps := len(details.Steps)
 			if payload.TotalSteps < totalSteps {
@@ -976,8 +827,6 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 					}
 					stepsBaseOffsetSet = true
 				} else if stepsBaseOffset > totalSteps || (stepsBaseOffset == totalSteps && totalSteps > 0) {
-					// Trajectory reverted past the anchored window base: recalculate a fresh tail
-					// window and emit a full init frame so the client never sees an empty slice.
 					prevOff := stepsBaseOffset
 					if totalSteps > stepWindow {
 						stepsBaseOffset = totalSteps - stepWindow
@@ -991,15 +840,21 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				payload.Steps = details.Steps[stepsBaseOffset:]
 				payload.StepsOffset = stepsBaseOffset
 				payload.HasMoreSteps = stepsBaseOffset > 0
+				if len(snap.stepHashes) == totalSteps {
+					stepHashesWindow = snap.stepHashes[stepsBaseOffset:]
+				}
 			} else {
 				stepsBaseOffset = 0
 				stepsBaseOffsetSet = true
 				payload.Steps = details.Steps
 				payload.StepsOffset = 0
 				payload.HasMoreSteps = false
+				if len(snap.stepHashes) == totalSteps {
+					stepHashesWindow = snap.stepHashes
+				}
 			}
-			if len(liveTranslations) > 0 {
-				payload.LiveTextTranslations = liveTranslations
+			if len(snap.liveTranslations) > 0 {
+				payload.LiveTextTranslations = snap.liveTranslations
 			}
 		}
 		if omitMessages {
@@ -1015,6 +870,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		if firstPush && resumedFromRev && fp == lastFingerprint {
 			firstPush = false
 			resumedFromRev = false
+			stopProgress()
 			if errWrite := emitJSON(StreamUpdatePayload{
 				Type:      "noop",
 				CascadeID: cascadeID,
@@ -1026,13 +882,14 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		} else if firstPush || fp != lastFingerprint {
 			lastFingerprint = fp
 			if wantDelta {
-				deltaState.apply(&payload)
+				deltaState.applyWithStepHashes(&payload, stepHashesWindow)
 				connStreamRev = p.streamResume.save(connStreamRev, cascadeID, isMessagesOnly, omitMessages, fp, &deltaState)
 				p.streamResume.setStepsOffset(connStreamRev, stepsBaseOffset)
 				payload.Rev = connStreamRev
 			}
 			firstPush = false
 			resumedFromRev = false
+			stopProgress()
 			t3 := time.Now()
 			errWrite := emitJSON(payload)
 			if time.Since(t3) > 100*time.Millisecond {
@@ -1042,49 +899,36 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				return false
 			}
 		}
-
-		// Adjust poll interval dynamically: reactive Connect stream wakes touchCh in <2ms, so relax fallback ticker when live.
-		if details.Status == "CASCADE_RUN_STATUS_RUNNING" || len(details.QueuedMessages) > 0 {
-			if p.agentStateHub.IsLive(cascadeID) {
-				ticker.Reset(900 * time.Millisecond)
-			} else {
-				ticker.Reset(350 * time.Millisecond)
-			}
-		} else if recentlyMutated {
-			ticker.Reset(300 * time.Millisecond)
-		} else {
-			ticker.Reset(2000 * time.Millisecond)
-		}
 		return true
-	}
-
-	// Immediate first push — no ticker wait needed.
-	if !fetchAndSend() {
-		return
 	}
 
 	for {
 		select {
 		case <-closeCh:
 			return
-		case <-touchCh:
-			// Force the woken fetch to bypass idle maxAge so touch notifications never read stale cache.
-			forceFreshNext = true
-			// Coalesce bursty reactive delta wakeups within a 65ms window while preserving lastRawSig
-			// so unchanged frames hit the fast-path short-circuit cleanly.
-			wait := streamTouchCoalesceWindow - time.Since(lastFetchAt)
-			if wait < 10*time.Millisecond {
-				wait = 10 * time.Millisecond
-			}
-			ticker.Reset(wait)
-		case <-pingTicker.C:
-			writeMu.Lock()
-			clientConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-			_ = clientConn.WriteMessage(websocket.PingMessage, []byte{})
-			writeMu.Unlock()
-		case <-ticker.C:
-			if !fetchAndSend() {
+		case pg := <-progCh:
+			if !emitProgress(pg.Stage, pg.Percent, "", pg.LoadedSteps, pg.ExpectedSteps, pg.BytesLoaded) {
 				return
+			}
+		case snap := <-sub.ch:
+			if !handleSnapshot(snap) {
+				return
+			}
+		case <-pingTicker.C:
+			clientConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+			if err := clientConn.WriteMessage(websocket.PingMessage, []byte{}); err != nil {
+				return
+			}
+		case <-keepaliveTicker.C:
+			if !firstPush && lastStatus == "CASCADE_RUN_STATUS_RUNNING" && time.Since(lastJSONWriteAt) >= streamRunningKeepaliveInterval {
+				if err := emitJSON(StreamUpdatePayload{
+					Type:      "noop",
+					CascadeID: cascadeID,
+					Status:    lastStatus,
+					Rev:       connStreamRev,
+				}); err != nil {
+					return
+				}
 			}
 		}
 	}

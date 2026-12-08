@@ -12,13 +12,25 @@ import (
 	"time"
 )
 
+const (
+	trajDirtyClean     = -2
+	trajDirtyFullFetch = -1
+)
+
 type trajectoryCacheEntry struct {
-	fetchedAt time.Time
-	port      int
-	data      *upstreamTrajectoryResp
-	rawJSON   []byte
-	parsedSig string
-	parsed    *TrajectoryDetails
+	fetchedAt          time.Time
+	port               int
+	data               *upstreamTrajectoryResp
+	rawJSON            []byte
+	parsedSig          string
+	parsed             *TrajectoryDetails
+	dirtyFromIdx       int
+	dirtySeq           uint64
+	expectedTotalSteps int
+	liveStatus         string
+	stepHashes         []uint64
+	stepLightHashes    []uint64
+	parseCache         *stepParseCache
 }
 
 const maxTrajCacheSize = 50 // Maximum number of cached trajectory entries to prevent unbounded memory growth
@@ -529,6 +541,9 @@ func MarkCascadeMutated(cascadeID string, window time.Duration) {
 	if cur, ok := defaultTrajCache.mutatedUntil[cascadeID]; !ok || until.After(cur) {
 		defaultTrajCache.mutatedUntil[cascadeID] = until
 	}
+	if cached, ok := defaultTrajCache.trajCache[cascadeID]; ok && cached != nil {
+		cached.dirtyFromIdx = trajDirtyFullFetch
+	}
 	defaultTrajCache.trajCacheMu.Unlock()
 }
 
@@ -540,6 +555,18 @@ func isCascadeRecentlyMutated(cascadeID string) bool {
 	exp, ok := defaultTrajCache.mutatedUntil[cascadeID]
 	defaultTrajCache.trajCacheMu.RUnlock()
 	return ok && time.Now().Before(exp)
+}
+
+func hasAnyRecentlyMutatedCascade() bool {
+	now := time.Now()
+	defaultTrajCache.trajCacheMu.RLock()
+	defer defaultTrajCache.trajCacheMu.RUnlock()
+	for _, exp := range defaultTrajCache.mutatedUntil {
+		if now.Before(exp) {
+			return true
+		}
+	}
+	return false
 }
 
 func clearCascadeMutated(cascadeID string) {

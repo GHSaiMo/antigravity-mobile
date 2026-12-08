@@ -86,6 +86,10 @@ func truncateRunes(s string, max int) string {
 // cards and dynamic workflow subagent grids. It returns the input unchanged when there are none,
 // and never mutates the (possibly cached) input messages.
 func (p *Proxy) enrichSubagentMessages(msgs []CascadeMessageItem) []CascadeMessageItem {
+	return p.enrichSubagentMessagesWithView(msgs, nil)
+}
+
+func (p *Proxy) enrichSubagentMessagesWithView(msgs []CascadeMessageItem, view *subagentFrameView) []CascadeMessageItem {
 	var subIdxs []int
 	var wfIdxs []int
 	var ids []string
@@ -114,7 +118,12 @@ func (p *Proxy) enrichSubagentMessages(msgs []CascadeMessageItem) []CascadeMessa
 	if len(subIdxs) == 0 && len(wfIdxs) == 0 {
 		return msgs
 	}
-	live := p.liveSummaries(ids)
+	var live map[string]subagentLive
+	if view != nil {
+		live = view.lookupIDs(ids)
+	} else {
+		live = p.liveSummaries(ids)
+	}
 	rpcBudget := maxSubagentLiveModelRPCProbes
 	out := make([]CascadeMessageItem, len(msgs))
 	copy(out, msgs)
@@ -197,48 +206,10 @@ type subagentLive struct {
 	DescendantSteps    int
 }
 
-func buildSubagentChildrenAdjacency(idx *allTrajectoriesParsed) map[string][]string {
-	adj := make(map[string][]string)
-	seen := make(map[string]map[string]struct{})
-	addEdge := func(parentID, childID string) {
-		parentID = strings.TrimSpace(parentID)
-		childID = strings.TrimSpace(childID)
-		if parentID == "" || childID == "" || parentID == childID || IsDeletedCascade(childID) {
-			return
-		}
-		if _, ok := seen[parentID]; !ok {
-			seen[parentID] = make(map[string]struct{})
-		}
-		if _, dup := seen[parentID][childID]; dup {
-			return
-		}
-		seen[parentID][childID] = struct{}{}
-		adj[parentID] = append(adj[parentID], childID)
-	}
-	if idx != nil {
-		for cid, l := range idx.liveByID {
-			if l.Parent != "" {
-				addEdge(l.Parent, cid)
-			}
-			// If direct parent is unknown/missing from snapshot, still connect to root so multi-hop
-			// descendants propagate running state up to the root conversation.
-			if l.Root != "" && l.Parent == "" {
-				addEdge(l.Root, cid)
-			}
-		}
-	}
-	for pid, children := range snapshotSubagentLinks() {
-		for _, cid := range children {
-			addEdge(pid, cid)
-		}
-	}
-	return adj
-}
-
-// inspectSubagentDescendants walks the descendant tree of rootID (across snapshot Parent/Root edges,
-// in-memory registered links, SQLite summary DB children, and swarm members) and reports how many
-// descendant subagents are actively running (or waiting) and their aggregate step count.
-func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed, adj map[string][]string) (runningCount int, totalSteps int) {
+// inspectSubagentDescendants walks the descendant tree of rootID using precomputed
+// idx.childrenByParent (O(1) per node instead of O(N) full-map adjacency rebuilds),
+// plus in-memory registered links, SQLite summary DB children, and cached swarm members.
+func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed) (runningCount int, totalSteps int) {
 	if rootID == "" || idx == nil {
 		return 0, 0
 	}
@@ -255,9 +226,13 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed, adj m
 		if cur.depth >= 16 {
 			continue
 		}
-		// Collect children from prebuilt adjacency + cached SQLite lookup + swarm members
 		var children []string
-		children = append(children, adj[cur.id]...)
+		if idx.childrenByParent != nil {
+			children = append(children, idx.childrenByParent[cur.id]...)
+		}
+		if regKids := registeredDirectSubagentChildren(cur.id); len(regKids) > 0 {
+			children = append(children, regKids...)
+		}
 		if dbChildren := lookupDirectSubagentChildren(cur.id); len(dbChildren) > 0 {
 			for _, dc := range dbChildren {
 				registerSubagentLink(cur.id, dc)
@@ -286,6 +261,102 @@ func inspectSubagentDescendants(rootID string, idx *allTrajectoriesParsed, adj m
 	return runningCount, totalSteps
 }
 
+// subagentFrameView caches one fetched *allTrajectoriesParsed index and per-ID live summary
+// resolutions for a single stream frame or HTTP request, preventing 3-4 redundant index fetches
+// and descendant BFS traversals across subagentLiveSignature, enrichSubagents,
+// hasRunningSubagentDescendant, and enrichSubagentMessages.
+type subagentFrameView struct {
+	p            *Proxy
+	loaded       bool
+	idx          *allTrajectoriesParsed
+	liveCache    map[string]subagentLive
+	missingCache map[string]bool
+	hasDescCache map[string]bool
+}
+
+func (p *Proxy) newSubagentFrameView() *subagentFrameView {
+	return &subagentFrameView{
+		p:            p,
+		liveCache:    make(map[string]subagentLive),
+		missingCache: make(map[string]bool),
+		hasDescCache: make(map[string]bool),
+	}
+}
+
+func (v *subagentFrameView) ensureIndex() *allTrajectoriesParsed {
+	if v == nil || v.p == nil {
+		return nil
+	}
+	if v.loaded {
+		return v.idx
+	}
+	v.loaded = true
+	port, token := v.p.ActiveUpstream()
+	if port == 0 {
+		return nil
+	}
+	idx, err := v.p.fetchAllTrajectoriesIndex(context.Background(), port, token)
+	if err == nil {
+		v.idx = idx
+	}
+	return v.idx
+}
+
+func (v *subagentFrameView) lookupIDs(ids []string) map[string]subagentLive {
+	out := make(map[string]subagentLive, len(ids))
+	if v == nil || len(ids) == 0 {
+		return out
+	}
+	idx := v.ensureIndex()
+	if idx == nil {
+		return out
+	}
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if l, ok := v.liveCache[id]; ok {
+			out[id] = l
+			continue
+		}
+		if v.missingCache[id] {
+			continue
+		}
+		if l, ok := idx.liveByID[id]; ok {
+			descRunning, descSteps := inspectSubagentDescendants(id, idx)
+			if descRunning > 0 {
+				l.RunningDescendants = descRunning
+				l.DescendantSteps = descSteps
+				if l.Status != "CASCADE_RUN_STATUS_RUNNING" {
+					l.Status = "CASCADE_RUN_STATUS_RUNNING"
+				}
+			}
+			v.liveCache[id] = l
+			out[id] = l
+		} else {
+			v.missingCache[id] = true
+		}
+	}
+	return out
+}
+
+func (v *subagentFrameView) hasRunningDescendant(cascadeID string) bool {
+	if v == nil || strings.TrimSpace(cascadeID) == "" {
+		return false
+	}
+	if cached, ok := v.hasDescCache[cascadeID]; ok {
+		return cached
+	}
+	idx := v.ensureIndex()
+	if idx == nil {
+		return false
+	}
+	running, _ := inspectSubagentDescendants(cascadeID, idx)
+	res := running > 0
+	v.hasDescCache[cascadeID] = res
+	return res
+}
+
 // hasRunningSubagentDescendant reports whether any nested subagent (at arbitrary depth) under
 // cascadeID is currently running or waiting.
 func (p *Proxy) hasRunningSubagentDescendant(cascadeID string) bool {
@@ -300,8 +371,7 @@ func (p *Proxy) hasRunningSubagentDescendant(cascadeID string) bool {
 	if err != nil || idx == nil {
 		return false
 	}
-	adj := buildSubagentChildrenAdjacency(idx)
-	running, _ := inspectSubagentDescendants(cascadeID, idx, adj)
+	running, _ := inspectSubagentDescendants(cascadeID, idx)
 	return running > 0
 }
 
@@ -321,10 +391,9 @@ func (p *Proxy) liveSummaries(ids []string) map[string]subagentLive {
 	if err != nil || idx == nil {
 		return out
 	}
-	adj := buildSubagentChildrenAdjacency(idx)
 	for _, id := range ids {
 		if l, ok := idx.liveByID[id]; ok {
-			descRunning, descSteps := inspectSubagentDescendants(id, idx, adj)
+			descRunning, descSteps := inspectSubagentDescendants(id, idx)
 			if descRunning > 0 {
 				l.RunningDescendants = descRunning
 				l.DescendantSteps = descSteps
@@ -340,6 +409,10 @@ func (p *Proxy) liveSummaries(ids []string) map[string]subagentLive {
 
 // enrichSubagents returns a copy of items with live status / step count / title filled in.
 func (p *Proxy) enrichSubagents(items []SubagentItem) []SubagentItem {
+	return p.enrichSubagentsWithView(items, nil)
+}
+
+func (p *Proxy) enrichSubagentsWithView(items []SubagentItem, view *subagentFrameView) []SubagentItem {
 	if len(items) == 0 {
 		return items
 	}
@@ -347,7 +420,12 @@ func (p *Proxy) enrichSubagents(items []SubagentItem) []SubagentItem {
 	for i, it := range items {
 		ids[i] = it.ConversationID
 	}
-	live := p.liveSummaries(ids)
+	var live map[string]subagentLive
+	if view != nil {
+		live = view.lookupIDs(ids)
+	} else {
+		live = p.liveSummaries(ids)
+	}
 	rpcBudget := maxSubagentLiveModelRPCProbes
 	out := make([]SubagentItem, len(items))
 	// Populate status first, then prioritize running subagents for live RPC model probes.
@@ -407,6 +485,10 @@ func (p *Proxy) applyLiveWithBudget(it *SubagentItem, live map[string]subagentLi
 // subagentLiveSignature folds the subagents' live state into the stream's change detection, because a
 // child making progress does not alter the parent's own trajectory. Returns "" when there are none.
 func (p *Proxy) subagentLiveSignature(raw *upstreamTrajectoryResp) string {
+	return p.subagentLiveSignatureWithView(raw, nil)
+}
+
+func (p *Proxy) subagentLiveSignatureWithView(raw *upstreamTrajectoryResp, view *subagentFrameView) string {
 	if raw == nil {
 		return ""
 	}
@@ -424,7 +506,12 @@ func (p *Proxy) subagentLiveSignature(raw *upstreamTrajectoryResp) string {
 	if len(ids) == 0 {
 		return ""
 	}
-	live := p.liveSummaries(ids)
+	var live map[string]subagentLive
+	if view != nil {
+		live = view.lookupIDs(ids)
+	} else {
+		live = p.liveSummaries(ids)
+	}
 	rpcBudget := maxSubagentLiveModelRPCProbes
 	var b strings.Builder
 	for _, id := range ids {

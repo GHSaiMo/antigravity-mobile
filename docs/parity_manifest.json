@@ -370,6 +370,14 @@
       "android": "supported",
       "note": "Desktop Web uses native Antigravity Automations UI."
     },
+    "/gateway/bootstrap": {
+      "category": "gateway",
+      "desktop_web": "exempt",
+      "web_pwa": "supported",
+      "ios": "planned",
+      "android": "planned",
+      "note": "Optional single-RTT cold-boot aggregator combining /gateway/status, /gateway/models, and /gateway/file-limits; consumed by Web PWA with transparent fallback, planned for iOS/Android, exempt on Desktop Web."
+    },
     "/gateway/browser": {
       "category": "browser_agent",
       "desktop_web": "native_upstream",

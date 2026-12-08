@@ -191,7 +191,8 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			applyScheduledTaskFlag(&details, true)
 		}
 	}
-	details.Subagents = p.enrichSubagents(details.Subagents)
+	subFrame := p.newSubagentFrameView()
+	details.Subagents = p.enrichSubagentsWithView(details.Subagents, subFrame)
 	for _, sa := range details.Subagents {
 		if sa.Status == subagentStatusRunning {
 			details.Status = "CASCADE_RUN_STATUS_RUNNING"
@@ -199,12 +200,12 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 			break
 		}
 	}
-	if !details.HasRunningSubagents && p.hasRunningSubagentDescendant(cascadeID) {
+	if !details.HasRunningSubagents && subFrame.hasRunningDescendant(cascadeID) {
 		details.Status = "CASCADE_RUN_STATUS_RUNNING"
 		details.HasRunningSubagents = true
 	}
 	if !isMetaOnly {
-		details.AllMessages = p.enrichSubagentMessages(details.AllMessages)
+		details.AllMessages = p.enrichSubagentMessagesWithView(details.AllMessages, subFrame)
 		registerTrajectorySubagentLinks(cascadeID, details.ParentConversation, details.Subagents, details.AllMessages)
 		if details.BranchOrigin == nil {
 			if forkOrigin := p.resolveForkOriginForCascade(cascadeID, port, token); forkOrigin != nil {

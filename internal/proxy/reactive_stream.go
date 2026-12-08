@@ -387,12 +387,90 @@ func (h *reactiveAgentStateHub) streamOnce(
 			h.setSlotStatus(slot, st)
 		}
 
-		// 3. On live delta frames (frames > 1), expire trajectory cache freshness and wake all WS stream listeners immediately.
+		// 3. On live delta frames (frames > 1), record dirty step bounds from mainTrajectoryUpdate.stepsUpdate
+		// into trajCache so the next fetch can tail-patch [dirtyIdx:] via GetCascadeTrajectorySteps instead
+		// of re-fetching the entire trajectory, then wake all WS stream listeners immediately.
 		if frames > 1 {
-			expireTrajectoryCacheFreshness(cascadeID)
+			hasStepsUpdate := false
+			dirtyIdx := -1
+			totalLen := 0
+			if mtu := state.Update.MainTrajectoryUpdate; mtu != nil && mtu.StepsUpdate != nil {
+				hasStepsUpdate = true
+				su := mtu.StepsUpdate
+				totalLen = int(su.TotalLength)
+				for _, idx := range su.Indices {
+					iv := int(idx)
+					if dirtyIdx < 0 || iv < dirtyIdx {
+						dirtyIdx = iv
+					}
+				}
+			}
+			noteTrajectoryStepsDirty(cascadeID, hasStepsUpdate, dirtyIdx, totalLen, strings.TrimSpace(state.Update.Status))
 			p.notifyStreamTouch(cascadeID)
 		}
 	}
+}
+
+// noteTrajectoryStepsDirty marks a cached trajectory entry stale and narrows the earliest dirty
+// step index from StreamAgentStateUpdates.mainTrajectoryUpdate.stepsUpdate so fetchUpstreamTrajectoryUncached
+// can patch [dirtyIdx:] via GetCascadeTrajectorySteps when totalLength >= cachedLen (falling back to a
+// full fetch on shrink, revert, gap, or status transitions without stepsUpdate).
+func noteTrajectoryStepsDirty(cascadeID string, hasStepsUpdate bool, dirtyIdx int, totalLen int, liveStatus string) {
+	if cascadeID == "" {
+		return
+	}
+	defaultTrajCache.trajCacheMu.Lock()
+	if cached, ok := defaultTrajCache.trajCache[cascadeID]; ok && cached != nil {
+		cached.fetchedAt = time.Time{}
+		cached.dirtySeq++
+		if liveStatus != "" {
+			cached.liveStatus = liveStatus
+		}
+		cachedLen := 0
+		if cached.data != nil {
+			cachedLen = len(cached.data.Trajectory.Steps)
+		}
+		if hasStepsUpdate {
+			if totalLen > 0 {
+				if totalLen < cachedLen {
+					// Shrink / revert: force full fetch.
+					cached.dirtyFromIdx = trajDirtyFullFetch
+				} else {
+					cached.expectedTotalSteps = totalLen
+				}
+			}
+			if cached.dirtyFromIdx != trajDirtyFullFetch {
+				switch {
+				case dirtyIdx >= 0 && dirtyIdx <= cachedLen:
+					if cached.dirtyFromIdx == trajDirtyClean || dirtyIdx < cached.dirtyFromIdx {
+						cached.dirtyFromIdx = dirtyIdx
+					}
+				case dirtyIdx < 0 && totalLen >= cachedLen && cachedLen > 0:
+					// Total length grew/stayed without explicit indices: re-fetch from last step.
+					cand := cachedLen - 1
+					if cached.dirtyFromIdx == trajDirtyClean || cand < cached.dirtyFromIdx {
+						cached.dirtyFromIdx = cand
+					}
+				case dirtyIdx > cachedLen:
+					// Gap beyond cached length: force full fetch for consistency.
+					cached.dirtyFromIdx = trajDirtyFullFetch
+				default:
+					cached.dirtyFromIdx = trajDirtyFullFetch
+				}
+			}
+		} else {
+			// Frame lacked stepsUpdate (status transition, pending queue, or contextWindowUsage).
+			if liveStatus != "" && cached.data != nil && liveStatus != cached.data.Status {
+				// Status changed (e.g. RUNNING -> IDLE/COMPLETED): do one authoritative full fetch
+				// to sync final annotations/summary/title/status cleanly.
+				cached.dirtyFromIdx = trajDirtyFullFetch
+			} else if cached.dirtyFromIdx == trajDirtyClean && cachedLen > 0 {
+				// Auxiliary-only frame while status unchanged: at most check the tail step.
+				cached.dirtyFromIdx = cachedLen - 1
+			}
+		}
+	}
+	defaultTrajCache.trajCacheMu.Unlock()
 }
 
 // expireTrajectoryCacheFreshness marks a cached trajectory entry stale so the next
@@ -403,8 +481,10 @@ func expireTrajectoryCacheFreshness(cascadeID string) {
 		return
 	}
 	defaultTrajCache.trajCacheMu.Lock()
-	if cached, ok := defaultTrajCache.trajCache[cascadeID]; ok {
+	if cached, ok := defaultTrajCache.trajCache[cascadeID]; ok && cached != nil {
 		cached.fetchedAt = time.Time{}
+		cached.dirtySeq++
+		cached.dirtyFromIdx = trajDirtyFullFetch
 	}
 	defaultTrajCache.trajCacheMu.Unlock()
 }
@@ -1716,9 +1796,10 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend s
 func buildTrajectoriesIndexFromMap(summaries map[string]json.RawMessage) *allTrajectoriesParsed {
 	n := len(summaries)
 	idx := &allTrajectoriesParsed{
-		sortedIDs: make([]string, 0, n),
-		sigByID:   make(map[string]uint64, n),
-		liveByID:  make(map[string]subagentLive, n),
+		sortedIDs:        make([]string, 0, n),
+		sigByID:          make(map[string]uint64, n),
+		liveByID:         make(map[string]subagentLive, n),
+		childrenByParent: make(map[string][]string),
 	}
 	for id, entry := range summaries {
 		idx.sortedIDs = append(idx.sortedIDs, id)
@@ -1726,7 +1807,13 @@ func buildTrajectoriesIndexFromMap(summaries map[string]json.RawMessage) *allTra
 		idx.sigByID[id] = sig
 		if ok {
 			idx.liveByID[id] = live
+			if pid := subagentLiveParentKey(id, live); pid != "" {
+				idx.childrenByParent[pid] = append(idx.childrenByParent[pid], id)
+			}
 		}
+	}
+	for pid, kids := range idx.childrenByParent {
+		idx.childrenByParent[pid] = kids[:len(kids):len(kids)]
 	}
 	sort.Strings(idx.sortedIDs)
 	return idx

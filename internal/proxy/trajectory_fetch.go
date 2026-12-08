@@ -1246,13 +1246,24 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 		if enc, encErr := json.Marshal(&data); encErr == nil && int64(len(enc)) <= rawCacheLimit {
 			preservedRaw = enc
 		}
+		stepHashes := computeStepHashesIncremental(data.Trajectory.Steps, nil, 0)
+		stepLightHashes := computeStepLightHashesIncremental(data.Trajectory.Steps, nil, 0)
 		defaultTrajCache.trajCacheMu.Lock()
 		if defaultTrajCache.cascadeGenLocked(cascadeID) == gen {
+			var prevParseCache *stepParseCache
+			if prev, ok := defaultTrajCache.trajCache[cascadeID]; ok && prev != nil {
+				prevParseCache = prev.parseCache
+			}
 			defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
-				fetchedAt: time.Now(),
-				port:      port,
-				data:      &data,
-				rawJSON:   preservedRaw,
+				fetchedAt:          time.Now(),
+				port:               port,
+				data:               &data,
+				rawJSON:            preservedRaw,
+				dirtyFromIdx:       trajDirtyClean,
+				expectedTotalSteps: len(data.Trajectory.Steps),
+				stepHashes:         stepHashes,
+				stepLightHashes:    stepLightHashes,
+				parseCache:         prevParseCache,
 			}
 			defaultTrajCache.evictTrajCacheLocked()
 		}
@@ -1260,6 +1271,150 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 	}
 
 	return &data, nil
+}
+
+// tryIncrementalTrajectoryPatch attempts to refresh a cached trajectory by fetching ONLY the
+// dirty tail steps [dirtyFromIdx:] via GetCascadeTrajectorySteps when StreamAgentStateUpdates
+// announced a non-shrinking stepsUpdate (totalLength >= cachedLen, dirtyFromIdx > 0).
+// Returns (nil, false) whenever a full GetCascadeTrajectory fetch is safer (shrink/revert/gap/error).
+func (p *Proxy) tryIncrementalTrajectoryPatch(
+	ctx context.Context,
+	cascadeID string,
+	port int,
+	token string,
+	maxBytes int64,
+	gen uint64,
+) (*upstreamTrajectoryResp, bool) {
+	if port <= 0 || cascadeID == "" || isCascadeRecentlyMutated(cascadeID) {
+		return nil, false
+	}
+
+	defaultTrajCache.trajCacheMu.RLock()
+	cached, ok := defaultTrajCache.trajCache[cascadeID]
+	if !ok || cached == nil || cached.port != port || cached.data == nil {
+		defaultTrajCache.trajCacheMu.RUnlock()
+		return nil, false
+	}
+	prevData := cached.data
+	prevLen := len(prevData.Trajectory.Steps)
+	dirtyFrom := cached.dirtyFromIdx
+	expectedTotal := cached.expectedTotalSteps
+	startDirtySeq := cached.dirtySeq
+	liveStatus := cached.liveStatus
+	prevStepHashes := cached.stepHashes
+	prevLightHashes := cached.stepLightHashes
+	prevParseCache := cached.parseCache
+	defaultTrajCache.trajCacheMu.RUnlock()
+
+	if prevLen == 0 || dirtyFrom <= 0 || dirtyFrom > prevLen {
+		return nil, false
+	}
+	if expectedTotal > 0 && expectedTotal < prevLen {
+		return nil, false
+	}
+
+	tailSteps, err := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, dirtyFrom, port, token, maxBytes, "")
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, false
+		}
+		fbSteps, fbErr := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, dirtyFrom, port, token, maxBytes, "CLIENT_TRAJECTORY_VERBOSITY_PROD_UI")
+		if fbErr != nil {
+			return nil, false
+		}
+		tailSteps = fbSteps
+	}
+
+	// Page any remaining tail steps if expectedTotal exceeds one GetCascadeTrajectorySteps page.
+	targetTotal := expectedTotal
+	if targetTotal < prevLen {
+		targetTotal = prevLen
+	}
+	for page := 0; page < maxTrajectoryStepPages && dirtyFrom+len(tailSteps) < targetTotal; page++ {
+		nextOff := dirtyFrom + len(tailSteps)
+		more, moreErr := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, nextOff, port, token, maxBytes, "")
+		if moreErr != nil || len(more) == 0 {
+			if ctx.Err() != nil {
+				return nil, false
+			}
+			fbMore, fbErr := p.fetchUpstreamTrajectoryStepsPage(ctx, cascadeID, nextOff, port, token, maxBytes, "CLIENT_TRAJECTORY_VERBOSITY_PROD_UI")
+			if fbErr != nil || len(fbMore) == 0 {
+				break
+			}
+			more = fbMore
+		}
+		tailSteps = append(tailSteps, more...)
+	}
+
+	newTotal := dirtyFrom + len(tailSteps)
+	if newTotal < prevLen || (expectedTotal > 0 && newTotal < expectedTotal) {
+		// Upstream shrank, reverted, or returned fewer steps than expected -> fall back to full fetch.
+		return nil, false
+	}
+
+	mergedSteps := make([]TrajectoryStep, newTotal)
+	copy(mergedSteps[:dirtyFrom], prevData.Trajectory.Steps[:dirtyFrom])
+	copy(mergedSteps[dirtyFrom:], tailSteps)
+
+	nextData := *prevData
+	nextData.Trajectory.Steps = mergedSteps
+	nextData.NumTotalSteps = newTotal
+	if st := p.agentStateHub.LiveStatus(cascadeID); st != "" {
+		nextData.Status = st
+	} else if liveStatus != "" {
+		nextData.Status = liveStatus
+	}
+
+	reusePrefix := dirtyFrom
+	if len(prevStepHashes) < reusePrefix {
+		reusePrefix = 0
+	}
+	nextStepHashes := computeStepHashesIncremental(mergedSteps, prevStepHashes, reusePrefix)
+	lightReuse := dirtyFrom
+	if len(prevLightHashes) < lightReuse {
+		lightReuse = 0
+	}
+	nextLightHashes := computeStepLightHashesIncremental(mergedSteps, prevLightHashes, lightReuse)
+
+	defaultTrajCache.trajCacheMu.Lock()
+	if defaultTrajCache.cascadeGenLocked(cascadeID) == gen {
+		cur := defaultTrajCache.trajCache[cascadeID]
+		nextFetchedAt := time.Now()
+		nextDirty := trajDirtyClean
+		nextDirtySeq := startDirtySeq
+		nextExpected := newTotal
+		nextLiveStatus := liveStatus
+		if cur != nil && cur.dirtySeq != startDirtySeq {
+			// Another StreamAgentStateUpdates frame arrived while our tail patch was in flight:
+			// keep the entry marked stale so the next wakeup picks up the concurrent update.
+			nextFetchedAt = time.Time{}
+			nextDirty = cur.dirtyFromIdx
+			nextDirtySeq = cur.dirtySeq
+			if cur.expectedTotalSteps > nextExpected {
+				nextExpected = cur.expectedTotalSteps
+			}
+			if cur.liveStatus != "" {
+				nextLiveStatus = cur.liveStatus
+			}
+		}
+		defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
+			fetchedAt:          nextFetchedAt,
+			port:               port,
+			data:               &nextData,
+			rawJSON:            nil,
+			dirtyFromIdx:       nextDirty,
+			dirtySeq:           nextDirtySeq,
+			expectedTotalSteps: nextExpected,
+			liveStatus:         nextLiveStatus,
+			stepHashes:         nextStepHashes,
+			stepLightHashes:    nextLightHashes,
+			parseCache:         prevParseCache,
+		}
+		defaultTrajCache.evictTrajCacheLocked()
+	}
+	defaultTrajCache.trajCacheMu.Unlock()
+
+	return &nextData, true
 }
 
 func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID string, port int, token string) (*upstreamTrajectoryResp, error) {
@@ -1275,6 +1430,13 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 	rawCacheLimit := maxRawTrajectoryCacheBytes
 	if rawCacheLimit > maxBytes {
 		rawCacheLimit = maxBytes
+	}
+
+	// Phase 2 (#9.1): When StreamAgentStateUpdates gave us a valid dirty step bound on a warm cache
+	// entry, tail-patch [dirtyFromIdx:] via GetCascadeTrajectorySteps instead of transferring the
+	// entire multi-MB trajectory. Falls back transparently to full fetch on shrink/revert/gap/error.
+	if patched, ok := p.tryIncrementalTrajectoryPatch(ctx, cascadeID, port, token, maxBytes, gen); ok {
+		return patched, nil
 	}
 
 	// Cloud conversations do not implement GetCascadeTrajectory on cloudproxy (501);
@@ -1407,13 +1569,24 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 	}
 
 	if cacheComplete {
+		stepHashes := computeStepHashesIncremental(data.Trajectory.Steps, nil, 0)
+		stepLightHashes := computeStepLightHashesIncremental(data.Trajectory.Steps, nil, 0)
 		defaultTrajCache.trajCacheMu.Lock()
 		if defaultTrajCache.cascadeGenLocked(cascadeID) == gen {
+			var prevParseCache *stepParseCache
+			if prev, ok := defaultTrajCache.trajCache[cascadeID]; ok && prev != nil {
+				prevParseCache = prev.parseCache
+			}
 			defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
-				fetchedAt: time.Now(),
-				port:      port,
-				data:      &data,
-				rawJSON:   preservedRaw,
+				fetchedAt:          time.Now(),
+				port:               port,
+				data:               &data,
+				rawJSON:            preservedRaw,
+				dirtyFromIdx:       trajDirtyClean,
+				expectedTotalSteps: len(data.Trajectory.Steps),
+				stepHashes:         stepHashes,
+				stepLightHashes:    stepLightHashes,
+				parseCache:         prevParseCache,
 			}
 			defaultTrajCache.evictTrajCacheLocked()
 		}
@@ -1626,27 +1799,42 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 	}
 	cid := rawResp.Trajectory.CascadeID
 	sig := rawTrajectorySignature(rawResp)
+	var stepHashes []uint64
+	var prevParseCache *stepParseCache
 	if cid != "" && sig != "" {
 		defaultTrajCache.trajCacheMu.RLock()
-		if cached, ok := defaultTrajCache.trajCache[cid]; ok && cached.data == rawResp && cached.parsed != nil && cached.parsedSig == sig {
-			cp := *cached.parsed
-			defaultTrajCache.trajCacheMu.RUnlock()
-			cp.ProceedDismissed = cp.CanProceed && IsProceedDismissed(cp.CascadeID, cp.TotalSteps)
-			cp.ErrorDismissed = cp.HasError && IsErrorDismissed(cp.CascadeID, cp.TotalSteps)
-			cp.InteractionDismissed = cp.PendingInteraction != nil && IsInteractionDismissed(cp.CascadeID, cp.TotalSteps)
-			cp.AttentionDismissed = cp.ProceedDismissed || cp.ErrorDismissed || cp.InteractionDismissed
-			return cp
+		if cached, ok := defaultTrajCache.trajCache[cid]; ok && cached != nil && cached.data == rawResp {
+			if cached.parsed != nil && cached.parsedSig == sig {
+				cp := *cached.parsed
+				defaultTrajCache.trajCacheMu.RUnlock()
+				cp.ProceedDismissed = cp.CanProceed && IsProceedDismissed(cp.CascadeID, cp.TotalSteps)
+				cp.ErrorDismissed = cp.HasError && IsErrorDismissed(cp.CascadeID, cp.TotalSteps)
+				cp.InteractionDismissed = cp.PendingInteraction != nil && IsInteractionDismissed(cp.CascadeID, cp.TotalSteps)
+				cp.AttentionDismissed = cp.ProceedDismissed || cp.ErrorDismissed || cp.InteractionDismissed
+				return cp
+			}
+			stepHashes = cached.stepHashes
+			prevParseCache = cached.parseCache
 		}
 		defaultTrajCache.trajCacheMu.RUnlock()
 	}
+	if len(stepHashes) != len(rawResp.Trajectory.Steps) && len(rawResp.Trajectory.Steps) > 0 {
+		stepHashes = computeStepHashesIncremental(rawResp.Trajectory.Steps, nil, 0)
+	}
 
-	details := p.ParseTrajectoryDetails(rawResp)
+	details, nextParseCache := p.ParseTrajectoryDetailsWithCache(rawResp, stepHashes, prevParseCache)
 	if cid != "" && sig != "" {
 		stored := details
 		defaultTrajCache.trajCacheMu.Lock()
-		if cached, ok := defaultTrajCache.trajCache[cid]; ok && cached.data == rawResp {
+		if cached, ok := defaultTrajCache.trajCache[cid]; ok && cached != nil && cached.data == rawResp {
 			cached.parsedSig = sig
 			cached.parsed = &stored
+			if len(cached.stepHashes) != len(stepHashes) {
+				cached.stepHashes = stepHashes
+			}
+			if nextParseCache != nil {
+				cached.parseCache = nextParseCache
+			}
 		}
 		defaultTrajCache.trajCacheMu.Unlock()
 		if rawResp.NumTotalSteps > 0 || len(rawResp.Trajectory.Steps) > 0 || details.HasError || details.PendingInteraction != nil {
@@ -1772,26 +1960,41 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		now = time.Now()
 	}
 
-	raw, err := p.fetchAllTrajectoriesRawMaxAge(context.Background(), port, token, maxAge)
+	rawEntries, idx, err := p.fetchAllTrajectoriesEntriesMaxAge(context.Background(), port, token, maxAge)
 	if err != nil {
 		return nil, err
 	}
 
-	var envelope struct {
-		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	var sigByID map[string]uint64
+	if idx != nil {
+		sigByID = idx.sigByID
 	}
-	if err := json.Unmarshal(raw, &envelope); err != nil {
-		return nil, err
+	parsedEntries := decodeRawSummariesCached(rawEntries, sigByID)
+
+	summaries := make(map[string]map[string]interface{}, len(parsedEntries))
+	needHierarchy := make(map[string]map[string]interface{})
+	for id, cs := range parsedEntries {
+		summaries[id] = cs.data
+		if cs.parentID == "" {
+			needHierarchy[id] = shallowCopySummaryMap(cs.data)
+		}
 	}
 
-	summaries := envelope.TrajectorySummaries
-	if summaries == nil {
-		summaries = make(map[string]map[string]interface{})
+	var hierarchyOverridden map[string]bool
+	if len(needHierarchy) > 0 {
+		hCtx, hCancel := context.WithTimeout(context.Background(), 2*time.Second)
+		EnrichSummariesHierarchy(hCtx, needHierarchy)
+		hCancel()
+		for id, enriched := range needHierarchy {
+			if extractSummaryParentID(enriched) != "" {
+				if hierarchyOverridden == nil {
+					hierarchyOverridden = make(map[string]bool)
+				}
+				hierarchyOverridden[id] = true
+				summaries[id] = enriched
+			}
+		}
 	}
-
-	hCtx, hCancel := context.WithTimeout(context.Background(), 2*time.Second)
-	EnrichSummariesHierarchy(hCtx, summaries)
-	hCancel()
 
 	filterDeletedZombieSummaries(summaries)
 
@@ -1803,6 +2006,32 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	subagentRoots := make(map[string]string)
 	for id, s := range summaries {
 		if s == nil || IsDeletedCascade(id) {
+			continue
+		}
+		cs := parsedEntries[id]
+		if cs != nil && !hierarchyOverridden[id] {
+			if cs.status != "" {
+				rawStatuses[id] = cs.status
+			}
+			if cs.busy {
+				rawBusy[id] = true
+			}
+			if !cs.modTime.IsZero() {
+				rawModTimes[id] = cs.modTime
+			}
+			if cs.isSubagent {
+				subagentIDs[id] = true
+				if cs.parentID != "" {
+					subagentParents[id] = cs.parentID
+					registerSubagentLink(cs.parentID, id)
+				}
+				if cs.status != "" {
+					noteSubagentRunStatus(id, cs.status)
+				}
+				if cs.rootID != "" {
+					subagentRoots[id] = cs.rootID
+				}
+			}
 			continue
 		}
 		if st, _ := s["status"].(string); st != "" {

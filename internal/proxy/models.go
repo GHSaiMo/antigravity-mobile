@@ -1782,14 +1782,13 @@ func readDesktopSelectedModel() (id, displayName string) {
 	return readDesktopSelectedModelCached(0)
 }
 
-// HandleModels handles GET/POST /gateway/models.
-func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet && r.Method != http.MethodPost {
-		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
-		return
+// buildModelsPayload builds the /gateway/models response payload so both HandleModels
+// and GET /gateway/bootstrap return identical model metadata without duplicating logic.
+func (p *Proxy) buildModelsPayload(ctx context.Context, forceRefresh bool) ModelsResponse {
+	if ctx == nil {
+		ctx = context.Background()
 	}
-	forceRefresh := r.URL.Query().Get("refresh") == "1"
-	if err := p.syncLiveModels(r.Context(), forceRefresh, 0); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+	if err := p.syncLiveModels(ctx, forceRefresh, 0); err != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
 		slog.Warn("[Models] refresh failed, serving cached/fallback list", "err", err)
 	}
 	rawExec := readDesktopOrchestratorExecutorModel()
@@ -1805,6 +1804,17 @@ func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
 		prefs.OrchestratorExecutorModel = res.OrchestratorExecutorModel
 		res.ModelPreferences = &prefs
 	}
+	return res
+}
+
+// HandleModels handles GET/POST /gateway/models.
+func (p *Proxy) HandleModels(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	forceRefresh := r.URL.Query().Get("refresh") == "1"
+	res := p.buildModelsPayload(r.Context(), forceRefresh)
 	data, err := json.Marshal(res)
 	if err != nil {
 		writeJSONError(w, err.Error(), http.StatusInternalServerError)

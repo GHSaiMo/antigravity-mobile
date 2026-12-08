@@ -21,6 +21,11 @@ import (
 // language_server (and our JSON decoding) from being hit once per consumer.
 const allTrajectoriesTTL = time.Second
 
+// summariesHubReconcileInterval bounds how often a full GetAllCascadeTrajectories RPC runs
+// for reconciliation while JetboxSubscribeToSummaries is actively streaming live deltas.
+// Explicit mutations (invalidateAllTrajectories / MarkCascadeMutated) always reconcile immediately.
+var summariesHubReconcileInterval = 20 * time.Second
+
 // maxAllTrajectoriesBody caps the upstream list response we are willing to buffer.
 var maxAllTrajectoriesBody int64 = 128 * 1024 * 1024
 
@@ -28,9 +33,186 @@ var maxAllTrajectoriesBody int64 = 128 * 1024 * 1024
 // response so stream change detection, subagent live lookups, and events list hashing never
 // repeatedly json.Unmarshal megabytes of raw list JSON on hot paths.
 type allTrajectoriesParsed struct {
-	sortedIDs []string
-	sigByID   map[string]uint64
-	liveByID  map[string]subagentLive
+	sortedIDs        []string
+	sigByID          map[string]uint64
+	liveByID         map[string]subagentLive
+	childrenByParent map[string][]string
+}
+
+func subagentLiveParentKey(id string, l subagentLive) string {
+	if l.Parent != "" && l.Parent != id {
+		return l.Parent
+	}
+	if l.Root != "" && l.Root != id {
+		return l.Root
+	}
+	return ""
+}
+
+// cachedRawSummary stores the immutable decoded raw summary map and pre-extracted hot fields
+// keyed by (id, rawHash) so computeGatewaySummary, FetchWatcherCascadeSnapshot, and
+// enrichRawTrajectoriesEntries perform O(|delta|) JSON decodes instead of re-parsing 500+ entries.
+type cachedRawSummary struct {
+	rawHash          uint64
+	data             map[string]interface{}
+	status           string
+	stepCount        int
+	busy             bool
+	modTime          time.Time
+	hasTitle         bool
+	archived         bool
+	isSubagent       bool
+	isSideQuestion   bool
+	parentID         string
+	rootID           string
+	permissionPreset string
+	sideChildIDs     []string
+	sideTitles       map[string]string
+}
+
+const maxRawSummaryParsedCacheEntries = 4096
+
+var (
+	rawSummaryParsedMu    sync.RWMutex
+	rawSummaryParsedCache = make(map[string]*cachedRawSummary)
+)
+
+func hashRawSummaryBytes(raw json.RawMessage) uint64 {
+	h := fnv.New64a()
+	_, _ = h.Write(raw)
+	return h.Sum64()
+}
+
+func decodeSingleRawSummary(id string, raw json.RawMessage, rawHash uint64) *cachedRawSummary {
+	var m map[string]interface{}
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return nil
+	}
+	cs := &cachedRawSummary{
+		rawHash:        rawHash,
+		data:           m,
+		isSubagent:     isSubagentTrajectoryMap(m, id),
+		isSideQuestion: isSideQuestionTrajectoryMap(m, id),
+		parentID:       extractSummaryParentID(m),
+		rootID:         extractSummaryRootID(m),
+		archived:       isSummaryArchived(m),
+		stepCount:      summaryStepCount(m["stepCount"]),
+	}
+	if st, ok := m["status"].(string); ok {
+		cs.status = st
+	}
+	if waitingSteps, _ := m["waitingSteps"].([]interface{}); len(waitingSteps) > 0 || summaryHasPendingAsyncWork(m) {
+		cs.busy = true
+	}
+	if mt := parseSummaryModTime(m); !mt.IsZero() {
+		cs.modTime = mt
+	}
+	if ann, ok := m["annotations"].(map[string]interface{}); ok && ann != nil {
+		if t, ok := ann["title"].(string); ok && strings.TrimSpace(t) != "" && t != "未命名会话" {
+			cs.hasTitle = true
+		}
+		if preset, ok := ann["permissionPreset"].(string); ok {
+			cs.permissionPreset = strings.TrimSpace(preset)
+		}
+		if rawIDs, ok := ann["sideQuestionCascadeIds"].([]interface{}); ok && len(rawIDs) > 0 {
+			cs.sideChildIDs = make([]string, 0, len(rawIDs))
+			for _, rawID := range rawIDs {
+				if sid, ok := rawID.(string); ok && strings.TrimSpace(sid) != "" {
+					cs.sideChildIDs = append(cs.sideChildIDs, strings.TrimSpace(sid))
+				}
+			}
+		}
+		if rawTitles, ok := ann["sideQuestionTitles"].(map[string]interface{}); ok && len(rawTitles) > 0 {
+			cs.sideTitles = make(map[string]string, len(rawTitles))
+			for sid, rawTitle := range rawTitles {
+				if t, ok := rawTitle.(string); ok && strings.TrimSpace(t) != "" {
+					cs.sideTitles[sid] = strings.TrimSpace(t)
+				}
+			}
+		}
+	}
+	if !cs.hasTitle {
+		if sm, ok := m["summary"].(string); ok && strings.TrimSpace(sm) != "" && sm != "未命名会话" {
+			cs.hasTitle = true
+		}
+	}
+	return cs
+}
+
+func decodeRawSummariesCached(entries map[string]json.RawMessage, sigByID map[string]uint64) map[string]*cachedRawSummary {
+	out := make(map[string]*cachedRawSummary, len(entries))
+	if len(entries) == 0 {
+		return out
+	}
+	type missItem struct {
+		id      string
+		raw     json.RawMessage
+		rawHash uint64
+	}
+	var misses []missItem
+
+	rawSummaryParsedMu.RLock()
+	for id, raw := range entries {
+		if len(raw) == 0 {
+			continue
+		}
+		var h uint64
+		if sigByID != nil {
+			h = sigByID[id]
+		}
+		if h == 0 {
+			h = hashRawSummaryBytes(raw)
+		}
+		if cached, ok := rawSummaryParsedCache[id]; ok && cached != nil && cached.rawHash == h {
+			out[id] = cached
+		} else {
+			misses = append(misses, missItem{id: id, raw: raw, rawHash: h})
+		}
+	}
+	rawSummaryParsedMu.RUnlock()
+
+	if len(misses) == 0 {
+		return out
+	}
+
+	decoded := make([]*cachedRawSummary, len(misses))
+	for i, m := range misses {
+		if cs := decodeSingleRawSummary(m.id, m.raw, m.rawHash); cs != nil {
+			decoded[i] = cs
+			out[m.id] = cs
+		}
+	}
+
+	rawSummaryParsedMu.Lock()
+	if len(rawSummaryParsedCache)+len(misses) >= maxRawSummaryParsedCacheEntries {
+		evictTarget := len(rawSummaryParsedCache) / 2
+		evicted := 0
+		for k := range rawSummaryParsedCache {
+			delete(rawSummaryParsedCache, k)
+			evicted++
+			if evicted >= evictTarget {
+				break
+			}
+		}
+	}
+	for i, m := range misses {
+		if decoded[i] != nil {
+			rawSummaryParsedCache[m.id] = decoded[i]
+		}
+	}
+	rawSummaryParsedMu.Unlock()
+	return out
+}
+
+func shallowCopySummaryMap(src map[string]interface{}) map[string]interface{} {
+	if src == nil {
+		return nil
+	}
+	cp := make(map[string]interface{}, len(src)+4)
+	for k, v := range src {
+		cp[k] = v
+	}
+	return cp
 }
 
 func parseSingleSummaryEntry(entry json.RawMessage) (uint64, subagentLive, bool) {
@@ -91,7 +273,8 @@ func parseAllTrajectoriesIndex(raw []byte) *allTrajectoriesParsed {
 }
 
 // cloneWithDelta produces a new immutable *allTrajectoriesParsed by applying O(|delta|) pre-parsed
-// updates and removals without re-hashing or re-unmarshaling unchanged entries.
+// updates and removals without re-hashing or re-unmarshaling unchanged entries, and COW-updates
+// childrenByParent only for parents whose child edge set changed.
 func (idx *allTrajectoriesParsed) cloneWithDelta(
 	deltaSigs map[string]uint64,
 	deltaLive map[string]subagentLive,
@@ -100,9 +283,10 @@ func (idx *allTrajectoriesParsed) cloneWithDelta(
 ) *allTrajectoriesParsed {
 	if idx == nil {
 		return &allTrajectoriesParsed{
-			sortedIDs: []string{},
-			sigByID:   make(map[string]uint64),
-			liveByID:  make(map[string]subagentLive),
+			sortedIDs:        []string{},
+			sigByID:          make(map[string]uint64),
+			liveByID:         make(map[string]subagentLive),
+			childrenByParent: make(map[string][]string),
 		}
 	}
 	newCap := len(idx.sigByID) + len(deltaSigs)
@@ -115,8 +299,22 @@ func (idx *allTrajectoriesParsed) cloneWithDelta(
 		liveByID[k] = v
 	}
 
+	var affectedParents map[string]struct{}
+	markParent := func(pid string) {
+		if pid == "" {
+			return
+		}
+		if affectedParents == nil {
+			affectedParents = make(map[string]struct{}, 4)
+		}
+		affectedParents[pid] = struct{}{}
+	}
+
 	idsChanged := false
 	for _, id := range removed {
+		if old, existed := liveByID[id]; existed {
+			markParent(subagentLiveParentKey(id, old))
+		}
 		if _, existed := sigByID[id]; existed {
 			delete(sigByID, id)
 			delete(liveByID, id)
@@ -127,12 +325,66 @@ func (idx *allTrajectoriesParsed) cloneWithDelta(
 		if _, existed := sigByID[id]; !existed {
 			idsChanged = true
 		}
+		oldParent := ""
+		if old, existed := liveByID[id]; existed {
+			oldParent = subagentLiveParentKey(id, old)
+		}
+		newParent := ""
 		sigByID[id] = sig
 		if hasLive[id] {
-			liveByID[id] = deltaLive[id]
+			nl := deltaLive[id]
+			liveByID[id] = nl
+			newParent = subagentLiveParentKey(id, nl)
 		} else {
 			delete(liveByID, id)
 		}
+		if oldParent != newParent {
+			markParent(oldParent)
+			markParent(newParent)
+		}
+	}
+
+	childrenByParent := idx.childrenByParent
+	if len(affectedParents) > 0 {
+		nextChildren := make(map[string][]string, len(idx.childrenByParent)+len(affectedParents))
+		for pid, kids := range idx.childrenByParent {
+			if _, dirty := affectedParents[pid]; !dirty {
+				nextChildren[pid] = kids
+			}
+		}
+		// Rebuild only the affected parents from existing unchanged kids + delta changes.
+		removedSet := make(map[string]struct{}, len(removed))
+		for _, id := range removed {
+			removedSet[id] = struct{}{}
+		}
+		for pid := range affectedParents {
+			var rebuilt []string
+			seen := make(map[string]struct{})
+			for _, oldKid := range idx.childrenByParent[pid] {
+				if _, isRem := removedSet[oldKid]; isRem {
+					continue
+				}
+				if _, inDelta := deltaSigs[oldKid]; inDelta {
+					continue
+				}
+				if _, dup := seen[oldKid]; !dup {
+					seen[oldKid] = struct{}{}
+					rebuilt = append(rebuilt, oldKid)
+				}
+			}
+			for id := range deltaSigs {
+				if hasLive[id] && subagentLiveParentKey(id, deltaLive[id]) == pid {
+					if _, dup := seen[id]; !dup {
+						seen[id] = struct{}{}
+						rebuilt = append(rebuilt, id)
+					}
+				}
+			}
+			if len(rebuilt) > 0 {
+				nextChildren[pid] = rebuilt[:len(rebuilt):len(rebuilt)]
+			}
+		}
+		childrenByParent = nextChildren
 	}
 
 	var sortedIDs []string
@@ -146,9 +398,10 @@ func (idx *allTrajectoriesParsed) cloneWithDelta(
 		sort.Strings(sortedIDs)
 	}
 	return &allTrajectoriesParsed{
-		sortedIDs: sortedIDs,
-		sigByID:   sigByID,
-		liveByID:  liveByID,
+		sortedIDs:        sortedIDs,
+		sigByID:          sigByID,
+		liveByID:         liveByID,
+		childrenByParent: childrenByParent,
 	}
 }
 
@@ -234,15 +487,18 @@ type allTrajectoriesFlight struct {
 // response body for the active upstream, with single-flight de-duplication.
 // The zero value is ready to use. Cached bytes are shared and must be treated as read-only.
 type allTrajectoriesSnapshot struct {
-	mu        sync.Mutex
-	port      int
-	token     string
-	fetchedAt time.Time
-	entries   map[string]json.RawMessage
-	body      []byte // lazily encoded when nil and entries != nil
-	parsed    *allTrajectoriesParsed
-	flight    *allTrajectoriesFlight
-	gen       uint64 // bumped by invalidate so an in-flight result fetched before a mutation is not cached
+	mu                    sync.Mutex
+	port                  int
+	token                 string
+	fetchedAt             time.Time
+	entries               map[string]json.RawMessage
+	body                  []byte // lazily encoded when nil and entries != nil
+	parsed                *allTrajectoriesParsed
+	flight                *allTrajectoriesFlight
+	gen                   uint64 // bumped by invalidate so an in-flight result fetched before a mutation is not cached
+	lastFullReconcileAt   time.Time
+	lastFullReconcilePort int
+	forceFullReconcile    bool
 }
 
 // fetchAllTrajectoriesRaw returns the raw `{}`-request GetAllCascadeTrajectories body,
@@ -429,6 +685,7 @@ func (p *Proxy) invalidateAllTrajectories() {
 	s.entries = nil
 	s.body = nil
 	s.parsed = nil
+	s.forceFullReconcile = true
 	s.gen++
 	s.mu.Unlock()
 	p.invalidateEnrichedListCache()
@@ -530,10 +787,29 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 	}
 
 	hubEntries, hasHub := p.summariesHub.SnapshotEntries(port)
+	if hasHub && len(hubEntries) > 0 && p.summariesHub.IsLive() {
+		s := &p.allTrajectories
+		s.mu.Lock()
+		needReconcile := s.forceFullReconcile ||
+			s.lastFullReconcilePort != port ||
+			s.lastFullReconcileAt.IsZero() ||
+			time.Since(s.lastFullReconcileAt) >= summariesHubReconcileInterval
+		s.mu.Unlock()
+		if !needReconcile && !hasAnyRecentlyMutatedCascade() {
+			return hubEntries, nil, nil
+		}
+	}
+
 	gatBody, gatErr := p.fetchAllTrajectoriesUpstream(ctx, port, token)
 
 	if hasHub && len(hubEntries) > 0 {
 		if gatErr == nil && len(gatBody) > 0 {
+			s := &p.allTrajectories
+			s.mu.Lock()
+			s.lastFullReconcileAt = time.Now()
+			s.lastFullReconcilePort = port
+			s.forceFullReconcile = false
+			s.mu.Unlock()
 			var env struct {
 				TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
 			}
@@ -664,74 +940,111 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		return nil
 	}
 
-	var raw []byte
+	var rawEntries map[string]json.RawMessage
+	var idx *allTrajectoriesParsed
 	if allowFetch {
 		subCtx, cancel := context.WithTimeout(ctx, 1500*time.Millisecond)
 		defer cancel()
-		b, err := p.fetchAllTrajectoriesRawMaxAge(subCtx, port, token, 5*time.Second)
-		if err != nil || len(b) == 0 {
+		entries, parsedIdx, err := p.fetchAllTrajectoriesEntriesMaxAge(subCtx, port, token, 5*time.Second)
+		if err != nil || len(entries) == 0 {
 			return nil
 		}
-		raw = b
+		rawEntries, idx = entries, parsedIdx
 	} else {
 		s := &p.allTrajectories
-		var entriesCopy map[string]json.RawMessage
-		var sorted []string
-		var genAtRead uint64
 		s.mu.Lock()
-		if (s.body != nil || s.entries != nil) && s.port == port && s.token == token && time.Since(s.fetchedAt) < 10*time.Second {
-			if s.body != nil {
-				raw = s.body
-			} else if s.entries != nil {
-				entriesCopy = make(map[string]json.RawMessage, len(s.entries))
+		if (s.entries != nil || s.body != nil) && s.port == port && s.token == token && time.Since(s.fetchedAt) < 10*time.Second {
+			if s.entries == nil && s.body != nil {
+				s.entries, s.parsed = parseAllTrajectoriesWithEntries(s.body)
+			}
+			if len(s.entries) > 0 {
+				rawEntries = make(map[string]json.RawMessage, len(s.entries))
 				for k, v := range s.entries {
-					entriesCopy[k] = v
+					rawEntries[k] = v
 				}
-				if s.parsed != nil {
-					sorted = s.parsed.sortedIDs
-				}
-				genAtRead = s.gen
+				idx = s.parsed
 			}
 		}
 		s.mu.Unlock()
-		if len(raw) == 0 && entriesCopy != nil {
-			marshaled := marshalTrajectorySummariesMap(entriesCopy, sorted)
-			s.mu.Lock()
-			if s.gen == genAtRead && s.body == nil && s.entries != nil {
-				s.body = marshaled
-			}
-			s.mu.Unlock()
-			raw = marshaled
-		}
-		if len(raw) == 0 {
+		if len(rawEntries) == 0 {
 			return nil
 		}
 	}
 
-	var env struct {
-		TrajectorySummaries map[string]map[string]interface{} `json:"trajectorySummaries"`
+	var sigByID map[string]uint64
+	if idx != nil {
+		sigByID = idx.sigByID
 	}
-	if err := json.Unmarshal(raw, &env); err != nil || env.TrajectorySummaries == nil {
+	parsedEntries := decodeRawSummariesCached(rawEntries, sigByID)
+	if len(parsedEntries) == 0 {
 		return nil
+	}
+
+	// Build a shallow map view for EnrichSummariesHierarchy and zombie filtering without mutating cached maps.
+	summariesView := make(map[string]map[string]interface{}, len(parsedEntries))
+	for id, cs := range parsedEntries {
+		summariesView[id] = cs.data
 	}
 
 	hCtx := ctx
 	if hCtx == nil {
 		hCtx = context.Background()
 	}
-	EnrichSummariesHierarchy(hCtx, env.TrajectorySummaries)
-	filterDeletedZombieSummaries(env.TrajectorySummaries)
+	// Resolve hierarchy metadata from cached hierarchyCache/SQLite without mutating shared cached maps.
+	// Only copy an entry map if hierarchy needs to attach parentConversationId/nestingDepth.
+	needHierarchyCopy := make(map[string]map[string]interface{})
+	for id, cs := range parsedEntries {
+		if cs.parentID == "" {
+			needHierarchyCopy[id] = shallowCopySummaryMap(cs.data)
+		}
+	}
+	var hierarchyOverridden map[string]bool
+	if len(needHierarchyCopy) > 0 {
+		EnrichSummariesHierarchy(hCtx, needHierarchyCopy)
+		for id, enriched := range needHierarchyCopy {
+			if extractSummaryParentID(enriched) != "" {
+				if hierarchyOverridden == nil {
+					hierarchyOverridden = make(map[string]bool)
+				}
+				hierarchyOverridden[id] = true
+				summariesView[id] = enriched
+			}
+		}
+	}
+	filterDeletedZombieSummaries(summariesView)
 
 	now := time.Now()
 	// Build parent map for running/waiting subagent and Swarm propagation (including in-memory subagent links).
-	parentMap := make(map[string]string, len(env.TrajectorySummaries))
-	rootMap := make(map[string]string, len(env.TrajectorySummaries))
-	rawStatuses := make(map[string]string, len(env.TrajectorySummaries))
-	rawBusy := make(map[string]bool, len(env.TrajectorySummaries))
-	rawModTimes := make(map[string]time.Time, len(env.TrajectorySummaries))
+	parentMap := make(map[string]string, len(summariesView))
+	rootMap := make(map[string]string, len(summariesView))
+	rawStatuses := make(map[string]string, len(summariesView))
+	rawBusy := make(map[string]bool, len(summariesView))
+	rawModTimes := make(map[string]time.Time, len(summariesView))
 	subagentIDs := make(map[string]bool)
-	for id, s := range env.TrajectorySummaries {
+	for id, s := range summariesView {
 		if s == nil {
+			continue
+		}
+		cs := parsedEntries[id]
+		if cs != nil && !hierarchyOverridden[id] {
+			if cs.status != "" {
+				rawStatuses[id] = cs.status
+			}
+			if cs.busy {
+				rawBusy[id] = true
+			}
+			if !cs.modTime.IsZero() {
+				rawModTimes[id] = cs.modTime
+			}
+			if cs.isSubagent {
+				subagentIDs[id] = true
+			}
+			if cs.parentID != "" {
+				parentMap[id] = cs.parentID
+			}
+			if cs.rootID != "" {
+				rootMap[id] = cs.rootID
+			}
 			continue
 		}
 		if st, ok := s["status"].(string); ok {
@@ -758,7 +1071,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			if parentMap[cid] == "" {
 				parentMap[cid] = pid
 			}
-			if _, exists := env.TrajectorySummaries[cid]; exists {
+			if _, exists := summariesView[cid]; exists {
 				subagentIDs[cid] = true
 			}
 		}
@@ -772,7 +1085,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 				break
 			}
 			visited[pid] = true
-			ps := env.TrajectorySummaries[pid]
+			ps := summariesView[pid]
 			if ps == nil {
 				break
 			}
@@ -782,7 +1095,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			cur = pid
 		}
 		if rid := rootMap[id]; rid != "" && rid != id {
-			if ps := env.TrajectorySummaries[rid]; ps != nil && !isSubagentTrajectoryMap(ps, rid) && !subagentIDs[rid] {
+			if ps := summariesView[rid]; ps != nil && !isSubagentTrajectoryMap(ps, rid) && !subagentIDs[rid] {
 				return rid
 			}
 		}
@@ -791,11 +1104,11 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 
 	runningSubagentParents := make(map[string]bool)
 	waitingSubagentParents := make(map[string]bool)
-	for id, s := range env.TrajectorySummaries {
+	for id, s := range summariesView {
 		if s == nil || IsDeletedCascade(id) {
 			continue
 		}
-		if isSubagentTrajectoryMap(s, id) || subagentIDs[id] || parentMap[id] != "" {
+		if subagentIDs[id] || parentMap[id] != "" || isSubagentTrajectoryMap(s, id) {
 			waitingSteps, _ := s["waitingSteps"].([]interface{})
 			if len(waitingSteps) > 0 {
 				if anc := resolveAncestor(id); anc != "" {
@@ -825,16 +1138,24 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 	defaultTrajCache.trajCacheMu.RUnlock()
 
 	out := &GatewaySummary{}
-	for id, s := range env.TrajectorySummaries {
-		if s == nil || IsDeletedCascade(id) || isSubagentTrajectoryMap(s, id) || subagentIDs[id] || isSideQuestionTrajectoryMap(s, id) {
+	for id, rawS := range summariesView {
+		if rawS == nil || IsDeletedCascade(id) || subagentIDs[id] {
 			continue
 		}
-		ann, _ := s["annotations"].(map[string]interface{})
-		archived := false
-		if ann != nil {
-			if a, ok := ann["archived"].(bool); ok {
-				archived = a
+		cs := parsedEntries[id]
+		if cs != nil && !hierarchyOverridden[id] {
+			if cs.isSubagent || cs.isSideQuestion {
+				continue
 			}
+		} else if isSubagentTrajectoryMap(rawS, id) || isSideQuestionTrajectoryMap(rawS, id) {
+			continue
+		}
+
+		archived := false
+		if cs != nil && !hierarchyOverridden[id] {
+			archived = cs.archived
+		} else {
+			archived = isSummaryArchived(rawS)
 		}
 		if !archived {
 			if diskArchived, found := readAnnotationArchived(id); found && diskArchived {
@@ -847,18 +1168,21 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 
 		status := rawStatuses[id]
 		stepCount := 0
-		if sc, ok := s["stepCount"].(float64); ok {
-			stepCount = int(sc)
-		}
 		hasTitle := false
-		if ann != nil {
-			if t, ok := ann["title"].(string); ok && strings.TrimSpace(t) != "" {
-				hasTitle = true
+		if cs != nil && !hierarchyOverridden[id] {
+			stepCount = cs.stepCount
+			hasTitle = cs.hasTitle
+		} else {
+			stepCount = summaryStepCount(rawS["stepCount"])
+			if ann, _ := rawS["annotations"].(map[string]interface{}); ann != nil {
+				if t, ok := ann["title"].(string); ok && strings.TrimSpace(t) != "" {
+					hasTitle = true
+				}
 			}
-		}
-		if !hasTitle {
-			if sm, ok := s["summary"].(string); ok && strings.TrimSpace(sm) != "" {
-				hasTitle = true
+			if !hasTitle {
+				if sm, ok := rawS["summary"].(string); ok && strings.TrimSpace(sm) != "" {
+					hasTitle = true
+				}
 			}
 		}
 		if stepCount == 0 && status != "CASCADE_RUN_STATUS_RUNNING" && !hasTitle {
@@ -866,6 +1190,9 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		}
 
 		out.TotalActive++
+
+		// Shallow-copy only active non-archived summary maps before annotating transient overlay fields.
+		s := shallowCopySummaryMap(rawS)
 
 		interDismissed := IsInteractionDismissed(id, stepCount)
 		procDismissed := IsProceedDismissed(id, stepCount)
@@ -942,8 +1269,8 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		if qCount > 0 {
 			out.QueuedCount += qCount
 		}
-		cs := ComputeCanonicalSummaryState(s, qCount, now)
-		switch cs.ResolvedStatus {
+		cState := ComputeCanonicalSummaryState(s, qCount, now)
+		switch cState.ResolvedStatus {
 		case ResolvedStatusAction:
 			out.ActionCount++
 			out.PendingCount++
@@ -952,7 +1279,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 		case ResolvedStatusError:
 			out.ErrorCount++
 		default:
-			if cs.IsUnread {
+			if cState.IsUnread {
 				out.UnreadCount++
 				out.PendingCount++
 			}
