@@ -722,13 +722,13 @@
     return (cascadeId && branchStateByCascade.get(cascadeId)) || { branchOrigin: null, sideQuestions: [] };
   }
 
-  function syncBranchState(cascadeId, payload) {
+  function syncBranchState(cascadeId, payload, opts = null) {
     if (!cascadeId || !payload) return;
     const prev = getBranchState(cascadeId);
     const nextOrigin = payload.branchOrigin !== undefined ? (payload.branchOrigin || null) : prev.branchOrigin;
     const nextSides = Array.isArray(payload.sideQuestions) ? payload.sideQuestions : [];
     branchStateByCascade.set(cascadeId, { branchOrigin: nextOrigin, sideQuestions: nextSides });
-    if (typeof activeCascadeId !== "undefined" && activeCascadeId === cascadeId) {
+    if (!opts?.deferApply && typeof activeCascadeId !== "undefined" && activeCascadeId === cascadeId) {
       applyBranchDecorations(document.getElementById("messages-stream"), cascadeId);
     }
   }
@@ -772,13 +772,26 @@
 
   function applyBranchDecorations(streamEl, cascadeId) {
     const cid = cascadeId || (typeof activeCascadeId !== "undefined" ? activeCascadeId : "");
-    const banner = ensureBranchOriginBanner(streamEl);
     if (!streamEl || !cid) {
-      banner?.classList.add("hidden");
+      document.getElementById("btw-branch-origin-banner")?.classList.add("hidden");
       return;
     }
 
     const { branchOrigin, sideQuestions } = getBranchState(cid);
+    const hasBranchOrigin = !!branchOrigin;
+    const hasSideQuestions = Array.isArray(sideQuestions) && sideQuestions.length > 0;
+    const existingBanner = document.getElementById("btw-branch-origin-banner");
+    const hasExistingDecor = streamEl.dataset?.hasBranchDecor === "1";
+
+    // O(1) fast-return for normal (non-branched) conversations without existing branch decorations.
+    if (!hasBranchOrigin && !hasSideQuestions && !hasExistingDecor) {
+      if (existingBanner && !existingBanner.classList.contains("hidden")) {
+        existingBanner.classList.add("hidden");
+      }
+      return;
+    }
+
+    const banner = hasBranchOrigin ? ensureBranchOriginBanner(streamEl) : existingBanner;
     const rows = Array.from(streamEl.children).filter((el) => el.classList?.contains("message-row"));
 
     // 1. Branched chat view: origin banner + collapsed shared prefix + one-tap insert to parent
@@ -994,6 +1007,14 @@
           }
         });
       });
+    }
+
+    if (streamEl.dataset) {
+      if (hasBranchOrigin || hasSideQuestions) {
+        streamEl.dataset.hasBranchDecor = "1";
+      } else {
+        delete streamEl.dataset.hasBranchDecor;
+      }
     }
   }
 

@@ -14,6 +14,8 @@ const SubagentManager = {
   parentId: "", // 非空说明当前会话本身是子代理
   role: "",
   model: "",
+  _lastFloatingSig: "",
+  _lastReadOnlySig: "",
 
   // 用 stream / messages 响应里的 subagents、parentConversationId、subagentRole、subagentModel 同步状态
   sync(data) {
@@ -45,11 +47,24 @@ const SubagentManager = {
     const card = document.getElementById("subagents-card");
     if (!card) return;
     const running = this.list.filter((s) => s.status === "running");
+    const lang = window.I18n?.getLanguage?.() || "";
     if (running.length === 0 || this.parentId) {
+      const emptySig = "empty";
+      if (this._lastFloatingSig === emptySig && card.classList.contains("hidden")) {
+        return;
+      }
+      this._lastFloatingSig = emptySig;
       card.classList.add("hidden");
-      card.innerHTML = "";
+      if (card.innerHTML !== "") card.innerHTML = "";
       return;
     }
+    const sig = `${lang}|` + running
+      .map((s) => `${s.conversationId || ""}:${s.role || ""}:${s.typeName || ""}:${s.runtimeModel || ""}:${s.modelTier || ""}:${s.stepCount || 0}`)
+      .join(";");
+    if (this._lastFloatingSig === sig && !card.classList.contains("hidden")) {
+      return;
+    }
+    this._lastFloatingSig = sig;
     card.classList.remove("hidden");
     const tr = (s) => (typeof t === "function" ? t(s) : s);
     const singleHeaderAttrs = running.length === 1
@@ -77,18 +92,32 @@ const SubagentManager = {
     const view = document.getElementById("view-chat");
     const bar = document.getElementById("subagent-bar");
     const readOnly = !!this.parentId;
-    view?.classList.toggle("subagent-readonly", readOnly);
+    if (view && view.classList.contains("subagent-readonly") !== readOnly) {
+      view.classList.toggle("subagent-readonly", readOnly);
+    }
     // 子会话没有列表标题时，导航栏显示它的角色
     const titleEl = document.getElementById("chat-title-text");
     if (readOnly && this.role && titleEl && (!titleEl.textContent || titleEl.textContent === "会话详情")) {
       titleEl.textContent = this.role;
     }
     if (!bar) return;
-    bar.classList.toggle("hidden", !readOnly);
+    const lang = window.I18n?.getLanguage?.() || "";
     if (!readOnly) {
-      bar.innerHTML = "";
+      const emptySig = "ro-off";
+      if (this._lastReadOnlySig === emptySig && bar.classList.contains("hidden")) {
+        return;
+      }
+      this._lastReadOnlySig = emptySig;
+      bar.classList.add("hidden");
+      if (bar.innerHTML !== "") bar.innerHTML = "";
       return;
     }
+    const roSig = `ro-on|${lang}|${this.parentId}|${this.role}|${this.model}|${isRunning ? 1 : 0}`;
+    if (this._lastReadOnlySig === roSig && !bar.classList.contains("hidden")) {
+      return;
+    }
+    this._lastReadOnlySig = roSig;
+    bar.classList.remove("hidden");
     const tr = (s) => (typeof t === "function" ? t(s) : s);
     const modelText = this.model
       ? (typeof formatFullNameToCompact === "function"

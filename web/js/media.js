@@ -3025,6 +3025,42 @@ function autoLinkBareLocalPathsInHtml(html, stashHtmlBlock, cleanWxText) {
   }).join("");
 }
 
+const INLINE_HTML_ENTITY_EXACT = Object.assign(Object.create(null), {
+  rArr: "⇒",
+  lArr: "⇐",
+  hArr: "⇔",
+});
+
+const INLINE_HTML_ENTITY_MAP = Object.assign(Object.create(null), {
+  nbsp: "\u00A0", "#160": "\u00A0", ensp: "\u00A0", emsp: "\u00A0",
+  mdash: "—", "#8212": "—",
+  ndash: "–", "#8211": "–",
+  hellip: "…", "#8230": "…",
+  rarr: "→", "#8594": "→",
+  larr: "←", "#8592": "←",
+  harr: "↔", "#8596": "↔",
+  "#8658": "⇒",
+  "#8656": "⇐",
+  "#8660": "⇔",
+  times: "×", "#215": "×",
+  divide: "÷", "#247": "÷",
+  plusmn: "±", "#177": "±",
+  le: "≤", "#8804": "≤",
+  ge: "≥", "#8805": "≥",
+  ne: "≠", "#8800": "≠",
+  approx: "≈", "#8776": "≈",
+  equiv: "≡", "#8801": "≡",
+  infin: "∞", "#8734": "∞",
+  bull: "•", "#8226": "•",
+  middot: "·", "#183": "·",
+  deg: "°", "#176": "°",
+  copy: "©", "#169": "©",
+  reg: "®", "#174": "®",
+  trade: "™", "#8482": "™",
+});
+
+const INLINE_HTML_ENTITY_RE = /&(#?\w+);/g;
+
 function renderInlineMarkdown(text) {
   if (!text) return "";
   const cleanWxText = (s) => (typeof stripWeChatDisplayPrefix === "function" ? stripWeChatDisplayPrefix(s) : s);
@@ -3070,56 +3106,42 @@ function renderInlineMarkdown(text) {
     text = text.replace(/task\.md/g, "[task.md](task.md)");
   }
 
-  // Normalize HTML whitespace & common named entities outside of inline code spans
-  text = text
-    .replace(/&(?:nbsp|#160|ensp|emsp);/gi, "\u00A0")
-    .replace(/&(?:mdash|#8212);/gi, "—")
-    .replace(/&(?:ndash|#8211);/gi, "–")
-    .replace(/&(?:hellip|#8230);/gi, "…")
-    .replace(/&(?:rarr|#8594);/gi, "→")
-    .replace(/&(?:larr|#8592);/gi, "←")
-    .replace(/&(?:harr|#8596);/gi, "↔")
-    .replace(/&(?:rArr|#8658);/gi, "⇒")
-    .replace(/&(?:lArr|#8656);/gi, "⇐")
-    .replace(/&(?:hArr|#8660);/gi, "⇔")
-    .replace(/&(?:times|#215);/gi, "×")
-    .replace(/&(?:divide|#247);/gi, "÷")
-    .replace(/&(?:plusmn|#177);/gi, "±")
-    .replace(/&(?:le|#8804);/gi, "≤")
-    .replace(/&(?:ge|#8805);/gi, "≥")
-    .replace(/&(?:ne|#8800);/gi, "≠")
-    .replace(/&(?:approx|#8776);/gi, "≈")
-    .replace(/&(?:equiv|#8801);/gi, "≡")
-    .replace(/&(?:infin|#8734);/gi, "∞")
-    .replace(/&(?:bull|#8226);/gi, "•")
-    .replace(/&(?:middot|#183);/gi, "·")
-    .replace(/&(?:deg|#176);/gi, "°")
-    .replace(/&(?:copy|#169);/gi, "©")
-    .replace(/&(?:reg|#174);/gi, "®")
-    .replace(/&(?:trade|#8482);/gi, "™");
+  // Normalize HTML whitespace & common named entities outside of inline code spans (single map-backed pass)
+  if (text.includes("&")) {
+    text = text.replace(INLINE_HTML_ENTITY_RE, (full, key) => {
+      const exact = INLINE_HTML_ENTITY_EXACT[key];
+      if (exact !== undefined) return exact;
+      const mapped = INLINE_HTML_ENTITY_MAP[key.toLowerCase()];
+      return mapped !== undefined ? mapped : full;
+    });
+  }
 
   // Normalize inline HTML tags outside of inline code spans
-  text = text
-    .replace(/[ \t]*<(?:\/br|br\b[^>]*\/?)>[ \t]*\n?/gi, "___HTML_BR___")
-    .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, "**$1**")
-    .replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, "*$1*")
-    .replace(/<(?:s|del|strike)\b[^>]*>([\s\S]*?)<\/(?:s|del|strike)>/gi, "~~$1~~")
-    .replace(/<mark\b[^>]*>([\s\S]*?)<\/mark>/gi, "==$1==")
-    .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) => stashInlineCode(inner))
-    .replace(/<kbd\b[^>]*>([\s\S]*?)<\/kbd>/gi, (_, inner) => stashInlineCode(`[${inner}]`))
-    .replace(/<(?:u|ins)\b[^>]*>([\s\S]*?)<\/(?:u|ins)>/gi, "___HTML_U_OPEN___$1___HTML_U_CLOSE___")
-    .replace(/<sup\b[^>]*>([\s\S]*?)<\/sup>/gi, "___HTML_SUP_OPEN___$1___HTML_SUP_CLOSE___")
-    .replace(/<sub\b[^>]*>([\s\S]*?)<\/sub>/gi, "___HTML_SUB_OPEN___$1___HTML_SUB_CLOSE___");
+  if (text.includes("<")) {
+    text = text
+      .replace(/[ \t]*<(?:\/br|br\b[^>]*\/?)>[ \t]*\n?/gi, "___HTML_BR___")
+      .replace(/<(?:b|strong)\b[^>]*>([\s\S]*?)<\/(?:b|strong)>/gi, "**$1**")
+      .replace(/<(?:i|em)\b[^>]*>([\s\S]*?)<\/(?:i|em)>/gi, "*$1*")
+      .replace(/<(?:s|del|strike)\b[^>]*>([\s\S]*?)<\/(?:s|del|strike)>/gi, "~~$1~~")
+      .replace(/<mark\b[^>]*>([\s\S]*?)<\/mark>/gi, "==$1==")
+      .replace(/<code\b[^>]*>([\s\S]*?)<\/code>/gi, (_, inner) => stashInlineCode(inner))
+      .replace(/<kbd\b[^>]*>([\s\S]*?)<\/kbd>/gi, (_, inner) => stashInlineCode(`[${inner}]`))
+      .replace(/<(?:u|ins)\b[^>]*>([\s\S]*?)<\/(?:u|ins)>/gi, "___HTML_U_OPEN___$1___HTML_U_CLOSE___")
+      .replace(/<sup\b[^>]*>([\s\S]*?)<\/sup>/gi, "___HTML_SUP_OPEN___$1___HTML_SUP_CLOSE___")
+      .replace(/<sub\b[^>]*>([\s\S]*?)<\/sub>/gi, "___HTML_SUB_OPEN___$1___HTML_SUB_CLOSE___");
+  }
 
   let html = escapeHtml(text);
-  html = html
-    .replace(/___HTML_BR___/g, "<br/>")
-    .replace(/___HTML_U_OPEN___/g, "<u>")
-    .replace(/___HTML_U_CLOSE___/g, "</u>")
-    .replace(/___HTML_SUP_OPEN___/g, "<sup>")
-    .replace(/___HTML_SUP_CLOSE___/g, "</sup>")
-    .replace(/___HTML_SUB_OPEN___/g, "<sub>")
-    .replace(/___HTML_SUB_CLOSE___/g, "</sub>");
+  if (html.includes("___HTML_")) {
+    html = html
+      .replace(/___HTML_BR___/g, "<br/>")
+      .replace(/___HTML_U_OPEN___/g, "<u>")
+      .replace(/___HTML_U_CLOSE___/g, "</u>")
+      .replace(/___HTML_SUP_OPEN___/g, "<sup>")
+      .replace(/___HTML_SUP_CLOSE___/g, "</sup>")
+      .replace(/___HTML_SUB_OPEN___/g, "<sub>")
+      .replace(/___HTML_SUB_CLOSE___/g, "</sub>");
+  }
 
   // Helper to decode protected inline code and HTML placeholders back to plain text
   const decodeFragmentToRaw = (fragment) => {
@@ -3139,73 +3161,81 @@ function renderInlineMarkdown(text) {
     return raw;
   };
 
-  // 1. Linked images: [![alt](thumb)](orig)
-  html = html.replace(/\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)/g, (_, alt, thumbUrl, origUrl) => {
-    const rawAlt = decodeFragmentToRaw(alt);
-    return stashHtmlBlock(
-      buildImageThumbnailCard(decodeFragmentToRaw(origUrl), decodeFragmentToRaw(thumbUrl), rawAlt),
-      rawAlt
-    );
-  });
-
-  // 2. Standard markdown images: ![alt](url)
-  html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => {
-    const rawAlt = decodeFragmentToRaw(alt);
-    return stashHtmlBlock(
-      buildImageThumbnailCard(decodeFragmentToRaw(url), null, rawAlt),
-      rawAlt
-    );
-  });
+  // 1 & 2. Linked images ([![alt](thumb)](orig)) and standard markdown images (![alt](url))
+  if (html.includes("![")) {
+    if (html.includes("[![")) {
+      html = html.replace(/\[!\[([^\]]*)\]\(([^)]+)\)\]\(([^)]+)\)/g, (_, alt, thumbUrl, origUrl) => {
+        const rawAlt = decodeFragmentToRaw(alt);
+        return stashHtmlBlock(
+          buildImageThumbnailCard(decodeFragmentToRaw(origUrl), decodeFragmentToRaw(thumbUrl), rawAlt),
+          rawAlt
+        );
+      });
+    }
+    html = html.replace(/!\[([^\]]*)\]\(([^)]+)\)/g, (_, alt, url) => {
+      const rawAlt = decodeFragmentToRaw(alt);
+      return stashHtmlBlock(
+        buildImageThumbnailCard(decodeFragmentToRaw(url), null, rawAlt),
+        rawAlt
+      );
+    });
+  }
 
   // 3. MEDIA: path anywhere in text (preserve leading whitespace or <br/>)
-  html = html.replace(/(^|\s|<br\/>)MEDIA:([^\s<"'`\n]+)/g, (_, lead, path) => {
-    return lead + stashHtmlBlock(buildImageThumbnailCard(decodeFragmentToRaw(path), null, ""));
-  });
+  if (html.includes("MEDIA:")) {
+    html = html.replace(/(^|\s|<br\/>)MEDIA:([^\s<"'`\n]+)/g, (_, lead, path) => {
+      return lead + stashHtmlBlock(buildImageThumbnailCard(decodeFragmentToRaw(path), null, ""));
+    });
+  }
 
   // 4. Markdown links with file icon support (only allow safe URL protocols)
-  html = html.replace(/!\[|\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
-    if (linkText === undefined) return match;
-    const rawUrl = decodeFragmentToRaw(url);
-    const rawLinkText = cleanWxText(decodeFragmentToRaw(linkText));
-    const displayLinkText = cleanWxText(linkText);
-    if (!isSafeURL(rawUrl)) return `${displayLinkText}`;
-    const lower = rawUrl.toLowerCase();
-    let isExternalOrigin = true;
-    if (typeof location !== "undefined" && location?.host) {
-      try {
-        const parsedLinkUrl = new URL(rawUrl, location.href);
-        isExternalOrigin = parsedLinkUrl.host.toLowerCase() !== location.host.toLowerCase();
-      } catch {
-        isExternalOrigin = !lower.includes(location.host.toLowerCase());
+  if (html.includes("[") && html.includes("](")) {
+    html = html.replace(/!\[|\[([^\]]+)\]\(([^)]+)\)/g, (match, linkText, url) => {
+      if (linkText === undefined) return match;
+      const rawUrl = decodeFragmentToRaw(url);
+      const rawLinkText = cleanWxText(decodeFragmentToRaw(linkText));
+      const displayLinkText = cleanWxText(linkText);
+      if (!isSafeURL(rawUrl)) return `${displayLinkText}`;
+      const lower = rawUrl.toLowerCase();
+      let isExternalOrigin = true;
+      if (typeof location !== "undefined" && location?.host) {
+        try {
+          const parsedLinkUrl = new URL(rawUrl, location.href);
+          isExternalOrigin = parsedLinkUrl.host.toLowerCase() !== location.host.toLowerCase();
+        } catch {
+          isExternalOrigin = !lower.includes(location.host.toLowerCase());
+        }
       }
-    }
-    const isExternalWeb = /^https?:\/\//i.test(rawUrl) && !lower.includes("/api/v1/files/raw") && !lower.includes("/static/artifacts/") && isExternalOrigin;
-    if (isImageResource(rawUrl)) {
-      return stashHtmlBlock(buildImageThumbnailCard(rawUrl, null, rawLinkText), rawLinkText);
-    }
-    const icon = isExternalWeb ? null : (resolveFileIcon(rawLinkText) || resolveFileIcon(rawUrl));
-    const lowerPath = lower.split("#")[0].split("?")[0].replace(/:l?\d+(?:[:-]l?\d+)?$/i, "");
-    const isDoc = !isExternalWeb && isPreviewableDocumentResource(rawUrl);
-    const isMd = !isExternalWeb && !isDoc && (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lower.includes("/brain/") || lower.includes("implementation_plan") || lower.includes("walkthrough"));
-    const isPlan = !isExternalWeb && !isDoc && (lower.includes("implementation_plan") || rawLinkText.toLowerCase().includes("implementation_plan") || lower.includes("walkthrough") || rawLinkText.toLowerCase().includes("walkthrough"));
-    const extraClass = isPlan ? " plan-btn-link" : (isMd ? " markdown-file-link" : "");
-    const arrowSvg = isPlan ? '<svg class="plan-btn-arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>' : '';
-    const href = protectMdAttr(escapeHtml(rawUrl));
-    const titleAttr = protectMdAttr(escapeHtml(rawLinkText));
-    const mdAttrs = isMd ? ` data-md-url="${href}" data-md-title="${titleAttr}"` : "";
-    const isExtHttp = isExternalWeb || (!isMd && !isDoc && /^https?:\/\//i.test(rawUrl) && isExternalOrigin);
-    const extAttrs = isExtHttp ? ` target="_blank" rel="noopener noreferrer"` : ` rel="noopener noreferrer"`;
-    if (icon) {
-      return `<a href="${href}" class="file-link${extraClass}"${mdAttrs}${extAttrs}><img src="/icons/files/${icon}.svg" class="file-icon" alt="" /><span>${displayLinkText}</span>${arrowSvg}</a>`;
-    }
-    return `<a href="${href}" class="text-link${extraClass}"${mdAttrs}${extAttrs}><span>${displayLinkText}</span>${arrowSvg}</a>`;
-  });
+      const isExternalWeb = /^https?:\/\//i.test(rawUrl) && !lower.includes("/api/v1/files/raw") && !lower.includes("/static/artifacts/") && isExternalOrigin;
+      if (isImageResource(rawUrl)) {
+        return stashHtmlBlock(buildImageThumbnailCard(rawUrl, null, rawLinkText), rawLinkText);
+      }
+      const icon = isExternalWeb ? null : (resolveFileIcon(rawLinkText) || resolveFileIcon(rawUrl));
+      const lowerPath = lower.split("#")[0].split("?")[0].replace(/:l?\d+(?:[:-]l?\d+)?$/i, "");
+      const isDoc = !isExternalWeb && isPreviewableDocumentResource(rawUrl);
+      const isMd = !isExternalWeb && !isDoc && (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lower.includes("/brain/") || lower.includes("implementation_plan") || lower.includes("walkthrough"));
+      const isPlan = !isExternalWeb && !isDoc && (lower.includes("implementation_plan") || rawLinkText.toLowerCase().includes("implementation_plan") || lower.includes("walkthrough") || rawLinkText.toLowerCase().includes("walkthrough"));
+      const extraClass = isPlan ? " plan-btn-link" : (isMd ? " markdown-file-link" : "");
+      const arrowSvg = isPlan ? '<svg class="plan-btn-arrow" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path><polyline points="15 3 21 3 21 9"></polyline><line x1="10" y1="14" x2="21" y2="3"></line></svg>' : '';
+      const href = protectMdAttr(escapeHtml(rawUrl));
+      const titleAttr = protectMdAttr(escapeHtml(rawLinkText));
+      const mdAttrs = isMd ? ` data-md-url="${href}" data-md-title="${titleAttr}"` : "";
+      const isExtHttp = isExternalWeb || (!isMd && !isDoc && /^https?:\/\//i.test(rawUrl) && isExternalOrigin);
+      const extAttrs = isExtHttp ? ` target="_blank" rel="noopener noreferrer"` : ` rel="noopener noreferrer"`;
+      if (icon) {
+        return `<a href="${href}" class="file-link${extraClass}"${mdAttrs}${extAttrs}><img src="/icons/files/${icon}.svg" class="file-icon" alt="" /><span>${displayLinkText}</span>${arrowSvg}</a>`;
+      }
+      return `<a href="${href}" class="text-link${extraClass}"${mdAttrs}${extAttrs}><span>${displayLinkText}</span>${arrowSvg}</a>`;
+    });
+  }
 
   // 5. Agent embed tag: <agent-embed src="..."></agent-embed> (runs before restoring inline code spans)
-  html = html.replace(
-    /&lt;agent-embed\b(?:(?!&gt;)[\s\S])*?\bsrc=(&quot;|&#039;)((?:(?!\1|&gt;)[\s\S])+?)\1(?:(?!&gt;)[\s\S])*?&gt;(?:\s*&lt;\/agent-embed&gt;)?/gi,
-    (_, _quote, src) => stashHtmlBlock(buildAgentEmbedCard(decodeFragmentToRaw(src)))
-  );
+  if (html.includes("&lt;") && /agent-embed/i.test(html)) {
+    html = html.replace(
+      /&lt;agent-embed\b(?:(?!&gt;)[\s\S])*?\bsrc=(&quot;|&#039;)((?:(?!\1|&gt;)[\s\S])+?)\1(?:(?!&gt;)[\s\S])*?&gt;(?:\s*&lt;\/agent-embed&gt;)?/gi,
+      (_, _quote, src) => stashHtmlBlock(buildAgentEmbedCard(decodeFragmentToRaw(src)))
+    );
+  }
 
   // 5.5 Auto-link bare local previewable file paths (POSIX roots, ~/, Windows drive paths)
   // outside HTML tags, inline code spans, protected blocks, and existing URLs.
@@ -3218,17 +3248,39 @@ function renderInlineMarkdown(text) {
     html = html.split(/(<[^>]+>)/g).map((part, idx) => (idx % 2 === 1 ? part : cleanWxText(part))).join("");
   }
 
-  // Bold + Italic, Bold, Italic
-  html = html.replace(/\*\*\*((?:[^*]|\*(?!\*\*))+?)\*\*\*/g, '<strong><em>$1</em></strong>');
-  html = html.replace(/(^|[^A-Za-z0-9_{}])___((?:[^_]|_(?!__))+?)___(?![A-Za-z0-9_{}])/g, '$1<strong><em>$2</em></strong>');
-  html = html.replace(/\*\*((?:[^*]|\*(?!\*))+?)\*\*/g, '<strong>$1</strong>');
-  html = html.replace(/(^|[^A-Za-z0-9_{}])__((?:[^_]|_(?!_))+?)__(?![A-Za-z0-9_{}])/g, '$1<strong>$2</strong>');
-  html = html.replace(/\*{2,}|\*([^*\n]+?)\*(?!\*)/g, (m, inner) => (inner !== undefined ? `<em>${inner}</em>` : m));
-  html = html.replace(/(^|[^A-Za-z0-9_{}])_([^_\n]+?)_(?![A-Za-z0-9_{}])/g, '$1<em>$2</em>');
+  // Bold + Italic, Bold, Italic (preserving exact precedence while skipping absent delimiters)
+  const hasStar = html.includes("*");
+  const hasUnder = html.includes("_");
+  if (hasStar || hasUnder) {
+    const hasDoubleStar = hasStar && html.includes("**");
+    const hasDoubleUnder = hasUnder && html.includes("__");
+    if (hasDoubleStar) {
+      html = html.replace(/\*\*\*((?:[^*]|\*(?!\*\*))+?)\*\*\*/g, '<strong><em>$1</em></strong>');
+    }
+    if (hasDoubleUnder) {
+      html = html.replace(/(^|[^A-Za-z0-9_{}])___((?:[^_]|_(?!__))+?)___(?![A-Za-z0-9_{}])/g, '$1<strong><em>$2</em></strong>');
+    }
+    if (hasDoubleStar) {
+      html = html.replace(/\*\*((?:[^*]|\*(?!\*))+?)\*\*/g, '<strong>$1</strong>');
+    }
+    if (hasDoubleUnder) {
+      html = html.replace(/(^|[^A-Za-z0-9_{}])__((?:[^_]|_(?!_))+?)__(?![A-Za-z0-9_{}])/g, '$1<strong>$2</strong>');
+    }
+    if (hasStar) {
+      html = html.replace(/\*{2,}|\*([^*\n]+?)\*(?!\*)/g, (m, inner) => (inner !== undefined ? `<em>${inner}</em>` : m));
+    }
+    if (hasUnder) {
+      html = html.replace(/(^|[^A-Za-z0-9_{}])_([^_\n]+?)_(?![A-Za-z0-9_{}])/g, '$1<em>$2</em>');
+    }
+  }
 
   // Strikethrough & Highlight
-  html = html.replace(/~~((?:[^~]|~(?!~))+?)~~/g, '<del>$1</del>');
-  html = html.replace(/==((?:[^=]|=(?!=))+?)==/g, '<mark class="md-highlight" style="background: rgba(255, 214, 10, 0.28); color: inherit; padding: 0 3px; border-radius: 3px;">$1</mark>');
+  if (html.includes("~~")) {
+    html = html.replace(/~~((?:[^~]|~(?!~))+?)~~/g, '<del>$1</del>');
+  }
+  if (html.includes("==")) {
+    html = html.replace(/==((?:[^=]|=(?!=))+?)==/g, '<mark class="md-highlight" style="background: rgba(255, 214, 10, 0.28); color: inherit; padding: 0 3px; border-radius: 3px;">$1</mark>');
+  }
 
   // Restore protected component HTML blocks first, then inline code spans
   if (protectedHtmlBlocks.length > 0) {

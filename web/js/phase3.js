@@ -52,6 +52,7 @@
     activeTerminalId: "",
     terminalLogs: {},
     narrationAudio: null,
+    narrationBlobUrl: "",
     dictateWs: null,
     dictateCtx: null,
     dictateStream: null,
@@ -2426,15 +2427,23 @@
     syncExpandInputButton() {
       const inputEl = document.getElementById("chat-input");
       const btn = document.getElementById("btn-expand-input");
-      const wrapper = inputEl?.closest(".textfield-wrapper");
       if (!inputEl || !btn) return;
       const val = inputEl.value || "";
+      const wrapper = inputEl.closest(".textfield-wrapper");
+      if (!val) {
+        if (!btn.classList.contains("hidden")) btn.classList.add("hidden");
+        if (wrapper?.classList.contains("has-expand-btn")) wrapper.classList.remove("has-expand-btn");
+        const countEl = document.getElementById("composer-expand-count");
+        if (countEl && countEl.textContent) countEl.textContent = "";
+        return;
+      }
       const shouldShow = !this.isComposerExpanded && (val.includes("\n") || val.length >= 38 || inputEl.scrollHeight > 54);
       btn.classList.toggle("hidden", !shouldShow);
       wrapper?.classList.toggle("has-expand-btn", shouldShow);
       const countEl = document.getElementById("composer-expand-count");
       if (countEl) {
-        countEl.textContent = val.length > 0 ? `${val.length}` : "";
+        const nextCount = `${val.length}`;
+        if (countEl.textContent !== nextCount) countEl.textContent = nextCount;
       }
     },
 
@@ -2885,7 +2894,6 @@
     renderSuggestedResponses() {
       const bar = document.getElementById("suggested-responses-bar");
       if (!bar) return;
-      this.syncSuggestedChipMaxWidth();
       const inputEl = document.getElementById("chat-input");
       const hasDraft = Boolean(inputEl && inputEl.value.trim().length > 0);
       const hasStagedDraft = Boolean(
@@ -2912,10 +2920,17 @@
         ? this.suggestedResponses.filter((text) => text && text.trim().length > 0 && text !== this.dismissedPredictedSuggestion)
         : [];
       if (visible.length === 0) {
-        bar.classList.add("hidden");
-        bar.innerHTML = "";
+        if (!bar.classList.contains("hidden")) bar.classList.add("hidden");
+        if (bar.innerHTML) bar.innerHTML = "";
+        this._lastSuggestRenderSig = "empty";
         return;
       }
+      const nextSig = `${isPredicted ? "p" : "n"}|${visible.join("\x1f")}`;
+      if (nextSig === this._lastSuggestRenderSig && !bar.classList.contains("hidden")) {
+        return;
+      }
+      this._lastSuggestRenderSig = nextSig;
+      this.syncSuggestedChipMaxWidth();
       bar.classList.remove("hidden");
       const sparkleSvg = isPredicted
         ? `<svg class="p3-suggest-sparkle" width="12" height="12" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 2l2.2 6.8L21 11l-6.8 2.2L12 20l-2.2-6.8L3 11l6.8-2.2L12 2z"/></svg>`
@@ -3340,14 +3355,26 @@
         const url = URL.createObjectURL(blob);
         const audio = new Audio(url);
         this.narrationAudio = audio;
+        this.narrationBlobUrl = url;
         if (title) title.textContent = typeof t === "function" ? t("🔊 正在语音播报") : "🔊 正在语音播报";
         document.getElementById("btn-narr-toggle").textContent = typeof t === "function" ? t("暂停") : "暂停";
         audio.onended = () => {
-          URL.revokeObjectURL(url);
           this.stopNarration();
         };
-        await audio.play();
+        audio.onerror = () => {
+          this.stopNarration();
+        };
+        try {
+          await audio.play();
+        } catch (playErr) {
+          this.stopNarration();
+          throw playErr;
+        }
       } catch (_) {
+        if (this.narrationBlobUrl) {
+          try { URL.revokeObjectURL(this.narrationBlobUrl); } catch (_) {}
+          this.narrationBlobUrl = "";
+        }
         // Browser speechSynthesis fallback
         if (typeof speechSynthesis !== "undefined") {
           const u = new SpeechSynthesisUtterance(cleaned);
@@ -3389,7 +3416,12 @@
     stopNarration() {
       if (this.narrationAudio) {
         try { this.narrationAudio.pause(); } catch (_) {}
+        try { this.narrationAudio.removeAttribute?.("src"); } catch (_) {}
         this.narrationAudio = null;
+      }
+      if (this.narrationBlobUrl) {
+        try { URL.revokeObjectURL(this.narrationBlobUrl); } catch (_) {}
+        this.narrationBlobUrl = "";
       }
       if (typeof speechSynthesis !== "undefined") {
         try { speechSynthesis.cancel(); } catch (_) {}

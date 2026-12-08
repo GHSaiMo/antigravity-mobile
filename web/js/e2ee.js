@@ -1191,6 +1191,7 @@
       pathname === "/icon.png" ||
       pathname === "/gateway/desktop-bundle.js" ||
       pathname.startsWith("/js/") ||
+      pathname.startsWith("/i18n/") ||
       pathname.startsWith("/icons/") ||
       pathname.startsWith("/symbols-icons/") ||
       pathname.startsWith("/manifest")
@@ -1351,6 +1352,7 @@
               enc.encode(JSON.stringify(openFrame)),
               frameAad(creds.deviceId, "ws-open")
             );
+            if (this.readyState >= NativeWebSocket.CLOSING) return;
             this._raw.send(frame0);
             this.readyState = NativeWebSocket.OPEN;
             while (this._pendingSends.length > 0) {
@@ -1361,17 +1363,22 @@
             if (typeof this.onopen === "function") this.onopen(ev);
             this.dispatchEvent(ev);
           } catch (err) {
-            this.close(1008, "e2ee_open_failed");
+            if (this.readyState < NativeWebSocket.CLOSING) {
+              this.close(1008, "e2ee_open_failed");
+            }
           }
         });
       });
 
       this._raw.addEventListener("message", (ev) => {
+        if (this.readyState >= NativeWebSocket.CLOSING) return;
         const rawData = ev.data;
         this._recvChain = this._recvChain.then(async () => {
+          if (this.readyState >= NativeWebSocket.CLOSING) return;
           let seq = 0;
           try {
             const aesKey = await this._aesPromise;
+            if (this.readyState >= NativeWebSocket.CLOSING) return;
             let buf;
             if (rawData instanceof ArrayBuffer) {
               buf = new Uint8Array(rawData);
@@ -1380,17 +1387,20 @@
             } else {
               return;
             }
+            if (this.readyState >= NativeWebSocket.CLOSING) return;
             seq = this._s2cSeq++;
             const aad = this._useSeq
               ? frameSeqAad(creds.deviceId, "ws-s2c", seq)
               : frameAad(creds.deviceId, "ws-s2c");
             const plain = await aesDecrypt(aesKey, buf, aad);
+            if (this.readyState >= NativeWebSocket.CLOSING) return;
             if (!plain || plain.length < 1) return;
             const headerByte = plain[0];
             const isCompressed = (headerByte & 0x80) !== 0;
             const msgType = headerByte & 0x7f;
-            const rawPayload = plain.slice(1);
+            const rawPayload = plain.subarray(1);
             const payload = isCompressed ? await inflateRawBytes(rawPayload) : rawPayload;
+            if (this.readyState >= NativeWebSocket.CLOSING) return;
             let outData;
             if (msgType === 1) {
               outData = dec.decode(payload);
@@ -1403,6 +1413,7 @@
             if (typeof this.onmessage === "function") this.onmessage(msgEv);
             this.dispatchEvent(msgEv);
           } catch (_) {
+            if (this.readyState >= NativeWebSocket.CLOSING) return;
             if (this._useSeq && seq === 0) {
               serverCaps.delete(CAP_WS_SEQ1);
             }
@@ -1435,6 +1446,7 @@
     }
 
     send(data) {
+      if (this.readyState >= NativeWebSocket.CLOSING) return;
       if (this.readyState !== NativeWebSocket.OPEN) {
         this._pendingSends.push(data);
         return;
@@ -1486,6 +1498,7 @@
 
     close(code, reason) {
       this.readyState = NativeWebSocket.CLOSING;
+      this._pendingSends.length = 0;
       try {
         this._raw.close(code, reason);
       } catch (_) {}

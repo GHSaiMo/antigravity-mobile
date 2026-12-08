@@ -254,9 +254,16 @@ function initApp() {
   };
 
   if ("serviceWorker" in navigator) {
-    navigator.serviceWorker.register("/sw.js").then((reg) => {
-      reg.update().catch(() => {});
-    }).catch(() => {});
+    const registerSw = () => {
+      navigator.serviceWorker.register("/sw.js").then((reg) => {
+        reg.update().catch(() => {});
+      }).catch(() => {});
+    };
+    if (document.readyState === "complete") {
+      registerSw();
+    } else {
+      window.addEventListener("load", registerSw, { once: true });
+    }
   }
 
   window.addEventListener("hashchange", renderRoute);
@@ -4759,10 +4766,25 @@ function initApp() {
 }
 
 function bootApp() {
-  if (window.I18n && typeof window.I18n.ready === "function") {
-    window.I18n.ready().then(initApp, initApp);
-  } else {
-    initApp();
+  const i18n = window.I18n;
+  const needDeferredI18nRefresh = Boolean(
+    i18n &&
+    typeof i18n.ready === "function" &&
+    typeof i18n.isPackLoaded === "function" &&
+    typeof i18n.getLanguage === "function" &&
+    !i18n.isPackLoaded(i18n.getLanguage())
+  );
+  // Run app boot in parallel with async locale pack loading so non-zh-CN users
+  // do not block routing, initial API fetches, or WebSocket connect behind /i18n/<lang>.json.
+  initApp();
+  if (needDeferredI18nRefresh) {
+    i18n.ready().then(() => {
+      if (typeof i18n.refreshUI === "function") {
+        i18n.refreshUI({ skipDomIfDone: true });
+      } else if (typeof i18n.translateDOM === "function") {
+        i18n.translateDOM(document, true);
+      }
+    }).catch(() => {});
   }
 }
 

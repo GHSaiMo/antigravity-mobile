@@ -2177,17 +2177,22 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   border-radius: inherit;
   padding: 1.35px;
   background: var(--chip-xhigh-rim);
-  background-size: 240% 240%;
-  animation: mp-chip-rim-flow 5.5s linear infinite;
+  will-change: opacity;
+  animation: mp-chip-rim-flow 2.8s ease-in-out 2;
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
   mask-composite: exclude;
   pointer-events: none;
 }
 @keyframes mp-chip-rim-flow {
-  0% { background-position: 0% 50%; }
-  50% { background-position: 100% 50%; }
-  100% { background-position: 0% 50%; }
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.62; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .chip-model-switch.chip-xhigh::before {
+    animation: none;
+    will-change: auto;
+  }
 }
 
 /* Long-press 2-level Model Picker Popover */

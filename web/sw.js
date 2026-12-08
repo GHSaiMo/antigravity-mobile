@@ -1,11 +1,11 @@
-const CACHE_NAME = "antigravity-mobile-v166";
+const SW_CACHE_PREFIX = "antigravity-mobile-";
+const CACHE_NAME = "antigravity-mobile-v167";
 const ASSETS = [
-  "/",
   "/index.html",
-  "/style.css?v=108",
+  "/style.css?v=109",
   "/js/boot.js?v=5",
   "/js/embed_sandbox.html?v=1",
-  "/js/i18n.js?v=44",
+  "/js/i18n.js?v=45",
   "/js/shared/mgy_dialog.js?v=4",
   "/js/shared/browser_alerts.js?v=5",
   "/js/shared/events_bus.js?v=1",
@@ -18,14 +18,14 @@ const ASSETS = [
   "/js/shared/hub_devices.js?v=2",
   "/js/shared/ui_prefs_sync.js?v=8",
   "/js/shared/drafts_sync.js?v=6",
-  "/js/e2ee.js?v=10",
+  "/js/e2ee.js?v=11",
   "/js/error_diagnostics.js?v=9",
-  "/js/core.js?v=55",
+  "/js/core.js?v=56",
   "/js/nav.js?v=78",
   "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=73",
-  "/js/actions.js?v=61",
-  "/js/media.js?v=52",
+  "/js/chat.js?v=74",
+  "/js/actions.js?v=62",
+  "/js/media.js?v=53",
   "/js/cockpit.js?v=53",
   "/js/scan.js?v=3",
   "/js/msgmenu.js?v=10",
@@ -34,28 +34,14 @@ const ASSETS = [
   "/js/changes.js?v=3",
   "/js/git.js?v=13",
   "/js/models.js?v=7",
-  "/js/subagents.js?v=7",
+  "/js/subagents.js?v=8",
   "/js/swarm.js?v=10",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=27",
-  "/js/v233.js?v=24",
+  "/js/phase3.js?v=28",
+  "/js/v233.js?v=25",
   "/js/phase4.js?v=9",
   "/js/push_channels.js?v=2",
-  "/js/init.js?v=82",
-  "/manifest.json",
-  "/manifest-zh-hant.json",
-  "/manifest-en.json",
-  "/manifest-ja.json",
-  "/manifest-tr.json",
-  "/manifest-vi.json",
-  "/manifest-ko.json",
-  "/manifest-pt-br.json",
-  "/manifest-ru.json",
-  "/manifest-es.json",
-  "/manifest-de.json",
-  "/manifest-fr.json",
-  "/manifest-id.json",
-  "/manifest-th.json",
+  "/js/init.js?v=83",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -107,17 +93,36 @@ let swAesKey = null;
 let swAesKeyB64 = null;
 let swClockOffsetMs = 0;
 
+let swDbPromise = null;
+
 function openSwIDB() {
-  return new Promise((resolve, reject) => {
+  if (swDbPromise) return swDbPromise;
+  swDbPromise = new Promise((resolve, reject) => {
     const req = indexedDB.open(SW_IDB_NAME, 1);
     req.onupgradeneeded = () => {
       if (!req.result.objectStoreNames.contains(SW_IDB_STORE)) {
         req.result.createObjectStore(SW_IDB_STORE);
       }
     };
-    req.onsuccess = () => resolve(req.result);
-    req.onerror = () => reject(req.error);
+    req.onsuccess = () => {
+      const db = req.result;
+      if (db && typeof db === "object") {
+        db.onclose = () => {
+          swDbPromise = null;
+        };
+        db.onversionchange = () => {
+          swDbPromise = null;
+          try { db.close?.(); } catch (_) {}
+        };
+      }
+      resolve(db);
+    };
+    req.onerror = () => {
+      swDbPromise = null;
+      reject(req.error);
+    };
   });
+  return swDbPromise;
 }
 
 async function idbGetKey(key) {
@@ -130,6 +135,7 @@ async function idbGetKey(key) {
       req.onerror = () => resolve(null);
     });
   } catch (_) {
+    swDbPromise = null;
     return null;
   }
 }
@@ -145,7 +151,9 @@ async function idbSetKey(key, value) {
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
     });
-  } catch (_) {}
+  } catch (_) {
+    swDbPromise = null;
+  }
 }
 
 async function idbGetCreds() {
@@ -350,12 +358,50 @@ self.addEventListener("message", (event) => {
   event.waitUntil(Promise.all(tasks));
 });
 
-self.addEventListener("install", (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME)
-      .then((cache) => Promise.allSettled(ASSETS.map((u) => cache.add(new Request(u, { cache: "reload" })))))
-      .catch(() => {})
+async function precacheAssetsIncremental() {
+  const targetCache = await caches.open(CACHE_NAME);
+  let priorCaches = [];
+  try {
+    const allKeys = await caches.keys();
+    const priorKeys = allKeys.filter((k) => k.startsWith(SW_CACHE_PREFIX) && k !== CACHE_NAME);
+    priorCaches = await Promise.all(priorKeys.map((k) => caches.open(k)));
+  } catch (_) {
+    priorCaches = [];
+  }
+
+  await Promise.allSettled(
+    ASSETS.map(async (assetUrl) => {
+      try {
+        const existing = await targetCache.match(assetUrl);
+        if (existing) return;
+
+        // Immutable ?v=N entries can be copied directly from prior SW shell caches with zero network traffic.
+        const isVersioned = assetUrl.includes("?v=");
+        if (isVersioned && priorCaches.length > 0) {
+          for (let i = 0; i < priorCaches.length; i++) {
+            const hit = await priorCaches[i].match(assetUrl);
+            if (hit && hit.ok) {
+              await targetCache.put(assetUrl, hit.clone());
+              return;
+            }
+          }
+        }
+
+        // Let versioned assets reuse HTTP cache on first visit; revalidate unversioned shell assets.
+        const req = isVersioned
+          ? new Request(assetUrl)
+          : new Request(assetUrl, { cache: "no-cache" });
+        const resp = await fetch(req);
+        if (resp && resp.ok) {
+          await targetCache.put(assetUrl, resp);
+        }
+      } catch (_) {}
+    })
   );
+}
+
+self.addEventListener("install", (event) => {
+  event.waitUntil(precacheAssetsIncremental().catch(() => {}));
   self.skipWaiting();
 });
 
@@ -363,7 +409,9 @@ self.addEventListener("activate", (event) => {
   event.waitUntil(
     caches.keys().then((keys) =>
       Promise.all(
-        keys.filter((k) => k !== CACHE_NAME).map((k) => caches.delete(k))
+        keys
+          .filter((k) => k.startsWith(SW_CACHE_PREFIX) && k !== CACHE_NAME)
+          .map((k) => caches.delete(k))
       )
     )
   );

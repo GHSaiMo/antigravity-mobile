@@ -78,6 +78,45 @@
     th: []
   };
 
+  // Partitioned rule subset that can match strings without CJK characters (e.g. MB/GB or alternations).
+  // Non-CJK strings test only this tiny list instead of scanning all 211+ CJK-anchored regex rules.
+  const DYNAMIC_NON_CJK_RULES_BY_LANG = {
+    en: [],
+    ja: [],
+    "zh-Hant": [],
+    tr: [],
+    vi: [],
+    ko: [],
+    "pt-BR": [],
+    ru: [],
+    es: [],
+    de: [],
+    fr: [],
+    id: [],
+    th: []
+  };
+
+  const DYNAMIC_CJK_RULES_BY_LANG = {
+    en: [],
+    ja: [],
+    "zh-Hant": [],
+    tr: [],
+    vi: [],
+    ko: [],
+    "pt-BR": [],
+    ru: [],
+    es: [],
+    de: [],
+    fr: [],
+    id: [],
+    th: []
+  };
+
+  const TRANSLATE_CACHE_MAX = 2048;
+  const TRANSLATE_CACHE_MAX_TEXT_LEN = 512;
+  const translateCache = new Map();
+  let translateCacheLang = "";
+
   const loadedPacks = new Set(["zh-CN"]);
   const pendingLoads = new Map();
   let enFallbackRequested = false;
@@ -87,6 +126,35 @@
   let currentPreference = "system";
   let activeLang = "en";
   let switchSeq = 0;
+
+  function clearTranslateCache() {
+    translateCache.clear();
+    translateCacheLang = "";
+  }
+
+  function canRuleMatchWithoutCjk(re) {
+    if (!re || typeof re.source !== "string") return true;
+    const src = re.source;
+    if (!CJK_CHAR_RE.test(src)) return true;
+    // Defensive: rules with top-level alternations or Unicode escapes may match non-CJK input.
+    if (src.includes("|") || /\\u[0-9a-f]{4}/i.test(src)) return true;
+    return false;
+  }
+
+  function partitionCompiledRules(compiled) {
+    const cjkRules = [];
+    const nonCjkRules = [];
+    for (let i = 0; i < compiled.length; i++) {
+      const rule = compiled[i];
+      const re = Array.isArray(rule) ? rule[0] : rule?.regex;
+      if (canRuleMatchWithoutCjk(re)) {
+        nonCjkRules.push(rule);
+      } else {
+        cjkRules.push(rule);
+      }
+    }
+    return { cjkRules, nonCjkRules };
+  }
 
   function packUrlForLang(lang) {
     return `/i18n/${encodeURIComponent(lang)}.json?v=${PACK_VERSION}`;
@@ -114,9 +182,14 @@
   function registerPack(lang, pack) {
     if (!lang || lang === "zh-CN" || !pack || typeof pack !== "object") return false;
     const dictObj = pack.dict && typeof pack.dict === "object" ? pack.dict : pack;
+    const compiled = compileRules(pack.rules);
+    const { cjkRules, nonCjkRules } = partitionCompiledRules(compiled);
     DICTS[lang] = dictObj;
-    DYNAMIC_RULES_BY_LANG[lang] = compileRules(pack.rules);
+    DYNAMIC_RULES_BY_LANG[lang] = compiled;
+    DYNAMIC_CJK_RULES_BY_LANG[lang] = cjkRules;
+    DYNAMIC_NON_CJK_RULES_BY_LANG[lang] = nonCjkRules;
     loadedPacks.add(lang);
+    clearTranslateCache();
     return true;
   }
 
@@ -453,16 +526,17 @@
     return en;
   }
 
-  function applyDictAndRules(text, trimmed, dict, rules) {
+  function applyDictAndRules(text, trimmed, dict, rules, nonCjkRules, hasCjk) {
     if (dict && Object.prototype.hasOwnProperty.call(dict, text)) {
       return dict[text];
     }
     if (dict && Object.prototype.hasOwnProperty.call(dict, trimmed)) {
       return text.replace(trimmed, dict[trimmed]);
     }
-    if (rules) {
-      for (let i = 0; i < rules.length; i++) {
-        const rule = rules[i];
+    const candidateRules = hasCjk ? rules : nonCjkRules;
+    if (candidateRules && candidateRules.length > 0) {
+      for (let i = 0; i < candidateRules.length; i++) {
+        const rule = candidateRules[i];
         const re = Array.isArray(rule) ? rule[0] : rule?.regex;
         const repl = Array.isArray(rule) ? rule[1] : rule?.replace;
         if (re && re.test(trimmed)) {
@@ -475,27 +549,61 @@
 
   function translateText(text) {
     if (typeof text !== "string" || activeLang === "zh-CN") return text;
+    if (translateCacheLang !== activeLang) {
+      translateCache.clear();
+      translateCacheLang = activeLang;
+    }
+    const canCache = text.length <= TRANSLATE_CACHE_MAX_TEXT_LEN && loadedPacks.has(activeLang);
+    if (canCache && translateCache.has(text)) {
+      const cached = translateCache.get(text);
+      translateCache.delete(text);
+      translateCache.set(text, cached);
+      return cached;
+    }
+
     const trimmed = text.trim();
+    const hasCjk = trimmed.length > 0 && CJK_CHAR_RE.test(trimmed);
     const dict = DICTS[activeLang] || DICTS.en;
     const rules = DYNAMIC_RULES_BY_LANG[activeLang] || DYNAMIC_RULES_BY_LANG.en;
-    const hit = applyDictAndRules(text, trimmed, dict, rules);
-    if (hit !== null) {
-      return hit;
-    }
-    // English-first fallback: if a non-Chinese language (e.g. Japanese/Turkish) misses a key/pattern,
-    // fall back to English rather than leaking the Chinese source key.
-    // Traditional Chinese stays Chinese rather than leaking English on unmatched runtime strings.
-    if (activeLang !== "zh-Hant" && activeLang !== "en") {
-      if (loadedPacks.has("en")) {
-        const enFallback = applyDictAndRules(text, trimmed, DICTS.en, DYNAMIC_RULES_BY_LANG.en);
-        if (enFallback !== null) {
-          return enFallback;
+    const nonCjkRules = DYNAMIC_NON_CJK_RULES_BY_LANG[activeLang] || DYNAMIC_NON_CJK_RULES_BY_LANG.en;
+    let result = applyDictAndRules(text, trimmed, dict, rules, nonCjkRules, hasCjk);
+    let skipCacheWrite = false;
+
+    if (result === null) {
+      // English-first fallback: if a non-Chinese language (e.g. Japanese/Turkish) misses a key/pattern,
+      // fall back to English rather than leaking the Chinese source key.
+      // Traditional Chinese stays Chinese rather than leaking English on unmatched runtime strings.
+      if (activeLang !== "zh-Hant" && activeLang !== "en") {
+        if (loadedPacks.has("en")) {
+          const enFallback = applyDictAndRules(
+            text,
+            trimmed,
+            DICTS.en,
+            DYNAMIC_RULES_BY_LANG.en,
+            DYNAMIC_NON_CJK_RULES_BY_LANG.en,
+            hasCjk
+          );
+          if (enFallback !== null) {
+            result = enFallback;
+          }
+        } else if (loadedPacks.has(activeLang) && hasCjk) {
+          triggerEnFallbackLoad();
+          skipCacheWrite = true;
         }
-      } else if (loadedPacks.has(activeLang) && CJK_CHAR_RE.test(trimmed)) {
-        triggerEnFallbackLoad();
+      }
+      if (result === null) {
+        result = text;
       }
     }
-    return text;
+
+    if (canCache && !skipCacheWrite) {
+      if (translateCache.size >= TRANSLATE_CACHE_MAX) {
+        const oldestKey = translateCache.keys().next().value;
+        translateCache.delete(oldestKey);
+      }
+      translateCache.set(text, result);
+    }
+    return result;
   }
 
   function t(text, params) {
@@ -570,13 +678,13 @@
     return false;
   }
 
-  function translateTextNode(node, isSourceLang) {
+  function translateTextNode(node, isSourceLang, skipAncestorCheck = false) {
     if (!node || node.nodeType !== Node.TEXT_NODE) return;
     const val = node.nodeValue;
     if (!val || !val.trim()) return;
     const pTag = node.parentElement && node.parentElement.tagName ? node.parentElement.tagName.toLowerCase() : "";
     if (SKIP_TEXT_ONLY_TAGS.has(pTag)) return;
-    if (isInsideSkippedSubtree(node)) return;
+    if (!skipAncestorCheck && isInsideSkippedSubtree(node)) return;
     if (!node._i18nRawText || (node._i18nLastOut !== undefined && val !== node._i18nLastOut)) {
       node._i18nRawText = val;
     }
@@ -587,10 +695,13 @@
     }
   }
 
-  function translateElementAttrs(el, isSourceLang) {
+  const TRANSLATABLE_ATTRS = ["placeholder", "title", "aria-label"];
+
+  function translateElementAttrs(el, isSourceLang, skipAncestorCheck = false) {
     if (!el || el.nodeType !== Node.ELEMENT_NODE) return;
-    if (isInsideSkippedSubtree(el)) return;
-    ["placeholder", "title", "aria-label"].forEach((attr) => {
+    if (!skipAncestorCheck && isInsideSkippedSubtree(el)) return;
+    for (let i = 0; i < TRANSLATABLE_ATTRS.length; i++) {
+      const attr = TRANSLATABLE_ATTRS[i];
       const currentVal = el.getAttribute(attr);
       if (currentVal) {
         const rawKey = "_i18nRaw_" + attr;
@@ -604,7 +715,7 @@
           el.setAttribute(attr, next);
         }
       }
-    });
+    }
   }
 
   function translateDOM(root, force = false) {
@@ -671,8 +782,10 @@
       // 2. Scan text nodes & common attributes
       const targetRoot = root === document ? document.body : root;
       if (!targetRoot || typeof document.createTreeWalker !== "function") return;
+      if (targetRoot === document.body && isSkippedElement(targetRoot)) return;
       if (targetRoot.nodeType === Node.ELEMENT_NODE) {
-        translateElementAttrs(targetRoot, isSourceLang);
+        // targetRoot was already verified outside skipped subtrees above.
+        translateElementAttrs(targetRoot, isSourceLang, true);
       }
 
       const walk = document.createTreeWalker(
@@ -688,12 +801,14 @@
         }
       );
 
+      // TreeWalker FILTER_REJECT guarantees no yielded node lies inside a skipped subtree,
+      // so skip redundant O(depth) ancestor selector checks per node.
       let node;
       while ((node = walk.nextNode())) {
         if (node.nodeType === Node.TEXT_NODE) {
-          translateTextNode(node, isSourceLang);
+          translateTextNode(node, isSourceLang, true);
         } else if (node.nodeType === Node.ELEMENT_NODE) {
-          translateElementAttrs(node, isSourceLang);
+          translateElementAttrs(node, isSourceLang, true);
         }
       }
     } finally {
@@ -764,9 +879,11 @@
     return detectSystemLanguage();
   }
 
-  function refreshUIForActiveLang() {
+  function refreshUIForActiveLang(opts) {
     if (typeof document === "undefined") return;
-    translateDOM(document, true);
+    if (!opts || !opts.skipDomIfDone || !initialDomPassDone) {
+      translateDOM(document, true);
+    }
     startDOMObserver();
 
     // Re-render live JS-driven views so dynamic templates update immediately on language switch
@@ -826,6 +943,7 @@
       }
     }
     activeLang = resolveActiveLanguage(currentPreference);
+    clearTranslateCache();
     const seq = ++switchSeq;
 
     if (typeof document !== "undefined") {
@@ -872,6 +990,7 @@
     } catch (_) {}
     currentPreference = normalizePreference(saved);
     activeLang = resolveActiveLanguage(currentPreference);
+    clearTranslateCache();
 
     if (typeof document !== "undefined") {
       document.documentElement.lang = activeLang;
@@ -976,6 +1095,7 @@
     isId,
     isTh,
     translateDOM,
+    refreshUI: refreshUIForActiveLang,
     formatRelativeTime,
   };
 });

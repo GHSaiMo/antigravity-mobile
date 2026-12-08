@@ -1246,3 +1246,48 @@ test("math font commands (\\mathcal, \\mathscr, \\mathbb, \\mathfrak, \\cal) ren
   assert.ok(!fallbackHtml.includes("\\mathcal"), `fallback HTML must not leak raw \\mathcal: ${fallbackHtml}`);
   assert.ok(fallbackHtml.includes("ℒ") && fallbackHtml.includes("𝒜ℬ") && fallbackHtml.includes("ℒₜₒₜₐₗ"), `unexpected fallback HTML: ${fallbackHtml}`);
 });
+
+test("#11.12 renderInlineMarkdown single-pass HTML entity map and fast-path gates preserve full parity", () => {
+  // All 25 named & numeric entities normalize cleanly in one map-backed pass
+  const entitiesIn = [
+    "&nbsp;", "&#160;", "&ensp;", "&emsp;",
+    "&mdash;", "&#8212;", "&ndash;", "&#8211;", "&hellip;", "&#8230;",
+    "&rarr;", "&#8594;", "&larr;", "&#8592;", "&harr;", "&#8596;",
+    "&rArr;", "&#8658;", "&lArr;", "&#8656;", "&hArr;", "&#8660;",
+    "&times;", "&#215;", "&divide;", "&#247;", "&plusmn;", "&#177;",
+    "&le;", "&#8804;", "&ge;", "&#8805;", "&ne;", "&#8800;",
+    "&approx;", "&#8776;", "&equiv;", "&#8801;", "&infin;", "&#8734;",
+    "&bull;", "&#8226;", "&middot;", "&#183;", "&deg;", "&#176;",
+    "&copy;", "&#169;", "&reg;", "&#174;", "&trade;", "&#8482;",
+  ].join("|");
+  const expectedOut = [
+    "\u00A0", "\u00A0", "\u00A0", "\u00A0",
+    "—", "—", "–", "–", "…", "…",
+    "→", "→", "←", "←", "↔", "↔",
+    "⇒", "⇒", "⇐", "⇐", "⇔", "⇔",
+    "×", "×", "÷", "÷", "±", "±",
+    "≤", "≤", "≥", "≥", "≠", "≠",
+    "≈", "≈", "≡", "≡", "∞", "∞",
+    "•", "•", "·", "·", "°", "°",
+    "©", "©", "®", "®", "™", "™",
+  ].join("|");
+  assert.equal(media.renderInlineMarkdown(entitiesIn), expectedOut);
+
+  // Unknown entities & code spans stay safe
+  assert.equal(media.renderInlineMarkdown("a &unknown; `&rarr;` b"), 'a &amp;unknown; <code class="inline-code">&amp;rarr;</code> b');
+
+  // Inline HTML tags gated on "<" and ___HTML_*___ restore still convert properly
+  const tagsOut = media.renderInlineMarkdown("<b>bold</b> <i>ital</i> <s>del</s> <mark>hi</mark> <u>u</u> <sup>2</sup> <sub>0</sub> <kbd>Cmd</kbd><br/>next");
+  assert.ok(tagsOut.includes("<strong>bold</strong>"));
+  assert.ok(tagsOut.includes("<em>ital</em>"));
+  assert.ok(tagsOut.includes("<del>del</del>"));
+  assert.ok(tagsOut.includes('<mark class="md-highlight"'));
+  assert.ok(tagsOut.includes("<u>u</u>"));
+  assert.ok(tagsOut.includes("<sup>2</sup>"));
+  assert.ok(tagsOut.includes("<sub>0</sub>"));
+  assert.ok(tagsOut.includes('<code class="inline-code">[Cmd]</code>'));
+  assert.ok(tagsOut.includes("<br/>next"));
+
+  // Plain text fast-path (no &, <, *, _, [, ~~, ==) passes straight through untouched
+  assert.equal(media.renderInlineMarkdown("Plain streaming token 12345."), "Plain streaming token 12345.");
+});

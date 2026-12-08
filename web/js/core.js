@@ -700,11 +700,19 @@ function resolveUploadImageFilename(file, uploadBlob) {
   return rawName;
 }
 
+function revokeMediaBlobUrl(urlOrItem) {
+  const url = typeof urlOrItem === "string" ? urlOrItem : (urlOrItem && urlOrItem.previewUrl);
+  if (url && String(url).startsWith("blob:")) {
+    try { URL.revokeObjectURL(url); } catch (_) {}
+  }
+}
+
 function clearPendingMedia() {
   for (const img of pendingImages) {
-    if (img && img.previewUrl && String(img.previewUrl).startsWith("blob:")) {
-      try { URL.revokeObjectURL(img.previewUrl); } catch (_) {}
-    }
+    revokeMediaBlobUrl(img);
+  }
+  for (const att of pendingAttachments) {
+    revokeMediaBlobUrl(att);
   }
   pendingImages = [];
   pendingAttachments = [];
@@ -722,8 +730,17 @@ function restoreComposerAttachmentsFromDraft(draft, { preserveUploading = false 
     if (img.uploading && preserveUploading) continue;
     if (img.attachmentId && img.previewUrl && String(img.previewUrl).startsWith("blob:")) {
       prevBlobByAttId.set(img.attachmentId, img.previewUrl);
-    } else if (img.previewUrl && String(img.previewUrl).startsWith("blob:")) {
-      try { URL.revokeObjectURL(img.previewUrl); } catch (_) {}
+    } else {
+      revokeMediaBlobUrl(img);
+    }
+  }
+  for (const att of pendingAttachments) {
+    if (!att) continue;
+    if (att.uploading && preserveUploading) continue;
+    if (att.attachmentId && att.previewUrl && String(att.previewUrl).startsWith("blob:")) {
+      prevBlobByAttId.set(att.attachmentId, att.previewUrl);
+    } else {
+      revokeMediaBlobUrl(att);
     }
   }
 
@@ -755,6 +772,8 @@ function restoreComposerAttachmentsFromDraft(draft, { preserveUploading = false 
         uploading: false,
       });
     } else {
+      const reusedBlob = prevBlobByAttId.get(att.attachmentId) || "";
+      if (reusedBlob) usedBlobAttIds.add(att.attachmentId);
       nextAtts.push({
         id: att.attachmentId,
         attachmentId: att.attachmentId,
@@ -765,6 +784,7 @@ function restoreComposerAttachmentsFromDraft(draft, { preserveUploading = false 
         sha256: att.sha256 || "",
         gatewayPath: att.gatewayPath || "",
         kind: att.kind || "file",
+        previewUrl: reusedBlob,
         estimatedTokens: att.estimatedTokens || 0,
         uploading: false,
       });
@@ -774,7 +794,7 @@ function restoreComposerAttachmentsFromDraft(draft, { preserveUploading = false 
   // Revoke any un-reused blob URLs
   for (const [attId, blobUrl] of prevBlobByAttId.entries()) {
     if (!usedBlobAttIds.has(attId)) {
-      try { URL.revokeObjectURL(blobUrl); } catch (_) {}
+      revokeMediaBlobUrl(blobUrl);
     }
   }
 
@@ -1023,6 +1043,7 @@ function removePendingAttachment(id) {
   if (att && att.uploading) {
     cancelledTempUploadIds.add(id);
   }
+  revokeMediaBlobUrl(att);
   pendingAttachments = pendingAttachments.filter(item => item.id !== id);
   renderImagePreviews();
   const attId = att && !att.uploading ? (att.attachmentId || att.id || "") : "";
@@ -1249,6 +1270,7 @@ function handleFilesSelected(files) {
         if (!res.ok || !data.id) throw new Error(data.message || data.error || `HTTP ${res.status}`);
         if (cancelledTempUploadIds.has(tempId)) {
           cancelledTempUploadIds.delete(tempId);
+          revokeMediaBlobUrl(localPreviewUrl);
           return;
         }
         const descriptor = {
@@ -1268,6 +1290,7 @@ function handleFilesSelected(files) {
         if (sameScopeNow && idx >= 0) {
           const dupIdx = pendingAttachments.findIndex((a, j) => j !== idx && (a.attachmentId === data.id || a.id === data.id));
           if (dupIdx >= 0) {
+            revokeMediaBlobUrl(pendingAttachments[idx]?.previewUrl || localPreviewUrl);
             pendingAttachments.splice(idx, 1);
           } else {
             pendingAttachments[idx] = {
@@ -1286,6 +1309,8 @@ function handleFilesSelected(files) {
             };
           }
           renderImagePreviews();
+        } else {
+          revokeMediaBlobUrl(localPreviewUrl);
         }
         if (targetScopeKey && window.MgyDraftsSync) {
           window.MgyDraftsSync.addAttachment(targetScopeKey, descriptor, targetMeta);
@@ -1293,6 +1318,8 @@ function handleFilesSelected(files) {
       })
       .catch((err) => {
         cancelledTempUploadIds.delete(tempId);
+        const failed = pendingAttachments.find((a) => a.id === tempId);
+        revokeMediaBlobUrl(failed?.previewUrl || localPreviewUrl);
         pendingAttachments = pendingAttachments.filter((a) => a.id !== tempId);
         renderImagePreviews();
         if (typeof showToast === "function") showToast(`上传失败: ${err.message}`, 3200);

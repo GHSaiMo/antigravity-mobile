@@ -1311,26 +1311,28 @@ window.openMarkdownViewer = openMarkdownViewer;
 window.closeMarkdownViewer = closeMarkdownViewer;
 
 // Antigravity 2.39.0: Quote selected text (or current artifact/file) from Markdown/HTML preview into composer.
-document.getElementById("btn-md-viewer-add-to-chat")?.addEventListener("click", () => {
-  const tr = (s) => (typeof t === "function" ? t(s) : s);
-  let selected = "";
-  try {
-    selected = String(window.getSelection?.()?.toString() || "").trim();
-  } catch (_) {}
-  const inputEl = document.getElementById("chat-input") || document.getElementById("message-input");
-  const titleLabel = currentViewerFilename || currentViewerUri || "Artifact";
-  const snippet = selected
-    ? `> ${selected.slice(0, 600).replace(/\n/g, "\n> ")}\n\n`
-    : `@${titleLabel} `;
-  if (inputEl) {
-    const cur = inputEl.value || "";
-    inputEl.value = cur ? `${cur.trimEnd()}\n${snippet}` : snippet;
-    inputEl.dispatchEvent(new Event("input", { bubbles: true }));
-    closeMarkdownViewer();
-    inputEl.focus();
-    showToast?.(selected ? tr("已引用选区到输入框") : tr("已引用文档到输入框"));
-  }
-});
+if (typeof document !== "undefined") {
+  document.getElementById("btn-md-viewer-add-to-chat")?.addEventListener("click", () => {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    let selected = "";
+    try {
+      selected = String(window.getSelection?.()?.toString() || "").trim();
+    } catch (_) {}
+    const inputEl = document.getElementById("chat-input") || document.getElementById("message-input");
+    const titleLabel = currentViewerFilename || currentViewerUri || "Artifact";
+    const snippet = selected
+      ? `> ${selected.slice(0, 600).replace(/\n/g, "\n> ")}\n\n`
+      : `@${titleLabel} `;
+    if (inputEl) {
+      const cur = inputEl.value || "";
+      inputEl.value = cur ? `${cur.trimEnd()}\n${snippet}` : snippet;
+      inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+      closeMarkdownViewer();
+      inputEl.focus();
+      showToast?.(selected ? tr("已引用选区到输入框") : tr("已引用文档到输入框"));
+    }
+  });
+}
 
 function enableSheetPullToDismiss(sheetEl, closeCallback) {
   if (!sheetEl) return;
@@ -2041,6 +2043,111 @@ async function unpairDevice() {
 
 let clearCacheConfirmTimer = 0;
 
+const CACHE_CLEAR_PRESERVE_EXACT_KEYS = new Set([
+  "agy_paired",
+  "agy_device_id",
+  "agy_device_key",
+  "antigravity_language",
+  "antigravity_theme",
+]);
+
+function isCriticalCacheClearKey(key) {
+  if (!key) return false;
+  if (CACHE_CLEAR_PRESERVE_EXACT_KEYS.has(key)) return true;
+  if (key.startsWith("agy_e2ee_") || key.startsWith("mgy_e2ee_")) return true;
+  return false;
+}
+
+function clearNonCriticalLocalStorage(storage) {
+  if (!storage || typeof storage.length !== "number" || typeof storage.key !== "function") return;
+  const ROAMING_KEY = "mgy_roaming_drafts_v1";
+  const LEGACY_DRAFTS_KEY = "agy_session_drafts";
+
+  // Extract dirty / unsynced offline drafts before removing cache keys so clearing cache
+  // never causes E2EE relay lockout or silent loss of unsynced user input.
+  let preservedRoaming = null;
+  let preservedLegacy = null;
+  const cleanSyncedConvIds = new Set();
+  const dirtyLegacyMirror = {};
+  try {
+    const rawRoaming = storage.getItem(ROAMING_KEY);
+    if (rawRoaming) {
+      const parsed = JSON.parse(rawRoaming);
+      if (parsed && typeof parsed === "object" && parsed.drafts && typeof parsed.drafts === "object") {
+        const dirtyDrafts = {};
+        let dirtyCount = 0;
+        for (const [scopeKey, entry] of Object.entries(parsed.drafts)) {
+          if (!entry || typeof entry !== "object") continue;
+          const hasContent = Boolean(
+            (typeof entry.text === "string" && entry.text.trim()) ||
+            (Array.isArray(entry.attachments) && entry.attachments.length > 0)
+          );
+          const isUnsynced = Boolean(
+            entry.dirty ||
+            entry.clearPending ||
+            (!entry.deleted && !(Number(entry.rev) > 0) && hasContent)
+          );
+          if (!isUnsynced) {
+            if (scopeKey.startsWith("conv:")) cleanSyncedConvIds.add(scopeKey.slice(5));
+            continue;
+          }
+          dirtyDrafts[scopeKey] = entry;
+          dirtyCount++;
+          if (scopeKey.startsWith("conv:") && !entry.deleted && typeof entry.text === "string" && entry.text.trim()) {
+            dirtyLegacyMirror[scopeKey.slice(5)] = entry.text;
+          }
+        }
+        if (dirtyCount > 0) {
+          preservedRoaming = JSON.stringify({
+            globalRev: Number(parsed.globalRev) || 0,
+            drafts: dirtyDrafts,
+          });
+        }
+      }
+    }
+  } catch (_) {}
+
+  try {
+    const rawLegacy = storage.getItem(LEGACY_DRAFTS_KEY);
+    const mergedLegacy = { ...dirtyLegacyMirror };
+    if (rawLegacy) {
+      const parsedLegacy = JSON.parse(rawLegacy);
+      if (parsedLegacy && typeof parsedLegacy === "object") {
+        for (const [cid, txt] of Object.entries(parsedLegacy)) {
+          if (cleanSyncedConvIds.has(cid)) continue;
+          if (typeof txt === "string" && txt.trim() && !(cid in mergedLegacy)) {
+            mergedLegacy[cid] = txt;
+          }
+        }
+      }
+    }
+    if (Object.keys(mergedLegacy).length > 0) {
+      preservedLegacy = JSON.stringify(mergedLegacy);
+    }
+  } catch (_) {}
+
+  // Delete non-critical keys individually rather than calling storage.clear(),
+  // ensuring E2EE relay credentials are never momentarily absent.
+  const keysToRemove = [];
+  for (let i = 0; i < storage.length; i++) {
+    const k = storage.key(i);
+    if (!k) continue;
+    if (isCriticalCacheClearKey(k)) continue;
+    if (k === ROAMING_KEY && preservedRoaming !== null) continue;
+    if (k === LEGACY_DRAFTS_KEY && preservedLegacy !== null) continue;
+    keysToRemove.push(k);
+  }
+  for (const k of keysToRemove) {
+    try { storage.removeItem(k); } catch (_) {}
+  }
+  if (preservedRoaming !== null) {
+    try { storage.setItem(ROAMING_KEY, preservedRoaming); } catch (_) {}
+  }
+  if (preservedLegacy !== null) {
+    try { storage.setItem(LEGACY_DRAFTS_KEY, preservedLegacy); } catch (_) {}
+  }
+}
+
 async function clearWebCache() {
   const btn = document.getElementById("btn-clear-web-cache");
   // Avoid native confirm()/alert() modals: in iOS Home Screen Standalone PWAs,
@@ -2076,17 +2183,7 @@ async function clearWebCache() {
   }
 
   try {
-    const paired = localStorage.getItem("agy_paired");
-    const deviceId = localStorage.getItem("agy_device_id");
-    const deviceKey = localStorage.getItem("agy_device_key");
-    const savedLang = localStorage.getItem("antigravity_language");
-    const savedTheme = localStorage.getItem("antigravity_theme");
-    localStorage.clear();
-    if (deviceKey) localStorage.setItem("agy_device_key", deviceKey);
-    if (paired) localStorage.setItem("agy_paired", paired);
-    if (deviceId) localStorage.setItem("agy_device_id", deviceId);
-    if (savedLang) localStorage.setItem("antigravity_language", savedLang);
-    if (savedTheme) localStorage.setItem("antigravity_theme", savedTheme);
+    clearNonCriticalLocalStorage(localStorage);
   } catch (_) {}
 
   try {

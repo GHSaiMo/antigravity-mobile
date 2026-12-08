@@ -266,18 +266,10 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th) are valid JSON and sw.js / in
   assert.match(html, /<option value="fr" data-i18n-skip="1">Français<\/option>/);
   assert.match(html, /<option value="id" data-i18n-skip="1">Bahasa Indonesia<\/option>/);
   assert.match(html, /<option value="th" data-i18n-skip="1">ภาษาไทย<\/option>/);
-  assert.match(sw, /"\/manifest-tr\.json"/);
-  assert.match(sw, /"\/manifest-vi\.json"/);
-  assert.match(sw, /"\/manifest-ko\.json"/);
-  assert.match(sw, /"\/manifest-pt-br\.json"/);
-  assert.match(sw, /"\/manifest-ru\.json"/);
-  assert.match(sw, /"\/manifest-es\.json"/);
-  assert.match(sw, /"\/manifest-de\.json"/);
-  assert.match(sw, /"\/manifest-fr\.json"/);
-  assert.match(sw, /"\/manifest-id\.json"/);
-  assert.match(sw, /"\/manifest-th\.json"/);
-
-  // sw.js must NOT precache all /i18n/*.json packs eagerly (they lazy-cache via ?v=...)
+  // sw.js must NOT eagerly precache duplicate "/" or all 14 locale manifests / /i18n/ packs
+  // (active manifest lazy-caches via SWR on first fetch; /i18n/ packs lazy-cache via ?v=...)
+  assert.equal(sw.includes('  "/",\n'), false, 'sw.js ASSETS must not duplicate "/" alongside "/index.html"');
+  assert.equal(sw.includes('"/manifest-'), false, "sw.js ASSETS must not eagerly precache non-active manifest-*.json files");
   assert.equal(sw.includes('"/i18n/'), false, "sw.js ASSETS must not eagerly precache all /i18n/ packs");
 
   const htmlAssets = [...html.matchAll(/(?:href|src)="(\/(?:style\.css|js\/[^"]+)\?v=\d+)"/g)].map((m) => m[1]);
@@ -528,4 +520,75 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
       assert.equal(ALL_FORBIDDEN_RE.test(v), false, `Forbidden phrase in ${lang}.json[${k}]: ${v}`);
     }
   }
+});
+
+test("i18n partitions CJK vs non-CJK rules, caches translations in a 2048-entry LRU, and skips redundant TreeWalker ancestor scans", async () => {
+  const env = loadI18nInBrowserSandbox({ navigatorLanguages: ["en-US"] });
+  await env.I18n.ready();
+  let cjkTests = 0;
+  let nonCjkTests = 0;
+
+  const spyCjkRe = new RegExp("^测试任务\\s*(\\d+)$");
+  const origCjkTest = spyCjkRe.test.bind(spyCjkRe);
+  spyCjkRe.test = (s) => {
+    cjkTests++;
+    return origCjkTest(s);
+  };
+
+  const spyNonCjkRe = new RegExp("^(\\d+)\\s*MB$");
+  const origNonCjkTest = spyNonCjkRe.test.bind(spyNonCjkRe);
+  spyNonCjkRe.test = (s) => {
+    nonCjkTests++;
+    return origNonCjkTest(s);
+  };
+
+  env.I18n.registerPack("en", {
+    dict: { "发送": "Send", "Chat": "Chat" },
+    rules: [
+      [spyCjkRe, "Test Task $1"],
+      [spyNonCjkRe, "$1 MiB"],
+    ],
+  });
+
+  // 1. Non-CJK strings bypass CJK-anchored regex rules completely while still matching non-CJK rules
+  assert.equal(env.I18n.t("src/main.go:42"), "src/main.go:42");
+  assert.equal(env.I18n.t("hello world"), "hello world");
+  assert.equal(env.I18n.t("64 MB"), "64 MiB");
+  assert.equal(cjkTests, 0, "non-CJK inputs must never execute CJK-anchored regex rules");
+  assert.equal(nonCjkTests, 3, "non-CJK rules should run once per unique non-CJK miss");
+
+  // 2. LRU cache serves repeat lookups with 0 regex calls
+  assert.equal(env.I18n.t("64 MB"), "64 MiB");
+  assert.equal(env.I18n.t("src/main.go:42"), "src/main.go:42");
+  assert.equal(nonCjkTests, 3, "cached non-CJK lookups must not re-run regex rules");
+
+  assert.equal(env.I18n.t("测试任务 7"), "Test Task 7");
+  assert.equal(cjkTests, 1);
+  for (let i = 0; i < 10; i++) {
+    assert.equal(env.I18n.t("测试任务 7"), "Test Task 7");
+  }
+  assert.equal(cjkTests, 1, "repeated CJK lookup must hit LRU cache");
+
+  // 3. Bounded 2048-entry LRU evicts oldest entries while retaining hot entries
+  for (let i = 0; i < 2100; i++) {
+    env.I18n.t(`unique-ascii-token-${i}`);
+  }
+  const beforeHot = nonCjkTests;
+  env.I18n.t("unique-ascii-token-2099");
+  assert.equal(nonCjkTests, beforeHot, "most-recent entry must stay cached");
+  env.I18n.t("unique-ascii-token-0");
+  assert.equal(nonCjkTests, beforeHot + 1, "oldest entry beyond 2048 cap must have been evicted");
+
+  // 4. registerPack() clears LRU cache immediately
+  env.I18n.registerPack("en", {
+    dict: { "发送": "Dispatch" },
+    rules: [[spyCjkRe, "Task #$1"]],
+  });
+  assert.equal(env.I18n.t("发送"), "Dispatch");
+  assert.equal(env.I18n.t("测试任务 7"), "Task #7");
+
+  // 5. TreeWalker loop skips redundant isInsideSkippedSubtree ancestor climbs
+  const i18nSrc = fs.readFileSync(path.join(__dirname, "js", "i18n.js"), "utf8");
+  assert.match(i18nSrc, /translateTextNode\(node,\s*isSourceLang,\s*true\)/);
+  assert.match(i18nSrc, /translateElementAttrs\(node,\s*isSourceLang,\s*true\)/);
 });

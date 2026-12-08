@@ -1874,8 +1874,9 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
   const sendBtn = document.getElementById("btn-send");
   const chatInput = document.getElementById("chat-input");
   const wsText = document.getElementById("chat-workspace-text");
+  const activeLang = window.I18n?.getLanguage?.() || "";
 
-  if (wsText) {
+  if (wsText && wsUri !== null && wsUri !== undefined) {
     if (wsUri) {
       // Prefer the gateway-resolved official project name/alias when wsUri belongs to the active conversation.
       let resolvedName = "";
@@ -1889,71 +1890,89 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
         if (summaryUris.includes(norm(wsUri))) resolvedName = activeSummary.workspaceName;
       }
       const wsName = resolvedName || wsUri.split("/").filter(Boolean).pop() || "Chat";
-      if (activeSummary?.isScheduledTask && wsName !== "Chat" && typeof window.renderScheduledAlarmIconHtml === "function") {
-        wsText.innerHTML = `${escapeHtml(wsName)}${window.renderScheduledAlarmIconHtml()}`;
-      } else {
-        wsText.textContent = wsName;
+      const isScheduled = Boolean(activeSummary?.isScheduledTask && wsName !== "Chat" && typeof window.renderScheduledAlarmIconHtml === "function");
+      const wsSig = `ws|${wsUri}|${wsName}|${isScheduled ? 1 : 0}`;
+      if (!wsText.dataset || wsText.dataset.wsRenderSig !== wsSig) {
+        if (wsText.dataset) wsText.dataset.wsRenderSig = wsSig;
+        if (isScheduled) {
+          wsText.innerHTML = `${escapeHtml(wsName)}${window.renderScheduledAlarmIconHtml()}`;
+        } else {
+          wsText.textContent = wsName;
+        }
+        wsText.title = wsUri;
       }
-      wsText.title = wsUri;
     } else {
-      wsText.textContent = "Chat";
-      wsText.title = typeof t === "function" ? t("新对话 · 不关联任何工作区") : "新对话 · 不关联任何工作区";
+      const pureTitle = typeof t === "function" ? t("新对话 · 不关联任何工作区") : "新对话 · 不关联任何工作区";
+      const wsSig = `pure|${activeLang}|${pureTitle}`;
+      if (!wsText.dataset || wsText.dataset.wsRenderSig !== wsSig) {
+        if (wsText.dataset) wsText.dataset.wsRenderSig = wsSig;
+        wsText.textContent = "Chat";
+        wsText.title = pureTitle;
+      }
     }
   }
 
   if (sendBtn) {
-    const iconSend = sendBtn.querySelector(".icon-send");
-    const iconStop = sendBtn.querySelector(".icon-stop");
-    const iconVoice = sendBtn.querySelector(".icon-voice");
-    const iconHangup = sendBtn.querySelector(".icon-hangup");
     const hasContextItems = !!(window.Phase3?.contextItems?.length);
     const hasContent = (chatInput && chatInput.value.trim().length > 0) || (pendingImages && pendingImages.length > 0) || (typeof pendingAttachments !== "undefined" && pendingAttachments.length > 0) || !!getSelectedSlashCommand() || hasContextItems;
     const inVoiceCall = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isInCall;
     const voiceEnabled = typeof WebVoiceCallManager !== "undefined" && WebVoiceCallManager.isVoiceModeEnabled();
     const stopGuarded = typeof isPostSendStopGuarded === "function" && isPostSendStopGuarded();
 
-    const showOnlyIcon = (activeIcon) => {
-      [iconSend, iconStop, iconVoice, iconHangup].forEach(ic => {
-        if (!ic) return;
-        if (ic === activeIcon) ic.classList.remove("hidden");
-        else ic.classList.add("hidden");
-      });
-    };
-
     const stopTaskBtnInVoice = document.getElementById("btn-voice-stop-task");
     if (stopTaskBtnInVoice) {
-      stopTaskBtnInVoice.classList.toggle("hidden", !(inVoiceCall && isRunning));
+      const shouldHideVoiceStop = !(inVoiceCall && isRunning);
+      if (stopTaskBtnInVoice.classList.contains("hidden") !== shouldHideVoiceStop) {
+        stopTaskBtnInVoice.classList.toggle("hidden", shouldHideVoiceStop);
+      }
     }
 
-    sendBtn.removeAttribute("aria-disabled");
-    if (inVoiceCall && !hasContent) {
-      sendBtn.className = "btn-action-circle hangup-mode";
-      sendBtn.title = typeof t === "function" ? t("挂断实时语音通话") : "挂断实时语音通话";
-      sendBtn.setAttribute("aria-label", sendBtn.title);
-      showOnlyIcon(iconHangup);
-    } else if (hasContent || (!isRunning && !voiceEnabled)) {
-      sendBtn.className = "btn-action-circle send-mode" + (hasContent ? " active" : "");
-      sendBtn.title = isRunning
-        ? (typeof t === "function" ? t("加入待发送队列") : "加入待发送队列")
-        : (typeof t === "function" ? t("发送") : "发送");
-      sendBtn.setAttribute("aria-label", sendBtn.title);
-      showOnlyIcon(iconSend);
-    } else if (isRunning && stopGuarded) {
-      sendBtn.className = "btn-action-circle stop-mode guarded";
-      sendBtn.title = typeof t === "function" ? t("消息发送中") : "消息发送中";
-      sendBtn.setAttribute("aria-label", sendBtn.title);
-      sendBtn.setAttribute("aria-disabled", "true");
-      showOnlyIcon(iconStop);
-    } else if (isRunning) {
-      sendBtn.className = "btn-action-circle stop-mode";
-      sendBtn.title = typeof t === "function" ? t("停止任务") : "停止任务";
-      sendBtn.setAttribute("aria-label", sendBtn.title);
-      showOnlyIcon(iconStop);
-    } else {
-      sendBtn.className = "btn-action-circle voice-mode";
-      sendBtn.title = typeof t === "function" ? t("实时语音对话") : "实时语音对话";
-      sendBtn.setAttribute("aria-label", sendBtn.title);
-      showOnlyIcon(iconVoice);
+    const ctrlSig = `${inVoiceCall ? 1 : 0}|${hasContent ? 1 : 0}|${isRunning ? 1 : 0}|${voiceEnabled ? 1 : 0}|${stopGuarded ? 1 : 0}|${activeLang}`;
+    if (!sendBtn.dataset || sendBtn.dataset.ctrlSig !== ctrlSig) {
+      if (sendBtn.dataset) sendBtn.dataset.ctrlSig = ctrlSig;
+      const iconSend = sendBtn.querySelector(".icon-send");
+      const iconStop = sendBtn.querySelector(".icon-stop");
+      const iconVoice = sendBtn.querySelector(".icon-voice");
+      const iconHangup = sendBtn.querySelector(".icon-hangup");
+
+      const showOnlyIcon = (activeIcon) => {
+        [iconSend, iconStop, iconVoice, iconHangup].forEach(ic => {
+          if (!ic) return;
+          if (ic === activeIcon) ic.classList.remove("hidden");
+          else ic.classList.add("hidden");
+        });
+      };
+
+      sendBtn.removeAttribute("aria-disabled");
+      if (inVoiceCall && !hasContent) {
+        sendBtn.className = "btn-action-circle hangup-mode";
+        sendBtn.title = typeof t === "function" ? t("挂断实时语音通话") : "挂断实时语音通话";
+        sendBtn.setAttribute("aria-label", sendBtn.title);
+        showOnlyIcon(iconHangup);
+      } else if (hasContent || (!isRunning && !voiceEnabled)) {
+        sendBtn.className = "btn-action-circle send-mode" + (hasContent ? " active" : "");
+        sendBtn.title = isRunning
+          ? (typeof t === "function" ? t("加入待发送队列") : "加入待发送队列")
+          : (typeof t === "function" ? t("发送") : "发送");
+        sendBtn.setAttribute("aria-label", sendBtn.title);
+        showOnlyIcon(iconSend);
+      } else if (isRunning && stopGuarded) {
+        sendBtn.className = "btn-action-circle stop-mode guarded";
+        sendBtn.title = typeof t === "function" ? t("消息发送中") : "消息发送中";
+        sendBtn.setAttribute("aria-label", sendBtn.title);
+        sendBtn.setAttribute("aria-disabled", "true");
+        showOnlyIcon(iconStop);
+      } else if (isRunning) {
+        sendBtn.className = "btn-action-circle stop-mode";
+        sendBtn.title = typeof t === "function" ? t("停止任务") : "停止任务";
+        sendBtn.setAttribute("aria-label", sendBtn.title);
+        showOnlyIcon(iconStop);
+      } else {
+        sendBtn.className = "btn-action-circle voice-mode";
+        sendBtn.title = typeof t === "function" ? t("实时语音对话") : "实时语音对话";
+        sendBtn.setAttribute("aria-label", sendBtn.title);
+        showOnlyIcon(iconVoice);
+      }
     }
 
     window.Phase3?.syncExpandInputButton?.();
@@ -2518,7 +2537,8 @@ async function connectStreamWs(cascadeId, opts = {}) {
         }
 
         const hasAction = !!(data.pendingInteraction || currentCanProceed);
-        updateChatControls(isRunning, data.workspaceUri, hasAction);
+        const wsUriArg = data.workspaceUri !== undefined ? data.workspaceUri : (data.type === "init" ? "" : null);
+        updateChatControls(isRunning, wsUriArg, hasAction);
         if (data.type === "init" && data.workspaceUri) {
           window.V233?.checkWorkspaceTrust?.(cascadeId, data.workspaceUri);
         }
@@ -2560,9 +2580,8 @@ async function connectStreamWs(cascadeId, opts = {}) {
         if (LocalQueueManager.queue.length > 0) LocalQueueManager.render();
         if (typeof SwarmManager !== "undefined") SwarmManager.sync(data);
         if (window.Phase3?.syncStreamData) window.Phase3.syncStreamData(data);
-        window.V233?.syncBranchState?.(cascadeId, data);
-
         const stepsToRender = data.steps || ws.__steps;
+        window.V233?.syncBranchState?.(cascadeId, data, { deferApply: Boolean(stepsToRender) });
         if (stepsToRender) {
           scheduleRenderMessages(stepsToRender, isRunning);
         }

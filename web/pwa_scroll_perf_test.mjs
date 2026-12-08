@@ -493,3 +493,154 @@ test("chat.js initScrollListener defers bookmark capture to scrollend (native an
     assert.equal(bookmarkSaves, 1, `native=${supportsNativeScrollEnd}: bookmark scan must run once on scrollend`);
   }
 });
+
+test("#11.5 updateChatControls preserves workspace text on null wsUri, dirty-checks send button, and avoids reflows in Phase3/Subagent/V233", () => {
+  // 1. chat.js updateChatControls: null wsUri preserves #chat-workspace-text instead of clobbering to "Chat"
+  const chatSrc = readWebFile("js/chat.js");
+  const ctrlStart = chatSrc.indexOf("function updateChatControls(");
+  const ctrlEnd = chatSrc.indexOf("\nfunction ", ctrlStart + 10);
+  assert.ok(ctrlStart > 0 && ctrlEnd > ctrlStart, "failed to slice updateChatControls");
+  const ctrlSnippet = chatSrc.slice(ctrlStart, ctrlEnd);
+
+  let wsTextWrites = 0;
+  let _wsTextVal = "antigravity-mobile";
+  const wsTextEl = {
+    dataset: {},
+    title: "file:///Users/demo/antigravity-mobile",
+    get textContent() { return _wsTextVal; },
+    set textContent(v) { wsTextWrites++; _wsTextVal = v; },
+    innerHTML: "",
+  };
+  let sendClassWrites = 0;
+  let _sendClass = "";
+  const iconSend = { classList: makeClassList(["hidden"]) };
+  const iconStop = { classList: makeClassList(["hidden"]) };
+  const iconVoice = { classList: makeClassList(["hidden"]) };
+  const iconHangup = { classList: makeClassList(["hidden"]) };
+  const sendBtnEl = {
+    dataset: {},
+    title: "",
+    attrs: new Map(),
+    get className() { return _sendClass; },
+    set className(v) { sendClassWrites++; _sendClass = v; },
+    removeAttribute(k) { this.attrs.delete(k); },
+    setAttribute(k, v) { this.attrs.set(k, v); },
+    querySelector: (sel) => ({ ".icon-send": iconSend, ".icon-stop": iconStop, ".icon-voice": iconVoice, ".icon-hangup": iconHangup }[sel] || null),
+  };
+  const chatInputEl = { value: "hello" };
+  const chatCtx = {
+    window: { I18n: { getLanguage: () => "en" }, Phase3: {} },
+    document: {
+      getElementById: (id) => ({ "chat-workspace-text": wsTextEl, "btn-send": sendBtnEl, "chat-input": chatInputEl }[id] || null),
+    },
+    currentTrajectories: {},
+    activeCascadeId: "c1",
+    pendingImages: [],
+    pendingAttachments: [],
+    getSelectedSlashCommand: () => null,
+    isPostSendStopGuarded: () => false,
+    escapeHtml: (s) => s,
+    t: (s) => s,
+    Boolean,
+    String,
+  };
+  vm.runInNewContext(ctrlSnippet, chatCtx, { filename: "web/js/chat.js#updateChatControls" });
+
+  // Passing null (as on every keystroke in init.js) MUST preserve existing workspace text
+  chatCtx.updateChatControls(false, null, false);
+  assert.equal(wsTextEl.textContent, "antigravity-mobile", "wsUri=null must never overwrite #chat-workspace-text with Chat");
+  assert.equal(wsTextWrites, 0);
+  assert.equal(sendClassWrites, 1);
+
+  // Repeat identical call -> dirty-check skips DOM writes
+  chatCtx.updateChatControls(false, null, false);
+  assert.equal(sendClassWrites, 1, "identical updateChatControls call must skip redundant sendBtn writes");
+
+  // Explicit empty string "" switches to pure Chat label
+  chatCtx.updateChatControls(false, "", false);
+  assert.equal(wsTextEl.textContent, "Chat");
+  assert.equal(wsTextWrites, 1);
+
+  // 2. Phase3.syncExpandInputButton fast-returns on empty value without reading scrollHeight,
+  //    and renderSuggestedResponses skips syncSuggestedChipMaxWidth when visible is empty.
+  const phase3Src = readWebFile("js/phase3.js");
+  assert.match(phase3Src, /if\s*\(!val\)\s*\{\s*if\s*\(!btn\.classList\.contains\("hidden"\)\)/);
+  const suggMatch = phase3Src.match(/renderSuggestedResponses\s*\(\)\s*\{[\s\S]*?\n    \},/);
+  assert.ok(suggMatch, "expected renderSuggestedResponses in phase3.js");
+  const visibleIdx = suggMatch[0].indexOf("if (visible.length === 0)");
+  const chipMaxIdx = suggMatch[0].indexOf("this.syncSuggestedChipMaxWidth()");
+  assert.ok(visibleIdx > 0 && chipMaxIdx > visibleIdx, "syncSuggestedChipMaxWidth must run only after visible.length > 0");
+
+  // 3. SubagentManager.renderFloating dirty-checks _lastFloatingSig
+  const subSrc = readWebFile("js/subagents.js");
+  let floatingWrites = 0;
+  let _cardHtml = "";
+  const subCard = {
+    classList: makeClassList(["hidden"]),
+    get innerHTML() { return _cardHtml; },
+    set innerHTML(v) { floatingWrites++; _cardHtml = v; },
+  };
+  const subCtx = {
+    window: { I18n: { getLanguage: () => "en" } },
+    document: { getElementById: (id) => (id === "subagents-card" ? subCard : null) },
+    escapeHtml: (s) => String(s || ""),
+    t: (s) => s,
+    Map,
+    Array,
+    String,
+    Boolean,
+  };
+  vm.runInNewContext(subSrc + "\nthis.__SM = SubagentManager;", subCtx, { filename: "web/js/subagents.js" });
+  const sm = subCtx.__SM;
+  sm.sync({ subagents: [] });
+  const writesAfterEmpty1 = floatingWrites;
+  sm.sync({ subagents: [] });
+  assert.equal(floatingWrites, writesAfterEmpty1, "repeated empty SubagentManager.renderFloating must do 0 innerHTML writes");
+  sm.sync({ subagents: [{ conversationId: "s1", status: "running", role: "auditor", stepCount: 3 }] });
+  const writesAfterRun1 = floatingWrites;
+  sm.sync({ subagents: [{ conversationId: "s1", status: "running", role: "auditor", stepCount: 3 }] });
+  assert.equal(floatingWrites, writesAfterRun1, "unchanged running subagent list must skip innerHTML rewrite");
+
+  // 4. V233.applyBranchDecorations O(1) fast-returns on non-branched chats without touching streamEl.children
+  const v233Src = readWebFile("js/v233.js");
+  let childrenAccessed = 0;
+  const fakeStream = {
+    dataset: {},
+    get children() { childrenAccessed++; return []; },
+  };
+  const v233Ctx = {
+    window: {},
+    document: {
+      readyState: "loading",
+      addEventListener() {},
+      getElementById: () => null,
+    },
+    Map,
+    Set,
+    Array,
+    String,
+    Number,
+    Boolean,
+  };
+  vm.runInNewContext(v233Src, v233Ctx, { filename: "web/js/v233.js" });
+  v233Ctx.window.V233.syncBranchState("plain-cid", { branchOrigin: null, sideQuestions: [] }, { deferApply: true });
+  v233Ctx.window.V233.applyBranchDecorations(fakeStream, "plain-cid");
+  assert.equal(childrenAccessed, 0, "applyBranchDecorations must O(1) fast-return on non-branched chats without scanning children");
+});
+
+test("#11.13 style.css mp-chip-rim-flow uses finite GPU-composited opacity with prefers-reduced-motion and zero magenta", () => {
+  const css = readWebFile("style.css");
+  const kfMatch = css.match(/@keyframes\s+mp-chip-rim-flow\s*\{[\s\S]*?\}/);
+  assert.ok(kfMatch, "expected @keyframes mp-chip-rim-flow in style.css");
+  assert.equal(kfMatch[0].includes("background-position"), false, "mp-chip-rim-flow must not animate non-composited background-position");
+  assert.match(kfMatch[0], /opacity:/, "mp-chip-rim-flow should animate GPU-composited opacity");
+
+  const ruleMatch = css.match(/\.chip-model-switch\.chip-xhigh::before\s*\{[\s\S]*?\}/);
+  assert.ok(ruleMatch, "expected .chip-model-switch.chip-xhigh::before rule in style.css");
+  assert.equal(ruleMatch[0].includes("infinite"), false, "mp-chip-rim-flow must not run infinitely while idle");
+  assert.match(css, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{[\s\S]*?\.chip-model-switch\.chip-xhigh::before/);
+
+  // Respect no-magenta rule in chip rim gradients
+  const chipSection = css.slice(css.indexOf(".chip-model-switch.chip-gemini"), css.indexOf("/* Long-press 2-level Model Picker Popover */"));
+  assert.equal(/#(ff00ff|ec4899|d946ef|f43f5e|a855f7|c026d3|e879f9)/i.test(chipSection), false, "chip rim colors must not use magenta/purple");
+});

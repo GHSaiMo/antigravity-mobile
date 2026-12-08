@@ -1968,3 +1968,400 @@ test("sw.js skips Accept: text/event-stream on /gateway/sidecar-ui/ so SSE never
     true
   );
 });
+
+test("#11.6 actions.js clearWebCache preserves agy_e2ee_*/mgy_e2ee_* credentials and dirty offline drafts without calling localStorage.clear()", () => {
+  const actionsSource = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  assert.equal(actionsSource.includes("localStorage.clear()"), false, "clearWebCache must never call localStorage.clear()");
+
+  const startIdx = actionsSource.indexOf("const CACHE_CLEAR_PRESERVE_EXACT_KEYS");
+  const endIdx = actionsSource.indexOf("async function clearWebCache()");
+  assert.ok(startIdx > 0 && endIdx > startIdx, "expected clearNonCriticalLocalStorage helper in web/js/actions.js");
+  const helperSrc = actionsSource.slice(startIdx, endIdx);
+
+  const backing = new Map([
+    ["agy_paired", "1"],
+    ["agy_device_id", "dev-1"],
+    ["agy_device_key", "key-1"],
+    ["agy_e2ee_creds_v1", '{"deviceId":"d1","keyB64":"secret"}'],
+    ["agy_e2ee_pub_pin", "pk123"],
+    ["mgy_e2ee_force_origin", "1"],
+    ["antigravity_language", "en"],
+    ["antigravity_theme", "dark"],
+    ["mgy_roaming_drafts_v1", JSON.stringify({
+      globalRev: 12,
+      drafts: {
+        "conv:dirty-1": { text: "unsent work", dirty: true, rev: 1, updatedAt: 100 },
+        "conv:clean-2": { text: "already synced", dirty: false, rev: 2, updatedAt: 90 },
+        "session:draft-3": { text: "local only", dirty: false, rev: 0, updatedAt: 80 },
+      },
+    })],
+    ["agy_session_drafts", JSON.stringify({
+      "dirty-1": "unsent work",
+      "clean-2": "stale synced",
+      "unsynced-local": "local only note",
+    })],
+    ["mgy_ephemeral_cache_foo", "drop-me"],
+    ["mgy_scroll_bookmarks", "drop-me-too"],
+  ]);
+
+  let clearCalled = false;
+  const mockStorage = {
+    get length() { return backing.size; },
+    key(i) { return Array.from(backing.keys())[i] ?? null; },
+    getItem(k) { return backing.has(k) ? backing.get(k) : null; },
+    setItem(k, v) { backing.set(k, String(v)); },
+    removeItem(k) { backing.delete(k); },
+    clear() { clearCalled = true; backing.clear(); },
+  };
+
+  const sandbox = { Set, Array, Object, JSON, Number, String, Boolean };
+  vm.createContext(sandbox);
+  vm.runInContext(helperSrc, sandbox, { filename: "web/js/actions.js#clearWebCache" });
+
+  sandbox.clearNonCriticalLocalStorage(mockStorage);
+
+  assert.equal(clearCalled, false, "must remove non-critical keys selectively instead of calling storage.clear()");
+  assert.equal(backing.get("agy_e2ee_creds_v1"), '{"deviceId":"d1","keyB64":"secret"}');
+  assert.equal(backing.get("agy_e2ee_pub_pin"), "pk123");
+  assert.equal(backing.get("mgy_e2ee_force_origin"), "1");
+  assert.equal(backing.get("agy_paired"), "1");
+  assert.equal(backing.get("agy_device_id"), "dev-1");
+  assert.equal(backing.get("agy_device_key"), "key-1");
+  assert.equal(backing.get("antigravity_language"), "en");
+  assert.equal(backing.get("antigravity_theme"), "dark");
+  assert.equal(backing.has("mgy_ephemeral_cache_foo"), false, "non-critical cache key must be removed");
+  assert.equal(backing.has("mgy_scroll_bookmarks"), false, "ephemeral bookmark cache must be removed");
+
+  const keptRoaming = JSON.parse(backing.get("mgy_roaming_drafts_v1"));
+  assert.equal(keptRoaming.globalRev, 12);
+  assert.ok(keptRoaming.drafts["conv:dirty-1"], "dirty roaming draft must be preserved");
+  assert.ok(keptRoaming.drafts["session:draft-3"], "unsynced roaming draft must be preserved");
+  assert.equal(keptRoaming.drafts["conv:clean-2"], undefined, "clean synced roaming draft should be pruned");
+
+  const keptSession = JSON.parse(backing.get("agy_session_drafts"));
+  assert.equal(keptSession["dirty-1"], "unsent work", "session draft matching dirty roaming entry must be preserved");
+  assert.equal(keptSession["unsynced-local"], "local only note", "unsynced local session draft must be preserved");
+  assert.equal(keptSession["clean-2"], undefined, "clean synced session draft should be pruned");
+});
+
+test("#11.2 & #11.14 sw.js preserves mgy-media-cache-v1 on activate, copies unchanged ?v=N entries on install, and caches singleton IDB handle", async () => {
+  const swSource = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
+  const listeners = new Map();
+  const idbData = new Map();
+  let idbOpenCalls = 0;
+
+  const fakeIDB = {
+    open() {
+      idbOpenCalls++;
+      const req = { result: null };
+      queueMicrotask(() => {
+        req.result = {
+          objectStoreNames: { contains: () => true },
+          transaction() {
+            const tx = {
+              objectStore() {
+                return {
+                  get(key) {
+                    const r = {};
+                    queueMicrotask(() => { r.result = idbData.get(key); r.onsuccess?.(); });
+                    return r;
+                  },
+                  put(val, key) {
+                    idbData.set(key, val);
+                    queueMicrotask(() => tx.oncomplete?.());
+                  },
+                  delete(key) {
+                    idbData.delete(key);
+                    queueMicrotask(() => tx.oncomplete?.());
+                  },
+                };
+              },
+            };
+            return tx;
+          },
+        };
+        req.onsuccess?.();
+      });
+      return req;
+    },
+  };
+
+  const cacheStore = new Map([
+    ["antigravity-mobile-v166", new Map([
+      ["/js/boot.js?v=5", new Response("cached-boot-v5", { status: 200 })],
+      ["/js/nav.js?v=78", new Response("cached-nav-v78", { status: 200 })],
+    ])],
+    ["mgy-media-cache-v1", new Map([
+      ["/api/v1/files/raw?uri=video.mp4", new Response("video-bytes", { status: 200 })],
+    ])],
+  ]);
+  const deletedCaches = [];
+  const fetchedUrls = [];
+
+  const makeCacheApi = (name) => {
+    if (!cacheStore.has(name)) cacheStore.set(name, new Map());
+    const map = cacheStore.get(name);
+    return {
+      async match(req) {
+        const key = typeof req === "string" ? req : req.url.replace(/^https:\/\/relay\.example\.com/, "");
+        return map.get(key) || null;
+      },
+      async put(req, resp) {
+        const key = typeof req === "string" ? req : req.url.replace(/^https:\/\/relay\.example\.com/, "");
+        map.set(key, resp);
+      },
+      async add(req) {
+        const key = typeof req === "string" ? req : req.url.replace(/^https:\/\/relay\.example\.com/, "");
+        map.set(key, new Response("added", { status: 200 }));
+      },
+    };
+  };
+
+  const sandbox = {
+    console,
+    URL,
+    Request,
+    Response,
+    Headers,
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    DataView,
+    Promise,
+    Set,
+    Map,
+    indexedDB: fakeIDB,
+    crypto: webcrypto,
+    location: { protocol: "https:", hostname: "relay.example.com", origin: "https://relay.example.com" },
+    addEventListener: (type, fn) => listeners.set(type, fn),
+    skipWaiting: () => {},
+    clients: { claim: () => {} },
+    caches: {
+      async open(name) { return makeCacheApi(name); },
+      async keys() { return Array.from(cacheStore.keys()); },
+      async delete(name) { deletedCaches.push(name); return cacheStore.delete(name); },
+    },
+    fetch: async (req) => {
+      const u = typeof req === "string" ? req : req.url;
+      fetchedUrls.push(u);
+      return new Response("network-ok", { status: 200 });
+    },
+  };
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(swSource, sandbox, { filename: "web/sw.js#phase1" });
+
+  // Wait for initial loadSwCreds + dispatch a message write -> must reuse single IDB handle
+  await new Promise((r) => setTimeout(r, 15));
+  let msgDone = null;
+  listeners.get("message")({
+    data: { type: "MGY_E2EE_CREDS", creds: { deviceId: "d1", keyB64: "AAAA" }, forceE2EE: true },
+    waitUntil: (p) => { msgDone = p; },
+  });
+  await msgDone;
+  assert.equal(idbOpenCalls, 1, "openSwIDB must cache and reuse a single IDB handle across reads/writes");
+
+  // Trigger install -> unchanged ?v=N entries in v166 must be copied, NOT re-fetched
+  let installDone = null;
+  listeners.get("install")({ waitUntil: (p) => { installDone = p; } });
+  await installDone;
+
+  const newCacheName = vm.runInContext("CACHE_NAME", sandbox);
+  const newCacheMap = cacheStore.get(newCacheName);
+  assert.ok(newCacheMap.has("/js/boot.js?v=5"), "unchanged /js/boot.js?v=5 must be copied into new SW cache");
+  assert.ok(newCacheMap.has("/js/nav.js?v=78"), "unchanged /js/nav.js?v=78 must be copied into new SW cache");
+  assert.equal(fetchedUrls.some((u) => u.includes("/js/boot.js?v=5")), false, "copied ?v=N asset must not be re-fetched over network");
+  assert.equal(fetchedUrls.some((u) => u.includes("/js/nav.js?v=78")), false, "copied ?v=N asset must not be re-fetched over network");
+
+  // Trigger activate -> old antigravity-mobile-v166 deleted, mgy-media-cache-v1 PRESERVED!
+  let activateDone = null;
+  listeners.get("activate")({ waitUntil: (p) => { activateDone = p; } });
+  await activateDone;
+
+  assert.deepEqual(deletedCaches, ["antigravity-mobile-v166"], "activate must delete only obsolete antigravity-mobile-* caches");
+  assert.ok(cacheStore.has("mgy-media-cache-v1"), "activate must NEVER delete user mgy-media-cache-v1");
+});
+
+test("#11.14 e2ee.js bypasses /i18n/ static packs, uses zero-copy subarray(1), and drops post-close WS frames", async () => {
+  const e2eeSource = fs.readFileSync(path.join(__dirname, "js", "e2ee.js"), "utf8");
+  assert.match(e2eeSource, /pathname\.startsWith\("\/i18n\/"\)/);
+  assert.match(e2eeSource, /const rawPayload = plain\.subarray\(1\);/);
+
+  const rawKey = webcrypto.getRandomValues(new Uint8Array(32));
+  const keyB64 = Buffer.from(rawKey).toString("base64");
+  const aesKey = await webcrypto.subtle.importKey("raw", rawKey, { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+
+  let nativeFetchCalls = [];
+  let lastRawWs = null;
+  class MockNativeWS extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = url;
+      this.readyState = 1;
+      this.binaryType = "arraybuffer";
+      this.sent = [];
+      lastRawWs = this;
+    }
+    send(d) { this.sent.push(d); }
+    close() { this.readyState = 3; }
+  }
+  MockNativeWS.CONNECTING = 0;
+  MockNativeWS.OPEN = 1;
+  MockNativeWS.CLOSING = 2;
+  MockNativeWS.CLOSED = 3;
+
+  const storage = new Map([
+    ["agy_e2ee_creds_v1", JSON.stringify({ deviceId: "dev1", keyB64, bearer: "tok" })],
+  ]);
+  const sandbox = {
+    console,
+    URL,
+    Request,
+    Response,
+    Headers,
+    Blob,
+    Event,
+    EventTarget,
+    MessageEvent,
+    CloseEvent: class CloseEvent extends Event {
+      constructor(t, init = {}) { super(t); Object.assign(this, init); }
+    },
+    TextEncoder,
+    TextDecoder,
+    Uint8Array,
+    ArrayBuffer,
+    DataView,
+    Promise,
+    Set,
+    Map,
+    atob: (s) => Buffer.from(s, "base64").toString("binary"),
+    btoa: (s) => Buffer.from(s, "binary").toString("base64"),
+    crypto: webcrypto,
+    localStorage: {
+      getItem: (k) => (storage.has(k) ? storage.get(k) : null),
+      setItem: (k, v) => storage.set(k, String(v)),
+      removeItem: (k) => storage.delete(k),
+    },
+    sessionStorage: { getItem: () => null, setItem: () => {}, removeItem: () => {} },
+    navigator: { languages: ["en-US"], language: "en-US" },
+    document: { cookie: "" },
+    location: { protocol: "https:", hostname: "r-deadbeef.tw2.multigravity.app", host: "r-deadbeef.tw2.multigravity.app", origin: "https://r-deadbeef.tw2.multigravity.app", href: "https://r-deadbeef.tw2.multigravity.app/" },
+    WebSocket: MockNativeWS,
+    fetch: async (input) => {
+      const u = typeof input === "string" ? input : input.url;
+      nativeFetchCalls.push(u);
+      return new Response('{"dict":{}}', { status: 200, headers: { "Content-Type": "application/json" } });
+    },
+  };
+  sandbox.window = sandbox;
+  sandbox.self = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(e2eeSource, sandbox, { filename: "web/js/e2ee.js#phase1" });
+
+  // 1. /i18n/en.json must bypass /api/v1/e2ee/rpc completely
+  const i18nResp = await sandbox.window.fetch("/i18n/en.json?v=8");
+  assert.equal(i18nResp.status, 200);
+  assert.equal(nativeFetchCalls.length, 1);
+  assert.equal(nativeFetchCalls[0], "/i18n/en.json?v=8", "/i18n/ fetch must hit direct nativeFetch, never /api/v1/e2ee/rpc");
+
+  // 2. E2EEWebSocket must drop queued/incoming encrypted frames after close()
+  const ws = new sandbox.window.WebSocket("wss://r-deadbeef.tw2.multigravity.app/gateway/stream");
+  let deliveredAfterClose = 0;
+  ws.onmessage = () => { deliveredAfterClose++; };
+
+  const encPayload = new TextEncoder().encode("post-close-frame");
+  const plain = new Uint8Array(1 + encPayload.length);
+  plain[0] = 1;
+  plain.set(encPayload, 1);
+  const nonce = webcrypto.getRandomValues(new Uint8Array(12));
+  const aad = new TextEncoder().encode("mgy-e2ee-v1:dev1:ws-s2c");
+  const ct = new Uint8Array(await webcrypto.subtle.encrypt({ name: "AES-GCM", iv: nonce, additionalData: aad }, aesKey, plain));
+  const wire = new Uint8Array(12 + ct.length);
+  wire.set(nonce, 0);
+  wire.set(ct, 12);
+
+  // Close socket before frame decrypts/dispatches
+  ws.close(1000, "switching");
+  lastRawWs.dispatchEvent(new MessageEvent("message", { data: wire.buffer }));
+  await new Promise((r) => setTimeout(r, 25));
+  assert.equal(deliveredAfterClose, 0, "E2EEWebSocket must never deliver frames after CLOSING/CLOSED");
+});
+
+test("#11.10 & #11.2 core.js and phase3.js revoke blob: URLs across exit paths and init.js defers SW & runs boot in parallel with i18n", () => {
+  // 1. core.js pendingAttachments blob URL revocation
+  const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
+  const revoked = [];
+  const start1 = coreSrc.indexOf("function revokeMediaBlobUrl(");
+  const end1 = coreSrc.indexOf("window.restoreComposerAttachmentsFromDraft = restoreComposerAttachmentsFromDraft;");
+  const start2 = coreSrc.indexOf("function removePendingAttachment(");
+  const end2 = coreSrc.indexOf("\nfunction ", start2 + 10);
+  assert.ok(start1 > 0 && end1 > start1 && start2 > 0 && end2 > start2, "expected revokeMediaBlobUrl and pending media helpers in core.js");
+  const slice = coreSrc.slice(start1, end1) + "\n" + coreSrc.slice(start2, end2);
+  const ctx = {
+    URL: { revokeObjectURL: (u) => revoked.push(u) },
+    pendingImages: [],
+    pendingAttachments: [
+      { id: "v1", previewUrl: "blob:https://app/vid-1", uploaded: true, attachmentId: "att-v1", name: "a.mp4" },
+      { id: "v2", previewUrl: "blob:https://app/vid-2", uploaded: true, attachmentId: "att-v2", name: "b.mp4" },
+    ],
+    cancelledTempUploadIds: new Set(),
+    activeDraftScopeKey: "",
+    activeCascadeId: "",
+    getActiveDraftScopeKey: () => "",
+    renderImagePreviews() {},
+    syncCurrentComposerToDraft() {},
+    updateChatControls() {},
+    isCascadeRunning: () => false,
+    document: { getElementById: () => null },
+    window: {},
+    console,
+    Array,
+    Map,
+    Set,
+    String,
+    Number,
+    Boolean,
+  };
+  vm.createContext(ctx);
+  vm.runInContext(slice, ctx, { filename: "web/js/core.js#blob-revoke" });
+
+  ctx.removePendingAttachment("v1");
+  assert.deepEqual(revoked, ["blob:https://app/vid-1"], "removePendingAttachment must revoke video blob URL");
+
+  // Restoring draft that retains v2 (by attachmentId) must NOT revoke v2; clearing must revoke v2
+  ctx.restoreComposerAttachmentsFromDraft({
+    attachments: [{ attachmentId: "att-v2", name: "b.mp4", kind: "video", mimeType: "video/mp4" }],
+  });
+  assert.deepEqual(revoked, ["blob:https://app/vid-1"], "surviving attachment blob URL must not be revoked on restore");
+  ctx.clearPendingMedia();
+  assert.deepEqual(revoked, ["blob:https://app/vid-1", "blob:https://app/vid-2"], "clearPendingMedia must revoke remaining video blob URLs");
+
+  // 2. phase3.js narrationBlobUrl revocation on stop/error/ended
+  const phase3Src = fs.readFileSync(path.join(__dirname, "js", "phase3.js"), "utf8");
+  assert.match(phase3Src, /narrationBlobUrl:\s*""/);
+  const stopMatch = phase3Src.match(/stopNarration\s*\(\)\s*\{[\s\S]*?\n    \},/);
+  assert.ok(stopMatch, "expected stopNarration() in web/js/phase3.js");
+  const narrRevoked = [];
+  let paused = false;
+  let removedSrc = false;
+  const narrObj = vm.runInNewContext(`({ narrationAudio, narrationBlobUrl, ${stopMatch[0]} })`, {
+    narrationAudio: { pause() { paused = true; }, removeAttribute(a) { if (a === "src") removedSrc = true; } },
+    narrationBlobUrl: "blob:https://app/narr-1",
+    URL: { revokeObjectURL: (u) => narrRevoked.push(u) },
+    document: { getElementById: () => null },
+  });
+  narrObj.stopNarration();
+  assert.equal(paused, true, "stopNarration must pause audio");
+  assert.equal(removedSrc, true, "stopNarration must detach src attribute");
+  assert.deepEqual(narrRevoked, ["blob:https://app/narr-1"], "stopNarration must revoke narrationBlobUrl");
+  assert.equal(narrObj.narrationBlobUrl, "", "stopNarration must clear narrationBlobUrl");
+  assert.match(phase3Src, /audio\.onerror\s*=\s*\(\)\s*=>\s*\{\s*this\.stopNarration\(\);/);
+
+  // 3. init.js defers SW registration to window.load and calls initApp() in parallel with I18n.ready()
+  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  assert.match(initSrc, /window\.addEventListener\("load",\s*registerSw,\s*\{\s*once:\s*true\s*\}\)/);
+  const bootMatch = initSrc.match(/function bootApp\(\)\s*\{[\s\S]*?\n\}/);
+  assert.ok(bootMatch, "expected bootApp() in web/js/init.js");
+  assert.equal(bootMatch[0].includes("ready().then(initApp"), false, "bootApp must not serialize initApp() behind I18n.ready()");
+  assert.match(bootMatch[0], /initApp\(\);/);
+});
