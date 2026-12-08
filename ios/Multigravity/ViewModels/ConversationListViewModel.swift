@@ -1953,6 +1953,31 @@ public final class ConversationListViewModel {
         return peers.indices.contains(idx + (down ? 1 : -1))
     }
 
+    private func commitReorderedProjectPeers(
+        _ reordered: [String],
+        movedIsPinned: Bool,
+        in sections: [WorkspaceSection]
+    ) {
+        var nextOrder = customFolderOrder
+        if settings.conversationListOrder == .recentActivity && settings.sortProjectFoldersByRecentActivity {
+            let existingOrderSet = Set(nextOrder)
+            let oppositePeers = sections
+                .filter { section in
+                    section.isPinned != movedIsPinned
+                        && !(section.isPureChat && !existingOrderSet.contains(section.id))
+                }
+                .map(\.id)
+            if oppositePeers.count >= 2 {
+                nextOrder = ConversationManualOrder.merging(oppositePeers, into: nextOrder)
+            }
+        }
+        customFolderOrder = ConversationManualOrder.merging(reordered, into: nextOrder)
+        if settings.sortProjectFoldersByRecentActivity {
+            settings.sortProjectFoldersByRecentActivity = false
+        }
+        saveCustomFolderOrder()
+    }
+
     public func moveFolder(_ folderID: String, down: Bool, in sections: [WorkspaceSection]) {
         guard let target = sections.first(where: { $0.id == folderID }) else { return }
         let peers = sections.filter { $0.isPinned == target.isPinned }.map(\.id)
@@ -1962,11 +1987,7 @@ public final class ConversationListViewModel {
         var reordered = peers
         reordered.move(fromOffsets: IndexSet(integer: from), toOffset: neighbor + (down ? 1 : 0))
         guard reordered != peers else { return }
-        customFolderOrder = ConversationManualOrder.merging(reordered, into: customFolderOrder)
-        if settings.sortProjectFoldersByRecentActivity {
-            settings.sortProjectFoldersByRecentActivity = false
-        }
-        saveCustomFolderOrder()
+        commitReorderedProjectPeers(reordered, movedIsPinned: target.isPinned, in: sections)
     }
 
     @discardableResult
@@ -1993,11 +2014,7 @@ public final class ConversationListViewModel {
         var reordered = peers
         reordered.move(fromOffsets: IndexSet(integer: from), toOffset: anchor + (after ? 1 : 0))
         guard reordered != peers else { return false }
-        customFolderOrder = ConversationManualOrder.merging(reordered, into: customFolderOrder)
-        if settings.sortProjectFoldersByRecentActivity {
-            settings.sortProjectFoldersByRecentActivity = false
-        }
-        saveCustomFolderOrder()
+        commitReorderedProjectPeers(reordered, movedIsPinned: target.isPinned, in: sections)
         return true
     }
 

@@ -3399,7 +3399,7 @@ public struct ConversationListView: View {
             } label: {
                 Label(
                     String(localized: "项目按最近活动排序"),
-                    systemImage: projectsFollowActivity ? "checkmark.circle.fill" : "lock.open"
+                    systemImage: projectsFollowActivity ? "checkmark.circle.fill" : "arrow.up.arrow.down"
                 )
             }
         }
