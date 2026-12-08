@@ -3388,6 +3388,22 @@ public struct ConversationListView: View {
             )
         }
 
+        if currentGroupBy == .project && !isCreation {
+            let projectsFollowActivity = settings.sortProjectFoldersByRecentActivity
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                conversationDragState.reset()
+                withAnimation(.snappy(duration: 0.26, extraBounce: 0)) {
+                    settings.sortProjectFoldersByRecentActivity.toggle()
+                }
+            } label: {
+                Label(
+                    String(localized: "项目按最近活动排序"),
+                    systemImage: projectsFollowActivity ? "checkmark.circle.fill" : "lock.open"
+                )
+            }
+        }
+
         Divider()
 
         Button {

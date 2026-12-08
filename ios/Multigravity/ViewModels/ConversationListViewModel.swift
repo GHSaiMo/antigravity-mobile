@@ -1898,6 +1898,9 @@ public final class ConversationListViewModel {
             return a < b
         }
         folderOrderAnchored = true
+        if settings.sortProjectFoldersByRecentActivity {
+            settings.sortProjectFoldersByRecentActivity = false
+        }
         saveCustomFolderOrder()
     }
 
@@ -1960,6 +1963,9 @@ public final class ConversationListViewModel {
         reordered.move(fromOffsets: IndexSet(integer: from), toOffset: neighbor + (down ? 1 : 0))
         guard reordered != peers else { return }
         customFolderOrder = ConversationManualOrder.merging(reordered, into: customFolderOrder)
+        if settings.sortProjectFoldersByRecentActivity {
+            settings.sortProjectFoldersByRecentActivity = false
+        }
         saveCustomFolderOrder()
     }
 
@@ -1988,6 +1994,9 @@ public final class ConversationListViewModel {
         reordered.move(fromOffsets: IndexSet(integer: from), toOffset: anchor + (after ? 1 : 0))
         guard reordered != peers else { return false }
         customFolderOrder = ConversationManualOrder.merging(reordered, into: customFolderOrder)
+        if settings.sortProjectFoldersByRecentActivity {
+            settings.sortProjectFoldersByRecentActivity = false
+        }
         saveCustomFolderOrder()
         return true
     }
@@ -2155,7 +2164,9 @@ public final class ConversationListViewModel {
 
         let orderMode = settings.conversationListOrder
         let pinnedSet = groupBy == .project ? pinnedFolderIDs : []
-        let savedFolderOrder = groupBy == .project ? customFolderOrder : []
+        let applyCustomProjectOrder = groupBy == .project
+            && !(orderMode == .recentActivity && settings.sortProjectFoldersByRecentActivity)
+        let savedFolderOrder = applyCustomProjectOrder ? customFolderOrder : []
         let savedFolderSet = Set(savedFolderOrder)
 
         let orderedBuckets: [RawBucket]
@@ -2351,6 +2362,7 @@ public final class ConversationListViewModel {
         let draftsVersion: Int
         let groupBy: AppSettings.ConversationGroupBy
         let listOrder: AppSettings.ConversationListOrder
+        let sortProjectFoldersByRecentActivity: Bool
         let profileStorageSuffix: String
         let manualOrderRevision: UInt64
         let isFolderReorderCollapseActive: Bool
@@ -2619,11 +2631,13 @@ public final class ConversationListViewModel {
         let _ = manuallyCollapsedActionBranchParentIDs.count
         let groupBy = settings.conversationGroupBy
         let listOrder = settings.conversationListOrder
+        let sortProjectFoldersByActivity = settings.sortProjectFoldersByRecentActivity
         let key = DerivedListSnapshotKey(
             filteredKey: filteredKey,
             draftsVersion: draftsVersion,
             groupBy: groupBy,
             listOrder: listOrder,
+            sortProjectFoldersByRecentActivity: sortProjectFoldersByActivity,
             profileStorageSuffix: profileStorageSuffix,
             manualOrderRevision: manualOrderRevision,
             isFolderReorderCollapseActive: isFolderReorderCollapseActive,
