@@ -27,6 +27,7 @@ const (
 	PairingStatusPending PairingSessionStatus = "pending"
 	PairingStatusPaired  PairingSessionStatus = "paired"
 	PairingStatusExpired PairingSessionStatus = "expired"
+	PairingStatusFailed  PairingSessionStatus = "failed"
 )
 
 // PairedDeviceSummary carries strictly non-secret metadata for a device that completed pairing.
@@ -233,8 +234,26 @@ func (pm *PairingManager) MarkSessionPaired(sessionID string, device PairedDevic
 	rec.closeDoneLocked()
 }
 
-// MarkSessionExpired transitions a pairing session to expired (for example if credential
-// persistence failed after consuming the code) and wakes all waiters immediately.
+// MarkSessionFailed transitions a consumed pairing session to failed (for example when credential
+// generation or persistence fails after consuming the code) and wakes all waiters immediately.
+func (pm *PairingManager) MarkSessionFailed(sessionID string) {
+	if strings.TrimSpace(sessionID) == "" {
+		return
+	}
+	pm.mu.Lock()
+	defer pm.mu.Unlock()
+
+	rec, ok := pm.byID[sessionID]
+	if !ok || rec.status != PairingStatusPending {
+		return
+	}
+	rec.consuming = false
+	rec.status = PairingStatusFailed
+	rec.finishedAt = time.Now()
+	rec.closeDoneLocked()
+}
+
+// MarkSessionExpired transitions a pairing session to expired and wakes all waiters immediately.
 func (pm *PairingManager) MarkSessionExpired(sessionID string) {
 	if strings.TrimSpace(sessionID) == "" {
 		return

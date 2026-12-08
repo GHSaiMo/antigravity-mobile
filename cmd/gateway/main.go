@@ -847,7 +847,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}, detectSelfRestartMode(context.Background()))
 
 	// 3. Initialize Auth Store & Pairing Manager
-	authStorePath := os.Getenv("AUTH_STORE_PATH")
+	authStorePath := resolveGatewayAuthStorePath()
 	authStore, err := auth.NewAuthStore(authStorePath)
 	if err != nil {
 		log.Fatalf("❌ Failed to initialize auth store: %v", err)

@@ -950,7 +950,7 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 	pairedOK := false
 	defer func() {
 		if !pairedOK && consumedSession != nil {
-			h.pairingMgr.MarkSessionExpired(consumedSession.SessionID)
+			h.pairingMgr.MarkSessionFailed(consumedSession.SessionID)
 		}
 	}()
 

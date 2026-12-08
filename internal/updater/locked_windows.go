@@ -29,3 +29,15 @@ func isOSPermissionDeniedErrno(err error) bool {
 	}
 	return errors.Is(err, os.ErrPermission) || os.IsPermission(err)
 }
+
+// isWindowsFileLocked probes whether an existing Windows file (such as a leftover .old executable)
+// is actively locked by another running process (ERROR_SHARING_VIOLATION / ERROR_LOCK_VIOLATION)
+// rather than merely inaccessible due to file ACL permissions (ERROR_ACCESS_DENIED).
+func isWindowsFileLocked(path string) bool {
+	f, err := os.OpenFile(path, os.O_WRONLY, 0)
+	if err == nil {
+		_ = f.Close()
+		return false
+	}
+	return isOSBinaryLockErrno(err)
+}

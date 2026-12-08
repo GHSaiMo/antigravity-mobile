@@ -15,3 +15,7 @@ func isOSBinaryLockErrno(err error) bool {
 func isOSPermissionDeniedErrno(err error) bool {
 	return errors.Is(err, os.ErrPermission) || os.IsPermission(err)
 }
+
+func isWindowsFileLocked(string) bool {
+	return false
+}

@@ -2534,6 +2534,7 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 	oldPath := targetPath + ".old"
 	oldRemoveErr := os.Remove(oldPath)
 	oldStillExists := oldRemoveErr != nil && !os.IsNotExist(oldRemoveErr)
+	oldLocked := oldStillExists && (IsBinaryLockedError(oldRemoveErr) || isWindowsFileLocked(oldPath))
 
 	hadExisting := false
 	if _, err := os.Stat(targetPath); err == nil {
@@ -2555,10 +2556,10 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 				"gagal mencadangkan file biner sebelumnya: %w",
 				"สำรองไฟล์ไบนารีเดิมไม่สำเร็จ: %w",
 			), err)
-			if oldStillExists || IsBinaryLockedError(err) {
+			if oldLocked || IsBinaryLockedError(err) {
 				return wrapSentinelError(ErrBinaryLocked, outErr)
 			}
-			if isOSPermissionDeniedErrno(err) {
+			if isOSPermissionDeniedErrno(err) || (oldStillExists && isOSPermissionDeniedErrno(oldRemoveErr)) {
 				return wrapSentinelError(ErrPermissionDenied, outErr)
 			}
 			return outErr

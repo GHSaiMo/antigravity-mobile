@@ -65,6 +65,15 @@ type devicesDeps struct {
 	authStorePath   func() string
 }
 
+// resolveGatewayAuthStorePath matches gateway startup precedence (AUTH_STORE_PATH first, then
+// auth.DefaultAuthStorePath()) so startup and offline list/clear always target the exact same file.
+func resolveGatewayAuthStorePath() string {
+	if custom := strings.TrimSpace(os.Getenv("AUTH_STORE_PATH")); custom != "" {
+		return auth.ResolvePath(custom)
+	}
+	return auth.DefaultAuthStorePath()
+}
+
 func defaultDevicesDeps() devicesDeps {
 	return devicesDeps{
 		stdout:          os.Stdout,
@@ -79,7 +88,7 @@ func defaultDevicesDeps() devicesDeps {
 		probeLockHeld:   probeInstanceLockHeld,
 		acquireLock:     acquireInstanceLock,
 		isDefaultDir:    isDefaultGatewayDataDir,
-		authStorePath:   auth.DefaultAuthStorePath,
+		authStorePath:   resolveGatewayAuthStorePath,
 	}
 }
 

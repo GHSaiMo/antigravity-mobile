@@ -175,7 +175,6 @@ func newAdminPairSessionWaitHandler(authHandler *auth.AuthHandler, shutdownCtx c
 			})
 			return
 		}
-		_ = http.NewResponseController(w).SetReadDeadline(time.Now().Add(15 * time.Second))
 
 		rest := strings.TrimPrefix(r.URL.Path, adminPairSessionsPrefix)
 		if !strings.HasSuffix(rest, "/wait") {
@@ -768,6 +767,14 @@ func executePairWaitSession(
 		}
 		_, _ = fmt.Fprintf(deps.stdout, "✅ Paired device: %s\n", devLabel)
 		return 0
+
+	case "failed":
+		return emitPairError(opts, deps, cliErrInternalError, fmt.Sprintf("pairing session %s failed on gateway while persisting device credentials", sessionID), nil, map[string]any{
+			"session_id": sessionID,
+			"status":     "failed",
+			"expired":    false,
+			"expires_at": waitResp.ExpiresAt,
+		})
 
 	case "expired":
 		return emitPairError(opts, deps, cliErrTimeout, fmt.Sprintf("pairing session %s expired before a device paired", sessionID), nil, map[string]any{

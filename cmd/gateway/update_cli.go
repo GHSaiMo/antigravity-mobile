@@ -279,7 +279,9 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 	homebrewManaged := updater.IsHomebrewManagedPath(resolvedExec)
 	wingetManaged := updater.IsWinGetManagedPath(resolvedExec)
 	installSource := detectInstallSource(resolvedExec)
-	upgradeCmd := upgradeCommandForInstallSource(installSource, *betaChannel)
+	trimmedTarget := strings.TrimSpace(*targetVersion)
+	effectiveBeta := *betaChannel || strings.EqualFold(trimmedTarget, updater.BetaChannelTag)
+	upgradeCmd := upgradeCommandForInstallSource(installSource, effectiveBeta)
 
 	if (homebrewManaged || wingetManaged) && !*checkOnly && !*force {
 		if opts.JSON {
@@ -339,10 +341,9 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 
 	if opts.JSON {
 		channel := "stable"
-		trimmedTarget := strings.TrimSpace(*targetVersion)
 		if trimmedTarget != "" && !strings.EqualFold(trimmedTarget, updater.BetaChannelTag) {
 			channel = "pinned"
-		} else if *betaChannel || strings.EqualFold(trimmedTarget, updater.BetaChannelTag) {
+		} else if effectiveBeta {
 			channel = "beta"
 		}
 

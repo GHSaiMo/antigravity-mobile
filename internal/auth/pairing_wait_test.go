@@ -94,6 +94,19 @@ func TestPairingManager_WaitSessionLifecycle(t *testing.T) {
 		if !found2 || out2.Status != PairingStatusExpired {
 			t.Fatalf("expected MarkSessionExpired to wake with expired, got found=%v out=%+v", found2, out2)
 		}
+
+		sess3, err := pm.GenerateSession(10 * time.Second)
+		if err != nil {
+			t.Fatalf("GenerateSession 3: %v", err)
+		}
+		go func() {
+			time.Sleep(20 * time.Millisecond)
+			pm.MarkSessionFailed(sess3.SessionID)
+		}()
+		out3, found3 := pm.WaitSession(context.Background(), sess3.SessionID)
+		if !found3 || out3.Status != PairingStatusFailed {
+			t.Fatalf("expected MarkSessionFailed to wake with failed, got found=%v out=%+v", found3, out3)
+		}
 	})
 
 	t.Run("returns pending when context times out before expiry and false for unknown id", func(t *testing.T) {

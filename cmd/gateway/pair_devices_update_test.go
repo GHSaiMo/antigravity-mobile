@@ -431,6 +431,8 @@ func TestExecutePairCmd_JSONQuietRateLimitAndWaitSession(t *testing.T) {
 				_, _ = w.Write([]byte(`{"ok":true,"session_id":"ps_expired_1","status":"expired","expires_at":"2026-12-08T10:00:00Z"}`))
 			case adminPairSessionsPrefix + "ps_timeout_1/wait":
 				_, _ = w.Write([]byte(`{"ok":true,"session_id":"ps_timeout_1","status":"timeout","expires_at":"2026-12-08T10:05:00Z"}`))
+			case adminPairSessionsPrefix + "ps_failed_1/wait":
+				_, _ = w.Write([]byte(`{"ok":true,"session_id":"ps_failed_1","status":"failed","expires_at":"2026-12-08T10:05:00Z"}`))
 			default:
 				w.WriteHeader(http.StatusNotFound)
 				_, _ = w.Write([]byte(`{"ok":false,"error":"not_found"}`))
@@ -488,6 +490,18 @@ func TestExecutePairCmd_JSONQuietRateLimitAndWaitSession(t *testing.T) {
 		_ = json.Unmarshal(out.Bytes(), &toEnv)
 		if toEnv.Error == nil || toEnv.Error.Code != cliErrTimeout || toEnv.Error.Details["expired"] != false {
 			t.Fatalf("expected timeout with expired=false, got %+v", toEnv)
+		}
+
+		// Failed credential save after code consumption -> internal_error (NOT timeout/expired)
+		out.Reset()
+		code = executePairCmd([]string{"--wait-session", "ps_failed_1", "--timeout", "5"}, globalCLIOptions{JSON: true}, mkDeps(&out, &errBuf))
+		if code == 0 {
+			t.Fatalf("expected non-zero exit for failed session")
+		}
+		var failEnv cliJSONEnvelope
+		_ = json.Unmarshal(out.Bytes(), &failEnv)
+		if failEnv.Error == nil || failEnv.Error.Code != cliErrInternalError || failEnv.Error.Details["status"] != "failed" || failEnv.Error.Details["expired"] != false {
+			t.Fatalf("expected internal_error with status=failed and expired=false, got %+v", failEnv)
 		}
 
 		// Not found
@@ -911,6 +925,35 @@ func TestExecuteUpdateCmd_JSONModesPackageManagedAndErrors(t *testing.T) {
 		if !chkEnv.OK || !chkEnv.Data.CheckOnly || chkEnv.Data.InstallSource != "winget" || chkEnv.Data.LatestVersion != "1.3.5" {
 			t.Fatalf("unexpected check json: %+v", chkEnv)
 		}
+
+		// Standalone --check --version beta --json keeps beta in upgrade_command
+		out.Reset()
+		code = executeUpdateCmd([]string{"--check", "--version", "beta"}, globalCLIOptions{JSON: true}, updateDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			currentVersion:  "1.3.4",
+			resolveExecPath: func() (string, error) { return `C:\Users\alice\.local\bin\mgy.exe`, nil },
+			runUpdater: func(_ context.Context, _ updater.Options) (*updater.Result, error) {
+				return &updater.Result{
+					CurrentVersion: "1.3.4",
+					LatestVersion:  "1.3.5-beta.1",
+					Tag:            "v1.3.5-beta.1",
+					ReleaseTag:     "beta",
+					UpToDate:       false,
+				}, nil
+			},
+		})
+		if code != 0 {
+			t.Fatalf("check --version beta --json failed: exit=%d out=%s", code, out.String())
+		}
+		var betaEnv struct {
+			OK   bool          `json:"ok"`
+			Data cliUpdateData `json:"data"`
+		}
+		_ = json.Unmarshal(out.Bytes(), &betaEnv)
+		if !betaEnv.OK || betaEnv.Data.Channel != "beta" || betaEnv.Data.UpgradeCommand != "mgy update --beta" {
+			t.Fatalf("expected beta channel and upgrade_command 'mgy update --beta', got %+v", betaEnv.Data)
+		}
 	})
 
 	t.Run("successful apply reports restart_required and maps errors cleanly", func(t *testing.T) {
@@ -1004,5 +1047,19 @@ func TestCapabilitiesAndJSONRoutingV1Complete(t *testing.T) {
 	}
 	if got := inferCommandName([]string{"upgrade", "--check"}); got != "update" {
 		t.Fatalf("inferCommandName(upgrade) = %q, want update", got)
+	}
+
+	// Shared auth store path resolver matches startup precedence (AUTH_STORE_PATH over MULTIGRAVITY_AUTH_STORE_PATH).
+	tmp := t.TempDir()
+	authPath := filepath.Join(tmp, "legacy-auth.json")
+	mgyAuthPath := filepath.Join(tmp, "mgy-auth.json")
+	t.Setenv("AUTH_STORE_PATH", authPath)
+	t.Setenv("MULTIGRAVITY_AUTH_STORE_PATH", mgyAuthPath)
+	if got := resolveGatewayAuthStorePath(); got != authPath {
+		t.Fatalf("resolveGatewayAuthStorePath() = %q, want %q", got, authPath)
+	}
+	t.Setenv("AUTH_STORE_PATH", "")
+	if got := resolveGatewayAuthStorePath(); got != mgyAuthPath {
+		t.Fatalf("resolveGatewayAuthStorePath() = %q, want %q", got, mgyAuthPath)
 	}
 }
