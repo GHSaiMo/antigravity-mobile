@@ -1182,6 +1182,7 @@ private struct NetworkCandidateRowModel: Identifiable {
 }
 
 private struct NetworkDiagnosticsSettingsView: View {
+    @Environment(\.openURL) private var openURL
     @State private var settings = AppSettings.shared
     @State private var connectionManager = ConnectionManager.shared
     let linkMonitor: ConversationEventsClient?
@@ -1191,6 +1192,8 @@ private struct NetworkDiagnosticsSettingsView: View {
     @State private var isCopyingDiagnostic = false
     @State private var diagnosticHops: [DiagnosticHopResult] = []
     @State private var copiedDiagnostic = false
+    @State private var copiedFixedWebURL = false
+    @State private var fixedWebCopyTask: Task<Void, Never>?
     @State private var nowDate = Date()
 
     private static func normalizedKey(_ raw: String?) -> String? {
@@ -1484,6 +1487,85 @@ private struct NetworkDiagnosticsSettingsView: View {
                     .disabled(isReconnecting)
                 }
 
+                let fixedWebLink = AppSettings.resolveFixedWebAccessLink(
+                    primaryCloudURL: settings.primaryCloudURL,
+                    relayURL: settings.relayServerURL,
+                    customURL: settings.customServerURL,
+                    lanURL: settings.lanServerURL,
+                    activeURL: activeURL?.absoluteString,
+                    rawURL: settings.rawServerURL
+                )
+                if let fixedWebLink {
+                    Section(
+                        header: Text("网页工作台与 PWA"),
+                        footer: Text(
+                            fixedWebLink.isPermanentPortal
+                                ? String(localized: "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。")
+                                : String(localized: "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。")
+                        )
+                    ) {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "globe")
+                                    .font(.system(size: 13.5, weight: .semibold))
+                                    .foregroundColor(.indigo)
+                                Text("固定访问链接")
+                                    .font(.system(size: 15, weight: .medium))
+                            }
+                            Text(fixedWebLink.urlString)
+                                .font(.system(size: 13, design: .monospaced))
+                                .foregroundColor(.secondary)
+                                .lineLimit(2)
+                                .textSelection(.enabled)
+                        }
+                        .padding(.vertical, 2)
+
+                        HStack(spacing: 0) {
+                            Button {
+                                copyFixedWebLink(fixedWebLink.urlString)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Spacer()
+                                    Image(systemName: copiedFixedWebURL ? "checkmark" : "doc.on.doc")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                    Text(copiedFixedWebURL ? String(localized: "已复制") : String(localized: "复制链接"))
+                                        .font(.system(size: 14.5, weight: .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                    Spacer()
+                                }
+                                .foregroundColor(copiedFixedWebURL ? .green : .indigo)
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+
+                            Divider()
+                                .frame(height: 20)
+
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                openURL(fixedWebLink.url)
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Spacer()
+                                    Image(systemName: "safari")
+                                        .font(.system(size: 13.5, weight: .semibold))
+                                    Text("浏览器打开")
+                                        .font(.system(size: 14.5, weight: .medium))
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.85)
+                                    Spacer()
+                                }
+                                .foregroundColor(.indigo)
+                                .padding(.vertical, 2)
+                                .contentShape(Rectangle())
+                            }
+                            .buttonStyle(.borderless)
+                        }
+                    }
+                }
+
                 let candidates = candidateRoutes(activeURL: activeURL)
                 if !candidates.isEmpty {
                     Section(
@@ -1594,6 +1676,10 @@ private struct NetworkDiagnosticsSettingsView: View {
                 }
             }
         }
+        .onDisappear {
+            fixedWebCopyTask?.cancel()
+            fixedWebCopyTask = nil
+        }
         .task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
@@ -1606,6 +1692,22 @@ private struct NetworkDiagnosticsSettingsView: View {
             let stale = connectionManager.lastProbeDate.map { Date().timeIntervalSince($0) > 15 } ?? true
             if stale {
                 _ = await connectionManager.probeEndpoints()
+            }
+        }
+    }
+
+    private func copyFixedWebLink(_ urlString: String) {
+        UIPasteboard.general.string = urlString
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        fixedWebCopyTask?.cancel()
+        withAnimation(.easeInOut(duration: 0.15)) {
+            copiedFixedWebURL = true
+        }
+        fixedWebCopyTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard !Task.isCancelled else { return }
+            withAnimation(.easeInOut(duration: 0.2)) {
+                copiedFixedWebURL = false
             }
         }
     }

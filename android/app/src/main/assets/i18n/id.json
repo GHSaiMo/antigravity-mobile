@@ -2923,5 +2923,11 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Eksekutor Orchestrator disinkronkan secara global dengan Antigravity di desktop dan otomatis beralih jika sama dengan model perencana.",
   "首页显示": "Tampilan Beranda",
   "首页大标题显示当前主机名": "Tampilkan host aktif sebagai judul beranda",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Jika diaktifkan, judul besar di beranda menampilkan nama host aktif. Otomatis kembali ke Multigravity saat hanya tersisa 1 host."
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Jika diaktifkan, judul besar di beranda menampilkan nama host aktif. Otomatis kembali ke Multigravity saat hanya tersisa 1 host.",
+  "网页工作台与 PWA": "Workbench Web & PWA",
+  "固定访问链接": "Tautan Akses Tetap",
+  "复制链接": "Salin Tautan",
+  "浏览器打开": "Buka di Browser",
+  "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。": "URL publik tetap yang tidak perlu dipasangkan ulang saat node Relay berganti. Buka di browser komputer untuk Desktop Workbench, atau di browser ponsel/tablet untuk PWA.",
+  "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。": "Buka alamat ini di browser komputer untuk Desktop Workbench, atau di browser ponsel/tablet untuk PWA."
 }

@@ -2923,5 +2923,11 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "El ejecutor de Orchestrator se sincroniza globalmente con Antigravity en escritorio y pasa automáticamente al siguiente si coincide con el planificador.",
   "首页显示": "Pantalla de inicio",
   "首页大标题显示当前主机名": "Mostrar equipo activo como título de inicio",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Al activarlo, el título grande de Inicio muestra el nombre del equipo activo. Si solo queda 1 equipo, vuelve automáticamente a Multigravity."
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Al activarlo, el título grande de Inicio muestra el nombre del equipo activo. Si solo queda 1 equipo, vuelve automáticamente a Multigravity.",
+  "网页工作台与 PWA": "Workbench web y PWA",
+  "固定访问链接": "Enlace de acceso fijo",
+  "复制链接": "Copiar enlace",
+  "浏览器打开": "Abrir en navegador",
+  "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。": "URL pública permanente que no requiere volver a vincular al cambiar de nodo relay. Ábrela en un navegador de escritorio para el Workbench o en móvil/tablet para la PWA.",
+  "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。": "Abre esta dirección en el navegador de tu equipo para usar Desktop Workbench, o en móvil/tablet para usar la PWA."
 }

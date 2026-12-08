@@ -2923,5 +2923,11 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Executor syncs globally with desktop Antigravity and automatically falls back if it matches the planner model.",
   "首页显示": "Home Display",
   "首页大标题显示当前主机名": "Show Active Host as Home Title",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "When enabled, the Home large title displays the active host name. It automatically reverts to Multigravity when only 1 host remains."
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "When enabled, the Home large title displays the active host name. It automatically reverts to Multigravity when only 1 host remains.",
+  "网页工作台与 PWA": "Web Workbench & PWA",
+  "固定访问链接": "Fixed Access Link",
+  "复制链接": "Copy Link",
+  "浏览器打开": "Open in Browser",
+  "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。": "Permanent public URL that survives relay node switches. Open on a desktop browser for Desktop Workbench, or on a phone/tablet browser for PWA.",
+  "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。": "Open this address in a desktop browser for Desktop Workbench, or in a phone/tablet browser for PWA."
 }

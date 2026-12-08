@@ -2923,5 +2923,11 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'exécuteur Orchestrator se synchronise globalement avec Antigravity sur ordinateur et bascule automatiquement s'il est identique au modèle planificateur.",
   "首页显示": "Affichage d'accueil",
   "首页大标题显示当前主机名": "Afficher l'hôte actif comme titre d'accueil",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Une fois activé, le grand titre de l'accueil affiche le nom de l'hôte actif. Il revient automatiquement à Multigravity lorsqu'il ne reste qu'un seul hôte."
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Une fois activé, le grand titre de l'accueil affiche le nom de l'hôte actif. Il revient automatiquement à Multigravity lorsqu'il ne reste qu'un seul hôte.",
+  "网页工作台与 PWA": "Workbench Web et PWA",
+  "固定访问链接": "Lien d'accès fixe",
+  "复制链接": "Copier le lien",
+  "浏览器打开": "Ouvrir dans le navigateur",
+  "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。": "URL publique permanente conservée même en cas de changement de nœud Relay. Ouvrez-la sur ordinateur pour le Workbench bureau, ou sur téléphone/tablette pour la PWA.",
+  "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。": "Ouvrez cette adresse dans un navigateur d'ordinateur pour le Workbench bureau, ou sur téléphone/tablette pour la PWA."
 }

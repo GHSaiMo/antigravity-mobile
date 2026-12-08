@@ -2923,5 +2923,11 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Orchestrator Yürütücü masaüstü Antigravity ile global olarak senkronize edilir ve planlayıcı modelle aynıysa otomatik olarak sıradakine geçer.",
   "首页显示": "Ana Sayfa Görünümü",
   "首页大标题显示当前主机名": "Ana sayfa başlığında etkin sunucuyu göster",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Açıldığında ana sayfa büyük başlığı etkin sunucunun adını gösterir. Yalnızca 1 sunucu kaldığında otomatik olarak Multigravity olarak geri döner."
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Açıldığında ana sayfa büyük başlığı etkin sunucunun adını gösterir. Yalnızca 1 sunucu kaldığında otomatik olarak Multigravity olarak geri döner.",
+  "网页工作台与 PWA": "Web Çalışma Alanı ve PWA",
+  "固定访问链接": "Kalıcı Erişim Bağlantısı",
+  "复制链接": "Bağlantıyı Kopyala",
+  "浏览器打开": "Tarayıcıda Aç",
+  "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。": "Relay düğümü değişse bile yeniden eşleştirme gerektirmeyen kalıcı URL. Bilgisayar tarayıcısında Masaüstü Çalışma Alanı, telefon veya tablet tarayıcısında PWA açılır.",
+  "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。": "Bu adresi bilgisayar tarayıcısında açarak Masaüstü Çalışma Alanı'na, telefon veya tablet tarayıcısında açarak PWA'ya erişebilirsiniz."
 }

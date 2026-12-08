@@ -266046,6 +266046,534 @@
           }
         }
       }
+    },
+    "网页工作台与 PWA": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web-Workbench & PWA"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web Workbench & PWA"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workbench web y PWA"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workbench Web et PWA"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workbench Web & PWA"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web ワークベンチと PWA"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "웹 워크벤치 및 PWA"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Workbench Web e PWA"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Веб-интерфейс и PWA"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เว็บเวิร์กเบนช์และ PWA"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web Çalışma Alanı ve PWA"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Web Workbench & PWA"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网页工作台与 PWA"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "網頁工作台與 PWA"
+          }
+        }
+      }
+    },
+    "固定访问链接": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fester Zugriffslink"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Fixed Access Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enlace de acceso fijo"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lien d'accès fixe"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tautan Akses Tetap"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定アクセス URL"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "고정 접속 링크"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link de acesso fixo"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Постоянная ссылка"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลิงก์เข้าถึงแบบถาวร"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kalıcı Erişim Bağlantısı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Liên kết truy cập cố định"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定访问链接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定存取連結"
+          }
+        }
+      }
+    },
+    "复制链接": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Link kopieren"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy Link"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar enlace"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier le lien"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin Tautan"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リンクをコピー"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "링크 복사"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar link"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать ссылку"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คัดลอกลิงก์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bağlantıyı Kopyala"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép liên kết"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制链接"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製連結"
+          }
+        }
+      }
+    },
+    "浏览器打开": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Im Browser öffnen"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open in Browser"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir en navegador"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrir dans le navigateur"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka di Browser"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ブラウザで開く"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "브라우저로 열기"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir no navegador"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Открыть в браузере"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิดในเบราว์เซอร์"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tarayıcıda Aç"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở trình duyệt"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "浏览器打开"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "瀏覽器開啟"
+          }
+        }
+      }
+    },
+    "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dauerhafte öffentliche URL, die auch bei einem Relay-Knotenwechsel ohne erneute Kopplung funktioniert. Im PC-Browser öffnet sich die Desktop-Workbench, auf Smartphone oder Tablet die PWA."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Permanent public URL that survives relay node switches. Open on a desktop browser for Desktop Workbench, or on a phone/tablet browser for PWA."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL pública permanente que no requiere volver a vincular al cambiar de nodo relay. Ábrela en un navegador de escritorio para el Workbench o en móvil/tablet para la PWA."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL publique permanente conservée même en cas de changement de nœud Relay. Ouvrez-la sur ordinateur pour le Workbench bureau, ou sur téléphone/tablette pour la PWA."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL publik tetap yang tidak perlu dipasangkan ulang saat node Relay berganti. Buka di browser komputer untuk Desktop Workbench, atau di browser ponsel/tablet untuk PWA."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "リレーノード切替時も再ペアリング不要の固定専用 URL です。PC ブラウザではデスクトップワークベンチ、スマホやタブレットでは PWA が開きます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "릴레이 노드가 전환되어도 재페어링이 필요 없는 고정 공용 주소입니다. PC 브라우저에서는 데스크톱 워크벤치로, 스마트폰·태블릿 브라우저에서는 PWA로 열립니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "URL pública permanente que dispensa novo pareamento ao trocar de nó de relay. Abra no navegador do PC para o Desktop Workbench ou no celular/tablet para o PWA."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Постоянный публичный адрес, не требующий повторного сопряжения при смене узла релея. В браузере ПК открывается Desktop Workbench, на телефоне или планшете — PWA."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ลิงก์สาธารณะแบบถาวร ไม่ต้องจับคู่ใหม่เมื่อสลับโหนด Relay เปิดในเบราว์เซอร์คอมพิวเตอร์เพื่อเข้าใช้งาน Desktop Workbench หรือเปิดบนมือถือ/แท็บเล็ตเพื่อใช้งาน PWA"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relay düğümü değişse bile yeniden eşleştirme gerektirmeyen kalıcı URL. Bilgisayar tarayıcısında Masaüstü Çalışma Alanı, telefon veya tablet tarayıcısında PWA açılır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Địa chỉ công khai cố định, không cần ghép nối lại khi đổi nút Relay. Mở trên trình duyệt máy tính để vào Desktop Workbench, hoặc trên điện thoại/máy tính bảng để vào PWA."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "固定專屬公網入口，切換中繼節點免重配；電腦瀏覽器開啟進入桌面工作台，手機或平板瀏覽器開啟進入 PWA。"
+          }
+        }
+      }
+    },
+    "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Öffne diese Adresse im Desktop-Browser für die Desktop-Workbench oder auf Smartphone bzw. Tablet für die PWA."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open this address in a desktop browser for Desktop Workbench, or in a phone/tablet browser for PWA."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abre esta dirección en el navegador de tu equipo para usar Desktop Workbench, o en móvil/tablet para usar la PWA."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ouvrez cette adresse dans un navigateur d'ordinateur pour le Workbench bureau, ou sur téléphone/tablette pour la PWA."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka alamat ini di browser komputer untuk Desktop Workbench, atau di browser ponsel/tablet untuk PWA."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "この URL を PC ブラウザで開くとデスクトップワークベンチ、スマホやタブレットで開くと PWA を利用できます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 주소를 PC 브라우저에서 열면 데스크톱 워크벤치로, 스마트폰이나 태블릿 브라우저에서 열면 PWA로 이용할 수 있습니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abra este endereço no navegador do computador para usar o Desktop Workbench, ou no celular/tablet para usar o PWA."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Откройте этот адрес в браузере на ПК для Desktop Workbench или в браузере телефона/планшета для PWA."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เปิดที่อยู่นี้ในเบราว์เซอร์คอมพิวเตอร์เพื่อใช้ Desktop Workbench หรือเปิดบนเบราว์เซอร์มือถือ/แท็บเล็ตเพื่อใช้ PWA"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu adresi bilgisayar tarayıcısında açarak Masaüstü Çalışma Alanı'na, telefon veya tablet tarayıcısında açarak PWA'ya erişebilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mở địa chỉ này trên trình duyệt máy tính để dùng Desktop Workbench, hoặc trên trình duyệt điện thoại/máy tính bảng để dùng PWA."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "使用此位址可在電腦瀏覽器開啟桌面工作台，或在手機或平板瀏覽器開啟 PWA。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

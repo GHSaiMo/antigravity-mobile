@@ -2923,5 +2923,11 @@
   "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Mô hình thực thi Orchestrator đồng bộ toàn cục với Antigravity trên máy tính và tự động chuyển sang lựa chọn kế tiếp nếu trùng với mô hình lập kế hoạch.",
   "首页显示": "Hiển thị trang chủ",
   "首页大标题显示当前主机名": "Hiển thị tên máy chủ hiện tại làm tiêu đề trang chủ",
-  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Khi bật, tiêu đề lớn ở đầu trang chủ sẽ hiển thị tên máy chủ đang hoạt động và tự động quay về Multigravity khi chỉ còn 1 máy chủ."
+  "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。": "Khi bật, tiêu đề lớn ở đầu trang chủ sẽ hiển thị tên máy chủ đang hoạt động và tự động quay về Multigravity khi chỉ còn 1 máy chủ.",
+  "网页工作台与 PWA": "Web Workbench & PWA",
+  "固定访问链接": "Liên kết truy cập cố định",
+  "复制链接": "Sao chép liên kết",
+  "浏览器打开": "Mở trình duyệt",
+  "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。": "Địa chỉ công khai cố định, không cần ghép nối lại khi đổi nút Relay. Mở trên trình duyệt máy tính để vào Desktop Workbench, hoặc trên điện thoại/máy tính bảng để vào PWA.",
+  "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。": "Mở địa chỉ này trên trình duyệt máy tính để dùng Desktop Workbench, hoặc trên trình duyệt điện thoại/máy tính bảng để dùng PWA."
 }

@@ -8595,6 +8595,7 @@ private fun NetworkDiagnosticsSubpageContent(
     var diagnosticHops by remember { mutableStateOf<List<DiagnosticHopResult>>(emptyList()) }
     var isCopyingDiagnostic by remember { mutableStateOf(false) }
     var copiedDiagnostic by remember { mutableStateOf(false) }
+    var copiedFixedWebUrl by remember { mutableStateOf(false) }
 
     val nowMs by produceState(System.currentTimeMillis()) {
         while (true) {
@@ -8720,6 +8721,21 @@ private fun NetworkDiagnosticsSubpageContent(
         list
     }
     val activeIsReachableLan = route?.kind == GatewayRouteKind.LAN && activeStatus?.isReachable == true
+    val fixedWebLink = remember(
+        activeUrl,
+        prefs.primaryCloudUrl,
+        prefs.relayServerUrl,
+        prefs.customServerUrl,
+        prefs.lanServerUrl
+    ) {
+        ConnectionManager.resolveFixedWebAccessLink(
+            primaryCloudUrl = prefs.primaryCloudUrl,
+            relayUrl = prefs.relayServerUrl,
+            customUrl = prefs.customServerUrl,
+            lanUrl = prefs.lanServerUrl,
+            activeUrl = activeUrl
+        )
+    }
 
     Column(
         modifier = Modifier
@@ -8913,6 +8929,139 @@ private fun NetworkDiagnosticsSubpageContent(
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.Medium
                         )
+                    }
+                }
+            }
+        }
+
+        // Section 1.5: 网页工作台与 PWA 固定链接
+        if (fixedWebLink != null) {
+            SettingsSection(
+                title = "网页工作台与 PWA".loc,
+                footer = if (fixedWebLink.isPermanentPortal) {
+                    "固定专属公网入口，切换中继节点免重配；电脑浏览器打开进入桌面工作台，手机或平板浏览器打开进入 PWA。".loc
+                } else {
+                    "使用此地址可在电脑浏览器打开桌面工作台，或在手机或平板浏览器打开 PWA。".loc
+                }
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 13.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Language,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = "固定访问链接".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Text(
+                            text = fixedWebLink.urlString,
+                            color = colors.textSecondary,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(IntrinsicSize.Min),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    haptic.light()
+                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                                    clipboard?.setPrimaryClip(ClipData.newPlainText("Multigravity Web URL", fixedWebLink.urlString))
+                                    Toast.makeText(context, "已复制链接".loc, Toast.LENGTH_SHORT).show()
+                                    copiedFixedWebUrl = true
+                                    scope.launch {
+                                        delay(1_800L)
+                                        copiedFixedWebUrl = false
+                                    }
+                                }
+                                .padding(horizontal = 12.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = if (copiedFixedWebUrl) Icons.Default.Check else Icons.Default.ContentCopy,
+                                contentDescription = null,
+                                tint = if (copiedFixedWebUrl) colors.accentGreen else colors.accentIndigo,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (copiedFixedWebUrl) "已复制".loc else "复制链接".loc,
+                                color = if (copiedFixedWebUrl) colors.accentGreen else colors.accentIndigo,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxHeight()
+                                .padding(vertical = 10.dp)
+                                .width(0.5.dp)
+                                .background(colors.separator.copy(alpha = 0.55f))
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable {
+                                    haptic.light()
+                                    openExternalUrl(context, fixedWebLink.urlString)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = null,
+                                tint = colors.accentIndigo,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "浏览器打开".loc,
+                                color = colors.accentIndigo,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
