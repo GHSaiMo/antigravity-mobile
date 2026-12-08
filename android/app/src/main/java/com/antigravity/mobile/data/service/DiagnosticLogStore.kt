@@ -382,6 +382,21 @@ object DiagnosticLogStore {
         }
     }
 
+    /**
+     * Maps an Android ApplicationExitInfo (reason, importance) pair to our diagnostic crash kind,
+     * or null when the exit is routine OS lifecycle noise (such as LMK reclaiming a cached
+     * background process with importance >= IMPORTANCE_CACHED).
+     */
+    internal fun classifyApplicationExitReason(reason: Int, importance: Int): String? = when (reason) {
+        ApplicationExitInfo.REASON_CRASH -> "exit_crash"
+        ApplicationExitInfo.REASON_CRASH_NATIVE -> "native_crash"
+        ApplicationExitInfo.REASON_ANR -> "anr"
+        ApplicationExitInfo.REASON_LOW_MEMORY -> {
+            if (importance >= ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED) null else "oom"
+        }
+        else -> null
+    }
+
     private fun ingestHistoricalExitReasons(appCtx: Context, prevTail: List<String>) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
         val am = appCtx.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager ?: return
@@ -399,13 +414,7 @@ object DiagnosticLogStore {
         for (info in reasons.sortedBy { it.timestamp }) {
             if (info.timestamp <= lastSeenTs) continue
             if (info.timestamp > newestTs) newestTs = info.timestamp
-            val kind = when (info.reason) {
-                ApplicationExitInfo.REASON_CRASH -> "exit_crash"
-                ApplicationExitInfo.REASON_CRASH_NATIVE -> "native_crash"
-                ApplicationExitInfo.REASON_ANR -> "anr"
-                ApplicationExitInfo.REASON_LOW_MEMORY -> "oom"
-                else -> continue
-            }
+            val kind = classifyApplicationExitReason(info.reason, info.importance) ?: continue
             val traceText = runCatching {
                 info.traceInputStream?.bufferedReader(Charsets.UTF_8)?.use { reader ->
                     val buf = CharArray(10_000)

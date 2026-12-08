@@ -57,17 +57,20 @@ type HookHandlerSummary struct {
 	TimeoutSec     int    `json:"timeoutSec,omitempty"`
 }
 
-// HookEntrySummary summarizes one named lifecycle hook in global or workspace-root hooks.json
-// (plugin-bundled hooks are intentionally excluded).
+// HookEntrySummary summarizes one named lifecycle hook in global, workspace-root, or
+// installed Agent Plugins 1.1.0 hooks.json (plugin hooks are strictly read-only).
 type HookEntrySummary struct {
-	Name      string               `json:"name"`
-	Scope     string               `json:"scope"`               // "global" or "workspace"
-	SourceDir string               `json:"sourceDir,omitempty"` // e.g. ".agents" for workspace hooks
-	FilePath  string               `json:"filePath"`
-	Enabled   bool                 `json:"enabled"`
-	Managed   bool                 `json:"managed,omitempty"`
-	Events    []string             `json:"events"`
-	Handlers  []HookHandlerSummary `json:"handlers"`
+	Name       string               `json:"name"`
+	Scope      string               `json:"scope"`                // "global", "workspace", or "plugin"
+	SourceDir  string               `json:"sourceDir,omitempty"`  // e.g. ".agents" for workspace hooks
+	PluginName string               `json:"pluginName,omitempty"` // populated for Agent Plugins 1.1.0 hooks
+	FilePath   string               `json:"filePath"`
+	Enabled    bool                 `json:"enabled"`
+	Managed    bool                 `json:"managed,omitempty"`
+	ReadOnly   bool                 `json:"readOnly,omitempty"` // true for plugin-bundled hooks
+	FailMode   string               `json:"failMode,omitempty"` // "fail_open" (2.39.0+ user/workspace PreToolUse) | "fail_closed"
+	Events     []string             `json:"events"`
+	Handlers   []HookHandlerSummary `json:"handlers"`
 }
 
 // HookWarning reports a non-fatal issue encountered while inspecting a hooks.json file
@@ -582,15 +585,32 @@ func parseHooksFromFileForLang(anchor, filePath, scope, sourceDir, lang string) 
 			}
 		}
 
+		hasPreTool := false
+		for _, ev := range events {
+			if ev == "PreToolUse" {
+				hasPreTool = true
+				break
+			}
+		}
+		failMode := ""
+		if hasPreTool && (scope == "global" || scope == "workspace") {
+			// Antigravity 2.39.0: user and workspace PreToolUse hooks fail open on execution errors;
+			// safety gates must exit 0 with {"decision": "deny"}.
+			failMode = "fail_open"
+		}
+
 		out = append(out, HookEntrySummary{
-			Name:      name,
-			Scope:     scope,
-			SourceDir: sourceDir,
-			FilePath:  filePath,
-			Enabled:   enabled,
-			Managed:   strings.HasPrefix(name, "mgy-"),
-			Events:    events,
-			Handlers:  handlers,
+			Name:       name,
+			Scope:      scope,
+			SourceDir:  sourceDir,
+			PluginName: func() string { if scope == "plugin" { return sourceDir }; return "" }(),
+			FilePath:   filePath,
+			Enabled:    enabled,
+			Managed:    strings.HasPrefix(name, "mgy-"),
+			ReadOnly:   scope == "plugin",
+			FailMode:   failMode,
+			Events:     events,
+			Handlers:   handlers,
 		})
 	}
 	return out, nil
@@ -621,6 +641,24 @@ func collectLifecycleHooksForLang(workspacePath, lang string) HooksListResponse 
 			resp.Hooks = append(resp.Hooks, entries...)
 			if warn != nil {
 				resp.Warnings = append(resp.Warnings, *warn)
+			}
+		}
+	}
+	// Antigravity 2.39.0 Agent Plugins 1.1.0: safely surface read-only plugin-bundled hooks.json.
+	if globalPath != "" {
+		pluginsDir := filepath.Join(filepath.Dir(globalPath), "plugins")
+		if dirEntries, err := os.ReadDir(pluginsDir); err == nil {
+			anchor := resolveGlobalHooksAnchor(pluginsDir)
+			for _, de := range dirEntries {
+				if !de.IsDir() || strings.HasPrefix(de.Name(), ".") {
+					continue
+				}
+				candidate := filepath.Join(pluginsDir, de.Name(), "hooks.json")
+				entries, warn := parseHooksFromFileForLang(anchor, candidate, "plugin", de.Name(), lang)
+				resp.Hooks = append(resp.Hooks, entries...)
+				if warn != nil {
+					resp.Warnings = append(resp.Warnings, *warn)
+				}
 			}
 		}
 	}

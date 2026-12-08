@@ -13,7 +13,9 @@ const (
 	ErrCodeUpstreamInvalidArg      = "upstream_invalid_argument"
 	ErrCodeUpstreamFailedPrecond   = "upstream_failed_precondition"
 	ErrCodeUpstreamContextOverflow = "upstream_context_overflow"
+	ErrCodeUpstreamFiveHourLimit   = "upstream_five_hour_limit"
 	ErrCodeUpstreamRateLimited     = "upstream_rate_limited"
+	ErrCodeGeminiAPIKeyError       = "gemini_api_key_error"
 	ErrCodeUpstreamAuthExpired     = "upstream_auth_expired"
 	ErrCodeUpstreamNotFound        = "upstream_not_found"
 	ErrCodeUpstreamProxyError      = "upstream_proxy_error"
@@ -78,6 +80,18 @@ func classifyUpstreamErrorHeader(statusCode int, body []byte) string {
 		return codeField
 	}
 
+	// Antigravity 2.39.0: surface personal Gemini API key errors directly rather than
+	// misclassifying them as account sign-in/auth-expired or subscription upgrade errors.
+	if strings.Contains(lower, "api_key_invalid") ||
+		strings.Contains(lower, "api key not valid") ||
+		strings.Contains(lower, "invalid api key") ||
+		strings.Contains(lower, "gemini api key") ||
+		strings.Contains(lower, "generativelanguage.googleapis.com") ||
+		strings.Contains(lower, "api_key_service_blocked") ||
+		strings.Contains(lower, "billing not enabled") {
+		return ErrCodeGeminiAPIKeyError
+	}
+
 	if strings.Contains(lower, "context length") ||
 		strings.Contains(lower, "maximum context") ||
 		strings.Contains(lower, "context window") ||
@@ -87,6 +101,16 @@ func classifyUpstreamErrorHeader(statusCode int, body []byte) string {
 		strings.Contains(lower, "payload size exceeds") ||
 		strings.Contains(lower, "context_overflow") {
 		return ErrCodeUpstreamContextOverflow
+	}
+
+	// Antigravity 2.39.0: distinguish rolling 5-hour usage limits from generic subscription upgrade prompts.
+	if strings.Contains(lower, "5-hour") ||
+		strings.Contains(lower, "5 hour") ||
+		strings.Contains(lower, "five-hour") ||
+		strings.Contains(lower, "five hour") ||
+		strings.Contains(lower, "rolling_limit") ||
+		strings.Contains(lower, "rolling usage limit") {
+		return ErrCodeUpstreamFiveHourLimit
 	}
 
 	if statusCode == http.StatusTooManyRequests ||

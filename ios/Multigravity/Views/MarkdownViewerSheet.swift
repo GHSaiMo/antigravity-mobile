@@ -173,6 +173,7 @@ public struct MarkdownViewerSheet: View {
                                 MarkdownContentView(content: displayedMarkdown, onImageTap: { url in
                                     previewImage = IdentifiableImage(url: url)
                                 })
+                                .environment(\.currentCascadeId, cascadeId)
                                 .environment(\.markdownAllowLazyBlockStack, true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
@@ -413,7 +414,7 @@ public struct MarkdownViewerSheet: View {
                 lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || (uriParam?.lowercased().hasSuffix(ext) ?? false)
             }
             if isImage {
-                let resolved = APIClient.shared.resolveMediaURL(clean, baseURL: AppSettings.shared.serverURL ?? URL(string: "http://127.0.0.1:58900")!)
+                let resolved = APIClient.shared.resolveMediaURL(clean, baseURL: AppSettings.shared.serverURL ?? URL(string: "http://127.0.0.1:58900")!, cascadeId: cascadeId)
                 if let imgURL = URL(string: resolved) {
                     previewImage = IdentifiableImage(url: imgURL)
                     return .handled

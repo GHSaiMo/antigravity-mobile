@@ -1,0 +1,854 @@
+package notifier
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"net/url"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"antigravity-mobile/internal/i18n"
+)
+
+var errorURLTokenRE = regexp.MustCompile(`https?://[^\s"'<>]+`)
+
+const (
+	webhookHTTPTimeout     = 10 * time.Second
+	webhookMaxConcurrency  = 8
+	webhookRetryBackoff    = 350 * time.Millisecond
+	webhookMaxRespBodySize = 64 * 1024
+)
+
+// WebhookDispatcherOptions configures port guards and optional test hooks for WebhookDispatcher.
+type WebhookDispatcherOptions struct {
+	GatewayPort         func() int
+	UpstreamLSPort      func() int
+	ForbiddenLocalPorts func() []int
+	NowFunc             func() time.Time
+}
+
+// WebhookDispatcher dispatches notifications across configured external push channels
+// (Bark, Feishu, DingTalk, Telegram, Generic JSON Webhook) with SSRF protection,
+// per-channel localization, event filtering, redaction, and bounded parallel fan-out.
+type WebhookDispatcher struct {
+	store  *WebhookChannelStore
+	opts   WebhookDispatcherOptions
+	client *http.Client
+	sem    chan struct{}
+
+	mu          sync.RWMutex
+	redact      bool
+	gatewayID   string
+	gatewayName string
+}
+
+// NewWebhookDispatcher initializes a WebhookDispatcher backed by store with SSRF-guarded HTTP transport.
+func NewWebhookDispatcher(store *WebhookChannelStore, opts WebhookDispatcherOptions) *WebhookDispatcher {
+	if opts.NowFunc == nil {
+		opts.NowFunc = time.Now
+	}
+	d := &WebhookDispatcher{
+		store: store,
+		opts:  opts,
+		sem:   make(chan struct{}, webhookMaxConcurrency),
+	}
+	dialer := &net.Dialer{
+		Timeout:   5 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	transport := &http.Transport{
+		Proxy:               d.safeProxyFunc(),
+		DialContext:         d.safeDialContext(dialer),
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: 4,
+		IdleConnTimeout:     60 * time.Second,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
+	d.client = &http.Client{
+		Timeout:   webhookHTTPTimeout,
+		Transport: transport,
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			// Match APNs/FCM redirect policy: never follow HTTP redirects on external push POSTs
+			// so payloads, signing headers, and webhook tokens cannot be bounced cross-origin.
+			return fmt.Errorf("blocked redirect: external push endpoints must not redirect")
+		},
+	}
+	if store != nil {
+		store.SetURLValidator(d.ValidateURL)
+	}
+	return d
+}
+
+// Store returns the underlying WebhookChannelStore.
+func (d *WebhookDispatcher) Store() *WebhookChannelStore {
+	if d == nil {
+		return nil
+	}
+	return d.store
+}
+
+// SetRedact toggles strict push redaction on outgoing external push payloads.
+func (d *WebhookDispatcher) SetRedact(enabled bool) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.redact = enabled
+	d.mu.Unlock()
+}
+
+// Redact reports whether strict push redaction is enabled.
+func (d *WebhookDispatcher) Redact() bool {
+	if d == nil {
+		return false
+	}
+	d.mu.RLock()
+	defer d.mu.RUnlock()
+	return d.redact
+}
+
+// SetGatewayIdentity configures the gateway ID and display name used in test notifications.
+func (d *WebhookDispatcher) SetGatewayIdentity(gatewayID, gatewayName string) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.gatewayID = strings.TrimSpace(gatewayID)
+	d.gatewayName = strings.TrimSpace(gatewayName)
+	d.mu.Unlock()
+}
+
+// HasEnabledChannels reports whether at least one external push channel is enabled.
+func (d *WebhookDispatcher) HasEnabledChannels() bool {
+	return d != nil && d.store != nil && d.store.HasEnabledChannels()
+}
+
+// EnabledChannelCount returns the count of enabled external push channels (env + store).
+func (d *WebhookDispatcher) EnabledChannelCount() int {
+	if d == nil || d.store == nil {
+		return 0
+	}
+	return len(d.store.ListEnabled())
+}
+
+// ValidateURL validates an external webhook URL against SSRF, metadata, scheme, and port rules.
+func (d *WebhookDispatcher) ValidateURL(rawURL string) error {
+	if d == nil {
+		return ValidateWebhookURL(rawURL, nil)
+	}
+	return ValidateWebhookURL(rawURL, &d.opts)
+}
+
+func (d *WebhookDispatcher) now() time.Time {
+	if d != nil && d.opts.NowFunc != nil {
+		return d.opts.NowFunc()
+	}
+	return time.Now()
+}
+
+// ValidateWebhookURL enforces SSRF boundaries for external push endpoints:
+//   - Only http:// and https:// schemes are permitted; URL userinfo is forbidden.
+//   - Public hosts MUST use https://; loopback, RFC1918 private, and Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48) may use http://.
+//   - Cloud metadata hostnames (metadata.google.internal, metadata.goog, metadata, instance-data) and
+//     reserved/link-local/multicast/unspecified/169.254.0.0/16 IPs are ALWAYS blocked.
+//   - Loopback targets pointing at the gateway's own listening port or Antigravity language_server port are ALWAYS blocked.
+func ValidateWebhookURL(rawURL string, opts *WebhookDispatcherOptions) error {
+	trimmed := strings.TrimSpace(rawURL)
+	if trimmed == "" {
+		return fmt.Errorf("webhook URL is required")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil {
+		return fmt.Errorf("invalid webhook URL format")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return fmt.Errorf("webhook URL scheme %q is not supported (only http/https)", u.Scheme)
+	}
+	if u.User != nil {
+		return fmt.Errorf("credentials must not be embedded in webhook URL")
+	}
+	host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(u.Hostname()), "."))
+	if host == "" {
+		return fmt.Errorf("webhook URL is missing a host")
+	}
+
+	portNum := 80
+	if scheme == "https" {
+		portNum = 443
+	}
+	if portStr := u.Port(); portStr != "" {
+		pn, perr := strconv.Atoi(portStr)
+		if perr != nil || pn <= 0 || pn > 65535 {
+			return fmt.Errorf("invalid port %q in webhook URL", portStr)
+		}
+		portNum = pn
+	}
+
+	if isBlockedMetadataHost(host) {
+		return fmt.Errorf("access to cloud metadata host %q is forbidden", host)
+	}
+
+	if ip := net.ParseIP(host); ip != nil {
+		if isBlockedSSRFIP(ip) {
+			return fmt.Errorf("access to link-local, metadata, or reserved IP %q is forbidden", host)
+		}
+		if scheme == "http" && !isPrivateOrTailscaleIP(ip) {
+			return fmt.Errorf("public host %q must use https://", host)
+		}
+		if isSelfHostIP(ip) {
+			if err := checkForbiddenLocalPort(portNum, opts); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+
+	isLocalHost := host == "localhost" || strings.HasSuffix(host, ".localhost")
+	if scheme == "http" && !isLocalHost {
+		return fmt.Errorf("public host %q must use https://", host)
+	}
+	if isLocalHost {
+		if err := checkForbiddenLocalPort(portNum, opts); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func isBlockedMetadataHost(host string) bool {
+	switch host {
+	case "metadata.google.internal", "metadata.goog", "metadata", "instance-data", "metadata.aws.internal", "metadata.azure.internal":
+		return true
+	}
+	return strings.HasSuffix(host, ".metadata.google.internal")
+}
+
+func normalizeIP(ip net.IP) net.IP {
+	if ip == nil {
+		return nil
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		return ip4
+	}
+	return ip
+}
+
+func isLoopbackIP(ip net.IP) bool {
+	ip = normalizeIP(ip)
+	return ip != nil && ip.IsLoopback()
+}
+
+func isBlockedSSRFIP(ip net.IP) bool {
+	ip = normalizeIP(ip)
+	if ip == nil {
+		return true
+	}
+	if ip.IsUnspecified() || ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsMulticast() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		// 169.254.0.0/16 cloud metadata / APIPA link-local
+		if ip4[0] == 169 && ip4[1] == 254 {
+			return true
+		}
+		// 0.0.0.0/8 "this network"
+		if ip4[0] == 0 {
+			return true
+		}
+	}
+	return false
+}
+
+func isPrivateOrTailscaleIP(ip net.IP) bool {
+	ip = normalizeIP(ip)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() || ip.IsPrivate() {
+		return true
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		// RFC 6598 CGNAT 100.64.0.0/10 (Tailscale IPv4)
+		if ip4[0] == 100 && ip4[1] >= 64 && ip4[1] <= 127 {
+			return true
+		}
+		return false
+	}
+	// Tailscale IPv6 ULA fd7a:115c:a1e0::/48
+	if len(ip) == net.IPv6len &&
+		ip[0] == 0xfd && ip[1] == 0x7a &&
+		ip[2] == 0x11 && ip[3] == 0x5c &&
+		ip[4] == 0xa1 && ip[5] == 0xe0 {
+		return true
+	}
+	return false
+}
+
+func isSelfHostIP(ip net.IP) bool {
+	ip = normalizeIP(ip)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		var ifaceIP net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ifaceIP = v.IP
+		case *net.IPAddr:
+			ifaceIP = v.IP
+		}
+		if ifaceIP = normalizeIP(ifaceIP); ifaceIP != nil && ifaceIP.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
+func checkForbiddenLocalPort(portNum int, opts *WebhookDispatcherOptions) error {
+	if opts == nil || portNum <= 0 {
+		return nil
+	}
+	if opts.GatewayPort != nil {
+		if gwPort := opts.GatewayPort(); gwPort > 0 && portNum == gwPort {
+			return fmt.Errorf("pointing webhook URL to gateway's own port (%d) is forbidden", gwPort)
+		}
+	}
+	if opts.UpstreamLSPort != nil {
+		if lsPort := opts.UpstreamLSPort(); lsPort > 0 && portNum == lsPort {
+			return fmt.Errorf("pointing webhook URL to protected language_server port (%d) is forbidden", lsPort)
+		}
+	}
+	if opts.ForbiddenLocalPorts != nil {
+		for _, fp := range opts.ForbiddenLocalPorts() {
+			if fp > 0 && portNum == fp {
+				return fmt.Errorf("pointing webhook URL to protected local service port (%d) is forbidden", fp)
+			}
+		}
+	}
+	return nil
+}
+
+// safeProxyFunc ensures loopback, private/Tailscale, and self-host targets ALWAYS bypass
+// HTTP_PROXY/HTTPS_PROXY so safeDialContext enforces local SSRF/port guards directly,
+// while still allowing configured proxies for validated public HTTPS destinations.
+func (d *WebhookDispatcher) safeProxyFunc() func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		if req == nil || req.URL == nil {
+			return nil, nil
+		}
+		host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.URL.Hostname()), "."))
+		if host == "" {
+			return nil, nil
+		}
+		if isBlockedMetadataHost(host) {
+			return nil, fmt.Errorf("blocked dial to cloud metadata host %q", host)
+		}
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+			return nil, nil
+		}
+		if ip := net.ParseIP(host); ip != nil {
+			if isBlockedSSRFIP(ip) {
+				return nil, fmt.Errorf("blocked dial to forbidden IP %q", ip.String())
+			}
+			if isPrivateOrTailscaleIP(ip) || isSelfHostIP(ip) {
+				return nil, nil
+			}
+		}
+		return http.ProxyFromEnvironment(req)
+	}
+}
+
+func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
+	return func(ctx context.Context, network, addr string) (net.Conn, error) {
+		host, portStr, err := net.SplitHostPort(addr)
+		if err != nil {
+			return nil, fmt.Errorf("invalid dial address %q: %w", addr, err)
+		}
+		portNum, perr := strconv.Atoi(portStr)
+		if perr != nil || portNum <= 0 || portNum > 65535 {
+			return nil, fmt.Errorf("invalid dial port %q", portStr)
+		}
+		cleanHost := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+		if isBlockedMetadataHost(cleanHost) {
+			return nil, fmt.Errorf("blocked dial to cloud metadata host %q", cleanHost)
+		}
+
+		if ip := net.ParseIP(cleanHost); ip != nil {
+			if isBlockedSSRFIP(ip) {
+				return nil, fmt.Errorf("blocked dial to forbidden IP %q", ip.String())
+			}
+			if isSelfHostIP(ip) {
+				if err := checkForbiddenLocalPort(portNum, &d.opts); err != nil {
+					return nil, err
+				}
+			}
+			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+		}
+
+		ips, err := net.DefaultResolver.LookupIPAddr(ctx, cleanHost)
+		if err != nil {
+			return nil, err
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("no IP addresses resolved for %q", cleanHost)
+		}
+		// Reject the connection if any resolved address points to a forbidden IP or protected local port.
+		for _, ipAddr := range ips {
+			if isBlockedSSRFIP(ipAddr.IP) {
+				return nil, fmt.Errorf("resolved host %q to forbidden IP %s", cleanHost, ipAddr.IP.String())
+			}
+			if isSelfHostIP(ipAddr.IP) {
+				if err := checkForbiddenLocalPort(portNum, &d.opts); err != nil {
+					return nil, err
+				}
+			}
+		}
+
+		var lastErr error
+		for _, ipAddr := range ips {
+			conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipAddr.IP.String(), portStr))
+			if dialErr == nil {
+				return conn, nil
+			}
+			lastErr = dialErr
+		}
+		return nil, lastErr
+	}
+}
+
+// Send implements NotificationSender, fanning out payload to all enabled matching external push channels.
+func (d *WebhookDispatcher) Send(ctx context.Context, payload PushPayload) error {
+	if d == nil || d.store == nil {
+		return nil
+	}
+	channels := d.store.ListEnabled()
+	if len(channels) == 0 {
+		return nil
+	}
+
+	var matched []PushChannel
+	for _, ch := range channels {
+		if matchesChannelEvents(ch, payload) {
+			matched = append(matched, ch)
+		}
+	}
+	if len(matched) == 0 {
+		return nil
+	}
+
+	var wg sync.WaitGroup
+	errCh := make(chan error, len(matched))
+	for _, ch := range matched {
+		wg.Add(1)
+		go func(channel PushChannel) {
+			defer wg.Done()
+			select {
+			case d.sem <- struct{}{}:
+				defer func() { <-d.sem }()
+			case <-ctx.Done():
+				errCh <- ctx.Err()
+				return
+			}
+			if err := d.sendToChannel(ctx, channel, payload); err != nil {
+				sanitized := sanitizeChannelError(err, channel)
+				slog.Warn("[WebhookPush] delivery failed",
+					"channel_id", channel.ID,
+					"type", channel.Type,
+					"name", channel.Name,
+					"category", payload.Category,
+					"err", sanitized,
+				)
+				errCh <- errors.New(sanitized)
+			}
+		}(ch)
+	}
+	wg.Wait()
+	close(errCh)
+
+	var errs []error
+	for err := range errCh {
+		errs = append(errs, err)
+	}
+	if len(errs) > 0 && len(errs) == len(matched) {
+		return fmt.Errorf("all external push channels failed: %w", errs[0])
+	}
+	return nil
+}
+
+// SendTest dispatches a realistic rich test notification synchronously to a single channel.
+func (d *WebhookDispatcher) SendTest(ctx context.Context, ch PushChannel) error {
+	if d == nil {
+		return fmt.Errorf("webhook dispatcher unavailable")
+	}
+	d.mu.RLock()
+	gid := d.gatewayID
+	gname := d.gatewayName
+	redacted := d.redact
+	d.mu.RUnlock()
+
+	if gname == "" && !redacted {
+		gname = "Multigravity"
+	}
+	payload := buildTestPushPayload(gid, gname, redacted)
+	if err := d.sendToChannel(ctx, ch, payload); err != nil {
+		if errors.Is(err, ErrChannelNotFound) || errors.Is(err, ErrInvalidChannel) || errors.Is(err, ErrReadOnlyEnvChannel) {
+			return err
+		}
+		return errors.New(sanitizeChannelError(err, ch))
+	}
+	return nil
+}
+
+// SendTestByID looks up a stored or env channel by ID and dispatches a synchronous test notification.
+func (d *WebhookDispatcher) SendTestByID(ctx context.Context, id string) error {
+	if d == nil || d.store == nil {
+		return ErrChannelNotFound
+	}
+	ch, ok := d.store.Get(id)
+	if !ok {
+		return ErrChannelNotFound
+	}
+	return d.SendTest(ctx, ch)
+}
+
+func (d *WebhookDispatcher) sendToChannel(ctx context.Context, ch PushChannel, payload PushPayload) error {
+	localizedPayload, lang := d.prepareChannelPayload(ch, payload)
+	switch ch.Type {
+	case PushChannelTypeBark:
+		return d.sendBark(ctx, ch, localizedPayload, lang)
+	case PushChannelTypeFeishu:
+		return d.sendFeishu(ctx, ch, localizedPayload, lang)
+	case PushChannelTypeDingTalk:
+		return d.sendDingTalk(ctx, ch, localizedPayload, lang)
+	case PushChannelTypeTelegram:
+		return d.sendTelegram(ctx, ch, localizedPayload, lang)
+	case PushChannelTypeWebhook:
+		return d.sendGenericWebhook(ctx, ch, localizedPayload, lang)
+	default:
+		return fmt.Errorf("unsupported push channel type %q", ch.Type)
+	}
+}
+
+func (d *WebhookDispatcher) prepareChannelPayload(ch PushChannel, payload PushPayload) (PushPayload, string) {
+	redacted := d.Redact()
+	lang := i18n.GetLang()
+	if strings.TrimSpace(ch.Lang) != "" {
+		lang = i18n.ResolveLang(ch.Lang)
+	}
+
+	out := payload
+	if payload.Meta != nil {
+		out.Meta = sanitizePushMeta(payload.Meta, redacted)
+	}
+	if redacted {
+		out.GatewayName = ""
+	}
+	if !out.Silent && out.Localize != nil && (strings.TrimSpace(ch.Lang) != "" || out.Title == "" || out.Category == "push_test") {
+		lt, lb := out.Localize(lang)
+		if lt != "" {
+			out.Title = SanitizePushText(lt)
+		}
+		if lb != "" {
+			out.Body = SanitizePushText(lb)
+		}
+	}
+	return out, lang
+}
+
+func matchesChannelEvents(ch PushChannel, payload PushPayload) bool {
+	if payload.Silent {
+		if payload.Action == "dismiss_approval" {
+			return ch.Type == PushChannelTypeBark && ch.EffectiveAutoRecall() && strings.TrimSpace(payload.CascadeID) != ""
+		}
+		return false
+	}
+	if payload.Category == "push_test" {
+		return true
+	}
+	if len(ch.Events) == 0 {
+		return true
+	}
+	group := eventGroupForPayload(payload)
+	for _, ev := range ch.Events {
+		if strings.EqualFold(ev, group) || strings.EqualFold(ev, payload.Category) {
+			return true
+		}
+	}
+	return false
+}
+
+func eventGroupForPayload(payload PushPayload) string {
+	// Under MGY_PUSH_REDACT=1, NotifyProceed uses category "antigravity_action_high" on mobile lock screens
+	// while keeping Meta.EventType == "proceed". Preserve "proceed" filtering for external push channels.
+	if payload.Meta != nil && strings.EqualFold(strings.TrimSpace(payload.Meta.EventType), "proceed") {
+		return "proceed"
+	}
+	return eventGroupForCategory(payload.Category)
+}
+
+func eventGroupForCategory(category string) string {
+	switch strings.ToLower(strings.TrimSpace(category)) {
+	case "antigravity_action", "antigravity_action_high":
+		return "action"
+	case "antigravity_proceed":
+		return "proceed"
+	case "antigravity_complete", "antigravity_error":
+		return "complete"
+	case "task_stall_alert", "antigravity_stall", "cache_miss_alert":
+		return "stall"
+	case "quota_alert":
+		return "quota"
+	case "cockpit_alert":
+		return "cockpit"
+	case "push_test":
+		return "test"
+	default:
+		return strings.ToLower(strings.TrimSpace(category))
+	}
+}
+
+// resolveWebURL builds an explicit Web Console link ONLY when ch.WebBaseURL is explicitly set
+// and valid http(s). Never falls back to gateway tunnel URLs.
+func resolveWebURL(ch PushChannel, payload PushPayload) string {
+	base := strings.TrimRight(strings.TrimSpace(ch.WebBaseURL), "/")
+	if base == "" {
+		return ""
+	}
+	if err := validateDisplayHTTPURL(base, "web_base_url"); err != nil {
+		return ""
+	}
+	cid := strings.TrimSpace(payload.CascadeID)
+	if cid != "" &&
+		payload.Category != "quota_alert" &&
+		payload.Category != "cockpit_alert" &&
+		payload.Category != "push_test" {
+		return base + "/#c=" + url.PathEscape(cid)
+	}
+	return base
+}
+
+func resolveAppURL(payload PushPayload) string {
+	raw := strings.TrimSpace(payload.URL)
+	if strings.HasPrefix(strings.ToLower(raw), "antigravity://") {
+		return raw
+	}
+	cid := strings.TrimSpace(payload.CascadeID)
+	if cid != "" {
+		return appendGatewayQueryParam("antigravity://cascade/"+cid, payload.GatewayID)
+	}
+	if payload.Category == "quota_alert" {
+		return appendGatewayQueryParam("antigravity://quota", payload.GatewayID)
+	}
+	return ""
+}
+
+// resolveClickURL resolves the destination click URL according to provider safety rules and channel click_mode.
+// Feishu, DingTalk, and Telegram strictly receive ONLY valid http(s):// Web URLs (never antigravity://).
+func resolveClickURL(ch PushChannel, payload PushPayload) string {
+	mode := ch.EffectiveClickMode()
+	if mode == ClickModeNone {
+		return ""
+	}
+	switch ch.Type {
+	case PushChannelTypeBark:
+		switch mode {
+		case ClickModeWeb:
+			return resolveWebURL(ch, payload)
+		case ClickModeApp:
+			return resolveAppURL(payload)
+		default: // auto: prefer native app deep link unless no app URL is applicable
+			if appURL := resolveAppURL(payload); appURL != "" {
+				return appURL
+			}
+			return resolveWebURL(ch, payload)
+		}
+	case PushChannelTypeFeishu, PushChannelTypeDingTalk, PushChannelTypeTelegram:
+		// Action buttons in chat apps must only receive explicit http(s) Web URLs.
+		return resolveWebURL(ch, payload)
+	default: // generic webhook
+		switch mode {
+		case ClickModeWeb:
+			return resolveWebURL(ch, payload)
+		case ClickModeApp:
+			return resolveAppURL(payload)
+		default:
+			if webURL := resolveWebURL(ch, payload); webURL != "" {
+				return webURL
+			}
+			return resolveAppURL(payload)
+		}
+	}
+}
+
+type webhookDeliveryError struct {
+	StatusCode int
+	Message    string
+	Retryable  bool
+}
+
+func (e *webhookDeliveryError) Error() string {
+	return e.Message
+}
+
+func (d *WebhookDispatcher) doPostJSON(
+	ctx context.Context,
+	targetURL string,
+	body []byte,
+	headers map[string]string,
+) (int, []byte, error) {
+	if err := d.ValidateURL(targetURL); err != nil {
+		return 0, nil, err
+	}
+
+	const maxAttempts = 2
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		if attempt > 0 {
+			select {
+			case <-ctx.Done():
+				return 0, nil, ctx.Err()
+			case <-time.After(webhookRetryBackoff):
+			}
+		}
+
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, targetURL, bytes.NewReader(body))
+		if err != nil {
+			return 0, nil, err
+		}
+		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+		req.Header.Set("User-Agent", "Multigravity-Gateway")
+		for k, v := range headers {
+			req.Header.Set(k, v)
+		}
+
+		resp, err := d.client.Do(req)
+		if err != nil {
+			lastErr = err
+			// Never retry SSRF/redirect-blocked errors or context cancellation.
+			if isNonRetryableTransportErr(ctx, err) {
+				return 0, nil, err
+			}
+			continue
+		}
+		respBody, readErr := io.ReadAll(io.LimitReader(resp.Body, webhookMaxRespBodySize))
+		resp.Body.Close()
+		if readErr != nil {
+			lastErr = readErr
+			continue
+		}
+
+		if resp.StatusCode >= 500 || resp.StatusCode == http.StatusTooManyRequests {
+			lastErr = &webhookDeliveryError{
+				StatusCode: resp.StatusCode,
+				Message:    fmt.Sprintf("HTTP %d: %s", resp.StatusCode, truncateString(string(respBody), 180)),
+				Retryable:  true,
+			}
+			continue
+		}
+		return resp.StatusCode, respBody, nil
+	}
+	return 0, nil, lastErr
+}
+
+func isNonRetryableTransportErr(ctx context.Context, err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) || ctx.Err() != nil {
+		return true
+	}
+	msg := strings.ToLower(err.Error())
+	return strings.Contains(msg, "forbidden") ||
+		strings.Contains(msg, "blocked redirect") ||
+		strings.Contains(msg, "blocked dial") ||
+		strings.Contains(msg, "blocked https") ||
+		strings.Contains(msg, "must use https")
+}
+
+func sanitizeChannelError(err error, ch PushChannel) string {
+	if err == nil {
+		return ""
+	}
+	s := err.Error()
+	for _, secret := range []string{ch.BotToken, ch.Secret, ch.EncryptionKey} {
+		if secret != "" {
+			s = strings.ReplaceAll(s, secret, "***")
+		}
+	}
+	if rawURL := strings.TrimSpace(ch.URL); rawURL != "" {
+		masked := MaskChannelURL(ch.Type, rawURL)
+		if masked == "" {
+			masked = "***"
+		}
+		s = strings.ReplaceAll(s, rawURL, masked)
+		if ch.Type == PushChannelTypeBark {
+			if eps, perr := parseBarkEndpoints(rawURL, ch.Secret); perr == nil {
+				for _, ep := range eps {
+					if ep.EndpointURL != "" {
+						s = strings.ReplaceAll(s, ep.EndpointURL, MaskChannelURL(ch.Type, ep.EndpointURL))
+					}
+					if ep.DeviceKey != "" && len(ep.DeviceKey) >= 4 {
+						s = strings.ReplaceAll(s, ep.DeviceKey, maskSecretSegment(ep.DeviceKey))
+					}
+				}
+			}
+		}
+	}
+	// Mask any embedded http(s) URLs in Go *url.Error strings (e.g. DingTalk ?access_token=...&sign=..., Feishu hook UUIDs).
+	s = errorURLTokenRE.ReplaceAllStringFunc(s, func(raw string) string {
+		trimmed := strings.TrimRight(raw, ".,;:)]}")
+		suffix := raw[len(trimmed):]
+		return MaskChannelURL(ch.Type, trimmed) + suffix
+	})
+	return SanitizePushText(s)
+}
+
+func buildTestPushPayload(gatewayID, gatewayName string, redacted bool) PushPayload {
+	buildCopy := func(lang string) (string, string) {
+		if redacted {
+			return msgTestPushTitleFor(lang), msgTestPushRedactedBodyFor(lang)
+		}
+		return msgTestPushTitleFor(lang), msgTestPushBodyFor(lang)
+	}
+	title, body := buildCopy(i18n.GetLang())
+	meta := sanitizePushMeta(&PushMeta{
+		EventType:       "test",
+		SessionTitle:    "Multigravity Push Diagnostics",
+		ActionLabel:     "run_command",
+		CommandOrTarget: "go test ./...",
+		TotalSteps:      4,
+	}, redacted)
+	gwName := gatewayName
+	if redacted {
+		gwName = ""
+	}
+	return PushPayload{
+		Title:       title,
+		Body:        body,
+		Group:       "Antigravity",
+		Level:       "active",
+		Sound:       "glass",
+		Category:    "push_test",
+		GatewayID:   gatewayID,
+		GatewayName: gwName,
+		Meta:        meta,
+		Localize:    buildCopy,
+	}
+}

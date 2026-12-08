@@ -1,7 +1,11 @@
 package com.antigravity.mobile.ui.components
 
+import android.content.ContentValues
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.SystemClock
+import android.provider.MediaStore
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -27,10 +31,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -48,10 +54,12 @@ import com.antigravity.mobile.data.service.*
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 // region 1. BrowserViewerDialog (Remote Live Browser Frame Stream & Touch Takeover)
 
@@ -62,6 +70,7 @@ fun BrowserViewerDialog(
     onDismiss: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val api = ApiClient.defaultInstance
 
@@ -489,6 +498,43 @@ fun BrowserViewerDialog(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                             modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("Esc", fontSize = 11.5.sp) }
+                        OutlinedButton(
+                            enabled = frameBitmap != null,
+                            onClick = {
+                                val bmp = frameBitmap?.asAndroidBitmap() ?: return@OutlinedButton
+                                scope.launch {
+                                    val saved = withContext(Dispatchers.IO) {
+                                        runCatching {
+                                            val resolver = context.contentResolver
+                                            val filename = "multigravity-browser-${System.currentTimeMillis()}.png"
+                                            val values = ContentValues().apply {
+                                                put(MediaStore.Images.Media.DISPLAY_NAME, filename)
+                                                put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                    put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Multigravity")
+                                                    put(MediaStore.Images.Media.IS_PENDING, 1)
+                                                }
+                                            }
+                                            val uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values)
+                                                ?: return@runCatching false
+                                            resolver.openOutputStream(uri)?.use { out ->
+                                                bmp.compress(Bitmap.CompressFormat.PNG, 100, out)
+                                            }
+                                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                                                val done = ContentValues().apply {
+                                                    put(MediaStore.Images.Media.IS_PENDING, 0)
+                                                }
+                                                resolver.update(uri, done, null, null)
+                                            }
+                                            true
+                                        }.getOrDefault(false)
+                                    }
+                                    statusNotice = if (saved) "已保存图片到相册".loc else "保存图片失败".loc
+                                }
+                            },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                            modifier = Modifier.heightIn(min = 32.dp)
+                        ) { Text("保存图片".loc, fontSize = 11.5.sp) }
                     }
 
                     Row(
@@ -1891,6 +1937,22 @@ fun RemoteSshSection(
     var newPort by remember { mutableStateOf("22") }
     var statusNotice by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
+    var remoteSkills by remember { mutableStateOf<RemoteSkillsListResponse?>(null) }
+    var remotePlugins by remember { mutableStateOf<RemotePluginsListResponse?>(null) }
+    var showCloudSkillsDialog by remember { mutableStateOf(false) }
+    var showCloudPluginsDialog by remember { mutableStateOf(false) }
+    var cloudActionBusy by remember { mutableStateOf(false) }
+
+    fun refreshCloudExtras() {
+        scope.launch {
+            api?.fetchRemoteSkills()?.onSuccess { resp ->
+                if (resp.unsupported != true && resp.supported == true) remoteSkills = resp else remoteSkills = null
+            }
+            api?.fetchRemotePlugins()?.onSuccess { resp ->
+                if (resp.unsupported != true && resp.supported == true) remotePlugins = resp else remotePlugins = null
+            }
+        }
+    }
 
     fun refreshRemotes() {
         scope.launch {
@@ -1929,6 +1991,7 @@ fun RemoteSshSection(
 
     LaunchedEffect(Unit) {
         refreshRemotes()
+        refreshCloudExtras()
     }
 
     // Poll active SSH connection job while connecting/prompt
@@ -2085,6 +2148,176 @@ fun RemoteSshSection(
                 }
             }
         }
+
+        val cloudSkillsReady = remoteSkills != null
+        val cloudPluginsReady = remotePlugins != null
+        if (cloudSkillsReady || cloudPluginsReady) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                if (cloudSkillsReady) {
+                    OutlinedButton(
+                        enabled = !cloudActionBusy,
+                        onClick = { showCloudSkillsDialog = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 34.dp)
+                    ) {
+                        Text("上传本地 Skill".loc, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                if (cloudPluginsReady) {
+                    val defName = remotePlugins?.plugins?.firstOrNull { it.isDefault == true }?.resolvedTitle
+                    OutlinedButton(
+                        enabled = !cloudActionBusy,
+                        onClick = { showCloudPluginsDialog = true },
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 34.dp)
+                    ) {
+                        Text(
+                            text = if (!defName.isNullOrBlank()) "默认云插件: %s".loc(defName) else "云端默认插件".loc,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    if (showCloudSkillsDialog) {
+        val candidates = remoteSkills?.localSkills.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showCloudSkillsDialog = false },
+            containerColor = colors.surface,
+            title = { Text("上传本地 Skill 到云端".loc, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                if (candidates.isEmpty()) {
+                    Text("未检测到可上传的本地 Skill。".loc, fontSize = 13.sp, color = colors.textSecondary)
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        candidates.forEach { sk ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceVariant)
+                                    .clickable(enabled = !cloudActionBusy) {
+                                        showCloudSkillsDialog = false
+                                        cloudActionBusy = true
+                                        scope.launch {
+                                            api?.uploadRemoteSkill(skillPath = sk.path, name = sk.name)?.onSuccess { res ->
+                                                val ok = res.ok == true
+                                                statusNotice = if (ok) "已上传 Skill：%s".loc(sk.name) else (res.error ?: "上传失败".loc)
+                                                statusIsError = !ok
+                                                refreshCloudExtras()
+                                            }?.onFailure { err ->
+                                                statusNotice = err.message ?: "上传失败".loc
+                                                statusIsError = true
+                                            }
+                                            cloudActionBusy = false
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(sk.name, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = colors.textPrimary)
+                                    if (sk.scope.isNotBlank()) {
+                                        Text(sk.scope, fontSize = 11.sp, color = colors.textSecondary)
+                                    }
+                                }
+                                Text("上传".loc, fontSize = 12.sp, color = colors.accentIndigo, fontWeight = FontWeight.Medium)
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCloudSkillsDialog = false }) {
+                    Text("关闭".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showCloudPluginsDialog) {
+        val plugins = remotePlugins?.plugins.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showCloudPluginsDialog = false },
+            containerColor = colors.surface,
+            title = { Text("云端默认远程插件".loc, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+            text = {
+                if (plugins.isEmpty()) {
+                    Text("暂无已连接的云端远程插件。".loc, fontSize = 13.sp, color = colors.textSecondary)
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        plugins.forEach { pl ->
+                            val isDef = pl.isDefault == true
+                            val pid = pl.resolvedId
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(colors.surfaceVariant)
+                                    .clickable(enabled = !cloudActionBusy && pid.isNotBlank()) {
+                                        showCloudPluginsDialog = false
+                                        cloudActionBusy = true
+                                        scope.launch {
+                                            api?.setDefaultRemotePlugin(pid)?.onSuccess { res ->
+                                                val ok = res.ok == true
+                                                statusNotice = if (ok) "已设为默认远程插件：%s".loc(pl.resolvedTitle) else (res.error ?: "设置失败".loc)
+                                                statusIsError = !ok
+                                                refreshCloudExtras()
+                                            }?.onFailure { err ->
+                                                statusNotice = err.message ?: "设置失败".loc
+                                                statusIsError = true
+                                            }
+                                            cloudActionBusy = false
+                                        }
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = pl.resolvedTitle,
+                                    fontSize = 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = colors.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = if (isDef) "默认".loc else "设为默认".loc,
+                                    fontSize = 12.sp,
+                                    color = if (isDef) colors.accentGreen else colors.accentIndigo,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { showCloudPluginsDialog = false }) {
+                    Text("关闭".loc, color = colors.textSecondary)
+                }
+            }
+        )
     }
 
     // Active SSH Connect / Interactive Prompt Dialog

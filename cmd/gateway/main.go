@@ -161,6 +161,9 @@ func main() {
 		case "pair":
 			runPairCmd(args[1:])
 			return
+		case "url", "web":
+			runURLCmd(args[1:])
+			return
 		case "cockpit":
 			cockpit.RunCockpitCmd(args[1:])
 			return
@@ -807,11 +810,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		actualListenPort = tcpAddr.Port
 	}
 	p.SetGatewayListenPort(actualListenPort)
+	actualTLSPort := 0
 	if rawTLSListener != nil {
 		tlsPort := *tlsPortFlag
 		if tcpAddr, ok := rawTLSListener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
 			tlsPort = tcpAddr.Port
 		}
+		actualTLSPort = tlsPort
 		p.AddGatewayListenPort(tlsPort)
 	}
 	p.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
@@ -1146,6 +1151,26 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			}
 		}
 	}
+	webhookStore, wsErr := notifier.NewWebhookChannelStore(notifCfg.PushChannelsPath)
+	if wsErr != nil {
+		slog.Warn("[WebhookStore] Failed to initialize external push channels store", "path", notifCfg.PushChannelsPath, "err", wsErr)
+		webhookStore, _ = notifier.NewWebhookChannelStore("")
+	}
+	webhookDispatcher := notifier.NewWebhookDispatcher(webhookStore, notifier.WebhookDispatcherOptions{
+		GatewayPort: func() int { return actualListenPort },
+		UpstreamLSPort: func() int {
+			lsPort, _ := p.ActiveUpstream()
+			return lsPort
+		},
+		ForbiddenLocalPorts: func() []int {
+			ports := []int{actualListenPort, 18081}
+			if actualTLSPort > 0 {
+				ports = append(ports, actualTLSPort)
+			}
+			return ports
+		},
+	})
+	notif.AttachWebhookDispatcher(webhookDispatcher)
 	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
 	var hubMgrRef atomic.Pointer[hub.Hub]
 	disconnectDevice := func(deviceID string) {
@@ -1348,6 +1373,27 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 		if notifCfg.FCMEnabled {
 			pushes = append(pushes, "FCM (Android)")
+		}
+		if wd := notif.WebhookDispatcher(); wd != nil {
+			if cnt := wd.EnabledChannelCount(); cnt > 0 {
+				pushes = append(pushes, i18n.Sprintf14(
+					"外部推送 (%d 渠道)",
+					"外部推播 (%d 渠道)",
+					"External Push (%d channel(s))",
+					"外部プッシュ (%d チャネル)",
+					"Harici Bildirim (%d kanal)",
+					"Đẩy bên ngoài (%d kênh)",
+					"외부 푸시 (%d개 채널)",
+					"Push externo (%d canal(is))",
+					"Внешние каналы (%d)",
+					"Push externo (%d canal(es))",
+					"Externer Push (%d Kanal/Kanäle)",
+					"Push externe (%d canal/canaux)",
+					"Push Eksternal (%d kanal)",
+					"การแจ้งเตือนภายนอก (%d ช่องทาง)",
+					cnt,
+				))
+			}
 		}
 		if len(pushes) > 0 {
 			pushSummary = strings.Join(pushes, " + ")
@@ -3390,6 +3436,7 @@ func runHelpCmd() {
   hub               以统一 Hub 模式启动或管理多机集群 (支持 scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              以局域网节点模式启动 mgy 并接入 Hub (支持 -hub/-code/-secret/-name)
   pair              向正在运行的网关申请配对二维码/链接 (支持 -open / -png / -copy / -uri / -hub 6位Hub接入码)
+  url (web)         查看或复制 PC 桌面工作台 / 手机 PWA 固定访问地址 (支持 -c / -open / -plain / -pwa / -desktop)
   cockpit           交互式配置 Cockpit 报表服务与安全 Token (支持 status/token/restart)
   cloudflare (cf)   交互式配置 Cloudflare 专属穿透隧道与域名 (支持 status/reset/enable)
   lan               交互式配置局域网安全配对策略 (支持 status/trust/pair)
@@ -3428,6 +3475,7 @@ func runHelpCmd() {
   hub               以統一 Hub 模式啟動或管理多機叢集 (支援 scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              以區域網路節點模式啟動 mgy 並接入 Hub (支援 -hub/-code/-secret/-name)
   pair              向執行中的閘道申請配對 QR Code / 連結 (支援 -open / -png / -copy / -uri / -hub 6 位 Hub 接入碼)
+  url (web)         檢視或複製 PC 桌面工作台 / 手機 PWA 固定存取位址 (支援 -c / -open / -plain / -pwa / -desktop)
   cockpit           互動式設定 Cockpit 報表服務與安全 Token (支援 status/token/restart)
   cloudflare (cf)   互動式設定 Cloudflare 專屬穿透通道與網域 (支援 status/reset/enable)
   lan               互動式設定區域網路安全配對原則 (支援 status/trust/pair)
@@ -3466,6 +3514,7 @@ func runHelpCmd() {
   hub               統合 Hub モードでマルチホストを管理 (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              LAN ノードとして起動し Hub に接続 (-hub/-code/-secret/-name)
   pair              ペアリング QR コード/リンクまたは 6 桁 Hub 確認コードを発行 (-open / -png / -copy / -uri / -hub)
+  url (web)         PC デスクトップ / スマホ PWA の固定アクセス URL を表示・コピー (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit レポートサービスとトークンを設定 (status/token/restart)
   cloudflare (cf)   Cloudflare トンネルとドメインを設定 (status/reset/enable)
   lan               LAN ペアリングセキュリティポリシーを設定 (status/trust/pair)
@@ -3504,6 +3553,7 @@ Temel Alt Komutlar:
   hub               Birleşik Hub çoklu ana bilgisayar kümesini başlat veya yönet (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              mgy'yi yerel ağ düğümü olarak başlat ve bir Hub'a katıl (-hub/-code/-secret/-name)
   pair              Yeni eşleştirme QR/bağlantısı veya 6 karakterli Hub onay kodu al (-open / -png / -copy / -uri / -hub)
+  url (web)         Masaüstü Web / Mobil PWA erişim adreslerini görüntüle veya kopyala (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit rapor servisini ve Token ayarını etkileşimli yapılandır (status/token/restart)
   cloudflare (cf)   Cloudflare tünelini ve alan adını etkileşimli yapılandır (status/reset/enable)
   lan               Yerel ağ eşleştirme güvenlik politikasını etkileşimli yapılandır (status/trust/pair)
@@ -3542,6 +3592,7 @@ Các lệnh con phổ biến:
   hub               Khởi chạy hoặc quản lý cụm Hub đa máy chủ (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Chạy mgy ở chế độ nút LAN và tham gia Hub (-hub/-code/-secret/-name)
   pair              Tạo mã QR/liên kết ghép nối mới hoặc mã xác nhận Hub 6 ký tự (-open / -png / -copy / -uri / -hub)
+  url (web)         Xem hoặc sao chép địa chỉ truy cập cố định cho PC Desktop / Mobile PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cấu hình tương tác dịch vụ báo cáo Cockpit & token (status/token/restart)
   cloudflare (cf)   Cấu hình tương tác đường hầm & tên miền Cloudflare (status/reset/enable)
   lan               Cấu hình tương tác chính sách bảo mật ghép nối LAN (status/trust/pair)
@@ -3580,6 +3631,7 @@ Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
   hub               다중 호스트 Hub 클러스터 시작 또는 관리 (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              mgy를 LAN 노드로 실행하여 Hub에 참여 (-hub/-code/-secret/-name)
   pair              새 페어링 QR/링크 또는 6자리 Hub 확인 코드 발급 (-open / -png / -copy / -uri / -hub)
+  url (web)         PC 데스크톱 / 모바일 PWA 고정 접속 URL 조회 및 복사 (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit 리포트 서비스 및 토큰 대화형 설정 (status/token/restart)
   cloudflare (cf)   Cloudflare 터널 및 도메인 대화형 설정 (status/reset/enable)
   lan               LAN 페어링 보안 정책 대화형 설정 (status/trust/pair)
@@ -3618,6 +3670,7 @@ Subcomandos comuns:
   hub               Iniciar ou gerenciar cluster Hub multi-host (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Iniciar mgy como nó LAN e ingressar em um Hub (-hub/-code/-secret/-name)
   pair              Gerar novo QR/link de pareamento ou código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub)
+  url (web)         Exibir ou copiar URLs fixas do Desktop Web / Mobile PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Configurar interativamente o serviço Cockpit e token (status/token/restart)
   cloudflare (cf)   Configurar interativamente o túnel e domínio Cloudflare (status/reset/enable)
   lan               Configurar interativamente a política de pareamento LAN (status/trust/pair)
@@ -3656,6 +3709,7 @@ Opções de inicialização do Gateway (para mgy ou mgy run):
   hub               Запустить или управлять кластером Hub (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Запустить mgy в режиме узла LAN и подключиться к Hub (-hub/-code/-secret/-name)
   pair              Получить QR-код/ссылку сопряжения или 6-значный код Hub (-open / -png / -copy / -uri / -hub)
+  url (web)         Показать или скопировать постоянные адреса Desktop Web / PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Настроить службу отчётов Cockpit и токен (status/token/restart)
   cloudflare (cf)   Настроить туннель и домен Cloudflare (status/reset/enable)
   lan               Настроить политику безопасности LAN (status/trust/pair)
@@ -3694,6 +3748,7 @@ Subcomandos principales:
   hub               Inicia o gestiona un clúster Hub multiequipo (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Inicia mgy como nodo LAN y se une a un Hub (-hub/-code/-secret/-name)
   pair              Solicita un nuevo QR/enlace de vinculación o código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub)
+  url (web)         Muestra o copia las URLs fijas de Desktop Web / PWA móvil (-c / -open / -plain / -pwa / -desktop)
   cockpit           Configura el servicio de reportes Cockpit y su token (status/token/restart)
   cloudflare (cf)   Configura el túnel y dominio de Cloudflare (status/reset/enable)
   lan               Configura la política de seguridad de vinculación LAN (status/trust/pair)
@@ -3732,6 +3787,7 @@ Häufige Unterbefehle:
   hub               Multi-Host-Hub-Cluster starten oder verwalten (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              mgy als LAN-Node starten und einem Hub beitreten (-hub/-code/-secret/-name)
   pair              Neuen Kopplungs-QR/Link oder 6-stelligen Hub-Code anfordern (-open / -png / -copy / -uri / -hub)
+  url (web)         Feste Zugriffs-URLs für Desktop Web / Mobile PWA anzeigen oder kopieren (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit-Berichtsdienst & Token interaktiv konfigurieren (status/token/restart)
   cloudflare (cf)   Cloudflare-Tunnel & Domain interaktiv konfigurieren (status/reset/enable)
   lan               LAN-Kopplungsrichtlinie interaktiv konfigurieren (status/trust/pair)
@@ -3770,6 +3826,7 @@ Sous-commandes courantes :
   hub               Démarrer ou gérer un cluster Hub multi-hôtes (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Démarrer mgy en nœud LAN et rejoindre un Hub (-hub/-code/-secret/-name)
   pair              Demander un nouveau QR/lien d'appairage ou code Hub à 6 caractères (-open / -png / -copy / -uri / -hub)
+  url (web)         Afficher ou copier les URL fixes Desktop Web / PWA mobile (-c / -open / -plain / -pwa / -desktop)
   cockpit           Configurer de façon interactive le service Cockpit et le jeton (status/token/restart)
   cloudflare (cf)   Configurer de façon interactive le tunnel et domaine Cloudflare (status/reset/enable)
   lan               Configurer de façon interactive la politique d'appairage LAN (status/trust/pair)
@@ -3808,6 +3865,7 @@ Subperintah Umum:
   hub               Mulai atau kelola klaster Hub multi-host (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Mulai mgy sebagai node LAN dan gabung ke Hub (-hub/-code/-secret/-name)
   pair              Minta QR/tautan pemasangan baru atau kode konfirmasi Hub 6 karakter (-open / -png / -copy / -uri / -hub)
+  url (web)         Lihat atau salin URL akses tetap Desktop Web / Mobile PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Konfigurasi layanan laporan Cockpit & token secara interaktif (status/token/restart)
   cloudflare (cf)   Konfigurasi terowongan & domain Cloudflare secara interaktif (status/reset/enable)
   lan               Konfigurasi kebijakan keamanan pemasangan LAN secara interaktif (status/trust/pair)
@@ -3846,6 +3904,7 @@ Opsi Mulai Gateway (untuk mgy atau mgy run):
   hub               เริ่มหรือจัดการคลัสเตอร์ Hub หลายโฮสต์ (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              เริ่ม mgy เป็นโหนด LAN และเข้าร่วม Hub (-hub/-code/-secret/-name)
   pair              ขอคิวอาร์โค้ด/ลิงก์จับคู่ใหม่ หรือรหัสยืนยัน Hub 6 หลัก (-open / -png / -copy / -uri / -hub)
+  url (web)         ดูหรือคัดลอกลิงก์ถาวรสำหรับ Desktop Web / PWA มือถือ (-c / -open / -plain / -pwa / -desktop)
   cockpit           ตั้งค่าบริการรายงาน Cockpit และโทเค็นแบบโต้ตอบ (status/token/restart)
   cloudflare (cf)   ตั้งค่าอุโมงค์และโดเมน Cloudflare แบบโต้ตอบ (status/reset/enable)
   lan               ตั้งค่านโยบายความปลอดภัยการจับคู่ LAN แบบโต้ตอบ (status/trust/pair)
@@ -3884,6 +3943,7 @@ Common Subcommands:
   hub               Start or manage unified Hub multi-host cluster (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Start mgy as a LAN node and join a Hub (-hub/-code/-secret/-name)
   pair              Request a new pairing QR/link or 6-char Hub confirmation code (-open / -png / -copy / -uri / -hub)
+  url (web)         Show or copy fixed Desktop Web / Mobile PWA access URLs (-c / -open / -plain / -pwa / -desktop)
   cockpit           Interactively configure Cockpit report service & token (supports status/token/restart)
   cloudflare (cf)   Interactively configure Cloudflare tunnel & domain (supports status/reset/enable)
   lan               Interactively configure LAN pairing security policy (supports status/trust/pair)
@@ -5181,6 +5241,9 @@ func buildRouterWithOptions(
 		)
 		writeJSON(w, http.StatusOK, updated)
 	})
+
+	// External push channels management (Bark / Feishu / DingTalk / Telegram / Generic Webhook)
+	registerPushChannelRoutes(rootMux, authStore, p, setJSONDeadline)
 
 	// Read-only background shadow audit summary for prompt cache miss monitoring
 	rootMux.HandleFunc("GET /api/v1/audit/cache-miss", func(w http.ResponseWriter, r *http.Request) {

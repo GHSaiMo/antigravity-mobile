@@ -38,14 +38,16 @@ public final class PermissionSlidePickerState {
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
 
-    public static let cycleOrder: [String] = ["strict", "default", "auto", "turbo"]
+    public static let cycleOrder: [String] = ["strict", "auto", "turbo"]
 
-    public static func nextMode(after currentMode: String) -> String {
+    public static func nextMode(after currentMode: String, consolidated: Bool = true) -> String {
+        let order = consolidated ? ["strict", "auto", "turbo"] : ["strict", "default", "auto", "turbo"]
         let canonical = PermissionStateResponse.canonicalMode(from: currentMode)
-        guard let idx = cycleOrder.firstIndex(of: canonical) else {
-            return "default"
+        let normalized = (consolidated && canonical == "default") ? "strict" : canonical
+        guard let idx = order.firstIndex(of: normalized) else {
+            return order.first ?? "strict"
         }
-        return cycleOrder[(idx + 1) % cycleOrder.count]
+        return order[(idx + 1) % order.count]
     }
 
     public static func tintColor(forMode mode: String) -> Color {
@@ -76,10 +78,10 @@ public final class PermissionSlidePickerState {
 
     public init() {}
 
-    public func open(effectiveMode: String, isOverridden: Bool, globalMode: String) {
+    public func open(effectiveMode: String, isOverridden: Bool, globalMode: String, consolidated: Bool = true) {
         let normalizedGlobal = PermissionStateResponse.canonicalMode(from: globalMode)
-        let globalCompact = PermissionStateResponse.compactChipLabel(forMode: normalizedGlobal)
-        self.options = [
+        let globalCompact = PermissionStateResponse.compactChipLabel(forMode: normalizedGlobal, consolidated: consolidated)
+        var builtOptions: [PermissionSlidePickerOption] = [
             PermissionSlidePickerOption(
                 id: "inherit",
                 title: String(localized: "跟随全局默认 (\(globalCompact))"),
@@ -89,18 +91,24 @@ public final class PermissionSlidePickerState {
             ),
             PermissionSlidePickerOption(
                 id: "strict",
-                title: String(localized: "严格审批"),
+                title: consolidated ? String(localized: "请求审批 (沙箱)") : String(localized: "严格审批"),
                 iconName: PermissionStateResponse.systemIcon(forMode: "strict"),
                 accentColor: Self.tintColor(forMode: "strict"),
                 isGroupStart: true
-            ),
-            PermissionSlidePickerOption(
-                id: "default",
-                title: String(localized: "默认沙箱"),
-                iconName: PermissionStateResponse.systemIcon(forMode: "default"),
-                accentColor: Self.tintColor(forMode: "default"),
-                isGroupStart: false
-            ),
+            )
+        ]
+        if !consolidated {
+            builtOptions.append(
+                PermissionSlidePickerOption(
+                    id: "default",
+                    title: String(localized: "默认沙箱"),
+                    iconName: PermissionStateResponse.systemIcon(forMode: "default"),
+                    accentColor: Self.tintColor(forMode: "default"),
+                    isGroupStart: false
+                )
+            )
+        }
+        builtOptions.append(contentsOf: [
             PermissionSlidePickerOption(
                 id: "auto",
                 title: String(localized: "智能自动 (沙箱)"),
@@ -115,8 +123,10 @@ public final class PermissionSlidePickerState {
                 accentColor: Self.tintColor(forMode: "turbo"),
                 isGroupStart: false
             )
-        ]
-        self.activeMode = PermissionStateResponse.canonicalMode(from: effectiveMode)
+        ])
+        self.options = builtOptions
+        let canonEff = PermissionStateResponse.canonicalMode(from: effectiveMode)
+        self.activeMode = (consolidated && canonEff == "default") ? "strict" : canonEff
         self.isOverridden = isOverridden
         self.hoveredIndex = nil
         self.hasEnteredMenu = false

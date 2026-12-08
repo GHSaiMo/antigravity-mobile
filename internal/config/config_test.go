@@ -356,4 +356,91 @@ func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
 	}
 }
 
+func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_PUSH_CHANNELS_PATH", "")
+	t.Setenv("MGY_PUSH_WEB_URL", "")
+	t.Setenv("BARK_URL", "")
+	t.Setenv("BARK_ENC_KEY", "")
+	t.Setenv("BARK_GROUP", "")
+	t.Setenv("BARK_ICON", "")
+	t.Setenv("BARK_WEB_URL", "")
+	t.Setenv("BARK_AUTO_RECALL", "")
+	t.Setenv("FEISHU_WEBHOOK_URL", "")
+	t.Setenv("FEISHU_WEBHOOK_SECRET", "")
+	t.Setenv("DINGTALK_WEBHOOK_URL", "")
+	t.Setenv("DINGTALK_WEBHOOK_SECRET", "")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("TELEGRAM_CHAT_ID", "")
+	t.Setenv("TELEGRAM_API_BASE", "")
+	t.Setenv("WEBHOOK_URL", "")
+	t.Setenv("WEBHOOK_SECRET", "")
+
+	// 1. Default-OFF when unset; default PushChannelsPath under GetDataDir()
+	cfg := GetNotificationConfig()
+	wantPath := filepath.Join(GetDataDir(), "push_channels.json")
+	if cfg.PushChannelsPath != wantPath {
+		t.Fatalf("expected default PushChannelsPath=%q, got %q", wantPath, cfg.PushChannelsPath)
+	}
+	if got := GetEnvPushChannels(); len(got) != 0 {
+		t.Fatalf("expected 0 env push channels when unset, got %d", len(got))
+	}
+
+	// 2. Custom path override + all 5 env providers populated
+	customPath := filepath.Join(tmpHome, "custom_channels.json")
+	t.Setenv("MULTIGRAVITY_PUSH_CHANNELS_PATH", customPath)
+	t.Setenv("MGY_PUSH_WEB_URL", "https://web.example.com/")
+	t.Setenv("BARK_URL", "https://api.day.app/TestKey123")
+	t.Setenv("BARK_ENC_KEY", "0123456789abcdef0123456789abcdef")
+	t.Setenv("BARK_GROUP", "MyDev")
+	t.Setenv("BARK_ICON", "https://cdn.example.com/icon.png")
+	t.Setenv("BARK_WEB_URL", "https://bark-web.example.com/")
+	t.Setenv("BARK_AUTO_RECALL", "0")
+	t.Setenv("FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/abc")
+	t.Setenv("FEISHU_WEBHOOK_SECRET", "feishu-sec")
+	t.Setenv("DINGTALK_WEBHOOK_URL", "https://oapi.dingtalk.com/robot/send?access_token=abc")
+	t.Setenv("DINGTALK_WEBHOOK_SECRET", "ding-sec")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "123456:ABCDEF")
+	t.Setenv("TELEGRAM_CHAT_ID", "-100999")
+	t.Setenv("TELEGRAM_API_BASE", "https://tg-proxy.example.com/")
+	t.Setenv("WEBHOOK_URL", "https://hooks.example.com/notify")
+	t.Setenv("WEBHOOK_SECRET", "wh-sec")
+
+	cfg = GetNotificationConfig()
+	if cfg.PushChannelsPath != customPath {
+		t.Fatalf("expected custom PushChannelsPath=%q, got %q", customPath, cfg.PushChannelsPath)
+	}
+	if cfg.PushWebBaseURL != "https://web.example.com" {
+		t.Fatalf("expected trimmed PushWebBaseURL, got %q", cfg.PushWebBaseURL)
+	}
+
+	envs := GetEnvPushChannels()
+	if len(envs) != 5 {
+		t.Fatalf("expected 5 env push channels, got %d: %+v", len(envs), envs)
+	}
+	byType := map[string]EnvPushChannel{}
+	for _, ch := range envs {
+		byType[ch.Type] = ch
+	}
+	bark := byType["bark"]
+	if bark.Group != "MyDev" || bark.WebBaseURL != "https://bark-web.example.com" || bark.AutoRecall == nil || *bark.AutoRecall {
+		t.Fatalf("unexpected bark env config: %+v", bark)
+	}
+	feishu := byType["feishu"]
+	if feishu.Secret != "feishu-sec" || feishu.WebBaseURL != "https://web.example.com" {
+		t.Fatalf("unexpected feishu env config: %+v", feishu)
+	}
+	tg := byType["telegram"]
+	if tg.URL != "https://tg-proxy.example.com" || tg.BotToken != "123456:ABCDEF" || tg.ChatID != "-100999" {
+		t.Fatalf("unexpected telegram env config: %+v", tg)
+	}
+	wh := byType["webhook"]
+	if wh.Secret != "wh-sec" || wh.WebBaseURL != "https://web.example.com" {
+		t.Fatalf("unexpected webhook env config: %+v", wh)
+	}
+}
+
+
 

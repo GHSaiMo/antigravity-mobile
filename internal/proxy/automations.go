@@ -33,6 +33,7 @@ type AutomationSchedule struct {
 	LastError         string   `json:"lastError,omitempty"`
 	StartTimeMs       string   `json:"startTimeMs,omitempty"`
 	Enabled           bool     `json:"enabled"`
+	Starting          bool     `json:"starting,omitempty"`
 	ReuseConversation bool     `json:"reuseConversation,omitempty"`
 	WorkspaceURI      string   `json:"workspaceUri,omitempty"`
 	WorkspaceURIs     []string `json:"workspaceUris,omitempty"`
@@ -523,10 +524,24 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 
 		// Read local historical events
 		events := readLocalSidecarEventsForLang(sid, sc.Name, 20, resolveRequestUILang(r))
+		latestTS := ""
 		if len(events) > 0 {
+			latestTS = events[0].Timestamp
 			// Latest event timestamp is LastRunAt
-			sc.LastRunAt = events[0].Timestamp
+			sc.LastRunAt = latestTS
 			allEvents = append(allEvents, events...)
+		}
+		if starting, startedAt := isAutomationStarting(sid, latestTS, now); starting {
+			sc.Starting = true
+			allEvents = append(allEvents, AutomationEvent{
+				ID:        fmt.Sprintf("starting-%s-%d", sid, startedAt.UnixMilli()),
+				ScheduleID: sid,
+				SidecarID: sid,
+				RunStatus: "starting",
+				Status:    "starting",
+				Timestamp: startedAt.UTC().Format(time.RFC3339),
+				Message:   "Starting",
+			})
 		}
 	}
 
@@ -688,11 +703,16 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if mappedAction == "SIDECAR_ACTION_RUN_NOW" {
+		noteAutomationStarting(req.SidecarID)
+	}
+
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(map[string]interface{}{
 		"status":    "ok",
 		"sidecarId": req.SidecarID,
 		"action":    req.Action,
+		"starting":  mappedAction == "SIDECAR_ACTION_RUN_NOW",
 	})
 }
 

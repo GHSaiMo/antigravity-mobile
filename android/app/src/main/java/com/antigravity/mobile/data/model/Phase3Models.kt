@@ -168,7 +168,8 @@ data class PermissionStateResponse(
     val globalLabel: String? = null,
     val cascadeId: String? = null,
     val cascadeMode: String? = null,
-    val isCascadeOverride: Boolean? = null
+    val isCascadeOverride: Boolean? = null,
+    val consolidatedPresets: Boolean? = null
 ) {
     val effectiveMode: String
         get() = when (mode.trim().lowercase()) {
@@ -204,18 +205,26 @@ data class PermissionStateResponse(
             else -> "strict"
         }
 
-        fun localizedLabel(mode: String): String = when (canonicalMode(mode)) {
-            "turbo" -> "全自动 (无沙箱)".loc
-            "auto" -> "智能自动 (沙箱)".loc
-            "default" -> "默认沙箱".loc
-            else -> "严格审批".loc
+        fun localizedLabel(mode: String, consolidated: Boolean = false): String {
+            val c = canonicalMode(mode)
+            if (consolidated && (c == "strict" || c == "default")) return "请求审批 (沙箱)".loc
+            return when (c) {
+                "turbo" -> "全自动 (无沙箱)".loc
+                "auto" -> "智能自动 (沙箱)".loc
+                "default" -> "默认沙箱".loc
+                else -> "严格审批".loc
+            }
         }
 
-        fun compactLabel(mode: String): String = when (canonicalMode(mode)) {
-            "turbo" -> "Turbo"
-            "auto" -> "智能自动".loc
-            "default" -> "默认沙箱".loc
-            else -> "严格审批".loc
+        fun compactLabel(mode: String, consolidated: Boolean = false): String {
+            val c = canonicalMode(mode)
+            if (consolidated && (c == "strict" || c == "default")) return "请求审批".loc
+            return when (c) {
+                "turbo" -> "Turbo"
+                "auto" -> "智能自动".loc
+                "default" -> "默认沙箱".loc
+                else -> "严格审批".loc
+            }
         }
     }
 }

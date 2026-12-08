@@ -292,6 +292,64 @@ func runServiceInstall(args []string) {
 				"🚀 เกตเวย์พื้นหลังเริ่มทำงานและพร้อมใช้งานแล้ว (http://127.0.0.1:%d)\n",
 				probePort,
 			))
+			urlInfo := resolveCurrentGatewayAccessURLs(probePort)
+			if pubURL, isPortal := urlInfo.PrimaryPublicURL(); pubURL != "" {
+				if isPortal {
+					fmt.Print(i18n.Sprintf14(
+						"🌐 固定网页入口: %s (PC 桌面 / 手机 PWA 通用，切节点免重配)\n",
+						"🌐 固定網頁入口: %s (PC 桌面 / 手機 PWA 通用，切節點免重配)\n",
+						"🌐 Fixed Web URL: %s (PC Desktop & Mobile PWA, survives node switches)\n",
+						"🌐 固定 Web URL: %s (PC デスクトップ / スマホ PWA 共用)\n",
+						"🌐 Kalıcı Web URL: %s (PC Masaüstü ve Mobil PWA)\n",
+						"🌐 URL Web cố định: %s (Dùng cho PC Desktop & Mobile PWA)\n",
+						"🌐 고정 웹 주소: %s (PC 데스크톱 / 모바일 PWA 공용)\n",
+						"🌐 URL Web fixa: %s (PC Desktop e Mobile PWA)\n",
+						"🌐 Постоянный URL: %s (Desktop Web и Mobile PWA)\n",
+						"🌐 URL web fija: %s (PC Desktop y PWA móvil)\n",
+						"🌐 Feste Web-URL: %s (Desktop Web & Mobile PWA)\n",
+						"🌐 URL Web fixe : %s (Desktop Web et PWA mobile)\n",
+						"🌐 URL Web Tetap: %s (Desktop PC & PWA Seluler)\n",
+						"🌐 ลิงก์เว็บถาวร: %s (ใช้ได้ทั้ง Desktop PC และ PWA มือถือ)\n",
+						pubURL,
+					))
+				} else {
+					fmt.Print(i18n.Sprintf14(
+						"🌐 网页访问入口: %s\n",
+						"🌐 網頁存取入口: %s\n",
+						"🌐 Web Access URL: %s\n",
+						"🌐 Web アクセス URL: %s\n",
+						"🌐 Web Erişim URL: %s\n",
+						"🌐 Địa chỉ truy cập Web: %s\n",
+						"🌐 웹 접속 주소: %s\n",
+						"🌐 URL de acesso Web: %s\n",
+						"🌐 Веб-адрес: %s\n",
+						"🌐 URL de acceso web: %s\n",
+						"🌐 Web-Zugriffs-URL: %s\n",
+						"🌐 URL d'accès Web : %s\n",
+						"🌐 URL Akses Web: %s\n",
+						"🌐 ลิงก์เข้าใช้งานผ่านเว็บ: %s\n",
+						pubURL,
+					))
+				}
+			} else if urlInfo.LANURL != "" {
+				fmt.Print(i18n.Sprintf14(
+					"🌐 局域网入口:   %s\n",
+					"🌐 區域網路入口: %s\n",
+					"🌐 LAN Web URL:  %s\n",
+					"🌐 LAN Web URL:  %s\n",
+					"🌐 Yerel Ağ URL: %s\n",
+					"🌐 URL mạng LAN: %s\n",
+					"🌐 LAN 웹 주소:  %s\n",
+					"🌐 URL LAN:      %s\n",
+					"🌐 LAN-адрес:    %s\n",
+					"🌐 URL de LAN:   %s\n",
+					"🌐 LAN-URL:      %s\n",
+					"🌐 URL LAN :     %s\n",
+					"🌐 URL LAN:      %s\n",
+					"🌐 URL วง LAN:   %s\n",
+					urlInfo.LANURL,
+				))
+			}
 		} else {
 			fmt.Println(i18n.T14(
 				"⏳ 已触发后台启动，可稍后运行 `mgy service status` 或 `mgy service logs` 查看状态。",
@@ -313,20 +371,20 @@ func runServiceInstall(args []string) {
 	}
 
 	fmt.Println(i18n.T14(
-		"💡 常用管理: `mgy pair` 随时获取扫码配对码 · `mgy service status` 查状态 · `mgy service logs -f` 看日志 · `mgy service uninstall` 取消接管",
-		"💡 常用管理: `mgy pair` 隨時取得掃碼配對碼 · `mgy service status` 查狀態 · `mgy service logs -f` 看日誌 · `mgy service uninstall` 取消接管",
-		"💡 Quick tips: `mgy pair` to pair devices · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` to remove",
-		"💡 操作ヒント: `mgy pair` でペアリング · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` で解除",
-		"💡 Hızlı ipuçları: cihaz eşleştirmek için `mgy pair` · `mgy service status` · `mgy service logs -f` · kaldırmak için `mgy service uninstall`",
-		"💡 Mẹo nhanh: `mgy pair` để ghép nối · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` để gỡ",
-		"💡 빠른 팁: 기기 페어링 `mgy pair` · `mgy service status` · `mgy service logs -f` · 제거 `mgy service uninstall`",
-		"💡 Dicas rápidas: `mgy pair` para parear · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` para remover",
-		"💡 Подсказка: `mgy pair` для сопряжения · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` для удаления",
-		"💡 Consejos: `mgy pair` para vincular · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` para quitar",
-		"💡 Kurztipps: `mgy pair` zum Koppeln · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` zum Entfernen",
-		"💡 Astuces : `mgy pair` pour appairer · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` pour supprimer",
-		"💡 Tip cepat: `mgy pair` untuk memasangkan · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` untuk mencopot",
-		"💡 เคล็ดลับ: `mgy pair` เพื่อจับคู่ · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` เพื่อถอนการติดตั้ง",
+		"💡 常用管理: `mgy url` 查网页链接 · `mgy pair` 获取配对码 · `mgy service status` 查状态 · `mgy service logs -f` 看日志 · `mgy service uninstall` 取消接管",
+		"💡 常用管理: `mgy url` 查網頁連結 · `mgy pair` 取得配對碼 · `mgy service status` 查狀態 · `mgy service logs -f` 看日誌 · `mgy service uninstall` 取消接管",
+		"💡 Quick tips: `mgy url` web URLs · `mgy pair` pair devices · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` to remove",
+		"💡 操作ヒント: `mgy url` URL 確認 · `mgy pair` ペアリング · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` で解除",
+		"💡 Hızlı ipuçları: web URL için `mgy url` · eşleştirme `mgy pair` · `mgy service status` · `mgy service logs -f` · kaldırma `mgy service uninstall`",
+		"💡 Mẹo nhanh: xem URL `mgy url` · ghép nối `mgy pair` · `mgy service status` · `mgy service logs -f` · gỡ `mgy service uninstall`",
+		"💡 빠른 팁: 웹 주소 `mgy url` · 기기 페어링 `mgy pair` · `mgy service status` · `mgy service logs -f` · 제거 `mgy service uninstall`",
+		"💡 Dicas rápidas: `mgy url` ver URLs · `mgy pair` parear · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` remover",
+		"💡 Подсказка: `mgy url` веб-адреса · `mgy pair` сопряжение · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` удалить",
+		"💡 Consejos: `mgy url` ver URLs · `mgy pair` vincular · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` quitar",
+		"💡 Kurztipps: `mgy url` Web-URLs · `mgy pair` koppeln · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` entfernen",
+		"💡 Astuces : `mgy url` URLs Web · `mgy pair` appairer · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` supprimer",
+		"💡 Tip cepat: `mgy url` URL web · `mgy pair` pasangkan · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` copot",
+		"💡 เคล็ดลับ: `mgy url` ดูลิงก์เว็บ · `mgy pair` จับคู่ · `mgy service status` · `mgy service logs -f` · `mgy service uninstall` ถอนการติดตั้ง",
 	))
 	fmt.Println()
 }
@@ -483,6 +541,32 @@ func runServiceStatus(args []string) {
 		fmt.Printf("  %-14s %s (127.0.0.1:%d%s)\n", i18n.T14("网关探活:", "閘道探活:", "Gateway:", "ゲートウェイ:", "Gateway:", "Gateway:", "게이트웨이:", "Gateway:", "Шлюз:", "Gateway:", "Gateway:", "Passerelle :", "Gateway:", "เกตเวย์:"), i18n.T14("🟢 在线", "🟢 線上", "🟢 Healthy", "🟢 正常", "🟢 Sağlıklı", "🟢 Hoạt động tốt", "🟢 정상", "🟢 Saudável", "🟢 В сети", "🟢 Activo", "🟢 Erreichbar", "🟢 Opérationnelle", "🟢 Sehat", "🟢 ปกติ"), *portFlag, verText)
 	} else {
 		fmt.Printf("  %-14s %s (127.0.0.1:%d)\n", i18n.T14("网关探活:", "閘道探活:", "Gateway:", "ゲートウェイ:", "Gateway:", "Gateway:", "게이트웨이:", "Gateway:", "Шлюз:", "Gateway:", "Gateway:", "Passerelle :", "Gateway:", "เกตเวย์:"), i18n.T14("⚪ 未响应", "⚪ 未回應", "⚪ Unreachable", "⚪ 未応答", "⚪ Ulaşılamıyor", "⚪ Không phản hồi", "⚪ 응답 없음", "⚪ Inacessível", "⚪ Недоступен", "⚪ Sin respuesta", "⚪ Nicht erreichbar", "⚪ Injoignable", "⚪ Tidak terjangkau", "⚪ ไม่ตอบสนอง"), *portFlag)
+	}
+	urlInfo := resolveCurrentGatewayAccessURLs(*portFlag)
+	if pubURL, isPortal := urlInfo.PrimaryPublicURL(); pubURL != "" {
+		suffix := ""
+		if isPortal {
+			suffix = i18n.T14(
+				" (PC 桌面 / 手机 PWA)",
+				" (PC 桌面 / 手機 PWA)",
+				" (PC Desktop & Mobile PWA)",
+				" (PC / スマホ PWA)",
+				" (PC Masaüstü / Mobil PWA)",
+				" (PC Desktop / Mobile PWA)",
+				" (PC 데스크톱 / 모바일 PWA)",
+				" (PC Desktop / Mobile PWA)",
+				" (Desktop / Mobile PWA)",
+				" (Desktop / PWA móvil)",
+				" (Desktop / Mobile PWA)",
+				" (Desktop / PWA mobile)",
+				" (Desktop / PWA Seluler)",
+				" (Desktop / PWA มือถือ)",
+			)
+		}
+		fmt.Printf("  %-14s %s%s\n", i18n.T14("网页入口:", "網頁入口:", "Web URL:", "Web URL:", "Web URL:", "URL Web:", "웹 주소:", "URL Web:", "Веб-URL:", "URL web:", "Web-URL:", "URL Web :", "URL Web:", "ลิงก์เว็บ:"), pubURL, suffix)
+	}
+	if urlInfo.LANURL != "" {
+		fmt.Printf("  %-14s %s\n", i18n.T14("局域网络:", "區域網路:", "LAN URL:", "LAN URL:", "Yerel Ağ:", "Mạng LAN:", "LAN 주소:", "URL LAN:", "LAN-адрес:", "URL LAN:", "LAN-URL:", "URL LAN :", "URL LAN:", "URL LAN:"), urlInfo.LANURL)
 	}
 	if st.Detail != "" {
 		fmt.Printf("  %-14s %s\n", i18n.T14("策略详情:", "原則詳情:", "Policy:", "設定詳細:", "Politika:", "Chính sách:", "정책:", "Política:", "Политика:", "Política:", "Richtlinie:", "Politique :", "Kebijakan:", "นโยบาย:"), st.Detail)

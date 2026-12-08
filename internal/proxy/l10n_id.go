@@ -689,6 +689,15 @@ var l10nSafeId = map[string]string{
 	"Gemini API key status is unavailable.":         "Status kunci API Gemini tidak tersedia.",
 	"Runs on this machine":                          "Berjalan di perangkat ini",
 	"Runs in a cloud environment":                   "Berjalan di lingkungan cloud",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "Cari Pengaturan",
+	"Move to Project": "Pindahkan ke Proyek",
+	"Get more access": "Dapatkan akses lebih",
+	"5-hour usage limit reached": "Batas penggunaan 5 jam tercapai",
+	"Select another model": "Pilih model lain",
+	"Fork in Current Folder": "Cabangkan di Folder Saat Ini",
+	"Fork in New Git Worktree": "Cabangkan di Git Worktree Baru",
+	"Save Image": "Simpan Gambar",
 }
 
 var l10nHeaderPropId = map[string]string{

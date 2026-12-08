@@ -750,6 +750,7 @@ internal fun buildRichTextRenderData(
                         val isScript = !isExternalWeb && (FileIconResolver.isScriptFile(linkUrl) || FileIconResolver.isScriptFile(cleanTitle))
 
                         // 1. Resolve SVG Icon (1:1 with iOS resolveIcon); skip local file icons on external web URLs
+                        val linkAnnotationStart = length
                         val iconName = if (isExternalWeb) null else (FileIconResolver.resolveIcon(cleanTitle) ?: FileIconResolver.resolveIcon(linkUrl))
                         if (iconName != null) {
                             val inlineId = "icon_${iconName}_${iconIndex++}"
@@ -788,18 +789,19 @@ internal fun buildRichTextRenderData(
                             end = length
                         )
 
-                        // 3. Script files do NOT need to be accessible, so do not add URL annotation
+                        // 3. Script files do NOT need to be accessible, so do not add URL annotation.
+                        // Cover the leading file icon too so tapping either the icon or label opens the link.
                         if (!isScript) {
                             addStringAnnotation(
                                 tag = "URL",
                                 annotation = linkUrl,
-                                start = start,
+                                start = linkAnnotationStart,
                                 end = length
                             )
                             addStringAnnotation(
                                 tag = "URL_TITLE",
                                 annotation = cleanTitle,
-                                start = start,
+                                start = linkAnnotationStart,
                                 end = length
                             )
                         }
@@ -807,101 +809,63 @@ internal fun buildRichTextRenderData(
 
                     inlineCode != null -> {
                         val displayCode = FileIconResolver.strippingWeChatDisplayPrefix(inlineCode)
-                        // Check if bare inline code is a file reference that has a known icon
-                        val isFileCode = (displayCode.contains('.') || displayCode.contains('/')) &&
-                                FileIconResolver.resolveIcon(displayCode) != null
-                        val codeIcon = if (isFileCode) FileIconResolver.resolveIcon(displayCode) else null
-
-                        if (codeIcon != null) {
-                            val inlineId = "icon_${codeIcon}_${iconIndex++}"
-                            val iconSp = (baseFontSize.value * 0.9f).sp
-                            appendInlineContent(id = inlineId, alternateText = " ")
-                            append("\u2009")
-                            inlineContentMap[inlineId] = InlineTextContent(
-                                placeholder = Placeholder(
-                                    width = iconSp,
-                                    height = iconSp,
-                                    placeholderVerticalAlign = PlaceholderVerticalAlign.Center
-                                )
-                            ) {
-                                FileIconSvgView(
-                                    iconName = codeIcon,
-                                    modifier = Modifier.fillMaxSize()
-                                )
-                            }
-                            val start = length
-                            append(displayCode)
-                            if (displayCode.isNotEmpty()) lastEmittedChar = displayCode.last()
+                        // Standard inline code symbol (including bare filenames like `foo.png` or `Main.kt`) in Amber.
+                        // Never disguise unlinked inline code as blue file-icon links (matches iOS & Web behavior).
+                        // Keep the code span itself 100% pure (zero NBSP inside code) so selection/copy stays clean
+                        // and long wrapped tokens never orphan a spacer; reserve outer breathing room outside the span
+                        // while drawBehind expands horizontally by ~3.5dp for the neutral rounded pill.
+                        fun appendOuterSpacer(ch: String, sizeFactor: Float) {
+                            val s = length
+                            append(ch)
+                            lastEmittedChar = ch[0]
                             addStyle(
-                                style = SpanStyle(
-                                    color = colors.accentBlue,
+                                SpanStyle(
                                     fontFamily = FontFamily.Monospace,
-                                    fontSize = (baseFontSize.value * 0.88f).sp,
-                                    fontWeight = if (isBold || baseFontWeight == FontWeight.Bold) FontWeight.Bold else FontWeight.Medium,
-                                    fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-                                    textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
+                                    fontSize = (baseFontSize.value * sizeFactor).sp
                                 ),
-                                start = start,
-                                end = length
+                                s,
+                                length
                             )
-                        } else {
-                            // Standard inline code symbol (e.g. rawTrajectorySignature, readBodyToPool) in Amber.
-                            // Keep the code span itself 100% pure (zero NBSP inside code) so selection/copy stays clean
-                            // and long wrapped tokens never orphan a spacer; reserve outer breathing room outside the span
-                            // while drawBehind expands horizontally by ~3.5dp for the neutral rounded pill.
-                            fun appendOuterSpacer(ch: String, sizeFactor: Float) {
-                                val s = length
-                                append(ch)
-                                lastEmittedChar = ch[0]
-                                addStyle(
-                                    SpanStyle(
-                                        fontFamily = FontFamily.Monospace,
-                                        fontSize = (baseFontSize.value * sizeFactor).sp
-                                    ),
-                                    s,
-                                    length
-                                )
-                            }
+                        }
 
-                            val prevChar = lastEmittedChar
-                            if (prevChar != null) {
-                                when {
-                                    prevChar.isWhitespace() -> appendOuterSpacer(" ", 0.35f)
-                                    prevChar in INLINE_CODE_OPEN_BRACKETS -> appendOuterSpacer("\u00A0", 0.60f)
-                                    else -> appendOuterSpacer(" ", 0.68f)
-                                }
+                        val prevChar = lastEmittedChar
+                        if (prevChar != null) {
+                            when {
+                                prevChar.isWhitespace() -> appendOuterSpacer(" ", 0.35f)
+                                prevChar in INLINE_CODE_OPEN_BRACKETS -> appendOuterSpacer("\u00A0", 0.60f)
+                                else -> appendOuterSpacer(" ", 0.68f)
                             }
+                        }
 
-                            val codeStart = length
-                            append(displayCode)
-                            if (displayCode.isNotEmpty()) lastEmittedChar = displayCode.last()
-                            addStyle(
-                                style = SpanStyle(
-                                    color = codeColor,
-                                    fontFamily = FontFamily.Monospace,
-                                    fontWeight = if (isBold || baseFontWeight == FontWeight.Bold) FontWeight.Bold else FontWeight.Medium,
-                                    fontSize = (baseFontSize.value * 0.88f).sp,
-                                    fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-                                    textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
-                                ),
+                        val codeStart = length
+                        append(displayCode)
+                        if (displayCode.isNotEmpty()) lastEmittedChar = displayCode.last()
+                        addStyle(
+                            style = SpanStyle(
+                                color = codeColor,
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = if (isBold || baseFontWeight == FontWeight.Bold) FontWeight.Bold else FontWeight.Medium,
+                                fontSize = (baseFontSize.value * 0.88f).sp,
+                                fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
+                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
+                            ),
+                            start = codeStart,
+                            end = length
+                        )
+                        if (length > codeStart) {
+                            addStringAnnotation(
+                                tag = INLINE_CODE_ANNOTATION_TAG,
+                                annotation = "1",
                                 start = codeStart,
                                 end = length
                             )
-                            if (length > codeStart) {
-                                addStringAnnotation(
-                                    tag = INLINE_CODE_ANNOTATION_TAG,
-                                    annotation = "1",
-                                    start = codeStart,
-                                    end = length
-                                )
-                            }
+                        }
 
-                            if (followingChar != null) {
-                                when {
-                                    followingChar.isWhitespace() -> appendOuterSpacer(" ", 0.35f)
-                                    followingChar in INLINE_CODE_CLOSE_PUNCT -> appendOuterSpacer("\u00A0", 0.60f)
-                                    else -> appendOuterSpacer(" ", 0.68f)
-                                }
+                        if (followingChar != null) {
+                            when {
+                                followingChar.isWhitespace() -> appendOuterSpacer(" ", 0.35f)
+                                followingChar in INLINE_CODE_CLOSE_PUNCT -> appendOuterSpacer("\u00A0", 0.60f)
+                                else -> appendOuterSpacer(" ", 0.68f)
                             }
                         }
                     }

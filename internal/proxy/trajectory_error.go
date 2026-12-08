@@ -159,13 +159,22 @@ func normalizeErrKey(s string) string {
 }
 
 // ClassifyErrorKind classifies an error message into standard diagnostic categories:
-// "context_overflow", "rate_limited", "auth_expired", "invalid_request",
-// "upstream_overloaded", "network_error", "none", or ""
+// "api_key_error", "context_overflow", "rolling_limit_5h", "rate_limited",
+// "auth_expired", "invalid_request", "upstream_overloaded", "network_error", "none", or ""
 func ClassifyErrorKind(errText string) string {
 	if errText == "" {
 		return "none"
 	}
 	s := strings.ToLower(errText)
+	if strings.Contains(s, "api_key_invalid") ||
+		strings.Contains(s, "api key not valid") ||
+		strings.Contains(s, "invalid api key") ||
+		strings.Contains(s, "gemini api key") ||
+		strings.Contains(s, "generativelanguage.googleapis.com") ||
+		strings.Contains(s, "api_key_service_blocked") ||
+		strings.Contains(s, "billing not enabled") {
+		return "api_key_error"
+	}
 	if strings.Contains(s, "context length") ||
 		strings.Contains(s, "maximum context") ||
 		strings.Contains(s, "context window") ||
@@ -175,6 +184,14 @@ func ClassifyErrorKind(errText string) string {
 		strings.Contains(s, "payload size exceeds") ||
 		strings.Contains(s, "context_overflow") {
 		return "context_overflow"
+	}
+	if strings.Contains(s, "5-hour") ||
+		strings.Contains(s, "5 hour") ||
+		strings.Contains(s, "five-hour") ||
+		strings.Contains(s, "five hour") ||
+		strings.Contains(s, "rolling_limit") ||
+		strings.Contains(s, "rolling usage limit") {
+		return "rolling_limit_5h"
 	}
 	if strings.Contains(s, "429") ||
 		strings.Contains(s, "resource has been exhausted") ||

@@ -797,6 +797,32 @@ test("resolveMediaRawUrl strips file:// without leaving a leading slash before W
   assert.equal(new URL(relativeLocalhost, "https://example.invalid").searchParams.get("uri"), "localhost/shot.png");
 });
 
+test("resolveMediaRawUrl forwards cascade_id for workspace-relative image paths and skips synthetic draft IDs", () => {
+  const relWithCid = media.resolveMediaRawUrl("images/Article_77_aistudio_cua_guide.png", "22890f55-7c40-40b3-9ea0-f8cf84fed417");
+  const parsedRel = new URL(relWithCid, "https://example.invalid");
+  assert.equal(parsedRel.pathname, "/api/v1/files/raw");
+  assert.equal(parsedRel.searchParams.get("uri"), "images/Article_77_aistudio_cua_guide.png");
+  assert.equal(parsedRel.searchParams.get("cascade_id"), "22890f55-7c40-40b3-9ea0-f8cf84fed417");
+
+  const draftSkipped = media.resolveMediaRawUrl("images/Article_77_aistudio_cua_guide.png", "local_draft_123");
+  assert.equal(new URL(draftSkipped, "https://example.invalid").searchParams.get("cascade_id"), null);
+
+  const alreadyRaw = media.resolveMediaRawUrl("/api/v1/files/raw?uri=images%2Ffoo.png", "cid-abc");
+  const parsedExisting = new URL(alreadyRaw, "https://example.invalid");
+  assert.equal(parsedExisting.searchParams.get("uri"), "images/foo.png");
+  assert.equal(parsedExisting.searchParams.get("cascade_id"), "cid-abc");
+
+  const prevCid = media.activeCascadeId;
+  try {
+    media.activeCascadeId = "cid-live-session";
+    const cardHtml = media.renderMarkdown("![guide](images/Article_77_aistudio_cua_guide.png)");
+    const decodedHtml = cardHtml.replace(/&#95;/g, "_").replace(/&#61;/g, "=").replace(/&amp;/g, "&");
+    assert.match(decodedHtml, /\/api\/v1\/files\/raw\?uri=images%2FArticle_77_aistudio_cua_guide\.png&cascade_id=cid-live-session/);
+  } finally {
+    media.activeCascadeId = prevCid;
+  }
+});
+
 test("first-party Web/PWA scripts and i18n rules avoid RegExp lookbehind for iOS <= 16.3 Safari compatibility", () => {
   const lookbehindRe = /\(\?<[!=]/;
   const scriptFiles = [path.join(__dirname, "sw.js")];

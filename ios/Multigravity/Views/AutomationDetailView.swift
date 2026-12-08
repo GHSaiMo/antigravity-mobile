@@ -680,6 +680,22 @@ struct AutomationDetailView: View {
                     }
                 }
 
+                if sidecar.starting || isRunningNow {
+                    Divider()
+                    HStack(spacing: 10) {
+                        ProgressView()
+                            .controlSize(.small)
+                            .frame(width: 20)
+                        Text("运行状态")
+                            .font(.system(size: 13.5))
+                            .foregroundColor(.secondary)
+                        Spacer()
+                        Text("正在启动")
+                            .font(.system(size: 13.5, weight: .semibold))
+                            .foregroundColor(.blue)
+                    }
+                }
+
                 if sidecar.reuseConversation {
                     Divider()
                     HStack(spacing: 10) {

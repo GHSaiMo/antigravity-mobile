@@ -1,0 +1,615 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import { createRequire } from "node:module";
+import path from "node:path";
+import test from "node:test";
+import vm from "node:vm";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const require = createRequire(import.meta.url);
+const pushChannelsSource = fs.readFileSync(path.join(__dirname, "js/push_channels.js"), "utf8");
+const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+const styleCss = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
+
+function plain(val) {
+  return JSON.parse(JSON.stringify(val));
+}
+
+function loadPushChannels({ translateFn = (s) => s, fetchMock = null } = {}) {
+  const sandbox = {
+    console,
+    Date,
+    RegExp,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    Promise,
+    Error,
+    URL,
+    JSON,
+    encodeURIComponent,
+    setTimeout,
+    clearTimeout,
+    t: translateFn,
+    fetch: fetchMock || (() => Promise.resolve({ ok: true, json: async () => ({ channels: [] }) })),
+    document: {
+      getElementById: () => null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createDocumentFragment: () => ({ appendChild: () => {} }),
+      createElement: () => ({}),
+    },
+    addEventListener: () => {},
+  };
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(pushChannelsSource, sandbox, { filename: "web/js/push_channels.js" });
+  return sandbox.window.PushChannels;
+}
+
+function createMockDocument() {
+  let innerHtmlWrites = 0;
+  function makeNode(tag) {
+    const attrs = new Map();
+    const listeners = new Map();
+    const children = [];
+    const node = {
+      tagName: tag.toUpperCase(),
+      className: "",
+      textContent: "",
+      type: "",
+      checked: false,
+      disabled: false,
+      title: "",
+      children,
+      set innerHTML(_v) {
+        innerHtmlWrites++;
+        throw new Error("innerHTML must never be used in push_channels.js");
+      },
+      get innerHTML() {
+        return "";
+      },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+      },
+      getAttribute(k) {
+        return attrs.has(k) ? attrs.get(k) : null;
+      },
+      appendChild(child) {
+        children.push(child);
+        return child;
+      },
+      addEventListener(ev, fn) {
+        if (!listeners.has(ev)) listeners.set(ev, []);
+        listeners.get(ev).push(fn);
+      },
+      dispatch(ev, eventObj = {}) {
+        const list = listeners.get(ev) || [];
+        for (const fn of list) fn(eventObj);
+      },
+    };
+    return node;
+  }
+  return {
+    createElement: makeNode,
+    getInnerHtmlWrites: () => innerHtmlWrites,
+  };
+}
+
+function collectTextNodes(node, out = []) {
+  if (!node) return out;
+  if (node.textContent) out.push(node.textContent);
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) collectTextNodes(child, out);
+  }
+  return out;
+}
+
+function findNode(node, predicate) {
+  if (!node) return null;
+  if (predicate(node)) return node;
+  if (Array.isArray(node.children)) {
+    for (const child of node.children) {
+      const hit = findNode(child, predicate);
+      if (hit) return hit;
+    }
+  }
+  return null;
+}
+
+test("buildChannelPayload constructs Bark, Feishu, DingTalk, Telegram, and Webhook payloads cleanly", () => {
+  const PC = loadPushChannels();
+
+  const barkPayload = PC.buildChannelPayload({
+    type: "bark",
+    name: "  My iPhone Bark  ",
+    enabled: true,
+    lang: "zh-CN",
+    events: ["action", "proceed", "complete", "stall", "quota", "cockpit"],
+    url: "  https://api.day.app/AbCd1234  ",
+    encryption_key: "12345678901234567890123456789012",
+    group: "Antigravity",
+    icon_url: "https://example.com/icon.png",
+    auto_recall: true,
+    click_mode: "app",
+    web_base_url: "https://mgy.example.com",
+  });
+  assert.deepEqual(plain(barkPayload), {
+    type: "bark",
+    name: "My iPhone Bark",
+    enabled: true,
+    lang: "zh",
+    events: [],
+    web_base_url: "https://mgy.example.com",
+    url: "https://api.day.app/AbCd1234",
+    encryption_key: "12345678901234567890123456789012",
+    clear_encryption_key: false,
+    group: "Antigravity",
+    icon_url: "https://example.com/icon.png",
+    auto_recall: true,
+    click_mode: "app",
+  });
+
+  const feishuPayload = PC.buildChannelPayload({
+    type: "feishu",
+    name: "On-call Feishu",
+    lang: "en",
+    events: ["complete", "action"],
+    url: "https://open.feishu.cn/open-apis/bot/v2/hook/abc",
+    secret: "sec-123",
+    web_base_url: "",
+  });
+  assert.deepEqual(plain(feishuPayload), {
+    type: "feishu",
+    name: "On-call Feishu",
+    enabled: true,
+    lang: "en",
+    events: ["action", "complete"],
+    web_base_url: "",
+    url: "https://open.feishu.cn/open-apis/bot/v2/hook/abc",
+    secret: "sec-123",
+    clear_secret: false,
+  });
+
+  const telegramPayload = PC.buildChannelPayload({
+    type: "telegram",
+    name: "Ops Bot",
+    lang: "ja",
+    events: ["quota", "stall"],
+    bot_token: "12345:AAABBB",
+    chat_id: "-100998877",
+    web_base_url: "https://web.example.com",
+  });
+  assert.deepEqual(plain(telegramPayload), {
+    type: "telegram",
+    name: "Ops Bot",
+    enabled: true,
+    lang: "ja",
+    events: ["stall", "quota"],
+    web_base_url: "https://web.example.com",
+    chat_id: "-100998877",
+    bot_token: "12345:AAABBB",
+    clear_bot_token: false,
+  });
+});
+
+test("buildChannelPayload preserves secrets when left blank and honors explicit clear_* flags + draft test id", () => {
+  const PC = loadPushChannels();
+  const existingBark = {
+    id: "ch-bark-1",
+    type: "bark",
+    name: "iPhone",
+    enabled: false,
+    has_url: true,
+    has_encryption_key: true,
+  };
+
+  // Blank url & blank encryption_key without clear flag -> neither sent (gateway preserves stored secrets)
+  const preserved = PC.buildChannelPayload(
+    {
+      type: "bark",
+      name: "iPhone Renamed",
+      url: "",
+      encryption_key: "",
+      clear_encryption_key: false,
+      events: ["action"],
+      group: "Work",
+      auto_recall: false,
+      click_mode: "web",
+      web_base_url: "https://mgy.example.com",
+    },
+    existingBark,
+    { includeId: true }
+  );
+  assert.equal(preserved.id, "ch-bark-1");
+  assert.equal(preserved.enabled, false);
+  assert.equal("url" in preserved, false);
+  assert.equal("encryption_key" in preserved, false);
+  assert.equal("clear_encryption_key" in preserved, false);
+
+  // Explicit clear_encryption_key when input is empty
+  const clearedEnc = PC.buildChannelPayload(
+    {
+      type: "bark",
+      name: "iPhone",
+      url: "",
+      encryption_key: "",
+      clear_encryption_key: true,
+      events: [],
+    },
+    existingBark
+  );
+  assert.equal(clearedEnc.clear_encryption_key, true);
+  assert.equal("encryption_key" in clearedEnc, false);
+
+  // Explicit clear_secret for webhook & clear_bot_token for telegram
+  const clearedSecret = PC.buildChannelPayload({
+    type: "webhook",
+    name: "Custom Hook",
+    url: "",
+    secret: "",
+    clear_secret: true,
+  });
+  assert.equal(clearedSecret.clear_secret, true);
+  assert.equal("secret" in clearedSecret, false);
+
+  const clearedBot = PC.buildChannelPayload({
+    type: "telegram",
+    name: "TG",
+    chat_id: "12345",
+    bot_token: "",
+    clear_bot_token: true,
+  });
+  assert.equal(clearedBot.clear_bot_token, true);
+  assert.equal("bot_token" in clearedBot, false);
+
+  // buildTogglePayload sends minimal { enabled } so gateway uses isToggleOnlyInput fast path
+  const togglePayload = PC.buildTogglePayload(
+    {
+      id: "ch-1",
+      type: "bark",
+      name: "My Bark",
+      enabled: true,
+      has_url: true,
+      has_encryption_key: true,
+      group: "Antigravity",
+      auto_recall: true,
+      click_mode: "auto",
+      events: ["action", "complete"],
+      web_base_url: "https://mgy.example.com",
+    },
+    false
+  );
+  assert.deepEqual(plain(togglePayload), { enabled: false });
+});
+
+test("validateChannelDraft enforces required fields, valid URLs, and edit-time secret preservation", () => {
+  const PC = loadPushChannels();
+
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "  ", url: "https://api.day.app/k" })), {
+    ok: false,
+    errorKey: "请填写渠道名称",
+  });
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark", url: "" })), {
+    ok: false,
+    errorKey: "请填写有效的推送地址",
+  });
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark", url: "javascript:alert(1)" })), {
+    ok: false,
+    errorKey: "请填写有效的推送地址",
+  });
+  assert.deepEqual(
+    plain(
+      PC.validateChannelDraft({ type: "bark", name: "Bark", url: "https://api.day.app/abc", web_base_url: "not-a-url" })
+    ),
+    { ok: false, errorKey: "请填写有效的推送地址" }
+  );
+
+  // Bark accepts bare device keys and comma-separated multi-device targets (aligned with backend)
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark Key", url: "MyDeviceKey_12345" })), { ok: true });
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark Multi", url: "KeyOne,KeyTwo" })), { ok: true });
+  assert.deepEqual(
+    plain(PC.validateChannelDraft({ type: "bark", name: "Bark Multi URL", url: "https://api.day.app/K1,https://bark.example.com/K2" })),
+    { ok: true }
+  );
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark Bad", url: "bad key with spaces" })), {
+    ok: false,
+    errorKey: "请填写有效的推送地址",
+  });
+
+  // Editing existing Bark with stored URL allows blank URL
+  assert.deepEqual(
+    plain(
+      PC.validateChannelDraft(
+        { type: "bark", name: "Bark", url: "" },
+        { id: "c1", type: "bark", has_url: true }
+      )
+    ),
+    { ok: true }
+  );
+
+  // Switching provider type while editing requires entering a new URL
+  assert.deepEqual(
+    plain(
+      PC.validateChannelDraft(
+        { type: "feishu", name: "Switched", url: "" },
+        { id: "c1", type: "bark", has_url: true }
+      )
+    ),
+    { ok: false, errorKey: "请填写有效的推送地址" }
+  );
+
+  // Telegram validation
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "telegram", name: "TG", bot_token: "", chat_id: "-1001" })), {
+    ok: false,
+    errorKey: "请填写 Bot Token 与 Chat ID",
+  });
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "telegram", name: "TG", bot_token: "tok", chat_id: "" })), {
+    ok: false,
+    errorKey: "请填写 Bot Token 与 Chat ID",
+  });
+  assert.deepEqual(
+    plain(
+      PC.validateChannelDraft(
+        { type: "telegram", name: "TG", bot_token: "", chat_id: "-1001", clear_bot_token: false },
+        { id: "tg1", type: "telegram", has_bot_token: true }
+      )
+    ),
+    { ok: true }
+  );
+  assert.deepEqual(
+    plain(
+      PC.validateChannelDraft(
+        { type: "telegram", name: "TG", bot_token: "", chat_id: "-1001", clear_bot_token: true },
+        { id: "tg1", type: "telegram", has_bot_token: true }
+      )
+    ),
+    { ok: false, errorKey: "请填写 Bot Token 与 Chat ID" }
+  );
+});
+
+test("toggleEventSelection toggles chips in canonical order and keeps at least one event active", () => {
+  const PC = loadPushChannels();
+
+  assert.deepEqual(plain(PC.normalizeSelectedEvents([])), ["action", "proceed", "complete", "stall", "quota", "cockpit"]);
+  const afterRemove = PC.toggleEventSelection([], "cockpit");
+  assert.deepEqual(plain(afterRemove), ["action", "proceed", "complete", "stall", "quota"]);
+
+  const afterAdd = PC.toggleEventSelection(afterRemove, "cockpit");
+  assert.deepEqual(plain(afterAdd), ["action", "proceed", "complete", "stall", "quota", "cockpit"]);
+
+  // Cannot remove the last remaining event
+  const single = PC.toggleEventSelection(["action"], "action");
+  assert.deepEqual(plain(single), ["action"]);
+});
+
+test("getChannelBadges, formatChannelSummary, and formatEnabledCount cover all provider combinations", () => {
+  const PC = loadPushChannels();
+
+  const barkBadges = PC.getChannelBadges({
+    type: "bark",
+    source: "store",
+    has_encryption_key: true,
+    auto_recall: true,
+    click_mode: "web",
+    web_base_url: "https://mgy.example.com",
+  });
+  assert.deepEqual(
+    Array.from(barkBadges, (b) => b.key),
+    ["E2EE", "自动撤回", "Web 跳转"]
+  );
+
+  const envDingBadges = PC.getChannelBadges({
+    type: "dingtalk",
+    source: "env",
+    has_secret: true,
+  });
+  assert.deepEqual(
+    Array.from(envDingBadges, (b) => b.key),
+    ["环境变量", "已加签"]
+  );
+
+  assert.equal(
+    PC.formatChannelSummary({
+      type: "bark",
+      url_masked: "https://api.day.app/****9xYz",
+      events: [],
+    }),
+    "api.day.app/****9xYz · 全部事件"
+  );
+
+  assert.equal(
+    PC.formatChannelSummary({
+      type: "telegram",
+      chat_id: "-100****89",
+      events: ["action", "quota"],
+    }),
+    "chat: -100****89 · 审批 / 提问 · 低额度预警"
+  );
+
+  const countEn = PC.formatEnabledCount(
+    [{ enabled: true }, { enabled: true }, { enabled: false }, { enabled: true }],
+    (k) => (k === "已启用" ? "Enabled" : k)
+  );
+  assert.deepEqual(plain(countEn), { enabled: 3, total: 4, text: "Enabled 3 / 4" });
+  assert.equal(PC.normalizeChannelLang("zh-CN"), "zh");
+  assert.equal(PC.normalizeChannelLang("zh-TW"), "zh-Hant");
+  assert.equal(PC.normalizeChannelLang("pt"), "pt-BR");
+});
+
+test("buildChannelRowElement is strictly XSS-safe (never uses innerHTML) and isolates env/action controls", () => {
+  const PC = loadPushChannels();
+  const mockDoc = createMockDocument();
+
+  const xssName = '<img src=x onerror="alert(1)"><script>boom()</script>';
+  const xssUrl = 'https://evil.test/"><svg onload=alert(2)>';
+  let edited = null;
+  let tested = null;
+  let toggled = null;
+
+  const storeRow = PC.buildChannelRowElement(
+    {
+      id: "ch-xss",
+      type: "feishu",
+      name: xssName,
+      enabled: true,
+      source: "store",
+      has_secret: true,
+      url_masked: xssUrl,
+      events: ["action"],
+    },
+    {
+      onEdit: (ch) => { edited = ch.id; },
+      onTest: (ch) => { tested = ch.id; },
+      onToggle: (ch, val) => { toggled = [ch.id, val]; },
+    },
+    mockDoc
+  );
+
+  assert.equal(mockDoc.getInnerHtmlWrites(), 0);
+  const texts = collectTextNodes(storeRow);
+  assert.ok(texts.includes(xssName), "XSS payload must be stored verbatim in textContent");
+  assert.ok(texts.some((t) => t.includes(xssUrl.replace(/^https:\/\//, ""))), "URL must be plain textContent");
+
+  const mainBtn = findNode(storeRow, (n) => n.className === "push-ch-row-main");
+  const testBtn = findNode(storeRow, (n) => n.className === "push-ch-test-btn");
+  const toggleEl = findNode(storeRow, (n) => n.className === "ios-switch-input");
+  assert.ok(mainBtn && testBtn && toggleEl);
+  assert.equal(toggleEl.disabled, false);
+
+  mainBtn.dispatch("click");
+  testBtn.dispatch("click", { stopPropagation: () => {} });
+  toggleEl.checked = false;
+  toggleEl.dispatch("change", { stopPropagation: () => {} });
+
+  assert.equal(edited, "ch-xss");
+  assert.equal(tested, "ch-xss");
+  assert.deepEqual(toggled, ["ch-xss", false]);
+
+  // Env channel switch must be disabled (read-only) while test button remains active
+  const envRow = PC.buildChannelRowElement(
+    {
+      id: "env-bark",
+      type: "bark",
+      name: "Env Bark",
+      enabled: true,
+      source: "env",
+      url_masked: "https://api.day.app/****",
+    },
+    {},
+    mockDoc
+  );
+  const envToggle = findNode(envRow, (n) => n.className === "ios-switch-input");
+  assert.equal(envToggle.disabled, true);
+});
+
+test("static contract guards: zero innerHTML in push_channels.js, zero magenta hex in .push-ch-* CSS, script order in index.html", () => {
+  assert.equal(
+    /\.innerHTML\b/.test(pushChannelsSource),
+    false,
+    "web/js/push_channels.js must never use innerHTML"
+  );
+
+  const cssStart = styleCss.indexOf(".push-ch-section-header");
+  assert.ok(cssStart > 0, "web/style.css must define .push-ch-* styles");
+  const pushChCss = styleCss.slice(cssStart);
+  assert.equal(
+    /#(?:BF5AF2|9333EA|A855F7|EC4899)\b/i.test(pushChCss),
+    false,
+    "push-ch CSS must never contain magenta/fuchsia/neon-purple colors"
+  );
+
+  assert.ok(indexHtml.includes('id="push-channels-list"'));
+  assert.ok(indexHtml.includes('id="btn-add-push-channel"'));
+  assert.ok(indexHtml.includes('id="push-channel-dialog"'));
+  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=2"></script>');
+  const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js?');
+  assert.ok(pushScriptIdx > 0 && initScriptIdx > pushScriptIdx, "push_channels.js must load right before init.js");
+
+  // CommonJS export works seamlessly in Node environments too
+  const cjsApi = require(path.join(__dirname, "js/push_channels.js"));
+  assert.equal(typeof cjsApi.buildChannelPayload, "function");
+  assert.equal(typeof cjsApi.validateChannelDraft, "function");
+});
+
+test("REST refresh, inline toggleChannelEnabled, and testChannelById wire correct endpoints and rollback on failure", async () => {
+  const calls = [];
+  let putShouldFail = false;
+  const PC = loadPushChannels({
+    fetchMock: async (url, opts = {}) => {
+      calls.push({ url: String(url), method: opts.method || "GET", body: opts.body ? JSON.parse(opts.body) : null });
+      if (String(url) === "/api/v1/push/channels" && (!opts.method || opts.method === "GET")) {
+        return {
+          ok: true,
+          status: 200,
+          json: async () => ({
+            channels: [
+              { id: "c1", type: "bark", name: "Bark 1", enabled: true, source: "store", has_url: true },
+              { id: "env1", type: "feishu", name: "Env Feishu", enabled: true, source: "env", has_url: true },
+            ],
+          }),
+        };
+      }
+      if (String(url) === "/api/v1/push/channels/c1" && opts.method === "PUT") {
+        if (putShouldFail) {
+          return { ok: false, status: 403, json: async () => ({ error: "forbidden on lan" }) };
+        }
+        const parsed = JSON.parse(opts.body);
+        return { ok: true, status: 200, json: async () => ({ channel: { id: "c1", source: "store", ...parsed } }) };
+      }
+      if (String(url) === "/api/v1/push/channels/c1/test" && opts.method === "POST") {
+        return { ok: true, status: 200, json: async () => ({ status: "ok", message: "sent" }) };
+      }
+      return { ok: false, status: 404, json: async () => ({ error: "not found" }) };
+    },
+  });
+
+  const loaded = await PC.refresh();
+  assert.equal(loaded.length, 2);
+
+  // Toggling an env channel is rejected client-side without sending a PUT
+  const envToggleRes = await PC.toggleChannelEnabled("env1", false);
+  assert.equal(envToggleRes, false);
+  assert.equal(calls.length, 1);
+
+  // Toggling a store channel calls PUT without secret fields
+  const okToggle = await PC.toggleChannelEnabled("c1", false);
+  assert.equal(okToggle, true);
+  assert.equal(calls[1].method, "PUT");
+  assert.equal(calls[1].url, "/api/v1/push/channels/c1");
+  assert.equal(calls[1].body.enabled, false);
+  assert.equal("url" in calls[1].body, false);
+
+  // Failed PUT rolls back cached enabled state
+  putShouldFail = true;
+  const fakeCheckbox = { checked: true, disabled: false };
+  const failToggle = await PC.toggleChannelEnabled("c1", true, fakeCheckbox);
+  assert.equal(failToggle, false);
+  assert.equal(fakeCheckbox.checked, false);
+  assert.equal(fakeCheckbox.disabled, false);
+
+  // Test push endpoint
+  const testRes = await PC.testChannelById("c1");
+  assert.equal(testRes.ok, true);
+  assert.equal(calls[calls.length - 1].url, "/api/v1/push/channels/c1/test");
+  assert.equal(calls[calls.length - 1].method, "POST");
+});
+
+test("init() defers network fetch when Alerts subpage is hidden on boot", async () => {
+  let fetchCount = 0;
+  const PC = loadPushChannels({
+    fetchMock: async () => {
+      fetchCount++;
+      return { ok: true, status: 200, json: async () => ({ channels: [] }) };
+    },
+  });
+  await PC.init();
+  assert.equal(fetchCount, 0, "init() should not fetch channels while Alerts subpage is hidden");
+});

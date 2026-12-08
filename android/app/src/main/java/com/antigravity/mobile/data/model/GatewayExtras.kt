@@ -1735,6 +1735,7 @@ data class AutomationSidecarItem(
     val lastError: String? = null,
     val startTimeMs: String? = null,
     val enabled: Boolean = false,
+    val starting: Boolean = false,
     val reuseConversation: Boolean = false,
     val workspaceUri: String? = null,
     val workspaceUris: List<String> = emptyList(),

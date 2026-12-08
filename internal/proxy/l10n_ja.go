@@ -696,6 +696,15 @@ var l10nSafeJa = map[string]string{
 	"Gemini API key status is unavailable.":                                "Gemini API キーの状態を取得できません。",
 	"Runs on this machine":                                                 "このマシンで実行",
 	"Runs in a cloud environment":                                          "クラウド環境で実行",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "設定を検索",
+	"Move to Project": "プロジェクトへ移動",
+	"Get more access": "アクセス枠を拡大",
+	"5-hour usage limit reached": "5時間の使用上限に達しました",
+	"Select another model": "別のモデルを選択",
+	"Fork in Current Folder": "現在のフォルダでフォーク",
+	"Fork in New Git Worktree": "新しい Git Worktree でフォーク",
+	"Save Image": "画像を保存",
 }
 
 var l10nHeaderPropJa = map[string]string{

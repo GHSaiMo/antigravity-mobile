@@ -35,6 +35,27 @@ type NotificationConfig struct {
 	FCMServerKey   string // Legacy FCM Server Key
 	FCMDeviceToken string // Android device registration token
 	FCMEndpoint    string // Custom FCM endpoint (defaults to https://fcm.googleapis.com/fcm/send)
+
+	// External Push Channels (Bark / Feishu / DingTalk / Telegram / Generic Webhook)
+	PushChannelsPath string // Persisted external push channel store path (defaults to ~/.multigravity/push_channels.json)
+	PushWebBaseURL   string // Optional explicit Web console base URL for push click buttons (MGY_PUSH_WEB_URL)
+}
+
+// EnvPushChannel holds an optional external push channel parsed from environment variables.
+// All environment channels are default-OFF unless their required endpoint/token env vars are set.
+type EnvPushChannel struct {
+	ID            string
+	Type          string // "bark" | "feishu" | "dingtalk" | "telegram" | "webhook"
+	Name          string
+	URL           string
+	Secret        string
+	BotToken      string
+	ChatID        string
+	EncryptionKey string
+	Group         string
+	IconURL       string
+	AutoRecall    *bool
+	WebBaseURL    string
 }
 
 // GetDataDir returns the active configuration and data directory (~/.multigravity or MULTIGRAVITY_DATA_DIR).
@@ -239,6 +260,12 @@ func GetNotificationConfig() NotificationConfig {
 		pushStorePath = filepath.Join(GetDataDir(), "push_devices.json")
 	}
 
+	pushChannelsPath := strings.TrimSpace(os.Getenv("MULTIGRAVITY_PUSH_CHANNELS_PATH"))
+	if pushChannelsPath == "" {
+		pushChannelsPath = filepath.Join(GetDataDir(), "push_channels.json")
+	}
+	pushWebBaseURL := strings.TrimRight(strings.TrimSpace(os.Getenv("MGY_PUSH_WEB_URL")), "/")
+
 	pushRedact := envBoolAny("MGY_PUSH_REDACT", "PUSH_REDACT", "APNS_REDACT")
 
 	return NotificationConfig{
@@ -257,7 +284,100 @@ func GetNotificationConfig() NotificationConfig {
 		FCMServerKey:            fcmServerKey,
 		FCMDeviceToken:          fcmDeviceToken,
 		FCMEndpoint:             fcmEndpoint,
+		PushChannelsPath:        pushChannelsPath,
+		PushWebBaseURL:          pushWebBaseURL,
 	}
+}
+
+// GetEnvPushChannels parses optional external push channels from environment variables.
+// Every channel is default-OFF when its primary URL or token env vars are unset.
+func GetEnvPushChannels() []EnvPushChannel {
+	var channels []EnvPushChannel
+	sharedWebURL := strings.TrimRight(strings.TrimSpace(os.Getenv("MGY_PUSH_WEB_URL")), "/")
+	defaultGroup := strings.TrimSpace(os.Getenv("NOTIFICATION_GROUP"))
+	if defaultGroup == "" {
+		defaultGroup = "Antigravity"
+	}
+
+	if barkURL := strings.TrimSpace(os.Getenv("BARK_URL")); barkURL != "" {
+		group := strings.TrimSpace(os.Getenv("BARK_GROUP"))
+		if group == "" {
+			group = defaultGroup
+		}
+		webURL := strings.TrimRight(strings.TrimSpace(os.Getenv("BARK_WEB_URL")), "/")
+		if webURL == "" {
+			webURL = sharedWebURL
+		}
+		autoRecall := true
+		if raw := strings.ToLower(strings.TrimSpace(os.Getenv("BARK_AUTO_RECALL"))); raw != "" {
+			switch raw {
+			case "0", "false", "no", "off":
+				autoRecall = false
+			case "1", "true", "yes", "on":
+				autoRecall = true
+			}
+		}
+		channels = append(channels, EnvPushChannel{
+			ID:            "env-bark",
+			Type:          "bark",
+			Name:          "Bark (ENV)",
+			URL:           barkURL,
+			EncryptionKey: strings.TrimSpace(os.Getenv("BARK_ENC_KEY")),
+			Group:         group,
+			IconURL:       strings.TrimSpace(os.Getenv("BARK_ICON")),
+			AutoRecall:    &autoRecall,
+			WebBaseURL:    webURL,
+		})
+	}
+
+	if feishuURL := strings.TrimSpace(os.Getenv("FEISHU_WEBHOOK_URL")); feishuURL != "" {
+		channels = append(channels, EnvPushChannel{
+			ID:         "env-feishu",
+			Type:       "feishu",
+			Name:       "Feishu (ENV)",
+			URL:        feishuURL,
+			Secret:     strings.TrimSpace(os.Getenv("FEISHU_WEBHOOK_SECRET")),
+			WebBaseURL: sharedWebURL,
+		})
+	}
+
+	if dingURL := strings.TrimSpace(os.Getenv("DINGTALK_WEBHOOK_URL")); dingURL != "" {
+		channels = append(channels, EnvPushChannel{
+			ID:         "env-dingtalk",
+			Type:       "dingtalk",
+			Name:       "DingTalk (ENV)",
+			URL:        dingURL,
+			Secret:     strings.TrimSpace(os.Getenv("DINGTALK_WEBHOOK_SECRET")),
+			WebBaseURL: sharedWebURL,
+		})
+	}
+
+	tgToken := strings.TrimSpace(os.Getenv("TELEGRAM_BOT_TOKEN"))
+	tgChatID := strings.TrimSpace(os.Getenv("TELEGRAM_CHAT_ID"))
+	if tgToken != "" && tgChatID != "" {
+		channels = append(channels, EnvPushChannel{
+			ID:         "env-telegram",
+			Type:       "telegram",
+			Name:       "Telegram (ENV)",
+			URL:        strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_API_BASE")), "/"),
+			BotToken:   tgToken,
+			ChatID:     tgChatID,
+			WebBaseURL: sharedWebURL,
+		})
+	}
+
+	if webhookURL := strings.TrimSpace(os.Getenv("WEBHOOK_URL")); webhookURL != "" {
+		channels = append(channels, EnvPushChannel{
+			ID:         "env-webhook",
+			Type:       "webhook",
+			Name:       "Webhook (ENV)",
+			URL:        webhookURL,
+			Secret:     strings.TrimSpace(os.Getenv("WEBHOOK_SECRET")),
+			WebBaseURL: sharedWebURL,
+		})
+	}
+
+	return channels
 }
 
 // RedactFCMKey masks sensitive FCM server keys or tokens for logs.

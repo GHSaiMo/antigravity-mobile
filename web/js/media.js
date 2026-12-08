@@ -1700,11 +1700,18 @@ function stripFileSchemeForGateway(raw) {
   return dropped;
 }
 
+function normalizeMediaCascadeId(rawCascadeId) {
+  const cid = String(rawCascadeId || "").trim();
+  if (!cid || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return "";
+  return cid;
+}
+
 /**
  * Normalizes raw image paths/URIs into a URL loadable by the browser.
- * Converts local filesystem paths (/Users/..., file:///..., etc.) into /api/v1/files/raw with auth token.
+ * Converts local filesystem paths (/Users/..., file:///..., etc.) and workspace-relative paths
+ * (images/foo.png) into /api/v1/files/raw, forwarding cascade_id when inside an active session.
  */
-function resolveMediaRawUrl(rawPath) {
+function resolveMediaRawUrl(rawPath, cascadeId) {
   if (!rawPath) return "";
   let clean = String(rawPath).trim();
   if (clean.startsWith("MEDIA:")) {
@@ -1719,12 +1726,31 @@ function resolveMediaRawUrl(rawPath) {
   if (clean.startsWith("http://") || clean.startsWith("https://")) {
     return clean;
   }
+  const resolvedCid = normalizeMediaCascadeId(
+    cascadeId !== undefined
+      ? cascadeId
+      : (typeof activeCascadeId !== "undefined" ? activeCascadeId : "")
+  );
+  if (clean.startsWith("/api/v1/files/raw")) {
+    if (!resolvedCid) return clean;
+    try {
+      const parsed = new URL(clean, "https://mgy.invalid");
+      if (!parsed.searchParams.get("cascade_id")) {
+        parsed.searchParams.set("cascade_id", resolvedCid);
+        return `${parsed.pathname}?${parsed.searchParams.toString()}${parsed.hash || ""}`;
+      }
+    } catch (_) {}
+    return clean;
+  }
   clean = stripFileSchemeForGateway(clean);
   
   // C-1: Same-origin requests automatically transmit the HttpOnly session cookie (agy_dt).
   // Long-lived tokens are never appended to URL query parameters.
   const params = new URLSearchParams();
   params.set("uri", clean);
+  if (resolvedCid) {
+    params.set("cascade_id", resolvedCid);
+  }
   return `/api/v1/files/raw?${params.toString()}`;
 }
 
@@ -1752,9 +1778,9 @@ window.withImagePreviewUrl = withImagePreviewUrl;
 /**
  * Returns gateway chat-bubble thumbnail URL (`?preview=thumb`) for local files.
  */
-function resolveThumbnailRawUrl(originalPath) {
+function resolveThumbnailRawUrl(originalPath, cascadeId) {
   if (!originalPath) return "";
-  const rawUrl = resolveMediaRawUrl(originalPath);
+  const rawUrl = resolveMediaRawUrl(originalPath, cascadeId);
   return withImagePreviewUrl(rawUrl, "thumb");
 }
 
@@ -4511,6 +4537,19 @@ function renderMarkdown(md, options = {}) {
           const indent = Math.min(4, Math.floor(leading / 2));
           listItems.push({ text: lLine.replace(/^[-*+•]\s+/, ""), indent });
           i++;
+        } else if (lLine === "") {
+          // Antigravity 2.39.0: preserve loose Markdown lists separated by blank lines so [/] task checkboxes render consistently.
+          let look = i + 1;
+          while (look < lines.length && lines[look].trim() === "") look++;
+          const nextTrim = look < lines.length ? lines[look].trim() : "";
+          const continues = isOrdered
+            ? /^\d+[.)]\s+/.test(nextTrim)
+            : (nextTrim.startsWith("- ") || nextTrim.startsWith("* ") || nextTrim.startsWith("+ ") || nextTrim.startsWith("• "));
+          if (continues) {
+            i = look;
+            continue;
+          }
+          break;
         } else {
           break;
         }

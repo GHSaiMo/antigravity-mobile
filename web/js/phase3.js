@@ -112,8 +112,16 @@
       return "strict";
     },
 
+    isConsolidatedPermissions() {
+      return Boolean(this.conversationPermissionState?.consolidatedPresets || this.globalPermissionState?.consolidatedPresets || this.permissionState?.consolidatedPresets);
+    },
+
     permissionModeLabel(mode) {
-      switch (this.canonicalPermissionMode(mode)) {
+      const m = this.canonicalPermissionMode(mode);
+      if (this.isConsolidatedPermissions() && (m === "strict" || m === "default")) {
+        return tr("请求审批 (沙箱)");
+      }
+      switch (m) {
         case "default": return tr("默认沙箱");
         case "auto": return tr("智能自动 (沙箱)");
         case "turbo": return tr("全自动 (无沙箱)");
@@ -122,7 +130,11 @@
     },
 
     permissionCompactLabel(mode) {
-      switch (this.canonicalPermissionMode(mode)) {
+      const m = this.canonicalPermissionMode(mode);
+      if (this.isConsolidatedPermissions() && (m === "strict" || m === "default")) {
+        return tr("请求审批");
+      }
+      switch (m) {
         case "default": return tr("默认沙箱");
         case "auto": return tr("智能自动");
         case "turbo": return "Turbo";
@@ -378,9 +390,21 @@
         summaryEl.textContent = this.permissionModeLabel(globalMode);
       }
 
-      // 2. Settings subpage radio rows + chip toggle
+      // 2. Settings subpage radio rows + chip toggle (Antigravity 2.39.0: hide legacy default row when consolidated)
+      const consolidated = this.isConsolidatedPermissions();
+      const effectiveGlobal = consolidated && globalMode === "default" ? "strict" : globalMode;
       document.querySelectorAll("#settings-perm-options-list .perm-option-row").forEach((row) => {
-        const active = row.getAttribute("data-global-perm") === globalMode;
+        const permId = row.getAttribute("data-global-perm");
+        if (permId === "default") {
+          row.classList.toggle("hidden", consolidated);
+        }
+        if (permId === "strict") {
+          const lbl = row.querySelector(".cell-label");
+          const desc = row.querySelector(".compact-subdesc");
+          if (lbl) lbl.textContent = consolidated ? tr("请求审批 (沙箱)") : tr("严格审批");
+          if (desc) desc.textContent = consolidated ? tr("沙箱内自动运行命令，敏感操作前询问") : tr("命令与文件修改前均需确认");
+        }
+        const active = permId === effectiveGlobal;
         row.classList.toggle("active", active);
         row.setAttribute("aria-checked", active ? "true" : "false");
       });
@@ -433,12 +457,19 @@
       const isOverridden = this.isCurrentConversationOverridden();
       const globalCompact = this.permissionCompactLabel(globalMode);
 
-      const presets = [
-        { id: "strict", title: tr("严格审批"), sub: tr("命令与文件修改前均需确认") },
-        { id: "default", title: tr("默认沙箱"), sub: tr("安全命令自动执行，其余需确认") },
-        { id: "auto", title: tr("智能自动 (沙箱)"), sub: tr("在终端沙箱保护下自动推进") },
-        { id: "turbo", title: tr("全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
-      ];
+      const consolidated = this.isConsolidatedPermissions();
+      const presets = consolidated
+        ? [
+            { id: "strict", title: tr("请求审批 (沙箱)"), sub: tr("沙箱内自动运行命令，敏感操作前询问") },
+            { id: "auto", title: tr("智能自动 (沙箱)"), sub: tr("在终端沙箱保护下自动推进") },
+            { id: "turbo", title: tr("全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
+          ]
+        : [
+            { id: "strict", title: tr("严格审批"), sub: tr("命令与文件修改前均需确认") },
+            { id: "default", title: tr("默认沙箱"), sub: tr("安全命令自动执行，其余需确认") },
+            { id: "auto", title: tr("智能自动 (沙箱)"), sub: tr("在终端沙箱保护下自动推进") },
+            { id: "turbo", title: tr("全自动 (无沙箱)"), sub: tr("关闭终端沙箱并自动放行命令与跨区写入") },
+          ];
       const isTurnRunning = typeof isCascadeRunning === "function" && activeCascadeId && isCascadeRunning(activeCascadeId);
       const runningHint = isTurnRunning ? `<div style="font-size:11px;color:#f59e0b;margin-top:2px;font-weight:500;">${escapeHtml(tr("运行中 · 切换下轮生效"))}</div>` : "";
       const followTitle = tr("跟随全局默认 (%s)").replace("%s", globalCompact);
@@ -1245,6 +1276,7 @@
                 <div class="p3-row-main">
                   <div class="p3-row-title">
                     <span>${escapeHtml(sc.name || sc.id)}</span>
+                    ${(sc.starting || (this._startingAutomations && this._startingAutomations[sc.id] > Date.now())) ? `<span class="p3-badge" style="background:rgba(59,130,246,0.14);color:#3b82f6;">⟳ ${escapeHtml(tr("正在启动"))}</span>` : ""}
                     ${hasErr ? `<span class="p3-badge p3-auto-err-badge">异常</span>` : ""}
                   </div>
                   <div class="p3-row-sub p3-auto-meta">
@@ -1367,6 +1399,8 @@
               e.stopPropagation();
               const sidecarId = btn.getAttribute("data-auto-run");
               btn.disabled = true;
+              this._startingAutomations = this._startingAutomations || {};
+              this._startingAutomations[sidecarId] = Date.now() + 45000;
               const r = await fetch("/gateway/automations/manage", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
@@ -1375,10 +1409,11 @@
               const d = await r.json().catch(() => ({}));
               btn.disabled = false;
               if (!r.ok) {
+                delete this._startingAutomations[sidecarId];
                 showToast?.("立即运行失败: " + (d.error || r.status));
                 return;
               }
-              showToast?.("已触发立即执行");
+              showToast?.(tr("已触发立即执行，正在启动…"));
               this.renderToolsTab(false);
             });
           });
@@ -1578,6 +1613,17 @@
       ws.onmessage = (ev) => {
         try {
           const msg = JSON.parse(ev.data);
+          // Antigravity 2.39.0: update terminal header dynamically from live program titles.
+          const liveTitle = msg.type === "title" ? msg.title : (msg.displayTitle || msg.windowTitle || "");
+          if (liveTitle && typeof liveTitle === "string") {
+            this.terminalTitles = this.terminalTitles || {};
+            this.terminalTitles[terminalId] = liveTitle;
+            const lbl = document.getElementById("p3-term-active-label");
+            if (lbl && this.activeTerminalId === terminalId) {
+              lbl.innerHTML = `${escapeHtml(liveTitle)} <span class="monospaced" style="opacity:.55;font-size:11px;">(${escapeHtml(terminalId.slice(0, 8))})</span>`;
+            }
+            if (msg.type === "title") return;
+          }
           const chunk = msg.output || msg.data || msg.chunk || "";
           if (chunk) {
             this.terminalLogs[terminalId] = ((this.terminalLogs[terminalId] || "") + chunk).slice(-8000);

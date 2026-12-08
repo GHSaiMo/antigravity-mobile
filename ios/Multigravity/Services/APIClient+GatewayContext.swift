@@ -44,7 +44,7 @@ extension APIClient {
                     }
                     continue
                 }
-                return try self.decodeFetchMessagesResult(from: data, baseURL: baseURL)
+                return try self.decodeFetchMessagesResult(from: data, baseURL: baseURL, cascadeId: cascadeId)
             } catch {
                 lastError = error
             }

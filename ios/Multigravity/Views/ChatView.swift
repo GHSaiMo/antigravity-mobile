@@ -58,6 +58,7 @@ public struct ChatView: View {
     @State var commitPickerState = CommitSlidePickerState()
     @State var selectedSubagentDetail: SubagentItem? = nil
     @State var btwSheetPresentation: BtwSheetPresentation? = nil
+    @State var pendingForkStepIndex: Int? = nil
     @State var showSharedBranchContext: Bool = false
     @State var selectedGitHubPRItem: IdentifiableURL? = nil
     @State var isSlashPickerDismissed: Bool = false
@@ -1128,6 +1129,32 @@ public struct ChatView: View {
                 Button("好", role: .cancel) {}
             } message: {
                 Text(viewModel.attachmentNotice ?? "")
+            }
+            .confirmationDialog(
+                String(localized: "分叉新会话"),
+                isPresented: Binding(
+                    get: { pendingForkStepIndex != nil },
+                    set: { if !$0 { pendingForkStepIndex = nil } }
+                ),
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "在当前文件夹中分叉")) {
+                    if let stepIdx = pendingForkStepIndex {
+                        pendingForkStepIndex = nil
+                        Task { await viewModel.forkConversation(at: stepIdx, createWorktree: false) }
+                    }
+                }
+                Button(String(localized: "在新 Git Worktree 中分叉")) {
+                    if let stepIdx = pendingForkStepIndex {
+                        pendingForkStepIndex = nil
+                        Task { await viewModel.forkConversation(at: stepIdx, createWorktree: true) }
+                    }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    pendingForkStepIndex = nil
+                }
+            } message: {
+                Text(String(localized: "选择在当前工作目录分叉，或为 Git 仓库创建独立 Worktree 分叉。"))
             }
             .alert("视频超过上传上限", isPresented: isOversizedVideoAlertPresented) {
                 Button("压缩并上传") {
