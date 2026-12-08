@@ -16,7 +16,7 @@ function plain(val) {
   return JSON.parse(JSON.stringify(val));
 }
 
-function loadPushChannels({ translateFn = (s) => s, fetchMock = null } = {}) {
+function loadPushChannels({ translateFn = (s) => s, fetchMock = null, lang = "en" } = {}) {
   const sandbox = {
     console,
     Date,
@@ -37,6 +37,7 @@ function loadPushChannels({ translateFn = (s) => s, fetchMock = null } = {}) {
     setTimeout,
     clearTimeout,
     t: translateFn,
+    I18n: { getLanguage: () => lang },
     fetch: fetchMock || (() => Promise.resolve({ ok: true, json: async () => ({ channels: [] }) })),
     document: {
       getElementById: () => null,
@@ -529,7 +530,7 @@ test("static contract guards: zero innerHTML in push_channels.js, zero magenta h
   assert.ok(indexHtml.includes('id="push-channels-list"'));
   assert.ok(indexHtml.includes('id="btn-add-push-channel"'));
   assert.ok(indexHtml.includes('id="push-channel-dialog"'));
-  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=2"></script>');
+  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=3"></script>');
   const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js?');
   assert.ok(pushScriptIdx > 0 && initScriptIdx > pushScriptIdx, "push_channels.js must load right before init.js");
 
@@ -647,4 +648,46 @@ test("mute_app_push_when_external_active toggle is opt-in, hidden by default for
   assert.match(initSource, /muteAppPushSupported\s*=\s*typeof data\.mute_app_push_when_external_active === "boolean"/);
   assert.match(initSource, /muteAppWrap\.classList\.toggle\("hidden",\s*!muteAppPushSupported\)/);
   assert.match(initSource, /muteAppInput\.checked\s*=\s*currentAlertPrefs\.mute_app_push_when_external_active === true/);
+});
+
+test("provider avatar badges and empty-name fallback localize across zh-CN, zh-Hant, and non-ZH locales", () => {
+  const dict = { "飞书": "Feishu / Lark", "钉钉": "DingTalk", "通用 Webhook": "Generic Webhook", "编辑": "Edit", "测试": "Test", "全部事件": "All events" };
+  const enPC = loadPushChannels({ lang: "en", translateFn: (k) => dict[k] || k });
+  assert.equal(enPC.getProviderBadge("feishu"), "FS");
+  assert.equal(enPC.getProviderBadge("dingtalk"), "DT");
+  assert.equal(enPC.getProviderBadge("bark"), "B");
+  assert.equal(enPC.getProviderBadge("telegram"), "TG");
+  assert.equal(enPC.getProviderBadge("webhook"), "WH");
+
+  const zhHansPC = loadPushChannels({ lang: "zh-CN" });
+  assert.equal(zhHansPC.getProviderBadge("feishu"), "飞");
+  assert.equal(zhHansPC.getProviderBadge("dingtalk"), "钉");
+
+  const zhHantPC = loadPushChannels({ lang: "zh-Hant" });
+  assert.equal(zhHantPC.getProviderBadge("feishu"), "飛");
+  assert.equal(zhHantPC.getProviderBadge("dingtalk"), "釘");
+
+  // Empty channel name falls back to translated provider label, never raw Chinese
+  const mockDoc = createMockDocument();
+  const feishuRow = enPC.buildChannelRowElement(
+    { id: "f1", type: "feishu", name: "", enabled: true, source: "store", url_masked: "https://open.feishu.cn/***" },
+    {},
+    mockDoc
+  );
+  const avatarNode = findNode(feishuRow, (n) => n.className === "push-ch-avatar provider-feishu");
+  const nameNode = findNode(feishuRow, (n) => n.className === "push-ch-name");
+  const toggleNode = findNode(feishuRow, (n) => n.className === "ios-switch-input");
+  assert.equal(avatarNode.textContent, "FS");
+  assert.equal(nameNode.textContent, "Feishu / Lark");
+  assert.equal(toggleNode.getAttribute("aria-label"), "Feishu / Lark");
+
+  const dingRow = enPC.buildChannelRowElement(
+    { id: "d1", type: "dingtalk", name: "", enabled: true, source: "store", url_masked: "https://oapi.dingtalk.com/***" },
+    {},
+    mockDoc
+  );
+  const dingAvatar = findNode(dingRow, (n) => n.className === "push-ch-avatar provider-dingtalk");
+  const dingName = findNode(dingRow, (n) => n.className === "push-ch-name");
+  assert.equal(dingAvatar.textContent, "DT");
+  assert.equal(dingName.textContent, "DingTalk");
 });

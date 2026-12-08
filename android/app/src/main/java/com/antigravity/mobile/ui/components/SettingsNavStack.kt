@@ -34,22 +34,7 @@ internal enum class SettingsSubpage {
             INPUT_INTERACTION -> "输入与交互".loc
             FILES_AND_STORAGE -> "文件与存储".loc
             AGENT_PERMISSIONS -> "Agent 权限模式".loc
-            NOTIFICATION_ALERTS -> when (L10n.currentLang) {
-                L10n.AppLang.EN -> "Alert Types"
-                L10n.AppLang.JA -> "通知項目"
-                L10n.AppLang.TR -> "Bildirim Türleri"
-                L10n.AppLang.VI -> "Loại cảnh báo"
-                L10n.AppLang.KO -> "알림 유형"
-                L10n.AppLang.PT_BR -> "Tipos de Alerta"
-                L10n.AppLang.RU -> "Типы уведомлений"
-                L10n.AppLang.ES -> "Tipos de alerta"
-                L10n.AppLang.DE -> "Hinweistypen"
-                L10n.AppLang.FR -> "Types d'alertes"
-                L10n.AppLang.ID -> "Jenis Notifikasi"
-                L10n.AppLang.TH -> "ประเภทการแจ้งเตือน"
-                L10n.AppLang.ZH_HANT -> "提醒內容"
-                L10n.AppLang.ZH -> "提醒内容"
-            }
+            NOTIFICATION_ALERTS -> "提醒内容".loc
             DESKTOP_APPROVAL_STRATEGY -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "Approvals While Active"
                 L10n.AppLang.JA -> "在席時の承認通知"

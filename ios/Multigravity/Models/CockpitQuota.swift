@@ -418,13 +418,13 @@ public struct CockpitQuotaBucket: Codable, Sendable {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return trimmed }
         let lower = trimmed.lowercased()
-        if trimmed == "已就绪" || trimmed == "就绪" || lower == "ready" {
+        if trimmed == "已就绪" || trimmed == "就绪" || trimmed == "已就緒" || trimmed == "就緒" || lower == "ready" {
             return String(localized: "已就绪")
         }
         if trimmed == "未知" || lower == "unknown" {
             return String(localized: "未知")
         }
-        if trimmed == "配额充足" {
+        if trimmed == "配额充足" || trimmed == "配額充足" {
             return String(localized: "配额充足")
         }
         let lang = AppUILanguage.current

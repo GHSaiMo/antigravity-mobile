@@ -1,6 +1,7 @@
 
 package com.antigravity.mobile.ui.util
 
+import com.antigravity.mobile.ui.components.localizedBadgeText
 import java.util.Locale
 import org.junit.Test
 import org.junit.Assert.*
@@ -1734,6 +1735,69 @@ class L10nTest {
             }
             for ((k, v) in L10n.dictTrForTest()) {
                 assertFalse("TR medical calque in [$k]: $v", trCalqueRe.containsMatchIn(v))
+            }
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
+
+    @Test
+    fun testShareCardPresetsPushBadgesAlertTitleAndHomeViewParityAcross14Locales() {
+        val prevLocale = Locale.getDefault()
+        val cjkRegex = Regex("""[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]""")
+        val allPrefs = listOf("zh", "zh-Hant", "en", "ja", "ko", "de", "es", "fr", "id", "pt-BR", "ru", "th", "tr", "vi")
+        val nonZhPrefs = listOf("en", "ja", "ko", "de", "es", "fr", "id", "pt-BR", "ru", "th", "tr", "vi")
+        try {
+            // 1. ShareCardTheme / ThemePreset name & description must localize without Chinese leaks
+            for (pref in nonZhPrefs) {
+                L10n.setLanguagePreference(pref)
+                for (preset in com.antigravity.mobile.ui.theme.ThemePresetCatalog.curatedSkins) {
+                    val localizedName = com.antigravity.mobile.ui.components.ShareCardTheme(preset).label
+                    val localizedDesc = preset.description.loc
+                    assertTrue("Blank preset name for $pref/${preset.id}", localizedName.isNotBlank())
+                    assertTrue("Blank preset desc for $pref/${preset.id}", localizedDesc.isNotBlank())
+                    if (pref != "ja") {
+                        assertFalse("CJK leak in preset name ($pref/${preset.id}): $localizedName", cjkRegex.containsMatchIn(localizedName))
+                        assertFalse("CJK leak in preset desc ($pref/${preset.id}): $localizedDesc", cjkRegex.containsMatchIn(localizedDesc))
+                    }
+                }
+            }
+
+            // 2. ExternalPushChannelType localizedBadgeText must never leak Chinese into non-ZH or Simplified into zh-Hant
+            assertEquals("飞", com.antigravity.mobile.data.model.ExternalPushChannelType.FEISHU.localizedBadgeText(L10n.AppLang.ZH))
+            assertEquals("钉", com.antigravity.mobile.data.model.ExternalPushChannelType.DINGTALK.localizedBadgeText(L10n.AppLang.ZH))
+            assertEquals("飛", com.antigravity.mobile.data.model.ExternalPushChannelType.FEISHU.localizedBadgeText(L10n.AppLang.ZH_HANT))
+            assertEquals("釘", com.antigravity.mobile.data.model.ExternalPushChannelType.DINGTALK.localizedBadgeText(L10n.AppLang.ZH_HANT))
+            for (lang in L10n.AppLang.entries) {
+                if (lang == L10n.AppLang.ZH || lang == L10n.AppLang.ZH_HANT) continue
+                val feishuBadge = com.antigravity.mobile.data.model.ExternalPushChannelType.FEISHU.localizedBadgeText(lang)
+                val dingtalkBadge = com.antigravity.mobile.data.model.ExternalPushChannelType.DINGTALK.localizedBadgeText(lang)
+                assertEquals("FS", feishuBadge)
+                assertEquals("DT", dingtalkBadge)
+            }
+
+            // 3. SettingsSubpage.NOTIFICATION_ALERTS.title must stay 100% unified with "提醒内容".loc across all 14 locales
+            // 4. Home View & Quota quick-toggle menu strings (c89d84ad) must translate cleanly across all 14 locales
+            val homeViewKeys = listOf("首页界面", "标题与配额", "列表展示", "列表分组", "状态筛选", "分支标签")
+            for (pref in allPrefs) {
+                L10n.setLanguagePreference(pref)
+                assertEquals(
+                    "NOTIFICATION_ALERTS title must match 提醒内容.loc for $pref",
+                    "提醒内容".loc,
+                    com.antigravity.mobile.ui.components.SettingsSubpage.NOTIFICATION_ALERTS.title
+                )
+                assertEquals(
+                    "HOME_LIST subpage title must match 首页界面.loc for $pref",
+                    "首页界面".loc,
+                    com.antigravity.mobile.ui.components.SettingsSubpage.HOME_LIST.title
+                )
+                if (pref != "zh" && pref != "zh-Hant" && pref != "ja") {
+                    for (k in homeViewKeys) {
+                        val v = k.loc
+                        assertFalse("CJK leak for $pref/$k -> $v", cjkRegex.containsMatchIn(v))
+                    }
+                }
             }
         } finally {
             Locale.setDefault(prevLocale)

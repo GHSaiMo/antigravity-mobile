@@ -79,6 +79,20 @@ internal fun ExternalPushChannelType.avatarColor(colors: AppColors): Color = whe
     ExternalPushChannelType.WEBHOOK -> Color(0xFF475569)
 }
 
+internal fun ExternalPushChannelType.localizedBadgeText(lang: L10n.AppLang = L10n.currentLang): String = when (this) {
+    ExternalPushChannelType.FEISHU -> when (lang) {
+        L10n.AppLang.ZH -> "飞"
+        L10n.AppLang.ZH_HANT -> "飛"
+        else -> "FS"
+    }
+    ExternalPushChannelType.DINGTALK -> when (lang) {
+        L10n.AppLang.ZH -> "钉"
+        L10n.AppLang.ZH_HANT -> "釘"
+        else -> "DT"
+    }
+    else -> badgeText
+}
+
 internal fun ExternalPushChannelType.localizedLabel(): String =
     if (isBrandLiteral) labelKey else labelKey.loc
 
@@ -406,10 +420,11 @@ private fun ExternalPushChannelRow(
                 .background(provider.avatarColor(colors)),
             contentAlignment = Alignment.Center
         ) {
+            val localizedBadge = provider.localizedBadgeText()
             Text(
-                text = provider.badgeText,
+                text = localizedBadge,
                 color = Color.White,
-                fontSize = if (provider.badgeText.length > 1) 12.5.sp else 15.sp,
+                fontSize = if (localizedBadge.length > 1) 12.5.sp else 15.sp,
                 fontWeight = FontWeight.Bold,
                 maxLines = 1
             )

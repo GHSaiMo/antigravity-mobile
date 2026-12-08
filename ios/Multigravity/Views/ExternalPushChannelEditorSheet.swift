@@ -103,6 +103,14 @@ public struct ExternalPushChannelEditorSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .interactiveDismissDisabled(isBusy)
             .toolbar {
+                ToolbarItem(placement: .principal) {
+                    Text(navigationTitleText)
+                        .font(.headline)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.78)
+                        .allowsTightening(true)
+                }
+
                 ToolbarItem(placement: .cancellationAction) {
                     Button(draft.isEnvReadOnly ? String(localized: "关闭") : String(localized: "取消")) {
                         dismiss()

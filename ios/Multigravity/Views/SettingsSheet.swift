@@ -2667,21 +2667,35 @@ private struct ChatInterfaceSettingsView: View {
                     isOn: $settings.modelPickerQuotaEnabled
                 )
 
-                HStack(spacing: 8) {
-                    Text("余量窗口")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer(minLength: 8)
-                    Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
-                        Text("5h").tag(false)
-                        Text("每周").tag(true)
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) {
+                        Text("余量窗口")
+                            .lineLimit(1)
+                            .fixedSize(horizontal: true, vertical: false)
+                        Spacer(minLength: 8)
+                        Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
+                            Text("5h").tag(false)
+                            Text("每周").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .fixedSize(horizontal: true, vertical: false)
+                        .frame(minWidth: 140)
                     }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 140)
-                    .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("余量窗口")
+                            .lineLimit(1)
+                        Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
+                            Text("5h").tag(false)
+                            Text("每周").tag(true)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
                     }
+                }
+                .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
                 .disabled(!settings.modelPickerQuotaEnabled)
                 .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)

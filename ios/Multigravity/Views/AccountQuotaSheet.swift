@@ -1698,16 +1698,20 @@ extension AccountQuotaSheet {
                 let totalSrc = max(Int64(1), s.desktopTokens + s.cliTokens)
                 let desktopPct = Int((Double(s.desktopTokens) * 100.0) / Double(totalSrc))
                 let cliPct = s.cliTokens > 0 ? (100 - desktopPct) : 0
-                HStack {
+                HStack(spacing: 8) {
                     Text("桌面客户端 \(desktopPct)% · CLI \(cliPct)%")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .contentTransition(.numericText())
                         .animation(.easeOut(duration: 0.45), value: "\(desktopPct)-\(cliPct)")
-                    Spacer()
+                    Spacer(minLength: 6)
                     Text(selectedChartType.statusBarLabel)
                         .font(.system(size: 11))
                         .foregroundColor(.secondary.opacity(0.75))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
                         .contentTransition(.numericText())
                         .animation(.easeInOut(duration: 0.18), value: selectedChartType)
                 }

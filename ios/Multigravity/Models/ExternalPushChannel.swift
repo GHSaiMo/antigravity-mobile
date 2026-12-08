@@ -8,15 +8,45 @@ public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifia
 
     public var id: String { rawValue }
 
-    /// 列表圆角头像短字（对齐 Web 与设计稿）。
+    /// 列表圆角头像短字（简中「飞/钉」、繁中「飛/釘」、其余 12 语种「FS/DT」，避免在非中文界面泄漏汉字）。
     public var avatarText: String {
         switch self {
         case .bark: return "B"
-        case .feishu: return "飞"
-        case .dingtalk: return "钉"
+        case .feishu:
+            switch Self.currentAvatarScript {
+            case .zhHans: return "飞"
+            case .zhHant: return "飛"
+            case .latin: return "FS"
+            }
+        case .dingtalk:
+            switch Self.currentAvatarScript {
+            case .zhHans: return "钉"
+            case .zhHant: return "釘"
+            case .latin: return "DT"
+            }
         case .telegram: return "TG"
         case .webhook: return "WH"
         }
+    }
+
+    private enum AvatarScript { case zhHans, zhHant, latin }
+
+    private static var currentAvatarScript: AvatarScript {
+        let primary = (Bundle.main.preferredLocalizations.first ?? Locale.preferredLanguages.first ?? "en")
+            .replacingOccurrences(of: "_", with: "-")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .lowercased()
+        if primary.hasPrefix("zh-hant")
+            || primary.contains("-hant")
+            || primary.hasPrefix("zh-tw")
+            || primary.hasPrefix("zh-hk")
+            || primary.hasPrefix("zh-mo") {
+            return .zhHant
+        }
+        if primary == "zh" || primary.hasPrefix("zh-") {
+            return .zhHans
+        }
+        return .latin
     }
 
     public var displayName: String {

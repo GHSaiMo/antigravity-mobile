@@ -152,7 +152,7 @@ data class ShareCardContext(
 data class ShareCardTheme(val preset: ThemePreset) {
     val isDark: Boolean get() = preset.isDark
     val accent: Color get() = preset.accent
-    val label: String get() = preset.name
+    val label: String get() = preset.name.loc
 
     val background: Brush
         get() = when (preset.appColors.themeId) {
@@ -386,7 +386,7 @@ internal fun ShareSkinPickerPill(
             Box(Modifier.size(9.dp).clip(CircleShape).background(preset.accent).border(0.5.dp, Color.Gray.copy(alpha = 0.4f), CircleShape))
         }
         Text(
-            text = preset.name,
+            text = preset.name.loc,
             fontSize = 14.sp,
             fontWeight = FontWeight.SemiBold,
             maxLines = 1,
@@ -491,8 +491,8 @@ private fun SkinGroupSection(
                         Box(Modifier.size(9.dp).clip(CircleShape).background(preset.fg))
                     }
                     Column(modifier = Modifier.weight(1f)) {
-                        Text(preset.name, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
-                        Text(preset.description, color = colors.textSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(preset.name.loc, color = colors.textPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.Medium)
+                        Text(preset.description.loc, color = colors.textSecondary, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                     if (isSelected) {
                         Icon(Icons.Default.Check, contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(18.dp))

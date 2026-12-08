@@ -1367,12 +1367,15 @@ fun HostUpdatesSubpageContent(
                             Text(
                                 text = "更新通道".loc,
                                 fontSize = 14.sp,
-                                color = colors.textSecondary
+                                color = colors.textSecondary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                             )
                             Row(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(9.dp))
-                                    .background(colors.border.copy(alpha = 0.35f))
+                                    .background(colors.surfaceVariant)
                                     .padding(2.dp),
                                 horizontalArrangement = Arrangement.spacedBy(2.dp)
                             ) {
@@ -1388,13 +1391,15 @@ fun HostUpdatesSubpageContent(
                                                 gatewayErrorMsg = null
                                                 loadAll(forceGatewayRefresh = true)
                                             }
-                                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                                            .padding(horizontal = 11.dp, vertical = 5.dp)
                                     ) {
                                         Text(
                                             text = chLabel,
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
-                                            color = if (selected) Color.White else colors.textSecondary
+                                            color = if (selected) Color.White else colors.textSecondary,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }

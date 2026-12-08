@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
@@ -47,6 +48,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.intl.LocaleList
+import androidx.compose.ui.text.style.Hyphens
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -58,6 +61,7 @@ import com.antigravity.mobile.data.model.ExternalPushClickMode
 import com.antigravity.mobile.data.model.ExternalPushValidator
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.AppColors
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 
@@ -286,19 +290,20 @@ internal fun ProviderTypeSegmentedBar(
     ) {
         ExternalPushChannelType.entries.forEach { provider ->
             val active = provider == selected
+            val labelText = provider.localizedSegmentLabel()
             Box(
                 modifier = Modifier
-                    .weight(1f)
+                    .weight(labelText.length.coerceIn(4, 9).toFloat())
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (active) colors.surface else Color.Transparent)
                     .clickable(enabled = enabled) { onSelect(provider) }
-                    .padding(horizontal = 3.dp, vertical = 7.dp),
+                    .padding(horizontal = 2.dp, vertical = 7.dp),
                 contentAlignment = Alignment.Center
             ) {
                 Text(
-                    text = provider.localizedSegmentLabel(),
+                    text = labelText,
                     color = if (active) colors.textPrimary else colors.textSecondary,
-                    fontSize = 12.sp,
+                    fontSize = 11.5.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
@@ -362,8 +367,15 @@ internal fun EditorTextFieldRow(
                 text = label,
                 color = colors.textPrimary,
                 fontSize = 14.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1
+                style = TextStyle(
+                    hyphens = Hyphens.Auto,
+                    localeList = LocaleList(L10n.numberLocale().toLanguageTag())
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 152.dp)
             )
             Box(
                 modifier = Modifier.weight(1f),
@@ -432,8 +444,15 @@ internal fun EditorSecretFieldRow(
                 text = label,
                 color = colors.textPrimary,
                 fontSize = 14.sp,
+                lineHeight = 18.sp,
                 fontWeight = FontWeight.Medium,
-                maxLines = 1
+                style = TextStyle(
+                    hyphens = Hyphens.Auto,
+                    localeList = LocaleList(L10n.numberLocale().toLanguageTag())
+                ),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.widthIn(max = 152.dp)
             )
             Box(
                 modifier = Modifier.weight(1f),

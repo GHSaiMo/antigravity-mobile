@@ -1293,24 +1293,43 @@ public struct DesktopUpdateSheet: View {
                     )
                     Divider()
                         .padding(.leading, 18)
-                    HStack(spacing: 12) {
-                        Text("更新通道")
-                            .font(.system(size: 15))
-                            .foregroundColor(.secondary)
-                        Spacer(minLength: 12)
-                        Picker("更新通道", selection: $selectedGatewayChannel) {
-                            Text("正式版").tag("stable")
-                            Text("Beta").tag("beta")
+                    ViewThatFits(in: .horizontal) {
+                        HStack(spacing: 12) {
+                            Text("更新通道")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .fixedSize(horizontal: true, vertical: false)
+                            Spacer(minLength: 10)
+                            Picker("更新通道", selection: $selectedGatewayChannel) {
+                                Text("正式版").tag("stable")
+                                Text("Beta").tag("beta")
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
+                            .fixedSize(horizontal: true, vertical: false)
+                            .frame(minWidth: 152)
                         }
-                        .pickerStyle(.segmented)
-                        .frame(width: 152)
-                        .disabled(isLoading || isGatewayBusy)
-                        .onChange(of: selectedGatewayChannel) { _, _ in
-                            guard !isGatewayBusy else { return }
-                            gatewayMessageText = nil
-                            gatewayErrorText = nil
-                            Task { await runLoadAllUpdates(forceGatewayRefresh: true) }
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("更新通道")
+                                .font(.system(size: 15))
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                            Picker("更新通道", selection: $selectedGatewayChannel) {
+                                Text("正式版").tag("stable")
+                                Text("Beta").tag("beta")
+                            }
+                            .pickerStyle(.segmented)
+                            .labelsHidden()
                         }
+                    }
+                    .disabled(isLoading || isGatewayBusy)
+                    .onChange(of: selectedGatewayChannel) { _, _ in
+                        guard !isGatewayBusy else { return }
+                        gatewayMessageText = nil
+                        gatewayErrorText = nil
+                        Task { await runLoadAllUpdates(forceGatewayRefresh: true) }
                     }
                     .padding(.horizontal, 18)
                     .padding(.vertical, 11)

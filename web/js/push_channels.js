@@ -52,6 +52,33 @@
       return Object.prototype.hasOwnProperty.call(PROVIDERS, key) ? key : "bark";
     }
 
+    function activeUiLang(langOverride) {
+      if (typeof langOverride === "string" && langOverride.trim()) return langOverride.trim();
+      try {
+        if (root && root.I18n && typeof root.I18n.getLanguage === "function") {
+          return String(root.I18n.getLanguage() || "");
+        }
+        if (typeof document !== "undefined" && document.documentElement) {
+          return String(document.documentElement.getAttribute("data-lang") || document.documentElement.lang || "");
+        }
+      } catch (_) {}
+      return "";
+    }
+
+    function getProviderBadge(type, langOverride) {
+      const key = normalizeChannelType(type);
+      const provider = PROVIDERS[key] || PROVIDERS.bark;
+      if (key !== "feishu" && key !== "dingtalk") return provider.badge;
+      const lang = activeUiLang(langOverride).toLowerCase().replace(/_/g, "-");
+      if (lang === "zh-hant" || lang.startsWith("zh-hant-") || lang === "zh-tw" || lang === "zh-hk" || lang === "zh-mo") {
+        return key === "feishu" ? "飛" : "釘";
+      }
+      if (lang === "zh-cn" || lang === "zh" || lang === "zh-hans" || lang.startsWith("zh-hans-")) {
+        return key === "feishu" ? "飞" : "钉";
+      }
+      return key === "feishu" ? "FS" : "DT";
+    }
+
     function normalizeChannelLang(lang) {
       const raw = String(lang || "").trim().replace(/_/g, "-");
       if (!raw) return "";
@@ -259,10 +286,14 @@
       row.className = "push-ch-row";
       row.setAttribute("data-channel-id", String(channel.id || ""));
 
+      const displayName = String(
+        channel.name || (provider.skipI18n ? provider.labelKey : tFn(provider.labelKey))
+      );
+
       const mainBtn = doc.createElement("button");
       mainBtn.type = "button";
       mainBtn.className = "push-ch-row-main";
-      mainBtn.setAttribute("aria-label", `${tFn("编辑")} ${String(channel.name || "")}`.trim());
+      mainBtn.setAttribute("aria-label", `${tFn("编辑")} ${displayName}`.trim());
       if (handlers && typeof handlers.onEdit === "function") {
         mainBtn.addEventListener("click", () => handlers.onEdit(channel));
       }
@@ -271,7 +302,7 @@
       avatar.className = `push-ch-avatar provider-${provider.type}`;
       avatar.setAttribute("data-i18n-skip", "1");
       avatar.setAttribute("aria-hidden", "true");
-      avatar.textContent = provider.badge;
+      avatar.textContent = getProviderBadge(provider.type);
 
       const info = doc.createElement("div");
       info.className = "push-ch-info";
@@ -281,7 +312,7 @@
       const nameEl = doc.createElement("span");
       nameEl.className = "push-ch-name";
       nameEl.setAttribute("data-i18n-skip", "1");
-      nameEl.textContent = String(channel.name || provider.labelKey);
+      nameEl.textContent = displayName;
       titleRow.appendChild(nameEl);
 
       const badges = getChannelBadges(channel);
@@ -327,7 +358,7 @@
       toggle.type = "checkbox";
       toggle.className = "ios-switch-input";
       toggle.checked = channel.enabled !== false;
-      toggle.setAttribute("aria-label", String(channel.name || provider.labelKey));
+      toggle.setAttribute("aria-label", displayName);
       if (isEnv) {
         toggle.disabled = true;
         toggle.title = tFn("环境变量渠道不可在界面删除，可点击测试验证连通性");
@@ -947,6 +978,7 @@
       EVENT_LABEL_KEYS,
       CLICK_MODES,
       normalizeChannelType,
+      getProviderBadge,
       normalizeChannelLang,
       normalizeClickMode,
       normalizeSelectedEvents,

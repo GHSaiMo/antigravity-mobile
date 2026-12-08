@@ -1240,6 +1240,21 @@ private fun SettingsPageHeader(
                         softWrap = false
                     )
                 }
+                Box(
+                    modifier = Modifier
+                        .layoutId("back_compact")
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable(onClick = onBack)
+                        .padding(horizontal = 4.dp, vertical = 4.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = backLabel,
+                        tint = colors.accentBlue,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
             Text(
                 text = title,
@@ -1263,13 +1278,25 @@ private fun SettingsPageHeader(
     ) { measurables, constraints ->
         val loose = constraints.copy(minWidth = 0, minHeight = 0)
         val gapPx = 8.dp.roundToPx()
-        val backPlaceable = measurables.firstOrNull { it.layoutId == "back" }?.measure(loose)
         val trailingPlaceable = measurables.firstOrNull { it.layoutId == "trailing" }?.measure(loose)
-        val startLimit = if (backPlaceable != null) backPlaceable.width + gapPx else 0
         val endReserve = if (trailingPlaceable != null) trailingPlaceable.width + gapPx else 0
+        val titleMeasurable = measurables.first { it.layoutId == "title" }
+        val titleNaturalW = titleMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+        val backFullMeasurable = measurables.firstOrNull { it.layoutId == "back" }
+        val backCompactMeasurable = measurables.firstOrNull { it.layoutId == "back_compact" }
+        val backPlaceable = if (backFullMeasurable != null) {
+            val fullW = backFullMeasurable.maxIntrinsicWidth(constraints.maxHeight)
+            if (fullW + gapPx + titleNaturalW + endReserve <= constraints.maxWidth) {
+                backFullMeasurable.measure(loose)
+            } else {
+                (backCompactMeasurable ?: backFullMeasurable).measure(loose)
+            }
+        } else {
+            null
+        }
+        val startLimit = if (backPlaceable != null) backPlaceable.width + gapPx else 0
         val availTitleW = (constraints.maxWidth - startLimit - endReserve).coerceAtLeast(0)
-        val titlePlaceable = measurables.first { it.layoutId == "title" }
-            .measure(loose.copy(maxWidth = availTitleW))
+        val titlePlaceable = titleMeasurable.measure(loose.copy(maxWidth = availTitleW))
         val layoutHeight = maxOf(
             constraints.minHeight,
             backPlaceable?.height ?: 0,
@@ -2415,22 +2442,7 @@ private fun MainSettingsContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = when (L10n.currentLang) {
-                            L10n.AppLang.EN -> "Alert Types"
-                            L10n.AppLang.JA -> "通知項目"
-                            L10n.AppLang.TR -> "Bildirim Türleri"
-                            L10n.AppLang.VI -> "Loại cảnh báo"
-                            L10n.AppLang.KO -> "알림 유형"
-                            L10n.AppLang.PT_BR -> "Tipos de Alerta"
-                            L10n.AppLang.RU -> "Типы уведомлений"
-                            L10n.AppLang.ES -> "Tipos de alerta"
-                            L10n.AppLang.DE -> "Hinweistypen"
-                            L10n.AppLang.FR -> "Types d'alerte"
-                            L10n.AppLang.ID -> "Jenis Peringatan"
-                            L10n.AppLang.TH -> "ประเภทการแจ้งเตือน"
-                            L10n.AppLang.ZH_HANT -> "提醒內容"
-                            L10n.AppLang.ZH -> "提醒内容"
-                        },
+                        text = "提醒内容".loc,
                         color = colors.textPrimary,
                         fontSize = 15.sp,
                         modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
@@ -5821,14 +5833,16 @@ private fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
                                         haptic.light()
                                         prefs.modelPickerQuotaWeekly = isWeekly
                                     }
-                                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                                    .padding(horizontal = 11.dp, vertical = 5.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = label,
                                     color = if (selected) colors.textPrimary else colors.textSecondary,
                                     fontSize = 12.5.sp,
-                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    softWrap = false
                                 )
                             }
                         }
