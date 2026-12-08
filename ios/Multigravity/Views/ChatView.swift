@@ -984,6 +984,9 @@ public struct ChatView: View {
                     .presentationBackground(.clear)
                     .ignoresSafeArea()
             }
+            .fullScreenCover(item: $previewVideoItem) { videoItem in
+                DraftVideoPreviewSheet(item: videoItem)
+            }
             .sheet(item: $bubbleShareCardPresentation, onDismiss: {
                 AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
             }) { presentation in

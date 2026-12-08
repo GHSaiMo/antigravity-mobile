@@ -103,9 +103,6 @@ extension ChatView {
             )
             .presentationBackground(.clear)
         }
-        .fullScreenCover(item: $previewVideoItem) { videoItem in
-            DraftVideoPreviewSheet(item: videoItem)
-        }
     }
 
     private func handleSendSuggestedReply(_ chosen: String) {
