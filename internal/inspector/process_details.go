@@ -543,6 +543,19 @@ func setCachedCmdline(pid int, cmdline string, ttl time.Duration) {
 	procCmdlineCacheMu.Unlock()
 }
 
+// selfProcessCmdline returns the current process's command line directly from os.Args /
+// os.Executable without spawning an external ps or PowerShell subprocess.
+func selfProcessCmdline() string {
+	cmd := strings.TrimSpace(strings.Join(os.Args, " "))
+	if cmd != "" {
+		return cmd
+	}
+	if exe, err := os.Executable(); err == nil {
+		return strings.TrimSpace(exe)
+	}
+	return ""
+}
+
 // LookupProcessDetails returns the executable path, version, and command line of the process with
 // the given PID. It never fails: whatever cannot be determined is left empty, and callers treat
 // that as "unknown".
