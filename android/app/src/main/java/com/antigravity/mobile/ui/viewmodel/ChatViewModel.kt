@@ -1055,12 +1055,29 @@ class ChatViewModel(
     }
 
     override fun onCleared() {
-        super.onCleared()
-        liveActivityManager?.cancelActivity()
+        // Do NOT call liveActivityManager?.cancelActivity() here: ongoing background tasks must keep
+        // their notifications/foreground service alive after the Activity finishes.
+        val cid = _uiState.value.cascadeId
+        if (cid.isNotBlank() && activeOpenCascadeId == cid) {
+            activeOpenCascadeId = null
+        }
+        onConversationUpdated = null
         runningFallbackPollJob?.cancel()
+        runningFallbackPollJob = null
         wsJob?.cancel()
+        wsJob = null
         fetchJob?.cancel()
-        wsClient.disconnect()
+        fetchJob = null
+        justSyncedDismissJob?.cancel()
+        justSyncedDismissJob = null
+        deferredCachedPillJob?.cancel()
+        deferredCachedPillJob = null
+        deliveryClearJobs.values.forEach { it.cancel() }
+        deliveryClearJobs.clear()
+        queueDeliveryClearJobs.values.forEach { it.cancel() }
+        queueDeliveryClearJobs.clear()
+        wsClient.disconnect(intentional = true)
+        super.onCleared()
     }
 
     companion object {

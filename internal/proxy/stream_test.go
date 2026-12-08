@@ -19,6 +19,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 	"github.com/gorilla/websocket"
 )
 
@@ -404,7 +405,7 @@ func TestRawTrajectorySignature_DetectsEarlierStepMutationAndProceedDismissed(t 
 }
 
 func TestCascadeStream_PaginatedInitAndCascadeStepsEndpoint(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cid-stream-paginated-150"
 	defer ClearTrajectoryCache(cid)
 
@@ -526,7 +527,7 @@ func TestCascadeStream_PaginatedInitAndCascadeStepsEndpoint(t *testing.T) {
 }
 
 func TestCascadeStream_PagedWindowReanchorsOnRevert(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cid-stream-paged-revert"
 	defer ClearTrajectoryCache(cid)
 
@@ -586,7 +587,7 @@ func TestCascadeStream_PagedWindowReanchorsOnRevert(t *testing.T) {
 }
 
 func TestCascadeStream_ProgressFramesGatedByQueryParam(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cid-stream-progress-check"
 	defer ClearTrajectoryCache(cid)
 
@@ -654,7 +655,10 @@ func TestCascadeStream_ProgressFramesGatedByQueryParam(t *testing.T) {
 }
 
 func TestCascadeStream_FirstFetchTransientErrorEmitsRetryAndRecovers(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
+	origBackoff := streamFirstFetchErrBackoff
+	streamFirstFetchErrBackoff = 20 * time.Millisecond
+	t.Cleanup(func() { streamFirstFetchErrBackoff = origBackoff })
 	const cid = "cid-stream-retry-recover"
 	defer ClearTrajectoryCache(cid)
 
@@ -711,7 +715,7 @@ func TestCascadeStream_FirstFetchTransientErrorEmitsRetryAndRecovers(t *testing.
 }
 
 func TestCascadeStream_LegacyClientWithoutRetryFlagPreservesCompat(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cid-stream-legacy-compat"
 	defer ClearTrajectoryCache(cid)
 
@@ -878,4 +882,3 @@ func TestBtw_IdempotencyDedupAndMediaAttachmentIDs(t *testing.T) {
 		t.Fatalf("expected duplicate /btw/reply not to hit upstream twice, sends=%d", sendCalls.Load())
 	}
 }
-

@@ -64,7 +64,7 @@ External callers discover supported contract features from `mgy version --json` 
 | `envelope.v1` | Implemented | Global `--json`, `--data-dir`, single-line stdout envelope & error codes |
 | `version.v1` | Implemented | `mgy version --json` |
 | `status.v1` | Implemented | `mgy status --json` (including `--no-service`, `--port`) |
-| `stop.v1` | Planned (PR #2) | Single-instance lock, runtime metadata auto-discovery, `mgy stop --json`, `mgy service uninstall --json` |
+| `stop.v1` | Implemented | Single-instance lock, runtime metadata auto-discovery, `mgy stop --json`, `mgy service uninstall --json` |
 | `pair.v1` | Planned (PR #3) | `mgy pair --json` (quiet gateway QR) & `mgy pair --wait-session <id> --json` |
 | `devices.v1` | Planned (PR #3) | `mgy list --json`, `mgy clear <id\|--all --yes> --json` |
 | `update.v1` | Planned (PR #3) | `mgy update --check --json`, `mgy update --json` |
@@ -88,7 +88,7 @@ Returns build version, platform, resolved binary path, offline install source, a
     "arch": "amd64",
     "binary_path": "C:\\Users\\alice\\.local\\bin\\mgy.exe",
     "install_source": "standalone",
-    "capabilities": ["envelope.v1", "version.v1", "status.v1"]
+    "capabilities": ["envelope.v1", "version.v1", "status.v1", "stop.v1"]
   }
 }
 ```
@@ -159,9 +159,60 @@ Aggregates local gateway health, upstream Antigravity connection state, configur
 #### Field & Security Guarantees
 - **`--no-service` & polling interval**: Sets `data.service` to `null` and skips OS service queries (recommended for high-frequency desktop polling on Windows where `schtasks` / PowerShell checks take ~0.5–2s). Because `/api/v1/auth/endpoints` is rate-limited at `60 req/min` per loopback IP (emitting `"endpoints_rate_limited"` in `warnings` on HTTP 429), desktop pollers should keep intervals `>= 2s`.
 - **Offline semantics**: When the local gateway is unreachable (or the probed port belongs to a non-Multigravity process, in which case `warnings` includes `"port_not_multigravity"` and no credentials are sent), `ok` is `true` (exit code `0`), `state` is `"offline"`, `upstream.state` is `"unknown"`, `endpoints` is `[]`, and `paired_device_count` is `null`.
-- **Loopback discovery & identity check**: Probes `127.0.0.1:<port>` (with `[::1]:<port>` fallback when probing default loopback) via credential-free `/api/v1/version` (`app_name == "Multigravity"`) and `/healthz` before sending `admin_token`. PR #2 will further bind discovery to single-instance runtime metadata.
+- **Loopback discovery & identity check**: When `--port` is omitted, `status` and `stop` first read validated loopback runtime metadata from `<data_dir>/runtime.json` (auto-discovering custom `-port` or `-host ::1` launches), falling back to the configured default loopback host/port (`127.0.0.1` + `[::1]`) if stale. Before sending `admin_token`, both verify `/api/v1/version` (`app_name == "Multigravity"`) and `/healthz` (`status == "ok"`).
 - **`service.backend` enum**: Normalized to `"windows-task-scheduler"` | `"windows-hkcu-run"` | `"macos-launchd"` | `"linux-systemd"` | `"unsupported"` | `"unknown"`.
 - **`service.state` enum**: Normalized to `"not_installed"` | `"running"` | `"stopped"` | `"unknown"` | `"unsupported"`.
 - **`lan` policy**: `lan.source` is `"config"`, indicating the value resolved from `.env` / environment for `--data-dir` (one-off `-trust-lan` CLI overrides on an already-running process are not inferred without live policy reporting).
 - **Nullable vs. zero**: `paired_device_count` is `0` only when verified online with zero devices; it is `null` whenever the gateway is offline or authentication fails (`401`).
 - **Strict redaction**: `status --json` never outputs `admin_token`, paired device tokens, E2EE private keys, tunnel tokens, or upstream CSRF tokens.
+
+### `mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]`
+
+Gracefully stops the running local Multigravity gateway via the 4-layer authenticated loopback control endpoint (`POST /api/v1/admin/shutdown`: loopback source + non-proxied + non-relay/non-E2EE + constant-time `admin_token`). When an installed OS background service manages the targeted data directory and `--no-service` is not passed, `mgy stop` stops that matching OS service first to prevent keep-alive managers (`launchd` / `systemd` / Windows Task Scheduler) from immediately respawning the gateway.
+
+```json
+{
+  "schema_version": 1,
+  "command": "stop",
+  "ok": true,
+  "data": {
+    "stopped": true,
+    "was_running": true,
+    "already_stopped": false,
+    "pid": 12345,
+    "listen": {
+      "host": "127.0.0.1",
+      "port": 58900,
+      "probe_url": "http://127.0.0.1:58900"
+    },
+    "service_stopped": false,
+    "service_backend": "windows-task-scheduler",
+    "warnings": []
+  }
+}
+```
+
+- **Idempotent offline semantics**: When no gateway or running OS service is active, returns `ok: true` (exit code `0`) with `stopped: false`, `was_running: false`, and `already_stopped: true`.
+- **Error codes**: Returns `conflict` when a non-Multigravity process occupies the target port (never sending `admin_token`) or when an older gateway does not expose the local shutdown endpoint; `unauthorized` when `admin_token` is missing/rejected; `elevation_required` when stopping an elevated Windows scheduled task requires Administrator privileges; `timeout` if the gateway remains reachable past `--timeout` (default `10`, range `1..120`).
+- **Single-instance file lock**: Each gateway instance acquires a non-inheritable exclusive OS file lock on `<data_dir>/gateway.lock` (Unix `O_CLOEXEC` + `flock`, Windows `HANDLE_FLAG_INHERIT=0` + `LockFileEx`) before binding listeners or touching credentials, and releases it before remote self-restart (`performSelfRestart`).
+
+### `mgy service uninstall [--data-dir <dir>] [--json]`
+
+Stops and removes the registered native OS background service (aliases: `remove`, `disable`).
+
+```json
+{
+  "schema_version": 1,
+  "command": "service uninstall",
+  "ok": true,
+  "data": {
+    "backend": "windows-task-scheduler",
+    "name": "MultigravityGateway",
+    "removed": true,
+    "was_installed": true
+  }
+}
+```
+
+- **Idempotent removal**: If the service is not installed, returns `ok: true` with `removed: false` and `was_installed: false`.
+- **Privilege error**: When removing an elevated Windows scheduled task without Administrator privileges, returns `ok: false` (exit code `1`) with `error.code: "elevation_required"`.

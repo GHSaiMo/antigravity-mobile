@@ -16,11 +16,12 @@ import (
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 	"antigravity-mobile/web"
 )
 
 func TestFetchLiveQuotaAndPanelSnapshot_SingleflightTTLAndInvalidate(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	t.Setenv("COCKPIT_DATA_DIR", "")
 	cockpit.InvalidateQuotaCache()
@@ -125,7 +126,7 @@ func TestFetchLiveQuotaAndPanelSnapshot_SingleflightTTLAndInvalidate(t *testing.
 }
 
 func TestControlEndpoints_BodyCap64KiB(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	tmpDir := t.TempDir()
 	authStore, err := auth.NewAuthStore(filepath.Join(tmpDir, "auth.json"))
 	if err != nil {

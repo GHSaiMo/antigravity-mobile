@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func resetQueueCoordForTest(t *testing.T) {
@@ -468,7 +470,7 @@ func TestMergedDispatchLocalizedAttachmentTags(t *testing.T) {
 }
 
 func TestManagedQueue_PausedByRevertGuardsDispatchAndPurgesOnDelete(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	queueCoordMu.Lock()
 	queueCoordLoaded = false

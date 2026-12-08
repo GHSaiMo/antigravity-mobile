@@ -16,6 +16,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func makeNoisyPNG(t *testing.T, w, h int, alpha uint8) []byte {
@@ -85,8 +87,7 @@ func injectEXIFOrientation(t *testing.T, rawJPEG []byte, orient uint16) []byte {
 
 func TestHandleFileRawPreviewDualTier(t *testing.T) {
 	resetMediaPreviewCacheForTest()
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -177,8 +178,7 @@ func TestHandleFileRawPreviewDualTier(t *testing.T) {
 
 func TestHandleFileRawPreviewPassThroughSmallImage(t *testing.T) {
 	resetMediaPreviewCacheForTest()
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -228,8 +228,7 @@ func TestHandleFileRawPreviewTallScreenshotPreservesReadability(t *testing.T) {
 
 func TestHandleFileRawPreviewTransparentPNGFlattensToWhite(t *testing.T) {
 	resetMediaPreviewCacheForTest()
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -258,8 +257,7 @@ func TestHandleFileRawPreviewTransparentPNGFlattensToWhite(t *testing.T) {
 
 func TestHandleFileRawPreviewEXIFOrientation(t *testing.T) {
 	resetMediaPreviewCacheForTest()
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -298,8 +296,7 @@ func TestHandleFileRawPreviewEXIFOrientation(t *testing.T) {
 
 func TestHandleFileRawPreviewPreservesAnimatedGIFAndSVG(t *testing.T) {
 	resetMediaPreviewCacheForTest()
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 

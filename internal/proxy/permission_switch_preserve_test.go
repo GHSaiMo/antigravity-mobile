@@ -213,7 +213,7 @@ func TestAccountSwitchPreservesGlobalPermission_ImmediateAndDelayedReapply(t *te
 		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"next@example.com"}}`))
 		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
-			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+			_, _ = w.Write([]byte(`{"response":{"models":{"gemini-4-carbon-medium":{"displayName":"Gemini 4 Carbon (Medium)","model":"MODEL_PLACEHOLDER_M437","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -294,7 +294,7 @@ func TestAccountSwitchPreservesGlobalPermission_UserMutationCancelsDelayedVerify
 		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"next@example.com"}}`))
 		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
-			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+			_, _ = w.Write([]byte(`{"response":{"models":{"gemini-4-carbon-medium":{"displayName":"Gemini 4 Carbon (Medium)","model":"MODEL_PLACEHOLDER_M437","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -351,7 +351,7 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsDisableTurbo(t *testing.
 		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"next@example.com"}}`))
 		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
-			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+			_, _ = w.Write([]byte(`{"response":{"models":{"gemini-4-carbon-medium":{"displayName":"Gemini 4 Carbon (Medium)","model":"MODEL_PLACEHOLDER_M437","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -409,7 +409,7 @@ func TestAccountSwitchPreservesGlobalPermission_RespectsNewAccountAdminControls(
 		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"corp@example.com"}}`))
 		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
-			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+			_, _ = w.Write([]byte(`{"response":{"models":{"gemini-4-carbon-medium":{"displayName":"Gemini 4 Carbon (Medium)","model":"MODEL_PLACEHOLDER_M437","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -511,7 +511,7 @@ func TestAccountSwitchPreservesGlobalPermission_DirectRPCAndEpochCancelDelayedVe
 		case "/exa.language_server_pb.LanguageServerService/GetUserStatus":
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"next@example.com"}}`))
 		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
-			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+			_, _ = w.Write([]byte(`{"response":{"models":{"gemini-4-carbon-medium":{"displayName":"Gemini 4 Carbon (Medium)","model":"MODEL_PLACEHOLDER_M437","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -589,7 +589,7 @@ func TestAccountSwitchPreservesGlobalPermission_FromPreviouslyObservedAccount(t 
 			mu.Unlock()
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"` + email + `"}}`))
 		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
-			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+			_, _ = w.Write([]byte(`{"response":{"models":{"gemini-4-carbon-medium":{"displayName":"Gemini 4 Carbon (Medium)","model":"MODEL_PLACEHOLDER_M437","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}}}}`))
 		default:
 			http.NotFound(w, r)
 		}
@@ -719,7 +719,7 @@ func TestAccountSwitchPreservesGlobalPermission_UUIDFallbackAndLocalMaskGuard(t 
 			}
 			_, _ = w.Write([]byte(`{"userStatus":{"email":"next@example.com"}}`))
 		case "/exa.language_server_pb.LanguageServerService/GetAvailableModels":
-			_, _ = w.Write([]byte(`{"models":[{"model":{"model":"MODEL_GOOGLE_GEMINI_2_5_PRO"},"displayName":"Gemini"}]}`))
+			_, _ = w.Write([]byte(`{"response":{"models":{"gemini-4-carbon-medium":{"displayName":"Gemini 4 Carbon (Medium)","model":"MODEL_PLACEHOLDER_M437","modelProvider":"MODEL_PROVIDER_GOOGLE","recommended":true}}}}`))
 		default:
 			http.NotFound(w, r)
 		}

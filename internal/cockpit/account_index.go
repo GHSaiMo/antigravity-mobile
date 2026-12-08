@@ -48,7 +48,11 @@ const accountIndexStateSQL = "SELECT state FROM account_index_state WHERE single
 
 // accountIndexLookPath allows unit tests to exercise sqlite3/python fallback
 // behavior deterministically without mutating process-wide PATH.
-var accountIndexLookPath = exec.LookPath
+var (
+	accountIndexLookPath        = exec.LookPath
+	accountIndexPureReader      = readAccountSummariesPureGo
+	accountIndexPureStateReader = readAccountIndexStatePureGo
+)
 
 type modernSQLiteStat struct {
 	dbModNano  int64
@@ -222,14 +226,18 @@ func loadModernAccountIndex(dataDir string) (*cockpitAccountIndex, error) {
 	return idx, nil
 }
 
-// queryAccountSummaries shells out to sqlite3, with a python3 fallback. This
-// mirrors the existing state.vscdb read path in jetski_oauth.go rather than
-// pulling a cgo/pure-Go SQLite driver into a project that builds for
-// darwin/linux/windows without cgo.
+// queryAccountSummaries prefers pure-Go SQLite B-tree/WAL decoding (zero subprocess
+// spawns, zero locks) and falls back to sqlite3 CLI / python3 only on read error.
 func queryAccountSummaries(dbPath string) ([]indexedAccount, error) {
 	cleanDB, pathErr := safeSQLitePathArg(dbPath)
 	if pathErr != nil {
 		return nil, fmt.Errorf("invalid cockpit account index path")
+	}
+
+	if accountIndexPureReader != nil {
+		if accounts, pureErr := accountIndexPureReader(cleanDB); pureErr == nil {
+			return accounts, nil
+		}
 	}
 
 	var out []byte
@@ -320,6 +328,7 @@ func queryAccountSummariesPython(cleanDB string) ([]byte, bool, error) {
 
 // queryModernStateCurrentID performs a best-effort read of `account_index_state`
 // for the `current_id` field when current_account.json is missing or unmatched.
+// Prefers pure-Go SQLite decoding and falls back to sqlite3 / python3 only on error.
 func queryModernStateCurrentID(rawDBPath string) string {
 	cleanDB, pathErr := safeSQLitePathArg(rawDBPath)
 	if pathErr != nil {
@@ -329,10 +338,19 @@ func queryModernStateCurrentID(rawDBPath string) string {
 	var out []byte
 	ranOK := false
 
-	if p, lookErr := accountIndexLookPath("sqlite3"); lookErr == nil && isExecutableValid(p) {
-		if raw, err := runCmdTimeout(5*time.Second, p, "-readonly", "-batch", "-noheader", "-cmd", ".timeout 3000", cleanDB, accountIndexStateSQL); err == nil {
-			out = raw
+	if accountIndexPureStateReader != nil {
+		if rawStr, pureErr := accountIndexPureStateReader(cleanDB); pureErr == nil {
+			out = []byte(rawStr)
 			ranOK = true
+		}
+	}
+
+	if !ranOK {
+		if p, lookErr := accountIndexLookPath("sqlite3"); lookErr == nil && isExecutableValid(p) {
+			if raw, err := runCmdTimeout(5*time.Second, p, "-readonly", "-batch", "-noheader", "-cmd", ".timeout 3000", cleanDB, accountIndexStateSQL); err == nil {
+				out = raw
+				ranOK = true
+			}
 		}
 	}
 

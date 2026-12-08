@@ -12,6 +12,7 @@ import (
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestBuildSlashCommandTables(t *testing.T) {
@@ -22,7 +23,7 @@ func TestBuildSlashCommandTables(t *testing.T) {
 	raw := []upstreamSlashCommand{
 		mk("plan", "SLASH_COMMAND_TYPE_SYSTEM", "ballot"),
 		mk("zeta-skill", "SLASH_COMMAND_TYPE_SKILL", "z"),
-		mk("schedule", "SLASH_COMMAND_TYPE_SYSTEM", "schedule"), // 隐藏
+		mk("schedule", "SLASH_COMMAND_TYPE_SYSTEM", "schedule"),  // 隐藏
 		mk("automation", "SLASH_COMMAND_TYPE_SKILL", "schedule"), // 定时任务创建向导：开放给移动端
 		mk("alpha-skill", "SLASH_COMMAND_TYPE_SKILL", "a"),
 		mk("goal", "SLASH_COMMAND_TYPE_SYSTEM", "timer"),
@@ -55,6 +56,7 @@ func TestBuildSlashCommandTables(t *testing.T) {
 
 func newSlashTestProxy(t *testing.T, slashCalls *int32, sent *map[string]interface{}) *Proxy {
 	t.Helper()
+	testutil.TempHome(t)
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		switch {
@@ -375,7 +377,7 @@ func TestSendUpgradesLeadingPlainTextSystemSlashCommands(t *testing.T) {
 }
 
 func TestSlashCommandsUsageCountPropagation(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	cockpit.ResetSlashUsageCache()
 	t.Cleanup(cockpit.ResetSlashUsageCache)
 

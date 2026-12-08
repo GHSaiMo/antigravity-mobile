@@ -12,10 +12,11 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/auth"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHubLifecycleHooksWorkspaceRouting(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var remoteGetHits, remoteToggleHits, localGetHits atomic.Int32
 	remoteNode := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -24,6 +24,14 @@ import (
 
 // CancelCascadeStep invokes Antigravity LanguageServer's CancelCascadeSteps RPC to terminate a specific background step.
 func (p *Proxy) CancelCascadeStep(cascadeID string, stepIndex int, port int, token string) error {
+	return p.CancelCascadeStepContext(context.Background(), cascadeID, stepIndex, port, token)
+}
+
+// CancelCascadeStepContext is the context-aware variant of CancelCascadeStep.
+func (p *Proxy) CancelCascadeStepContext(ctx context.Context, cascadeID string, stepIndex int, port int, token string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if port == 0 {
 		return fmt.Errorf("no active Antigravity upstream")
 	}
@@ -37,7 +45,7 @@ func (p *Proxy) CancelCascadeStep(cascadeID string, stepIndex int, port int, tok
 	buf.WriteString(`]}`)
 
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/CancelCascadeSteps", port)
-	req, err := http.NewRequest(http.MethodPost, url, buf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
 	if err != nil {
 		return err
 	}
@@ -55,9 +63,10 @@ func (p *Proxy) CancelCascadeStep(cascadeID string, stepIndex int, port int, tok
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("CancelCascadeSteps returned status %d: %s", resp.StatusCode, string(respBody))
 	}
+	drainResponseBody(resp.Body)
 
 	return nil
 }
@@ -150,7 +159,7 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 		if ctx != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if loadErr := p.LoadTrajectory(cascadeID, port, token); loadErr == nil {
+		if loadErr := p.LoadTrajectoryContext(ctx, cascadeID, port, token); loadErr == nil {
 			tc.trajCacheMu.Lock()
 			delete(tc.trajCache, cascadeID)
 			tc.trajCacheMu.Unlock()
@@ -248,6 +257,14 @@ func (p *Proxy) lookupCascadeTitle(cascadeID string, port int, token string) str
 
 // LoadTrajectory asks upstream language_server to load a historical cascade into memory.
 func (p *Proxy) LoadTrajectory(cascadeID string, port int, token string) error {
+	return p.LoadTrajectoryContext(context.Background(), cascadeID, port, token)
+}
+
+// LoadTrajectoryContext is the context-aware variant of LoadTrajectory.
+func (p *Proxy) LoadTrajectoryContext(ctx context.Context, cascadeID string, port int, token string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if cascadeID == "" || port == 0 {
 		return fmt.Errorf("invalid cascadeId or port")
 	}
@@ -257,7 +274,7 @@ func (p *Proxy) LoadTrajectory(cascadeID string, port int, token string) error {
 
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/LoadTrajectory", port)
 	payload, _ := json.Marshal(map[string]string{"cascadeId": cascadeID})
-	req, err := http.NewRequest(http.MethodPost, url, bytes.NewReader(payload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return err
 	}
@@ -279,9 +296,10 @@ func (p *Proxy) LoadTrajectory(cascadeID string, port int, token string) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(resp.Body)
+		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return fmt.Errorf("upstream LoadTrajectory returned %d: %s", resp.StatusCode, string(b))
 	}
+	drainResponseBody(resp.Body)
 
 	return nil
 }
@@ -2416,6 +2434,13 @@ func (p *Proxy) peekCachedUpstreamGeneratorMetadata(cascadeID string) (*ContextM
 
 // fetchUpstreamGeneratorMetadata queries GetCascadeTrajectoryGeneratorMetadata from LanguageServer
 func (p *Proxy) fetchUpstreamGeneratorMetadata(cascadeID string, port int, token string) *ContextMeterItem {
+	return p.fetchUpstreamGeneratorMetadataContext(context.Background(), cascadeID, port, token)
+}
+
+func (p *Proxy) fetchUpstreamGeneratorMetadataContext(ctx context.Context, cascadeID string, port int, token string) *ContextMeterItem {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if port <= 0 || cascadeID == "" {
 		return nil
 	}
@@ -2446,7 +2471,7 @@ func (p *Proxy) fetchUpstreamGeneratorMetadata(cascadeID string, port int, token
 		buf.WriteString(`,"includeMessages":false}`)
 
 		url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
-		req, err := http.NewRequest(http.MethodPost, url, buf)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
 		if err != nil {
 			return nil, generatorMetaSummary{}, false
 		}
@@ -2473,6 +2498,7 @@ func (p *Proxy) fetchUpstreamGeneratorMetadata(cascadeID string, port int, token
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
+			drainResponseBody(resp.Body)
 			return nil, generatorMetaSummary{}, false
 		}
 		item, sum := parseGeneratorMetadataDetailedWithOffset(resp.Body, offset)

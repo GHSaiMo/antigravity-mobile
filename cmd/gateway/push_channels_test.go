@@ -16,13 +16,13 @@ import (
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/notifier"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 	"antigravity-mobile/web"
 )
 
 func setupPushChannelsTestRouter(t *testing.T, trustLAN bool) (http.Handler, *auth.AuthStore, string) {
 	t.Helper()
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	t.Setenv("BARK_URL", "")
 	t.Setenv("FEISHU_WEBHOOK_URL", "")
 	t.Setenv("DINGTALK_WEBHOOK_URL", "")

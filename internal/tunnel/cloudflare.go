@@ -64,16 +64,22 @@ type CFTunnelResult struct {
 	RelayNodes    []relay.NodeConfig `json:"relay_nodes,omitempty"`
 }
 
+// probeEdgeFn is a test seam for ProbeEdge.
+var probeEdgeFn = ProbeEdge
+
 // CloudflareTunnel manages the local cloudflared daemon child process.
 type CloudflareTunnel struct {
-	result   *CFTunnelResult
-	cfg      *config.CloudflareConfig
-	cmd      *exec.Cmd
-	cmdDone  chan struct{}
-	mu       sync.Mutex
-	running  bool
-	stopping bool
-	cancel   context.CancelFunc
+	result     *CFTunnelResult
+	cfg        *config.CloudflareConfig
+	cmd        *exec.Cmd
+	cmdDone    chan struct{}
+	stderrPW   *io.PipeWriter
+	stderrDone chan struct{}
+	mu         sync.Mutex
+	starting   bool
+	running    bool
+	stopping   bool
+	cancel     context.CancelFunc
 
 	locMu         sync.Mutex
 	locations     map[string]string // connIndex -> edge colo, e.g. "0" -> "lax13"
@@ -124,32 +130,54 @@ func (t *CloudflareTunnel) Mode() string {
 // Start launches `cloudflared tunnel run --token ...` in the background with auto-recovery supervision.
 func (t *CloudflareTunnel) Start(ctx context.Context, binPath string) error {
 	t.mu.Lock()
-	defer t.mu.Unlock()
-
-	if t.running {
+	if t.running || t.starting {
+		t.mu.Unlock()
 		return nil
 	}
 	if t.result == nil || t.result.Token == "" {
+		t.mu.Unlock()
 		return fmt.Errorf("missing cloudflare tunnel token")
 	}
 
 	tunnelCtx, cancel := context.WithCancel(ctx)
 	t.cancel = cancel
 	t.stopping = false
+	t.starting = true
+	var cfgCopy *config.CloudflareConfig
+	if t.cfg != nil {
+		cp := *t.cfg
+		cfgCopy = &cp
+	}
+	t.mu.Unlock()
 
-	if err := t.launchProcessLocked(tunnelCtx, binPath); err != nil {
+	// Run edge probe completely outside t.mu so PublicURL()/Stop()/health probes never block.
+	launchCfg := t.prepareLaunchConfig(tunnelCtx, cfgCopy)
+
+	t.mu.Lock()
+	t.starting = false
+	if t.stopping || tunnelCtx.Err() != nil {
+		t.mu.Unlock()
+		cancel()
+		return context.Canceled
+	}
+	if err := t.launchProcessLocked(tunnelCtx, binPath, launchCfg); err != nil {
+		t.mu.Unlock()
 		cancel()
 		return err
 	}
+	t.mu.Unlock()
 
 	go t.supervise(tunnelCtx, binPath)
 	return nil
 }
 
-func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath string) error {
-	cfg := t.cfg
-	if cfg != nil && cfg.EdgeProbe && cfg.EdgeIPVersion == "auto" {
-		p := ProbeEdge(ctx, nil, nil)
+func (t *CloudflareTunnel) prepareLaunchConfig(ctx context.Context, baseCfg *config.CloudflareConfig) *config.CloudflareConfig {
+	if baseCfg == nil {
+		return nil
+	}
+	cfg := *baseCfg
+	if cfg.EdgeProbe && cfg.EdgeIPVersion == "auto" {
+		p := probeEdgeFn(ctx, nil, nil)
 		t.locMu.Lock()
 		t.probeResult = p
 		t.locMu.Unlock()
@@ -157,9 +185,15 @@ func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath stri
 		if len(p.Polluted) > 0 {
 			slog.Warn(fmt.Sprintf("⚠️  [Cloudflare] 本机 DNS 解析 argotunnel.com 返回了非 Cloudflare 地址 %v (疑似 DNS 污染)，已自动规避；可设置 CF_DNS_RESOLVERS 指定可信 DNS", p.Polluted))
 		}
-		c := *cfg
-		c.EdgeIPVersion = p.Chosen
-		cfg = &c
+		cfg.EdgeIPVersion = p.Chosen
+	}
+	return &cfg
+}
+
+func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath string, launchCfg *config.CloudflareConfig) error {
+	cfg := launchCfg
+	if cfg == nil {
+		cfg = t.cfg
 	}
 	t.locMu.Lock()
 	t.locations = map[string]string{}
@@ -170,53 +204,60 @@ func (t *CloudflareTunnel) launchProcessLocked(ctx context.Context, binPath stri
 	// SEC-AUDIT H-3: Pass TUNNEL_TOKEN via environment variable instead of CLI argument
 	// to prevent leaking the token in process listings (e.g. ps aux / tasklist).
 	cmd.Env = append(os.Environ(), "TUNNEL_TOKEN="+t.result.Token)
-	if t.cfg != nil && t.cfg.DNSResolvers != "" && !isDNSOverrideDisabled(t.cfg.DNSResolvers) {
-		cmd.Env = append(cmd.Env, "TUNNEL_DNS_RESOLVER_ADDRS="+t.cfg.DNSResolvers)
+	if cfg != nil && cfg.DNSResolvers != "" && !isDNSOverrideDisabled(cfg.DNSResolvers) {
+		cmd.Env = append(cmd.Env, "TUNNEL_DNS_RESOLVER_ADDRS="+cfg.DNSResolvers)
 	}
 
-	// Do not attach stdin. Divert stderr to logger with prefix
-	stderr, err := cmd.StderrPipe()
-	if err == nil {
-		go func() {
-			var readyOnce sync.Once
-			reader := bufio.NewReader(stderr)
-			for {
-				line, rErr := reader.ReadString('\n')
-				trimmed := strings.TrimSpace(line)
-				if trimmed != "" {
-					if strings.Contains(trimmed, "Registered tunnel connection") {
-						readyOnce.Do(func() {
-							slog.Info("✅ [Cloudflare] 专属隧道连接就绪")
-						})
-						if idx, colo, ok := parseRegisteredLine(trimmed); ok {
-							t.recordLocation(idx, colo)
-						}
-					} else if ip, ok := parseFailedEdgeIP(trimmed); ok && !IsCloudflareEdgeIP(ip) && !IsProxyFakeIP(ip) {
-						t.kickPolluted(cmd, ip)
-					} else if strings.Contains(trimmed, "TLS handshake with edge error") && strings.Contains(trimmed, "EOF") {
-						t.fallbackIPv6ToIPv4(cmd)
-					} else if isRevokedOrDeletedTunnelLog(trimmed) {
-						t.markStaleCredentials(cmd, trimmed)
-					} else if strings.Contains(trimmed, "ERR") || strings.Contains(trimmed, "error") ||
-						strings.Contains(trimmed, "Incorrect Usage") || strings.Contains(trimmed, "flag provided") {
-						if !isBenignCloudflareLog(trimmed) {
-							slog.Warn(fmt.Sprintf("⚠️  [Cloudflare] %s", trimmed))
-						}
+	// Use an explicit io.Pipe instead of cmd.StderrPipe() so cmd.Wait() never races with the
+	// reader goroutine; supervise() closes pw after cmd.Wait() and waits for stderrDone to drain.
+	pr, pw := io.Pipe()
+	cmd.Stderr = pw
+	stderrDone := make(chan struct{})
+	go func() {
+		defer close(stderrDone)
+		defer pr.Close()
+		var readyOnce sync.Once
+		reader := bufio.NewReader(pr)
+		for {
+			line, rErr := reader.ReadString('\n')
+			trimmed := strings.TrimSpace(line)
+			if trimmed != "" {
+				if strings.Contains(trimmed, "Registered tunnel connection") {
+					readyOnce.Do(func() {
+						slog.Info("✅ [Cloudflare] 专属隧道连接就绪")
+					})
+					if idx, colo, ok := parseRegisteredLine(trimmed); ok {
+						t.recordLocation(idx, colo)
+					}
+				} else if ip, ok := parseFailedEdgeIP(trimmed); ok && !IsCloudflareEdgeIP(ip) && !IsProxyFakeIP(ip) {
+					t.kickPolluted(cmd, ip)
+				} else if strings.Contains(trimmed, "TLS handshake with edge error") && strings.Contains(trimmed, "EOF") {
+					t.fallbackIPv6ToIPv4(cmd)
+				} else if isRevokedOrDeletedTunnelLog(trimmed) {
+					t.markStaleCredentials(cmd, trimmed)
+				} else if strings.Contains(trimmed, "ERR") || strings.Contains(trimmed, "error") ||
+					strings.Contains(trimmed, "Incorrect Usage") || strings.Contains(trimmed, "flag provided") {
+					if !isBenignCloudflareLog(trimmed) {
+						slog.Warn(fmt.Sprintf("⚠️  [Cloudflare] %s", trimmed))
 					}
 				}
-				if rErr != nil {
-					return
-				}
 			}
-		}()
-	}
+			if rErr != nil {
+				return
+			}
+		}
+	}()
 
 	if err := cmd.Start(); err != nil {
+		_ = pw.Close()
+		<-stderrDone
 		return fmt.Errorf("start cloudflared: %w", err)
 	}
 
 	t.cmd = cmd
 	t.cmdDone = make(chan struct{})
+	t.stderrPW = pw
+	t.stderrDone = stderrDone
 	t.running = true
 	return nil
 }
@@ -357,11 +398,19 @@ func (t *CloudflareTunnel) supervise(ctx context.Context, binPath string) {
 		t.mu.Lock()
 		cmd := t.cmd
 		doneCh := t.cmdDone
+		stderrPW := t.stderrPW
+		stderrDone := t.stderrDone
 		t.mu.Unlock()
 
 		startedAt := time.Now()
 		if cmd != nil {
 			_ = cmd.Wait()
+			if stderrPW != nil {
+				_ = stderrPW.Close()
+			}
+			if stderrDone != nil {
+				<-stderrDone
+			}
 			if doneCh != nil {
 				close(doneCh)
 			}
@@ -377,6 +426,12 @@ func (t *CloudflareTunnel) supervise(ctx context.Context, binPath string) {
 		}
 		if t.cmdDone == doneCh {
 			t.cmdDone = nil
+		}
+		if t.stderrPW == stderrPW {
+			t.stderrPW = nil
+		}
+		if t.stderrDone == stderrDone {
+			t.stderrDone = nil
 		}
 		if t.stopping || ctx.Err() != nil {
 			t.mu.Unlock()
@@ -422,7 +477,21 @@ func (t *CloudflareTunnel) supervise(ctx context.Context, binPath string) {
 			t.mu.Unlock()
 			return
 		}
-		if err := t.launchProcessLocked(ctx, binPath); err != nil {
+		var cfgCopy *config.CloudflareConfig
+		if t.cfg != nil {
+			cp := *t.cfg
+			cfgCopy = &cp
+		}
+		t.mu.Unlock()
+
+		launchCfg := t.prepareLaunchConfig(ctx, cfgCopy)
+
+		t.mu.Lock()
+		if t.stopping || ctx.Err() != nil {
+			t.mu.Unlock()
+			return
+		}
+		if err := t.launchProcessLocked(ctx, binPath, launchCfg); err != nil {
 			slog.Warn("⚠️  [Cloudflare] 自动恢复穿透失败", "err", err)
 		}
 		t.mu.Unlock()

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
+	"antigravity-mobile/internal/testutil"
 
 	"github.com/gorilla/websocket"
 )
@@ -21,8 +22,7 @@ import (
 // QA-1: 500-conversation stress fixture with .pbtxt annotations and 100 old requestFeedback plans.
 // Verifies fast list serving (<100ms warm) and zero infinite probe loops across repeated fetches.
 func TestQA1_500Sessions_FastListAndZeroProbeStorm(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	defaultSummaryEnrichment.ResetForTest(filepath.Join(tmpHome, ".multigravity", "summary_enrichment.json"))
 	t.Cleanup(func() { defaultSummaryEnrichment.ResetForTest("") })
 
@@ -183,8 +183,7 @@ func TestQA1_500Sessions_FastListAndZeroProbeStorm(t *testing.T) {
 // on BOTH /api/ (iOS/PWA) and /exa... (Desktop Web) WITHOUT opening them, and MUST survive
 // >120s idle time, 50-slot trajCache eviction, and full gateway restart via disk reload.
 func TestQA2_UnreadErrorsDetectedWithoutOpeningAndPersistedAcrossRestart(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	storePath := filepath.Join(tmpHome, ".multigravity", "summary_enrichment.json")
 	defaultSummaryEnrichment.ResetForTest(storePath)
 	t.Cleanup(func() { defaultSummaryEnrichment.ResetForTest("") })
@@ -417,8 +416,7 @@ func TestQA4_AccountSwitchInvalidatesAllCachesAndBroadcastsEvent(t *testing.T) {
 // QA-6: ETag / 304 Not Modified on GetAllCascadeTrajectories AND /gateway/events?delta=1
 // incremental summaries_delta push while legacy clients keep receiving standard "changed" frames.
 func TestQA6_ETag304AndSummariesDeltaWithLegacyFallback(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	defaultSummaryEnrichment.ResetForTest(filepath.Join(tmpHome, ".multigravity", "summary_enrichment.json"))
 	t.Cleanup(func() { defaultSummaryEnrichment.ResetForTest("") })
 

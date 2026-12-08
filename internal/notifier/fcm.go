@@ -1,19 +1,28 @@
 package notifier
 
 import (
-	"log/slog"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
+)
+
+const (
+	fcmMaxConcurrency   = 8
+	fcmDefaultRetryWait = 1 * time.Second
+	fcm429DefaultWait   = 2 * time.Second
+	fcm429MaxWait       = 10 * time.Second
 )
 
 // FCMNotification represents the visible notification card in Android notification center.
@@ -45,6 +54,7 @@ type FCMClient struct {
 	redact      bool
 	store       *PushDeviceStore
 	client      *http.Client
+	sem         chan struct{}
 }
 
 // SetRedact toggles strict push redaction (suppressing custom gateway labels on outgoing FCM payloads).
@@ -70,14 +80,28 @@ func NewFCMClient(cfg config.NotificationConfig) *FCMClient {
 	if endpoint == "" {
 		endpoint = "https://fcm.googleapis.com/fcm/send"
 	}
+	transport := &http.Transport{
+		Proxy: http.ProxyFromEnvironment,
+		DialContext: (&net.Dialer{
+			Timeout:   5 * time.Second,
+			KeepAlive: 30 * time.Second,
+		}).DialContext,
+		ForceAttemptHTTP2:   true,
+		MaxIdleConns:        16,
+		MaxIdleConnsPerHost: fcmMaxConcurrency,
+		IdleConnTimeout:     90 * time.Second,
+		TLSHandshakeTimeout: 5 * time.Second,
+	}
 	return &FCMClient{
 		endpoint:    endpoint,
 		serverKey:   strings.TrimSpace(cfg.FCMServerKey),
 		deviceToken: strings.TrimSpace(cfg.FCMDeviceToken),
 		iconURL:     cfg.IconURL,
 		redact:      cfg.PushRedact,
+		sem:         make(chan struct{}, fcmMaxConcurrency),
 		client: &http.Client{
-			Timeout: 10 * time.Second,
+			Timeout:   10 * time.Second,
+			Transport: transport,
 			CheckRedirect: func(*http.Request, []*http.Request) error {
 				return http.ErrUseLastResponse
 			},
@@ -174,6 +198,11 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 		return f.sendOne(ctx, endpoint, serverKey, iconURL, store, targets[0], payload)
 	}
 
+	sem := f.sem
+	if sem == nil {
+		sem = make(chan struct{}, fcmMaxConcurrency)
+	}
+
 	var (
 		wg    sync.WaitGroup
 		errCh = make(chan error, len(targets))
@@ -182,6 +211,13 @@ func (f *FCMClient) Send(ctx context.Context, payload PushPayload) error {
 		wg.Add(1)
 		go func(t FCMAlertTarget) {
 			defer wg.Done()
+			select {
+			case sem <- struct{}{}:
+				defer func() { <-sem }()
+			case <-ctx.Done():
+				errCh <- ctx.Err()
+				return
+			}
 			if err := f.sendOne(ctx, endpoint, serverKey, iconURL, store, t, payload); err != nil {
 				errCh <- err
 			}
@@ -330,12 +366,15 @@ func (f *FCMClient) sendOne(
 	}
 
 	var lastErr error
+	nextWait := fcmDefaultRetryWait
 	for attempt := 0; attempt < 2; attempt++ {
 		if attempt > 0 {
+			timer := time.NewTimer(nextWait)
 			select {
 			case <-ctx.Done():
+				timer.Stop()
 				return ctx.Err()
-			case <-time.After(1 * time.Second):
+			case <-timer.C:
 			}
 			slog.Info(fmt.Sprintf("[FCM] 🔄 Retrying notification send (attempt %d)...", attempt+1))
 		}
@@ -352,6 +391,7 @@ func (f *FCMClient) sendOne(
 		resp, err := f.client.Do(req)
 		if err != nil {
 			lastErr = err
+			nextWait = fcmDefaultRetryWait
 			slog.Error(fmt.Sprintf("[FCM] ❌ Failed to send notification (attempt %d)", attempt+1), "err", err)
 			continue
 		}
@@ -373,6 +413,18 @@ func (f *FCMClient) sendOne(
 			}
 			lastErr = fmt.Errorf("fcm server error %d: %s", resp.StatusCode, snippet)
 			slog.Warn(fmt.Sprintf("[FCM] ⚠️ Server returned status %d: %s", resp.StatusCode, snippet))
+
+			// Permanent client errors (400/401/403 and other non-transient 4xx) must NEVER retry.
+			if resp.StatusCode >= 400 && resp.StatusCode < 500 &&
+				resp.StatusCode != http.StatusTooManyRequests &&
+				resp.StatusCode != http.StatusRequestTimeout {
+				return lastErr
+			}
+			if resp.StatusCode == http.StatusTooManyRequests {
+				nextWait = parseFCMRetryAfter(resp.Header.Get("Retry-After"))
+			} else {
+				nextWait = fcmDefaultRetryWait
+			}
 			continue
 		}
 
@@ -388,6 +440,34 @@ func (f *FCMClient) sendOne(
 	}
 
 	return lastErr
+}
+
+func parseFCMRetryAfter(raw string) time.Duration {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return fcm429DefaultWait
+	}
+	if secs, err := strconv.Atoi(raw); err == nil {
+		d := time.Duration(secs) * time.Second
+		if d < fcmDefaultRetryWait {
+			return fcmDefaultRetryWait
+		}
+		if d > fcm429MaxWait {
+			return fcm429MaxWait
+		}
+		return d
+	}
+	if t, err := http.ParseTime(raw); err == nil {
+		d := time.Until(t)
+		if d < fcmDefaultRetryWait {
+			return fcmDefaultRetryWait
+		}
+		if d > fcm429MaxWait {
+			return fcm429MaxWait
+		}
+		return d
+	}
+	return fcm429DefaultWait
 }
 
 const (

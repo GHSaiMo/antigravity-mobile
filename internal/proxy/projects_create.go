@@ -262,7 +262,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	startBytes, _ := json.Marshal(startPayload)
 	startURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StartCascade", port)
 
-	httpReq, err := http.NewRequest(http.MethodPost, startURL, bytes.NewReader(startBytes))
+	httpReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, startURL, bytes.NewReader(startBytes))
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -350,7 +350,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	}
 	if annBytes, err := json.Marshal(annPayload); err == nil {
 		annURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/UpdateConversationAnnotations", port)
-		if annReq, err := http.NewRequest(http.MethodPost, annURL, bytes.NewReader(annBytes)); err == nil {
+		if annReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, annURL, bytes.NewReader(annBytes)); err == nil {
 			annReq.Header.Set("Content-Type", "application/json")
 			annReq.Header.Set("Connect-Protocol-Version", "1")
 			if token != "" {
@@ -379,7 +379,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 		}
 
 		var cfgObj interface{}
-		if cfg := p.GetCascadeConfig(cascadeID, port, token); len(cfg) > 0 {
+		if cfg := p.GetCascadeConfigContext(r.Context(), cascadeID, port, token); len(cfg) > 0 {
 			_ = json.Unmarshal(cfg, &cfgObj)
 		}
 		if modelEnum != "" {
@@ -413,7 +413,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 		msgBytes, _ := json.Marshal(msgPayload)
 		msgURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port)
 
-		msgReq, err := http.NewRequest(http.MethodPost, msgURL, bytes.NewReader(msgBytes))
+		msgReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, msgURL, bytes.NewReader(msgBytes))
 		if err == nil {
 			msgReq.Header.Set("Content-Type", "application/json")
 			msgReq.Header.Set("Connect-Protocol-Version", "1")
@@ -421,6 +421,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 				msgReq.Header.Set("x-codeium-csrf-token", token)
 			}
 			if msgResp, err := p.mediumClient.Do(msgReq); err == nil {
+				drainResponseBody(msgResp.Body)
 				msgResp.Body.Close()
 				ClearTrajectoryCache(cascadeID)
 				if verboseRPC {
@@ -435,7 +436,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 		// uploading media/attachments or starting a voice call) so subsequent requests inherit
 		// the exact model/Orchestrator spec rather than falling back to bare anchors or stale permissions.
 		var cfgObj interface{}
-		if cfg := p.GetCascadeConfig(cascadeID, port, token); len(cfg) > 0 {
+		if cfg := p.GetCascadeConfigContext(r.Context(), cascadeID, port, token); len(cfg) > 0 {
 			_ = json.Unmarshal(cfg, &cfgObj)
 		}
 		canonicalName := canonicalModelName(req.Model)

@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"antigravity-mobile/internal/securefile"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestLoadDotEnv(t *testing.T) {
@@ -357,8 +358,7 @@ func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
 }
 
 func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MULTIGRAVITY_PUSH_CHANNELS_PATH", "")
 	t.Setenv("MGY_PUSH_WEB_URL", "")
@@ -441,6 +441,3 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 		t.Fatalf("unexpected webhook env config: %+v", wh)
 	}
 }
-
-
-

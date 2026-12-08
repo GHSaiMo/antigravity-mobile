@@ -120,6 +120,12 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 			res[pid] = cached
 			continue
 		}
+		if pid == os.Getpid() {
+			if cmd := selfProcessCmdline(); cmd != "" {
+				res[pid] = cmd
+				continue
+			}
+		}
 		// Fast dead-PID check via kill(pid, 0) avoids spawning `ps` for stale daemon files.
 		if !pidAlive(pid) {
 			continue

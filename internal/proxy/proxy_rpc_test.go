@@ -7,10 +7,12 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHandleGetAllCascadeTrajectories_AsyncNonBlockingEnrichment(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cid-async-nonblock"
 	ClearTrajectoryCache(cid)
 	t.Cleanup(func() { ClearTrajectoryCache(cid) })
@@ -109,7 +111,7 @@ func TestHandleGetAllCascadeTrajectories_AsyncNonBlockingEnrichment(t *testing.T
 }
 
 func TestHandleGetAllCascadeTrajectories_WarmedCachePropagatesErrorStatus(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	const cid = "cid-async-err"
 	ClearTrajectoryCache(cid)
 	t.Cleanup(func() { ClearTrajectoryCache(cid) })

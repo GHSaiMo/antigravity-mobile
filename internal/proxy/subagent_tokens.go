@@ -380,6 +380,7 @@ func (p *Proxy) fetchSubagentLiveUsageCtx(ctx context.Context, subID string, por
 		}
 		defer resp.Body.Close()
 		if resp.StatusCode != http.StatusOK {
+			drainResponseBody(resp.Body)
 			return nil, generatorMetaSummary{}, false
 		}
 		it, sum := parseGeneratorMetadataDetailedWithOffset(resp.Body, offset)

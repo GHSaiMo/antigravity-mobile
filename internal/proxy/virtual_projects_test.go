@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestBuildWorkspaceResolverResolvesVirtualProjectsWithEmptyResources(t *testing.T) {
@@ -34,7 +35,7 @@ func TestBuildWorkspaceResolverResolvesVirtualProjectsWithEmptyResources(t *test
 		t.Fatalf("write virtual project json: %v", err)
 	}
 
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
 	invalidateGeminiConfigCaches()
 	t.Cleanup(invalidateGeminiConfigCaches)
@@ -83,7 +84,7 @@ func TestVirtualProjectsListedAndStartCascadeSupported(t *testing.T) {
 		t.Fatalf("write virtual project json: %v", err)
 	}
 
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
 	invalidateGeminiConfigCaches()
 	t.Cleanup(invalidateGeminiConfigCaches)
@@ -149,8 +150,7 @@ func TestVirtualProjectsListedAndStartCascadeSupported(t *testing.T) {
 }
 
 func TestVirtualProjectAliasAppliedToProjectsAndResolver(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(tmpHome, ".config"))
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", filepath.Join(tmpHome, ".gemini", "antigravity"))
 	invalidateGeminiConfigCaches()

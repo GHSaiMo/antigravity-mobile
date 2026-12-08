@@ -15,6 +15,8 @@ import com.google.firebase.messaging.RemoteMessage
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 class AntigravityMessagingService : FirebaseMessagingService() {
@@ -220,6 +222,13 @@ class AntigravityMessagingService : FirebaseMessagingService() {
             Log.w("FCM", "Cannot post notification: permission not granted: ${e.message}")
         }
     }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
+    }
+
+    internal fun isScopeActiveForTest(): Boolean = scope.isActive
 
     companion object {
         fun alertNotificationIdForCascade(cascadeId: String, gatewayId: String? = null): Int {

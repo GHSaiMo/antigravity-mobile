@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"antigravity-mobile/internal/cockpit"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestParseGeneratorMetadataProtoJSONStrings(t *testing.T) {
@@ -300,7 +301,7 @@ func TestSanitizeContextMeterForClientShadowVsLive(t *testing.T) {
 }
 
 func TestContextMeterSessionUsageAccumulationAndIncrementalMerge(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	t.Setenv("COCKPIT_DATA_DIR", "")
 	t.Setenv("MGY_DISABLE_PRICING_SYNC", "1")

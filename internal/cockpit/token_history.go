@@ -91,10 +91,13 @@ type tokenHistoryLedger struct {
 }
 
 type transcriptJob struct {
-	convID string
-	path   string
-	source string
-	dbOnly bool
+	convID      string
+	path        string
+	source      string
+	dbOnly      bool
+	hasStat     bool
+	size        int64
+	modTimeNano int64
 }
 
 const currentTokenHistoryLedgerVersion = 5
@@ -113,12 +116,24 @@ type parsedTranscriptRecord struct {
 	callID    string
 }
 
+type tokenHistoryFlight struct {
+	done       chan struct{}
+	ledgerPath string
+	resp       *TokenHistoryResponse
+	err        error
+}
+
 var (
-	historyMu         sync.RWMutex
-	cachedHistoryResp *TokenHistoryResponse
-	cachedHistoryAt   time.Time
-	cachedLedger      *tokenHistoryLedger
-	cachedLedgerPath  string
+	historyMu             sync.RWMutex
+	cachedHistoryResp     *TokenHistoryResponse
+	cachedHistoryAt       time.Time
+	cachedHistoryDayKey   string
+	cachedHistoryPlanTier string
+	cachedLedger          *tokenHistoryLedger
+	cachedLedgerPath      string
+
+	historyFlightMu sync.Mutex
+	historyFlight   *tokenHistoryFlight
 )
 
 // CalculateCostUSD is defined in pricing.go using dynamic models.dev rates + built-in 2026 rate card.
@@ -770,11 +785,21 @@ func loadGenMetadataModelsCached(convID, source string, cache *tokenHistoryScanC
 		return loadGenMetadataModels(convID, source)
 	}
 	cacheKey := source + ":" + convID
+	cache.mu.Lock()
 	if entries, ok := cache.genMetaBySession[cacheKey]; ok {
+		cache.mu.Unlock()
 		return entries
 	}
+	cache.mu.Unlock()
+
 	entries := loadGenMetadataModels(convID, source)
+	cache.mu.Lock()
+	if existing, ok := cache.genMetaBySession[cacheKey]; ok {
+		cache.mu.Unlock()
+		return existing
+	}
 	cache.genMetaBySession[cacheKey] = entries
+	cache.mu.Unlock()
 	return entries
 }
 
@@ -1611,6 +1636,7 @@ type parentTranscriptSummary struct {
 }
 
 type tokenHistoryScanCache struct {
+	mu                     sync.Mutex
 	batchParentDB          bool
 	genMetaBySession       map[string][]genMetadataModelEntry
 	parentsLoaded          map[string]bool
@@ -1642,11 +1668,14 @@ func (c *tokenHistoryScanCache) registerCandidateConvID(source, convID string) {
 		source = "desktop"
 	}
 	key := source + ":" + convID
+	c.mu.Lock()
 	if c.candidateConvIDSeen[key] {
+		c.mu.Unlock()
 		return
 	}
 	c.candidateConvIDSeen[key] = true
 	c.candidateConvIDs[source] = append(c.candidateConvIDs[source], convID)
+	c.mu.Unlock()
 }
 
 func resolveMissingRecordModels(records []parsedTranscriptRecord, convID, parentConvID, source string, cache *tokenHistoryScanCache) {
@@ -1715,21 +1744,42 @@ func lookupParentConvIDCached(convID, source string, cache *tokenHistoryScanCach
 		return lookupParentConvIDFromSummariesDB(convID, srcKey)
 	}
 	if cache.batchParentDB {
-		if !cache.parentsLoaded[srcKey] {
-			cache.parentByChild[srcKey] = loadAllParentConvIDsFromSummariesDB(srcKey)
-			cache.parentsLoaded[srcKey] = true
-		}
-		return cache.parentByChild[srcKey][convID]
-	}
-	if m, ok := cache.parentByChild[srcKey]; ok {
-		if parent, exists := m[convID]; exists {
+		cache.mu.Lock()
+		loaded := cache.parentsLoaded[srcKey]
+		var parent string
+		if loaded {
+			parent = cache.parentByChild[srcKey][convID]
+			cache.mu.Unlock()
 			return parent
 		}
-	} else {
+		cache.mu.Unlock()
+
+		loadedMap := loadAllParentConvIDsFromSummariesDB(srcKey)
+		cache.mu.Lock()
+		if !cache.parentsLoaded[srcKey] {
+			cache.parentByChild[srcKey] = loadedMap
+			cache.parentsLoaded[srcKey] = true
+		}
+		parent = cache.parentByChild[srcKey][convID]
+		cache.mu.Unlock()
+		return parent
+	}
+	cache.mu.Lock()
+	if m, ok := cache.parentByChild[srcKey]; ok {
+		if parent, exists := m[convID]; exists {
+			cache.mu.Unlock()
+			return parent
+		}
+	}
+	cache.mu.Unlock()
+
+	parent := lookupParentConvIDFromSummariesDB(convID, srcKey)
+	cache.mu.Lock()
+	if cache.parentByChild[srcKey] == nil {
 		cache.parentByChild[srcKey] = make(map[string]string)
 	}
-	parent := lookupParentConvIDFromSummariesDB(convID, srcKey)
 	cache.parentByChild[srcKey][convID] = parent
+	cache.mu.Unlock()
 	return parent
 }
 
@@ -2149,21 +2199,32 @@ func resolveSubagentModelFromParentCached(convID, parentConvID, source string, c
 
 	parentKey := srcKey + ":" + parentConvID
 	var summary *parentTranscriptSummary
+	var candidates []string
 	if cache != nil {
 		cache.registerCandidateConvID(srcKey, convID)
+		cache.mu.Lock()
 		summary = cache.parentSummaries[parentKey]
+		if summary == nil {
+			candidates = append([]string(nil), cache.candidateConvIDs[srcKey]...)
+		}
+		cache.mu.Unlock()
+	} else {
+		candidates = []string{convID}
 	}
 	if summary == nil {
 		fullPath := filepath.Join(baseDir, parentConvID, ".system_generated", "logs", "transcript_full.jsonl")
-		var candidates []string
+		scanned := scanParentTranscriptFull(fullPath, candidates)
 		if cache != nil {
-			candidates = cache.candidateConvIDs[srcKey]
+			cache.mu.Lock()
+			if existing := cache.parentSummaries[parentKey]; existing != nil {
+				summary = existing
+			} else {
+				cache.parentSummaries[parentKey] = scanned
+				summary = scanned
+			}
+			cache.mu.Unlock()
 		} else {
-			candidates = []string{convID}
-		}
-		summary = scanParentTranscriptFull(fullPath, candidates)
-		if cache != nil {
-			cache.parentSummaries[parentKey] = summary
+			summary = scanned
 		}
 	}
 
@@ -2179,7 +2240,10 @@ func resolveSubagentModelFromParentCached(convID, parentConvID, source string, c
 
 	// 3. Parent's own transcript.jsonl (memoized per parent within scanCache).
 	if cache != nil {
-		if m, seen := cache.parentTranscriptModels[parentKey]; seen {
+		cache.mu.Lock()
+		m, seen := cache.parentTranscriptModels[parentKey]
+		cache.mu.Unlock()
+		if seen {
 			if m != "" {
 				return m
 			}
@@ -2203,7 +2267,9 @@ func resolveSubagentModelFromParentCached(convID, parentConvID, source string, c
 		}
 	}
 	if cache != nil {
+		cache.mu.Lock()
 		cache.parentTranscriptModels[parentKey] = resolvedParentTranscriptModel
+		cache.mu.Unlock()
 	}
 	if resolvedParentTranscriptModel != "" {
 		return resolvedParentTranscriptModel
@@ -2255,14 +2321,28 @@ func collectTranscriptJobs() []transcriptJob {
 				// 1. Direct standard log path: .system_generated/logs/transcript.jsonl
 				stdPath := filepath.Join(convDir, ".system_generated", "logs", "transcript.jsonl")
 				if st, err := os.Stat(stdPath); err == nil && !st.IsDir() {
-					jobs = append(jobs, transcriptJob{convID: convID, path: stdPath, source: dj.source})
+					jobs = append(jobs, transcriptJob{
+						convID:      convID,
+						path:        stdPath,
+						source:      dj.source,
+						hasStat:     true,
+						size:        st.Size(),
+						modTimeNano: st.ModTime().UnixNano(),
+					})
 					seen[dj.source+":"+convID] = true
 					continue
 				}
 				// 2. Fallback root transcript.jsonl
 				rootPath := filepath.Join(convDir, "transcript.jsonl")
 				if st, err := os.Stat(rootPath); err == nil && !st.IsDir() {
-					jobs = append(jobs, transcriptJob{convID: convID, path: rootPath, source: dj.source})
+					jobs = append(jobs, transcriptJob{
+						convID:      convID,
+						path:        rootPath,
+						source:      dj.source,
+						hasStat:     true,
+						size:        st.Size(),
+						modTimeNano: st.ModTime().UnixNano(),
+					})
 					seen[dj.source+":"+convID] = true
 				}
 			}
@@ -2287,8 +2367,16 @@ func collectTranscriptJobs() []transcriptJob {
 					continue
 				}
 				dbPath := filepath.Join(dj.convDir, name)
-				if st, err := os.Stat(dbPath); err == nil && !st.IsDir() {
-					jobs = append(jobs, transcriptJob{convID: convID, path: dbPath, source: dj.source, dbOnly: true})
+				if size, modNano, ok := statSQLiteWithWAL(dbPath); ok {
+					jobs = append(jobs, transcriptJob{
+						convID:      convID,
+						path:        dbPath,
+						source:      dj.source,
+						dbOnly:      true,
+						hasStat:     true,
+						size:        size,
+						modTimeNano: modNano,
+					})
 					seen[key] = true
 				}
 			}
@@ -2519,46 +2607,70 @@ func sanitizeLedgerDefaultEntries(ledger *tokenHistoryLedger, cache *tokenHistor
 	return changed
 }
 
-func upsertSessionFromFile(ledger *tokenHistoryLedger, job transcriptJob, forceReparse bool, cache *tokenHistoryScanCache) bool {
-	if !isSafeConvID(job.convID) {
-		return false
+func resolveTranscriptJobStat(job transcriptJob) (size int64, modNano int64, ok bool) {
+	if job.hasStat {
+		return job.size, job.modTimeNano, true
+	}
+	if job.dbOnly {
+		return statSQLiteWithWAL(job.path)
 	}
 	st, err := os.Stat(job.path)
 	if err != nil || st.IsDir() {
-		return false
+		return 0, 0, false
 	}
+	return st.Size(), st.ModTime().UnixNano(), true
+}
 
-	key := job.source + ":" + job.convID
-	modNano := st.ModTime().UnixNano()
-	if !forceReparse {
-		if existing, ok := ledger.Sessions[key]; ok && existing.Size == st.Size() && existing.ModTimeNano == modNano {
-			needsBackfill := (sessionHasDefaultModel(existing) && (ledger.Version < currentTokenHistoryLedgerVersion || conversationDBExists(job.convID, job.source))) ||
-				(ledger.Version < currentTokenHistoryLedgerVersion && sessionNeedsV4Reparse(existing))
-			if !needsBackfill {
-				return false
-			}
-		}
+func sessionNeedsReparse(ledgerVersion int, existing ledgerSession, job transcriptJob, size, modNano int64) bool {
+	if existing.Size != size || existing.ModTimeNano != modNano {
+		return true
 	}
+	return (sessionHasDefaultModel(existing) && (ledgerVersion < currentTokenHistoryLedgerVersion || conversationDBExists(job.convID, job.source))) ||
+		(ledgerVersion < currentTokenHistoryLedgerVersion && sessionNeedsV4Reparse(existing))
+}
 
+func parseTranscriptJobToSession(job transcriptJob, size, modNano int64, cache *tokenHistoryScanCache) (ledgerSession, bool) {
 	var records []parsedTranscriptRecord
 	if job.dbOnly {
-		fallbackDate := st.ModTime().Local().Format("2006-01-02")
+		fallbackDate := time.Unix(0, modNano).Local().Format("2006-01-02")
 		records = synthesizeRecordsFromGenMetadata(job.convID, job.source, "", nil, fallbackDate, cache)
 		if len(records) == 0 {
 			// Do not overwrite an archived session when a DB-only probe has no embedded usage rows.
-			return false
+			return ledgerSession{}, false
 		}
 	} else {
 		records = parseTranscriptFileCached(job.path, job.convID, job.source, cache)
 	}
 	days := aggregateRecordsToDays(records)
-
-	ledger.Sessions[key] = ledgerSession{
+	return ledgerSession{
 		Source:      job.source,
-		Size:        st.Size(),
+		Size:        size,
 		ModTimeNano: modNano,
 		Days:        days,
+	}, true
+}
+
+func upsertSessionFromFile(ledger *tokenHistoryLedger, job transcriptJob, forceReparse bool, cache *tokenHistoryScanCache) bool {
+	if !isSafeConvID(job.convID) {
+		return false
 	}
+	size, modNano, ok := resolveTranscriptJobStat(job)
+	if !ok {
+		return false
+	}
+
+	key := job.source + ":" + job.convID
+	if !forceReparse {
+		if existing, exists := ledger.Sessions[key]; exists && !sessionNeedsReparse(ledger.Version, existing, job, size, modNano) {
+			return false
+		}
+	}
+
+	sess, updated := parseTranscriptJobToSession(job, size, modNano, cache)
+	if !updated {
+		return false
+	}
+	ledger.Sessions[key] = sess
 	return true
 }
 
@@ -2579,6 +2691,7 @@ func ArchiveConversationTokens(cascadeID string) {
 		source string
 	}
 	var targetPath, targetSource string
+	var targetSize, targetModNano int64
 	dbOnly := false
 	for _, src := range []archiveSource{
 		{subDir: "antigravity", source: "desktop"},
@@ -2592,6 +2705,8 @@ func ArchiveConversationTokens(cascadeID string) {
 			if st, err := os.Stat(p); err == nil && !st.IsDir() {
 				targetPath = p
 				targetSource = src.source
+				targetSize = st.Size()
+				targetModNano = st.ModTime().UnixNano()
 				break
 			}
 		}
@@ -2599,9 +2714,11 @@ func ArchiveConversationTokens(cascadeID string) {
 			break
 		}
 		dbPath := filepath.Join(home, ".gemini", src.subDir, "conversations", cascadeID+".db")
-		if st, err := os.Stat(dbPath); err == nil && !st.IsDir() {
+		if s, m, ok := statSQLiteWithWAL(dbPath); ok {
 			targetPath = dbPath
 			targetSource = src.source
+			targetSize = s
+			targetModNano = m
 			dbOnly = true
 			break
 		}
@@ -2621,10 +2738,13 @@ func ArchiveConversationTokens(cascadeID string) {
 	scanCache := newTokenHistoryScanCache(false)
 	scanCache.registerCandidateConvID(targetSource, cascadeID)
 	if upsertSessionFromFile(ledger, transcriptJob{
-		convID: cascadeID,
-		path:   targetPath,
-		source: targetSource,
-		dbOnly: dbOnly,
+		convID:      cascadeID,
+		path:        targetPath,
+		source:      targetSource,
+		dbOnly:      dbOnly,
+		hasStat:     true,
+		size:        targetSize,
+		modTimeNano: targetModNano,
 	}, false, scanCache) {
 		if err := saveTokenHistoryLedger(ledgerPath, ledger); err != nil {
 			slog.Warn("[TokenLedger] failed to save archived session", "cascadeID", cascadeID, "err", err)
@@ -2670,50 +2790,246 @@ func repriceLedgerSessions(ledger *tokenHistoryLedger) bool {
 	return changed
 }
 
+func patchHistoryFXAndSpeed(base *TokenHistoryResponse, fxRates map[string]float64, fxUpdatedAt int64, speedByModel map[string]ModelSpeedSummary) (*TokenHistoryResponse, bool) {
+	if base == nil {
+		return nil, false
+	}
+	needFX := fxUpdatedAt != base.FXUpdatedAt || len(base.FXRates) == 0
+	needSpeed := false
+	if len(speedByModel) > 0 && len(base.ModelSummary) > 0 {
+		for _, m := range base.ModelSummary {
+			if sp, ok := speedByModel[m.Model]; ok && sp.Samples > 0 {
+				if m.SpeedSamples != sp.Samples || m.MedianTPS != sp.MedianTPS || m.MedianTTFT != sp.MedianTTFT {
+					needSpeed = true
+					break
+				}
+			}
+		}
+	}
+	if !needFX && !needSpeed {
+		return base, false
+	}
+	cp := *base
+	if needFX {
+		cnyRate := fxRates["CNY"]
+		if cnyRate <= 0 {
+			cnyRate = builtInFallbackFXRates["CNY"]
+		}
+		cp.FXRates = fxRates
+		cp.FXUpdatedAt = fxUpdatedAt
+		cp.Summary.EstimatedCostCNY = float64(int(cp.Summary.EstimatedCostUSD*cnyRate*100+0.5)) / 100
+	}
+	if needSpeed {
+		ms := make([]ModelTokenBreakdown, len(base.ModelSummary))
+		copy(ms, base.ModelSummary)
+		for i := range ms {
+			if sp, ok := speedByModel[ms[i].Model]; ok && sp.Samples > 0 {
+				ms[i].MedianTPS = sp.MedianTPS
+				ms[i].MedianTTFT = sp.MedianTTFT
+				ms[i].SpeedSamples = sp.Samples
+			}
+		}
+		cp.ModelSummary = ms
+	}
+	return &cp, true
+}
+
 // GetTokenHistory collects and aggregates token history across all live and archived sessions.
 func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	MaybeRefreshDynamicPricingAsync()
 	MaybeRefreshDynamicFXRatesAsync()
 
-	historyMu.Lock()
-	defer historyMu.Unlock()
-
 	now := time.Now()
+	todayKey := now.Format("2006-01-02")
 	ledgerPath, _ := tokenLedgerFilePath()
-	if !forceRefresh && cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && now.Sub(cachedHistoryAt) < 15*time.Second {
-		fxRates, fxUpdatedAt, _ := SnapshotFXRates()
-		if fxUpdatedAt != cachedHistoryResp.FXUpdatedAt || len(cachedHistoryResp.FXRates) == 0 {
-			cnyRate := fxRates["CNY"]
-			if cnyRate <= 0 {
-				cnyRate = builtInFallbackFXRates["CNY"]
+
+	// Fast path: 15s response cache hit under RLock (zero contention with concurrent readers).
+	if !forceRefresh {
+		historyMu.RLock()
+		resp := cachedHistoryResp
+		fresh := resp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && now.Sub(cachedHistoryAt) < 15*time.Second
+		historyMu.RUnlock()
+		if fresh {
+			fxRates, fxUpdatedAt, _ := SnapshotFXRates()
+			if fxUpdatedAt == resp.FXUpdatedAt && len(resp.FXRates) > 0 {
+				return resp, nil
 			}
-			cp := *cachedHistoryResp
-			cp.FXRates = fxRates
-			cp.FXUpdatedAt = fxUpdatedAt
-			cp.Summary.EstimatedCostCNY = float64(int(cp.Summary.EstimatedCostUSD*cnyRate*100+0.5)) / 100
-			cachedHistoryResp = &cp
+			historyMu.Lock()
+			if cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && now.Sub(cachedHistoryAt) < 15*time.Second {
+				if patched, changed := patchHistoryFXAndSpeed(cachedHistoryResp, fxRates, fxUpdatedAt, nil); changed {
+					cachedHistoryResp = patched
+				}
+				res := cachedHistoryResp
+				historyMu.Unlock()
+				return res, nil
+			}
+			historyMu.Unlock()
 		}
-		return cachedHistoryResp, nil
 	}
 
+	// Singleflight outside historyMu so concurrent refreshes/cold scans coalesce cleanly
+	// without blocking RLock cache readers or duplicating filesystem parsing.
+	historyFlightMu.Lock()
+	if fl := historyFlight; fl != nil && fl.ledgerPath == ledgerPath {
+		historyFlightMu.Unlock()
+		<-fl.done
+		return fl.resp, fl.err
+	}
+	fl := &tokenHistoryFlight{done: make(chan struct{}), ledgerPath: ledgerPath}
+	historyFlight = fl
+	historyFlightMu.Unlock()
+
+	var resp *TokenHistoryResponse
+	var retErr error
+	defer func() {
+		fl.resp = resp
+		fl.err = retErr
+		historyFlightMu.Lock()
+		if historyFlight == fl {
+			historyFlight = nil
+		}
+		historyFlightMu.Unlock()
+		close(fl.done)
+	}()
+
+	// Re-check 15s cache after entering singleflight (another flight may have just populated it).
+	now = time.Now()
+	todayKey = now.Format("2006-01-02")
+	if !forceRefresh {
+		historyMu.RLock()
+		if cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && cachedHistoryDayKey == todayKey && now.Sub(cachedHistoryAt) < 15*time.Second {
+			resp = cachedHistoryResp
+			historyMu.RUnlock()
+			fxRates, fxUpdatedAt, _ := SnapshotFXRates()
+			if patched, changed := patchHistoryFXAndSpeed(resp, fxRates, fxUpdatedAt, nil); changed {
+				historyMu.Lock()
+				if cachedHistoryResp == resp {
+					cachedHistoryResp = patched
+				}
+				historyMu.Unlock()
+				resp = patched
+			}
+			return resp, nil
+		}
+		historyMu.RUnlock()
+	}
+
+	// Snapshot existing ledger metadata under lock so scanning & parsing run completely lock-free.
+	type existingSessionSnap struct {
+		size             int64
+		modTimeNano      int64
+		hasDefault       bool
+		needsV4Reparse   bool
+		source           string
+	}
+	historyMu.Lock()
 	ledger := getOrLoadTokenLedgerLocked(ledgerPath)
+	ledgerVersion := ledger.Version
+	existingSnaps := make(map[string]existingSessionSnap, len(ledger.Sessions))
+	for key, sess := range ledger.Sessions {
+		existingSnaps[key] = existingSessionSnap{
+			size:           sess.Size,
+			modTimeNano:    sess.ModTimeNano,
+			hasDefault:     sessionHasDefaultModel(sess),
+			needsV4Reparse: ledgerVersion < currentTokenHistoryLedgerVersion && sessionNeedsV4Reparse(sess),
+			source:         sess.Source,
+		}
+	}
+	historyMu.Unlock()
+
 	jobs := collectTranscriptJobs()
 	scanCache := newTokenHistoryScanCache(true)
 	for _, job := range jobs {
 		scanCache.registerCandidateConvID(job.source, job.convID)
 	}
-	for key, sess := range ledger.Sessions {
+	for key, snap := range existingSnaps {
 		src, cid, hasSep := strings.Cut(key, ":")
 		if !hasSep {
-			src = sess.Source
+			src = snap.source
 			cid = key
 		}
 		scanCache.registerCandidateConvID(src, cid)
 	}
 
-	dirty := false
+	// Filter to changed/new/backfill-needed jobs (forceRefresh bypasses only the 15s TTL,
+	// preserving per-file mtime+size skip for 10x-50x faster steady-state refreshes).
+	type parseTask struct {
+		key     string
+		job     transcriptJob
+		size    int64
+		modNano int64
+	}
+	var toParse []parseTask
 	for _, job := range jobs {
-		if upsertSessionFromFile(ledger, job, forceRefresh, scanCache) {
+		if !isSafeConvID(job.convID) {
+			continue
+		}
+		size, modNano, ok := resolveTranscriptJobStat(job)
+		if !ok {
+			continue
+		}
+		key := job.source + ":" + job.convID
+		if snap, exists := existingSnaps[key]; exists && snap.size == size && snap.modTimeNano == modNano {
+			needsBackfill := (snap.hasDefault && (ledgerVersion < currentTokenHistoryLedgerVersion || conversationDBExists(job.convID, job.source))) ||
+				snap.needsV4Reparse
+			if !needsBackfill {
+				continue
+			}
+		}
+		toParse = append(toParse, parseTask{key: key, job: job, size: size, modNano: modNano})
+	}
+
+	type parsedSessionResult struct {
+		key  string
+		sess ledgerSession
+		ok   bool
+	}
+	parsedResults := make([]parsedSessionResult, len(toParse))
+	if len(toParse) == 1 {
+		sess, ok := parseTranscriptJobToSession(toParse[0].job, toParse[0].size, toParse[0].modNano, scanCache)
+		parsedResults[0] = parsedSessionResult{key: toParse[0].key, sess: sess, ok: ok}
+	} else if len(toParse) > 1 {
+		workers := runtime.GOMAXPROCS(0)
+		if workers > 4 {
+			workers = 4
+		}
+		if workers < 2 {
+			workers = 2
+		}
+		if workers > len(toParse) {
+			workers = len(toParse)
+		}
+		taskCh := make(chan int, len(toParse))
+		for i := range toParse {
+			taskCh <- i
+		}
+		close(taskCh)
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for idx := range taskCh {
+					t := toParse[idx]
+					sess, ok := parseTranscriptJobToSession(t.job, t.size, t.modNano, scanCache)
+					parsedResults[idx] = parsedSessionResult{key: t.key, sess: sess, ok: ok}
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
+	var ledgerDiskBytes []byte
+	planTier, planMonthlyUSD := PlanMonthlyUSDForTier(LastKnownSubscriptionTier())
+	fxRates, fxUpdatedAt, _ := SnapshotFXRates()
+	speedByModel := SnapshotModelSpeedStats()
+
+	historyMu.Lock()
+	ledger = getOrLoadTokenLedgerLocked(ledgerPath)
+	dirty := false
+	for _, res := range parsedResults {
+		if res.ok {
+			ledger.Sessions[res.key] = res.sess
 			dirty = true
 		}
 	}
@@ -2729,9 +3045,24 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	}
 
 	if dirty && ledgerPath != "" {
-		if err := saveTokenHistoryLedger(ledgerPath, ledger); err != nil {
-			slog.Warn("[TokenLedger] failed to persist token history ledger", "err", err)
+		if b, mErr := json.Marshal(ledger); mErr == nil {
+			ledgerDiskBytes = b
+		} else {
+			slog.Warn("[TokenLedger] failed to marshal token history ledger", "err", mErr)
 		}
+	}
+
+	// Steady-state fast path: when no sessions changed and day/plan/ledgerPath match,
+	// return cached aggregation immediately without re-scanning all ledger sessions.
+	if !dirty && cachedHistoryResp != nil && cachedLedgerPath == ledgerPath &&
+		cachedHistoryDayKey == todayKey && cachedHistoryPlanTier == planTier {
+		if patched, changed := patchHistoryFXAndSpeed(cachedHistoryResp, fxRates, fxUpdatedAt, speedByModel); changed {
+			cachedHistoryResp = patched
+		}
+		cachedHistoryAt = now
+		resp = cachedHistoryResp
+		historyMu.Unlock()
+		return resp, nil
 	}
 
 	dailyMap := make(map[string]*DailyTokenRecord)
@@ -2740,7 +3071,6 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	var totalCostUSD, thisMonthCostUSD float64
 	var totalSteps int
 
-	todayKey := now.Format("2006-01-02")
 	sevenDaysAgo := now.AddDate(0, 0, -7).Format("2006-01-02")
 	monthPrefix := now.Format("2006-01")
 	var todayTokens, last7dTokens, thisMonthTokens int64
@@ -2866,7 +3196,6 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 		dailyMatrix = append(dailyMatrix, rec)
 	}
 
-	speedByModel := SnapshotModelSpeedStats()
 	modelSummary := make([]ModelTokenBreakdown, 0, len(modelTotals))
 	for _, v := range modelTotals {
 		cp := *v
@@ -2885,13 +3214,11 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 		return modelSummary[i].Model < modelSummary[j].Model
 	})
 
-	planTier, planMonthlyUSD := PlanMonthlyUSDForTier(LastKnownSubscriptionTier())
 	var roiMultiple float64
 	if planMonthlyUSD > 0 && thisMonthCostUSD > 0 {
 		roiMultiple = math.Round((thisMonthCostUSD/planMonthlyUSD)*10) / 10
 	}
 
-	fxRates, fxUpdatedAt, _ := SnapshotFXRates()
 	cnyRate := fxRates["CNY"]
 	if cnyRate <= 0 {
 		cnyRate = builtInFallbackFXRates["CNY"]
@@ -2923,6 +3250,16 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 		FXUpdatedAt:  fxUpdatedAt,
 	}
 	cachedHistoryAt = now
+	cachedHistoryDayKey = todayKey
+	cachedHistoryPlanTier = planTier
+	resp = cachedHistoryResp
+	historyMu.Unlock()
 
-	return cachedHistoryResp, nil
+	if len(ledgerDiskBytes) > 0 && ledgerPath != "" {
+		if err := writeFileAtomic0600(ledgerPath, ledgerDiskBytes); err != nil {
+			slog.Warn("[TokenLedger] failed to persist token history ledger", "err", err)
+		}
+	}
+
+	return resp, nil
 }

@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func setupMockUpstreamProxy(t *testing.T, handler http.HandlerFunc) *Proxy {
@@ -46,8 +48,7 @@ func setupMockUpstreamProxy(t *testing.T, handler http.HandlerFunc) *Proxy {
 }
 
 func TestParseTrajectoryDetails_ThinkingAndSuggestedResponses(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.TempHome(t)
 	resetTrajectoryGlobals()
 
 	rawJSON := `{
@@ -128,8 +129,7 @@ func TestParseTrajectoryDetails_ThinkingAndSuggestedResponses(t *testing.T) {
 }
 
 func TestParseTrajectoryDetails_ThinkingOnlyNoToolsCapsule(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.TempHome(t)
 	resetTrajectoryGlobals()
 
 	rawJSON := `{
@@ -156,8 +156,7 @@ func TestParseTrajectoryDetails_ThinkingOnlyNoToolsCapsule(t *testing.T) {
 }
 
 func TestHandlePermissions_LocalAndPresets(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.TempHome(t)
 
 	// Seed config.json with unrelated keys that must be preserved.
 	cfgPath := resolveLocalGeminiConfigPath()
@@ -199,8 +198,7 @@ func TestHandlePermissions_LocalAndPresets(t *testing.T) {
 }
 
 func TestHandleMemories_CRUDAndPathGuard(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	ws := filepath.Join(home, "Projects", "ws")
 	if err := os.MkdirAll(ws, 0o755); err != nil {
 		t.Fatal(err)
@@ -274,8 +272,7 @@ func TestHandleMemories_CRUDAndPathGuard(t *testing.T) {
 }
 
 func TestHandleAutomationCreateDelete(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.TempHome(t)
 	p := &Proxy{}
 
 	req := httptest.NewRequest(http.MethodPost, "/gateway/automations/create", strings.NewReader(`{
@@ -1119,8 +1116,7 @@ func TestHandleSidecarUI_HardeningFollowUp(t *testing.T) {
 }
 
 func TestSecurityHardening_MethodAndCascadeIDAndSlugGuards(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	p := &Proxy{}
 
 	// 1. POST-only enforcement on state-mutating endpoints (HIGH-07)

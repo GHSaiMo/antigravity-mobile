@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestSwarmToolActivityFastTranslation(t *testing.T) {
@@ -102,7 +103,7 @@ func TestSwarmTextNeedsTranslation(t *testing.T) {
 func TestSwarmSnapshotTranslation_EndToEndAndETag(t *testing.T) {
 	tmpHome := t.TempDir()
 	tmpData := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpData)
 	t.Setenv("MGY_AI_SWARM_TRANSLATE", "")
 

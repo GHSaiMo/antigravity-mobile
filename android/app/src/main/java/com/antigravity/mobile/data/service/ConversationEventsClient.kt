@@ -256,6 +256,7 @@ class ConversationEventsClient(
 
     @Synchronized
     fun start() {
+        if (!scope.isActive) return
         if (prefs.isDemoMode || DemoGateway.isEnabled) {
             runJob?.cancel()
             runJob = null
@@ -330,6 +331,8 @@ class ConversationEventsClient(
         stop(forceCancel = true)
         scope.cancel()
     }
+
+    internal fun isScopeActiveForTest(): Boolean = scope.isActive
 
     /** Runs one socket until it closes or a foreground watchdog aborts a half-open zombie link. */
     private suspend fun connectOnce(attemptNotifiedRouteProbe: java.util.concurrent.atomic.AtomicBoolean): SessionOutcome {

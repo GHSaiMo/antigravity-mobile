@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -241,7 +242,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	}
 	details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
 		withLastActivityAt(
-			p.fetchUpstreamGeneratorMetadata(cascadeID, port, token),
+			p.fetchUpstreamGeneratorMetadataContext(r.Context(), cascadeID, port, token),
 			lastActivityAt,
 		),
 		rawResp.Trajectory.Steps,
@@ -783,13 +784,20 @@ func GetCascadePlanExecuteSynced(cascadeID string) (bool, bool) {
 
 // GetCascadeConfig retrieves the cascade config for the given conversation or falls back to last known.
 func (p *Proxy) GetCascadeConfig(cascadeID string, port int, token string) json.RawMessage {
+	return p.GetCascadeConfigContext(context.Background(), cascadeID, port, token)
+}
+
+func (p *Proxy) GetCascadeConfigContext(ctx context.Context, cascadeID string, port int, token string) json.RawMessage {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if cascadeID != "" {
 		if _, recordedCfg := GetCascadeModel(cascadeID); len(recordedCfg) > 0 {
 			return recordedCfg
 		}
 	}
 	if cascadeID != "" && port > 0 {
-		if rawResp, err := p.fetchUpstreamTrajectory(cascadeID, port, token); err == nil && rawResp != nil {
+		if rawResp, err := p.fetchUpstreamTrajectoryWithContext(ctx, cascadeID, port, token); err == nil && rawResp != nil {
 			metas := rawResp.Trajectory.ExecutorMetadatas
 			for i := len(metas) - 1; i >= 0; i-- {
 				cfg := metas[i].CascadeConfig

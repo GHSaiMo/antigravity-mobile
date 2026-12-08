@@ -61,15 +61,19 @@ type hubEventSub struct {
 	alerts          chan hubAlertPayload
 	drafts          chan proxy.DraftChangeEvent
 	convOrder       chan int64
+	stateBeats      chan *websocket.PreparedMessage
 }
 
 // hubEventsBroadcaster fans out unified cluster revision updates to Hub /gateway/events clients.
 type hubEventsBroadcaster struct {
-	mu        sync.Mutex
-	rev       uint64
-	orderRev  uint64
-	draftsRev uint64
-	subs      map[*hubEventSub]struct{}
+	mu               sync.Mutex
+	rev              uint64
+	orderRev         uint64
+	draftsRev        uint64
+	subs             map[*hubEventSub]struct{}
+	stateLoopRunning bool
+	stateLoopGen     uint64
+	lastDesktop      string
 }
 
 func (b *hubEventsBroadcaster) watermarks() (rev, orderRev, draftsRev uint64) {
@@ -151,6 +155,7 @@ func (b *hubEventsBroadcaster) subscribe(wantDelta, excludeArchived bool) (*hubE
 		alerts:          make(chan hubAlertPayload, 16),
 		drafts:          make(chan proxy.DraftChangeEvent, 32),
 		convOrder:       make(chan int64, 1),
+		stateBeats:      make(chan *websocket.PreparedMessage, 1),
 	}
 	if wantDelta {
 		s.deltas = make(chan hubSummariesDeltaMsg, 16)
@@ -166,6 +171,109 @@ func (b *hubEventsBroadcaster) subscribe(wantDelta, excludeArchived bool) (*hubE
 		delete(b.subs, s)
 		b.mu.Unlock()
 	}
+}
+
+func (b *hubEventsBroadcaster) broadcastStateBeat(desktop string) {
+	b.mu.Lock()
+	if len(b.subs) == 0 || b.lastDesktop == desktop {
+		b.lastDesktop = desktop
+		b.mu.Unlock()
+		return
+	}
+	b.lastDesktop = desktop
+	rev := b.rev
+	b.mu.Unlock()
+
+	raw, err := json.Marshal(hubEventsFrame{
+		Type:    "beat",
+		Rev:     rev,
+		TS:      time.Now().UnixMilli(),
+		Desktop: desktop,
+	})
+	if err != nil {
+		return
+	}
+	pm, err := websocket.NewPreparedMessage(websocket.TextMessage, raw)
+	if err != nil {
+		return
+	}
+
+	b.mu.Lock()
+	for s := range b.subs {
+		if s.stateBeats == nil {
+			continue
+		}
+		select {
+		case s.stateBeats <- pm:
+		default:
+			select {
+			case <-s.stateBeats:
+			default:
+			}
+			select {
+			case s.stateBeats <- pm:
+			default:
+			}
+		}
+	}
+	b.mu.Unlock()
+}
+
+// ensureDesktopStateBroadcaster runs a single hub-level 1s desktop-state watcher while any
+// /gateway/events subscriber is connected, fanning out one shared websocket.PreparedMessage
+// instead of running a per-client 1s ticker & JSON marshal loop.
+func (h *Hub) ensureDesktopStateBroadcaster(initialDesktop string) {
+	h.events.mu.Lock()
+	if h.events.stateLoopRunning {
+		if len(h.events.subs) == 1 {
+			h.events.lastDesktop = initialDesktop
+		}
+		h.events.mu.Unlock()
+		return
+	}
+	h.events.stateLoopRunning = true
+	h.events.stateLoopGen++
+	gen := h.events.stateLoopGen
+	h.events.lastDesktop = initialDesktop
+	h.events.mu.Unlock()
+
+	var doneCh <-chan struct{}
+	if h.rootCtx != nil {
+		doneCh = h.rootCtx.Done()
+	}
+
+	go func() {
+		ticker := time.NewTicker(hubEventsStateInterval)
+		defer ticker.Stop()
+		cleared := false
+		defer func() {
+			if !cleared {
+				h.events.mu.Lock()
+				if h.events.stateLoopGen == gen {
+					h.events.stateLoopRunning = false
+				}
+				h.events.mu.Unlock()
+			}
+		}()
+		for {
+			select {
+			case <-doneCh:
+				return
+			case <-ticker.C:
+				h.events.mu.Lock()
+				if len(h.events.subs) == 0 {
+					if h.events.stateLoopGen == gen {
+						h.events.stateLoopRunning = false
+					}
+					cleared = true
+					h.events.mu.Unlock()
+					return
+				}
+				h.events.mu.Unlock()
+				h.events.broadcastStateBeat(h.desktopState())
+			}
+		}
+	}()
 }
 
 // BroadcastAlertEvent fans a verified task alert out to all connected Hub /gateway/events WebSocket clients.
@@ -317,6 +425,7 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	curRev, orderRev, draftsRev := h.events.watermarks()
 	helloUnchanged := hasSinceRev && sinceRevErr == nil && curRev == sinceRev
 	desktop := h.desktopState()
+	h.ensureDesktopStateBroadcaster(desktop)
 	sendBeat := func(typ string, unchanged bool) error {
 		return writeFrame(hubEventsFrame{
 			Type:      typ,
@@ -352,8 +461,6 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 
 	beatTick := time.NewTicker(beatInterval)
 	defer beatTick.Stop()
-	stateTick := time.NewTicker(hubEventsStateInterval)
-	defer stateTick.Stop()
 	pingTick := time.NewTicker(hubEventsPingInterval)
 	defer pingTick.Stop()
 
@@ -393,17 +500,18 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			if err := writeFrame(hubEventsFrame{Type: "conversation_order_changed", Rev: rev, TS: ts, OrderRev: orderRev}); err != nil {
 				return
 			}
+		case pm := <-sub.stateBeats:
+			writeMu.Lock()
+			_ = conn.SetWriteDeadline(time.Now().Add(hubEventsWriteTimeout))
+			err := conn.WritePreparedMessage(pm)
+			writeMu.Unlock()
+			if err != nil {
+				return
+			}
 		case <-beatTick.C:
 			desktop = h.desktopState()
 			if err := sendBeat("beat", false); err != nil {
 				return
-			}
-		case <-stateTick.C:
-			if now := h.desktopState(); now != desktop {
-				desktop = now
-				if err := sendBeat("beat", false); err != nil {
-					return
-				}
 			}
 		case <-pingTick.C:
 			writeMu.Lock()
@@ -546,6 +654,7 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 				}
 				if frame.Desktop != "" {
 					h.updateNodeDesktopState(node.ID, frame.Desktop == "ok")
+					h.events.broadcastStateBeat(h.desktopState())
 				}
 			}
 		}

@@ -300,56 +300,72 @@ func resolveAccountEmail(accountID string) string {
 }
 
 var (
-	cachedOAuthMu    sync.RWMutex
-	cachedOAuthPath  string
-	cachedOAuthMTime time.Time
-	cachedOAuthToken *parsedOAuth
+	cachedOAuthMu       sync.RWMutex
+	cachedOAuthPath     string
+	cachedOAuthSize     int64
+	cachedOAuthModNano  int64
+	cachedOAuthToken    *parsedOAuth
 )
 
 func invalidateVscdbOAuthCache() {
 	cachedOAuthMu.Lock()
 	cachedOAuthPath = ""
-	cachedOAuthMTime = time.Time{}
+	cachedOAuthSize = 0
+	cachedOAuthModNano = 0
 	cachedOAuthToken = nil
 	cachedOAuthMu.Unlock()
 }
 
 func loadOAuthFromVscdb() (*parsedOAuth, error) {
 	var lastErr error
+	const oauthItemKey = "antigravityUnifiedStateSync.oauthToken"
 	for _, dbPath := range antigravityStateDBPaths() {
-		fi, err := os.Stat(dbPath)
-		if err != nil {
+		fileSize, modNano, ok := statSQLiteWithWAL(dbPath)
+		if !ok {
 			continue
 		}
 
 		cachedOAuthMu.RLock()
-		if cachedOAuthPath == dbPath && cachedOAuthMTime.Equal(fi.ModTime()) && cachedOAuthToken != nil {
+		if cachedOAuthPath == dbPath && cachedOAuthSize == fileSize && cachedOAuthModNano == modNano && cachedOAuthToken != nil {
 			tok := cachedOAuthToken
 			cachedOAuthMu.RUnlock()
 			return tok, nil
 		}
 		cachedOAuthMu.RUnlock()
 
-		const oauthQuerySQL = "SELECT value FROM ItemTable WHERE key = 'antigravityUnifiedStateSync.oauthToken';"
 		cleanDB, pathErr := safeSQLitePathArg(dbPath)
 		if pathErr != nil {
 			continue
 		}
+
 		var out []byte
-		if p, lookErr := exec.LookPath("sqlite3"); lookErr == nil && isExecutableValid(p) {
-			out, err = runCmdCombinedTimeout(5*time.Second, p, "-readonly", "-batch", "-noheader", "-cmd", ".timeout 3000", cleanDB, oauthQuerySQL)
-		}
-		if len(out) == 0 {
-			pyScript := "import pathlib, sqlite3, sys; uri = pathlib.Path(sys.argv[1]).resolve().as_uri() + '?mode=ro'; conn = sqlite3.connect(uri, uri=True, timeout=3.0); cur = conn.cursor(); cur.execute('SELECT value FROM ItemTable WHERE key = ?', (sys.argv[2],)); row = cur.fetchone(); conn.close(); sys.stdout.write(row[0] if row and row[0] else '')"
-			for _, pyExe := range pythonCandidates() {
-				p, lookErr := exec.LookPath(pyExe)
-				if lookErr != nil || !isExecutableValid(p) {
-					continue
-				}
-				if pyOut, pyErr := runCmdTimeout(5*time.Second, p, "-c", pyScript, cleanDB, "antigravityUnifiedStateSync.oauthToken"); pyErr == nil && len(pyOut) > 0 {
-					out = pyOut
-					err = nil
-					break
+		var err error
+		// Prefer zero-subprocess pure-Go SQLite B-tree/WAL reader with inline key filtering
+		// & column projection; fall back to sqlite3 / python3 CLI only on reader error.
+		pureVal, pureFound, pureErr := readItemTableValuePureGo(cleanDB, oauthItemKey)
+		if pureErr == nil {
+			if pureFound && len(pureVal) > 0 {
+				out = pureVal
+			} else {
+				continue
+			}
+		} else {
+			const oauthQuerySQL = "SELECT value FROM ItemTable WHERE key = 'antigravityUnifiedStateSync.oauthToken';"
+			if p, lookErr := exec.LookPath("sqlite3"); lookErr == nil && isExecutableValid(p) {
+				out, err = runCmdCombinedTimeout(5*time.Second, p, "-readonly", "-batch", "-noheader", "-cmd", ".timeout 3000", cleanDB, oauthQuerySQL)
+			}
+			if len(out) == 0 {
+				pyScript := "import pathlib, sqlite3, sys; uri = pathlib.Path(sys.argv[1]).resolve().as_uri() + '?mode=ro'; conn = sqlite3.connect(uri, uri=True, timeout=3.0); cur = conn.cursor(); cur.execute('SELECT value FROM ItemTable WHERE key = ?', (sys.argv[2],)); row = cur.fetchone(); conn.close(); sys.stdout.write(row[0] if row and row[0] else '')"
+				for _, pyExe := range pythonCandidates() {
+					p, lookErr := exec.LookPath(pyExe)
+					if lookErr != nil || !isExecutableValid(p) {
+						continue
+					}
+					if pyOut, pyErr := runCmdTimeout(5*time.Second, p, "-c", pyScript, cleanDB, oauthItemKey); pyErr == nil && len(pyOut) > 0 {
+						out = pyOut
+						err = nil
+						break
+					}
 				}
 			}
 		}
@@ -367,7 +383,8 @@ func loadOAuthFromVscdb() (*parsedOAuth, error) {
 
 		cachedOAuthMu.Lock()
 		cachedOAuthPath = dbPath
-		cachedOAuthMTime = fi.ModTime()
+		cachedOAuthSize = fileSize
+		cachedOAuthModNano = modNano
 		cachedOAuthToken = tok
 		cachedOAuthMu.Unlock()
 

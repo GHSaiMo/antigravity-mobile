@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func zeroTime() time.Time { return time.Time{} }
@@ -486,21 +487,21 @@ func TestBuildModelTables_ExcludesDisabledPlanGatedModels(t *testing.T) {
 	g := "MODEL_PROVIDER_GOOGLE"
 	a := "MODEL_PROVIDER_ANTHROPIC"
 	raw := map[string]upstreamModel{
-		"gemini-4-hydrogen-high":    {DisplayName: "Gemini 4 Hydrogen (High)", Model: "MODEL_PLACEHOLDER_M525", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
-		"gemini-4-hydrogen-xhigh":   {DisplayName: "Gemini 4 Hydrogen (XHigh)", Model: "MODEL_PLACEHOLDER_M528", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
-		"gemini-4-hydrogen-medium":  {DisplayName: "Gemini 4 Hydrogen (Medium)", Model: "MODEL_PLACEHOLDER_M526", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
-		"gemini-4-hydrogen-low":     {DisplayName: "Gemini 4 Hydrogen (Low)", Model: "MODEL_PLACEHOLDER_M527", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
-		"gemini-3.8-flash-high":     {DisplayName: "Gemini 3.8 Flash (High)", Model: "MODEL_PLACEHOLDER_M318", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "Leaving Soon"},
-		"gemini-3.8-flash-medium":   {DisplayName: "Gemini 3.8 Flash (Medium)", Model: "MODEL_PLACEHOLDER_M319", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "Leaving Soon"},
-		"gemini-3.8-flash-low":      {DisplayName: "Gemini 3.8 Flash (Low)", Model: "MODEL_PLACEHOLDER_M320", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "Leaving Soon"},
-		"gemini-4-carbon-disabled":  {DisplayName: "Gemini 4 Carbon", Model: "MODEL_PLACEHOLDER_M670", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
-		"gemini-4-argon-disabled":   {DisplayName: "Gemini 4 Argon", Model: "MODEL_PLACEHOLDER_M421", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
-		"gemini-4-neon-disabled":    {DisplayName: "Gemini 4 Neon", Model: "MODEL_PLACEHOLDER_M536", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
-		"gemini-4-flag-only":        {DisplayName: "Gemini 4 Flag Only", Model: "MODEL_PLACEHOLDER_M991", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
-		"gemini-4-suffix-disabled":  {DisplayName: "Gemini 4 Suffix Disabled", Model: "MODEL_PLACEHOLDER_M992", ModelProvider: g, Recommended: true, Disabled: false, TagTitle: "Paid Pro"},
-		"claude-sonnet-4-6":         {DisplayName: "Claude Sonnet 4.6 (Thinking)", Model: "MODEL_PLACEHOLDER_M35", ModelProvider: a, Recommended: true, Thinking: true, TagTitle: "Notice"},
-		"claude-opus-4-6-thinking":  {DisplayName: "Claude Opus 4.6 (Thinking)", Model: "MODEL_PLACEHOLDER_M26", ModelProvider: a, Recommended: true, Thinking: true, TagTitle: "Notice"},
-		"gpt-oss-120b-medium":       {DisplayName: "GPT-OSS 120B (Medium)", Model: "MODEL_OPENAI_GPT_OSS_120B_MEDIUM", ModelProvider: "MODEL_PROVIDER_OPENAI", Recommended: true, TagTitle: "Notice"},
+		"gemini-4-hydrogen-high":   {DisplayName: "Gemini 4 Hydrogen (High)", Model: "MODEL_PLACEHOLDER_M525", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
+		"gemini-4-hydrogen-xhigh":  {DisplayName: "Gemini 4 Hydrogen (XHigh)", Model: "MODEL_PLACEHOLDER_M528", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
+		"gemini-4-hydrogen-medium": {DisplayName: "Gemini 4 Hydrogen (Medium)", Model: "MODEL_PLACEHOLDER_M526", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
+		"gemini-4-hydrogen-low":    {DisplayName: "Gemini 4 Hydrogen (Low)", Model: "MODEL_PLACEHOLDER_M527", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "New"},
+		"gemini-3.8-flash-high":    {DisplayName: "Gemini 3.8 Flash (High)", Model: "MODEL_PLACEHOLDER_M318", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "Leaving Soon"},
+		"gemini-3.8-flash-medium":  {DisplayName: "Gemini 3.8 Flash (Medium)", Model: "MODEL_PLACEHOLDER_M319", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "Leaving Soon"},
+		"gemini-3.8-flash-low":     {DisplayName: "Gemini 3.8 Flash (Low)", Model: "MODEL_PLACEHOLDER_M320", ModelProvider: g, Recommended: true, Thinking: true, TagTitle: "Leaving Soon"},
+		"gemini-4-carbon-disabled": {DisplayName: "Gemini 4 Carbon", Model: "MODEL_PLACEHOLDER_M670", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
+		"gemini-4-argon-disabled":  {DisplayName: "Gemini 4 Argon", Model: "MODEL_PLACEHOLDER_M421", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
+		"gemini-4-neon-disabled":   {DisplayName: "Gemini 4 Neon", Model: "MODEL_PLACEHOLDER_M536", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
+		"gemini-4-flag-only":       {DisplayName: "Gemini 4 Flag Only", Model: "MODEL_PLACEHOLDER_M991", ModelProvider: g, Recommended: true, Disabled: true, TagTitle: "Paid Pro"},
+		"gemini-4-suffix-disabled": {DisplayName: "Gemini 4 Suffix Disabled", Model: "MODEL_PLACEHOLDER_M992", ModelProvider: g, Recommended: true, Disabled: false, TagTitle: "Paid Pro"},
+		"claude-sonnet-4-6":        {DisplayName: "Claude Sonnet 4.6 (Thinking)", Model: "MODEL_PLACEHOLDER_M35", ModelProvider: a, Recommended: true, Thinking: true, TagTitle: "Notice"},
+		"claude-opus-4-6-thinking": {DisplayName: "Claude Opus 4.6 (Thinking)", Model: "MODEL_PLACEHOLDER_M26", ModelProvider: a, Recommended: true, Thinking: true, TagTitle: "Notice"},
+		"gpt-oss-120b-medium":      {DisplayName: "GPT-OSS 120B (Medium)", Model: "MODEL_OPENAI_GPT_OSS_120B_MEDIUM", ModelProvider: "MODEL_PROVIDER_OPENAI", Recommended: true, TagTitle: "Notice"},
 	}
 	curated := []string{
 		"gemini-4-hydrogen-high",
@@ -660,8 +661,8 @@ func TestBuildModelTables_Antigravity230ModelsAndTags(t *testing.T) {
 	g := "MODEL_PROVIDER_GOOGLE"
 	a := "MODEL_PROVIDER_ANTHROPIC"
 	raw := map[string]upstreamModel{
-		"gemini-4-argon-high":   {DisplayName: "Gemini 4 Argon (High)", Model: "MODEL_PLACEHOLDER_M417", ModelProvider: g, Recommended: true, Thinking: true, SupportsImages: true, TagTitle: "New"},
-		"gemini-4-argon-medium": {DisplayName: "Gemini 4 Argon (Medium)", Model: "MODEL_PLACEHOLDER_M418", ModelProvider: g, Recommended: true, Thinking: true, SupportsImages: true, TagTitle: "New"},
+		"gemini-4-argon-high":    {DisplayName: "Gemini 4 Argon (High)", Model: "MODEL_PLACEHOLDER_M417", ModelProvider: g, Recommended: true, Thinking: true, SupportsImages: true, TagTitle: "New"},
+		"gemini-4-argon-medium":  {DisplayName: "Gemini 4 Argon (Medium)", Model: "MODEL_PLACEHOLDER_M418", ModelProvider: g, Recommended: true, Thinking: true, SupportsImages: true, TagTitle: "New"},
 		"claude-sonnet-5-5-high": {DisplayName: "Claude Sonnet 5.5 (High)", Model: "MODEL_PLACEHOLDER_M405", ModelProvider: a, Recommended: true, Thinking: true, SupportsImages: true, TagTitle: "New"},
 		"claude-opus-5-5-high":   {DisplayName: "Claude Opus 5.5 (High)", Model: "MODEL_PLACEHOLDER_M402", ModelProvider: a, Recommended: true, Thinking: true, SupportsImages: true, TagTitle: "New"},
 	}
@@ -746,6 +747,38 @@ func TestRefreshLiveModelsAfterSwitch_ReplacesOldAccountCache(t *testing.T) {
 	}
 }
 
+func TestRefreshLiveModelsAfterSwitch_SkipsTrailingSleepAndHonorsRetryDelay(t *testing.T) {
+	resetLiveModels(t)
+	origDelay := postSwitchModelRefreshRetryDelay
+	postSwitchModelRefreshRetryDelay = 15 * time.Millisecond
+	t.Cleanup(func() { postSwitchModelRefreshRetryDelay = origDelay })
+
+	var attempts int
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/GetAvailableModels") {
+			attempts++
+			http.Error(w, "unavailable", http.StatusServiceUnavailable)
+			return
+		}
+		http.NotFound(w, r)
+	})
+
+	start := time.Now()
+	p.RefreshLiveModelsAfterSwitch(t.Context())
+	elapsed := time.Since(start)
+
+	if attempts != 3 {
+		t.Fatalf("expected 3 refresh attempts, got %d", attempts)
+	}
+	// Only 2 inter-attempt waits should occur (no trailing sleep after the 3rd attempt).
+	if elapsed < 25*time.Millisecond {
+		t.Fatalf("expected at least 2 retry waits (~30ms), got %v", elapsed)
+	}
+	if elapsed > 300*time.Millisecond {
+		t.Fatalf("RefreshLiveModelsAfterSwitch took too long (%v); retry delay injection or trailing-sleep guard broken", elapsed)
+	}
+}
+
 func TestBuildModelTables_OrchestratorProviderAndDefaults(t *testing.T) {
 	resetLiveModels(t)
 	g := "MODEL_PROVIDER_GOOGLE"
@@ -780,8 +813,7 @@ func TestBuildModelTables_OrchestratorProviderAndDefaults(t *testing.T) {
 
 func TestReadDesktopSelectedModel_AndHandleModels(t *testing.T) {
 	resetLiveModels(t)
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 
 	if id, name := readDesktopSelectedModel(); id != "" || name != "" {
 		t.Fatalf("expected empty desktop model when file missing, got (%q, %q)", id, name)
@@ -830,8 +862,7 @@ func TestReadDesktopSelectedModel_AndHandleModels(t *testing.T) {
 }
 
 func TestReadDesktopSelectedModel_CarbonEnums(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	pbPath := filepath.Join(home, ".gemini", "antigravity", "antigravity_state.pbtxt")
 	if err := os.MkdirAll(filepath.Dir(pbPath), 0755); err != nil {
 		t.Fatal(err)
@@ -909,7 +940,7 @@ func TestBuildModelTables_OrchestratorThinkingEffortsAndHighDefault(t *testing.T
 
 func TestHandleModels_ExpandsOrchestratorFromMendelRoles(t *testing.T) {
 	resetLiveModels(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		switch {

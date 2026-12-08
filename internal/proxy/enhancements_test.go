@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestApplyTrajectoryContextEnrichmentPostCompactAndBreakdown(t *testing.T) {
@@ -142,8 +144,7 @@ func TestEstimateAttachmentFileTokens(t *testing.T) {
 }
 
 func TestPostCompactRehydrateHookLifecycleAndExecution(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 	hooksPath := filepath.Join(tmp, "hooks.json")
 	t.Setenv("MGY_HOOKS_CONFIG_PATH", hooksPath)
 

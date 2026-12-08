@@ -17,6 +17,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 // ============================================================================
@@ -28,7 +30,7 @@ func TestWave1_LocalFallbackSearch_BlocksSensitiveFilesDirsSymlinksAndPrivateKey
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
 	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
 	resetWorkspaceRootsForTest()
@@ -143,7 +145,7 @@ func TestWave1_LocalFallbackSearch_SemaphoreRespectsContextCancel(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -186,7 +188,7 @@ func TestWave1_ResolveWorkspaceTarget_CascadeIDValidatesDir(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
 	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
 	resetWorkspaceRootsForTest()
@@ -240,7 +242,7 @@ func TestWave1_UpstreamSearchHits_FilterSensitivePaths(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", "")
 	t.Setenv("MULTIGRAVITY_ALLOWED_WORKSPACE_ROOTS", "")
 	resetWorkspaceRootsForTest()
@@ -356,7 +358,7 @@ func TestWave1_SafeFileServing_RawEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -433,7 +435,7 @@ func TestWave1_SafeFileServing_ZipEntryEndpoint(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -584,7 +586,7 @@ func TestWave1_SafeFileServing_StaticArtifactsOnlineAndOffline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 

@@ -10,6 +10,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func requireGit(t *testing.T) {
@@ -24,7 +26,7 @@ func requireGit(t *testing.T) {
 func newTestRepo(t *testing.T) string {
 	t.Helper()
 	requireGit(t)
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(t.TempDir(), "gitconfig"))
 
@@ -316,8 +318,7 @@ func TestFileURIToLocalPath(t *testing.T) {
 
 func TestHandleGitStatusByWorkspaceURI(t *testing.T) {
 	requireGit(t)
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
 	t.Setenv("GIT_CONFIG_GLOBAL", filepath.Join(home, ".gitconfig"))
 

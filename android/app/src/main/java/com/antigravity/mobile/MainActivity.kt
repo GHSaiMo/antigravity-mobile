@@ -65,6 +65,8 @@ import com.antigravity.mobile.data.service.ShareInbox
 import com.antigravity.mobile.data.model.ConversationStatus
 import com.antigravity.mobile.ui.components.ShareTargetSheet
 import androidx.core.content.IntentCompat
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.compose.foundation.layout.fillMaxSize
@@ -113,6 +115,7 @@ internal fun resolvePairingRouting(
 
 class MainActivity : ComponentActivity() {
 
+    private lateinit var session: MainSessionViewModel
     private lateinit var prefs: PreferencesManager
     private lateinit var connectionManager: ConnectionManager
     private lateinit var apiClient: ApiClient
@@ -173,117 +176,36 @@ class MainActivity : ComponentActivity() {
             }
         }
         DemoGateway.isEnabled = prefs.isDemoMode
-        if (prefs.isDemoMode) {
+        if (savedInstanceState == null && prefs.isDemoMode) {
             DemoGateway.reset()
         }
-        gatewayProfileStore = GatewayProfileStore.getOrCreate(applicationContext, prefs)
-        connectionManager = ConnectionManager(applicationContext)
-        connectionManager.startMonitoring(prefs)
-        apiClient = ApiClient(applicationContext, prefs, connectionManager)
-        wsClient = StreamWebSocketClient(prefs, connectionManager)
-        draftSyncManager = DraftSyncManager(apiClient, prefs)
-        cacheManager = CacheManager.shared(applicationContext)
-        cacheManager.pruneRollingCaches(prefs.cacheRetentionDays, prefs.mediaCacheMaxMB)
-        val documentCacheManager = com.antigravity.mobile.data.service.DocumentCacheManager(applicationContext)
-        gatewayProfileStore.attachRuntimeDependencies(
-            cacheManager = cacheManager,
-            documentCacheManager = documentCacheManager,
-            connectionManager = connectionManager,
-            apiClient = apiClient,
-            wsClient = wsClient
-        )
-        // LiveActivityNotificationManager.getOrCreate syncs notification channels once on creation.
-        liveActivityManager = com.antigravity.mobile.data.service.LiveActivityNotificationManager.getOrCreate(
-            context = applicationContext,
-            prefs = prefs,
-            apiClient = apiClient
-        )
 
-        // Initialize Coil SVG and Gateway Auth Header interceptor lazily on Coil's background thread
-        // so MainActivity.onCreate() never triggers synchronous OkHttp/CacheDir disk I/O on Main.
-        coil.Coil.setImageLoader(
-            coil.ImageLoader.Builder(applicationContext)
-                .okHttpClient {
-                    apiClient.okHttpClient.newBuilder()
-                        .addInterceptor { chain ->
-                            val request = chain.request()
-                            val token = prefs.deviceToken
-                            val path = request.url.encodedPath
-                            val isGatewayPath = path.startsWith("/api/v1/files/raw") ||
-                                path.startsWith("/api/v1/files/zip-entry") ||
-                                path.startsWith("/api/v1/attachments/") ||
-                                path.startsWith("/static/")
-                            val isTrustedGatewayOrigin = ApiClient.isConfiguredGatewayOrigin(request.url, prefs)
-                            if (!token.isNullOrBlank() && isGatewayPath && isTrustedGatewayOrigin && request.header("Authorization") == null) {
-                                val newRequest = request.newBuilder()
-                                    .header("Authorization", "Bearer $token")
-                                    .header("x-device-token", token)
-                                    .build()
-                                chain.proceed(newRequest)
-                            } else {
-                                chain.proceed(request)
-                            }
-                        }
-                        .addNetworkInterceptor { chain ->
-                            val netReq = chain.request()
-                            if (!ApiClient.isConfiguredGatewayOrigin(netReq.url, prefs) &&
-                                (netReq.header("Authorization") != null || netReq.header("x-device-token") != null)
-                            ) {
-                                chain.proceed(
-                                    netReq.newBuilder()
-                                        .removeHeader("Authorization")
-                                        .removeHeader("x-device-token")
-                                        .build()
-                                )
-                            } else {
-                                chain.proceed(netReq)
-                            }
-                        }
-                        .build()
-                }
-                .respectCacheHeaders(false)
-                .memoryCache {
-                    coil.memory.MemoryCache.Builder(applicationContext)
-                        .maxSizePercent(0.20)
-                        .build()
-                }
-                .diskCache {
-                    coil.disk.DiskCache.Builder()
-                        .directory(applicationContext.cacheDir.resolve("image_cache"))
-                        .maxSizeBytes(100L * 1024L * 1024L)
-                        .build()
-                }
-                .components {
-                    add(coil.decode.SvgDecoder.Factory())
-                }
-                .build()
-        )
+        // Manage Activity-session services and ViewModels via ViewModelProvider so they survive
+        // configuration changes cleanly and run onCleared() (closing WS scopes, DraftSyncManager,
+        // ConversationEventsClient, and removing ConnectionManager route listeners) when finishing.
+        session = ViewModelProvider(
+            this,
+            MainSessionViewModel.factory(applicationContext)
+        )[MainSessionViewModel::class.java]
+        gatewayProfileStore = session.gatewayProfileStore
+        connectionManager = session.connectionManager
+        apiClient = session.apiClient
+        wsClient = session.wsClient
+        draftSyncManager = session.draftSyncManager
+        cacheManager = session.cacheManager
+        liveActivityManager = requireNotNull(session.liveActivityManager)
 
-        // Initialize ViewModels
-        pairingViewModel = PairingViewModel(apiClient, prefs)
-        conversationListViewModel = ConversationListViewModel(
-            apiClient = apiClient,
-            prefs = prefs,
-            cacheManager = cacheManager,
-            liveActivityManager = liveActivityManager,
-            connectionManager = connectionManager,
-            draftSyncManager = draftSyncManager
-        )
+        val vmFactory = MainViewModelFactory(session)
+        val viewModelProvider = ViewModelProvider(this, vmFactory)
+        pairingViewModel = viewModelProvider[PairingViewModel::class.java]
+        conversationListViewModel = viewModelProvider[ConversationListViewModel::class.java]
+        chatViewModel = viewModelProvider[ChatViewModel::class.java]
+
         pairingViewModel.setPreheatAction {
             conversationListViewModel.loadInitialData()
         }
-        chatViewModel = ChatViewModel(
-            apiClient = apiClient,
-            wsClient = wsClient,
-            prefs = prefs,
-            documentCacheManager = documentCacheManager,
-            liveActivityManager = liveActivityManager,
-            cacheManager = cacheManager,
-            draftSyncManager = draftSyncManager
-        ).apply {
-            onConversationUpdated = { item ->
-                conversationListViewModel.upsertConversation(item)
-            }
+        chatViewModel.onConversationUpdated = { item ->
+            conversationListViewModel.upsertConversation(item)
         }
         liveActivityManager.onBackgroundTaskEnded = { cid, _ ->
             lifecycleScope.launch(Dispatchers.Main) {
@@ -1445,27 +1367,187 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         com.antigravity.mobile.ui.components.KaTeXRenderEngine.detachFromActivity(this)
         com.antigravity.mobile.ui.components.MermaidRenderEngine.detachFromActivity(this)
         activeNavController = null
         if (::liveActivityManager.isInitialized) {
             liveActivityManager.onBackgroundTaskEnded = null
         }
-        if (::chatViewModel.isInitialized) {
-            chatViewModel.onConversationUpdated = null
+        // When !isChangingConfigurations, super.onDestroy() invokes ViewModelStore.clear(), which
+        // triggers onCleared() on PairingViewModel, ConversationListViewModel (eventsClient.close +
+        // routeChangeListener removal), ChatViewModel, and MainSessionViewModel (wsClient.close +
+        // draftSyncManager.close + connectionManager.stopMonitoring). During configuration changes,
+        // ViewModels and their backing session services stay alive seamlessly.
+        super.onDestroy()
+    }
+}
+
+/**
+ * Activity-session scoped dependency graph managed by [ViewModelProvider] so core services
+ * survive configuration changes alongside [PairingViewModel], [ConversationListViewModel], and
+ * [ChatViewModel], and are torn down cleanly in [onCleared] when the Activity finishes.
+ */
+internal class MainSessionViewModel(
+    appContext: android.content.Context,
+    configureImageLoader: Boolean = true,
+    val prefs: PreferencesManager = PreferencesManager.shared(appContext),
+    enableLiveActivity: Boolean = true
+) : ViewModel() {
+    val gatewayProfileStore: GatewayProfileStore = GatewayProfileStore.getOrCreate(appContext, prefs)
+    val connectionManager: ConnectionManager = ConnectionManager(appContext).apply {
+        startMonitoring(prefs)
+    }
+    val apiClient: ApiClient = ApiClient(appContext, prefs, connectionManager)
+    val wsClient: StreamWebSocketClient = StreamWebSocketClient(prefs, connectionManager)
+    val draftSyncManager: DraftSyncManager = DraftSyncManager(apiClient, prefs)
+    val cacheManager: CacheManager = CacheManager.shared(appContext).apply {
+        pruneRollingCaches(prefs.cacheRetentionDays, prefs.mediaCacheMaxMB)
+    }
+    val documentCacheManager: com.antigravity.mobile.data.service.DocumentCacheManager =
+        com.antigravity.mobile.data.service.DocumentCacheManager(appContext)
+    val liveActivityManager: com.antigravity.mobile.data.service.LiveActivityNotificationManager?
+
+    init {
+        gatewayProfileStore.attachRuntimeDependencies(
+            cacheManager = cacheManager,
+            documentCacheManager = documentCacheManager,
+            connectionManager = connectionManager,
+            apiClient = apiClient,
+            wsClient = wsClient
+        )
+        // LiveActivityNotificationManager.getOrCreate syncs notification channels once on creation.
+        liveActivityManager = if (enableLiveActivity) {
+            com.antigravity.mobile.data.service.LiveActivityNotificationManager.getOrCreate(
+                context = appContext,
+                prefs = prefs,
+                apiClient = apiClient
+            )
+        } else {
+            null
         }
-        if (::conversationListViewModel.isInitialized) {
-            conversationListViewModel.stopAutoRefresh()
+
+        if (configureImageLoader) {
+            // Initialize Coil SVG and Gateway Auth Header interceptor once per Activity session
+            // lazily on Coil's background thread (never on config change or Main Thread disk I/O).
+            coil.Coil.setImageLoader(
+                coil.ImageLoader.Builder(appContext)
+                    .okHttpClient {
+                        apiClient.okHttpClient.newBuilder()
+                            .addInterceptor { chain ->
+                                val request = chain.request()
+                                val token = prefs.deviceToken
+                                val path = request.url.encodedPath
+                                val isGatewayPath = path.startsWith("/api/v1/files/raw") ||
+                                    path.startsWith("/api/v1/files/zip-entry") ||
+                                    path.startsWith("/api/v1/attachments/") ||
+                                    path.startsWith("/static/")
+                                val isTrustedGatewayOrigin = ApiClient.isConfiguredGatewayOrigin(request.url, prefs)
+                                if (!token.isNullOrBlank() && isGatewayPath && isTrustedGatewayOrigin && request.header("Authorization") == null) {
+                                    val newRequest = request.newBuilder()
+                                        .header("Authorization", "Bearer $token")
+                                        .header("x-device-token", token)
+                                        .build()
+                                    chain.proceed(newRequest)
+                                } else {
+                                    chain.proceed(request)
+                                }
+                            }
+                            .addNetworkInterceptor { chain ->
+                                val netReq = chain.request()
+                                if (!ApiClient.isConfiguredGatewayOrigin(netReq.url, prefs) &&
+                                    (netReq.header("Authorization") != null || netReq.header("x-device-token") != null)
+                                ) {
+                                    chain.proceed(
+                                        netReq.newBuilder()
+                                            .removeHeader("Authorization")
+                                            .removeHeader("x-device-token")
+                                            .build()
+                                    )
+                                } else {
+                                    chain.proceed(netReq)
+                                }
+                            }
+                            .build()
+                    }
+                    .respectCacheHeaders(false)
+                    .memoryCache {
+                        coil.memory.MemoryCache.Builder(appContext)
+                            .maxSizePercent(0.20)
+                            .build()
+                    }
+                    .diskCache {
+                        coil.disk.DiskCache.Builder()
+                            .directory(appContext.cacheDir.resolve("image_cache"))
+                            .maxSizeBytes(100L * 1024L * 1024L)
+                            .build()
+                    }
+                    .components {
+                        add(coil.decode.SvgDecoder.Factory())
+                    }
+                    .build()
+            )
         }
-        if (::wsClient.isInitialized) {
-            wsClient.disconnect(intentional = true)
+    }
+
+    override fun onCleared() {
+        wsClient.close()
+        draftSyncManager.close()
+        connectionManager.stopMonitoring()
+        super.onCleared()
+    }
+
+    companion object {
+        fun factory(
+            appContext: android.content.Context,
+            configureImageLoader: Boolean = true,
+            prefs: PreferencesManager? = null,
+            enableLiveActivity: Boolean = true
+        ): ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T {
+                if (modelClass.isAssignableFrom(MainSessionViewModel::class.java)) {
+                    val resolvedCtx = appContext.applicationContext ?: appContext
+                    return MainSessionViewModel(
+                        appContext = resolvedCtx,
+                        configureImageLoader = configureImageLoader,
+                        prefs = prefs ?: PreferencesManager.shared(resolvedCtx),
+                        enableLiveActivity = enableLiveActivity
+                    ) as T
+                }
+                throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
+            }
         }
-        if (::draftSyncManager.isInitialized) {
-            draftSyncManager.close()
-        }
-        if (::connectionManager.isInitialized) {
-            connectionManager.stopMonitoring()
+    }
+}
+
+internal class MainViewModelFactory(
+    private val session: MainSessionViewModel
+) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+        return when {
+            modelClass.isAssignableFrom(PairingViewModel::class.java) ->
+                PairingViewModel(session.apiClient, session.prefs) as T
+            modelClass.isAssignableFrom(ConversationListViewModel::class.java) ->
+                ConversationListViewModel(
+                    apiClient = session.apiClient,
+                    prefs = session.prefs,
+                    cacheManager = session.cacheManager,
+                    liveActivityManager = session.liveActivityManager,
+                    connectionManager = session.connectionManager,
+                    draftSyncManager = session.draftSyncManager
+                ) as T
+            modelClass.isAssignableFrom(ChatViewModel::class.java) ->
+                ChatViewModel(
+                    apiClient = session.apiClient,
+                    wsClient = session.wsClient,
+                    prefs = session.prefs,
+                    documentCacheManager = session.documentCacheManager,
+                    liveActivityManager = session.liveActivityManager,
+                    cacheManager = session.cacheManager,
+                    draftSyncManager = session.draftSyncManager
+                ) as T
+            else -> throw IllegalArgumentException("Unknown ViewModel class: ${modelClass.name}")
         }
     }
 }

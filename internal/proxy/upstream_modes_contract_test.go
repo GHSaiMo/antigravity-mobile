@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 // TestThreeModeUpstreamHTTPContractMatrix exercises a single mock TLS upstream switched
@@ -22,7 +23,7 @@ import (
 // contracts of /gateway/status, /gateway/desktop/update, /gateway/models,
 // /gateway/upstream/launch, and Desktop Web HandleDesktopIndex (/).
 func TestThreeModeUpstreamHTTPContractMatrix(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	ClearDesktopStaticCache()
 	liveModels.invalidate()
 	t.Cleanup(func() {
@@ -141,18 +142,18 @@ func TestThreeModeUpstreamHTTPContractMatrix(t *testing.T) {
 	t.Cleanup(func() { lookupProcessDetails = origLookup })
 
 	type matrixCase struct {
-		name               string
-		info               inspector.InstanceInfo
-		behavior           mockModeBehavior
-		preferCLI          bool
-		wantIsCLI          bool
-		wantVoiceUnavail   bool
-		wantRemoteCalls    int
-		wantUpdateAvail    bool
-		wantLatestVersion  string
-		wantLaunchTarget   string
-		wantIndexStatus    int
-		wantIndexRedirect  string
+		name              string
+		info              inspector.InstanceInfo
+		behavior          mockModeBehavior
+		preferCLI         bool
+		wantIsCLI         bool
+		wantVoiceUnavail  bool
+		wantRemoteCalls   int
+		wantUpdateAvail   bool
+		wantLatestVersion string
+		wantLaunchTarget  string
+		wantIndexStatus   int
+		wantIndexRedirect string
 	}
 
 	cases := []matrixCase{

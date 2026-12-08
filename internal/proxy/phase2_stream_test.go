@@ -15,6 +15,8 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func writeConnectFrame(w http.ResponseWriter, flusher http.Flusher, payload interface{}) error {
@@ -447,8 +449,7 @@ func TestPhase2SQLiteHierarchyFastPath(t *testing.T) {
 		return
 	}
 
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	dbDir := filepath.Join(tmpHome, ".gemini", "antigravity")
 	if err := os.MkdirAll(dbDir, 0o755); err != nil {
 		t.Fatal(err)

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/testutil"
 	"antigravity-mobile/internal/updater"
 )
 
@@ -81,7 +82,7 @@ func TestGatewaySelfUpdate_OfflineDegradesGracefully(t *testing.T) {
 }
 
 func TestGatewaySelfUpdate_ApplyGuardsAndLifecycle(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := &Proxy{}
 	p.SetGatewayVersion("1.2.7")
@@ -229,7 +230,7 @@ func TestGatewaySelfUpdate_FailureDoesNotRestart(t *testing.T) {
 }
 
 func TestGatewaySelfUpdate_ApplyReusesFreshCheckedTag(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	p := &Proxy{}
 	p.SetGatewayVersion("1.2.7")

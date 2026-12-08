@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
@@ -65,6 +66,12 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 		if cached, ok := getCachedCmdline(pid, now); ok {
 			res[pid] = cached
 			continue
+		}
+		if pid == os.Getpid() {
+			if cmd := selfProcessCmdline(); cmd != "" {
+				res[pid] = cmd
+				continue
+			}
 		}
 		winMissingPIDMu.RLock()
 		exp, missing := winMissingPIDCache[pid]

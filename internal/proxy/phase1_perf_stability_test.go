@@ -24,6 +24,7 @@ import (
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 // TestPhase1EnrichSummariesHierarchyStampAndSingleflight verifies #9.5 and #9.12:
@@ -31,9 +32,7 @@ import (
 // concurrent callers coalesce via singleflight, WAL mutation triggers rescan,
 // and hierarchyCache stays bounded.
 func TestPhase1EnrichSummariesHierarchyStampAndSingleflight(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	t.Setenv("USERPROFILE", home)
+	home := testutil.TempHome(t)
 
 	// Isolate activeAntigravityDataDir so getAntigravityDBPath uses our temp HOME.
 	activeAntigravityDataDirMu.RLock()
@@ -392,9 +391,7 @@ func TestPhase1DesktopRPCCacheSingleflightAndHeaderCloneRace(t *testing.T) {
 
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			tmpHome := t.TempDir()
-			t.Setenv("HOME", tmpHome)
-			t.Setenv("USERPROFILE", tmpHome)
+			testutil.TempHome(t)
 			p := NewProxy(inspector.NewInspector(time.Hour))
 			t.Cleanup(p.Shutdown)
 			var upstreamHits atomic.Int32
@@ -492,9 +489,7 @@ func TestPhase1ModifyResponseCapAndSinglePassFileTypes(t *testing.T) {
 	}
 
 	// 2. ReverseProxy.ModifyResponse cap + gzip + streaming fallback over HTTPS.
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
-	t.Setenv("USERPROFILE", tmpHome)
+	testutil.TempHome(t)
 	origLimit := fileTypeNormalizeLimitBytes
 	fileTypeNormalizeLimitBytes = 4096
 	t.Cleanup(func() {
@@ -814,9 +809,7 @@ func TestPhase1BoundedCacheEvictionCaps(t *testing.T) {
 	}
 
 	// 3. titleTranslatorState handled / failBackoff / baselineIDs caps
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
-	t.Setenv("USERPROFILE", tmpHome)
+	testutil.TempHome(t)
 	p := NewProxy(inspector.NewInspector(time.Hour))
 	t.Cleanup(p.Shutdown)
 	ts := &p.titleTranslator

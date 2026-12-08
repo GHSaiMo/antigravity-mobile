@@ -9,6 +9,14 @@ import (
 	"time"
 )
 
+// streamFirstFetchErrBackoff controls retry backoffs when a cascade stream's initial
+// upstream fetch fails. Package-level vars so unit tests can shorten retry wait times.
+var (
+	streamFirstFetchErrBackoff      = 1000 * time.Millisecond
+	streamFirstFetchErrBackoffMid   = 2000 * time.Millisecond
+	streamFirstFetchErrBackoffHeavy = 5000 * time.Millisecond
+)
+
 // cascadeStreamHubKey identifies a shared stream producer. Clients sharing the same
 // (cascadeID, uiLang, langHint) share one upstream polling/reactive producer and parse pass,
 // while projecting independent wire shapes (format=messages vs steps, messages=0, paged/stepWindow,
@@ -380,18 +388,18 @@ func (s *cascadeStreamSlot) run() {
 		}
 
 		t1 := time.Now()
-		rawResp, err := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, maxAge)
+		rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(s.ctx, cascadeID, port, token, maxAge)
 		if firstFetch && (err != nil || (rawResp != nil && len(rawResp.Trajectory.Steps) == 0)) && port > 0 && !strings.Contains(fmt.Sprint(err), errUpstreamTrajectoryTooLarge.Error()) {
 			defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
 				Stage:   "loading_trajectory",
 				Percent: 32,
 			})
-			if loadErr := p.LoadTrajectory(cascadeID, port, token); loadErr == nil {
+			if loadErr := p.LoadTrajectoryContext(s.ctx, cascadeID, port, token); loadErr == nil {
 				defaultTrajCache.trajCacheMu.Lock()
 				delete(defaultTrajCache.trajCache, cascadeID)
 				defaultTrajCache.trajCacheMu.Unlock()
 				trajFlights.forget(cascadeID)
-				if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
+				if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(s.ctx, cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
 					rawResp = retryResp
 					err = nil
 				}
@@ -416,11 +424,11 @@ func (s *cascadeStreamSlot) run() {
 				desktopModelName: desktopModelName,
 				fallbackTitle:    s.initialTitle,
 			})
-			backoff := 1000 * time.Millisecond
+			backoff := streamFirstFetchErrBackoff
 			if firstFetchErrCount >= 6 {
-				backoff = 5000 * time.Millisecond
+				backoff = streamFirstFetchErrBackoffHeavy
 			} else if firstFetchErrCount >= 3 {
-				backoff = 2000 * time.Millisecond
+				backoff = streamFirstFetchErrBackoffMid
 			}
 			resetTickerSafe(ticker, backoff)
 			return
@@ -569,7 +577,7 @@ func (s *cascadeStreamSlot) run() {
 				})
 			}
 		} else {
-			baseMeta = p.fetchUpstreamGeneratorMetadata(cascadeID, port, token)
+			baseMeta = p.fetchUpstreamGeneratorMetadataContext(s.ctx, cascadeID, port, token)
 		}
 		if baseMeta != nil || !firstFetch {
 			details.ContextMeter = applyTrajectoryContextEnrichmentForLang(

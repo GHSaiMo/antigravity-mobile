@@ -528,10 +528,13 @@ func (p *Proxy) subagentLiveSignatureWithView(raw *upstreamTrajectoryResp, view 
 }
 
 // callForceStopCascadeTree stops a conversation and everything it spawned, returning the ids actually stopped.
-func (p *Proxy) callForceStopCascadeTree(conversationID string, port int, token string) ([]string, error) {
+func (p *Proxy) callForceStopCascadeTree(ctx context.Context, conversationID string, port int, token string) ([]string, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	body, _ := json.Marshal(map[string]string{"conversationId": conversationID})
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/ForceStopCascadeTree", port)
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(string(body)))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader(string(body)))
 	if err != nil {
 		return nil, err
 	}
@@ -593,7 +596,7 @@ func (p *Proxy) HandleSubagentStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	stopped, err := p.callForceStopCascadeTree(id, port, token)
+	stopped, err := p.callForceStopCascadeTree(r.Context(), id, port, token)
 	if err != nil {
 		slog.Warn(fmt.Sprintf("[Proxy] Stop subagent failed (%s)", shortCascadeID(id)), "err", err)
 		writeJSONError(w, "stop subagent failed: "+err.Error(), http.StatusInternalServerError)

@@ -13,6 +13,7 @@ import (
 
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/logx"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestHandleDiagnosticLogs(t *testing.T) {
@@ -61,8 +62,7 @@ func TestHandleDiagnosticLogs(t *testing.T) {
 }
 
 func TestHandleClientDiagnosticReportsAndLogsIntegration(t *testing.T) {
-	tmpHome := t.TempDir()
-	t.Setenv("HOME", tmpHome)
+	tmpHome := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	logx.DefaultRingBuffer().Reset()
 	var sink bytes.Buffer

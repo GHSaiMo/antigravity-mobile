@@ -11,6 +11,7 @@ import (
 	"testing"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func newContractMockProxy(t *testing.T, handler http.HandlerFunc) *Proxy {
@@ -37,7 +38,7 @@ func newContractMockProxy(t *testing.T, handler http.HandlerFunc) *Proxy {
 // cascades, even when upstream GetCascadeConfig / lastKnownCascadeConfig is polluted with
 // Orchestrator planExecuteConfig, declarativeMixinConfig, and stale toolConfig permissions.
 func TestHandleCreateCascade_OrdinarySessionExplicitlyClearsOrchestratorAndPermissions(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	liveModels.invalidate()
 	t.Cleanup(func() { liveModels.invalidate() })
 
@@ -58,12 +59,12 @@ func TestHandleCreateCascade_OrdinarySessionExplicitlyClearsOrchestratorAndPermi
 	t.Cleanup(func() { SetLastKnownCascadeConfig(nil) })
 
 	var (
-		mu             sync.Mutex
-		nextSeq        int
-		capturedStart  map[string]interface{}
-		capturedAnn    map[string]interface{}
-		capturedSend   map[string]interface{}
-		sendCalled     bool
+		mu            sync.Mutex
+		nextSeq       int
+		capturedStart map[string]interface{}
+		capturedAnn   map[string]interface{}
+		capturedSend  map[string]interface{}
+		sendCalled    bool
 	)
 
 	p := newContractMockProxy(t, func(w http.ResponseWriter, r *http.Request) {
@@ -268,7 +269,7 @@ func TestHandleCreateCascade_OrdinarySessionExplicitlyClearsOrchestratorAndPermi
 // Orchestrator creation path sets annotations.planExecute=true, valid planExecuteConfig.executionModel,
 // strips declarativeMixinConfig, and enables customAgentSpec.builtinAgent.defaultAgent.planExecute=true.
 func TestHandleCreateCascade_OrchestratorSessionEnablesPlanExecuteContract(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	liveModels.invalidate()
 	t.Cleanup(func() { liveModels.invalidate() })
 
@@ -339,7 +340,7 @@ func TestHandleCreateCascade_OrchestratorSessionEnablesPlanExecuteContract(t *te
 // TestConnectRPC_SendUserCascadeMessageFieldContract locks field-level rewrites, header stripping,
 // non-builtin customAgentSpec preservation, and validation error codes on SendUserCascadeMessage.
 func TestConnectRPC_SendUserCascadeMessageFieldContract(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	liveModels.invalidate()
 	t.Cleanup(func() { liveModels.invalidate() })
 
@@ -471,7 +472,7 @@ func TestConnectRPC_SendUserCascadeMessageFieldContract(t *testing.T) {
 // TestConnectRPC_StartCascadeAndAnnotationsFieldContract locks source upgrading on StartCascade
 // and legacy SetCascadeTrajectoryMetadata -> UpdateConversationAnnotations path/payload rewriting.
 func TestConnectRPC_StartCascadeAndAnnotationsFieldContract(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var (
 		mu           sync.Mutex
@@ -593,7 +594,7 @@ func TestConnectRPC_StartCascadeAndAnnotationsFieldContract(t *testing.T) {
 // payloads add unknown future fields, alternate JSON scalar types (e.g. string maxTokens),
 // executor error termination fields, subagents, or /btw side-question branches.
 func TestConnectRPC_PayloadDriftResilienceContract(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	liveModels.invalidate()
 	t.Cleanup(func() { liveModels.invalidate() })
 

@@ -915,6 +915,7 @@ func (p *Proxy) fetchUpstreamModels(ctx context.Context, port int, token string)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
 		return nil, fmt.Errorf("GetAvailableModels returned HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {
@@ -1048,6 +1049,7 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
 		return nil, fmt.Errorf("GetMendelFlags returned HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {
@@ -1600,6 +1602,11 @@ func (p *Proxy) refreshLiveModelsForGen(ctx context.Context, port int, token str
 	return nil
 }
 
+// postSwitchModelRefreshRetryDelay controls the wait between failed post-switch model
+// refresh attempts. Kept as a package-level var so unit tests can shorten it without
+// altering production behavior.
+var postSwitchModelRefreshRetryDelay = 500 * time.Millisecond
+
 // RefreshLiveModelsAfterSwitch invalidates cached models and fetches the new account's
 // available models once Antigravity has relaunched and signed in.
 func (p *Proxy) RefreshLiveModelsAfterSwitch(ctx context.Context) {
@@ -1612,8 +1619,9 @@ func (p *Proxy) RefreshLiveModelsAfterSwitch(ctx context.Context) {
 	p.cachedUserAt = time.Time{}
 	p.userStatusMu.Unlock()
 
+	const maxAttempts = 3
 	deadline := time.Now().Add(6 * time.Second)
-	for attempt := 0; attempt < 3; attempt++ {
+	for attempt := 0; attempt < maxAttempts; attempt++ {
 		if ctx.Err() != nil {
 			return
 		}
@@ -1627,13 +1635,17 @@ func (p *Proxy) RefreshLiveModelsAfterSwitch(ctx context.Context) {
 				slog.Warn("[Models] post-switch refresh attempt failed", "attempt", attempt+1, "err", err)
 			}
 		}
-		if time.Now().After(deadline) {
+		if attempt >= maxAttempts-1 || time.Now().After(deadline) {
 			return
+		}
+		delay := postSwitchModelRefreshRetryDelay
+		if delay <= 0 {
+			continue
 		}
 		select {
 		case <-ctx.Done():
 			return
-		case <-time.After(500 * time.Millisecond):
+		case <-time.After(delay):
 		}
 	}
 }

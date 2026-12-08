@@ -25,6 +25,7 @@ import (
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/notifier"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 
 	"github.com/gorilla/websocket"
 )
@@ -168,7 +169,7 @@ func TestStoreAndDiscoveryPacket(t *testing.T) {
 }
 
 func TestPhase1TrajectoriesAggregationOfflineIsolationAndFilter(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// Remote node M1
 	m1Token := DeriveNodeToken("cluster-sec", "m1")
@@ -320,7 +321,7 @@ func TestPhase1TrajectoriesAggregationOfflineIsolationAndFilter(t *testing.T) {
 }
 
 func TestPhase1CascadeHTTPRoutingAndWSBridge(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	m1Token := "node-tok-m1"
@@ -421,7 +422,7 @@ func TestPhase1CascadeHTTPRoutingAndWSBridge(t *testing.T) {
 }
 
 func TestPhase1EventsFanInAndPushRelay(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// Mock remote node with /gateway/events WS that emits a "changed" frame on trigger.
 	upgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
@@ -553,7 +554,7 @@ func TestPhase1EventsFanInAndPushRelay(t *testing.T) {
 }
 
 func TestPhase2ProjectsAndStartCascadeRouting(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	const collidingPath = "/Users/dev/Projects/shared-app"
 	const collidingURI = "file:///Users/dev/Projects/shared-app"
@@ -653,7 +654,7 @@ func TestPhase2ProjectsAndStartCascadeRouting(t *testing.T) {
 func TestPhase2AttachmentLazyReplication(t *testing.T) {
 	hubInbox := filepath.Join(t.TempDir(), "hub-inbox")
 	t.Setenv("MGY_INBOX_DIR", hubInbox)
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// Remote node M1 receives replicated attachment upload and SendUserCascadeMessage
 	var remoteUploadedBytes []byte
@@ -741,7 +742,7 @@ func TestPhase2AttachmentLazyReplication(t *testing.T) {
 }
 
 func TestPhase2CrossNodeFilesSearchTasksAndPermissions(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var remotePermPreset string
 	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -884,7 +885,7 @@ func TestPhase2CrossNodeFilesSearchTasksAndPermissions(t *testing.T) {
 }
 
 func TestHeadlessHubMode(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -964,7 +965,7 @@ func writeMaybeGzip(w http.ResponseWriter, r *http.Request, v any) {
 }
 
 func TestHub_AIAssistPrefsBroadcastAndWSAcceptLanguage(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var mu sync.Mutex
 	var gotPrefsBody, gotPrefsAL, gotWSAL string
@@ -1136,7 +1137,7 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 }
 
 func TestHeadlessHubRoutesAIAssistTranslateToRemoteNode(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	m1Token := DeriveNodeToken("cluster-sec", "m1")
 	var remoteHits int32
@@ -1199,7 +1200,7 @@ func TestHeadlessHubRoutesAIAssistTranslateToRemoteNode(t *testing.T) {
 }
 
 func TestHubCascadeMissDoesNotMisrouteAndProbesHiddenSubagent(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var localDefaultHits atomic.Int32
 	var remoteSubagentHits atomic.Int32
@@ -1318,7 +1319,7 @@ func TestHubCascadeMissDoesNotMisrouteAndProbesHiddenSubagent(t *testing.T) {
 }
 
 func TestHubBtwRoutingAttachmentsAndLocalInspect(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	var remoteAttUploaded atomic.Int32
 	var remoteReplyBody map[string]any
@@ -1439,7 +1440,7 @@ func TestHubBtwRoutingAttachmentsAndLocalInspect(t *testing.T) {
 }
 
 func TestHubSlashCommandsScopedAndAggregated(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/gateway/slash-commands" {
@@ -1535,7 +1536,7 @@ func TestHubSlashCommandsScopedAndAggregated(t *testing.T) {
 }
 
 func TestHubForwardInspectedResponseOver8MiBIntact(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// Build a valid JSON response strictly larger than the 8 MiB passive inspection cap.
 	bigBlob := strings.Repeat("A", (8<<20)+256*1024)
@@ -1603,7 +1604,7 @@ func TestHubForwardInspectedResponseOver8MiBIntact(t *testing.T) {
 }
 
 func TestHubDiagnosticsLogsPinnedLocallyWithOptionalNodeOverride(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/gateway/diagnostics/logs" {
@@ -1686,7 +1687,7 @@ func TestHubDiagnosticsLogsPinnedLocallyWithOptionalNodeOverride(t *testing.T) {
 }
 
 func TestHubForwardSendUserCascadeMessageUsesStreamClient(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	m1 := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage") {
@@ -1729,7 +1730,7 @@ func TestHubForwardSendUserCascadeMessageUsesStreamClient(t *testing.T) {
 }
 
 func TestHubSplitBrain_QueueMode_AggregatedMute_CloudDraft_AndConvOrderEvent(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 
 	var remoteQueueMode atomic.Value
@@ -1893,7 +1894,7 @@ func TestHubSplitBrain_QueueMode_AggregatedMute_CloudDraft_AndConvOrderEvent(t *
 }
 
 func TestHub_EventsHelloWatermarksAndDeviceRevocationDisconnect(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	dataDir := t.TempDir()
 	h, err := NewHub(Options{
 		HubName:          "TestHubWatermarks",
@@ -1967,8 +1968,7 @@ func TestHub_EventsHelloWatermarksAndDeviceRevocationDisconnect(t *testing.T) {
 }
 
 func TestHub_RemoteDraftCompactSuppressionSentFingerprintAndInFlightLock(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
 	t.Setenv("MGY_INBOX_DIR", filepath.Join(tmp, "Inbox"))
 
@@ -2119,7 +2119,7 @@ func TestHub_RemoteDraftCompactSuppressionSentFingerprintAndInFlightLock(t *test
 }
 
 func TestHub_AggregatedArchivedFallbackOnLegacyNodeAndDeepPagination(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 
 	// Legacy remote node (<= v1.3.2): returns 404 on /gateway/conversations/archived,
 	// and serves archived entries inside GetAllCascadeTrajectories.
@@ -2338,8 +2338,7 @@ func TestHubRoutesVirtualProjectAliasToRemoteNode(t *testing.T) {
 }
 
 func TestHubRemoteDeleteCascadeTrajectory_TombstonesHubDraft(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
 
 	const remoteCID = "cid-hub-delete-draft-1"

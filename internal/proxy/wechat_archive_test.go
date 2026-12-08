@@ -10,6 +10,8 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 func buildTestZip(t *testing.T, path string, entries map[string][]byte) {
@@ -56,7 +58,7 @@ func TestParseWeChatZipFileMultiDayAndMedia(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks(tmpHome); err == nil {
 		tmpHome = resolved
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 
@@ -123,7 +125,7 @@ func TestHandleWeChatChatArchiveAndZipEntry(t *testing.T) {
 	if resolved, err := filepath.EvalSymlinks(tmpHome); err == nil {
 		tmpHome = resolved
 	}
-	t.Setenv("HOME", tmpHome)
+	testutil.SetHome(t, tmpHome)
 	resetWorkspaceRootsForTest()
 	t.Cleanup(resetWorkspaceRootsForTest)
 

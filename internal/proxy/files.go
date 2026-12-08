@@ -1097,16 +1097,33 @@ func invalidateWorkspaceRootsCache() {
 // re-attaching any not-yet-created trailing path segments cleanly. This prevents parent-directory
 // symlink escapes even before a new file or subdirectory is created.
 func evalSymlinksExistingPrefix(p string) string {
+	resolved, _ := evalSymlinksExistingPrefixChecked(p)
+	if resolved != "" {
+		return resolved
+	}
+	clean := filepath.Clean(p)
+	if abs, err := filepath.Abs(clean); err == nil {
+		return abs
+	}
+	return clean
+}
+
+// evalSymlinksExistingPrefixChecked behaves like evalSymlinksExistingPrefix, but returns ok=false
+// (fail-closed) when p or any existing ancestor component is an unresolvable/dangling symlink.
+func evalSymlinksExistingPrefixChecked(p string) (string, bool) {
 	clean := filepath.Clean(p)
 	if abs, err := filepath.Abs(clean); err == nil {
 		clean = abs
 	}
 	if resolved, err := filepath.EvalSymlinks(clean); err == nil {
-		return resolved
+		return resolved, true
 	}
 	cur := clean
 	var tail []string
 	for {
+		if fi, lerr := os.Lstat(cur); lerr == nil && fi.Mode()&os.ModeSymlink != 0 {
+			return "", false
+		}
 		parent := filepath.Dir(cur)
 		base := filepath.Base(cur)
 		if parent == cur {
@@ -1119,10 +1136,10 @@ func evalSymlinksExistingPrefix(p string) string {
 			for i := len(tail) - 1; i >= 0; i-- {
 				out = filepath.Join(out, tail[i])
 			}
-			return out
+			return out, true
 		}
 	}
-	return clean
+	return clean, true
 }
 
 func appendNormalizedRootPrefix(dst []string, raw string) []string {
@@ -1334,14 +1351,114 @@ func resetWorkspaceRootsForTest() {
 // and is not a credential or secret file. Default allowlist is the user's home
 // (agent-generated PPTX/PDF/HTML/images live on Desktop, Downloads, Websites, etc.).
 func IsSafeFilePath(path string) bool {
-	return isSafePathUnderRoots(path, AllowedWorkspaceRoots())
+	return isSafePathUnderRootsWithOptions(path, AllowedWorkspaceRoots(), true)
 }
 
 // IsSafeReadableFilePath validates that the resolved path is within an allowed read-only
 // directory (AllowedReadableFileRoots, including system temp directories in default mode)
 // and is not a credential or secret file.
 func IsSafeReadableFilePath(path string) bool {
-	return isSafePathUnderRoots(path, AllowedReadableFileRoots())
+	return isSafePathUnderRootsWithOptions(path, AllowedReadableFileRoots(), false)
+}
+
+// isWindowsDriveRelativePath reports whether p is a Windows drive-relative rooted path (starts
+// with a single '/' or '\' without a drive letter or UNC '\\' / '//' prefix). On Windows,
+// filepath.Abs anchors such paths (e.g. /etc/passwd or /./etc/passwd) to the current working
+// drive, which would otherwise satisfy a non-system-drive allowlist.
+func isWindowsDriveRelativePath(p, goos string) bool {
+	if goos != "windows" {
+		return false
+	}
+	trimmed := strings.TrimSpace(p)
+	if trimmed == "" {
+		return false
+	}
+	if trimmed[0] != '/' && trimmed[0] != '\\' {
+		return false
+	}
+	if strings.HasPrefix(trimmed, `\\`) || strings.HasPrefix(trimmed, "//") {
+		return false
+	}
+	return true
+}
+
+func systemTempDirPrefixes() []string {
+	tmpDir := strings.TrimSpace(os.TempDir())
+	if tmpDir == "" {
+		return nil
+	}
+	clean := filepath.Clean(tmpDir)
+	out := []string{clean}
+	if resolved := evalSymlinksExistingPrefix(clean); resolved != "" {
+		resolvedClean := filepath.Clean(resolved)
+		if !strings.EqualFold(resolvedClean, clean) {
+			out = append(out, resolvedClean)
+		}
+	}
+	return out
+}
+
+// isPathUnderDirForOS reports whether p is dir itself or lives beneath dir, matching on full
+// directory boundaries so sibling folders such as "...\Temp2" never match "...\Temp".
+func isPathUnderDirForOS(goos, p, dir string) bool {
+	pTrim := strings.TrimSpace(p)
+	dTrim := strings.TrimSpace(dir)
+	if pTrim == "" || dTrim == "" {
+		return false
+	}
+	var normP, normD, sep string
+	if goos == "windows" {
+		sep = `\`
+		normP = strings.ReplaceAll(pTrim, "/", `\`)
+		normD = strings.ReplaceAll(dTrim, "/", `\`)
+	} else {
+		sep = "/"
+		normP = filepath.Clean(pTrim)
+		normD = filepath.Clean(dTrim)
+	}
+	if len(normD) > 1 && !(goos == "windows" && len(normD) == 3 && isWindowsDriveLetter(normD[0]) && normD[1] == ':' && normD[2] == '\\') {
+		normD = strings.TrimRight(normD, sep)
+	}
+	if normD == "" {
+		return false
+	}
+	if !strings.HasSuffix(normD, sep) {
+		normD += sep
+	}
+	return hasPathPrefixForOS(goos, normP, normD, sep)
+}
+
+// isBlockedWorkspaceTempPathForOS blocks Windows paths inside the system temporary directory
+// from being treated as writable workspace paths (on Windows os.TempDir() lives under
+// %USERPROFILE%\AppData\Local\Temp, which the default home root otherwise covers), while leaving
+// Unix/macOS untouched and still permitting temp paths when a configured/discovered root itself
+// resides inside tempDirs.
+func isBlockedWorkspaceTempPathForOS(goos, resolved string, roots, tempDirs []string) bool {
+	if goos != "windows" || strings.TrimSpace(resolved) == "" || len(tempDirs) == 0 {
+		return false
+	}
+	inTemp := false
+	for _, td := range tempDirs {
+		if isPathUnderDirForOS(goos, resolved, td) {
+			inTemp = true
+			break
+		}
+	}
+	if !inTemp {
+		return false
+	}
+	for _, root := range roots {
+		cleanRoot := strings.TrimSpace(root)
+		if cleanRoot == "" {
+			continue
+		}
+		for _, td := range tempDirs {
+			if isPathUnderDirForOS(goos, cleanRoot, td) && isPathUnderDirForOS(goos, resolved, cleanRoot) {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // hasUnsafeWindowsPathSyntax reports whether p contains Windows-specific path tricks
@@ -1432,14 +1549,24 @@ func isKeyExtensionPath(p string) bool {
 }
 
 func isSafePathUnderRoots(path string, roots []string) bool {
+	return isSafePathUnderRootsWithOptions(path, roots, false)
+}
+
+func isSafePathUnderRootsWithOptions(path string, roots []string, blockSystemTemp bool) bool {
 	if strings.TrimSpace(path) == "" || strings.ContainsRune(path, 0) {
 		return false
 	}
-	if hasUnsafeWindowsPathSyntax(path, runtime.GOOS) {
+	if hasUnsafeWindowsPathSyntax(path, runtime.GOOS) || isWindowsDriveRelativePath(path, runtime.GOOS) {
 		return false
 	}
 	clean := filepath.Clean(path)
-	resolved := evalSymlinksExistingPrefix(clean)
+	resolved, ok := evalSymlinksExistingPrefixChecked(clean)
+	if !ok {
+		return false
+	}
+	if blockSystemTemp && isBlockedWorkspaceTempPathForOS(runtime.GOOS, resolved, roots, systemTempDirPrefixes()) {
+		return false
+	}
 	return isSafeResolvedPathUnderRoots(resolved, roots)
 }
 

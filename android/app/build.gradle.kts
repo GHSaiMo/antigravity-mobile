@@ -250,6 +250,11 @@ gradle.taskGraph.whenReady {
 }
 
 // Preserve the standard `./gradlew compileReleaseKotlin` verification gate across both flavors.
+// Serialize play after direct so the two full-codebase Compose compilations do not contend for
+// the same Kotlin compiler heap and OOM on constrained CI runners or local machines.
+tasks.matching { it.name == "compilePlayReleaseKotlin" }.configureEach {
+    mustRunAfter("compileDirectReleaseKotlin")
+}
 tasks.register("compileReleaseKotlin") {
     group = "verification"
     description = "Compiles Release Kotlin sources for both direct and play distribution flavors."

@@ -80,6 +80,7 @@ var (
 	hierarchyMu                     sync.RWMutex
 	hierarchyCache                  = make(map[string]hierarchyMeta)
 	hierarchyDBStamp                string
+	hierarchyDBStampVal             sqliteDBStampKey
 	hierarchyFlights                flightGroup[map[string]hierarchyMeta]
 	readConversationSummariesPureGo = cockpit.ReadConversationSummariesPureGo
 )
@@ -111,17 +112,43 @@ type hierarchyMeta struct {
 	depth    int
 }
 
-func sqliteDBStamp(dbPath string) string {
+type sqliteDBStampKey struct {
+	dbPath  string
+	dbNano  int64
+	dbSize  int64
+	walNano int64
+	walSize int64
+}
+
+func readSQLiteDBStampKey(dbPath string) (sqliteDBStampKey, bool) {
 	fi, err := os.Stat(dbPath)
 	if err != nil {
-		return ""
+		return sqliteDBStampKey{}, false
 	}
 	var walNano, walSize int64
 	if wfi, werr := os.Stat(dbPath + "-wal"); werr == nil {
 		walNano = wfi.ModTime().UnixNano()
 		walSize = wfi.Size()
 	}
-	return fmt.Sprintf("%s|%d|%d|%d|%d", dbPath, fi.ModTime().UnixNano(), fi.Size(), walNano, walSize)
+	return sqliteDBStampKey{
+		dbPath:  dbPath,
+		dbNano:  fi.ModTime().UnixNano(),
+		dbSize:  fi.Size(),
+		walNano: walNano,
+		walSize: walSize,
+	}, true
+}
+
+func (k sqliteDBStampKey) format() string {
+	return fmt.Sprintf("%s|%d|%d|%d|%d", k.dbPath, k.dbNano, k.dbSize, k.walNano, k.walSize)
+}
+
+func sqliteDBStamp(dbPath string) string {
+	k, ok := readSQLiteDBStampKey(dbPath)
+	if !ok {
+		return ""
+	}
+	return k.format()
 }
 
 // getAntigravityDBPath returns the absolute path to conversation_summaries.db if it exists,
@@ -754,7 +781,7 @@ func EnrichSummariesHierarchy(ctx context.Context, summaries map[string]map[stri
 	}
 
 	var missingIDs []string
-	var recheckRunningIDs []string
+	hasRunningRecheck := false
 	hierarchyMu.RLock()
 	for id, s := range summaries {
 		if pid, ok := s["parentConversationId"].(string); ok && pid != "" {
@@ -783,14 +810,14 @@ func EnrichSummariesHierarchy(ctx context.Context, summaries map[string]map[stri
 				}
 				continue
 			}
-			recheckRunningIDs = append(recheckRunningIDs, id)
+			hasRunningRecheck = true
 			continue
 		}
 		missingIDs = append(missingIDs, id)
 	}
 	hierarchyMu.RUnlock()
 
-	if len(missingIDs) == 0 && len(recheckRunningIDs) == 0 {
+	if len(missingIDs) == 0 && !hasRunningRecheck {
 		return
 	}
 
@@ -812,14 +839,19 @@ func EnrichSummariesHierarchy(ctx context.Context, summaries map[string]map[stri
 		return
 	}
 
-	curStamp := sqliteDBStamp(dbPath)
+	curStampVal, hasStampVal := readSQLiteDBStampKey(dbPath)
 	if len(missingIDs) == 0 {
 		hierarchyMu.RLock()
-		unchanged := curStamp != "" && curStamp == hierarchyDBStamp
+		unchanged := hasStampVal && hierarchyDBStamp != "" && curStampVal == hierarchyDBStampVal
 		hierarchyMu.RUnlock()
 		if unchanged {
 			return
 		}
+	}
+
+	curStamp := ""
+	if hasStampVal {
+		curStamp = curStampVal.format()
 	}
 
 	flightKey := curStamp
@@ -901,6 +933,7 @@ func EnrichSummariesHierarchy(ctx context.Context, summaries map[string]map[stri
 		}
 		if curStamp != "" {
 			hierarchyDBStamp = curStamp
+			hierarchyDBStampVal = curStampVal
 		}
 	}
 	applyFromCache := func(ids []string) {
@@ -924,7 +957,24 @@ func EnrichSummariesHierarchy(ctx context.Context, summaries map[string]map[stri
 		}
 	}
 	applyFromCache(missingIDs)
-	applyFromCache(recheckRunningIDs)
+	if hasRunningRecheck {
+		for id, s := range summaries {
+			if s == nil {
+				continue
+			}
+			if pid, ok := s["parentConversationId"].(string); ok && pid != "" {
+				continue
+			}
+			if h, ok := hierarchyCache[id]; ok && (h.parentID != "" || h.depth > 0) {
+				if h.parentID != "" {
+					s["parentConversationId"] = h.parentID
+				}
+				if h.depth > 0 {
+					s["nestingDepth"] = h.depth
+				}
+			}
+		}
+	}
 	hierarchyMu.Unlock()
 }
 

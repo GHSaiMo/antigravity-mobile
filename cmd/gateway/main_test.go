@@ -23,6 +23,7 @@ import (
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
 	"antigravity-mobile/internal/relay"
+	"antigravity-mobile/internal/testutil"
 	"antigravity-mobile/web"
 
 	"github.com/gorilla/websocket"
@@ -1250,8 +1251,7 @@ func TestFormatCLIConflictBanner(t *testing.T) {
 }
 
 func TestStandaloneHubStatusAndVoiceAndStepsRouting(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 
 	authStore, err := auth.NewAuthStore(filepath.Join(tmp, "devices.json"))
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 	"testing"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestV238_CapabilitiesRemainAvailableWithoutRemovedRPCs(t *testing.T) {
@@ -148,8 +149,7 @@ func TestV238_ScheduleArgsReuseConversationAndCustomCommands(t *testing.T) {
 	})
 
 	t.Run("offline_update_preserves_reuse_and_custom_command", func(t *testing.T) {
-		tmpHome := t.TempDir()
-		t.Setenv("HOME", tmpHome)
+		tmpHome := testutil.TempHome(t)
 
 		// 1) Reuse-conversation agentapi automation
 		dirReuse := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "schedule-reuse")
@@ -361,7 +361,7 @@ func makeConnectEnvelopeFrame(flags byte, payload string) []byte {
 }
 
 func TestV238_GetModelResponseThinkingLevelAndServedModel(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 
 	t.Run("sends_minimal_thinking_level_on_238_and_parses_served_model", func(t *testing.T) {
@@ -428,7 +428,7 @@ func TestV238_GetModelResponseThinkingLevelAndServedModel(t *testing.T) {
 }
 
 func TestV238_CallLSModelResponseStreamAndUnaryFallback(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	testutil.TempHome(t)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 
 	t.Run("streams_connect_envelopes_in_order", func(t *testing.T) {

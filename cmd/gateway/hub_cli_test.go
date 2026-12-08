@@ -13,20 +13,20 @@ import (
 	"antigravity-mobile/internal/hub"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
 	"antigravity-mobile/web"
 )
 
 type noopInspector struct{}
 
-func (noopInspector) Current() *inspector.InstanceInfo     { return nil }
-func (noopInspector) Scan() *inspector.InstanceInfo        { return nil }
-func (noopInspector) Start()                               {}
-func (noopInspector) Stop()                                {}
+func (noopInspector) Current() *inspector.InstanceInfo      { return nil }
+func (noopInspector) Scan() *inspector.InstanceInfo         { return nil }
+func (noopInspector) Start()                                {}
+func (noopInspector) Stop()                                 {}
 func (noopInspector) OnUpdate(func(inspector.InstanceInfo)) {}
 
 func TestBuildRouterWithHubAuthAndRegistration(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 
 	authStore, err := auth.NewAuthStore(filepath.Join(tmp, "devices.json"))
 	if err != nil {
@@ -153,8 +153,7 @@ func TestBuildRouterWithHubAuthAndRegistration(t *testing.T) {
 }
 
 func TestBuildRouterWithStandalonePassiveNodePairing(t *testing.T) {
-	tmp := t.TempDir()
-	t.Setenv("HOME", tmp)
+	tmp := testutil.TempHome(t)
 
 	authStore, err := auth.NewAuthStore(filepath.Join(tmp, "devices.json"))
 	if err != nil {

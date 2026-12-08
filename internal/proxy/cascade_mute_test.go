@@ -10,11 +10,11 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestCascadeMuteStoreAndHandler(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	testutil.TempHome(t)
 
 	cid := "cid-mute-test-1"
 	if IsCascadeMuted(cid) {

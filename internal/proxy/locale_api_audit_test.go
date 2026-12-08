@@ -13,9 +13,11 @@ import (
 
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
+	home := testutil.TempHome(t)
 	prev := i18n.GetNativeLocale()
 	t.Cleanup(func() { i18n.SetNativeLocale(prev) })
 	// Simulate a Chinese host Mac to prove English and French clients never inherit Chinese chrome.
@@ -262,8 +264,6 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	}
 
 	// 6. Local sidecar automation event default message across locales
-	home := t.TempDir()
-	t.Setenv("HOME", home)
 	evDir := filepath.Join(home, ".gemini", "antigravity", "sidecar_data", "sched-test", "events")
 	if err := os.MkdirAll(evDir, 0o755); err != nil {
 		t.Fatal(err)

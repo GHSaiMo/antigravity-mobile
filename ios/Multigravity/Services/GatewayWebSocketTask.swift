@@ -2,17 +2,26 @@ import Foundation
 import Network
 import os
 
+private nonisolated struct WSOpenPayload: Encodable, Sendable {
+    let path: String
+    let headers: [String: String]?
+    let enc: String?
+    let seq: String?
+    let ts: Int64
+    let id: String
+}
+
 /// Unified WebSocket task wrapper that uses `URLSessionWebSocketTask` by default (preserving system
 /// proxy support on RFC1918 LAN and HTTPS) and transparently switches to `NWConnection` with
 /// `NWProtocolWebSocket` when targeting Tailscale cleartext `ws://` hosts blocked by iOS ATS.
-public final class GatewayWebSocketTask: @unchecked Sendable {
+public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
     public enum Message: Sendable {
         case string(String)
         case data(Data)
     }
 
     private enum Engine {
-        case urlSession(session: URLSession, task: URLSessionWebSocketTask, delegate: SessionDelegate)
+        case urlSession(hub: SharedWebSocketSession, task: URLSessionWebSocketTask)
         case nwConnection(connection: NWConnection)
     }
 
@@ -176,25 +185,28 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
                 }
             }
         } else {
-            let config = URLSessionConfiguration.default
-            config.timeoutIntervalForRequest = requestTimeout
-            config.timeoutIntervalForResource = resourceTimeout
-            config.waitsForConnectivity = waitsForConnectivity
+            // Preserve per-task request timeout on the shared URLSession so callers keep their
+            // 15s/20s handshake deadlines while reusing TLS session tickets and connections.
+            effectiveRequest.timeoutInterval = requestTimeout
+            let hub = waitsForConnectivity ? SharedWebSocketSession.waiting : SharedWebSocketSession.immediate
+            let task = hub.makeWebSocketTask(with: effectiveRequest)
+            self.engine = .urlSession(hub: hub, task: task)
+            hub.register(taskIdentifier: task.taskIdentifier, owner: self)
+        }
+    }
 
-            let delegate = SessionDelegate()
-            let session = URLSession(configuration: config, delegate: delegate, delegateQueue: nil)
-            let task = session.webSocketTask(with: effectiveRequest)
-            // Align URLSessionWebSocketTask payload ceiling with NWConnection (16 MiB) so large
-            // stream init or list delta frames never disconnect at Apple's 1 MiB default.
-            task.maximumMessageSize = 16 * 1024 * 1024
-            self.engine = .urlSession(session: session, task: task, delegate: delegate)
-            delegate.owner = self
+    deinit {
+        if case .urlSession(let hub, let task) = engine {
+            hub.unregister(taskIdentifier: task.taskIdentifier)
+            if task.state == .running || task.state == .suspended {
+                task.cancel(with: .goingAway, reason: nil)
+            }
         }
     }
 
     public func resume() {
         switch engine {
-        case .urlSession(_, let task, _):
+        case .urlSession(_, let task):
             task.resume()
         case .nwConnection(let connection):
             connection.start(queue: DispatchQueue.global(qos: .userInitiated))
@@ -240,7 +252,7 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
 
     private func sendRaw(_ outgoing: Message, completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
         switch engine {
-        case .urlSession(_, let task, _):
+        case .urlSession(_, let task):
             switch outgoing {
             case .string(let text):
                 task.send(.string(text), completionHandler: completionHandler)
@@ -318,7 +330,7 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
         }
 
         switch engine {
-        case .urlSession(_, let task, _):
+        case .urlSession(_, let task):
             task.receive { result in
                 switch result {
                 case .success(let wsMsg):
@@ -383,7 +395,7 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
 
     public func sendPing(completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
         switch engine {
-        case .urlSession(_, let task, _):
+        case .urlSession(_, let task):
             task.sendPing(pongReceiveHandler: completionHandler)
         case .nwConnection(let connection):
             let meta = NWProtocolWebSocket.Metadata(opcode: .ping)
@@ -400,10 +412,9 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
             st.didFinish = true
         }
         switch engine {
-        case .urlSession(let session, let task, let delegate):
-            delegate.owner = nil
+        case .urlSession(let hub, let task):
+            hub.unregister(taskIdentifier: task.taskIdentifier)
             task.cancel(with: .normalClosure, reason: nil)
-            session.invalidateAndCancel()
         case .nwConnection(let connection):
             let meta = NWProtocolWebSocket.Metadata(opcode: .close)
             meta.closeCode = .protocolCode(.normalClosure)
@@ -429,18 +440,10 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
         if let e2ee = e2eeConfig {
             let useSeq = E2EECrypto.shared.supportsWSSeq(host: e2ee.host)
             stateLock.withLock { $0.useSeq = useSeq }
-            struct OpenPayload: Encodable {
-                let path: String
-                let headers: [String: String]?
-                let enc: String?
-                let seq: String?
-                let ts: Int64
-                let id: String
-            }
             e2eeSendQueue.async { [weak self] in
                 guard let self else { return }
                 do {
-                    let openJSON = try JSONEncoder().encode(OpenPayload(
+                    let openJSON = try JSONEncoder().encode(WSOpenPayload(
                         path: e2ee.openPath,
                         headers: e2ee.openHeaders.isEmpty ? nil : e2ee.openHeaders,
                         enc: "flate",
@@ -507,14 +510,81 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
         }
     }
 
-    private final class SessionDelegate: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+    private nonisolated final class WeakOwnerBox: @unchecked Sendable {
         weak var owner: GatewayWebSocketTask?
+        init(_ owner: GatewayWebSocketTask) {
+            self.owner = owner
+        }
+    }
+
+    /// Process-wide reusable URLSession backing all WebSocket tasks so chat switches and reconnects
+    /// reuse TLS session tickets and connection state instead of creating and invalidating a fresh
+    /// URLSession per socket. Per-task callbacks are dispatched via `tasksLock`.
+    private nonisolated final class SharedWebSocketSession: NSObject, URLSessionWebSocketDelegate, @unchecked Sendable {
+        static let immediate = SharedWebSocketSession(waitsForConnectivity: false)
+        static let waiting = SharedWebSocketSession(waitsForConnectivity: true)
+
+        private let tasksLock = OSAllocatedUnfairLock(initialState: [Int: WeakOwnerBox]())
+        private let sessionLock = OSAllocatedUnfairLock<URLSession?>(initialState: nil)
+
+        private init(waitsForConnectivity: Bool) {
+            super.init()
+            let config = URLSessionConfiguration.default
+            config.timeoutIntervalForRequest = 30
+            config.timeoutIntervalForResource = 86_400
+            config.waitsForConnectivity = waitsForConnectivity
+            let created = URLSession(configuration: config, delegate: self, delegateQueue: nil)
+            sessionLock.withLock { $0 = created }
+        }
+
+        private var session: URLSession {
+            sessionLock.withLock { $0! }
+        }
+
+        func makeWebSocketTask(with request: URLRequest) -> URLSessionWebSocketTask {
+            let task = session.webSocketTask(with: request)
+            // Align URLSessionWebSocketTask payload ceiling with NWConnection (16 MiB) so large
+            // stream init or list delta frames never disconnect at Apple's 1 MiB default.
+            task.maximumMessageSize = 16 * 1024 * 1024
+            return task
+        }
+
+        func register(taskIdentifier: Int, owner: GatewayWebSocketTask) {
+            tasksLock.withLock { map in
+                map[taskIdentifier] = WeakOwnerBox(owner)
+            }
+        }
+
+        func unregister(taskIdentifier: Int) {
+            tasksLock.withLock { map in
+                _ = map.removeValue(forKey: taskIdentifier)
+            }
+        }
+
+        private func lookupOwner(for task: URLSessionTask) -> GatewayWebSocketTask? {
+            tasksLock.withLock { map in
+                if let box = map[task.taskIdentifier] {
+                    if let owner = box.owner {
+                        return owner
+                    }
+                    map.removeValue(forKey: task.taskIdentifier)
+                }
+                return nil
+            }
+        }
+
+        private func removeOwner(for task: URLSessionTask) -> GatewayWebSocketTask? {
+            tasksLock.withLock { map in
+                map.removeValue(forKey: task.taskIdentifier)?.owner
+            }
+        }
 
         func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-            owner?.notifySessionOpened(upgradeResponse: webSocketTask.response as? HTTPURLResponse)
+            lookupOwner(for: webSocketTask)?.notifySessionOpened(upgradeResponse: webSocketTask.response as? HTTPURLResponse)
         }
 
         func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
+            let owner = lookupOwner(for: webSocketTask)
             if let reason,
                let text = String(data: reason, encoding: .utf8),
                text.hasPrefix("e2ee_replay_clock_skew:"),
@@ -529,6 +599,7 @@ public final class GatewayWebSocketTask: @unchecked Sendable {
         }
 
         func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: (any Error)?) {
+            let owner = removeOwner(for: task)
             if let httpCode = (task.response as? HTTPURLResponse)?.statusCode {
                 owner?.handleHTTPUpgradeStatus(httpCode)
             }
