@@ -25,33 +25,38 @@ var (
 	procSetHandleInformation = modKernel32Lock.NewProc("SetHandleInformation")
 )
 
-func lockFileNonInheritable(lockPath string) (osLockHandle, error) {
+func openLockFileWindows(lockPath string, access uint32, creation uint32) (syscall.Handle, error) {
 	pathPtr, err := syscall.UTF16PtrFromString(lockPath)
 	if err != nil {
 		return 0, fmt.Errorf("encode lock path: %w", err)
 	}
-
 	// nil SECURITY_ATTRIBUTES creates a non-inheritable handle; SetHandleInformation reinforces
 	// HANDLE_FLAG_INHERIT=0 so child processes (cloudflared, agy, restart helpers) never inherit the lock.
 	h, err := syscall.CreateFile(
 		pathPtr,
-		syscall.GENERIC_READ|syscall.GENERIC_WRITE,
+		access,
 		syscall.FILE_SHARE_READ|syscall.FILE_SHARE_WRITE|syscall.FILE_SHARE_DELETE,
 		nil,
-		syscall.OPEN_ALWAYS,
+		creation,
 		syscall.FILE_ATTRIBUTE_NORMAL,
 		0,
 	)
 	if err != nil {
 		return 0, fmt.Errorf("open lock file %s: %w", lockPath, err)
 	}
-
 	_, _, _ = procSetHandleInformation.Call(uintptr(h), uintptr(winHandleFlagInherit), 0)
+	return h, nil
+}
 
+func lockFileWithFlagsWindows(lockPath string, access, creation, flags uint32) (osLockHandle, error) {
+	h, err := openLockFileWindows(lockPath, access, creation)
+	if err != nil {
+		return 0, err
+	}
 	var ov syscall.Overlapped
 	r1, _, callErr := procLockFileEx.Call(
 		uintptr(h),
-		uintptr(winLockfileExclusiveLock|winLockfileFailImmediately),
+		uintptr(flags),
 		0,
 		1,
 		0,
@@ -64,8 +69,25 @@ func lockFileNonInheritable(lockPath string) (osLockHandle, error) {
 		}
 		return 0, fmt.Errorf("lock file %s: %w", lockPath, callErr)
 	}
-
 	return osLockHandle(h), nil
+}
+
+func lockFileNonInheritable(lockPath string) (osLockHandle, error) {
+	return lockFileWithFlagsWindows(
+		lockPath,
+		syscall.GENERIC_READ|syscall.GENERIC_WRITE,
+		syscall.OPEN_ALWAYS,
+		winLockfileExclusiveLock|winLockfileFailImmediately,
+	)
+}
+
+func probeSharedLockNonInheritable(lockPath string) (osLockHandle, error) {
+	return lockFileWithFlagsWindows(
+		lockPath,
+		syscall.GENERIC_READ,
+		syscall.OPEN_EXISTING,
+		winLockfileFailImmediately,
+	)
 }
 
 func unlockFileHandle(h osLockHandle) error {

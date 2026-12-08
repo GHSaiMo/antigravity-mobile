@@ -1688,7 +1688,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	} else if hubCfg.Mode == modeNode {
 		runtimeMode = "node"
 	}
-	runtimeMeta := buildGatewayRuntimeMetadata(activeDataDir, gatewayID, runtimeMode, *host, actualListenPort, ipv6Active, time.Now())
+	runtimeMeta := buildGatewayRuntimeMetadata(activeDataDir, gatewayID, runtimeMode, *host, actualListenPort, rawListener.Addr(), ipv6Active, time.Now())
 	if metaErr := writeRuntimeMetadata(activeDataDir, runtimeMeta); metaErr != nil {
 		slog.Warn("⚠️  Failed to write runtime discovery metadata", "err", metaErr)
 	}

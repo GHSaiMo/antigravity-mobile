@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,7 +11,9 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"time"
@@ -100,8 +103,11 @@ type cliStopData struct {
 }
 
 type matchedServiceTarget struct {
-	DataDir string
-	PID     int
+	DataDir        string
+	PID            int
+	Port           int
+	PortExplicit   bool
+	MatchedGateway bool
 }
 
 type stopDeps struct {
@@ -155,24 +161,125 @@ func isDefaultGatewayDataDir(dataDir string) bool {
 	if def == "" {
 		return false
 	}
-	return strings.EqualFold(cur, def)
+	return sameFilePath(cur, def)
+}
+
+// parseWindowsTaskXMLDataDir extracts the configured data directory from a Windows Task Scheduler XML
+// definition (<Arguments> --data-dir or <WorkingDirectory>). Returns ("", false) when XML is invalid.
+func parseWindowsTaskXMLDataDir(xmlBytes []byte) (string, bool) {
+	var doc struct {
+		Actions struct {
+			Exec []struct {
+				Arguments        string `xml:"Arguments"`
+				WorkingDirectory string `xml:"WorkingDirectory"`
+			} `xml:"Exec"`
+		} `xml:"Actions"`
+	}
+	if err := xml.Unmarshal(xmlBytes, &doc); err != nil {
+		return "", false
+	}
+	for _, ex := range doc.Actions.Exec {
+		if dir := extractDataDirFromArgString(ex.Arguments); dir != "" {
+			return absCleanPath(dir), true
+		}
+		if wd := strings.TrimSpace(ex.WorkingDirectory); wd != "" {
+			return absCleanPath(wd), true
+		}
+	}
+	if len(doc.Actions.Exec) > 0 {
+		// Task exists without explicit --data-dir or WorkingDirectory -> manages the default profile.
+		return defaultGatewayDataDirPath(), true
+	}
+	return "", false
+}
+
+func extractDataDirFromArgString(argStr string) string {
+	fields := splitCommandTokens(argStr)
+	for i := 0; i < len(fields); i++ {
+		tok := fields[i]
+		if tok == "--data-dir" || tok == "-data-dir" {
+			if i+1 < len(fields) && strings.TrimSpace(fields[i+1]) != "" {
+				return strings.TrimSpace(fields[i+1])
+			}
+		}
+		if v, ok := strings.CutPrefix(tok, "--data-dir="); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+		if v, ok := strings.CutPrefix(tok, "-data-dir="); ok && strings.TrimSpace(v) != "" {
+			return strings.TrimSpace(v)
+		}
+	}
+	return ""
+}
+
+func splitCommandTokens(s string) []string {
+	var out []string
+	var cur strings.Builder
+	var quote rune
+	for _, r := range s {
+		switch {
+		case quote != 0:
+			if r == quote {
+				quote = 0
+			} else {
+				cur.WriteRune(r)
+			}
+		case r == '"' || r == '\'':
+			quote = r
+		case r == ' ' || r == '\t' || r == '\r' || r == '\n':
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+		default:
+			cur.WriteRune(r)
+		}
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+func queryWindowsTaskDataDir(ctx context.Context, taskName string) (string, bool) {
+	if runtime.GOOS != "windows" || strings.TrimSpace(taskName) == "" {
+		return "", false
+	}
+	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	out, err := exec.CommandContext(qCtx, "schtasks.exe", "/Query", "/TN", taskName, "/XML").Output()
+	if err != nil || len(out) == 0 {
+		return "", false
+	}
+	return parseWindowsTaskXMLDataDir(out)
 }
 
 // inferServiceDataDir determines which data directory a registered native service manages.
-// Checks manifest WorkingDirectory (Linux systemd / macOS LaunchAgent) first, then LogPath parent,
-// falling back to the default ~/.multigravity directory.
-func inferServiceDataDir(st service.Status) string {
+// Never trusts windowsManager's synthetic LogPath (which is derived from the current CLI invocation);
+// instead reads the real Task Scheduler XML on Windows and the real unit/plist manifest on Linux/macOS.
+func inferServiceDataDir(ctx context.Context, st service.Status, backend string) (string, bool) {
+	if backend == "windows-task-scheduler" {
+		return queryWindowsTaskDataDir(ctx, st.Name)
+	}
 	cfgPath := strings.TrimSpace(st.ConfigPath)
 	if cfgPath != "" && !strings.HasPrefix(cfgPath, `\`) && !strings.HasPrefix(strings.ToUpper(cfgPath), "HKCU") {
 		if raw, err := os.ReadFile(cfgPath); err == nil {
 			text := string(raw)
-			// systemd unit: WorkingDirectory=<dir>
+			// systemd unit: WorkingDirectory=<dir> or ExecStart=... --data-dir <dir>
+			for _, line := range strings.Split(text, "\n") {
+				trimmed := strings.TrimSpace(line)
+				if val, ok := strings.CutPrefix(trimmed, "ExecStart="); ok {
+					if dd := extractDataDirFromArgString(val); dd != "" {
+						return absCleanPath(dd), true
+					}
+				}
+			}
 			for _, line := range strings.Split(text, "\n") {
 				trimmed := strings.TrimSpace(line)
 				if val, ok := strings.CutPrefix(trimmed, "WorkingDirectory="); ok {
 					val = strings.Trim(strings.TrimSpace(val), `"`)
 					if val != "" {
-						return absCleanPath(val)
+						return absCleanPath(val), true
 					}
 				}
 			}
@@ -184,7 +291,7 @@ func inferServiceDataDir(st service.Status) string {
 					if sEnd := strings.Index(rest, "</string>"); sEnd >= 0 {
 						val := strings.TrimSpace(rest[:sEnd])
 						if val != "" {
-							return absCleanPath(val)
+							return absCleanPath(val), true
 						}
 					}
 				}
@@ -192,34 +299,42 @@ func inferServiceDataDir(st service.Status) string {
 		}
 	}
 	if lp := strings.TrimSpace(st.LogPath); lp != "" {
-		// Default log layout is <dataDir>/logs/service.log
 		logsDir := filepath.Dir(absCleanPath(lp))
 		if strings.EqualFold(filepath.Base(logsDir), "logs") {
-			return absCleanPath(filepath.Dir(logsDir))
+			return absCleanPath(filepath.Dir(logsDir)), true
 		}
 	}
-	return defaultGatewayDataDirPath()
+	return "", false
 }
 
-// serviceOwnsTarget checks whether a running native service belongs to the selected gateway instance
-// (matching either verified PID or configured data directory).
-func serviceOwnsTarget(st service.Status, target matchedServiceTarget) bool {
-	if st.PID > 0 && target.PID > 0 && st.PID == target.PID {
-		return true
+// serviceOwnsTarget checks whether a running native service belongs to the selected gateway instance.
+//   - Windows Task Scheduler: never trusts st.PID (which comes from findOtherMgyPID() across all mgy.exe);
+//     matches strictly on the task's actual registered data directory from Task Scheduler XML.
+//   - Linux systemd / macOS launchd: matches on verified service PID or manifest data directory.
+//   - When --port is explicitly supplied, requires a matched gateway on that port before stopping any service
+//     so `mgy stop --port <unused>` never stops a live service listening on a different port.
+func serviceOwnsTarget(ctx context.Context, st service.Status, backend string, target matchedServiceTarget) bool {
+	if target.PortExplicit && !target.MatchedGateway {
+		return false
 	}
-	targetDir := absCleanPath(target.DataDir)
-	svcDir := inferServiceDataDir(st)
-	if targetDir != "" && svcDir != "" {
-		return strings.EqualFold(targetDir, svcDir)
+	if backend != "windows-task-scheduler" && backend != "windows-hkcu-run" {
+		if st.PID > 0 && target.PID > 0 && st.PID == target.PID {
+			return true
+		}
 	}
-	return false
+	svcDir, ok := inferServiceDataDir(ctx, st, backend)
+	if !ok || svcDir == "" {
+		return false
+	}
+	return sameFilePath(target.DataDir, svcDir)
 }
 
 // stopMatchedOSServiceIfRunning stops the native OS service ONLY when:
 //  1. It uses a supervised keep-alive backend (windows-task-scheduler, macos-launchd, linux-systemd).
 //     Windows HKCU Run fallback has no auto-respawn and its Stop() kills all matching mgy.exe processes
 //     across profiles, so HKCU Run is intentionally skipped here in favor of authenticated HTTP shutdown.
-//  2. The service matches the target gateway's verified PID or configured data directory.
+//  2. The service demonstrably owns the target gateway instance.
+//  3. After mgr.Stop(), re-verifies mgr.Status confirms the supervisor is no longer running.
 func stopMatchedOSServiceIfRunning(ctx context.Context, target matchedServiceTarget) (stopped bool, backend string, err error) {
 	mgr, err := service.NewManager()
 	if err != nil {
@@ -240,20 +355,38 @@ func stopMatchedOSServiceIfRunning(ctx context.Context, target matchedServiceTar
 	if !st.Installed || !st.Running {
 		return false, backend, nil
 	}
-	// HKCU Run is a one-shot logon entry (no keep-alive respawn) whose Stop() terminates all mgy.exe processes.
 	if backend == "windows-hkcu-run" {
 		return false, backend, nil
 	}
-	if !serviceOwnsTarget(st, target) {
+	if !serviceOwnsTarget(ctx, st, backend, target) {
 		return false, backend, nil
 	}
 
 	sCtx, sCancel := context.WithTimeout(ctx, 15*time.Second)
-	defer sCancel()
-	if stopErr := mgr.Stop(sCtx); stopErr != nil {
+	stopErr := mgr.Stop(sCtx)
+	sCancel()
+	if stopErr != nil {
 		return false, backend, stopErr
 	}
-	return true, backend, nil
+
+	// Re-verify service state so backends that return nil on best-effort stop (e.g. launchctl)
+	// cannot report success while the supervisor is still running.
+	verifyDeadline := time.Now().Add(3 * time.Second)
+	for {
+		vCtx, vCancel := context.WithTimeout(ctx, 2*time.Second)
+		after, vErr := mgr.Status(vCtx)
+		vCancel()
+		if vErr == nil && !after.Running {
+			return true, backend, nil
+		}
+		if time.Now().After(verifyDeadline) {
+			if vErr != nil {
+				return false, backend, fmt.Errorf("verify service stopped: %w", vErr)
+			}
+			return false, backend, fmt.Errorf("service %s is still running after stop", backend)
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
 }
 
 func runStopCmd(args []string, opts globalCLIOptions) {
@@ -327,7 +460,6 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		lockHeld, lockExists = deps.probeLockHeld(dataDir)
 	}
 
-	// Expected gateway_id for scoping fallback probes to the requested --data-dir.
 	expectedGatewayID := ""
 	if runtimeMeta != nil && strings.TrimSpace(runtimeMeta.GatewayID) != "" {
 		expectedGatewayID = strings.TrimSpace(runtimeMeta.GatewayID)
@@ -335,21 +467,7 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		expectedGatewayID = strings.TrimSpace(deps.readGatewayID(dataDir))
 	}
 
-	// If this data directory's lock is actively held by a gateway bound to a specific non-loopback
-	// interface (ControlHost == ""), report a conflict honestly rather than claiming already_stopped.
-	if !portExplicit && lockHeld && runtimeMeta != nil && strings.TrimSpace(runtimeMeta.ControlHost) == "" {
-		return emitStopError(
-			opts,
-			deps,
-			cliErrConflict,
-			fmt.Sprintf("running gateway (pid=%d) is bound to non-loopback address %s:%d and has no reachable loopback control endpoint", runtimeMeta.PID, runtimeMeta.ListenHost, runtimeMeta.ListenPort),
-			map[string]any{
-				"pid":         runtimeMeta.PID,
-				"listen_host": runtimeMeta.ListenHost,
-				"listen_port": runtimeMeta.ListenPort,
-			},
-		)
-	}
+	interfaceOnlyLive := !portExplicit && lockHeld && runtimeMeta != nil && strings.TrimSpace(runtimeMeta.ControlHost) == ""
 
 	client := deps.httpClient
 	if client == nil {
@@ -364,13 +482,16 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 	// gateways without runtime.json) or when an explicit --port was given. Non-default --data-dir
 	// profiles without runtime.json/active lock must never probe another profile's default port.
 	isDefault := deps.isDefaultDir == nil || deps.isDefaultDir(dataDir)
-	allowFallback := portExplicit || isDefault || lockHeld
+	allowFallback := !interfaceOnlyLive && (portExplicit || isDefault || lockHeld)
 	targets := buildLocalProbeTargets(host, *portFlag, portExplicit, runtimeMeta, allowFallback)
 	ctx := context.Background()
 
 	// 1. Credential-free identity + capability probe (never sends admin_token to unrelated processes,
 	//    wrong --data-dir profiles, or older gateways whose /api/ catch-all would forward the header).
-	probeRes := probeRunningMultigravityTarget(ctx, client, targets, expectedGatewayID, portExplicit)
+	var probeRes targetProbeResult
+	if len(targets) > 0 {
+		probeRes = probeRunningMultigravityTarget(ctx, client, targets, expectedGatewayID, portExplicit)
+	}
 	if probeRes.Target == nil && probeRes.ForeignProcess {
 		return emitStopError(
 			opts,
@@ -395,7 +516,13 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		Port:     *portFlag,
 		ProbeURL: formatLoopbackProbeURL(host, *portFlag),
 	}
-	if len(targets) > 0 {
+	if interfaceOnlyLive {
+		listenInfo = cliStatusListen{
+			Host:     runtimeMeta.ListenHost,
+			Port:     runtimeMeta.ListenPort,
+			ProbeURL: "",
+		}
+	} else if len(targets) > 0 {
 		listenInfo = cliStatusListen{
 			Host:     targets[0].Host,
 			Port:     targets[0].Port,
@@ -414,17 +541,24 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		Listen:   listenInfo,
 		Warnings: []string{},
 	}
-	if runtimeMeta != nil && runtimeMeta.PID > 0 && probeRes.Target != nil && runtimeMeta.ListenPort == probeRes.Target.Port {
-		data.PID = runtimeMeta.PID
+	if runtimeMeta != nil && runtimeMeta.PID > 0 {
+		if interfaceOnlyLive || (probeRes.Target != nil && runtimeMeta.ListenPort == probeRes.Target.Port) {
+			data.PID = runtimeMeta.PID
+		}
 	}
 
-	// 2. If not opted out via --no-service, stop a matching supervised OS service (matched by PID or
-	//    configured data directory; never HKCU Run) so keep-alive managers do not immediately respawn
-	//    the gateway. Surface service stop failures strictly instead of masking them as warnings.
+	waitDeadline := time.Now().Add(time.Duration(*timeoutSec) * time.Second)
+	expectLockRelease := lockHeld && lockExists && deps.probeLockHeld != nil
+
+	// 2. If not opted out via --no-service, stop a matching supervised OS service first.
+	//    This also cleanly stops LAN-only gateways managed by systemd/launchd/Task Scheduler.
 	if !*noServiceFlag && deps.stopOSService != nil {
 		svcStopped, backend, svcErr := deps.stopOSService(ctx, matchedServiceTarget{
-			DataDir: dataDir,
-			PID:     data.PID,
+			DataDir:        dataDir,
+			PID:            data.PID,
+			Port:           listenInfo.Port,
+			PortExplicit:   portExplicit,
+			MatchedGateway: probeRes.Target != nil,
 		})
 		data.ServiceBackend = backend
 		if svcErr != nil {
@@ -445,9 +579,6 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		}
 	}
 
-	expectLockRelease := lockHeld && lockExists && deps.probeLockHeld != nil
-	waitDeadline := time.Now().Add(time.Duration(*timeoutSec) * time.Second)
-
 	// Re-check whether the gateway is already offline after stopping its supervised OS service.
 	if probeRes.Target != nil && data.ServiceStopped {
 		svcWait := 2500 * time.Millisecond
@@ -460,11 +591,38 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		}
 	}
 
-	// 3. Gateway was already offline (and OS service wasn't running either): idempotent success.
+	// 3. No reachable HTTP loopback target:
+	//    - If a matching supervised OS service was stopped, verify any held instance lock has actually released.
+	//    - If the instance lock is still held without a service path (e.g. foreground LAN-only bind), return conflict.
+	//    - Otherwise report idempotent already_stopped=true.
 	if probeRes.Target == nil {
 		if data.ServiceStopped {
+			if expectLockRelease {
+				if !waitForLockRelease(dataDir, deps.probeLockHeld, waitDeadline, sleepFn) {
+					return emitStopError(
+						opts,
+						deps,
+						cliErrTimeout,
+						fmt.Sprintf("service %s stopped, but gateway instance lock in %s was not released within %ds", data.ServiceBackend, dataDir, *timeoutSec),
+						map[string]any{"timeout_seconds": *timeoutSec},
+					)
+				}
+			}
 			data.Stopped = true
 			return emitStopSuccess(opts, deps, data)
+		}
+		if interfaceOnlyLive {
+			return emitStopError(
+				opts,
+				deps,
+				cliErrConflict,
+				fmt.Sprintf("running gateway (pid=%d) is bound to non-loopback address %s:%d and has no reachable loopback control endpoint", runtimeMeta.PID, runtimeMeta.ListenHost, runtimeMeta.ListenPort),
+				map[string]any{
+					"pid":         runtimeMeta.PID,
+					"listen_host": runtimeMeta.ListenHost,
+					"listen_port": runtimeMeta.ListenPort,
+				},
+			)
 		}
 		if lockHeld {
 			return emitStopError(
@@ -552,9 +710,6 @@ type targetProbeResult struct {
 	MismatchPort          int
 }
 
-// probeRunningMultigravityTarget verifies /api/v1/version (app_name=="Multigravity", optional gateway_id
-// match, and local_shutdown capability) and /healthz across candidate loopback targets without sending
-// any credentials.
 func probeRunningMultigravityTarget(
 	ctx context.Context,
 	client *http.Client,
@@ -584,7 +739,6 @@ func probeRunningMultigravityTarget(
 			res.ForeignPort = target.Port
 			continue
 		}
-		// Enforce data-dir scoping when both the local profile and the live gateway expose gateway_id.
 		liveGWID := strings.TrimSpace(verResp.GatewayID)
 		if expectedGatewayID != "" && liveGWID != "" && !strings.EqualFold(expectedGatewayID, liveGWID) {
 			if portExplicit {
@@ -637,9 +791,26 @@ func postLocalAdminShutdown(ctx context.Context, client *http.Client, probeBase,
 	return payload.PID, resp.StatusCode, nil
 }
 
-// waitForGatewayOffline polls until the target listener stops accepting connections (not merely
-// returning HTTP 5xx or timing out) AND, when an instance lock was observed before shutdown, until
-// that OS file lock is released. Never exceeds deadline.
+func waitForLockRelease(dataDir string, probeLockHeld func(string) (bool, bool), deadline time.Time, sleepFn func(time.Duration)) bool {
+	if probeLockHeld == nil {
+		return true
+	}
+	for {
+		if held, _ := probeLockHeld(dataDir); !held {
+			return true
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return false
+		}
+		step := 150 * time.Millisecond
+		if remaining < step {
+			step = remaining
+		}
+		sleepFn(step)
+	}
+}
+
 func waitForGatewayOffline(
 	ctx context.Context,
 	client *http.Client,
@@ -670,7 +841,6 @@ func waitForGatewayOffline(
 				// Any HTTP response (including 503/500) means the listener is still alive.
 				listenerClosed = false
 			} else if doErr != nil && !errors.Is(doErr, context.DeadlineExceeded) && !errors.Is(pollCtx.Err(), context.DeadlineExceeded) {
-				// Non-timeout transport failure (e.g., ECONNREFUSED / EOF) indicates the listener closed.
 				listenerClosed = true
 			}
 		}

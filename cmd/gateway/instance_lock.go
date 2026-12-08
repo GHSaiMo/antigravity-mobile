@@ -7,6 +7,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,8 +50,23 @@ type instanceLock struct {
 	handle   osLockHandle
 }
 
+// sameFilePath compares two cleaned filesystem paths using OS case-sensitivity semantics.
+func sameFilePath(a, b string) bool {
+	ca := absCleanPath(a)
+	cb := absCleanPath(b)
+	if ca == "" || cb == "" {
+		return false
+	}
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
+}
+
 // acquireInstanceLock acquires a non-inheritable exclusive lock on <dataDir>/gateway.lock.
-// If another gateway process already owns the lock, ErrInstanceAlreadyRunning is returned immediately.
+// Retries briefly (up to 150ms) so transient microsecond probes from concurrent `mgy status`
+// commands never cause a false startup rejection, while a genuinely running gateway still
+// fails fast with ErrInstanceAlreadyRunning.
 func acquireInstanceLock(dataDir string) (*instanceLock, error) {
 	dir := absCleanPath(dataDir)
 	if dir == "" {
@@ -60,18 +76,33 @@ func acquireInstanceLock(dataDir string) (*instanceLock, error) {
 		return nil, fmt.Errorf("create data directory %s: %w", dir, err)
 	}
 	lockPath := filepath.Join(dir, instanceLockFilename)
-	handle, err := lockFileNonInheritable(lockPath)
-	if err != nil {
-		return nil, err
+	const (
+		maxAttempts = 10
+		retryDelay  = 15 * time.Millisecond
+	)
+	var lastErr error
+	for attempt := 0; attempt < maxAttempts; attempt++ {
+		handle, err := lockFileNonInheritable(lockPath)
+		if err == nil {
+			return &instanceLock{
+				path:   lockPath,
+				handle: handle,
+			}, nil
+		}
+		lastErr = err
+		if !errors.Is(err, ErrInstanceAlreadyRunning) {
+			return nil, err
+		}
+		if attempt+1 < maxAttempts {
+			time.Sleep(retryDelay)
+		}
 	}
-	return &instanceLock{
-		path:   lockPath,
-		handle: handle,
-	}, nil
+	return nil, lastErr
 }
 
 // probeInstanceLockHeld checks without blocking whether <dataDir>/gateway.lock exists and is
-// currently held by a running gateway process. Never creates a new lock file on disk.
+// currently held by a running gateway process. Uses a non-blocking shared probe lock that is
+// released immediately and never creates a new lock file on disk.
 func probeInstanceLockHeld(dataDir string) (held bool, exists bool) {
 	dir := absCleanPath(dataDir)
 	if dir == "" {
@@ -81,7 +112,7 @@ func probeInstanceLockHeld(dataDir string) (held bool, exists bool) {
 	if _, err := os.Stat(lockPath); err != nil {
 		return false, false
 	}
-	h, err := lockFileNonInheritable(lockPath)
+	h, err := probeSharedLockNonInheritable(lockPath)
 	if err != nil {
 		if errors.Is(err, ErrInstanceAlreadyRunning) {
 			return true, true
@@ -141,14 +172,46 @@ func readLocalGatewayIDReadOnly(dataDir string) string {
 	return ""
 }
 
-// resolveRuntimeControlHost determines the reachable loopback address for a gateway bound to listenHost.
-// Wildcard binds ("", "0.0.0.0", "::", "[::]") accept loopback traffic on 127.0.0.1 (or [::1] for dual-stack);
-// explicit loopback binds advertise themselves; interface-only non-loopback binds (e.g. "192.168.1.50")
-// do NOT listen on loopback and therefore return "" honestly.
-func resolveRuntimeControlHost(listenHost string, ipv6Active bool) string {
+// resolveRuntimeControlHost determines the reachable loopback address from the actually bound
+// net.Addr (falling back to listenHost when boundAddr is nil, e.g. in unit tests).
+//   - Wildcard binds (0.0.0.0 / ::) -> "127.0.0.1" (or "[::1]" for IPv6-only "::")
+//   - Explicit loopback binds (including hostnames like "localhost" resolved by net.Listen) -> actual bound loopback IP
+//   - Specific non-loopback interface binds (e.g. "192.168.1.50") -> "" (honestly reports no loopback control endpoint)
+func resolveRuntimeControlHost(listenHost string, boundAddr net.Addr, ipv6Active bool) string {
+	if boundAddr != nil {
+		var ip net.IP
+		switch a := boundAddr.(type) {
+		case *net.TCPAddr:
+			ip = a.IP
+		default:
+			host, _, err := net.SplitHostPort(boundAddr.String())
+			if err == nil {
+				ip = net.ParseIP(strings.Trim(host, "[]"))
+			}
+		}
+		if ip != nil {
+			if ip.IsUnspecified() {
+				// Dual-stack wildcard "::" accepts IPv4 loopback on Linux/macOS/Windows; if explicitly
+				// bound to "::" on an IPv6-only socket, callers also probe [::1] fallback.
+				if ip.To4() == nil && strings.Trim(strings.TrimSpace(listenHost), "[]") == "::" && ipv6Active {
+					return "[::1]"
+				}
+				return "127.0.0.1"
+			}
+			if ip.IsLoopback() {
+				if ip.To4() == nil {
+					return "[" + ip.String() + "]"
+				}
+				return ip.String()
+			}
+			// Bound strictly to a specific non-loopback interface IP.
+			return ""
+		}
+	}
+
 	clean := strings.Trim(strings.TrimSpace(listenHost), "[]")
-	switch clean {
-	case "", "0.0.0.0":
+	switch strings.ToLower(clean) {
+	case "", "0.0.0.0", "localhost":
 		return "127.0.0.1"
 	case "::":
 		if ipv6Active {
@@ -162,12 +225,11 @@ func resolveRuntimeControlHost(listenHost string, ipv6Active bool) string {
 		}
 		return ip.String()
 	}
-	// Specific non-loopback interface bind has no reachable loopback endpoint on the main listener.
 	return ""
 }
 
-func buildGatewayRuntimeMetadata(dataDir, gatewayID, mode, listenHost string, listenPort int, ipv6Active bool, now time.Time) gatewayRuntimeMetadata {
-	ctrlHost := resolveRuntimeControlHost(listenHost, ipv6Active)
+func buildGatewayRuntimeMetadata(dataDir, gatewayID, mode, listenHost string, listenPort int, boundAddr net.Addr, ipv6Active bool, now time.Time) gatewayRuntimeMetadata {
+	ctrlHost := resolveRuntimeControlHost(listenHost, boundAddr, ipv6Active)
 	ctrlURL := ""
 	if ctrlHost != "" {
 		ctrlURL = formatLoopbackProbeURL(ctrlHost, listenPort)
@@ -254,8 +316,6 @@ func removeRuntimeMetadataIfOwned(dataDir string, expectedPID int) {
 // readRuntimeMetadata reads and validates <dataDir>/runtime.json.
 // Enforces loopback-only ControlHost (when non-empty) and valid TCP port range (1..65535) to prevent
 // tampered files from redirecting CLI probes or admin_token requests off-machine.
-// Interface-only non-loopback binds preserve ControlHost=="" so callers can distinguish a live
-// non-loopback gateway from an offline one.
 func readRuntimeMetadata(dataDir string) (*gatewayRuntimeMetadata, bool) {
 	path := runtimeMetadataPath(dataDir)
 	if path == "" {
@@ -274,7 +334,6 @@ func readRuntimeMetadata(dataDir string) (*gatewayRuntimeMetadata, bool) {
 	}
 	cleanHost := strings.Trim(strings.TrimSpace(meta.ControlHost), "[]")
 	if cleanHost == "" {
-		// Interface-only bind: no loopback control endpoint.
 		meta.ControlHost = ""
 		meta.ControlURL = ""
 		return &meta, true

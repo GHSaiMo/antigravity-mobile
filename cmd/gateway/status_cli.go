@@ -107,6 +107,7 @@ type statusDeps struct {
 	readRuntime      func(dataDir string) (*gatewayRuntimeMetadata, bool)
 	readGatewayID    func(dataDir string) string
 	probeLockHeld    func(dataDir string) (held bool, exists bool)
+	isDefaultDir     func(dataDir string) bool
 }
 
 func defaultStatusDeps() statusDeps {
@@ -126,6 +127,7 @@ func defaultStatusDeps() statusDeps {
 		readRuntime:      readRuntimeMetadata,
 		readGatewayID:    readLocalGatewayIDReadOnly,
 		probeLockHeld:    probeInstanceLockHeld,
+		isDefaultDir:     isDefaultGatewayDataDir,
 	}
 }
 
@@ -463,7 +465,9 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 		expectedGatewayID = strings.TrimSpace(deps.readGatewayID(dataDir))
 	}
 
-	probeTargets := buildLocalProbeTargets(host, port, portExplicit, runtimeMeta, true)
+	isDefault := deps.isDefaultDir == nil || deps.isDefaultDir(dataDir)
+	allowFallback := portExplicit || isDefault || lockHeld
+	probeTargets := buildLocalProbeTargets(host, port, portExplicit, runtimeMeta, allowFallback)
 	if len(probeTargets) > 0 {
 		data.Listen.Host = probeTargets[0].Host
 		data.Listen.Port = probeTargets[0].Port

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -94,7 +95,7 @@ func TestRuntimeMetadataRoundTripValidationAndInterfaceOnlyBind(t *testing.T) {
 	dir := t.TempDir()
 	now := time.Date(2026, 12, 8, 8, 0, 0, 0, time.UTC)
 
-	meta := buildGatewayRuntimeMetadata(dir, "gw_ipv6test", "run", "::1", 59123, true, now)
+	meta := buildGatewayRuntimeMetadata(dir, "gw_ipv6test", "run", "::1", 59123, &net.TCPAddr{IP: net.ParseIP("::1"), Port: 59123}, true, now)
 	if meta.ControlHost != "[::1]" || meta.ControlURL != "http://[::1]:59123" || meta.GatewayID != "gw_ipv6test" {
 		t.Fatalf("unexpected IPv6 control metadata: %+v", meta)
 	}
@@ -110,8 +111,14 @@ func TestRuntimeMetadataRoundTripValidationAndInterfaceOnlyBind(t *testing.T) {
 		t.Fatalf("unexpected round-trip metadata: %+v", got)
 	}
 
+	// Hostname "localhost" bound to loopback TCPAddr must resolve to a valid loopback ControlHost.
+	localhostMeta := buildGatewayRuntimeMetadata(dir, "gw_lh", "run", "localhost", 58900, &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: 58900}, false, now)
+	if localhostMeta.ControlHost != "127.0.0.1" || localhostMeta.ControlURL != "http://127.0.0.1:58900" {
+		t.Fatalf("expected localhost bind to resolve to 127.0.0.1 control host, got %+v", localhostMeta)
+	}
+
 	// Interface-only non-loopback bind must NOT fabricate a fake 127.0.0.1 ControlHost.
-	lanMeta := buildGatewayRuntimeMetadata(dir, "gw_lanonly", "run", "192.168.1.50", 58900, false, now)
+	lanMeta := buildGatewayRuntimeMetadata(dir, "gw_lanonly", "run", "192.168.1.50", 58900, &net.TCPAddr{IP: net.ParseIP("192.168.1.50"), Port: 58900}, false, now)
 	if lanMeta.ControlHost != "" || lanMeta.ControlURL != "" {
 		t.Fatalf("expected empty ControlHost/ControlURL for interface-only bind, got %+v", lanMeta)
 	}
@@ -172,7 +179,7 @@ func TestStatusAutoDiscoversCustomPortFromRuntimeMetadata(t *testing.T) {
 	livePort, _ := strconv.Atoi(u.Port())
 
 	dir := t.TempDir()
-	meta := buildGatewayRuntimeMetadata(dir, "gw-rt", "run", "127.0.0.1", livePort, false, time.Now())
+	meta := buildGatewayRuntimeMetadata(dir, "gw-rt", "run", "127.0.0.1", livePort, &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: livePort}, false, time.Now())
 	if err := writeRuntimeMetadata(dir, meta); err != nil {
 		t.Fatalf("writeRuntimeMetadata: %v", err)
 	}
@@ -193,6 +200,7 @@ func TestStatusAutoDiscoversCustomPortFromRuntimeMetadata(t *testing.T) {
 		readRuntime:      readRuntimeMetadata,
 		readGatewayID:    readLocalGatewayIDReadOnly,
 		probeLockHeld:    probeInstanceLockHeld,
+		isDefaultDir:     func(_ string) bool { return false },
 	}
 
 	code := executeStatusCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, deps)
@@ -208,6 +216,27 @@ func TestStatusAutoDiscoversCustomPortFromRuntimeMetadata(t *testing.T) {
 	}
 	if !env.OK || env.Data.State != "online" || env.Data.Listen.Port != livePort || env.Data.GatewayID != "gw-rt" {
 		t.Fatalf("expected auto-discovered online gateway on port %d, got %+v", livePort, env.Data)
+	}
+
+	// Empty custom --data-dir without runtime.json or active lock must report offline instead of
+	// falling back to another profile running on the default port.
+	emptyDir := t.TempDir()
+	out.Reset()
+	deps.getDataDir = func() string { return emptyDir }
+	deps.defaultPortFunc = func() int { return livePort }
+	code = executeStatusCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, deps)
+	if code != 0 {
+		t.Fatalf("empty profile status exit = %d, out=%s", code, out.String())
+	}
+	var emptyEnv struct {
+		OK   bool          `json:"ok"`
+		Data cliStatusData `json:"data"`
+	}
+	if err := json.Unmarshal(out.Bytes(), &emptyEnv); err != nil {
+		t.Fatalf("unmarshal empty status output: %v", err)
+	}
+	if !emptyEnv.OK || emptyEnv.Data.State != "offline" {
+		t.Fatalf("expected empty custom profile to report offline, got %+v", emptyEnv.Data)
 	}
 }
 
@@ -495,19 +524,21 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 	})
 
 	t.Run("HTTP 503 after shutdown does not falsely mark gateway stopped before timeout", func(t *testing.T) {
+		var shuttingDown atomic.Bool
 		stubbornSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/api/v1/version":
 				_, _ = w.Write([]byte(`{"version":"1.3.4","app_name":"Multigravity","local_shutdown":true,"gateway_id":"gw_stubborn"}`))
 			case "/healthz":
-				// First call succeeds during discovery; later calls return 503 while listener stays open.
-				if r.Header.Get("X-Test") == "never" {
-					w.WriteHeader(http.StatusOK)
+				if shuttingDown.Load() {
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = w.Write([]byte(`{"status":"shutting_down"}`))
 					return
 				}
 				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.4"}`))
 			case adminShutdownEndpointPath:
+				shuttingDown.Store(true)
 				w.WriteHeader(http.StatusAccepted)
 				_, _ = w.Write([]byte(`{"ok":true,"status":"stopping","pid":9090}`))
 			}
@@ -530,7 +561,7 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 			sleep:           func(d time.Duration) { time.Sleep(d) },
 		})
 		if code == 0 {
-			t.Fatalf("expected timeout error when listener remains alive, got out=%s", out.String())
+			t.Fatalf("expected timeout error when listener remains alive returning 503, got out=%s", out.String())
 		}
 		var env cliJSONEnvelope
 		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
@@ -541,18 +572,19 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 		}
 	})
 
-	t.Run("interface-only non-loopback bind with held lock returns conflict instead of already_stopped", func(t *testing.T) {
+	t.Run("interface-only non-loopback bind tries matched service first, conflicts when unmanaged", func(t *testing.T) {
 		dir := t.TempDir()
 		lock, err := acquireInstanceLock(dir)
 		if err != nil {
 			t.Fatalf("acquireInstanceLock: %v", err)
 		}
 		defer func() { _ = lock.Release() }()
-		lanMeta := buildGatewayRuntimeMetadata(dir, "gw_lan", "run", "192.168.1.50", 58900, false, time.Now())
+		lanMeta := buildGatewayRuntimeMetadata(dir, "gw_lan", "run", "192.168.1.50", 58900, &net.TCPAddr{IP: net.ParseIP("192.168.1.50"), Port: 58900}, false, time.Now())
 		if err := writeRuntimeMetadata(dir, lanMeta); err != nil {
 			t.Fatalf("writeRuntimeMetadata: %v", err)
 		}
 
+		// Case A: --no-service -> conflict (cannot reach LAN-only listener).
 		var out, errBuf bytes.Buffer
 		code := executeStopCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, stopDeps{
 			stdout:          &out,
@@ -568,7 +600,7 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 			sleep:           func(_ time.Duration) {},
 		})
 		if code == 0 {
-			t.Fatalf("expected conflict for live interface-only gateway, out=%s", out.String())
+			t.Fatalf("expected conflict for unmanaged interface-only gateway, out=%s", out.String())
 		}
 		var env cliJSONEnvelope
 		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
@@ -576,6 +608,29 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 		}
 		if env.Error == nil || env.Error.Code != cliErrConflict {
 			t.Fatalf("expected conflict error, got %+v", env)
+		}
+
+		// Case B: managed by matched OS service -> service stop releases lock and succeeds.
+		out.Reset()
+		code = executeStopCmd(nil, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      newLocalStatusHTTPClient(300 * time.Millisecond),
+			readAdminToken:  func() string { return "tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return 58900 },
+			getDataDir:      func() string { return dir },
+			readRuntime:     readRuntimeMetadata,
+			readGatewayID:   readLocalGatewayIDReadOnly,
+			probeLockHeld:   probeInstanceLockHeld,
+			stopOSService: func(_ context.Context, _ matchedServiceTarget) (bool, string, error) {
+				_ = lock.Release()
+				return true, "linux-systemd", nil
+			},
+			sleep: func(_ time.Duration) {},
+		})
+		if code != 0 {
+			t.Fatalf("expected matched OS service to stop LAN-only gateway, exit=%d out=%s", code, out.String())
 		}
 	})
 
@@ -611,7 +666,7 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 		}
 	})
 
-	t.Run("serviceOwnsTarget matches PID or manifest WorkingDirectory", func(t *testing.T) {
+	t.Run("serviceOwnsTarget matches PID, manifest WorkingDirectory, explicit port guard, and Windows Task XML", func(t *testing.T) {
 		unitDir := t.TempDir()
 		customDataDir := filepath.Join(unitDir, "custom-profile")
 		unitPath := filepath.Join(unitDir, "mgy.service")
@@ -626,14 +681,25 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 			PID:        5555,
 			ConfigPath: unitPath,
 		}
-		if !serviceOwnsTarget(st, matchedServiceTarget{DataDir: customDataDir}) {
+		ctx := context.Background()
+		if !serviceOwnsTarget(ctx, st, "linux-systemd", matchedServiceTarget{DataDir: customDataDir}) {
 			t.Fatalf("expected serviceOwnsTarget to match configured WorkingDirectory")
 		}
-		if serviceOwnsTarget(st, matchedServiceTarget{DataDir: filepath.Join(unitDir, "other-profile")}) {
+		if serviceOwnsTarget(ctx, st, "linux-systemd", matchedServiceTarget{DataDir: filepath.Join(unitDir, "other-profile")}) {
 			t.Fatalf("expected serviceOwnsTarget to reject unrelated dataDir")
 		}
-		if !serviceOwnsTarget(st, matchedServiceTarget{DataDir: filepath.Join(unitDir, "other-profile"), PID: 5555}) {
+		if !serviceOwnsTarget(ctx, st, "linux-systemd", matchedServiceTarget{DataDir: filepath.Join(unitDir, "other-profile"), PID: 5555}) {
 			t.Fatalf("expected serviceOwnsTarget to match exact running PID")
+		}
+		// Explicit --port pointing to an unused port must NOT stop a live service on another port.
+		if serviceOwnsTarget(ctx, st, "linux-systemd", matchedServiceTarget{DataDir: customDataDir, PortExplicit: true, MatchedGateway: false}) {
+			t.Fatalf("expected explicit unmatched --port to refuse stopping service")
+		}
+		// Windows Task Scheduler XML parsing extracts explicit --data-dir and WorkingDirectory cleanly.
+		winXML := []byte(`<Task><Actions><Exec><Command>mgy.exe</Command><Arguments>run -qr=false --data-dir "E:\Custom Data\mgy"</Arguments><WorkingDirectory>C:\Users\alice\.multigravity</WorkingDirectory></Exec></Actions></Task>`)
+		gotDir, ok := parseWindowsTaskXMLDataDir(winXML)
+		if !ok || !sameFilePath(gotDir, `E:\Custom Data\mgy`) {
+			t.Fatalf("parseWindowsTaskXMLDataDir = (%q, %v), want E:\\Custom Data\\mgy", gotDir, ok)
 		}
 	})
 
