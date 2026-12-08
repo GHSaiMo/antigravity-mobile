@@ -1526,6 +1526,10 @@ function initApp() {
         }
       } catch (_) {}
       syncAlertPrefsUI();
+      const alertsSub = document.getElementById("settings-sub-alerts");
+      if (alertsSub && !alertsSub.classList.contains("hidden")) {
+        window.PushChannels?.refresh?.();
+      }
     },
     async update(key, value) {
       const prev = { ...currentAlertPrefs };
@@ -1565,6 +1569,7 @@ function initApp() {
   });
   syncAlertPrefsUI();
   window.PushAlertPrefs.refresh();
+  window.PushChannels?.init?.();
   window.MgyBrowserAlerts?.bindSettingsUI?.();
 
   // --- AI Assist (Smart Translation, Next-Prompt Suggestions & Custom Inference Engine) ---
