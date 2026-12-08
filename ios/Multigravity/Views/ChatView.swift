@@ -1113,6 +1113,7 @@ public struct ChatView: View {
                     remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
                     remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
                     onPhotosPicked: { assets in handlePickedAssets(assets) },
+                    onEditedImagesPicked: { images in handlePickedImages(images) },
                     onOpenAudioRecorder: {
                         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { handleAudioRecordAction() }
                     },

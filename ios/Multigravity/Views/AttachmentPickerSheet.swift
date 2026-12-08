@@ -375,6 +375,8 @@ struct AttachmentPickerSheet: View {
     var remainingFileSlots: Int = AttachmentRules.maxFilesPerMessage
     /// Called with the selected photos/videos (in selection order); the sheet dismisses itself first.
     let onPhotosPicked: ([PHAsset]) -> Void
+    /// Called when the user finishes quick-editing a photo inside the picker; original album asset is untouched.
+    var onEditedImagesPicked: (([UIImage]) -> Void)? = nil
     let onOpenAudioRecorder: () -> Void
     let onOpenCamera: () -> Void
     let onOpenDocumentScanner: () -> Void
@@ -390,6 +392,8 @@ struct AttachmentPickerSheet: View {
     @State private var hasConfirmedSelection = false
     @State private var slideSession: PhotoSlideSelectionSession? = nil
     @State private var lastSlideEndTime: CFTimeInterval = 0
+    @State private var editingImage: QuickEditableImage? = nil
+    @State private var isLoadingImageForEdit = false
     private let imageManager = PHCachingImageManager()
 
     private struct PhotoSlideSelectionSession {
@@ -442,6 +446,25 @@ struct AttachmentPickerSheet: View {
                 dismiss()
                 onFilesPicked(urls)
             }
+        }
+        .fullScreenCover(item: $editingImage) { item in
+            QuickImageEditorView(
+                image: item.image,
+                confirmTitle: String(localized: "添加"),
+                onCancel: {
+                    editingImage = nil
+                },
+                onComplete: { edited in
+                    guard !hasConfirmedSelection else {
+                        editingImage = nil
+                        return
+                    }
+                    hasConfirmedSelection = true
+                    editingImage = nil
+                    dismiss()
+                    onEditedImagesPicked?([edited])
+                }
+            )
         }
     }
 
@@ -913,6 +936,30 @@ struct AttachmentPickerSheet: View {
         .accessibilityLabel(isDenied ? String(localized: "前往系统设置开启相册权限") : String(localized: "授权访问相册以选择最近照片"))
     }
     
+    private var singleEditableImageAsset: PHAsset? {
+        guard onEditedImagesPicked != nil,
+              selected.count == 1,
+              let id = selected.first,
+              let asset = selectedAssetMap[id],
+              asset.mediaType == .image else {
+            return nil
+        }
+        return asset
+    }
+
+    private func openQuickEditorForSelection() {
+        guard !isLoadingImageForEdit, !hasConfirmedSelection,
+              let asset = singleEditableImageAsset else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        isLoadingImageForEdit = true
+        Task { @MainActor in
+            let loaded = await PhotoAssetLoader.loadImage(asset, maxDimension: 2048)
+            isLoadingImageForEdit = false
+            guard !hasConfirmedSelection, let img = loaded else { return }
+            editingImage = QuickEditableImage(image: img)
+        }
+    }
+
     private func confirmSelection() {
         guard !hasConfirmedSelection, !selected.isEmpty else { return }
         hasConfirmedSelection = true
@@ -923,26 +970,60 @@ struct AttachmentPickerSheet: View {
     }
 
     private var footer: some View {
-        Button(action: confirmSelection) {
-            Text("添加 (\(selected.count))")
-                .font(.system(size: 16, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 32)
-                .padding(.vertical, 13)
-                .frame(minWidth: 144, minHeight: 48)
-                .background(Color.indigo.opacity(0.001), in: Capsule())
+        let canQuickEdit = singleEditableImageAsset != nil
+        return GlassEffectContainerCompat(spacing: 10) {
+            HStack(spacing: 10) {
+                if canQuickEdit {
+                    Button(action: openQuickEditorForSelection) {
+                        HStack(spacing: 6) {
+                            if isLoadingImageForEdit {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Image(systemName: "pencil.tip.crop.circle")
+                                    .font(.system(size: 16, weight: .semibold))
+                            }
+                            Text("编辑")
+                                .font(.system(size: 16, weight: .semibold))
+                        }
+                        .foregroundStyle(.primary)
+                        .padding(.horizontal, 20)
+                        .padding(.vertical, 13)
+                        .frame(minHeight: 48)
+                        .background(Color.primary.opacity(0.001), in: Capsule())
+                        .contentShape(Capsule())
+                        .mgyGlassCapsule()
+                        .contentShape(Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(isLoadingImageForEdit)
+                    .accessibilityLabel(String(localized: "编辑"))
+                    .transition(.scale(scale: 0.88).combined(with: .opacity))
+                }
+
+                Button(action: confirmSelection) {
+                    Text("添加 (\(selected.count))")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, canQuickEdit ? 26 : 32)
+                        .padding(.vertical, 13)
+                        .frame(minWidth: canQuickEdit ? 128 : 144, minHeight: 48)
+                        .background(Color.indigo.opacity(0.001), in: Capsule())
+                        .contentShape(Capsule())
+                        .mgyGlassCapsule(tint: .indigo)
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
                 .contentShape(Capsule())
-                .mgyGlassCapsule(tint: .indigo)
-                .contentShape(Capsule())
-                // Extend the button's own hit target slightly beyond the glass capsule rim
-                // so off-center / edge taps never fall through to underlying photo cells.
-                .padding(.horizontal, 10)
-                .padding(.vertical, 8)
-                .background(Color.black.opacity(0.001), in: Capsule())
-                .contentShape(Capsule())
+            }
+            // Extend the hit target slightly beyond the glass capsule rims
+            // so off-center / edge taps never fall through to underlying photo cells.
+            .padding(.horizontal, 10)
+            .padding(.vertical, 8)
+            .background(Color.black.opacity(0.001), in: Capsule())
+            .contentShape(Capsule())
         }
-        .buttonStyle(.plain)
-        .contentShape(Capsule())
+        .animation(.spring(response: 0.28, dampingFraction: 0.86), value: canQuickEdit)
     }
     
     private static func topViewController() -> UIViewController? {
@@ -1386,7 +1467,7 @@ enum PhotoAssetLoader {
         return images
     }
     
-    private static func loadImage(_ asset: PHAsset, maxDimension: CGFloat) async -> UIImage? {
+    static func loadImage(_ asset: PHAsset, maxDimension: CGFloat) async -> UIImage? {
         await withCheckedContinuation { cont in
             var hasResumed = false
             let options = PHImageRequestOptions()

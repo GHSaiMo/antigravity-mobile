@@ -344,6 +344,23 @@ public final class ChatViewModel {
             RoamingDraftSyncManager.shared.noteLocalImagesChanged(localKey: key, images: selectedImageData)
         }
     }
+
+    public func replaceDraftImage(at index: Int, with data: Data) {
+        guard index >= 0, index < selectedImageData.count else { return }
+        markDraftMutated()
+        selectedImageData[index] = data
+        if var updated = draftSession {
+            updated.draftImages = selectedImageData
+            updated.updatedAt = Date()
+            self.draftSession = updated
+            cacheManager.saveLocalDraftSession(updated)
+        }
+        saveCurrentDraft()
+        let key = draftKey
+        if !key.isEmpty && !isApplyingRemoteOrRestoringDraft {
+            RoamingDraftSyncManager.shared.noteLocalImagesChanged(localKey: key, images: selectedImageData)
+        }
+    }
     
     private func scheduleDebouncedDraftSave() {
         draftSaveTask?.cancel()

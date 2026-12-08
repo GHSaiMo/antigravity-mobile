@@ -5,16 +5,24 @@ public final class FullScreenGalleryViewController: UIViewController, UIPageView
     public let items: [IdentifiableImage]
     public var currentIndex: Int
     public let onDismiss: () -> Void
+    public let onEditImage: ((Int, UIImage) -> Void)?
     
     private var pageViewController: UIPageViewController!
     private let backgroundView = UIView()
+    private var editPillContainer: UIVisualEffectView?
     
     override public var prefersStatusBarHidden: Bool { true }
     
-    public init(items: [IdentifiableImage], initialIndex: Int, onDismiss: @escaping () -> Void) {
+    public init(
+        items: [IdentifiableImage],
+        initialIndex: Int,
+        onDismiss: @escaping () -> Void,
+        onEditImage: ((Int, UIImage) -> Void)? = nil
+    ) {
         self.items = items
         self.currentIndex = max(0, min(initialIndex, max(0, items.count - 1)))
         self.onDismiss = onDismiss
+        self.onEditImage = onEditImage
         super.init(nibName: nil, bundle: nil)
         modalPresentationStyle = .overFullScreen
         overrideUserInterfaceStyle = .dark
@@ -65,6 +73,63 @@ public final class FullScreenGalleryViewController: UIViewController, UIPageView
         let pan = UIPanGestureRecognizer(target: self, action: #selector(handleDismissPan(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
+
+        if onEditImage != nil {
+            setupEditPillButton()
+        }
+    }
+
+    private func setupEditPillButton() {
+        let blur = UIVisualEffectView(effect: UIBlurEffect(style: .systemThinMaterialDark))
+        blur.translatesAutoresizingMaskIntoConstraints = false
+        blur.layer.cornerRadius = 22
+        blur.clipsToBounds = true
+        blur.layer.borderWidth = 0.75
+        blur.layer.borderColor = UIColor.white.withAlphaComponent(0.22).cgColor
+
+        var config = UIButton.Configuration.plain()
+        config.title = String(localized: "编辑")
+        config.image = UIImage(
+            systemName: "pencil.tip.crop.circle",
+            withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold)
+        )
+        config.imagePadding = 6
+        config.baseForegroundColor = .white
+        config.contentInsets = NSDirectionalEdgeInsets(top: 10, leading: 18, bottom: 10, trailing: 18)
+        config.titleTextAttributesTransformer = UIConfigurationTextAttributesTransformer { incoming in
+            var out = incoming
+            out.font = UIFont.systemFont(ofSize: 15, weight: .semibold)
+            return out
+        }
+
+        let button = UIButton(configuration: config)
+        button.translatesAutoresizingMaskIntoConstraints = false
+        button.addTarget(self, action: #selector(handleEditButtonTap), for: .touchUpInside)
+
+        blur.contentView.addSubview(button)
+        NSLayoutConstraint.activate([
+            button.topAnchor.constraint(equalTo: blur.contentView.topAnchor),
+            button.bottomAnchor.constraint(equalTo: blur.contentView.bottomAnchor),
+            button.leadingAnchor.constraint(equalTo: blur.contentView.leadingAnchor),
+            button.trailingAnchor.constraint(equalTo: blur.contentView.trailingAnchor),
+            blur.heightAnchor.constraint(greaterThanOrEqualToConstant: 44)
+        ])
+
+        view.addSubview(blur)
+        NSLayoutConstraint.activate([
+            blur.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            blur.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor, constant: -22)
+        ])
+        editPillContainer = blur
+    }
+
+    @objc private func handleEditButtonTap() {
+        guard let onEditImage else { return }
+        let visibleImage = (pageViewController.viewControllers?.first as? SingleImagePreviewController)?.imageView.image
+        let fallbackImage = items.indices.contains(currentIndex) ? items[currentIndex].image : nil
+        guard let image = visibleImage ?? fallbackImage else { return }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        onEditImage(currentIndex, image)
     }
     
     override public func viewDidLayoutSubviews() {
@@ -132,6 +197,7 @@ public final class FullScreenGalleryViewController: UIViewController, UIPageView
         case .changed:
             // Background directly fades out as you drag, revealing the background behind immediately!
             backgroundView.alpha = max(0.0, 1.0 - progress * 1.25)
+            editPillContainer?.alpha = max(0.0, 1.0 - progress * 2.0)
             
             // Image follows finger, scales slightly down (1.0 -> ~0.72) and gradually fades
             let scale = max(0.72, 1.0 - progress * 0.28)
@@ -148,6 +214,7 @@ public final class FullScreenGalleryViewController: UIViewController, UIPageView
                     self.pageViewController.view.transform = CGAffineTransform(translationX: dx * 0.35, y: dy + extraY).scaledBy(x: endScale, y: endScale)
                     self.pageViewController.view.alpha = 0
                     self.backgroundView.alpha = 0
+                    self.editPillContainer?.alpha = 0
                 }) { _ in
                     self.onDismiss()
                 }
@@ -156,6 +223,7 @@ public final class FullScreenGalleryViewController: UIViewController, UIPageView
                     self.pageViewController.view.transform = .identity
                     self.pageViewController.view.alpha = 1.0
                     self.backgroundView.alpha = 1.0
+                    self.editPillContainer?.alpha = 1.0
                 })
             }
             
@@ -169,6 +237,7 @@ public final class FullScreenGalleryViewController: UIViewController, UIPageView
             self.pageViewController.view.transform = CGAffineTransform(scaleX: 0.85, y: 0.85)
             self.pageViewController.view.alpha = 0
             self.backgroundView.alpha = 0
+            self.editPillContainer?.alpha = 0
         }) { _ in
             self.onDismiss()
         }

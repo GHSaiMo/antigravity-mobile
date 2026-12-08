@@ -93,9 +93,15 @@ extension ChatView {
             }
         }
         .fullScreenCover(item: $previewDraftGallery) { gallery in
-            ImageViewerSheet(gallery: gallery)
-                .presentationBackground(.clear)
-                .ignoresSafeArea()
+            DraftImageGalleryCover(
+                gallery: gallery,
+                onReplaceImage: { index, editedImage in
+                    if let data = compressAndResizeImage(editedImage) {
+                        viewModel.replaceDraftImage(at: index, with: data)
+                    }
+                }
+            )
+            .presentationBackground(.clear)
         }
         .fullScreenCover(item: $previewVideoItem) { videoItem in
             DraftVideoPreviewSheet(item: videoItem)
