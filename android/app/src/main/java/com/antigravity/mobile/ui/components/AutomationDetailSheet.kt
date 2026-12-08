@@ -1092,6 +1092,13 @@ fun AutomationDetailDialog(
     }
 
     var isBusy by remember { mutableStateOf(false) }
+    var optimisticStarting by remember(sid) { mutableStateOf(false) }
+    var eventCountBeforeRun by remember(sid) { mutableIntStateOf(taskEvents.size) }
+    LaunchedEffect(taskEvents.size, sidecar.starting) {
+        if (taskEvents.size > eventCountBeforeRun || sidecar.starting) {
+            optimisticStarting = false
+        }
+    }
     var overflowExpanded by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -1355,22 +1362,34 @@ fun AutomationDetailDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             val isErr = sidecar.status.equals("ERROR", ignoreCase = true)
+                            val isStartingNow = !isErr && (sidecar.starting || optimisticStarting)
                             val badgeColor = when {
                                 isErr -> Color(0xFFF44336)
+                                isStartingNow -> colors.accentIndigo
                                 sidecar.isRunning -> colors.accentGreen
                                 else -> colors.textSecondary
                             }
                             val badgeText = when {
                                 isErr -> "异常".loc
+                                isStartingNow -> "正在启动".loc
                                 sidecar.isRunning -> "运行中".loc
                                 else -> "已暂停".loc
                             }
-                            Box(
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier
                                     .clip(CircleShape)
                                     .background(badgeColor.copy(alpha = 0.14f))
                                     .padding(horizontal = 10.dp, vertical = 4.dp)
                             ) {
+                                if (isStartingNow) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(10.dp),
+                                        strokeWidth = 1.5.dp,
+                                        color = badgeColor
+                                    )
+                                }
                                 Text(
                                     text = badgeText,
                                     color = badgeColor,
@@ -1386,12 +1405,17 @@ fun AutomationDetailDialog(
                                 onClick = {
                                     scope.launch {
                                         isBusy = true
+                                        eventCountBeforeRun = taskEvents.size
+                                        optimisticStarting = true
                                         apiClient.manageAutomation("run_now", sid)
                                             .onSuccess {
                                                 onRefresh()
                                                 Toast.makeText(context, "已触发立即运行".loc, Toast.LENGTH_SHORT).show()
                                             }
-                                            .onFailure { errorMessage = it.message }
+                                            .onFailure {
+                                                optimisticStarting = false
+                                                errorMessage = it.message
+                                            }
                                         isBusy = false
                                     }
                                 },

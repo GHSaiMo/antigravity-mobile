@@ -689,6 +689,15 @@ var l10nSafeKo = map[string]string{
 	"Gemini API key status is unavailable.":         "Gemini API 키 상태를 확인할 수 없어요.",
 	"Runs on this machine":                          "이 기기에서 실행",
 	"Runs in a cloud environment":                   "클라우드 환경에서 실행",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "설정 검색",
+	"Move to Project": "프로젝트로 이동",
+	"Get more access": "더 많은 액세스 받기",
+	"5-hour usage limit reached": "5시간 사용 한도에 도달했습니다",
+	"Select another model": "다른 모델 선택",
+	"Fork in Current Folder": "현재 폴더에서 분기",
+	"Fork in New Git Worktree": "새 Git Worktree에서 분기",
+	"Save Image": "이미지 저장",
 }
 
 var l10nHeaderPropKo = map[string]string{

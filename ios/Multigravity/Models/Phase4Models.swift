@@ -470,3 +470,91 @@ public struct MuteCascadeResponse: Codable, Sendable {
     public let muted: Bool?
     public let error: String?
 }
+
+// MARK: - 8. Antigravity 2.39.0 Personal Gemini API Key & Remote Tools
+
+public struct GeminiApiKeyStatusResponse: Codable, Sendable {
+    public let supported: Bool?
+    public let unsupported: Bool?
+    public let hasApiKey: Bool?
+    public let configured: Bool?
+    public let isSet: Bool?
+    public let maskedKey: String?
+    public let error: String?
+
+    public var isConfigured: Bool {
+        hasApiKey == true || configured == true || isSet == true || (maskedKey?.isEmpty == false)
+    }
+}
+
+public struct GeminiApiKeyUpdateResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let unsupported: Bool?
+    public let restartRequired: Bool?
+    public let status: GeminiApiKeyStatusResponse?
+    public let error: String?
+}
+
+public struct RemoteMoveProjectResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let unsupported: Bool?
+    public let cascadeId: String?
+    public let projectId: String?
+    public let standalone: Bool?
+    public let message: String?
+    public let error: String?
+}
+
+public struct RemoteSkillCandidate: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { "\(scope)|\(name)|\(path)" }
+    public let name: String
+    public let path: String
+    public let scope: String
+    public let description: String?
+}
+
+public struct RemoteSkillsListResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let supported: Bool?
+    public let unsupported: Bool?
+    public let localSkills: [RemoteSkillCandidate]?
+    public let error: String?
+}
+
+public struct RemotePluginItem: Codable, Hashable, Sendable, Identifiable {
+    public var id: String { pluginId ?? rawId ?? name ?? UUID().uuidString }
+    public let rawId: String?
+    public let pluginId: String?
+    public let name: String?
+    public let displayName: String?
+    public let isDefault: Bool?
+
+    enum CodingKeys: String, CodingKey {
+        case rawId = "id"
+        case pluginId, name, displayName, isDefault
+    }
+
+    public var resolvedTitle: String {
+        [displayName, name, pluginId, rawId].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty }) ?? "Plugin"
+    }
+
+    public var resolvedPluginId: String {
+        [pluginId, rawId, name].compactMap { $0?.trimmingCharacters(in: .whitespacesAndNewlines) }.first(where: { !$0.isEmpty }) ?? ""
+    }
+}
+
+public struct RemotePluginsListResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let supported: Bool?
+    public let unsupported: Bool?
+    public let plugins: [RemotePluginItem]?
+    public let message: String?
+    public let error: String?
+}
+
+public struct RemoteActionBasicResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let unsupported: Bool?
+    public let message: String?
+    public let error: String?
+}

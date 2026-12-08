@@ -385,6 +385,7 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
     public let cascadeId: String?
     public let cascadeMode: String?
     public let isCascadeOverride: Bool?
+    public let consolidatedPresets: Bool?
 
     public init(
         ok: Bool? = true,
@@ -396,7 +397,8 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         globalLabel: String? = nil,
         cascadeId: String? = nil,
         cascadeMode: String? = nil,
-        isCascadeOverride: Bool? = nil
+        isCascadeOverride: Bool? = nil,
+        consolidatedPresets: Bool? = nil
     ) {
         self.ok = ok
         self.preset = preset
@@ -408,6 +410,7 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         self.cascadeId = cascadeId
         self.cascadeMode = cascadeMode
         self.isCascadeOverride = isCascadeOverride
+        self.consolidatedPresets = consolidatedPresets
     }
 
     public static func canonicalMode(from raw: String) -> String {
@@ -420,8 +423,12 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         }
     }
 
-    public static func localizedLabel(forMode mode: String) -> String {
-        switch canonicalMode(from: mode) {
+    public static func localizedLabel(forMode mode: String, consolidated: Bool = false) -> String {
+        let canonical = canonicalMode(from: mode)
+        if consolidated && (canonical == "strict" || canonical == "default") {
+            return String(localized: "请求审批 (沙箱)")
+        }
+        switch canonical {
         case "strict": return String(localized: "严格审批")
         case "default": return String(localized: "默认沙箱")
         case "auto": return String(localized: "智能自动 (沙箱)")
@@ -430,8 +437,12 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         }
     }
 
-    public static func compactChipLabel(forMode mode: String) -> String {
-        switch canonicalMode(from: mode) {
+    public static func compactChipLabel(forMode mode: String, consolidated: Bool = false) -> String {
+        let canonical = canonicalMode(from: mode)
+        if consolidated && (canonical == "strict" || canonical == "default") {
+            return String(localized: "请求审批")
+        }
+        switch canonical {
         case "strict": return String(localized: "严格审批")
         case "default": return String(localized: "默认沙箱")
         case "auto": return String(localized: "智能自动")

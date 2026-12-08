@@ -1,0 +1,731 @@
+package proxy
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+	"unicode"
+)
+
+// ForkLineageRecord persists the parent conversation metadata for forked sessions
+// so Web PWA, iOS, and Android can render the Antigravity 2.39.0 "Forked from" banner
+// even when upstream does not emit a side-question origin step.
+type ForkLineageRecord struct {
+	ParentCascadeID string `json:"parentCascadeId"`
+	ParentTitle     string `json:"parentTitle,omitempty"`
+	ForkStepIndex   int    `json:"forkStepIndex"`
+	CreateWorktree  bool   `json:"createWorktree,omitempty"`
+	CreatedAt       string `json:"createdAt,omitempty"`
+}
+
+var (
+	forkLineageMu    sync.RWMutex
+	forkLineageCache map[string]ForkLineageRecord
+	forkLineagePath  string
+)
+
+const maxForkLineageRecords = 500
+
+func resolveForkLineageFilePath() string {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return ""
+	}
+	return filepath.Join(home, ".multigravity", "fork_lineage.json")
+}
+
+func loadForkLineageLocked() map[string]ForkLineageRecord {
+	path := resolveForkLineageFilePath()
+	if forkLineageCache != nil && forkLineagePath == path {
+		return forkLineageCache
+	}
+	forkLineagePath = path
+	forkLineageCache = make(map[string]ForkLineageRecord)
+	if path == "" {
+		return forkLineageCache
+	}
+	raw, err := os.ReadFile(path)
+	if err != nil || len(raw) == 0 {
+		return forkLineageCache
+	}
+	var parsed map[string]ForkLineageRecord
+	if json.Unmarshal(raw, &parsed) == nil && parsed != nil {
+		forkLineageCache = parsed
+	}
+	return forkLineageCache
+}
+
+func recordForkLineage(newCascadeID, parentCascadeID, parentTitle string, forkStepIndex int, createWorktree bool) {
+	newCascadeID = strings.TrimSpace(newCascadeID)
+	parentCascadeID = strings.TrimSpace(parentCascadeID)
+	if newCascadeID == "" || parentCascadeID == "" || newCascadeID == parentCascadeID {
+		return
+	}
+	forkLineageMu.Lock()
+	defer forkLineageMu.Unlock()
+
+	store := loadForkLineageLocked()
+	store[newCascadeID] = ForkLineageRecord{
+		ParentCascadeID: parentCascadeID,
+		ParentTitle:     strings.TrimSpace(parentTitle),
+		ForkStepIndex:   forkStepIndex,
+		CreateWorktree:  createWorktree,
+		CreatedAt:       time.Now().UTC().Format(time.RFC3339),
+	}
+	if len(store) > maxForkLineageRecords {
+		type kv struct {
+			id string
+			ts string
+		}
+		items := make([]kv, 0, len(store))
+		for k, v := range store {
+			items = append(items, kv{id: k, ts: v.CreatedAt})
+		}
+		sort.Slice(items, func(i, j int) bool { return items[i].ts < items[j].ts })
+		for i := 0; i < len(items)-maxForkLineageRecords; i++ {
+			delete(store, items[i].id)
+		}
+	}
+
+	if forkLineagePath != "" {
+		if encoded, err := json.MarshalIndent(store, "", "  "); err == nil {
+			_ = writeFileAtomicSync(forkLineagePath, append(encoded, '\n'), 0o600)
+		}
+	}
+}
+
+func lookupForkLineage(cascadeID string) (ForkLineageRecord, bool) {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return ForkLineageRecord{}, false
+	}
+	forkLineageMu.Lock()
+	defer forkLineageMu.Unlock()
+	store := loadForkLineageLocked()
+	rec, ok := store[cascadeID]
+	return rec, ok
+}
+
+func (p *Proxy) resolveForkOriginForCascade(cascadeID string, port int, token string) *SideQuestionOrigin {
+	rec, ok := lookupForkLineage(cascadeID)
+	if !ok || rec.ParentCascadeID == "" {
+		return nil
+	}
+	parentTitle := strings.TrimSpace(rec.ParentTitle)
+	if parentTitle == "" && p != nil && port > 0 {
+		parentTitle = p.lookupCascadeTitle(rec.ParentCascadeID, port, token)
+	}
+	return &SideQuestionOrigin{
+		ParentCascadeID: rec.ParentCascadeID,
+		ParentTitle:     parentTitle,
+		ForkStepIndex:   rec.ForkStepIndex,
+		IsSideQuestion:  false,
+	}
+}
+
+// ---------------------------------------------------------------------------
+// Automations immediate "Starting" state tracking (Antigravity 2.39.0 parity)
+// ---------------------------------------------------------------------------
+
+const automationStartingTTL = 45 * time.Second
+
+var (
+	automationStartingMu sync.Mutex
+	automationStartingAt = make(map[string]time.Time)
+)
+
+func noteAutomationStarting(sidecarID string) {
+	sidecarID = strings.TrimSpace(sidecarID)
+	if sidecarID == "" {
+		return
+	}
+	automationStartingMu.Lock()
+	defer automationStartingMu.Unlock()
+	now := time.Now()
+	automationStartingAt[sidecarID] = now
+	for k, ts := range automationStartingAt {
+		if now.Sub(ts) > automationStartingTTL*2 {
+			delete(automationStartingAt, k)
+		}
+	}
+}
+
+// isAutomationStarting returns (true, startedAt) if run_now was triggered recently and no newer
+// recorded event has appeared yet in GetSidecarEvents.
+func isAutomationStarting(sidecarID string, latestEventTS string, now time.Time) (bool, time.Time) {
+	sidecarID = strings.TrimSpace(sidecarID)
+	if sidecarID == "" {
+		return false, time.Time{}
+	}
+	automationStartingMu.Lock()
+	defer automationStartingMu.Unlock()
+	startedAt, ok := automationStartingAt[sidecarID]
+	if !ok {
+		return false, time.Time{}
+	}
+	if now.Sub(startedAt) > automationStartingTTL {
+		delete(automationStartingAt, sidecarID)
+		return false, time.Time{}
+	}
+	if strings.TrimSpace(latestEventTS) != "" {
+		if evTime, err := parseTime(latestEventTS); err == nil {
+			if !evTime.Before(startedAt.Add(-2 * time.Second)) {
+				delete(automationStartingAt, sidecarID)
+				return false, time.Time{}
+			}
+		}
+	}
+	return true, startedAt
+}
+
+// ---------------------------------------------------------------------------
+// Terminal live dynamic title extraction (OSC 0 / OSC 2 sequences)
+// ---------------------------------------------------------------------------
+
+func sanitizeTerminalTitle(raw string) string {
+	var b strings.Builder
+	runes := 0
+	for _, r := range raw {
+		if r == '\r' || r == '\n' || r == '\t' {
+			r = ' '
+		}
+		if unicode.IsControl(r) {
+			continue
+		}
+		b.WriteRune(r)
+		runes++
+		if runes >= 120 {
+			break
+		}
+	}
+	return strings.TrimSpace(b.String())
+}
+
+// extractOSCTerminalTitle extracts the last OSC 0 or OSC 2 window/tab title set by a running program
+// in a terminal stream chunk (e.g. "\x1b]0;npm run dev\x07" or "\x1b]2;pytest\x1b\\").
+func extractOSCTerminalTitle(chunk string) string {
+	if !strings.Contains(chunk, "\x1b]") {
+		return ""
+	}
+	lastTitle := ""
+	i := 0
+	for i < len(chunk) {
+		idx := strings.Index(chunk[i:], "\x1b]")
+		if idx < 0 {
+			break
+		}
+		start := i + idx + 2
+		if start+2 > len(chunk) {
+			break
+		}
+		code := chunk[start]
+		if (code != '0' && code != '2') || chunk[start+1] != ';' {
+			i = start
+			continue
+		}
+		bodyStart := start + 2
+		end := -1
+		advance := 0
+		for j := bodyStart; j < len(chunk) && j-bodyStart < 512; j++ {
+			if chunk[j] == '\x07' {
+				end = j
+				advance = j + 1
+				break
+			}
+			if chunk[j] == '\x1b' && j+1 < len(chunk) && chunk[j+1] == '\\' {
+				end = j
+				advance = j + 2
+				break
+			}
+		}
+		if end > bodyStart {
+			if cleaned := sanitizeTerminalTitle(chunk[bodyStart:end]); cleaned != "" {
+				lastTitle = cleaned
+			}
+			i = advance
+		} else {
+			i = bodyStart
+		}
+	}
+	return lastTitle
+}
+
+// extractTerminalStreamTitle inspects a raw JSON StreamTerminalOutput frame for either an
+// explicit title field or an OSC 0/2 escape sequence inside output/data/chunk text.
+func extractTerminalStreamTitle(frameBody []byte) string {
+	var obj map[string]interface{}
+	if json.Unmarshal(frameBody, &obj) != nil || obj == nil {
+		return ""
+	}
+	for _, k := range []string{"title", "displayTitle", "windowTitle", "terminalTitle"} {
+		if s, ok := obj[k].(string); ok {
+			if cleaned := sanitizeTerminalTitle(s); cleaned != "" {
+				return cleaned
+			}
+		}
+	}
+	for _, k := range []string{"output", "data", "chunk", "text"} {
+		if s, ok := obj[k].(string); ok && strings.Contains(s, "\x1b]") {
+			if title := extractOSCTerminalTitle(s); title != "" {
+				return title
+			}
+		}
+	}
+	return ""
+}
+
+// ---------------------------------------------------------------------------
+// Antigravity 2.39.0 Remote Conversation Tools:
+//   - POST /gateway/remote/move-project (Move to Project / Create Cloud Project / Standalone)
+//   - GET|POST|DELETE /gateway/remote/skills (List / UploadRemoteSkill / DeleteRemoteSkill)
+//   - GET|POST /gateway/remote/plugins (ListRemotePlugins / SetDefaultRemotePlugin / DisconnectRemotePlugin)
+// ---------------------------------------------------------------------------
+
+// HandleRemoteMoveProject serves POST /gateway/remote/move-project.
+func (p *Proxy) HandleRemoteMoveProject(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		CascadeID         string `json:"cascadeId"`
+		ProjectID         string `json:"projectId"`
+		CreateProjectName string `json:"createProjectName"`
+		Standalone        bool   `json:"standalone"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
+		writeRPCError(w, http.StatusBadRequest, "无效的请求体")
+		return
+	}
+	cid := strings.TrimSpace(req.CascadeID)
+	if cid == "" || !cascadeIDRe.MatchString(cid) {
+		writeRPCError(w, http.StatusBadRequest, "invalid cascadeId")
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	targetProjectID := strings.TrimSpace(req.ProjectID)
+	if req.Standalone {
+		targetProjectID = ""
+	} else if createName := strings.TrimSpace(req.CreateProjectName); createName != "" {
+		if known, present := p.hasUpstreamLSRPC("CreateProject"); known && !present {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": false, "unsupported": true})
+			return
+		}
+		cBody, cStatus, cErr := p.callUpstreamRPC(ctx, "CreateProject", map[string]interface{}{
+			"displayName": createName,
+			"name":        createName,
+		})
+		if cErr != nil {
+			writeRPCError(w, cStatus, cErr.Error())
+			return
+		}
+		if isUnimplementedRPCResponse(cStatus, cBody) {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          false,
+				"unsupported": true,
+				"message":     extractConnectErrorMessage(cBody, "cloud project creation is unavailable on this host"),
+			})
+			return
+		}
+		if cStatus != http.StatusOK {
+			writeRPCError(w, cStatus, extractConnectErrorMessage(cBody, strings.TrimSpace(string(cBody))))
+			return
+		}
+		var created map[string]interface{}
+		if json.Unmarshal(cBody, &created) == nil && created != nil {
+			if pid, ok := created["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
+				targetProjectID = strings.TrimSpace(pid)
+			} else if pid, ok := created["id"].(string); ok && strings.TrimSpace(pid) != "" {
+				targetProjectID = strings.TrimSpace(pid)
+			} else if proj, ok := created["project"].(map[string]interface{}); ok {
+				if pid, ok := proj["id"].(string); ok && strings.TrimSpace(pid) != "" {
+					targetProjectID = strings.TrimSpace(pid)
+				} else if pid, ok := proj["projectId"].(string); ok && strings.TrimSpace(pid) != "" {
+					targetProjectID = strings.TrimSpace(pid)
+				}
+			}
+		}
+	}
+
+	// Primary path: UpdateAgentRemoteSession for cloud/remote sessions.
+	var body []byte
+	var status int
+	var err error
+	usedMethod := "UpdateAgentRemoteSession"
+	if known, present := p.hasUpstreamLSRPC("UpdateAgentRemoteSession"); !known || present {
+		body, status, err = p.callUpstreamRPC(ctx, "UpdateAgentRemoteSession", map[string]interface{}{
+			"sessionId":      cid,
+			"conversationId": cid,
+			"cascadeId":      cid,
+			"projectId":      targetProjectID,
+			"standalone":     req.Standalone,
+		})
+	} else {
+		status = http.StatusNotImplemented
+	}
+
+	// Graceful fallback to UpdateConversationAnnotations if remote session RPC is unimplemented locally.
+	if err == nil && isUnimplementedRPCResponse(status, body) {
+		usedMethod = "UpdateConversationAnnotations"
+		annPayload := map[string]interface{}{
+			"cascadeIds":       []string{cid},
+			"mergeAnnotations": true,
+			"annotations": map[string]interface{}{
+				"projectId": targetProjectID,
+			},
+		}
+		body, status, err = p.callUpstreamRPC(ctx, "UpdateConversationAnnotations", annPayload)
+	}
+	if err != nil {
+		writeRPCError(w, status, err.Error())
+		return
+	}
+	if isUnimplementedRPCResponse(status, body) {
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":          false,
+			"unsupported": true,
+			"message":     extractConnectErrorMessage(body, "move to project is unsupported on this Antigravity version"),
+		})
+		return
+	}
+	if status != http.StatusOK {
+		writeRPCError(w, status, extractConnectErrorMessage(body, strings.TrimSpace(string(body))))
+		return
+	}
+
+	p.invalidateAllTrajectories()
+	p.invalidateProjectsCache()
+	p.notifyStreamTouch(cid)
+
+	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+		"ok":         true,
+		"cascadeId":  cid,
+		"projectId":  targetProjectID,
+		"standalone": req.Standalone || targetProjectID == "",
+		"method":     usedMethod,
+	})
+}
+
+type localSkillCandidate struct {
+	Name        string `json:"name"`
+	Path        string `json:"path"`
+	Scope       string `json:"scope"` // "global" | "agents" | "workspace"
+	Description string `json:"description,omitempty"`
+}
+
+func collectUploadableLocalSkills(workspacePath string) []localSkillCandidate {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return []localSkillCandidate{}
+	}
+	type rootDef struct {
+		dir   string
+		scope string
+	}
+	roots := []rootDef{
+		{dir: filepath.Join(home, ".gemini", "config", "skills"), scope: "global"},
+		{dir: filepath.Join(home, ".agents", "skills"), scope: "agents"},
+	}
+	if ws := strings.TrimSpace(workspacePath); ws != "" {
+		roots = append(roots, rootDef{dir: filepath.Join(ws, ".agents", "skills"), scope: "workspace"})
+	}
+	seen := make(map[string]bool)
+	out := make([]localSkillCandidate, 0)
+	for _, rt := range roots {
+		entries, err := os.ReadDir(rt.dir)
+		if err != nil {
+			continue
+		}
+		for _, e := range entries {
+			if !e.IsDir() || strings.HasPrefix(e.Name(), ".") {
+				continue
+			}
+			skillDir := filepath.Join(rt.dir, e.Name())
+			skillMD := filepath.Join(skillDir, "SKILL.md")
+			fi, sErr := os.Lstat(skillMD)
+			if sErr != nil || !fi.Mode().IsRegular() {
+				continue
+			}
+			key := rt.scope + ":" + e.Name()
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			out = append(out, localSkillCandidate{
+				Name:  e.Name(),
+				Path:  skillDir,
+				Scope: rt.scope,
+			})
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].Scope != out[j].Scope {
+			return out[i].Scope < out[j].Scope
+		}
+		return out[i].Name < out[j].Name
+	})
+	return out
+}
+
+// HandleRemoteSkills serves GET/POST/DELETE /gateway/remote/skills for Antigravity 2.39.0 remote skill upload.
+func (p *Proxy) HandleRemoteSkills(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+
+	switch r.Method {
+	case http.MethodGet:
+		ws := strings.TrimSpace(r.URL.Query().Get("workspacePath"))
+		skills := collectUploadableLocalSkills(ws)
+		known, present := p.hasUpstreamLSRPC("UploadRemoteSkill")
+		supported := !known || present
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":          true,
+			"supported":   supported,
+			"localSkills": skills,
+		})
+
+	case http.MethodPost:
+		if known, present := p.hasUpstreamLSRPC("UploadRemoteSkill"); known && !present {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": false, "unsupported": true})
+			return
+		}
+		var req struct {
+			SkillPath string `json:"skillPath"`
+			Name      string `json:"name"`
+			ProjectID string `json:"projectId"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
+			writeRPCError(w, http.StatusBadRequest, "无效的请求体")
+			return
+		}
+		skillPath := filepath.Clean(strings.TrimSpace(req.SkillPath))
+		if skillPath == "" || !IsSafeFilePath(skillPath) {
+			writeRPCError(w, http.StatusForbidden, "invalid or restricted skillPath")
+			return
+		}
+		skillMD := filepath.Join(skillPath, "SKILL.md")
+		fi, err := os.Lstat(skillMD)
+		if err != nil || !fi.Mode().IsRegular() {
+			writeRPCError(w, http.StatusBadRequest, "SKILL.md not found in selected skill folder")
+			return
+		}
+		skillName := strings.TrimSpace(req.Name)
+		if skillName == "" {
+			skillName = filepath.Base(skillPath)
+		}
+		payload := map[string]interface{}{
+			"skillPath":    skillPath,
+			"localPath":    skillPath,
+			"directoryUri": filePathToURI(skillPath),
+			"name":         skillName,
+		}
+		if pid := strings.TrimSpace(req.ProjectID); pid != "" {
+			payload["projectId"] = pid
+		}
+		body, status, rpcErr := p.callUpstreamRPC(ctx, "UploadRemoteSkill", payload)
+		if rpcErr != nil {
+			writeRPCError(w, status, rpcErr.Error())
+			return
+		}
+		if isUnimplementedRPCResponse(status, body) {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          false,
+				"unsupported": true,
+				"message":     extractConnectErrorMessage(body, "remote skill upload requires a cloud-enabled Antigravity session"),
+			})
+			return
+		}
+		if status != http.StatusOK {
+			writeRPCError(w, status, extractConnectErrorMessage(body, strings.TrimSpace(string(body))))
+			return
+		}
+		var parsed map[string]interface{}
+		_ = json.Unmarshal(body, &parsed)
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":   true,
+			"name": skillName,
+			"raw":  parsed,
+		})
+
+	case http.MethodDelete:
+		if known, present := p.hasUpstreamLSRPC("DeleteRemoteSkill"); known && !present {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": false, "unsupported": true})
+			return
+		}
+		var req struct {
+			SkillID string `json:"skillId"`
+			Name    string `json:"name"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+			writeRPCError(w, http.StatusBadRequest, "无效的请求体")
+			return
+		}
+		id := firstNonEmpty(strings.TrimSpace(req.SkillID), strings.TrimSpace(req.Name))
+		if id == "" {
+			writeRPCError(w, http.StatusBadRequest, "missing skillId or name")
+			return
+		}
+		body, status, rpcErr := p.callUpstreamRPC(ctx, "DeleteRemoteSkill", map[string]interface{}{
+			"skillId": id,
+			"name":    id,
+		})
+		if rpcErr != nil {
+			writeRPCError(w, status, rpcErr.Error())
+			return
+		}
+		if isUnimplementedRPCResponse(status, body) {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          false,
+				"unsupported": true,
+				"message":     extractConnectErrorMessage(body, "remote skill deletion is unsupported on this host"),
+			})
+			return
+		}
+		if status != http.StatusOK {
+			writeRPCError(w, status, extractConnectErrorMessage(body, strings.TrimSpace(string(body))))
+			return
+		}
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true, "skillId": id})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+// HandleRemotePlugins serves GET/POST /gateway/remote/plugins, exposing ListRemotePlugins,
+// Antigravity 2.39.0's SetDefaultRemotePlugin, and DisconnectRemotePlugin.
+func (p *Proxy) HandleRemotePlugins(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+	defer cancel()
+
+	switch r.Method {
+	case http.MethodGet:
+		if known, present := p.hasUpstreamLSRPC("ListRemotePlugins"); known && !present {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          true,
+				"supported":   false,
+				"unsupported": true,
+				"plugins":     []interface{}{},
+			})
+			return
+		}
+		body, status, err := p.callUpstreamRPC(ctx, "ListRemotePlugins", map[string]interface{}{})
+		if err != nil {
+			writeRPCError(w, status, err.Error())
+			return
+		}
+		if isUnimplementedRPCResponse(status, body) {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          true,
+				"supported":   false,
+				"unsupported": true,
+				"plugins":     []interface{}{},
+				"message":     extractConnectErrorMessage(body, "remote plugins require cloud agent backend"),
+			})
+			return
+		}
+		if status != http.StatusOK {
+			writeRPCError(w, status, extractConnectErrorMessage(body, strings.TrimSpace(string(body))))
+			return
+		}
+		var parsed map[string]interface{}
+		if json.Unmarshal(body, &parsed) != nil || parsed == nil {
+			parsed = map[string]interface{}{}
+		}
+		parsed["ok"] = true
+		parsed["supported"] = true
+		if _, has := parsed["plugins"]; !has {
+			if rp, ok := parsed["remotePlugins"]; ok {
+				parsed["plugins"] = rp
+			} else {
+				parsed["plugins"] = []interface{}{}
+			}
+		}
+		writeJSONStatus(w, http.StatusOK, parsed)
+
+	case http.MethodPost:
+		var req struct {
+			Action    string `json:"action"` // "set_default" | "disconnect"
+			PluginID  string `json:"pluginId"`
+			Enabled   *bool  `json:"enabled,omitempty"`
+			ProjectID string `json:"projectId,omitempty"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+			writeRPCError(w, http.StatusBadRequest, "无效的请求体")
+			return
+		}
+		pluginID := strings.TrimSpace(req.PluginID)
+		if pluginID == "" {
+			writeRPCError(w, http.StatusBadRequest, "missing pluginId")
+			return
+		}
+		action := strings.ToLower(strings.TrimSpace(req.Action))
+		if action == "" {
+			action = "set_default"
+		}
+		var rpcMethod string
+		payload := map[string]interface{}{
+			"pluginId": pluginID,
+		}
+		if req.ProjectID != "" {
+			payload["projectId"] = strings.TrimSpace(req.ProjectID)
+		}
+		switch action {
+		case "set_default", "default":
+			rpcMethod = "SetDefaultRemotePlugin"
+			if req.Enabled != nil {
+				payload["enabled"] = *req.Enabled
+				payload["isDefault"] = *req.Enabled
+			} else {
+				payload["enabled"] = true
+				payload["isDefault"] = true
+			}
+		case "disconnect", "remove":
+			rpcMethod = "DisconnectRemotePlugin"
+		default:
+			writeRPCError(w, http.StatusBadRequest, fmt.Sprintf("unsupported action: %s", action))
+			return
+		}
+
+		if known, present := p.hasUpstreamLSRPC(rpcMethod); known && !present {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": false, "unsupported": true})
+			return
+		}
+		body, status, err := p.callUpstreamRPC(ctx, rpcMethod, payload)
+		if err != nil {
+			writeRPCError(w, status, err.Error())
+			return
+		}
+		if isUnimplementedRPCResponse(status, body) {
+			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+				"ok":          false,
+				"unsupported": true,
+				"message":     extractConnectErrorMessage(body, rpcMethod+" is unsupported on this host"),
+			})
+			return
+		}
+		if status != http.StatusOK {
+			writeRPCError(w, status, extractConnectErrorMessage(body, strings.TrimSpace(string(body))))
+			return
+		}
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":       true,
+			"action":   action,
+			"pluginId": pluginID,
+		})
+
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}

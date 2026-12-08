@@ -241,6 +241,19 @@ public struct BrowserViewerSheet: View {
 
                             Spacer()
 
+                            if let img = frameImage {
+                                Button {
+                                    UIImageWriteToSavedPhotosAlbum(img, nil, nil, nil)
+                                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                    statusBanner = String(localized: "已保存浏览器图片到相册")
+                                } label: {
+                                    Label("保存图片", systemImage: "square.and.arrow.down")
+                                        .font(.system(size: 11.5, weight: .medium))
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.mini)
+                            }
+
                             Button { Task { await fetchFrameOnce() } } label: {
                                 Label("刷新", systemImage: "camera.viewfinder")
                                     .font(.system(size: 11.5, weight: .medium))
@@ -2072,6 +2085,11 @@ public struct RemoteSSHSectionView: View {
     @State private var newPort: String = "22"
     @State private var isLoading: Bool = false
     @State private var feedbackError: String? = nil
+    @State private var remoteSkills: [RemoteSkillCandidate] = []
+    @State private var remoteSkillsSupported: Bool = false
+    @State private var remotePlugins: [RemotePluginItem] = []
+    @State private var remotePluginsSupported: Bool = false
+    @State private var remoteActionStatus: String? = nil
 
     public init(onConnectedChanged: @escaping () -> Void) {
         self.onConnectedChanged = onConnectedChanged
@@ -2165,8 +2183,81 @@ public struct RemoteSSHSectionView: View {
                     .clipShape(RoundedRectangle(cornerRadius: 11, style: .continuous))
                 }
             }
+
+            if remoteSkillsSupported && !remoteSkills.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("上传本地 Skill 到云端", systemImage: "icloud.and.arrow.up")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.top, 6)
+                    ForEach(remoteSkills.prefix(8)) { sk in
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(sk.name)
+                                    .font(.system(size: 13, weight: .medium))
+                                Text(sk.scope)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer()
+                            Button("上传") {
+                                uploadSkill(sk)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .tint(.indigo)
+                        }
+                        .padding(8)
+                        .background(Color(uiColor: .secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+
+            if remotePluginsSupported && !remotePlugins.isEmpty {
+                VStack(alignment: .leading, spacing: 6) {
+                    Label("云端默认插件", systemImage: "puzzlepiece.extension")
+                        .font(.system(size: 12.5, weight: .semibold))
+                        .foregroundColor(.secondary)
+                        .padding(.top, 6)
+                    ForEach(remotePlugins) { pl in
+                        let isDef = pl.isDefault == true
+                        HStack {
+                            Text(pl.resolvedTitle)
+                                .font(.system(size: 13, weight: .medium))
+                            if isDef {
+                                Text("默认")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.teal)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.teal.opacity(0.14)))
+                            }
+                            Spacer()
+                            Button(isDef ? String(localized: "取消默认") : String(localized: "设为默认")) {
+                                toggleDefaultPlugin(pl, nextDefault: !isDef)
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.mini)
+                            .tint(isDef ? .secondary : .indigo)
+                        }
+                        .padding(8)
+                        .background(Color(uiColor: .secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+
+            if let remoteActionStatus, !remoteActionStatus.isEmpty {
+                Text(remoteActionStatus)
+                    .font(.caption)
+                    .foregroundColor(.teal)
+            }
         }
-        .task { await loadRemotes() }
+        .task {
+            await loadRemotes()
+            await loadCloudExtras()
+        }
         .onDisappear { pollTask?.cancel() }
         .alert(
             activeJob?.prompt?.message ?? String(localized: "SSH 认证提示"),
@@ -2350,6 +2441,52 @@ public struct RemoteSSHSectionView: View {
                 try await APIClient.shared.saveRemote(name: name.isEmpty ? host : name, host: host, user: user, port: port, baseURL: gw)
                 newName = ""; newHost = ""; newUser = ""; newPort = "22"
                 await loadRemotes()
+            } catch {
+                feedbackError = error.localizedDescription
+            }
+        }
+    }
+
+    @MainActor
+    private func loadCloudExtras() async {
+        guard let gw = gatewayURL else { return }
+        if let sk = try? await APIClient.shared.fetchRemoteSkills(baseURL: gw) {
+            remoteSkillsSupported = (sk.supported ?? false) && (sk.unsupported != true)
+            remoteSkills = sk.localSkills ?? []
+        }
+        if let pl = try? await APIClient.shared.fetchRemotePlugins(baseURL: gw) {
+            remotePluginsSupported = (pl.supported ?? false) && (pl.unsupported != true)
+            remotePlugins = pl.plugins ?? []
+        }
+    }
+
+    private func uploadSkill(_ skill: RemoteSkillCandidate) {
+        guard let gw = gatewayURL else { return }
+        Task { @MainActor in
+            do {
+                let res = try await APIClient.shared.uploadRemoteSkill(skillPath: skill.path, name: skill.name, baseURL: gw)
+                if res.unsupported == true {
+                    remoteActionStatus = String(localized: "当前宿主机未启用云端 Skill 上传")
+                } else {
+                    remoteActionStatus = String(localized: "已上传技能到云端: \(skill.name)")
+                }
+            } catch {
+                feedbackError = error.localizedDescription
+            }
+        }
+    }
+
+    private func toggleDefaultPlugin(_ plugin: RemotePluginItem, nextDefault: Bool) {
+        guard let gw = gatewayURL, !plugin.resolvedPluginId.isEmpty else { return }
+        Task { @MainActor in
+            do {
+                let res = try await APIClient.shared.setDefaultRemotePlugin(pluginId: plugin.resolvedPluginId, enabled: nextDefault, baseURL: gw)
+                if res.unsupported == true {
+                    remoteActionStatus = String(localized: "当前宿主机未启用云端插件管理")
+                } else {
+                    remoteActionStatus = String(localized: "已更新默认远程插件")
+                    await loadCloudExtras()
+                }
             } catch {
                 feedbackError = error.localizedDescription
             }

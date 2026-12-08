@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.Build
 import androidx.compose.material.icons.filled.CallEnd
+import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
@@ -1389,6 +1390,7 @@ fun ChatScreen(
     var showBtwSheet by remember { mutableStateOf(false) }
     var btwAnchorStepIndex by remember { mutableStateOf<Int?>(null) }
     var btwAnchorPreview by remember { mutableStateOf<String?>(null) }
+    var pendingForkStepIndex by remember { mutableStateOf<Int?>(null) }
     var showSharedBranchContext by remember(cascadeId) { mutableStateOf(false) }
     var selectedGitHubPRUrl by remember { mutableStateOf<String?>(null) }
     var dictationBaseText by remember { mutableStateOf("") }
@@ -1413,6 +1415,7 @@ fun ChatScreen(
             pendingTurboModeConfirm = false
             showBtwSheet = false
             btwAnchorStepIndex = null
+            pendingForkStepIndex = null
             btwAnchorPreview = null
             selectedWorkflowSubagent = null
             selectedGitHubPRUrl = null
@@ -2454,7 +2457,8 @@ fun ChatScreen(
                         contentAlignment = Alignment.CenterStart
                     ) {
                         val branchOrigin = uiState.branchOrigin
-                        if (branchOrigin != null && branchOrigin.isSideQuestion) {
+                        if (branchOrigin != null && (branchOrigin.isSideQuestion || branchOrigin.parentCascadeId.isNotBlank())) {
+                            val isSide = branchOrigin.isSideQuestion
                             Column {
                                 Text(
                                     text = uiState.title,
@@ -2485,17 +2489,18 @@ fun ChatScreen(
                                                 .padding(horizontal = 7.dp, vertical = 1.5.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.AutoMirrored.Outlined.LiveHelp,
+                                                imageVector = if (isSide) Icons.AutoMirrored.Outlined.LiveHelp else Icons.Default.CallSplit,
                                                 contentDescription = null,
                                                 tint = colors.accentIndigo,
                                                 modifier = Modifier.size(11.dp)
                                             )
                                             val parentTitleText = branchOrigin.parentTitle?.trim().orEmpty()
                                             Text(
-                                                text = if (parentTitleText.isNotEmpty()) {
-                                                    "主对话 · %s".loc(parentTitleText)
-                                                } else {
-                                                    "旁路提问 · 回主会话".loc
+                                                text = when {
+                                                    isSide && parentTitleText.isNotEmpty() -> "主对话 · %s".loc(parentTitleText)
+                                                    isSide -> "旁路提问 · 回主会话".loc
+                                                    parentTitleText.isNotEmpty() -> "分叉自 · %s".loc(parentTitleText)
+                                                    else -> "返回原会话".loc
                                                 },
                                                 fontSize = 10.sp,
                                                 fontWeight = FontWeight.SemiBold,
@@ -3168,15 +3173,7 @@ fun ChatScreen(
                             }
                             val stableOnForkClick = remember<((com.antigravity.mobile.data.model.GatewayMessageItem) -> Unit)> {
                                 { target ->
-                                    val snapshot = latestUiState
-                                    latestViewModel.forkConversationAt(target.stepIndex ?: 0, false) { newId ->
-                                        latestViewModel.prepareSession(
-                                            cascadeId = newId,
-                                            initialTitle = "${snapshot.title} (分支)".loc,
-                                            isNewConversation = false,
-                                            workspaceName = snapshot.workspaceName
-                                        )
-                                    }
+                                    pendingForkStepIndex = target.stepIndex ?: 0
                                 }
                             }
                             val stableOnNarrateClick = remember<((String) -> Unit)> {
@@ -5619,6 +5616,60 @@ fun ChatScreen(
             onDismiss = { selectedGitHubPRUrl = null },
             onOpenInBrowser = { targetUrl ->
                 com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, targetUrl)
+            }
+        )
+    }
+
+    pendingForkStepIndex?.let { forkStep ->
+        val runFork: (Boolean) -> Unit = { createWorktree ->
+            pendingForkStepIndex = null
+            val snapshot = uiState
+            viewModel.forkConversationAt(forkStep, createWorktree) { newId ->
+                viewModel.prepareSession(
+                    cascadeId = newId,
+                    initialTitle = "%s (分支)".loc(snapshot.title),
+                    isNewConversation = false,
+                    workspaceName = snapshot.workspaceName
+                )
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { pendingForkStepIndex = null },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = "从此处分叉对话".loc,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "选择在当前文件夹继续分叉，或创建独立 Git Worktree 隔离修改。".loc,
+                        fontSize = 13.sp,
+                        color = colors.textSecondary
+                    )
+                    Button(
+                        onClick = { runFork(false) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("在当前文件夹中分叉".loc)
+                    }
+                    OutlinedButton(
+                        onClick = { runFork(true) },
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text("在新 Git Worktree 中分叉".loc)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { pendingForkStepIndex = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
             }
         )
     }

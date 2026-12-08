@@ -1108,6 +1108,89 @@ public final class AppSettings {
         return trimmed
     }
 
+    public struct FixedWebAccessLink: Equatable, Sendable {
+        public let url: URL
+        public let urlString: String
+        public let isPermanentPortal: Bool
+    }
+
+    /// Derives the permanent dedicated web portal URL (`https://<8hex>.multigravity.app`)
+    /// from an official Multigravity E2EE relay endpoint (e.g. `https://r-825a5a50.tw2.multigravity.app`).
+    public static func officialRelayPortalURL(from raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        let host: String = {
+            if let parsed = normalize(raw: trimmed), let h = parsed.host, !h.isEmpty {
+                return h.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+            }
+            var s = trimmed.lowercased()
+            if let schemeRange = s.range(of: "://") {
+                s = String(s[schemeRange.upperBound...])
+            }
+            if let slashIdx = s.firstIndex(of: "/") {
+                s = String(s[..<slashIdx])
+            }
+            if let colonIdx = s.firstIndex(of: ":") {
+                s = String(s[..<colonIdx])
+            }
+            return s.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        }()
+
+        guard host.hasSuffix(".multigravity.app") || host.hasSuffix(".jiuge.space") else {
+            return nil
+        }
+        let labels = host.split(separator: ".")
+        guard let first = labels.first else { return nil }
+        let firstStr = String(first)
+
+        let sid: String
+        if firstStr.hasPrefix("r-") {
+            sid = String(firstStr.dropFirst(2))
+        } else if host.hasSuffix(".multigravity.app") && labels.count == 3 {
+            sid = firstStr
+        } else {
+            return nil
+        }
+        guard sid.count == 8,
+              sid.unicodeScalars.allSatisfy({ ($0 >= "0" && $0 <= "9") || ($0 >= "a" && $0 <= "f") }) else {
+            return nil
+        }
+        return "https://\(sid).multigravity.app"
+    }
+
+    /// Resolves the best fixed Desktop Web / Mobile PWA link for the currently paired gateway.
+    /// Priority: official permanent portal URL > custom/BYO/legacy HTTPS > LAN/active URL.
+    public static func resolveFixedWebAccessLink(
+        primaryCloudURL: String?,
+        relayURL: String?,
+        customURL: String?,
+        lanURL: String?,
+        activeURL: String?,
+        rawURL: String?
+    ) -> FixedWebAccessLink? {
+        for candidate in [primaryCloudURL, relayURL, activeURL, rawURL, customURL] {
+            if let portalStr = officialRelayPortalURL(from: candidate),
+               let portalURL = URL(string: portalStr) {
+                return FixedWebAccessLink(url: portalURL, urlString: portalStr, isPermanentPortal: true)
+            }
+        }
+        for candidate in [customURL, primaryCloudURL, relayURL, lanURL, activeURL, rawURL] {
+            guard let trimmed = candidate?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !trimmed.isEmpty,
+                  let normalizedURL = normalize(raw: trimmed),
+                  let host = normalizedURL.host,
+                  !host.isEmpty else {
+                continue
+            }
+            let cleanStr = normalizedURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            guard let finalURL = URL(string: cleanStr) else { continue }
+            return FixedWebAccessLink(url: finalURL, urlString: cleanStr, isPermanentPortal: false)
+        }
+        return nil
+    }
+
     /// Unified classifier for active and candidate gateway routes across settings, diagnostics, and status UI.
     public static func classifyRoute(
         url: URL,

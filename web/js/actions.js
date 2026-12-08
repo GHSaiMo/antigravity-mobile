@@ -1310,6 +1310,28 @@ function closeMarkdownViewer() {
 window.openMarkdownViewer = openMarkdownViewer;
 window.closeMarkdownViewer = closeMarkdownViewer;
 
+// Antigravity 2.39.0: Quote selected text (or current artifact/file) from Markdown/HTML preview into composer.
+document.getElementById("btn-md-viewer-add-to-chat")?.addEventListener("click", () => {
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  let selected = "";
+  try {
+    selected = String(window.getSelection?.()?.toString() || "").trim();
+  } catch (_) {}
+  const inputEl = document.getElementById("chat-input") || document.getElementById("message-input");
+  const titleLabel = currentViewerFilename || currentViewerUri || "Artifact";
+  const snippet = selected
+    ? `> ${selected.slice(0, 600).replace(/\n/g, "\n> ")}\n\n`
+    : `@${titleLabel} `;
+  if (inputEl) {
+    const cur = inputEl.value || "";
+    inputEl.value = cur ? `${cur.trimEnd()}\n${snippet}` : snippet;
+    inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+    closeMarkdownViewer();
+    inputEl.focus();
+    showToast?.(selected ? tr("已引用选区到输入框") : tr("已引用文档到输入框"));
+  }
+});
+
 function enableSheetPullToDismiss(sheetEl, closeCallback) {
   if (!sheetEl) return;
   const cardEl = sheetEl.querySelector(".ios-sheet-card");

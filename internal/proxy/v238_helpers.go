@@ -40,7 +40,7 @@ func (p *Proxy) HandleGeminiApiKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, strings.TrimSpace(string(body)))
+			writeRPCError(w, status, extractConnectErrorMessage(body, strings.TrimSpace(string(body))))
 			return
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
@@ -88,11 +88,14 @@ func (p *Proxy) HandleGeminiApiKey(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
-			writeRPCError(w, status, strings.TrimSpace(string(body)))
+			writeRPCError(w, status, extractConnectErrorMessage(body, strings.TrimSpace(string(body))))
 			return
 		}
 
-		resp := map[string]interface{}{"ok": true}
+		resp := map[string]interface{}{
+			"ok":              true,
+			"restartRequired": true,
+		}
 		if stBody, stCode, stErr := p.callUpstreamRPC(ctx, "GetGeminiApiKeyStatus", map[string]interface{}{}); stErr == nil && stCode == http.StatusOK {
 			var parsed map[string]interface{}
 			if json.Unmarshal(stBody, &parsed) == nil && parsed != nil {

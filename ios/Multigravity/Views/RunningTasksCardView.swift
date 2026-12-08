@@ -438,6 +438,7 @@ public struct RunningTasksCardView: View {
 private final class TerminalStreamSession {
     var terminals: [TerminalItem] = []
     var selectedTerminalId: String = ""
+    var liveTitle: String? = nil
     var outputText: String = ""
     var isConnected = false
     var errorText: String? = nil
@@ -465,6 +466,7 @@ private final class TerminalStreamSession {
         let ws = GatewayWebSocketTask(request: req)
         wsTask = ws
         isConnected = true
+        liveTitle = nil
         outputText = ""
         ws.resume()
         receiveNext()
@@ -509,6 +511,15 @@ private final class TerminalStreamSession {
         var chunk = raw
         if let data = raw.data(using: .utf8),
            let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            if let typeStr = obj["type"] as? String, typeStr == "title" {
+                if let title = (obj["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                    liveTitle = title
+                }
+                return
+            }
+            if let title = ((obj["displayTitle"] as? String) ?? (obj["windowTitle"] as? String))?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty {
+                liveTitle = title
+            }
             chunk = (obj["data"] as? String) ?? (obj["output"] as? String) ?? (obj["text"] as? String) ?? raw
         }
         outputText.append(chunk)
@@ -539,7 +550,7 @@ struct InteractiveTerminalPanelView: View {
                         }
                     } label: {
                         HStack(spacing: 4) {
-                            Text(session.terminals.first(where: { $0.effectiveId == session.selectedTerminalId })?.displayTitle ?? String(localized: "选择终端"))
+                            Text(session.liveTitle ?? session.terminals.first(where: { $0.effectiveId == session.selectedTerminalId })?.displayTitle ?? String(localized: "选择终端"))
                                 .font(.system(size: 11, design: .monospaced))
                                 .lineLimit(1)
                             Image(systemName: "chevron.down")

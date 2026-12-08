@@ -246,6 +246,7 @@ func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
 	}
 	defer resp.Body.Close()
 
+	lastTitle := ""
 	for {
 		flag, body, err := readConnectEnvelope(resp.Body)
 		if err != nil {
@@ -258,6 +259,11 @@ func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
 		if err := writeRawMsg(websocket.TextMessage, body); err != nil {
 			cancel()
 			break
+		}
+		// Antigravity 2.39.0: forward live dynamic terminal titles (explicit field or OSC 0/2 sequence).
+		if title := extractTerminalStreamTitle(body); title != "" && title != lastTitle {
+			lastTitle = title
+			_ = writeJSONMsg(map[string]interface{}{"type": "title", "title": title})
 		}
 	}
 }

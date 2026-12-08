@@ -3909,7 +3909,21 @@ function initApp() {
           badge.style.cssText = "font-size:10px;font-weight:600;color:var(--ios-blue-text, #0055cc);background:rgba(10,132,255,0.14);padding:1px 6px;border-radius:999px;";
           titleRow.appendChild(badge);
         }
-        if (hook.sourceDir) {
+        if (hook.readOnly || hook.scope === "plugin") {
+          const roBadge = document.createElement("span");
+          roBadge.className = "status-badge";
+          roBadge.style.cssText = "font-size:10px;padding:1px 6px;background:rgba(99,102,241,0.12);color:#6366f1;";
+          roBadge.textContent = hook.pluginName ? `${tr("插件")}: ${hook.pluginName}` : tr("只读");
+          titleRow.appendChild(roBadge);
+        }
+        if (hook.failMode === "fail_open") {
+          const foBadge = document.createElement("span");
+          foBadge.className = "status-badge";
+          foBadge.style.cssText = "font-size:10px;padding:1px 6px;background:rgba(20,184,166,0.12);color:#0d9488;";
+          foBadge.textContent = "Fail-Open";
+          titleRow.appendChild(foBadge);
+        }
+        if (hook.sourceDir && hook.scope !== "plugin") {
           const src = document.createElement("span");
           src.className = "compact-subdesc";
           src.style.fontFamily = "monospace";
@@ -3925,6 +3939,8 @@ function initApp() {
           meta.appendChild(evEl);
         }
 
+        top.appendChild(meta);
+        if (!hook.readOnly && hook.scope !== "plugin") {
         const sw = document.createElement("input");
         sw.type = "checkbox";
         sw.className = "ios-switch-input";
@@ -3975,9 +3991,13 @@ function initApp() {
             sw.disabled = false;
           }
         });
-
-        top.appendChild(meta);
         top.appendChild(sw);
+        } else {
+          const roTag = document.createElement("span");
+          roTag.className = "compact-subdesc";
+          roTag.textContent = hook.enabled ? tr("已启用") : tr("已停用");
+          top.appendChild(roTag);
+        }
         card.appendChild(top);
 
         if (Array.isArray(hook.handlers) && hook.handlers.length) {
@@ -4037,6 +4057,17 @@ function initApp() {
           hooksState.hooks.filter((h) => h.scope === "workspace"),
           "当前项目未发现 .agents/hooks.json",
           hooksState.loading && !hooksState.hooks.length
+        );
+      }
+      const pluginHooks = hooksState.hooks.filter((h) => h.scope === "plugin");
+      const pluginSec = document.getElementById("settings-hooks-plugin-section");
+      if (pluginSec) pluginSec.style.display = pluginHooks.length ? "" : "none";
+      if (pluginHooks.length) {
+        renderGroup(
+          document.getElementById("settings-hooks-plugin-list"),
+          pluginHooks,
+          "",
+          false
         );
       }
     }
@@ -4135,6 +4166,118 @@ function initApp() {
       renderAll();
     });
     window.LifecycleHooks = { mount, refresh };
+  })();
+
+  // --- Antigravity 2.39.0: Settings Search + Personal Gemini API Key (BYOK) ---
+  (() => {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+
+    // 1. Settings Search (filters main settings rows & sections live; Cmd/Ctrl+F focuses input)
+    const searchInput = document.getElementById("settings-search-input");
+    const mainBody = document.getElementById("settings-main-body");
+    if (searchInput && mainBody) {
+      const applyFilter = () => {
+        const q = searchInput.value.trim().toLowerCase();
+        const sections = mainBody.querySelectorAll(":scope > .ios-grouped-section");
+        sections.forEach((sec) => {
+          const rows = Array.from(sec.querySelectorAll(":scope > .ios-cell, :scope > .ios-cell-button"));
+          if (!q) {
+            sec.style.display = "";
+            rows.forEach((r) => { r.style.display = ""; });
+            return;
+          }
+          const secText = (sec.textContent || "").toLowerCase();
+          if (rows.length === 0) {
+            sec.style.display = secText.includes(q) ? "" : "none";
+            return;
+          }
+          let matchedRows = 0;
+          rows.forEach((r) => {
+            const hit = (r.textContent || "").toLowerCase().includes(q);
+            r.style.display = hit ? "" : "none";
+            if (hit) matchedRows++;
+          });
+          sec.style.display = (matchedRows > 0 || secText.includes(q)) ? "" : "none";
+        });
+        mainBody.querySelectorAll(":scope > .quota-section-header").forEach((hdr) => {
+          if (!q) {
+            hdr.style.display = "";
+            return;
+          }
+          let next = hdr.nextElementSibling;
+          const visible = next && next.classList.contains("ios-grouped-section") && next.style.display !== "none";
+          hdr.style.display = visible ? "" : "none";
+        });
+      };
+      searchInput.addEventListener("input", applyFilter);
+      document.addEventListener("keydown", (e) => {
+        if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "f") {
+          const sheet = document.getElementById("sheet-settings");
+          if (sheet && !sheet.classList.contains("hidden")) {
+            e.preventDefault();
+            searchInput.focus();
+            searchInput.select();
+          }
+        }
+      });
+    }
+
+    // 2. Personal Gemini API Key (/gateway/account/gemini-api-key)
+    const sec = document.getElementById("settings-gemini-key-section");
+    const badge = document.getElementById("settings-gemini-key-badge");
+    const keyInput = document.getElementById("settings-gemini-key-input");
+    const btnSave = document.getElementById("btn-gemini-key-save");
+    const btnClear = document.getElementById("btn-gemini-key-clear");
+    async function refreshGeminiKeyStatus() {
+      if (!sec || !badge) return;
+      try {
+        const res = await fetch("/gateway/account/gemini-api-key", { credentials: "same-origin" });
+        if (!res.ok) {
+          badge.textContent = tr("不可用");
+          badge.className = "status-badge disconnected";
+          return;
+        }
+        const data = await res.json();
+        if (data.unsupported || data.supported === false) {
+          sec.style.display = "none";
+          return;
+        }
+        sec.style.display = "";
+        const hasKey = Boolean(data.hasApiKey || data.configured || data.isSet || data.maskedKey);
+        badge.textContent = hasKey ? (data.maskedKey ? `${tr("已配置")} (${data.maskedKey})` : tr("已配置")) : tr("未配置");
+        badge.className = hasKey ? "status-badge connected" : "status-badge disconnected";
+      } catch (_) {
+        badge.textContent = tr("不可用");
+      }
+    }
+    async function submitGeminiKey(val) {
+      if (btnSave) btnSave.disabled = true;
+      if (btnClear) btnClear.disabled = true;
+      try {
+        const res = await fetch("/gateway/account/gemini-api-key", {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ apiKey: val }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          throw new Error(data.error || `HTTP ${res.status}`);
+        }
+        if (keyInput) keyInput.value = "";
+        showToast?.(val ? tr("已保存 Gemini API 密钥，请重启 Antigravity 生效") : tr("已清除 Gemini API 密钥"), 3200);
+        await refreshGeminiKeyStatus();
+      } catch (err) {
+        showToast?.(tr("更新 Gemini API 密钥失败: ") + (err?.message || err), 3200);
+      } finally {
+        if (btnSave) btnSave.disabled = false;
+        if (btnClear) btnClear.disabled = false;
+      }
+    }
+    btnSave?.addEventListener("click", () => submitGeminiKey((keyInput?.value || "").trim()));
+    btnClear?.addEventListener("click", () => submitGeminiKey(""));
+    window.refreshGeminiApiKeyStatus = refreshGeminiKeyStatus;
+    document.getElementById("btn-open-settings")?.addEventListener("click", () => refreshGeminiKeyStatus());
   })();
 
   // --- AI Assist Custom Inference Channel Subpage Event Wiring (draft-only provider switch) ---

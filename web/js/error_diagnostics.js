@@ -10,7 +10,9 @@
     "gateway_unreachable",
     "tunnel_busy",
     "upstream_context_overflow",
+    "upstream_five_hour_limit",
     "upstream_rate_limited",
+    "gemini_api_key_error",
     "upstream_auth_expired",
     "upstream_invalid_argument",
     "upstream_failed_precondition",
@@ -558,6 +560,49 @@
               tr("请压缩文件、分批发送，或减少单条消息携带的图片数量"),
               tr("如在电脑同一 Wi-Fi 下，切换为局域网直连后再传输大文件")
             ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
+      code === "gemini_api_key_error" ||
+      lower.includes("api_key_invalid") ||
+      lower.includes("api key not valid") ||
+      lower.includes("invalid api key") ||
+      lower.includes("generativelanguage.googleapis.com")
+    ) {
+      return {
+        category: "api_key_error",
+        severity: "error",
+        title: tr("Gemini API 密钥请求失败"),
+        summary: rawMsg || tr("个人 Gemini API Key 调用失败，请检查密钥有效性与计费配额。"),
+        checks: [
+          tr("前往「设置 → Gemini API 密钥」检查或重新填写个人密钥"),
+          tr("确认对应 Google AI Studio 项目的计费与配额状态正常")
+        ],
+        primaryAction: "dismiss",
+        technicalDetail: techDetail,
+        showsLinkDiagnostics: false
+      };
+    }
+
+    if (
+      code === "upstream_five_hour_limit" ||
+      lower.includes("5-hour") ||
+      lower.includes("5 hour") ||
+      lower.includes("five-hour")
+    ) {
+      return {
+        category: "rolling_limit_5h",
+        severity: "warning",
+        title: tr("已达 5 小时滚动使用上限"),
+        summary: tr("当前模型组已触及 5 小时滚动额度上限，等待窗口重置或切换其他可用模型即可继续。"),
+        checks: [
+          tr("前往额度面板查看 5 小时窗口重置倒计时"),
+          tr("临时切换其他模型分组或启用个人 Gemini API Key")
+        ],
         primaryAction: "dismiss",
         technicalDetail: techDetail,
         showsLinkDiagnostics: false

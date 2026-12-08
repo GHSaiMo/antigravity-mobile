@@ -497,7 +497,10 @@ fun BranchOriginBanner(
     val colors = AntigravityTheme.colors
     val title = origin.parentTitle?.trim().orEmpty()
     val turn = origin.forkTurnNumber
-    val originLabel = when {
+    val isSideQ = origin.isSideQuestion
+    val originLabel = if (!isSideQ) {
+        if (title.isNotEmpty()) "分叉自「%s」".loc(title) else "分叉自原会话".loc
+    } else when {
         title.isNotEmpty() && turn != null && turn > 0 -> "承接自「%1\$s」第 %2\$d 轮".loc(title, turn)
         title.isNotEmpty() -> "承接自「%s」".loc(title)
         turn != null && turn > 0 -> "承接自主会话第 %d 轮".loc(turn)
@@ -519,7 +522,7 @@ fun BranchOriginBanner(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
-                imageVector = Icons.AutoMirrored.Outlined.LiveHelp,
+                imageVector = if (isSideQ) Icons.AutoMirrored.Outlined.LiveHelp else Icons.Default.CallSplit,
                 contentDescription = null,
                 tint = colors.accentIndigo,
                 modifier = Modifier.size(14.dp)
@@ -540,36 +543,42 @@ fun BranchOriginBanner(
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             Text(
-                text = if (isExpanded) "已展开共享前文".loc else "已共享前文上下文（默认折叠）".loc,
+                text = if (isSideQ) {
+                    if (isExpanded) "已展开共享前文".loc else "已共享前文上下文（默认折叠）".loc
+                } else {
+                    "点击可快速返回原会话".loc
+                },
                 color = colors.textSecondary,
                 fontSize = 11.5.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            Row(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(colors.accentIndigo.copy(alpha = 0.12f))
-                    .clickable(onClick = onToggleExpand)
-                    .padding(horizontal = 9.dp, vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp)
-            ) {
-                Icon(
-                    imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
-                    contentDescription = null,
-                    tint = colors.accentIndigo,
-                    modifier = Modifier.size(13.dp)
-                )
-                Text(
-                    text = if (isExpanded) "收起前文".loc else "展开前文".loc,
-                    color = colors.accentIndigo,
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    softWrap = false
-                )
+            if (isSideQ) {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(colors.accentIndigo.copy(alpha = 0.12f))
+                        .clickable(onClick = onToggleExpand)
+                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = colors.accentIndigo,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Text(
+                        text = if (isExpanded) "收起前文".loc else "展开前文".loc,
+                        color = colors.accentIndigo,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
             }
             if (origin.parentCascadeId.isNotBlank()) {
                 Row(

@@ -434,4 +434,77 @@ extension APIClient {
             timeout: 10
         )
     }
+
+    // MARK: - 8. Antigravity 2.39.0 Personal Gemini API Key & Remote Tools
+
+    public func fetchGeminiApiKeyStatus(baseURL: URL) async throws -> GeminiApiKeyStatusResponse {
+        try await p4Get(pathAndQuery: "gateway/account/gemini-api-key", baseURL: baseURL, timeout: 10)
+    }
+
+    public func setGeminiApiKey(_ apiKey: String, baseURL: URL) async throws -> GeminiApiKeyUpdateResponse {
+        try await p4PostJSON(
+            path: "gateway/account/gemini-api-key",
+            payload: ["apiKey": .string(apiKey)],
+            baseURL: baseURL,
+            timeout: 15
+        )
+    }
+
+    public func moveRemoteConversationToProject(
+        cascadeId: String,
+        projectId: String? = nil,
+        createProjectName: String? = nil,
+        standalone: Bool = false,
+        baseURL: URL
+    ) async throws -> RemoteMoveProjectResponse {
+        var payload: [String: JSONValue] = [
+            "cascadeId": .string(cascadeId),
+            "standalone": .bool(standalone)
+        ]
+        if let projectId, !projectId.isEmpty {
+            payload["projectId"] = .string(projectId)
+        }
+        if let createProjectName, !createProjectName.isEmpty {
+            payload["createProjectName"] = .string(createProjectName)
+        }
+        return try await p4PostJSON(path: "gateway/remote/move-project", payload: payload, baseURL: baseURL, timeout: 15)
+    }
+
+    public func fetchRemoteSkills(workspacePath: String? = nil, baseURL: URL) async throws -> RemoteSkillsListResponse {
+        var path = "gateway/remote/skills"
+        if let ws = workspacePath?.trimmingCharacters(in: .whitespacesAndNewlines), !ws.isEmpty,
+           let q = ws.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+            path += "?workspacePath=\(q)"
+        }
+        return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 12)
+    }
+
+    public func uploadRemoteSkill(skillPath: String, name: String, baseURL: URL) async throws -> RemoteActionBasicResponse {
+        try await p4PostJSON(
+            path: "gateway/remote/skills",
+            payload: [
+                "skillPath": .string(skillPath),
+                "name": .string(name)
+            ],
+            baseURL: baseURL,
+            timeout: 20
+        )
+    }
+
+    public func fetchRemotePlugins(baseURL: URL) async throws -> RemotePluginsListResponse {
+        try await p4Get(pathAndQuery: "gateway/remote/plugins", baseURL: baseURL, timeout: 12)
+    }
+
+    public func setDefaultRemotePlugin(pluginId: String, enabled: Bool = true, baseURL: URL) async throws -> RemoteActionBasicResponse {
+        try await p4PostJSON(
+            path: "gateway/remote/plugins",
+            payload: [
+                "action": .string("set_default"),
+                "pluginId": .string(pluginId),
+                "enabled": .bool(enabled)
+            ],
+            baseURL: baseURL,
+            timeout: 15
+        )
+    }
 }

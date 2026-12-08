@@ -682,6 +682,7 @@ public struct AutomationSidecarItem: Codable, Sendable, Identifiable, Equatable 
     public let lastError: String?
     public let startTimeMs: String?
     public let enabled: Bool
+    public let starting: Bool
     public let reuseConversation: Bool
     public let workspaceUri: String?
     public let workspaceUris: [String]?
@@ -695,7 +696,7 @@ public struct AutomationSidecarItem: Codable, Sendable, Identifiable, Equatable 
 
     enum CodingKeys: String, CodingKey {
         case id, name, description, status, cronExpression, timeZone, model, prompt
-        case lastRunAt, nextRunAt, lastError, startTimeMs, enabled, reuseConversation
+        case lastRunAt, nextRunAt, lastError, startTimeMs, enabled, starting, reuseConversation
         case workspaceUri, workspaceUris, projectId, projectName, accessGrants
     }
 
@@ -716,6 +717,7 @@ public struct AutomationSidecarItem: Codable, Sendable, Identifiable, Equatable 
         self.lastError = try c.decodeIfPresent(String.self, forKey: .lastError)
         self.startTimeMs = try c.decodeIfPresent(String.self, forKey: .startTimeMs)
         self.enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+        self.starting = try c.decodeIfPresent(Bool.self, forKey: .starting) ?? false
         self.reuseConversation = try c.decodeIfPresent(Bool.self, forKey: .reuseConversation) ?? false
         self.workspaceUri = try c.decodeIfPresent(String.self, forKey: .workspaceUri)
         self.workspaceUris = try c.decodeIfPresent([String].self, forKey: .workspaceUris)

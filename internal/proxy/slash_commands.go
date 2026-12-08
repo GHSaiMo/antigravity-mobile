@@ -43,6 +43,7 @@ var hiddenSlashCommands = map[string]bool{
 	"agy-customizations": true,
 	"antigravity-guide":  true,
 	"conversations":      true, // Antigravity 2.35 内置程序化对话管理 API 技能，非手机交互斜杠命令
+	"feedback":           true, // Antigravity 2.39 桌面端反馈弹窗命令，不发送消息给 Agent
 }
 
 // SlashCommandOption is one entry of the phone's "/" menu. modelFacingText is deliberately omitted

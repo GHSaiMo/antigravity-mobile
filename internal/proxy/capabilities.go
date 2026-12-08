@@ -102,6 +102,7 @@ var Features = []Feature{
 	{ID: "ai_assist_stream", RPCs: []string{"StreamModelResponse"}},
 	{ID: "gemini_api_key", RPCs: []string{"GetGeminiApiKeyStatus", "SetGeminiApiKey"}},
 	{ID: "admin_controls", RPCs: []string{"FetchAdminControls"}},
+	{ID: "remote_tools", RPCs: []string{"CreateProject", "UpdateAgentRemoteSession", "UploadRemoteSkill", "DeleteRemoteSkill", "ListRemotePlugins", "DisconnectRemotePlugin", "SetDefaultRemotePlugin"}},
 }
 
 // Compatibility is the result of comparing the running language_server with what the gateway needs.
