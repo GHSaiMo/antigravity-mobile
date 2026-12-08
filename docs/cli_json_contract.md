@@ -65,9 +65,9 @@ External callers discover supported contract features from `mgy version --json` 
 | `version.v1` | Implemented | `mgy version --json` |
 | `status.v1` | Implemented | `mgy status --json` (including `--no-service`, `--port`) |
 | `stop.v1` | Implemented | Single-instance lock, runtime metadata auto-discovery, `mgy stop --json`, `mgy service uninstall --json` |
-| `pair.v1` | Planned (PR #3) | `mgy pair --json` (quiet gateway QR) & `mgy pair --wait-session <id> --json` |
-| `devices.v1` | Planned (PR #3) | `mgy list --json`, `mgy clear <id\|--all --yes> --json` |
-| `update.v1` | Planned (PR #3) | `mgy update --check --json`, `mgy update --json` |
+| `pair.v1` | Implemented | `mgy pair --json` (quiet gateway QR), `mgy pair --hub --json`, & `mgy pair --wait-session <id> --json` |
+| `devices.v1` | Implemented | `mgy list --json`, `mgy clear <id\|--all --yes> --json` |
+| `update.v1` | Implemented | `mgy update --check --json`, `mgy update --json` |
 
 ---
 
@@ -88,7 +88,7 @@ Returns build version, platform, resolved binary path, offline install source, a
     "arch": "amd64",
     "binary_path": "C:\\Users\\alice\\.local\\bin\\mgy.exe",
     "install_source": "standalone",
-    "capabilities": ["envelope.v1", "version.v1", "status.v1", "stop.v1"]
+    "capabilities": ["envelope.v1", "version.v1", "status.v1", "stop.v1", "pair.v1", "devices.v1", "update.v1"]
   }
 }
 ```
@@ -216,3 +216,168 @@ Stops and removes the registered native OS background service (aliases: `remove`
 
 - **Idempotent removal**: If the service is not installed, returns `ok: true` with `removed: false` and `was_installed: false`.
 - **Privilege error**: When removing an elevated Windows scheduled task without Administrator privileges, returns `ok: false` (exit code `1`) with `error.code: "elevation_required"`.
+
+### `mgy pair [--port <port>] [--hub] [--data-dir <dir>] [--json]`
+
+Requests a fresh one-time pairing session from the running local gateway. In `--json` mode, `mgy pair` passes `?quiet=1` to the gateway so the gateway process does not print ASCII QR banners or pairing secrets to its own stdout/log file.
+
+```json
+{
+  "schema_version": 1,
+  "command": "pair",
+  "ok": true,
+  "data": {
+    "mode": "device",
+    "session_id": "ps_0123456789abcdef01234567",
+    "code": "<64-hex-one-time-code>",
+    "uri": "multigravity://pair?host=...",
+    "expires_at": "2026-12-08T10:05:00Z",
+    "expires_in_seconds": 300,
+    "endpoints": [
+      {"type": "lan", "url": "http://192.168.1.50:58900"}
+    ],
+    "gateway_id": "gw-1234",
+    "listen": {
+      "host": "127.0.0.1",
+      "port": 58900,
+      "probe_url": "http://127.0.0.1:58900"
+    }
+  }
+}
+```
+
+- **Two-step non-deadlocking wait**: Because `--json` emits a single JSON line on exit, `--wait` cannot be combined with `--json` (returns `invalid_args`). External callers first run `mgy pair --json` to render the QR code immediately, then run `mgy pair --wait-session <session_id> [--timeout <1..300>] --json` to await completion.
+- **Quiet-mode compatibility check**: Before sending `admin_token` or issuing a session in `--json` mode, `mgy pair --json` verifies that the running gateway advertises quiet-pairing support; older gateways return `conflict` so pairing secrets are never printed to gateway logs.
+- **Rate limits**: HTTP 429 from the gateway returns `ok: false` with `error.code: "rate_limited"` and integer `error.retry_after_seconds` (parsed from `Retry-After`, defaulting to `60`).
+- **Hub mode**: `mgy pair --hub --json` returns `mode: "hub"` with `code`, `formatted_code`, `node_name`, `lan_url`, and `expires_in_seconds`.
+- **Incompatible flags**: Interactive side-effect flags (`--open`, `--copy`/`-c`, `--uri`, `--png`) are rejected with `invalid_args` in `--json` mode.
+
+### `mgy pair --wait-session <session_id> [--timeout <seconds>] [--port <port>] [--data-dir <dir>] [--json]`
+
+Blocks until the specified pairing session completes (plaintext LAN or E2EE relay pairing), expires, or `--timeout` (default `60`, range `1..300`) elapses, via the 4-layer authenticated loopback wait endpoint (`GET /api/v1/admin/pair-sessions/{id}/wait`).
+
+```json
+{
+  "schema_version": 1,
+  "command": "pair",
+  "ok": true,
+  "data": {
+    "mode": "wait",
+    "session_id": "ps_0123456789abcdef01234567",
+    "status": "paired",
+    "paired": true,
+    "expired": false,
+    "expires_at": "2026-12-08T10:05:00Z",
+    "device": {
+      "device_id": "dev_a1b2c3d4e5f6",
+      "device_name": "iPhone",
+      "platform": "ios",
+      "paired_at": "2026-12-08T10:01:12Z",
+      "e2ee_ready": true
+    }
+  }
+}
+```
+
+- **Outcome & error semantics**:
+  - Paired successfully -> `ok: true` (exit `0`) with non-secret `data.device` metadata (never includes `device_token` or E2EE keys).
+  - Wait timeout or session expiry -> `ok: false` (exit `1`) with `error.code: "timeout"` and `error.details.expired` (`true` when the pairing session itself expired; `false` when only the wait slice timed out while the session remains valid).
+  - Gateway failed to persist credentials after consuming the pairing code -> `ok: false` (exit `1`) with `error.code: "internal_error"`, `error.details.status == "failed"`, and `error.details.expired == false` (terminal; issue a fresh pairing session to retry).
+  - Unknown/evicted `session_id` -> `error.code: "not_found"`.
+  - Gateway shuts down while waiting -> wait aborts immediately and returns `error.code: "gateway_offline"`.
+  - Older gateway without `local_pair_wait` capability -> `error.code: "conflict"` without sending `admin_token`.
+
+### `mgy list [--port <port>] [--data-dir <dir>] [--json]`
+
+Lists paired devices from the running local gateway (`source: "online"`) or read-only from local `<data_dir>/auth_store.json` when the gateway is offline (`source: "offline"`).
+
+```json
+{
+  "schema_version": 1,
+  "command": "list",
+  "ok": true,
+  "data": {
+    "source": "online",
+    "count": 1,
+    "devices": [
+      {
+        "device_id": "dev_a1b2c3d4e5f6",
+        "device_name": "iPhone",
+        "platform": "ios",
+        "created_at": "2026-12-08T09:00:00Z",
+        "last_seen_at": "2026-12-08T09:30:00Z",
+        "last_seen_ip": "192.168.1.42",
+        "e2ee_ready": true
+      }
+    ],
+    "listen": {
+      "host": "127.0.0.1",
+      "port": 58900,
+      "probe_url": "http://127.0.0.1:58900"
+    },
+    "warnings": []
+  }
+}
+```
+
+- **Fail-closed online errors**: If the local gateway is reachable on loopback and returns `401`/`403` (`unauthorized`), `5xx` (`internal_error`), or transport failure (`network_error`), `mgy list --json` returns `ok: false` and **never** silently falls back to reading local disk files.
+- **Read-only offline & strict redaction**: Offline listing never creates `auth_salt` or directories when `auth_store.json` is absent. `devices` is always a JSON array (`[]`, never `null`) and strictly omits `token_hash`, `device_key`, `e2ee_key_b64`, and raw tokens.
+
+### `mgy clear (<device_id> | --all --yes | all --yes) [--port <port>] [--data-dir <dir>] [--json]`
+
+Revokes a single paired device or all paired devices via the running local gateway (`source: "online"`), or updates `<data_dir>/auth_store.json` when the gateway is verified offline (`source: "offline"`).
+
+```json
+{
+  "schema_version": 1,
+  "command": "clear",
+  "ok": true,
+  "data": {
+    "source": "online",
+    "all": false,
+    "device_id": "dev_a1b2c3d4e5f6",
+    "cleared_count": 1,
+    "listen": {
+      "host": "127.0.0.1",
+      "port": 58900,
+      "probe_url": "http://127.0.0.1:58900"
+    }
+  }
+}
+```
+
+- **Explicit safety guard in `--json` mode**: Bare `mgy clear --json` is rejected with `invalid_args`. Revoking all devices requires `--yes` (`mgy clear --all --yes --json` or `mgy clear all --yes --json`).
+- **Fail-closed online & live-lock guard**: If the gateway is reachable and `DELETE /api/v1/devices/...` returns an error (`401` -> `unauthorized`, `404` -> `not_found`, `5xx` -> `internal_error`), `mgy clear --json` fails immediately without mutating local `auth_store.json`. If `gateway.lock` is held for the targeted `--data-dir` without a reachable loopback endpoint, offline mutation is refused with `conflict`.
+
+### `mgy update [--check] [--force] [--beta] [--version <tag>] [--port <port>] [--data-dir <dir>] [--json]`
+
+Checks for or applies self-updates (alias: `upgrade`). In `--json` mode, updater progress output, star hints, and proxy tips are silenced (`Out: io.Discard`).
+
+```json
+{
+  "schema_version": 1,
+  "command": "update",
+  "ok": true,
+  "data": {
+    "check_only": true,
+    "current_version": "1.3.4",
+    "latest_version": "1.3.5",
+    "tag": "v1.3.5",
+    "release_tag": "v1.3.5",
+    "channel": "stable",
+    "up_to_date": false,
+    "updated": false,
+    "install_source": "standalone",
+    "upgrade_command": "mgy update",
+    "target_path": "C:\\Users\\alice\\.local\\bin\\mgy.exe",
+    "checksum_verified": false,
+    "gateway_running": false,
+    "service_installed": false,
+    "restart_required": false
+  }
+}
+```
+
+- **Package-managed installs**: For `winget` or `homebrew` installations, `--check --json` succeeds with `install_source` and `upgrade_command`, whereas applying an update without `--force` fails with `error.code: "package_managed"` (exit `1`) and `error.details.upgrade_command`.
+- **Error mapping**: Invalid version tags -> `invalid_args`; locked/busy target executable or Windows `.old` backup -> `binary_locked`; directory write permission denied -> `elevation_required`; GitHub/mirror connectivity failure -> `network_error`.
+- **Restart hint**: When `updated` is `true`, probes the local gateway and OS service status to populate `gateway_running`, `running_version`, `service_installed`, and `restart_required`.

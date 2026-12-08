@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -36,18 +37,112 @@ type cliHintsState struct {
 	FirstPairHintAt       time.Time `json:"first_pair_hint_at,omitempty"`
 }
 
-func runUpdateCmd(args []string) {
-	if len(args) > 0 {
+type cliUpdateData struct {
+	CheckOnly        bool   `json:"check_only"`
+	CurrentVersion   string `json:"current_version"`
+	LatestVersion    string `json:"latest_version"`
+	Tag              string `json:"tag"`
+	ReleaseTag       string `json:"release_tag"`
+	Channel          string `json:"channel"`
+	UpToDate         bool   `json:"up_to_date"`
+	Updated          bool   `json:"updated"`
+	InstallSource    string `json:"install_source"`
+	UpgradeCommand   string `json:"upgrade_command,omitempty"`
+	TargetPath       string `json:"target_path,omitempty"`
+	AssetName        string `json:"asset_name,omitempty"`
+	DownloadURL      string `json:"download_url,omitempty"`
+	ChecksumVerified bool   `json:"checksum_verified"`
+	GatewayRunning   bool   `json:"gateway_running"`
+	RunningVersion   string `json:"running_version,omitempty"`
+	ServiceInstalled bool   `json:"service_installed"`
+	RestartRequired  bool   `json:"restart_required"`
+}
+
+type updateDeps struct {
+	stdout              io.Writer
+	stderr              io.Writer
+	currentVersion      string
+	defaultPortFunc     func() int
+	resolveExecPath     func() (string, error)
+	runUpdater          func(ctx context.Context, o updater.Options) (*updater.Result, error)
+	probeRunningGateway func(ctx context.Context, port int, portExplicit bool) (runningVer string, running bool)
+	isServiceInstalled  func(ctx context.Context) bool
+	repoFromEnv         func() string
+	isTTY               func() bool
+	now                 func() time.Time
+	getDataDir          func() string
+	getenv              func(string) string
+}
+
+func defaultUpdateDeps() updateDeps {
+	return updateDeps{
+		stdout:          os.Stdout,
+		stderr:          os.Stderr,
+		currentVersion:  Version,
+		defaultPortFunc: defaultPort,
+		resolveExecPath: func() (string, error) { return updater.ResolveExecutablePath("") },
+		runUpdater:      updater.Run,
+		probeRunningGateway: func(ctx context.Context, port int, portExplicit bool) (string, bool) {
+			disc := discoverLocalGateway(ctx, port, portExplicit, localDiscoveryDeps{
+				httpClient:    newLocalStatusHTTPClient(1500 * time.Millisecond),
+				controlHost:   localControlHost,
+				getDataDir:    config.GetDataDir,
+				readRuntime:   readRuntimeMetadata,
+				readGatewayID: readLocalGatewayIDReadOnly,
+				probeLockHeld: probeInstanceLockHeld,
+				isDefaultDir:  isDefaultGatewayDataDir,
+			})
+			if disc.Probe.Target != nil {
+				return disc.Probe.Version, true
+			}
+			if !portExplicit && disc.LockHeld {
+				return "", true
+			}
+			return "", false
+		},
+		isServiceInstalled: service.IsInstalled,
+		repoFromEnv:        updater.RepoFromEnv,
+		isTTY:              isStdoutInteractiveTTY,
+		now:                time.Now,
+		getDataDir:         config.GetDataDir,
+		getenv:             os.Getenv,
+	}
+}
+
+func runUpdateCmd(args []string, opts globalCLIOptions) {
+	code := executeUpdateCmd(args, opts, defaultUpdateDeps())
+	if code != 0 {
+		os.Exit(code)
+	}
+}
+
+func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int {
+	if deps.stdout == nil {
+		deps.stdout = os.Stdout
+	}
+	if deps.stderr == nil {
+		deps.stderr = os.Stderr
+	}
+	curVer := strings.TrimSpace(deps.currentVersion)
+	if curVer == "" {
+		curVer = Version
+	}
+
+	if !opts.JSON && len(args) > 0 {
 		switch strings.ToLower(strings.TrimSpace(args[0])) {
 		case "help", "-h", "--help":
 			runUpdateHelp()
-			return
+			return 0
 		}
 	}
 
 	fs := flag.NewFlagSet("update", flag.ContinueOnError)
-	fs.SetOutput(os.Stderr)
-	fs.Usage = runUpdateHelp
+	if opts.JSON {
+		fs.SetOutput(io.Discard)
+	} else {
+		fs.SetOutput(deps.stderr)
+		fs.Usage = runUpdateHelp
+	}
 
 	checkOnly := fs.Bool("check", false, i18n.T14(
 		"仅检查是否有新版本，不下载替换",
@@ -113,7 +208,11 @@ func runUpdateCmd(args []string) {
 		"Pasang atau kembalikan ke versi tertentu (mis. v1.2.0)",
 		"ติดตั้งหรือย้อนกลับไปยังเวอร์ชันที่ระบุ (เช่น v1.2.0)",
 	))
-	port := fs.Int("port", defaultPort(), i18n.T14(
+	defaultP := 58900
+	if deps.defaultPortFunc != nil {
+		defaultP = deps.defaultPortFunc()
+	}
+	port := fs.Int("port", defaultP, i18n.T14(
 		"用于探测本地网关是否正在运行的端口",
 		"用於偵測本機閘道是否正在執行的連接埠",
 		"Port used to probe whether the local gateway is running",
@@ -131,11 +230,21 @@ func runUpdateCmd(args []string) {
 	))
 
 	if err := fs.Parse(args); err != nil {
-		if err == flag.ErrHelp {
-			return
+		if err == flag.ErrHelp && !opts.JSON {
+			return 0
 		}
-		os.Exit(1)
+		return emitUpdateError(opts, deps, cliErrInvalidArgs, err.Error(), nil)
 	}
+	if *port < 1 || *port > 65535 {
+		return emitUpdateError(opts, deps, cliErrInvalidArgs, fmt.Sprintf("invalid port %d (expected 1-65535)", *port), nil)
+	}
+
+	portExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "port" {
+			portExplicit = true
+		}
+	})
 
 	// Support optional positional arguments: `mgy update check`, `mgy update beta`, `mgy update beta check`, or `mgy update v1.2.0`
 	for _, rawArg := range fs.Args() {
@@ -149,53 +258,146 @@ func runUpdateCmd(args []string) {
 		case "beta":
 			*betaChannel = true
 		case "help":
+			if opts.JSON {
+				return emitUpdateError(opts, deps, cliErrInvalidArgs, "help is not supported with --json", nil)
+			}
 			runUpdateHelp()
-			return
+			return 0
 		default:
 			if *targetVersion == "" {
 				*targetVersion = arg
+			} else if opts.JSON {
+				return emitUpdateError(opts, deps, cliErrInvalidArgs, fmt.Sprintf("unexpected argument for update: %s", arg), nil)
 			}
 		}
 	}
 
-	resolvedExec, _ := updater.ResolveExecutablePath("")
+	resolvedExec := ""
+	if deps.resolveExecPath != nil {
+		resolvedExec, _ = deps.resolveExecPath()
+	}
 	homebrewManaged := updater.IsHomebrewManagedPath(resolvedExec)
 	wingetManaged := updater.IsWinGetManagedPath(resolvedExec)
-	if homebrewManaged && !*checkOnly && !*force {
-		fmt.Print(formatHomebrewManagedNotice(resolvedExec))
-		return
-	}
-	if wingetManaged && !*checkOnly && !*force {
-		fmt.Print(formatWinGetManagedNotice(resolvedExec))
-		return
+	installSource := detectInstallSource(resolvedExec)
+	trimmedTarget := strings.TrimSpace(*targetVersion)
+	effectiveBeta := *betaChannel || strings.EqualFold(trimmedTarget, updater.BetaChannelTag)
+	upgradeCmd := upgradeCommandForInstallSource(installSource, effectiveBeta)
+
+	if (homebrewManaged || wingetManaged) && !*checkOnly && !*force {
+		if opts.JSON {
+			return emitUpdateError(
+				opts,
+				deps,
+				cliErrPackageManaged,
+				fmt.Sprintf("mgy is managed by %s; upgrade via `%s` (or pass --force to overwrite)", installSource, upgradeCmd),
+				map[string]any{
+					"install_source":  installSource,
+					"binary_path":     resolvedExec,
+					"upgrade_command": upgradeCmd,
+				},
+			)
+		}
+		if homebrewManaged {
+			_, _ = fmt.Fprint(deps.stdout, formatHomebrewManagedNotice(resolvedExec))
+		} else {
+			_, _ = fmt.Fprint(deps.stdout, formatWinGetManagedNotice(resolvedExec))
+		}
+		return 0
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
 	defer cancel()
 
-	res, err := updater.Run(ctx, updater.Options{
-		CurrentVersion: Version,
+	outWriter := deps.stdout
+	if opts.JSON {
+		outWriter = io.Discard
+	}
+	runFn := deps.runUpdater
+	if runFn == nil {
+		runFn = updater.Run
+	}
+
+	res, err := runFn(ctx, updater.Options{
+		CurrentVersion: curVer,
 		TargetVersion:  *targetVersion,
 		Beta:           *betaChannel,
 		CheckOnly:      *checkOnly,
 		Force:          *force,
-		Out:            os.Stdout,
+		Out:            outWriter,
 	})
 	if err != nil {
-		fmt.Fprintf(os.Stderr, i18n.T14("❌ 更新失败: %v\n", "❌ 更新失敗: %v\n", "❌ Update failed: %v\n", "❌ 更新に失敗しました: %v\n", "❌ Güncelleme başarısız: %v\n", "❌ Cập nhật thất bại: %v\n", "❌ 업데이트에 실패했어요: %v\n", "❌ Falha na atualização: %v\n", "❌ Ошибка обновления: %v\n", "❌ Error al actualizar: %v\n", "❌ Update fehlgeschlagen: %v\n", "❌ Échec de la mise à jour : %v\n", "❌ Pembaruan gagal: %v\n", "❌ อัปเดตไม่สำเร็จ: %v\n"), err)
-		if hint := formatUpdateNetworkHint(err, runtime.GOOS, config.DetectLocalProxy()); hint != "" {
-			fmt.Fprintln(os.Stderr, hint)
+		if opts.JSON {
+			errCode := classifyUpdateErrorCode(err)
+			return emitUpdateError(opts, deps, errCode, err.Error(), map[string]any{
+				"install_source": installSource,
+			})
 		}
-		os.Exit(1)
+		_, _ = fmt.Fprintf(deps.stderr, i18n.T14("❌ 更新失败: %v\n", "❌ 更新失敗: %v\n", "❌ Update failed: %v\n", "❌ 更新に失敗しました: %v\n", "❌ Güncelleme başarısız: %v\n", "❌ Cập nhật thất bại: %v\n", "❌ 업데이트에 실패했어요: %v\n", "❌ Falha na atualização: %v\n", "❌ Ошибка обновления: %v\n", "❌ Error al actualizar: %v\n", "❌ Update fehlgeschlagen: %v\n", "❌ Échec de la mise à jour : %v\n", "❌ Pembaruan gagal: %v\n", "❌ อัปเดตไม่สำเร็จ: %v\n"), err)
+		if hint := formatUpdateNetworkHint(err, runtime.GOOS, config.DetectLocalProxy()); hint != "" {
+			_, _ = fmt.Fprintln(deps.stderr, hint)
+		}
+		return 1
+	}
+
+	if opts.JSON {
+		channel := "stable"
+		if trimmedTarget != "" && !strings.EqualFold(trimmedTarget, updater.BetaChannelTag) {
+			channel = "pinned"
+		} else if effectiveBeta {
+			channel = "beta"
+		}
+
+		var (
+			gwRunning  bool
+			runningVer string
+			svcInst    bool
+		)
+		if res.Updated {
+			if deps.probeRunningGateway != nil {
+				runningVer, gwRunning = deps.probeRunningGateway(ctx, *port, portExplicit)
+			}
+			if deps.isServiceInstalled != nil {
+				svcInst = deps.isServiceInstalled(ctx)
+			}
+		}
+
+		targetPath := res.TargetPath
+		if targetPath == "" {
+			targetPath = resolvedExec
+		}
+		data := cliUpdateData{
+			CheckOnly:        *checkOnly,
+			CurrentVersion:   res.CurrentVersion,
+			LatestVersion:    res.LatestVersion,
+			Tag:              res.Tag,
+			ReleaseTag:       res.ReleaseTag,
+			Channel:          channel,
+			UpToDate:         res.UpToDate,
+			Updated:          res.Updated,
+			InstallSource:    installSource,
+			UpgradeCommand:   upgradeCmd,
+			TargetPath:       targetPath,
+			AssetName:        res.AssetName,
+			DownloadURL:      res.DownloadURL,
+			ChecksumVerified: res.ChecksumVerified,
+			GatewayRunning:   gwRunning,
+			RunningVersion:   updater.NormalizeVersion(runningVer),
+			ServiceInstalled: svcInst,
+			RestartRequired:  res.Updated && gwRunning,
+		}
+		if err := writeCLIJSONOK(deps.stdout, "update", data); err != nil {
+			return 1
+		}
+		return 0
 	}
 
 	if *checkOnly {
 		if res.UpToDate {
-			fmt.Printf(i18n.T14("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n", "✅ Zaten en güncel sürümde: v%s\n", "✅ Đã ở phiên bản mới nhất: v%s\n", "✅ 이미 최신 버전이에요: v%s\n", "✅ Já está na versão mais recente: v%s\n", "✅ Уже установлена последняя версия: v%s\n", "✅ Ya tienes la última versión: v%s\n", "✅ Bereits auf dem neuesten Stand: v%s\n", "✅ Déjà à jour : v%s\n", "✅ Sudah versi terbaru: v%s\n", "✅ เป็นเวอร์ชันล่าสุดอยู่แล้ว: v%s\n"), res.CurrentVersion)
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T14("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n", "✅ Zaten en güncel sürümde: v%s\n", "✅ Đã ở phiên bản mới nhất: v%s\n", "✅ 이미 최신 버전이에요: v%s\n", "✅ Já está na versão mais recente: v%s\n", "✅ Уже установлена последняя версия: v%s\n", "✅ Ya tienes la última versión: v%s\n", "✅ Bereits auf dem neuesten Stand: v%s\n", "✅ Déjà à jour : v%s\n", "✅ Sudah versi terbaru: v%s\n", "✅ เป็นเวอร์ชันล่าสุดอยู่แล้ว: v%s\n"), res.CurrentVersion)
 		} else {
-			fmt.Printf(i18n.T14("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n", "🆕 Yeni sürüm mevcut: v%s (mevcut: v%s)\n", "🆕 Có phiên bản mới: v%s (hiện tại: v%s)\n", "🆕 새 버전이 있어요: v%s (현재: v%s)\n", "🆕 Nova versão disponível: v%s (atual: v%s)\n", "🆕 Доступна новая версия: v%s (текущая: v%s)\n", "🆕 Nueva versión disponible: v%s (actual: v%s)\n", "🆕 Neue Version verfügbar: v%s (aktuell: v%s)\n", "🆕 Nouvelle version disponible : v%s (actuelle : v%s)\n", "🆕 Versi baru tersedia: v%s (saat ini: v%s)\n", "🆕 พบเวอร์ชันใหม่: v%s (ปัจจุบัน: v%s)\n"), res.LatestVersion, res.CurrentVersion)
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T14("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n", "🆕 Yeni sürüm mevcut: v%s (mevcut: v%s)\n", "🆕 Có phiên bản mới: v%s (hiện tại: v%s)\n", "🆕 새 버전이 있어요: v%s (현재: v%s)\n", "🆕 Nova versão disponível: v%s (atual: v%s)\n", "🆕 Доступна новая версия: v%s (текущая: v%s)\n", "🆕 Nueva versión disponible: v%s (actual: v%s)\n", "🆕 Neue Version verfügbar: v%s (aktuell: v%s)\n", "🆕 Nouvelle version disponible : v%s (actuelle : v%s)\n", "🆕 Versi baru tersedia: v%s (saat ini: v%s)\n", "🆕 พบเวอร์ชันใหม่: v%s (ปัจจุบัน: v%s)\n"), res.LatestVersion, res.CurrentVersion)
 			if *betaChannel && res.ReleaseTag == updater.BetaChannelTag {
-				fmt.Println(i18n.T14(
+				_, _ = fmt.Fprintln(deps.stdout, i18n.T14(
 					"💡 执行 `mgy update --beta` 即可安装最新测试版。",
 					"💡 執行 `mgy update --beta` 即可安裝最新測試版。",
 					"💡 Run `mgy update --beta` to install the latest beta build.",
@@ -212,14 +414,14 @@ func runUpdateCmd(args []string) {
 					"💡 รัน `mgy update --beta` เพื่อติดตั้งรุ่นเบต้าล่าสุด",
 				))
 			} else {
-				fmt.Println(formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged))
+				_, _ = fmt.Fprintln(deps.stdout, formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged))
 			}
 		}
-		return
+		return 0
 	}
 
 	if !res.Updated && res.UpToDate {
-		fmt.Printf(i18n.T14(
+		_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
 			"✅ 当前已是最新版本: v%s (如需强制覆盖，可执行 `mgy update -force`)\n",
 			"✅ 目前已是最新版本: v%s (如需強制覆寫，可執行 `mgy update -force`)\n",
 			"✅ Already up to date: v%s (run `mgy update -force` to reinstall)\n",
@@ -235,10 +437,10 @@ func runUpdateCmd(args []string) {
 			"✅ Sudah versi terbaru: v%s (jalankan `mgy update -force` untuk memasang ulang)\n",
 			"✅ เป็นเวอร์ชันล่าสุดอยู่แล้ว: v%s (รัน `mgy update -force` เพื่อติดตั้งซ้ำ)\n",
 		), res.CurrentVersion)
-		return
+		return 0
 	}
 
-	fmt.Printf(i18n.T14(
+	_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
 		"\n✅ Multigravity (mgy) 已成功更新: v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) 已成功更新: v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) updated: v%s -> v%s\n",
@@ -254,9 +456,9 @@ func runUpdateCmd(args []string) {
 		"\n✅ Multigravity (mgy) diperbarui: v%s -> v%s\n",
 		"\n✅ อัปเดต Multigravity (mgy) เรียบร้อยแล้ว: v%s -> v%s\n",
 	), res.CurrentVersion, res.LatestVersion)
-	fmt.Printf(i18n.T14("📁 可执行文件: %s\n", "📁 執行檔: %s\n", "📁 Binary: %s\n", "📁 実行ファイル: %s\n", "📁 İkili dosya: %s\n", "📁 Tệp thực thi: %s\n", "📁 실행 파일: %s\n", "📁 Binário: %s\n", "📁 Бинарный файл: %s\n", "📁 Binario: %s\n", "📁 Binärdatei: %s\n", "📁 Binaire : %s\n", "📁 Biner: %s\n", "📁 ไฟล์ไบนารี: %s\n"), res.TargetPath)
+	_, _ = fmt.Fprintf(deps.stdout, i18n.T14("📁 可执行文件: %s\n", "📁 執行檔: %s\n", "📁 Binary: %s\n", "📁 実行ファイル: %s\n", "📁 İkili dosya: %s\n", "📁 Tệp thực thi: %s\n", "📁 실행 파일: %s\n", "📁 Binário: %s\n", "📁 Бинарный файл: %s\n", "📁 Binario: %s\n", "📁 Binärdatei: %s\n", "📁 Binaire : %s\n", "📁 Biner: %s\n", "📁 ไฟล์ไบนารี: %s\n"), res.TargetPath)
 	if res.ChecksumVerified {
-		fmt.Println(i18n.T14(
+		_, _ = fmt.Fprintln(deps.stdout, i18n.T14(
 			"🔒 校验状态:   SHA-256 校验通过 + 二进制自检通过",
 			"🔒 驗證狀態:   SHA-256 驗證通過 + 執行檔自我檢查通過",
 			"🔒 Verification: SHA-256 verified + binary self-check passed",
@@ -273,7 +475,7 @@ func runUpdateCmd(args []string) {
 			"🔒 การตรวจสอบ: ผ่านการตรวจ SHA-256 และตรวจสอบไบนารีเรียบร้อย",
 		))
 	} else {
-		fmt.Println(i18n.T14(
+		_, _ = fmt.Fprintln(deps.stdout, i18n.T14(
 			"🛡️  校验状态:   归档完整 + 二进制自检通过",
 			"🛡️  驗證狀態:   封存檔完整 + 執行檔自我檢查通過",
 			"🛡️  Verification: Archive intact + binary self-check passed",
@@ -291,13 +493,18 @@ func runUpdateCmd(args []string) {
 		))
 	}
 
-	if runningVer, ok := updater.ProbeRunningGatewayVersion(*port); ok {
+	var runningVer string
+	var gwRunning bool
+	if deps.probeRunningGateway != nil {
+		runningVer, gwRunning = deps.probeRunningGateway(ctx, *port, portExplicit)
+	}
+	if gwRunning {
 		svcRestartHint := i18n.T14("请重启网关以使新版本生效", "請重新啟動閘道以套用新版本", "please restart the gateway to apply the new version", "新しいバージョンを有効にするためゲートウェイを再起動してください", "yeni sürümü uygulamak için lütfen Gateway'i yeniden başlatın", "vui lòng khởi động lại Gateway để áp dụng phiên bản mới", "새 버전을 적용하려면 게이트웨이를 재시작해 주세요", "reinicie o gateway para aplicar a nova versão", "перезапустите шлюз, чтобы применить новую версию", "reinicia el gateway para aplicar la nueva versión", "starte das Gateway neu, um die neue Version anzuwenden", "veuillez redémarrer la passerelle pour appliquer la nouvelle version", "silakan mulai ulang gateway untuk menerapkan versi baru", "กรุณารีสตาร์ทเกตเวย์เพื่อใช้งานเวอร์ชันใหม่")
-		if service.IsInstalled(ctx) {
+		if deps.isServiceInstalled != nil && deps.isServiceInstalled(ctx) {
 			svcRestartHint = i18n.T14("可执行 `mgy service restart` 重启后台服务使新版本生效", "可執行 `mgy service restart` 重新啟動背景服務以套用新版本", "run `mgy service restart` to restart the background service", "`mgy service restart` でバックグラウンドサービスを再起動してください", "arka plan servisini yeniden başlatmak için `mgy service restart` çalıştırın", "chạy `mgy service restart` để khởi động lại dịch vụ nền", "`mgy service restart`를 실행해 백그라운드 서비스를 재시작해 주세요", "execute `mgy service restart` para reiniciar o serviço em segundo plano", "выполните `mgy service restart` для перезапуска фоновой службы", "ejecuta `mgy service restart` para reiniciar el servicio en segundo plano", "führe `mgy service restart` aus, um den Hintergrunddienst neu zu starten", "exécutez `mgy service restart` pour redémarrer le service en arrière-plan", "jalankan `mgy service restart` untuk memulai ulang layanan latar belakang", "รัน `mgy service restart` เพื่อรีสตาร์ทบริการพื้นหลัง")
 		}
 		if runningVer != "" {
-			fmt.Printf(i18n.T14(
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
 				"💡 提示: 检测到本地网关仍在运行 (v%s, 端口 %d)，%s。\n",
 				"💡 提示: 偵測到本機閘道仍在執行 (v%s, 連接埠 %d)，%s。\n",
 				"💡 Tip: Local gateway is still running (v%s, port %d); %s.\n",
@@ -314,7 +521,7 @@ func runUpdateCmd(args []string) {
 				"💡 เคล็ดลับ: เกตเวย์บนเครื่องยังทำงานอยู่ (v%s, พอร์ต %d) %s\n",
 			), updater.NormalizeVersion(runningVer), *port, svcRestartHint)
 		} else {
-			fmt.Printf(i18n.T14(
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
 				"💡 提示: 检测到本地网关仍在运行 (端口 %d)，%s。\n",
 				"💡 提示: 偵測到本機閘道仍在執行 (連接埠 %d)，%s。\n",
 				"💡 Tip: Local gateway is still running (port %d); %s.\n",
@@ -333,15 +540,78 @@ func runUpdateCmd(args []string) {
 		}
 	}
 
+	repo := updater.DefaultRepo
+	if deps.repoFromEnv != nil {
+		repo = deps.repoFromEnv()
+	}
+	isTTY := false
+	if deps.isTTY != nil {
+		isTTY = deps.isTTY()
+	}
+	nowFn := deps.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	dataDir := ""
+	if deps.getDataDir != nil {
+		dataDir = deps.getDataDir()
+	}
+	getenvFn := deps.getenv
+	if getenvFn == nil {
+		getenvFn = os.Getenv
+	}
 	maybePrintUpdateStarHint(
-		os.Stdout,
+		deps.stdout,
 		res,
-		updater.RepoFromEnv(),
-		isStdoutInteractiveTTY(),
-		time.Now(),
-		filepath.Join(config.GetDataDir(), cliHintsStateFilename),
-		os.Getenv,
+		repo,
+		isTTY,
+		nowFn(),
+		filepath.Join(dataDir, cliHintsStateFilename),
+		getenvFn,
 	)
+	return 0
+}
+
+func upgradeCommandForInstallSource(installSource string, beta bool) string {
+	switch installSource {
+	case "homebrew":
+		return "brew upgrade mgy"
+	case "winget":
+		return "winget upgrade GHSaiMo.Multigravity"
+	default:
+		if beta {
+			return "mgy update --beta"
+		}
+		return "mgy update"
+	}
+}
+
+func classifyUpdateErrorCode(err error) string {
+	if err == nil {
+		return cliErrInternalError
+	}
+	if errors.Is(err, updater.ErrInvalidVersion) {
+		return cliErrInvalidArgs
+	}
+	if updater.IsBinaryLockedError(err) {
+		return cliErrBinaryLocked
+	}
+	if errors.Is(err, updater.ErrPermissionDenied) || errors.Is(err, os.ErrPermission) || os.IsPermission(err) {
+		return cliErrElevationRequired
+	}
+	if updater.IsNetworkError(err) {
+		return cliErrNetworkError
+	}
+	return cliErrInternalError
+}
+
+func emitUpdateError(opts globalCLIOptions, deps updateDeps, code, msg string, details map[string]any) int {
+	if opts.JSON {
+		_ = writeCLIJSONError(deps.stdout, "update", code, msg, nil, details)
+		return 1
+	}
+	_, _ = fmt.Fprintf(deps.stderr, "❌ %s\n", msg)
+	return 1
 }
 
 func isStdoutInteractiveTTY() bool {

@@ -38,6 +38,9 @@ var cliCapabilitiesV1 = []string{
 	"version.v1",
 	"status.v1",
 	"stop.v1",
+	"pair.v1",
+	"devices.v1",
+	"update.v1",
 }
 
 type globalCLIOptions struct {
@@ -224,7 +227,7 @@ func supportsJSONCommand(args []string) bool {
 	}
 	cmd := normalizeTopLevelCommand(args[0])
 	switch cmd {
-	case "version", "status", "stop":
+	case "version", "status", "stop", "pair", "list", "clear", "update", "upgrade":
 		return true
 	case "service", "daemon":
 		if len(args) < 2 {
@@ -253,6 +256,9 @@ func inferCommandName(args []string) string {
 		return "mgy"
 	}
 	cmd := normalizeTopLevelCommand(pos[0])
+	if cmd == "upgrade" {
+		return "update"
+	}
 	if (cmd == "service" || cmd == "daemon") && len(pos) >= 2 {
 		sub := strings.ToLower(pos[1])
 		if sub == "uninstall" || sub == "remove" || sub == "disable" {
@@ -267,7 +273,7 @@ func inferCommandName(args []string) string {
 func unsupportedJSONCommandError(rawArg string) (command, message string) {
 	cmd := normalizeTopLevelCommand(rawArg)
 	switch cmd {
-	case "pair", "url", "web", "cockpit", "cloudflare", "cf", "lan", "list", "clear", "update", "upgrade", "service", "daemon", "help", "run", "hub", "node":
+	case "url", "web", "cockpit", "cloudflare", "cf", "lan", "service", "daemon", "help", "run", "hub", "node":
 		return cmd, fmt.Sprintf("command %q does not support --json in this version (check capabilities via mgy version --json)", cmd)
 	}
 	if strings.HasPrefix(rawArg, "-") {

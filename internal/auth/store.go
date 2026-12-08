@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net"
@@ -19,6 +20,9 @@ import (
 
 	"antigravity-mobile/internal/securefile"
 )
+
+// ErrDeviceNotFound indicates a requested device_id does not exist in AuthStore.
+var ErrDeviceNotFound = errors.New("device not found")
 
 var (
 	saltMu     sync.RWMutex
@@ -823,7 +827,7 @@ func (s *AuthStore) RemoveDevice(deviceID string) error {
 	dev, ok := s.devices[deviceID]
 	if !ok {
 		s.mu.Unlock()
-		return fmt.Errorf("device not found: %s", deviceID)
+		return fmt.Errorf("%w: %s", ErrDeviceNotFound, deviceID)
 	}
 
 	delete(s.devices, deviceID)
