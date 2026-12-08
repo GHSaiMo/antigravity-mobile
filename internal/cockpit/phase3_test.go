@@ -173,7 +173,9 @@ func TestPureSQLiteReader_PageCacheContiguousWALAndItemTableProjection(t *testin
 	for i := 0; i < 30; i++ {
 		fmt.Fprintf(&sb, "INSERT INTO ItemTable (key, value) VALUES ('unrelated.key.%03d', '%s');\n", i, largeVal)
 	}
-	if out, err := exec.Command(sqliteBin, dbPath, sb.String()).CombinedOutput(); err != nil {
+	initCmd := exec.Command(sqliteBin, dbPath)
+	initCmd.Stdin = strings.NewReader(sb.String())
+	if out, err := initCmd.CombinedOutput(); err != nil {
 		t.Fatalf("sqlite3 init ItemTable: %v (%s)", err, string(out))
 	}
 
