@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/json"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -140,7 +141,7 @@ func main() {
 
 	if len(args) > 0 {
 		cmd := normalizeTopLevelCommand(args[0])
-		if cliOpts.JSON && cmd != "version" && cmd != "status" {
+		if cliOpts.JSON && !supportsJSONCommand(args) {
 			errCmd, errMsg := unsupportedJSONCommandError(args[0])
 			_ = writeCLIJSONError(os.Stdout, errCmd, cliErrInvalidArgs, errMsg, nil, nil)
 			os.Exit(1)
@@ -149,6 +150,9 @@ func main() {
 		switch cmd {
 		case "status":
 			runStatusCmd(args[1:], cliOpts)
+			return
+		case "stop":
+			runStopCmd(args[1:], cliOpts)
 			return
 		case "pair":
 			runPairCmd(args[1:])
@@ -175,7 +179,7 @@ func main() {
 			runUpdateCmd(args[1:])
 			return
 		case "service", "daemon":
-			runServiceCmd(args[1:])
+			runServiceCmd(args[1:], cliOpts)
 			return
 		case "version":
 			runVersionCmd(args[1:], cliOpts)
@@ -727,6 +731,26 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			qrExplicitlySet = true
 		}
 	}
+
+	// Acquire a non-inheritable single-instance OS file lock for this data directory BEFORE
+	// binding TCP listeners or touching admin_token, preventing duplicate gateways from competing
+	// on credentials, SQLite stores, or tunnels. Released explicitly before performSelfRestart.
+	activeDataDir := config.GetDataDir()
+	instLock, lockErr := acquireInstanceLock(activeDataDir)
+	if lockErr != nil {
+		if errors.Is(lockErr, ErrInstanceAlreadyRunning) {
+			detail := formatRunningInstanceDetail(activeDataDir)
+			if detail != "" {
+				log.Fatalf("❌ Another Multigravity gateway instance is already running for %s (%s). Use `mgy stop` or a separate `--data-dir`.", absCleanPath(activeDataDir), detail)
+			}
+			log.Fatalf("❌ Another Multigravity gateway instance is already running for %s. Use `mgy stop` or a separate `--data-dir`.", absCleanPath(activeDataDir))
+		}
+		log.Fatalf("❌ Failed to acquire gateway instance lock in %s: %v", absCleanPath(activeDataDir), lockErr)
+	}
+	defer func() {
+		removeRuntimeMetadataIfOwned(activeDataDir, os.Getpid())
+		_ = instLock.Release()
+	}()
 
 	// Bind the TCP listener BEFORE touching ~/.multigravity/admin_token or starting background workers,
 	// so a duplicate `mgy` launch fails fast without mutating or rotating credentials owned by the running instance.
@@ -1565,6 +1589,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		localWSAddr = innerWSListener.Addr().String()
 	}
 
+	adminStopCh := make(chan struct{}, 1)
 	router := buildRouterWithOptions(authStore, authHandler, p, insp, time.Now(), webHandler, authPolicy, routerOptions{
 		LocalWSAddr:     func() string { return localWSAddr },
 		HubMgr:          hubMgr,
@@ -1572,8 +1597,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		RelayDisableWeb: relayDisableWeb,
 		StrictReplay:    strictReplay,
 		QuotaAlerter:    quotaAlerter,
+		GatewayID:       gatewayID,
 		OnE2EEHandler: func(eh *e2ee.Handler) {
 			e2eeHandlerRef.Store(eh)
+		},
+		OnAdminShutdown: func() {
+			select {
+			case adminStopCh <- struct{}{}:
+			default:
+			}
 		},
 	})
 
@@ -1647,6 +1679,19 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	// Graceful shutdown channel
 	stopCh := make(chan os.Signal, 1)
 	signal.Notify(stopCh, os.Interrupt, syscall.SIGTERM)
+
+	// Persist secret-free runtime discovery metadata (<dataDir>/runtime.json) once the listener is live
+	// so `mgy status` and `mgy stop` automatically discover custom ports and loopback bind hosts.
+	runtimeMode := "run"
+	if hubCfg.Mode == modeHub {
+		runtimeMode = "hub"
+	} else if hubCfg.Mode == modeNode {
+		runtimeMode = "node"
+	}
+	runtimeMeta := buildGatewayRuntimeMetadata(activeDataDir, gatewayID, runtimeMode, *host, actualListenPort, rawListener.Addr(), ipv6Active, time.Now())
+	if metaErr := writeRuntimeMetadata(activeDataDir, runtimeMeta); metaErr != nil {
+		slog.Warn("⚠️  Failed to write runtime discovery metadata", "err", metaErr)
+	}
 
 	go func() {
 		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
@@ -2919,6 +2964,23 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			"🛑 Menghentikan Gateway dengan aman...",
 			"🛑 กำลังปิดเกตเวย์อย่างปลอดภัย...",
 		))
+	case <-adminStopCh:
+		slog.Info(i18n.T14(
+			"🛑 收到本机停止指令，网关正在安全停止...",
+			"🛑 收到本機停止指令，閘道正在安全停止...",
+			"🛑 Received local stop command, gracefully shutting down...",
+			"🛑 ローカル停止要求を受信しました。ゲートウェイを安全に停止しています...",
+			"🛑 Yerel durdurma komutu alındı, Gateway güvenli şekilde durduruluyor...",
+			"🛑 Đã nhận lệnh dừng cục bộ, Gateway đang dừng an toàn...",
+			"🛑 로컬 중지 명령을 수신하여 게이트웨이를 안전하게 종료하는 중...",
+			"🛑 Comando local de parada recebido, encerrando o Gateway com segurança...",
+			"🛑 Получена локальная команда остановки, шлюз корректно завершается...",
+			"🛑 Comando local de parada recibido, deteniendo el Gateway de forma segura...",
+			"🛑 Lokaler Stoppbefehl empfangen, Gateway wird sauber beendet...",
+			"🛑 Commande d'arrêt local reçue, arrêt progressif de la passerelle...",
+			"🛑 Perintah berhenti lokal diterima, menghentikan Gateway dengan aman...",
+			"🛑 ได้รับคำสั่งหยุดจากเครื่องแล้ว กำลังปิดเกตเวย์อย่างปลอดภัย...",
+		))
 	case restartBinaryPath = <-restartCh:
 		slog.Info(i18n.T14(
 			"🔄 mgy 网关更新完成，正在优雅重启以加载新版本...",
@@ -2967,6 +3029,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	if err := server.Shutdown(ctx); err != nil {
 		slog.Warn("Server shutdown error", "err", err)
 	}
+	// Note: runtime metadata removal and instLock.Release() run in the outermost defer registered
+	// at the top of runGatewayServerOnce — strictly AFTER deferred authStore/cacheAuditor/listener
+	// cleanup completes and strictly BEFORE runGatewayServerWithMode invokes performSelfRestart.
 	slog.Info(i18n.T14(
 		"✅ 网关已完全退出。",
 		"✅ 閘道已完全退出。",
@@ -3438,6 +3503,7 @@ func runHelpCmd() {
   service           安装与管理开机自动接管后台服务 (install/uninstall/start/stop/restart/status/logs)
   update            检查并一键更新 mgy 网关到最新正式版 (支持 -check/-force/-version)
   status            查看网关在线状态、上游连接、后台服务与端点概况 (支持 --json / --no-service)
+  stop              优雅停止运行中的本地网关并防后台服务自动拉起 (支持 --json / --no-service)
   version           查看当前版本信息 (支持 --json)
   help              显示帮助信息
 
@@ -3477,6 +3543,7 @@ func runHelpCmd() {
   service           安裝與管理開機自動接管背景服務 (install/uninstall/start/stop/restart/status/logs)
   update            檢查並一鍵更新 mgy 閘道至最新正式版 (支援 -check/-force/-version)
   status            檢視閘道線上狀態、上游連線、背景服務與端點概況 (支援 --json / --no-service)
+  stop              優雅停止執行中的本機閘道並防背景服務自動拉起 (支援 --json / --no-service)
   version           檢視目前版本資訊 (支援 --json)
   help              顯示說明資訊
 
@@ -3516,6 +3583,7 @@ func runHelpCmd() {
   service           自動起動バックグラウンドサービスを管理 (install/uninstall/start/stop/restart/status/logs)
   update            mgy ゲートウェイを最新リリースへ更新 (-check/-force/-version)
   status            ゲートウェイ状態・上流接続・サービス・エンドポイントを表示 (--json / --no-service 対応)
+  stop              稼働中のローカルゲートウェイを安全に停止 (--json / --no-service 対応)
   version           現在のバージョンを表示 (--json 対応)
   help              このヘルプを表示
 
@@ -3555,6 +3623,7 @@ Temel Alt Komutlar:
   service           Otomatik başlayan arka plan servisini kur ve yönet (install/uninstall/start/stop/restart/status/logs)
   update            mgy Gateway'i en son sürüme denetle ve güncelle (-check/-force/-version)
   status            Ağ geçidi durumunu, yukarı akış bağlantısını ve uç noktaları göster (--json / --no-service)
+  stop              Çalışan yerel ağ geçidini güvenli şekilde durdur (--json / --no-service)
   version           Mevcut sürüm bilgisini göster (--json)
   help              Bu yardım mesajını göster
 
@@ -3594,6 +3663,7 @@ Các lệnh con phổ biến:
   service           Cài đặt & quản lý dịch vụ nền tự khởi động gốc (install/uninstall/start/stop/restart/status/logs)
   update            Kiểm tra và cập nhật Gateway mgy lên phiên bản mới nhất (-check/-force/-version)
   status            Xem trạng thái gateway, kết nối Antigravity, dịch vụ nền và điểm cuối (--json / --no-service)
+  stop              Dừng an toàn gateway cục bộ đang chạy (--json / --no-service)
   version           Hiển thị phiên bản hiện tại (--json)
   help              Hiển thị thông tin trợ giúp này
 
@@ -3633,6 +3703,7 @@ Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
   service           자동 시작 백그라운드 서비스 설치 및 관리 (install/uninstall/start/stop/restart/status/logs)
   update            mgy 게이트웨이 최신 버전 확인 및 업데이트 (-check/-force/-version)
   status            게이트웨이 상태, 업스트림 연결, 백그라운드 서비스 및 엔드포인트 표시 (--json / --no-service)
+  stop              실행 중인 로컬 게이트웨이를 안전하게 중지 (--json / --no-service)
   version           현재 버전 정보 표시 (--json)
   help              이 도움말 표시
 
@@ -3672,6 +3743,7 @@ Subcomandos comuns:
   service           Instalar e gerenciar serviço nativo em segundo plano (install/uninstall/start/stop/restart/status/logs)
   update            Verificar e atualizar o Gateway mgy para a versão mais recente (-check/-force/-version)
   status            Exibir estado do gateway, conexão upstream, serviço e endpoints (--json / --no-service)
+  stop              Parar o gateway local em execução com segurança (--json / --no-service)
   version           Exibir informações da versão atual (--json)
   help              Exibir esta mensagem de ajuda
 
@@ -3711,6 +3783,7 @@ Opções de inicialização do Gateway (para mgy ou mgy run):
   service           Установить и управлять фоновым сервисом автозапуска (install/uninstall/start/stop/restart/status/logs)
   update            Проверить и обновить шлюз mgy до последней версии (-check/-force/-version)
   status            Показать состояние шлюза, Antigravity, службы и адресов (--json / --no-service)
+  stop              Корректно остановить запущенный локальный шлюз (--json / --no-service)
   version           Показать текущую версию (--json)
   help              Показать эту справку
 
@@ -3750,6 +3823,7 @@ Subcomandos principales:
   service           Instala y gestiona el servicio de inicio automático en segundo plano (install/uninstall/start/stop/restart/status/logs)
   update            Comprueba y actualiza el Gateway mgy a la última versión (-check/-force/-version)
   status            Muestra el estado del gateway, conexión con Antigravity, servicio y endpoints (--json / --no-service)
+  stop              Detiene de forma segura el gateway local en ejecución (--json / --no-service)
   version           Muestra la versión actual (--json)
   help              Muestra esta ayuda
 
@@ -3789,6 +3863,7 @@ Häufige Unterbefehle:
   service           Autostart-Hintergrunddienst installieren & verwalten (install/uninstall/start/stop/restart/status/logs)
   update            mgy-Gateway prüfen und auf die neueste Version aktualisieren (-check/-force/-version)
   status            Gateway-Status, Upstream-Verbindung, Dienst und Endpunkte anzeigen (--json / --no-service)
+  stop              Laufendes lokales Gateway sauber stoppen (--json / --no-service)
   version           Aktuelle Version anzeigen (--json)
   help              Diese Hilfe anzeigen
 
@@ -3828,6 +3903,7 @@ Sous-commandes courantes :
   service           Installer et gérer le service d'arrière-plan natif (install/uninstall/start/stop/restart/status/logs)
   update            Vérifier et mettre à jour mgy vers la dernière version (-check/-force/-version)
   status            Afficher l'état de la passerelle, la connexion Antigravity, le service et les points d'accès (--json / --no-service)
+  stop              Arrêter proprement la passerelle locale en cours d'exécution (--json / --no-service)
   version           Afficher la version actuelle (--json)
   help              Afficher cette aide
 
@@ -3867,6 +3943,7 @@ Subperintah Umum:
   service           Pasang & kelola layanan latar belakang mulai otomatis asli (install/uninstall/start/stop/restart/status/logs)
   update            Periksa dan perbarui gateway mgy ke rilis terbaru (-check/-force/-version)
   status            Tampilkan status gateway, koneksi upstream, layanan, dan endpoint (--json / --no-service)
+  stop              Hentikan gateway lokal yang sedang berjalan dengan aman (--json / --no-service)
   version           Tampilkan informasi versi saat ini (--json)
   help              Tampilkan pesan bantuan ini
 
@@ -3906,6 +3983,7 @@ Opsi Mulai Gateway (untuk mgy atau mgy run):
   service           ติดตั้งและจัดการบริการพื้นหลังเริ่มอัตโนมัติของระบบ (install/uninstall/start/stop/restart/status/logs)
   update            ตรวจสอบและอัปเดตเกตเวย์ mgy เป็นเวอร์ชันล่าสุด (-check/-force/-version)
   status            ดูสถานะเกตเวย์ การเชื่อมต่อ Antigravity บริการพื้นหลัง และเอนด์พอยต์ (--json / --no-service)
+  stop              หยุดเกตเวย์บนเครื่องที่กำลังทำงานอยู่อย่างปลอดภัย (--json / --no-service)
   version           แสดงข้อมูลเวอร์ชันปัจจุบัน (--json)
   help              แสดงข้อความช่วยเหลือนี้
 
@@ -3945,6 +4023,7 @@ Common Subcommands:
   service           Install & manage native auto-start background service (install/uninstall/start/stop/restart/status/logs)
   update            Check and update mgy gateway to the latest release (supports -check/-force/-version)
   status            Inspect gateway health, upstream connection, service, and endpoints (--json / --no-service)
+  stop              Gracefully stop the running local gateway (--json / --no-service)
   version           Show current version information (--json)
   help              Show this help message
 
@@ -4819,7 +4898,9 @@ type routerOptions struct {
 	RelayDisableWeb bool
 	StrictReplay    bool
 	QuotaAlerter    *cockpit.QuotaAlerterHandle
+	GatewayID       string
 	OnE2EEHandler   func(*e2ee.Handler)
+	OnAdminShutdown func()
 }
 
 const liveQuotaCacheTTL = 2500 * time.Millisecond
@@ -5213,6 +5294,7 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("/api/v1/auth/endpoints", authHandler.HandleEndpoints)
 	rootMux.HandleFunc("POST /api/v1/auth/e2ee/upgrade", authHandler.HandleE2EEUpgrade)
 	rootMux.HandleFunc("POST /api/v1/auth/ws-ticket", authHandler.HandleWSTicket)
+	rootMux.HandleFunc(adminShutdownEndpointPath, newAdminShutdownHandler(opts.OnAdminShutdown))
 	rootMux.HandleFunc("/api/v1/e2ee/rpc", e2eeHandler.HandleRPC)
 	rootMux.HandleFunc("/api/v1/e2ee/pair", e2eeHandler.HandleEncryptedPair)
 	rootMux.HandleFunc("/api/v1/e2ee/ws", e2eeHandler.HandleWS)
@@ -5697,11 +5779,20 @@ func buildRouterWithOptions(
 
 	// Version, health and readiness probes
 	rootMux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]string{
+		resp := map[string]any{
 			"version":  Version,
 			"app_name": "Multigravity",
 			"os":       runtime.GOOS,
-		})
+		}
+		// Advertise local_shutdown capability & gateway_id strictly to direct loopback probes
+		// so remote, proxied, or E2EE relay callers observe zero extra surface.
+		if auth.IsLoopbackAddr(r.RemoteAddr) && !auth.IsProxiedRequest(r) && !e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
+			resp["local_shutdown"] = opts.OnAdminShutdown != nil
+			if strings.TrimSpace(opts.GatewayID) != "" {
+				resp["gateway_id"] = strings.TrimSpace(opts.GatewayID)
+			}
+		}
+		writeJSON(w, http.StatusOK, resp)
 	})
 	rootMux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		pk := authHandler.E2EEPubKey()

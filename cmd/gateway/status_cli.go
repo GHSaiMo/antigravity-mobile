@@ -104,6 +104,10 @@ type statusDeps struct {
 	detectTrustLAN   func() bool
 	getDataDir       func() string
 	getActiveEnvPath func() string
+	readRuntime      func(dataDir string) (*gatewayRuntimeMetadata, bool)
+	readGatewayID    func(dataDir string) string
+	probeLockHeld    func(dataDir string) (held bool, exists bool)
+	isDefaultDir     func(dataDir string) bool
 }
 
 func defaultStatusDeps() statusDeps {
@@ -120,6 +124,10 @@ func defaultStatusDeps() statusDeps {
 		detectTrustLAN:   config.GetTrustLAN,
 		getDataDir:       config.GetDataDir,
 		getActiveEnvPath: config.GetActiveEnvPath,
+		readRuntime:      readRuntimeMetadata,
+		readGatewayID:    readLocalGatewayIDReadOnly,
+		probeLockHeld:    probeInstanceLockHeld,
+		isDefaultDir:     isDefaultGatewayDataDir,
 	}
 }
 
@@ -335,7 +343,14 @@ func executeStatusCmd(args []string, opts globalCLIOptions, deps statusDeps) int
 		return 1
 	}
 
-	data := collectStatusData(context.Background(), *portFlag, *noServiceFlag, deps)
+	portExplicit := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == "port" {
+			portExplicit = true
+		}
+	})
+
+	data := collectStatusDataWithOptions(context.Background(), *portFlag, portExplicit, *noServiceFlag, deps)
 
 	if opts.JSON {
 		if err := writeCLIJSONOK(deps.stdout, "status", data); err != nil {
@@ -349,6 +364,10 @@ func executeStatusCmd(args []string, opts globalCLIOptions, deps statusDeps) int
 }
 
 func collectStatusData(ctx context.Context, port int, noService bool, deps statusDeps) cliStatusData {
+	return collectStatusDataWithOptions(ctx, port, false, noService, deps)
+}
+
+func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, noService bool, deps statusDeps) cliStatusData {
 	now := time.Now
 	if deps.now != nil {
 		now = deps.now
@@ -418,11 +437,41 @@ func collectStatusData(ctx context.Context, port int, noService bool, deps statu
 		client = newLocalStatusHTTPClient(2500 * time.Millisecond)
 	}
 
-	// Build candidate loopback probe hosts: primary controlHost first, plus [::1] fallback when
-	// probing default IPv4 loopback so gateways launched with `-host ::1` are still discovered.
-	probeHosts := []string{host}
-	if strings.Trim(strings.TrimSpace(host), "[]") == "127.0.0.1" {
-		probeHosts = append(probeHosts, "[::1]")
+	// Build candidate loopback probe targets: when --port is not explicitly provided, prioritize
+	// validated <dataDir>/runtime.json so custom `-port` or `-host ::1` instances are auto-discovered,
+	// falling back to configured default host/port if runtime.json is stale.
+	var runtimeMeta *gatewayRuntimeMetadata
+	if !portExplicit && deps.readRuntime != nil && dataDir != "" {
+		if m, ok := deps.readRuntime(dataDir); ok {
+			runtimeMeta = m
+		}
+	}
+	lockHeld := false
+	if deps.probeLockHeld != nil && dataDir != "" {
+		lockHeld, _ = deps.probeLockHeld(dataDir)
+	}
+	if !portExplicit && lockHeld && runtimeMeta != nil && strings.TrimSpace(runtimeMeta.ControlHost) == "" {
+		data.Listen.Host = runtimeMeta.ListenHost
+		data.Listen.Port = runtimeMeta.ListenPort
+		data.Listen.ProbeURL = ""
+		data.Warnings = append(data.Warnings, "no_loopback_control_endpoint")
+		return data
+	}
+
+	expectedGatewayID := ""
+	if runtimeMeta != nil && strings.TrimSpace(runtimeMeta.GatewayID) != "" {
+		expectedGatewayID = strings.TrimSpace(runtimeMeta.GatewayID)
+	} else if deps.readGatewayID != nil && dataDir != "" {
+		expectedGatewayID = strings.TrimSpace(deps.readGatewayID(dataDir))
+	}
+
+	isDefault := deps.isDefaultDir == nil || deps.isDefaultDir(dataDir)
+	allowFallback := portExplicit || isDefault || lockHeld
+	probeTargets := buildLocalProbeTargets(host, port, portExplicit, runtimeMeta, allowFallback)
+	if len(probeTargets) > 0 {
+		data.Listen.Host = probeTargets[0].Host
+		data.Listen.Port = probeTargets[0].Port
+		data.Listen.ProbeURL = formatLoopbackProbeURL(probeTargets[0].Host, probeTargets[0].Port)
 	}
 
 	// 1. Credential-free identity + health probe: verify /api/v1/version reports app_name=="Multigravity"
@@ -434,22 +483,26 @@ func collectStatusData(ctx context.Context, port int, noService bool, deps statu
 	}
 	verifiedBase := ""
 	nonMgyDetected := false
-	for _, candidateHost := range probeHosts {
-		candidateBase := formatLoopbackProbeURL(candidateHost, port)
+	for i, target := range probeTargets {
+		candidateBase := formatLoopbackProbeURL(target.Host, target.Port)
 		var verResp struct {
-			Version string `json:"version"`
-			AppName string `json:"app_name"`
+			Version   string `json:"version"`
+			AppName   string `json:"app_name"`
+			GatewayID string `json:"gateway_id"`
 		}
 		verCode, verErr := fetchLocalJSON(ctx, client, candidateBase+"/api/v1/version", "", &verResp)
 		if verErr != nil || verCode != http.StatusOK {
-			// Check if an unrelated service responded with HTTP 200 on /healthz only on the primary host.
-			if candidateHost == host && verCode > 0 {
+			if i == 0 && verCode > 0 {
 				nonMgyDetected = true
 			}
 			continue
 		}
 		if !strings.EqualFold(strings.TrimSpace(verResp.AppName), "Multigravity") {
 			nonMgyDetected = true
+			continue
+		}
+		if !portExplicit && expectedGatewayID != "" && strings.TrimSpace(verResp.GatewayID) != "" &&
+			!strings.EqualFold(expectedGatewayID, strings.TrimSpace(verResp.GatewayID)) {
 			continue
 		}
 		var hResp struct {
@@ -466,7 +519,8 @@ func collectStatusData(ctx context.Context, port int, noService bool, deps statu
 			healthResp.Version = strings.TrimSpace(verResp.Version)
 		}
 		verifiedBase = candidateBase
-		data.Listen.Host = candidateHost
+		data.Listen.Host = target.Host
+		data.Listen.Port = target.Port
 		data.Listen.ProbeURL = candidateBase
 		break
 	}
