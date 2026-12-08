@@ -1452,6 +1452,7 @@ function openQuotaQuickFilterMenu(anchorEl) {
   const tr = (s) => (typeof t === "function" ? t(s) : s);
   const isFilterOn = Boolean(window.WorkbenchPrefs?.filterOverflow?.());
   const isGrouped = typeof window.getGroupByWorkspace === "function" ? Boolean(window.getGroupByWorkspace()) : false;
+  const isBranchOn = Boolean(window.WorkbenchPrefs?.branchBadge?.());
 
   const menu = document.createElement("div");
   menu.id = "quota-quick-filter-menu";
@@ -1460,7 +1461,7 @@ function openQuotaQuickFilterMenu(anchorEl) {
 
   const items = [
     {
-      label: tr("按工作区分组"),
+      label: tr("列表分组"),
       checked: isGrouped,
       iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`,
       onToggle: () => {
@@ -1468,11 +1469,19 @@ function openQuotaQuickFilterMenu(anchorEl) {
       },
     },
     {
-      label: tr("状态筛选与堆积抽屉"),
+      label: tr("状态筛选"),
       checked: isFilterOn,
       iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>`,
       onToggle: () => {
         window.WorkbenchPrefs?.setFilterOverflow?.(!isFilterOn);
+      },
+    },
+    {
+      label: tr("分支标签"),
+      checked: isBranchOn,
+      iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="6" y1="3" x2="6" y2="15"></line><circle cx="18" cy="6" r="3"></circle><circle cx="6" cy="18" r="3"></circle><path d="M18 9a9 9 0 0 1-9 9"></path></svg>`,
+      onToggle: () => {
+        window.WorkbenchPrefs?.setBranchBadge?.(!isBranchOn);
       },
     },
   ];
@@ -1510,7 +1519,7 @@ function openQuotaQuickFilterMenu(anchorEl) {
 
   const rect = anchorEl.getBoundingClientRect();
   const menuW = Math.max(menu.offsetWidth || 210, 210);
-  const menuH = menu.offsetHeight || 96;
+  const menuH = menu.offsetHeight || 136;
   const vw = window.innerWidth || 390;
   const vh = window.innerHeight || 844;
   const left = Math.max(12, Math.min(rect.left, vw - menuW - 12));

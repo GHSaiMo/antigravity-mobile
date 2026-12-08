@@ -787,6 +787,12 @@ fun ConversationListScreen(
                                 viewModel.prefs.showHomeStatusFilterBar = !showHomeStatusFilterBar
                             },
                             showConversationBranchBadge = showConversationBranchBadge,
+                            onToggleBranchBadge = {
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.prefs.showConversationBranchBadge = !showConversationBranchBadge
+                            },
                             selectedStatusFilter = selectedStatusFilter,
                             statusFilterCounts = statusFilterCounts,
                             onSelectStatusFilter = { filter ->
@@ -2476,6 +2482,7 @@ private fun ConversationListContent(
     showHomeStatusFilterBar: Boolean = false,
     onToggleStatusFilterBar: () -> Unit = {},
     showConversationBranchBadge: Boolean = false,
+    onToggleBranchBadge: () -> Unit = {},
     selectedStatusFilter: StatusQuickFilter = StatusQuickFilter.ALL,
     statusFilterCounts: StatusFilterCounts = StatusFilterCounts(),
     onSelectStatusFilter: (StatusQuickFilter) -> Unit = {},
@@ -2748,9 +2755,11 @@ private fun ConversationListContent(
                     linkSnapshot = linkSnapshot,
                     showHomeStatusFilterBar = showHomeStatusFilterBar,
                     groupConversationsByWorkspace = groupConversationsByWorkspace,
+                    showConversationBranchBadge = showConversationBranchBadge,
                     onQuotaTap = onQuotaTap,
                     onToggleStatusFilterBar = onToggleStatusFilterBar,
-                    onToggleGrouping = onToggleGrouping
+                    onToggleGrouping = onToggleGrouping,
+                    onToggleBranchBadge = onToggleBranchBadge
                 )
             }
         }
@@ -5395,9 +5404,11 @@ private fun ConversationListQuotaHeaderSlot(
     linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot?,
     showHomeStatusFilterBar: Boolean,
     groupConversationsByWorkspace: Boolean,
+    showConversationBranchBadge: Boolean,
     onQuotaTap: () -> Unit,
     onToggleStatusFilterBar: () -> Unit,
-    onToggleGrouping: () -> Unit
+    onToggleGrouping: () -> Unit,
+    onToggleBranchBadge: () -> Unit
 ) {
     val quotaData by quotaDataFlow.collectAsStateWithLifecycle()
     val selectedQuotaBucket by selectedQuotaBucketFlow.collectAsStateWithLifecycle()
@@ -5432,7 +5443,7 @@ private fun ConversationListQuotaHeaderSlot(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "按工作区分组".loc,
+                        text = "列表分组".loc,
                         color = if (groupConversationsByWorkspace) colors.accentIndigo else colors.textPrimary,
                         fontWeight = if (groupConversationsByWorkspace) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 14.sp
@@ -5454,7 +5465,7 @@ private fun ConversationListQuotaHeaderSlot(
             DropdownMenuItem(
                 text = {
                     Text(
-                        text = "状态快捷筛选条".loc,
+                        text = "状态筛选".loc,
                         color = if (showHomeStatusFilterBar) colors.accentIndigo else colors.textPrimary,
                         fontWeight = if (showHomeStatusFilterBar) FontWeight.SemiBold else FontWeight.Normal,
                         fontSize = 14.sp
@@ -5471,6 +5482,28 @@ private fun ConversationListQuotaHeaderSlot(
                 onClick = {
                     quickFilterMenuExpanded = false
                     onToggleStatusFilterBar()
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "分支标签".loc,
+                        color = if (showConversationBranchBadge) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (showConversationBranchBadge) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (showConversationBranchBadge) Icons.Default.Check else Icons.Default.CallSplit,
+                        contentDescription = null,
+                        tint = if (showConversationBranchBadge) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    quickFilterMenuExpanded = false
+                    onToggleBranchBadge()
                 }
             )
         }

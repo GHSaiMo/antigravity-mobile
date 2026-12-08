@@ -167,7 +167,7 @@
     }
 
     if (activeSettingsSubpage === "homeList") {
-      if (subTitle) subTitle.textContent = typeof t === "function" ? t("首页列表") : "首页列表";
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("首页界面") : "首页界面";
       subHomeList?.classList.remove("hidden");
     } else if (activeSettingsSubpage === "chatInterface") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("对话界面") : "对话界面";
@@ -227,7 +227,7 @@
     }
     if (subTitle) {
       const titleMap = {
-        homeList: "首页列表",
+        homeList: "首页界面",
         chatInterface: "对话界面",
         inputInteraction: "输入与交互",
         filesStorage: "文件与存储",

@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=8"></script>
+  <script src="/js/boot.js?v=10"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -16,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=112" />
+  <link rel="stylesheet" href="/style.css?v=113" />
 </head>
 <body>
   <div id="app">
@@ -726,8 +726,8 @@
                 <option value="large">大号 (130%)</option>
               </select>
             </div>
-            <button id="btn-open-home-list-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="home list group workspace folder collapse status filter overflow pace cursor quota 首页 列表 分组 工作区 折叠 状态 筛选 堆积抽屉 配额条 匀速 刻度">
-              <span class="cell-label" data-i18n="首页列表">首页列表</span>
+            <button id="btn-open-home-list-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="home interface home list title quota group workspace folder collapse status filter overflow git branch badge pace cursor 首页 界面 列表 标题 配额 分组 工作区 折叠 状态 筛选 分支 标签 堆积抽屉 配额条 匀速 刻度">
+              <span class="cell-label" data-i18n="首页界面">首页界面</span>
               <span class="settings-nav-trailing">
                 <span id="settings-home-list-summary" class="cell-value">默认</span>
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
@@ -748,7 +748,7 @@
               </span>
             </button>
           </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。</div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。</div>
 
           <!-- 文件与存储 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="文件与存储">文件与存储</div>
@@ -812,32 +812,7 @@
         </div>
         <div id="settings-sub-body" class="sheet-body settings-page settings-page-sub">
           <div id="settings-sub-home-list" class="hidden">
-            <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="列表展示">列表展示</div>
-            <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-group-by-workspace" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="按工作区分组">按工作区分组</span>
-                  <span class="compact-subdesc" data-i18n="以可折叠工作区文件夹组织会话列表">以可折叠工作区文件夹组织会话列表</span>
-                </div>
-                <input type="checkbox" id="settings-group-by-workspace" class="ios-switch-input" checked />
-              </label>
-              <label class="ios-cell between compact-subcell-page" for="settings-wb-folder-collapse" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="工作区默认折叠">工作区默认折叠</span>
-                  <span class="compact-subdesc" data-i18n="非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起">非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起</span>
-                </div>
-                <input type="checkbox" id="settings-wb-folder-collapse" class="ios-switch-input" />
-              </label>
-              <label class="ios-cell between compact-subcell-page" for="settings-wb-filter-overflow" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="状态筛选与堆积抽屉">状态筛选与堆积抽屉</span>
-                  <span class="compact-subdesc" data-i18n="顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮">顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮</span>
-                </div>
-                <input type="checkbox" id="settings-wb-filter-overflow" class="ios-switch-input" />
-              </label>
-            </div>
-
-            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="顶部与配额">顶部与配额</div>
+            <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="标题与配额">标题与配额</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-pace-cursor" style="cursor: pointer;">
                 <div class="compact-subtext">
@@ -845,6 +820,38 @@
                   <span class="compact-subdesc">在首页与配额条上显示时间均速基准刻度针</span>
                 </div>
                 <input type="checkbox" id="settings-display-pace-cursor" class="ios-switch-input" checked />
+              </label>
+            </div>
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="列表展示">列表展示</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-group-by-workspace" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="列表分组">列表分组</span>
+                  <span class="compact-subdesc" data-i18n="以可折叠工作区文件夹组织会话列表">以可折叠工作区文件夹组织会话列表</span>
+                </div>
+                <input type="checkbox" id="settings-group-by-workspace" class="ios-switch-input" checked />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-filter-overflow" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="状态筛选">状态筛选</span>
+                  <span class="compact-subdesc" data-i18n="顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮">顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮</span>
+                </div>
+                <input type="checkbox" id="settings-wb-filter-overflow" class="ios-switch-input" />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-branch-badge" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="分支标签">分支标签</span>
+                  <span class="compact-subdesc" data-i18n="在首页会话卡片上显示当前所属分支（如 main）">在首页会话卡片上显示当前所属分支（如 main）</span>
+                </div>
+                <input type="checkbox" id="settings-wb-branch-badge" class="ios-switch-input" />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-folder-collapse" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="工作区默认折叠">工作区默认折叠</span>
+                  <span class="compact-subdesc" data-i18n="非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起">非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起</span>
+                </div>
+                <input type="checkbox" id="settings-wb-folder-collapse" class="ios-switch-input" />
               </label>
             </div>
           </div>
@@ -2103,7 +2110,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=48"></script>
+  <script defer src="/js/i18n.js?v=50"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
@@ -2115,8 +2122,8 @@
   <script defer src="/js/shared/drafts_sync.js?v=6"></script>
   <script defer src="/js/e2ee.js?v=11"></script>
   <script defer src="/js/error_diagnostics.js?v=9"></script>
-  <script defer src="/js/core.js?v=60"></script>
-  <script defer src="/js/nav.js?v=80"></script>
+  <script defer src="/js/core.js?v=61"></script>
+  <script defer src="/js/nav.js?v=81"></script>
   <script defer src="/js/wechat_archive.js?v=3"></script>
   <script defer src="/js/chat.js?v=75"></script>
   <script defer src="/js/actions.js?v=65"></script>
@@ -2127,9 +2134,9 @@
   <script defer src="/js/subagents.js?v=8"></script>
   <script defer src="/js/swarm.js?v=10"></script>
   <script defer src="/js/phase3.js?v=30"></script>
-  <script defer src="/js/v233.js?v=26"></script>
+  <script defer src="/js/v233.js?v=27"></script>
   <script defer src="/js/push_channels.js?v=2"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=87"></script>
+  <script defer src="/js/init.js?v=88"></script>
 </body>
 </html>

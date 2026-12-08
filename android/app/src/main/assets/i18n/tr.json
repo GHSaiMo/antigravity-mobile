@@ -3141,5 +3141,11 @@
   "点击停止时二次确认": "Durdurmadan Önce Onayla",
   "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。": "Etkinleştirildiğinde sohbet, iş akışı, arka plan görevi veya alt ajan dahil tüm durdurma düğmelerine dokunulduğunda kazara kesintileri önlemek için önce onay istenir.",
   "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Kişisel anahtarınızı Antigravity masaüstü ayarlarından kontrol edin veya yeniden girin",
-  "提醒内容": "Bildirim Türleri"
+  "提醒内容": "Bildirim Türleri",
+  "首页界面": "Ana Ekran",
+  "标题与配额": "Başlık ve Kota",
+  "列表分组": "Liste Gruplama",
+  "状态筛选": "Durum Filtresi",
+  "分支标签": "Dal Etiketi",
+  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm, yazı tipi ölçeği ve dili ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin."
 }

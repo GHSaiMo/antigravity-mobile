@@ -3137,7 +3137,7 @@
     "复制升级命令": "Copy Upgrade Command",
     "已复制升级命令": "Upgrade command copied",
     "外观与界面": "Appearance & Interface",
-    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home List, Chat Interface, and Input & Interaction separately.",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home List, Chat View, and Input & Interaction separately.",
     "输入与交互": "Input & Interaction",
     "列表展示": "List Display",
     "以可折叠工作区文件夹组织会话列表": "Organize conversations into collapsible workspace folders",
@@ -3146,7 +3146,15 @@
     "模型余量": "Model Quota",
     "输入栏": "Input Bar",
     "发送与停止": "Send & Stop",
-    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Check or re-enter your personal key in Antigravity desktop settings"
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Check or re-enter your personal key in Antigravity desktop settings",
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。": "Conversation history has reached the model's context window limit and can no longer accept new context. Compact now or start a new chat.",
+    "首页界面": "Home View",
+    "标题与配额": "Title & Quota",
+    "列表分组": "List Grouping",
+    "状态筛选": "Status Filter",
+    "分支标签": "Branch Badge",
+    "在首页会话卡片上显示当前所属分支（如 main）": "Show the current Git branch badge (e.g. main) on home conversation cards",
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home View, Chat View, and Input & Interaction separately."
   },
   "rules": [
     [
@@ -3992,6 +4000,22 @@
     [
       "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
       "Download original file ($1 MB)"
+    ],
+    [
+      "^分叉自「(.+)」第\\s*(\\d+)\\s*轮$",
+      "Forked from \"$1\" · Turn $2"
+    ],
+    [
+      "^分叉自「(.+)」$",
+      "Forked from \"$1\""
+    ],
+    [
+      "^分叉自主会话第\\s*(\\d+)\\s*轮$",
+      "Forked from main session · Turn $1"
+    ],
+    [
+      "^为「(.+)」设置备注$",
+      "Set Alias for \"$1\""
     ]
   ]
 }

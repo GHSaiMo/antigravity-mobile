@@ -4145,7 +4145,7 @@ html[data-theme="light"].mgy-floating-composer .ios-input-bar {
   position: fixed;
   z-index: 2100;
   min-width: 210px;
-  max-width: min(300px, calc(100vw - 24px));
+  max-width: min(360px, calc(100vw - 24px));
   padding: 6px;
   border-radius: 13px;
   background: var(--ios-secondary-bg);
@@ -4202,9 +4202,9 @@ html[data-theme="light"].mgy-floating-composer .ios-input-bar {
 .quota-qf-label {
   flex: 1;
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  white-space: normal;
+  line-height: 1.3;
+  overflow-wrap: break-word;
 }
 
 .quota-status-capsule {
@@ -9672,15 +9672,21 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   display: flex;
   justify-content: space-between;
   align-items: center;
+  gap: 8px;
   font-size: 13px;
   font-weight: 600;
   margin-bottom: 8px;
   color: var(--ios-label, #000);
 }
+.heatmap-section-header > span:first-child {
+  min-inline-size: 0;
+}
 .heatmap-legend {
   display: flex;
   align-items: center;
   gap: 4px;
+  flex-shrink: 0;
+  white-space: nowrap;
   font-size: 11px;
   color: var(--ios-tertiary-label, #8e8e93);
 }
@@ -18089,7 +18095,7 @@ summary:focus-visible,
 
 .push-ch-dialog-head {
   display: grid;
-  grid-template-columns: 1fr auto 1fr;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 8px;
   padding: 13px 16px;
@@ -18123,6 +18129,7 @@ summary:focus-visible,
 
 .push-ch-dialog-title {
   margin: 0;
+  min-inline-size: 0;
   font-size: 15.5px;
   font-weight: 600;
   color: var(--ios-label);
@@ -18194,6 +18201,7 @@ summary:focus-visible,
 
 .push-ch-seg {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 3px;
   padding: 3px;
@@ -18217,13 +18225,14 @@ summary:focus-visible,
 }
 
 .push-ch-seg-btn {
-  flex: 1 1 auto;
+  flex: 1 0 auto;
   min-width: 0;
+  max-width: 100%;
   border: none;
   background: transparent;
   color: var(--ios-secondary-label);
   border-radius: 9px;
-  padding: 7px 8px;
+  padding: 7px 10px;
   font-size: 12.5px;
   font-weight: 600;
   font-family: inherit;
@@ -18267,12 +18276,16 @@ summary:focus-visible,
 }
 
 .push-ch-field-label {
-  width: 98px;
+  width: 104px;
+  min-width: 0;
   flex-shrink: 0;
   font-size: 13px;
   font-weight: 500;
   color: var(--ios-secondary-label);
   line-height: 1.3;
+  overflow-wrap: break-word;
+  word-break: break-word;
+  hyphens: auto;
 }
 
 .push-ch-field-ctrl {

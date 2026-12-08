@@ -1509,7 +1509,7 @@ private fun MainSettingsContent(
             if (q.isNotEmpty()) {
                 data class SearchTarget(val label: String, val keywords: String, val action: () -> Unit)
                 val allTargets = buildList {
-                    add(SearchTarget("首页列表".loc, "home list group workspace folder status filter git branch pace cursor quota host title 首页 列表 分组 工作区 状态 筛选 分支 配额条 匀速 刻度 主机名") { onOpenHomeList() })
+                    add(SearchTarget("首页界面".loc, "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名") { onOpenHomeList() })
                     add(SearchTarget("对话界面".loc, "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口") { onOpenChatInterface() })
                     add(SearchTarget("输入与交互".loc, "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认") { onOpenInputInteraction() })
                     add(SearchTarget("Agent 权限模式".loc, "permission sandbox turbo auto strict review 权限 沙箱 审批 全自动") { onOpenAgentPermissions() })
@@ -2657,7 +2657,7 @@ private fun MainSettingsContent(
         }
         SettingsSection(
             title = "外观与界面".loc,
-            footer = "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。".loc
+            footer = "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -2705,7 +2705,7 @@ private fun MainSettingsContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "首页列表".loc,
+                        text = "首页界面".loc,
                         color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -5552,6 +5552,44 @@ private fun HomeListSubpageContent(prefs: PreferencesManager) {
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        SettingsSection(title = "标题与配额".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                if (isMultiHost) {
+                    CompactSubpageToggleRow(
+                        title = "首页大标题显示当前主机名".loc,
+                        subtitle = "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。".loc,
+                        checked = showActiveHostAsHomeTitle,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            prefs.showActiveHostAsHomeTitle = it
+                        }
+                    )
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                }
+                CompactSubpageToggleRow(
+                    title = "配额条匀速刻度针".loc,
+                    subtitle = "在首页与配额条上显示时间均速基准刻度针".loc,
+                    checked = weeklyPaceCursor,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.weeklyPaceCursorEnabled = it
+                    }
+                )
+            }
+        }
+
         SettingsSection(title = "列表展示".loc) {
             Column(
                 modifier = Modifier
@@ -5561,7 +5599,7 @@ private fun HomeListSubpageContent(prefs: PreferencesManager) {
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = "按工作区分组".loc,
+                    title = "列表分组".loc,
                     subtitle = "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序".loc,
                     checked = groupConversationsByWorkspace,
                     enabled = true,
@@ -5576,7 +5614,7 @@ private fun HomeListSubpageContent(prefs: PreferencesManager) {
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = "状态快捷筛选条".loc,
+                    title = "状态筛选".loc,
                     subtitle = "在首页顶部显示全部、运行中、待处理、异常与已完成 5 标签筛选胶囊".loc,
                     checked = showHomeStatusFilterBar,
                     enabled = true,
@@ -5591,7 +5629,7 @@ private fun HomeListSubpageContent(prefs: PreferencesManager) {
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = "卡片 Git 分支标签".loc,
+                    title = "分支标签".loc,
                     subtitle = "在首页会话卡片上显示当前所属分支（如 main）".loc,
                     checked = showConversationBranchBadge,
                     enabled = true,
@@ -5600,44 +5638,6 @@ private fun HomeListSubpageContent(prefs: PreferencesManager) {
                         prefs.showConversationBranchBadge = it
                     }
                 )
-            }
-        }
-
-        SettingsSection(title = "顶部与配额".loc) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            ) {
-                CompactSubpageToggleRow(
-                    title = "配额条匀速刻度针".loc,
-                    subtitle = "在首页与配额条上显示时间均速基准刻度针".loc,
-                    checked = weeklyPaceCursor,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.weeklyPaceCursorEnabled = it
-                    }
-                )
-                if (isMultiHost) {
-                    HorizontalDivider(
-                        color = colors.separator.copy(alpha = 0.35f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
-                    CompactSubpageToggleRow(
-                        title = "首页大标题显示当前主机名".loc,
-                        subtitle = "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。".loc,
-                        checked = showActiveHostAsHomeTitle,
-                        enabled = true,
-                        onCheckedChange = {
-                            haptic.light()
-                            prefs.showActiveHostAsHomeTitle = it
-                        }
-                    )
-                }
             }
         }
 

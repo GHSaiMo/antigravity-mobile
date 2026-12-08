@@ -2751,8 +2751,23 @@ public struct ConversationListView: View {
             }
         )) {
             Label(
-                String(localized: "状态快捷筛选条"),
+                String(localized: "状态筛选"),
                 systemImage: "line.3.horizontal.decrease.circle"
+            )
+        }
+
+        Toggle(isOn: Binding(
+            get: { settings.showConversationBranchBadge },
+            set: { newValue in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
+                    settings.showConversationBranchBadge = newValue
+                }
+            }
+        )) {
+            Label(
+                String(localized: "分支标签"),
+                systemImage: "arrow.triangle.branch"
             )
         }
     }

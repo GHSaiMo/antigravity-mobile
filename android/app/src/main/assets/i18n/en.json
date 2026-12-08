@@ -3141,5 +3141,11 @@
   "点击停止时二次确认": "Confirm Before Stopping",
   "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。": "When enabled, tapping any stop button (chat, workflow, background task, or subagent) will ask for confirmation first to prevent accidental interrupts.",
   "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Check or re-enter your personal key in Antigravity desktop settings",
-  "提醒内容": "Alert Types"
+  "提醒内容": "Alert Types",
+  "首页界面": "Home View",
+  "标题与配额": "Title & Quota",
+  "列表分组": "List Grouping",
+  "状态筛选": "Status Filter",
+  "分支标签": "Branch Badge",
+  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home View, Chat View, and Input & Interaction separately."
 }

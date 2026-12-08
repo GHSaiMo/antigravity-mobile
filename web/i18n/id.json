@@ -3137,7 +3137,7 @@
     "复制升级命令": "Salin Perintah Pembaruan",
     "已复制升级命令": "Perintah pembaruan disalin",
     "外观与界面": "Tampilan & Antarmuka",
-    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Daftar Beranda, Antarmuka Obrolan, dan Input & Interaksi secara terpisah.",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Daftar Beranda, Tampilan Chat, dan Input & Interaksi secara terpisah.",
     "输入与交互": "Input & Interaksi",
     "列表展示": "Tampilan Daftar",
     "以可折叠工作区文件夹组织会话列表": "Mengelompokkan percakapan ke dalam folder workspace yang dapat diciutkan",
@@ -3146,7 +3146,15 @@
     "模型余量": "Kuota Model",
     "输入栏": "Bilah Input",
     "发送与停止": "Kirim & Hentikan",
-    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Periksa atau masukkan ulang kunci pribadi Anda di pengaturan Antigravity desktop"
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Periksa atau masukkan ulang kunci pribadi Anda di pengaturan Antigravity desktop",
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。": "Riwayat percakapan telah mencapai batas jendela konteks model dan tidak dapat menerima konteks baru. Kompres sekarang atau mulai chat baru.",
+    "首页界面": "Tampilan Beranda",
+    "标题与配额": "Judul & Kuota",
+    "列表分组": "Kelompokkan Daftar",
+    "状态筛选": "Filter Status",
+    "分支标签": "Lencana Branch",
+    "在首页会话卡片上显示当前所属分支（如 main）": "Tampilkan lencana Git branch saat ini (mis. main) di kartu percakapan beranda",
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah."
   },
   "rules": [
     [
@@ -3992,6 +4000,22 @@
     [
       "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
       "Unduh file asli ($1 MB)"
+    ],
+    [
+      "^分叉自「(.+)」第\\s*(\\d+)\\s*轮$",
+      "Di-fork dari \"$1\" · Giliran $2"
+    ],
+    [
+      "^分叉自「(.+)」$",
+      "Di-fork dari \"$1\""
+    ],
+    [
+      "^分叉自主会话第\\s*(\\d+)\\s*轮$",
+      "Di-fork dari sesi utama · Giliran $1"
+    ],
+    [
+      "^为「(.+)」设置备注$",
+      "Atur alias untuk \"$1\""
     ]
   ]
 }

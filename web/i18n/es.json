@@ -3137,7 +3137,7 @@
     "复制升级命令": "Copiar comando de actualización",
     "已复制升级命令": "Comando de actualización copiado",
     "外观与界面": "Apariencia e interfaz",
-    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Ajusta la apariencia, el tamaño de fuente y el idioma, y personaliza por separado Lista de inicio, Interfaz de chat y Entrada e interacción.",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Ajusta la apariencia, el tamaño de fuente y el idioma, y personaliza por separado Lista de inicio, Vista de chat y Entrada e interacción.",
     "输入与交互": "Entrada e interacción",
     "列表展示": "Vista de lista",
     "以可折叠工作区文件夹组织会话列表": "Organiza las conversaciones en carpetas plegables por espacio de trabajo",
@@ -3146,7 +3146,15 @@
     "模型余量": "Cuota del modelo",
     "输入栏": "Barra de entrada",
     "发送与停止": "Enviar y detener",
-    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Comprueba o vuelve a introducir tu clave personal en los ajustes de Antigravity en escritorio"
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Comprueba o vuelve a introducir tu clave personal en los ajustes de Antigravity en escritorio",
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。": "El historial de la conversación alcanzó el límite de contexto del modelo y ya no puede aceptar más contexto. Comprime ahora o inicia un nuevo chat.",
+    "首页界面": "Vista de inicio",
+    "标题与配额": "Título y cuota",
+    "列表分组": "Agrupar lista",
+    "状态筛选": "Filtro de estado",
+    "分支标签": "Insignia de rama",
+    "在首页会话卡片上显示当前所属分支（如 main）": "Mostrar la insignia de rama Git actual (p. ej. main) en las tarjetas de chat",
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajusta la apariencia, el tamaño de fuente y el idioma, y personaliza por separado Vista de inicio, Vista de chat y Entrada e interacción."
   },
   "rules": [
     [
@@ -3992,6 +4000,22 @@
     [
       "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
       "Descargar archivo original ($1 MB)"
+    ],
+    [
+      "^分叉自「(.+)」第\\s*(\\d+)\\s*轮$",
+      "Bifurcado de \"$1\" · Turno $2"
+    ],
+    [
+      "^分叉自「(.+)」$",
+      "Bifurcado de \"$1\""
+    ],
+    [
+      "^分叉自主会话第\\s*(\\d+)\\s*轮$",
+      "Bifurcado de la sesión principal · Turno $1"
+    ],
+    [
+      "^为「(.+)」设置备注$",
+      "Definir alias para \"$1\""
     ]
   ]
 }

@@ -2440,9 +2440,11 @@ function formatConvPrBadge(info) {
     const num = pr.number ? `#${Number(pr.number)}` : "PR";
     return `<span class="conv-pr-pill ${tone}" title="${escapeHtml(pr.title || "")}">${escapeHtml(num)} · ${escapeHtml(st)}</span>`;
   }
-  const br = String(info.currentBranch || "").trim();
-  if (br && br !== "HEAD") {
-    return `<span class="conv-branch-pill" title="${escapeHtml(br)}"><span class="conv-branch-icon" aria-hidden="true">⎇</span><span class="conv-branch-text">${escapeHtml(br)}</span></span>`;
+  if (window.WorkbenchPrefs?.branchBadge?.()) {
+    const br = String(info.currentBranch || "").trim();
+    if (br && br !== "HEAD") {
+      return `<span class="conv-branch-pill" title="${escapeHtml(br)}"><span class="conv-branch-icon" aria-hidden="true">⎇</span><span class="conv-branch-text">${escapeHtml(br)}</span></span>`;
+    }
   }
   return "";
 }
@@ -3118,6 +3120,7 @@ function buildConversationListSignature({
     String(totalDraftCount),
     window.WorkbenchPrefs?.folderCollapse?.() ? "1" : "0",
     window.WorkbenchPrefs?.filterOverflow?.() ? "1" : "0",
+    window.WorkbenchPrefs?.branchBadge?.() ? "1" : "0",
     window.WorkbenchPrefs?.isFloatingComposerEnabled?.() ? "1" : "0",
     Array.from(collapsedWsFolders).sort().join(","),
     Array.from(expandedBranchParentIds).sort().join(","),

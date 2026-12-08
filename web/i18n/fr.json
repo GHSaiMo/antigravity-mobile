@@ -3137,7 +3137,7 @@
     "复制升级命令": "Copier la commande de mise à jour",
     "已复制升级命令": "Commande de mise à jour copiée",
     "外观与界面": "Apparence et interface",
-    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la taille de police et la langue, et personnalisez séparément Liste d'accueil, Interface de chat et Saisie et interaction.",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la taille de police et la langue, et personnalisez séparément Liste d'accueil, Vue de chat et Saisie et interaction.",
     "输入与交互": "Saisie et interaction",
     "列表展示": "Affichage de la liste",
     "以可折叠工作区文件夹组织会话列表": "Organise les conversations dans des dossiers de workspace repliables",
@@ -3146,7 +3146,15 @@
     "模型余量": "Quota des modèles",
     "输入栏": "Barre de saisie",
     "发送与停止": "Envoi et arrêt",
-    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Vérifiez ou ressaisissez votre clé personnelle dans les réglages d'Antigravity sur ordinateur"
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Vérifiez ou ressaisissez votre clé personnelle dans les réglages d'Antigravity sur ordinateur",
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。": "L'historique de la conversation a atteint la limite de contexte du modèle et ne peut plus accepter de nouveau contexte. Compressez maintenant ou démarrez un nouveau chat.",
+    "首页界面": "Vue d'accueil",
+    "标题与配额": "Titre et quota",
+    "列表分组": "Regrouper la liste",
+    "状态筛选": "Filtre d'état",
+    "分支标签": "Badge de branche",
+    "在首页会话卡片上显示当前所属分支（如 main）": "Afficher le badge de branche Git (ex. main) sur les cartes de chat",
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la taille de police et la langue, et personnalisez séparément Vue d'accueil, Vue de chat et Saisie et interaction."
   },
   "rules": [
     [
@@ -3992,6 +4000,22 @@
     [
       "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
       "Télécharger le fichier d'origine ($1 Mo)"
+    ],
+    [
+      "^分叉自「(.+)」第\\s*(\\d+)\\s*轮$",
+      "Bifurqué depuis \"$1\" · Tour $2"
+    ],
+    [
+      "^分叉自「(.+)」$",
+      "Bifurqué depuis \"$1\""
+    ],
+    [
+      "^分叉自主会话第\\s*(\\d+)\\s*轮$",
+      "Bifurqué depuis le chat principal · Tour $1"
+    ],
+    [
+      "^为「(.+)」设置备注$",
+      "Définir un alias pour \"$1\""
     ]
   ]
 }

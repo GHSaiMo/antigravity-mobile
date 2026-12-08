@@ -3141,5 +3141,11 @@
   "点击停止时二次确认": "Confirmer avant d'arrêter",
   "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。": "Une fois activé, tout bouton Arrêter (chat, Workflow, tâche en arrière-plan ou sous-agent) demande confirmation pour éviter les interruptions accidentelles.",
   "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Vérifiez ou ressaisissez votre clé personnelle dans les réglages d'Antigravity sur ordinateur",
-  "提醒内容": "Types d'alerte"
+  "提醒内容": "Types d'alerte",
+  "首页界面": "Vue d'accueil",
+  "标题与配额": "Titre et quota",
+  "列表分组": "Regrouper la liste",
+  "状态筛选": "Filtre d'état",
+  "分支标签": "Badge de branche",
+  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la taille de police et la langue, et personnalisez séparément Vue d'accueil, Vue de chat et Saisie et interaction."
 }

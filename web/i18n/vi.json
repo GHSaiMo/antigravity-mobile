@@ -3137,7 +3137,7 @@
     "复制升级命令": "Sao chép lệnh nâng cấp",
     "已复制升级命令": "Đã sao chép lệnh nâng cấp",
     "外观与界面": "Giao diện & Hiển thị",
-    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ, ngôn ngữ và tùy biến riêng Danh sách trang chủ, Giao diện hội thoại và Nhập liệu & Tương tác.",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ, ngôn ngữ và tùy biến riêng Danh sách trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác.",
     "输入与交互": "Nhập liệu & Tương tác",
     "列表展示": "Hiển thị danh sách",
     "以可折叠工作区文件夹组织会话列表": "Sắp xếp hội thoại theo các thư mục không gian làm việc có thể thu gọn",
@@ -3146,7 +3146,15 @@
     "模型余量": "Hạn mức mô hình",
     "输入栏": "Thanh nhập liệu",
     "发送与停止": "Gửi & Dừng",
-    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Kiểm tra hoặc nhập lại khóa cá nhân trong cài đặt Antigravity trên máy tính"
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Kiểm tra hoặc nhập lại khóa cá nhân trong cài đặt Antigravity trên máy tính",
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。": "Lịch sử cuộc trò chuyện đã chạm giới hạn cửa sổ ngữ cảnh của mô hình và không thể nhận thêm ngữ cảnh mới. Hãy nén ngay hoặc mở cuộc trò chuyện mới.",
+    "首页界面": "Giao diện trang chủ",
+    "标题与配额": "Tiêu đề & Hạn mức",
+    "列表分组": "Nhóm danh sách",
+    "状态筛选": "Lọc trạng thái",
+    "分支标签": "Nhãn nhánh",
+    "在首页会话卡片上显示当前所属分支（如 main）": "Hiển thị nhãn nhánh Git hiện tại (vd: main) trên thẻ cuộc trò chuyện ở trang chủ",
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ, ngôn ngữ và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác."
   },
   "rules": [
     [
@@ -3992,6 +4000,22 @@
     [
       "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
       "Tải tệp gốc ($1 MB)"
+    ],
+    [
+      "^分叉自「(.+)」第\\s*(\\d+)\\s*轮$",
+      "Rẽ nhánh từ \"$1\" · Lượt $2"
+    ],
+    [
+      "^分叉自「(.+)」$",
+      "Rẽ nhánh từ \"$1\""
+    ],
+    [
+      "^分叉自主会话第\\s*(\\d+)\\s*轮$",
+      "Rẽ nhánh từ phiên chính · Lượt $1"
+    ],
+    [
+      "^为「(.+)」设置备注$",
+      "Đặt bí danh cho \"$1\""
     ]
   ]
 }

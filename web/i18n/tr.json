@@ -3137,7 +3137,7 @@
     "复制升级命令": "Yükseltme Komutunu Kopyala",
     "已复制升级命令": "Yükseltme komutu kopyalandı",
     "外观与界面": "Görünüm ve Arayüz",
-    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Görünüm, yazı tipi ölçeği ve dili ayarlayın; Ana Sayfa Listesi, Sohbet Arayüzü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin.",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Görünüm, yazı tipi ölçeği ve dili ayarlayın; Ana Liste, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin.",
     "输入与交互": "Giriş ve Etkileşim",
     "列表展示": "Liste Görünümü",
     "以可折叠工作区文件夹组织会话列表": "Sohbetleri daraltılabilir çalışma alanı klasörlerinde düzenler",
@@ -3146,7 +3146,15 @@
     "模型余量": "Model Kotası",
     "输入栏": "Giriş Çubuğu",
     "发送与停止": "Gönder ve Durdur",
-    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Kişisel anahtarınızı Antigravity masaüstü ayarlarından kontrol edin veya yeniden girin"
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Kişisel anahtarınızı Antigravity masaüstü ayarlarından kontrol edin veya yeniden girin",
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。": "Sohbet geçmişi modelin bağlam penceresi sınırına ulaştı ve yeni bağlam alamıyor. Şimdi sıkıştırın veya yeni bir sohbet başlatın.",
+    "首页界面": "Ana Ekran",
+    "标题与配额": "Başlık ve Kota",
+    "列表分组": "Liste Gruplama",
+    "状态筛选": "Durum Filtresi",
+    "分支标签": "Dal Etiketi",
+    "在首页会话卡片上显示当前所属分支（如 main）": "Ana sayfadaki sohbet kartlarında mevcut Git dalını (örn. main) gösterir",
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm, yazı tipi ölçeği ve dili ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin."
   },
   "rules": [
     [
@@ -3992,6 +4000,22 @@
     [
       "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
       "Orijinal dosyayı indir ($1 MB)"
+    ],
+    [
+      "^分叉自「(.+)」第\\s*(\\d+)\\s*轮$",
+      "\"$1\" sohbetinden çatallandı · Tur $2"
+    ],
+    [
+      "^分叉自「(.+)」$",
+      "\"$1\" sohbetinden çatallandı"
+    ],
+    [
+      "^分叉自主会话第\\s*(\\d+)\\s*轮$",
+      "Ana oturumdan çatallandı · Tur $1"
+    ],
+    [
+      "^为「(.+)」设置备注$",
+      "\"$1\" için takma ad belirle"
     ]
   ]
 }

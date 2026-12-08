@@ -29,7 +29,7 @@ internal enum class SettingsSubpage {
             MAIN -> "设置".loc
             PAIRED_HOSTS -> "已配对主机".loc
             NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
-            HOME_LIST -> "首页列表".loc
+            HOME_LIST -> "首页界面".loc
             CHAT_INTERFACE -> "对话界面".loc
             INPUT_INTERACTION -> "输入与交互".loc
             FILES_AND_STORAGE -> "文件与存储".loc

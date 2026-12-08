@@ -3141,5 +3141,11 @@
   "点击停止时二次确认": "Konfirmasi Sebelum Menghentikan",
   "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。": "Saat aktif, mengetuk tombol hentikan mana pun (obrolan, workflow, tugas latar belakang, atau subagent) akan meminta konfirmasi dulu untuk mencegah penghentian tak disengaja.",
   "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Periksa atau masukkan ulang kunci pribadi Anda di pengaturan Antigravity desktop",
-  "提醒内容": "Jenis Peringatan"
+  "提醒内容": "Jenis Peringatan",
+  "首页界面": "Tampilan Beranda",
+  "标题与配额": "Judul & Kuota",
+  "列表分组": "Kelompokkan Daftar",
+  "状态筛选": "Filter Status",
+  "分支标签": "Lencana Branch",
+  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah."
 }

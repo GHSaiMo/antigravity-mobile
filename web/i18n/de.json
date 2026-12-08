@@ -3137,7 +3137,7 @@
     "复制升级命令": "Update-Befehl kopieren",
     "已复制升级命令": "Update-Befehl kopiert",
     "外观与界面": "Darstellung & Oberfläche",
-    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Passe Darstellung, Schriftgröße und Sprache an und konfiguriere Startliste, Chat-Oberfläche sowie Eingabe & Interaktion separat.",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Passe Darstellung, Schriftgröße und Sprache an und konfiguriere Startseiten-Liste, Chat-Ansicht sowie Eingabe & Interaktion separat.",
     "输入与交互": "Eingabe & Interaktion",
     "列表展示": "Listenanzeige",
     "以可折叠工作区文件夹组织会话列表": "Ordnet Unterhaltungen in einklappbare Workspace-Ordner",
@@ -3146,7 +3146,15 @@
     "模型余量": "Modellkontingent",
     "输入栏": "Eingabeleiste",
     "发送与停止": "Senden & Stoppen",
-    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Überprüfe oder gib deinen persönlichen Schlüssel in den Antigravity-Desktop-Einstellungen erneut ein"
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Überprüfe oder gib deinen persönlichen Schlüssel in den Antigravity-Desktop-Einstellungen erneut ein",
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。": "Der Gesprächsverlauf hat das Kontextlimit des Modells erreicht und kann keinen neuen Kontext mehr aufnehmen. Jetzt komprimieren oder einen neuen Chat starten.",
+    "首页界面": "Start-Ansicht",
+    "标题与配额": "Titel & Kontingent",
+    "列表分组": "Liste gruppieren",
+    "状态筛选": "Statusfilter",
+    "分支标签": "Branch-Badge",
+    "在首页会话卡片上显示当前所属分支（如 main）": "Aktuelles Git-Branch-Badge (z. B. main) auf Chat-Karten anzeigen",
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Passe Darstellung, Schriftgröße und Sprache an und konfiguriere Start-Ansicht, Chat-Ansicht sowie Eingabe & Interaktion separat."
   },
   "rules": [
     [
@@ -3992,6 +4000,22 @@
     [
       "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
       "Originaldatei herunterladen ($1 MB)"
+    ],
+    [
+      "^分叉自「(.+)」第\\s*(\\d+)\\s*轮$",
+      "Abgezweigt von \"$1\" · Runde $2"
+    ],
+    [
+      "^分叉自「(.+)」$",
+      "Abgezweigt von \"$1\""
+    ],
+    [
+      "^分叉自主会话第\\s*(\\d+)\\s*轮$",
+      "Abgezweigt vom Haupt-Chat · Runde $1"
+    ],
+    [
+      "^为「(.+)」设置备注$",
+      "Alias für \"$1\" festlegen"
     ]
   ]
 }

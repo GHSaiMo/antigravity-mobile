@@ -2730,15 +2730,26 @@ test("Quota status bar sits above sticky workbench/filter chrome and supports lo
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
   const cockpitSrc = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
   const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
 
   const quotaIdx = indexHtml.indexOf('id="quota-status-bar"');
   const stickyIdx = indexHtml.indexOf('id="conversations-sticky-header"');
   assert.ok(quotaIdx > 0 && stickyIdx > quotaIdx, "quota-status-bar must precede conversations-sticky-header in web/index.html");
 
+  const homeSubIdx = indexHtml.indexOf('id="settings-sub-home-list"');
+  const titleQuotaIdx = indexHtml.indexOf('data-i18n="标题与配额"', homeSubIdx);
+  const listDisplayIdx = indexHtml.indexOf('data-i18n="列表展示"', homeSubIdx);
+  assert.ok(homeSubIdx > 0 && titleQuotaIdx > homeSubIdx && listDisplayIdx > titleQuotaIdx, "标题与配额 must precede 列表展示 inside settings-sub-home-list");
+  assert.match(indexHtml, /data-i18n="首页界面"/);
+
   assert.match(initSrc, /window\.WorkbenchPrefs\.setFilterOverflow\s*=/);
+  assert.match(initSrc, /window\.WorkbenchPrefs\.setBranchBadge\s*=/);
+  assert.match(navSrc, /window\.WorkbenchPrefs\?\.branchBadge\?\.\(\)/);
   assert.match(cockpitSrc, /function openQuotaQuickFilterMenu\(/);
   assert.match(cockpitSrc, /statusBar\.addEventListener\("contextmenu"/);
   assert.match(cockpitSrc, /statusBar\.addEventListener\("touchstart"/);
   assert.match(cockpitSrc, /window\.WorkbenchPrefs\?\.setFilterOverflow\?\./);
+  assert.match(cockpitSrc, /window\.WorkbenchPrefs\?\.setBranchBadge\?\./);
   assert.match(cockpitSrc, /window\.setGroupByWorkspace\?\./);
+  assert.match(cockpitSrc, /tr\("列表分组"\)[\s\S]*tr\("状态筛选"\)[\s\S]*tr\("分支标签"\)/);
 });

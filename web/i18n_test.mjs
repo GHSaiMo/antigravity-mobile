@@ -600,3 +600,80 @@ test("i18n partitions CJK vs non-CJK rules, caches translations in a 2048-entry 
   assert.match(i18nSrc, /translateTextNode\(node,\s*isSourceLang,\s*true\)/);
   assert.match(i18nSrc, /translateElementAttrs\(node,\s*isSourceLang,\s*true\)/);
 });
+
+test("fork/alias dynamic rules, context-overflow notice, and .monospaced explicit data-i18n-placeholder work across locales", async () => {
+  const env = loadI18nInBrowserSandbox({ navigatorLanguages: ["en-US"] });
+  const { I18n } = env;
+  await I18n.ready();
+
+  // 1. Newly added dynamic rules & context-overflow key across representative locales
+  assert.equal(I18n.t("分叉自「API Redesign」第 4 轮"), 'Forked from "API Redesign" · Turn 4');
+  assert.equal(I18n.t("分叉自「API Redesign」"), 'Forked from "API Redesign"');
+  assert.equal(I18n.t("分叉自主会话第 2 轮"), "Forked from main session · Turn 2");
+  assert.equal(I18n.t("为「antigravity-mobile」设置备注"), 'Set Alias for "antigravity-mobile"');
+  assert.notEqual(
+    I18n.t("当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。"),
+    "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。"
+  );
+
+  for (const [lang, forkExp, aliasExp] of [
+    ["zh-Hant", "分岔自「API Redesign」第 4 輪", "為「antigravity-mobile」設定備註"],
+    ["ja", "「API Redesign」ターン 4 からフォーク", "「antigravity-mobile」に別名を設定"],
+    ["de", 'Abgezweigt von "API Redesign" · Runde 4', 'Alias für "antigravity-mobile" festlegen'],
+    ["fr", 'Bifurqué depuis "API Redesign" · Tour 4', 'Définir un alias pour "antigravity-mobile"'],
+    ["ru", "Ответвлено от «API Redesign» · Ход 4", "Задать заметку для «antigravity-mobile»"],
+    ["th", 'แยกจาก "API Redesign" · รอบที่ 4', 'ตั้งชื่อเรียกให้ "antigravity-mobile"'],
+    ["vi", 'Rẽ nhánh từ "API Redesign" · Lượt 4', 'Đặt bí danh cho "antigravity-mobile"'],
+  ]) {
+    await I18n.setLanguage(lang);
+    assert.equal(I18n.t("分叉自「API Redesign」第 4 轮"), forkExp, `${lang} fork rule mismatch`);
+    assert.equal(I18n.t("为「antigravity-mobile」设置备注"), aliasExp, `${lang} alias rule mismatch`);
+    assert.notEqual(
+      I18n.t("当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。"),
+      "当前会话历史累计已达模型物理窗口上限，无法继续接收新的上下文。建议立即压缩或新开对话。",
+      `${lang} context-overflow message must be translated`
+    );
+  }
+
+  // 2. Explicit data-i18n-placeholder on .monospaced <input> must translate (not blocked by .monospaced in SKIP_SELECTOR),
+  //    while data-i18n-skip still blocks translation.
+  await I18n.setLanguage("fr");
+  const makeInput = (attrs, isMonospaced = true) => {
+    const map = new Map(Object.entries(attrs));
+    return {
+      nodeType: 1,
+      tagName: "INPUT",
+      placeholder: map.get("placeholder") || "",
+      parentElement: null,
+      matches: (sel) => isMonospaced && sel.includes(".monospaced"),
+      hasAttribute: (k) => map.has(k),
+      getAttribute: (k) => (map.has(k) ? map.get(k) : null),
+      setAttribute: (k, v) => {
+        map.set(k, String(v));
+        if (k === "placeholder") attrs.placeholder = String(v);
+      },
+    };
+  };
+  const iconInput = makeInput({
+    "data-i18n-placeholder": "可选，留空默认使用内置 4 色状态图标",
+    placeholder: "可选，留空默认使用内置 4 色状态图标",
+  });
+  const skippedInput = makeInput({
+    "data-i18n-placeholder": "可选，留空默认使用内置 4 色状态图标",
+    "data-i18n-skip": "1",
+    placeholder: "可选，留空默认使用内置 4 色状态图标",
+  });
+  const fakeRoot = {
+    nodeType: 1,
+    tagName: "DIV",
+    parentElement: null,
+    matches: () => false,
+    hasAttribute: () => false,
+    getAttribute: () => null,
+    querySelectorAll: () => [iconInput, skippedInput],
+  };
+  I18n.translateDOM(fakeRoot, true);
+  assert.notEqual(iconInput.placeholder, "可选，留空默认使用内置 4 色状态图标", ".monospaced input with explicit data-i18n-placeholder must translate");
+  assert.equal(/[\u4e00-\u9fff]/.test(iconInput.placeholder), false, "translated fr placeholder must not leak CJK");
+  assert.equal(skippedInput.placeholder, "可选，留空默认使用内置 4 色状态图标", "data-i18n-skip must still block explicit data-i18n-placeholder");
+});

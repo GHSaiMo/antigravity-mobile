@@ -446,7 +446,7 @@ public struct SettingsSheet: View {
                 // MARK: - 5. 外观与界面
                 Section(
                     header: Text("外观与界面"),
-                    footer: Text("调整外观模式与字号缩放，并按首页列表、对话界面与输入交互分别自定义体验。")
+                    footer: Text("调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -474,7 +474,7 @@ public struct SettingsSheet: View {
                         HomeListSettingsView()
                     } label: {
                         HStack(spacing: 8) {
-                            Text("首页列表")
+                            Text("首页界面")
                                 .lineLimit(1)
                                 .layoutPriority(1)
                             Spacer(minLength: 8)
@@ -2561,7 +2561,7 @@ private struct FilesAndStorageSettingsView: View {
     }
 }
 
-// MARK: - 首页列表二级页
+// MARK: - 首页界面二级页
 
 private struct HomeListSettingsView: View {
     @State private var settings = AppSettings.shared
@@ -2570,9 +2570,24 @@ private struct HomeListSettingsView: View {
     var body: some View {
         let isMultiHost = gatewayStore.profiles.count > 1 && !settings.isDemoMode
         Form {
+            Section("标题与配额") {
+                if isMultiHost {
+                    settingsDisplayToggle(
+                        title: "首页大标题显示当前主机名",
+                        subtitle: "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。",
+                        isOn: $settings.showActiveHostAsHomeTitle
+                    )
+                }
+                settingsDisplayToggle(
+                    title: "配额条匀速刻度针",
+                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
+                    isOn: $settings.weeklyPaceCursorEnabled
+                )
+            }
+
             Section("列表展示") {
                 VStack(alignment: .leading, spacing: 4) {
-                    Picker(String(localized: "分组依据"), selection: $settings.conversationGroupBy) {
+                    Picker(String(localized: "列表分组"), selection: $settings.conversationGroupBy) {
                         ForEach(AppSettings.ConversationGroupBy.allCases) { mode in
                             Label(mode.displayName, systemImage: mode.iconName)
                                 .tag(mode)
@@ -2586,33 +2601,18 @@ private struct HomeListSettingsView: View {
                 .padding(.vertical, 2)
 
                 settingsDisplayToggle(
-                    title: "状态快捷筛选条",
+                    title: "状态筛选",
                     subtitle: "在首页顶部显示全部、运行中、待处理、异常与已完成快捷筛选胶囊",
                     isOn: $settings.showHomeStatusFilterBar
                 )
                 settingsDisplayToggle(
-                    title: "卡片 Git 分支标签",
+                    title: "分支标签",
                     subtitle: "在首页会话卡片上显示当前所属分支（如 main）",
                     isOn: $settings.showConversationBranchBadge
                 )
             }
-
-            Section("顶部与配额") {
-                settingsDisplayToggle(
-                    title: "配额条匀速刻度针",
-                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
-                    isOn: $settings.weeklyPaceCursorEnabled
-                )
-                if isMultiHost {
-                    settingsDisplayToggle(
-                        title: "首页大标题显示当前主机名",
-                        subtitle: "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。",
-                        isOn: $settings.showActiveHostAsHomeTitle
-                    )
-                }
-            }
         }
-        .navigationTitle("首页列表")
+        .navigationTitle("首页界面")
         .navigationBarTitleDisplayMode(.inline)
     }
 }
@@ -3832,7 +3832,7 @@ extension SettingsSheet {
     fileprivate var settingsSearchResultsSection: some View {
         let q = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let entries: [(id: String, title: String, keywords: String)] = [
-            ("homeList", String(localized: "首页列表"), "home list group workspace folder status filter git branch pace cursor quota host title 首页 列表 分组 工作区 状态 筛选 分支 配额条 匀速 刻度 主机名"),
+            ("homeList", String(localized: "首页界面"), "home interface home list title quota group workspace folder status filter git branch pace cursor host 首页 界面 列表 标题 配额 分组 工作区 状态 筛选 分支 标签 配额条 匀速 刻度 主机名"),
             ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
             ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认"),
             ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo sandbox 权限 审批 沙箱 全自动"),

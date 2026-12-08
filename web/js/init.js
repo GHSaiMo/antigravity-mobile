@@ -1199,11 +1199,14 @@ function initApp() {
     filterOverflow() {
       try { return localStorage.getItem("mgy_wb_filter_overflow") === "1"; } catch (_) { return false; }
     },
+    branchBadge() {
+      try { return localStorage.getItem("mgy_wb_branch_badge") === "1"; } catch (_) { return false; }
+    },
     isFloatingComposerEnabled() {
       try { return localStorage.getItem("mgy_wb_floating_composer") === "1"; } catch (_) { return false; }
     },
     isEnabled() {
-      return this.folderCollapse() || this.filterOverflow() || this.isFloatingComposerEnabled();
+      return this.folderCollapse() || this.filterOverflow() || this.branchBadge() || this.isFloatingComposerEnabled();
     },
     applyDOM() {
       document.documentElement.classList.toggle("mgy-floating-composer", this.isFloatingComposerEnabled());
@@ -1270,6 +1273,7 @@ function initApp() {
 
   const wbFolderCollapseCheckbox = document.getElementById("settings-wb-folder-collapse");
   const wbFilterOverflowCheckbox = document.getElementById("settings-wb-filter-overflow");
+  const wbBranchBadgeCheckbox = document.getElementById("settings-wb-branch-badge");
   const wbFloatingComposerCheckbox = document.getElementById("settings-wb-floating-composer");
 
   const homeListSummaryEl = document.getElementById("settings-home-list-summary");
@@ -1279,9 +1283,11 @@ function initApp() {
   const syncWorkbenchUI = () => {
     const fc = window.WorkbenchPrefs.folderCollapse();
     const fo = window.WorkbenchPrefs.filterOverflow();
+    const bb = window.WorkbenchPrefs.branchBadge();
     const fl = window.WorkbenchPrefs.isFloatingComposerEnabled();
     if (wbFolderCollapseCheckbox) wbFolderCollapseCheckbox.checked = fc;
     if (wbFilterOverflowCheckbox) wbFilterOverflowCheckbox.checked = fo;
+    if (wbBranchBadgeCheckbox) wbBranchBadgeCheckbox.checked = bb;
     if (wbFloatingComposerCheckbox) wbFloatingComposerCheckbox.checked = fl;
     window.WorkbenchPrefs.applyDOM();
   };
@@ -1332,6 +1338,7 @@ function initApp() {
       const isHomeDefault = groupByWs
         && !window.WorkbenchPrefs.folderCollapse()
         && !window.WorkbenchPrefs.filterOverflow()
+        && !window.WorkbenchPrefs.branchBadge()
         && showPace;
       homeListSummaryEl.textContent = isHomeDefault ? tr("默认") : tr("自定义");
     }
@@ -1499,6 +1506,12 @@ function initApp() {
     applyWorkbenchLiveEffects();
   };
 
+  window.WorkbenchPrefs.setBranchBadge = (enabled) => {
+    try { localStorage.setItem("mgy_wb_branch_badge", enabled ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
+    applyWorkbenchLiveEffects();
+  };
+
   wbFolderCollapseCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_wb_folder_collapse", e.target.checked ? "1" : "0"); } catch (_) {}
     syncCompactUI();
@@ -1506,6 +1519,9 @@ function initApp() {
   });
   wbFilterOverflowCheckbox?.addEventListener("change", (e) => {
     window.WorkbenchPrefs.setFilterOverflow(Boolean(e.target.checked));
+  });
+  wbBranchBadgeCheckbox?.addEventListener("change", (e) => {
+    window.WorkbenchPrefs.setBranchBadge(Boolean(e.target.checked));
   });
   wbFloatingComposerCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_wb_floating_composer", e.target.checked ? "1" : "0"); } catch (_) {}
