@@ -1436,14 +1436,14 @@ func (p *Proxy) HandleQueueModeDispatch(w http.ResponseWriter, r *http.Request) 
 	ClearPendingMessagesCache(cid)
 	p.notifyStreamTouch(cid)
 
-	go func() {
+	safeGo("queue.dispatchManual", func() {
 		defer func() {
 			queueCoordMu.Lock()
 			delete(dispatchingCascades, cid)
 			queueCoordMu.Unlock()
 		}()
 		p.dispatchEntriesToUpstream(cid, popped, payloadMap, targetModel, scope)
-	}()
+	})
 
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	_ = json.NewEncoder(w).Encode(map[string]any{
@@ -1509,7 +1509,10 @@ func (p *Proxy) TryDispatchManagedQueueAsync(cascadeID string, knownDetails *Tra
 	dispatchingCascades[cid] = true
 	queueCoordMu.Unlock()
 
-	go p.runManagedQueueDispatch(cid, knownDetails == nil)
+	verifyStatus := knownDetails == nil
+	safeGo("queue.dispatchAuto", func() {
+		p.runManagedQueueDispatch(cid, verifyStatus)
+	})
 }
 
 func (p *Proxy) runManagedQueueDispatch(cascadeID string, verifyStatus bool) {
@@ -1797,7 +1800,7 @@ func (p *Proxy) ensureManagedQueueWatcherStarted() {
 	}
 	p.queueWatcherOnce.Do(func() {
 		stopCh := p.queueStopCh
-		go func() {
+		safeGo("queue.managedWatcher", func() {
 			ticker := time.NewTicker(2 * time.Second)
 			defer ticker.Stop()
 			for {
@@ -1828,6 +1831,6 @@ func (p *Proxy) ensureManagedQueueWatcherStarted() {
 					p.TryDispatchManagedQueueAsync(cid, nil)
 				}
 			}
-		}()
+		})
 	})
 }

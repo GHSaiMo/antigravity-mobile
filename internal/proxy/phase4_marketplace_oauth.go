@@ -507,11 +507,11 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 			wg        sync.WaitGroup
 		)
 		wg.Add(2)
-		go func() {
+		safeGo("marketplace.fetchInstalledPlugins", func() {
 			defer wg.Done()
 			installed = p.fetchInstalledPluginIDSet(ctx)
-		}()
-		go func() {
+		})
+		safeGo("marketplace.searchCatalog", func() {
 			defer wg.Done()
 			if r.URL.Path == "/gateway/marketplace/featured" || (query == "" && groupID == "" && pageToken == "") {
 				body, status, rpcErr = p.callUpstreamRPC(ctx, "GetMarketplaceFeatured", map[string]interface{}{})
@@ -533,7 +533,7 @@ func (p *Proxy) HandleMarketplace(w http.ResponseWriter, r *http.Request) {
 				payload["pageToken"] = pageToken
 			}
 			body, status, rpcErr = p.callUpstreamRPC(ctx, "SearchMarketplace", payload)
-		}()
+		})
 		wg.Wait()
 
 		if rpcErr != nil {

@@ -17,11 +17,13 @@ import (
 )
 
 const (
-	titleTranslateBatchSize     = 12
-	titleTranslateFailBackoff   = 10 * time.Minute
-	titleTranslateSingleTimeout = 15 * time.Second
-	titleTranslateBatchTimeout  = 25 * time.Second
-	maxTranslatedTitleRunes     = 120
+	titleTranslateBatchSize         = 12
+	titleTranslateFailBackoff       = 10 * time.Minute
+	titleTranslateSingleTimeout     = 15 * time.Second
+	titleTranslateBatchTimeout      = 25 * time.Second
+	maxTranslatedTitleRunes         = 120
+	maxTitleTranslatorTrackedIDs    = 4096
+	maxTitleTranslatorFailBackoffs  = 2048
 )
 
 var titleTranslateDebounce = 2 * time.Second
@@ -67,6 +69,59 @@ func (ts *titleTranslatorState) ensureInitLocked() {
 	}
 }
 
+func pruneTitleBoolMapLocked(m map[string]bool, limit int) {
+	if len(m) < limit {
+		return
+	}
+	for id := range m {
+		if IsDeletedCascade(id) {
+			delete(m, id)
+			if len(m) <= limit*3/4 {
+				return
+			}
+		}
+	}
+	for id := range m {
+		delete(m, id)
+		if len(m) <= limit/2 {
+			return
+		}
+	}
+}
+
+func (ts *titleTranslatorState) markHandledLocked(cascadeID string) {
+	if cascadeID == "" {
+		return
+	}
+	if _, exists := ts.handled[cascadeID]; !exists && len(ts.handled) >= maxTitleTranslatorTrackedIDs {
+		pruneTitleBoolMapLocked(ts.handled, maxTitleTranslatorTrackedIDs)
+	}
+	ts.handled[cascadeID] = true
+}
+
+func (ts *titleTranslatorState) setFailBackoffLocked(cascadeID string, retryAt time.Time) {
+	if cascadeID == "" {
+		return
+	}
+	if _, exists := ts.failBackoff[cascadeID]; !exists && len(ts.failBackoff) >= maxTitleTranslatorFailBackoffs {
+		now := time.Now()
+		for id, exp := range ts.failBackoff {
+			if !now.Before(exp) {
+				delete(ts.failBackoff, id)
+			}
+		}
+		for len(ts.failBackoff) >= maxTitleTranslatorFailBackoffs {
+			for id := range ts.failBackoff {
+				delete(ts.failBackoff, id)
+				if len(ts.failBackoff) <= maxTitleTranslatorFailBackoffs/2 {
+					break
+				}
+			}
+		}
+	}
+	ts.failBackoff[cascadeID] = retryAt
+}
+
 // onTitleTranslateEnabled snapshots currently known cascade IDs so previously existing
 // conversations are never touched, and only future conversations get auto-translated.
 func (p *Proxy) onTitleTranslateEnabled() {
@@ -89,8 +144,18 @@ func (p *Proxy) onTitleTranslateEnabled() {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.ensureInitLocked()
-	ts.baselineIDs = make(map[string]bool, len(existingIDs))
+	capHint := len(existingIDs)
+	if capHint > maxTitleTranslatorTrackedIDs {
+		capHint = maxTitleTranslatorTrackedIDs
+	}
+	ts.baselineIDs = make(map[string]bool, capHint)
 	for _, id := range existingIDs {
+		if len(ts.baselineIDs) >= maxTitleTranslatorTrackedIDs {
+			break
+		}
+		if IsDeletedCascade(id) {
+			continue
+		}
 		ts.baselineIDs[id] = true
 	}
 	ts.pendingAuto = make(map[string]titleCandidate)
@@ -135,7 +200,7 @@ func (p *Proxy) MarkConversationTitleUserEdited(cascadeID, _ string) {
 	ts.mu.Lock()
 	defer ts.mu.Unlock()
 	ts.ensureInitLocked()
-	ts.handled[cascadeID] = true
+	ts.markHandledLocked(cascadeID)
 	delete(ts.pendingAuto, cascadeID)
 }
 
@@ -789,7 +854,10 @@ func (p *Proxy) drainAutoTitleQueue(targetLang, targetLangName string) {
 			if prefs.TitleTranslateEnabled {
 				l, n := normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
 				if !isEnglishLangTag(l) {
-					go p.drainAutoTitleQueue(l, n)
+					langNext, nameNext := l, n
+					safeGo("titleTranslator.drainQueue", func() {
+						p.drainAutoTitleQueue(langNext, nameNext)
+					})
 				}
 			}
 		}
@@ -1141,7 +1209,7 @@ func (p *Proxy) markTitleBackoff(cascadeID string) {
 	ts := &p.titleTranslator
 	ts.mu.Lock()
 	ts.ensureInitLocked()
-	ts.failBackoff[cascadeID] = time.Now().Add(titleTranslateFailBackoff)
+	ts.setFailBackoffLocked(cascadeID, time.Now().Add(titleTranslateFailBackoff))
 	ts.mu.Unlock()
 }
 
@@ -1164,7 +1232,7 @@ func (p *Proxy) applyTranslatedTitle(ctx context.Context, cand titleCandidate, t
 
 	ts.mu.Lock()
 	ts.ensureInitLocked()
-	ts.handled[cand.CascadeID] = true
+	ts.markHandledLocked(cand.CascadeID)
 	delete(ts.failBackoff, cand.CascadeID)
 	ts.mu.Unlock()
 	return didUpdateTitle, nil

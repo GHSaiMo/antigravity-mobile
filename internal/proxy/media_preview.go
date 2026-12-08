@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"image"
+	"image/color"
 	_ "image/gif"
 	"image/jpeg"
 	_ "image/png"
@@ -299,8 +300,339 @@ func buildImagePreviewFromFile(ext string, fileSize int64, f *os.File, spec imag
 	return mediaPreviewEntry{data: out}
 }
 
-// downscaleImageArea resizes src to dw×dh using a separable 2-pass area-averaging box filter
-// and composites alpha onto an opaque white background for crisp text & transparent PNG safety.
+type areaSpan struct {
+	start, end int
+	wFirst     float32
+	wLast      float32
+	invTotal   float32
+}
+
+// flattenSameSize copies src into an opaque RGBA image of identical dimensions,
+// compositing alpha onto white with concrete pixel-buffer fast paths to avoid
+// per-pixel image.Image interface dispatch.
+func flattenSameSize(src image.Image, b image.Rectangle, sw, sh int) *image.RGBA {
+	dst := image.NewRGBA(image.Rect(0, 0, sw, sh))
+	dstPix := dst.Pix
+	dstStride := dst.Stride
+
+	switch img := src.(type) {
+	case *image.YCbCr:
+		ratio := img.SubsampleRatio
+		evenMinX := b.Min.X%2 == 0
+		for y := 0; y < sh; y++ {
+			sy := b.Min.Y + y
+			rowOff := y * dstStride
+			yRow := img.Y[img.YOffset(b.Min.X, sy):]
+			switch {
+			case ratio == image.YCbCrSubsampleRatio444 || ratio == image.YCbCrSubsampleRatio440:
+				cBase := img.COffset(b.Min.X, sy)
+				cbRow := img.Cb[cBase:]
+				crRow := img.Cr[cBase:]
+				for x := 0; x < sw; x++ {
+					r, g, bl := color.YCbCrToRGB(yRow[x], cbRow[x], crRow[x])
+					i := rowOff + x*4
+					dstPix[i+0] = r
+					dstPix[i+1] = g
+					dstPix[i+2] = bl
+					dstPix[i+3] = 255
+				}
+			case evenMinX && (ratio == image.YCbCrSubsampleRatio420 || ratio == image.YCbCrSubsampleRatio422):
+				cBase := img.COffset(b.Min.X, sy)
+				cbRow := img.Cb[cBase:]
+				crRow := img.Cr[cBase:]
+				for x := 0; x < sw; x++ {
+					cx := x >> 1
+					r, g, bl := color.YCbCrToRGB(yRow[x], cbRow[cx], crRow[cx])
+					i := rowOff + x*4
+					dstPix[i+0] = r
+					dstPix[i+1] = g
+					dstPix[i+2] = bl
+					dstPix[i+3] = 255
+				}
+			default:
+				for x := 0; x < sw; x++ {
+					ci := img.COffset(b.Min.X+x, sy)
+					r, g, bl := color.YCbCrToRGB(yRow[x], img.Cb[ci], img.Cr[ci])
+					i := rowOff + x*4
+					dstPix[i+0] = r
+					dstPix[i+1] = g
+					dstPix[i+2] = bl
+					dstPix[i+3] = 255
+				}
+			}
+		}
+		return dst
+
+	case *image.RGBA:
+		for y := 0; y < sh; y++ {
+			srcRow := img.Pix[img.PixOffset(b.Min.X, b.Min.Y+y):]
+			dstRow := dstPix[y*dstStride:]
+			for x := 0; x < sw; x++ {
+				i := x * 4
+				r, g, bl, a := srcRow[i+0], srcRow[i+1], srcRow[i+2], srcRow[i+3]
+				if a == 255 {
+					dstRow[i+0] = r
+					dstRow[i+1] = g
+					dstRow[i+2] = bl
+					dstRow[i+3] = 255
+				} else {
+					invA := uint32(255 - a)
+					dstRow[i+0] = uint8(min(uint32(r)+invA, 255))
+					dstRow[i+1] = uint8(min(uint32(g)+invA, 255))
+					dstRow[i+2] = uint8(min(uint32(bl)+invA, 255))
+					dstRow[i+3] = 255
+				}
+			}
+		}
+		return dst
+
+	case *image.NRGBA:
+		for y := 0; y < sh; y++ {
+			srcRow := img.Pix[img.PixOffset(b.Min.X, b.Min.Y+y):]
+			dstRow := dstPix[y*dstStride:]
+			for x := 0; x < sw; x++ {
+				i := x * 4
+				a := srcRow[i+3]
+				if a == 255 {
+					dstRow[i+0] = srcRow[i+0]
+					dstRow[i+1] = srcRow[i+1]
+					dstRow[i+2] = srcRow[i+2]
+					dstRow[i+3] = 255
+				} else if a == 0 {
+					dstRow[i+0] = 255
+					dstRow[i+1] = 255
+					dstRow[i+2] = 255
+					dstRow[i+3] = 255
+				} else {
+					au := uint32(a)
+					inv := (255 - au) * 255
+					dstRow[i+0] = uint8((uint32(srcRow[i+0])*au + inv + 127) / 255)
+					dstRow[i+1] = uint8((uint32(srcRow[i+1])*au + inv + 127) / 255)
+					dstRow[i+2] = uint8((uint32(srcRow[i+2])*au + inv + 127) / 255)
+					dstRow[i+3] = 255
+				}
+			}
+		}
+		return dst
+
+	default:
+		for y := 0; y < sh; y++ {
+			rowOff := y * dstStride
+			sy := b.Min.Y + y
+			for x := 0; x < sw; x++ {
+				r, g, bl, a := src.At(b.Min.X+x, sy).RGBA()
+				invA := uint32(0xffff) - a
+				i := rowOff + x*4
+				dstPix[i+0] = uint8(min(r+invA, uint32(0xffff)) >> 8)
+				dstPix[i+1] = uint8(min(g+invA, uint32(0xffff)) >> 8)
+				dstPix[i+2] = uint8(min(bl+invA, uint32(0xffff)) >> 8)
+				dstPix[i+3] = 255
+			}
+		}
+		return dst
+	}
+}
+
+// horizBoxFilterRow horizontally box-filters a single source row sy into dstRow (len == dw*3, 0..255 scale)
+// using concrete *image.YCbCr / *image.RGBA / *image.NRGBA fast paths.
+func horizBoxFilterRow(src image.Image, b image.Rectangle, sy int, xSpans []areaSpan, dstRow []float32) {
+	switch img := src.(type) {
+	case *image.YCbCr:
+		ratio := img.SubsampleRatio
+		yRow := img.Y[img.YOffset(b.Min.X, sy):]
+		evenMinX := b.Min.X%2 == 0
+		switch {
+		case ratio == image.YCbCrSubsampleRatio444 || ratio == image.YCbCrSubsampleRatio440:
+			cBase := img.COffset(b.Min.X, sy)
+			cbRow := img.Cb[cBase:]
+			crRow := img.Cr[cBase:]
+			for dx, sp := range xSpans {
+				r, g, bl := color.YCbCrToRGB(yRow[sp.start], cbRow[sp.start], crRow[sp.start])
+				sr := float32(r) * sp.wFirst
+				sg := float32(g) * sp.wFirst
+				sb := float32(bl) * sp.wFirst
+				if sp.end > sp.start {
+					for sx := sp.start + 1; sx < sp.end; sx++ {
+						r, g, bl = color.YCbCrToRGB(yRow[sx], cbRow[sx], crRow[sx])
+						sr += float32(r)
+						sg += float32(g)
+						sb += float32(bl)
+					}
+					r, g, bl = color.YCbCrToRGB(yRow[sp.end], cbRow[sp.end], crRow[sp.end])
+					sr += float32(r) * sp.wLast
+					sg += float32(g) * sp.wLast
+					sb += float32(bl) * sp.wLast
+				}
+				off := dx * 3
+				dstRow[off+0] = sr * sp.invTotal
+				dstRow[off+1] = sg * sp.invTotal
+				dstRow[off+2] = sb * sp.invTotal
+			}
+		case evenMinX && (ratio == image.YCbCrSubsampleRatio420 || ratio == image.YCbCrSubsampleRatio422):
+			cBase := img.COffset(b.Min.X, sy)
+			cbRow := img.Cb[cBase:]
+			crRow := img.Cr[cBase:]
+			for dx, sp := range xSpans {
+				c0 := sp.start >> 1
+				r, g, bl := color.YCbCrToRGB(yRow[sp.start], cbRow[c0], crRow[c0])
+				sr := float32(r) * sp.wFirst
+				sg := float32(g) * sp.wFirst
+				sb := float32(bl) * sp.wFirst
+				if sp.end > sp.start {
+					for sx := sp.start + 1; sx < sp.end; sx++ {
+						cx := sx >> 1
+						r, g, bl = color.YCbCrToRGB(yRow[sx], cbRow[cx], crRow[cx])
+						sr += float32(r)
+						sg += float32(g)
+						sb += float32(bl)
+					}
+					ce := sp.end >> 1
+					r, g, bl = color.YCbCrToRGB(yRow[sp.end], cbRow[ce], crRow[ce])
+					sr += float32(r) * sp.wLast
+					sg += float32(g) * sp.wLast
+					sb += float32(bl) * sp.wLast
+				}
+				off := dx * 3
+				dstRow[off+0] = sr * sp.invTotal
+				dstRow[off+1] = sg * sp.invTotal
+				dstRow[off+2] = sb * sp.invTotal
+			}
+		default:
+			for dx, sp := range xSpans {
+				ci := img.COffset(b.Min.X+sp.start, sy)
+				r, g, bl := color.YCbCrToRGB(yRow[sp.start], img.Cb[ci], img.Cr[ci])
+				sr := float32(r) * sp.wFirst
+				sg := float32(g) * sp.wFirst
+				sb := float32(bl) * sp.wFirst
+				if sp.end > sp.start {
+					for sx := sp.start + 1; sx < sp.end; sx++ {
+						ci = img.COffset(b.Min.X+sx, sy)
+						r, g, bl = color.YCbCrToRGB(yRow[sx], img.Cb[ci], img.Cr[ci])
+						sr += float32(r)
+						sg += float32(g)
+						sb += float32(bl)
+					}
+					ci = img.COffset(b.Min.X+sp.end, sy)
+					r, g, bl = color.YCbCrToRGB(yRow[sp.end], img.Cb[ci], img.Cr[ci])
+					sr += float32(r) * sp.wLast
+					sg += float32(g) * sp.wLast
+					sb += float32(bl) * sp.wLast
+				}
+				off := dx * 3
+				dstRow[off+0] = sr * sp.invTotal
+				dstRow[off+1] = sg * sp.invTotal
+				dstRow[off+2] = sb * sp.invTotal
+			}
+		}
+
+	case *image.RGBA:
+		srcRow := img.Pix[img.PixOffset(b.Min.X, sy):]
+		sampleRGBA := func(sx int) (float32, float32, float32) {
+			i := sx * 4
+			a := srcRow[i+3]
+			if a == 255 {
+				return float32(srcRow[i+0]), float32(srcRow[i+1]), float32(srcRow[i+2])
+			}
+			invA := uint32(255 - a)
+			return float32(min(uint32(srcRow[i+0])+invA, 255)),
+				float32(min(uint32(srcRow[i+1])+invA, 255)),
+				float32(min(uint32(srcRow[i+2])+invA, 255))
+		}
+		for dx, sp := range xSpans {
+			r, g, bl := sampleRGBA(sp.start)
+			sr, sg, sb := r*sp.wFirst, g*sp.wFirst, bl*sp.wFirst
+			if sp.end > sp.start {
+				for sx := sp.start + 1; sx < sp.end; sx++ {
+					r, g, bl = sampleRGBA(sx)
+					sr += r
+					sg += g
+					sb += bl
+				}
+				r, g, bl = sampleRGBA(sp.end)
+				sr += r * sp.wLast
+				sg += g * sp.wLast
+				sb += bl * sp.wLast
+			}
+			off := dx * 3
+			dstRow[off+0] = sr * sp.invTotal
+			dstRow[off+1] = sg * sp.invTotal
+			dstRow[off+2] = sb * sp.invTotal
+		}
+
+	case *image.NRGBA:
+		srcRow := img.Pix[img.PixOffset(b.Min.X, sy):]
+		const inv255 = float32(1.0 / 255.0)
+		sampleNRGBA := func(sx int) (float32, float32, float32) {
+			i := sx * 4
+			a := srcRow[i+3]
+			if a == 255 {
+				return float32(srcRow[i+0]), float32(srcRow[i+1]), float32(srcRow[i+2])
+			}
+			if a == 0 {
+				return 255, 255, 255
+			}
+			af := float32(a) * inv255
+			inv := 255.0 - float32(a)
+			return float32(srcRow[i+0])*af + inv,
+				float32(srcRow[i+1])*af + inv,
+				float32(srcRow[i+2])*af + inv
+		}
+		for dx, sp := range xSpans {
+			r, g, bl := sampleNRGBA(sp.start)
+			sr, sg, sb := r*sp.wFirst, g*sp.wFirst, bl*sp.wFirst
+			if sp.end > sp.start {
+				for sx := sp.start + 1; sx < sp.end; sx++ {
+					r, g, bl = sampleNRGBA(sx)
+					sr += r
+					sg += g
+					sb += bl
+				}
+				r, g, bl = sampleNRGBA(sp.end)
+				sr += r * sp.wLast
+				sg += g * sp.wLast
+				sb += bl * sp.wLast
+			}
+			off := dx * 3
+			dstRow[off+0] = sr * sp.invTotal
+			dstRow[off+1] = sg * sp.invTotal
+			dstRow[off+2] = sb * sp.invTotal
+		}
+
+	default:
+		const inv257 = float32(1.0 / 257.0)
+		sampleAny := func(sx int) (float32, float32, float32) {
+			r, g, bl, a := src.At(b.Min.X+sx, sy).RGBA()
+			invA := uint32(0xffff) - a
+			return float32(min(r+invA, uint32(0xffff))) * inv257,
+				float32(min(g+invA, uint32(0xffff))) * inv257,
+				float32(min(bl+invA, uint32(0xffff))) * inv257
+		}
+		for dx, sp := range xSpans {
+			r, g, bl := sampleAny(sp.start)
+			sr, sg, sb := r*sp.wFirst, g*sp.wFirst, bl*sp.wFirst
+			if sp.end > sp.start {
+				for sx := sp.start + 1; sx < sp.end; sx++ {
+					r, g, bl = sampleAny(sx)
+					sr += r
+					sg += g
+					sb += bl
+				}
+				r, g, bl = sampleAny(sp.end)
+				sr += r * sp.wLast
+				sg += g * sp.wLast
+				sb += bl * sp.wLast
+			}
+			off := dx * 3
+			dstRow[off+0] = sr * sp.invTotal
+			dstRow[off+1] = sg * sp.invTotal
+			dstRow[off+2] = sb * sp.invTotal
+		}
+	}
+}
+
+// downscaleImageArea resizes src to dw×dh using a separable area-averaging box filter
+// with concrete pixel-buffer fast paths (*image.YCbCr/*image.RGBA/*image.NRGBA) and an
+// O(dw) streaming row accumulator, compositing alpha onto an opaque white background.
 func downscaleImageArea(src image.Image, dw, dh int) image.Image {
 	b := src.Bounds()
 	sw, sh := b.Dx(), b.Dy()
@@ -316,36 +648,11 @@ func downscaleImageArea(src image.Image, dw, dh int) image.Image {
 
 	// Fast path: same dimensions — only flatten alpha onto white into RGBA.
 	if dw == sw && dh == sh {
-		dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
-		pix := dst.Pix
-		stride := dst.Stride
-		for y := 0; y < sh; y++ {
-			rowOff := y * stride
-			sy := b.Min.Y + y
-			for x := 0; x < sw; x++ {
-				r, g, bl, a := src.At(b.Min.X+x, sy).RGBA()
-				invA := uint32(0xffff) - a
-				i := rowOff + x*4
-				pix[i+0] = uint8(min(r+invA, uint32(0xffff)) >> 8)
-				pix[i+1] = uint8(min(g+invA, uint32(0xffff)) >> 8)
-				pix[i+2] = uint8(min(bl+invA, uint32(0xffff)) >> 8)
-				pix[i+3] = 255
-			}
-		}
-		return dst
+		return flattenSameSize(src, b, sw, sh)
 	}
 
-	// Pass 1: Horizontal area-average from sw×sh -> dw×sh (flattened onto white, 3 float32/pixel).
-	horiz := make([]float32, sh*dw*3)
 	xScale := float64(sw) / float64(dw)
-
-	type span struct {
-		start, end int
-		wFirst     float32
-		wLast      float32
-		invTotal   float32
-	}
-	xSpans := make([]span, dw)
+	xSpans := make([]areaSpan, dw)
 	for dx := 0; dx < dw; dx++ {
 		left := float64(dx) * xScale
 		right := float64(dx+1) * xScale
@@ -370,40 +677,19 @@ func downscaleImageArea(src image.Image, dw, dh int) image.Image {
 		if total <= 0 {
 			total = 1
 		}
-		xSpans[dx] = span{start: s, end: e, wFirst: wFirst, wLast: wLast, invTotal: 1.0 / total}
+		xSpans[dx] = areaSpan{start: s, end: e, wFirst: wFirst, wLast: wLast, invTotal: 1.0 / total}
 	}
 
-	for y := 0; y < sh; y++ {
-		sy := b.Min.Y + y
-		rowBase := y * dw * 3
-		for dx := 0; dx < dw; dx++ {
-			sp := xSpans[dx]
-			var sr, sg, sb float32
-			for sx := sp.start; sx <= sp.end; sx++ {
-				w := float32(1.0)
-				if sx == sp.start {
-					w = sp.wFirst
-				} else if sx == sp.end {
-					w = sp.wLast
-				}
-				r, g, bl, a := src.At(b.Min.X+sx, sy).RGBA()
-				invA := uint32(0xffff) - a
-				sr += float32(min(r+invA, uint32(0xffff))) * w
-				sg += float32(min(g+invA, uint32(0xffff))) * w
-				sb += float32(min(bl+invA, uint32(0xffff))) * w
-			}
-			off := rowBase + dx*3
-			horiz[off+0] = sr * sp.invTotal
-			horiz[off+1] = sg * sp.invTotal
-			horiz[off+2] = sb * sp.invTotal
-		}
-	}
-
-	// Pass 2: Vertical area-average from dw×sh -> dw×dh into destination RGBA.
+	// O(dw) streaming row accumulator: each source row is horizontally filtered at most once
+	// via the 1-row boundary cache (cachedSY), avoiding the sh*dw*3 intermediate matrix.
 	dst := image.NewRGBA(image.Rect(0, 0, dw, dh))
 	pix := dst.Pix
 	stride := dst.Stride
 	yScale := float64(sh) / float64(dh)
+
+	rowBuf := make([]float32, dw*3)
+	acc := make([]float32, dw*3)
+	cachedSY := -1
 
 	for dy := 0; dy < dh; dy++ {
 		top := float64(dy) * yScale
@@ -430,34 +716,45 @@ func downscaleImageArea(src image.Image, dw, dh int) image.Image {
 			total = 1
 		}
 		invTotal := 1.0 / total
-		rowOff := dy * stride
+		clear(acc)
 
-		for dx := 0; dx < dw; dx++ {
-			var sr, sg, sb float32
-			for sy := s; sy <= e; sy++ {
-				w := float32(1.0)
-				if sy == s {
-					w = wFirst
-				} else if sy == e {
-					w = wLast
-				}
-				off := (sy*dw + dx) * 3
-				sr += horiz[off+0] * w
-				sg += horiz[off+1] * w
-				sb += horiz[off+2] * w
+		for sy := s; sy <= e; sy++ {
+			if sy != cachedSY {
+				horizBoxFilterRow(src, b, b.Min.Y+sy, xSpans, rowBuf)
+				cachedSY = sy
 			}
+			wy := float32(1.0)
+			if sy == s {
+				wy = wFirst
+			} else if sy == e {
+				wy = wLast
+			}
+			if wy == 1.0 {
+				for k := range acc {
+					acc[k] += rowBuf[k]
+				}
+			} else {
+				for k := range acc {
+					acc[k] += rowBuf[k] * wy
+				}
+			}
+		}
+
+		rowOff := dy * stride
+		for dx := 0; dx < dw; dx++ {
+			off := dx * 3
 			i := rowOff + dx*4
-			pix[i+0] = clampUint8From16(sr * invTotal)
-			pix[i+1] = clampUint8From16(sg * invTotal)
-			pix[i+2] = clampUint8From16(sb * invTotal)
+			pix[i+0] = clampUint8(acc[off+0] * invTotal)
+			pix[i+1] = clampUint8(acc[off+1] * invTotal)
+			pix[i+2] = clampUint8(acc[off+2] * invTotal)
 			pix[i+3] = 255
 		}
 	}
 	return dst
 }
 
-func clampUint8From16(v float32) uint8 {
-	x := int(v/256.0 + 0.5)
+func clampUint8(v float32) uint8 {
+	x := int(v + 0.5)
 	if x < 0 {
 		return 0
 	}

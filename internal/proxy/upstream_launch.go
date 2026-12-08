@@ -319,7 +319,7 @@ func (p *Proxy) startPostLaunchProbes() {
 		prev()
 	}
 
-	go func() {
+	safeGo("upstreamLaunch.probeLoop", func() {
 		defer cancel()
 		for _, d := range delays {
 			timer := time.NewTimer(d)
@@ -345,7 +345,7 @@ func (p *Proxy) startPostLaunchProbes() {
 				return
 			}
 		}
-	}()
+	})
 }
 
 func (p *Proxy) invokeDesktopLaunch() error {

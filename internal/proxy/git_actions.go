@@ -35,12 +35,14 @@ import (
 //   - 不读取、不转发任何凭据，认证沿用本机 git 的现有配置。
 
 const (
-	gitStatusTimeout  = 15 * time.Second
-	gitStatusCacheTTL = 4 * time.Second
-	gitCommitTimeout  = 60 * time.Second
-	gitPushTimeout    = 120 * time.Second
-	gitMaxOutput      = 64 * 1024
-	gitMaxMessageLen  = 8000
+	gitStatusTimeout         = 15 * time.Second
+	gitStatusCacheTTL        = 4 * time.Second
+	maxGitStatusCacheEntries = 256
+	maxGitPRWarmupEntries    = 512
+	gitCommitTimeout         = 60 * time.Second
+	gitPushTimeout           = 120 * time.Second
+	gitMaxOutput             = 64 * 1024
+	gitMaxMessageLen         = 8000
 )
 
 type gitStatusCacheEntry struct {
@@ -66,6 +68,30 @@ func cloneGitStatusResponse(src GitStatusResponse) *GitStatusResponse {
 		cp.Files = append([]GitFileStatus(nil), src.Files...)
 	}
 	return &cp
+}
+
+func putGitStatusCacheLocked(key string, res GitStatusResponse, storeNow time.Time) {
+	if len(gitStatusCache) >= maxGitStatusCacheEntries {
+		if _, exists := gitStatusCache[key]; !exists {
+			for k, v := range gitStatusCache {
+				if storeNow.Sub(v.fetchedAt) >= gitStatusCacheTTL {
+					delete(gitStatusCache, k)
+				}
+			}
+			for len(gitStatusCache) >= maxGitStatusCacheEntries {
+				for k := range gitStatusCache {
+					delete(gitStatusCache, k)
+					if len(gitStatusCache) <= maxGitStatusCacheEntries/2 {
+						break
+					}
+				}
+			}
+		}
+	}
+	gitStatusCache[key] = gitStatusCacheEntry{
+		res:       *cloneGitStatusResponse(res),
+		fetchedAt: storeNow,
+	}
 }
 
 func invalidateGitStatusCache(repoRoot string) {
@@ -113,10 +139,7 @@ func gitStatusCached(ctx context.Context, repoRoot string, forceRefresh bool) (*
 
 	gitStatusCacheMu.Lock()
 	if err == nil && res != nil {
-		gitStatusCache[key] = gitStatusCacheEntry{
-			res:       *cloneGitStatusResponse(*res),
-			fetchedAt: time.Now(),
-		}
+		putGitStatusCacheLocked(key, *res, time.Now())
 	}
 	if gitStatusCalls[key] == inflight {
 		delete(gitStatusCalls, key)
@@ -1586,20 +1609,45 @@ func cachedWorkspacePullRequest(wsURIs []string, port int) (branch string, pr *G
 	return "", nil, "", false
 }
 
+func recordGitPRWarmupLocked(key string, now time.Time) bool {
+	if last, ok := gitPRWarmupLastAt[key]; ok && now.Sub(last) < 60*time.Second {
+		return false
+	}
+	if len(gitPRWarmupLastAt) >= maxGitPRWarmupEntries {
+		if _, exists := gitPRWarmupLastAt[key]; !exists {
+			for k, ts := range gitPRWarmupLastAt {
+				if now.Sub(ts) >= 60*time.Second {
+					delete(gitPRWarmupLastAt, k)
+				}
+			}
+			for len(gitPRWarmupLastAt) >= maxGitPRWarmupEntries {
+				for k := range gitPRWarmupLastAt {
+					delete(gitPRWarmupLastAt, k)
+					if len(gitPRWarmupLastAt) <= maxGitPRWarmupEntries/2 {
+						break
+					}
+				}
+			}
+		}
+	}
+	gitPRWarmupLastAt[key] = now
+	return true
+}
+
 func (p *Proxy) scheduleWorkspacePRWarmup(repoRoot, branch string, port int, token string) {
 	if p == nil || port <= 0 || repoRoot == "" {
 		return
 	}
 	key := fmt.Sprintf("%d|%s|%s", port, filepath.Clean(repoRoot), branch)
+	now := time.Now()
 	gitPRWarmupMu.Lock()
-	if last, ok := gitPRWarmupLastAt[key]; ok && time.Since(last) < 60*time.Second {
+	if !recordGitPRWarmupLocked(key, now) {
 		gitPRWarmupMu.Unlock()
 		return
 	}
-	gitPRWarmupLastAt[key] = time.Now()
 	gitPRWarmupMu.Unlock()
 
-	go func() {
+	safeGo("git.workspacePRWarmup", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 		defer cancel()
 		_, prs := p.fetchWorkspaceGitHubPullRequests(ctx, repoRoot, branch, port, token)
@@ -1607,5 +1655,5 @@ func (p *Proxy) scheduleWorkspacePRWarmup(repoRoot, branch string, port int, tok
 			p.invalidateAllTrajectories()
 			p.events.requestCheck()
 		}
-	}()
+	})
 }

@@ -1602,23 +1602,23 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			wg                               sync.WaitGroup
 		)
 		wg.Add(2)
-		go func() {
+		safeGo("remotes.listRemotes", func() {
 			defer wg.Done()
 			remBody, remStatus, remErr = p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "ListRemotes", map[string]interface{}{
 				"includeAutodetected": true,
 				"includeSaved":        true,
 			})
-		}()
-		go func() {
+		})
+		safeGo("remotes.listConnected", func() {
 			defer wg.Done()
 			connBody, connStatus, connErr = p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "ListConnectedRemotes", map[string]interface{}{})
-		}()
+		})
 		if !skipEnv {
 			wg.Add(1)
-			go func() {
+			safeGo("remotes.listEnvironments", func() {
 				defer wg.Done()
 				envBody, envStatus, envErr = p.callUpstreamRPC(ctx, "ListEnvironments", map[string]interface{}{})
-			}()
+			})
 		}
 		wg.Wait()
 
@@ -1811,7 +1811,9 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 		p.remoteJobs[jobID] = job
 		p.remoteJobsMu.Unlock()
 
-		go p.runRemoteConnectStream(jobCtx, job, multiHopStr, legacyMultiHop)
+		safeGo("remotes.connectStream", func() {
+			p.runRemoteConnectStream(jobCtx, job, multiHopStr, legacyMultiHop)
+		})
 
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":  true,

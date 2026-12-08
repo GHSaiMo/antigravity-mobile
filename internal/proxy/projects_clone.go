@@ -1010,7 +1010,9 @@ func (p *Proxy) HandleCloneGitHubRepo(w http.ResponseWriter, r *http.Request) {
 	p.cloneJobsMu.Unlock()
 	targetHandedOff = true
 
-	go p.executeCloneJob(jobCtx, job, repoName)
+	safeGo("projects.executeCloneJob", func() {
+		p.executeCloneJob(jobCtx, job, repoName)
+	})
 
 	if req.Async {
 		writeJSONStatus(w, http.StatusOK, job.snapshot(true))

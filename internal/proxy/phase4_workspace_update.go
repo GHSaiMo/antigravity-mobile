@@ -178,16 +178,16 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			wg            sync.WaitGroup
 		)
 		wg.Add(2)
-		go func() {
+		safeGo("desktopUpdate.checkRemoteVersion", func() {
 			defer wg.Done()
 			remoteVersion, remoteErr = p.checkDesktopRemoteVersion(ctx, currentVersion, forceRefresh)
-		}()
-		go func() {
+		})
+		safeGo("desktopUpdate.computeSummary", func() {
 			defer wg.Done()
 			if summary := p.computeGatewaySummary(ctx, false); summary != nil {
 				runningCount = summary.RunningCount
 			}
-		}()
+		})
 		wg.Wait()
 
 		if currentVersion != "" && latestVersion != "" && updater.IsNewer(latestVersion, currentVersion) {

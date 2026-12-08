@@ -93,6 +93,12 @@ type flightGroup[T any] struct {
 	calls map[string]*flightCall[T]
 }
 
+type cachedRPCResponse struct {
+	statusCode int
+	body       []byte
+	headers    http.Header
+}
+
 func (g *flightGroup[T]) do(key string, fn func() (T, error)) (T, error) {
 	g.mu.Lock()
 	if g.calls == nil {
@@ -116,6 +122,53 @@ func (g *flightGroup[T]) do(key string, fn func() (T, error)) (T, error) {
 
 	c.val, c.err = fn()
 	return c.val, c.err
+}
+
+// doCtx coalesces concurrent callers like do(), while letting cancelled callers stop waiting
+// without aborting the shared leader work for sibling callers.
+func (g *flightGroup[T]) doCtx(ctx context.Context, key string, fn func() (T, error)) (T, error) {
+	g.mu.Lock()
+	if g.calls == nil {
+		g.calls = make(map[string]*flightCall[T])
+	}
+	if c, ok := g.calls[key]; ok {
+		g.mu.Unlock()
+		select {
+		case <-c.done:
+			return c.val, c.err
+		case <-ctx.Done():
+			var zero T
+			return zero, ctx.Err()
+		}
+	}
+	c := &flightCall[T]{done: make(chan struct{})}
+	g.calls[key] = c
+	g.mu.Unlock()
+
+	safeGo("flightGroup:"+key, func() {
+		completed := false
+		defer func() {
+			if !completed {
+				c.err = errFlightPanicked
+			}
+			g.mu.Lock()
+			if g.calls[key] == c {
+				delete(g.calls, key)
+			}
+			g.mu.Unlock()
+			close(c.done)
+		}()
+		c.val, c.err = fn()
+		completed = true
+	})
+
+	select {
+	case <-c.done:
+		return c.val, c.err
+	case <-ctx.Done():
+		var zero T
+		return zero, ctx.Err()
+	}
 }
 
 // Proxy routes and proxies HTTP/RPC requests to the Antigravity language_server.
@@ -239,6 +292,8 @@ type Proxy struct {
 	nuxCacheBody    []byte
 	nuxCacheHeaders http.Header
 	nuxCachedAt     time.Time
+	nuxCacheGen     uint64
+	nuxFlights      flightGroup[cachedRPCResponse]
 
 	// authStatusCache caches GetAuthStatus responses for authStatusCacheTTL to avoid
 	// 3-6s upstream Google Auth latency on every desktop workbench initialization.
@@ -246,6 +301,8 @@ type Proxy struct {
 	authStatusCacheBody    []byte
 	authStatusCacheHeaders http.Header
 	authStatusCachedAt     time.Time
+	authStatusCacheGen     uint64
+	authStatusFlights      flightGroup[cachedRPCResponse]
 
 	// userStatusMu caches GetActiveUserStatus (email/name) for activeUserStatusTTL and tracks
 	// the last observed live account email to detect external IDE/Cockpit account switches.
@@ -396,12 +453,14 @@ func (p *Proxy) invalidateDesktopRPCCaches() {
 	p.authStatusCacheBody = nil
 	p.authStatusCacheHeaders = nil
 	p.authStatusCachedAt = time.Time{}
+	p.authStatusCacheGen++
 	p.authStatusCacheMu.Unlock()
 
 	p.nuxCacheMu.Lock()
 	p.nuxCacheBody = nil
 	p.nuxCacheHeaders = nil
 	p.nuxCachedAt = time.Time{}
+	p.nuxCacheGen++
 	p.nuxCacheMu.Unlock()
 }
 
@@ -474,12 +533,13 @@ func (p *Proxy) ensureActiveUpstream(ctx context.Context) (int, string, *httputi
 	defer cancel()
 
 	done := make(chan *inspector.InstanceInfo, 1)
-	go func() {
+	safeGo("proxy.forceRescan", func() {
+		defer close(done)
 		info, _ := p.rescanFlights.do("force", func() (*inspector.InstanceInfo, error) {
 			return p.triggerForceScan(), nil
 		})
 		done <- info
-	}()
+	})
 
 	select {
 	case info := <-done:
@@ -499,7 +559,10 @@ func (p *Proxy) ensureActiveUpstream(ctx context.Context) (int, string, *httputi
 	p.mu.RUnlock()
 	if port == 0 {
 		if autoMode := p.effectiveAutoLaunchMode(); autoMode != "off" && p.upstreamFailureReason() == inspector.ReasonAntigravityNotRunning {
-			go p.tryAutoLaunchUpstream(autoMode)
+			mode := autoMode
+			safeGo("proxy.tryAutoLaunchUpstream", func() {
+				p.tryAutoLaunchUpstream(mode)
+			})
 		}
 	}
 	return port, token, rp
@@ -517,7 +580,7 @@ func (p *Proxy) triggerBackgroundRescan() {
 	if port > 0 {
 		return
 	}
-	go func() {
+	safeGo("proxy.backgroundRescan", func() {
 		info, _ := p.rescanFlights.do("force", func() (*inspector.InstanceInfo, error) {
 			return p.triggerForceScan(), nil
 		})
@@ -529,7 +592,7 @@ func (p *Proxy) triggerBackgroundRescan() {
 				p.updateUpstream(*info)
 			}
 		}
-	}()
+	})
 }
 
 // SetTestUpstream configures active port and token for testing.
@@ -1067,6 +1130,10 @@ func (p *Proxy) Shutdown() {
 	}
 }
 
+// fileTypeNormalizeLimitBytes bounds in-memory buffering in ReverseProxy.ModifyResponse
+// for file-type enum normalization; larger responses fall back to streaming passthrough.
+var fileTypeNormalizeLimitBytes int64 = 16 * 1024 * 1024
+
 func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	if !info.IsHealthy || info.Port <= 0 {
 		p.mu.Lock()
@@ -1143,7 +1210,8 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 			}
 
 			if needsModification {
-				if resp.Header.Get("Content-Encoding") == "gzip" {
+				maxFileTypeNormalizeBytes := fileTypeNormalizeLimitBytes
+				if strings.EqualFold(resp.Header.Get("Content-Encoding"), "gzip") {
 					gzReader, err := GetGzipReader(resp.Body)
 					if err != nil {
 						return err
@@ -1154,8 +1222,31 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 					resp.ContentLength = -1
 				}
 
-				raw, err := io.ReadAll(resp.Body)
-				if err == nil {
+				buf := GetHugeBuffer()
+				_, readErr := buf.ReadFrom(io.LimitReader(resp.Body, maxFileTypeNormalizeBytes+1))
+				if readErr != nil {
+					PutHugeBuffer(buf)
+					return readErr
+				}
+				if int64(buf.Len()) > maxFileTypeNormalizeBytes {
+					// Exceeds 16 MiB normalize cap: stream already-read prefix + remaining body without unbounded buffering.
+					prefix := make([]byte, buf.Len())
+					copy(prefix, buf.Bytes())
+					PutHugeBuffer(buf)
+					origBody := resp.Body
+					resp.Header.Del("Content-Length")
+					resp.ContentLength = -1
+					resp.Body = struct {
+						io.Reader
+						io.Closer
+					}{
+						Reader: io.MultiReader(bytes.NewReader(prefix), origBody),
+						Closer: origBody,
+					}
+				} else {
+					raw := make([]byte, buf.Len())
+					copy(raw, buf.Bytes())
+					PutHugeBuffer(buf)
 					_ = resp.Body.Close()
 					norm := normalizeFileTypes(raw)
 					resp.Body = io.NopCloser(bytes.NewReader(norm))
@@ -1213,24 +1304,27 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	if upstreamSwitched || !sameProcessInstance {
 		gen := liveModels.invalidate()
 		if p.mediumClient != nil {
-			go p.ensureLiveModelsForGen(warmCtx, gen)
+			safeGo("proxy.ensureLiveModels", func() {
+				p.ensureLiveModelsForGen(warmCtx, gen)
+			})
 		}
 		if upstreamSwitched {
 			ClearDesktopStaticCache()
 			cockpit.InvalidateQuotaCache()
 			if p.shortClient != nil {
-				go func() {
+				safeGo("proxy.refreshUserStatus", func() {
 					_, _, _ = p.GetActiveUserStatus()
-				}()
+				})
 			}
 		}
-		go func(prt int) {
+		prt := port
+		safeGo("proxy.upstreamChangedHubs", func() {
 			p.agentStateHub.OnUpstreamChanged(p, prt)
 			p.summariesHub.OnUpstreamChanged(p, prt)
 			if prt > 0 {
 				p.summariesHub.EnsureStarted(p, prt)
 			}
-		}(port)
+		})
 	}
 	if verboseRPC {
 		slog.Info(fmt.Sprintf("[Proxy] Updated upstream proxy to 127.0.0.1:%d", port))
@@ -1238,7 +1332,9 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 
 	// 升级自检：读取这个实例的二进制方法清单，判断哪些功能可用（后台执行，不阻塞切换）
 	if !sameProcessInstance {
-		go p.refreshCompatibility(info)
+		safeGo("proxy.refreshCompatibility", func() {
+			p.refreshCompatibility(info)
+		})
 	}
 
 	// Only reset eager historical trajectory sync state & desktop bundle cache when connecting
@@ -1248,15 +1344,19 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		ResetHistoricalSyncState()
 	}
 	if port > 0 && p.shortClient != nil && (!sameProcessInstance || !HasSyncedHistoricalTrajectories(port)) {
-		go func(prt int, tok string) {
+		prt, tok := port, token
+		safeGo("proxy.syncHistoricalTrajectories", func() {
 			_ = p.SyncHistoricalTrajectories(prt, tok)
-		}(port, token)
+		})
 	}
 
 	if !sameProcessInstance {
 		ClearDesktopStaticCache()
 		if port > 0 && p.mediumClient != nil {
-			go p.WarmupDesktopStatic(port, token)
+			prt, tok := port, token
+			safeGo("proxy.warmupDesktopStatic", func() {
+				p.WarmupDesktopStatic(prt, tok)
+			})
 		}
 	}
 }
@@ -1921,9 +2021,10 @@ func (p *Proxy) handleRescan(w http.ResponseWriter, r *http.Request) {
 			p.updateUpstream(*info)
 		} else if !sameInst {
 			ResetHistoricalSyncState()
-			go func(prt int, tok string) {
+			prt, tok := info.Port, info.CSRFToken
+			safeGo("proxy.statusSyncHistorical", func() {
 				_ = p.SyncHistoricalTrajectories(prt, tok)
-			}(info.Port, info.CSRFToken)
+			})
 		}
 	} else {
 		upstreamReason = p.upstreamFailureReason()

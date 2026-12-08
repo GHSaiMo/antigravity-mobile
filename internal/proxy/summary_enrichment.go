@@ -91,13 +91,14 @@ type summaryEnrichmentDiskSnapshot struct {
 
 // SummaryEnrichmentStore holds persistent per-cascade summary enrichments in memory and on disk.
 type SummaryEnrichmentStore struct {
-	mu         sync.RWMutex
-	loadedPath string
-	entries    map[string]SummaryEnrichment
-	version    uint64
-	dirty      bool
-	flushTimer *time.Timer
-	customPath string
+	mu          sync.RWMutex
+	loadedPath  string
+	entries     map[string]SummaryEnrichment
+	version     uint64
+	dirty       bool
+	flushTimer  *time.Timer
+	customPath  string
+	loadFlights flightGroup[struct{}]
 }
 
 // Version returns a monotonically increasing counter bumped whenever enrichment state changes.
@@ -122,27 +123,15 @@ func (s *SummaryEnrichmentStore) resolvePathLocked() string {
 	return filepath.Join(config.GetDataDir(), "summary_enrichment.json")
 }
 
-func (s *SummaryEnrichmentStore) ensureLoadedLocked() {
-	path := s.resolvePathLocked()
-	if s.loadedPath == path {
-		return
-	}
-	if s.flushTimer != nil {
-		s.flushTimer.Stop()
-		s.flushTimer = nil
-	}
-	s.loadedPath = path
-	s.entries = make(map[string]SummaryEnrichment)
-	s.version++
-	s.dirty = false
-
+func readSummaryEnrichmentDisk(path string) map[string]SummaryEnrichment {
+	entries := make(map[string]SummaryEnrichment)
 	data, err := os.ReadFile(path)
 	if err != nil || len(data) == 0 {
-		return
+		return entries
 	}
 	var snap summaryEnrichmentDiskSnapshot
 	if err := json.Unmarshal(data, &snap); err != nil || len(snap.Entries) == 0 {
-		return
+		return entries
 	}
 	for cid, entry := range snap.Entries {
 		if cid == "" {
@@ -154,8 +143,61 @@ func (s *SummaryEnrichmentStore) ensureLoadedLocked() {
 		if entry.UpdatedAtUnix > 0 {
 			entry.FetchedAt = time.Unix(entry.UpdatedAtUnix, 0)
 		}
-		s.entries[cid] = entry
+		entries[cid] = entry
 	}
+	return entries
+}
+
+// ensureLoaded performs cold disk read + JSON unmarshal outside s.mu with singleflight coalescing,
+// so concurrent GetFresh readers never contend on an exclusive write lock or block behind disk I/O.
+func (s *SummaryEnrichmentStore) ensureLoaded() {
+	s.mu.RLock()
+	path := s.resolvePathLocked()
+	alreadyLoaded := s.loadedPath == path
+	s.mu.RUnlock()
+	if alreadyLoaded {
+		return
+	}
+
+	_, _ = s.loadFlights.do(path, func() (struct{}, error) {
+		s.mu.RLock()
+		stillNeeded := s.resolvePathLocked() == path && s.loadedPath != path
+		s.mu.RUnlock()
+		if !stillNeeded {
+			return struct{}{}, nil
+		}
+
+		entries := readSummaryEnrichmentDisk(path)
+
+		s.mu.Lock()
+		if s.resolvePathLocked() == path && s.loadedPath != path {
+			if s.flushTimer != nil {
+				s.flushTimer.Stop()
+				s.flushTimer = nil
+			}
+			s.loadedPath = path
+			s.entries = entries
+			s.version++
+			s.dirty = false
+		}
+		s.mu.Unlock()
+		return struct{}{}, nil
+	})
+}
+
+func (s *SummaryEnrichmentStore) ensureLoadedLocked() {
+	path := s.resolvePathLocked()
+	if s.loadedPath == path {
+		return
+	}
+	if s.flushTimer != nil {
+		s.flushTimer.Stop()
+		s.flushTimer = nil
+	}
+	s.loadedPath = path
+	s.entries = readSummaryEnrichmentDisk(path)
+	s.version++
+	s.dirty = false
 }
 
 func (s *SummaryEnrichmentStore) scheduleFlushLocked() {
@@ -225,6 +267,7 @@ func (s *SummaryEnrichmentStore) ResetForTest(customPath string) {
 
 // SetFetchedAtForTest overrides the in-memory FetchedAt timestamp for testing age-based logic.
 func (s *SummaryEnrichmentStore) SetFetchedAtForTest(cid string, t time.Time) {
+	s.ensureLoaded()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
@@ -241,14 +284,30 @@ func (s *SummaryEnrichmentStore) GetFresh(cid string, stepCount int, modTime str
 	if cid == "" {
 		return SummaryEnrichment{}, false
 	}
-	// Fast-path check if already loaded for current path.
-	s.mu.Lock()
-	s.ensureLoadedLocked()
+	// Fast-path RLock check when already loaded for the current path (zero write-lock contention).
+	s.mu.RLock()
+	path := s.resolvePathLocked()
+	if s.loadedPath == path {
+		entry, ok := s.entries[cid]
+		s.mu.RUnlock()
+		if !ok {
+			return SummaryEnrichment{}, false
+		}
+		return validateSummaryEnrichmentFreshness(entry, stepCount, modTime, rawStatus)
+	}
+	s.mu.RUnlock()
+
+	s.ensureLoaded()
+	s.mu.RLock()
 	entry, ok := s.entries[cid]
-	s.mu.Unlock()
+	s.mu.RUnlock()
 	if !ok {
 		return SummaryEnrichment{}, false
 	}
+	return validateSummaryEnrichmentFreshness(entry, stepCount, modTime, rawStatus)
+}
+
+func validateSummaryEnrichmentFreshness(entry SummaryEnrichment, stepCount int, modTime string, rawStatus string) (SummaryEnrichment, bool) {
 
 	if rawStatus == "CASCADE_RUN_STATUS_RUNNING" || entry.RawStatus == "CASCADE_RUN_STATUS_RUNNING" {
 		if entry.FetchedAt.IsZero() || time.Since(entry.FetchedAt) > summaryEnrichmentRunningTTL {
@@ -361,6 +420,7 @@ func (s *SummaryEnrichmentStore) RecordFromDetails(
 	}
 	next := buildSummaryEnrichment(cid, stepCount, modTime, rawStatus, details)
 
+	s.ensureLoaded()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()
@@ -426,6 +486,7 @@ func (s *SummaryEnrichmentStore) Invalidate(cid string) {
 	if cid == "" {
 		return
 	}
+	s.ensureLoaded()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.ensureLoadedLocked()

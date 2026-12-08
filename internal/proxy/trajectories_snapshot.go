@@ -342,7 +342,19 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 		f = &allTrajectoriesFlight{done: make(chan struct{})}
 		s.flight = f
 		gen := s.gen
-		go func() {
+		safeGo("allTrajectories.flight", func() {
+			completed := false
+			defer func() {
+				if !completed {
+					s.mu.Lock()
+					f.err = errFlightPanicked
+					if s.flight == f {
+						s.flight = nil
+					}
+					s.mu.Unlock()
+					close(f.done)
+				}
+			}()
 			// Detached from any single caller's context so one cancelled waiter cannot fail the others;
 			// mediumClient still enforces its own timeout.
 			entries, body, err := p.fetchAllTrajectoriesComplete(context.Background(), port, token)
@@ -367,9 +379,10 @@ func (p *Proxy) fetchAllTrajectoriesMaxAgeOpts(ctx context.Context, port int, to
 			}
 			f.entries, f.body, f.parsed, f.err = entries, body, parsed, err
 			s.flight = nil
+			completed = true
 			s.mu.Unlock()
 			close(f.done)
-		}()
+		})
 	}
 	s.mu.Unlock()
 

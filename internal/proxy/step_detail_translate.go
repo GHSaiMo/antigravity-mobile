@@ -990,7 +990,8 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	}
 	doneCh := make(chan batchOutcome, 1)
 
-	go func() {
+	safeGo("stepDetail.translateBatch", func() {
+		sentOutcome := false
 		defer func() {
 			sd.mu.Lock()
 			for _, slot := range pending {
@@ -1000,6 +1001,9 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 				}
 			}
 			sd.mu.Unlock()
+			if !sentOutcome {
+				doneCh <- batchOutcome{}
+			}
 		}()
 
 		const maxChunkItems = 4
@@ -1162,8 +1166,9 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 			Samples:    samples,
 		})
 
+		sentOutcome = true
 		doneCh <- batchOutcome{translations: batchTranslations}
-	}()
+	})
 
 	select {
 	case out := <-doneCh:

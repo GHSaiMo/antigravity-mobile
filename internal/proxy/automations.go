@@ -524,7 +524,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 			sid := sid
 			name := sc.Name
 			wg.Add(1)
-			go func() {
+			safeGo("automations.fetchSidecarEvents", func() {
 				defer wg.Done()
 				sem <- struct{}{}
 				defer func() { <-sem }()
@@ -536,7 +536,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 					rpcEventsBySID[sid] = evs
 					rpcMu.Unlock()
 				}
-			}()
+			})
 		}
 		wg.Wait()
 	}

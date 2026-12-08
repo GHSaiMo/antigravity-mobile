@@ -614,9 +614,9 @@ func maybePruneZipEntryCacheAsync() {
 	lastZipPruneAt = time.Now()
 	zipPruneMu.Unlock()
 
-	go func() {
+	safeGo("wechatArchive.cleanupZipCache", func() {
 		_ = CleanupZipEntryCache(zipEntryCacheDir(), defaultZipCacheTTL, defaultZipCacheMaxBytes)
-	}()
+	})
 }
 
 func materializeZipEntryFile(zipPath string, f *zip.File) (string, error) {

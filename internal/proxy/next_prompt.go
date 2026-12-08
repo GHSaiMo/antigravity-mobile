@@ -793,7 +793,7 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 
 	prompt, checklist := buildNextPromptInput(cascadeID, details)
 
-	go func() {
+	safeGo("nextPrompt.predict", func() {
 		defer func() {
 			p.nextPrompt.mu.Lock()
 			if p.nextPrompt.inFlight[cascadeID] == turnKey {
@@ -848,7 +848,7 @@ func (p *Proxy) ResolveOrScheduleNextPrompt(cascadeID string, details *Trajector
 				"took_ms", tookMs,
 			)
 		}
-	}()
+	})
 
 	return nil, ""
 }

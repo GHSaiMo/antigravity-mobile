@@ -193,9 +193,31 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 	rp.ServeHTTP(w, fwdReq)
 }
 
-// handleGetCascadeNuxes proxies GetCascadeNuxes with a 60s gateway-level cache.
+// copyHeadersCloned copies header entries into dst with freshly allocated []string slices
+// so downstream middleware (e.g. GzipHandler adding Vary) can never race on cached http.Header slices.
+func copyHeadersCloned(dst, src http.Header) {
+	for k, v := range src {
+		dst[k] = append([]string(nil), v...)
+	}
+}
+
+func cloneCachedRPCRequest(r *http.Request, reqPath string, reqBody []byte) (*http.Request, context.CancelFunc) {
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
+	fwdReq := r.Clone(ctx)
+	fwdReq.URL.Path = reqPath
+	if len(reqBody) > 0 {
+		fwdReq.Body = io.NopCloser(bytes.NewReader(reqBody))
+		fwdReq.ContentLength = int64(len(reqBody))
+	} else {
+		fwdReq.Body = http.NoBody
+		fwdReq.ContentLength = 0
+	}
+	return fwdReq, cancel
+}
+
+// handleGetCascadeNuxes proxies GetCascadeNuxes with a 60s gateway-level cache + singleflight.
 // The upstream language_server takes 300-900ms to respond; NUX data is nearly static
-// and caching it eliminates the stall on every desktop workbench initialization.
+// and caching + coalescing eliminates thundering herds on desktop workbench initialization.
 func (p *Proxy) handleGetCascadeNuxes(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string) {
 	// Fast path: return cached response if still fresh
 	p.nuxCacheMu.RLock()
@@ -205,39 +227,64 @@ func (p *Proxy) handleGetCascadeNuxes(w http.ResponseWriter, r *http.Request, rp
 	p.nuxCacheMu.RUnlock()
 
 	if len(body) > 0 && time.Since(cachedAt) < nuxCacheTTL {
-		for k, v := range headers {
-			w.Header()[k] = v
-		}
+		copyHeadersCloned(w.Header(), headers)
 		w.Header().Set("X-Gateway-Cache", "HIT")
 		w.WriteHeader(http.StatusOK)
-		w.Write(body)
+		_, _ = w.Write(body)
 		return
 	}
 
-	// Slow path: fetch from upstream and cache the result
-	rec := newBufferedResponseWriter()
-	defer rec.release()
+	var reqBody []byte
+	if r.Body != nil {
+		reqBody, _ = io.ReadAll(io.LimitReader(r.Body, 64*1024))
+	}
 
-	fwdReq := r.Clone(r.Context())
-	fwdReq.URL.Path = reqPath
-	rp.ServeHTTP(rec, fwdReq)
+	flightKey := reqPath
+	res, err := p.nuxFlights.doCtx(r.Context(), flightKey, func() (cachedRPCResponse, error) {
+		p.nuxCacheMu.RLock()
+		curBody := p.nuxCacheBody
+		curHeaders := p.nuxCacheHeaders
+		curAt := p.nuxCachedAt
+		genBefore := p.nuxCacheGen
+		p.nuxCacheMu.RUnlock()
+		if len(curBody) > 0 && time.Since(curAt) < nuxCacheTTL {
+			return cachedRPCResponse{statusCode: http.StatusOK, body: curBody, headers: curHeaders}, nil
+		}
 
-	if rec.statusCode == http.StatusOK && rec.body.Len() > 0 {
+		rec := newBufferedResponseWriter()
+		defer rec.release()
+
+		fwdReq, cancel := cloneCachedRPCRequest(r, reqPath, reqBody)
+		defer cancel()
+		rp.ServeHTTP(rec, fwdReq)
+
 		respBytes := make([]byte, rec.body.Len())
 		copy(respBytes, rec.body.Bytes())
 		savedHeaders := rec.header.Clone()
 
-		p.nuxCacheMu.Lock()
-		p.nuxCacheBody = respBytes
-		p.nuxCacheHeaders = savedHeaders
-		p.nuxCachedAt = time.Now()
-		p.nuxCacheMu.Unlock()
-
-		for k, v := range rec.header {
-			w.Header()[k] = v
+		if rec.statusCode == http.StatusOK && len(respBytes) > 0 {
+			p.nuxCacheMu.Lock()
+			if p.nuxCacheGen == genBefore {
+				p.nuxCacheBody = respBytes
+				p.nuxCacheHeaders = savedHeaders
+				p.nuxCachedAt = time.Now()
+			}
+			p.nuxCacheMu.Unlock()
 		}
-		w.WriteHeader(rec.statusCode)
-		w.Write(respBytes)
+		return cachedRPCResponse{
+			statusCode: rec.statusCode,
+			body:       respBytes,
+			headers:    savedHeaders,
+		}, nil
+	})
+	if err != nil {
+		return
+	}
+
+	if res.statusCode == http.StatusOK && len(res.body) > 0 {
+		copyHeadersCloned(w.Header(), res.headers)
+		w.WriteHeader(res.statusCode)
+		_, _ = w.Write(res.body)
 		return
 	}
 
@@ -248,26 +295,25 @@ func (p *Proxy) handleGetCascadeNuxes(w http.ResponseWriter, r *http.Request, rp
 	p.nuxCacheMu.RUnlock()
 
 	if len(staleBody) > 0 {
-		for k, v := range staleHeaders {
-			w.Header()[k] = v
-		}
+		copyHeadersCloned(w.Header(), staleHeaders)
 		w.Header().Set("X-Gateway-Cache", "STALE")
 		w.WriteHeader(http.StatusOK)
-		w.Write(staleBody)
+		_, _ = w.Write(staleBody)
 		return
 	}
 
 	// No cache at all — pass through whatever upstream returned
-	for k, v := range rec.header {
-		w.Header()[k] = v
+	copyHeadersCloned(w.Header(), res.headers)
+	if res.statusCode == 0 {
+		res.statusCode = http.StatusBadGateway
 	}
-	w.WriteHeader(rec.statusCode)
-	w.Write(rec.body.Bytes())
+	w.WriteHeader(res.statusCode)
+	_, _ = w.Write(res.body)
 }
 
-// handleGetAuthStatus proxies GetAuthStatus with a 60s gateway-level cache.
+// handleGetAuthStatus proxies GetAuthStatus with a 60s gateway-level cache + singleflight.
 // Upstream language_server makes a slow outbound call to Google Auth servers on every call,
-// taking 3.5s - 6.5s. Caching it eliminates the huge initial workbench freeze.
+// taking 3.5s - 6.5s. Caching + coalescing eliminates both the freeze and concurrent stampedes.
 func (p *Proxy) handleGetAuthStatus(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string) {
 	// Fast path: return cached response if still fresh
 	p.authStatusCacheMu.RLock()
@@ -277,39 +323,64 @@ func (p *Proxy) handleGetAuthStatus(w http.ResponseWriter, r *http.Request, rp h
 	p.authStatusCacheMu.RUnlock()
 
 	if len(body) > 0 && time.Since(cachedAt) < authStatusCacheTTL {
-		for k, v := range headers {
-			w.Header()[k] = v
-		}
+		copyHeadersCloned(w.Header(), headers)
 		w.Header().Set("X-Gateway-Cache", "HIT")
 		w.WriteHeader(http.StatusOK)
-		w.Write(body)
+		_, _ = w.Write(body)
 		return
 	}
 
-	// Slow path: fetch from upstream and cache the result
-	rec := newBufferedResponseWriter()
-	defer rec.release()
+	var reqBody []byte
+	if r.Body != nil {
+		reqBody, _ = io.ReadAll(io.LimitReader(r.Body, 64*1024))
+	}
 
-	fwdReq := r.Clone(r.Context())
-	fwdReq.URL.Path = reqPath
-	rp.ServeHTTP(rec, fwdReq)
+	flightKey := reqPath
+	res, err := p.authStatusFlights.doCtx(r.Context(), flightKey, func() (cachedRPCResponse, error) {
+		p.authStatusCacheMu.RLock()
+		curBody := p.authStatusCacheBody
+		curHeaders := p.authStatusCacheHeaders
+		curAt := p.authStatusCachedAt
+		genBefore := p.authStatusCacheGen
+		p.authStatusCacheMu.RUnlock()
+		if len(curBody) > 0 && time.Since(curAt) < authStatusCacheTTL {
+			return cachedRPCResponse{statusCode: http.StatusOK, body: curBody, headers: curHeaders}, nil
+		}
 
-	if rec.statusCode == http.StatusOK && rec.body.Len() > 0 {
+		rec := newBufferedResponseWriter()
+		defer rec.release()
+
+		fwdReq, cancel := cloneCachedRPCRequest(r, reqPath, reqBody)
+		defer cancel()
+		rp.ServeHTTP(rec, fwdReq)
+
 		respBytes := make([]byte, rec.body.Len())
 		copy(respBytes, rec.body.Bytes())
 		savedHeaders := rec.header.Clone()
 
-		p.authStatusCacheMu.Lock()
-		p.authStatusCacheBody = respBytes
-		p.authStatusCacheHeaders = savedHeaders
-		p.authStatusCachedAt = time.Now()
-		p.authStatusCacheMu.Unlock()
-
-		for k, v := range rec.header {
-			w.Header()[k] = v
+		if rec.statusCode == http.StatusOK && len(respBytes) > 0 {
+			p.authStatusCacheMu.Lock()
+			if p.authStatusCacheGen == genBefore {
+				p.authStatusCacheBody = respBytes
+				p.authStatusCacheHeaders = savedHeaders
+				p.authStatusCachedAt = time.Now()
+			}
+			p.authStatusCacheMu.Unlock()
 		}
-		w.WriteHeader(rec.statusCode)
-		w.Write(respBytes)
+		return cachedRPCResponse{
+			statusCode: rec.statusCode,
+			body:       respBytes,
+			headers:    savedHeaders,
+		}, nil
+	})
+	if err != nil {
+		return
+	}
+
+	if res.statusCode == http.StatusOK && len(res.body) > 0 {
+		copyHeadersCloned(w.Header(), res.headers)
+		w.WriteHeader(res.statusCode)
+		_, _ = w.Write(res.body)
 		return
 	}
 
@@ -320,20 +391,19 @@ func (p *Proxy) handleGetAuthStatus(w http.ResponseWriter, r *http.Request, rp h
 	p.authStatusCacheMu.RUnlock()
 
 	if len(staleBody) > 0 {
-		for k, v := range staleHeaders {
-			w.Header()[k] = v
-		}
+		copyHeadersCloned(w.Header(), staleHeaders)
 		w.Header().Set("X-Gateway-Cache", "STALE")
 		w.WriteHeader(http.StatusOK)
-		w.Write(staleBody)
+		_, _ = w.Write(staleBody)
 		return
 	}
 
-	for k, v := range rec.header {
-		w.Header()[k] = v
+	copyHeadersCloned(w.Header(), res.headers)
+	if res.statusCode == 0 {
+		res.statusCode = http.StatusBadGateway
 	}
-	w.WriteHeader(rec.statusCode)
-	w.Write(rec.body.Bytes())
+	w.WriteHeader(res.statusCode)
+	_, _ = w.Write(res.body)
 }
 
 // handleGetCascadeTrajectoryRPC intercepts the standard Connect-RPC GetCascadeTrajectory
@@ -637,9 +707,10 @@ func writeJSONError(w http.ResponseWriter, msg string, status int) {
 func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.Request, port int, token string) {
 	// 1. Ensure historical trajectories on disk are loaded into upstream memory asynchronously
 	if port > 0 && !HasSyncedHistoricalTrajectories(port) {
-		go func(prt int, tok string) {
+		prt, tok := port, token
+		safeGo("rpc.syncHistoricalTrajectories", func() {
 			_ = p.SyncHistoricalTrajectories(prt, tok)
-		}(port, token)
+		})
 	}
 
 	bodyBytes, cleanup, _ := readBodyToPool(r.Body, 5*1024*1024)
@@ -1922,9 +1993,16 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 		return details, true, listChanged
 	}
 
-	go func() {
+	safeGo("proxyRPC.bgProbeBatch", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 		defer cancel()
+
+		doneClosed := false
+		defer func() {
+			if !doneClosed {
+				close(done)
+			}
+		}()
 
 		var (
 			wg        sync.WaitGroup
@@ -1932,8 +2010,9 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 		)
 
 		for _, cand := range batch {
+			c := cand
 			wg.Add(1)
-			go func(c probeCandidate) {
+			safeGo("proxyRPC.bgProbeOne", func() {
 				defer wg.Done()
 				details, ok, listChanged := probeOne(ctx, c)
 				if !ok {
@@ -1945,10 +2024,11 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 					anySignal = true
 				}
 				changedMu.Unlock()
-			}(cand)
+			})
 		}
 
 		wg.Wait()
+		doneClosed = true
 		close(done)
 		if anySignal {
 			p.notifyEnrichedListChanged()
@@ -1956,7 +2036,8 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 
 		// Drain remaining P1/P2 (running/unread) candidates in bounded waves off the hot path.
 		if len(overflow) > 0 {
-			go func(rem []probeCandidate) {
+			rem := overflow
+			safeGo("proxyRPC.bgProbeOverflow", func() {
 				drainCtx, drainCancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer drainCancel()
 				for offset := 0; offset < len(rem); offset += trajBgProbeMaxBatch {
@@ -1990,8 +2071,9 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 						wChanged bool
 					)
 					for _, cand := range wave {
+						c := cand
 						wwg.Add(1)
-						go func(c probeCandidate) {
+						safeGo("proxyRPC.bgProbeWaveOne", func() {
 							defer wwg.Done()
 							_, ok, changed := probeOne(drainCtx, c)
 							if ok && changed {
@@ -1999,16 +2081,16 @@ func (p *Proxy) probeTrajectoryCandidatesAsync(ordered []probeCandidate, port in
 								wChanged = true
 								wMu.Unlock()
 							}
-						}(cand)
+						})
 					}
 					wwg.Wait()
 					if wChanged {
 						p.notifyEnrichedListChanged()
 					}
 				}
-			}(overflow)
+			})
 		}
-	}()
+	})
 
 	collect := func() map[string]TrajectoryDetails {
 		changedMu.Lock()
@@ -2414,12 +2496,50 @@ func isGrpcWebFramed(data []byte) bool {
 	return idx == len(data)
 }
 
+var (
+	fileTypePrefixBytes      = []byte(`"FILE_TYPE_`)
+	fileTypeDirSuffix        = []byte(`DIRECTORY"`)
+	fileTypeFileSuffix       = []byte(`FILE"`)
+	fileTypeSymlinkSuffix    = []byte(`SYMLINK"`)
+	fileTypeUnspecifiedSuf   = []byte(`UNSPECIFIED"`)
+)
+
+// replaceFileTypeEnums replaces all four proto FILE_TYPE_* JSON enum strings with their
+// numeric values in a single linear pass and at most one allocation.
 func replaceFileTypeEnums(body []byte) []byte {
-	body = bytes.ReplaceAll(body, []byte(`"FILE_TYPE_DIRECTORY"`), []byte(`2`))
-	body = bytes.ReplaceAll(body, []byte(`"FILE_TYPE_FILE"`), []byte(`1`))
-	body = bytes.ReplaceAll(body, []byte(`"FILE_TYPE_SYMLINK"`), []byte(`3`))
-	body = bytes.ReplaceAll(body, []byte(`"FILE_TYPE_UNSPECIFIED"`), []byte(`0`))
-	return body
+	idx := bytes.Index(body, fileTypePrefixBytes)
+	if idx < 0 {
+		return body
+	}
+	out := make([]byte, 0, len(body))
+	pos := 0
+	for {
+		out = append(out, body[pos:pos+idx]...)
+		start := pos + idx
+		rest := body[start+len(fileTypePrefixBytes):]
+		switch {
+		case bytes.HasPrefix(rest, fileTypeDirSuffix):
+			out = append(out, '2')
+			pos = start + len(fileTypePrefixBytes) + len(fileTypeDirSuffix)
+		case bytes.HasPrefix(rest, fileTypeFileSuffix):
+			out = append(out, '1')
+			pos = start + len(fileTypePrefixBytes) + len(fileTypeFileSuffix)
+		case bytes.HasPrefix(rest, fileTypeSymlinkSuffix):
+			out = append(out, '3')
+			pos = start + len(fileTypePrefixBytes) + len(fileTypeSymlinkSuffix)
+		case bytes.HasPrefix(rest, fileTypeUnspecifiedSuf):
+			out = append(out, '0')
+			pos = start + len(fileTypePrefixBytes) + len(fileTypeUnspecifiedSuf)
+		default:
+			out = append(out, fileTypePrefixBytes...)
+			pos = start + len(fileTypePrefixBytes)
+		}
+		idx = bytes.Index(body[pos:], fileTypePrefixBytes)
+		if idx < 0 {
+			out = append(out, body[pos:]...)
+			return out
+		}
+	}
 }
 
 // normalizeFileTypes transforms proto enum string values ("FILE_TYPE_DIRECTORY", etc.)

@@ -195,7 +195,10 @@ func (h *eventsHub) subscribeWithOptions(start func(ctx context.Context, nudge <
 		h.cancel = cancel
 		h.nudge = make(chan struct{}, 1)
 		h.hasSig = false // re-baseline: do not report changes that happened while nobody listened
-		go start(ctx, h.nudge)
+		nudgeCh := h.nudge
+		safeGo("events.detector", func() {
+			start(ctx, nudgeCh)
+		})
 	}
 	h.mu.Unlock()
 
@@ -834,7 +837,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	conn.SetPongHandler(func(string) error {
 		return conn.SetReadDeadline(time.Now().Add(eventsReadTimeout))
 	})
-	go func() {
+	safeGo("events.readPump", func() {
 		defer close(closed)
 		for {
 			if _, _, err := conn.ReadMessage(); err != nil {
@@ -842,7 +845,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 			_ = conn.SetReadDeadline(time.Now().Add(eventsReadTimeout))
 		}
-	}()
+	})
 
 	helloUnchanged := false
 	if hasSinceRev && sinceRevErr == nil {

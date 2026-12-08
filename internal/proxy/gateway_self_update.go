@@ -517,7 +517,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		restartDelay = 600 * time.Millisecond
 	}
 
-	go func() {
+	safeGo("selfUpdate.run", func() {
 		ctx, cancel := context.WithTimeout(context.Background(), selfUpdateJobTimeout)
 		defer cancel()
 
@@ -604,7 +604,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		p.selfUpdate.lastErr = ""
 		p.selfUpdate.updatedAt = time.Now()
 		p.selfUpdate.mu.Unlock()
-	}()
+	})
 
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"ok":          true,

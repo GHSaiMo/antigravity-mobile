@@ -85,7 +85,10 @@ func (h *reactiveAgentStateHub) startSlotLocked(p *Proxy, slot *agentStateStream
 	slot.port = port
 	slot.live = false
 	cid := slot.cascadeID
-	go h.runSlot(ctx, p, slot, cid)
+	safeGo("reactiveAgentState.runSlot", func() {
+		defer h.setSlotLive(slot, false)
+		h.runSlot(ctx, p, slot, cid)
+	})
 }
 
 func (h *reactiveAgentStateHub) release(cascadeID string) {
@@ -913,8 +916,12 @@ func (h *reactiveSummariesHub) startLocked(p *Proxy, port int) {
 	if h.readyCh == nil {
 		h.readyCh = make(chan struct{})
 	}
-	go h.run(ctx, p, port)
-	go h.runRemoteCoordinator(ctx, p, port)
+	safeGo("reactiveSummaries.run", func() {
+		h.run(ctx, p, port)
+	})
+	safeGo("reactiveSummaries.remoteCoordinator", func() {
+		h.runRemoteCoordinator(ctx, p, port)
+	})
 }
 
 func (h *reactiveSummariesHub) StopAll() {
@@ -1204,7 +1211,7 @@ func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Prox
 	for _, backend := range remoteSummaryBackends {
 		b := backend
 		wg.Add(1)
-		go func() {
+		safeGo("reactiveSummaries.remoteBackend:"+b, func() {
 			defer wg.Done()
 			if !p.probeRemoteBackendSupported(ctx, port, token, b) {
 				return
@@ -1213,7 +1220,7 @@ func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Prox
 				return
 			}
 			h.runRemoteBackend(ctx, p, port, b)
-		}()
+		})
 	}
 	wg.Wait()
 }

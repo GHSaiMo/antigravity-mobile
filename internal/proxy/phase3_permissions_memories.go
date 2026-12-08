@@ -1147,7 +1147,7 @@ func (p *Proxy) schedulePermissionRestoreVerification(wantedMode string, epoch, 
 	p.permSwitchVerifyCancel = cancel
 	p.permSwitchMu.Unlock()
 
-	go func() {
+	safeGo("permissions.delayedRestoreVerify", func() {
 		defer func() {
 			cancel()
 			p.permSwitchMu.Lock()
@@ -1206,7 +1206,7 @@ func (p *Proxy) schedulePermissionRestoreVerification(wantedMode string, epoch, 
 					"reason", reason, "elapsed", elapsed, "from", cur.Mode, "to", effectiveMode, "clamped", clamped)
 			}
 		}
-	}()
+	})
 }
 
 // MemoryEntry represents a unified rule, GEMINI.md instruction, or cascade memory item.

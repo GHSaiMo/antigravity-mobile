@@ -218,7 +218,7 @@ func (p *Proxy) scheduleActiveTasksPrewarmWithCoord(coord *activePrewarmCoordina
 
 	for _, cand := range toWarm {
 		c := cand
-		go func() {
+		safeGo("activePrewarm.worker", func() {
 			coord.sem <- struct{}{}
 			defer func() {
 				<-coord.sem
@@ -248,6 +248,6 @@ func (p *Proxy) scheduleActiveTasksPrewarmWithCoord(coord *activePrewarmCoordina
 				// prefetch and WS init hit warm memory in <2ms.
 				_ = p.ParseTrajectoryDetailsCached(resp)
 			}
-		}()
+		})
 	}
 }

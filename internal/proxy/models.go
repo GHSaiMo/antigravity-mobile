@@ -1015,7 +1015,9 @@ func (p *Proxy) warmLiveModels() {
 	if !liveModels.needsRefresh() {
 		return
 	}
-	go p.ensureLiveModels(context.Background())
+	safeGo("models.ensureLiveModels", func() {
+		p.ensureLiveModels(context.Background())
+	})
 }
 
 // fetchOrchestratorRoles queries GetMendelFlags for Antigravity's dynamic Orchestrator

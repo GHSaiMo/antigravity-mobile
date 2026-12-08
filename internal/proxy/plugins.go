@@ -138,26 +138,26 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 		wg                                                    sync.WaitGroup
 	)
 	wg.Add(5)
-	go func() {
+	safeGo("plugins.getSidecars", func() {
 		defer wg.Done()
 		scBody, okSc = fetchUpstreamJSON("GetSidecars")
-	}()
-	go func() {
+	})
+	safeGo("plugins.getAllPlugins", func() {
 		defer wg.Done()
 		allPluginsBody, okAll = fetchUpstreamJSON("GetAllPlugins")
-	}()
-	go func() {
+	})
+	safeGo("plugins.listAuthProviders", func() {
 		defer wg.Done()
 		authProvidersBody, okAuth = fetchUpstreamJSON("ListPluginAuthProviders")
-	}()
-	go func() {
+	})
+	safeGo("plugins.listPermissionGrants", func() {
 		defer wg.Done()
 		grantsBody, okGrants = fetchUpstreamJSON("ListPluginPermissionGrants")
-	}()
-	go func() {
+	})
+	safeGo("plugins.fetchAdminControls", func() {
 		defer wg.Done()
 		adminCtrl = p.fetchAdminControls(r.Context())
-	}()
+	})
 	wg.Wait()
 	resp.AdminControlsApplicable = adminCtrl.Applicable
 	resp.MarketplaceDisabled = adminCtrl.MarketplaceDisabled

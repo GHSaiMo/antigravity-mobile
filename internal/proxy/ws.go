@@ -484,7 +484,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeBoth()
 
-	go func() {
+	safeGo("ws.heartbeat", func() {
 		ticker := time.NewTicker(20 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -496,7 +496,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				_ = upstreamConn.WriteControl(websocket.PingMessage, []byte("ping"), time.Now().Add(5*time.Second))
 			}
 		}
-	}()
+	})
 
 	const wsWriteChunkTimeout = 10 * time.Second
 
@@ -594,7 +594,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Pump: Client -> Upstream (streaming — avoids loading full messages into memory)
-	go func() {
+	safeGo("ws.clientToUpstream", func() {
 		defer wg.Done()
 		defer closeBoth()
 		const initialMethodScanBytes = 4096
@@ -677,10 +677,10 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	}()
+	})
 
 	// Pump: Upstream -> Client (streaming with smart small-message normalization)
-	go func() {
+	safeGo("ws.upstreamToClient", func() {
 		defer wg.Done()
 		defer closeBoth()
 
@@ -779,7 +779,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-	}()
+	})
 
 	wg.Wait()
 }
@@ -1052,7 +1052,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	defer closeBoth()
 
-	go func() {
+	safeGo("voiceWS.heartbeat", func() {
 		ticker := time.NewTicker(20 * time.Second)
 		defer ticker.Stop()
 		for {
@@ -1064,12 +1064,12 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 				_ = upstreamConn.WriteControl(websocket.PingMessage, []byte("ping"), time.Now().Add(5*time.Second))
 			}
 		}
-	}()
+	})
 
 	upstreamDone := make(chan struct{})
 
 	// Pump: Client -> Upstream (16kHz PCM16LE mic_audio & settings_update binary frames)
-	go func() {
+	safeGo("voiceWS.clientToUpstream", func() {
 		defer wg.Done()
 		defer closeBoth()
 		for {
@@ -1102,10 +1102,10 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-	}()
+	})
 
 	// Pump: Upstream -> Client (24kHz PCM16LE voice_audio, status, transcripts, clear_audio)
-	go func() {
+	safeGo("voiceWS.upstreamToClient", func() {
 		defer close(upstreamDone)
 		defer wg.Done()
 		defer closeBoth()
@@ -1127,7 +1127,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 		}
-	}()
+	})
 
 	wg.Wait()
 
@@ -1140,7 +1140,8 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		p.notifyStreamTouch(cascadeID)
 		delays := append([]time.Duration(nil), voicePostCloseRefreshDelays...)
 		if len(delays) > 0 {
-			go func(cid string, waitList []time.Duration) {
+			cid, waitList := cascadeID, delays
+			safeGo("voiceWS.postCloseRefresh", func() {
 				var prev time.Duration
 				for _, d := range waitList {
 					step := d - prev
@@ -1151,7 +1152,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 					ClearTrajectoryCache(cid)
 					p.notifyStreamTouch(cid)
 				}
-			}(cascadeID, delays)
+			})
 		}
 	}
 }

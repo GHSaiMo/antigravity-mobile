@@ -993,7 +993,8 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 				titles[e.CascadeID] = e.Title
 			}
 		}
-		go func(pid string, ids []string, tmap map[string]string) {
+		pid, ids, tmap := parentID, sideIDs, titles
+		safeGo("btw.syncParentAnnotations", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			_, _, _ = p.callUpstreamRPC(ctx, "UpdateConversationAnnotations", map[string]interface{}{
@@ -1004,7 +1005,7 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 					"sideQuestionTitles":     tmap,
 				},
 			})
-		}(parentID, sideIDs, titles)
+		})
 	}
 
 	resp := map[string]interface{}{
@@ -1274,7 +1275,8 @@ func (p *Proxy) notifySideQuestionDeleted(sideID string) {
 				tmap[e.CascadeID] = e.Title
 			}
 		}
-		go func(pid string, keepIDs []string, titles map[string]string) {
+		pid, keepIDs, titlesMap := parentID, ids, tmap
+		safeGo("btw.pruneParentAnnotations", func() {
 			ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
 			defer cancel()
 			_, _, _ = p.callUpstreamRPC(ctx, "UpdateConversationAnnotations", map[string]interface{}{
@@ -1282,10 +1284,10 @@ func (p *Proxy) notifySideQuestionDeleted(sideID string) {
 				"mergeAnnotations": true,
 				"annotations": map[string]interface{}{
 					"sideQuestionCascadeIds": keepIDs,
-					"sideQuestionTitles":     titles,
+					"sideQuestionTitles":     titlesMap,
 				},
 			})
-		}(parentID, ids, tmap)
+		})
 	}
 }
 

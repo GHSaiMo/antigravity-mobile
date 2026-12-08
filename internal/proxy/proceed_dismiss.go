@@ -463,7 +463,9 @@ func (p *Proxy) notifyCascadeAlertCleared(cascadeID, dismissKey, finalStatus str
 	sink := p.notifier
 	p.mu.RUnlock()
 	if clearer, ok := sink.(CascadeAlertClearSink); ok && clearer != nil {
-		go clearer.OnCascadeAlertCleared(cascadeID, dismissKey, finalStatus)
+		safeGo("proceed.onCascadeAlertCleared", func() {
+			clearer.OnCascadeAlertCleared(cascadeID, dismissKey, finalStatus)
+		})
 	}
 }
 

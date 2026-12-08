@@ -423,7 +423,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 	}
 	waitChs = append(waitChs, batchDone)
 
-	go func() {
+	safeGo("swarm.translateBatch", func() {
 		defer func() {
 			lt.mu.Lock()
 			for _, k := range toKeys {
@@ -593,7 +593,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 				p.notifyStreamTouch(cascadeID)
 			}
 		}
-	}()
+	})
 
 	return waitChs
 }

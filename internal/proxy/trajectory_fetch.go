@@ -449,7 +449,7 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 	var wg sync.WaitGroup
 	for i := 0; i < concurrency; i++ {
 		wg.Add(1)
-		go func() {
+		safeGo("trajectory.syncHistoricalWorker", func() {
 			defer wg.Done()
 			for cid := range workCh {
 				if consecutiveErrs.Load() >= 4 {
@@ -468,7 +468,7 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 					}
 				}
 			}
-		}()
+		})
 	}
 	wg.Wait()
 	close(successCh)
@@ -985,10 +985,14 @@ func (g *trajFlightGroup) doCtx(ctx context.Context, key string, fn func(context
 	if !ok {
 		c = &trajFlightCall{done: make(chan struct{})}
 		g.calls[key] = c
-		go func() {
+		safeGo("trajFlights.do", func() {
 			upCtx, cancel := context.WithTimeout(context.Background(), trajFlightTimeout)
+			completed := false
 			defer func() {
 				cancel()
+				if !completed {
+					c.err = errFlightPanicked
+				}
 				g.mu.Lock()
 				if g.calls[key] == c {
 					delete(g.calls, key)
@@ -997,7 +1001,8 @@ func (g *trajFlightGroup) doCtx(ctx context.Context, key string, fn func(context
 				close(c.done)
 			}()
 			c.data, c.err = fn(upCtx)
-		}()
+			completed = true
+		})
 	}
 	g.mu.Unlock()
 

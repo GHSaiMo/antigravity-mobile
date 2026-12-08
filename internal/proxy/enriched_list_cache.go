@@ -339,7 +339,7 @@ func (p *Proxy) scheduleSummariesDelta(prevRev, newRev uint64, needFullDelta, ne
 	c.deltaWorkerRunning = true
 	c.mu.Unlock()
 
-	go p.runSummariesDeltaWorker()
+	safeGo("enrichedList.deltaWorker", p.runSummariesDeltaWorker)
 }
 
 func (p *Proxy) runSummariesDeltaWorker() {

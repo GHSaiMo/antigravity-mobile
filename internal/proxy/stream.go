@@ -486,7 +486,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 		clientConn.SetReadDeadline(time.Now().Add(45 * time.Second))
 		return nil
 	})
-	go func() {
+	safeGo("stream.readPump", func() {
 		defer close(closeCh)
 		for {
 			_, _, err := clientConn.ReadMessage()
@@ -496,7 +496,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			// Reset read deadline on any client message
 			clientConn.SetReadDeadline(time.Now().Add(45 * time.Second))
 		}
-	}()
+	})
 
 	// P7: do the first fetch synchronously before entering the select loop to
 	// eliminate the 50ms latency on initial stream push.
@@ -624,7 +624,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			doneRelay := make(chan struct{})
 			relayExited := make(chan struct{})
 			var relayOnce sync.Once
-			go func() {
+			safeGo("stream.progressRelay", func() {
 				defer close(relayExited)
 				for {
 					select {
@@ -636,7 +636,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 						return
 					}
 				}
-			}()
+			})
 			stopProgressRelay = func() {
 				relayOnce.Do(func() {
 					close(doneRelay)
@@ -816,10 +816,11 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			if firstPush {
 				cards, _ := p.buildSideQuestionCardsForLangFast(cascadeID, details.AllMessages, streamUILang)
 				details.SideQuestions = cards
-				go func(cid string, pPort int, pTok string) {
+				cid, pPort, pTok := cascadeID, port, token
+				safeGo("stream.sideQuestions", func() {
 					p.collectSideQuestionEntries(context.Background(), cid, pPort, pTok)
 					p.notifyStreamTouch(cid)
-				}(cascadeID, port, token)
+				})
 			} else {
 				details.SideQuestions = p.buildSideQuestionCardsForLang(r.Context(), cascadeID, details.AllMessages, port, token, streamUILang)
 			}
@@ -841,11 +842,12 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				details.QueuedMessages = qm
 				fetchedLivePending = true
 			} else {
-				go func(cid string, pPort int, pTok string) {
+				cid, pPort, pTok := cascadeID, port, token
+				safeGo("stream.pendingMessages", func() {
 					if qm := p.GetCachedOrFetchPendingMessages(cid, pPort, pTok); len(qm) > 0 {
 						p.notifyStreamTouch(cid)
 					}
-				}(cascadeID, port, token)
+				})
 			}
 		} else if firstPush || details.Status == "CASCADE_RUN_STATUS_RUNNING" || len(details.QueuedMessages) > 0 || prevQueuedCount > 0 {
 			if qm := p.GetCachedOrFetchPendingMessages(cascadeID, port, token); qm != nil {
@@ -868,11 +870,12 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				baseMeta = cachedMeta
 			} else {
 				// Defer cold upstream generator metadata + subagent BFS so the first chat frame paints immediately.
-				go func(cid string, pPort int, pTok string) {
+				cid, pPort, pTok := cascadeID, port, token
+				safeGo("stream.generatorMetadata", func() {
 					if m := p.fetchUpstreamGeneratorMetadata(cid, pPort, pTok); m != nil {
 						p.notifyStreamTouch(cid)
 					}
-				}(cascadeID, port, token)
+				})
 			}
 		} else {
 			baseMeta = p.fetchUpstreamGeneratorMetadata(cascadeID, port, token)

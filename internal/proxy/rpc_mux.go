@@ -267,7 +267,7 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 		return conn.SetReadDeadline(time.Now().Add(muxReadTimeout))
 	})
 
-	go func() {
+	safeGo("rpcMux.ping", func() {
 		pingTicker := time.NewTicker(muxPingInterval)
 		defer pingTicker.Stop()
 		for {
@@ -281,7 +281,7 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 		}
-	}()
+	})
 
 	wsNode := strings.TrimSpace(r.URL.Query().Get("mgy_node"))
 	wsAcceptLang := strings.TrimSpace(r.Header.Get("Accept-Language"))

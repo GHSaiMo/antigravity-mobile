@@ -891,7 +891,7 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 	}
 	waitChs = append(waitChs, batchDone)
 
-	go func() {
+	safeGo("liveText.stepPlanBatch", func() {
 		defer func() {
 			lt.mu.Lock()
 			for _, k := range toKeys {
@@ -1066,7 +1066,7 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			}
 			p.events.requestCheck()
 		}
-	}()
+	})
 
 	return waitChs
 }
@@ -1189,7 +1189,7 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 	lt.inFlight[key] = done
 	lt.mu.Unlock()
 
-	go func() {
+	safeGo("liveText.focusTranslate", func() {
 		defer func() {
 			lt.mu.Lock()
 			if lt.inFlight[key] == done {
@@ -1287,7 +1287,7 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 		if cleaned != "" && cascadeID != "" {
 			p.notifyStreamTouch(cascadeID)
 		}
-	}()
+	})
 
 	return done
 }

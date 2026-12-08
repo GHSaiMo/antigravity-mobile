@@ -1444,7 +1444,7 @@ func StartInboxJanitor(stop <-chan struct{}) {
 			slog.Info("[Attachments] expired files removed", "count", n)
 		}
 	}
-	go func() {
+	safeGo("attachments.inboxCleanup", func() {
 		run()
 		t := time.NewTicker(6 * time.Hour)
 		defer t.Stop()
@@ -1456,5 +1456,5 @@ func StartInboxJanitor(stop <-chan struct{}) {
 				return
 			}
 		}
-	}()
+	})
 }

@@ -240,7 +240,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 	slog.Info(fmt.Sprintf("[Proxy] ⚡ Pre-warmed desktop main.js [%s] (%d KB gzip)", defaultLang, len(item.gzipBody)/1024))
 
 	// Proactively pre-warm GetAuthStatus and GetCascadeNuxes in background so initial desktop load has 0ms latency
-	go func() {
+	safeGo("desktopStatic.prewarmAuthAndNux", func() {
 		isStillActive := func() bool {
 			curPort, curToken := p.ActiveUpstream()
 			return curPort == port && curToken == token
@@ -250,6 +250,9 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 		}
 
 		// 1. Pre-warm GetAuthStatus (upstream Google Auth latency is 3.5s - 6.5s)
+		p.authStatusCacheMu.RLock()
+		authGen := p.authStatusCacheGen
+		p.authStatusCacheMu.RUnlock()
 		authURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetAuthStatus", port)
 		authCtx, authCancel := context.WithTimeout(context.Background(), 15*time.Second)
 		authReq, err := http.NewRequestWithContext(authCtx, http.MethodPost, authURL, strings.NewReader("{}"))
@@ -264,7 +267,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 				if resp.StatusCode == http.StatusOK {
 					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 && isStillActive() {
 						p.authStatusCacheMu.Lock()
-						if isStillActive() {
+						if isStillActive() && p.authStatusCacheGen == authGen {
 							p.authStatusCacheBody = data
 							p.authStatusCacheHeaders = resp.Header.Clone()
 							p.authStatusCachedAt = time.Now()
@@ -292,6 +295,9 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 		if nuxClient == nil {
 			return
 		}
+		p.nuxCacheMu.RLock()
+		nuxGen := p.nuxCacheGen
+		p.nuxCacheMu.RUnlock()
 		nuxURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeNuxes", port)
 		nuxCtx, nuxCancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer nuxCancel()
@@ -307,7 +313,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 				if resp.StatusCode == http.StatusOK {
 					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 && isStillActive() {
 						p.nuxCacheMu.Lock()
-						if isStillActive() {
+						if isStillActive() && p.nuxCacheGen == nuxGen {
 							p.nuxCacheBody = data
 							p.nuxCacheHeaders = resp.Header.Clone()
 							p.nuxCachedAt = time.Now()
@@ -321,7 +327,7 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 				_ = resp.Body.Close()
 			}
 		}
-	}()
+	})
 }
 
 // desktopStaticCacheControl lets browsers keep static assets for a day, except main.js: its

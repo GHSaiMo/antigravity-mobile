@@ -393,7 +393,10 @@ func (p *Proxy) handleFocusSession(w http.ResponseWriter, r *http.Request) {
 	p.SetMobileFocus(cascadeID, title)
 
 	// Pre-warm cache for the newly focused cascade
-	go p.prewarmCascadeCache(cascadeID)
+	cid := cascadeID
+	safeGo("cursor.prewarmCascadeCache", func() {
+		p.prewarmCascadeCache(cid)
+	})
 
 	now := time.Now()
 	w.Header().Set("Content-Type", "application/json")

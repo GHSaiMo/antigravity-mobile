@@ -295,7 +295,8 @@ func (p *Proxy) cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, super
 			return
 		}
 		// Retry direct delete in background on transient error.
-		go func(msgID string) {
+		msgID := supersedesMsgID
+		safeGo("cascade.supersedeDirectDelete", func() {
 			for _, wait := range supersedeProbeDelays {
 				time.Sleep(wait)
 				curPort, curToken := p.ActiveUpstream()
@@ -313,7 +314,7 @@ func (p *Proxy) cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, super
 					return
 				}
 			}
-		}(supersedesMsgID)
+		})
 		return
 	}
 
@@ -343,8 +344,8 @@ func (p *Proxy) cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, super
 	// Not in upstream yet (e.g. concurrent WHEN_IDLE upload was already mid-flight to upstream):
 	// run bounded background follow-up probes to catch and remove it as soon as it lands.
 	delays := append([]time.Duration(nil), supersedeProbeDelays...)
-	go func(probeDelays []time.Duration) {
-		for _, wait := range probeDelays {
+	safeGo("cascade.supersedeProbeDelete", func() {
+		for _, wait := range delays {
 			time.Sleep(wait)
 			curPort, curToken := p.ActiveUpstream()
 			if curPort <= 0 {
@@ -354,7 +355,7 @@ func (p *Proxy) cleanupSupersededQueuedMessage(cascadeID, supersedesMsgID, super
 				return
 			}
 		}
-	}(delays)
+	})
 }
 
 func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string, port int, token string) {
