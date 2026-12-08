@@ -1323,17 +1323,29 @@ func TestCLIHelp_14LangParityAndZeroForbiddenTerms(t *testing.T) {
 		if err != nil {
 			t.Fatalf("os.Pipe: %v", err)
 		}
-		os.Stdout = w
-		done := make(chan string, 1)
+		var (
+			out     []byte
+			readErr error
+		)
+		done := make(chan struct{})
 		go func() {
-			out, _ := io.ReadAll(r)
-			_ = r.Close()
-			done <- string(out)
+			defer close(done)
+			out, readErr = io.ReadAll(r)
 		}()
-		fn()
-		_ = w.Close()
-		os.Stdout = old
-		return <-done
+		os.Stdout = w
+		func() {
+			defer func() {
+				os.Stdout = old
+				_ = w.Close()
+			}()
+			fn()
+		}()
+		<-done
+		_ = r.Close()
+		if readErr != nil {
+			t.Fatalf("io.ReadAll: %v", readErr)
+		}
+		return string(out)
 	}
 
 	langs := []struct {

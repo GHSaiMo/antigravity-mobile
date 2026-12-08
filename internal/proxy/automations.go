@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"antigravity-mobile/internal/i18n"
@@ -511,8 +512,35 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	// 3. Collect events and enrich LastRunAt / NextRunAt
+	// 3. Collect events (merging local disk files + upstream GetSidecarEvents RPC) and enrich LastRunAt / NextRunAt
 	now := time.Now()
+	reqLang := resolveRequestUILang(r)
+	rpcEventsBySID := make(map[string][]sidecarEventWithTS, len(schedulesMap))
+	if port > 0 && p != nil && p.mediumClient != nil && len(schedulesMap) > 0 {
+		var rpcMu sync.Mutex
+		var wg sync.WaitGroup
+		sem := make(chan struct{}, 4)
+		for sid, sc := range schedulesMap {
+			sid := sid
+			name := sc.Name
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				sem <- struct{}{}
+				defer func() { <-sem }()
+				evCtx, cancel := context.WithTimeout(r.Context(), 1500*time.Millisecond)
+				defer cancel()
+				evs := p.fetchUpstreamSidecarEventsForLang(evCtx, port, token, sid, name, 20, reqLang)
+				if len(evs) > 0 {
+					rpcMu.Lock()
+					rpcEventsBySID[sid] = evs
+					rpcMu.Unlock()
+				}
+			}()
+		}
+		wg.Wait()
+	}
+
 	allEvents := make([]AutomationEvent, 0)
 	for sid, sc := range schedulesMap {
 		// Only report NextRunAt when the schedule is enabled (avoid stale timestamps when paused)
@@ -522,8 +550,10 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 			sc.NextRunAt = ""
 		}
 
-		// Read local historical events
-		events := readLocalSidecarEventsForLang(sid, sc.Name, 20, resolveRequestUILang(r))
+		// Merge local disk events with upstream GetSidecarEvents RPC results so mismatched data
+		// directories or --reuse-conversation / alternate payload shapes never drop run history.
+		diskEvents := readLocalSidecarEventRecordsForLang(sid, sc.Name, 20, reqLang)
+		events := mergeSidecarEventRecords(diskEvents, rpcEventsBySID[sid], 20)
 		latestTS := ""
 		if len(events) > 0 {
 			latestTS = events[0].Timestamp
@@ -534,24 +564,20 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 		if starting, startedAt := isAutomationStarting(sid, latestTS, now); starting {
 			sc.Starting = true
 			allEvents = append(allEvents, AutomationEvent{
-				ID:        fmt.Sprintf("starting-%s-%d", sid, startedAt.UnixMilli()),
+				ID:         fmt.Sprintf("starting-%s-%d", sid, startedAt.UnixMilli()),
 				ScheduleID: sid,
-				SidecarID: sid,
-				RunStatus: "starting",
-				Status:    "starting",
-				Timestamp: startedAt.UTC().Format(time.RFC3339),
-				Message:   "Starting",
+				SidecarID:  sid,
+				RunStatus:  "starting",
+				Status:     "starting",
+				Timestamp:  startedAt.UTC().Format(time.RFC3339),
+				Message:    "Starting",
 			})
 		}
 	}
 
-	// Sort events by timestamp descending (newest first)
-	sort.Slice(allEvents, func(i, j int) bool {
-		return allEvents[i].Timestamp > allEvents[j].Timestamp
-	})
-	if len(allEvents) > 50 {
-		allEvents = allEvents[:50]
-	}
+	// Sort newest-first while guaranteeing every automation keeps its most recent runs
+	// instead of letting a high-frequency (e.g. hourly) schedule evict daily/weekly history.
+	allEvents = capAutomationEventsFairly(allEvents, 60, 5, 200)
 	p.annotateAutomationEventsConversationExists(r.Context(), port, token, allEvents)
 
 	// Resolve friendly projectName for schedules bound to a user project (skipping sidecar shadow projects)
@@ -1221,14 +1247,211 @@ func readLocalSidecars() map[string]*AutomationSchedule {
 	return result
 }
 
+type sidecarEventWithTS struct {
+	event AutomationEvent
+	tsMs  int64
+}
+
+func parseSidecarTimestampMs(raw json.RawMessage) int64 {
+	trimmed := strings.TrimSpace(string(raw))
+	if trimmed == "" || trimmed == "null" {
+		return 0
+	}
+	if strings.HasPrefix(trimmed, `"`) {
+		var s string
+		if json.Unmarshal(raw, &s) == nil {
+			if ms, err := strconv.ParseInt(strings.TrimSpace(s), 10, 64); err == nil && ms > 0 {
+				return ms
+			}
+		}
+		return 0
+	}
+	if ms, err := strconv.ParseInt(trimmed, 10, 64); err == nil && ms > 0 {
+		return ms
+	}
+	if f, err := strconv.ParseFloat(trimmed, 64); err == nil && f > 0 {
+		return int64(f)
+	}
+	return 0
+}
+
+func extractConvAndPromptFromObj(raw json.RawMessage) (convID, prompt string) {
+	if len(raw) == 0 {
+		return "", ""
+	}
+	var obj map[string]json.RawMessage
+	if json.Unmarshal(raw, &obj) != nil || len(obj) == 0 {
+		return "", ""
+	}
+	readStr := func(keys ...string) string {
+		for _, k := range keys {
+			v, ok := obj[k]
+			if !ok || len(v) == 0 {
+				continue
+			}
+			var s string
+			if json.Unmarshal(v, &s) == nil {
+				if trimmed := strings.TrimSpace(s); trimmed != "" {
+					return trimmed
+				}
+			}
+		}
+		return ""
+	}
+	convID = readStr("conversationId", "conversation_id", "cascadeId", "cascade_id")
+	prompt = readStr("prompt", "message", "text")
+	return convID, prompt
+}
+
+// extractSidecarEventPayload extracts (conversationId, prompt) from a sidecar event payload map,
+// supporting standard newConversation events as well as --reuse-conversation / sendMessage /
+// snake_case / future oneof payload shapes.
+func extractSidecarEventPayload(payload map[string]json.RawMessage) (convID, prompt string) {
+	if len(payload) == 0 {
+		return "", ""
+	}
+	preferredKeys := []string{
+		"newConversation", "new_conversation",
+		"reuseConversation", "reuse_conversation",
+		"continueConversation", "continue_conversation",
+		"sendMessage", "send_message",
+		"conversationMessage", "conversation_message",
+		"appendMessage", "append_message",
+		"conversation",
+	}
+	for _, k := range preferredKeys {
+		if raw, ok := payload[k]; ok {
+			c, p := extractConvAndPromptFromObj(raw)
+			if convID == "" && c != "" {
+				convID = c
+			}
+			if prompt == "" && p != "" {
+				prompt = p
+			}
+			if convID != "" && prompt != "" {
+				return convID, prompt
+			}
+		}
+	}
+	// Top-level payload fallback (e.g. flat {"conversationId":"...","prompt":"..."}).
+	if rawPayload, err := json.Marshal(payload); err == nil {
+		c, p := extractConvAndPromptFromObj(rawPayload)
+		if convID == "" && c != "" {
+			convID = c
+		}
+		if prompt == "" && p != "" {
+			prompt = p
+		}
+		if convID != "" && prompt != "" {
+			return convID, prompt
+		}
+	}
+	// Deterministic fallback across any other nested object in payload.
+	keys := make([]string, 0, len(payload))
+	for k := range payload {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	for _, k := range keys {
+		c, p := extractConvAndPromptFromObj(payload[k])
+		if convID == "" && c != "" {
+			convID = c
+		}
+		if prompt == "" && p != "" {
+			prompt = p
+		}
+		if convID != "" && prompt != "" {
+			return convID, prompt
+		}
+	}
+	return convID, prompt
+}
+
+func parseSidecarEventRecord(id, sidecarID, friendlyName string, fallbackTime time.Time, data []byte, resolvedLang string) (sidecarEventWithTS, bool) {
+	var raw struct {
+		TimestampMs    json.RawMessage            `json:"timestampMs"`
+		TimestampMsAlt json.RawMessage            `json:"timestamp_ms"`
+		Error          string                     `json:"error"`
+		Payload        map[string]json.RawMessage `json:"payload"`
+		ConversationID string                     `json:"conversationId"`
+		ConvIDAlt      string                     `json:"conversation_id"`
+	}
+	if json.Unmarshal(data, &raw) != nil {
+		return sidecarEventWithTS{}, false
+	}
+
+	tsMs := parseSidecarTimestampMs(raw.TimestampMs)
+	if tsMs == 0 {
+		tsMs = parseSidecarTimestampMs(raw.TimestampMsAlt)
+	}
+	tsStr := ""
+	if tsMs > 0 {
+		tsStr = time.UnixMilli(tsMs).In(time.Local).Format("2006-01-02 15:04:05")
+	} else if !fallbackTime.IsZero() {
+		tsMs = fallbackTime.UnixMilli()
+		tsStr = fallbackTime.In(time.Local).Format("2006-01-02 15:04:05")
+	}
+
+	convID, prompt := extractSidecarEventPayload(raw.Payload)
+	if convID == "" {
+		convID = strings.TrimSpace(raw.ConversationID)
+		if convID == "" {
+			convID = strings.TrimSpace(raw.ConvIDAlt)
+		}
+	}
+
+	status := "success"
+	msg := i18n.T14For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı", "Tự động hóa đã hoàn tất", "자동화 실행 완료", "Automação concluída", "Автоматизация завершена", "Automatización completada", "Automatisierung abgeschlossen", "Automatisation terminée", "Otomatisasi selesai", "การทำงานอัตโนมัติเสร็จสมบูรณ์")
+	if strings.TrimSpace(raw.Error) != "" {
+		status = "error"
+		msg = raw.Error
+	} else if prompt != "" {
+		msg = prompt
+		if len([]rune(msg)) > 100 {
+			msg = string([]rune(msg)[:97]) + "..."
+		}
+	}
+
+	evID := strings.TrimSpace(id)
+	if evID == "" {
+		if convID != "" {
+			evID = fmt.Sprintf("rpc-%s-%d-%s", sidecarID, tsMs, convID)
+		} else {
+			evID = fmt.Sprintf("rpc-%s-%d", sidecarID, tsMs)
+		}
+	}
+
+	return sidecarEventWithTS{
+		tsMs: tsMs,
+		event: AutomationEvent{
+			ID:             evID,
+			ScheduleID:     friendlyName,
+			SidecarID:      sidecarID,
+			ConversationID: convID,
+			Timestamp:      tsStr,
+			Status:         status,
+			Message:        msg,
+		},
+	}, true
+}
+
 // readLocalSidecarEvents scans sidecar_data/<sidecarID>/events/ under the resolved Antigravity data dir.
 func readLocalSidecarEvents(sidecarID, displayName string, limit int) []AutomationEvent {
 	return readLocalSidecarEventsForLang(sidecarID, displayName, limit, i18n.GetLang())
 }
 
 func readLocalSidecarEventsForLang(sidecarID, displayName string, limit int, lang string) []AutomationEvent {
+	recs := readLocalSidecarEventRecordsForLang(sidecarID, displayName, limit, lang)
+	out := make([]AutomationEvent, 0, len(recs))
+	for _, r := range recs {
+		out = append(out, r.event)
+	}
+	return out
+}
+
+func readLocalSidecarEventRecordsForLang(sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
 	resolvedLang := i18n.ResolveLang(lang)
-	events := make([]AutomationEvent, 0)
+	events := make([]sidecarEventWithTS, 0)
 	eventsDir := resolveAntigravitySubPath("sidecar_data", sidecarID, "events")
 	if eventsDir == "" {
 		return events
@@ -1265,57 +1488,205 @@ func readLocalSidecarEventsForLang(sidecarID, displayName string, limit int, lan
 		if err != nil {
 			continue
 		}
-
-		var raw struct {
-			TimestampMs string `json:"timestampMs"`
-			Error       string `json:"error"`
-			Payload     struct {
-				NewConversation struct {
-					ConversationID string `json:"conversationId"`
-					Prompt         string `json:"prompt"`
-				} `json:"newConversation"`
-			} `json:"payload"`
+		var fallbackTime time.Time
+		if info, err := f.Info(); err == nil {
+			fallbackTime = info.ModTime()
 		}
-		if json.Unmarshal(data, &raw) != nil {
+		rec, ok := parseSidecarEventRecord(f.Name(), sidecarID, friendlyName, fallbackTime, data, resolvedLang)
+		if !ok {
 			continue
 		}
-
-		tsStr := ""
-		if raw.TimestampMs != "" {
-			if ms, err := strconv.ParseInt(raw.TimestampMs, 10, 64); err == nil && ms > 0 {
-				tsStr = time.UnixMilli(ms).In(time.Local).Format("2006-01-02 15:04:05")
-			}
-		}
-		if tsStr == "" {
-			if info, err := f.Info(); err == nil {
-				tsStr = info.ModTime().In(time.Local).Format("2006-01-02 15:04:05")
-			}
-		}
-
-		status := "success"
-		msg := i18n.T14For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı", "Tự động hóa đã hoàn tất", "자동화 실행 완료", "Automação concluída", "Автоматизация завершена", "Automatización completada", "Automatisierung abgeschlossen", "Automatisation terminée", "Otomatisasi selesai", "การทำงานอัตโนมัติเสร็จสมบูรณ์")
-		if raw.Error != "" {
-			status = "error"
-			msg = raw.Error
-		} else if raw.Payload.NewConversation.Prompt != "" {
-			msg = raw.Payload.NewConversation.Prompt
-			if len([]rune(msg)) > 100 {
-				msg = string([]rune(msg)[:97]) + "..."
-			}
-		}
-
-		events = append(events, AutomationEvent{
-			ID:             f.Name(),
-			ScheduleID:     friendlyName,
-			SidecarID:      sidecarID,
-			ConversationID: raw.Payload.NewConversation.ConversationID,
-			Timestamp:      tsStr,
-			Status:         status,
-			Message:        msg,
-		})
+		events = append(events, rec)
 	}
 
 	return events
+}
+
+// fetchUpstreamSidecarEventsForLang queries upstream LanguageServerService/GetSidecarEvents
+// so mobile clients still see automation run history when local disk paths differ from the
+// running language_server or disk writes lag behind RPC state.
+func (p *Proxy) fetchUpstreamSidecarEventsForLang(ctx context.Context, port int, token, sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
+	if p == nil || p.mediumClient == nil || port <= 0 || strings.TrimSpace(sidecarID) == "" {
+		return nil
+	}
+	payload, err := json.Marshal(map[string]string{"sidecarId": sidecarID})
+	if err != nil {
+		return nil
+	}
+	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetSidecarEvents", port)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
+	if err != nil {
+		return nil
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Connect-Protocol-Version", "1")
+	if token != "" {
+		req.Header.Set("x-codeium-csrf-token", token)
+	}
+	res, err := p.mediumClient.Do(req)
+	if err != nil || res == nil {
+		return nil
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		_, _ = io.Copy(io.Discard, io.LimitReader(res.Body, 4096))
+		return nil
+	}
+	body, err := io.ReadAll(io.LimitReader(res.Body, 4*1024*1024))
+	if err != nil || len(body) == 0 {
+		return nil
+	}
+	var env struct {
+		Events []json.RawMessage `json:"events"`
+	}
+	if json.Unmarshal(body, &env) != nil || len(env.Events) == 0 {
+		return nil
+	}
+
+	resolvedLang := i18n.ResolveLang(lang)
+	friendlyName := displayName
+	if friendlyName == "" {
+		friendlyName = sidecarID
+	}
+	records := make([]sidecarEventWithTS, 0, len(env.Events))
+	for _, rawEv := range env.Events {
+		rec, ok := parseSidecarEventRecord("", sidecarID, friendlyName, time.Time{}, rawEv, resolvedLang)
+		if ok {
+			records = append(records, rec)
+		}
+	}
+	// Upstream GetSidecarEvents returns events in ascending chronological order; sort newest-first.
+	sort.SliceStable(records, func(i, j int) bool {
+		if records[i].tsMs != records[j].tsMs {
+			return records[i].tsMs > records[j].tsMs
+		}
+		return records[i].event.Timestamp > records[j].event.Timestamp
+	})
+	if limit > 0 && len(records) > limit {
+		records = records[:limit]
+	}
+	return records
+}
+
+func mergeSidecarEventRecords(diskEvents, rpcEvents []sidecarEventWithTS, limit int) []AutomationEvent {
+	merged := make([]sidecarEventWithTS, 0, len(diskEvents)+len(rpcEvents))
+	merged = append(merged, diskEvents...)
+
+	findMatch := func(cand sidecarEventWithTS) int {
+		for i := range merged {
+			cur := merged[i]
+			if cand.tsMs > 0 && cur.tsMs == cand.tsMs {
+				if cand.event.ConversationID == cur.event.ConversationID ||
+					cand.event.ConversationID == "" ||
+					cur.event.ConversationID == "" {
+					return i
+				}
+			}
+			if cand.tsMs == 0 && cur.tsMs == 0 &&
+				cand.event.Timestamp == cur.event.Timestamp &&
+				cand.event.ConversationID == cur.event.ConversationID &&
+				cand.event.Message == cur.event.Message {
+				return i
+			}
+		}
+		return -1
+	}
+
+	for _, rpcRec := range rpcEvents {
+		if idx := findMatch(rpcRec); idx >= 0 {
+			if merged[idx].event.ConversationID == "" && rpcRec.event.ConversationID != "" {
+				merged[idx].event.ConversationID = rpcRec.event.ConversationID
+			}
+			if merged[idx].event.Status != "error" && rpcRec.event.Status == "error" {
+				merged[idx].event.Status = rpcRec.event.Status
+				merged[idx].event.Message = rpcRec.event.Message
+			}
+			continue
+		}
+		merged = append(merged, rpcRec)
+	}
+
+	sort.SliceStable(merged, func(i, j int) bool {
+		if merged[i].tsMs != merged[j].tsMs {
+			return merged[i].tsMs > merged[j].tsMs
+		}
+		if merged[i].event.Timestamp != merged[j].event.Timestamp {
+			return merged[i].event.Timestamp > merged[j].event.Timestamp
+		}
+		return merged[i].event.ID > merged[j].event.ID
+	})
+	if limit > 0 && len(merged) > limit {
+		merged = merged[:limit]
+	}
+	out := make([]AutomationEvent, 0, len(merged))
+	for _, r := range merged {
+		out = append(out, r.event)
+	}
+	return out
+}
+
+// capAutomationEventsFairly sorts events newest-first and retains at least minPerSidecar recent
+// runs per automation before filling the remaining global budget (up to maxCap), preventing
+// high-frequency schedules from evicting daily/weekly automation runs.
+func capAutomationEventsFairly(events []AutomationEvent, globalCap, minPerSidecar, maxCap int) []AutomationEvent {
+	if len(events) == 0 {
+		return events
+	}
+	sort.SliceStable(events, func(i, j int) bool {
+		return events[i].Timestamp > events[j].Timestamp
+	})
+
+	sidecarKey := func(ev AutomationEvent) string {
+		if s := strings.TrimSpace(ev.SidecarID); s != "" {
+			return s
+		}
+		return strings.TrimSpace(ev.ScheduleID)
+	}
+
+	distinctSidecars := make(map[string]struct{})
+	for _, ev := range events {
+		distinctSidecars[sidecarKey(ev)] = struct{}{}
+	}
+	effectiveCap := globalCap
+	if floorTotal := len(distinctSidecars) * minPerSidecar; floorTotal > effectiveCap {
+		effectiveCap = floorTotal
+	}
+	if maxCap > 0 && effectiveCap > maxCap {
+		effectiveCap = maxCap
+	}
+	if effectiveCap <= 0 || len(events) <= effectiveCap {
+		return events
+	}
+
+	perCount := make(map[string]int, len(distinctSidecars))
+	selected := make([]AutomationEvent, 0, effectiveCap)
+	overflow := make([]AutomationEvent, 0, len(events))
+
+	for _, ev := range events {
+		k := sidecarKey(ev)
+		if ev.Status == "starting" || perCount[k] < minPerSidecar {
+			selected = append(selected, ev)
+			if ev.Status != "starting" {
+				perCount[k]++
+			}
+		} else {
+			overflow = append(overflow, ev)
+		}
+	}
+	if len(selected) > effectiveCap {
+		selected = selected[:effectiveCap]
+	} else {
+		for _, ev := range overflow {
+			if len(selected) >= effectiveCap {
+				break
+			}
+			selected = append(selected, ev)
+		}
+	}
+	sort.SliceStable(selected, func(i, j int) bool {
+		return selected[i].Timestamp > selected[j].Timestamp
+	})
+	return selected
 }
 
 // annotateAutomationEventsConversationExists populates ConversationExists on each event that

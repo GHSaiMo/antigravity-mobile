@@ -422,11 +422,91 @@ func (p *Proxy) invalidateAllTrajectories() {
 	p.events.requestCheck()
 }
 
+type summaryFreshnessProbe struct {
+	Status           string `json:"status"`
+	StepCount        int    `json:"stepCount"`
+	LastModifiedTime string `json:"lastModifiedTime"`
+	Summary          string `json:"summary"`
+	Cloud            bool   `json:"cloud"`
+	Annotations      *struct {
+		Title string `json:"title"`
+	} `json:"annotations"`
+}
+
+func (p summaryFreshnessProbe) hasTitle() bool {
+	if p.Annotations != nil && strings.TrimSpace(p.Annotations.Title) != "" {
+		return true
+	}
+	return strings.TrimSpace(p.Summary) != ""
+}
+
+// isRawSummaryFresher reports whether candidate (e.g. from GetAllCascadeTrajectories) represents
+// strictly newer conversation state than existing (e.g. a cached JetboxSubscribeToSummaries entry).
+// Equal entries return false so richer JetboxSubscribeToSummaries metadata (backgroundTaskCount,
+// notFullyIdle, cloud flags) is preserved whenever upstream streaming is already up to date.
+func isRawSummaryFresher(candidate, existing json.RawMessage) bool {
+	if len(candidate) == 0 {
+		return false
+	}
+	if len(existing) == 0 {
+		return true
+	}
+	var cand, cur summaryFreshnessProbe
+	if json.Unmarshal(candidate, &cand) != nil || json.Unmarshal(existing, &cur) != nil {
+		return false
+	}
+	// Never let a local non-cloud entry clobber an explicit cloud summary.
+	if cur.Cloud && !cand.Cloud {
+		return false
+	}
+
+	candTime, candHasTime := time.Time{}, false
+	if strings.TrimSpace(cand.LastModifiedTime) != "" {
+		if t, err := parseTime(cand.LastModifiedTime); err == nil {
+			candTime, candHasTime = t, true
+		}
+	}
+	curTime, curHasTime := time.Time{}, false
+	if strings.TrimSpace(cur.LastModifiedTime) != "" {
+		if t, err := parseTime(cur.LastModifiedTime); err == nil {
+			curTime, curHasTime = t, true
+		}
+	}
+
+	if candHasTime && curHasTime {
+		if candTime.After(curTime) {
+			return true
+		}
+		if candTime.Before(curTime) {
+			return false
+		}
+	} else if candHasTime && !curHasTime {
+		return true
+	}
+
+	if cand.StepCount > cur.StepCount {
+		return true
+	}
+	if cand.StepCount < cur.StepCount && cur.StepCount > 0 {
+		return false
+	}
+
+	// Same timestamp & stepCount: prefer an active running state or newly backfilled title.
+	if cand.Status == "CASCADE_RUN_STATUS_RUNNING" && cur.Status != "CASCADE_RUN_STATUS_RUNNING" {
+		return true
+	}
+	if cand.hasTitle() && !cur.hasTitle() {
+		return true
+	}
+	return false
+}
+
 // fetchAllTrajectoriesComplete assembles the complete conversation summary map by combining:
 //  1. JetboxSubscribeToSummaries (the authoritative full index streamed by Antigravity 2.32+,
 //     including all unloaded historical sessions and rich live fields such as backgroundTaskCount / notFullyIdle),
-//  2. GetAllCascadeTrajectories (RAM-loaded trajectories, supplying /btw side-question branches and
-//     immediate read-after-write state for recently mutated cascades).
+//  2. GetAllCascadeTrajectories (RAM-loaded trajectories, supplying /btw side-question branches,
+//     immediate read-after-write state for recently mutated cascades, and strictly fresher updates
+//     for externally updated sessions such as scheduled tasks / --reuse-conversation / /schedule).
 //
 // For older Antigravity builds where JetboxSubscribeToSummaries is explicitly unsupported, missing
 // unloaded sessions are backfilled from local conversation_summaries.db.
@@ -445,10 +525,21 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 				TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
 			}
 			if json.Unmarshal(gatBody, &env) == nil && len(env.TrajectorySummaries) > 0 {
+				var promoted map[string]json.RawMessage
 				for id, raw := range env.TrajectorySummaries {
-					if _, exists := hubEntries[id]; !exists || isCascadeRecentlyMutated(id) {
+					prev, exists := hubEntries[id]
+					if !exists || isCascadeRecentlyMutated(id) || isRawSummaryFresher(raw, prev) {
 						hubEntries[id] = raw
+						if !summaryJSONHasCloudFlag(prev) {
+							if promoted == nil {
+								promoted = make(map[string]json.RawMessage)
+							}
+							promoted[id] = raw
+						}
 					}
+				}
+				if len(promoted) > 0 {
+					p.summariesHub.PromoteFresherLocalEntries(port, promoted)
 				}
 			}
 		}
