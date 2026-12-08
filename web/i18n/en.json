@@ -3100,7 +3100,19 @@
     "删除失败": "Failed to delete",
     "环境变量渠道不可在界面删除，可点击测试验证连通性": "Environment-variable channels cannot be deleted in the UI; click Test to verify connectivity.",
     "测试推送已发送": "Test push sent",
-    "推送渠道同步失败": "Failed to sync push channels"
+    "推送渠道同步失败": "Failed to sync push channels",
+    "撤回或编辑重发": "Revert or Edit & Resend",
+    "原提问内容（可直接编辑并重发）": "Original prompt (edit to resend)",
+    "已修改": "Edited",
+    "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Edit to revert and resend directly; leave unchanged to restore to input",
+    "原消息含图片或附件，撤回并重发仅发送文本": "Original message includes images or files; edit & resend sends text only",
+    "将回滚到此轮回复之前": "Will revert to before this reply",
+    "撤回并重发": "Revert & Resend",
+    "正在撤回并重发…": "Reverting & resending…",
+    "已撤回并重发": "Reverted and resent",
+    "已撤回但重发失败，新内容已保留在输入框": "Reverted, but resend failed; your edited text was kept in the input box",
+    "点击切换显示币种": "Click to switch display currency",
+    "跟随语言": "Auto (by language)"
   },
   "rules": [
     [

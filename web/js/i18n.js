@@ -27,7 +27,7 @@
   }
 })(typeof window !== "undefined" ? window : this, function () {
   const STORAGE_KEY = "antigravity_language";
-  const PACK_VERSION = "8";
+  const PACK_VERSION = "9";
 
   const LOCALE_CONFIG = {
     "zh-CN": { manifest: "/manifest.json", cookie: "zh", hasPack: false },

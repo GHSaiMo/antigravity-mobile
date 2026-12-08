@@ -74,6 +74,8 @@ type TokenHistoryResponse struct {
 	Summary      TokenHistorySummary   `json:"summary"`
 	DailyMatrix  []DailyTokenRecord    `json:"daily_matrix"`
 	ModelSummary []ModelTokenBreakdown `json:"model_summary,omitempty"`
+	FXRates      map[string]float64    `json:"fx_rates,omitempty"`
+	FXUpdatedAt  int64                 `json:"fx_updated_at,omitempty"`
 }
 
 type ledgerSession struct {
@@ -2671,6 +2673,7 @@ func repriceLedgerSessions(ledger *tokenHistoryLedger) bool {
 // GetTokenHistory collects and aggregates token history across all live and archived sessions.
 func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	MaybeRefreshDynamicPricingAsync()
+	MaybeRefreshDynamicFXRatesAsync()
 
 	historyMu.Lock()
 	defer historyMu.Unlock()
@@ -2678,6 +2681,18 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	now := time.Now()
 	ledgerPath, _ := tokenLedgerFilePath()
 	if !forceRefresh && cachedHistoryResp != nil && cachedLedgerPath == ledgerPath && now.Sub(cachedHistoryAt) < 15*time.Second {
+		fxRates, fxUpdatedAt, _ := SnapshotFXRates()
+		if fxUpdatedAt != cachedHistoryResp.FXUpdatedAt || len(cachedHistoryResp.FXRates) == 0 {
+			cnyRate := fxRates["CNY"]
+			if cnyRate <= 0 {
+				cnyRate = builtInFallbackFXRates["CNY"]
+			}
+			cp := *cachedHistoryResp
+			cp.FXRates = fxRates
+			cp.FXUpdatedAt = fxUpdatedAt
+			cp.Summary.EstimatedCostCNY = float64(int(cp.Summary.EstimatedCostUSD*cnyRate*100+0.5)) / 100
+			cachedHistoryResp = &cp
+		}
 		return cachedHistoryResp, nil
 	}
 
@@ -2876,6 +2891,12 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 		roiMultiple = math.Round((thisMonthCostUSD/planMonthlyUSD)*10) / 10
 	}
 
+	fxRates, fxUpdatedAt, _ := SnapshotFXRates()
+	cnyRate := fxRates["CNY"]
+	if cnyRate <= 0 {
+		cnyRate = builtInFallbackFXRates["CNY"]
+	}
+
 	summary := TokenHistorySummary{
 		TotalTokens:        totalTokens,
 		TodayTokens:        todayTokens,
@@ -2885,7 +2906,7 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 		DesktopTokens:      desktopTokens,
 		CLITokens:          cliTokens,
 		EstimatedCostUSD:   float64(int(totalCostUSD*100+0.5)) / 100,
-		EstimatedCostCNY:   float64(int(totalCostUSD*7.25*100+0.5)) / 100,
+		EstimatedCostCNY:   float64(int(totalCostUSD*cnyRate*100+0.5)) / 100,
 		PlanTier:           planTier,
 		PlanMonthlyUSD:     planMonthlyUSD,
 		MonthlyROIMultiple: roiMultiple,
@@ -2898,6 +2919,8 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 		Summary:      summary,
 		DailyMatrix:  dailyMatrix,
 		ModelSummary: modelSummary,
+		FXRates:      fxRates,
+		FXUpdatedAt:  fxUpdatedAt,
 	}
 	cachedHistoryAt = now
 

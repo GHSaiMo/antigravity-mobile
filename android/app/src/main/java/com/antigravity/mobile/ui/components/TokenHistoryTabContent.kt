@@ -11,8 +11,11 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,8 +36,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.DailyTokenRecord
+import com.antigravity.mobile.data.model.DisplayCurrencyFormatter
 import com.antigravity.mobile.data.model.ModelTokenBreakdown
 import com.antigravity.mobile.data.model.TokenHistoryResponse
+import com.antigravity.mobile.data.model.TokenHistorySummary
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.theme.AppColors
 import java.text.SimpleDateFormat
@@ -49,7 +54,9 @@ fun TokenHistoryTabContent(
     selectedDate: String? = null,
     onSelectDate: ((String) -> Unit)? = null,
     selectedChart: TokenHistoryChartType = TokenHistoryChartType.DAILY_BARS,
-    onSelectChart: ((TokenHistoryChartType) -> Unit)? = null
+    onSelectChart: ((TokenHistoryChartType) -> Unit)? = null,
+    displayCurrency: String = "auto",
+    onSelectDisplayCurrency: ((String) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
     if (tokenHistory == null && isLoading) {
@@ -168,24 +175,76 @@ fun TokenHistoryTabContent(
                     sub = "IDE ${formatTokensCompact(summary.desktopTokens)} · CLI ${formatTokensCompact(summary.cliTokens)}",
                     modifier = Modifier.weight(1f)
                 )
-                val showCny = com.antigravity.mobile.ui.util.L10n.isSimplifiedChinese
-                val numLocale = com.antigravity.mobile.ui.util.L10n.numberLocale()
-                val costSub = when {
-                    showCny && summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
-                        String.format(numLocale, "≈ ¥%.0f · %s %.1fx", summary.estimatedCostCny, summary.planTier, summary.monthlyRoiMultiple)
-                    showCny ->
-                        String.format(numLocale, "≈ ¥%.1f", summary.estimatedCostCny)
-                    summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
-                        String.format(numLocale, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
-                    else -> "USD"
+                val normalizedCurrency = DisplayCurrencyFormatter.normalize(displayCurrency)
+                val costDisplay = DisplayCurrencyFormatter.summaryDisplay(tokenHistory, normalizedCurrency)
+                var showCurrencyMenu by remember { mutableStateOf(false) }
+                Box(modifier = Modifier.weight(1f)) {
+                    TokenKpiCard(
+                        label = "API 折算".loc,
+                        value = costDisplay.primaryText,
+                        numericValue = costDisplay.primaryNum,
+                        sub = costDisplay.secondaryText,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(
+                                if (onSelectDisplayCurrency != null) {
+                                    Modifier.clickable { showCurrencyMenu = true }
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    )
+                    if (onSelectDisplayCurrency != null) {
+                        DropdownMenu(
+                            expanded = showCurrencyMenu,
+                            onDismissRequest = { showCurrencyMenu = false },
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .background(colors.surface)
+                        ) {
+                            val autoDef = DisplayCurrencyFormatter.defaultCurrencyForCurrentLanguage()
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "${"跟随语言".loc} ($autoDef)",
+                                        fontSize = 13.sp,
+                                        fontWeight = if (normalizedCurrency == "auto") FontWeight.SemiBold else FontWeight.Normal,
+                                        color = if (normalizedCurrency == "auto") colors.accentBlue else colors.textPrimary
+                                    )
+                                },
+                                trailingIcon = if (normalizedCurrency == "auto") {
+                                    { Icon(Icons.Default.Check, contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(16.dp)) }
+                                } else null,
+                                onClick = {
+                                    showCurrencyMenu = false
+                                    onSelectDisplayCurrency("auto")
+                                }
+                            )
+                            HorizontalDivider(thickness = 0.5.dp, color = colors.border)
+                            DisplayCurrencyFormatter.supported.forEach { meta ->
+                                val active = normalizedCurrency == meta.code
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            text = "${meta.code} (${meta.symbol})",
+                                            fontSize = 13.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                                            color = if (active) colors.accentBlue else colors.textPrimary
+                                        )
+                                    },
+                                    trailingIcon = if (active) {
+                                        { Icon(Icons.Default.Check, contentDescription = null, tint = colors.accentBlue, modifier = Modifier.size(16.dp)) }
+                                    } else null,
+                                    onClick = {
+                                        showCurrencyMenu = false
+                                        onSelectDisplayCurrency(meta.code)
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
-                TokenKpiCard(
-                    label = "API 折算".loc,
-                    value = String.format(numLocale, "$%.2f", summary.estimatedCostUsd),
-                    numericValue = summary.estimatedCostUsd,
-                    sub = costSub,
-                    modifier = Modifier.weight(1f)
-                )
             }
         }
 
@@ -278,7 +337,12 @@ fun TokenHistoryTabContent(
 
         // Inline inspector card
         selectedRecord?.let { rec ->
-            TokenInspectorCard(record = rec)
+            TokenInspectorCard(
+                record = rec,
+                fxRates = tokenHistory.fxRates,
+                summary = summary,
+                displayCurrency = displayCurrency
+            )
         }
 
         if (tokenHistory.updatedAt > 0) {
@@ -303,6 +367,9 @@ fun TokenHistoryTabContent(
         ModelUsageBreakdownSheet(
             models = allModels,
             grandTotal = allModels.sumOf { it.total }.coerceAtLeast(1L),
+            fxRates = tokenHistory.fxRates,
+            summary = summary,
+            displayCurrency = displayCurrency,
             onDismiss = { showAllModelsSheet = false }
         )
     }
@@ -313,6 +380,9 @@ fun TokenHistoryTabContent(
 private fun ModelUsageBreakdownSheet(
     models: List<ModelTokenBreakdown>,
     grandTotal: Long,
+    fxRates: Map<String, Double> = emptyMap(),
+    summary: TokenHistorySummary? = null,
+    displayCurrency: String = "auto",
     onDismiss: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
@@ -464,8 +534,16 @@ private fun ModelUsageBreakdownSheet(
                                             overflow = TextOverflow.Ellipsis,
                                             modifier = Modifier.weight(1f).padding(end = 8.dp)
                                         )
+                                        val activeCode = DisplayCurrencyFormatter.effectivePrimaryCode(displayCurrency)
+                                        val modelCost = DisplayCurrencyFormatter.format(
+                                            usdAmount = item.costUsd,
+                                            code = activeCode,
+                                            fxRates = fxRates,
+                                            summary = summary,
+                                            fine = true
+                                        )
                                         Text(
-                                            text = String.format(numLocale, "$%.3f", item.costUsd),
+                                            text = modelCost.text,
                                             fontSize = 10.5.sp,
                                             fontFamily = FontFamily.Monospace,
                                             color = colors.textSecondary
@@ -524,9 +602,22 @@ private fun TokenKpiCard(
 }
 
 @Composable
-private fun TokenInspectorCard(record: DailyTokenRecord) {
+private fun TokenInspectorCard(
+    record: DailyTokenRecord,
+    fxRates: Map<String, Double> = emptyMap(),
+    summary: TokenHistorySummary? = null,
+    displayCurrency: String = "auto"
+) {
     val colors = AntigravityTheme.colors
     var expandedModel by remember(record.date) { mutableStateOf<String?>(null) }
+    val activeCode = DisplayCurrencyFormatter.effectivePrimaryCode(displayCurrency)
+    val dayCost = DisplayCurrencyFormatter.format(
+        usdAmount = record.costUsd,
+        code = activeCode,
+        fxRates = fxRates,
+        summary = summary,
+        fine = true
+    )
 
     Column(
         modifier = Modifier
@@ -565,8 +656,8 @@ private fun TokenInspectorCard(record: DailyTokenRecord) {
                     color = colors.accentBlue
                 )
                 OdometerText(
-                    text = String.format(com.antigravity.mobile.ui.util.L10n.numberLocale(), "$%.3f", record.costUsd),
-                    numericValue = record.costUsd,
+                    text = dayCost.text,
+                    numericValue = dayCost.numeric,
                     fontSize = 12.sp,
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,

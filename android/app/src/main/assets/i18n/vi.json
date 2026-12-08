@@ -2994,5 +2994,12 @@
   "返回原会话": "Về hội thoại gốc",
   "选择在当前文件夹继续分叉，或创建独立 Git Worktree 隔离修改。": "Rẽ nhánh trong thư mục hiện tại hoặc tạo Git Worktree tách biệt cho thay đổi.",
   "配置已更新，请重启桌面端 Antigravity 使密钥变更完全生效。": "Đã cập nhật cấu hình. Vui lòng khởi động lại Antigravity trên máy tính để áp dụng hoàn toàn.",
-  "默认云插件: %s": "Plugin mặc định: %s"
+  "默认云插件: %s": "Plugin mặc định: %s",
+  "撤回并重发": "Hoàn tác & gửi lại",
+  "正在撤回并重发...": "Đang hoàn tác & gửi lại...",
+  "原提问内容（可直接编辑并重发）": "Nội dung gốc (sửa để gửi lại)",
+  "已修改": "Đã sửa",
+  "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Sửa để hoàn tác và gửi lại ngay; giữ nguyên để đưa về ô nhập",
+  "仅回滚对话记录，保留本地代码改动": "Chỉ hoàn tác lịch sử trò chuyện, giữ thay đổi mã cục bộ",
+  "跟随语言": "Theo ngôn ngữ"
 }

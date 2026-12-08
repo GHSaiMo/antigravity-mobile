@@ -810,17 +810,23 @@ public struct TokenHistoryResponse: Codable, Sendable, Equatable {
     public let summary: TokenHistorySummary
     public let dailyMatrix: [DailyTokenRecord]
     public let modelSummary: [ModelTokenBreakdown]?
+    public let fxRates: [String: Double]?
+    public let fxUpdatedAt: Int64?
 
     public init(
         updatedAt: Int64,
         summary: TokenHistorySummary,
         dailyMatrix: [DailyTokenRecord],
-        modelSummary: [ModelTokenBreakdown]? = nil
+        modelSummary: [ModelTokenBreakdown]? = nil,
+        fxRates: [String: Double]? = nil,
+        fxUpdatedAt: Int64? = nil
     ) {
         self.updatedAt = updatedAt
         self.summary = summary
         self.dailyMatrix = dailyMatrix
         self.modelSummary = modelSummary
+        self.fxRates = fxRates
+        self.fxUpdatedAt = fxUpdatedAt
     }
 
     /// 后端下发毫秒级 Unix 时间戳；兼容秒级历史结构并转为本地可格式化 Date
@@ -854,6 +860,159 @@ public struct TokenHistoryResponse: Codable, Sendable, Equatable {
         case updatedAt = "updated_at"
         case dailyMatrix = "daily_matrix"
         case modelSummary = "model_summary"
+        case fxRates = "fx_rates"
+        case fxUpdatedAt = "fx_updated_at"
+    }
+}
+
+public struct DisplayCurrencyMeta: Identifiable, Sendable, Equatable {
+    public var id: String { code }
+    public let code: String
+    public let symbol: String
+    public let zeroDecimal: Bool
+    public let fallbackRate: Double
+}
+
+public enum DisplayCurrencyFormatter {
+    public static let supported: [DisplayCurrencyMeta] = [
+        DisplayCurrencyMeta(code: "USD", symbol: "$", zeroDecimal: false, fallbackRate: 1.0),
+        DisplayCurrencyMeta(code: "CNY", symbol: "¥", zeroDecimal: false, fallbackRate: 7.25),
+        DisplayCurrencyMeta(code: "JPY", symbol: "¥", zeroDecimal: true, fallbackRate: 154.0),
+        DisplayCurrencyMeta(code: "EUR", symbol: "€", zeroDecimal: false, fallbackRate: 0.92),
+        DisplayCurrencyMeta(code: "HKD", symbol: "HK$", zeroDecimal: false, fallbackRate: 7.78),
+        DisplayCurrencyMeta(code: "TWD", symbol: "NT$", zeroDecimal: false, fallbackRate: 32.5),
+        DisplayCurrencyMeta(code: "KRW", symbol: "₩", zeroDecimal: true, fallbackRate: 1380.0),
+        DisplayCurrencyMeta(code: "GBP", symbol: "£", zeroDecimal: false, fallbackRate: 0.79),
+        DisplayCurrencyMeta(code: "SGD", symbol: "S$", zeroDecimal: false, fallbackRate: 1.34),
+        DisplayCurrencyMeta(code: "THB", symbol: "฿", zeroDecimal: false, fallbackRate: 34.5),
+        DisplayCurrencyMeta(code: "VND", symbol: "₫", zeroDecimal: true, fallbackRate: 25400.0),
+        DisplayCurrencyMeta(code: "TRY", symbol: "₺", zeroDecimal: false, fallbackRate: 35.0),
+        DisplayCurrencyMeta(code: "BRL", symbol: "R$", zeroDecimal: false, fallbackRate: 5.80),
+        DisplayCurrencyMeta(code: "IDR", symbol: "Rp", zeroDecimal: true, fallbackRate: 16200.0),
+        DisplayCurrencyMeta(code: "RUB", symbol: "₽", zeroDecimal: false, fallbackRate: 92.0),
+        DisplayCurrencyMeta(code: "CAD", symbol: "CA$", zeroDecimal: false, fallbackRate: 1.39),
+    ]
+
+    private static let byCode: [String: DisplayCurrencyMeta] = Dictionary(uniqueKeysWithValues: supported.map { ($0.code, $0) })
+
+    public static func normalize(_ raw: String?) -> String {
+        let trimmed = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty || trimmed.caseInsensitiveCompare("auto") == .orderedSame || trimmed.caseInsensitiveCompare("system") == .orderedSame {
+            return "auto"
+        }
+        let upper = trimmed.uppercased()
+        return byCode[upper] != nil ? upper : "auto"
+    }
+
+    public static func defaultCurrencyForCurrentLanguage() -> String {
+        switch AppUILanguage.current {
+        case .zhHans: return "CNY"
+        case .zhHant: return "TWD"
+        case .ja: return "JPY"
+        case .ko: return "KRW"
+        case .de, .fr, .es: return "EUR"
+        case .th: return "THB"
+        case .vi: return "VND"
+        case .tr: return "TRY"
+        case .ptBR: return "BRL"
+        case .id: return "IDR"
+        case .ru: return "RUB"
+        case .en: return "USD"
+        }
+    }
+
+    public static func effectivePrimaryCode(preference: String) -> String {
+        let norm = normalize(preference)
+        return norm == "auto" ? "USD" : norm
+    }
+
+    public static func rate(for code: String, fxRates: [String: Double]?, summary: TokenHistorySummary? = nil) -> Double {
+        let meta = byCode[code] ?? supported[0]
+        if meta.code == "USD" { return 1.0 }
+        if let live = fxRates?[meta.code], live.isFinite, live > 0 {
+            return live
+        }
+        if meta.code == "CNY", let s = summary, s.estimatedCostUsd > 0, s.estimatedCostCny > 0 {
+            return s.estimatedCostCny / s.estimatedCostUsd
+        }
+        return meta.fallbackRate
+    }
+
+    public static func format(
+        usdAmount: Double,
+        code: String,
+        fxRates: [String: Double]?,
+        summary: TokenHistorySummary? = nil,
+        fine: Bool = false
+    ) -> (text: String, numeric: Double) {
+        let meta = byCode[code] ?? supported[0]
+        let r = rate(for: meta.code, fxRates: fxRates, summary: summary)
+        let converted = usdAmount * r
+        let absVal = abs(converted)
+        let decimals: Int
+        if meta.zeroDecimal {
+            decimals = (fine && absVal > 0 && absVal < 1) ? 2 : 0
+        } else if fine {
+            decimals = absVal >= 10 ? 2 : 3
+        } else {
+            decimals = 2
+        }
+        let f = NumberFormatter()
+        f.numberStyle = .decimal
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.usesGroupingSeparator = true
+        f.minimumFractionDigits = decimals
+        f.maximumFractionDigits = decimals
+        let numStr = f.string(from: NSNumber(value: converted)) ?? String(format: "%.\(decimals)f", converted)
+        return ("\(meta.symbol)\(numStr)", converted)
+    }
+
+    public static func summaryDisplay(
+        history: TokenHistoryResponse,
+        preference: String
+    ) -> (primaryText: String, primaryNum: Double, secondaryText: String) {
+        let s = history.summary
+        let fx = history.fxRates
+        let norm = normalize(preference)
+        let roiPart: String = {
+            if let roi = s.monthlyRoiMultiple, roi > 0, let tier = s.planTier, !tier.isEmpty {
+                return "\(tier) \(String(format: "%.1fx", roi))"
+            }
+            return ""
+        }()
+
+        if norm == "auto" {
+            let primary = format(usdAmount: s.estimatedCostUsd, code: "USD", fxRates: fx, summary: s)
+            let localCode = defaultCurrencyForCurrentLanguage()
+            if localCode != "USD" {
+                let sec = format(usdAmount: s.estimatedCostUsd, code: localCode, fxRates: fx, summary: s)
+                let sub = roiPart.isEmpty ? "≈ \(sec.text)" : "≈ \(sec.text) · \(roiPart)"
+                return (primary.text, primary.numeric, sub)
+            }
+            if let roi = s.monthlyRoiMultiple, roi > 0,
+               let tier = s.planTier, !tier.isEmpty,
+               let monthUsd = s.thisMonthCostUsd, monthUsd > 0 {
+                let monthFmt = format(usdAmount: monthUsd, code: "USD", fxRates: fx, summary: s)
+                return (primary.text, primary.numeric, String(localized: "本月 \(monthFmt.text) · \(tier) \(String(format: "%.1fx", roi))"))
+            }
+            return (primary.text, primary.numeric, roiPart.isEmpty ? String(localized: "API 估算 (USD)") : roiPart)
+        }
+
+        if norm == "USD" {
+            let primary = format(usdAmount: s.estimatedCostUsd, code: "USD", fxRates: fx, summary: s)
+            if let roi = s.monthlyRoiMultiple, roi > 0,
+               let tier = s.planTier, !tier.isEmpty,
+               let monthUsd = s.thisMonthCostUsd, monthUsd > 0 {
+                let monthFmt = format(usdAmount: monthUsd, code: "USD", fxRates: fx, summary: s)
+                return (primary.text, primary.numeric, String(localized: "本月 \(monthFmt.text) · \(tier) \(String(format: "%.1fx", roi))"))
+            }
+            return (primary.text, primary.numeric, roiPart.isEmpty ? String(localized: "API 估算 (USD)") : roiPart)
+        }
+
+        let primary = format(usdAmount: s.estimatedCostUsd, code: norm, fxRates: fx, summary: s)
+        let usdRef = format(usdAmount: s.estimatedCostUsd, code: "USD", fxRates: fx, summary: s)
+        let sub = roiPart.isEmpty ? "≈ \(usdRef.text)" : "≈ \(usdRef.text) · \(roiPart)"
+        return (primary.text, primary.numeric, sub)
     }
 }
 

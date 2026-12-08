@@ -2086,10 +2086,12 @@ test("#11.2 & #11.14 sw.js preserves mgy-media-cache-v1 on activate, copies unch
     },
   };
 
+  const bootAsset = (swSource.match(/\/js\/boot\.js\?v=\d+/) || [])[0] || "/js/boot.js?v=6";
+  const navAsset = (swSource.match(/\/js\/nav\.js\?v=\d+/) || [])[0] || "/js/nav.js?v=78";
   const cacheStore = new Map([
     ["antigravity-mobile-v166", new Map([
-      ["/js/boot.js?v=5", new Response("cached-boot-v5", { status: 200 })],
-      ["/js/nav.js?v=78", new Response("cached-nav-v78", { status: 200 })],
+      [bootAsset, new Response("cached-boot", { status: 200 })],
+      [navAsset, new Response("cached-nav", { status: 200 })],
     ])],
     ["mgy-media-cache-v1", new Map([
       ["/api/v1/files/raw?uri=video.mp4", new Response("video-bytes", { status: 200 })],
@@ -2168,10 +2170,10 @@ test("#11.2 & #11.14 sw.js preserves mgy-media-cache-v1 on activate, copies unch
 
   const newCacheName = vm.runInContext("CACHE_NAME", sandbox);
   const newCacheMap = cacheStore.get(newCacheName);
-  assert.ok(newCacheMap.has("/js/boot.js?v=5"), "unchanged /js/boot.js?v=5 must be copied into new SW cache");
-  assert.ok(newCacheMap.has("/js/nav.js?v=78"), "unchanged /js/nav.js?v=78 must be copied into new SW cache");
-  assert.equal(fetchedUrls.some((u) => u.includes("/js/boot.js?v=5")), false, "copied ?v=N asset must not be re-fetched over network");
-  assert.equal(fetchedUrls.some((u) => u.includes("/js/nav.js?v=78")), false, "copied ?v=N asset must not be re-fetched over network");
+  assert.ok(newCacheMap.has(bootAsset), `unchanged ${bootAsset} must be copied into new SW cache`);
+  assert.ok(newCacheMap.has(navAsset), `unchanged ${navAsset} must be copied into new SW cache`);
+  assert.equal(fetchedUrls.some((u) => u.includes(bootAsset)), false, "copied ?v=N asset must not be re-fetched over network");
+  assert.equal(fetchedUrls.some((u) => u.includes(navAsset)), false, "copied ?v=N asset must not be re-fetched over network");
 
   // Trigger activate -> old antigravity-mobile-v166 deleted, mgy-media-cache-v1 PRESERVED!
   let activateDone = null;

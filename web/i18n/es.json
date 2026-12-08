@@ -3100,7 +3100,19 @@
     "删除失败": "Error al eliminar",
     "环境变量渠道不可在界面删除，可点击测试验证连通性": "Los canales definidos por variables de entorno no se pueden eliminar aquí; pulsa Probar para verificar la conexión",
     "测试推送已发送": "Push de prueba enviado",
-    "推送渠道同步失败": "Error al sincronizar los canales de push"
+    "推送渠道同步失败": "Error al sincronizar los canales de push",
+    "撤回或编辑重发": "Revertir o editar y reenviar",
+    "原提问内容（可直接编辑并重发）": "Mensaje original (edita para reenviar)",
+    "已修改": "Editado",
+    "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Edita para revertir y reenviar al instante; sin cambios se restaura en la entrada",
+    "原消息含图片或附件，撤回并重发仅发送文本": "El mensaje original incluye imágenes o archivos; editar y reenviar solo envía texto",
+    "将回滚到此轮回复之前": "Se revertirá antes de esta respuesta",
+    "撤回并重发": "Revertir y reenviar",
+    "正在撤回并重发…": "Revirtiendo y reenviando…",
+    "已撤回并重发": "Revertido y reenviado",
+    "已撤回但重发失败，新内容已保留在输入框": "Se revirtió, pero falló el reenvío; el texto editado se conservó en el cuadro de entrada",
+    "点击切换显示币种": "Haz clic para cambiar la moneda mostrada",
+    "跟随语言": "Según idioma"
   },
   "rules": [
     [

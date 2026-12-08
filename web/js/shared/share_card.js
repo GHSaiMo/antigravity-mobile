@@ -578,11 +578,13 @@
     ctx.textBaseline = "top";
 
     // 4 KPI Cards
+    const costPair = window.MgyCurrency?.resolveSummaryPair?.(data);
+    const kpiCostVal = costPair?.primaryText || ("$" + (Number(s.estimated_cost_usd) || 0).toFixed(2));
     const kpis = [
       { label: tr("今日消耗"), val: formatCompactNum(s.today_tokens) },
       { label: tr("近 7 日"), val: formatCompactNum(s.last_7d_tokens) },
       { label: tr("累计 Token"), val: formatCompactNum(s.total_tokens) },
-      { label: tr("API 参考折算"), val: "$" + (Number(s.estimated_cost_usd) || 0).toFixed(2), accent: true },
+      { label: tr("API 参考折算"), val: kpiCostVal, accent: true },
     ];
     const gap = 12;
     const kpiW = (innerWidth - gap * 3) / 4;

@@ -56,7 +56,9 @@ data class TokenHistoryResponse(
     @SerialName("updated_at") val updatedAt: Long = 0,
     val summary: TokenHistorySummary = TokenHistorySummary(),
     @SerialName("daily_matrix") val dailyMatrix: List<DailyTokenRecord> = emptyList(),
-    @SerialName("model_summary") val modelSummary: List<ModelTokenBreakdown> = emptyList()
+    @SerialName("model_summary") val modelSummary: List<ModelTokenBreakdown> = emptyList(),
+    @SerialName("fx_rates") val fxRates: Map<String, Double> = emptyMap(),
+    @SerialName("fx_updated_at") val fxUpdatedAt: Long = 0L
 ) {
     /** 后端下发毫秒级 Unix 时间戳；兼容秒级历史结构并转为毫秒 */
     val updatedAtEpochMs: Long
@@ -78,5 +80,155 @@ data class TokenHistoryResponse(
         return totals.entries
             .sortedWith(compareByDescending<Map.Entry<String, Long>> { it.value }.thenBy { it.key })
             .map { (m, cnt) -> ModelTokenBreakdown(model = m, total = cnt) }
+    }
+}
+
+data class DisplayCurrencyMeta(
+    val code: String,
+    val symbol: String,
+    val zeroDecimal: Boolean,
+    val fallbackRate: Double
+)
+
+data class FormattedCurrencyAmount(
+    val text: String,
+    val numeric: Double
+)
+
+data class SummaryCurrencyDisplay(
+    val primaryText: String,
+    val primaryNum: Double,
+    val secondaryText: String
+)
+
+object DisplayCurrencyFormatter {
+    val supported: List<DisplayCurrencyMeta> = listOf(
+        DisplayCurrencyMeta("USD", "$", false, 1.0),
+        DisplayCurrencyMeta("CNY", "¥", false, 7.25),
+        DisplayCurrencyMeta("JPY", "¥", true, 154.0),
+        DisplayCurrencyMeta("EUR", "€", false, 0.92),
+        DisplayCurrencyMeta("HKD", "HK$", false, 7.78),
+        DisplayCurrencyMeta("TWD", "NT$", false, 32.5),
+        DisplayCurrencyMeta("KRW", "₩", true, 1380.0),
+        DisplayCurrencyMeta("GBP", "£", false, 0.79),
+        DisplayCurrencyMeta("SGD", "S$", false, 1.34),
+        DisplayCurrencyMeta("THB", "฿", false, 34.5),
+        DisplayCurrencyMeta("VND", "₫", true, 25400.0),
+        DisplayCurrencyMeta("TRY", "₺", false, 35.0),
+        DisplayCurrencyMeta("BRL", "R$", false, 5.80),
+        DisplayCurrencyMeta("IDR", "Rp", true, 16200.0),
+        DisplayCurrencyMeta("RUB", "₽", false, 92.0),
+        DisplayCurrencyMeta("CAD", "CA$", false, 1.39)
+    )
+
+    private val byCode: Map<String, DisplayCurrencyMeta> = supported.associateBy { it.code }
+
+    fun normalize(raw: String?): String {
+        val trimmed = raw?.trim().orEmpty()
+        if (trimmed.isEmpty() || trimmed.equals("auto", ignoreCase = true) || trimmed.equals("system", ignoreCase = true)) {
+            return "auto"
+        }
+        val upper = trimmed.uppercase(java.util.Locale.US)
+        return if (byCode.containsKey(upper)) upper else "auto"
+    }
+
+    fun defaultCurrencyForCurrentLanguage(): String =
+        when (com.antigravity.mobile.ui.util.L10n.currentLang) {
+            com.antigravity.mobile.ui.util.L10n.AppLang.ZH -> "CNY"
+            com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT -> "TWD"
+            com.antigravity.mobile.ui.util.L10n.AppLang.JA -> "JPY"
+            com.antigravity.mobile.ui.util.L10n.AppLang.KO -> "KRW"
+            com.antigravity.mobile.ui.util.L10n.AppLang.DE,
+            com.antigravity.mobile.ui.util.L10n.AppLang.FR,
+            com.antigravity.mobile.ui.util.L10n.AppLang.ES -> "EUR"
+            com.antigravity.mobile.ui.util.L10n.AppLang.TH -> "THB"
+            com.antigravity.mobile.ui.util.L10n.AppLang.VI -> "VND"
+            com.antigravity.mobile.ui.util.L10n.AppLang.TR -> "TRY"
+            com.antigravity.mobile.ui.util.L10n.AppLang.PT_BR -> "BRL"
+            com.antigravity.mobile.ui.util.L10n.AppLang.ID -> "IDR"
+            com.antigravity.mobile.ui.util.L10n.AppLang.RU -> "RUB"
+            com.antigravity.mobile.ui.util.L10n.AppLang.EN -> "USD"
+        }
+
+    fun effectivePrimaryCode(preference: String): String {
+        val norm = normalize(preference)
+        return if (norm == "auto") "USD" else norm
+    }
+
+    fun rateFor(code: String, fxRates: Map<String, Double>, summary: TokenHistorySummary? = null): Double {
+        val meta = byCode[code] ?: supported.first()
+        if (meta.code == "USD") return 1.0
+        val live = fxRates[meta.code]
+        if (live != null && live.isFinite() && live > 0.0) return live
+        if (meta.code == "CNY" && summary != null && summary.estimatedCostUsd > 0.0 && summary.estimatedCostCny > 0.0) {
+            return summary.estimatedCostCny / summary.estimatedCostUsd
+        }
+        return meta.fallbackRate
+    }
+
+    fun format(
+        usdAmount: Double,
+        code: String,
+        fxRates: Map<String, Double>,
+        summary: TokenHistorySummary? = null,
+        fine: Boolean = false
+    ): FormattedCurrencyAmount {
+        val meta = byCode[code] ?: supported.first()
+        val converted = usdAmount * rateFor(meta.code, fxRates, summary)
+        val absVal = kotlin.math.abs(converted)
+        val decimals = when {
+            meta.zeroDecimal -> if (fine && absVal > 0.0 && absVal < 1.0) 2 else 0
+            fine -> if (absVal >= 10.0) 2 else 3
+            else -> 2
+        }
+        val nf = java.text.NumberFormat.getNumberInstance(java.util.Locale.US).apply {
+            isGroupingUsed = true
+            minimumFractionDigits = decimals
+            maximumFractionDigits = decimals
+        }
+        return FormattedCurrencyAmount("${meta.symbol}${nf.format(converted)}", converted)
+    }
+
+    fun summaryDisplay(
+        history: TokenHistoryResponse,
+        preference: String
+    ): SummaryCurrencyDisplay {
+        val s = history.summary
+        val fx = history.fxRates
+        val norm = normalize(preference)
+        val roiPart = if (s.monthlyRoiMultiple > 0.0 && s.planTier.isNotBlank()) {
+            String.format(java.util.Locale.US, "%s %.1fx", s.planTier, s.monthlyRoiMultiple)
+        } else {
+            ""
+        }
+
+        if (norm == "auto") {
+            val primary = format(s.estimatedCostUsd, "USD", fx, s)
+            val localCode = defaultCurrencyForCurrentLanguage()
+            if (localCode != "USD") {
+                val sec = format(s.estimatedCostUsd, localCode, fx, s)
+                val sub = if (roiPart.isNotEmpty()) "≈ ${sec.text} · $roiPart" else "≈ ${sec.text}"
+                return SummaryCurrencyDisplay(primary.text, primary.numeric, sub)
+            }
+            return SummaryCurrencyDisplay(
+                primary.text,
+                primary.numeric,
+                if (roiPart.isNotEmpty()) roiPart else "USD"
+            )
+        }
+
+        if (norm == "USD") {
+            val primary = format(s.estimatedCostUsd, "USD", fx, s)
+            return SummaryCurrencyDisplay(
+                primary.text,
+                primary.numeric,
+                if (roiPart.isNotEmpty()) roiPart else "USD"
+            )
+        }
+
+        val primary = format(s.estimatedCostUsd, norm, fx, s)
+        val usdRef = format(s.estimatedCostUsd, "USD", fx, s)
+        val sub = if (roiPart.isNotEmpty()) "≈ ${usdRef.text} · $roiPart" else "≈ ${usdRef.text}"
+        return SummaryCurrencyDisplay(primary.text, primary.numeric, sub)
     }
 }

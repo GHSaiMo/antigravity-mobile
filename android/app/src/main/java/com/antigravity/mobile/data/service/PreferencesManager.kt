@@ -874,6 +874,20 @@ class PreferencesManager(context: Context) {
             pushRoamingPref { it.updateUIPreferences(shareCardSkinId = value) }
         }
 
+    var displayCurrency: String
+        get() = com.antigravity.mobile.data.model.DisplayCurrencyFormatter.normalize(
+            prefs.getString(KEY_DISPLAY_CURRENCY, "auto")
+        )
+        set(value) {
+            val norm = com.antigravity.mobile.data.model.DisplayCurrencyFormatter.normalize(value)
+            prefs.edit().putString(KEY_DISPLAY_CURRENCY, norm).apply()
+            _displayCurrencyFlow.value = norm
+            pushRoamingPref { it.updateUIPreferences(displayCurrency = norm) }
+        }
+
+    private val _displayCurrencyFlow = MutableStateFlow(displayCurrency)
+    val displayCurrencyFlow: StateFlow<String> = _displayCurrencyFlow.asStateFlow()
+
     /** Token 历史页用户手动选择过的图表类型（空字符串表示自动按活跃天数决定） */
     var tokenHistoryChartType: String
         get() = prefs.getString(KEY_TOKEN_HISTORY_CHART_TYPE, "") ?: ""
@@ -977,6 +991,7 @@ class PreferencesManager(context: Context) {
                     selectedQuotaBucket = selectedQuotaBucket.key,
                     cockpitEmailMasked = cockpitEmailMasked,
                     shareCardSkinId = shareCardSkinId,
+                    displayCurrency = displayCurrency,
                     appLanguage = wireLang,
                     ifUnsetOnly = true
                 ).onSuccess { seeded ->
@@ -1016,6 +1031,12 @@ class PreferencesManager(context: Context) {
             if (cockpitEmailMasked != remote.cockpitEmailMasked) cockpitEmailMasked = remote.cockpitEmailMasked
             if (remote.shareCardSkinId.isNotBlank() && shareCardSkinId != remote.shareCardSkinId) {
                 shareCardSkinId = remote.shareCardSkinId
+            }
+            if (remote.displayCurrency.isNotBlank()) {
+                val normCur = com.antigravity.mobile.data.model.DisplayCurrencyFormatter.normalize(remote.displayCurrency)
+                if (displayCurrency != normCur) {
+                    displayCurrency = normCur
+                }
             }
             if (remote.appLanguage.isNotBlank()) {
                 val normLang = normalizeAppLanguage(remote.appLanguage)
@@ -2221,6 +2242,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_THEME_MODE = "theme_mode"
         private const val KEY_APP_LANGUAGE = "app_language"
         private const val KEY_SHARE_CARD_SKIN_ID = "share_card_skin_id"
+        private const val KEY_DISPLAY_CURRENCY = "display_currency"
         private const val KEY_TOKEN_HISTORY_CHART_TYPE = "token_history_chart_type"
         private const val KEY_FONT_SIZE_SCALE = "font_size_scale"
         private const val KEY_KNOWLEDGE_MODE = "knowledge_mode_enabled"

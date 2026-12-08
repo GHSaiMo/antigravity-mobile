@@ -3100,7 +3100,19 @@
     "删除失败": "Xóa thất bại",
     "环境变量渠道不可在界面删除，可点击测试验证连通性": "Không thể xóa kênh từ biến môi trường trên giao diện; hãy nhấn Kiểm tra để xác minh kết nối",
     "测试推送已发送": "Đã gửi đẩy thử nghiệm",
-    "推送渠道同步失败": "Đồng bộ kênh đẩy thất bại"
+    "推送渠道同步失败": "Đồng bộ kênh đẩy thất bại",
+    "撤回或编辑重发": "Hoàn tác hoặc sửa & gửi lại",
+    "原提问内容（可直接编辑并重发）": "Nội dung gốc (sửa để gửi lại)",
+    "已修改": "Đã sửa",
+    "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Sửa để hoàn tác và gửi lại ngay; giữ nguyên để đưa về ô nhập",
+    "原消息含图片或附件，撤回并重发仅发送文本": "Tin nhắn gốc có ảnh hoặc tệp đính kèm; sửa & gửi lại chỉ gửi văn bản",
+    "将回滚到此轮回复之前": "Sẽ hoàn tác về trước phản hồi này",
+    "撤回并重发": "Hoàn tác & gửi lại",
+    "正在撤回并重发…": "Đang hoàn tác & gửi lại…",
+    "已撤回并重发": "Đã hoàn tác và gửi lại",
+    "已撤回但重发失败，新内容已保留在输入框": "Đã hoàn tác nhưng gửi lại thất bại; nội dung đã sửa được giữ trong ô nhập",
+    "点击切换显示币种": "Nhấn để đổi đơn vị tiền tệ hiển thị",
+    "跟随语言": "Theo ngôn ngữ"
   },
   "rules": [
     [

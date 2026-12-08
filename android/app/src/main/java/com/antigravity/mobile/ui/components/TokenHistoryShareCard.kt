@@ -76,7 +76,8 @@ fun TokenHistoryShareCard(
     selectedRecord: DailyTokenRecord?,
     modifier: Modifier = Modifier,
     chartType: TokenHistoryChartType = TokenHistoryChartType.HEATMAP,
-    skin: ThemePreset? = null
+    skin: ThemePreset? = null,
+    displayCurrency: String = "auto"
 ) {
     val baseColors = AntigravityTheme.colors
     val resolvedSkin = skin ?: if (baseColors.isDark) ThemePresetCatalog.defaultDark else ThemePresetCatalog.defaultLight
@@ -109,7 +110,11 @@ fun TokenHistoryShareCard(
             HeaderSection(colors = cardColors)
 
             // 2. KPI 4-grid
-            KpiGridSection(summary = summary, colors = cardColors)
+            KpiGridSection(
+                tokenHistory = tokenHistory,
+                displayCurrency = displayCurrency,
+                colors = cardColors
+            )
 
             // 2b. Global Classic Book Equivalent Easter Egg
             val bookEq = remember(tokenHistory, com.antigravity.mobile.ui.util.L10n.currentLang) {
@@ -173,7 +178,12 @@ fun TokenHistoryShareCard(
 
             // 5. Inspector card (选定日期)
             if (selectedRecord != null) {
-                InspectorCardSection(record = selectedRecord, colors = cardColors)
+                InspectorCardSection(
+                    record = selectedRecord,
+                    tokenHistory = tokenHistory,
+                    displayCurrency = displayCurrency,
+                    colors = cardColors
+                )
             }
 
             // 6. Footer
@@ -255,9 +265,11 @@ private fun HeaderSection(colors: AppColors) {
 
 @Composable
 private fun KpiGridSection(
-    summary: com.antigravity.mobile.data.model.TokenHistorySummary,
+    tokenHistory: TokenHistoryResponse,
+    displayCurrency: String,
     colors: AppColors
 ) {
+    val summary = tokenHistory.summary
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -289,18 +301,14 @@ private fun KpiGridSection(
                 colors = colors,
                 modifier = Modifier.weight(1f)
             )
-            val numLocale = com.antigravity.mobile.ui.util.L10n.numberLocale()
-            val costSub = when {
-                com.antigravity.mobile.ui.util.L10n.isSimplifiedChinese ->
-                    String.format(numLocale, "≈ ¥%.1f", summary.estimatedCostCny)
-                summary.monthlyRoiMultiple > 0.0 && summary.planTier.isNotBlank() ->
-                    String.format(numLocale, "%s %.1fx", summary.planTier, summary.monthlyRoiMultiple)
-                else -> "USD"
-            }
+            val costDisplay = com.antigravity.mobile.data.model.DisplayCurrencyFormatter.summaryDisplay(
+                history = tokenHistory,
+                preference = displayCurrency
+            )
             KpiCell(
                 title = "API 折算".loc,
-                value = String.format(numLocale, "$%.2f", summary.estimatedCostUsd),
-                sub = costSub,
+                value = costDisplay.primaryText,
+                sub = costDisplay.secondaryText,
                 colors = colors,
                 modifier = Modifier.weight(1f)
             )
@@ -441,6 +449,8 @@ private fun ChartCardSection(
 @Composable
 private fun InspectorCardSection(
     record: DailyTokenRecord,
+    tokenHistory: TokenHistoryResponse,
+    displayCurrency: String,
     colors: AppColors
 ) {
     Column(
@@ -463,8 +473,16 @@ private fun InspectorCardSection(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
+            val activeCode = com.antigravity.mobile.data.model.DisplayCurrencyFormatter.effectivePrimaryCode(displayCurrency)
+            val dayCost = com.antigravity.mobile.data.model.DisplayCurrencyFormatter.format(
+                usdAmount = record.costUsd,
+                code = activeCode,
+                fxRates = tokenHistory.fxRates,
+                summary = tokenHistory.summary,
+                fine = true
+            )
             Text(
-                text = "${formatTokensCompact(record.total)} · ${String.format(com.antigravity.mobile.ui.util.L10n.numberLocale(), "$%.3f", record.costUsd)}",
+                text = "${formatTokensCompact(record.total)} · ${dayCost.text}",
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
@@ -716,7 +734,8 @@ fun TokenHistoryShareCardSheet(
                             tokenHistory = tokenHistory,
                             selectedRecord = selectedRecord,
                             chartType = chartType,
-                            skin = selectedSkin
+                            skin = selectedSkin,
+                            displayCurrency = prefs.displayCurrency
                         )
                     }
                 }

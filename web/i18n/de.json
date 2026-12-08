@@ -3100,7 +3100,19 @@
     "删除失败": "Löschen fehlgeschlagen",
     "环境变量渠道不可在界面删除，可点击测试验证连通性": "Kanäle aus Umgebungsvariablen können hier nicht gelöscht werden; zum Prüfen der Verbindung auf „Testen“ klicken",
     "测试推送已发送": "Test-Push gesendet",
-    "推送渠道同步失败": "Push-Kanäle konnten nicht synchronisiert werden"
+    "推送渠道同步失败": "Push-Kanäle konnten nicht synchronisiert werden",
+    "撤回或编辑重发": "Zurücksetzen oder bearbeiten & erneut senden",
+    "原提问内容（可直接编辑并重发）": "Ursprünglicher Prompt (zum erneuten Senden bearbeiten)",
+    "已修改": "Bearbeitet",
+    "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Bearbeiten zum Zurücksetzen und direkten erneuten Senden; unverändert zurück ins Eingabefeld",
+    "原消息含图片或附件，撤回并重发仅发送文本": "Die ursprüngliche Nachricht enthält Bilder oder Anhänge; Bearbeiten & erneut senden sendet nur Text",
+    "将回滚到此轮回复之前": "Wird auf den Stand vor dieser Antwort zurückgesetzt",
+    "撤回并重发": "Zurücksetzen & senden",
+    "正在撤回并重发…": "Wird zurückgesetzt & gesendet…",
+    "已撤回并重发": "Zurückgesetzt und erneut gesendet",
+    "已撤回但重发失败，新内容已保留在输入框": "Zurückgesetzt, aber erneutes Senden fehlgeschlagen; der bearbeitete Text bleibt im Eingabefeld",
+    "点击切换显示币种": "Klicken, um die Anzeigewährung zu wechseln",
+    "跟随语言": "Nach Sprache"
   },
   "rules": [
     [

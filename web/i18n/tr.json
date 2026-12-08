@@ -3100,7 +3100,19 @@
     "删除失败": "Silinemedi",
     "环境变量渠道不可在界面删除，可点击测试验证连通性": "Ortam değişkeni kanalları arayüzden silinemez; bağlantıyı doğrulamak için Test Et'e tıklayabilirsiniz",
     "测试推送已发送": "Test bildirimi gönderildi",
-    "推送渠道同步失败": "Push kanalları senkronize edilemedi"
+    "推送渠道同步失败": "Push kanalları senkronize edilemedi",
+    "撤回或编辑重发": "Geri Al veya Düzenleyip Yeniden Gönder",
+    "原提问内容（可直接编辑并重发）": "Orijinal istem (yeniden göndermek için düzenleyin)",
+    "已修改": "Düzenlendi",
+    "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Düzenlerseniz bu tur geri alınıp yeniden gönderilir; değiştirmezseniz giriş kutusuna döner",
+    "原消息含图片或附件，撤回并重发仅发送文本": "Orijinal mesaj görsel veya dosya içeriyor; düzenleyip yeniden gönderme yalnızca metni gönderir",
+    "将回滚到此轮回复之前": "Bu yanıttan öncesine geri alınacak",
+    "撤回并重发": "Geri Al ve Yeniden Gönder",
+    "正在撤回并重发…": "Geri alınıp yeniden gönderiliyor…",
+    "已撤回并重发": "Geri alındı ve yeniden gönderildi",
+    "已撤回但重发失败，新内容已保留在输入框": "Geri alındı ancak yeniden gönderilemedi; düzenlediğiniz metin giriş kutusunda korundu",
+    "点击切换显示币种": "Görüntüleme para birimini değiştirmek için tıklayın",
+    "跟随语言": "Dile göre (Otomatik)"
   },
   "rules": [
     [

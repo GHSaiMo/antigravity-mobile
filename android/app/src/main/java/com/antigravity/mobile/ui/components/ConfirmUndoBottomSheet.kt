@@ -8,6 +8,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
@@ -40,13 +43,20 @@ fun ConfirmUndoBottomSheet(
     isLoadingPreview: Boolean,
     isReverting: Boolean,
     errorMessage: String? = null,
-    onConfirm: () -> Unit,
+    onConfirm: (conversationOnly: Boolean, editedResendText: String?) -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var viewingDiffFile by remember { mutableStateOf<RevertPreviewFile?>(null) }
+    var editedPrompt by remember(message?.id) { mutableStateOf(message?.effectiveText.orEmpty()) }
+    var conversationOnly by remember(message?.id) { mutableStateOf(false) }
+    val originalTrimmed = remember(message?.id, message?.effectiveText) {
+        message?.effectiveText?.trim().orEmpty()
+    }
+    val editedTrimmed = editedPrompt.trim()
+    val isEditedResend = message?.isUser == true && editedTrimmed.isNotEmpty() && editedTrimmed != originalTrimmed
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -84,7 +94,7 @@ fun ConfirmUndoBottomSheet(
 
                 // Header title: Centered, no icon, aligned with NewConversationSheet
                 Text(
-                    text = "撤回确认".loc,
+                    text = if (isEditedResend) "撤回并重发".loc else "撤回确认".loc,
                     fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
                     color = colors.textPrimary,
@@ -123,31 +133,80 @@ fun ConfirmUndoBottomSheet(
 
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Message text preview
+            // Message text preview / inline editor
             if (message != null) {
                 val text = message.effectiveText
-                Text(
-                    text = "撤回的内容：".loc,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.textMuted,
-                    modifier = Modifier.padding(bottom = 6.dp)
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (message.isUser) "原提问内容（可直接编辑并重发）".loc else "撤回的内容：".loc,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.textMuted
+                    )
+                    if (isEditedResend) {
+                        Text(
+                            text = "已修改".loc,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = colors.accentBlue
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
                         .background(colors.surfaceVariant)
-                        .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
+                        .border(
+                            width = if (isEditedResend) 1.dp else 0.5.dp,
+                            color = if (isEditedResend) colors.accentBlue.copy(alpha = 0.55f) else colors.border,
+                            shape = RoundedCornerShape(10.dp)
+                        )
                         .padding(12.dp)
                 ) {
-                    Text(
-                        text = if (text.isBlank()) "（图片附件消息）".loc else text,
-                        fontSize = 14.sp,
-                        color = colors.textPrimary,
-                        maxLines = 4,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (message.isUser) {
+                        BasicTextField(
+                            value = editedPrompt,
+                            onValueChange = { editedPrompt = it },
+                            enabled = !isReverting,
+                            textStyle = TextStyle(
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp,
+                                color = colors.textPrimary
+                            ),
+                            cursorBrush = SolidColor(colors.accentBlue),
+                            maxLines = 6,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 44.dp),
+                            decorationBox = { innerTextField ->
+                                Box(modifier = Modifier.fillMaxWidth()) {
+                                    if (editedPrompt.isEmpty()) {
+                                        Text(
+                                            text = "修改后将撤回此轮并直接重发；不改则撤回至输入框".loc,
+                                            fontSize = 13.5.sp,
+                                            color = colors.textMuted
+                                        )
+                                    }
+                                    innerTextField()
+                                }
+                            }
+                        )
+                    } else {
+                        Text(
+                            text = if (text.isBlank()) "（图片附件消息）".loc else text,
+                            fontSize = 14.sp,
+                            color = colors.textPrimary,
+                            maxLines = 4,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 Spacer(modifier = Modifier.height(14.dp))
@@ -187,7 +246,7 @@ fun ConfirmUndoBottomSheet(
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 200.dp),
+                            .heightIn(max = 180.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(preview.files) { file ->
@@ -196,6 +255,32 @@ fun ConfirmUndoBottomSheet(
                                 onViewDiff = { viewingDiffFile = file }
                             )
                         }
+                    }
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.surfaceVariant)
+                            .border(0.5.dp, colors.border, RoundedCornerShape(10.dp))
+                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "仅回滚对话记录，保留本地代码改动".loc,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = colors.textPrimary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Switch(
+                            checked = conversationOnly,
+                            onCheckedChange = { conversationOnly = it },
+                            enabled = !isReverting
+                        )
                     }
                 } else {
                     Row(
@@ -261,14 +346,19 @@ fun ConfirmUndoBottomSheet(
                 }
 
                 Button(
-                    onClick = onConfirm,
+                    onClick = {
+                        onConfirm(
+                            conversationOnly,
+                            if (isEditedResend) editedTrimmed else null
+                        )
+                    },
                     enabled = !isReverting,
                     modifier = Modifier
                         .weight(1f)
                         .height(46.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color(0xFFE53935),
+                        containerColor = if (isEditedResend) colors.accentBlue else Color(0xFFE53935),
                         contentColor = Color.White
                     )
                 ) {
@@ -279,9 +369,17 @@ fun ConfirmUndoBottomSheet(
                             color = Color.White
                         )
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "正在撤回...".loc, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (isEditedResend) "正在撤回并重发...".loc else "正在撤回...".loc,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     } else {
-                        Text(text = "确认撤回".loc, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(
+                            text = if (isEditedResend) "撤回并重发".loc else "确认撤回".loc,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
                     }
                 }
             }

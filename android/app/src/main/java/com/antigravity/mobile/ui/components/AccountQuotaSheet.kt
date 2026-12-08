@@ -425,6 +425,7 @@ fun AccountQuotaSheet(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 if (selectedTab == 1) {
+                    val displayCurrency by prefs.displayCurrencyFlow.collectAsState()
                     TokenHistoryTabContent(
                         tokenHistory = tokenHistory,
                         isLoading = isLoadingTokenHistory,
@@ -436,6 +437,10 @@ fun AccountQuotaSheet(
                             selectedChartType = chart
                             hasInitializedChartType = true
                             prefs.tokenHistoryChartType = chart.storageKey
+                        },
+                        displayCurrency = displayCurrency,
+                        onSelectDisplayCurrency = { code ->
+                            prefs.displayCurrency = code
                         }
                     )
                 } else {

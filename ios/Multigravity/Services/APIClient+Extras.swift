@@ -710,6 +710,7 @@ extension APIClient {
         public let selectedQuotaBucket: String
         public let cockpitEmailMasked: Bool
         public let shareCardSkinId: String
+        public let displayCurrency: String?
         public let appLanguage: String
         public let updatedAtMs: Int64
     }
@@ -728,6 +729,7 @@ extension APIClient {
         public var selectedQuotaBucket: String?
         public var cockpitEmailMasked: Bool?
         public var shareCardSkinId: String?
+        public var displayCurrency: String?
         public var appLanguage: String?
         public var ifUnsetOnly: Bool?
 
@@ -745,6 +747,7 @@ extension APIClient {
             selectedQuotaBucket: String? = nil,
             cockpitEmailMasked: Bool? = nil,
             shareCardSkinId: String? = nil,
+            displayCurrency: String? = nil,
             appLanguage: String? = nil,
             ifUnsetOnly: Bool? = nil
         ) {
@@ -761,6 +764,7 @@ extension APIClient {
             self.selectedQuotaBucket = selectedQuotaBucket
             self.cockpitEmailMasked = cockpitEmailMasked
             self.shareCardSkinId = shareCardSkinId
+            self.displayCurrency = displayCurrency
             self.appLanguage = appLanguage
             self.ifUnsetOnly = ifUnsetOnly
         }

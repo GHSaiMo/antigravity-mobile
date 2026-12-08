@@ -2994,5 +2994,12 @@
   "返回原会话": "Original Chat",
   "选择在当前文件夹继续分叉，或创建独立 Git Worktree 隔离修改。": "Fork in the current folder, or create an isolated Git Worktree for changes.",
   "配置已更新，请重启桌面端 Antigravity 使密钥变更完全生效。": "Configuration updated. Please restart desktop Antigravity for the key change to take full effect.",
-  "默认云插件: %s": "Default Plugin: %s"
+  "默认云插件: %s": "Default Plugin: %s",
+  "撤回并重发": "Revert & Resend",
+  "正在撤回并重发...": "Reverting & resending...",
+  "原提问内容（可直接编辑并重发）": "Original prompt (edit to resend)",
+  "已修改": "Edited",
+  "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Edit to revert and resend directly; leave unchanged to restore to input",
+  "仅回滚对话记录，保留本地代码改动": "Revert chat history only, keep local code changes",
+  "跟随语言": "Auto (by language)"
 }

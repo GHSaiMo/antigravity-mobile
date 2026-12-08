@@ -2994,5 +2994,12 @@
   "返回原会话": "Orijinal Sohbete Dön",
   "选择在当前文件夹继续分叉，或创建独立 Git Worktree 隔离修改。": "Geçerli klasörde çatallayın veya değişiklikleri ayırmak için yeni Git Worktree oluşturun.",
   "配置已更新，请重启桌面端 Antigravity 使密钥变更完全生效。": "Yapılandırma güncellendi. Anahtar değişikliğinin tam geçerli olması için masaüstü Antigravity'yi yeniden başlatın.",
-  "默认云插件: %s": "Varsayılan Eklenti: %s"
+  "默认云插件: %s": "Varsayılan Eklenti: %s",
+  "撤回并重发": "Geri Al ve Yeniden Gönder",
+  "正在撤回并重发...": "Geri alınıp yeniden gönderiliyor...",
+  "原提问内容（可直接编辑并重发）": "Orijinal istem (yeniden göndermek için düzenleyin)",
+  "已修改": "Düzenlendi",
+  "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Düzenlerseniz bu tur geri alınıp yeniden gönderilir; değiştirmezseniz giriş kutusuna döner",
+  "仅回滚对话记录，保留本地代码改动": "Yalnızca sohbet geçmişini geri al, yerel kod değişikliklerini koru",
+  "跟随语言": "Dile göre (Otomatik)"
 }

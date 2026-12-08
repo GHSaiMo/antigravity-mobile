@@ -571,6 +571,7 @@ data class RoamingUIPreferences(
     val selectedQuotaBucket: String = "gemini_5h",
     val cockpitEmailMasked: Boolean = false,
     val shareCardSkinId: String = "auto",
+    val displayCurrency: String = "auto",
     val appLanguage: String = "system",
     val updatedAtMs: Long = 0L
 )

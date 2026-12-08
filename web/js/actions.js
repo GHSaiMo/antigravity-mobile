@@ -203,6 +203,7 @@ async function sendMessage(options = null) {
 
   const opts = (options && typeof options === "object" && !(options instanceof Event)) ? options : null;
   const preserveDraft = Boolean(opts?.preserveDraft);
+  const forceImmediate = Boolean(opts?.forceImmediate);
   const inputEl = document.getElementById("chat-input");
   const text = opts && typeof opts.overrideText === "string"
     ? opts.overrideText.trim()
@@ -503,7 +504,7 @@ async function sendMessage(options = null) {
   const hasActiveBgWork = (typeof RunningTasksManager !== "undefined" && Array.isArray(RunningTasksManager.tasks) && RunningTasksManager.tasks.some((t) => !t.isDaemon))
     || (typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list) && SubagentManager.list.some((s) => s && s.status === "running"));
   const hasExistingQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
-  const shouldQueue = isRunning || hasActiveBgWork || hasExistingQueue;
+  const shouldQueue = forceImmediate ? false : (isRunning || hasActiveBgWork || hasExistingQueue);
   const targetConvScope = window.MgyDraftsSync ? window.MgyDraftsSync.scopeForConversation(activeCascadeId) : "";
 
   const imagesToSend = preserveDraft ? [] : [...pendingImages];
@@ -779,6 +780,7 @@ async function sendMessage(options = null) {
     if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
       connectStreamWs(activeCascadeId);
     }
+    return true;
   } catch (err) {
     clearPostSendStopGuard();
     const isTimeoutOrDispatched = isSendTimeoutOrDispatchedError(err);
@@ -792,7 +794,7 @@ async function sendMessage(options = null) {
           loadChat(targetCascadeForOptimistic, true);
         }
       }, 2000);
-      return;
+      return true;
     }
     if (window.ErrorDiagnostics?.showChatErrorBanner) {
       window.ErrorDiagnostics.showChatErrorBanner(err, { action: "sendMessage" });
@@ -826,6 +828,7 @@ async function sendMessage(options = null) {
         });
       }
     }
+    return false;
   } finally {
     isSendingMessage = false;
   }

@@ -146,6 +146,7 @@ public final class AppSettings {
     private let themeModeKey = "antigravity.theme_mode"
     private let appLanguageKey = "antigravity.app_language"
     private let shareCardSkinKey = "antigravity.share_card_skin_id"
+    private let displayCurrencyKey = "antigravity.display_currency"
     private let tokenHistoryChartKey = "antigravity.token_history_chart_type"
     private let fontSizeScaleKey = "antigravity.font_size_scale"
     private let knowledgeModeKey = "antigravity.knowledge_mode_enabled"
@@ -721,6 +722,19 @@ public final class AppSettings {
         }
     }
 
+    /// 用量参考费用显示币种；"auto" 表示跟随当前界面语言自动折算本币
+    public var displayCurrency: String {
+        didSet {
+            let norm = DisplayCurrencyFormatter.normalize(displayCurrency)
+            if norm != displayCurrency {
+                displayCurrency = norm
+                return
+            }
+            UserDefaults.standard.set(displayCurrency, forKey: displayCurrencyKey)
+            pushRoamingUIPrefPatch(.init(displayCurrency: displayCurrency))
+        }
+    }
+
     /// Token 历史页用户手动选择过的图表类型（空字符串表示自动按活跃天数决定）
     public var tokenHistoryChartType: String {
         didSet {
@@ -824,6 +838,7 @@ public final class AppSettings {
                 selectedQuotaBucket: selectedQuotaBucket.rawValue,
                 cockpitEmailMasked: masked,
                 shareCardSkinId: shareCardSkinID,
+                displayCurrency: displayCurrency,
                 appLanguage: appLanguage,
                 ifUnsetOnly: true
             )
@@ -883,6 +898,12 @@ public final class AppSettings {
         }
         if !remote.shareCardSkinId.isEmpty && shareCardSkinID != remote.shareCardSkinId {
             shareCardSkinID = remote.shareCardSkinId
+        }
+        if let rawCur = remote.displayCurrency, !rawCur.isEmpty {
+            let normCur = DisplayCurrencyFormatter.normalize(rawCur)
+            if displayCurrency != normCur {
+                displayCurrency = normCur
+            }
         }
         let normalizedLang = Self.normalizeAppLanguage(remote.appLanguage)
         if appLanguage != normalizedLang {
@@ -1855,6 +1876,7 @@ public final class AppSettings {
         QuotaWidgetStore.shared.saveAppThemeMode(rawValue: resolvedThemeMode)
         self.appLanguage = Self.normalizeAppLanguage(UserDefaults.standard.string(forKey: appLanguageKey))
         self.shareCardSkinID = UserDefaults.standard.string(forKey: shareCardSkinKey) ?? "auto"
+        self.displayCurrency = DisplayCurrencyFormatter.normalize(UserDefaults.standard.string(forKey: displayCurrencyKey))
         self.tokenHistoryChartType = UserDefaults.standard.string(forKey: tokenHistoryChartKey) ?? ""
         let savedScale = UserDefaults.standard.string(forKey: fontSizeScaleKey) ?? "standard"
         self.fontSizeScale = FontSizeScale(rawValue: savedScale) ?? .standard

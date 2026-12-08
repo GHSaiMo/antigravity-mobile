@@ -255,6 +255,15 @@ function messageRowText(row) {
   return body ? body.innerText.trim() : "";
 }
 
+function userRowEditableText(row) {
+  if (!row) return "";
+  const scheduledBody = row.querySelector(".scheduled-task-body");
+  if (scheduledBody) return (scheduledBody.textContent || "").trim();
+  const userText = row.querySelector(".user-message-text");
+  if (userText) return (userText.innerText || userText.textContent || "").trim();
+  return messageRowText(row);
+}
+
 function initMessageActions() {
   const stream = document.getElementById("messages-stream");
   if (!stream) return;
@@ -305,7 +314,14 @@ function initMessageActions() {
         window.Phase3?.forkAtStep?.(stepIdx);
       } else if (action === "revert" && row) {
         const stepIdx = row.getAttribute("data-step-index");
-        window.MgyRevertSheet?.open?.(activeCascadeId, stepIdx, messageRowText(row));
+        const msgKind = row.querySelector(".msg-actions")?.getAttribute("data-msg-kind")
+          || (row.classList.contains("user") ? "user" : "agent");
+        const hasMediaOrFiles = Boolean(row.querySelector(".bubble-image, .user-attachment-cards, .user-attachment-card, .attachment-chip"));
+        const previewText = msgKind === "user" ? userRowEditableText(row) : messageRowText(row);
+        window.MgyRevertSheet?.open?.(activeCascadeId, stepIdx, previewText, {
+          kind: msgKind,
+          hasMediaOrFiles,
+        });
       } else if (action === "narrate" && row) {
         window.Phase3?.narrateText?.(messageRowText(row));
       } else if (action === "btw" && row) {

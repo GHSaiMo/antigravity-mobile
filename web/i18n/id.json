@@ -3100,7 +3100,19 @@
     "删除失败": "Gagal menghapus",
     "环境变量渠道不可在界面删除，可点击测试验证连通性": "Saluran dari variabel lingkungan tidak dapat dihapus di UI; klik Uji untuk memverifikasi konektivitas",
     "测试推送已发送": "Push uji terkirim",
-    "推送渠道同步失败": "Gagal menyinkronkan saluran push"
+    "推送渠道同步失败": "Gagal menyinkronkan saluran push",
+    "撤回或编辑重发": "Urungkan atau edit & kirim ulang",
+    "原提问内容（可直接编辑并重发）": "Prompt asli (edit untuk kirim ulang)",
+    "已修改": "Diedit",
+    "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Edit untuk mengurungkan dan mengirim ulang; biarkan sama untuk dikembalikan ke kolom input",
+    "原消息含图片或附件，撤回并重发仅发送文本": "Pesan asli berisi gambar atau lampiran; edit & kirim ulang hanya mengirim teks",
+    "将回滚到此轮回复之前": "Akan kembali ke sebelum balasan ini",
+    "撤回并重发": "Urungkan & Kirim Ulang",
+    "正在撤回并重发…": "Mengurungkan & mengirim ulang…",
+    "已撤回并重发": "Berhasil diurungkan dan dikirim ulang",
+    "已撤回但重发失败，新内容已保留在输入框": "Berhasil diurungkan, tetapi kirim ulang gagal; teks yang diedit disimpan di kolom input",
+    "点击切换显示币种": "Klik untuk mengganti mata uang tampilan",
+    "跟随语言": "Ikuti bahasa"
   },
   "rules": [
     [

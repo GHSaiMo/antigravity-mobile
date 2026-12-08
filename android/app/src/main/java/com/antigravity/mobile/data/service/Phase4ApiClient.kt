@@ -430,6 +430,7 @@ suspend fun ApiClient.updateUIPreferences(
     selectedQuotaBucket: String? = null,
     cockpitEmailMasked: Boolean? = null,
     shareCardSkinId: String? = null,
+    displayCurrency: String? = null,
     appLanguage: String? = null,
     ifUnsetOnly: Boolean = false
 ): Result<RoamingUIPreferences> =
@@ -447,6 +448,7 @@ suspend fun ApiClient.updateUIPreferences(
         if (selectedQuotaBucket != null) put("selectedQuotaBucket", selectedQuotaBucket)
         if (cockpitEmailMasked != null) put("cockpitEmailMasked", cockpitEmailMasked)
         if (shareCardSkinId != null) put("shareCardSkinId", shareCardSkinId)
+        if (displayCurrency != null) put("displayCurrency", displayCurrency)
         if (appLanguage != null) put("appLanguage", appLanguage)
         if (ifUnsetOnly) put("ifUnsetOnly", true)
     }).mapCatching { json.decodeFromString(it) }

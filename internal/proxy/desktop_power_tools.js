@@ -6107,6 +6107,7 @@
       selectedQuotaBucket: "gemini_5h",
       cockpitEmailMasked: cockpitState.maskEmail,
       shareCardSkinId: "auto",
+      displayCurrency: "auto",
       appLanguage: "system"
     };
     const pick = pick14;
@@ -6392,6 +6393,7 @@
       if (!cockpitState.loadedTabs.tokens) {
         cockpitState.loadedTabs.tokens = true;
         loadTokenHistory(false);
+        if (!cockpitState.uiPrefs) loadUIPreferences();
       }
     } else if (tab === "roaming") {
       if (!cockpitState.loadedTabs.roaming) {
@@ -7008,6 +7010,111 @@
     `).join("");
   }
 
+  const DESKTOP_FX_CURRENCIES = [
+    { code: "USD", symbol: "$", zeroDec: false, fallback: 1.0 },
+    { code: "CNY", symbol: "¥", zeroDec: false, fallback: 7.25 },
+    { code: "JPY", symbol: "¥", zeroDec: true, fallback: 154.0 },
+    { code: "EUR", symbol: "€", zeroDec: false, fallback: 0.92 },
+    { code: "HKD", symbol: "HK$", zeroDec: false, fallback: 7.78 },
+    { code: "TWD", symbol: "NT$", zeroDec: false, fallback: 32.5 },
+    { code: "KRW", symbol: "₩", zeroDec: true, fallback: 1380.0 },
+    { code: "GBP", symbol: "£", zeroDec: false, fallback: 0.79 },
+    { code: "SGD", symbol: "S$", zeroDec: false, fallback: 1.34 },
+    { code: "THB", symbol: "฿", zeroDec: false, fallback: 34.5 },
+    { code: "VND", symbol: "₫", zeroDec: true, fallback: 25400.0 },
+    { code: "TRY", symbol: "₺", zeroDec: false, fallback: 35.0 },
+    { code: "BRL", symbol: "R$", zeroDec: false, fallback: 5.80 },
+    { code: "IDR", symbol: "Rp", zeroDec: true, fallback: 16200.0 },
+    { code: "RUB", symbol: "₽", zeroDec: false, fallback: 92.0 },
+    { code: "CAD", symbol: "CA$", zeroDec: false, fallback: 1.39 }
+  ];
+  const DESKTOP_FX_MAP = Object.fromEntries(DESKTOP_FX_CURRENCIES.map((c) => [c.code, c]));
+
+  function desktopDefaultCurrency() {
+    if (IS_ZH) return "CNY";
+    if (IS_ZH_HANT) return "TWD";
+    if (IS_JA) return "JPY";
+    if (IS_KO) return "KRW";
+    if (IS_DE || IS_FR || IS_ES) return "EUR";
+    if (IS_TH) return "THB";
+    if (IS_VI) return "VND";
+    if (IS_TR) return "TRY";
+    if (IS_PT_BR) return "BRL";
+    if (IS_ID) return "IDR";
+    if (IS_RU) return "RUB";
+    return "USD";
+  }
+
+  function getDesktopDisplayCurrencyPref() {
+    const raw = String(cockpitState.uiPrefs?.displayCurrency || "auto").trim();
+    if (!raw || raw.toLowerCase() === "auto" || raw.toLowerCase() === "system") return "auto";
+    const u = raw.toUpperCase();
+    return DESKTOP_FX_MAP[u] ? u : "auto";
+  }
+
+  function fmtDesktopCurrency(usd, code, fxRates, summary) {
+    const meta = DESKTOP_FX_MAP[code] || DESKTOP_FX_MAP.USD;
+    let rate = 1.0;
+    if (meta.code !== "USD") {
+      const live = fxRates && Number(fxRates[meta.code]);
+      if (Number.isFinite(live) && live > 0) rate = live;
+      else if (meta.code === "CNY" && summary && Number(summary.estimated_cost_usd) > 0 && Number(summary.estimated_cost_cny) > 0) {
+        rate = Number(summary.estimated_cost_cny) / Number(summary.estimated_cost_usd);
+      } else {
+        rate = meta.fallback;
+      }
+    }
+    const val = (Number(usd) || 0) * rate;
+    const dec = meta.zeroDec ? 0 : 2;
+    return meta.symbol + val.toLocaleString("en-US", { minimumFractionDigits: dec, maximumFractionDigits: dec });
+  }
+
+  function openDesktopCurrencyPopover(anchorEl, modal) {
+    const old = document.getElementById("mgy-desktop-cur-pop");
+    if (old) {
+      old._cleanup?.();
+      old.remove();
+      return;
+    }
+    const curPref = getDesktopDisplayCurrencyPref();
+    const localDef = desktopDefaultCurrency();
+    const rect = anchorEl.getBoundingClientRect();
+    const pop = document.createElement("div");
+    pop.id = "mgy-desktop-cur-pop";
+    const popW = 200;
+    const left = Math.max(12, Math.min(window.innerWidth - popW - 12, rect.right - popW));
+    const top = Math.min(window.innerHeight - 250, Math.round(rect.bottom + 6));
+    pop.style.cssText = `position:fixed;left:${left}px;top:${top}px;width:${popW}px;max-height:240px;overflow-y:auto;z-index:2147483647;border-radius:10px;background:var(--mgy-surface);color:var(--mgy-ink);border:1px solid var(--mgy-border);box-shadow:0 12px 32px rgba(0,0,0,0.36);padding:4px;display:flex;flex-direction:column;gap:2px;font-size:12px;`;
+    const row = (code, label, sym) => {
+      const active = curPref === code;
+      return `<button type="button" data-dcur="${esc(code)}" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border:none;border-radius:7px;background:${active ? "var(--mgy-surface-hover)" : "transparent"};color:${active ? "var(--mgy-accent)" : "var(--mgy-ink)"};font-weight:${active ? "600" : "500"};cursor:pointer;text-align:left;"><span>${esc(label)}</span><span style="opacity:0.75;font-family:ui-monospace,monospace;">${esc(sym)}${active ? " ✓" : ""}</span></button>`;
+    };
+    const autoLabel = pick14("跟随语言", "跟隨語言", "Auto", "自動", "Otomatik", "Tự động", "자동", "Automático", "Авто", "Automático", "Automatisch", "Auto", "Otomatis", "อัตโนมัติ");
+    pop.innerHTML = row("auto", autoLabel, localDef) + DESKTOP_FX_CURRENCIES.map((c) => row(c.code, c.code, c.symbol)).join("");
+    document.body.appendChild(pop);
+    const close = () => {
+      pop._cleanup?.();
+      pop.remove();
+    };
+    const onOut = (ev) => {
+      if (!pop.contains(ev.target) && !anchorEl.contains(ev.target)) close();
+    };
+    const tmr = setTimeout(() => document.addEventListener("click", onOut, true), 0);
+    pop._cleanup = () => {
+      clearTimeout(tmr);
+      document.removeEventListener("click", onOut, true);
+    };
+    pop.addEventListener("click", (ev) => {
+      const b = ev.target.closest("[data-dcur]");
+      if (!b) return;
+      const code = b.getAttribute("data-dcur");
+      close();
+      cockpitState.uiPrefs = Object.assign({}, cockpitState.uiPrefs || {}, { displayCurrency: code });
+      patchUIPreferences({ displayCurrency: code }, { silentRender: true });
+      if (modal && cockpitState.tab === "tokens") renderCockpitBody(modal, { resetScroll: false });
+    });
+  }
+
   function renderCockpitBody(modal, opts) {
     if (!modal || !modal.isConnected) return;
     ensureCockpitShell(modal);
@@ -7114,6 +7221,21 @@
         modelRows.sort((a, b) => Number(b.total || b.total_tokens || 0) - Number(a.total || a.total_tokens || 0));
         const maxMod = Math.max(1, ...modelRows.map((m) => Number(m.total || m.total_tokens || 0)));
         const bk = resolveDesktopBookEquiv(th);
+        const curPref = getDesktopDisplayCurrencyPref();
+        const fxRates = th.fx_rates || null;
+        const primaryCode = curPref === "auto" ? "USD" : curPref;
+        const localAutoCode = desktopDefaultCurrency();
+        const primaryCostStr = fmtDesktopCurrency(s.estimated_cost_usd, primaryCode, fxRates, s);
+        const roiPart = s.monthly_roi_multiple ? `${Number(s.monthly_roi_multiple).toFixed(1)}x` : "";
+        let secondaryCostStr = "";
+        if (curPref === "auto" && localAutoCode !== "USD") {
+          secondaryCostStr = `≈ ${fmtDesktopCurrency(s.estimated_cost_usd, localAutoCode, fxRates, s)}${roiPart ? ` · ${roiPart}` : ""}`;
+        } else if (curPref !== "auto" && curPref !== "USD") {
+          secondaryCostStr = `≈ ${fmtDesktopCurrency(s.estimated_cost_usd, "USD", fxRates, s)}${roiPart ? ` · ${roiPart}` : ""}`;
+        } else if (roiPart) {
+          secondaryCostStr = roiPart;
+        }
+        const curTip = pick14("点击切换显示币种", "點擊切換顯示幣種", "Click to switch currency", "クリックして通貨を切替", "Para birimini değiştirmek için tıklayın", "Nhấn để đổi tiền tệ", "클릭하여 통화 변경", "Clique para alterar a moeda", "Нажмите для смены валюты", "Haz clic para cambiar la moneda", "Klicken zum Wechseln der Währung", "Cliquer pour changer de devise", "Klik untuk ganti mata uang", "คลิกเพื่อเปลี่ยนสกุลเงิน");
 
         bodyHtml = `
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;font-variant-numeric:tabular-nums;">
@@ -7129,9 +7251,10 @@
               <div style="font-size:11px;color:var(--mgy-ink-2);">${esc(T.kpiMonth)}</div>
               <div style="font-size:18px;font-weight:700;color:var(--mgy-ink);">${fmtTok(s.this_month_tokens)} <span style="font-size:11px;font-weight:400;color:var(--mgy-ink-3);">(${fmtNum(s.total_steps)})</span></div>
             </div>
-            <div class="mgy-sc-card mgy-sc-card-pad" style="gap:4px;">
-              <div style="font-size:11px;color:var(--mgy-ink-2);">${esc(T.kpiValue)}</div>
-              <div style="font-size:18px;font-weight:700;color:var(--mgy-green-text);">$${Number(s.estimated_cost_usd || 0).toFixed(2)} ${s.monthly_roi_multiple ? `<span style="font-size:11px;font-weight:500;">(${Number(s.monthly_roi_multiple).toFixed(1)}x)</span>` : ""}</div>
+            <div class="mgy-sc-card mgy-sc-card-pad" data-desktop-cur-card="1" role="button" tabindex="0" title="${esc(curTip)}" style="gap:3px;cursor:pointer;">
+              <div style="font-size:11px;color:var(--mgy-ink-2);display:flex;align-items:center;justify-content:space-between;gap:4px;"><span>${esc(T.kpiValue)}</span><span style="font-size:10px;opacity:0.7;font-family:ui-monospace,monospace;">${esc(primaryCode)}</span></div>
+              <div style="font-size:18px;font-weight:700;color:var(--mgy-ink);">${esc(primaryCostStr)}</div>
+              ${secondaryCostStr ? `<div style="font-size:11px;color:var(--mgy-ink-3);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">${esc(secondaryCostStr)}</div>` : ""}
             </div>
           </div>
           ${bk ? `<div class="mgy-sc-card mgy-sc-card-accent" style="color:var(--mgy-ink);">${esc(bk)}</div>` : ""}
@@ -7143,7 +7266,7 @@
                   ${days.map((d, idx) => {
                     const hPct = Math.max(4, Math.round((Number(d.total || 0) / maxDay) * 100));
                     const shortDate = String(d.date || "").slice(5);
-                    const tip = `${d.date}: ${fmtTok(d.total)} tok · $${Number(d.cost_usd || 0).toFixed(2)}`;
+                    const tip = `${d.date}: ${fmtTok(d.total)} tok · ${fmtDesktopCurrency(d.cost_usd || 0, primaryCode, fxRates, s)}`;
                     return `
                       <div title="${esc(tip)}" style="flex:1 1 0;min-width:20px;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;gap:4px;">
                         <div style="width:100%;max-width:26px;height:${hPct}%;border-radius:5px 5px 2px 2px;background:var(--mgy-accent);opacity:${idx === days.length - 1 ? "1" : "0.72"};"></div>
@@ -7161,7 +7284,7 @@
               ${modelRows.slice(0, 10).map((m) => {
                 const tot = Number(m.total || m.total_tokens || 0);
                 const wPct = Math.max(2, Math.round((tot / maxMod) * 100));
-                const usd = m.cost_usd != null ? `$${Number(m.cost_usd).toFixed(2)}` : "";
+                const usd = m.cost_usd != null ? fmtDesktopCurrency(m.cost_usd, primaryCode, fxRates, s) : "";
                 const speed = m.median_tps > 0.1 ? `${Math.round(m.median_tps)} t/s` : "";
                 return `
                   <div style="display:flex;flex-direction:column;gap:4px;font-size:12px;">
@@ -7270,6 +7393,20 @@
           const nextVal = asId.getAttribute("aria-checked") !== "true";
           asId.setAttribute("aria-checked", nextVal ? "true" : "false");
           saveAutoSwitchPatch({ wait_until_idle: nextVal });
+        });
+      }
+    } else if (tab === "tokens") {
+      const curCard = bodyEl.querySelector('[data-desktop-cur-card="1"]');
+      if (curCard) {
+        curCard.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          openDesktopCurrencyPopover(curCard, modal);
+        });
+        curCard.addEventListener("keydown", (ev) => {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            openDesktopCurrencyPopover(curCard, modal);
+          }
         });
       }
     }

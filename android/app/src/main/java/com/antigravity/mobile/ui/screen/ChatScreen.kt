@@ -5491,7 +5491,12 @@ fun ChatScreen(
             isLoadingPreview = uiState.isLoadingRevertPreview,
             isReverting = uiState.isReverting,
             errorMessage = uiState.undoErrorMessage,
-            onConfirm = { viewModel.confirmUndo() },
+            onConfirm = { conversationOnly, editedResendText ->
+                viewModel.confirmUndo(
+                    conversationOnly = conversationOnly,
+                    editedResendText = editedResendText
+                )
+            },
             onDismiss = { viewModel.dismissConfirmUndo() }
         )
     }

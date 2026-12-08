@@ -180,9 +180,15 @@ internal fun ChatViewModel.requestUndo(message: GatewayMessageItem) {
     }
 }
 
-internal fun ChatViewModel.confirmUndo() {
+internal fun ChatViewModel.confirmUndo(
+    conversationOnly: Boolean = false,
+    editedResendText: String? = null
+) {
     val message = _uiState.value.activeUndoMessage ?: return
     if (_uiState.value.isReverting) return
+
+    val trimmedEdited = editedResendText?.trim().orEmpty()
+    val shouldResend = trimmedEdited.isNotEmpty()
 
     undoPreviewJob?.cancel()
     undoPreviewJob = null
@@ -198,7 +204,9 @@ internal fun ChatViewModel.confirmUndo() {
         val activeCid = waitForReadyCascadeId()
         if (activeCid == null) {
             if (!_uiState.value.isRunning && !_uiState.value.isAwaitingResponse) {
-                _inputText.value = message.effectiveText
+                if (!shouldResend) {
+                    _inputText.value = message.effectiveText
+                }
                 pendingOptimisticMessageId = null
                 _uiState.value = _uiState.value.copy(
                     messages = _uiState.value.messages.filterNot { it.id == message.id || isOptimisticMessageId(it.id) },
@@ -207,8 +215,25 @@ internal fun ChatViewModel.confirmUndo() {
                     activeUndoMessage = null,
                     revertPreview = null,
                     undoErrorMessage = null,
-                    focusInputTrigger = _uiState.value.focusInputTrigger + 1
+                    focusInputTrigger = if (shouldResend) _uiState.value.focusInputTrigger else _uiState.value.focusInputTrigger + 1
                 )
+                if (shouldResend) {
+                    val restoredAttachments = message.effectiveImageDataList.map { bytes ->
+                        AttachmentImage(
+                            id = UUID.randomUUID().toString(),
+                            uri = Uri.EMPTY,
+                            bitmap = null,
+                            byteArray = bytes,
+                            mimeType = "image/jpeg"
+                        )
+                    }
+                    sendMessage(
+                        text = trimmedEdited,
+                        attachments = restoredAttachments,
+                        forceImmediate = true,
+                        consumeDraftContextItems = false
+                    )
+                }
             } else {
                 _uiState.value = _uiState.value.copy(
                     isReverting = false,
@@ -244,36 +269,42 @@ internal fun ChatViewModel.confirmUndo() {
 
         val isFirstUserMessage = !prior.hasPriorServerMessages && stepIndex <= 0
 
-        val res = apiClient.executeRevert(cascadeId = activeCid, stepIndex = stepIndex, conversationOnly = false)
+        val res = apiClient.executeRevert(
+            cascadeId = activeCid,
+            stepIndex = stepIndex,
+            conversationOnly = conversationOnly
+        )
         res.onSuccess {
             lastLocalSendAtMs = 0L
             preSendMaxStepIndex = -1
             knownServerMessageIds = emptySet()
             revertedStepFloor = stepIndex
             revertedStepFloorUntilMs = System.currentTimeMillis() + 4_000L
-            draftSyncManager?.markRestoredFromUndo(activeCid)
-            onInputTextChanged(message.effectiveText)
             pendingOptimisticMessageId = null
 
-            val images = message.effectiveImageDataList
-            if (images.isNotEmpty()) {
-                val restoredAttachments = images.map { bytes ->
-                    AttachmentImage(
-                        id = UUID.randomUUID().toString(),
-                        uri = Uri.EMPTY,
-                        bitmap = null,
-                        byteArray = bytes,
-                        mimeType = "image/jpeg"
-                    )
-                }
-                _uiState.value = _uiState.value.copy(selectedImages = restoredAttachments)
-                prefs?.saveDraftImages(activeCid, restoredAttachments.map { it.byteArray })
-                prefs?.saveDraftImageMetas(activeCid, restoredAttachments.map { it.toPersistedMeta() })
-                restoredAttachments.forEach { att ->
-                    draftSyncManager?.uploadDraftImageEagerly(activeCid, att.byteArray, att.mimeType)
-                }
+            val restoredAttachments = message.effectiveImageDataList.map { bytes ->
+                AttachmentImage(
+                    id = UUID.randomUUID().toString(),
+                    uri = Uri.EMPTY,
+                    bitmap = null,
+                    byteArray = bytes,
+                    mimeType = "image/jpeg"
+                )
             }
-            draftSyncManager?.forcePushRestoredDraft(activeCid)
+
+            if (!shouldResend) {
+                draftSyncManager?.markRestoredFromUndo(activeCid)
+                onInputTextChanged(message.effectiveText)
+                if (restoredAttachments.isNotEmpty()) {
+                    _uiState.value = _uiState.value.copy(selectedImages = restoredAttachments)
+                    prefs?.saveDraftImages(activeCid, restoredAttachments.map { it.byteArray })
+                    prefs?.saveDraftImageMetas(activeCid, restoredAttachments.map { it.toPersistedMeta() })
+                    restoredAttachments.forEach { att ->
+                        draftSyncManager?.uploadDraftImageEagerly(activeCid, att.byteArray, att.mimeType)
+                    }
+                }
+                draftSyncManager?.forcePushRestoredDraft(activeCid)
+            }
 
             _uiState.value = _uiState.value.copy(
                 showConfirmUndoSheet = false,
@@ -283,7 +314,7 @@ internal fun ChatViewModel.confirmUndo() {
                 activeUndoMessage = null,
                 revertPreview = null,
                 undoErrorMessage = null,
-                focusInputTrigger = _uiState.value.focusInputTrigger + 1
+                focusInputTrigger = if (shouldResend) _uiState.value.focusInputTrigger else _uiState.value.focusInputTrigger + 1
             )
 
             if (isFirstUserMessage) {
@@ -297,11 +328,13 @@ internal fun ChatViewModel.confirmUndo() {
                     stepCount = 0,
                     totalTools = 0,
                     duration = "0秒".loc,
-                    isNewConversation = true,
-                    title = emptyTitle
+                    isNewConversation = !shouldResend,
+                    title = if (shouldResend) _uiState.value.title else emptyTitle
                 )
-                viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                    cacheManager?.updateSessionTitle(activeCid, emptyTitle)
+                if (!shouldResend) {
+                    viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        cacheManager?.updateSessionTitle(activeCid, emptyTitle)
+                    }
                 }
             } else {
                 val filtered = _uiState.value.messages.filterNot { msg ->
@@ -315,7 +348,16 @@ internal fun ChatViewModel.confirmUndo() {
                 _uiState.value = _uiState.value.copy(messages = filtered)
             }
 
-            refreshMessages()
+            if (shouldResend) {
+                sendMessage(
+                    text = trimmedEdited,
+                    attachments = restoredAttachments,
+                    forceImmediate = true,
+                    consumeDraftContextItems = false
+                )
+            } else {
+                refreshMessages()
+            }
         }.onFailure { err ->
             _uiState.value = _uiState.value.copy(
                 isReverting = false,

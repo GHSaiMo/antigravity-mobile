@@ -31,6 +31,7 @@ type UIPreferences struct {
 	CockpitEmailMasked  bool   `json:"cockpitEmailMasked"`
 
 	ShareCardSkinID string `json:"shareCardSkinId"` // "auto" | "default-dark" | "default-light" | "solarized-light" | "nord" | "tokyo-night" | "catppuccin-dark" | "everforest-dark"
+	DisplayCurrency string `json:"displayCurrency"` // "auto" | "USD" | "CNY" | "JPY" | "EUR" | "HKD" | "TWD" | "KRW" | "GBP" | "SGD" | "THB" | "VND" | "TRY" | "BRL" | "IDR" | "RUB" | "CAD"
 	AppLanguage     string `json:"appLanguage"`     // "system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th"
 
 	UpdatedAtMs int64 `json:"updatedAtMs"`
@@ -53,6 +54,7 @@ type UIPreferencesPatch struct {
 	CockpitEmailMasked  *bool   `json:"cockpitEmailMasked,omitempty"`
 
 	ShareCardSkinID *string `json:"shareCardSkinId,omitempty"`
+	DisplayCurrency *string `json:"displayCurrency,omitempty"`
 	AppLanguage     *string `json:"appLanguage,omitempty"`
 
 	IfUnsetOnly bool `json:"ifUnsetOnly,omitempty"`
@@ -73,6 +75,7 @@ func defaultUIPreferences() UIPreferences {
 		SelectedQuotaBucket:        "gemini_5h",
 		CockpitEmailMasked:         false,
 		ShareCardSkinID:            "auto",
+		DisplayCurrency:            "auto",
 		AppLanguage:                "system",
 		UpdatedAtMs:                0,
 	}
@@ -111,6 +114,21 @@ func normalizeShareCardSkin(v string) string {
 	switch strings.ToLower(strings.TrimSpace(v)) {
 	case "auto", "default-dark", "default-light", "solarized-light", "nord", "tokyo-night", "catppuccin-dark", "everforest-dark":
 		return strings.ToLower(strings.TrimSpace(v))
+	default:
+		return "auto"
+	}
+}
+
+func normalizeDisplayCurrency(v string) string {
+	raw := strings.TrimSpace(v)
+	if raw == "" || strings.EqualFold(raw, "auto") || strings.EqualFold(raw, "system") {
+		return "auto"
+	}
+	upper := strings.ToUpper(raw)
+	switch upper {
+	case "USD", "CNY", "JPY", "EUR", "HKD", "TWD", "KRW", "GBP",
+		"SGD", "THB", "VND", "TRY", "BRL", "IDR", "RUB", "CAD":
+		return upper
 	default:
 		return "auto"
 	}
@@ -221,6 +239,9 @@ func applyPatchToUIPrefs(dst *UIPreferences, patch UIPreferencesPatch) {
 	}
 	if patch.ShareCardSkinID != nil {
 		dst.ShareCardSkinID = normalizeShareCardSkin(*patch.ShareCardSkinID)
+	}
+	if patch.DisplayCurrency != nil {
+		dst.DisplayCurrency = normalizeDisplayCurrency(*patch.DisplayCurrency)
 	}
 	if patch.AppLanguage != nil {
 		dst.AppLanguage = normalizeAppLanguage(*patch.AppLanguage)

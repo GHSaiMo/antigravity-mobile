@@ -483,7 +483,12 @@ public struct AccountQuotaSheet: View {
                 if let history = tokenHistory {
                     let allModels = history.resolvedModelSummary
                     if !allModels.isEmpty {
-                        ModelUsageBreakdownSheet(models: allModels)
+                        ModelUsageBreakdownSheet(
+                            models: allModels,
+                            fxRates: history.fxRates,
+                            summary: history.summary,
+                            displayCurrency: AppSettings.shared.displayCurrency
+                        )
                             .presentationDetents([.large])
                             .presentationDragIndicator(.visible)
                     }
@@ -1617,20 +1622,43 @@ extension AccountQuotaSheet {
                         numericValue: Double(s.totalTokens),
                         sub: "IDE \(Self.formatTokensCompact(s.desktopTokens)) · CLI \(Self.formatTokensCompact(s.cliTokens))"
                     )
-                    let costSubtitle: String = {
-                        if let roi = s.monthlyRoiMultiple, roi > 0,
-                           let tier = s.planTier, !tier.isEmpty,
-                           let monthUsd = s.thisMonthCostUsd, monthUsd > 0 {
-                            return String(localized: "本月 \(Self.formatUSD(monthUsd)) · \(tier) \(String(format: "%.1fx", roi))")
+                    let curPref = AppSettings.shared.displayCurrency
+                    let costDisplay = DisplayCurrencyFormatter.summaryDisplay(history: history, preference: curPref)
+                    Menu {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            AppSettings.shared.displayCurrency = "auto"
+                        } label: {
+                            let autoLabel = "\(String(localized: "跟随语言")) (\(DisplayCurrencyFormatter.defaultCurrencyForCurrentLanguage()))"
+                            if curPref == "auto" {
+                                Label(autoLabel, systemImage: "checkmark")
+                            } else {
+                                Text(autoLabel)
+                            }
                         }
-                        return Self.formatSecondaryCost(cny: s.estimatedCostCny)
-                    }()
-                    tokenKpiCard(
-                        title: String(localized: "API 折算"),
-                        value: Self.formatUSD(s.estimatedCostUsd),
-                        numericValue: s.estimatedCostUsd,
-                        sub: costSubtitle
-                    )
+                        Divider()
+                        ForEach(DisplayCurrencyFormatter.supported) { meta in
+                            Button {
+                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                AppSettings.shared.displayCurrency = meta.code
+                            } label: {
+                                let label = "\(meta.code) (\(meta.symbol))"
+                                if curPref == meta.code {
+                                    Label(label, systemImage: "checkmark")
+                                } else {
+                                    Text(label)
+                                }
+                            }
+                        }
+                    } label: {
+                        tokenKpiCard(
+                            title: String(localized: "API 折算"),
+                            value: costDisplay.primaryText,
+                            numericValue: costDisplay.primaryNum,
+                            sub: costDisplay.secondaryText
+                        )
+                    }
+                    .buttonStyle(.plain)
                 }
 
                 if let eq = TokenBookEquivalent.resolve(from: history) {
@@ -1729,7 +1757,7 @@ extension AccountQuotaSheet {
                 }
 
                 if let rec = selectedRec {
-                    tokenInspectorCard(record: rec)
+                    tokenInspectorCard(record: rec, history: history)
                 }
 
                 if history.updatedAt > 0 {
@@ -1784,7 +1812,15 @@ extension AccountQuotaSheet {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private func tokenInspectorCard(record: DailyTokenRecord) -> some View {
+    private func tokenInspectorCard(record: DailyTokenRecord, history: TokenHistoryResponse) -> some View {
+        let activeCode = DisplayCurrencyFormatter.effectivePrimaryCode(preference: AppSettings.shared.displayCurrency)
+        let formattedDayCost = DisplayCurrencyFormatter.format(
+            usdAmount: record.costUsd,
+            code: activeCode,
+            fxRates: history.fxRates,
+            summary: history.summary,
+            fine: true
+        )
         let allDayModels = record.models.sorted { lhs, rhs in
             if lhs.value != rhs.value { return lhs.value > rhs.value }
             return lhs.key < rhs.key
@@ -1805,8 +1841,8 @@ extension AccountQuotaSheet {
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .foregroundColor(.blue)
                     OdometerText(
-                        "$\(String(format: "%.3f", record.costUsd))",
-                        numericValue: record.costUsd,
+                        formattedDayCost.text,
+                        numericValue: formattedDayCost.numeric,
                         font: .system(size: 12, weight: .semibold, design: .monospaced),
                         color: .blue
                     )
@@ -1959,6 +1995,9 @@ extension AccountQuotaSheet {
 
 private struct ModelUsageBreakdownSheet: View {
     let models: [ModelTokenBreakdown]
+    let fxRates: [String: Double]?
+    let summary: TokenHistorySummary?
+    let displayCurrency: String
 
     private var grandTotal: Int64 {
         max(1, models.reduce(Int64(0)) { $0 + $1.total })
@@ -2023,7 +2062,15 @@ private struct ModelUsageBreakdownSheet: View {
                                                 .foregroundColor(.secondary)
                                         }
                                         Spacer()
-                                        Text(String(format: "$%.3f", item.costUsd))
+                                        let activeCode = DisplayCurrencyFormatter.effectivePrimaryCode(preference: displayCurrency)
+                                        let modelCost = DisplayCurrencyFormatter.format(
+                                            usdAmount: item.costUsd,
+                                            code: activeCode,
+                                            fxRates: fxRates,
+                                            summary: summary,
+                                            fine: true
+                                        )
+                                        Text(modelCost.text)
                                             .font(.system(size: 10.5, design: .monospaced))
                                             .monospacedDigit()
                                             .foregroundColor(.secondary)

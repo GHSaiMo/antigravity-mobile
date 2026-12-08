@@ -4,9 +4,24 @@ public struct ConfirmUndoSheet: View {
     @Bindable var viewModel: ChatViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var viewingDiffFile: RevertPreviewFile? = nil
+    @State private var editedPrompt: String = ""
+    @State private var conversationOnly: Bool = false
     
     public init(viewModel: ChatViewModel) {
         self.viewModel = viewModel
+    }
+
+    private var originalPromptTrimmed: String {
+        (viewModel.activeUndoMessage?.content ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var editedPromptTrimmed: String {
+        editedPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    private var isEditedResend: Bool {
+        guard viewModel.activeUndoMessage?.isUser == true else { return false }
+        return !editedPromptTrimmed.isEmpty && editedPromptTrimmed != originalPromptTrimmed
     }
     
     public var body: some View {
@@ -35,20 +50,47 @@ public struct ConfirmUndoSheet: View {
                         .background(Color.orange.opacity(0.1))
                         .clipShape(RoundedRectangle(cornerRadius: 14))
                         
-                        // Undone message preview
+                        // Undone message preview / inline editor
                         if let msg = viewModel.activeUndoMessage {
                             VStack(alignment: .leading, spacing: 6) {
-                                Text("撤回的内容：")
-                                    .font(.system(size: 12, weight: .semibold))
-                                    .foregroundColor(.secondary)
+                                HStack {
+                                    Text(msg.isUser ? String(localized: "原提问内容（可直接编辑并重发）") : String(localized: "撤回的内容："))
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundColor(.secondary)
+                                    Spacer()
+                                    if isEditedResend {
+                                        Text("已修改")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(.blue)
+                                    }
+                                }
                                 
-                                Text(msg.content.isEmpty ? String(localized: "（图片消息）") : msg.content)
+                                if msg.isUser {
+                                    TextField(
+                                        String(localized: "修改后将撤回此轮并直接重发；不改则撤回至输入框"),
+                                        text: $editedPrompt,
+                                        axis: .vertical
+                                    )
                                     .font(.system(size: 14))
                                     .foregroundColor(.primary)
+                                    .lineLimit(2...6)
                                     .padding(12)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                     .background(Color(uiColor: .secondarySystemBackground))
                                     .clipShape(RoundedRectangle(cornerRadius: 10))
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 10)
+                                            .stroke(isEditedResend ? Color.blue.opacity(0.45) : Color.primary.opacity(0.08), lineWidth: 0.8)
+                                    )
+                                } else {
+                                    Text(msg.content.isEmpty ? String(localized: "（图片消息）") : msg.content)
+                                        .font(.system(size: 14))
+                                        .foregroundColor(.primary)
+                                        .padding(12)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .background(Color(uiColor: .secondarySystemBackground))
+                                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                                }
                             }
                         }
                         
@@ -80,6 +122,17 @@ public struct ConfirmUndoSheet: View {
                                     ForEach(preview.files) { file in
                                         fileChangeCard(file)
                                     }
+
+                                    Toggle(isOn: $conversationOnly) {
+                                        Text("仅回滚对话记录，保留本地代码改动")
+                                            .font(.system(size: 13.5, weight: .medium))
+                                            .foregroundColor(.primary)
+                                    }
+                                    .tint(.blue)
+                                    .padding(.horizontal, 12)
+                                    .padding(.vertical, 10)
+                                    .background(Color(uiColor: .secondarySystemBackground))
+                                    .clipShape(RoundedRectangle(cornerRadius: 10))
                                 }
                             } else {
                                 HStack(spacing: 8) {
@@ -136,30 +189,45 @@ public struct ConfirmUndoSheet: View {
                     .disabled(viewModel.isReverting)
                     
                     Button(action: {
-                        viewModel.confirmUndo()
+                        viewModel.confirmUndo(
+                            conversationOnly: conversationOnly,
+                            editedResendText: isEditedResend ? editedPromptTrimmed : nil
+                        )
                     }) {
                         HStack(spacing: 6) {
                             if viewModel.isReverting {
                                 ProgressView()
-                                    .progressViewStyle(CircularProgressViewStyle(tint: .red))
+                                    .progressViewStyle(CircularProgressViewStyle(tint: isEditedResend ? .blue : .red))
                                     .scaleEffect(0.8)
                             }
-                            Text(viewModel.isReverting ? String(localized: "正在撤回...") : String(localized: "确认撤回"))
+                            Text(
+                                viewModel.isReverting
+                                    ? (isEditedResend ? String(localized: "正在撤回并重发...") : String(localized: "正在撤回..."))
+                                    : (isEditedResend ? String(localized: "撤回并重发") : String(localized: "确认撤回"))
+                            )
                                 .font(.system(size: 16, weight: .semibold))
-                                .foregroundColor(.red)
+                                .foregroundColor(isEditedResend ? .blue : .red)
                         }
                         .frame(maxWidth: .infinity)
                         .frame(height: 50)
                     }
-                    .buttonStyle(NativeMaterialCapsuleButtonStyle(isDestructive: true))
+                    .buttonStyle(NativeMaterialCapsuleButtonStyle(isDestructive: !isEditedResend, isPrimaryAccent: isEditedResend))
                     .disabled(viewModel.isReverting)
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 14)
                 .background(.ultraThinMaterial)
             }
-            .navigationTitle("撤回确认")
+            .navigationTitle(isEditedResend ? String(localized: "撤回并重发") : String(localized: "撤回确认"))
             .navigationBarTitleDisplayMode(.inline)
+            .onAppear {
+                editedPrompt = viewModel.activeUndoMessage?.content ?? ""
+                conversationOnly = false
+            }
+            .onChange(of: viewModel.activeUndoMessage?.id) { _, _ in
+                editedPrompt = viewModel.activeUndoMessage?.content ?? ""
+                conversationOnly = false
+            }
             .sheet(item: $viewingDiffFile) { file in
                 DiffViewerSheet(file: file)
             }
@@ -239,32 +307,39 @@ public struct ConfirmUndoSheet: View {
 
 public struct NativeMaterialCapsuleButtonStyle: ButtonStyle {
     public var isDestructive: Bool
+    public var isPrimaryAccent: Bool
     
-    public init(isDestructive: Bool = false) {
+    public init(isDestructive: Bool = false, isPrimaryAccent: Bool = false) {
         self.isDestructive = isDestructive
+        self.isPrimaryAccent = isPrimaryAccent
     }
     
     public func makeBody(configuration: Configuration) -> some View {
+        let tintColor: Color? = isDestructive ? .red : (isPrimaryAccent ? .blue : nil)
         configuration.label
             .background(
                 ZStack {
                     Capsule()
                         .fill(.regularMaterial)
-                    if isDestructive {
+                    if let tintColor {
                         Capsule()
-                            .fill(Color.red.opacity(configuration.isPressed ? 0.12 : 0.06))
+                            .fill(tintColor.opacity(configuration.isPressed ? 0.14 : 0.08))
                     }
                 }
             )
             .overlay(
                 Capsule()
                     .stroke(
-                        isDestructive ? Color.red.opacity(configuration.isPressed ? 0.35 : 0.22) : Color.primary.opacity(0.08),
+                        tintColor != nil
+                            ? tintColor!.opacity(configuration.isPressed ? 0.38 : 0.25)
+                            : Color.primary.opacity(0.08),
                         lineWidth: 0.5
                     )
             )
             .shadow(
-                color: isDestructive ? Color.red.opacity(configuration.isPressed ? 0.05 : 0.12) : Color.black.opacity(configuration.isPressed ? 0.02 : 0.07),
+                color: tintColor != nil
+                    ? tintColor!.opacity(configuration.isPressed ? 0.05 : 0.12)
+                    : Color.black.opacity(configuration.isPressed ? 0.02 : 0.07),
                 radius: configuration.isPressed ? 3 : 8,
                 x: 0,
                 y: configuration.isPressed ? 1 : 2.5

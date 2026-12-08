@@ -2994,5 +2994,12 @@
   "返回原会话": "Volver al original",
   "选择在当前文件夹继续分叉，或创建独立 Git Worktree 隔离修改。": "Bifurca en la carpeta actual o crea un Git Worktree aislado para los cambios.",
   "配置已更新，请重启桌面端 Antigravity 使密钥变更完全生效。": "Configuración actualizada. Reinicia Antigravity en tu equipo para aplicar el cambio de clave.",
-  "默认云插件: %s": "Plugin predeterminado: %s"
+  "默认云插件: %s": "Plugin predeterminado: %s",
+  "撤回并重发": "Revertir y reenviar",
+  "正在撤回并重发...": "Revirtiendo y reenviando...",
+  "原提问内容（可直接编辑并重发）": "Mensaje original (edita para reenviar)",
+  "已修改": "Editado",
+  "修改后将撤回此轮并直接重发；不改则撤回至输入框": "Edita para revertir y reenviar al instante; sin cambios se restaura en la entrada",
+  "仅回滚对话记录，保留本地代码改动": "Revertir solo el historial del chat y conservar los cambios locales",
+  "跟随语言": "Según idioma"
 }

@@ -252,6 +252,7 @@
           return;
         }
         const topOverlays = [
+          "mgy-currency-popover",
           "mgy-tips-overlay",
           "mgy-share-card-overlay",
           "mgy-hub-modal-overlay",

@@ -87,9 +87,12 @@ extension ChatViewModel {
         }
     }
 
-    public func confirmUndo() {
+    public func confirmUndo(conversationOnly: Bool = false, editedResendText: String? = nil) {
         guard let message = activeUndoMessage, let url = settings.serverURL, !isReverting else { return }
         AppReviewManager.shared.recordFriction()
+
+        let trimmedEdited = editedResendText?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let shouldResend = (trimmedEdited != nil && !(trimmedEdited?.isEmpty ?? true))
 
         undoPreviewTask?.cancel()
         undoPreviewTask = nil
@@ -106,7 +109,14 @@ extension ChatViewModel {
 
             // If StartCascade failed before creating a server session, clean up the local optimistic bubble directly.
             if (readyCascadeId == nil || readyCascadeId?.isEmpty == true) && !self.isSending {
-                self.restoreUndoneDraft(from: message)
+                if let resend = trimmedEdited, shouldResend {
+                    self.inputText = resend
+                    if !message.imageDataList.isEmpty {
+                        self.selectedImageData = message.imageDataList
+                    }
+                } else {
+                    self.restoreUndoneDraft(from: message)
+                }
                 self.messages.removeAll { $0.id == message.id || $0.id.hasPrefix("optimistic-") }
                 self.pendingOptimisticMessageId = nil
                 PendingOptimisticSendStore.shared.clear(cascadeId: self.cascadeId)
@@ -115,7 +125,15 @@ extension ChatViewModel {
                 self.awaitingResponseSince = nil
                 self.isReverting = false
                 self.cancelUndoSheet()
-                self.focusInputTrigger &+= 1
+                if shouldResend {
+                    _ = await self.sendMessage(
+                        text: trimmedEdited,
+                        images: message.imageDataList,
+                        clearsDraft: true
+                    )
+                } else {
+                    self.focusInputTrigger &+= 1
+                }
                 return
             }
 
@@ -148,15 +166,18 @@ extension ChatViewModel {
             let isFirstUserMessage = !priorSnapshot.hasPriorServerMessages && stepIndex <= 0
 
             do {
-                try await self.apiClient.executeRevert(cascadeId: activeCid, stepIndex: stepIndex, conversationOnly: false, baseURL: url)
+                try await self.apiClient.executeRevert(
+                    cascadeId: activeCid,
+                    stepIndex: stepIndex,
+                    conversationOnly: conversationOnly,
+                    baseURL: url
+                )
 
                 self.lastLocalSendAt = .distantPast
                 self.preSendMaxStepIndex = -1
                 self.revertedStepFloor = stepIndex
                 self.revertedStepFloorUntil = Date().addingTimeInterval(4.0)
                 self.apiClient.invalidateMessagesETagCache(for: activeCid)
-                RoamingDraftSyncManager.shared.markRestoredFromUndo(localKey: activeCid)
-                self.restoreUndoneDraft(from: message)
                 self.pendingOptimisticMessageId = nil
                 PendingOptimisticSendStore.shared.clear(cascadeId: activeCid)
                 self.isRunning = false
@@ -167,9 +188,6 @@ extension ChatViewModel {
                 self.cancelUndoSheet()
 
                 self.cacheManager.recordConversationTouch(cascadeId: activeCid)
-                self.cacheManager.recordDraftDate(key: activeCid)
-                self.saveCurrentDraft()
-                RoamingDraftSyncManager.shared.forcePushRestoredDraft(localKey: activeCid)
 
                 if isFirstUserMessage {
                     withAnimation(.easeInOut(duration: 0.25)) {
@@ -182,10 +200,14 @@ extension ChatViewModel {
                         self.duration = String(localized: "0秒")
                         self.hasError = false
                         self.trajectoryErrorMessage = nil
-                        self.isNewConversation = true
-                        self.currentTitle = self.emptyConversationTitle
+                        self.isNewConversation = !shouldResend
+                        if !shouldResend {
+                            self.currentTitle = self.emptyConversationTitle
+                        }
                     }
-                    self.saveEmptySessionToCache(force: true)
+                    if !shouldResend {
+                        self.saveEmptySessionToCache(force: true)
+                    }
                 } else {
                     withAnimation(.easeInOut(duration: 0.2)) {
                         self.messages.removeAll(where: { msg in
@@ -200,8 +222,38 @@ extension ChatViewModel {
                     }
                 }
 
-                await self.loadMessages()
-                self.focusInputTrigger &+= 1
+                if shouldResend, let resendText = trimmedEdited {
+                    let sent = await self.sendMessage(
+                        text: resendText,
+                        images: message.imageDataList,
+                        files: [],
+                        slashCommands: [],
+                        slashOptions: [],
+                        contextItems: [],
+                        clearsDraft: false
+                    )
+                    if !sent {
+                        // Revert succeeded but resend failed: safely preserve edited content as restored draft
+                        RoamingDraftSyncManager.shared.markRestoredFromUndo(localKey: activeCid)
+                        self.inputText = resendText
+                        if !message.imageDataList.isEmpty {
+                            self.selectedImageData = message.imageDataList
+                        }
+                        self.cacheManager.recordDraftDate(key: activeCid)
+                        self.saveCurrentDraft()
+                        RoamingDraftSyncManager.shared.forcePushRestoredDraft(localKey: activeCid)
+                        await self.loadMessages()
+                        self.focusInputTrigger &+= 1
+                    }
+                } else {
+                    RoamingDraftSyncManager.shared.markRestoredFromUndo(localKey: activeCid)
+                    self.restoreUndoneDraft(from: message)
+                    self.cacheManager.recordDraftDate(key: activeCid)
+                    self.saveCurrentDraft()
+                    RoamingDraftSyncManager.shared.forcePushRestoredDraft(localKey: activeCid)
+                    await self.loadMessages()
+                    self.focusInputTrigger &+= 1
+                }
             } catch {
                 self.isReverting = false
                 self.undoErrorMessage = String(localized: "撤回失败: \(error.localizedDescription)")

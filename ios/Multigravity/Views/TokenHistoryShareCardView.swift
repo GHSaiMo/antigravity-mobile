@@ -147,6 +147,10 @@ public struct TokenHistoryShareCardView: View {
     // MARK: - KPI Grid
     private var kpiGrid: some View {
         let s = history.summary
+        let costDisplay = DisplayCurrencyFormatter.summaryDisplay(
+            history: history,
+            preference: AppSettings.shared.displayCurrency
+        )
         return LazyVGrid(
             columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
             spacing: 8
@@ -154,7 +158,7 @@ public struct TokenHistoryShareCardView: View {
             kpiCell(title: String(localized: "今日消耗"), value: AccountQuotaSheet.formatTokensCompact(s.todayTokens), sub: String(localized: "\(s.activeDays) 活跃日"))
             kpiCell(title: String(localized: "近 7 日"), value: AccountQuotaSheet.formatTokensCompact(s.last7dTokens), sub: String(localized: "\(s.totalSteps) 轮采样"))
             kpiCell(title: String(localized: "累计总 Token"), value: AccountQuotaSheet.formatTokensCompact(s.totalTokens), sub: "IDE \(AccountQuotaSheet.formatTokensCompact(s.desktopTokens)) · CLI \(AccountQuotaSheet.formatTokensCompact(s.cliTokens))")
-            kpiCell(title: String(localized: "API 折算"), value: AccountQuotaSheet.formatUSD(s.estimatedCostUsd), sub: AccountQuotaSheet.formatSecondaryCost(cny: s.estimatedCostCny))
+            kpiCell(title: String(localized: "API 折算"), value: costDisplay.primaryText, sub: costDisplay.secondaryText)
         }
     }
 
@@ -301,7 +305,15 @@ public struct TokenHistoryShareCardView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(primaryTextColor)
                 Spacer()
-                Text("\(AccountQuotaSheet.formatTokensCompact(record.total)) · $\(String(format: "%.3f", record.costUsd))")
+                let activeCode = DisplayCurrencyFormatter.effectivePrimaryCode(preference: AppSettings.shared.displayCurrency)
+                let dayCost = DisplayCurrencyFormatter.format(
+                    usdAmount: record.costUsd,
+                    code: activeCode,
+                    fxRates: history.fxRates,
+                    summary: history.summary,
+                    fine: true
+                )
+                Text("\(AccountQuotaSheet.formatTokensCompact(record.total)) · \(dayCost.text)")
                     .font(.system(size: 12, weight: .semibold, design: .monospaced))
                     .foregroundColor(accentBlue)
             }
