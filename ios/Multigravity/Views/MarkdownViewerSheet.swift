@@ -173,6 +173,7 @@ public struct MarkdownViewerSheet: View {
                                 MarkdownContentView(content: displayedMarkdown, onImageTap: { url in
                                     previewImage = IdentifiableImage(url: url)
                                 })
+                                .environment(\.markdownAllowLazyBlockStack, true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }

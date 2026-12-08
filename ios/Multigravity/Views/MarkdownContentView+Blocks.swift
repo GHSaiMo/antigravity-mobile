@@ -234,67 +234,59 @@ extension MarkdownContentView {
     @ViewBuilder
     func listView(items: [String], indents: [Int] = [], bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let bodyScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
-        let useLazy = !isShareExport && !isStreaming && items.count > 20
-        let rows = ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-            let level = idx < indents.count ? max(0, min(indents[idx], 4)) : 0
-            let parsed = Self.parseTaskListItem(item)
-            let bulletGlyph: String = {
-                if let marker = parsed.marker { return marker }
-                switch level {
-                case 0: return "•"
-                case 1: return "◦"
-                default: return "▪"
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                let level = idx < indents.count ? max(0, min(indents[idx], 4)) : 0
+                let parsed = Self.parseTaskListItem(item)
+                let bulletGlyph: String = {
+                    if let marker = parsed.marker { return marker }
+                    switch level {
+                    case 0: return "•"
+                    case 1: return "◦"
+                    default: return "▪"
+                    }
+                }()
+                HStack(alignment: .top, spacing: 6) {
+                    Text(bulletGlyph)
+                        .font(.system(size: (parsed.marker != nil ? 14.5 : (level >= 2 ? 11.5 : 14)) * bodyScale, weight: .bold))
+                        .foregroundColor(parsed.isChecked ? .blue : .secondary)
+                        .padding(.top, level >= 2 && parsed.marker == nil ? 3.5 : 2)
+                    EquatableMarkdownParagraphView(
+                        text: parsed.content,
+                        size: 15 * bodyScale,
+                        colorScheme: colorScheme,
+                        isStreaming: isStreaming && idx == items.count - 1
+                    )
+                    .equatable()
+                    .frame(maxWidth: .infinity, alignment: .leading)
                 }
-            }()
-            HStack(alignment: .top, spacing: 6) {
-                Text(bulletGlyph)
-                    .font(.system(size: (parsed.marker != nil ? 14.5 : (level >= 2 ? 11.5 : 14)) * bodyScale, weight: .bold))
-                    .foregroundColor(parsed.isChecked ? .blue : .secondary)
-                    .padding(.top, level >= 2 && parsed.marker == nil ? 3.5 : 2)
-                EquatableMarkdownParagraphView(
-                    text: parsed.content,
-                    size: 15 * bodyScale,
-                    colorScheme: colorScheme,
-                    isStreaming: isStreaming && idx == items.count - 1
-                )
-                .equatable()
-                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.leading, CGFloat(level) * 14 * bodyScale)
             }
-            .padding(.leading, CGFloat(level) * 14 * bodyScale)
-        }
-        if useLazy {
-            LazyVStack(alignment: .leading, spacing: 4) { rows }
-        } else {
-            VStack(alignment: .leading, spacing: 4) { rows }
         }
     }
     
     @ViewBuilder
     func orderedListView(startIndex: Int, items: [String], bodyScale: CGFloat? = nil, isStreaming: Bool = false) -> some View {
         let bodyScale = bodyScale ?? ((isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale) * markdownFontScaleMultiplier)
-        let useLazy = !isShareExport && !isStreaming && items.count > 20
-        let rows = ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
-            let parsed = Self.parseTaskListItem(item)
-            let displayContent = parsed.marker != nil ? "\(parsed.marker!) \(parsed.content)" : item
-            HStack(alignment: .top, spacing: 6) {
-                Text("\(startIndex + idx).")
-                    .font(.system(size: 13.5 * bodyScale, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.secondary)
-                    .padding(.top, 2)
-                EquatableMarkdownParagraphView(
-                    text: displayContent,
-                    size: 15 * bodyScale,
-                    colorScheme: colorScheme,
-                    isStreaming: isStreaming && idx == items.count - 1
-                )
-                .equatable()
-                .frame(maxWidth: .infinity, alignment: .leading)
+        VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(items.enumerated()), id: \.offset) { idx, item in
+                let parsed = Self.parseTaskListItem(item)
+                let displayContent = parsed.marker != nil ? "\(parsed.marker!) \(parsed.content)" : item
+                HStack(alignment: .top, spacing: 6) {
+                    Text("\(startIndex + idx).")
+                        .font(.system(size: 13.5 * bodyScale, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.secondary)
+                        .padding(.top, 2)
+                    EquatableMarkdownParagraphView(
+                        text: displayContent,
+                        size: 15 * bodyScale,
+                        colorScheme: colorScheme,
+                        isStreaming: isStreaming && idx == items.count - 1
+                    )
+                    .equatable()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
             }
-        }
-        if useLazy {
-            LazyVStack(alignment: .leading, spacing: 4) { rows }
-        } else {
-            VStack(alignment: .leading, spacing: 4) { rows }
         }
     }
     
@@ -312,6 +304,7 @@ extension MarkdownContentView {
             if !content.isEmpty {
                 MarkdownContentView(content: content, isStreaming: isStreaming, onImageTap: onImageTap)
                     .environment(\.markdownAvailableWidth, markdownAvailableWidth.map { max($0 - 22, 160) })
+                    .environment(\.markdownAllowLazyBlockStack, false)
             }
         }
         .padding(.leading, 12)
@@ -333,6 +326,7 @@ extension MarkdownContentView {
             if !content.isEmpty {
                 MarkdownContentView(content: content, isStreaming: isStreaming, onImageTap: onImageTap)
                     .environment(\.markdownAvailableWidth, markdownAvailableWidth.map { max($0 - 22, 160) })
+                    .environment(\.markdownAllowLazyBlockStack, false)
             }
         }
         .padding(.leading, 12)

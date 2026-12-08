@@ -689,6 +689,7 @@ private struct QuickLookMarkdownPreviewView: View {
             } else if let text = markdownText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                 ScrollView(.vertical, showsIndicators: true) {
                     MarkdownContentView(content: text)
+                        .environment(\.markdownAllowLazyBlockStack, true)
                         .textSelection(.enabled)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .padding(.horizontal, 16)

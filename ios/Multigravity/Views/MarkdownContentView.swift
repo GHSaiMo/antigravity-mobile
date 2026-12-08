@@ -16,6 +16,15 @@ private struct MarkdownBlockSpacingKey: EnvironmentKey {
     static let defaultValue: CGFloat = 10
 }
 
+/// Controls whether `MarkdownContentView` may wrap its top-level blocks in a `LazyVStack`.
+/// Defaults to `false` so Markdown bubbles embedded inside multi-message chat `ScrollView`s
+/// (both `VStack` and outer `LazyVStack`) never create unanchored nested `LazyVStack`s whose
+/// offscreen height estimation jumps ±400–600pt upward during inertial scrolling.
+/// Standalone top-down document sheets (`MarkdownViewerSheet`, `QuickLookPreviewSheet`) opt in explicitly.
+private struct MarkdownAllowLazyBlockStackKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     public var currentCascadeId: String? {
         get { self[CurrentCascadeIdKey.self] }
@@ -36,6 +45,11 @@ extension EnvironmentValues {
         get { self[MarkdownBlockSpacingKey.self] }
         set { self[MarkdownBlockSpacingKey.self] = newValue }
     }
+
+    public var markdownAllowLazyBlockStack: Bool {
+        get { self[MarkdownAllowLazyBlockStackKey.self] }
+        set { self[MarkdownAllowLazyBlockStackKey.self] = newValue }
+    }
 }
 
 public struct MarkdownContentView: View {
@@ -53,6 +67,7 @@ public struct MarkdownContentView: View {
     @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
     @Environment(\.markdownFontScaleMultiplier) var markdownFontScaleMultiplier
     @Environment(\.markdownBlockSpacing) var markdownBlockSpacing
+    @Environment(\.markdownAllowLazyBlockStack) var markdownAllowLazyBlockStack
 
     private var fontScale: AppSettings.FontSizeScale {
         isShareExport ? .standard : AppSettings.shared.fontSizeScale
@@ -67,7 +82,7 @@ public struct MarkdownContentView: View {
     }
     
     private var shouldUseLazyBlockStack: Bool {
-        !isShareExport && !isStreaming && (blocks.count > 12 || content.utf16.count > 16_000)
+        markdownAllowLazyBlockStack && !isShareExport && !isStreaming && (blocks.count > 12 || content.utf16.count > 16_000)
     }
 
     @ViewBuilder
@@ -102,6 +117,7 @@ public struct MarkdownContentView: View {
                 LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
                 }
+                .scrollTargetLayout()
             } else {
                 VStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
