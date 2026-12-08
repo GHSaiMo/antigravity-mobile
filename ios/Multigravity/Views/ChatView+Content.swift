@@ -1251,7 +1251,7 @@ extension ChatView {
             },
             makeShareContext: { shareContext(for: message) },
             onPreviewGallery: { gallery in
-                previewDraftGallery = gallery
+                previewBubbleGallery = gallery
             },
             onPreviewVideo: { videoItem in
                 previewVideoItem = videoItem

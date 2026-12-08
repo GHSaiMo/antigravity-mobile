@@ -35,6 +35,7 @@ public struct ChatView: View {
     @State var narrationPlayer = NarrationAudioPlayer()
     @State var showVoiceTroubleshootBubble = false
     @State var previewDraftGallery: ImageGalleryData? = nil
+    @State var previewBubbleGallery: ImageGalleryData? = nil
     @State var previewVideoItem: DraftVideoPreviewItem? = nil
     @State var bubbleShareCardPresentation: BubbleShareCardPresentation? = nil
     @State var bubbleTextSelectionPresentation: BubbleTextSelectionPresentation? = nil
@@ -976,10 +977,13 @@ public struct ChatView: View {
                     voiceCall.updatePlanModel(viewModel.activeModel)
                 }
             }
-            .environment(\.openURL, OpenURLAction { url in
-                handleURLTap(url)
-            })
-            .environment(\.currentCascadeId, viewModel.cascadeId)
+            // Keep hoisted bubble modals inside `.environment(\.openURL / \.currentCascadeId)` so
+            // presented sheets (e.g. MessageShareCardSheet) inherit both values just as they did inside MessageBubbleView.
+            .fullScreenCover(item: $previewBubbleGallery) { gallery in
+                ImageViewerSheet(gallery: gallery)
+                    .presentationBackground(.clear)
+                    .ignoresSafeArea()
+            }
             .sheet(item: $bubbleShareCardPresentation, onDismiss: {
                 AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
             }) { presentation in
@@ -988,6 +992,7 @@ public struct ChatView: View {
                     context: presentation.context,
                     extraImages: presentation.extraImages
                 )
+                .environment(\.currentCascadeId, viewModel.cascadeId)
                 .presentationDetents([.large])
                 .presentationDragIndicator(.visible)
             }
@@ -999,6 +1004,10 @@ public struct ChatView: View {
                 .presentationDetents([.medium, .large])
                 .presentationDragIndicator(.visible)
             }
+            .environment(\.openURL, OpenURLAction { url in
+                handleURLTap(url)
+            })
+            .environment(\.currentCascadeId, viewModel.cascadeId)
     }
 
     @ViewBuilder
@@ -1495,7 +1504,10 @@ public struct ChatView: View {
         selectedSubagentDetail = nil
         selectedGitHubPRItem = nil
         previewDraftGallery = nil
+        previewBubbleGallery = nil
         previewVideoItem = nil
+        bubbleShareCardPresentation = nil
+        bubbleTextSelectionPresentation = nil
         settledMessageIds = nil
         showCameraUnavailableAlert = false
         showCameraPermissionAlert = false
