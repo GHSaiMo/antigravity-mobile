@@ -1229,7 +1229,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 	// .user_uploaded subdir), leaving a half-deleted zombie in memory after already
 	// deleting the .db / summary / annotations. Clean the brain dir and retry once.
 	if isSafeCascadeID && rec.statusCode >= 500 && isBrainDirNotEmptyDeleteError(rec.body.Bytes(), reqData.CascadeID) {
-		if brainDir := resolveAntigravitySubPath("brain", reqData.CascadeID); brainDir != "" {
+		if brainDir := p.resolveAntigravitySubPath("brain", reqData.CascadeID); brainDir != "" {
 			if rmErr := os.RemoveAll(brainDir); rmErr == nil {
 				slog.Warn("[Proxy] DeleteCascadeTrajectory hit brain directory-not-empty; cleaned brain dir and retrying",
 					"cascadeId", shortCascadeID(reqData.CascadeID))
@@ -1262,7 +1262,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 			p.MarkDraftDeletedForCascade(reqData.CascadeID)
 			// Clean up local files only after upstream confirms deletion.
 			cockpit.ArchiveConversationTokens(reqData.CascadeID)
-			for _, agDir := range antigravityHomeCandidates() {
+			for _, agDir := range p.antigravityHomeCandidates() {
 				annPath := filepath.Join(agDir, "annotations", reqData.CascadeID+".pbtxt")
 				_ = os.Remove(annPath)
 
@@ -1424,11 +1424,12 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		}
 
 		title := strings.TrimSpace(payload.Annotations.Title)
+		agHomeDir := p.resolveAntigravityHomeDir()
 		if title != "" && title != "未命名会话" {
 			for _, cid := range activeIDs {
 				if cid != "" {
 					setCachedCascadeTitle(cid, title)
-					writeAnnotationTitle(cid, title)
+					writeAnnotationTitleInDir(agHomeDir, cid, title)
 					p.MarkConversationTitleUserEdited(cid, title)
 				}
 			}
@@ -1437,7 +1438,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		if payload.Annotations.Pinned != nil {
 			for _, cid := range activeIDs {
 				if cid != "" {
-					writeAnnotationPinned(cid, *payload.Annotations.Pinned)
+					writeAnnotationPinnedInDir(agHomeDir, cid, *payload.Annotations.Pinned)
 				}
 			}
 			p.SyncPinnedConversationFromAnnotation(activeIDs, *payload.Annotations.Pinned)
@@ -1447,7 +1448,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		if payload.Annotations.Archived != nil {
 			for _, cid := range activeIDs {
 				if cid != "" {
-					writeAnnotationArchived(cid, *payload.Annotations.Archived)
+					writeAnnotationArchivedInDir(agHomeDir, cid, *payload.Annotations.Archived)
 					if *payload.Annotations.Archived {
 						p.notifyCascadeAlertCleared(cid, "archived", "COMPLETED")
 					}
@@ -1459,7 +1460,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		if payload.Annotations.Starred != nil {
 			for _, cid := range activeIDs {
 				if cid != "" {
-					writeAnnotationStarred(cid, *payload.Annotations.Starred)
+					writeAnnotationStarredInDir(agHomeDir, cid, *payload.Annotations.Starred)
 				}
 			}
 			p.invalidateAllTrajectories()
@@ -1496,7 +1497,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 				upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
 				for _, cid := range activeIDs {
 					if cid != "" {
-						writeAnnotationPermissionPreset(cid, upPreset)
+						writeAnnotationPermissionPresetInDir(agHomeDir, cid, upPreset)
 						ObserveUpstreamCascadePermissionPreset(cid, upPreset)
 						stripCachedCascadePermissionConfig(cid)
 						ClearTrajectoryCache(cid)
@@ -1551,7 +1552,7 @@ func (p *Proxy) HandleArchiveCascade(w http.ResponseWriter, r *http.Request) {
 		archived = *req.Archived
 	}
 
-	writeAnnotationArchived(cascadeID, archived)
+	writeAnnotationArchivedInDir(p.resolveAntigravityHomeDir(), cascadeID, archived)
 
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

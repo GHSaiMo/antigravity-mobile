@@ -14,9 +14,10 @@
 2. [Step 1: Upgrade `mgy` to `v1.3.1+`](#2-step-1-upgrade-mgy-to-v131)
 3. [Option A (Recommended): Let `mgy` Auto-Launch & Supervise CLI (Zero Manual Flags)](#3-option-a-recommended-let-mgy-auto-launch--supervise-cli-zero-manual-flags)
 4. [Option B: Run `agy` Yourself (Externally Managed, `mgy` Reuses Only)](#4-option-b-run-agy-yourself-externally-managed-mgy-reuses-only)
-5. [Environment Variables Quick Reference](#5-environment-variables-quick-reference)
-6. [Verifying Connection & Voice Mode Notes](#6-verifying-connection--voice-mode-notes)
-7. [Troubleshooting & Diagnostic Commands](#7-troubleshooting--diagnostic-commands)
+5. [Connect Desktop & CLI Simultaneously on One Machine (`mgy -dual`)](#5-connect-desktop--cli-simultaneously-on-one-machine-mgy--dual)
+6. [Environment Variables Quick Reference](#6-environment-variables-quick-reference)
+7. [Verifying Connection & Voice Mode Notes](#7-verifying-connection--voice-mode-notes)
+8. [Troubleshooting & Diagnostic Commands](#8-troubleshooting--diagnostic-commands)
 
 ---
 
@@ -202,23 +203,60 @@ Then launch `mgy` (or `mgy service restart`). `mgy` extracts the random `--csrf_
 
 ---
 
-## 5. Environment Variables Quick Reference
+## 5. Connect Desktop & CLI Simultaneously on One Machine (`mgy -dual`)
+
+If you run both **Antigravity Desktop (App/IDE)** and **Antigravity CLI (`agy`)** on the same computer and want to control all sessions from a single mobile pairing, enable opt-in single-process dual-upstream mode:
+
+### Quick Start
+
+```bash
+# Connect to both running Desktop and an external agy CLI simultaneously
+mgy -dual
+
+# Connect to Desktop while also letting mgy auto-launch & supervise agy CLI
+mgy -dual -cli
+
+# Also composable with multi-host Hub mode (local Desktop + local CLI + LAN hosts)
+mgy hub -dual
+```
+
+To persist this for background auto-start (`mgy service`), add to `~/.multigravity/.env`:
+
+```env
+MGY_DUAL_UPSTREAM=1
+# Optional: also auto-launch and supervise agy CLI
+# MGY_AUTO_START_CLI=1
+```
+
+### How It Works
+
+- **Single process, zero extra ports**: Desktop (`~/.gemini/antigravity`) and CLI (`~/.gemini/antigravity-cli`) run in isolated scoped proxies inside the same `mgy` process, with CLI bridged over an in-memory pipe (no extra listening port, no OS firewall prompt).
+- **Clean naming & same-folder disambiguation**: In single-machine dual mode, Desktop sessions/projects keep their original names while CLI entries carry a `[CLI] ` prefix. Even when both point to the same local folder, starting a new conversation or sending messages routes unambiguously to the chosen upstream.
+- **Graceful single-side offline**: Stopping either Desktop or CLI leaves the other side fully functional (conversations, push notifications, and live quotas) without partial-node outage warnings.
+- **Zero client changes**: Works out of the box with existing iOS, Android, and Web clients.
+
+---
+
+## 6. Environment Variables Quick Reference
 
 Set these in `~/.multigravity/.env` (Windows: `%USERPROFILE%\.multigravity\.env`) and restart `mgy` / `mgy service restart`:
 
 | Variable | Description | Example |
 | :--- | :--- | :--- |
+| `MGY_DUAL_UPSTREAM` | Set to `1` to connect both Antigravity Desktop and `agy CLI` simultaneously in one process (same as `-dual`; CLI entries carry `[CLI] `) | `1` / `0` |
 | `MGY_AUTO_START_CLI` | Set to `1` for `mgy`-managed single CLI supervision (Option A, same as `-cli`); set to `0` to disable auto-launch and strictly reuse an externally managed `agy` (Option B) | `1` / `0` |
-| `MGY_PREFER_TARGET` | Preferred target when multiple instances coexist (`app` / `ide` / `cli`); also aligns zero-RPC SQLite directory order | `cli` |
+| `MGY_PREFER_TARGET` | Preferred target when multiple instances coexist in single-upstream mode (`app` / `ide` / `cli`); also aligns zero-RPC SQLite directory order | `cli` |
 | `MGY_CLI_BINARY` | Explicit absolute path to `agy` / `antigravity-cli` (helpful when background services have a minimal `PATH`) | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | Lock data directory strictly to a specific path | `C:\Users\Alice\.gemini\antigravity-cli` |
 | `MGY_UPSTREAM_CSRF_TOKEN` | Optional static CSRF fallback if an externally started process has its command line hidden by Windows UAC | `<your-uuid>` |
 
 ---
 
-## 6. Verifying Connection & Voice Mode Notes
+## 7. Verifying Connection & Voice Mode Notes
 
 Check the **Core Engine** line in `mgy`'s startup banner:
+
+- **Dual-upstream mode**: `➜ Core Engine: Dual Upstream [Desktop: Connected (PID xxxx, Port xxxxx) | CLI: Connected (PID yyyy, Port yyyyy)]` (if one side is not running yet, it shows `Waiting for Antigravity...` while the other side works normally)
 
 - **Managed CLI connected (single process)**: `➜ Core Engine: Connected (PID xxxx, Port xxxxx, Managed CLI)`
 - **Managed CLI with conflicting external `agy` detected**: the banner highlights `⚠️ [Split-Brain Warning]` with the external PID(s) and guides you to either stop the old external process (Option A) or switch to external management with a random `--csrf_token` + `MGY_AUTO_START_CLI=0` (Option B)
@@ -230,9 +268,9 @@ Check the **Core Engine** line in `mgy`'s startup banner:
 
 ---
 
-## 7. Troubleshooting & Diagnostic Commands
+## 8. Troubleshooting & Diagnostic Commands
 
-### 7.1 Collect Local Diagnostics (Windows PowerShell)
+### 8.1 Collect Local Diagnostics (Windows PowerShell)
 
 Run these 3 commands (redact any `csrfToken` values before sharing):
 
@@ -249,7 +287,7 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object 
 
 *(On macOS / Linux, run `ls -la ~/.gemini/antigravity-cli/daemon` and `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep`, and verify that only **one** `agy remote-control serve` process is running to prevent split-brain.)*
 
-### 7.2 Foreground Output Check (Diagnosing `agy` Login or Startup Errors)
+### 8.2 Foreground Output Check (Diagnosing `agy` Login or Startup Errors)
 
 If managed mode stays on "starting and connecting" or logs repeated exits, run `agy` once in the foreground to see its raw output (e.g., missing login or proxy errors):
 

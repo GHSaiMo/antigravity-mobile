@@ -1650,8 +1650,17 @@ func (p *Proxy) RefreshLiveModelsAfterSwitch(ctx context.Context) {
 	}
 }
 
+type desktopSelectedModelCacheEntry struct {
+	checkedAt   time.Time
+	exists      bool
+	modTimeNano int64
+	size        int64
+	rawModel    string
+}
+
 type desktopSelectedModelCacheState struct {
 	mu          sync.RWMutex
+	entries     map[string]*desktopSelectedModelCacheEntry
 	path        string
 	checkedAt   time.Time
 	exists      bool
@@ -1724,7 +1733,10 @@ func resolveDesktopSelectedModelIDAndName(raw string) (id, displayName string) {
 // with an optional statSkipTTL fast window (e.g. 1s on streaming hot paths) plus (mtime, size) caching
 // and zero-allocation bytes.Index scanning on file change.
 func readDesktopSelectedModelCached(statSkipTTL time.Duration) (id, displayName string) {
-	statePath := resolveAntigravitySubPath("antigravity_state.pbtxt")
+	return readDesktopSelectedModelCachedForPath(resolveAntigravitySubPath("antigravity_state.pbtxt"), statSkipTTL)
+}
+
+func readDesktopSelectedModelCachedForPath(statePath string, statSkipTTL time.Duration) (id, displayName string) {
 	if statePath == "" {
 		return "", ""
 	}
@@ -1732,8 +1744,8 @@ func readDesktopSelectedModelCached(statSkipTTL time.Duration) (id, displayName 
 
 	if statSkipTTL > 0 {
 		desktopSelectedModelCache.mu.RLock()
-		if desktopSelectedModelCache.path == statePath && now.Sub(desktopSelectedModelCache.checkedAt) < statSkipTTL {
-			raw := desktopSelectedModelCache.rawModel
+		if entry := desktopSelectedModelCache.entries[statePath]; entry != nil && now.Sub(entry.checkedAt) < statSkipTTL {
+			raw := entry.rawModel
 			desktopSelectedModelCache.mu.RUnlock()
 			return resolveDesktopSelectedModelIDAndName(raw)
 		}
@@ -1749,19 +1761,19 @@ func readDesktopSelectedModelCached(statSkipTTL time.Duration) (id, displayName 
 	}
 
 	desktopSelectedModelCache.mu.RLock()
-	if desktopSelectedModelCache.path == statePath &&
-		desktopSelectedModelCache.exists == exists &&
-		desktopSelectedModelCache.modTimeNano == modNano &&
-		desktopSelectedModelCache.size == size {
-		raw := desktopSelectedModelCache.rawModel
+	if entry := desktopSelectedModelCache.entries[statePath]; entry != nil &&
+		entry.exists == exists &&
+		entry.modTimeNano == modNano &&
+		entry.size == size {
+		raw := entry.rawModel
 		desktopSelectedModelCache.mu.RUnlock()
 		if statSkipTTL > 0 {
 			desktopSelectedModelCache.mu.Lock()
-			if desktopSelectedModelCache.path == statePath &&
-				desktopSelectedModelCache.exists == exists &&
-				desktopSelectedModelCache.modTimeNano == modNano &&
-				desktopSelectedModelCache.size == size {
-				desktopSelectedModelCache.checkedAt = now
+			if entry2 := desktopSelectedModelCache.entries[statePath]; entry2 != nil &&
+				entry2.exists == exists &&
+				entry2.modTimeNano == modNano &&
+				entry2.size == size {
+				entry2.checkedAt = now
 			}
 			desktopSelectedModelCache.mu.Unlock()
 		}
@@ -1777,6 +1789,16 @@ func readDesktopSelectedModelCached(statSkipTTL time.Duration) (id, displayName 
 	}
 
 	desktopSelectedModelCache.mu.Lock()
+	if desktopSelectedModelCache.entries == nil || len(desktopSelectedModelCache.entries) >= 8 {
+		desktopSelectedModelCache.entries = make(map[string]*desktopSelectedModelCacheEntry)
+	}
+	desktopSelectedModelCache.entries[statePath] = &desktopSelectedModelCacheEntry{
+		checkedAt:   now,
+		exists:      exists,
+		modTimeNano: modNano,
+		size:        size,
+		rawModel:    raw,
+	}
 	desktopSelectedModelCache.path = statePath
 	desktopSelectedModelCache.checkedAt = now
 	desktopSelectedModelCache.exists = exists

@@ -178,7 +178,7 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 	}
 
 	if entries == nil {
-		if localSummaries, lerr := FetchLocalConversationSummaries(listCtx); lerr == nil && len(localSummaries) > 0 {
+		if localSummaries, lerr := FetchLocalConversationSummariesForDB(listCtx, p.getAntigravityDBPath()); lerr == nil && len(localSummaries) > 0 {
 			entries = make(map[string]json.RawMessage, len(localSummaries))
 			for id, s := range localSummaries {
 				if b, merr := json.Marshal(s); merr == nil {
@@ -203,7 +203,7 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 
 	// Pre-check disk conversation IDs once if available so zombie filtering stays O(1) per entry.
 	var diskConvIDs map[string]struct{}
-	if convDir := resolveAntigravitySubPath("conversations"); convDir != "" {
+	if convDir := p.resolveAntigravitySubPath("conversations"); convDir != "" {
 		if ids, ok := loadCachedDiskConvIDs(convDir); ok && len(ids) > 0 {
 			for id := range entries {
 				if _, exists := ids[id]; exists {

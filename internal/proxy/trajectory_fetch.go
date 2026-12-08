@@ -364,7 +364,7 @@ func (p *Proxy) SyncHistoricalTrajectories(port int, token string) error {
 		return nil
 	}
 
-	convDir := resolveAntigravitySubPath("conversations")
+	convDir := p.resolveAntigravitySubPath("conversations")
 	if convDir == "" {
 		return fmt.Errorf("cannot resolve antigravity conversations directory")
 	}
@@ -2001,7 +2001,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	var hierarchyOverridden map[string]bool
 	if len(needHierarchy) > 0 {
 		hCtx, hCancel := context.WithTimeout(context.Background(), 2*time.Second)
-		EnrichSummariesHierarchy(hCtx, needHierarchy)
+		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPath(), needHierarchy)
 		hCancel()
 		for id, enriched := range needHierarchy {
 			if extractSummaryParentID(enriched) != "" {
@@ -2014,7 +2014,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
-	filterDeletedZombieSummaries(summaries)
+	filterDeletedZombieSummariesForDir(summaries, p.resolveAntigravitySubPath("conversations"))
 
 	rawStatuses := make(map[string]string, len(summaries))
 	rawBusy := make(map[string]bool, len(summaries))

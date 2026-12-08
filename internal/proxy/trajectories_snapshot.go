@@ -848,7 +848,7 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 			TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
 		}
 		if json.Unmarshal(gatBody, &env) == nil && len(env.TrajectorySummaries) > 0 {
-			if localSummaries, lerr := FetchLocalConversationSummaries(ctx); lerr == nil && len(localSummaries) > 0 {
+			if localSummaries, lerr := FetchLocalConversationSummariesForDB(ctx, p.getAntigravityDBPath()); lerr == nil && len(localSummaries) > 0 {
 				hasOverlap := false
 				for id := range env.TrajectorySummaries {
 					if _, ok := localSummaries[id]; ok {
@@ -1001,7 +1001,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 	}
 	var hierarchyOverridden map[string]bool
 	if len(needHierarchyCopy) > 0 {
-		EnrichSummariesHierarchy(hCtx, needHierarchyCopy)
+		EnrichSummariesHierarchyForDB(hCtx, p.getAntigravityDBPath(), needHierarchyCopy)
 		for id, enriched := range needHierarchyCopy {
 			if extractSummaryParentID(enriched) != "" {
 				if hierarchyOverridden == nil {
@@ -1012,7 +1012,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			}
 		}
 	}
-	filterDeletedZombieSummaries(summariesView)
+	filterDeletedZombieSummariesForDir(summariesView, p.resolveAntigravitySubPath("conversations"))
 
 	now := time.Now()
 	// Build parent map for running/waiting subagent and Swarm propagation (including in-memory subagent links).

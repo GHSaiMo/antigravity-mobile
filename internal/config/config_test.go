@@ -235,6 +235,30 @@ func TestGetUpstreamLaunchConfig(t *testing.T) {
 	}
 }
 
+func TestGetDualUpstream(t *testing.T) {
+	t.Setenv("MGY_DUAL_UPSTREAM", "")
+	t.Setenv("MULTIGRAVITY_DUAL_UPSTREAM", "")
+
+	if GetDualUpstream() {
+		t.Fatalf("expected default GetDualUpstream() = false")
+	}
+
+	t.Setenv("MULTIGRAVITY_DUAL_UPSTREAM", "1")
+	if !GetDualUpstream() {
+		t.Fatalf("expected MULTIGRAVITY_DUAL_UPSTREAM=1 to enable dual upstream")
+	}
+
+	t.Setenv("MGY_DUAL_UPSTREAM", "0")
+	if GetDualUpstream() {
+		t.Fatalf("expected MGY_DUAL_UPSTREAM=0 to take precedence over MULTIGRAVITY_DUAL_UPSTREAM")
+	}
+
+	t.Setenv("MGY_DUAL_UPSTREAM", "true")
+	if !GetDualUpstream() {
+		t.Fatalf("expected MGY_DUAL_UPSTREAM=true to enable dual upstream")
+	}
+}
+
 func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
 	root := t.TempDir()
 	dataDir := filepath.Join(root, "data")

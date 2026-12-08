@@ -1065,7 +1065,7 @@ func (p *Proxy) HandleGetAutomationLogs(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	logsDir := resolveAntigravitySubPath("sidecar_data", sid, "logs")
+	logsDir := p.resolveAntigravitySubPath("sidecar_data", sid, "logs")
 	if logsDir == "" {
 		writeJSONError(w, "cannot determine user home", http.StatusInternalServerError)
 		return
@@ -1706,7 +1706,7 @@ func (p *Proxy) annotateAutomationEventsConversationExists(ctx context.Context, 
 	var agDir string
 	var diskConvIDs map[string]struct{}
 	var hasDiskConvDir bool
-	if convDir := resolveAntigravitySubPath("conversations"); convDir != "" {
+	if convDir := p.resolveAntigravitySubPath("conversations"); convDir != "" {
 		agDir = filepath.Dir(convDir)
 		diskConvIDs, hasDiskConvDir = loadCachedDiskConvIDs(convDir)
 	}

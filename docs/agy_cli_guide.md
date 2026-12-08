@@ -14,9 +14,10 @@
 2. [第一步：升级 `mgy` 到 `v1.3.1+`](#2-第一步升级-mgy-到-v131)
 3. [方案 A（推荐）：由 `mgy` 全自动托管启动 CLI（零手工参数）](#3-方案-a推荐由-mgy-全自动托管启动-cli零手工参数)
 4. [方案 B：自行启动 `agy` 守护进程（外部独立托管，`mgy` 仅复用）](#4-方案-b自行启动-agy-守护进程外部独立托管mgy-仅复用)
-5. [环境变量速查表](#5-环境变量速查表)
-6. [验证连接状态与语音模式说明](#6-验证连接状态与语音模式说明)
-7. [排查清单与现场诊断命令](#7-排查清单与现场诊断命令)
+5. [单机同时连接桌面客户端与 CLI（双上游模式 `mgy -dual`）](#5-单机同时连接桌面客户端与-cli双上游模式-mgy--dual)
+6. [环境变量速查表](#6-环境变量速查表)
+7. [验证连接状态与语音模式说明](#7-验证连接状态与语音模式说明)
+8. [排查清单与现场诊断命令](#8-排查清单与现场诊断命令)
 
 ---
 
@@ -202,23 +203,60 @@ agy remote-control status
 
 ---
 
-## 5. 环境变量速查表
+## 5. 单机同时连接桌面客户端与 CLI（双上游模式 `mgy -dual`）
+
+如果你在同一台电脑上**同时使用 Antigravity 桌面端（App/IDE）和 `agy CLI`**，希望手机端只扫一次码、一个入口就能同时看到并操作两边的全部会话，可开启单进程双上游模式（默认关闭，按需开启）：
+
+### 启动方式
+
+```bash
+# 同时连接本机已运行的桌面端与外部 agy CLI
+mgy -dual
+
+# 同时连接桌面端，并由 mgy 自动托管启动唯一 agy CLI 守护进程
+mgy -dual -cli
+
+# 也可与多机 Hub 模式叠加（同时聚合本机桌面 + 本机 CLI + 局域网其他电脑）
+mgy hub -dual
+```
+
+如需在常驻后台服务（`mgy service`）中默认启用，只需在 `~/.multigravity/.env` 中写入：
+
+```env
+MGY_DUAL_UPSTREAM=1
+# 如需同时由 mgy 自动托管拉起 agy CLI，可一并开启：
+# MGY_AUTO_START_CLI=1
+```
+
+### 核心行为说明
+
+- **单进程零额外端口**：桌面端（`~/.gemini/antigravity`）与 CLI（`~/.gemini/antigravity-cli`）在同一个 `mgy` 进程内独立隔离并聚合，CLI 侧通过内存管道挂载，不额外占用系统端口、不弹防火墙提示。
+- **清爽前缀与同目录无歧义**：单机双上游模式下，桌面端项目与会话保持原名（无冗余前缀），CLI 侧项目与会话自动带 `[CLI] ` 前缀；即使两边打开了同一个本地项目目录，新建对话与发消息也能精准路由到对应上游。
+- **任一侧离线自动降级**：关闭桌面端或停掉 CLI 时，另一侧可正常对话、推送通知与查询实时额度，不会弹出离线报错条。
+- **移动端零侵入**：iOS、Android 与 Web 端无需升级或修改配置，开箱即可在列表、搜索、项目新建与推送通知中直接看到两边会话。
+
+---
+
+## 6. 环境变量速查表
 
 所有配置均写在 `~/.multigravity/.env`（Windows：`%USERPROFILE%\.multigravity\.env`），修改后重启 `mgy` / `mgy service restart` 生效：
 
 | 环境变量 | 说明 | 示例值 |
 | :--- | :--- | :--- |
+| `MGY_DUAL_UPSTREAM` | 设为 `1` 开启单机双上游模式（同时连接桌面端与 `agy CLI`，等价 `-dual`，CLI 会话带 `[CLI] ` 前缀） | `1` / `0` |
 | `MGY_AUTO_START_CLI` | 设为 `1` 开启 `mgy` 唯一托管启动并守护 `agy remote-control serve`（方案 A，等价 `-cli`）；设为 `0` 禁用自动拉起，仅复用外部独立托管的 `agy`（方案 B） | `1` / `0` |
-| `MGY_PREFER_TARGET` | 多实例共存时的目标偏好（`app` / `ide` / `cli`），同时影响零 RPC 会话列表目录偏好 | `cli` |
+| `MGY_PREFER_TARGET` | 单上游模式下多实例共存时的目标偏好（`app` / `ide` / `cli`），同时影响零 RPC 会话列表目录偏好 | `cli` |
 | `MGY_CLI_BINARY` | 显式指定 `agy` / `antigravity-cli` 可执行文件绝对路径（适合服务 `PATH` 精简时） | `C:\Users\Alice\.local\bin\agy.exe` |
 | `MGY_ANTIGRAVITY_DATA_DIR` | 强制锁定读取的数据目录（同一台电脑 App + CLI 共存且需严格隔离时） | `C:\Users\Alice\.gemini\antigravity-cli` |
 | `MGY_UPSTREAM_CSRF_TOKEN` | 可选静态 CSRF 兜底（手动带 `--csrf_token` 启动但被 Windows UAC 隐藏命令行时） | `<你的UUID>` |
 
 ---
 
-## 6. 验证连接状态与语音模式说明
+## 7. 验证连接状态与语音模式说明
 
 查看 `mgy` 启动看板的 **「目标实例」** 一行：
+
+- **双上游模式连接成功**：显示 `➜ 目标实例: 双上游 [Desktop: 已连接 (PID xxxx, 端口 xxxxx) | CLI: 已连接 (PID yyyy, 端口 yyyyy)]`（若其中一侧尚未启动，则对应侧显示 `等待 Antigravity 启动...`，另一侧仍正常工作）；
 
 - **托管模式连接成功（单进程）**：显示 `➜ 目标实例: 已连接 (PID xxxx, 端口 xxxxx, 托管 CLI)`；
 - **托管模式但检测到外部冲突进程**：看板会高亮提示 `⚠️ [双进程分脑警告]` 并列出外部旧 `agy` PID，请按提示停掉外部旧进程（方案 A）或改由外部带随机 `--csrf_token` 独立托管并设 `MGY_AUTO_START_CLI=0`（方案 B）；
@@ -230,11 +268,11 @@ agy remote-control status
 
 ---
 
-## 7. 排查清单与现场诊断命令
+## 8. 排查清单与现场诊断命令
 
 如果仍无法连接，可按以下两步快速定位：
 
-### 7.1 采集现场信息（Windows PowerShell）
+### 8.1 采集现场信息（Windows PowerShell）
 
 运行下面 3 条命令（分享结果前请遮蔽可能出现的 `csrfToken`）：
 
@@ -251,7 +289,7 @@ Get-NetTCPConnection -State Listen -ErrorAction SilentlyContinue | Where-Object 
 
 *(macOS / Linux 可用 `ls -la ~/.gemini/antigravity-cli/daemon` 与 `ps -eo pid,command | grep -E 'agy|language_server' | grep -v grep` 排查，同时确认全机只存在 **1 个** `agy remote-control serve` 进程，避免双进程分脑。)*
 
-### 7.2 前台直出日志验证（排查 `agy` 自身未登录或启动报错）
+### 8.2 前台直出日志验证（排查 `agy` 自身未登录或启动报错）
 
 如果托管模式下看板长时间停留在「启动连接中」或日志提示子进程退出，可在终端直接前台运行一次查看 `agy` 原始报错（例如账号未登录、网络代理不通等）：
 

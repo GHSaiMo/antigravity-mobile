@@ -6,6 +6,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/inspector"
 )
 
 var (
@@ -91,6 +93,7 @@ const agPathCacheTTL = 5 * time.Second
 
 type agPathCacheKey struct {
 	home        string
+	scope       inspector.TargetScope
 	explicitEnv string
 	scopedEnv   string
 	activeDir   string
@@ -108,18 +111,71 @@ var (
 	agPathCache   = make(map[agPathCacheKey]agPathCacheEntry)
 )
 
-func computeAntigravityPathKey(home string) agPathCacheKey {
+func antigravityDirMatchesScope(scope inspector.TargetScope, dir string) bool {
+	if strings.TrimSpace(dir) == "" {
+		return false
+	}
+	switch scope {
+	case inspector.ScopeDesktopOnly:
+		return !inspector.IsAntigravityCLIDataDir(dir)
+	case inspector.ScopeCLIOnly:
+		return inspector.IsAntigravityCLIDataDir(dir)
+	default:
+		return true
+	}
+}
+
+func validateActiveAntigravityDirForHome(home, dir string) string {
+	dir = strings.TrimSpace(dir)
+	if dir == "" {
+		return ""
+	}
+	dir = filepath.Clean(dir)
+	if home != "" && !isPathWithinHome(home, dir) {
+		return ""
+	}
+	if fi, err := os.Stat(dir); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return dir
+}
+
+func computeAntigravityPathKey(home string, scope inspector.TargetScope, instanceActiveDir string) agPathCacheKey {
+	explicitEnv := explicitAntigravityDataDirEnv()
+	scopedEnv := scopedAntigravityAppDataDirEnv(home)
+	activeDir := ""
+	if instanceActiveDir != "" {
+		activeDir = validateActiveAntigravityDirForHome(home, instanceActiveDir)
+	} else if scope == inspector.ScopeAny {
+		activeDir = getActiveAntigravityDataDirForHome(home)
+	}
+	if scope != inspector.ScopeAny {
+		if !antigravityDirMatchesScope(scope, explicitEnv) {
+			explicitEnv = ""
+		}
+		if !antigravityDirMatchesScope(scope, scopedEnv) {
+			scopedEnv = ""
+		}
+		if !antigravityDirMatchesScope(scope, activeDir) {
+			activeDir = ""
+		}
+	}
 	return agPathCacheKey{
 		home:        home,
-		explicitEnv: explicitAntigravityDataDirEnv(),
-		scopedEnv:   scopedAntigravityAppDataDirEnv(home),
-		activeDir:   getActiveAntigravityDataDirForHome(home),
+		scope:       scope,
+		explicitEnv: explicitEnv,
+		scopedEnv:   scopedEnv,
+		activeDir:   activeDir,
 		preferCLI:   preferCLITargetEnv(),
 	}
 }
 
 func getOrBuildAntigravityPathEntry(home string) agPathCacheEntry {
-	key := computeAntigravityPathKey(home)
+	return getOrBuildAntigravityPathEntryFor(home, inspector.ScopeAny, "")
+}
+
+func getOrBuildAntigravityPathEntryFor(home string, scope inspector.TargetScope, instanceActiveDir string) agPathCacheEntry {
+	key := computeAntigravityPathKey(home, scope, instanceActiveDir)
 	now := time.Now()
 	agPathCacheMu.RLock()
 	if entry, ok := agPathCache[key]; ok && now.Sub(entry.fetchedAt) < agPathCacheTTL {
@@ -150,10 +206,17 @@ rebuild:
 	if home != "" {
 		desktopDir := filepath.Join(home, ".gemini", "antigravity")
 		cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
-		if key.preferCLI {
-			raw = append(raw, cliDir, desktopDir)
-		} else {
-			raw = append(raw, desktopDir, cliDir)
+		switch scope {
+		case inspector.ScopeDesktopOnly:
+			raw = append(raw, desktopDir)
+		case inspector.ScopeCLIOnly:
+			raw = append(raw, cliDir)
+		default:
+			if key.preferCLI {
+				raw = append(raw, cliDir, desktopDir)
+			} else {
+				raw = append(raw, desktopDir, cliDir)
+			}
 		}
 	}
 
@@ -283,4 +346,92 @@ func resolveAntigravityBrainPath(home, sub string) (string, error) {
 		return firstValid, nil
 	}
 	return joinUnder(filepath.Join(home, ".gemini", "antigravity", "brain"), sub)
+}
+
+// TargetScope returns the Antigravity data-directory scope of this Proxy instance.
+func (p *Proxy) TargetScope() inspector.TargetScope {
+	if p == nil {
+		return inspector.ScopeAny
+	}
+	p.mu.RLock()
+	defer p.mu.RUnlock()
+	return p.dataDirScope
+}
+
+// SetTargetScope pins this Proxy instance's Antigravity data-directory resolution to
+// ScopeAny, ScopeDesktopOnly, or ScopeCLIOnly so Desktop and CLI proxies can safely
+// coexist in the same process without colliding on package-level globals.
+func (p *Proxy) SetTargetScope(scope inspector.TargetScope) {
+	if p == nil {
+		return
+	}
+	p.mu.Lock()
+	p.dataDirScope = scope
+	p.mu.Unlock()
+}
+
+func (p *Proxy) antigravityDataDirSnapshot() (inspector.TargetScope, string) {
+	if p == nil {
+		return inspector.ScopeAny, ""
+	}
+	p.mu.RLock()
+	scope := p.dataDirScope
+	dir := p.activeDataDir
+	p.mu.RUnlock()
+	return scope, dir
+}
+
+func (p *Proxy) antigravityHomeCandidatesForHome(home string) []string {
+	scope, activeDir := p.antigravityDataDirSnapshot()
+	entry := getOrBuildAntigravityPathEntryFor(home, scope, activeDir)
+	cp := make([]string, len(entry.candidates))
+	copy(cp, entry.candidates)
+	return cp
+}
+
+func (p *Proxy) antigravityHomeCandidates() []string {
+	home, _ := os.UserHomeDir()
+	return p.antigravityHomeCandidatesForHome(home)
+}
+
+func (p *Proxy) resolveAntigravityHomeDirForHome(home string) string {
+	scope, activeDir := p.antigravityDataDirSnapshot()
+	return getOrBuildAntigravityPathEntryFor(home, scope, activeDir).primaryDir
+}
+
+func (p *Proxy) resolveAntigravityHomeDir() string {
+	home, _ := os.UserHomeDir()
+	return p.resolveAntigravityHomeDirForHome(home)
+}
+
+func (p *Proxy) resolveAntigravitySubPath(elems ...string) string {
+	candidates := p.antigravityHomeCandidates()
+	for _, base := range candidates {
+		parts := make([]string, 0, 1+len(elems))
+		parts = append(parts, base)
+		parts = append(parts, elems...)
+		fp := filepath.Join(parts...)
+		if _, err := os.Stat(fp); err == nil {
+			return fp
+		}
+	}
+	base := p.resolveAntigravityHomeDir()
+	if base == "" {
+		return ""
+	}
+	parts := make([]string, 0, 1+len(elems))
+	parts = append(parts, base)
+	parts = append(parts, elems...)
+	return filepath.Join(parts...)
+}
+
+func (p *Proxy) getAntigravityDBPath() string {
+	fp := p.resolveAntigravitySubPath("conversation_summaries.db")
+	if fp == "" {
+		return ""
+	}
+	if fi, err := os.Stat(fp); err == nil && !fi.IsDir() {
+		return fp
+	}
+	return ""
 }

@@ -111,7 +111,6 @@ func normalizeWorkspaceKey(raw string) string {
 // =========================================================================
 
 func (h *Hub) handleAggregatedProjects(w http.ResponseWriter, r *http.Request, local http.Handler) {
-	multiNode := h.isMultiNode()
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
 
@@ -182,7 +181,7 @@ func (h *Hub) handleAggregatedProjects(w http.ResponseWriter, r *http.Request, l
 				h.indexProjectID(item.ID, res.nodeID)
 			}
 
-			if multiNode {
+			if h.shouldPrefixNode(res.nodeID) {
 				prefix := "[" + res.nodeName + "] "
 				if !strings.HasPrefix(item.Name, prefix) {
 					item.Name = prefix + item.Name
@@ -231,7 +230,6 @@ func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Reques
 
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
-	multiNode := h.isMultiNode()
 
 	var allProjects []map[string]any
 	var mu sync.Mutex
@@ -266,7 +264,7 @@ func (h *Hub) handleAggregatedReadProjects(w http.ResponseWriter, r *http.Reques
 					}
 				}
 			}
-			if multiNode {
+			if h.shouldPrefixNode(nodeID) {
 				if name, _ := prj["name"].(string); name != "" {
 					prefix := "[" + nodeName + "] "
 					if !strings.HasPrefix(name, prefix) {
@@ -500,7 +498,7 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 	useRemote := false
 	if targetNodeID != "" {
 		if !strings.EqualFold(targetNodeID, LocalNodeID) {
-			if n, ok := h.store.GetNode(targetNodeID); ok && n.Enabled {
+			if n, ok := h.lookupNode(targetNodeID); ok && n.Enabled {
 				remoteNode = n
 				useRemote = true
 			}
@@ -565,7 +563,7 @@ func (h *Hub) handleHubAttachmentUpload(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
-		if node, ok := h.store.GetNode(targetNodeID); ok && node.Enabled {
+		if node, ok := h.lookupNode(targetNodeID); ok && node.Enabled {
 			h.forwardHTTPToNode(w, r, node, "", nil, nil, &forwardHooks{
 				inspectBody: func(statusCode int, respBody []byte) {
 					if statusCode >= 200 && statusCode < 300 {
@@ -889,7 +887,7 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 
 	// Known remote node -> forward directly!
 	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
-		if node, ok := h.store.GetNode(targetNodeID); ok && node.Enabled {
+		if node, ok := h.lookupNode(targetNodeID); ok && node.Enabled {
 			h.forwardHTTPToNode(w, r, node, "", overrideQuery, nil, nil)
 			if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
 				slog.Warn("[Hub][Files] slow remote file forward", "path", r.URL.Path, "node", node.ID, "ms", elapsed.Milliseconds())
@@ -995,7 +993,6 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 	}
 	_ = json.Unmarshal(bodyBytes, &req)
 
-	multiNode := h.isMultiNode()
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
 
@@ -1011,6 +1008,7 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 		}
 		mu.Lock()
 		defer mu.Unlock()
+		prefixThisNode := h.shouldPrefixNode(nodeID)
 		for _, item := range parsed.Results {
 			if item.CascadeID == "" || seen[item.CascadeID] {
 				continue
@@ -1024,7 +1022,7 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 			if item.ParentConversationID != "" {
 				h.indexCascade(item.ParentConversationID, nodeID)
 			}
-			if multiNode {
+			if prefixThisNode {
 				item.WorkspaceName = prefixWorkspaceWithNode(nodeName, item.WorkspaceName)
 			}
 			merged = append(merged, item)
@@ -1080,7 +1078,6 @@ func (h *Hub) handleAggregatedSearch(w http.ResponseWriter, r *http.Request, loc
 }
 
 func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Request, local http.Handler) {
-	multiNode := h.isMultiNode()
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
 
@@ -1097,6 +1094,7 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 		}
 		mu.Lock()
 		defer mu.Unlock()
+		prefixThisNode := h.shouldPrefixNode(nodeID)
 		for _, t := range env.Tasks {
 			if t.ConversationID != "" {
 				h.indexCascade(t.ConversationID, nodeID)
@@ -1107,7 +1105,7 @@ func (h *Hub) handleAggregatedBackgroundTasks(w http.ResponseWriter, r *http.Req
 			if t.LogURI != "" {
 				h.indexTask(t.LogURI, nodeID)
 			}
-			if multiNode {
+			if prefixThisNode {
 				t.WorkspaceName = prefixWorkspaceWithNode(nodeName, t.WorkspaceName)
 			}
 			merged = append(merged, t)
@@ -1186,7 +1184,7 @@ func (h *Hub) handleBackgroundTaskLogRoute(w http.ResponseWriter, r *http.Reques
 	}
 
 	if targetNodeID != "" && targetNodeID != LocalNodeID {
-		if node, ok := h.store.GetNode(targetNodeID); ok && node.Enabled {
+		if node, ok := h.lookupNode(targetNodeID); ok && node.Enabled {
 			h.forwardHTTPToNode(w, r, node, "", nil, bodyBytes, nil)
 			return
 		}
@@ -1216,8 +1214,8 @@ func (h *Hub) handleHubPermissions(w http.ResponseWriter, r *http.Request, local
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	r.ContentLength = int64(len(bodyBytes))
 
-	// Broadcast permission update to all enabled remote nodes concurrently.
-	remoteNodes := h.store.ListNodes()
+	// Broadcast permission update to all enabled remote & virtual nodes concurrently.
+	remoteNodes := h.allNodes()
 	var firstRemoteBody []byte
 	var firstRemoteStatus int
 	var mu sync.Mutex
@@ -1297,7 +1295,7 @@ func (h *Hub) routeExplicitAIAssistPrefsNode(w http.ResponseWriter, r *http.Requ
 		}
 		return true
 	}
-	n, ok := h.store.GetNode(explicit)
+	n, ok := h.lookupNode(explicit)
 	if !ok || !n.Enabled {
 		writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", explicit))
 		return true
@@ -1401,9 +1399,9 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 		return
 	}
 
-	// Broadcast AI Assist preference changes to all enabled remote nodes concurrently,
+	// Broadcast AI Assist preference changes to all enabled remote & virtual nodes concurrently,
 	// preserving Accept-Language so each node resolves auto-locale cleanly.
-	remoteNodes := h.store.ListNodes()
+	remoteNodes := h.allNodes()
 	var firstRemoteBody []byte
 	var firstRemoteStatus int
 	var mu sync.Mutex
@@ -1582,7 +1580,7 @@ func (h *Hub) handleHubSlashCommands(w http.ResponseWriter, r *http.Request, loc
 				local.ServeHTTP(w, r)
 				return
 			}
-		} else if node, ok := h.store.GetNode(targetNodeID); ok && node.Enabled {
+		} else if node, ok := h.lookupNode(targetNodeID); ok && node.Enabled {
 			h.forwardHTTPToNode(w, r, node, "/gateway/slash-commands", &forwardQ, fwdBody, nil)
 			return
 		}

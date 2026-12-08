@@ -412,7 +412,7 @@ func (s *cascadeStreamSlot) run() {
 			slog.Debug("stream perf: slow fetchUpstream", "cascade_id", cascadeID, "took", time.Since(t1))
 		}
 
-		desktopModel, desktopModelName := readDesktopSelectedModelCached(time.Second)
+		desktopModel, desktopModelName := readDesktopSelectedModelCachedForPath(p.resolveAntigravitySubPath("antigravity_state.pbtxt"), time.Second)
 		if err != nil {
 			safeErr := sanitizeStreamErrorForClient(err)
 			firstFetchErrCount++

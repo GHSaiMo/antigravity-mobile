@@ -1261,6 +1261,6 @@ func (p *Proxy) writeUpstreamConversationTitle(ctx context.Context, cascadeID, t
 		return fmt.Errorf("UpdateConversationAnnotations HTTP %d: %s", status, strings.TrimSpace(string(raw)))
 	}
 	setCachedCascadeTitle(cascadeID, title)
-	writeAnnotationTitle(cascadeID, title)
+	writeAnnotationTitleInDir(p.resolveAntigravityHomeDir(), cascadeID, title)
 	return nil
 }

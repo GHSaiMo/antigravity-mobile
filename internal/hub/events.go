@@ -584,6 +584,7 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 
 		dialer := websocket.Dialer{
 			Proxy:            nil,
+			NetDialContext:   h.dialNodeContext,
 			HandshakeTimeout: 3 * time.Second,
 			WriteBufferPool:  hubWSWriteBufferPool,
 		}
@@ -713,10 +714,11 @@ func (h *Hub) handleRemoteSummariesDelta(node NodeConfig, rawDelta *proxy.Summar
 	fullRemoved := append([]string(nil), rawDelta.Removed...)
 	activeRemoved := append([]string(nil), rawDelta.Removed...)
 
+	prefixThisNode := h.shouldPrefixNode(node.ID)
 	for cid, raw := range rawDelta.Upserted {
 		summary := parsedUpserted[cid]
 		outRaw := raw
-		if summary != nil && multiNode {
+		if summary != nil && prefixThisNode {
 			curWS, _ := summary["workspaceName"].(string)
 			summary["workspaceName"] = prefixWorkspaceWithNode(node.Name, curWS)
 			if encoded, err := json.Marshal(summary); err == nil {

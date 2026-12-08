@@ -115,7 +115,21 @@ func NewStore(dataDir, secretOverride string) (*Store, error) {
 	return s, nil
 }
 
+// NewEphemeralStore creates an in-memory-only Hub store that never reads or writes hub_nodes.json.
+// Used by standalone single-machine dual-upstream mode (`mgy -dual`).
+func NewEphemeralStore() *Store {
+	return &Store{
+		path:        "",
+		joinCodeTTL: DefaultJoinCodeTTL,
+		nowFn:       time.Now,
+		nodes:       make(map[string]NodeConfig),
+	}
+}
+
 func (s *Store) saveLocked() error {
+	if s.path == "" {
+		return nil
+	}
 	list := make([]NodeConfig, 0, len(s.nodes))
 	for _, n := range s.nodes {
 		list = append(list, n)

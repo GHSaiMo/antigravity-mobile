@@ -660,6 +660,13 @@ func GetAutoStartCLI() bool {
 	return envBoolAny("MGY_AUTO_START_CLI", "MULTIGRAVITY_AUTO_START_CLI")
 }
 
+// GetDualUpstream reports whether mgy should connect to both Antigravity Desktop
+// and Antigravity CLI (agy) simultaneously within a single gateway process.
+// Controlled via MGY_DUAL_UPSTREAM or MULTIGRAVITY_DUAL_UPSTREAM (opt-in, default false).
+func GetDualUpstream() bool {
+	return envBoolAny("MGY_DUAL_UPSTREAM", "MULTIGRAVITY_DUAL_UPSTREAM")
+}
+
 // GetCLIBinaryPath returns an optional explicit path to the Antigravity CLI binary
 // (agy / antigravity-cli) configured via MGY_CLI_BINARY or MULTIGRAVITY_CLI_BINARY.
 func GetCLIBinaryPath() string {

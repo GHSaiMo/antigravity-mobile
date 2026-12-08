@@ -154,13 +154,24 @@ type Hub struct {
 
 	wsMu    sync.Mutex
 	wsConns map[*websocket.Conn]string
+
+	virtualNodes  map[string]*virtualNodeRuntime // nodeID -> in-process virtual node
+	virtualByHost map[string]*virtualNodeRuntime // lowercase host:port -> virtual node
 }
 
 // NewHub creates a configured Hub instance. Call Start() to begin discovery, health probing, and event fan-in.
 func NewHub(opts Options) (*Hub, error) {
-	store, err := NewStore(opts.DataDir, opts.Secret)
-	if err != nil {
-		return nil, err
+	var (
+		store *Store
+		err   error
+	)
+	if opts.LocalDualMode {
+		store = NewEphemeralStore()
+	} else {
+		store, err = NewStore(opts.DataDir, opts.Secret)
+		if err != nil {
+			return nil, err
+		}
 	}
 
 	probeTimeout := opts.ProbeTimeout
@@ -184,7 +195,6 @@ func NewHub(opts Options) (*Hub, error) {
 		hubName = "Multigravity Hub"
 	}
 
-	tr := newNodeTransport()
 	rootCtx, rootCancel := context.WithCancel(context.Background())
 
 	h := &Hub{
@@ -194,11 +204,6 @@ func NewHub(opts Options) (*Hub, error) {
 		hubName:        hubName,
 		rootCtx:        rootCtx,
 		rootCancel:     rootCancel,
-		transport:      tr,
-		probeClient:    &http.Client{Transport: tr, Timeout: probeTimeout + 200*time.Millisecond, CheckRedirect: rejectAllRedirects},
-		listClient:     &http.Client{Transport: tr, Timeout: listTimeout + 300*time.Millisecond, CheckRedirect: rejectAllRedirects},
-		rpcClient:      &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: rejectAllRedirects},
-		streamClient:   &http.Client{Transport: tr, Timeout: 0, CheckRedirect: rejectAllRedirects},
 		probeTimeout:   probeTimeout,
 		listTimeout:    listTimeout,
 		nodeStates:     make(map[string]NodeStatus),
@@ -222,6 +227,15 @@ func NewHub(opts Options) (*Hub, error) {
 		nodeWatchers:   make(map[string]nodeWatcherEntry),
 		wsConns:        make(map[*websocket.Conn]string),
 	}
+
+	tr := newNodeTransportWithDialer(h.dialNodeContext)
+	h.transport = tr
+	h.probeClient = &http.Client{Transport: tr, Timeout: probeTimeout + 200*time.Millisecond, CheckRedirect: rejectAllRedirects}
+	h.listClient = &http.Client{Transport: tr, Timeout: listTimeout + 300*time.Millisecond, CheckRedirect: rejectAllRedirects}
+	h.rpcClient = &http.Client{Transport: tr, Timeout: 30 * time.Second, CheckRedirect: rejectAllRedirects}
+	h.streamClient = &http.Client{Transport: tr, Timeout: 0, CheckRedirect: rejectAllRedirects}
+
+	h.initVirtualNodes(opts.VirtualNodes)
 
 	// Register CLI-supplied static nodes (idempotent upsert).
 	for _, rawSpec := range opts.StaticNodes {
@@ -268,7 +282,9 @@ func (h *Hub) Start(ctx context.Context) {
 		}()
 	}
 
-	h.startHubDiscovery(h.rootCtx)
+	if !h.opts.LocalDualMode {
+		h.startHubDiscovery(h.rootCtx)
+	}
 
 	// Bridge local proxy summary updates into unified Hub events (if not headless).
 	if !h.opts.Headless && h.opts.Proxy != nil {
@@ -284,6 +300,24 @@ func (h *Hub) Start(ctx context.Context) {
 				}
 			}
 		}()
+	}
+
+	// Bridge in-process virtual node summary updates into unified Hub events immediately.
+	for _, rt := range h.virtualNodes {
+		if rt != nil && rt.spec.Proxy != nil {
+			go func(vp *proxy.Proxy) {
+				wake, unsub := vp.SubscribeSummaryUpdates()
+				defer unsub()
+				for {
+					select {
+					case <-h.rootCtx.Done():
+						return
+					case <-wake:
+						h.BumpEvents()
+					}
+				}
+			}(rt.spec.Proxy)
+		}
 	}
 
 	// Initial probe + background health probe loop.
@@ -332,6 +366,7 @@ func (h *Hub) Stop() {
 	if h.transport != nil {
 		h.transport.CloseIdleConnections()
 	}
+	h.stopVirtualNodes()
 }
 
 func (h *Hub) resolveDeviceID(r *http.Request) string {
@@ -431,10 +466,15 @@ func (h *Hub) localLSHealthy() bool {
 	return cur != nil && cur.IsHealthy && cur.Port > 0
 }
 
-// HasAnyHealthyNode reports whether local LS (non-headless) or any enabled remote node has a healthy LS.
+// HasAnyHealthyNode reports whether local LS (non-headless), any virtual node, or any enabled remote node has a healthy LS.
 func (h *Hub) HasAnyHealthyNode() bool {
 	if h.localLSHealthy() {
 		return true
+	}
+	for id := range h.virtualNodes {
+		if healthy, ok := h.virtualNodeHealthy(id); ok && healthy {
+			return true
+		}
 	}
 	h.stateMu.RLock()
 	defer h.stateMu.RUnlock()
@@ -446,9 +486,9 @@ func (h *Hub) HasAnyHealthyNode() bool {
 	return false
 }
 
-// ProbeAllNodes concurrently probes all registered remote nodes and ensures event watchers for online nodes.
+// ProbeAllNodes concurrently probes all registered remote and virtual nodes and ensures event watchers for online nodes.
 func (h *Hub) ProbeAllNodes(ctx context.Context) {
-	nodes := h.store.ListNodes()
+	nodes := h.allNodes()
 	if len(nodes) == 0 {
 		return
 	}
@@ -544,7 +584,7 @@ func (h *Hub) isOwnerNodeActive(ownerID string) bool {
 	if ownerID == LocalNodeID {
 		return !h.opts.Headless
 	}
-	n, ok := h.store.GetNode(ownerID)
+	n, ok := h.lookupNode(ownerID)
 	return ok && n.Enabled
 }
 
@@ -555,7 +595,7 @@ func (h *Hub) activeNodeSetSnapshot() map[string]bool {
 	if !h.opts.Headless {
 		active[LocalNodeID] = true
 	}
-	for _, n := range h.store.ListNodes() {
+	for _, n := range h.allNodes() {
 		if n.Enabled {
 			active[n.ID] = true
 		}
@@ -956,7 +996,7 @@ func (h *Hub) verifyCascadeStillOwnedBy(ctx context.Context, cascadeID, ownerNod
 		code = rec.Code
 		body = rec.Body.Bytes()
 	} else {
-		ownerNode, ok := h.store.GetNode(ownerNodeID)
+		ownerNode, ok := h.lookupNode(ownerNodeID)
 		if !ok || !ownerNode.Enabled {
 			return false
 		}
@@ -1128,12 +1168,10 @@ func (h *Hub) isMultiNode() bool {
 	if h.opts.Headless {
 		return true
 	}
-	for _, n := range h.store.ListNodes() {
-		if n.Enabled {
-			return true
-		}
+	if len(h.virtualNodes) > 0 {
+		return true
 	}
-	return false
+	return h.hasRemoteLANNodes()
 }
 
 func (h *Hub) localNodeDisplayName() string {
@@ -1153,7 +1191,7 @@ func (h *Hub) activeFilterMatches(nodeID, nodeName string) bool {
 }
 
 func (h *Hub) enabledRemoteNodes() []NodeConfig {
-	all := h.store.ListNodes()
+	all := h.allNodes()
 	var out []NodeConfig
 	for _, n := range all {
 		if !n.Enabled {
@@ -1166,7 +1204,7 @@ func (h *Hub) enabledRemoteNodes() []NodeConfig {
 }
 
 func (h *Hub) filteredRemoteNodes() []NodeConfig {
-	all := h.store.ListNodes()
+	all := h.allNodes()
 	var out []NodeConfig
 	for _, n := range all {
 		if !n.Enabled {
@@ -1189,11 +1227,11 @@ func (h *Hub) includeLocalInAggregation() bool {
 }
 
 // pickDefaultRemoteOrLocal chooses the target node when no explicit cascade/workspace matches.
-// Returns (node, true) for a remote node, or (zero, false) to handle locally.
+// Returns (node, true) for a remote/virtual node, or (zero, false) to handle locally.
 func (h *Hub) pickDefaultTarget() (NodeConfig, bool) {
-	// If single-node filter points to a specific remote node, prefer it.
+	// If single-node filter points to a specific remote or virtual node, prefer it.
 	if f := h.store.ActiveFilter(); f != "" && !strings.EqualFold(f, LocalNodeID) && !strings.EqualFold(f, h.localNodeDisplayName()) {
-		if n, ok := h.store.GetNode(f); ok && n.Enabled {
+		if n, ok := h.lookupNode(f); ok && n.Enabled {
 			return n, true
 		}
 	}
@@ -1201,8 +1239,15 @@ func (h *Hub) pickDefaultTarget() (NodeConfig, bool) {
 	if !h.opts.Headless && h.localLSHealthy() {
 		return NodeConfig{}, false
 	}
-	// Headless or local LS down -> pick first online healthy remote node (or first online node).
+	// Headless or local LS down -> pick first online healthy remote/virtual node (or first online node).
 	nodes := h.filteredRemoteNodes()
+	for _, n := range nodes {
+		if n.Virtual {
+			if healthy, ok := h.virtualNodeHealthy(n.ID); ok && healthy {
+				return n, true
+			}
+		}
+	}
 	h.stateMu.RLock()
 	defer h.stateMu.RUnlock()
 	for _, n := range nodes {
@@ -1246,8 +1291,11 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			return
 		}
 
-		// Strict loop prevention: requests forwarded from a Hub are served strictly locally.
-		if r.Header.Get(HeaderHubForwarded) == "1" {
+		// Strict loop prevention: requests forwarded from a Hub are served strictly locally,
+		// except in LocalDualMode where this Hub has no remote LAN nodes (only in-process
+		// memPipe virtual nodes, which cannot re-enter WrapHandler) so an upstream LAN Hub
+		// can still aggregate both Desktop and CLI sessions from a `-dual` node.
+		if r.Header.Get(HeaderHubForwarded) == "1" && !h.opts.LocalDualMode {
 			local.ServeHTTP(w, r)
 			return
 		}
@@ -1255,9 +1303,17 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 		// 1a. Public, self-authenticated, or local-only passthrough routes (must not require DeviceFromContext).
 		switch {
 		case path == "/api/v1/hub/register":
+			if h.opts.LocalDualMode {
+				writeJSONError(w, http.StatusBadRequest, "hub mode is not enabled (local dual-upstream only)")
+				return
+			}
 			h.handleNodeRegister(w, r)
 			return
 		case path == "/api/v1/hub/internal/event":
+			if h.opts.LocalDualMode {
+				writeJSONError(w, http.StatusBadRequest, "hub mode is not enabled (local dual-upstream only)")
+				return
+			}
 			h.handleInternalNodeEvent(w, r, local)
 			return
 		case path == "/gateway/desktop-bundle.js" && (r.Method == http.MethodGet || r.Method == http.MethodHead):
@@ -1320,9 +1376,17 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			h.handleHubFilter(w, r)
 			return
 		case path == "/gateway/hub/pair/start":
+			if h.opts.LocalDualMode {
+				writeJSONError(w, http.StatusBadRequest, "hub mode is not enabled (local dual-upstream only)")
+				return
+			}
 			h.handleHubPairStart(w, r)
 			return
 		case path == "/gateway/hub/pair/confirm":
+			if h.opts.LocalDualMode {
+				writeJSONError(w, http.StatusBadRequest, "hub mode is not enabled (local dual-upstream only)")
+				return
+			}
 			h.handleHubPairConfirm(w, r)
 			return
 		case path == "/gateway/queue-mode":
@@ -1495,7 +1559,7 @@ func isHubRoutablePath(path string) bool {
 func (h *Hub) handleHubDiagnosticsLogs(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	targetNodeID := firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get(nodeURIQueryParam))
 	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
-		node, ok := h.store.GetNode(targetNodeID)
+		node, ok := h.lookupNode(targetNodeID)
 		if !ok || !node.Enabled {
 			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
 			return
@@ -1599,8 +1663,7 @@ func (h *Hub) handleAggregatedCascadeMute(w http.ResponseWriter, r *http.Request
 // BuildStatusResponse builds the full HubStatusResponse snapshot.
 func (h *Hub) BuildStatusResponse(includeSecrets bool) HubStatusResponse {
 	localHealthy := h.localLSHealthy()
-	nodes := h.store.ListNodes()
-	sort.Slice(nodes, func(i, j int) bool { return nodes[i].Name < nodes[j].Name })
+	nodes := h.allNodes()
 
 	h.stateMu.RLock()
 	states := make([]NodeStatus, 0, len(nodes)+1)
@@ -1629,13 +1692,25 @@ func (h *Hub) BuildStatusResponse(includeSecrets bool) HubStatusResponse {
 				OS:      n.OS,
 				Version: n.Version,
 				Static:  n.Static,
+				Virtual: n.Virtual,
 				Enabled: n.Enabled,
+			}
+			if n.Virtual {
+				st.Online = true
+				st.LastSeen = time.Now()
 			}
 		} else {
 			st.Name = n.Name
 			st.BaseURL = n.BaseURL
 			st.Static = n.Static
+			st.Virtual = n.Virtual
 			st.Enabled = n.Enabled
+		}
+		if n.Virtual {
+			if healthy, hasInsp := h.virtualNodeHealthy(n.ID); hasInsp {
+				st.Online = true
+				st.LSHealthy = healthy
+			}
 		}
 		if st.Online {
 			onlineCount++
@@ -1699,6 +1774,10 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 		return
 
 	case http.MethodPost:
+		if h.opts.LocalDualMode {
+			writeJSONError(w, http.StatusBadRequest, "hub mode is not enabled (local dual-upstream only)")
+			return
+		}
 		if !isLocalAdminCaller(r) {
 			writeJSONError(w, http.StatusForbidden, "forbidden: local admin required")
 			return
@@ -1773,6 +1852,10 @@ func (h *Hub) handleHubNodes(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, http.StatusBadRequest, "node id is required")
 			return
 		}
+		if h.isVirtualNode(id) {
+			writeJSONError(w, http.StatusBadRequest, "cannot remove built-in virtual node")
+			return
+		}
 		node, ok := h.store.GetNode(id)
 		if !ok {
 			writeJSONError(w, http.StatusNotFound, "node not found")
@@ -1820,7 +1903,7 @@ func (h *Hub) handleHubFilter(w http.ResponseWriter, r *http.Request) {
 		}
 		// Resolve by node name or ID (if not all/local)
 		if target != "" && !strings.EqualFold(target, "all") && !strings.EqualFold(target, LocalNodeID) && !strings.EqualFold(target, h.localNodeDisplayName()) {
-			if n, ok := h.store.GetNode(target); ok {
+			if n, ok := h.lookupNode(target); ok {
 				target = n.ID
 			} else {
 				writeJSONError(w, http.StatusNotFound, fmt.Sprintf("unknown node: %s", target))
@@ -1984,9 +2067,18 @@ func (h *Hub) handleInternalNodeEvent(w http.ResponseWriter, r *http.Request, lo
 		}
 	}
 
+	h.dispatchNodeEvent(node, ev)
+	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func (h *Hub) dispatchNodeEvent(node NodeConfig, ev NodeEventPayload) {
 	nodeName := node.Name
 	if strings.TrimSpace(ev.NodeName) != "" && nodeName == "" {
 		nodeName = strings.TrimSpace(ev.NodeName)
+	}
+
+	if cid := strings.TrimSpace(ev.CascadeID); cid != "" {
+		h.indexCascade(cid, node.ID)
 	}
 
 	switch ev.Type {
@@ -2069,8 +2161,6 @@ func (h *Hub) handleInternalNodeEvent(w http.ResponseWriter, r *http.Request, lo
 			go h.opts.Notifier.LiveActivity().EndSession(context.Background(), ev.CascadeID, title, ev.EndState, ev.TotalSteps)
 		}
 	}
-
-	writeJSON(w, http.StatusOK, map[string]string{"status": "ok"})
 }
 
 // =========================================================================
@@ -2383,7 +2473,6 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		trimmedBody = bodyBytes
 	}
 
-	multiNode := h.isMultiNode()
 	remoteNodes := h.filteredRemoteNodes()
 	includeLocal := h.includeLocalInAggregation()
 	excludeArchived := r.Header.Get("X-Exclude-Archived") == "1" ||
@@ -2532,6 +2621,12 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				return
 			}
 			if code != http.StatusOK {
+				// For in-process virtual nodes (e.g. same-machine CLI in dual-upstream mode),
+				// 502/503 simply means that local upstream is not started yet — never treat it
+				// as a remote network failure or trigger partial-sync warning banners.
+				if node.Virtual && (code == http.StatusBadGateway || code == http.StatusServiceUnavailable) {
+					return
+				}
 				mu.Lock()
 				failedNodes = append(failedNodes, node.ID)
 				mu.Unlock()
@@ -2606,7 +2701,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 				}
 			}
 
-			if multiNode {
+			if h.shouldPrefixNode(res.nodeID) {
 				curWS, _ := summary["workspaceName"].(string)
 				summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
 			}
@@ -2972,8 +3067,10 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 			}
 			seen[cid] = true
 			h.indexCascade(cid, res.nodeID)
-			curWS, _ := summary["workspaceName"].(string)
-			summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
+			if h.shouldPrefixNode(res.nodeID) {
+				curWS, _ := summary["workspaceName"].(string)
+				summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
+			}
 			var ts string
 			if sortByCreated {
 				ts, _ = summary["createdTime"].(string)
@@ -3110,7 +3207,7 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 			local.ServeHTTP(w, r)
 			return
 		}
-		if node, ok := h.store.GetNode(explicit); ok && node.Enabled {
+		if node, ok := h.lookupNode(explicit); ok && node.Enabled {
 			if isWebSocketUpgrade(r) {
 				h.bridgeWSToNode(w, r, node, "")
 			} else {
@@ -3182,7 +3279,7 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 	useRemote := false
 	if found {
 		if targetNodeID != LocalNodeID {
-			n, ok := h.store.GetNode(targetNodeID)
+			n, ok := h.lookupNode(targetNodeID)
 			if !ok || !n.Enabled {
 				writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("target node %s is disabled or unavailable", targetNodeID))
 				return
@@ -3385,7 +3482,7 @@ func (h *Hub) handleHubQueueMode(w http.ResponseWriter, r *http.Request, local h
 		cid := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
 		if cid != "" {
 			if nodeID, ok := h.lookupCascadeNode(cid); ok && nodeID != LocalNodeID {
-				if remoteNode, found := h.store.GetNode(nodeID); found && remoteNode.Enabled {
+				if remoteNode, found := h.lookupNode(nodeID); found && remoteNode.Enabled {
 					h.forwardHTTPToNode(w, r, remoteNode, "", nil, nil, nil)
 					return
 				}
@@ -3429,7 +3526,7 @@ func (h *Hub) handleHubQueueMode(w http.ResponseWriter, r *http.Request, local h
 
 	if cid != "" {
 		if nodeID, ok := h.lookupCascadeNode(cid); ok && nodeID != LocalNodeID {
-			if remoteNode, found := h.store.GetNode(nodeID); found && remoteNode.Enabled {
+			if remoteNode, found := h.lookupNode(nodeID); found && remoteNode.Enabled {
 				if req.Enabled != nil {
 					rec := httptest.NewRecorder()
 					local.ServeHTTP(rec, cloneLocalRequest(r, bodyBytes))

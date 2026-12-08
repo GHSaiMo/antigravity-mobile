@@ -535,6 +535,22 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"Luncurkan dan awasi Antigravity CLI secara otomatis (agy --csrf_token=<uuid-acak> remote-control serve), env: MGY_AUTO_START_CLI=1",
 		"เปิดและดูแล Antigravity CLI อัตโนมัติ (agy --csrf_token=<random-uuid> remote-control serve), env: MGY_AUTO_START_CLI=1",
 	))
+	dualFlag := fs.Bool("dual", config.GetDualUpstream(), i18n.T14(
+		"单机同时连接 Antigravity 桌面客户端与 CLI (agy)，会话自动聚合且 CLI 带 [CLI] 前缀，环境变量: MGY_DUAL_UPSTREAM=1",
+		"單機同時連線 Antigravity 桌面用戶端與 CLI (agy)，對話自動聚合且 CLI 帶 [CLI] 前綴，環境變數: MGY_DUAL_UPSTREAM=1",
+		"Connect to both Antigravity Desktop and CLI (agy) simultaneously on one machine (CLI sessions prefixed with [CLI]), env: MGY_DUAL_UPSTREAM=1",
+		"1台で Antigravity デスクトップと CLI (agy) に同時接続（CLI 側は [CLI] 接頭辞付き）、環境変数: MGY_DUAL_UPSTREAM=1",
+		"Aynı makinede hem Antigravity Masaüstü hem CLI (agy) bağlan ([CLI] öneki ile), ortam: MGY_DUAL_UPSTREAM=1",
+		"Kết nối đồng thời Antigravity Desktop và CLI (agy) trên cùng một máy (phiên CLI có tiền tố [CLI]), env: MGY_DUAL_UPSTREAM=1",
+		"한 기기에서 Antigravity 데스크톱과 CLI (agy)에 동시 연결 (CLI 세션에 [CLI] 접두사 표시), env: MGY_DUAL_UPSTREAM=1",
+		"Conectar simultaneamente ao Antigravity Desktop e CLI (agy) na mesma máquina (sessões CLI com prefixo [CLI]), env: MGY_DUAL_UPSTREAM=1",
+		"Одновременное подключение к Antigravity Desktop и CLI (agy) на одном ПК (сессии CLI с префиксом [CLI]), env: MGY_DUAL_UPSTREAM=1",
+		"Conectar simultáneamente a Antigravity Desktop y CLI (agy) en un mismo equipo (sesiones CLI con prefijo [CLI]), env: MGY_DUAL_UPSTREAM=1",
+		"Gleichzeitig mit Antigravity Desktop und CLI (agy) auf einem Rechner verbinden (CLI mit Präfix [CLI]), Env: MGY_DUAL_UPSTREAM=1",
+		"Connecter simultanément Antigravity Desktop et CLI (agy) sur la même machine (sessions CLI préfixées [CLI]), env : MGY_DUAL_UPSTREAM=1",
+		"Hubungkan Antigravity Desktop dan CLI (agy) secara bersamaan di satu mesin (sesi CLI berawalan [CLI]), env: MGY_DUAL_UPSTREAM=1",
+		"เชื่อมต่อทั้ง Antigravity Desktop และ CLI (agy) พร้อมกันในเครื่องเดียว (เซสชัน CLI มีคำนำหน้า [CLI]), env: MGY_DUAL_UPSTREAM=1",
+	))
 
 	// Hub / Node cluster flags
 	defaultHeadless := os.Getenv("MGY_HUB_HEADLESS") == "1" || strings.EqualFold(os.Getenv("MGY_HUB_HEADLESS"), "true")
@@ -717,7 +733,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			cliExplicitlySet = true
 		}
 	})
-	if cliExplicitlySet && *cliFlag && firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET") == "" {
+	dualActive := *dualFlag && !hubCfg.Headless
+	if *dualFlag && hubCfg.Headless {
+		slog.Warn("[DualUpstream] -dual is ignored in -headless Hub mode (no local Antigravity Desktop or CLI)")
+	}
+	if cliExplicitlySet && *cliFlag && !dualActive && firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET") == "" {
 		_ = os.Setenv("MGY_PREFER_TARGET", "cli")
 	}
 	if envQR := os.Getenv("MULTIGRAVITY_QR"); envQR != "" && !qrExplicitlySet {
@@ -797,20 +817,45 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		log.Fatalf("❌ Failed to initialize MULTIGRAVITY_ADMIN_TOKEN: %v", err)
 	}
 
-	// 1. Initialize Inspector (skipped polling in headless Hub mode where no local LS runs)
-	insp := inspector.NewInspector(time.Duration(*pollSec) * time.Second)
-	var cliSup *inspector.CLISupervisor
+	// 1. Initialize Inspector (skipped polling in headless Hub mode where no local LS runs).
+	// In dual-upstream mode (-dual / MGY_DUAL_UPSTREAM=1), Desktop and CLI each run their own
+	// scoped Inspector + Proxy in the same process so both stay connected simultaneously.
+	pollInterval := time.Duration(*pollSec) * time.Second
+	var (
+		insp    *inspector.Inspector
+		cliInsp *inspector.Inspector
+		cliSup  *inspector.CLISupervisor
+	)
+	if dualActive {
+		insp = inspector.NewScopedInspector(pollInterval, inspector.ScopeDesktopOnly)
+		cliInsp = inspector.NewScopedInspector(pollInterval, inspector.ScopeCLIOnly)
+	} else {
+		insp = inspector.NewInspector(pollInterval)
+	}
 	if !hubCfg.Headless {
 		insp.Start()
 		defer insp.Stop()
+		if cliInsp != nil {
+			cliInsp.Start()
+			defer cliInsp.Stop()
+		}
 		if *cliFlag {
-			preferCLI := strings.EqualFold(firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET"), "cli")
-			cliSup = inspector.NewCLISupervisor(inspector.CLISupervisorConfig{
-				BinaryPath: config.GetCLIBinaryPath(),
-				PreferCLI:  preferCLI,
-				Inspector:  insp,
-			})
-			insp.SetManagedCandidateProvider(cliSup.ManagedCandidate)
+			if dualActive && cliInsp != nil {
+				cliSup = inspector.NewCLISupervisor(inspector.CLISupervisorConfig{
+					BinaryPath: config.GetCLIBinaryPath(),
+					PreferCLI:  true,
+					Inspector:  cliInsp,
+				})
+				cliInsp.SetManagedCandidateProvider(cliSup.ManagedCandidate)
+			} else {
+				preferCLI := strings.EqualFold(firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET"), "cli")
+				cliSup = inspector.NewCLISupervisor(inspector.CLISupervisorConfig{
+					BinaryPath: config.GetCLIBinaryPath(),
+					PreferCLI:  preferCLI,
+					Inspector:  insp,
+				})
+				insp.SetManagedCandidateProvider(cliSup.ManagedCandidate)
+			}
 			cliSup.Start(context.Background())
 			defer cliSup.Stop()
 		}
@@ -833,11 +878,29 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		actualTLSPort = tlsPort
 		p.AddGatewayListenPort(tlsPort)
 	}
+	desktopCLISup := cliSup
+	if dualActive {
+		desktopCLISup = nil
+	}
 	p.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
 		Headless:           hubCfg.Headless,
-		CLISupervisor:      cliSup,
+		CLISupervisor:      desktopCLISup,
 		DesktopProxyLoader: cockpit.LoadDesktopLaunchOptions,
 	})
+	var cliProxy *proxy.Proxy
+	if dualActive && cliInsp != nil {
+		cliProxy = proxy.NewProxy(cliInsp)
+		cliProxy.SetGatewayVersion(Version)
+		cliProxy.SetGatewayListenPort(actualListenPort)
+		if actualTLSPort > 0 {
+			cliProxy.AddGatewayListenPort(actualTLSPort)
+		}
+		cliProxy.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
+			Headless:           false,
+			CLISupervisor:      cliSup,
+			DesktopProxyLoader: cockpit.LoadDesktopLaunchOptions,
+		})
+	}
 	restartCh := make(chan string, 1)
 	p.SetSelfRestartFunc(func(binaryPath string) {
 		select {
@@ -924,6 +987,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	authHandler.SetGatewayIdentity(gatewayID, gatewayName)
 	p.SetGatewayIdentity(gatewayID, gatewayName)
+	if cliProxy != nil {
+		cliProxy.SetGatewayIdentity(gatewayID, gatewayName)
+	}
 
 	qrPort := *port
 	qrSSL := false
@@ -1121,16 +1187,22 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			)
 		}
 	}
-	p.SetDeviceIDResolver(func(r *http.Request) string {
+	deviceIDResolver := func(r *http.Request) string {
 		return resolvePairedStreamDeviceID(r, authStore)
-	})
-	p.SetDeviceValidator(func(deviceID string) bool {
+	}
+	deviceValidator := func(deviceID string) bool {
 		deviceID = strings.TrimSpace(deviceID)
 		if deviceID == "" || deviceID == "admin-local" || strings.HasPrefix(deviceID, "lan-") {
 			return true
 		}
 		return authStore.HasDevice(deviceID)
-	})
+	}
+	p.SetDeviceIDResolver(deviceIDResolver)
+	p.SetDeviceValidator(deviceValidator)
+	if cliProxy != nil {
+		cliProxy.SetDeviceIDResolver(deviceIDResolver)
+		cliProxy.SetDeviceValidator(deviceValidator)
+	}
 	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
 	var hubMgrRef atomic.Pointer[hub.Hub]
 	var pushStore *notifier.PushDeviceStore
@@ -1169,6 +1241,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					if p.HasActiveDeviceConnection(deviceID) {
 						return true
 					}
+					if cliProxy != nil && cliProxy.HasActiveDeviceConnection(deviceID) {
+						return true
+					}
 					if hm := hubMgrRef.Load(); hm != nil && hm.HasActiveDeviceConnection(deviceID) {
 						return true
 					}
@@ -1186,6 +1261,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		GatewayPort: func() int { return actualListenPort },
 		UpstreamLSPort: func() int {
 			lsPort, _ := p.ActiveUpstream()
+			if lsPort == 0 && cliProxy != nil {
+				lsPort, _ = cliProxy.ActiveUpstream()
+			}
 			return lsPort
 		},
 		ForbiddenLocalPorts: func() []int {
@@ -1193,12 +1271,20 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			if actualTLSPort > 0 {
 				ports = append(ports, actualTLSPort)
 			}
+			if cliProxy != nil {
+				if cliPort, _ := cliProxy.ActiveUpstream(); cliPort > 0 {
+					ports = append(ports, cliPort)
+				}
+			}
 			return ports
 		},
 	})
 	notif.AttachWebhookDispatcher(webhookDispatcher)
 	disconnectDevice := func(deviceID string) {
 		p.DisconnectDevice(deviceID)
+		if cliProxy != nil {
+			cliProxy.DisconnectDevice(deviceID)
+		}
 		if eh := e2eeHandlerRef.Load(); eh != nil {
 			eh.DisconnectDevice(deviceID)
 		}
@@ -1220,6 +1306,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			pushStore.ClearAll()
 		}
 		p.DisconnectAllWS()
+		if cliProxy != nil {
+			cliProxy.DisconnectAllWS()
+		}
 		if eh := e2eeHandlerRef.Load(); eh != nil {
 			eh.DisconnectAllWS()
 		}
@@ -1239,25 +1328,55 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 	}
 
-	// 4.5. Initialize Hub Manager (mgy hub) or Node Agent (mgy node / passive standalone mgy) before Watcher & Router setup
-	var watcherMu sync.Mutex
-	var watcher *notifier.Watcher
+	// 4.5. Initialize Hub Manager (mgy hub or single-machine dual-upstream -dual) and/or Node Agent before Watcher & Router setup
+	var (
+		watcherMu         sync.Mutex
+		watcher           *notifier.Watcher
+		cliWatcher        *notifier.Watcher
+		cliNotif          *notifier.Notifier
+		activityMu        sync.Mutex
+		desktopTaskActive bool
+		cliTaskActive     bool
+	)
+	updatePowerActivity := func() {
+		if powerGuard != nil {
+			powerGuard.SetActive(desktopTaskActive || cliTaskActive)
+		}
+	}
 	ensureWatcherStarted := func() {
 		if hubCfg.Headless {
 			return
 		}
 		watcherMu.Lock()
 		defer watcherMu.Unlock()
-		if watcher != nil {
-			return
+		if watcher == nil {
+			p.SetNotificationSink(notif)
+			w := notifier.NewWatcher(p, notif)
+			if powerGuard != nil {
+				w.SetOnActivityChange(func(active bool) {
+					activityMu.Lock()
+					desktopTaskActive = active
+					updatePowerActivity()
+					activityMu.Unlock()
+				})
+			}
+			w.Start(watcherCtx)
+			watcher = w
 		}
-		p.SetNotificationSink(notif)
-		w := notifier.NewWatcher(p, notif)
-		if powerGuard != nil {
-			w.SetOnActivityChange(powerGuard.SetActive)
+		if dualActive && cliProxy != nil && cliNotif != nil && cliWatcher == nil {
+			cliProxy.SetNotificationSink(cliNotif)
+			cw := notifier.NewWatcher(cliProxy, cliNotif)
+			if powerGuard != nil {
+				cw.SetOnActivityChange(func(active bool) {
+					activityMu.Lock()
+					cliTaskActive = active
+					updatePowerActivity()
+					activityMu.Unlock()
+				})
+			}
+			cw.Start(watcherCtx)
+			cliWatcher = cw
 		}
-		w.Start(watcherCtx)
-		watcher = w
 	}
 
 	lanAdvertiseURL := ""
@@ -1269,6 +1388,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	listenLoopback := auth.IsListenAddrLoopback(*host)
 	disableDiscovery := hubCfg.DisableDiscovery || envDisabled("MGY_DISCOVERY") || os.Getenv("MGY_DISABLE_DISCOVERY") == "1" || strings.EqualFold(os.Getenv("MGY_DISABLE_DISCOVERY"), "true")
+
+	var virtualNodes []hub.VirtualNodeSpec
+	if dualActive && cliProxy != nil {
+		virtualNodes = append(virtualNodes, hub.VirtualNodeSpec{
+			ID:        hub.LocalCLINodeID,
+			Name:      "CLI",
+			Version:   Version,
+			Handler:   buildVirtualNodeHandler(cliProxy, cliInsp),
+			Proxy:     cliProxy,
+			Inspector: cliInsp,
+		})
+	}
 
 	var hubMgr *hub.Hub
 	var nodeAgent *hub.NodeAgent
@@ -1287,16 +1418,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			Proxy:            p,
 			Inspector:        insp,
 			Notifier:         notif,
-			DeviceIDResolver: func(r *http.Request) string {
-				return resolvePairedStreamDeviceID(r, authStore)
-			},
-			DeviceValidator: func(deviceID string) bool {
-				deviceID = strings.TrimSpace(deviceID)
-				if deviceID == "" || deviceID == "admin-local" || strings.HasPrefix(deviceID, "lan-") {
-					return true
-				}
-				return authStore.HasDevice(deviceID)
-			},
+			VirtualNodes:     virtualNodes,
+			DeviceIDResolver: deviceIDResolver,
+			DeviceValidator:  deviceValidator,
 		})
 		if hErr != nil {
 			log.Fatalf("❌ Failed to initialize Hub manager: %v", hErr)
@@ -1322,8 +1446,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			ListenLoopback:    listenLoopback,
 			PassiveStandalone: passiveStandalone,
 			IsLSHealthy: func() bool {
-				cur := insp.Current()
-				return cur != nil && cur.IsHealthy && cur.Port > 0
+				if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.Port > 0 {
+					return true
+				}
+				if cliInsp != nil {
+					if cur := cliInsp.Current(); cur != nil && cur.IsHealthy && cur.Port > 0 {
+						return true
+					}
+				}
+				return false
 			},
 			Notifier:         notif,
 			OnRelayActivated: ensureWatcherStarted,
@@ -1332,6 +1463,42 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			log.Fatalf("❌ Failed to initialize Node agent: %v", nErr)
 		}
 		nodeAgent = na
+
+		if dualActive && len(virtualNodes) > 0 {
+			hm, hErr := hub.NewHub(hub.Options{
+				HubID:            gatewayID,
+				HubName:          gatewayName,
+				LocalDualMode:    true,
+				LocalPort:        *port,
+				DisableDiscovery: true,
+				Proxy:            p,
+				Inspector:        insp,
+				Notifier:         notif,
+				VirtualNodes:     virtualNodes,
+				DeviceIDResolver: deviceIDResolver,
+				DeviceValidator:  deviceValidator,
+			})
+			if hErr != nil {
+				log.Fatalf("❌ Failed to initialize dual-upstream aggregator: %v", hErr)
+			}
+			hubMgr = hm
+			hubMgrRef.Store(hubMgr)
+			proxy.SetHubDraftChangeSink(hubMgr.BroadcastDraftEvent)
+			proxy.SetHubConversationOrderChangeSink(hubMgr.BroadcastConversationOrderChanged)
+			defer hubMgr.Stop()
+		}
+	}
+
+	if dualActive && hubMgr != nil && cliProxy != nil {
+		cliNotif = notifier.NewNotifier(config.NotificationConfig{
+			Enabled:    false,
+			PushRedact: notifCfg.PushRedact,
+		})
+		cliNotif.SetGatewayIdentity(gatewayID, gatewayName)
+		cliNotif.SetUpstreamCLIChecker(cliProxy.IsCLIUpstream)
+		cliNotif.SetAlertPreferencesStore(alertPrefsStore)
+		hubMgr.AttachVirtualNodeNotifier(hub.LocalCLINodeID, cliProxy, cliNotif)
+		cliProxy.SetNotificationSink(cliNotif)
 	}
 
 	var pushSummary string
@@ -1509,11 +1676,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		alertCfg := cockpit.QuotaAlertConfigFromEnv()
 		alertCfg.StatePath = filepath.Join(config.GetDataDir(), "quota_alert_state.json")
 		alertCfg.LiveEmail = func() string {
-			email, _, _ := p.GetActiveUserStatus()
+			email, _, _ := activeQuotaProxy(p, cliProxy).GetActiveUserStatus()
 			return email
 		}
 		alertCfg.FetchQuota = func() (*cockpit.CockpitQuotaResponse, string, error) {
-			resp, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(p, false)
+			resp, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(activeQuotaProxy(p, cliProxy), false)
 			if err != nil || !hasLive {
 				return nil, "", err
 			}
@@ -1528,11 +1695,17 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 			p.ObserveLiveAccountEmail(liveEmail)
 			cockpit.EvaluateAutoSwitch(q, liveEmail, cockpit.AutoSwitchRuntime{
 				IsBusy: func() bool {
-					if watcher == nil {
-						return false
+					if watcher != nil {
+						if _, idle := watcher.IdleSince(); !idle {
+							return true
+						}
 					}
-					_, idle := watcher.IdleSince()
-					return !idle
+					if cliWatcher != nil {
+						if _, idle := cliWatcher.IdleSince(); !idle {
+							return true
+						}
+					}
+					return false
 				},
 				SwitchAccount: func(accountID string) error {
 					savedPermMode := p.CaptureGlobalPermissionForSwitch(watcherCtx)
@@ -1561,7 +1734,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		ListenLoopback: listenLoopback,
 		TrustLAN:       *trustLAN,
 	}
-	if hubMgr != nil {
+	if hubMgr != nil && !hubMgr.IsLocalDualMode() {
 		authPolicy.HubTokenValidator = hubMgr.ValidateHubAuthToken
 	} else if nodeAgent != nil {
 		authPolicy.HubTokenValidator = nodeAgent.ValidateHubRequestToken
@@ -1603,6 +1776,8 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		LocalWSAddr:     func() string { return localWSAddr },
 		HubMgr:          hubMgr,
 		NodeAgent:       nodeAgent,
+		CLIProxy:        cliProxy,
+		CLIInsp:         cliInsp,
 		RelayDisableWeb: relayDisableWeb,
 		StrictReplay:    strictReplay,
 		QuotaAlerter:    quotaAlerter,
@@ -1730,9 +1905,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	// Brief pause to allow initial upstream detection (give newly launched managed CLI a short warmup window)
 	if cliSup != nil && !hubCfg.Headless {
+		warmupInsp := insp
+		if dualActive && cliInsp != nil {
+			warmupInsp = cliInsp
+		}
 		deadline := time.Now().Add(1500 * time.Millisecond)
 		for time.Now().Before(deadline) {
-			if cur := insp.Current(); cur != nil && cur.IsHealthy {
+			if cur := warmupInsp.Current(); cur != nil && cur.IsHealthy {
 				break
 			}
 			st := cliSup.Status().State
@@ -1749,7 +1928,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	var startupDiscovered []hub.DiscoveredNode
 	if hubMgr != nil {
 		hubMgr.Start(watcherCtx)
-		if !disableDiscovery {
+		if !disableDiscovery && !hubMgr.IsLocalDualMode() {
 			scanCtx, scanCancel := context.WithTimeout(watcherCtx, 1500*time.Millisecond)
 			startupDiscovered = hubMgr.ScanLAN(scanCtx, 1200*time.Millisecond)
 			scanCancel()
@@ -1764,9 +1943,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		st := cliSup.Status()
 		cliStatus = &st
 	}
-	externalCLIConflictPIDs := insp.ExternalCLIMissingCSRFPIDs()
-	upstreamDesc := formatUpstreamBannerDesc(hubCfg.Headless, insp.Current(), insp.LastFailureReason(), cliStatus)
-	cliConflictNotice := formatCLIConflictBanner(hubCfg.Headless, insp.Current(), insp.LastFailureReason(), cliStatus, externalCLIConflictPIDs)
+	var (
+		upstreamDesc      string
+		cliConflictNotice string
+	)
+	if dualActive && cliInsp != nil {
+		upstreamDesc = formatDualUpstreamBannerDesc(insp.Current(), insp.LastFailureReason(), cliInsp.Current(), cliInsp.LastFailureReason(), cliStatus)
+		cliConflictNotice = formatCLIConflictBanner(false, cliInsp.Current(), cliInsp.LastFailureReason(), cliStatus, cliInsp.ExternalCLIMissingCSRFPIDs())
+	} else {
+		externalCLIConflictPIDs := insp.ExternalCLIMissingCSRFPIDs()
+		upstreamDesc = formatUpstreamBannerDesc(hubCfg.Headless, insp.Current(), insp.LastFailureReason(), cliStatus)
+		cliConflictNotice = formatCLIConflictBanner(hubCfg.Headless, insp.Current(), insp.LastFailureReason(), cliStatus, externalCLIConflictPIDs)
+	}
 
 	lanDisplay := netAddrs.LANIPv4
 	if lanDisplay == "" && qrHost != "127.0.0.1" && !strings.Contains(qrHost, ":") {
@@ -2144,7 +2332,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"  ➜  จับคู่แล้ว:    %s\n",
 		deviceDesc,
 	))
-	if hubMgr != nil {
+	if hubMgr != nil && !hubMgr.IsLocalDualMode() {
 		hubModeLabel := i18n.T14("本机 + 局域网多机聚合", "本機 + 區域網路多機聚合", "Local + LAN Multi-Node", "ローカル + LAN マルチノード集約", "Yerel + Yerel Ağ Çoklu Düğüm", "Cục bộ + Đa máy chủ LAN", "로컬 + LAN 멀티노드", "Local + Multinó na LAN", "Локально + мультиузловой LAN", "Local + multinodo en LAN", "Lokal + LAN-Multinode", "Local + multi-nœuds LAN", "Lokal + Multinode LAN", "ในเครื่อง + หลายโหนดใน LAN")
 		if hubMgr.Headless() {
 			hubModeLabel = i18n.T14("无头聚合 (Headless)", "無頭聚合 (Headless)", "Headless Aggregator", "ヘッドレス集約 (Headless)", "Headless Toplayıcı", "Tổng hợp Headless", "헤드리스 집계 (Headless)", "Agregador Headless", "Агрегатор без GUI (Headless)", "Agregador headless", "Headless-Aggregator", "Agrégateur sans interface (Headless)", "Agregator Headless", "ตัวรวมแบบไร้หน้าจอ (Headless)")
@@ -3017,6 +3205,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		hubMgr.Stop()
 	}
 	insp.Stop()
+	if cliInsp != nil {
+		cliInsp.Stop()
+	}
 	if cliSup != nil {
 		cliSup.Stop()
 	}
@@ -3024,6 +3215,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	// 2. Gracefully close all tracked WebSocket connections so server.Shutdown can drain
 	p.Shutdown()
+	if cliProxy != nil {
+		cliProxy.Shutdown()
+	}
 
 	// 3. Shutdown HTTP servers with 10s timeout (hijacked WS conns already closed)
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -3295,6 +3489,34 @@ func formatUpstreamBannerDesc(headless bool, cur *inspector.InstanceInfo, reason
 	)
 }
 
+func formatDualUpstreamBannerDesc(
+	desktopCur *inspector.InstanceInfo,
+	desktopReason string,
+	cliCur *inspector.InstanceInfo,
+	cliReason string,
+	cliStatus *inspector.CLISupervisorStatus,
+) string {
+	desktopDesc := formatUpstreamBannerDesc(false, desktopCur, desktopReason, nil)
+	cliDesc := formatUpstreamBannerDesc(false, cliCur, cliReason, cliStatus)
+	return i18n.Sprintf14(
+		"双上游 [Desktop: %s | CLI: %s]",
+		"雙上游 [Desktop: %s | CLI: %s]",
+		"Dual Upstream [Desktop: %s | CLI: %s]",
+		"デュアル上流 [Desktop: %s | CLI: %s]",
+		"Çift Yukarı Akış [Desktop: %s | CLI: %s]",
+		"Song song [Desktop: %s | CLI: %s]",
+		"듀얼 업스트림 [Desktop: %s | CLI: %s]",
+		"Dual Upstream [Desktop: %s | CLI: %s]",
+		"Двойной апстрим [Desktop: %s | CLI: %s]",
+		"Doble origen [Desktop: %s | CLI: %s]",
+		"Dual-Upstream [Desktop: %s | CLI: %s]",
+		"Double amont [Desktop : %s | CLI : %s]",
+		"Dual Upstream [Desktop: %s | CLI: %s]",
+		"ต้นทางคู่ [Desktop: %s | CLI: %s]",
+		desktopDesc, cliDesc,
+	)
+}
+
 func formatCLIConflictBanner(headless bool, cur *inspector.InstanceInfo, reason string, cliStatus *inspector.CLISupervisorStatus, externalConflictPIDs []int) string {
 	if headless {
 		return ""
@@ -3533,6 +3755,7 @@ func runHelpCmd() {
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> 界面与终端语言 (默认: 自适应系统语言, 环境变量: MGY_LANG)
   -log-file <文件路径>    追加写入运行日志并自动按 10MB 轮转 (环境变量: MULTIGRAVITY_LOG_FILE)
   -cli                    自动托管启动 Antigravity CLI (agy --csrf_token=<随机UUID> remote-control serve, 环境变量: MGY_AUTO_START_CLI=1)
+  -dual                   单机同时连接 Antigravity 桌面客户端与 CLI (agy)，会话自动聚合且 CLI 带 [CLI] 前缀 (环境变量: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsZhHant() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity 統一行動伴侶與遠端閘道
@@ -3573,6 +3796,7 @@ func runHelpCmd() {
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> 介面與終端機語言 (預設: 自動偵測系統語言, 環境變數: MGY_LANG)
   -log-file <檔案路徑>        附加寫入執行日誌並自動按 10MB 輪替 (環境變數: MULTIGRAVITY_LOG_FILE)
   -cli                        自動託管啟動 Antigravity CLI (agy --csrf_token=<隨機UUID> remote-control serve, 環境變數: MGY_AUTO_START_CLI=1)
+  -dual                       單機同時連線 Antigravity 桌面用戶端與 CLI (agy)，對話自動聚合且 CLI 帶 [CLI] 前綴 (環境變數: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsJa() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity 統合モバイルゲートウェイ
@@ -3613,6 +3837,7 @@ func runHelpCmd() {
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> 表示およびターミナル言語 (既定: システムロケール自動検出, 環境変数: MGY_LANG)
   -log-file <ファイルパス>    実行ログを追記出力し 10MB ごとに自動ローテーション (環境変数: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI (agy --csrf_token=<ランダムUUID> remote-control serve) を自動起動・管理 (環境変数: MGY_AUTO_START_CLI=1)
+  -dual                       1台で Antigravity デスクトップと CLI (agy) に同時接続（CLI 側は [CLI] 接頭辞付き、環境変数: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsTr() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity için Birleşik Mobil Gateway
@@ -3653,6 +3878,7 @@ Gateway Başlatma Bayrakları (mgy veya mgy run için):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Arayüz ve terminal dili (varsayılan: sistem dilini otomatik algıla, ortam: MGY_LANG)
   -log-file <dosya-yolu>      Çalışma günlüklerini otomatik 10MB döndürme ile dosyaya ekle (ortam: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI'yi otomatik başlat ve yönet (agy --csrf_token=<rastgele-uuid> remote-control serve, ortam: MGY_AUTO_START_CLI=1)
+  -dual                       Aynı makinede hem Antigravity Masaüstü hem CLI (agy) bağlan ([CLI] öneki ile, ortam: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsVi() {
 		fmt.Printf(`Multigravity (mgy) %s - Gateway di động hợp nhất cho Antigravity
@@ -3693,6 +3919,7 @@ Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Ngôn ngữ giao diện và terminal (mặc định: tự nhận ngôn ngữ hệ thống, env: MGY_LANG)
   -log-file <đường-dẫn>       Ghi thêm nhật ký chạy với tự động xoay vòng 10MB (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Tự khởi chạy & giám sát Antigravity CLI (agy --csrf_token=<uuid-ngẫu-nhiên> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       Kết nối đồng thời Antigravity Desktop và CLI (agy) trên cùng một máy ([CLI], env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsKo() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity 통합 모바일 게이트웨이
@@ -3733,6 +3960,7 @@ Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> UI 및 터미널 언어 (기본값: 시스템 언어 자동 감지, env: MGY_LANG)
   -log-file <파일-경로>       10MB 자동 순환으로 실행 로그 파일에 기록 (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI 자동 실행 및 관리 (agy --csrf_token=<무작위-UUID> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       한 기기에서 Antigravity 데스크톱과 CLI (agy)에 동시 연결 ([CLI] 접두사, env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsPtBR() {
 		fmt.Printf(`Multigravity (mgy) %s - Gateway móvel unificado para Antigravity
@@ -3773,6 +4001,7 @@ Opções de inicialização do Gateway (para mgy ou mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Idioma da interface e do terminal (padrão: idioma do sistema, env: MGY_LANG)
   -log-file <caminho>         Gravar logs de execução com rotação automática de 10 MB (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Iniciar e supervisionar o Antigravity CLI automaticamente (agy --csrf_token=<uuid-aleatório> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       Conectar simultaneamente ao Antigravity Desktop e CLI (agy) na mesma máquina ([CLI], env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsRu() {
 		fmt.Printf(`Multigravity (mgy) %s — Единый мобильный шлюз для Antigravity
@@ -3813,6 +4042,7 @@ Opções de inicialização do Gateway (para mgy ou mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Язык интерфейса и терминала (по умолчанию: язык системы, env: MGY_LANG)
   -log-file <путь>            Дописывать логи в файл с авторотацией 10 МБ (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Автозапуск и контроль Antigravity CLI (agy --csrf_token=<случайный-UUID> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       Одновременное подключение к Antigravity Desktop и CLI (agy) на одном ПК ([CLI], env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsEs() {
 		fmt.Printf(`Multigravity (mgy) %s - Gateway móvil unificado para Antigravity
@@ -3853,6 +4083,7 @@ Opciones de inicio del Gateway (para mgy o mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Idioma de la interfaz y el terminal (por defecto: idioma del sistema, env: MGY_LANG)
   -log-file <ruta-archivo>    Guardar registros en archivo con rotación automática de 10 MB (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Iniciar y supervisar Antigravity CLI automáticamente (agy --csrf_token=<UUID-aleatorio> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       Conectar simultáneamente a Antigravity Desktop y CLI (agy) en un mismo equipo ([CLI], env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsDe() {
 		fmt.Printf(`Multigravity (mgy) %s - Einheitliches Mobile-Gateway für Antigravity
@@ -3893,6 +4124,7 @@ Gateway-Startflags (für mgy oder mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Sprache für Oberfläche und Terminal (Standard: Systemsprache, Env: MGY_LANG)
   -log-file <Dateipfad>       Laufzeit-Logs mit automatischer 10-MB-Rotation speichern (Env: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI automatisch starten & überwachen (agy --csrf_token=<zufällige-UUID> remote-control serve, Env: MGY_AUTO_START_CLI=1)
+  -dual                       Gleichzeitig mit Antigravity Desktop und CLI (agy) auf einem Rechner verbinden ([CLI], Env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsFr() {
 		fmt.Printf(`Multigravity (mgy) %s - Passerelle mobile unifiée pour Antigravity
@@ -3933,6 +4165,7 @@ Options de démarrage de la passerelle (pour mgy ou mgy run) :
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Langue de l'interface et du terminal (par défaut : langue du système, env : MGY_LANG)
   -log-file <chemin>          Ajouter les journaux d'exécution avec rotation auto à 10 Mo (env : MULTIGRAVITY_LOG_FILE)
   -cli                        Lancer et superviser Antigravity CLI automatiquement (agy --csrf_token=<uuid-aléatoire> remote-control serve, env : MGY_AUTO_START_CLI=1)
+  -dual                       Connecter simultanément Antigravity Desktop et CLI (agy) sur la même machine ([CLI], env : MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsId() {
 		fmt.Printf(`Multigravity (mgy) %s - Gateway Seluler Terpadu untuk Antigravity
@@ -3973,6 +4206,7 @@ Opsi Mulai Gateway (untuk mgy atau mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Bahasa antarmuka dan terminal (bawaan: deteksi bahasa sistem, env: MGY_LANG)
   -log-file <jalur-file>      Tambahkan log runtime dengan rotasi otomatis 10MB (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Luncurkan & awasi Antigravity CLI otomatis (agy --csrf_token=<uuid-acak> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       Hubungkan Antigravity Desktop dan CLI (agy) secara bersamaan di satu mesin ([CLI], env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else if i18n.IsTh() {
 		fmt.Printf(`Multigravity (mgy) %s - เกตเวย์มือถือแบบรวมสำหรับ Antigravity
@@ -4013,6 +4247,7 @@ Opsi Mulai Gateway (untuk mgy atau mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> ภาษาอินเทอร์เฟซและเทอร์มินัล (ค่าเริ่มต้น: ตามภาษาของระบบ, env: MGY_LANG)
   -log-file <เส้นทางไฟล์>      เขียนบันทึกการทำงานต่อท้ายไฟล์พร้อมหมุนเวียนทุก 10MB (env: MULTIGRAVITY_LOG_FILE)
   -cli                        เปิดและดูแล Antigravity CLI อัตโนมัติ (agy --csrf_token=<random-uuid> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       เชื่อมต่อทั้ง Antigravity Desktop และ CLI (agy) พร้อมกันในเครื่องเดียว ([CLI], env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	} else {
 		fmt.Printf(`Multigravity (mgy) %s - Unified Mobile Gateway for Antigravity
@@ -4053,6 +4288,7 @@ Gateway Startup Flags (for mgy or mgy run):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Interface and terminal language (default: auto-detect system locale, env: MGY_LANG)
   -log-file <file-path>       Append runtime logs with automatic 10MB rotation (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Auto-launch & supervise Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve, env: MGY_AUTO_START_CLI=1)
+  -dual                       Connect to both Antigravity Desktop and CLI (agy) simultaneously on one machine (CLI prefixed [CLI], env: MGY_DUAL_UPSTREAM=1)
 `, Version)
 	}
 }
@@ -4106,6 +4342,8 @@ type routerOptions struct {
 	LocalWSAddr     func() string
 	HubMgr          *hub.Hub
 	NodeAgent       *hub.NodeAgent
+	CLIProxy        *proxy.Proxy
+	CLIInsp         inspector.UpstreamDiscoverer
 	RelayDisableWeb bool
 	StrictReplay    bool
 	QuotaAlerter    *cockpit.QuotaAlerterHandle
@@ -4113,6 +4351,70 @@ type routerOptions struct {
 	ShutdownCtx     context.Context
 	OnE2EEHandler   func(*e2ee.Handler)
 	OnAdminShutdown func()
+}
+
+func activeQuotaProxy(primary, fallback *proxy.Proxy) *proxy.Proxy {
+	if primary != nil {
+		if port, _ := primary.ActiveUpstream(); port > 0 {
+			return primary
+		}
+	}
+	if fallback != nil {
+		if port, _ := fallback.ActiveUpstream(); port > 0 {
+			return fallback
+		}
+	}
+	return primary
+}
+
+func registerProxyRoutes(mux *http.ServeMux, p *proxy.Proxy) {
+	// File / Artifact reading endpoints
+	// Text previews (logs, source, JSON) compress well; images/PDF/video are skipped by GzipHandler.
+	mux.Handle("GET /api/v1/files/content", web.GzipHandler(http.HandlerFunc(p.HandleFileContent)))
+	mux.Handle("GET /api/v1/files/raw", web.GzipHandler(http.HandlerFunc(p.HandleFileRaw)))
+	mux.Handle("GET /api/v1/files/wechat-chat", web.GzipHandler(http.HandlerFunc(p.HandleWeChatChatArchive)))
+	mux.Handle("GET /api/v1/files/zip-entry", web.GzipHandler(http.HandlerFunc(p.HandleZipEntry)))
+	// Chat file attachments (documents, archives, source files) uploaded from mobile clients
+	mux.HandleFunc("POST /api/v1/attachments", p.HandleAttachmentUpload)
+	mux.HandleFunc("GET /api/v1/attachments/", p.HandleAttachmentRead)
+	mux.HandleFunc("HEAD /api/v1/attachments/", p.HandleAttachmentRead)
+
+	// Proxy routes: APIs, WebSocket, Artifacts, Gateway status
+	mux.Handle("/api/", web.GzipHandler(p))
+	mux.Handle("GET /gateway/cascade/steps", web.GzipHandler(http.HandlerFunc(p.HandleCascadeSteps)))
+	mux.Handle("/gateway/desktop-bundle.js", web.GzipHandler(http.HandlerFunc(p.HandleDesktopBundle)))
+	mux.Handle("/gateway/", web.GzipHandler(p))
+	mux.Handle("/static/artifacts/", web.GzipHandler(p))
+	mux.Handle("/connect-websocket", p)       // WebSocket: must NOT wrap with GzipHandler
+	mux.Handle("/voice/ws", p)                // Voice WebSocket: binary Protobuf PCM stream, must NOT wrap with GzipHandler
+	mux.Handle("/voice/", web.GzipHandler(p)) // Voice REST routes (/voice/chats, /voice/health, etc.)
+	mux.Handle("/exa.language_server_pb.", web.GzipHandler(p))
+	mux.Handle("/exa.language_server_pb.LanguageServerService/", web.GzipHandler(p))
+}
+
+func buildVirtualNodeHandler(p *proxy.Proxy, insp inspector.UpstreamDiscoverer) http.Handler {
+	mux := http.NewServeMux()
+	registerProxyRoutes(mux, p)
+	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"status":   "ok",
+			"version":  Version,
+			"os":       runtime.GOOS,
+			"platform": runtime.GOOS,
+		})
+	})
+	mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+		var cur *inspector.InstanceInfo
+		if insp != nil {
+			cur = insp.Current()
+		}
+		if cur != nil && cur.IsHealthy && cur.Port > 0 {
+			writeJSON(w, http.StatusOK, map[string]any{"status": "ready"})
+			return
+		}
+		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"status": "not_ready"})
+	})
+	return mux
 }
 
 const liveQuotaCacheTTL = 2500 * time.Millisecond
@@ -4838,7 +5140,8 @@ func buildRouterWithOptions(
 
 	// Cockpit endpoints (using the same live quota snapshot helpers as the quota guardian)
 	rootMux.Handle("GET /api/v1/cockpit/quotas", web.GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		quotas, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(p, true)
+		qp := activeQuotaProxy(p, opts.CLIProxy)
+		quotas, liveEmail, hasLive, err := fetchQuotaPanelSnapshot(qp, true)
 		if err != nil {
 			slog.Warn("[Cockpit] GetQuotas failed", "err", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load quotas"})
@@ -4866,9 +5169,10 @@ func buildRouterWithOptions(
 		setJSONDeadline(w)
 		mode := cockpit.ParseRefreshMode(r.URL.Query().Get("mode"))
 		cockpit.InvalidateQuotaCache()
-		live, liveEmail, upstreamProbed := fetchLiveQuota(p, true)
+		qp := activeQuotaProxy(p, opts.CLIProxy)
+		live, liveEmail, upstreamProbed := fetchLiveQuota(qp, true)
 		if liveEmail == "" && !upstreamProbed {
-			liveEmail, _, _ = p.GetActiveUserStatus()
+			liveEmail, _, _ = qp.GetActiveUserStatus()
 		}
 
 		var outcome cockpit.RefreshOutcome
@@ -4969,21 +5273,8 @@ func buildRouterWithOptions(
 		writeJSON(w, http.StatusOK, resp)
 	})
 
-	// File / Artifact reading endpoint
-	// Text previews (logs, source, JSON) compress well; images/PDF/video are skipped by GzipHandler.
-	rootMux.Handle("GET /api/v1/files/content", web.GzipHandler(http.HandlerFunc(p.HandleFileContent)))
-	rootMux.Handle("GET /api/v1/files/raw", web.GzipHandler(http.HandlerFunc(p.HandleFileRaw)))
-	rootMux.Handle("GET /api/v1/files/wechat-chat", web.GzipHandler(http.HandlerFunc(p.HandleWeChatChatArchive)))
-	rootMux.Handle("GET /api/v1/files/zip-entry", web.GzipHandler(http.HandlerFunc(p.HandleZipEntry)))
-	// Chat file attachments (documents, archives, source files) uploaded from mobile clients
-	rootMux.HandleFunc("POST /api/v1/attachments", p.HandleAttachmentUpload)
-	rootMux.HandleFunc("GET /api/v1/attachments/", p.HandleAttachmentRead)
-	rootMux.HandleFunc("HEAD /api/v1/attachments/", p.HandleAttachmentRead)
-
-	// Proxy routes: APIs, WebSocket, Artifacts, Gateway status
-	rootMux.Handle("/api/", web.GzipHandler(p))
-	rootMux.Handle("GET /gateway/cascade/steps", web.GzipHandler(http.HandlerFunc(p.HandleCascadeSteps)))
-	rootMux.Handle("/gateway/desktop-bundle.js", web.GzipHandler(http.HandlerFunc(p.HandleDesktopBundle)))
+	// Shared proxy, file, attachment, WebSocket, and ConnectRPC routes
+	registerProxyRoutes(rootMux, p)
 	// Standalone fallback for /gateway/hub/status (Hub mode intercepts this in hubMgr.WrapHandler before rootMux).
 	rootMux.HandleFunc("GET /gateway/hub/status", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, map[string]any{
@@ -4992,13 +5283,6 @@ func buildRouterWithOptions(
 			"nodes":   []any{},
 		})
 	})
-	rootMux.Handle("/gateway/", web.GzipHandler(p))
-	rootMux.Handle("/static/artifacts/", web.GzipHandler(p))
-	rootMux.Handle("/connect-websocket", p)       // WebSocket: must NOT wrap with GzipHandler
-	rootMux.Handle("/voice/ws", p)                // Voice WebSocket: binary Protobuf PCM stream, must NOT wrap with GzipHandler
-	rootMux.Handle("/voice/", web.GzipHandler(p)) // Voice REST routes (/voice/chats, /voice/health, etc.)
-	rootMux.Handle("/exa.language_server_pb.", web.GzipHandler(p))
-	rootMux.Handle("/exa.language_server_pb.LanguageServerService/", web.GzipHandler(p))
 
 	// Version, health and readiness probes
 	rootMux.HandleFunc("GET /api/v1/version", func(w http.ResponseWriter, r *http.Request) {
@@ -5130,9 +5414,18 @@ func buildRouterWithOptions(
 		}
 
 		// Determine view mode (desktop vs pwa).
-		// When connected to agy CLI without an explicit ?view= or cookie override, default PC
-		// browsers to PWA so CLI-originated history conversations remain immediately visible.
-		viewMode := determineViewModeForUpstream(r, p.IsCLIUpstream())
+		// When connected to agy CLI without an explicit ?view= or cookie override (or in -dual mode
+		// when Desktop is stopped and only CLI is online), default PC browsers to PWA so CLI-originated
+		// history conversations remain immediately visible.
+		cliOnlyView := p.IsCLIUpstream()
+		if !cliOnlyView && opts.CLIInsp != nil {
+			desktopCur := insp.Current()
+			cliCur := opts.CLIInsp.Current()
+			if (desktopCur == nil || !desktopCur.IsHealthy) && cliCur != nil && cliCur.IsHealthy {
+				cliOnlyView = true
+			}
+		}
+		viewMode := determineViewModeForUpstream(r, cliOnlyView)
 		qv := r.URL.Query().Get("view")
 		if qv == "" {
 			qv = r.URL.Query().Get("mode")
@@ -5176,8 +5469,9 @@ func buildRouterWithOptions(
 	var innerHandler http.Handler = rootMux
 	if hubMgr != nil {
 		innerHandler = hubMgr.WrapHandler(rootMux)
-	} else if opts.NodeAgent != nil {
-		innerHandler = opts.NodeAgent.WrapHandler(rootMux)
+	}
+	if opts.NodeAgent != nil {
+		innerHandler = opts.NodeAgent.WrapHandler(innerHandler)
 	}
 	endpointHeadersMiddleware := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/v1/auth/pair" && r.URL.Path != "/api/v1/e2ee/pair" && authHandler.RequestAuthorized(r) {

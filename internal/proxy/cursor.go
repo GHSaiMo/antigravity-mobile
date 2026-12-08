@@ -444,7 +444,7 @@ func (p *Proxy) startDesktopFocusWatcherWithInterval(ctx context.Context, interv
 		if activeID, _ := p.ActiveStream(); activeID != "" {
 			return
 		}
-		annDir := resolveAntigravitySubPath("annotations")
+		annDir := p.resolveAntigravitySubPath("annotations")
 		if annDir == "" {
 			return
 		}

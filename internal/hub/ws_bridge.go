@@ -104,7 +104,8 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 	}
 
 	dialer := websocket.Dialer{
-		Proxy:             nil, // Direct LAN dial
+		Proxy:             nil, // Direct LAN or in-memory virtual pipe dial
+		NetDialContext:    h.dialNodeContext,
 		HandshakeTimeout:  5 * time.Second,
 		ReadBufferSize:    32 << 10,
 		WriteBufferSize:   32 << 10,

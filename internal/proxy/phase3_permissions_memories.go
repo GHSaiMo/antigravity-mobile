@@ -776,7 +776,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	}
 
 	// Mirror into Desktop's .pbtxt annotation file & clear stale cached toolConfigs.
-	writeAnnotationPermissionPreset(cid, upPreset)
+	writeAnnotationPermissionPresetInDir(p.resolveAntigravityHomeDir(), cid, upPreset)
 	ObserveUpstreamCascadePermissionPreset(cid, upPreset)
 	stripCachedCascadePermissionConfig(cid)
 	ClearTrajectoryCache(cid)
@@ -1384,7 +1384,7 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 			}
 			targetPath = filepath.Join(workspacePath, ".agents", "rules", slug+".md")
 		case "memory":
-			targetPath = filepath.Join(resolveAntigravityHomeDirForHome(home), "memories", slug+".md")
+			targetPath = filepath.Join(p.resolveAntigravityHomeDirForHome(home), "memories", slug+".md")
 		default:
 			targetPath = filepath.Join(home, ".agents", "rules", slug+".md")
 		}

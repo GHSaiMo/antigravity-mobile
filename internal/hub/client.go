@@ -19,12 +19,19 @@ import (
 
 // nodeTransport builds a tuned HTTP transport for fast LAN node communication.
 func newNodeTransport() *http.Transport {
-	return &http.Transport{
-		Proxy: nil, // LAN node-to-node traffic must NEVER traverse system HTTP proxies
-		DialContext: (&net.Dialer{
+	return newNodeTransportWithDialer(nil)
+}
+
+func newNodeTransportWithDialer(dialCtx func(context.Context, string, string) (net.Conn, error)) *http.Transport {
+	if dialCtx == nil {
+		dialCtx = (&net.Dialer{
 			Timeout:   800 * time.Millisecond,
 			KeepAlive: 30 * time.Second,
-		}).DialContext,
+		}).DialContext
+	}
+	return &http.Transport{
+		Proxy:                 nil, // LAN & virtual node traffic must NEVER traverse system HTTP proxies
+		DialContext:           dialCtx,
 		MaxIdleConns:          128,
 		MaxIdleConnsPerHost:   16,
 		IdleConnTimeout:       90 * time.Second,
@@ -467,6 +474,7 @@ func (h *Hub) probeNode(ctx context.Context, node NodeConfig) NodeStatus {
 		OS:      node.OS,
 		Version: node.Version,
 		Static:  node.Static,
+		Virtual: node.Virtual,
 		Enabled: node.Enabled,
 	}
 	if !node.Enabled {

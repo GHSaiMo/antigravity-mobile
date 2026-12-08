@@ -430,7 +430,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	sugResponses, sugSource := p.ResolveOrScheduleNextPrompt(cascadeID, &details, rawResp, false)
-	desktopModel, desktopModelName := readDesktopSelectedModelCached(time.Second)
+	desktopModel, desktopModelName := readDesktopSelectedModelCachedForPath(p.resolveAntigravitySubPath("antigravity_state.pbtxt"), time.Second)
 	respBytes, err := json.Marshal(CascadeMessagesResponse{
 		CascadeID:               cascadeID,
 		Title:                   details.Title,

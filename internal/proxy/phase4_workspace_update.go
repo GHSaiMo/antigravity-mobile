@@ -1180,7 +1180,7 @@ func (p *Proxy) HandleStarCascade(w http.ResponseWriter, r *http.Request) {
 	if req.Starred != nil {
 		starred = *req.Starred
 	}
-	writeAnnotationStarred(cid, starred)
+	writeAnnotationStarredInDir(p.resolveAntigravityHomeDir(), cid, starred)
 
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)

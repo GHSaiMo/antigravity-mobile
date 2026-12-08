@@ -13,6 +13,9 @@ const (
 	// LocalNodeID identifies the Hub's own local Antigravity instance when not running headless.
 	LocalNodeID = "local"
 
+	// LocalCLINodeID identifies the same-machine Antigravity CLI virtual node in dual-upstream mode.
+	LocalCLINodeID = "local-cli"
+
 	// HeaderHubForwarded marks internal Hub-to-Node requests to prevent infinite forwarding loops.
 	HeaderHubForwarded = "X-Mgy-Hub-Forwarded"
 
@@ -54,6 +57,7 @@ type NodeConfig struct {
 	OS      string    `json:"os,omitempty"`
 	Version string    `json:"version,omitempty"`
 	Static  bool      `json:"static,omitempty"`
+	Virtual bool      `json:"virtual,omitempty"`
 	Enabled bool      `json:"enabled"`
 	AddedAt time.Time `json:"added_at"`
 }
@@ -67,6 +71,7 @@ type NodeStatus struct {
 	Version      string                `json:"version,omitempty"`
 	Local        bool                  `json:"local,omitempty"`
 	Static       bool                  `json:"static,omitempty"`
+	Virtual      bool                  `json:"virtual,omitempty"`
 	Enabled      bool                  `json:"enabled"`
 	Online       bool                  `json:"online"`
 	LSHealthy    bool                  `json:"ls_healthy"`
@@ -239,15 +244,27 @@ type HubVerifyResponse struct {
 	Proof    string `json:"proof"`
 }
 
+// VirtualNodeSpec configures an in-process virtual node mounted inside Hub over an in-memory net.Pipe listener.
+type VirtualNodeSpec struct {
+	ID        string
+	Name      string
+	Version   string
+	Handler   http.Handler
+	Proxy     *proxy.Proxy
+	Inspector inspector.UpstreamDiscoverer
+}
+
 // Options configures a new Hub instance.
 type Options struct {
 	HubID            string
 	HubName          string
 	Headless         bool
+	LocalDualMode    bool // Standalone single-machine dual-upstream aggregation (ephemeral store, no LAN hub discovery)
 	LocalPort        int
 	DataDir          string
 	Secret           string
 	StaticNodes      []string // format: "http://ip:port", "name=http://ip:port", or "name=http://ip:port|token"
+	VirtualNodes     []VirtualNodeSpec
 	DiscoveryPort    int
 	DisableDiscovery bool
 	AdvertiseURL     string // Hub LAN URL advertised via UDP (e.g. "http://192.168.50.10:58900")

@@ -12,6 +12,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"runtime"
 	"strconv"
@@ -189,6 +190,8 @@ type Proxy struct {
 	activeProxy        *httputil.ReverseProxy
 	activePort         int
 	activeToken        string
+	dataDirScope       inspector.TargetScope
+	activeDataDir      string
 	lastConnectedPID   int
 	lastConnectedPort  int
 	lastConnectedToken string
@@ -882,6 +885,9 @@ func NewProxy(insp inspector.UpstreamDiscoverer) *Proxy {
 		queueStopCh:          make(chan struct{}),
 	}
 	p.events.rev = uint64(time.Now().UnixNano()&0xfffffff) + 1
+	if scoped, ok := insp.(interface{ TargetScope() inspector.TargetScope }); ok {
+		p.dataDirScope = scoped.TargetScope()
+	}
 	p.resumePersistedManagedQueues()
 
 	insp.OnUpdate(func(info inspector.InstanceInfo) {
@@ -1197,7 +1203,14 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	if info.AppDataDir != "" {
-		setActiveAntigravityDataDir(info.AppDataDir)
+		cleanedDir := filepath.Clean(strings.TrimSpace(info.AppDataDir))
+		p.mu.Lock()
+		p.activeDataDir = cleanedDir
+		scope := p.dataDirScope
+		p.mu.Unlock()
+		if scope == inspector.ScopeAny {
+			setActiveAntigravityDataDir(cleanedDir)
+		}
 	}
 	p.invalidateDesktopRemoteUpdateCache()
 
