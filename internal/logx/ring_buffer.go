@@ -1,6 +1,7 @@
 package logx
 
 import (
+	"bytes"
 	"regexp"
 	"strings"
 	"sync"
@@ -42,7 +43,8 @@ func DefaultRingBuffer() *RingBuffer {
 	return defaultRing
 }
 
-// Write implements io.Writer, splitting incoming bytes into newline-delimited entries.
+// Write implements io.Writer, splitting incoming bytes into newline-delimited entries
+// without converting the entire input slice to a temporary string.
 func (rb *RingBuffer) Write(p []byte) (int, error) {
 	if len(p) == 0 {
 		return 0, nil
@@ -50,7 +52,50 @@ func (rb *RingBuffer) Write(p []byte) (int, error) {
 	rb.mu.Lock()
 	defer rb.mu.Unlock()
 
-	s := string(p)
+	remBytes := p
+	for len(remBytes) > 0 {
+		idx := bytes.IndexByte(remBytes, '\n')
+		if idx < 0 {
+			if rb.partial.Len() < MaxRingLineBytes {
+				rem := MaxRingLineBytes - rb.partial.Len()
+				if len(remBytes) > rem {
+					rb.partial.Write(remBytes[:rem])
+				} else {
+					rb.partial.Write(remBytes)
+				}
+			}
+			break
+		}
+		chunk := remBytes[:idx]
+		remBytes = remBytes[idx+1:]
+		if rb.partial.Len() > 0 {
+			rem := MaxRingLineBytes - rb.partial.Len()
+			if rem > 0 {
+				if len(chunk) > rem {
+					rb.partial.Write(chunk[:rem])
+				} else {
+					rb.partial.Write(chunk)
+				}
+			}
+			rb.appendLocked(rb.partial.String())
+			rb.partial.Reset()
+		} else {
+			rb.appendLocked(string(chunk))
+		}
+	}
+	return len(p), nil
+}
+
+// WriteString implements io.StringWriter, writing strings directly into the ring buffer
+// without an intermediate []byte allocation.
+func (rb *RingBuffer) WriteString(s string) (int, error) {
+	if len(s) == 0 {
+		return 0, nil
+	}
+	rb.mu.Lock()
+	defer rb.mu.Unlock()
+
+	origLen := len(s)
 	for len(s) > 0 {
 		idx := strings.IndexByte(s, '\n')
 		if idx < 0 {
@@ -81,7 +126,7 @@ func (rb *RingBuffer) Write(p []byte) (int, error) {
 			rb.appendLocked(chunk)
 		}
 	}
-	return len(p), nil
+	return origLen, nil
 }
 
 func (rb *RingBuffer) appendLocked(raw string) {

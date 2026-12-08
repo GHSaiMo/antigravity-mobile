@@ -68,6 +68,7 @@ func NewWebhookDispatcher(store *WebhookChannelStore, opts WebhookDispatcherOpti
 	transport := &http.Transport{
 		Proxy:               d.safeProxyFunc(),
 		DialContext:         d.safeDialContext(dialer),
+		ForceAttemptHTTP2:   true,
 		MaxIdleConns:        16,
 		MaxIdleConnsPerHost: 4,
 		IdleConnTimeout:     60 * time.Second,
@@ -294,18 +295,37 @@ func isPrivateOrTailscaleIP(ip net.IP) bool {
 	return false
 }
 
-func isSelfHostIP(ip net.IP) bool {
-	ip = normalizeIP(ip)
-	if ip == nil {
-		return false
+const selfHostIPCacheTTL = 30 * time.Second
+
+var (
+	interfaceAddrsFn = net.InterfaceAddrs
+
+	selfHostIPCacheMu sync.RWMutex
+	selfHostIPsCached []net.IP
+	selfHostIPsExpiry time.Time
+)
+
+func invalidateSelfHostIPCache() {
+	selfHostIPCacheMu.Lock()
+	selfHostIPsCached = nil
+	selfHostIPsExpiry = time.Time{}
+	selfHostIPCacheMu.Unlock()
+}
+
+func cachedSelfHostIPs(now time.Time) []net.IP {
+	selfHostIPCacheMu.RLock()
+	if !selfHostIPsExpiry.IsZero() && now.Before(selfHostIPsExpiry) {
+		ips := selfHostIPsCached
+		selfHostIPCacheMu.RUnlock()
+		return ips
 	}
-	if ip.IsLoopback() {
-		return true
-	}
-	addrs, err := net.InterfaceAddrs()
+	selfHostIPCacheMu.RUnlock()
+
+	addrs, err := interfaceAddrsFn()
 	if err != nil {
-		return false
+		return nil
 	}
+	parsed := make([]net.IP, 0, len(addrs))
 	for _, a := range addrs {
 		var ifaceIP net.IP
 		switch v := a.(type) {
@@ -314,7 +334,28 @@ func isSelfHostIP(ip net.IP) bool {
 		case *net.IPAddr:
 			ifaceIP = v.IP
 		}
-		if ifaceIP = normalizeIP(ifaceIP); ifaceIP != nil && ifaceIP.Equal(ip) {
+		if ifaceIP = normalizeIP(ifaceIP); ifaceIP != nil {
+			parsed = append(parsed, ifaceIP)
+		}
+	}
+
+	selfHostIPCacheMu.Lock()
+	selfHostIPsCached = parsed
+	selfHostIPsExpiry = now.Add(selfHostIPCacheTTL)
+	selfHostIPCacheMu.Unlock()
+	return parsed
+}
+
+func isSelfHostIP(ip net.IP) bool {
+	ip = normalizeIP(ip)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	for _, ifaceIP := range cachedSelfHostIPs(time.Now()) {
+		if ifaceIP.Equal(ip) {
 			return true
 		}
 	}

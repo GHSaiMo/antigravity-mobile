@@ -427,6 +427,15 @@ func TestQueryAccountSummaries_PythonFallback(t *testing.T) {
 		{Position: intPtr(0), ID: "antigravity_aaa", Email: "first@example.com", Name: "First"},
 	}, `{"current_id":"antigravity_bbb"}`)
 
+	origPure := accountIndexPureReader
+	origPureState := accountIndexPureStateReader
+	accountIndexPureReader = func(string) ([]indexedAccount, error) { return nil, fmt.Errorf("force fallback") }
+	accountIndexPureStateReader = func(string) (string, error) { return "", fmt.Errorf("force fallback") }
+	t.Cleanup(func() {
+		accountIndexPureReader = origPure
+		accountIndexPureStateReader = origPureState
+	})
+
 	origLookPath := accountIndexLookPath
 	accountIndexLookPath = func(file string) (string, error) {
 		if file == "sqlite3" {
@@ -476,6 +485,10 @@ func TestQueryAccountSummaries_SQLiteFailureFallsBackToPython(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	origPure := accountIndexPureReader
+	accountIndexPureReader = func(string) ([]indexedAccount, error) { return nil, fmt.Errorf("force fallback") }
+	t.Cleanup(func() { accountIndexPureReader = origPure })
+
 	origLookPath := accountIndexLookPath
 	accountIndexLookPath = func(file string) (string, error) {
 		if file == "sqlite3" {
@@ -494,8 +507,9 @@ func TestQueryAccountSummaries_SQLiteFailureFallsBackToPython(t *testing.T) {
 	}
 }
 
-// TestQueryAccountSummaries_ErrorWhenNoRunnerAvailable verifies we do not
-// silently return an empty index when neither sqlite3 nor python is available.
+// TestQueryAccountSummaries_ErrorWhenNoRunnerAvailable verifies pure-Go succeeds with zero
+// CLI runners, and if pure-Go also fails when neither sqlite3 nor python is available we
+// return an error instead of silently returning an empty index.
 func TestQueryAccountSummaries_ErrorWhenNoRunnerAvailable(t *testing.T) {
 	dir := setupAccountIndexTestDir(t)
 	writeModernIndexFixture(t, dir, []accountFixtureRow{
@@ -508,8 +522,20 @@ func TestQueryAccountSummaries_ErrorWhenNoRunnerAvailable(t *testing.T) {
 	}
 	t.Cleanup(func() { accountIndexLookPath = origLookPath })
 
+	// 1. Pure-Go SQLite reader succeeds with 0 external CLI tools installed.
+	idx, err := LoadAccountIndex(dir)
+	if err != nil || len(idx.Accounts) != 1 || idx.Accounts[0].ID != "antigravity_aaa" {
+		t.Fatalf("expected pure-Go reader to succeed without sqlite3/python3: idx=%+v err=%v", idx, err)
+	}
+
+	// 2. When pure-Go reader fails AND neither sqlite3 nor python3 is available, return an error.
+	InvalidateQuotaCache()
+	origPure := accountIndexPureReader
+	accountIndexPureReader = func(string) ([]indexedAccount, error) { return nil, fmt.Errorf("simulated unsupported format") }
+	t.Cleanup(func() { accountIndexPureReader = origPure })
+
 	if _, err := LoadAccountIndex(dir); err == nil {
-		t.Fatal("expected error when neither sqlite3 nor python3 is available")
+		t.Fatal("expected error when pure-Go reader fails and neither sqlite3 nor python3 is available")
 	}
 }
 
@@ -586,29 +612,39 @@ func TestLoadAccountIndex_StatCacheAvoidsRedundantSQLiteSpawns(t *testing.T) {
 	})
 	writeCurrentAccountFixture(t, dir, "first@example.com")
 
-	lookups := 0
+	cliLookups := 0
 	origLookPath := accountIndexLookPath
 	accountIndexLookPath = func(file string) (string, error) {
-		lookups++
+		cliLookups++
 		return origLookPath(file)
 	}
 	t.Cleanup(func() { accountIndexLookPath = origLookPath })
 
+	pureReads := 0
+	origPure := accountIndexPureReader
+	accountIndexPureReader = func(dbPath string) ([]indexedAccount, error) {
+		pureReads++
+		return origPure(dbPath)
+	}
+	t.Cleanup(func() { accountIndexPureReader = origPure })
+
 	if _, err := LoadAccountIndex(dir); err != nil {
 		t.Fatalf("first LoadAccountIndex: %v", err)
 	}
-	firstCount := lookups
-	if firstCount == 0 {
-		t.Fatal("expected initial LoadAccountIndex to invoke runner lookup")
+	if cliLookups != 0 {
+		t.Fatalf("expected 0 CLI runner lookups when pure-Go SQLite reader succeeds, got %d", cliLookups)
+	}
+	if pureReads != 1 {
+		t.Fatalf("expected 1 initial pure-Go SQLite read, got %d", pureReads)
 	}
 
-	// Repeated idle reads when .sqlite and -wal stat are unchanged must hit memory cache with 0 spawns
+	// Repeated idle reads when .sqlite and -wal stat are unchanged must hit memory cache with 0 extra reads
 	for i := 0; i < 5; i++ {
 		if _, err := LoadAccountIndex(dir); err != nil {
 			t.Fatalf("cached LoadAccountIndex #%d: %v", i, err)
 		}
 	}
-	if lookups != firstCount {
-		t.Fatalf("expected 0 extra sqlite3 lookups when stat unchanged, got %d -> %d", firstCount, lookups)
+	if pureReads != 1 || cliLookups != 0 {
+		t.Fatalf("expected 0 extra SQLite reads when stat unchanged, got pureReads=%d cliLookups=%d", pureReads, cliLookups)
 	}
 }

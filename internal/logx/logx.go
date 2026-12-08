@@ -26,15 +26,19 @@ func Init(w io.Writer) *slog.Logger {
 	if w == nil {
 		w = os.Stderr
 	}
-	if w != defaultRing {
-		w = io.MultiWriter(w, defaultRing)
-	}
 	level := levelFromEnv()
 	var h slog.Handler
 	if strings.EqualFold(os.Getenv("MULTIGRAVITY_LOG_FORMAT"), "json") {
+		if w != defaultRing {
+			w = io.MultiWriter(w, defaultRing)
+		}
 		h = slog.NewJSONHandler(w, &slog.HandlerOptions{Level: level})
 	} else {
-		h = newCompactHandler(w, level)
+		var ring *RingBuffer
+		if w != defaultRing {
+			ring = defaultRing
+		}
+		h = newCompactHandlerWithRing(w, ring, level)
 	}
 	logger := slog.New(h)
 	slog.SetDefault(logger)
@@ -94,17 +98,31 @@ func InferLevel(msg string) slog.Level {
 	return slog.LevelInfo
 }
 
+const maxPooledLogBufCap = 16 << 10
+
+var logBufPool = sync.Pool{
+	New: func() any {
+		b := make([]byte, 0, 256)
+		return &b
+	},
+}
+
 // compactHandler renders "15:04:05 [LEVEL] msg k=v ..." (level omitted for INFO).
 type compactHandler struct {
 	mu     *sync.Mutex
 	w      io.Writer
+	ring   *RingBuffer
 	level  slog.Leveler
 	attrs  []slog.Attr
 	groups []string
 }
 
 func newCompactHandler(w io.Writer, level slog.Leveler) *compactHandler {
-	return &compactHandler{mu: &sync.Mutex{}, w: w, level: level}
+	return newCompactHandlerWithRing(w, nil, level)
+}
+
+func newCompactHandlerWithRing(w io.Writer, ring *RingBuffer, level slog.Leveler) *compactHandler {
+	return &compactHandler{mu: &sync.Mutex{}, w: w, ring: ring, level: level}
 }
 
 func (h *compactHandler) Enabled(_ context.Context, l slog.Level) bool {
@@ -112,41 +130,63 @@ func (h *compactHandler) Enabled(_ context.Context, l slog.Level) bool {
 }
 
 func (h *compactHandler) Handle(_ context.Context, r slog.Record) error {
-	var sb strings.Builder
-	sb.Grow(128)
-	sb.WriteString(r.Time.Format("15:04:05"))
-	sb.WriteByte(' ')
+	bp := logBufPool.Get().(*[]byte)
+	buf := (*bp)[:0]
+	defer func() {
+		if cap(buf) <= maxPooledLogBufCap {
+			*bp = buf[:0]
+			logBufPool.Put(bp)
+		}
+	}()
+
+	buf = r.Time.AppendFormat(buf, "15:04:05")
+	buf = append(buf, ' ')
 	if r.Level != slog.LevelInfo {
-		sb.WriteByte('[')
-		sb.WriteString(r.Level.String())
-		sb.WriteString("] ")
+		buf = append(buf, '[')
+		buf = append(buf, r.Level.String()...)
+		buf = append(buf, "] "...)
 	}
-	sb.WriteString(sanitizeLogMessage(r.Message))
-	prefix := sanitizeLogMessage(strings.Join(h.groups, "."))
+	buf = appendSanitizedLogMessage(buf, r.Message)
+	prefix := ""
+	if len(h.groups) > 0 {
+		prefix = sanitizeLogMessage(strings.Join(h.groups, "."))
+	}
 	write := func(a slog.Attr) {
 		a.Value = a.Value.Resolve()
 		if a.Equal(slog.Attr{}) {
 			return
 		}
-		sb.WriteByte(' ')
+		buf = append(buf, ' ')
 		if prefix != "" {
-			sb.WriteString(prefix)
-			sb.WriteByte('.')
+			buf = append(buf, prefix...)
+			buf = append(buf, '.')
 		}
-		sb.WriteString(sanitizeLogKey(a.Key))
-		sb.WriteByte('=')
-		sb.WriteString(quoteIfNeeded(a.Value.String()))
+		buf = append(buf, sanitizeLogKey(a.Key)...)
+		buf = append(buf, '=')
+		buf = appendQuotedIfNeeded(buf, a.Value.String())
 	}
 	for _, a := range h.attrs {
 		write(a)
 	}
 	r.Attrs(func(a slog.Attr) bool { write(a); return true })
-	sb.WriteByte('\n')
+	buf = append(buf, '\n')
 
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	_, err := io.WriteString(h.w, sb.String())
-	return err
+	// Feed in-memory diagnostic ring buffer directly outside h.mu (RingBuffer has its own lock).
+	if h.ring != nil {
+		_, _ = h.ring.Write(buf)
+	}
+
+	// RotatingFileWriter & RingBuffer are internally thread-safe and non-blocking; skip h.mu.
+	switch h.w.(type) {
+	case *RotatingFileWriter, *RingBuffer:
+		_, err := h.w.Write(buf)
+		return err
+	default:
+		h.mu.Lock()
+		_, err := h.w.Write(buf)
+		h.mu.Unlock()
+		return err
+	}
 }
 
 func (h *compactHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
@@ -219,6 +259,50 @@ func sanitizeLogKey(k string) string {
 		}, k)
 	}
 	return k
+}
+
+func appendSanitizedLogMessage(dst []byte, s string) []byte {
+	if !hasControlRunes(s) {
+		return append(dst, s...)
+	}
+	return appendEscapedControlRunes(dst, s, false)
+}
+
+func appendQuotedIfNeeded(dst []byte, s string) []byte {
+	ctrl := hasControlRunes(s)
+	if s == "" || ctrl || strings.ContainsAny(s, " \t\"=") {
+		dst = append(dst, '"')
+		dst = appendEscapedControlRunes(dst, s, true)
+		return append(dst, '"')
+	}
+	return append(dst, s...)
+}
+
+func appendEscapedControlRunes(dst []byte, s string, escapeQuotesAndSlashes bool) []byte {
+	const hexDigits = "0123456789abcdef"
+	for _, r := range s {
+		switch {
+		case escapeQuotesAndSlashes && r == '\\':
+			dst = append(dst, `\\`...)
+		case escapeQuotesAndSlashes && r == '"':
+			dst = append(dst, `\"`...)
+		case r == '\n':
+			dst = append(dst, `\n`...)
+		case r == '\r':
+			dst = append(dst, `\r`...)
+		case r == '\t':
+			dst = append(dst, `\t`...)
+		case r == 0x1b:
+			dst = append(dst, `\x1b`...)
+		case r < 0x20 || r == 0x7f:
+			dst = append(dst, '\\', 'x', hexDigits[(r>>4)&0xf], hexDigits[r&0xf])
+		case r >= 0x80 && r <= 0x9f:
+			dst = append(dst, '\\', 'u', '0', '0', hexDigits[(r>>4)&0xf], hexDigits[r&0xf])
+		default:
+			dst = append(dst, string(r)...)
+		}
+	}
+	return dst
 }
 
 func quoteIfNeeded(s string) string {
