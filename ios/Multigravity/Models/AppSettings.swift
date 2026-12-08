@@ -280,6 +280,7 @@ public final class AppSettings {
 
     private let conversationGroupByKey = "antigravity.conversation_group_by"
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
+    private let sortProjectFoldersByRecentActivityKey = "antigravity.sort_project_folders_by_recent_activity"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
     private let showActiveHostAsHomeTitleKey = "antigravity.show_active_host_as_home_title"
@@ -310,6 +311,13 @@ public final class AppSettings {
             } else if !groupConversationsByWorkspace && conversationGroupBy != .none {
                 conversationGroupBy = .none
             }
+        }
+    }
+
+    /// 按项目分组且选择「最近活动」排序时，允许解除项目顺序锁定并按最近活动动态排序（本机偏好，默认关闭）
+    public var sortProjectFoldersByRecentActivity: Bool {
+        didSet {
+            UserDefaults.standard.set(sortProjectFoldersByRecentActivity, forKey: sortProjectFoldersByRecentActivityKey)
         }
     }
 
@@ -1925,6 +1933,7 @@ public final class AppSettings {
             self.conversationGroupBy = savedGroupedBool ? .project : .none
             self.groupConversationsByWorkspace = savedGroupedBool
         }
+        self.sortProjectFoldersByRecentActivity = defaults.bool(forKey: sortProjectFoldersByRecentActivityKey)
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
         self.showActiveHostAsHomeTitle = defaults.bool(forKey: showActiveHostAsHomeTitleKey)
