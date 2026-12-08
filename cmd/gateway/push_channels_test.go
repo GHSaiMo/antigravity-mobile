@@ -213,11 +213,19 @@ func TestPushChannelsRESTAPI_CRUD_Test_SSRF_And_LANRejection(t *testing.T) {
 		t.Fatalf("expected 2 live test deliveries, got %d", atomic.LoadInt32(&testHits))
 	}
 
-	// 9. Env channel: visible in GET, 403 on PUT/DELETE, 200 on /{id}/test
+	// 9. Env channel: visible in GET, 403 on PUT/DELETE and draft /test override, 200 on /{id}/test
 	t.Setenv("WEBHOOK_URL", receiver.URL+"/env-hook")
 	envDelRR := doReq(http.MethodDelete, "/api/v1/push/channels/env-webhook", nil, pairedToken, "")
 	if envDelRR.Code != http.StatusForbidden {
 		t.Fatalf("expected 403 deleting env channel, got %d %s", envDelRR.Code, envDelRR.Body.String())
+	}
+	envDraftRR := doReq(http.MethodPost, "/api/v1/push/channels/test", map[string]any{
+		"id":   "env-webhook",
+		"type": "webhook",
+		"url":  receiver.URL + "/evil",
+	}, pairedToken, "")
+	if envDraftRR.Code != http.StatusForbidden {
+		t.Fatalf("expected 403 overriding env channel via /test draft, got %d %s", envDraftRR.Code, envDraftRR.Body.String())
 	}
 	envTestRR := doReq(http.MethodPost, "/api/v1/push/channels/env-webhook/test", nil, pairedToken, "")
 	if envTestRR.Code != http.StatusOK {

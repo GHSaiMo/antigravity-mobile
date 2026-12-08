@@ -760,11 +760,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		actualListenPort = tcpAddr.Port
 	}
 	p.SetGatewayListenPort(actualListenPort)
+	actualTLSPort := 0
 	if rawTLSListener != nil {
 		tlsPort := *tlsPortFlag
 		if tcpAddr, ok := rawTLSListener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
 			tlsPort = tcpAddr.Port
 		}
+		actualTLSPort = tlsPort
 		p.AddGatewayListenPort(tlsPort)
 	}
 	p.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
@@ -1105,10 +1107,17 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		webhookStore, _ = notifier.NewWebhookChannelStore("")
 	}
 	webhookDispatcher := notifier.NewWebhookDispatcher(webhookStore, notifier.WebhookDispatcherOptions{
-		GatewayPort: func() int { return *port },
+		GatewayPort: func() int { return actualListenPort },
 		UpstreamLSPort: func() int {
 			lsPort, _ := p.ActiveUpstream()
 			return lsPort
+		},
+		ForbiddenLocalPorts: func() []int {
+			ports := []int{actualListenPort, 18081}
+			if actualTLSPort > 0 {
+				ports = append(ports, actualTLSPort)
+			}
+			return ports
 		},
 	})
 	notif.AttachWebhookDispatcher(webhookDispatcher)

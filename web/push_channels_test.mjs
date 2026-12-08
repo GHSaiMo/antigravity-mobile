@@ -270,7 +270,7 @@ test("buildChannelPayload preserves secrets when left blank and honors explicit 
   assert.equal(clearedBot.clear_bot_token, true);
   assert.equal("bot_token" in clearedBot, false);
 
-  // buildTogglePayload never includes secret fields or clear flags
+  // buildTogglePayload sends minimal { enabled } so gateway uses isToggleOnlyInput fast path
   const togglePayload = PC.buildTogglePayload(
     {
       id: "ch-1",
@@ -287,14 +287,7 @@ test("buildChannelPayload preserves secrets when left blank and honors explicit 
     },
     false
   );
-  assert.equal(togglePayload.enabled, false);
-  assert.equal("url" in togglePayload, false);
-  assert.equal("secret" in togglePayload, false);
-  assert.equal("bot_token" in togglePayload, false);
-  assert.equal("encryption_key" in togglePayload, false);
-  assert.equal("clear_secret" in togglePayload, false);
-  assert.equal("clear_bot_token" in togglePayload, false);
-  assert.equal("clear_encryption_key" in togglePayload, false);
+  assert.deepEqual(plain(togglePayload), { enabled: false });
 });
 
 test("validateChannelDraft enforces required fields, valid URLs, and edit-time secret preservation", () => {
@@ -318,6 +311,18 @@ test("validateChannelDraft enforces required fields, valid URLs, and edit-time s
     ),
     { ok: false, errorKey: "请填写有效的推送地址" }
   );
+
+  // Bark accepts bare device keys and comma-separated multi-device targets (aligned with backend)
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark Key", url: "MyDeviceKey_12345" })), { ok: true });
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark Multi", url: "KeyOne,KeyTwo" })), { ok: true });
+  assert.deepEqual(
+    plain(PC.validateChannelDraft({ type: "bark", name: "Bark Multi URL", url: "https://api.day.app/K1,https://bark.example.com/K2" })),
+    { ok: true }
+  );
+  assert.deepEqual(plain(PC.validateChannelDraft({ type: "bark", name: "Bark Bad", url: "bad key with spaces" })), {
+    ok: false,
+    errorKey: "请填写有效的推送地址",
+  });
 
   // Editing existing Bark with stored URL allows blank URL
   assert.deepEqual(
@@ -524,7 +529,7 @@ test("static contract guards: zero innerHTML in push_channels.js, zero magenta h
   assert.ok(indexHtml.includes('id="push-channels-list"'));
   assert.ok(indexHtml.includes('id="btn-add-push-channel"'));
   assert.ok(indexHtml.includes('id="push-channel-dialog"'));
-  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=1"></script>');
+  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=2"></script>');
   const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js?');
   assert.ok(pushScriptIdx > 0 && initScriptIdx > pushScriptIdx, "push_channels.js must load right before init.js");
 
@@ -595,4 +600,16 @@ test("REST refresh, inline toggleChannelEnabled, and testChannelById wire correc
   assert.equal(testRes.ok, true);
   assert.equal(calls[calls.length - 1].url, "/api/v1/push/channels/c1/test");
   assert.equal(calls[calls.length - 1].method, "POST");
+});
+
+test("init() defers network fetch when Alerts subpage is hidden on boot", async () => {
+  let fetchCount = 0;
+  const PC = loadPushChannels({
+    fetchMock: async () => {
+      fetchCount++;
+      return { ok: true, status: 200, json: async () => ({ channels: [] }) };
+    },
+  });
+  await PC.init();
+  assert.equal(fetchCount, 0, "init() should not fetch channels while Alerts subpage is hidden");
 });

@@ -40,7 +40,7 @@ const ASSETS = [
   "/js/phase3.js?v=27",
   "/js/v233.js?v=24",
   "/js/phase4.js?v=9",
-  "/js/push_channels.js?v=1",
+  "/js/push_channels.js?v=2",
   "/js/init.js?v=82",
   "/manifest.json",
   "/manifest-zh-hant.json",

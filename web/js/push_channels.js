@@ -104,6 +104,24 @@
       }
     }
 
+    // Matches backend parseBarkEndpoints: accepts full http(s) URL, comma-separated http(s) URLs,
+    // or bare Bark device key(s) without scheme/whitespace/path delimiters.
+    function isValidBarkTarget(raw) {
+      const s = String(raw || "").trim();
+      if (!s) return false;
+      if (!s.includes("://")) {
+        const parts = s.split(",").map((p) => p.trim()).filter(Boolean);
+        return parts.length > 0 && parts.every((k) => !/[\s/?#:]/.test(k));
+      }
+      if (s.includes(",")) {
+        const parts = s.split(",").map((p) => p.trim()).filter(Boolean);
+        if (parts.length > 1 && parts[1].includes("://")) {
+          return parts.every((p) => isValidHttpUrl(p));
+        }
+      }
+      return isValidHttpUrl(s);
+    }
+
     function getChannelBadges(channel) {
       if (!channel || typeof channel !== "object") return [];
       const type = normalizeChannelType(channel.type);
@@ -166,7 +184,8 @@
       } else {
         const rawUrl = String(d.url || "").trim();
         const hasStoredUrl = Boolean(isSameTypeEdit && existingChannel.has_url);
-        if ((!rawUrl && !hasStoredUrl) || (rawUrl && !isValidHttpUrl(rawUrl))) {
+        const urlOk = type === "bark" ? isValidBarkTarget(rawUrl) : isValidHttpUrl(rawUrl);
+        if ((!rawUrl && !hasStoredUrl) || (rawUrl && !urlOk)) {
           return { ok: false, errorKey: "请填写有效的推送地址" };
         }
       }
@@ -223,26 +242,8 @@
       return payload;
     }
 
-    function buildTogglePayload(channel, enabled) {
-      const ch = channel && typeof channel === "object" ? channel : {};
-      const type = normalizeChannelType(ch.type);
-      const payload = {
-        type,
-        name: String(ch.name || "").trim(),
-        enabled: Boolean(enabled),
-        lang: normalizeChannelLang(ch.lang),
-        events: Array.isArray(ch.events) ? ch.events.slice() : [],
-        web_base_url: String(ch.web_base_url || "").trim(),
-      };
-      if (type === "bark") {
-        payload.group = String(ch.group || "").trim();
-        payload.icon_url = String(ch.icon_url || "").trim();
-        payload.auto_recall = ch.auto_recall !== false;
-        payload.click_mode = normalizeClickMode(ch.click_mode);
-      } else if (type === "telegram") {
-        payload.chat_id = String(ch.chat_id || "").trim();
-      }
-      return payload;
+    function buildTogglePayload(_channel, enabled) {
+      return { enabled: Boolean(enabled) };
     }
 
     // XSS-safe DOM builder for a single channel row (never uses innerHTML).
@@ -933,7 +934,11 @@
       }
 
       renderList();
-      return refresh();
+      const alertsSub = getEl("settings-sub-alerts");
+      if (alertsSub && alertsSub.classList && !alertsSub.classList.contains("hidden")) {
+        return refresh();
+      }
+      return Promise.resolve(channelsState.slice());
     }
 
     return {
@@ -947,6 +952,7 @@
       normalizeSelectedEvents,
       toggleEventSelection,
       isValidHttpUrl,
+      isValidBarkTarget,
       getChannelBadges,
       formatChannelSummary,
       formatEnabledCount,

@@ -10,6 +10,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -18,19 +19,21 @@ import (
 	"antigravity-mobile/internal/i18n"
 )
 
+var errorURLTokenRE = regexp.MustCompile(`https?://[^\s"'<>]+`)
+
 const (
 	webhookHTTPTimeout     = 10 * time.Second
 	webhookMaxConcurrency  = 8
-	webhookMaxRedirects    = 5
 	webhookRetryBackoff    = 350 * time.Millisecond
 	webhookMaxRespBodySize = 64 * 1024
 )
 
 // WebhookDispatcherOptions configures port guards and optional test hooks for WebhookDispatcher.
 type WebhookDispatcherOptions struct {
-	GatewayPort    func() int
-	UpstreamLSPort func() int
-	NowFunc        func() time.Time
+	GatewayPort         func() int
+	UpstreamLSPort      func() int
+	ForbiddenLocalPorts func() []int
+	NowFunc             func() time.Time
 }
 
 // WebhookDispatcher dispatches notifications across configured external push channels
@@ -63,7 +66,7 @@ func NewWebhookDispatcher(store *WebhookChannelStore, opts WebhookDispatcherOpti
 		KeepAlive: 30 * time.Second,
 	}
 	transport := &http.Transport{
-		Proxy:               http.ProxyFromEnvironment,
+		Proxy:               d.safeProxyFunc(),
 		DialContext:         d.safeDialContext(dialer),
 		MaxIdleConns:        16,
 		MaxIdleConnsPerHost: 4,
@@ -74,16 +77,9 @@ func NewWebhookDispatcher(store *WebhookChannelStore, opts WebhookDispatcherOpti
 		Timeout:   webhookHTTPTimeout,
 		Transport: transport,
 		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			if len(via) >= webhookMaxRedirects {
-				return fmt.Errorf("too many redirects (%d)", len(via))
-			}
-			if err := d.ValidateURL(req.URL.String()); err != nil {
-				return fmt.Errorf("blocked redirect target: %w", err)
-			}
-			if len(via) > 0 && strings.EqualFold(via[0].URL.Scheme, "https") && strings.EqualFold(req.URL.Scheme, "http") {
-				return fmt.Errorf("blocked https to http downgrade redirect")
-			}
-			return nil
+			// Match APNs/FCM redirect policy: never follow HTTP redirects on external push POSTs
+			// so payloads, signing headers, and webhook tokens cannot be bounced cross-origin.
+			return fmt.Errorf("blocked redirect: external push endpoints must not redirect")
 		},
 	}
 	if store != nil {
@@ -209,7 +205,7 @@ func ValidateWebhookURL(rawURL string, opts *WebhookDispatcherOptions) error {
 		if scheme == "http" && !isPrivateOrTailscaleIP(ip) {
 			return fmt.Errorf("public host %q must use https://", host)
 		}
-		if isLoopbackIP(ip) {
+		if isSelfHostIP(ip) {
 			if err := checkForbiddenLocalPort(portNum, opts); err != nil {
 				return err
 			}
@@ -298,6 +294,33 @@ func isPrivateOrTailscaleIP(ip net.IP) bool {
 	return false
 }
 
+func isSelfHostIP(ip net.IP) bool {
+	ip = normalizeIP(ip)
+	if ip == nil {
+		return false
+	}
+	if ip.IsLoopback() {
+		return true
+	}
+	addrs, err := net.InterfaceAddrs()
+	if err != nil {
+		return false
+	}
+	for _, a := range addrs {
+		var ifaceIP net.IP
+		switch v := a.(type) {
+		case *net.IPNet:
+			ifaceIP = v.IP
+		case *net.IPAddr:
+			ifaceIP = v.IP
+		}
+		if ifaceIP = normalizeIP(ifaceIP); ifaceIP != nil && ifaceIP.Equal(ip) {
+			return true
+		}
+	}
+	return false
+}
+
 func checkForbiddenLocalPort(portNum int, opts *WebhookDispatcherOptions) error {
 	if opts == nil || portNum <= 0 {
 		return nil
@@ -312,7 +335,44 @@ func checkForbiddenLocalPort(portNum int, opts *WebhookDispatcherOptions) error 
 			return fmt.Errorf("pointing webhook URL to protected language_server port (%d) is forbidden", lsPort)
 		}
 	}
+	if opts.ForbiddenLocalPorts != nil {
+		for _, fp := range opts.ForbiddenLocalPorts() {
+			if fp > 0 && portNum == fp {
+				return fmt.Errorf("pointing webhook URL to protected local service port (%d) is forbidden", fp)
+			}
+		}
+	}
 	return nil
+}
+
+// safeProxyFunc ensures loopback, private/Tailscale, and self-host targets ALWAYS bypass
+// HTTP_PROXY/HTTPS_PROXY so safeDialContext enforces local SSRF/port guards directly,
+// while still allowing configured proxies for validated public HTTPS destinations.
+func (d *WebhookDispatcher) safeProxyFunc() func(*http.Request) (*url.URL, error) {
+	return func(req *http.Request) (*url.URL, error) {
+		if req == nil || req.URL == nil {
+			return nil, nil
+		}
+		host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(req.URL.Hostname()), "."))
+		if host == "" {
+			return nil, nil
+		}
+		if isBlockedMetadataHost(host) {
+			return nil, fmt.Errorf("blocked dial to cloud metadata host %q", host)
+		}
+		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+			return nil, nil
+		}
+		if ip := net.ParseIP(host); ip != nil {
+			if isBlockedSSRFIP(ip) {
+				return nil, fmt.Errorf("blocked dial to forbidden IP %q", ip.String())
+			}
+			if isPrivateOrTailscaleIP(ip) || isSelfHostIP(ip) {
+				return nil, nil
+			}
+		}
+		return http.ProxyFromEnvironment(req)
+	}
 }
 
 func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -334,7 +394,7 @@ func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context
 			if isBlockedSSRFIP(ip) {
 				return nil, fmt.Errorf("blocked dial to forbidden IP %q", ip.String())
 			}
-			if isLoopbackIP(ip) {
+			if isSelfHostIP(ip) {
 				if err := checkForbiddenLocalPort(portNum, &d.opts); err != nil {
 					return nil, err
 				}
@@ -354,7 +414,7 @@ func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context
 			if isBlockedSSRFIP(ipAddr.IP) {
 				return nil, fmt.Errorf("resolved host %q to forbidden IP %s", cleanHost, ipAddr.IP.String())
 			}
-			if isLoopbackIP(ipAddr.IP) {
+			if isSelfHostIP(ipAddr.IP) {
 				if err := checkForbiddenLocalPort(portNum, &d.opts); err != nil {
 					return nil, err
 				}
@@ -407,14 +467,15 @@ func (d *WebhookDispatcher) Send(ctx context.Context, payload PushPayload) error
 				return
 			}
 			if err := d.sendToChannel(ctx, channel, payload); err != nil {
+				sanitized := sanitizeChannelError(err, channel)
 				slog.Warn("[WebhookPush] delivery failed",
 					"channel_id", channel.ID,
 					"type", channel.Type,
 					"name", channel.Name,
 					"category", payload.Category,
-					"err", sanitizeChannelError(err, channel),
+					"err", sanitized,
 				)
-				errCh <- err
+				errCh <- errors.New(sanitized)
 			}
 		}(ch)
 	}
@@ -446,7 +507,13 @@ func (d *WebhookDispatcher) SendTest(ctx context.Context, ch PushChannel) error 
 		gname = "Multigravity"
 	}
 	payload := buildTestPushPayload(gid, gname, redacted)
-	return d.sendToChannel(ctx, ch, payload)
+	if err := d.sendToChannel(ctx, ch, payload); err != nil {
+		if errors.Is(err, ErrChannelNotFound) || errors.Is(err, ErrInvalidChannel) || errors.Is(err, ErrReadOnlyEnvChannel) {
+			return err
+		}
+		return errors.New(sanitizeChannelError(err, ch))
+	}
+	return nil
 }
 
 // SendTestByID looks up a stored or env channel by ID and dispatches a synchronous test notification.
@@ -518,13 +585,22 @@ func matchesChannelEvents(ch PushChannel, payload PushPayload) bool {
 	if len(ch.Events) == 0 {
 		return true
 	}
-	group := eventGroupForCategory(payload.Category)
+	group := eventGroupForPayload(payload)
 	for _, ev := range ch.Events {
 		if strings.EqualFold(ev, group) || strings.EqualFold(ev, payload.Category) {
 			return true
 		}
 	}
 	return false
+}
+
+func eventGroupForPayload(payload PushPayload) string {
+	// Under MGY_PUSH_REDACT=1, NotifyProceed uses category "antigravity_action_high" on mobile lock screens
+	// while keeping Meta.EventType == "proceed". Preserve "proceed" filtering for external push channels.
+	if payload.Meta != nil && strings.EqualFold(strings.TrimSpace(payload.Meta.EventType), "proceed") {
+		return "proceed"
+	}
+	return eventGroupForCategory(payload.Category)
 }
 
 func eventGroupForCategory(category string) string {
@@ -716,6 +792,31 @@ func sanitizeChannelError(err error, ch PushChannel) string {
 			s = strings.ReplaceAll(s, secret, "***")
 		}
 	}
+	if rawURL := strings.TrimSpace(ch.URL); rawURL != "" {
+		masked := MaskChannelURL(ch.Type, rawURL)
+		if masked == "" {
+			masked = "***"
+		}
+		s = strings.ReplaceAll(s, rawURL, masked)
+		if ch.Type == PushChannelTypeBark {
+			if eps, perr := parseBarkEndpoints(rawURL, ch.Secret); perr == nil {
+				for _, ep := range eps {
+					if ep.EndpointURL != "" {
+						s = strings.ReplaceAll(s, ep.EndpointURL, MaskChannelURL(ch.Type, ep.EndpointURL))
+					}
+					if ep.DeviceKey != "" && len(ep.DeviceKey) >= 4 {
+						s = strings.ReplaceAll(s, ep.DeviceKey, maskSecretSegment(ep.DeviceKey))
+					}
+				}
+			}
+		}
+	}
+	// Mask any embedded http(s) URLs in Go *url.Error strings (e.g. DingTalk ?access_token=...&sign=..., Feishu hook UUIDs).
+	s = errorURLTokenRE.ReplaceAllStringFunc(s, func(raw string) string {
+		trimmed := strings.TrimRight(raw, ".,;:)]}")
+		suffix := raw[len(trimmed):]
+		return MaskChannelURL(ch.Type, trimmed) + suffix
+	})
 	return SanitizePushText(s)
 }
 

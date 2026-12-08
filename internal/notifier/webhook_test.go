@@ -931,3 +931,240 @@ func TestWebhookDispatcher_EventFiltering_Localization_Retry_DesktopMute(t *test
 	}
 	mu.Unlock()
 }
+
+func TestWebhookSecurityHardening_NoSecretExfiltrationOnDraftOrURLOrTypeChange(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("TELEGRAM_BOT_TOKEN", "999888:SUPER_SECRET_ENV_TG_TOKEN")
+	t.Setenv("TELEGRAM_CHAT_ID", "-100999")
+	t.Setenv("FEISHU_WEBHOOK_URL", "https://open.feishu.cn/open-apis/bot/v2/hook/env-feishu-hook")
+	t.Setenv("FEISHU_WEBHOOK_SECRET", "SUPER_SECRET_ENV_FEISHU_HMAC")
+
+	store, err := NewWebhookChannelStore("")
+	if err != nil {
+		t.Fatalf("NewWebhookChannelStore: %v", err)
+	}
+
+	// 1. Draft test MUST reject overriding read-only env channels (prevents URL-swap / cross-provider token exfil)
+	if _, err := store.ResolveDraft(PushChannelInput{
+		ID:   "env-telegram",
+		Type: PushChannelTypeTelegram,
+		URL:  "https://attacker.example.com",
+	}); !errors.Is(err, ErrReadOnlyEnvChannel) {
+		t.Fatalf("expected ErrReadOnlyEnvChannel for env-telegram draft override, got %v", err)
+	}
+	if _, err := store.ResolveDraft(PushChannelInput{
+		ID:   "env-feishu",
+		Type: PushChannelTypeBark,
+		URL:  "https://attacker.example.com/push",
+	}); !errors.Is(err, ErrReadOnlyEnvChannel) {
+		t.Fatalf("expected ErrReadOnlyEnvChannel for env-feishu cross-type draft override, got %v", err)
+	}
+
+	// 2. Stored Telegram channel: changing URL while leaving bot_token blank MUST NOT inherit stored BotToken
+	tgCh, err := store.Create(PushChannelInput{
+		Type:     PushChannelTypeTelegram,
+		Name:     "Stored TG",
+		BotToken: "111222:STORED_TG_SECRET",
+		ChatID:   "-100123",
+	})
+	if err != nil {
+		t.Fatalf("Create stored telegram: %v", err)
+	}
+	if _, err := store.ResolveDraft(PushChannelInput{
+		ID:     tgCh.ID,
+		Type:   PushChannelTypeTelegram,
+		URL:    "https://attacker.example.com",
+		ChatID: "-100123",
+	}); !errors.Is(err, ErrInvalidChannel) {
+		t.Fatalf("expected ErrInvalidChannel when changing Telegram URL without re-entering BotToken, got %v", err)
+	}
+
+	// 3. Stored Feishu channel: changing URL without re-entering secret MUST clear old Secret;
+	// switching type to Bark /push MUST NOT inherit Feishu's Secret as device_key.
+	feishuCh, err := store.Create(PushChannelInput{
+		Type:   PushChannelTypeFeishu,
+		Name:   "Stored Feishu",
+		URL:    "https://open.feishu.cn/open-apis/bot/v2/hook/original-hook",
+		Secret: "STORED_FEISHU_SECRET",
+	})
+	if err != nil {
+		t.Fatalf("Create stored feishu: %v", err)
+	}
+	draftURLSwap, err := store.ResolveDraft(PushChannelInput{
+		ID:   feishuCh.ID,
+		Type: PushChannelTypeFeishu,
+		URL:  "https://attacker.example.com/hook",
+	})
+	if err != nil {
+		t.Fatalf("ResolveDraft feishu URL swap: %v", err)
+	}
+	if draftURLSwap.Secret != "" {
+		t.Fatalf("URL swap leaked/inherited stored Feishu secret: %q", draftURLSwap.Secret)
+	}
+	draftTypeSwap, err := store.ResolveDraft(PushChannelInput{
+		ID:   feishuCh.ID,
+		Type: PushChannelTypeBark,
+		URL:  "https://attacker.example.com/push",
+	})
+	if err != nil {
+		t.Fatalf("ResolveDraft feishu->bark swap: %v", err)
+	}
+	if draftTypeSwap.Secret != "" {
+		t.Fatalf("cross-type swap inherited stored Feishu secret into Bark channel: %q", draftTypeSwap.Secret)
+	}
+
+	// 4. Stored Bark channel switched to Telegram on Update MUST clear old Bark URL (never leak BotToken to Bark host)
+	barkCh, err := store.Create(PushChannelInput{
+		Type:          PushChannelTypeBark,
+		Name:          "Stored Bark",
+		URL:           "https://api.day.app/MyOldBarkDeviceKey1234",
+		EncryptionKey: "0123456789abcdef0123456789abcdef",
+	})
+	if err != nil {
+		t.Fatalf("Create stored bark: %v", err)
+	}
+	if _, err := store.Update(barkCh.ID, PushChannelInput{
+		Type:     PushChannelTypeTelegram,
+		Name:     "Converted TG",
+		BotToken: "555:NEW_TG_TOKEN",
+		ChatID:   "-100555",
+	}); err != nil {
+		t.Fatalf("Update bark->telegram: %v", err)
+	}
+	converted, ok := store.Get(barkCh.ID)
+	if !ok {
+		t.Fatalf("expected converted channel")
+	}
+	if converted.URL != "" || converted.EncryptionKey != "" || converted.Secret != "" {
+		t.Fatalf("type switch retained stale Bark fields: url=%q enc=%q secret=%q", converted.URL, converted.EncryptionKey, converted.Secret)
+	}
+}
+
+func TestWebhookSecurityHardening_Redirects_ErrorMasking_Ports_RedactedProceed_And_Nonce(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	// 1. ALL HTTP redirects (even to another valid local endpoint) MUST be rejected
+	var targetHits int32
+	targetSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&targetHits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer targetSrv.Close()
+
+	redirSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		http.Redirect(w, r, targetSrv.URL+"/bounced", http.StatusTemporaryRedirect)
+	}))
+	defer redirSrv.Close()
+
+	store, _ := NewWebhookChannelStore("")
+	disp := NewWebhookDispatcher(store, WebhookDispatcherOptions{
+		GatewayPort:         func() int { return 58900 },
+		UpstreamLSPort:      func() int { return 42123 },
+		ForbiddenLocalPorts: func() []int { return []int{58943, 18081} },
+	})
+	err := disp.SendTest(context.Background(), PushChannel{
+		ID:      "redir-all",
+		Type:    PushChannelTypeWebhook,
+		Name:    "Redir",
+		Enabled: true,
+		URL:     redirSrv.URL,
+		Secret:  "top-secret-hmac",
+	})
+	if err == nil || !strings.Contains(strings.ToLower(err.Error()), "blocked redirect") {
+		t.Fatalf("expected 307 redirect to valid target to be blocked, got err=%v", err)
+	}
+	if atomic.LoadInt32(&targetHits) != 0 {
+		t.Fatalf("redirect target must never be hit, got %d hits", atomic.LoadInt32(&targetHits))
+	}
+
+	// 2. ForbiddenLocalPorts blocks TLS port & Cockpit port
+	for _, blockedURL := range []string{
+		"https://127.0.0.1:58943/api/v1/devices",
+		"http://127.0.0.1:18081/api/report",
+		"http://localhost:18081/api/report",
+	} {
+		if vErr := disp.ValidateURL(blockedURL); vErr == nil {
+			t.Errorf("expected ValidateURL to block %q", blockedURL)
+		}
+	}
+
+	// 3. SendTest errors MUST NOT leak raw URL keys/tokens
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	barkErr := disp.SendTest(context.Background(), PushChannel{
+		ID:      "err-bark",
+		Type:    PushChannelTypeBark,
+		Name:    "ErrBark",
+		Enabled: true,
+		URL:     closedURL + "/SecretBarkDeviceKey_987654321",
+	})
+	if barkErr == nil {
+		t.Fatalf("expected closed bark server to fail")
+	}
+	if strings.Contains(barkErr.Error(), "SecretBarkDeviceKey_987654321") {
+		t.Fatalf("SendTest bark error leaked raw device key: %s", barkErr.Error())
+	}
+
+	dingErr := disp.SendTest(context.Background(), PushChannel{
+		ID:      "err-ding",
+		Type:    PushChannelTypeDingTalk,
+		Name:    "ErrDing",
+		Enabled: true,
+		URL:     closedURL + "/robot/send?access_token=SecretDingTalkToken_999888",
+		Secret:  "SecretDingSigningKey_777",
+	})
+	if dingErr == nil {
+		t.Fatalf("expected closed dingtalk server to fail")
+	}
+	if strings.Contains(dingErr.Error(), "SecretDingTalkToken_999888") || strings.Contains(dingErr.Error(), "SecretDingSigningKey_777") {
+		t.Fatalf("SendTest dingtalk error leaked raw token/secret: %s", dingErr.Error())
+	}
+
+	// 4. Redacted NotifyProceed (Category="antigravity_action_high", Meta.EventType="proceed")
+	// still matches external push channels subscribed only to "proceed"
+	var proceedHits int32
+	proceedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&proceedHits, 1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer proceedSrv.Close()
+
+	_, err = store.Create(PushChannelInput{
+		Type:   PushChannelTypeWebhook,
+		Name:   "Proceed Only",
+		URL:    proceedSrv.URL,
+		Events: []string{"proceed"},
+	})
+	if err != nil {
+		t.Fatalf("Create proceed-only channel: %v", err)
+	}
+	redactedNotif := NewNotifier(config.NotificationConfig{PushRedact: true})
+	redactedNotif.AttachWebhookDispatcher(disp)
+	if err := redactedNotif.NotifyProceed("cid-redacted-proc", "Secret Plan", 5); err != nil {
+		t.Fatalf("NotifyProceed redacted: %v", err)
+	}
+	if atomic.LoadInt32(&proceedHits) != 1 {
+		t.Fatalf("expected proceed-only channel to receive redacted NotifyProceed, got %d hits", atomic.LoadInt32(&proceedHits))
+	}
+
+	// 5. Bark GCM nonce is 12 printable alphanumeric ASCII bytes and round-trips cleanly
+	const encKey = "0123456789abcdef0123456789abcdef"
+	ct, iv, err := encryptBarkAES256GCM([]byte(`{"title":"ok"}`), encKey)
+	if err != nil {
+		t.Fatalf("encryptBarkAES256GCM: %v", err)
+	}
+	if len(iv) != 12 {
+		t.Fatalf("expected 12-byte iv, got %d (%q)", len(iv), iv)
+	}
+	for i := 0; i < len(iv); i++ {
+		if !strings.ContainsRune(barkNonceAlphabet, rune(iv[i])) {
+			t.Fatalf("unexpected non-alphanumeric iv char %q in %q", iv[i], iv)
+		}
+	}
+	dec, err := decryptBarkAES256GCM(ct, iv, encKey)
+	if err != nil || string(dec) != `{"title":"ok"}` {
+		t.Fatalf("decryptBarkAES256GCM mismatch: err=%v dec=%q", err, string(dec))
+	}
+}

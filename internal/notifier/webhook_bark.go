@@ -380,8 +380,38 @@ func buildBarkMarkdown(payload PushPayload, lang string, redacted bool) string {
 	return strings.Join(lines, "\n")
 }
 
+const barkNonceAlphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789"
+
+// generateBarkGCMNonce produces a 12-character printable ASCII nonce (12 bytes = 96-bit GCM IV)
+// with ~71.5 bits of uniform randomness from crypto/rand, matching Bark iOS AES-256-GCM decryption.
+func generateBarkGCMNonce() (string, error) {
+	const (
+		nonceLen  = 12
+		maxAccept = 248 // largest multiple of 62 <= 256 (62 * 4) for unbiased rejection sampling
+	)
+	out := make([]byte, nonceLen)
+	var buf [32]byte
+	pos := 0
+	for pos < nonceLen {
+		if _, err := rand.Read(buf[:]); err != nil {
+			return "", fmt.Errorf("generate bark iv: %w", err)
+		}
+		for _, b := range buf {
+			if int(b) >= maxAccept {
+				continue
+			}
+			out[pos] = barkNonceAlphabet[int(b)%len(barkNonceAlphabet)]
+			pos++
+			if pos == nonceLen {
+				break
+			}
+		}
+	}
+	return string(out), nil
+}
+
 // encryptBarkAES256GCM encrypts innerJSON using AES-256-GCM with a 32-byte ASCII key
-// and a fresh 12-character hex IV (12 ASCII bytes = 96-bit GCM nonce), matching Bark iOS decryption.
+// and a fresh 12-character alphanumeric ASCII IV (12 ASCII bytes = 96-bit GCM nonce), matching Bark iOS decryption.
 func encryptBarkAES256GCM(innerJSON []byte, key string) (ciphertextB64 string, iv string, err error) {
 	if len(key) != 32 {
 		return "", "", fmt.Errorf("bark encryption_key must be exactly 32 ASCII bytes")
@@ -394,11 +424,10 @@ func encryptBarkAES256GCM(innerJSON []byte, key string) (ciphertextB64 string, i
 	if err != nil {
 		return "", "", err
 	}
-	var rawIV [6]byte
-	if _, err := rand.Read(rawIV[:]); err != nil {
-		return "", "", fmt.Errorf("generate bark iv: %w", err)
+	iv, err = generateBarkGCMNonce()
+	if err != nil {
+		return "", "", err
 	}
-	iv = hex.EncodeToString(rawIV[:]) // 12 ASCII hex chars == 12 bytes
 	sealed := aead.Seal(nil, []byte(iv), innerJSON, nil)
 	return base64.StdEncoding.EncodeToString(sealed), iv, nil
 }

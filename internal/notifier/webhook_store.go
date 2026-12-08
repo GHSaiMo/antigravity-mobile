@@ -412,15 +412,20 @@ func (s *WebhookChannelStore) Delete(id string) error {
 }
 
 // ResolveDraft builds a validated PushChannel from a draft test payload.
-// When input.ID references an existing stored or env channel, blank secret fields inherit from that channel.
+// When input.ID references an existing stored channel, blank secret fields inherit from that channel
+// ONLY when both channel type and destination URL are unchanged.
+// Read-only environment channels cannot be overridden through draft testing; use /{id}/test instead.
 func (s *WebhookChannelStore) ResolveDraft(input PushChannelInput) (PushChannel, error) {
 	var base PushChannel
 	if id := strings.TrimSpace(input.ID); id != "" {
-		if existing, ok := s.Get(id); ok {
-			base = mergeChannelInput(existing, input)
-		} else {
+		existing, ok := s.Get(id)
+		if !ok {
 			return PushChannel{}, ErrChannelNotFound
 		}
+		if existing.Source == PushChannelSourceEnv {
+			return PushChannel{}, ErrReadOnlyEnvChannel
+		}
+		base = mergeChannelInput(existing, input)
 	} else {
 		enabled := true
 		if input.Enabled != nil {
@@ -477,9 +482,14 @@ func mergeChannelInput(existing PushChannel, input PushChannelInput) PushChannel
 		return out
 	}
 
-	if strings.TrimSpace(input.Type) != "" {
-		out.Type = input.Type
+	prevType := strings.ToLower(strings.TrimSpace(existing.Type))
+	nextType := prevType
+	if trimmedType := strings.ToLower(strings.TrimSpace(input.Type)); trimmedType != "" {
+		nextType = trimmedType
+		out.Type = trimmedType
 	}
+	typeChanged := nextType != prevType
+
 	if strings.TrimSpace(input.Name) != "" {
 		out.Name = input.Name
 	}
@@ -490,27 +500,72 @@ func mergeChannelInput(existing PushChannel, input PushChannelInput) PushChannel
 	if input.Events != nil {
 		out.Events = append([]string(nil), input.Events...)
 	}
-	// Preserve existing URL/secrets when incoming field is blank, unless clear_* is explicitly requested.
-	if strings.TrimSpace(input.URL) != "" {
-		out.URL = input.URL
+
+	// Never carry over stored URLs or credentials across provider type changes, and never
+	// carry over stored secrets/tokens/keys when the destination URL changes.
+	incomingURL := strings.TrimSpace(input.URL)
+	urlChanged := incomingURL != "" && incomingURL != strings.TrimSpace(existing.URL)
+
+	if typeChanged {
+		out.URL = incomingURL
+		out.Secret = strings.TrimSpace(input.Secret)
+		if input.ClearSecret {
+			out.Secret = ""
+		}
+		out.BotToken = strings.TrimSpace(input.BotToken)
+		if input.ClearBotToken {
+			out.BotToken = ""
+		}
+		out.ChatID = strings.TrimSpace(input.ChatID)
+		out.EncryptionKey = strings.TrimSpace(input.EncryptionKey)
+		if input.ClearEncryptionKey {
+			out.EncryptionKey = ""
+		}
+		out.Group = input.Group
+		out.IconURL = input.IconURL
+		if input.AutoRecall != nil {
+			v := *input.AutoRecall
+			out.AutoRecall = &v
+		} else {
+			out.AutoRecall = nil
+		}
+		if strings.TrimSpace(input.ClickMode) != "" {
+			out.ClickMode = input.ClickMode
+		} else {
+			out.ClickMode = ClickModeAuto
+		}
+		out.WebBaseURL = input.WebBaseURL
+		return out
+	}
+
+	// Same provider type: preserve existing URL/secrets when incoming field is blank,
+	// unless destination URL changed or clear_* is explicitly requested.
+	if incomingURL != "" {
+		out.URL = incomingURL
 	}
 	if input.ClearSecret {
 		out.Secret = ""
 	} else if strings.TrimSpace(input.Secret) != "" {
 		out.Secret = input.Secret
+	} else if urlChanged {
+		out.Secret = ""
 	}
 	if input.ClearBotToken {
 		out.BotToken = ""
 	} else if strings.TrimSpace(input.BotToken) != "" {
 		out.BotToken = input.BotToken
+	} else if urlChanged {
+		out.BotToken = ""
 	}
-	if strings.TrimSpace(input.ChatID) != "" || strings.ToLower(strings.TrimSpace(out.Type)) != PushChannelTypeTelegram {
+	if strings.TrimSpace(input.ChatID) != "" || nextType != PushChannelTypeTelegram {
 		out.ChatID = input.ChatID
 	}
 	if input.ClearEncryptionKey {
 		out.EncryptionKey = ""
 	} else if strings.TrimSpace(input.EncryptionKey) != "" {
 		out.EncryptionKey = input.EncryptionKey
+	} else if urlChanged {
+		out.EncryptionKey = ""
 	}
 	out.Group = input.Group
 	out.IconURL = input.IconURL
@@ -809,21 +864,27 @@ func MaskChannelURL(chType, rawURL string) string {
 	cleanPath := strings.TrimRight(u.Path, "/")
 	if cleanPath != "" {
 		segs := strings.Split(cleanPath, "/")
-		lastIdx := len(segs) - 1
-		if lastIdx >= 0 && segs[lastIdx] != "" {
-			if chType == PushChannelTypeTelegram && strings.HasPrefix(strings.ToLower(segs[lastIdx]), "bot") {
-				segs[lastIdx] = "bot***"
-			} else if chType != PushChannelTypeTelegram && !(chType == PushChannelTypeDingTalk && segs[lastIdx] == "send") && segs[lastIdx] != "push" {
-				if chType == PushChannelTypeBark && strings.Contains(segs[lastIdx], ",") {
-					keys := splitCommaNonEmpty(segs[lastIdx])
-					if len(keys) > 0 {
-						segs[lastIdx] = maskSecretSegment(keys[0])
-						if len(keys) > 1 {
-							segs[lastIdx] += fmt.Sprintf(" (+%d)", len(keys)-1)
+		if chType == PushChannelTypeTelegram {
+			for i := range segs {
+				if strings.HasPrefix(strings.ToLower(segs[i]), "bot") && len(segs[i]) > 3 {
+					segs[i] = "bot***"
+				}
+			}
+		} else {
+			lastIdx := len(segs) - 1
+			if lastIdx >= 0 && segs[lastIdx] != "" {
+				if !(chType == PushChannelTypeDingTalk && segs[lastIdx] == "send") && segs[lastIdx] != "push" {
+					if chType == PushChannelTypeBark && strings.Contains(segs[lastIdx], ",") {
+						keys := splitCommaNonEmpty(segs[lastIdx])
+						if len(keys) > 0 {
+							segs[lastIdx] = maskSecretSegment(keys[0])
+							if len(keys) > 1 {
+								segs[lastIdx] += fmt.Sprintf(" (+%d)", len(keys)-1)
+							}
 						}
+					} else {
+						segs[lastIdx] = maskSecretSegment(segs[lastIdx])
 					}
-				} else {
-					segs[lastIdx] = maskSecretSegment(segs[lastIdx])
 				}
 			}
 		}
