@@ -696,6 +696,15 @@ var l10nSafeTr = map[string]string{
 	"Gemini API key status is unavailable.":                                "Gemini API anahtarı durumu kullanılamıyor.",
 	"Runs on this machine":                                                 "Bu makinede çalışır",
 	"Runs in a cloud environment":                                          "Bulut ortamında çalışır",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "Ayarlarda Ara",
+	"Move to Project": "Projeye Taşı",
+	"Get more access": "Daha fazla erişim al",
+	"5-hour usage limit reached": "5 saatlik kullanım sınırına ulaşıldı",
+	"Select another model": "Başka bir model seç",
+	"Fork in Current Folder": "Mevcut Klasörde Çatalla",
+	"Fork in New Git Worktree": "Yeni Git Worktree İçinde Çatalla",
+	"Save Image": "Görseli Kaydet",
 }
 
 var l10nHeaderPropTr = map[string]string{

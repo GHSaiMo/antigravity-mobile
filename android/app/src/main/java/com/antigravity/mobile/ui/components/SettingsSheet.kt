@@ -70,6 +70,9 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.data.model.GeminiApiKeyStatusResponse
+import com.antigravity.mobile.data.model.HookEntrySummaryDto
+import com.antigravity.mobile.data.model.HooksListResponseDto
 import com.antigravity.mobile.data.model.ModelDefaults
 import com.antigravity.mobile.data.model.ModelOption
 import com.antigravity.mobile.data.model.ModelsResponse
@@ -97,7 +100,11 @@ import com.antigravity.mobile.data.service.fetchAIAssistLogs
 import com.antigravity.mobile.data.service.fetchDesktopUpdateStatus
 import com.antigravity.mobile.data.service.fetchFileTransferLimits
 import com.antigravity.mobile.data.service.fetchGatewaySelfUpdateStatus
+import com.antigravity.mobile.data.service.fetchGeminiApiKeyStatus
+import com.antigravity.mobile.data.service.fetchLifecycleHooks
 import com.antigravity.mobile.data.service.fetchPermissionSettings
+import com.antigravity.mobile.data.service.setGeminiApiKey
+import com.antigravity.mobile.data.service.toggleLifecycleHook
 import com.antigravity.mobile.data.service.updateFileTransferLimits
 import com.antigravity.mobile.data.service.updatePermissionPreset
 import com.antigravity.mobile.ui.theme.AntigravityTheme
@@ -1222,8 +1229,25 @@ private fun MainSettingsContent(
         ?: gwProfiles.firstOrNull()?.resolvedDisplayName
         ?: gatewayDesc
 
+    var settingsSearchQuery by remember { mutableStateOf("") }
+    var showGeminiKeyDialog by remember { mutableStateOf(false) }
+    var showHooksDialog by remember { mutableStateOf(false) }
+    var geminiKeyStatus by remember { mutableStateOf<GeminiApiKeyStatusResponse?>(null) }
+    var hooksCount by remember { mutableStateOf<Int?>(null) }
+
     LaunchedEffect(Unit) {
         connectionManager.probeEndpoints(prefs)
+    }
+
+    LaunchedEffect(isPaired, isDemoMode) {
+        if (isPaired && !isDemoMode) {
+            ApiClient.defaultInstance?.fetchGeminiApiKeyStatus()?.onSuccess { st ->
+                geminiKeyStatus = st
+            }
+            ApiClient.defaultInstance?.fetchLifecycleHooks()?.onSuccess { res ->
+                hooksCount = res.hooks.size
+            }
+        }
     }
 
     Column(
@@ -1234,6 +1258,110 @@ private fun MainSettingsContent(
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
+        // MARK: - 0. Settings Search (2.39.0)
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = settingsSearchQuery,
+                onValueChange = { settingsSearchQuery = it },
+                singleLine = true,
+                placeholder = { Text("搜索设置项…".loc, fontSize = 13.5.sp, color = colors.textMuted) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Search,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                },
+                trailingIcon = {
+                    if (settingsSearchQuery.isNotEmpty()) {
+                        IconButton(onClick = { settingsSearchQuery = "" }) {
+                            Icon(
+                                imageVector = Icons.Default.Close,
+                                contentDescription = "清除".loc,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    }
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+            val q = settingsSearchQuery.trim().lowercase()
+            if (q.isNotEmpty()) {
+                data class SearchTarget(val label: String, val keywords: String, val action: () -> Unit)
+                val allTargets = buildList {
+                    add(SearchTarget("Agent 权限模式".loc, "permission sandbox turbo auto strict review 权限 沙箱 审批") { onOpenAgentPermissions() })
+                    if (isPaired && !isDemoMode && geminiKeyStatus?.supported == true && geminiKeyStatus?.unsupported != true) {
+                        add(SearchTarget("Gemini API 密钥".loc, "gemini api key byok 密钥 个人") { showGeminiKeyDialog = true })
+                    }
+                    if (isPaired && !isDemoMode) {
+                        add(SearchTarget("生命周期 Hooks".loc, "hooks lifecycle plugin pretooluse fail-open 钩子 插件") { showHooksDialog = true })
+                    }
+                    add(SearchTarget("MCP 工具与技能看板".loc, "mcp skills plugins automations 技能 插件 定时任务") { onOpenMcpSkills() })
+                    add(SearchTarget("智能辅助".loc, "ai assist translate prompt compact rehydrate 翻译 辅助") { onOpenAIAssist() })
+                    if (isPaired && !isDemoMode) {
+                        add(SearchTarget("已配对主机".loc, "paired host gateway device 配对 主机 网关") { onOpenPairedHosts() })
+                    }
+                    add(SearchTarget("网络诊断".loc, "network lan custom url probe diagnostics 网络 诊断 地址") { onOpenNetworkDiagnostics() })
+                    add(SearchTarget("上下文压缩".loc, "compact context memory 压缩 上下文") { onOpenCompactSettings() })
+                    add(SearchTarget("文件与存储".loc, "files storage upload transfer cache 文件 存储 缓存") { onOpenFilesAndStorage() })
+                    add(SearchTarget("提醒类别".loc, "notification alert sound 通知 提醒 声音") { onOpenNotificationAlerts() })
+                    add(SearchTarget("桌面端与网关更新".loc, "update changelog version 更新 版本") { onOpenHostUpdates() })
+                }
+                val hits = allTargets.filter {
+                    it.label.lowercase().contains(q) || it.keywords.contains(q)
+                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(colors.surface)
+                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                ) {
+                    if (hits.isEmpty()) {
+                        Text(
+                            text = "未找到匹配的设置项".loc,
+                            color = colors.textMuted,
+                            fontSize = 13.sp,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        )
+                    } else {
+                        hits.forEachIndexed { idx, hit ->
+                            if (idx > 0) {
+                                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        settingsSearchQuery = ""
+                                        hit.action()
+                                    }
+                                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = hit.label,
+                                    color = colors.textPrimary,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = colors.textMuted,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
         // MARK: - 1. 设备配对与鉴权 (方案 B · 1:1 iOS 对齐)
         val hostCount = gwProfiles.size
         val canManageHosts = isPaired && !isDemoMode
@@ -1745,6 +1873,79 @@ private fun MainSettingsContent(
                         tint = colors.textMuted,
                         modifier = Modifier.size(16.dp)
                     )
+                }
+                if (isPaired && !isDemoMode && geminiKeyStatus?.supported == true && geminiKeyStatus?.unsupported != true) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    val isConfigured = geminiKeyStatus?.isConfigured == true
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showGeminiKeyDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "Gemini API 密钥".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "使用个人 AI Studio API Key 抵扣额度".loc,
+                                color = colors.textMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Text(
+                            text = if (isConfigured) "已配置".loc else "未设置".loc,
+                            color = if (isConfigured) colors.accentGreen else colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                if (isPaired && !isDemoMode) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { showHooksDialog = true }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "生命周期 Hooks".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "全局、工作区与插件只读 Hooks · Fail-Open".loc,
+                                color = colors.textMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Text(
+                            text = hooksCount?.let { "%d 项".loc(it) } ?: "查看".loc,
+                            color = colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            modifier = Modifier.padding(end = 6.dp)
+                        )
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 val summaryLocaleKey = LocalConfiguration.current.locales.toLanguageTags()
@@ -2961,6 +3162,405 @@ private fun MainSettingsContent(
 
         Spacer(modifier = Modifier.height(24.dp))
     }
+
+    if (showGeminiKeyDialog) {
+        GeminiApiKeySettingsDialog(
+            initialStatus = geminiKeyStatus,
+            onUpdated = { updated -> geminiKeyStatus = updated },
+            onDismiss = { showGeminiKeyDialog = false }
+        )
+    }
+
+    if (showHooksDialog) {
+        LifecycleHooksSettingsDialog(
+            onCountUpdated = { c -> hooksCount = c },
+            onDismiss = { showHooksDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun GeminiApiKeySettingsDialog(
+    initialStatus: GeminiApiKeyStatusResponse?,
+    onUpdated: (GeminiApiKeyStatusResponse) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val scope = rememberCoroutineScope()
+    var status by remember { mutableStateOf(initialStatus) }
+    var apiKeyInput by remember { mutableStateOf("") }
+    var isSaving by remember { mutableStateOf(false) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var isError by remember { mutableStateOf(false) }
+    var showRestartHint by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        ApiClient.defaultInstance?.fetchGeminiApiKeyStatus()?.onSuccess { st ->
+            status = st
+            onUpdated(st)
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = { if (!isSaving) onDismiss() },
+        containerColor = colors.surface,
+        title = {
+            Text(
+                text = "Gemini API 密钥".loc,
+                fontSize = 16.sp,
+                fontWeight = FontWeight.Bold,
+                color = colors.textPrimary
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                val configured = status?.isConfigured == true
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (configured) colors.accentGreen else colors.textMuted)
+                    )
+                    Text(
+                        text = if (configured) {
+                            status?.maskedKey?.takeIf { it.isNotBlank() }?.let { "已配置 (%s)".loc(it) } ?: "已配置个人密钥".loc
+                        } else {
+                            "当前未设置个人密钥".loc
+                        },
+                        fontSize = 13.sp,
+                        color = colors.textSecondary
+                    )
+                }
+                OutlinedTextField(
+                    value = apiKeyInput,
+                    onValueChange = { apiKeyInput = it },
+                    singleLine = true,
+                    visualTransformation = PasswordVisualTransformation(),
+                    placeholder = { Text("输入 AIza… 个人 Gemini API Key".loc, fontSize = 12.5.sp) },
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text(
+                    text = "仅用于个人 AI Studio 密钥抵扣；保存或清除后建议重启电脑端 Antigravity 使其完全生效。".loc,
+                    fontSize = 11.5.sp,
+                    color = colors.textMuted
+                )
+                if (showRestartHint) {
+                    Text(
+                        text = "配置已更新，请重启桌面端 Antigravity 使密钥变更完全生效。".loc,
+                        fontSize = 12.sp,
+                        color = colors.accentOrange,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                if (!notice.isNullOrBlank()) {
+                    Text(
+                        text = notice.orEmpty(),
+                        fontSize = 12.sp,
+                        color = if (isError) colors.accentRed else colors.accentGreen
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (status?.isConfigured == true) {
+                    TextButton(
+                        enabled = !isSaving,
+                        onClick = {
+                            isSaving = true
+                            notice = null
+                            scope.launch {
+                                ApiClient.defaultInstance?.setGeminiApiKey("")?.onSuccess { res ->
+                                    if (res.ok == true) {
+                                        val refreshed = res.status ?: GeminiApiKeyStatusResponse(supported = true, hasApiKey = false, configured = false)
+                                        status = refreshed
+                                        onUpdated(refreshed)
+                                        apiKeyInput = ""
+                                        showRestartHint = res.restartRequired == true
+                                        notice = "已清除个人 Gemini API 密钥".loc
+                                        isError = false
+                                    } else {
+                                        notice = res.error ?: "清除失败".loc
+                                        isError = true
+                                    }
+                                }?.onFailure { err ->
+                                    notice = err.message ?: "清除失败".loc
+                                    isError = true
+                                }
+                                isSaving = false
+                            }
+                        }
+                    ) {
+                        Text("清除".loc, color = colors.accentRed)
+                    }
+                }
+                Button(
+                    enabled = !isSaving && apiKeyInput.trim().isNotEmpty(),
+                    onClick = {
+                        val key = apiKeyInput.trim()
+                        isSaving = true
+                        notice = null
+                        scope.launch {
+                            ApiClient.defaultInstance?.setGeminiApiKey(key)?.onSuccess { res ->
+                                if (res.ok == true) {
+                                    val refreshed = res.status ?: GeminiApiKeyStatusResponse(supported = true, hasApiKey = true, configured = true)
+                                    status = refreshed
+                                    onUpdated(refreshed)
+                                    apiKeyInput = ""
+                                    showRestartHint = res.restartRequired == true
+                                    notice = "已保存个人 Gemini API 密钥".loc
+                                    isError = false
+                                } else {
+                                    notice = res.error ?: "保存失败".loc
+                                    isError = true
+                                }
+                            }?.onFailure { err ->
+                                notice = err.message ?: "保存失败".loc
+                                isError = true
+                            }
+                            isSaving = false
+                        }
+                    }
+                ) {
+                    Text("保存".loc)
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !isSaving, onClick = onDismiss) {
+                Text("关闭".loc, color = colors.textSecondary)
+            }
+        }
+    )
+}
+
+@Composable
+private fun LifecycleHooksSettingsDialog(
+    onCountUpdated: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val scope = rememberCoroutineScope()
+    var resp by remember { mutableStateOf<HooksListResponseDto?>(null) }
+    var isLoading by remember { mutableStateOf(true) }
+    var busyKey by remember { mutableStateOf<String?>(null) }
+    var expandedKeys by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    fun loadHooks() {
+        scope.launch {
+            isLoading = true
+            errorMsg = null
+            ApiClient.defaultInstance?.fetchLifecycleHooks()?.onSuccess { data ->
+                resp = data
+                onCountUpdated(data.hooks.size)
+            }?.onFailure { err ->
+                errorMsg = err.message ?: "加载 Hooks 失败".loc
+            }
+            isLoading = false
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        loadHooks()
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = colors.surface,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "生命周期 Hooks".loc,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(onClick = { loadHooks() }, modifier = Modifier.size(28.dp)) {
+                    Icon(Icons.Default.Refresh, contentDescription = "刷新".loc, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                }
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(max = 420.dp)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                if (isLoading && resp == null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(vertical = 12.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.accentIndigo)
+                        Text("正在加载 Hooks…".loc, fontSize = 13.sp, color = colors.textSecondary)
+                    }
+                } else if (!errorMsg.isNullOrBlank()) {
+                    Text(errorMsg.orEmpty(), fontSize = 13.sp, color = colors.accentRed)
+                } else {
+                    val allHooks = resp?.hooks.orEmpty()
+                    if (allHooks.isEmpty()) {
+                        Text(
+                            text = "尚未发现全局、工作区或插件生命周期 Hooks。".loc,
+                            fontSize = 13.sp,
+                            color = colors.textSecondary
+                        )
+                    } else {
+                        val groups = listOf(
+                            Triple("global", "全局 Hooks".loc, allHooks.filter { it.scope == "global" }),
+                            Triple("workspace", "工作区 Hooks".loc, allHooks.filter { it.scope == "workspace" }),
+                            Triple("plugin", "插件 Hooks (只读)".loc, allHooks.filter { it.scope == "plugin" || it.isReadOnly })
+                        ).filter { it.third.isNotEmpty() }
+
+                        groups.forEach { (_, groupTitle, items) ->
+                            Text(
+                                text = groupTitle,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textMuted
+                            )
+                            items.forEach { item ->
+                                val key = item.stableKey
+                                val isExpanded = expandedKeys.contains(key)
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(colors.surfaceVariant)
+                                        .clickable {
+                                            expandedKeys = if (isExpanded) expandedKeys - key else expandedKeys + key
+                                        }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                Text(
+                                                    text = item.name,
+                                                    fontSize = 13.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = colors.textPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f, fill = false)
+                                                )
+                                                if (item.isReadOnly) {
+                                                    Text(
+                                                        text = "只读".loc,
+                                                        fontSize = 10.sp,
+                                                        color = colors.accentBlue,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(colors.accentBlue.copy(alpha = 0.14f))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                                if (item.failMode == "fail_open") {
+                                                    Text(
+                                                        text = "Fail-Open",
+                                                        fontSize = 10.sp,
+                                                        color = colors.accentOrange,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(6.dp))
+                                                            .background(colors.accentOrange.copy(alpha = 0.14f))
+                                                            .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                    )
+                                                }
+                                            }
+                                            val metaParts = buildList {
+                                                if (!item.pluginName.isNullOrBlank()) add(item.pluginName)
+                                                if (item.events.isNotEmpty()) add(item.events.joinToString(" · "))
+                                            }
+                                            if (metaParts.isNotEmpty()) {
+                                                Text(
+                                                    text = metaParts.joinToString(" · "),
+                                                    fontSize = 11.sp,
+                                                    color = colors.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                        if (!item.isReadOnly) {
+                                            Switch(
+                                                checked = item.enabled,
+                                                enabled = busyKey != key,
+                                                onCheckedChange = { nextEnabled ->
+                                                    busyKey = key
+                                                    scope.launch {
+                                                        ApiClient.defaultInstance?.toggleLifecycleHook(
+                                                            scope = item.scope,
+                                                            name = item.name,
+                                                            enabled = nextEnabled,
+                                                            sourceDir = item.sourceDir
+                                                        )?.onSuccess { updated ->
+                                                            resp = updated
+                                                            onCountUpdated(updated.hooks.size)
+                                                        }?.onFailure { err ->
+                                                            errorMsg = err.message ?: "切换失败".loc
+                                                        }
+                                                        busyKey = null
+                                                    }
+                                                }
+                                            )
+                                        }
+                                    }
+                                    if (isExpanded && item.handlers.isNotEmpty()) {
+                                        HorizontalDivider(color = colors.separator.copy(alpha = 0.3f), thickness = 0.5.dp)
+                                        item.handlers.forEach { h ->
+                                            Text(
+                                                text = buildString {
+                                                    append(h.event)
+                                                    if (!h.matcher.isNullOrBlank()) append(" [").append(h.matcher).append("]")
+                                                    if (h.commandPreview.isNotBlank()) append(": ").append(h.commandPreview)
+                                                },
+                                                fontSize = 10.5.sp,
+                                                fontFamily = FontFamily.Monospace,
+                                                color = colors.textSecondary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    val warnings = resp?.warnings.orEmpty()
+                    if (warnings.isNotEmpty()) {
+                        warnings.forEach { w ->
+                            Text(
+                                text = "⚠ ${w.message}",
+                                fontSize = 11.sp,
+                                color = colors.accentOrange
+                            )
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("关闭".loc, color = colors.accentIndigo)
+            }
+        }
+    )
 }
 
 @Composable
@@ -8301,15 +8901,8 @@ private fun AgentPermissionsSubpageContent(
     val options = listOf(
         PermOpt(
             id = "strict",
-            title = "严格审批".loc,
-            subtitle = t14Perm("命令与文件修改前均需确认", "執行指令與修改檔案前均須確認", "Ask before running commands or editing files", "コマンド実行やファイル編集の前に確認する", "Komut çalıştırmadan veya dosya düzenlemeden önce sor", "Luôn hỏi trước khi chạy lệnh hoặc sửa tệp", "명령 실행 또는 파일 편집 전 항상 확인", "Perguntar antes de executar comandos ou editar arquivos", "Запрашивать подтверждение команд и правок файлов", "Preguntar antes de ejecutar comandos o editar archivos", "Vor Befehlen oder Dateibearbeitungen fragen", "Demander avant d'exécuter une commande ou modifier un fichier", "Tanya sebelum menjalankan perintah atau mengedit file", "ถามก่อนรันคำสั่งหรือแก้ไขไฟล์ทุกครั้ง"),
-            icon = Icons.Default.Lock,
-            tint = colors.textSecondary
-        ),
-        PermOpt(
-            id = "default",
-            title = "默认沙箱".loc,
-            subtitle = t14Perm("安全命令自动执行，其余需确认", "安全指令自動執行，其餘須確認", "Auto-run safe commands; confirm others", "安全なコマンドは自動実行、その他は確認", "Güvenli komutları otomatik çalıştır; diğerlerini sor", "Tự chạy lệnh an toàn; xác nhận các lệnh khác", "안전한 명령은 자동 실행, 나머지는 확인", "Executar comandos seguros automaticamente; confirmar outros", "Безопасные команды автоматически, остальные — с подтверждением", "Ejecutar comandos seguros automáticamente; confirmar los demás", "Sichere Befehle automatisch, andere bestätigen", "Exécuter les commandes sûres ; confirmer le reste", "Jalankan otomatis perintah aman; konfirmasi lainnya", "รันคำสั่งปลอดภัยอัตโนมัติ และยืนยันคำสั่งอื่น"),
+            title = "请求审批 (沙箱)".loc,
+            subtitle = t14Perm("命令与关键写入前请求审批（沙箱保护）", "指令與關鍵寫入前請求審批（沙盒保護）", "Request review before running commands or key edits (sandboxed)", "コマンド実行や主要な編集の前に承認を求める（サンドボックス保護）", "Komut çalıştırmadan veya önemli düzenlemelerden önce onay iste (sanal alan)", "Yêu cầu duyệt trước khi chạy lệnh hoặc chỉnh sửa quan trọng (Sandbox)", "명령 실행 또는 주요 편집 전 승인 요청 (샌드박스)", "Solicitar revisão antes de executar comandos ou edições principais (sandbox)", "Запрашивать проверку перед командами и важными правками (песочница)", "Solicitar revisión antes de ejecutar comandos o cambios clave (sandbox)", "Vor Befehlen oder wichtigen Änderungen Prüfung anfordern (Sandbox)", "Demander une validation avant les commandes ou modifications clés (bac à sable)", "Minta persetujuan sebelum menjalankan perintah atau edit penting (sandbox)", "ขออนุมัติก่อนรันคำสั่งหรือแก้ไขสำคัญ (แซนด์บ็อกซ์)"),
             icon = Icons.Default.Shield,
             tint = colors.accentBlue
         ),
@@ -8371,7 +8964,8 @@ private fun AgentPermissionsSubpageContent(
                             modifier = Modifier.padding(start = 48.dp)
                         )
                     }
-                    val selected = globalPermMode == opt.id
+                    val normalizedPermMode = if (globalPermMode == "default" || globalPermMode == "sandbox") "strict" else globalPermMode
+                    val selected = normalizedPermMode == opt.id
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()

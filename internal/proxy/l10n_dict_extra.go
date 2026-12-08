@@ -1261,6 +1261,11 @@ var l10nSafe = map[string]string{
 	"Gemini API key status is unavailable.":                                                               "无法获取 Gemini API 密钥状态。",
 	"Runs on this machine":                                                                                "在本机运行",
 	"Runs in a cloud environment":                                                                         "在云端环境中运行",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "设置搜索",
+	"Move to Project": "移动到项目",
+	"Get more access": "获取更多额度",
+	"5-hour usage limit reached": "已达 5 小时滚动使用上限",
 }
 
 // l10nTern: short labels that may double as values elsewhere; translated only as a UI property

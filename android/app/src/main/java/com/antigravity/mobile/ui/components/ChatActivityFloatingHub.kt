@@ -215,6 +215,7 @@ fun ChatActivityFloatingHub(
     var isDeliverablesCollapsed by remember(cascadeId) { mutableStateOf(false) }
     var expandedCommandIds by remember(cascadeId) { mutableStateOf(setOf<String>()) }
     var activeTerminalTaskId by remember(cascadeId) { mutableStateOf<String?>(null) }
+    var liveTerminalTitle by remember(cascadeId) { mutableStateOf<String?>(null) }
     var terminalLog by remember(cascadeId) { mutableStateOf("") }
     var terminalInput by remember(cascadeId) { mutableStateOf("") }
     var copiedCommandId by remember(cascadeId) { mutableStateOf<String?>(null) }
@@ -231,12 +232,20 @@ fun ChatActivityFloatingHub(
 
     DisposableEffect(activeTerminalTaskId, isExpanded) {
         val tid = if (isExpanded) activeTerminalTaskId else null
+        liveTerminalTitle = null
         var ws: WebSocket? = null
         if (!tid.isNullOrBlank()) {
             ws = ApiClient.defaultInstance?.openTerminalWebSocket(tid, object : WebSocketListener() {
                 override fun onMessage(webSocket: WebSocket, text: String) {
                     val chunk = try {
                         val obj = JSONObject(text)
+                        if (obj.optString("type") == "title") {
+                            val titleVal = obj.optString("title").trim()
+                            if (titleVal.isNotEmpty()) liveTerminalTitle = titleVal
+                            return
+                        }
+                        val dynTitle = obj.optString("displayTitle").ifBlank { obj.optString("windowTitle") }.trim()
+                        if (dynTitle.isNotEmpty()) liveTerminalTitle = dynTitle
                         obj.optString("output").ifBlank { obj.optString("data").ifBlank { obj.optString("chunk") } }
                     } catch (_: Exception) {
                         text
@@ -1083,6 +1092,29 @@ fun ChatActivityFloatingHub(
                                                                 .padding(8.dp),
                                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                                         ) {
+                                                            if (!liveTerminalTitle.isNullOrBlank()) {
+                                                                Row(
+                                                                    verticalAlignment = Alignment.CenterVertically,
+                                                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                                                    modifier = Modifier.fillMaxWidth()
+                                                                ) {
+                                                                    Icon(
+                                                                        imageVector = Icons.Default.Terminal,
+                                                                        contentDescription = null,
+                                                                        tint = Color(0xFF14B8A6),
+                                                                        modifier = Modifier.size(11.dp)
+                                                                    )
+                                                                    Text(
+                                                                        text = liveTerminalTitle.orEmpty(),
+                                                                        color = Color(0xFF8BE9FD),
+                                                                        fontSize = 10.sp,
+                                                                        fontWeight = FontWeight.SemiBold,
+                                                                        fontFamily = FontFamily.Monospace,
+                                                                        maxLines = 1,
+                                                                        overflow = TextOverflow.Ellipsis
+                                                                    )
+                                                                }
+                                                            }
                                                             Text(
                                                                 text = terminalLog.ifBlank { "等待终端输出流…".loc },
                                                                 color = Color(0xFFE5E5EA),

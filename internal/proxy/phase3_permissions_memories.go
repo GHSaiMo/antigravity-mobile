@@ -38,6 +38,94 @@ type PermissionState struct {
 	CascadeID              string `json:"cascadeId,omitempty"`
 	CascadeMode            string `json:"cascadeMode,omitempty"`
 	IsCascadeOverride      bool   `json:"isCascadeOverride,omitempty"`
+	ConsolidatedPresets    bool   `json:"consolidatedPresets,omitempty"`
+}
+
+// isAntigravityVersionAtLeast reports whether a version string like "2.39.0" is >= (wantMajor, wantMinor, wantPatch).
+func isAntigravityVersionAtLeast(ver string, wantMajor, wantMinor, wantPatch int) bool {
+	ver = strings.TrimSpace(strings.TrimPrefix(strings.ToLower(ver), "v"))
+	if ver == "" {
+		return false
+	}
+	if idx := strings.IndexAny(ver, "-+"); idx >= 0 {
+		ver = ver[:idx]
+	}
+	parts := strings.Split(ver, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	parsePart := func(s string) (int, bool) {
+		n := 0
+		if s == "" {
+			return 0, false
+		}
+		for i := 0; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				return 0, false
+			}
+			n = n*10 + int(s[i]-'0')
+		}
+		return n, true
+	}
+	maj, ok1 := parsePart(parts[0])
+	min, ok2 := parsePart(parts[1])
+	pat := 0
+	if len(parts) >= 3 {
+		if p, ok := parsePart(parts[2]); ok {
+			pat = p
+		}
+	}
+	if !ok1 || !ok2 {
+		return false
+	}
+	if maj != wantMajor {
+		return maj > wantMajor
+	}
+	if min != wantMinor {
+		return min > wantMinor
+	}
+	return pat >= wantPatch
+}
+
+// isConsolidatedPermissionsUpstream reports whether the connected Antigravity upstream uses
+// 2.39.0+ consolidated 3-tier permissions (Request Review / Auto / Turbo, where Default is merged
+// into Request Review). Returns false for <= 2.38.0 or offline hosts to preserve full backward compat.
+func (p *Proxy) isConsolidatedPermissionsUpstream() bool {
+	if p == nil {
+		return false
+	}
+	if known, present := p.hasUpstreamLSRPC("SetDefaultRemotePlugin"); known && present {
+		return true
+	}
+	st, ok := p.compat.get()
+	return ok && isAntigravityVersionAtLeast(st.Version, 2, 39, 0)
+}
+
+func foldConsolidatedPermissionState(state PermissionState, consolidated bool) PermissionState {
+	if !consolidated {
+		return state
+	}
+	state.ConsolidatedPresets = true
+	if state.Mode == "default" {
+		state.Preset = "strict"
+		state.Mode = "strict"
+		state.Label = "请求审批 (沙箱)"
+		state.IsUnlocked = false
+		state.PermissionPreset = "AGENT_PERMISSION_PRESET_REQUEST_REVIEW"
+		state.EnableTerminalSandbox = true
+	} else if state.Mode == "strict" {
+		state.Label = "请求审批 (沙箱)"
+	}
+	if state.GlobalMode == "default" {
+		state.GlobalMode = "strict"
+		state.GlobalLabel = "请求审批 (沙箱)"
+	} else if state.GlobalMode == "strict" {
+		state.GlobalLabel = "请求审批 (沙箱)"
+	}
+	if state.CascadeMode == "default" {
+		state.CascadeMode = "strict"
+	}
+	return state
 }
 
 // upstreamCascadePermPresets is a read-only observation cache mirroring Antigravity Desktop's
@@ -504,7 +592,7 @@ func (p *Proxy) resolveGlobalPermissionState(ctx context.Context) PermissionStat
 	}
 	state.GlobalMode = state.Mode
 	state.GlobalLabel = state.Label
-	return state
+	return foldConsolidatedPermissionState(state, p.isConsolidatedPermissionsUpstream())
 }
 
 // resolveDesktopCascadePermissionMode reads the authoritative per-conversation permission_preset
@@ -553,7 +641,7 @@ func (p *Proxy) buildCascadePermissionResponse(ctx context.Context, cascadeID st
 		eff.CascadeID = cascadeID
 		eff.CascadeMode = overrideMode
 		eff.IsCascadeOverride = true
-		return eff
+		return foldConsolidatedPermissionState(eff, globalState.ConsolidatedPresets)
 	}
 	globalState.CascadeID = cascadeID
 	globalState.CascadeMode = ""
@@ -651,6 +739,11 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
+	consolidated := p.isConsolidatedPermissionsUpstream()
+	if consolidated && !isInherit && normMode == "default" {
+		normMode = "strict"
+	}
+
 	upPreset := upstreamPresetForCanonicalMode(normMode)
 	if isInherit {
 		upPreset = "AGENT_PERMISSION_PRESET_UNSPECIFIED"
@@ -706,7 +799,7 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	eff.CascadeID = cid
 	eff.CascadeMode = normMode
 	eff.IsCascadeOverride = true
-	writeJSONStatus(w, http.StatusOK, eff)
+	writeJSONStatus(w, http.StatusOK, foldConsolidatedPermissionState(eff, consolidated))
 }
 
 // HandlePermissions gets or updates Antigravity's global default permission settings.
@@ -742,6 +835,7 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	consolidated := p.isConsolidatedPermissionsUpstream()
 	target := strings.TrimSpace(req.Preset)
 	if m := strings.ToLower(strings.TrimSpace(req.Mode)); m != "" {
 		switch m {
@@ -750,11 +844,20 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 		case "turbo":
 			target = "agent_permission_preset_turbo"
 		case "default", "sandbox":
-			target = "agent_permission_preset_default"
+			if consolidated {
+				target = "agent_permission_preset_request_review"
+			} else {
+				target = "agent_permission_preset_default"
+			}
 		case "strict", "request_review":
 			target = "agent_permission_preset_request_review"
 		default:
 			target = m
+		}
+	} else if consolidated {
+		switch strings.ToLower(target) {
+		case "default", "sandbox", "agent_permission_preset_default":
+			target = "agent_permission_preset_request_review"
 		}
 	}
 	_, upPreset, execPolicy, filePolicy, _ := permissionPresetProfile(target)
@@ -798,7 +901,7 @@ func (p *Proxy) HandlePermissions(w http.ResponseWriter, r *http.Request) {
 			state := buildPermissionStateFromMode(resolvedMode, "upstream")
 			state.GlobalMode = state.Mode
 			state.GlobalLabel = state.Label
-			writeJSONStatus(w, http.StatusOK, state)
+			writeJSONStatus(w, http.StatusOK, foldConsolidatedPermissionState(state, consolidated))
 			return
 		}
 

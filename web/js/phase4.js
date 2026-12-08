@@ -54,6 +54,7 @@
         <div class="p4-bv-controls">
           <div class="p4-bv-actions">
             <button type="button" class="p3-mini-btn primary" id="p4-bv-takeover">点击接管</button>
+            <button type="button" class="p3-mini-btn" id="p4-bv-save" title="保存当前画面为图片">保存图片</button>
             <button type="button" class="p3-mini-btn" id="p4-bv-up">↑ 上滚</button>
             <button type="button" class="p3-mini-btn" id="p4-bv-down">↓ 下滚</button>
             <button type="button" class="p3-mini-btn" data-bv-key="Enter">Enter</button>
@@ -91,6 +92,20 @@
         } else {
           await this.ensureBrowserControl();
         }
+      });
+      document.getElementById("p4-bv-save")?.addEventListener("click", () => {
+        const imgEl = document.getElementById("p4-bv-img");
+        if (!imgEl || !imgEl.src || imgEl.classList.contains("hidden")) {
+          showToast?.(_t("暂无可保存的浏览器画面"));
+          return;
+        }
+        const a = document.createElement("a");
+        a.href = imgEl.src;
+        a.download = `antigravity-browser-${Date.now()}.png`;
+        document.body.appendChild(a);
+        a.click();
+        a.remove();
+        showToast?.(_t("已保存浏览器图片"));
       });
       document.getElementById("p4-bv-up")?.addEventListener("click", () => {
         this.sendBrowserAction("BROWSER_VIEWER_CONTROL_ACTION_INPUT_EVENT", {
@@ -1110,6 +1125,94 @@
         const msg = err?.message || _t("暂未配置 SSH 远端主机");
         listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
       }
+      this.renderCloudRemoteExtras(container);
+    },
+
+    async renderCloudRemoteExtras(container) {
+      if (!container) return;
+      let extrasEl = container.querySelector("#p4-cloud-extras");
+      if (!extrasEl) {
+        extrasEl = document.createElement("div");
+        extrasEl.id = "p4-cloud-extras";
+        extrasEl.style.marginTop = "14px";
+        container.appendChild(extrasEl);
+      }
+      try {
+        const [skRes, plRes] = await Promise.all([
+          fetch("/gateway/remote/skills").then((r) => r.json()).catch(() => ({})),
+          fetch("/gateway/remote/plugins").then((r) => r.json()).catch(() => ({})),
+        ]);
+        const localSkills = Array.isArray(skRes.localSkills) ? skRes.localSkills : [];
+        const plugins = Array.isArray(plRes.plugins) ? plRes.plugins : [];
+        const parts = [];
+        if (typeof activeCascadeId === "string" && activeCascadeId) {
+          parts.push(`
+            <div class="p3-section-header"><span>${_esc(_t("云端会话管理"))}</span></div>
+            <div class="p3-list">
+              <div class="p3-row">
+                <div class="p3-row-main">
+                  <div class="p3-row-title">${_esc(_t("移动到云端项目"))}</div>
+                  <div class="p3-row-sub">${_esc(_t("将当前远程会话移入其他项目、新建项目或退回独立会话"))}</div>
+                </div>
+                <button type="button" class="p3-mini-btn primary" id="p4-btn-move-remote-proj">${_esc(_t("移动"))}</button>
+              </div>
+            </div>`);
+        }
+        if (skRes.supported && localSkills.length) {
+          parts.push(`
+            <div class="p3-section-header" style="margin-top:12px;"><span>${_esc(_t("上传本地 Skill 到云端"))}</span></div>
+            <div class="p3-list">
+              ${localSkills.slice(0, 12).map((sk, idx) => `
+                <div class="p3-row">
+                  <div class="p3-row-main">
+                    <div class="p3-row-title">${_esc(sk.name)}</div>
+                    <div class="p3-row-sub monospaced">${_esc(sk.scope || "")}</div>
+                  </div>
+                  <button type="button" class="p3-mini-btn" data-upload-skill="${idx}">${_esc(_t("上传"))}</button>
+                </div>`).join("")}
+            </div>`);
+        }
+        if (plRes.supported && plugins.length) {
+          parts.push(`
+            <div class="p3-section-header" style="margin-top:12px;"><span>${_esc(_t("云端默认插件"))}</span></div>
+            <div class="p3-list">
+              ${plugins.map((pl) => {
+                const pid = pl.id || pl.pluginId || pl.name || "";
+                const isDef = Boolean(pl.isDefault || pl.default);
+                return `
+                  <div class="p3-row">
+                    <div class="p3-row-main">
+                      <div class="p3-row-title">${_esc(pl.displayName || pl.name || pid)} ${isDef ? `<span class="p3-badge" style="color:#0d9488;">${_esc(_t("默认"))}</span>` : ""}</div>
+                    </div>
+                    <button type="button" class="p3-mini-btn ${isDef ? "" : "primary"}" data-default-rplugin="${_esc(pid)}" data-default-next="${isDef ? "0" : "1"}">${_esc(isDef ? _t("取消默认") : _t("设为默认"))}</button>
+                  </div>`;
+              }).join("")}
+            </div>`);
+        }
+        extrasEl.innerHTML = parts.join("");
+        extrasEl.querySelector("#p4-btn-move-remote-proj")?.addEventListener("click", () => {
+          this.openMoveRemoteProjectDialog(activeCascadeId);
+        });
+        extrasEl.querySelectorAll("[data-upload-skill]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const sk = localSkills[Number(btn.getAttribute("data-upload-skill"))];
+            if (!sk) return;
+            btn.disabled = true;
+            await this.uploadRemoteSkill(sk.path, sk.name);
+            btn.disabled = false;
+          });
+        });
+        extrasEl.querySelectorAll("[data-default-rplugin]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const pid = btn.getAttribute("data-default-rplugin");
+            const next = btn.getAttribute("data-default-next") === "1";
+            btn.disabled = true;
+            await this.setDefaultRemotePlugin(pid, next);
+            btn.disabled = false;
+            this.renderCloudRemoteExtras(container);
+          });
+        });
+      } catch (_) {}
     },
 
     stopSshPoll() {
@@ -1188,6 +1291,81 @@
           inFlight = false;
         }
       }, 950);
+    },
+
+    // --- 5b. Antigravity 2.39.0 Remote Conversation Tools (Move to Project, Remote Skills, Default Remote Plugin) ---
+    async openMoveRemoteProjectDialog(cascadeId, onDone) {
+      if (!cascadeId) return;
+      const target = await window.MgyDialog.prompt(_t("输入目标云端项目 ID（留空则移回独立会话，输入 new:<项目名> 可新建项目）："), "", { title: _t("移动到项目") });
+      if (target === null) return;
+      const trimmed = target.trim();
+      const payload = { cascadeId };
+      if (!trimmed) {
+        payload.standalone = true;
+      } else if (trimmed.toLowerCase().startsWith("new:")) {
+        payload.createProjectName = trimmed.slice(4).trim();
+      } else {
+        payload.projectId = trimmed;
+      }
+      try {
+        const r = await fetch("/gateway/remote/move-project", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (d.unsupported) {
+          showToast?.(_t("当前宿主机未启用云端项目移动能力"), 2800);
+          return;
+        }
+        if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+        showToast?.(payload.standalone ? _t("已移回独立会话") : _t("已移动到目标项目"), 2400);
+        onDone?.();
+      } catch (err) {
+        showToast?.(_t("移动到项目失败: ") + (err.message || err), 3000);
+      }
+    },
+
+    async uploadRemoteSkill(skillPath, name) {
+      try {
+        const r = await fetch("/gateway/remote/skills", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ skillPath, name }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (d.unsupported) {
+          showToast?.(_t("当前宿主机未启用云端 Skill 上传"), 2800);
+          return false;
+        }
+        if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+        showToast?.(_t("已上传技能到云端"), 2400);
+        return true;
+      } catch (err) {
+        showToast?.(_t("上传远程技能失败: ") + (err.message || err), 3000);
+        return false;
+      }
+    },
+
+    async setDefaultRemotePlugin(pluginId, enabled = true) {
+      try {
+        const r = await fetch("/gateway/remote/plugins", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "set_default", pluginId, enabled }),
+        });
+        const d = await r.json().catch(() => ({}));
+        if (d.unsupported) {
+          showToast?.(_t("当前宿主机未启用云端插件管理"), 2800);
+          return false;
+        }
+        if (!r.ok || d.ok === false) throw new Error(d.error || `HTTP ${r.status}`);
+        showToast?.(_t("已更新默认远程插件"), 2400);
+        return true;
+      } catch (err) {
+        showToast?.(_t("更新远程插件失败: ") + (err.message || err), 3000);
+        return false;
+      }
     },
 
     // --- 6. Worktree PR Create / Update (Embedded in #sheet-git) ---

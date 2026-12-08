@@ -697,6 +697,15 @@ var l10nSafeZhHant = map[string]string{
 	"Gemini API key status is unavailable.":                                     "無法取得 Gemini API 金鑰狀態。",
 	"Runs on this machine":                                                      "在本機執行",
 	"Runs in a cloud environment":                                               "在雲端環境中執行",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "設定搜尋",
+	"Move to Project": "移至專案",
+	"Get more access": "取得更多使用權限",
+	"5-hour usage limit reached": "已達 5 小時滾動使用上限",
+	"Select another model": "選擇其他模型",
+	"Fork in Current Folder": "在目前資料夾中分叉",
+	"Fork in New Git Worktree": "在新 Git 工作樹中分叉",
+	"Save Image": "儲存圖片",
 }
 
 var l10nHeaderPropZhHant = map[string]string{

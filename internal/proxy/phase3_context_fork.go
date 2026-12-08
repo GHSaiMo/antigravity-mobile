@@ -637,11 +637,19 @@ func (p *Proxy) HandleCascadeFork(w http.ResponseWriter, r *http.Request) {
 	if cid == "" {
 		cid, _ = resp["cascade_id"].(string)
 	}
+	if cid != "" {
+		port, token := p.ActiveUpstream()
+		parentTitle := p.lookupCascadeTitle(req.CascadeID, port, token)
+		recordForkLineage(cid, req.CascadeID, parentTitle, req.StepIndex, req.CreateWorktree)
+	}
 	p.notifyStreamTouch(cid)
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
-		"ok":        true,
-		"cascadeId": cid,
-		"raw":       resp,
+		"ok":             true,
+		"cascadeId":      cid,
+		"parentCascadeId": req.CascadeID,
+		"forkStepIndex":  req.StepIndex,
+		"createWorktree": req.CreateWorktree,
+		"raw":            resp,
 	})
 }
 

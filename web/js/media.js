@@ -4537,6 +4537,19 @@ function renderMarkdown(md, options = {}) {
           const indent = Math.min(4, Math.floor(leading / 2));
           listItems.push({ text: lLine.replace(/^[-*+•]\s+/, ""), indent });
           i++;
+        } else if (lLine === "") {
+          // Antigravity 2.39.0: preserve loose Markdown lists separated by blank lines so [/] task checkboxes render consistently.
+          let look = i + 1;
+          while (look < lines.length && lines[look].trim() === "") look++;
+          const nextTrim = look < lines.length ? lines[look].trim() : "";
+          const continues = isOrdered
+            ? /^\d+[.)]\s+/.test(nextTrim)
+            : (nextTrim.startsWith("- ") || nextTrim.startsWith("* ") || nextTrim.startsWith("+ ") || nextTrim.startsWith("• "));
+          if (continues) {
+            i = look;
+            continue;
+          }
+          break;
         } else {
           break;
         }

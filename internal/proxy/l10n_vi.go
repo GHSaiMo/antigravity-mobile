@@ -689,6 +689,15 @@ var l10nSafeVi = map[string]string{
 	"Gemini API key status is unavailable.":         "Không có trạng thái khóa API Gemini.",
 	"Runs on this machine":                          "Chạy trên máy này",
 	"Runs in a cloud environment":                   "Chạy trong môi trường đám mây",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "Tìm kiếm cài đặt",
+	"Move to Project": "Chuyển sang dự án",
+	"Get more access": "Nhận thêm quyền truy cập",
+	"5-hour usage limit reached": "Đã đạt giới hạn sử dụng 5 giờ",
+	"Select another model": "Chọn mô hình khác",
+	"Fork in Current Folder": "Rẽ nhánh trong thư mục hiện tại",
+	"Fork in New Git Worktree": "Rẽ nhánh trong Git Worktree mới",
+	"Save Image": "Lưu hình ảnh",
 }
 
 var l10nHeaderPropVi = map[string]string{

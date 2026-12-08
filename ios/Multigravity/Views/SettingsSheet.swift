@@ -36,6 +36,7 @@ public struct SettingsSheet: View {
     @State private var maxPreviewMB: Int = 20
     @State private var maxDownloadMB: Int = 0
     @State private var localCacheBytes: Int64? = nil
+    @State private var settingsSearchQuery: String = ""
     public let linkMonitor: ConversationEventsClient?
     public let onAddGateway: (() -> Void)?
     
@@ -50,6 +51,9 @@ public struct SettingsSheet: View {
     public var body: some View {
         NavigationStack {
             Form {
+                if !settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    settingsSearchResultsSection
+                }
                 // MARK: - 1. 设备配对与鉴权
                 let gwStore = gatewayStore
                 let hostCount = gwStore.profiles.count
@@ -269,6 +273,17 @@ public struct SettingsSheet: View {
                     )
                     if !modelCatalog.orchestratorExecutorOptions.isEmpty {
                         orchestratorExecutorModelPicker()
+                    }
+                    NavigationLink {
+                        GeminiApiKeySettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("Gemini API 密钥")
+                            Spacer()
+                            Text("BYOK")
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(.secondary)
+                        }
                     }
                 }
                 
@@ -723,6 +738,7 @@ public struct SettingsSheet: View {
                     }
                 }
             }
+            .searchable(text: $settingsSearchQuery, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text("搜索设置项…"))
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .presentationDragIndicator(.visible)
@@ -3239,16 +3255,9 @@ private struct AgentPermissionSettingsView: View {
         [
             PresetOption(
                 id: "strict",
-                title: String(localized: "严格审批"),
-                subtitle: String(localized: "命令与文件修改前均需确认"),
+                title: String(localized: "请求审批 (沙箱)"),
+                subtitle: String(localized: "沙箱内自动运行命令，敏感操作前询问"),
                 icon: "lock.shield",
-                tint: .secondary
-            ),
-            PresetOption(
-                id: "default",
-                title: String(localized: "默认沙箱"),
-                subtitle: String(localized: "安全命令自动执行，其余需确认"),
-                icon: "shield.lefthalf.filled",
                 tint: .teal
             ),
             PresetOption(
@@ -3275,7 +3284,8 @@ private struct AgentPermissionSettingsView: View {
                 footer: Text("同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。")
             ) {
                 ForEach(presetOptions) { opt in
-                    let isSelected = confirmedPermissionPreset == opt.id
+                    let normalizedConfirmed = (confirmedPermissionPreset == "default" || confirmedPermissionPreset == "sandbox") ? "strict" : confirmedPermissionPreset
+                    let isSelected = normalizedConfirmed == opt.id
                     Button {
                         guard !isSelected else { return }
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
@@ -3772,6 +3782,186 @@ private struct PairedHostsSettingsView: View {
             try? await Task.sleep(nanoseconds: 1_800_000_000)
             guard !Task.isCancelled else { return }
             copiedToastText = nil
+        }
+    }
+}
+
+extension SettingsSheet {
+    @ViewBuilder
+    fileprivate var settingsSearchResultsSection: some View {
+        let q = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let entries: [(id: String, title: String, keywords: String)] = [
+            ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo 权限 审批 沙箱"),
+            ("apikey", String(localized: "Gemini API 密钥"), "gemini api key byok 密钥 个人 key"),
+            ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),
+            ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist translate hooks 翻译 钩子 回灌"),
+        ].filter { entry in
+            entry.title.lowercased().contains(q) || entry.keywords.lowercased().contains(q)
+        }
+        Section(header: Text("搜索结果")) {
+            if entries.isEmpty {
+                Text("未找到匹配的快捷设置项")
+                    .font(.subheadline)
+                    .foregroundColor(.secondary)
+            } else {
+                ForEach(entries, id: \.id) { item in
+                    switch item.id {
+                    case "perm":
+                        NavigationLink(item.title) {
+                            AgentPermissionSettingsView(
+                                confirmedPermissionPreset: $confirmedPermissionPreset,
+                                onApplyPreset: { applyPermissionPreset($0) }
+                            )
+                        }
+                    case "apikey":
+                        NavigationLink(item.title) {
+                            GeminiApiKeySettingsView()
+                        }
+                    case "mcp":
+                        Button(item.title) { showMcpSkillsSheet = true }
+                            .foregroundColor(.primary)
+                    default:
+                        NavigationLink(item.title) {
+                            AIAssistSettingsView()
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private struct GeminiApiKeySettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var status: GeminiApiKeyStatusResponse? = nil
+    @State private var apiKeyInput: String = ""
+    @State private var isLoading: Bool = false
+    @State private var isSaving: Bool = false
+    @State private var feedbackText: String? = nil
+    @State private var errorText: String? = nil
+
+    private var gatewayURL: URL? { settings.gatewayURL ?? settings.serverURL }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text("个人 Gemini API 密钥"),
+                footer: Text("个人账号可将本机对话与提交信息路由至 Gemini Developer API，保存后需重启 Antigravity 生效；密钥直传本机服务，网关不落盘。")
+            ) {
+                HStack {
+                    Text("当前状态")
+                    Spacer()
+                    if isLoading {
+                        ProgressView().controlSize(.small)
+                    } else if let st = status {
+                        if st.unsupported == true || st.supported == false {
+                            Text("当前版本不支持")
+                                .foregroundColor(.secondary)
+                        } else if st.isConfigured {
+                            Text(st.maskedKey?.isEmpty == false ? "\(String(localized: "已配置")) (\(st.maskedKey!))" : String(localized: "已配置"))
+                                .foregroundColor(.teal)
+                        } else {
+                            Text("未配置")
+                                .foregroundColor(.secondary)
+                        }
+                    } else {
+                        Text("未检测")
+                            .foregroundColor(.secondary)
+                    }
+                }
+
+                SecureField("粘贴个人 Gemini API Key", text: $apiKeyInput)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+
+                Button {
+                    let val = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
+                    Task { await submitKey(val) }
+                } label: {
+                    HStack {
+                        Spacer()
+                        if isSaving {
+                            ProgressView().controlSize(.small)
+                        } else {
+                            Text("保存密钥")
+                                .fontWeight(.semibold)
+                        }
+                        Spacer()
+                    }
+                }
+                .disabled(isSaving || apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status?.unsupported == true)
+
+                if status?.isConfigured == true {
+                    Button(role: .destructive) {
+                        Task { await submitKey("") }
+                    } label: {
+                        HStack {
+                            Spacer()
+                            Text("清除已保存密钥")
+                            Spacer()
+                        }
+                    }
+                    .disabled(isSaving)
+                }
+            }
+
+            if let feedbackText {
+                Section {
+                    Text(feedbackText)
+                        .font(.caption)
+                        .foregroundColor(.teal)
+                }
+            }
+            if let errorText {
+                Section {
+                    Text(errorText)
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
+            }
+        }
+        .navigationTitle("Gemini API 密钥")
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadStatus() }
+    }
+
+    @MainActor
+    private func loadStatus() async {
+        guard let gw = gatewayURL else { return }
+        isLoading = true
+        defer { isLoading = false }
+        do {
+            status = try await APIClient.shared.fetchGeminiApiKeyStatus(baseURL: gw)
+            errorText = nil
+        } catch {
+            errorText = error.localizedDescription
+        }
+    }
+
+    @MainActor
+    private func submitKey(_ value: String) async {
+        guard let gw = gatewayURL else { return }
+        isSaving = true
+        errorText = nil
+        feedbackText = nil
+        defer { isSaving = false }
+        do {
+            let res = try await APIClient.shared.setGeminiApiKey(value, baseURL: gw)
+            if res.unsupported == true {
+                errorText = String(localized: "当前 Antigravity 版本不支持自带 Gemini API Key")
+                return
+            }
+            apiKeyInput = ""
+            if let updated = res.status {
+                status = updated
+            } else {
+                await loadStatus()
+            }
+            feedbackText = value.isEmpty
+                ? String(localized: "已清除 Gemini API 密钥")
+                : String(localized: "已保存 Gemini API 密钥，请重启 Antigravity 生效")
+        } catch {
+            errorText = error.localizedDescription
         }
     }
 }

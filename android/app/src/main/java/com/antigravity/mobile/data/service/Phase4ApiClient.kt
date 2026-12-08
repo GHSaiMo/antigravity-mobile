@@ -452,3 +452,83 @@ suspend fun ApiClient.updateUIPreferences(
     }).mapCatching { json.decodeFromString(it) }
 
 // endregion
+
+// region 8. Antigravity 2.39.0 Personal Gemini API Key, Lifecycle Hooks & Remote Tools
+
+suspend fun ApiClient.fetchGeminiApiKeyStatus(): Result<GeminiApiKeyStatusResponse> =
+    p3Get("/gateway/account/gemini-api-key").mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.setGeminiApiKey(apiKey: String): Result<GeminiApiKeyUpdateResponse> =
+    p3PostJson("/gateway/account/gemini-api-key", buildJsonObject {
+        put("apiKey", apiKey)
+    }).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchLifecycleHooks(
+    workspacePath: String? = null,
+    workspaceUri: String? = null,
+    projectId: String? = null
+): Result<HooksListResponseDto> {
+    val parts = mutableListOf<String>()
+    if (!workspacePath.isNullOrBlank()) parts.add("workspacePath=${java.net.URLEncoder.encode(workspacePath, "UTF-8")}")
+    if (!workspaceUri.isNullOrBlank()) parts.add("workspaceUri=${java.net.URLEncoder.encode(workspaceUri, "UTF-8")}")
+    if (!projectId.isNullOrBlank()) parts.add("projectId=${java.net.URLEncoder.encode(projectId, "UTF-8")}")
+    val qs = if (parts.isEmpty()) "" else "?" + parts.joinToString("&")
+    return p3Get("/gateway/hooks$qs").mapCatching { json.decodeFromString(it) }
+}
+
+suspend fun ApiClient.toggleLifecycleHook(
+    scope: String,
+    name: String,
+    enabled: Boolean,
+    sourceDir: String? = null,
+    workspacePath: String? = null,
+    workspaceUri: String? = null,
+    projectId: String? = null
+): Result<HooksListResponseDto> =
+    p3PostJson("/gateway/hooks/toggle", buildJsonObject {
+        put("scope", scope)
+        put("name", name)
+        put("enabled", enabled)
+        if (!sourceDir.isNullOrBlank()) put("sourceDir", sourceDir)
+        if (!workspacePath.isNullOrBlank()) put("workspacePath", workspacePath)
+        if (!workspaceUri.isNullOrBlank()) put("workspaceUri", workspaceUri)
+        if (!projectId.isNullOrBlank()) put("projectId", projectId)
+    }).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.moveRemoteConversationToProject(
+    cascadeId: String,
+    projectId: String? = null,
+    createProjectName: String? = null,
+    standalone: Boolean = false
+): Result<RemoteMoveProjectResponse> =
+    p3PostJson("/gateway/remote/move-project", buildJsonObject {
+        put("cascadeId", cascadeId)
+        put("standalone", standalone)
+        if (!projectId.isNullOrBlank()) put("projectId", projectId)
+        if (!createProjectName.isNullOrBlank()) put("createProjectName", createProjectName)
+    }).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchRemoteSkills(workspacePath: String? = null): Result<RemoteSkillsListResponse> {
+    val qs = if (!workspacePath.isNullOrBlank()) {
+        "?workspacePath=${java.net.URLEncoder.encode(workspacePath, "UTF-8")}"
+    } else ""
+    return p3Get("/gateway/remote/skills$qs").mapCatching { json.decodeFromString(it) }
+}
+
+suspend fun ApiClient.uploadRemoteSkill(skillPath: String, name: String): Result<RemoteActionBasicResponse> =
+    p3PostJson("/gateway/remote/skills", buildJsonObject {
+        put("skillPath", skillPath)
+        put("name", name)
+    }).mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchRemotePlugins(): Result<RemotePluginsListResponse> =
+    p3Get("/gateway/remote/plugins").mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.setDefaultRemotePlugin(pluginId: String, enabled: Boolean = true): Result<RemoteActionBasicResponse> =
+    p3PostJson("/gateway/remote/plugins", buildJsonObject {
+        put("action", "set_default")
+        put("pluginId", pluginId)
+        put("enabled", enabled)
+    }).mapCatching { json.decodeFromString(it) }
+
+// endregion

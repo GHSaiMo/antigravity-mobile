@@ -787,28 +787,33 @@
         const expanded = !!sharedExpandedByCascade.get(cid);
         const parentTitle = String(branchOrigin.parentTitle || "").trim();
         const turnNum = Number(branchOrigin.forkTurnNumber || 0);
+        const isSideQ = branchOrigin.isSideQuestion !== false;
+        const prefixVerb = isSideQ ? "承接自" : "分叉自";
         const originLabel = parentTitle && turnNum > 0
-          ? `承接自「${parentTitle}」第 ${turnNum} 轮`
+          ? `${prefixVerb}「${parentTitle}」第 ${turnNum} 轮`
           : parentTitle
-          ? `承接自「${parentTitle}」`
+          ? `${prefixVerb}「${parentTitle}」`
           : turnNum > 0
-          ? `承接自主会话第 ${turnNum} 轮`
-          : "承接自主会话上下文";
-        const sig = `${branchOrigin.parentCascadeId}|${originLabel}|${expanded ? 1 : 0}`;
+          ? `${prefixVerb}主会话第 ${turnNum} 轮`
+          : (isSideQ ? "承接自主会话上下文" : "分叉自原会话");
+        const sig = `${branchOrigin.parentCascadeId}|${originLabel}|${expanded ? 1 : 0}|${isSideQ ? 1 : 0}`;
         if (banner.getAttribute("data-sig") !== sig || banner.classList.contains("hidden")) {
           banner.setAttribute("data-sig", sig);
           banner.classList.remove("hidden");
+          const subText = isSideQ
+            ? (expanded ? "已展开共享前文" : "已共享前文上下文（默认折叠）")
+            : "点击可快速返回原会话";
           banner.innerHTML = `
             <div class="btw-origin-main">
               <span class="btw-origin-icon" aria-hidden="true">${btwIconHtml(14)}</span>
               <div class="btw-origin-text">
                 <div class="btw-origin-title">${escapeHtmlLocal(originLabel)}</div>
-                <div class="btw-origin-sub">${expanded ? "已展开共享前文" : "已共享前文上下文（默认折叠）"}</div>
+                <div class="btw-origin-sub">${escapeHtmlLocal(subText)}</div>
               </div>
             </div>
             <div class="btw-origin-actions">
-              <button type="button" class="btw-origin-btn accent" data-btw-action="toggle-shared">${expanded ? "收起前文" : "展开前文"}</button>
-              <button type="button" class="btw-origin-btn" data-btw-action="return-parent">回主会话</button>
+              ${isSideQ ? `<button type="button" class="btw-origin-btn accent" data-btw-action="toggle-shared">${expanded ? "收起前文" : "展开前文"}</button>` : ""}
+              <button type="button" class="btw-origin-btn" data-btw-action="return-parent">${isSideQ ? "回主会话" : "返回原会话"}</button>
             </div>
           `;
           banner.querySelector('[data-btw-action="toggle-shared"]')?.addEventListener("click", () => {

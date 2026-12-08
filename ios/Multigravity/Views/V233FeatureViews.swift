@@ -679,6 +679,12 @@ public struct BranchOriginBannerView: View {
 
     private var originLabel: String {
         let title = origin.parentTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if !origin.isSideQuestion {
+            if !title.isEmpty {
+                return String(localized: "分叉自「\(title)」")
+            }
+            return String(localized: "分叉自原会话")
+        }
         if !title.isEmpty, let turn = origin.forkTurnNumber, turn > 0 {
             return String(localized: "承接自「\(title)」第 \(turn) 轮")
         }
@@ -694,7 +700,7 @@ public struct BranchOriginBannerView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 7) {
-                Image(systemName: "questionmark.bubble")
+                Image(systemName: origin.isSideQuestion ? "questionmark.bubble" : "arrow.triangle.branch")
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.indigo)
                 Text(originLabel)
@@ -705,7 +711,11 @@ public struct BranchOriginBannerView: View {
             }
 
             HStack(spacing: 8) {
-                Text(isExpanded ? String(localized: "已展开共享前文") : String(localized: "已共享前文上下文（默认折叠）"))
+                Text(
+                    origin.isSideQuestion
+                        ? (isExpanded ? String(localized: "已展开共享前文") : String(localized: "已共享前文上下文（默认折叠）"))
+                        : String(localized: "点击可快速返回原会话")
+                )
                     .font(.system(size: 11.5))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
@@ -713,26 +723,28 @@ public struct BranchOriginBannerView: View {
 
                 Spacer(minLength: 4)
 
-                Button {
-                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    onToggleExpand()
-                } label: {
-                    HStack(spacing: 3) {
-                        Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
-                            .font(.system(size: 9.5, weight: .bold))
-                        Text(isExpanded ? String(localized: "收起前文") : String(localized: "展开前文"))
-                            .font(.system(size: 11.5, weight: .semibold))
-                            .lineLimit(1)
+                if origin.isSideQuestion {
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        onToggleExpand()
+                    } label: {
+                        HStack(spacing: 3) {
+                            Image(systemName: isExpanded ? "chevron.up" : "chevron.down")
+                                .font(.system(size: 9.5, weight: .bold))
+                            Text(isExpanded ? String(localized: "收起前文") : String(localized: "展开前文"))
+                                .font(.system(size: 11.5, weight: .semibold))
+                                .lineLimit(1)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .foregroundColor(.indigo)
+                        .padding(.horizontal, 9)
+                        .padding(.vertical, 4)
+                        .background(Color.indigo.opacity(0.11))
+                        .clipShape(Capsule())
                     }
-                    .fixedSize(horizontal: true, vertical: false)
-                    .foregroundColor(.indigo)
-                    .padding(.horizontal, 9)
-                    .padding(.vertical, 4)
-                    .background(Color.indigo.opacity(0.11))
-                    .clipShape(Capsule())
+                    .buttonStyle(.plain)
+                    .layoutPriority(1)
                 }
-                .buttonStyle(.plain)
-                .layoutPriority(1)
 
                 if !origin.parentCascadeId.isEmpty {
                     Button {
@@ -742,7 +754,7 @@ public struct BranchOriginBannerView: View {
                         HStack(spacing: 3) {
                             Image(systemName: "arrow.uturn.backward")
                                 .font(.system(size: 9.5, weight: .bold))
-                            Text("回主会话")
+                            Text(origin.isSideQuestion ? String(localized: "回主会话") : String(localized: "返回原会话"))
                                 .font(.system(size: 11.5, weight: .semibold))
                                 .lineLimit(1)
                         }

@@ -1,5 +1,5 @@
 # language_server RPC baseline
-# generated: 2026-12-04 ide_version: 2.38.0 count: 378
+# generated: 2026-12-08 ide_version: 2.39.0 count: 379
 AcknowledgeCascadeCodeEdit
 AcknowledgeCodeActionStep
 AddEnvironmentToProject
@@ -317,6 +317,7 @@ SetAgentWorkspacePermissions
 SetBrowserOpenConversation
 SetCloudCodeURL
 SetDefaultPluginAuthAccount
+SetDefaultRemotePlugin
 SetGeminiApiKey
 SetMendelFlagOverrides
 SetPluginAuthAccountLabel

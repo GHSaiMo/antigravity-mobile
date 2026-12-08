@@ -92,12 +92,14 @@ class PermissionSlidePickerState {
     var hasEnteredMenu by mutableStateOf(false)
 
     companion object {
-        val cycleOrder = listOf("strict", "default", "auto", "turbo")
+        val cycleOrder = listOf("strict", "auto", "turbo")
 
-        fun nextMode(after: String): String {
+        fun nextMode(after: String, consolidated: Boolean = true): String {
+            val order = if (consolidated) listOf("strict", "auto", "turbo") else listOf("strict", "default", "auto", "turbo")
             val canonical = PermissionStateResponse.canonicalMode(after)
-            val idx = cycleOrder.indexOf(canonical)
-            return if (idx >= 0) cycleOrder[(idx + 1) % cycleOrder.size] else "default"
+            val normalized = if (consolidated && canonical == "default") "strict" else canonical
+            val idx = order.indexOf(normalized)
+            return if (idx >= 0) order[(idx + 1) % order.size] else order.first()
         }
 
         fun iconForMode(mode: String): ImageVector = when (mode.trim().lowercase()) {
@@ -128,10 +130,10 @@ class PermissionSlidePickerState {
         val topSafeMargin = 12.dp
     }
 
-    fun open(effectiveMode: String, isOverridden: Boolean, globalMode: String) {
+    fun open(effectiveMode: String, isOverridden: Boolean, globalMode: String, consolidated: Boolean = true) {
         val normGlobal = PermissionStateResponse.canonicalMode(globalMode)
-        val globalCompact = PermissionStateResponse.compactLabel(normGlobal)
-        this.options = listOf(
+        val globalCompact = PermissionStateResponse.compactLabel(normGlobal, consolidated)
+        val list = mutableListOf(
             PermissionSlidePickerOption(
                 id = "inherit",
                 title = "跟随全局默认 (%s)".loc(globalCompact),
@@ -140,22 +142,30 @@ class PermissionSlidePickerState {
             ),
             PermissionSlidePickerOption(
                 id = "strict",
-                title = "严格审批".loc,
+                title = if (consolidated) "请求审批 (沙箱)".loc else "严格审批".loc,
                 icon = iconForMode("strict"),
                 isGroupStart = true
-            ),
-            PermissionSlidePickerOption(
-                id = "default",
-                title = "默认沙箱".loc,
-                icon = iconForMode("default"),
-                isGroupStart = false
-            ),
+            )
+        )
+        if (!consolidated) {
+            list.add(
+                PermissionSlidePickerOption(
+                    id = "default",
+                    title = "默认沙箱".loc,
+                    icon = iconForMode("default"),
+                    isGroupStart = false
+                )
+            )
+        }
+        list.add(
             PermissionSlidePickerOption(
                 id = "auto",
                 title = "智能自动 (沙箱)".loc,
                 icon = iconForMode("auto"),
                 isGroupStart = false
-            ),
+            )
+        )
+        list.add(
             PermissionSlidePickerOption(
                 id = "turbo",
                 title = "全自动 (无沙箱)".loc,
@@ -163,7 +173,9 @@ class PermissionSlidePickerState {
                 isGroupStart = false
             )
         )
-        this.activeMode = PermissionStateResponse.canonicalMode(effectiveMode)
+        this.options = list
+        val canonEff = PermissionStateResponse.canonicalMode(effectiveMode)
+        this.activeMode = if (consolidated && canonEff == "default") "strict" else canonEff
         this.isOverridden = isOverridden
         this.hoveredIndex = null
         this.hasEnteredMenu = false

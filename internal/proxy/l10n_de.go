@@ -689,6 +689,15 @@ var l10nSafeDe = map[string]string{
 	"Gemini API key status is unavailable.":         "Status des Gemini API-Schlüssels ist nicht verfügbar.",
 	"Runs on this machine":                          "Läuft auf diesem Gerät",
 	"Runs in a cloud environment":                   "Läuft in einer Cloud-Umgebung",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "Einstellungen durchsuchen",
+	"Move to Project": "In Projekt verschieben",
+	"Get more access": "Mehr Zugriff erhalten",
+	"5-hour usage limit reached": "5-Stunden-Nutzungslimit erreicht",
+	"Select another model": "Anderes Modell auswählen",
+	"Fork in Current Folder": "Im aktuellen Ordner forken",
+	"Fork in New Git Worktree": "In neuem Git-Worktree forken",
+	"Save Image": "Bild speichern",
 }
 
 var l10nHeaderPropDe = map[string]string{

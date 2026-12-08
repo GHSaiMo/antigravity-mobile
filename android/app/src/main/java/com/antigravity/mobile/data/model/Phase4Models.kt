@@ -576,3 +576,132 @@ data class RoamingUIPreferences(
 )
 
 // endregion
+
+// region 8. Antigravity 2.39.0 Personal Gemini API Key, Lifecycle Hooks & Remote Tools
+
+@Serializable
+data class GeminiApiKeyStatusResponse(
+    val supported: Boolean? = null,
+    val unsupported: Boolean? = null,
+    val hasApiKey: Boolean? = null,
+    val configured: Boolean? = null,
+    val isSet: Boolean? = null,
+    val maskedKey: String? = null,
+    val error: String? = null
+) {
+    val isConfigured: Boolean
+        get() = hasApiKey == true || configured == true || isSet == true || !maskedKey.isNullOrBlank()
+}
+
+@Serializable
+data class GeminiApiKeyUpdateResponse(
+    val ok: Boolean? = null,
+    val unsupported: Boolean? = null,
+    val restartRequired: Boolean? = null,
+    val status: GeminiApiKeyStatusResponse? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class HookHandlerSummaryDto(
+    val event: String = "",
+    val matcher: String? = null,
+    val type: String = "command",
+    val commandPreview: String = "",
+    val timeoutSec: Int? = null
+)
+
+@Serializable
+data class HookEntrySummaryDto(
+    val name: String = "",
+    val scope: String = "",
+    val sourceDir: String? = null,
+    val pluginName: String? = null,
+    val filePath: String = "",
+    val enabled: Boolean = true,
+    val managed: Boolean? = null,
+    val readOnly: Boolean? = null,
+    val failMode: String? = null,
+    val events: List<String> = emptyList(),
+    val handlers: List<HookHandlerSummaryDto> = emptyList()
+) {
+    val stableKey: String get() = "$scope|${sourceDir.orEmpty()}|$name"
+    val isReadOnly: Boolean get() = readOnly == true || scope == "plugin"
+}
+
+@Serializable
+data class HookWarningDto(
+    val scope: String = "",
+    val sourceDir: String? = null,
+    val filePath: String = "",
+    val code: String = "",
+    val message: String = ""
+)
+
+@Serializable
+data class HooksListResponseDto(
+    val globalPath: String? = null,
+    val workspacePath: String? = null,
+    val hooks: List<HookEntrySummaryDto> = emptyList(),
+    val warnings: List<HookWarningDto> = emptyList()
+)
+
+@Serializable
+data class RemoteMoveProjectResponse(
+    val ok: Boolean? = null,
+    val unsupported: Boolean? = null,
+    val cascadeId: String? = null,
+    val projectId: String? = null,
+    val standalone: Boolean? = null,
+    val message: String? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class RemoteSkillCandidate(
+    val name: String = "",
+    val path: String = "",
+    val scope: String = "",
+    val description: String? = null
+)
+
+@Serializable
+data class RemoteSkillsListResponse(
+    val ok: Boolean? = null,
+    val supported: Boolean? = null,
+    val unsupported: Boolean? = null,
+    val localSkills: List<RemoteSkillCandidate> = emptyList(),
+    val error: String? = null
+)
+
+@Serializable
+data class RemotePluginItem(
+    val id: String? = null,
+    val pluginId: String? = null,
+    val name: String? = null,
+    val displayName: String? = null,
+    val isDefault: Boolean? = null
+) {
+    val resolvedId: String get() = listOf(pluginId, id, name).firstOrNull { !it.isNullOrBlank() }.orEmpty()
+    val resolvedTitle: String get() = listOf(displayName, name, pluginId, id).firstOrNull { !it.isNullOrBlank() } ?: "Plugin"
+}
+
+@Serializable
+data class RemotePluginsListResponse(
+    val ok: Boolean? = null,
+    val supported: Boolean? = null,
+    val unsupported: Boolean? = null,
+    val plugins: List<RemotePluginItem> = emptyList(),
+    val message: String? = null,
+    val error: String? = null
+)
+
+@Serializable
+data class RemoteActionBasicResponse(
+    val ok: Boolean? = null,
+    val unsupported: Boolean? = null,
+    val message: String? = null,
+    val error: String? = null
+)
+
+// endregion

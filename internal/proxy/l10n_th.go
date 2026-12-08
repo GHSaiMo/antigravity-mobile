@@ -689,6 +689,15 @@ var l10nSafeTh = map[string]string{
 	"Gemini API key status is unavailable.":         "ไม่สามารถตรวจสอบสถานะคีย์ API ของ Gemini ได้",
 	"Runs on this machine":                          "ทำงานบนเครื่องนี้",
 	"Runs in a cloud environment":                   "ทำงานในสภาพแวดล้อมคลาวด์",
+	// Antigravity 2.39.0 additions:
+	"Settings Search": "ค้นหาการตั้งค่า",
+	"Move to Project": "ย้ายไปยังโปรเจกต์",
+	"Get more access": "รับสิทธิ์การใช้งานเพิ่มเติม",
+	"5-hour usage limit reached": "ถึงขีดจำกัดการใช้งาน 5 ชั่วโมงแล้ว",
+	"Select another model": "เลือกโมเดลอื่น",
+	"Fork in Current Folder": "แยกสาขาในโฟลเดอร์ปัจจุบัน",
+	"Fork in New Git Worktree": "แยกสาขาใน Git Worktree ใหม่",
+	"Save Image": "บันทึกรูปภาพ",
 }
 
 var l10nHeaderPropTh = map[string]string{

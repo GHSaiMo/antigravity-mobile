@@ -1309,7 +1309,7 @@ extension ChatView {
             },
             onFork: { target in
                 if let stepIdx = target.effectiveStepIndex {
-                    Task { await viewModel.forkConversation(at: stepIdx, createWorktree: false) }
+                    pendingForkStepIndex = stepIdx
                 }
             },
             onNarrate: { text in

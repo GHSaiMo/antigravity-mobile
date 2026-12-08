@@ -1800,14 +1800,17 @@ private struct HookEntrySummaryDTO: Codable, Identifiable, Hashable {
     let name: String
     let scope: String
     let sourceDir: String?
+    let pluginName: String?
     let filePath: String
     let enabled: Bool
     let managed: Bool?
+    let readOnly: Bool?
+    let failMode: String?
     let events: [String]
     let handlers: [HookHandlerSummaryDTO]
 
     enum CodingKeys: String, CodingKey {
-        case name, scope, sourceDir, filePath, enabled, managed, events, handlers
+        case name, scope, sourceDir, pluginName, filePath, enabled, managed, readOnly, failMode, events, handlers
     }
 
     init(from decoder: Decoder) throws {
@@ -1815,9 +1818,12 @@ private struct HookEntrySummaryDTO: Codable, Identifiable, Hashable {
         name = try c.decode(String.self, forKey: .name)
         scope = try c.decode(String.self, forKey: .scope)
         sourceDir = try c.decodeIfPresent(String.self, forKey: .sourceDir)
+        pluginName = try c.decodeIfPresent(String.self, forKey: .pluginName)
         filePath = try c.decodeIfPresent(String.self, forKey: .filePath) ?? ""
         enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
         managed = try c.decodeIfPresent(Bool.self, forKey: .managed)
+        readOnly = try c.decodeIfPresent(Bool.self, forKey: .readOnly)
+        failMode = try c.decodeIfPresent(String.self, forKey: .failMode)
         events = try c.decodeIfPresent([String].self, forKey: .events) ?? []
         handlers = try c.decodeIfPresent([HookHandlerSummaryDTO].self, forKey: .handlers) ?? []
     }
@@ -1871,11 +1877,12 @@ private struct LifecycleHooksViewerView: View {
 
     private var globalHooks: [HookEntrySummaryDTO] { hooks.filter { $0.scope == "global" } }
     private var workspaceHooks: [HookEntrySummaryDTO] { hooks.filter { $0.scope == "workspace" } }
+    private var pluginHooks: [HookEntrySummaryDTO] { hooks.filter { $0.scope == "plugin" } }
 
     var body: some View {
         Form {
             Section(
-                footer: Text(String(localized: "仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。"))
+                footer: Text(String(localized: "检查全局、工作区及 Agent Plugins 1.1.0 插件内置 hooks.json（插件钩子仅只读）。自 Antigravity 2.39 起，用户与工作区 PreToolUse 钩子异常默认放行（Fail-Open），凭据参数已自动脱敏。"))
             ) {
                 Picker(String(localized: "工作区筛选"), selection: $selectedProjectId) {
                     Text(String(localized: "仅全局")).tag("")
@@ -1954,6 +1961,14 @@ private struct LifecycleHooksViewerView: View {
                     }
                 }
             }
+
+            if !pluginHooks.isEmpty {
+                Section(header: Text(String(localized: "插件 Hooks (只读)"))) {
+                    ForEach(pluginHooks) { hook in
+                        hookRow(hook)
+                    }
+                }
+            }
         }
         .navigationTitle(String(localized: "生命周期 Hooks"))
         .navigationBarTitleDisplayMode(.inline)
@@ -2003,7 +2018,23 @@ private struct LifecycleHooksViewerView: View {
                                     .padding(.vertical, 1)
                                     .background(Capsule().fill(Color.indigo.opacity(0.14)))
                             }
-                            if let src = hook.sourceDir, !src.isEmpty {
+                            if hook.readOnly == true || hook.scope == "plugin" {
+                                Text(hook.pluginName?.isEmpty == false ? "\(String(localized: "插件")): \(hook.pluginName!)" : String(localized: "只读"))
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.indigo)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.indigo.opacity(0.14)))
+                            }
+                            if hook.failMode == "fail_open" {
+                                Text("Fail-Open")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.teal)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.teal.opacity(0.14)))
+                            }
+                            if let src = hook.sourceDir, !src.isEmpty, hook.scope != "plugin" {
                                 Text(src)
                                     .font(.caption2.monospaced())
                                     .foregroundColor(.secondary)
@@ -2021,15 +2052,21 @@ private struct LifecycleHooksViewerView: View {
                 }
                 .buttonStyle(.plain)
 
-                Toggle("", isOn: Binding(
-                    get: { hook.enabled },
-                    set: { newVal in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        Task { await toggleHook(hook, enabled: newVal) }
-                    }
-                ))
-                .labelsHidden()
-                .disabled(isBusy)
+                if hook.readOnly == true || hook.scope == "plugin" {
+                    Text(hook.enabled ? String(localized: "已启用") : String(localized: "已停用"))
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                } else {
+                    Toggle("", isOn: Binding(
+                        get: { hook.enabled },
+                        set: { newVal in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            Task { await toggleHook(hook, enabled: newVal) }
+                        }
+                    ))
+                    .labelsHidden()
+                    .disabled(isBusy)
+                }
             }
 
             if isExpanded {

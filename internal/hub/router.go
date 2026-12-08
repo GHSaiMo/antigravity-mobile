@@ -1030,7 +1030,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			path == "/gateway/search/code" ||
 			path == "/gateway/search/files" ||
 			path == "/gateway/hooks" ||
-			path == "/gateway/hooks/toggle" {
+			path == "/gateway/hooks/toggle" ||
+			path == "/gateway/remote/skills" ||
+			path == "/gateway/remote/plugins" {
 			h.handleWorkspaceOrCreationRoute(w, r, local)
 			return
 		}

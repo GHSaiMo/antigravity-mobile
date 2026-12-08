@@ -1598,6 +1598,15 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		r.URL.Path == "/gateway/environments":
 		p.HandleRemotes(w, r)
 		return
+	case r.URL.Path == "/gateway/remote/move-project":
+		p.HandleRemoteMoveProject(w, r)
+		return
+	case r.URL.Path == "/gateway/remote/skills":
+		p.HandleRemoteSkills(w, r)
+		return
+	case r.URL.Path == "/gateway/remote/plugins":
+		p.HandleRemotePlugins(w, r)
+		return
 	case strings.HasPrefix(r.URL.Path, "/gateway/marketplace/"):
 		p.HandleMarketplace(w, r)
 		return
