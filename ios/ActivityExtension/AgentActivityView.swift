@@ -207,6 +207,52 @@ private struct AgentExpandedLeadingView: View {
     }
 }
 
+private struct LiveActivityTimeBadge: View {
+    let state: AgentActivityAttributes.ContentState
+    let color: Color
+    let alignment: Alignment
+    let shadowColor: Color?
+
+    init(
+        state: AgentActivityAttributes.ContentState,
+        color: Color,
+        alignment: Alignment = .leading,
+        shadowColor: Color? = nil
+    ) {
+        self.state = state
+        self.color = color
+        self.alignment = alignment
+        self.shadowColor = shadowColor
+    }
+
+    var body: some View {
+        if state.isActiveRunningState, let startDate = state.startedAt {
+            let isOverHour = Date().timeIntervalSince(startDate) >= 3600
+            Text(isOverHour ? "0:00:00" : "00:00")
+                .font(.system(size: 11.5))
+                .monospacedDigit()
+                .hidden()
+                .overlay(
+                    Text(startDate, style: .timer)
+                        .font(.system(size: 11.5))
+                        .monospacedDigit()
+                        .foregroundColor(color)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .shadow(color: shadowColor ?? .clear, radius: shadowColor == nil ? 0 : 1.2, x: 0, y: shadowColor == nil ? 0 : 0.5),
+                    alignment: alignment
+                )
+        } else {
+            Text(state.lastUpdated, style: .relative)
+                .font(.system(size: 11.5))
+                .foregroundColor(color)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+                .shadow(color: shadowColor ?? .clear, radius: shadowColor == nil ? 0 : 1.2, x: 0, y: shadowColor == nil ? 0 : 0.5)
+        }
+    }
+}
+
 private struct AgentExpandedBottomView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
 
@@ -221,9 +267,11 @@ private struct AgentExpandedBottomView: View {
                     .font(.system(size: 11.5, weight: .bold, design: .monospaced))
                     .foregroundColor(Color(red: 0.45, green: 0.75, blue: 1.0))
                 Spacer()
-                Text(context.state.lastUpdated, style: .relative)
-                    .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
+                LiveActivityTimeBadge(
+                    state: context.state,
+                    color: .secondary,
+                    alignment: .trailing
+                )
             }
             
             if shouldHideSummary {
@@ -662,12 +710,12 @@ struct AgentLockScreenView: View {
                         .font(.system(size: 11.5))
                         .foregroundColor(secondaryTextColor)
                     
-                    Text(context.state.lastUpdated, style: .relative)
-                        .font(.system(size: 11.5))
-                        .foregroundColor(secondaryTextColor)
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.8)
-                        .shadow(color: textShadowColor, radius: 1.2, x: 0, y: 0.5)
+                    LiveActivityTimeBadge(
+                        state: context.state,
+                        color: secondaryTextColor,
+                        alignment: .leading,
+                        shadowColor: textShadowColor
+                    )
                     
                     if context.state.runningTaskCount > 0 {
                         Text("·")

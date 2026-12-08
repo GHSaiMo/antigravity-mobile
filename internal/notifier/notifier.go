@@ -271,6 +271,35 @@ func (n *Notifier) shouldSuppressLiveActivityStart(cascadeID string, hasPendingA
 	return n.shouldSuppressDesktopPush(false, false)
 }
 
+// evaluateLiveActivityDesktopRoutine reports whether routine (priority=5) Live Activity progress
+// pushes should be paused (when DesktopActiveMute is enabled and desktop is active) or relaxed to
+// the slow cadence (when Antigravity Desktop itself is actively in the foreground).
+func (n *Notifier) evaluateLiveActivityDesktopRoutine() (muted bool, antigravityForeground bool, idle time.Duration, thresholdSec int) {
+	if n == nil {
+		return false, false, 0, 0
+	}
+	prefs := n.AlertPreferences()
+	thresholdSec = clampDesktopIdleSeconds(prefs.DesktopIdleSeconds)
+	n.mu.RLock()
+	detector := n.desktopPresence
+	n.mu.RUnlock()
+	if detector == nil {
+		return false, false, 0, thresholdSec
+	}
+	snap := detector.Snapshot()
+	if !snap.Supported || snap.ScreenLocked {
+		return false, false, snap.IdleDuration, thresholdSec
+	}
+	active := snap.IdleDuration < time.Duration(thresholdSec)*time.Second
+	if !active {
+		return false, false, snap.IdleDuration, thresholdSec
+	}
+	if prefs.DesktopActiveMute {
+		return true, snap.ForegroundSupported && snap.ForegroundIsAntigravity, snap.IdleDuration, thresholdSec
+	}
+	return false, snap.ForegroundSupported && snap.ForegroundIsAntigravity, snap.IdleDuration, thresholdSec
+}
+
 func (n *Notifier) shouldSuppressDesktopPush(isApproval bool, forwardedFromNode bool) (bool, time.Duration, int) {
 	if n == nil {
 		return false, 0, 0
@@ -621,6 +650,7 @@ func (n *Notifier) AttachAPNsClient(client *APNsRelayClient, liveActivityEnabled
 		la.SetGatewayIdentity(n.gatewayID, n.gatewayName)
 		la.SetRedact(n.cfg.PushRedact)
 		la.SetDesktopMuteStartChecker(n.shouldSuppressLiveActivityStart)
+		la.SetDesktopMuteRoutineChecker(n.evaluateLiveActivityDesktopRoutine)
 		n.liveActivity = la
 	} else {
 		n.liveActivity = nil

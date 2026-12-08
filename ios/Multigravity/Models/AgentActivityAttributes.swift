@@ -42,7 +42,13 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
         public var hasPendingAction: Bool      // Waiting for user approval/interaction
         public var pendingStepIndex: Int?      // Step index bound to the pending approval (prevents blind approval if step changes)
         public var pendingActionKind: String?  // e.g. "run_command", "permission", "ask_question", "workflow_approval", "proceed"
+        public var startedAt: Date?            // Run start timestamp for zero-push native iOS elapsed timer
         public var lastUpdated: Date
+
+        public var isActiveRunningState: Bool {
+            let s = status.uppercased()
+            return s == "RUNNING" || s == "TASK_RUNNING" || s == "WAITING_APPROVAL"
+        }
 
         public var requiresInAppReview: Bool {
             guard hasPendingAction, let kind = pendingActionKind?.lowercased() else { return false }
@@ -61,6 +67,7 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
             case hasPendingAction
             case pendingStepIndex
             case pendingActionKind
+            case startedAt
             case lastUpdated
         }
         
@@ -76,6 +83,7 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
             hasPendingAction: Bool = false,
             pendingStepIndex: Int? = nil,
             pendingActionKind: String? = nil,
+            startedAt: Date? = nil,
             lastUpdated: Date = Date()
         ) {
             self.conversationTitle = conversationTitle
@@ -89,6 +97,7 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
             self.hasPendingAction = hasPendingAction
             self.pendingStepIndex = pendingStepIndex
             self.pendingActionKind = pendingActionKind
+            self.startedAt = startedAt
             self.lastUpdated = lastUpdated
         }
         
@@ -99,6 +108,23 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
             isoDateLock.lock()
             defer { isoDateLock.unlock() }
             return isoDateFormatter.date(from: raw)
+        }
+
+        private nonisolated static func decodeFlexibleDate(
+            from container: KeyedDecodingContainer<CodingKeys>,
+            forKey key: CodingKeys
+        ) -> Date? {
+            if let numericTs = try? container.decodeIfPresent(Double.self, forKey: key), numericTs > 0 {
+                if numericTs > 1_000_000_000 {
+                    return Date(timeIntervalSince1970: numericTs)
+                }
+                return Date(timeIntervalSinceReferenceDate: numericTs)
+            }
+            if let isoStr = try? container.decodeIfPresent(String.self, forKey: key),
+               let parsed = Self.parseISODate(isoStr) {
+                return parsed
+            }
+            return nil
         }
 
         public init(from decoder: Decoder) throws {
@@ -116,18 +142,8 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
             self.pendingActionKind = try container.decodeIfPresent(String.self, forKey: .pendingActionKind)
             // ActivityKit decodes APNs content-state using default JSONDecoder (.deferredToDate = seconds since 2001).
             // Accept both Unix epoch seconds (1970, > 1_000_000_000) sent by the Go gateway and Apple ReferenceDate values.
-            if let numericTs = try? container.decodeIfPresent(Double.self, forKey: .lastUpdated) {
-                if numericTs > 1_000_000_000 {
-                    self.lastUpdated = Date(timeIntervalSince1970: numericTs)
-                } else {
-                    self.lastUpdated = Date(timeIntervalSinceReferenceDate: numericTs)
-                }
-            } else if let isoStr = try? container.decodeIfPresent(String.self, forKey: .lastUpdated),
-                      let parsed = Self.parseISODate(isoStr) {
-                self.lastUpdated = parsed
-            } else {
-                self.lastUpdated = Date()
-            }
+            self.startedAt = Self.decodeFlexibleDate(from: container, forKey: .startedAt)
+            self.lastUpdated = Self.decodeFlexibleDate(from: container, forKey: .lastUpdated) ?? Date()
         }
     }
     

@@ -4,6 +4,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/gorilla/websocket"
 )
 
 func TestProxy_DeviceStreamTrackingAndRefCount(t *testing.T) {
@@ -42,5 +44,34 @@ func TestProxy_DeviceStreamTrackingAndRefCount(t *testing.T) {
 	release2()
 	if p.HasActiveDeviceStream("dev-ios-1", "casc-1") {
 		t.Fatalf("expected active stream to clear after all connections close")
+	}
+}
+
+func TestProxy_HasActiveDeviceConnection(t *testing.T) {
+	p := &Proxy{}
+	if p.HasActiveDeviceConnection("dev-ios-1") {
+		t.Fatalf("expected no active device connection initially")
+	}
+
+	conn1 := &websocket.Conn{}
+	conn2 := &websocket.Conn{}
+	release1 := p.trackWSConnForDevice(conn1, "dev-ios-1")
+	release2 := p.trackWSConnForDevice(conn2, "dev-ios-1")
+
+	if !p.HasActiveDeviceConnection("dev-ios-1") {
+		t.Fatalf("expected active device connection after tracking WS")
+	}
+	if p.HasActiveDeviceConnection("dev-ios-2") || p.HasActiveDeviceConnection("") {
+		t.Fatalf("unexpected active device connection for unrelated or empty device")
+	}
+
+	release1()
+	if !p.HasActiveDeviceConnection("dev-ios-1") {
+		t.Fatalf("expected active device connection to remain true while second WS is open")
+	}
+
+	release2()
+	if p.HasActiveDeviceConnection("dev-ios-1") {
+		t.Fatalf("expected active device connection to clear once all WS close")
 	}
 }

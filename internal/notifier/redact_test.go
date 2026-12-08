@@ -106,6 +106,7 @@ func TestPushRedaction_APNs_FCM_And_LiveActivity(t *testing.T) {
 	n.SetGatewayIdentity("gw_1234567890abcdef", secretGatewayLabel)
 	n.AttachPushStore(store)
 	n.AttachAPNsClient(NewAPNsRelayClient(apnsSrv.URL, store), true)
+	n.LiveActivity().SetStartDelay(0)
 
 	// 1. High-risk command approval
 	if err := n.NotifyAction("cid-1", secretTitle, &proxy.PendingInteraction{

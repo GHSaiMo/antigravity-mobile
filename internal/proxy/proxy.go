@@ -1074,6 +1074,23 @@ func (p *Proxy) HasActiveDeviceStream(deviceID, cascadeID string) bool {
 	return p.deviceStreams[deviceID][cascadeID] > 0
 }
 
+// HasActiveDeviceConnection reports whether deviceID currently holds any open foreground
+// WebSocket connection (e.g. /gateway/events, chat stream, terminal, or RPC mux) to this proxy.
+func (p *Proxy) HasActiveDeviceConnection(deviceID string) bool {
+	deviceID = strings.TrimSpace(deviceID)
+	if p == nil || deviceID == "" {
+		return false
+	}
+	p.wsConnsMu.Lock()
+	defer p.wsConnsMu.Unlock()
+	for _, dev := range p.wsConnDevices {
+		if dev == deviceID {
+			return true
+		}
+	}
+	return false
+}
+
 // streamingHTTPClient returns a timeout-free HTTP client suitable for long-lived Connect streams,
 // falling back to a cloned mediumClient/shortClient transport in struct-literal unit tests.
 func (p *Proxy) streamingHTTPClient() *http.Client {

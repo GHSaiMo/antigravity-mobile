@@ -1131,6 +1131,8 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 		return authStore.HasDevice(deviceID)
 	})
+	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
+	var hubMgrRef atomic.Pointer[hub.Hub]
 	var pushStore *notifier.PushDeviceStore
 	if ps, storeErr := notifier.NewPushDeviceStore(notifCfg.PushStorePath); storeErr != nil {
 		slog.Warn(i18n.T14(
@@ -1163,6 +1165,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					p.EnsureLiveTextTranslatedForLiveActivity(ctx, details, fallbackLang)
 				})
 				la.SetActiveStreamChecker(p.HasActiveDeviceStream)
+				la.SetActiveDeviceChecker(func(deviceID string) bool {
+					if p.HasActiveDeviceConnection(deviceID) {
+						return true
+					}
+					if hm := hubMgrRef.Load(); hm != nil && hm.HasActiveDeviceConnection(deviceID) {
+						return true
+					}
+					return false
+				})
 			}
 		}
 	}
@@ -1186,8 +1197,6 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		},
 	})
 	notif.AttachWebhookDispatcher(webhookDispatcher)
-	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
-	var hubMgrRef atomic.Pointer[hub.Hub]
 	disconnectDevice := func(deviceID string) {
 		p.DisconnectDevice(deviceID)
 		if eh := e2eeHandlerRef.Load(); eh != nil {

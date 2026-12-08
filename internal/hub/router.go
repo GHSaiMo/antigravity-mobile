@@ -367,6 +367,23 @@ func (h *Hub) trackWSForDevice(c *websocket.Conn, deviceID string) func() {
 	}
 }
 
+// HasActiveDeviceConnection reports whether deviceID currently holds any live Hub WebSocket
+// connection (unified /gateway/events or bridged stream).
+func (h *Hub) HasActiveDeviceConnection(deviceID string) bool {
+	deviceID = strings.TrimSpace(deviceID)
+	if h == nil || deviceID == "" {
+		return false
+	}
+	h.wsMu.Lock()
+	defer h.wsMu.Unlock()
+	for _, dev := range h.wsConns {
+		if dev == deviceID {
+			return true
+		}
+	}
+	return false
+}
+
 // DisconnectDevice immediately closes all Hub-hosted WebSocket connections belonging to deviceID.
 func (h *Hub) DisconnectDevice(deviceID string) int {
 	deviceID = strings.TrimSpace(deviceID)

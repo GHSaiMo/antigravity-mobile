@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"hash/fnv"
 	"log/slog"
+	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -18,19 +20,62 @@ import (
 )
 
 const (
-	liveActivityMinRoutineInterval   = 60 * time.Second
-	liveActivityFailBaseBackoff      = 15 * time.Second
-	liveActivityFailMaxBackoff       = 5 * time.Minute
-	liveActivityClientErrBaseBackoff = 2 * time.Minute
-	liveActivityClientErrMaxBackoff  = 30 * time.Minute
-	liveActivityStaleTTL             = 30 * time.Minute
-	liveActivityEndDismissDelaySec   = 15
-	maxLiveActivityCoalesceWorkers   = 4
-	maxLiveActivitySendConcurrency   = 8
+	liveActivityStartDelay            = 15 * time.Second
+	liveActivityMaxStartDelay         = 120 * time.Second
+	liveActivityMinRoutineInterval    = 60 * time.Second
+	liveActivityRoutineIntervalMedium = 180 * time.Second
+	liveActivityRoutineIntervalLong   = 300 * time.Second
+	liveActivityMediumBackoffAfter    = 2 * time.Minute
+	liveActivityLongBackoffAfter      = 5 * time.Minute
+	liveActivityFailBaseBackoff       = 15 * time.Second
+	liveActivityFailMaxBackoff        = 5 * time.Minute
+	liveActivityClientErrBaseBackoff  = 2 * time.Minute
+	liveActivityClientErrMaxBackoff   = 30 * time.Minute
+	liveActivityStaleTTL              = 30 * time.Minute
+	liveActivityEndDismissDelaySec    = 15
+	maxLiveActivityCoalesceWorkers    = 4
+	maxLiveActivitySendConcurrency    = 8
 	// MaxLiveActivityCards caps concurrent Live Activity cards (WAITING_APPROVAL > most recently active).
 	MaxLiveActivityCards  = 3
 	liveActivityMemberTTL = 90 * time.Second
 )
+
+func defaultLiveActivityStartDelay() time.Duration {
+	raw := strings.TrimSpace(os.Getenv("LIVE_ACTIVITY_START_DELAY_SEC"))
+	if raw == "" {
+		return liveActivityStartDelay
+	}
+	sec, err := strconv.Atoi(raw)
+	if err != nil {
+		return liveActivityStartDelay
+	}
+	if sec <= 0 {
+		return 0
+	}
+	d := time.Duration(sec) * time.Second
+	if d > liveActivityMaxStartDelay {
+		return liveActivityMaxStartDelay
+	}
+	return d
+}
+
+// routineUpdateInterval computes the stepped routine APNs interval for a running Live Activity:
+//   - ActivePlan progress milestone -> 60s floor (timely milestone refresh without spam)
+//   - Antigravity Desktop active in foreground or runAge >= 5m -> 300s (5m)
+//   - runAge >= 2m -> 180s (3m)
+//   - otherwise -> 60s
+func routineUpdateInterval(runAge time.Duration, planProgressed bool, antigravityForeground bool) time.Duration {
+	if planProgressed {
+		return liveActivityMinRoutineInterval
+	}
+	if antigravityForeground || runAge >= liveActivityLongBackoffAfter {
+		return liveActivityRoutineIntervalLong
+	}
+	if runAge >= liveActivityMediumBackoffAfter {
+		return liveActivityRoutineIntervalMedium
+	}
+	return liveActivityMinRoutineInterval
+}
 
 // isCriticalLiveActivityStatusTransition reports whether moving from prevStatus to nextStatus
 // requires bypassing routine throttling and foreground suppression. Routine flips between
@@ -85,51 +130,90 @@ type LiveActivityContentState struct {
 	HasPendingAction  bool                       `json:"hasPendingAction"`
 	PendingStepIndex  *int                       `json:"pendingStepIndex,omitempty"`
 	PendingActionKind string                     `json:"pendingActionKind,omitempty"`
+	StartedAt         float64                    `json:"startedAt,omitempty"`
 	LastUpdated       float64                    `json:"lastUpdated"`
 }
 
 type liveActivityTrack struct {
-	lastHashByDevice map[string]string // deviceID -> last pushed ContentState hash
-	lastStatus       string
-	lastPending      bool
-	lastSentAt       time.Time
-	startedAt        map[string]time.Time // deviceID -> last push-to-start time for this cascade
-	retryAfter       map[string]time.Time // deviceID -> earliest retry timestamp after push failure
-	failCount        map[string]int       // deviceID -> consecutive failure count
+	firstSeenAt          time.Time            // when this working run was first observed (start debounce & startedAt timer)
+	routineAnchorAt      time.Time            // anchor for stepped routine backoff (resets after leaving WAITING_APPROVAL)
+	hasSentOnce          bool                 // true once at least one start/update push has actually been dispatched
+	lastHashByDevice     map[string]string    // deviceID -> last pushed ContentState hash
+	lastSentAtByDevice   map[string]time.Time // deviceID -> last successful/attempted send time
+	deferredSyncByDevice map[string]bool      // deviceID -> skipped routine push while foreground/desktop-muted; resync on exit
+	lastStatus           string
+	lastPending          bool
+	lastSentAt           time.Time
+	lastPlanDone         int
+	lastPlanTotal        int
+	startedAt            map[string]time.Time // deviceID -> last push-to-start time for this cascade
+	retryAfter           map[string]time.Time // deviceID -> earliest retry timestamp after push failure
+	failCount            map[string]int       // deviceID -> consecutive failure count
 }
 
 // LiveActivityDispatcher translates Antigravity trajectory states into throttled, budget-aware APNs Live Activity pushes.
 type LiveActivityDispatcher struct {
-	mu                  sync.Mutex
-	client              *APNsRelayClient
-	enabled             bool
-	redact              bool
-	gatewayID           string
-	gatewayName         string
-	nowFunc             func() time.Time
-	tracks              map[string]*liveActivityTrack  // cascadeID -> tracking state
-	endedAt             map[string]time.Time           // cascadeID -> recent EndSession timestamp
-	cascadeStripes      [64]sync.Mutex                 // fixed striped locks for per-cascade send serialization
-	members             map[string]*liveActivityMember // cascades admitted to hold a card (cap MaxLiveActivityCards)
-	coalesceMu          sync.Mutex
-	pendingLatest       map[string]*proxy.TrajectoryDetails
-	detailsPreprocessor   func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string)
-	activeStreamCheck     func(deviceID, cascadeID string) bool
-	desktopMuteStartCheck func(cascadeID string, hasPendingAction bool) (bool, time.Duration, int)
-	desktopMuteLoggedAt   map[string]time.Time
-	coalesceInFlight      map[string]bool
-	coalesceWorkers       int
+	mu                      sync.Mutex
+	client                  *APNsRelayClient
+	enabled                 bool
+	redact                  bool
+	startDelay              time.Duration
+	gatewayID               string
+	gatewayName             string
+	nowFunc                 func() time.Time
+	tracks                  map[string]*liveActivityTrack  // cascadeID -> tracking state
+	endedAt                 map[string]time.Time           // cascadeID -> recent EndSession timestamp
+	cascadeStripes          [64]sync.Mutex                 // fixed striped locks for per-cascade send serialization
+	members                 map[string]*liveActivityMember // cascades admitted to hold a card (cap MaxLiveActivityCards)
+	coalesceMu              sync.Mutex
+	pendingLatest           map[string]*proxy.TrajectoryDetails
+	detailsPreprocessor     func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string)
+	activeStreamCheck       func(deviceID, cascadeID string) bool
+	activeDeviceCheck       func(deviceID string) bool
+	desktopMuteStartCheck   func(cascadeID string, hasPendingAction bool) (bool, time.Duration, int)
+	desktopMuteRoutineCheck func() (muted bool, antigravityForeground bool, idle time.Duration, thresholdSec int)
+	desktopMuteLoggedAt     map[string]time.Time
+	coalesceInFlight        map[string]bool
+	coalesceWorkers         int
+}
+
+// SetStartDelay overrides the Push-to-Start debounce duration for non-pending running tasks.
+// Pending approvals/proceeds always bypass the start delay.
+func (d *LiveActivityDispatcher) SetStartDelay(delay time.Duration) {
+	if d == nil {
+		return
+	}
+	if delay < 0 {
+		delay = 0
+	}
+	if delay > liveActivityMaxStartDelay {
+		delay = liveActivityMaxStartDelay
+	}
+	d.mu.Lock()
+	d.startDelay = delay
+	d.mu.Unlock()
 }
 
 // SetDesktopMuteStartChecker registers a callback reporting whether Push-to-Start Live Activities
-// should be suppressed because the user is currently active at the desktop. Already-started Live
-// Activities continue receiving update and end events so lock-screen cards never stall.
+// should be suppressed because the user is currently active at the desktop.
 func (d *LiveActivityDispatcher) SetDesktopMuteStartChecker(fn func(cascadeID string, hasPendingAction bool) (bool, time.Duration, int)) {
 	if d == nil {
 		return
 	}
 	d.mu.Lock()
 	d.desktopMuteStartCheck = fn
+	d.mu.Unlock()
+}
+
+// SetDesktopMuteRoutineChecker registers a callback reporting whether routine (priority=5) Live Activity
+// updates should be muted while the user is actively using the desktop, or relaxed to the slow cadence
+// when Antigravity Desktop itself is actively in the foreground.
+func (d *LiveActivityDispatcher) SetDesktopMuteRoutineChecker(fn func() (muted bool, antigravityForeground bool, idle time.Duration, thresholdSec int)) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.desktopMuteRoutineCheck = fn
 	d.mu.Unlock()
 }
 
@@ -157,6 +241,31 @@ func (d *LiveActivityDispatcher) logDesktopMuteStart(cascadeID string, idle time
 	}
 }
 
+func (d *LiveActivityDispatcher) logDesktopMuteRoutine(cascadeID string, idle time.Duration, thresholdSec int, now time.Time) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	if d.desktopMuteLoggedAt == nil {
+		d.desktopMuteLoggedAt = make(map[string]time.Time)
+	}
+	key := "routine:" + cascadeID
+	last, ok := d.desktopMuteLoggedAt[key]
+	shouldLog := !ok || now.Sub(last) >= 2*time.Minute
+	if shouldLog {
+		d.desktopMuteLoggedAt[key] = now
+	}
+	d.mu.Unlock()
+	if shouldLog {
+		slog.Debug(
+			"[LiveActivity] 🔇 Desktop active; paused routine Live Activity update",
+			"cascade_id", shortID(cascadeID),
+			"idle_s", int(idle.Seconds()),
+			"threshold_s", thresholdSec,
+		)
+	}
+}
+
 // SetActiveStreamChecker registers a callback reporting whether deviceID is actively streaming cascadeID
 // over WebSocket. When true, routine (priority=5) APNs Live Activity updates for that device are skipped
 // because the foreground app already updates ActivityKit locally from the live stream.
@@ -169,15 +278,34 @@ func (d *LiveActivityDispatcher) SetActiveStreamChecker(fn func(deviceID, cascad
 	d.mu.Unlock()
 }
 
-func (d *LiveActivityDispatcher) isDeviceStreamingCascade(deviceID, cascadeID string) bool {
-	if d == nil || deviceID == "" || cascadeID == "" {
+// SetActiveDeviceChecker registers a device-level foreground presence callback reporting whether
+// deviceID currently holds any live foreground WebSocket (e.g. /gateway/events or chat stream).
+// When true, routine updates and non-pending Push-to-Start pushes are skipped because the foreground
+// iOS app already manages ActivityKit cards locally.
+func (d *LiveActivityDispatcher) SetActiveDeviceChecker(fn func(deviceID string) bool) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.activeDeviceCheck = fn
+	d.mu.Unlock()
+}
+
+func (d *LiveActivityDispatcher) isDeviceForegroundActive(deviceID, cascadeID string) bool {
+	if d == nil || deviceID == "" {
 		return false
 	}
-	fn := d.activeStreamCheck
-	if fn == nil {
-		return false
+	d.mu.Lock()
+	streamFn := d.activeStreamCheck
+	deviceFn := d.activeDeviceCheck
+	d.mu.Unlock()
+	if cascadeID != "" && streamFn != nil && streamFn(deviceID, cascadeID) {
+		return true
 	}
-	return fn(deviceID, cascadeID)
+	if deviceFn != nil && deviceFn(deviceID) {
+		return true
+	}
+	return false
 }
 
 // SetRedact enables or disables strict push redaction for Live Activity updates and Push-to-Start payloads.
@@ -243,6 +371,7 @@ func NewLiveActivityDispatcher(client *APNsRelayClient, enabled bool) *LiveActiv
 	return &LiveActivityDispatcher{
 		client:           client,
 		enabled:          enabled,
+		startDelay:       defaultLiveActivityStartDelay(),
 		nowFunc:          time.Now,
 		tracks:           make(map[string]*liveActivityTrack),
 		endedAt:          make(map[string]time.Time),
@@ -745,25 +874,97 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			break
 		}
 	}
-	if hasStartTarget {
-		d.mu.Lock()
-		muteCheck := d.desktopMuteStartCheck
-		d.mu.Unlock()
-		if muteCheck != nil {
-			if suppressed, idle, thresholdSec := muteCheck(cascadeID, baseState.HasPendingAction); suppressed {
-				filtered := targets[:0]
-				for _, t := range targets {
-					if !t.IsStart {
-						filtered = append(filtered, t)
-					}
-				}
-				targets = filtered
-				d.logDesktopMuteStart(cascadeID, idle, thresholdSec, now)
-				if len(targets) == 0 {
-					return
+	// Ensure a track exists early (even if desktop-muted on the first tick) so firstSeenAt accurately
+	// reflects true run duration: short <15s runs stay debounced, while a task that already ran >15s
+	// at the desktop can Push-to-Start immediately the moment the user locks their computer.
+	d.mu.Lock()
+	tr, exists := d.tracks[cascadeID]
+	if !exists {
+		tr = &liveActivityTrack{
+			firstSeenAt:          now,
+			routineAnchorAt:      now,
+			lastHashByDevice:     make(map[string]string),
+			lastSentAtByDevice:   make(map[string]time.Time),
+			deferredSyncByDevice: make(map[string]bool),
+			startedAt:            make(map[string]time.Time),
+			retryAfter:           make(map[string]time.Time),
+			failCount:            make(map[string]int),
+		}
+		d.tracks[cascadeID] = tr
+	} else {
+		if tr.firstSeenAt.IsZero() {
+			tr.firstSeenAt = now
+		}
+		if tr.routineAnchorAt.IsZero() {
+			tr.routineAnchorAt = tr.firstSeenAt
+		}
+		if tr.lastHashByDevice == nil {
+			tr.lastHashByDevice = make(map[string]string)
+		}
+		if tr.lastSentAtByDevice == nil {
+			tr.lastSentAtByDevice = make(map[string]time.Time)
+		}
+		if tr.deferredSyncByDevice == nil {
+			tr.deferredSyncByDevice = make(map[string]bool)
+		}
+	}
+	startDelay := d.startDelay
+	firstSeenAt := tr.firstSeenAt
+	muteCheck := d.desktopMuteStartCheck
+	activeDeviceCheck := d.activeDeviceCheck
+	activeStreamCheck := d.activeStreamCheck
+	routineMuteCheck := d.desktopMuteRoutineCheck
+	d.mu.Unlock()
+
+	if hasStartTarget && muteCheck != nil {
+		if suppressed, idle, thresholdSec := muteCheck(cascadeID, baseState.HasPendingAction); suppressed {
+			filtered := targets[:0]
+			for _, t := range targets {
+				if !t.IsStart {
+					filtered = append(filtered, t)
 				}
 			}
+			targets = filtered
+			d.logDesktopMuteStart(cascadeID, idle, thresholdSec, now)
+			if len(targets) == 0 {
+				return
+			}
 		}
+	}
+
+	isForegroundDevice := func(devID string) bool {
+		if devID == "" {
+			return false
+		}
+		if activeStreamCheck != nil && activeStreamCheck(devID, cascadeID) {
+			return true
+		}
+		if activeDeviceCheck != nil && activeDeviceCheck(devID) {
+			return true
+		}
+		return false
+	}
+
+	// Filter non-pending Push-to-Start targets that are still inside the short-task debounce window
+	// or belong to a device currently open in the foreground (which starts Live Activities locally).
+	eligibleTargets := make([]APNsLiveActivityTarget, 0, len(targets))
+	hasUpdateTarget := false
+	for _, t := range targets {
+		if t.IsStart && !baseState.HasPendingAction {
+			if startDelay > 0 && now.Sub(firstSeenAt) < startDelay {
+				continue
+			}
+			if isForegroundDevice(t.DeviceID) {
+				continue
+			}
+		}
+		if !t.IsStart {
+			hasUpdateTarget = true
+		}
+		eligibleTargets = append(eligibleTargets, t)
+	}
+	if len(eligibleTargets) == 0 {
+		return
 	}
 
 	d.mu.Lock()
@@ -809,28 +1010,54 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		}
 	}
 
-	d.mu.Lock()
-	tr, exists := d.tracks[cascadeID]
-	if !exists {
-		tr = &liveActivityTrack{
-			lastHashByDevice: make(map[string]string),
-			startedAt:        make(map[string]time.Time),
-			retryAfter:       make(map[string]time.Time),
-			failCount:        make(map[string]int),
-		}
-		d.tracks[cascadeID] = tr
-	} else if tr.lastHashByDevice == nil {
-		tr.lastHashByDevice = make(map[string]string)
+	// Probe desktop presence outside d.mu when there are active update targets.
+	var (
+		desktopRoutineMuted      bool
+		antigravityDesktopActive bool
+		desktopRoutineIdle       time.Duration
+		desktopRoutineThreshold  int
+	)
+	if hasUpdateTarget && routineMuteCheck != nil {
+		desktopRoutineMuted, antigravityDesktopActive, desktopRoutineIdle, desktopRoutineThreshold = routineMuteCheck()
 	}
 
-	isCriticalTransition := !exists ||
+	planDone, planTotal := 0, 0
+	if details.ActivePlan != nil && details.ActivePlan.TotalCount > 0 {
+		planDone = details.ActivePlan.DoneCount
+		planTotal = details.ActivePlan.TotalCount
+	}
+
+	d.mu.Lock()
+	tr = d.tracks[cascadeID]
+	if tr == nil {
+		tr = &liveActivityTrack{
+			firstSeenAt:          firstSeenAt,
+			routineAnchorAt:      firstSeenAt,
+			lastHashByDevice:     make(map[string]string),
+			lastSentAtByDevice:   make(map[string]time.Time),
+			deferredSyncByDevice: make(map[string]bool),
+			startedAt:            make(map[string]time.Time),
+			retryAfter:           make(map[string]time.Time),
+			failCount:            make(map[string]int),
+		}
+		d.tracks[cascadeID] = tr
+	}
+
+	isCriticalTransition := !tr.hasSentOnce ||
 		tr.lastPending != baseState.HasPendingAction ||
 		isCriticalLiveActivityStatusTransition(tr.lastStatus, baseState.Status)
 
-	// Pre-filter targets by backoff, push-to-start TTL, and routine throttle before running per-device translation.
+	planProgressed := tr.hasSentOnce && planTotal > 0 &&
+		(planDone > tr.lastPlanDone || (tr.lastPlanTotal == 0 && planTotal > 0))
+	runAge := now.Sub(tr.routineAnchorAt)
+	baseRoutineInterval := routineUpdateInterval(runAge, planProgressed, antigravityDesktopActive)
+
+	// Pre-filter targets by backoff, push-to-start TTL, foreground/desktop suppression,
+	// and stepped routine throttle before running per-device translation.
 	var candidates []APNsLiveActivityTarget
-	prevHashes := make(map[string]string, len(targets))
-	for _, t := range targets {
+	prevHashes := make(map[string]string, len(eligibleTargets))
+	suppressedByDesktopRoutine := false
+	for _, t := range eligibleTargets {
 		if until, ok := tr.retryAfter[t.DeviceID]; ok && now.Before(until) {
 			continue
 		}
@@ -842,13 +1069,25 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			candidates = append(candidates, t)
 		} else {
 			if !isCriticalTransition {
-				if d.isDeviceStreamingCascade(t.DeviceID, cascadeID) {
-					// Foreground app is already receiving live WS frames for this cascade and
-					// updating ActivityKit locally; skip redundant routine APNs pushes while
-					// preserving lastHashByDevice so locking the phone syncs immediately.
+				if isForegroundDevice(t.DeviceID) {
+					// Foreground app is already connected over WS and managing ActivityKit locally;
+					// mark deferredSync so locking the phone promptly resyncs missed progress.
+					tr.deferredSyncByDevice[t.DeviceID] = true
 					continue
 				}
-				if now.Sub(tr.lastSentAt) < liveActivityMinRoutineInterval {
+				if desktopRoutineMuted {
+					// User is actively at the desktop with DesktopActiveMute enabled; pause routine
+					// progress pushes while keeping critical WAITING_APPROVAL and EndSession active.
+					tr.deferredSyncByDevice[t.DeviceID] = true
+					suppressedByDesktopRoutine = true
+					continue
+				}
+				devMinInterval := baseRoutineInterval
+				if tr.deferredSyncByDevice[t.DeviceID] && devMinInterval > liveActivityMinRoutineInterval {
+					// Device just returned from foreground or desktop mute; resync at the 60s floor.
+					devMinInterval = liveActivityMinRoutineInterval
+				}
+				if devLastSent, ok := tr.lastSentAtByDevice[t.DeviceID]; ok && !devLastSent.IsZero() && now.Sub(devLastSent) < devMinInterval {
 					continue
 				}
 			}
@@ -856,7 +1095,12 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			candidates = append(candidates, t)
 		}
 	}
+	runStartedAt := tr.firstSeenAt
 	d.mu.Unlock()
+
+	if suppressedByDesktopRoutine {
+		d.logDesktopMuteRoutine(cascadeID, desktopRoutineIdle, desktopRoutineThreshold, now)
+	}
 
 	if len(candidates) == 0 {
 		return
@@ -894,6 +1138,9 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		} else {
 			targetState = BuildContentStateForLang(eff, now, uiLang)
 		}
+		if !runStartedAt.IsZero() {
+			targetState.StartedAt = float64(runStartedAt.Unix())
+		}
 		targetHash := hashContentState(targetState)
 		if !target.IsStart && targetHash == prevHashes[target.DeviceID] {
 			continue
@@ -914,15 +1161,30 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		if curTr.lastHashByDevice == nil {
 			curTr.lastHashByDevice = make(map[string]string)
 		}
+		if curTr.lastSentAtByDevice == nil {
+			curTr.lastSentAtByDevice = make(map[string]time.Time)
+		}
+		// Returning from WAITING_APPROVAL -> RUNNING means the user just interacted;
+		// reset the stepped backoff anchor so updates stay responsive for the next 2 minutes.
+		if curTr.lastPending && !baseState.HasPendingAction {
+			curTr.routineAnchorAt = now
+		}
 		for _, item := range prepared {
 			if item.target.IsStart {
 				curTr.startedAt[item.target.DeviceID] = now
 			}
 			curTr.lastHashByDevice[item.target.DeviceID] = item.hash
+			curTr.lastSentAtByDevice[item.target.DeviceID] = now
+			delete(curTr.deferredSyncByDevice, item.target.DeviceID)
 		}
+		curTr.hasSentOnce = true
 		curTr.lastStatus = baseState.Status
 		curTr.lastPending = baseState.HasPendingAction
 		curTr.lastSentAt = now
+		if planTotal > 0 {
+			curTr.lastPlanDone = planDone
+			curTr.lastPlanTotal = planTotal
+		}
 	}
 	d.mu.Unlock()
 
@@ -988,6 +1250,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 					delete(curTr.startedAt, target.DeviceID)
 				}
 				delete(curTr.lastHashByDevice, target.DeviceID)
+				delete(curTr.lastSentAtByDevice, target.DeviceID)
 				fc := curTr.failCount[target.DeviceID] + 1
 				curTr.failCount[target.DeviceID] = fc
 				shift := fc - 1
@@ -1064,6 +1327,7 @@ func (d *LiveActivityDispatcher) EndSession(ctx context.Context, cascadeID, titl
 	delete(d.tracks, cascadeID)
 	delete(d.members, cascadeID)
 	delete(d.desktopMuteLoggedAt, cascadeID)
+	delete(d.desktopMuteLoggedAt, "routine:"+cascadeID)
 	d.endedAt[cascadeID] = now
 	d.mu.Unlock()
 
@@ -1094,6 +1358,7 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 	delete(d.tracks, cascadeID)
 	delete(d.members, cascadeID)
 	delete(d.desktopMuteLoggedAt, cascadeID)
+	delete(d.desktopMuteLoggedAt, "routine:"+cascadeID)
 	d.endedAt[cascadeID] = now
 	d.mu.Unlock()
 
@@ -1208,7 +1473,11 @@ func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 	defer d.mu.Unlock()
 	now := d.nowFunc()
 	for cid, tr := range d.tracks {
-		if now.Sub(tr.lastSentAt) > maxAge {
+		ref := tr.lastSentAt
+		if ref.IsZero() {
+			ref = tr.firstSeenAt
+		}
+		if now.Sub(ref) > maxAge {
 			delete(d.tracks, cid)
 		}
 	}
@@ -1237,8 +1506,9 @@ func liveActivityCollapseID(cascadeID string) string {
 }
 
 func hashContentState(s LiveActivityContentState) string {
-	// Zero out LastUpdated so identical content states hash identically
+	// Zero out volatile/run-start timestamps so identical content states hash identically
 	s.LastUpdated = 0
+	s.StartedAt = 0
 	b, _ := json.Marshal(s)
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:12])

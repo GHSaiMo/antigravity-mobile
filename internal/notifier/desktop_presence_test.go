@@ -378,9 +378,9 @@ func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 2. Desktop becomes locked mid-task -> next SyncFromDetails seamlessly fires Push-to-Start!
+	// 2. Desktop becomes locked mid-task (after >15s run age) -> next SyncFromDetails seamlessly fires Push-to-Start!
 	snap = DesktopPresenceSnapshot{Supported: true, ScreenLocked: true, IdleDuration: 2 * time.Second}
-	curTime = curTime.Add(5 * time.Second)
+	curTime = curTime.Add(16 * time.Second)
 	disp.SyncFromDetails(context.Background(), runningDetails)
 	mu.Lock()
 	if len(requests) != 1 || requests[0].Event != "start" {
@@ -389,7 +389,9 @@ func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
 	}
 	mu.Unlock()
 
-	// 3. Once a Live Activity update token is registered, desktop becoming active again MUST NOT block update or end.
+	// 3. Once a Live Activity update token is registered, desktop becoming active again pauses
+	//    routine priority=5 progress updates while preserving critical WAITING_APPROVAL & end,
+	//    and locking the desktop again immediately resyncs the missed routine progress.
 	if err := store.UpsertLiveActivityToken("dev-1", "ios", "casc-mute-1", strings.Repeat("cd", 32), "production"); err != nil {
 		t.Fatalf("UpsertLiveActivityToken failed: %v", err)
 	}
@@ -403,12 +405,25 @@ func TestDesktopActiveMuteLiveActivityStart(t *testing.T) {
 	}
 	disp.SyncFromDetails(context.Background(), updatedDetails)
 	mu.Lock()
-	if len(requests) != 2 || requests[1].Event != "update" {
+	if len(requests) != 1 {
 		mu.Unlock()
-		t.Fatalf("expected existing Live Activity update to pass while desktop active, got %+v", requests)
+		t.Fatalf("expected routine priority=5 update to be paused while desktop active, got %+v", requests)
 	}
 	mu.Unlock()
 
+	// 3b. Desktop locks again -> immediately resyncs missed step 4 even past medium backoff window.
+	snap = DesktopPresenceSnapshot{Supported: true, ScreenLocked: true, IdleDuration: 2 * time.Second}
+	curTime = curTime.Add(10 * time.Second)
+	disp.SyncFromDetails(context.Background(), updatedDetails)
+	mu.Lock()
+	if len(requests) != 2 || requests[1].Event != "update" || requests[1].ContentState.StepCount != 4 {
+		mu.Unlock()
+		t.Fatalf("expected immediate routine resync once desktop locked, got %+v", requests)
+	}
+	mu.Unlock()
+
+	// 3c. Desktop becomes active again, but EndSession MUST still pass so cards never stall on Lock Screen.
+	snap = DesktopPresenceSnapshot{Supported: true, ScreenLocked: false, IdleDuration: 1 * time.Second}
 	curTime = curTime.Add(10 * time.Second)
 	disp.EndSession(context.Background(), "casc-mute-1", "Build Feature", "COMPLETED", 4)
 	mu.Lock()

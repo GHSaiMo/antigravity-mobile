@@ -208,7 +208,9 @@ func TestLiveActivityDispatcher_StartThrottleCriticalAndEnd(t *testing.T) {
 	curTime := time.Date(2026, 11, 19, 10, 0, 0, 0, time.UTC)
 	disp.nowFunc = func() time.Time { return curTime }
 
-	// 1. Push-to-Start when no active activity token exists yet
+	// 1. Short-task debounce: at t=0s, non-pending Push-to-Start is deferred (< 15s);
+	//    once the run stays active past 15s, Push-to-Start fires with StartedAt anchored at t=0s.
+	firstSeen := curTime
 	details := &proxy.TrajectoryDetails{
 		CascadeID:  "casc-live-1",
 		Title:      strings.Repeat("超长会话标题测试", 20),
@@ -218,6 +220,15 @@ func TestLiveActivityDispatcher_StartThrottleCriticalAndEnd(t *testing.T) {
 			{ID: "t1", ToolSummary: "编译测试", CommandLine: strings.Repeat("go test ", 40)},
 		},
 	}
+	disp.SyncFromDetails(context.Background(), details)
+	mu.Lock()
+	if len(requests) != 0 {
+		mu.Unlock()
+		t.Fatalf("expected non-pending Push-to-Start to be debounced at t=0s, got %+v", requests)
+	}
+	mu.Unlock()
+
+	curTime = curTime.Add(15 * time.Second)
 	disp.SyncFromDetails(context.Background(), details)
 
 	mu.Lock()
@@ -232,6 +243,10 @@ func TestLiveActivityDispatcher_StartThrottleCriticalAndEnd(t *testing.T) {
 	if requests[0].Alert.Sound != "" {
 		mu.Unlock()
 		t.Fatalf("expected empty sound on start event so Live Activity push-to-start is silent, got %q", requests[0].Alert.Sound)
+	}
+	if requests[0].ContentState.StartedAt != float64(firstSeen.Unix()) {
+		mu.Unlock()
+		t.Fatalf("expected StartedAt %.0f, got %.0f", float64(firstSeen.Unix()), requests[0].ContentState.StartedAt)
 	}
 	if requests[0].ContentState.LastUpdated != float64(curTime.Unix()) {
 		mu.Unlock()
@@ -492,6 +507,7 @@ func TestLiveActivityDispatcher_NoDuplicateStartAcrossRestartAndConcurrentSessio
 
 	curTime := time.Now().UTC().Truncate(time.Second)
 	disp1 := NewLiveActivityDispatcher(NewAPNsRelayClient(relaySrv.URL, store), true)
+	disp1.SetStartDelay(0)
 	disp1.nowFunc = func() time.Time { return curTime }
 
 	// 1. Two concurrent working sessions A and B -> each gets exactly 1 Push-to-Start
@@ -536,6 +552,7 @@ func TestLiveActivityDispatcher_NoDuplicateStartAcrossRestartAndConcurrentSessio
 
 	curTime = curTime.Add(15 * time.Minute)
 	disp2 := NewLiveActivityDispatcher(NewAPNsRelayClient(relaySrv.URL, storeReloaded), true)
+	disp2.SetStartDelay(0)
 	disp2.nowFunc = func() time.Time { return curTime }
 
 	detailsA.TotalSteps = 5
@@ -602,6 +619,7 @@ func TestLiveActivityDispatcher_CapThreeCardsApprovalPriority(t *testing.T) {
 
 	curTime := time.Now().UTC().Truncate(time.Second)
 	disp := NewLiveActivityDispatcher(NewAPNsRelayClient(relaySrv.URL, store), true)
+	disp.SetStartDelay(0)
 	disp.nowFunc = func() time.Time { return curTime }
 
 	mk := func(id string) *proxy.TrajectoryDetails {
@@ -676,6 +694,7 @@ func TestLiveActivityDispatcher_FailureExponentialBackoffNoStorm(t *testing.T) {
 	apns := NewAPNsRelayClient(relaySrv.URL, store)
 	apns.nowFunc = func() time.Time { return curTime }
 	disp := NewLiveActivityDispatcher(apns, true)
+	disp.SetStartDelay(0)
 	disp.nowFunc = func() time.Time { return curTime }
 
 	details := &proxy.TrajectoryDetails{
@@ -865,6 +884,7 @@ func TestLiveActivityDispatcher_NonRateLimit4xxUsesExtendedBackoff(t *testing.T)
 	apns := NewAPNsRelayClient(relaySrv.URL, store)
 	apns.nowFunc = func() time.Time { return curTime }
 	disp := NewLiveActivityDispatcher(apns, true)
+	disp.SetStartDelay(0)
 	disp.nowFunc = func() time.Time { return curTime }
 
 	details := &proxy.TrajectoryDetails{

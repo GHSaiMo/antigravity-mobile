@@ -429,6 +429,7 @@ public final class ActivityManager {
             gatewayId: activeGwId,
             gatewayLabel: activeGwLabel
         )
+        let now = Date()
         let initialContentState = AgentActivityAttributes.ContentState(
             conversationTitle: safeTitle,
             status: status,
@@ -441,7 +442,8 @@ public final class ActivityManager {
             hasPendingAction: hasPendingAction,
             pendingStepIndex: pendingStepIndex,
             pendingActionKind: pendingActionKind,
-            lastUpdated: Date()
+            startedAt: now,
+            lastUpdated: now
         )
         
         do {
@@ -451,7 +453,7 @@ public final class ActivityManager {
                 pushType: .token
             )
             activeActivitiesByCascade[cascadeId] = activity
-            activityStartDates[cascadeId] = Date()
+            activityStartDates[cascadeId] = now
             observePushToken(for: activity)
             observeStateUpdates(for: activity)
             deduplicateActivities(for: cascadeId)
@@ -521,6 +523,11 @@ public final class ActivityManager {
             return
         }
 
+        let now = Date()
+        let preservedStartedAt = activity.content.state.startedAt ?? activityStartDates[cidKey] ?? now
+        if activityStartDates[cidKey] == nil {
+            activityStartDates[cidKey] = preservedStartedAt
+        }
         let updatedState = AgentActivityAttributes.ContentState(
             conversationTitle: resolvedTitle,
             status: status,
@@ -533,10 +540,10 @@ public final class ActivityManager {
             hasPendingAction: hasPendingAction,
             pendingStepIndex: hasPendingAction ? pendingStepIndex : nil,
             pendingActionKind: hasPendingAction ? pendingActionKind : nil,
-            lastUpdated: Date()
+            startedAt: preservedStartedAt,
+            lastUpdated: now
         )
 
-        let now = Date()
         let isCritical = signature.isCriticalTransition(from: previousSig)
         let elapsedSinceLastPush = lastPushDateByCascade[cidKey].map { now.timeIntervalSince($0) } ?? .greatestFiniteMagnitude
 
@@ -608,6 +615,7 @@ public final class ActivityManager {
                 hasPendingAction: current.hasPendingAction,
                 pendingStepIndex: current.pendingStepIndex,
                 pendingActionKind: current.pendingActionKind,
+                startedAt: current.startedAt,
                 lastUpdated: current.lastUpdated.addingTimeInterval(0.001)
             )
             Task {
@@ -716,6 +724,7 @@ public final class ActivityManager {
                 activeTaskTitle: nil,
                 activeTaskCommand: nil,
                 hasPendingAction: false,
+                startedAt: activity.content.state.startedAt,
                 lastUpdated: Date()
             )
 
