@@ -21,7 +21,7 @@ func NormalizeVersion(v string) string {
 func EnsureTag(v string) (string, error) {
 	v = strings.TrimSpace(v)
 	if v == "" {
-		return "", fmt.Errorf("empty version tag")
+		return "", fmt.Errorf("%w: empty version tag", ErrInvalidVersion)
 	}
 	if !strings.HasPrefix(v, "v") && !strings.HasPrefix(v, "V") {
 		v = "v" + v
@@ -29,7 +29,7 @@ func EnsureTag(v string) (string, error) {
 		v = "v" + v[1:]
 	}
 	if !safeTagPattern.MatchString(v) || strings.Contains(v, "..") {
-		return "", fmt.Errorf("invalid version tag: %q", v)
+		return "", fmt.Errorf("%w: invalid version tag: %q", ErrInvalidVersion, v)
 	}
 	return v, nil
 }

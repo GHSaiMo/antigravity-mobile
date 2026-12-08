@@ -23,7 +23,6 @@ import (
 	"sync"
 	"sync/atomic"
 	"syscall"
-	"text/tabwriter"
 	"time"
 
 	"antigravity-mobile/internal/auth"
@@ -33,7 +32,6 @@ import (
 	"antigravity-mobile/internal/hub"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
-	"antigravity-mobile/internal/localtls"
 	"antigravity-mobile/internal/logx"
 	"antigravity-mobile/internal/netutil"
 	"antigravity-mobile/internal/notifier"
@@ -155,7 +153,7 @@ func main() {
 			runStopCmd(args[1:], cliOpts)
 			return
 		case "pair":
-			runPairCmd(args[1:])
+			runPairCmd(args[1:], cliOpts)
 			return
 		case "url", "web":
 			runURLCmd(args[1:])
@@ -170,13 +168,13 @@ func main() {
 			runLanCmd(args[1:])
 			return
 		case "list":
-			runListCmd(args[1:])
+			runListCmd(args[1:], cliOpts)
 			return
 		case "clear":
-			runClearCmd(args[1:])
+			runClearCmd(args[1:], cliOpts)
 			return
 		case "update", "upgrade":
-			runUpdateCmd(args[1:])
+			runUpdateCmd(args[1:], cliOpts)
 			return
 		case "service", "daemon":
 			runServiceCmd(args[1:], cliOpts)
@@ -3493,15 +3491,15 @@ func runHelpCmd() {
   run (默认)        启动网关服务 (局域网直连 + Cloudflare 专属 HTTPS 隧道)
   hub               以统一 Hub 模式启动或管理多机集群 (支持 scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              以局域网节点模式启动 mgy 并接入 Hub (支持 -hub/-code/-secret/-name)
-  pair              向正在运行的网关申请配对二维码/链接 (支持 -open / -png / -copy / -uri / -hub 6位Hub接入码)
+  pair              向正在运行的网关申请配对二维码/链接 (支持 -open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         查看或复制 PC 桌面工作台 / 手机 PWA 固定访问地址 (支持 -c / -open / -plain / -pwa / -desktop)
   cockpit           交互式配置 Cockpit 报表服务与安全 Token (支持 status/token/restart)
   cloudflare (cf)   交互式配置 Cloudflare 专属穿透隧道与域名 (支持 status/reset/enable)
   lan               交互式配置局域网安全配对策略 (支持 status/trust/pair)
-  list              查看所有已配对授权的移动设备 (支持在线与离线查看)
-  clear [all|id]    清除已配对的设备授权 (支持: mgy clear all 或 mgy clear <device-id>)
+  list              查看所有已配对授权的移动设备 (支持在线与离线查看 / --json)
+  clear [all|id]    清除已配对的设备授权 (支持: mgy clear all 或 mgy clear <device-id> / --json)
   service           安装与管理开机自动接管后台服务 (install/uninstall/start/stop/restart/status/logs)
-  update            检查并一键更新 mgy 网关到最新正式版 (支持 -check/-force/-version)
+  update            检查并一键更新 mgy 网关到最新正式版 (支持 -check/-force/-beta/-version/--json)
   status            查看网关在线状态、上游连接、后台服务与端点概况 (支持 --json / --no-service)
   stop              优雅停止运行中的本地网关并防后台服务自动拉起 (支持 --json / --no-service)
   version           查看当前版本信息 (支持 --json)
@@ -3533,15 +3531,15 @@ func runHelpCmd() {
   run (預設)        啟動閘道服務 (區域網路直連 + Cloudflare 專屬 HTTPS 通道)
   hub               以統一 Hub 模式啟動或管理多機叢集 (支援 scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              以區域網路節點模式啟動 mgy 並接入 Hub (支援 -hub/-code/-secret/-name)
-  pair              向執行中的閘道申請配對 QR Code / 連結 (支援 -open / -png / -copy / -uri / -hub 6 位 Hub 接入碼)
+  pair              向執行中的閘道申請配對 QR Code / 連結 (支援 -open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         檢視或複製 PC 桌面工作台 / 手機 PWA 固定存取位址 (支援 -c / -open / -plain / -pwa / -desktop)
   cockpit           互動式設定 Cockpit 報表服務與安全 Token (支援 status/token/restart)
   cloudflare (cf)   互動式設定 Cloudflare 專屬穿透通道與網域 (支援 status/reset/enable)
   lan               互動式設定區域網路安全配對原則 (支援 status/trust/pair)
-  list              檢視所有已配對授權的行動裝置 (支援線上與離線檢視)
-  clear [all|id]    清除已配對的裝置授權 (支援: mgy clear all 或 mgy clear <device-id>)
+  list              檢視所有已配對授權的行動裝置 (支援線上與離線檢視 / --json)
+  clear [all|id]    清除已配對的裝置授權 (支援: mgy clear all 或 mgy clear <device-id> / --json)
   service           安裝與管理開機自動接管背景服務 (install/uninstall/start/stop/restart/status/logs)
-  update            檢查並一鍵更新 mgy 閘道至最新正式版 (支援 -check/-force/-version)
+  update            檢查並一鍵更新 mgy 閘道至最新正式版 (支援 -check/-force/-beta/-version/--json)
   status            檢視閘道線上狀態、上游連線、背景服務與端點概況 (支援 --json / --no-service)
   stop              優雅停止執行中的本機閘道並防背景服務自動拉起 (支援 --json / --no-service)
   version           檢視目前版本資訊 (支援 --json)
@@ -3573,15 +3571,15 @@ func runHelpCmd() {
   run (既定)        ゲートウェイを起動 (LAN 直結 + Cloudflare 専用 HTTPS トンネル)
   hub               統合 Hub モードでマルチホストを管理 (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              LAN ノードとして起動し Hub に接続 (-hub/-code/-secret/-name)
-  pair              ペアリング QR コード/リンクまたは 6 桁 Hub 確認コードを発行 (-open / -png / -copy / -uri / -hub)
+  pair              ペアリング QR コード/リンクまたは 6 桁 Hub 確認コードを発行 (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         PC デスクトップ / スマホ PWA の固定アクセス URL を表示・コピー (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit レポートサービスとトークンを設定 (status/token/restart)
   cloudflare (cf)   Cloudflare トンネルとドメインを設定 (status/reset/enable)
   lan               LAN ペアリングセキュリティポリシーを設定 (status/trust/pair)
-  list              ペアリング済みモバイル端末一覧を表示 (オンライン・オフライン対応)
-  clear [all|id]    ペアリング済み端末の認可を取り消し (mgy clear all / mgy clear <device-id>)
+  list              ペアリング済みモバイル端末一覧を表示 (オンライン・オフライン / --json 対応)
+  clear [all|id]    ペアリング済み端末の認可を取り消し (mgy clear all / mgy clear <device-id> / --json)
   service           自動起動バックグラウンドサービスを管理 (install/uninstall/start/stop/restart/status/logs)
-  update            mgy ゲートウェイを最新リリースへ更新 (-check/-force/-version)
+  update            mgy ゲートウェイを最新リリースへ更新 (-check/-force/-beta/-version/--json)
   status            ゲートウェイ状態・上流接続・サービス・エンドポイントを表示 (--json / --no-service 対応)
   stop              稼働中のローカルゲートウェイを安全に停止 (--json / --no-service 対応)
   version           現在のバージョンを表示 (--json 対応)
@@ -3613,15 +3611,15 @@ Temel Alt Komutlar:
   run (varsayılan)  Gateway servisini başlat (Doğrudan LAN + Cloudflare özel HTTPS tüneli)
   hub               Birleşik Hub çoklu ana bilgisayar kümesini başlat veya yönet (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              mgy'yi yerel ağ düğümü olarak başlat ve bir Hub'a katıl (-hub/-code/-secret/-name)
-  pair              Yeni eşleştirme QR/bağlantısı veya 6 karakterli Hub onay kodu al (-open / -png / -copy / -uri / -hub)
+  pair              Yeni eşleştirme QR/bağlantısı veya 6 karakterli Hub onay kodu al (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Masaüstü Web / Mobil PWA erişim adreslerini görüntüle veya kopyala (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit rapor servisini ve Token ayarını etkileşimli yapılandır (status/token/restart)
   cloudflare (cf)   Cloudflare tünelini ve alan adını etkileşimli yapılandır (status/reset/enable)
   lan               Yerel ağ eşleştirme güvenlik politikasını etkileşimli yapılandır (status/trust/pair)
-  list              Eşleştirilmiş ve yetkilendirilmiş tüm mobil cihazları listele (çevrimiçi ve çevrimdışı)
-  clear [all|id]    Eşleştirilmiş cihaz yetkilerini iptal et (mgy clear all veya mgy clear <device-id>)
+  list              Eşleştirilmiş ve yetkilendirilmiş tüm mobil cihazları listele (çevrimiçi ve çevrimdışı / --json)
+  clear [all|id]    Eşleştirilmiş cihaz yetkilerini iptal et (mgy clear all veya mgy clear <device-id> / --json)
   service           Otomatik başlayan arka plan servisini kur ve yönet (install/uninstall/start/stop/restart/status/logs)
-  update            mgy Gateway'i en son sürüme denetle ve güncelle (-check/-force/-version)
+  update            mgy Gateway'i en son sürüme denetle ve güncelle (-check/-force/-beta/-version/--json)
   status            Ağ geçidi durumunu, yukarı akış bağlantısını ve uç noktaları göster (--json / --no-service)
   stop              Çalışan yerel ağ geçidini güvenli şekilde durdur (--json / --no-service)
   version           Mevcut sürüm bilgisini göster (--json)
@@ -3653,15 +3651,15 @@ Các lệnh con phổ biến:
   run (mặc định)    Khởi chạy dịch vụ Gateway (LAN trực tiếp + đường hầm HTTPS Cloudflare riêng)
   hub               Khởi chạy hoặc quản lý cụm Hub đa máy chủ (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Chạy mgy ở chế độ nút LAN và tham gia Hub (-hub/-code/-secret/-name)
-  pair              Tạo mã QR/liên kết ghép nối mới hoặc mã xác nhận Hub 6 ký tự (-open / -png / -copy / -uri / -hub)
+  pair              Tạo mã QR/liên kết ghép nối mới hoặc mã xác nhận Hub 6 ký tự (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Xem hoặc sao chép địa chỉ truy cập cố định cho PC Desktop / Mobile PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cấu hình tương tác dịch vụ báo cáo Cockpit & token (status/token/restart)
   cloudflare (cf)   Cấu hình tương tác đường hầm & tên miền Cloudflare (status/reset/enable)
   lan               Cấu hình tương tác chính sách bảo mật ghép nối LAN (status/trust/pair)
-  list              Liệt kê tất cả thiết bị di động đã ghép nối và được ủy quyền (trực tuyến & ngoại tuyến)
-  clear [all|id]    Thu hồi quyền truy cập thiết bị đã ghép nối (mgy clear all hoặc mgy clear <device-id>)
+  list              Liệt kê tất cả thiết bị di động đã ghép nối và được ủy quyền (trực tuyến & ngoại tuyến / --json)
+  clear [all|id]    Thu hồi quyền truy cập thiết bị đã ghép nối (mgy clear all hoặc mgy clear <device-id> / --json)
   service           Cài đặt & quản lý dịch vụ nền tự khởi động gốc (install/uninstall/start/stop/restart/status/logs)
-  update            Kiểm tra và cập nhật Gateway mgy lên phiên bản mới nhất (-check/-force/-version)
+  update            Kiểm tra và cập nhật Gateway mgy lên phiên bản mới nhất (-check/-force/-beta/-version/--json)
   status            Xem trạng thái gateway, kết nối Antigravity, dịch vụ nền và điểm cuối (--json / --no-service)
   stop              Dừng an toàn gateway cục bộ đang chạy (--json / --no-service)
   version           Hiển thị phiên bản hiện tại (--json)
@@ -3693,15 +3691,15 @@ Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
   run (기본값)      게이트웨이 서비스 시작 (LAN 직접 연결 + Cloudflare 전용 HTTPS 터널)
   hub               다중 호스트 Hub 클러스터 시작 또는 관리 (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              mgy를 LAN 노드로 실행하여 Hub에 참여 (-hub/-code/-secret/-name)
-  pair              새 페어링 QR/링크 또는 6자리 Hub 확인 코드 발급 (-open / -png / -copy / -uri / -hub)
+  pair              새 페어링 QR/링크 또는 6자리 Hub 확인 코드 발급 (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         PC 데스크톱 / 모바일 PWA 고정 접속 URL 조회 및 복사 (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit 리포트 서비스 및 토큰 대화형 설정 (status/token/restart)
   cloudflare (cf)   Cloudflare 터널 및 도메인 대화형 설정 (status/reset/enable)
   lan               LAN 페어링 보안 정책 대화형 설정 (status/trust/pair)
-  list              페어링 및 승인된 모든 모바일 기기 목록 표시 (온라인 및 오프라인)
-  clear [all|id]    페어링된 기기 인증 해제 (mgy clear all 또는 mgy clear <device-id>)
+  list              페어링 및 승인된 모든 모바일 기기 목록 표시 (온라인 및 오프라인 / --json)
+  clear [all|id]    페어링된 기기 인증 해제 (mgy clear all 또는 mgy clear <device-id> / --json)
   service           자동 시작 백그라운드 서비스 설치 및 관리 (install/uninstall/start/stop/restart/status/logs)
-  update            mgy 게이트웨이 최신 버전 확인 및 업데이트 (-check/-force/-version)
+  update            mgy 게이트웨이 최신 버전 확인 및 업데이트 (-check/-force/-beta/-version/--json)
   status            게이트웨이 상태, 업스트림 연결, 백그라운드 서비스 및 엔드포인트 표시 (--json / --no-service)
   stop              실행 중인 로컬 게이트웨이를 안전하게 중지 (--json / --no-service)
   version           현재 버전 정보 표시 (--json)
@@ -3733,15 +3731,15 @@ Subcomandos comuns:
   run (padrão)      Iniciar o serviço Gateway (LAN direta + túnel HTTPS dedicado Cloudflare)
   hub               Iniciar ou gerenciar cluster Hub multi-host (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Iniciar mgy como nó LAN e ingressar em um Hub (-hub/-code/-secret/-name)
-  pair              Gerar novo QR/link de pareamento ou código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub)
+  pair              Gerar novo QR/link de pareamento ou código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Exibir ou copiar URLs fixas do Desktop Web / Mobile PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Configurar interativamente o serviço Cockpit e token (status/token/restart)
   cloudflare (cf)   Configurar interativamente o túnel e domínio Cloudflare (status/reset/enable)
   lan               Configurar interativamente a política de pareamento LAN (status/trust/pair)
-  list              Listar todos os dispositivos móveis pareados e autorizados (online e offline)
-  clear [all|id]    Revogar credenciais de dispositivos pareados (mgy clear all ou mgy clear <device-id>)
+  list              Listar todos os dispositivos móveis pareados e autorizados (online e offline / --json)
+  clear [all|id]    Revogar credenciais de dispositivos pareados (mgy clear all ou mgy clear <device-id> / --json)
   service           Instalar e gerenciar serviço nativo em segundo plano (install/uninstall/start/stop/restart/status/logs)
-  update            Verificar e atualizar o Gateway mgy para a versão mais recente (-check/-force/-version)
+  update            Verificar e atualizar o Gateway mgy para a versão mais recente (-check/-force/-beta/-version/--json)
   status            Exibir estado do gateway, conexão upstream, serviço e endpoints (--json / --no-service)
   stop              Parar o gateway local em execução com segurança (--json / --no-service)
   version           Exibir informações da versão atual (--json)
@@ -3773,15 +3771,15 @@ Opções de inicialização do Gateway (para mgy ou mgy run):
   run (по умолч.)   Запустить шлюз (прямой LAN + выделенный HTTPS-туннель Cloudflare)
   hub               Запустить или управлять кластером Hub (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Запустить mgy в режиме узла LAN и подключиться к Hub (-hub/-code/-secret/-name)
-  pair              Получить QR-код/ссылку сопряжения или 6-значный код Hub (-open / -png / -copy / -uri / -hub)
+  pair              Получить QR-код/ссылку сопряжения или 6-значный код Hub (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Показать или скопировать постоянные адреса Desktop Web / PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Настроить службу отчётов Cockpit и токен (status/token/restart)
   cloudflare (cf)   Настроить туннель и домен Cloudflare (status/reset/enable)
   lan               Настроить политику безопасности LAN (status/trust/pair)
-  list              Показать все сопряжённые устройства (онлайн и офлайн)
-  clear [all|id]    Отозвать доступ сопряжённых устройств (mgy clear all или mgy clear <device-id>)
+  list              Показать все сопряжённые устройства (онлайн и офлайн / --json)
+  clear [all|id]    Отозвать доступ сопряжённых устройств (mgy clear all или mgy clear <device-id> / --json)
   service           Установить и управлять фоновым сервисом автозапуска (install/uninstall/start/stop/restart/status/logs)
-  update            Проверить и обновить шлюз mgy до последней версии (-check/-force/-version)
+  update            Проверить и обновить шлюз mgy до последней версии (-check/-force/-beta/-version/--json)
   status            Показать состояние шлюза, Antigravity, службы и адресов (--json / --no-service)
   stop              Корректно остановить запущенный локальный шлюз (--json / --no-service)
   version           Показать текущую версию (--json)
@@ -3813,15 +3811,15 @@ Subcomandos principales:
   run (por defecto) Inicia el servicio Gateway (LAN directa + túnel HTTPS dedicado de Cloudflare)
   hub               Inicia o gestiona un clúster Hub multiequipo (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Inicia mgy como nodo LAN y se une a un Hub (-hub/-code/-secret/-name)
-  pair              Solicita un nuevo QR/enlace de vinculación o código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub)
+  pair              Solicita un nuevo QR/enlace de vinculación o código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Muestra o copia las URLs fijas de Desktop Web / PWA móvil (-c / -open / -plain / -pwa / -desktop)
   cockpit           Configura el servicio de reportes Cockpit y su token (status/token/restart)
   cloudflare (cf)   Configura el túnel y dominio de Cloudflare (status/reset/enable)
   lan               Configura la política de seguridad de vinculación LAN (status/trust/pair)
-  list              Muestra todos los dispositivos vinculados y autorizados (en línea y sin conexión)
-  clear [all|id]    Revoca las credenciales de dispositivos vinculados (mgy clear all o mgy clear <device-id>)
+  list              Muestra todos los dispositivos vinculados y autorizados (en línea y sin conexión / --json)
+  clear [all|id]    Revoca las credenciales de dispositivos vinculados (mgy clear all o mgy clear <device-id> / --json)
   service           Instala y gestiona el servicio de inicio automático en segundo plano (install/uninstall/start/stop/restart/status/logs)
-  update            Comprueba y actualiza el Gateway mgy a la última versión (-check/-force/-version)
+  update            Comprueba y actualiza el Gateway mgy a la última versión (-check/-force/-beta/-version/--json)
   status            Muestra el estado del gateway, conexión con Antigravity, servicio y endpoints (--json / --no-service)
   stop              Detiene de forma segura el gateway local en ejecución (--json / --no-service)
   version           Muestra la versión actual (--json)
@@ -3853,15 +3851,15 @@ Häufige Unterbefehle:
   run (Standard)    Gateway-Dienst starten (direktes LAN + dedizierter Cloudflare-HTTPS-Tunnel)
   hub               Multi-Host-Hub-Cluster starten oder verwalten (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              mgy als LAN-Node starten und einem Hub beitreten (-hub/-code/-secret/-name)
-  pair              Neuen Kopplungs-QR/Link oder 6-stelligen Hub-Code anfordern (-open / -png / -copy / -uri / -hub)
+  pair              Neuen Kopplungs-QR/Link oder 6-stelligen Hub-Code anfordern (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Feste Zugriffs-URLs für Desktop Web / Mobile PWA anzeigen oder kopieren (-c / -open / -plain / -pwa / -desktop)
   cockpit           Cockpit-Berichtsdienst & Token interaktiv konfigurieren (status/token/restart)
   cloudflare (cf)   Cloudflare-Tunnel & Domain interaktiv konfigurieren (status/reset/enable)
   lan               LAN-Kopplungsrichtlinie interaktiv konfigurieren (status/trust/pair)
-  list              Alle gekoppelten und autorisierten Mobilgeräte anzeigen (online & offline)
-  clear [all|id]    Gekoppelte Geräteberechtigungen widerrufen (mgy clear all oder mgy clear <device-id>)
+  list              Alle gekoppelten und autorisierten Mobilgeräte anzeigen (online & offline / --json)
+  clear [all|id]    Gekoppelte Geräteberechtigungen widerrufen (mgy clear all oder mgy clear <device-id> / --json)
   service           Autostart-Hintergrunddienst installieren & verwalten (install/uninstall/start/stop/restart/status/logs)
-  update            mgy-Gateway prüfen und auf die neueste Version aktualisieren (-check/-force/-version)
+  update            mgy-Gateway prüfen und auf die neueste Version aktualisieren (-check/-force/-beta/-version/--json)
   status            Gateway-Status, Upstream-Verbindung, Dienst und Endpunkte anzeigen (--json / --no-service)
   stop              Laufendes lokales Gateway sauber stoppen (--json / --no-service)
   version           Aktuelle Version anzeigen (--json)
@@ -3893,15 +3891,15 @@ Sous-commandes courantes :
   run (par défaut)  Démarrer la passerelle (LAN direct + tunnel HTTPS dédié Cloudflare)
   hub               Démarrer ou gérer un cluster Hub multi-hôtes (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Démarrer mgy en nœud LAN et rejoindre un Hub (-hub/-code/-secret/-name)
-  pair              Demander un nouveau QR/lien d'appairage ou code Hub à 6 caractères (-open / -png / -copy / -uri / -hub)
+  pair              Demander un nouveau QR/lien d'appairage ou code Hub à 6 caractères (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Afficher ou copier les URL fixes Desktop Web / PWA mobile (-c / -open / -plain / -pwa / -desktop)
   cockpit           Configurer de façon interactive le service Cockpit et le jeton (status/token/restart)
   cloudflare (cf)   Configurer de façon interactive le tunnel et domaine Cloudflare (status/reset/enable)
   lan               Configurer de façon interactive la politique d'appairage LAN (status/trust/pair)
-  list              Lister tous les appareils mobiles appairés et autorisés (en ligne et hors ligne)
-  clear [all|id]    Révoquer les identifiants des appareils appairés (mgy clear all ou mgy clear <device-id>)
+  list              Lister tous les appareils mobiles appairés et autorisés (en ligne et hors ligne / --json)
+  clear [all|id]    Révoquer les identifiants des appareils appairés (mgy clear all ou mgy clear <device-id> / --json)
   service           Installer et gérer le service d'arrière-plan natif (install/uninstall/start/stop/restart/status/logs)
-  update            Vérifier et mettre à jour mgy vers la dernière version (-check/-force/-version)
+  update            Vérifier et mettre à jour mgy vers la dernière version (-check/-force/-beta/-version/--json)
   status            Afficher l'état de la passerelle, la connexion Antigravity, le service et les points d'accès (--json / --no-service)
   stop              Arrêter proprement la passerelle locale en cours d'exécution (--json / --no-service)
   version           Afficher la version actuelle (--json)
@@ -3933,15 +3931,15 @@ Subperintah Umum:
   run (bawaan)      Mulai layanan gateway (LAN langsung + terowongan HTTPS khusus Cloudflare)
   hub               Mulai atau kelola klaster Hub multi-host (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Mulai mgy sebagai node LAN dan gabung ke Hub (-hub/-code/-secret/-name)
-  pair              Minta QR/tautan pemasangan baru atau kode konfirmasi Hub 6 karakter (-open / -png / -copy / -uri / -hub)
+  pair              Minta QR/tautan pemasangan baru atau kode konfirmasi Hub 6 karakter (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Lihat atau salin URL akses tetap Desktop Web / Mobile PWA (-c / -open / -plain / -pwa / -desktop)
   cockpit           Konfigurasi layanan laporan Cockpit & token secara interaktif (status/token/restart)
   cloudflare (cf)   Konfigurasi terowongan & domain Cloudflare secara interaktif (status/reset/enable)
   lan               Konfigurasi kebijakan keamanan pemasangan LAN secara interaktif (status/trust/pair)
-  list              Tampilkan semua perangkat seluler yang terpasang dan diizinkan (online & offline)
-  clear [all|id]    Cabut kredensial perangkat yang terpasang (mgy clear all atau mgy clear <device-id>)
+  list              Tampilkan semua perangkat seluler yang terpasang dan diizinkan (online & offline / --json)
+  clear [all|id]    Cabut kredensial perangkat yang terpasang (mgy clear all atau mgy clear <device-id> / --json)
   service           Pasang & kelola layanan latar belakang mulai otomatis asli (install/uninstall/start/stop/restart/status/logs)
-  update            Periksa dan perbarui gateway mgy ke rilis terbaru (-check/-force/-version)
+  update            Periksa dan perbarui gateway mgy ke rilis terbaru (-check/-force/-beta/-version/--json)
   status            Tampilkan status gateway, koneksi upstream, layanan, dan endpoint (--json / --no-service)
   stop              Hentikan gateway lokal yang sedang berjalan dengan aman (--json / --no-service)
   version           Tampilkan informasi versi saat ini (--json)
@@ -3973,15 +3971,15 @@ Opsi Mulai Gateway (untuk mgy atau mgy run):
   run (ค่าเริ่มต้น)  เริ่มบริการเกตเวย์ (เชื่อมต่อตรงผ่าน LAN + อุโมงค์ HTTPS เฉพาะ Cloudflare)
   hub               เริ่มหรือจัดการคลัสเตอร์ Hub หลายโฮสต์ (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              เริ่ม mgy เป็นโหนด LAN และเข้าร่วม Hub (-hub/-code/-secret/-name)
-  pair              ขอคิวอาร์โค้ด/ลิงก์จับคู่ใหม่ หรือรหัสยืนยัน Hub 6 หลัก (-open / -png / -copy / -uri / -hub)
+  pair              ขอคิวอาร์โค้ด/ลิงก์จับคู่ใหม่ หรือรหัสยืนยัน Hub 6 หลัก (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         ดูหรือคัดลอกลิงก์ถาวรสำหรับ Desktop Web / PWA มือถือ (-c / -open / -plain / -pwa / -desktop)
   cockpit           ตั้งค่าบริการรายงาน Cockpit และโทเค็นแบบโต้ตอบ (status/token/restart)
   cloudflare (cf)   ตั้งค่าอุโมงค์และโดเมน Cloudflare แบบโต้ตอบ (status/reset/enable)
   lan               ตั้งค่านโยบายความปลอดภัยการจับคู่ LAN แบบโต้ตอบ (status/trust/pair)
-  list              แสดงอุปกรณ์มือถือที่จับคู่และได้รับอนุญาตทั้งหมด (ออนไลน์และออฟไลน์)
-  clear [all|id]    เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ไว้ (mgy clear all หรือ mgy clear <device-id>)
+  list              แสดงอุปกรณ์มือถือที่จับคู่และได้รับอนุญาตทั้งหมด (ออนไลน์และออฟไลน์ / --json)
+  clear [all|id]    เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ไว้ (mgy clear all หรือ mgy clear <device-id> / --json)
   service           ติดตั้งและจัดการบริการพื้นหลังเริ่มอัตโนมัติของระบบ (install/uninstall/start/stop/restart/status/logs)
-  update            ตรวจสอบและอัปเดตเกตเวย์ mgy เป็นเวอร์ชันล่าสุด (-check/-force/-version)
+  update            ตรวจสอบและอัปเดตเกตเวย์ mgy เป็นเวอร์ชันล่าสุด (-check/-force/-beta/-version/--json)
   status            ดูสถานะเกตเวย์ การเชื่อมต่อ Antigravity บริการพื้นหลัง และเอนด์พอยต์ (--json / --no-service)
   stop              หยุดเกตเวย์บนเครื่องที่กำลังทำงานอยู่อย่างปลอดภัย (--json / --no-service)
   version           แสดงข้อมูลเวอร์ชันปัจจุบัน (--json)
@@ -4013,15 +4011,15 @@ Common Subcommands:
   run (default)     Start gateway service (Direct LAN + Cloudflare exclusive HTTPS tunnel)
   hub               Start or manage unified Hub multi-host cluster (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
   node              Start mgy as a LAN node and join a Hub (-hub/-code/-secret/-name)
-  pair              Request a new pairing QR/link or 6-char Hub confirmation code (-open / -png / -copy / -uri / -hub)
+  pair              Request a new pairing QR/link or 6-char Hub confirmation code (-open / -png / -copy / -uri / -hub / --wait-session / --json)
   url (web)         Show or copy fixed Desktop Web / Mobile PWA access URLs (-c / -open / -plain / -pwa / -desktop)
   cockpit           Interactively configure Cockpit report service & token (supports status/token/restart)
   cloudflare (cf)   Interactively configure Cloudflare tunnel & domain (supports status/reset/enable)
   lan               Interactively configure LAN pairing security policy (supports status/trust/pair)
-  list              List all paired and authorized mobile devices (online & offline)
-  clear [all|id]    Revoke paired device credentials (supports: mgy clear all or mgy clear <device-id>)
+  list              List all paired and authorized mobile devices (online & offline / --json)
+  clear [all|id]    Revoke paired device credentials (supports: mgy clear all or mgy clear <device-id> / --json)
   service           Install & manage native auto-start background service (install/uninstall/start/stop/restart/status/logs)
-  update            Check and update mgy gateway to the latest release (supports -check/-force/-version)
+  update            Check and update mgy gateway to the latest release (supports -check/-force/-beta/-version/--json)
   status            Inspect gateway health, upstream connection, service, and endpoints (--json / --no-service)
   stop              Gracefully stop the running local gateway (--json / --no-service)
   version           Show current version information (--json)
@@ -4046,441 +4044,6 @@ Gateway Startup Flags (for mgy or mgy run):
 	}
 }
 
-func runPairCmd(args []string) {
-	fs := flag.NewFlagSet("pair", flag.ExitOnError)
-	port := defaultPort()
-	portFlag := fs.Int("port", port, i18n.T14(
-		"网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu",
-		"Cổng Gateway", "게이트웨이 포트", "Porta do Gateway", "Порт шлюза", "Puerto del Gateway", "Gateway-Port",
-		"Port de la passerelle", "Port Gateway", "พอร์ตเกตเวย์",
-	))
-	copyFlag := fs.Bool("copy", false, i18n.T14(
-		"将生成的配对链接复制到系统剪贴板",
-		"將產生的配對連結複製到系統剪貼簿",
-		"Copy the generated pairing URI to the system clipboard",
-		"生成したペアリング URI をクリップボードにコピー",
-		"Oluşturulan eşleştirme URI'sini sistem panosuna kopyala",
-		"Sao chép URI ghép nối vừa tạo vào bảng nhớ tạm",
-		"생성된 페어링 URI를 시스템 클립보드에 복사",
-		"Copiar o URI de pareamento gerado para a área de transferência",
-		"Скопировать сгенерированный URI сопряжения в буфер обмена",
-		"Copiar el URI de vinculación generado al portapapeles",
-		"Erzeugten Kopplungs-URI in die Zwischenablage kopieren",
-		"Copier l'URI d'appairage générée dans le presse-papiers",
-		"Salin URI pemasangan yang dihasilkan ke papan klip sistem",
-		"คัดลอก URI จับคู่ที่สร้างขึ้นไปยังคลิปบอร์ดของระบบ",
-	))
-	copyShortFlag := fs.Bool("c", false, i18n.T14(
-		"-copy 的简写", "-copy 的簡寫", "Shorthand for -copy", "-copy の省略形", "-copy kısaltması",
-		"Viết tắt cho -copy", "-copy의 축약형", "Atalho para -copy", "Сокращение для -copy", "Abreviatura de -copy", "Kurzform für -copy",
-		"Raccourci pour -copy", "Singkatan untuk -copy", "ตัวย่อของ -copy",
-	))
-	uriOnlyFlag := fs.Bool("uri", false, i18n.T14(
-		"仅输出纯净单行配对 URI（不打印二维码）",
-		"僅輸出純淨單行配對 URI（不列印 QR Code）",
-		"Print only the raw single-line pairing URI without the QR code",
-		"QR コードを出力せず 1 行のペアリング URI のみを表示",
-		"QR kodu olmadan yalnızca tek satır eşleştirme URI'sini yazdır",
-		"Chỉ in một dòng URI ghép nối thuần (không in mã QR)",
-		"QR 코드 없이 한 줄 페어링 URI만 출력",
-		"Imprimir apenas o URI de pareamento em linha única (sem QR code)",
-		"Вывести только одну строку URI сопряжения без QR-кода",
-		"Imprimir solo el URI de vinculación en una línea sin código QR",
-		"Nur den einzeiligen Kopplungs-URI ohne QR-Code ausgeben",
-		"Afficher uniquement l'URI d'appairage sur une ligne sans QR code",
-		"Hanya cetak URI pemasangan satu baris tanpa kode QR",
-		"แสดงเฉพาะ URI จับคู่บรรทัดเดียวโดยไม่แสดงคิวอาร์โค้ด",
-	))
-	openFlag := fs.Bool("open", false, i18n.T14(
-		"在本地默认浏览器打开离线高清矢量配对二维码页（免疫终端字体与行高失真）",
-		"在本機預設瀏覽器開啟離線高畫質向量配對 QR Code 頁（不受終端機字型與行高失真影響）",
-		"Generate a local offline vector QR card and open it in the default browser",
-		"オフライン高精細ベクター QR カードを生成して既定ブラウザで開く",
-		"Yerel çevrimdışı vektör QR kartı oluştur ve varsayılan tarayıcıda aç",
-		"Tạo thẻ QR vector ngoại tuyến và mở trong trình duyệt mặc định",
-		"오프라인 벡터 QR 카드를 생성해 기본 브라우저에서 열기",
-		"Gerar um cartão QR vetorial offline e abrir no navegador padrão",
-		"Создать локальную офлайн-страницу с векторным QR-кодом и открыть в браузере",
-		"Generar una tarjeta QR vectorial sin conexión y abrirla en el navegador predeterminado",
-		"Lokale Offline-Vektor-QR-Karte erzeugen und im Standardbrowser öffnen",
-		"Générer une carte QR vectorielle hors ligne et l'ouvrir dans le navigateur par défaut",
-		"Buat kartu QR vektor offline lokal dan buka di browser bawaan",
-		"สร้างการ์ด QR เวกเตอร์ออฟไลน์และเปิดในเบราว์เซอร์เริ่มต้น",
-	))
-	pngFlag := fs.String("png", "", i18n.T14(
-		"将高清配对二维码保存为本地 PNG 图片文件（如 ~/.multigravity/pair-qr.png）",
-		"將高畫質配對 QR Code 儲存為本機 PNG 圖片檔案（如 ~/.multigravity/pair-qr.png）",
-		"Save a crisp pairing QR code PNG image to the specified local path",
-		"高精細なペアリング QR コード PNG 画像を指定パスに保存",
-		"Net bir eşleştirme QR kodu PNG görselini belirtilen yerel yola kaydet",
-		"Lưu hình ảnh PNG mã QR ghép nối rõ nét vào đường dẫn chỉ định",
-		"선명한 페어링 QR 코드 PNG 이미지를 지정 경로에 저장",
-		"Salvar uma imagem PNG nítida do QR code de pareamento no caminho indicado",
-		"Сохранить чёткий PNG с QR-кодом сопряжения по указанному пути",
-		"Guardar una imagen PNG nítida del código QR de vinculación en la ruta indicada",
-		"Scharfes PNG des Kopplungs-QR-Codes unter dem angegebenen Pfad speichern",
-		"Enregistrer une image PNG nette du QR code d'appairage à l'emplacement indiqué",
-		"Simpan gambar PNG kode QR pemasangan yang tajam ke jalur lokal yang ditentukan",
-		"บันทึกภาพ PNG คิวอาร์โค้ดจับคู่ความคมชัดสูงไปยังเส้นทางที่ระบุ",
-	))
-	hubFlag := fs.Bool("hub", false, i18n.T14(
-		"签发 6 位局域网 Hub 二次确认码（用于将本机接入 mgy hub）",
-		"簽發 6 位區域網路 Hub 二次確認碼（用於將本機接入 mgy hub）",
-		"Issue a 6-char LAN Hub confirmation code to pair this host with mgy hub",
-		"このホストを mgy hub に接続するための 6 文字 LAN Hub 確認コードを発行",
-		"Bu ana bilgisayarı mgy hub ile eşleştirmek için 6 karakterli LAN Hub onay kodu üret",
-		"Cấp mã xác nhận LAN Hub 6 ký tự để ghép máy này vào mgy hub",
-		"이 호스트를 mgy hub에 페어링하기 위한 6자리 LAN Hub 확인 코드 발급",
-		"Emitir um código de confirmação LAN Hub de 6 caracteres para parear este host ao mgy hub",
-		"Выдать 6-значный код подтверждения LAN Hub для подключения этого хоста к mgy hub",
-		"Emitir un código de confirmación LAN Hub de 6 caracteres para vincular este equipo con mgy hub",
-		"6-stelligen LAN-Hub-Bestätigungscode zum Koppeln dieses Hosts mit mgy hub ausstellen",
-		"Générer un code de confirmation LAN Hub à 6 caractères pour appairer cet hôte avec mgy hub",
-		"Terbitkan kode konfirmasi LAN Hub 6 karakter untuk memasangkan host ini ke mgy hub",
-		"ออกรหัสยืนยัน LAN Hub 6 หลักเพื่อจับคู่เครื่องนี้กับ mgy hub",
-	))
-	_ = fs.Parse(args)
-
-	targetPort := *portFlag
-	shouldCopy := *copyFlag || *copyShortFlag
-	uriOnly := *uriOnlyFlag
-	shouldOpen := *openFlag
-	pngPath := strings.TrimSpace(*pngFlag)
-
-	adminToken := auth.GetAdminToken()
-	if adminToken == "" {
-		if path, _, err := auth.EnsureAdminToken(false); err == nil && path != "" {
-			if b, err := os.ReadFile(path); err == nil {
-				adminToken = strings.TrimSpace(string(b))
-			}
-		}
-	}
-
-	client := &http.Client{
-		Timeout:   3 * time.Second,
-		Transport: localtls.NewLoopbackTransport(), // SEC-AUDIT M-2: gate InsecureSkipVerify to loopback only
-	}
-
-	if *hubFlag {
-		u := fmt.Sprintf("http://%s:%d/api/v1/hub/pair-code", localControlHost(), targetPort)
-		req, err := http.NewRequest(http.MethodPost, u, nil)
-		if err != nil {
-			fmt.Fprint(os.Stderr, i18n.Sprintf14(
-				"❌ 创建请求失败: %v\n",
-				"❌ 建立請求失敗: %v\n",
-				"❌ Failed to create request: %v\n",
-				"❌ リクエストの作成に失敗しました: %v\n",
-				"❌ İstek oluşturulamadı: %v\n",
-				"❌ Tạo yêu cầu thất bại: %v\n",
-				"❌ 요청 생성 실패: %v\n",
-				"❌ Falha ao criar requisição: %v\n",
-				"❌ Не удалось создать запрос: %v\n",
-				"❌ No se pudo crear la solicitud: %v\n",
-				"❌ Anfrage konnte nicht erstellt werden: %v\n",
-				"❌ Échec de la création de la requête : %v\n",
-				"❌ Gagal membuat permintaan: %v\n",
-				"❌ สร้างคำขอไม่สำเร็จ: %v\n",
-				err,
-			))
-			os.Exit(1)
-		}
-		if adminToken != "" {
-			req.Header.Set("Authorization", "Bearer "+adminToken)
-		}
-		resp, err := client.Do(req)
-		if err != nil {
-			fmt.Fprint(os.Stderr, i18n.Sprintf14(
-				"❌ 无法连接到网关 (端口 %d): %v\n",
-				"❌ 無法連線到閘道 (連接埠 %d): %v\n",
-				"❌ Unable to connect to gateway (port %d): %v\n",
-				"❌ ゲートウェイ (ポート %d) に接続できません: %v\n",
-				"❌ Gateway'e bağlanılamadı (port %d): %v\n",
-				"❌ Không thể kết nối tới Gateway (cổng %d): %v\n",
-				"❌ 게이트웨이에 연결할 수 없습니다 (포트 %d): %v\n",
-				"❌ Não foi possível conectar ao Gateway (porta %d): %v\n",
-				"❌ Не удалось подключиться к шлюзу (порт %d): %v\n",
-				"❌ No se pudo conectar al Gateway (puerto %d): %v\n",
-				"❌ Verbindung zum Gateway fehlgeschlagen (Port %d): %v\n",
-				"❌ Impossible de se connecter à la passerelle (port %d) : %v\n",
-				"❌ Tidak dapat terhubung ke gateway (port %d): %v\n",
-				"❌ ไม่สามารถเชื่อมต่อเกตเวย์ได้ (พอร์ต %d): %v\n",
-				targetPort, err,
-			))
-			fmt.Fprint(os.Stderr, i18n.T14(
-				"   请确认网关是否已在运行 (启动命令: mgy 或 mgy run)\n",
-				"   請確認閘道是否已在執行 (啟動指令: mgy 或 mgy run)\n",
-				"   Please make sure the gateway is running (start with: mgy or mgy run)\n",
-				"   ゲートウェイが起動しているか確認してください (起動コマンド: mgy または mgy run)\n",
-				"   Lütfen Gateway'in çalıştığından emin olun (başlatma komutu: mgy veya mgy run)\n",
-				"   Hãy đảm bảo Gateway đang chạy (khởi động bằng: mgy hoặc mgy run)\n",
-				"   게이트웨이가 실행 중인지 확인하세요 (시작 명령: mgy 또는 mgy run)\n",
-				"   Verifique se o Gateway está em execução (inicie com: mgy ou mgy run)\n",
-				"   Убедитесь, что шлюз запущен (команда запуска: mgy или mgy run)\n",
-				"   Asegúrate de que el Gateway esté en ejecución (inicia con: mgy o mgy run)\n",
-				"   Stelle sicher, dass das Gateway läuft (Startbefehl: mgy oder mgy run)\n",
-				"   Assurez-vous que la passerelle est en cours d'exécution (lancez avec : mgy ou mgy run)\n",
-				"   Pastikan gateway sedang berjalan (mulai dengan: mgy atau mgy run)\n",
-				"   กรุณาตรวจสอบว่าเกตเวย์กำลังทำงานอยู่ (เริ่มด้วย: mgy หรือ mgy run)\n",
-			))
-			os.Exit(1)
-		}
-		defer resp.Body.Close()
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		if resp.StatusCode != http.StatusOK {
-			fmt.Fprint(os.Stderr, i18n.Sprintf14(
-				"❌ 签发 Hub 确认码失败 (HTTP %d): %s\n",
-				"❌ 簽發 Hub 確認碼失敗 (HTTP %d): %s\n",
-				"❌ Failed to issue Hub confirmation code (HTTP %d): %s\n",
-				"❌ Hub 確認コードの発行に失敗しました (HTTP %d): %s\n",
-				"❌ Hub onay kodu üretilemedi (HTTP %d): %s\n",
-				"❌ Cấp mã xác nhận Hub thất bại (HTTP %d): %s\n",
-				"❌ Hub 확인 코드 발급 실패 (HTTP %d): %s\n",
-				"❌ Falha ao emitir código de confirmação do Hub (HTTP %d): %s\n",
-				"❌ Не удалось выдать код подтверждения Hub (HTTP %d): %s\n",
-				"❌ No se pudo emitir el código de confirmación del Hub (HTTP %d): %s\n",
-				"❌ Hub-Bestätigungscode konnte nicht erstellt werden (HTTP %d): %s\n",
-				"❌ Échec de la génération du code de confirmation Hub (HTTP %d) : %s\n",
-				"❌ Gagal menerbitkan kode konfirmasi Hub (HTTP %d): %s\n",
-				"❌ ออกรหัสยืนยัน Hub ไม่สำเร็จ (HTTP %d): %s\n",
-				resp.StatusCode, strings.TrimSpace(string(body)),
-			))
-			os.Exit(1)
-		}
-		var codeResp hub.HubPairCodeResponse
-		if err := json.Unmarshal(body, &codeResp); err != nil {
-			fmt.Fprint(os.Stderr, i18n.Sprintf14(
-				"❌ 解析返回失败: %v\n",
-				"❌ 解析回應失敗: %v\n",
-				"❌ Failed to parse response: %v\n",
-				"❌ レスポンスの解析に失敗しました: %v\n",
-				"❌ Yanıt ayrıştırılamadı: %v\n",
-				"❌ Phân tích phản hồi thất bại: %v\n",
-				"❌ 응답 파싱 실패: %v\n",
-				"❌ Falha ao analisar resposta: %v\n",
-				"❌ Не удалось разобрать ответ: %v\n",
-				"❌ No se pudo analizar la respuesta: %v\n",
-				"❌ Antwort konnte nicht geparst werden: %v\n",
-				"❌ Échec de l'analyse de la réponse : %v\n",
-				"❌ Gagal mengurai respons: %v\n",
-				"❌ แปลงข้อมูลการตอบกลับไม่สำเร็จ: %v\n",
-				err,
-			))
-			os.Exit(1)
-		}
-		target := codeResp.LANURL
-		if target == "" {
-			target = codeResp.NodeName
-		}
-		if uriOnly {
-			fmt.Println(codeResp.Code)
-		} else {
-			fmt.Println()
-			fmt.Println("  ==================================================================")
-			fmt.Print(i18n.Sprintf14(
-				"    🔐 Hub 局域网接入确认码 (%s)\n    确认码:  %s   (%d 秒内有效，限试 3 次)\n    在 Hub 端运行:  mgy hub pair %s -code %s\n",
-				"    🔐 Hub 區域網路連線確認碼 (%s)\n    確認碼:  %s   (%d 秒內有效，限試 3 次)\n    在 Hub 端執行:  mgy hub pair %s -code %s\n",
-				"    🔐 LAN Hub Confirmation Code (%s)\n    Code:  %s   (Valid %ds, max 3 tries)\n    Run on Hub:  mgy hub pair %s -code %s\n",
-				"    🔐 LAN Hub 確認コード (%s)\n    コード:  %s   (%d 秒間有効・最大 3 回)\n    Hub 側で実行:  mgy hub pair %s -code %s\n",
-				"    🔐 Yerel Ağ Hub Onay Kodu (%s)\n    Kod:  %s   (%d sn geçerli, en fazla 3 deneme)\n    Hub üzerinde çalıştırın:  mgy hub pair %s -code %s\n",
-				"    🔐 Mã xác nhận LAN Hub (%s)\n    Mã:  %s   (Hiệu lực %d giây, tối đa 3 lần thử)\n    Chạy trên Hub:  mgy hub pair %s -code %s\n",
-				"    🔐 LAN Hub 확인 코드 (%s)\n    코드:  %s   (%d초 유효, 최대 3회 시도)\n    Hub에서 실행:  mgy hub pair %s -code %s\n",
-				"    🔐 Código de confirmação LAN Hub (%s)\n    Código:  %s   (Válido por %ds, máx. 3 tentativas)\n    Execute no Hub:  mgy hub pair %s -code %s\n",
-				"    🔐 Код подтверждения LAN Hub (%s)\n    Код:  %s   (действует %d с, макс. 3 попытки)\n    Выполните на Hub:  mgy hub pair %s -code %s\n",
-				"    🔐 Código de confirmación LAN Hub (%s)\n    Código:  %s   (válido %d s, máx. 3 intentos)\n    Ejecuta en el Hub:  mgy hub pair %s -code %s\n",
-				"    🔐 LAN-Hub-Bestätigungscode (%s)\n    Code:  %s   (gültig %d s, max. 3 Versuche)\n    Auf dem Hub ausführen:  mgy hub pair %s -code %s\n",
-				"    🔐 Code de confirmation LAN Hub (%s)\n    Code :  %s   (valide %d s, 3 essais max)\n    Exécuter sur le Hub :  mgy hub pair %s -code %s\n",
-				"    🔐 Kode Konfirmasi LAN Hub (%s)\n    Kode:  %s   (berlaku %d dtk, maks. 3 percobaan)\n    Jalankan di Hub:  mgy hub pair %s -code %s\n",
-				"    🔐 รหัสยืนยัน LAN Hub (%s)\n    รหัส:  %s   (ใช้ได้ %d วินาที ลองได้สูงสุด 3 ครั้ง)\n    รันบน Hub:  mgy hub pair %s -code %s\n",
-				codeResp.NodeName, codeResp.FormattedCode, codeResp.ExpiresIn, target, codeResp.Code,
-			))
-			fmt.Println("  ==================================================================")
-			fmt.Println()
-		}
-		if shouldCopy {
-			if err := copyTextToClipboard(codeResp.Code); err != nil {
-				fmt.Fprintf(os.Stderr, i18n.T14(
-					"  ⚠️  未能写入剪贴板: %v\n",
-					"  ⚠️  無法寫入剪貼簿: %v\n",
-					"  ⚠️  Could not copy to clipboard: %v\n",
-					"  ⚠️  クリップボードにコピーできませんでした: %v\n",
-					"  ⚠️  Panoya kopyalanamadı: %v\n",
-					"  ⚠️  Không thể sao chép vào bảng nhớ tạm: %v\n",
-					"  ⚠️  클립보드에 복사하지 못했습니다: %v\n",
-					"  ⚠️  Não foi possível copiar para a área de transferência: %v\n",
-					"  ⚠️  Не удалось скопировать в буфер обмена: %v\n",
-					"  ⚠️  No se pudo copiar al portapapeles: %v\n",
-					"  ⚠️  Konnte nicht in die Zwischenablage kopieren: %v\n",
-					"  ⚠️  Impossible de copier dans le presse-papiers : %v\n",
-					"  ⚠️  Tidak dapat menyalin ke papan klip: %v\n",
-					"  ⚠️  ไม่สามารถคัดลอกไปยังคลิปบอร์ดได้: %v\n",
-				), err)
-			} else {
-				fmt.Fprint(os.Stdout, i18n.T14(
-					"  ✅ Hub 确认码已复制到剪贴板。\n\n",
-					"  ✅ Hub 確認碼已複製到剪貼簿。\n\n",
-					"  ✅ Hub confirmation code copied to clipboard.\n\n",
-					"  ✅ Hub 確認コードをクリップボードにコピーしました。\n\n",
-					"  ✅ Hub onay kodu panoya kopyalandı.\n\n",
-					"  ✅ Đã sao chép mã xác nhận Hub vào bảng nhớ tạm.\n\n",
-					"  ✅ Hub 확인 코드를 클립보드에 복사했습니다.\n\n",
-					"  ✅ Código de confirmação do Hub copiado para a área de transferência.\n\n",
-					"  ✅ Код подтверждения Hub скопирован в буфер обмена.\n\n",
-					"  ✅ Código de confirmación del Hub copiado al portapapeles.\n\n",
-					"  ✅ Hub-Bestätigungscode in die Zwischenablage kopiert.\n\n",
-					"  ✅ Code de confirmation Hub copié dans le presse-papiers.\n\n",
-					"  ✅ Kode konfirmasi Hub disalin ke papan klip.\n\n",
-					"  ✅ คัดลอกรหัสยืนยัน Hub ไปยังคลิปบอร์ดแล้ว\n\n",
-				))
-			}
-		}
-		return
-	}
-
-	u := fmt.Sprintf("http://%s:%d/api/v1/auth/session", localControlHost(), targetPort)
-	req, err := http.NewRequest(http.MethodPost, u, nil)
-	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf14(
-			"❌ 创建请求失败: %v\n",
-			"❌ 建立請求失敗: %v\n",
-			"❌ Failed to create request: %v\n",
-			"❌ リクエストの作成に失敗しました: %v\n",
-			"❌ İstek oluşturulamadı: %v\n",
-			"❌ Tạo yêu cầu thất bại: %v\n",
-			"❌ 요청 생성 실패: %v\n",
-			"❌ Falha ao criar requisição: %v\n",
-			"❌ Не удалось создать запрос: %v\n",
-			"❌ No se pudo crear la solicitud: %v\n",
-			"❌ Anfrage konnte nicht erstellt werden: %v\n",
-			"❌ Échec de la création de la requête : %v\n",
-			"❌ Gagal membuat permintaan: %v\n",
-			"❌ สร้างคำขอไม่สำเร็จ: %v\n",
-			err,
-		))
-		os.Exit(1)
-	}
-	if adminToken != "" {
-		req.Header.Set("Authorization", "Bearer "+adminToken)
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf14(
-			"❌ 无法连接到网关 (端口 %d): %v\n",
-			"❌ 無法連線到閘道 (連接埠 %d): %v\n",
-			"❌ Unable to connect to gateway (port %d): %v\n",
-			"❌ ゲートウェイ (ポート %d) に接続できません: %v\n",
-			"❌ Gateway'e bağlanılamadı (port %d): %v\n",
-			"❌ Không thể kết nối tới Gateway (cổng %d): %v\n",
-			"❌ 게이트웨이에 연결할 수 없습니다 (포트 %d): %v\n",
-			"❌ Não foi possível conectar ao Gateway (porta %d): %v\n",
-			"❌ Не удалось подключиться к шлюзу (порт %d): %v\n",
-			"❌ No se pudo conectar al Gateway (puerto %d): %v\n",
-			"❌ Verbindung zum Gateway fehlgeschlagen (Port %d): %v\n",
-			"❌ Impossible de se connecter à la passerelle (port %d) : %v\n",
-			"❌ Tidak dapat terhubung ke gateway (port %d): %v\n",
-			"❌ ไม่สามารถเชื่อมต่อเกตเวย์ได้ (พอร์ต %d): %v\n",
-			targetPort, err,
-		))
-		fmt.Fprint(os.Stderr, i18n.T14(
-			"   请确认网关是否已在运行 (启动命令: mgy 或 mgy run)\n",
-			"   請確認閘道是否已在執行 (啟動指令: mgy 或 mgy run)\n",
-			"   Please make sure the gateway is running (start with: mgy or mgy run)\n",
-			"   ゲートウェイが起動しているか確認してください (起動コマンド: mgy または mgy run)\n",
-			"   Lütfen Gateway'in çalıştığından emin olun (başlatma komutu: mgy veya mgy run)\n",
-			"   Hãy đảm bảo Gateway đang chạy (khởi động bằng: mgy hoặc mgy run)\n",
-			"   게이트웨이가 실행 중인지 확인하세요 (시작 명령: mgy 또는 mgy run)\n",
-			"   Verifique se o Gateway está em execução (inicie com: mgy ou mgy run)\n",
-			"   Убедитесь, что шлюз запущен (команда запуска: mgy или mgy run)\n",
-			"   Asegúrate de que el Gateway esté en ejecución (inicia con: mgy o mgy run)\n",
-			"   Stelle sicher, dass das Gateway läuft (Startbefehl: mgy oder mgy run)\n",
-			"   Assurez-vous que la passerelle est en cours d'exécution (lancez avec : mgy ou mgy run)\n",
-			"   Pastikan gateway sedang berjalan (mulai dengan: mgy atau mgy run)\n",
-			"   กรุณาตรวจสอบว่าเกตเวย์กำลังทำงานอยู่ (เริ่มด้วย: mgy หรือ mgy run)\n",
-		))
-		os.Exit(1)
-	}
-	defer resp.Body.Close()
-
-	if resp.StatusCode != http.StatusOK {
-		body, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
-		fmt.Fprint(os.Stderr, i18n.Sprintf14(
-			"❌ 网关拒绝签发配对码 (HTTP %d): %s\n",
-			"❌ 閘道拒絕簽發配對碼 (HTTP %d): %s\n",
-			"❌ Gateway refused to issue pairing code (HTTP %d): %s\n",
-			"❌ ゲートウェイがペアリングコードの発行を拒否しました (HTTP %d): %s\n",
-			"❌ Gateway eşleştirme kodu üretmeyi reddetti (HTTP %d): %s\n",
-			"❌ Gateway từ chối cấp mã ghép nối (HTTP %d): %s\n",
-			"❌ 게이트웨이가 페어링 코드 발급을 거부했습니다 (HTTP %d): %s\n",
-			"❌ O Gateway recusou emitir o código de pareamento (HTTP %d): %s\n",
-			"❌ Шлюз отклонил выдачу кода сопряжения (HTTP %d): %s\n",
-			"❌ El Gateway rechazó emitir el código de vinculación (HTTP %d): %s\n",
-			"❌ Gateway hat die Ausgabe des Kopplungscodes abgelehnt (HTTP %d): %s\n",
-			"❌ La passerelle a refusé de générer un code d'appairage (HTTP %d) : %s\n",
-			"❌ Gateway menolak menerbitkan kode pemasangan (HTTP %d): %s\n",
-			"❌ เกตเวย์ปฏิเสธการออกรหัสจับคู่ (HTTP %d): %s\n",
-			resp.StatusCode, strings.TrimSpace(string(body)),
-		))
-		if resp.StatusCode == http.StatusUnauthorized {
-			fmt.Fprint(os.Stderr, i18n.T14(
-				"   提示: 请确认管理员令牌已配置在环境变量 MULTIGRAVITY_ADMIN_TOKEN 或 ~/.multigravity/admin_token。\n",
-				"   提示: 請確認管理員權杖已設定在環境變數 MULTIGRAVITY_ADMIN_TOKEN 或 ~/.multigravity/admin_token。\n",
-				"   Tip: Please ensure admin token is configured in MULTIGRAVITY_ADMIN_TOKEN or ~/.multigravity/admin_token.\n",
-				"   ヒント: MULTIGRAVITY_ADMIN_TOKEN または ~/.multigravity/admin_token に管理者トークンが設定されているか確認してください。\n",
-				"   İpucu: Yönetici Token'ının MULTIGRAVITY_ADMIN_TOKEN ortam değişkeninde veya ~/.multigravity/admin_token dosyasında tanımlı olduğundan emin olun.\n",
-				"   Mẹo: Hãy kiểm tra token quản trị trong MULTIGRAVITY_ADMIN_TOKEN hoặc ~/.multigravity/admin_token.\n",
-				"   팁: MULTIGRAVITY_ADMIN_TOKEN 환경 변수 또는 ~/.multigravity/admin_token에 관리자 토큰이 설정되어 있는지 확인하세요.\n",
-				"   Dica: Verifique se o token de administrador está em MULTIGRAVITY_ADMIN_TOKEN ou ~/.multigravity/admin_token.\n",
-				"   Совет: проверьте токен администратора в MULTIGRAVITY_ADMIN_TOKEN или ~/.multigravity/admin_token.\n",
-				"   Consejo: verifica que el token de administrador esté en MULTIGRAVITY_ADMIN_TOKEN o ~/.multigravity/admin_token.\n",
-				"   Tipp: Prüfe, ob das Admin-Token in MULTIGRAVITY_ADMIN_TOKEN oder ~/.multigravity/admin_token gesetzt ist.\n",
-				"   Astuce : vérifiez que le jeton d'administration est défini dans MULTIGRAVITY_ADMIN_TOKEN ou ~/.multigravity/admin_token.\n",
-				"   Tip: Pastikan token admin sudah diatur di MULTIGRAVITY_ADMIN_TOKEN atau ~/.multigravity/admin_token.\n",
-				"   เคล็ดลับ: กรุณาตรวจสอบว่าได้ตั้งค่าโทเค็นผู้ดูแลใน MULTIGRAVITY_ADMIN_TOKEN หรือ ~/.multigravity/admin_token แล้ว\n",
-			))
-		}
-		os.Exit(1)
-	}
-
-	var sessionResp struct {
-		Code      string    `json:"code"`
-		URI       string    `json:"uri"`
-		ExpiresAt time.Time `json:"expires_at"`
-	}
-	if err := json.NewDecoder(resp.Body).Decode(&sessionResp); err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf14(
-			"❌ 解析网关返回失败: %v\n",
-			"❌ 解析閘道回應失敗: %v\n",
-			"❌ Failed to parse gateway response: %v\n",
-			"❌ ゲートウェイ応答の解析に失敗しました: %v\n",
-			"❌ Gateway yanıtı ayrıştırılamadı: %v\n",
-			"❌ Phân tích phản hồi từ Gateway thất bại: %v\n",
-			"❌ 게이트웨이 응답 파싱 실패: %v\n",
-			"❌ Falha ao analisar resposta do Gateway: %v\n",
-			"❌ Не удалось разобрать ответ шлюза: %v\n",
-			"❌ No se pudo analizar la respuesta del Gateway: %v\n",
-			"❌ Gateway-Antwort konnte nicht geparst werden: %v\n",
-			"❌ Échec de l'analyse de la réponse de la passerelle : %v\n",
-			"❌ Gagal mengurai respons gateway: %v\n",
-			"❌ แปลงข้อมูลการตอบกลับจากเกตเวย์ไม่สำเร็จ: %v\n",
-			err,
-		))
-		os.Exit(1)
-	}
-
-	outputPairingSessionWithOptions(os.Stdout, os.Stderr, pairingOutputOptions{
-		Code:        sessionResp.Code,
-		URI:         sessionResp.URI,
-		ExpiresAt:   sessionResp.ExpiresAt,
-		URIOnly:     uriOnly,
-		CopyClip:    shouldCopy,
-		OpenBrowser: shouldOpen,
-		PNGPath:     pngPath,
-		DataDir:     config.GetDataDir(),
-		IsTTY:       isInteractiveFile(os.Stdout),
-		CopyFn:      copyTextToClipboard,
-		OpenFn:      openLocalFileInBrowser,
-	})
-}
-
 func outputPairingSession(
 	out io.Writer,
 	errOut io.Writer,
@@ -4498,371 +4061,6 @@ func outputPairingSession(
 		IsTTY:    out == os.Stdout && isInteractiveFile(os.Stdout),
 		CopyFn:   copyFn,
 	})
-}
-
-func runListCmd(args []string) {
-	fs := flag.NewFlagSet("list", flag.ExitOnError)
-	port := defaultPort()
-	portFlag := fs.Int("port", port, i18n.T14(
-		"网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu",
-		"Cổng Gateway", "게이트웨이 포트", "Porta do Gateway", "Порт шлюза", "Puerto del Gateway", "Gateway-Port",
-		"Port de la passerelle", "Port Gateway", "พอร์ตเกตเวย์",
-	))
-	_ = fs.Parse(args)
-
-	targetPort := *portFlag
-	adminToken := auth.GetAdminToken()
-	if adminToken == "" {
-		if path, _, err := auth.EnsureAdminToken(false); err == nil && path != "" {
-			if b, err := os.ReadFile(path); err == nil {
-				adminToken = strings.TrimSpace(string(b))
-			}
-		}
-	}
-
-	urlStr := fmt.Sprintf("http://%s:%d/api/v1/devices", localControlHost(), targetPort)
-
-	var devices []auth.PairedDevice
-	online := false
-	mode := i18n.T14(
-		"离线模式 (直接读取本地凭据)",
-		"離線模式 (直接讀取本機憑證)",
-		"Offline mode (direct read from local credentials)",
-		"オフラインモード (ローカル資格情報を直接読込)",
-		"Çevrimdışı mod (yerel kimlik bilgileri doğrudan okundu)",
-		"Chế độ ngoại tuyến (đọc trực tiếp từ thông tin xác thực cục bộ)",
-		"오프라인 모드 (로컬 자격 증명 직접 읽기)",
-		"Modo offline (leitura direta das credenciais locais)",
-		"Офлайн-режим (чтение локальных учётных данных)",
-		"Modo sin conexión (lectura directa de credenciales locales)",
-		"Offlinemodus (direktes Lesen lokaler Zugangsdaten)",
-		"Mode hors ligne (lecture directe des identifiants locaux)",
-		"Mode offline (membaca langsung kredensial lokal)",
-		"โหมดออฟไลน์ (อ่านข้อมูลรับรองจากเครื่องโดยตรง)",
-	)
-
-	client := &http.Client{
-		Timeout:   2 * time.Second,
-		Transport: localtls.NewLoopbackTransport(), // SEC-AUDIT M-2: gate InsecureSkipVerify to loopback only
-	}
-	req, _ := http.NewRequest(http.MethodGet, urlStr, nil)
-	if adminToken != "" {
-		req.Header.Set("Authorization", "Bearer "+adminToken)
-	}
-
-	if resp, err := client.Do(req); err == nil {
-		if resp.StatusCode == http.StatusOK {
-			online = true
-			mode = i18n.T14(
-				"在线模式 (网关实时探测)",
-				"線上模式 (閘道即時偵測)",
-				"Online mode (connected to running gateway)",
-				"オンラインモード (稼働中ゲートウェイに接続)",
-				"Çevrimiçi mod (çalışan Gateway'e bağlı)",
-				"Chế độ trực tuyến (đã kết nối Gateway đang chạy)",
-				"온라인 모드 (실행 중인 게이트웨이에 연결됨)",
-				"Modo online (conectado ao Gateway em execução)",
-				"Онлайн-режим (подключено к работающему шлюзу)",
-				"Modo en línea (conectado al Gateway en ejecución)",
-				"Onlinemodus (mit laufendem Gateway verbunden)",
-				"Mode en ligne (connecté à la passerelle active)",
-				"Mode online (terhubung ke gateway yang berjalan)",
-				"โหมดออนไลน์ (เชื่อมต่อกับเกตเวย์ที่ทำงานอยู่)",
-			)
-			_ = json.NewDecoder(resp.Body).Decode(&devices)
-		}
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-	}
-	if !online {
-		store, err := auth.NewAuthStore("")
-		if err == nil {
-			defer store.Close()
-			devices = store.ListDevices()
-		}
-	}
-
-	printDeviceTable(devices, mode)
-}
-
-func printDeviceTable(devices []auth.PairedDevice, mode string) {
-	fmt.Println("========================================================================================================")
-	if len(devices) == 0 {
-		fmt.Print(i18n.Sprintf14(
-			"ℹ️  当前暂无已配对设备 (%s)\n",
-			"ℹ️  目前尚無已配對裝置 (%s)\n",
-			"ℹ️  No paired devices found (%s)\n",
-			"ℹ️  ペアリング済みデバイスはありません (%s)\n",
-			"ℹ️  Eşleştirilmiş cihaz bulunamadı (%s)\n",
-			"ℹ️  Chưa có thiết bị nào được ghép nối (%s)\n",
-			"ℹ️  페어링된 기기가 없습니다 (%s)\n",
-			"ℹ️  Nenhum dispositivo pareado encontrado (%s)\n",
-			"ℹ️  Сопряжённых устройств нет (%s)\n",
-			"ℹ️  No se encontraron dispositivos vinculados (%s)\n",
-			"ℹ️  Keine gekoppelten Geräte gefunden (%s)\n",
-			"ℹ️  Aucun appareil appairé trouvé (%s)\n",
-			"ℹ️  Tidak ada perangkat terpasang (%s)\n",
-			"ℹ️  ไม่พบอุปกรณ์ที่จับคู่ไว้ (%s)\n",
-			mode,
-		))
-		fmt.Println(i18n.T14(
-			"💡 提示: 执行 mgy pair 可生成配对二维码与扫码链接。",
-			"💡 提示: 執行 mgy pair 可產生配對 QR Code 與掃碼連結。",
-			"💡 Tip: Run 'mgy pair' to generate a pairing QR code and link.",
-			"💡 ヒント: 'mgy pair' でペアリング QR コードとリンクを生成できます。",
-			"💡 İpucu: Eşleştirme QR kodu ve bağlantısı oluşturmak için 'mgy pair' çalıştırın.",
-			"💡 Mẹo: Chạy 'mgy pair' để tạo mã QR và liên kết ghép nối.",
-			"💡 팁: 'mgy pair'를 실행해 페어링 QR 코드와 링크를 생성할 수 있습니다.",
-			"💡 Dica: Execute 'mgy pair' para gerar um QR code e link de pareamento.",
-			"💡 Совет: выполните 'mgy pair', чтобы создать QR-код и ссылку сопряжения.",
-			"💡 Consejo: ejecuta 'mgy pair' para generar un código QR y enlace de vinculación.",
-			"💡 Tipp: Führe 'mgy pair' aus, um einen Kopplungs-QR-Code und Link zu erzeugen.",
-			"💡 Astuce : exécutez 'mgy pair' pour générer un QR code et un lien d'appairage.",
-			"💡 Tip: Jalankan 'mgy pair' untuk membuat kode QR dan tautan pemasangan.",
-			"💡 เคล็ดลับ: รัน 'mgy pair' เพื่อสร้างคิวอาร์โค้ดและลิงก์จับคู่",
-		))
-		fmt.Println("========================================================================================================")
-		return
-	}
-
-	fmt.Print(i18n.Sprintf14(
-		"📱 Multigravity 已配对设备列表 (共 %d 台 | %s)\n",
-		"📱 Multigravity 已配對裝置清單 (共 %d 台 | %s)\n",
-		"📱 Multigravity Paired Devices (%d total | %s)\n",
-		"📱 Multigravity ペアリング済みデバイス一覧 (計 %d 台 | %s)\n",
-		"📱 Multigravity Eşleştirilmiş Cihazlar (Toplam %d | %s)\n",
-		"📱 Thiết bị đã ghép nối Multigravity (Tổng %d | %s)\n",
-		"📱 Multigravity 페어링된 기기 목록 (총 %d대 | %s)\n",
-		"📱 Dispositivos pareados no Multigravity (Total: %d | %s)\n",
-		"📱 Сопряжённые устройства Multigravity (всего %d | %s)\n",
-		"📱 Dispositivos vinculados de Multigravity (total: %d | %s)\n",
-		"📱 Gekoppelte Multigravity-Geräte (gesamt %d | %s)\n",
-		"📱 Appareils appairés Multigravity (%d au total | %s)\n",
-		"📱 Perangkat Terpasang Multigravity (total %d | %s)\n",
-		"📱 อุปกรณ์ที่จับคู่กับ Multigravity (ทั้งหมด %d เครื่อง | %s)\n",
-		len(devices), mode,
-	))
-	fmt.Println("========================================================================================================")
-
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 3, ' ', 0)
-	fmt.Fprintln(w, i18n.T14(
-		"设备 ID\t设备名称\t平台\t首次配对时间\t最后活跃时间\t最后 IP",
-		"裝置 ID\t裝置名稱\t平台\t首次配對時間\t最後活躍時間\t最後 IP",
-		"DEVICE ID\tDEVICE NAME\tPLATFORM\tFIRST PAIRED\tLAST ACTIVE\tLAST IP",
-		"デバイス ID\tデバイス名\tプラットフォーム\t初回ペアリング\t最終アクティブ\t最終 IP",
-		"CİHAZ ID\tCİHAZ ADI\tPLATFORM\tİLK EŞLEŞTİRME\tSON AKTİF\tSON IP",
-		"ID THIẾT BỊ\tTÊN THIẾT BỊ\tNỀN TẢNG\tGHÉP NỐI LẦN ĐẦU\tHOẠT ĐỘNG CUỐI\tIP CUỐI",
-		"기기 ID\t기기 이름\t플랫폼\t최초 페어링\t최근 활동\t최근 IP",
-		"ID DO DISPOSITIVO\tNOME\tPLATAFORMA\tPRIMEIRO PAREAMENTO\tÚLTIMA ATIVIDADE\tÚLTIMO IP",
-		"ID УСТРОЙСТВА\tИМЯ\tПЛАТФОРМА\tПЕРВОЕ СОПРЯЖЕНИЕ\tПОСЛЕДНЯЯ АКТИВНОСТЬ\tПОСЛЕДНИЙ IP",
-		"ID DE DISPOSITIVO\tNOMBRE\tPLATAFORMA\tPRIMERA VINCULACIÓN\tÚLTIMA ACTIVIDAD\tÚLTIMA IP",
-		"GERÄTE-ID\tGERÄTENAME\tPLATTFORM\tERSTE KOPPLUNG\tZULETZT AKTIV\tLETZTE IP",
-		"ID APPAREIL\tNOM APPAREIL\tPLATEFORME\tPREMIER APPAIRAGE\tDERNIÈRE ACTIVITÉ\tDERNIÈRE IP",
-		"ID PERANGKAT\tNAMA PERANGKAT\tPLATFORM\tTERPASANG PERTAMA\tAKTIF TERAKHIR\tIP TERAKHIR",
-		"รหัสอุปกรณ์\tชื่ออุปกรณ์\tแพลตฟอร์ม\tจับคู่ครั้งแรก\tใช้งานล่าสุด\tIP ล่าสุด",
-	))
-	fmt.Fprintln(w, "-------\t-----------\t--------\t------------\t------------\t-------")
-	for _, dev := range devices {
-		created := "-"
-		if !dev.CreatedAt.IsZero() {
-			created = dev.CreatedAt.Format("2006-01-02 15:04:05")
-		}
-		lastSeen := "-"
-		if !dev.LastSeenAt.IsZero() {
-			lastSeen = dev.LastSeenAt.Format("2006-01-02 15:04:05")
-		}
-		lastIP := dev.LastSeenIP
-		if lastIP == "" {
-			lastIP = "-"
-		}
-		name := dev.DeviceName
-		if name == "" {
-			name = i18n.T14(
-				"未知设备", "未知裝置", "Unknown Device", "不明なデバイス", "Bilinmeyen Cihaz",
-				"Thiết bị không xác định", "알 수 없는 기기", "Dispositivo desconhecido", "Неизвестное устройство", "Dispositivo desconocido", "Unbekanntes Gerät",
-				"Appareil inconnu", "Perangkat Tidak Dikenal", "อุปกรณ์ไม่ทราบชื่อ",
-			)
-		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", dev.DeviceID, name, dev.Platform, created, lastSeen, lastIP)
-	}
-	w.Flush()
-	fmt.Println("========================================================================================================")
-	fmt.Println(i18n.T14(
-		"💡 提示: 执行 mgy clear all 可清空所有设备授权；执行 mgy pair 可生成新配对二维码。",
-		"💡 提示: 執行 mgy clear all 可清空所有裝置授權；執行 mgy pair 可產生新配對 QR Code。",
-		"💡 Tip: Run 'mgy clear all' to revoke all device credentials; run 'mgy pair' to generate a new QR code.",
-		"💡 ヒント: 'mgy clear all' で全端末の認可を取り消し、'mgy pair' で新しい QR コードを発行できます。",
-		"💡 İpucu: Tüm cihaz yetkilerini iptal etmek için 'mgy clear all', yeni QR kod oluşturmak için 'mgy pair' çalıştırın.",
-		"💡 Mẹo: Chạy 'mgy clear all' để thu hồi tất cả ủy quyền thiết bị; chạy 'mgy pair' để tạo mã QR mới.",
-		"💡 팁: 'mgy clear all'로 모든 기기 인증을 해제하고, 'mgy pair'로 새 QR 코드를 생성할 수 있습니다.",
-		"💡 Dica: Execute 'mgy clear all' para revogar todos os dispositivos; execute 'mgy pair' para gerar um novo QR code.",
-		"💡 Совет: выполните 'mgy clear all', чтобы отозвать доступ всех устройств, или 'mgy pair' для нового QR-кода.",
-		"💡 Consejo: ejecuta 'mgy clear all' para revocar todos los dispositivos; ejecuta 'mgy pair' para generar un nuevo código QR.",
-		"💡 Tipp: Führe 'mgy clear all' aus, um alle Geräteberechtigungen zu widerrufen, oder 'mgy pair' für einen neuen QR-Code.",
-		"💡 Astuce : exécutez 'mgy clear all' pour révoquer tous les appareils ; exécutez 'mgy pair' pour générer un nouveau QR code.",
-		"💡 Tip: Jalankan 'mgy clear all' untuk mencabut semua kredensial perangkat; jalankan 'mgy pair' untuk membuat kode QR baru.",
-		"💡 เคล็ดลับ: รัน 'mgy clear all' เพื่อเพิกถอนสิทธิ์อุปกรณ์ทั้งหมด หรือรัน 'mgy pair' เพื่อสร้างคิวอาร์โค้ดใหม่",
-	))
-}
-
-func runClearCmd(args []string) {
-	target := "all"
-	if len(args) > 0 && args[0] != "" {
-		if args[0] == "all" && len(args) > 1 {
-			target = args[1]
-		} else {
-			target = args[0]
-		}
-	}
-
-	targetPort := defaultPort()
-	adminToken := auth.GetAdminToken()
-	if adminToken == "" {
-		if path, _, err := auth.EnsureAdminToken(false); err == nil && path != "" {
-			if b, err := os.ReadFile(path); err == nil {
-				adminToken = strings.TrimSpace(string(b))
-			}
-		}
-	}
-
-	client := &http.Client{
-		Timeout:   3 * time.Second,
-		Transport: localtls.NewLoopbackTransport(), // SEC-AUDIT M-2: gate InsecureSkipVerify to loopback only
-	}
-
-	urlStr := fmt.Sprintf("http://%s:%d/api/v1/devices/%s", localControlHost(), targetPort, target)
-	req, _ := http.NewRequest(http.MethodDelete, urlStr, nil)
-	if adminToken != "" {
-		req.Header.Set("Authorization", "Bearer "+adminToken)
-	}
-
-	if resp, err := client.Do(req); err == nil {
-		status := resp.StatusCode
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
-		_ = resp.Body.Close()
-		if status == http.StatusOK || status == http.StatusNoContent {
-			if target == "all" {
-				fmt.Println(i18n.T14(
-					"✅ [在线网关] 已成功清除所有已配对设备授权。",
-					"✅ [線上閘道] 已成功清除所有已配對裝置授權。",
-					"✅ [Online Gateway] Successfully revoked all paired device authorizations.",
-					"✅ [オンラインゲートウェイ] 全ペアリング済みデバイスの認可を取り消しました。",
-					"✅ [Çevrimiçi Gateway] Tüm eşleştirilmiş cihaz yetkileri iptal edildi.",
-					"✅ [Gateway trực tuyến] Đã thu hồi toàn bộ ủy quyền thiết bị đã ghép nối.",
-					"✅ [온라인 게이트웨이] 모든 페어링된 기기의 인증을 해제했습니다.",
-					"✅ [Gateway online] Todas as autorizações de dispositivos pareados foram revogadas.",
-					"✅ [Онлайн-шлюз] Доступ всех сопряжённых устройств успешно отозван.",
-					"✅ [Gateway en línea] Se revocaron todas las autorizaciones de dispositivos vinculados.",
-					"✅ [Online-Gateway] Alle Berechtigungen gekoppelter Geräte wurden widerrufen.",
-					"✅ [Passerelle en ligne] Toutes les autorisations d'appareils appairés ont été révoquées.",
-					"✅ [Gateway Online] Semua otorisasi perangkat terpasang berhasil dicabut.",
-					"✅ [เกตเวย์ออนไลน์] เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ทั้งหมดเรียบร้อยแล้ว",
-				))
-			} else {
-				fmt.Print(i18n.Sprintf14(
-					"✅ [在线网关] 已成功清除设备 [%s] 的授权。\n",
-					"✅ [線上閘道] 已成功清除裝置 [%s] 的授權。\n",
-					"✅ [Online Gateway] Successfully revoked authorization for device [%s].\n",
-					"✅ [オンラインゲートウェイ] デバイス [%s] の認可を取り消しました。\n",
-					"✅ [Çevrimiçi Gateway] [%s] cihazının yetkisi iptal edildi.\n",
-					"✅ [Gateway trực tuyến] Đã thu hồi ủy quyền của thiết bị [%s].\n",
-					"✅ [온라인 게이트웨이] 기기 [%s]의 인증을 해제했습니다.\n",
-					"✅ [Gateway online] Autorização do dispositivo [%s] revogada com sucesso.\n",
-					"✅ [Онлайн-шлюз] Доступ устройства [%s] успешно отозван.\n",
-					"✅ [Gateway en línea] Se revocó la autorización del dispositivo [%s].\n",
-					"✅ [Online-Gateway] Berechtigung für Gerät [%s] erfolgreich widerrufen.\n",
-					"✅ [Passerelle en ligne] Autorisation révoquée pour l'appareil [%s].\n",
-					"✅ [Gateway Online] Otorisasi untuk perangkat [%s] berhasil dicabut.\n",
-					"✅ [เกตเวย์ออนไลน์] เพิกถอนสิทธิ์อุปกรณ์ [%s] เรียบร้อยแล้ว\n",
-					target,
-				))
-			}
-			return
-		}
-	}
-
-	// Offline fallback
-	store, err := auth.NewAuthStore("")
-	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf14(
-			"❌ 无法打开设备凭据存储: %v\n",
-			"❌ 無法開啟裝置憑證儲存: %v\n",
-			"❌ Failed to open device credentials store: %v\n",
-			"❌ デバイス資格情報ストアを開けませんでした: %v\n",
-			"❌ Cihaz kimlik bilgisi deposu açılamadı: %v\n",
-			"❌ Không thể mở kho thông tin xác thực thiết bị: %v\n",
-			"❌ 기기 자격 증명 저장소를 열 수 없습니다: %v\n",
-			"❌ Falha ao abrir o armazenamento de credenciais de dispositivos: %v\n",
-			"❌ Не удалось открыть хранилище учётных данных устройств: %v\n",
-			"❌ No se pudo abrir el almacén de credenciales de dispositivos: %v\n",
-			"❌ Speicher für Geräte-Zugangsdaten konnte nicht geöffnet werden: %v\n",
-			"❌ Impossible d'ouvrir le stockage d'identifiants d'appareils : %v\n",
-			"❌ Gagal membuka penyimpanan kredensial perangkat: %v\n",
-			"❌ ไม่สามารถเปิดคลังข้อมูลรับรองอุปกรณ์ได้: %v\n",
-			err,
-		))
-		os.Exit(1)
-	}
-	defer store.Close()
-	if target == "all" {
-		count := len(store.ListDevices())
-		store.ClearAll()
-		fmt.Print(i18n.Sprintf14(
-			"✅ [离线模式] 已清除全部 %d 台已配对设备授权。\n",
-			"✅ [離線模式] 已清除全部 %d 台已配對裝置授權。\n",
-			"✅ [Offline Mode] Revoked authorizations for all %d paired device(s).\n",
-			"✅ [オフラインモード] 全 %d 台のペアリング済みデバイスの認可を取り消しました。\n",
-			"✅ [Çevrimdışı Mod] Toplam %d eşleştirilmiş cihazın yetkisi iptal edildi.\n",
-			"✅ [Chế độ ngoại tuyến] Đã thu hồi ủy quyền của tất cả %d thiết bị đã ghép nối.\n",
-			"✅ [오프라인 모드] 총 %d대의 페어링된 기기 인증을 해제했습니다.\n",
-			"✅ [Modo offline] Autorizações revogadas para todos os %d dispositivo(s) pareado(s).\n",
-			"✅ [Офлайн-режим] Отозван доступ всех сопряжённых устройств (%d).\n",
-			"✅ [Modo sin conexión] Se revocaron las autorizaciones de todos los %d dispositivo(s) vinculado(s).\n",
-			"✅ [Offlinemodus] Berechtigungen für alle %d gekoppelten Geräte widerrufen.\n",
-			"✅ [Mode hors ligne] Autorisations révoquées pour les %d appareil(s) appairé(s).\n",
-			"✅ [Mode Offline] Otorisasi dicabut untuk semua %d perangkat terpasang.\n",
-			"✅ [โหมดออฟไลน์] เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ทั้งหมด %d เครื่องเรียบร้อยแล้ว\n",
-			count,
-		))
-	} else {
-		if err := store.RemoveDevice(target); err == nil {
-			fmt.Print(i18n.Sprintf14(
-				"✅ [离线模式] 已成功清除设备 [%s] 的授权。\n",
-				"✅ [離線模式] 已成功清除裝置 [%s] 的授權。\n",
-				"✅ [Offline Mode] Successfully revoked authorization for device [%s].\n",
-				"✅ [オフラインモード] デバイス [%s] の認可を取り消しました。\n",
-				"✅ [Çevrimdışı Mod] [%s] cihazının yetkisi iptal edildi.\n",
-				"✅ [Chế độ ngoại tuyến] Đã thu hồi ủy quyền của thiết bị [%s].\n",
-				"✅ [오프라인 모드] 기기 [%s]의 인증을 해제했습니다.\n",
-				"✅ [Modo offline] Autorização do dispositivo [%s] revogada com sucesso.\n",
-				"✅ [Офлайн-режим] Доступ устройства [%s] успешно отозван.\n",
-				"✅ [Modo sin conexión] Se revocó la autorización del dispositivo [%s].\n",
-				"✅ [Offlinemodus] Berechtigung für Gerät [%s] erfolgreich widerrufen.\n",
-				"✅ [Mode hors ligne] Autorisation révoquée pour l'appareil [%s].\n",
-				"✅ [Mode Offline] Otorisasi untuk perangkat [%s] berhasil dicabut.\n",
-				"✅ [โหมดออฟไลน์] เพิกถอนสิทธิ์อุปกรณ์ [%s] เรียบร้อยแล้ว\n",
-				target,
-			))
-		} else {
-			fmt.Print(i18n.Sprintf14(
-				"⚠️  [离线模式] 清除设备失败: %v\n",
-				"⚠️  [離線模式] 清除裝置失敗: %v\n",
-				"⚠️  [Offline Mode] Failed to revoke device: %v\n",
-				"⚠️  [オフラインモード] デバイスの認可取り消しに失敗しました: %v\n",
-				"⚠️  [Çevrimdışı Mod] Cihaz yetkisi iptal edilemedi: %v\n",
-				"⚠️  [Chế độ ngoại tuyến] Thu hồi thiết bị thất bại: %v\n",
-				"⚠️  [오프라인 모드] 기기 인증 해제 실패: %v\n",
-				"⚠️  [Modo offline] Falha ao revogar dispositivo: %v\n",
-				"⚠️  [Офлайн-режим] Не удалось отозвать доступ устройства: %v\n",
-				"⚠️  [Modo sin conexión] No se pudo revocar el dispositivo: %v\n",
-				"⚠️  [Offlinemodus] Gerät konnte nicht widerrufen werden: %v\n",
-				"⚠️  [Mode hors ligne] Échec de la révocation de l'appareil : %v\n",
-				"⚠️  [Mode Offline] Gagal mencabut perangkat: %v\n",
-				"⚠️  [โหมดออฟไลน์] เพิกถอนอุปกรณ์ไม่สำเร็จ: %v\n",
-				err,
-			))
-		}
-	}
 }
 
 // buildRouter constructs and wraps the HTTP routing mux with middleware.
@@ -5295,6 +4493,7 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("POST /api/v1/auth/e2ee/upgrade", authHandler.HandleE2EEUpgrade)
 	rootMux.HandleFunc("POST /api/v1/auth/ws-ticket", authHandler.HandleWSTicket)
 	rootMux.HandleFunc(adminShutdownEndpointPath, newAdminShutdownHandler(opts.OnAdminShutdown))
+	rootMux.HandleFunc(adminPairSessionsPrefix, newAdminPairSessionWaitHandler(authHandler))
 	rootMux.HandleFunc("/api/v1/e2ee/rpc", e2eeHandler.HandleRPC)
 	rootMux.HandleFunc("/api/v1/e2ee/pair", e2eeHandler.HandleEncryptedPair)
 	rootMux.HandleFunc("/api/v1/e2ee/ws", e2eeHandler.HandleWS)
@@ -5784,10 +4983,11 @@ func buildRouterWithOptions(
 			"app_name": "Multigravity",
 			"os":       runtime.GOOS,
 		}
-		// Advertise local_shutdown capability & gateway_id strictly to direct loopback probes
+		// Advertise local_shutdown / local_pair_wait capabilities & gateway_id strictly to direct loopback probes
 		// so remote, proxied, or E2EE relay callers observe zero extra surface.
 		if auth.IsLoopbackAddr(r.RemoteAddr) && !auth.IsProxiedRequest(r) && !e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
 			resp["local_shutdown"] = opts.OnAdminShutdown != nil
+			resp["local_pair_wait"] = authHandler != nil
 			if strings.TrimSpace(opts.GatewayID) != "" {
 				resp["gateway_id"] = strings.TrimSpace(opts.GatewayID)
 			}

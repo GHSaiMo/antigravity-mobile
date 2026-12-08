@@ -1,9 +1,11 @@
 package auth
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -939,10 +941,17 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 	}
 
 	// Validate and consume code immediately (prevent replay)
-	if !h.pairingMgr.ValidateAndConsume(req.PairingCode) {
+	consumedSession, ok := h.pairingMgr.ValidateAndConsumeSession(req.PairingCode)
+	if !ok {
 		auditWarn("PAIR_FAILURE", "reason", "invalid_or_expired_code", "ip", CleanIP(r.RemoteAddr))
 		return PairResponse{}, http.StatusUnauthorized, "invalid or expired pairing code", false
 	}
+	pairedOK := false
+	defer func() {
+		if !pairedOK && consumedSession != nil {
+			h.pairingMgr.MarkSessionExpired(consumedSession.SessionID)
+		}
+	}()
 
 	deviceID, deviceToken, err := GenerateDeviceCredentials()
 	if err != nil {
@@ -1025,6 +1034,17 @@ func (h *AuthHandler) executePair(req PairRequest, envelopeClientPub string, r *
 
 	if err := h.store.AddDevice(device); err != nil {
 		return PairResponse{}, http.StatusInternalServerError, "failed to persist device", false
+	}
+
+	pairedOK = true
+	if consumedSession != nil {
+		h.pairingMgr.MarkSessionPaired(consumedSession.SessionID, PairedDeviceSummary{
+			DeviceID:   device.DeviceID,
+			DeviceName: device.DeviceName,
+			Platform:   device.Platform,
+			PairedAt:   now.UTC(),
+			E2EEReady:  device.E2EEReady,
+		})
 	}
 
 	resp.Endpoints = h.GetEndpointsForDevice(device.E2EEReady)
@@ -1482,15 +1502,49 @@ func (h *AuthHandler) HandleNewPairingSession(w http.ResponseWriter, r *http.Req
 		E2EEPubKey:  h.E2EEPubKey(),
 	})
 
+	quiet := isQuietPairingRequest(r)
+
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]interface{}{
+		"session_id": session.SessionID,
 		"code":       session.Code,
 		"expires_at": session.ExpiresAt,
 		"uri":        uri,
+		"endpoints":  h.GetEndpointsForDevice(h.E2EEPubKey() != ""),
 	})
 
-	// Print the exact same pairing URI to gateway console/log.
-	PrintRawPairingQRCode(session.Code, uri)
+	// Print the exact same pairing URI to gateway console/log unless the caller requested quiet mode
+	// (e.g. `mgy pair --json` from desktop companion wrappers).
+	if !quiet {
+		PrintRawPairingQRCode(session.Code, uri)
+	}
+}
+
+// WaitPairingSession blocks until sessionID is paired, expires, or ctx is canceled.
+func (h *AuthHandler) WaitPairingSession(ctx context.Context, sessionID string) (PairingSessionOutcome, bool) {
+	if h == nil || h.pairingMgr == nil {
+		return PairingSessionOutcome{}, false
+	}
+	return h.pairingMgr.WaitSession(ctx, sessionID)
+}
+
+func isQuietPairingRequest(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	switch strings.ToLower(strings.TrimSpace(r.URL.Query().Get("quiet"))) {
+	case "1", "true", "yes":
+		return true
+	}
+	if r.Body != nil && r.ContentLength != 0 {
+		var body struct {
+			Quiet bool `json:"quiet"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 4096)).Decode(&body); err == nil && body.Quiet {
+			return true
+		}
+	}
+	return false
 }
 
 // isAuthorizedAdmin checks if the request carries a valid admin token,

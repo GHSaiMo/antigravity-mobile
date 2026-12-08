@@ -749,6 +749,7 @@ type targetProbeResult struct {
 	Version               string
 	GatewayID             string
 	SupportsLocalShutdown bool
+	SupportsLocalPairWait bool
 	ForeignProcess        bool
 	ForeignPort           int
 	ProfileMismatch       bool
@@ -769,6 +770,7 @@ func probeRunningMultigravityTarget(
 			Version       string `json:"version"`
 			AppName       string `json:"app_name"`
 			LocalShutdown bool   `json:"local_shutdown"`
+			LocalPairWait bool   `json:"local_pair_wait"`
 			GatewayID     string `json:"gateway_id"`
 		}
 		verCode, verErr := fetchLocalJSON(ctx, client, base+"/api/v1/version", "", &verResp)
@@ -804,6 +806,7 @@ func probeRunningMultigravityTarget(
 		res.Version = strings.TrimSpace(verResp.Version)
 		res.GatewayID = liveGWID
 		res.SupportsLocalShutdown = verResp.LocalShutdown
+		res.SupportsLocalPairWait = verResp.LocalPairWait
 		res.ForeignProcess = false
 		res.ProfileMismatch = false
 		return res
