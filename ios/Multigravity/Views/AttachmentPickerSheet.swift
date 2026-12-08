@@ -343,7 +343,7 @@ private struct PhotoGridCell: View {
                     ZStack {
                         if let selectionOrder {
                             Circle()
-                                .fill(Color.indigo)
+                                .fill(Color.blue)
                             Circle()
                                 .stroke(Color.white, lineWidth: 1.5)
                             Text("\(selectionOrder + 1)")
@@ -764,7 +764,7 @@ struct AttachmentPickerSheet: View {
                             if album.id == photos.selectedAlbumId {
                                 Image(systemName: "checkmark")
                                     .font(.system(size: 14, weight: .semibold))
-                                    .foregroundColor(.indigo)
+                                    .foregroundColor(.blue)
                             }
                         }
                         .padding(.horizontal, 16)
@@ -807,7 +807,7 @@ struct AttachmentPickerSheet: View {
                 }
             }
             .font(.system(size: 13, weight: .semibold))
-            .tint(.indigo)
+            .tint(.blue)
         }
         .padding(.horizontal, 16)
         .padding(.top, 4)
@@ -902,7 +902,6 @@ struct AttachmentPickerSheet: View {
     
     private var permissionTile: some View {
         let isDenied = photos.authorization == .denied || photos.authorization == .restricted
-        let tint: Color = colorScheme == .dark ? Color(red: 0.58, green: 0.60, blue: 1.0) : .indigo
         return Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             if photos.authorization == .notDetermined {
@@ -922,14 +921,14 @@ struct AttachmentPickerSheet: View {
                     .minimumScaleFactor(0.76)
                     .padding(.horizontal, 4)
             }
-            .foregroundColor(tint)
+            .foregroundColor(.blue)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color.indigo.opacity(colorScheme == .dark ? 0.16 : 0.08))
+            .background(Color.blue.opacity(colorScheme == .dark ? 0.16 : 0.08))
             .aspectRatio(1, contentMode: .fit)
             .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
             .overlay(
                 RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .stroke(Color.indigo.opacity(colorScheme == .dark ? 0.36 : 0.22), lineWidth: 1)
+                    .stroke(Color.blue.opacity(colorScheme == .dark ? 0.36 : 0.22), lineWidth: 1)
             )
         }
         .buttonStyle(.plain)
@@ -972,58 +971,86 @@ struct AttachmentPickerSheet: View {
     private var footer: some View {
         let canQuickEdit = singleEditableImageAsset != nil
         return GlassEffectContainerCompat(spacing: 10) {
-            HStack(spacing: 10) {
+            // Keep the primary "添加 (N)" pill mathematically pinned to horizontal center
+            // regardless of whether the leading "编辑" pill is visible. Each button carries
+            // a 5pt horizontal / 8pt vertical hit-target guard outside its glass rim so
+            // visual spacing between capsules stays 10pt while off-center taps never fall
+            // through to underlying photo cells (and far left/right photo tiles stay tappable).
+            CenteredPrimaryFooterLayout(spacing: 0, edgeInset: 8) {
                 if canQuickEdit {
                     Button(action: openQuickEditorForSelection) {
-                        HStack(spacing: 6) {
-                            if isLoadingImageForEdit {
-                                ProgressView()
-                                    .controlSize(.small)
-                            } else {
-                                Image(systemName: "pencil.tip.crop.circle")
-                                    .font(.system(size: 16, weight: .semibold))
-                            }
-                            Text("编辑")
-                                .font(.system(size: 16, weight: .semibold))
+                        ViewThatFits(in: .horizontal) {
+                            quickEditPillLabel(fontSize: 16, iconSpacing: 5, horizontalPadding: 16, showTitle: true)
+                            quickEditPillLabel(fontSize: 14.5, iconSpacing: 4, horizontalPadding: 12, showTitle: true)
+                            quickEditPillLabel(fontSize: 17, iconSpacing: 0, horizontalPadding: 0, showTitle: false)
                         }
-                        .foregroundStyle(.primary)
-                        .padding(.horizontal, 20)
-                        .padding(.vertical, 13)
-                        .frame(minHeight: 48)
-                        .background(Color.primary.opacity(0.001), in: Capsule())
-                        .contentShape(Capsule())
-                        .mgyGlassCapsule()
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.001), in: Capsule())
                         .contentShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .disabled(isLoadingImageForEdit)
                     .accessibilityLabel(String(localized: "编辑"))
-                    .transition(.scale(scale: 0.88).combined(with: .opacity))
+                    .transition(.scale(scale: 0.88, anchor: .trailing).combined(with: .opacity))
                 }
 
                 Button(action: confirmSelection) {
                     Text("添加 (\(selected.count))")
                         .font(.system(size: 16, weight: .semibold))
+                        .monospacedDigit()
                         .foregroundStyle(.white)
-                        .padding(.horizontal, canQuickEdit ? 26 : 32)
+                        .lineLimit(1)
+                        .padding(.horizontal, 32)
                         .padding(.vertical, 13)
-                        .frame(minWidth: canQuickEdit ? 128 : 144, minHeight: 48)
-                        .background(Color.indigo.opacity(0.001), in: Capsule())
+                        .frame(minWidth: 144, minHeight: 48)
+                        .background(Color.blue.opacity(0.001), in: Capsule())
                         .contentShape(Capsule())
-                        .mgyGlassCapsule(tint: .indigo)
+                        .mgyGlassCapsule(tint: .blue)
+                        .contentShape(Capsule())
+                        .padding(.horizontal, 5)
+                        .padding(.vertical, 8)
+                        .background(Color.black.opacity(0.001), in: Capsule())
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
                 .contentShape(Capsule())
+                .layoutValue(key: IsPrimaryFooterActionKey.self, value: true)
             }
-            // Extend the hit target slightly beyond the glass capsule rims
-            // so off-center / edge taps never fall through to underlying photo cells.
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .background(Color.black.opacity(0.001), in: Capsule())
-            .contentShape(Capsule())
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.86), value: canQuickEdit)
+    }
+
+    @ViewBuilder
+    private func quickEditPillLabel(
+        fontSize: CGFloat,
+        iconSpacing: CGFloat,
+        horizontalPadding: CGFloat,
+        showTitle: Bool
+    ) -> some View {
+        HStack(spacing: iconSpacing) {
+            if isLoadingImageForEdit {
+                ProgressView()
+                    .controlSize(.small)
+            } else {
+                Image(systemName: "pencil.tip.crop.circle")
+                    .font(.system(size: fontSize, weight: .semibold))
+            }
+            if showTitle {
+                Text("编辑")
+                    .font(.system(size: fontSize, weight: .semibold))
+                    .lineLimit(1)
+            }
+        }
+        .foregroundStyle(.primary)
+        .padding(.horizontal, horizontalPadding)
+        .padding(.vertical, 13)
+        .frame(minWidth: showTitle ? nil : 48, minHeight: 48)
+        .fixedSize(horizontal: true, vertical: false)
+        .background(Color.primary.opacity(0.001), in: Capsule())
+        .contentShape(Capsule())
+        .mgyGlassCapsule()
+        .contentShape(Capsule())
     }
     
     private static func topViewController() -> UIViewController? {
@@ -1032,6 +1059,72 @@ struct AttachmentPickerSheet: View {
         var top = scene?.windows.first(where: { $0.isKeyWindow })?.rootViewController
         while let presented = top?.presentedViewController { top = presented }
         return top
+    }
+}
+
+private struct IsPrimaryFooterActionKey: LayoutValueKey {
+    static let defaultValue: Bool = false
+}
+
+/// Pins the primary footer action ("添加 (N)") to exact horizontal center while placing any
+/// leading secondary action ("编辑") immediately to its left within the remaining leading space,
+/// so the primary button's position and size never shift when single-image quick edit toggles.
+private struct CenteredPrimaryFooterLayout: Layout {
+    let spacing: CGFloat
+    let edgeInset: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let primary = subviews.first(where: { $0[IsPrimaryFooterActionKey.self] }) ?? subviews.last else {
+            return .zero
+        }
+        let availableWidth = proposal.width ?? 0
+        let primaryProposal: ProposedViewSize = availableWidth > 0
+            ? ProposedViewSize(width: max(0, availableWidth - edgeInset * 2), height: nil)
+            : .unspecified
+        let primarySize = primary.sizeThatFits(primaryProposal)
+        var maxHeight = primarySize.height
+
+        if let secondary = subviews.first(where: { !$0[IsPrimaryFooterActionKey.self] }),
+           subviews.count > 1 {
+            let leadingBudget = availableWidth > 0
+                ? max(0, (availableWidth - primarySize.width) / 2 - spacing - edgeInset)
+                : .infinity
+            let secondaryProposal: ProposedViewSize = leadingBudget.isFinite
+                ? ProposedViewSize(width: leadingBudget, height: nil)
+                : .unspecified
+            let secondarySize = secondary.sizeThatFits(secondaryProposal)
+            maxHeight = max(maxHeight, secondarySize.height)
+        }
+
+        let resolvedWidth = availableWidth > 0 ? availableWidth : primarySize.width
+        return CGSize(width: resolvedWidth, height: maxHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let primary = subviews.first(where: { $0[IsPrimaryFooterActionKey.self] }) ?? subviews.last else {
+            return
+        }
+        let primaryProposal = ProposedViewSize(width: max(0, bounds.width - edgeInset * 2), height: nil)
+        let primarySize = primary.sizeThatFits(primaryProposal)
+        let primaryMinX = bounds.midX - primarySize.width / 2
+
+        primary.place(
+            at: CGPoint(x: bounds.midX, y: bounds.midY),
+            anchor: .center,
+            proposal: ProposedViewSize(primarySize)
+        )
+
+        if let secondary = subviews.first(where: { !$0[IsPrimaryFooterActionKey.self] }),
+           subviews.count > 1 {
+            let leadingBudget = max(0, primaryMinX - bounds.minX - spacing - edgeInset)
+            let secondaryProposal = ProposedViewSize(width: leadingBudget, height: nil)
+            let secondarySize = secondary.sizeThatFits(secondaryProposal)
+            secondary.place(
+                at: CGPoint(x: primaryMinX - spacing, y: bounds.midY),
+                anchor: .trailing,
+                proposal: ProposedViewSize(width: leadingBudget, height: secondarySize.height)
+            )
+        }
     }
 }
 

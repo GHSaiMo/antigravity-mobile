@@ -302,6 +302,7 @@ public struct GitCommitSheet: View {
                         Text("让 Agent 提交").font(.system(size: 16, weight: .semibold)).frame(maxWidth: .infinity)
                     }
                     .mgyGlassButtonStyle(prominent: true)
+                    .tint(.blue)
                     .controlSize(.large)
                     .disabled(state.isWorking)
                     .listRowBackground(Color.clear)
@@ -338,7 +339,7 @@ public struct GitCommitSheet: View {
                             Text(state.isWorking ? String(localized: "处理中...") : String(localized: "提交并推送")).frame(maxWidth: .infinity)
                         }
                         .mgyGlassButtonStyle()
-                        .tint(.indigo)
+                        .tint(.blue)
                         .disabled(!canCommit)
                     }
                     .controlSize(.large)

@@ -289,7 +289,7 @@ struct QuickImageEditorView: View {
                     .minimumScaleFactor(0.8)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 8)
-                    .background(Color.indigo, in: Capsule())
+                    .background(Color.blue, in: Capsule())
                     .contentShape(Capsule())
             }
             .buttonStyle(.plain)
@@ -489,7 +489,7 @@ struct QuickImageEditorView: View {
             .padding(.vertical, 8)
             .background(
                 Capsule()
-                    .fill(isActive ? Color.indigo : Color.clear)
+                    .fill(isActive ? Color.blue : Color.clear)
             )
             .contentShape(Capsule())
         }
