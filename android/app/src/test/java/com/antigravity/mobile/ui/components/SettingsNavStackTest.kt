@@ -132,4 +132,63 @@ class SettingsNavStackTest {
         assertTrue(full.isDesktopForegroundSupported)
         assertEquals(5, full.visibleTotalCount)
     }
+
+    @Test
+    fun externalPushChannelsL3AndEditorL4PopStepByStepAndDecodeExternalMuteCapability() {
+        val stack = SettingsNavStack()
+            .push(SettingsSubpage.NOTIFICATION_ALERTS)
+            .push(SettingsSubpage.EXTERNAL_PUSH_CHANNELS)
+            .push(SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR)
+
+        assertEquals(4, stack.depth)
+        assertEquals(SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR, stack.current)
+        assertEquals(SettingsSubpage.EXTERNAL_PUSH_CHANNELS, stack.parent)
+        assertEquals(SettingsSubpage.EXTERNAL_PUSH_CHANNELS.title, stack.backLabelFor(3))
+        assertEquals(SettingsSubpage.NOTIFICATION_ALERTS.title, stack.backLabelFor(2))
+        assertEquals(SettingsSubpage.MAIN.title, stack.backLabelFor(1))
+
+        val popL4 = stack.pop()
+        assertFalse(popL4.shouldDismissSheet)
+        assertEquals(SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR, popL4.poppedPage)
+        assertEquals(SettingsSubpage.EXTERNAL_PUSH_CHANNELS, popL4.nextStack.current)
+
+        val popL3 = popL4.nextStack.pop()
+        assertFalse(popL3.shouldDismissSheet)
+        assertEquals(SettingsSubpage.EXTERNAL_PUSH_CHANNELS, popL3.poppedPage)
+        assertEquals(SettingsSubpage.NOTIFICATION_ALERTS, popL3.nextStack.current)
+
+        val popL2 = popL3.nextStack.pop()
+        assertFalse(popL2.shouldDismissSheet)
+        assertEquals(SettingsSubpage.NOTIFICATION_ALERTS, popL2.poppedPage)
+        assertEquals(SettingsSubpage.MAIN, popL2.nextStack.current)
+
+        val popL1 = popL2.nextStack.pop()
+        assertTrue(popL1.shouldDismissSheet)
+
+        // Legacy gateway without mute_app_push_when_external_active
+        val legacy = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"task_completion":true,"desktop_active_mute":false}"""
+        )
+        assertFalse(legacy.supportsMuteAppPushWhenExternalActive)
+        assertFalse(legacy.muteAppPushWhenExternalActive)
+
+        // New gateway with explicit default OFF
+        val supportedOff = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"task_completion":true,"mute_app_push_when_external_active":false}"""
+        )
+        assertTrue(supportedOff.supportsMuteAppPushWhenExternalActive)
+        assertFalse(supportedOff.muteAppPushWhenExternalActive)
+
+        // New gateway with opt-in ON + optimistic withUpdated parity
+        val supportedOn = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"task_completion":true,"mute_app_push_when_external_active":true}"""
+        )
+        assertTrue(supportedOn.supportsMuteAppPushWhenExternalActive)
+        assertTrue(supportedOn.muteAppPushWhenExternalActive)
+        assertEquals(5, supportedOn.visibleTotalCount)
+
+        val toggled = supportedOff.withUpdated("mute_app_push_when_external_active", true)
+        assertTrue(toggled.muteAppPushWhenExternalActive)
+        assertEquals(supportedOff.enabledCount, toggled.enabledCount)
+    }
 }

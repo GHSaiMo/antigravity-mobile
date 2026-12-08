@@ -70,6 +70,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.antigravity.mobile.data.model.ExternalPushChannel
 import com.antigravity.mobile.data.model.GeminiApiKeyStatusResponse
 import com.antigravity.mobile.data.model.HookEntrySummaryDto
 import com.antigravity.mobile.data.model.HooksListResponseDto
@@ -84,6 +85,8 @@ import com.antigravity.mobile.data.service.AppUpdateParser
 import com.antigravity.mobile.data.service.AppUpdateState
 import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.DemoGateway
+import com.antigravity.mobile.data.service.PushChannelsDispatcher
+import com.antigravity.mobile.data.service.PushChannelsFetchResult
 import com.antigravity.mobile.data.service.DiagnosticHopResult
 import com.antigravity.mobile.data.service.E2eeCrypto
 import com.antigravity.mobile.data.service.ErrorDiagnostics
@@ -194,6 +197,16 @@ fun SettingsSheet(
     var showLicensesDialog by remember { mutableStateOf(false) }
     var alertPrefs by remember { mutableStateOf(ApiClient.AlertPreferencesPayload()) }
     var alertPrefsError by remember { mutableStateOf<String?>(null) }
+    var pushChannels by remember { mutableStateOf<List<ExternalPushChannel>>(emptyList()) }
+    var pushChannelsLoading by remember { mutableStateOf(false) }
+    var pushChannelsSupported by remember { mutableStateOf(true) }
+    var pushChannelsLoadedOnce by remember { mutableStateOf(false) }
+    var pushChannelsError by remember { mutableStateOf<String?>(null) }
+    var pushChannelsStatusBanner by remember { mutableStateOf<String?>(null) }
+    var togglingPushChannelIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var editingPushChannel by remember { mutableStateOf<ExternalPushChannel?>(null) }
+    var pushEditorBusy by remember { mutableStateOf(false) }
+    var pushEditorDeleteSignal by remember { mutableIntStateOf(0) }
     val aiAssistStatus by com.antigravity.mobile.data.service.AIAssistCache.statusFlow.collectAsState()
     var aiAssistSyncError by remember { mutableStateOf<String?>(null) }
     var desktopUpdateStatus by remember { mutableStateOf<com.antigravity.mobile.data.model.DesktopUpdateStatus?>(null) }
@@ -226,6 +239,54 @@ fun SettingsSheet(
                 permMode = prev
                 permPrefs.edit().putString("cached_permission_preset", prev).apply()
                 permSyncError = res.exceptionOrNull()?.message ?: "权限设置更新失败".loc
+            }
+        }
+    }
+
+    fun refreshPushChannels() {
+        if (!prefs.isPaired() && !DemoGateway.isEnabled) return
+        sheetScope.launch {
+            pushChannelsLoading = true
+            val result = PushChannelsDispatcher.fetch()
+            pushChannelsLoading = false
+            pushChannelsLoadedOnce = true
+            when (result) {
+                is PushChannelsFetchResult.Success -> {
+                    pushChannels = result.channels
+                    pushChannelsSupported = true
+                    pushChannelsError = null
+                }
+                PushChannelsFetchResult.UnsupportedGateway -> {
+                    pushChannels = emptyList()
+                    pushChannelsSupported = false
+                    pushChannelsError = null
+                }
+                is PushChannelsFetchResult.Error -> pushChannelsError = result.message
+            }
+        }
+    }
+
+    val handleToggleAlertPref: (String, Boolean) -> Unit = { key, value ->
+        val prev = alertPrefs
+        alertPrefs = prev.withUpdated(key, value)
+        alertPrefsError = null
+        if (prefs.isPaired() && !DemoGateway.isEnabled) {
+            sheetScope.launch {
+                val res = ApiClient.defaultInstance?.updateAlertPreference(key, value)
+                if (res != null && res.isSuccess) {
+                    val decoded = res.getOrThrow()
+                    val unsupported = (key.startsWith("desktop_") && !decoded.supportsDesktopActiveMute) ||
+                        (key == "mute_app_push_when_external_active" && !decoded.supportsMuteAppPushWhenExternalActive)
+                    if (unsupported) {
+                        alertPrefs = prev
+                        alertPrefsError = alertPrefUnsupportedGatewayError()
+                    } else {
+                        alertPrefs = decoded
+                    }
+                } else {
+                    alertPrefs = prev
+                    alertPrefsError = alertPrefSyncFailedError()
+                }
             }
         }
     }
@@ -576,13 +637,65 @@ fun SettingsSheet(
                                             }
                                         }
                                     }
+                                    SettingsSubpage.EXTERNAL_PUSH_CHANNELS -> {
+                                        if (pushChannelsSupported && (prefs.isPaired() || DemoGateway.isEnabled)) {
+                                            {
+                                                Text(
+                                                    text = "+ ${"添加".loc}",
+                                                    color = colors.accentBlue,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    modifier = Modifier
+                                                        .align(Alignment.CenterEnd)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable {
+                                                            editingPushChannel = null
+                                                            pushEditorDeleteSignal = 0
+                                                            openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR)
+                                                        }
+                                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        } else null
+                                    }
+                                    SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR -> {
+                                        val ch = editingPushChannel
+                                        if (ch != null && !ch.isEnv) {
+                                            {
+                                                Text(
+                                                    text = "删除".loc,
+                                                    color = if (pushEditorBusy) colors.textMuted else colors.accentRed,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    modifier = Modifier
+                                                        .align(Alignment.CenterEnd)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .clickable(enabled = !pushEditorBusy) { pushEditorDeleteSignal++ }
+                                                        .padding(horizontal = 6.dp, vertical = 4.dp)
+                                                )
+                                            }
+                                        } else null
+                                    }
                                     else -> null
                                 }
 
+                                val resolvedPageTitle = if (page == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR) {
+                                    when {
+                                        editingPushChannel == null -> "添加外部推送渠道".loc
+                                        editingPushChannel?.isEnv == true -> "环境变量渠道".loc
+                                        else -> "编辑推送渠道".loc
+                                    }
+                                } else page.title
+                                val resolvedBackLabel = if (page == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR) {
+                                    if (editingPushChannel?.isEnv == true) "关闭".loc else "取消".loc
+                                } else if (index > 0) navStack.backLabelFor(index) else "设置".loc
+
                                 SettingsPageHeader(
-                                    title = page.title,
+                                    title = resolvedPageTitle,
                                     showBack = index > 0,
-                                    backLabel = if (index > 0) navStack.backLabelFor(index) else "设置".loc,
+                                    backLabel = resolvedBackLabel,
                                     onBack = { commitPopAnimated(fromProgress = 0f) },
                                     trailingContent = headerTrailing
                                 )
@@ -639,6 +752,20 @@ fun SettingsSheet(
                                                         }
                                                     }
                                                 }
+                                                refreshPushChannels()
+                                            },
+                                            onOpenExternalPushChannels = {
+                                                pushChannelsStatusBanner = null
+                                                openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNELS)
+                                                if (prefs.isPaired()) {
+                                                    sheetScope.launch {
+                                                        ApiClient.defaultInstance?.fetchAlertPreferences()?.onSuccess {
+                                                            alertPrefs = it
+                                                            alertPrefsError = null
+                                                        }
+                                                    }
+                                                }
+                                                refreshPushChannels()
                                             },
                                             onOpenNotificationSounds = { openSubpage(SettingsSubpage.NOTIFICATION_SOUNDS) },
                                             onOpenTipsGuide = { openSubpage(SettingsSubpage.TIPS) },
@@ -686,28 +813,10 @@ fun SettingsSheet(
                                             alertPrefs = alertPrefs,
                                             syncError = alertPrefsError,
                                             isPaired = prefs.isPaired(),
-                                            onToggle = { key, value ->
-                                                val prev = alertPrefs
-                                                alertPrefs = prev.withUpdated(key, value)
-                                                alertPrefsError = null
-                                                if (prefs.isPaired() && !DemoGateway.isEnabled) {
-                                                    sheetScope.launch {
-                                                        val res = ApiClient.defaultInstance?.updateAlertPreference(key, value)
-                                                        if (res != null && res.isSuccess) {
-                                                            val decoded = res.getOrThrow()
-                                                            if (key.startsWith("desktop_") && !decoded.supportsDesktopActiveMute) {
-                                                                alertPrefs = prev
-                                                                alertPrefsError = alertPrefUnsupportedGatewayError()
-                                                            } else {
-                                                                alertPrefs = decoded
-                                                            }
-                                                        } else {
-                                                            alertPrefs = prev
-                                                            alertPrefsError = alertPrefSyncFailedError()
-                                                        }
-                                                    }
-                                                }
-                                            },
+                                            pushChannels = pushChannels,
+                                            pushChannelsSupported = pushChannelsSupported,
+                                            pushChannelsLoadedOnce = pushChannelsLoadedOnce,
+                                            onToggle = handleToggleAlertPref,
                                             onUpdateDesktopIdle = { seconds ->
                                                 val prev = alertPrefs
                                                 alertPrefs = prev.withUpdatedInt("desktop_idle_seconds", seconds)
@@ -732,7 +841,88 @@ fun SettingsSheet(
                                             },
                                             onOpenDesktopApprovalStrategy = {
                                                 openSubpage(SettingsSubpage.DESKTOP_APPROVAL_STRATEGY)
+                                            },
+                                            onOpenExternalPushChannels = {
+                                                pushChannelsStatusBanner = null
+                                                openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNELS)
+                                                refreshPushChannels()
                                             }
+                                        )
+                                        SettingsSubpage.EXTERNAL_PUSH_CHANNELS -> ExternalPushChannelsSubpageContent(
+                                            channels = pushChannels,
+                                            isLoading = pushChannelsLoading,
+                                            isSupported = pushChannelsSupported,
+                                            isPaired = prefs.isPaired(),
+                                            syncError = pushChannelsError,
+                                            statusBanner = pushChannelsStatusBanner,
+                                            togglingIds = togglingPushChannelIds,
+                                            alertPrefs = alertPrefs,
+                                            alertPrefsError = alertPrefsError,
+                                            onRefresh = { refreshPushChannels() },
+                                            onAddChannel = {
+                                                editingPushChannel = null
+                                                pushEditorDeleteSignal = 0
+                                                openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR)
+                                            },
+                                            onEditChannel = { ch ->
+                                                editingPushChannel = ch
+                                                pushEditorDeleteSignal = 0
+                                                openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR)
+                                            },
+                                            onToggleChannel = { ch, nextEnabled ->
+                                                if (!ch.isEnv && ch.id !in togglingPushChannelIds) {
+                                                    val prevList = pushChannels
+                                                    pushChannels = prevList.map { if (it.id == ch.id) it.copy(enabled = nextEnabled) else it }
+                                                    pushChannelsError = null
+                                                    togglingPushChannelIds = togglingPushChannelIds + ch.id
+                                                    sheetScope.launch {
+                                                        val res = PushChannelsDispatcher.toggle(ch.id, nextEnabled)
+                                                        togglingPushChannelIds = togglingPushChannelIds - ch.id
+                                                        res.onSuccess { updated ->
+                                                            pushChannels = pushChannels.map { if (it.id == updated.id) updated else it }
+                                                        }.onFailure { err ->
+                                                            pushChannels = prevList
+                                                            pushChannelsError = err.message?.takeIf { it.isNotBlank() } ?: "推送渠道同步失败".loc
+                                                        }
+                                                    }
+                                                }
+                                            },
+                                            onTestChannel = { ch ->
+                                                val res = PushChannelsDispatcher.testSaved(ch.id)
+                                                res.onSuccess {
+                                                    pushChannelsError = null
+                                                    val display = ch.name.ifBlank { ch.channelType.localizedLabel() }
+                                                    pushChannelsStatusBanner = "✓ ${"%s 测试推送已送达".loc(display)}"
+                                                }.onFailure { err ->
+                                                    pushChannelsStatusBanner = null
+                                                    pushChannelsError = err.message?.takeIf { it.isNotBlank() } ?: "发送失败".loc
+                                                }
+                                                res
+                                            },
+                                            onToggleAlertPref = handleToggleAlertPref
+                                        )
+                                        SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR -> ExternalPushChannelEditorSubpageContent(
+                                            initialChannel = editingPushChannel,
+                                            deleteConfirmSignal = pushEditorDeleteSignal,
+                                            onSaveRequest = { PushChannelsDispatcher.save(it) },
+                                            onTestRequest = { PushChannelsDispatcher.testDraft(it) },
+                                            onDeleteRequest = { PushChannelsDispatcher.delete(it) },
+                                            onSaveSuccess = { saved, isEdit ->
+                                                pushChannels = if (isEdit && pushChannels.any { it.id == saved.id }) {
+                                                    pushChannels.map { if (it.id == saved.id) saved else it }
+                                                } else {
+                                                    pushChannels + saved
+                                                }
+                                                pushChannelsError = null
+                                                Toast.makeText(context, "保存成功".loc, Toast.LENGTH_SHORT).show()
+                                                commitPopAnimated(fromProgress = 0f)
+                                            },
+                                            onDeleteSuccess = { deletedId ->
+                                                pushChannels = pushChannels.filterNot { it.id == deletedId }
+                                                pushChannelsError = null
+                                                commitPopAnimated(fromProgress = 0f)
+                                            },
+                                            onBusyChange = { pushEditorBusy = it }
                                         )
                                         SettingsSubpage.DESKTOP_APPROVAL_STRATEGY -> DesktopApprovalStrategySubpageContent(
                                             alertPrefs = alertPrefs,
@@ -1085,6 +1275,7 @@ private fun MainSettingsContent(
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
     onOpenNotificationAlerts: () -> Unit,
+    onOpenExternalPushChannels: () -> Unit,
     onOpenNotificationSounds: () -> Unit,
     onOpenTipsGuide: () -> Unit,
     onOpenHostUpdates: () -> Unit,
@@ -1308,6 +1499,7 @@ private fun MainSettingsContent(
                     add(SearchTarget("上下文压缩".loc, "compact context memory 压缩 上下文") { onOpenCompactSettings() })
                     add(SearchTarget("文件与存储".loc, "files storage upload transfer cache 文件 存储 缓存") { onOpenFilesAndStorage() })
                     add(SearchTarget("提醒类别".loc, "notification alert sound 通知 提醒 声音") { onOpenNotificationAlerts() })
+                    add(SearchTarget("外部推送渠道".loc, "bark feishu dingtalk telegram webhook external push 外部推送 飞书 钉钉 推送渠道") { onOpenExternalPushChannels() })
                     add(SearchTarget("桌面端与网关更新".loc, "update changelog version 更新 版本") { onOpenHostUpdates() })
                 }
                 val hits = allTargets.filter {
@@ -3818,7 +4010,7 @@ private fun AppUpdateDialog(
 }
 
 @Composable
-private fun SettingsSection(
+internal fun SettingsSection(
     title: String? = null,
     footer: String? = null,
     content: @Composable () -> Unit
@@ -4378,9 +4570,13 @@ private fun NotificationAlertsSubpageContent(
     alertPrefs: ApiClient.AlertPreferencesPayload,
     syncError: String?,
     isPaired: Boolean,
+    pushChannels: List<ExternalPushChannel>,
+    pushChannelsSupported: Boolean,
+    pushChannelsLoadedOnce: Boolean,
     onToggle: (String, Boolean) -> Unit,
     onUpdateDesktopIdle: (Int) -> Unit,
-    onOpenDesktopApprovalStrategy: () -> Unit
+    onOpenDesktopApprovalStrategy: () -> Unit,
+    onOpenExternalPushChannels: () -> Unit
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
@@ -5136,6 +5332,12 @@ private fun NotificationAlertsSubpageContent(
                 }
             }
         }
+        ExternalPushChannelsEntrySection(
+            channels = pushChannels,
+            isSupported = pushChannelsSupported,
+            loadedOnce = pushChannelsLoadedOnce,
+            onClick = onOpenExternalPushChannels
+        )
     }
 }
 

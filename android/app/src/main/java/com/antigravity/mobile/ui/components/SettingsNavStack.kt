@@ -13,6 +13,8 @@ internal enum class SettingsSubpage {
     AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
     DESKTOP_APPROVAL_STRATEGY,
+    EXTERNAL_PUSH_CHANNELS,
+    EXTERNAL_PUSH_CHANNEL_EDITOR,
     NOTIFICATION_SOUNDS,
     AI_ASSIST,
     AI_ASSIST_ENGINE,
@@ -62,6 +64,8 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.ZH_HANT -> "在席待審核"
                 L10n.AppLang.ZH -> "在席待审批"
             }
+            EXTERNAL_PUSH_CHANNELS -> "外部推送渠道".loc
+            EXTERNAL_PUSH_CHANNEL_EDITOR -> "编辑推送渠道".loc
             NOTIFICATION_SOUNDS -> "通知提示音".loc
             AI_ASSIST -> when (L10n.currentLang) {
                 L10n.AppLang.EN -> "AI Assist"
