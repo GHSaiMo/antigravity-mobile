@@ -116,4 +116,169 @@ class MathSymbolProcessorTest {
             .map { it.latex }
         assertEquals(listOf("n", "x_1 + x_2 = \\frac{a+b}{c+d}", "x"), mathSegs)
     }
+
+    @Test
+    fun `markdown parser handles CRLF, paragraph-embedded multiline dollar-dollar, and trailing text after closing delimiter`() {
+        val crlfDoc = "前置说明\r\n$$\r\nE = mc^2\r\n$$\r\n| A | B |\r\n|---|---|\r\n| 1 | 2 |\r\n"
+        val crlfBlocks = MarkdownParser.parse(crlfDoc)
+        assertEquals(1, crlfBlocks.filterIsInstance<MarkdownBlock.MathBlock>().size)
+        assertEquals("E = mc^2", crlfBlocks.filterIsInstance<MarkdownBlock.MathBlock>()[0].latex)
+        assertEquals(1, crlfBlocks.filterIsInstance<MarkdownBlock.Table>().size)
+
+        val embedded = """
+            推导如下：$$
+            a = b + c
+            $$
+            下一段文字
+        """.trimIndent()
+        val embeddedBlocks = MarkdownParser.parse(embedded)
+        assertEquals(3, embeddedBlocks.size)
+        assertEquals("推导如下：", (embeddedBlocks[0] as MarkdownBlock.Paragraph).text)
+        assertEquals("a = b + c", (embeddedBlocks[1] as MarkdownBlock.MathBlock).latex)
+        assertEquals("下一段文字", (embeddedBlocks[2] as MarkdownBlock.Paragraph).text)
+
+        val trailingClose = """
+            $$\begin{aligned}
+            x &= 1 \\
+            y &= 2
+            \end{aligned}$$，其中 ${'$'}x > 0${'$'}。
+        """.trimIndent()
+        val trailingBlocks = MarkdownParser.parse(trailingClose)
+        assertEquals(2, trailingBlocks.size)
+        val math = trailingBlocks[0] as MarkdownBlock.MathBlock
+        assertTrue(math.latex.contains("\\begin{aligned}") && math.latex.endsWith("\\end{aligned}"))
+        assertFalse("closing delimiter trailing prose must not leak into LaTeX", math.latex.contains("其中"))
+        assertEquals("，其中 \$x > 0\$。", (trailingBlocks[1] as MarkdownBlock.Paragraph).text)
+
+        // Stray unclosed $$ in a paragraph must not swallow subsequent blocks
+        val unclosed = "这里有孤立的 \$\$ 符号\n\n# 正常标题"
+        val unclosedBlocks = MarkdownParser.parse(unclosed)
+        assertTrue(unclosedBlocks.any { it is MarkdownBlock.Heading && it.text == "正常标题" })
+    }
+
+    @Test
+    fun `inline double-dollar formulas are always promoted for rich KaTeX rendering`() {
+        val text = "公式为 \$\$E = mc^2\$\$ 且 \$\$\\frac{a}{b}\$\$ 成立。"
+        val complex = MathSymbolProcessor.complexInlineFormulas(text)
+        assertEquals(2, complex.size)
+        assertEquals("E = mc^2" to true, complex[0])
+        assertEquals("\\frac{a}{b}" to true, complex[1])
+    }
+
+    @Test
+    fun `math font commands route inline formulas to KaTeX and sanitize aliases`() {
+        val richCases = listOf(
+            "\\mathcal{L}",
+            "\\mathcal L",
+            "\\mathcal {L}",
+            "\\mathcal{O}(n \\log n)",
+            "\\mathcal{AB}",
+            "\\mathcal{L_{total}}",
+            "\\mathscr{F}",
+            "\\mathscr F",
+            "\\mathbb{R}",
+            "\\mathbb R",
+            "\\mathbbm{1}",
+            "\\mathbbm 1",
+            "\\mathds{1}",
+            "\\mathfrak{g}",
+            "\\mathfrak g",
+            "\\mathbfcal{L}",
+            "{\\cal L}",
+            "\\cal L",
+            "\\Bbb R",
+            "\\frak g"
+        )
+        for (expr in richCases) {
+            assertTrue("Expected KaTeX routing for: $expr", MathSymbolProcessor.needsRichMathRendering(expr))
+        }
+        assertFalse(MathSymbolProcessor.needsRichMathRendering("\\calc(x)"))
+
+        val inline = MathSymbolProcessor.complexInlineFormulas("损失 \$\\mathcal{L}\$ 与 \$\\mathcal L\$ 及 \$\\mathbb{R}^n\$")
+        assertEquals(
+            listOf("\\mathcal{L}" to false, "\\mathcal L" to false, "\\mathbb{R}^n" to false),
+            inline
+        )
+
+        assertEquals("\\mathbb{1}", MathSymbolProcessor.sanitizeForKaTeX("\\mathbbm{1}"))
+        assertEquals("\\mathbb 1", MathSymbolProcessor.sanitizeForKaTeX("\\mathbbm 1"))
+        assertEquals("\\mathbb{1}_A", MathSymbolProcessor.sanitizeForKaTeX("\\mathds{1}_A"))
+        assertEquals("\\mathbb 1", MathSymbolProcessor.sanitizeForKaTeX("\\mathds 1"))
+        assertEquals("\\mathcal{L}", MathSymbolProcessor.sanitizeForKaTeX("\\mathbfcal{L}"))
+        assertEquals("\\mathcal L", MathSymbolProcessor.sanitizeForKaTeX("\\mathbfcal L"))
+    }
+
+    @Test
+    fun `math font fallback handles braced, brace-less, multi-char, lowercase, and nested forms cleanly`() {
+        // Braced, spaced, and brace-less single characters
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("\\mathcal{L}"))
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("\\mathcal L"))
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("\\mathcal {L}"))
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("\\mathcal{ L }"))
+        assertEquals("𝒪(n log n)", MathSymbolProcessor.cleanMathExpression("\\mathcal O(n \\log n)"))
+        assertEquals("ℱ", MathSymbolProcessor.cleanMathExpression("\\mathscr F"))
+        assertEquals("ℝⁿ", MathSymbolProcessor.cleanMathExpression("\\mathbb R^n"))
+        assertEquals("𝟙", MathSymbolProcessor.cleanMathExpression("\\mathbbm{1}"))
+        assertEquals("𝟙", MathSymbolProcessor.cleanMathExpression("\\mathbbm 1"))
+        assertEquals("𝟙", MathSymbolProcessor.cleanMathExpression("\\mathds{1}"))
+        assertEquals("𝟙", MathSymbolProcessor.cleanMathExpression("\\mathds 1"))
+        assertEquals("𝔤", MathSymbolProcessor.cleanMathExpression("\\mathfrak g"))
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("{\\cal L}"))
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("\\cal L"))
+        assertEquals("ℝ", MathSymbolProcessor.cleanMathExpression("{\\Bbb R}"))
+        assertEquals("𝔤", MathSymbolProcessor.cleanMathExpression("{\\frak g}"))
+
+        // Multi-character, lowercase, and digits
+        assertEquals("𝒜ℬ", MathSymbolProcessor.cleanMathExpression("\\mathcal{AB}"))
+        assertEquals("ℒℴ𝓈𝓈", MathSymbolProcessor.cleanMathExpression("\\mathcal{Loss}"))
+        assertEquals("𝒶", MathSymbolProcessor.cleanMathExpression("\\mathcal{a}"))
+        assertEquals("𝔰𝔩₂(ℂ)", MathSymbolProcessor.cleanMathExpression("\\mathfrak{sl}_2(\\mathbb{C})"))
+        assertEquals("𝟘𝟙𝟚", MathSymbolProcessor.cleanMathExpression("\\mathbb{012}"))
+
+        // Nested braces, subscripts/superscripts, accents, and outer wrappers
+        assertEquals("ℒₜₒₜₐₗ", MathSymbolProcessor.cleanMathExpression("\\mathcal{L_{total}}"))
+        assertEquals("ℒ²", MathSymbolProcessor.cleanMathExpression("\\mathcal{L^{2}}"))
+        assertEquals("ℒ₁", MathSymbolProcessor.cleanMathExpression("\\mathcal{L_1}"))
+        assertEquals("𝒜₍ℬ₎", MathSymbolProcessor.cleanMathExpression("\\mathcal{A_{\\mathcal{B}}}"))
+        assertEquals("ℒ\u0302", MathSymbolProcessor.cleanMathExpression("\\mathcal{\\hat{L}}"))
+        assertEquals("ℒ\u0302", MathSymbolProcessor.cleanMathExpression("\\hat{\\mathcal{L}}"))
+        assertEquals("ℒ\u0302", MathSymbolProcessor.cleanMathExpression("\\mathcal \\hat{L}"))
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("\\boldsymbol{\\mathcal{L}}"))
+        assertEquals("ℒ", MathSymbolProcessor.cleanMathExpression("\\mathcal{\\text{L}}"))
+        assertEquals("x₍ℒ₎", MathSymbolProcessor.cleanMathExpression("x_\\mathcal{L}"))
+        assertEquals("x₍ℒ₎", MathSymbolProcessor.cleanMathExpression("x_\\mathcal L"))
+        assertEquals("𝒜 ∪ ℬ", MathSymbolProcessor.cleanMathExpression("\\mathcal{A \\cup B}"))
+        assertEquals("α", MathSymbolProcessor.cleanMathExpression("\\mathcal \\alpha"))
+        assertEquals("", MathSymbolProcessor.cleanMathExpression("\\mathcal{}"))
+
+        // Bare prose transforms real font commands without mangling plain prose mentions
+        assertEquals(
+            "其中 ℒ 与 𝒜ℬ 属于 ℝ，且 𝟙 有效",
+            MathSymbolProcessor.processBareLatex("其中 \\mathcal L 与 \\mathcal{AB} 属于 \\mathbb R，且 \\mathbbm 1 有效")
+        )
+        assertEquals(
+            "关于 \\mathcal 这个命令",
+            MathSymbolProcessor.processBareLatex("关于 \\mathcal 这个命令")
+        )
+        assertEquals(
+            "\\mathcal This type of latex compilation issue",
+            MathSymbolProcessor.processBareLatex("\\mathcal This type of latex compilation issue")
+        )
+        assertEquals(
+            "`\\mathcal{L}` 与 ℒ",
+            MathSymbolProcessor.process("`\\mathcal{L}` 与 \$\\mathcal L\$")
+        )
+    }
+
+    @Test
+    fun `FileIconResolver recognizes markdown documents including raw gateway URIs and rmd`() {
+        assertTrue(FileIconResolver.isMarkdownDocument("/Users/demo/notes.md"))
+        assertTrue(FileIconResolver.isMarkdownDocument("README.markdown"))
+        assertTrue(FileIconResolver.isMarkdownDocument("report.Rmd"))
+        assertTrue(FileIconResolver.isMarkdownDocument("analysis.rmarkdown"))
+        assertTrue(FileIconResolver.isMarkdownDocument("/api/v1/files/raw?uri=file%3A%2F%2F%2FUsers%2Fdemo%2Fformula.md"))
+        assertTrue(FileIconResolver.isAccessibleDocument("report.rmd"))
+        assertFalse(FileIconResolver.isMarkdownDocument("main.go"))
+        assertFalse(FileIconResolver.isMarkdownDocument("/api/v1/files/raw?uri=file%3A%2F%2F%2FUsers%2Fdemo%2Fdata.pdf"))
+    }
 }

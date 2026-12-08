@@ -2947,6 +2947,39 @@
     "正在生成诊断报告...": "Generando informe de diagnóstico...",
     "已导出诊断报告 (.md)": "Informe de diagnóstico exportado (.md)",
     "虚拟项目 · 无关联本地目录": "Proyecto virtual · Sin carpeta local",
+    "生效范围": "Ámbito de proyectos",
+    "全部项目": "Todos los proyectos",
+    "仅选中项目": "Solo seleccionados",
+    "排除选中项目": "Excluir seleccionados",
+    "未勾选任何项目时将暂停所有会话的压缩回灌。": "Si no hay ninguno seleccionado, la restauración tras compactar se pausa para todas las sesiones.",
+    "未勾选任何项目时对所有本地项目生效。": "Si no hay ninguno seleccionado, se aplica a todos los proyectos locales.",
+    "正在加载项目列表…": "Cargando proyectos…",
+    "加载项目列表失败": "Error al cargar proyectos",
+    "重试加载": "Reintentar",
+    "暂无本地工作区项目": "No hay proyectos locales",
+    "生命周期 Hooks": "Hooks de ciclo de vida",
+    "查看与启停": "Ver y alternar",
+    "工作区筛选": "Filtrar workspace",
+    "仅全局": "Solo globales",
+    "刷新 Hooks 列表": "Actualizar Hooks",
+    "仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。": "Solo inspecciona el hooks.json global y el de la raíz del workspace (excluye hooks incluidos en plugins). Por seguridad del host, solo se permite ver y activar/desactivar hooks existentes; la edición remota de comandos shell está deshabilitada y las credenciales se ocultan.",
+    "扫描告警": "Advertencias",
+    "全局 Hooks": "Hooks globales",
+    "项目 Hooks": "Hooks del proyecto",
+    "正在加载 Hooks…": "Cargando hooks…",
+    "未配置全局 Hook": "No hay hooks globales",
+    "当前项目未发现 .agents/hooks.json": "No se encontró .agents/hooks.json en este proyecto",
+    "网关暂不支持 Hooks 查看接口": "La pasarela aún no soporta la API de hooks",
+    "切换 Hook 状态失败": "No se pudo cambiar el estado del hook",
+    "条命令预览": "comando(s) — vista previa",
+    "公式": "Fórmula",
+    "预览": "Vista previa",
+    "源码": "Fuente",
+    "编排执行模型": "Ejecutor de Orchestrator",
+    "自动（默认）": "Automático (Predeterminado)",
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "El ejecutor de Orchestrator se sincroniza globalmente con Antigravity en escritorio y pasa automáticamente al siguiente si coincide con el planificador.",
+    "图片上传失败": "Error al subir la imagen",
+    "命令运行中": "Ejecutando",
     "外部推送渠道": "Canales de push externos",
     "外部推送渠道（网关持久化 0600）": "Canales de push externos (guardado en gateway 0600)",
     "添加外部推送渠道": "Agregar canal de push externo",
@@ -3836,6 +3869,18 @@
     [
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
+    ],
+    [
+      "^来自\\s+(.+)\\s+的草稿更新$",
+      "Borrador actualizado desde $1"
+    ],
+    [
+      "^文件大小（(\\d+)\\s*MB）超过当前在线预览上限（(\\d+)\\s*MB），已禁止在线预览，请直接下载查看。$",
+      "El tamaño del archivo ($1 MB) supera el límite actual de vista previa ($2 MB). La vista previa está desactivada; descárgalo para verlo."
+    ],
+    [
+      "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
+      "Descargar archivo original ($1 MB)"
     ]
   ]
 }

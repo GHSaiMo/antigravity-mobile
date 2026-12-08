@@ -317,6 +317,22 @@ object FileIconResolver {
         return ext.isNotEmpty() && scriptExtensions.contains(ext)
     }
 
+    private val markdownExtensions = listOf(".md", ".markdown", ".rmd", ".rmarkdown")
+
+    /**
+     * Checks whether a file path, filename, or gateway `/api/v1/files/raw?uri=...` URL points to a Markdown document.
+     */
+    fun isMarkdownDocument(pathOrName: String): Boolean {
+        val str = pathOrName.trim().trim('`', '\'', '"')
+        if (str.isEmpty()) return false
+        val lower = str.lowercase()
+        val pathLower = lower.substringBefore('#').substringBefore('?').replace(lineSuffixRegex, "")
+        val cleanPathLower = extractCleanFilePath(str).lowercase()
+        return markdownExtensions.any { ext ->
+            pathLower.endsWith(ext) || cleanPathLower.endsWith(ext)
+        }
+    }
+
     /**
      * Checks whether a file is an accessible document, presentation, sheet, or image.
      */
@@ -324,12 +340,10 @@ object FileIconResolver {
         val str = pathOrName.trim().trim('`', '\'', '"')
         if (str.isEmpty()) return false
         val lower = str.lowercase()
-        val pathLower = lower.substringBefore('#').substringBefore('?').replace(lineSuffixRegex, "")
         val cleanPathLower = extractCleanFilePath(str).lowercase()
 
         // Markdown and plan artifacts
-        if (pathLower.endsWith(".md") || pathLower.endsWith(".markdown") ||
-            cleanPathLower.endsWith(".md") || cleanPathLower.endsWith(".markdown") ||
+        if (isMarkdownDocument(str) ||
             lower.contains("/brain/") || lower.contains("/static/artifacts/") ||
             cleanPathLower.contains("/brain/") || cleanPathLower.contains("/static/artifacts/") ||
             lower.contains("implementation_plan") || lower.contains("walkthrough")
@@ -755,6 +769,9 @@ object FileIconResolver {
         "markdown" to FileTypeInfo("Markdown", Color(0xFF4A90E2)),
         "tex" to FileTypeInfo("LaTeX", Color(0xFF3D6117)),
         "latex" to FileTypeInfo("LaTeX", Color(0xFF3D6117)),
+        "tex-raw" to FileTypeInfo("LaTeX", Color(0xFF3D6117)),
+        "math" to FileTypeInfo("Math", Color(0xFF3D6117)),
+        "katex" to FileTypeInfo("KaTeX", Color(0xFF3D6117)),
         "bib" to FileTypeInfo("BibTeX", Color(0xFF795548)),
         "bibtex" to FileTypeInfo("BibTeX", Color(0xFF795548)),
         "typ" to FileTypeInfo("Typst", Color(0xFF239DAD)),
@@ -1790,6 +1807,7 @@ object FileIconResolver {
         "test.ts" to "file_icon_ts_test",
         "test.tsx" to "file_icon_react_test",
         "tex" to "file_icon_tex",
+        "latex" to "file_icon_tex",
         "tf" to "file_icon_terraform",
         "tf.json" to "file_icon_terraform",
         "tfstate" to "file_icon_terraform",

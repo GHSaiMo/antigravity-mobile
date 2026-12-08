@@ -116,7 +116,9 @@ fun ContextRingCapsule(
             fontSize = 10.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            color = ringColor
+            color = ringColor,
+            maxLines = 1,
+            softWrap = false
         )
         if (isMissStreak) {
             Icon(
@@ -149,7 +151,9 @@ fun ContextRingCapsule(
                     fontSize = 10.sp,
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
-                    color = colors.textSecondary
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }

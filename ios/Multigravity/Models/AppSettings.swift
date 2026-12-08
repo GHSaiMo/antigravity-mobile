@@ -281,6 +281,7 @@ public final class AppSettings {
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
     private let showConversationBranchBadgeKey = "antigravity.show_conversation_branch_badge"
+    private let showActiveHostAsHomeTitleKey = "antigravity.show_active_host_as_home_title"
     private let useFloatingOverviewHubKey = "antigravity.use_floating_overview_hub"
     private let useGlassAttachmentPopoverKey = "antigravity.use_glass_attachment_popover"
     private let useFloatingComposerKey = "antigravity.use_floating_composer"
@@ -325,7 +326,14 @@ public final class AppSettings {
         }
     }
 
-    /// 对话页任务与工具面板形态：false = 经典底部任务辅助栏（默认），true = 右上角「概览」浮层 Hub
+    /// 多主机首页大标题显示当前活跃主机名（本机偏好，默认关闭；仅在已配对 ≥ 2 台主机且非演示模式时生效）
+    public var showActiveHostAsHomeTitle: Bool {
+        didSet {
+            UserDefaults.standard.set(showActiveHostAsHomeTitle, forKey: showActiveHostAsHomeTitleKey)
+        }
+    }
+
+    /// 对话页任务与工具面板形态：true = 右上角「概览」浮层 Hub（新装默认），false = 经典底部任务辅助栏（升级老用户保持原习惯）
     public var useFloatingOverviewHub: Bool {
         didSet {
             UserDefaults.standard.set(useFloatingOverviewHub, forKey: useFloatingOverviewHubKey)
@@ -1646,7 +1654,8 @@ public final class AppSettings {
             KeychainHelper.shared.setActiveProfileId(savedActiveProfileId)
         }
         let token = KeychainHelper.shared.read(key: .deviceToken)
-        self.isPaired = demo || (token != nil && !token!.isEmpty)
+        let initialIsPaired = demo || (token != nil && !token!.isEmpty)
+        self.isPaired = initialIsPaired
         
         let savedURL = UserDefaults.standard.string(forKey: serverURLKey) ?? "http://127.0.0.1:58900"
         let savedCloud = UserDefaults.standard.string(forKey: primaryCloudURLKey)
@@ -1769,7 +1778,8 @@ public final class AppSettings {
         let savedSortOrder = UserDefaults.standard.string(forKey: conversationSortOrderKey) ?? ConversationSortOrder.recent.rawValue
         self.conversationSortOrder = ConversationSortOrder(rawValue: savedSortOrder) ?? .recent
         let defaults = UserDefaults.standard
-        if !defaults.bool(forKey: displayOptionsMigratedKey) {
+        let hadDisplayOptionsMigratedV1 = defaults.bool(forKey: displayOptionsMigratedKey)
+        if !hadDisplayOptionsMigratedV1 {
             let legacyCompact = defaults.bool(forKey: knowledgeModeKey)
             let legacyCollapseTools = defaults.object(forKey: compactCollapseToolsKey) == nil
                 ? true
@@ -1812,7 +1822,20 @@ public final class AppSettings {
         }
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
-        self.useFloatingOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)
+        self.showActiveHostAsHomeTitle = defaults.bool(forKey: showActiveHostAsHomeTitleKey)
+        if defaults.object(forKey: useFloatingOverviewHubKey) != nil {
+            self.useFloatingOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)
+        } else {
+            let hasExistingInstallSignals = hadDisplayOptionsMigratedV1
+                || initialIsPaired
+                || defaults.string(forKey: serverURLKey) != nil
+                || defaults.string(forKey: activeServerURLKey) != nil
+                || defaults.string(forKey: "antigravity.gateway_profiles_v1") != nil
+                || defaults.string(forKey: "antigravity.active_gateway_profile_id_v1") != nil
+            let resolvedOverviewHub = !hasExistingInstallSignals
+            defaults.set(resolvedOverviewHub, forKey: useFloatingOverviewHubKey)
+            self.useFloatingOverviewHub = resolvedOverviewHub
+        }
         self.useGlassAttachmentPopover = defaults.bool(forKey: useGlassAttachmentPopoverKey)
         self.useFloatingComposer = defaults.bool(forKey: useFloatingComposerKey)
         self.managedQueueMergeEnabled = defaults.bool(forKey: managedQueueMergeEnabledKey)

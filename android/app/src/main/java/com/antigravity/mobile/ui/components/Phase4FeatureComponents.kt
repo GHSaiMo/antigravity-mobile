@@ -1,6 +1,7 @@
 package com.antigravity.mobile.ui.components
 
 import android.graphics.BitmapFactory
+import android.os.SystemClock
 import android.util.Base64
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -436,7 +437,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) {
                             Text(if (controlling) "释放接管".loc else "点击接管".loc, fontSize = 12.sp)
                         }
@@ -447,7 +448,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("↑ 上滚".loc, fontSize = 11.5.sp) }
                         OutlinedButton(
                             onClick = {
@@ -456,7 +457,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("↓ 下滚".loc, fontSize = 11.5.sp) }
                         OutlinedButton(
                             onClick = {
@@ -466,7 +467,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("Enter", fontSize = 11.5.sp) }
                         OutlinedButton(
                             onClick = {
@@ -476,7 +477,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("⌫", fontSize = 12.sp) }
                         OutlinedButton(
                             onClick = {
@@ -486,7 +487,7 @@ fun BrowserViewerDialog(
                                 }
                             },
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                            modifier = Modifier.height(32.dp)
+                            modifier = Modifier.heightIn(min = 32.dp)
                         ) { Text("Esc", fontSize = 11.5.sp) }
                     }
 
@@ -706,6 +707,8 @@ fun HostUpdatesSubpageContent(
     initialDesktopStatus: DesktopUpdateStatus? = null,
     initialGatewayStatus: GatewaySelfUpdateStatus? = null,
     refreshSignal: Int = 0,
+    connectionManager: ConnectionManager? = null,
+    prefs: PreferencesManager? = null,
     onBusyChange: ((Boolean) -> Unit)? = null,
     onStatusUpdated: ((DesktopUpdateStatus?, GatewaySelfUpdateStatus?) -> Unit)? = null
 ) {
@@ -744,16 +747,37 @@ fun HostUpdatesSubpageContent(
         pollJob = scope.launch {
             var sawRestarting = (gatewayStatus?.state == "restarting")
             var consecutiveErrors = 0
-            for (attempt in 0 until 180) {
-                if (!isActive) return@launch
+            var errorStartedAtMs = 0L
+            val startedAtMs = SystemClock.elapsedRealtime()
+            val baseTimeoutMs = 300_000L // 5 min base budget
+            val maxTimeoutMs = 360_000L  // extend up to 6 min while live progress keeps advancing
+            val reconnectGraceMs = 90_000L // 90s wall-clock reconnect grace during gateway restart
+            var deadlineMs = startedAtMs + baseTimeoutMs
+            var lastStageMsg = gatewayStatus?.stageMessage.orEmpty()
+            var lastState = gatewayStatus?.state.orEmpty()
+
+            while (isActive && SystemClock.elapsedRealtime() < deadlineMs) {
                 delay(1200)
                 if (!isActive) return@launch
 
-                val res = api?.fetchGatewaySelfUpdateStatus(refresh = false)
+                val liveApi = ApiClient.defaultInstance
+                val res = liveApi?.fetchGatewaySelfUpdateStatus(refresh = false)
                 if (res != null && res.isSuccess) {
                     val st = res.getOrNull() ?: continue
                     consecutiveErrors = 0
+                    errorStartedAtMs = 0L
                     gatewayStatus = st
+
+                    val curStageMsg = st.stageMessage.orEmpty()
+                    val curState = st.state.orEmpty()
+                    if (st.isInProgress && (curStageMsg != lastStageMsg || curState != lastState)) {
+                        lastStageMsg = curStageMsg
+                        lastState = curState
+                        val extended = minOf(startedAtMs + maxTimeoutMs, SystemClock.elapsedRealtime() + 90_000L)
+                        if (extended > deadlineMs) {
+                            deadlineMs = extended
+                        }
+                    }
 
                     if (st.state == "restarting") {
                         sawRestarting = true
@@ -782,7 +806,7 @@ fun HostUpdatesSubpageContent(
                         } else {
                             st.stageMessage?.takeIf { it.isNotBlank() } ?: "mgy 网关更新完成".loc
                         }
-                        val refreshed = api.fetchGatewaySelfUpdateStatus(refresh = true).getOrNull()
+                        val refreshed = liveApi.fetchGatewaySelfUpdateStatus(refresh = true).getOrNull()
                         if (refreshed != null) {
                             gatewayStatus = refreshed
                             onStatusUpdated?.invoke(desktopStatus, refreshed)
@@ -793,9 +817,14 @@ fun HostUpdatesSubpageContent(
                     }
                 } else {
                     consecutiveErrors++
+                    val nowMs = SystemClock.elapsedRealtime()
+                    if (errorStartedAtMs == 0L) errorStartedAtMs = nowMs
+                    if (consecutiveErrors % 3 == 0 && connectionManager != null && prefs != null) {
+                        runCatching { connectionManager.probeEndpoints(prefs) }
+                    }
                     if (sawRestarting || isApplyingGateway) {
                         isWaitingGatewayReconnect = true
-                        if (consecutiveErrors >= 35) {
+                        if (nowMs - errorStartedAtMs >= reconnectGraceMs && consecutiveErrors >= 15) {
                             isApplyingGateway = false
                             isWaitingGatewayReconnect = false
                             gatewayErrorMsg = "网关重启重连超时，请刷新检查状态".loc
@@ -1474,9 +1503,12 @@ fun WorkspaceSearchTab(
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
     var previewTitle by remember { mutableStateOf<String?>(null) }
+    var previewUri by remember { mutableStateOf<String?>(null) }
     var previewContent by remember { mutableStateOf<String?>(null) }
+    var previewError by remember { mutableStateOf<String?>(null) }
     var previewHighlightLine by remember { mutableStateOf<Int?>(null) }
     var previewLoading by remember { mutableStateOf(false) }
+    var previewShowSource by remember { mutableStateOf(false) }
 
     fun runSearch() {
         val q = query.trim()
@@ -1498,14 +1530,19 @@ fun WorkspaceSearchTab(
     }
 
     fun openPreview(title: String, uri: String, line: Int?) {
+        val isMd = com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(title) ||
+            com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(uri)
         previewTitle = title
+        previewUri = uri
         previewHighlightLine = line
         previewContent = null
+        previewError = null
+        previewShowSource = !isMd || line != null
         previewLoading = true
         scope.launch {
             api?.fetchFileContent(uri, cascadeId)
                 ?.onSuccess { previewContent = it.content }
-                ?.onFailure { previewContent = "读取文件失败: %s".loc(it.message.orEmpty()) }
+                ?.onFailure { previewError = "读取文件失败: %s".loc(it.message.orEmpty()) }
             previewLoading = false
         }
     }
@@ -1671,6 +1708,8 @@ fun WorkspaceSearchTab(
     }
 
     previewTitle?.let { title ->
+        val isMdPreview = com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(title) ||
+            com.antigravity.mobile.data.service.FileIconResolver.isMarkdownDocument(previewUri.orEmpty())
         AlertDialog(
             onDismissRequest = { previewTitle = null },
             containerColor = colors.surface,
@@ -1682,6 +1721,25 @@ fun WorkspaceSearchTab(
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.accentIndigo)
                         Text("正在加载文件...".loc, fontSize = 13.sp)
+                    }
+                } else if (previewError != null) {
+                    Text(
+                        text = previewError.orEmpty(),
+                        fontSize = 13.sp,
+                        color = colors.accentRed
+                    )
+                } else if (isMdPreview && !previewShowSource) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 420.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        MarkdownContentView(
+                            content = previewContent.orEmpty(),
+                            selectable = true,
+                            blockSpacing = 8.dp
+                        )
                     }
                 } else {
                     val lines = (previewContent ?: "").lines()
@@ -1712,6 +1770,18 @@ fun WorkspaceSearchTab(
                         }
                     }
                 }
+            },
+            dismissButton = if (isMdPreview && !previewLoading && previewError == null) {
+                {
+                    TextButton(onClick = { previewShowSource = !previewShowSource }) {
+                        Text(
+                            text = if (previewShowSource) "文档详情".loc else "查看源码".loc,
+                            color = colors.textSecondary
+                        )
+                    }
+                }
+            } else {
+                null
             },
             confirmButton = {
                 TextButton(onClick = { previewTitle = null }) {
@@ -1820,13 +1890,38 @@ fun RemoteSshSection(
     var newUser by remember { mutableStateOf("") }
     var newPort by remember { mutableStateOf("22") }
     var statusNotice by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
 
     fun refreshRemotes() {
         scope.launch {
             isLoading = true
             api?.fetchRemotes()?.onSuccess { resp ->
                 remotes = resp.remotes
-                connectedIds = resp.connected.mapTo(HashSet()) { it.stableId }
+                val ids = HashSet<String>()
+                resp.connected.forEach { c ->
+                    ids.add(c.stableId)
+                    c.remoteId?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    c.effectiveMultiHopRaw?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                    c.name?.takeIf { it.isNotBlank() }?.let { ids.add(it) }
+                }
+                connectedIds = ids
+                when {
+                    !resp.ok && !resp.error.isNullOrBlank() -> {
+                        statusNotice = resp.error
+                        statusIsError = true
+                    }
+                    !resp.connectedError.isNullOrBlank() -> {
+                        statusNotice = resp.connectedError
+                        statusIsError = true
+                    }
+                    statusIsError -> {
+                        statusNotice = null
+                        statusIsError = false
+                    }
+                }
+            }?.onFailure { err ->
+                statusNotice = err.message?.takeIf { it.isNotBlank() }
+                statusIsError = true
             }
             isLoading = false
         }
@@ -1848,6 +1943,7 @@ fun RemoteSshSection(
                     activeJob = updated
                     if (updated.status == "connected") {
                         statusNotice = "已连接远程主机：%s".loc(updated.name ?: updated.remoteId.orEmpty())
+                        statusIsError = false
                         refreshRemotes()
                         onConnected()
                     }
@@ -1882,7 +1978,12 @@ fun RemoteSshSection(
         }
 
         statusNotice?.let {
-            Text(it, fontSize = 12.sp, color = colors.accentGreen, modifier = Modifier.padding(horizontal = 4.dp))
+            Text(
+                it,
+                fontSize = 12.sp,
+                color = if (statusIsError) colors.accentOrange else colors.accentGreen,
+                modifier = Modifier.padding(horizontal = 4.dp)
+            )
         }
 
         if (isLoading && remotes.isEmpty()) {
@@ -1901,7 +2002,10 @@ fun RemoteSshSection(
             )
         } else {
             remotes.forEach { remote ->
-                val isConnected = connectedIds.contains(remote.stableId)
+                val isConnected = connectedIds.contains(remote.stableId) ||
+                    (remote.remoteId?.let { connectedIds.contains(it) } == true) ||
+                    (remote.effectiveMultiHopRaw?.let { connectedIds.contains(it) } == true) ||
+                    (remote.name?.let { connectedIds.contains(it) } == true)
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1915,11 +2019,13 @@ fun RemoteSshSection(
                                     host = hop?.host,
                                     user = hop?.user,
                                     port = hop?.port,
-                                    remoteId = remote.remoteId
+                                    remoteId = remote.remoteId,
+                                    remoteMultiHop = remote.effectiveMultiHopRaw
                                 )?.onSuccess { resp ->
                                     activeJob = resp.job
                                 }?.onFailure { err ->
                                     statusNotice = "连接失败: %s".loc(err.message.orEmpty())
+                                    statusIsError = true
                                 }
                             }
                         }
@@ -2099,7 +2205,13 @@ fun RemoteSshSection(
                         showAddHostDialog = false
                         newName = ""; newHost = ""; newUser = ""; newPort = "22"
                         scope.launch {
-                            api?.saveRemoteHost(n, h, u, p)?.onSuccess { refreshRemotes() }
+                            api?.saveRemoteHost(n, h, u, p)?.onSuccess {
+                                statusIsError = false
+                                refreshRemotes()
+                            }?.onFailure { err ->
+                                statusNotice = err.message?.takeIf { it.isNotBlank() }
+                                statusIsError = true
+                            }
                         }
                     }
                 ) { Text("保存".loc) }

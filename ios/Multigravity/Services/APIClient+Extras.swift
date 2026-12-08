@@ -628,6 +628,27 @@ extension APIClient {
         )
     }
 
+    public func saveOrchestratorExecutorModel(
+        _ orchestratorExecutorModel: String,
+        baseURL: URL
+    ) async throws -> ModelPreferencesResponse {
+        let body = try JSONEncoder().encode(
+            ModelPreferencesUpdateRequest(
+                favoriteModel1: nil,
+                favoriteModel2: nil,
+                orchestratorExecutorModel: orchestratorExecutorModel,
+                ifUnset: nil
+            )
+        )
+        return try await gatewayJSONRequest(
+            method: "PUT",
+            path: "gateway/model-preferences",
+            bodyData: body,
+            baseURL: baseURL,
+            failurePrefix: String(localized: "保存编排执行模型失败")
+        )
+    }
+
     // MARK: - 文件传输限额 (/gateway/file-limits)
 
     public struct FileTransferLimits: Codable, Equatable, Sendable {

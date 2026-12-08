@@ -2307,13 +2307,13 @@ async function loadConversations(quiet = false) {
     if (window.ErrorDiagnostics?.renderErrorStateHtml) {
       listEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
         action: "fetchConversations",
-        retryFn: "loadConversations(false)"
+        onRetry: () => { if (typeof loadConversations === "function") loadConversations(false); }
       });
     } else {
       listEl.innerHTML = `
         <div class="loading-state">
           <p style="color: var(--ios-red);">加载失败: ${escapeHtml(err.message)}</p>
-          <button class="btn-ios-secondary" onclick="loadConversations(false)" style="margin-top:10px;">点击重试</button>
+          <button type="button" class="btn-ios-secondary" data-action="retry-load-conversations" style="margin-top:10px;">点击重试</button>
         </div>
       `;
     }
@@ -2324,6 +2324,12 @@ window.addEventListener("mgy:languagechange", () => {
   renderLinkHealth();
   if (currentTrajectories) {
     renderConversationList(currentTrajectories, { forceReorder: false });
+  }
+  if (typeof activeDraftSession !== "undefined" && activeDraftSession && !activeCascadeId) {
+    const titleEl = document.getElementById("chat-title");
+    if (titleEl && activeDraftSession.isPure) {
+      titleEl.textContent = typeof t === "function" ? t("新对话") : "新对话";
+    }
   }
   if (typeof window.refreshNewChatLaunchpad === "function") {
     window.refreshNewChatLaunchpad();
@@ -2669,7 +2675,7 @@ function renderConversationCardHtml(item, { isAttachedBranchChild = false, isLas
   const primaryBadgeHtml = hasAction
     ? `<span class="badge badge-action">${escapeHtml(actionKindLabel)}</span>`
     : (isRunning
-      ? `<span class="badge badge-running">${escapeHtml(_tr(item.hasRunningTasks ? "运行命令" : "运行中"))}</span>`
+      ? `<span class="badge badge-running">${escapeHtml(_tr(item.hasRunningTasks ? "命令运行中" : "运行中"))}</span>`
       : (hasError
         ? `<span class="badge badge-error">${escapeHtml(_tr("异常"))}</span>`
         : (isCancelled
@@ -6095,8 +6101,8 @@ window.renderNewChatLaunchpad = function (streamEl, draft) {
             <path d="m12 3-1.912 5.813a2 2 0 0 1-1.275 1.275L3 12l5.813 1.912a2 2 0 0 1 1.275 1.275L12 21l1.912-5.813a2 2 0 0 1 1.275-1.275L21 12l-5.813-1.912a2 2 0 0 1-1.275-1.275L12 3Z"></path>
           </svg>
         </div>
-        <div class="chat-empty-title">${isPure ? (typeof t === "function" ? t("新对话") : "新对话") : escapeHtml(draft.name)}</div>
-        <div class="chat-empty-desc">${isPure ? (typeof t === "function" ? t("新对话模式，在下方输入指令开启对话") : "新对话模式，在下方输入指令开启对话") : (typeof t === "function" ? t("已连接工作区，在下方输入指令开启对话") : "已连接工作区，在下方输入指令开启对话")}</div>
+        <div class="chat-empty-title"${isPure ? ' data-i18n="新对话"' : ""}>${isPure ? (typeof t === "function" ? t("新对话") : "新对话") : escapeHtml(draft.name)}</div>
+        <div class="chat-empty-desc" data-i18n="${isPure ? "新对话模式，在下方输入指令开启对话" : "已连接工作区，在下方输入指令开启对话"}">${isPure ? (typeof t === "function" ? t("新对话模式，在下方输入指令开启对话") : "新对话模式，在下方输入指令开启对话") : (typeof t === "function" ? t("已连接工作区，在下方输入指令开启对话") : "已连接工作区，在下方输入指令开启对话")}</div>
       </div>
     `;
     return;

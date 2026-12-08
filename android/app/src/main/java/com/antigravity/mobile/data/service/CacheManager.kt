@@ -6,6 +6,7 @@ import android.util.Log
 import android.util.LruCache
 import com.antigravity.mobile.data.model.CachedChatSession
 import com.antigravity.mobile.data.model.ConversationItem
+import com.antigravity.mobile.data.model.TokenHistoryResponse
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -39,8 +40,18 @@ class CacheManager(context: Context) {
     private var mediaAliasesLoaded = false
     @Volatile
     private var storageNamespace: String = ""
+    @Volatile
+    private var memTokenHistory: TokenHistoryResponse? = null
     private val sessionsDir: File
         get() = sessionsDirFor(storageNamespace)
+
+    private fun namespaceRootDirFor(namespace: String): File {
+        val clean = namespace.trim()
+        return if (clean.isEmpty()) cacheDir else File(File(cacheDir, "profiles"), clean)
+    }
+
+    private fun tokenHistoryFileFor(namespace: String): File =
+        File(namespaceRootDirFor(namespace), "token_history.json")
 
     private fun sessionsDirFor(namespace: String): File {
         val clean = namespace.trim()
@@ -57,6 +68,7 @@ class CacheManager(context: Context) {
         val previousNamespace = storageNamespace
         val snapshot = if (pendingWrites.isNotEmpty()) pendingWrites.entries.map { it.key to it.value } else emptyList()
         storageNamespace = clean
+        memTokenHistory = null
         memSessions.evictAll()
         sessionTitleCache.clear()
         pendingWrites.clear()
@@ -86,6 +98,7 @@ class CacheManager(context: Context) {
     fun clearStorageForNamespace(namespace: String) {
         val clean = namespace.trim()
         if (clean == storageNamespace) {
+            memTokenHistory = null
             memSessions.evictAll()
             sessionTitleCache.clear()
             pendingWrites.clear()
@@ -96,6 +109,7 @@ class CacheManager(context: Context) {
                     val targetDir = if (clean.isEmpty()) File(cacheDir, "sessions") else File(File(cacheDir, "profiles"), clean)
                     if (clean.isEmpty()) {
                         targetDir.listFiles()?.forEach { it.delete() }
+                        tokenHistoryFileFor(clean).delete()
                     } else {
                         targetDir.deleteRecursively()
                     }
@@ -621,10 +635,50 @@ class CacheManager(context: Context) {
         return if (!derived.isNullOrBlank()) item.copy(title = derived) else item
     }
 
+    fun saveTokenHistory(history: TokenHistoryResponse) {
+        val ns = storageNamespace
+        memTokenHistory = history
+        ioScope.launch {
+            fileMutex.withLock {
+                try {
+                    val file = tokenHistoryFileFor(ns)
+                    file.parentFile?.let { if (!it.exists()) it.mkdirs() }
+                    val payload = json.encodeToString(history)
+                    val temp = File(file.parentFile, "${file.name}.tmp")
+                    temp.writeText(payload, Charsets.UTF_8)
+                    if (temp.exists()) {
+                        if (file.exists()) file.delete()
+                        temp.renameTo(file)
+                    }
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to save token history cache: ${e.message}")
+                }
+            }
+        }
+    }
+
+    fun loadTokenHistory(): TokenHistoryResponse? {
+        memTokenHistory?.let { return it }
+        val ns = storageNamespace
+        return try {
+            val file = tokenHistoryFileFor(ns)
+            if (!file.exists() || file.length() == 0L) return null
+            val decoded = json.decodeFromString<TokenHistoryResponse>(file.readText(Charsets.UTF_8))
+            if (ns == storageNamespace) {
+                memTokenHistory = decoded
+            }
+            decoded
+        } catch (e: Exception) {
+            Log.w(TAG, "Failed to load token history cache: ${e.message}")
+            null
+        }
+    }
+
     /**
      * Clear all cached sessions from memory and disk.
      */
     fun clearAllSessions() {
+        memTokenHistory = null
         memSessions.evictAll()
         sessionTitleCache.clear()
         pendingWrites.clear()

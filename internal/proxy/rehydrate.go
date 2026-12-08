@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -10,12 +11,16 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
 	"time"
 	"unicode/utf8"
+
+	"antigravity-mobile/internal/procutil"
 )
 
 const (
@@ -25,11 +30,21 @@ const (
 	rehydrateMaxBytesHardCap    = 47500
 	rehydrateColdStartStepGap   = 16
 	rehydrateSoftDeadline       = 6500 * time.Millisecond
+	rehydrateGitDiffTimeout     = 800 * time.Millisecond
+	rehydrateGitDiffMaxRawBytes = 64 * 1024
 	rehydrateMaxFileBytes       = 2 * 1024 * 1024
 	rehydrateMaxSnippetBytes    = 5500
+	rehydrateModifiedHeadBytes  = 1500
 	rehydrateMaxModifiedFiles   = 3
 	rehydrateMaxReadFiles       = 3
 	rehydrateMaxSpecDocs        = 3
+	rehydrateMaxScopePaths      = 128
+	rehydrateMaxScopePathBytes  = 1024
+	rehydrateMaxPrefsFileBytes  = 512 * 1024
+
+	RehydrateScopeAll     = "all"
+	RehydrateScopeInclude = "include"
+	RehydrateScopeExclude = "exclude"
 )
 
 var (
@@ -80,13 +95,14 @@ func isSymlinkPath(p string) bool {
 // has the mgy-post-compact-rehydrate PreInvocation hook enabled.
 func IsPostCompactRehydrateHookInstalled() bool {
 	p, err := hooksConfigPath()
-	if err != nil || isSymlinkPath(p) {
-		return false
-	}
-	raw, err := os.ReadFile(p)
 	if err != nil {
 		return false
 	}
+	raw, err := readGlobalHooksRawBytes(p)
+	if err != nil {
+		return false
+	}
+	raw = bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF})
 	var root map[string]json.RawMessage
 	if err := json.Unmarshal(raw, &root); err != nil {
 		return false
@@ -115,24 +131,37 @@ func IsPostCompactRehydrateHookInstalled() bool {
 	return false
 }
 
+// hooksJSONMu serializes in-process mutations to hooks.json across managed hooks
+// (e.g. SyncPostCompactRehydrateHook) and POST /gateway/hooks/toggle.
+var hooksJSONMu sync.Mutex
+
 // SyncPostCompactRehydrateHook registers or removes the managed mgy-post-compact-rehydrate
 // PreInvocation entry in ~/.gemini/config/hooks.json while preserving all user-defined hooks.
 func SyncPostCompactRehydrateHook(enabled bool) error {
+	hooksJSONMu.Lock()
+	defer hooksJSONMu.Unlock()
+
 	p, err := hooksConfigPath()
 	if err != nil {
 		return err
 	}
-	if isSymlinkPath(p) {
-		return errors.New("refusing to modify symlinked hooks.json")
+	if err := ensureNoSymlinkInGlobalHooksPath(p); err != nil {
+		return err
 	}
 
 	root := make(map[string]any)
-	raw, readErr := os.ReadFile(p)
-	if readErr == nil && len(bytes.TrimSpace(raw)) > 0 {
-		if err := json.Unmarshal(raw, &root); err != nil {
-			return fmt.Errorf("failed to parse existing hooks.json: %w", err)
+	raw, readErr := readGlobalHooksRawBytes(p)
+	if readErr == nil {
+		trimmed := bytes.TrimSpace(bytes.TrimPrefix(raw, []byte{0xEF, 0xBB, 0xBF}))
+		if len(trimmed) > 0 {
+			if err := json.Unmarshal(trimmed, &root); err != nil {
+				return fmt.Errorf("failed to parse existing hooks.json: %w", err)
+			}
+			if root == nil {
+				return errors.New("hooks.json root must be a JSON object")
+			}
 		}
-	} else if readErr != nil && !os.IsNotExist(readErr) {
+	} else if !errors.Is(readErr, os.ErrNotExist) {
 		return readErr
 	}
 
@@ -152,29 +181,23 @@ func SyncPostCompactRehydrateHook(enabled bool) error {
 			},
 		}
 	} else {
-		if _, exists := root[rehydrateHookKey]; !exists && os.IsNotExist(readErr) {
+		if _, exists := root[rehydrateHookKey]; !exists && errors.Is(readErr, os.ErrNotExist) {
 			return nil
 		}
 		delete(root, rehydrateHookKey)
 	}
 
-	if err := os.MkdirAll(filepath.Dir(p), 0700); err != nil {
+	if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
 		return err
 	}
-	encoded, err := json.MarshalIndent(root, "", "  ")
+	if err := ensureNoSymlinkInGlobalHooksPath(p); err != nil {
+		return err
+	}
+	encoded, err := marshalHooksJSON(root, "  ")
 	if err != nil {
 		return err
 	}
-	encoded = append(encoded, '\n')
-	tmp := p + ".mgy.tmp"
-	if err := os.WriteFile(tmp, encoded, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, p); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomicSync(p, encoded, 0o600)
 }
 
 // --- PreInvocation Hook Runner (executed by `mgy rehydrate-hook`) ---
@@ -428,6 +451,24 @@ func isSensitivePathForRehydrate(absPath string) bool {
 	return false
 }
 
+func isResolvedPathWithinRoots(realCand string, roots []string) bool {
+	for _, root := range roots {
+		root = strings.TrimSpace(root)
+		if root == "" {
+			continue
+		}
+		realRoot, rErr := filepath.EvalSymlinks(root)
+		if rErr != nil {
+			continue
+		}
+		rel, relErr := filepath.Rel(realRoot, realCand)
+		if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+			return true
+		}
+	}
+	return false
+}
+
 func isPathWithinRoots(candidate string, roots []string) (string, bool) {
 	if !isSafeAbsoluteHookPath(candidate) || isSymlinkPath(candidate) {
 		return "", false
@@ -443,47 +484,290 @@ func isPathWithinRoots(candidate string, roots []string) (string, bool) {
 	if isSensitivePathForRehydrate(realCand) {
 		return "", false
 	}
-	for _, root := range roots {
-		root = strings.TrimSpace(root)
-		if root == "" {
-			continue
-		}
-		realRoot, rErr := filepath.EvalSymlinks(root)
-		if rErr != nil {
-			continue
-		}
-		rel, relErr := filepath.Rel(realRoot, realCand)
-		if relErr == nil && rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-			return realCand, true
-		}
+	if isResolvedPathWithinRoots(realCand, roots) {
+		return realCand, true
 	}
 	return "", false
 }
 
+func isSafeRehydrateFinalPath(finalPath string) bool {
+	return isSafeAbsoluteHookPath(finalPath) &&
+		!isSensitivePathForRehydrate(finalPath) &&
+		!isBlockedWindowsSystemPath(finalPath)
+}
+
+func openRehydrateFile(path string, allowedRoots []string) (*os.File, error) {
+	return openRegularNoFollowWithValidator(path, func(finalPath string) bool {
+		if !isSafeRehydrateFinalPath(finalPath) {
+			return false
+		}
+		if len(allowedRoots) > 0 && !isResolvedPathWithinRoots(finalPath, allowedRoots) {
+			return false
+		}
+		return true
+	})
+}
+
+// trimValidUTF8Suffix drops any trailing incomplete UTF-8 byte sequence caused by fixed-byte slicing.
+func trimValidUTF8Suffix(b []byte) []byte {
+	start := len(b)
+	for start > 0 && len(b)-start < utf8.UTFMax && !utf8.RuneStart(b[start-1]) {
+		start--
+	}
+	if start > 0 && !utf8.FullRune(b[start-1:]) {
+		return b[:start-1]
+	}
+	return b
+}
+
+// trimValidUTF8Prefix skips leading UTF-8 continuation bytes after seeking into the middle of a file.
+func trimValidUTF8Prefix(b []byte) []byte {
+	i := 0
+	for i < len(b) && !utf8.RuneStart(b[i]) {
+		i++
+	}
+	return b[i:]
+}
+
+func snapHeadToNewline(b []byte) []byte {
+	if len(b) == 0 {
+		return b
+	}
+	if idx := bytes.LastIndexByte(b, '\n'); idx >= len(b)*3/5 {
+		return bytes.TrimRight(b[:idx], "\r")
+	}
+	return bytes.TrimRight(b, "\r\n")
+}
+
+func snapTailToNewline(b []byte) []byte {
+	if len(b) == 0 {
+		return b
+	}
+	if idx := bytes.IndexByte(b, '\n'); idx >= 0 && idx <= len(b)*2/5 && idx+1 < len(b) {
+		return b[idx+1:]
+	}
+	return bytes.TrimLeft(b, "\r\n")
+}
+
 func readSafeTextSnippet(path string, maxBytes int) string {
-	f, err := os.Open(path)
+	return readSafeTextSnippetInRoots(path, maxBytes, nil)
+}
+
+func readSafeTextSnippetInRoots(path string, maxBytes int, allowedRoots []string) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	f, err := openRehydrateFile(path, allowedRoots)
 	if err != nil {
 		return ""
 	}
 	defer f.Close()
-	buf, err := io.ReadAll(io.LimitReader(f, int64(maxBytes+1)))
-	if err != nil || len(buf) == 0 {
+
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxFileBytes {
 		return ""
 	}
-	// Reject binary files containing NUL bytes.
-	if bytes.IndexByte(buf, 0) >= 0 {
+	fileSize := fi.Size()
+
+	// Small files fit whole inside the snippet budget.
+	if fileSize <= int64(maxBytes) {
+		buf, rErr := io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+		if rErr != nil || len(buf) == 0 || bytes.IndexByte(buf, 0) >= 0 {
+			return ""
+		}
+		return redactRehydrateText(strings.ToValidUTF8(string(buf), "\ufffd"))
+	}
+
+	// Very tight budgets fall back to UTF-8-safe head truncation.
+	const markerReserve = 64
+	if maxBytes < 512 {
+		buf, rErr := io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+		if rErr != nil || len(buf) == 0 || bytes.IndexByte(buf, 0) >= 0 {
+			return ""
+		}
+		head := snapHeadToNewline(trimValidUTF8Suffix(buf))
+		return redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd")) + "\n... [truncated]"
+	}
+
+	// Large files use a 60% head + 40% tail window so tail definitions/edits survive compaction.
+	headBudget := (maxBytes - markerReserve) * 3 / 5
+	tailBudget := maxBytes - markerReserve - headBudget
+
+	headBuf := make([]byte, headBudget)
+	hn, hErr := io.ReadFull(f, headBuf)
+	if hErr != nil && !errors.Is(hErr, io.EOF) && !errors.Is(hErr, io.ErrUnexpectedEOF) {
 		return ""
 	}
-	truncated := len(buf) > maxBytes
-	if truncated {
-		buf = buf[:maxBytes]
+	headBuf = headBuf[:hn]
+	if len(headBuf) == 0 || bytes.IndexByte(headBuf, 0) >= 0 {
+		return ""
 	}
-	s := strings.ToValidUTF8(string(buf), "\ufffd")
-	s = redactRehydrateText(s)
-	if truncated {
-		s += "\n... [truncated]"
+
+	tailOffset := fileSize - int64(tailBudget)
+	if tailOffset <= int64(hn) {
+		rest, rErr := io.ReadAll(io.LimitReader(f, int64(maxBytes-hn)))
+		if rErr != nil || bytes.IndexByte(rest, 0) >= 0 {
+			return ""
+		}
+		full := append(headBuf, rest...)
+		return redactRehydrateText(strings.ToValidUTF8(string(full), "\ufffd"))
 	}
-	return s
+	if _, sErr := f.Seek(tailOffset, io.SeekStart); sErr != nil {
+		head := snapHeadToNewline(trimValidUTF8Suffix(headBuf))
+		return redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd")) + "\n... [truncated]"
+	}
+	tailBuf, tErr := io.ReadAll(io.LimitReader(f, int64(tailBudget)))
+	if tErr != nil || bytes.IndexByte(tailBuf, 0) >= 0 {
+		return ""
+	}
+
+	head := snapHeadToNewline(trimValidUTF8Suffix(headBuf))
+	tail := snapTailToNewline(trimValidUTF8Prefix(tailBuf))
+	omitted := fileSize - int64(len(head)) - int64(len(tail))
+	if omitted <= 0 {
+		combined := append(head, tail...)
+		return redactRehydrateText(strings.ToValidUTF8(string(combined), "\ufffd"))
+	}
+	headText := redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd"))
+	tailText := redactRehydrateText(strings.ToValidUTF8(string(tail), "\ufffd"))
+	return fmt.Sprintf("%s\n... [%d bytes omitted] ...\n%s", headText, omitted, tailText)
+}
+
+func readSafeHeadOnlySnippet(path string, maxBytes int, allowedRoots []string) string {
+	if maxBytes <= 0 {
+		return ""
+	}
+	f, err := openRehydrateFile(path, allowedRoots)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxFileBytes {
+		return ""
+	}
+	buf, err := io.ReadAll(io.LimitReader(f, int64(maxBytes)))
+	if err != nil || len(buf) == 0 || bytes.IndexByte(buf, 0) >= 0 {
+		return ""
+	}
+	head := snapHeadToNewline(trimValidUTF8Suffix(buf))
+	return redactRehydrateText(strings.ToValidUTF8(string(head), "\ufffd"))
+}
+
+// readSafeGitDiffSnippet runs a bounded, non-interactive `git diff HEAD` for a single already-validated
+// workspace file so middle/tail edits in large modified files are preserved after compaction.
+func readSafeGitDiffSnippet(realPath string, maxBytes int, deadline time.Time) string {
+	if maxBytes < 256 {
+		return ""
+	}
+	rem := time.Until(deadline)
+	if rem < 120*time.Millisecond {
+		return ""
+	}
+	timeout := min(rehydrateGitDiffTimeout, rem)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+
+	dir := filepath.Dir(realPath)
+	base := filepath.Base(realPath)
+	cmd := procutil.HideWindow(exec.CommandContext(
+		ctx,
+		"git",
+		"--no-pager",
+		"--literal-pathspecs",
+		"-C", dir,
+		"-c", "core.fsmonitor=false",
+		"-c", "core.quotepath=false",
+		"diff",
+		"--no-ext-diff",
+		"--no-textconv",
+		"--no-renames",
+		"--no-color",
+		"--unified=2",
+		"HEAD",
+		"--",
+		base,
+	))
+	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0")
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		return ""
+	}
+	cmd.Stderr = io.Discard
+	if err := cmd.Start(); err != nil {
+		return ""
+	}
+
+	raw, readErr := io.ReadAll(io.LimitReader(stdout, rehydrateGitDiffMaxRawBytes+1))
+	capped := len(raw) > rehydrateGitDiffMaxRawBytes
+	if capped {
+		raw = trimValidUTF8Suffix(raw[:rehydrateGitDiffMaxRawBytes])
+		_ = stdout.Close()
+		cancel()
+	}
+	waitErr := cmd.Wait()
+	if readErr != nil || (waitErr != nil && !capped) {
+		return ""
+	}
+	raw = bytes.TrimSpace(raw)
+	if len(raw) == 0 || bytes.IndexByte(raw, 0) >= 0 {
+		return ""
+	}
+	hunkIdx := bytes.Index(raw, []byte("\n@@ "))
+	if hunkIdx < 0 {
+		if !bytes.HasPrefix(raw, []byte("@@ ")) {
+			return ""
+		}
+		hunkIdx = 0
+	}
+	// Newly staged files have `--- /dev/null` in the diff header and would merely duplicate
+	// the file header overview while truncating the tail; fall back to the 60/40 head+tail view.
+	header := raw[:hunkIdx]
+	if bytes.Contains(header, []byte("\n--- /dev/null")) || bytes.HasPrefix(header, []byte("--- /dev/null")) {
+		return ""
+	}
+
+	redacted := redactRehydrateText(strings.ToValidUTF8(string(raw), "\ufffd"))
+	const suffix = "\n... [diff truncated]"
+	if len(redacted) > maxBytes || (capped && len(redacted)+len(suffix) > maxBytes) {
+		cut := maxBytes - len(suffix)
+		if cut <= 0 {
+			return ""
+		}
+		trimmed := snapHeadToNewline(trimValidUTF8Suffix([]byte(redacted[:cut])))
+		return string(trimmed) + suffix
+	}
+	if capped {
+		return redacted + suffix
+	}
+	return redacted
+}
+
+func readSafeModifiedFileSnippet(realPath string, maxBytes int, deadline time.Time) string {
+	return readSafeModifiedFileSnippetInRoots(realPath, maxBytes, deadline, nil)
+}
+
+func readSafeModifiedFileSnippetInRoots(realPath string, maxBytes int, deadline time.Time, allowedRoots []string) string {
+	fi, err := os.Lstat(realPath)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxFileBytes {
+		return ""
+	}
+	// Small files need no git subprocess: return verbatim.
+	if fi.Size() <= int64(maxBytes) {
+		return readSafeTextSnippetInRoots(realPath, maxBytes, allowedRoots)
+	}
+	const sep = "\n... [file header; active git diff follows] ...\n"
+	head := readSafeHeadOnlySnippet(realPath, rehydrateModifiedHeadBytes, allowedRoots)
+	if head == "" {
+		return ""
+	}
+	diffBudget := maxBytes - len(head) - len(sep)
+	if diff := readSafeGitDiffSnippet(realPath, diffBudget, deadline); diff != "" {
+		return head + sep + diff
+	}
+	return readSafeTextSnippetInRoots(realPath, maxBytes, allowedRoots)
 }
 
 func closeOpenMarkdownFences(s string) string {
@@ -707,7 +991,7 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 			break
 		}
 		if realPath, ok := isPathWithinRoots(specFiles[i], specRoots); ok {
-			if snippet := readSafeTextSnippet(realPath, rehydrateMaxSnippetBytes); snippet != "" {
+			if snippet := readSafeTextSnippetInRoots(realPath, rehydrateMaxSnippetBytes, specRoots); snippet != "" {
 				if restoredSpecs == 0 {
 					sb.WriteString("## 3. Active Skills & Plan/Spec Docs\n")
 				}
@@ -730,7 +1014,12 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 			if !ok || emittedSet[realPath] {
 				continue
 			}
-			snippet := readSafeTextSnippet(realPath, rehydrateMaxSnippetBytes)
+			var snippet string
+			if label == "modified" {
+				snippet = readSafeModifiedFileSnippetInRoots(realPath, rehydrateMaxSnippetBytes, deadline, wsRoots)
+			} else {
+				snippet = readSafeTextSnippetInRoots(realPath, rehydrateMaxSnippetBytes, wsRoots)
+			}
 			if snippet == "" {
 				continue
 			}
@@ -753,6 +1042,247 @@ func buildRehydrationMessage(sourcePath string, cpStep int, input rehydrateHookI
 	return truncateUTF8Bytes(result, min(rehydrateMaxBytesDefault, rehydrateMaxBytesHardCap))
 }
 
+// normalizeRehydrateScope canonicalizes persisted project-scope modes.
+// Empty and unknown values collapse to "" (interpreted as "all") for backward compatibility.
+func normalizeRehydrateScope(raw string) string {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case RehydrateScopeInclude:
+		return RehydrateScopeInclude
+	case RehydrateScopeExclude:
+		return RehydrateScopeExclude
+	default:
+		return ""
+	}
+}
+
+// sanitizeRehydrateProjectPaths validates, cleans, and deduplicates workspace root paths
+// stored for post-compact rehydration scoping. Relative paths, traversal segments, NUL bytes,
+// UNC paths, and overly long entries are dropped.
+func sanitizeRehydrateProjectPaths(raw []string) []string {
+	if len(raw) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(len(raw), rehydrateMaxScopePaths))
+	seen := make(map[string]struct{}, len(raw))
+	for _, entry := range raw {
+		p := strings.TrimSpace(entry)
+		if len(p) > rehydrateMaxScopePathBytes || !isSafeAbsoluteHookPath(p) {
+			continue
+		}
+		clean := filepath.Clean(p)
+		key := clean
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			key = strings.ToLower(clean)
+		}
+		if _, dup := seen[key]; dup {
+			continue
+		}
+		seen[key] = struct{}{}
+		out = append(out, clean)
+		if len(out) >= rehydrateMaxScopePaths {
+			break
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
+
+func resolvePathForScopeMatch(p string) string {
+	clean := filepath.Clean(strings.TrimSpace(p))
+	if realPath, err := filepath.EvalSymlinks(clean); err == nil && realPath != "" {
+		return filepath.Clean(realPath)
+	}
+	return clean
+}
+
+// extractWorktreeMainRootFromSlash extracts "<main>" from "<main>/.git/worktrees/<name>"
+// without slicing the original string using byte offsets computed on a case-folded copy
+// (which can drift on Unicode characters like Turkish 'İ' whose lowercase UTF-8 length differs).
+func extractWorktreeMainRootFromSlash(slash string) string {
+	const marker = "/.git/worktrees/"
+	if idx := strings.LastIndex(slash, marker); idx > 0 && idx+len(marker) < len(slash) {
+		return slash[:idx]
+	}
+	segs := strings.Split(slash, "/")
+	for i := len(segs) - 3; i >= 1; i-- {
+		if strings.EqualFold(segs[i], ".git") && strings.EqualFold(segs[i+1], "worktrees") && segs[i+2] != "" {
+			return strings.Join(segs[:i], "/")
+		}
+	}
+	return ""
+}
+
+// resolveGitWorktreeMainRoot resolves the main repository root when dir sits inside a linked
+// git worktree (whose `.git` regular file contains `gitdir: <main>/.git/worktrees/<name>`).
+// Uses openRegularNoFollowWithValidator(..., nil) to avoid TOCTOU symlink races and Windows
+// IsSafeReadableFilePath restrictions.
+func resolveGitWorktreeMainRoot(dir string) string {
+	cur := resolvePathForScopeMatch(dir)
+	for depth := 0; depth < 12 && cur != ""; depth++ {
+		dotGit := filepath.Join(cur, ".git")
+		fi, err := os.Lstat(dotGit)
+		if err == nil {
+			if fi.IsDir() {
+				return "" // Already a primary repo root.
+			}
+			if !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > 4096 {
+				return ""
+			}
+			f, openErr := openRegularNoFollowWithValidator(dotGit, nil)
+			if openErr != nil {
+				return ""
+			}
+			fStat, statErr := f.Stat()
+			if statErr != nil || !fStat.Mode().IsRegular() || fStat.Size() <= 0 || fStat.Size() > 4096 {
+				_ = f.Close()
+				return ""
+			}
+			raw, rErr := io.ReadAll(io.LimitReader(f, 4096))
+			_ = f.Close()
+			if rErr != nil {
+				return ""
+			}
+			line := strings.TrimSpace(string(raw))
+			if nl := strings.IndexAny(line, "\r\n"); nl >= 0 {
+				line = strings.TrimSpace(line[:nl])
+			}
+			if !strings.HasPrefix(strings.ToLower(line), "gitdir:") {
+				return ""
+			}
+			gitDir := strings.TrimSpace(line[len("gitdir:"):])
+			if gitDir == "" || strings.ContainsRune(gitDir, 0) {
+				return ""
+			}
+			if !filepath.IsAbs(gitDir) {
+				gitDir = filepath.Join(cur, gitDir)
+			}
+			gitDir = resolvePathForScopeMatch(gitDir)
+			mainSlash := extractWorktreeMainRootFromSlash(filepath.ToSlash(gitDir))
+			if mainSlash == "" {
+				return ""
+			}
+			mainRoot := filepath.FromSlash(mainSlash)
+			if isSafeAbsoluteHookPath(mainRoot) {
+				return resolvePathForScopeMatch(mainRoot)
+			}
+			return ""
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			break
+		}
+		cur = parent
+	}
+	return ""
+}
+
+func pathMatchesScopeRootForOS(goos, candidate, root, sep string) bool {
+	if candidate == "" || root == "" {
+		return false
+	}
+	prefix := root
+	if !strings.HasSuffix(prefix, sep) {
+		prefix += sep
+	}
+	return hasPathPrefixForOS(goos, candidate, prefix, sep)
+}
+
+func pathMatchesScopeRoot(candidate, root string) bool {
+	if candidate == "" || root == "" {
+		return false
+	}
+	c := resolvePathForScopeMatch(candidate)
+	r := resolvePathForScopeMatch(root)
+	return pathMatchesScopeRootForOS(runtime.GOOS, c, r, string(filepath.Separator))
+}
+
+func loadRehydrateScopeConfig() (scope string, paths []string) {
+	prefsPath := aiAssistPrefsFilePath()
+	if prefsPath == "" || isSymlinkPath(prefsPath) || isSymlinkPath(filepath.Dir(prefsPath)) {
+		return RehydrateScopeAll, nil
+	}
+	// Use openRegularNoFollowWithValidator(..., nil) so Windows does not reject
+	// ~/.multigravity/ai_assist_prefs.json via IsSafeReadableFilePath's sensitiveDirSubstrings.
+	f, err := openRegularNoFollowWithValidator(prefsPath, nil)
+	if err != nil {
+		return RehydrateScopeAll, nil
+	}
+	defer f.Close()
+	fi, err := f.Stat()
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() <= 0 || fi.Size() > rehydrateMaxPrefsFileBytes {
+		return RehydrateScopeAll, nil
+	}
+	raw, err := io.ReadAll(io.LimitReader(f, rehydrateMaxPrefsFileBytes))
+	if err != nil {
+		return RehydrateScopeAll, nil
+	}
+	var cfg struct {
+		Scope string   `json:"postCompactRehydrateScope"`
+		Paths []string `json:"postCompactRehydratePaths"`
+	}
+	if json.Unmarshal(raw, &cfg) != nil {
+		return RehydrateScopeAll, nil
+	}
+	norm := normalizeRehydrateScope(cfg.Scope)
+	if norm == "" {
+		return RehydrateScopeAll, nil
+	}
+	return norm, sanitizeRehydrateProjectPaths(cfg.Paths)
+}
+
+func matchesRehydrateProjectScope(scope string, configuredPaths []string, workspacePaths []string, cwd string) bool {
+	norm := normalizeRehydrateScope(scope)
+	if norm == "" {
+		return true
+	}
+	candidates := make([]string, 0, len(workspacePaths)*2+2)
+	addCandidate := func(raw string) {
+		p := strings.TrimSpace(raw)
+		if !isSafeAbsoluteHookPath(p) {
+			return
+		}
+		resolved := resolvePathForScopeMatch(p)
+		candidates = append(candidates, resolved)
+		if mainRoot := resolveGitWorktreeMainRoot(resolved); mainRoot != "" && mainRoot != resolved {
+			candidates = append(candidates, mainRoot)
+		}
+	}
+	for _, ws := range workspacePaths {
+		addCandidate(ws)
+	}
+	// Prefer explicit WorkspacePaths; fall back to Cwd only when WorkspacePaths yields no valid paths
+	// so an inherited unrelated process cwd cannot produce false matches.
+	if len(candidates) == 0 && strings.TrimSpace(cwd) != "" {
+		addCandidate(cwd)
+	}
+
+	resolvedRoots := make([]string, 0, len(configuredPaths))
+	for _, root := range configuredPaths {
+		if r := strings.TrimSpace(root); r != "" {
+			resolvedRoots = append(resolvedRoots, resolvePathForScopeMatch(r))
+		}
+	}
+	sep := string(filepath.Separator)
+	matched := false
+	for _, cand := range candidates {
+		for _, root := range resolvedRoots {
+			if pathMatchesScopeRootForOS(runtime.GOOS, cand, root, sep) {
+				matched = true
+				break
+			}
+		}
+		if matched {
+			break
+		}
+	}
+	if norm == RehydrateScopeInclude {
+		return matched
+	}
+	return !matched
+}
+
 // RunRehydrateHook executes the Antigravity PreInvocation hook protocol on stdin/stdout.
 // Always emits valid JSON to w (`{}` on no-op or safe fallback) so the host invocation is never blocked.
 func RunRehydrateHook(r io.Reader, w io.Writer) error {
@@ -773,6 +1303,9 @@ func RunRehydrateHook(r io.Reader, w io.Writer) error {
 		return writeEmptyHookOutput(w)
 	}
 	if !isSafeAbsoluteHookPath(input.TranscriptPath) {
+		return writeEmptyHookOutput(w)
+	}
+	if scope, scopePaths := loadRehydrateScopeConfig(); !matchesRehydrateProjectScope(scope, scopePaths, input.WorkspacePaths, input.Cwd) {
 		return writeEmptyHookOutput(w)
 	}
 

@@ -364,7 +364,7 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 			}
 		}
 	}
-	for _, key := range []string{"workspaceUri", "workspace", "uri", "repoUri", "path"} {
+	for _, key := range []string{"workspaceUri", "workspacePath", "workspace", "uri", "repoUri", "path"} {
 		if rawVal := strings.TrimSpace(q.Get(key)); rawVal != "" {
 			if strings.HasPrefix(rawVal, "project:") {
 				innerPID := strings.TrimSpace(strings.TrimPrefix(rawVal, "project:"))
@@ -1293,10 +1293,81 @@ func (h *Hub) handleHubAIAssistModels(w http.ResponseWriter, r *http.Request, lo
 	local.ServeHTTP(w, r)
 }
 
+const maxAIAssistPrefsBodyBytes = 64 * 1024
+
+// routeExplicitAIAssistPrefsNode handles ?node= / ?mgy_node= targeting for /gateway/ai-assist/prefs.
+// Returns true if an explicit node query parameter was present (including 503 responses when the
+// requested node is missing, disabled, or local on a headless Hub).
+func (h *Hub) routeExplicitAIAssistPrefsNode(w http.ResponseWriter, r *http.Request, local http.Handler, bodyBytes []byte) bool {
+	explicit := strings.TrimSpace(firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get(nodeURIQueryParam)))
+	if explicit == "" {
+		return false
+	}
+	if strings.EqualFold(explicit, LocalNodeID) {
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable in headless hub mode")
+			return true
+		}
+		if bodyBytes != nil {
+			local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))
+		} else {
+			local.ServeHTTP(w, r)
+		}
+		return true
+	}
+	n, ok := h.store.GetNode(explicit)
+	if !ok || !n.Enabled {
+		writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", explicit))
+		return true
+	}
+	if bodyBytes != nil {
+		h.forwardHTTPToNode(w, cloneLocalRequest(r, bodyBytes), n, "", nil, nil, nil)
+	} else {
+		h.forwardHTTPToNode(w, r, n, "", nil, nil, nil)
+	}
+	return true
+}
+
+func isSingleNodeAIAssistPrefsPatch(rawKeys map[string]json.RawMessage) bool {
+	for k, v := range rawKeys {
+		switch {
+		case strings.EqualFold(k, "postCompactRehydrateScope"),
+			strings.EqualFold(k, "postCompactRehydratePaths"):
+			// Presence alone (including explicit JSON null) pins host-local scope updates to a single node.
+			return true
+		case strings.EqualFold(k, "engineMode"),
+			strings.EqualFold(k, "customBaseUrl"),
+			strings.EqualFold(k, "customModel"),
+			strings.EqualFold(k, "customApiKey"),
+			strings.EqualFold(k, "nextPromptEngineMode"),
+			strings.EqualFold(k, "nextPromptCustomBaseUrl"),
+			strings.EqualFold(k, "nextPromptCustomModel"),
+			strings.EqualFold(k, "nextPromptCustomApiKey"):
+			trimmed := bytes.TrimSpace(v)
+			if len(trimmed) > 0 && !bytes.Equal(trimmed, []byte("null")) {
+				return true
+			}
+		case strings.EqualFold(k, "testConnection"):
+			var tc bool
+			if json.Unmarshal(v, &tc) == nil && tc {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, local http.Handler) {
 	if r.Method == http.MethodGet {
+		if h.routeExplicitAIAssistPrefsNode(w, r, local, nil) {
+			return
+		}
 		if remote, useRemote := h.pickDefaultTarget(); useRemote {
 			h.forwardHTTPToNode(w, r, remote, "", nil, nil, nil)
+			return
+		}
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "no online nodes available for AI Assist preferences")
 			return
 		}
 		local.ServeHTTP(w, r)
@@ -1307,39 +1378,41 @@ func (h *Hub) handleHubAIAssistPrefs(w http.ResponseWriter, r *http.Request, loc
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, 32*1024))
+	bodyBytes, err := io.ReadAll(io.LimitReader(r.Body, maxAIAssistPrefsBodyBytes+1))
 	if err != nil {
 		writeJSONError(w, http.StatusBadRequest, "failed to read ai-assist prefs body")
+		return
+	}
+	if len(bodyBytes) > maxAIAssistPrefsBodyBytes {
+		writeJSONError(w, http.StatusRequestEntityTooLarge, "ai-assist prefs body too large")
 		return
 	}
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	r.ContentLength = int64(len(bodyBytes))
 
-	// Never broadcast custom API keys or live connection tests across LAN nodes (avoids replicating
-	// plaintext secrets to peer disks and hitting the 1.5s listTimeout during upstream LLM pings).
-	var sensitiveCheck struct {
-		EngineMode              *string `json:"engineMode"`
-		CustomBaseURL           *string `json:"customBaseUrl"`
-		CustomModel             *string `json:"customModel"`
-		CustomAPIKey            *string `json:"customApiKey"`
-		NextPromptEngineMode    *string `json:"nextPromptEngineMode"`
-		NextPromptCustomBaseURL *string `json:"nextPromptCustomBaseUrl"`
-		NextPromptCustomModel   *string `json:"nextPromptCustomModel"`
-		NextPromptCustomAPIKey  *string `json:"nextPromptCustomApiKey"`
-		TestConnection          *bool   `json:"testConnection"`
+	// Fail closed on malformed/non-object JSON so truncated or invalid payloads can never
+	// bypass the single-node guard and broadcast secrets or host-local paths to LAN peers.
+	var rawKeys map[string]json.RawMessage
+	if err := json.Unmarshal(bodyBytes, &rawKeys); err != nil || rawKeys == nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid ai-assist prefs JSON body")
+		return
 	}
-	if json.Unmarshal(bodyBytes, &sensitiveCheck) == nil &&
-		(sensitiveCheck.EngineMode != nil ||
-			sensitiveCheck.CustomBaseURL != nil ||
-			sensitiveCheck.CustomModel != nil ||
-			sensitiveCheck.CustomAPIKey != nil ||
-			sensitiveCheck.NextPromptEngineMode != nil ||
-			sensitiveCheck.NextPromptCustomBaseURL != nil ||
-			sensitiveCheck.NextPromptCustomModel != nil ||
-			sensitiveCheck.NextPromptCustomAPIKey != nil ||
-			(sensitiveCheck.TestConnection != nil && *sensitiveCheck.TestConnection)) {
+
+	// Honor explicit ?node= / ?mgy_node= targeting directly (returning 503 if missing/disabled/headless-local).
+	if h.routeExplicitAIAssistPrefsNode(w, r, local, bodyBytes) {
+		return
+	}
+
+	// Never broadcast custom API keys, live connection tests, or host-local rehydration scope paths
+	// across LAN nodes (avoids replicating plaintext secrets, hitting listTimeout on LLM pings, or
+	// pushing OS/host-specific absolute workspace paths to unrelated peer machines).
+	if isSingleNodeAIAssistPrefsPatch(rawKeys) {
 		if remote, useRemote := h.pickDefaultTarget(); useRemote {
 			h.forwardHTTPToNode(w, cloneLocalRequest(r, bodyBytes), remote, "", nil, nil, nil)
+			return
+		}
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "no online nodes available for AI Assist preferences")
 			return
 		}
 		local.ServeHTTP(w, cloneLocalRequest(r, bodyBytes))

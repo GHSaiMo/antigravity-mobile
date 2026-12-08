@@ -959,8 +959,9 @@ class ChatViewModel(
     }
 
     fun openImageViewer(items: List<ImageViewerItem>, initialIndex: Int = 0) {
+        val activeCid = _uiState.value.cascadeId.ifBlank { ApiClient.currentCascadeId.orEmpty() }
         val resolvedItems = items.map { item ->
-            val resolvedUrl = item.url?.let { apiClient.resolveMediaURL(it) } ?: item.url
+            val resolvedUrl = item.url?.let { apiClient.resolveMediaURL(it, cascadeId = activeCid) } ?: item.url
             item.copy(url = resolvedUrl)
         }
         _uiState.value = _uiState.value.copy(
@@ -979,8 +980,10 @@ class ChatViewModel(
         _uiState.value = _uiState.value.copy(imageViewerData = null)
     }
 
-    fun resolveMediaUrl(raw: String): String {
-        return apiClient.resolveMediaURL(raw)
+    fun resolveMediaUrl(raw: String, cascadeIdOverride: String? = null): String {
+        val activeCid = cascadeIdOverride?.trim().takeUnless { it.isNullOrBlank() }
+            ?: _uiState.value.cascadeId.ifBlank { ApiClient.currentCascadeId.orEmpty() }
+        return apiClient.resolveMediaURL(raw, cascadeId = activeCid)
     }
 
     fun closeDocumentPreview() {

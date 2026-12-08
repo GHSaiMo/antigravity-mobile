@@ -38,22 +38,42 @@ extension APIClient {
 
     /// Resolves a raw media/image URI into a loadable HTTP URL for the mobile client.
     /// Authentication is injected via HTTP `Authorization: Bearer` header in `NetworkTransport` (never in query URLs).
-    public func resolveMediaURL(_ raw: String, baseURL: URL) -> String {
+    public func resolveMediaURL(_ raw: String, baseURL: URL, cascadeId: String? = nil) -> String {
         var clean = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         if clean.hasPrefix("MEDIA:") {
             clean = String(clean.dropFirst(6)).trimmingCharacters(in: .whitespaces)
         }
         clean = clean.trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
         if clean.hasPrefix("data:image/") { return clean }
+
+        let cleanCascadeId: String? = {
+            let trimmed = (cascadeId ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty,
+                  !trimmed.hasPrefix("local_draft_"),
+                  !trimmed.hasPrefix("draft_") else {
+                return nil
+            }
+            return trimmed
+        }()
         
         if clean.hasPrefix("http://") || clean.hasPrefix("https://") {
-            if var comps = URLComponents(string: clean), let items = comps.queryItems, !items.isEmpty {
-                let filtered = items.filter { item in
+            if var comps = URLComponents(string: clean) {
+                var items = comps.queryItems ?? []
+                let origCount = items.count
+                items = items.filter { item in
                     let n = item.name.lowercased()
                     return n != "auth_token" && n != "device_token"
                 }
-                if filtered.count != items.count {
-                    comps.queryItems = filtered.isEmpty ? nil : filtered
+                var changed = (items.count != origCount)
+                if let cid = cleanCascadeId,
+                   comps.path.hasSuffix("/api/v1/files/raw"),
+                   comps.host?.lowercased() == baseURL.host?.lowercased(),
+                   !items.contains(where: { $0.name.lowercased() == "cascade_id" && !($0.value ?? "").isEmpty }) {
+                    items.append(URLQueryItem(name: "cascade_id", value: cid))
+                    changed = true
+                }
+                if changed {
+                    comps.queryItems = items.isEmpty ? nil : items
                     return comps.url?.absoluteString ?? clean
                 }
             }
@@ -64,11 +84,29 @@ extension APIClient {
             let base = baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             return "\(base)\(clean)"
         }
+
+        if clean.hasPrefix("/api/v1/files/raw") {
+            let base = baseURL.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+            let combined = "\(base)\(clean)"
+            if let cid = cleanCascadeId, var comps = URLComponents(string: combined) {
+                var items = comps.queryItems ?? []
+                if !items.contains(where: { $0.name.lowercased() == "cascade_id" && !($0.value ?? "").isEmpty }) {
+                    items.append(URLQueryItem(name: "cascade_id", value: cid))
+                    comps.queryItems = items
+                    return comps.url?.absoluteString ?? combined
+                }
+            }
+            return combined
+        }
         
         clean = stripFileSchemeForGateway(clean)
         
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1/files/raw"), resolvingAgainstBaseURL: false)
-        comps?.queryItems = [URLQueryItem(name: "uri", value: clean)]
+        var queryItems = [URLQueryItem(name: "uri", value: clean)]
+        if let cid = cleanCascadeId {
+            queryItems.append(URLQueryItem(name: "cascade_id", value: cid))
+        }
+        comps?.queryItems = queryItems
         return comps?.url?.absoluteString ?? clean
     }
 

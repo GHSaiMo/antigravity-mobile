@@ -516,7 +516,7 @@ extension ChatView {
             uriPathLower.hasSuffix(".html") || uriPathLower.hasSuffix(".htm") ||
             lower.contains(".html?") || lower.contains(".htm?") ||
             lower.contains(".html#") || lower.contains(".htm#")
-        let documentExtensions = [".pptx", ".ppt", ".key", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".numbers", ".pages", ".ipynb", ".html", ".htm", ".txt", ".csv", ".json", ".log", ".r", ".rmd", ".rmarkdown"]
+        let documentExtensions = [".pptx", ".ppt", ".key", ".pdf", ".docx", ".doc", ".xlsx", ".xls", ".numbers", ".pages", ".ipynb", ".html", ".htm", ".txt", ".csv", ".json", ".log", ".r"]
         let imageExtensions = [".png", ".jpg", ".jpeg", ".webp", ".gif", ".heic", ".heif", ".bmp", ".svg", ".ico", ".tiff", ".tif"]
         let videoExtensions = [".mp4", ".mov", ".m4v", ".webm", ".avi", ".mkv", ".3gp", ".ts", ".flv"]
         let audioExtensions = [".m4a", ".mp3", ".wav", ".aac", ".caf", ".flac", ".ogg", ".oga", ".opus", ".amr", ".wma"]
@@ -532,13 +532,12 @@ extension ChatView {
             return .handled
         }
         
-        // 2. Markdown & Plan Artifacts
-        let isMarkdownArtifact = lower.hasSuffix(".md") || lower.hasSuffix(".markdown") ||
-            pathLower.hasSuffix(".md") || pathLower.hasSuffix(".markdown") ||
-            uriPathLower.hasSuffix(".md") || uriPathLower.hasSuffix(".markdown") ||
-            lower.contains(".md#") || lower.contains(".md?") ||
-            lower.contains(".markdown#") || lower.contains(".markdown?") ||
-            lower.contains("implementation_plan") || lower.contains("walkthrough") ||
+        // 2. Markdown, LaTeX & Plan Artifacts
+        let markdownExtensions = [".md", ".markdown", ".rmd", ".rmarkdown", ".tex", ".latex"]
+        let isMarkdownArtifact = markdownExtensions.contains { ext in
+            lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || uriPathLower.hasSuffix(ext) ||
+            lower.contains(ext + "#") || lower.contains(ext + "?")
+        } || lower.contains("implementation_plan") || lower.contains("walkthrough") ||
             lower.contains("/brain/") || lower.contains("/static/artifacts/")
         if isMarkdownArtifact {
             let docTitle: String = {

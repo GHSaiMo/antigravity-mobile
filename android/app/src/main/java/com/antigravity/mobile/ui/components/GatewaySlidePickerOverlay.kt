@@ -437,6 +437,7 @@ fun GatewaySlidePickerOverlay(
         val cardHeightDp = with(density) { rect.height.toDp() }
 
         Box(modifier = Modifier.fillMaxSize()) {
+            com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.2f) {
             // Subtle dim scrim to dismiss on outside tap
             Box(
                 modifier = Modifier
@@ -516,6 +517,7 @@ fun GatewaySlidePickerOverlay(
                         )
                     }
                 }
+            }
             }
         }
     }

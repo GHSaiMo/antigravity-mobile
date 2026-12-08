@@ -131,6 +131,111 @@ class ApiClient(
                 .toString()
         }
 
+        internal fun stripFileSchemeForGateway(raw: String): String {
+            if (!raw.startsWith("file://", ignoreCase = true)) return raw
+            var dropped = raw.substring(7)
+            // Per RFC 8089, strip optional "localhost" authority when followed by a path separator.
+            if (dropped.length > 9 &&
+                dropped.startsWith("localhost", ignoreCase = true) &&
+                (dropped[9] == '/' || dropped[9] == '\\')
+            ) {
+                dropped = dropped.substring(9)
+            }
+            // Preserve Windows drive paths cleanly: "file:///D:/a.png" -> "D:/a.png" (avoid leading "/D:/a.png").
+            if (dropped.length >= 3 &&
+                (dropped[0] == '/' || dropped[0] == '\\') &&
+                ((dropped[1] in 'A'..'Z') || (dropped[1] in 'a'..'z')) &&
+                (dropped[2] == ':' ||
+                    (dropped.length >= 5 && dropped[2] == '%' && dropped[3] == '3' && (dropped[4] == 'A' || dropped[4] == 'a')))
+            ) {
+                return dropped.substring(1)
+            }
+            return dropped
+        }
+
+        internal fun normalizeMediaCascadeId(cascadeId: String?): String? {
+            val trimmed = cascadeId?.trim().orEmpty()
+            if (trimmed.isEmpty() ||
+                trimmed.startsWith("local_draft_") ||
+                trimmed.startsWith("draft_")
+            ) {
+                return null
+            }
+            return trimmed
+        }
+
+        internal fun buildMediaRawUrl(baseUrl: String, raw: String, cascadeId: String? = null): String {
+            var clean = raw.trim()
+            if (clean.startsWith("MEDIA:", ignoreCase = true)) {
+                clean = clean.substring(6).trim()
+            }
+            clean = clean.trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
+
+            val normalizedBase = baseUrl.trimEnd('/')
+            val cleanCascadeId = normalizeMediaCascadeId(cascadeId)
+
+            if (clean.startsWith("http://") || clean.startsWith("https://")) {
+                if (cleanCascadeId != null &&
+                    normalizedBase.isNotEmpty() &&
+                    clean.startsWith("$normalizedBase/api/v1/files/raw")
+                ) {
+                    val parsed = clean.toHttpUrlOrNull()
+                    if (parsed != null && parsed.queryParameter("cascade_id").isNullOrBlank()) {
+                        return parsed.newBuilder()
+                            .addQueryParameter("cascade_id", cleanCascadeId)
+                            .build()
+                            .toString()
+                    }
+                }
+                return clean
+            }
+
+            if (clean.startsWith("/static/")) {
+                return "$normalizedBase$clean"
+            }
+
+            if (clean.startsWith("/api/v1/files/raw")) {
+                val combined = if (normalizedBase.isNotEmpty()) "$normalizedBase$clean" else clean
+                if (cleanCascadeId != null && normalizedBase.isNotEmpty()) {
+                    val parsed = combined.toHttpUrlOrNull()
+                    if (parsed != null && parsed.queryParameter("cascade_id").isNullOrBlank()) {
+                        return parsed.newBuilder()
+                            .addQueryParameter("cascade_id", cleanCascadeId)
+                            .build()
+                            .toString()
+                    }
+                }
+                return combined
+            }
+
+            clean = stripFileSchemeForGateway(clean)
+
+            if (normalizedBase.isBlank()) return clean
+
+            val unescaped = try {
+                URLDecoder.decode(clean, "UTF-8")
+            } catch (_: Exception) {
+                clean
+            }
+
+            val encodedUri = try {
+                URLEncoder.encode(unescaped, "UTF-8")
+            } catch (_: Exception) {
+                unescaped
+            }
+            val cascadeQuery = if (cleanCascadeId != null) {
+                val encodedCid = try {
+                    URLEncoder.encode(cleanCascadeId, "UTF-8")
+                } catch (_: Exception) {
+                    cleanCascadeId
+                }
+                "&cascade_id=$encodedCid"
+            } else {
+                ""
+            }
+            return "$normalizedBase/api/v1/files/raw?uri=$encodedUri$cascadeQuery"
+        }
+
         /**
          * Stable Coil cache key for gateway media URLs (includes query params like `uri` and `preview`
          * so bubble thumbnails and fullscreen previews never collide in cache).
@@ -2170,7 +2275,8 @@ class ApiClient(
         writeInResponse: String = "",
         skipped: Boolean = false,
         target: String? = null,
-        questionResponses: List<QuestionResponse>? = null
+        questionResponses: List<QuestionResponse>? = null,
+        expectedStepIndex: Int? = null
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/cascade/interaction"
@@ -2179,6 +2285,7 @@ class ApiClient(
             cascadeId = cascadeId,
             trajectoryId = trajectoryId,
             stepIndex = stepIndex,
+            expectedStepIndex = expectedStepIndex,
             type = type,
             optionId = optionId,
             scope = scope,
@@ -2188,7 +2295,7 @@ class ApiClient(
             target = target,
             questionResponses = questionResponses
         )
-        val bodyStr = json.encodeToString(reqObj)
+        val bodyStr = reqObj.toWireJson(json)
 
         try {
             val req = buildAuthorizedRequest(url)
@@ -2333,28 +2440,6 @@ class ApiClient(
         return "$baseUrl/api/v1/files/zip-entry?uri=$encodedUri&entry=$encodedEntry$cidParam$thumbParam"
     }
 
-    private fun stripFileSchemeForGateway(raw: String): String {
-        if (!raw.startsWith("file://", ignoreCase = true)) return raw
-        var dropped = raw.substring(7)
-        // Per RFC 8089, strip optional "localhost" authority when followed by a path separator.
-        if (dropped.length > 9 &&
-            dropped.startsWith("localhost", ignoreCase = true) &&
-            (dropped[9] == '/' || dropped[9] == '\\')
-        ) {
-            dropped = dropped.substring(9)
-        }
-        // Preserve Windows drive paths cleanly: "file:///D:/a.png" -> "D:/a.png" (avoid leading "/D:/a.png").
-        if (dropped.length >= 3 &&
-            (dropped[0] == '/' || dropped[0] == '\\') &&
-            ((dropped[1] in 'A'..'Z') || (dropped[1] in 'a'..'z')) &&
-            (dropped[2] == ':' ||
-                (dropped.length >= 5 && dropped[2] == '%' && dropped[3] == '3' && (dropped[4] == 'A' || dropped[4] == 'a')))
-        ) {
-            return dropped.substring(1)
-        }
-        return dropped
-    }
-
     private fun normalizeUriForGateway(raw: String): String {
         var clean = raw.trim()
         if (clean.startsWith("MEDIA:", ignoreCase = true)) {
@@ -2427,39 +2512,9 @@ class ApiClient(
      * Note: Image authentication is handled via Authorization Header (configured in Coil ImageLoader)
      * avoiding deprecated query tokens.
      */
-    fun resolveMediaURL(raw: String): String {
-        var clean = raw.trim()
-        if (clean.startsWith("MEDIA:", ignoreCase = true)) {
-            clean = clean.substring(6).trim()
-        }
-        clean = clean.trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
-
+    fun resolveMediaURL(raw: String, cascadeId: String? = null): String {
         val baseUrl = currentBaseUrl?.trimEnd('/') ?: ""
-
-        if (clean.startsWith("http://") || clean.startsWith("https://")) {
-            return clean
-        }
-
-        if (clean.startsWith("/static/")) {
-            return "$baseUrl$clean"
-        }
-
-        clean = stripFileSchemeForGateway(clean)
-
-        if (baseUrl.isBlank()) return clean
-
-        val unescaped = try {
-            URLDecoder.decode(clean, "UTF-8")
-        } catch (_: Exception) {
-            clean
-        }
-
-        val encodedUri = try {
-            URLEncoder.encode(unescaped, "UTF-8")
-        } catch (_: Exception) {
-            unescaped
-        }
-        return "$baseUrl/api/v1/files/raw?uri=$encodedUri"
+        return buildMediaRawUrl(baseUrl = baseUrl, raw = raw, cascadeId = cascadeId)
     }
 
     data class DownloadedFileResult(
@@ -2933,10 +2988,39 @@ class ApiClient(
         @kotlinx.serialization.SerialName("quota_low") val quotaLow: Boolean = true,
         @kotlinx.serialization.SerialName("quota_bonus_reset") val quotaBonusReset: Boolean = true,
         @kotlinx.serialization.SerialName("quota_anomaly") val quotaAnomaly: Boolean = true,
-        @kotlinx.serialization.SerialName("stall_minutes") val stallMinutes: Int = 8
+        @kotlinx.serialization.SerialName("stall_minutes") val stallMinutes: Int = 8,
+        @kotlinx.serialization.SerialName("desktop_active_mute") val desktopActiveMute: Boolean = false,
+        @kotlinx.serialization.SerialName("desktop_idle_seconds") val desktopIdleSeconds: Int = 60,
+        @kotlinx.serialization.SerialName("desktop_active_mute_approvals") val desktopActiveMuteApprovals: Boolean = false,
+        @kotlinx.serialization.SerialName("desktop_approval_delay_seconds") val desktopApprovalDelaySeconds: Int = 30,
+        @kotlinx.serialization.SerialName("desktop_presence_supported") val desktopPresenceSupported: Boolean? = null,
+        @kotlinx.serialization.SerialName("desktop_foreground_supported") val desktopForegroundSupported: Boolean? = null,
+        @kotlinx.serialization.Transient val supportsDesktopActiveMute: Boolean = false,
+        @kotlinx.serialization.Transient val supportsDesktopApprovalDelay: Boolean = false
     ) {
+        companion object {
+            internal fun decodeFromJson(bodyStr: String, json: Json = JsonConfig.instance): AlertPreferencesPayload {
+                val obj = json.parseToJsonElement(bodyStr).jsonObject
+                val base = json.decodeFromJsonElement<AlertPreferencesPayload>(obj)
+                val hasMute = "desktop_active_mute" in obj
+                val hasDelay = "desktop_approval_delay_seconds" in obj
+                return base.copy(
+                    supportsDesktopActiveMute = hasMute,
+                    supportsDesktopApprovalDelay = hasDelay,
+                    desktopPresenceSupported = base.desktopPresenceSupported ?: hasMute,
+                    desktopForegroundSupported = base.desktopForegroundSupported ?: hasDelay
+                )
+            }
+        }
+
         val isCacheMissLive: Boolean
             get() = cacheMissMode.equals("live", ignoreCase = true)
+
+        val isDesktopPresenceSupported: Boolean
+            get() = desktopPresenceSupported ?: supportsDesktopActiveMute
+
+        val isDesktopForegroundSupported: Boolean
+            get() = desktopForegroundSupported ?: supportsDesktopApprovalDelay
 
         val visibleTotalCount: Int
             get() = if (isCacheMissLive) 6 else 5
@@ -2958,8 +3042,22 @@ class ApiClient(
             "quota_low" -> copy(quotaLow = value)
             "quota_bonus_reset" -> copy(quotaBonusReset = value)
             "quota_anomaly" -> copy(quotaAnomaly = value)
+            "desktop_active_mute" -> copy(desktopActiveMute = value)
+            "desktop_active_mute_approvals" -> copy(desktopActiveMuteApprovals = value)
             else -> this
         }
+
+        fun withUpdatedInt(key: String, value: Int): AlertPreferencesPayload = when (key) {
+            "desktop_idle_seconds" -> copy(desktopIdleSeconds = value)
+            "desktop_approval_delay_seconds" -> copy(desktopApprovalDelaySeconds = value)
+            else -> this
+        }
+
+        fun withUpdatedDesktopApprovalStrategy(muteApprovals: Boolean, delaySeconds: Int?): AlertPreferencesPayload =
+            copy(
+                desktopActiveMuteApprovals = muteApprovals,
+                desktopApprovalDelaySeconds = delaySeconds ?: desktopApprovalDelaySeconds
+            )
     }
 
     suspend fun fetchAlertPreferences(): Result<AlertPreferencesPayload> = withContext(Dispatchers.IO) {
@@ -2972,7 +3070,7 @@ class ApiClient(
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("获取提醒设置失败 (%d)".loc(response.code)))
                 }
-                Result.success(json.decodeFromString<AlertPreferencesPayload>(bodyStr))
+                Result.success(AlertPreferencesPayload.decodeFromJson(bodyStr, json))
             }
         } catch (e: Exception) {
             Log.w("ApiClient", "fetchAlertPreferences error: ${e.message}")
@@ -2980,10 +3078,18 @@ class ApiClient(
         }
     }
 
-    suspend fun updateAlertPreference(key: String, value: Boolean): Result<AlertPreferencesPayload> = withContext(Dispatchers.IO) {
+    suspend fun updateAlertPreference(key: String, value: Boolean): Result<AlertPreferencesPayload> =
+        updateAlertPreferences(mapOf(key to JsonPrimitive(value)))
+
+    suspend fun updateAlertPreference(key: String, value: Int): Result<AlertPreferencesPayload> =
+        updateAlertPreferences(mapOf(key to JsonPrimitive(value)))
+
+    suspend fun updateAlertPreferences(fields: Map<String, JsonPrimitive>): Result<AlertPreferencesPayload> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/v1/push/preferences"
-        val payload = buildJsonObject { put(key, value) }
+        val payload = buildJsonObject {
+            fields.forEach { (k, v) -> put(k, v) }
+        }
         try {
             val req = buildAuthorizedRequest(url)
                 .post(payload.toString().toRequestBody(jsonMediaType))
@@ -2993,10 +3099,10 @@ class ApiClient(
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("保存提醒设置失败 (%d)".loc(response.code)))
                 }
-                Result.success(json.decodeFromString<AlertPreferencesPayload>(bodyStr))
+                Result.success(AlertPreferencesPayload.decodeFromJson(bodyStr, json))
             }
         } catch (e: Exception) {
-            Log.w("ApiClient", "updateAlertPreference error: ${e.message}")
+            Log.w("ApiClient", "updateAlertPreferences error: ${e.message}")
             Result.failure(e)
         }
     }
@@ -3512,25 +3618,25 @@ class ApiClient(
         skipped: Boolean = false,
         target: String? = null,
         questionResponses: List<QuestionResponse>? = null,
+        expectedStepIndex: Int? = null,
         context: GatewayRequestContext
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val candidates = candidateUrlsFor(context)
         if (candidates.isEmpty()) return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
-        val bodyStr = json.encodeToString(
-            InteractionSubmitRequest(
-                cascadeId = cascadeId,
-                trajectoryId = trajectoryId,
-                stepIndex = stepIndex,
-                type = type,
-                optionId = optionId,
-                scope = scope,
-                allow = allow,
-                writeInResponse = writeInResponse,
-                skipped = skipped,
-                target = target,
-                questionResponses = questionResponses
-            )
-        )
+        val bodyStr = InteractionSubmitRequest(
+            cascadeId = cascadeId,
+            trajectoryId = trajectoryId,
+            stepIndex = stepIndex,
+            expectedStepIndex = expectedStepIndex,
+            type = type,
+            optionId = optionId,
+            scope = scope,
+            allow = allow,
+            writeInResponse = writeInResponse,
+            skipped = skipped,
+            target = target,
+            questionResponses = questionResponses
+        ).toWireJson(json)
         var lastErr: Exception? = null
         for (base in candidates) {
             try {
@@ -4468,6 +4574,31 @@ class ApiClient(
                     favoriteModel1 = favoriteModel1,
                     favoriteModel2 = favoriteModel2,
                     ifUnset = ifUnset
+                )
+            )
+            val request = buildAuthorizedRequest("$baseUrl/gateway/model-preferences")
+                .put(payload.toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(request).await().use { response ->
+                val body = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}: $body"))
+                }
+                Result.success(json.decodeFromString<ModelPreferencesResponse>(body))
+            }
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun saveOrchestratorExecutorModel(
+        orchestratorExecutorModel: String
+    ): Result<ModelPreferencesResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(RuntimeException("未配置网关地址".loc))
+        try {
+            val payload = json.encodeToString(
+                com.antigravity.mobile.data.model.OrchestratorExecutorUpdateRequest(
+                    orchestratorExecutorModel = orchestratorExecutorModel
                 )
             )
             val request = buildAuthorizedRequest("$baseUrl/gateway/model-preferences")

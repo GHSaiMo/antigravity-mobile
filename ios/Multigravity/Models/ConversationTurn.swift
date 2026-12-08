@@ -863,9 +863,6 @@ public enum MessageTimestampFormatter {
 
         let hm = hmFormatter.string(from: date)
         if cal.isDateInToday(date) {
-            if isCrossDay {
-                return "\(String(localized: "今天")) \(hm)"
-            }
             return hm
         }
         if cal.isDateInYesterday(date) {

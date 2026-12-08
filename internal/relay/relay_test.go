@@ -1662,8 +1662,18 @@ func TestRelayServer_SelfHostedOfflineIsolationAndStrictAutoHealValidator(t *tes
 	if !strings.Contains(byoBody, "r-825a5a50.example.org") {
 		t.Fatalf("self-hosted BYO-Relay offline page missing current host")
 	}
+	byoCSP := byoRR.Header().Get("Content-Security-Policy")
+	if !strings.Contains(byoCSP, "script-src 'nonce-") || strings.Contains(byoCSP, "script-src 'unsafe-inline'") || !strings.Contains(byoCSP, "connect-src 'none'") {
+		t.Fatalf("self-hosted BYO-Relay offline page missing strict nonce CSP: %q", byoCSP)
+	}
+	if byoRR.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("self-hosted BYO-Relay offline page missing X-Frame-Options: DENY")
+	}
+	if !strings.Contains(byoBody, `<script nonce="`) {
+		t.Fatalf("self-hosted BYO-Relay offline page script tag missing nonce attribute")
+	}
 
-	// 3. Official managed relay offline HTML includes strict validateNextRelayURL check.
+	// 3. Official managed relay offline HTML includes strict validateNextRelayURL check and nonce CSP.
 	offReq := httptest.NewRequest(http.MethodGet, "https://r-825a5a50.tw2.multigravity.app/", nil)
 	offReq.Host = "r-825a5a50.tw2.multigravity.app"
 	offReq.Header.Set("Accept", "text/html")
@@ -1675,6 +1685,16 @@ func TestRelayServer_SelfHostedOfflineIsolationAndStrictAutoHealValidator(t *tes
 	offBody := offRR.Body.String()
 	if !strings.Contains(offBody, "validateNextRelayURL") || !strings.Contains(offBody, `u.protocol !== "https:"`) {
 		t.Fatalf("official offline auto-heal HTML missing strict validateNextRelayURL check")
+	}
+	offCSP := offRR.Header().Get("Content-Security-Policy")
+	if !strings.Contains(offCSP, "script-src 'nonce-") || strings.Contains(offCSP, "script-src 'unsafe-inline'") || !strings.Contains(offCSP, "frame-ancestors 'none'") {
+		t.Fatalf("official offline auto-heal HTML missing strict nonce CSP: %q", offCSP)
+	}
+	if offRR.Header().Get("X-Frame-Options") != "DENY" {
+		t.Fatalf("official offline auto-heal HTML missing X-Frame-Options: DENY")
+	}
+	if !strings.Contains(offBody, `<script nonce="`) {
+		t.Fatalf("official offline auto-heal HTML script tag missing nonce attribute")
 	}
 }
 
@@ -1836,5 +1856,49 @@ func TestRelayServer_DefaultStreamCapAndTieredReadTimeout(t *testing.T) {
 	largeReq.ContentLength = 32 << 20
 	if got := nonWSReadTimeoutForRequest(largeReq); got != nonWSProxyLargeUploadReadTimeout {
 		t.Fatalf("large upload timeout = %v, want %v", got, nonWSProxyLargeUploadReadTimeout)
+	}
+}
+
+func TestRelayOfflineHTML_14LangParity(t *testing.T) {
+	// 1. Official auto-heal offline HTML includes zh-mo, in- -> id, and all 14 locales
+	rrOfficial := httptest.NewRecorder()
+	writeOfflineAutoHealHTML(rrOfficial, "a1b2c3d4", "r-a1b2c3d4.tw2.multigravity.app")
+	officialHTML := rrOfficial.Body.String()
+	for _, want := range []string{
+		`nav.startsWith("zh-mo")`,
+		`nav === "in" || nav.startsWith("in-")`,
+		"Recherche d'un nœud Relay actif",
+		"Mencari node Relay aktif",
+		"กำลังค้นหาโหนด Relay ที่ออนไลน์",
+	} {
+		if !strings.Contains(officialHTML, want) {
+			t.Errorf("writeOfflineAutoHealHTML missing %q", want)
+		}
+	}
+
+	// 2. Self-hosted BYO-Relay offline HTML includes all 14 locales + zh-mo + in- -> id
+	rrSelf := httptest.NewRecorder()
+	writeSelfHostedOfflineHTML(rrSelf, "r-a1b2c3d4.relay.example.com")
+	selfHTML := rrSelf.Body.String()
+	for _, want := range []string{
+		`nav.startsWith("zh-mo")`,
+		`nav === "in" || nav.startsWith("in-")`,
+		"网关暂未在线",
+		"閘道暫未上線",
+		"ゲートウェイがオフラインです",
+		"Gateway Çevrimdışı",
+		"Gateway ngoại tuyến",
+		"게이트웨이 오프라인",
+		"auto-hospedado",
+		"Шлюз не в сети",
+		"Gateway sin conexión",
+		"selbst gehostete Gateway",
+		"passerelle auto-hébergée",
+		"Gateway self-hosted ini sedang offline",
+		"ไม่พบ Gateway ที่ออนไลน์บน Relay ที่โฮสต์เองนี้",
+	} {
+		if !strings.Contains(selfHTML, want) {
+			t.Errorf("writeSelfHostedOfflineHTML missing %q", want)
+		}
 	}
 }

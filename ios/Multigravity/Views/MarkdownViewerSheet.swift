@@ -25,6 +25,7 @@ public struct MarkdownViewerSheet: View {
     @State private var translatedMarkdown: String? = nil
     @State private var isTranslatingMarkdown: Bool = false
     @State private var showOriginalMarkdown: Bool = false
+    @State private var showRawLatexSource: Bool = false
     
     public init(
         data: MarkdownFileViewerData,
@@ -46,13 +47,25 @@ public struct MarkdownViewerSheet: View {
         selectedSnapshot?.content ?? data.content
     }
 
+    private var isLatexDocument: Bool {
+        LaTeXDocumentConverter.isLatexDocumentPath(data.title)
+            || LaTeXDocumentConverter.isLatexDocumentPath(data.uri)
+    }
+
     private var hasMarkdownTranslation: Bool {
-        guard AIAssistManager.shared.isAnyContentTranslateActive else { return false }
+        guard !isLatexDocument, AIAssistManager.shared.isAnyContentTranslateActive else { return false }
         return translatedMarkdown != nil
             || AIAssistManager.shared.cachedMarkdownProseTranslation(activeRawMarkdown) != nil
     }
 
     private var displayedMarkdown: String {
+        if isLatexDocument {
+            if showRawLatexSource {
+                let fence = LaTeXDocumentConverter.safeBacktickFence(for: activeRawMarkdown)
+                return "\(fence)tex-raw\n\(activeRawMarkdown)\n\(fence)"
+            }
+            return LaTeXDocumentConverter.toMarkdown(activeRawMarkdown)
+        }
         guard !showOriginalMarkdown, AIAssistManager.shared.isAnyContentTranslateActive else {
             return activeRawMarkdown
         }
@@ -72,7 +85,13 @@ public struct MarkdownViewerSheet: View {
         guard !data.content.isEmpty else { return nil }
         let baseName = data.title.isEmpty ? "document" : data.title
         let safeName = baseName.replacingOccurrences(of: "/", with: "_")
-        let fileName = safeName.hasSuffix(".md") ? safeName : "\(safeName).md"
+        let lowerExt = (safeName as NSString).pathExtension.lowercased()
+        let fileName: String = {
+            if lowerExt == "md" || lowerExt == "markdown" || lowerExt == "tex" || lowerExt == "latex" {
+                return safeName
+            }
+            return isLatexDocument ? "\(safeName).tex" : "\(safeName).md"
+        }()
         let uriKey = data.uri.isEmpty ? data.id : data.uri
         let digest = SHA256.hash(data: Data(uriKey.utf8))
         let hashPrefix = digest.compactMap { String(format: "%02x", $0) }.prefix(8).joined()
@@ -154,6 +173,8 @@ public struct MarkdownViewerSheet: View {
                                 MarkdownContentView(content: displayedMarkdown, onImageTap: { url in
                                     previewImage = IdentifiableImage(url: url)
                                 })
+                                .environment(\.currentCascadeId, cascadeId)
+                                .environment(\.markdownAllowLazyBlockStack, true)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                             }
                         }
@@ -228,6 +249,21 @@ public struct MarkdownViewerSheet: View {
                     .accessibilityLabel("存储到“文件”")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    if isLatexDocument && !data.isLoading && !activeRawMarkdown.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showRawLatexSource.toggle()
+                        } label: {
+                            HStack(spacing: 4) {
+                                Image(systemName: showRawLatexSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                                    .font(.system(size: 12.5, weight: .semibold))
+                                Text(showRawLatexSource ? String(localized: "预览") : String(localized: "源码"))
+                                    .font(.system(size: 12.5, weight: .semibold))
+                            }
+                            .foregroundColor(showRawLatexSource ? .indigo : .primary)
+                        }
+                        .accessibilityLabel(showRawLatexSource ? String(localized: "预览") : String(localized: "源码"))
+                    }
                     if isTranslatingMarkdown && !hasMarkdownTranslation {
                         ProgressView()
                             .controlSize(.small)
@@ -263,6 +299,10 @@ public struct MarkdownViewerSheet: View {
             .task(id: "\(data.uri)|\(selectedSnapshot?.index ?? -1)|\(activeRawMarkdown.count)|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
                 let raw = activeRawMarkdown
                 showOriginalMarkdown = false
+                if isLatexDocument {
+                    translatedMarkdown = nil
+                    return
+                }
                 translatedMarkdown = AIAssistManager.shared.cachedMarkdownProseTranslation(raw)
                 guard !data.isLoading,
                       AIAssistManager.shared.isAnyContentTranslateActive,
@@ -374,7 +414,7 @@ public struct MarkdownViewerSheet: View {
                 lower.hasSuffix(ext) || pathLower.hasSuffix(ext) || (uriParam?.lowercased().hasSuffix(ext) ?? false)
             }
             if isImage {
-                let resolved = APIClient.shared.resolveMediaURL(clean, baseURL: AppSettings.shared.serverURL ?? URL(string: "http://127.0.0.1:58900")!)
+                let resolved = APIClient.shared.resolveMediaURL(clean, baseURL: AppSettings.shared.serverURL ?? URL(string: "http://127.0.0.1:58900")!, cascadeId: cascadeId)
                 if let imgURL = URL(string: resolved) {
                     previewImage = IdentifiableImage(url: imgURL)
                     return .handled

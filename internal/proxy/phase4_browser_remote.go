@@ -1,15 +1,24 @@
 package proxy
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
+	"net/url"
+	"os"
+	"path/filepath"
+	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -664,30 +673,603 @@ func (p *Proxy) cleanupStaleRemoteJobsLocked() {
 	}
 }
 
-// buildRemoteMultiHopFromReq normalizes either raw remoteMultiHop or a simple {host, user, port} descriptor.
-func buildRemoteMultiHopFromReq(rawMultiHop interface{}, name, host, user string, port int) interface{} {
-	if rawMultiHop != nil {
-		return rawMultiHop
+// hashRemoteMultiHop mirrors Antigravity 2.38+ remoting.HashRemoteMultiHop:
+// first 10 chars of Base64 RawURL-encoded SHA-256 of the multi-hop string.
+func hashRemoteMultiHop(multiHop string) string {
+	sum := sha256.Sum256([]byte(multiHop))
+	return base64.RawURLEncoding.EncodeToString(sum[:])[:10]
+}
+
+type localSSHConfigHost struct {
+	Alias    string
+	HostName string
+	User     string
+	Port     int
+}
+
+func discoverLocalSSHConfigHosts() []localSSHConfigHost {
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return nil
+	}
+	sshDir := filepath.Join(home, ".ssh")
+	rootConfig := filepath.Join(sshDir, "config")
+	visited := make(map[string]bool)
+	byAlias := make(map[string]*localSSHConfigHost)
+	var order []string
+	parseSSHConfigFile(rootConfig, sshDir, 0, visited, byAlias, &order)
+	out := make([]localSSHConfigHost, 0, len(order))
+	for _, alias := range order {
+		if h := byAlias[alias]; h != nil {
+			out = append(out, *h)
+		}
+	}
+	return out
+}
+
+func parseSSHConfigFile(path, sshDir string, depth int, visited map[string]bool, byAlias map[string]*localSSHConfigHost, order *[]string) {
+	if depth > 3 || len(*order) >= 100 {
+		return
+	}
+	cleanPath := filepath.Clean(path)
+	if abs, err := filepath.Abs(cleanPath); err == nil {
+		cleanPath = abs
+	}
+	if visited[cleanPath] {
+		return
+	}
+	visited[cleanPath] = true
+
+	f, err := os.Open(cleanPath)
+	if err != nil {
+		return
+	}
+	defer f.Close()
+
+	var active []*localSSHConfigHost
+	scanner := bufio.NewScanner(io.LimitReader(f, 256*1024))
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		key, val := splitSSHConfigKeyValue(line)
+		if key == "" || val == "" {
+			continue
+		}
+		switch strings.ToLower(key) {
+		case "include":
+			for _, pat := range splitSSHConfigTokens(val) {
+				if pat == "" {
+					continue
+				}
+				if strings.HasPrefix(pat, "~/") {
+					if home, herr := os.UserHomeDir(); herr == nil && home != "" {
+						pat = filepath.Join(home, pat[2:])
+					}
+				} else if !filepath.IsAbs(pat) {
+					pat = filepath.Join(sshDir, pat)
+				}
+				matches, gerr := filepath.Glob(pat)
+				if gerr != nil || len(matches) == 0 {
+					continue
+				}
+				sort.Strings(matches)
+				for _, m := range matches {
+					parseSSHConfigFile(m, sshDir, depth+1, visited, byAlias, order)
+				}
+			}
+		case "match":
+			active = nil
+		case "host":
+			active = nil
+			for _, tok := range splitSSHConfigTokens(val) {
+				if tok == "" || strings.ContainsAny(tok, "*?!") || strings.HasPrefix(tok, "-") {
+					continue
+				}
+				entry, exists := byAlias[tok]
+				if !exists {
+					if len(*order) >= 100 {
+						continue
+					}
+					entry = &localSSHConfigHost{Alias: tok}
+					byAlias[tok] = entry
+					*order = append(*order, tok)
+				}
+				active = append(active, entry)
+			}
+		case "hostname":
+			v := firstSSHConfigToken(val)
+			if v == "" {
+				continue
+			}
+			for _, h := range active {
+				if h.HostName == "" {
+					h.HostName = v
+				}
+			}
+		case "user":
+			v := firstSSHConfigToken(val)
+			if v == "" {
+				continue
+			}
+			for _, h := range active {
+				if h.User == "" {
+					h.User = v
+				}
+			}
+		case "port":
+			v := firstSSHConfigToken(val)
+			if p, perr := strconv.Atoi(v); perr == nil && p > 0 && p <= 65535 {
+				for _, h := range active {
+					if h.Port == 0 {
+						h.Port = p
+					}
+				}
+			}
+		}
+	}
+}
+
+func splitSSHConfigKeyValue(line string) (string, string) {
+	// OpenSSH allows "Key Value", "Key=Value", or "Key = Value".
+	i := 0
+	for i < len(line) && line[i] != ' ' && line[i] != '\t' && line[i] != '=' {
+		i++
+	}
+	if i == 0 || i >= len(line) {
+		return "", ""
+	}
+	key := line[:i]
+	rest := strings.TrimSpace(line[i:])
+	rest = strings.TrimPrefix(rest, "=")
+	return key, strings.TrimSpace(rest)
+}
+
+func splitSSHConfigTokens(s string) []string {
+	var out []string
+	var cur strings.Builder
+	inQuote := false
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '"' {
+			inQuote = !inQuote
+			continue
+		}
+		if !inQuote && c == '#' {
+			break
+		}
+		if !inQuote && (c == ' ' || c == '\t') {
+			if cur.Len() > 0 {
+				out = append(out, cur.String())
+				cur.Reset()
+			}
+			continue
+		}
+		cur.WriteByte(c)
+	}
+	if cur.Len() > 0 {
+		out = append(out, cur.String())
+	}
+	return out
+}
+
+func firstSSHConfigToken(s string) string {
+	toks := splitSSHConfigTokens(s)
+	if len(toks) == 0 {
+		return ""
+	}
+	return toks[0]
+}
+
+func lookupLocalSSHConfigAlias(alias string, sshHosts []localSSHConfigHost) (localSSHConfigHost, bool) {
+	alias = strings.TrimSpace(alias)
+	if alias == "" {
+		return localSSHConfigHost{}, false
+	}
+	for _, h := range sshHosts {
+		if h.Alias == alias {
+			return h, true
+		}
+	}
+	return localSSHConfigHost{}, false
+}
+
+func formatSingleSSHHopURL(scheme, host, user string, port int) string {
+	host = strings.TrimSpace(host)
+	user = strings.TrimSpace(user)
+	scheme = strings.ToLower(strings.TrimSpace(scheme))
+	if host == "" {
+		return ""
+	}
+	if strings.Contains(host, "://") {
+		return host
+	}
+	if scheme == "" {
+		scheme = "ssh"
+	}
+	if scheme == "sshconfig" {
+		return "sshconfig://" + host
+	}
+	// Support user@host entered inside the host field.
+	if idx := strings.LastIndex(host, "@"); idx > 0 {
+		if user == "" {
+			user = strings.TrimSpace(host[:idx])
+		}
+		host = strings.TrimSpace(host[idx+1:])
+	}
+	// Support host:port or [ipv6]:port entered inside the host field.
+	if h, pStr, err := net.SplitHostPort(host); err == nil && h != "" {
+		if parsedPort, perr := strconv.Atoi(pStr); perr == nil && parsedPort > 0 && parsedPort <= 65535 {
+			host = h
+			if port <= 0 || port == 22 {
+				port = parsedPort
+			}
+		}
+	}
+	bareHost := strings.TrimPrefix(strings.TrimSuffix(host, "]"), "[")
+	if bareHost == "" {
+		return ""
+	}
+	u := &url.URL{Scheme: scheme}
+	if user != "" {
+		u.User = url.User(user)
+	}
+	if port > 0 && port != 22 && port <= 65535 {
+		u.Host = net.JoinHostPort(bareHost, strconv.Itoa(port))
+	} else if strings.Contains(bareHost, ":") {
+		u.Host = "[" + bareHost + "]"
+	} else {
+		u.Host = bareHost
+	}
+	return u.String()
+}
+
+func normalizeSingleHopToken(raw string, sshHosts []localSSHConfigHost) string {
+	raw = strings.TrimSpace(raw)
+	if raw == "" {
+		return ""
+	}
+	if strings.Contains(raw, "://") {
+		return raw
+	}
+	if _, ok := lookupLocalSSHConfigAlias(raw, sshHosts); ok {
+		return "sshconfig://" + raw
+	}
+	return formatSingleSSHHopURL("ssh", raw, "", 0)
+}
+
+func parseAnyInt(v interface{}) int {
+	switch n := v.(type) {
+	case int:
+		return n
+	case int64:
+		return int(n)
+	case float64:
+		return int(n)
+	case json.Number:
+		if i, err := n.Int64(); err == nil {
+			return int(i)
+		}
+	case string:
+		if i, err := strconv.Atoi(strings.TrimSpace(n)); err == nil {
+			return i
+		}
+	}
+	return 0
+}
+
+func formatHopFromFields(scheme, host, user string, port int, sshHosts []localSSHConfigHost) string {
+	host = strings.TrimSpace(host)
+	user = strings.TrimSpace(user)
+	scheme = strings.ToLower(strings.TrimSpace(scheme))
+	if host == "" {
+		return ""
+	}
+	if strings.Contains(host, "|") {
+		parts := strings.Split(host, "|")
+		var norm []string
+		for _, p := range parts {
+			if s := normalizeSingleHopToken(p, sshHosts); s != "" {
+				norm = append(norm, s)
+			}
+		}
+		return strings.Join(norm, "|")
+	}
+	if strings.Contains(host, "://") {
+		return host
+	}
+	if scheme == "sshconfig" {
+		return "sshconfig://" + host
+	}
+	if scheme == "" {
+		if cfg, isAlias := lookupLocalSSHConfigAlias(host, sshHosts); isAlias {
+			sameUser := user == "" || (cfg.User != "" && user == cfg.User)
+			samePort := port <= 0 || port == 22 || (cfg.Port > 0 && port == cfg.Port)
+			if sameUser && samePort {
+				return "sshconfig://" + host
+			}
+		}
+	}
+	return formatSingleSSHHopURL(scheme, host, user, port)
+}
+
+// buildRemoteMultiHopString normalizes either raw remoteMultiHop (string or legacy {"hops":[...]})
+// or simple {host, user, port} fields into Antigravity 2.38+ "|"-delimited URL string format
+// (e.g. "sshconfig://my-alias" or "ssh://root@10.0.0.5:2222").
+func buildRemoteMultiHopString(rawMultiHop interface{}, name, host, user string, port int, sshHosts []localSSHConfigHost) string {
+	switch v := rawMultiHop.(type) {
+	case string:
+		trimmed := strings.TrimSpace(v)
+		if trimmed != "" {
+			parts := strings.Split(trimmed, "|")
+			var norm []string
+			for _, p := range parts {
+				if s := normalizeSingleHopToken(p, sshHosts); s != "" {
+					norm = append(norm, s)
+				}
+			}
+			if len(norm) > 0 {
+				return strings.Join(norm, "|")
+			}
+		}
+	case map[string]interface{}:
+		if rawStr, ok := v["raw"].(string); ok && strings.TrimSpace(rawStr) != "" {
+			return buildRemoteMultiHopString(rawStr, name, host, user, port, sshHosts)
+		}
+		if hopsRaw, ok := v["hops"].([]interface{}); ok && len(hopsRaw) > 0 {
+			var parts []string
+			for _, item := range hopsRaw {
+				hm, ok := item.(map[string]interface{})
+				if !ok {
+					continue
+				}
+				hScheme, _ := hm["scheme"].(string)
+				hHost, _ := hm["host"].(string)
+				hUser, _ := hm["user"].(string)
+				hPort := parseAnyInt(hm["port"])
+				if s := formatHopFromFields(hScheme, hHost, hUser, hPort, sshHosts); s != "" {
+					parts = append(parts, s)
+				}
+			}
+			if len(parts) > 0 {
+				return strings.Join(parts, "|")
+			}
+		}
+	}
+	targetHost := firstNonEmpty(strings.TrimSpace(host), strings.TrimSpace(name))
+	if targetHost == "" {
+		return ""
+	}
+	return formatHopFromFields("", targetHost, user, port, sshHosts)
+}
+
+// buildLegacyRemoteMultiHopObj constructs the legacy {"hops":[...]} object representation,
+// used only when retrying against older upstreams that reject a string remoteMultiHop.
+func buildLegacyRemoteMultiHopObj(multiHopStr string, rawMultiHop interface{}, name, host, user string, port int) map[string]interface{} {
+	if m, ok := rawMultiHop.(map[string]interface{}); ok {
+		if hops, has := m["hops"].([]interface{}); has && len(hops) > 0 {
+			return map[string]interface{}{"hops": hops}
+		}
+	}
+	if strings.TrimSpace(multiHopStr) != "" {
+		_, parsed := parseRemoteMultiHopToClientObj(multiHopStr, nil)
+		if parsed != nil {
+			if hops, ok := parsed["hops"].([]map[string]interface{}); ok && len(hops) > 0 {
+				clean := make([]interface{}, 0, len(hops))
+				for _, h := range hops {
+					item := map[string]interface{}{}
+					if v, ok := h["host"].(string); ok && v != "" {
+						item["host"] = v
+					}
+					if v, ok := h["user"].(string); ok && v != "" {
+						item["user"] = v
+					}
+					if p := parseAnyInt(h["port"]); p > 0 && p <= 65535 {
+						item["port"] = p
+					}
+					if len(item) > 0 {
+						clean = append(clean, item)
+					}
+				}
+				if len(clean) > 0 {
+					return map[string]interface{}{"hops": clean}
+				}
+			}
+		}
 	}
 	targetHost := firstNonEmpty(strings.TrimSpace(host), strings.TrimSpace(name))
 	if targetHost == "" {
 		return nil
 	}
-	hop := map[string]interface{}{
-		"host": targetHost,
-	}
+	hop := map[string]interface{}{"host": targetHost}
 	if u := strings.TrimSpace(user); u != "" {
 		hop["user"] = u
 	}
 	if port > 0 && port <= 65535 {
 		hop["port"] = port
 	}
-	return map[string]interface{}{
-		"hops": []interface{}{hop},
+	return map[string]interface{}{"hops": []interface{}{hop}}
+}
+
+func parseSingleHopStringToMap(raw string, sshHosts []localSSHConfigHost) map[string]interface{} {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return nil
+	}
+	hop := map[string]interface{}{}
+	if strings.Contains(trimmed, "://") {
+		if u, err := url.Parse(trimmed); err == nil {
+			scheme := strings.ToLower(strings.TrimSpace(u.Scheme))
+			if scheme != "" {
+				hop["scheme"] = scheme
+			}
+			host := strings.TrimSpace(u.Hostname())
+			if host == "" {
+				host = strings.TrimSpace(u.Opaque)
+			}
+			if host != "" {
+				hop["host"] = host
+			}
+			if u.User != nil {
+				if uname := strings.TrimSpace(u.User.Username()); uname != "" {
+					hop["user"] = uname
+				}
+			}
+			if pStr := strings.TrimSpace(u.Port()); pStr != "" {
+				if p, perr := strconv.Atoi(pStr); perr == nil && p > 0 && p <= 65535 {
+					hop["port"] = p
+				}
+			}
+			if scheme == "sshconfig" && host != "" {
+				if cfg, ok := lookupLocalSSHConfigAlias(host, sshHosts); ok {
+					if _, hasUser := hop["user"]; !hasUser && cfg.User != "" {
+						hop["user"] = cfg.User
+					}
+					if _, hasPort := hop["port"]; !hasPort && cfg.Port > 0 {
+						hop["port"] = cfg.Port
+					}
+				}
+			}
+			if _, hasHost := hop["host"]; hasHost {
+				return hop
+			}
+		}
+	}
+	// Bare fallback: [user@]host[:port]
+	work := trimmed
+	if idx := strings.LastIndex(work, "@"); idx > 0 {
+		if u := strings.TrimSpace(work[:idx]); u != "" {
+			hop["user"] = u
+		}
+		work = strings.TrimSpace(work[idx+1:])
+	}
+	if h, pStr, err := net.SplitHostPort(work); err == nil && h != "" {
+		hop["host"] = h
+		if p, perr := strconv.Atoi(pStr); perr == nil && p > 0 && p <= 65535 {
+			hop["port"] = p
+		}
+	} else {
+		hop["host"] = strings.TrimPrefix(strings.TrimSuffix(work, "]"), "[")
+	}
+	return hop
+}
+
+// parseRemoteMultiHopToClientObj normalizes upstream remoteMultiHop (2.38 string or legacy object)
+// into a backward-compatible object {"raw": "<uri>", "hops": [...]} so both existing mobile apps
+// (which decode remoteMultiHop.hops) and new clients (which can also use raw) work seamlessly.
+func parseRemoteMultiHopToClientObj(raw interface{}, sshHosts []localSSHConfigHost) (string, map[string]interface{}) {
+	switch v := raw.(type) {
+	case string:
+		rawStr := strings.TrimSpace(v)
+		if rawStr == "" {
+			return "", nil
+		}
+		parts := strings.Split(rawStr, "|")
+		hops := make([]map[string]interface{}, 0, len(parts))
+		for _, part := range parts {
+			if hm := parseSingleHopStringToMap(part, sshHosts); hm != nil {
+				hops = append(hops, hm)
+			}
+		}
+		return rawStr, map[string]interface{}{
+			"raw":  rawStr,
+			"hops": hops,
+		}
+	case map[string]interface{}:
+		if rawStr, ok := v["raw"].(string); ok && strings.TrimSpace(rawStr) != "" {
+			if hops, ok := v["hops"]; ok && hops != nil {
+				return strings.TrimSpace(rawStr), v
+			}
+			return parseRemoteMultiHopToClientObj(rawStr, sshHosts)
+		}
+		rawStr := buildRemoteMultiHopString(v, "", "", "", 0, sshHosts)
+		out := make(map[string]interface{}, len(v)+1)
+		for k, val := range v {
+			out[k] = val
+		}
+		if rawStr != "" {
+			out["raw"] = rawStr
+		}
+		return rawStr, out
+	default:
+		return "", nil
 	}
 }
 
-func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJob, multiHop interface{}) {
+func firstHopHostFromMultiHop(multiHopStr string) string {
+	first := strings.TrimSpace(strings.Split(multiHopStr, "|")[0])
+	if hm := parseSingleHopStringToMap(first, nil); hm != nil {
+		if h, ok := hm["host"].(string); ok {
+			return h
+		}
+	}
+	return first
+}
+
+func normalizeRemoteDescriptorMap(raw map[string]interface{}, forcedRemoteID string, sshHosts []localSSHConfigHost) map[string]interface{} {
+	out := make(map[string]interface{}, len(raw)+3)
+	for k, v := range raw {
+		out[k] = v
+	}
+	rawStr, obj := parseRemoteMultiHopToClientObj(out["remoteMultiHop"], sshHosts)
+	if obj != nil {
+		out["remoteMultiHop"] = obj
+	}
+	if rawStr != "" {
+		out["remoteMultiHopRaw"] = rawStr
+	}
+	existingID, _ := out["remoteId"].(string)
+	rid := firstNonEmpty(strings.TrimSpace(forcedRemoteID), strings.TrimSpace(existingID))
+	if rid == "" && rawStr != "" {
+		rid = hashRemoteMultiHop(rawStr)
+	}
+	if rid != "" {
+		out["remoteId"] = rid
+	}
+	return out
+}
+
+func isRemoteMultiHopExpectsObjectError(status int, body []byte) bool {
+	if status != http.StatusBadRequest {
+		return false
+	}
+	lower := strings.ToLower(string(body))
+	if !strings.Contains(lower, "remotemultihop") && !strings.Contains(lower, "remote_multi_hop") {
+		return false
+	}
+	if strings.Contains(lower, "string field") {
+		return false
+	}
+	return strings.Contains(lower, "invalid value for message") ||
+		strings.Contains(lower, "message field") ||
+		strings.Contains(lower, "cannot unmarshal string") ||
+		strings.Contains(lower, "expecting {")
+}
+
+func isUnimplementedRPCResponse(status int, body []byte) bool {
+	if status == http.StatusNotImplemented {
+		return true
+	}
+	var ce struct {
+		Code    string `json:"code"`
+		Message string `json:"message"`
+		Error   string `json:"error"`
+	}
+	if json.Unmarshal(body, &ce) == nil {
+		if strings.EqualFold(strings.TrimSpace(ce.Code), "unimplemented") {
+			return true
+		}
+		if strings.Contains(strings.ToLower(ce.Message), "unimplemented") ||
+			strings.Contains(strings.ToLower(ce.Error), "unimplemented") {
+			return true
+		}
+	}
+	return strings.Contains(strings.ToLower(string(body)), "unimplemented")
+}
+
+func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJob, multiHopStr string, legacyMultiHop map[string]interface{}) {
+	connectedNow := false
 	defer func() {
 		job.mu.Lock()
 		if !job.snapshot.Done {
@@ -697,11 +1279,17 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 					job.snapshot.Status = "error"
 				} else {
 					job.snapshot.Status = "connected"
+					connectedNow = true
 				}
 			}
 			job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+		} else if job.snapshot.Status == "connected" {
+			connectedNow = true
 		}
 		job.mu.Unlock()
+		if connectedNow {
+			p.invalidateProjectsCache()
+		}
 	}()
 
 	port, token := p.ActiveUpstream()
@@ -715,44 +1303,38 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 		return
 	}
 
-	reqPayload := map[string]interface{}{
-		"remoteMultiHop": multiHop,
-	}
-	var envBuf bytes.Buffer
-	var header [5]byte
-	envBuf.Write(header[:])
-	if err := json.NewEncoder(&envBuf).Encode(reqPayload); err != nil {
-		job.mu.Lock()
-		job.snapshot.Status = "error"
-		job.snapshot.Error = err.Error()
-		job.snapshot.Done = true
-		job.mu.Unlock()
-		return
-	}
-	binary.BigEndian.PutUint32(envBuf.Bytes()[1:5], uint32(envBuf.Len()-5))
+	openStream := func(multiHopPayload interface{}) (*http.Response, error) {
+		reqPayload := map[string]interface{}{
+			"remoteMultiHop": multiHopPayload,
+		}
+		var envBuf bytes.Buffer
+		var header [5]byte
+		envBuf.Write(header[:])
+		if err := json.NewEncoder(&envBuf).Encode(reqPayload); err != nil {
+			return nil, err
+		}
+		binary.BigEndian.PutUint32(envBuf.Bytes()[1:5], uint32(envBuf.Len()-5))
 
-	endpoint := fmt.Sprintf("https://127.0.0.1:%d/%s/ConnectRemote", port, svcRemoting)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(envBuf.Bytes()))
-	if err != nil {
-		job.mu.Lock()
-		job.snapshot.Status = "error"
-		job.snapshot.Error = err.Error()
-		job.snapshot.Done = true
-		job.mu.Unlock()
-		return
-	}
-	req.Header.Set("Content-Type", "application/connect+json")
-	req.Header.Set("Connect-Protocol-Version", "1")
-	if token != "" {
-		req.Header.Set("x-codeium-csrf-token", token)
-		req.Header.Set("x-antigravity-csrf-token", token)
+		endpoint := fmt.Sprintf("https://127.0.0.1:%d/%s/ConnectRemote", port, svcRemoting)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(envBuf.Bytes()))
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("Content-Type", "application/connect+json")
+		req.Header.Set("Connect-Protocol-Version", "1")
+		if token != "" {
+			req.Header.Set("x-codeium-csrf-token", token)
+			req.Header.Set("x-antigravity-csrf-token", token)
+		}
+
+		client := p.streamingHTTPClient()
+		if client == nil {
+			client = p.upstreamClient()
+		}
+		return client.Do(req)
 	}
 
-	client := p.streamingHTTPClient()
-	if client == nil {
-		client = p.upstreamClient()
-	}
-	resp, err := client.Do(req)
+	resp, err := openStream(multiHopStr)
 	if err != nil {
 		job.mu.Lock()
 		job.snapshot.Status = "error"
@@ -761,6 +1343,30 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 		job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 		job.mu.Unlock()
 		return
+	}
+	if resp.StatusCode == http.StatusBadRequest && legacyMultiHop != nil {
+		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+		resp.Body.Close()
+		if isRemoteMultiHopExpectsObjectError(resp.StatusCode, raw) {
+			resp, err = openStream(legacyMultiHop)
+			if err != nil {
+				job.mu.Lock()
+				job.snapshot.Status = "error"
+				job.snapshot.Error = err.Error()
+				job.snapshot.Done = true
+				job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+				job.mu.Unlock()
+				return
+			}
+		} else {
+			job.mu.Lock()
+			job.snapshot.Status = "error"
+			job.snapshot.Error = extractConnectErrorMessage(raw, fmt.Sprintf("HTTP %d", resp.StatusCode))
+			job.snapshot.Done = true
+			job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
+			job.mu.Unlock()
+			return
+		}
 	}
 	defer resp.Body.Close()
 
@@ -806,7 +1412,27 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 				}
 			}
 		}
-		if st, ok := frame["status"].(string); ok && st != "" {
+		// Antigravity 2.38+ sends status as google.rpc.Status object ({code, message}) where code==0 (or omitted {}) means OK.
+		if stMap, ok := frame["status"].(map[string]interface{}); ok {
+			code := parseAnyInt(stMap["code"])
+			msg, _ := stMap["message"].(string)
+			msg = strings.TrimSpace(msg)
+			if code != 0 {
+				job.snapshot.Status = "error"
+				job.errKind = ""
+				job.snapshot.Error = firstNonEmpty(msg, fmt.Sprintf("RPC error code %d", code))
+				job.snapshot.Prompt = nil
+				job.snapshot.Done = true
+			} else {
+				job.snapshot.Status = "connected"
+				if msg != "" {
+					job.msgKind = ""
+					job.snapshot.Message = msg
+				}
+				job.snapshot.Prompt = nil
+				job.snapshot.Done = true
+			}
+		} else if st, ok := frame["status"].(string); ok && st != "" {
 			upper := strings.ToUpper(st)
 			switch {
 			case strings.Contains(upper, "ERROR") || strings.Contains(upper, "FAIL"):
@@ -814,6 +1440,7 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 				if job.snapshot.Error == "" {
 					job.snapshot.Error = firstNonEmpty(job.snapshot.Message, st)
 				}
+				job.snapshot.Prompt = nil
 				job.snapshot.Done = true
 			case strings.Contains(upper, "CONNECTED") || strings.Contains(upper, "READY") || strings.Contains(upper, "SUCCESS"):
 				job.snapshot.Status = "connected"
@@ -874,6 +1501,87 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 	}
 }
 
+func parseNormalizedRemoteList(body []byte, sshHosts []localSSHConfigHost) []map[string]interface{} {
+	var parsed struct {
+		Remotes []map[string]interface{} `json:"remotes"`
+	}
+	if json.Unmarshal(body, &parsed) != nil || len(parsed.Remotes) == 0 {
+		return make([]map[string]interface{}, 0)
+	}
+	out := make([]map[string]interface{}, 0, len(parsed.Remotes))
+	for _, item := range parsed.Remotes {
+		if item == nil {
+			continue
+		}
+		out = append(out, normalizeRemoteDescriptorMap(item, "", sshHosts))
+	}
+	return out
+}
+
+// parseNormalizedConnectedRemotes handles both Antigravity 2.38+ map<string, RemoteDescriptor>
+// and legacy []RemoteDescriptor JSON responses from ListConnectedRemotes.
+func parseNormalizedConnectedRemotes(body []byte, sshHosts []localSSHConfigHost) []map[string]interface{} {
+	var parsed struct {
+		Remotes json.RawMessage `json:"remotes"`
+	}
+	if json.Unmarshal(body, &parsed) != nil {
+		return make([]map[string]interface{}, 0)
+	}
+	trimmed := bytes.TrimSpace(parsed.Remotes)
+	if len(trimmed) == 0 || bytes.Equal(trimmed, []byte("null")) {
+		return make([]map[string]interface{}, 0)
+	}
+	out := make([]map[string]interface{}, 0)
+	if trimmed[0] == '{' {
+		var byID map[string]map[string]interface{}
+		if json.Unmarshal(trimmed, &byID) == nil {
+			keys := make([]string, 0, len(byID))
+			for k := range byID {
+				keys = append(keys, k)
+			}
+			sort.Strings(keys)
+			for _, k := range keys {
+				item := byID[k]
+				if item == nil {
+					item = map[string]interface{}{}
+				}
+				out = append(out, normalizeRemoteDescriptorMap(item, k, sshHosts))
+			}
+		}
+		return out
+	}
+	if trimmed[0] == '[' {
+		var list []map[string]interface{}
+		if json.Unmarshal(trimmed, &list) == nil {
+			for _, item := range list {
+				if item == nil {
+					continue
+				}
+				out = append(out, normalizeRemoteDescriptorMap(item, "", sshHosts))
+			}
+		}
+	}
+	return out
+}
+
+func formatLocalSSHConfigDescription(h localSSHConfigHost) string {
+	target := strings.TrimSpace(h.HostName)
+	if target == "" {
+		return ""
+	}
+	var sb strings.Builder
+	if u := strings.TrimSpace(h.User); u != "" {
+		sb.WriteString(u)
+		sb.WriteByte('@')
+	}
+	sb.WriteString(target)
+	if h.Port > 0 && h.Port != 22 {
+		sb.WriteByte(':')
+		sb.WriteString(strconv.Itoa(h.Port))
+	}
+	return sb.String()
+}
+
 // HandleRemotes serves /gateway/remotes* and /gateway/environments.
 func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 	uiLang := resolveRequestUILang(r)
@@ -886,55 +1594,59 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 
+		skipEnv := p.isEnvironmentsUnavailable()
 		var (
 			remBody, connBody, envBody       []byte
 			remStatus, connStatus, envStatus int
+			remErr, connErr, envErr          error
 			wg                               sync.WaitGroup
 		)
-		wg.Add(3)
+		wg.Add(2)
 		go func() {
 			defer wg.Done()
-			remBody, remStatus, _ = p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "ListRemotes", map[string]interface{}{
+			remBody, remStatus, remErr = p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "ListRemotes", map[string]interface{}{
 				"includeAutodetected": true,
 				"includeSaved":        true,
 			})
 		}()
 		go func() {
 			defer wg.Done()
-			connBody, connStatus, _ = p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "ListConnectedRemotes", map[string]interface{}{})
+			connBody, connStatus, connErr = p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "ListConnectedRemotes", map[string]interface{}{})
 		}()
-		go func() {
-			defer wg.Done()
-			envBody, envStatus, _ = p.callUpstreamRPC(ctx, "ListEnvironments", map[string]interface{}{})
-		}()
+		if !skipEnv {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				envBody, envStatus, envErr = p.callUpstreamRPC(ctx, "ListEnvironments", map[string]interface{}{})
+			}()
+		}
 		wg.Wait()
 
-		remotes := make([]interface{}, 0)
-		if remStatus == http.StatusOK {
-			var parsed struct {
-				Remotes []interface{} `json:"remotes"`
-			}
-			if json.Unmarshal(remBody, &parsed) == nil && parsed.Remotes != nil {
-				remotes = parsed.Remotes
-			}
-		}
-		connected := make([]interface{}, 0)
-		if connStatus == http.StatusOK {
-			var parsed struct {
-				Remotes []interface{} `json:"remotes"`
-			}
-			if json.Unmarshal(connBody, &parsed) == nil && parsed.Remotes != nil {
-				connected = parsed.Remotes
-			}
-		}
+		sshHosts := discoverLocalSSHConfigHosts()
+
 		environments := make([]interface{}, 0)
-		if envStatus == http.StatusOK {
-			var parsed struct {
-				Environments []interface{} `json:"environments"`
+		if !skipEnv {
+			if envErr == nil && envStatus == http.StatusOK {
+				p.markEnvironmentsAvailable()
+				var parsed struct {
+					Environments []interface{} `json:"environments"`
+				}
+				if json.Unmarshal(envBody, &parsed) == nil && parsed.Environments != nil {
+					environments = parsed.Environments
+				}
+			} else if envErr == nil && isUnimplementedRPCResponse(envStatus, envBody) {
+				p.markEnvironmentsUnavailable()
 			}
-			if json.Unmarshal(envBody, &parsed) == nil && parsed.Environments != nil {
-				environments = parsed.Environments
-			}
+		}
+
+		connected := make([]map[string]interface{}, 0)
+		var connErrMsg string
+		if connErr != nil {
+			connErrMsg = connErr.Error()
+		} else if connStatus != http.StatusOK {
+			connErrMsg = extractConnectErrorMessage(connBody, fmt.Sprintf("ListConnectedRemotes HTTP %d", connStatus))
+		} else {
+			connected = parseNormalizedConnectedRemotes(connBody, sshHosts)
 		}
 
 		p.remoteJobsMu.Lock()
@@ -945,13 +1657,112 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 		}
 		p.remoteJobsMu.Unlock()
 
-		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+		// Propagate ListRemotes failures instead of silently returning an empty list.
+		if remErr != nil || remStatus != http.StatusOK {
+			errStatus := remStatus
+			var remErrMsg string
+			if remErr != nil {
+				remErrMsg = remErr.Error()
+				if errStatus < 400 {
+					errStatus = http.StatusBadGateway
+				}
+			} else {
+				remErrMsg = extractConnectErrorMessage(remBody, fmt.Sprintf("ListRemotes HTTP %d", remStatus))
+				if errStatus < 400 {
+					errStatus = http.StatusBadGateway
+				}
+			}
+			errsMap := map[string]string{"remotes": remErrMsg}
+			if connErrMsg != "" {
+				errsMap["connected"] = connErrMsg
+			}
+			writeJSONStatus(w, errStatus, map[string]interface{}{
+				"ok":           false,
+				"error":        remErrMsg,
+				"errors":       errsMap,
+				"remotes":      []interface{}{},
+				"connected":    connected,
+				"environments": environments,
+				"jobs":         jobs,
+			})
+			return
+		}
+
+		remotes := parseNormalizedRemoteList(remBody, sshHosts)
+		seenID := make(map[string]map[string]interface{}, len(remotes))
+		seenRaw := make(map[string]map[string]interface{}, len(remotes))
+		seenNameLower := make(map[string]bool, len(remotes))
+		for _, rm := range remotes {
+			if id, _ := rm["remoteId"].(string); id != "" {
+				seenID[id] = rm
+			}
+			if raw, _ := rm["remoteMultiHopRaw"].(string); raw != "" {
+				seenRaw[raw] = rm
+			}
+			if n, _ := rm["name"].(string); strings.TrimSpace(n) != "" {
+				seenNameLower[strings.ToLower(strings.TrimSpace(n))] = true
+			}
+		}
+
+		// Antigravity 2.38+ keeps RemoteDescriptorStore in-memory without scanning ~/.ssh/config;
+		// supplement with local ~/.ssh/config aliases using sshconfig://<alias> (supported by ssh.Connector).
+		for _, h := range sshHosts {
+			rawURI := "sshconfig://" + h.Alias
+			rid := hashRemoteMultiHop(rawURI)
+			if seenID[rid] != nil || seenRaw[rawURI] != nil || seenNameLower[strings.ToLower(h.Alias)] {
+				continue
+			}
+			desc := normalizeRemoteDescriptorMap(map[string]interface{}{
+				"remoteId":       rid,
+				"name":           h.Alias,
+				"description":    formatLocalSSHConfigDescription(h),
+				"type":           "autodetected",
+				"remoteMultiHop": rawURI,
+			}, rid, sshHosts)
+			remotes = append(remotes, desc)
+			seenID[rid] = desc
+			seenRaw[rawURI] = desc
+			seenNameLower[strings.ToLower(h.Alias)] = true
+		}
+
+		// Enrich connected entries with human-readable names from remotes, and surface any
+		// connected remote not already listed in remotes so users can inspect or disconnect it.
+		for _, c := range connected {
+			cid, _ := c["remoteId"].(string)
+			craw, _ := c["remoteMultiHopRaw"].(string)
+			matched := seenID[cid]
+			if matched == nil && craw != "" {
+				matched = seenRaw[craw]
+			}
+			if matched != nil {
+				cname, _ := c["name"].(string)
+				mname, _ := matched["name"].(string)
+				if mname != "" && (strings.TrimSpace(cname) == "" || cname == cid) {
+					c["name"] = mname
+				}
+				continue
+			}
+			remotes = append(remotes, c)
+			if cid != "" {
+				seenID[cid] = c
+			}
+			if craw != "" {
+				seenRaw[craw] = c
+			}
+		}
+
+		resp := map[string]interface{}{
 			"ok":           true,
 			"remotes":      remotes,
 			"connected":    connected,
 			"environments": environments,
 			"jobs":         jobs,
-		})
+		}
+		if connErrMsg != "" {
+			resp["connectedError"] = connErrMsg
+			resp["errors"] = map[string]string{"connected": connErrMsg}
+		}
+		writeJSONStatus(w, http.StatusOK, resp)
 
 	case "/gateway/remotes/connect":
 		if r.Method != http.MethodPost {
@@ -963,17 +1774,20 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			Host           string      `json:"host"`
 			User           string      `json:"user"`
 			Port           int         `json:"port"`
+			RemoteID       string      `json:"remoteId"`
 			RemoteMultiHop interface{} `json:"remoteMultiHop"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 128*1024)).Decode(&req); err != nil {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
-		multiHop := buildRemoteMultiHopFromReq(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port)
-		if multiHop == nil {
+		sshHosts := discoverLocalSSHConfigHosts()
+		multiHopStr := buildRemoteMultiHopString(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port, sshHosts)
+		if multiHopStr == "" {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少远端主机配置", "缺少遠端主機設定", "Missing remote host configuration", "リモートホスト設定が不足しています", "Uzak ana bilgisayar yapılandırması eksik", "Thiếu cấu hình máy chủ từ xa", "원격 호스트 구성이 누락되었습니다", "Configuração de host remoto ausente", "Отсутствует конфигурация удалённого хоста", "Falta la configuración del host remoto", "Konfiguration des Remote-Hosts fehlt", "Configuration de l'hôte distant manquante", "Konfigurasi host jarak jauh tidak ada", "ขาดการตั้งค่าโฮสต์ระยะไกล"))
 			return
 		}
+		legacyMultiHop := buildLegacyRemoteMultiHopObj(multiHopStr, req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port)
 		jobID := newRandomJobID("ssh")
 		jobCtx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 		job := &remoteConnectJob{
@@ -982,7 +1796,8 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			msgKind: "connecting",
 			snapshot: RemoteConnectJobSnapshot{
 				JobID:     jobID,
-				Name:      firstNonEmpty(strings.TrimSpace(req.Name), strings.TrimSpace(req.Host)),
+				Name:      firstNonEmpty(strings.TrimSpace(req.Name), strings.TrimSpace(req.Host), firstHopHostFromMultiHop(multiHopStr)),
+				RemoteID:  firstNonEmpty(strings.TrimSpace(req.RemoteID), hashRemoteMultiHop(multiHopStr)),
 				Status:    "connecting",
 				Message:   i18n.T14For(uiLang, "正在建立 SSH 连接...", "正在建立 SSH 連線...", "Establishing SSH connection...", "SSH 接続を確立中...", "SSH bağlantısı kuruluyor...", "Đang thiết lập kết nối SSH...", "SSH 연결을 설정하는 중...", "Estabelecendo conexão SSH...", "Установка SSH-соединения...", "Estableciendo conexión SSH...", "SSH-Verbindung wird hergestellt...", "Établissement de la connexion SSH...", "Membangun koneksi SSH...", "กำลังสร้างการเชื่อมต่อ SSH..."),
 				UpdatedAt: time.Now().UTC().Format(time.RFC3339),
@@ -996,7 +1811,7 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 		p.remoteJobs[jobID] = job
 		p.remoteJobsMu.Unlock()
 
-		go p.runRemoteConnectStream(jobCtx, job, multiHop)
+		go p.runRemoteConnectStream(jobCtx, job, multiHopStr, legacyMultiHop)
 
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":  true,
@@ -1084,20 +1899,31 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			RemoteID string `json:"remoteId"`
+			RemoteID       string      `json:"remoteId"`
+			Name           string      `json:"name"`
+			Host           string      `json:"host"`
+			User           string      `json:"user"`
+			Port           int         `json:"port"`
+			RemoteMultiHop interface{} `json:"remoteMultiHop"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
-		if strings.TrimSpace(req.RemoteID) == "" {
+		remoteID := strings.TrimSpace(req.RemoteID)
+		if remoteID == "" {
+			if mh := buildRemoteMultiHopString(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port, discoverLocalSSHConfigHosts()); mh != "" {
+				remoteID = hashRemoteMultiHop(mh)
+			}
+		}
+		if remoteID == "" {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente", "Отсутствует remoteId", "Falta remoteId", "remoteId fehlt", "remoteId manquant", "remoteId tidak ada", "ขาด remoteId"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		body, status, err := p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "DisconnectRemote", map[string]interface{}{
-			"remoteId": strings.TrimSpace(req.RemoteID),
+			"remoteId": remoteID,
 		})
 		if err != nil {
 			writeRPCError(w, status, err.Error())
@@ -1128,24 +1954,36 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
-		multiHop := buildRemoteMultiHopFromReq(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port)
-		if multiHop == nil {
+		sshHosts := discoverLocalSSHConfigHosts()
+		multiHopStr := buildRemoteMultiHopString(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port, sshHosts)
+		if multiHopStr == "" {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少主机名或地址", "缺少主機名稱或位址", "Missing host name or address", "ホスト名またはアドレスが指定されていません", "Ana bilgisayar adı veya adresi eksik", "Thiếu tên máy chủ hoặc địa chỉ", "호스트 이름 또는 주소가 누락되었습니다", "Nome de host ou endereço ausente", "Отсутствует имя хоста или адрес", "Falta el nombre de host o la dirección", "Hostname oder Adresse fehlt", "Nom d'hôte ou adresse manquant", "Nama host atau alamat tidak ada", "ขาดชื่อโฮสต์หรือที่อยู่"))
 			return
 		}
-		desc := map[string]interface{}{
-			"name":           firstNonEmpty(strings.TrimSpace(req.Name), strings.TrimSpace(req.Host)),
-			"description":    strings.TrimSpace(req.Description),
-			"remoteMultiHop": multiHop,
+		// Antigravity 2.38+ RemoteDescriptorStore.ListRemotes filters strictly on descriptor.type == "saved" or "autodetected".
+		remoteType := strings.TrimSpace(req.Type)
+		if remoteType == "" {
+			remoteType = "saved"
 		}
-		if t := strings.TrimSpace(req.Type); t != "" {
-			desc["type"] = t
+		desc := map[string]interface{}{
+			"name":           firstNonEmpty(strings.TrimSpace(req.Name), strings.TrimSpace(req.Host), firstHopHostFromMultiHop(multiHopStr)),
+			"description":    strings.TrimSpace(req.Description),
+			"type":           remoteType,
+			"remoteMultiHop": multiHopStr,
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		body, status, err := p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "SaveRemote", map[string]interface{}{
 			"descriptor": desc,
 		})
+		if err == nil && isRemoteMultiHopExpectsObjectError(status, body) {
+			if legacyObj := buildLegacyRemoteMultiHopObj(multiHopStr, req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port); legacyObj != nil {
+				desc["remoteMultiHop"] = legacyObj
+				body, status, err = p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "SaveRemote", map[string]interface{}{
+					"descriptor": desc,
+				})
+			}
+		}
 		if err != nil {
 			writeRPCError(w, status, err.Error())
 			return
@@ -1154,7 +1992,11 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "保存远端主机失败", "儲存遠端主機失敗", "Failed to save remote host", "リモートホストの保存に失敗しました", "Uzak ana bilgisayar kaydedilemedi", "Lưu máy chủ từ xa thất bại", "원격 호스트 저장에 실패했습니다", "Falha ao salvar host remoto", "Не удалось сохранить удалённый хост", "No se pudo guardar el host remoto", "Remote-Host konnte nicht gespeichert werden", "Impossible d'enregistrer l'hôte distant", "Gagal menyimpan host jarak jauh", "ไม่สามารถบันทึกโฮสต์ระยะไกลได้")))
 			return
 		}
-		writeJSONStatus(w, http.StatusOK, map[string]interface{}{"ok": true})
+		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+			"ok":             true,
+			"remoteId":       hashRemoteMultiHop(multiHopStr),
+			"remoteMultiHop": multiHopStr,
+		})
 
 	case "/gateway/remotes/delete":
 		if r.Method != http.MethodPost {
@@ -1162,20 +2004,31 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var req struct {
-			RemoteID string `json:"remoteId"`
+			RemoteID       string      `json:"remoteId"`
+			Name           string      `json:"name"`
+			Host           string      `json:"host"`
+			User           string      `json:"user"`
+			Port           int         `json:"port"`
+			RemoteMultiHop interface{} `json:"remoteMultiHop"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
-		if strings.TrimSpace(req.RemoteID) == "" {
+		remoteID := strings.TrimSpace(req.RemoteID)
+		if remoteID == "" {
+			if mh := buildRemoteMultiHopString(req.RemoteMultiHop, req.Name, req.Host, req.User, req.Port, discoverLocalSSHConfigHosts()); mh != "" {
+				remoteID = hashRemoteMultiHop(mh)
+			}
+		}
+		if remoteID == "" {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "缺少 remoteId", "缺少 remoteId", "Missing remoteId", "remoteId が指定されていません", "remoteId eksik", "Thiếu remoteId", "remoteId가 누락되었습니다", "remoteId ausente", "Отсутствует remoteId", "Falta remoteId", "remoteId fehlt", "remoteId manquant", "remoteId tidak ada", "ขาด remoteId"))
 			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 		defer cancel()
 		body, status, err := p.callServiceRPC(ctx, p.upstreamClient(), svcRemoting, "DeleteRemote", map[string]interface{}{
-			"remoteId": strings.TrimSpace(req.RemoteID),
+			"remoteId": remoteID,
 		})
 		if err != nil {
 			writeRPCError(w, status, err.Error())
@@ -1196,9 +2049,13 @@ func (p *Proxy) HandleRemotes(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if status != http.StatusOK {
+			if isUnimplementedRPCResponse(status, body) {
+				p.markEnvironmentsUnavailable()
+			}
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "获取环境列表失败", "取得環境清單失敗", "Failed to list environments", "環境一覧の取得に失敗しました", "Ortamlar listelenemedi", "Tải danh sách môi trường thất bại", "환경 목록을 불러오지 못했습니다", "Falha ao listar ambientes", "Не удалось получить список окружений", "No se pudieron listar los entornos", "Umgebungen konnten nicht aufgelistet werden", "Impossible de lister les environnements", "Gagal mengambil daftar lingkungan", "ไม่สามารถดึงรายการสภาพแวดล้อมได้")))
 			return
 		}
+		p.markEnvironmentsAvailable()
 		var up map[string]interface{}
 		if json.Unmarshal(body, &up) != nil {
 			up = map[string]interface{}{}

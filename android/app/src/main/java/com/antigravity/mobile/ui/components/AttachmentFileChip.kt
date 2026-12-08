@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -116,7 +117,7 @@ fun AttachmentFileChip(
     Box(modifier = modifier.padding(top = 4.dp, end = 6.dp)) {
         Row(
             modifier = Modifier
-                .height(52.dp)
+                .heightIn(min = 52.dp)
                 .widthIn(max = 220.dp)
                 .clip(RoundedCornerShape(10.dp))
                 .background(colors.surface)
@@ -126,7 +127,7 @@ fun AttachmentFileChip(
                     RoundedCornerShape(10.dp)
                 )
                 .then(if (file.state == UploadState.FAILED) Modifier.clickable { onRetry() } else Modifier)
-                .padding(horizontal = 8.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {

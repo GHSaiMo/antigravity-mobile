@@ -112,6 +112,9 @@ fun DocumentPreviewSheet(
     val coroutineScope = rememberCoroutineScope()
     val haptic = rememberHaptic()
     val ext = file.extension.lowercase()
+    val isLatexExt = ext == "tex" || ext == "latex"
+    val isMarkdownExt = ext == "md" || ext == "markdown" || ext == "rmd" || ext == "rmarkdown" || isLatexExt
+    var showMarkdownSource by remember(file) { mutableStateOf(false) }
     val decodedTitle = remember(title, file) {
         val raw = title.ifEmpty { file.name }
         try {
@@ -183,16 +186,32 @@ fun DocumentPreviewSheet(
                     textAlign = TextAlign.Center
                 )
 
-                // Top-right: Apple native Share button
-                ApplePreviewCircleButton(
-                    icon = Icons.Default.Share,
-                    contentDescription = "分享文件".loc,
-                    colors = colors,
-                    onClick = {
-                        haptic.medium()
-                        shareDocument(context, file, decodedTitle)
+                // Top-right: optional Markdown Source/Preview toggle + Apple native Share button
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isMarkdownExt) {
+                        ApplePreviewCircleButton(
+                            icon = if (showMarkdownSource) Icons.Default.Description else Icons.Default.Code,
+                            contentDescription = if (showMarkdownSource) "文档详情".loc else "查看源码".loc,
+                            colors = colors,
+                            onClick = {
+                                haptic.light()
+                                showMarkdownSource = !showMarkdownSource
+                            }
+                        )
                     }
-                )
+                    ApplePreviewCircleButton(
+                        icon = Icons.Default.Share,
+                        contentDescription = "分享文件".loc,
+                        colors = colors,
+                        onClick = {
+                            haptic.medium()
+                            shareDocument(context, file, decodedTitle)
+                        }
+                    )
+                }
             }
 
             HorizontalDivider(color = colors.border.copy(alpha = 0.4f), thickness = 0.8.dp)
@@ -222,7 +241,14 @@ fun DocumentPreviewSheet(
                     "pdf" -> {
                         PdfDocumentViewer(file = file, colors = colors)
                     }
-                    "txt", "json", "csv", "log", "xml", "yaml", "yml", "sh", "py", "js", "ts", "kt", "swift", "md", "r", "rmd", "rmarkdown" -> {
+                    "md", "markdown", "rmd", "rmarkdown", "tex", "latex" -> {
+                        if (showMarkdownSource) {
+                            TextDocumentViewer(file = file, colors = colors)
+                        } else {
+                            MarkdownDocumentViewer(file = file, colors = colors, isLatex = isLatexExt)
+                        }
+                    }
+                    "txt", "json", "csv", "log", "xml", "yaml", "yml", "sh", "py", "js", "ts", "kt", "swift", "r" -> {
                         TextDocumentViewer(file = file, colors = colors)
                     }
                     else -> {
@@ -1886,6 +1912,69 @@ internal fun buildSafeTextPreviewChunks(
     }
     flushChunk()
     return if (chunks.isEmpty()) listOf("") else chunks
+}
+
+private const val MAX_RENDERED_MARKDOWN_PREVIEW_BYTES = 1_048_576L // 1 MB safety cap
+
+@Composable
+private fun MarkdownDocumentViewer(file: File, colors: AppColors, isLatex: Boolean = false) {
+    val contentState by produceState<Pair<String?, Boolean>?>(initialValue = null, key1 = file, key2 = isLatex) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                if (file.length() > MAX_RENDERED_MARKDOWN_PREVIEW_BYTES) {
+                    Pair(null, true)
+                } else {
+                    val raw = file.readText(Charsets.UTF_8)
+                    val rendered = if (isLatex) {
+                        com.antigravity.mobile.data.service.LaTeXDocumentConverter.toMarkdown(raw)
+                    } else {
+                        raw
+                    }
+                    Pair(rendered, false)
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to read markdown preview", t)
+                Pair(null, true)
+            }
+        }
+    }
+
+    val state = contentState
+    when {
+        state == null -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = colors.accentIndigo)
+            }
+        }
+        state.second || state.first == null -> {
+            TextDocumentViewer(file = file, colors = colors)
+        }
+        state.first.isNullOrBlank() -> {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = "文档内容为空".loc,
+                    color = colors.textSecondary,
+                    fontSize = 14.sp
+                )
+            }
+        }
+        else -> {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 14.dp)
+            ) {
+                MarkdownContentView(
+                    content = state.first!!,
+                    selectable = true
+                )
+                Spacer(modifier = Modifier.navigationBarsPadding().height(16.dp))
+            }
+        }
+    }
 }
 
 @Composable

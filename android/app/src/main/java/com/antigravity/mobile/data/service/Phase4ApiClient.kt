@@ -115,7 +115,8 @@ suspend fun ApiClient.connectRemoteHost(
     host: String? = null,
     user: String? = null,
     port: Int? = null,
-    remoteId: String? = null
+    remoteId: String? = null,
+    remoteMultiHop: String? = null
 ): Result<RemoteConnectJobResponse> {
     val payload = buildJsonObject {
         if (name.isNotBlank()) put("name", name)
@@ -123,6 +124,7 @@ suspend fun ApiClient.connectRemoteHost(
         if (!host.isNullOrBlank()) put("host", host)
         if (!user.isNullOrBlank()) put("user", user)
         if (port != null && port > 0) put("port", port)
+        if (!remoteMultiHop.isNullOrBlank()) put("remoteMultiHop", remoteMultiHop)
     }
     return p3PostJson("/gateway/remotes/connect", payload).mapCatching { json.decodeFromString(it) }
 }

@@ -44,7 +44,7 @@ extension APIClient {
                     }
                     continue
                 }
-                return try self.decodeFetchMessagesResult(from: data, baseURL: baseURL)
+                return try self.decodeFetchMessagesResult(from: data, baseURL: baseURL, cascadeId: cascadeId)
             } catch {
                 lastError = error
             }
@@ -56,6 +56,7 @@ extension APIClient {
         cascadeId: String,
         trajectoryId: String,
         stepIndex: Int,
+        expectedStepIndex: Int? = nil,
         type: String,
         optionId: String,
         scope: Int,
@@ -78,6 +79,7 @@ extension APIClient {
             let cascadeId: String
             let trajectoryId: String
             let stepIndex: Int
+            let expectedStepIndex: Int?
             let type: String
             let optionId: String
             let scope: Int
@@ -91,6 +93,7 @@ extension APIClient {
             cascadeId: cascadeId,
             trajectoryId: trajectoryId,
             stepIndex: stepIndex,
+            expectedStepIndex: expectedStepIndex,
             type: type,
             optionId: optionId,
             scope: scope,

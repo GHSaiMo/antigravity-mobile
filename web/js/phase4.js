@@ -492,8 +492,9 @@
     },
 
     unmountHostUpdatesSubpage() {
+      this._gwUpdatePollGen = (this._gwUpdatePollGen || 0) + 1;
       if (this._gwUpdatePollTimer) {
-        clearInterval(this._gwUpdatePollTimer);
+        clearTimeout(this._gwUpdatePollTimer);
         this._gwUpdatePollTimer = null;
       }
       this._hostUpdatesReload = null;
@@ -691,20 +692,45 @@
         });
       };
 
-      const startGwPoll = (previousVersion, expectedVersion) => {
+      const stopGwPoll = () => {
+        this._gwUpdatePollGen = (this._gwUpdatePollGen || 0) + 1;
         if (this._gwUpdatePollTimer) {
-          clearInterval(this._gwUpdatePollTimer);
+          clearTimeout(this._gwUpdatePollTimer);
           this._gwUpdatePollTimer = null;
         }
+      };
+
+      const startGwPoll = (previousVersion, expectedVersion) => {
+        stopGwPoll();
+        const gen = this._gwUpdatePollGen;
         let sawRestarting = state.gateway?.state === "restarting";
         let consecutiveErrors = 0;
-        let attempts = 0;
+        let errorStartedAt = 0;
+        const startedAt = Date.now();
+        const baseTimeoutMs = 300000; // 5 min base budget
+        const maxTimeoutMs = 360000;  // extend up to 6 min while live progress keeps advancing
+        const reconnectGraceMs = 90000; // 90s wall-clock reconnect grace during gateway restart
+        let deadline = startedAt + baseTimeoutMs;
+        let lastStageMsg = String(state.gateway?.stageMessage || "");
+        let lastState = String(state.gateway?.state || "");
 
-        this._gwUpdatePollTimer = setInterval(async () => {
-          attempts++;
-          if (attempts > 180) {
-            clearInterval(this._gwUpdatePollTimer);
-            this._gwUpdatePollTimer = null;
+        const scheduleNext = () => {
+          if (this._gwUpdatePollGen !== gen) return;
+          if (Date.now() >= deadline) {
+            stopGwPoll();
+            state.gwWaitingReconnect = false;
+            state.gatewayErr = _t("等待更新超时，请刷新检查当前版本");
+            render();
+            return;
+          }
+          this._gwUpdatePollTimer = setTimeout(tick, 1200);
+        };
+
+        const tick = async () => {
+          this._gwUpdatePollTimer = null;
+          if (this._gwUpdatePollGen !== gen) return;
+          if (Date.now() >= deadline) {
+            stopGwPoll();
             state.gwWaitingReconnect = false;
             state.gatewayErr = _t("等待更新超时，请刷新检查当前版本");
             render();
@@ -712,24 +738,37 @@
           }
           try {
             const r = await fetch("/gateway/self/update");
+            if (this._gwUpdatePollGen !== gen) return;
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const st = await r.json();
+            if (this._gwUpdatePollGen !== gen) return;
             consecutiveErrors = 0;
+            errorStartedAt = 0;
             state.gateway = st;
+
+            const curStageMsg = String(st.stageMessage || "");
+            const curState = String(st.state || "");
+            if (isGwBusy(st) && (curStageMsg !== lastStageMsg || curState !== lastState)) {
+              lastStageMsg = curStageMsg;
+              lastState = curState;
+              const extended = Math.min(startedAt + maxTimeoutMs, Date.now() + 90000);
+              if (extended > deadline) deadline = extended;
+            }
 
             if (st.state === "restarting") {
               sawRestarting = true;
               state.gwWaitingReconnect = true;
               render();
+              scheduleNext();
               return;
             }
             if (isGwBusy(st)) {
               render();
+              scheduleNext();
               return;
             }
             if (st.state === "failed") {
-              clearInterval(this._gwUpdatePollTimer);
-              this._gwUpdatePollTimer = null;
+              stopGwPoll();
               state.gwWaitingReconnect = false;
               state.gatewayErr = st.error || _t("mgy 网关更新失败");
               render();
@@ -739,34 +778,39 @@
             const versionChanged = cur && previousVersion && cur !== previousVersion;
             const reachedExpected = expectedVersion && cur === expectedVersion;
             if (sawRestarting || versionChanged || reachedExpected || st.state === "completed") {
-              clearInterval(this._gwUpdatePollTimer);
-              this._gwUpdatePollTimer = null;
+              stopGwPoll();
               state.gwWaitingReconnect = false;
               state.gatewayNotice = cur && (sawRestarting || versionChanged || reachedExpected)
                 ? `${_t("mgy 网关已升级至")} v${cur}`
                 : (st.stageMessage || _t("mgy 网关更新完成"));
               try {
                 const fr = await fetch("/gateway/self/update?refresh=1");
-                if (fr.ok) state.gateway = await fr.json();
+                if (this._gwUpdatePollGen === gen && fr.ok) state.gateway = await fr.json();
               } catch (_) {}
               render();
               this.refreshSettingsDesktopUpdateRow();
+              return;
             }
+            scheduleNext();
           } catch (_) {
+            if (this._gwUpdatePollGen !== gen) return;
             consecutiveErrors++;
-            if (sawRestarting || attempts <= 40) {
-              state.gwWaitingReconnect = true;
+            const now = Date.now();
+            if (!errorStartedAt) errorStartedAt = now;
+            state.gwWaitingReconnect = true;
+            render();
+            if (now - errorStartedAt >= reconnectGraceMs && consecutiveErrors >= 15) {
+              stopGwPoll();
+              state.gwWaitingReconnect = false;
+              state.gatewayErr = _t("网关重启重连超时，请刷新检查状态");
               render();
-              if (consecutiveErrors >= 35) {
-                clearInterval(this._gwUpdatePollTimer);
-                this._gwUpdatePollTimer = null;
-                state.gwWaitingReconnect = false;
-                state.gatewayErr = _t("网关重启重连超时，请刷新检查状态");
-                render();
-              }
+              return;
             }
+            scheduleNext();
           }
-        }, 1200);
+        };
+
+        scheduleNext();
       };
 
       const loadAll = async (forceRefresh) => {
@@ -947,25 +991,75 @@
           document.getElementById("p4-ssh-add-form")?.classList.add("hidden");
           this.renderRemoteSshSection(container);
         } else {
-          showToast?.(_t("保存远端主机失败"));
+          const errData = await r.json().catch(() => ({}));
+          showToast?.(errData.error || _t("保存远端主机失败"), 3000);
         }
       });
+
+      const parseMultiHop = (rm) => {
+        const rawCandidate = typeof rm?.remoteMultiHopRaw === "string" && rm.remoteMultiHopRaw.trim()
+          ? rm.remoteMultiHopRaw.trim()
+          : (typeof rm?.remoteMultiHop === "string"
+            ? rm.remoteMultiHop.trim()
+            : (typeof rm?.remoteMultiHop?.raw === "string" ? rm.remoteMultiHop.raw.trim() : ""));
+        if (Array.isArray(rm?.remoteMultiHop?.hops) && rm.remoteMultiHop.hops.length > 0) {
+          return { raw: rawCandidate, hops: rm.remoteMultiHop.hops };
+        }
+        if (!rawCandidate) return { raw: "", hops: [] };
+        const hops = rawCandidate.split("|").map((seg) => {
+          const s = seg.trim();
+          if (!s) return null;
+          if (s.includes("://")) {
+            try {
+              const u = new URL(s);
+              return {
+                scheme: u.protocol.replace(/:$/, "").toLowerCase(),
+                host: u.hostname,
+                user: u.username || "",
+                port: u.port ? parseInt(u.port, 10) : 0,
+              };
+            } catch (_) {}
+          }
+          return { host: s };
+        }).filter(Boolean);
+        return { raw: rawCandidate, hops };
+      };
 
       const listEl = document.getElementById("p4-ssh-list");
       try {
         const res = await fetch("/gateway/remotes");
         const data = await res.json().catch(() => ({}));
+        if (!res.ok || data.ok === false) {
+          const msg = data.error || `HTTP ${res.status}`;
+          listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
+          return;
+        }
+        if (data.connectedError) {
+          showToast?.(data.connectedError, 3000);
+        }
         const remotes = Array.isArray(data.remotes) ? data.remotes : [];
-        const connectedIds = new Set((Array.isArray(data.connected) ? data.connected : []).map((c) => c.remoteId || c.name));
+        const connectedIds = new Set();
+        (Array.isArray(data.connected) ? data.connected : []).forEach((c) => {
+          const parsed = parseMultiHop(c);
+          if (c.remoteId) connectedIds.add(c.remoteId);
+          if (c.name) connectedIds.add(c.name);
+          if (parsed.raw) connectedIds.add(parsed.raw);
+        });
         if (!remotes.length) {
           listEl.innerHTML = `<div class="p3-empty">${_esc(_t("暂未配置 SSH 远端主机"))}</div>`;
           return;
         }
         listEl.innerHTML = remotes.map((rm, idx) => {
           const id = rm.remoteId || rm.name || "";
-          const hop = rm.remoteMultiHop?.hops?.[0];
-          const summary = hop?.host ? `${hop.user ? hop.user + "@" : ""}${hop.host}${hop.port && hop.port !== 22 ? ":" + hop.port : ""}` : (rm.description || "");
-          const isConn = connectedIds.has(id);
+          const parsed = parseMultiHop(rm);
+          const summary = parsed.hops.length
+            ? parsed.hops.map((hop) => hop?.host ? `${hop.user ? hop.user + "@" : ""}${hop.host}${hop.port && hop.port !== 22 ? ":" + hop.port : ""}` : "").filter(Boolean).join(" → ")
+            : (rm.description || parsed.raw || "");
+          const isConn = Boolean(
+            (rm.remoteId && connectedIds.has(rm.remoteId)) ||
+            (parsed.raw && connectedIds.has(parsed.raw)) ||
+            (rm.name && connectedIds.has(rm.name))
+          );
           return `<div class="p3-row">
             <div class="p3-row-main">
               <div class="p3-row-title">${_esc(rm.name || summary || id)} ${isConn ? `<span class="p3-badge" style="color:#16a34a;">${_esc(_t("已连接"))}</span>` : ""}</div>
@@ -995,11 +1089,14 @@
           btn.addEventListener("click", async () => {
             const rm = remotes[Number(btn.getAttribute("data-ssh-conn"))];
             if (!rm) return;
-            const hop = rm.remoteMultiHop?.hops?.[0] || {};
+            const parsed = parseMultiHop(rm);
+            const hop = parsed.hops[0] || {};
+            const payload = { name: rm.name || hop.host, remoteId: rm.remoteId, host: hop.host, user: hop.user, port: hop.port };
+            if (parsed.raw) payload.remoteMultiHop = parsed.raw;
             const r = await fetch("/gateway/remotes/connect", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ name: rm.name || hop.host, remoteId: rm.remoteId, host: hop.host, user: hop.user, port: hop.port }),
+              body: JSON.stringify(payload),
             });
             const d = await r.json().catch(() => ({}));
             if (d.job?.jobId) {
@@ -1009,8 +1106,9 @@
             }
           });
         });
-      } catch (_) {
-        listEl.innerHTML = `<div class="p3-empty">${_esc(_t("暂未配置 SSH 远端主机"))}</div>`;
+      } catch (err) {
+        const msg = err?.message || _t("暂未配置 SSH 远端主机");
+        listEl.innerHTML = `<div class="p3-empty" style="color:var(--error,#ef4444);">${_esc(msg)}</div>`;
       }
     },
 
@@ -1175,12 +1273,23 @@
           overlay.classList.add("hidden");
           const contentEl = document.getElementById("md-viewer-content");
           if (snap && contentEl && typeof renderMarkdown === "function") {
-            contentEl.innerHTML = `<div class="p4-warn-box" style="display:flex;justify-content:space-between;align-items:center;"><span>${_esc(_t(`正在查看历史快照 v${idx + 1}`))}</span><button type="button" class="p3-mini-btn" id="p4-snap-latest">${_esc(_t("返回最新版"))}</button></div>` + renderMarkdown(snap.content || "");
-            document.getElementById("p4-snap-latest")?.addEventListener("click", () => {
-              if (typeof openMarkdownViewer === "function" && typeof currentViewerUri === "string") {
-                openMarkdownViewer(currentViewerUri);
+            const renderSnapshot = () => {
+              contentEl.innerHTML = `<div class="p4-warn-box" style="display:flex;justify-content:space-between;align-items:center;"><span>${_esc(_t(`正在查看历史快照 v${idx + 1}`))}</span><button type="button" class="p3-mini-btn" id="p4-snap-latest">${_esc(_t("返回最新版"))}</button></div>` + renderMarkdown(snap.content || "");
+              if (typeof renderAllMermaidDiagrams === "function") renderAllMermaidDiagrams(contentEl);
+              document.getElementById("p4-snap-latest")?.addEventListener("click", () => {
+                window.__rerenderActiveViewerSnapshot = null;
+                if (typeof openMarkdownViewer === "function" && typeof currentViewerUri === "string") {
+                  openMarkdownViewer(currentViewerUri);
+                }
+              });
+              if (typeof window.ensureKatexLoaded === "function" &&
+                  !(window.katex && typeof window.katex.renderToString === "function") &&
+                  contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
+                window.ensureKatexLoaded();
               }
-            });
+            };
+            window.__rerenderActiveViewerSnapshot = renderSnapshot;
+            renderSnapshot();
           }
         });
       });

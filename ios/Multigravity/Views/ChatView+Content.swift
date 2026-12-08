@@ -2072,15 +2072,12 @@ private struct EquatableMessageRow: View, Equatable {
                 HStack {
                     Spacer(minLength: 0)
                     Text(divider)
-                        .font(.system(size: 11, weight: .medium).monospacedDigit())
-                        .foregroundColor(.secondary.opacity(0.85))
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 2.5)
-                        .background(Color.primary.opacity(0.055), in: Capsule())
+                        .font(.system(size: 12, weight: .regular).monospacedDigit())
+                        .foregroundColor(.secondary.opacity(0.82))
                     Spacer(minLength: 0)
                 }
-                .padding(.top, 8)
-                .padding(.bottom, 2)
+                .padding(.top, 12)
+                .padding(.bottom, 12)
                 .accessibilityAddTraits(.isHeader)
             }
             MessageTimestampSwipeRow(

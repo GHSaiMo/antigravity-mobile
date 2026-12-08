@@ -357,6 +357,10 @@ public final class TokenHistoryCache {
 
     private init() {}
 
+    public func matchesSessionKey(_ sessionKey: String) -> Bool {
+        return lastSessionKey == sessionKey
+    }
+
     public func update(_ response: TokenHistoryResponse?, sessionKey: String? = nil) {
         self.history = response
         if response != nil {

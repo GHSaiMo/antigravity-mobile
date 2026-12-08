@@ -7,53 +7,11 @@ public enum MathSymbolProcessor: Sendable {
     
     // MARK: - Symbol Dictionaries
     
-    /// Pre-sorted symbol mappings (longest key first to prevent prefix shadowing)
+    /// Pre-sorted symbol mappings (longest key first to prevent prefix shadowing).
+    /// Math alphabet commands (\mathcal, \mathscr, \mathbb, \mathbbm, \mathds, \mathfrak, \cal, \Bbb, \frak)
+    /// are handled by `replaceMathFontCommands` so braced, brace-less, multi-char, lowercase, and nested forms
+    /// stay consistent across inline/display/bare fallback paths.
     private static let symbolReplacements: [(pattern: String, replacement: String)] = [
-        // Blackboard bold (\mathbb & \mathbbm)
-        (#"\\mathbb\{A\}"#, "𝔸"), (#"\\mathbb\{B\}"#, "𝔹"), (#"\\mathbb\{C\}"#, "ℂ"), (#"\\mathbf\{C\}"#, "ℂ"),
-        (#"\\mathbb\{D\}"#, "𝔻"), (#"\\mathbb\{E\}"#, "𝔼"), (#"\\mathbb\{F\}"#, "𝔽"), (#"\\mathbb\{G\}"#, "𝔾"),
-        (#"\\mathbb\{H\}"#, "ℍ"), (#"\\mathbb\{I\}"#, "𝕀"), (#"\\mathbb\{J\}"#, "𝕁"), (#"\\mathbb\{K\}"#, "𝕂"),
-        (#"\\mathbb\{L\}"#, "𝕃"), (#"\\mathbb\{M\}"#, "𝕄"), (#"\\mathbb\{N\}"#, "ℕ"), (#"\\mathbf\{N\}"#, "ℕ"),
-        (#"\\mathbb\{O\}"#, "𝕆"), (#"\\mathbb\{P\}"#, "ℙ"), (#"\\mathbb\{Q\}"#, "ℚ"), (#"\\mathbf\{Q\}"#, "ℚ"),
-        (#"\\mathbb\{R\}"#, "ℝ"), (#"\\mathbf\{R\}"#, "ℝ"), (#"\\mathbb\{S\}"#, "𝕊"), (#"\\mathbb\{T\}"#, "𝕋"),
-        (#"\\mathbb\{U\}"#, "𝕌"), (#"\\mathbb\{V\}"#, "𝕍"), (#"\\mathbb\{W\}"#, "𝕎"), (#"\\mathbb\{X\}"#, "𝕏"),
-        (#"\\mathbb\{Y\}"#, "𝕐"), (#"\\mathbb\{Z\}"#, "ℤ"), (#"\\mathbf\{Z\}"#, "ℤ"),
-        (#"\\mathbb\{0\}"#, "𝟘"), (#"\\mathbb\{1\}"#, "𝟙"), (#"\\mathbbm\{1\}"#, "𝟙"), (#"\\mathbb\{k\}"#, "𝕜"),
-        
-        // Calligraphic (\mathcal) - full A..Z
-        (#"\\mathcal\{A\}"#, "𝒜"), (#"\\mathcal\{B\}"#, "ℬ"), (#"\\mathcal\{C\}"#, "𝒞"), (#"\\mathcal\{D\}"#, "𝒟"),
-        (#"\\mathcal\{E\}"#, "ℰ"), (#"\\mathcal\{F\}"#, "ℱ"), (#"\\mathcal\{G\}"#, "𝒢"), (#"\\mathcal\{H\}"#, "ℋ"),
-        (#"\\mathcal\{I\}"#, "ℐ"), (#"\\mathcal\{J\}"#, "𝒥"), (#"\\mathcal\{K\}"#, "𝒦"), (#"\\mathcal\{L\}"#, "ℒ"),
-        (#"\\mathcal\{M\}"#, "ℳ"), (#"\\mathcal\{N\}"#, "𝒩"), (#"\\mathcal\{O\}"#, "𝒪"), (#"\\mathcal\{P\}"#, "𝒫"),
-        (#"\\mathcal\{Q\}"#, "𝒬"), (#"\\mathcal\{R\}"#, "ℛ"), (#"\\mathcal\{S\}"#, "𝒮"), (#"\\mathcal\{T\}"#, "𝒯"),
-        (#"\\mathcal\{U\}"#, "𝒰"), (#"\\mathcal\{V\}"#, "𝒱"), (#"\\mathcal\{W\}"#, "𝒲"), (#"\\mathcal\{X\}"#, "𝒳"),
-        (#"\\mathcal\{Y\}"#, "𝒴"), (#"\\mathcal\{Z\}"#, "𝒵"),
-        
-        // Script (\mathscr) - full A..Z
-        (#"\\mathscr\{A\}"#, "𝒜"), (#"\\mathscr\{B\}"#, "ℬ"), (#"\\mathscr\{C\}"#, "𝒞"), (#"\\mathscr\{D\}"#, "𝒟"),
-        (#"\\mathscr\{E\}"#, "ℰ"), (#"\\mathscr\{F\}"#, "ℱ"), (#"\\mathscr\{G\}"#, "𝒢"), (#"\\mathscr\{H\}"#, "ℋ"),
-        (#"\\mathscr\{I\}"#, "ℐ"), (#"\\mathscr\{J\}"#, "𝒥"), (#"\\mathscr\{K\}"#, "𝒦"), (#"\\mathscr\{L\}"#, "ℒ"),
-        (#"\\mathscr\{M\}"#, "ℳ"), (#"\\mathscr\{N\}"#, "𝒩"), (#"\\mathscr\{O\}"#, "𝒪"), (#"\\mathscr\{P\}"#, "𝒫"),
-        (#"\\mathscr\{Q\}"#, "𝒬"), (#"\\mathscr\{R\}"#, "ℛ"), (#"\\mathscr\{S\}"#, "𝒮"), (#"\\mathscr\{T\}"#, "𝒯"),
-        (#"\\mathscr\{U\}"#, "𝒰"), (#"\\mathscr\{V\}"#, "𝒱"), (#"\\mathscr\{W\}"#, "𝒲"), (#"\\mathscr\{X\}"#, "𝒳"),
-        (#"\\mathscr\{Y\}"#, "𝒴"), (#"\\mathscr\{Z\}"#, "𝒵"),
-        
-        // Fraktur (\mathfrak) - A..Z, a..z
-        (#"\\mathfrak\{A\}"#, "𝔄"), (#"\\mathfrak\{B\}"#, "𝔅"), (#"\\mathfrak\{C\}"#, "ℭ"), (#"\\mathfrak\{D\}"#, "𝔇"),
-        (#"\\mathfrak\{E\}"#, "𝔈"), (#"\\mathfrak\{F\}"#, "𝔉"), (#"\\mathfrak\{G\}"#, "𝔊"), (#"\\mathfrak\{H\}"#, "ℌ"),
-        (#"\\mathfrak\{I\}"#, "ℑ"), (#"\\mathfrak\{J\}"#, "𝔍"), (#"\\mathfrak\{K\}"#, "𝔎"), (#"\\mathfrak\{L\}"#, "𝔏"),
-        (#"\\mathfrak\{M\}"#, "𝔐"), (#"\\mathfrak\{N\}"#, "𝔑"), (#"\\mathfrak\{O\}"#, "𝔒"), (#"\\mathfrak\{P\}"#, "𝔓"),
-        (#"\\mathfrak\{Q\}"#, "𝔔"), (#"\\mathfrak\{R\}"#, "ℜ"), (#"\\mathfrak\{S\}"#, "𝔖"), (#"\\mathfrak\{T\}"#, "𝔗"),
-        (#"\\mathfrak\{U\}"#, "𝔘"), (#"\\mathfrak\{V\}"#, "𝔙"), (#"\\mathfrak\{W\}"#, "𝔚"), (#"\\mathfrak\{X\}"#, "𝔛"),
-        (#"\\mathfrak\{Y\}"#, "𝔜"), (#"\\mathfrak\{Z\}"#, "ℨ"),
-        (#"\\mathfrak\{a\}"#, "𝔞"), (#"\\mathfrak\{b\}"#, "𝔟"), (#"\\mathfrak\{c\}"#, "𝔠"), (#"\\mathfrak\{d\}"#, "𝔡"),
-        (#"\\mathfrak\{e\}"#, "𝔢"), (#"\\mathfrak\{f\}"#, "𝔣"), (#"\\mathfrak\{g\}"#, "𝔤"), (#"\\mathfrak\{h\}"#, "𝔥"),
-        (#"\\mathfrak\{i\}"#, "𝔦"), (#"\\mathfrak\{j\}"#, "𝔧"), (#"\\mathfrak\{k\}"#, "𝔨"), (#"\\mathfrak\{l\}"#, "𝔩"),
-        (#"\\mathfrak\{m\}"#, "𝔪"), (#"\\mathfrak\{n\}"#, "𝔫"), (#"\\mathfrak\{o\}"#, "𝔬"), (#"\\mathfrak\{p\}"#, "𝔭"),
-        (#"\\mathfrak\{q\}"#, "𝔮"), (#"\\mathfrak\{r\}"#, "𝔯"), (#"\\mathfrak\{s\}"#, "𝔰"), (#"\\mathfrak\{t\}"#, "𝔱"),
-        (#"\\mathfrak\{u\}"#, "𝔲"), (#"\\mathfrak\{v\}"#, "𝔳"), (#"\\mathfrak\{w\}"#, "𝔴"), (#"\\mathfrak\{x\}"#, "𝔵"),
-        (#"\\mathfrak\{y\}"#, "𝔶"), (#"\\mathfrak\{z\}"#, "𝔷"),
-        
         // Delimiters, Brackets & Norms
         (#"\\langle"#, "⟨"),
         (#"\\rangle"#, "⟩"),
@@ -489,6 +447,338 @@ public enum MathSymbolProcessor: Sendable {
         "log", "ln", "lg", "sin", "cos", "tan", "cot", "sec", "csc", "Pr"
     ]
     
+    // MARK: - Math Alphabet Unicode Maps (\mathcal, \mathscr, \mathbb, \mathfrak, \cal, \Bbb, \frak)
+
+    private enum MathFontStyle {
+        case script
+        case blackboard
+        case fraktur
+    }
+
+    private static let calligraphicCharMap: [Character: String] = [
+        "A": "𝒜", "B": "ℬ", "C": "𝒞", "D": "𝒟", "E": "ℰ", "F": "ℱ", "G": "𝒢", "H": "ℋ",
+        "I": "ℐ", "J": "𝒥", "K": "𝒦", "L": "ℒ", "M": "ℳ", "N": "𝒩", "O": "𝒪", "P": "𝒫",
+        "Q": "𝒬", "R": "ℛ", "S": "𝒮", "T": "𝒯", "U": "𝒰", "V": "𝒱", "W": "𝒲", "X": "𝒳",
+        "Y": "𝒴", "Z": "𝒵",
+        "a": "𝒶", "b": "𝒷", "c": "𝒸", "d": "𝒹", "e": "ℯ", "f": "𝒻", "g": "ℊ", "h": "𝒽",
+        "i": "𝒾", "j": "𝒿", "k": "𝓀", "l": "𝓁", "m": "𝓂", "n": "𝓃", "o": "ℴ", "p": "𝓅",
+        "q": "𝓆", "r": "𝓇", "s": "𝓈", "t": "𝓉", "u": "𝓊", "v": "𝓋", "w": "𝓌", "x": "𝓍",
+        "y": "𝓎", "z": "𝓏"
+    ]
+
+    private static let blackboardCharMap: [Character: String] = [
+        "A": "𝔸", "B": "𝔹", "C": "ℂ", "D": "𝔻", "E": "𝔼", "F": "𝔽", "G": "𝔾", "H": "ℍ",
+        "I": "𝕀", "J": "𝕁", "K": "𝕂", "L": "𝕃", "M": "𝕄", "N": "ℕ", "O": "𝕆", "P": "ℙ",
+        "Q": "ℚ", "R": "ℝ", "S": "𝕊", "T": "𝕋", "U": "𝕌", "V": "𝕍", "W": "𝕎", "X": "𝕏",
+        "Y": "𝕐", "Z": "ℤ",
+        "a": "𝕒", "b": "𝕓", "c": "𝕔", "d": "𝕕", "e": "𝕖", "f": "𝕗", "g": "𝕘", "h": "𝕙",
+        "i": "𝕚", "j": "𝕛", "k": "𝕜", "l": "𝕝", "m": "𝕞", "n": "𝕟", "o": "𝕠", "p": "𝕡",
+        "q": "𝕢", "r": "𝕣", "s": "𝕤", "t": "𝕥", "u": "𝕦", "v": "𝕧", "w": "𝕨", "x": "𝕩",
+        "y": "𝕪", "z": "𝕫",
+        "0": "𝟘", "1": "𝟙", "2": "𝟚", "3": "𝟛", "4": "𝟜", "5": "𝟝", "6": "𝟞", "7": "𝟟",
+        "8": "𝟠", "9": "𝟡"
+    ]
+
+    private static let frakturCharMap: [Character: String] = [
+        "A": "𝔄", "B": "𝔅", "C": "ℭ", "D": "𝔇", "E": "𝔈", "F": "𝔉", "G": "𝔊", "H": "ℌ",
+        "I": "ℑ", "J": "𝔍", "K": "𝔎", "L": "𝔏", "M": "𝔐", "N": "𝔑", "O": "𝔒", "P": "𝔓",
+        "Q": "𝔔", "R": "ℜ", "S": "𝔖", "T": "𝔗", "U": "𝔘", "V": "𝔙", "W": "𝔚", "X": "𝔛",
+        "Y": "𝔜", "Z": "ℨ",
+        "a": "𝔞", "b": "𝔟", "c": "𝔠", "d": "𝔡", "e": "𝔢", "f": "𝔣", "g": "𝔤", "h": "𝔥",
+        "i": "𝔦", "j": "𝔧", "k": "𝔨", "l": "𝔩", "m": "𝔪", "n": "𝔫", "o": "𝔬", "p": "𝔭",
+        "q": "𝔮", "r": "𝔯", "s": "𝔰", "t": "𝔱", "u": "𝔲", "v": "𝔳", "w": "𝔴", "x": "𝔵",
+        "y": "𝔶", "z": "𝔷"
+    ]
+
+    private static func mathFontStyle(for cmdName: String) -> MathFontStyle? {
+        switch cmdName {
+        case "mathcal", "mathscr", "mathbfcal", "cal":
+            return .script
+        case "mathbb", "mathbbm", "mathbbmss", "mathbbmtt", "mathds", "Bbb":
+            return .blackboard
+        case "mathfrak", "frak":
+            return .fraktur
+        default:
+            return nil
+        }
+    }
+
+    private static func isGroupSwitchFontCommand(_ cmdName: String) -> Bool {
+        cmdName == "cal" || cmdName == "Bbb" || cmdName == "frak"
+    }
+
+    private static func isAsciiLetter(_ ch: Character) -> Bool {
+        ch.isASCII && ch.isLetter
+    }
+
+    private static func isAsciiAlphaNumBase(_ ch: Character) -> Bool {
+        guard let first = ch.unicodeScalars.first, first.isASCII else { return false }
+        let v = first.value
+        return (v >= 0x41 && v <= 0x5A) || (v >= 0x61 && v <= 0x7A) || (v >= 0x30 && v <= 0x39)
+    }
+
+    private static func mapCharForMathFont(_ ch: Character, style: MathFontStyle) -> String {
+        guard let firstScalar = ch.unicodeScalars.first, firstScalar.isASCII else {
+            return String(ch)
+        }
+        let base = Character(firstScalar)
+        let mapped: String?
+        switch style {
+        case .script: mapped = calligraphicCharMap[base]
+        case .blackboard: mapped = blackboardCharMap[base]
+        case .fraktur: mapped = frakturCharMap[base]
+        }
+        guard let mapped else { return String(ch) }
+        if ch.unicodeScalars.count == 1 {
+            return mapped
+        }
+        var out = mapped
+        for scalar in ch.unicodeScalars.dropFirst() {
+            out.unicodeScalars.append(scalar)
+        }
+        return out
+    }
+
+    private static func findMatchingCloseBrace(in chars: [Character], openIdx: Int) -> Int? {
+        guard openIdx >= 0, openIdx < chars.count, chars[openIdx] == "{" else { return nil }
+        var depth = 0
+        var k = openIdx
+        while k < chars.count {
+            if chars[k] == "\\" && k + 1 < chars.count {
+                k += 2
+                continue
+            }
+            if chars[k] == "{" {
+                depth += 1
+            } else if chars[k] == "}" {
+                depth -= 1
+                if depth == 0 { return k }
+            }
+            k += 1
+        }
+        return nil
+    }
+
+    private static func styleMathFontText(_ inner: String, style: MathFontStyle) -> String {
+        guard !inner.isEmpty else { return "" }
+        let chars = Array(inner)
+        let n = chars.count
+        var out = ""
+        out.reserveCapacity(inner.count * 2)
+        var k = 0
+        while k < n {
+            let ch = chars[k]
+            if ch == "\\" {
+                if k + 1 < n && isAsciiLetter(chars[k + 1]) {
+                    var end = k + 1
+                    while end < n && isAsciiLetter(chars[end]) { end += 1 }
+                    out.append(contentsOf: chars[k..<end])
+                    k = end
+                } else if k + 1 < n {
+                    out.append(chars[k])
+                    out.append(chars[k + 1])
+                    k += 2
+                } else {
+                    out.append(ch)
+                    k += 1
+                }
+                continue
+            }
+            if ch == "_" || ch == "^" {
+                out.append(ch)
+                k += 1
+                while k < n && (chars[k] == " " || chars[k] == "\t") {
+                    out.append(chars[k])
+                    k += 1
+                }
+                if k < n && chars[k] == "{" {
+                    if let closeIdx = findMatchingCloseBrace(in: chars, openIdx: k) {
+                        out.append(contentsOf: chars[k...closeIdx])
+                        k = closeIdx + 1
+                        continue
+                    }
+                } else if k < n {
+                    if chars[k] == "\\" && k + 1 < n && isAsciiLetter(chars[k + 1]) {
+                        var end = k + 1
+                        while end < n && isAsciiLetter(chars[end]) { end += 1 }
+                        out.append(contentsOf: chars[k..<end])
+                        k = end
+                    } else {
+                        out.append(chars[k])
+                        k += 1
+                    }
+                    continue
+                }
+                continue
+            }
+            out.append(contentsOf: mapCharForMathFont(ch, style: style))
+            k += 1
+        }
+        return out
+    }
+
+    /// Transforms math alphabet commands (`\mathcal`, `\mathscr`, `\mathbb`, `\mathbbm`, `\mathds`,
+    /// `\mathfrak`, `\mathbfcal`, `\cal`, `\Bbb`, `\frak`) into Unicode mathematical glyphs,
+    /// supporting braced (`\mathcal{L}`, `\mathcal {L}`), brace-less (`\mathcal L`), multi-char (`\mathcal{AB}`),
+    /// lowercase (`\mathcal{a}`), nested braces (`\mathcal{L_{total}}`), and group-switch (`{\cal L}`) forms.
+    private static func replaceMathFontCommands(_ input: String, isMathMode: Bool, depth: Int = 0) -> String {
+        guard input.contains("\\"), depth < 8 else { return input }
+        let chars = Array(input)
+        let n = chars.count
+        var out = ""
+        out.reserveCapacity(input.count)
+        var i = 0
+
+        while i < n {
+            // Group-switch form: {\cal L}, {\Bbb R}, {\frak g}
+            if chars[i] == "{" {
+                var p = i + 1
+                while p < n && (chars[p] == " " || chars[p] == "\t") { p += 1 }
+                if p < n && chars[p] == "\\" && p + 1 < n && isAsciiLetter(chars[p + 1]) {
+                    var cmdEnd = p + 1
+                    while cmdEnd < n && isAsciiLetter(chars[cmdEnd]) { cmdEnd += 1 }
+                    let switchCmd = String(chars[(p + 1)..<cmdEnd])
+                    if isGroupSwitchFontCommand(switchCmd),
+                       let style = mathFontStyle(for: switchCmd),
+                       (cmdEnd >= n || chars[cmdEnd] != "{"),
+                       let closeIdx = findMatchingCloseBrace(in: chars, openIdx: i) {
+                        var contentStart = cmdEnd
+                        while contentStart < closeIdx && (chars[contentStart] == " " || chars[contentStart] == "\t") {
+                            contentStart += 1
+                        }
+                        var contentEnd = closeIdx
+                        while contentEnd > contentStart && (chars[contentEnd - 1] == " " || chars[contentEnd - 1] == "\t") {
+                            contentEnd -= 1
+                        }
+                        let rawInner = contentStart < contentEnd ? String(chars[contentStart..<contentEnd]) : ""
+                        let resolvedInner = rawInner.contains("\\")
+                            ? replaceMathFontCommands(rawInner, isMathMode: isMathMode, depth: depth + 1)
+                            : rawInner
+                        let styled = styleMathFontText(resolvedInner, style: style)
+                        if isMathMode && i > 0 && (chars[i - 1] == "_" || chars[i - 1] == "^") {
+                            out.append("{")
+                            out.append(contentsOf: styled)
+                            out.append("}")
+                        } else {
+                            out.append(contentsOf: styled)
+                        }
+                        i = closeIdx + 1
+                        continue
+                    }
+                }
+                out.append(chars[i])
+                i += 1
+                continue
+            }
+
+            if chars[i] == "\\" && i + 1 < n {
+                if !isAsciiLetter(chars[i + 1]) {
+                    out.append(chars[i])
+                    out.append(chars[i + 1])
+                    i += 2
+                    continue
+                }
+                var j = i + 1
+                while j < n && isAsciiLetter(chars[j]) { j += 1 }
+                let cmdName = String(chars[(i + 1)..<j])
+                guard let style = mathFontStyle(for: cmdName) else {
+                    out.append(contentsOf: chars[i..<j])
+                    i = j
+                    continue
+                }
+
+                var argStart = j
+                while argStart < n && (chars[argStart] == " " || chars[argStart] == "\t") {
+                    argStart += 1
+                }
+                guard argStart < n else {
+                    out.append(contentsOf: chars[i..<j])
+                    i = j
+                    continue
+                }
+
+                if chars[argStart] == "{" {
+                    if let closeIdx = findMatchingCloseBrace(in: chars, openIdx: argStart) {
+                        var contentStart = argStart + 1
+                        while contentStart < closeIdx && (chars[contentStart] == " " || chars[contentStart] == "\t") {
+                            contentStart += 1
+                        }
+                        var contentEnd = closeIdx
+                        while contentEnd > contentStart && (chars[contentEnd - 1] == " " || chars[contentEnd - 1] == "\t") {
+                            contentEnd -= 1
+                        }
+                        let rawInner = contentStart < contentEnd ? String(chars[contentStart..<contentEnd]) : ""
+                        let resolvedInner = rawInner.contains("\\")
+                            ? replaceMathFontCommands(rawInner, isMathMode: isMathMode, depth: depth + 1)
+                            : rawInner
+                        let styled = styleMathFontText(resolvedInner, style: style)
+                        if isMathMode && i > 0 && (chars[i - 1] == "_" || chars[i - 1] == "^") {
+                            out.append("{")
+                            out.append(contentsOf: styled)
+                            out.append("}")
+                        } else {
+                            out.append(contentsOf: styled)
+                        }
+                        i = closeIdx + 1
+                        continue
+                    }
+                    out.append(contentsOf: chars[i..<j])
+                    i = j
+                    continue
+                }
+
+                let argChar = chars[argStart]
+                if argChar == "\\" || argChar == "}" || argChar == "\n" || argChar == "\r" {
+                    out.append(contentsOf: chars[i..<j])
+                    i = j
+                    continue
+                }
+
+                if isAsciiAlphaNumBase(argChar) {
+                    if !isMathMode {
+                        let nextIsAsciiLetter = (argStart + 1 < n) && isAsciiLetter(chars[argStart + 1])
+                        if nextIsAsciiLetter {
+                            out.append(contentsOf: chars[i..<j])
+                            i = j
+                            continue
+                        }
+                    }
+                    let styled = mapCharForMathFont(argChar, style: style)
+                    if isMathMode && i > 0 && (chars[i - 1] == "_" || chars[i - 1] == "^") {
+                        out.append("{")
+                        out.append(contentsOf: styled)
+                        out.append("}")
+                    } else {
+                        out.append(contentsOf: styled)
+                    }
+                    i = argStart + 1
+                    continue
+                }
+
+                if isMathMode && !argChar.isWhitespace && argChar != "_" && argChar != "^" {
+                    let styled = mapCharForMathFont(argChar, style: style)
+                    if i > 0 && (chars[i - 1] == "_" || chars[i - 1] == "^") {
+                        out.append("{")
+                        out.append(contentsOf: styled)
+                        out.append("}")
+                    } else {
+                        out.append(contentsOf: styled)
+                    }
+                    i = argStart + 1
+                    continue
+                }
+
+                out.append(contentsOf: chars[i..<j])
+                i = j
+                continue
+            }
+
+            out.append(chars[i])
+            i += 1
+        }
+        return out
+    }
+
     /// Performs a single-pass scan replacing LaTeX \commands with Unicode symbols.
     private static func replaceSymbolsSinglePass(_ input: String) -> String {
         guard input.contains("\\") else { return input }
@@ -543,13 +833,10 @@ public enum MathSymbolProcessor: Sendable {
     
     // Preserves grouping braces when \text{...} is directly attached to _ or ^ without outer braces (e.g., _\text{主语} -> _{主语})
     private static let subSupTextWrapperRegex = try? NSRegularExpression(
-        pattern: #"([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}"#
+        pattern: #"([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}"#
     )
     private static let textWrapperRegex = try? NSRegularExpression(
-        pattern: #"\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}"#
-    )
-    private static let fontFallbackRegex = try? NSRegularExpression(
-        pattern: #"\\(?:mathcal|mathscr|mathbb|mathfrak|mathbbm)\{([^{}]*)\}"#
+        pattern: #"\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}"#
     )
     private static let colorWrapperRegex = try? NSRegularExpression(
         pattern: #"\\(?:textcolor|color)\{[^{}]*\}\{([^{}]*)\}|\\color\{[^{}]*\}"#
@@ -606,15 +893,49 @@ public enum MathSymbolProcessor: Sendable {
     private static let mathTagRegex = try? NSRegularExpression(pattern: #"\\tag\*?\{([^{}]*)\}"#)
     private static let mathLabelRegex = try? NSRegularExpression(pattern: #"[ \t]*\\label\s*\{([^{}]*)\}"#)
 
-    /// Strips KaTeX-unsupported equation metadata such as `\label{...}` before passing LaTeX to KaTeX.
+    private static let subequationsEnvRegex = try? NSRegularExpression(pattern: #"\\(?:begin|end)\{subequations\}"#)
+    private static let eqrefRegex = try? NSRegularExpression(pattern: #"\\eqref\{([^{}]*)\}"#)
+    private static let mathbbAliasRegex = try? NSRegularExpression(pattern: #"\\(?:mathbbm(?:ss|tt)?|mathds)(?![A-Za-z])"#)
+    private static let mathbfcalAliasRegex = try? NSRegularExpression(pattern: #"\\mathbfcal(?![A-Za-z])"#)
+
+    /// Strips KaTeX-unsupported equation metadata and normalizes common AMS environments before passing LaTeX to KaTeX.
     public static func sanitizeForKaTeX(_ latex: String) -> String {
-        let trimmed = latex.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, trimmed.contains("\\label"), let regex = mathLabelRegex else {
-            return trimmed
+        var s = LaTeXDocumentConverter.stripSingleOuterMathDelimiter(latex, allowSingleDollar: false)
+        guard !s.isEmpty else { return "" }
+        if s.contains("\\label"), let regex = mathLabelRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
         }
-        return regex
-            .stringByReplacingMatches(in: trimmed, range: NSRange(location: 0, length: (trimmed as NSString).length), withTemplate: "")
-            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.contains("subequations"), let regex = subequationsEnvRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: "")
+        }
+        if s.contains("multline") {
+            s = s.replacingOccurrences(of: #"\begin{multline}"#, with: #"\begin{gather}"#)
+                .replacingOccurrences(of: #"\end{multline}"#, with: #"\end{gather}"#)
+                .replacingOccurrences(of: #"\begin{multline*}"#, with: #"\begin{gather*}"#)
+                .replacingOccurrences(of: #"\end{multline*}"#, with: #"\end{gather*}"#)
+        }
+        if s.contains("flalign") {
+            s = s.replacingOccurrences(of: #"\begin{flalign}"#, with: #"\begin{align}"#)
+                .replacingOccurrences(of: #"\end{flalign}"#, with: #"\end{align}"#)
+                .replacingOccurrences(of: #"\begin{flalign*}"#, with: #"\begin{align*}"#)
+                .replacingOccurrences(of: #"\end{flalign*}"#, with: #"\end{align*}"#)
+        }
+        if s.contains("eqnarray") {
+            s = s.replacingOccurrences(of: #"\begin{eqnarray*}"#, with: #"\begin{aligned}"#)
+                .replacingOccurrences(of: #"\end{eqnarray*}"#, with: #"\end{aligned}"#)
+                .replacingOccurrences(of: #"\begin{eqnarray}"#, with: #"\begin{aligned}"#)
+                .replacingOccurrences(of: #"\end{eqnarray}"#, with: #"\end{aligned}"#)
+        }
+        if (s.contains(#"\mathbbm"#) || s.contains(#"\mathds"#)), let regex = mathbbAliasRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: #"\\mathbb"#)
+        }
+        if s.contains(#"\mathbfcal"#), let regex = mathbfcalAliasRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: #"\\mathcal"#)
+        }
+        if s.contains(#"\eqref"#), let regex = eqrefRegex {
+            s = regex.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: #"(\\text{$1})"#)
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
     }
     private static let negatedOpRegex = try? NSRegularExpression(
         pattern: #"\\not\s*(\\(?:in|equiv|sim|approx|cong|subset|subseteq|supset|supseteq|parallel|mid)\b|=)"#
@@ -672,20 +993,7 @@ public enum MathSymbolProcessor: Sendable {
         // 5. Transform standalone LaTeX constructs & symbol commands in bare prose
         // CRITICAL: Never run bare _ or ^ subscript/superscript replacements on prose outside math blocks!
         if protectedText.contains("\\") {
-            protectedText = unwrapTextAndFontCommands(protectedText)
-            protectedText = replaceUnderOverBraces(protectedText)
-            protectedText = replaceExtensibleArrows(protectedText)
-            protectedText = replaceStructuralMathCommands(protectedText)
-            protectedText = cleanSizingAndDelimiters(protectedText, isMathMode: false)
-            protectedText = replaceSymbolsSinglePass(protectedText)
-            if let fontFallbackRegex = Self.fontFallbackRegex {
-                protectedText = fontFallbackRegex.stringByReplacingMatches(
-                    in: protectedText,
-                    range: NSRange(location: 0, length: (protectedText as NSString).length),
-                    withTemplate: "$1"
-                )
-            }
-            protectedText = replaceBareOperatorLimits(protectedText)
+            protectedText = processBareLatex(protectedText)
         }
         
         // 6. Restore inline code spans
@@ -1074,7 +1382,10 @@ public enum MathSymbolProcessor: Sendable {
     
     private static func cleanArrowLabel(_ label: String) -> String {
         var s = unwrapTextAndFontCommands(label.trimmingCharacters(in: .whitespacesAndNewlines))
+        s = replaceMathFontCommands(s, isMathMode: true)
+        if s.contains("\\") { s = unwrapTextAndFontCommands(s) }
         s = replaceSymbolsSinglePass(s)
+        if s.contains("\\") { s = replaceMathFontCommands(s, isMathMode: true) }
         s = s.replacingOccurrences(of: "{", with: "").replacingOccurrences(of: "}", with: "")
         s = s.replacingOccurrences(of: "[ \\t]+", with: " ", options: .regularExpression)
         return s.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1148,8 +1459,12 @@ public enum MathSymbolProcessor: Sendable {
     public static func cleanMathExpression(_ input: String) -> String {
         var str = input
         
-        // 1. Unwrap \text{...}, \mathrm{...}, \mathbf{...}, \textcolor{...}{...}
+        // 1. Unwrap \text{...}, \mathrm{...}, \mathbf{...}, \textcolor{...}{...} and resolve math alphabet commands
         str = unwrapTextAndFontCommands(str)
+        str = replaceMathFontCommands(str, isMathMode: true)
+        if str.contains("\\") {
+            str = unwrapTextAndFontCommands(str)
+        }
         
         // 2. Underbrace & Overbrace: \underbrace{a}_{b} -> a〔b〕
         str = replaceUnderOverBraces(str)
@@ -1185,14 +1500,10 @@ public enum MathSymbolProcessor: Sendable {
         // 6. Bracket & sizing cleanups
         str = cleanSizingAndDelimiters(str, isMathMode: true)
         
-        // 7. Replace LaTeX symbols using single-pass scanner
+        // 7. Replace LaTeX symbols using single-pass scanner, then clean any remaining math font commands (e.g. \mathcal \alpha, \mathcal \hat{L})
         str = replaceSymbolsSinglePass(str)
-        if let fontFallbackRegex = Self.fontFallbackRegex {
-            str = fontFallbackRegex.stringByReplacingMatches(
-                in: str,
-                range: NSRange(location: 0, length: (str as NSString).length),
-                withTemplate: "$1"
-            )
+        if str.contains("\\") {
+            str = replaceMathFontCommands(str, isMathMode: true)
         }
         
         // 8. Convert superscripts: ^{...} and ^x
@@ -1284,6 +1595,10 @@ public enum MathSymbolProcessor: Sendable {
         #"\argmax_"#, #"\argmin_"#, #"\bigcup_"#, #"\bigcap_"#, #"\bigoplus_"#, #"\bigotimes_"#
     ]
     
+    private static let richMathFontCommandRegex = try? NSRegularExpression(
+        pattern: #"\\(?:mathcal|mathscr|mathbbm?(?:ss|tt)?|mathds|mathfrak|mathbfcal|cal|Bbb|frak)(?![A-Za-z])"#
+    )
+
     /// Determines whether an inline LaTeX expression benefits from full KaTeX 2D typesetting
     /// instead of lightweight inline Unicode text.
     public static func needsRichMathRendering(_ latex: String) -> Bool {
@@ -1291,6 +1606,12 @@ public enum MathSymbolProcessor: Sendable {
         guard !trimmed.isEmpty else { return false }
         for cmd in complexMathCommands {
             if trimmed.contains(cmd) { return true }
+        }
+        if trimmed.contains("\\"), let fontRegex = Self.richMathFontCommandRegex {
+            let ns = trimmed as NSString
+            if fontRegex.firstMatch(in: trimmed, range: NSRange(location: 0, length: ns.length)) != nil {
+                return true
+            }
         }
         // Combined sub + sup on the same expression (e.g. x_i^2, A_{ij}^{(k)}, \sum_{i} x_i^2)
         if trimmed.contains("_") && trimmed.contains("^") {
@@ -1356,17 +1677,17 @@ public enum MathSymbolProcessor: Sendable {
     public static func processBareLatex(_ text: String) -> String {
         guard text.contains("\\") else { return text }
         var out = unwrapTextAndFontCommands(text)
+        out = replaceMathFontCommands(out, isMathMode: false)
+        if out.contains("\\") {
+            out = unwrapTextAndFontCommands(out)
+        }
         out = replaceUnderOverBraces(out)
         out = replaceExtensibleArrows(out)
         out = replaceStructuralMathCommands(out)
         out = cleanSizingAndDelimiters(out, isMathMode: false)
         out = replaceSymbolsSinglePass(out)
-        if let fontFallbackRegex = Self.fontFallbackRegex {
-            out = fontFallbackRegex.stringByReplacingMatches(
-                in: out,
-                range: NSRange(location: 0, length: (out as NSString).length),
-                withTemplate: "$1"
-            )
+        if out.contains("\\") {
+            out = replaceMathFontCommands(out, isMathMode: false)
         }
         out = replaceBareOperatorLimits(out)
         return out

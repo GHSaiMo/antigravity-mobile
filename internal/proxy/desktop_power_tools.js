@@ -2486,18 +2486,17 @@
         display: flex;
         justify-content: center;
         align-items: center;
-        padding: 8px 0 4px;
+        padding: 16px 0 18px;
         pointer-events: none;
         user-select: none;
       }
       .mgy-time-divider-pill {
-        font-size: 11px;
-        line-height: 1.3;
+        font-size: 12px;
+        font-weight: 400;
+        line-height: 1.35;
         font-variant-numeric: tabular-nums;
         color: var(--mgy-ink-3);
-        background: var(--mgy-surface-hover);
-        padding: 2px 9px;
-        border-radius: 999px;
+        opacity: 0.85;
         letter-spacing: 0.01em;
       }
       [data-mgy-time-host="1"] {
@@ -4730,7 +4729,6 @@
     const now = new Date();
     const hm = fmtHM(d);
     if (sameDay(d, now)) {
-      if (!prevDate || !sameDay(prevDate, d)) return `${MGY_TIME_I18N.today} ${hm}`;
       return hm;
     }
     if (isYesterday(d, now)) return `${MGY_TIME_I18N.yesterday} ${hm}`;

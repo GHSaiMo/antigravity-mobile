@@ -225,28 +225,71 @@ func TestPhase4RemotesConnectAndPrompt(t *testing.T) {
 }
 
 func TestPhase4LoopbackOAuthCallbackForwardSecurity(t *testing.T) {
-	// Spin up a local OAuth callback listener
+	// Spin up a second server that must NEVER be hit via HTTP redirect
+	redirectTargetHit := false
+	redirectTarget := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		redirectTargetHit = true
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer redirectTarget.Close()
+
+	// Spin up local OAuth callback listeners (normal + redirecting)
 	cbHit := false
 	cbServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/oauth/cb" && r.URL.Query().Get("code") == "xyz" {
 			cbHit = true
 		}
+		if r.URL.Path == "/oauth/redir" {
+			http.Redirect(w, r, redirectTarget.URL+"/leaked", http.StatusFound)
+			return
+		}
 		w.WriteHeader(http.StatusOK)
 	}))
 	defer cbServer.Close()
 
-	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+	// Spin up a mock "gateway" server to ensure own-port rejection works even without port in r.Host
+	gwHit := false
+	gwServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		gwHit = true
 		w.WriteHeader(http.StatusOK)
-	})
+	}))
+	defer gwServer.Close()
+	gwURL, _ := url.Parse(gwServer.URL)
+	gwPort, _ := strconv.Atoi(gwURL.Port())
 
-	// Reject external host
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/StartMcpOAuthSignIn":
+			redirectURI := cbServer.URL + "/oauth/cb"
+			if strings.Contains(r.Header.Get("X-Test-Target"), "redir") {
+				redirectURI = cbServer.URL + "/oauth/redir"
+			}
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"authUrl": "https://auth.example.com/authorize?redirect_uri=" + url.QueryEscape(redirectURI),
+			})
+		case "/exa.language_server_pb.LanguageServerService/StartPluginAuthSignIn":
+			// Even if upstream returned gateway's own port as redirect_uri, gateway must still block it
+			_ = json.NewEncoder(w).Encode(map[string]string{
+				"authUrl": "https://auth.example.com/authorize?redirect_uri=" + url.QueryEscape(gwServer.URL+"/api/v1/devices"),
+			})
+		default:
+			w.WriteHeader(http.StatusOK)
+		}
+	})
+	p.SetGatewayListenPort(gwPort)
+
+	now := time.Date(2026, 12, 7, 10, 0, 0, 0, time.UTC)
+	p.oauthLoopbackNow = func() time.Time { return now }
+
+	// 1. Reject external host
 	rec := httptest.NewRecorder()
 	p.HandleMcpOAuth(rec, httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"http://evil.com:8080/cb"}`)))
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("expected 400 for external host, got %d", rec.Code)
 	}
 
-	// Reject language_server port itself
+	// 2. Reject language_server port itself
 	lsPort, _ := p.ActiveUpstream()
 	rec = httptest.NewRecorder()
 	p.HandleMcpOAuth(rec, httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"http://127.0.0.1:`+strconv.Itoa(lsPort)+`/cb"}`)))
@@ -254,14 +297,87 @@ func TestPhase4LoopbackOAuthCallbackForwardSecurity(t *testing.T) {
 		t.Fatalf("expected 400 for lsPort, got %d", rec.Code)
 	}
 
-	// Accept valid loopback OAuth listener
+	// 3. Reject UNREGISTERED loopback port/path
 	rec = httptest.NewRecorder()
 	body := `{"callbackUrl":"` + cbServer.URL + `/oauth/cb?code=xyz"}`
 	req := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(body))
 	req.Host = "127.0.0.1:58900"
 	p.HandleMcpOAuth(rec, req)
+	if rec.Code != http.StatusBadRequest || cbHit {
+		t.Fatalf("expected 400 for unregistered loopback target, code=%d hit=%v body=%s", rec.Code, cbHit, rec.Body.String())
+	}
+
+	// 4. Reject gateway's own listening port EVEN when r.Host has NO explicit port (Relay / CF Tunnel / 443)
+	startPluginRec := httptest.NewRecorder()
+	p.HandlePluginManageExtra(startPluginRec, httptest.NewRequest(http.MethodPost, "/gateway/plugins/auth/start", strings.NewReader(`{"plugin":"demo","provider":"oauth"}`)))
+	if startPluginRec.Code != http.StatusOK {
+		t.Fatalf("StartPluginAuthSignIn status = %d body=%s", startPluginRec.Code, startPluginRec.Body.String())
+	}
+	rec = httptest.NewRecorder()
+	selfReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"`+gwServer.URL+`/api/v1/devices"}`))
+	selfReq.Host = "r-deadbeef.multigravity.app" // no explicit port!
+	p.HandleMcpOAuth(rec, selfReq)
+	if rec.Code != http.StatusBadRequest || gwHit {
+		t.Fatalf("expected 400 rejecting gateway own port without port in Host, code=%d gwHit=%v body=%s", rec.Code, gwHit, rec.Body.String())
+	}
+
+	// 5. Start MCP OAuth to register (cbServer port, /oauth/cb)
+	startRec := httptest.NewRecorder()
+	p.HandleMcpOAuth(startRec, httptest.NewRequest(http.MethodPost, "/gateway/mcp/oauth/start", strings.NewReader(`{"serverName":"linear"}`)))
+	if startRec.Code != http.StatusOK {
+		t.Fatalf("StartMcpOAuthSignIn status = %d body=%s", startRec.Code, startRec.Body.String())
+	}
+
+	// 6. Wrong path on the registered port MUST be rejected
+	rec = httptest.NewRecorder()
+	wrongPathReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"`+cbServer.URL+`/other/path?code=xyz"}`))
+	wrongPathReq.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, wrongPathReq)
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("expected 400 for unregistered path on registered port, got %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// 7. Registered (port, path) MUST succeed
+	rec = httptest.NewRecorder()
+	req = httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(body))
+	req.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, req)
 	if rec.Code != http.StatusOK || !cbHit {
 		t.Fatalf("expected valid loopback callback forward, code=%d hit=%v body=%s", rec.Code, cbHit, rec.Body.String())
+	}
+
+	// 8. Redirect blocking: register /oauth/redir and ensure 302 is NOT followed
+	p.registerLoopbackOAuthTargetsFromAuthURL("https://auth.example.com/authorize?redirect_uri=" + url.QueryEscape(cbServer.URL+"/oauth/redir"))
+	rec = httptest.NewRecorder()
+	redirReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(`{"callbackUrl":"`+cbServer.URL+`/oauth/redir?code=abc"}`))
+	redirReq.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, redirReq)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 wrapper for 302 OAuth callback, got %d body=%s", rec.Code, rec.Body.String())
+	}
+	if redirectTargetHit {
+		t.Fatalf("loopback OAuth forwarder followed 302 redirect to external target")
+	}
+
+	// 9. Verify shared proxy-less loopback client reuse
+	c1 := p.getOAuthLoopbackClient()
+	c2 := p.getOAuthLoopbackClient()
+	if c1 != c2 {
+		t.Fatalf("expected shared loopback http.Client instance")
+	}
+	if tr, ok := c1.Transport.(*http.Transport); !ok || tr.Proxy != nil {
+		t.Fatalf("expected loopback Transport with Proxy == nil")
+	}
+
+	// 10. TTL expiry (>15 minutes) must reject previously registered target
+	now = now.Add(16 * time.Minute)
+	cbHit = false
+	rec = httptest.NewRecorder()
+	expiredReq := httptest.NewRequest(http.MethodPost, "/gateway/oauth/callback-forward", strings.NewReader(body))
+	expiredReq.Host = "r-deadbeef.multigravity.app"
+	p.HandleMcpOAuth(rec, expiredReq)
+	if rec.Code != http.StatusBadRequest || cbHit {
+		t.Fatalf("expected 400 after 15m TTL expiry, code=%d hit=%v body=%s", rec.Code, cbHit, rec.Body.String())
 	}
 }
 
@@ -427,4 +543,458 @@ func TestPhase4MarketplaceUpdateSearchSnapshotsStar(t *testing.T) {
 	if rec.Code == http.StatusNotFound {
 		t.Fatalf("expected /gateway/worktree/pr to reach HandleWorktreePR, got 404: %s", rec.Body.String())
 	}
+}
+
+func TestPhase4RemotesAntigravity238Protocol(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	sshDir := filepath.Join(tmpHome, ".ssh")
+	incDir := filepath.Join(sshDir, "config.d")
+	if err := os.MkdirAll(incDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(sshDir, "config"), []byte(`
+Include config.d/*.conf
+
+Host my-ssh-alias
+    HostName 10.0.0.42
+    User root
+    Port 22
+
+Host nas-box
+    HostName 192.168.50.39
+    User jiuzai
+    Port 2022
+
+Host *
+    ServerAliveInterval 60
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(incDir, "gpu.conf"), []byte(`
+Host included-gpu
+    HostName gpu.internal
+    User ml
+    Port 2202
+`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	var mu sync.Mutex
+	savedStore := map[string]map[string]interface{}{}
+	envCalls := 0
+	var connectMultiHops []string
+	var connectFailNext bool
+
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exa.remoting.RemotingService/SaveRemote":
+			var req struct {
+				Descriptor map[string]interface{} `json:"descriptor"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mh, ok := req.Descriptor["remoteMultiHop"].(string)
+			if !ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"unmarshal message: unmarshal into *remoting_go_proto.SaveRemoteRequest: proto: invalid value for string field remoteMultiHop: {"}`))
+				return
+			}
+			mu.Lock()
+			savedStore[hashRemoteMultiHop(mh)] = req.Descriptor
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+
+		case "/exa.remoting.RemotingService/ListRemotes":
+			var req struct {
+				IncludeAutodetected bool `json:"includeAutodetected"`
+				IncludeSaved        bool `json:"includeSaved"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			// Mirror Antigravity 2.38 RemoteDescriptorStore.ListRemotes strict type filtering.
+			out := make([]map[string]interface{}, 0)
+			for _, desc := range savedStore {
+				typ, _ := desc["type"].(string)
+				if (req.IncludeSaved && typ == "saved") || (req.IncludeAutodetected && typ == "autodetected") {
+					out = append(out, desc)
+				}
+			}
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{"remotes": out})
+
+		case "/exa.remoting.RemotingService/ListConnectedRemotes":
+			// Mirror Antigravity 2.38 map<string, RemoteDescriptor> response shape.
+			rid := hashRemoteMultiHop("sshconfig://my-ssh-alias")
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(map[string]interface{}{
+				"remotes": map[string]interface{}{
+					rid: map[string]interface{}{
+						"remoteMultiHop": "sshconfig://my-ssh-alias",
+						"name":           rid,
+						"type":           "connected",
+					},
+				},
+			})
+
+		case "/exa.language_server_pb.LanguageServerService/ListEnvironments":
+			mu.Lock()
+			envCalls++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusNotFound)
+			_, _ = w.Write([]byte(`{"code":"unimplemented","message":"unimplemented: local: ListEnvironments: unimplemented"}`))
+
+		case "/exa.remoting.RemotingService/ConnectRemote":
+			flag, body, err := readConnectEnvelope(r.Body)
+			if err != nil || flag != 0 {
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			var req map[string]interface{}
+			_ = json.Unmarshal(body, &req)
+			mh, ok := req["remoteMultiHop"].(string)
+			if !ok {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"invalid value for string field remoteMultiHop: {"}`))
+				return
+			}
+			mu.Lock()
+			connectMultiHops = append(connectMultiHops, mh)
+			shouldFail := connectFailNext
+			mu.Unlock()
+			rid := hashRemoteMultiHop(mh)
+			w.Header().Set("Content-Type", "application/connect+json")
+			writeEnv := func(fl byte, payload string) {
+				var hdr [5]byte
+				hdr[0] = fl
+				binary.BigEndian.PutUint32(hdr[1:5], uint32(len(payload)))
+				_, _ = w.Write(hdr[:])
+				_, _ = w.Write([]byte(payload))
+			}
+			if shouldFail {
+				writeEnv(0, `{"remoteId":"`+rid+`","status":{"code":2,"message":"ssh: could not determine remote LS port"}}`)
+			} else {
+				writeEnv(0, `{"remoteId":"`+rid+`","status":{}}`)
+			}
+			writeEnv(2, `{}`)
+
+		case "/exa.remoting.RemotingService/DeleteRemote":
+			var req struct {
+				RemoteID string `json:"remoteId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			mu.Lock()
+			delete(savedStore, req.RemoteID)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	defer p.cancelAllRemoteJobs()
+
+	// 1. Save SSH alias with user+port (exact repro from bug report) -> sends string "sshconfig://my-ssh-alias" + type:"saved"
+	rec := httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/save", strings.NewReader(`{"name":"test","host":"my-ssh-alias","user":"root","port":22}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("save alias failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var saveResp struct {
+		OK             bool   `json:"ok"`
+		RemoteID       string `json:"remoteId"`
+		RemoteMultiHop string `json:"remoteMultiHop"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &saveResp)
+	if !saveResp.OK || saveResp.RemoteMultiHop != "sshconfig://my-ssh-alias" || saveResp.RemoteID != hashRemoteMultiHop("sshconfig://my-ssh-alias") {
+		t.Fatalf("unexpected saveResp: %+v", saveResp)
+	}
+
+	// 2. Save direct IP with custom port -> sends "ssh://ubuntu@10.0.0.99:2222" + type:"saved"
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/save", strings.NewReader(`{"name":"custom","host":"10.0.0.99","user":"ubuntu","port":2222}`)))
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ssh://ubuntu@10.0.0.99:2222"`) {
+		t.Fatalf("save custom failed: %d %s", rec.Code, rec.Body.String())
+	}
+
+	// 3. List remotes -> returns saved + ~/.ssh/config autodetected (including Include) + connected map normalized
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/remotes failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var listResp struct {
+		OK           bool                     `json:"ok"`
+		Remotes      []map[string]interface{} `json:"remotes"`
+		Connected    []map[string]interface{} `json:"connected"`
+		Environments []interface{}            `json:"environments"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &listResp); err != nil {
+		t.Fatalf("decode listResp: %v body=%s", err, rec.Body.String())
+	}
+	if !listResp.OK || len(listResp.Environments) != 0 {
+		t.Fatalf("unexpected listResp envelope: %+v", listResp)
+	}
+	names := map[string]map[string]interface{}{}
+	for _, rm := range listResp.Remotes {
+		if n, _ := rm["name"].(string); n != "" {
+			names[n] = rm
+		}
+	}
+	for _, want := range []string{"test", "custom", "nas-box", "included-gpu"} {
+		if names[want] == nil {
+			t.Fatalf("expected remote %q in list, got keys: %v (body=%s)", want, names, rec.Body.String())
+		}
+	}
+	if names["*"] != nil {
+		t.Fatalf("wildcard Host * must not be included")
+	}
+	// Verify backward-compatible remoteMultiHop object + raw URI
+	if raw, _ := names["nas-box"]["remoteMultiHopRaw"].(string); raw != "sshconfig://nas-box" {
+		t.Fatalf("expected sshconfig://nas-box, got %q", raw)
+	}
+	mhObj, _ := names["nas-box"]["remoteMultiHop"].(map[string]interface{})
+	hops, _ := mhObj["hops"].([]interface{})
+	if len(hops) != 1 {
+		t.Fatalf("expected 1 parsed hop for nas-box, got %#v", mhObj)
+	}
+	// Verify connected map parsed and name enriched from "test"
+	if len(listResp.Connected) != 1 || listResp.Connected[0]["remoteId"] != hashRemoteMultiHop("sshconfig://my-ssh-alias") || listResp.Connected[0]["name"] != "test" {
+		t.Fatalf("unexpected connected list: %#v", listResp.Connected)
+	}
+	// Verify environments was marked unavailable so subsequent GET /gateway/remotes skips ListEnvironments
+	if !p.isEnvironmentsUnavailable() {
+		t.Fatalf("expected environments to be marked unavailable after unimplemented")
+	}
+	rec2 := httptest.NewRecorder()
+	p.HandleRemotes(rec2, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+	mu.Lock()
+	gotEnvCalls := envCalls
+	mu.Unlock()
+	if gotEnvCalls != 1 {
+		t.Fatalf("expected ListEnvironments to be skipped after unimplemented, got %d calls", gotEnvCalls)
+	}
+
+	// 4. ConnectRemote with google.rpc.Status error (code=2) must NOT be misclassified as connected!
+	mu.Lock()
+	connectFailNext = true
+	mu.Unlock()
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/connect", strings.NewReader(`{"name":"test","host":"my-ssh-alias","user":"root","port":22}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("connect start failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var jobStart struct {
+		Job RemoteConnectJobSnapshot `json:"job"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &jobStart)
+	deadline := time.Now().Add(2 * time.Second)
+	var snap RemoteConnectJobSnapshot
+	for time.Now().Before(deadline) {
+		r2 := httptest.NewRecorder()
+		p.HandleRemotes(r2, httptest.NewRequest(http.MethodGet, "/gateway/remotes/connect/status?jobId="+jobStart.Job.JobID, nil))
+		var st struct {
+			Job RemoteConnectJobSnapshot `json:"job"`
+		}
+		_ = json.Unmarshal(r2.Body.Bytes(), &st)
+		snap = st.Job
+		if snap.Done {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if snap.Status != "error" || !strings.Contains(snap.Error, "could not determine remote LS port") {
+		t.Fatalf("expected status=error with google.rpc.Status message, got %+v", snap)
+	}
+
+	// 5. ConnectRemote with google.rpc.Status ok ({}) reaches connected
+	mu.Lock()
+	connectFailNext = false
+	mu.Unlock()
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/connect", strings.NewReader(`{"name":"test","remoteMultiHop":"sshconfig://my-ssh-alias"}`)))
+	_ = json.Unmarshal(rec.Body.Bytes(), &jobStart)
+	deadline = time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r2 := httptest.NewRecorder()
+		p.HandleRemotes(r2, httptest.NewRequest(http.MethodGet, "/gateway/remotes/connect/status?jobId="+jobStart.Job.JobID, nil))
+		var st struct {
+			Job RemoteConnectJobSnapshot `json:"job"`
+		}
+		_ = json.Unmarshal(r2.Body.Bytes(), &st)
+		snap = st.Job
+		if snap.Done {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	if snap.Status != "connected" {
+		t.Fatalf("expected status=connected for empty google.rpc.Status, got %+v", snap)
+	}
+	mu.Lock()
+	if len(connectMultiHops) != 2 || connectMultiHops[0] != "sshconfig://my-ssh-alias" || connectMultiHops[1] != "sshconfig://my-ssh-alias" {
+		t.Fatalf("unexpected connectMultiHops: %#v", connectMultiHops)
+	}
+	mu.Unlock()
+
+	// 6. DeleteRemote can derive remoteId from remoteMultiHop
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/delete", strings.NewReader(`{"remoteMultiHop":"ssh://ubuntu@10.0.0.99:2222"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("delete failed: %d %s", rec.Code, rec.Body.String())
+	}
+	mu.Lock()
+	_, stillThere := savedStore[hashRemoteMultiHop("ssh://ubuntu@10.0.0.99:2222")]
+	mu.Unlock()
+	if stillThere {
+		t.Fatalf("expected custom host to be deleted from upstream store")
+	}
+}
+
+func TestPhase4RemotesErrorPropagation(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	t.Run("ListRemotes error is propagated instead of empty 200", func(t *testing.T) {
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.remoting.RemotingService/ListRemotes":
+				w.WriteHeader(http.StatusInternalServerError)
+				_, _ = w.Write([]byte(`{"code":"internal","message":"remoting store unavailable"}`))
+			case "/exa.remoting.RemotingService/ListConnectedRemotes":
+				_, _ = w.Write([]byte(`{"remotes":{}}`))
+			case "/exa.language_server_pb.LanguageServerService/ListEnvironments":
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"unimplemented","message":"local: ListEnvironments: unimplemented"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		rec := httptest.NewRecorder()
+		p.HandleRemotes(rec, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+		if rec.Code != http.StatusInternalServerError {
+			t.Fatalf("expected HTTP 500 when ListRemotes fails, got %d body=%s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			OK     bool              `json:"ok"`
+			Error  string            `json:"error"`
+			Errors map[string]string `json:"errors"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("decode error resp: %v", err)
+		}
+		if resp.OK || !strings.Contains(resp.Error, "remoting store unavailable") || resp.Errors["remotes"] == "" {
+			t.Fatalf("expected propagated ListRemotes error, got %+v", resp)
+		}
+	})
+
+	t.Run("ListConnectedRemotes error is surfaced without hiding remotes", func(t *testing.T) {
+		p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/exa.remoting.RemotingService/ListRemotes":
+				_, _ = w.Write([]byte(`{"remotes":[{"name":"prod","remoteMultiHop":"ssh://prod.internal","type":"saved"}]}`))
+			case "/exa.remoting.RemotingService/ListConnectedRemotes":
+				w.WriteHeader(http.StatusServiceUnavailable)
+				_, _ = w.Write([]byte(`{"code":"unavailable","message":"connected cache offline"}`))
+			case "/exa.language_server_pb.LanguageServerService/ListEnvironments":
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"unimplemented","message":"local: ListEnvironments: unimplemented"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		rec := httptest.NewRecorder()
+		p.HandleRemotes(rec, httptest.NewRequest(http.MethodGet, "/gateway/remotes", nil))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("expected HTTP 200 when ListRemotes succeeds, got %d body=%s", rec.Code, rec.Body.String())
+		}
+		var resp struct {
+			OK             bool                     `json:"ok"`
+			Remotes        []map[string]interface{} `json:"remotes"`
+			ConnectedError string                   `json:"connectedError"`
+			Errors         map[string]string        `json:"errors"`
+		}
+		_ = json.Unmarshal(rec.Body.Bytes(), &resp)
+		if !resp.OK || len(resp.Remotes) != 1 || !strings.Contains(resp.ConnectedError, "connected cache offline") || resp.Errors["connected"] == "" {
+			t.Fatalf("expected remotes preserved + connectedError surfaced, got %+v", resp)
+		}
+	})
+}
+
+func TestPhase4RemotesLegacyObjectFallback(t *testing.T) {
+	t.Setenv("HOME", t.TempDir())
+
+	var saveAttempts, connectAttempts int
+	p, _ := newPhase4MockProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/exa.remoting.RemotingService/SaveRemote":
+			saveAttempts++
+			var req struct {
+				Descriptor map[string]interface{} `json:"descriptor"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			w.Header().Set("Content-Type", "application/json")
+			if _, isObj := req.Descriptor["remoteMultiHop"].(map[string]interface{}); !isObj {
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"proto: invalid value for message field remoteMultiHop: \"ssh://legacy\""}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{}`))
+		case "/exa.remoting.RemotingService/ConnectRemote":
+			connectAttempts++
+			_, body, _ := readConnectEnvelope(r.Body)
+			var req map[string]interface{}
+			_ = json.Unmarshal(body, &req)
+			if _, isObj := req["remoteMultiHop"].(map[string]interface{}); !isObj {
+				w.Header().Set("Content-Type", "application/json")
+				w.WriteHeader(http.StatusBadRequest)
+				_, _ = w.Write([]byte(`{"code":"invalid_argument","message":"proto: invalid value for message field remoteMultiHop: \"ssh://legacy\""}`))
+				return
+			}
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"remoteId":"legacy-1","status":"CONNECTED"}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	defer p.cancelAllRemoteJobs()
+
+	rec := httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/save", strings.NewReader(`{"name":"legacy","host":"10.0.0.8","user":"dev","port":22}`)))
+	if rec.Code != http.StatusOK || saveAttempts != 2 {
+		t.Fatalf("expected SaveRemote legacy retry to succeed in 2 attempts, got code=%d attempts=%d body=%s", rec.Code, saveAttempts, rec.Body.String())
+	}
+
+	rec = httptest.NewRecorder()
+	p.HandleRemotes(rec, httptest.NewRequest(http.MethodPost, "/gateway/remotes/connect", strings.NewReader(`{"name":"legacy","host":"10.0.0.8","user":"dev","port":22}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("connect start failed: %d %s", rec.Code, rec.Body.String())
+	}
+	var startResp struct {
+		Job RemoteConnectJobSnapshot `json:"job"`
+	}
+	_ = json.Unmarshal(rec.Body.Bytes(), &startResp)
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		r2 := httptest.NewRecorder()
+		p.HandleRemotes(r2, httptest.NewRequest(http.MethodGet, "/gateway/remotes/connect/status?jobId="+startResp.Job.JobID, nil))
+		var st struct {
+			Job RemoteConnectJobSnapshot `json:"job"`
+		}
+		_ = json.Unmarshal(r2.Body.Bytes(), &st)
+		if st.Job.Done {
+			if st.Job.Status != "connected" || connectAttempts != 2 {
+				t.Fatalf("expected ConnectRemote legacy retry connected in 2 attempts, got snap=%+v attempts=%d", st.Job, connectAttempts)
+			}
+			return
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	t.Fatalf("legacy connect job did not complete")
 }

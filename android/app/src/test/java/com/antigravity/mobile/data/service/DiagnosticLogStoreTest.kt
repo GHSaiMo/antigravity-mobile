@@ -1,6 +1,10 @@
 package com.antigravity.mobile.data.service
 
+import android.app.ActivityManager
+import android.app.ApplicationExitInfo
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -103,5 +107,62 @@ class DiagnosticLogStoreTest {
         assertTrue("Expected Retina @2x filename preserved in:\n$clean", clean.contains("icon@2x.png"))
         assertTrue("Expected Retina @3x filename preserved in:\n$clean", clean.contains("hero@3x.webp"))
         assertTrue("Expected git@github.com preserved in:\n$clean", clean.contains("git@github.com"))
+    }
+
+    @Test
+    fun `classifyApplicationExitReason filters cached background LMK OOM while preserving foreground OOM and crashes`() {
+        assertNull(
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_LOW_MEMORY,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+            )
+        )
+        assertNull(
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_LOW_MEMORY,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_GONE
+            )
+        )
+        assertEquals(
+            "oom",
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_LOW_MEMORY,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+            )
+        )
+        assertEquals(
+            "oom",
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_LOW_MEMORY,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
+            )
+        )
+        assertEquals(
+            "exit_crash",
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_CRASH,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+            )
+        )
+        assertEquals(
+            "native_crash",
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_CRASH_NATIVE,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+            )
+        )
+        assertEquals(
+            "anr",
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_ANR,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_CACHED
+            )
+        )
+        assertNull(
+            DiagnosticLogStore.classifyApplicationExitReason(
+                reason = ApplicationExitInfo.REASON_USER_REQUESTED,
+                importance = ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
+            )
+        )
     }
 }

@@ -227,6 +227,12 @@ type Proxy struct {
 	remoteJobsMu sync.Mutex
 	remoteJobs   map[string]*remoteConnectJob
 
+	// Post-switch global permission preset preservation & delayed verification state.
+	permSwitchMu           sync.Mutex
+	permMutationGen        uint64
+	permSwitchVerifySeq    uint64
+	permSwitchVerifyCancel context.CancelFunc
+
 	// nuxCache caches GetCascadeNuxes responses for nuxCacheTTL to avoid
 	// 300-900ms upstream latency on every desktop workbench initialization.
 	nuxCacheMu      sync.RWMutex
@@ -249,11 +255,24 @@ type Proxy struct {
 	cachedUserPort           int
 	cachedUserAt             time.Time
 	lastObservedAccountEmail string
+	ownedAccountSwitchDepth  int
 
 	// Active WebSocket connection tracking for graceful shutdown and device revocation
 	wsConnsMu     sync.Mutex
 	wsConns       map[*websocket.Conn]struct{}
 	wsConnDevices map[*websocket.Conn]string
+
+	// Gateway's own listening ports (HTTP + optional native TLS) so loopback OAuth forwarding
+	// can never target the gateway itself even when r.Host omits an explicit port (Relay / CF / 443).
+	gatewayListenPortsMu sync.RWMutex
+	gatewayListenPorts   map[int]struct{}
+
+	// Active OAuth loopback callback targets registered on /gateway/plugins/auth/start and
+	// /gateway/mcp/oauth/start (bounded map with 15m TTL) + shared proxy-less loopback HTTP client.
+	oauthLoopbackMu      sync.Mutex
+	oauthLoopbackTargets map[oauthLoopbackKey]time.Time
+	oauthLoopbackNow     func() time.Time
+	oauthLoopbackClient  *http.Client
 
 	// AI Assist (stateless GetModelResponse: conversation title, step-plan & focus translation, next-prompt suggestions)
 	aiAssistPrefs        aiAssistPrefsStore
@@ -299,6 +318,44 @@ func shortCascadeID(id string) string {
 		return id
 	}
 	return id[:8] + "..."
+}
+
+// SetGatewayListenPort records the gateway's primary HTTP listening port so loopback OAuth
+// callback forwarding always blocks self-targeting even when r.Host omits a port.
+func (p *Proxy) SetGatewayListenPort(port int) {
+	if p == nil {
+		return
+	}
+	p.gatewayListenPortsMu.Lock()
+	defer p.gatewayListenPortsMu.Unlock()
+	p.gatewayListenPorts = make(map[int]struct{}, 2)
+	if port > 0 && port <= 65535 {
+		p.gatewayListenPorts[port] = struct{}{}
+	}
+}
+
+// AddGatewayListenPort adds an additional gateway listening port (e.g. native TLS port)
+// to the loopback OAuth self-targeting blocklist.
+func (p *Proxy) AddGatewayListenPort(port int) {
+	if p == nil || port <= 0 || port > 65535 {
+		return
+	}
+	p.gatewayListenPortsMu.Lock()
+	defer p.gatewayListenPortsMu.Unlock()
+	if p.gatewayListenPorts == nil {
+		p.gatewayListenPorts = make(map[int]struct{}, 2)
+	}
+	p.gatewayListenPorts[port] = struct{}{}
+}
+
+func (p *Proxy) isGatewayListenPort(port int) bool {
+	if p == nil || port <= 0 {
+		return false
+	}
+	p.gatewayListenPortsMu.RLock()
+	defer p.gatewayListenPortsMu.RUnlock()
+	_, ok := p.gatewayListenPorts[port]
+	return ok
 }
 
 // SetNotificationSink registers a sink to receive real-time trajectory updates.
@@ -545,13 +602,14 @@ func (p *Proxy) GetActiveUserStatus() (email string, name string, err error) {
 		lower := strings.ToLower(email)
 		p.userStatusMu.Lock()
 		prevObserved := p.lastObservedAccountEmail
+		suppressExternal := p.ownedAccountSwitchDepth > 0
 		p.lastObservedAccountEmail = lower
 		p.cachedUserEmail = email
 		p.cachedUserName = name
 		p.cachedUserPort = port
 		p.cachedUserAt = time.Now()
 		p.userStatusMu.Unlock()
-		if prevObserved != "" && prevObserved != lower {
+		if !suppressExternal && prevObserved != "" && prevObserved != lower {
 			slog.Info("[Proxy] Detected external account switch via GetActiveUserStatus", "from", prevObserved, "to", lower)
 			p.InvalidateAllAccountCaches(email, "external_switch")
 			// Re-populate the fresh user email we just retrieved.
@@ -566,6 +624,27 @@ func (p *Proxy) GetActiveUserStatus() (email string, name string, err error) {
 	return email, name, nil
 }
 
+// BeginOwnedAccountSwitch suppresses spurious external_switch invalidations while a
+// gateway-initiated account switch (SwitchAccount -> ForceScan -> FinalizeAccountSwitch) is active.
+func (p *Proxy) BeginOwnedAccountSwitch() func() {
+	if p == nil {
+		return func() {}
+	}
+	p.userStatusMu.Lock()
+	p.ownedAccountSwitchDepth++
+	p.userStatusMu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			p.userStatusMu.Lock()
+			if p.ownedAccountSwitchDepth > 0 {
+				p.ownedAccountSwitchDepth--
+			}
+			p.userStatusMu.Unlock()
+		})
+	}
+}
+
 // ObserveLiveAccountEmail compares a freshly retrieved live account email against the previously
 // observed account email and triggers full account cache invalidation + account_switched broadcast
 // if the account changed externally (e.g. inside Antigravity Desktop or Cockpit Tools).
@@ -577,9 +656,10 @@ func (p *Proxy) ObserveLiveAccountEmail(email string) {
 	lower := strings.ToLower(trimmed)
 	p.userStatusMu.Lock()
 	prev := p.lastObservedAccountEmail
+	suppressExternal := p.ownedAccountSwitchDepth > 0
 	p.lastObservedAccountEmail = lower
 	p.userStatusMu.Unlock()
-	if prev != "" && prev != lower {
+	if !suppressExternal && prev != "" && prev != lower {
 		slog.Info("[Proxy] Detected external account switch", "from", prev, "to", lower)
 		p.InvalidateAllAccountCaches(trimmed, "external_switch")
 	}
@@ -596,6 +676,8 @@ func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
 	if p == nil {
 		return epoch
 	}
+	invalidateAdminControlsCache(p)
+	p.cancelPendingPermissionRestore()
 	p.invalidateDesktopRPCCaches()
 	p.userStatusMu.Lock()
 	p.cachedUserEmail = ""
@@ -612,26 +694,58 @@ func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
 }
 
 // FinalizeAccountSwitch runs after an explicit or automatic account switch: it invalidates all
-// gateway/cockpit/desktop caches, refreshes the new account's live models, and pushes an
-// account_switched event to all connected clients.
-func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, reason string) (string, uint64) {
+// gateway/cockpit/desktop caches, refreshes the new account's live models, optionally restores
+// the pre-switch global permission preset (respecting host DisableTurbo and new-account
+// AdminControls), and pushes an account_switched event to all connected clients.
+func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, reason string, preservePermissionMode ...string) (string, uint64) {
+	if p == nil {
+		epoch := cockpit.BumpAccountEpoch()
+		cockpit.InvalidateQuotaCache()
+		ClearDesktopStaticCache()
+		return strings.TrimSpace(fallbackIdentifier), epoch
+	}
+	// Mark this switch as gateway-owned and clear the prior observed email BEFORE bumping epoch
+	// so GetActiveUserStatus() / concurrent updateUpstream probes never misclassify our own switch
+	// as an external_switch (which would double-bump accountEpoch and cancel permission restore).
+	doneOwned := p.BeginOwnedAccountSwitch()
+	defer doneOwned()
+	p.userStatusMu.Lock()
+	p.cachedUserEmail = ""
+	p.cachedUserName = ""
+	p.cachedUserPort = 0
+	p.cachedUserAt = time.Time{}
+	p.lastObservedAccountEmail = ""
+	p.userStatusMu.Unlock()
+
 	epoch := cockpit.BumpAccountEpoch()
 	cockpit.InvalidateQuotaCache()
 	ClearDesktopStaticCache()
-	if p == nil {
-		return strings.TrimSpace(fallbackIdentifier), epoch
-	}
+	invalidateAdminControlsCache(p)
+	p.cancelPendingPermissionRestore()
+	startPermGen := p.currentPermissionMutationGen()
 	p.RefreshLiveModelsAfterSwitch(ctx)
 	resolvedEmail := strings.TrimSpace(fallbackIdentifier)
+	liveResolved := false
 	if liveEmail, _, err := p.GetActiveUserStatus(); err == nil && strings.TrimSpace(liveEmail) != "" {
 		resolvedEmail = strings.TrimSpace(liveEmail)
+		liveResolved = true
 	}
 	p.userStatusMu.Lock()
-	if resolvedEmail != "" {
+	// Never store a raw Cockpit account UUID into lastObservedAccountEmail when live lookup failed;
+	// leaving it empty allows the first post-boot GetActiveUserStatus() to record the new email
+	// without firing a false external_switch that cancels delayed permission verification.
+	if liveResolved || strings.Contains(resolvedEmail, "@") {
 		p.lastObservedAccountEmail = strings.ToLower(resolvedEmail)
 	}
 	p.userStatusMu.Unlock()
 	p.invalidateEnrichedListCache()
+	if len(preservePermissionMode) > 0 {
+		if wantedMode := normalizeCascadePermissionMode(preservePermissionMode[0]); wantedMode != "" {
+			if shouldVerify := p.restoreGlobalPermissionAfterSwitch(ctx, wantedMode, epoch, startPermGen, reason); shouldVerify {
+				p.schedulePermissionRestoreVerification(wantedMode, epoch, startPermGen, reason)
+			}
+		}
+	}
 	p.BroadcastAccountSwitched(resolvedEmail, epoch, reason)
 	return resolvedEmail, epoch
 }
@@ -928,10 +1042,12 @@ func (p *Proxy) Shutdown() {
 	}
 	p.stopManagedQueueWatcher()
 	p.stopUpstreamLaunchProbes()
+	p.cancelPendingPermissionRestore()
 	p.agentStateHub.StopAll()
 	p.summariesHub.StopAll()
 	p.cancelAllCloneJobs()
 	p.cancelAllRemoteJobs()
+	_ = defaultProjectActivity.Flush()
 
 	p.wsConnsMu.Lock()
 	conns := make([]*websocket.Conn, 0, len(p.wsConns))
@@ -1373,6 +1489,10 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	case r.URL.Path == "/gateway/memories":
 		p.HandleMemories(w, r)
+		return
+	case r.URL.Path == "/gateway/hooks",
+		r.URL.Path == "/gateway/hooks/toggle":
+		p.HandleLifecycleHooks(w, r)
 		return
 	case r.URL.Path == "/gateway/terminals",
 		r.URL.Path == "/gateway/terminal/create",

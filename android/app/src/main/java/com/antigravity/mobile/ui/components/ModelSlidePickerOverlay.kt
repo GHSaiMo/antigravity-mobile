@@ -449,6 +449,7 @@ fun ModelSlidePickerOverlay(
         val rightRect = if (hoveredIdx != null) state.rightCardRectPx(hoveredIdx, leftRect, density) else null
 
         Box(modifier = Modifier.fillMaxSize()) {
+            com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.2f) {
             // Backdrop scrim matching iOS opacity
             Box(
                 modifier = Modifier
@@ -680,6 +681,7 @@ fun ModelSlidePickerOverlay(
                         }
                     }
                 }
+            }
             }
         }
     }

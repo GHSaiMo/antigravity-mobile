@@ -96,10 +96,10 @@ extension MessageBubbleView {
                     .zIndex(2)
 
                     AccordionRevealContainer(isExpanded: isThinkingExpanded, topSpacing: 6) {
-                        Text(displayedInlineThinking(think))
-                            .font(.system(size: 12))
-                            .foregroundColor(.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                        MarkdownContentView(content: displayedInlineThinking(think), isStreaming: isStreaming)
+                            .environment(\.markdownFontScaleMultiplier, 0.82)
+                            .environment(\.markdownBlockSpacing, 6)
+                            .foregroundStyle(.secondary)
                             .textSelection(.enabled)
                             .padding(10)
                             .frame(maxWidth: .infinity, alignment: .leading)

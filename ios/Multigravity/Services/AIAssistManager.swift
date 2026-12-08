@@ -79,6 +79,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     public var swarmTranslateEnabled: Bool
     public var nextPromptEnabled: Bool
     public var postCompactRehydrateEnabled: Bool
+    public var postCompactRehydrateScope: String?
+    public var postCompactRehydratePaths: [String]?
     public var engineMode: String?
     public var customBaseUrl: String?
     public var customModel: String?
@@ -97,6 +99,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         swarmTranslateEnabled: false,
         nextPromptEnabled: false,
         postCompactRehydrateEnabled: false,
+        postCompactRehydrateScope: nil,
+        postCompactRehydratePaths: nil,
         engineMode: nil,
         customBaseUrl: nil,
         customModel: nil,
@@ -116,6 +120,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         swarmTranslateEnabled: Bool = false,
         nextPromptEnabled: Bool = false,
         postCompactRehydrateEnabled: Bool = false,
+        postCompactRehydrateScope: String? = nil,
+        postCompactRehydratePaths: [String]? = nil,
         engineMode: String? = nil,
         customBaseUrl: String? = nil,
         customModel: String? = nil,
@@ -133,6 +139,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.swarmTranslateEnabled = swarmTranslateEnabled
         self.nextPromptEnabled = nextPromptEnabled
         self.postCompactRehydrateEnabled = postCompactRehydrateEnabled
+        self.postCompactRehydrateScope = postCompactRehydrateScope
+        self.postCompactRehydratePaths = postCompactRehydratePaths
         self.engineMode = engineMode
         self.customBaseUrl = customBaseUrl
         self.customModel = customModel
@@ -146,6 +154,7 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         case chapterTitleTranslateEnabled
         case stepPlanTranslateEnabled, focusTranslateEnabled, stepDetailTranslateEnabled, swarmTranslateEnabled
         case nextPromptEnabled, postCompactRehydrateEnabled
+        case postCompactRehydrateScope, postCompactRehydratePaths
         case engineMode, customBaseUrl, customModel
         case nextPromptEngineMode, nextPromptCustomBaseUrl, nextPromptCustomModel
     }
@@ -162,6 +171,8 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
         self.swarmTranslateEnabled = try c.decodeIfPresent(Bool.self, forKey: .swarmTranslateEnabled) ?? false
         self.nextPromptEnabled = try c.decodeIfPresent(Bool.self, forKey: .nextPromptEnabled) ?? false
         self.postCompactRehydrateEnabled = try c.decodeIfPresent(Bool.self, forKey: .postCompactRehydrateEnabled) ?? false
+        self.postCompactRehydrateScope = try c.decodeIfPresent(String.self, forKey: .postCompactRehydrateScope)
+        self.postCompactRehydratePaths = try c.decodeIfPresent([String].self, forKey: .postCompactRehydratePaths)
         self.engineMode = try c.decodeIfPresent(String.self, forKey: .engineMode)
         self.customBaseUrl = try c.decodeIfPresent(String.self, forKey: .customBaseUrl)
         self.customModel = try c.decodeIfPresent(String.self, forKey: .customModel)
@@ -173,6 +184,18 @@ public struct AIAssistPrefsPayload: Codable, Equatable, Sendable {
     /// Unified "实时状态翻译" toggle combining live focus status + step plan checklist.
     public var liveStatusTranslateEnabled: Bool {
         focusTranslateEnabled || stepPlanTranslateEnabled
+    }
+
+    public var normalizedRehydrateScope: String {
+        switch (postCompactRehydrateScope ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
+        case "include": return "include"
+        case "exclude": return "exclude"
+        default: return "all"
+        }
+    }
+
+    public var rehydrateScopePaths: [String] {
+        postCompactRehydratePaths ?? []
     }
 
     public var resolvedEngineMode: AIAssistEngineMode {
@@ -556,6 +579,9 @@ public final class AIAssistManager {
 
     @ObservationIgnored private var remoteModelsFetchTask: Task<Bool, Never>? = nil
     @ObservationIgnored private var remoteModelsFetchGen: UInt64 = 0
+    @ObservationIgnored private var pendingRehydrateScopeUpdate: (scope: String, paths: [String])? = nil
+    @ObservationIgnored private var isFlushingRehydrateScope: Bool = false
+    @ObservationIgnored private var rehydrateScopeCommittedPrefs: AIAssistPrefsPayload? = nil
     @ObservationIgnored private var stepDetailCache: [String: String] = [:]
     @ObservationIgnored private var stepDetailCacheOrder: [String] = []
     private static let stepDetailCacheMaxEntries = 1200
@@ -764,6 +790,9 @@ public final class AIAssistManager {
         clearRemoteModels()
         clearTestFeedback()
         syncError = nil
+        pendingRehydrateScopeUpdate = nil
+        isFlushingRehydrateScope = false
+        rehydrateScopeCommittedPrefs = nil
         stepDetailCache.removeAll(keepingCapacity: false)
         stepDetailCacheOrder.removeAll(keepingCapacity: false)
     }
@@ -1693,6 +1722,79 @@ public final class AIAssistManager {
         var next = prefs
         next.postCompactRehydrateEnabled = enabled
         await patchPrefs(optimistic: next, previous: prev, body: ["postCompactRehydrateEnabled": enabled])
+    }
+
+    public func setPostCompactRehydrateScope(_ scope: String, paths: [String]) async {
+        let normalized = (scope == "include" || scope == "exclude") ? scope : "all"
+        if !isFlushingRehydrateScope {
+            rehydrateScopeCommittedPrefs = prefs
+        }
+        var optimistic = prefs
+        optimistic.postCompactRehydrateScope = normalized == "all" ? nil : normalized
+        optimistic.postCompactRehydratePaths = paths.isEmpty ? nil : paths
+        self.prefs = optimistic
+        self.syncError = nil
+        pendingRehydrateScopeUpdate = (scope: normalized, paths: paths)
+
+        guard !isFlushingRehydrateScope else { return }
+        isFlushingRehydrateScope = true
+        defer {
+            isFlushingRehydrateScope = false
+            rehydrateScopeCommittedPrefs = nil
+        }
+
+        while let queued = pendingRehydrateScopeUpdate {
+            pendingRehydrateScopeUpdate = nil
+            let body: [String: Any] = [
+                "postCompactRehydrateScope": queued.scope,
+                "postCompactRehydratePaths": queued.paths,
+            ]
+            guard var req = makeRequest(path: "gateway/ai-assist/prefs", method: "POST", timeout: 8.0),
+                  let data = try? JSONSerialization.data(withJSONObject: body) else {
+                break
+            }
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = data
+
+            do {
+                let (respData, resp) = try await NetworkTransport.shared.send(request: req)
+                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                   let decoded = try? JSONDecoder().decode(AIAssistStatusPayload.self, from: respData) {
+                    applyStatus(decoded)
+                    rehydrateScopeCommittedPrefs = self.prefs
+                    if let nextQueued = pendingRehydrateScopeUpdate {
+                        var nextOptimistic = self.prefs
+                        nextOptimistic.postCompactRehydrateScope = nextQueued.scope == "all" ? nil : nextQueued.scope
+                        nextOptimistic.postCompactRehydratePaths = nextQueued.paths.isEmpty ? nil : nextQueued.paths
+                        self.prefs = nextOptimistic
+                    }
+                } else {
+                    struct ErrorBody: Decodable { let error: String? }
+                    let errMsg: String
+                    if let parsed = try? JSONDecoder().decode(ErrorBody.self, from: respData),
+                       let msg = parsed.error, !msg.isEmpty {
+                        errMsg = msg
+                    } else {
+                        errMsg = String(localized: "同步失败，请稍后重试")
+                    }
+                    if pendingRehydrateScopeUpdate == nil {
+                        if let committed = rehydrateScopeCommittedPrefs {
+                            self.prefs = committed
+                        }
+                        self.syncError = errMsg
+                        break
+                    }
+                }
+            } catch {
+                if pendingRehydrateScopeUpdate == nil {
+                    if let committed = rehydrateScopeCommittedPrefs {
+                        self.prefs = committed
+                    }
+                    self.syncError = String(localized: "同步失败，请检查网关连接")
+                    break
+                }
+            }
+        }
     }
 
     /// Saves custom engine mode / endpoint / model / API key, optionally running a live connectivity check.

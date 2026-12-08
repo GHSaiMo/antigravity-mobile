@@ -2769,7 +2769,7 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
       if (window.ErrorDiagnostics?.renderErrorStateHtml) {
         streamEl.innerHTML = window.ErrorDiagnostics.renderErrorStateHtml(err, {
           action: "loadChat",
-          retryFn: "loadChat(activeCascadeId, false)",
+          onRetry: () => { if (typeof loadChat === "function") loadChat(activeCascadeId, false); },
           showNewSession: true
         });
       } else {
@@ -2953,7 +2953,7 @@ const MgyMessageTime = (() => {
     const isCrossDay = !prev || !isSameDay(cur, prev);
     if (isCrossDay || Math.abs(cur.getTime() - prev.getTime()) >= FIVE_MIN_MS) {
       if (isSameDay(cur, now)) {
-        return isCrossDay ? `${_tr("今天")} ${formatHm(cur)}` : formatHm(cur);
+        return formatHm(cur);
       }
       return formatMinuteContext(cur, now);
     }
@@ -3806,7 +3806,7 @@ function buildDesktopTimelineHtml(item) {
             ${chevronSvg}
             ${pillHtml}
           </summary>
-          <div class="desktop-thinking-body${trRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawThink)}">${escapeHtml(trRes.text)}</div>
+          <div class="desktop-thinking-body compact-markdown-body${trRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawThink)}" data-rendered-text="${escapeHtml(trRes.text)}">${renderMarkdown(trRes.text)}</div>
         </details>
       `;
     }
@@ -3928,7 +3928,7 @@ function buildDesktopTimelineHtml(item) {
       const mdBarHtml = mdTrActive
         ? `<div class="step-tr-bar">${window.AIAssist.buildPillHtml(escapeHtml(trKey), "tool_body", mdRes.hasTr)}</div>`
         : "";
-      detailBlocks += `${mdBarHtml}<div class="desktop-step-markdown${mdRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawMd)}">${escapeHtml(mdRes.text)}</div>`;
+      detailBlocks += `${mdBarHtml}<div class="desktop-step-markdown compact-markdown-body${mdRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawMd)}" data-rendered-text="${escapeHtml(mdRes.text)}">${renderMarkdown(mdRes.text)}</div>`;
     }
     if (hasErrorBody) {
       detailBlocks += `<div class="desktop-step-error-box" data-i18n-skip="1">${escapeHtml(s.errorText)}</div>`;
@@ -4525,7 +4525,7 @@ function buildWorkflowCardHtml(workflow) {
         <div style="display: flex; align-items: center; gap: 8px;">
           <span class="badge" style="font-size: 11px; background: ${badgeColor}22; color: ${badgeColor}; border: 1px solid ${badgeColor}44;">${escapeHtml(badgeText)}</span>
           ${isRunning ? `
-            <button type="button" class="btn-cancel-task" onclick="if (typeof cancelCurrentTask === 'function') cancelCurrentTask();" style="border: 1px solid rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); color: #ef4444; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;">终止</button>
+            <button type="button" class="btn-cancel-task" data-action="cancel-current-task" style="border: 1px solid rgba(239,68,68,0.4); background: rgba(239,68,68,0.1); color: #ef4444; border-radius: 6px; padding: 3px 8px; font-size: 11px; cursor: pointer;">终止</button>
           ` : ''}
         </div>
       </div>
@@ -4800,11 +4800,11 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
             <span style="opacity:0.75;font-size:11px;">${escapeHtml(item.text)}</span>
           </div>
           <div class="rescue-bubble-actions">
-            <button type="button" class="rescue-btn primary" onclick="sendCompactCommand()" style="display:inline-flex;align-items:center;justify-content:center;gap:5px;">
+            <button type="button" class="rescue-btn primary" data-action="send-compact-command" style="display:inline-flex;align-items:center;justify-content:center;gap:5px;">
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M7 5l5 5 5-5"/><path d="M7 19l5-5 5 5"/></svg>
               一键压缩 /compact
             </button>
-            <button type="button" class="rescue-btn secondary" onclick="document.getElementById('btn-new')?.click()">开启新会话</button>
+            <button type="button" class="rescue-btn secondary" data-action="trigger-new-session">开启新会话</button>
           </div>
         </div>
       `;
@@ -4938,7 +4938,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
       thoughtHtml = `
         <details class="thought-box">
           <summary>🧠 Agent 思考过程 (${item.thinking.length} 字符)</summary>
-          <div class="thought-content" data-i18n-skip="1">${escapeHtml(item.thinking)}</div>
+          <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-raw-text="${escapeHtml(item.thinking)}">${renderMarkdown(item.thinking)}</div>
         </details>
       `;
     }
@@ -5191,7 +5191,7 @@ function scheduleRenderMessages(steps, isRunning = false) {
   }
 }
 
-const LATEX_TRIGGER_RE = /\$\$|\\\[|\\\(|(?:^|[^\\$])\$(?!\s)(?=[^$\n]*[\\^_{}=<>+\-*/a-zA-Z])(?![\d,.]+(?:\s|$))[^$\n]{0,179}[^$\n\s]\$/;
+const LATEX_TRIGGER_RE = /\$\$|\\\[|\\\(|\\begin\{(?:equation|align|aligned|alignat|alignedat|gather|gathered|multline|flalign|eqnarray|subequations|split|cases|dcases|rcases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|displaymath)\*?\}|(?:```|~~~)[ \t]*(?:latex|tex|math|katex)\b|(?:^|[^\\$])\$(?!\s)(?=[^$\n]*[\\^_{}=<>+\-*/a-zA-Z])(?![\d,.]+(?:\s|$))[^$\n]{0,179}[^$\n\s]\$/i;
 let katexLazyLoadPromise = null;
 
 function textLikelyContainsLatex(text) {
@@ -5253,6 +5253,9 @@ function ensureKatexLoaded() {
           renderMessages(cached.steps, Boolean(cached.isRunning), { preserveScrollOnPrepend: true });
         }
       }
+      if (typeof window.rerenderMarkdownViewerIfOpen === "function") {
+        window.rerenderMarkdownViewerIfOpen();
+      }
     }
     return loaded;
   });
@@ -5269,9 +5272,19 @@ function maybeTriggerKatexLazyLoad(items, streamEl) {
   }
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
-    if (it && (textLikelyContainsLatex(it.text) || textLikelyContainsLatex(it.thinking))) {
+    if (!it) continue;
+    if (textLikelyContainsLatex(it.text) || textLikelyContainsLatex(it.thinking)) {
       ensureKatexLoaded();
       return;
+    }
+    if (Array.isArray(it.steps)) {
+      for (let j = 0; j < it.steps.length; j++) {
+        const st = it.steps[j];
+        if (st && (textLikelyContainsLatex(st.markdown) || textLikelyContainsLatex(st.text))) {
+          ensureKatexLoaded();
+          return;
+        }
+      }
     }
   }
 }
@@ -5617,13 +5630,16 @@ function renderMessages(steps, isRunning = false, options = null) {
                 const summary = thoughtDetails.querySelector("summary");
                 const content = thoughtDetails.querySelector(".thought-content");
                 if (summary) summary.textContent = `🧠 Agent 思考过程 (${item.thinking.length} 字符)`;
-                if (content && content.textContent !== item.thinking) content.textContent = item.thinking;
+                if (content && content.dataset.rawText !== item.thinking) {
+                  content.dataset.rawText = item.thinking;
+                  content.innerHTML = renderMarkdown(item.thinking);
+                }
               } else {
                 const temp = document.createElement("div");
                 temp.innerHTML = `
                   <details class="thought-box">
                     <summary>🧠 Agent 思考过程 (${item.thinking.length} 字符)</summary>
-                    <div class="thought-content">${escapeHtml(item.thinking)}</div>
+                    <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-raw-text="${escapeHtml(item.thinking)}">${renderMarkdown(item.thinking)}</div>
                   </details>
                 `;
                 bubble.insertBefore(temp.firstElementChild, bodyEl);
@@ -6027,11 +6043,11 @@ const RunningTasksManager = {
         <div class="task-item-row" data-id="${idEsc}" data-step="${task.stepIndex}">
           <div class="task-item-body">
             <span class="task-item-desc">${desc}</span>
-            <span class="task-item-cmd" data-cmd="${cmd}" title="点击复制命令: ${cmd}" onclick="copyTaskCommandEl(this)">${cmd}</span>
+            <span class="task-item-cmd" data-action="copy-task-command" data-cmd="${cmd}" title="点击复制命令: ${cmd}">${cmd}</span>
           </div>
           <div class="p3-btn-group">
-            <button type="button" class="p3-mini-btn" onclick="window.Phase3?.sendTaskToBackground?.(${task.stepIndex})" title="转入后台">转后台</button>
-            <button type="button" class="p3-mini-btn" onclick="window.Phase3?.openToolsBoard?.('tasks')" title="交互终端">终端</button>
+            <button type="button" class="p3-mini-btn" data-action="send-task-to-background" data-step="${task.stepIndex}" title="转入后台">转后台</button>
+            <button type="button" class="p3-mini-btn" data-action="open-tools-board" data-tab="tasks" title="交互终端">终端</button>
             <button class="task-stop-btn" data-action="stop-task" data-step="${task.stepIndex}" data-id="${idEsc}" title="终止任务" aria-label="终止任务">
               <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 -960 960 960" fill="currentColor">
                 <path d="M330-330H630V-630H330v300ZM480.07-100q-78.84,0-148.2-29.92T211.18-211.13T129.93-331.76T100-479.93t29.92-148.2t81.21-120.68t120.63-81.25T479.93-860t148.2,29.92t120.68,81.21t81.25,120.63T860-480.07t-29.92,148.2T748.87-211.18T628.24-129.93T480.07-100ZM480-160q134,0 227-93t93-227T707-707T480-800T253-707T160-480t93,227t227,93Zm0-320Z"></path>

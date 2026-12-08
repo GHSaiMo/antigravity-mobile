@@ -22,6 +22,8 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/config"
@@ -40,10 +42,15 @@ const (
 	maxArchiveSizeBytes = 256 * 1024 * 1024 // 256 MiB safety cap
 	userAgent           = "Multigravity-Updater/1.0"
 
-	latestTagFetchTimeout   = 15 * time.Second
-	checksumsPrimaryTimeout = 15 * time.Second
-	checksumsAPITimeout     = 15 * time.Second
-	checksumsRetryTimeout   = 25 * time.Second
+	latestTagFetchTimeout         = 10 * time.Second
+	checksumsPrimaryTimeout       = 12 * time.Second
+	checksumsAPITimeout           = 12 * time.Second
+	checksumsRetryTimeout         = 18 * time.Second
+	defaultDownloadAttemptTimeout = 75 * time.Second
+	defaultDownloadStallTimeout   = 12 * time.Second
+	defaultDownloadMinSpeedBytes  = 24 * 1024 // 24 KiB/s
+	defaultDownloadLowSpeedGrace  = 15 * time.Second
+	defaultDownloadProgressPeriod = 500 * time.Millisecond
 )
 
 // DefaultMirrorPrefixes mirrors the download strategy used by scripts/install.sh and internal/tunnel/cloudflare.go.
@@ -59,6 +66,11 @@ var (
 	semverTagExtractRe    = regexp.MustCompile(`\bv?\d+\.\d+\.\d+(?:-[A-Za-z0-9._-]+)?\b`)
 	errNotFound           = errors.New("not found")
 	checksumsRetryBackoff = 500 * time.Millisecond
+	latestTagHedgeDelay   = 2500 * time.Millisecond
+	checksumsHedgeDelay   = 2500 * time.Millisecond
+
+	preferredDownloadSourceMu     sync.RWMutex
+	preferredDownloadSourceByBase = map[string]string{}
 )
 
 // Options configures an update check or self-update run.
@@ -75,14 +87,19 @@ type Options struct {
 	OnProgress     func(stage, detail string) // Optional stage callback ("checking", "downloading", "verifying", "replacing").
 
 	// Overridable fields for testing and platform simulation.
-	GOOS              string
-	GOARCH            string
-	GitHubBaseURL     string
-	APIBaseURL        string
-	MirrorPrefixes    []string
-	HTTPClientFactory func(rawURL string, timeout time.Duration) *http.Client
-	SkipVerifyExec    bool
-	SkipDarwinSign    bool
+	GOOS                        string
+	GOARCH                      string
+	GitHubBaseURL               string
+	APIBaseURL                  string
+	MirrorPrefixes              []string
+	HTTPClientFactory           func(rawURL string, timeout time.Duration) *http.Client
+	SkipVerifyExec              bool
+	SkipDarwinSign              bool
+	DownloadAttemptTimeout      time.Duration // Per-source total timeout (default 75s).
+	DownloadStallTimeout        time.Duration // Abort a source if no bytes arrive for this duration (default 12s).
+	DownloadMinSpeedBytesPerSec int64         // Minimum sustained average speed after grace period (default 24 KiB/s).
+	DownloadLowSpeedGrace       time.Duration // Warm-up window before enforcing DownloadMinSpeedBytesPerSec (default 15s).
+	ProgressInterval            time.Duration // Minimum interval between live downloading OnProgress updates (default 500ms).
 }
 
 // Result describes the outcome of a Run invocation.
@@ -133,6 +150,21 @@ func (o *Options) withDefaults() Options {
 	}
 	if cp.Out == nil {
 		cp.Out = os.Stdout
+	}
+	if cp.DownloadAttemptTimeout <= 0 {
+		cp.DownloadAttemptTimeout = defaultDownloadAttemptTimeout
+	}
+	if cp.DownloadStallTimeout <= 0 {
+		cp.DownloadStallTimeout = defaultDownloadStallTimeout
+	}
+	if cp.DownloadMinSpeedBytesPerSec <= 0 {
+		cp.DownloadMinSpeedBytesPerSec = defaultDownloadMinSpeedBytes
+	}
+	if cp.DownloadLowSpeedGrace <= 0 {
+		cp.DownloadLowSpeedGrace = defaultDownloadLowSpeedGrace
+	}
+	if cp.ProgressInterval <= 0 {
+		cp.ProgressInterval = defaultDownloadProgressPeriod
 	}
 	return cp
 }
@@ -236,37 +268,210 @@ func isOfficialGitHubURL(rawURL string) bool {
 	return host == "github.com" || host == "api.github.com" || host == "objects.githubusercontent.com" || host == "release-assets.githubusercontent.com"
 }
 
-func (o Options) newHTTPClient(rawURL string, timeout time.Duration) *http.Client {
-	if o.HTTPClientFactory != nil {
-		return o.HTTPClientFactory(rawURL, timeout)
-	}
-
+func (o Options) newHTTPTransport(rawURL string, disableProxy bool) *http.Transport {
 	transport := &http.Transport{
 		DialContext: (&net.Dialer{
-			Timeout:   10 * time.Second,
+			Timeout:   8 * time.Second,
 			KeepAlive: 30 * time.Second,
 		}).DialContext,
-		TLSHandshakeTimeout:   10 * time.Second,
-		ResponseHeaderTimeout: 15 * time.Second,
+		TLSHandshakeTimeout:   8 * time.Second,
+		ResponseHeaderTimeout: 10 * time.Second,
 		ExpectContinueTimeout: 1 * time.Second,
 		IdleConnTimeout:       60 * time.Second,
 	}
 
-	if isOfficialGitHubURL(rawURL) {
-		if proxyURL := detectLocalProxy(); proxyURL != nil {
+	if !disableProxy && isOfficialGitHubURL(rawURL) {
+		if proxyURL := detectLocalProxyFn(); proxyURL != nil {
 			transport.Proxy = http.ProxyURL(proxyURL)
 		} else {
 			transport.Proxy = http.ProxyFromEnvironment
 		}
 	} else {
-		// Domestic mirrors connect directly to avoid proxy interference.
+		// Domestic mirrors (and explicit direct fallback) connect directly to avoid proxy interference.
 		transport.Proxy = nil
 	}
+	return transport
+}
 
+func (o Options) newHTTPClient(rawURL string, timeout time.Duration) *http.Client {
+	if o.HTTPClientFactory != nil {
+		return o.HTTPClientFactory(rawURL, timeout)
+	}
 	return &http.Client{
-		Transport: transport,
+		Transport: o.newHTTPTransport(rawURL, false),
 		Timeout:   timeout,
 	}
+}
+
+func (o Options) newHTTPClientDirect(rawURL string, timeout time.Duration) *http.Client {
+	if o.HTTPClientFactory != nil {
+		return o.HTTPClientFactory(rawURL, timeout)
+	}
+	return &http.Client{
+		Transport: o.newHTTPTransport(rawURL, true),
+		Timeout:   timeout,
+	}
+}
+
+func (o Options) shouldTryDirectOnProxyErr(rawURL string) bool {
+	return o.HTTPClientFactory == nil && isOfficialGitHubURL(rawURL) && detectLocalProxyFn() != nil
+}
+
+func isProxyFallbackStatus(code int) bool {
+	return code == http.StatusProxyAuthRequired || code == http.StatusBadGateway || code == http.StatusGatewayTimeout
+}
+
+func doWithProxyDirectFallback(
+	ctx context.Context,
+	o Options,
+	rawURL string,
+	timeout time.Duration,
+	decorate func(*http.Client) *http.Client,
+	prepare func(*http.Request),
+) (*http.Response, error) {
+	doOnce := func(direct bool) (*http.Response, error) {
+		var client *http.Client
+		if direct {
+			client = o.newHTTPClientDirect(rawURL, timeout)
+		} else {
+			client = o.newHTTPClient(rawURL, timeout)
+		}
+		if decorate != nil {
+			client = decorate(client)
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
+		if err != nil {
+			return nil, err
+		}
+		req.Header.Set("User-Agent", userAgent)
+		if prepare != nil {
+			prepare(req)
+		}
+		return client.Do(req)
+	}
+
+	resp, err := doOnce(false)
+	if err == nil {
+		if isProxyFallbackStatus(resp.StatusCode) && ctx.Err() == nil && o.shouldTryDirectOnProxyErr(rawURL) {
+			if directResp, directErr := doOnce(true); directErr == nil {
+				if !isProxyFallbackStatus(directResp.StatusCode) {
+					_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+					_ = resp.Body.Close()
+					return directResp, nil
+				}
+				_, _ = io.Copy(io.Discard, io.LimitReader(directResp.Body, 4096))
+				_ = directResp.Body.Close()
+			}
+		}
+		return resp, nil
+	}
+
+	// If an auto-detected local proxy fails at the transport layer (e.g. stale listening port or dead upstream),
+	// retry once directly over official HTTPS so the proxy cannot deadlock version checks or downloads.
+	if ctx.Err() == nil && o.shouldTryDirectOnProxyErr(rawURL) {
+		if directResp, directErr := doOnce(true); directErr == nil {
+			return directResp, nil
+		}
+	}
+	return nil, err
+}
+
+type hedgedOutcome[T any] struct {
+	idx int
+	val T
+	err error
+}
+
+// raceHedged launches primary immediately and starts secondary either as soon as primary
+// fails or after hedgeDelay elapses while primary is still in flight. The first non-error
+// response wins and cancels the sibling request immediately, avoiding GitHub API quota usage
+// on healthy primary paths while preventing a hung primary from burning the whole timeout budget.
+func raceHedged[T any](
+	ctx context.Context,
+	hedgeDelay time.Duration,
+	primary func(context.Context) (T, error),
+	secondary func(context.Context) (T, error),
+) (T, error, error, bool) {
+	var zero T
+	raceCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	ch := make(chan hedgedOutcome[T], 2)
+	go func() {
+		v, err := primary(raceCtx)
+		ch <- hedgedOutcome[T]{idx: 0, val: v, err: err}
+	}()
+
+	var (
+		primaryDone   bool
+		primaryErr    error
+		secondaryRan  bool
+		secondaryDone bool
+		secondaryErr  error
+	)
+
+	startSecondary := func() {
+		if secondaryRan {
+			return
+		}
+		secondaryRan = true
+		go func() {
+			v, err := secondary(raceCtx)
+			ch <- hedgedOutcome[T]{idx: 1, val: v, err: err}
+		}()
+	}
+
+	if hedgeDelay > 0 {
+		timer := time.NewTimer(hedgeDelay)
+		select {
+		case res := <-ch:
+			timer.Stop()
+			primaryDone = true
+			if res.err == nil {
+				return res.val, nil, nil, false
+			}
+			primaryErr = res.err
+			if ctx.Err() != nil {
+				return zero, primaryErr, nil, false
+			}
+			startSecondary()
+		case <-timer.C:
+			if ctx.Err() != nil {
+				return zero, ctx.Err(), nil, false
+			}
+			startSecondary()
+		case <-ctx.Done():
+			timer.Stop()
+			return zero, ctx.Err(), nil, false
+		}
+	} else {
+		startSecondary()
+	}
+
+	for !(primaryDone && secondaryDone) {
+		select {
+		case res := <-ch:
+			if res.idx == 0 {
+				primaryDone = true
+				if res.err == nil {
+					return res.val, nil, nil, secondaryRan
+				}
+				primaryErr = res.err
+			} else {
+				secondaryDone = true
+				if res.err == nil {
+					return res.val, nil, nil, secondaryRan
+				}
+				secondaryErr = res.err
+			}
+		case <-ctx.Done():
+			if primaryErr == nil {
+				primaryErr = ctx.Err()
+			}
+			return zero, primaryErr, secondaryErr, secondaryRan
+		}
+	}
+	return zero, primaryErr, secondaryErr, secondaryRan
 }
 
 func cloneClientWithoutRedirect(base *http.Client) *http.Client {
@@ -277,25 +482,36 @@ func cloneClientWithoutRedirect(base *http.Client) *http.Client {
 	return &cp
 }
 
-// FetchLatestTag discovers the latest release tag without hitting GitHub API rate limits when possible.
+// FetchLatestTag discovers the latest release tag without hitting GitHub API rate limits when possible,
+// hedging with the official GitHub Releases API if the primary redirect stalls or fails.
 func FetchLatestTag(ctx context.Context, opts Options) (string, error) {
 	o := opts.withDefaults()
-	var errs []string
-
-	// 1. Official GitHub /releases/latest redirect (zero API quota cost)
 	latestURL := fmt.Sprintf("%s/%s/releases/latest", o.GitHubBaseURL, o.Repo)
-	if tag, err := fetchTagViaRedirect(ctx, o, latestURL, latestTagFetchTimeout); err == nil {
+	apiURL := fmt.Sprintf("%s/repos/%s/releases/latest", o.APIBaseURL, o.Repo)
+
+	tag, redirErr, apiErr, apiRan := raceHedged(
+		ctx,
+		latestTagHedgeDelay,
+		func(rctx context.Context) (string, error) {
+			return fetchTagViaRedirect(rctx, o, latestURL, latestTagFetchTimeout)
+		},
+		func(rctx context.Context) (string, error) {
+			return fetchTagViaAPI(rctx, o, apiURL, latestTagFetchTimeout)
+		},
+	)
+	if redirErr == nil && tag != "" {
 		return tag, nil
-	} else {
-		errs = append(errs, fmt.Sprintf("github redirect: %v", sanitizeHTTPError(err)))
+	}
+	if apiRan && apiErr == nil && tag != "" {
+		return tag, nil
 	}
 
-	// 2. Official GitHub Releases API fallback (strictly official GitHub; never trust third-party mirrors for tag resolution)
-	apiURL := fmt.Sprintf("%s/repos/%s/releases/latest", o.APIBaseURL, o.Repo)
-	if tag, err := fetchTagViaAPI(ctx, o, apiURL, latestTagFetchTimeout); err == nil {
-		return tag, nil
-	} else {
-		errs = append(errs, fmt.Sprintf("github api: %v", sanitizeHTTPError(err)))
+	var errs []string
+	if redirErr != nil {
+		errs = append(errs, fmt.Sprintf("github redirect: %v", sanitizeHTTPError(redirErr)))
+	}
+	if apiErr != nil {
+		errs = append(errs, fmt.Sprintf("github api: %v", sanitizeHTTPError(apiErr)))
 	}
 
 	l := i18n.ResolveLang(o.Lang)
@@ -330,14 +546,7 @@ func extractTagFromURL(rawURL string) (string, error) {
 }
 
 func fetchTagViaRedirect(ctx context.Context, o Options, targetURL string, timeout time.Duration) (string, error) {
-	client := cloneClientWithoutRedirect(o.newHTTPClient(targetURL, timeout))
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, targetURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", userAgent)
-
-	resp, err := client.Do(req)
+	resp, err := doWithProxyDirectFallback(ctx, o, targetURL, timeout, cloneClientWithoutRedirect, nil)
 	if err != nil {
 		return "", err
 	}
@@ -362,15 +571,11 @@ func fetchTagViaRedirect(ctx context.Context, o Options, targetURL string, timeo
 }
 
 func fetchTagViaAPI(ctx context.Context, o Options, apiURL string, timeout time.Duration) (string, error) {
-	client := withHTTPSRedirectGuard(o.newHTTPClient(apiURL, timeout), o.HTTPClientFactory == nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/vnd.github+json")
-
-	resp, err := client.Do(req)
+	resp, err := doWithProxyDirectFallback(
+		ctx, o, apiURL, timeout,
+		func(c *http.Client) *http.Client { return withHTTPSRedirectGuard(c, o.HTTPClientFactory == nil) },
+		func(req *http.Request) { req.Header.Set("Accept", "application/vnd.github+json") },
+	)
 	if err != nil {
 		return "", err
 	}
@@ -395,26 +600,38 @@ func fetchTagViaAPI(ctx context.Context, o Options, apiURL string, timeout time.
 //  2. Official GitHub Releases API `/repos/<repo>/releases/tags/beta` (release name / asset filenames).
 func FetchLatestBetaTag(ctx context.Context, opts Options) (string, error) {
 	o := opts.withDefaults()
-	var errs []string
-
-	// 1. Primary: official version.txt attached to the rolling `beta` release.
 	verURL := fmt.Sprintf("%s/%s/releases/download/%s/version.txt", o.GitHubBaseURL, o.Repo, url.PathEscape(BetaChannelTag))
-	if o.HTTPClientFactory != nil || strings.HasPrefix(strings.ToLower(verURL), "https://") {
-		if tag, err := fetchBetaVersionFile(ctx, o, verURL, latestTagFetchTimeout); err == nil {
-			return tag, nil
-		} else {
-			errs = append(errs, fmt.Sprintf("beta version.txt: %v", sanitizeHTTPError(err)))
-		}
+	apiURL := fmt.Sprintf("%s/repos/%s/releases/tags/%s", o.APIBaseURL, o.Repo, url.PathEscape(BetaChannelTag))
+
+	tag, verErr, apiErr, apiRan := raceHedged(
+		ctx,
+		latestTagHedgeDelay,
+		func(rctx context.Context) (string, error) {
+			if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(verURL), "https://") {
+				return "", fmt.Errorf("refusing non-HTTPS beta version URL")
+			}
+			return fetchBetaVersionFile(rctx, o, verURL, latestTagFetchTimeout)
+		},
+		func(rctx context.Context) (string, error) {
+			if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(apiURL), "https://") {
+				return "", fmt.Errorf("refusing non-HTTPS beta API URL")
+			}
+			return fetchBetaTagViaAPI(rctx, o, apiURL, latestTagFetchTimeout)
+		},
+	)
+	if verErr == nil && tag != "" {
+		return tag, nil
+	}
+	if apiRan && apiErr == nil && tag != "" {
+		return tag, nil
 	}
 
-	// 2. Fallback: official GitHub Releases API for the `beta` tag.
-	apiURL := fmt.Sprintf("%s/repos/%s/releases/tags/%s", o.APIBaseURL, o.Repo, url.PathEscape(BetaChannelTag))
-	if o.HTTPClientFactory != nil || strings.HasPrefix(strings.ToLower(apiURL), "https://") {
-		if tag, err := fetchBetaTagViaAPI(ctx, o, apiURL, latestTagFetchTimeout); err == nil {
-			return tag, nil
-		} else {
-			errs = append(errs, fmt.Sprintf("beta release api: %v", sanitizeHTTPError(err)))
-		}
+	var errs []string
+	if verErr != nil {
+		errs = append(errs, fmt.Sprintf("beta version.txt: %v", sanitizeHTTPError(verErr)))
+	}
+	if apiErr != nil {
+		errs = append(errs, fmt.Sprintf("beta release api: %v", sanitizeHTTPError(apiErr)))
 	}
 
 	l := i18n.ResolveLang(o.Lang)
@@ -437,14 +654,11 @@ func FetchLatestBetaTag(ctx context.Context, opts Options) (string, error) {
 }
 
 func fetchBetaVersionFile(ctx context.Context, o Options, rawURL string, timeout time.Duration) (string, error) {
-	client := withHTTPSRedirectGuard(o.newHTTPClient(rawURL, timeout), o.HTTPClientFactory == nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", userAgent)
-
-	resp, err := client.Do(req)
+	resp, err := doWithProxyDirectFallback(
+		ctx, o, rawURL, timeout,
+		func(c *http.Client) *http.Client { return withHTTPSRedirectGuard(c, o.HTTPClientFactory == nil) },
+		nil,
+	)
 	if err != nil {
 		return "", err
 	}
@@ -485,16 +699,14 @@ func extractSemVerTagFromText(text string) (string, bool) {
 }
 
 func fetchBetaTagViaAPI(ctx context.Context, o Options, apiURL string, timeout time.Duration) (string, error) {
-	client := withHTTPSRedirectGuard(o.newHTTPClient(apiURL, timeout), o.HTTPClientFactory == nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
-	if err != nil {
-		return "", err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-
-	resp, err := client.Do(req)
+	resp, err := doWithProxyDirectFallback(
+		ctx, o, apiURL, timeout,
+		func(c *http.Client) *http.Client { return withHTTPSRedirectGuard(c, o.HTTPClientFactory == nil) },
+		func(req *http.Request) {
+			req.Header.Set("Accept", "application/vnd.github+json")
+			req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		},
+	)
 	if err != nil {
 		return "", err
 	}
@@ -557,10 +769,10 @@ func ParseChecksums(r io.Reader) map[string]string {
 
 // FetchChecksums fetches SHA-256 verification digests exclusively from official GitHub HTTPS
 // endpoints (HIGH-02):
-//  1. Official `checksums.txt` on github.com (zero API quota cost, 15s timeout),
-//  2. Official GitHub Releases API `assets[].digest` on api.github.com (avoids the
-//     release-assets.githubusercontent.com CDN redirect hop while remaining strictly official HTTPS),
-//  3. One retry of official `checksums.txt` with a wider 25s timeout on transient errors
+//  1. Official `checksums.txt` on github.com (zero API quota cost, 12s timeout),
+//  2. Hedged official GitHub Releases API `assets[].digest` on api.github.com (starts immediately
+//     if checksums.txt fails, or concurrently after checksumsHedgeDelay if checksums.txt stalls),
+//  3. One retry of official `checksums.txt` with a wider 18s timeout on transient errors
 //     (e.g. shared NAT/VPN IP hitting API rate limits while the CDN was temporarily slow).
 //
 // Third-party mirrors are intentionally never queried for checksums so a compromised mirror cannot
@@ -572,21 +784,24 @@ func FetchChecksums(ctx context.Context, tag string, opts Options) (map[string]s
 		return nil, false, fmt.Errorf("refusing non-HTTPS checksum URL: %s", ghURL)
 	}
 
-	// 1. Primary: official checksums.txt
-	sums, firstErr := fetchChecksumsFromURL(ctx, o, ghURL, checksumsPrimaryTimeout)
-	if firstErr == nil && len(sums) > 0 {
+	// 1 & 2. Primary official checksums.txt hedged with official Release API `assets[].digest`.
+	sums, firstErr, apiErr, apiRan := raceHedged(
+		ctx,
+		checksumsHedgeDelay,
+		func(rctx context.Context) (map[string]string, error) {
+			return fetchChecksumsFromURL(rctx, o, ghURL, checksumsPrimaryTimeout)
+		},
+		func(rctx context.Context) (map[string]string, error) {
+			return fetchChecksumsFromReleaseAPI(rctx, o, tag, checksumsAPITimeout)
+		},
+	)
+	if len(sums) > 0 && (firstErr == nil || (apiRan && apiErr == nil)) {
 		return sums, true, nil
 	}
 	if ctx.Err() != nil {
-		return nil, false, fmt.Errorf("official checksums.txt fetch failed: %w", sanitizeHTTPError(firstErr))
-	}
-
-	// 2. Official fallback: GitHub Releases API native server-computed SHA-256 digests (`assets[].digest`).
-	apiSums, apiErr := fetchChecksumsFromReleaseAPI(ctx, o, tag, checksumsAPITimeout)
-	if apiErr == nil && len(apiSums) > 0 {
-		return apiSums, true, nil
-	}
-	if ctx.Err() != nil {
+		if firstErr == nil {
+			firstErr = ctx.Err()
+		}
 		return nil, false, fmt.Errorf("official checksums.txt fetch failed: %w", sanitizeHTTPError(firstErr))
 	}
 
@@ -615,14 +830,11 @@ func FetchChecksums(ctx context.Context, tag string, opts Options) (map[string]s
 }
 
 func fetchChecksumsFromURL(ctx context.Context, o Options, rawURL string, timeout time.Duration) (map[string]string, error) {
-	client := withHTTPSRedirectGuard(o.newHTTPClient(rawURL, timeout), o.HTTPClientFactory == nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", userAgent)
-
-	resp, err := client.Do(req)
+	resp, err := doWithProxyDirectFallback(
+		ctx, o, rawURL, timeout,
+		func(c *http.Client) *http.Client { return withHTTPSRedirectGuard(c, o.HTTPClientFactory == nil) },
+		nil,
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -646,16 +858,14 @@ func fetchChecksumsFromReleaseAPI(ctx context.Context, o Options, tag string, ti
 	if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(apiURL), "https://") {
 		return nil, fmt.Errorf("refusing non-HTTPS release API URL: %s", apiURL)
 	}
-	client := withHTTPSRedirectGuard(o.newHTTPClient(apiURL, timeout), o.HTTPClientFactory == nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL, nil)
-	if err != nil {
-		return nil, err
-	}
-	req.Header.Set("User-Agent", userAgent)
-	req.Header.Set("Accept", "application/vnd.github+json")
-	req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
-
-	resp, err := client.Do(req)
+	resp, err := doWithProxyDirectFallback(
+		ctx, o, apiURL, timeout,
+		func(c *http.Client) *http.Client { return withHTTPSRedirectGuard(c, o.HTTPClientFactory == nil) },
+		func(req *http.Request) {
+			req.Header.Set("Accept", "application/vnd.github+json")
+			req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+		},
+	)
 	if err != nil {
 		return nil, err
 	}
@@ -1334,6 +1544,24 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		), tag, curVer)
 	}
 
+	o.emitProgress("checking", i18n.Sprintf14For(l,
+		"正在获取 %s 安全校验清单...",
+		"正在取得 %s 安全驗證清單...",
+		"Fetching official SHA-256 checksums for %s...",
+		"%s の公式チェックサムを取得中...",
+		"%s için resmi SHA-256 sağlama toplamları alınıyor...",
+		"Đang tải danh sách kiểm tra SHA-256 cho %s...",
+		"%s의 공식 SHA-256 체크섬을 가져오는 중...",
+		"Obtendo checksums SHA-256 oficiais de %s...",
+		"Получение официальных контрольных сумм SHA-256 для %s...",
+		"Obteniendo sumas SHA-256 oficiales para %s...",
+		"Offizielle SHA-256-Prüfsummen für %s werden abgerufen...",
+		"Récupération des sommes SHA-256 officielles pour %s...",
+		"Mengambil checksum SHA-256 resmi untuk %s...",
+		"กำลังดึงค่าตรวจสอบ SHA-256 อย่างเป็นทางการสำหรับ %s...",
+		tag,
+	))
+
 	checksums, hasChecksums, checksumErr := FetchChecksums(ctx, downloadTag, o)
 	if checksumErr != nil || !hasChecksums || len(checksums) == 0 {
 		return nil, wrapNetworkError(fmt.Errorf(i18n.T14For(l,
@@ -1376,6 +1604,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 	defer os.RemoveAll(tmpDir)
 
 	var lastErr error
+	var sourceErrs []string
 	for _, asset := range assets {
 		expected, ok := checksums[asset]
 		if !ok || expected == "" {
@@ -1399,9 +1628,13 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		}
 
 		ghURL := fmt.Sprintf("%s/%s/releases/download/%s/%s", o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag), asset)
-		urls := buildDownloadURLs(ghURL, o.MirrorPrefixes, o.Lang)
+		urls := prioritizeWorkingDownloadURLs(o.GitHubBaseURL, ghURL, buildDownloadURLs(ghURL, o.MirrorPrefixes, o.Lang))
 
-		for _, rawURL := range urls {
+		for idx, rawURL := range urls {
+			if ctx.Err() != nil {
+				lastErr = ctx.Err()
+				break
+			}
 			if o.HTTPClientFactory == nil && !strings.HasPrefix(strings.ToLower(rawURL), "https://") {
 				lastErr = fmt.Errorf(i18n.T14For(l,
 					"拒绝非 HTTPS 下载源: %s",
@@ -1441,7 +1674,8 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				"📥 Mengunduh %s dari %s...\n",
 				"📥 กำลังดาวน์โหลด %s จาก %s...\n",
 			), assetOrSourceFirst(l, sourceDesc, asset), assetOrSourceSecond(l, sourceDesc, asset))
-			o.emitProgress("downloading", i18n.Sprintf14For(l,
+
+			rawProgressMsg := i18n.Sprintf14For(l,
 				"正在从%s下载 %s...",
 				"正在從%s下載 %s...",
 				"Downloading %s from %s...",
@@ -1457,12 +1691,21 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 				"Mengunduh %s dari %s...",
 				"กำลังดาวน์โหลด %s จาก %s...",
 				assetOrSourceFirst(l, sourceDesc, tag), assetOrSourceSecond(l, sourceDesc, tag),
-			))
+			)
+			progressBase := strings.TrimSuffix(rawProgressMsg, "...")
+			if len(urls) > 1 {
+				progressBase = fmt.Sprintf("%s (%d/%d)", progressBase, idx+1, len(urls))
+				o.emitProgress("downloading", progressBase+"...")
+			} else {
+				o.emitProgress("downloading", rawProgressMsg)
+			}
 
 			archivePath := filepath.Join(tmpDir, asset)
 			_ = os.Remove(archivePath)
 
-			gotHash, err := downloadFileWithSHA256(ctx, o, rawURL, archivePath)
+			gotHash, err := downloadFileWithSHA256(ctx, o, rawURL, archivePath, func(downloaded, total int64, bytesPerSec float64) {
+				o.emitProgress("downloading", progressBase+formatDownloadProgressSuffix(downloaded, total, bytesPerSec))
+			})
 			if err != nil {
 				fmt.Fprintf(o.Out, i18n.T14For(l,
 					"⚠️  下载失败 (%v)，自动切换备用源...\n",
@@ -1480,7 +1723,27 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 					"⚠️  Unduhan gagal (%v), mencoba sumber berikutnya...\n",
 					"⚠️  ดาวน์โหลดไม่สำเร็จ (%v) กำลังลองแหล่งถัดไป...\n",
 				), err)
+				sourceErrs = append(sourceErrs, fmt.Sprintf("%s: %v", shortSourceHost(rawURL), sanitizeHTTPError(err)))
 				lastErr = err
+				if idx+1 < len(urls) && ctx.Err() == nil {
+					o.emitProgress("downloading", i18n.Sprintf14For(l,
+						"当前源连接超时或中断，正在切换备用源 (%d/%d)...",
+						"目前來源連線逾時或中斷，正在切換備用來源 (%d/%d)...",
+						"Source failed or stalled, switching to fallback (%d/%d)...",
+						"ソース接続に失敗、予備ソースへ切り替え中 (%d/%d)...",
+						"Kaynak başarısız oldu, yedek kaynağa geçiliyor (%d/%d)...",
+						"Nguồn tải bị gián đoạn, đang chuyển nguồn dự phòng (%d/%d)...",
+						"소스 연결 실패, 대체 소스로 전환 중 (%d/%d)...",
+						"Fonte falhou ou travou, alternando para reserva (%d/%d)...",
+						"Источник недоступен, переключение на резервный (%d/%d)...",
+						"La fuente falló, cambiando a respaldo (%d/%d)...",
+						"Quelle fehlgeschlagen, wechsle zu Ersatzquelle (%d/%d)...",
+						"Source interrompue, bascule vers le secours (%d/%d)...",
+						"Sumber gagal, beralih ke sumber cadangan (%d/%d)...",
+						"แหล่งดาวน์โหลดขัดข้อง กำลังสลับแหล่งสำรอง (%d/%d)...",
+						idx+2, len(urls),
+					))
+				}
 				continue
 			}
 
@@ -1518,6 +1781,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 					"SHA-256 tidak cocok (diharapkan %s, didapat %s)",
 					"ค่า SHA-256 ไม่ตรงกัน (คาดหวัง %s แต่ได้ %s)",
 				), expected, gotHash)
+				sourceErrs = append(sourceErrs, fmt.Sprintf("%s: SHA-256 mismatch", shortSourceHost(rawURL)))
 				fmt.Fprintf(o.Out, i18n.T14For(l,
 					"⚠️  %v，丢弃该文件并切换备用源...\n",
 					"⚠️  %v，捨棄該檔案並切換備用來源...\n",
@@ -1538,6 +1802,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			}
 			checksumVerified := true
 			checksumSkipped := false
+			recordWorkingDownloadSource(o.GitHubBaseURL, rawURL, ghURL)
 			fmt.Fprintf(o.Out, i18n.T14For(l,
 				"🔒 SHA-256 完整性校验通过 (%s...)\n",
 				"🔒 SHA-256 完整性驗證通過 (%s...)\n",
@@ -1679,6 +1944,10 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		}
 	}
 
+	errSummary := interface{}(lastErr)
+	if len(sourceErrs) > 0 {
+		errSummary = strings.Join(sourceErrs, "; ")
+	}
 	return nil, wrapNetworkError(fmt.Errorf(i18n.T14For(l,
 		"所有下载源均失败 (%v)\n请检查网络连接或手动前往下载: %s/%s/releases/tag/%s",
 		"所有下載來源均失敗 (%v)\n請檢查網路連線或手動前往下載: %s/%s/releases/tag/%s",
@@ -1694,7 +1963,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 		"toutes les sources de téléchargement ont échoué (%v)\nVérifiez votre connexion réseau ou téléchargez manuellement : %s/%s/releases/tag/%s",
 		"semua sumber unduhan gagal (%v)\nPeriksa koneksi jaringan atau unduh secara manual: %s/%s/releases/tag/%s",
 		"แหล่งดาวน์โหลดทั้งหมดล้มเหลว (%v)\nโปรดตรวจสอบการเชื่อมต่อเครือข่ายหรือดาวน์โหลดด้วยตนเองที่: %s/%s/releases/tag/%s",
-	), lastErr, o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag)))
+	), errSummary, o.GitHubBaseURL, o.Repo, url.PathEscape(downloadTag)))
 }
 
 func assetOrSourceFirst(lang, sourceDesc, item string) string {
@@ -1752,17 +2021,132 @@ func buildDownloadURLsWithPreference(ghURL string, mirrors []string, preferMirro
 	return urls
 }
 
-func downloadFileWithSHA256(ctx context.Context, o Options, rawURL, destPath string) (string, error) {
-	client := withHTTPSRedirectGuard(o.newHTTPClient(rawURL, 5*time.Minute), o.HTTPClientFactory == nil)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return "", err
+func downloadSourceKey(rawURL, ghURL string) string {
+	if rawURL == ghURL {
+		return "direct"
 	}
-	req.Header.Set("User-Agent", userAgent)
+	return strings.TrimSuffix(rawURL, ghURL)
+}
 
-	resp, err := client.Do(req)
+func recordWorkingDownloadSource(baseURL, rawURL, ghURL string) {
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if base == "" {
+		return
+	}
+	key := downloadSourceKey(rawURL, ghURL)
+	if key == "" {
+		return
+	}
+	preferredDownloadSourceMu.Lock()
+	preferredDownloadSourceByBase[base] = key
+	preferredDownloadSourceMu.Unlock()
+}
+
+func prioritizeWorkingDownloadURLs(baseURL, ghURL string, urls []string) []string {
+	if len(urls) <= 1 {
+		return urls
+	}
+	switch strings.ToLower(strings.TrimSpace(os.Getenv("MGY_USE_MIRROR"))) {
+	case "1", "true", "yes", "0", "false", "no":
+		return urls
+	}
+	base := strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	preferredDownloadSourceMu.RLock()
+	preferred := preferredDownloadSourceByBase[base]
+	preferredDownloadSourceMu.RUnlock()
+	if preferred == "" {
+		return urls
+	}
+	matchIdx := -1
+	for i, u := range urls {
+		if downloadSourceKey(u, ghURL) == preferred {
+			matchIdx = i
+			break
+		}
+	}
+	if matchIdx <= 0 {
+		return urls
+	}
+	reordered := make([]string, 0, len(urls))
+	reordered = append(reordered, urls[matchIdx])
+	reordered = append(reordered, urls[:matchIdx]...)
+	reordered = append(reordered, urls[matchIdx+1:]...)
+	return reordered
+}
+
+func shortSourceHost(rawURL string) string {
+	if u, err := url.Parse(rawURL); err == nil && u.Hostname() != "" {
+		return u.Hostname()
+	}
+	return rawURL
+}
+
+func formatByteSize(b int64) string {
+	if b < 0 {
+		b = 0
+	}
+	const (
+		kiB = 1024
+		miB = 1024 * 1024
+	)
+	switch {
+	case b >= miB:
+		return fmt.Sprintf("%.1f MB", float64(b)/float64(miB))
+	case b >= 10*kiB:
+		return fmt.Sprintf("%.0f KB", float64(b)/float64(kiB))
+	case b >= kiB:
+		return fmt.Sprintf("%.1f KB", float64(b)/float64(kiB))
+	default:
+		return fmt.Sprintf("%d B", b)
+	}
+}
+
+func formatDownloadProgressSuffix(downloaded, total int64, bytesPerSec float64) string {
+	speedPart := ""
+	if bytesPerSec > 0 {
+		speedPart = formatByteSize(int64(bytesPerSec)) + "/s"
+	}
+	if total > 0 {
+		pct := int(downloaded * 100 / total)
+		if pct < 0 {
+			pct = 0
+		} else if pct > 100 {
+			pct = 100
+		}
+		if speedPart != "" {
+			return fmt.Sprintf(" · %d%% (%s/%s · %s)", pct, formatByteSize(downloaded), formatByteSize(total), speedPart)
+		}
+		return fmt.Sprintf(" · %d%% (%s/%s)", pct, formatByteSize(downloaded), formatByteSize(total))
+	}
+	if speedPart != "" {
+		return fmt.Sprintf(" · %s (%s)", formatByteSize(downloaded), speedPart)
+	}
+	return fmt.Sprintf(" · %s", formatByteSize(downloaded))
+}
+
+func downloadFileWithSHA256(
+	ctx context.Context,
+	o Options,
+	rawURL, destPath string,
+	onProgress func(downloaded, total int64, bytesPerSec float64),
+) (string, error) {
+	attemptTimeout := o.DownloadAttemptTimeout
+	if attemptTimeout <= 0 {
+		attemptTimeout = defaultDownloadAttemptTimeout
+	}
+	attemptCtx, attemptCancel := context.WithTimeout(ctx, attemptTimeout)
+	defer attemptCancel()
+
+	resp, err := doWithProxyDirectFallback(
+		attemptCtx, o, rawURL, attemptTimeout,
+		func(c *http.Client) *http.Client { return withHTTPSRedirectGuard(c, o.HTTPClientFactory == nil) },
+		nil,
+	)
 	if err != nil {
-		return "", err
+		if errors.Is(attemptCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return "", fmt.Errorf("source timed out after %s", attemptTimeout)
+		}
+		return "", sanitizeHTTPError(err)
 	}
 	defer resp.Body.Close()
 
@@ -1776,17 +2160,127 @@ func downloadFileWithSHA256(ctx context.Context, o Options, rawURL, destPath str
 	}
 	defer out.Close()
 
+	startTime := time.Now()
+	var (
+		downloaded     atomic.Int64
+		lastReadUnixNs atomic.Int64
+		abortReason    atomic.Value
+	)
+	lastReadUnixNs.Store(startTime.UnixNano())
+
+	stopWatchdog := make(chan struct{})
+	watchdogDone := make(chan struct{})
+	go func() {
+		defer close(watchdogDone)
+		tick := o.DownloadStallTimeout / 4
+		if tick <= 0 || tick > 500*time.Millisecond {
+			tick = 500 * time.Millisecond
+		}
+		if tick < 10*time.Millisecond {
+			tick = 10 * time.Millisecond
+		}
+		ticker := time.NewTicker(tick)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-stopWatchdog:
+				return
+			case <-attemptCtx.Done():
+				return
+			case now := <-ticker.C:
+				lastRead := time.Unix(0, lastReadUnixNs.Load())
+				stalledFor := now.Sub(lastRead)
+				if o.DownloadStallTimeout > 0 && stalledFor >= o.DownloadStallTimeout {
+					abortReason.Store(fmt.Errorf("download stalled (no data for %s)", stalledFor.Round(100*time.Millisecond)))
+					attemptCancel()
+					return
+				}
+				elapsed := now.Sub(startTime)
+				if o.DownloadLowSpeedGrace > 0 && o.DownloadMinSpeedBytesPerSec > 0 && elapsed >= o.DownloadLowSpeedGrace {
+					got := downloaded.Load()
+					avgSpeed := float64(got) / elapsed.Seconds()
+					if avgSpeed < float64(o.DownloadMinSpeedBytesPerSec) {
+						abortReason.Store(fmt.Errorf("download too slow (%s/s < %s/s)", formatByteSize(int64(avgSpeed)), formatByteSize(o.DownloadMinSpeedBytesPerSec)))
+						attemptCancel()
+						return
+					}
+				}
+			}
+		}
+	}()
+
 	hasher := sha256.New()
+	dst := io.MultiWriter(out, hasher)
 	limited := io.LimitReader(resp.Body, maxArchiveSizeBytes+1)
-	n, err := io.Copy(io.MultiWriter(out, hasher), limited)
-	if err != nil {
-		return "", err
+	buf := make([]byte, 32*1024)
+	var (
+		totalWritten int64
+		lastEmit     time.Time
+		copyErr      error
+	)
+	for {
+		nr, rerr := limited.Read(buf)
+		if nr > 0 {
+			now := time.Now()
+			lastReadUnixNs.Store(now.UnixNano())
+			nw, werr := dst.Write(buf[:nr])
+			if nw > 0 {
+				totalWritten += int64(nw)
+				downloaded.Store(totalWritten)
+				if onProgress != nil && (lastEmit.IsZero() || now.Sub(lastEmit) >= o.ProgressInterval) {
+					elapsedSec := now.Sub(startTime).Seconds()
+					var speed float64
+					if elapsedSec > 0.05 {
+						speed = float64(totalWritten) / elapsedSec
+					}
+					onProgress(totalWritten, resp.ContentLength, speed)
+					lastEmit = now
+				}
+			}
+			if werr != nil {
+				copyErr = werr
+				break
+			}
+			if nw != nr {
+				copyErr = io.ErrShortWrite
+				break
+			}
+		}
+		if rerr != nil {
+			if rerr != io.EOF {
+				copyErr = rerr
+			}
+			break
+		}
 	}
-	if n > maxArchiveSizeBytes {
+	close(stopWatchdog)
+	<-watchdogDone
+
+	if copyErr != nil {
+		if reason, ok := abortReason.Load().(error); ok && reason != nil {
+			return "", reason
+		}
+		if errors.Is(attemptCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return "", fmt.Errorf("source timed out after %s", attemptTimeout)
+		}
+		return "", sanitizeHTTPError(copyErr)
+	}
+	if totalWritten > maxArchiveSizeBytes {
 		return "", fmt.Errorf("archive exceeds safety size limit (%d bytes)", maxArchiveSizeBytes)
 	}
-	if n == 0 {
+	if totalWritten == 0 {
 		return "", fmt.Errorf("downloaded archive is empty")
+	}
+	if resp.ContentLength > 0 && totalWritten < resp.ContentLength {
+		return "", fmt.Errorf("incomplete download (%d/%d bytes)", totalWritten, resp.ContentLength)
+	}
+	if onProgress != nil {
+		elapsedSec := time.Since(startTime).Seconds()
+		var speed float64
+		if elapsedSec > 0.05 {
+			speed = float64(totalWritten) / elapsedSec
+		}
+		onProgress(totalWritten, resp.ContentLength, speed)
 	}
 	if err := out.Sync(); err != nil {
 		return "", err

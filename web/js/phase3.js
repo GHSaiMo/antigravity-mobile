@@ -732,7 +732,7 @@
           }
           const rawList = Array.isArray(data.states) ? data.states : (Array.isArray(data.servers) ? data.servers : (Array.isArray(data) ? data : []));
           if (rawList.length === 0) {
-            body.innerHTML = `<div class="sheet-state"><p>${escapeHtml(tr("暂无已配置的 MCP 服务器"))}</p></div>`;
+            body.innerHTML = `<div class="sheet-state"><p data-i18n="暂无已配置的 MCP 服务器">${escapeHtml(tr("暂无已配置的 MCP 服务器"))}</p></div>`;
             return;
           }
           const formatEndpoint = (spec) => {

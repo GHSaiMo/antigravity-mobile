@@ -337,7 +337,7 @@ fun ManualPairingBottomSheet(
                                 containerColor = colors.accentIndigo,
                                 contentColor = Color.White
                             ),
-                            modifier = Modifier.height(34.dp)
+                            modifier = Modifier.heightIn(min = 34.dp)
                         ) {
                             Text(
                                 text = "粘贴".loc,
@@ -455,7 +455,7 @@ fun ManualPairingBottomSheet(
                     enabled = host.isNotBlank() && code.isNotBlank() && !isPairing,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(48.dp),
+                        .heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = colors.accentIndigo,

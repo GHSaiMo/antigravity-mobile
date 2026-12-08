@@ -1495,10 +1495,16 @@ public struct DesktopUpdateSheet: View {
         gatewayPollTask = Task { @MainActor in
             var sawRestarting = (gatewayStatus?.state == "restarting")
             var consecutiveErrors = 0
-            let maxAttempts = 180 // up to ~3.5 minutes for slow downloads + restart
+            var errorStartedAt: Date? = nil
+            let startedAt = Date()
+            let baseTimeout: TimeInterval = 300 // 5 min base budget
+            let maxTimeout: TimeInterval = 360  // extend up to 6 min while live progress keeps advancing
+            let reconnectGrace: TimeInterval = 90 // 90s wall-clock reconnect grace during gateway restart
+            var deadline = startedAt.addingTimeInterval(baseTimeout)
+            var lastStageMsg = gatewayStatus?.stageMessage ?? ""
+            var lastState = gatewayStatus?.state ?? ""
 
-            for _ in 0..<maxAttempts {
-                if Task.isCancelled { return }
+            while !Task.isCancelled && Date() < deadline {
                 try? await Task.sleep(nanoseconds: 1_200_000_000)
                 if Task.isCancelled { return }
 
@@ -1508,7 +1514,19 @@ public struct DesktopUpdateSheet: View {
                 do {
                     let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: pollBaseURL, refresh: false)
                     consecutiveErrors = 0
+                    errorStartedAt = nil
                     gatewayStatus = st
+
+                    let curStageMsg = st.stageMessage ?? ""
+                    let curState = st.state ?? ""
+                    if st.isInProgress && (curStageMsg != lastStageMsg || curState != lastState) {
+                        lastStageMsg = curStageMsg
+                        lastState = curState
+                        let extended = min(startedAt.addingTimeInterval(maxTimeout), Date().addingTimeInterval(90))
+                        if extended > deadline {
+                            deadline = extended
+                        }
+                    }
 
                     if st.state == "restarting" {
                         sawRestarting = true
@@ -1551,13 +1569,15 @@ public struct DesktopUpdateSheet: View {
                 } catch {
                     if isRequestCancellation(error) { return }
                     consecutiveErrors += 1
+                    let now = Date()
+                    if errorStartedAt == nil { errorStartedAt = now }
                     if consecutiveErrors % 3 == 0 {
                         _ = await ConnectionManager.shared.probeEndpoints()
                     }
                     // After entering restarting (or during binary swap), brief network disconnects are expected.
                     if sawRestarting || isApplyingGateway {
                         isWaitingGatewayReconnect = true
-                        if consecutiveErrors >= 35 {
+                        if now.timeIntervalSince(errorStartedAt ?? now) >= reconnectGrace && consecutiveErrors >= 15 {
                             isApplyingGateway = false
                             isWaitingGatewayReconnect = false
                             gatewayErrorText = String(localized: "网关重启重连超时，请下拉刷新检查状态")
@@ -1600,13 +1620,29 @@ public struct WorkspaceSearchTabView: View {
     @State private var previewData: PreviewFilePayload? = nil
 
     private struct PreviewFilePayload: Identifiable {
-        let id = UUID()
+        let id: UUID
         let title: String
         let uri: String
         let highlightLine: Int?
         var content: String
         var isLoading: Bool
         var error: String?
+
+        var isMarkdownFile: Bool {
+            let candidates = [title, uri]
+            for raw in candidates {
+                let clean = raw
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .split(separator: "#", maxSplits: 1).first
+                    .flatMap { $0.split(separator: "?", maxSplits: 1).first }
+                    .map(String.init) ?? raw
+                let ext = (clean as NSString).pathExtension.lowercased()
+                if ext == "md" || ext == "markdown" || ext == "rmd" || ext == "rmarkdown" {
+                    return true
+                }
+            }
+            return false
+        }
     }
 
     public init(cascadeId: String, mode: Mode) {
@@ -1743,47 +1779,15 @@ public struct WorkspaceSearchTabView: View {
             }
         }
         .sheet(item: $previewData) { item in
-            NavigationStack {
-                Group {
-                    if item.isLoading {
-                        ProgressView("正在读取文件...")
-                    } else if let err = item.error {
-                        Text(err).font(.system(size: 13)).foregroundColor(.secondary).padding()
-                    } else {
-                        ScrollView([.vertical, .horizontal]) {
-                            VStack(alignment: .leading, spacing: 2) {
-                                let lines = item.content.components(separatedBy: .newlines)
-                                ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
-                                    let lineNo = idx + 1
-                                    let isTarget = item.highlightLine == lineNo
-                                    HStack(alignment: .top, spacing: 10) {
-                                        Text("\(lineNo)")
-                                            .font(.system(size: 11, design: .monospaced))
-                                            .foregroundColor(isTarget ? .orange : .secondary)
-                                            .frame(width: 36, alignment: .trailing)
-                                        Text(line.isEmpty ? " " : line)
-                                            .font(.system(size: 12, design: .monospaced))
-                                            .foregroundColor(.primary)
-                                            .textSelection(.enabled)
-                                    }
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 1)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                                    .background(isTarget ? Color.orange.opacity(0.16) : Color.clear)
-                                }
-                            }
-                            .padding(.vertical, 10)
-                        }
-                    }
-                }
-                .navigationTitle((item.title as NSString).lastPathComponent)
-                .navigationBarTitleDisplayMode(.inline)
-                .toolbar {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Button("关闭") { previewData = nil }
-                    }
-                }
-            }
+            WorkspaceFilePreviewSheet(
+                title: (item.title as NSString).lastPathComponent,
+                content: item.content,
+                highlightLine: item.highlightLine,
+                isMarkdownFile: item.isMarkdownFile,
+                isLoading: item.isLoading,
+                error: item.error,
+                onClose: { previewData = nil }
+            )
         }
     }
 
@@ -1827,17 +1831,118 @@ public struct WorkspaceSearchTabView: View {
 
     private func openFilePreview(title: String, uri: String, line: Int?) {
         guard let gw = gatewayURL else { return }
-        let payload = PreviewFilePayload(title: title, uri: uri, highlightLine: line, content: "", isLoading: true, error: nil)
+        let payloadId = UUID()
+        let payload = PreviewFilePayload(id: payloadId, title: title, uri: uri, highlightLine: line, content: "", isLoading: true, error: nil)
         previewData = payload
         Task { @MainActor in
             do {
                 let resp = try await APIClient.shared.fetchFileContent(uri: uri, baseURL: gw)
-                if previewData?.id == payload.id {
-                    previewData = PreviewFilePayload(title: title, uri: uri, highlightLine: line, content: resp.content, isLoading: false, error: nil)
+                if previewData?.id == payloadId {
+                    previewData = PreviewFilePayload(id: payloadId, title: title, uri: uri, highlightLine: line, content: resp.content, isLoading: false, error: nil)
                 }
             } catch {
-                if previewData?.id == payload.id {
-                    previewData = PreviewFilePayload(title: title, uri: uri, highlightLine: line, content: "", isLoading: false, error: error.localizedDescription)
+                if previewData?.id == payloadId {
+                    previewData = PreviewFilePayload(id: payloadId, title: title, uri: uri, highlightLine: line, content: "", isLoading: false, error: error.localizedDescription)
+                }
+            }
+        }
+    }
+}
+
+private struct WorkspaceFilePreviewSheet: View {
+    let title: String
+    let content: String
+    let highlightLine: Int?
+    let isMarkdownFile: Bool
+    let isLoading: Bool
+    let error: String?
+    let onClose: () -> Void
+
+    @State private var showRawSource: Bool
+
+    init(
+        title: String,
+        content: String,
+        highlightLine: Int?,
+        isMarkdownFile: Bool,
+        isLoading: Bool,
+        error: String?,
+        onClose: @escaping () -> Void
+    ) {
+        self.title = title
+        self.content = content
+        self.highlightLine = highlightLine
+        self.isMarkdownFile = isMarkdownFile
+        self.isLoading = isLoading
+        self.error = error
+        self.onClose = onClose
+        // Default to rendered Markdown + KaTeX preview when browsing files; keep numbered source
+        // default when jumping from code search so the matched line highlight remains visible.
+        self._showRawSource = State(initialValue: !isMarkdownFile || highlightLine != nil)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if isLoading {
+                    ProgressView("正在读取文件...")
+                } else if let err = error {
+                    Text(err).font(.system(size: 13)).foregroundColor(.secondary).padding()
+                } else if isMarkdownFile && !showRawSource {
+                    ScrollView(.vertical, showsIndicators: true) {
+                        MarkdownContentView(content: content)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                    }
+                } else {
+                    ScrollView([.vertical, .horizontal]) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            let normalized = content.contains("\r")
+                                ? content.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+                                : content
+                            let lines = normalized.components(separatedBy: "\n")
+                            ForEach(Array(lines.enumerated()), id: \.offset) { idx, line in
+                                let lineNo = idx + 1
+                                let isTarget = highlightLine == lineNo
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text("\(lineNo)")
+                                        .font(.system(size: 11, design: .monospaced))
+                                        .foregroundColor(isTarget ? .orange : .secondary)
+                                        .frame(width: 36, alignment: .trailing)
+                                    Text(line.isEmpty ? " " : line)
+                                        .font(.system(size: 12, design: .monospaced))
+                                        .foregroundColor(.primary)
+                                        .textSelection(.enabled)
+                                }
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 1)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(isTarget ? Color.orange.opacity(0.16) : Color.clear)
+                            }
+                        }
+                        .padding(.vertical, 10)
+                    }
+                }
+            }
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                if isMarkdownFile && !isLoading && error == nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showRawSource.toggle()
+                        } label: {
+                            Image(systemName: showRawSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .accessibilityLabel(showRawSource ? String(localized: "文档详情") : String(localized: "查看源码"))
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("关闭", action: onClose)
                 }
             }
         }
@@ -2120,8 +2225,9 @@ public struct RemoteSSHSectionView: View {
     }
 
     private func isRemoteConnected(_ remote: RemoteHostDescriptor) -> Bool {
-        if let rid = remote.remoteId, connectedIds.contains(rid) { return true }
-        if let n = remote.name, connectedIds.contains(n) { return true }
+        if let rid = remote.remoteId, !rid.isEmpty, connectedIds.contains(rid) { return true }
+        if let raw = remote.effectiveMultiHopRaw, !raw.isEmpty, connectedIds.contains(raw) { return true }
+        if let n = remote.name, !n.isEmpty, connectedIds.contains(n) { return true }
         return false
     }
 
@@ -2130,14 +2236,27 @@ public struct RemoteSSHSectionView: View {
         guard let gw = gatewayURL else { return }
         isLoading = true
         defer { isLoading = false }
-        if let resp = try? await APIClient.shared.fetchRemotes(baseURL: gw) {
+        do {
+            let resp = try await APIClient.shared.fetchRemotes(baseURL: gw)
             remotes = resp.remotes ?? []
             var set: Set<String> = []
             for c in resp.connected ?? [] {
                 if let rid = c.remoteId, !rid.isEmpty { set.insert(rid) }
+                if let raw = c.effectiveMultiHopRaw, !raw.isEmpty { set.insert(raw) }
                 if let n = c.name, !n.isEmpty { set.insert(n) }
             }
             connectedIds = set
+            if resp.ok == false, let err = resp.error, !err.isEmpty {
+                feedbackError = err
+            } else if let connErr = resp.connectedError, !connErr.isEmpty {
+                feedbackError = connErr
+            } else {
+                feedbackError = nil
+            }
+        } catch {
+            if !(error is CancellationError) {
+                feedbackError = error.localizedDescription
+            }
         }
     }
 
@@ -2148,6 +2267,7 @@ public struct RemoteSSHSectionView: View {
         let host = hop?.host ?? remote.name ?? ""
         let user = hop?.user ?? ""
         let port = hop?.port ?? 22
+        let multiHopRaw = remote.effectiveMultiHopRaw
         Task { @MainActor in
             do {
                 let job = try await APIClient.shared.connectRemote(
@@ -2155,6 +2275,7 @@ public struct RemoteSSHSectionView: View {
                     host: host,
                     user: user,
                     port: port,
+                    remoteMultiHop: multiHopRaw,
                     baseURL: gw
                 )
                 activeJob = job

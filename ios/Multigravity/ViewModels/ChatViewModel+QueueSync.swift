@@ -183,7 +183,7 @@ extension ChatViewModel {
                         .filter { FileIconResolver.isImage(for: $0) }
                         .map { rawUrl -> String in
                             if let base = resolveBase {
-                                return self.apiClient.resolveMediaURL(rawUrl, baseURL: base)
+                                return self.apiClient.resolveMediaURL(rawUrl, baseURL: base, cascadeId: self.cascadeId)
                             }
                             return rawUrl
                         }
@@ -653,6 +653,7 @@ extension ChatViewModel {
                 if isSupersededOrCancelled() { return }
 
                 let isTimeoutError: (Error) -> Bool = { err in
+                    if err is NetworkTransportError { return true }
                     let desc = err.localizedDescription
                     let lower = desc.lowercased()
                     return desc.contains("超时")
@@ -665,6 +666,18 @@ extension ChatViewModel {
                         || desc.contains("시간 초과")
                         || lower.contains("tempo esgotado")
                         || lower.contains("tempo limite")
+                        || lower.contains("время ожидания")
+                        || lower.contains("таймаут")
+                        || lower.contains("agotó el tiempo")
+                        || lower.contains("tiempo agotado")
+                        || lower.contains("tiempo de espera")
+                        || lower.contains("zeitüberschreitung")
+                        || lower.contains("délai dépassé")
+                        || lower.contains("a expiré")
+                        || lower.contains("waktu habis")
+                        || lower.contains("habis waktu")
+                        || lower.contains("waktu tunggu")
+                        || desc.contains("หมดเวลา")
                         || desc.contains("送达服务器")
                         || desc.contains("送達伺服器")
                         || desc.contains("サーバーに届き")
@@ -672,6 +685,12 @@ extension ChatViewModel {
                         || lower.contains("đã đến máy chủ")
                         || desc.contains("서버에 전달")
                         || lower.contains("chegado ao servidor")
+                        || lower.contains("дошла до сервера")
+                        || lower.contains("llegó al servidor")
+                        || lower.contains("server erreicht")
+                        || lower.contains("a atteint le serveur")
+                        || lower.contains("tiba di server")
+                        || desc.contains("ถึงเซิร์ฟเวอร์แล้ว")
                 }
                 let attemptSend: () async throws -> Void = {
                     try await self.apiClient.sendMessage(
@@ -987,7 +1006,8 @@ extension ChatViewModel {
             let errorDesc = error.localizedDescription
             
             let errorLower = errorDesc.lowercased()
-            let isTimeoutOrDispatched = errorDesc.contains("超时") ||
+            let isTimeoutOrDispatched = (error is NetworkTransportError) ||
+                                       errorDesc.contains("超时") ||
                                        errorDesc.contains("逾時") ||
                                        errorLower.contains("timed out") ||
                                        errorDesc.contains("タイムアウト") ||
@@ -997,13 +1017,31 @@ extension ChatViewModel {
                                        errorDesc.contains("시간 초과") ||
                                        errorLower.contains("tempo esgotado") ||
                                        errorLower.contains("tempo limite") ||
+                                       errorLower.contains("время ожидания") ||
+                                       errorLower.contains("таймаут") ||
+                                       errorLower.contains("agotó el tiempo") ||
+                                       errorLower.contains("tiempo agotado") ||
+                                       errorLower.contains("tiempo de espera") ||
+                                       errorLower.contains("zeitüberschreitung") ||
+                                       errorLower.contains("délai dépassé") ||
+                                       errorLower.contains("a expiré") ||
+                                       errorLower.contains("waktu habis") ||
+                                       errorLower.contains("habis waktu") ||
+                                       errorLower.contains("waktu tunggu") ||
+                                       errorDesc.contains("หมดเวลา") ||
                                        errorDesc.contains("送达服务器") ||
                                        errorDesc.contains("送達伺服器") ||
                                        errorDesc.contains("サーバーに届き") ||
                                        errorLower.contains("sunucuya ulaşmış olabilir") ||
                                        errorLower.contains("đã đến máy chủ") ||
                                        errorDesc.contains("서버에 전달") ||
-                                       errorLower.contains("chegado ao servidor")
+                                       errorLower.contains("chegado ao servidor") ||
+                                       errorLower.contains("дошла до сервера") ||
+                                       errorLower.contains("llegó al servidor") ||
+                                       errorLower.contains("server erreicht") ||
+                                       errorLower.contains("a atteint le serveur") ||
+                                       errorLower.contains("tiba di server") ||
+                                       errorDesc.contains("ถึงเซิร์ฟเวอร์แล้ว")
             
             if isTimeoutOrDispatched {
                 PendingOptimisticSendStore.shared.markConfirming(cascadeId: cascadeId, messageId: optId)

@@ -33,7 +33,7 @@
 </p>
 
 <p align="center">
-  🌐 <b>官网</b>：<a href="https://multigravity.app/zh.html">multigravity.app/zh.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版下载</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">公开测试通道</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新版 v1.3.3</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">测试版通道 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">微信用户群</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">赞助支持</a>
+  🌐 <b>官网</b>：<a href="https://multigravity.app/zh.html">multigravity.app/zh.html</a> &nbsp;·&nbsp; 🍎 <b>App Store</b>：<a href="https://apps.apple.com/app/id6835508934">iOS 正式版下载</a> &nbsp;·&nbsp; 🧪 <b>TestFlight</b>：<a href="https://testflight.apple.com/join/YM7f4aSK">公开测试通道</a> &nbsp;·&nbsp; 📦 <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/latest">最新版 v1.3.3</a> &nbsp;·&nbsp; ⚡ <a href="https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta">测试版通道 (Beta)</a> &nbsp;·&nbsp; 𝕏 <a href="https://x.com/MultigravityApp">@MultigravityApp</a> &nbsp;·&nbsp; 💬 <a href="#wechat-group">微信 / QQ 用户群</a> &nbsp;·&nbsp; ☕ <a href="#sponsor">赞助支持</a>
 </p>
 
 > 🎉 **反重力智能体移动伴侣 iOS 版现已正式上架 Apple App Store！**  
@@ -270,13 +270,25 @@ make test           # 运行 Go 单元与集成测试
 ---
 
 <a id="wechat-group"></a>
-## 💬 微信用户群
+<a id="qq-group"></a>
+## 💬 微信 / QQ 用户群
 
-欢迎扫码加入 **mgy 微信用户群**，交流使用心得、反馈建议或第一时间获取版本更新动态（二维码 7 天内有效，若过期请提交 [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) 提醒更新）：
+欢迎扫码加入 **mgy 中文用户交流群**，交流使用心得、反馈建议或第一时间获取版本更新动态（微信群二维码 7 天内有效，若过期请提交 [Issue](https://github.com/GHSaiMo/antigravity-mobile/issues) 提醒更新；QQ 群二维码永久有效，也可直接搜索群号 **`818276086`** 或点击 [一键加群](https://qm.qq.com/q/jBDwP8HVa8)）：
 
-<p align="center">
-  <img src="images/wechat_group.jpg" alt="mgy 微信用户群二维码" width="260" />
-</p>
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="images/wechat_group.jpg" alt="mgy 微信用户群二维码" width="260" /><br/>
+      <b>微信用户群</b><br/>
+      <sub>微信扫一扫加入（二维码 7 天内有效）</sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="images/qq_group.jpg" alt="mgy QQ 用户群二维码（群号 818276086）" width="260" /><br/>
+      <b>QQ 用户群 · <code>818276086</code></b><br/>
+      <sub>QQ 扫一扫加入（永久有效 · <a href="https://qm.qq.com/q/jBDwP8HVa8">点击直达加群</a>）</sub>
+    </td>
+  </tr>
+</table>
 
 ---
 

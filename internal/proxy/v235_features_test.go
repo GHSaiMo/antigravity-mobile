@@ -251,7 +251,7 @@ func TestV235_PermissionPresetsDecoupleAutoAndTurbo(t *testing.T) {
 		t.Fatal(err)
 	}
 	if stAuto.Preset != "auto" || stAuto.Mode != "auto" || stAuto.PermissionPreset != "AGENT_PERMISSION_PRESET_AUTO" ||
-		!stAuto.EnableTerminalSandbox || stAuto.NonWorkspaceFilePolicy != "FILE_ACCESS_POLICY_ASK" || !stAuto.IsUnlocked {
+		!stAuto.EnableTerminalSandbox || stAuto.NonWorkspaceFilePolicy != "AGENT_SETTING_POLICY_ASK" || !stAuto.IsUnlocked {
 		t.Fatalf("unexpected sandboxed Auto state: %+v", stAuto)
 	}
 
@@ -270,7 +270,8 @@ func TestV235_PermissionPresetsDecoupleAutoAndTurbo(t *testing.T) {
 	var stTurbo PermissionState
 	_ = json.Unmarshal(recTurbo.Body.Bytes(), &stTurbo)
 	if stTurbo.Preset != "auto" || stTurbo.Mode != "turbo" || stTurbo.PermissionPreset != "AGENT_PERMISSION_PRESET_TURBO" ||
-		stTurbo.EnableTerminalSandbox || stTurbo.NonWorkspaceFilePolicy != "FILE_ACCESS_POLICY_ALLOW" {
+		stTurbo.EnableTerminalSandbox || stTurbo.AutoExecutionPolicy != "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER" ||
+		stTurbo.NonWorkspaceFilePolicy != "AGENT_SETTING_POLICY_ALLOW" {
 		t.Fatalf("unexpected Turbo state: %+v", stTurbo)
 	}
 

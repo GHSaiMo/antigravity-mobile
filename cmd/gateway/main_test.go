@@ -5,9 +5,11 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -1059,15 +1061,15 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		`Tarayıcıyı Yeniden Eşleştir`,
 		`var curLang = "tr";`,
 		`<script>window.__MGY_FORCE_E2EE__ = true;</script>`,
-		`<script src="/js/e2ee.js?v=8"></script>`,
+		`<script src="/js/e2ee.js?v=10"></script>`,
 		`readSavedLangCookie`,
 	} {
 		if !strings.Contains(trShell, want) {
 			t.Errorf("tr relay shell HTML missing %q", want)
 		}
 	}
-	if strings.Index(trShell, `window.__MGY_FORCE_E2EE__ = true;`) > strings.Index(trShell, `/js/e2ee.js?v=8`) {
-		t.Errorf("tr relay shell HTML must inject window.__MGY_FORCE_E2EE__ before e2ee.js?v=8")
+	if strings.Index(trShell, `window.__MGY_FORCE_E2EE__ = true;`) > strings.Index(trShell, `/js/e2ee.js?v=10`) {
+		t.Errorf("tr relay shell HTML must inject window.__MGY_FORCE_E2EE__ before e2ee.js?v=10")
 	}
 
 	// Verify Accept-Language: tr-TR resolves to Turkish desktop pairing page.
@@ -1308,5 +1310,75 @@ func TestStandaloneHubStatusAndVoiceAndStepsRouting(t *testing.T) {
 	router.ServeHTTP(stepsRec, stepsReq)
 	if stepsRec.Code != http.StatusBadRequest {
 		t.Fatalf("/gateway/cascade/steps missing cascadeId expected 400, got %d: %s", stepsRec.Code, stepsRec.Body.String())
+	}
+}
+
+func TestCLIHelp_14LangParityAndZeroForbiddenTerms(t *testing.T) {
+	prev := i18n.GetNativeLocale()
+	t.Cleanup(func() { i18n.SetNativeLocale(prev) })
+
+	captureStdout := func(fn func()) string {
+		old := os.Stdout
+		r, w, err := os.Pipe()
+		if err != nil {
+			t.Fatalf("os.Pipe: %v", err)
+		}
+		os.Stdout = w
+		fn()
+		_ = w.Close()
+		os.Stdout = old
+		out, _ := io.ReadAll(r)
+		_ = r.Close()
+		return string(out)
+	}
+
+	langs := []struct {
+		code        string
+		wantMain    string
+		wantHub     string
+		wantLan     string
+		wantService string
+	}{
+		{i18n.LangZh, "常用子命令", "多机聚合模式", "局域网访问与配对安全策略配置", "开机自动接管与后台守护服务管理"},
+		{i18n.LangZhHant, "常用子指令", "多機聚合模式", "區域網路存取與配對安全策略設定", "開機自動接管與背景守護服務管理"},
+		{i18n.LangEn, "Common Subcommands", "Multi-Host Aggregation", "LAN Access & Pairing Security Policy", "Native Auto-Start Background Service Manager"},
+		{i18n.LangJa, "主なサブコマンド", "マルチホスト集約モード", "LAN アクセス＆ペアリングセキュリティ設定", "自動起動バックグラウンドサービス管理"},
+		{i18n.LangTr, "Temel Alt Komutlar", "Çoklu Ana Bilgisayar Toplama Modu", "Yerel Ağ Erişim ve Eşleştirme Güvenlik Politikası", "Yerel Otomatik Başlayan Arka Plan Servis Yöneticisi"},
+		{i18n.LangVi, "Các lệnh con phổ biến", "Chế độ gộp đa máy chủ", "Chính sách bảo mật truy cập & ghép nối LAN", "Trình quản lý dịch vụ nền tự khởi động gốc"},
+		{i18n.LangKo, "주요 하위 명령", "다중 호스트 통합 모드", "LAN 접속 및 페어링 보안 정책", "네이티브 자동 시작 백그라운드 서비스 관리"},
+		{i18n.LangPtBR, "Subcomandos comuns", "Agregação Multi-Host", "Política de segurança de acesso e pareamento LAN", "Gerenciador de serviço nativo em segundo plano"},
+		{i18n.LangRu, "Основные подкоманды", "Объединение нескольких хостов", "Политика доступа и сопряжения в локальной сети", "Управление фоновым демоном с автозапуском"},
+		{i18n.LangEs, "Subcomandos principales", "Agregación multihost", "Política de acceso y vinculación LAN", "Gestión de daemon en segundo plano"},
+		{i18n.LangDe, "Häufige Unterbefehle", "Multi-Host-Aggregation", "LAN-Zugriffs- und Kopplungsrichtlinie", "Nativer Autostart-Hintergrunddienst"},
+		{i18n.LangFr, "Sous-commandes courantes", "Agrégation multi-hôtes", "Politique d'accès et d'appairage LAN", "Gestionnaire de service d'arrière-plan natif"},
+		{i18n.LangId, "Subperintah Umum", "Agregasi Multi-Host", "Kebijakan Akses & Pemasangan LAN", "Pengelola Layanan Latar Belakang Otomatis Asli"},
+		{i18n.LangTh, "คำสั่งย่อยทั่วไป", "การรวมหลายโฮสต์", "นโยบายการเข้าถึงและการจับคู่ผ่าน LAN", "ตัวจัดการบริการพื้นหลังเริ่มอัตโนมัติของระบบ"},
+	}
+
+	forbidden := []string{"反代", "封号", "封號", "reverse-proxy", "reverse proxy", "account ban"}
+
+	for _, tc := range langs {
+		i18n.SetLang(tc.code)
+		outputs := []struct {
+			name string
+			text string
+			want string
+		}{
+			{"runHelpCmd", captureStdout(runHelpCmd), tc.wantMain},
+			{"printHubHelp", captureStdout(printHubHelp), tc.wantHub},
+			{"runLanHelp", captureStdout(runLanHelp), tc.wantLan},
+			{"runServiceHelp", captureStdout(runServiceHelp), tc.wantService},
+		}
+		for _, o := range outputs {
+			if !strings.Contains(o.text, o.want) {
+				t.Errorf("[%s] %s missing %q", tc.code, o.name, o.want)
+			}
+			lower := strings.ToLower(o.text)
+			for _, bad := range forbidden {
+				if strings.Contains(lower, strings.ToLower(bad)) {
+					t.Errorf("[%s] %s contains forbidden term %q", tc.code, o.name, bad)
+				}
+			}
+		}
 	}
 }

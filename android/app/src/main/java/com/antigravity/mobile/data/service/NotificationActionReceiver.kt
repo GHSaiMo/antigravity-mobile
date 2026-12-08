@@ -5,6 +5,7 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import com.antigravity.mobile.ui.util.loc
 import kotlinx.coroutines.CoroutineScope
@@ -24,6 +25,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
 
         val alertNotifId = intent.getIntExtra(EXTRA_ALERT_NOTIFICATION_ID, 0)
         val gatewayId = intent.getStringExtra(EXTRA_GATEWAY_ID)?.trim()?.takeIf { it.isNotBlank() }
+        val expectedStepIndex = intent.getIntExtra(EXTRA_EXPECTED_STEP_INDEX, UNSET_STEP_INDEX).takeIf { it >= 0 }
         val appContext = context.applicationContext
         val pendingResult = goAsync()
 
@@ -54,6 +56,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         }).getOrNull() ?: return@launch
                         val interaction = snap.pendingInteraction
                         if (interaction != null) {
+                            // Guard against TOCTOU step drift between notification delivery and lock-screen action tap.
+                            if (isExpectedStepMismatch(expectedStepIndex, interaction.stepIndex)) {
+                                notifyStepChangedReviewRequired(
+                                    liveMgr = liveMgr,
+                                    title = snap.title.orEmpty(),
+                                    cascadeId = cascadeId,
+                                    gatewayId = gatewayId,
+                                    totalSteps = snap.totalSteps,
+                                    actualStepIndex = interaction.stepIndex
+                                )
+                                return@launch
+                            }
                             val kind = interaction.type.lowercase()
                             val isHighRisk = interaction.approvalPreview?.riskLevel.equals("high", ignoreCase = true)
                             if (isHighRisk || kind == "ask_question" || kind == "workflow_approval" || kind == "elicitation" || !interaction.questions.isNullOrEmpty()) {
@@ -71,11 +85,12 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     hasPendingAction = true,
                                     isOptimisticStart = false,
                                     baselineStepCount = snap.totalSteps,
-                                    isHighRiskAction = isHighRisk
+                                    isHighRiskAction = isHighRisk,
+                                    pendingStepIndex = interaction.stepIndex
                                 )
                                 if (isHighRisk) {
                                     val reviewLink = AntigravityMessagingService.appendGatewayQueryParam(
-                                        "antigravity://cascade/$cascadeId?action=review",
+                                        "antigravity://cascade/$cascadeId?action=review&step=${interaction.stepIndex}",
                                         gatewayId
                                     )
                                     liveMgr.notifyAlert(
@@ -85,7 +100,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                         isAction = true,
                                         cascadeId = cascadeId,
                                         isHighRisk = true,
-                                        soundCategory = AlertSoundCategory.ACTION
+                                        soundCategory = AlertSoundCategory.ACTION,
+                                        expectedStepIndex = interaction.stepIndex,
+                                        gatewayId = gatewayId
                                     )
                                 }
                                 return@launch
@@ -108,6 +125,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     skipped = false,
                                     target = interaction.target,
                                     questionResponses = null,
+                                    expectedStepIndex = expectedStepIndex,
                                     context = targetCtx
                                 )
                             } else {
@@ -122,7 +140,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     writeInResponse = "",
                                     skipped = false,
                                     target = interaction.target,
-                                    questionResponses = null
+                                    questionResponses = null,
+                                    expectedStepIndex = expectedStepIndex
                                 )
                             }
                             if (submitRes.isSuccess) {
@@ -146,10 +165,23 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     latestAction = "操作失败，请重试".loc,
                                     hasPendingAction = true,
                                     isOptimisticStart = false,
-                                    baselineStepCount = snap.totalSteps
+                                    baselineStepCount = snap.totalSteps,
+                                    pendingStepIndex = interaction.stepIndex
                                 )
                             }
                         } else if (snap.canProceed) {
+                            // Refuse cross-state TOCTOU fallthrough when this action was bound to a specific interaction step.
+                            if (shouldBlockProceedFallthrough(expectedStepIndex)) {
+                                notifyStepChangedReviewRequired(
+                                    liveMgr = liveMgr,
+                                    title = snap.title.orEmpty(),
+                                    cascadeId = cascadeId,
+                                    gatewayId = gatewayId,
+                                    totalSteps = snap.totalSteps,
+                                    actualStepIndex = null
+                                )
+                                return@launch
+                            }
                             val uri = snap.proceedArtifactUri?.takeIf { it.isNotBlank() } ?: "implementation_plan.md"
                             val procRes = if (targetCtx != null) {
                                 apiClient.proceedArtifact(cascadeId, uri, snap.activeModel, targetCtx)
@@ -181,7 +213,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                 )
                             }
                         } else {
-                            reconcileStaleActivity(appContext, liveMgr, cascadeId, snap)
+                            reconcileStaleActivity(appContext, liveMgr, cascadeId, gatewayId, snap)
                         }
                     }
 
@@ -193,6 +225,18 @@ class NotificationActionReceiver : BroadcastReceiver() {
                         }).getOrNull() ?: return@launch
                         val interaction = snap.pendingInteraction
                         if (interaction != null) {
+                            // Guard against TOCTOU step drift before blindly denying a newer step.
+                            if (isExpectedStepMismatch(expectedStepIndex, interaction.stepIndex)) {
+                                notifyStepChangedReviewRequired(
+                                    liveMgr = liveMgr,
+                                    title = snap.title.orEmpty(),
+                                    cascadeId = cascadeId,
+                                    gatewayId = gatewayId,
+                                    totalSteps = snap.totalSteps,
+                                    actualStepIndex = interaction.stepIndex
+                                )
+                                return@launch
+                            }
                             val denyOpt = interaction.options.firstOrNull { it.isDeny == true || it.id == "5" }
                             val submitRes = if (targetCtx != null) {
                                 apiClient.submitInteraction(
@@ -207,6 +251,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     skipped = denyOpt == null,
                                     target = interaction.target,
                                     questionResponses = null,
+                                    expectedStepIndex = expectedStepIndex,
                                     context = targetCtx
                                 )
                             } else {
@@ -221,7 +266,8 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     writeInResponse = "",
                                     skipped = denyOpt == null,
                                     target = interaction.target,
-                                    questionResponses = null
+                                    questionResponses = null,
+                                    expectedStepIndex = expectedStepIndex
                                 )
                             }
                             if (submitRes.isSuccess) {
@@ -245,10 +291,23 @@ class NotificationActionReceiver : BroadcastReceiver() {
                                     latestAction = "操作失败，请重试".loc,
                                     hasPendingAction = true,
                                     isOptimisticStart = false,
-                                    baselineStepCount = snap.totalSteps
+                                    baselineStepCount = snap.totalSteps,
+                                    pendingStepIndex = interaction.stepIndex
                                 )
                             }
                         } else if (snap.canProceed) {
+                            // Refuse cross-state TOCTOU fallthrough when this action was bound to a specific interaction step.
+                            if (shouldBlockProceedFallthrough(expectedStepIndex)) {
+                                notifyStepChangedReviewRequired(
+                                    liveMgr = liveMgr,
+                                    title = snap.title.orEmpty(),
+                                    cascadeId = cascadeId,
+                                    gatewayId = gatewayId,
+                                    totalSteps = snap.totalSteps,
+                                    actualStepIndex = null
+                                )
+                                return@launch
+                            }
                             if (targetCtx != null) {
                                 apiClient.dismissProceed(cascadeId, snap.totalSteps, targetCtx)
                             } else {
@@ -257,7 +316,7 @@ class NotificationActionReceiver : BroadcastReceiver() {
                             AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
                             liveMgr.endActivity(cascadeId = cascadeId, finalStatus = "COMPLETED", title = snap.title)
                         } else {
-                            reconcileStaleActivity(appContext, liveMgr, cascadeId, snap)
+                            reconcileStaleActivity(appContext, liveMgr, cascadeId, gatewayId, snap)
                         }
                     }
 
@@ -279,13 +338,58 @@ class NotificationActionReceiver : BroadcastReceiver() {
         }
     }
 
+    private fun notifyStepChangedReviewRequired(
+        liveMgr: LiveActivityNotificationManager,
+        title: String,
+        cascadeId: String,
+        gatewayId: String?,
+        totalSteps: Int,
+        actualStepIndex: Int?
+    ) {
+        val promptMsg = "审批内容已更新，请重新确认".loc
+        val validStepIndex = actualStepIndex?.takeIf { it >= 0 }
+        liveMgr.startOrUpdateActivity(
+            title = title,
+            cascadeId = cascadeId,
+            status = "WAITING_APPROVAL",
+            stepCount = totalSteps.coerceAtLeast(1),
+            latestAction = promptMsg,
+            hasPendingAction = true,
+            isOptimisticStart = false,
+            baselineStepCount = totalSteps,
+            isHighRiskAction = true,
+            pendingStepIndex = validStepIndex ?: UNSET_STEP_INDEX
+        )
+        val baseReviewLink = if (validStepIndex != null) {
+            "antigravity://cascade/$cascadeId?action=review&step=$validStepIndex"
+        } else {
+            "antigravity://cascade/$cascadeId?action=review"
+        }
+        val reviewLink = AntigravityMessagingService.appendGatewayQueryParam(
+            baseReviewLink,
+            gatewayId
+        )
+        liveMgr.notifyAlert(
+            title = "⚠️ Antigravity 需要审批".loc,
+            body = promptMsg,
+            deeplink = reviewLink,
+            isAction = true,
+            cascadeId = cascadeId,
+            isHighRisk = true,
+            soundCategory = AlertSoundCategory.ACTION,
+            expectedStepIndex = validStepIndex,
+            gatewayId = gatewayId
+        )
+    }
+
     private fun reconcileStaleActivity(
         appContext: Context,
         liveMgr: LiveActivityNotificationManager,
         cascadeId: String,
+        gatewayId: String?,
         snap: com.antigravity.mobile.data.model.StreamUpdatePayload
     ) {
-        AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId)
+        AntigravityMessagingService.dismissAlertNotification(appContext, cascadeId, gatewayId)
         val isStillRunning = LiveActivityStatusHelper.isStatusRunning(snap.status) || !snap.runningTasks.isNullOrEmpty()
         if (isStillRunning) {
             liveMgr.startOrUpdateActivity(
@@ -316,13 +420,46 @@ class NotificationActionReceiver : BroadcastReceiver() {
         const val EXTRA_CASCADE_ID = "extra_cascade_id"
         const val EXTRA_ALERT_NOTIFICATION_ID = "extra_alert_notification_id"
         const val EXTRA_GATEWAY_ID = "extra_gateway_id"
+        const val EXTRA_EXPECTED_STEP_INDEX = "extra_expected_step_index"
+        const val UNSET_STEP_INDEX = -1
+
+        /**
+         * Returns true when a notification action was bound to a specific [expectedStepIndex]
+         * (`>= 0`) and the gateway's current pending interaction has advanced to a different step.
+         */
+        internal fun isExpectedStepMismatch(expectedStepIndex: Int?, actualStepIndex: Int): Boolean {
+            return expectedStepIndex != null && expectedStepIndex >= 0 && actualStepIndex != expectedStepIndex
+        }
+
+        /**
+         * Returns true when a notification action was bound to a specific pending interaction step
+         * (`>= 0`), so it must not fall through to approving or dismissing a subsequent plan-proceed
+         * (`canProceed`) state after that interaction has already resolved.
+         */
+        internal fun shouldBlockProceedFallthrough(expectedStepIndex: Int?): Boolean {
+            return expectedStepIndex != null && expectedStepIndex >= 0
+        }
+
+        /**
+         * Builds a notification action requiring device unlock (Android 12+ / API 31+) before
+         * dispatching sensitive background actions such as Approve, Reject, or Stop.
+         */
+        fun buildAuthenticatedAction(
+            title: CharSequence,
+            pendingIntent: PendingIntent?
+        ): NotificationCompat.Action {
+            return NotificationCompat.Action.Builder(0, title, pendingIntent)
+                .setAuthenticationRequired(true)
+                .build()
+        }
 
         fun buildPendingIntent(
             context: Context,
             action: String,
             cascadeId: String,
             alertNotifId: Int = 0,
-            gatewayId: String? = null
+            gatewayId: String? = null,
+            expectedStepIndex: Int? = null
         ): PendingIntent {
             val intent = Intent(context, NotificationActionReceiver::class.java).apply {
                 this.action = action
@@ -332,6 +469,9 @@ class NotificationActionReceiver : BroadcastReceiver() {
                 }
                 if (!gatewayId.isNullOrBlank()) {
                     putExtra(EXTRA_GATEWAY_ID, gatewayId)
+                }
+                if (expectedStepIndex != null && expectedStepIndex >= 0) {
+                    putExtra(EXTRA_EXPECTED_STEP_INDEX, expectedStepIndex)
                 }
             }
             val requestCode = "${gatewayId.orEmpty()}:$cascadeId:$action:$alertNotifId".hashCode() and 0x7FFFFFFF

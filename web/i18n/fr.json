@@ -639,7 +639,7 @@
     "安装插件失败": "Échec d'installation du plugin",
     "完成": "Terminé",
     "定义子代理": "Définir un sous-agent",
-    "定时": "Planifications",
+    "定时": "Plannings",
     "定时任务": "Tâche planifiée",
     "定时自动化任务": "Automatisations planifiées",
     "定时计划 (%lld)": "Automatisations (%lld)",
@@ -2947,6 +2947,39 @@
     "正在生成诊断报告...": "Génération du rapport de diagnostic...",
     "已导出诊断报告 (.md)": "Rapport de diagnostic exporté (.md)",
     "虚拟项目 · 无关联本地目录": "Projet virtuel · Aucun dossier local",
+    "生效范围": "Portée des projets",
+    "全部项目": "Tous les projets",
+    "仅选中项目": "Sélection uniquement",
+    "排除选中项目": "Exclure la sélection",
+    "未勾选任何项目时将暂停所有会话的压缩回灌。": "Si aucun projet n'est sélectionné, la réinjection après compactage est mise en pause pour toutes les sessions.",
+    "未勾选任何项目时对所有本地项目生效。": "Si aucun projet n'est sélectionné, la réinjection s'applique à tous les projets locaux.",
+    "正在加载项目列表…": "Chargement des projets…",
+    "加载项目列表失败": "Échec du chargement des projets",
+    "重试加载": "Réessayer",
+    "暂无本地工作区项目": "Aucun projet local",
+    "生命周期 Hooks": "Hooks de cycle de vie",
+    "查看与启停": "Voir et activer",
+    "工作区筛选": "Filtrer l'espace",
+    "仅全局": "Global uniquement",
+    "刷新 Hooks 列表": "Actualiser les Hooks",
+    "仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。": "Inspecte uniquement le hooks.json global et celui à la racine de l'espace (hors hooks intégrés aux plugins). Par sécurité, seuls l'affichage et l'activation des hooks existants sont autorisés ; l'édition distante des commandes shell est désactivée et les secrets sont masqués.",
+    "扫描告警": "Avertissements",
+    "全局 Hooks": "Hooks globaux",
+    "项目 Hooks": "Hooks du projet",
+    "正在加载 Hooks…": "Chargement des hooks…",
+    "未配置全局 Hook": "Aucun hook global configuré",
+    "当前项目未发现 .agents/hooks.json": "Aucun .agents/hooks.json trouvé dans ce projet",
+    "网关暂不支持 Hooks 查看接口": "La passerelle ne prend pas encore en charge l'API hooks",
+    "切换 Hook 状态失败": "Échec de la bascule du hook",
+    "条命令预览": "commande(s) — aperçu",
+    "公式": "Formule",
+    "预览": "Aperçu",
+    "源码": "Source",
+    "编排执行模型": "Exécuteur Orchestrator",
+    "自动（默认）": "Auto (Par défaut)",
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "L'exécuteur Orchestrator se synchronise globalement avec Antigravity sur ordinateur et bascule automatiquement s'il est identique au modèle planificateur.",
+    "图片上传失败": "Échec de l'envoi de l'image",
+    "命令运行中": "Cmd en cours",
     "外部推送渠道": "Canaux push externes",
     "外部推送渠道（网关持久化 0600）": "Canaux push externes (stockés sur le Gateway 0600)",
     "添加外部推送渠道": "Ajouter un canal push externe",
@@ -3836,6 +3869,18 @@
     [
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 Go$2"
+    ],
+    [
+      "^来自\\s+(.+)\\s+的草稿更新$",
+      "Brouillon mis à jour depuis $1"
+    ],
+    [
+      "^文件大小（(\\d+)\\s*MB）超过当前在线预览上限（(\\d+)\\s*MB），已禁止在线预览，请直接下载查看。$",
+      "La taille du fichier ($1 Mo) dépasse la limite d'aperçu en ligne ($2 Mo). L'aperçu est désactivé ; veuillez le télécharger."
+    ],
+    [
+      "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
+      "Télécharger le fichier d'origine ($1 Mo)"
     ]
   ]
 }

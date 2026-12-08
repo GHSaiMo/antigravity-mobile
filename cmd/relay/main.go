@@ -175,7 +175,7 @@ Subcommands:
 
 Server Flags:
   -listen            HTTPS/HTTP listen address (default ":443", env: MGY_RELAY_LISTEN)
-  -tls-cert          TLS certificate path; empty for plain HTTP behind reverse proxy (env: MGY_RELAY_TLS_CERT)
+  -tls-cert          TLS certificate path; empty for plain HTTP behind a TLS terminator (env: MGY_RELAY_TLS_CERT)
   -tls-key           TLS private key path (env: MGY_RELAY_TLS_KEY)
   -control-hosts     Comma-separated control hostnames (env: MGY_RELAY_CONTROL_HOSTS)
   -allowed-suffixes  Comma-separated allowed tunnel domain suffixes (env: MGY_RELAY_ALLOWED_SUFFIXES)

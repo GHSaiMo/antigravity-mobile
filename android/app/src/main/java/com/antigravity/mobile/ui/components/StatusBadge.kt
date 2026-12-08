@@ -135,14 +135,14 @@ fun StatusBadge(
                 L10n.AppLang.TR -> "Komut çalışıyor"
                 L10n.AppLang.VI -> "Đang chạy lệnh"
                 L10n.AppLang.KO -> "명령 실행 중"
-                L10n.AppLang.PT_BR -> "Executando comando"
-                L10n.AppLang.RU -> "Выполнение команды"
-                L10n.AppLang.ES -> "Ejecutando comando"
+                L10n.AppLang.PT_BR -> "Executando"
+                L10n.AppLang.RU -> "Идёт команда"
+                L10n.AppLang.ES -> "Ejecutando"
                 L10n.AppLang.DE -> "Befehl läuft"
-                L10n.AppLang.FR -> "Exécution de commande"
-                L10n.AppLang.ID -> "Menjalankan perintah"
+                L10n.AppLang.FR -> "Cmd en cours"
+                L10n.AppLang.ID -> "Perintah aktif"
                 L10n.AppLang.TH -> "กำลังรันคำสั่ง"
-                L10n.AppLang.EN -> "Running command"
+                L10n.AppLang.EN -> "Running cmd"
             },
             isTerminal = true
         )
@@ -163,26 +163,53 @@ fun StatusBadge(
         )
     }
 
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(config.bg)
-            .padding(horizontal = 7.dp, vertical = 2.5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.25f) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(config.bg)
+                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+            contentAlignment = Alignment.Center
         ) {
-            if (config.isTerminal) {
-                TerminalRunningIndicator(
-                    size = 11.5.dp,
-                    color = config.fg
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (config.isTerminal) {
+                    TerminalRunningIndicator(
+                        size = 11.5.dp,
+                        color = config.fg
+                    )
+                }
+                Text(
+                    text = config.label,
+                    color = config.fg,
+                    fontSize = 11.sp,
+                    lineHeight = 14.sp,
+                    style = BadgeCompactTextStyle,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun DraftBadge(modifier: Modifier = Modifier) {
+    val colors = AntigravityTheme.colors
+    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.25f) {
+        Box(
+            modifier = modifier
+                .clip(RoundedCornerShape(6.dp))
+                .background(colors.accentYellow.copy(alpha = 0.15f))
+                .padding(horizontal = 7.dp, vertical = 2.5.dp),
+            contentAlignment = Alignment.Center
+        ) {
             Text(
-                text = config.label,
-                color = config.fg,
+                text = "草稿".loc,
+                color = colors.accentYellow,
                 fontSize = 11.sp,
                 lineHeight = 14.sp,
                 style = BadgeCompactTextStyle,
@@ -191,29 +218,6 @@ fun StatusBadge(
                 softWrap = false
             )
         }
-    }
-}
-
-@Composable
-fun DraftBadge(modifier: Modifier = Modifier) {
-    val colors = AntigravityTheme.colors
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(6.dp))
-            .background(colors.accentYellow.copy(alpha = 0.15f))
-            .padding(horizontal = 7.dp, vertical = 2.5.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Text(
-            text = "草稿".loc,
-            color = colors.accentYellow,
-            fontSize = 11.sp,
-            lineHeight = 14.sp,
-            style = BadgeCompactTextStyle,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            softWrap = false
-        )
     }
 }
 

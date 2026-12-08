@@ -1197,10 +1197,30 @@
     return !reason || reason === "antigravity_not_running";
   }
 
+  function resolveRetryCallback(opts) {
+    if (!opts) return null;
+    if (typeof opts.onRetry === "function") return opts.onRetry;
+    if (typeof opts.retryFn === "function") return opts.retryFn;
+    const key = String(opts.retryFn || opts.onRetryCode || "").trim();
+    if (!key) return null;
+    if (key === "loadConversations(false)" || key === "loadConversations") {
+      return () => { if (typeof window.loadConversations === "function") window.loadConversations(false); };
+    }
+    if (key === "loadChat(activeCascadeId, false)" || key === "loadChat") {
+      return () => {
+        if (typeof window.loadChat === "function") {
+          window.loadChat(typeof activeCascadeId !== "undefined" ? activeCascadeId : null, false);
+        }
+      };
+    }
+    return null;
+  }
+
   function renderErrorStateHtml(errOrMsg, opts = {}) {
     const guide = diagnoseError(errOrMsg, opts.action || "");
     const uid = `errdiag-${++_stateCounter}`;
-    _stateStore.set(uid, { guide, hops: [], opts, isDialog: false });
+    const retryCallback = resolveRetryCallback(opts);
+    _stateStore.set(uid, { guide, hops: [], opts, retryCallback, isDialog: false });
     if (_stateStore.size > 24) {
       const firstKey = _stateStore.keys().next().value;
       _stateStore.delete(firstKey);
@@ -1215,25 +1235,26 @@
     `).join("");
 
     const showLaunch = isLaunchableUpstreamGuide(guide) && Boolean(guide.canLaunchUpstream);
+    const hasRetry = Boolean(retryCallback);
     const buttons = [];
     if (showLaunch) {
-      buttons.push(`<button type="button" class="err-diag-btn primary" id="${uid}-launch" onclick="window.ErrorDiagnostics.launchUpstreamFromState('${uid}', this)">${esc(launchLabelForTarget(guide.launchTarget))}</button>`);
-      if (opts.retryFn) {
-        buttons.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+      buttons.push(`<button type="button" class="err-diag-btn primary" id="${uid}-launch" data-err-action="launch-upstream" data-err-uid="${uid}">${esc(launchLabelForTarget(guide.launchTarget))}</button>`);
+      if (hasRetry) {
+        buttons.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" data-err-action="retry" data-err-uid="${uid}">${esc(tr("重试"))}</button>`);
       }
     } else if (guide.primaryAction === "new_session" && opts.showNewSession) {
-      buttons.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('btn-new')?.click()">${esc(tr("新建对话测试"))}</button>`);
-      if (opts.retryFn) {
-        buttons.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+      buttons.push(`<button type="button" class="err-diag-btn primary" data-err-action="new-session" data-err-uid="${uid}">${esc(tr("新建对话测试"))}</button>`);
+      if (hasRetry) {
+        buttons.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" data-err-action="retry" data-err-uid="${uid}">${esc(tr("重试"))}</button>`);
       }
-    } else if (opts.retryFn) {
-      buttons.push(`<button type="button" class="err-diag-btn primary" id="${uid}-retry" onclick="${esc(opts.retryFn)}">${esc(tr("重试"))}</button>`);
+    } else if (hasRetry) {
+      buttons.push(`<button type="button" class="err-diag-btn primary" id="${uid}-retry" data-err-action="retry" data-err-uid="${uid}">${esc(tr("重试"))}</button>`);
       if (opts.showNewSession && (guide.category === "request_rejected" || guide.category === "context_overflow" || guide.category === "not_found")) {
-        buttons.push(`<button type="button" class="err-diag-btn secondary" onclick="document.getElementById('btn-new')?.click()">${esc(tr("新建对话"))}</button>`);
+        buttons.push(`<button type="button" class="err-diag-btn secondary" data-err-action="new-session" data-err-uid="${uid}">${esc(tr("新建对话"))}</button>`);
       }
     }
     if (guide.showsLinkDiagnostics) {
-      buttons.push(`<button type="button" class="err-diag-btn ghost" onclick="window.ErrorDiagnostics.runStateProbe('${uid}', this)">${esc(tr("一键链路自检"))}</button>`);
+      buttons.push(`<button type="button" class="err-diag-btn ghost" data-err-action="run-probe" data-err-uid="${uid}">${esc(tr("一键链路自检"))}</button>`);
     }
 
     if (isLaunchableUpstreamGuide(guide) && !showLaunch) {
@@ -1256,8 +1277,8 @@
         <div class="err-diag-launch-feedback hidden" id="${uid}-launch-feedback"></div>
         <div class="err-diag-actions" id="${uid}-actions">${buttons.join("")}</div>
         <div class="err-diag-tech-bar">
-          <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看技术详情"))}</button>
-          <button type="button" class="err-diag-link primary" onclick="window.ErrorDiagnostics.copyStateReport('${uid}', this)">${esc(tr("复制诊断信息"))}</button>
+          <button type="button" class="err-diag-link" data-err-action="toggle-tech" data-err-uid="${uid}">${esc(tr("查看技术详情"))}</button>
+          <button type="button" class="err-diag-link primary" data-err-action="copy-state-report" data-err-uid="${uid}">${esc(tr("复制诊断信息"))}</button>
         </div>
         <pre class="err-diag-tech hidden" id="${uid}-tech">${esc(guide.technicalDetail)}</pre>
       </div>
@@ -1456,7 +1477,7 @@
       <div class="guided-err-check"><span class="guided-err-num">${idx + 1}.</span><span>${esc(c)}</span></div>
     `).join("");
     const newBtn = guide.primaryAction === "new_session"
-      ? `<button type="button" class="err-diag-btn primary compact" onclick="document.getElementById('btn-new')?.click()">${esc(tr("开启新会话"))}</button>`
+      ? `<button type="button" class="err-diag-btn primary compact" data-err-action="new-session" data-err-uid="${uid}">${esc(tr("开启新会话"))}</button>`
       : "";
     return `
       <div class="guided-error-card ${sevClass}" id="${uid}">
@@ -1477,8 +1498,8 @@
         ${checksHtml ? `<div class="guided-err-checks">${checksHtml}</div>` : ""}
         <div class="guided-err-foot">
           ${newBtn}
-          <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看原始报错"))}</button>
-          <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.copyRaw('${uid}', this)">${esc(tr("复制"))}</button>
+          <button type="button" class="err-diag-link" data-err-action="toggle-tech" data-err-uid="${uid}">${esc(tr("查看原始报错"))}</button>
+          <button type="button" class="err-diag-link" data-err-action="copy-raw" data-err-uid="${uid}">${esc(tr("复制"))}</button>
         </div>
         <pre class="err-diag-tech hidden" id="${uid}-tech">${esc(rawText)}</pre>
       </div>
@@ -1516,7 +1537,7 @@
     const subHint = guide.checks?.[0] || guide.summary;
     el.className = `chat-error-banner ${sevClass}`;
     el.innerHTML = `
-      <div class="ceb-main" role="button" tabindex="0" onclick="window.ErrorDiagnostics.openTroubleshootDialog()">
+      <div class="ceb-main" role="button" tabindex="0" data-err-action="open-troubleshoot">
         <span class="ceb-icon" aria-hidden="true">⚠</span>
         <div class="ceb-text">
           <div class="ceb-title">${esc(guide.title)}</div>
@@ -1524,7 +1545,7 @@
         </div>
         <span class="ceb-action">${esc(tr("排查 ›"))}</span>
       </div>
-      <button type="button" class="ceb-close" aria-label="${esc(tr("关闭"))}" onclick="window.ErrorDiagnostics.hideChatErrorBanner()">✕</button>
+      <button type="button" class="ceb-close" aria-label="${esc(tr("关闭"))}" data-err-action="hide-banner">✕</button>
     `;
   }
 
@@ -1543,22 +1564,24 @@
     `).join("");
 
     const uid = `dlgerr-${++_stateCounter}`;
-    _stateStore.set(uid, { ...state, isDialog: true });
+    const retryCallback = resolveRetryCallback(opts);
+    _stateStore.set(uid, { ...state, retryCallback, isDialog: true });
 
     const showLaunch = isLaunchableUpstreamGuide(guide) && Boolean(guide.canLaunchUpstream);
+    const hasRetry = Boolean(retryCallback);
     const actions = [];
     if (showLaunch) {
-      actions.push(`<button type="button" class="err-diag-btn primary" id="${uid}-launch" onclick="window.ErrorDiagnostics.launchUpstreamFromState('${uid}', this)">${esc(launchLabelForTarget(guide.launchTarget))}</button>`);
-      if (opts.onRetryCode) {
-        actions.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); ${esc(opts.onRetryCode)}">${esc(tr("重试"))}</button>`);
+      actions.push(`<button type="button" class="err-diag-btn primary" id="${uid}-launch" data-err-action="launch-upstream" data-err-uid="${uid}">${esc(launchLabelForTarget(guide.launchTarget))}</button>`);
+      if (hasRetry) {
+        actions.push(`<button type="button" class="err-diag-btn secondary" id="${uid}-retry" data-err-action="retry" data-err-uid="${uid}">${esc(tr("重试"))}</button>`);
       }
     } else if (guide.primaryAction === "new_session") {
-      actions.push(`<button type="button" class="err-diag-btn primary" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); document.getElementById('btn-new')?.click()">${esc(tr("新建对话测试"))}</button>`);
-    } else if (opts.onRetryCode) {
-      actions.push(`<button type="button" class="err-diag-btn primary" id="${uid}-retry" onclick="document.getElementById('dialog-error-troubleshoot')?.close(); window.ErrorDiagnostics.hideChatErrorBanner(); ${esc(opts.onRetryCode)}">${esc(tr("重试"))}</button>`);
+      actions.push(`<button type="button" class="err-diag-btn primary" data-err-action="new-session" data-err-uid="${uid}">${esc(tr("新建对话测试"))}</button>`);
+    } else if (hasRetry) {
+      actions.push(`<button type="button" class="err-diag-btn primary" id="${uid}-retry" data-err-action="retry" data-err-uid="${uid}">${esc(tr("重试"))}</button>`);
     }
     if (guide.showsLinkDiagnostics) {
-      actions.push(`<button type="button" class="err-diag-btn secondary" onclick="window.ErrorDiagnostics.runStateProbe('${uid}', this)">${esc(tr("一键链路自检"))}</button>`);
+      actions.push(`<button type="button" class="err-diag-btn secondary" data-err-action="run-probe" data-err-uid="${uid}">${esc(tr("一键链路自检"))}</button>`);
     }
 
     bodyEl.innerHTML = `
@@ -1571,8 +1594,8 @@
       <div class="err-diag-launch-feedback hidden" id="${uid}-launch-feedback"></div>
       ${actions.length ? `<div class="err-diag-actions" id="${uid}-actions">${actions.join("")}</div>` : ""}
       <div class="err-diag-tech-bar">
-        <button type="button" class="err-diag-link" onclick="window.ErrorDiagnostics.toggleTech('${uid}', this)">${esc(tr("查看技术详情"))}</button>
-        <button type="button" class="err-diag-link primary" onclick="window.ErrorDiagnostics.copyStateReport('${uid}', this)">${esc(tr("复制诊断信息"))}</button>
+        <button type="button" class="err-diag-link" data-err-action="toggle-tech" data-err-uid="${uid}">${esc(tr("查看技术详情"))}</button>
+        <button type="button" class="err-diag-link primary" data-err-action="copy-state-report" data-err-uid="${uid}">${esc(tr("复制诊断信息"))}</button>
       </div>
       <pre class="err-diag-tech hidden" id="${uid}-tech">${esc(guide.technicalDetail)}</pre>
     `;
@@ -1588,6 +1611,71 @@
     if (isLaunchableUpstreamGuide(guide) && !showLaunch) {
       probeAndUpgradeLaunchButton(uid);
     }
+  }
+
+  function handleErrorDiagAction(btn) {
+    if (!btn) return;
+    const action = btn.getAttribute("data-err-action") || "";
+    const uid = btn.getAttribute("data-err-uid") || "";
+    const entry = uid ? _stateStore.get(uid) : null;
+    switch (action) {
+      case "launch-upstream":
+        if (uid) launchUpstreamFromState(uid, btn);
+        break;
+      case "retry":
+        if (entry?.isDialog) {
+          document.getElementById("dialog-error-troubleshoot")?.close();
+          hideChatErrorBanner();
+        }
+        if (typeof entry?.retryCallback === "function") {
+          entry.retryCallback();
+        }
+        break;
+      case "new-session":
+        if (entry?.isDialog) {
+          document.getElementById("dialog-error-troubleshoot")?.close();
+          hideChatErrorBanner();
+        }
+        document.getElementById("btn-new")?.click();
+        break;
+      case "run-probe":
+        if (uid) runStateProbe(uid, btn);
+        break;
+      case "toggle-tech":
+        if (uid) toggleTech(uid, btn);
+        break;
+      case "copy-state-report":
+        if (uid) copyStateReport(uid, btn);
+        break;
+      case "copy-raw":
+        if (uid) copyRaw(uid, btn);
+        break;
+      case "open-troubleshoot":
+        openTroubleshootDialog();
+        break;
+      case "hide-banner":
+        hideChatErrorBanner();
+        break;
+    }
+  }
+
+  if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+    document.addEventListener("click", (e) => {
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      const btn = target.closest("[data-err-action]");
+      if (!btn) return;
+      handleErrorDiagAction(btn);
+    });
+    document.addEventListener("keydown", (e) => {
+      if (e.key !== "Enter" && e.key !== " ") return;
+      const target = e.target;
+      if (!target || typeof target.closest !== "function") return;
+      const btn = target.closest('[data-err-action="open-troubleshoot"]');
+      if (!btn) return;
+      e.preventDefault();
+      openTroubleshootDialog();
+    });
   }
 
   window.ErrorDiagnostics = {

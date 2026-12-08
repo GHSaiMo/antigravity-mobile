@@ -17,6 +17,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -66,6 +67,68 @@ fun QuotaStatusBar(
         else -> colors.accentRed
     }
 
+    val density = LocalDensity.current
+    val useTwoLineLayout = density.fontScale >= 1.35f
+    val countdownText = if (isWeekly) {
+        bucket.formattedResetClockTime
+            ?: bucket.resetFriendly
+                ?.let { L10n.localizeResetFriendly(it) }
+                ?.takeIf { it == "已就绪".loc || it == "未知".loc || it == "配额充足".loc }
+    } else {
+        bucket.compactResetCountdownDisplay
+    }
+    val compactCountdown = if (useTwoLineLayout) {
+        countdownText?.substringBefore(" (")?.trim()?.takeIf { it.isNotEmpty() } ?: countdownText
+    } else {
+        countdownText
+    }
+
+    val progressBar: @Composable (Modifier) -> Unit = { barModifier ->
+        Box(
+            modifier = barModifier.height(if (hasCursor) 9.dp else 6.dp),
+            contentAlignment = Alignment.CenterStart
+        ) {
+            // Base track & fill
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(6.dp)
+                    .clip(CircleShape)
+                    .background(colors.border.copy(alpha = 0.5f))
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(fraction = (percent / 100.0).toFloat())
+                        .fillMaxHeight()
+                        .clip(CircleShape)
+                        .background(progressColor)
+                )
+            }
+
+            // Vertical Pace Cursor Needle
+            if (hasCursor) {
+                val expectedFrac = (paceInfo.expectedRemainingPercent / 100.0).toFloat().coerceIn(0f, 1f)
+                val needleColor = if (paceInfo.isOverPacing) Color(0xFFFF9F0A) else Color.White.copy(alpha = 0.92f)
+                BoxWithConstraints(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(9.dp),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    val maxW = maxWidth
+                    val needleOffset = (maxW * expectedFrac - 0.75.dp).coerceIn(0.dp, (maxW - 1.5.dp).coerceAtLeast(0.dp))
+                    Box(
+                        modifier = Modifier
+                            .padding(start = needleOffset)
+                            .size(width = 1.5.dp, height = 9.dp)
+                            .clip(RoundedCornerShape(0.75.dp))
+                            .background(needleColor)
+                    )
+                }
+            }
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
@@ -73,110 +136,116 @@ fun QuotaStatusBar(
             .background(colors.surface)
             .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             .clickable { onTap() }
-            .padding(horizontal = 12.dp, vertical = 7.dp)
+            .padding(horizontal = 12.dp, vertical = if (useTwoLineLayout) 8.dp else 7.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Bolt,
-                contentDescription = "配额".loc,
-                tint = progressColor,
-                modifier = Modifier.size(14.dp)
-            )
-
-            Text(
-                text = titleText,
-                color = colors.textPrimary,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.Medium,
-                style = StatusBarCompactTextStyle,
-                maxLines = 1
-            )
-
-            // Dynamic width capsule progress bar with pace needle
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .height(if (hasCursor) 9.dp else 6.dp),
-                contentAlignment = Alignment.CenterStart
+        if (useTwoLineLayout) {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Base track & fill
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(6.dp)
-                        .clip(CircleShape)
-                        .background(colors.border.copy(alpha = 0.5f))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(fraction = (percent / 100.0).toFloat())
-                            .fillMaxHeight()
-                            .clip(CircleShape)
-                            .background(progressColor)
+                    Icon(
+                        imageVector = Icons.Default.Bolt,
+                        contentDescription = "配额".loc,
+                        tint = progressColor,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = titleText,
+                        color = colors.textPrimary,
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = StatusBarCompactTextStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = L10n.formatPercent(percent, decimals = 0),
+                        color = progressColor,
+                        fontSize = 12.sp,
+                        lineHeight = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = FontFamily.Monospace,
+                        style = StatusBarCompactTextStyle,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    compactCountdown?.let { countdown ->
+                        Text(
+                            text = countdown,
+                            color = colors.textSecondary,
+                            fontSize = 10.sp,
+                            lineHeight = 12.sp,
+                            style = StatusBarCompactTextStyle,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (linkSnapshot != null) {
+                        LinkHealthDot(snapshot = linkSnapshot)
+                    }
+                }
+                progressBar(Modifier.fillMaxWidth())
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bolt,
+                    contentDescription = "配额".loc,
+                    tint = progressColor,
+                    modifier = Modifier.size(14.dp)
+                )
+
+                Text(
+                    text = titleText,
+                    color = colors.textPrimary,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.Medium,
+                    style = StatusBarCompactTextStyle,
+                    maxLines = 1
+                )
+
+                // Dynamic width capsule progress bar with pace needle
+                progressBar(Modifier.weight(1f))
+
+                Text(
+                    text = L10n.formatPercent(percent, decimals = 0),
+                    color = progressColor,
+                    fontSize = 12.sp,
+                    lineHeight = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    fontFamily = FontFamily.Monospace,
+                    style = StatusBarCompactTextStyle,
+                    maxLines = 1
+                )
+
+                compactCountdown?.let { countdown ->
+                    Text(
+                        text = countdown,
+                        color = colors.textSecondary,
+                        fontSize = 10.sp,
+                        lineHeight = 12.sp,
+                        style = StatusBarCompactTextStyle,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
-                // Vertical Pace Cursor Needle
-                if (hasCursor) {
-                    val expectedFrac = (paceInfo.expectedRemainingPercent / 100.0).toFloat().coerceIn(0f, 1f)
-                    val needleColor = if (paceInfo.isOverPacing) Color(0xFFFF9F0A) else Color.White.copy(alpha = 0.92f)
-                    BoxWithConstraints(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(9.dp),
-                        contentAlignment = Alignment.CenterStart
-                    ) {
-                        val maxW = maxWidth
-                        val needleOffset = (maxW * expectedFrac - 0.75.dp).coerceIn(0.dp, (maxW - 1.5.dp).coerceAtLeast(0.dp))
-                        Box(
-                            modifier = Modifier
-                                .padding(start = needleOffset)
-                                .size(width = 1.5.dp, height = 9.dp)
-                                .clip(RoundedCornerShape(0.75.dp))
-                                .background(needleColor)
-                        )
-                    }
+                if (linkSnapshot != null) {
+                    LinkHealthDot(snapshot = linkSnapshot)
                 }
-            }
-
-            Text(
-                text = L10n.formatPercent(percent, decimals = 0),
-                color = progressColor,
-                fontSize = 12.sp,
-                lineHeight = 14.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace,
-                style = StatusBarCompactTextStyle,
-                maxLines = 1
-            )
-
-            val countdownText = if (isWeekly) {
-                bucket.formattedResetClockTime
-                    ?: bucket.resetFriendly
-                        ?.let { L10n.localizeResetFriendly(it) }
-                        ?.takeIf { it == "已就绪".loc || it == "未知".loc || it == "配额充足".loc }
-            } else {
-                bucket.compactResetCountdownDisplay
-            }
-            countdownText?.let { countdown ->
-                Text(
-                    text = countdown,
-                    color = colors.textSecondary,
-                    fontSize = 10.sp,
-                    lineHeight = 12.sp,
-                    style = StatusBarCompactTextStyle,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
-
-            if (linkSnapshot != null) {
-                LinkHealthDot(snapshot = linkSnapshot)
             }
         }
     }

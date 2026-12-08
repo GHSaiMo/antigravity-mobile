@@ -30,7 +30,10 @@ import (
 // FeatureVoiceCall identifies real-time full-duplex voice (/voice/ws).
 // Unlike RPC-based entries in Features, its availability depends on the runtime backend mode
 // (e.g. agy CLI `remote-control serve` sets SubclientType="cli" and returns HTTP 404 for /voice/*).
-const FeatureVoiceCall = "voice_call"
+const (
+	FeatureVoiceCall    = "voice_call"
+	FeatureEnvironments = "environments"
+)
 
 type voiceRelayProbeResult int
 
@@ -395,6 +398,20 @@ func (c *compatState) hasKey(key string) bool {
 	return c.ready && c.key == key
 }
 
+func (c *compatState) isFeatureUnavailable(featureID string) bool {
+	c.mu.RLock()
+	defer c.mu.RUnlock()
+	if !c.ready {
+		return false
+	}
+	for _, id := range c.current.Unavailable {
+		if id == featureID {
+			return true
+		}
+	}
+	return false
+}
+
 // markVoiceRelayDisabled records that the active backend returned HTTP 404 for /voice/ws,
 // so subsequent /gateway/status checks immediately inform clients without waiting for a restart.
 func (p *Proxy) markVoiceRelayDisabled() {
@@ -404,6 +421,24 @@ func (p *Proxy) markVoiceRelayDisabled() {
 // markVoiceRelayEnabled clears any cached voice_call unavailability after a successful /voice/ws dial.
 func (p *Proxy) markVoiceRelayEnabled() {
 	p.compat.setFeatureUnavailable(FeatureVoiceCall, false)
+}
+
+// markEnvironmentsUnavailable records that the active backend returned unimplemented for
+// ListEnvironments (expected on local desktop Antigravity 2.38+ language_server).
+func (p *Proxy) markEnvironmentsUnavailable() {
+	p.compat.setFeatureUnavailable(FeatureEnvironments, true)
+}
+
+// markEnvironmentsAvailable clears any cached environments unavailability after a successful call.
+func (p *Proxy) markEnvironmentsAvailable() {
+	p.compat.setFeatureUnavailable(FeatureEnvironments, false)
+}
+
+func (p *Proxy) isEnvironmentsUnavailable() bool {
+	if p == nil {
+		return false
+	}
+	return p.compat.isFeatureUnavailable(FeatureEnvironments)
 }
 
 // refreshCompatibility inspects the instance (once per PID/version/binary) and stores the verdict.

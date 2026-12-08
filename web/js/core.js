@@ -797,7 +797,7 @@ function renderDraftConflictBanner(scopeKey) {
   const sd = conflict.serverDraft;
   const tr = typeof t === "function" ? t : (s) => s;
   const devLabel = sd.updatedByDeviceLabel || tr("其他设备");
-  const titleText = `来自 ${devLabel} 的草稿更新`;
+  const titleText = tr(`来自 ${devLabel} 的草稿更新`);
   const remoteText = String(sd.text || "").trim();
   const remoteAttCount = Array.isArray(sd.attachments) ? sd.attachments.length : 0;
   const snippetParts = [];
@@ -1190,7 +1190,8 @@ function handleFilesSelected(files) {
           } else {
             try { URL.revokeObjectURL(previewUrl); } catch (_) {}
           }
-          if (typeof showToast === "function") showToast(`图片上传失败: ${err.message}`, 3200);
+          const imgErrPrefix = typeof t === "function" ? t("图片上传失败") : "图片上传失败";
+          if (typeof showToast === "function") showToast(`${imgErrPrefix}: ${err.message}`, 3200);
         }
       });
       continue;

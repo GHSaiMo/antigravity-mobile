@@ -1,9 +1,14 @@
 package proxy
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"net/http"
 	"net/http/httputil"
@@ -24,9 +29,17 @@ import (
 var validBranchNameRe = regexp.MustCompile(`^[A-Za-z0-9._/\-]+$`)
 
 type cachedSidecarTarget struct {
-	id  string
-	url *url.URL
+	id    string
+	url   *url.URL
+	ports []int
 }
+
+var (
+	reSidecarHTMLRootAttr    = regexp.MustCompile(`(?i)\b(src|href|action)(\s*=\s*)(["'])(/[^"']*)(["'])`)
+	reSidecarHTMLHeadOpen    = regexp.MustCompile(`(?i)<head\b[^>]*>`)
+	reSidecarHTMLHeadTagStop = regexp.MustCompile(`(?i)<(?:script|link|style|/head)\b`)
+	reSidecarHTMLMetaCharset = regexp.MustCompile(`(?is)<meta\b[^>]*(?:\bcharset\s*=|\bhttp-equiv\s*=\s*["']?content-type["']?)[^>]*>`)
+)
 
 var (
 	sidecarUICacheMu   sync.RWMutex
@@ -799,11 +812,44 @@ func (p *Proxy) HandleMcpApp(w http.ResponseWriter, r *http.Request) {
 }
 
 // HandleSidecarUI reverse-proxies /gateway/sidecar-ui/<sidecarID>/* to the local sidecar web UI port.
-// Supports both standalone sidecars ("my-sidecar") and namespaced plugin sidecars ("<plugin>/<folder>").
+// Supports standalone sidecars ("my-sidecar"), namespaced plugin sidecars ("<plugin>/<folder>"),
+// and port-based canonical redirects ("_port/<port>/*") used by the Desktop Workbench iframe shim.
 func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 	trimmed := strings.TrimPrefix(r.URL.Path, "/gateway/sidecar-ui/")
 	if strings.TrimSpace(trimmed) == "" {
 		http.Error(w, "Missing sidecar ID", http.StatusBadRequest)
+		return
+	}
+
+	// Support /gateway/sidecar-ui/_port/<port>[/<rest>] by resolving strictly against running
+	// Antigravity sidecar ports from GetSidecars (never arbitrary loopback ports) and issuing a
+	// canonical 307 redirect to /gateway/sidecar-ui/<sidecarID>/<rest>.
+	cleanTrimmed := strings.TrimLeft(trimmed, "/")
+	if strings.HasPrefix(cleanTrimmed, "_port/") {
+		portRest := strings.TrimPrefix(cleanTrimmed, "_port/")
+		portStr := portRest
+		restPath := ""
+		if idx := strings.IndexByte(portRest, '/'); idx >= 0 {
+			portStr = portRest[:idx]
+			restPath = portRest[idx+1:]
+		}
+		targetPort, err := strconv.Atoi(portStr)
+		if err != nil || targetPort < 1 || targetPort > 65535 {
+			http.Error(w, "Invalid sidecar port", http.StatusBadRequest)
+			return
+		}
+		matchedID := p.resolveSidecarIDByPort(r.Context(), targetPort)
+		if matchedID == "" {
+			http.Error(w, "Sidecar web UI not running or not found", http.StatusBadGateway)
+			return
+		}
+		q := r.URL.Query()
+		stripSidecarSensitiveQueryParams(q)
+		redirURL := &url.URL{
+			Path:     "/gateway/sidecar-ui/" + matchedID + "/" + restPath,
+			RawQuery: q.Encode(),
+		}
+		http.Redirect(w, r, redirURL.RequestURI(), http.StatusTemporaryRedirect)
 		return
 	}
 
@@ -831,18 +877,32 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		subPath = "/" + rest
 	}
 
-	rp := httputil.NewSingleHostReverseProxy(targetBase)
+	// Separate trusted upstream query params (e.g. Antigravity's sidecar-proxy ?token=...) from
+	// targetBase before constructing the reverse proxy so stripping client-supplied sensitive
+	// gateway params never strips the upstream sidecar's own auth token.
+	upstreamQuery := targetBase.Query()
+	proxyTarget := *targetBase
+	proxyTarget.RawQuery = ""
+	basePrefix := "/gateway/sidecar-ui/" + matchedID
+
+	rp := httputil.NewSingleHostReverseProxy(&proxyTarget)
+	rp.FlushInterval = -1
 	origDirector := rp.Director
 	rp.Director = func(req *http.Request) {
+		clientQuery := req.URL.Query()
+		stripSidecarSensitiveQueryParams(clientQuery)
+		for k, vals := range upstreamQuery {
+			clientQuery.Del(k)
+			for _, v := range vals {
+				clientQuery.Add(k, v)
+			}
+		}
+
 		origDirector(req)
 		req.URL.Path = subPath
 		req.URL.RawPath = ""
-		if req.URL.RawQuery != "" {
-			q := req.URL.Query()
-			if stripSidecarSensitiveQueryParams(q) {
-				req.URL.RawQuery = q.Encode()
-			}
-		}
+		req.URL.RawQuery = clientQuery.Encode()
+
 		// Strip gateway auth, proxy auth, CSRF, and internal gateway headers before forwarding to sidecar.
 		req.Header.Del("Authorization")
 		req.Header.Del("Proxy-Authorization")
@@ -856,6 +916,12 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 				req.Header.Del(k)
 			}
 		}
+		// Forward Antigravity's authoritative upstream sidecar token in X-Sidecar-Token so sidecars
+		// expecting preload.js's secureFetch header keep working without exposing the token in
+		// browser URLs or letting a client spoof/clobber it with a stale header.
+		if upstreamTok := upstreamQuery.Get("token"); upstreamTok != "" {
+			req.Header.Set("X-Sidecar-Token", upstreamTok)
+		}
 		// Strip gateway auth & upstream CSRF cookies before forwarding to local sidecar process.
 		if cookies := req.Cookies(); len(cookies) > 0 {
 			req.Header.Del("Cookie")
@@ -868,7 +934,29 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 				req.AddCookie(c)
 			}
 		}
-		req.Host = targetBase.Host
+		// Rewrite browser Origin/Referer to the local sidecar origin (gateway AuthMiddleware has
+		// already enforced same-origin CSRF checks) so loopback-strict sidecars accept remote requests.
+		upstreamOrigin := proxyTarget.Scheme + "://" + proxyTarget.Host
+		if req.Header.Get("Origin") != "" {
+			req.Header.Set("Origin", upstreamOrigin)
+		}
+		if req.Header.Get("Referer") != "" {
+			req.Header.Set("Referer", upstreamOrigin+subPath)
+		}
+		// Negotiate gzip/identity so HTML responses can be safely rewritten without encountering
+		// unsupported encodings such as Brotli (br) or zstd, while keeping SSE streams uncompressed
+		// so upstream compression middleware cannot buffer incremental event-stream chunks.
+		if strings.Contains(strings.ToLower(req.Header.Get("Accept")), "text/event-stream") ||
+			strings.EqualFold(strings.TrimSpace(req.Header.Get("Accept-Encoding")), "identity") {
+			req.Header.Set("Accept-Encoding", "identity")
+		} else if ae := req.Header.Get("Accept-Encoding"); ae != "" {
+			if strings.Contains(strings.ToLower(ae), "gzip") {
+				req.Header.Set("Accept-Encoding", "gzip")
+			} else {
+				req.Header.Del("Accept-Encoding")
+			}
+		}
+		req.Host = proxyTarget.Host
 	}
 	rp.ModifyResponse = func(resp *http.Response) error {
 		resp.Header.Del("Set-Cookie")
@@ -877,6 +965,41 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		resp.Header.Del("Access-Control-Allow-Credentials")
 		resp.Header.Del("X-Antigravity-Cloud-URL")
 		resp.Header.Del("X-Antigravity-Lan-URL")
+		// Remove upstream X-Frame-Options so SecurityHeadersMiddleware's SAMEORIGIN wins.
+		resp.Header.Del("X-Frame-Options")
+
+		if loc := resp.Header.Get("Location"); strings.HasPrefix(loc, "/") &&
+			!strings.HasPrefix(loc, "//") && !strings.HasPrefix(loc, "/gateway/sidecar-ui/") {
+			resp.Header.Set("Location", basePrefix+loc)
+		}
+
+		var injectedShimHash string
+		if (resp.Request == nil || resp.Request.Method != http.MethodHead) &&
+			resp.StatusCode >= 200 && resp.StatusCode < 300 &&
+			resp.StatusCode != http.StatusNoContent && resp.StatusCode != http.StatusResetContent &&
+			strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/html") {
+			injectedShimHash = rewriteSidecarHTMLResponse(resp, basePrefix)
+		}
+
+		// Preserve all non-framing upstream CSP restrictions (sandbox, script-src, connect-src, etc.)
+		// while adapting only frame-ancestors to 'self' and allowing our exact injected shim hash
+		// when the upstream policy restricts inline scripts.
+		if upstreamCSPs := resp.Header.Values("Content-Security-Policy"); len(upstreamCSPs) > 0 {
+			resp.Header.Del("Content-Security-Policy")
+			for _, rawCSP := range upstreamCSPs {
+				if adapted := adaptUpstreamSidecarCSP(rawCSP, injectedShimHash); adapted != "" {
+					resp.Header.Add("Content-Security-Policy", adapted)
+				}
+			}
+		}
+		if reportCSPs := resp.Header.Values("Content-Security-Policy-Report-Only"); len(reportCSPs) > 0 {
+			resp.Header.Del("Content-Security-Policy-Report-Only")
+			for _, rawCSP := range reportCSPs {
+				if adapted := adaptUpstreamSidecarCSP(rawCSP, injectedShimHash); adapted != "" {
+					resp.Header.Add("Content-Security-Policy-Report-Only", adapted)
+				}
+			}
+		}
 		return nil
 	}
 	rp.ErrorHandler = func(rw http.ResponseWriter, _ *http.Request, _ error) {
@@ -884,6 +1007,214 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 		http.Error(rw, "Sidecar web UI unreachable", http.StatusBadGateway)
 	}
 	rp.ServeHTTP(w, r)
+}
+
+// adaptUpstreamSidecarCSP preserves all upstream CSP directives unrelated to framing (such as
+// sandbox, script-src, script-src-elem, connect-src, object-src) while replacing frame-ancestors
+// with 'self' so the page can be embedded inside the same-origin Multigravity workbench.
+// Supports comma-separated multi-policy CSP headers. When shimHash is non-empty and a policy
+// restricts inline scripts via script-src/script-src-elem/default-src (including when 'unsafe-inline'
+// is shadowed by nonces/hashes/'strict-dynamic'), it appends only the exact SHA-256 hash of the
+// injected runtime subpath shim rather than relaxing script execution policy.
+func adaptUpstreamSidecarCSP(rawCSP, shimHash string) string {
+	rawPolicies := strings.Split(rawCSP, ",")
+	adaptedPolicies := make([]string, 0, len(rawPolicies))
+	for _, rawPolicy := range rawPolicies {
+		if adapted := adaptSingleSidecarCSPPolicy(rawPolicy, shimHash); adapted != "" {
+			adaptedPolicies = append(adaptedPolicies, adapted)
+		}
+	}
+	return strings.Join(adaptedPolicies, ", ")
+}
+
+func appendCSPShimHash(directiveName string, tokens []string, shimHash string) string {
+	filtered := make([]string, 0, len(tokens)+1)
+	for _, v := range tokens {
+		if !strings.EqualFold(v, "'none'") {
+			filtered = append(filtered, v)
+		}
+	}
+	filtered = append(filtered, "'"+shimHash+"'")
+	return directiveName + " " + strings.Join(filtered, " ")
+}
+
+func adaptSingleSidecarCSPPolicy(rawPolicy, shimHash string) string {
+	parts := strings.Split(rawPolicy, ";")
+	out := make([]string, 0, len(parts)+1)
+	hasScriptSrc := false
+	hasDefaultSrc := false
+	for _, part := range parts {
+		d := strings.TrimSpace(part)
+		if d == "" {
+			continue
+		}
+		fields := strings.Fields(d)
+		if len(fields) == 0 {
+			continue
+		}
+		name := strings.ToLower(fields[0])
+		if name == "frame-ancestors" {
+			out = append(out, "frame-ancestors 'self'")
+			continue
+		}
+		if name == "script-src" || name == "script-src-elem" {
+			if name == "script-src" {
+				hasScriptSrc = true
+			}
+			if shimHash != "" && !cspDirectiveAllowsUnsafeInline(fields[1:]) {
+				d = appendCSPShimHash(fields[0], fields[1:], shimHash)
+			}
+		} else if name == "default-src" {
+			hasDefaultSrc = true
+		}
+		out = append(out, d)
+	}
+	if shimHash != "" && !hasScriptSrc && hasDefaultSrc {
+		// Derive script-src from default-src plus the exact shim hash only when default-src blocks inline scripts.
+		for _, part := range parts {
+			fields := strings.Fields(strings.TrimSpace(part))
+			if len(fields) > 0 && strings.ToLower(fields[0]) == "default-src" {
+				if !cspDirectiveAllowsUnsafeInline(fields[1:]) {
+					out = append(out, appendCSPShimHash("script-src", fields[1:], shimHash))
+				}
+				break
+			}
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+// cspDirectiveAllowsUnsafeInline reports whether a CSP script directive effectively allows
+// unhashed inline <script> execution. Per CSP2/CSP3, 'unsafe-inline' is ignored whenever any
+// nonce, hash, or 'strict-dynamic' source expression is present in the same directive.
+func cspDirectiveAllowsUnsafeInline(tokens []string) bool {
+	hasUnsafeInline := false
+	for _, tok := range tokens {
+		lt := strings.ToLower(tok)
+		if lt == "'unsafe-inline'" {
+			hasUnsafeInline = true
+			continue
+		}
+		if lt == "'strict-dynamic'" ||
+			strings.HasPrefix(lt, "'nonce-") ||
+			strings.HasPrefix(lt, "'sha256-") ||
+			strings.HasPrefix(lt, "'sha384-") ||
+			strings.HasPrefix(lt, "'sha512-") {
+			return false
+		}
+	}
+	return hasUnsafeInline
+}
+
+type readCloserChain struct {
+	io.Reader
+	io.Closer
+}
+
+// rewriteSidecarHTMLResponse adapts root-absolute asset attributes and runtime fetch/XHR/EventSource/
+// WebSocket calls inside proxied sidecar HTML so plugins expecting their own loopback origin work
+// transparently when mounted under /gateway/sidecar-ui/<sidecarID>/.
+// Returns the "sha256-..." CSP hash of the injected inline shim when rewriting occurred, or "".
+func rewriteSidecarHTMLResponse(resp *http.Response, basePrefix string) string {
+	if resp == nil || resp.Body == nil {
+		return ""
+	}
+	enc := strings.ToLower(strings.TrimSpace(resp.Header.Get("Content-Encoding")))
+	if enc != "" && enc != "identity" && enc != "gzip" {
+		// Pass unsupported encodings (e.g. br, zstd, deflate) through completely untouched.
+		return ""
+	}
+
+	const maxRewriteBytes = 4 << 20
+	origBody := resp.Body
+	raw, err := io.ReadAll(io.LimitReader(origBody, maxRewriteBytes+1))
+	if err != nil {
+		resp.Body = readCloserChain{
+			Reader: io.MultiReader(bytes.NewReader(raw), origBody),
+			Closer: origBody,
+		}
+		return ""
+	}
+	if len(raw) > maxRewriteBytes {
+		// Preserve the entire unread stream without truncation when exceeding the rewrite cap.
+		resp.Body = readCloserChain{
+			Reader: io.MultiReader(bytes.NewReader(raw), origBody),
+			Closer: origBody,
+		}
+		return ""
+	}
+	_ = origBody.Close()
+
+	wasGzip := enc == "gzip"
+	htmlBytes := raw
+	if wasGzip {
+		gr, gErr := gzip.NewReader(bytes.NewReader(raw))
+		if gErr != nil {
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			return ""
+		}
+		unpacked, uErr := io.ReadAll(io.LimitReader(gr, maxRewriteBytes+1))
+		_ = gr.Close()
+		if uErr != nil || len(unpacked) > maxRewriteBytes {
+			resp.Body = io.NopCloser(bytes.NewReader(raw))
+			return ""
+		}
+		htmlBytes = unpacked
+	}
+
+	htmlStr := string(htmlBytes)
+	escapedBasePrefix := html.EscapeString(basePrefix)
+	htmlStr = reSidecarHTMLRootAttr.ReplaceAllStringFunc(htmlStr, func(m string) string {
+		sub := reSidecarHTMLRootAttr.FindStringSubmatch(m)
+		if len(sub) != 6 || sub[3] != sub[5] {
+			return m
+		}
+		pathVal := sub[4]
+		if strings.HasPrefix(pathVal, "//") || strings.HasPrefix(pathVal, "/gateway/sidecar-ui/") {
+			return m
+		}
+		return sub[1] + sub[2] + sub[3] + escapedBasePrefix + pathVal + sub[5]
+	})
+
+	quotedPrefixBytes, err := json.Marshal(basePrefix)
+	quotedPrefix := string(quotedPrefixBytes)
+	if err != nil {
+		quotedPrefix = strconv.Quote(basePrefix)
+	}
+	shimCode := `(function(){var P=` + quotedPrefix + `;function isAbsOrProtoRel(u){return /^(?:https?:)?\/\//i.test(u);}function isSamePath(u){return typeof u==="string"&&u.indexOf("/")===0&&u.indexOf("//")!==0;}function vBase(){var lp=location.pathname||"/";var vp="/";if(lp===P||lp.indexOf(P+"/")===0)vp=lp.slice(P.length)||"/";return "https://sidecar.invalid"+vp+(location.search||"");}function rw(u){if(typeof u!=="string")return u;if(isSamePath(u)){if(u.indexOf("/gateway/sidecar-ui/")===0)return u;try{var rp=new URL(u,"https://sidecar.invalid");return P+rp.pathname+rp.search+rp.hash;}catch(_){return P+u;}}try{var p=new URL(u,location.href);if(p.protocol!=="http:"&&p.protocol!=="https:")return u;if(p.origin===location.origin){if(!isAbsOrProtoRel(u.trim())){var vp=new URL(u,vBase());return P+vp.pathname+vp.search+vp.hash;}if(p.pathname.indexOf("/")===0&&p.pathname.indexOf("/gateway/sidecar-ui/")!==0)return P+p.pathname+p.search+p.hash;return p.pathname+p.search+p.hash;}}catch(_){}return u;}function rwWs(u){var s=String(u);try{var p=new URL(s,location.href);if(p.protocol==="http:")p.protocol="ws:";else if(p.protocol==="https:")p.protocol="wss:";if((p.protocol==="ws:"||p.protocol==="wss:")&&p.host===location.host){var path;if(!/^(?:(?:wss?|https?):)?\/\//i.test(s.trim())&&!isSamePath(s)){var vp=new URL(s,vBase());path=P+vp.pathname;}else if(p.pathname.indexOf("/gateway/sidecar-ui/")===0){path=p.pathname;}else{path=P+(p.pathname.indexOf("/")===0?p.pathname:"/"+p.pathname);}return {url:p.protocol+"//"+p.host+path+p.search+p.hash,sameHost:true};}return {url:p.href,sameHost:false};}catch(_){return {url:s,sameHost:false};}}function e2eeParent(){try{if(window.parent&&window.parent!==window&&window.parent.__MGY_E2EE__&&typeof window.parent.__MGY_E2EE__.isRelayOrigin==="function"&&window.parent.__MGY_E2EE__.isRelayOrigin())return window.parent;}catch(_){}return null;}function normHeaders(h){var o={},km={};function add(k,v){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(km,lk)){o[km[lk]]=o[km[lk]]+", "+vs;}else{km[lk]=ks;o[ks]=vs;}}if(!h)return o;if(Array.isArray(h)){for(var j=0;j<h.length;j++){if(h[j]&&h[j].length>=2)add(h[j][0],h[j][1]);}return o;}try{if(typeof Headers!=="undefined"&&h instanceof Headers){h.forEach(function(v,k){add(k,v);});return o;}}catch(_){}if(typeof h==="object"){for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k))add(k,h[k]);}}return o;}function isEventStreamAccept(h){if(!h||typeof h!=="object")return false;for(var k in h){if(Object.prototype.hasOwnProperty.call(h,k)&&k.toLowerCase()==="accept"){if(String(h[k]||"").toLowerCase().indexOf("text/event-stream")>=0)return true;}}return false;}if(typeof window.fetch==="function"){var bf=window.fetch.bind(window);window.fetch=function(i,n){var isReq=!!(i&&typeof Request!=="undefined"&&i instanceof Request);var raw=typeof i==="string"?i:(isReq?i.url:(i&&typeof i.href==="string"?i.href:String(i)));var url=rw(raw);var ep=e2eeParent();if(ep&&typeof ep.fetch==="function"&&isSamePath(url)){var opts=Object.assign({},n||{});if(isReq){if(!opts.method&&i.method)opts.method=i.method;if(!opts.headers&&i.headers)opts.headers=normHeaders(i.headers);else if(opts.headers)opts.headers=normHeaders(opts.headers);if(opts.signal===undefined&&i.signal)opts.signal=i.signal;var effM=String(opts.method||"GET").toUpperCase();if(opts.body===undefined&&effM!=="GET"&&effM!=="HEAD"){return i.clone().arrayBuffer().then(function(buf){opts.body=new Uint8Array(buf);return ep.fetch(url,opts);});}}else if(opts.headers){opts.headers=normHeaders(opts.headers);}var effM2=String(opts.method||"GET").toUpperCase();if(effM2==="GET"&&url.indexOf("/gateway/sidecar-ui/")===0&&isEventStreamAccept(opts.headers)&&ep.__MGY_E2EE__&&typeof ep.__MGY_E2EE__.fetchSidecarStream==="function"){return ep.__MGY_E2EE__.fetchSidecarStream(url,opts,window);}return ep.fetch(url,opts);}if(typeof i==="string"){i=url;}else if(isReq&&url!==i.url){i=new Request(url,i);}else if(!isReq&&i&&typeof i.href==="string"&&url!==raw){i=url;}return bf(i,n);};}if(typeof XMLHttpRequest!=="undefined"){var XP=XMLHttpRequest.prototype,bo=XP.open,bs=XP.send,ba=XP.abort,bsh=XP.setRequestHeader,bgh=XP.getResponseHeader,bgah=XP.getAllResponseHeaders;var roProps=["readyState","status","statusText","responseURL","response","responseText"];XP.open=function(m,u,asyncFlag){for(var idx=0;idx<roProps.length;idx++){try{delete this[roProps[idx]];}catch(_){}}var a=Array.prototype.slice.call(arguments);var rawU=typeof u==="string"?u:(u&&typeof u.href==="string"?u.href:null);var nu=rawU!==null?rw(rawU):u;if(rawU!==null)a[1]=nu;this.__mgyXhr={method:String(m||"GET").toUpperCase(),url:String(nu||""),async:asyncFlag!==false,headers:{},headerKeys:{},respHeaders:null,ac:null,inFlight:false,aborted:false};return bo.apply(this,a);};XP.abort=function(){var meta=this.__mgyXhr;if(meta&&meta.inFlight){meta.aborted=true;meta.inFlight=false;if(meta.ac){try{meta.ac.abort();}catch(_){}meta.ac=null;}else{var xhr=this;try{Object.defineProperty(xhr,"readyState",{configurable:true,get:function(){return 4;}});}catch(_){}var fireA=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};fireA("readystatechange");fireA("abort");fireA("loadend");}return;}return ba.apply(this,arguments);};XP.setRequestHeader=function(k,v){if(this.__mgyXhr){var ks=String(k),vs=String(v),lk=ks.toLowerCase();if(Object.prototype.hasOwnProperty.call(this.__mgyXhr.headerKeys,lk)){var orig=this.__mgyXhr.headerKeys[lk];this.__mgyXhr.headers[orig]=this.__mgyXhr.headers[orig]+", "+vs;}else{this.__mgyXhr.headerKeys[lk]=ks;this.__mgyXhr.headers[ks]=vs;}}return bsh.apply(this,arguments);};XP.getResponseHeader=function(k){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var v=this.__mgyXhr.respHeaders.get(k);return v===null?null:v;}return bgh.apply(this,arguments);};XP.getAllResponseHeaders=function(){if(this.__mgyXhr&&this.__mgyXhr.respHeaders){var lines=[];this.__mgyXhr.respHeaders.forEach(function(v,k){lines.push(k+": "+v);});return lines.join("\r\n");}return bgah.apply(this,arguments);};XP.send=function(body){var meta=this.__mgyXhr,ep=e2eeParent();if(meta&&meta.async&&ep&&typeof ep.fetch==="function"&&isSamePath(meta.url)){var xhr=this;var setRo=function(p,v){try{Object.defineProperty(xhr,p,{configurable:true,get:function(){return v;}});}catch(_){}};var fire=function(evName){try{xhr.dispatchEvent(new Event(evName));}catch(_){var fn=xhr["on"+evName];if(typeof fn==="function"){try{fn.call(xhr,new Event(evName));}catch(_){}}}};var opts={method:meta.method,headers:meta.headers};meta.inFlight=true;if(typeof AbortController!=="undefined"){meta.ac=new AbortController();opts.signal=meta.ac.signal;}if(body!==undefined&&body!==null&&meta.method!=="GET"&&meta.method!=="HEAD")opts.body=body;ep.fetch(meta.url,opts).then(function(res){if(meta.aborted)return;meta.respHeaders=res.headers;setRo("status",res.status);setRo("statusText",res.statusText||"");setRo("responseURL",res.url||meta.url);var rt=xhr.responseType||"";var readP=rt==="arraybuffer"?res.arrayBuffer():(rt==="blob"?res.blob():res.text());return readP.then(function(data){if(meta.aborted)return;meta.inFlight=false;meta.ac=null;if(rt==="json"){var parsed=null;try{parsed=JSON.parse(data);}catch(_){}setRo("response",parsed);}else{setRo("response",data);}if(rt===""||rt==="text")setRo("responseText",String(data));setRo("readyState",4);fire("readystatechange");fire("load");fire("loadend");});}).catch(function(){meta.inFlight=false;meta.ac=null;setRo("readyState",4);fire("readystatechange");fire(meta.aborted?"abort":"error");fire("loadend");});return;}return bs.apply(this,arguments);};}if(typeof EventSource!=="undefined"){var BE=EventSource;var WE=function(u,o){var nu=rw(String(u));var ep=e2eeParent();if(ep&&isSamePath(nu)&&nu.indexOf("/gateway/sidecar-ui/")===0&&ep.__MGY_E2EE__&&typeof ep.__MGY_E2EE__.createSidecarEventSource==="function"){return ep.__MGY_E2EE__.createSidecarEventSource(nu,o,window);}return new BE(nu,o);};WE.prototype=BE.prototype;WE.CONNECTING=BE.CONNECTING!==undefined?BE.CONNECTING:0;WE.OPEN=BE.OPEN!==undefined?BE.OPEN:1;WE.CLOSED=BE.CLOSED!==undefined?BE.CLOSED:2;window.EventSource=WE;}if(typeof WebSocket!=="undefined"){var BW=WebSocket;var WW=function(u,pr){var r=rwWs(u);var ep=e2eeParent();var Ctor=(r.sameHost&&ep&&typeof ep.WebSocket==="function")?ep.WebSocket:BW;return pr!==undefined?new Ctor(r.url,pr):new Ctor(r.url);};WW.prototype=BW.prototype;WW.CONNECTING=BW.CONNECTING!==undefined?BW.CONNECTING:0;WW.OPEN=BW.OPEN!==undefined?BW.OPEN:1;WW.CLOSED=BW.CLOSED!==undefined?BW.CLOSED:3;WW.CLOSING=BW.CLOSING!==undefined?BW.CLOSING:2;window.WebSocket=WW;}})();`
+	shim := `<script data-mgy-sidecar-base>` + shimCode + `</script>`
+	sum := sha256.Sum256([]byte(shimCode))
+	shimHash := "sha256-" + base64.StdEncoding.EncodeToString(sum[:])
+
+	if loc := reSidecarHTMLHeadOpen.FindStringIndex(htmlStr); loc != nil {
+		insertPos := loc[1]
+		// Keep early <meta charset> / Content-Type meta tags within HTML5's first 1024-byte
+		// prescan window while still injecting the runtime shim before any <script>/<link>/<style>.
+		scanEnd := insertPos + 512
+		if scanEnd > len(htmlStr) {
+			scanEnd = len(htmlStr)
+		}
+		headPrefix := htmlStr[insertPos:scanEnd]
+		if stopLoc := reSidecarHTMLHeadTagStop.FindStringIndex(headPrefix); stopLoc != nil {
+			headPrefix = headPrefix[:stopLoc[0]]
+		}
+		if metaLoc := reSidecarHTMLMetaCharset.FindStringIndex(headPrefix); metaLoc != nil {
+			insertPos += metaLoc[1]
+		}
+		htmlStr = htmlStr[:insertPos] + shim + htmlStr[insertPos:]
+	} else {
+		htmlStr = shim + htmlStr
+	}
+
+	out := []byte(htmlStr)
+	if wasGzip {
+		resp.Header.Del("Content-Encoding")
+	}
+	resp.Header.Del("Transfer-Encoding")
+	resp.ContentLength = int64(len(out))
+	resp.Header.Set("Content-Length", strconv.Itoa(len(out)))
+	resp.Body = io.NopCloser(bytes.NewReader(out))
+	return shimHash
 }
 
 func stripSidecarSensitiveQueryParams(q url.Values) bool {
@@ -898,80 +1229,122 @@ func stripSidecarSensitiveQueryParams(q url.Values) bool {
 	return changed
 }
 
-func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
+func (p *Proxy) listSidecarTargets(ctx context.Context, forceRefresh bool) ([]cachedSidecarTarget, bool) {
 	port, _ := p.ActiveUpstream()
 	if port <= 0 {
-		return nil, "", "", false
+		return nil, false
 	}
 
 	const sidecarCacheTTL = 3 * time.Second
-	var targets []cachedSidecarTarget
 	now := time.Now()
 
-	sidecarUICacheMu.RLock()
-	if sidecarUICachePort == port && len(sidecarUICacheList) > 0 && now.Sub(sidecarUICacheAt) < sidecarCacheTTL {
-		targets = sidecarUICacheList
+	if !forceRefresh {
+		sidecarUICacheMu.RLock()
+		if sidecarUICachePort == port && len(sidecarUICacheList) > 0 && now.Sub(sidecarUICacheAt) < sidecarCacheTTL {
+			targets := sidecarUICacheList
+			sidecarUICacheMu.RUnlock()
+			return targets, true
+		}
+		sidecarUICacheMu.RUnlock()
 	}
-	sidecarUICacheMu.RUnlock()
 
-	if targets == nil {
-		c, cancel := context.WithTimeout(ctx, 2*time.Second)
-		body, status, err := p.callUpstreamRPC(c, "GetSidecars", map[string]interface{}{})
-		cancel()
-		if err != nil || status != http.StatusOK {
-			return nil, "", "", false
-		}
+	c, cancel := context.WithTimeout(ctx, 2*time.Second)
+	body, status, err := p.callUpstreamRPC(c, "GetSidecars", map[string]interface{}{})
+	cancel()
+	if err != nil || status != http.StatusOK {
+		return nil, false
+	}
 
-		var up struct {
-			Sidecars []struct {
-				SidecarID string `json:"sidecarId"`
-				ID        string `json:"id"`
-				WebPort   int    `json:"webPort"`
-				WebUIPort int    `json:"webUiPort"`
-				BaseURL   string `json:"baseUrl"`
-				WebUIURL  string `json:"webUiUrl"`
-			} `json:"sidecars"`
-		}
-		if json.Unmarshal(body, &up) != nil {
-			return nil, "", "", false
-		}
+	var up struct {
+		Sidecars []struct {
+			SidecarID string `json:"sidecarId"`
+			ID        string `json:"id"`
+			WebPort   int    `json:"webPort"`
+			WebUIPort int    `json:"webUiPort"`
+			BaseURL   string `json:"baseUrl"`
+			WebUIURL  string `json:"webUiUrl"`
+		} `json:"sidecars"`
+	}
+	if json.Unmarshal(body, &up) != nil {
+		return nil, false
+	}
 
-		fetched := make([]cachedSidecarTarget, 0, len(up.Sidecars))
-		for _, sc := range up.Sidecars {
-			id := strings.TrimSpace(firstNonEmpty(sc.SidecarID, sc.ID))
-			if id == "" {
-				continue
+	fetched := make([]cachedSidecarTarget, 0, len(up.Sidecars))
+	for _, sc := range up.Sidecars {
+		id := strings.TrimSpace(firstNonEmpty(sc.SidecarID, sc.ID))
+		if id == "" {
+			continue
+		}
+		var candidateURL *url.URL
+		var ports []int
+		addPort := func(pt int) {
+			if pt < 1 || pt > 65535 {
+				return
 			}
-			var candidateURL *url.URL
-			if rawURL := strings.TrimSpace(firstNonEmpty(sc.BaseURL, sc.WebUIURL)); rawURL != "" {
-				if u, pErr := url.Parse(rawURL); pErr == nil && isLoopbackHost(u.Hostname()) {
+			for _, existing := range ports {
+				if existing == pt {
+					return
+				}
+			}
+			ports = append(ports, pt)
+		}
+		if rawURL := strings.TrimSpace(firstNonEmpty(sc.BaseURL, sc.WebUIURL)); rawURL != "" {
+			if u, pErr := url.Parse(rawURL); pErr == nil && isLoopbackHost(u.Hostname()) {
+				candidateURL = u
+				if uPort, convErr := strconv.Atoi(u.Port()); convErr == nil {
+					addPort(uPort)
+				}
+			}
+		}
+		webPort := sc.WebPort
+		if webPort <= 0 {
+			webPort = sc.WebUIPort
+		}
+		if webPort > 0 {
+			addPort(webPort)
+			if candidateURL == nil {
+				if u, pErr := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", webPort)); pErr == nil {
 					candidateURL = u
 				}
 			}
-			if candidateURL == nil {
-				webPort := sc.WebPort
-				if webPort <= 0 {
-					webPort = sc.WebUIPort
-				}
-				if webPort > 0 {
-					if u, pErr := url.Parse(fmt.Sprintf("http://127.0.0.1:%d", webPort)); pErr == nil {
-						candidateURL = u
-					}
-				}
-			}
-			if candidateURL != nil {
-				fetched = append(fetched, cachedSidecarTarget{id: id, url: candidateURL})
-			}
 		}
-
-		sidecarUICacheMu.Lock()
-		sidecarUICachePort = port
-		sidecarUICacheAt = time.Now()
-		sidecarUICacheList = fetched
-		sidecarUICacheMu.Unlock()
-		targets = fetched
+		if candidateURL != nil {
+			fetched = append(fetched, cachedSidecarTarget{id: id, url: candidateURL, ports: ports})
+		}
 	}
 
+	sidecarUICacheMu.Lock()
+	sidecarUICachePort = port
+	sidecarUICacheAt = time.Now()
+	sidecarUICacheList = fetched
+	sidecarUICacheMu.Unlock()
+	return fetched, false
+}
+
+func matchSidecarIDByPort(targets []cachedSidecarTarget, targetPort int) string {
+	for _, sc := range targets {
+		for _, pt := range sc.ports {
+			if pt == targetPort {
+				return sc.id
+			}
+		}
+	}
+	return ""
+}
+
+func (p *Proxy) resolveSidecarIDByPort(ctx context.Context, targetPort int) string {
+	targets, fromCache := p.listSidecarTargets(ctx, false)
+	if id := matchSidecarIDByPort(targets, targetPort); id != "" {
+		return id
+	}
+	if fromCache {
+		targets, _ = p.listSidecarTargets(ctx, true)
+		return matchSidecarIDByPort(targets, targetPort)
+	}
+	return ""
+}
+
+func matchSidecarUITarget(targets []cachedSidecarTarget, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
 	cleanTrimmed := strings.TrimLeft(trimmedPath, "/")
 	for _, sc := range targets {
 		id := sc.id
@@ -998,6 +1371,16 @@ func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) 
 		hasTrailingSlash = candidateTrailing
 	}
 	return target, matchedID, rest, hasTrailingSlash
+}
+
+func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) (target *url.URL, matchedID string, rest string, hasTrailingSlash bool) {
+	targets, fromCache := p.listSidecarTargets(ctx, false)
+	target, matchedID, rest, hasTrailingSlash = matchSidecarUITarget(targets, trimmedPath)
+	if target != nil || !fromCache {
+		return target, matchedID, rest, hasTrailingSlash
+	}
+	targets, _ = p.listSidecarTargets(ctx, true)
+	return matchSidecarUITarget(targets, trimmedPath)
 }
 
 func isLoopbackHost(host string) bool {
@@ -1181,23 +1564,22 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 }
 
 func removeLocalSidecarFromConfig(sidecarID string) error {
-	cfgPath := resolveLocalGeminiConfigPath()
-	raw, err := os.ReadFile(cfgPath)
-	if err != nil {
-		return nil
-	}
-	var doc map[string]interface{}
-	if json.Unmarshal(raw, &doc) != nil {
-		return nil
-	}
-	if scMap, ok := doc["sidecars"].(map[string]interface{}); ok {
+	err := mutateLocalGeminiConfig(false, func(doc map[string]interface{}) (bool, error) {
+		scMap, ok := doc["sidecars"].(map[string]interface{})
+		if !ok {
+			return false, nil
+		}
+		if _, exists := scMap[sidecarID]; !exists {
+			return false, nil
+		}
 		delete(scMap, sidecarID)
 		doc["sidecars"] = scMap
-		if out, err := json.MarshalIndent(doc, "", "  "); err == nil {
-			_ = writeFileAtomic(cfgPath, append(out, '\n'), 0o600)
-		}
+		return true, nil
+	})
+	if err != nil && os.IsNotExist(err) {
+		return nil
 	}
-	return nil
+	return err
 }
 
 // HandleGitExtra handles branch listing, checkout/create branch, and discarding file changes.

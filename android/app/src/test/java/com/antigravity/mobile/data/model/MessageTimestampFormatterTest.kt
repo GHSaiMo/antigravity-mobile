@@ -22,7 +22,8 @@ class MessageTimestampFormatterTest {
         val t3 = ZonedDateTime.of(2026, 12, 6, 16, 27, 10, 0, zone)
         val yesterday = ZonedDateTime.of(2026, 12, 5, 9, 5, 3, 0, zone)
 
-        assertTrue(MessageTimestampFormatter.dividerLabel(t1, null, now)?.endsWith("16:20") == true)
+        assertEquals("16:20", MessageTimestampFormatter.dividerLabel(t1, null, now))
+        assertEquals("16:20", MessageTimestampFormatter.dividerLabel(t1, yesterday, now))
         assertNull(MessageTimestampFormatter.dividerLabel(t2, t1, now))
         assertEquals("16:27", MessageTimestampFormatter.dividerLabel(t3, t2, now))
         assertTrue(MessageTimestampFormatter.dividerLabel(yesterday, null, now)?.endsWith("09:05") == true)

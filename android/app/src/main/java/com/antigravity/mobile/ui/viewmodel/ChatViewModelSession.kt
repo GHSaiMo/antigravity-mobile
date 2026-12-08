@@ -881,7 +881,9 @@ internal fun ChatViewModel.initSession(
                             latestAction = latestAction,
                             runningTaskCount = activeRunningTasks.blockingTasks.size,
                             hasPendingAction = payload.pendingInteraction != null,
-                            isOptimisticStart = !statusRunning
+                            isOptimisticStart = !statusRunning,
+                            isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true),
+                            pendingStepIndex = payload.pendingInteraction?.stepIndex
                         )
                         ensureRunningFallbackPolling()
                     } else if (wasRunning || liveActivityManager?.hasNotification(cascadeId) == true) {
@@ -1351,7 +1353,9 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                         latestAction = latestAction,
                         runningTaskCount = activeRunningTasks.blockingTasks.size,
                         hasPendingAction = payload.pendingInteraction != null,
-                        isOptimisticStart = !statusRunning
+                        isOptimisticStart = !statusRunning,
+                        isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true),
+                        pendingStepIndex = payload.pendingInteraction?.stepIndex
                     )
                     ensureRunningFallbackPolling()
                 } else if (wasRunning || liveActivityManager?.hasNotification(_uiState.value.cascadeId) == true) {
@@ -1497,7 +1501,9 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                                 latestAction = latestAction,
                                 runningTaskCount = activeRunningTasks.blockingTasks.size,
                                 hasPendingAction = payload.pendingInteraction != null,
-                                isOptimisticStart = !statusRunning
+                                isOptimisticStart = !statusRunning,
+                                isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true),
+                                pendingStepIndex = payload.pendingInteraction?.stepIndex
                             )
                             ensureRunningFallbackPolling()
                         } else if (wasRunning || liveActivityManager?.hasNotification(cid) == true) {

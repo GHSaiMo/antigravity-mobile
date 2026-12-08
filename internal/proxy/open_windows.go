@@ -22,6 +22,10 @@ var (
 )
 
 func openRegularNoFollow(path string) (*os.File, error) {
+	return openRegularNoFollowWithValidator(path, IsSafeReadableFilePath)
+}
+
+func openRegularNoFollowWithValidator(path string, validateFinalPath func(string) bool) (*os.File, error) {
 	if hasUnsafeWindowsPathSyntax(path, "windows") {
 		return nil, fmt.Errorf("%w: unsafe windows path syntax", os.ErrPermission)
 	}
@@ -83,7 +87,7 @@ func openRegularNoFollow(path string) (*os.File, error) {
 		return nil, fmt.Errorf("%w: failed to resolve final path: %v", os.ErrPermission, err)
 	}
 	finalPath = stripWindowsExtendedPathPrefix(finalPath)
-	if finalPath == "" || !IsSafeReadableFilePath(finalPath) {
+	if finalPath == "" || (validateFinalPath != nil && !validateFinalPath(finalPath)) {
 		_ = f.Close()
 		return nil, fmt.Errorf("%w: resolved path is restricted", os.ErrPermission)
 	}

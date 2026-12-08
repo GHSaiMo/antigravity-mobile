@@ -987,38 +987,40 @@ private fun WorkerBeeChipsAndroid(
     val isDark = AntigravityTheme.colors.isDark
     val shown = owners.take(2)
     val extra = (owners.size - shown.size).coerceAtLeast(0)
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
-        shown.forEach { owner ->
-            val m = synth.members[owner]
-            val working = !synth.finished && m?.killed != true && m?.status == "working"
-            Row(
-                modifier = Modifier
-                    .height(22.dp)
-                    .clip(CircleShape)
-                    .background(SwarmColors.fieldBg(isDark))
-                    .clickable {
-                        val cid = snap.members.firstOrNull { it.name == owner }?.conversationId.orEmpty()
-                        if (cid.isNotEmpty()) onSelectConversation(cid)
-                    }
-                    .padding(start = 4.dp, end = 7.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.5.dp)
-            ) {
-                SwarmPixelBeeSprite(
-                    name = owner,
-                    pose = if (working) SwarmBeePose.WORKING else SwarmBeePose.LANDED,
-                    width = 19.dp,
-                    height = 15.5.dp
-                )
-                Text(owner, color = SwarmColors.ink(isDark).copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.25f) {
+        Row(horizontalArrangement = Arrangement.spacedBy(4.dp), verticalAlignment = Alignment.CenterVertically) {
+            shown.forEach { owner ->
+                val m = synth.members[owner]
+                val working = !synth.finished && m?.killed != true && m?.status == "working"
+                Row(
+                    modifier = Modifier
+                        .heightIn(min = 22.dp)
+                        .clip(CircleShape)
+                        .background(SwarmColors.fieldBg(isDark))
+                        .clickable {
+                            val cid = snap.members.firstOrNull { it.name == owner }?.conversationId.orEmpty()
+                            if (cid.isNotEmpty()) onSelectConversation(cid)
+                        }
+                        .padding(start = 4.dp, end = 7.dp, top = 2.dp, bottom = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.5.dp)
+                ) {
+                    SwarmPixelBeeSprite(
+                        name = owner,
+                        pose = if (working) SwarmBeePose.WORKING else SwarmBeePose.LANDED,
+                        width = 19.dp,
+                        height = 15.5.dp
+                    )
+                    Text(owner, color = SwarmColors.ink(isDark).copy(alpha = 0.85f), fontSize = 11.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                }
             }
-        }
-        if (extra > 0) {
-            Box(
-                modifier = Modifier.height(22.dp).clip(CircleShape).background(SwarmColors.fieldBg(isDark)).padding(horizontal = 6.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text("+$extra", color = SwarmColors.muted(isDark), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+            if (extra > 0) {
+                Box(
+                    modifier = Modifier.heightIn(min = 22.dp).clip(CircleShape).background(SwarmColors.fieldBg(isDark)).padding(horizontal = 6.dp, vertical = 2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("+$extra", color = SwarmColors.muted(isDark), fontSize = 11.sp, fontWeight = FontWeight.Medium)
+                }
             }
         }
     }

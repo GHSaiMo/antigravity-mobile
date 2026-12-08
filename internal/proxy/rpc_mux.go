@@ -8,6 +8,8 @@ import (
 	"encoding/json"
 	"log/slog"
 	"net/http"
+	"net/url"
+	"path"
 	"regexp"
 	"strings"
 	"sync"
@@ -45,12 +47,97 @@ const (
 	muxReadTimeout          = 60 * time.Second
 	muxPingInterval         = 25 * time.Second
 	muxMaxFrame             = 8 * 1024 * 1024
+	muxMaxChunkBytes        = 64 * 1024
 	muxMaxConcurrentStreams = 64
+	muxMaxSidecarStreams    = 16
+	sidecarUIPrefix         = "/gateway/sidecar-ui/"
 )
 
 type muxOpenMeta struct {
+	Method  string            `json:"method,omitempty"`
 	Path    string            `json:"path"`
 	Headers map[string]string `json:"headers"`
+}
+
+func isRPCMuxBlockedHeader(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	switch lower {
+	case "host", "cookie", "authorization", "proxy-authorization",
+		"content-length", "connection", "upgrade", "accept-encoding",
+		"transfer-encoding", "te", "trailer", "forwarded",
+		"x-real-ip", "x-sidecar-token":
+		return true
+	}
+	return strings.HasPrefix(lower, "x-mgy-") ||
+		strings.HasPrefix(lower, "x-antigravity-") ||
+		strings.HasPrefix(lower, "x-forwarded-") ||
+		strings.HasPrefix(lower, "cf-")
+}
+
+// validateRPCMuxOpen enforces the strict path/method allowlist for /gateway/rpc-mux streams:
+//   - ConnectRPC streaming endpoints: POST only, exact validRPCMuxPathRe (no query/fragment/..).
+//   - Sidecar UI SSE streams: GET only with empty body, normalized under /gateway/sidecar-ui/<id>/...
+//     with optional query string, strict traversal rejection, and cross-node mgy_node guard.
+func validateRPCMuxOpen(method, rawPath string, bodyLen int, wsNode string) (normMethod, targetURI string, isSidecar bool, errMsg string) {
+	normMethod = strings.ToUpper(strings.TrimSpace(method))
+	if normMethod == "" {
+		normMethod = http.MethodPost
+	}
+	if rawPath == "" || strings.ContainsAny(rawPath, "\r\n\x00\\") {
+		return "", "", false, "path not allowed"
+	}
+
+	if strings.HasPrefix(rawPath, sidecarUIPrefix) {
+		if normMethod != http.MethodGet {
+			return "", "", true, "method not allowed"
+		}
+		if bodyLen > 0 {
+			return "", "", true, "request body not allowed"
+		}
+		if strings.Contains(rawPath, "#") {
+			return "", "", true, "path not allowed"
+		}
+		rawPathOnly := rawPath
+		if qIdx := strings.IndexByte(rawPath, '?'); qIdx >= 0 {
+			rawPathOnly = rawPath[:qIdx]
+		}
+		if strings.HasPrefix(rawPathOnly, "//") || strings.Contains(rawPathOnly, "//") {
+			return "", "", true, "path not allowed"
+		}
+		lowerRaw := strings.ToLower(rawPathOnly)
+		if strings.Contains(lowerRaw, "%2e") || strings.Contains(lowerRaw, "%2f") ||
+			strings.Contains(lowerRaw, "%5c") || strings.Contains(lowerRaw, "%00") {
+			return "", "", true, "path not allowed"
+		}
+		u, err := url.ParseRequestURI(rawPath)
+		if err != nil || u.Scheme != "" || u.Host != "" || u.Opaque != "" || u.User != nil || u.Fragment != "" {
+			return "", "", true, "path not allowed"
+		}
+		for _, seg := range strings.Split(u.Path, "/") {
+			if seg == ".." {
+				return "", "", true, "path not allowed"
+			}
+		}
+		cleaned := path.Clean(u.Path)
+		if !strings.HasPrefix(cleaned, sidecarUIPrefix) || len(cleaned) <= len(sidecarUIPrefix) {
+			return "", "", true, "path not allowed"
+		}
+		if reqNode := strings.TrimSpace(u.Query().Get("mgy_node")); reqNode != "" {
+			if wsNode == "" || !strings.EqualFold(reqNode, wsNode) {
+				return "", "", true, "cross-node sidecar stream not allowed"
+			}
+		}
+		return http.MethodGet, u.RequestURI(), true, ""
+	}
+
+	if normMethod != http.MethodPost {
+		return "", "", false, "method not allowed"
+	}
+	// Only normalized language-server RPC methods may be tunnelled (no .., ?, or #).
+	if !validRPCMuxPathRe.MatchString(rawPath) || strings.Contains(rawPath, "..") {
+		return "", "", false, "path not allowed"
+	}
+	return http.MethodPost, rawPath, false, ""
 }
 
 type muxConn struct {
@@ -134,14 +221,23 @@ func (w *muxResponseWriter) Write(b []byte) (int, error) {
 	if len(b) == 0 {
 		return 0, nil
 	}
-	if err := w.mc.send(muxChunk, w.id, b); err != nil {
-		w.failed = true
-		if w.onWriteFail != nil {
-			w.onWriteFail()
+	written := 0
+	for len(b) > 0 {
+		n := len(b)
+		if n > muxMaxChunkBytes {
+			n = muxMaxChunkBytes
 		}
-		return 0, err
+		if err := w.mc.send(muxChunk, w.id, b[:n]); err != nil {
+			w.failed = true
+			if w.onWriteFail != nil {
+				w.onWriteFail()
+			}
+			return written, err
+		}
+		written += n
+		b = b[n:]
 	}
-	return len(b), nil
+	return written, nil
 }
 
 // Flush is a no-op: every Write is already sent as its own frame.
@@ -187,12 +283,17 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
+	wsNode := strings.TrimSpace(r.URL.Query().Get("mgy_node"))
+	wsAcceptLang := strings.TrimSpace(r.Header.Get("Accept-Language"))
+
 	type muxStreamEntry struct {
-		cancel context.CancelFunc
+		cancel    context.CancelFunc
+		isSidecar bool
 	}
 
 	var mu sync.Mutex
 	cancels := make(map[uint32]*muxStreamEntry)
+	sidecarStreams := 0
 
 	for {
 		_, msg, err := conn.ReadMessage()
@@ -246,60 +347,101 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 				_ = mc.send(muxErr, id, []byte("bad open metadata"))
 				continue
 			}
-			// Only normalized language-server RPC methods may be tunnelled (no .., ?, or #).
-			if !validRPCMuxPathRe.MatchString(meta.Path) || strings.Contains(meta.Path, "..") {
-				_ = mc.send(muxErr, id, []byte("path not allowed"))
+			normMethod, targetURI, isSidecar, errMsg := validateRPCMuxOpen(meta.Method, meta.Path, len(payload)-(4+jl), wsNode)
+			if errMsg != "" {
+				_ = mc.send(muxErr, id, []byte(errMsg))
 				continue
 			}
-			body := append([]byte(nil), payload[4+jl:]...)
+			var body []byte
+			if !isSidecar {
+				body = append([]byte(nil), payload[4+jl:]...)
+			}
 
 			mu.Lock()
-			if prev, exists := cancels[id]; exists {
-				prev.cancel()
-				delete(cancels, id)
+			prev, exists := cancels[id]
+			nextTotal := len(cancels)
+			nextSidecar := sidecarStreams
+			if exists {
+				nextTotal--
+				if prev.isSidecar {
+					nextSidecar--
+				}
 			}
-			if len(cancels) >= muxMaxConcurrentStreams {
+			if isSidecar && nextSidecar >= muxMaxSidecarStreams {
+				mu.Unlock()
+				_ = mc.send(muxErr, id, []byte("too many concurrent sidecar streams"))
+				continue
+			}
+			if nextTotal >= muxMaxConcurrentStreams {
 				mu.Unlock()
 				_ = mc.send(muxErr, id, []byte("too many concurrent streams"))
 				continue
 			}
+			if exists {
+				prev.cancel()
+				delete(cancels, id)
+				if prev.isSidecar {
+					sidecarStreams--
+				}
+			}
 			reqCtx, cancel := context.WithCancel(connCtx)
-			entry := &muxStreamEntry{cancel: cancel}
+			entry := &muxStreamEntry{cancel: cancel, isSidecar: isSidecar}
 			cancels[id] = entry
+			if isSidecar {
+				sidecarStreams++
+			}
 			mu.Unlock()
 
-			go func(streamEntry *muxStreamEntry) {
+			go func(streamEntry *muxStreamEntry, streamID uint32, method, reqURI string, sidecar bool, reqHeaders map[string]string, reqBody []byte) {
 				defer func() {
 					// ReverseProxy aborts with http.ErrAbortHandler when the stream is cancelled
 					// mid-copy; net/http normally swallows it, but this goroutine is ours.
 					if rec := recover(); rec != nil && rec != http.ErrAbortHandler {
 						slog.Error("[RPCMux] stream handler panic", "panic", rec)
+						_ = mc.send(muxErr, streamID, []byte("internal stream error"))
 					}
 					cancel()
 					mu.Lock()
-					if cancels[id] == streamEntry {
-						delete(cancels, id)
+					if cancels[streamID] == streamEntry {
+						delete(cancels, streamID)
+						if streamEntry.isSidecar {
+							sidecarStreams--
+						}
 					}
 					mu.Unlock()
 				}()
-				req, err := http.NewRequestWithContext(reqCtx, http.MethodPost, meta.Path, bytes.NewReader(body))
+				var bodyReader *bytes.Reader
+				if len(reqBody) > 0 {
+					bodyReader = bytes.NewReader(reqBody)
+				} else {
+					bodyReader = bytes.NewReader(nil)
+				}
+				req, err := http.NewRequestWithContext(reqCtx, method, reqURI, bodyReader)
 				if err != nil {
-					_ = mc.send(muxErr, id, []byte(err.Error()))
+					_ = mc.send(muxErr, streamID, []byte(err.Error()))
 					return
 				}
-				for k, v := range meta.Headers {
-					switch strings.ToLower(k) {
-					case "host", "cookie", "authorization", "content-length", "connection", "upgrade", "accept-encoding":
+				for k, v := range reqHeaders {
+					if isRPCMuxBlockedHeader(k) {
+						continue
+					}
+					if sidecar && strings.EqualFold(strings.TrimSpace(k), "x-codeium-csrf-token") {
 						continue
 					}
 					req.Header.Set(k, v)
+				}
+				if sidecar {
+					req.Header.Set("Accept-Encoding", "identity")
+				}
+				if req.Header.Get("Accept-Language") == "" && wsAcceptLang != "" {
+					req.Header.Set("Accept-Language", wsAcceptLang)
 				}
 				req.RemoteAddr = r.RemoteAddr
 				abortWedgedWS := func() {
 					cancelAll()
 					_ = conn.Close()
 				}
-				rw := &muxResponseWriter{mc: mc, id: id, header: make(http.Header), onWriteFail: abortWedgedWS}
+				rw := &muxResponseWriter{mc: mc, id: streamID, header: make(http.Header), onWriteFail: abortWedgedWS}
 				p.ServeHTTP(rw, req)
 				if rw.failed {
 					// Slow/wedged consumer already failed a write; close the WS immediately
@@ -315,11 +457,11 @@ func (p *Proxy) HandleRPCMux(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 				if reqCtx.Err() == nil {
-					if err := mc.send(muxEnd, id, nil); err != nil {
+					if err := mc.send(muxEnd, streamID, nil); err != nil {
 						abortWedgedWS()
 					}
 				}
-			}(entry)
+			}(entry, id, normMethod, targetURI, isSidecar, meta.Headers, body)
 		}
 	}
 }

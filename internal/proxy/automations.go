@@ -1711,95 +1711,46 @@ func parseCronValue(raw string, minVal, maxVal int, names map[string]int) (int, 
 
 // updateLocalSidecarEnabled updates the enabled state of a sidecar in ~/.gemini/config/config.json.
 func updateLocalSidecarEnabled(sidecarID string, enabled bool) error {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return err
-	}
-
-	configJSONPath := filepath.Join(home, ".gemini", "config", "config.json")
-	data, err := os.ReadFile(configJSONPath)
-	if err != nil {
-		return err
-	}
-
-	var root map[string]interface{}
-	if err := json.Unmarshal(data, &root); err != nil {
-		return err
-	}
-
-	sidecars, ok := root["sidecars"].(map[string]interface{})
-	if !ok {
-		sidecars = make(map[string]interface{})
-		root["sidecars"] = sidecars
-	}
-
-	scRaw, ok := sidecars[sidecarID]
-	if ok {
-		if scMap, ok := scRaw.(map[string]interface{}); ok {
-			scMap["enabled"] = enabled
+	return mutateLocalGeminiConfig(false, func(root map[string]interface{}) (bool, error) {
+		sidecars, ok := root["sidecars"].(map[string]interface{})
+		if !ok {
+			sidecars = make(map[string]interface{})
+			root["sidecars"] = sidecars
 		}
-	} else {
-		sidecars[sidecarID] = map[string]interface{}{
-			"enabled": enabled,
+
+		scRaw, ok := sidecars[sidecarID]
+		if ok {
+			if scMap, ok := scRaw.(map[string]interface{}); ok {
+				scMap["enabled"] = enabled
+			}
+		} else {
+			sidecars[sidecarID] = map[string]interface{}{
+				"enabled": enabled,
+			}
 		}
-	}
-
-	newBytes, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
-		return err
-	}
-
-	tmpFile := configJSONPath + ".tmp"
-	if err := os.WriteFile(tmpFile, newBytes, 0644); err != nil {
-		return err
-	}
-	return os.Rename(tmpFile, configJSONPath)
+		return true, nil
+	})
 }
 
 // updateLocalSidecarProject updates the bound projectId of a sidecar in ~/.gemini/config/config.json.
 func updateLocalSidecarProject(sidecarID, projectID string) error {
-	home, err := os.UserHomeDir()
-	if err != nil || home == "" {
-		return err
-	}
-
-	configJSONPath := filepath.Join(home, ".gemini", "config", "config.json")
-	var root map[string]interface{}
-	if data, err := os.ReadFile(configJSONPath); err == nil {
-		if err := json.Unmarshal(data, &root); err != nil {
-			return err
+	return mutateLocalGeminiConfig(true, func(root map[string]interface{}) (bool, error) {
+		sidecars, ok := root["sidecars"].(map[string]interface{})
+		if !ok {
+			sidecars = make(map[string]interface{})
+			root["sidecars"] = sidecars
 		}
-	} else {
-		root = make(map[string]interface{})
-	}
 
-	sidecars, ok := root["sidecars"].(map[string]interface{})
-	if !ok {
-		sidecars = make(map[string]interface{})
-		root["sidecars"] = sidecars
-	}
-
-	scMap, ok := sidecars[sidecarID].(map[string]interface{})
-	if !ok {
-		scMap = make(map[string]interface{})
-		sidecars[sidecarID] = scMap
-	}
-	if projectID == "" {
-		delete(scMap, "projectId")
-	} else {
-		scMap["projectId"] = projectID
-	}
-
-	newBytes, err := json.MarshalIndent(root, "", "  ")
-	if err != nil {
-		return err
-	}
-	if err := os.MkdirAll(filepath.Dir(configJSONPath), 0o755); err != nil {
-		return err
-	}
-	tmpFile := configJSONPath + ".tmp"
-	if err := os.WriteFile(tmpFile, newBytes, 0o644); err != nil {
-		return err
-	}
-	return os.Rename(tmpFile, configJSONPath)
+		scMap, ok := sidecars[sidecarID].(map[string]interface{})
+		if !ok {
+			scMap = make(map[string]interface{})
+			sidecars[sidecarID] = scMap
+		}
+		if projectID == "" {
+			delete(scMap, "projectId")
+		} else {
+			scMap["projectId"] = projectID
+		}
+		return true, nil
+	})
 }

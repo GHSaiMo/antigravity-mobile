@@ -81,19 +81,70 @@ func GenerateIdentity() (*Identity, error) {
 	return &Identity{priv: priv, pub: priv.PublicKey()}, nil
 }
 
+func writeSecretFileAtomic(path string, data []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := f.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmpPath)
+		}
+	}()
+	if err := f.Chmod(0o600); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if _, err := f.Write(data); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		return err
+	}
+	if err := f.Close(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		return err
+	}
+	cleanup = false
+	return nil
+}
+
 // LoadOrCreateIdentity loads ~/.multigravity/e2ee_identity.json or generates and persists a new P-256 keypair.
+// Fails closed if an existing identity file is unreadable or corrupt instead of silently regenerating and overwriting it.
 func LoadOrCreateIdentity(dataDir string) (*Identity, error) {
 	path := filepath.Join(dataDir, "e2ee_identity.json")
-	if data, err := os.ReadFile(path); err == nil {
+	data, readErr := os.ReadFile(path)
+	if readErr == nil {
 		var saved persistedIdentity
-		if err := json.Unmarshal(data, &saved); err == nil && saved.PrivateB64 != "" {
-			if rawPriv, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(saved.PrivateB64)); err == nil {
-				if priv, err := ecdh.P256().NewPrivateKey(rawPriv); err == nil {
-					_ = os.Chmod(path, 0600)
-					return &Identity{priv: priv, pub: priv.PublicKey()}, nil
-				}
-			}
+		if err := json.Unmarshal(data, &saved); err != nil {
+			return nil, fmt.Errorf("corrupt e2ee identity file %s: %w", path, err)
 		}
+		if strings.TrimSpace(saved.PrivateB64) == "" {
+			return nil, fmt.Errorf("corrupt e2ee identity file %s: missing private_b64", path)
+		}
+		rawPriv, err := base64.RawURLEncoding.DecodeString(strings.TrimSpace(saved.PrivateB64))
+		if err != nil {
+			return nil, fmt.Errorf("corrupt e2ee identity file %s: invalid private_b64: %w", path, err)
+		}
+		priv, err := ecdh.P256().NewPrivateKey(rawPriv)
+		if err != nil {
+			return nil, fmt.Errorf("corrupt e2ee identity file %s: invalid P-256 key: %w", path, err)
+		}
+		_ = os.Chmod(path, 0o600)
+		return &Identity{priv: priv, pub: priv.PublicKey()}, nil
+	}
+	if !os.IsNotExist(readErr) {
+		return nil, fmt.Errorf("read e2ee identity %s: %w", path, readErr)
 	}
 
 	id, err := GenerateIdentity()
@@ -101,7 +152,6 @@ func LoadOrCreateIdentity(dataDir string) (*Identity, error) {
 		return nil, err
 	}
 
-	_ = os.MkdirAll(dataDir, 0700)
 	payload, err := json.MarshalIndent(persistedIdentity{
 		Curve:      "P-256",
 		PrivateB64: base64.RawURLEncoding.EncodeToString(id.priv.Bytes()),
@@ -110,14 +160,8 @@ func LoadOrCreateIdentity(dataDir string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, payload, 0600); err == nil {
-		if rErr := os.Rename(tmp, path); rErr != nil {
-			_ = os.Remove(tmp)
-			_ = os.WriteFile(path, payload, 0600)
-		}
-	} else {
-		_ = os.WriteFile(path, payload, 0600)
+	if err := writeSecretFileAtomic(path, payload); err != nil {
+		return nil, fmt.Errorf("persist e2ee identity %s: %w", path, err)
 	}
 	return id, nil
 }
@@ -160,8 +204,7 @@ func LoadOrCreateFallbackGatewayID(dataDir string) string {
 		return ""
 	}
 	id := "gw_" + hex.EncodeToString(raw)
-	_ = os.MkdirAll(dataDir, 0700)
-	_ = os.WriteFile(path, []byte(id+"\n"), 0600)
+	_ = writeSecretFileAtomic(path, []byte(id+"\n"))
 	return id
 }
 

@@ -228,6 +228,7 @@ public struct ModelPreferencesResponse: Codable, Sendable, Equatable {
     public var account: String?
     public var favoriteModel1: String?
     public var favoriteModel2: String?
+    public var orchestratorExecutorModel: String?
     public var updatedAt: String?
     public var customized: Bool
     public var source: String?
@@ -236,6 +237,7 @@ public struct ModelPreferencesResponse: Codable, Sendable, Equatable {
         account: String? = nil,
         favoriteModel1: String? = nil,
         favoriteModel2: String? = nil,
+        orchestratorExecutorModel: String? = nil,
         updatedAt: String? = nil,
         customized: Bool = false,
         source: String? = nil
@@ -243,6 +245,7 @@ public struct ModelPreferencesResponse: Codable, Sendable, Equatable {
         self.account = account
         self.favoriteModel1 = favoriteModel1
         self.favoriteModel2 = favoriteModel2
+        self.orchestratorExecutorModel = orchestratorExecutorModel
         self.updatedAt = updatedAt
         self.customized = customized
         self.source = source
@@ -250,13 +253,20 @@ public struct ModelPreferencesResponse: Codable, Sendable, Equatable {
 }
 
 public struct ModelPreferencesUpdateRequest: Encodable, Sendable {
-    public var favoriteModel1: String
-    public var favoriteModel2: String
+    public var favoriteModel1: String?
+    public var favoriteModel2: String?
+    public var orchestratorExecutorModel: String?
     public var ifUnset: Bool?
 
-    public init(favoriteModel1: String, favoriteModel2: String, ifUnset: Bool? = nil) {
+    public init(
+        favoriteModel1: String? = nil,
+        favoriteModel2: String? = nil,
+        orchestratorExecutorModel: String? = nil,
+        ifUnset: Bool? = nil
+    ) {
         self.favoriteModel1 = favoriteModel1
         self.favoriteModel2 = favoriteModel2
+        self.orchestratorExecutorModel = orchestratorExecutorModel
         self.ifUnset = ifUnset
     }
 }
@@ -274,6 +284,10 @@ public struct ModelsResponse: Codable, Sendable, Equatable {
     public var accountEmail: String?
     /// 网关按账号持久化的首选/次选常用模型配置。
     public var modelPreferences: ModelPreferencesResponse?
+    /// 电脑端全局 Orchestrator 执行模型（空字符串或 nil 代表自动/默认）。
+    public var orchestratorExecutorModel: String?
+    /// 当前账号可用的全部 Orchestrator 执行模型及全思考档位。
+    public var orchestratorExecutorOptions: [ModelOption]?
 
     public var isLive: Bool { live ?? false }
 
@@ -284,7 +298,9 @@ public struct ModelsResponse: Codable, Sendable, Equatable {
         desktopActiveModel: String? = nil,
         desktopActiveModelName: String? = nil,
         accountEmail: String? = nil,
-        modelPreferences: ModelPreferencesResponse? = nil
+        modelPreferences: ModelPreferencesResponse? = nil,
+        orchestratorExecutorModel: String? = nil,
+        orchestratorExecutorOptions: [ModelOption]? = nil
     ) {
         self.models = models
         self.defaults = defaults
@@ -293,6 +309,8 @@ public struct ModelsResponse: Codable, Sendable, Equatable {
         self.desktopActiveModelName = desktopActiveModelName
         self.accountEmail = accountEmail
         self.modelPreferences = modelPreferences
+        self.orchestratorExecutorModel = orchestratorExecutorModel
+        self.orchestratorExecutorOptions = orchestratorExecutorOptions
     }
 }
 
@@ -1140,6 +1158,7 @@ public final class ModelCatalogStore {
     private var lastRefreshedBaseURL: String? = nil
     private var lastMutationGeneration: UInt64 = 0
     private var syncTask: Task<Void, Never>? = nil
+    private var orchExecSyncTask: Task<Void, Never>? = nil
 
     private init() {
         if let data = UserDefaults.standard.data(forKey: Self.storageKey),
@@ -1157,6 +1176,19 @@ public final class ModelCatalogStore {
     /// 按厂商分组的全量可选模型，顺序与模型胶囊上滑菜单及 `allOptions` 严格一致。
     public var groupedPickerOptions: [(provider: String, items: [ModelOption])] {
         ModelDefaultsLogic.groupedPickerOptions(from: catalog?.models ?? [])
+    }
+
+    /// 当前账号可用的 Orchestrator 执行模型列表（全思考档位）；无 Orchestrator 权限时为空。
+    public var orchestratorExecutorOptions: [ModelOption] {
+        catalog?.orchestratorExecutorOptions ?? []
+    }
+
+    /// 电脑端全局 Orchestrator 执行模型 ID（空字符串表示「自动（默认）」）。
+    public var orchestratorExecutorModel: String {
+        let raw = catalog?.orchestratorExecutorModel
+            ?? catalog?.modelPreferences?.orchestratorExecutorModel
+            ?? ""
+        return raw.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
     public func options(for provider: String) -> [ModelOption] {
@@ -1248,6 +1280,8 @@ public final class ModelCatalogStore {
     public func resetForGatewaySwitch() {
         syncTask?.cancel()
         syncTask = nil
+        orchExecSyncTask?.cancel()
+        orchExecSyncTask = nil
         lastRefreshedAt = .distantPast
         lastRefreshedBaseURL = nil
         catalog = nil
@@ -1284,6 +1318,7 @@ public final class ModelCatalogStore {
                 account: existing.accountEmail ?? existing.modelPreferences?.account,
                 favoriteModel1: settings.favoriteModel1,
                 favoriteModel2: settings.favoriteModel2,
+                orchestratorExecutorModel: existing.orchestratorExecutorModel ?? existing.modelPreferences?.orchestratorExecutorModel,
                 updatedAt: ISO8601DateFormatter().string(from: Date()),
                 customized: true,
                 source: (existing.accountEmail?.isEmpty == false) ? "account" : "default"
@@ -1321,6 +1356,59 @@ public final class ModelCatalogStore {
                 }
             } catch {
                 // 离线或旧版本网关 404 时静默保留本地配置
+            }
+        }
+    }
+
+    /// 用户在设置页主动修改 Orchestrator 全局执行模型（空字符串 = 自动/默认）：
+    /// 立即乐观更新本地缓存，并通过网关原子写回 ~/.gemini/config/config.json 与刷新 orchSpecs。
+    public func saveOrchestratorExecutorModel(
+        _ modelID: String,
+        baseURL: URL?,
+        apiClient: APIClient = .shared
+    ) {
+        let trimmed = modelID.trimmingCharacters(in: .whitespacesAndNewlines)
+        let normalizedOpt: String? = trimmed.isEmpty ? nil : trimmed
+
+        lastMutationGeneration &+= 1
+        let gen = lastMutationGeneration
+        let startEpoch = GatewayRuntimeState.shared.epoch
+
+        if var existing = catalog {
+            existing.orchestratorExecutorModel = normalizedOpt
+            if var prefs = existing.modelPreferences {
+                prefs.orchestratorExecutorModel = normalizedOpt
+                existing.modelPreferences = prefs
+            }
+            catalog = existing
+            if let data = try? JSONEncoder().encode(existing) {
+                UserDefaults.standard.set(data, forKey: Self.storageKey)
+            }
+        }
+
+        guard let baseURL else { return }
+        orchExecSyncTask?.cancel()
+        orchExecSyncTask = Task { @MainActor [weak self] in
+            do {
+                let saved = try await apiClient.saveOrchestratorExecutorModel(trimmed, baseURL: baseURL)
+                guard let self,
+                      self.lastMutationGeneration == gen,
+                      GatewayRuntimeState.shared.epoch == startEpoch else { return }
+                let resolved = saved.orchestratorExecutorModel?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let resolvedOpt = (resolved?.isEmpty == false) ? resolved : nil
+                if var existing = self.catalog {
+                    existing.orchestratorExecutorModel = resolvedOpt
+                    if var prefs = existing.modelPreferences {
+                        prefs.orchestratorExecutorModel = resolvedOpt
+                        existing.modelPreferences = prefs
+                    }
+                    self.catalog = existing
+                    if let data = try? JSONEncoder().encode(existing) {
+                        UserDefaults.standard.set(data, forKey: Self.storageKey)
+                    }
+                }
+            } catch {
+                // 离线或旧版本网关不支持时静默保留，下次 refresh 自动对齐
             }
         }
     }

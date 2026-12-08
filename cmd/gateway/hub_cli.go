@@ -166,6 +166,29 @@ Node 啟動參數 (mgy node):
 `)
 		return
 	}
+	if i18n.IsJa() {
+		fmt.Printf(`Multigravity Hub マルチホスト集約モード (mgy hub / mgy node)
+
+使い方:
+  mgy hub [フラグ]                          統合 Hub ゲートウェイを起動（起動時に LAN 内の mgy ホストを自動検出）
+  mgy hub scan [-port N]                    LAN 内で稼働中の mgy ホストおよびノードをスキャン
+  mgy hub pair <名前|IP|URL> [-code CODE]   検出した LAN 内 mgy ホストを 6 桁確認コードでペアリング
+  mgy hub status [-port N]                  Hub 状態、参加コード、登録済みノード、LAN 検出結果を表示
+  mgy hub nodes [-port N]                   status の別名
+  mgy hub add <url> [-name NAME]            静的 LAN ノードを Hub に追加
+  mgy hub remove <id|名前>                  指定ノードを Hub から削除
+  mgy hub filter <all|local|ノード>         表示ノードフィルタを切り替え（クライアントへ即時反映）
+  mgy hub secret                            クラスタ共有シークレットとノード参加コマンドを表示
+
+  ホスト側 Hub 認可管理（通常の mgy マシンで実行）:
+  mgy pair -hub [-port N]                   6 桁の Hub 確認コードを発行（バックグラウンド/tmux 向け）
+  mgy hub links [-port N]                   このホストへの接続を認可された Hub 一覧を表示
+  mgy hub unlink <hub_id|名前> [-port N]    指定 Hub の接続認可を取り消し
+
+  mgy node [フラグ]                         専用 LAN ノードとして起動し Hub に参加
+`)
+		return
+	}
 	if i18n.IsTr() {
 		fmt.Printf(`Multigravity Hub Çoklu Ana Bilgisayar Toplama Modu (mgy hub / mgy node)
 
@@ -200,6 +223,75 @@ Node Bayrakları (mgy node):
   -code <katılım-kodu>      Hub açılış panosunda gösterilen 6 haneli katılım kodu
   -secret <anahtar>         Hub ile eşleşen paylaşılan küme anahtarı (env: MGY_HUB_SECRET)
   -name <ad>                Listelerde [ad] ön ekiyle gösterilen düğüm adı (varsayılan: ana bilgisayar adı)
+`)
+		return
+	}
+	if i18n.IsVi() {
+		fmt.Printf(`Multigravity Hub — Chế độ gộp đa máy chủ (mgy hub / mgy node)
+
+Cách dùng:
+  mgy hub [tùy-chọn]                        Khởi chạy Gateway Hub hợp nhất (tự quét máy chủ mgy trong LAN khi khởi động)
+  mgy hub scan [-port N]                    Chủ động quét LAN tìm máy chủ và nút mgy đang chạy
+  mgy hub pair <tên|IP|URL> [-code MÃ]      Ghép nối máy chủ mgy trong LAN bằng mã xác nhận 6 ký tự
+  mgy hub status [-port N]                  Hiển thị trạng thái Hub, mã tham gia, các nút và thiết bị phát hiện trong LAN
+  mgy hub nodes [-port N]                   Bí danh của status
+  mgy hub add <url> [-name TÊN]             Thêm nút LAN tĩnh vào Hub
+  mgy hub remove <id|tên>                   Gỡ một nút khỏi Hub
+  mgy hub filter <all|local|nút>            Chuyển bộ lọc nút đang xem (đồng bộ làm mới ngay cho thiết bị)
+  mgy hub secret                            Hiển thị khóa bí mật cụm và lệnh tham gia nhanh cho nút
+
+  Ủy quyền Hub phía máy chủ (chạy trên máy mgy thường):
+  mgy pair -hub [-port N]                   Tạo mã xác nhận Hub 6 ký tự (phù hợp khi chạy nền / tmux)
+  mgy hub links [-port N]                   Liệt kê các Hub được phép kết nối vào máy này
+  mgy hub unlink <hub_id|tên> [-port N]     Thu hồi quyền truy cập của một Hub trên máy này
+
+  mgy node [tùy-chọn]                       Chạy mgy ở chế độ nút LAN chuyên dụng và tham gia Hub
+`)
+		return
+	}
+	if i18n.IsKo() {
+		fmt.Printf(`Multigravity Hub — 다중 호스트 통합 모드 (mgy hub / mgy node)
+
+사용법:
+  mgy hub [플래그]                          통합 Hub 게이트웨이 시작 (시작 시 LAN 내 mgy 호스트 자동 검색)
+  mgy hub scan [-port N]                    LAN에서 실행 중인 mgy 호스트 및 노드 스캔
+  mgy hub pair <이름|IP|URL> [-code 코드]   6자리 확인 코드로 검색된 LAN mgy 호스트 페어링
+  mgy hub status [-port N]                  Hub 상태, 참여 코드, 등록된 노드 및 LAN 검색 결과 표시
+  mgy hub nodes [-port N]                   status 별칭
+  mgy hub add <url> [-name 이름]            정적 LAN 노드를 Hub에 추가
+  mgy hub remove <id|이름>                  Hub에서 지정된 노드 제거
+  mgy hub filter <all|local|노드>           활성 노드 필터 전환 (클라이언트 즉시 새로고침)
+  mgy hub secret                            클러스터 공유 시크릿 및 노드 참여 명령 출력
+
+  호스트 측 Hub 권한 관리 (일반 mgy 컴퓨터에서 실행):
+  mgy pair -hub [-port N]                   6자리 Hub 확인 코드 발급 (백그라운드 / tmux 환경에 적합)
+  mgy hub links [-port N]                   이 호스트에 접속이 허용된 Hub 목록 표시
+  mgy hub unlink <hub_id|이름> [-port N]    이 호스트에서 지정된 Hub의 권한 해제
+
+  mgy node [플래그]                         전용 LAN 노드로 mgy를 시작하여 Hub에 참여
+`)
+		return
+	}
+	if i18n.IsPtBR() {
+		fmt.Printf(`Multigravity Hub — Agregação Multi-Host (mgy hub / mgy node)
+
+Uso:
+  mgy hub [opções]                          Iniciar o Gateway Hub unificado (escaneia hosts mgy na LAN ao iniciar)
+  mgy hub scan [-port N]                    Escanear ativamente a LAN em busca de hosts e nós mgy ativos
+  mgy hub pair <nome|IP|URL> [-code CÓD]    Parear um host mgy descoberto na LAN com código de 6 caracteres
+  mgy hub status [-port N]                  Exibir status do Hub, código de entrada, nós e descobertas na LAN
+  mgy hub nodes [-port N]                   Alias para status
+  mgy hub add <url> [-name NOME]            Adicionar um nó LAN estático ao Hub
+  mgy hub remove <id|nome>                  Remover um nó do Hub
+  mgy hub filter <all|local|nó>             Alternar filtro de nós ativo (atualiza os clientes na hora)
+  mgy hub secret                            Exibir segredo do cluster e comando de entrada de nó
+
+  Autorização de Hub no host (executar em um computador mgy comum):
+  mgy pair -hub [-port N]                   Emitir código de confirmação Hub de 6 caracteres (ideal para tmux/fundo)
+  mgy hub links [-port N]                   Listar Hubs autorizados a conectar-se a este host
+  mgy hub unlink <hub_id|nome> [-port N]    Revogar a autorização de um Hub neste host
+
+  mgy node [opções]                         Iniciar mgy como nó LAN dedicado e ingressar em um Hub
 `)
 		return
 	}

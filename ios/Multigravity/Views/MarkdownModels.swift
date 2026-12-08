@@ -155,8 +155,11 @@ final class MarkdownBlockCache: @unchecked Sendable {
         lock.unlock()
     }
 
-    func blocks(for text: String, cacheExactResult: Bool = true) -> [MarkdownBlock] {
-        if text.isEmpty { return [] }
+    func blocks(for rawText: String, cacheExactResult: Bool = true) -> [MarkdownBlock] {
+        if rawText.isEmpty { return [] }
+        let text = rawText.contains("\r")
+            ? rawText.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n")
+            : rawText
 
         var matchedPrefix: PrefixEntry? = nil
         lock.lock()
@@ -267,6 +270,8 @@ final class MarkdownBlockCache: @unchecked Sendable {
         var fenceLen = 0
         var inMath = false
         var mathCloseToken = "$$"
+        var openMathEnvName: String? = nil
+        var openMathEnvDepth = 0
         var hasCompletedContent = false
         var lastSafeIndex: String.Index? = nil
 
@@ -342,8 +347,21 @@ final class MarkdownBlockCache: @unchecked Sendable {
             }
 
             if inMath {
-                if trimmed.contains(mathCloseToken) {
+                if let nextClose = MarkdownParser.updateOpenDisplayMathToken(in: String(lineSub), currentCloseToken: mathCloseToken) {
+                    mathCloseToken = nextClose
+                } else {
                     inMath = false
+                    hasCompletedContent = true
+                }
+                lineStart = afterLine
+                continue
+            }
+
+            if let envName = openMathEnvName {
+                openMathEnvDepth += LaTeXDocumentConverter.countMathEnvDelta(in: trimmed, envName: envName)
+                if openMathEnvDepth <= 0 {
+                    openMathEnvName = nil
+                    openMathEnvDepth = 0
                     hasCompletedContent = true
                 }
                 lineStart = afterLine
@@ -384,10 +402,21 @@ final class MarkdownBlockCache: @unchecked Sendable {
                 }
             }
 
-            if (trimmed.hasPrefix("$$") && (trimmed == "$$" || !trimmed.dropFirst(2).contains("$$"))) ||
-               (trimmed.hasPrefix(#"\["#) && !trimmed.dropFirst(2).contains(#"\]"#)) {
+            if let openClose = MarkdownParser.updateOpenDisplayMathToken(in: String(lineSub), currentCloseToken: nil) {
                 inMath = true
-                mathCloseToken = trimmed.hasPrefix("$$") ? "$$" : #"\]"#
+                mathCloseToken = openClose
+                lineStart = afterLine
+                continue
+            }
+
+            if let openedEnv = LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed) {
+                let delta = LaTeXDocumentConverter.countMathEnvDelta(in: trimmed, envName: openedEnv)
+                if delta > 0 {
+                    openMathEnvName = openedEnv
+                    openMathEnvDepth = delta
+                } else {
+                    hasCompletedContent = true
+                }
                 lineStart = afterLine
                 continue
             }
@@ -479,6 +508,8 @@ enum StreamingMarkdownStabilizer {
         var fenceLen = 0
         var inMath = false
         var mathClose = "$$"
+        var openMathEnvName: String? = nil
+        var openMathEnvDepth = 0
 
         var lineStart = text.startIndex
         while lineStart < text.endIndex {
@@ -493,6 +524,12 @@ enum StreamingMarkdownStabilizer {
             } else if inMath {
                 if trimmed.contains(mathClose) {
                     inMath = false
+                }
+            } else if let envName = openMathEnvName {
+                openMathEnvDepth += LaTeXDocumentConverter.countMathEnvDelta(in: trimmed, envName: envName)
+                if openMathEnvDepth <= 0 {
+                    openMathEnvName = nil
+                    openMathEnvDepth = 0
                 }
             } else if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
                 let ch = trimmed.first!
@@ -509,12 +546,18 @@ enum StreamingMarkdownStabilizer {
                       (trimmed.hasPrefix(#"\["#) && !trimmed.dropFirst(2).contains(#"\]"#)) {
                 inMath = true
                 mathClose = trimmed.hasPrefix("$$") ? "$$" : #"\]"#
+            } else if let openedEnv = LaTeXDocumentConverter.matchTopLevelMathEnvOpen(trimmed) {
+                let delta = LaTeXDocumentConverter.countMathEnvDelta(in: trimmed, envName: openedEnv)
+                if delta > 0 {
+                    openMathEnvName = openedEnv
+                    openMathEnvDepth = delta
+                }
             }
 
             guard let newlineIdx = nl else { break }
             lineStart = text.index(after: newlineIdx)
         }
-        return inFence || inMath
+        return inFence || inMath || openMathEnvName != nil
     }
 
     private static func isBareBlockMarkerStub(_ trimmed: String) -> Bool {

@@ -85,7 +85,7 @@ rsync -az --delete \
   --exclude 'bin' \
   --exclude 'logs' \
   --exclude 'node_modules' \
-  "$REPO_ROOT/go.mod" "$REPO_ROOT/go.sum" "$REPO_ROOT/cmd" "$REPO_ROOT/web" \
+  "$REPO_ROOT/go.mod" "$REPO_ROOT/go.sum" "$REPO_ROOT/cmd" "$REPO_ROOT/web" "$REPO_ROOT/internal" \
   "$MAC99_HOST:$REMOTE_SRC/"
 
 echo "[ANDROID-CHAOS] Running Android Emulator chaos suite on $MAC99_HOST (avd=$AVD_NAME, tablet=$TABLET_MODE, seed=$SEED, monkey=$MONKEY_EVENTS)..."

@@ -3,6 +3,9 @@ package com.antigravity.mobile.ui.screen
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.setValue
+import com.antigravity.mobile.data.model.GatewayMessageItem
+import com.antigravity.mobile.data.model.SideQuestionOrigin
+import com.antigravity.mobile.data.model.SubagentItem
 import kotlinx.coroutines.delay
 
 /**
@@ -105,4 +108,292 @@ internal fun needsChatBottomAnchor(
 ): Boolean {
     if (canScrollForward) return true
     return canScrollBackward && lastItemBottomPx < (viewportEndPx - gapTolerancePx)
+}
+
+internal data class VisibleChatItemSnapshot(
+    val key: String?,
+    val offsetPx: Int,
+    val sizePx: Int
+)
+
+internal data class ChatReturnAnchor(
+    val messageId: String,
+    val scrollOffsetPx: Int
+)
+
+internal sealed interface ReturnScrollPlan {
+    data object Bottom : ReturnScrollPlan
+    data class Item(val index: Int, val scrollOffsetPx: Int) : ReturnScrollPlan
+}
+
+internal fun isDraftCascadeId(id: String): Boolean =
+    id.isBlank() || id.startsWith("local_draft_") || id.startsWith("draft_")
+
+/**
+ * Decides whether returning from a child conversation (subagent, swarm worker, side branch)
+ * should re-anchor the parent chat to the latest bottom rather than pinning an old scroll offset.
+ */
+internal fun shouldRestoreReturnToBottom(
+    hasUserInteracted: Boolean,
+    isNearBottom: Boolean,
+    canScrollForward: Boolean,
+    distFromBottomPx: Float,
+    bottomTolerancePx: Float
+): Boolean {
+    if (!hasUserInteracted) return true
+    if (isNearBottom || !canScrollForward) return true
+    return distFromBottomPx <= bottomTolerancePx
+}
+
+/**
+ * Maps every LazyColumn render key (raw `id`, `stableRenderKey` such as `user-cid-*`, and
+ * `shared_*` branch-prefix keys) back to the message's canonical identifier.
+ */
+internal fun buildMessageRenderKeyLookup(
+    messages: List<GatewayMessageItem>
+): Map<String, String> {
+    val lookup = HashMap<String, String>(messages.size * 3)
+    for (msg in messages) {
+        val canonical = msg.id.ifBlank { msg.stableRenderKey }
+        if (canonical.isBlank()) continue
+        if (msg.id.isNotBlank()) lookup[msg.id] = canonical
+        val renderKey = msg.stableRenderKey
+        if (renderKey.isNotBlank()) lookup[renderKey] = canonical
+        val sharedKey = "shared_${if (msg.id.isNotBlank()) msg.id else "${msg.timestamp}_${msg.role}_${msg.stepIndex ?: 0}"}"
+        lookup[sharedKey] = canonical
+    }
+    return lookup
+}
+
+/**
+ * Captures the top-most visible real message item (skipping LazyColumn chrome like headers/dividers)
+ * as a stable message-ID anchor + pixel scroll offset.
+ */
+internal fun captureTopVisibleMessageAnchor(
+    visibleItems: List<VisibleChatItemSnapshot>,
+    keyToMessageId: Map<String, String>,
+    minVisibleBottomPx: Int = 4
+): ChatReturnAnchor? {
+    val topItem = visibleItems.firstOrNull { item ->
+        val key = item.key ?: return@firstOrNull false
+        keyToMessageId.containsKey(key) && (item.offsetPx + item.sizePx) > minVisibleBottomPx
+    } ?: visibleItems.firstOrNull { item ->
+        val key = item.key ?: return@firstOrNull false
+        keyToMessageId.containsKey(key)
+    } ?: return null
+    val canonicalId = keyToMessageId[topItem.key] ?: return null
+    return ChatReturnAnchor(
+        messageId = canonicalId,
+        scrollOffsetPx = (-topItem.offsetPx).coerceAtLeast(0)
+    )
+}
+
+internal data class ChatRenderedLayout(
+    val sharedPrefixMessages: List<GatewayMessageItem>,
+    val branchOnlyMessages: List<GatewayMessageItem>,
+    val subagentGroupByHeadId: Map<String, List<SubagentItem>>,
+    val absorbedSubagentIds: Set<String>,
+    val absorbedToHeadId: Map<String, String>,
+    val displayBranchMessages: List<GatewayMessageItem>,
+    val renderedMessages: List<GatewayMessageItem>,
+    val showOlderButton: Boolean,
+    val showThinkingBubble: Boolean,
+    val totalLazyItemCount: Int
+) {
+    fun resolveItemIndex(
+        targetMessageId: String?,
+        branchOrigin: SideQuestionOrigin?,
+        showSharedBranchContext: Boolean
+    ): Int {
+        if (targetMessageId.isNullOrBlank()) return -1
+        val effectiveTarget = absorbedToHeadId[targetMessageId] ?: targetMessageId
+        var prefixCount = 0
+        if (branchOrigin != null) prefixCount += 1 // branch_origin_banner
+        if (showOlderButton) prefixCount += 1 // load_older_messages
+        if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
+            val sharedIdx = sharedPrefixMessages.indexOfFirst {
+                it.id == effectiveTarget || it.stableRenderKey == effectiveTarget
+            }
+            if (sharedIdx >= 0) return prefixCount + sharedIdx
+            prefixCount += sharedPrefixMessages.size + 1 // sharedPrefix + branch_fork_divider
+        }
+        val branchIdx = displayBranchMessages.indexOfFirst {
+            it.id == effectiveTarget || it.stableRenderKey == effectiveTarget
+        }
+        return if (branchIdx >= 0) prefixCount + branchIdx else -1
+    }
+}
+
+/**
+ * Single source of truth for the exact items emitted into `ChatScreen`'s `LazyColumn`,
+ * keeping item-count readiness checks, anchor-index resolution, and rendering strictly aligned.
+ */
+internal fun buildChatRenderedLayout(
+    messages: List<GatewayMessageItem>,
+    branchOrigin: SideQuestionOrigin?,
+    showSharedBranchContext: Boolean,
+    hasMore: Boolean,
+    isRunning: Boolean,
+    isAwaitingResponse: Boolean
+): ChatRenderedLayout {
+    val (sharedPrefixMessages, branchOnlyMessages) = if (branchOrigin == null || branchOrigin.forkStepIndex < 0) {
+        emptyList<GatewayMessageItem>() to messages
+    } else {
+        var firstBranchIdx = -1
+        var lastSharedIdx = -1
+        for (idx in messages.indices) {
+            val si = messages[idx].effectiveStepIndex ?: continue
+            if (si > branchOrigin.forkStepIndex) {
+                if (firstBranchIdx < 0) firstBranchIdx = idx
+            } else {
+                lastSharedIdx = idx
+            }
+        }
+        val split = when {
+            firstBranchIdx >= 0 -> firstBranchIdx
+            lastSharedIdx >= 0 -> lastSharedIdx + 1
+            else -> 0
+        }
+        messages.subList(0, split) to messages.subList(split, messages.size)
+    }
+
+    val byHead = HashMap<String, List<SubagentItem>>()
+    val absorbed = HashSet<String>()
+    val absorbedToHead = HashMap<String, String>()
+    var idx = 0
+    while (idx < branchOnlyMessages.size) {
+        val m = branchOnlyMessages[idx]
+        val firstSub = m.subagent?.takeIf { m.isSubagent }
+        if (firstSub != null) {
+            val runList = mutableListOf(firstSub)
+            var j = idx + 1
+            while (j < branchOnlyMessages.size) {
+                val nextSub = branchOnlyMessages[j].subagent?.takeIf { branchOnlyMessages[j].isSubagent }
+                if (nextSub == null) break
+                runList.add(nextSub)
+                j++
+            }
+            if (runList.size >= 2) {
+                byHead[m.id] = runList
+                val headCanonical = m.id.ifBlank { m.stableRenderKey }
+                for (k in (idx + 1) until j) {
+                    val child = branchOnlyMessages[k]
+                    absorbed.add(child.id)
+                    if (child.id.isNotBlank()) absorbedToHead[child.id] = headCanonical
+                    val childRenderKey = child.stableRenderKey
+                    if (childRenderKey.isNotBlank()) absorbedToHead[childRenderKey] = headCanonical
+                }
+            }
+            idx = j
+        } else {
+            idx++
+        }
+    }
+
+    val displayBranchMessages = if (absorbed.isEmpty()) {
+        branchOnlyMessages
+    } else {
+        branchOnlyMessages.filterNot { absorbed.contains(it.id) }
+    }
+    val renderedMessages = if (branchOrigin != null && showSharedBranchContext) {
+        sharedPrefixMessages + displayBranchMessages
+    } else {
+        displayBranchMessages
+    }
+
+    val showOlderButton = hasMore && (branchOrigin == null || showSharedBranchContext)
+    val isStreamingOrRunning = isAwaitingResponse || isRunning
+    val hasActiveToolTail = isStreamingOrRunning && messages.lastOrNull()?.isTools == true
+    val showThinkingBubble = isStreamingOrRunning && !hasActiveToolTail
+
+    var totalItems = displayBranchMessages.size + 1 // + chat_bottom_spacer
+    if (branchOrigin != null) totalItems += 1 // branch_origin_banner
+    if (showOlderButton) totalItems += 1 // load_older_messages
+    if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
+        totalItems += sharedPrefixMessages.size + 1 // sharedPrefix + branch_fork_divider
+    }
+    if (showThinkingBubble) totalItems += 1 // agent_thinking_bubble
+
+    return ChatRenderedLayout(
+        sharedPrefixMessages = sharedPrefixMessages,
+        branchOnlyMessages = branchOnlyMessages,
+        subagentGroupByHeadId = byHead,
+        absorbedSubagentIds = absorbed,
+        absorbedToHeadId = absorbedToHead,
+        displayBranchMessages = displayBranchMessages,
+        renderedMessages = renderedMessages,
+        showOlderButton = showOlderButton,
+        showThinkingBubble = showThinkingBubble,
+        totalLazyItemCount = totalItems
+    )
+}
+
+/**
+ * Resolves the scroll target when returning from a child conversation:
+ * - Auto-follow / near-bottom before leaving -> `ReturnScrollPlan.Bottom`.
+ * - Historical reading position -> resolved anchor message ID index + offset; if the anchor
+ *   message is no longer present, falls back to the saved raw index clamped within bounds.
+ */
+internal fun resolveReturnScrollPlan(
+    wasNearBottom: Boolean,
+    resolvedAnchorIndex: Int,
+    anchorScrollOffsetPx: Int,
+    fallbackIndex: Int,
+    fallbackScrollOffsetPx: Int,
+    totalItemsCount: Int
+): ReturnScrollPlan {
+    if (wasNearBottom || totalItemsCount <= 0) {
+        return ReturnScrollPlan.Bottom
+    }
+    if (resolvedAnchorIndex in 0 until totalItemsCount) {
+        return ReturnScrollPlan.Item(
+            index = resolvedAnchorIndex,
+            scrollOffsetPx = anchorScrollOffsetPx.coerceAtLeast(0)
+        )
+    }
+    val clampedIndex = fallbackIndex.coerceIn(0, totalItemsCount - 1)
+    return ReturnScrollPlan.Item(
+        index = clampedIndex,
+        scrollOffsetPx = fallbackScrollOffsetPx.coerceAtLeast(0)
+    )
+}
+
+/**
+ * Returns `true` only once the shared `ChatViewModel` belongs to `targetCascadeId`, has loaded
+ * messages, and `LazyColumn` has actually measured at least the expected item count for that
+ * session (preventing premature `scrollToItem` while `listState` still holds a short foreign
+ * subagent list or an empty unmounted layout).
+ */
+internal fun isReturnLayoutReady(
+    currentUiCascadeId: String,
+    targetCascadeId: String,
+    messageCount: Int,
+    expectedLazyItemCount: Int,
+    measuredTotalItemsCount: Int
+): Boolean {
+    if (targetCascadeId.isBlank() || currentUiCascadeId != targetCascadeId) return false
+    if (messageCount <= 0 || expectedLazyItemCount <= 0) return false
+    return measuredTotalItemsCount >= expectedLazyItemCount
+}
+
+/**
+ * Guards the RESUMED lifecycle recovery hook against:
+ * - double-firing while `enterSession()` is already in flight,
+ * - hijacking the shared `ChatViewModel` while this parent screen is actively pushing a child,
+ * - reloading local/new drafts or screens already navigating back.
+ */
+internal fun shouldTriggerResumedSessionRecovery(
+    isScreenResumed: Boolean,
+    isSessionMismatched: Boolean,
+    isLeavingToChild: Boolean,
+    hasNavigatedBack: Boolean,
+    effectiveCascadeId: String,
+    effectiveIsNewConversation: Boolean,
+    isSessionEntryInFlight: Boolean
+): Boolean {
+    if (!isScreenResumed || !isSessionMismatched) return false
+    if (isLeavingToChild || hasNavigatedBack) return false
+    if (effectiveIsNewConversation || isDraftCascadeId(effectiveCascadeId)) return false
+    if (isSessionEntryInFlight) return false
+    return true
 }

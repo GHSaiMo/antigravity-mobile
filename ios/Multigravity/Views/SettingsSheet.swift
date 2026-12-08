@@ -267,6 +267,9 @@ public struct SettingsSheet: View {
                             )
                         }
                     )
+                    if !modelCatalog.orchestratorExecutorOptions.isEmpty {
+                        orchestratorExecutorModelPicker()
+                    }
                 }
                 
                 // MARK: - 4. 扩展与能力
@@ -976,7 +979,6 @@ public struct SettingsSheet: View {
         let workbenchCustomized = settings.groupConversationsByWorkspace
             || settings.showHomeStatusFilterBar
             || settings.showConversationBranchBadge
-            || settings.useFloatingOverviewHub
             || settings.useGlassAttachmentPopover
             || settings.useFloatingComposer
             || settings.managedQueueMergeEnabled
@@ -985,6 +987,7 @@ public struct SettingsSheet: View {
             return String(localized: "自定义")
         }
         let states = [
+            settings.useFloatingOverviewHub,
             settings.showToolExecutionDetails,
             settings.showRunningTasksExpanded,
             settings.showAlwaysContextMeter,
@@ -1681,6 +1684,49 @@ private struct NotificationAlertsSettingsView: View {
         !settings.isDemoMode && !pushManager.alertPreferences.desktopPresenceSupported
     }
 
+    private var supportsApprovalDelayPicker: Bool {
+        settings.isDemoMode || pushManager.alertPreferences.supportsDesktopApprovalDelay
+    }
+
+    private var currentApprovalStrategySummary: String {
+        if !pushManager.alertPreferences.desktopActiveMuteApprovals {
+            return String(localized: "立即提醒")
+        }
+        let delay = pushManager.alertPreferences.desktopApprovalDelaySeconds
+        if delay <= 0 {
+            return String(localized: "始终静默")
+        }
+        return Self.approvalDelaySummaryLabel(for: delay)
+    }
+
+    fileprivate static func approvalDelaySummaryLabel(for seconds: Int) -> String {
+        switch seconds {
+        case 15: return String(localized: "15 秒后补推")
+        case 30: return String(localized: "30 秒后补推")
+        case 60: return String(localized: "1 分钟后补推")
+        case 120: return String(localized: "2 分钟后补推")
+        case 300: return String(localized: "5 分钟后补推")
+        default:
+            if seconds >= 60 && seconds % 60 == 0 {
+                let mins = seconds / 60
+                return String(localized: "\(mins) 分钟后补推")
+            }
+            return String(localized: "\(seconds) 秒后补推")
+        }
+    }
+
+    private var taskSectionFooterText: String {
+        let prefs = pushManager.alertPreferences
+        if prefs.desktopActiveMute && prefs.desktopActiveMuteApprovals {
+            if supportsApprovalDelayPicker && prefs.desktopApprovalDelaySeconds > 0 {
+                let summary = Self.approvalDelaySummaryLabel(for: prefs.desktopApprovalDelaySeconds)
+                return String(localized: "已开启在席待审批延时补推（\(summary)），Antigravity 在前台时暂缓，超时未批或离席自动补推。")
+            }
+            return String(localized: "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。")
+        }
+        return String(localized: "审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。")
+    }
+
     private func desktopIdleLabel(for seconds: Int) -> String {
         switch seconds {
         case 30: return String(localized: "30 秒")
@@ -1701,11 +1747,7 @@ private struct NotificationAlertsSettingsView: View {
         Form {
             Section(
                 header: Text("任务与会话提醒"),
-                footer: Text(
-                    (pushManager.alertPreferences.desktopActiveMute && pushManager.alertPreferences.desktopActiveMuteApprovals)
-                        ? String(localized: "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。")
-                        : String(localized: "审批请求与 Agent 提问在推送开启时始终提醒，确保离席不漏批。")
-                )
+                footer: Text(taskSectionFooterText)
             ) {
                 alertToggleRow(
                     title: String(localized: "任务完成与失败"),
@@ -1765,7 +1807,9 @@ private struct NotificationAlertsSettingsView: View {
                         pushManager.alertPreferencesSyncError
                             ?? (isDesktopMuteHostUnsupported
                                 ? String(localized: "当前宿主机不支持桌面活跃检测（如无头 Linux 服务器），开启后将自动保持正常推送。")
-                                : String(localized: "电脑未锁屏且最近有键鼠操作时自动静默；锁屏或离开超时后自动恢复。"))
+                                : (supportsApprovalDelayPicker
+                                    ? String(localized: "电脑未锁屏且有键鼠操作时自动静默；待审批仅在 Antigravity 位于前台时暂缓，超时未批、切离窗口或锁屏将立即补推。")
+                                    : String(localized: "电脑未锁屏且最近有键鼠操作时自动静默；锁屏或离开超时后自动恢复。")))
                     )
                 ) {
                     alertToggleRow(
@@ -1794,12 +1838,32 @@ private struct NotificationAlertsSettingsView: View {
                             }
                         }
 
-                        alertToggleRow(
-                            title: String(localized: "待审批也一起静默"),
-                            subtitle: String(localized: "开启后全部静默；关闭则仍会推送待审批提醒"),
-                            key: "desktop_active_mute_approvals",
-                            isOn: pushManager.alertPreferences.desktopActiveMuteApprovals
-                        )
+                        if supportsApprovalDelayPicker {
+                            NavigationLink {
+                                DesktopApprovalStrategySettingsView()
+                            } label: {
+                                HStack(spacing: 10) {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(String(localized: "在席待审批"))
+                                        Text(String(localized: "仅 Antigravity 在前台时暂缓，切离或锁屏立即提醒"))
+                                            .font(.caption)
+                                            .foregroundColor(.secondary)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Text(currentApprovalStrategySummary)
+                                        .font(.subheadline)
+                                        .foregroundColor(.secondary)
+                                        .fixedSize(horizontal: true, vertical: false)
+                                }
+                            }
+                        } else {
+                            alertToggleRow(
+                                title: String(localized: "待审批也一起静默"),
+                                subtitle: String(localized: "开启后全部静默；关闭则仍会推送待审批提醒"),
+                                key: "desktop_active_mute_approvals",
+                                isOn: pushManager.alertPreferences.desktopActiveMuteApprovals
+                            )
+                        }
                     }
                 }
             }
@@ -1862,6 +1926,165 @@ private struct NotificationAlertsSettingsView: View {
                     .foregroundColor(.secondary)
             }
         }
+    }
+}
+
+private struct DesktopApprovalStrategySettingsView: View {
+    @State private var pushManager = PushNotificationManager.shared
+
+    private struct StrategyOption: Identifiable {
+        let id: String
+        let muteApprovals: Bool
+        let delaySeconds: Int?
+        let title: String
+        let subtitle: String
+        let isRecommended: Bool
+    }
+
+    private static let presetDelaySeconds: [Int] = [15, 30, 60, 120, 300]
+
+    private var options: [StrategyOption] {
+        var list: [StrategyOption] = [
+            StrategyOption(
+                id: "immediate",
+                muteApprovals: false,
+                delaySeconds: nil,
+                title: String(localized: "立即提醒"),
+                subtitle: String(localized: "在电脑前也照常实时推送审批与提问，零延迟"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_15",
+                muteApprovals: true,
+                delaySeconds: 15,
+                title: String(localized: "15 秒后补推"),
+                subtitle: String(localized: "适合盯着屏幕快速确认，15 秒未点即通知手机"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_30",
+                muteApprovals: true,
+                delaySeconds: 30,
+                title: String(localized: "30 秒后补推"),
+                subtitle: String(localized: "足够读完命令并点击允许，漏看半分钟内兜底提醒"),
+                isRecommended: true
+            ),
+            StrategyOption(
+                id: "delay_60",
+                muteApprovals: true,
+                delaySeconds: 60,
+                title: String(localized: "1 分钟后补推"),
+                subtitle: String(localized: "适合细看代码改动或审阅长命令后再审批"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_120",
+                muteApprovals: true,
+                delaySeconds: 120,
+                title: String(localized: "2 分钟后补推"),
+                subtitle: String(localized: "允许短暂切去查资料，减少短时中断"),
+                isRecommended: false
+            ),
+            StrategyOption(
+                id: "delay_300",
+                muteApprovals: true,
+                delaySeconds: 300,
+                title: String(localized: "5 分钟后补推"),
+                subtitle: String(localized: "深度专注模式，仅在长时间未处理时兜底提醒"),
+                isRecommended: false
+            ),
+        ]
+        let curDelay = pushManager.alertPreferences.desktopApprovalDelaySeconds
+        if pushManager.alertPreferences.desktopActiveMuteApprovals,
+           curDelay > 0,
+           !Self.presetDelaySeconds.contains(curDelay) {
+            list.append(
+                StrategyOption(
+                    id: "delay_custom_\(curDelay)",
+                    muteApprovals: true,
+                    delaySeconds: curDelay,
+                    title: NotificationAlertsSettingsView.approvalDelaySummaryLabel(for: curDelay),
+                    subtitle: String(localized: "来自宿主机自定义配置的延时补推间隔"),
+                    isRecommended: false
+                )
+            )
+        }
+        list.append(
+            StrategyOption(
+                id: "always_mute",
+                muteApprovals: true,
+                delaySeconds: 0,
+                title: String(localized: "始终静默（不补推）"),
+                subtitle: String(localized: "在席期间不补推审批，仅锁屏或离席后恢复提醒"),
+                isRecommended: false
+            )
+        )
+        return list
+    }
+
+    private func isSelected(_ opt: StrategyOption) -> Bool {
+        if !opt.muteApprovals {
+            return !pushManager.alertPreferences.desktopActiveMuteApprovals
+        }
+        guard pushManager.alertPreferences.desktopActiveMuteApprovals,
+              let targetDelay = opt.delaySeconds else {
+            return false
+        }
+        return pushManager.alertPreferences.desktopApprovalDelaySeconds == targetDelay
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text(String(localized: "延时补推间隔")),
+                footer: Text(
+                    pushManager.alertPreferencesSyncError
+                        ?? String(localized: "仅在 Antigravity 位于桌面最前台时暂缓推送；若在电脑端完成审批则静默取消，若切离窗口、锁屏或离开电脑则立即补推，绝不漏批。")
+                )
+            ) {
+                ForEach(options) { opt in
+                    Button {
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task {
+                            await pushManager.updateDesktopApprovalStrategy(
+                                muteApprovals: opt.muteApprovals,
+                                delaySeconds: opt.delaySeconds
+                            )
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(opt.title)
+                                        .foregroundColor(.primary)
+                                    if opt.isRecommended {
+                                        Text(String(localized: "推荐"))
+                                            .font(.caption2.weight(.medium))
+                                            .foregroundColor(.indigo)
+                                            .padding(.horizontal, 6)
+                                            .padding(.vertical, 2)
+                                            .background(Color.indigo.opacity(0.12))
+                                            .clipShape(Capsule())
+                                    }
+                                }
+                                Text(opt.subtitle)
+                                    .font(.caption)
+                                    .foregroundColor(.secondary)
+                            }
+                            Spacer(minLength: 8)
+                            if isSelected(opt) {
+                                Image(systemName: "checkmark")
+                                    .font(.body.weight(.semibold))
+                                    .foregroundColor(.indigo)
+                            }
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "在席待审批"))
+        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -2151,7 +2374,6 @@ private struct InterfaceDisplaySettingsView: View {
             settings.groupConversationsByWorkspace,
             settings.showHomeStatusFilterBar,
             settings.showConversationBranchBadge,
-            settings.useFloatingOverviewHub,
             settings.useGlassAttachmentPopover,
             settings.useFloatingComposer
         ]
@@ -2195,7 +2417,7 @@ private struct InterfaceDisplaySettingsView: View {
     var body: some View {
         Form {
             Section(
-                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、概览浮层、气泡附件菜单与底部悬浮输入框。")
+                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。")
             ) {
                 NavigationLink {
                     WorkbenchModeSettingsView()
@@ -2215,6 +2437,12 @@ private struct InterfaceDisplaySettingsView: View {
             }
 
             Section("对话界面") {
+                settingsDisplayToggle(
+                    title: "右上角「概览」浮层",
+                    subtitle: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间",
+                    isOn: $settings.useFloatingOverviewHub
+                )
+
                 if !settings.useFloatingOverviewHub {
                     settingsDisplayToggle(
                         title: "底部任务辅助栏",
@@ -2301,7 +2529,6 @@ private struct WorkbenchModeSettingsView: View {
                 settings.groupConversationsByWorkspace
                     || settings.showHomeStatusFilterBar
                     || settings.showConversationBranchBadge
-                    || settings.useFloatingOverviewHub
                     || settings.useGlassAttachmentPopover
                     || settings.useFloatingComposer
             },
@@ -2311,7 +2538,6 @@ private struct WorkbenchModeSettingsView: View {
                     settings.groupConversationsByWorkspace = enabled
                     settings.showHomeStatusFilterBar = enabled
                     settings.showConversationBranchBadge = enabled
-                    settings.useFloatingOverviewHub = enabled
                     settings.useGlassAttachmentPopover = enabled
                     if !enabled {
                         settings.useFloatingComposer = false
@@ -2356,11 +2582,6 @@ private struct WorkbenchModeSettingsView: View {
             }
 
             Section("对话界面") {
-                settingsDisplayToggle(
-                    title: "右上角「概览」浮层",
-                    subtitle: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间",
-                    isOn: $settings.useFloatingOverviewHub
-                )
                 settingsDisplayToggle(
                     title: "轻量气泡附件菜单",
                     subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",
@@ -2635,13 +2856,21 @@ private struct StableModelMenuButton: UIViewRepresentable {
 
 extension SettingsSheet {
     fileprivate var favoriteModelFooter: String {
+        let base: String
         if modelCatalog.catalog == nil {
             if modelCatalog.isLoading { return String(localized: "正在读取可用模型...") }
             if modelCatalog.loadFailed {
-                return String(localized: "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+                base = String(localized: "暂时无法读取实时模型列表，可先从内置列表中选择模型；新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+            } else {
+                base = String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
             }
+        } else {
+            base = String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
         }
-        return String(localized: "新会话默认使用首选模型，已有会话自动同步电脑端最新模型；短按模型胶囊切换首选与次选，长按可任选模型。")
+        if !modelCatalog.orchestratorExecutorOptions.isEmpty {
+            return base + "\n" + String(localized: "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。")
+        }
+        return base
     }
 
     private func providerSectionTitle(_ key: String) -> String {
@@ -2709,6 +2938,82 @@ extension SettingsSheet {
                 } else {
                     selection.wrappedValue = chosenID
                 }
+            }
+        )
+        .equatable()
+    }
+
+    @ViewBuilder
+    fileprivate func orchestratorExecutorModelPicker() -> some View {
+        let options = modelCatalog.orchestratorExecutorOptions
+        let selectedID = modelCatalog.orchestratorExecutorModel
+        let autoLabel = String(localized: "自动（默认）")
+        let selectedDisplayLabel: String = {
+            if selectedID.isEmpty {
+                return autoLabel
+            }
+            if let opt = options.first(where: { $0.id == selectedID }) {
+                return ModelDefaultsLogic.formatPickerLabel(name: opt.name, tag: opt.tag)
+            }
+            return modelCatalog.resolvedDisplayName(forID: selectedID)
+        }()
+        let missingSelectedLabel: String? = (selectedID.isEmpty || options.contains(where: { $0.id == selectedID }))
+            ? nil
+            : modelCatalog.resolvedDisplayName(forID: selectedID)
+
+        let groupedSections: [FavoriteModelMenuSection] = {
+            var res: [FavoriteModelMenuSection] = [
+                FavoriteModelMenuSection(
+                    id: "auto",
+                    title: "",
+                    items: [FavoriteModelMenuItem(id: "", label: autoLabel)]
+                )
+            ]
+            var bucketOrder: [String] = []
+            var buckets: [String: [ModelOption]] = [:]
+            for opt in options {
+                let kind = ModelDefaultsLogic.providerKind(forID: opt.id).rawValue
+                let key = (opt.provider.isEmpty ? kind : opt.provider.lowercased())
+                let groupKey = (key == "gemini" || key == "claude") ? key : "other"
+                if buckets[groupKey] == nil {
+                    bucketOrder.append(groupKey)
+                    buckets[groupKey] = []
+                }
+                buckets[groupKey]?.append(opt)
+            }
+            for key in bucketOrder {
+                guard let items = buckets[key], !items.isEmpty else { continue }
+                res.append(
+                    FavoriteModelMenuSection(
+                        id: key,
+                        title: providerSectionTitle(key),
+                        items: items.map { opt in
+                            FavoriteModelMenuItem(
+                                id: opt.id,
+                                label: ModelDefaultsLogic.formatPickerLabel(name: opt.name, tag: opt.tag)
+                            )
+                        }
+                    )
+                )
+            }
+            return res
+        }()
+
+        let snapshot = FavoriteModelMenuSnapshot(
+            selectedID: selectedID,
+            missingSelectedLabel: missingSelectedLabel,
+            sections: groupedSections
+        )
+
+        FavoriteModelPickerRow(
+            title: String(localized: "编排执行模型"),
+            subtitle: nil,
+            selectedDisplayLabel: selectedDisplayLabel,
+            snapshot: snapshot,
+            isDisabled: options.isEmpty,
+            onMenuWillDisplay: nil,
+            onSelect: { chosenID in
+                modelCatalog.saveOrchestratorExecutorModel(chosenID, baseURL: settings.serverURL)
             }
         )
         .equatable()
@@ -2997,14 +3302,30 @@ private struct PairedHostsSettingsView: View {
                         Text("添加新主机")
                             .font(.system(size: 16, weight: .medium))
                             .foregroundColor(.indigo)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                            .layoutPriority(1)
                         Spacer(minLength: 8)
                         Text(cameraRestricted ? String(localized: "链接配对") : String(localized: "扫码或链接配对"))
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
+                            .minimumScaleFactor(0.85)
                     }
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())
+                }
+            }
+
+            if isMulti {
+                Section(
+                    header: Text("首页显示"),
+                    footer: Text("开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。")
+                ) {
+                    Toggle("首页大标题显示当前主机名", isOn: $settings.showActiveHostAsHomeTitle)
+                        .onChange(of: settings.showActiveHostAsHomeTitle) { _, _ in
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        }
                 }
             }
         }

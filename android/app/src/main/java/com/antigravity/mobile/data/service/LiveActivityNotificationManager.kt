@@ -53,6 +53,7 @@ class LiveActivityNotificationManager(
     private val cascadeTitles = ConcurrentHashMap<String, String>()
     private val activityStartedAtMs = ConcurrentHashMap<String, Long>()
     private val activityBaselineSteps = ConcurrentHashMap<String, Int>()
+    private val activePendingStepIndices = ConcurrentHashMap<String, Int>()
     private val observedServerRunningIds = ConcurrentHashMap.newKeySet<String>()
     private val lastBuiltNotifications = ConcurrentHashMap<String, Notification>()
     private val recentlyEndedAtMs = ConcurrentHashMap<String, Long>()
@@ -294,7 +295,8 @@ class LiveActivityNotificationManager(
         latestAction: String,
         runningTaskCount: Int,
         hasPendingAction: Boolean,
-        isHighRiskAction: Boolean = false
+        isHighRiskAction: Boolean = false,
+        pendingStepIndex: Int? = null
     ): Notification {
         val notifId = resolveNotificationId(cascadeId)
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -371,32 +373,37 @@ class LiveActivityNotificationManager(
                 builder.addAction(0, "打开核验".loc, pendingIntent)
             } else {
                 builder.addAction(
-                    0,
-                    "允许".loc,
-                    NotificationActionReceiver.buildPendingIntent(
-                        context,
-                        NotificationActionReceiver.ACTION_APPROVE,
-                        cascadeId
+                    NotificationActionReceiver.buildAuthenticatedAction(
+                        title = "允许".loc,
+                        pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                            context,
+                            NotificationActionReceiver.ACTION_APPROVE,
+                            cascadeId,
+                            expectedStepIndex = pendingStepIndex
+                        )
                     )
                 )
             }
             builder.addAction(
-                0,
-                "拒绝".loc,
-                NotificationActionReceiver.buildPendingIntent(
-                    context,
-                    NotificationActionReceiver.ACTION_REJECT,
-                    cascadeId
+                NotificationActionReceiver.buildAuthenticatedAction(
+                    title = "拒绝".loc,
+                    pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                        context,
+                        NotificationActionReceiver.ACTION_REJECT,
+                        cascadeId,
+                        expectedStepIndex = pendingStepIndex
+                    )
                 )
             )
         } else if (LiveActivityStatusHelper.isStatusRunning(status)) {
             builder.addAction(
-                0,
-                "停止".loc,
-                NotificationActionReceiver.buildPendingIntent(
-                    context,
-                    NotificationActionReceiver.ACTION_STOP,
-                    cascadeId
+                NotificationActionReceiver.buildAuthenticatedAction(
+                    title = "停止".loc,
+                    pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                        context,
+                        NotificationActionReceiver.ACTION_STOP,
+                        cascadeId
+                    )
                 )
             )
         }
@@ -414,7 +421,8 @@ class LiveActivityNotificationManager(
         hasPendingAction: Boolean = false,
         isOptimisticStart: Boolean = false,
         baselineStepCount: Int = -1,
-        isHighRiskAction: Boolean = false
+        isHighRiskAction: Boolean = false,
+        pendingStepIndex: Int? = null
     ) {
         if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) {
             return
@@ -453,6 +461,23 @@ class LiveActivityNotificationManager(
             observedServerRunningIds.add(cascadeId)
         }
 
+        val effectivePendingStepIndex = if (hasPendingAction) {
+            when {
+                pendingStepIndex != null && pendingStepIndex >= 0 -> {
+                    activePendingStepIndices[cascadeId] = pendingStepIndex
+                    pendingStepIndex
+                }
+                pendingStepIndex != null -> {
+                    activePendingStepIndices.remove(cascadeId)
+                    null
+                }
+                else -> activePendingStepIndices[cascadeId]
+            }
+        } else {
+            activePendingStepIndices.remove(cascadeId)
+            null
+        }
+
         val notifId = resolveNotificationId(cascadeId)
         dismissRunnables[notifId]?.let { handler.removeCallbacks(it) }
         dismissRunnables.remove(notifId)
@@ -465,7 +490,8 @@ class LiveActivityNotificationManager(
             latestAction = latestAction,
             runningTaskCount = runningTaskCount,
             hasPendingAction = hasPendingAction,
-            isHighRiskAction = isHighRiskAction
+            isHighRiskAction = isHighRiskAction,
+            pendingStepIndex = effectivePendingStepIndex
         )
         lastBuiltNotifications[cascadeId] = notification
 
@@ -502,14 +528,20 @@ class LiveActivityNotificationManager(
         }
         if (hasPendingAction && lastActionNotifiedForCascade != cascadeId) {
             lastActionNotifiedForCascade = cascadeId
+            val reviewLink = if (effectivePendingStepIndex != null) {
+                "antigravity://cascade/$cascadeId?action=review&step=$effectivePendingStepIndex"
+            } else {
+                "antigravity://cascade/$cascadeId?action=review"
+            }
             notifyAlert(
                 title = if (isHighRiskAction) "🚨 高危操作审批".loc else "⚠️ Antigravity 需要审批".loc,
                 body = "【%1\$s】%2\$s".loc(resolvedTitle, actionText),
-                deeplink = "antigravity://cascade/$cascadeId?action=review",
+                deeplink = reviewLink,
                 isAction = true,
                 cascadeId = cascadeId,
                 isHighRisk = isHighRiskAction,
-                soundCategory = AlertSoundCategory.ACTION
+                soundCategory = AlertSoundCategory.ACTION,
+                expectedStepIndex = effectivePendingStepIndex
             )
         } else if (!hasPendingAction && lastActionNotifiedForCascade == cascadeId) {
             lastActionNotifiedForCascade = null
@@ -542,6 +574,7 @@ class LiveActivityNotificationManager(
         observedServerRunningIds.remove(targetCascadeId)
         activityStartedAtMs.remove(targetCascadeId)
         activityBaselineSteps.remove(targetCascadeId)
+        activePendingStepIndices.remove(targetCascadeId)
         lastBuiltNotifications.remove(targetCascadeId)
         consecutivePollFailures.remove(targetCascadeId)
         val cachedTitle = cascadeTitles.remove(targetCascadeId).orEmpty()
@@ -700,7 +733,8 @@ class LiveActivityNotificationManager(
                             runningTaskCount = runningTasks.blockingTasks.size,
                             hasPendingAction = payload.pendingInteraction != null,
                             isOptimisticStart = false,
-                            isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true)
+                            isHighRiskAction = payload.pendingInteraction?.approvalPreview?.riskLevel.equals("high", ignoreCase = true),
+                            pendingStepIndex = payload.pendingInteraction?.stepIndex
                         )
                     } else {
                         val startedAt = activityStartedAtMs[cid] ?: 0L
@@ -784,21 +818,27 @@ class LiveActivityNotificationManager(
         isAction: Boolean = false,
         cascadeId: String? = null,
         isHighRisk: Boolean = false,
-        soundCategory: AlertSoundCategory = if (isAction) AlertSoundCategory.ACTION else AlertSoundCategory.COMPLETE
+        soundCategory: AlertSoundCategory = if (isAction) AlertSoundCategory.ACTION else AlertSoundCategory.COMPLETE,
+        expectedStepIndex: Int? = null,
+        gatewayId: String? = null
     ) {
         val resolvedPrefs = prefs ?: PreferencesManager(context.applicationContext)
         if (!resolvedPrefs.enableLiveNotifications) return
 
+        val effectiveGatewayId = resolveAlertGatewayId(gatewayId, deeplink)
         val channelId = NotificationChannelManager.channelIdForCategory(context, resolvedPrefs, soundCategory)
 
         val intent = Intent(context, MainActivity::class.java).apply {
             action = Intent.ACTION_VIEW
             data = Uri.parse(deeplink)
+            if (!effectiveGatewayId.isNullOrBlank()) {
+                putExtra(NotificationActionReceiver.EXTRA_GATEWAY_ID, effectiveGatewayId)
+            }
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
         }
 
         val alertNotifId = if (!cascadeId.isNullOrBlank()) {
-            AntigravityMessagingService.alertNotificationIdForCascade(cascadeId)
+            AntigravityMessagingService.alertNotificationIdForCascade(cascadeId, effectiveGatewayId)
         } else {
             (deeplink.hashCode() and 0x7FFFFFFF)
         }
@@ -853,28 +893,36 @@ class LiveActivityNotificationManager(
             .setCategory(notifCategory)
 
         if (isAction && !cascadeId.isNullOrBlank()) {
+            val effectiveStepIndex = expectedStepIndex?.takeIf { it >= 0 }
+                ?: AntigravityMessagingService.extractExpectedStepIndex(emptyMap(), deeplink)
             if (isHighRisk) {
                 alertBuilder.addAction(0, "打开核验".loc, pendingIntent)
             } else {
                 alertBuilder.addAction(
-                    0,
-                    "允许".loc,
-                    NotificationActionReceiver.buildPendingIntent(
-                        context,
-                        NotificationActionReceiver.ACTION_APPROVE,
-                        cascadeId,
-                        alertNotifId = alertNotifId
+                    NotificationActionReceiver.buildAuthenticatedAction(
+                        title = "允许".loc,
+                        pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                            context,
+                            NotificationActionReceiver.ACTION_APPROVE,
+                            cascadeId,
+                            alertNotifId = alertNotifId,
+                            gatewayId = effectiveGatewayId,
+                            expectedStepIndex = effectiveStepIndex
+                        )
                     )
                 )
             }
             alertBuilder.addAction(
-                0,
-                "拒绝".loc,
-                NotificationActionReceiver.buildPendingIntent(
-                    context,
-                    NotificationActionReceiver.ACTION_REJECT,
-                    cascadeId,
-                    alertNotifId = alertNotifId
+                NotificationActionReceiver.buildAuthenticatedAction(
+                    title = "拒绝".loc,
+                    pendingIntent = NotificationActionReceiver.buildPendingIntent(
+                        context,
+                        NotificationActionReceiver.ACTION_REJECT,
+                        cascadeId,
+                        alertNotifId = alertNotifId,
+                        gatewayId = effectiveGatewayId,
+                        expectedStepIndex = effectiveStepIndex
+                    )
                 )
             )
         }
@@ -890,6 +938,7 @@ class LiveActivityNotificationManager(
             cascadeTitles.remove(cascadeId)
             activityStartedAtMs.remove(cascadeId)
             activityBaselineSteps.remove(cascadeId)
+            activePendingStepIndices.remove(cascadeId)
             observedServerRunningIds.remove(cascadeId)
             lastBuiltNotifications.remove(cascadeId)
             consecutivePollFailures.remove(cascadeId)
@@ -932,6 +981,7 @@ class LiveActivityNotificationManager(
             cascadeTitles.clear()
             activityStartedAtMs.clear()
             activityBaselineSteps.clear()
+            activePendingStepIndices.clear()
             observedServerRunningIds.clear()
             lastBuiltNotifications.clear()
             consecutivePollFailures.clear()
@@ -976,6 +1026,11 @@ class LiveActivityNotificationManager(
             out = KV_SECRET_REGEX.replace(out, "$1***")
             out = FLAG_SECRET_REGEX.replace(out, "$1***")
             return out
+        }
+
+        internal fun resolveAlertGatewayId(explicitGatewayId: String?, deeplink: String): String? {
+            return explicitGatewayId?.trim()?.takeIf { it.isNotBlank() }
+                ?: AntigravityMessagingService.extractGatewayId(emptyMap(), deeplink)
         }
 
         fun sharedInstanceOrNull(): LiveActivityNotificationManager? = sharedInstance

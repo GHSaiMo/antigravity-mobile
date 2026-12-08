@@ -36,6 +36,8 @@
   --code-bg: rgba(229, 192, 123, 0.12);
   --code-border: rgba(229, 192, 123, 0.22);
   --code-block-bg: #161b22;
+  /* Prefer locally installed 2:1 CJK/Latin monospace fonts before system fallbacks */
+  --font-mono: "Maple Mono NF CN", "Maple Mono CN", "Sarasa Mono SC", "Sarasa Term SC", "Sarasa Mono TC", "LXGW WenKai Mono", ui-monospace, SFMono-Regular, "SF Mono", Menlo, Monaco, Consolas, monospace;
 
   /* Canonical Semantic Surface, Border & Text Aliases */
   --ios-surface: var(--ios-secondary-bg);
@@ -810,7 +812,7 @@ html[lang="ko"] {
 }
 
 .conv-meta .ws-name {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   color: var(--ios-secondary-label);
   white-space: nowrap;
@@ -951,21 +953,20 @@ html[lang="ko"] {
   justify-content: center;
   align-items: center;
   width: 100%;
-  padding: 8px 0 6px;
+  padding: 16px 0 18px;
   user-select: none;
   pointer-events: none;
 }
 
 .msg-time-divider > span {
   display: inline-block;
-  padding: 2.5px 10px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 500;
+  padding: 0;
+  font-size: 12px;
+  font-weight: 400;
   line-height: 1.35;
   font-variant-numeric: tabular-nums;
   color: var(--ios-secondary-label);
-  background: color-mix(in srgb, var(--ios-fill) 65%, transparent);
+  opacity: 0.82;
 }
 
 .msg-swipe-stage {
@@ -1211,7 +1212,7 @@ html[lang="ko"] {
 }
 
 .agent-error-message {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   color: var(--ios-label);
   line-height: 1.45;
@@ -1273,7 +1274,7 @@ html[lang="ko"] {
 }
 
 .tool-batch-banner .tool-names {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ios-secondary-label);
   opacity: 0.85;
@@ -1335,14 +1336,14 @@ html[lang="ko"] {
 }
 
 .tool-step-name {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  font-family: var(--font-mono);
   font-weight: 600;
   font-size: 12px;
   color: var(--ios-label);
 }
 
 .tool-step-detail {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   color: var(--ios-secondary-label);
   overflow: hidden;
@@ -1385,10 +1386,9 @@ html[lang="ko"] {
   border-top: 0.5px solid var(--ios-separator-subtle);
   color: var(--ios-secondary-label);
   font-size: 12.5px;
-  line-height: 1.4;
-  white-space: pre-wrap;
-  word-break: break-all;
-  max-height: 200px;
+  line-height: 1.45;
+  word-break: break-word;
+  max-height: 240px;
   overflow-y: auto;
 }
 
@@ -1471,7 +1471,7 @@ html[lang="ko"] {
 
 /* Inline Code: Antigravity Adaptive Code Color */
 code.inline-code, .markdown-body code:not(.code-block-pre code) {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   font-weight: 500;
   color: var(--code-fg);
@@ -1508,7 +1508,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: var(--ios-secondary-label);
@@ -1562,7 +1562,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .code-block-pre code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--ios-label);
@@ -1677,7 +1677,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .agent-embed-badge {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  font-family: var(--font-mono);
   font-size: 9.5px;
   font-weight: 700;
   color: var(--ios-blue, #6366f1);
@@ -1767,7 +1767,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace;
+  font-family: var(--font-mono);
   font-size: 10.5px;
   font-weight: 700;
   color: var(--ios-secondary-label);
@@ -1842,10 +1842,38 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .mermaid-code-wrap code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   line-height: 1.45;
   color: var(--ios-label);
+}
+
+/* LaTeX Formula / Document Preview Card */
+.latex-card .latex-formula-wrap {
+  padding: 6px 10px;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
+.latex-card .latex-card-math {
+  margin: 0;
+  border: none;
+  background: transparent;
+  padding: 8px 6px;
+}
+
+.latex-card .latex-preview-wrap {
+  padding: 12px 14px;
+  font-size: 14px;
+  line-height: 1.6;
+}
+
+.latex-card .latex-preview-wrap > :first-child {
+  margin-top: 0;
+}
+
+.latex-card .latex-preview-wrap > :last-child {
+  margin-bottom: 0;
 }
 
 .mermaid-error {
@@ -1958,7 +1986,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   gap: 4px;
   color: var(--ios-blue);
   text-decoration: none;
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
   font-size: 13.5px;
   vertical-align: middle;
 }
@@ -1984,7 +2012,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
   margin: 1px 2px;
   color: var(--ios-blue) !important;
   font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 13px;
   text-decoration: none !important;
   vertical-align: middle;
@@ -2444,30 +2472,43 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .btn-action-circle.voice-mode {
-  background-color: #475558;
-  color: #ffffff;
-  border: 0.8px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  background-color: rgba(94, 92, 230, 0.20);
+  background-color: color-mix(in srgb, var(--ios-indigo) 20%, transparent);
+  color: #a5a6f6;
+  color: color-mix(in srgb, var(--ios-indigo) 56%, #ffffff);
+  border: 0.8px solid rgba(94, 92, 230, 0.30);
+  border-color: color-mix(in srgb, var(--ios-indigo) 30%, transparent);
+  box-shadow: none;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) .btn-action-circle.voice-mode {
-    background-color: #435155;
-    color: #ffffff;
-    border: 0.8px solid rgba(255, 255, 255, 0.14);
+    background-color: rgba(88, 86, 214, 0.12);
+    background-color: color-mix(in srgb, var(--ios-indigo) 12%, transparent);
+    color: var(--ios-indigo);
+    border: 0.8px solid rgba(88, 86, 214, 0.18);
+    border-color: color-mix(in srgb, var(--ios-indigo) 18%, transparent);
+    box-shadow: none;
   }
 }
 
 :root[data-theme="light"] .btn-action-circle.voice-mode {
-  background-color: #435155;
-  color: #ffffff;
-  border: 0.8px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(88, 86, 214, 0.12);
+  background-color: color-mix(in srgb, var(--ios-indigo) 12%, transparent);
+  color: var(--ios-indigo);
+  border: 0.8px solid rgba(88, 86, 214, 0.18);
+  border-color: color-mix(in srgb, var(--ios-indigo) 18%, transparent);
+  box-shadow: none;
 }
 
 :root[data-theme="dark"] .btn-action-circle.voice-mode {
-  background-color: #475558;
-  color: #ffffff;
-  border: 0.8px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(94, 92, 230, 0.20);
+  background-color: color-mix(in srgb, var(--ios-indigo) 20%, transparent);
+  color: #a5a6f6;
+  color: color-mix(in srgb, var(--ios-indigo) 56%, #ffffff);
+  border: 0.8px solid rgba(94, 92, 230, 0.30);
+  border-color: color-mix(in srgb, var(--ios-indigo) 30%, transparent);
+  box-shadow: none;
 }
 
 .btn-action-circle.hangup-mode {
@@ -2560,7 +2601,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 .voice-timer-text {
   font-size: 12.5px;
   font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-label);
 }
 
@@ -2676,7 +2717,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 .interaction-header.question svg { color: var(--ios-purple); }
 
 .interaction-target {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   background-color: var(--ios-fill);
   padding: 7px 10px;
@@ -2841,7 +2882,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
     padding: 6px 4px;
   }
   #settings-header-sub #settings-sub-back-label {
-    max-width: 60px;
+    max-width: 96px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -2995,7 +3036,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .project-card-subtitle.monospaced {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
 }
 
@@ -3057,7 +3098,8 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .ios-cell:last-child,
-.ios-cell:has(+ .ios-cell.hidden:last-child) {
+.ios-cell:has(+ .ios-cell.hidden:last-child),
+.ios-cell:not(:has(~ :not(.hidden))) {
   border-bottom: none;
 }
 
@@ -3087,7 +3129,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .cell-value.monospaced {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
 }
 
 .ios-cell label {
@@ -3110,7 +3152,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .ios-cell select {
-  flex: 0 1 auto;
+  flex: 0 0 auto;
   width: auto;
   min-width: 0;
   max-width: 58%;
@@ -3271,6 +3313,8 @@ a.ios-cell-button.between {
   font-weight: 600;
   padding: 3px 8px;
   border-radius: 6px;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 .status-badge.connected {
   color: var(--ios-green-text, var(--ios-green));
@@ -3466,7 +3510,7 @@ a.ios-cell-button.between {
 }
 
 .task-item-cmd {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.4;
   color: var(--ios-secondary-label);
@@ -5542,7 +5586,7 @@ body {
 .carousel-counter-badge {
   font-size: 11px;
   font-weight: 700;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-secondary-label, #8e8e93);
   background: rgba(120, 120, 128, 0.12);
   padding: 2px 7px;
@@ -6114,7 +6158,7 @@ html[data-unavail~="models"] [data-feature="models"] {
 }
 
 .slash-item-name {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 14.5px;
   font-weight: 600;
 }
@@ -6275,7 +6319,7 @@ html[data-unavail~="models"] [data-feature="models"] {
 }
 
 .diff-count {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 700;
 }
@@ -6343,7 +6387,7 @@ html[data-unavail~="models"] [data-feature="models"] {
 
 .diff-path {
   flex: 1 1 100%;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--ios-secondary-label);
   overflow: hidden;
@@ -6358,7 +6402,7 @@ html[data-unavail~="models"] [data-feature="models"] {
   border-radius: 10px;
   background: var(--ios-bg);
   border: 0.5px solid var(--ios-separator-subtle);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   line-height: 1.55;
 }
@@ -6439,7 +6483,7 @@ html[data-unavail~="models"] [data-feature="models"] {
   border-radius: 6px;
   background: color-mix(in srgb, var(--ios-indigo) 16%, transparent);
   color: var(--ios-indigo);
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
 }
 
@@ -6502,7 +6546,7 @@ html[data-unavail~="models"] [data-feature="models"] {
 
 .git-flag {
   flex: 0 0 16px;
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   text-align: center;
@@ -6527,7 +6571,7 @@ html[data-unavail~="models"] [data-feature="models"] {
 }
 
 .git-file-dir {
-  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--ios-secondary-label);
   overflow: hidden;
@@ -6816,7 +6860,7 @@ html[data-unavail~="models"] [data-feature="models"] {
   border-radius: 999px;
   font-size: 10.5px;
   font-weight: 600;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: #6366f1;
   background: rgba(99, 102, 241, 0.13);
   max-width: 100%;
@@ -6834,7 +6878,7 @@ html[data-unavail~="models"] [data-feature="models"] {
   border-radius: 999px;
   font-size: 11px;
   font-weight: 500;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-secondary-label);
   background: var(--ios-tertiary-fill, rgba(120, 120, 128, 0.14));
   max-width: 100%;
@@ -8156,7 +8200,7 @@ html[data-kb-open] .ios-sheet-overlay {
 }
 
 .quota-status-percent {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-weight: 700;
 }
 
@@ -8286,7 +8330,7 @@ html[data-kb-open] .ios-sheet-overlay {
 }
 
 .metric-box-value {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
 }
@@ -8599,7 +8643,7 @@ html[data-clipped] #view-conversations::after {
 .vtb-title { font-size: 16.5px; font-weight: 700; color: var(--text-primary); }
 .vtb-sub { font-size: 15px; opacity: 0.75; font-weight: 500; }
 .vtb-list { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; line-height: 1.5; }
-.vtb-list code { background: rgba(125, 125, 125, 0.15); padding: 2px 6px; border-radius: 4px; font-family: monospace; font-size: 14px; }
+.vtb-list code { background: rgba(125, 125, 125, 0.15); padding: 2px 6px; border-radius: 4px; font-family: var(--font-mono); font-size: 14px; }
 .vtb-ask { font-weight: 600; font-size: 15px; margin-top: 4px; }
 .vtb-actions { display: flex; justify-content: flex-end; gap: 12px; margin-top: 4px; }
 .vtb-btn {
@@ -8658,12 +8702,12 @@ html[data-clipped] #view-conversations::after {
   text-overflow: ellipsis;
 }
 .git-pr-num {
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
   opacity: 0.7;
 }
 .git-pr-meta {
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-secondary-label);
   white-space: nowrap;
   overflow: hidden;
@@ -8694,7 +8738,7 @@ html[data-clipped] #view-conversations::after {
   background: rgba(16, 185, 129, 0.16);
 }
 .global-tasks-icon {
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: var(--ios-green-text, #10B981);
@@ -9026,7 +9070,7 @@ html[data-clipped] #view-conversations::after {
 }
 .swarm-msg-seq {
   color: var(--text-secondary, #71717a);
-  font-family: monospace;
+  font-family: var(--font-mono);
 }
 .swarm-msg-time {
   color: var(--text-secondary, #71717a);
@@ -9177,7 +9221,7 @@ plugin-card, .plugin-card-view {
   color: var(--text-primary, var(--ios-label));
 }
 .ipynb-cell-prompt {
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-secondary, var(--ios-secondary-label));
   padding: 4px 10px;
@@ -9186,7 +9230,7 @@ plugin-card, .plugin-card-view {
 }
 .ipynb-code-area {
   padding: 10px;
-  font-family: ui-monospace, SFMono-Regular, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   background: var(--code-block-bg);
   color: var(--text-primary, var(--ios-label));
@@ -9463,6 +9507,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   font-size: 18px;
   font-weight: 700;
   color: var(--ios-label, #000);
+  font-variant-numeric: tabular-nums;
 }
 .token-kpi-cost {
   display: flex;
@@ -9473,10 +9518,54 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   font-size: 20px;
   font-weight: 700;
   color: var(--ios-blue, #007aff);
+  font-variant-numeric: tabular-nums;
 }
 .cost-cny {
   font-size: 13px;
   color: var(--ios-secondary-label, #8e8e93);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Mechanical Odometer Rolling Numbers (compositor-only transform; opt-in motion) */
+.odometer-host {
+  display: inline-flex;
+  align-items: baseline;
+  font-variant-numeric: tabular-nums;
+}
+.odometer-static {
+  display: inline-block;
+  line-height: 1.18;
+}
+.odometer-slot {
+  display: inline-block;
+  position: relative;
+  height: 1.18em;
+  line-height: 1.18;
+  overflow: hidden;
+  vertical-align: bottom;
+}
+.odometer-slot.is-rolling {
+  padding-block: 2px;
+  margin-block: -2px;
+  -webkit-mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
+  mask-image: linear-gradient(to bottom, transparent 0%, #000 12%, #000 88%, transparent 100%);
+}
+.odometer-strip {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  will-change: transform;
+  transform: translate3d(0, 0, 0);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .odometer-strip.is-animating {
+    transition: transform var(--odo-dur, 580ms) cubic-bezier(0.22, 1, 0.36, 1) var(--odo-delay, 0ms);
+  }
+}
+.odometer-cell {
+  display: block;
+  height: 1.18em;
+  line-height: 1.18;
 }
 .token-source-pill {
   display: flex;
@@ -9679,7 +9768,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 }
 .audit-session-cost {
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-secondary-label, #8e8e93);
 }
 .audit-breakdown-card {
@@ -9785,7 +9874,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 }
 .audit-cat-val,
 .audit-cat-pct {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
 }
 .audit-cat-pct {
@@ -9820,7 +9909,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   cursor: pointer;
 }
 .audit-consumer-rank {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 700;
   color: var(--ios-secondary-label, #8e8e93);
@@ -9832,7 +9921,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   white-space: nowrap;
 }
 .audit-consumer-tok {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--ios-orange, #ff9500);
@@ -10088,7 +10177,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   border: 1px solid var(--ios-separator-subtle);
   border-radius: 8px;
   padding: 8px 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   color: var(--text-primary);
   max-height: 160px;
@@ -10923,10 +11012,10 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 
 .p3-tools-card { max-height: 86vh; }
 .p3-tab-bar {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 4px;
-  padding: 6px 10px;
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  padding: 4px 6px;
   background: rgba(120,120,128,0.12);
   margin: 0 14px 10px;
   border-radius: 10px;
@@ -10935,12 +11024,15 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 }
 .p3-tab-bar::-webkit-scrollbar { display: none; }
 .p3-tab {
+  flex: 1 1 auto;
+  min-width: 0;
   border: none;
   background: transparent;
   color: var(--ios-secondary-label);
   font-size: 11.5px;
   font-weight: 600;
-  padding: 6px 2px;
+  padding: 6px 4px;
+  text-align: center;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -11082,7 +11174,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   font-size: 11px;
   opacity: 0.72;
   margin-top: 3px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 .p3-auto-slug-hint.error {
   color: #ff453a;
@@ -11409,7 +11501,7 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 .p3-terminal-pre {
   background: #0d0f12;
   color: #e5e5ea;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.45;
   padding: 10px;
@@ -11501,6 +11593,8 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 }
 .btn-action-circle.dictating {
   background: #ff453a !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
   box-shadow: 0 0 0 6px rgba(255,69,58,0.25);
 }
 
@@ -12574,7 +12668,7 @@ dialog::backdrop {
 .v233-btw-badge {
   background: rgba(100, 210, 255, 0.16);
   color: var(--ios-teal);
-  font-family: ui-monospace, monospace;
+  font-family: var(--font-mono);
   font-size: 12px;
   font-weight: 700;
   padding: 2px 7px;
@@ -13394,7 +13488,7 @@ dialog::backdrop {
 }
 .btw-md-link {
   color: var(--ios-blue, #007aff);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 0.9em;
 }
 
@@ -13464,6 +13558,23 @@ dialog::backdrop {
   justify-content: center;
   padding: 6px 8px;
   border-radius: 999px;
+}
+
+.md-viewer-mode-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  background: var(--ios-fill);
+  color: var(--ios-secondary-label);
+}
+
+.md-viewer-mode-btn.active {
+  background: rgba(94, 92, 230, 0.14);
+  color: var(--ios-indigo, #5e5ce6);
 }
 
 /* 200MB Audio/Video & Attachment Chips */
@@ -13855,7 +13966,7 @@ dialog::backdrop {
 }
 
 .desktop-step-cmd-inline {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -13904,7 +14015,7 @@ dialog::backdrop {
   align-items: center;
   gap: 3px;
   flex-shrink: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   font-weight: 500;
 }
@@ -13953,7 +14064,6 @@ dialog::backdrop {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-secondary, var(--ios-secondary-label));
-  white-space: pre-wrap;
   word-break: break-word;
   user-select: text;
   -webkit-user-select: text;
@@ -14029,7 +14139,7 @@ dialog::backdrop {
   align-items: flex-start;
   gap: 6px;
   padding: 7px 10px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   line-height: 1.4;
 }
@@ -14073,7 +14183,7 @@ dialog::backdrop {
   max-height: 200px;
   overflow-y: auto;
   border-top: 0.6px solid var(--border-color, rgba(128, 128, 128, 0.2));
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.42;
   color: var(--text-primary, var(--ios-label));
@@ -14095,8 +14205,46 @@ dialog::backdrop {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-secondary, var(--ios-secondary-label));
-  white-space: pre-wrap;
   word-break: break-word;
+}
+
+.compact-markdown-body p {
+  margin: 0 0 6px;
+  font-size: inherit;
+  line-height: inherit;
+}
+.compact-markdown-body p:last-child,
+.compact-markdown-body ul:last-child,
+.compact-markdown-body ol:last-child,
+.compact-markdown-body blockquote:last-child,
+.compact-markdown-body .math-display-block:last-child,
+.compact-markdown-body .code-block-card:last-child {
+  margin-bottom: 0;
+}
+.compact-markdown-body h1,
+.compact-markdown-body h2,
+.compact-markdown-body h3,
+.compact-markdown-body h4,
+.compact-markdown-body h5,
+.compact-markdown-body h6 {
+  margin: 6px 0 4px;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.compact-markdown-body ul,
+.compact-markdown-body ol {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+}
+.compact-markdown-body li {
+  margin-bottom: 2px;
+}
+.compact-markdown-body .math-display-block {
+  margin: 6px 0;
+  padding: 8px 10px;
+}
+.compact-markdown-body .code-block-card {
+  margin: 6px 0;
 }
 
 .desktop-step-error-box {
@@ -14184,14 +14332,14 @@ dialog::backdrop {
 }
 
 .interaction-diff-added {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--tok-diff-add, #30d158);
 }
 
 .interaction-diff-removed {
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   font-weight: 600;
   color: var(--tok-diff-del, #ff453a);
@@ -14210,7 +14358,7 @@ dialog::backdrop {
   border-radius: 8px;
   border: 1px solid var(--border-color, var(--ios-separator));
   background: var(--code-block-bg);
-  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-family: var(--font-mono);
   font-size: 11px;
   line-height: 1.45;
 }
@@ -14320,7 +14468,7 @@ dialog::backdrop {
   border-radius: 12px;
   padding: 11px 12px;
   font-size: 13.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   outline: none;
 }
 
@@ -14410,7 +14558,7 @@ dialog::backdrop {
   flex: 1 1 auto;
   min-width: 0;
   font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-label);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -14482,7 +14630,7 @@ dialog::backdrop {
 
 .dir-preview-path {
   font-size: 12.5px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-label);
   word-break: break-all;
 }
@@ -14700,7 +14848,7 @@ dialog::backdrop {
   color: var(--ios-secondary-label);
 }
 .p4-host-kv code {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 13.5px;
   font-weight: 600;
   color: var(--ios-label);
@@ -14885,7 +15033,7 @@ dialog::backdrop {
   color: var(--ios-label, #fff);
   padding: 0 8px;
   font-size: 12px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 .p4-bv-go, .p4-bv-tabs {
   height: 30px;
@@ -15019,7 +15167,7 @@ dialog::backdrop {
 .lp-ws-pure { color: var(--ios-secondary-label); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
 .lp-ws-branch {
   font-size: 11px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-secondary-label);
   background: rgba(128, 128, 128, 0.12);
   padding: 2px 6px;
@@ -15725,7 +15873,7 @@ dialog::backdrop {
 
 .composer-trigger-sym {
   color: var(--ios-indigo);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   font-weight: 600;
 }
@@ -15747,7 +15895,8 @@ dialog::backdrop {
   font-weight: 500;
 }
 
-.ai-engine-select {
+.ai-engine-select,
+.ios-cell select.ai-engine-select {
   background: transparent;
   color: var(--ios-label);
   border: none;
@@ -15756,7 +15905,7 @@ dialog::backdrop {
   outline: none;
   padding: 4px 2px;
   text-align: right;
-  max-width: 62%;
+  max-width: 66%;
 }
 
 .ai-engine-action-wrap {
@@ -15846,7 +15995,7 @@ html[data-theme="light"] .ai-engine-builtin-notice {
   border: 0.5px solid var(--ios-separator-subtle, rgba(128, 128, 128, 0.28));
   background: var(--ios-bg, var(--ios-grouped-bg));
   color: var(--ios-label);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   padding: 9px 11px;
   outline: none;
@@ -15925,7 +16074,7 @@ html[data-theme="light"] .ai-engine-builtin-notice {
 
 .ai-engine-pill.mono {
   border-radius: 8px;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 11.5px;
   color: var(--ios-secondary-label);
 }
@@ -16039,7 +16188,7 @@ html[data-theme="light"] .ai-engine-builtin-notice {
 }
 
 .ai-models-item-id {
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-size: 12.5px;
   color: var(--ios-label);
   overflow: hidden;
@@ -16292,7 +16441,11 @@ html[data-theme="light"] .ai-engine-builtin-notice {
   width: 100%;
   background: rgba(10, 132, 255, 0.62);
   border-radius: 4px 4px 0 0;
-  transition: height 0.2s ease;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .token-14d-bar-fill {
+    transition: height 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
 .token-14d-col.is-today .token-14d-bar-fill {
@@ -16304,7 +16457,7 @@ html[data-theme="light"] .ai-engine-builtin-notice {
   line-height: 1;
   height: 10px;
   color: var(--ios-secondary-label);
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   white-space: nowrap;
 }
 
@@ -16334,7 +16487,7 @@ html[data-theme="light"] .ai-engine-builtin-notice {
 
 .token-top-model-meta {
   flex-shrink: 0;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   font-variant-numeric: tabular-nums;
   color: var(--ios-secondary-label);
   font-size: 11.5px;
@@ -16357,6 +16510,11 @@ html[data-theme="light"] .ai-engine-builtin-notice {
   height: 100%;
   border-radius: 3px;
   background: var(--ios-blue, #0a84ff);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .token-top-model-fill {
+    transition: width 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
 }
 
 /* ==========================================================================
@@ -17127,7 +17285,7 @@ summary:focus-visible,
   margin-left: 6px;
   font-size: 11px;
   font-weight: 400;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   color: var(--ios-secondary-label);
 }
 
@@ -17204,7 +17362,7 @@ summary:focus-visible,
   text-align: left;
   white-space: pre-wrap;
   word-break: break-word;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
 }
 
 /* Compact inline chat error banner */
@@ -17366,7 +17524,7 @@ summary:focus-visible,
   font-size: 10px;
   font-weight: 700;
   text-transform: uppercase;
-  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-family: var(--font-mono);
   padding: 2px 6px;
   border-radius: 999px;
   background: rgba(245, 158, 11, 0.18);
@@ -17481,24 +17639,31 @@ summary:focus-visible,
 }
 
 /* ==========================================================================
-   German & French (:lang(de), :lang(fr)) Long-Word Hyphenation (prose/descriptions/
-   cards only; excludes buttons, pills, badges, code blocks, and nav tabs)
+   German, French & Russian (:lang(de), :lang(fr), :lang(ru)) Long-Word
+   Hyphenation (prose/descriptions/cards only; excludes buttons, pills,
+   badges, code blocks, and nav tabs)
    ========================================================================== */
-:is(:lang(de), :lang(fr)) .settings-note,
-:is(:lang(de), :lang(fr)) .cell-subtitle,
-:is(:lang(de), :lang(fr)) .cell-desc,
-:is(:lang(de), :lang(fr)) .empty-state p,
-:is(:lang(de), :lang(fr)) .guided-err-summary,
-:is(:lang(de), :lang(fr)) .guided-err-checks li,
-:is(:lang(de), :lang(fr)) .launchpad-card-sub,
-:is(:lang(de), :lang(fr)) .swarm-member-activity,
-:is(:lang(de), :lang(fr)) .swarm-msg-text,
-:is(:lang(de), :lang(fr)) .voice-troubleshoot-list li,
-:is(:lang(de), :lang(fr)) .p3-card-desc,
-:is(:lang(de), :lang(fr)) .p3-empty,
-:is(:lang(de), :lang(fr)) .audit-cache-notice,
-:is(:lang(de), :lang(fr)) .md-content p,
-:is(:lang(de), :lang(fr)) .md-content li {
+:is(:lang(de), :lang(fr), :lang(ru)) .settings-note,
+:is(:lang(de), :lang(fr), :lang(ru)) .compact-subdesc,
+:is(:lang(de), :lang(fr), :lang(ru)) .cell-subtitle,
+:is(:lang(de), :lang(fr), :lang(ru)) .cell-desc,
+:is(:lang(de), :lang(fr), :lang(ru)) .empty-state p,
+:is(:lang(de), :lang(fr), :lang(ru)) .guided-err-summary,
+:is(:lang(de), :lang(fr), :lang(ru)) .guided-err-checks li,
+:is(:lang(de), :lang(fr), :lang(ru)) .err-diag-summary,
+:is(:lang(de), :lang(fr), :lang(ru)) .err-diag-checklist li,
+:is(:lang(de), :lang(fr), :lang(ru)) .err-hop-detail,
+:is(:lang(de), :lang(fr), :lang(ru)) .launchpad-card-sub,
+:is(:lang(de), :lang(fr), :lang(ru)) .swarm-member-activity,
+:is(:lang(de), :lang(fr), :lang(ru)) .swarm-msg-text,
+:is(:lang(de), :lang(fr), :lang(ru)) .voice-troubleshoot-list li,
+:is(:lang(de), :lang(fr), :lang(ru)) .vtb-list li,
+:is(:lang(de), :lang(fr), :lang(ru)) .p3-card-desc,
+:is(:lang(de), :lang(fr), :lang(ru)) .p3-sub,
+:is(:lang(de), :lang(fr), :lang(ru)) .p3-empty,
+:is(:lang(de), :lang(fr), :lang(ru)) .audit-cache-notice,
+:is(:lang(de), :lang(fr), :lang(ru)) .md-content p,
+:is(:lang(de), :lang(fr), :lang(ru)) .md-content li {
   -webkit-hyphens: auto;
   hyphens: auto;
   overflow-wrap: break-word;
@@ -17509,22 +17674,33 @@ summary:focus-visible,
    (prevents above/below vowel & tone-mark clipping on multi-line prose/cards)
    ========================================================================== */
 :lang(th) .settings-note,
+:lang(th) .compact-subdesc,
 :lang(th) .cell-subtitle,
 :lang(th) .cell-desc,
 :lang(th) .empty-state p,
 :lang(th) .guided-err-summary,
 :lang(th) .guided-err-checks li,
+:lang(th) .err-diag-summary,
+:lang(th) .err-diag-checklist li,
+:lang(th) .err-hop-detail,
 :lang(th) .launchpad-card-sub,
 :lang(th) .swarm-member-activity,
 :lang(th) .swarm-msg-text,
 :lang(th) .voice-troubleshoot-list li,
+:lang(th) .vtb-list li,
 :lang(th) .p3-card-desc,
+:lang(th) .p3-sub,
 :lang(th) .p3-empty,
 :lang(th) .audit-cache-notice,
 :lang(th) .md-content p,
 :lang(th) .md-content li {
   line-height: 1.55;
   overflow-wrap: break-word;
+}
+:lang(th) .ios-cell.between > .cell-label,
+:lang(th) .quota-section-header,
+:lang(th) .vtb-title {
+  line-height: 1.45;
 }
 :lang(th) .p3-tab {
   letter-spacing: 0;

@@ -20,6 +20,7 @@ public struct QuickLookPreviewSheet: View {
     @State private var isShowingDocumentPicker: Bool = false
     @State private var toastSuccessMessage: String? = nil
     @State private var toastErrorMessage: String? = nil
+    @State private var showMarkdownSource: Bool = false
     
     public init(url: URL, title: String = "", onDismiss: @escaping () -> Void) {
         self.url = url
@@ -131,6 +132,8 @@ public struct QuickLookPreviewSheet: View {
                         .ignoresSafeArea(edges: .bottom)
                 } else if isNotebook(url: url) {
                     NotebookPreviewView(url: url)
+                } else if isMarkdown(url: url) && !showMarkdownSource {
+                    QuickLookMarkdownPreviewView(url: url)
                 } else if isPDF(url: url) {
                     PdfDocumentPreviewView(url: url)
                         .ignoresSafeArea(edges: .bottom)
@@ -145,7 +148,17 @@ public struct QuickLookPreviewSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     saveButton
                 }
-                ToolbarItem(placement: .topBarTrailing) {
+                ToolbarItemGroup(placement: .topBarTrailing) {
+                    if isMarkdown(url: url) {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            showMarkdownSource.toggle()
+                        } label: {
+                            Image(systemName: showMarkdownSource ? "doc.richtext" : "chevron.left.forwardslash.chevron.right")
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .accessibilityLabel(showMarkdownSource ? String(localized: "文档详情") : String(localized: "查看源码"))
+                    }
                     ShareLink(item: url, preview: SharePreview(title)) {
                         Image(systemName: "square.and.arrow.up")
                             .font(.system(size: 16, weight: .semibold))
@@ -162,6 +175,9 @@ public struct QuickLookPreviewSheet: View {
             .presentationDragIndicator(.visible)
         }
         .presentationDragIndicator(.visible)
+        .onChange(of: url) { _, _ in
+            showMarkdownSource = false
+        }
         .overlay(alignment: .center) {
             toastOverlay
         }
@@ -250,6 +266,19 @@ public struct QuickLookPreviewSheet: View {
         if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
            let uri = comps.queryItems?.first(where: { $0.name == "uri" })?.value {
             return (uri as NSString).pathExtension.lowercased() == "svg"
+        }
+        return false
+    }
+
+    private func isMarkdown(url: URL) -> Bool {
+        let mdExtensions: Set<String> = ["md", "markdown", "rmd", "rmarkdown", "tex", "latex"]
+        if mdExtensions.contains(url.pathExtension.lowercased()) { return true }
+        if let comps = URLComponents(url: url, resolvingAgainstBaseURL: false),
+           let uri = comps.queryItems?.first(where: { $0.name == "uri" })?.value {
+            let clean = uri.split(separator: "#", maxSplits: 1).first
+                .flatMap { $0.split(separator: "?", maxSplits: 1).first }
+                .map(String.init) ?? uri
+            if mdExtensions.contains((clean as NSString).pathExtension.lowercased()) { return true }
         }
         return false
     }
@@ -637,6 +666,81 @@ public struct AVPlayerViewControllerRepresentable: UIViewControllerRepresentable
     public func updateUIViewController(_ uiViewController: AVPlayerViewController, context: Context) {
         if uiViewController.player !== player {
             uiViewController.player = player
+        }
+    }
+}
+
+private struct QuickLookMarkdownPreviewView: View {
+    let url: URL
+    private static let maxRenderedMarkdownBytes = 1_048_576 // 1 MB safety cap
+
+    @State private var markdownText: String? = nil
+    @State private var fallbackToQuickLook: Bool = false
+    @State private var isLoading: Bool = true
+
+    var body: some View {
+        Group {
+            if isLoading {
+                ProgressView()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if fallbackToQuickLook {
+                QuickLookControllerRepresentable(url: url)
+                    .ignoresSafeArea(edges: .bottom)
+            } else if let text = markdownText, !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                ScrollView(.vertical, showsIndicators: true) {
+                    MarkdownContentView(content: text)
+                        .environment(\.markdownAllowLazyBlockStack, true)
+                        .textSelection(.enabled)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 14)
+                }
+            } else {
+                VStack(spacing: 8) {
+                    Image(systemName: "doc.text")
+                        .font(.system(size: 32))
+                        .foregroundColor(.secondary)
+                    Text("文档内容为空")
+                        .font(.system(size: 14))
+                        .foregroundColor(.secondary)
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+            }
+        }
+        .task(id: url) {
+            isLoading = true
+            fallbackToQuickLook = false
+            markdownText = nil
+            guard url.isFileURL else {
+                fallbackToQuickLook = true
+                isLoading = false
+                return
+            }
+            let targetURL = url
+            let isLatexFile = LaTeXDocumentConverter.isLatexDocumentPath(targetURL.path)
+            let maxBytes = Self.maxRenderedMarkdownBytes
+            let loaded: String? = await Task.detached(priority: .userInitiated) {
+                if let attrs = try? FileManager.default.attributesOfItem(atPath: targetURL.path),
+                   let size = attrs[.size] as? NSNumber,
+                   size.intValue > maxBytes {
+                    return nil
+                }
+                let raw: String?
+                if let utf8 = try? String(contentsOf: targetURL, encoding: .utf8) {
+                    raw = utf8
+                } else {
+                    var usedEnc: String.Encoding = .utf8
+                    raw = try? String(contentsOf: targetURL, usedEncoding: &usedEnc)
+                }
+                guard let text = raw else { return nil }
+                return isLatexFile ? LaTeXDocumentConverter.toMarkdown(text) : text
+            }.value
+            if let loaded {
+                markdownText = loaded
+            } else {
+                fallbackToQuickLook = true
+            }
+            isLoading = false
         }
     }
 }

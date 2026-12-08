@@ -963,6 +963,8 @@ async function cancelCurrentTask() {
 // --- Markdown File Viewer Sheet ---
 let currentViewerData = null;
 let currentViewerUri = null;
+let currentViewerFilename = "";
+let currentViewerLatexMode = "preview";
 const mdContentCache = new Map();
 
 async function fetchFileContent(uri, cascadeId) {
@@ -998,13 +1000,38 @@ function isNotebookArtifactFilename(nameOrUri) {
   return clean.endsWith(".ipynb");
 }
 
+function isLatexArtifactFilename(nameOrUri) {
+  const clean = String(nameOrUri || "").split("?")[0].split("#")[0].toLowerCase().trim();
+  return clean.endsWith(".tex") || clean.endsWith(".latex");
+}
+
+function updateLatexViewerModeButton(isLatex) {
+  const btn = document.getElementById("btn-md-viewer-latex-mode");
+  if (!btn) return;
+  if (!isLatex) {
+    btn.classList.add("hidden");
+    return;
+  }
+  btn.classList.remove("hidden");
+  const label = currentViewerLatexMode === "source"
+    ? (typeof t === "function" ? t("预览") : "预览")
+    : (typeof t === "function" ? t("源码") : "源码");
+  btn.textContent = label;
+  btn.setAttribute("aria-label", label);
+  btn.classList.toggle("active", currentViewerLatexMode === "source");
+}
+
 function renderViewerContent(contentEl, content, filename, uri) {
   if (!contentEl) return;
   const sheetBody = contentEl.closest(".md-viewer-sheet-body");
   const isHtml = isHtmlArtifactFilename(filename) || isHtmlArtifactFilename(uri);
   const isNotebook = isNotebookArtifactFilename(filename) || isNotebookArtifactFilename(uri);
+  const isLatex = isLatexArtifactFilename(filename) || isLatexArtifactFilename(uri);
+  currentViewerFilename = filename || currentViewerFilename || "";
+  updateLatexViewerModeButton(isLatex);
 
   if (isHtml && typeof window.buildAntigravityThemedHtml === "function") {
+    window.__lastRenderedViewer = null;
     sheetBody?.classList.add("is-html-preview");
     const iframe = document.createElement("iframe");
     iframe.className = "html-artifact-preview-frame";
@@ -1012,12 +1039,18 @@ function renderViewerContent(contentEl, content, filename, uri) {
     iframe.setAttribute("allow", "clipboard-write");
     iframe.title = filename || "HTML Preview";
     const isDark = typeof window.isWebDarkTheme === "function" ? window.isWebDarkTheme() : false;
-    iframe.srcdoc = window.buildAntigravityThemedHtml(content || "", isDark, { mode: "standalone" });
+    const themedHtml = window.buildAntigravityThemedHtml(content || "", isDark, { mode: "standalone" });
     contentEl.innerHTML = "";
     contentEl.appendChild(iframe);
+    if (typeof window.renderSandboxedHtmlInFrame === "function") {
+      window.renderSandboxedHtmlInFrame(iframe, themedHtml);
+    } else {
+      iframe.srcdoc = themedHtml;
+    }
     return;
   }
 
+  window.__lastRenderedViewer = { contentEl, content: content || "", filename: filename || "", uri: uri || "" };
   sheetBody?.classList.remove("is-html-preview");
   if (isNotebook && typeof window.renderJupyterNotebook === "function") {
     const nbHtml = window.renderJupyterNotebook(content || "");
@@ -1025,13 +1058,69 @@ function renderViewerContent(contentEl, content, filename, uri) {
       contentEl.innerHTML = nbHtml;
       renderAllMermaidDiagrams(contentEl);
       if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
+      maybeTriggerViewerKatexLazyLoad(contentEl, content || "", true);
       return;
     }
+  }
+
+  if (isLatex) {
+    if (currentViewerLatexMode === "source") {
+      contentEl.innerHTML = typeof window.buildCodeBlockCardHtml === "function"
+        ? window.buildCodeBlockCardHtml(content || "", "latex", false)
+        : renderMarkdown("```tex-raw\n" + (content || "") + "\n```");
+    } else {
+      const converted = typeof window.convertLatexDocumentToMarkdown === "function"
+        ? window.convertLatexDocumentToMarkdown(content || "")
+        : (content || "");
+      contentEl.innerHTML = renderMarkdown(converted);
+      renderAllMermaidDiagrams(contentEl);
+      if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
+      maybeTriggerViewerKatexLazyLoad(contentEl, content || "", true);
+    }
+    return;
   }
 
   contentEl.innerHTML = renderViewerDocumentText(content || "", filename);
   renderAllMermaidDiagrams(contentEl);
   if (typeof hydrateAllAgentEmbeds === "function") hydrateAllAgentEmbeds(contentEl);
+  maybeTriggerViewerKatexLazyLoad(contentEl, content || "", false);
+}
+
+function maybeTriggerViewerKatexLazyLoad(contentEl, rawContent, forceHint = false) {
+  if (typeof window === "undefined" || typeof window.ensureKatexLoaded !== "function") return;
+  if (window.katex && typeof window.katex.renderToString === "function") return;
+  const hasUnrenderedMath = Boolean(
+    contentEl && contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline), .latex-formula-pending")
+  );
+  if (hasUnrenderedMath || forceHint || (typeof textLikelyContainsLatex === "function" && textLikelyContainsLatex(rawContent))) {
+    window.ensureKatexLoaded();
+  }
+}
+
+window.rerenderMarkdownViewerIfOpen = function() {
+  const sheet = document.getElementById("sheet-markdown-viewer");
+  if (!sheet || sheet.classList.contains("hidden")) return;
+  const contentEl = document.getElementById("md-viewer-content");
+  if (!contentEl || !contentEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline), .latex-formula-pending")) {
+    return;
+  }
+  if (typeof window.__rerenderActiveViewerSnapshot === "function") {
+    window.__rerenderActiveViewerSnapshot();
+    return;
+  }
+  const last = window.__lastRenderedViewer;
+  if (last && last.contentEl === contentEl) {
+    renderViewerContent(contentEl, last.content, last.filename, last.uri);
+  }
+};
+window.refreshMarkdownViewerForKatex = window.rerenderMarkdownViewerIfOpen;
+
+if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+  window.addEventListener("mgy:languagechange", () => {
+    const isLatex = isLatexArtifactFilename(currentViewerData?.filename || currentViewerFilename) ||
+      isLatexArtifactFilename(currentViewerUri);
+    updateLatexViewerModeButton(isLatex);
+  });
 }
 
 function renderViewerDocumentText(content, filename) {
@@ -1049,7 +1138,11 @@ async function openMarkdownViewer(uri, title) {
   const isRemoteOrUi = /^(?:https?|ui):\/\//i.test(uri || "");
   const normalizedUri = (!isRemoteOrUi && uri) ? uri.split("#")[0] : uri;
   currentViewerUri = normalizedUri || "implementation_plan.md";
+  window.__rerenderActiveViewerSnapshot = null;
   currentViewerData = null;
+  currentViewerFilename = "";
+  currentViewerLatexMode = "preview";
+  updateLatexViewerModeButton(isLatexArtifactFilename(currentViewerUri));
 
   const titleEl = document.getElementById("md-viewer-title");
   const subtitleEl = document.getElementById("md-viewer-subtitle");
@@ -1207,7 +1300,11 @@ function closeMarkdownViewer() {
       contentEl.innerHTML = "";
     }
   }
+  window.__rerenderActiveViewerSnapshot = null;
   currentViewerData = null;
+  currentViewerFilename = "";
+  currentViewerLatexMode = "preview";
+  updateLatexViewerModeButton(false);
 }
 
 window.openMarkdownViewer = openMarkdownViewer;
@@ -1329,9 +1426,23 @@ function initMarkdownViewer() {
   const closeBtn = document.getElementById("btn-md-viewer-close");
   const retryBtn = document.getElementById("btn-md-viewer-retry");
   const proceedBtn = document.getElementById("btn-md-viewer-proceed");
+  const latexModeBtn = document.getElementById("btn-md-viewer-latex-mode");
 
   enableSheetPullToDismiss(sheet, closeMarkdownViewer);
   closeBtn?.addEventListener("click", closeMarkdownViewer);
+  latexModeBtn?.addEventListener("click", () => {
+    currentViewerLatexMode = currentViewerLatexMode === "source" ? "preview" : "source";
+    updateLatexViewerModeButton(true);
+    const contentEl = document.getElementById("md-viewer-content");
+    if (contentEl && currentViewerData && typeof currentViewerData.content === "string") {
+      renderViewerContent(
+        contentEl,
+        currentViewerData.content,
+        currentViewerData.filename || currentViewerFilename,
+        currentViewerUri
+      );
+    }
+  });
 
   sheet?.addEventListener("click", (e) => {
     if (e.target === sheet) {
@@ -1429,7 +1540,7 @@ function initMarkdownViewer() {
       const isHttp = lower.startsWith("http://") || lower.startsWith("https://");
       const isExternal = isHttp && !lower.includes(window.location.host);
       if (!isExternal && !isPreviewableBinary(href)) {
-        if (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lowerPath.endsWith(".ipynb") || lowerPath.endsWith(".html") || lowerPath.endsWith(".htm") || lowerPath.endsWith(".rmd") || lowerPath.endsWith(".rmarkdown") || lowerPath.endsWith(".r") || lowerPath.endsWith(".rprofile") || lower.includes("/brain/") || lower.includes("/static/artifacts/")) {
+        if (lowerPath.endsWith(".md") || lowerPath.endsWith(".markdown") || lowerPath.endsWith(".tex") || lowerPath.endsWith(".latex") || lowerPath.endsWith(".ipynb") || lowerPath.endsWith(".html") || lowerPath.endsWith(".htm") || lowerPath.endsWith(".rmd") || lowerPath.endsWith(".rmarkdown") || lowerPath.endsWith(".r") || lowerPath.endsWith(".rprofile") || lower.includes("/brain/") || lower.includes("/static/artifacts/")) {
           isLocalMd = true;
         }
       }
@@ -1563,7 +1674,7 @@ function renderNewProjectsList(projects) {
               ${(p.alias || (noteKey && window.Phase3?.workspaceNotes?.[noteKey])) ? `<span class="p3-ws-note-badge">${escapeHtml(p.alias || window.Phase3.workspaceNotes[noteKey])}</span>` : ""}
               ${countBadge}
             </div>
-            <span class="project-card-subtitle${isVirtualPrj && !p.path ? "" : " monospaced"}">${escapeHtml(subtitleText)}</span>
+            <span class="project-card-subtitle${(isCloudPrj || (isVirtualPrj && !p.path)) ? "" : " monospaced"}">${escapeHtml(subtitleText)}</span>
           </div>
           <svg class="project-card-chevron" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
             <polyline points="9 18 15 12 9 6"></polyline>

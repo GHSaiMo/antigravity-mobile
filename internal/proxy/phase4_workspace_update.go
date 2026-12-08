@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/updater"
 )
@@ -274,6 +275,10 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 	case "/gateway/desktop/update/apply":
 		if r.Method != http.MethodPost {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+			return
+		}
+		if config.GetDisableRemoteUpdate() {
+			writeJSONError(w, "remote update disabled by host policy", http.StatusForbidden)
 			return
 		}
 		var req struct {

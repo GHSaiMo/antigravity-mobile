@@ -88,6 +88,7 @@
       kind === "alerts" ||
       kind === "aiAssist" ||
       kind === "aiAssistEngine" ||
+      kind === "hooks" ||
       kind === "permissions" ||
       kind === "hostUpdates"
         ? kind
@@ -103,6 +104,7 @@
     const subAlerts = document.getElementById("settings-sub-alerts");
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
     const subAiAssistEngine = document.getElementById("settings-sub-ai-assist-engine");
+    const subHooks = document.getElementById("settings-sub-hooks");
     const subPermissions = document.getElementById("settings-sub-permissions");
     const subHostUpdates = document.getElementById("settings-sub-host-updates");
     const subTitle = document.getElementById("settings-sub-title");
@@ -141,6 +143,7 @@
     subAlerts?.classList.add("hidden");
     subAiAssist?.classList.add("hidden");
     subAiAssistEngine?.classList.add("hidden");
+    subHooks?.classList.add("hidden");
     subPermissions?.classList.add("hidden");
     subHostUpdates?.classList.add("hidden");
 
@@ -154,7 +157,7 @@
     if (subBody) subBody.scrollTop = 0;
 
     if (subBackLabel) {
-      const backKey = activeSettingsSubpage === "aiAssistEngine"
+      const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
         : (activeSettingsSubpage === "workbench" ? "界面显示" : "设置");
       subBackLabel.textContent = typeof t === "function" ? t(backKey) : backKey;
@@ -178,6 +181,10 @@
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("推理通道") : "推理通道";
       subAiAssistEngine?.classList.remove("hidden");
       window.AIAssist?.mountEngineSubpage?.();
+    } else if (activeSettingsSubpage === "hooks") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("生命周期 Hooks") : "生命周期 Hooks";
+      subHooks?.classList.remove("hidden");
+      window.LifecycleHooks?.mount?.();
     } else if (activeSettingsSubpage === "permissions") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("Agent 权限模式") : "Agent 权限模式";
       subPermissions?.classList.remove("hidden");
@@ -199,7 +206,7 @@
     const subBackLabel = document.getElementById("settings-sub-back-label");
     const trLocal = (s) => (typeof t === "function" ? t(s) : s);
     if (subBackLabel) {
-      const backKey = activeSettingsSubpage === "aiAssistEngine"
+      const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
         : (activeSettingsSubpage === "workbench" ? "界面显示" : "设置");
       subBackLabel.textContent = trLocal(backKey);
@@ -211,6 +218,7 @@
         alerts: "提醒内容",
         aiAssist: "智能辅助",
         aiAssistEngine: "推理通道",
+        hooks: "生命周期 Hooks",
         permissions: "Agent 权限模式",
         hostUpdates: "宿主机更新",
         compact: "界面显示",
@@ -278,7 +286,7 @@
       mainBody.style.transition = "";
       subBody.style.transition = "";
       if (shouldPop) {
-        const parentPage = activeSettingsSubpage === "aiAssistEngine"
+        const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
           ? "aiAssist"
           : (activeSettingsSubpage === "workbench" ? "compact" : null);
         openSettingsSubpage(parentPage);
@@ -356,9 +364,10 @@
     document.getElementById("btn-open-alerts-settings")?.addEventListener("click", () => openSettingsSubpage("alerts"));
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
     document.getElementById("btn-open-ai-assist-engine")?.addEventListener("click", () => openSettingsSubpage("aiAssistEngine"));
+    document.getElementById("btn-open-lifecycle-hooks")?.addEventListener("click", () => openSettingsSubpage("hooks"));
     document.getElementById("btn-open-permissions-settings")?.addEventListener("click", () => openSettingsSubpage("permissions"));
     document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => {
-      const parentPage = activeSettingsSubpage === "aiAssistEngine"
+      const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "aiAssist"
         : (activeSettingsSubpage === "workbench" ? "compact" : null);
       openSettingsSubpage(parentPage);
@@ -1414,13 +1423,15 @@
   }
 
   function renderPreviewBlockedCardHtml(sizeBytes, maxPreviewBytes, downloadUrl) {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     const sizeMB = Math.max(1, Math.ceil((Number(sizeBytes) || 0) / 1048576));
     const capMB = Math.max(1, Math.round((Number(maxPreviewBytes) || 52428800) / 1048576));
-    const msg = `文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请直接下载查看。`;
+    const msg = tr(`文件大小（${sizeMB} MB）超过当前在线预览上限（${capMB} MB），已禁止在线预览，请直接下载查看。`);
+    const dlLabel = tr(`直接下载原文件 (${sizeMB} MB)`);
     return `
       <div style="padding:24px 16px;text-align:center;display:flex;flex-direction:column;align-items:center;gap:12px;">
         <div style="font-size:13.5px;color:var(--ios-secondary-label,#8e8e93);line-height:1.5;">${escapeHtmlLocal(msg)}</div>
-        <a href="${escapeHtmlLocal(downloadUrl)}" download style="display:inline-flex;align-items:center;justify-content:center;padding:9px 18px;border-radius:10px;background:var(--ios-blue,#007aff);color:#fff;font-size:14px;font-weight:600;text-decoration:none;">直接下载原文件 (${sizeMB} MB)</a>
+        <a href="${escapeHtmlLocal(downloadUrl)}" download style="display:inline-flex;align-items:center;justify-content:center;padding:9px 18px;border-radius:10px;background:var(--ios-blue,#007aff);color:#fff;font-size:14px;font-weight:600;text-decoration:none;">${escapeHtmlLocal(dlLabel)}</a>
       </div>
     `;
   }
@@ -1533,7 +1544,7 @@
           openMediaPreviewModal(uri, name || uri);
           return;
         }
-        if (ext === "r" || ext === "rmd" || ext === "rmarkdown" || ext === "rprofile") {
+        if (ext === "md" || ext === "markdown" || ext === "tex" || ext === "latex" || ext === "r" || ext === "rmd" || ext === "rmarkdown" || ext === "rprofile" || ext === "ipynb" || ext === "html" || ext === "htm") {
           e.preventDefault();
           e.stopPropagation();
           window.openMarkdownViewer?.(uri, name || uri);

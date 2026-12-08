@@ -298,9 +298,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"พอร์ตฟัง HTTP/WebSocket ของเกตเวย์ (ค่าเริ่มต้น 58900)",
 	))
 	enableIPv6 := fs.Bool("ipv6", config.GetEnableIPv6(), i18n.T14(
-		"启用 IPv4/IPv6 双栈监听，支持 IPv6 局域网/Tailscale/反代/DDNS 直连（默认关闭仅监听 IPv4，环境变量: MULTIGRAVITY_ENABLE_IPV6=1）",
+		"启用 IPv4/IPv6 双栈监听，支持 IPv6 局域网/Tailscale/DDNS 直连（默认关闭仅监听 IPv4，环境变量: MULTIGRAVITY_ENABLE_IPV6=1）",
 		"啟用 IPv4/IPv6 雙堆疊監聽，支援 IPv6 區域網路/Tailscale/DDNS 直連（預設關閉僅監聽 IPv4，環境變數: MULTIGRAVITY_ENABLE_IPV6=1）",
-		"Enable IPv4/IPv6 dual-stack listening for IPv6 LAN/Tailscale/reverse-proxy/DDNS direct access (default: false/IPv4-only, env: MULTIGRAVITY_ENABLE_IPV6=1)",
+		"Enable IPv4/IPv6 dual-stack listening for IPv6 LAN/Tailscale/DDNS direct access (default: false/IPv4-only, env: MULTIGRAVITY_ENABLE_IPV6=1)",
 		"IPv4/IPv6 デュアルスタック待受を有効化（既定: false/IPv4 のみ、環境変数: MULTIGRAVITY_ENABLE_IPV6=1）",
 		"IPv6 LAN/Tailscale/DDNS doğrudan erişimi için IPv4/IPv6 çift yığın dinlemeyi etkinleştir (varsayılan: false/yalnızca IPv4, ortam değişkeni: MULTIGRAVITY_ENABLE_IPV6=1)",
 		"Bật lắng nghe dual-stack IPv4/IPv6 cho kết nối trực tiếp LAN/Tailscale/DDNS IPv6 (mặc định: false/chỉ IPv4, biến môi trường: MULTIGRAVITY_ENABLE_IPV6=1)",
@@ -315,9 +315,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	))
 	tlsCfg := config.GetTLSConfig()
 	tlsCertFlag := fs.String("tls-cert", tlsCfg.CertFile, i18n.T14(
-		"可选原生 HTTPS 证书文件路径 (PEM，与 -tls-key 配合在独立端口启用原生 TLS，免反代，环境变量: MGY_TLS_CERT)",
+		"可选原生 HTTPS 证书文件路径 (PEM，与 -tls-key 配合在独立端口启用原生 TLS，环境变量: MGY_TLS_CERT)",
 		"可選原生 HTTPS 憑證檔案路徑 (PEM，與 -tls-key 配合在獨立連接埠啟用原生 TLS，環境變數: MGY_TLS_CERT)",
-		"Optional native HTTPS certificate file path (PEM, pair with -tls-key for reverse-proxy-free TLS, env: MGY_TLS_CERT)",
+		"Optional native HTTPS certificate file path (PEM, pair with -tls-key for native TLS, env: MGY_TLS_CERT)",
 		"ネイティブ HTTPS 証明書ファイルパス (PEM、-tls-key と併用して専用ポートでネイティブ TLS を有効化、環境変数: MGY_TLS_CERT)",
 		"İsteğe bağlı yerel HTTPS sertifika dosyası yolu (PEM, yerel TLS için -tls-key ile birlikte kullanılır, ortam değişkeni: MGY_TLS_CERT)",
 		"Đường dẫn tệp chứng chỉ HTTPS gốc tùy chọn (PEM, kết hợp -tls-key để bật TLS trực tiếp, env: MGY_TLS_CERT)",
@@ -755,6 +755,18 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	// 2. Initialize Reverse Proxy & WebSocket handler
 	p := proxy.NewProxy(insp)
 	p.SetGatewayVersion(Version)
+	actualListenPort := *port
+	if tcpAddr, ok := rawListener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+		actualListenPort = tcpAddr.Port
+	}
+	p.SetGatewayListenPort(actualListenPort)
+	if rawTLSListener != nil {
+		tlsPort := *tlsPortFlag
+		if tcpAddr, ok := rawTLSListener.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+			tlsPort = tcpAddr.Port
+		}
+		p.AddGatewayListenPort(tlsPort)
+	}
 	p.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
 		Headless:           hubCfg.Headless,
 		CLISupervisor:      cliSup,
@@ -1020,6 +1032,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	notif := notifier.NewNotifier(notifCfg)
 	notif.SetGatewayIdentity(gatewayID, gatewayName)
+	notif.SetUpstreamCLIChecker(p.IsCLIUpstream)
 	alertPrefsStore := notifier.NewAlertPreferencesStore(filepath.Join(config.GetDataDir(), "notification_prefs.json"))
 	notif.SetAlertPreferencesStore(alertPrefsStore)
 	if cacheMode := notifier.CacheMissAlertMode(); cacheMode != notifier.CacheMissModeOff {
@@ -1074,6 +1087,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		notif.AttachPushStore(pushStore)
 		if notifCfg.APNSEnabled {
 			apnsClient := notifier.NewAPNsRelayClient(notifCfg.APNSRelayURL, pushStore)
+			if notifCfg.APNSRelayAuthToken != "" {
+				apnsClient.SetAuthToken(notifCfg.APNSRelayAuthToken)
+			}
 			notif.AttachAPNsClient(apnsClient, notifCfg.LiveActivityPushEnabled)
 			if la := notif.LiveActivity(); la != nil {
 				la.SetDetailsPreprocessor(func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string) {
@@ -1098,10 +1114,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	notif.AttachWebhookDispatcher(webhookDispatcher)
 	var e2eeHandlerRef atomic.Pointer[e2ee.Handler]
 	var hubMgrRef atomic.Pointer[hub.Hub]
-	authStore.SetOnDeviceRemoved(func(deviceID string) {
-		if pushStore != nil {
-			pushStore.RemoveDevice(deviceID)
-		}
+	disconnectDevice := func(deviceID string) {
 		p.DisconnectDevice(deviceID)
 		if eh := e2eeHandlerRef.Load(); eh != nil {
 			eh.DisconnectDevice(deviceID)
@@ -1109,6 +1122,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		if hm := hubMgrRef.Load(); hm != nil {
 			hm.DisconnectDevice(deviceID)
 		}
+	}
+	authStore.SetOnDeviceRemoved(func(deviceID string) {
+		if pushStore != nil {
+			pushStore.RemoveDevice(deviceID)
+		}
+		disconnectDevice(deviceID)
+	})
+	authStore.SetOnDeviceRotated(func(deviceID string) {
+		disconnectDevice(deviceID)
 	})
 	authStore.SetOnClearAll(func() {
 		if pushStore != nil {
@@ -1430,6 +1452,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 					return !idle
 				},
 				SwitchAccount: func(accountID string) error {
+					savedPermMode := p.CaptureGlobalPermissionForSwitch(watcherCtx)
+					doneSwitch := p.BeginOwnedAccountSwitch()
+					defer doneSwitch()
 					if err := cockpit.SwitchAccount(accountID); err != nil {
 						return err
 					}
@@ -1437,7 +1462,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 						insp.ResetBackoff()
 						insp.ForceScan()
 					}
-					p.FinalizeAccountSwitch(watcherCtx, accountID, "auto_switch")
+					p.FinalizeAccountSwitch(watcherCtx, accountID, "auto_switch", savedPermMode)
 					return nil
 				},
 				Notify: alertCfg.Notify,
@@ -1713,7 +1738,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	if ipv6Active {
 		fmt.Print(i18n.Sprintf14(
-			"  ➜  双栈监听:   IPv4 / IPv6 双栈已开启 (%s | 支持 Tailscale/反代/DDNS 直连)\n",
+			"  ➜  双栈监听:   IPv4 / IPv6 双栈已开启 (%s | 支持 Tailscale/DDNS 直连)\n",
 			"  ➜  雙堆疊監聽: IPv4 / IPv6 雙堆疊已開啟 (%s | 支援 Tailscale/DDNS 直連)\n",
 			"  ➜  Listen Stack: IPv4 / IPv6 dual-stack enabled (%s | Tailscale/proxy/DDNS direct ready)\n",
 			"  ➜  待受スタック: IPv4 / IPv6 デュアルスタック有効 (%s | Tailscale/DDNS 直接接続対応)\n",
@@ -3369,7 +3394,7 @@ func runHelpCmd() {
 网关运行参数 (用于 mgy 或 mgy run):
   -port <端口号>          HTTP/WebSocket 监听端口 (默认: 58900, 环境变量: MULTIGRAVITY_PORT)
   -host <主机/IP>         监听地址 (默认: "" 全网卡 IPv4 监听, 配合 -ipv6 启用双栈; 设为 127.0.0.1 仅限本机)
-  -ipv6                   启用 IPv4/IPv6 双栈监听，供 IPv6 反代/DDNS/Tailscale 直连 (默认: false, 环境变量: MULTIGRAVITY_ENABLE_IPV6=1)
+  -ipv6                   启用 IPv4/IPv6 双栈监听，供 IPv6 DDNS/Tailscale 直连 (默认: false, 环境变量: MULTIGRAVITY_ENABLE_IPV6=1)
   -tls-cert <证书路径>    可选原生 HTTPS 证书文件 PEM (与 -tls-key 配合启用独立 HTTPS 端口, 环境变量: MGY_TLS_CERT)
   -tls-key <私钥路径>     可选原生 HTTPS 私钥文件 PEM (支持 ACME 证书自动热重载, 环境变量: MGY_TLS_KEY)
   -tls-port <端口号>      原生 HTTPS 独立监听端口 (默认: 58943, 环境变量: MGY_TLS_PORT)
@@ -3406,7 +3431,7 @@ func runHelpCmd() {
 閘道執行參數 (用於 mgy 或 mgy run):
   -port <連接埠>              HTTP/WebSocket 監聽連接埠 (預設: 58900, 環境變數: MULTIGRAVITY_PORT)
   -host <主機/IP>             監聽位址 (預設: "" 全網卡 IPv4 監聽，配合 -ipv6 啟用雙堆疊；設為 127.0.0.1 僅限本機)
-  -ipv6                       啟用 IPv4/IPv6 雙堆疊監聽，供 IPv6 反代/DDNS/Tailscale 直連 (預設: false, 環境變數: MULTIGRAVITY_ENABLE_IPV6=1)
+  -ipv6                       啟用 IPv4/IPv6 雙堆疊監聽，供 IPv6 DDNS/Tailscale 直連 (預設: false, 環境變數: MULTIGRAVITY_ENABLE_IPV6=1)
   -tls-cert <憑證路徑>        可選原生 HTTPS 憑證檔案 PEM (與 -tls-key 配合啟用獨立 HTTPS 連接埠, 環境變數: MGY_TLS_CERT)
   -tls-key <私鑰路徑>         可選原生 HTTPS 私鑰檔案 PEM (支援 ACME 憑證自動熱重新載入, 環境變數: MGY_TLS_KEY)
   -tls-port <連接埠>          原生 HTTPS 獨立監聽連接埠 (預設: 58943, 環境變數: MGY_TLS_PORT)
@@ -3492,6 +3517,117 @@ Gateway Başlatma Bayrakları (mgy veya mgy run için):
   -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Arayüz ve terminal dili (varsayılan: sistem dilini otomatik algıla, ortam: MGY_LANG)
   -log-file <dosya-yolu>      Çalışma günlüklerini otomatik 10MB döndürme ile dosyaya ekle (ortam: MULTIGRAVITY_LOG_FILE)
   -cli                        Antigravity CLI'yi otomatik başlat ve yönet (agy --csrf_token=<rastgele-uuid> remote-control serve, ortam: MGY_AUTO_START_CLI=1)
+`, Version)
+	} else if i18n.IsVi() {
+		fmt.Printf(`Multigravity (mgy) %s - Gateway di động hợp nhất cho Antigravity
+
+Cách dùng:
+  mgy [lệnh-con] [tùy-chọn]
+
+Các lệnh con phổ biến:
+  run (mặc định)    Khởi chạy dịch vụ Gateway (LAN trực tiếp + đường hầm HTTPS Cloudflare riêng)
+  hub               Khởi chạy hoặc quản lý cụm Hub đa máy chủ (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              Chạy mgy ở chế độ nút LAN và tham gia Hub (-hub/-code/-secret/-name)
+  pair              Tạo mã QR/liên kết ghép nối mới hoặc mã xác nhận Hub 6 ký tự (-open / -png / -copy / -uri / -hub)
+  cockpit           Cấu hình tương tác dịch vụ báo cáo Cockpit & token (status/token/restart)
+  cloudflare (cf)   Cấu hình tương tác đường hầm & tên miền Cloudflare (status/reset/enable)
+  lan               Cấu hình tương tác chính sách bảo mật ghép nối LAN (status/trust/pair)
+  list              Liệt kê tất cả thiết bị di động đã ghép nối và được ủy quyền (trực tuyến & ngoại tuyến)
+  clear [all|id]    Thu hồi quyền truy cập thiết bị đã ghép nối (mgy clear all hoặc mgy clear <device-id>)
+  service           Cài đặt & quản lý dịch vụ nền tự khởi động gốc (install/uninstall/start/stop/restart/status/logs)
+  update            Kiểm tra và cập nhật Gateway mgy lên phiên bản mới nhất (-check/-force/-version)
+  version           Hiển thị phiên bản hiện tại
+  help              Hiển thị thông tin trợ giúp này
+
+Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
+  -port <số-cổng>             Cổng lắng nghe HTTP/WebSocket (mặc định: 58900, env: MULTIGRAVITY_PORT)
+  -host <máy-chủ/IP>          Địa chỉ lắng nghe (mặc định: "" mọi giao diện IPv4, hoặc dual-stack với -ipv6; 127.0.0.1 chỉ cục bộ)
+  -ipv6                       Bật lắng nghe dual-stack IPv4/IPv6 cho truy cập trực tiếp IPv6 DDNS/Tailscale (mặc định: false, env: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <đường-dẫn-cert>  Tệp chứng chỉ PEM HTTPS gốc tùy chọn (đi cùng -tls-key, env: MGY_TLS_CERT)
+  -tls-key <đường-dẫn-khóa>   Tệp khóa riêng PEM HTTPS gốc tùy chọn (hỗ trợ tự nạp lại ACME, env: MGY_TLS_KEY)
+  -tls-port <số-cổng>         Cổng riêng cho HTTPS gốc (mặc định: 58943, env: MGY_TLS_PORT)
+  -qr=<true|false>            In mã QR ghép nối khi khởi động (mặc định: true)
+  -poll <giây>                Chu kỳ kiểm tra trạng thái Antigravity (mặc định: 5 giây)
+  -ddns <tên-miền/IP>         Tên miền DDNS công khai hoặc địa chỉ IP cố định
+  -trust-lan=<true|false>     Tin cậy truy cập LAN không cần mã ghép nối (mặc định: false, env: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>       Chỉ ngăn máy chủ ngủ khi có tác vụ đang chạy (mặc định: true, env: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Ngôn ngữ giao diện và terminal (mặc định: tự nhận ngôn ngữ hệ thống, env: MGY_LANG)
+  -log-file <đường-dẫn>       Ghi thêm nhật ký chạy với tự động xoay vòng 10MB (env: MULTIGRAVITY_LOG_FILE)
+  -cli                        Tự khởi chạy & giám sát Antigravity CLI (agy --csrf_token=<uuid-ngẫu-nhiên> remote-control serve, env: MGY_AUTO_START_CLI=1)
+`, Version)
+	} else if i18n.IsKo() {
+		fmt.Printf(`Multigravity (mgy) %s - Antigravity 통합 모바일 게이트웨이
+
+사용법:
+  mgy [하위 명령] [플래그]
+
+주요 하위 명령:
+  run (기본값)      게이트웨이 서비스 시작 (LAN 직접 연결 + Cloudflare 전용 HTTPS 터널)
+  hub               다중 호스트 Hub 클러스터 시작 또는 관리 (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              mgy를 LAN 노드로 실행하여 Hub에 참여 (-hub/-code/-secret/-name)
+  pair              새 페어링 QR/링크 또는 6자리 Hub 확인 코드 발급 (-open / -png / -copy / -uri / -hub)
+  cockpit           Cockpit 리포트 서비스 및 토큰 대화형 설정 (status/token/restart)
+  cloudflare (cf)   Cloudflare 터널 및 도메인 대화형 설정 (status/reset/enable)
+  lan               LAN 페어링 보안 정책 대화형 설정 (status/trust/pair)
+  list              페어링 및 승인된 모든 모바일 기기 목록 표시 (온라인 및 오프라인)
+  clear [all|id]    페어링된 기기 인증 해제 (mgy clear all 또는 mgy clear <device-id>)
+  service           자동 시작 백그라운드 서비스 설치 및 관리 (install/uninstall/start/stop/restart/status/logs)
+  update            mgy 게이트웨이 최신 버전 확인 및 업데이트 (-check/-force/-version)
+  version           현재 버전 정보 표시
+  help              이 도움말 표시
+
+게이트웨이 시작 플래그 (mgy 또는 mgy run):
+  -port <번호>                HTTP/WebSocket 수신 포트 (기본값: 58900, env: MULTIGRAVITY_PORT)
+  -host <호스트/IP>           수신 주소 (기본값: "" 전체 IPv4 인터페이스, -ipv6와 함께 듀얼 스택; 127.0.0.1은 로컬 전용)
+  -ipv6                       IPv6 DDNS/Tailscale 직접 접속용 IPv4/IPv6 듀얼 스택 수신 활성화 (기본값: false, env: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <인증서-경로>     선택적 기본 HTTPS PEM 인증서 파일 (-tls-key와 함께 사용, env: MGY_TLS_CERT)
+  -tls-key <키-경로>          선택적 기본 HTTPS PEM 개인 키 파일 (ACME 자동 리로드 지원, env: MGY_TLS_KEY)
+  -tls-port <번호>            기본 HTTPS 전용 수신 포트 (기본값: 58943, env: MGY_TLS_PORT)
+  -qr=<true|false>            시작 시 페어링 QR 코드 출력 (기본값: true)
+  -poll <초>                  Antigravity 상태 확인 주기 (기본값: 5초)
+  -ddns <도메인/IP>           공인 DDNS 도메인 또는 고정 IP 주소
+  -trust-lan=<true|false>     페어링 코드 없이 LAN 접속 신뢰 (기본값: false, env: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>       활성 작업 중에만 호스트 절전 방지 (기본값: true, env: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> UI 및 터미널 언어 (기본값: 시스템 언어 자동 감지, env: MGY_LANG)
+  -log-file <파일-경로>       10MB 자동 순환으로 실행 로그 파일에 기록 (env: MULTIGRAVITY_LOG_FILE)
+  -cli                        Antigravity CLI 자동 실행 및 관리 (agy --csrf_token=<무작위-UUID> remote-control serve, env: MGY_AUTO_START_CLI=1)
+`, Version)
+	} else if i18n.IsPtBR() {
+		fmt.Printf(`Multigravity (mgy) %s - Gateway móvel unificado para Antigravity
+
+Uso:
+  mgy [subcomando] [opções]
+
+Subcomandos comuns:
+  run (padrão)      Iniciar o serviço Gateway (LAN direta + túnel HTTPS dedicado Cloudflare)
+  hub               Iniciar ou gerenciar cluster Hub multi-host (scan/pair/status/nodes/links/unlink/add/remove/filter/secret)
+  node              Iniciar mgy como nó LAN e ingressar em um Hub (-hub/-code/-secret/-name)
+  pair              Gerar novo QR/link de pareamento ou código Hub de 6 caracteres (-open / -png / -copy / -uri / -hub)
+  cockpit           Configurar interativamente o serviço Cockpit e token (status/token/restart)
+  cloudflare (cf)   Configurar interativamente o túnel e domínio Cloudflare (status/reset/enable)
+  lan               Configurar interativamente a política de pareamento LAN (status/trust/pair)
+  list              Listar todos os dispositivos móveis pareados e autorizados (online e offline)
+  clear [all|id]    Revogar credenciais de dispositivos pareados (mgy clear all ou mgy clear <device-id>)
+  service           Instalar e gerenciar serviço nativo em segundo plano (install/uninstall/start/stop/restart/status/logs)
+  update            Verificar e atualizar o Gateway mgy para a versão mais recente (-check/-force/-version)
+  version           Exibir informações da versão atual
+  help              Exibir esta mensagem de ajuda
+
+Opções de inicialização do Gateway (para mgy ou mgy run):
+  -port <número>              Porta de escuta HTTP/WebSocket (padrão: 58900, env: MULTIGRAVITY_PORT)
+  -host <host/IP>             Endereço de escuta (padrão: "" todas as interfaces IPv4, ou dual-stack com -ipv6; 127.0.0.1 apenas local)
+  -ipv6                       Ativar escuta dual-stack IPv4/IPv6 para acesso direto IPv6 DDNS/Tailscale (padrão: false, env: MULTIGRAVITY_ENABLE_IPV6=1)
+  -tls-cert <caminho-cert>    Arquivo PEM de certificado HTTPS nativo opcional (com -tls-key, env: MGY_TLS_CERT)
+  -tls-key <caminho-chave>    Arquivo PEM de chave privada HTTPS nativa opcional (recarga automática ACME, env: MGY_TLS_KEY)
+  -tls-port <número>          Porta dedicada para HTTPS nativo (padrão: 58943, env: MGY_TLS_PORT)
+  -qr=<true|false>            Exibir QR code de pareamento ao iniciar (padrão: true)
+  -poll <segundos>            Intervalo de verificação do Antigravity (padrão: 5 s)
+  -ddns <domínio/IP>          Domínio DDNS público ou endereço IP fixo
+  -trust-lan=<true|false>     Confiar no acesso LAN sem código de pareamento (padrão: false, env: MULTIGRAVITY_TRUST_LAN)
+  -prevent-sleep=<bool>       Evitar suspensão do host apenas durante tarefas ativas (padrão: true, env: MGY_PREVENT_SLEEP)
+  -lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th> Idioma da interface e do terminal (padrão: idioma do sistema, env: MGY_LANG)
+  -log-file <caminho>         Gravar logs de execução com rotação automática de 10 MB (env: MULTIGRAVITY_LOG_FILE)
+  -cli                        Iniciar e supervisionar o Antigravity CLI automaticamente (agy --csrf_token=<uuid-aleatório> remote-control serve, env: MGY_AUTO_START_CLI=1)
 `, Version)
 	} else if i18n.IsRu() {
 		fmt.Printf(`Multigravity (mgy) %s — Единый мобильный шлюз для Antigravity
@@ -4917,6 +5053,7 @@ func buildRouterWithOptions(
 			newNotif := notifier.NewNotifier(cfg)
 			gwID, gwName := p.GatewayIdentity()
 			newNotif.SetGatewayIdentity(gwID, gwName)
+			newNotif.SetUpstreamCLIChecker(p.IsCLIUpstream)
 			p.SetNotificationSink(newNotif)
 			sink = newNotif
 		}
@@ -5001,7 +5138,9 @@ func buildRouterWithOptions(
 			return
 		}
 		supported := sink.DesktopPresenceSupported()
+		fgSupported := sink.DesktopForegroundSupported()
 		updated.DesktopPresenceSupported = &supported
+		updated.DesktopForegroundSupported = &fgSupported
 		slog.Info("[PushPrefs] Updated notification alert preferences",
 			"task_completion", updated.TaskCompletion,
 			"task_stall", updated.TaskStall,
@@ -5013,7 +5152,9 @@ func buildRouterWithOptions(
 			"desktop_active_mute", updated.DesktopActiveMute,
 			"desktop_idle_seconds", updated.DesktopIdleSeconds,
 			"desktop_active_mute_approvals", updated.DesktopActiveMuteApprovals,
+			"desktop_approval_delay_seconds", updated.DesktopApprovalDelaySeconds,
 			"desktop_presence_supported", supported,
+			"desktop_foreground_supported", fgSupported,
 		)
 		writeJSON(w, http.StatusOK, updated)
 	})
@@ -5167,6 +5308,9 @@ func buildRouterWithOptions(
 			writeJSON(w, http.StatusConflict, map[string]string{"error": cockpit.CockpitInstallHint, "code": "COCKPIT_REQUIRED"})
 			return
 		}
+		savedPermMode := p.CaptureGlobalPermissionForSwitch(r.Context())
+		doneSwitch := p.BeginOwnedAccountSwitch()
+		defer doneSwitch()
 		slog.Info(fmt.Sprintf("[Cockpit] Switching account to: %s (quit Antigravity first, then Cockpit inject+relaunch)", logx.MaskEmail(targetID)))
 		if err := cockpit.SwitchAccount(targetID); err != nil {
 			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), err)
@@ -5184,7 +5328,7 @@ func buildRouterWithOptions(
 				insp.Scan()
 			}
 		}
-		switchedEmail, epoch := p.FinalizeAccountSwitch(r.Context(), targetID, "manual_switch")
+		switchedEmail, epoch := p.FinalizeAccountSwitch(r.Context(), targetID, "manual_switch", savedPermMode)
 		slog.Info(fmt.Sprintf("[Cockpit] Account switched successfully to: %s (epoch=%d)", logx.MaskEmail(switchedEmail), epoch))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":        "ok",

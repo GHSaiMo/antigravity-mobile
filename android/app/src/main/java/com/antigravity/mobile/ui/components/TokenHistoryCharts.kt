@@ -303,6 +303,7 @@ fun TokenDailyBarsChartContent(
     dailyMatrix: List<DailyTokenRecord>,
     selectedDate: String?,
     colors: AppColors,
+    animateUpdates: Boolean = false,
     onSelectDate: ((String) -> Unit)? = null
 ) {
     val series = remember(dailyMatrix) { TokenHistoryChartData.buildDailyBars(dailyMatrix, 14) }
@@ -328,17 +329,27 @@ fun TokenDailyBarsChartContent(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
-            Text(
-                text = if (series.maxTotal > 0L) {
-                    "峰值 ${formatTokensCompact(series.maxTotal)}".loc
-                } else {
-                    "暂无用量".loc
-                },
-                fontSize = 10.5.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Medium,
-                color = colors.textSecondary
-            )
+            if (series.maxTotal > 0L) {
+                val formattedPeak = formatTokensCompact(series.maxTotal)
+                OdometerInlineFormattedText(
+                    localizedFullText = "峰值 $formattedPeak".loc,
+                    formattedNumber = formattedPeak,
+                    numericValue = series.maxTotal.toDouble(),
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textSecondary,
+                    animateUpdates = animateUpdates
+                )
+            } else {
+                Text(
+                    text = "暂无用量".loc,
+                    fontSize = 10.5.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Medium,
+                    color = colors.textSecondary
+                )
+            }
         }
 
         Column(
@@ -393,11 +404,23 @@ fun TokenDailyBarsChartContent(
                 ) {
                     series.slots.forEach { slot ->
                         val isSelected = (slot.date == selectedDate) && (slot.total > 0L)
-                        val barHeight: Dp = if (series.maxTotal > 0L && slot.total > 0L) {
+                        val targetBarHeight: Dp = if (series.maxTotal > 0L && slot.total > 0L) {
                             val ratio = (slot.total.toFloat() / series.maxTotal.toFloat()).coerceIn(0f, 1f)
                             (BAR_PLOT_HEIGHT * ratio).coerceAtLeast(6.dp)
                         } else {
                             3.dp
+                        }
+                        val barHeight: Dp = if (animateUpdates) {
+                            animateDpAsState(
+                                targetValue = targetBarHeight,
+                                animationSpec = androidx.compose.animation.core.tween(
+                                    durationMillis = 520,
+                                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                ),
+                                label = "dailyBarHeight_${slot.date}"
+                            ).value
+                        } else {
+                            targetBarHeight
                         }
                         val barShape = RoundedCornerShape(
                             topStart = 3.5.dp,
@@ -483,6 +506,7 @@ fun TokenModelBreakdownChartContent(
     dailyMatrix: List<DailyTokenRecord>,
     colors: AppColors,
     modelSummary: List<com.antigravity.mobile.data.model.ModelTokenBreakdown> = emptyList(),
+    animateUpdates: Boolean = false,
     onOpenAllModels: (() -> Unit)? = null
 ) {
     val series = remember(dailyMatrix) { TokenHistoryChartData.buildModelBreakdown(dailyMatrix) }
@@ -604,19 +628,23 @@ fun TokenModelBreakdownChartContent(
                                     maxLines = 1
                                 )
                             }
-                            Text(
+                            OdometerText(
                                 text = formatTokensCompact(slice.tokens),
+                                numericValue = slice.tokens.toDouble(),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 fontWeight = FontWeight.SemiBold,
-                                color = colors.textPrimary
+                                color = colors.textPrimary,
+                                animateUpdates = animateUpdates
                             )
-                            Text(
+                            OdometerText(
                                 text = com.antigravity.mobile.ui.util.L10n.formatPercent(slice.percent, decimals = 1),
+                                numericValue = slice.percent,
                                 fontSize = 10.5.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = colors.textSecondary,
-                                textAlign = TextAlign.End,
+                                animateUpdates = animateUpdates,
+                                horizontalAlignment = Alignment.End,
                                 modifier = Modifier.width(42.dp)
                             )
                         }
@@ -829,12 +857,14 @@ fun TokenHistoryChartCarouselCard(
                         dailyMatrix = dailyMatrix,
                         selectedDate = selectedDate,
                         colors = colors,
+                        animateUpdates = true,
                         onSelectDate = onSelectDate
                     )
                     TokenHistoryChartType.MODEL_BREAKDOWN -> TokenModelBreakdownChartContent(
                         dailyMatrix = dailyMatrix,
                         colors = colors,
                         modelSummary = modelSummary,
+                        animateUpdates = true,
                         onOpenAllModels = onOpenAllModels
                     )
                     TokenHistoryChartType.HEATMAP -> TokenHeatmapGridChartContent(

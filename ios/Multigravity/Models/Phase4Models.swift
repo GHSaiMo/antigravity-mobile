@@ -67,16 +67,102 @@ public struct RemoteHostHop: Codable, Hashable, Sendable {
     public let host: String?
     public let user: String?
     public let port: Int?
+    public let scheme: String?
+
+    public init(host: String? = nil, user: String? = nil, port: Int? = nil, scheme: String? = nil) {
+        self.host = host
+        self.user = user
+        self.port = port
+        self.scheme = scheme
+    }
 }
 
 public struct RemoteMultiHop: Codable, Hashable, Sendable {
     public let hops: [RemoteHostHop]?
+    public let raw: String?
+
+    enum CodingKeys: String, CodingKey {
+        case hops, raw
+    }
+
+    public init(hops: [RemoteHostHop]? = nil, raw: String? = nil) {
+        self.hops = hops
+        self.raw = raw
+    }
+
+    public init(from decoder: Decoder) throws {
+        if let single = try? decoder.singleValueContainer(),
+           let rawStr = try? single.decode(String.self) {
+            let trimmed = rawStr.trimmingCharacters(in: .whitespacesAndNewlines)
+            self.raw = trimmed.isEmpty ? nil : trimmed
+            self.hops = Self.parseHops(from: trimmed)
+            return
+        }
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        let decodedRaw = try container.decodeIfPresent(String.self, forKey: .raw)
+        let decodedHops = try container.decodeIfPresent([RemoteHostHop].self, forKey: .hops)
+        self.raw = decodedRaw
+        if let decodedHops, !decodedHops.isEmpty {
+            self.hops = decodedHops
+        } else if let decodedRaw, !decodedRaw.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            self.hops = Self.parseHops(from: decodedRaw)
+        } else {
+            self.hops = decodedHops
+        }
+    }
+
+    public static func parseHops(from raw: String) -> [RemoteHostHop] {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return [] }
+        return trimmed.split(separator: "|").compactMap { part -> RemoteHostHop? in
+            let seg = String(part).trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !seg.isEmpty else { return nil }
+            if seg.contains("://"), let comps = URLComponents(string: seg) {
+                let scheme = comps.scheme?.lowercased()
+                let host = comps.host?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let user = comps.user?.trimmingCharacters(in: .whitespacesAndNewlines)
+                let port = comps.port
+                if let host, !host.isEmpty {
+                    return RemoteHostHop(
+                        host: host,
+                        user: (user?.isEmpty == false ? user : nil),
+                        port: port,
+                        scheme: scheme
+                    )
+                }
+            }
+            var work = seg
+            var user: String? = nil
+            if let atIdx = work.lastIndex(of: "@") {
+                let u = String(work[..<atIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
+                if !u.isEmpty { user = u }
+                work = String(work[work.index(after: atIdx)...]).trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            var port: Int? = nil
+            if let colonIdx = work.lastIndex(of: ":") {
+                let afterBracket = work.lastIndex(of: "]").map { colonIdx > $0 } ?? true
+                if afterBracket {
+                    let portStr = String(work[work.index(after: colonIdx)...])
+                    let candidateHost = String(work[..<colonIdx])
+                    if let p = Int(portStr), p > 0, p <= 65535,
+                       (!candidateHost.contains(":") || candidateHost.hasPrefix("[")) {
+                        port = p
+                        work = candidateHost
+                    }
+                }
+            }
+            let host = work.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+            guard !host.isEmpty else { return nil }
+            return RemoteHostHop(host: host, user: user, port: port, scheme: nil)
+        }
+    }
 }
 
 public struct RemoteHostDescriptor: Codable, Hashable, Sendable, Identifiable {
     public var id: String {
         if let rid = remoteId, !rid.isEmpty { return rid }
         if let n = name, !n.isEmpty { return n }
+        if let raw = effectiveMultiHopRaw, !raw.isEmpty { return raw }
         if let h = remoteMultiHop?.hops?.first?.host, !h.isEmpty { return h }
         return UUID().uuidString
     }
@@ -85,6 +171,17 @@ public struct RemoteHostDescriptor: Codable, Hashable, Sendable, Identifiable {
     public let description: String?
     public let type: String?
     public let remoteMultiHop: RemoteMultiHop?
+    public let remoteMultiHopRaw: String?
+
+    public var effectiveMultiHopRaw: String? {
+        if let raw = remoteMultiHopRaw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            return raw
+        }
+        if let raw = remoteMultiHop?.raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty {
+            return raw
+        }
+        return nil
+    }
 
     public var displayName: String {
         if let n = name?.trimmingCharacters(in: .whitespacesAndNewlines), !n.isEmpty { return n }
@@ -92,16 +189,26 @@ public struct RemoteHostDescriptor: Codable, Hashable, Sendable, Identifiable {
             if let u = hop.user, !u.isEmpty { return "\(u)@\(h)" }
             return h
         }
+        if let raw = effectiveMultiHopRaw, !raw.isEmpty { return raw }
         return remoteId ?? "SSH Host"
     }
 
     public var hostSummary: String {
-        if let hop = remoteMultiHop?.hops?.first, let h = hop.host, !h.isEmpty {
-            let userPrefix = (hop.user?.isEmpty == false) ? "\(hop.user!)@" : ""
-            let portSuffix = (hop.port != nil && hop.port != 22 && hop.port != 0) ? ":\(hop.port!)" : ""
-            return "\(userPrefix)\(h)\(portSuffix)"
+        if let hops = remoteMultiHop?.hops, !hops.isEmpty {
+            let formatted = hops.compactMap { hop -> String? in
+                guard let h = hop.host?.trimmingCharacters(in: .whitespacesAndNewlines), !h.isEmpty else { return nil }
+                let userPrefix = (hop.user?.isEmpty == false) ? "\(hop.user!)@" : ""
+                let portSuffix = (hop.port != nil && hop.port != 22 && hop.port != 0) ? ":\(hop.port!)" : ""
+                return "\(userPrefix)\(h)\(portSuffix)"
+            }
+            if !formatted.isEmpty {
+                return formatted.joined(separator: " → ")
+            }
         }
-        return description ?? ""
+        if let desc = description?.trimmingCharacters(in: .whitespacesAndNewlines), !desc.isEmpty {
+            return desc
+        }
+        return effectiveMultiHopRaw ?? ""
     }
 }
 
@@ -148,6 +255,7 @@ public struct RemotesListResponse: Codable, Sendable {
     public let environments: [EnvironmentItem]?
     public let jobs: [RemoteConnectJob]?
     public let error: String?
+    public let connectedError: String?
 }
 
 public struct RemoteConnectJobResponse: Codable, Sendable {

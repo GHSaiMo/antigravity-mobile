@@ -25,6 +25,7 @@ type NotificationConfig struct {
 	// APNs (iOS Native Push & Live Activity) fields
 	APNSEnabled             bool
 	APNSRelayURL            string // Stateless APNs relay endpoint (defaults to DefaultAPNSRelayURL)
+	APNSRelayAuthToken      string // Optional Bearer token for self-hosted/private APNs relay Workers (APNS_RELAY_AUTH_TOKEN)
 	LiveActivityPushEnabled bool   // Enable remote Dynamic Island / Live Activity updates via APNs
 	PushStorePath           string // Persisted push token store path (defaults to ~/.multigravity/push_devices.json)
 	PushRedact              bool   // Strip session titles, commands, paths, and text previews from outgoing push relays
@@ -238,6 +239,7 @@ func GetNotificationConfig() NotificationConfig {
 	if apnsRelayURL == "" {
 		apnsRelayURL = DefaultAPNSRelayURL
 	}
+	apnsRelayAuthToken := strings.TrimSpace(os.Getenv("APNS_RELAY_AUTH_TOKEN"))
 	apnsEnabled := true
 	if v := strings.TrimSpace(os.Getenv("APNS_ENABLED")); v != "" {
 		vLower := strings.ToLower(v)
@@ -274,6 +276,7 @@ func GetNotificationConfig() NotificationConfig {
 		SoundComplete:           soundComplete,
 		APNSEnabled:             apnsEnabled,
 		APNSRelayURL:            apnsRelayURL,
+		APNSRelayAuthToken:      apnsRelayAuthToken,
 		LiveActivityPushEnabled: liveActivityPushEnabled,
 		PushStorePath:           pushStorePath,
 		PushRedact:              pushRedact,
@@ -722,6 +725,24 @@ func GetDesktopAppPath() string {
 		return v
 	}
 	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_DESKTOP_APP_PATH"))
+}
+
+// GetDisableTerminal reports whether host policy disables terminal HTTP/WS execution endpoints
+// (MGY_DISABLE_TERMINAL=1 / MULTIGRAVITY_DISABLE_TERMINAL=1). Defaults to false.
+func GetDisableTerminal() bool {
+	return envBoolAny("MGY_DISABLE_TERMINAL", "MULTIGRAVITY_DISABLE_TERMINAL")
+}
+
+// GetDisableTurbo reports whether host policy disables switching to or enabling Turbo / Auto-Run
+// permission modes via the gateway (MGY_DISABLE_TURBO=1 / MULTIGRAVITY_DISABLE_TURBO=1). Defaults to false.
+func GetDisableTurbo() bool {
+	return envBoolAny("MGY_DISABLE_TURBO", "MULTIGRAVITY_DISABLE_TURBO")
+}
+
+// GetDisableRemoteUpdate reports whether host policy disables remote update trigger endpoints
+// (MGY_DISABLE_REMOTE_UPDATE=1 / MULTIGRAVITY_DISABLE_REMOTE_UPDATE=1). Defaults to false.
+func GetDisableRemoteUpdate() bool {
+	return envBoolAny("MGY_DISABLE_REMOTE_UPDATE", "MULTIGRAVITY_DISABLE_REMOTE_UPDATE")
 }
 
 

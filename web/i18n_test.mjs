@@ -314,6 +314,11 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     assert.equal(zlib.gunzipSync(gzBytes).toString("utf8"), raw, `web/i18n/${lang}.json.gz is out of sync with ${lang}.json`);
 
     const pack = JSON.parse(raw);
+    assert.deepEqual(
+      Object.keys(pack).sort(),
+      ["dict", "rules"],
+      `web/i18n/${lang}.json must only have top-level "dict" and "rules" keys (no misplaced root translations)`
+    );
     assert.deepEqual(Object.keys(pack.dict), enKeys, `${lang}.json dict keys must match en.json`);
     for (const [k, v] of Object.entries(pack.dict)) {
       assert.equal(
@@ -374,11 +379,17 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     assert.equal(pack.dict["已复制时间"], expected.copied, `${lang}.json["已复制时间"] must match canonical table`);
   }
 
-  // index.html head preload query version must match I18n.PACK_VERSION
+  // boot.js head preload query version must match I18n.PACK_VERSION, and index.html must load boot.js synchronously in <head>
   const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const bootJs = fs.readFileSync(path.join(__dirname, "js", "boot.js"), "utf8");
   assert.ok(
-    indexHtml.includes(`.json?v=${I18n.PACK_VERSION}"`),
-    `web/index.html i18n preload ?v= must match I18n.PACK_VERSION (${I18n.PACK_VERSION})`
+    bootJs.includes(`.json?v=${I18n.PACK_VERSION}"`),
+    `web/js/boot.js i18n preload ?v= must match I18n.PACK_VERSION (${I18n.PACK_VERSION})`
+  );
+  assert.match(
+    indexHtml,
+    /<head>[\s\S]*?<script src="\/js\/boot\.js\?v=\d+"><\/script>[\s\S]*?<\/head>/,
+    "web/index.html must load /js/boot.js synchronously in <head>"
   );
 
   // Round-2 ru/es/de singular rules, expiry future-tense, archived plural, and MB/GB unit parity
@@ -434,4 +445,87 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("12/20 过期"), "หมดอายุ 12/20");
   assert.equal(I18n.t("20 MB"), "20 MB");
   assert.equal(I18n.t("1 GB"), "1 GB");
+
+  // Post-compact rehydration scope picker keys must resolve inside pack.dict across locales
+  await I18n.setLanguage("en");
+  assert.equal(I18n.t("生效范围"), "Project Scope");
+  assert.equal(I18n.t("全部项目"), "All Projects");
+  assert.equal(I18n.t("仅选中项目"), "Selected Only");
+  assert.equal(I18n.t("排除选中项目"), "Exclude Selected");
+  assert.equal(I18n.t("重试加载"), "Retry");
+
+  await I18n.setLanguage("ja");
+  assert.equal(I18n.t("生效范围"), "対象範囲");
+  assert.equal(I18n.t("仅选中项目"), "選択したプロジェクトのみ");
+
+  await I18n.setLanguage("de");
+  assert.equal(I18n.t("生效范围"), "Projektbereich");
+  assert.equal(I18n.t("排除选中项目"), "Ausgewählte ausschließen");
+
+  // Read-only lifecycle hooks viewer keys must resolve inside pack.dict across locales
+  await I18n.setLanguage("en");
+  assert.equal(I18n.t("生命周期 Hooks"), "Lifecycle Hooks");
+  assert.equal(I18n.t("查看与启停"), "Inspect & toggle");
+  assert.equal(I18n.t("工作区筛选"), "Workspace Filter");
+  assert.equal(I18n.t("仅全局"), "Global Only");
+  assert.equal(I18n.t("扫描告警"), "Warnings");
+
+  await I18n.setLanguage("ja");
+  assert.equal(I18n.t("生命周期 Hooks"), "ライフサイクル Hooks");
+  assert.equal(I18n.t("扫描告警"), "スキャン警告");
+
+  await I18n.setLanguage("de");
+  assert.equal(I18n.t("生命周期 Hooks"), "Lifecycle-Hooks");
+  assert.equal(I18n.t("仅全局"), "Nur global");
+
+  // 14-language visual polish & newly added runtime string/rule regressions
+  await I18n.setLanguage("fr");
+  assert.equal(I18n.t("命令运行中"), "Cmd en cours");
+  assert.equal(I18n.t("定时"), "Plannings");
+  assert.equal(I18n.t("图片上传失败"), "Échec de l'envoi de l'image");
+  assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Brouillon mis à jour depuis MacBook");
+  assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Télécharger le fichier d'origine (25 Mo)");
+  assert.match(I18n.t("文件大小（25 MB）超过当前在线预览上限（20 MB），已禁止在线预览，请直接下载查看。"), /25 Mo.*20 Mo/);
+
+  await I18n.setLanguage("ru");
+  assert.equal(I18n.t("命令运行中"), "Команда");
+  assert.equal(I18n.t("查看与启停"), "Управление");
+  assert.equal(I18n.t("工作区技能"), "Проект");
+  assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Скачать оригинал (25 МБ)");
+
+  await I18n.setLanguage("de");
+  assert.equal(I18n.t("确认执行 (Proceed)"), "Fortfahren");
+  assert.equal(I18n.t("命令运行中"), "Befehl läuft");
+
+  await I18n.setLanguage("id");
+  assert.equal(I18n.t("命令运行中"), "Perintah aktif");
+  assert.equal(I18n.t("：确保"), ": Pastikan koneksi persisten (HTTP/2, gRPC) ke ");
+
+  await I18n.setLanguage("th");
+  assert.equal(I18n.t("界面语言"), "ภาษา");
+  assert.equal(I18n.t("Linux 网关"), "เกตเวย์ Linux");
+  assert.equal(I18n.t("命令运行中"), "กำลังรันคำสั่ง");
+
+  // Regression guard: zero medical pill/capsule calques and zero forbidden reverse-proxy wording across packs
+  const medicalCalques = {
+    en: /\bcapsules?\b/i,
+    ja: /(カプセル|ピル)/,
+    ko: /캡슐/,
+    tr: /\bkapsül\w*/i,
+    "pt-BR": /\b(pílula|pílulas|cápsula|cápsulas)\b/i,
+    de: /\b\w*-?Pill\b/i,
+  };
+  for (const [lang, re] of Object.entries(medicalCalques)) {
+    const pack = readPackJson(lang);
+    for (const [k, v] of Object.entries(pack.dict)) {
+      assert.equal(re.test(v), false, `Medical pill/capsule calque in ${lang}.json[${k}]: ${v}`);
+    }
+  }
+  const ALL_FORBIDDEN_RE = /(反代|反向代理|封号|封號|reverse[\s-]*proxy|リバースプロキシ)/i;
+  for (const lang of PACK_LANGS) {
+    const pack = readPackJson(lang);
+    for (const [k, v] of Object.entries(pack.dict)) {
+      assert.equal(ALL_FORBIDDEN_RE.test(v), false, `Forbidden phrase in ${lang}.json[${k}]: ${v}`);
+    }
+  }
 });

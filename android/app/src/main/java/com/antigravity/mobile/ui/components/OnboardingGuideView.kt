@@ -210,19 +210,23 @@ fun OnboardingGuideView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentBlue.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "1",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accentBlue
-                        )
+                    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.1f) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentBlue.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "1",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accentBlue,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                     Text(
                         text = "在电脑上启动网关服务".loc,
@@ -254,52 +258,25 @@ fun OnboardingGuideView(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 24.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                modifier = Modifier.weight(1f, fill = false)
+                        val useStackedPromptHeader = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.3f
+                        val renderRecommendedPill: @Composable () -> Unit = {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(colors.accentIndigo.copy(alpha = 0.14f))
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.AutoAwesome,
-                                    contentDescription = null,
-                                    tint = colors.accentIndigo,
-                                    modifier = Modifier.size(13.dp)
-                                )
                                 Text(
-                                    text = "发给电脑上的 AI Agent".loc,
-                                    fontSize = 12.sp,
+                                    text = "推荐".loc,
+                                    fontSize = 9.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = colors.textPrimary,
+                                    color = colors.accentIndigo,
                                     maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f, fill = false)
+                                    softWrap = false
                                 )
-                                Box(
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(colors.accentIndigo.copy(alpha = 0.14f))
-                                        .padding(horizontal = 5.dp, vertical = 1.dp)
-                                ) {
-                                    Text(
-                                        text = "推荐".loc,
-                                        fontSize = 9.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = colors.accentIndigo,
-                                        maxLines = 1,
-                                        softWrap = false
-                                    )
-                                }
                             }
-
-                            Spacer(modifier = Modifier.width(6.dp))
-
+                        }
+                        val renderCopyButton: @Composable () -> Unit = {
                             Box(
                                 modifier = Modifier
                                     .defaultMinSize(minWidth = 66.dp)
@@ -310,7 +287,7 @@ fun OnboardingGuideView(
                                         else colors.accentBlue.copy(alpha = 0.12f)
                                     )
                                     .clickable(onClick = { copyCommand(agentInstallPrompt, "agent") })
-                                    .padding(horizontal = 7.dp, vertical = 2.dp),
+                                    .padding(horizontal = 7.dp, vertical = 3.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Row(
@@ -332,6 +309,75 @@ fun OnboardingGuideView(
                                         softWrap = false
                                     )
                                 }
+                            }
+                        }
+                        if (useStackedPromptHeader) {
+                            Column(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = colors.accentIndigo,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "发给电脑上的 AI Agent".loc,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    renderRecommendedPill()
+                                    renderCopyButton()
+                                }
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 24.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier.weight(1f, fill = false)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = colors.accentIndigo,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Text(
+                                        text = "发给电脑上的 AI Agent".loc,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = colors.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    renderRecommendedPill()
+                                }
+
+                                Spacer(modifier = Modifier.width(6.dp))
+
+                                renderCopyButton()
                             }
                         }
 
@@ -715,19 +761,23 @@ fun OnboardingGuideView(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(24.dp)
-                            .clip(CircleShape)
-                            .background(colors.accentIndigo.copy(alpha = 0.15f)),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = "2",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = colors.accentIndigo
-                        )
+                    com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.1f) {
+                        Box(
+                            modifier = Modifier
+                                .size(24.dp)
+                                .clip(CircleShape)
+                                .background(colors.accentIndigo.copy(alpha = 0.15f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = "2",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = colors.accentIndigo,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                     Text(
                         text = "扫码一键自动配对".loc,
@@ -751,7 +801,7 @@ fun OnboardingGuideView(
                     },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(44.dp)
+                        .heightIn(min = 44.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(
                             Brush.horizontalGradient(

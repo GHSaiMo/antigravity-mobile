@@ -412,6 +412,7 @@ public struct InteractionSubmitRequest: Codable, Sendable {
     public let cascadeId: String
     public let trajectoryId: String
     public let stepIndex: Int
+    public let expectedStepIndex: Int?
     public let type: String
     public let optionId: String?
     public let scope: Int?
@@ -425,6 +426,7 @@ public struct InteractionSubmitRequest: Codable, Sendable {
         cascadeId: String,
         trajectoryId: String,
         stepIndex: Int,
+        expectedStepIndex: Int? = nil,
         type: String,
         optionId: String? = nil,
         scope: Int? = 1,
@@ -437,6 +439,7 @@ public struct InteractionSubmitRequest: Codable, Sendable {
         self.cascadeId = cascadeId
         self.trajectoryId = trajectoryId
         self.stepIndex = stepIndex
+        self.expectedStepIndex = expectedStepIndex
         self.type = type
         self.optionId = optionId
         self.scope = scope

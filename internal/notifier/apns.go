@@ -91,6 +91,29 @@ type APNsRelayClient struct {
 	criticalRateLimitUntil time.Time
 	redactMu               sync.RWMutex
 	redact                 bool
+	authTokenMu            sync.RWMutex
+	authToken              string
+}
+
+// SetAuthToken configures an optional Bearer token sent in Authorization headers to the APNs relay.
+// When empty, no Authorization header is sent.
+func (c *APNsRelayClient) SetAuthToken(token string) {
+	if c == nil {
+		return
+	}
+	c.authTokenMu.Lock()
+	c.authToken = strings.TrimSpace(token)
+	c.authTokenMu.Unlock()
+}
+
+// AuthToken returns the configured APNs relay Bearer token, if any.
+func (c *APNsRelayClient) AuthToken() string {
+	if c == nil {
+		return ""
+	}
+	c.authTokenMu.RLock()
+	defer c.authTokenMu.RUnlock()
+	return c.authToken
 }
 
 // SetRedact toggles strict push redaction (stripping gateway labels/subtitles on outgoing APNs payloads).
@@ -126,6 +149,9 @@ func NewAPNsRelayClient(relayURL string, store *PushDeviceStore) *APNsRelayClien
 		alertSem: make(chan struct{}, 8),
 		client: &http.Client{
 			Timeout: 10 * time.Second,
+			CheckRedirect: func(*http.Request, []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
 			Transport: &http.Transport{
 				Proxy:               http.ProxyFromEnvironment,
 				MaxIdleConns:        16,
@@ -530,6 +556,9 @@ func (c *APNsRelayClient) postRelay(ctx context.Context, path string, body any, 
 			return nil, fmt.Errorf("create apns relay request: %w", err)
 		}
 		req.Header.Set("Content-Type", "application/json; charset=utf-8")
+		if tok := c.AuthToken(); tok != "" {
+			req.Header.Set("Authorization", "Bearer "+tok)
+		}
 
 		resp, err := c.client.Do(req)
 		if err != nil {
@@ -540,6 +569,10 @@ func (c *APNsRelayClient) postRelay(ctx context.Context, path string, body any, 
 
 		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 		resp.Body.Close()
+
+		if resp.StatusCode >= 300 && resp.StatusCode < 400 {
+			return nil, fmt.Errorf("apns relay redirect blocked (%d)", resp.StatusCode)
+		}
 
 		var parsed APNsRelayResponse
 		_ = json.Unmarshal(respBody, &parsed)

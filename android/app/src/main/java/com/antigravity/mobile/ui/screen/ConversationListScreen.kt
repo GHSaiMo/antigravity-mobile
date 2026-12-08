@@ -162,6 +162,8 @@ fun ConversationListScreen(
     val groupConversationsByWorkspace by viewModel.prefs.groupConversationsByWorkspaceFlow.collectAsStateWithLifecycle()
     val showHomeStatusFilterBar by viewModel.prefs.showHomeStatusFilterBarFlow.collectAsStateWithLifecycle()
     val showConversationBranchBadge by viewModel.prefs.showConversationBranchBadgeFlow.collectAsStateWithLifecycle()
+    val showActiveHostAsHomeTitle by viewModel.prefs.showActiveHostAsHomeTitleFlow.collectAsStateWithLifecycle()
+    val isDemoMode by viewModel.prefs.isDemoModeFlow.collectAsStateWithLifecycle()
     val selectedStatusFilter by viewModel.selectedStatusFilter.collectAsStateWithLifecycle()
     val statusFilterCounts by viewModel.statusFilterCounts.collectAsStateWithLifecycle()
     val isGroupedByWorkspace by viewModel.isGroupedByWorkspace.collectAsStateWithLifecycle()
@@ -276,6 +278,18 @@ fun ConversationListScreen(
         gatewayProfiles.firstOrNull { it.id == activeGatewayId } ?: gatewayProfiles.firstOrNull()
     }
     val hasMultipleGateways = gatewayProfiles.size > 1
+    val resolvedHomeLargeTitle = remember(
+        showActiveHostAsHomeTitle,
+        isDemoMode,
+        hasMultipleGateways,
+        activeGateway?.resolvedDisplayName
+    ) {
+        if (showActiveHostAsHomeTitle && !isDemoMode && hasMultipleGateways) {
+            activeGateway?.resolvedDisplayName?.trim()?.takeIf { it.isNotEmpty() } ?: "Multigravity"
+        } else {
+            "Multigravity"
+        }
+    }
     val hasInactivePendingAction = remember(gatewayProfiles, activeGatewayId, gatewaySummaries) {
         val aid = activeGateway?.id
         gatewayProfiles.size > 1 && gatewaySummaries.any { (pid, snap) ->
@@ -829,6 +843,7 @@ fun ConversationListScreen(
                                     )
                                 }
                             },
+                            largeTitleText = resolvedHomeLargeTitle,
                             largeTitleAlpha = largeTitleAlpha,
                             largeTitleDragOffsetX = animatedLargeDragX,
                             topPadding = topBarHeight,
@@ -970,7 +985,7 @@ fun ConversationListScreen(
                 .fillMaxWidth()
                 .background(colors.background)
                 .statusBarsPadding()
-                .height(52.dp)
+                .heightIn(min = 52.dp)
         ) {
             // Settings Button (Left — tap opens Settings, long-press copies field diagnostic logs)
             Box(
@@ -1453,7 +1468,8 @@ fun ConversationListScreen(
                     },
                     onDismiss = { showSettingsSheet = false },
                     onLoadModels = { viewModel.loadModelCatalog(force = true) },
-                    onSaveFavoriteModels = { f1, f2 -> viewModel.saveFavoriteModels(f1, f2) }
+                    onSaveFavoriteModels = { f1, f2 -> viewModel.saveFavoriteModels(f1, f2) },
+                    onSaveOrchestratorExecutorModel = { id -> viewModel.saveOrchestratorExecutorModel(id) }
                 )
             }
         }
@@ -2342,6 +2358,7 @@ private fun ConversationListContent(
     contentResults: List<com.antigravity.mobile.data.model.ConversationSearchResult>,
     isSearchingContent: Boolean,
     onSelectContentHit: (com.antigravity.mobile.data.model.ConversationSearchResult) -> Unit,
+    largeTitleText: String = "Multigravity",
     largeTitleAlpha: Float,
     largeTitleDragOffsetX: Float = 0f,
     topPadding: Dp,
@@ -2509,12 +2526,14 @@ private fun ConversationListContent(
         }
     }
 
+    val listDensity = LocalDensity.current
+    val searchBarClearance = if (listDensity.fontScale >= 1.35f) 114.dp else 92.dp
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(
             top = topPadding + 4.dp,
-            bottom = navBottomPadding + 92.dp,
+            bottom = navBottomPadding + searchBarClearance,
             start = 16.dp,
             end = 16.dp
         ),
@@ -2533,11 +2552,13 @@ private fun ConversationListContent(
                     }
             ) {
                 Text(
-                    text = "Multigravity",
+                    text = largeTitleText,
                     fontSize = 34.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = (-0.5).sp,
                     color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier
                         .onGloballyPositioned { onLargeTitleBoundsChanged(it.boundsInRoot()) }
                         .graphicsLayer {
@@ -3667,11 +3688,11 @@ private fun BranchGroupDrawer(
             }
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            // Fixed-height header row (prevents any vertical height jitter between collapsed & expanded)
+            // Adaptive min-height header row (prevents vertical jitter while avoiding large-font clipping)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(35.dp)
+                    .heightIn(min = 35.dp)
                     .clickable(onClick = onToggle)
                     .drawBehind {
                         if (stemAlpha > 0.01f) {
@@ -3685,12 +3706,13 @@ private fun BranchGroupDrawer(
                                 cap = StrokeCap.Round
                             )
                         }
-                    }
+                    },
+                contentAlignment = Alignment.CenterStart
             ) {
                 Row(
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp),
+                        .fillMaxWidth()
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {

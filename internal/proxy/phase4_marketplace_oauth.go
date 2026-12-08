@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
@@ -44,6 +45,152 @@ func isAuthURLOptionalMode(mode string) bool {
 	default:
 		return false
 	}
+}
+
+type oauthLoopbackKey struct {
+	port int
+	path string
+}
+
+const (
+	oauthLoopbackTargetTTL  = 15 * time.Minute
+	oauthLoopbackMaxTargets = 64
+)
+
+func normalizeOAuthCallbackPath(rawPath string) string {
+	clean := path.Clean("/" + strings.TrimSpace(rawPath))
+	if clean != "/" {
+		clean = strings.TrimRight(clean, "/")
+	}
+	return clean
+}
+
+func extractLoopbackOAuthTargets(rawAuthURL string) []oauthLoopbackKey {
+	u, err := url.Parse(strings.TrimSpace(rawAuthURL))
+	if err != nil {
+		return nil
+	}
+	q := u.Query()
+	var targets []oauthLoopbackKey
+	for _, key := range []string{"redirect_uri", "redirect_url", "callback", "return_to"} {
+		val := strings.TrimSpace(q.Get(key))
+		if val == "" {
+			continue
+		}
+		ru, rerr := url.Parse(val)
+		if rerr != nil {
+			continue
+		}
+		if !strings.EqualFold(ru.Scheme, "http") || ru.User != nil || strings.Contains(ru.Path, "..") {
+			continue
+		}
+		h := strings.ToLower(ru.Hostname())
+		if h != "127.0.0.1" && h != "localhost" && h != "::1" {
+			continue
+		}
+		portNum, perr := strconv.Atoi(ru.Port())
+		if perr != nil || portNum < 1024 || portNum > 65535 {
+			continue
+		}
+		targets = append(targets, oauthLoopbackKey{
+			port: portNum,
+			path: normalizeOAuthCallbackPath(ru.Path),
+		})
+	}
+	return targets
+}
+
+func (p *Proxy) oauthNow() time.Time {
+	if p != nil && p.oauthLoopbackNow != nil {
+		return p.oauthLoopbackNow()
+	}
+	return time.Now()
+}
+
+func (p *Proxy) registerLoopbackOAuthTargetsFromAuthURL(rawAuthURL string) {
+	if p == nil {
+		return
+	}
+	targets := extractLoopbackOAuthTargets(rawAuthURL)
+	if len(targets) == 0 {
+		return
+	}
+	lsPort, _ := p.ActiveUpstream()
+	now := p.oauthNow()
+	expiresAt := now.Add(oauthLoopbackTargetTTL)
+
+	p.oauthLoopbackMu.Lock()
+	defer p.oauthLoopbackMu.Unlock()
+	if p.oauthLoopbackTargets == nil {
+		p.oauthLoopbackTargets = make(map[oauthLoopbackKey]time.Time)
+	}
+	for k, exp := range p.oauthLoopbackTargets {
+		if !now.Before(exp) {
+			delete(p.oauthLoopbackTargets, k)
+		}
+	}
+	for _, target := range targets {
+		if (lsPort > 0 && target.port == lsPort) || p.isGatewayListenPort(target.port) {
+			continue
+		}
+		if _, exists := p.oauthLoopbackTargets[target]; !exists && len(p.oauthLoopbackTargets) >= oauthLoopbackMaxTargets {
+			var oldestKey oauthLoopbackKey
+			var oldestExp time.Time
+			for k, exp := range p.oauthLoopbackTargets {
+				if oldestExp.IsZero() || exp.Before(oldestExp) {
+					oldestExp = exp
+					oldestKey = k
+				}
+			}
+			delete(p.oauthLoopbackTargets, oldestKey)
+		}
+		p.oauthLoopbackTargets[target] = expiresAt
+	}
+}
+
+func (p *Proxy) isRegisteredLoopbackOAuthTarget(port int, rawPath string) bool {
+	if p == nil || port <= 0 {
+		return false
+	}
+	key := oauthLoopbackKey{
+		port: port,
+		path: normalizeOAuthCallbackPath(rawPath),
+	}
+	now := p.oauthNow()
+	p.oauthLoopbackMu.Lock()
+	defer p.oauthLoopbackMu.Unlock()
+	if p.oauthLoopbackTargets == nil {
+		return false
+	}
+	exp, exists := p.oauthLoopbackTargets[key]
+	if !exists {
+		return false
+	}
+	if !now.Before(exp) {
+		delete(p.oauthLoopbackTargets, key)
+		return false
+	}
+	return true
+}
+
+func (p *Proxy) getOAuthLoopbackClient() *http.Client {
+	p.oauthLoopbackMu.Lock()
+	defer p.oauthLoopbackMu.Unlock()
+	if p.oauthLoopbackClient == nil {
+		p.oauthLoopbackClient = &http.Client{
+			Timeout: 10 * time.Second,
+			Transport: &http.Transport{
+				Proxy:                 nil, // Never route loopback OAuth callbacks through HTTP_PROXY/HTTPS_PROXY
+				MaxIdleConns:          4,
+				IdleConnTimeout:       30 * time.Second,
+				ResponseHeaderTimeout: 10 * time.Second,
+			},
+			CheckRedirect: func(req *http.Request, via []*http.Request) error {
+				return http.ErrUseLastResponse
+			},
+		}
+	}
+	return p.oauthLoopbackClient
 }
 
 func isLoopbackOAuthURL(rawAuthURL string) bool {
@@ -557,6 +704,9 @@ func (p *Proxy) HandlePluginManageExtra(w http.ResponseWriter, r *http.Request) 
 			})
 			return
 		}
+		if authURL != "" {
+			p.registerLoopbackOAuthTargetsFromAuthURL(authURL)
+		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":                 true,
 			"authUrl":            authURL,
@@ -726,6 +876,9 @@ func (p *Proxy) HandleMcpOAuth(w http.ResponseWriter, r *http.Request) {
 			})
 			return
 		}
+		if authURL != "" {
+			p.registerLoopbackOAuthTargetsFromAuthURL(authURL)
+		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":                 true,
 			"authUrl":            authURL,
@@ -836,6 +989,9 @@ func (p *Proxy) validateLoopbackCallbackURLForLang(rawURL string, reqHost string
 	if lsPort, _ := p.ActiveUpstream(); lsPort > 0 && portNum == lsPort {
 		return nil, fmt.Errorf("%s", i18n.T14For(l, "禁止向受保护内部服务端口转发", "禁止向受保護的內部服務連接埠轉發", "Forwarding to protected internal service port is forbidden", "保護された内部サービスポートへの転送は禁止されています", "Korunan dahili hizmet portuna yönlendirme yasaktır", "Cấm chuyển tiếp tới cổng dịch vụ nội bộ được bảo vệ", "보호된 내부 서비스 포트로의 전달이 금지되어 있습니다", "Encaminhamento para porta de serviço interno protegida é proibido", "Пересылка на защищённый порт внутренней службы запрещена", "Está prohibido reenviar a un puerto de servicio interno protegido", "Weiterleitung an einen geschützten internen Dienst-Port ist nicht zulässig", "Le transfert vers un port de service interne protégé est interdit", "Meneruskan ke port layanan internal yang dilindungi dilarang", "ไม่อนุญาตให้ส่งต่อไปยังพอร์ตบริการภายในที่ได้รับการปกป้อง"))
 	}
+	if p.isGatewayListenPort(portNum) {
+		return nil, fmt.Errorf("%s", i18n.T14For(l, "禁止向网关自身端口转发", "禁止向閘道自身連接埠轉發", "Forwarding to the gateway's own port is forbidden", "ゲートウェイ自身のポートへの転送は禁止されています", "Ağ geçidinin kendi portuna yönlendirme yasaktır", "Cấm chuyển tiếp tới chính cổng của gateway", "게이트웨이 자체 포트로의 전달이 금지되어 있습니다", "Encaminhamento para a própria porta do gateway é proibido", "Пересылка на собственный порт шлюза запрещена", "Está prohibido reenviar al propio puerto del gateway", "Weiterleitung an den eigenen Port des Gateways ist nicht zulässig", "Le transfert vers le propre port de la passerelle est interdit", "Meneruskan ke port gateway itu sendiri dilarang", "ไม่อนุญาตให้ส่งต่อไปยังพอร์ตของ Gateway เอง"))
+	}
 	if _, reqPortStr, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
 		if gwPort, perr := strconv.Atoi(reqPortStr); perr == nil && gwPort > 0 && portNum == gwPort {
 			return nil, fmt.Errorf("%s", i18n.T14For(l, "禁止向网关自身端口转发", "禁止向閘道自身連接埠轉發", "Forwarding to the gateway's own port is forbidden", "ゲートウェイ自身のポートへの転送は禁止されています", "Ağ geçidinin kendi portuna yönlendirme yasaktır", "Cấm chuyển tiếp tới chính cổng của gateway", "게이트웨이 자체 포트로의 전달이 금지되어 있습니다", "Encaminhamento para a própria porta do gateway é proibido", "Пересылка на собственный порт шлюза запрещена", "Está prohibido reenviar al propio puerto del gateway", "Weiterleitung an den eigenen Port des Gateways ist nicht zulässig", "Le transfert vers le propre port de la passerelle est interdit", "Meneruskan ke port gateway itu sendiri dilarang", "ไม่อนุญาตให้ส่งต่อไปยังพอร์ตของ Gateway เอง"))
@@ -843,6 +999,9 @@ func (p *Proxy) validateLoopbackCallbackURLForLang(rawURL string, reqHost string
 	}
 	if strings.Contains(u.Path, "..") {
 		return nil, fmt.Errorf("%s", i18n.T14For(l, "无效的回调路径", "無效的回呼路徑", "Invalid callback path", "無効なコールバックパスです", "Geçersiz geri çağırım yolu", "Đường dẫn callback không hợp lệ", "유효하지 않은 콜백 경로입니다", "Caminho de callback inválido", "Некорректный путь обратного вызова", "Ruta de devolución de llamada no válida", "Ungültiger Callback-Pfad", "Chemin de rappel invalide", "Jalur callback tidak valid", "เส้นทางเรียกกลับไม่ถูกต้อง"))
+	}
+	if !p.isRegisteredLoopbackOAuthTarget(portNum, u.Path) {
+		return nil, fmt.Errorf("%s", i18n.T14For(l, "未找到对应的活跃 OAuth 授权回调端口，请重新发起授权", "未找到對應的活躍 OAuth 授權回呼連接埠，請重新發起授權", "No active OAuth callback target matches this port and path; please restart sign-in", "一致する有効な OAuth コールバック先が見つかりません。サインインをやり直してください", "Bu port ve yol ile eşleşen etkin OAuth geri çağırım hedefi bulunamadı; lütfen oturum açmayı yeniden başlatın", "Không tìm thấy đích callback OAuth đang hoạt động khớp với cổng và đường dẫn này; vui lòng bắt đầu đăng nhập lại", "이 포트 및 경로와 일치하는 활성 OAuth 콜백 대상을 찾을 수 없습니다. 로그인을 다시 시작해 주세요", "Nenhum destino de callback OAuth ativo corresponde a esta porta e caminho; reinicie o login", "Не найдена активная цель OAuth-колбэка для этого порта и пути; начните вход заново", "No hay ningún destino de devolución de llamada OAuth activo que coincida con este puerto y ruta; reinicia el inicio de sesión", "Kein aktives OAuth-Callback-Ziel für diesen Port und Pfad gefunden; bitte Anmeldung neu starten", "Aucune cible de rappel OAuth active ne correspond à ce port et à ce chemin ; veuillez relancer la connexion", "Tidak ada target callback OAuth aktif yang cocok dengan port dan jalur ini; silakan mulai ulang proses masuk", "ไม่พบปลายทาง OAuth callback ที่ใช้งานอยู่ซึ่งตรงกับพอร์ตและเส้นทางนี้ กรุณาเริ่มลงชื่อเข้าใช้อีกครั้ง"))
 	}
 	// Normalize host to 127.0.0.1 so DNS cannot be abused.
 	if host == "localhost" {
@@ -872,13 +1031,7 @@ func (p *Proxy) handleLoopbackOAuthCallbackForward(w http.ResponseWriter, r *htt
 		writeRPCError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	client := &http.Client{
-		Timeout: 10 * time.Second,
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-	}
-	resp, err := client.Do(fwdReq)
+	resp, err := p.getOAuthLoopbackClient().Do(fwdReq)
 	if err != nil {
 		writeRPCError(w, http.StatusBadGateway, fmt.Sprintf(i18n.T14For(uiLang, "转发至本机 OAuth 监听端口失败: %v", "轉發至本機 OAuth 監聽連接埠失敗: %v", "Failed to forward to local OAuth listener: %v", "ローカル OAuth リスナーへの転送に失敗しました: %v", "Yerel OAuth dinleyicisine iletilemedi: %v", "Chuyển tiếp tới cổng lắng nghe OAuth cục bộ thất bại: %v", "로컬 OAuth 리스너로 전달하지 못했습니다: %v", "Falha ao encaminhar para o ouvinte OAuth local: %v", "Не удалось переслать запрос локальному OAuth-слушателю: %v", "No se pudo reenviar al oyente OAuth local: %v", "Weiterleitung an den lokalen OAuth-Listener fehlgeschlagen: %v", "Échec du transfert vers le port d'écoute OAuth local : %v", "Gagal meneruskan ke listener OAuth lokal: %v", "ส่งต่อไปยังพอร์ตรับฟัง OAuth ในเครื่องไม่สำเร็จ: %v"), err))
 		return

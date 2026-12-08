@@ -116,50 +116,8 @@ function resolveFileIcon(nameOrUrl) {
 }
 
 const latexSymbolLookup = {
-  // Blackboard bold (\mathbb & \mathbbm)
-  "mathbb{A}": "𝔸", "mathbb{B}": "𝔹", "mathbb{C}": "ℂ", "mathbf{C}": "ℂ",
-  "mathbb{D}": "𝔻", "mathbb{E}": "𝔼", "mathbb{F}": "𝔽", "mathbb{G}": "𝔾",
-  "mathbb{H}": "ℍ", "mathbb{I}": "𝕀", "mathbb{J}": "𝕁", "mathbb{K}": "𝕂",
-  "mathbb{L}": "𝕃", "mathbb{M}": "𝕄", "mathbb{N}": "ℕ", "mathbf{N}": "ℕ",
-  "mathbb{O}": "𝕆", "mathbb{P}": "ℙ", "mathbb{Q}": "ℚ", "mathbf{Q}": "ℚ",
-  "mathbb{R}": "ℝ", "mathbf{R}": "ℝ", "mathbb{S}": "𝕊", "mathbb{T}": "𝕋",
-  "mathbb{U}": "𝕌", "mathbb{V}": "𝕍", "mathbb{W}": "𝕎", "mathbb{X}": "𝕏",
-  "mathbb{Y}": "𝕐", "mathbb{Z}": "ℤ", "mathbf{Z}": "ℤ",
-  "mathbb{0}": "𝟘", "mathbb{1}": "𝟙", "mathbbm{1}": "𝟙", "mathbb{k}": "𝕜",
-
-  // Calligraphic (\mathcal) - full A..Z
-  "mathcal{A}": "𝒜", "mathcal{B}": "ℬ", "mathcal{C}": "𝒞", "mathcal{D}": "𝒟",
-  "mathcal{E}": "ℰ", "mathcal{F}": "ℱ", "mathcal{G}": "𝒢", "mathcal{H}": "ℋ",
-  "mathcal{I}": "ℐ", "mathcal{J}": "𝒥", "mathcal{K}": "𝒦", "mathcal{L}": "ℒ",
-  "mathcal{M}": "ℳ", "mathcal{N}": "𝒩", "mathcal{O}": "𝒪", "mathcal{P}": "𝒫",
-  "mathcal{Q}": "𝒬", "mathcal{R}": "ℛ", "mathcal{S}": "𝒮", "mathcal{T}": "𝒯",
-  "mathcal{U}": "𝒰", "mathcal{V}": "𝒱", "mathcal{W}": "𝒲", "mathcal{X}": "𝒳",
-  "mathcal{Y}": "𝒴", "mathcal{Z}": "𝒵",
-
-  // Script (\mathscr) - full A..Z
-  "mathscr{A}": "𝒜", "mathscr{B}": "ℬ", "mathscr{C}": "𝒞", "mathscr{D}": "𝒟",
-  "mathscr{E}": "ℰ", "mathscr{F}": "ℱ", "mathscr{G}": "𝒢", "mathscr{H}": "ℋ",
-  "mathscr{I}": "ℐ", "mathscr{J}": "𝒥", "mathscr{K}": "𝒦", "mathscr{L}": "ℒ",
-  "mathscr{M}": "ℳ", "mathscr{N}": "𝒩", "mathscr{O}": "𝒪", "mathscr{P}": "𝒫",
-  "mathscr{Q}": "𝒬", "mathscr{R}": "ℛ", "mathscr{S}": "𝒮", "mathscr{T}": "𝒯",
-  "mathscr{U}": "𝒰", "mathscr{V}": "𝒱", "mathscr{W}": "𝒲", "mathscr{X}": "𝒳",
-  "mathscr{Y}": "𝒴", "mathscr{Z}": "𝒵",
-
-  // Fraktur (\mathfrak) - A..Z, a..z
-  "mathfrak{A}": "𝔄", "mathfrak{B}": "𝔅", "mathfrak{C}": "ℭ", "mathfrak{D}": "𝔇",
-  "mathfrak{E}": "𝔈", "mathfrak{F}": "𝔉", "mathfrak{G}": "𝔊", "mathfrak{H}": "ℌ",
-  "mathfrak{I}": "ℑ", "mathfrak{J}": "𝔍", "mathfrak{K}": "𝔎", "mathfrak{L}": "𝔏",
-  "mathfrak{M}": "𝔐", "mathfrak{N}": "𝔑", "mathfrak{O}": "𝔒", "mathfrak{P}": "𝔓",
-  "mathfrak{Q}": "𝔔", "mathfrak{R}": "ℜ", "mathfrak{S}": "𝔖", "mathfrak{T}": "𝔗",
-  "mathfrak{U}": "𝔘", "mathfrak{V}": "𝔙", "mathfrak{W}": "𝔚", "mathfrak{X}": "𝔛",
-  "mathfrak{Y}": "𝔜", "mathfrak{Z}": "ℨ",
-  "mathfrak{a}": "𝔞", "mathfrak{b}": "𝔟", "mathfrak{c}": "𝔠", "mathfrak{d}": "𝔡",
-  "mathfrak{e}": "𝔢", "mathfrak{f}": "𝔣", "mathfrak{g}": "𝔤", "mathfrak{h}": "𝔥",
-  "mathfrak{i}": "𝔦", "mathfrak{j}": "𝔧", "mathfrak{k}": "𝔨", "mathfrak{l}": "𝔩",
-  "mathfrak{m}": "𝔪", "mathfrak{n}": "𝔫", "mathfrak{o}": "𝔬", "mathfrak{p}": "𝔭",
-  "mathfrak{q}": "𝔮", "mathfrak{r}": "𝔯", "mathfrak{s}": "𝔰", "mathfrak{t}": "𝔱",
-  "mathfrak{u}": "𝔲", "mathfrak{v}": "𝔳", "mathfrak{w}": "𝔴", "mathfrak{x}": "𝔵",
-  "mathfrak{y}": "𝔶", "mathfrak{z}": "𝔷",
+  // Math alphabet commands (\mathcal, \mathscr, \mathbb, \mathbbm, \mathds, \mathfrak, \mathbfcal,
+  // \cal, \Bbb, \frak) are handled by replaceMathFontCommands.
 
   // Delimiters, Brackets & Norms
   "langle": "⟨", "rangle": "⟩",
@@ -279,6 +237,323 @@ const wordBoundaryCommands = new Set([
   "log", "ln", "lg", "sin", "cos", "tan", "cot", "sec", "csc", "Pr"
 ]);
 
+const MATH_FONT_MAPS = {
+  script: {
+    A: "𝒜", B: "ℬ", C: "𝒞", D: "𝒟", E: "ℰ", F: "ℱ", G: "𝒢", H: "ℋ",
+    I: "ℐ", J: "𝒥", K: "𝒦", L: "ℒ", M: "ℳ", N: "𝒩", O: "𝒪", P: "𝒫",
+    Q: "𝒬", R: "ℛ", S: "𝒮", T: "𝒯", U: "𝒰", V: "𝒱", W: "𝒲", X: "𝒳",
+    Y: "𝒴", Z: "𝒵",
+    a: "𝒶", b: "𝒷", c: "𝒸", d: "𝒹", e: "ℯ", f: "𝒻", g: "ℊ", h: "𝒽",
+    i: "𝒾", j: "𝒿", k: "𝓀", l: "𝓁", m: "𝓂", n: "𝓃", o: "ℴ", p: "𝓅",
+    q: "𝓆", r: "𝓇", s: "𝓈", t: "𝓉", u: "𝓊", v: "𝓋", w: "𝓌", x: "𝓍",
+    y: "𝓎", z: "𝓏"
+  },
+  blackboard: {
+    A: "𝔸", B: "𝔹", C: "ℂ", D: "𝔻", E: "𝔼", F: "𝔽", G: "𝔾", H: "ℍ",
+    I: "𝕀", J: "𝕁", K: "𝕂", L: "𝕃", M: "𝕄", N: "ℕ", O: "𝕆", P: "ℙ",
+    Q: "ℚ", R: "ℝ", S: "𝕊", T: "𝕋", U: "𝕌", V: "𝕍", W: "𝕎", X: "𝕏",
+    Y: "𝕐", Z: "ℤ",
+    a: "𝕒", b: "𝕓", c: "𝕔", d: "𝕕", e: "𝕖", f: "𝕗", g: "𝕘", h: "𝕙",
+    i: "𝕚", j: "𝕛", k: "𝕜", l: "𝕝", m: "𝕞", n: "𝕟", o: "𝕠", p: "𝕡",
+    q: "𝕢", r: "𝕣", s: "𝕤", t: "𝕥", u: "𝕦", v: "𝕧", w: "𝕨", x: "𝕩",
+    y: "𝕪", z: "𝕫",
+    "0": "𝟘", "1": "𝟙", "2": "𝟚", "3": "𝟛", "4": "𝟜", "5": "𝟝", "6": "𝟞", "7": "𝟟",
+    "8": "𝟠", "9": "𝟡"
+  },
+  fraktur: {
+    A: "𝔄", B: "𝔅", C: "ℭ", D: "𝔇", E: "𝔈", F: "𝔉", G: "𝔊", H: "ℌ",
+    I: "ℑ", J: "𝔍", K: "𝔎", L: "𝔏", M: "𝔐", N: "𝔑", O: "𝔒", P: "𝔓",
+    Q: "𝔔", R: "ℜ", S: "𝔖", T: "𝔗", U: "𝔘", V: "𝔙", W: "𝔚", X: "𝔛",
+    Y: "𝔜", Z: "ℨ",
+    a: "𝔞", b: "𝔟", c: "𝔠", d: "𝔡", e: "𝔢", f: "𝔣", g: "𝔤", h: "𝔥",
+    i: "𝔦", j: "𝔧", k: "𝔨", l: "𝔩", m: "𝔪", n: "𝔫", o: "𝔬", p: "𝔭",
+    q: "𝔮", r: "𝔯", s: "𝔰", t: "𝔱", u: "𝔲", v: "𝔳", w: "𝔴", x: "𝔵",
+    y: "𝔶", z: "𝔷"
+  }
+};
+
+function getMathFontStyle(cmdName) {
+  switch (cmdName) {
+    case "mathcal":
+    case "mathscr":
+    case "mathbfcal":
+    case "cal":
+      return "script";
+    case "mathbb":
+    case "mathbbm":
+    case "mathbbmss":
+    case "mathbbmtt":
+    case "mathds":
+    case "Bbb":
+      return "blackboard";
+    case "mathfrak":
+    case "frak":
+      return "fraktur";
+    default:
+      return null;
+  }
+}
+
+function isGroupSwitchFontCmd(cmdName) {
+  return cmdName === "cal" || cmdName === "Bbb" || cmdName === "frak";
+}
+
+function isMathAsciiLetterCode(c) {
+  return (c >= 65 && c <= 90) || (c >= 97 && c <= 122);
+}
+
+function isMathAsciiAlphaNumCode(c) {
+  return isMathAsciiLetterCode(c) || (c >= 48 && c <= 57);
+}
+
+function isMathCombiningMarkCode(c) {
+  return (c >= 0x0300 && c <= 0x036F) ||
+    (c >= 0x1AB0 && c <= 0x1AFF) ||
+    (c >= 0x1DC0 && c <= 0x1DFF) ||
+    (c >= 0x20D0 && c <= 0x20FF) ||
+    (c >= 0xFE20 && c <= 0xFE2F);
+}
+
+function nextMathGraphemeEnd(str, start) {
+  const n = str.length;
+  if (start >= n) return n;
+  const cp = str.codePointAt(start);
+  let end = start + (cp > 0xFFFF ? 2 : 1);
+  while (end < n && isMathCombiningMarkCode(str.charCodeAt(end))) {
+    end++;
+  }
+  return end;
+}
+
+function findMathCloseBrace(str, openIdx) {
+  const n = str.length;
+  if (openIdx < 0 || openIdx >= n || str[openIdx] !== "{") return -1;
+  let depth = 0;
+  for (let k = openIdx; k < n; k++) {
+    const ch = str[k];
+    if (ch === "\\" && k + 1 < n) {
+      k++;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) return k;
+    }
+  }
+  return -1;
+}
+
+function styleMathFontText(inner, style) {
+  if (!inner) return "";
+  const map = MATH_FONT_MAPS[style];
+  if (!map) return inner;
+  const n = inner.length;
+  let out = "";
+  let k = 0;
+  while (k < n) {
+    const ch = inner[k];
+    if (ch === "\\") {
+      if (k + 1 < n && isMathAsciiLetterCode(inner.charCodeAt(k + 1))) {
+        let end = k + 1;
+        while (end < n && isMathAsciiLetterCode(inner.charCodeAt(end))) end++;
+        out += inner.slice(k, end);
+        k = end;
+      } else if (k + 1 < n) {
+        out += ch + inner[k + 1];
+        k += 2;
+      } else {
+        out += ch;
+        k++;
+      }
+      continue;
+    }
+    if (ch === "_" || ch === "^") {
+      out += ch;
+      k++;
+      while (k < n && (inner[k] === " " || inner[k] === "\t")) {
+        out += inner[k];
+        k++;
+      }
+      if (k < n && inner[k] === "{") {
+        const closeIdx = findMathCloseBrace(inner, k);
+        if (closeIdx !== -1) {
+          out += inner.slice(k, closeIdx + 1);
+          k = closeIdx + 1;
+          continue;
+        }
+      } else if (k < n) {
+        if (inner[k] === "\\" && k + 1 < n && isMathAsciiLetterCode(inner.charCodeAt(k + 1))) {
+          let end = k + 1;
+          while (end < n && isMathAsciiLetterCode(inner.charCodeAt(end))) end++;
+          out += inner.slice(k, end);
+          k = end;
+        } else {
+          const nextK = nextMathGraphemeEnd(inner, k);
+          out += inner.slice(k, nextK);
+          k = nextK;
+        }
+        continue;
+      }
+      continue;
+    }
+    out += Object.prototype.hasOwnProperty.call(map, ch) ? map[ch] : ch;
+    k++;
+  }
+  return out;
+}
+
+function replaceMathFontCommands(str, isMathMode, depth = 0) {
+  if (!str || !str.includes("\\") || depth >= 8) return str;
+  const n = str.length;
+  let out = "";
+  let i = 0;
+
+  while (i < n) {
+    const ch = str[i];
+    // Group-switch form: {\cal L}, {\Bbb R}, {\frak g}
+    if (ch === "{") {
+      let p = i + 1;
+      while (p < n && (str[p] === " " || str[p] === "\t")) p++;
+      if (p < n && str[p] === "\\" && p + 1 < n && isMathAsciiLetterCode(str.charCodeAt(p + 1))) {
+        let cmdEnd = p + 1;
+        while (cmdEnd < n && isMathAsciiLetterCode(str.charCodeAt(cmdEnd))) cmdEnd++;
+        const switchCmd = str.slice(p + 1, cmdEnd);
+        const style = isGroupSwitchFontCmd(switchCmd) ? getMathFontStyle(switchCmd) : null;
+        if (style && (cmdEnd >= n || str[cmdEnd] !== "{")) {
+          const closeIdx = findMathCloseBrace(str, i);
+          if (closeIdx !== -1) {
+            let contentStart = cmdEnd;
+            while (contentStart < closeIdx && (str[contentStart] === " " || str[contentStart] === "\t")) {
+              contentStart++;
+            }
+            let contentEnd = closeIdx;
+            while (contentEnd > contentStart && (str[contentEnd - 1] === " " || str[contentEnd - 1] === "\t")) {
+              contentEnd--;
+            }
+            const rawInner = contentStart < contentEnd ? str.slice(contentStart, contentEnd) : "";
+            const resolvedInner = rawInner.includes("\\")
+              ? replaceMathFontCommands(rawInner, isMathMode, depth + 1)
+              : rawInner;
+            const styled = styleMathFontText(resolvedInner, style);
+            if (isMathMode && i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+              out += "{" + styled + "}";
+            } else {
+              out += styled;
+            }
+            i = closeIdx + 1;
+            continue;
+          }
+        }
+      }
+      out += ch;
+      i++;
+      continue;
+    }
+
+    if (ch === "\\" && i + 1 < n) {
+      if (!isMathAsciiLetterCode(str.charCodeAt(i + 1))) {
+        out += ch + str[i + 1];
+        i += 2;
+        continue;
+      }
+      let j = i + 1;
+      while (j < n && isMathAsciiLetterCode(str.charCodeAt(j))) j++;
+      const cmdName = str.slice(i + 1, j);
+      const style = getMathFontStyle(cmdName);
+      if (!style) {
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      let argStart = j;
+      while (argStart < n && (str[argStart] === " " || str[argStart] === "\t")) argStart++;
+      if (argStart >= n) {
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      if (str[argStart] === "{") {
+        const closeIdx = findMathCloseBrace(str, argStart);
+        if (closeIdx !== -1) {
+          let contentStart = argStart + 1;
+          while (contentStart < closeIdx && (str[contentStart] === " " || str[contentStart] === "\t")) {
+            contentStart++;
+          }
+          let contentEnd = closeIdx;
+          while (contentEnd > contentStart && (str[contentEnd - 1] === " " || str[contentEnd - 1] === "\t")) {
+            contentEnd--;
+          }
+          const rawInner = contentStart < contentEnd ? str.slice(contentStart, contentEnd) : "";
+          const resolvedInner = rawInner.includes("\\")
+            ? replaceMathFontCommands(rawInner, isMathMode, depth + 1)
+            : rawInner;
+          const styled = styleMathFontText(resolvedInner, style);
+          if (isMathMode && i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+            out += "{" + styled + "}";
+          } else {
+            out += styled;
+          }
+          i = closeIdx + 1;
+          continue;
+        }
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      const argChar = str[argStart];
+      if (argChar === "\\" || argChar === "}" || argChar === "\n" || argChar === "\r") {
+        out += str.slice(i, j);
+        i = j;
+        continue;
+      }
+
+      if (isMathAsciiAlphaNumCode(str.charCodeAt(argStart))) {
+        const tokenEnd = nextMathGraphemeEnd(str, argStart);
+        if (!isMathMode && tokenEnd < n && isMathAsciiLetterCode(str.charCodeAt(tokenEnd))) {
+          out += str.slice(i, j);
+          i = j;
+          continue;
+        }
+        const map = MATH_FONT_MAPS[style];
+        const mapped = Object.prototype.hasOwnProperty.call(map, argChar) ? map[argChar] : argChar;
+        const trailingMarks = tokenEnd > argStart + 1 ? str.slice(argStart + 1, tokenEnd) : "";
+        const styled = mapped + trailingMarks;
+        if (isMathMode && i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+          out += "{" + styled + "}";
+        } else {
+          out += styled;
+        }
+        i = tokenEnd;
+        continue;
+      }
+
+      if (isMathMode && !/\s/.test(argChar) && argChar !== "_" && argChar !== "^") {
+        const tokenEnd = nextMathGraphemeEnd(str, argStart);
+        const styled = str.slice(argStart, tokenEnd);
+        if (i > 0 && (str[i - 1] === "_" || str[i - 1] === "^")) {
+          out += "{" + styled + "}";
+        } else {
+          out += styled;
+        }
+        i = tokenEnd;
+        continue;
+      }
+
+      out += str.slice(i, j);
+      i = j;
+      continue;
+    }
+
+    out += ch;
+    i++;
+  }
+  return out;
+}
+
 function replaceSymbolsSinglePass(str) {
   if (!str || !str.includes("\\")) return str;
   let out = "";
@@ -347,10 +622,10 @@ const subMap = {
 
 function unwrapTextAndFontCommands(str) {
   if (!str || !str.includes("\\")) return str;
-  str = str.replace(/([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, "$1{$2}");
+  str = str.replace(/([_^])\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox)\{([^{}]*(?:\{[^{}]*\}[^{}]*)*)\}/g, "$1{$2}");
   str = str.replace(/\\(?:textcolor|color)\{[^{}]*\}\{([^{}]*)\}|\\color\{[^{}]*\}/g, "$1");
   for (let pass = 0; pass < 4; pass++) {
-    const next = str.replace(/\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|mathbbm|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}/g, "$1");
+    const next = str.replace(/\\(?:text|textbf|textit|textrm|textsf|texttt|textsc|mathrm|mathbf|mathit|mathsf|mathtt|operatorname\*?|pmb|boldsymbol|bm|bold|emph|mbox|hbox|ce|pu)\{([^{}]*)\}/g, "$1");
     if (next === str) break;
     str = next;
   }
@@ -381,7 +656,10 @@ function replaceUnderOverBraces(str) {
 
 function cleanArrowLabel(label) {
   let s = unwrapTextAndFontCommands((label || "").trim());
+  s = replaceMathFontCommands(s, true);
+  if (s.includes("\\")) s = unwrapTextAndFontCommands(s);
   s = replaceSymbolsSinglePass(s);
+  if (s.includes("\\")) s = replaceMathFontCommands(s, true);
   return s.replace(/[{}]/g, "").replace(/[ \t]+/g, " ").trim();
 }
 
@@ -590,16 +868,22 @@ function cleanMathExpr(str) {
   str = formatMatrixAndCasesEnvs(str);
   str = str.replace(/\\\\/g, "\n");
   str = unwrapTextAndFontCommands(str);
+  str = replaceMathFontCommands(str, true);
+  if (str.includes("\\")) {
+    str = unwrapTextAndFontCommands(str);
+  }
   str = replaceUnderOverBraces(str);
   str = replaceExtensibleArrows(str);
   str = str.replace(/\\tag\*?\{([^{}]*)\}/g, " ($1)");
-  str = str.replace(/\\label\{([^{}]*)\}/g, "");
+  str = str.replace(/[ \t]*\\label\s*\{([^{}]*)\}/g, "");
   str = str.replace(/\\(?:begin|end)\{(?:aligned|align\*?|matrix|bmatrix|pmatrix|vmatrix|Vmatrix|Bmatrix|cases|split|gather\*?|multline\*?|array|equation\*?|subequations)\}(?:\{[^{}]*\})?/g, "");
   str = str.replace(/\\&/g, "\uE001").replace(/&\s*=/g, "=").replace(/&/g, " ").replace(/\uE001/g, "&");
   str = replaceStructuralMathCommands(str);
   str = cleanSizingAndDelimiters(str, true);
   str = replaceSymbolsSinglePass(str);
-  str = str.replace(/\\(?:mathcal|mathscr|mathbb|mathfrak|mathbbm)\{([^{}]*)\}/g, "$1");
+  if (str.includes("\\")) {
+    str = replaceMathFontCommands(str, true);
+  }
   str = str.replace(/\^\{([^{}]+)\}/g, (_, chars) => convertSupGroup(chars));
   str = str.replace(/\^([0-9a-zA-Z+\-*⊤∘′∗])/g, (_, c) => supMap[c] || `⁽${c}⁾`);
   str = str.replace(/_\{([^{}]+)\}/g, (_, chars) => convertSubGroup(chars));
@@ -610,12 +894,18 @@ function cleanMathExpr(str) {
 function processBareLatexSymbols(text) {
   if (!text || !text.includes("\\")) return text;
   text = unwrapTextAndFontCommands(text);
+  text = replaceMathFontCommands(text, false);
+  if (text.includes("\\")) {
+    text = unwrapTextAndFontCommands(text);
+  }
   text = replaceUnderOverBraces(text);
   text = replaceExtensibleArrows(text);
   text = replaceStructuralMathCommands(text);
   text = cleanSizingAndDelimiters(text, false);
   text = replaceSymbolsSinglePass(text);
-  text = text.replace(/\\(?:mathcal|mathscr|mathbb|mathfrak|mathbbm)\{([^{}]*)\}/g, "$1");
+  if (text.includes("\\")) {
+    text = replaceMathFontCommands(text, false);
+  }
   text = replaceBareOperatorLimits(text);
   return text;
 }
@@ -623,8 +913,543 @@ function processBareLatexSymbols(text) {
 const katexRenderCache = new Map();
 const KATEX_CACHE_LIMIT = 400;
 
+const TOP_LEVEL_MATH_ENV_NAMES = new Set([
+  "equation", "equation*",
+  "align", "align*", "aligned",
+  "alignat", "alignat*", "alignedat",
+  "gather", "gather*", "gathered",
+  "multline", "multline*",
+  "flalign", "flalign*",
+  "eqnarray", "eqnarray*",
+  "subequations", "split",
+  "cases", "dcases", "rcases",
+  "matrix", "pmatrix", "bmatrix", "Bmatrix", "vmatrix", "Vmatrix", "smallmatrix"
+]);
+
+function matchTopLevelMathEnvOpen(trimmed) {
+  if (!trimmed || !trimmed.startsWith("\\begin{")) return null;
+  const closeBrace = trimmed.indexOf("}", 7);
+  if (closeBrace <= 7) return null;
+  const envName = trimmed.slice(7, closeBrace).trim();
+  return TOP_LEVEL_MATH_ENV_NAMES.has(envName) ? envName : null;
+}
+
+function countMathEnvDelta(line, envName) {
+  if (!line || !envName || !line.includes(envName)) return 0;
+  const openToken = `\\begin{${envName}}`;
+  const closeToken = `\\end{${envName}}`;
+  let delta = 0;
+  let idx = 0;
+  while ((idx = line.indexOf(openToken, idx)) !== -1) {
+    delta++;
+    idx += openToken.length;
+  }
+  idx = 0;
+  while ((idx = line.indexOf(closeToken, idx)) !== -1) {
+    delta--;
+    idx += closeToken.length;
+  }
+  return delta;
+}
+
+function stripSingleOuterMathDelimiter(raw, allowSingleDollar = false) {
+  let s = String(raw || "").trim();
+  if (!s) return "";
+  if (s.startsWith("$$") && s.endsWith("$$") && s.length > 4 && !s.slice(2, -2).includes("$$")) {
+    return s.slice(2, -2).trim();
+  }
+  if (s.startsWith("\\[") && s.endsWith("\\]") && s.length > 4 && !s.slice(2, -2).includes("\\]")) {
+    return s.slice(2, -2).trim();
+  }
+  if (s.startsWith("\\(") && s.endsWith("\\)") && s.length > 4 && !s.slice(2, -2).includes("\\)")) {
+    return s.slice(2, -2).trim();
+  }
+  if (allowSingleDollar && s.startsWith("$") && s.endsWith("$") && !s.startsWith("$$") && s.length > 2) {
+    const inner = s.slice(1, -1);
+    let hasUnescapedDollar = false;
+    for (let i = 0; i < inner.length; i++) {
+      if (inner[i] === "$" && !isEscapedAt(inner, i)) {
+        hasUnescapedDollar = true;
+        break;
+      }
+    }
+    if (!hasUnescapedDollar) {
+      return inner.trim();
+    }
+  }
+  return s;
+}
+
 function sanitizeLatexForKatex(latex) {
-  return String(latex || "").replace(/[ \t]*\\label\s*\{[^{}]*\}/g, "").trim();
+  let s = stripSingleOuterMathDelimiter(latex, false);
+  if (!s) return "";
+  if (s.includes("\\label")) {
+    s = s.replace(/[ \t]*\\label\s*\{[^{}]*\}/g, "");
+  }
+  if (s.includes("subequations")) {
+    s = s.replace(/\\(?:begin|end)\{subequations\}/g, "");
+  }
+  if (s.includes("multline")) {
+    s = s.replace(/\\begin\{multline\}/g, "\\begin{gather}")
+      .replace(/\\end\{multline\}/g, "\\end{gather}")
+      .replace(/\\begin\{multline\*\}/g, "\\begin{gather*}")
+      .replace(/\\end\{multline\*\}/g, "\\end{gather*}");
+  }
+  if (s.includes("flalign")) {
+    s = s.replace(/\\begin\{flalign\}/g, "\\begin{align}")
+      .replace(/\\end\{flalign\}/g, "\\end{align}")
+      .replace(/\\begin\{flalign\*\}/g, "\\begin{align*}")
+      .replace(/\\end\{flalign\*\}/g, "\\end{align*}");
+  }
+  if (s.includes("eqnarray")) {
+    s = s.replace(/\\begin\{eqnarray\*?\}/g, "\\begin{aligned}")
+      .replace(/\\end\{eqnarray\*?\}/g, "\\end{aligned}");
+  }
+  if (s.includes("\\mathbbm") || s.includes("\\mathds")) {
+    s = s.replace(/\\(?:mathbbm(?:ss|tt)?|mathds)(?![A-Za-z])/g, "\\mathbb");
+  }
+  if (s.includes("\\mathbfcal")) {
+    s = s.replace(/\\mathbfcal(?![A-Za-z])/g, "\\mathcal");
+  }
+  if (s.includes("\\eqref")) {
+    s = s.replace(/\\eqref\{([^{}]*)\}/g, "(\\text{$1})");
+  }
+  return s.trim();
+}
+
+const LATEX_DOCUMENT_SIGNAL_RE = /\\(?:documentclass|usepackage|title|author|date|maketitle|tableofcontents|bibliography|bibliographystyle|addbibresource|input|include|chapter|section|subsection|subsubsection|paragraph|newcommand|renewcommand|DeclareMathOperator|newtheorem|includegraphics|caption|footnote|href|url)\b|\\begin\{(?:document|itemize|enumerate|description|figure|table|tabular\*?|tabularx|longtable|tikzpicture|pgfpicture|circuitikz|algorithm|algorithmic|algorithm2e|lstlisting|minted|verbatim|abstract|theorem|lemma|proposition|corollary|definition|remark|example|proof|frame|center|minipage|quote|quotation|thebibliography)\}/;
+
+const LATEX_RAW_NON_MATH_ENV_NAMES = new Set([
+  "tikzpicture", "pgfpicture", "circuitikz",
+  "algorithm", "algorithmic", "algorithm2e",
+  "lstlisting", "minted", "verbatim",
+  "tabular", "tabular*", "tabularx", "longtable",
+  "thebibliography"
+]);
+
+const LATEX_CALLOUT_ENV_TITLES = {
+  abstract: "Abstract",
+  theorem: "Theorem",
+  lemma: "Lemma",
+  proposition: "Proposition",
+  corollary: "Corollary",
+  definition: "Definition",
+  remark: "Remark",
+  example: "Example",
+  assumption: "Assumption",
+  claim: "Claim",
+  proof: "Proof",
+  quote: "",
+  quotation: ""
+};
+
+function hasRenderableLatexMath(code) {
+  if (!code) return false;
+  if (code.includes("$$") || code.includes("\\[") || code.includes("\\(")) return true;
+  if (/\\begin\{(?:equation|align|aligned|alignat|alignedat|gather|gathered|multline|flalign|eqnarray|subequations|split|cases|dcases|rcases|matrix|pmatrix|bmatrix|Bmatrix|vmatrix|Vmatrix|smallmatrix|displaymath)\*?\}/.test(code)) {
+    return true;
+  }
+  let foundInline = false;
+  extractInlineMathSpans(code, () => {
+    foundInline = true;
+    return "";
+  });
+  return foundInline;
+}
+
+function classifyLatexCodeBlock(rawCode) {
+  const trimmed = String(rawCode || "").trim();
+  if (!trimmed) return { kind: "plainCode", latex: "" };
+
+  const hasDocSignals = LATEX_DOCUMENT_SIGNAL_RE.test(trimmed);
+  if (hasDocSignals) {
+    return hasRenderableLatexMath(trimmed)
+      ? { kind: "documentWithMath", latex: "" }
+      : { kind: "plainCode", latex: "" };
+  }
+
+  // Strip leading/trailing pure comment lines for pure-formula detection
+  const nonCommentLines = trimmed.split("\n").filter((ln) => !ln.trim().startsWith("%"));
+  const body = nonCommentLines.join("\n").trim();
+  if (!body) return { kind: "plainCode", latex: "" };
+
+  // Wrapped by a single outer display/inline delimiter (e.g. $$...$$ or \[...\])
+  const strippedOuter = stripSingleOuterMathDelimiter(body, true);
+  if (strippedOuter !== body) {
+    // Ensure there are no remaining unescaped $ signs inside (which would indicate prose + multiple $...$ spans)
+    let hasInnerDollar = false;
+    for (let i = 0; i < strippedOuter.length; i++) {
+      if (strippedOuter[i] === "$" && !isEscapedAt(strippedOuter, i)) {
+        hasInnerDollar = true;
+        break;
+      }
+    }
+    if (!hasInnerDollar && strippedOuter.trim()) {
+      return { kind: "pureFormula", latex: strippedOuter.trim() };
+    }
+    return hasRenderableLatexMath(trimmed)
+      ? { kind: "documentWithMath", latex: "" }
+      : { kind: "plainCode", latex: "" };
+  }
+
+  // Contains unescaped $ or \( or \[ inside (prose + inline/display math mix, or multiple $$ blocks)
+  let hasUnescapedDollar = false;
+  for (let i = 0; i < body.length; i++) {
+    if (body[i] === "$" && !isEscapedAt(body, i)) {
+      hasUnescapedDollar = true;
+      break;
+    }
+  }
+  if (hasUnescapedDollar || body.includes("\\(") || body.includes("\\[")) {
+    return hasRenderableLatexMath(trimmed)
+      ? { kind: "documentWithMath", latex: "" }
+      : { kind: "plainCode", latex: "" };
+  }
+
+  // Starts with a top-level math environment or contains pure LaTeX math expressions
+  const firstEnv = matchTopLevelMathEnvOpen(body.split("\n")[0].trim());
+  if (firstEnv) {
+    return { kind: "pureFormula", latex: body };
+  }
+
+  // Standalone LaTeX math snippet (no $ delimiters, no doc structure, has LaTeX/math syntax)
+  const hasMathSyntax = /\\[a-zA-Z]+|[_^{}=<>+\-]/.test(body);
+  if (hasMathSyntax && !/\\begin\{[a-zA-Z*]+\}/.test(body)) {
+    return { kind: "pureFormula", latex: body };
+  }
+
+  return hasRenderableLatexMath(trimmed)
+    ? { kind: "documentWithMath", latex: "" }
+    : { kind: "plainCode", latex: "" };
+}
+
+function stripLatexLineComments(str) {
+  if (!str || !str.includes("%")) return str;
+  const lines = str.split("\n");
+  return lines.map((line) => {
+    for (let i = 0; i < line.length; i++) {
+      if (line[i] === "%" && !isEscapedAt(line, i)) {
+        return line.slice(0, i);
+      }
+    }
+    return line;
+  }).join("\n");
+}
+
+function readBalancedBraces(str, openIdx) {
+  if (openIdx < 0 || openIdx >= str.length || str[openIdx] !== "{") return null;
+  let depth = 0;
+  for (let i = openIdx; i < str.length; i++) {
+    const ch = str[i];
+    if (ch === "\\" && i + 1 < str.length) {
+      i++;
+      continue;
+    }
+    if (ch === "{") depth++;
+    else if (ch === "}") {
+      depth--;
+      if (depth === 0) {
+        return { content: str.slice(openIdx + 1, i), endIdx: i + 1 };
+      }
+    }
+  }
+  return null;
+}
+
+function replaceLatexCommandOneArg(str, cmdPattern, formatter) {
+  const re = new RegExp(`\\\\(?:${cmdPattern})\\*?(?:\\[[^\\]]*\\])?\\s*\\{`, "g");
+  let out = "";
+  let cursor = 0;
+  let m;
+  while ((m = re.exec(str)) !== null) {
+    if (m.index > cursor) out += str.slice(cursor, m.index);
+    const braceStart = re.lastIndex - 1;
+    const parsed = readBalancedBraces(str, braceStart);
+    if (!parsed) {
+      out += m[0];
+      cursor = re.lastIndex;
+      continue;
+    }
+    out += formatter(parsed.content, m[0]);
+    cursor = parsed.endIdx;
+    re.lastIndex = parsed.endIdx;
+  }
+  if (cursor < str.length) out += str.slice(cursor);
+  return out;
+}
+
+function replaceLatexHrefCommand(str) {
+  const re = /\\href\s*\{/g;
+  let out = "";
+  let cursor = 0;
+  let m;
+  while ((m = re.exec(str)) !== null) {
+    if (m.index > cursor) out += str.slice(cursor, m.index);
+    const first = readBalancedBraces(str, re.lastIndex - 1);
+    if (!first) {
+      out += m[0];
+      cursor = re.lastIndex;
+      continue;
+    }
+    let nextPos = first.endIdx;
+    while (nextPos < str.length && /\s/.test(str[nextPos])) nextPos++;
+    const second = readBalancedBraces(str, nextPos);
+    if (!second) {
+      out += str.slice(m.index, first.endIdx);
+      cursor = first.endIdx;
+      re.lastIndex = first.endIdx;
+      continue;
+    }
+    const url = first.content.trim();
+    const label = second.content.trim() || url;
+    out += isSafeURL(url) ? `[${label}](${url})` : label;
+    cursor = second.endIdx;
+    re.lastIndex = second.endIdx;
+  }
+  if (cursor < str.length) out += str.slice(cursor);
+  return out;
+}
+
+function extractLatexHeaderField(preamble, cmdName) {
+  const re = new RegExp(`\\\\${cmdName}(?:\\[[^\\]]*\\])?\\s*\\{`);
+  const m = preamble.match(re);
+  if (!m) return "";
+  const openIdx = m.index + m[0].length - 1;
+  const parsed = readBalancedBraces(preamble, openIdx);
+  if (!parsed) return "";
+  return parsed.content
+    .replace(/\\\\/g, " ")
+    .replace(/\\(?:textbf|textit|emph|texttt|textsc|Large|large|huge|bf|it)\b/g, "")
+    .replace(/[{}]/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function safeBacktickFenceFor(content) {
+  let maxRun = 2;
+  const matches = String(content || "").match(/`+/g);
+  if (matches) {
+    for (const run of matches) {
+      if (run.length > maxRun) maxRun = run.length;
+    }
+  }
+  return "`".repeat(maxRun + 1);
+}
+
+function convertLatexDocumentToMarkdown(rawTex) {
+  const normalized = String(rawTex || "").replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  if (!normalized.trim()) return "";
+
+  let preamble = "";
+  let body = normalized;
+  const docStartMatch = normalized.match(/\\begin\{document\}/);
+  if (docStartMatch) {
+    preamble = normalized.slice(0, docStartMatch.index).trim();
+    const afterStart = normalized.slice(docStartMatch.index + docStartMatch[0].length);
+    const docEndMatch = afterStart.match(/\\end\{document\}/);
+    body = docEndMatch ? afterStart.slice(0, docEndMatch.index) : afterStart;
+  }
+
+  const outParts = [];
+  if (preamble) {
+    const safePreamble = preamble
+      .split("\n")
+      .map((ln) => {
+        const t = ln.trim();
+        return (t === "---" || t === "...") ? `% ${t}` : ln;
+      })
+      .join("\n");
+    outParts.push(`---\n${safePreamble}\n---`);
+
+    const title = extractLatexHeaderField(preamble, "title");
+    const author = extractLatexHeaderField(preamble, "author");
+    const date = extractLatexHeaderField(preamble, "date");
+    if (title) outParts.push(`# ${title}`);
+    const metaParts = [];
+    if (author) metaParts.push(author);
+    if (date && date !== "\\today") metaParts.push(date);
+    if (metaParts.length) outParts.push(`*${metaParts.join(" · ")}*`);
+  }
+
+  // 1. Protect raw non-KaTeX environments (tikz, tabular, verbatim, algorithm, etc.)
+  const stashedBlocks = [];
+  const stashBlock = (mdBlock) => {
+    const idx = stashedBlocks.length;
+    stashedBlocks.push(mdBlock);
+    return `\n\n\uE030TEXBLK${idx}\uE031\n\n`;
+  };
+
+  body = body.replace(
+    /\\begin\{(tikzpicture|pgfpicture|circuitikz|algorithm|algorithmic|algorithm2e|lstlisting|minted|verbatim|tabular\*?|tabularx|longtable|thebibliography)\}([\s\S]*?)\\end\{\1\}/g,
+    (fullMatch, envName) => {
+      const fence = safeBacktickFenceFor(fullMatch);
+      const lang = (envName === "verbatim" || envName === "lstlisting" || envName === "minted") ? "text" : "tex-raw";
+      return stashBlock(`${fence}${lang}\n${fullMatch.trim()}\n${fence}`);
+    }
+  );
+
+  // 2. Strip unescaped % comments from non-verbatim body
+  body = stripLatexLineComments(body);
+
+  // 3. Protect display math environments and $$...$$ / \[...\]
+  body = body.replace(/\\begin\{displaymath\}([\s\S]*?)\\end\{displaymath\}/g, (_, inner) => {
+    const t = String(inner || "").trim();
+    return t ? stashBlock(`$$\n${t}\n$$`) : "";
+  });
+
+  body = body.replace(
+    /\\begin\{(subequations|equation\*?|align\*?|aligned|alignat\*?|alignedat|gather\*?|gathered|multline\*?|flalign\*?|eqnarray\*?|split)\}([\s\S]*?)\\end\{\1\}/g,
+    (fullMatch) => {
+      const t = fullMatch.trim();
+      return t ? stashBlock(`$$\n${t}\n$$`) : "";
+    }
+  );
+
+  body = body.replace(/\$\$((?:(?!\$\$)[\s\S])+?)\$\$/g, (_, inner) => {
+    const t = String(inner || "").trim();
+    return t ? stashBlock(`$$\n${t}\n$$`) : "";
+  });
+
+  body = body.replace(/\\\[((?:(?!\\\])[\s\S])+?)\\\]/g, (_, inner) => {
+    const t = String(inner || "").trim();
+    return t ? stashBlock(`$$\n${t}\n$$`) : "";
+  });
+
+  // 4. Protect inline math ($...$ and \(...\)) before prose conversions
+  const stashedInline = [];
+  const stashInline = (raw) => {
+    const idx = stashedInline.length;
+    stashedInline.push(raw);
+    return `\uE032TEXINL${idx}\uE033`;
+  };
+  body = extractInlineMathSpans(body, (inner, isDisplay) => {
+    const t = String(inner || "").trim();
+    if (!t) return "";
+    return isDisplay ? stashBlock(`$$\n${t}\n$$`) : stashInline(`$${t}$`);
+  });
+
+  // 5. Convert LaTeX prose structures to clean Markdown
+  // Unwrap figure/table/center/minipage wrappers while keeping captions and body
+  body = body.replace(/\\(?:begin|end)\{(?:figure\*?|table\*?|center|flushleft|flushright|minipage|document)\}(?:\[[^\]]*\])?(?:\{[^{}]*\})?/g, "\n");
+
+  // Semantic callout/quote environments -> Markdown blockquotes
+  body = body.replace(
+    /\\begin\{(abstract|theorem|lemma|proposition|corollary|definition|remark|example|assumption|claim|proof|quote|quotation)\}(?:\[([^\]]*)\])?([\s\S]*?)\\end\{\1\}/gi,
+    (_, envRaw, optTitle, inner) => {
+      const key = String(envRaw || "").toLowerCase();
+      const baseTitle = LATEX_CALLOUT_ENV_TITLES[key] || envRaw;
+      const heading = baseTitle
+        ? (optTitle && optTitle.trim() ? `**${baseTitle} (${optTitle.trim()})**` : `**${baseTitle}**`)
+        : "";
+      const innerLines = String(inner || "").trim().split("\n");
+      const quoted = [];
+      if (heading) quoted.push(`> ${heading}`);
+      for (const ln of innerLines) {
+        const t = ln.trim();
+        if (t.startsWith("\uE030TEXBLK")) {
+          while (quoted.length && (quoted[quoted.length - 1] === ">" || quoted[quoted.length - 1] === "")) {
+            quoted.pop();
+          }
+          if (quoted.length) quoted.push("");
+          quoted.push(t);
+          quoted.push("");
+        } else if (t) {
+          quoted.push(`> ${t}`);
+        } else if (quoted.length && quoted[quoted.length - 1].startsWith("> ")) {
+          quoted.push(">");
+        }
+      }
+      while (quoted.length && (quoted[quoted.length - 1] === ">" || quoted[quoted.length - 1] === "")) {
+        quoted.pop();
+      }
+      return `\n\n${quoted.join("\n")}\n\n`;
+    }
+  );
+
+  // Lists (itemize / enumerate / description)
+  const convertListEnv = (src, envName) => {
+    const re = new RegExp(`\\\\begin\\{${envName}\\}(?:\\[[^\\]]*\\])?([\\s\\S]*?)\\\\end\\{${envName}\\}`, "g");
+    return src.replace(re, (_, inner) => {
+      const chunks = String(inner || "").split(/\\item(?:\[([^\]]*)\])?\s*/);
+      if (chunks.length <= 1) return inner;
+      const lines = [];
+      let itemNum = 1;
+      for (let idx = 1; idx < chunks.length; idx += 2) {
+        const label = (chunks[idx] || "").trim();
+        const itemBody = (chunks[idx + 1] || "").trim().replace(/\n+/g, " ");
+        if (!itemBody && !label) continue;
+        if (envName === "enumerate") {
+          lines.push(`${itemNum++}. ${label ? `**${label}** ` : ""}${itemBody}`);
+        } else {
+          lines.push(`- ${label ? `**${label}** ` : ""}${itemBody}`);
+        }
+      }
+      return lines.length ? `\n\n${lines.join("\n")}\n\n` : "";
+    });
+  };
+  for (let pass = 0; pass < 3; pass++) {
+    const prev = body;
+    body = convertListEnv(body, "itemize");
+    body = convertListEnv(body, "enumerate");
+    body = convertListEnv(body, "description");
+    if (body === prev) break;
+  }
+
+  // Strip no-op layout commands
+  body = body
+    .replace(/\\(?:maketitle|tableofcontents|listoffigures|listoftables|newpage|clearpage|cleardoublepage|pagebreak|noindent|smallskip|medskip|bigskip|hfill|vfill|centering|raggedright|raggedleft|appendix|frontmatter|mainmatter|backmatter)\b/g, "")
+    .replace(/\\(?:label|vspace\*?|hspace\*?|phantom|thispagestyle|pagestyle|bibliographystyle|bibliography|addbibresource|setcounter|addtocounter|setlength|newtheorem)\s*(?:\[[^\]]*\])?(?:\{[^{}]*\})+/g, "")
+    .replace(/\\includegraphics(?:\[[^\]]*\])?\{([^{}]*)\}/g, (_, imgPath) => `\`[Image: ${String(imgPath || "").trim()}]\``);
+
+  // Headings
+  body = replaceLatexCommandOneArg(body, "part|chapter", (t) => `\n\n# ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "section", (t) => `\n\n## ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "subsection", (t) => `\n\n### ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "subsubsection", (t) => `\n\n#### ${t.trim()}\n\n`);
+  body = replaceLatexCommandOneArg(body, "paragraph|subparagraph", (t) => `\n\n**${t.trim()}**\n\n`);
+
+  // Inline formatting & links (2 passes for simple nesting like \textbf{\emph{x}})
+  body = replaceLatexHrefCommand(body);
+  for (let pass = 0; pass < 2; pass++) {
+    body = replaceLatexCommandOneArg(body, "textbf|bf", (t) => `**${t}**`);
+    body = replaceLatexCommandOneArg(body, "textit|emph|it", (t) => `*${t}*`);
+    body = replaceLatexCommandOneArg(body, "texttt", (t) => `\`${t}\``);
+    body = replaceLatexCommandOneArg(body, "underline", (t) => `<u>${t}</u>`);
+    body = replaceLatexCommandOneArg(body, "caption", (t) => `\n\n*${t.trim()}*\n\n`);
+    body = replaceLatexCommandOneArg(body, "url", (t) => {
+      const u = t.trim();
+      return isSafeURL(u) ? `[${u}](${u})` : `\`${u}\``;
+    });
+    body = replaceLatexCommandOneArg(body, "cite[pt]?|textcite|parencite|autocite", (t) => `[${t.trim()}]`);
+    body = replaceLatexCommandOneArg(body, "eqref", (t) => `(${t.trim()})`);
+    body = replaceLatexCommandOneArg(body, "ref|pageref|autoref|cref|Cref", (t) => `[${t.trim()}]`);
+    body = replaceLatexCommandOneArg(body, "footnote", (t) => ` (${t.trim()})`);
+  }
+
+  // Escaped LaTeX prose punctuation & typography
+  body = body
+    .replace(/\\([%&_#{}])/g, "$1")
+    .replace(/\\textbackslash\b/g, "\\")
+    .replace(/\\~/g, "~")
+    .replace(/~/g, " ")
+    .replace(/---/g, "—")
+    .replace(/--/g, "–")
+    .replace(/``/g, "“")
+    .replace(/''/g, "”")
+    .replace(/\\\\(?:\[[^\]]*\])?/g, "\n");
+
+  // Restore inline math and block placeholders
+  body = body.replace(/\uE032TEXINL(\d+)\uE033/g, (_, idxStr) => stashedInline[Number(idxStr)] || "");
+  body = body.replace(/\uE030TEXBLK(\d+)\uE031/g, (_, idxStr) => stashedBlocks[Number(idxStr)] || "");
+
+  body = body.replace(/\n{3,}/g, "\n\n").trim();
+  if (body) outParts.push(body);
+  return outParts.join("\n\n").trim();
+}
+
+if (typeof window !== "undefined") {
+  window.convertLatexDocumentToMarkdown = convertLatexDocumentToMarkdown;
+  window.classifyLatexCodeBlock = classifyLatexCodeBlock;
 }
 
 function renderKatexMarkup(latex, displayMode) {
@@ -875,11 +1700,18 @@ function stripFileSchemeForGateway(raw) {
   return dropped;
 }
 
+function normalizeMediaCascadeId(rawCascadeId) {
+  const cid = String(rawCascadeId || "").trim();
+  if (!cid || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return "";
+  return cid;
+}
+
 /**
  * Normalizes raw image paths/URIs into a URL loadable by the browser.
- * Converts local filesystem paths (/Users/..., file:///..., etc.) into /api/v1/files/raw with auth token.
+ * Converts local filesystem paths (/Users/..., file:///..., etc.) and workspace-relative paths
+ * (images/foo.png) into /api/v1/files/raw, forwarding cascade_id when inside an active session.
  */
-function resolveMediaRawUrl(rawPath) {
+function resolveMediaRawUrl(rawPath, cascadeId) {
   if (!rawPath) return "";
   let clean = String(rawPath).trim();
   if (clean.startsWith("MEDIA:")) {
@@ -894,12 +1726,31 @@ function resolveMediaRawUrl(rawPath) {
   if (clean.startsWith("http://") || clean.startsWith("https://")) {
     return clean;
   }
+  const resolvedCid = normalizeMediaCascadeId(
+    cascadeId !== undefined
+      ? cascadeId
+      : (typeof activeCascadeId !== "undefined" ? activeCascadeId : "")
+  );
+  if (clean.startsWith("/api/v1/files/raw")) {
+    if (!resolvedCid) return clean;
+    try {
+      const parsed = new URL(clean, "https://mgy.invalid");
+      if (!parsed.searchParams.get("cascade_id")) {
+        parsed.searchParams.set("cascade_id", resolvedCid);
+        return `${parsed.pathname}?${parsed.searchParams.toString()}${parsed.hash || ""}`;
+      }
+    } catch (_) {}
+    return clean;
+  }
   clean = stripFileSchemeForGateway(clean);
   
   // C-1: Same-origin requests automatically transmit the HttpOnly session cookie (agy_dt).
   // Long-lived tokens are never appended to URL query parameters.
   const params = new URLSearchParams();
   params.set("uri", clean);
+  if (resolvedCid) {
+    params.set("cascade_id", resolvedCid);
+  }
   return `/api/v1/files/raw?${params.toString()}`;
 }
 
@@ -927,9 +1778,9 @@ window.withImagePreviewUrl = withImagePreviewUrl;
 /**
  * Returns gateway chat-bubble thumbnail URL (`?preview=thumb`) for local files.
  */
-function resolveThumbnailRawUrl(originalPath) {
+function resolveThumbnailRawUrl(originalPath, cascadeId) {
   if (!originalPath) return "";
-  const rawUrl = resolveMediaRawUrl(originalPath);
+  const rawUrl = resolveMediaRawUrl(originalPath, cascadeId);
   return withImagePreviewUrl(rawUrl, "thumb");
 }
 
@@ -1018,9 +1869,7 @@ function buildImageThumbnailCard(originalPath, thumbPath, altText) {
              data-original-src="${origAttr}" 
              alt="${altAttr}" 
              class="image-thumb-img" 
-             loading="lazy" 
-             onload="handleThumbnailLoad(this)" 
-             onerror="handleThumbnailError(this)" />
+             loading="lazy" />
         <div class="image-thumb-spinner">
           <div class="ios-spinner small"></div>
         </div>
@@ -1111,13 +1960,13 @@ function buildAgentEmbedCard(src) {
           <span class="agent-embed-badge">INTERACTIVE</span>
         </div>
         <div class="agent-embed-actions">
-          <button class="agent-embed-action-btn" data-embed-action="refresh" onclick="refreshAgentEmbedCard(this)" title="${protectMdAttr(escapeHtml(_mdT("刷新交互组件")))}" type="button">
+          <button class="agent-embed-action-btn" data-embed-action="refresh" title="${protectMdAttr(escapeHtml(_mdT("刷新交互组件")))}" type="button">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M23 4v6h-6"></path>
               <path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path>
             </svg>
           </button>
-          <button class="agent-embed-action-btn" data-embed-action="fullscreen" onclick="toggleFullscreenAgentEmbed(this)" title="${protectMdAttr(escapeHtml(_mdT("全屏查看")))}" type="button">
+          <button class="agent-embed-action-btn" data-embed-action="fullscreen" title="${protectMdAttr(escapeHtml(_mdT("全屏查看")))}" type="button">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M8 3H5a2 2 0 0 0-2 2v3m18 0V5a2 2 0 0 0-2-2h-3m0 18h3a2 2 0 0 0 2-2v-3M3 16v3a2 2 0 0 0 2 2h3"></path>
             </svg>
@@ -1573,6 +2422,68 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
   return `<!DOCTYPE html><html${classAttr}><head><meta charset="UTF-8">${injections}</head><body>${rawHtml}</body></html>`;
 };
 
+const _sandboxPendingFrames = new Map();
+let _sandboxBridgeInstalled = false;
+let _sandboxTokenSeq = 0;
+
+function _ensureSandboxHostBridge() {
+  if (_sandboxBridgeInstalled || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
+  _sandboxBridgeInstalled = true;
+  window.addEventListener("message", (e) => {
+    const data = e && e.data;
+    if (!data || data.type !== "mgy:embed-sandbox-ready" || typeof data.token !== "string") return;
+    const entry = _sandboxPendingFrames.get(data.token);
+    if (!entry) return;
+    if (!entry.frame || entry.frame.contentWindow !== e.source) return;
+    _sandboxPendingFrames.delete(data.token);
+    if (entry.timer) clearTimeout(entry.timer);
+    try {
+      entry.frame.contentWindow.postMessage({
+        type: "mgy:embed-sandbox-render",
+        token: data.token,
+        html: entry.html,
+      }, "*");
+    } catch (_) {}
+  });
+}
+
+window.renderSandboxedHtmlInFrame = function(frame, html) {
+  if (!frame) return;
+  const payload = String(html || "");
+  if (typeof window === "undefined" || typeof window.addEventListener !== "function") {
+    frame.srcdoc = payload;
+    return;
+  }
+  _ensureSandboxHostBridge();
+  const prevToken = frame.dataset ? frame.dataset.sandboxToken : "";
+  if (prevToken && _sandboxPendingFrames.has(prevToken)) {
+    const prev = _sandboxPendingFrames.get(prevToken);
+    if (prev && prev.timer) clearTimeout(prev.timer);
+    _sandboxPendingFrames.delete(prevToken);
+  }
+  const token = `sb_${++_sandboxTokenSeq}_${Math.random().toString(36).slice(2, 10)}`;
+  const timer = setTimeout(() => {
+    _sandboxPendingFrames.delete(token);
+  }, 15000);
+  _sandboxPendingFrames.set(token, { frame, html: payload, timer });
+
+  const alreadyLoaded = frame.dataset && frame.dataset.sandboxLoaded === "1";
+  if (frame.dataset) {
+    frame.dataset.sandboxToken = token;
+    frame.dataset.sandboxLoaded = "1";
+  }
+  const targetUrl = `/js/embed_sandbox.html?v=1#t=${encodeURIComponent(token)}`;
+  if (alreadyLoaded) {
+    frame.src = "about:blank";
+    setTimeout(() => {
+      if (frame.dataset && frame.dataset.sandboxToken !== token) return;
+      frame.src = targetUrl;
+    }, 0);
+  } else {
+    frame.src = targetUrl;
+  }
+};
+
 window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
   const card = resolveAgentEmbedCard(cardOrId);
   if (!card) return;
@@ -1587,7 +2498,8 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
       }
     }
     const isDark = window.isWebDarkTheme();
-    frame.srcdoc = window.buildAntigravityThemedHtml(rawContent || "", isDark, { mode: "inline" });
+    const themedHtml = window.buildAntigravityThemedHtml(rawContent || "", isDark, { mode: "inline" });
+    window.renderSandboxedHtmlInFrame(frame, themedHtml);
   };
 
   if (!forceRefresh && agentEmbedContentCache.has(src)) {
@@ -1641,7 +2553,7 @@ window.loadAgentEmbedContent = function(cardOrId, src, forceRefresh = false) {
     })
     .catch(err => {
       if (!card.isConnected) return;
-      frame.srcdoc = `<div style="padding:20px;color:#ef4444;font-family:sans-serif;font-size:12px;">${escapeHtml(_mdT(`加载交互组件失败: ${err.message}`))}</div>`;
+      window.renderSandboxedHtmlInFrame(frame, `<!DOCTYPE html><html><head><meta charset="UTF-8"></head><body><div style="padding:20px;color:#ef4444;font-family:sans-serif;font-size:12px;">${escapeHtml(_mdT(`加载交互组件失败: ${err.message}`))}</div></body></html>`);
     });
 };
 
@@ -1766,7 +2678,7 @@ const BARE_LOCAL_PATH_SAFE_EXTENSIONS = new Set([
   "md", "markdown",
   "pdf", "pptx", "ppt", "key", "docx", "doc", "xlsx", "xls",
   "numbers", "pages", "ipynb", "html", "htm", "txt", "csv", "json", "log",
-  "rmd", "rmarkdown",
+  "rmd", "rmarkdown", "tex", "latex",
   "png", "jpg", "jpeg", "webp", "gif", "heic", "heif", "bmp", "svg", "ico", "tiff", "tif",
   "mp4", "mov", "m4v", "webm", "avi", "mkv", "3gp", "flv",
   "m4a", "mp3", "wav", "aac", "caf", "flac", "ogg", "oga", "opus", "amr", "wma",
@@ -1774,7 +2686,7 @@ const BARE_LOCAL_PATH_SAFE_EXTENSIONS = new Set([
 ]);
 
 const BARE_LOCAL_PATH_MD_VIEWER_EXTS = new Set([
-  "md", "markdown", "html", "htm", "rmd", "rmarkdown"
+  "md", "markdown", "html", "htm", "rmd", "rmarkdown", "tex", "latex"
 ]);
 
 const BARE_LOCAL_PATH_IMAGE_EXTS = new Set([
@@ -2739,6 +3651,9 @@ const LANGUAGE_REGISTRY = {
   markdown: { displayName: "Markdown", color: "#4A90E2", glyph: "" },
   tex: { displayName: "LaTeX", color: "#3D6117", glyph: "" },
   latex: { displayName: "LaTeX", color: "#3D6117", glyph: "" },
+  "tex-raw": { displayName: "LaTeX", color: "#3D6117", glyph: "" },
+  math: { displayName: "Math", color: "#3D6117", glyph: "" },
+  katex: { displayName: "KaTeX", color: "#3D6117", glyph: "" },
   bib: { displayName: "BibTeX", color: "#795548", glyph: "" },
   bibtex: { displayName: "BibTeX", color: "#795548", glyph: "" },
   typ: { displayName: "Typst", color: "#239DAD", glyph: "" },
@@ -2983,12 +3898,20 @@ function highlightCodeHtml(rawCode, langClean, skipCache = false) {
 }
 
 function extractDisplayMathBlocks(md) {
-  if (!md || (!md.includes("$$") && !md.includes("\\["))) return md;
+  if (!md) return md;
+  if (md.includes("\r")) md = md.replace(/\r\n?/g, "\n");
+  if (!md.includes("$$") && !md.includes("\\[") && !md.includes("\\begin{")) return md;
   const fences = [];
   let masked = md.replace(/```[\s\S]*?```|~~~[\s\S]*?~~~/g, (m) => {
     fences.push(m);
     return `XXAGYMATHFENCE${fences.length - 1}XX`;
   });
+  const inlineCodes = [];
+  masked = masked.replace(/(`+)([^\n]*?)\1/g, (m) => {
+    inlineCodes.push(m);
+    return `XXAGYMATHCODE${inlineCodes.length - 1}XX`;
+  });
+  // 1. Standalone single-line or multi-line $$ ... $$ and \[ ... \] blocks
   masked = masked.replace(/(?:^|\n)[ \t]*\$\$((?:(?!\$\$)[\s\S])+?)\$\$[ \t]*(?=\n|$)/g, (_, inner) => {
     const raw = String(inner || "").trim();
     return raw ? `\n\n:::math-block ${encodeURIComponent(raw)}:::\n\n` : "";
@@ -2997,10 +3920,190 @@ function extractDisplayMathBlocks(md) {
     const raw = String(inner || "").trim();
     return raw ? `\n\n:::math-block ${encodeURIComponent(raw)}:::\n\n` : "";
   });
+  // 2. Multi-line $$ ... $$ or \[ ... \] embedded with leading/trailing text on boundary lines
+  //    (uses isEscapedAt so escaped \$ / \\$$ are handled accurately without regex lookbehind)
+  if (masked.includes("$$") || masked.includes("\\[")) {
+    let out = "";
+    let i = 0;
+    const len = masked.length;
+    while (i < len) {
+      let closeTok = null;
+      if (masked[i] === "$" && i + 1 < len && masked[i + 1] === "$" && !isEscapedAt(masked, i)) {
+        closeTok = "$$";
+      } else if (masked[i] === "\\" && i + 1 < len && masked[i + 1] === "[" && !isEscapedAt(masked, i)) {
+        closeTok = "\\]";
+      }
+      if (closeTok) {
+        let closeIdx = -1;
+        for (let j = i + 2; j < len - 1; j++) {
+          if (masked[j] === closeTok[0] && masked[j + 1] === closeTok[1] && !isEscapedAt(masked, j)) {
+            closeIdx = j;
+            break;
+          }
+        }
+        if (closeIdx > i + 2) {
+          const inner = masked.slice(i + 2, closeIdx);
+          const trimmed = inner.trim();
+          if (inner.includes("\n") && trimmed) {
+            out += `\n\n:::math-block ${encodeURIComponent(trimmed)}:::\n\n`;
+          } else {
+            out += masked.slice(i, closeIdx + 2);
+          }
+          i = closeIdx + 2;
+          continue;
+        }
+      }
+      out += masked[i];
+      i++;
+    }
+    masked = out;
+  }
+  // 3. Bare top-level LaTeX math environments (e.g. \begin{equation}...\end{equation})
+  if (masked.includes("\\begin{")) {
+    const lines = masked.split("\n");
+    const outLines = [];
+    let idx = 0;
+    while (idx < lines.length) {
+      const trimmed = lines[idx].trim();
+      const envName = matchTopLevelMathEnvOpen(trimmed);
+      if (envName) {
+        let depth = countMathEnvDelta(lines[idx], envName);
+        const envLines = [lines[idx]];
+        idx++;
+        while (idx < lines.length && depth > 0) {
+          envLines.push(lines[idx]);
+          depth += countMathEnvDelta(lines[idx], envName);
+          idx++;
+        }
+        const raw = envLines.join("\n").trim();
+        if (raw) {
+          outLines.push("");
+          outLines.push(`:::math-block ${encodeURIComponent(raw)}:::`);
+          outLines.push("");
+        }
+        continue;
+      }
+      outLines.push(lines[idx]);
+      idx++;
+    }
+    masked = outLines.join("\n");
+  }
+  inlineCodes.forEach((c, idx) => {
+    masked = masked.split(`XXAGYMATHCODE${idx}XX`).join(c);
+  });
   fences.forEach((f, idx) => {
     masked = masked.split(`XXAGYMATHFENCE${idx}XX`).join(f);
   });
   return masked;
+}
+
+function buildCodeBlockCardHtml(rawCode, langClean, skipHighlightCache = false) {
+  const langInfo = resolveLanguageInfo(langClean);
+  const safeLangClass = String(langClean || "").replace(/[^a-zA-Z0-9_-]/g, "");
+  const codeHighlighted = highlightCodeHtml(rawCode, langClean, !!skipHighlightCache);
+  return `
+        <div class="code-block-card">
+          <div class="code-block-header">
+            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
+              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
+              ${langInfo.glyph ? `<span class="code-block-glyph">${langInfo.glyph}</span>` : ""}
+              <span>${escapeHtml(langInfo.displayName)}</span>
+            </span>
+            <button class="code-copy-btn" data-media-action="copy-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+              </svg>
+              <span>${escapeHtml(_mdT("复制"))}</span>
+            </button>
+          </div>
+          <pre class="code-block-pre"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
+        </div>
+      `;
+}
+if (typeof window !== "undefined") {
+  window.buildCodeBlockCardHtml = buildCodeBlockCardHtml;
+}
+
+function buildLatexCodeCardHtml(rawCode, langClean, cls, skipHighlightCache) {
+  const langInfo = resolveLanguageInfo(langClean || "latex");
+  const safeLangClass = String(langClean || "latex").replace(/[^a-zA-Z0-9_-]/g, "");
+  const codeHighlighted = highlightCodeHtml(rawCode, langClean || "latex", !!skipHighlightCache);
+
+  if (cls.kind === "pureFormula") {
+    const katexAvailable = (typeof katex !== "undefined" && typeof katex.renderToString === "function") ||
+      (typeof window !== "undefined" && window.katex && typeof window.katex.renderToString === "function");
+    let formulaBodyHtml = "";
+    if (katexAvailable) {
+      const katexHtml = renderKatexMarkup(cls.latex, true);
+      if (!katexHtml) {
+        // Silent graceful fallback to highlighted code card when KaTeX cannot parse
+        return buildCodeBlockCardHtml(rawCode, langClean, skipHighlightCache);
+      }
+      formulaBodyHtml = `<div class="math-display-block katex-rendered latex-card-math">${katexHtml}</div>`;
+    } else {
+      const fallback = cleanMathExpr(cls.latex);
+      formulaBodyHtml = `<div class="math-display-block latex-card-math latex-formula-pending">${escapeHtml(fallback || cls.latex)}</div>`;
+    }
+
+    return `
+        <div class="code-block-card latex-card" data-latex-kind="formula">
+          <div class="code-block-header">
+            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
+              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
+              <span>${escapeHtml(langInfo.displayName)}</span>
+            </span>
+            <div class="mermaid-actions">
+              <div class="mermaid-toggle-group">
+                <button class="mermaid-toggle-btn latex-toggle-btn active" data-mode="formula" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("公式"))}</button>
+                <button class="mermaid-toggle-btn latex-toggle-btn" data-mode="code" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("代码"))}</button>
+              </div>
+              <button class="code-copy-btn" data-media-action="copy-latex-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>${escapeHtml(_mdT("复制"))}</span>
+              </button>
+            </div>
+          </div>
+          <div class="latex-formula-wrap">${formulaBodyHtml}</div>
+          <pre class="code-block-pre latex-code-wrap" style="display: none;"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
+        </div>
+      `;
+  }
+
+  // documentWithMath: default to syntax-highlighted code to avoid breaking template copy workflows
+  const previewMd = convertLatexDocumentToMarkdown(rawCode);
+  const previewHtml = previewMd ? renderMarkdown(previewMd, { isContinuation: true }) : "";
+  if (!previewHtml) {
+    return buildCodeBlockCardHtml(rawCode, langClean, skipHighlightCache);
+  }
+  return `
+        <div class="code-block-card latex-card" data-latex-kind="document">
+          <div class="code-block-header">
+            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
+              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
+              <span>${escapeHtml(langInfo.displayName)}</span>
+            </span>
+            <div class="mermaid-actions">
+              <div class="mermaid-toggle-group">
+                <button class="mermaid-toggle-btn latex-toggle-btn active" data-mode="code" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("代码"))}</button>
+                <button class="mermaid-toggle-btn latex-toggle-btn" data-mode="preview" data-media-action="toggle-latex" type="button">${escapeHtml(_mdT("预览"))}</button>
+              </div>
+              <button class="code-copy-btn" data-media-action="copy-latex-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+                <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
+                  <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
+                </svg>
+                <span>${escapeHtml(_mdT("复制"))}</span>
+              </button>
+            </div>
+          </div>
+          <pre class="code-block-pre latex-code-wrap"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
+          <div class="latex-preview-wrap" style="display: none;">${previewHtml}</div>
+        </div>
+      `;
 }
 
 function matchStandaloneImageLine(trimmed) {
@@ -3024,6 +4127,7 @@ function matchStandaloneImageLine(trimmed) {
 
 function renderMarkdown(md, options = {}) {
   if (!md) return "";
+  if (md.includes("\r")) md = md.replace(/\r\n?/g, "\n");
   const isContinuation = !!options.isContinuation;
   const skipUnclosedCodeCache = !!options.skipUnclosedCodeCache;
   md = extractDisplayMathBlocks(md);
@@ -3177,7 +4281,7 @@ function renderMarkdown(md, options = {}) {
         i++;
       }
       const rawCode = codeLines.join("\n");
-      const langClean = (lang || "").toLowerCase();
+      const langClean = (lang || "").trim().split(/\s+/)[0].toLowerCase();
       const displayLang = langClean ? langClean.toUpperCase() : "CODE";
       const codeEscaped = escapeHtml(rawCode);
 
@@ -3204,10 +4308,10 @@ function renderMarkdown(md, options = {}) {
               </span>
               <div class="mermaid-actions">
                 <div class="mermaid-toggle-group">
-                  <button class="mermaid-toggle-btn active" data-mode="diagram" onclick="toggleMermaidCard(this, 'diagram')" type="button">${escapeHtml(_mdT("图表"))}</button>
-                  <button class="mermaid-toggle-btn" data-mode="code" onclick="toggleMermaidCard(this, 'code')" type="button">${escapeHtml(_mdT("代码"))}</button>
+                  <button class="mermaid-toggle-btn active" data-mode="diagram" data-media-action="toggle-mermaid" type="button">${escapeHtml(_mdT("图表"))}</button>
+                  <button class="mermaid-toggle-btn" data-mode="code" data-media-action="toggle-mermaid" type="button">${escapeHtml(_mdT("代码"))}</button>
                 </div>
-                <button class="code-copy-btn" onclick="copyMermaidCode(this)" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
+                <button class="code-copy-btn" data-media-action="copy-mermaid-code" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
                   <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
                     <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
                     <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
@@ -3229,28 +4333,30 @@ function renderMarkdown(md, options = {}) {
         continue;
       }
 
-      const langInfo = resolveLanguageInfo(langClean);
-      const safeLangClass = String(langClean || "").replace(/[^a-zA-Z0-9_-]/g, "");
-      const codeHighlighted = highlightCodeHtml(rawCode, langClean, skipUnclosedCodeCache && !closedFence);
-      blocks.push(`
-        <div class="code-block-card">
-          <div class="code-block-header">
-            <span class="code-block-lang" style="color: ${escapeHtml(langInfo.color)};">
-              <span class="code-block-dot" style="background-color: ${escapeHtml(langInfo.color)};"></span>
-              ${langInfo.glyph ? `<span class="code-block-glyph">${langInfo.glyph}</span>` : ""}
-              <span>${escapeHtml(langInfo.displayName)}</span>
-            </span>
-            <button class="code-copy-btn" onclick="copyCode(this)" type="button" aria-label="${escapeHtml(_mdT("复制代码"))}">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-                <rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect>
-                <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path>
-              </svg>
-              <span>${escapeHtml(_mdT("复制"))}</span>
-            </button>
-          </div>
-          <pre class="code-block-pre"><code class="lang-${escapeHtml(safeLangClass)}">${codeHighlighted}</code></pre>
-        </div>
-      `);
+      if (langClean === "math" || langClean === "katex") {
+        const cls = classifyLatexCodeBlock(rawCode);
+        if (cls.kind === "pureFormula" && cls.latex) {
+          const mathHtml = buildDisplayMathBlockHtml(cls.latex);
+          if (mathHtml) {
+            blocks.push(mathHtml);
+            continue;
+          }
+        }
+        if (cls.kind === "documentWithMath") {
+          blocks.push(buildLatexCodeCardHtml(rawCode, langClean, cls, skipUnclosedCodeCache && !closedFence));
+          continue;
+        }
+      }
+
+      if (langClean === "latex" || langClean === "tex") {
+        const cls = classifyLatexCodeBlock(rawCode);
+        if (cls.kind === "pureFormula" || cls.kind === "documentWithMath") {
+          blocks.push(buildLatexCodeCardHtml(rawCode, langClean, cls, skipUnclosedCodeCache && !closedFence));
+          continue;
+        }
+      }
+
+      blocks.push(buildCodeBlockCardHtml(rawCode, langClean, skipUnclosedCodeCache && !closedFence));
       continue;
     }
 
@@ -3486,6 +4592,7 @@ function renderMarkdown(md, options = {}) {
           nTrimmed.toLowerCase().startsWith("<details") ||
           nTrimmed.startsWith(":::math-block ") ||
           nTrimmed.startsWith(":::plugin-card") ||
+          matchTopLevelMathEnvOpen(nTrimmed) ||
           nTrimmed.startsWith("```") ||
           nTrimmed.startsWith("~~~") ||
           nTrimmed.startsWith("#") ||
@@ -3574,6 +4681,56 @@ window.toggleMermaidCard = function(btn, mode) {
   }
 };
 
+window.toggleLatexCard = function(btn, mode) {
+  const card = btn.closest(".latex-card");
+  if (!card) return;
+  const toggleBtns = card.querySelectorAll(".latex-toggle-btn");
+  toggleBtns.forEach(b => b.classList.remove("active"));
+  btn.classList.add("active");
+
+  const formulaWrap = card.querySelector(".latex-formula-wrap");
+  const previewWrap = card.querySelector(".latex-preview-wrap");
+  const codeWrap = card.querySelector(".latex-code-wrap");
+
+  if (mode === "code") {
+    if (formulaWrap) formulaWrap.style.display = "none";
+    if (previewWrap) previewWrap.style.display = "none";
+    if (codeWrap) codeWrap.style.display = "block";
+  } else if (mode === "preview") {
+    if (formulaWrap) formulaWrap.style.display = "none";
+    if (codeWrap) codeWrap.style.display = "none";
+    if (previewWrap) previewWrap.style.display = "block";
+  } else {
+    if (codeWrap) codeWrap.style.display = "none";
+    if (previewWrap) previewWrap.style.display = "none";
+    if (formulaWrap) formulaWrap.style.display = "block";
+  }
+};
+
+window.copyLatexCode = function(btn) {
+  const card = btn.closest(".latex-card");
+  if (!card) return;
+  const codeEl = card.querySelector(".latex-code-wrap code");
+  if (!codeEl) return;
+  const text = codeEl.textContent || codeEl.innerText || "";
+  const doCopy = typeof window.copyTextToClipboard === "function"
+    ? window.copyTextToClipboard(text)
+    : (navigator.clipboard?.writeText ? navigator.clipboard.writeText(text).then(() => true, () => false) : Promise.resolve(false));
+  Promise.resolve(doCopy).then((ok) => {
+    if (!ok) return;
+    const span = btn.querySelector("span");
+    if (span) {
+      const orig = span.textContent;
+      span.textContent = _mdT("已复制");
+      btn.classList.add("copied");
+      setTimeout(() => {
+        span.textContent = orig;
+        btn.classList.remove("copied");
+      }, 1500);
+    }
+  });
+};
+
 // --- Interactive Photo Carousel Helpers ---
 function renderCarouselBlock(lines) {
   const slides = [];
@@ -3614,7 +4771,7 @@ function renderCarouselBlock(lines) {
   const dotsHtml = total > 1 ? `
     <div class="carousel-dots-row">
       ${slides.map((_, idx) => `
-        <span class="carousel-dot ${idx === 0 ? "active" : ""}" data-index="${idx}" onclick="jumpCarouselDot(this, ${idx})"></span>
+        <span class="carousel-dot ${idx === 0 ? "active" : ""}" data-index="${idx}" data-media-action="carousel-dot" role="button" tabindex="0"></span>
       `).join("")}
     </div>
   ` : "";
@@ -3632,13 +4789,13 @@ function renderCarouselBlock(lines) {
           <span class="carousel-counter-badge"><span class="carousel-current-num">1</span> / ${total}</span>
         </div>
         <div class="carousel-nav-buttons">
-          <button class="carousel-nav-btn btn-prev" disabled onclick="navigateCarousel(this, -1)" type="button" aria-label="${escapeHtml(_mdT("上一张"))}">
+          <button class="carousel-nav-btn btn-prev" disabled data-media-action="carousel-nav" data-dir="-1" type="button" aria-label="${escapeHtml(_mdT("上一张"))}">
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="15 18 9 12 15 6"></polyline>
             </svg>
             <span>${escapeHtml(_mdT("上一张"))}</span>
           </button>
-          <button class="carousel-nav-btn btn-next" ${total <= 1 ? "disabled" : ""} onclick="navigateCarousel(this, 1)" type="button" aria-label="${escapeHtml(_mdT("下一张"))}">
+          <button class="carousel-nav-btn btn-next" ${total <= 1 ? "disabled" : ""} data-media-action="carousel-nav" data-dir="1" type="button" aria-label="${escapeHtml(_mdT("下一张"))}">
             <span>${escapeHtml(_mdT("下一张"))}</span>
             <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round">
               <polyline points="9 18 15 12 9 6"></polyline>
@@ -4057,6 +5214,8 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
     if (typeof document === "undefined") return;
     document.querySelectorAll('.mermaid-toggle-btn[data-mode="diagram"]').forEach((el) => { el.textContent = _mdT("图表"); });
     document.querySelectorAll('.mermaid-toggle-btn[data-mode="code"]').forEach((el) => { el.textContent = _mdT("代码"); });
+    document.querySelectorAll('.latex-toggle-btn[data-mode="formula"]').forEach((el) => { el.textContent = _mdT("公式"); });
+    document.querySelectorAll('.latex-toggle-btn[data-mode="preview"]').forEach((el) => { el.textContent = _mdT("预览"); });
     document.querySelectorAll(".code-copy-btn").forEach((btn) => {
       btn.setAttribute("aria-label", _mdT("复制代码"));
       const sp = btn.querySelector("span");
@@ -4096,6 +5255,8 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
   let dollarParity = 0;
   let mathBracketDepth = 0;
   let mathParenDepth = 0;
+  let openMathEnvName = "";
+  let openMathEnvDepth = 0;
   let sawNonEmpty = false;
   let candidateBlankEnd = -1;
   let confirmedSplit = -1;
@@ -4110,6 +5271,14 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
       if (trimmed.startsWith(fenceStr)) {
         inFence = false;
         fenceStr = "";
+      }
+      sawNonEmpty = true;
+      candidateBlankEnd = -1;
+    } else if (openMathEnvName) {
+      openMathEnvDepth += countMathEnvDelta(line, openMathEnvName);
+      if (openMathEnvDepth <= 0) {
+        openMathEnvName = "";
+        openMathEnvDepth = 0;
       }
       sawNonEmpty = true;
       candidateBlankEnd = -1;
@@ -4129,6 +5298,7 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
         sawNonEmpty &&
         !inFence &&
         !inStyle &&
+        !openMathEnvName &&
         detailsDepth === 0 &&
         dollarParity === 0 &&
         mathBracketDepth === 0 &&
@@ -4149,6 +5319,16 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
         inFence = true;
         fenceStr = fc.repeat(cnt);
       } else {
+        const openedEnv = matchTopLevelMathEnvOpen(trimmed);
+        if (openedEnv) {
+          const delta = countMathEnvDelta(line, openedEnv);
+          if (delta > 0) {
+            openMathEnvName = openedEnv;
+            openMathEnvDepth = delta;
+          }
+          pos = lineEnd;
+          continue;
+        }
         const lower = trimmed.toLowerCase();
         if (!inStyle && lower.startsWith("<style")) inStyle = true;
         if (inStyle && lower.includes("</style>")) inStyle = false;
@@ -4570,3 +5750,60 @@ window.renderJupyterNotebook = function(jsonStr) {
     return null;
   }
 };
+
+// Delegated event listeners for media cards, thumbnails, mermaid blocks, code copy, and carousels (strict CSP compliant)
+if (typeof document !== "undefined" && typeof document.addEventListener === "function") {
+  document.addEventListener("load", (e) => {
+    const target = e.target;
+    if (target && target.tagName === "IMG" && target.classList && target.classList.contains("image-thumb-img")) {
+      window.handleThumbnailLoad(target);
+    }
+  }, true);
+
+  document.addEventListener("error", (e) => {
+    const target = e.target;
+    if (target && target.tagName === "IMG" && target.classList && target.classList.contains("image-thumb-img")) {
+      window.handleThumbnailError(target);
+    }
+  }, true);
+
+  document.addEventListener("click", (e) => {
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const embedBtn = target.closest("[data-embed-action]");
+    if (embedBtn) {
+      const act = embedBtn.getAttribute("data-embed-action");
+      if (act === "refresh") window.refreshAgentEmbedCard(embedBtn);
+      else if (act === "fullscreen") window.toggleFullscreenAgentEmbed(embedBtn);
+      return;
+    }
+    const mediaBtn = target.closest("[data-media-action]");
+    if (!mediaBtn) return;
+    const act = mediaBtn.getAttribute("data-media-action");
+    if (act === "toggle-mermaid") {
+      window.toggleMermaidCard(mediaBtn, mediaBtn.getAttribute("data-mode") || "diagram");
+    } else if (act === "copy-mermaid-code") {
+      window.copyMermaidCode(mediaBtn);
+    } else if (act === "toggle-latex") {
+      window.toggleLatexCard(mediaBtn, mediaBtn.getAttribute("data-mode") || "formula");
+    } else if (act === "copy-latex-code") {
+      window.copyLatexCode(mediaBtn);
+    } else if (act === "copy-code") {
+      window.copyCode(mediaBtn);
+    } else if (act === "carousel-dot") {
+      window.jumpCarouselDot(mediaBtn, parseInt(mediaBtn.getAttribute("data-index") || "0", 10));
+    } else if (act === "carousel-nav") {
+      window.navigateCarousel(mediaBtn, parseInt(mediaBtn.getAttribute("data-dir") || "0", 10));
+    }
+  });
+
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Enter" && e.key !== " ") return;
+    const target = e.target;
+    if (!target || typeof target.closest !== "function") return;
+    const dot = target.closest('[data-media-action="carousel-dot"]');
+    if (!dot) return;
+    e.preventDefault();
+    window.jumpCarouselDot(dot, parseInt(dot.getAttribute("data-index") || "0", 10));
+  });
+}

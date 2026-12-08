@@ -489,24 +489,116 @@ type staticHeaderItem struct {
 	val string
 }
 
+const (
+	// StrictPWACSP is the default Content-Security-Policy for the Web PWA, pairing, API, and
+	// mobile/tablet routes. Script execution is locked to same-origin static files only (no
+	// 'unsafe-inline' or 'unsafe-eval'). style-src retains 'unsafe-inline' for dynamic CSS vars,
+	// KaTeX, and Mermaid; connect-src preserves http/ws/https/wss compatibility for LAN IPs,
+	// custom domains, self-hosted relays, and Cloudflare tunnels.
+	StrictPWACSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self' data:; img-src 'self' data: blob: https: http:; media-src 'self' data: blob:; connect-src 'self' https: wss: http: ws:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+
+	// DesktopWorkbenchCSP preserves Monaco editor and Antigravity Desktop Workbench requirements
+	// (inline bootstrap scripts, Monaco workers/eval, upstream gstatic/fonts references).
+	DesktopWorkbenchCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://fonts.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https: http:; media-src 'self' data: blob:; connect-src 'self' https: wss: http: ws:; worker-src 'self' blob:; frame-src 'self' blob:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+
+	// EmbedSandboxCSP locks /js/embed_sandbox.html into an opaque sandboxed origin with no
+	// network egress, enabling interactive <agent-embed> and HTML artifact previews inside an
+	// isolated iframe without weakening the parent PWA's strict script-src 'self' policy.
+	EmbedSandboxCSP = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' https://www.gstatic.com/antigravity/web/dev/tailwindcss.min.js; style-src 'unsafe-inline'; img-src data: blob: https:; font-src data:; media-src data: blob:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"
+
+	defaultHSTSValue = "max-age=31536000; includeSubDomains"
+
+	sidecarSameOriginCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://fonts.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+)
+
 var defaultSecurityHeaders = []staticHeaderItem{
 	{"X-Content-Type-Options", "nosniff"},
 	{"X-Frame-Options", "DENY"},
 	{"Referrer-Policy", "strict-origin-when-cross-origin"},
 	{"Permissions-Policy", "camera=(self), microphone=(self), geolocation=()"}, // camera 仅本站可用：Web 配对页扫码需要；microphone 仅本站可用：实时语音通话与录音需要
-	// S4: Security policy supporting both desktop Monaco workbench and mobile PWA with WebSocket
-	{"Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://fonts.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"},
+	{"Content-Security-Policy", StrictPWACSP},
 }
 
-const defaultHSTSValue = "max-age=31536000; includeSubDomains"
+// isDesktopWorkbenchRequest reports whether the request targets the Desktop Workbench (or its
+// Monaco/worker static bundles) rather than the strict Web PWA / API routes.
+func isDesktopWorkbenchRequest(r *http.Request) bool {
+	if r == nil || r.URL == nil {
+		return false
+	}
+	path := r.URL.Path
 
-const sidecarSameOriginCSP = "default-src 'self'; script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.gstatic.com https://fonts.googleapis.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' data: https://fonts.gstatic.com; img-src 'self' data: blob: https:; connect-src 'self' https: ws: wss:; object-src 'none'; base-uri 'self'; frame-ancestors 'self'; form-action 'self'"
+	// Explicit Desktop Workbench routes and JS/Worker bundles
+	if path == "/desktop" || strings.HasPrefix(path, "/desktop/") ||
+		path == "/main.js" || path == "/prism_bundle.js" ||
+		path == "/diff_worker.js" || path == "/audio_processor.js" ||
+		path == "/gateway/desktop-bundle.js" {
+		return true
+	}
+
+	// Explicit PWA, pairing, API, and static web asset routes always receive strict CSP
+	if path == "/pwa" || strings.HasPrefix(path, "/pwa/") ||
+		path == "/pair" || strings.HasPrefix(path, "/pair/") ||
+		path == "/healthz" || path == "/readyz" ||
+		path == "/sw.js" || path == "/style.css" ||
+		path == "/mermaid.min.js" || path == "/favicon.ico" ||
+		strings.HasPrefix(path, "/manifest") ||
+		strings.HasPrefix(path, "/api/") ||
+		strings.HasPrefix(path, "/gateway/") ||
+		strings.HasPrefix(path, "/static/") ||
+		strings.HasPrefix(path, "/js/") ||
+		strings.HasPrefix(path, "/i18n/") ||
+		strings.HasPrefix(path, "/icons/") ||
+		strings.HasPrefix(path, "/symbols-icons/") ||
+		strings.HasPrefix(path, "/voice/") ||
+		strings.HasPrefix(path, "/exa.language_server_pb.") {
+		return false
+	}
+
+	// Adaptive web routes (/, /index.html, /c/*, /history, /onboarding): mirror cmd/gateway view-mode selection,
+	// defaulting fail-closed to strict PWA CSP when no explicit Desktop browser UA / view override is present.
+	qView := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("view")))
+	if qView == "" {
+		qView = strings.ToLower(strings.TrimSpace(r.URL.Query().Get("mode")))
+	}
+	switch qView {
+	case "desktop", "pc":
+		return true
+	case "pwa", "mobile", "phone", "tablet", "ipad":
+		return false
+	}
+
+	if c, err := r.Cookie("agy_view_mode"); err == nil {
+		switch strings.ToLower(strings.TrimSpace(c.Value)) {
+		case "desktop":
+			return true
+		case "pwa", "mobile":
+			return false
+		}
+	}
+
+	ua := strings.ToLower(r.UserAgent())
+	if ua == "" {
+		return false
+	}
+	if strings.Contains(ua, "iphone") || strings.Contains(ua, "ipod") ||
+		strings.Contains(ua, "ipad") || strings.Contains(ua, "tablet") ||
+		strings.Contains(ua, "android") || strings.Contains(ua, "mobile") {
+		return false
+	}
+	return strings.Contains(ua, "mozilla/") &&
+		(strings.Contains(ua, "macintosh") || strings.Contains(ua, "windows") ||
+			strings.Contains(ua, "linux") || strings.Contains(ua, "x11") || strings.Contains(ua, "cros"))
+}
 
 // SecurityHeadersMiddleware injects defensive HTTP security response headers.
 func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		isSidecarUI := strings.HasPrefix(r.URL.Path, "/gateway/sidecar-ui/")
+		path := r.URL.Path
+		isSidecarUI := strings.HasPrefix(path, "/gateway/sidecar-ui/")
+		isEmbedSandbox := path == "/js/embed_sandbox.html"
+		isDesktop := !isSidecarUI && !isEmbedSandbox && isDesktopWorkbenchRequest(r)
+
 		for i := 0; i < len(defaultSecurityHeaders); i++ {
 			item := defaultSecurityHeaders[i]
 			if isSidecarUI {
@@ -518,6 +610,18 @@ func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 					h.Set(item.key, sidecarSameOriginCSP)
 					continue
 				}
+			} else if isEmbedSandbox {
+				if item.key == "X-Frame-Options" {
+					h.Set(item.key, "SAMEORIGIN")
+					continue
+				}
+				if item.key == "Content-Security-Policy" {
+					h.Set(item.key, EmbedSandboxCSP)
+					continue
+				}
+			} else if isDesktop && item.key == "Content-Security-Policy" {
+				h.Set(item.key, DesktopWorkbenchCSP)
+				continue
 			}
 			h.Set(item.key, item.val)
 		}

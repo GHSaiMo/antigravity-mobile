@@ -6,6 +6,18 @@ struct AIAssistSettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var showTranslationLogsSheet: Bool = false
 
+    private var rehydrateScopeSummary: String {
+        let count = manager.prefs.rehydrateScopePaths.count
+        switch manager.prefs.normalizedRehydrateScope {
+        case "include":
+            return String(localized: "仅 \(count) 个项目")
+        case "exclude":
+            return String(localized: "排除 \(count) 个项目")
+        default:
+            return String(localized: "全部项目")
+        }
+    }
+
     private var devLang: DeviceTitleTargetLanguage { manager.deviceLanguage }
 
     private var translationSectionHeader: String {
@@ -537,6 +549,36 @@ struct AIAssistSettingsView: View {
                         Text("长对话触发 /compact 后自动恢复工作脉络与关键文件")
                             .font(.caption)
                             .foregroundColor(.secondary)
+                    }
+                }
+                .disabled(settings.isDemoMode)
+
+                if manager.prefs.postCompactRehydrateEnabled {
+                    NavigationLink {
+                        RehydrateScopeSettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text(String(localized: "生效范围"))
+                            Spacer(minLength: 8)
+                            Text(rehydrateScopeSummary)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .disabled(settings.isDemoMode)
+                }
+
+                NavigationLink {
+                    LifecycleHooksViewerView()
+                } label: {
+                    HStack(spacing: 8) {
+                        Text(String(localized: "生命周期 Hooks"))
+                        Spacer(minLength: 8)
+                        Text(String(localized: "查看与启停"))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .lineLimit(1)
                     }
                 }
                 .disabled(settings.isDemoMode)
@@ -1567,5 +1609,590 @@ private struct AIAssistTranslationLogsSheet: View {
             return out.string(from: d)
         }
         return iso
+    }
+}
+
+private struct RehydrateScopeSettingsView: View {
+    @State private var manager = AIAssistManager.shared
+    @State private var settings = AppSettings.shared
+    @State private var projects: [ProjectItem] = []
+    @State private var isLoading: Bool = false
+    @State private var loadError: String?
+
+    private var currentScope: String { manager.prefs.normalizedRehydrateScope }
+    private var selectedPaths: [String] { manager.prefs.rehydrateScopePaths }
+
+    private var orphanSelectedPaths: [String] {
+        let known = Set(projects.map(\.path))
+        return selectedPaths.filter { !known.contains($0) }
+    }
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text(String(localized: "生效范围")),
+                footer: Text(String(localized: "过滤规则仅保存在当前主机网关配置中，不会向代码仓库写入 .agents/hooks.json，也不会跨主机广播；Git Worktree 会自动归并匹配其主仓库。"))
+            ) {
+                Picker(String(localized: "过滤模式"), selection: Binding(
+                    get: { currentScope },
+                    set: { newScope in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await manager.setPostCompactRehydrateScope(newScope, paths: selectedPaths) }
+                    }
+                )) {
+                    Text(String(localized: "全部项目")).tag("all")
+                    Text(String(localized: "仅选中项目")).tag("include")
+                    Text(String(localized: "排除选中项目")).tag("exclude")
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            }
+
+            if let syncErr = manager.syncError, !syncErr.isEmpty {
+                Section {
+                    Label(syncErr, systemImage: "exclamationmark.triangle")
+                        .font(.caption)
+                        .foregroundColor(.red)
+                }
+            }
+
+            if currentScope != "all" {
+                Section(
+                    header: Text(currentScope == "include" ? String(localized: "允许自动回灌的项目") : String(localized: "跳过自动回灌的项目")),
+                    footer: Text(currentScope == "include"
+                        ? String(localized: "未勾选任何项目时将暂停所有会话的压缩回灌。")
+                        : String(localized: "未勾选任何项目时对所有本地项目生效。"))
+                ) {
+                    if isLoading && projects.isEmpty {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(String(localized: "正在加载项目列表…"))
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+
+                    if let loadError, !isLoading {
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text(String(localized: "加载项目列表失败"))
+                                .font(.subheadline.weight(.medium))
+                                .foregroundColor(.primary)
+                            Text(loadError)
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                            Button(String(localized: "重试加载")) {
+                                Task { await loadProjects() }
+                            }
+                            .font(.caption.weight(.medium))
+                        }
+                    }
+
+                    if !isLoading && loadError == nil && projects.isEmpty && orphanSelectedPaths.isEmpty {
+                        Text(String(localized: "暂无本地工作区项目"))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(projects) { item in
+                            projectToggleRow(title: item.displayName, path: item.path)
+                        }
+                        ForEach(orphanSelectedPaths, id: \.self) { path in
+                            projectToggleRow(title: Self.orphanDisplayTitle(for: path), path: path)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "回灌生效范围"))
+        .navigationBarTitleDisplayMode(.inline)
+        .task { await loadProjects() }
+    }
+
+    private static func isRemoteHubProject(_ item: ProjectItem) -> Bool {
+        if let rawId = item.rawId, rawId.hasPrefix("mgy-node:") {
+            return true
+        }
+        if !item.uri.isEmpty,
+           let comps = URLComponents(string: item.uri),
+           comps.queryItems?.contains(where: { $0.name == "mgy_node" && !($0.value ?? "").isEmpty }) == true {
+            return true
+        }
+        return item.uri.contains("?mgy_node=") || item.uri.contains("&mgy_node=")
+    }
+
+    private static func orphanDisplayTitle(for path: String) -> String {
+        let trimmed = path.trimmingCharacters(in: CharacterSet(charactersIn: "/\\"))
+        if let last = trimmed.split(whereSeparator: { $0 == "/" || $0 == "\\" }).last, !last.isEmpty {
+            return String(last)
+        }
+        return path
+    }
+
+    @ViewBuilder
+    private func projectToggleRow(title: String, path: String) -> some View {
+        let isSelected = selectedPaths.contains(path)
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            var next = selectedPaths
+            if let idx = next.firstIndex(of: path) {
+                next.remove(at: idx)
+            } else {
+                next.append(path)
+            }
+            Task { await manager.setPostCompactRehydrateScope(currentScope, paths: next) }
+        } label: {
+            HStack(spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title)
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                    Text(path)
+                        .font(.caption2.monospaced())
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                Spacer(minLength: 8)
+                Image(systemName: isSelected ? "checkmark.circle.fill" : "circle")
+                    .foregroundColor(isSelected ? .accentColor : .secondary.opacity(0.5))
+                    .imageScale(.medium)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func loadProjects() async {
+        guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
+        isLoading = true
+        loadError = nil
+        defer { isLoading = false }
+        do {
+            let fetched = try await APIClient.shared.fetchProjects(baseURL: baseURL)
+            var seen = Set<String>()
+            projects = fetched.filter { item in
+                !item.isCloud
+                    && !item.isVirtual
+                    && !item.isPureChat
+                    && !Self.isRemoteHubProject(item)
+                    && !item.path.isEmpty
+                    && seen.insert(item.path).inserted
+            }
+        } catch {
+            loadError = error.localizedDescription
+        }
+    }
+}
+
+private struct HookHandlerSummaryDTO: Codable, Hashable {
+    let event: String
+    let matcher: String?
+    let type: String
+    let commandPreview: String
+    let timeoutSec: Int?
+}
+
+private struct HooksGatewayErrorDTO: Decodable {
+    let error: String?
+}
+
+private struct HookEntrySummaryDTO: Codable, Identifiable, Hashable {
+    var id: String { "\(scope)|\(sourceDir ?? "")|\(name)" }
+    let name: String
+    let scope: String
+    let sourceDir: String?
+    let filePath: String
+    let enabled: Bool
+    let managed: Bool?
+    let events: [String]
+    let handlers: [HookHandlerSummaryDTO]
+
+    enum CodingKeys: String, CodingKey {
+        case name, scope, sourceDir, filePath, enabled, managed, events, handlers
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decode(String.self, forKey: .name)
+        scope = try c.decode(String.self, forKey: .scope)
+        sourceDir = try c.decodeIfPresent(String.self, forKey: .sourceDir)
+        filePath = try c.decodeIfPresent(String.self, forKey: .filePath) ?? ""
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        managed = try c.decodeIfPresent(Bool.self, forKey: .managed)
+        events = try c.decodeIfPresent([String].self, forKey: .events) ?? []
+        handlers = try c.decodeIfPresent([HookHandlerSummaryDTO].self, forKey: .handlers) ?? []
+    }
+}
+
+private struct HookWarningDTO: Codable, Identifiable, Hashable {
+    var id: String { "\(scope)|\(sourceDir ?? "")|\(code)|\(filePath)" }
+    let scope: String
+    let sourceDir: String?
+    let filePath: String
+    let code: String
+    let message: String
+}
+
+private struct HooksListResponseDTO: Codable {
+    let globalPath: String?
+    let workspacePath: String?
+    let hooks: [HookEntrySummaryDTO]
+    let warnings: [HookWarningDTO]?
+
+    enum CodingKeys: String, CodingKey {
+        case globalPath, workspacePath, hooks, warnings
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        globalPath = try c.decodeIfPresent(String.self, forKey: .globalPath)
+        workspacePath = try c.decodeIfPresent(String.self, forKey: .workspacePath)
+        hooks = try c.decodeIfPresent([HookEntrySummaryDTO].self, forKey: .hooks) ?? []
+        warnings = try c.decodeIfPresent([HookWarningDTO].self, forKey: .warnings)
+    }
+}
+
+private struct LifecycleHooksViewerView: View {
+    @State private var settings = AppSettings.shared
+    @State private var projects: [ProjectItem] = []
+    @State private var selectedProjectId: String = ""
+    @State private var hooks: [HookEntrySummaryDTO] = []
+    @State private var warnings: [HookWarningDTO] = []
+    @State private var globalPath: String = "~/.gemini/config/hooks.json"
+    @State private var expandedIds: Set<String> = []
+    @State private var togglingIds: Set<String> = []
+    @State private var isLoading: Bool = false
+    @State private var errorMessage: String?
+    @State private var fetchSeq: Int = 0
+
+    private var selectedProject: ProjectItem? {
+        guard !selectedProjectId.isEmpty else { return nil }
+        return projects.first(where: { $0.id == selectedProjectId })
+    }
+
+    private var globalHooks: [HookEntrySummaryDTO] { hooks.filter { $0.scope == "global" } }
+    private var workspaceHooks: [HookEntrySummaryDTO] { hooks.filter { $0.scope == "workspace" } }
+
+    var body: some View {
+        Form {
+            Section(
+                footer: Text(String(localized: "仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。"))
+            ) {
+                Picker(String(localized: "工作区筛选"), selection: $selectedProjectId) {
+                    Text(String(localized: "仅全局")).tag("")
+                    ForEach(projects) { item in
+                        Text(item.displayName).tag(item.id)
+                    }
+                }
+                .onChange(of: selectedProjectId) { _, _ in
+                    Task { await fetchHooks() }
+                }
+            }
+
+            if let errorMessage {
+                Section {
+                    Text(errorMessage)
+                        .font(.caption)
+                        .foregroundColor(.orange)
+                }
+            }
+
+            if !warnings.isEmpty {
+                Section(header: Text(String(localized: "扫描告警"))) {
+                    ForEach(warnings) { warn in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "exclamationmark.triangle.fill")
+                                    .font(.caption2)
+                                    .foregroundColor(.orange)
+                                Text(warn.sourceDir?.isEmpty == false ? "\(warn.scope) (\(warn.sourceDir!))" : warn.scope)
+                                    .font(.caption.weight(.semibold))
+                                Text(warn.code)
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(.secondary)
+                            }
+                            Text(warn.message)
+                                .font(.caption2)
+                                .foregroundColor(.secondary)
+                        }
+                        .padding(.vertical, 2)
+                    }
+                }
+            }
+
+            Section(
+                header: Text(String(localized: "全局 Hooks")),
+                footer: Text(globalPath).font(.caption2.monospaced())
+            ) {
+                if isLoading && hooks.isEmpty {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(String(localized: "正在加载 Hooks…"))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                } else if globalHooks.isEmpty {
+                    Text(String(localized: "未配置全局 Hook"))
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                } else {
+                    ForEach(globalHooks) { hook in
+                        hookRow(hook)
+                    }
+                }
+            }
+
+            if selectedProject != nil {
+                Section(header: Text(String(localized: "项目 Hooks"))) {
+                    if workspaceHooks.isEmpty {
+                        Text(String(localized: "当前项目未发现 .agents/hooks.json"))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    } else {
+                        ForEach(workspaceHooks) { hook in
+                            hookRow(hook)
+                        }
+                    }
+                }
+            }
+        }
+        .navigationTitle(String(localized: "生命周期 Hooks"))
+        .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button {
+                    Task {
+                        if projects.isEmpty {
+                            await loadProjects()
+                        }
+                        await fetchHooks()
+                    }
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .disabled(isLoading)
+            }
+        }
+        .task {
+            await loadProjects()
+            await fetchHooks()
+        }
+    }
+
+    @ViewBuilder
+    private func hookRow(_ hook: HookEntrySummaryDTO) -> some View {
+        let isExpanded = expandedIds.contains(hook.id)
+        let isBusy = togglingIds.contains(hook.id)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                Button {
+                    withAnimation(.easeInOut(duration: 0.16)) {
+                        if isExpanded { expandedIds.remove(hook.id) } else { expandedIds.insert(hook.id) }
+                    }
+                } label: {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(hook.name)
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundColor(.primary)
+                                .lineLimit(1)
+                            if hook.managed == true {
+                                Text("MGY")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.indigo)
+                                    .padding(.horizontal, 5)
+                                    .padding(.vertical, 1)
+                                    .background(Capsule().fill(Color.indigo.opacity(0.14)))
+                            }
+                            if let src = hook.sourceDir, !src.isEmpty {
+                                Text(src)
+                                    .font(.caption2.monospaced())
+                                    .foregroundColor(.secondary)
+                            }
+                        }
+                        if !hook.events.isEmpty {
+                            Text(hook.events.joined(separator: " · "))
+                                .font(.caption2)
+                                .foregroundColor(.teal)
+                                .lineLimit(2)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+
+                Toggle("", isOn: Binding(
+                    get: { hook.enabled },
+                    set: { newVal in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        Task { await toggleHook(hook, enabled: newVal) }
+                    }
+                ))
+                .labelsHidden()
+                .disabled(isBusy)
+            }
+
+            if isExpanded {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array(hook.handlers.enumerated()), id: \.offset) { _, h in
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(h.event)
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundColor(.blue)
+                                if let matcher = h.matcher, !matcher.isEmpty {
+                                    Text("matcher: \(matcher)")
+                                        .font(.caption2.monospaced())
+                                        .foregroundColor(.secondary)
+                                }
+                                if let timeout = h.timeoutSec, timeout > 0 {
+                                    Text("\(timeout)s")
+                                        .font(.caption2.monospaced())
+                                        .foregroundColor(.secondary)
+                                }
+                            }
+                            Text(h.commandPreview.isEmpty ? "—" : h.commandPreview)
+                                .font(.caption2.monospaced())
+                                .foregroundColor(.secondary)
+                                .textSelection(.enabled)
+                        }
+                        .padding(8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 8).fill(Color.secondary.opacity(0.08)))
+                    }
+                }
+            }
+        }
+        .padding(.vertical, 2)
+    }
+
+    private static func serverErrorMessage(from data: Data, statusCode: Int, unsupportedFallback: String?, genericFallback: String?) -> String {
+        if let unsupportedFallback, statusCode == 404 || statusCode == 405 || statusCode == 501 {
+            return unsupportedFallback
+        }
+        if let decoded = try? JSONDecoder().decode(HooksGatewayErrorDTO.self, from: data),
+           let msg = decoded.error?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !msg.isEmpty {
+            return msg
+        }
+        return genericFallback ?? "HTTP \(statusCode)"
+    }
+
+    private func loadProjects() async {
+        guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
+        if let fetched = try? await APIClient.shared.fetchProjects(baseURL: baseURL) {
+            var seen = Set<String>()
+            projects = fetched.filter { !$0.isCloud && !$0.isVirtual && !$0.isPureChat && !$0.path.isEmpty && seen.insert($0.id).inserted }
+        }
+    }
+
+    private func fetchHooks() async {
+        guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
+        fetchSeq += 1
+        let seq = fetchSeq
+        isLoading = true
+        errorMessage = nil
+        defer {
+            if seq == fetchSeq {
+                isLoading = false
+            }
+        }
+        var comps = URLComponents(url: baseURL.appendingPathComponent("gateway/hooks"), resolvingAgainstBaseURL: false)
+        if let proj = selectedProject {
+            var items = [URLQueryItem(name: "workspacePath", value: proj.path)]
+            if !proj.uri.isEmpty {
+                items.append(URLQueryItem(name: "workspaceUri", value: proj.uri))
+            }
+            if let rawId = proj.rawId, !rawId.isEmpty {
+                items.append(URLQueryItem(name: "projectId", value: rawId))
+            }
+            comps?.queryItems = items
+        }
+        guard let url = comps?.url else { return }
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = 10
+        do {
+            let (data, resp) = try await NetworkTransport.shared.send(request: req)
+            guard seq == fetchSeq else { return }
+            guard let http = resp as? HTTPURLResponse else {
+                errorMessage = String(localized: "网关暂不支持 Hooks 查看接口")
+                return
+            }
+            guard (200...299).contains(http.statusCode) else {
+                errorMessage = Self.serverErrorMessage(
+                    from: data,
+                    statusCode: http.statusCode,
+                    unsupportedFallback: String(localized: "网关暂不支持 Hooks 查看接口"),
+                    genericFallback: nil
+                )
+                return
+            }
+            let decoded = try JSONDecoder().decode(HooksListResponseDTO.self, from: data)
+            if let gp = decoded.globalPath, !gp.isEmpty { globalPath = gp }
+            hooks = decoded.hooks
+            warnings = decoded.warnings ?? []
+        } catch {
+            guard seq == fetchSeq else { return }
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    private func toggleHook(_ hook: HookEntrySummaryDTO, enabled: Bool) async {
+        guard let baseURL = settings.serverURL, !settings.isDemoMode else { return }
+        togglingIds.insert(hook.id)
+        errorMessage = nil
+        defer { togglingIds.remove(hook.id) }
+        let reqProjectId = selectedProjectId
+        let reqSeq = fetchSeq
+        var req = URLRequest(url: baseURL.appendingPathComponent("gateway/hooks/toggle"))
+        req.httpMethod = "POST"
+        req.timeoutInterval = 10
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var payload: [String: Any] = [
+            "scope": hook.scope,
+            "name": hook.name,
+            "enabled": enabled,
+        ]
+        if let proj = selectedProject {
+            payload["workspacePath"] = proj.path
+            if !proj.uri.isEmpty { payload["workspaceUri"] = proj.uri }
+            if let rawId = proj.rawId, !rawId.isEmpty { payload["projectId"] = rawId }
+        }
+        if let src = hook.sourceDir, !src.isEmpty { payload["sourceDir"] = src }
+        req.httpBody = try? JSONSerialization.data(withJSONObject: payload)
+        do {
+            let (data, resp) = try await NetworkTransport.shared.send(request: req)
+            guard let http = resp as? HTTPURLResponse else {
+                if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                    errorMessage = String(localized: "切换 Hook 状态失败")
+                }
+                return
+            }
+            guard (200...299).contains(http.statusCode) else {
+                if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                    errorMessage = Self.serverErrorMessage(
+                        from: data,
+                        statusCode: http.statusCode,
+                        unsupportedFallback: nil,
+                        genericFallback: String(localized: "切换 Hook 状态失败")
+                    )
+                }
+                return
+            }
+            let decoded = try JSONDecoder().decode(HooksListResponseDTO.self, from: data)
+            if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                if let gp = decoded.globalPath, !gp.isEmpty { globalPath = gp }
+                hooks = decoded.hooks
+                warnings = decoded.warnings ?? []
+            }
+            if hook.scope == "global" && hook.name == "mgy-post-compact-rehydrate" {
+                await AIAssistManager.shared.fetchStatus()
+            }
+        } catch {
+            if selectedProjectId == reqProjectId && fetchSeq == reqSeq {
+                errorMessage = error.localizedDescription
+            }
+        }
     }
 }

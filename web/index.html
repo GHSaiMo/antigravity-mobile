@@ -7,87 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script>
-    (function () {
-      try {
-        var t = localStorage.getItem("antigravity_theme") || "system";
-        if (t === "nord") {
-          t = "dark";
-          localStorage.setItem("antigravity_theme", "dark");
-        }
-        var m = document.querySelector('meta[name="color-scheme"]');
-        if (t === "dark" || t === "light") {
-          document.documentElement.setAttribute("data-theme", t);
-          if (m) m.setAttribute("content", t);
-        }
-      } catch (_) {}
-      try {
-        var classifyTag = function (raw) {
-          var s = String(raw || "").toLowerCase().trim().replace(/_/g, "-");
-          if (!s) return null;
-          if (s === "zh-hant" || s.indexOf("zh-hant-") === 0 || s === "zh-tw" || s.indexOf("zh-tw-") === 0 || s === "zh-hk" || s.indexOf("zh-hk-") === 0 || s === "zh-mo" || s.indexOf("zh-mo-") === 0 || s === "hant" || s === "traditional") {
-            return "zh-Hant";
-          }
-          if (s === "zh" || s.indexOf("zh-") === 0) return "zh-CN";
-          if (s === "ja" || s.indexOf("ja-") === 0) return "ja";
-          if (s === "tr" || s.indexOf("tr-") === 0) return "tr";
-          if (s === "vi" || s.indexOf("vi-") === 0) return "vi";
-          if (s === "ko" || s.indexOf("ko-") === 0) return "ko";
-          if (s === "pt" || s.indexOf("pt-") === 0) return "pt-BR";
-          if (s === "ru" || s.indexOf("ru-") === 0) return "ru";
-          if (s === "es" || s.indexOf("es-") === 0) return "es";
-          if (s === "de" || s.indexOf("de-") === 0) return "de";
-          if (s === "fr" || s.indexOf("fr-") === 0) return "fr";
-          if (s === "id" || s.indexOf("id-") === 0 || s === "in" || s.indexOf("in-") === 0) return "id";
-          if (s === "th" || s.indexOf("th-") === 0) return "th";
-          if (s === "en" || s.indexOf("en-") === 0) return "en";
-          return null;
-        };
-        var savedLang = localStorage.getItem("antigravity_language") || "system";
-        var lang = savedLang === "system" ? null : classifyTag(savedLang);
-        if (!lang) {
-          var navLangs = (navigator.languages && navigator.languages.length)
-            ? navigator.languages
-            : [navigator.language || navigator.userLanguage || ""];
-          for (var i = 0; i < navLangs.length; i++) {
-            var hit = classifyTag(navLangs[i]);
-            if (hit) { lang = hit; break; }
-          }
-          if (!lang) lang = "en";
-        }
-        document.documentElement.setAttribute("lang", lang);
-        document.documentElement.setAttribute("data-lang", lang);
-        var manifestLink = document.querySelector('link[rel="manifest"]');
-        if (manifestLink) {
-          var manifestMap = {
-            "zh-Hant": "/manifest-zh-hant.json",
-            "zh-CN": "/manifest.json",
-            ja: "/manifest-ja.json",
-            tr: "/manifest-tr.json",
-            vi: "/manifest-vi.json",
-            ko: "/manifest-ko.json",
-            "pt-BR": "/manifest-pt-br.json",
-            ru: "/manifest-ru.json",
-            es: "/manifest-es.json",
-            de: "/manifest-de.json",
-            fr: "/manifest-fr.json",
-            id: "/manifest-id.json",
-            th: "/manifest-th.json",
-            en: "/manifest-en.json"
-          };
-          manifestLink.setAttribute("href", manifestMap[lang] || "/manifest-en.json");
-        }
-        if (lang !== "zh-CN" && typeof fetch === "function") {
-          window.__mgyI18nPreload = window.__mgyI18nPreload || {};
-          if (!window.__mgyI18nPreload[lang]) {
-            window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=4", { credentials: "same-origin" })
-              .then(function (r) { return r && r.ok ? r.json() : null; })
-              .catch(function () { return null; });
-          }
-        }
-      } catch (_) {}
-    })();
-  </script>
+  <script src="/js/boot.js?v=5"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -96,7 +16,7 @@
   <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png?v=4" />
   <link rel="icon" type="image/png" sizes="192x192" href="/icons/icon-192.png?v=4" />
   <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=4" />
-  <link rel="stylesheet" href="/style.css?v=102" />
+  <link rel="stylesheet" href="/style.css?v=108" />
 </head>
 <body>
   <div id="app">
@@ -448,7 +368,7 @@
                 <line x1="5" y1="12" x2="19" y2="12"></line>
               </svg>
             </button>
-            <input type="file" id="image-file-input" accept="image/*,audio/*,video/*,.amr,.ogg,.oga,.opus,.m4a,.mp3,.wav,.flac,.aac,.caf,.r,.rmd,.rmarkdown,.pdf,.txt,.md,.json,.csv,.zip" multiple style="display: none;" />
+            <input type="file" id="image-file-input" accept="image/*,audio/*,video/*,.amr,.ogg,.oga,.opus,.m4a,.mp3,.wav,.flac,.aac,.caf,.r,.rmd,.rmarkdown,.tex,.latex,.pdf,.txt,.md,.json,.csv,.zip" multiple style="display: none;" />
 
             <button id="btn-continue" class="chip-pill chip-continue hidden" type="button">
               <svg width="11" height="11" viewBox="0 0 24 24" fill="currentColor">
@@ -716,6 +636,10 @@
               <span class="cell-label">次选模型</span>
               <select id="settings-favorite-2" class="settings-select" aria-label="次选模型"></select>
             </div>
+            <div id="settings-orch-executor-row" class="ios-cell between hidden">
+              <span class="cell-label">编排执行模型</span>
+              <select id="settings-orch-executor" class="settings-select" aria-label="编排执行模型"></select>
+            </div>
             <button id="btn-refresh-models" class="ios-cell-button" type="button">
               <span>刷新模型列表</span>
             </button>
@@ -732,7 +656,7 @@
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
-            <button id="btn-settings-open-tools" class="ios-cell-button" type="button" onclick="window.Phase3?.openToolsBoard?.('mcp')">
+            <button id="btn-settings-open-tools" class="ios-cell-button" type="button">
               <span>MCP 工具与技能看板</span>
             </button>
             <button id="btn-open-ai-assist-settings" class="ios-cell-button between settings-nav-row" type="button">
@@ -1208,6 +1132,25 @@
                 </div>
                 <input type="checkbox" id="settings-ai-rehydrate" class="ios-switch-input" />
               </label>
+              <div id="settings-ai-rehydrate-scope-row" class="ios-cell between hidden">
+                <span id="settings-ai-rehydrate-scope-label" class="cell-label">生效范围</span>
+                <select id="settings-ai-rehydrate-scope" class="ai-engine-select" aria-labelledby="settings-ai-rehydrate-scope-label">
+                  <option value="all">全部项目</option>
+                  <option value="include">仅选中项目</option>
+                  <option value="exclude">排除选中项目</option>
+                </select>
+              </div>
+              <div id="settings-ai-rehydrate-projects-wrap" class="compact-subcell-page hidden" style="display: flex; flex-direction: column; align-items: stretch; gap: 6px; padding: 10px 16px 12px;">
+                <div id="settings-ai-rehydrate-projects-hint" class="compact-subdesc"></div>
+                <div id="settings-ai-rehydrate-projects-list" style="display: flex; flex-direction: column; gap: 4px; max-height: 220px; overflow-y: auto;"></div>
+              </div>
+              <button id="btn-open-lifecycle-hooks" class="ios-cell-button between settings-nav-row" type="button">
+                <span class="cell-label">生命周期 Hooks</span>
+                <span class="settings-nav-trailing">
+                  <span class="cell-value">查看与启停</span>
+                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+                </span>
+              </button>
             </div>
             <div class="settings-note" style="margin: 6px 4px 14px;">在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求与改动文件（仅注入一次，不额外消耗模型调用）。</div>
 
@@ -1236,6 +1179,31 @@
             </div>
             <div id="settings-ai-engine-footer" class="settings-note" style="margin: 6px 4px 14px;" data-i18n-skip="1">请点进上方配置自有 API Key 后使用智能翻译；除非手动选择 Antigravity 内置通道，否则不会使用内置接口。</div>
           </div>
+          <div id="settings-sub-hooks" class="hidden">
+            <div class="ios-grouped-section">
+              <div class="ios-cell between">
+                <span id="settings-hooks-ws-label" class="cell-label">工作区筛选</span>
+                <select id="settings-hooks-workspace" class="ai-engine-select" aria-labelledby="settings-hooks-ws-label" data-i18n-skip="1"></select>
+              </div>
+              <button id="btn-settings-hooks-refresh" class="ios-cell-button" type="button">
+                <span>刷新 Hooks 列表</span>
+              </button>
+            </div>
+            <div class="settings-note" style="margin: 6px 4px 12px;">仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。</div>
+            <div id="settings-hooks-error" class="settings-note" style="display: none; color: var(--ios-orange-text, #d97706); margin: 4px 4px 10px;" data-i18n-skip="1"></div>
+            <div id="settings-hooks-warnings-section" style="display: none;">
+              <div class="quota-section-header" style="margin: 8px 4px 6px;">扫描告警</div>
+              <div id="settings-hooks-warnings-list" class="ios-grouped-section"></div>
+            </div>
+            <div class="quota-section-header" style="margin: 8px 4px 6px;">全局 Hooks</div>
+            <div id="settings-hooks-global-list" class="ios-grouped-section"></div>
+            <div id="settings-hooks-global-path" class="settings-note" style="font-family: monospace; margin: 4px 4px 12px;" data-i18n-skip="1"></div>
+            <div id="settings-hooks-ws-section" style="display: none;">
+              <div class="quota-section-header" style="margin: 8px 4px 6px;">项目 Hooks</div>
+              <div id="settings-hooks-ws-list" class="ios-grouped-section"></div>
+            </div>
+          </div>
+
           <div id="settings-sub-ai-assist-engine" class="hidden">
             <div class="quota-section-header" style="margin: 6px 4px 6px;">服务商协议</div>
             <div class="ios-grouped-section">
@@ -1684,6 +1652,7 @@
             <span id="md-viewer-subtitle" class="sheet-subtitle md-viewer-subtitle"></span>
           </div>
           <div class="md-viewer-header-actions">
+            <button id="btn-md-viewer-latex-mode" class="sheet-header-btn md-viewer-mode-btn hidden" type="button" aria-label="源码">源码</button>
             <button id="btn-md-viewer-history" class="sheet-header-btn md-viewer-icon-btn hidden" type="button" aria-label="历史版本快照" title="历史版本快照">
               <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>
             </button>
@@ -2128,7 +2097,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=40"></script>
+  <script defer src="/js/i18n.js?v=44"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
@@ -2141,14 +2110,14 @@
   <script defer src="/js/shared/hub_devices.js?v=2"></script>
   <script defer src="/js/shared/ui_prefs_sync.js?v=8"></script>
   <script defer src="/js/shared/drafts_sync.js?v=6"></script>
-  <script defer src="/js/e2ee.js?v=8"></script>
-  <script defer src="/js/error_diagnostics.js?v=8"></script>
-  <script defer src="/js/core.js?v=54"></script>
-  <script defer src="/js/nav.js?v=76"></script>
+  <script defer src="/js/e2ee.js?v=10"></script>
+  <script defer src="/js/error_diagnostics.js?v=9"></script>
+  <script defer src="/js/core.js?v=55"></script>
+  <script defer src="/js/nav.js?v=78"></script>
   <script defer src="/js/wechat_archive.js?v=3"></script>
-  <script defer src="/js/chat.js?v=70"></script>
-  <script defer src="/js/actions.js?v=57"></script>
-  <script defer src="/js/media.js?v=48"></script>
+  <script defer src="/js/chat.js?v=73"></script>
+  <script defer src="/js/actions.js?v=61"></script>
+  <script defer src="/js/media.js?v=52"></script>
   <script defer src="/js/cockpit.js?v=53"></script>
   <script defer src="/js/scan.js?v=3"></script>
   <script defer src="/js/msgmenu.js?v=10"></script>
@@ -2156,15 +2125,15 @@
   <script defer src="/js/workflows.js?v=4"></script>
   <script defer src="/js/changes.js?v=3"></script>
   <script defer src="/js/git.js?v=13"></script>
-  <script defer src="/js/models.js?v=6"></script>
+  <script defer src="/js/models.js?v=7"></script>
   <script defer src="/js/subagents.js?v=7"></script>
   <script defer src="/js/swarm.js?v=10"></script>
   <script defer src="/js/egg.js?v=2"></script>
-  <script defer src="/js/phase3.js?v=26"></script>
-  <script defer src="/js/v233.js?v=21"></script>
-  <script defer src="/js/phase4.js?v=7"></script>
+  <script defer src="/js/phase3.js?v=27"></script>
+  <script defer src="/js/v233.js?v=24"></script>
+  <script defer src="/js/phase4.js?v=9"></script>
   <script defer src="/js/push_channels.js?v=1"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=77"></script>
+  <script defer src="/js/init.js?v=82"></script>
 </body>
 </html>

@@ -757,10 +757,11 @@ fun LaunchpadShortcutConfiguratorSheet(
                                 Column(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .height(58.dp)
+                                        .heightIn(min = 58.dp)
                                         .clip(RoundedCornerShape(12.dp))
                                         .background(colors.surface.copy(alpha = 0.5f))
-                                        .border(0.8.dp, colors.border.copy(alpha = 0.7f), RoundedCornerShape(12.dp)),
+                                        .border(0.8.dp, colors.border.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                        .padding(horizontal = 6.dp, vertical = 6.dp),
                                     horizontalAlignment = Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.Center
                                 ) {

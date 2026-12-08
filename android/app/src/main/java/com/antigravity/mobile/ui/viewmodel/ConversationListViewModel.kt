@@ -26,6 +26,8 @@ import com.antigravity.mobile.data.service.fetchConversationOrder
 import com.antigravity.mobile.data.service.setCascadeMuted
 import com.antigravity.mobile.data.service.setCascadeStarred
 import com.antigravity.mobile.data.service.updateConversationOrder
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.decodeFromJsonElement
@@ -48,8 +51,8 @@ private const val EVENTS_SAFETY_POLL_MS = 60_000L
 /** Cooldown window for background list reordering so concurrent running sessions don't swap rows rapidly. */
 private const val REORDER_COOLDOWN_MS = 8_000L
 
-/** Auto-refresh interval for Token History tab (1 hour). */
-private const val TOKEN_HISTORY_REFRESH_INTERVAL_MS = 60L * 60L * 1000L
+/** Auto-refresh cooldown for Token History tab (15s, aligned with gateway incremental cache). */
+private const val TOKEN_HISTORY_REFRESH_INTERVAL_MS = 15_000L
 
 /** Auto-refresh interval for /gateway/models catalog (20s; gateway caches upstream models 5m so non-forced GET is instant and keeps cross-device model prefs synced). */
 private const val MODEL_CATALOG_REFRESH_INTERVAL_MS = 20_000L
@@ -681,6 +684,7 @@ class ConversationListViewModel(
     @Volatile private var isLoadingModelCatalog: Boolean = false
     @Volatile private var modelPrefsMutationGen: Long = 0L
     private var modelPrefsSyncJob: kotlinx.coroutines.Job? = null
+    private var orchExecSyncJob: kotlinx.coroutines.Job? = null
     private var lastObservedAccountEmail: String? = null
 
     private val _projects = MutableStateFlow<List<ProjectItem>>(loadInitialProjects())
@@ -2107,6 +2111,8 @@ class ConversationListViewModel(
         lastObservedAccountEmail = null
         modelPrefsSyncJob?.cancel()
         modelPrefsSyncJob = null
+        orchExecSyncJob?.cancel()
+        orchExecSyncJob = null
         lastReorderAtMs = 0L
         lastNotifiedRouteUrl = apiClient.currentBaseUrl
         lastRemoteOrderUpdatedAtMs = 0L
@@ -2525,6 +2531,20 @@ class ConversationListViewModel(
         _isLoadingTokenHistory.value = true
         viewModelScope.launch {
             try {
+                // Hydrate cached snapshot on cold start so numbers appear immediately and roll once fresh data arrives.
+                var didHydrateFromCache = false
+                if (_tokenHistory.value == null && !prefs.isDemoMode) {
+                    val cached = com.antigravity.mobile.data.model.TokenHistoryCache.history.value
+                        ?: withContext(Dispatchers.IO) { cacheManager?.loadTokenHistory() }
+                    if (cached != null) {
+                        _tokenHistory.value = cached
+                        com.antigravity.mobile.data.model.TokenHistoryCache.history.value = cached
+                        didHydrateFromCache = true
+                    }
+                }
+                if (didHydrateFromCache) {
+                    delay(60L)
+                }
                 val attemptedBase = apiClient.currentBaseUrl
                 val firstResult = apiClient.fetchTokenHistory(force = force)
                 val result = if (firstResult.isFailure && probeAndDetectRouteChange(attemptedBase)) {
@@ -2535,6 +2555,9 @@ class ConversationListViewModel(
                 result.onSuccess {
                     _tokenHistory.value = it
                     com.antigravity.mobile.data.model.TokenHistoryCache.history.value = it
+                    if (!prefs.isDemoMode) {
+                        cacheManager?.saveTokenHistory(it)
+                    }
                     lastTokenHistoryFetchAtMs = System.currentTimeMillis()
                     lastTokenHistorySessionKey = sessionKey
                 }
@@ -2955,11 +2978,30 @@ class ConversationListViewModel(
                     prefs.updateModelCatalog(
                         cur.copy(
                             accountEmail = saved.account.ifBlank { cur.accountEmail },
-                            modelPreferences = saved
+                            modelPreferences = saved,
+                            orchestratorExecutorModel = saved.orchestratorExecutorModel.ifBlank { null }
                         ),
                         allowAdoptRemote = false
                     )
                 }
+            }
+        }
+    }
+
+    /** 用户在设置页主动修改 Orchestrator 全局执行模型（空字符串 = 自动/默认）：
+     *  立即乐观更新本地缓存，并通过网关原子写回 ~/.gemini/config/config.json 与刷新 orchSpecs。 */
+    fun saveOrchestratorExecutorModel(modelId: String) {
+        val clean = modelId.trim()
+        prefs.updateOrchestratorExecutorModel(clean)
+        val gen = ++modelPrefsMutationGen
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        orchExecSyncJob?.cancel()
+        orchExecSyncJob = viewModelScope.launch {
+            apiClient.saveOrchestratorExecutorModel(clean).onSuccess { saved ->
+                if (modelPrefsMutationGen != gen ||
+                    com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch
+                ) return@onSuccess
+                prefs.updateOrchestratorExecutorModel(saved.orchestratorExecutorModel)
             }
         }
     }
@@ -3858,6 +3900,8 @@ class ConversationListViewModel(
         lastObservedAccountEmail = null
         modelPrefsSyncJob?.cancel()
         modelPrefsSyncJob = null
+        orchExecSyncJob?.cancel()
+        orchExecSyncJob = null
         onComplete()
     }
 

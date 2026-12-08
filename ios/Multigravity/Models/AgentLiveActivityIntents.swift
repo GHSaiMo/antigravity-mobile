@@ -37,16 +37,26 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
     @Parameter(title: "Gateway ID", default: "")
     public var gatewayId: String
 
+    @Parameter(title: "Expected Action Kind", default: "")
+    public var expectedActionKind: String
+
     public init() {
         self.cascadeId = ""
         self.expectedStepIndex = -1
         self.gatewayId = ""
+        self.expectedActionKind = ""
     }
 
-    public init(cascadeId: String, expectedStepIndex: Int = -1, gatewayId: String = "") {
+    public init(
+        cascadeId: String,
+        expectedStepIndex: Int = -1,
+        gatewayId: String = "",
+        expectedActionKind: String = ""
+    ) {
         self.cascadeId = cascadeId
         self.expectedStepIndex = expectedStepIndex
         self.gatewayId = gatewayId
+        self.expectedActionKind = expectedActionKind
     }
 
     @MainActor
@@ -67,9 +77,12 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
         guard let snap else {
             return .result()
         }
+        let normalizedExpectedKind = expectedActionKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let interaction = snap.pendingInteraction {
-            // 1. 校验步骤序号，防止在解锁/等待期间审批内容发生切换导致盲批
-            if expectedStepIndex >= 0 && interaction.stepIndex != expectedStepIndex {
+            // 1. 校验步骤序号与审批类型，防止在解锁/等待期间审批内容发生切换导致盲批
+            let kindDriftedFromProceed = normalizedExpectedKind == "proceed"
+            let stepDrifted = expectedStepIndex >= 0 && interaction.stepIndex != expectedStepIndex
+            if kindDriftedFromProceed || stepDrifted {
                 if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
                     ActivityManager.shared.updateActivity(
                         cascadeId: cascadeId,
@@ -106,12 +119,14 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
             }) ?? interaction.options.first
             let optId = approveOpt?.id ?? interaction.defaultOptionId ?? "1"
             let scope = approveOpt?.scope ?? 1
+            let resolvedExpectedStep = expectedStepIndex >= 0 ? expectedStepIndex : nil
             do {
                 if let targetCtx {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: optId,
                         scope: scope,
@@ -127,6 +142,7 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: optId,
                         scope: scope,
@@ -166,6 +182,22 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                 }
             }
         } else if snap.canProceed {
+            // 防止原本绑定到工具交互步骤的按钮，在交互已处理并转入 plan proceed 后误放行方案
+            if !normalizedExpectedKind.isEmpty && normalizedExpectedKind != "proceed" {
+                if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
+                    ActivityManager.shared.updateActivity(
+                        cascadeId: cascadeId,
+                        title: snap.title,
+                        status: "WAITING_APPROVAL",
+                        stepCount: max(1, snap.totalSteps),
+                        latestAction: String(localized: "审批内容已更新，请重新确认"),
+                        hasPendingAction: true,
+                        pendingStepIndex: snap.totalSteps,
+                        pendingActionKind: "proceed"
+                    )
+                }
+                return .result()
+            }
             let uri = (snap.proceedArtifactUri?.isEmpty == false) ? snap.proceedArtifactUri! : "implementation_plan.md"
             do {
                 if let targetCtx {
@@ -235,16 +267,26 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
     @Parameter(title: "Gateway ID", default: "")
     public var gatewayId: String
 
+    @Parameter(title: "Expected Action Kind", default: "")
+    public var expectedActionKind: String
+
     public init() {
         self.cascadeId = ""
         self.expectedStepIndex = -1
         self.gatewayId = ""
+        self.expectedActionKind = ""
     }
 
-    public init(cascadeId: String, expectedStepIndex: Int = -1, gatewayId: String = "") {
+    public init(
+        cascadeId: String,
+        expectedStepIndex: Int = -1,
+        gatewayId: String = "",
+        expectedActionKind: String = ""
+    ) {
         self.cascadeId = cascadeId
         self.expectedStepIndex = expectedStepIndex
         self.gatewayId = gatewayId
+        self.expectedActionKind = expectedActionKind
     }
 
     @MainActor
@@ -265,8 +307,11 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
         guard let snap else {
             return .result()
         }
+        let normalizedExpectedKind = expectedActionKind.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         if let interaction = snap.pendingInteraction {
-            if expectedStepIndex >= 0 && interaction.stepIndex != expectedStepIndex {
+            let kindDriftedFromProceed = normalizedExpectedKind == "proceed"
+            let stepDrifted = expectedStepIndex >= 0 && interaction.stepIndex != expectedStepIndex
+            if kindDriftedFromProceed || stepDrifted {
                 if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
                     ActivityManager.shared.updateActivity(
                         cascadeId: cascadeId,
@@ -282,12 +327,14 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                 return .result()
             }
             let denyOpt = interaction.options.first(where: { $0.isDeny == true || $0.id == "5" })
+            let resolvedExpectedStep = expectedStepIndex >= 0 ? expectedStepIndex : nil
             do {
                 if let targetCtx {
                     try await APIClient.shared.submitInteraction(
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: denyOpt?.id ?? "",
                         scope: denyOpt?.scope ?? 1,
@@ -303,6 +350,7 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                         cascadeId: cascadeId,
                         trajectoryId: interaction.trajectoryId,
                         stepIndex: interaction.stepIndex,
+                        expectedStepIndex: resolvedExpectedStep,
                         type: interaction.type,
                         optionId: denyOpt?.id ?? "",
                         scope: denyOpt?.scope ?? 1,
@@ -342,6 +390,21 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                 }
             }
         } else if snap.canProceed {
+            if !normalizedExpectedKind.isEmpty && normalizedExpectedKind != "proceed" {
+                if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
+                    ActivityManager.shared.updateActivity(
+                        cascadeId: cascadeId,
+                        title: snap.title,
+                        status: "WAITING_APPROVAL",
+                        stepCount: max(1, snap.totalSteps),
+                        latestAction: String(localized: "审批内容已更新，请重新确认"),
+                        hasPendingAction: true,
+                        pendingStepIndex: snap.totalSteps,
+                        pendingActionKind: "proceed"
+                    )
+                }
+                return .result()
+            }
             if let targetCtx {
                 await APIClient.shared.dismissProceed(cascadeId: cascadeId, totalSteps: snap.totalSteps, context: targetCtx)
             } else if let baseURL = AppSettings.shared.serverURL {

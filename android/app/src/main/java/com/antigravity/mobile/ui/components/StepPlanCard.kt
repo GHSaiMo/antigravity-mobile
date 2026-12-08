@@ -53,6 +53,7 @@ import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -848,12 +849,16 @@ fun CollapsibleThinkingBlock(
                 animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMediumLow)
             ) + fadeOut()
         ) {
-            SelectionContainer {
-                Text(
-                    text = displayedThinking,
-                    color = colors.textSecondary,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+            val baseBodyScale = LocalMarkdownBodyScale.current
+            val baseCodeScale = LocalMarkdownCodeScale.current
+            CompositionLocalProvider(
+                LocalMarkdownBodyScale provides (baseBodyScale * 0.82f).coerceAtLeast(0.75f),
+                LocalMarkdownCodeScale provides (baseCodeScale * 0.86f).coerceAtLeast(0.75f)
+            ) {
+                MarkdownContentView(
+                    content = displayedThinking,
+                    selectable = true,
+                    blockSpacing = 6.dp,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 12.dp, end = 12.dp, top = 2.dp, bottom = 8.dp)

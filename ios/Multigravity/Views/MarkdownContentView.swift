@@ -16,6 +16,15 @@ private struct MarkdownBlockSpacingKey: EnvironmentKey {
     static let defaultValue: CGFloat = 10
 }
 
+/// Controls whether `MarkdownContentView` may wrap its top-level blocks in a `LazyVStack`.
+/// Defaults to `false` so Markdown bubbles embedded inside multi-message chat `ScrollView`s
+/// (both `VStack` and outer `LazyVStack`) never create unanchored nested `LazyVStack`s whose
+/// offscreen height estimation jumps ±400–600pt upward during inertial scrolling.
+/// Standalone top-down document sheets (`MarkdownViewerSheet`, `QuickLookPreviewSheet`) opt in explicitly.
+private struct MarkdownAllowLazyBlockStackKey: EnvironmentKey {
+    static let defaultValue: Bool = false
+}
+
 extension EnvironmentValues {
     public var currentCascadeId: String? {
         get { self[CurrentCascadeIdKey.self] }
@@ -36,6 +45,11 @@ extension EnvironmentValues {
         get { self[MarkdownBlockSpacingKey.self] }
         set { self[MarkdownBlockSpacingKey.self] = newValue }
     }
+
+    public var markdownAllowLazyBlockStack: Bool {
+        get { self[MarkdownAllowLazyBlockStackKey.self] }
+        set { self[MarkdownAllowLazyBlockStackKey.self] = newValue }
+    }
 }
 
 public struct MarkdownContentView: View {
@@ -49,10 +63,11 @@ public struct MarkdownContentView: View {
     @Environment(\.isShareExport) var isShareExport
     @Environment(\.shareCardUseNord) var shareCardUseNord
     @Environment(\.shareCardThemeID) var shareCardThemeID
-    @Environment(\.currentCascadeId) private var currentCascadeId
+    @Environment(\.currentCascadeId) var currentCascadeId
     @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
     @Environment(\.markdownFontScaleMultiplier) var markdownFontScaleMultiplier
     @Environment(\.markdownBlockSpacing) var markdownBlockSpacing
+    @Environment(\.markdownAllowLazyBlockStack) var markdownAllowLazyBlockStack
 
     private var fontScale: AppSettings.FontSizeScale {
         isShareExport ? .standard : AppSettings.shared.fontSizeScale
@@ -67,7 +82,7 @@ public struct MarkdownContentView: View {
     }
     
     private var shouldUseLazyBlockStack: Bool {
-        !isShareExport && !isStreaming && (blocks.count > 12 || content.utf16.count > 16_000)
+        markdownAllowLazyBlockStack && !isShareExport && !isStreaming && (blocks.count > 12 || content.utf16.count > 16_000)
     }
 
     @ViewBuilder
@@ -102,6 +117,7 @@ public struct MarkdownContentView: View {
                 LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
                 }
+                .scrollTargetLayout()
             } else {
                 VStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
@@ -129,11 +145,82 @@ public struct MarkdownContentView: View {
                 .padding(.vertical, 4)
             
         case .codeBlock(_, let lang, let code):
-            if lang.trimmingCharacters(in: .whitespaces).lowercased() == "mermaid" {
+            let primaryLang = lang
+                .trimmingCharacters(in: .whitespaces)
+                .split(whereSeparator: { $0.isWhitespace })
+                .first
+                .map { String($0).lowercased() } ?? ""
+            if primaryLang == "mermaid" {
                 if isShareExport {
                     shareExportPlaceholder(String(localized: "Mermaid 图表，请在 App 中查看"))
                 } else {
                     MermaidDiagramView(code: code)
+                }
+            } else if primaryLang == "math" || primaryLang == "katex" {
+                switch LaTeXDocumentConverter.classifyLatexCodeBlock(code) {
+                case .pureFormula(let latex):
+                    MathBlockView(latex: latex, bodyScale: bodyScale, isStreaming: isStreamingTail)
+                case .documentWithMath:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        LatexCodeBlockView(
+                            lang: primaryLang,
+                            code: code,
+                            kind: .documentWithMath,
+                            bodyScale: bodyScale,
+                            codeScale: codeScale,
+                            isStreaming: isStreamingTail,
+                            onImageTap: onImageTap
+                        )
+                    }
+                case .plainCode:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        codeBlockView(lang: lang, code: code, codeScale: codeScale)
+                    }
+                }
+            } else if primaryLang == "latex" || primaryLang == "tex" {
+                switch LaTeXDocumentConverter.classifyLatexCodeBlock(code) {
+                case .pureFormula(let latex):
+                    if isShareExport {
+                        MathBlockView(latex: latex, bodyScale: bodyScale, isStreaming: false)
+                    } else {
+                        LatexCodeBlockView(
+                            lang: primaryLang,
+                            code: code,
+                            kind: .pureFormula(latex: latex),
+                            bodyScale: bodyScale,
+                            codeScale: codeScale,
+                            isStreaming: isStreamingTail,
+                            onImageTap: onImageTap
+                        )
+                    }
+                case .documentWithMath:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        LatexCodeBlockView(
+                            lang: primaryLang,
+                            code: code,
+                            kind: .documentWithMath,
+                            bodyScale: bodyScale,
+                            codeScale: codeScale,
+                            isStreaming: isStreamingTail,
+                            onImageTap: onImageTap
+                        )
+                    }
+                case .plainCode:
+                    if isShareExport {
+                        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count
+                        shareExportPlaceholder(String(localized: "代码块（\(lines) 行），请在 App 中查看"))
+                    } else {
+                        codeBlockView(lang: lang, code: code, codeScale: codeScale)
+                    }
                 }
             } else if isShareExport {
                 let lines = code.split(separator: "\n", omittingEmptySubsequences: false).count

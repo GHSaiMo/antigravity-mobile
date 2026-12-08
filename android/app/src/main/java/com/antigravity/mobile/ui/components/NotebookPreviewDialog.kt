@@ -194,11 +194,10 @@ fun NotebookPreviewDialog(
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 if (cell.cellType == "markdown") {
-                                    Text(
-                                        text = cell.source,
-                                        color = colors.textPrimary,
-                                        fontSize = (13.5f * bodyScale).sp,
-                                        lineHeight = (19f * bodyScale).sp
+                                    MarkdownContentView(
+                                        content = cell.source,
+                                        selectable = true,
+                                        blockSpacing = 8.dp
                                     )
                                 } else if (cell.cellType == "code") {
                                     Row(

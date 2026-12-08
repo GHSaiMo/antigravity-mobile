@@ -11,7 +11,9 @@ public final class ActivityManager {
     private var pushToStartTask: Task<Void, Never>?
     private var activityUpdatesTask: Task<Void, Never>?
     private var activityTokenTasks: [String: Task<Void, Never>] = [:]
+    private var activityTokenTaskIDs: [String: UUID] = [:]
     private var activityStateTasks: [String: Task<Void, Never>] = [:]
+    private var activityStateTaskIDs: [String: UUID] = [:]
     private var startingCascadeIds: Set<String> = []
     private var activityStartDates: [String: Date] = [:]
     private var locallyDismissedCascadeIds: Set<String> = []
@@ -96,7 +98,7 @@ public final class ActivityManager {
         if lhs.content.state.stepCount != rhs.content.state.stepCount {
             return lhs.content.state.stepCount > rhs.content.state.stepCount
         }
-        return (lhs.pushToken != nil) && (rhs.pushToken == nil)
+        return lhs.id < rhs.id
     }
 
     /// Starts observing ActivityKit push-to-start tokens and active Live Activity update tokens
@@ -105,11 +107,15 @@ public final class ActivityManager {
         guard !observersStarted else { return }
         observersStarted = true
 
-        // 1. Observe Push-to-Start token (allows gateway to launch Live Activity even when app is closed)
-        pushToStartTask = Task {
+        // 1. Observe Push-to-Start token off @MainActor so ActivityKit's internal Combine /
+        //    pushTokenClientQueue synchronization can never block Thread 0.
+        pushToStartTask = Task.detached(priority: .utility) {
             for await tokenData in Activity<AgentActivityAttributes>.pushToStartTokenUpdates {
+                if Task.isCancelled { break }
                 let hex = tokenData.map { String(format: "%02x", $0) }.joined()
-                PushNotificationManager.shared.updateLiveActivityStartToken(hex)
+                await MainActor.run {
+                    PushNotificationManager.shared.updateLiveActivityStartToken(hex)
+                }
             }
         }
 
@@ -120,24 +126,37 @@ public final class ActivityManager {
         refreshActiveActivitiesForDisplayPreference()
 
         // 3. Observe newly created activities (including ones launched remotely via Push-to-Start!)
-        activityUpdatesTask = Task { [weak self] in
+        //    off @MainActor to avoid synchronous ActivityKit queue contention on the main thread.
+        activityUpdatesTask = Task.detached(priority: .utility) { [weak self] in
             for await activity in Activity<AgentActivityAttributes>.activityUpdates {
-                guard let self else { break }
-                let cid = activity.attributes.cascadeId
-                if self.isAlive(activity.activityState) {
-                    self.locallyDismissedCascadeIds.remove(cid)
-                    self.deduplicateActivities(for: cid)
-                    if let winner = self.findActiveActivity(for: cid) {
-                        self.observePushToken(for: winner)
-                        self.observeStateUpdates(for: winner)
-                        if let existingToken = winner.pushToken {
-                            let hex = existingToken.map { String(format: "%02x", $0) }.joined()
-                            PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cid, tokenHex: hex, gatewayId: winner.attributes.gatewayId)
+                if Task.isCancelled { break }
+                let initialTokenHex = activity.pushToken?.map { String(format: "%02x", $0) }.joined()
+                let shouldContinue = await MainActor.run { [weak self] () -> Bool in
+                    guard let self else { return false }
+                    let cid = activity.attributes.cascadeId
+                    if self.isAlive(activity.activityState) {
+                        self.locallyDismissedCascadeIds.remove(cid)
+                        self.deduplicateActivities(for: cid)
+                        if let winner = self.findActiveActivity(for: cid) {
+                            let hadObserver = self.activityTokenTasks[winner.id] != nil
+                            self.observePushToken(for: winner)
+                            self.observeStateUpdates(for: winner)
+                            if winner.id == activity.id, let hex = initialTokenHex {
+                                PushNotificationManager.shared.updateLiveActivityToken(
+                                    cascadeId: cid,
+                                    tokenHex: hex,
+                                    gatewayId: winner.attributes.gatewayId
+                                )
+                            } else if hadObserver {
+                                self.reportCurrentPushTokenOffMain(for: winner)
+                            }
                         }
+                    } else {
+                        self.handleActivityEnded(activity, wasDismissed: activity.activityState == .dismissed)
                     }
-                } else {
-                    self.handleActivityEnded(activity, wasDismissed: activity.activityState == .dismissed)
+                    return true
                 }
+                if !shouldContinue { break }
             }
         }
     }
@@ -146,11 +165,27 @@ public final class ActivityManager {
     public func reconcileActiveActivities() {
         deduplicateActivities()
         for activity in activeActivitiesByCascade.values where isAlive(activity.activityState) {
+            let hadObserver = activityTokenTasks[activity.id] != nil
             observePushToken(for: activity)
             observeStateUpdates(for: activity)
-            if let existingToken = activity.pushToken {
-                let hex = existingToken.map { String(format: "%02x", $0) }.joined()
-                PushNotificationManager.shared.updateLiveActivityToken(cascadeId: activity.attributes.cascadeId, tokenHex: hex, gatewayId: activity.attributes.gatewayId)
+            if hadObserver {
+                reportCurrentPushTokenOffMain(for: activity)
+            }
+        }
+    }
+
+    /// Reads `activity.pushToken` off @MainActor so synchronous `pushTokenClientQueue.sync` inside
+    /// ActivityKit can never block or AB-BA deadlock Thread 0.
+    private func reportCurrentPushTokenOffMain(for activity: Activity<AgentActivityAttributes>) {
+        let activityId = activity.id
+        let cascadeId = activity.attributes.cascadeId
+        let gwId = activity.attributes.gatewayId
+        Task.detached(priority: .utility) { [weak self] in
+            guard let existingToken = activity.pushToken else { return }
+            let hex = existingToken.map { String(format: "%02x", $0) }.joined()
+            await MainActor.run { [weak self] in
+                guard let self, self.activeActivitiesByCascade[cascadeId]?.id == activityId else { return }
+                PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
             }
         }
     }
@@ -161,20 +196,36 @@ public final class ActivityManager {
         let gwId = activity.attributes.gatewayId
         guard activityTokenTasks[activityId] == nil else { return }
 
-        // Report current pushToken immediately if already populated
-        if let existingToken = activity.pushToken {
-            let hex = existingToken.map { String(format: "%02x", $0) }.joined()
-            PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
-        }
-
-        activityTokenTasks[activityId] = Task { [weak self] in
-            for await tokenData in activity.pushTokenUpdates {
-                guard let self else { break }
-                guard self.activeActivitiesByCascade[cascadeId]?.id == activityId else { continue }
-                let hex = tokenData.map { String(format: "%02x", $0) }.joined()
-                PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
+        // Run ActivityKit pushToken read + pushTokenUpdates iteration strictly off @MainActor:
+        // on iOS 27, ActivityKit bridges pushTokenUpdates through Combine + pushTokenClientQueue.sync,
+        // which can AB-BA deadlock against concurrent pushTokenClientQueue callbacks if executed on Thread 0
+        // (causing a FrontBoard 0x8BADF00D watchdog kill).
+        let token = UUID()
+        activityTokenTaskIDs[activityId] = token
+        activityTokenTasks[activityId] = Task.detached(priority: .utility) { [weak self] in
+            if let existingToken = activity.pushToken {
+                let hex = existingToken.map { String(format: "%02x", $0) }.joined()
+                await MainActor.run { [weak self] in
+                    guard let self, self.activeActivitiesByCascade[cascadeId]?.id == activityId else { return }
+                    PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
+                }
             }
-            self?.activityTokenTasks.removeValue(forKey: activityId)
+            for await tokenData in activity.pushTokenUpdates {
+                if Task.isCancelled { break }
+                let hex = tokenData.map { String(format: "%02x", $0) }.joined()
+                let stillAlive = await MainActor.run { [weak self] () -> Bool in
+                    guard let self else { return false }
+                    guard self.activeActivitiesByCascade[cascadeId]?.id == activityId else { return true }
+                    PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
+                    return true
+                }
+                if !stillAlive { break }
+            }
+            await MainActor.run { [weak self] in
+                guard let self, self.activityTokenTaskIDs[activityId] == token else { return }
+                self.activityTokenTaskIDs.removeValue(forKey: activityId)
+                self.activityTokenTasks.removeValue(forKey: activityId)
+            }
         }
     }
 
@@ -182,24 +233,39 @@ public final class ActivityManager {
         let activityId = activity.id
         guard activityStateTasks[activityId] == nil else { return }
 
-        activityStateTasks[activityId] = Task { [weak self] in
+        let token = UUID()
+        activityStateTaskIDs[activityId] = token
+        activityStateTasks[activityId] = Task.detached(priority: .utility) { [weak self] in
             for await state in activity.activityStateUpdates {
+                if Task.isCancelled { break }
                 if state == .ended || state == .dismissed {
-                    self?.handleActivityEnded(activity, wasDismissed: state == .dismissed)
+                    await MainActor.run { [weak self] in
+                        self?.handleActivityEnded(activity, wasDismissed: state == .dismissed)
+                    }
                     break
                 }
             }
-            self?.activityStateTasks.removeValue(forKey: activityId)
+            await MainActor.run { [weak self] in
+                guard let self, self.activityStateTaskIDs[activityId] == token else { return }
+                self.activityStateTaskIDs.removeValue(forKey: activityId)
+                self.activityStateTasks.removeValue(forKey: activityId)
+            }
         }
+    }
+
+    private func cancelObservers(for activityId: String) {
+        activityTokenTasks[activityId]?.cancel()
+        activityTokenTasks.removeValue(forKey: activityId)
+        activityTokenTaskIDs.removeValue(forKey: activityId)
+        activityStateTasks[activityId]?.cancel()
+        activityStateTasks.removeValue(forKey: activityId)
+        activityStateTaskIDs.removeValue(forKey: activityId)
     }
 
     private func handleActivityEnded(_ activity: Activity<AgentActivityAttributes>, wasDismissed: Bool) {
         let activityId = activity.id
         let cid = activity.attributes.cascadeId
-        activityTokenTasks[activityId]?.cancel()
-        activityTokenTasks.removeValue(forKey: activityId)
-        activityStateTasks[activityId]?.cancel()
-        activityStateTasks.removeValue(forKey: activityId)
+        cancelObservers(for: activityId)
 
         guard activeActivitiesByCascade[cid]?.id == activityId else { return }
 
@@ -288,10 +354,7 @@ public final class ActivityManager {
             observeStateUpdates(for: primary)
 
             for duplicate in sorted.dropFirst() {
-                activityTokenTasks[duplicate.id]?.cancel()
-                activityTokenTasks.removeValue(forKey: duplicate.id)
-                activityStateTasks[duplicate.id]?.cancel()
-                activityStateTasks.removeValue(forKey: duplicate.id)
+                cancelObservers(for: duplicate.id)
                 Task {
                     await duplicate.end(nil, dismissalPolicy: .immediate)
                 }
@@ -638,10 +701,7 @@ public final class ActivityManager {
         }
 
         for activity in activities {
-            activityTokenTasks[activity.id]?.cancel()
-            activityTokenTasks.removeValue(forKey: activity.id)
-            activityStateTasks[activity.id]?.cancel()
-            activityStateTasks.removeValue(forKey: activity.id)
+            cancelObservers(for: activity.id)
 
             let finalTitle = !activity.content.state.conversationTitle.isEmpty
                 ? activity.content.state.conversationTitle

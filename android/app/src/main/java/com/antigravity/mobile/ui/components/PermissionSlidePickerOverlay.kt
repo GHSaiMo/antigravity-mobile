@@ -292,6 +292,7 @@ fun PermissionSlidePickerOverlay(
         val shape = RoundedCornerShape(12.dp)
 
         Box(modifier = Modifier.fillMaxSize()) {
+            com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.2f) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -454,6 +455,7 @@ fun PermissionSlidePickerOverlay(
                         }
                     }
                 }
+            }
             }
         }
     }

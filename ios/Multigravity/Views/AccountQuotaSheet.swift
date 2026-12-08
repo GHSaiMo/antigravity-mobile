@@ -1590,9 +1590,24 @@ extension AccountQuotaSheet {
 
             VStack(spacing: 14) {
                 LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    tokenKpiCard(title: String(localized: "今日消耗"), value: Self.formatTokensCompact(s.todayTokens), sub: String(localized: "\(s.activeDays) 活跃日"))
-                    tokenKpiCard(title: String(localized: "近 7 日"), value: Self.formatTokensCompact(s.last7dTokens), sub: String(localized: "\(s.totalSteps) 轮采样"))
-                    tokenKpiCard(title: String(localized: "累计总 Token"), value: Self.formatTokensCompact(s.totalTokens), sub: "IDE \(Self.formatTokensCompact(s.desktopTokens)) · CLI \(Self.formatTokensCompact(s.cliTokens))")
+                    tokenKpiCard(
+                        title: String(localized: "今日消耗"),
+                        value: Self.formatTokensCompact(s.todayTokens),
+                        numericValue: Double(s.todayTokens),
+                        sub: String(localized: "\(s.activeDays) 活跃日")
+                    )
+                    tokenKpiCard(
+                        title: String(localized: "近 7 日"),
+                        value: Self.formatTokensCompact(s.last7dTokens),
+                        numericValue: Double(s.last7dTokens),
+                        sub: String(localized: "\(s.totalSteps) 轮采样")
+                    )
+                    tokenKpiCard(
+                        title: String(localized: "累计总 Token"),
+                        value: Self.formatTokensCompact(s.totalTokens),
+                        numericValue: Double(s.totalTokens),
+                        sub: "IDE \(Self.formatTokensCompact(s.desktopTokens)) · CLI \(Self.formatTokensCompact(s.cliTokens))"
+                    )
                     let costSubtitle: String = {
                         if let roi = s.monthlyRoiMultiple, roi > 0,
                            let tier = s.planTier, !tier.isEmpty,
@@ -1601,7 +1616,12 @@ extension AccountQuotaSheet {
                         }
                         return Self.formatSecondaryCost(cny: s.estimatedCostCny)
                     }()
-                    tokenKpiCard(title: String(localized: "API 折算"), value: Self.formatUSD(s.estimatedCostUsd), sub: costSubtitle)
+                    tokenKpiCard(
+                        title: String(localized: "API 折算"),
+                        value: Self.formatUSD(s.estimatedCostUsd),
+                        numericValue: s.estimatedCostUsd,
+                        sub: costSubtitle
+                    )
                 }
 
                 if let eq = TokenBookEquivalent.resolve(from: history) {
@@ -1619,6 +1639,8 @@ extension AccountQuotaSheet {
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(.primary)
                                 .lineLimit(2)
+                                .contentTransition(.numericText())
+                                .animation(.easeOut(duration: 0.45), value: eq.sentence)
                             Text(eq.authorOrigin)
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
@@ -1643,6 +1665,8 @@ extension AccountQuotaSheet {
                     Text("桌面客户端 \(desktopPct)% · CLI \(cliPct)%")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundColor(.secondary)
+                        .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.45), value: "\(desktopPct)-\(cliPct)")
                     Spacer()
                     Text(selectedChartType.statusBarLabel)
                         .font(.system(size: 11))
@@ -1703,6 +1727,8 @@ extension AccountQuotaSheet {
                     Text("本地历史扫描于 \(history.updatedAtDate.formatted(date: .omitted, time: .standard))")
                         .font(.system(size: 11))
                         .foregroundColor(.secondary.opacity(0.7))
+                        .contentTransition(.numericText())
+                        .animation(.easeOut(duration: 0.4), value: history.updatedAt)
                         .padding(.top, 2)
                 }
             }
@@ -1721,22 +1747,26 @@ extension AccountQuotaSheet {
         }
     }
 
-    private func tokenKpiCard(title: String, value: String, sub: String) -> some View {
+    private func tokenKpiCard(title: String, value: String, numericValue: Double, sub: String) -> some View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title)
                 .font(.system(size: 11))
                 .foregroundColor(.secondary)
                 .lineLimit(1)
-            Text(value)
-                .font(.system(size: 18, weight: .bold, design: .monospaced))
-                .foregroundColor(.primary)
-                .lineLimit(1)
+            OdometerText(
+                value,
+                numericValue: numericValue,
+                font: .system(size: 18, weight: .bold, design: .monospaced),
+                color: .primary
+            )
             Text(sub)
                 .font(.system(size: 11))
                 .foregroundColor(.secondary.opacity(0.8))
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
                 .allowsTightening(true)
+                .contentTransition(.numericText())
+                .animation(.easeOut(duration: 0.45), value: sub)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.horizontal, 12)
@@ -1755,19 +1785,33 @@ extension AccountQuotaSheet {
                 Text("\(record.date) 用量明细")
                     .font(.system(size: 13, weight: .semibold))
                 Spacer()
-                Text("\(Self.formatTokensCompact(record.total)) · $\(String(format: "%.3f", record.costUsd))")
-                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
-                    .foregroundColor(.blue)
+                HStack(alignment: .firstTextBaseline, spacing: 0) {
+                    OdometerText(
+                        Self.formatTokensCompact(record.total),
+                        numericValue: Double(record.total),
+                        font: .system(size: 12, weight: .semibold, design: .monospaced),
+                        color: .blue
+                    )
+                    Text(" · ")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .foregroundColor(.blue)
+                    OdometerText(
+                        "$\(String(format: "%.3f", record.costUsd))",
+                        numericValue: record.costUsd,
+                        font: .system(size: 12, weight: .semibold, design: .monospaced),
+                        color: .blue
+                    )
+                }
             }
             Divider()
             HStack {
-                inspectorCell(String(localized: "Input"), Self.formatTokensCompact(record.input))
+                inspectorCell(String(localized: "Input"), Self.formatTokensCompact(record.input), numericValue: Double(record.input))
                 Spacer()
-                inspectorCell(String(localized: "Cache Hit"), Self.formatTokensCompact(record.cacheRead))
+                inspectorCell(String(localized: "Cache Hit"), Self.formatTokensCompact(record.cacheRead), numericValue: Double(record.cacheRead))
                 Spacer()
-                inspectorCell(String(localized: "Output"), Self.formatTokensCompact(record.output))
+                inspectorCell(String(localized: "Output"), Self.formatTokensCompact(record.output), numericValue: Double(record.output))
                 Spacer()
-                inspectorCell(String(localized: "Thinking"), Self.formatTokensCompact(record.thinking))
+                inspectorCell(String(localized: "Thinking"), Self.formatTokensCompact(record.thinking), numericValue: Double(record.thinking))
             }
             if !allDayModels.isEmpty {
                 Divider()
@@ -1783,8 +1827,12 @@ extension AccountQuotaSheet {
                                     .foregroundColor(isExpanded ? .primary : .secondary)
                                     .lineLimit(1)
                                 Spacer()
-                                Text(Self.formatTokensCompact(pair.value))
-                                    .font(.system(size: 11, design: .monospaced))
+                                OdometerText(
+                                    Self.formatTokensCompact(pair.value),
+                                    numericValue: Double(pair.value),
+                                    font: .system(size: 11, design: .monospaced),
+                                    color: .primary
+                                )
                             }
                             if isExpanded, let detail {
                                 HStack(spacing: 4) {
@@ -1831,10 +1879,15 @@ extension AccountQuotaSheet {
         .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 
-    private func inspectorCell(_ label: String, _ value: String) -> some View {
+    private func inspectorCell(_ label: String, _ value: String, numericValue: Double) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.system(size: 10)).foregroundColor(.secondary)
-            Text(value).font(.system(size: 12, weight: .semibold, design: .monospaced))
+            OdometerText(
+                value,
+                numericValue: numericValue,
+                font: .system(size: 12, weight: .semibold, design: .monospaced),
+                color: .primary
+            )
         }
     }
 

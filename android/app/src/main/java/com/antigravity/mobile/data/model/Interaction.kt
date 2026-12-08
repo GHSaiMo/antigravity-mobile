@@ -1,7 +1,11 @@
 package com.antigravity.mobile.data.model
 
+import com.antigravity.mobile.data.service.JsonConfig
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.jsonObject
 
 @Serializable
 data class InteractionOption(
@@ -97,6 +101,7 @@ data class InteractionSubmitRequest(
     val cascadeId: String,
     val trajectoryId: String = "",
     val stepIndex: Int = 0,
+    val expectedStepIndex: Int? = null,
     val type: String = "",
     val optionId: String? = null,
     val scope: Int = 1,
@@ -105,7 +110,22 @@ data class InteractionSubmitRequest(
     val skipped: Boolean = false,
     val target: String? = null,
     val questionResponses: List<QuestionResponse>? = null
-)
+) {
+    /**
+     * Encodes to JSON while omitting `"expectedStepIndex"` whenever [expectedStepIndex] is null
+     * (even under [JsonConfig.instance] with `encodeDefaults = true`), keeping 100% wire compatibility
+     * with older gateways.
+     */
+    internal fun toWireJson(json: Json = JsonConfig.instance): String {
+        val obj = json.encodeToJsonElement(serializer(), this).jsonObject
+        val wireObj = if (expectedStepIndex != null) {
+            obj
+        } else {
+            JsonObject(obj.filterKeys { it != "expectedStepIndex" })
+        }
+        return json.encodeToString(JsonObject.serializer(), wireObj)
+    }
+}
 
 @Deprecated("Use InteractionSubmitRequest instead")
 @Serializable

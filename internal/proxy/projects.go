@@ -39,12 +39,16 @@ func cloneProjectItems(src []ProjectItem) []ProjectItem {
 	return out
 }
 
-func (p *Proxy) invalidateProjectsCache() {
+func (p *Proxy) invalidateProjectsListCache() {
 	p.projectsCacheMu.Lock()
 	p.cachedProjectsKey = ""
 	p.cachedProjectsList = nil
 	p.cachedProjectsAt = time.Time{}
 	p.projectsCacheMu.Unlock()
+}
+
+func (p *Proxy) invalidateProjectsCache() {
+	p.invalidateProjectsListCache()
 	invalidateGeminiConfigCaches()
 	invalidateWorkspaceRootsCache()
 }
@@ -57,12 +61,13 @@ func (p *Proxy) GetProjects() ([]ProjectItem, error) {
 	token := p.activeToken
 	p.mu.RUnlock()
 
-	cacheKey := fmt.Sprintf("%d|%s|%s|%s|%s",
+	cacheKey := fmt.Sprintf("%d|%s|%s|%s|%s|%s",
 		port,
 		os.Getenv("MGY_INCLUDE_WORKSPACE_CACHE"),
 		os.Getenv("HOME"),
 		os.Getenv("APPDATA"),
 		os.Getenv("ANTIGRAVITY_APP_DATA_DIR"),
+		os.Getenv("MULTIGRAVITY_DATA_DIR"),
 	)
 
 	p.projectsCacheMu.RLock()
@@ -102,12 +107,13 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	sessionStats := make(map[string]projectSessionStat)
 	unassignedURIStats := make(map[string]projectSessionStat)
 	projectIDStats := make(map[string]projectSessionStat)
+	sidecarIDs := fetchSidecarProjectIDs()
 
 	if port > 0 {
 		trajectories, err := p.fetchTrajectoriesSummary(port, token)
 		if err == nil {
 			for cid, sum := range trajectories {
-				// Exclude internal subagents from project statistics
+				// Exclude internal subagents and sidecar/automation tasks from project statistics
 				if sum.TrajectoryMetadata != nil {
 					meta := sum.TrajectoryMetadata
 					if meta.ParentConversationID != "" ||
@@ -115,6 +121,9 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 						meta.AgentScript != nil ||
 						meta.NestingDepth > 0 ||
 						(meta.RootConversationID != "" && meta.RootConversationID != cid) {
+						continue
+					}
+					if _, _, isSidecar := extractSidecarSourceInfo(meta.SourceMetadata); isSidecar {
 						continue
 					}
 				}
@@ -140,6 +149,9 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 				pid := ""
 				if sum.TrajectoryMetadata != nil {
 					if rawPID := strings.TrimSpace(sum.TrajectoryMetadata.ProjectID); rawPID != "" && rawPID != "outside-of-project" {
+						if sidecarIDs[rawPID] {
+							continue
+						}
 						pid = rawPID
 						pstat := projectIDStats[pid]
 						pstat.count++
@@ -176,6 +188,7 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 					}
 				}
 			}
+			defaultProjectActivity.RecordStatsBatch(projectIDStats, unassignedURIStats)
 		}
 	}
 
@@ -392,44 +405,61 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 
 	// 7. Apply session counts & lastActive once the full project set (and per-URI multiplicity) is known.
 	// When multiple Antigravity 2.0 projects share the same folderUri, aggregate strictly by projectId
-	// to avoid cross-project count/timestamp bleed.
+	// to avoid cross-project count/timestamp bleed. Persisted real-session timestamps keep recently used
+	// projects ranked near the top even after all their conversations are deleted, and always rank ahead
+	// of never-used projects whose LastActive only reflects config file creation/edit mtime.
+	type sortableProject struct {
+		item            ProjectItem
+		hasRealActivity bool
+	}
+	sortable := make([]sortableProject, 0, len(collected))
+	discoveredPaths := make([]string, 0, len(collected))
+
 	for _, prj := range collected {
+		var realActive time.Time
 		if prj.ID != "" {
 			pstat := projectIDStats[prj.ID]
 			count := pstat.count
-			lastActive := pstat.lastActive
+			realActive = pstat.lastActive
 
-			if prj.URI != "" && len(uriItems[prj.URI]) == 1 {
+			foldUnassigned := prj.URI != "" && len(uriItems[prj.URI]) == 1
+			if foldUnassigned {
 				if ustat, ok := unassignedURIStats[prj.URI]; ok {
 					count += ustat.count
-					if ustat.lastActive.After(lastActive) {
-						lastActive = ustat.lastActive
+					if ustat.lastActive.After(realActive) {
+						realActive = ustat.lastActive
 					}
 				}
+			}
+			if remembered, ok := defaultProjectActivity.Lookup(prj.ID, prj.URI, foldUnassigned); ok && remembered.After(realActive) {
+				realActive = remembered
 			}
 
 			if count > prj.SessionCount {
 				prj.SessionCount = count
 			}
-			if !lastActive.IsZero() && (prj.LastActive == nil || lastActive.After(*prj.LastActive)) {
-				t := lastActive
-				prj.LastActive = &t
+		} else {
+			if stat, ok := sessionStats[prj.URI]; ok {
+				if stat.count > prj.SessionCount {
+					prj.SessionCount = stat.count
+				}
+				realActive = stat.lastActive
 			}
-		} else if stat, ok := sessionStats[prj.URI]; ok {
-			if stat.count > prj.SessionCount {
-				prj.SessionCount = stat.count
-			}
-			if !stat.lastActive.IsZero() && (prj.LastActive == nil || stat.lastActive.After(*prj.LastActive)) {
-				t := stat.lastActive
-				prj.LastActive = &t
+			if remembered, ok := defaultProjectActivity.Lookup("", prj.URI, true); ok && remembered.After(realActive) {
+				realActive = remembered
 			}
 		}
-	}
 
-	result := make([]ProjectItem, 0, len(collected))
-	discoveredPaths := make([]string, 0, len(collected))
-	for _, prj := range collected {
-		result = append(result, *prj)
+		hasReal := !realActive.IsZero()
+		if hasReal {
+			t := realActive
+			prj.LastActive = &t
+		}
+
+		sortable = append(sortable, sortableProject{
+			item:            *prj,
+			hasRealActivity: hasReal,
+		})
 		if !prj.IsCloud && !prj.IsVirtual && !isRemoteURI(prj.URI) {
 			if prj.Path != "" {
 				discoveredPaths = append(discoveredPaths, prj.Path)
@@ -440,27 +470,36 @@ func (p *Proxy) buildProjectsList(port int, token string) ([]ProjectItem, error)
 	}
 	syncDiscoveredWorkspaceRoots(discoveredPaths)
 
-	sort.Slice(result, func(i, j int) bool {
-		if result[i].LastActive != nil && result[j].LastActive != nil {
-			if !result[i].LastActive.Equal(*result[j].LastActive) {
-				return result[i].LastActive.After(*result[j].LastActive)
+	sort.Slice(sortable, func(i, j int) bool {
+		if sortable[i].hasRealActivity != sortable[j].hasRealActivity {
+			return sortable[i].hasRealActivity
+		}
+		ai, aj := sortable[i].item, sortable[j].item
+		if ai.LastActive != nil && aj.LastActive != nil {
+			if !ai.LastActive.Equal(*aj.LastActive) {
+				return ai.LastActive.After(*aj.LastActive)
 			}
 		}
-		if result[i].LastActive != nil && result[j].LastActive == nil {
+		if ai.LastActive != nil && aj.LastActive == nil {
 			return true
 		}
-		if result[i].LastActive == nil && result[j].LastActive != nil {
+		if ai.LastActive == nil && aj.LastActive != nil {
 			return false
 		}
-		if result[i].SessionCount != result[j].SessionCount {
-			return result[i].SessionCount > result[j].SessionCount
+		if ai.SessionCount != aj.SessionCount {
+			return ai.SessionCount > aj.SessionCount
 		}
-		li, lj := strings.ToLower(result[i].Name), strings.ToLower(result[j].Name)
+		li, lj := strings.ToLower(ai.Name), strings.ToLower(aj.Name)
 		if li != lj {
 			return li < lj
 		}
-		return result[i].ID < result[j].ID
+		return ai.ID < aj.ID
 	})
+
+	result := make([]ProjectItem, len(sortable))
+	for i, sp := range sortable {
+		result[i] = sp.item
+	}
 
 	aliases := loadWorkspaceAliases()
 	if len(aliases) > 0 {

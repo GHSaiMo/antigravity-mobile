@@ -1702,7 +1702,7 @@
     "长按快捷菜单": "Menu Geser Cepat",
     "长按拖动手柄可精细选择局部文本": "Tekan lama pegangan seret untuk memilih teks tertentu",
     "长按聊天栏 Workflow 上滑直达": "Tekan lama Workflow di kotak input lalu geser ke atas",
-    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " koneksi persisten (HTTP/2, gRPC) tidak diblokir VPN, firewall, atau proxy",
+    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " tidak diblokir oleh VPN, firewall, atau proxy (aktifkan mode TUN jika memakai proxy)",
     "闪电": "Cepat",
     "队列": "Antrean",
     "阶段性里程碑": "Tonggak pencapaian",
@@ -1765,7 +1765,7 @@
     "（图片消息）": "(Pesan gambar)",
     "（暂无终端日志输出）": "(Belum ada output log terminal)",
     "，已推送": ", telah di-push",
-    "：确保": ": Pastikan ",
+    "：确保": ": Pastikan koneksi persisten (HTTP/2, gRPC) ke ",
     "：系统麦克风权限已开启，默认录音设备正常且未被占用": ": Izin mikrofon aktif, perangkat default normal dan tidak sedang dipakai",
     "：退出桌面客户端账号，完全关闭后重新打开并登录，授权页勾选全部权限": ": Keluar dari klien desktop, tutup sepenuhnya, buka lagi, masuk ulang dan beri semua izin",
     "🎙️ 正在聆听实时听写（松开结束）…": "🎙️ Mendengarkan dikte (lepas untuk selesai)…",
@@ -2947,6 +2947,39 @@
     "正在生成诊断报告...": "Membuat laporan diagnostik...",
     "已导出诊断报告 (.md)": "Laporan Diagnostik Diekspor (.md)",
     "虚拟项目 · 无关联本地目录": "Proyek virtual · Tanpa folder lokal",
+    "生效范围": "Cakupan proyek",
+    "全部项目": "Semua proyek",
+    "仅选中项目": "Hanya yang dipilih",
+    "排除选中项目": "Kecualikan yang dipilih",
+    "未勾选任何项目时将暂停所有会话的压缩回灌。": "Jika tidak ada yang dipilih, pemulihan pasca-pemadatan dijeda untuk semua sesi.",
+    "未勾选任何项目时对所有本地项目生效。": "Jika tidak ada yang dipilih, berlaku untuk semua proyek lokal.",
+    "正在加载项目列表…": "Memuat proyek…",
+    "加载项目列表失败": "Gagal memuat proyek",
+    "重试加载": "Coba lagi",
+    "暂无本地工作区项目": "Belum ada proyek lokal",
+    "生命周期 Hooks": "Hook siklus hidup",
+    "查看与启停": "Lihat & alihkan",
+    "工作区筛选": "Filter workspace",
+    "仅全局": "Hanya global",
+    "刷新 Hooks 列表": "Muat ulang Hooks",
+    "仅检查全局与工作区根目录 hooks.json（不含插件内置 Hooks）。为保障本机安全，仅支持查看与启停已有 Hook，不支持远程修改 Shell 命令；凭据参数已自动脱敏。": "Hanya memeriksa hooks.json global dan root workspace (tidak termasuk hook bawaan plugin). Demi keamanan host, hanya melihat dan mengalihkan hook yang ada yang diizinkan; pengeditan perintah shell jarak jauh dinonaktifkan dan kredensial disamarkan.",
+    "扫描告警": "Peringatan",
+    "全局 Hooks": "Hook global",
+    "项目 Hooks": "Hook proyek",
+    "正在加载 Hooks…": "Memuat hooks…",
+    "未配置全局 Hook": "Belum ada hook global",
+    "当前项目未发现 .agents/hooks.json": ".agents/hooks.json tidak ditemukan di proyek ini",
+    "网关暂不支持 Hooks 查看接口": "Gateway belum mendukung endpoint hooks",
+    "切换 Hook 状态失败": "Gagal mengubah status hook",
+    "条命令预览": "pratinjau perintah",
+    "公式": "Rumus",
+    "预览": "Pratinjau",
+    "源码": "Sumber",
+    "编排执行模型": "Eksekutor Orchestrator",
+    "自动（默认）": "Otomatis (Default)",
+    "编排执行模型与电脑端 Antigravity 全局同步，若与当前编排模型相同将自动顺延。": "Eksekutor Orchestrator disinkronkan secara global dengan Antigravity di desktop dan otomatis beralih jika sama dengan model perencana.",
+    "图片上传失败": "Gagal mengunggah gambar",
+    "命令运行中": "Perintah aktif",
     "外部推送渠道": "Saluran Push Eksternal",
     "外部推送渠道（网关持久化 0600）": "Saluran Push Eksternal (Disimpan di Gateway 0600)",
     "添加外部推送渠道": "Tambah Saluran Push Eksternal",
@@ -3836,6 +3869,18 @@
     [
       "^(\\d+)\\s*GB(\\s*\\((?:LAN|Relay)\\))?$",
       "$1 GB$2"
+    ],
+    [
+      "^来自\\s+(.+)\\s+的草稿更新$",
+      "Draf diperbarui dari $1"
+    ],
+    [
+      "^文件大小（(\\d+)\\s*MB）超过当前在线预览上限（(\\d+)\\s*MB），已禁止在线预览，请直接下载查看。$",
+      "Ukuran file ($1 MB) melebihi batas pratinjau online ($2 MB). Pratinjau dinonaktifkan; silakan unduh langsung untuk melihatnya."
+    ],
+    [
+      "^直接下载原文件\\s*\\((\\d+)\\s*MB\\)$",
+      "Unduh file asli ($1 MB)"
     ]
   ]
 }
