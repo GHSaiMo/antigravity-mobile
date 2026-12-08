@@ -517,24 +517,42 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	})
 
 	type wsPendingSend struct {
+		id          uint64
 		streamID    string
 		cascadeID   string
 		payloadHead []byte
 	}
 	var (
-		pendingSendMu sync.Mutex
-		pendingSends  []wsPendingSend
+		pendingSendMu     sync.Mutex
+		pendingSendNextID uint64
+		pendingSends      []wsPendingSend
 	)
-	enqueuePendingSend := func(streamID, cid string, head []byte) {
+	enqueuePendingSend := func(streamID, cid string, head []byte) uint64 {
 		if cid == "" {
-			return
+			return 0
 		}
 		headCopy := append([]byte(nil), head...)
 		pendingSendMu.Lock()
+		pendingSendNextID++
+		id := pendingSendNextID
 		if len(pendingSends) >= 32 {
 			pendingSends = pendingSends[1:]
 		}
-		pendingSends = append(pendingSends, wsPendingSend{streamID: streamID, cascadeID: cid, payloadHead: headCopy})
+		pendingSends = append(pendingSends, wsPendingSend{id: id, streamID: streamID, cascadeID: cid, payloadHead: headCopy})
+		pendingSendMu.Unlock()
+		return id
+	}
+	cancelPendingSend := func(id uint64) {
+		if id == 0 {
+			return
+		}
+		pendingSendMu.Lock()
+		for i, ps := range pendingSends {
+			if ps.id == id {
+				pendingSends = append(pendingSends[:i], pendingSends[i+1:]...)
+				break
+			}
+		}
 		pendingSendMu.Unlock()
 	}
 	confirmOrAbortPendingSend := func(respHead []byte) {
@@ -680,20 +698,24 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				}
 			}
 			PutLargeBuffer(buf)
-			upstreamWriter.RefreshDeadline()
-			closeErr := w.Close()
-			upstreamWriter.EndWrite(closeErr == nil && copyErr == nil)
-			if closeErr != nil || copyErr != nil {
-				break
-			}
-			if isSendMsg {
+			// Register pending send BEFORE closing the upstream WebSocket frame so a fast
+			// upstream response can never race ahead of enqueuePendingSend on ws.upstreamToClient.
+			var pendingSendID uint64
+			if copyErr == nil && isSendMsg {
 				if sentCascadeID == "" {
 					sentCascadeID = extractCascadeIDFromBinaryBody(scanBuf)
 				}
 				sentStreamID := extractJSONStringField(scanBuf, "streamId")
 				if sentCascadeID != "" {
-					enqueuePendingSend(sentStreamID, sentCascadeID, scanBuf)
+					pendingSendID = enqueuePendingSend(sentStreamID, sentCascadeID, scanBuf)
 				}
+			}
+			upstreamWriter.RefreshDeadline()
+			closeErr := w.Close()
+			upstreamWriter.EndWrite(closeErr == nil && copyErr == nil)
+			if closeErr != nil || copyErr != nil {
+				cancelPendingSend(pendingSendID)
+				break
 			}
 		}
 	})

@@ -1031,6 +1031,13 @@ func TestRelayServer_BufferPoolsAndLargePayloadIntegrity(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatalf("timed out waiting for relay client to connect")
 	}
+	deadline := time.Now().Add(2 * time.Second)
+	for srv.ActiveTunnels() < 1 && time.Now().Before(deadline) {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if srv.ActiveTunnels() != 1 {
+		t.Fatalf("expected 1 active tunnel, got %d", srv.ActiveTunnels())
+	}
 
 	req, err := http.NewRequest(http.MethodGet, relayHTTP.URL+"/blob", nil)
 	if err != nil {
