@@ -309,7 +309,9 @@ public struct ExternalPushChannelEditorSheet: View {
         clearFlag: Binding<Bool>,
         hasStored: Bool
     ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+        let preservesStoredWhenBlank = hasStored && !clearFlag.wrappedValue && !draft.isURLModified
+
+        return VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 12) {
                 Text(label)
                     .fixedSize()
@@ -320,7 +322,7 @@ public struct ExternalPushChannelEditorSheet: View {
                         .foregroundStyle(hasStored ? Color.green : Color.secondary)
                 } else {
                     SecureField(
-                        hasStored && !clearFlag.wrappedValue ? String(localized: "已配置（留空不变）") : placeholder,
+                        preservesStoredWhenBlank ? String(localized: "已配置（留空不变）") : placeholder,
                         text: text
                     )
                     .font(.system(.subheadline, design: .monospaced))
@@ -359,7 +361,7 @@ public struct ExternalPushChannelEditorSheet: View {
 
                     Spacer(minLength: 8)
 
-                    if !clearFlag.wrappedValue && text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    if preservesStoredWhenBlank && text.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text("已配置（留空不变）")
                             .font(.caption2.weight(.medium))
                             .foregroundStyle(.green)
