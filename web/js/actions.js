@@ -1228,7 +1228,17 @@ async function openMarkdownViewer(uri, title) {
 
   sheet.classList.remove("hidden");
   triggerHaptic("selection");
-  window.Phase4?.refreshArtifactSnapshots?.(activeCascadeId, currentViewerUri);
+  if (window.Phase4?.refreshArtifactSnapshots) {
+    window.Phase4.refreshArtifactSnapshots(activeCascadeId, currentViewerUri);
+  } else if (typeof window.ensureLazyFeature === "function") {
+    const cidSnap = activeCascadeId;
+    const uriSnap = currentViewerUri;
+    window.ensureLazyFeature("phase4").then((ok) => {
+      if (ok && activeCascadeId === cidSnap && currentViewerUri === uriSnap) {
+        window.Phase4?.refreshArtifactSnapshots?.(cidSnap, uriSnap);
+      }
+    });
+  }
 
   try {
     const data = await fetchFileContent(currentViewerUri, activeCascadeId);
@@ -1733,7 +1743,14 @@ function renderNewProjectsList(projects) {
   `;
 
   listEl.innerHTML = html + `<div id="new-remotes-container"></div>`;
-  window.Phase4?.renderRemoteSshSection?.(document.getElementById("new-remotes-container"));
+  const remotesEl = document.getElementById("new-remotes-container");
+  if (window.Phase4?.renderRemoteSshSection) {
+    window.Phase4.renderRemoteSshSection(remotesEl);
+  } else if (typeof window.ensureLazyFeature === "function") {
+    window.ensureLazyFeature("phase4").then((ok) => {
+      if (ok) window.Phase4?.renderRemoteSshSection?.(document.getElementById("new-remotes-container"));
+    });
+  }
 
   listEl.querySelectorAll(".project-select-card").forEach(card => {
     card.addEventListener("click", async () => {
@@ -2223,6 +2240,11 @@ function openSettingsSheet() {
   checkGatewayStatus();
   updateAuthUI();
   window.Phase3?.fetchGlobalPermissions?.();
+  window.PushAlertPrefs?.refresh?.();
+  window.refreshQueueModeFromGateway?.();
+  window.ensureLazyFeature?.("phase4");
+  window.ensureLazyFeature?.("cockpit");
+  window.ensureLazyFeature?.("hub_devices");
   if (typeof loadModelCatalog === "function") loadModelCatalog(false);
   const sheet = document.getElementById("sheet-settings");
   if (sheet) sheet.classList.remove("hidden");

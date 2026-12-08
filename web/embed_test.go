@@ -156,3 +156,21 @@ func TestPrecompressedWebI18nPacksMatchSources(t *testing.T) {
 		}
 	}
 }
+
+func TestCompressibleAssetAvoidsDuplicateHeapRaw(t *testing.T) {
+	a, ok := loadAsset("style.css")
+	if !ok {
+		t.Fatal("expected style.css to load")
+	}
+	if a.raw != nil {
+		t.Fatalf("compressible embedded asset style.css must not retain duplicate uncompressed heap slice (len=%d)", len(a.raw))
+	}
+	gz := a.gzipped()
+	if len(gz) == 0 || len(gz) >= a.rawLen {
+		t.Fatalf("expected compressed style.css smaller than rawLen=%d, got %d", a.rawLen, len(gz))
+	}
+	plain := a.identityBytes()
+	if len(plain) != a.rawLen {
+		t.Fatalf("identityBytes len=%d, want rawLen=%d", len(plain), a.rawLen)
+	}
+}

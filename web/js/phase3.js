@@ -84,8 +84,12 @@
       if (typeof activeCascadeId === "string" && activeCascadeId) {
         this.fetchConversationPermissions(activeCascadeId);
       }
+      this._lastPermVisRefreshAt = Date.now();
       document.addEventListener("visibilitychange", () => {
         if (document.visibilityState !== "visible") return;
+        const now = Date.now();
+        if (now - (this._lastPermVisRefreshAt || 0) < 30000) return;
+        this._lastPermVisRefreshAt = now;
         if (typeof activeCascadeId === "string" && activeCascadeId) {
           this.fetchConversationPermissions(activeCascadeId);
         } else {
@@ -871,6 +875,9 @@
               const d = await r.json().catch(() => ({}));
               const hasValidUrl = typeof d.authUrl === "string" && /^https?:\/\//i.test(d.authUrl.trim());
               if (r.ok && hasValidUrl) {
+                if (!window.Phase4?.openOAuthHybrid && typeof window.ensureLazyFeature === "function") {
+                  await window.ensureLazyFeature("phase4");
+                }
                 window.Phase4?.openOAuthHybrid?.({
                   title: `MCP OAuth · ${serverName}`,
                   startResponse: d,
@@ -1127,6 +1134,9 @@
               const d = await r.json().catch(() => ({}));
               const hasValidUrl = typeof d.authUrl === "string" && /^https?:\/\//i.test(d.authUrl.trim());
               if (r.ok && hasValidUrl) {
+                if (!window.Phase4?.openOAuthHybrid && typeof window.ensureLazyFeature === "function") {
+                  await window.ensureLazyFeature("phase4");
+                }
                 window.Phase4?.openOAuthHybrid?.({
                   title: typeof t === "function" ? t(`${pv.name || provider} 登录`) : `${pv.name || provider} 登录`,
                   startResponse: d,
@@ -1216,12 +1226,25 @@
             });
           });
           const installedIds = new Set(list.filter((pl) => pl.installed !== false).map((pl) => pl.id || pl.name));
-          window.Phase4?.renderMarketplaceSection?.(
-            document.getElementById("p4-marketplace-mount"),
-            installedIds,
-            () => this.renderToolsTab(false),
-            { marketplaceDisabled: Boolean(data.marketplaceDisabled) }
-          );
+          if (!window.Phase4?.renderMarketplaceSection && typeof window.ensureLazyFeature === "function") {
+            window.ensureLazyFeature("phase4").then((ok) => {
+              if (ok) {
+                window.Phase4?.renderMarketplaceSection?.(
+                  document.getElementById("p4-marketplace-mount"),
+                  installedIds,
+                  () => this.renderToolsTab(false),
+                  { marketplaceDisabled: Boolean(data.marketplaceDisabled) }
+                );
+              }
+            });
+          } else {
+            window.Phase4?.renderMarketplaceSection?.(
+              document.getElementById("p4-marketplace-mount"),
+              installedIds,
+              () => this.renderToolsTab(false),
+              { marketplaceDisabled: Boolean(data.marketplaceDisabled) }
+            );
+          }
           return;
         }
 
@@ -4828,8 +4851,11 @@
           showToast?.("发送失败");
         }
       });
-      document.getElementById("btn-sa-live-browser")?.addEventListener("click", () => {
+      document.getElementById("btn-sa-live-browser")?.addEventListener("click", async () => {
         sd.classList.add("hidden");
+        if (!window.Phase4?.openBrowserViewer && typeof window.ensureLazyFeature === "function") {
+          await window.ensureLazyFeature("phase4");
+        }
         window.Phase4?.openBrowserViewer?.({ initialUrl: browserUrlForLive });
       });
       document.getElementById("btn-sa-skip")?.addEventListener("click", async () => {

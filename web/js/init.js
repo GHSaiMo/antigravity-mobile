@@ -883,13 +883,85 @@ function initApp() {
     if (e.target === sheetPairing) closePairingSheet();
   });
 
-  if (typeof initPairingScan === "function") initPairingScan();
+  if (typeof initPairingScan === "function") {
+    initPairingScan();
+  } else {
+    document.getElementById("btn-pairing-scan")?.addEventListener("click", async () => {
+      if (await window.ensureLazyFeature?.("scan")) {
+        if (typeof startPairingScan === "function") startPairingScan();
+      }
+    }, { once: true });
+  }
   initContentSearch();
   initMessageActions();
   initSlashCommands();
-  if (typeof initWorkflowTemplates === "function") initWorkflowTemplates();
-  initChangesSheet();
-  initGitSheet();
+  if (typeof initWorkflowTemplates === "function") {
+    initWorkflowTemplates();
+  } else {
+    const wfBtn = document.getElementById("btn-workflow-templates");
+    if (wfBtn) {
+      let wfBootstrapping = false;
+      const onFirstWfInteract = async (ev) => {
+        if (typeof openWorkflowSheet === "function") return;
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (wfBootstrapping) return;
+        wfBootstrapping = true;
+        try {
+          if (await window.ensureLazyFeature?.("workflows")) {
+            if (ev.type === "contextmenu" && typeof openWebWorkflowPicker === "function") {
+              openWebWorkflowPicker(wfBtn, { interactiveTapMode: true });
+            } else if (typeof openWorkflowSheet === "function") {
+              openWorkflowSheet(false);
+            }
+          }
+        } finally {
+          wfBootstrapping = false;
+        }
+      };
+      wfBtn.addEventListener("click", onFirstWfInteract, { once: true });
+      wfBtn.addEventListener("contextmenu", onFirstWfInteract, { once: true });
+    }
+  }
+  if (typeof initChangesSheet === "function") {
+    initChangesSheet();
+  } else {
+    document.getElementById("btn-changes")?.addEventListener("click", async () => {
+      if (await window.ensureLazyFeature?.("changes")) {
+        if (typeof openChangesSheet === "function") openChangesSheet();
+      }
+    }, { once: true });
+  }
+  if (typeof initGitSheet === "function") {
+    initGitSheet();
+  } else {
+    document.getElementById("btn-commit-push")?.addEventListener("click", async () => {
+      if (await window.ensureLazyFeature?.("git")) {
+        if (typeof openGitSheet === "function") openGitSheet();
+      }
+    }, { once: true });
+  }
+  // Lazy-load Hub & Paired Devices modal on first click
+  if (!window.MgyHubDevices) {
+    document.getElementById("nav-brand-header")?.addEventListener("click", async () => {
+      if (window.MgyHubDevices) return;
+      if (await window.ensureLazyFeature?.("hub_devices")) {
+        window.MgyHubDevices?.openHostsAndHubModal?.();
+      }
+    }, { once: true });
+    document.getElementById("btn-open-paired-devices")?.addEventListener("click", async () => {
+      if (window.MgyHubDevices) return;
+      if (await window.ensureLazyFeature?.("hub_devices")) {
+        window.MgyHubDevices?.openPairedDevicesModal?.();
+      }
+    }, { once: true });
+    document.getElementById("btn-open-hub-hosts")?.addEventListener("click", async () => {
+      if (window.MgyHubDevices) return;
+      if (await window.ensureLazyFeature?.("hub_devices")) {
+        window.MgyHubDevices?.openHostsAndHubModal?.();
+      }
+    }, { once: true });
+  }
   initModelSettings();
   initSubagents();
   initBottomStackObserver();
@@ -1024,12 +1096,21 @@ function initApp() {
     const savedDl = savedDlRaw === null ? 0 : Number(savedDlRaw);
     syncFileLimitsSelects(savedPrev, savedDl);
   } catch (_) {}
-  fetch("/gateway/file-limits", { credentials: "same-origin" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
-    })
-    .catch(() => {});
+  (async () => {
+    try {
+      const boot = typeof window.fetchGatewayBootstrap === "function" ? await window.fetchGatewayBootstrap(false) : null;
+      if (boot && boot.fileLimits && typeof boot.fileLimits === "object") {
+        syncFileLimitsSelects(boot.fileLimits.maxPreviewMB, boot.fileLimits.maxDownloadMB);
+        return;
+      }
+    } catch (_) {}
+    fetch("/gateway/file-limits", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d === "object") syncFileLimitsSelects(d.maxPreviewMB, d.maxDownloadMB);
+      })
+      .catch(() => {});
+  })();
   if (maxPreviewSelect) {
     maxPreviewSelect.addEventListener("change", (e) => {
       const v = Number(e.target.value) || 20;
@@ -1334,18 +1415,20 @@ function initApp() {
   if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
     LocalQueueManager.setManagedQueueEnabled(window.CompactModePrefs.isManagedQueueEnabled());
   }
-  fetch("/gateway/queue-mode", { credentials: "same-origin" })
-    .then((r) => (r.ok ? r.json() : null))
-    .then((d) => {
-      if (d && typeof d.enabled === "boolean") {
-        window.CompactModePrefs.setManagedQueueEnabledLocal(d.enabled);
-        if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
-          LocalQueueManager.setManagedQueueEnabled(d.enabled);
+  window.refreshQueueModeFromGateway = () => {
+    fetch("/gateway/queue-mode", { credentials: "same-origin" })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d && typeof d.enabled === "boolean") {
+          window.CompactModePrefs.setManagedQueueEnabledLocal(d.enabled);
+          if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
+            LocalQueueManager.setManagedQueueEnabled(d.enabled);
+          }
+          syncCompactUI();
         }
-        syncCompactUI();
-      }
-    })
-    .catch(() => {});
+      })
+      .catch(() => {});
+  };
 
   managedQueueCheckbox?.addEventListener("change", (e) => {
     const enabled = Boolean(e.target.checked);
@@ -1608,7 +1691,7 @@ function initApp() {
     });
   });
   syncAlertPrefsUI();
-  window.PushAlertPrefs.refresh();
+  // Deferred until Settings opens (openSettingsSheet calls PushAlertPrefs.refresh()) to avoid a cold-boot RTT.
   window.PushChannels?.init?.();
   window.MgyBrowserAlerts?.bindSettingsUI?.();
 
@@ -1926,8 +2009,8 @@ function initApp() {
       ? detailsEl.querySelector(":scope > .desktop-thinking-body")
       : detailsEl.querySelector(":scope > .desktop-step-detail-body .desktop-step-markdown");
     if (!bodyEl) return;
-    const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
-    if (bodyEl.dataset.rawText === undefined) bodyEl.dataset.rawText = raw;
+    const raw = window.getStepMarkdownRaw?.(bodyEl) ?? bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
+    if (bodyEl.dataset.rawText === undefined && !bodyEl.getAttribute("data-lazy-md-key")) bodyEl.dataset.rawText = raw;
 
     const pillHost = isThink
       ? detailsEl.querySelector(":scope > summary.desktop-step-summary")
@@ -1988,7 +2071,7 @@ function initApp() {
     if (!detailsEl || !isStepDetailTranslateActiveWeb() || !isDetailsVisiblyExpandedWeb(detailsEl)) return;
     const bodyEl = detailsEl.querySelector(":scope > .desktop-thinking-body");
     if (!bodyEl) return;
-    const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
+    const raw = window.getStepMarkdownRaw?.(bodyEl) ?? bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
     const parts = splitParagraphsWeb(raw);
     if (parts.length === 0) return;
 
@@ -2038,7 +2121,7 @@ function initApp() {
         const liveEl = document.querySelector(`.desktop-thinking-row[data-tr-key="${CSS.escape(blockKey)}"]`);
         if (!liveEl || !isDetailsVisiblyExpandedWeb(liveEl)) return;
         const liveBody = liveEl.querySelector(":scope > .desktop-thinking-body");
-        const liveRaw = liveBody?.dataset.rawText ?? liveBody?.textContent ?? "";
+        const liveRaw = (liveBody && window.getStepMarkdownRaw?.(liveBody)) ?? liveBody?.dataset.rawText ?? liveBody?.textContent ?? "";
         runBatch(splitParagraphsWeb(liveRaw), false, false);
       }, 1800));
       return;
@@ -2056,7 +2139,7 @@ function initApp() {
     if (!detailsEl || !isStepDetailTranslateActiveWeb() || !isDetailsVisiblyExpandedWeb(detailsEl)) return;
     const bodyEl = detailsEl.querySelector(":scope > .desktop-step-detail-body .desktop-step-markdown");
     if (!bodyEl) return;
-    const raw = bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
+    const raw = window.getStepMarkdownRaw?.(bodyEl) ?? bodyEl.dataset.rawText ?? bodyEl.textContent ?? "";
     const parts = splitParagraphsWeb(raw);
     if (parts.length === 0) return;
 
@@ -4418,9 +4501,14 @@ function initApp() {
     window.AIAssist?.refresh?.();
     hydrateOpenStepDetailsWeb(document.getElementById("messages-stream"), true);
   });
+  let lastAIAssistVisRefreshAt = Date.now();
   document.addEventListener("visibilitychange", () => {
     if (document.visibilityState === "visible") {
-      window.AIAssist.refresh();
+      const now = Date.now();
+      if (now - lastAIAssistVisRefreshAt >= 30000) {
+        lastAIAssistVisRefreshAt = now;
+        window.AIAssist.refresh();
+      }
     }
   });
   syncAIAssistUI();
@@ -4750,7 +4838,31 @@ function initApp() {
   }
 
   renderRoute();
-  initQuotaModule();
+  if (typeof initQuotaModule === "function") {
+    initQuotaModule();
+  } else {
+    document.getElementById("quota-status-bar")?.addEventListener("click", async () => {
+      if (await window.ensureLazyFeature?.("cockpit")) {
+        if (typeof openQuotaSheet === "function") openQuotaSheet();
+      }
+    }, { once: true });
+    const scheduleIdleLazyModules = () => {
+      const loadDeferred = () => {
+        window.ensureLazyFeature?.("cockpit");
+        window.ensureLazyFeature?.("egg");
+      };
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(loadDeferred, { timeout: 1200 });
+      } else {
+        setTimeout(loadDeferred, 700);
+      }
+    };
+    if (document.readyState === "complete") {
+      scheduleIdleLazyModules();
+    } else {
+      window.addEventListener("load", scheduleIdleLazyModules, { once: true });
+    }
+  }
   initMarkdownViewer();
   if (window.Phase3 && typeof window.Phase3.init === "function") {
     window.Phase3.init();

@@ -1291,3 +1291,136 @@ test("#11.12 renderInlineMarkdown single-pass HTML entity map and fast-path gate
   // Plain text fast-path (no &, <, *, _, [, ~~, ==) passes straight through untouched
   assert.equal(media.renderInlineMarkdown("Plain streaming token 12345."), "Plain streaming token 12345.");
 });
+
+test("#11.1 & #11.11 Phase 2: append-only streaming markdown parts, Mermaid 64-entry SVG LRU, streaming fence skip, FNV highlight key, and 8MB markdownCache cap", async () => {
+  // 1. Append-only streaming markdown parts: prefix seals incrementally without re-rendering sealed blocks
+  const p1 = media.getStreamingMarkdownParts("First paragraph.\n\nSecond paragraph still");
+  assert.ok(p1.prefixLen > 0, "expected first paragraph to seal");
+  assert.ok(p1.prefixHtml.includes("First paragraph."));
+  assert.ok(p1.tailHtml.includes("Second paragraph still"));
+
+  const p2 = media.getStreamingMarkdownParts("First paragraph.\n\nSecond paragraph still typing");
+  assert.equal(p2.sessionId, p1.sessionId);
+  assert.equal(p2.prefixLen, p1.prefixLen, "pure tail growth must not change sealed prefixLen");
+  assert.equal(p2.newlySealedHtml, "", "pure tail growth must emit empty newlySealedHtml");
+  assert.ok(p2.tailHtml.includes("Second paragraph still typing"));
+
+  const p3 = media.getStreamingMarkdownParts("First paragraph.\n\nSecond paragraph done.\n\nThird tail");
+  assert.equal(p3.sessionId, p1.sessionId);
+  assert.ok(p3.prefixLen > p2.prefixLen, "sealing second paragraph must advance prefixLen");
+  assert.ok(p3.newlySealedHtml.includes("Second paragraph done."), "newlySealedHtml must contain only newly sealed block");
+  assert.equal(p3.newlySealedHtml.includes("First paragraph."), false, "newlySealedHtml must not re-emit already sealed prefix");
+  assert.ok(p3.tailHtml.includes("Third tail"));
+
+  // 2. Unclosed streaming Mermaid fence renders code preview with data-processed="streaming" (skipped by renderAllMermaidDiagrams)
+  const unclosedMermaid = media.getStreamingMarkdownParts("```mermaid\ngraph TD\n  A-->B");
+  assert.match(unclosedMermaid.tailHtml, /data-processed="streaming"/);
+  assert.equal(unclosedMermaid.tailHtml.includes('data-processed="false"'), false);
+
+  const closedMermaid = media.getStreamingMarkdownParts("```mermaid\ngraph TD\n  A-->B\n```\n\nDone");
+  assert.match(closedMermaid.fullHtml, /data-processed="false"/);
+
+  // 3. Mermaid SVG 64-entry LRU cache keyed by theme + rawCode
+  let mermaidRenderCalls = 0;
+  let darkTheme = true;
+  const mediaSrc = fs.readFileSync(path.join(__dirname, "js", "media.js"), "utf8");
+  const makeTarget = (code) => {
+    const attrs = new Map([
+      ["data-processed", "false"],
+      ["data-raw-code", encodeURIComponent(code)],
+    ]);
+    return {
+      isConnected: true,
+      innerHTML: "",
+      getAttribute: (k) => attrs.get(k) || "",
+      setAttribute: (k, v) => attrs.set(k, String(v)),
+    };
+  };
+  const mCtx = {
+    window: {
+      location: { origin: "http://localhost:8080" },
+      isWebDarkTheme: () => darkTheme,
+      matchMedia: () => ({ matches: !darkTheme }),
+      addEventListener() {},
+    },
+    location: { origin: "http://localhost:8080", host: "localhost:8080" },
+    document: {
+      getElementById: () => null,
+      documentElement: {
+        getAttribute: (k) => (k === "data-theme" ? (darkTheme ? "dark" : "light") : null),
+        classList: { contains: () => false },
+      },
+    },
+    DOMParser: class {
+      parseFromString(str) {
+        return {
+          querySelector: () => ({
+            tagName: "svg",
+            attributes: [],
+            outerHTML: str,
+            querySelectorAll: () => [],
+          }),
+        };
+      }
+    },
+    fetch: () => Promise.resolve({ json: () => Promise.resolve({}) }),
+    mermaid: {
+      initialize() {},
+      async render(_id, code) {
+        mermaidRenderCalls++;
+        return { svg: `<svg data-code="${code.slice(0, 12)}"><g>${darkTheme ? "D" : "L"}</g></svg>` };
+      },
+    },
+    URL,
+    URLSearchParams,
+    decodeURIComponent,
+    encodeURIComponent,
+    console,
+    setTimeout,
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    Date,
+    RegExp,
+    Promise,
+  };
+  vm.createContext(mCtx);
+  vm.runInContext(mediaSrc, mCtx, { filename: "web/js/media.js#mermaid-lru" });
+
+  const t1 = makeTarget("graph TD\nA-->B");
+  await mCtx.renderAllMermaidDiagrams({ querySelectorAll: () => [t1] });
+  assert.equal(mermaidRenderCalls, 1);
+  assert.match(t1.innerHTML, /<svg/);
+
+  // Same code + same theme -> hits LRU cache with 0 extra mermaid.render calls!
+  const t2 = makeTarget("graph TD\nA-->B");
+  await mCtx.renderAllMermaidDiagrams({ querySelectorAll: () => [t2] });
+  assert.equal(mermaidRenderCalls, 1, "cached Mermaid SVG must skip mermaid.render");
+  assert.equal(t2.innerHTML, t1.innerHTML);
+
+  // Switch theme -> cache miss for light theme!
+  darkTheme = false;
+  const t3 = makeTarget("graph TD\nA-->B");
+  await mCtx.renderAllMermaidDiagrams({ querySelectorAll: () => [t3] });
+  assert.equal(mermaidRenderCalls, 2, "theme change must use distinct Mermaid SVG cache key");
+
+  // Evict past 64 entries -> oldest entry evicted
+  darkTheme = true;
+  for (let i = 0; i < 65; i++) {
+    const ti = makeTarget(`graph TD\nN${i}-->M${i}`);
+    await mCtx.renderAllMermaidDiagrams({ querySelectorAll: () => [ti] });
+  }
+  const beforeEvicted = mermaidRenderCalls;
+  const tEvicted = makeTarget("graph TD\nA-->B");
+  await mCtx.renderAllMermaidDiagrams({ querySelectorAll: () => [tEvicted] });
+  assert.equal(mermaidRenderCalls, beforeEvicted + 1, "entry beyond 64-entry LRU cap must have been evicted");
+
+  // 4. CODE_HIGHLIGHT_CACHE uses FNV-1a hashed key and markdownCache enforces ~8 MiB byte cap
+  assert.match(mediaSrc, /const cacheKey = `\$\{lang\}:\$\{fnv1aHash\(rawCode\)\}`;/);
+  assert.match(mediaSrc, /const MAX_MARKDOWN_CACHE_BYTES = 8 \* 1024 \* 1024;/);
+});

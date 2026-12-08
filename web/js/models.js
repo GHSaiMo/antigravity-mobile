@@ -659,9 +659,18 @@ async function loadModelCatalog(force = false) {
   }
   const startGen = modelPrefsMutationGen;
   try {
-    const resp = await fetch(force ? "/gateway/models?refresh=1" : "/gateway/models");
-    if (!resp.ok) return;
-    const data = await resp.json();
+    let data = null;
+    if (!force && typeof window.fetchGatewayBootstrap === "function") {
+      const boot = await window.fetchGatewayBootstrap(false);
+      if (boot && boot.models && typeof boot.models === "object") {
+        data = boot.models;
+      }
+    }
+    if (!data) {
+      const resp = await fetch(force ? "/gateway/models?refresh=1" : "/gateway/models");
+      if (!resp.ok) return;
+      data = await resp.json();
+    }
     lastWebModelCatalogSyncAt = Date.now();
     applyModelCatalog(data, { fromCache: false, adoptRemote: startGen === modelPrefsMutationGen });
     try {
@@ -810,7 +819,7 @@ function initModelSettings() {
     });
   }
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "visible" && Date.now() - lastWebModelCatalogSyncAt >= 15000) {
+    if (document.visibilityState === "visible" && Date.now() - lastWebModelCatalogSyncAt >= 30000) {
       loadModelCatalog(false);
     }
   });

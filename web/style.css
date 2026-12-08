@@ -911,6 +911,21 @@ html[lang="ko"] {
   contain: layout style;
 }
 
+.message-row:not(:last-child):not(.has-live-embed) {
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 120px;
+}
+
+.agent-md-prefix,
+.agent-md-tail {
+  display: contents;
+}
+
+.agent-md-prefix:empty,
+.agent-md-tail:empty {
+  display: none;
+}
+
 .message-row.message-entering {
   animation: fadeIn 0.18s ease-out forwards;
 }

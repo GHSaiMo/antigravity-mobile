@@ -2087,7 +2087,7 @@ test("#11.2 & #11.14 sw.js preserves mgy-media-cache-v1 on activate, copies unch
   };
 
   const bootAsset = (swSource.match(/\/js\/boot\.js\?v=\d+/) || [])[0] || "/js/boot.js?v=6";
-  const navAsset = (swSource.match(/\/js\/nav\.js\?v=\d+/) || [])[0] || "/js/nav.js?v=78";
+  const navAsset = (swSource.match(/\/js\/nav\.js\?v=\d+/) || [])[0] || "/js/nav.js?v=79";
   const cacheStore = new Map([
     ["antigravity-mobile-v166", new Map([
       [bootAsset, new Response("cached-boot", { status: 200 })],
@@ -2366,4 +2366,265 @@ test("#11.10 & #11.2 core.js and phase3.js revoke blob: URLs across exit paths a
   assert.ok(bootMatch, "expected bootApp() in web/js/init.js");
   assert.equal(bootMatch[0].includes("ready().then(initApp"), false, "bootApp must not serialize initApp() behind I18n.ready()");
   assert.match(bootMatch[0], /initApp\(\);/);
+});
+
+test("#11.1 Phase 2 delta=2: applyStreamDelta reconstructs message & step plannerResponse UTF-16 appends (BMP + emoji) and flags mismatch for delta=1 fallback", () => {
+  const chatSrc = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  const start = chatSrc.indexOf("const delta2FallbackCascades = new Set();");
+  const end = chatSrc.indexOf("let streamWsSeq = 0;", start);
+  assert.ok(start > 0 && end > start, "expected delta=2 helpers and applyStreamDelta in chat.js");
+  const slice = chatSrc.slice(start, end);
+
+  const ctx = {
+    setStepsWindowState() {},
+    Map,
+    Set,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+  };
+  vm.createContext(ctx);
+  vm.runInNewContext(slice, ctx, { filename: "web/js/chat.js#delta2" });
+
+  // 1. Step-level (Web messages=0 mode) UTF-16 append with surrogate-pair emoji (🚀 has UTF-16 length 2)
+  const baseResp = "Hello 🚀 ".repeat(20); // length = 180 UTF-16 code units
+  const baseThink = "Thinking 💡 ".repeat(15); // length = 180 UTF-16 code units
+  const baseRawThink = "Raw 🧠 ".repeat(22);
+  const ws = { __cascadeId: "cid-d2" };
+  assert.equal(ctx.applyStreamDelta(ws, {
+    type: "init",
+    stepsOffset: 0,
+    totalSteps: 2,
+    steps: [
+      { type: "CORTEX_STEP_TYPE_USER_INPUT", content: "hi" },
+      { type: "CORTEX_STEP_TYPE_PLANNER_RESPONSE", plannerResponse: { response: baseResp, thinking: baseThink, rawThinking: baseRawThink } },
+    ],
+  }), true);
+
+  const stepDelta = {
+    type: "update",
+    delta: true,
+    stepsFrom: 1,
+    totalSteps: 2,
+    steps: [
+      {
+        type: "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+        plannerResponse: {
+          responseAppend: "more text 🎉",
+          responseBaseLen: baseResp.length,
+          thinkingAppend: " step2",
+          thinkingBaseLen: baseThink.length,
+          rawThinkingAppend: " raw2",
+          rawThinkingBaseLen: baseRawThink.length,
+        },
+      },
+    ],
+  };
+  assert.equal(ctx.applyStreamDelta(ws, stepDelta), true);
+  assert.equal(stepDelta.steps[1].plannerResponse.response, baseResp + "more text 🎉");
+  assert.equal(stepDelta.steps[1].plannerResponse.thinking, baseThink + " step2");
+  assert.equal(stepDelta.steps[1].plannerResponse.rawThinking, baseRawThink + " raw2");
+  assert.equal(stepDelta.steps[1].plannerResponse.responseAppend, undefined);
+
+  // 2. Step-level mismatch returns false and sets ws.__delta2Mismatch = true
+  const badStepDelta = {
+    type: "update",
+    delta: true,
+    stepsFrom: 1,
+    totalSteps: 2,
+    steps: [
+      {
+        type: "CORTEX_STEP_TYPE_PLANNER_RESPONSE",
+        plannerResponse: { responseAppend: "oops", responseBaseLen: 9999 },
+      },
+    ],
+  };
+  assert.equal(ctx.applyStreamDelta(ws, badStepDelta), false);
+  assert.equal(ws.__delta2Mismatch, true);
+
+  // 3. Message-level delta=2 append + mismatch fallback + delta=1 full-text backward compatibility
+  const wsMsg = { __cascadeId: "cid-msg" };
+  const mBase = "Alpha 🌟 ".repeat(20);
+  const tBase = "Thought 🔍 ".repeat(20);
+  assert.equal(ctx.applyStreamDelta(wsMsg, {
+    type: "init",
+    messages: [{ id: "m1", role: "agent", text: mBase, thinking: tBase }],
+  }), true);
+
+  const msgDelta2 = {
+    type: "update",
+    delta: true,
+    messageIds: ["m1"],
+    messages: [{ id: "m1", role: "agent", textAppend: "Beta", textBaseLen: mBase.length, thinkingAppend: "!", thinkingBaseLen: tBase.length }],
+  };
+  assert.equal(ctx.applyStreamDelta(wsMsg, msgDelta2), true);
+  assert.equal(msgDelta2.messages[0].text, mBase + "Beta");
+  assert.equal(msgDelta2.messages[0].thinking, tBase + "!");
+
+  // delta=1 full replacement continues to work seamlessly
+  const msgDelta1 = {
+    type: "update",
+    delta: true,
+    messageIds: ["m1"],
+    messages: [{ id: "m1", role: "agent", text: "Replaced full text", thinking: "" }],
+  };
+  assert.equal(ctx.applyStreamDelta(wsMsg, msgDelta1), true);
+  assert.equal(msgDelta1.messages[0].text, "Replaced full text");
+
+  // Message-level baseLen mismatch returns false + sets __delta2Mismatch
+  const badMsgDelta = {
+    type: "update",
+    delta: true,
+    messageIds: ["m1"],
+    messages: [{ id: "m1", role: "agent", textAppend: "drift", textBaseLen: 12345 }],
+  };
+  assert.equal(ctx.applyStreamDelta(wsMsg, badMsgDelta), false);
+  assert.equal(wsMsg.__delta2Mismatch, true);
+
+  // Verify connectStreamWs opts in to delta=2 and falls back to delta=1 after mismatch
+  assert.match(chatSrc, /const deltaVer = delta2FallbackCascades\.has\(cascadeId\) \? "1" : "2";/);
+});
+
+test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MAX_SESSION_STEPS_CACHE=10, bootstrap consumer/404 fallback, incremental prefetch, and loadConversations singleflight/reqSeq", async () => {
+  const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
+  const swSrc = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+
+  // 1. RAM sessionStepsCache capped to 10
+  assert.match(coreSrc, /const MAX_SESSION_STEPS_CACHE = 10;/);
+
+  // 2. loadLazyScript CSP safety, singleflight dedup, error retry, and exact sw.js parity
+  const lazyStart = coreSrc.indexOf("const LAZY_SCRIPT_URLS = {");
+  const lazyEnd = coreSrc.indexOf("window.ensureLazyFeature = ensureLazyFeature;", lazyStart);
+  assert.ok(lazyStart > 0 && lazyEnd > lazyStart, "expected LAZY_SCRIPT_URLS and loadLazyScript in core.js");
+  const lazySlice = coreSrc.slice(lazyStart, lazyEnd + 46);
+
+  const appended = [];
+  const lazyCtx = {
+    window: {},
+    document: {
+      head: {
+        appendChild(s) {
+          appended.push(s);
+          queueMicrotask(() => {
+            if (s.src.includes("fail.js")) s.onerror?.();
+            else s.onload?.();
+          });
+        },
+      },
+      createElement: () => ({ src: "", async: false, onload: null, onerror: null }),
+      querySelector: () => null,
+    },
+    Map,
+    Set,
+    Promise,
+    String,
+  };
+  vm.createContext(lazyCtx);
+  vm.runInNewContext(lazySlice, lazyCtx, { filename: "web/js/core.js#lazy" });
+
+  // Must reject external/protocol-relative URLs (strict script-src 'self' CSP)
+  assert.equal(await lazyCtx.loadLazyScript("https://evil.example/x.js"), false);
+  assert.equal(await lazyCtx.loadLazyScript("//evil.example/x.js"), false);
+  assert.equal(appended.length, 0);
+
+  // Singleflight dedup on concurrent loads + cached resolve on repeat load
+  const [r1, r2] = await Promise.all([
+    lazyCtx.loadLazyScript("/js/git.js?v=13"),
+    lazyCtx.loadLazyScript("/js/git.js?v=13"),
+  ]);
+  assert.equal(r1, true);
+  assert.equal(r2, true);
+  assert.equal(appended.length, 1, "concurrent loadLazyScript must coalesce to 1 <script> tag");
+  assert.equal(await lazyCtx.loadLazyScript("/js/git.js?v=13"), true);
+  assert.equal(appended.length, 1, "loaded script must resolve from memory cache");
+
+  // Failed script clears in-flight map so retry works
+  assert.equal(await lazyCtx.loadLazyScript("/js/fail.js"), false);
+  assert.equal(await lazyCtx.loadLazyScript("/js/fail.js"), false);
+  assert.equal(appended.length, 3, "failed loadLazyScript must allow subsequent retry");
+
+  // Every lazy script URL must exist with exact ?v=N in sw.js ASSETS and NOT in cold-start index.html
+  const lazyUrls = Object.values(lazyCtx.window.LAZY_SCRIPT_URLS);
+  assert.ok(lazyUrls.length >= 9, "expected >= 9 lazy-loaded secondary scripts");
+  for (const url of lazyUrls) {
+    assert.ok(swSrc.includes(`"${url}"`), `sw.js ASSETS missing lazy script version: ${url}`);
+    assert.equal(indexHtml.includes(`src="${url}"`), false, `lazy script must not block cold-start index.html: ${url}`);
+  }
+
+  // 3. fetchGatewayBootstrap singleflight + 404 fallback
+  const bootStart = coreSrc.indexOf("let _gatewayBootstrapPromise = null;");
+  const bootEnd = coreSrc.indexOf("async function refreshGatewayCompat(", bootStart);
+  assert.ok(bootStart > 0 && bootEnd > bootStart, "expected fetchGatewayBootstrap in core.js");
+  let bootFetchCount = 0;
+  let bootStatus = 200;
+  const bootCtx = {
+    window: {},
+    Date,
+    Promise,
+    fetch: async () => {
+      bootFetchCount++;
+      if (bootStatus !== 200) return { ok: false, status: bootStatus };
+      return { ok: true, status: 200, json: async () => ({ ok: true, status: { connected: true }, models: { models: [] }, fileLimits: { maxPreviewMB: 20 } }) };
+    },
+  };
+  vm.createContext(bootCtx);
+  vm.runInNewContext(coreSrc.slice(bootStart, bootEnd), bootCtx, { filename: "web/js/core.js#bootstrap" });
+
+  const [b1, b2] = await Promise.all([bootCtx.fetchGatewayBootstrap(false), bootCtx.fetchGatewayBootstrap(false)]);
+  assert.equal(bootFetchCount, 1, "concurrent fetchGatewayBootstrap calls must singleflight to 1 HTTP GET");
+  assert.equal(b1?.ok, true);
+  assert.equal(b2?.fileLimits?.maxPreviewMB, 20);
+
+  bootStatus = 404;
+  const b404 = await bootCtx.fetchGatewayBootstrap(true);
+  assert.equal(b404, null, "404 /gateway/bootstrap must return null so callers gracefully fall back");
+
+  // 4. nav.js loadConversations singleflight + reqSeq guard + incremental offset prefetch + saveData skip
+  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
+  assert.match(navSrc, /function buildIncrementalStepsPrefetchUrl\(cid, existing\)/);
+  assert.match(navSrc, /url \+= `&offset=\$\{encodeURIComponent\(String\(nextOffset\)\)\}`;/);
+  assert.match(navSrc, /if \(isSaveDataEnabled\(\)\) return;/);
+  assert.match(navSrc, /const wsAlreadyOpen = Boolean\(listEventsWs && listEventsWs\.readyState === WebSocket\.OPEN\) \|\| followingHealthy;/);
+
+  const lcStart = navSrc.indexOf("let loadConversationsInFlight = null;");
+  const lcEnd = navSrc.indexOf("\nfunction ", lcStart);
+  assert.ok(lcStart > 0 && lcEnd > lcStart, "expected loadConversations in nav.js");
+  let rpcCount = 0;
+  let resolveRpc = null;
+  let renderedSummaries = null;
+  const lcCtx = {
+    window: { addEventListener() {} },
+    document: { getElementById: () => ({ querySelector: () => null, innerHTML: "" }) },
+    currentTrajectories: {},
+    conversationsListEtag: "",
+    listSyncState: "live",
+    showArchivedOnly: false,
+    serverArchivedCount: null,
+    archivedPageState: { hasMore: false, completedQuery: "" },
+    setListSyncPillState() {},
+    refreshGatewayCompat() {},
+    renderConversationList(s) { renderedSummaries = s; },
+    escapeHtml: (s) => String(s || ""),
+    rpc: () => {
+      rpcCount++;
+      return new Promise((res) => { resolveRpc = res; });
+    },
+    Object,
+    Boolean,
+    Promise,
+    console,
+  };
+  vm.createContext(lcCtx);
+  vm.runInNewContext(navSrc.slice(lcStart, lcEnd), lcCtx, { filename: "web/js/nav.js#loadConversations" });
+
+  const pA = lcCtx.loadConversations(true);
+  const pB = lcCtx.loadConversations(true);
+  assert.equal(rpcCount, 1, "concurrent loadConversations must coalesce into 1 in-flight RPC");
+  resolveRpc({ trajectorySummaries: { c1: { summary: "ok" } } });
+  await Promise.all([pA, pB]);
+  assert.deepEqual(renderedSummaries, { c1: { summary: "ok" } });
 });

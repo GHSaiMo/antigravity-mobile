@@ -2005,7 +2005,81 @@ function setStepsWindowState(cascadeId, patch) {
   return next;
 }
 
-// Rebuilds a full stream payload from a delta frame (server sends delta=1 frames as changes
+// Track cascades that experienced a delta=2 base-length mismatch so reconnect immediately falls back to delta=1.
+const delta2FallbackCascades = new Set();
+
+function reconstructDelta2Message(prev, incoming) {
+  if (!incoming || typeof incoming !== "object") return { ok: true, msg: incoming };
+  const hasTextAppend = typeof incoming.textAppend === "string" && incoming.textAppend.length > 0 && typeof incoming.textBaseLen === "number" && incoming.textBaseLen > 0 && !incoming.text;
+  const hasThinkAppend = typeof incoming.thinkingAppend === "string" && incoming.thinkingAppend.length > 0 && typeof incoming.thinkingBaseLen === "number" && incoming.thinkingBaseLen > 0 && !incoming.thinking;
+  if (!hasTextAppend && !hasThinkAppend) {
+    return { ok: true, msg: incoming };
+  }
+  if (!prev || typeof prev !== "object") {
+    return { ok: false, msg: null };
+  }
+  const merged = { ...incoming };
+  if (hasTextAppend) {
+    const prevText = typeof prev.text === "string" ? prev.text : "";
+    if (prevText.length !== incoming.textBaseLen) {
+      return { ok: false, msg: null };
+    }
+    merged.text = prevText + incoming.textAppend;
+    delete merged.textAppend;
+    delete merged.textBaseLen;
+  }
+  if (hasThinkAppend) {
+    const prevThink = typeof prev.thinking === "string" ? prev.thinking : "";
+    if (prevThink.length !== incoming.thinkingBaseLen) {
+      return { ok: false, msg: null };
+    }
+    merged.thinking = prevThink + incoming.thinkingAppend;
+    delete merged.thinkingAppend;
+    delete merged.thinkingBaseLen;
+  }
+  return { ok: true, msg: merged };
+}
+
+function reconstructDelta2Step(prevStep, incomingStep) {
+  const pr = incomingStep && typeof incomingStep === "object" ? incomingStep.plannerResponse : null;
+  if (!pr || typeof pr !== "object") return { ok: true, step: incomingStep };
+
+  const fields = [
+    ["response", "responseAppend", "responseBaseLen"],
+    ["thinking", "thinkingAppend", "thinkingBaseLen"],
+    ["rawThinking", "rawThinkingAppend", "rawThinkingBaseLen"],
+  ];
+  let needsPatch = false;
+  for (let i = 0; i < fields.length; i++) {
+    const [field, appendKey, baseLenKey] = fields[i];
+    if (typeof pr[appendKey] === "string" && pr[appendKey].length > 0 && typeof pr[baseLenKey] === "number" && pr[baseLenKey] > 0 && !pr[field]) {
+      needsPatch = true;
+      break;
+    }
+  }
+  if (!needsPatch) return { ok: true, step: incomingStep };
+
+  const prevPr = prevStep && typeof prevStep === "object" ? prevStep.plannerResponse : null;
+  if (!prevPr || typeof prevPr !== "object") {
+    return { ok: false, step: null };
+  }
+  const nextPr = { ...pr };
+  for (let i = 0; i < fields.length; i++) {
+    const [field, appendKey, baseLenKey] = fields[i];
+    if (typeof pr[appendKey] === "string" && pr[appendKey].length > 0 && typeof pr[baseLenKey] === "number" && pr[baseLenKey] > 0 && !pr[field]) {
+      const prevVal = typeof prevPr[field] === "string" ? prevPr[field] : "";
+      if (prevVal.length !== pr[baseLenKey]) {
+        return { ok: false, step: null };
+      }
+      nextPr[field] = prevVal + pr[appendKey];
+      delete nextPr[appendKey];
+      delete nextPr[baseLenKey];
+    }
+  }
+  return { ok: true, step: { ...incomingStep, plannerResponse: nextPr } };
+}
+
+// Rebuilds a full stream payload from a delta frame (server sends delta=1 or delta=2 frames as changes
 // against what this connection already received). The baseline lives on the socket, so every
 // new connection starts clean from a complete "init" frame. Returns false when the baseline
 // does not line up, in which case the caller reconnects to resync.
@@ -2043,7 +2117,14 @@ function applyStreamDelta(ws, data) {
     if (Array.isArray(data.messageIds)) {
       const byId = new Map();
       (prevMsgs || []).forEach((m) => byId.set(m.id, m));
-      (data.messages || []).forEach((m) => byId.set(m.id, m));
+      for (const incoming of (data.messages || [])) {
+        const res = reconstructDelta2Message(byId.get(incoming.id), incoming);
+        if (!res.ok) {
+          ws.__delta2Mismatch = true;
+          return false;
+        }
+        byId.set(res.msg.id, res.msg);
+      }
       const rebuilt = [];
       for (const id of data.messageIds) {
         const m = byId.get(id);
@@ -2067,7 +2148,17 @@ function applyStreamDelta(ws, data) {
         localFrom = data.stepsFrom - loadedOff;
       }
       if (localFrom < 0 || localFrom > prevSteps.length) return false;
-      const rebuilt = prevSteps.slice(0, localFrom).concat(data.steps || []);
+      const incomingSteps = data.steps || [];
+      const resolvedIncoming = new Array(incomingSteps.length);
+      for (let i = 0; i < incomingSteps.length; i++) {
+        const res = reconstructDelta2Step(prevSteps[localFrom + i], incomingSteps[i]);
+        if (!res.ok) {
+          ws.__delta2Mismatch = true;
+          return false;
+        }
+        resolvedIncoming[i] = res.step;
+      }
+      const rebuilt = prevSteps.slice(0, localFrom).concat(resolvedIncoming);
       if (typeof data.totalSteps === "number") {
         const expectedLen = Math.max(0, data.totalSteps - loadedOff);
         data.steps = rebuilt.slice(0, expectedLen);
@@ -2408,7 +2499,8 @@ async function connectStreamWs(cascadeId, opts = {}) {
 
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
   const webLangTag = window.AIAssist?.getTargetLangTag?.() || navigator.language || "";
-  let wsUrl = `${proto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cascadeId)}&delta=1&messages=0&paged=1&progress=1&retry=1`;
+  const deltaVer = delta2FallbackCascades.has(cascadeId) ? "1" : "2";
+  let wsUrl = `${proto}//${location.host}/gateway/cascade/stream?cascadeId=${encodeURIComponent(cascadeId)}&delta=${deltaVer}&messages=0&paged=1&progress=1&retry=1`;
   if (webLangTag) {
     wsUrl += `&lang=${encodeURIComponent(webLangTag)}`;
   }
@@ -2493,7 +2585,10 @@ async function connectStreamWs(cascadeId, opts = {}) {
         setChatSyncPillState("live");
 
         if (!applyStreamDelta(ws, data)) {
-          // Baseline mismatch: clear cached rev, drop this connection, and let onclose reconnect for a fresh "init".
+          // Baseline mismatch: clear cached rev, fall back to delta=1 if delta=2 append drifted, and reconnect for a fresh "init".
+          if (ws.__delta2Mismatch) {
+            delta2FallbackCascades.add(cascadeId);
+          }
           console.warn("[WS] Delta baseline mismatch, resyncing");
           streamResumeCache.delete(cascadeId);
           ws.close();
@@ -3325,7 +3420,22 @@ function argIntWeb(args, ...keys) {
   return 0;
 }
 
+const _parsedToolStepMemo = typeof WeakMap === "function" ? new WeakMap() : null;
+
 function parseDesktopToolStepWeb(s, idx) {
+  if (_parsedToolStepMemo && s && typeof s === "object") {
+    const cached = _parsedToolStepMemo.get(s);
+    if (cached && cached.idx === idx) {
+      return cached.value;
+    }
+    const parsed = _parseDesktopToolStepWebUncached(s, idx);
+    _parsedToolStepMemo.set(s, { idx, value: parsed });
+    return parsed;
+  }
+  return _parseDesktopToolStepWebUncached(s, idx);
+}
+
+function _parseDesktopToolStepWebUncached(s, idx) {
   const type = s?.type || "";
   if (type === "CORTEX_STEP_TYPE_CHECKPOINT" || type === "CORTEX_STEP_TYPE_EPHEMERAL_MESSAGE") {
     return null;
@@ -3795,178 +3905,349 @@ function formatDesktopCompletedSummaryWeb(item) {
   return toolSteps.length === 1 ? "Completed 1 action" : `Completed ${toolSteps.length} actions`;
 }
 
-function buildDesktopTimelineHtml(item) {
-  const lang = getDesktopUiLangWeb();
-  const steps = item?.steps || [];
-  const hasTools = steps.some(s => s.kind !== "thinking");
-  const chevronSvg = `<svg class="desktop-step-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>`;
-  const docSvg = `<svg class="desktop-file-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
-  const folderSvg = `<svg class="desktop-file-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
-  const copySvg = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+// In-memory store for lazy-hydrated collapsed <details> markdown (avoids duplicating multi-KB raw text
+// inside data-raw-text/data-rendered-text DOM attributes and skips renderMarkdown on collapsed panels).
+const lazyStepMarkdownStore = new Map();
+const MAX_LAZY_STEP_MD_ENTRIES = 1200;
 
-  const rows = steps.map((s, idx) => {
-    const itemIdPrefix = item?.id || "b";
-    if (s.kind === "thinking") {
-      const title = formatThinkingTitleWeb(s.duration, s.isRunning);
-      const stepKey = `think-${s.stepIndex ?? idx}`;
-      const trKey = `${itemIdPrefix}:${stepKey}`;
-      const openAttr = !hasTools ? " open" : "";
-      const shimmerCls = s.isRunning ? " is-running" : "";
-      const rawThink = s.text || "";
-      const trActive = Boolean(window.AIAssist?.isStepDetailTranslateActive?.()) && Boolean(window.AIAssist?.needsStepDetailTranslation?.(rawThink));
-      const trRes = trActive
-        ? window.AIAssist.renderTranslatedParagraphs("thought", rawThink, trKey)
-        : { text: rawThink, hasTr: false, showingTr: false };
-      const pillHtml = trActive ? window.AIAssist.buildPillHtml(escapeHtml(trKey), "thought", trRes.hasTr) : "";
-      return `
-        <details class="desktop-thinking-row" data-step-key="${escapeHtml(stepKey)}" data-tr-key="${escapeHtml(trKey)}" data-running="${s.isRunning ? "1" : "0"}"${openAttr}>
+function setLazyStepMarkdown(key, rawText, renderedText = "") {
+  if (!key) return;
+  if (lazyStepMarkdownStore.has(key)) {
+    lazyStepMarkdownStore.delete(key);
+  }
+  if (lazyStepMarkdownStore.size >= MAX_LAZY_STEP_MD_ENTRIES) {
+    const oldest = lazyStepMarkdownStore.keys().next().value;
+    if (oldest !== undefined) lazyStepMarkdownStore.delete(oldest);
+  }
+  lazyStepMarkdownStore.set(key, {
+    raw: typeof rawText === "string" ? rawText : "",
+    rendered: typeof renderedText === "string" ? renderedText : "",
+  });
+}
+
+function getStepMarkdownRaw(bodyEl) {
+  if (!bodyEl) return "";
+  const key = bodyEl.getAttribute?.("data-lazy-md-key");
+  if (key && lazyStepMarkdownStore.has(key)) {
+    return lazyStepMarkdownStore.get(key).raw;
+  }
+  return bodyEl.dataset?.rawText ?? bodyEl.textContent ?? "";
+}
+
+function hydrateLazyMarkdownIn(root) {
+  if (!root || typeof root.querySelectorAll !== "function") return false;
+  const targets = root.querySelectorAll('[data-lazy-md-key][data-md-hydrated="0"]');
+  if (!targets || targets.length === 0) return false;
+  let hydratedAny = false;
+  for (let i = 0; i < targets.length; i++) {
+    const el = targets[i];
+    const key = el.getAttribute("data-lazy-md-key");
+    const entry = key ? lazyStepMarkdownStore.get(key) : null;
+    const textToRender = entry ? (entry.rendered || entry.raw) : (el.dataset?.renderedText ?? el.dataset?.rawText ?? "");
+    el.setAttribute("data-md-hydrated", "1");
+    if (textToRender) {
+      el.innerHTML = typeof getCachedMarkdown === "function"
+        ? getCachedMarkdown(textToRender)
+        : (typeof renderMarkdown === "function" ? renderMarkdown(textToRender) : escapeHtml(textToRender));
+      hydratedAny = true;
+    }
+  }
+  if (hydratedAny) {
+    if (typeof renderAllMermaidDiagrams === "function") {
+      renderAllMermaidDiagrams(root);
+    }
+    if (typeof window !== "undefined" && typeof window.ensureKatexLoaded === "function" &&
+        !(window.katex && typeof window.katex.renderToString === "function") &&
+        root.querySelector?.(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
+      window.ensureKatexLoaded();
+    }
+  }
+  return hydratedAny;
+}
+if (typeof window !== "undefined") {
+  window.getStepMarkdownRaw = getStepMarkdownRaw;
+  window.hydrateLazyMarkdownIn = hydrateLazyMarkdownIn;
+}
+
+const DESKTOP_STEP_CHEVRON_SVG = `<svg class="desktop-step-chevron" width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="9 6 15 12 9 18"></polyline></svg>`;
+const DESKTOP_STEP_DOC_SVG = `<svg class="desktop-file-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path><polyline points="14 2 14 8 20 8"></polyline></svg>`;
+const DESKTOP_STEP_FOLDER_SVG = `<svg class="desktop-file-icon" width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`;
+const DESKTOP_STEP_COPY_SVG = `<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
+
+function buildDesktopTimelineRow(item, s, idx, hasTools, lang, forceHydrateOpen = false) {
+  const itemIdPrefix = item?.id || "b";
+  if (s.kind === "thinking") {
+    const title = formatThinkingTitleWeb(s.duration, s.isRunning);
+    const stepKey = `think-${s.stepIndex ?? idx}`;
+    const trKey = `${itemIdPrefix}:${stepKey}`;
+    const openAttr = !hasTools ? " open" : "";
+    const shouldRenderNow = Boolean(openAttr || forceHydrateOpen);
+    const shimmerCls = s.isRunning ? " is-running" : "";
+    const rawThink = s.text || "";
+    const trActive = Boolean(window.AIAssist?.isStepDetailTranslateActive?.()) && Boolean(window.AIAssist?.needsStepDetailTranslation?.(rawThink));
+    const trRes = trActive
+      ? window.AIAssist.renderTranslatedParagraphs("thought", rawThink, trKey)
+      : { text: rawThink, hasTr: false, showingTr: false };
+    const pillHtml = trActive ? window.AIAssist.buildPillHtml(escapeHtml(trKey), "thought", trRes.hasTr) : "";
+    setLazyStepMarkdown(trKey, rawThink, trRes.text);
+    const bodyHtml = shouldRenderNow
+      ? (typeof getCachedMarkdown === "function" ? getCachedMarkdown(trRes.text) : renderMarkdown(trRes.text))
+      : "";
+    const stepFp = `t|${lang}|${title}|${s.isRunning ? 1 : 0}|${openAttr ? 1 : 0}|${rawThink.length}|${rawThink.slice(-24)}|${trRes.showingTr ? 1 : 0}|${trRes.text.length}`;
+    return {
+      stepKey,
+      stepFp,
+      html: `
+        <details class="desktop-thinking-row" data-step-key="${escapeHtml(stepKey)}" data-step-fp="${escapeHtml(stepFp)}" data-tr-key="${escapeHtml(trKey)}" data-running="${s.isRunning ? "1" : "0"}"${openAttr}>
           <summary class="desktop-step-summary${shimmerCls}">
             <span class="desktop-step-text">${escapeHtml(title)}</span>
-            ${chevronSvg}
+            ${DESKTOP_STEP_CHEVRON_SVG}
             ${pillHtml}
           </summary>
-          <div class="desktop-thinking-body compact-markdown-body${trRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawThink)}" data-rendered-text="${escapeHtml(trRes.text)}">${renderMarkdown(trRes.text)}</div>
+          <div class="desktop-thinking-body compact-markdown-body${trRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-lazy-md-key="${escapeHtml(trKey)}" data-md-hydrated="${shouldRenderNow ? "1" : "0"}">${bodyHtml}</div>
         </details>
-      `;
-    }
+      `,
+    };
+  }
 
-    const prefix = localizeDesktopPrefixWeb(s.prefix);
-    const isRunning = s.status === "running";
-    const isError = s.status === "error" || (s.exitCode !== null && s.exitCode !== undefined && s.exitCode !== 0);
-    const hasTerminal = Boolean(s.command || s.output || s.numLinesAbove > 0);
-    const hasMarkdown = Boolean(s.markdown);
-    const hasErrorBody = Boolean(s.errorText);
-    const isExpandable = hasTerminal || hasMarkdown || hasErrorBody;
+  const prefix = localizeDesktopPrefixWeb(s.prefix);
+  const isRunning = s.status === "running";
+  const isError = s.status === "error" || (s.exitCode !== null && s.exitCode !== undefined && s.exitCode !== 0);
+  const hasTerminal = Boolean(s.command || s.output || s.numLinesAbove > 0);
+  const hasMarkdown = Boolean(s.markdown);
+  const hasErrorBody = Boolean(s.errorText);
+  const isExpandable = hasTerminal || hasMarkdown || hasErrorBody;
+  const stepKey = `step-${s.stepIndex ?? idx}`;
+  const trKey = `${itemIdPrefix}:${stepKey}`;
 
-    let bodyParts = "";
-    if (prefix) {
-      bodyParts += `<span class="desktop-step-prefix">${escapeHtml(prefix)}</span>`;
+  let bodyParts = "";
+  if (prefix) {
+    bodyParts += `<span class="desktop-step-prefix">${escapeHtml(prefix)}</span>`;
+  }
+  if (s.fileName) {
+    const refText = s.fileName + lineRangeSuffixWeb(s.startLine, s.endLine);
+    const icon = s.kind === "list" ? DESKTOP_STEP_FOLDER_SVG : DESKTOP_STEP_DOC_SVG;
+    if (!isExpandable && s.fileUri) {
+      bodyParts += `<button type="button" class="desktop-file-link" data-action="open-desktop-file" data-uri="${escapeHtml(s.fileUri)}" data-title="${escapeHtml(s.fileName)}">${icon}<span>${escapeHtml(refText)}</span></button>`;
+    } else {
+      bodyParts += `<span class="desktop-file-pill">${icon}<span>${escapeHtml(refText)}</span></span>`;
     }
-    if (s.fileName) {
-      const refText = s.fileName + lineRangeSuffixWeb(s.startLine, s.endLine);
-      const icon = s.kind === "list" ? folderSvg : docSvg;
-      if (!isExpandable && s.fileUri) {
-        bodyParts += `<button type="button" class="desktop-file-link" data-action="open-desktop-file" data-uri="${escapeHtml(s.fileUri)}" data-title="${escapeHtml(s.fileName)}">${icon}<span>${escapeHtml(refText)}</span></button>`;
-      } else {
-        bodyParts += `<span class="desktop-file-pill">${icon}<span>${escapeHtml(refText)}</span></span>`;
-      }
-      if (s.hasDiffStats || s.additions > 0 || s.deletions > 0) {
-        bodyParts += `<span class="desktop-diff-stats"><span class="desktop-diff-add">+${s.additions || 0}</span><span class="desktop-diff-del">-${s.deletions || 0}</span></span>`;
-      }
-    } else if (s.title) {
-      const cachedTitle = window.AIAssist?.getCachedStepDetail?.("tool_title", s.title);
-      bodyParts += `<span class="desktop-step-text desktop-translatable-title" data-i18n-skip="1" data-raw-title="${escapeHtml(s.title)}">${escapeHtml(cachedTitle || s.title)}</span>`;
-    } else if (s.command) {
-      bodyParts += `<span class="desktop-step-cmd-inline" data-i18n-skip="1">${escapeHtml(s.command)}</span>`;
-    } else if (!prefix) {
-      bodyParts += `<span class="desktop-step-text">${escapeHtml(formatToolName(s.name))}</span>`;
+    if (s.hasDiffStats || s.additions > 0 || s.deletions > 0) {
+      bodyParts += `<span class="desktop-diff-stats"><span class="desktop-diff-add">+${s.additions || 0}</span><span class="desktop-diff-del">-${s.deletions || 0}</span></span>`;
     }
+  } else if (s.title) {
+    const cachedTitle = window.AIAssist?.getCachedStepDetail?.("tool_title", s.title);
+    bodyParts += `<span class="desktop-step-text desktop-translatable-title" data-i18n-skip="1" data-raw-title="${escapeHtml(s.title)}">${escapeHtml(cachedTitle || s.title)}</span>`;
+  } else if (s.command) {
+    bodyParts += `<span class="desktop-step-cmd-inline" data-i18n-skip="1">${escapeHtml(s.command)}</span>`;
+  } else if (!prefix) {
+    bodyParts += `<span class="desktop-step-text">${escapeHtml(formatToolName(s.name))}</span>`;
+  }
 
-    if (s.kind === "search" && s.numResults > 0) {
-      const badge = lang === "zh-Hant"
-        ? `${s.numResults} 筆結果`
-        : (lang === "zh"
-            ? `${s.numResults} 条结果`
-            : (lang === "ja"
-                ? `${s.numResults} 件`
-                : (lang === "tr"
-                    ? `${s.numResults} sonuç`
-                    : (lang === "vi"
-                        ? `${s.numResults} kết quả`
-                        : (lang === "ko"
-                            ? `${s.numResults}개 결과`
-                            : (lang === "pt-BR"
-                                ? (s.numResults === 1 ? "1 resultado" : `${s.numResults} resultados`)
-                                : (lang === "ru"
-                                    ? `результатов: ${s.numResults}`
-                                    : (lang === "es"
-                                        ? (s.numResults === 1 ? "1 resultado" : `${s.numResults} resultados`)
-                                        : (lang === "de"
-                                            ? (s.numResults === 1 ? "1 Ergebnis" : `${s.numResults} Ergebnisse`)
-                                            : (lang === "fr"
-                                                ? (s.numResults === 1 ? "1 résultat" : `${s.numResults} résultats`)
-                                                : (lang === "id"
-                                                    ? `${s.numResults} hasil`
-                                                    : (lang === "th"
-                                                        ? `${s.numResults} ผลลัพธ์`
-                                                        : (s.numResults === 1 ? "1 result" : `${s.numResults} results`)))))))))))));
-      bodyParts += `<span class="desktop-results-pill">${escapeHtml(badge)}</span>`;
-    }
-    if (isError) {
-      bodyParts += `<span class="desktop-error-dot" aria-label="Error"></span>`;
-    }
+  if (s.kind === "search" && s.numResults > 0) {
+    const badge = lang === "zh-Hant"
+      ? `${s.numResults} 筆結果`
+      : (lang === "zh"
+          ? `${s.numResults} 条结果`
+          : (lang === "ja"
+              ? `${s.numResults} 件`
+              : (lang === "tr"
+                  ? `${s.numResults} sonuç`
+                  : (lang === "vi"
+                      ? `${s.numResults} kết quả`
+                      : (lang === "ko"
+                          ? `${s.numResults}개 결과`
+                          : (lang === "pt-BR"
+                              ? (s.numResults === 1 ? "1 resultado" : `${s.numResults} resultados`)
+                              : (lang === "ru"
+                                  ? `результатов: ${s.numResults}`
+                                  : (lang === "es"
+                                      ? (s.numResults === 1 ? "1 resultado" : `${s.numResults} resultados`)
+                                      : (lang === "de"
+                                          ? (s.numResults === 1 ? "1 Ergebnis" : `${s.numResults} Ergebnisse`)
+                                          : (lang === "fr"
+                                              ? (s.numResults === 1 ? "1 résultat" : `${s.numResults} résultats`)
+                                              : (lang === "id"
+                                                  ? `${s.numResults} hasil`
+                                                  : (lang === "th"
+                                                      ? `${s.numResults} ผลลัพธ์`
+                                                      : (s.numResults === 1 ? "1 result" : `${s.numResults} results`)))))))))))));
+    bodyParts += `<span class="desktop-results-pill">${escapeHtml(badge)}</span>`;
+  }
+  if (isError) {
+    bodyParts += `<span class="desktop-error-dot" aria-label="Error"></span>`;
+  }
 
-    const shimmerCls = isRunning ? " is-running" : "";
+  const shimmerCls = isRunning ? " is-running" : "";
+  const stepFp = `s|${lang}|${s.status}|${prefix}|${s.fileName || ""}|${s.startLine}|${s.endLine}|${s.additions}|${s.deletions}|${s.title || ""}|${s.numResults}|${s.command || ""}|${(s.output || "").length}|${(s.output || "").slice(-24)}|${s.numLinesAbove}|${s.exitCode ?? ""}|${(s.markdown || "").length}|${(s.markdown || "").slice(-24)}|${(s.errorText || "").length}`;
 
-    if (!isExpandable) {
-      return `<div class="desktop-step-row${shimmerCls}">${bodyParts}</div>`;
-    }
+  if (!isExpandable) {
+    return {
+      stepKey,
+      stepFp,
+      html: `<div class="desktop-step-row${shimmerCls}" data-step-key="${escapeHtml(stepKey)}" data-step-fp="${escapeHtml(stepFp)}">${bodyParts}</div>`,
+    };
+  }
 
-    let detailBlocks = "";
-    if (hasTerminal) {
-      const cwdPrefix = s.cwd ? `${escapeHtml(s.cwd)} $` : "$";
-      const hiddenLine = s.numLinesAbove > 0
-        ? `<div class="desktop-terminal-hidden">${escapeHtml(
-            (lang === "zh" || lang === "zh-Hant") ? `…（上方已省略 ${s.numLinesAbove} 行）`
-              : lang === "ja" ? `…（上部の ${s.numLinesAbove} 行を省略）`
-              : lang === "tr" ? `… (yukarıdaki ${s.numLinesAbove} satır gizlendi)`
-              : lang === "vi" ? `… (đã ẩn ${s.numLinesAbove} dòng phía trên)`
-              : lang === "ko" ? `… (상단 ${s.numLinesAbove}줄 숨김)`
-              : lang === "pt-BR" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "linha oculta" : "linhas ocultas"} acima)`
-              : lang === "ru" ? `… (скрыто строк выше: ${s.numLinesAbove})`
-              : lang === "es" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "línea oculta" : "líneas ocultas"} arriba)`
-              : lang === "de" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "Zeile" : "Zeilen"} oben ausgeblendet)`
-              : lang === "fr" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "ligne masquée" : "lignes masquées"} au-dessus)`
-              : lang === "id" ? `… (${s.numLinesAbove} baris di atas disembunyikan)`
-              : lang === "th" ? `… (ซ่อน ${s.numLinesAbove} บรรทัดด้านบน)`
-              : `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "line" : "lines"} above hidden)`
-          )}</div>`
-        : "";
-      const cmdRow = s.command
-        ? `
-          <div class="desktop-terminal-cmd-row">
-            <span class="desktop-terminal-prompt">${cwdPrefix}</span>
-            <code class="desktop-terminal-cmd" data-i18n-skip="1">${escapeHtml(s.command)}</code>
-            <button type="button" class="desktop-terminal-copy" data-action="copy-terminal-cmd" data-cmd="${escapeHtml(s.command)}" aria-label="Copy command">${copySvg}</button>
-          </div>
-        `
-        : "";
-      const outRow = (s.output || s.numLinesAbove > 0)
-        ? `<pre class="desktop-terminal-output" data-i18n-skip="1">${hiddenLine}${escapeHtml(s.output || "")}</pre>`
-        : "";
-      detailBlocks += `<div class="desktop-terminal-card">${cmdRow}${outRow}</div>`;
-    }
-    const stepKey = `step-${s.stepIndex ?? idx}`;
-    const trKey = `${itemIdPrefix}:${stepKey}`;
-    if (hasMarkdown) {
-      const rawMd = s.markdown || "";
-      const mdTrActive = Boolean(window.AIAssist?.isStepDetailTranslateActive?.()) && Boolean(window.AIAssist?.needsStepDetailTranslation?.(rawMd));
-      const mdRes = mdTrActive
-        ? window.AIAssist.renderTranslatedParagraphs("tool_body", rawMd, trKey)
-        : { text: rawMd, hasTr: false, showingTr: false };
-      const mdBarHtml = mdTrActive
-        ? `<div class="step-tr-bar">${window.AIAssist.buildPillHtml(escapeHtml(trKey), "tool_body", mdRes.hasTr)}</div>`
-        : "";
-      detailBlocks += `${mdBarHtml}<div class="desktop-step-markdown compact-markdown-body${mdRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-raw-text="${escapeHtml(rawMd)}" data-rendered-text="${escapeHtml(mdRes.text)}">${renderMarkdown(mdRes.text)}</div>`;
-    }
-    if (hasErrorBody) {
-      detailBlocks += `<div class="desktop-step-error-box" data-i18n-skip="1">${escapeHtml(s.errorText)}</div>`;
-    }
+  let detailBlocks = "";
+  if (hasTerminal) {
+    const cwdPrefix = s.cwd ? `${escapeHtml(s.cwd)} $` : "$";
+    const hiddenLine = s.numLinesAbove > 0
+      ? `<div class="desktop-terminal-hidden">${escapeHtml(
+          (lang === "zh" || lang === "zh-Hant") ? `…（上方已省略 ${s.numLinesAbove} 行）`
+            : lang === "ja" ? `…（上部の ${s.numLinesAbove} 行を省略）`
+            : lang === "tr" ? `… (yukarıdaki ${s.numLinesAbove} satır gizlendi)`
+            : lang === "vi" ? `… (đã ẩn ${s.numLinesAbove} dòng phía trên)`
+            : lang === "ko" ? `… (상단 ${s.numLinesAbove}줄 숨김)`
+            : lang === "pt-BR" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "linha oculta" : "linhas ocultas"} acima)`
+            : lang === "ru" ? `… (скрыто строк выше: ${s.numLinesAbove})`
+            : lang === "es" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "línea oculta" : "líneas ocultas"} arriba)`
+            : lang === "de" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "Zeile" : "Zeilen"} oben ausgeblendet)`
+            : lang === "fr" ? `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "ligne masquée" : "lignes masquées"} au-dessus)`
+            : lang === "id" ? `… (${s.numLinesAbove} baris di atas disembunyikan)`
+            : lang === "th" ? `… (ซ่อน ${s.numLinesAbove} บรรทัดด้านบน)`
+            : `… (${s.numLinesAbove} ${s.numLinesAbove === 1 ? "line" : "lines"} above hidden)`
+        )}</div>`
+      : "";
+    const cmdRow = s.command
+      ? `
+        <div class="desktop-terminal-cmd-row">
+          <span class="desktop-terminal-prompt">${cwdPrefix}</span>
+          <code class="desktop-terminal-cmd" data-i18n-skip="1">${escapeHtml(s.command)}</code>
+          <button type="button" class="desktop-terminal-copy" data-action="copy-terminal-cmd" data-cmd="${escapeHtml(s.command)}" aria-label="Copy command">${DESKTOP_STEP_COPY_SVG}</button>
+        </div>
+      `
+      : "";
+    const outRow = (s.output || s.numLinesAbove > 0)
+      ? `<pre class="desktop-terminal-output" data-i18n-skip="1">${hiddenLine}${escapeHtml(s.output || "")}</pre>`
+      : "";
+    detailBlocks += `<div class="desktop-terminal-card">${cmdRow}${outRow}</div>`;
+  }
+  if (hasMarkdown) {
+    const rawMd = s.markdown || "";
+    const mdTrActive = Boolean(window.AIAssist?.isStepDetailTranslateActive?.()) && Boolean(window.AIAssist?.needsStepDetailTranslation?.(rawMd));
+    const mdRes = mdTrActive
+      ? window.AIAssist.renderTranslatedParagraphs("tool_body", rawMd, trKey)
+      : { text: rawMd, hasTr: false, showingTr: false };
+    const mdBarHtml = mdTrActive
+      ? `<div class="step-tr-bar">${window.AIAssist.buildPillHtml(escapeHtml(trKey), "tool_body", mdRes.hasTr)}</div>`
+      : "";
+    setLazyStepMarkdown(trKey, rawMd, mdRes.text);
+    const mdBodyHtml = forceHydrateOpen
+      ? (typeof getCachedMarkdown === "function" ? getCachedMarkdown(mdRes.text) : renderMarkdown(mdRes.text))
+      : "";
+    detailBlocks += `${mdBarHtml}<div class="desktop-step-markdown compact-markdown-body${mdRes.showingTr ? " is-translated" : ""}" data-i18n-skip="1" data-lazy-md-key="${escapeHtml(trKey)}" data-md-hydrated="${forceHydrateOpen ? "1" : "0"}">${mdBodyHtml}</div>`;
+  }
+  if (hasErrorBody) {
+    detailBlocks += `<div class="desktop-step-error-box" data-i18n-skip="1">${escapeHtml(s.errorText)}</div>`;
+  }
 
-    return `
-      <details class="desktop-step-expandable" data-step-key="${escapeHtml(stepKey)}" data-tr-key="${escapeHtml(trKey)}">
+  return {
+    stepKey,
+    stepFp,
+    html: `
+      <details class="desktop-step-expandable" data-step-key="${escapeHtml(stepKey)}" data-step-fp="${escapeHtml(stepFp)}" data-tr-key="${escapeHtml(trKey)}">
         <summary class="desktop-step-summary${shimmerCls}">
           ${bodyParts}
-          ${chevronSvg}
+          ${DESKTOP_STEP_CHEVRON_SVG}
         </summary>
         <div class="desktop-step-detail-body">
           ${detailBlocks}
         </div>
       </details>
-    `;
-  }).join("");
+    `,
+  };
+}
 
+function buildDesktopTimelineHtml(item) {
+  const lang = getDesktopUiLangWeb();
+  const steps = item?.steps || [];
+  const hasTools = steps.some(s => s.kind !== "thinking");
+  const rows = steps.map((s, idx) => buildDesktopTimelineRow(item, s, idx, hasTools, lang, false).html).join("");
   return `<div class="desktop-step-timeline">${rows}</div>`;
+}
+
+function patchToolBatchEl(existingEl, item, isRunning, isLastItem) {
+  if (!existingEl || !item || item.type !== "tools") return false;
+  const isActive = isRunning && isLastItem;
+  if (!isActive && window.CompactModePrefs?.shouldCollapseTools?.()) return false;
+
+  const detailsRoot = existingEl.querySelector(isActive ? ":scope > details.focus-tool-row" : ":scope > details.tool-batch-accordion");
+  const timelineEl = detailsRoot?.querySelector(":scope > .desktop-tool-expanded > .desktop-step-timeline");
+  if (!detailsRoot || !timelineEl) return false;
+
+  // 1. Update summary chrome in place without tearing down open state
+  if (isActive) {
+    const liveFocus = (item.focusText || "").trim() || (typeof t === "function" ? t("Working") : "Working");
+    const focusEl = detailsRoot.querySelector(":scope > summary .focus-tool-text");
+    if (focusEl && focusEl.textContent !== liveFocus) focusEl.textContent = liveFocus;
+    const startMs = item.startedAt ? Date.parse(item.startedAt) : NaN;
+    const timerEl = detailsRoot.querySelector(":scope > summary .focus-elapsed-timer");
+    if (Number.isFinite(startMs) && timerEl && timerEl.getAttribute("data-started-at") !== String(startMs)) {
+      timerEl.setAttribute("data-started-at", String(startMs));
+      timerEl.textContent = formatElapsedDurationWeb(Date.now() - startMs);
+    }
+  } else {
+    const summaryText = formatDesktopCompletedSummaryWeb(item);
+    const sumEl = detailsRoot.querySelector(":scope > summary .tool-batch-completed-text");
+    if (sumEl && sumEl.textContent !== summaryText) sumEl.textContent = summaryText;
+  }
+
+  // 2. Incrementally reconcile [data-step-key] rows inside .desktop-step-timeline
+  const lang = getDesktopUiLangWeb();
+  const steps = item.steps || [];
+  const hasTools = steps.some(s => s.kind !== "thinking");
+  const existingByKey = new Map();
+  Array.from(timelineEl.children).forEach((child) => {
+    const sk = child.getAttribute?.("data-step-key");
+    if (sk) existingByKey.set(sk, child);
+  });
+
+  const nextKeys = new Set();
+  for (let i = 0; i < steps.length; i++) {
+    const s = steps[i];
+    const stepKey = s.kind === "thinking" ? `think-${s.stepIndex ?? i}` : `step-${s.stepIndex ?? i}`;
+    nextKeys.add(stepKey);
+    const prevNode = existingByKey.get(stepKey);
+    const wasStepOpen = Boolean(prevNode && prevNode.tagName === "DETAILS" && prevNode.open);
+    const built = buildDesktopTimelineRow(item, s, i, hasTools, lang, wasStepOpen);
+    if (prevNode) {
+      if (prevNode.getAttribute("data-step-fp") !== built.stepFp) {
+        const tmp = document.createElement("div");
+        tmp.innerHTML = built.html.trim();
+        const replacement = tmp.firstElementChild;
+        if (replacement) {
+          if (wasStepOpen && replacement.tagName === "DETAILS") replacement.open = true;
+          prevNode.replaceWith(replacement);
+          existingByKey.set(stepKey, replacement);
+        }
+      }
+      const curNode = existingByKey.get(stepKey);
+      const expectedAtI = timelineEl.children[i];
+      if (curNode && expectedAtI !== curNode) {
+        timelineEl.insertBefore(curNode, expectedAtI || null);
+      }
+    } else {
+      const tmp = document.createElement("div");
+      tmp.innerHTML = built.html.trim();
+      const newNode = tmp.firstElementChild;
+      if (newNode) {
+        if (isRunning && existingByKey.size > 0) {
+          newNode.classList.add("is-live-entering");
+        }
+        const expectedAtI = timelineEl.children[i];
+        timelineEl.insertBefore(newNode, expectedAtI || null);
+        existingByKey.set(stepKey, newNode);
+      }
+    }
+  }
+
+  Array.from(timelineEl.children).forEach((child) => {
+    const sk = child.getAttribute?.("data-step-key");
+    if (sk && !nextKeys.has(sk)) child.remove();
+  });
+
+  return true;
 }
 
 function groupSteps(steps, baseOffset = 0) {
@@ -4954,15 +5235,26 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
   if (item.type === "agent") {
     let thoughtHtml = "";
     if (item.thinking) {
+      const thoughtKey = `thought:${item.id}`;
+      setLazyStepMarkdown(thoughtKey, item.thinking, item.thinking);
       thoughtHtml = `
         <details class="thought-box">
           <summary>🧠 Agent 思考过程 (${item.thinking.length} 字符)</summary>
-          <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-raw-text="${escapeHtml(item.thinking)}">${renderMarkdown(item.thinking)}</div>
+          <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-lazy-md-key="${escapeHtml(thoughtKey)}" data-md-hydrated="0"></div>
         </details>
       `;
     }
     const runningLabel = typeof t === "function" ? t("执行中...") : "执行中...";
-    const bodyHtml = item.text ? getCachedMarkdown(item.text, { streaming: !!(isRunning && isLastItem) }) : `<span style="color:var(--text-muted);">${escapeHtml(runningLabel)}</span>`;
+    const isStreamingAgent = Boolean(item.text && isRunning && isLastItem);
+    let bodyAttrs = 'data-i18n-skip="1"';
+    let bodyHtml;
+    if (isStreamingAgent && typeof getStreamingMarkdownParts === "function") {
+      const parts = getStreamingMarkdownParts(item.text);
+      bodyAttrs = `data-i18n-skip="1" data-stream-session="${parts.sessionId}" data-stream-prefix-len="${parts.prefixLen}"`;
+      bodyHtml = `<div class="agent-md-prefix">${parts.prefixHtml}</div><div class="agent-md-tail">${parts.tailHtml}</div>`;
+    } else {
+      bodyHtml = item.text ? getCachedMarkdown(item.text, { streaming: false }) : `<span style="color:var(--text-muted);">${escapeHtml(runningLabel)}</span>`;
+    }
     const artifactsHtml = buildAgentArtifactsHtml(item.artifacts);
     const dividerHtml = item._timeDivider
       ? `<div class="msg-time-divider" data-i18n-skip="1"><span>${escapeHtml(item._timeDivider)}</span></div>`
@@ -4974,7 +5266,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
           <div class="bubble-col">
             <div class="bubble markdown-body">
               ${thoughtHtml}
-              <div class="agent-message-body" data-i18n-skip="1">${bodyHtml}</div>
+              <div class="agent-message-body" ${bodyAttrs}>${bodyHtml}</div>
               ${artifactsHtml}
             </div>
             ${buildMessageActionsHtml("agent")}
@@ -5142,11 +5434,63 @@ function buildAgentArtifactsHtml(artifacts) {
     }).join("") + `</div>`;
 }
 
-function patchAgentBodyHtml(bodyEl, bodyHtml) {
+function patchAgentBodyHtml(bodyEl, bodyHtml, streamingParts = null) {
+  if (!bodyEl) return;
+  if (streamingParts && typeof streamingParts === "object") {
+    let prefixEl = bodyEl.querySelector?.(":scope > .agent-md-prefix") || null;
+    let tailEl = bodyEl.querySelector?.(":scope > .agent-md-tail") || null;
+    if (bodyEl._mdStreamSessionId === undefined) {
+      const attrSession = Number(bodyEl.getAttribute?.("data-stream-session") || "0");
+      const attrPrefixLen = Number(bodyEl.getAttribute?.("data-stream-prefix-len") || "0");
+      if (attrSession > 0) {
+        bodyEl._mdStreamSessionId = attrSession;
+        bodyEl._mdStreamPrefixLen = attrPrefixLen;
+      }
+    }
+    if (prefixEl && tailEl && !streamingParts.reset && bodyEl._mdStreamSessionId === streamingParts.sessionId) {
+      if (streamingParts.prefixLen === bodyEl._mdStreamPrefixLen) {
+        // Pure tail update: keep all sealed blocks, KaTeX, Mermaid SVGs & embeds completely untouched!
+        tailEl.innerHTML = streamingParts.tailHtml;
+        return;
+      }
+      if (streamingParts.prefixLen > bodyEl._mdStreamPrefixLen && streamingParts.newlySealedHtml) {
+        // Append-only seal: insert only newly closed blocks at end of .agent-md-prefix
+        prefixEl.insertAdjacentHTML("beforeend", streamingParts.newlySealedHtml);
+        bodyEl._mdStreamPrefixLen = streamingParts.prefixLen;
+        bodyEl.setAttribute?.("data-stream-prefix-len", String(streamingParts.prefixLen));
+        tailEl.innerHTML = streamingParts.tailHtml;
+        return;
+      }
+    }
+    // First streaming frame on this element or prefix reset: mount dual prefix/tail containers once.
+    bodyEl.innerHTML = `<div class="agent-md-prefix">${streamingParts.prefixHtml}</div><div class="agent-md-tail">${streamingParts.tailHtml}</div>`;
+    bodyEl._mdStreamSessionId = streamingParts.sessionId;
+    bodyEl._mdStreamPrefixLen = streamingParts.prefixLen;
+    bodyEl.setAttribute?.("data-stream-session", String(streamingParts.sessionId));
+    bodyEl.setAttribute?.("data-stream-prefix-len", String(streamingParts.prefixLen));
+    return;
+  }
+
+  bodyEl._mdStreamSessionId = 0;
+  bodyEl._mdStreamPrefixLen = 0;
+  bodyEl.removeAttribute?.("data-stream-session");
+  bodyEl.removeAttribute?.("data-stream-prefix-len");
+
   const existingHydrated = bodyEl.querySelectorAll('.agent-embed-card[data-hydrated="true"]');
   if (!existingHydrated || existingHydrated.length === 0) {
     bodyEl.innerHTML = bodyHtml;
     return;
+  }
+
+  // If settling out of append-only .agent-md-prefix/.agent-md-tail while hydrated embeds live inside prefix,
+  // unwrap the prefix container in place so the top-level reconciliation below preserves live iframes.
+  const streamPrefix = bodyEl.querySelector?.(":scope > .agent-md-prefix");
+  if (streamPrefix) {
+    while (streamPrefix.firstChild) {
+      bodyEl.insertBefore(streamPrefix.firstChild, streamPrefix);
+    }
+    streamPrefix.remove();
+    bodyEl.querySelector?.(":scope > .agent-md-tail")?.remove();
   }
 
   // Preserve live hydrated <agent-embed> cards in place so streaming token updates
@@ -5250,10 +5594,13 @@ function ensureKatexLoaded() {
   }).then((loaded) => {
     if (loaded) {
       try {
-        if (typeof markdownCache !== "undefined" && markdownCache && typeof markdownCache.clear === "function") {
+        if (typeof window !== "undefined" && typeof window.clearMarkdownCache === "function") {
+          window.clearMarkdownCache();
+        } else if (typeof markdownCache !== "undefined" && markdownCache && typeof markdownCache.clear === "function") {
           markdownCache.clear();
         }
         if (typeof streamingMdMemo !== "undefined" && streamingMdMemo) {
+          streamingMdMemo.sessionId = (streamingMdMemo.sessionId || 0) + 1;
           streamingMdMemo.fullPrefix = "";
           streamingMdMemo.prefixHtml = "";
         }
@@ -5282,13 +5629,21 @@ function ensureKatexLoaded() {
 }
 window.ensureKatexLoaded = ensureKatexLoaded;
 
-function maybeTriggerKatexLazyLoad(items, streamEl) {
+function maybeTriggerKatexLazyLoad(items, streamEl, changedRoots = null) {
   if (typeof window === "undefined" || (window.katex && typeof window.katex.renderToString === "function")) return;
   if (katexLazyLoadPromise) return;
-  if (streamEl && streamEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
+  if (Array.isArray(changedRoots) && changedRoots.length > 0) {
+    for (let i = 0; i < changedRoots.length; i++) {
+      if (changedRoots[i]?.querySelector?.(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
+        ensureKatexLoaded();
+        return;
+      }
+    }
+  } else if (streamEl && streamEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
     ensureKatexLoaded();
     return;
   }
+  if (!Array.isArray(items) || items.length === 0) return;
   for (let i = 0; i < items.length; i++) {
     const it = items[i];
     if (!it) continue;
@@ -5508,7 +5863,11 @@ function renderMessages(steps, isRunning = false, options = null) {
     streamEl.__stepPlanToggleBound = true;
     streamEl.addEventListener("toggle", (e) => {
       const det = e.target;
-      if (!det || !det.matches?.("details.step-plan-collapsible")) return;
+      if (!det || det.tagName !== "DETAILS") return;
+      if (det.open) {
+        hydrateLazyMarkdownIn(det);
+      }
+      if (!det.matches?.("details.step-plan-collapsible")) return;
       if (det.getAttribute("data-is-latest-plan") !== "1") return;
       const key = det.getAttribute("data-step-plan-key");
       if (key) {
@@ -5526,8 +5885,10 @@ function renderMessages(steps, isRunning = false, options = null) {
 
   let hasDOMChanges = false;
   const changedEls = [];
+  const changedItems = [];
 
   if (isSessionSwitch) {
+    lazyStepMarkdownStore.clear();
     if (typeof streamEl.__resetTimeSwipe === "function") streamEl.__resetTimeSwipe();
     // P2 / B-5 Fast Path: Session switch! Replace the entire child tree in one single
     // atomic DOM layout operation via DocumentFragment + replaceChildren to eliminate
@@ -5567,7 +5928,11 @@ function renderMessages(steps, isRunning = false, options = null) {
       newEl.className = rowClass;
       newEl.setAttribute("data-fp", fp);
       if (item.index !== undefined) newEl.setAttribute("data-step-index", String(item.index));
-      newEl.innerHTML = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
+      const itemHtml = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
+      newEl.innerHTML = itemHtml;
+      if (itemHtml.includes("agent-embed-card")) {
+        newEl.classList.add("has-live-embed");
+      }
       fragment.appendChild(newEl);
     }
 
@@ -5639,26 +6004,36 @@ function renderMessages(steps, isRunning = false, options = null) {
           existingEl.setAttribute("data-fp", fp);
           existingEl.className = rowClass;
 
-          // Optimization for agent streaming updates: in-place DOM patch
+          // Optimization for agent streaming updates: in-place append-only DOM patch
           const bubble = existingEl.querySelector(".bubble.markdown-body");
           const bodyEl = existingEl.querySelector(".agent-message-body");
           if (item.type === "agent" && bubble && bodyEl) {
             let thoughtDetails = bubble.querySelector(".thought-box");
             if (item.thinking) {
+              const thoughtKey = `thought:${item.id}`;
+              setLazyStepMarkdown(thoughtKey, item.thinking, item.thinking);
               if (thoughtDetails) {
                 const summary = thoughtDetails.querySelector("summary");
                 const content = thoughtDetails.querySelector(".thought-content");
                 if (summary) summary.textContent = `🧠 Agent 思考过程 (${item.thinking.length} 字符)`;
-                if (content && content.dataset.rawText !== item.thinking) {
-                  content.dataset.rawText = item.thinking;
-                  content.innerHTML = renderMarkdown(item.thinking);
+                if (content) {
+                  content.setAttribute("data-lazy-md-key", thoughtKey);
+                  if (thoughtDetails.open) {
+                    if (content._lastRenderedThink !== item.thinking) {
+                      content._lastRenderedThink = item.thinking;
+                      content.setAttribute("data-md-hydrated", "1");
+                      content.innerHTML = typeof getCachedMarkdown === "function" ? getCachedMarkdown(item.thinking) : renderMarkdown(item.thinking);
+                    }
+                  } else {
+                    content.setAttribute("data-md-hydrated", "0");
+                  }
                 }
               } else {
                 const temp = document.createElement("div");
                 temp.innerHTML = `
                   <details class="thought-box">
                     <summary>🧠 Agent 思考过程 (${item.thinking.length} 字符)</summary>
-                    <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-raw-text="${escapeHtml(item.thinking)}">${renderMarkdown(item.thinking)}</div>
+                    <div class="thought-content compact-markdown-body" data-i18n-skip="1" data-lazy-md-key="${escapeHtml(thoughtKey)}" data-md-hydrated="0"></div>
                   </details>
                 `;
                 bubble.insertBefore(temp.firstElementChild, bodyEl);
@@ -5667,8 +6042,19 @@ function renderMessages(steps, isRunning = false, options = null) {
               thoughtDetails.remove();
             }
 
-            const bodyHtml = item.text ? getCachedMarkdown(item.text, { streaming: !!(isRunning && isLastItem) }) : '<span style="color:var(--text-muted);">执行中...</span>';
-            patchAgentBodyHtml(bodyEl, bodyHtml);
+            if (item.text && isRunning && isLastItem && typeof getStreamingMarkdownParts === "function") {
+              const parts = getStreamingMarkdownParts(item.text);
+              patchAgentBodyHtml(bodyEl, parts.fullHtml, parts);
+              if (parts.fullHtml.includes("agent-embed-card")) {
+                existingEl.classList.add("has-live-embed");
+              }
+            } else {
+              const bodyHtml = item.text ? getCachedMarkdown(item.text, { streaming: false }) : '<span style="color:var(--text-muted);">执行中...</span>';
+              patchAgentBodyHtml(bodyEl, bodyHtml);
+              if (bodyHtml.includes("agent-embed-card")) {
+                existingEl.classList.add("has-live-embed");
+              }
+            }
 
             const nextArtSig = buildAgentArtifactsSig(item.artifacts);
             const existingArtifactsEl = bubble.querySelector(".message-artifact-cards");
@@ -5686,6 +6072,8 @@ function renderMessages(steps, isRunning = false, options = null) {
               existingArtifactsEl.remove();
             }
             patchMessageTimestampChrome(existingEl, item);
+          } else if (item.type === "tools" && patchToolBatchEl(existingEl, item, isRunning, isLastItem)) {
+            // Incrementally patched active/completed tool batch rows in place!
           } else {
             const wasOpen = existingEl.querySelector(":scope > details")?.open ?? existingEl.querySelector("details")?.open;
             const wasScheduledExpanded = existingEl.querySelector(".scheduled-task-bubble")?.classList.contains("expanded") === true;
@@ -5696,7 +6084,11 @@ function renderMessages(steps, isRunning = false, options = null) {
               if (sk) prevStepKeys.add(sk);
               if (d.tagName === "DETAILS" && d.open) openKeys.add(sk);
             });
-            existingEl.innerHTML = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
+            const nextHtml = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
+            existingEl.innerHTML = nextHtml;
+            if (nextHtml.includes("agent-embed-card")) {
+              existingEl.classList.add("has-live-embed");
+            }
             if (item.type === "tools" && isRunning && prevStepKeys.size > 0) {
               existingEl.querySelectorAll("[data-step-key]").forEach(node => {
                 const sk = node.getAttribute("data-step-key");
@@ -5714,16 +6106,23 @@ function renderMessages(steps, isRunning = false, options = null) {
             }
             if (wasOpen) {
               const newDetails = existingEl.querySelector(":scope > details") || existingEl.querySelector("details");
-              if (newDetails) newDetails.open = true;
+              if (newDetails) {
+                newDetails.open = true;
+                hydrateLazyMarkdownIn(newDetails);
+              }
             }
             if (openKeys.size > 0) {
               existingEl.querySelectorAll("details[data-step-key]").forEach(d => {
-                if (openKeys.has(d.getAttribute("data-step-key"))) d.open = true;
+                if (openKeys.has(d.getAttribute("data-step-key"))) {
+                  d.open = true;
+                  hydrateLazyMarkdownIn(d);
+                }
               });
             }
           }
           hasDOMChanges = true;
           changedEls.push(existingEl);
+          changedItems.push(item);
         }
       } else {
         const newEl = document.createElement("div");
@@ -5732,7 +6131,11 @@ function renderMessages(steps, isRunning = false, options = null) {
         newEl.className = preserveScrollOnPrepend ? rowClass : (rowClass + " message-entering");
         newEl.setAttribute("data-fp", fp);
         if (item.index !== undefined) newEl.setAttribute("data-step-index", String(item.index));
-        newEl.innerHTML = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
+        const newHtml = generateItemHtml(item, isRunning, isLastItem, isActivePlan);
+        newEl.innerHTML = newHtml;
+        if (newHtml.includes("agent-embed-card")) {
+          newEl.classList.add("has-live-embed");
+        }
 
         const expectedAtI = streamEl.children[i + childIdxOffset];
         const indicator = document.getElementById("agent-thinking-indicator");
@@ -5740,6 +6143,7 @@ function renderMessages(steps, isRunning = false, options = null) {
         streamEl.insertBefore(newEl, refNode);
         hasDOMChanges = true;
         changedEls.push(newEl);
+        changedItems.push(item);
       }
     }
 
@@ -5772,7 +6176,7 @@ function renderMessages(steps, isRunning = false, options = null) {
     invalidateStreamUserRowsCache(streamEl);
   }
   if (hasDOMChanges) {
-    maybeTriggerKatexLazyLoad(items, streamEl);
+    maybeTriggerKatexLazyLoad(isSessionSwitch ? items : changedItems, isSessionSwitch ? streamEl : null, isSessionSwitch ? null : changedEls);
     window.AIAssist?.hydrateOpenStepDetails?.(streamEl, false);
     const hydrateRoots = isSessionSwitch ? [streamEl] : changedEls;
     for (const root of hydrateRoots) {

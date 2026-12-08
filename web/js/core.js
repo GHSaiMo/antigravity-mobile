@@ -114,8 +114,84 @@ let pollTimer = null;
 let currentTrajectories = {};
 let availableModels = [];
 let sessionStepsCache = {};
-const MAX_SESSION_STEPS_CACHE = 30;
+const MAX_SESSION_STEPS_CACHE = 10;
 const sessionStepsLRU = [];
+
+// --- CSP-Safe On-Demand Lazy Script Loader (#11.2) ---
+// Keeps secondary modal/feature JS (~400 KB raw) off the critical boot path while
+// preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
+const LAZY_SCRIPT_URLS = {
+  cockpit: "/js/cockpit.js?v=55",
+  phase4: "/js/phase4.js?v=9",
+  workflows: "/js/workflows.js?v=4",
+  hub_devices: "/js/shared/hub_devices.js?v=2",
+  share_card: "/js/shared/share_card.js?v=3",
+  git: "/js/git.js?v=13",
+  changes: "/js/changes.js?v=3",
+  scan: "/js/scan.js?v=3",
+  revert_sheet: "/js/shared/revert_sheet.js?v=3",
+  egg: "/js/egg.js?v=2",
+};
+
+const _lazyScriptLoaded = new Set();
+const _lazyScriptInFlight = new Map();
+const _lazyFeatureInited = new Set();
+
+function loadLazyScript(src) {
+  if (typeof src !== "string" || !src.startsWith("/") || src.startsWith("//")) {
+    return Promise.resolve(false);
+  }
+  if (_lazyScriptLoaded.has(src)) return Promise.resolve(true);
+  if (_lazyScriptInFlight.has(src)) return _lazyScriptInFlight.get(src);
+  if (typeof document === "undefined" || !document.head) return Promise.resolve(false);
+
+  // If already present as a static <script> tag (e.g. test harness), treat as loaded.
+  const basePath = src.split("?")[0];
+  if (typeof document.querySelector === "function" && document.querySelector(`script[src^="${basePath}"]`)) {
+    _lazyScriptLoaded.add(src);
+    return Promise.resolve(true);
+  }
+
+  const p = new Promise((resolve) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.async = true;
+    s.onload = () => {
+      _lazyScriptLoaded.add(src);
+      _lazyScriptInFlight.delete(src);
+      resolve(true);
+    };
+    s.onerror = () => {
+      _lazyScriptInFlight.delete(src);
+      resolve(false);
+    };
+    document.head.appendChild(s);
+  });
+  _lazyScriptInFlight.set(src, p);
+  return p;
+}
+
+async function ensureLazyFeature(key) {
+  const url = LAZY_SCRIPT_URLS[key];
+  if (!url) return false;
+  const ok = await loadLazyScript(url);
+  if (!ok) return false;
+  if (!_lazyFeatureInited.has(key)) {
+    _lazyFeatureInited.add(key);
+    try {
+      if (key === "cockpit" && typeof initQuotaModule === "function") initQuotaModule();
+      else if (key === "workflows" && typeof initWorkflowTemplates === "function") initWorkflowTemplates();
+      else if (key === "git" && typeof initGitSheet === "function") initGitSheet();
+      else if (key === "changes" && typeof initChangesSheet === "function") initChangesSheet();
+      else if (key === "scan" && typeof initPairingScan === "function") initPairingScan();
+    } catch (_) {}
+  }
+  return true;
+}
+
+window.LAZY_SCRIPT_URLS = LAZY_SCRIPT_URLS;
+window.loadLazyScript = loadLazyScript;
+window.ensureLazyFeature = ensureLazyFeature;
 
 window.getActiveCascadeId = () => activeCascadeId;
 window.getCurrentTrajectories = () => currentTrajectories;
@@ -1656,10 +1732,46 @@ function applyGatewayCompat() {
   }
 }
 
+let _gatewayBootstrapPromise = null;
+let _gatewayBootstrapFetchedAt = 0;
+const GATEWAY_BOOTSTRAP_TTL_MS = 15000;
+
+function fetchGatewayBootstrap(force = false) {
+  const now = Date.now();
+  if (!force && _gatewayBootstrapPromise && (now - _gatewayBootstrapFetchedAt) < GATEWAY_BOOTSTRAP_TTL_MS) {
+    return _gatewayBootstrapPromise;
+  }
+  _gatewayBootstrapFetchedAt = now;
+  const p = fetch("/gateway/bootstrap", { credentials: "same-origin" })
+    .then(async (resp) => {
+      if (!resp || !resp.ok) return null;
+      const data = await resp.json().catch(() => null);
+      if (!data || typeof data !== "object" || data.ok === false) return null;
+      return data;
+    })
+    .catch(() => null);
+  _gatewayBootstrapPromise = p;
+  p.then((data) => {
+    if (!data && _gatewayBootstrapPromise === p) {
+      _gatewayBootstrapPromise = null;
+    }
+  });
+  return p;
+}
+window.fetchGatewayBootstrap = fetchGatewayBootstrap;
+
 async function refreshGatewayCompat(force = false) {
   if (!force && lastCompatRefreshAt > 0) return;
   lastCompatRefreshAt = Date.now();
   try {
+    if (!force) {
+      const boot = await fetchGatewayBootstrap(false);
+      if (boot && boot.status && typeof boot.status === "object") {
+        gatewayCompat = parseGatewayCompat(boot.status);
+        applyGatewayCompat();
+        return;
+      }
+    }
     const resp = await fetch("/gateway/status");
     if (!resp.ok) {
       if (!gatewayCompat.checked) lastCompatRefreshAt = 0;

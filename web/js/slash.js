@@ -676,6 +676,10 @@ function selectSlashCommand(name, fallbackCmd) {
     renderSlashChip();
     if (typeof openWorkflowSheet === "function") {
       openWorkflowSheet(false);
+    } else if (typeof window.ensureLazyFeature === "function") {
+      window.ensureLazyFeature("workflows").then((ok) => {
+        if (ok && typeof openWorkflowSheet === "function") openWorkflowSheet(false);
+      });
     }
     return;
   }

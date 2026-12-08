@@ -3825,7 +3825,7 @@ function highlightCodeHtml(rawCode, langClean, skipCache = false) {
   if (rawCode.length > 60000) return escapeHtml(rawCode);
 
   const lang = String(langClean || "").trim().toLowerCase();
-  const cacheKey = `${lang}\u0000${rawCode}`;
+  const cacheKey = `${lang}:${fnv1aHash(rawCode)}`;
   if (!skipCache) {
     const cached = CODE_HIGHLIGHT_CACHE.get(cacheKey);
     if (cached !== undefined) {
@@ -4346,6 +4346,29 @@ function renderMarkdown(md, options = {}) {
       }
 
       if (langClean === "mermaid") {
+        const isStreamingUnclosed = Boolean(skipUnclosedCodeCache && !closedFence);
+        if (isStreamingUnclosed) {
+          blocks.push(`
+            <div class="mermaid-card mermaid-streaming-pending">
+              <div class="mermaid-header">
+                <span class="mermaid-title">
+                  <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                    <rect x="3" y="3" width="7" height="7"></rect>
+                    <rect x="14" y="3" width="7" height="7"></rect>
+                    <rect x="14" y="14" width="7" height="7"></rect>
+                    <rect x="3" y="14" width="7" height="7"></rect>
+                  </svg>
+                  MERMAID
+                </span>
+              </div>
+              <div class="mermaid-viewport">
+                <div class="mermaid-render-target" data-processed="streaming" data-raw-code="${encodeURIComponent(rawCode)}" style="display: none;"></div>
+                <pre class="mermaid-code-wrap"><code>${codeEscaped}</code></pre>
+              </div>
+            </div>
+          `);
+          continue;
+        }
         blocks.push(`
           <div class="mermaid-card">
             <div class="mermaid-header">
@@ -4926,18 +4949,37 @@ function setCarouselIndex(card, targetIdx) {
 window.setCarouselIndex = setCarouselIndex;
 
 let mermaidInitialized = false;
+let mermaidThemeInitialized = "";
+
+function getMermaidThemeKey() {
+  try {
+    if (typeof window !== "undefined" && typeof window.isWebDarkTheme === "function") {
+      return window.isWebDarkTheme() ? "dark" : "default";
+    }
+    if (typeof document !== "undefined" && document.documentElement) {
+      const attr = document.documentElement.getAttribute("data-theme");
+      if (attr === "light") return "default";
+      if (attr === "dark") return "dark";
+    }
+    return !(typeof window !== "undefined" && window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches) ? "dark" : "default";
+  } catch (_) {
+    return "dark";
+  }
+}
+
 function initMermaidIfNeeded() {
   if (typeof mermaid === "undefined") return false;
-  if (!mermaidInitialized) {
-    const isDark = !(window.matchMedia && window.matchMedia("(prefers-color-scheme: light)").matches);
+  const theme = getMermaidThemeKey();
+  if (!mermaidInitialized || mermaidThemeInitialized !== theme) {
     try {
       mermaid.initialize({
         startOnLoad: false,
-        theme: isDark ? "dark" : "default",
+        theme,
         securityLevel: "strict",
         fontFamily: "-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'SF Pro Text', 'PingFang SC', sans-serif"
       });
       mermaidInitialized = true;
+      mermaidThemeInitialized = theme;
     } catch (e) {
       console.warn("Failed to initialize mermaid:", e);
     }
@@ -5167,10 +5209,52 @@ function cleanupMermaidTemp(id) {
   });
 }
 
+const MERMAID_SVG_CACHE = new Map();
+const MAX_MERMAID_SVG_CACHE = 64;
+
+function setMermaidSvgCache(key, svg) {
+  if (!key || !svg) return;
+  if (MERMAID_SVG_CACHE.has(key)) {
+    MERMAID_SVG_CACHE.delete(key);
+  }
+  while (MERMAID_SVG_CACHE.size >= MAX_MERMAID_SVG_CACHE) {
+    const oldest = MERMAID_SVG_CACHE.keys().next().value;
+    if (oldest !== undefined) MERMAID_SVG_CACHE.delete(oldest);
+    else break;
+  }
+  MERMAID_SVG_CACHE.set(key, svg);
+}
+
 let mermaidRenderCounter = 0;
 async function renderAllMermaidDiagrams(root = document) {
   const targets = (root && root.querySelectorAll) ? root.querySelectorAll('.mermaid-render-target[data-processed="false"]') : [];
   if (!targets || targets.length === 0) return;
+
+  const themeKey = getMermaidThemeKey();
+  const uncached = [];
+  for (const target of targets) {
+    const rawEncoded = target.getAttribute("data-raw-code") || "";
+    let code = "";
+    try {
+      code = decodeURIComponent(rawEncoded);
+    } catch {
+      code = rawEncoded;
+    }
+    const cacheKey = `${themeKey}:${fnv1aHash(code)}`;
+    if (MERMAID_SVG_CACHE.has(cacheKey)) {
+      const cachedSvg = MERMAID_SVG_CACHE.get(cacheKey);
+      MERMAID_SVG_CACHE.delete(cacheKey);
+      MERMAID_SVG_CACHE.set(cacheKey, cachedSvg);
+      target.setAttribute("data-processed", "true");
+      if (target.isConnected !== false) {
+        target.innerHTML = cachedSvg;
+      }
+      continue;
+    }
+    uncached.push({ target, code, cacheKey });
+  }
+
+  if (uncached.length === 0) return;
 
   if (typeof mermaid === "undefined") {
     try {
@@ -5182,15 +5266,8 @@ async function renderAllMermaidDiagrams(root = document) {
   }
   initMermaidIfNeeded();
 
-  for (const target of targets) {
+  for (const { target, code, cacheKey } of uncached) {
     target.setAttribute("data-processed", "true");
-    const rawEncoded = target.getAttribute("data-raw-code") || "";
-    let code = "";
-    try {
-      code = decodeURIComponent(rawEncoded);
-    } catch {
-      code = rawEncoded;
-    }
 
     const uniqueId = `mermaid-svg-${Date.now()}-${++mermaidRenderCounter}`;
     let retryId = null;
@@ -5234,8 +5311,12 @@ async function renderAllMermaidDiagrams(root = document) {
       cleanupMermaidTemp(uniqueId);
       if (retryId) cleanupMermaidTemp(retryId);
 
+      const cleanSvg = sanitizeSVG(result.svg);
+      if (cleanSvg) {
+        setMermaidSvgCache(cacheKey, cleanSvg);
+      }
       if (!target.isConnected) continue;
-      target.innerHTML = sanitizeSVG(result.svg);
+      target.innerHTML = cleanSvg;
       if (typeof result.bindFunctions === "function") {
         result.bindFunctions(target);
       }
@@ -5256,8 +5337,40 @@ async function renderAllMermaidDiagrams(root = document) {
 }
 window.renderAllMermaidDiagrams = renderAllMermaidDiagrams;
 
-// Markdown & LaTeX Parsing Memory Cache (LRU)
+// Markdown & LaTeX Parsing Memory Cache (LRU with ~8 MiB byte budget)
 const markdownCache = new Map();
+const MAX_MARKDOWN_CACHE_ENTRIES = 1000;
+const MAX_MARKDOWN_CACHE_BYTES = 8 * 1024 * 1024;
+const MAX_MARKDOWN_CACHE_SINGLE_BYTES = 2 * 1024 * 1024;
+let markdownCacheBytes = 0;
+
+function clearMarkdownCache() {
+  markdownCache.clear();
+  markdownCacheBytes = 0;
+}
+
+function setMarkdownCacheEntry(key, html) {
+  const bytes = typeof html === "string" ? html.length * 2 : 0;
+  if (bytes > MAX_MARKDOWN_CACHE_SINGLE_BYTES) return;
+  if (markdownCache.has(key)) {
+    const prev = markdownCache.get(key);
+    markdownCacheBytes = Math.max(0, markdownCacheBytes - (typeof prev === "string" ? prev.length * 2 : 0));
+    markdownCache.delete(key);
+  }
+  while (
+    markdownCache.size > 0 &&
+    (markdownCache.size >= MAX_MARKDOWN_CACHE_ENTRIES || markdownCacheBytes + bytes > MAX_MARKDOWN_CACHE_BYTES)
+  ) {
+    const oldestKey = markdownCache.keys().next().value;
+    if (oldestKey === undefined) break;
+    const oldestVal = markdownCache.get(oldestKey);
+    markdownCacheBytes = Math.max(0, markdownCacheBytes - (typeof oldestVal === "string" ? oldestVal.length * 2 : 0));
+    markdownCache.delete(oldestKey);
+  }
+  markdownCache.set(key, html);
+  markdownCacheBytes += bytes;
+}
+
 /** FNV-1a hash combined with length and tail slice to prevent 32-bit collisions */
 function fnv1aHash(str) {
   let hash = 0x811c9dc5;
@@ -5270,12 +5383,12 @@ function fnv1aHash(str) {
 
 // Streaming O(delta) block-level memo: caches already-closed leading blocks of the active
 // streaming message without polluting global markdownCache with partial prefixes.
-let streamingMdMemo = { fullPrefix: "", prefixHtml: "" };
+let streamingMdMemo = { sessionId: 0, fullPrefix: "", prefixHtml: "" };
 
 if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
   window.addEventListener("mgy:languagechange", () => {
-    markdownCache.clear();
-    streamingMdMemo = { fullPrefix: "", prefixHtml: "" };
+    clearMarkdownCache();
+    streamingMdMemo = { sessionId: streamingMdMemo.sessionId + 1, fullPrefix: "", prefixHtml: "" };
     if (typeof document === "undefined") return;
     document.querySelectorAll('.mermaid-toggle-btn[data-mode="diagram"]').forEach((el) => { el.textContent = _mdT("图表"); });
     document.querySelectorAll('.mermaid-toggle-btn[data-mode="code"]').forEach((el) => { el.textContent = _mdT("代码"); });
@@ -5428,31 +5541,65 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
   return confirmedSplit;
 }
 
+function getStreamingMarkdownParts(md) {
+  if (!md) {
+    return {
+      sessionId: streamingMdMemo.sessionId,
+      reset: false,
+      prefixLen: 0,
+      prefixHtml: "",
+      newlySealedHtml: "",
+      tailHtml: "",
+      fullHtml: "",
+    };
+  }
+  let reset = false;
+  if (!streamingMdMemo.fullPrefix || !md.startsWith(streamingMdMemo.fullPrefix)) {
+    streamingMdMemo = {
+      sessionId: streamingMdMemo.sessionId + 1,
+      fullPrefix: "",
+      prefixHtml: "",
+    };
+    reset = true;
+  }
+  let rest = md.slice(streamingMdMemo.fullPrefix.length);
+  let newlySealedHtml = "";
+  const splitAt = findLastSafeMarkdownSplit(rest, streamingMdMemo.fullPrefix.length === 0);
+  if (splitAt > 0) {
+    const newlySealed = rest.slice(0, splitAt);
+    newlySealedHtml = renderMarkdown(newlySealed, {
+      isContinuation: streamingMdMemo.fullPrefix.length > 0,
+      skipUnclosedCodeCache: false,
+    });
+    streamingMdMemo.fullPrefix += newlySealed;
+    streamingMdMemo.prefixHtml += newlySealedHtml;
+    rest = rest.slice(splitAt);
+  }
+  const tailHtml = rest
+    ? renderMarkdown(rest, {
+        isContinuation: streamingMdMemo.fullPrefix.length > 0,
+        skipUnclosedCodeCache: true,
+      })
+    : "";
+  return {
+    sessionId: streamingMdMemo.sessionId,
+    reset,
+    prefixLen: streamingMdMemo.fullPrefix.length,
+    prefixHtml: streamingMdMemo.prefixHtml,
+    newlySealedHtml,
+    tailHtml,
+    fullHtml: streamingMdMemo.prefixHtml + tailHtml,
+  };
+}
+if (typeof window !== "undefined") {
+  window.getStreamingMarkdownParts = getStreamingMarkdownParts;
+  window.clearMarkdownCache = clearMarkdownCache;
+}
+
 function getCachedMarkdown(md, options) {
   if (!md) return "";
   if (options && options.streaming) {
-    if (!streamingMdMemo.fullPrefix || !md.startsWith(streamingMdMemo.fullPrefix)) {
-      streamingMdMemo = { fullPrefix: "", prefixHtml: "" };
-    }
-    let rest = md.slice(streamingMdMemo.fullPrefix.length);
-    const splitAt = findLastSafeMarkdownSplit(rest, streamingMdMemo.fullPrefix.length === 0);
-    if (splitAt > 0) {
-      const newlySealed = rest.slice(0, splitAt);
-      const sealedHtml = renderMarkdown(newlySealed, {
-        isContinuation: streamingMdMemo.fullPrefix.length > 0,
-        skipUnclosedCodeCache: false,
-      });
-      streamingMdMemo.fullPrefix += newlySealed;
-      streamingMdMemo.prefixHtml += sealedHtml;
-      rest = rest.slice(splitAt);
-    }
-    const tailHtml = rest
-      ? renderMarkdown(rest, {
-          isContinuation: streamingMdMemo.fullPrefix.length > 0,
-          skipUnclosedCodeCache: true,
-        })
-      : "";
-    return streamingMdMemo.prefixHtml + tailHtml;
+    return getStreamingMarkdownParts(md).fullHtml;
   }
 
   const key = fnv1aHash(md);
@@ -5463,11 +5610,7 @@ function getCachedMarkdown(md, options) {
     return val;
   }
   const html = renderMarkdown(md);
-  if (markdownCache.size > 1000) {
-    const firstKey = markdownCache.keys().next().value;
-    markdownCache.delete(firstKey);
-  }
-  markdownCache.set(key, html);
+  setMarkdownCacheEntry(key, html);
   return html;
 }
 

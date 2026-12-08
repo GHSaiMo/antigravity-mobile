@@ -303,6 +303,9 @@ function initMessageActions() {
         }
         const modelPill = document.getElementById("btn-model-switch")?.textContent?.trim() || "";
         const convTitle = document.getElementById("chat-title-text")?.textContent?.trim() || "";
+        if (!window.MgyShareCard && typeof window.ensureLazyFeature === "function") {
+          await window.ensureLazyFeature("share_card");
+        }
         window.MgyShareCard?.openMessageShareCard?.({
           userText: prevUserText,
           agentText: messageRowText(row),
@@ -314,6 +317,9 @@ function initMessageActions() {
         window.Phase3?.forkAtStep?.(stepIdx);
       } else if (action === "revert" && row) {
         const stepIdx = row.getAttribute("data-step-index");
+        if (!window.MgyRevertSheet && typeof window.ensureLazyFeature === "function") {
+          await window.ensureLazyFeature("revert_sheet");
+        }
         const msgKind = row.querySelector(".msg-actions")?.getAttribute("data-msg-kind")
           || (row.classList.contains("user") ? "user" : "agent");
         const hasMediaOrFiles = Boolean(row.querySelector(".bubble-image, .user-attachment-cards, .user-attachment-card, .attachment-chip"));

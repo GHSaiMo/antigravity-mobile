@@ -237,6 +237,7 @@ func (g *gzipResponseWriter) Unwrap() http.ResponseWriter {
 type staticAsset struct {
 	name          string
 	raw           []byte
+	rawLen        int
 	rawOnce       sync.Once
 	precompressed bool
 	etag          string
@@ -310,11 +311,16 @@ func loadAsset(path string) (*staticAsset, bool) {
 	}
 	a = &staticAsset{
 		name:          path,
-		raw:           raw,
+		rawLen:        len(raw),
 		precompressed: precompressed,
 		gzipBody:      preGz,
 		etag:          `"` + hex.EncodeToString(sum[:8]) + `"`,
 		ctype:         ctype,
+	}
+	// Avoid retaining duplicate uncompressed heap copies for compressible embedded assets
+	// (embed.FS already lives in read-only binary memory and 99%+ of clients request gzip).
+	if !precompressed && (!compressibleAsset(ext) || len(raw) < 1024) {
+		a.raw = raw
 	}
 	assetsMu.Lock()
 	if existing, ok := assets[path]; ok {
@@ -326,10 +332,16 @@ func loadAsset(path string) (*staticAsset, bool) {
 	return a, true
 }
 
-// identityBytes returns the uncompressed bytes, lazily gunzipping pre-compressed assets on demand.
+// identityBytes returns the uncompressed bytes, reading from embed.FS or lazily gunzipping on demand.
 func (a *staticAsset) identityBytes() []byte {
 	if !a.precompressed {
-		return a.raw
+		if a.raw != nil {
+			return a.raw
+		}
+		if plain, err := staticFiles.ReadFile(a.name); err == nil {
+			return plain
+		}
+		return nil
 	}
 	a.rawOnce.Do(func() {
 		zr, err := gzip.NewReader(bytes.NewReader(a.gzipBody))
@@ -350,14 +362,23 @@ func (a *staticAsset) gzipped() []byte {
 		return a.gzipBody
 	}
 	a.gzOnce.Do(func() {
-		if !compressibleAsset(strings.ToLower(filepath.Ext(a.name))) || len(a.raw) < 1024 {
+		if !compressibleAsset(strings.ToLower(filepath.Ext(a.name))) || a.rawLen < 1024 {
 			return
 		}
+		src := a.raw
+		if src == nil {
+			var err error
+			src, err = staticFiles.ReadFile(a.name)
+			if err != nil || len(src) < 1024 {
+				return
+			}
+		}
 		var buf bytes.Buffer
-		gw, _ := gzip.NewWriterLevel(&buf, gzip.BestCompression)
-		_, _ = gw.Write(a.raw)
+		buf.Grow(len(src) / 3)
+		gw, _ := gzip.NewWriterLevel(&buf, gzip.DefaultCompression)
+		_, _ = gw.Write(src)
 		_ = gw.Close()
-		if buf.Len() < len(a.raw) {
+		if buf.Len() < len(src) {
 			a.gzipBody = buf.Bytes()
 		}
 	})

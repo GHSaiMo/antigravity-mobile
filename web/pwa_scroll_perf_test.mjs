@@ -644,3 +644,83 @@ test("#11.13 style.css mp-chip-rim-flow uses finite GPU-composited opacity with 
   const chipSection = css.slice(css.indexOf(".chip-model-switch.chip-gemini"), css.indexOf("/* Long-press 2-level Model Picker Popover */"));
   assert.equal(/#(ff00ff|ec4899|d946ef|f43f5e|a855f7|c026d3|e879f9)/i.test(chipSection), false, "chip rim colors must not use magenta/purple");
 });
+
+test("#11.1, #11.4, #11.8 & #11.11 Phase 2: append-only patchAgentBodyHtml, tool step WeakMap memo, lazy details hydration, delegated nav drag/folder, and content-visibility", () => {
+  // 1. patchAgentBodyHtml append-only streaming DOM: never mutates .agent-md-prefix on pure tail updates
+  const chatSrc = readWebFile("js/chat.js");
+  const patchStart = chatSrc.indexOf("function patchAgentBodyHtml(");
+  const patchEnd = chatSrc.indexOf("\nfunction scheduleRenderMessages(", patchStart);
+  assert.ok(patchStart > 0 && patchEnd > patchStart, "failed to slice patchAgentBodyHtml");
+  const patchSnippet = chatSrc.slice(patchStart, patchEnd);
+
+  let bodyFullWrites = 0;
+  let prefixFullWrites = 0;
+  let prefixAppends = [];
+  let tailWrites = [];
+  const prefixNode = {
+    get innerHTML() { return this._html || ""; },
+    set innerHTML(v) { prefixFullWrites++; this._html = v; },
+    insertAdjacentHTML(pos, html) { prefixAppends.push({ pos, html }); this._html = (this._html || "") + html; },
+  };
+  const tailNode = {
+    get innerHTML() { return this._html || ""; },
+    set innerHTML(v) { tailWrites.push(v); this._html = v; },
+  };
+  let mountedDual = false;
+  const attrs = new Map();
+  const bodyEl = {
+    get innerHTML() { return this._html || ""; },
+    set innerHTML(v) {
+      bodyFullWrites++;
+      this._html = v;
+      mountedDual = v.includes("agent-md-prefix");
+    },
+    getAttribute: (k) => attrs.get(k) || null,
+    setAttribute: (k, v) => attrs.set(k, String(v)),
+    removeAttribute: (k) => attrs.delete(k),
+    querySelector: (sel) => {
+      if (!mountedDual) return null;
+      if (sel === ":scope > .agent-md-prefix") return prefixNode;
+      if (sel === ":scope > .agent-md-tail") return tailNode;
+      return null;
+    },
+    querySelectorAll: () => [],
+  };
+  const patchCtx = { document: { createElement: () => ({ innerHTML: "", querySelectorAll: () => [], childNodes: [] }) }, Number, String, Array };
+  vm.runInNewContext(patchSnippet, patchCtx, { filename: "web/js/chat.js#patchAgentBodyHtml" });
+
+  // Frame 1: mount dual wrappers
+  patchCtx.patchAgentBodyHtml(bodyEl, "<p>A</p><p>B</p>", { sessionId: 1, reset: false, prefixLen: 5, prefixHtml: "<p>A</p>", newlySealedHtml: "<p>A</p>", tailHtml: "<p>B</p>" });
+  assert.equal(bodyFullWrites, 1);
+
+  // Frame 2: pure tail token -> ZERO bodyEl/prefix writes, only tailEl updated!
+  patchCtx.patchAgentBodyHtml(bodyEl, "<p>A</p><p>B2</p>", { sessionId: 1, reset: false, prefixLen: 5, prefixHtml: "<p>A</p>", newlySealedHtml: "", tailHtml: "<p>B2</p>" });
+  assert.equal(bodyFullWrites, 1, "pure tail growth must not rebuild bodyEl.innerHTML");
+  assert.equal(prefixFullWrites, 0, "pure tail growth must not touch prefixEl.innerHTML");
+  assert.equal(prefixAppends.length, 0);
+  assert.deepEqual(tailWrites, ["<p>B2</p>"]);
+
+  // Frame 3: new block sealed -> append-only insertAdjacentHTML("beforeend", newlySealedHtml)!
+  patchCtx.patchAgentBodyHtml(bodyEl, "<p>A</p><p>B2</p><p>C</p>", { sessionId: 1, reset: false, prefixLen: 12, prefixHtml: "<p>A</p><p>B2</p>", newlySealedHtml: "<p>B2</p>", tailHtml: "<p>C</p>" });
+  assert.equal(bodyFullWrites, 1, "sealing new block must not rebuild bodyEl.innerHTML");
+  assert.equal(prefixFullWrites, 0, "sealing new block must not overwrite prefixEl.innerHTML");
+  assert.deepEqual(prefixAppends, [{ pos: "beforeend", html: "<p>B2</p>" }]);
+  assert.deepEqual(tailWrites, ["<p>B2</p>", "<p>C</p>"]);
+
+  // 2. WeakMap memoization of parseDesktopToolStepWeb & incremental patchToolBatchEl & lazy markdown store
+  assert.match(chatSrc, /const _parsedToolStepMemo = typeof WeakMap === "function" \? new WeakMap\(\) : null;/);
+  assert.match(chatSrc, /function patchToolBatchEl\(/);
+  assert.match(chatSrc, /function hydrateLazyMarkdownIn\(/);
+  assert.match(chatSrc, /maybeTriggerKatexLazyLoad\(isSessionSwitch \? items : changedItems/);
+
+  // 3. nav.js binds drag/folder listeners ONCE via delegation and signature-guards stickyHeaderEl
+  const navSrc = readWebFile("js/nav.js");
+  assert.match(navSrc, /if \(!listEl \|\| listEl\.__dragFolderDelegated\) return;/);
+  assert.match(navSrc, /if \(stickyHeaderEl\._lastStickyHtml !== quickFilterBarHtml\)/);
+  assert.match(navSrc, /const canPatchInPlace = !forceReorder && layoutKey === listEl\._lastListLayoutKey/);
+
+  // 4. style.css content-visibility: auto on historical non-embed rows + display: contents for streaming wrappers
+  const css = readWebFile("style.css");
+  assert.match(css, /\.message-row:not\(:last-child\):not\(\.has-live-embed\)\s*\{[\s\S]*?content-visibility:\s*auto;[\s\S]*?contain-intrinsic-block-size:\s*auto 120px;/);
+  assert.match(css, /\.agent-md-prefix,\s*\.agent-md-tail\s*\{\s*display:\s*contents;\s*\}/);
+});

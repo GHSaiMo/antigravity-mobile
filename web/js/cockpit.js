@@ -2316,7 +2316,10 @@ function renderTokenHistory(data, opts = {}) {
 
   const shareBtn = document.getElementById("btn-share-token-report");
   if (shareBtn) {
-    shareBtn.onclick = () => {
+    shareBtn.onclick = async () => {
+      if (!window.MgyShareCard && typeof window.ensureLazyFeature === "function") {
+        await window.ensureLazyFeature("share_card");
+      }
       const eq = resolveTokenBookEquivalent(data);
       window.MgyShareCard?.openTokenHistoryShareCard?.(data, eq);
     };
