@@ -531,16 +531,12 @@ func isRelayCorePath(method, path string) bool {
 	return false
 }
 
-func isSafeRelayConversationPath(path string) bool {
-	if !strings.HasPrefix(path, "/c/") {
+func isSafeSPARouteSegment(seg string) bool {
+	if len(seg) == 0 || len(seg) > 128 {
 		return false
 	}
-	id := path[len("/c/"):]
-	if len(id) == 0 || len(id) > 128 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
 		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 		if i == 0 {
 			if !isAlphaNum {
@@ -555,20 +551,69 @@ func isSafeRelayConversationPath(path string) bool {
 	return true
 }
 
+// IsSafeDesktopSPARoutePath reports whether path is an allowlisted Desktop Workbench / PWA
+// client-side SPA route that serves only the unprivileged static shell on read-only GET/HEAD
+// reloads (e.g. /c/<id>, /settings, /customizations/..., /sidecars/...).
+func IsSafeDesktopSPARoutePath(path string) bool {
+	switch path {
+	case "/history", "/onboarding", "/settings", "/settings-standalone",
+		"/terminal-standalone", "/feeds", "/artifact", "/s",
+		"/customizations", "/customizations/bundles", "/sidecars", "/chatski-connect":
+		return true
+	}
+	if !strings.HasPrefix(path, "/") || len(path) > 512 {
+		return false
+	}
+	parts := strings.Split(path[1:], "/")
+	switch parts[0] {
+	case "c", "battle":
+		return len(parts) == 2 && isSafeSPARouteSegment(parts[1])
+	case "forked":
+		return len(parts) == 3 && isSafeSPARouteSegment(parts[1]) && isSafeSPARouteSegment(parts[2])
+	case "view":
+		if len(parts) < 2 || len(parts) > 5 {
+			return false
+		}
+		for _, seg := range parts[1:] {
+			if !isSafeSPARouteSegment(seg) {
+				return false
+			}
+		}
+		return true
+	case "sidecars":
+		if len(parts) == 2 {
+			return isSafeSPARouteSegment(parts[1])
+		}
+		return len(parts) == 3 && parts[1] == "triggers" && isSafeSPARouteSegment(parts[2])
+	case "customizations":
+		if len(parts) == 3 && (parts[1] == "plugins" || parts[1] == "sidecars") {
+			return isSafeSPARouteSegment(parts[2])
+		}
+		if len(parts) == 5 && parts[1] == "marketplaces" &&
+			isSafeSPARouteSegment(parts[2]) &&
+			(parts[3] == "bundles" || parts[3] == "plugins" || parts[3] == "skills") &&
+			isSafeSPARouteSegment(parts[4]) {
+			return true
+		}
+	}
+	return false
+}
+
 func isRelayStaticWebPath(method, path string) bool {
 	// Read-only static PWA & Desktop Workbench shell assets so browsers can bootstrap Web Crypto E2EE.
-	// Note: `/desktop` and `/c/<id>` on relay transport only serve the unprivileged static E2EE bootstrap shell
-	// (or static PWA `index.html`); authenticated Desktop Workbench HTML (with CSRF config) is fetched strictly inside `/api/v1/e2ee/rpc`.
+	// Note: `/desktop` and SPA routes (`/c/<id>`, `/settings`, etc.) on relay transport only serve
+	// the unprivileged static E2EE bootstrap shell (or static PWA `index.html`); authenticated
+	// Desktop Workbench HTML (with CSRF config) is fetched strictly inside `/api/v1/e2ee/rpc`.
 	if method == http.MethodGet || method == http.MethodHead {
 		switch path {
-		case "/", "/index.html", "/desktop", "/pwa", "/history", "/onboarding", "/style.css", "/sw.js", "/favicon.ico",
+		case "/", "/index.html", "/desktop", "/pwa", "/style.css", "/sw.js", "/favicon.ico",
 			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/mermaid.min.js",
 			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
 			"/diff_worker.js", "/audio_processor.js", "/icon.png",
 			"/gateway/desktop-bundle.js":
 			return true
 		}
-		if isSafeRelayConversationPath(path) {
+		if IsSafeDesktopSPARoutePath(path) {
 			return true
 		}
 		if strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") || strings.HasPrefix(path, "/icons/") || strings.HasPrefix(path, "/symbols-icons/") {

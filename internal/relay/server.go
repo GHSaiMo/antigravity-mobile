@@ -1515,16 +1515,12 @@ func allowedRelayCORSOrigin(reqHost, rawOrigin string) string {
 	return ""
 }
 
-func isSafeRelayAutoHealConversationPath(path string) bool {
-	if !strings.HasPrefix(path, "/c/") {
+func isSafeRelayAutoHealSegment(seg string) bool {
+	if len(seg) == 0 || len(seg) > 128 {
 		return false
 	}
-	id := path[len("/c/"):]
-	if len(id) == 0 || len(id) > 128 {
-		return false
-	}
-	for i := 0; i < len(id); i++ {
-		c := id[i]
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
 		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
 		if i == 0 {
 			if !isAlphaNum {
@@ -1539,14 +1535,59 @@ func isSafeRelayAutoHealConversationPath(path string) bool {
 	return true
 }
 
+func isSafeRelayAutoHealSPARoutePath(path string) bool {
+	switch path {
+	case "/history", "/onboarding", "/settings", "/settings-standalone",
+		"/terminal-standalone", "/feeds", "/artifact", "/s",
+		"/customizations", "/customizations/bundles", "/sidecars", "/chatski-connect":
+		return true
+	}
+	if !strings.HasPrefix(path, "/") || len(path) > 512 {
+		return false
+	}
+	parts := strings.Split(path[1:], "/")
+	switch parts[0] {
+	case "c", "battle":
+		return len(parts) == 2 && isSafeRelayAutoHealSegment(parts[1])
+	case "forked":
+		return len(parts) == 3 && isSafeRelayAutoHealSegment(parts[1]) && isSafeRelayAutoHealSegment(parts[2])
+	case "view":
+		if len(parts) < 2 || len(parts) > 5 {
+			return false
+		}
+		for _, seg := range parts[1:] {
+			if !isSafeRelayAutoHealSegment(seg) {
+				return false
+			}
+		}
+		return true
+	case "sidecars":
+		if len(parts) == 2 {
+			return isSafeRelayAutoHealSegment(parts[1])
+		}
+		return len(parts) == 3 && parts[1] == "triggers" && isSafeRelayAutoHealSegment(parts[2])
+	case "customizations":
+		if len(parts) == 3 && (parts[1] == "plugins" || parts[1] == "sidecars") {
+			return isSafeRelayAutoHealSegment(parts[2])
+		}
+		if len(parts) == 5 && parts[1] == "marketplaces" &&
+			isSafeRelayAutoHealSegment(parts[2]) &&
+			(parts[3] == "bundles" || parts[3] == "plugins" || parts[3] == "skills") &&
+			isSafeRelayAutoHealSegment(parts[4]) {
+			return true
+		}
+	}
+	return false
+}
+
 func shouldServeOfflineAutoHealHTML(r *http.Request) bool {
 	if r == nil || r.Method != http.MethodGet {
 		return false
 	}
 	switch r.URL.Path {
-	case "/", "/index.html", "/desktop", "/pwa", "/history":
+	case "/", "/index.html", "/desktop", "/pwa":
 	default:
-		if !isSafeRelayAutoHealConversationPath(r.URL.Path) {
+		if !isSafeRelayAutoHealSPARoutePath(r.URL.Path) {
 			return false
 		}
 	}

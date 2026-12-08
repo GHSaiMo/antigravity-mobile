@@ -1930,12 +1930,18 @@ func TestShouldServeOfflineAutoHealHTML_ConversationPaths(t *testing.T) {
 		{http.MethodGet, "/desktop", "text/html", true},
 		{http.MethodGet, "/pwa", "text/html", true},
 		{http.MethodGet, "/history", "text/html", true},
+		{http.MethodGet, "/settings", "text/html", true},
+		{http.MethodGet, "/customizations/plugins/my-plugin", "text/html", true},
+		{http.MethodGet, "/sidecars/sc-1", "text/html", true},
+		{http.MethodGet, "/forked/src-1/new-2", "text/html", true},
 		{http.MethodGet, "/c/57cc0137-5843-411e-86c0-fbc4a47416cb", "text/html,application/xhtml+xml", true},
 		{http.MethodGet, "/c/57cc0137-5843-411e-86c0-fbc4a47416cb", "application/json", false},
 		{http.MethodPost, "/c/57cc0137-5843-411e-86c0-fbc4a47416cb", "text/html", false},
 		{http.MethodGet, "/c/", "text/html", false},
 		{http.MethodGet, "/c/nested/path", "text/html", false},
 		{http.MethodGet, "/c/app.js", "text/html", false},
+		{http.MethodGet, "/settings/evil", "text/html", false},
+		{http.MethodGet, "/customizations/plugins/app.js", "text/html", false},
 		{http.MethodGet, "/api/v1/e2ee/rpc", "text/html", false},
 	}
 	for _, tc := range cases {

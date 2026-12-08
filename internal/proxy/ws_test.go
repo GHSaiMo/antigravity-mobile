@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/inspector"
 
 	"github.com/gorilla/websocket"
@@ -715,6 +716,87 @@ func TestConnectWebSocketJSONEnvelopeExtractsRealCascadeIDNotStreamID(t *testing
 		time.Sleep(15 * time.Millisecond)
 	}
 	t.Fatalf("expected realCascadeID %s draft + image attachment to be tombstoned as sent", realCascadeID)
+}
+
+func TestHandleWebSocket_PrimingHTTPProbeAndE2EERPC(t *testing.T) {
+	// Upstream healthy proxy
+	pHealthy := NewProxy(&stubDiscoverer{info: &inspector.InstanceInfo{
+		PID:          3001,
+		Port:         44444,
+		CSRFToken:    "tok",
+		DiscoveredAt: time.Now(),
+		IsHealthy:    true,
+	}})
+
+	// 1. Plain HTTP GET /connect-websocket (Antigravity Desktop Workbench wss:// priming fetch
+	//    via E2EE RPC bufferedResponseWriter or HTTP/2 stream where Hijack() is unsupported) -> 204 No Content.
+	reqGet := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+	reqGet.Header.Set("Sec-Fetch-Mode", "no-cors")
+	recGet := httptest.NewRecorder()
+	pHealthy.HandleWebSocket(recGet, reqGet)
+	if recGet.Code != http.StatusNoContent {
+		t.Fatalf("plain GET /connect-websocket priming probe = %d (%q), want 204", recGet.Code, recGet.Body.String())
+	}
+	if cc := recGet.Header().Get("Cache-Control"); cc != "no-store" {
+		t.Errorf("priming probe Cache-Control = %q, want no-store", cc)
+	}
+
+	// 2. Plain HTTP HEAD /connect-websocket -> 204 No Content.
+	reqHead := httptest.NewRequest(http.MethodHead, "/connect-websocket", nil)
+	recHead := httptest.NewRecorder()
+	pHealthy.HandleWebSocket(recHead, reqHead)
+	if recHead.Code != http.StatusNoContent {
+		t.Fatalf("plain HEAD /connect-websocket = %d, want 204", recHead.Code)
+	}
+
+	// 3. Plain GET /connect-websocket arriving via E2EE decrypted RPC context -> 204 No Content.
+	reqE2EE := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+	reqE2EE = reqE2EE.WithContext(e2ee.WithE2EEDecrypted(reqE2EE.Context(), "dev-1"))
+	recE2EE := httptest.NewRecorder()
+	pHealthy.HandleWebSocket(recE2EE, reqE2EE)
+	if recE2EE.Code != http.StatusNoContent {
+		t.Fatalf("E2EE RPC priming GET /connect-websocket = %d (%q), want 204", recE2EE.Code, recE2EE.Body.String())
+	}
+
+	// 4. Synthetic Upgrade: websocket smuggled through buffered E2EE HTTP RPC -> 426 Upgrade Required (never 500 hijack).
+	reqE2EEUpgrade := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+	reqE2EEUpgrade.Header.Set("Upgrade", "websocket")
+	reqE2EEUpgrade.Header.Set("Connection", "Upgrade")
+	reqE2EEUpgrade = reqE2EEUpgrade.WithContext(e2ee.WithE2EEDecrypted(reqE2EEUpgrade.Context(), "dev-1"))
+	recE2EEUpgrade := httptest.NewRecorder()
+	pHealthy.HandleWebSocket(recE2EEUpgrade, reqE2EEUpgrade)
+	if recE2EEUpgrade.Code != http.StatusUpgradeRequired {
+		t.Fatalf("E2EE RPC Upgrade /connect-websocket = %d, want 426", recE2EEUpgrade.Code)
+	}
+
+	// 5. Non-GET/HEAD plain request -> 426 Upgrade Required.
+	reqPost := httptest.NewRequest(http.MethodPost, "/connect-websocket", nil)
+	recPost := httptest.NewRecorder()
+	pHealthy.HandleWebSocket(recPost, reqPost)
+	if recPost.Code != http.StatusUpgradeRequired {
+		t.Fatalf("POST /connect-websocket = %d, want 426", recPost.Code)
+	}
+
+	// 6. Upstream unavailable -> 503 Service Unavailable (so Desktop Workbench priming health gate detects outage).
+	pDown := NewProxy(&stubDiscoverer{info: nil})
+	reqDown := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+	recDown := httptest.NewRecorder()
+	pDown.HandleWebSocket(recDown, reqDown)
+	if recDown.Code != http.StatusServiceUnavailable {
+		t.Fatalf("GET /connect-websocket when upstream down = %d, want 503", recDown.Code)
+	}
+
+	// 7. Real HTTP/1.1 fetch() against live httptest.Server must receive clean 204 (not hijacked 101!).
+	gw := httptest.NewServer(http.HandlerFunc(pHealthy.HandleWebSocket))
+	defer gw.Close()
+	resp, err := gw.Client().Get(gw.URL + "/connect-websocket")
+	if err != nil {
+		t.Fatalf("live HTTP GET /connect-websocket failed (must not hijack plain fetch): %v", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusNoContent {
+		t.Fatalf("live HTTP GET /connect-websocket status = %d, want 204", resp.StatusCode)
+	}
 }
 
 

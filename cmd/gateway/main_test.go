@@ -1398,3 +1398,132 @@ func TestCLIHelp_14LangParityAndZeroForbiddenTerms(t *testing.T) {
 		}
 	}
 }
+
+type staticHealthyInspector struct {
+	info *inspector.InstanceInfo
+}
+
+func (s staticHealthyInspector) Current() *inspector.InstanceInfo      { return s.info }
+func (s staticHealthyInspector) Scan() *inspector.InstanceInfo         { return s.info }
+func (s staticHealthyInspector) Start()                                {}
+func (s staticHealthyInspector) Stop()                                 {}
+func (s staticHealthyInspector) OnUpdate(func(inspector.InstanceInfo)) {}
+
+func TestRelayDesktopConnectWebSocketPrimingAndSPAReload(t *testing.T) {
+	tmp := testutil.TempHome(t)
+
+	authStore, err := auth.NewAuthStore(filepath.Join(tmp, "devices.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	defer authStore.Close()
+
+	key := make([]byte, e2ee.KeySize)
+	for i := range key {
+		key[i] = byte(i + 17)
+	}
+	const (
+		devID   = "dev-desktop-relay-priming"
+		devTok  = "tok-desktop-relay-priming"
+		desktop = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/134.0.0.0 Safari/537.36"
+	)
+	if err := authStore.AddDevice(auth.PairedDevice{
+		DeviceID:   devID,
+		DeviceName: "Chrome Desktop",
+		Platform:   "web",
+		TokenHash:  auth.HashToken(devTok),
+		E2EEReady:  true,
+		E2EEKeyB64: base64.RawURLEncoding.EncodeToString(key),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+
+	insp := staticHealthyInspector{
+		info: &inspector.InstanceInfo{
+			PID:          4242,
+			Port:         54321,
+			CSRFToken:    "csrf-test",
+			DiscoveredAt: time.Now(),
+			IsHealthy:    true,
+		},
+	}
+	p := proxy.NewProxy(insp)
+	pairingMgr := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pairingMgr, "127.0.0.1", 58900, false)
+	defer authHandler.Close()
+
+	router := buildRouterWithHub(authStore, authHandler, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{TunnelEnabled: true}, nil, nil)
+	relayHandler := e2ee.RelayGuardMiddleware(router)
+
+	// 1. Encrypted E2EE RPC priming fetch: GET /connect-websocket (sent by Antigravity Desktop Workbench
+	//    before every wss:// dial/redial) MUST return inner HTTP 204 No Content instead of 500 hijack error.
+	innerReqBytes, err := json.Marshal(e2ee.InnerHTTPRequest{
+		Method: http.MethodGet,
+		Path:   "/connect-websocket",
+		Headers: map[string]string{
+			"Authorization":  "Bearer " + devTok,
+			"Sec-Fetch-Mode": "no-cors",
+		},
+		TSMs:  time.Now().UnixMilli(),
+		ReqID: "priming-probe-1",
+	})
+	if err != nil {
+		t.Fatalf("marshal inner req: %v", err)
+	}
+	encReq, err := e2ee.Encrypt(key, innerReqBytes, e2ee.FrameAAD(devID, "c2s"))
+	if err != nil {
+		t.Fatalf("encrypt inner req: %v", err)
+	}
+	rpcReq := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(encReq))
+	rpcReq = rpcReq.WithContext(e2ee.WithRelayTransport(rpcReq.Context()))
+	rpcReq.Host = "r-0353c891.hk1.multigravity.app"
+	rpcReq.Header.Set(e2ee.HeaderDeviceID, devID)
+	rpcReq.Header.Set("Content-Type", "application/octet-stream")
+	rpcRec := httptest.NewRecorder()
+	relayHandler.ServeHTTP(rpcRec, rpcReq)
+	if rpcRec.Code != http.StatusOK {
+		t.Fatalf("outer /api/v1/e2ee/rpc status = %d body=%s", rpcRec.Code, rpcRec.Body.String())
+	}
+	plainResp, err := e2ee.Decrypt(key, rpcRec.Body.Bytes(), e2ee.FrameAAD(devID, "s2c"))
+	if err != nil {
+		t.Fatalf("decrypt outer response: %v", err)
+	}
+	var innerResp e2ee.InnerHTTPResponse
+	if err := json.Unmarshal(plainResp, &innerResp); err != nil {
+		t.Fatalf("unmarshal inner response: %v", err)
+	}
+	if innerResp.Status != http.StatusNoContent {
+		t.Fatalf("inner GET /connect-websocket priming status = %d, want 204 (body=%q)", innerResp.Status, innerResp.BodyB64)
+	}
+
+	// 2. Plaintext browser reloads on Desktop SPA routes over relay MUST serve the E2EE shell (200), not 426.
+	for _, spaPath := range []string{
+		"/c/57cc0137-5843-411e-86c0-fbc4a47416cb",
+		"/settings",
+		"/customizations/plugins/my-plugin",
+		"/sidecars/sc-1",
+	} {
+		req := httptest.NewRequest(http.MethodGet, spaPath, nil)
+		req = req.WithContext(e2ee.WithRelayTransport(req.Context()))
+		req.Host = "r-0353c891.hk1.multigravity.app"
+		req.Header.Set("User-Agent", desktop)
+		rr := httptest.NewRecorder()
+		relayHandler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			t.Fatalf("relay GET %s status = %d, want 200 (body=%s)", spaPath, rr.Code, rr.Body.String())
+		}
+		if !strings.Contains(rr.Body.String(), "window.__MGY_FORCE_E2EE__ = true;") {
+			t.Fatalf("relay GET %s must serve E2EE desktop relay shell", spaPath)
+		}
+	}
+
+	// 3. Plaintext GET /connect-websocket over relay (outside E2EE) MUST remain blocked with 426.
+	plainWS := httptest.NewRequest(http.MethodGet, "/connect-websocket", nil)
+	plainWS = plainWS.WithContext(e2ee.WithRelayTransport(plainWS.Context()))
+	plainWSRec := httptest.NewRecorder()
+	relayHandler.ServeHTTP(plainWSRec, plainWS)
+	if plainWSRec.Code != http.StatusUpgradeRequired {
+		t.Fatalf("plaintext relay GET /connect-websocket status = %d, want 426", plainWSRec.Code)
+	}
+}

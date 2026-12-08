@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/localtls"
 
 	"github.com/gorilla/websocket"
@@ -398,6 +399,36 @@ func sanitizeWebSocketHeaders(r *http.Request) {
 	r.Header.Set("Sec-Websocket-Key", validKey)
 }
 
+// isWebSocketUpgradeIntent reports whether r carries any WebSocket handshake signal
+// (including partial headers left after HTTP/2 or reverse-proxy translation).
+// Plain HTTP requests such as Antigravity Desktop Workbench's HTTPS priming fetch
+// (`fetch("https://<host>/connect-websocket", { credentials: "include", mode: "no-cors" })`)
+// carry none of these headers and must not be coerced into a WebSocket Hijack.
+func isWebSocketUpgradeIntent(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	for _, v := range r.Header.Values("Upgrade") {
+		if strings.Contains(strings.ToLower(v), "websocket") {
+			return true
+		}
+	}
+	for _, v := range r.Header.Values("Connection") {
+		if strings.Contains(strings.ToLower(v), "upgrade") {
+			return true
+		}
+	}
+	if strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) != "" ||
+		strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version")) != "" ||
+		strings.TrimSpace(r.Header.Get("Sec-WebSocket-Protocol")) != "" {
+		return true
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Sec-Fetch-Mode")), "websocket") {
+		return true
+	}
+	return false
+}
+
 // HandleWebSocket handles client WebSocket connections and proxies to upstream language_server.
 func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	var upstreamPort int
@@ -412,6 +443,29 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	}
 	if upstreamPort <= 0 {
 		http.Error(w, "Antigravity language_server unavailable", http.StatusServiceUnavailable)
+		return
+	}
+
+	// Antigravity Desktop Workbench's WebSocket transport (wss://) issues a same-origin HTTP
+	// priming fetch(`https://<host>/connect-websocket`, { credentials: "include", mode: "no-cors" })
+	// before dialing/redialing /connect-websocket. After the initial socket has opened once, any
+	// non-2xx priming response (e.g. HTTP 500 from attempting Hijack on an E2EE RPC buffered
+	// ResponseWriter or HTTP/2 stream, or a hijacked 101 on HTTP/1.1) permanently blocks WebSocket
+	// redial ("Skipped WebSocket redial: priming fetch unhealthy"). Return 204 No Content when
+	// upstream is healthy so reconnects proceed cleanly without touching Hijack.
+	if !isWebSocketUpgradeIntent(r) {
+		if r.Method == http.MethodGet || r.Method == http.MethodHead {
+			w.Header().Set("Cache-Control", "no-store")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		w.Header().Set("Upgrade", "websocket")
+		http.Error(w, "Upgrade Required", http.StatusUpgradeRequired)
+		return
+	}
+	if e2ee.IsE2EEDecrypted(r.Context()) {
+		w.Header().Set("Upgrade", "websocket")
+		http.Error(w, "WebSocket upgrade must use /api/v1/e2ee/ws", http.StatusUpgradeRequired)
 		return
 	}
 

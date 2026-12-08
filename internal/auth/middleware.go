@@ -11,6 +11,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"antigravity-mobile/internal/e2ee"
 )
 
 // AuthPolicy controls loopback-trust, LAN trust, Hub inter-node auth, and AUTH_DISABLED.
@@ -110,7 +112,8 @@ func isWhitelistedStaticOrProbePath(path string) bool {
 	if path == "/" || path == "/index.html" || path == "/desktop" || path == "/pwa" || path == "/onboarding" || path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/manifest-ru.json" || path == "/manifest-es.json" || path == "/manifest-de.json" || path == "/manifest-fr.json" || path == "/manifest-id.json" || path == "/manifest-th.json" ||
 		path == "/sw.js" || path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") ||
 		path == "/mermaid.min.js" || path == "/favicon.ico" ||
-		strings.HasPrefix(path, "/c/") || path == "/history" {
+		strings.HasPrefix(path, "/c/") || path == "/history" ||
+		e2ee.IsSafeDesktopSPARoutePath(path) {
 		return true
 	}
 

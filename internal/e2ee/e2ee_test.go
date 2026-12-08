@@ -819,6 +819,16 @@ func TestRelayGuardMiddleware_DesktopStaticAssets(t *testing.T) {
 		"/desktop", "/pwa", "/history", "/onboarding",
 		"/c/57cc0137-5843-411e-86c0-fbc4a47416cb",
 		"/c/abc_123",
+		"/settings", "/settings-standalone", "/terminal-standalone",
+		"/feeds", "/artifact", "/s", "/chatski-connect",
+		"/customizations", "/customizations/bundles",
+		"/customizations/plugins/my-plugin",
+		"/customizations/sidecars/my_sidecar",
+		"/customizations/marketplaces/official/skills/pdf_tool",
+		"/sidecars", "/sidecars/sc-1", "/sidecars/triggers/trig-1",
+		"/forked/src-1/new-2",
+		"/view/v1", "/view/v1/tab_2",
+		"/battle/battle-1",
 		"/main.js", "/jetbox.css", "/compiled_tailwind.css",
 		"/prism_bundle.js", "/diff_worker.js", "/audio_processor.js", "/icon.png", "/symbols-icons/file.svg",
 	}
@@ -838,13 +848,18 @@ func TestRelayGuardMiddleware_DesktopStaticAssets(t *testing.T) {
 		}
 	}
 
-	// Malformed or nested /c/* GET paths MUST still be rejected with 426 on relay transport
+	// Malformed or nested SPA GET paths MUST still be rejected with 426 on relay transport
 	for _, badGet := range []string{
 		"/c/",
 		"/c/foo/bar",
 		"/c/../gateway/status",
 		"/c/app.js",
 		"/c/.hidden",
+		"/settings/evil",
+		"/customizations/plugins/app.js",
+		"/customizations/marketplaces/official/unknown/id1",
+		"/sidecars/a/b",
+		"/forked/onlyone",
 	} {
 		req := httptest.NewRequest(http.MethodGet, badGet, nil)
 		req = req.WithContext(WithRelayTransport(req.Context()))
@@ -855,7 +870,7 @@ func TestRelayGuardMiddleware_DesktopStaticAssets(t *testing.T) {
 		}
 	}
 
-	// Plaintext desktop RPCs, artifacts & POST /c/* smuggling MUST still be rejected with 426 on relay transport
+	// Plaintext desktop RPCs, artifacts & POST SPA smuggling MUST still be rejected with 426 on relay transport
 	for _, blocked := range []string{
 		"/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories",
 		"/static/artifacts/c1/img.png",
@@ -863,6 +878,9 @@ func TestRelayGuardMiddleware_DesktopStaticAssets(t *testing.T) {
 		"/api/v1/auth/pair",
 		"/c/StartCascade",
 		"/c/57cc0137-5843-411e-86c0-fbc4a47416cb",
+		"/settings",
+		"/customizations/plugins/my-plugin",
+		"/sidecars/sc-1",
 	} {
 		req := httptest.NewRequest(http.MethodPost, blocked, nil)
 		req = req.WithContext(WithRelayTransport(req.Context()))
