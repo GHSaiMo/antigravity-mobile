@@ -463,14 +463,21 @@ func executePairCmd(args []string, opts globalCLIOptions, deps pairDeps) int {
 
 	portExplicit := false
 	waitSessionExplicit := false
+	timeoutExplicit := false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "port":
 			portExplicit = true
 		case "wait-session":
 			waitSessionExplicit = true
+		case "timeout":
+			timeoutExplicit = true
 		}
 	})
+	effectiveTimeout := *timeoutFlag
+	if *waitFlag && !timeoutExplicit {
+		effectiveTimeout = maxPairWaitTimeoutSec
+	}
 
 	shouldCopy := *copyFlag || *copyShortFlag
 	uriOnly := *uriOnlyFlag
@@ -545,11 +552,22 @@ func executePairCmd(args []string, opts globalCLIOptions, deps pairDeps) int {
 
 	// Step 2 of two-step pairing: wait for an existing session_id to finish.
 	if waitSessionID != "" {
-		return executePairWaitSession(ctx, waitSessionID, *timeoutFlag, disc, adminToken, opts, deps)
+		return executePairWaitSession(ctx, waitSessionID, effectiveTimeout, disc, adminToken, opts, deps)
 	}
 
 	if *hubFlag {
 		return executeHubPairCmd(ctx, disc, adminToken, uriOnly, shouldCopy, opts, deps)
+	}
+
+	if *waitFlag && !disc.Probe.SupportsLocalPairWait {
+		return emitPairError(
+			opts,
+			deps,
+			cliErrConflict,
+			"running gateway version does not support --wait pairing session tracking; restart the gateway to upgrade",
+			nil,
+			map[string]any{"running_version": disc.Probe.Version},
+		)
 	}
 
 	sessionURL := disc.Listen.ProbeURL + "/api/v1/auth/session"
@@ -665,7 +683,7 @@ func executePairCmd(args []string, opts globalCLIOptions, deps pairDeps) int {
 			_, _ = fmt.Fprintln(deps.stderr, "⚠️  Running gateway does not support --wait session tracking.")
 			return 1
 		}
-		return executePairWaitSession(ctx, sessionResp.SessionID, *timeoutFlag, disc, adminToken, opts, deps)
+		return executePairWaitSession(ctx, sessionResp.SessionID, effectiveTimeout, disc, adminToken, opts, deps)
 	}
 	return 0
 }

@@ -209,7 +209,7 @@ func TestExecutePairCmd_JSONQuietRateLimitAndWaitSession(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/api/v1/version":
-				_, _ = w.Write([]byte(`{"version":"1.3.5","app_name":"Multigravity","local_pair_wait":true,"gateway_id":"gw_pair_1"}`))
+				_, _ = w.Write([]byte(`{"version":"1.3.5","app_name":"Multigravity","local_pair_wait":true,"local_pair_quiet":true,"gateway_id":"gw_pair_1"}`))
 			case "/healthz":
 				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.5"}`))
 			case "/api/v1/auth/session":
@@ -341,7 +341,7 @@ func TestExecutePairCmd_JSONQuietRateLimitAndWaitSession(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			switch r.URL.Path {
 			case "/api/v1/version":
-				_, _ = w.Write([]byte(`{"version":"1.3.3","app_name":"Multigravity","local_shutdown":true}`))
+				_, _ = w.Write([]byte(`{"version":"1.3.3","app_name":"Multigravity","local_shutdown":true,"local_pair_wait":true}`))
 			case "/healthz":
 				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.3"}`))
 			case "/api/v1/auth/session":
@@ -827,6 +827,31 @@ func TestExecuteClearCmd_GuardsFailClosedAndOffline(t *testing.T) {
 		_ = json.Unmarshal(out.Bytes(), &lockEnv)
 		if lockEnv.Error == nil || lockEnv.Error.Code != cliErrConflict {
 			t.Fatalf("expected conflict on acquireLock failure, got %+v", lockEnv)
+		}
+
+		// External auth_store.json outside dataDir -> must refuse offline mutation with conflict!
+		externalStore := filepath.Join(t.TempDir(), "external_auth_store.json")
+		if err := os.WriteFile(externalStore, []byte(`[{"device_id":"dev_ext","device_name":"Ext","platform":"ios"}]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out.Reset()
+		code = executeClearCmd([]string{"dev_ext"}, globalCLIOptions{JSON: true}, devicesDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      newLocalStatusHTTPClient(200 * time.Millisecond),
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return deadPort },
+			getDataDir:      func() string { return tmpDir },
+			probeLockHeld:   func(string) (bool, bool) { return false, false },
+			acquireLock:     acquireInstanceLock,
+			authStorePath:   func() string { return externalStore },
+		})
+		if code == 0 {
+			t.Fatalf("expected conflict when offline clear targets external auth store outside dataDir")
+		}
+		_ = json.Unmarshal(out.Bytes(), &lockEnv)
+		if lockEnv.Error == nil || lockEnv.Error.Code != cliErrConflict {
+			t.Fatalf("expected conflict for external auth store, got %+v", lockEnv)
 		}
 
 		// Stopped cleanly -> single device removal then --all --yes (holding real exclusive gateway.lock!)

@@ -809,7 +809,7 @@ func probeRunningMultigravityTarget(
 		res.GatewayID = liveGWID
 		res.SupportsLocalShutdown = verResp.LocalShutdown
 		res.SupportsLocalPairWait = verResp.LocalPairWait
-		res.SupportsLocalPairQuiet = verResp.LocalPairQuiet || verResp.LocalPairWait
+		res.SupportsLocalPairQuiet = verResp.LocalPairQuiet
 		res.ForeignProcess = false
 		res.ProfileMismatch = false
 		return res

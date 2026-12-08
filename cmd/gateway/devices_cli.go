@@ -68,8 +68,9 @@ type devicesDeps struct {
 
 // resolveGatewayAuthStorePath matches gateway startup precedence (AUTH_STORE_PATH first, then
 // MULTIGRAVITY_AUTH_STORE_PATH, then <dataDir>/auth_store.json) and anchors relative overrides
-// to the active data directory so service startup and offline CLI invocations always target the
-// exact same file regardless of working directory.
+// to the active data directory so service startup and offline CLI invocations target the same file
+// regardless of working directory. For seamless upgrades, if a relative override does not yet exist
+// under dataDir but already exists relative to the current working directory, the existing file is used.
 func resolveGatewayAuthStorePath() string {
 	var raw string
 	if custom := strings.TrimSpace(os.Getenv("AUTH_STORE_PATH")); custom != "" {
@@ -81,11 +82,37 @@ func resolveGatewayAuthStorePath() string {
 	}
 	resolved := auth.ResolvePath(raw)
 	if !filepath.IsAbs(resolved) {
-		if base := absCleanPath(config.GetDataDir()); base != "" {
-			resolved = filepath.Join(base, resolved)
+		base := absCleanPath(config.GetDataDir())
+		anchored := resolved
+		if base != "" {
+			anchored = filepath.Join(base, resolved)
 		}
+		if _, err := os.Stat(anchored); os.IsNotExist(err) {
+			if legacyAbs, absErr := filepath.Abs(resolved); absErr == nil {
+				if _, legErr := os.Stat(legacyAbs); legErr == nil {
+					return filepath.Clean(legacyAbs)
+				}
+			}
+		}
+		return filepath.Clean(anchored)
 	}
 	return filepath.Clean(resolved)
+}
+
+func isPathWithinDir(filePath, dirPath string) bool {
+	f := absCleanPath(filePath)
+	d := absCleanPath(dirPath)
+	if f == "" || d == "" {
+		return false
+	}
+	if sameFilePath(f, d) {
+		return true
+	}
+	rel, err := filepath.Rel(d, f)
+	if err != nil {
+		return false
+	}
+	return rel != ".." && !strings.HasPrefix(rel, ".."+string(os.PathSeparator)) && !filepath.IsAbs(rel)
 }
 
 func defaultDevicesDeps() devicesDeps {
@@ -706,26 +733,38 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 		storePath = resolveGatewayAuthStorePath()
 	}
 
+	// Refuse offline mutation when the resolved store lives outside disc.DataDir (e.g. a shell-exported
+	// external AUTH_STORE_PATH shared across profiles), because <disc.DataDir>/gateway.lock cannot
+	// prove another profile's live gateway is not holding that store in memory.
+	if disc.DataDir != "" && !isPathWithinDir(storePath, disc.DataDir) {
+		return emitDevicesError(
+			opts,
+			deps,
+			"clear",
+			cliErrConflict,
+			fmt.Sprintf("refusing offline credential mutation for external auth store %s outside data directory %s; target the running gateway instead", storePath, disc.DataDir),
+			map[string]any{"data_dir": disc.DataDir, "auth_store_path": storePath},
+		)
+	}
+
 	// Offline path: hold the exclusive gateway.lock throughout offline store inspection and
-	// persistence whenever EITHER dataDir exists OR the target storePath exists (including
-	// external AUTH_STORE_PATH overrides), so a concurrently starting gateway or sibling clear
+	// persistence whenever dataDir exists so a concurrently starting gateway or sibling clear
 	// cannot observe stale credentials or race on auth_store.json.
-	_, dirStatErr := os.Stat(disc.DataDir)
-	_, storeStatErr := os.Stat(storePath)
-	needOfflineLock := disc.DataDir != "" && deps.acquireLock != nil && (dirStatErr == nil || !os.IsNotExist(storeStatErr))
-	if needOfflineLock {
-		offlineLock, lockErr := deps.acquireLock(disc.DataDir)
-		if lockErr != nil {
-			return emitDevicesError(
-				opts,
-				deps,
-				"clear",
-				cliErrConflict,
-				fmt.Sprintf("gateway or another operation holds the instance lock in %s; refusing offline credential mutation", disc.DataDir),
-				map[string]any{"data_dir": disc.DataDir},
-			)
+	if disc.DataDir != "" && deps.acquireLock != nil {
+		if _, dirStatErr := os.Stat(disc.DataDir); dirStatErr == nil {
+			offlineLock, lockErr := deps.acquireLock(disc.DataDir)
+			if lockErr != nil {
+				return emitDevicesError(
+					opts,
+					deps,
+					"clear",
+					cliErrConflict,
+					fmt.Sprintf("gateway or another operation holds the instance lock in %s; refusing offline credential mutation", disc.DataDir),
+					map[string]any{"data_dir": disc.DataDir},
+				)
+			}
+			defer offlineLock.Release()
 		}
-		defer offlineLock.Release()
 	}
 
 	// Avoid creating auth_salt / auth_store.json when no local device store exists yet.
@@ -846,7 +885,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 				"⚠️  [โหมดออฟไลน์] เพิกถอนอุปกรณ์ไม่สำเร็จ: %v\n",
 				rmErr,
 			))
-			return 0
+			return 1
 		}
 		return emitDevicesError(opts, deps, "clear", cliErrInternalError, fmt.Sprintf("failed to revoke device %q: %v", deviceID, rmErr), map[string]any{"device_id": deviceID})
 	}
