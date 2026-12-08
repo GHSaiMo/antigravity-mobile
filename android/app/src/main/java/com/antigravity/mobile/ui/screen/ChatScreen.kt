@@ -5060,19 +5060,24 @@ fun ChatScreen(
                                     }
                                 }
                                 else -> {
-                                    // Voice Mode button: 1:1 Desktop Antigravity styling parity
+                                    // Voice Mode button: soft translucent Indigo surface aligned with active theme (incl. Nord)
+                                    val voiceBg = colors.accentIndigo.copy(
+                                        alpha = if (colors.isDark) (if (colors.useNord) 0.22f else 0.20f) else 0.12f
+                                    )
+                                    val voiceBorder = colors.accentIndigo.copy(
+                                        alpha = if (colors.isDark) (if (colors.useNord) 0.34f else 0.30f) else 0.18f
+                                    )
+                                    val voiceTint = if (colors.isDark) {
+                                        androidx.compose.ui.graphics.lerp(colors.accentIndigo, Color.White, 0.44f)
+                                    } else {
+                                        colors.accentIndigo
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .size(44.dp)
-                                            .shadow(
-                                                elevation = 2.dp,
-                                                shape = CircleShape,
-                                                ambientColor = Color.Black.copy(alpha = 0.2f),
-                                                spotColor = Color.Black.copy(alpha = 0.3f)
-                                            )
                                             .clip(CircleShape)
-                                            .background(if (isDictating) colors.accentRed else Color(0xFF475558))
-                                            .border(0.8.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                                            .background(voiceBg)
+                                            .border(0.8.dp, voiceBorder, CircleShape)
                                             .combinedClickable(
                                                 onClick = {
                                                     haptic.medium()
@@ -5093,7 +5098,7 @@ fun ChatScreen(
                                     ) {
                                         AntigravityVoiceIcon(
                                             modifier = Modifier.size(22.dp),
-                                            tint = Color.White
+                                            tint = voiceTint
                                         )
                                     }
                                 }

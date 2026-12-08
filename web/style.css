@@ -2472,30 +2472,43 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
 }
 
 .btn-action-circle.voice-mode {
-  background-color: #475558;
-  color: #ffffff;
-  border: 0.8px solid rgba(255, 255, 255, 0.16);
-  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.16);
+  background-color: rgba(94, 92, 230, 0.20);
+  background-color: color-mix(in srgb, var(--ios-indigo) 20%, transparent);
+  color: #a5a6f6;
+  color: color-mix(in srgb, var(--ios-indigo) 56%, #ffffff);
+  border: 0.8px solid rgba(94, 92, 230, 0.30);
+  border-color: color-mix(in srgb, var(--ios-indigo) 30%, transparent);
+  box-shadow: none;
 }
 
 @media (prefers-color-scheme: light) {
   :root:not([data-theme="dark"]) .btn-action-circle.voice-mode {
-    background-color: #435155;
-    color: #ffffff;
-    border: 0.8px solid rgba(255, 255, 255, 0.14);
+    background-color: rgba(88, 86, 214, 0.12);
+    background-color: color-mix(in srgb, var(--ios-indigo) 12%, transparent);
+    color: var(--ios-indigo);
+    border: 0.8px solid rgba(88, 86, 214, 0.18);
+    border-color: color-mix(in srgb, var(--ios-indigo) 18%, transparent);
+    box-shadow: none;
   }
 }
 
 :root[data-theme="light"] .btn-action-circle.voice-mode {
-  background-color: #435155;
-  color: #ffffff;
-  border: 0.8px solid rgba(255, 255, 255, 0.14);
+  background-color: rgba(88, 86, 214, 0.12);
+  background-color: color-mix(in srgb, var(--ios-indigo) 12%, transparent);
+  color: var(--ios-indigo);
+  border: 0.8px solid rgba(88, 86, 214, 0.18);
+  border-color: color-mix(in srgb, var(--ios-indigo) 18%, transparent);
+  box-shadow: none;
 }
 
 :root[data-theme="dark"] .btn-action-circle.voice-mode {
-  background-color: #475558;
-  color: #ffffff;
-  border: 0.8px solid rgba(255, 255, 255, 0.16);
+  background-color: rgba(94, 92, 230, 0.20);
+  background-color: color-mix(in srgb, var(--ios-indigo) 20%, transparent);
+  color: #a5a6f6;
+  color: color-mix(in srgb, var(--ios-indigo) 56%, #ffffff);
+  border: 0.8px solid rgba(94, 92, 230, 0.30);
+  border-color: color-mix(in srgb, var(--ios-indigo) 30%, transparent);
+  box-shadow: none;
 }
 
 .btn-action-circle.hangup-mode {
@@ -11580,6 +11593,8 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 }
 .btn-action-circle.dictating {
   background: #ff453a !important;
+  color: #ffffff !important;
+  border-color: transparent !important;
   box-shadow: 0 0 0 6px rgba(255,69,58,0.25);
 }
 

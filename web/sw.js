@@ -1,8 +1,8 @@
-const CACHE_NAME = "antigravity-mobile-v164";
+const CACHE_NAME = "antigravity-mobile-v165";
 const ASSETS = [
   "/",
   "/index.html",
-  "/style.css?v=106",
+  "/style.css?v=107",
   "/js/boot.js?v=5",
   "/js/embed_sandbox.html?v=1",
   "/js/i18n.js?v=44",

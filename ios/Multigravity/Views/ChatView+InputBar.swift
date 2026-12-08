@@ -2366,34 +2366,61 @@ private struct VoiceModeButton: View {
     let onStartDictation: () -> Void
     let onStopDictation: () -> Void
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var isPressing = false
     @State private var hasTriggeredDictation = false
     @State private var didStopDictationInCurrentPress = false
     @State private var holdTask: Task<Void, Never>? = nil
     @GestureState private var isGestureActive = false
 
+    private var buttonFillColor: Color {
+        if isDictating {
+            return Color.indigo
+        }
+        if isPressing {
+            return Color.indigo.opacity(colorScheme == .dark ? 0.32 : 0.22)
+        }
+        return Color.indigo.opacity(colorScheme == .dark ? 0.20 : 0.12)
+    }
+
+    private var buttonBorderColor: Color {
+        if isDictating {
+            return Color.white.opacity(0.35)
+        }
+        if isPressing {
+            return Color.indigo.opacity(colorScheme == .dark ? 0.45 : 0.30)
+        }
+        return Color.indigo.opacity(colorScheme == .dark ? 0.30 : 0.18)
+    }
+
+    private var iconForegroundColor: Color {
+        if isDictating {
+            return .white
+        }
+        if colorScheme == .dark {
+            return isPressing
+                ? .white
+                : Color(red: 165/255.0, green: 166/255.0, blue: 246/255.0)
+        }
+        return Color.indigo
+    }
+
     var body: some View {
         ZStack {
             Circle()
-                .fill(isDictating ? Color.indigo : (isPressing ? Color.indigo.opacity(0.85) : Color(uiColor: UIColor { trait in
-                    if trait.userInterfaceStyle == .dark {
-                        return UIColor(red: 71/255.0, green: 85/255.0, blue: 88/255.0, alpha: 1.0)
-                    } else {
-                        return UIColor(red: 67/255.0, green: 81/255.0, blue: 85/255.0, alpha: 1.0)
-                    }
-                })))
+                .fill(buttonFillColor)
                 .frame(width: diameter, height: diameter)
                 .overlay(
                     Circle()
-                        .stroke(Color.white.opacity(isDictating ? 0.35 : 0.14), lineWidth: isDictating ? 1.5 : 0.8)
+                        .stroke(buttonBorderColor, lineWidth: isDictating ? 1.5 : 0.8)
                 )
-                .shadow(color: isDictating ? Color.indigo.opacity(0.4) : Color.black.opacity(0.16), radius: isDictating ? 6 : 3, x: 0, y: isDictating ? 2 : 1.5)
+                .shadow(color: isDictating ? Color.indigo.opacity(0.4) : .clear, radius: isDictating ? 6 : 0, x: 0, y: isDictating ? 2 : 0)
                 .scaleEffect(isDictating ? 1.08 : (isPressing ? 0.94 : 1.0))
                 .animation(.spring(response: 0.25, dampingFraction: 0.7), value: isDictating)
                 .animation(.spring(response: 0.2, dampingFraction: 0.7), value: isPressing)
 
             AntigravityVoiceShape()
-                .fill(Color.white)
+                .fill(iconForegroundColor)
                 .frame(width: round(diameter * 0.5), height: round(diameter * 0.5))
                 .scaleEffect(isDictating ? 1.1 : 1.0)
         }
