@@ -4722,19 +4722,17 @@ public struct ConversationListView: View {
         let indent = CGFloat(min(item.nestingDepth, 3) * 14)
         
         return VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .top, spacing: 6) {
+            HStack(alignment: .center, spacing: 6) {
                 if item.isPinned {
                     Image(systemName: "pin.fill")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.orange)
-                        .padding(.top, 3)
                 }
                 
                 if item.nestingDepth > 0 || (item.parentConversationId != nil && !item.parentConversationId!.isEmpty) {
                     Image(systemName: "arrow.turn.down.right")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundColor(.indigo)
-                        .padding(.top, 2)
                 }
 
                 if item.hasSwarm {
@@ -4745,7 +4743,6 @@ public struct ConversationListView: View {
                         height: 18
                     )
                     .fixedSize()
-                    .padding(.top, 0.5)
                     .accessibilityLabel(String(localized: "蜂群会话"))
                 }
                 
@@ -4860,7 +4857,6 @@ public struct ConversationListView: View {
                             .frame(width: 6, height: 6)
                     }
                     .frame(width: 16, height: 16)
-                    .padding(.top, 2)
                 } else if hasDraft {
                     Text(ConversationStatusBadgeStrings.draft)
                         .font(.system(size: 11, weight: .bold))
