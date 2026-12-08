@@ -112,7 +112,8 @@ test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail,
   const yesterday = new Date(2026, 11, 4, 9, 5, 3).toISOString();
   const lastYear = new Date(2025, 0, 15, 8, 9, 10).toISOString();
 
-  assert.equal(mt.dividerLabel(t1, "", now), "今天 16:20");
+  assert.equal(mt.dividerLabel(t1, "", now), "16:20");
+  assert.equal(mt.dividerLabel(t1, yesterday, now), "16:20");
   assert.equal(mt.dividerLabel(t2, t1, now), "");
   assert.equal(mt.dividerLabel(t3, t2, now), "16:27");
   assert.equal(mt.dividerLabel(yesterday, "", now), "昨天 09:05");

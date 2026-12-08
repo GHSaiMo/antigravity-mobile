@@ -2953,7 +2953,7 @@ const MgyMessageTime = (() => {
     const isCrossDay = !prev || !isSameDay(cur, prev);
     if (isCrossDay || Math.abs(cur.getTime() - prev.getTime()) >= FIVE_MIN_MS) {
       if (isSameDay(cur, now)) {
-        return isCrossDay ? `${_tr("今天")} ${formatHm(cur)}` : formatHm(cur);
+        return formatHm(cur);
       }
       return formatMinuteContext(cur, now);
     }

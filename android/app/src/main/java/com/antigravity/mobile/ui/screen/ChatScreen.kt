@@ -6542,19 +6542,15 @@ private fun MessageTimeDividerPill(text: String) {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(top = 8.dp, bottom = 2.dp),
+            .padding(top = 14.dp, bottom = 14.dp),
         contentAlignment = Alignment.Center
     ) {
         Text(
             text = text,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Medium,
-            color = colors.textSecondary.copy(alpha = 0.85f),
-            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum"),
-            modifier = Modifier
-                .clip(CircleShape)
-                .background(colors.textPrimary.copy(alpha = 0.055f))
-                .padding(horizontal = 9.dp, vertical = 2.5.dp)
+            fontSize = 12.sp,
+            fontWeight = FontWeight.Normal,
+            color = colors.textSecondary.copy(alpha = 0.82f),
+            style = LocalTextStyle.current.copy(fontFeatureSettings = "tnum")
         )
     }
 }

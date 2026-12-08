@@ -667,7 +667,7 @@ object MessageTimestampFormatter {
         val curDate = cur.toLocalDate()
         val hm = cur.format(hmFmt)
         return when {
-            curDate == today -> if (isCrossDay) "${"今天".loc} $hm" else hm
+            curDate == today -> hm
             curDate == today.minusDays(1) -> "${"昨天".loc} $hm"
             curDate.year == today.year -> cur.format(mdHmFmt)
             else -> cur.format(ymdHmFmt)
