@@ -11,6 +11,8 @@ public final class ProjectCacheManager: @unchecked Sendable {
     private var memProjects: [ProjectItem]?
     private var inFlightFetch: (id: UInt64, key: String, task: Task<[ProjectItem], Never>)?
     private var nextFetchID: UInt64 = 0
+    private var lastSuccessfulFetchAtByKey: [String: Date] = [:]
+    private static let fetchTTL: TimeInterval = 20.0
 
     private init() {
         let fm = FileManager.default
@@ -34,6 +36,7 @@ public final class ProjectCacheManager: @unchecked Sendable {
         storageNamespace = namespace
         memProjects = nil
         inFlightFetch = nil
+        lastSuccessfulFetchAtByKey.removeAll()
         lock.unlock()
     }
 
@@ -41,6 +44,7 @@ public final class ProjectCacheManager: @unchecked Sendable {
         lock.lock()
         if storageNamespace == namespace {
             memProjects = nil
+            lastSuccessfulFetchAtByKey.removeAll()
         }
         lock.unlock()
         let url = fileURL(forNamespace: namespace)
@@ -107,6 +111,24 @@ public final class ProjectCacheManager: @unchecked Sendable {
         lock.withLock { storageNamespace }
     }
 
+    private func cachedProjectsIfFresh(startEpoch: UInt64, url: URL) -> [ProjectItem]? {
+        lock.withLock {
+            let key = "\(startEpoch)|\(storageNamespace)|\(url.absoluteString)"
+            guard let cached = memProjects, !cached.isEmpty,
+                  let lastFetched = lastSuccessfulFetchAtByKey[key],
+                  Date().timeIntervalSince(lastFetched) < Self.fetchTTL else {
+                return nil
+            }
+            return cached
+        }
+    }
+
+    private func recordSuccessfulFetch(key: String) {
+        lock.withLock {
+            lastSuccessfulFetchAtByKey[key] = Date()
+        }
+    }
+
     private func acquireOrStartFetchTask(startEpoch: UInt64, url: URL) -> Task<[ProjectItem], Never> {
         lock.withLock {
             let startNamespace = storageNamespace
@@ -127,6 +149,7 @@ public final class ProjectCacheManager: @unchecked Sendable {
                     }
                     if !fetched.isEmpty {
                         self.saveProjects(fetched)
+                        self.recordSuccessfulFetch(key: key)
                         return fetched
                     }
                 } catch {
@@ -141,7 +164,7 @@ public final class ProjectCacheManager: @unchecked Sendable {
 
     /// Asynchronously fetches upstream projects from the gateway and saves them to local cache.
     @discardableResult
-    public func fetchAndCacheProjects(baseURL: URL? = nil) async -> [ProjectItem] {
+    public func fetchAndCacheProjects(baseURL: URL? = nil, force: Bool = false) async -> [ProjectItem] {
         guard AppSettings.shared.isPaired else {
             return loadProjects()
         }
@@ -150,6 +173,9 @@ public final class ProjectCacheManager: @unchecked Sendable {
         }
 
         let startEpoch = GatewayRuntimeState.shared.epoch
+        if !force, let fresh = cachedProjectsIfFresh(startEpoch: startEpoch, url: url) {
+            return fresh
+        }
         let task = acquireOrStartFetchTask(startEpoch: startEpoch, url: url)
         return await task.value
     }

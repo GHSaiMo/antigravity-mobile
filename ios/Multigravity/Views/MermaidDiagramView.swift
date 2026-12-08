@@ -3,6 +3,7 @@ import WebKit
 
 public struct MermaidDiagramView: View {
     public let code: String
+    public let isStreaming: Bool
     
     public enum ViewMode: String, CaseIterable, Identifiable {
         case diagram = "图表"
@@ -25,8 +26,9 @@ public struct MermaidDiagramView: View {
     @State private var isCopied: Bool = false
     @Environment(\.colorScheme) private var colorScheme
     
-    public init(code: String) {
+    public init(code: String, isStreaming: Bool = false) {
         self.code = code
+        self.isStreaming = isStreaming
     }
     
     public var body: some View {
@@ -75,8 +77,8 @@ public struct MermaidDiagramView: View {
                 .fixedSize(horizontal: true, vertical: false)
                 .layoutPriority(1)
                 
-                // Fullscreen button (only in diagram mode)
-                if viewMode == .diagram && renderError == nil {
+                // Fullscreen button (only in settled diagram mode)
+                if !isStreaming && viewMode == .diagram && renderError == nil {
                     Button(action: {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         isFullscreen = true
@@ -121,7 +123,7 @@ public struct MermaidDiagramView: View {
             Divider()
             
             // Content
-            if viewMode == .diagram {
+            if viewMode == .diagram && !isStreaming {
                 if let error = renderError {
                     // Fallback on Mermaid syntax error
                     VStack(alignment: .leading, spacing: 8) {
@@ -238,6 +240,24 @@ public struct MermaidDiagramView: View {
         )
         .sheet(isPresented: $isFullscreen) {
             MermaidFullscreenViewer(code: code)
+        }
+        .onChange(of: code) { _, _ in
+            if renderError != nil {
+                renderError = nil
+            }
+            if rendererCrashed {
+                rendererCrashed = false
+            }
+        }
+        .onChange(of: isStreaming) { _, streaming in
+            if !streaming {
+                if renderError != nil {
+                    renderError = nil
+                }
+                if rendererCrashed {
+                    rendererCrashed = false
+                }
+            }
         }
     }
 }

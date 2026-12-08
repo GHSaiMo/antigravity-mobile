@@ -92,6 +92,15 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
             self.lastUpdated = lastUpdated
         }
         
+        private nonisolated static let isoDateLock = NSLock()
+        private nonisolated(unsafe) static let isoDateFormatter = ISO8601DateFormatter()
+
+        private nonisolated static func parseISODate(_ raw: String) -> Date? {
+            isoDateLock.lock()
+            defer { isoDateLock.unlock() }
+            return isoDateFormatter.date(from: raw)
+        }
+
         public init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             self.conversationTitle = try container.decodeIfPresent(String.self, forKey: .conversationTitle) ?? ""
@@ -114,7 +123,7 @@ nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable 
                     self.lastUpdated = Date(timeIntervalSinceReferenceDate: numericTs)
                 }
             } else if let isoStr = try? container.decodeIfPresent(String.self, forKey: .lastUpdated),
-                      let parsed = ISO8601DateFormatter().date(from: isoStr) {
+                      let parsed = Self.parseISODate(isoStr) {
                 self.lastUpdated = parsed
             } else {
                 self.lastUpdated = Date()

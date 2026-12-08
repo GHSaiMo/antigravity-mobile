@@ -3,6 +3,11 @@ import SwiftUI
 // MARK: - Markdown Parser
 
 public enum MarkdownParser {
+    private nonisolated static let alertHeaderRegex = try? NSRegularExpression(
+        pattern: #"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s*(.*))?$"#,
+        options: [.caseInsensitive]
+    )
+
     public static func parse(_ text: String) -> [MarkdownBlock] {
         parse(text, startBlockIdx: 0)
     }
@@ -377,8 +382,7 @@ public enum MarkdownParser {
                 
                 if !quoteLines.isEmpty {
                     let firstLine = quoteLines[0].trimmingCharacters(in: .whitespaces)
-                    let alertPattern = #"^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\](?:\s*(.*))?$"#
-                    if let regex = try? NSRegularExpression(pattern: alertPattern, options: [.caseInsensitive]),
+                    if let regex = Self.alertHeaderRegex,
                        let match = regex.firstMatch(in: firstLine, options: [], range: NSRange(location: 0, length: (firstLine as NSString).length)) {
                         let nsFirstLine = firstLine as NSString
                         let tag = nsFirstLine.substring(with: match.range(at: 1)).lowercased()

@@ -217,6 +217,14 @@ public final class ChatViewModel {
     /// Oversized videos awaiting user confirmation to hardware-compress into MP4 before uploading.
     public var pendingOversizedVideos: [PendingOversizedVideo] = []
     @ObservationIgnored var fileUploadTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored nonisolated(unsafe) var networkRoutingObserver: NSObjectProtocol?
+
+    deinit {
+        if let observer = networkRoutingObserver {
+            NotificationCenter.default.removeObserver(observer)
+            networkRoutingObserver = nil
+        }
+    }
     /// One-shot flag to select the first `[placeholder]` after inserting a workflow template.
     public var pendingSelectFirstPlaceholder: Bool = false
     /// UTF-16 lower bound for searching `[placeholder]` so appended templates don't jump back to pre-existing brackets.

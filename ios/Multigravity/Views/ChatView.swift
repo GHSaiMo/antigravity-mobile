@@ -949,12 +949,6 @@ public struct ChatView: View {
             .onChange(of: scenePhase) { _, newPhase in
                 handleScenePhaseChange(newPhase)
             }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-                handleAppDidBecomeActive()
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-                handleAppDidEnterBackground()
-            }
             .onReceive(NotificationCenter.default.publisher(for: .audioRecordingDidFinishFromLiveActivity)) { notif in
                 handleLiveActivityRecordingFinished(notif)
             }
@@ -1520,6 +1514,9 @@ public struct ChatView: View {
 
     private func handleScenePhaseChange(_ newPhase: ScenePhase) {
         if newPhase == .active {
+            if !viewModel.cascadeId.isEmpty {
+                PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId, approvalOnly: true)
+            }
             viewModel.restoreDraftsIfNeeded()
             Task {
                 await viewModel.resumeActiveSession()
@@ -1531,22 +1528,6 @@ public struct ChatView: View {
                 viewModel.handleAppBackground()
             }
         }
-    }
-
-    private func handleAppDidBecomeActive() {
-        if !viewModel.cascadeId.isEmpty {
-            PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId, approvalOnly: true)
-        }
-        viewModel.restoreDraftsIfNeeded()
-        Task {
-            await viewModel.resumeActiveSession()
-        }
-    }
-
-    private func handleAppDidEnterBackground() {
-        viewModel.saveCurrentDraft()
-        RoamingDraftSyncManager.shared.flushAllDirtyDraftsForBackground()
-        viewModel.handleAppBackground()
     }
 
     private func handleLiveActivityRecordingFinished(_ notif: Notification) {

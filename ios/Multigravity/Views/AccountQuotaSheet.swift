@@ -1257,38 +1257,47 @@ public struct AccountQuotaSheet: View {
         return localized
     }
     
+    private static let isoFractionFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return f
+    }()
+
+    private static let isoStandardFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withInternetDateTime]
+        return f
+    }()
+
+    private static let fallbackISOParser: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
+        return df
+    }()
+
+    private static let resetOutputFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
+        df.dateFormat = "MM/dd HH:mm"
+        return df
+    }()
+
     private func formatEstimatedResetTime(_ resetTimeStr: String?) -> String? {
         guard let resetTimeStr = resetTimeStr, !resetTimeStr.isEmpty else {
             return nil
         }
         
-        let date: Date?
-        let fmtFraction = ISO8601DateFormatter()
-        fmtFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = fmtFraction.date(from: resetTimeStr) {
-            date = d
-        } else {
-            let fmtStandard = ISO8601DateFormatter()
-            fmtStandard.formatOptions = [.withInternetDateTime]
-            if let d = fmtStandard.date(from: resetTimeStr) {
-                date = d
-            } else {
-                let df = DateFormatter()
-                df.locale = Locale(identifier: "en_US_POSIX")
-                df.dateFormat = "yyyy-MM-dd'T'HH:mm:ssZ"
-                date = df.date(from: resetTimeStr)
-            }
-        }
+        let date = Self.isoFractionFormatter.date(from: resetTimeStr)
+            ?? Self.isoStandardFormatter.date(from: resetTimeStr)
+            ?? Self.fallbackISOParser.date(from: resetTimeStr)
         
         guard let validDate = date else {
             return nil
         }
         
-        let outputFormatter = DateFormatter()
-        outputFormatter.locale = Locale(identifier: "en_US_POSIX")
-        outputFormatter.timeZone = TimeZone.current
-        outputFormatter.dateFormat = "MM/dd HH:mm"
-        return "(\(outputFormatter.string(from: validDate)))"
+        return "(\(Self.resetOutputFormatter.string(from: validDate)))"
     }
     
     private func colorForPercent(_ p: Double) -> Color {

@@ -4,18 +4,30 @@ import WidgetKit
 import ActivityKit
 import AppIntents
 
+private enum LiveActivityRegex {
+    static let redactionPatterns: [(regex: NSRegularExpression, template: String)] = {
+        let specs: [(String, String)] = [
+            (#"(?i)(Bearer\s+)[A-Za-z0-9._\-~+/=]+"#, "$1***"),
+            (#"(?i)((?:token|api[_-]?key|password|passwd|secret|auth_token)=)[^\s&"']+"#, "$1***"),
+            (#"(-w\s+)[^\s"']+"#, "$1***")
+        ]
+        return specs.compactMap { pat, repl in
+            guard let regex = try? NSRegularExpression(pattern: pat) else { return nil }
+            return (regex, repl)
+        }
+    }()
+
+    static let headingMarker = try? NSRegularExpression(pattern: #"(?m)^#{1,6}\s+"#)
+    static let quoteMarker = try? NSRegularExpression(pattern: #"(?m)^>\s+"#)
+    static let listMarker = try? NSRegularExpression(pattern: #"(?m)^[-*+]\s+"#)
+    static let multiNewline = try? NSRegularExpression(pattern: #"\n{2,}"#)
+}
+
 private func redactLiveActivityCommand(_ raw: String) -> String {
     var out = raw
-    let patterns: [(String, String)] = [
-        (#"(?i)(Bearer\s+)[A-Za-z0-9._\-~+/=]+"#, "$1***"),
-        (#"(?i)((?:token|api[_-]?key|password|passwd|secret|auth_token)=)[^\s&"']+"#, "$1***"),
-        (#"(-w\s+)[^\s"']+"#, "$1***")
-    ]
-    for (pat, repl) in patterns {
-        if let regex = try? NSRegularExpression(pattern: pat) {
-            let range = NSRange(out.startIndex..<out.endIndex, in: out)
-            out = regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: repl)
-        }
+    for entry in LiveActivityRegex.redactionPatterns {
+        let range = NSRange(out.startIndex..<out.endIndex, in: out)
+        out = entry.regex.stringByReplacingMatches(in: out, options: [], range: range, withTemplate: entry.template)
     }
     return out
 }
@@ -1017,12 +1029,20 @@ private func renderMarkdownText(_ rawText: String, defaultColor: Color, isDark: 
         return AttributedString("")
     }
     
-    // Clean block markers (titles, quotes, list bullets)
+    // Clean block markers (titles, quotes, list bullets) using precompiled regexes
     var cleaned = trimmed
-    cleaned = cleaned.replacingOccurrences(of: #"(?m)^#{1,6}\s+"#, with: "", options: .regularExpression)
-    cleaned = cleaned.replacingOccurrences(of: #"(?m)^>\s+"#, with: "", options: .regularExpression)
-    cleaned = cleaned.replacingOccurrences(of: #"(?m)^[-*+]\s+"#, with: "", options: .regularExpression)
-    cleaned = cleaned.replacingOccurrences(of: #"\n{2,}"#, with: "\n", options: .regularExpression)
+    if let r = LiveActivityRegex.headingMarker {
+        cleaned = r.stringByReplacingMatches(in: cleaned, options: [], range: NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned), withTemplate: "")
+    }
+    if let r = LiveActivityRegex.quoteMarker {
+        cleaned = r.stringByReplacingMatches(in: cleaned, options: [], range: NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned), withTemplate: "")
+    }
+    if let r = LiveActivityRegex.listMarker {
+        cleaned = r.stringByReplacingMatches(in: cleaned, options: [], range: NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned), withTemplate: "")
+    }
+    if let r = LiveActivityRegex.multiNewline {
+        cleaned = r.stringByReplacingMatches(in: cleaned, options: [], range: NSRange(cleaned.startIndex..<cleaned.endIndex, in: cleaned), withTemplate: "\n")
+    }
     cleaned = autoCloseInlineMarkdown(cleaned)
     
     var options = AttributedString.MarkdownParsingOptions()

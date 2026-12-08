@@ -162,7 +162,10 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
     private let baseStateRoot: URL
     private let baseThumbRoot: URL
+    private let ioQueue = DispatchQueue(label: "com.antigravity.mobile.roamingdrafts.io", qos: .utility)
     private var persistTask: Task<Void, Never>? = nil
+    private var stateHydrationTask: Task<Void, Never>? = nil
+    private var stateLoadGeneration: UInt64 = 0
 
     // MARK: - Init & Multi-Gateway Namespace Switching
 
@@ -181,22 +184,30 @@ public final class RoamingDraftSyncManager: ObservableObject {
         let appSupport = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask).first
             ?? fm.temporaryDirectory
         self.baseStateRoot = appSupport.appendingPathComponent("roaming_drafts", isDirectory: true)
-        try? fm.createDirectory(at: self.baseStateRoot, withIntermediateDirectories: true)
 
         let caches = fm.urls(for: .cachesDirectory, in: .userDomainMask).first
             ?? fm.temporaryDirectory
         self.baseThumbRoot = caches.appendingPathComponent("AntigravityCache/roaming_att_thumbs", isDirectory: true)
-        try? fm.createDirectory(at: self.baseThumbRoot, withIntermediateDirectories: true)
 
-        loadPersistedState()
+        let stateRoot = self.baseStateRoot
+        let thumbRoot = self.baseThumbRoot
+        ioQueue.async {
+            let bgFM = FileManager.default
+            try? bgFM.createDirectory(at: stateRoot, withIntermediateDirectories: true)
+            try? bgFM.createDirectory(at: thumbRoot, withIntermediateDirectories: true)
+        }
+
+        scheduleLoadPersistedState()
     }
 
-    private func stateFileURL(forNamespace ns: String) -> URL {
+    private func stateFileURL(forNamespace ns: String, createDirectory: Bool = true) -> URL {
         if ns.isEmpty {
             return baseStateRoot.appendingPathComponent("state.json")
         }
         let dir = baseStateRoot.appendingPathComponent("profiles", isDirectory: true).appendingPathComponent(ns, isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        if createDirectory {
+            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        }
         return dir.appendingPathComponent("state.json")
     }
 
@@ -244,13 +255,16 @@ public final class RoamingDraftSyncManager: ObservableObject {
         lastIncrementalPullAt = .distantPast
 
         storageNamespace = namespace
-        loadPersistedState()
+        scheduleLoadPersistedState()
         syncTick &+= 1
     }
 
     public func clearStorage(forNamespace namespace: String) {
         if storageNamespace == namespace {
             switchStorageNamespace(namespace)
+            stateHydrationTask?.cancel()
+            stateHydrationTask = nil
+            stateLoadGeneration &+= 1
             globalRev = 0
             revByScope.removeAll()
             removedAttachmentIdsByScope.removeAll()
@@ -261,12 +275,19 @@ public final class RoamingDraftSyncManager: ObservableObject {
             richTextByScope.removeAll()
             pendingConflictByScope.removeAll()
         }
-        try? FileManager.default.removeItem(at: stateFileURL(forNamespace: namespace))
-        try? FileManager.default.removeItem(at: thumbDir(forNamespace: namespace))
+        let stateURL = stateFileURL(forNamespace: namespace, createDirectory: false)
+        let thumbURL = thumbDir(forNamespace: namespace)
+        ioQueue.async {
+            try? FileManager.default.removeItem(at: stateURL)
+            try? FileManager.default.removeItem(at: thumbURL)
+        }
     }
 
     public func clearAllStorage() {
         switchStorageNamespace("")
+        stateHydrationTask?.cancel()
+        stateHydrationTask = nil
+        stateLoadGeneration &+= 1
         globalRev = 0
         revByScope.removeAll()
         removedAttachmentIdsByScope.removeAll()
@@ -276,13 +297,23 @@ public final class RoamingDraftSyncManager: ObservableObject {
         knownActiveServerScopes.removeAll()
         richTextByScope.removeAll()
         pendingConflictByScope.removeAll()
-        try? FileManager.default.removeItem(at: baseStateRoot)
-        try? FileManager.default.removeItem(at: baseThumbRoot)
-        try? FileManager.default.createDirectory(at: baseStateRoot, withIntermediateDirectories: true)
-        try? FileManager.default.createDirectory(at: baseThumbRoot, withIntermediateDirectories: true)
+        let stateRoot = baseStateRoot
+        let thumbRoot = baseThumbRoot
+        ioQueue.async {
+            let fm = FileManager.default
+            try? fm.removeItem(at: stateRoot)
+            try? fm.removeItem(at: thumbRoot)
+            try? fm.createDirectory(at: stateRoot, withIntermediateDirectories: true)
+            try? fm.createDirectory(at: thumbRoot, withIntermediateDirectories: true)
+        }
     }
 
-    private func loadPersistedState() {
+    private func scheduleLoadPersistedState() {
+        stateHydrationTask?.cancel()
+        stateLoadGeneration &+= 1
+        let gen = stateLoadGeneration
+        let ns = storageNamespace
+
         globalRev = 0
         revByScope = [:]
         removedAttachmentIdsByScope = [:]
@@ -292,22 +323,47 @@ public final class RoamingDraftSyncManager: ObservableObject {
         knownActiveServerScopes = []
         richTextByScope = [:]
 
-        let url = stateFileURL(forNamespace: storageNamespace)
-        guard let data = try? Data(contentsOf: url),
-              let state = try? JSONDecoder().decode(PersistedState.self, from: data) else {
-            return
-        }
-        globalRev = state.globalRev
-        revByScope = state.revByScope
-        removedAttachmentIdsByScope = state.removedAttachmentIdsByScope
-        imageRecordsByScope = state.imageRecordsByScope
-        uploadedImageByLocalHash = state.uploadedImageByLocalHash
-        knownActiveServerScopes = Set(state.knownActiveServerScopes)
-        richTextByScope = state.richTextByScope
-        for records in state.imageRecordsByScope.values {
-            for rec in records {
-                imageRecordByLocalHash[rec.localHash] = rec
+        let url = stateFileURL(forNamespace: ns, createDirectory: false)
+        let queue = ioQueue
+        stateHydrationTask = Task { @MainActor [weak self] in
+            let decoded: PersistedState? = await withCheckedContinuation { continuation in
+                queue.async {
+                    guard let data = try? Data(contentsOf: url),
+                          let state = try? JSONDecoder().decode(PersistedState.self, from: data) else {
+                        continuation.resume(returning: nil)
+                        return
+                    }
+                    continuation.resume(returning: state)
+                }
             }
+            guard let self, !Task.isCancelled, self.stateLoadGeneration == gen, self.storageNamespace == ns else {
+                return
+            }
+            defer { self.stateHydrationTask = nil }
+            guard let state = decoded else { return }
+            if self.globalRev == 0 {
+                self.globalRev = state.globalRev
+            }
+            for (k, v) in state.revByScope where self.revByScope[k] == nil {
+                self.revByScope[k] = v
+            }
+            for (k, v) in state.removedAttachmentIdsByScope where self.removedAttachmentIdsByScope[k] == nil {
+                self.removedAttachmentIdsByScope[k] = v
+            }
+            for (k, v) in state.imageRecordsByScope where self.imageRecordsByScope[k] == nil {
+                self.imageRecordsByScope[k] = v
+                for rec in v where self.imageRecordByLocalHash[rec.localHash] == nil {
+                    self.imageRecordByLocalHash[rec.localHash] = rec
+                }
+            }
+            for (k, v) in state.uploadedImageByLocalHash where self.uploadedImageByLocalHash[k] == nil {
+                self.uploadedImageByLocalHash[k] = v
+            }
+            self.knownActiveServerScopes.formUnion(state.knownActiveServerScopes)
+            for (k, v) in state.richTextByScope where self.richTextByScope[k] == nil {
+                self.richTextByScope[k] = v
+            }
+            self.syncTick &+= 1
         }
     }
 
@@ -329,15 +385,20 @@ public final class RoamingDraftSyncManager: ObservableObject {
             knownActiveServerScopes: Array(knownActiveServerScopes),
             richTextByScope: richTextByScope
         )
-        let url = stateFileURL(forNamespace: ns)
+        let url = stateFileURL(forNamespace: ns, createDirectory: false)
+        let queue = ioQueue
         persistTask = Task {
             try? await Task.sleep(nanoseconds: 250_000_000)
             guard !Task.isCancelled else { return }
-            await Task.detached(priority: .utility) {
-                if let encoded = try? JSONEncoder().encode(snapshot) {
-                    try? encoded.write(to: url, options: .atomic)
+            await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+                queue.async {
+                    try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    if let encoded = try? JSONEncoder().encode(snapshot) {
+                        try? encoded.write(to: url, options: .atomic)
+                    }
+                    continuation.resume()
                 }
-            }.value
+            }
         }
     }
 
@@ -1219,6 +1280,9 @@ public final class RoamingDraftSyncManager: ObservableObject {
 
     /// Called on app foreground (`scenePhase == .active`) or pull-to-refresh.
     public func pullIncrementalIfPaired(force: Bool = false) async {
+        if let hydration = stateHydrationTask {
+            await hydration.value
+        }
         guard canSyncWithGateway else { return }
         let now = Date()
         if !force && now.timeIntervalSince(lastIncrementalPullAt) < 2.0 {

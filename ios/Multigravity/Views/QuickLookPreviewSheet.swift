@@ -484,6 +484,7 @@ public struct NativeVideoPlayerViewer: View {
     @State private var player: AVPlayer? = nil
     @State private var useWebMFallback: Bool = false
     @State private var statusObserver: NSKeyValueObservation? = nil
+    @State private var playbackEndObserver: NSObjectProtocol? = nil
     
     public init(url: URL) {
         self.url = url
@@ -538,7 +539,11 @@ public struct NativeVideoPlayerViewer: View {
         p.actionAtItemEnd = .pause
         self.player = p
         
-        NotificationCenter.default.addObserver(
+        if let existingObserver = playbackEndObserver {
+            NotificationCenter.default.removeObserver(existingObserver)
+            playbackEndObserver = nil
+        }
+        playbackEndObserver = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemDidPlayToEndTime,
             object: item,
             queue: .main
@@ -552,9 +557,12 @@ public struct NativeVideoPlayerViewer: View {
     private func tearDownPlayer() {
         statusObserver?.invalidate()
         statusObserver = nil
+        if let observer = playbackEndObserver {
+            NotificationCenter.default.removeObserver(observer)
+            playbackEndObserver = nil
+        }
         player?.pause()
         player = nil
-        NotificationCenter.default.removeObserver(self, name: .AVPlayerItemDidPlayToEndTime, object: nil)
     }
 }
 

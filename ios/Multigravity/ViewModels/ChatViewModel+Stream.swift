@@ -116,7 +116,11 @@ extension ChatViewModel {
             self.handleStreamStatusChange(status)
         }
         
-        NotificationCenter.default.addObserver(
+        if let existing = networkRoutingObserver {
+            NotificationCenter.default.removeObserver(existing)
+            networkRoutingObserver = nil
+        }
+        networkRoutingObserver = NotificationCenter.default.addObserver(
             forName: .networkRoutingPreferenceChanged,
             object: nil,
             queue: .main

@@ -341,7 +341,8 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         lock.unlock()
         guard !already else { return }
 
-        loadPersistedStateAtLaunch()
+        // Keep POSIX/NSException/MetricKit handler registration synchronous so early crashes are caught;
+        // offload log rotation, crash JSON decode, and session state I/O onto serial `ioQueue`.
         installPOSIXSignalHandlers()
 
         mgyPreviousUncaughtExceptionHandler = NSGetUncaughtExceptionHandler()
@@ -361,6 +362,10 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             self?.markCleanExitSync(reason: "willTerminate")
         }
 
+        ioQueue.async { [weak self] in
+            self?.loadPersistedStateAtLaunch()
+        }
+
         record(tag: "Lifecycle", message: "Diagnostic store initialized (app=\(Self.appVersionString()), session=\(currentSessionId))")
     }
 
@@ -371,7 +376,9 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         watchdogPingInFlight = false
         lock.unlock()
 
-        writeSessionState(cleanExit: false)
+        ioQueue.async { [weak self] in
+            self?.writeSessionState(cleanExit: false)
+        }
         startMainThreadWatchdogIfNeeded()
         Task { [weak self] in
             await self?.flushPendingReportsToGatewayIfNeeded()
@@ -387,8 +394,10 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         lock.unlock()
         timer?.cancel()
 
-        flushPendingDiskLinesSync()
-        writeSessionState(cleanExit: true)
+        ioQueue.async { [weak self] in
+            self?.flushPendingDiskLinesSync()
+            self?.writeSessionState(cleanExit: true)
+        }
     }
 
     private func markCleanExitSync(reason: String) {

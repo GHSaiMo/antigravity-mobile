@@ -154,7 +154,7 @@ public struct MarkdownContentView: View {
                 if isShareExport {
                     shareExportPlaceholder(String(localized: "Mermaid 图表，请在 App 中查看"))
                 } else {
-                    MermaidDiagramView(code: code)
+                    MermaidDiagramView(code: code, isStreaming: isStreamingTail)
                 }
             } else if primaryLang == "math" || primaryLang == "katex" {
                 switch LaTeXDocumentConverter.classifyLatexCodeBlock(code) {

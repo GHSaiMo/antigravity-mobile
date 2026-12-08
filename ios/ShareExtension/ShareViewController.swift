@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 
@@ -713,33 +714,89 @@ final class ShareViewController: UIViewController {
                     }
                 }
                 if let image = item as? UIImage {
-                    let encoded: (data: Data, ext: String)? = {
-                        if let png = image.pngData(), png.count <= 12 * 1024 * 1024 {
-                            return (png, "png")
-                        }
-                        if let jpeg = image.jpegData(compressionQuality: 0.90) {
-                            return (jpeg, "jpg")
-                        }
-                        return nil
-                    }()
-                    if let encoded {
-                        let baseName = suggestedName.map { ($0 as NSString).deletingPathExtension }
-                        let displayName = sanitizeFileName(baseName, defaultStem: "image", fallbackExtension: encoded.ext)
-                        let storedName = "\(index)-\(displayName)"
-                        let targetURL = destDir.appendingPathComponent(storedName)
-                        if (try? encoded.data.write(to: targetURL, options: .atomic)) != nil {
-                            continuation.resume(returning: ShareExtensionHandoff.FileEntry(
-                                storedName: storedName,
-                                originalName: displayName,
-                                isImage: true
-                            ))
-                            return
-                        }
+                    if let entry = autoreleasepool(invoking: {
+                        Self.writeImageStreamingToDisk(
+                            image,
+                            destDir: destDir,
+                            index: index,
+                            suggestedName: suggestedName
+                        )
+                    }) {
+                        continuation.resume(returning: entry)
+                        return
                     }
                 }
                 continuation.resume(returning: nil)
             }
         }
+    }
+
+    nonisolated private static func cgImagePropertyOrientation(from orientation: UIImage.Orientation) -> UInt32 {
+        switch orientation {
+        case .up: return 1
+        case .upMirrored: return 2
+        case .down: return 3
+        case .downMirrored: return 4
+        case .leftMirrored: return 5
+        case .right: return 6
+        case .rightMirrored: return 7
+        case .left: return 8
+        @unknown default: return 1
+        }
+    }
+
+    /// Stream `UIImage` directly to disk via ImageIO (`CGImageDestination`) inside an `autoreleasepool`
+    /// without materializing multi-tens-of-MB intermediate `pngData()`/`jpegData()` buffers in RAM.
+    nonisolated private static func writeImageStreamingToDisk(
+        _ image: UIImage,
+        destDir: URL,
+        index: Int,
+        suggestedName: String?
+    ) -> ShareExtensionHandoff.FileEntry? {
+        let baseName = suggestedName.map { ($0 as NSString).deletingPathExtension }
+
+        if let cgImage = image.cgImage {
+            let pixelCount = cgImage.width * cgImage.height
+            let alpha = cgImage.alphaInfo
+            let hasAlpha = alpha != .none && alpha != .noneSkipFirst && alpha != .noneSkipLast
+            let usePNG = hasAlpha && pixelCount <= 4_000_000
+            let ext = usePNG ? "png" : "jpg"
+            let uti = (usePNG ? UTType.png : UTType.jpeg).identifier as CFString
+
+            let displayName = sanitizeFileName(baseName, defaultStem: "image", fallbackExtension: ext)
+            let storedName = "\(index)-\(displayName)"
+            let targetURL = destDir.appendingPathComponent(storedName)
+
+            if let destination = CGImageDestinationCreateWithURL(targetURL as CFURL, uti, 1, nil) {
+                var props: [CFString: Any] = [
+                    kCGImagePropertyOrientation: cgImagePropertyOrientation(from: image.imageOrientation)
+                ]
+                if !usePNG {
+                    props[kCGImageDestinationLossyCompressionQuality] = 0.90
+                }
+                CGImageDestinationAddImage(destination, cgImage, props as CFDictionary)
+                if CGImageDestinationFinalize(destination) {
+                    return ShareExtensionHandoff.FileEntry(
+                        storedName: storedName,
+                        originalName: displayName,
+                        isImage: true
+                    )
+                }
+                try? FileManager.default.removeItem(at: targetURL)
+            }
+        }
+
+        // Fallback for non-CGImage-backed UIImages (e.g. CIImage): write JPEG directly without pngData() double-buffering.
+        guard let jpeg = image.jpegData(compressionQuality: 0.90) else { return nil }
+        let displayName = sanitizeFileName(baseName, defaultStem: "image", fallbackExtension: "jpg")
+        let storedName = "\(index)-\(displayName)"
+        let targetURL = destDir.appendingPathComponent(storedName)
+        guard (try? jpeg.write(to: targetURL, options: .atomic)) != nil else { return nil }
+        return ShareExtensionHandoff.FileEntry(
+            storedName: storedName,
+            originalName: displayName,
+            isImage: true
+        )
     }
 
     nonisolated private static func loadURL(provider: NSItemProvider, typeIdentifier: String) async -> URL? {

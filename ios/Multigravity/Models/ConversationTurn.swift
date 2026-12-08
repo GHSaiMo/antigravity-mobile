@@ -571,13 +571,49 @@ public enum ConversationTurnBuilder {
         
         let nowYear = calendar.component(.year, from: Date())
         let dateYear = calendar.component(.year, from: date)
-        let formatter = DateFormatter()
-        if nowYear == dateYear {
-            formatter.setLocalizedDateFormatFromTemplate("MMMd")
-        } else {
-            formatter.setLocalizedDateFormatFromTemplate("yyyyMMMd")
+        return Self.formatLocalizedDateLabel(date, sameYear: nowYear == dateYear)
+    }
+
+    private nonisolated static let dateFormatLock = NSLock()
+    private nonisolated(unsafe) static var cachedLocaleIdentifier: String = ""
+    private nonisolated static let sameYearDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.timeZone = .autoupdatingCurrent
+        df.setLocalizedDateFormatFromTemplate("MMMd")
+        return df
+    }()
+    private nonisolated static let otherYearDateFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.timeZone = .autoupdatingCurrent
+        df.setLocalizedDateFormatFromTemplate("yyyyMMMd")
+        return df
+    }()
+    private nonisolated static let chapterDayKeyFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
+        df.dateFormat = "yyyy-MM-dd"
+        return df
+    }()
+
+    private nonisolated static func formatLocalizedDateLabel(_ date: Date, sameYear: Bool) -> String {
+        dateFormatLock.lock()
+        defer { dateFormatLock.unlock() }
+        let currentLocaleID = Locale.current.identifier
+        if cachedLocaleIdentifier != currentLocaleID {
+            cachedLocaleIdentifier = currentLocaleID
+            sameYearDateFormatter.locale = Locale.current
+            sameYearDateFormatter.setLocalizedDateFormatFromTemplate("MMMd")
+            otherYearDateFormatter.locale = Locale.current
+            otherYearDateFormatter.setLocalizedDateFormatFromTemplate("yyyyMMMd")
         }
-        return formatter.string(from: date)
+        return sameYear ? sameYearDateFormatter.string(from: date) : otherYearDateFormatter.string(from: date)
+    }
+
+    private nonisolated static func formatChapterDayKey(_ date: Date) -> String {
+        dateFormatLock.lock()
+        defer { dateFormatLock.unlock() }
+        return chapterDayKeyFormatter.string(from: date)
     }
 
     public static func buildChapters(
@@ -650,12 +686,10 @@ public enum ConversationTurnBuilder {
         
         // 尝试按日期跨度分组（跨天长会话自动激活日期章节）
         var turnsWithDates: [(turn: ConversationTurn, date: Date, dayKey: String)] = []
-        let dayKeyFormatter = DateFormatter()
-        dayKeyFormatter.dateFormat = "yyyy-MM-dd"
         
         for turn in turns {
             if let date = parseTurnDate(from: turn.timestamp) {
-                turnsWithDates.append((turn, date, dayKeyFormatter.string(from: date)))
+                turnsWithDates.append((turn, date, Self.formatChapterDayKey(date)))
             }
         }
         

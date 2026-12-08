@@ -13,7 +13,7 @@ enum ImageActions {
 
     // MARK: - Loading
 
-    /// 取得可操作的 UIImage：有远程 URL 时优先拉取清晰预览档（`preview=1`，约几百 KB），失败或无 URL 时回退到内存图。
+    /// 取得可操作的 UIImage：有远程 URL 时优先拉取清晰预览档（`preview=1`，约几百 KB），失败或无 URL 时回退到内存图或延迟解码的原始数据。
     static func loadImage(_ item: IdentifiableImage) async -> UIImage? {
         if let url = item.url {
             let targetURL = url.isFileURL ? url : APIClient.shared.previewMediaURL(url, mode: .full)
@@ -21,12 +21,27 @@ enum ImageActions {
                 return loaded
             }
         }
-        return item.image
+        if let img = item.image {
+            return img
+        }
+        if let data = item.imageData {
+            if let cached = MarkdownImageCache.shared.cachedInlineImage(for: data) {
+                return cached
+            }
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
+                MarkdownImageCache.shared.insertInlineImage(decoded, for: data)
+                return decoded
+            }
+        }
+        return nil
     }
 
-    static func loadImage(url: URL) async -> UIImage? {
-        if let cached = MarkdownImageCache.shared.image(for: url) { return cached }
+    static func loadImage(url: URL, maxPixelSize: CGFloat? = nil) async -> UIImage? {
+        if let cached = MarkdownImageCache.shared.image(for: url, maxPixelSize: maxPixelSize) { return cached }
         if url.isFileURL {
+            if let data = try? Data(contentsOf: url) {
+                return await MarkdownImageCache.decodeOffMainThread(data: data, maxPixelSize: maxPixelSize)
+            }
             return UIImage(contentsOfFile: url.path)
         }
         var request = URLRequest(url: url)
@@ -34,8 +49,8 @@ enum ImageActions {
         request.timeoutInterval = 15
         guard let (data, response) = try? await NetworkTransport.shared.fetchCachedData(for: request) else { return nil }
         if let http = response as? HTTPURLResponse, http.statusCode >= 400 { return nil }
-        guard let image = UIImage(data: data) else { return nil }
-        MarkdownImageCache.shared.insert(image, for: url)
+        guard let image = await MarkdownImageCache.decodeOffMainThread(data: data, maxPixelSize: maxPixelSize) else { return nil }
+        MarkdownImageCache.shared.insert(image, for: url, maxPixelSize: maxPixelSize)
         return image
     }
 

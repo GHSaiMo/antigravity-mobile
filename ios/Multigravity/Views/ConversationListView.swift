@@ -602,19 +602,11 @@ public struct ConversationListView: View {
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 DispatchQueue.main.async {
-                    handleScenePhaseChange(.active)
+                    handleAppDidBecomeActive()
                 }
-            } else {
-                handleScenePhaseChange(newPhase)
+            } else if newPhase == .background {
+                viewModel.stopAutoRefresh()
             }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
-            DispatchQueue.main.async {
-                handleAppDidBecomeActive()
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
-            viewModel.stopAutoRefresh()
         }
         .onReceive(NotificationCenter.default.publisher(for: .deviceTokenRevoked)) { notif in
             handleTokenRevoked(notif)
@@ -2806,6 +2798,7 @@ public struct ConversationListView: View {
             scheduleHomeDiscoveryTooltipIfNeeded()
         }
         if settings.isPaired {
+            ActivityManager.shared.reconcileActiveActivities()
             ConnectionManager.shared.ensureStarted()
             if shouldKeepListAutoRefreshActive {
                 viewModel.startAutoRefresh()
@@ -2825,25 +2818,6 @@ public struct ConversationListView: View {
         PushNotificationManager.shared.hasBlockingModalPresented = hasBlockingModalPresented
     }
 
-    private func handleScenePhaseChange(_ newPhase: ScenePhase) {
-        if newPhase == .active {
-            if AppSettings.shared.isPaired {
-                ConnectionManager.shared.ensureStarted()
-                if shouldKeepListAutoRefreshActive {
-                    viewModel.startAutoRefresh()
-                }
-                Task {
-                    if shouldKeepListAutoRefreshActive {
-                        await viewModel.resumeActive()
-                    }
-                    await ProjectCacheManager.shared.fetchAndCacheProjects()
-                }
-            }
-        } else if newPhase == .background {
-            viewModel.stopAutoRefresh()
-        }
-    }
-    
     private func handleAppDidBecomeActive() {
         ActivityManager.shared.reconcileActiveActivities()
         handleShareExtensionHandoff()

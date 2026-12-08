@@ -281,6 +281,14 @@ public final class ConversationListViewModel {
     @ObservationIgnored private var activePrefetchQueue: [(item: ConversationItem, sig: String)] = []
     @ObservationIgnored private var activePrefetchLastAt: [String: Date] = [:]
     @ObservationIgnored private var activePrefetchLastSig: [String: String] = [:]
+    @ObservationIgnored private nonisolated(unsafe) var notificationObservers: [NSObjectProtocol] = []
+
+    deinit {
+        for observer in notificationObservers {
+            NotificationCenter.default.removeObserver(observer)
+        }
+        notificationObservers.removeAll()
+    }
     private static let activePrefetchTopN = 10
     private static let activePrefetchMaxConcurrency = 2
     private static let activePrefetchCooldownRunning: TimeInterval = 3.5
@@ -320,7 +328,7 @@ public final class ConversationListViewModel {
             self.cacheManager.prewarmSessions(for: nonDraftCached.prefix(15).map(\.id))
         }
         
-        NotificationCenter.default.addObserver(
+        notificationObservers.append(NotificationCenter.default.addObserver(
             forName: .networkRoutingPreferenceChanged,
             object: nil,
             queue: .main
@@ -333,9 +341,9 @@ public final class ConversationListViewModel {
                 self.eventsClient.reconnect(onlyIfStarted: true)
                 await self.fetchConversations(isBackgroundPoll: !self.conversations.isEmpty)
             }
-        }
+        })
         
-        NotificationCenter.default.addObserver(
+        notificationObservers.append(NotificationCenter.default.addObserver(
             forName: .conversationDraftChanged,
             object: nil,
             queue: .main
@@ -343,9 +351,9 @@ public final class ConversationListViewModel {
             MainActor.assumeIsolated {
                 self?.reloadFromCache()
             }
-        }
+        })
         
-        NotificationCenter.default.addObserver(
+        notificationObservers.append(NotificationCenter.default.addObserver(
             forName: .conversationDraftDeleted,
             object: nil,
             queue: .main
@@ -357,9 +365,9 @@ public final class ConversationListViewModel {
                 }
                 self.reloadFromCache()
             }
-        }
+        })
         
-        NotificationCenter.default.addObserver(
+        notificationObservers.append(NotificationCenter.default.addObserver(
             forName: .conversationUpserted,
             object: nil,
             queue: .main
@@ -370,9 +378,9 @@ public final class ConversationListViewModel {
                     self.upsertConversation(item)
                 }
             }
-        }
+        })
 
-        NotificationCenter.default.addObserver(
+        notificationObservers.append(NotificationCenter.default.addObserver(
             forName: .conversationSortOrderChanged,
             object: nil,
             queue: .main
@@ -381,7 +389,7 @@ public final class ConversationListViewModel {
                 guard let self = self else { return }
                 self.reapplyCurrentSortOrder()
             }
-        }
+        })
     }
 
     @MainActor

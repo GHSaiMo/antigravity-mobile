@@ -612,7 +612,8 @@ private enum PixelBeeSpriteCache {
 // MARK: - Swarm Shared Formatting & Metadata Helpers
 
 enum SwarmHelpers {
-    private static let dateParsers: [DateFormatter] = {
+    private static let dateParserLock = NSLock()
+    private nonisolated static let dateParsers: [DateFormatter] = {
         let f1 = DateFormatter()
         f1.locale = Locale(identifier: "en_US_POSIX")
         f1.dateFormat = "yyyy-MM-dd HH:mm:ss"
@@ -628,17 +629,28 @@ enum SwarmHelpers {
         return [f1, f2, f3]
     }()
 
+    private nonisolated(unsafe) static let isoFractionParser: ISO8601DateFormatter = {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return iso
+    }()
+
+    private nonisolated(unsafe) static let isoStandardParser: ISO8601DateFormatter = {
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        return iso
+    }()
+
     static func parseDate(_ raw: String) -> Date? {
         let s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !s.isEmpty else { return nil }
+        dateParserLock.lock()
+        defer { dateParserLock.unlock() }
         for fmt in dateParsers {
             if let d = fmt.date(from: s) { return d }
         }
-        let iso = ISO8601DateFormatter()
-        iso.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = iso.date(from: s) { return d }
-        iso.formatOptions = [.withInternetDateTime]
-        return iso.date(from: s)
+        if let d = isoFractionParser.date(from: s) { return d }
+        return isoStandardParser.date(from: s)
     }
 
     static func formatClock(_ raw: String) -> String {

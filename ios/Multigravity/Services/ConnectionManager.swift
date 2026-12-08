@@ -168,6 +168,7 @@ public final class ConnectionManager {
     private static let opportunisticLanBaseInterval: TimeInterval = 90.0
     private static let opportunisticLanStepInterval: TimeInterval = 15.0
     private static let opportunisticLanMaxInterval: TimeInterval = 120.0
+    private var foregroundVpnRefreshTask: Task<Void, Never>? = nil
     
     private init() {
         startMonitoring()
@@ -196,13 +197,20 @@ public final class ConnectionManager {
 
     /// Clears recent LAN probe failure cooldown when returning to foreground so walking back onto
     /// home Wi-Fi or toggling a VPN while suspended immediately re-evaluates LAN reachability.
+    /// Runs `getifaddrs` / `CFNetworkCopySystemProxySettings` off MainActor to keep app resume jank-free.
     public func noteForegroundResume() {
         lastFailedLanProbeDate = nil
         lastLanEndpointHealAttemptDate = nil
         opportunisticLanConsecutiveMisses = 0
-        let vpnChanged = refreshVpnStateIfChanged()
-        if vpnChanged, AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode {
-            Task {
+        foregroundVpnRefreshTask?.cancel()
+        foregroundVpnRefreshTask = Task { @MainActor [weak self] in
+            let vpnState = await Task.detached(priority: .utility) {
+                ConnectionManager.detectActiveVPNState()
+            }.value
+            guard let self, !Task.isCancelled else { return }
+            self.foregroundVpnRefreshTask = nil
+            let vpnChanged = self.applyDetectedVPNState(vpnState)
+            if vpnChanged, AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode {
                 _ = await self.probeEndpoints()
             }
         }
@@ -401,7 +409,19 @@ public final class ConnectionManager {
     /// whose split-tunnel subnet route change may not trigger a fresh default-gateway NWPath update).
     @discardableResult
     public func refreshVpnStateIfChanged() -> Bool {
-        let vpnState = Self.detectActiveVPNState()
+        applyDetectedVPNState(Self.detectActiveVPNState())
+    }
+
+    @discardableResult
+    private func refreshVpnStateIfChangedOffMain() async -> Bool {
+        let vpnState = await Task.detached(priority: .utility) {
+            ConnectionManager.detectActiveVPNState()
+        }.value
+        return applyDetectedVPNState(vpnState)
+    }
+
+    @discardableResult
+    private func applyDetectedVPNState(_ vpnState: (active: Bool, signature: String)) -> Bool {
         let changed = (vpnState.active != self.isVpnActive) || (vpnState.signature != self.lastVpnSignature)
         NetworkStatus.shared.isVpnActive = vpnState.active
         self.isVpnActive = vpnState.active
@@ -649,9 +669,9 @@ public final class ConnectionManager {
         let expectedGwId = GatewayRuntimeState.shared.activeGatewayId
         let settings = AppSettings.shared
 
-        // Refresh VPN tunnel state synchronously before building candidate set so newly toggled
-        // Tailscale/WireGuard tunnels are recognized immediately on manual probe or foreground resume.
-        _ = refreshVpnStateIfChanged()
+        // Refresh VPN tunnel state off MainActor before building candidate set so newly toggled
+        // Tailscale/WireGuard tunnels are recognized immediately without blocking Thread 0.
+        _ = await refreshVpnStateIfChangedOffMain()
 
         let isDirectWifiNow = self.isDirectWifi
         let isVpnCellularNow = !isDirectWifiNow && self.isVpnActive

@@ -430,7 +430,7 @@ public struct CockpitQuotaBucket: Codable, Sendable {
         let lang = AppUILanguage.current
         guard lang != .en else { return trimmed }
         // Convert Go gateway compact English duration units (e.g. "3d 11h 34m", "7h 3m", "<1m")
-        guard let regex = try? NSRegularExpression(pattern: #"(?:<)?(\d+)\s*([dhm])\b"#) else {
+        guard let regex = Self.compactDurationRegex else {
             return trimmed
         }
         let ns = trimmed as NSString
@@ -488,20 +488,33 @@ public struct CockpitQuotaBucket: Codable, Sendable {
         return out
     }
 
-    public func calculateWeeklyPace(totalWindowHours: Double = 168.0) -> WeeklyPaceInfo? {
-        guard let rt = resetTime?.trimmingCharacters(in: .whitespacesAndNewlines), !rt.isEmpty else { return nil }
-        let cleanRt = rt.components(separatedBy: ".").first ?? rt
-        let isoFmt = ISO8601DateFormatter()
-        isoFmt.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
-        if let date = isoFmt.date(from: cleanRt) ?? isoFmt.date(from: cleanRt + "Z") {
-            return evaluatePace(date: date, totalWindowHours: totalWindowHours)
-        }
+    private nonisolated static let compactDurationRegex = try? NSRegularExpression(
+        pattern: #"(?:<)?(\d+)\s*([dhm])\b"#
+    )
+    private nonisolated static let paceDateLock = NSLock()
+    private nonisolated(unsafe) static let paceIsoFormatter: ISO8601DateFormatter = {
+        let f = ISO8601DateFormatter()
+        f.formatOptions = [.withFullDate, .withTime, .withColonSeparatorInTime]
+        return f
+    }()
+    private nonisolated static let paceFallbackFormatter: DateFormatter = {
         let df = DateFormatter()
         df.locale = Locale(identifier: "en_US_POSIX")
         df.timeZone = TimeZone(secondsFromGMT: 0)
         df.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        if let fallbackDate = df.date(from: cleanRt) {
-            return evaluatePace(date: fallbackDate, totalWindowHours: totalWindowHours)
+        return df
+    }()
+
+    public func calculateWeeklyPace(totalWindowHours: Double = 168.0) -> WeeklyPaceInfo? {
+        guard let rt = resetTime?.trimmingCharacters(in: .whitespacesAndNewlines), !rt.isEmpty else { return nil }
+        let cleanRt = rt.components(separatedBy: ".").first ?? rt
+        Self.paceDateLock.lock()
+        let parsedDate = Self.paceIsoFormatter.date(from: cleanRt)
+            ?? Self.paceIsoFormatter.date(from: cleanRt + "Z")
+            ?? Self.paceFallbackFormatter.date(from: cleanRt)
+        Self.paceDateLock.unlock()
+        if let date = parsedDate {
+            return evaluatePace(date: date, totalWindowHours: totalWindowHours)
         }
         return nil
     }

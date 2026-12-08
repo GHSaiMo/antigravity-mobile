@@ -10,6 +10,7 @@ extension MessageBubbleView {
         let parsed = AttachmentRules.parseBlock(message.content)
         let isVoiceMessage = VoiceTranscriptCleaner.isVoiceMessage(body: parsed.body, files: parsed.files)
         let isScheduledTaskMessage = !isVoiceMessage && (isScheduledTaskPrompt || message.isScheduledTask == true) && !parsed.body.isEmpty
+        let attachmentItems = userAttachmentItems
 
         return HStack(alignment: .bottom, spacing: 6) {
             if let status = deliveryStatus, !isShareExport {
@@ -19,14 +20,22 @@ extension MessageBubbleView {
             }
             VStack(alignment: .trailing, spacing: 6) {
             if !isVoiceMessage {
-                if userAttachmentItems.count == 1, let singleItem = userAttachmentItems.first {
+                if attachmentItems.count == 1, let singleItem = attachmentItems.first {
                     if let url = singleItem.url {
-                        userAsyncImageBubble(for: url, placeholder: singleItem.image, gallery: userAttachmentItems, index: 0)
+                        userAsyncImageBubble(
+                            for: url,
+                            placeholder: singleItem.image,
+                            placeholderData: singleItem.imageData,
+                            gallery: attachmentItems,
+                            index: 0
+                        )
                     } else if let uiImg = singleItem.image {
-                        userImageBubble(for: uiImg, gallery: userAttachmentItems, index: 0)
+                        userImageBubble(for: uiImg, gallery: attachmentItems, index: 0)
+                    } else if let data = singleItem.imageData {
+                        userDataImageBubble(for: data, gallery: attachmentItems, index: 0)
                     }
-                } else if userAttachmentItems.count > 1 {
-                    userMultiImageRow
+                } else if attachmentItems.count > 1 {
+                    userMultiImageRow(items: attachmentItems)
                 }
                 
                 // Files the user attached: partition video attachments into unified media cards (tap to preview)
@@ -114,7 +123,7 @@ extension MessageBubbleView {
                         Label("导出MD", systemImage: "square.and.arrow.down")
                     }
                 }
-                if !parsed.body.isEmpty || !userAttachmentItems.isEmpty {
+                if !parsed.body.isEmpty || !attachmentItems.isEmpty {
                     shareLongImageButton
                 }
             }
@@ -169,20 +178,20 @@ extension MessageBubbleView {
         .accessibilityIdentifier("mgy.userDeliveryStatus")
     }
     
-    var userMultiImageRow: some View {
+    func userMultiImageRow(items: [IdentifiableImage]) -> some View {
         ViewThatFits(in: .horizontal) {
             // Priority 1: Fits horizontally on screen -> Natural intrinsic width HStack, flush right-aligned with bubble
             HStack(spacing: 6) {
-                ForEach(Array(userAttachmentItems.enumerated()), id: \.element.id) { index, item in
+                ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                     Button(action: {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        previewGallery = ImageGalleryData(items: userAttachmentItems, initialIndex: index)
+                        previewGallery = ImageGalleryData(items: items, initialIndex: index)
                     }) {
                         thumbnailView(for: item)
                     }
                     .buttonStyle(.plain)
                     .imageContextMenu(item: item) {
-                        previewGallery = ImageGalleryData(items: userAttachmentItems, initialIndex: index)
+                        previewGallery = ImageGalleryData(items: items, initialIndex: index)
                     }
                 }
             }
@@ -192,16 +201,16 @@ extension MessageBubbleView {
             // Priority 2: Overflows screen width -> Horizontal ScrollView anchored to trailing edge
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 6) {
-                    ForEach(Array(userAttachmentItems.enumerated()), id: \.element.id) { index, item in
+                    ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                         Button(action: {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            previewGallery = ImageGalleryData(items: userAttachmentItems, initialIndex: index)
+                            previewGallery = ImageGalleryData(items: items, initialIndex: index)
                         }) {
                             thumbnailView(for: item)
                         }
                         .buttonStyle(.plain)
                         .imageContextMenu(item: item) {
-                            previewGallery = ImageGalleryData(items: userAttachmentItems, initialIndex: index)
+                            previewGallery = ImageGalleryData(items: items, initialIndex: index)
                         }
                     }
                 }
@@ -218,6 +227,7 @@ extension MessageBubbleView {
                 GatewayAsyncThumbnailView(
                     url: url,
                     fallbackImage: item.image,
+                    fallbackImageData: item.imageData,
                     size: 72,
                     iconFontSize: 24
                 )
@@ -227,6 +237,8 @@ extension MessageBubbleView {
                     .scaledToFill()
                     .frame(width: 72, height: 72)
                     .clipped()
+            } else if let data = item.imageData {
+                UserDataThumbnailView(data: data, size: 72)
             }
         }
         .background(Color(uiColor: .secondarySystemBackground))
@@ -282,14 +294,171 @@ extension MessageBubbleView {
         }
     }
     
-    func userAsyncImageBubble(for url: URL, placeholder: UIImage? = nil, gallery: [IdentifiableImage] = [], index: Int = 0) -> some View {
+    func userAsyncImageBubble(
+        for url: URL,
+        placeholder: UIImage? = nil,
+        placeholderData: Data? = nil,
+        gallery: [IdentifiableImage] = [],
+        index: Int = 0
+    ) -> some View {
         UserAsyncImageBubbleView(
             url: url,
             placeholder: placeholder,
+            placeholderData: placeholderData,
             gallery: gallery,
             index: index
         ) { effectiveItems, effectiveIndex in
             previewGallery = ImageGalleryData(items: effectiveItems, initialIndex: effectiveIndex)
+        }
+    }
+
+    func userDataImageBubble(for data: Data, gallery: [IdentifiableImage] = [], index: Int = 0) -> some View {
+        UserDataImageBubbleView(
+            data: data,
+            gallery: gallery,
+            index: index
+        ) { effectiveItems, effectiveIndex in
+            previewGallery = ImageGalleryData(items: effectiveItems, initialIndex: effectiveIndex)
+        }
+    }
+}
+
+// MARK: - User Data Image Views (Off-Main Downsampled Decoding for Inline Data Attachments)
+
+private struct UserDataThumbnailView: View {
+    let data: Data
+    let size: CGFloat
+
+    @State private var uiImage: UIImage?
+
+    private var maxPx: CGFloat {
+        ceil(size * MarkdownImageCache.defaultDisplayScale)
+    }
+
+    init(data: Data, size: CGFloat) {
+        self.data = data
+        self.size = size
+        let px = ceil(size * MarkdownImageCache.defaultDisplayScale)
+        _uiImage = State(initialValue: MarkdownImageCache.shared.cachedInlineImage(for: data, maxPixelSize: px))
+    }
+
+    var body: some View {
+        Group {
+            if let uiImage {
+                Image(uiImage: uiImage)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(width: size, height: size)
+                    .clipped()
+            } else {
+                ProgressView()
+                    .frame(width: size, height: size)
+            }
+        }
+        .task(id: IdentifiableImage.fingerprint(for: data)) {
+            guard uiImage == nil else { return }
+            let px = maxPx
+            if let cached = MarkdownImageCache.shared.cachedInlineImage(for: data, maxPixelSize: px) {
+                uiImage = cached
+                return
+            }
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data, maxPixelSize: px) {
+                guard !Task.isCancelled else { return }
+                MarkdownImageCache.shared.insertInlineImage(decoded, for: data, maxPixelSize: px)
+                uiImage = decoded
+            }
+        }
+    }
+}
+
+private struct UserDataImageBubbleView: View {
+    let data: Data
+    let gallery: [IdentifiableImage]
+    let index: Int
+    let onTap: ([IdentifiableImage], Int) -> Void
+
+    @State private var uiImage: UIImage?
+
+    private var maxPx: CGFloat {
+        ceil(240.0 * MarkdownImageCache.defaultDisplayScale)
+    }
+
+    init(
+        data: Data,
+        gallery: [IdentifiableImage] = [],
+        index: Int = 0,
+        onTap: @escaping ([IdentifiableImage], Int) -> Void
+    ) {
+        self.data = data
+        self.gallery = gallery
+        self.index = index
+        self.onTap = onTap
+        let px = ceil(240.0 * MarkdownImageCache.defaultDisplayScale)
+        _uiImage = State(initialValue: MarkdownImageCache.shared.cachedInlineImage(for: data, maxPixelSize: px))
+    }
+
+    var body: some View {
+        Group {
+            if let displayImg = uiImage {
+                let maxDisplayWidth: CGFloat = 240
+                let maxDisplayHeight: CGFloat = 220
+                let imgWidth = displayImg.size.width
+                let imgHeight = displayImg.size.height
+                let fittedSize: CGSize = {
+                    guard imgWidth > 0, imgHeight > 0 else {
+                        return CGSize(width: maxDisplayWidth, height: maxDisplayHeight)
+                    }
+                    let scale = min(maxDisplayWidth / imgWidth, maxDisplayHeight / imgHeight)
+                    return CGSize(
+                        width: max(40, imgWidth * scale),
+                        height: max(30, imgHeight * scale)
+                    )
+                }()
+                let effectiveItems = gallery.isEmpty ? [IdentifiableImage(imageData: data)] : gallery
+
+                Button(action: {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    onTap(effectiveItems, index)
+                }) {
+                    Image(uiImage: displayImg)
+                        .resizable()
+                        .scaledToFit()
+                        .frame(width: fittedSize.width, height: fittedSize.height)
+                        .background(Color(uiColor: .secondarySystemBackground))
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                        )
+                        .shadow(color: Color.black.opacity(0.06), radius: 3, x: 0, y: 1.5)
+                }
+                .buttonStyle(.plain)
+                .imageContextMenu(item: IdentifiableImage(image: displayImg, url: nil, imageData: data)) {
+                    onTap(effectiveItems, index)
+                }
+            } else {
+                ProgressView()
+                    .frame(width: 80, height: 80)
+                    .background(Color(uiColor: .secondarySystemBackground))
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                            .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+                    )
+            }
+        }
+        .task(id: IdentifiableImage.fingerprint(for: data)) {
+            guard uiImage == nil else { return }
+            let px = maxPx
+            if let cached = MarkdownImageCache.shared.cachedInlineImage(for: data, maxPixelSize: px) {
+                uiImage = cached
+                return
+            }
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data, maxPixelSize: px) {
+                guard !Task.isCancelled else { return }
+                MarkdownImageCache.shared.insertInlineImage(decoded, for: data, maxPixelSize: px)
+                uiImage = decoded
+            }
         }
     }
 }
@@ -299,6 +468,7 @@ extension MessageBubbleView {
 private struct UserAsyncImageBubbleView: View {
     let url: URL
     let placeholder: UIImage?
+    let placeholderData: Data?
     let gallery: [IdentifiableImage]
     let index: Int
     let onTap: ([IdentifiableImage], Int) -> Void
@@ -315,26 +485,37 @@ private struct UserAsyncImageBubbleView: View {
     private var fullURL: URL {
         APIClient.shared.previewMediaURL(url, mode: .full)
     }
+
+    private var bubbleMaxPixelSize: CGFloat {
+        ceil(240.0 * MarkdownImageCache.defaultDisplayScale)
+    }
     
     init(
         url: URL,
         placeholder: UIImage? = nil,
+        placeholderData: Data? = nil,
         gallery: [IdentifiableImage] = [],
         index: Int = 0,
         onTap: @escaping ([IdentifiableImage], Int) -> Void
     ) {
         self.url = url
         self.placeholder = placeholder
+        self.placeholderData = placeholderData
         self.gallery = gallery
         self.index = index
         self.onTap = onTap
+        let maxPx = ceil(240.0 * MarkdownImageCache.defaultDisplayScale)
         let full = APIClient.shared.previewMediaURL(url, mode: .full)
         let bubble = APIClient.shared.previewMediaURL(url, mode: .thumb)
-        if let cached = MarkdownImageCache.shared.image(for: full) ?? MarkdownImageCache.shared.image(for: bubble) {
+        if let cached = MarkdownImageCache.shared.image(for: full)
+            ?? MarkdownImageCache.shared.image(for: bubble, maxPixelSize: maxPx) {
             _uiImage = State(initialValue: cached)
             _hasLoadedRemote = State(initialValue: true)
         } else {
-            _uiImage = State(initialValue: placeholder)
+            let localCached = placeholder ?? placeholderData.flatMap {
+                MarkdownImageCache.shared.cachedInlineImage(for: $0, maxPixelSize: maxPx)
+            }
+            _uiImage = State(initialValue: localCached)
             _hasLoadedRemote = State(initialValue: false)
         }
     }
@@ -423,8 +604,9 @@ private struct UserAsyncImageBubbleView: View {
             }
         }
         .onAppear {
+            let maxPx = bubbleMaxPixelSize
             if !hasLoadedRemote,
-               let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: bubbleURL) {
+               let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: bubbleURL, maxPixelSize: maxPx) {
                 uiImage = cached
                 hasLoadedRemote = true
                 hasFailed = false
@@ -434,11 +616,18 @@ private struct UserAsyncImageBubbleView: View {
     
     private func loadImage() async {
         let targetURL = bubbleURL
-        if let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: targetURL) {
+        let maxPx = bubbleMaxPixelSize
+        if let cached = MarkdownImageCache.shared.image(for: fullURL) ?? MarkdownImageCache.shared.image(for: targetURL, maxPixelSize: maxPx) {
             uiImage = cached
             hasLoadedRemote = true
             hasFailed = false
             return
+        }
+        if uiImage == nil, let data = placeholderData,
+           let localThumb = await MarkdownImageCache.decodeOffMainThread(data: data, maxPixelSize: maxPx) {
+            guard !Task.isCancelled else { return }
+            MarkdownImageCache.shared.insertInlineImage(localThumb, for: data, maxPixelSize: maxPx)
+            uiImage = localThumb
         }
         let fullKey = fullURL.absoluteString
         let targetKey = targetURL.absoluteString
@@ -449,17 +638,17 @@ private struct UserAsyncImageBubbleView: View {
             }
             return try? Data(contentsOf: localMediaURL)
         }).value,
-           let decoded = await MarkdownImageCache.decodeOffMainThread(data: localData) {
+           let decoded = await MarkdownImageCache.decodeOffMainThread(data: localData, maxPixelSize: maxPx) {
             guard !Task.isCancelled else { return }
-            MarkdownImageCache.shared.insert(decoded, for: targetURL)
+            MarkdownImageCache.shared.insert(decoded, for: targetURL, maxPixelSize: maxPx)
             uiImage = decoded
             hasLoadedRemote = true
             hasFailed = false
             return
         }
-        if let diskDecoded = await MarkdownImageCache.loadFromURLCacheOffMainThread(url: targetURL) {
+        if let diskDecoded = await MarkdownImageCache.loadFromURLCacheOffMainThread(url: targetURL, maxPixelSize: maxPx) {
             guard !Task.isCancelled else { return }
-            MarkdownImageCache.shared.insert(diskDecoded, for: targetURL)
+            MarkdownImageCache.shared.insert(diskDecoded, for: targetURL, maxPixelSize: maxPx)
             uiImage = diskDecoded
             hasLoadedRemote = true
             hasFailed = false
@@ -478,13 +667,13 @@ private struct UserAsyncImageBubbleView: View {
                 if uiImage == nil { hasFailed = true }
                 return
             }
-            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data, maxPixelSize: maxPx) {
                 guard !Task.isCancelled else { return }
                 let ext = targetURL.pathExtension.isEmpty ? "jpg" : targetURL.pathExtension
                 Task.detached(priority: .utility) {
                     CacheManager.shared.storeMediaData(data, forKeys: [targetKey, fullKey], preferredExtension: ext)
                 }
-                MarkdownImageCache.shared.insert(decoded, for: targetURL)
+                MarkdownImageCache.shared.insert(decoded, for: targetURL, maxPixelSize: maxPx)
                 uiImage = decoded
                 hasLoadedRemote = true
                 hasFailed = false

@@ -258,6 +258,9 @@ public final class CacheManager: @unchecked Sendable {
         hasLoadedDeletedConversations = false
         memPinnedConversations = nil
         memMediaAliases = nil
+        memMediaStemIndex = nil
+        lastMediaMtimeTouchByPath.removeAll()
+        lastRollingCachePruneAt = .distantPast
         let targetDir = directory(forNamespace: namespace)
         lock.unlock()
 
@@ -298,6 +301,9 @@ public final class CacheManager: @unchecked Sendable {
             hasLoadedDeletedConversations = false
             memPinnedConversations = nil
             memMediaAliases = nil
+            memMediaStemIndex = nil
+            lastMediaMtimeTouchByPath.removeAll()
+            lastRollingCachePruneAt = .distantPast
         }
         lastWrittenFileDigests = lastWrittenFileDigests.filter { !$0.key.hasPrefix(targetPrefix) }
         lastPersistedSessionSavedAt = lastPersistedSessionSavedAt.filter { !$0.key.hasPrefix(targetPrefix) }
@@ -492,7 +498,12 @@ public final class CacheManager: @unchecked Sendable {
     private let deletedTombstoneTTL: TimeInterval = 600.0 // 10 minutes
     private var memPinnedConversations: Set<String>?
     private nonisolated(unsafe) var memMediaAliases: [String: String]?
+    private nonisolated(unsafe) var memMediaStemIndex: [String: String]?
+    private nonisolated(unsafe) var lastMediaMtimeTouchByPath: [String: Date] = [:]
+    private nonisolated(unsafe) var lastRollingCachePruneAt: Date = .distantPast
     private nonisolated static let mediaAliasesFilename = "aliases.json"
+    private nonisolated static let mediaMtimeTouchMinInterval: TimeInterval = 3600.0
+    private nonisolated static let rollingCachePruneMinInterval: TimeInterval = 60.0
     private nonisolated static let maxSessionDiskBytes: Int64 = 128 * 1024 * 1024
 
     public func getPinnedConversationIDs() -> Set<String> {
@@ -1162,96 +1173,197 @@ public final class CacheManager: @unchecked Sendable {
         let trimmed = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty, trimmed != "未命名会话" else { return }
         lock.lock()
-        defer { lock.unlock() }
-        
-        var items = memConversations ?? []
-        if items.isEmpty {
-            let fileURL = cacheDir.appendingPathComponent("conversations.json")
-            if let data = try? Data(contentsOf: fileURL),
-               let loaded = try? Self.decoder.decode([ConversationItem].self, from: data) {
-                items = loaded
-            }
-        }
-        
-        if let idx = items.firstIndex(where: { $0.id == cascadeId }) {
-            let old = items[idx]
-            if old.title != trimmed {
-                items[idx] = old.withTitle(trimmed)
-                memConversations = items
-                pendingSaveConversationsWorkItem?.cancel()
-                pendingSaveConversationsWorkItem = nil
-                pendingConversationsWrite = nil
-                let snapshotItems = items
-                let fileURL = directory(forNamespace: storageNamespace).appendingPathComponent("conversations.json")
-                ioQueue.async { [weak self] in
-                    guard let self, let data = try? Self.deterministicEncoder.encode(snapshotItems) else { return }
-                    self.writeDataIfChangedOnIOQueue(data, to: fileURL)
+        if var items = memConversations {
+            if let idx = items.firstIndex(where: { $0.id == cascadeId }) {
+                let old = items[idx]
+                if old.title != trimmed {
+                    items[idx] = old.withTitle(trimmed)
+                    memConversations = items
+                    pendingSaveConversationsWorkItem?.cancel()
+                    pendingSaveConversationsWorkItem = nil
+                    pendingConversationsWrite = nil
+                    let snapshotItems = items
+                    let fileURL = directory(forNamespace: storageNamespace).appendingPathComponent("conversations.json")
+                    lock.unlock()
+                    ioQueue.async { [weak self] in
+                        guard let self, let data = try? Self.deterministicEncoder.encode(snapshotItems) else { return }
+                        self.writeDataIfChangedOnIOQueue(data, to: fileURL)
+                    }
+                    return
                 }
+            }
+            lock.unlock()
+            return
+        }
+        let targetNS = storageNamespace
+        let fileURL = directory(forNamespace: targetNS).appendingPathComponent("conversations.json")
+        lock.unlock()
+
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            guard self.storageNamespace == targetNS else {
+                self.lock.unlock()
+                return
+            }
+            var items: [ConversationItem]
+            if let cached = self.memConversations {
+                items = cached
+            } else {
+                self.lock.unlock()
+                let loaded: [ConversationItem]
+                if let data = try? Data(contentsOf: fileURL),
+                   let decoded = try? Self.decoder.decode([ConversationItem].self, from: data) {
+                    loaded = decoded
+                } else {
+                    loaded = []
+                }
+                self.lock.lock()
+                guard self.storageNamespace == targetNS else {
+                    self.lock.unlock()
+                    return
+                }
+                if let newer = self.memConversations {
+                    items = newer
+                } else {
+                    // Unconditionally retain decoded list in memory to avoid repeated disk decodes after memory warnings.
+                    self.memConversations = loaded
+                    items = loaded
+                }
+            }
+            guard let idx = items.firstIndex(where: { $0.id == cascadeId }),
+                  items[idx].title != trimmed else {
+                self.lock.unlock()
+                return
+            }
+            items[idx] = items[idx].withTitle(trimmed)
+            self.memConversations = items
+            self.pendingSaveConversationsWorkItem?.cancel()
+            self.pendingSaveConversationsWorkItem = nil
+            self.pendingConversationsWrite = nil
+            let snapshotItems = items
+            self.lock.unlock()
+            if let data = try? Self.deterministicEncoder.encode(snapshotItems) {
+                self.writeDataIfChangedOnIOQueue(data, to: fileURL)
             }
         }
     }
     
     public func updateConversationStatus(cascadeId: String, status: ConversationItem.ConversationStatus) {
         lock.lock()
-        defer { lock.unlock() }
-        
-        var items = memConversations ?? []
-        if items.isEmpty {
-            let fileURL = cacheDir.appendingPathComponent("conversations.json")
-            if let data = try? Data(contentsOf: fileURL),
-               let loaded = try? Self.decoder.decode([ConversationItem].self, from: data) {
-                items = loaded
-            }
-        }
-        
-        if let idx = items.firstIndex(where: { $0.id == cascadeId }) {
-            let old = items[idx]
-            if old.status != status {
-                items[idx] = ConversationItem(
-                    id: old.id,
-                    title: old.title,
-                    status: status,
-                    stepCount: old.stepCount,
-                    workspaceName: old.workspaceName,
-                    projectID: old.projectID,
-                    workspaceURI: old.workspaceURI,
-                    isScheduledTask: old.isScheduledTask,
-                    isCloud: old.isCloud,
-                    createdAt: old.createdAt,
-                    lastModified: old.lastModified,
-                    isSubagent: old.isSubagent,
-                    isUnread: old.isUnread,
-                    draftProject: old.draftProject,
-                    parentConversationId: old.parentConversationId,
-                    nestingDepth: old.nestingDepth,
-                    isPinned: old.isPinned,
-                    isArchived: old.isArchived,
-                    isStarred: old.isStarred,
-                    isMuted: old.isMuted,
-                    hasRunningTasks: old.hasRunningTasks,
-                    hasRunningSubagents: old.hasRunningSubagents,
-                    hasSwarm: old.hasSwarm,
-                    swarmWorkingCount: old.swarmWorkingCount,
-                    swarmTotalMembers: old.swarmTotalMembers,
-                    currentBranch: old.currentBranch,
-                    pullRequest: old.pullRequest,
-                    isSideQuestion: old.isSideQuestion,
-                    branchParentId: old.branchParentId,
-                    branchParentTitle: old.branchParentTitle,
-                    forkStepIndex: old.forkStepIndex
-                )
-                memConversations = items
-                pendingSaveConversationsWorkItem?.cancel()
-                pendingSaveConversationsWorkItem = nil
-                pendingConversationsWrite = nil
-                let snapshotItems = items
-                let fileURL = directory(forNamespace: storageNamespace).appendingPathComponent("conversations.json")
-                ioQueue.async { [weak self] in
-                    guard let self, let data = try? Self.deterministicEncoder.encode(snapshotItems) else { return }
-                    self.writeDataIfChangedOnIOQueue(data, to: fileURL)
+        if var items = memConversations {
+            if let idx = items.firstIndex(where: { $0.id == cascadeId }) {
+                let old = items[idx]
+                if old.status != status {
+                    items[idx] = Self.conversationItem(old, withStatus: status)
+                    memConversations = items
+                    pendingSaveConversationsWorkItem?.cancel()
+                    pendingSaveConversationsWorkItem = nil
+                    pendingConversationsWrite = nil
+                    let snapshotItems = items
+                    let fileURL = directory(forNamespace: storageNamespace).appendingPathComponent("conversations.json")
+                    lock.unlock()
+                    ioQueue.async { [weak self] in
+                        guard let self, let data = try? Self.deterministicEncoder.encode(snapshotItems) else { return }
+                        self.writeDataIfChangedOnIOQueue(data, to: fileURL)
+                    }
+                    return
                 }
             }
+            lock.unlock()
+            return
         }
+        let targetNS = storageNamespace
+        let fileURL = directory(forNamespace: targetNS).appendingPathComponent("conversations.json")
+        lock.unlock()
+
+        ioQueue.async { [weak self] in
+            guard let self else { return }
+            self.lock.lock()
+            guard self.storageNamespace == targetNS else {
+                self.lock.unlock()
+                return
+            }
+            var items: [ConversationItem]
+            if let cached = self.memConversations {
+                items = cached
+            } else {
+                self.lock.unlock()
+                let loaded: [ConversationItem]
+                if let data = try? Data(contentsOf: fileURL),
+                   let decoded = try? Self.decoder.decode([ConversationItem].self, from: data) {
+                    loaded = decoded
+                } else {
+                    loaded = []
+                }
+                self.lock.lock()
+                guard self.storageNamespace == targetNS else {
+                    self.lock.unlock()
+                    return
+                }
+                if let newer = self.memConversations {
+                    items = newer
+                } else {
+                    // Unconditionally retain decoded list in memory to avoid repeated disk decodes after memory warnings.
+                    self.memConversations = loaded
+                    items = loaded
+                }
+            }
+            guard let idx = items.firstIndex(where: { $0.id == cascadeId }),
+                  items[idx].status != status else {
+                self.lock.unlock()
+                return
+            }
+            items[idx] = Self.conversationItem(items[idx], withStatus: status)
+            self.memConversations = items
+            self.pendingSaveConversationsWorkItem?.cancel()
+            self.pendingSaveConversationsWorkItem = nil
+            self.pendingConversationsWrite = nil
+            let snapshotItems = items
+            self.lock.unlock()
+            if let data = try? Self.deterministicEncoder.encode(snapshotItems) {
+                self.writeDataIfChangedOnIOQueue(data, to: fileURL)
+            }
+        }
+    }
+
+    private nonisolated static func conversationItem(
+        _ old: ConversationItem,
+        withStatus status: ConversationItem.ConversationStatus
+    ) -> ConversationItem {
+        ConversationItem(
+            id: old.id,
+            title: old.title,
+            status: status,
+            stepCount: old.stepCount,
+            workspaceName: old.workspaceName,
+            projectID: old.projectID,
+            workspaceURI: old.workspaceURI,
+            isScheduledTask: old.isScheduledTask,
+            isCloud: old.isCloud,
+            createdAt: old.createdAt,
+            lastModified: old.lastModified,
+            isSubagent: old.isSubagent,
+            isUnread: old.isUnread,
+            draftProject: old.draftProject,
+            parentConversationId: old.parentConversationId,
+            nestingDepth: old.nestingDepth,
+            isPinned: old.isPinned,
+            isArchived: old.isArchived,
+            isStarred: old.isStarred,
+            isMuted: old.isMuted,
+            hasRunningTasks: old.hasRunningTasks,
+            hasRunningSubagents: old.hasRunningSubagents,
+            hasSwarm: old.hasSwarm,
+            swarmWorkingCount: old.swarmWorkingCount,
+            swarmTotalMembers: old.swarmTotalMembers,
+            currentBranch: old.currentBranch,
+            pullRequest: old.pullRequest,
+            isSideQuestion: old.isSideQuestion,
+            branchParentId: old.branchParentId,
+            branchParentTitle: old.branchParentTitle,
+            forkStepIndex: old.forkStepIndex
+        )
     }
     
     public func upsertConversation(_ item: ConversationItem) {
@@ -1580,15 +1692,79 @@ public final class CacheManager: @unchecked Sendable {
         return String(format: "%016llx", hash)
     }
 
+    private nonisolated func loadMediaStemIndexLocked(in dir: URL) -> [String: String] {
+        if let cached = memMediaStemIndex {
+            return cached
+        }
+        var index: [String: String] = [:]
+        if let urls = try? FileManager.default.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: nil,
+            options: [.skipsHiddenFiles]
+        ) {
+            index.reserveCapacity(urls.count)
+            for url in urls {
+                let name = url.lastPathComponent
+                guard name != Self.mediaAliasesFilename else { continue }
+                let stem = url.deletingPathExtension().lastPathComponent
+                if !stem.isEmpty {
+                    index[stem] = name
+                }
+            }
+        }
+        memMediaStemIndex = index
+        return index
+    }
+
+    private nonisolated func scheduleRollingCachePruneIfNeeded() {
+        let now = Date()
+        lock.lock()
+        guard now.timeIntervalSince(lastRollingCachePruneAt) >= Self.rollingCachePruneMinInterval else {
+            lock.unlock()
+            return
+        }
+        lastRollingCachePruneAt = now
+        lock.unlock()
+        ioQueue.async { [weak self] in
+            self?.pruneRollingCaches()
+        }
+    }
+
     private nonisolated func validateCachedMediaURL(_ fileURL: URL) -> URL? {
         let fm = FileManager.default
         guard fm.fileExists(atPath: fileURL.path) else { return nil }
-        let cutoff = Date().addingTimeInterval(-rollingRetentionSeconds())
-        if let mdate = (try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate), mdate < cutoff {
+        let now = Date()
+        let cutoff = now.addingTimeInterval(-rollingRetentionSeconds())
+        let mdate = try? fileURL.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        if let mdate, mdate < cutoff {
             try? fm.removeItem(at: fileURL)
+            let stem = fileURL.deletingPathExtension().lastPathComponent
+            let stdPath = fileURL.standardizedFileURL.path
+            lock.lock()
+            if memMediaStemIndex?[stem] == fileURL.lastPathComponent {
+                memMediaStemIndex?.removeValue(forKey: stem)
+            }
+            lastMediaMtimeTouchByPath.removeValue(forKey: stdPath)
+            lock.unlock()
             return nil
         }
-        try? fm.setAttributes([.modificationDate: Date()], ofItemAtPath: fileURL.path)
+        let stdPath = fileURL.standardizedFileURL.path
+        let shouldTouch: Bool = {
+            if let mdate, now.timeIntervalSince(mdate) < Self.mediaMtimeTouchMinInterval {
+                return false
+            }
+            lock.lock()
+            defer { lock.unlock() }
+            if let lastTouch = lastMediaMtimeTouchByPath[stdPath],
+               now.timeIntervalSince(lastTouch) < Self.mediaMtimeTouchMinInterval {
+                return false
+            }
+            lastMediaMtimeTouchByPath[stdPath] = now
+            return true
+        }()
+        if shouldTouch {
+            try? fm.setAttributes([.modificationDate: now], ofItemAtPath: fileURL.path)
+        }
         return fileURL
     }
 
@@ -1601,6 +1777,7 @@ public final class CacheManager: @unchecked Sendable {
         lock.lock()
         let aliases = loadMediaAliasesLocked(in: dir)
         let aliasedFilename = aliases[stem]
+        let indexedFilename = loadMediaStemIndexLocked(in: dir)[stem]
         lock.unlock()
         if let filename = aliasedFilename, !filename.isEmpty, filename != Self.mediaAliasesFilename {
             let candidate = dir.appendingPathComponent(filename)
@@ -1610,14 +1787,25 @@ public final class CacheManager: @unchecked Sendable {
         }
         // 2. Direct canonical file lookup
         let ext = preferredExtension.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let direct = dir.appendingPathComponent(ext.isEmpty ? stem : "\(stem).\(ext)")
+        let directFilename = ext.isEmpty ? stem : "\(stem).\(ext)"
+        let direct = dir.appendingPathComponent(directFilename)
         if let valid = validateCachedMediaURL(direct) {
+            lock.lock()
+            memMediaStemIndex?[stem] = directFilename
+            lock.unlock()
             return valid
         }
-        // 3. Fallback scan for legacy files saved with a different extension
-        if let matches = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil),
-           let hit = matches.first(where: { $0.lastPathComponent != Self.mediaAliasesFilename && $0.deletingPathExtension().lastPathComponent == stem }) {
-            return validateCachedMediaURL(hit)
+        // 3. O(1) in-memory stem index lookup for legacy files saved with a different extension
+        if let filename = indexedFilename, filename != directFilename {
+            let candidate = dir.appendingPathComponent(filename)
+            if let valid = validateCachedMediaURL(candidate) {
+                return valid
+            }
+            lock.lock()
+            if memMediaStemIndex?[stem] == filename {
+                memMediaStemIndex?.removeValue(forKey: stem)
+            }
+            lock.unlock()
         }
         return nil
     }
@@ -1658,11 +1846,11 @@ public final class CacheManager: @unchecked Sendable {
             aliases[Self.stableMediaHash(key)] = canonicalFilename
         }
         persistMediaAliasesLocked(aliases, in: dir)
+        memMediaStemIndex?[canonicalStem] = canonicalFilename
+        lastMediaMtimeTouchByPath[dest.standardizedFileURL.path] = Date()
         lock.unlock()
 
-        ioQueue.async { [weak self] in
-            self?.pruneRollingCaches()
-        }
+        scheduleRollingCachePruneIfNeeded()
         return dest
     }
 
@@ -1692,15 +1880,18 @@ public final class CacheManager: @unchecked Sendable {
             aliases[Self.stableMediaHash(key)] = canonicalFilename
         }
         persistMediaAliasesLocked(aliases, in: dir)
+        memMediaStemIndex?[canonicalStem] = canonicalFilename
+        lastMediaMtimeTouchByPath[dest.standardizedFileURL.path] = Date()
         lock.unlock()
 
-        ioQueue.async { [weak self] in
-            self?.pruneRollingCaches()
-        }
+        scheduleRollingCachePruneIfNeeded()
         return dest
     }
 
     public nonisolated func pruneRollingCaches() {
+        lock.lock()
+        lastRollingCachePruneAt = Date()
+        lock.unlock()
         pruneSessionFiles(maxCount: Self.maxDiskSessions)
         let fm = FileManager.default
         let dir = mediaCacheDirectory
@@ -1734,8 +1925,22 @@ public final class CacheManager: @unchecked Sendable {
                 totalBytes -= item.size
             }
         }
-        // Clean dangling alias entries pointing to pruned files
+        // Clean dangling alias entries and refresh in-memory stem index to surviving files
+        var rebuiltIndex: [String: String] = [:]
+        rebuiltIndex.reserveCapacity(survivingNames.count)
+        var survivingPaths = Set<String>()
+        survivingPaths.reserveCapacity(survivingNames.count)
+        for name in survivingNames {
+            let u = dir.appendingPathComponent(name)
+            let stem = u.deletingPathExtension().lastPathComponent
+            if !stem.isEmpty {
+                rebuiltIndex[stem] = name
+            }
+            survivingPaths.insert(u.standardizedFileURL.path)
+        }
         lock.lock()
+        memMediaStemIndex = rebuiltIndex
+        lastMediaMtimeTouchByPath = lastMediaMtimeTouchByPath.filter { survivingPaths.contains($0.key) }
         var aliases = loadMediaAliasesLocked(in: dir)
         let beforeCount = aliases.count
         aliases = aliases.filter { survivingNames.contains($0.value) }

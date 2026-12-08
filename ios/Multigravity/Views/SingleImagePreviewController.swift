@@ -131,6 +131,27 @@ final class SingleImagePreviewController: UIViewController, UIScrollViewDelegate
         if let img = item.image {
             imageView.image = img
             updateImageFrame()
+            return
+        }
+
+        if let data = item.imageData {
+            if let cached = MarkdownImageCache.shared.cachedInlineImage(for: data) {
+                imageView.image = cached
+                updateImageFrame()
+                return
+            }
+            spinner.startAnimating()
+            loadTask?.cancel()
+            loadTask = Task { @MainActor [weak self] in
+                let decoded = await MarkdownImageCache.decodeOffMainThread(data: data)
+                guard let self, !Task.isCancelled else { return }
+                self.spinner.stopAnimating()
+                if let img = decoded {
+                    MarkdownImageCache.shared.insertInlineImage(img, for: data)
+                    self.imageView.image = img
+                    self.updateImageFrame()
+                }
+            }
         }
     }
     

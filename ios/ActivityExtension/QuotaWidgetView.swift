@@ -1679,6 +1679,23 @@ func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date =
     return String(localized: "配额充足")
 }
 
+private enum QuotaWidgetDateFormatters {
+    private static let lock = NSLock()
+    private nonisolated static let resetClockFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
+        df.timeZone = .autoupdatingCurrent
+        df.dateFormat = "MM/dd HH:mm"
+        return df
+    }()
+
+    static func formatResetClock(_ date: Date) -> String {
+        lock.lock()
+        defer { lock.unlock() }
+        return resetClockFormatter.string(from: date)
+    }
+}
+
 /// Formats full reset display (`2h 49m (11/22 11:11)`, `未知`, `配额充足`) matching `AccountQuotaSheet.resetCountdownDisplay`.
 func panelResetDisplayText(for bucket: QuotaWidgetBucketSnapshot?, now: Date = Date()) -> (text: String, isMuted: Bool) {
     if let resetAt = bucket?.resetAt {
@@ -1687,11 +1704,7 @@ func panelResetDisplayText(for bucket: QuotaWidgetBucketSnapshot?, now: Date = D
             return (String(localized: "已就绪"), false)
         }
         let short = panelShortCountdownText(for: bucket, now: now)
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.timeZone = TimeZone.current
-        df.dateFormat = "MM/dd HH:mm"
-        return ("\(short) (\(df.string(from: resetAt)))", false)
+        return ("\(short) (\(QuotaWidgetDateFormatters.formatResetClock(resetAt)))", false)
     }
     if let friendly = bucket?.resetFriendly?.trimmingCharacters(in: .whitespacesAndNewlines), !friendly.isEmpty {
         if friendly == "已就绪" || friendly == "就绪" {
