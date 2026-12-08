@@ -3058,8 +3058,10 @@ class ApiClient(
         @kotlinx.serialization.SerialName("desktop_approval_delay_seconds") val desktopApprovalDelaySeconds: Int = 30,
         @kotlinx.serialization.SerialName("desktop_presence_supported") val desktopPresenceSupported: Boolean? = null,
         @kotlinx.serialization.SerialName("desktop_foreground_supported") val desktopForegroundSupported: Boolean? = null,
+        @kotlinx.serialization.SerialName("mute_app_push_when_external_active") val muteAppPushWhenExternalActive: Boolean = false,
         @kotlinx.serialization.Transient val supportsDesktopActiveMute: Boolean = false,
-        @kotlinx.serialization.Transient val supportsDesktopApprovalDelay: Boolean = false
+        @kotlinx.serialization.Transient val supportsDesktopApprovalDelay: Boolean = false,
+        @kotlinx.serialization.Transient val supportsMuteAppPushWhenExternalActive: Boolean = false
     ) {
         companion object {
             internal fun decodeFromJson(bodyStr: String, json: Json = JsonConfig.instance): AlertPreferencesPayload {
@@ -3067,9 +3069,11 @@ class ApiClient(
                 val base = json.decodeFromJsonElement<AlertPreferencesPayload>(obj)
                 val hasMute = "desktop_active_mute" in obj
                 val hasDelay = "desktop_approval_delay_seconds" in obj
+                val hasExternalMute = "mute_app_push_when_external_active" in obj
                 return base.copy(
                     supportsDesktopActiveMute = hasMute,
                     supportsDesktopApprovalDelay = hasDelay,
+                    supportsMuteAppPushWhenExternalActive = hasExternalMute,
                     desktopPresenceSupported = base.desktopPresenceSupported ?: hasMute,
                     desktopForegroundSupported = base.desktopForegroundSupported ?: hasDelay
                 )
@@ -3107,6 +3111,7 @@ class ApiClient(
             "quota_anomaly" -> copy(quotaAnomaly = value)
             "desktop_active_mute" -> copy(desktopActiveMute = value)
             "desktop_active_mute_approvals" -> copy(desktopActiveMuteApprovals = value)
+            "mute_app_push_when_external_active" -> copy(muteAppPushWhenExternalActive = value)
             else -> this
         }
 
@@ -3188,12 +3193,13 @@ class ApiClient(
         }
     }
 
-    private fun extractGatewayErrorMessage(bodyStr: String, statusCode: Int): String {
+    internal fun extractGatewayErrorMessage(bodyStr: String, statusCode: Int): String {
         val trimmed = bodyStr.trim()
         if (trimmed.startsWith("{")) {
             runCatching {
                 val obj = json.parseToJsonElement(trimmed).jsonObject
                 val err = obj["error"]?.jsonPrimitive?.contentOrNull?.trim()
+                    ?: obj["message"]?.jsonPrimitive?.contentOrNull?.trim()
                 if (!err.isNullOrEmpty()) return err
             }
         }
