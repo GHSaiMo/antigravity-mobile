@@ -78,7 +78,14 @@ public enum MarkdownParser {
             }
             
             // HTML <style>...</style> Block
-            if trimmed.lowercased().hasPrefix("<style") {
+            let lowerTrimmed = trimmed.lowercased()
+            let isStyleTagStart: Bool = {
+                guard lowerTrimmed.hasPrefix("<style") else { return false }
+                guard let next = lowerTrimmed.dropFirst(6).first else { return true }
+                return next == ">" || next == "/" || next.isWhitespace
+            }()
+            if isStyleTagStart {
+                let startIndex = i
                 var styleLines: [String] = []
                 var endFound = false
                 while i < lines.count {
@@ -97,6 +104,7 @@ public enum MarkdownParser {
                     blockIdx += 1
                     continue
                 }
+                i = startIndex
             }
             
             // Fenced code block or Carousel
@@ -234,6 +242,7 @@ public enum MarkdownParser {
             let isOuterPipeTable = trimmed.hasPrefix("|") && trimmed.hasSuffix("|") && trimmed.contains("|")
             let isPipeLessTable = !isOuterPipeTable && trimmed.contains("|") && (i + 1 < lines.count) && isTableSeparatorLine(lines[i + 1])
             if isOuterPipeTable || isPipeLessTable {
+                let startIndex = i
                 var tableLines: [String] = []
                 while i < lines.count {
                     let tLine = lines[i].trimmingCharacters(in: .whitespaces)
@@ -297,6 +306,7 @@ public enum MarkdownParser {
                     blockIdx += 1
                     continue
                 }
+                i = startIndex
             }
             
             // Bullet or list (- , * , + , • )
