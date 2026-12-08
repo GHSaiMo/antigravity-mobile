@@ -688,7 +688,9 @@ func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
 		p.lastObservedAccountEmail = strings.ToLower(trimmed)
 	}
 	p.userStatusMu.Unlock()
-	p.invalidateEnrichedListCache()
+	p.summariesHub.OnAccountSwitched(p)
+	p.invalidateProjectsCache()
+	p.invalidateAllTrajectories()
 	p.BroadcastAccountSwitched(email, epoch, reason)
 	return epoch
 }
@@ -738,7 +740,9 @@ func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, r
 		p.lastObservedAccountEmail = strings.ToLower(resolvedEmail)
 	}
 	p.userStatusMu.Unlock()
-	p.invalidateEnrichedListCache()
+	p.summariesHub.OnAccountSwitched(p)
+	p.invalidateProjectsCache()
+	p.invalidateAllTrajectories()
 	if len(preservePermissionMode) > 0 {
 		if wantedMode := normalizeCascadePermissionMode(preservePermissionMode[0]); wantedMode != "" {
 			if shouldVerify := p.restoreGlobalPermissionAfterSwitch(ctx, wantedMode, epoch, startPermGen, reason); shouldVerify {

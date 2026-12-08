@@ -66,6 +66,39 @@ func (p *Proxy) fetchUpstreamTrajectory(cascadeID string, port int, token string
 	return p.fetchUpstreamTrajectoryWithContext(context.Background(), cascadeID, port, token)
 }
 
+// isCachedTrajectoryFreshAgainstRawSummary reports whether a cached non-running trajectory entry
+// still matches the latest summary observed in summariesHub / allTrajectories. When an external
+// trigger (desktop --reuse-conversation automation, /schedule cron, or desktop follow-up) advances
+// status, stepCount, or lastModifiedTime, returning false bypasses the 60s idle cache immediately.
+func isCachedTrajectoryFreshAgainstRawSummary(rawSummary json.RawMessage, fetchedAt time.Time, data *upstreamTrajectoryResp) bool {
+	if len(rawSummary) == 0 || data == nil {
+		return true
+	}
+	var sum summaryFreshnessProbe
+	if json.Unmarshal(rawSummary, &sum) != nil {
+		return true
+	}
+	if sum.Status == "CASCADE_RUN_STATUS_RUNNING" {
+		return false
+	}
+	if sum.Status != "" && data.Status != "" && sum.Status != data.Status {
+		return false
+	}
+	if strings.TrimSpace(sum.LastModifiedTime) != "" {
+		if modT, err := parseTime(sum.LastModifiedTime); err == nil && modT.After(fetchedAt) {
+			return false
+		}
+	}
+	cachedSteps := len(data.Trajectory.Steps)
+	if data.NumTotalSteps > cachedSteps {
+		cachedSteps = data.NumTotalSteps
+	}
+	if sum.StepCount > 0 && cachedSteps > 0 && sum.StepCount != cachedSteps {
+		return false
+	}
+	return true
+}
+
 func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeID string, port int, token string) (*upstreamTrajectoryResp, error) {
 	if IsDeletedCascade(cascadeID) {
 		return nil, fmt.Errorf("cascade trajectory %s has been deleted", cascadeID)
@@ -79,8 +112,12 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 	if isCascadeRecentlyMutated(cascadeID) {
 		maxAge = 250 * time.Millisecond
 	} else {
+		var cachedData *upstreamTrajectoryResp
+		var cachedAt time.Time
 		tc.trajCacheMu.RLock()
 		if cached, ok := tc.trajCache[cascadeID]; ok && cached.port == port {
+			cachedData = cached.data
+			cachedAt = cached.fetchedAt
 			if cached.data.Status != "" && cached.data.Status != "CASCADE_RUN_STATUS_RUNNING" {
 				hasTitle := (cached.data.Trajectory.Annotations != nil && cached.data.Trajectory.Annotations.Title != "") ||
 					cached.data.Trajectory.Summary != ""
@@ -92,6 +129,14 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 			}
 		}
 		tc.trajCacheMu.RUnlock()
+
+		if p != nil && cachedData != nil && maxAge > 800*time.Millisecond {
+			if rawSummary := p.LookupSummaryRaw(cascadeID); len(rawSummary) > 0 {
+				if !isCachedTrajectoryFreshAgainstRawSummary(rawSummary, cachedAt, cachedData) {
+					maxAge = 0
+				}
+			}
+		}
 	}
 
 	resp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, cascadeID, port, token, maxAge)

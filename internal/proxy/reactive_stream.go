@@ -836,6 +836,44 @@ func (h *reactiveSummariesHub) DeleteEntry(id string) {
 	h.mu.Unlock()
 }
 
+// PromoteFresherLocalEntries merges strictly fresher GetAllCascadeTrajectories summaries back into
+// the local backend map so LookupSummaryRaw and subsequent snapshots stay up to date when
+// JetboxSubscribeToSummaries lags or misses an external update (e.g. scheduled tasks or /schedule).
+func (h *reactiveSummariesHub) PromoteFresherLocalEntries(port int, updates map[string]json.RawMessage) {
+	if port <= 0 || len(updates) == 0 {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.port != port || !h.ready {
+		return
+	}
+	if h.entriesByBackend == nil {
+		h.entriesByBackend = make(map[string]map[string]json.RawMessage)
+	}
+	localMap := h.entriesByBackend[backendTypeLocal]
+	if localMap == nil {
+		localMap = make(map[string]json.RawMessage, len(updates))
+		h.entriesByBackend[backendTypeLocal] = localMap
+	}
+	changed := false
+	for id, raw := range updates {
+		if id == "" || len(raw) == 0 || IsDeletedCascade(id) {
+			continue
+		}
+		cur, exists := localMap[id]
+		if !exists || isCascadeRecentlyMutated(id) || isRawSummaryFresher(raw, cur) {
+			cp := make(json.RawMessage, len(raw))
+			copy(cp, raw)
+			localMap[id] = cp
+			changed = true
+		}
+	}
+	if changed {
+		h.rebuildMergedEntriesLocked()
+	}
+}
+
 func (h *reactiveSummariesHub) Acquire(p *Proxy) (<-chan struct{}, func()) {
 	sub := &summarySub{wake: make(chan struct{}, 1)}
 	h.mu.Lock()
@@ -905,6 +943,35 @@ func (h *reactiveSummariesHub) OnUpstreamChanged(p *Proxy, newPort int) {
 	h.resetStateLocked()
 	if newPort > 0 && (h.keepAlive || len(h.subs) > 0) {
 		h.startLocked(p, newPort)
+	}
+}
+
+// OnAccountSwitched restarts active JetboxSubscribeToSummaries streams (including remote cloud
+// backends) when the signed-in Google account changes on the same upstream port, clearing prior
+// account cloud entries and re-probing remote cloud availability for the new account.
+func (h *reactiveSummariesHub) OnAccountSwitched(p *Proxy) {
+	if p == nil {
+		return
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	port := h.port
+	if port <= 0 {
+		port, _ = p.ActiveUpstream()
+	}
+	if h.cancel == nil && !h.keepAlive && len(h.subs) == 0 {
+		if len(h.entries) > 0 || len(h.entriesByBackend) > 0 || len(h.cloudIDs) > 0 || len(h.remoteAvailable) > 0 {
+			h.resetStateLocked()
+		}
+		return
+	}
+	if h.cancel != nil {
+		h.cancel()
+		h.cancel = nil
+	}
+	h.resetStateLocked()
+	if port > 0 && (h.keepAlive || len(h.subs) > 0) {
+		h.startLocked(p, port)
 	}
 }
 
