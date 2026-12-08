@@ -492,9 +492,8 @@ final class MarkdownBlockCache: @unchecked Sendable {
                 continue
             }
 
-            let lower = trimmed.lowercased()
-            if lower.hasPrefix("<style") {
-                if !lower.contains("</style>") {
+            if MarkdownParser.isStyleTagStart(trimmed) {
+                if !trimmed.lowercased().contains("</style>") {
                     inStyle = true
                 } else {
                     hasCompletedContent = true

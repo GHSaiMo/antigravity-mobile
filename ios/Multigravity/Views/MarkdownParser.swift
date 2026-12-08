@@ -78,13 +78,7 @@ public enum MarkdownParser {
             }
             
             // HTML <style>...</style> Block
-            let lowerTrimmed = trimmed.lowercased()
-            let isStyleTagStart: Bool = {
-                guard lowerTrimmed.hasPrefix("<style") else { return false }
-                guard let next = lowerTrimmed.dropFirst(6).first else { return true }
-                return next == ">" || next == "/" || next.isWhitespace
-            }()
-            if isStyleTagStart {
+            if Self.isStyleTagStart(trimmed) {
                 let startIndex = i
                 var styleLines: [String] = []
                 var endFound = false
@@ -995,6 +989,16 @@ public enum MarkdownParser {
     
     private static func isBulletListItem(_ trimmed: String) -> Bool {
         trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") || trimmed.hasPrefix("• ")
+    }
+
+    /// Returns `true` only when `trimmed` opens an HTML `<style>` block (`<style>`, `<style ...>`,
+    /// or bare `<style` at EOL), excluding prefix lookalikes such as `<styled-components>`,
+    /// `<stylesheet>`, or self-closing `<style/>`.
+    static func isStyleTagStart(_ trimmed: String) -> Bool {
+        let lower = trimmed.lowercased()
+        guard lower.hasPrefix("<style") else { return false }
+        guard let next = lower.dropFirst(6).first else { return true }
+        return next == ">" || next.isWhitespace
     }
     
     private static func isTableSeparatorLine(_ rawLine: String) -> Bool {

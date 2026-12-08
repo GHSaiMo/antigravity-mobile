@@ -1424,3 +1424,76 @@ test("#11.1 & #11.11 Phase 2: append-only streaming markdown parts, Mermaid 64-e
   assert.match(mediaSrc, /const cacheKey = `\$\{lang\}:\$\{fnv1aHash\(rawCode\)\}`;/);
   assert.match(mediaSrc, /const MAX_MARKDOWN_CACHE_BYTES = 8 \* 1024 \* 1024;/);
 });
+
+test("unclosed <style>/<details> and tag-prefix lookalikes rewind line index cleanly", () => {
+  // Unclosed <style> must not swallow subsequent paragraphs or lists
+  const unclosedStyle = media.renderMarkdown(
+    "<style> controls inline CSS in HTML.\n\n修复前从这里往后的所有内容都会消失。\n- 列表项保留"
+  );
+  assert.ok(!unclosedStyle.includes("frontmatter-details"), "unclosed <style> must not fold into frontmatter");
+  assert.ok(unclosedStyle.includes("修复前从这里往后的所有内容都会消失。"));
+  assert.ok(unclosedStyle.includes("<li>列表项保留</li>"));
+
+  // <styled-components>, <stylesheet>, and <style/> must not match <style> opener even if </style> appears later
+  const lookalikeStyle = media.renderMarkdown(
+    "<styled-components> 用于编写 CSS-in-JS。\n\n正文即使提到 </style> 也不得被折叠。"
+  );
+  assert.ok(!lookalikeStyle.includes("frontmatter-details"), "<styled-components> must not trigger <style> block");
+  assert.ok(lookalikeStyle.includes("正文即使提到 &lt;/style&gt; 也不得被折叠。"));
+
+  const selfClosingStyle = media.renderMarkdown("<style/> tag\n\nLater </style> mention");
+  assert.ok(!selfClosingStyle.includes("frontmatter-details"), "<style/> must not swallow text until later </style>");
+  assert.ok(selfClosingStyle.includes("Later &lt;/style&gt; mention"));
+
+  // Unclosed <details> must not swallow subsequent content; <details-menu> must not match <details>
+  const unclosedDetails = media.renderMarkdown("<details> intro line\n\n后续正文不能丢失");
+  assert.ok(!unclosedDetails.includes('class="md-details"'));
+  assert.ok(unclosedDetails.includes("后续正文不能丢失"));
+
+  const lookalikeDetails = media.renderMarkdown("<details-menu> widget\n\nBody mentioning </details>");
+  assert.ok(!lookalikeDetails.includes('class="md-details"'));
+  assert.ok(lookalikeDetails.includes("Body mentioning &lt;/details&gt;"));
+
+  // Valid closed <style> and <details> remain unchanged
+  const validStyle = media.renderMarkdown("<style>\nbody { color: #333; }\n</style>\n\n正常正文");
+  assert.ok(validStyle.includes("frontmatter-details"));
+  assert.ok(validStyle.includes("<p>正常正文</p>"));
+
+  const validDetails = media.renderMarkdown("<details>\n<summary>展开</summary>\n\n内部内容\n</details>\n\n外部正文");
+  assert.ok(validDetails.includes('class="md-details"'));
+  assert.ok(validDetails.includes("<p>内部内容</p>"));
+  assert.ok(validDetails.includes("<p>外部正文</p>"));
+});
+
+test("single-line outer-pipe text rewinds table probe without dropping next line or inverting fences", () => {
+  const absPipe = media.renderMarkdown("|x| + |y| = |z|\n这一行不能丢失\n第三行还能看见");
+  assert.ok(!absPipe.includes("<table"));
+  assert.ok(absPipe.includes("这一行不能丢失"));
+  assert.ok(absPipe.includes("第三行还能看见"));
+
+  const pipeBeforeFence = media.renderMarkdown("| Note |\n```js\nconst ok = true;\n```\n紧跟代码块后的正文");
+  assert.ok(pipeBeforeFence.includes("<p>| Note |</p>"));
+  assert.ok(pipeBeforeFence.includes("code-block-card"), "fenced code block right after single-line |...| must stay a code block");
+  assert.ok(pipeBeforeFence.replace(/<[^>]+>/g, "").includes("const ok = true;"));
+  assert.ok(pipeBeforeFence.includes("<p>紧跟代码块后的正文</p>"));
+
+  const barePipe = media.renderMarkdown("|\n下一行不能丢\n第三行");
+  assert.ok(barePipe.includes("下一行不能丢"));
+  assert.ok(barePipe.includes("第三行"));
+
+  // Valid outer-pipe and pipe-less tables remain unchanged
+  const validTables = media.renderMarkdown(
+    "| A | B |\n| --- | --- |\n| 1 | 2 |\n\nC | D\n--- | ---\n3 | 4"
+  );
+  assert.equal((validTables.match(/<table class="ios-markdown-table">/g) || []).length, 2);
+});
+
+test("findLastSafeMarkdownSplit ignores <styled-components> and <details-menu> lookalikes", () => {
+  const styledDoc = "<styled-components> intro\n\nSecond paragraph\n\nThird paragraph";
+  const splitStyle = media.findLastSafeMarkdownSplit(styledDoc, true);
+  assert.ok(splitStyle > styledDoc.indexOf("Second paragraph"), `expected split past lookalike <styled-components>, got ${splitStyle}`);
+
+  const detailsDoc = "<details-menu> intro\n\nSecond paragraph\n\nThird paragraph";
+  const splitDetails = media.findLastSafeMarkdownSplit(detailsDoc, true);
+  assert.ok(splitDetails > detailsDoc.indexOf("Second paragraph"), `expected split past lookalike <details-menu>, got ${splitDetails}`);
+});

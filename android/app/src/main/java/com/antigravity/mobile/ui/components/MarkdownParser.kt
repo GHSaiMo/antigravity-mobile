@@ -325,6 +325,7 @@ object MarkdownParser {
             val isOuterPipeTable = trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.contains("|")
             val isPipeLessTable = !isOuterPipeTable && trimmed.contains("|") && (i + 1 < lines.size) && isTableSeparatorLine(lines[i + 1])
             if (isOuterPipeTable || isPipeLessTable) {
+                val startIndex = i
                 val tableLines = mutableListOf<String>()
                 while (i < lines.size) {
                     val tLine = lines[i].trim()
@@ -385,6 +386,7 @@ object MarkdownParser {
                     blocks.add(MarkdownBlock.Table("block-${blockIdx++}", headers, rows, alignments))
                     continue
                 }
+                i = startIndex
             }
 
             // 5. Bullet List (- , * , + , • )

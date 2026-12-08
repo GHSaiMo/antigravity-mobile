@@ -4177,6 +4177,15 @@ function matchStandaloneImageLine(trimmed) {
   return null;
 }
 
+function isHtmlBlockTagStart(trimmed, tagName) {
+  const lower = trimmed.toLowerCase();
+  const prefix = "<" + tagName;
+  if (!lower.startsWith(prefix)) return false;
+  if (lower.length === prefix.length) return true;
+  const next = lower[prefix.length];
+  return next === ">" || /\s/.test(next);
+}
+
 function renderMarkdown(md, options = {}) {
   if (!md) return "";
   if (md.includes("\r")) md = md.replace(/\r\n?/g, "\n");
@@ -4287,7 +4296,8 @@ function renderMarkdown(md, options = {}) {
       continue;
     }
 
-    if (trimmed.toLowerCase().startsWith("<style")) {
+    if (isHtmlBlockTagStart(trimmed, "style")) {
+      const startIndex = i;
       const styleLines = [];
       let foundEnd = false;
       while (i < lines.length) {
@@ -4309,6 +4319,7 @@ function renderMarkdown(md, options = {}) {
         `);
         continue;
       }
+      i = startIndex;
     }
 
     // 1. Fenced Code Block or Carousel
@@ -4457,7 +4468,8 @@ function renderMarkdown(md, options = {}) {
     }
 
     // 3.5 HTML <details>...</details> Block
-    if (trimmed.toLowerCase().startsWith("<details")) {
+    if (isHtmlBlockTagStart(trimmed, "details")) {
+      const startIndex = i;
       const detailLines = [];
       let foundEnd = false;
       while (i < lines.length) {
@@ -4486,6 +4498,7 @@ function renderMarkdown(md, options = {}) {
         `);
         continue;
       }
+      i = startIndex;
     }
 
     // 4. Tables (| Header | Header | or pipe-less GFM Header 1 | Header 2)
@@ -4503,6 +4516,7 @@ function renderMarkdown(md, options = {}) {
     const isPipelessTableStart = !isPipeTableLine(trimmed) && trimmed.includes("|") && (i + 1 < lines.length) && isTableSepRow(parseTableRow(lines[i + 1].trim()));
 
     if (isPipeTableLine(trimmed) || isPipelessTableStart) {
+      const startIndex = i;
       const tableLines = [];
       while (i < lines.length) {
         const tLine = lines[i].trim();
@@ -4562,6 +4576,7 @@ function renderMarkdown(md, options = {}) {
           continue;
         }
       }
+      i = startIndex;
     }
 
     // 5. Blockquotes & GitHub Alerts
@@ -4677,7 +4692,7 @@ function renderMarkdown(md, options = {}) {
       if (!nTrimmed ||
           matchStandaloneImageLine(nTrimmed) ||
           /^<agent-embed\b/i.test(nTrimmed) ||
-          nTrimmed.toLowerCase().startsWith("<details") ||
+          isHtmlBlockTagStart(nTrimmed, "details") ||
           nTrimmed.startsWith(":::math-block ") ||
           nTrimmed.startsWith(":::plugin-card") ||
           matchTopLevelMathEnvOpen(nTrimmed) ||
@@ -5508,10 +5523,10 @@ function findLastSafeMarkdownSplit(chunk, isDocStart) {
           continue;
         }
         const lower = trimmed.toLowerCase();
-        if (!inStyle && lower.startsWith("<style")) inStyle = true;
+        if (!inStyle && isHtmlBlockTagStart(trimmed, "style")) inStyle = true;
         if (inStyle && lower.includes("</style>")) inStyle = false;
         if (line.includes("<")) {
-          const opens = (line.match(/<details\b/gi) || []).length;
+          const opens = (line.match(/<details(?=$|[\s>])/gi) || []).length;
           const closes = (line.match(/<\/details>/gi) || []).length;
           detailsDepth = Math.max(0, detailsDepth + opens - closes);
         }
