@@ -1777,6 +1777,7 @@ private struct NetworkDiagnosticsSettingsView: View {
 private struct NotificationAlertsSettingsView: View {
     @State private var pushManager = PushNotificationManager.shared
     @State private var settings = AppSettings.shared
+    @State private var pushChannelsStore = ExternalPushChannelsStore.shared
 
     private static let presetDesktopIdleSeconds: [Int] = [30, 60, 120, 300, 600]
 
@@ -2019,11 +2020,42 @@ private struct NotificationAlertsSettingsView: View {
                 }
                 .padding(.vertical, 2)
             }
+
+            Section(
+                header: Text("外部推送"),
+                footer: Text("配置保存在本机网关，支持与 APNs / FCM 并行送达；未配置时完全不影响既有推送。")
+            ) {
+                NavigationLink {
+                    ExternalPushChannelsView()
+                } label: {
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("外部推送渠道")
+                            Text("Bark、飞书、钉钉、Telegram 与 Webhook")
+                                .font(.caption)
+                                .foregroundColor(.secondary)
+                        }
+                        Spacer(minLength: 8)
+                        if !pushChannelsStore.entrySummary.isEmpty {
+                            Text(pushChannelsStore.entrySummary)
+                                .font(.caption.weight(.medium))
+                                .foregroundColor(pushChannelsStore.isSupported ? .indigo : .orange)
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background((pushChannelsStore.isSupported ? Color.indigo : Color.orange).opacity(0.12))
+                                .clipShape(Capsule())
+                                .fixedSize(horizontal: true, vertical: false)
+                        }
+                    }
+                }
+            }
         }
         .navigationTitle("提醒内容")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            await pushManager.fetchAlertPreferences()
+            async let prefsRefresh: Void = pushManager.fetchAlertPreferences()
+            async let channelsRefresh: Void = pushChannelsStore.refreshIfNeeded()
+            _ = await (prefsRefresh, channelsRefresh)
         }
     }
 

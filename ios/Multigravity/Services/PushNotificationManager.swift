@@ -23,6 +23,8 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
     public var supportsDesktopApprovalDelay: Bool
     public var desktopPresenceSupported: Bool
     public var desktopForegroundSupported: Bool
+    public var muteAppPushWhenExternalActive: Bool
+    public var supportsMuteAppPushWhenExternalActive: Bool
 
     public static let defaultValue = GatewayAlertPreferences(
         taskCompletion: true,
@@ -40,7 +42,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         supportsDesktopActiveMute: true,
         supportsDesktopApprovalDelay: true,
         desktopPresenceSupported: true,
-        desktopForegroundSupported: true
+        desktopForegroundSupported: true,
+        muteAppPushWhenExternalActive: false,
+        supportsMuteAppPushWhenExternalActive: false
     )
 
     public var isCacheMissLive: Bool {
@@ -69,6 +73,7 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         case "quota_anomaly": quotaAnomaly = value
         case "desktop_active_mute": desktopActiveMute = value
         case "desktop_active_mute_approvals": desktopActiveMuteApprovals = value
+        case "mute_app_push_when_external_active": muteAppPushWhenExternalActive = value
         default: break
         }
     }
@@ -96,6 +101,7 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         case desktopApprovalDelaySeconds = "desktop_approval_delay_seconds"
         case desktopPresenceSupported = "desktop_presence_supported"
         case desktopForegroundSupported = "desktop_foreground_supported"
+        case muteAppPushWhenExternalActive = "mute_app_push_when_external_active"
     }
 
     public init(
@@ -114,7 +120,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         supportsDesktopActiveMute: Bool = true,
         supportsDesktopApprovalDelay: Bool = true,
         desktopPresenceSupported: Bool = true,
-        desktopForegroundSupported: Bool = true
+        desktopForegroundSupported: Bool = true,
+        muteAppPushWhenExternalActive: Bool = false,
+        supportsMuteAppPushWhenExternalActive: Bool = false
     ) {
         self.taskCompletion = taskCompletion
         self.taskStall = taskStall
@@ -132,6 +140,8 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.supportsDesktopApprovalDelay = supportsDesktopApprovalDelay
         self.desktopPresenceSupported = desktopPresenceSupported
         self.desktopForegroundSupported = desktopForegroundSupported
+        self.muteAppPushWhenExternalActive = muteAppPushWhenExternalActive
+        self.supportsMuteAppPushWhenExternalActive = supportsMuteAppPushWhenExternalActive
     }
 
     public init(from decoder: Decoder) throws {
@@ -146,14 +156,17 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.stallMinutes = try c.decodeIfPresent(Int.self, forKey: .stallMinutes) ?? 8
         let hasDesktopMuteKey = c.contains(.desktopActiveMute)
         let hasDesktopApprovalDelayKey = c.contains(.desktopApprovalDelaySeconds)
+        let hasMuteAppPushWhenExternalActiveKey = c.contains(.muteAppPushWhenExternalActive)
         self.supportsDesktopActiveMute = hasDesktopMuteKey
         self.supportsDesktopApprovalDelay = hasDesktopApprovalDelayKey
+        self.supportsMuteAppPushWhenExternalActive = hasMuteAppPushWhenExternalActiveKey
         self.desktopActiveMute = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMute) ?? false
         self.desktopIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .desktopIdleSeconds) ?? 60
         self.desktopActiveMuteApprovals = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMuteApprovals) ?? false
         self.desktopApprovalDelaySeconds = try c.decodeIfPresent(Int.self, forKey: .desktopApprovalDelaySeconds) ?? 30
         self.desktopPresenceSupported = try c.decodeIfPresent(Bool.self, forKey: .desktopPresenceSupported) ?? hasDesktopMuteKey
         self.desktopForegroundSupported = try c.decodeIfPresent(Bool.self, forKey: .desktopForegroundSupported) ?? hasDesktopApprovalDelayKey
+        self.muteAppPushWhenExternalActive = try c.decodeIfPresent(Bool.self, forKey: .muteAppPushWhenExternalActive) ?? false
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -172,6 +185,7 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         try c.encode(desktopApprovalDelaySeconds, forKey: .desktopApprovalDelaySeconds)
         try c.encode(desktopPresenceSupported, forKey: .desktopPresenceSupported)
         try c.encode(desktopForegroundSupported, forKey: .desktopForegroundSupported)
+        try c.encode(muteAppPushWhenExternalActive, forKey: .muteAppPushWhenExternalActive)
     }
 }
 
@@ -1004,6 +1018,7 @@ public final class PushNotificationManager: NSObject {
                 if let decoded = try? JSONDecoder().decode(GatewayAlertPreferences.self, from: respData) {
                     let hasDesktopKey = fields.keys.contains { $0.hasPrefix("desktop_") }
                     let hasDelayKey = fields["desktop_approval_delay_seconds"] != nil
+                    let hasMuteExternalKey = fields["mute_app_push_when_external_active"] != nil
                     if hasDesktopKey && !decoded.supportsDesktopActiveMute {
                         self.alertPreferences = previous
                         self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持此选项，请升级网关")
@@ -1012,6 +1027,11 @@ public final class PushNotificationManager: NSObject {
                     if hasDelayKey && !decoded.supportsDesktopApprovalDelay {
                         self.alertPreferences = decoded
                         self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持延时补推，请升级网关")
+                        return
+                    }
+                    if hasMuteExternalKey && !decoded.supportsMuteAppPushWhenExternalActive {
+                        self.alertPreferences = previous
+                        self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持此选项，请升级网关")
                         return
                     }
                     self.alertPreferences = decoded
