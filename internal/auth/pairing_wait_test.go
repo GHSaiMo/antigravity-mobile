@@ -113,6 +113,96 @@ func TestPairingManager_WaitSessionLifecycle(t *testing.T) {
 			t.Fatalf("expected pending on context timeout, got found=%v out=%+v", found, out)
 		}
 	})
+
+	t.Run("does not expire an in-flight consumed session while persistence finishes past TTL", func(t *testing.T) {
+		pm := NewPairingManager()
+		sess, err := pm.GenerateSession(50 * time.Millisecond)
+		if err != nil {
+			t.Fatalf("GenerateSession: %v", err)
+		}
+
+		waitCh := make(chan PairingSessionOutcome, 1)
+		go func() {
+			out, found := pm.WaitSession(context.Background(), sess.SessionID)
+			if !found {
+				t.Errorf("WaitSession returned found=false")
+				return
+			}
+			waitCh <- out
+		}()
+
+		time.Sleep(15 * time.Millisecond)
+		consumed, ok := pm.ValidateAndConsumeSession(sess.Code)
+		if !ok || consumed == nil {
+			t.Fatalf("expected valid consume before TTL")
+		}
+
+		// Wait past original 50ms expiry while simulating slow credential persistence.
+		time.Sleep(80 * time.Millisecond)
+		pm.CleanupExpired()
+
+		pm.MarkSessionPaired(consumed.SessionID, PairedDeviceSummary{
+			DeviceID:   "dev_slow_save",
+			DeviceName: "Slow Save Phone",
+			Platform:   "ios",
+			PairedAt:   time.Now().UTC(),
+		})
+
+		select {
+		case out := <-waitCh:
+			if out.Status != PairingStatusPaired || out.Device == nil || out.Device.DeviceID != "dev_slow_save" {
+				t.Fatalf("expected paired outcome despite TTL passing mid-save, got %+v", out)
+			}
+		case <-time.After(2 * time.Second):
+			t.Fatalf("WaitSession did not complete after MarkSessionPaired")
+		}
+	})
+}
+
+func TestAuthHandler_DeleteDeviceDistinguishesNotFoundFromWriteError(t *testing.T) {
+	resetAuthSaltCacheForTest()
+	t.Cleanup(resetAuthSaltCacheForTest)
+
+	tmpDir := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+	t.Setenv("MULTIGRAVITY_ADMIN_TOKEN", "adm_del_test")
+
+	storePath := filepath.Join(tmpDir, "auth_store.json")
+	store, err := NewAuthStore(storePath)
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	defer store.Close()
+
+	if err := store.AddDevice(PairedDevice{DeviceID: "dev_present", DeviceName: "Phone", Platform: "ios"}); err != nil {
+		t.Fatal(err)
+	}
+
+	handler := NewAuthHandler(store, NewPairingManager(), "127.0.0.1", 58900, false)
+
+	// Missing device -> 404
+	req404 := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/dev_missing", nil)
+	req404.RemoteAddr = "127.0.0.1:42000"
+	req404.Header.Set("Authorization", "Bearer adm_del_test")
+	rec404 := httptest.NewRecorder()
+	handler.HandleDevices(rec404, req404)
+	if rec404.Code != http.StatusNotFound {
+		t.Fatalf("missing device status = %d, want 404 (%s)", rec404.Code, rec404.Body.String())
+	}
+
+	// Point store.filePath to a directory so persistSnapshot fails deterministically -> must return 500, NOT 404.
+	store.mu.Lock()
+	store.filePath = tmpDir
+	store.mu.Unlock()
+
+	req500 := httptest.NewRequest(http.MethodDelete, "/api/v1/devices/dev_present", nil)
+	req500.RemoteAddr = "127.0.0.1:42001"
+	req500.Header.Set("Authorization", "Bearer adm_del_test")
+	rec500 := httptest.NewRecorder()
+	handler.HandleDevices(rec500, req500)
+	if rec500.Code != http.StatusInternalServerError {
+		t.Fatalf("failed persistence delete status = %d, want 500 (%s)", rec500.Code, rec500.Body.String())
+	}
 }
 
 func TestAuthHandler_QuietSessionAndWaitCompletion(t *testing.T) {

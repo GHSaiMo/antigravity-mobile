@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -1373,8 +1374,12 @@ func (h *AuthHandler) HandleDevices(w http.ResponseWriter, r *http.Request) {
 		}
 
 		if err := h.store.RemoveDevice(targetID); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, ErrDeviceNotFound) {
+				status = http.StatusNotFound
+			}
 			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusNotFound)
+			w.WriteHeader(status)
 			json.NewEncoder(w).Encode(map[string]string{"error": err.Error()})
 			return
 		}

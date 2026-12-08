@@ -62,6 +62,7 @@ func (s *PairingSession) IsExpired() bool {
 type pairingSessionRecord struct {
 	session    *PairingSession
 	status     PairingSessionStatus
+	consuming  bool // true while executePair has consumed the code and is persisting the paired device
 	device     *PairedDeviceSummary
 	finishedAt time.Time
 	done       chan struct{}
@@ -205,6 +206,10 @@ func (pm *PairingManager) ValidateAndConsumeSession(code string) (*PairingSessio
 		return nil, false
 	}
 
+	if rec, exists := pm.byID[session.SessionID]; exists && rec.status == PairingStatusPending {
+		rec.consuming = true
+	}
+
 	return session, true
 }
 
@@ -221,6 +226,7 @@ func (pm *PairingManager) MarkSessionPaired(sessionID string, device PairedDevic
 		return
 	}
 	cp := device
+	rec.consuming = false
 	rec.status = PairingStatusPaired
 	rec.device = &cp
 	rec.finishedAt = time.Now()
@@ -240,6 +246,7 @@ func (pm *PairingManager) MarkSessionExpired(sessionID string) {
 	if !ok || rec.status != PairingStatusPending {
 		return
 	}
+	rec.consuming = false
 	rec.status = PairingStatusExpired
 	rec.finishedAt = time.Now()
 	rec.closeDoneLocked()
@@ -263,7 +270,7 @@ func (pm *PairingManager) WaitSession(ctx context.Context, sessionID string) (Pa
 		return PairingSessionOutcome{}, false
 	}
 
-	if rec.status == PairingStatusPending && now.After(rec.session.ExpiresAt) {
+	if rec.status == PairingStatusPending && !rec.consuming && now.After(rec.session.ExpiresAt) {
 		delete(pm.sessions, rec.session.Code)
 		if pm.latestSession != nil && pm.latestSession.Code == rec.session.Code {
 			pm.latestSession = nil
@@ -281,12 +288,26 @@ func (pm *PairingManager) WaitSession(ctx context.Context, sessionID string) (Pa
 
 	doneCh := rec.done
 	expiresAt := rec.session.ExpiresAt
+	consuming := rec.consuming
 	pm.mu.Unlock()
+
+	if consuming {
+		// Code was already consumed before expiry; wait for persistence to finish (or ctx cancellation)
+		// instead of racing to expire an in-flight pairing.
+		select {
+		case <-doneCh:
+		case <-ctx.Done():
+		}
+		pm.mu.Lock()
+		out := rec.outcomeLocked()
+		pm.mu.Unlock()
+		return out, true
+	}
 
 	remaining := time.Until(expiresAt)
 	if remaining <= 0 {
 		pm.mu.Lock()
-		if rec.status == PairingStatusPending {
+		if rec.status == PairingStatusPending && !rec.consuming {
 			delete(pm.sessions, rec.session.Code)
 			if pm.latestSession != nil && pm.latestSession.Code == rec.session.Code {
 				pm.latestSession = nil
@@ -295,8 +316,18 @@ func (pm *PairingManager) WaitSession(ctx context.Context, sessionID string) (Pa
 			rec.finishedAt = time.Now()
 			rec.closeDoneLocked()
 		}
+		stillConsuming := rec.status == PairingStatusPending && rec.consuming
 		out := rec.outcomeLocked()
 		pm.mu.Unlock()
+		if stillConsuming {
+			select {
+			case <-doneCh:
+			case <-ctx.Done():
+			}
+			pm.mu.Lock()
+			out = rec.outcomeLocked()
+			pm.mu.Unlock()
+		}
 		return out, true
 	}
 
@@ -311,7 +342,7 @@ func (pm *PairingManager) WaitSession(ctx context.Context, sessionID string) (Pa
 		return out, true
 	case <-timer.C:
 		pm.mu.Lock()
-		if rec.status == PairingStatusPending {
+		if rec.status == PairingStatusPending && !rec.consuming {
 			delete(pm.sessions, rec.session.Code)
 			if pm.latestSession != nil && pm.latestSession.Code == rec.session.Code {
 				pm.latestSession = nil
@@ -320,12 +351,22 @@ func (pm *PairingManager) WaitSession(ctx context.Context, sessionID string) (Pa
 			rec.finishedAt = time.Now()
 			rec.closeDoneLocked()
 		}
+		stillConsuming := rec.status == PairingStatusPending && rec.consuming
 		out := rec.outcomeLocked()
 		pm.mu.Unlock()
+		if stillConsuming {
+			select {
+			case <-doneCh:
+			case <-ctx.Done():
+			}
+			pm.mu.Lock()
+			out = rec.outcomeLocked()
+			pm.mu.Unlock()
+		}
 		return out, true
 	case <-ctx.Done():
 		pm.mu.Lock()
-		if rec.status == PairingStatusPending && time.Now().After(rec.session.ExpiresAt) {
+		if rec.status == PairingStatusPending && !rec.consuming && time.Now().After(rec.session.ExpiresAt) {
 			delete(pm.sessions, rec.session.Code)
 			if pm.latestSession != nil && pm.latestSession.Code == rec.session.Code {
 				pm.latestSession = nil
@@ -367,7 +408,7 @@ func (pm *PairingManager) pruneLocked(now time.Time) {
 
 	for id, rec := range pm.byID {
 		if rec.status == PairingStatusPending {
-			if now.After(rec.session.ExpiresAt) {
+			if !rec.consuming && now.After(rec.session.ExpiresAt) {
 				delete(pm.sessions, rec.session.Code)
 				rec.status = PairingStatusExpired
 				rec.finishedAt = now
@@ -384,7 +425,7 @@ func (pm *PairingManager) pruneLocked(now time.Time) {
 	for len(pm.byID) >= maxTrackedSessions {
 		var oldestID string
 		var oldestTime time.Time
-		// Prefer evicting finished records first; only evict pending if all records are pending.
+		// Prefer evicting finished records first; never evict a consuming in-flight session.
 		for id, rec := range pm.byID {
 			if rec.status == PairingStatusPending {
 				continue
@@ -400,6 +441,9 @@ func (pm *PairingManager) pruneLocked(now time.Time) {
 		}
 		if oldestID == "" {
 			for id, rec := range pm.byID {
+				if rec.consuming {
+					continue
+				}
 				ts := rec.session.CreatedAt
 				if oldestID == "" || ts.Before(oldestTime) {
 					oldestID = id

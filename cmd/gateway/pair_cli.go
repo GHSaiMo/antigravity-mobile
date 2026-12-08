@@ -147,7 +147,9 @@ func isValidPairingSessionID(id string) bool {
 
 // newAdminPairSessionWaitHandler builds the 4-layer loopback-authenticated wait handler:
 // GET /api/v1/admin/pair-sessions/{id}/wait?timeout=60
-func newAdminPairSessionWaitHandler(authHandler *auth.AuthHandler) http.HandlerFunc {
+// When shutdownCtx is canceled during gateway shutdown, active waits abort immediately with 503
+// so http.Server.Shutdown does not stall for the full shutdown deadline.
+func newAdminPairSessionWaitHandler(authHandler *auth.AuthHandler, shutdownCtx context.Context) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.Header().Set("Allow", http.MethodGet)
@@ -162,6 +164,14 @@ func newAdminPairSessionWaitHandler(authHandler *auth.AuthHandler) http.HandlerF
 				"ok":      false,
 				"error":   code,
 				"message": msg,
+			})
+			return
+		}
+		if shutdownCtx != nil && shutdownCtx.Err() != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"ok":      false,
+				"error":   "gateway_shutting_down",
+				"message": "gateway is shutting down",
 			})
 			return
 		}
@@ -202,6 +212,10 @@ func newAdminPairSessionWaitHandler(authHandler *auth.AuthHandler) http.HandlerF
 
 		waitCtx, cancel := context.WithTimeout(r.Context(), time.Duration(timeoutSec)*time.Second)
 		defer cancel()
+		if shutdownCtx != nil {
+			stopShutdownWatch := context.AfterFunc(shutdownCtx, cancel)
+			defer stopShutdownWatch()
+		}
 
 		outcome, found := authHandler.WaitPairingSession(waitCtx, sessionID)
 		if !found {
@@ -209,6 +223,14 @@ func newAdminPairSessionWaitHandler(authHandler *auth.AuthHandler) http.HandlerF
 				"ok":      false,
 				"error":   "not_found",
 				"message": "pairing session not found",
+			})
+			return
+		}
+		if outcome.Status == auth.PairingStatusPending && shutdownCtx != nil && shutdownCtx.Err() != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]any{
+				"ok":      false,
+				"error":   "gateway_shutting_down",
+				"message": "gateway is shutting down",
 			})
 			return
 		}
@@ -441,9 +463,13 @@ func executePairCmd(args []string, opts globalCLIOptions, deps pairDeps) int {
 	}
 
 	portExplicit := false
+	waitSessionExplicit := false
 	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "port" {
+		switch f.Name {
+		case "port":
 			portExplicit = true
+		case "wait-session":
+			waitSessionExplicit = true
 		}
 	})
 
@@ -453,9 +479,9 @@ func executePairCmd(args []string, opts globalCLIOptions, deps pairDeps) int {
 	pngPath := strings.TrimSpace(*pngFlag)
 	waitSessionID := strings.TrimSpace(*waitSessionFlag)
 
-	if waitSessionID != "" {
+	if waitSessionExplicit {
 		if !isValidPairingSessionID(waitSessionID) {
-			return emitPairError(opts, deps, cliErrInvalidArgs, fmt.Sprintf("invalid --wait-session value %q", waitSessionID), nil, nil)
+			return emitPairError(opts, deps, cliErrInvalidArgs, fmt.Sprintf("invalid --wait-session value %q", *waitSessionFlag), nil, nil)
 		}
 		if *hubFlag || *waitFlag || shouldCopy || uriOnly || shouldOpen || pngPath != "" {
 			return emitPairError(opts, deps, cliErrInvalidArgs, "--wait-session cannot be combined with --hub, --wait, --open, --copy, --uri, or --png", nil, nil)
@@ -529,6 +555,16 @@ func executePairCmd(args []string, opts globalCLIOptions, deps pairDeps) int {
 
 	sessionURL := disc.Listen.ProbeURL + "/api/v1/auth/session"
 	if opts.JSON {
+		if !disc.Probe.SupportsLocalPairQuiet {
+			return emitPairError(
+				opts,
+				deps,
+				cliErrConflict,
+				"running gateway version does not advertise quiet pairing support; restart the gateway before running 'mgy pair --json'",
+				nil,
+				map[string]any{"running_version": disc.Probe.Version},
+			)
+		}
 		sessionURL += "?quiet=1"
 	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, sessionURL, nil)
@@ -691,6 +727,8 @@ func executePairWaitSession(
 		return emitPairError(opts, deps, cliErrNotFound, fmt.Sprintf("pairing session %s not found", sessionID), nil, map[string]any{"session_id": sessionID})
 	case http.StatusBadRequest:
 		return emitPairError(opts, deps, cliErrInvalidArgs, fmt.Sprintf("invalid pair wait request: %s", strings.TrimSpace(string(body))), nil, map[string]any{"session_id": sessionID})
+	case http.StatusServiceUnavailable:
+		return emitPairError(opts, deps, cliErrGatewayOffline, "gateway is shutting down while waiting for pairing session", nil, map[string]any{"session_id": sessionID, "http_status": resp.StatusCode})
 	case http.StatusOK:
 	default:
 		return emitPairError(opts, deps, cliErrInternalError, fmt.Sprintf("gateway pair wait endpoint returned HTTP %d: %s", resp.StatusCode, strings.TrimSpace(string(body))), nil, map[string]any{"http_status": resp.StatusCode})

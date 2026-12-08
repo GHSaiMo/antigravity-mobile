@@ -595,7 +595,7 @@ func classifyUpdateErrorCode(err error) string {
 	if updater.IsBinaryLockedError(err) {
 		return cliErrBinaryLocked
 	}
-	if errors.Is(err, updater.ErrPermissionDenied) || os.IsPermission(err) {
+	if errors.Is(err, updater.ErrPermissionDenied) || errors.Is(err, os.ErrPermission) || os.IsPermission(err) {
 		return cliErrElevationRequired
 	}
 	if updater.IsNetworkError(err) {

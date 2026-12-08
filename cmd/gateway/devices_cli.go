@@ -60,6 +60,7 @@ type devicesDeps struct {
 	readRuntime     func(dataDir string) (*gatewayRuntimeMetadata, bool)
 	readGatewayID   func(dataDir string) string
 	probeLockHeld   func(dataDir string) (held bool, exists bool)
+	acquireLock     func(dataDir string) (*instanceLock, error)
 	isDefaultDir    func(dataDir string) bool
 	authStorePath   func() string
 }
@@ -76,6 +77,7 @@ func defaultDevicesDeps() devicesDeps {
 		readRuntime:     readRuntimeMetadata,
 		readGatewayID:   readLocalGatewayIDReadOnly,
 		probeLockHeld:   probeInstanceLockHeld,
+		acquireLock:     acquireInstanceLock,
 		isDefaultDir:    isDefaultGatewayDataDir,
 		authStorePath:   auth.DefaultAuthStorePath,
 	}
@@ -451,7 +453,10 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 	if err != nil {
 		return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, err.Error(), nil)
 	}
-	if parsed.help && !opts.JSON {
+	if parsed.help {
+		if opts.JSON {
+			return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, "help is not supported with --json", nil)
+		}
 		_, _ = fmt.Fprintln(deps.stdout, "Usage: mgy clear <device-id> | mgy clear all [--yes] [--port <port>] [--json]")
 		return 0
 	}
@@ -645,7 +650,26 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 		)
 	}
 
-	// Offline path: gateway is genuinely stopped.
+	// Offline path: hold the exclusive gateway.lock throughout offline store inspection and
+	// persistence whenever dataDir exists so a concurrently starting gateway or sibling `mgy clear`
+	// cannot observe stale credentials or race on auth_store.json.
+	if disc.DataDir != "" && deps.acquireLock != nil {
+		if _, dirErr := os.Stat(disc.DataDir); dirErr == nil {
+			offlineLock, lockErr := deps.acquireLock(disc.DataDir)
+			if lockErr != nil {
+				return emitDevicesError(
+					opts,
+					deps,
+					"clear",
+					cliErrConflict,
+					fmt.Sprintf("gateway or another operation holds the instance lock in %s; refusing offline credential mutation", disc.DataDir),
+					map[string]any{"data_dir": disc.DataDir},
+				)
+			}
+			defer offlineLock.Release()
+		}
+	}
+
 	storePath := ""
 	if deps.authStorePath != nil {
 		storePath = auth.ResolvePath(strings.TrimSpace(deps.authStorePath()))

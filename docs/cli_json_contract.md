@@ -247,6 +247,7 @@ Requests a fresh one-time pairing session from the running local gateway. In `--
 ```
 
 - **Two-step non-deadlocking wait**: Because `--json` emits a single JSON line on exit, `--wait` cannot be combined with `--json` (returns `invalid_args`). External callers first run `mgy pair --json` to render the QR code immediately, then run `mgy pair --wait-session <session_id> [--timeout <1..300>] --json` to await completion.
+- **Quiet-mode compatibility check**: Before sending `admin_token` or issuing a session in `--json` mode, `mgy pair --json` verifies that the running gateway advertises quiet-pairing support; older gateways return `conflict` so pairing secrets are never printed to gateway logs.
 - **Rate limits**: HTTP 429 from the gateway returns `ok: false` with `error.code: "rate_limited"` and integer `error.retry_after_seconds` (parsed from `Retry-After`, defaulting to `60`).
 - **Hub mode**: `mgy pair --hub --json` returns `mode: "hub"` with `code`, `formatted_code`, `node_name`, `lan_url`, and `expires_in_seconds`.
 - **Incompatible flags**: Interactive side-effect flags (`--open`, `--copy`/`-c`, `--uri`, `--png`) are rejected with `invalid_args` in `--json` mode.
@@ -282,6 +283,7 @@ Blocks until the specified pairing session completes (plaintext LAN or E2EE rela
   - Paired successfully -> `ok: true` (exit `0`) with non-secret `data.device` metadata (never includes `device_token` or E2EE keys).
   - Wait timeout or session expiry -> `ok: false` (exit `1`) with `error.code: "timeout"` and `error.details.expired` (`true` when the pairing session itself expired; `false` when only the wait slice timed out while the session remains valid).
   - Unknown/evicted `session_id` -> `error.code: "not_found"`.
+  - Gateway shuts down while waiting -> wait aborts immediately and returns `error.code: "gateway_offline"`.
   - Older gateway without `local_pair_wait` capability -> `error.code: "conflict"` without sending `admin_token`.
 
 ### `mgy list [--port <port>] [--data-dir <dir>] [--json]`

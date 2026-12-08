@@ -1471,7 +1471,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 
 	// Fail fast before downloading if the install directory is not writable.
 	if err := checkDirWritable(targetDir); err != nil {
-		permDenied := os.IsPermission(err)
+		permDenied := isOSPermissionDeniedErrno(err)
 		var outErr error
 		if o.GOOS != "windows" {
 			outErr = fmt.Errorf(i18n.T14For(l,
@@ -2505,7 +2505,7 @@ func IsBinaryLockedError(err error) bool {
 	if err == nil {
 		return false
 	}
-	if errors.Is(err, ErrBinaryLocked) {
+	if errors.Is(err, ErrBinaryLocked) || isOSBinaryLockErrno(err) {
 		return true
 	}
 	lower := strings.ToLower(err.Error())
@@ -2520,6 +2520,9 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 		if err := os.Rename(stagedPath, targetPath); err != nil {
 			if IsBinaryLockedError(err) {
 				return wrapSentinelError(ErrBinaryLocked, err)
+			}
+			if isOSPermissionDeniedErrno(err) {
+				return wrapSentinelError(ErrPermissionDenied, err)
 			}
 			return err
 		}
@@ -2552,8 +2555,11 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 				"gagal mencadangkan file biner sebelumnya: %w",
 				"สำรองไฟล์ไบนารีเดิมไม่สำเร็จ: %w",
 			), err)
-			if oldStillExists || os.IsPermission(err) || IsBinaryLockedError(err) {
+			if oldStillExists || IsBinaryLockedError(err) {
 				return wrapSentinelError(ErrBinaryLocked, outErr)
+			}
+			if isOSPermissionDeniedErrno(err) {
+				return wrapSentinelError(ErrPermissionDenied, outErr)
 			}
 			return outErr
 		}
@@ -2563,8 +2569,11 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 		if hadExisting {
 			_ = os.Rename(oldPath, targetPath)
 		}
-		if os.IsPermission(err) || IsBinaryLockedError(err) {
+		if IsBinaryLockedError(err) {
 			return wrapSentinelError(ErrBinaryLocked, err)
+		}
+		if isOSPermissionDeniedErrno(err) {
+			return wrapSentinelError(ErrPermissionDenied, err)
 		}
 		return err
 	}

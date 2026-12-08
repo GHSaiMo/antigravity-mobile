@@ -35,7 +35,9 @@ func TestAdminPairSessionWaitHandler_SecurityBoundariesAndLifecycle(t *testing.T
 
 	pm := auth.NewPairingManager()
 	ah := auth.NewAuthHandler(store, pm, "127.0.0.1", 58900, false)
-	h := newAdminPairSessionWaitHandler(ah)
+	shutdownCtx, cancelShutdown := context.WithCancel(context.Background())
+	defer cancelShutdown()
+	h := newAdminPairSessionWaitHandler(ah, shutdownCtx)
 
 	sess, err := pm.GenerateSession(30 * time.Second)
 	if err != nil {
@@ -165,6 +167,37 @@ func TestAdminPairSessionWaitHandler_SecurityBoundariesAndLifecycle(t *testing.T
 			t.Fatalf("unexpected wait response: %+v", payload)
 		}
 	})
+
+	t.Run("cancels active wait immediately with 503 when gateway shutdown starts", func(t *testing.T) {
+		sess2, err := pm.GenerateSession(60 * time.Second)
+		if err != nil {
+			t.Fatalf("GenerateSession: %v", err)
+		}
+		sdCtx, sdCancel := context.WithCancel(context.Background())
+		h2 := newAdminPairSessionWaitHandler(ah, sdCtx)
+
+		done := make(chan int, 1)
+		go func() {
+			req := httptest.NewRequest(http.MethodGet, adminPairSessionsPrefix+sess2.SessionID+"/wait?timeout=60", nil)
+			req.RemoteAddr = "127.0.0.1:50002"
+			req.Header.Set("Authorization", "Bearer adm_pair_wait_secret")
+			rec := httptest.NewRecorder()
+			h2(rec, req)
+			done <- rec.Code
+		}()
+
+		time.Sleep(25 * time.Millisecond)
+		sdCancel()
+
+		select {
+		case status := <-done:
+			if status != http.StatusServiceUnavailable {
+				t.Fatalf("expected 503 on shutdown cancellation, got %d", status)
+			}
+		case <-time.After(1500 * time.Millisecond):
+			t.Fatalf("wait handler did not unblock promptly when shutdownCtx was canceled")
+		}
+	})
 }
 
 func TestExecutePairCmd_JSONQuietRateLimitAndWaitSession(t *testing.T) {
@@ -275,8 +308,16 @@ func TestExecutePairCmd_JSONQuietRateLimitAndWaitSession(t *testing.T) {
 			t.Fatalf("expected rate_limited with retry_after_seconds=45, got %+v", rlEnv)
 		}
 
-		// 4. Rejects --wait and interactive flags in --json mode
-		for _, badArgs := range [][]string{{"--wait"}, {"--open"}, {"--copy"}, {"--uri"}, {"--png", "qr.png"}} {
+		// 4. Rejects --wait, explicitly empty --wait-session, and interactive flags in --json mode
+		for _, badArgs := range [][]string{
+			{"--wait"},
+			{"--wait-session="},
+			{"--wait-session", "   "},
+			{"--open"},
+			{"--copy"},
+			{"--uri"},
+			{"--png", "qr.png"},
+		} {
 			out.Reset()
 			code = executePairCmd(badArgs, globalCLIOptions{JSON: true}, baseDeps(&out, &errBuf))
 			if code == 0 {
@@ -287,6 +328,50 @@ func TestExecutePairCmd_JSONQuietRateLimitAndWaitSession(t *testing.T) {
 			if e.Error == nil || e.Error.Code != cliErrInvalidArgs {
 				t.Fatalf("expected invalid_args for %v, got %+v", badArgs, e)
 			}
+		}
+	})
+
+	t.Run("pair --json fails closed with conflict on older gateway lacking quiet support", func(t *testing.T) {
+		var sessionCalled bool
+		var sentAuth bool
+		oldSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "" {
+				sentAuth = true
+			}
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/api/v1/version":
+				_, _ = w.Write([]byte(`{"version":"1.3.3","app_name":"Multigravity","local_shutdown":true}`))
+			case "/healthz":
+				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.3"}`))
+			case "/api/v1/auth/session":
+				sessionCalled = true
+				w.WriteHeader(http.StatusOK)
+			default:
+				http.NotFound(w, r)
+			}
+		}))
+		defer oldSrv.Close()
+		uOld, _ := url.Parse(oldSrv.URL)
+		oldPort, _ := strconv.Atoi(uOld.Port())
+
+		var out, errBuf bytes.Buffer
+		code := executePairCmd(nil, globalCLIOptions{JSON: true}, pairDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      oldSrv.Client(),
+			readAdminToken:  func() string { return "adm_tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return oldPort },
+			getDataDir:      func() string { return t.TempDir() },
+		})
+		if code == 0 || sessionCalled || sentAuth {
+			t.Fatalf("old gateway without quiet support must fail with conflict without calling /session: exit=%d called=%v sentAuth=%v out=%s", code, sessionCalled, sentAuth, out.String())
+		}
+		var env cliJSONEnvelope
+		_ = json.Unmarshal(out.Bytes(), &env)
+		if env.Error == nil || env.Error.Code != cliErrConflict {
+			t.Fatalf("expected conflict, got %+v", env)
 		}
 	})
 
@@ -565,6 +650,7 @@ func TestExecuteClearCmd_GuardsFailClosedAndOffline(t *testing.T) {
 			{"all"},
 			{"--all"},
 			{"--all", "dev_1", "--yes"},
+			{"--all", "--yes", "--help"},
 			{"dev_1", "dev_2"},
 			{"../escape"},
 		}
@@ -695,7 +781,28 @@ func TestExecuteClearCmd_GuardsFailClosedAndOffline(t *testing.T) {
 			t.Fatalf("expected conflict, got %+v", lockEnv)
 		}
 
-		// Stopped cleanly -> single device removal then --all --yes
+		// Acquire lock failure between probe and offline write -> must fail closed with conflict and leave store untouched!
+		out.Reset()
+		code = executeClearCmd([]string{"dev_1"}, globalCLIOptions{JSON: true}, devicesDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      newLocalStatusHTTPClient(200 * time.Millisecond),
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return deadPort },
+			getDataDir:      func() string { return tmpDir },
+			probeLockHeld:   func(string) (bool, bool) { return false, false },
+			acquireLock:     func(string) (*instanceLock, error) { return nil, ErrInstanceAlreadyRunning },
+			authStorePath:   func() string { return storePath },
+		})
+		if code == 0 {
+			t.Fatalf("expected conflict when acquireLock fails during offline clear")
+		}
+		_ = json.Unmarshal(out.Bytes(), &lockEnv)
+		if lockEnv.Error == nil || lockEnv.Error.Code != cliErrConflict {
+			t.Fatalf("expected conflict on acquireLock failure, got %+v", lockEnv)
+		}
+
+		// Stopped cleanly -> single device removal then --all --yes (holding real exclusive gateway.lock!)
 		mkOfflineDeps := func(o, e *bytes.Buffer) devicesDeps {
 			return devicesDeps{
 				stdout:          o,
@@ -704,7 +811,8 @@ func TestExecuteClearCmd_GuardsFailClosedAndOffline(t *testing.T) {
 				controlHost:     func() string { return "127.0.0.1" },
 				defaultPortFunc: func() int { return deadPort },
 				getDataDir:      func() string { return tmpDir },
-				probeLockHeld:   func(string) (bool, bool) { return false, false },
+				probeLockHeld:   probeInstanceLockHeld,
+				acquireLock:     acquireInstanceLock,
 				authStorePath:   func() string { return storePath },
 			}
 		}
@@ -849,7 +957,8 @@ func TestExecuteUpdateCmd_JSONModesPackageManagedAndErrors(t *testing.T) {
 		}{
 			{"invalid version", fmt.Errorf("%w: bad", updater.ErrInvalidVersion), cliErrInvalidArgs},
 			{"binary locked", fmt.Errorf("%w: mgy.exe.old busy", updater.ErrBinaryLocked), cliErrBinaryLocked},
-			{"permission denied", fmt.Errorf("%w: /usr/local/bin", updater.ErrPermissionDenied), cliErrElevationRequired},
+			{"permission denied sentinel", fmt.Errorf("%w: /usr/local/bin", updater.ErrPermissionDenied), cliErrElevationRequired},
+			{"os permission denied", fmt.Errorf("rename failed: %w", os.ErrPermission), cliErrElevationRequired},
 			{"network error", &url.Error{Op: "Get", URL: "https://github.com", Err: errors.New("dial tcp timeout")}, cliErrNetworkError},
 			{"unknown internal error", errors.New("unexpected disk failure"), cliErrInternalError},
 		}

@@ -1588,6 +1588,8 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 
 	adminStopCh := make(chan struct{}, 1)
+	shutdownCtx, cancelShutdown := context.WithCancel(context.Background())
+	defer cancelShutdown()
 	router := buildRouterWithOptions(authStore, authHandler, p, insp, time.Now(), webHandler, authPolicy, routerOptions{
 		LocalWSAddr:     func() string { return localWSAddr },
 		HubMgr:          hubMgr,
@@ -1596,6 +1598,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		StrictReplay:    strictReplay,
 		QuotaAlerter:    quotaAlerter,
 		GatewayID:       gatewayID,
+		ShutdownCtx:     shutdownCtx,
 		OnE2EEHandler: func(eh *e2ee.Handler) {
 			e2eeHandlerRef.Store(eh)
 		},
@@ -2998,7 +3001,8 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		), "binary", restartBinaryPath)
 	}
 
-	// 1. Stop background watchers, inspector polling, and managed CLI subprocess first
+	// 1. Cancel long-polling local admin handlers and stop background watchers before draining HTTP servers.
+	cancelShutdown()
 	cancelWatcher()
 	if hubMgr != nil {
 		hubMgr.Stop()
@@ -4097,6 +4101,7 @@ type routerOptions struct {
 	StrictReplay    bool
 	QuotaAlerter    *cockpit.QuotaAlerterHandle
 	GatewayID       string
+	ShutdownCtx     context.Context
 	OnE2EEHandler   func(*e2ee.Handler)
 	OnAdminShutdown func()
 }
@@ -4493,7 +4498,7 @@ func buildRouterWithOptions(
 	rootMux.HandleFunc("POST /api/v1/auth/e2ee/upgrade", authHandler.HandleE2EEUpgrade)
 	rootMux.HandleFunc("POST /api/v1/auth/ws-ticket", authHandler.HandleWSTicket)
 	rootMux.HandleFunc(adminShutdownEndpointPath, newAdminShutdownHandler(opts.OnAdminShutdown))
-	rootMux.HandleFunc(adminPairSessionsPrefix, newAdminPairSessionWaitHandler(authHandler))
+	rootMux.HandleFunc(adminPairSessionsPrefix, newAdminPairSessionWaitHandler(authHandler, opts.ShutdownCtx))
 	rootMux.HandleFunc("/api/v1/e2ee/rpc", e2eeHandler.HandleRPC)
 	rootMux.HandleFunc("/api/v1/e2ee/pair", e2eeHandler.HandleEncryptedPair)
 	rootMux.HandleFunc("/api/v1/e2ee/ws", e2eeHandler.HandleWS)
@@ -4988,6 +4993,7 @@ func buildRouterWithOptions(
 		if auth.IsLoopbackAddr(r.RemoteAddr) && !auth.IsProxiedRequest(r) && !e2ee.IsRelayTransport(r.Context()) && !e2ee.IsE2EEDecrypted(r.Context()) {
 			resp["local_shutdown"] = opts.OnAdminShutdown != nil
 			resp["local_pair_wait"] = authHandler != nil
+			resp["local_pair_quiet"] = authHandler != nil
 			if strings.TrimSpace(opts.GatewayID) != "" {
 				resp["gateway_id"] = strings.TrimSpace(opts.GatewayID)
 			}

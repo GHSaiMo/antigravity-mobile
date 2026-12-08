@@ -745,15 +745,16 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 }
 
 type targetProbeResult struct {
-	Target                *loopbackProbeTarget
-	Version               string
-	GatewayID             string
-	SupportsLocalShutdown bool
-	SupportsLocalPairWait bool
-	ForeignProcess        bool
-	ForeignPort           int
-	ProfileMismatch       bool
-	MismatchPort          int
+	Target                 *loopbackProbeTarget
+	Version                string
+	GatewayID              string
+	SupportsLocalShutdown  bool
+	SupportsLocalPairWait  bool
+	SupportsLocalPairQuiet bool
+	ForeignProcess         bool
+	ForeignPort            int
+	ProfileMismatch        bool
+	MismatchPort           int
 }
 
 func probeRunningMultigravityTarget(
@@ -767,11 +768,12 @@ func probeRunningMultigravityTarget(
 	for i, target := range targets {
 		base := formatLoopbackProbeURL(target.Host, target.Port)
 		var verResp struct {
-			Version       string `json:"version"`
-			AppName       string `json:"app_name"`
-			LocalShutdown bool   `json:"local_shutdown"`
-			LocalPairWait bool   `json:"local_pair_wait"`
-			GatewayID     string `json:"gateway_id"`
+			Version        string `json:"version"`
+			AppName        string `json:"app_name"`
+			LocalShutdown  bool   `json:"local_shutdown"`
+			LocalPairWait  bool   `json:"local_pair_wait"`
+			LocalPairQuiet bool   `json:"local_pair_quiet"`
+			GatewayID      string `json:"gateway_id"`
 		}
 		verCode, verErr := fetchLocalJSON(ctx, client, base+"/api/v1/version", "", &verResp)
 		if verErr != nil || verCode != http.StatusOK {
@@ -807,6 +809,7 @@ func probeRunningMultigravityTarget(
 		res.GatewayID = liveGWID
 		res.SupportsLocalShutdown = verResp.LocalShutdown
 		res.SupportsLocalPairWait = verResp.LocalPairWait
+		res.SupportsLocalPairQuiet = verResp.LocalPairQuiet || verResp.LocalPairWait
 		res.ForeignProcess = false
 		res.ProfileMismatch = false
 		return res
