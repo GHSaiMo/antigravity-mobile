@@ -36,22 +36,31 @@ type hubAlertPayload struct {
 }
 
 type hubEventsFrame struct {
-	Type      string                  `json:"type"`
-	Rev       uint64                  `json:"rev"`
-	TS        int64                   `json:"ts,omitempty"`
-	Desktop   string                  `json:"desktop,omitempty"`
-	Unchanged bool                    `json:"unchanged,omitempty"`
-	Alert     *hubAlertPayload        `json:"alert,omitempty"`
-	Draft     *proxy.DraftChangeEvent `json:"draft,omitempty"`
-	OrderRev  uint64                  `json:"orderRev,omitempty"`
-	DraftsRev uint64                  `json:"draftsRev,omitempty"`
+	Type           string                       `json:"type"`
+	Rev            uint64                       `json:"rev"`
+	TS             int64                        `json:"ts,omitempty"`
+	Desktop        string                       `json:"desktop,omitempty"`
+	Unchanged      bool                         `json:"unchanged,omitempty"`
+	Alert          *hubAlertPayload             `json:"alert,omitempty"`
+	Draft          *proxy.DraftChangeEvent      `json:"draft,omitempty"`
+	SummariesDelta *proxy.SummariesDeltaPayload `json:"summariesDelta,omitempty"`
+	OrderRev       uint64                       `json:"orderRev,omitempty"`
+	DraftsRev      uint64                       `json:"draftsRev,omitempty"`
+}
+
+type hubSummariesDeltaMsg struct {
+	rev   uint64
+	delta *proxy.SummariesDeltaPayload
 }
 
 type hubEventSub struct {
-	wake      chan struct{}
-	alerts    chan hubAlertPayload
-	drafts    chan proxy.DraftChangeEvent
-	convOrder chan int64
+	wantDelta       bool
+	excludeArchived bool
+	wake            chan struct{}
+	deltas          chan hubSummariesDeltaMsg
+	alerts          chan hubAlertPayload
+	drafts          chan proxy.DraftChangeEvent
+	convOrder       chan int64
 }
 
 // hubEventsBroadcaster fans out unified cluster revision updates to Hub /gateway/events clients.
@@ -75,11 +84,24 @@ func (b *hubEventsBroadcaster) currentRev() uint64 {
 	return b.rev
 }
 
+func drainHubDeltaChan(ch chan hubSummariesDeltaMsg) {
+	for {
+		select {
+		case <-ch:
+		default:
+			return
+		}
+	}
+}
+
 func (b *hubEventsBroadcaster) bump() uint64 {
 	b.mu.Lock()
 	b.rev++
 	rev := b.rev
 	for s := range b.subs {
+		if s.deltas != nil {
+			drainHubDeltaChan(s.deltas)
+		}
 		select {
 		case s.wake <- struct{}{}:
 		default:
@@ -89,12 +111,49 @@ func (b *hubEventsBroadcaster) bump() uint64 {
 	return rev
 }
 
-func (b *hubEventsBroadcaster) subscribe() (*hubEventSub, func()) {
+func (b *hubEventsBroadcaster) publishSummariesDelta(fullDelta, activeDelta *proxy.SummariesDeltaPayload) uint64 {
+	b.mu.Lock()
+	prevRev := b.rev
+	b.rev++
+	newRev := b.rev
+	for s := range b.subs {
+		if s.wantDelta && s.deltas != nil {
+			chosen := fullDelta
+			if s.excludeArchived {
+				chosen = activeDelta
+			}
+			if chosen != nil {
+				cp := *chosen
+				cp.BaseRev = prevRev
+				select {
+				case s.deltas <- hubSummariesDeltaMsg{rev: newRev, delta: &cp}:
+					continue
+				default:
+					// Slow subscriber overflowed delta queue -> fall back cleanly to coarse "changed".
+					drainHubDeltaChan(s.deltas)
+				}
+			}
+		}
+		select {
+		case s.wake <- struct{}{}:
+		default:
+		}
+	}
+	b.mu.Unlock()
+	return newRev
+}
+
+func (b *hubEventsBroadcaster) subscribe(wantDelta, excludeArchived bool) (*hubEventSub, func()) {
 	s := &hubEventSub{
-		wake:      make(chan struct{}, 1),
-		alerts:    make(chan hubAlertPayload, 16),
-		drafts:    make(chan proxy.DraftChangeEvent, 32),
-		convOrder: make(chan int64, 1),
+		wantDelta:       wantDelta,
+		excludeArchived: excludeArchived,
+		wake:            make(chan struct{}, 1),
+		alerts:          make(chan hubAlertPayload, 16),
+		drafts:          make(chan proxy.DraftChangeEvent, 32),
+		convOrder:       make(chan int64, 1),
+	}
+	if wantDelta {
+		s.deltas = make(chan hubSummariesDeltaMsg, 16)
 	}
 	b.mu.Lock()
 	if b.subs == nil {
@@ -212,6 +271,8 @@ func (h *Hub) desktopState() string {
 func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	hasSinceRev := r.URL.Query().Has("sinceRev")
 	sinceRev, sinceRevErr := strconv.ParseUint(r.URL.Query().Get("sinceRev"), 10, 64)
+	wantDelta := r.URL.Query().Get("delta") == "1"
+	excludeArchived := r.URL.Query().Get("excludeArchived") == "1" || r.URL.Query().Get("includeArchived") == "0"
 
 	deviceID := h.resolveDeviceID(r)
 	conn, err := hubWSUpgrader.Upgrade(w, r, nil)
@@ -226,7 +287,7 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	sub, unsub := h.events.subscribe()
+	sub, unsub := h.events.subscribe(wantDelta, excludeArchived)
 	defer unsub()
 
 	var writeMu sync.Mutex
@@ -300,6 +361,15 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-closed:
 			return
+		case dm := <-sub.deltas:
+			if err := writeFrame(hubEventsFrame{
+				Type:           "summaries_delta",
+				Rev:            dm.rev,
+				TS:             time.Now().UnixMilli(),
+				SummariesDelta: dm.delta,
+			}); err != nil {
+				return
+			}
 		case <-sub.wake:
 			if err := writeFrame(hubEventsFrame{Type: "changed", Rev: h.events.currentRev()}); err != nil {
 				return
@@ -393,7 +463,7 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 		if ctx.Err() != nil {
 			return
 		}
-		wsURL, err := buildNodeWSURL(node.BaseURL, "/gateway/events", "")
+		wsURL, err := buildNodeWSURL(node.BaseURL, "/gateway/events", "delta=1")
 		if err != nil {
 			return
 		}
@@ -407,6 +477,7 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 		dialer := websocket.Dialer{
 			Proxy:            nil,
 			HandshakeTimeout: 3 * time.Second,
+			WriteBufferPool:  hubWSWriteBufferPool,
 		}
 		conn, resp, err := dialer.DialContext(ctx, wsURL, header)
 		if err != nil {
@@ -458,6 +529,14 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 				lastRev = frame.Rev
 				hasRev = true
 				h.BumpEvents()
+			case "summaries_delta":
+				lastRev = frame.Rev
+				hasRev = true
+				if frame.SummariesDelta != nil {
+					h.handleRemoteSummariesDelta(node, frame.SummariesDelta)
+				} else {
+					h.BumpEvents()
+				}
 			case "conversation_order_changed":
 				h.BroadcastConversationOrderChanged(frame.TS)
 			case "beat":
@@ -479,4 +558,85 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 		case <-time.After(backoff):
 		}
 	}
+}
+
+func (h *Hub) handleRemoteSummariesDelta(node NodeConfig, rawDelta *proxy.SummariesDeltaPayload) {
+	if rawDelta == nil || (len(rawDelta.Upserted) == 0 && len(rawDelta.Removed) == 0) {
+		h.BumpEvents()
+		return
+	}
+
+	multiNode := h.isMultiNode()
+	parsedUpserted := make(map[string]map[string]any, len(rawDelta.Upserted))
+	for cid, raw := range rawDelta.Upserted {
+		var m map[string]any
+		if json.Unmarshal(raw, &m) == nil && m != nil {
+			parsedUpserted[cid] = m
+		}
+	}
+
+	// Batch-update Hub routing indices under a single lock acquisition.
+	activeNodes := h.activeNodeSetSnapshot()
+	h.indexMu.Lock()
+	for cid, summary := range parsedUpserted {
+		h.indexSummaryMetadataLocked(cid, summary, node.ID, activeNodes)
+	}
+	for _, cid := range rawDelta.Removed {
+		trimmed := strings.TrimSpace(cid)
+		if trimmed != "" && h.cascadeIndex[trimmed] == node.ID {
+			delete(h.cascadeIndex, trimmed)
+			delete(h.cascadeSeen, trimmed)
+		}
+	}
+	h.indexMu.Unlock()
+
+	if len(parsedUpserted) > 0 {
+		h.clearNegativeProbes(parsedUpserted)
+	}
+
+	// If Hub's active filter excludes this remote node, keep indices updated but skip client delta push.
+	if !h.activeFilterMatches(node.ID, node.Name) {
+		return
+	}
+
+	fullUpserted := make(map[string]json.RawMessage, len(rawDelta.Upserted))
+	activeUpserted := make(map[string]json.RawMessage, len(rawDelta.Upserted))
+	fullRemoved := append([]string(nil), rawDelta.Removed...)
+	activeRemoved := append([]string(nil), rawDelta.Removed...)
+
+	for cid, raw := range rawDelta.Upserted {
+		summary := parsedUpserted[cid]
+		outRaw := raw
+		if summary != nil && multiNode {
+			curWS, _ := summary["workspaceName"].(string)
+			summary["workspaceName"] = prefixWorkspaceWithNode(node.Name, curWS)
+			if encoded, err := json.Marshal(summary); err == nil {
+				outRaw = encoded
+			}
+		}
+		fullUpserted[cid] = outRaw
+		if summary != nil && isHubSummaryArchived(summary) {
+			activeRemoved = append(activeRemoved, cid)
+		} else {
+			activeUpserted[cid] = outRaw
+		}
+	}
+
+	var archivedCount *int
+	if !multiNode && rawDelta.ArchivedCount != nil {
+		v := *rawDelta.ArchivedCount
+		archivedCount = &v
+	}
+
+	fullDelta := &proxy.SummariesDeltaPayload{
+		Upserted:      fullUpserted,
+		Removed:       fullRemoved,
+		ArchivedCount: archivedCount,
+	}
+	activeDelta := &proxy.SummariesDeltaPayload{
+		Upserted:      activeUpserted,
+		Removed:       activeRemoved,
+		ArchivedCount: archivedCount,
+	}
+	h.events.publishSummariesDelta(fullDelta, activeDelta)
 }

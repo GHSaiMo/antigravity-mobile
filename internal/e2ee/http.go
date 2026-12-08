@@ -137,16 +137,17 @@ var flateWriterPool = sync.Pool{
 	},
 }
 
-// deflateRaw compresses src with RFC 1951 raw deflate (compatible with Go flate,
-// iOS NSData.decompressed(using: .zlib), Android Inflater(true), and Web DecompressionStream("deflate-raw")).
-func deflateRaw(src []byte) ([]byte, bool) {
+// deflateRawInto appends RFC 1951 raw-deflate compressed bytes of src onto prefix
+// (e.g. a pre-headed [12B nonce | 1B type] pooled slice) so the caller can seal in-place
+// without an intermediate copy. Returns (combined, true) iff compressed bytes < len(src).
+func deflateRawInto(prefix, src []byte) ([]byte, bool) {
 	if len(src) < compressMinBytes {
 		return nil, false
 	}
-	var buf bytes.Buffer
-	buf.Grow(len(src) / 3)
+	prefixLen := len(prefix)
+	buf := bytes.NewBuffer(prefix)
 	fw := flateWriterPool.Get().(*flate.Writer)
-	fw.Reset(&buf)
+	fw.Reset(buf)
 	_, wErr := fw.Write(src)
 	cErr := fw.Close()
 	fw.Reset(io.Discard)
@@ -155,10 +156,19 @@ func deflateRaw(src []byte) ([]byte, bool) {
 		return nil, false
 	}
 	out := buf.Bytes()
-	if len(out) >= len(src) {
+	if len(out)-prefixLen >= len(src) {
 		return nil, false
 	}
 	return out, true
+}
+
+// deflateRaw compresses src with RFC 1951 raw deflate (compatible with Go flate,
+// iOS NSData.decompressed(using: .zlib), Android Inflater(true), and Web DecompressionStream("deflate-raw")).
+func deflateRaw(src []byte) ([]byte, bool) {
+	if len(src) < compressMinBytes {
+		return nil, false
+	}
+	return deflateRawInto(make([]byte, 0, len(src)/3+32), src)
 }
 
 func headerContainsToken(raw, token string) bool {
@@ -328,42 +338,65 @@ type InnerHTTPResponse struct {
 	BodyB64 string            `json:"b,omitempty"`
 }
 
-func encodeAndEncryptBinaryHTTPResponse(gcm cipher.AEAD, aad []byte, status int, headers map[string]string, body []byte, allowFlate bool) ([]byte, error) {
+func encodeAndEncryptBinaryHTTPResponsePooled(gcm cipher.AEAD, aad []byte, status int, headers map[string]string, body []byte, allowFlate bool) ([]byte, func(), error) {
 	metaJSON, err := json.Marshal(InnerHTTPMeta{
 		Status:  status,
 		Headers: headers,
 	})
 	if err != nil {
-		return nil, err
+		return nil, func() {}, err
 	}
 	rawLen := 4 + len(metaJSON) + len(body)
-	// Fast path: skip compression (e.g. >32 MiB or already-compressed media) and seal in-place
-	// into a single [12B nonce | 1B type | 4B metaLen | meta | body | 16B tag] allocation.
-	if !allowFlate || rawLen < compressMinBytes || shouldSkipE2EECompression(headers, len(body)) {
-		buf := make([]byte, NonceSize+1+rawLen, NonceSize+1+rawLen+gcm.Overhead())
-		buf[NonceSize] = FrameTypeBinRaw
-		binary.BigEndian.PutUint32(buf[NonceSize+1:NonceSize+5], uint32(len(metaJSON)))
-		copy(buf[NonceSize+5:NonceSize+5+len(metaJSON)], metaJSON)
-		copy(buf[NonceSize+5+len(metaJSON):], body)
-		return sealInPlaceWithNoncePrefix(gcm, buf, aad)
-	}
-
-	// Compressible response: build raw frame with leading nonce prefix so incompressible fallback
-	// can seal in-place with zero extra allocation, and compressed output also seals in-place.
-	buf := make([]byte, NonceSize+1+rawLen, NonceSize+1+rawLen+gcm.Overhead())
+	rawNeed := NonceSize + 1 + rawLen + gcm.Overhead()
+	buf, releaseRaw := getE2EEBuf(rawNeed)
+	buf = buf[:NonceSize+1+rawLen]
 	buf[NonceSize] = FrameTypeBinRaw
 	binary.BigEndian.PutUint32(buf[NonceSize+1:NonceSize+5], uint32(len(metaJSON)))
 	copy(buf[NonceSize+5:NonceSize+5+len(metaJSON)], metaJSON)
 	copy(buf[NonceSize+5+len(metaJSON):], body)
 
-	if comp, ok := deflateRaw(buf[NonceSize+1:]); ok && len(comp) < rawLen {
-		buf = nil // release uncompressed buffer before allocating compressed output
-		out := make([]byte, NonceSize+1+len(comp), NonceSize+1+len(comp)+gcm.Overhead())
-		out[NonceSize] = FrameTypeBinFlate
-		copy(out[NonceSize+1:], comp)
-		return sealInPlaceWithNoncePrefix(gcm, out, aad)
+	// Fast path: skip compression (e.g. >32 MiB or already-compressed media) and seal in-place
+	// into the single pooled [12B nonce | 1B type | 4B metaLen | meta | body | 16B tag] buffer.
+	if !allowFlate || rawLen < compressMinBytes || shouldSkipE2EECompression(headers, len(body)) {
+		sealed, sErr := sealInPlaceWithNoncePrefix(gcm, buf, aad)
+		if sErr != nil {
+			releaseRaw()
+			return nil, func() {}, sErr
+		}
+		return sealed, releaseRaw, nil
 	}
-	return sealInPlaceWithNoncePrefix(gcm, buf, aad)
+
+	// Compressible response: deflate directly into a pre-headed pooled buffer so both the
+	// compressed path and the incompressible fallback seal in-place with zero extra copy.
+	compNeed := NonceSize + 1 + rawLen/2 + 64 + gcm.Overhead()
+	compBuf, releaseComp := getE2EEBuf(compNeed)
+	compBuf = compBuf[:NonceSize+1]
+	compBuf[NonceSize] = FrameTypeBinFlate
+	if compOut, ok := deflateRawInto(compBuf, buf[NonceSize+1:]); ok {
+		releaseRaw()
+		sealed, sErr := sealInPlaceWithNoncePrefix(gcm, compOut, aad)
+		if sErr != nil {
+			releaseComp()
+			return nil, func() {}, sErr
+		}
+		return sealed, releaseComp, nil
+	}
+	releaseComp()
+	sealed, sErr := sealInPlaceWithNoncePrefix(gcm, buf, aad)
+	if sErr != nil {
+		releaseRaw()
+		return nil, func() {}, sErr
+	}
+	return sealed, releaseRaw, nil
+}
+
+func readBodyPreallocated(r io.Reader, contentLength, maxBytes int64) ([]byte, error) {
+	if contentLength > 0 && contentLength <= maxBytes {
+		buf := bytes.NewBuffer(make([]byte, 0, contentLength+1))
+		_, err := buf.ReadFrom(io.LimitReader(r, maxBytes+1))
+		return buf.Bytes(), err
+	}
+	return io.ReadAll(io.LimitReader(r, maxBytes+1))
 }
 
 // KeyLookup resolves a paired device's 32-byte AES-256-GCM key by deviceID.
@@ -638,7 +671,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	} else {
-		encBody, err = io.ReadAll(io.LimitReader(r.Body, MaxEncryptedRPCBytes+1))
+		encBody, err = readBodyPreallocated(r.Body, r.ContentLength, MaxEncryptedRPCBytes)
 	}
 	clearReadDeadline()
 	if err != nil {
@@ -656,8 +689,9 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	plainBytes, err := DecryptWithAEAD(aead, encBody, FrameAAD(deviceID, "c2s"))
-	encBody = nil // release ciphertext buffer early to lower peak memory on large uploads
+	// Decrypt in-place into encBody[NonceSize:] to eliminate a second full-payload allocation.
+	plainBytes, err := DecryptWithAEADInPlace(aead, encBody, FrameAAD(deviceID, "c2s"))
+	encBody = nil
 	releaseLargeBudget()
 	if err != nil {
 		h.recordDecryptFailure(r, deviceID)
@@ -792,8 +826,10 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	}
 	acceptEnc := r.Header.Get(HeaderAcceptEnc)
 	var respEnc []byte
+	releaseRespBuf := func() {}
+	defer func() { releaseRespBuf() }()
 	if headerContainsToken(acceptEnc, "bin2") {
-		respEnc, err = encodeAndEncryptBinaryHTTPResponse(
+		respEnc, releaseRespBuf, err = encodeAndEncryptBinaryHTTPResponsePooled(
 			aead,
 			FrameAAD(deviceID, "s2c"),
 			respStatus,
@@ -823,7 +859,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 			writeE2EEError(w, http.StatusInternalServerError, "encode_inner_response_failed")
 			return
 		}
-		respEnc, err = EncryptWithAEAD(aead, respPlain, FrameAAD(deviceID, "s2c"))
+		respEnc, releaseRespBuf, err = EncryptWithAEADPooled(aead, respPlain, FrameAAD(deviceID, "s2c"))
 		respPlain = nil
 		if err != nil {
 			writeE2EEError(w, http.StatusInternalServerError, "encrypt_response_failed")

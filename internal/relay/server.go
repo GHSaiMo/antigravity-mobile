@@ -119,6 +119,9 @@ type trackedStreamConn struct {
 
 	readDeadlineUnixNano  atomic.Int64
 	writeDeadlineUnixNano atomic.Int64
+
+	pendingBytes      atomic.Int64
+	lastFlushUnixNano atomic.Int64
 }
 
 func deadlineToUnixNano(t time.Time) int64 {
@@ -175,11 +178,60 @@ func (c *trackedStreamConn) paceBytes(total int64, dl time.Time) error {
 	return nil
 }
 
+// accountStreamBytes batches per-stream accounting updates to avoid taking shared
+// SID daily/bandwidth mutexes on every tiny Read/Write chunk, flushing whenever
+// accumulated bytes reach >= threshold (16 KiB default) or idle >= 250ms.
+func (c *trackedStreamConn) accountStreamBytes(n int64, dl time.Time, force bool) error {
+	if c.quota == nil {
+		return nil
+	}
+	if n > 0 {
+		c.pendingBytes.Add(n)
+	}
+	if !force {
+		pending := c.pendingBytes.Load()
+		if pending <= 0 {
+			return nil
+		}
+		if !c.quota.hardCapped.Load() && pending < c.quota.batchThresholdBytes() {
+			nowNs := time.Now().UnixNano()
+			lastNs := c.lastFlushUnixNano.Load()
+			if lastNs == 0 {
+				c.lastFlushUnixNano.CompareAndSwap(0, nowNs)
+				return nil
+			}
+			if nowNs-lastNs < int64(streamAccountFlushInterval) {
+				return nil
+			}
+		}
+	}
+	flushed := c.pendingBytes.Swap(0)
+	if flushed <= 0 {
+		return nil
+	}
+	c.lastFlushUnixNano.Store(time.Now().UnixNano())
+	return c.paceBytes(flushed, dl)
+}
+
+func (c *trackedStreamConn) flushPendingAccountingOnly() {
+	if c.quota == nil {
+		return
+	}
+	if rem := c.pendingBytes.Swap(0); rem > 0 {
+		c.quota.accountOnly(rem)
+	}
+}
+
 func (c *trackedStreamConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
-	if n > 0 && c.quota != nil {
-		if qerr := c.paceBytes(int64(n), c.getReadDeadline()); qerr != nil {
-			return n, qerr
+	if c.quota != nil {
+		if n > 0 {
+			if qerr := c.accountStreamBytes(int64(n), c.getReadDeadline(), false); qerr != nil {
+				return n, qerr
+			}
+		}
+		if err != nil {
+			c.flushPendingAccountingOnly()
 		}
 	}
 	return n, err
@@ -189,15 +241,30 @@ func (c *trackedStreamConn) Write(p []byte) (int, error) {
 	if c.quota == nil || len(p) == 0 {
 		return c.Conn.Write(p)
 	}
-	written := 0
 	dl := c.getWriteDeadline()
+	thresh := c.quota.batchThresholdBytes()
+	// Fast path for small writes (< threshold) when SID is not hard-capped:
+	// write directly and batch byte accounting until >= threshold or idle flush.
+	if int64(len(p)) < thresh && !c.quota.hardCapped.Load() {
+		n, err := c.Conn.Write(p)
+		if n > 0 {
+			if qerr := c.accountStreamBytes(int64(n), dl, err != nil); qerr != nil {
+				return n, qerr
+			}
+		} else if err != nil {
+			c.flushPendingAccountingOnly()
+		}
+		return n, err
+	}
+
+	written := 0
 	for written < len(p) {
 		end := written + ratePaceChunkSize
 		if end > len(p) {
 			end = len(p)
 		}
 		chunk := p[written:end]
-		if qerr := c.quota.accountAndPace(int64(len(chunk)), c.closed, dl); qerr != nil {
+		if qerr := c.accountStreamBytes(int64(len(chunk)), dl, true); qerr != nil {
 			return written, qerr
 		}
 		n, err := c.Conn.Write(chunk)
@@ -211,6 +278,7 @@ func (c *trackedStreamConn) Write(p []byte) (int, error) {
 
 func (c *trackedStreamConn) Close() error {
 	c.closeOnce.Do(func() {
+		c.flushPendingAccountingOnly()
 		close(c.closed)
 		c.tc.active.Add(-1)
 	})

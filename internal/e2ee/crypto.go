@@ -17,16 +17,66 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
 	// NonceSize is the standard 96-bit AES-GCM nonce length.
 	NonceSize = 12
-	// KeySize is the 256-bit AES-GCM key length.
+	// KeySize is the 256-bit AES-256-GCM key length.
 	KeySize = 32
 	// PairSalt is the domain-separation salt for pairing handshake key derivation.
 	PairSalt = "mgy-e2ee-pair-v1"
+
+	e2eePoolSmallCap  = 4 << 10   // 4 KiB
+	e2eePoolMediumCap = 32 << 10  // 32 KiB
+	e2eePoolLargeCap  = 256 << 10 // 256 KiB
 )
+
+var (
+	e2eeSmallBufPool = sync.Pool{
+		New: func() any { b := make([]byte, 0, e2eePoolSmallCap); return &b },
+	}
+	e2eeMediumBufPool = sync.Pool{
+		New: func() any { b := make([]byte, 0, e2eePoolMediumCap); return &b },
+	}
+	e2eeLargeBufPool = sync.Pool{
+		New: func() any { b := make([]byte, 0, e2eePoolLargeCap); return &b },
+	}
+)
+
+// getE2EEBuf rents a zero-length byte slice with at least minCap capacity from a tiered sync.Pool.
+// Callers must invoke the returned release function once finished using the slice.
+func getE2EEBuf(minCap int) ([]byte, func()) {
+	switch {
+	case minCap <= e2eePoolSmallCap:
+		bp := e2eeSmallBufPool.Get().(*[]byte)
+		return (*bp)[:0], func() {
+			if cap(*bp) == e2eePoolSmallCap {
+				*bp = (*bp)[:0]
+				e2eeSmallBufPool.Put(bp)
+			}
+		}
+	case minCap <= e2eePoolMediumCap:
+		bp := e2eeMediumBufPool.Get().(*[]byte)
+		return (*bp)[:0], func() {
+			if cap(*bp) == e2eePoolMediumCap {
+				*bp = (*bp)[:0]
+				e2eeMediumBufPool.Put(bp)
+			}
+		}
+	case minCap <= e2eePoolLargeCap:
+		bp := e2eeLargeBufPool.Get().(*[]byte)
+		return (*bp)[:0], func() {
+			if cap(*bp) == e2eePoolLargeCap {
+				*bp = (*bp)[:0]
+				e2eeLargeBufPool.Put(bp)
+			}
+		}
+	default:
+		return make([]byte, 0, minCap), func() {}
+	}
+}
 
 type relayContextKey struct{}
 type e2eeDecryptedContextKey struct{}
@@ -305,9 +355,26 @@ func EncryptWithAEAD(gcm cipher.AEAD, plaintext, aad []byte) ([]byte, error) {
 	return gcm.Seal(out, out[:NonceSize], plaintext, aad), nil
 }
 
+// EncryptWithAEADPooled encrypts plaintext into a pooled buffer returning `nonce(12B) || ciphertext || tag(16B)`.
+// The caller MUST invoke release once the returned slice is no longer used.
+func EncryptWithAEADPooled(gcm cipher.AEAD, plaintext, aad []byte) ([]byte, func(), error) {
+	if gcm == nil {
+		return nil, func() {}, errors.New("nil e2ee aead")
+	}
+	need := NonceSize + len(plaintext) + gcm.Overhead()
+	buf, release := getE2EEBuf(need)
+	out := buf[:NonceSize]
+	if _, err := rand.Read(out[:NonceSize]); err != nil {
+		release()
+		return nil, func() {}, err
+	}
+	sealed := gcm.Seal(out, out[:NonceSize], plaintext, aad)
+	return sealed, release, nil
+}
+
 // sealInPlaceWithNoncePrefix encrypts buf[NonceSize:] in-place using a freshly generated random
 // 12-byte nonce stored in buf[:NonceSize]. Caller MUST ensure len(buf) >= NonceSize and
-// cap(buf) >= len(buf)+gcm.Overhead().
+// cap(buf) >= len(buf)+gcm.Overhead() to avoid reallocation.
 func sealInPlaceWithNoncePrefix(gcm cipher.AEAD, buf, aad []byte) ([]byte, error) {
 	if gcm == nil {
 		return nil, errors.New("nil e2ee aead")
@@ -319,6 +386,21 @@ func sealInPlaceWithNoncePrefix(gcm cipher.AEAD, buf, aad []byte) ([]byte, error
 		return nil, err
 	}
 	return gcm.Seal(buf[:NonceSize], buf[:NonceSize], buf[NonceSize:], aad), nil
+}
+
+// DecryptWithAEADInPlace decrypts `nonce(12B) || ciphertext || tag(16B)` in-place,
+// reusing frame[NonceSize:] storage for plaintext with zero heap allocation.
+// Caller must NOT retain or read frame after calling this function.
+func DecryptWithAEADInPlace(gcm cipher.AEAD, frame, aad []byte) ([]byte, error) {
+	if gcm == nil {
+		return nil, errors.New("nil e2ee aead")
+	}
+	if len(frame) < NonceSize+gcm.Overhead() {
+		return nil, errors.New("e2ee frame too short")
+	}
+	nonce := frame[:NonceSize]
+	ciphertext := frame[NonceSize:]
+	return gcm.Open(ciphertext[:0], nonce, ciphertext, aad)
 }
 
 // DecryptWithAEAD decrypts `nonce(12B) || ciphertext || tag(16B)` using a pre-built AES-256-GCM AEAD.
@@ -360,7 +442,18 @@ func FrameAAD(deviceID, direction string) []byte {
 // FrameSeqAAD builds canonical AAD binding device ID, direction ("ws-c2s", "ws-s2c"),
 // and a monotonic per-connection frame sequence number to block replay, drop, and reordering.
 func FrameSeqAAD(deviceID, direction string, seq uint64) []byte {
-	return []byte("mgy-e2ee-v1:" + strings.TrimSpace(deviceID) + ":" + direction + ":" + strconv.FormatUint(seq, 10))
+	return appendFrameSeqAAD(nil, strings.TrimSpace(deviceID), direction, seq)
+}
+
+// appendFrameSeqAAD appends canonical sequenced AAD into dst (e.g. a stack-allocated scratch array)
+// so hot WebSocket frame loops allocate 0 bytes per frame.
+func appendFrameSeqAAD(dst []byte, trimmedDeviceID, direction string, seq uint64) []byte {
+	dst = append(dst, "mgy-e2ee-v1:"...)
+	dst = append(dst, trimmedDeviceID...)
+	dst = append(dst, ':')
+	dst = append(dst, direction...)
+	dst = append(dst, ':')
+	return strconv.AppendUint(dst, seq, 10)
 }
 
 // PairFrameAAD builds canonical AAD for pairing handshake frames.

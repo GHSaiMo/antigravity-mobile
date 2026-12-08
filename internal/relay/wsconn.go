@@ -1,21 +1,33 @@
 package relay
 
 import (
+	"encoding/binary"
 	"io"
 	"net"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gorilla/websocket"
 )
 
+// relayClientWSWriteBufferPool is shared across client/pool WebSocket dialers so idle
+// tunnel connections release their 32-64 KiB write buffers instead of pinning per-conn memory.
+var relayClientWSWriteBufferPool = &sync.Pool{}
+
 const (
-	wsPingInterval      = 25 * time.Second // well below Cloudflare's 100s idle timeout
-	wsPongWait          = 75 * time.Second
-	wsWriteWait         = 15 * time.Second
-	wsWakeCheckInterval = 5 * time.Second  // lightweight clock-jump check cadence for client tunnels
-	wsWakeJumpThreshold = 25 * time.Second // forward jump beyond check interval signals OS sleep/wake
-	wsWakeProbeTimeout  = 4 * time.Second  // fast ping/pong probe window right after wake
+	wsPingInterval            = 25 * time.Second // well below Cloudflare's 100s idle timeout
+	wsPongWait                = 75 * time.Second
+	wsWriteWait               = 15 * time.Second
+	wsWakeCheckInterval       = 5 * time.Second  // lightweight clock-jump check cadence for client tunnels
+	wsWakeJumpThreshold       = 25 * time.Second // forward jump beyond check interval signals OS sleep/wake
+	wsWakeProbeTimeout        = 4 * time.Second  // fast ping/pong probe window right after wake
+	wsDeadlineRefreshInterval = time.Second      // throttle SetReadDeadline/SetWriteDeadline syscalls on hot paths
+	yamuxHeaderSize           = 12
+	yamuxProtoVersion         = 0
+	yamuxTypeData             = 0
+	yamuxMaxValidFlags        = 0x0F
+	yamuxMaxCoalesceBodyLen   = 4 << 20
 )
 
 type wsConnOptions struct {
@@ -51,7 +63,8 @@ func detectSleepWakeJump(lastWall, lastMono, now time.Time, tickInterval, thresh
 }
 
 // wsNetConn adapts a gorilla/websocket.Conn into a streaming net.Conn for yamux multiplexing,
-// with automatic WebSocket Ping/Pong keepalives to survive Cloudflare Edge idle timeouts.
+// with automatic WebSocket Ping/Pong keepalives to survive Cloudflare Edge idle timeouts,
+// yamux 12B data-header + body write coalescing, and throttled deadline updates.
 type wsNetConn struct {
 	ws *websocket.Conn
 
@@ -60,10 +73,63 @@ type wsNetConn struct {
 	readMu sync.Mutex
 	reader io.Reader
 
-	writeMu sync.Mutex
-	closed  bool
-	done    chan struct{}
-	once    sync.Once
+	writeMu        sync.Mutex
+	pendingHdr     [yamuxHeaderSize]byte
+	hasPendingHdr  bool
+	pendingHdrAt   time.Time
+	closed         bool
+	done           chan struct{}
+	once           sync.Once
+
+	readRefreshInterval  time.Duration
+	writeRefreshInterval time.Duration
+	lastReadDeadlineNs   atomic.Int64
+	lastWriteDeadlineNs  atomic.Int64
+}
+
+func deadlineThrottleInterval(timeout time.Duration) time.Duration {
+	if timeout <= 0 {
+		return wsDeadlineRefreshInterval
+	}
+	quarter := timeout / 4
+	if quarter < wsDeadlineRefreshInterval {
+		if quarter <= 0 {
+			return 0
+		}
+		return quarter
+	}
+	return wsDeadlineRefreshInterval
+}
+
+func (c *wsNetConn) refreshReadDeadline(now time.Time) {
+	nowNs := now.UnixNano()
+	prev := c.lastReadDeadlineNs.Load()
+	if c.readRefreshInterval > 0 && prev != 0 && nowNs-prev < int64(c.readRefreshInterval) {
+		return
+	}
+	if c.lastReadDeadlineNs.CompareAndSwap(prev, nowNs) {
+		_ = c.ws.SetReadDeadline(now.Add(c.opts.pongWait))
+	}
+}
+
+func (c *wsNetConn) forceReadDeadline(deadline time.Time) error {
+	c.lastReadDeadlineNs.Store(0)
+	return c.ws.SetReadDeadline(deadline)
+}
+
+func (c *wsNetConn) refreshWriteDeadlineLocked(now time.Time, timeout time.Duration, force bool) {
+	nowNs := now.UnixNano()
+	prev := c.lastWriteDeadlineNs.Load()
+	if !force && c.writeRefreshInterval > 0 && prev != 0 && nowNs-prev < int64(c.writeRefreshInterval) {
+		return
+	}
+	if force {
+		// Short/custom write deadline (e.g. wake probe): force next normal Write() to restore writeWait.
+		c.lastWriteDeadlineNs.Store(0)
+	} else {
+		c.lastWriteDeadlineNs.Store(nowNs)
+	}
+	_ = c.ws.SetWriteDeadline(now.Add(timeout))
 }
 
 func newWSNetConn(ws *websocket.Conn) *wsNetConn {
@@ -94,27 +160,42 @@ func newWSNetConnWithOptions(ws *websocket.Conn, opts wsConnOptions) *wsNetConn 
 	}
 
 	c := &wsNetConn{
-		ws:   ws,
-		opts: opts,
-		done: make(chan struct{}),
+		ws:                   ws,
+		opts:                 opts,
+		done:                 make(chan struct{}),
+		readRefreshInterval:  deadlineThrottleInterval(opts.pongWait),
+		writeRefreshInterval: deadlineThrottleInterval(opts.writeWait),
 	}
-	_ = ws.SetReadDeadline(time.Now().Add(opts.pongWait))
+	now := time.Now()
+	c.lastReadDeadlineNs.Store(now.UnixNano())
+	_ = ws.SetReadDeadline(now.Add(opts.pongWait))
 	ws.SetPongHandler(func(string) error {
-		return ws.SetReadDeadline(time.Now().Add(opts.pongWait))
+		c.refreshReadDeadline(time.Now())
+		return nil
 	})
 	ws.SetPingHandler(func(appData string) error {
-		_ = ws.SetReadDeadline(time.Now().Add(opts.pongWait))
+		now := time.Now()
+		c.refreshReadDeadline(now)
 		c.writeMu.Lock()
 		defer c.writeMu.Unlock()
 		if c.closed {
 			return net.ErrClosed
 		}
-		_ = ws.SetWriteDeadline(time.Now().Add(opts.writeWait))
+		c.refreshWriteDeadlineLocked(now, opts.writeWait, false)
 		return ws.WriteMessage(websocket.PongMessage, []byte(appData))
 	})
 	initialNow := opts.nowFunc()
 	go c.pingLoop(initialNow)
 	return c
+}
+
+func (c *wsNetConn) flushPendingHdrLocked(now time.Time) error {
+	if !c.hasPendingHdr {
+		return nil
+	}
+	c.hasPendingHdr = false
+	c.refreshWriteDeadlineLocked(now, c.opts.writeWait, false)
+	return c.ws.WriteMessage(websocket.BinaryMessage, c.pendingHdr[:])
 }
 
 func (c *wsNetConn) sendPing(writeTimeout time.Duration) error {
@@ -123,7 +204,15 @@ func (c *wsNetConn) sendPing(writeTimeout time.Duration) error {
 		c.writeMu.Unlock()
 		return net.ErrClosed
 	}
-	_ = c.ws.SetWriteDeadline(time.Now().Add(writeTimeout))
+	now := time.Now()
+	if c.hasPendingHdr && now.Sub(c.pendingHdrAt) > 50*time.Millisecond {
+		if err := c.flushPendingHdrLocked(now); err != nil {
+			c.writeMu.Unlock()
+			return err
+		}
+	}
+	forceDeadline := writeTimeout != c.opts.writeWait
+	c.refreshWriteDeadlineLocked(now, writeTimeout, forceDeadline)
 	err := c.ws.WriteMessage(websocket.PingMessage, nil)
 	c.writeMu.Unlock()
 	return err
@@ -173,7 +262,7 @@ func (c *wsNetConn) pingLoop(initialNow time.Time) {
 				// Tighten read deadline and send an immediate probe ping:
 				// - dead/half-open tunnel tears down within wakeProbeTimeout (~4s) instead of waiting wsPongWait (75s)
 				// - healthy tunnel replies Pong and restores wsPongWait with zero dropped connection
-				_ = c.ws.SetReadDeadline(time.Now().Add(c.opts.wakeProbeTimeout))
+				_ = c.forceReadDeadline(time.Now().Add(c.opts.wakeProbeTimeout))
 				if err := c.sendPing(c.opts.wakeProbeTimeout); err != nil {
 					_ = c.Close()
 					return
@@ -204,7 +293,7 @@ func (c *wsNetConn) Read(p []byte) (int, error) {
 			if err != nil {
 				return 0, err
 			}
-			_ = c.ws.SetReadDeadline(time.Now().Add(c.opts.pongWait))
+			c.refreshReadDeadline(time.Now())
 			if msgType != websocket.BinaryMessage {
 				// Drain unexpected non-binary frames cleanly
 				_, _ = io.Copy(io.Discard, r)
@@ -225,6 +314,17 @@ func (c *wsNetConn) Read(p []byte) (int, error) {
 	}
 }
 
+func isYamuxDataHeaderWithBody(p []byte) bool {
+	if len(p) != yamuxHeaderSize || p[0] != yamuxProtoVersion || p[1] != yamuxTypeData {
+		return false
+	}
+	if binary.BigEndian.Uint16(p[2:4]) > yamuxMaxValidFlags {
+		return false
+	}
+	bodyLen := binary.BigEndian.Uint32(p[8:12])
+	return bodyLen > 0 && bodyLen <= yamuxMaxCoalesceBodyLen
+}
+
 func (c *wsNetConn) Write(p []byte) (int, error) {
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
@@ -232,7 +332,42 @@ func (c *wsNetConn) Write(p []byte) (int, error) {
 	if c.closed {
 		return 0, net.ErrClosed
 	}
-	_ = c.ws.SetWriteDeadline(time.Now().Add(c.opts.writeWait))
+
+	now := time.Now()
+	if c.hasPendingHdr {
+		c.hasPendingHdr = false
+		c.refreshWriteDeadlineLocked(now, c.opts.writeWait, false)
+		w, err := c.ws.NextWriter(websocket.BinaryMessage)
+		if err != nil {
+			return 0, err
+		}
+		if _, err := w.Write(c.pendingHdr[:]); err != nil {
+			_ = w.Close()
+			return 0, err
+		}
+		if len(p) > 0 {
+			if _, err := w.Write(p); err != nil {
+				_ = w.Close()
+				return 0, err
+			}
+		}
+		if err := w.Close(); err != nil {
+			return 0, err
+		}
+		return len(p), nil
+	}
+
+	// Coalesce yamux 12-byte typeData headers that declare a non-empty payload with the
+	// immediately following body Write() so 1 yamux data frame = 1 WS/TLS binary frame.
+	// Control frames (WindowUpdate/Ping/GoAway) and zero-length data frames flush immediately.
+	if isYamuxDataHeaderWithBody(p) {
+		copy(c.pendingHdr[:], p)
+		c.hasPendingHdr = true
+		c.pendingHdrAt = now
+		return len(p), nil
+	}
+
+	c.refreshWriteDeadlineLocked(now, c.opts.writeWait, false)
 	if err := c.ws.WriteMessage(websocket.BinaryMessage, p); err != nil {
 		return 0, err
 	}

@@ -361,6 +361,34 @@ func (h *Hub) verifyAndMigrateNodeIP(existing NodeConfig, newBaseURL, newName st
 		return false
 	}
 	h.verifyCooldown[cooldownKey] = now
+	if len(h.verifyCooldown) > maxHubVerifyCooldownCap {
+		for k, ts := range h.verifyCooldown {
+			if now.Sub(ts) >= 10*time.Second {
+				delete(h.verifyCooldown, k)
+			}
+		}
+		if len(h.verifyCooldown) > maxHubVerifyCooldownCap {
+			type cdEntry struct {
+				k  string
+				ts time.Time
+			}
+			list := make([]cdEntry, 0, len(h.verifyCooldown))
+			for k, ts := range h.verifyCooldown {
+				list = append(list, cdEntry{k: k, ts: ts})
+			}
+			sort.Slice(list, func(i, j int) bool { return list[i].ts.Before(list[j].ts) })
+			drop := len(list) - maxHubVerifyCooldownCap
+			if minDrop := maxHubVerifyCooldownCap / 10; minDrop > drop {
+				drop = minDrop
+			}
+			if drop > len(list) {
+				drop = len(list)
+			}
+			for i := 0; i < drop; i++ {
+				delete(h.verifyCooldown, list[i].k)
+			}
+		}
+	}
 	h.verifyMu.Unlock()
 
 	nonce := randomHex(16)

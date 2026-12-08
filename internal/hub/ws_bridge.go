@@ -3,6 +3,7 @@ package hub
 import (
 	"compress/flate"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -20,11 +21,23 @@ const (
 	hubWSWriteTimeout    = 10 * time.Second
 	hubWSPingInterval    = 20 * time.Second
 	hubWSMaxMessageBytes = 32 * 1024 * 1024
+	hubWSCopyBufferSize  = 32 << 10
+)
+
+var (
+	hubWSWriteBufferPool = &sync.Pool{}
+	hubWSCopyBufferPool  = sync.Pool{
+		New: func() any {
+			b := make([]byte, hubWSCopyBufferSize)
+			return &b
+		},
+	}
 )
 
 var hubWSUpgrader = websocket.Upgrader{
-	ReadBufferSize:    65536,
-	WriteBufferSize:   65536,
+	ReadBufferSize:    32 << 10,
+	WriteBufferSize:   32 << 10,
+	WriteBufferPool:   hubWSWriteBufferPool,
 	EnableCompression: true,
 	CheckOrigin: func(r *http.Request) bool {
 		return proxy.IsAllowedOrigin(r.Header.Get("Origin"), r.Host)
@@ -93,8 +106,9 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 	dialer := websocket.Dialer{
 		Proxy:             nil, // Direct LAN dial
 		HandshakeTimeout:  5 * time.Second,
-		ReadBufferSize:    65536,
-		WriteBufferSize:   65536,
+		ReadBufferSize:    32 << 10,
+		WriteBufferSize:   32 << 10,
+		WriteBufferPool:   hubWSWriteBufferPool,
 		EnableCompression: false,
 	}
 
@@ -176,44 +190,47 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 		}
 	}()
 
+	pumpFrame := func(src, dst *websocket.Conn, dstWriteMu *sync.Mutex) error {
+		mt, reader, err := src.NextReader()
+		if err != nil {
+			return err
+		}
+		_ = src.SetReadDeadline(time.Now().Add(hubWSReadTimeout))
+		dstWriteMu.Lock()
+		_ = dst.SetWriteDeadline(time.Now().Add(hubWSWriteTimeout))
+		writer, wErr := dst.NextWriter(mt)
+		if wErr == nil {
+			bufPtr := hubWSCopyBufferPool.Get().(*[]byte)
+			_, wErr = io.CopyBuffer(writer, reader, *bufPtr)
+			hubWSCopyBufferPool.Put(bufPtr)
+			if closeErr := writer.Close(); wErr == nil {
+				wErr = closeErr
+			}
+		}
+		dstWriteMu.Unlock()
+		return wErr
+	}
+
 	var wg sync.WaitGroup
 	wg.Add(2)
 
-	// client -> upstream
+	// client -> upstream (streaming zero-full-buffer copy)
 	go func() {
 		defer wg.Done()
 		defer closeBoth()
 		for {
-			mt, msg, err := clientConn.ReadMessage()
-			if err != nil {
-				return
-			}
-			_ = clientConn.SetReadDeadline(time.Now().Add(hubWSReadTimeout))
-			upstreamWriteMu.Lock()
-			_ = upstreamConn.SetWriteDeadline(time.Now().Add(hubWSWriteTimeout))
-			wErr := upstreamConn.WriteMessage(mt, msg)
-			upstreamWriteMu.Unlock()
-			if wErr != nil {
+			if err := pumpFrame(clientConn, upstreamConn, &upstreamWriteMu); err != nil {
 				return
 			}
 		}
 	}()
 
-	// upstream -> client
+	// upstream -> client (streaming zero-full-buffer copy)
 	go func() {
 		defer wg.Done()
 		defer closeBoth()
 		for {
-			mt, msg, err := upstreamConn.ReadMessage()
-			if err != nil {
-				return
-			}
-			_ = upstreamConn.SetReadDeadline(time.Now().Add(hubWSReadTimeout))
-			clientWriteMu.Lock()
-			_ = clientConn.SetWriteDeadline(time.Now().Add(hubWSWriteTimeout))
-			wErr := clientConn.WriteMessage(mt, msg)
-			clientWriteMu.Unlock()
-			if wErr != nil {
+			if err := pumpFrame(upstreamConn, clientConn, &clientWriteMu); err != nil {
 				return
 			}
 		}

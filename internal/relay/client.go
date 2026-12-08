@@ -146,6 +146,7 @@ func (c *Client) connectAndServe(ctx context.Context) error {
 		HandshakeTimeout:  15 * time.Second,
 		ReadBufferSize:    32 << 10,
 		WriteBufferSize:   32 << 10,
+		WriteBufferPool:   relayClientWSWriteBufferPool,
 		EnableCompression: false,
 	}
 	hdr := http.Header{}

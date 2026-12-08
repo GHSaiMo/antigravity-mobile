@@ -943,6 +943,7 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 		HandshakeTimeout:  10 * time.Second,
 		ReadBufferSize:    64 << 10,
 		WriteBufferSize:   64 << 10,
+		WriteBufferPool:   relayClientWSWriteBufferPool,
 		EnableCompression: false,
 	}
 	ws, resp, err := directDialer.DialContext(ctx, targetEndpoint, hdr)
@@ -955,6 +956,7 @@ func (p *PoolProvider) dialSlot(ctx context.Context, node NodeConfig, gen string
 			HandshakeTimeout:  15 * time.Second,
 			ReadBufferSize:    64 << 10,
 			WriteBufferSize:   64 << 10,
+			WriteBufferPool:   relayClientWSWriteBufferPool,
 			EnableCompression: false,
 		}
 		ws, resp, err = proxyDialer.DialContext(ctx, targetEndpoint, hdr)

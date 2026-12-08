@@ -7,14 +7,17 @@ import (
 	"log/slog"
 	"net"
 	"runtime"
+	"sort"
 	"strings"
 	"time"
 )
 
 const (
-	pktTypeHubProbe     = "mgy_hub_probe"
-	pktTypeHubAnnounce  = "mgy_hub_announce"
-	pktTypeNodeAnnounce = "mgy_node_announce"
+	pktTypeHubProbe      = "mgy_hub_probe"
+	pktTypeHubAnnounce   = "mgy_hub_announce"
+	pktTypeNodeAnnounce  = "mgy_node_announce"
+	maxHubDiscoveredCap  = 256
+	discoveredStaleAfter = 5 * time.Minute
 )
 
 // DiscoveryPacket is the compact JSON UDP datagram exchanged on the LAN discovery port.
@@ -227,7 +230,11 @@ func (h *Hub) handleDiscoveryPacket(pkt DiscoveryPacket, remote *net.UDPAddr) {
 
 	// UDP LAN discovery is strictly informational (pending candidate list only); NEVER auto-join
 	// or overwrite an existing node's BaseURL based on unauthenticated UDP packets or ClusterHash.
+	now := time.Now()
 	h.discMu.Lock()
+	if h.discovered == nil {
+		h.discovered = make(map[string]DiscoveredNode)
+	}
 	h.discovered[nodeID] = DiscoveredNode{
 		NodeID:           nodeID,
 		Name:             name,
@@ -239,7 +246,37 @@ func (h *Hub) handleDiscoveryPacket(pkt DiscoveryPacket, remote *net.UDPAddr) {
 		LSHealthy:        pkt.LSHealthy,
 		HasSecretMatch:   false,
 		RequiresPairCode: true,
-		LastSeen:         time.Now(),
+		LastSeen:         now,
+	}
+	if len(h.discovered) > maxHubDiscoveredCap {
+		for id, entry := range h.discovered {
+			if now.Sub(entry.LastSeen) > discoveredStaleAfter {
+				delete(h.discovered, id)
+			}
+		}
+		if len(h.discovered) > maxHubDiscoveredCap {
+			type discAge struct {
+				id       string
+				lastSeen time.Time
+			}
+			items := make([]discAge, 0, len(h.discovered))
+			for id, entry := range h.discovered {
+				items = append(items, discAge{id: id, lastSeen: entry.LastSeen})
+			}
+			sort.Slice(items, func(i, j int) bool {
+				return items[i].lastSeen.Before(items[j].lastSeen)
+			})
+			evict := len(items) - maxHubDiscoveredCap
+			if minDrop := maxHubDiscoveredCap / 10; minDrop > evict {
+				evict = minDrop
+			}
+			if evict > len(items) {
+				evict = len(items)
+			}
+			for i := 0; i < evict; i++ {
+				delete(h.discovered, items[i].id)
+			}
+		}
 	}
 	h.discMu.Unlock()
 

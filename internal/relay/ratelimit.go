@@ -23,6 +23,8 @@ const (
 	defaultPerTunnelRPS                  float64 = 30              // 30 req/s sustained per SID
 	defaultPerTunnelRPSBurst             int     = 60              // 60 req burst per SID
 	ratePaceChunkSize                            = 32 << 10        // pace in <= 32 KiB chunks for smooth backpressure
+	streamAccountBatchBytes                      = 16 << 10        // batch per-stream accounting flushes at >= 16 KiB
+	streamAccountFlushInterval                   = 250 * time.Millisecond
 	sidQuotaIdleEvictWindow                      = 25 * time.Hour  // evict idle zero-usage SIDs after 25h
 )
 
@@ -291,6 +293,7 @@ type sidQuotaState struct {
 
 	lastActiveUnix atomic.Int64
 	throttled      atomic.Bool
+	hardCapped     atomic.Bool
 
 	stateMu          sync.Mutex
 	lastSoftWarnHour int64
@@ -321,10 +324,46 @@ func (q *sidQuotaState) isHardCapped(now time.Time) bool {
 	sum := q.daily.sum(now)
 	q.syncThrottleState(sum, now)
 	if sum >= q.cfg.dailyHardBytes {
+		q.hardCapped.Store(true)
 		q.logHardCapOncePerHour(sum, now)
 		return true
 	}
+	q.hardCapped.Store(false)
 	return false
+}
+
+func (q *sidQuotaState) batchThresholdBytes() int64 {
+	thresh := int64(streamAccountBatchBytes)
+	if q.cfg.dailySoftBytes > 0 && q.cfg.dailySoftBytes/4 < thresh {
+		thresh = q.cfg.dailySoftBytes / 4
+	}
+	if q.cfg.dailyHardBytes > 0 && q.cfg.dailyHardBytes/4 < thresh {
+		thresh = q.cfg.dailyHardBytes / 4
+	}
+	if q.cfg.normalBurst > 0 && q.cfg.normalBurst/4 < thresh {
+		thresh = q.cfg.normalBurst / 4
+	}
+	if thresh < 1 {
+		thresh = 1
+	}
+	return thresh
+}
+
+// accountOnly records residual per-stream bytes on close/EOF without blocking on bandwidth pacing.
+func (q *sidQuotaState) accountOnly(n int64) {
+	if q == nil || n <= 0 {
+		return
+	}
+	now := time.Now()
+	q.lastActiveUnix.Store(now.Unix())
+	sum := q.daily.add(n, now)
+	q.syncThrottleState(sum, now)
+	if q.cfg.dailyHardBytes > 0 && sum >= q.cfg.dailyHardBytes {
+		q.hardCapped.Store(true)
+		q.logHardCapOncePerHour(sum, now)
+	} else {
+		q.hardCapped.Store(false)
+	}
 }
 
 func (q *sidQuotaState) isSoftThrottled(now time.Time) (bool, int64) {
@@ -350,9 +389,11 @@ func (q *sidQuotaState) accountAndPace(n int64, done <-chan struct{}, deadline t
 	sum := q.daily.add(n, now)
 	q.syncThrottleState(sum, now)
 	if q.cfg.dailyHardBytes > 0 && sum >= q.cfg.dailyHardBytes {
+		q.hardCapped.Store(true)
 		q.logHardCapOncePerHour(sum, now)
 		return errTunnelQuotaExceeded
 	}
+	q.hardCapped.Store(false)
 	return q.bw.waitN(n, done, deadline)
 }
 

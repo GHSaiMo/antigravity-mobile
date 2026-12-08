@@ -572,12 +572,7 @@ func (h *Hub) handleHubAttachmentUpload(w http.ResponseWriter, r *http.Request, 
 						var att proxy.Attachment
 						if json.Unmarshal(respBody, &att) == nil && att.ID != "" {
 							h.indexMu.Lock()
-							entry := h.attachments[att.ID]
-							if entry == nil {
-								entry = &localAttachmentEntry{replicated: make(map[string]proxy.Attachment)}
-								h.attachments[att.ID] = entry
-							}
-							entry.replicated[node.ID] = att
+							h.recordAttachmentLocked(att.ID, proxy.Attachment{}, node.ID, att)
 							h.indexMu.Unlock()
 						}
 					}
@@ -597,12 +592,7 @@ func (h *Hub) handleHubAttachmentUpload(w http.ResponseWriter, r *http.Request, 
 		var att proxy.Attachment
 		if json.Unmarshal(respBytes, &att) == nil && att.ID != "" {
 			h.indexMu.Lock()
-			entry := h.attachments[att.ID]
-			if entry == nil {
-				entry = &localAttachmentEntry{replicated: make(map[string]proxy.Attachment)}
-				h.attachments[att.ID] = entry
-			}
-			entry.local = att
+			h.recordAttachmentLocked(att.ID, att, "", proxy.Attachment{})
 			h.indexMu.Unlock()
 		}
 	}
@@ -781,15 +771,7 @@ func (h *Hub) lookupAttachmentState(id, nodeID string) (localAtt proxy.Attachmen
 func (h *Hub) recordReplicatedAttachment(id string, localAtt proxy.Attachment, nodeID string, remoteAtt proxy.Attachment) {
 	h.indexMu.Lock()
 	defer h.indexMu.Unlock()
-	entry := h.attachments[id]
-	if entry == nil {
-		entry = &localAttachmentEntry{replicated: make(map[string]proxy.Attachment)}
-		h.attachments[id] = entry
-	}
-	if localAtt.Path != "" {
-		entry.local = localAtt
-	}
-	entry.replicated[nodeID] = remoteAtt
+	h.recordAttachmentLocked(id, localAtt, nodeID, remoteAtt)
 }
 
 func (h *Hub) uploadFileToRemoteNode(ctx context.Context, node NodeConfig, localAtt proxy.Attachment) (proxy.Attachment, error) {
