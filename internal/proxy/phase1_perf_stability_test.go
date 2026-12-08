@@ -82,7 +82,7 @@ func TestPhase1EnrichSummariesHierarchyStampAndSingleflight(t *testing.T) {
 	// 1. Cold concurrent burst: 12 callers must coalesce into 1 singleflight scan.
 	const workers = 12
 	var wg sync.WaitGroup
-	errs := make(chan string, workers)
+	errs := make(chan string, workers*2)
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func() {
