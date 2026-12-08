@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 // DefaultAntigravityIcon is the public URL for the Antigravity icon in this repository.
@@ -168,7 +170,7 @@ func parseEnvFile(filename string) {
 	// SEC: Enforce restrictive permissions only on managed .env files (under GetDataDir()
 	// or explicit MULTIGRAVITY_ENV), never silently chmodding unrelated workspace .env files.
 	if lfi.Mode().Perm()&0077 != 0 && shouldChmodEnvFile(filename) {
-		_ = os.Chmod(filename, 0600)
+		_ = securefile.Restrict(filename)
 	}
 
 	scanner := bufio.NewScanner(file)

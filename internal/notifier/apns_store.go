@@ -5,13 +5,13 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -103,8 +103,8 @@ func NewPushDeviceStore(filePath string) (*PushDeviceStore, error) {
 		if err := s.load(); err != nil && !os.IsNotExist(err) {
 			return nil, fmt.Errorf("load push device store %s: %w", s.filePath, err)
 		}
-		if err := os.Chmod(s.filePath, 0600); err != nil && !os.IsNotExist(err) {
-			slog.Warn("[PushStore] failed to enforce 0600 permissions", "path", s.filePath, "err", err)
+		if err := securefile.Restrict(s.filePath); err != nil && !os.IsNotExist(err) {
+			slog.Warn("[PushStore] failed to enforce private permissions", "path", s.filePath, "err", err)
 		}
 	}
 	return s, nil
@@ -841,10 +841,6 @@ func (s *PushDeviceStore) saveLocked() error {
 	if s.filePath == "" {
 		return nil
 	}
-	dir := filepath.Dir(s.filePath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("create push store dir: %w", err)
-	}
 	list := make([]*PushDeviceRecord, 0, len(s.devices))
 	for _, rec := range s.devices {
 		list = append(list, rec)
@@ -854,15 +850,5 @@ func (s *PushDeviceStore) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.tmp.%d", s.filePath, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	_ = os.Chmod(tmp, 0600)
-	if err := os.Rename(tmp, s.filePath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	_ = os.Chmod(s.filePath, 0600)
-	return nil
+	return securefile.WriteFileAtomic(s.filePath, data)
 }

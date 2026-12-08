@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 func TestAuthHandler_EndpointsRateLimitIsolatedFromPairAndSession(t *testing.T) {
@@ -144,13 +146,7 @@ func TestSecretPersistence_AtomicAndFailClosed_AdminTokenAndAuthSalt(t *testing.
 		if err != nil || !generated {
 			t.Fatalf("EnsureAdminToken failed: generated=%v err=%v", generated, err)
 		}
-		fi, err := os.Stat(path)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fi.Mode().Perm() != 0o600 {
-			t.Fatalf("admin_token mode = %o, want 0600", fi.Mode().Perm())
-		}
+		securefile.AssertPrivateFile(t, path)
 		entries, _ := os.ReadDir(dataDir)
 		for _, e := range entries {
 			if strings.Contains(e.Name(), ".tmp-") {

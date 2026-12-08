@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 var (
@@ -182,7 +184,7 @@ func loadOrCreateAuthSalt(storePath string) (string, error) {
 		if s == "" {
 			return "", fmt.Errorf("auth_salt file %s is empty or corrupt", saltPath)
 		}
-		_ = os.Chmod(saltPath, 0o600)
+		_ = securefile.Restrict(saltPath)
 		return s, nil
 	}
 	if !os.IsNotExist(readErr) {
@@ -195,7 +197,7 @@ func loadOrCreateAuthSalt(storePath string) (string, error) {
 		return "", fmt.Errorf("generate auth salt: %w", err)
 	}
 	s := hex.EncodeToString(raw)
-	if err := writeSecretFileAtomic(saltPath, []byte(s+"\n")); err != nil {
+	if err := securefile.WriteFileAtomic(saltPath, []byte(s+"\n")); err != nil {
 		return "", fmt.Errorf("persist auth_salt %s: %w", saltPath, err)
 	}
 	return s, nil
@@ -265,8 +267,8 @@ func NewAuthStore(filePath string) (*AuthStore, error) {
 	store.wsTickets = NewWSTicketStore() // S9: one-time WS ticket store
 	store.sidecarSessions = NewSidecarSessionStore()
 
-	if err := os.Chmod(resolved, 0600); err != nil && !os.IsNotExist(err) {
-		slog.Warn(fmt.Sprintf("⚠️  [AuthStore] failed to set 0600 permissions on %s", resolved), "err", err)
+	if err := securefile.Restrict(resolved); err != nil && !os.IsNotExist(err) {
+		slog.Warn(fmt.Sprintf("⚠️  [AuthStore] failed to enforce private permissions on %s", resolved), "err", err)
 	}
 
 	// P5: single background worker drains lastSeenCh so the hot auth middleware path
@@ -489,7 +491,7 @@ func (s *AuthStore) persistSnapshot(list []PairedDevice, seq uint64) error {
 		return err
 	}
 
-	if err := writeSecretFileAtomic(s.filePath, data); err != nil {
+	if err := securefile.WriteFileAtomic(s.filePath, data); err != nil {
 		return err
 	}
 	s.lastSavedSeq = seq

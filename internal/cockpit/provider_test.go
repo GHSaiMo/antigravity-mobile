@@ -7,9 +7,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 func TestGetQuotas(t *testing.T) {
@@ -304,16 +305,9 @@ func TestEnsureCockpitAntigravityConfig_AlignsConfig(t *testing.T) {
 		t.Errorf("expected Contents/MacOS to remain untouched with only Antigravity, got %d entries", len(entries))
 	}
 
-	// Verify .bak file created and 0600 permissions enforced on POSIX
-	bakInfo, err := os.Stat(configFile + ".bak")
-	if err != nil {
-		t.Errorf("expected config.json.bak to exist: %v", err)
-	} else if runtime.GOOS != "windows" && bakInfo.Mode().Perm() != 0o600 {
-		t.Errorf("expected 0600 on config.json.bak, got %o", bakInfo.Mode().Perm())
-	}
-	if cfgInfo, sErr := os.Stat(configFile); sErr == nil && runtime.GOOS != "windows" && cfgInfo.Mode().Perm() != 0o600 {
-		t.Errorf("expected 0600 on config.json after EnsureCockpitAntigravityConfig, got %o", cfgInfo.Mode().Perm())
-	}
+	// Verify .bak and config.json exist with owner-only permissions (0600 on Unix; protected DACL on Windows)
+	securefile.AssertPrivateFile(t, configFile+".bak")
+	securefile.AssertPrivateFile(t, configFile)
 
 	// Second call when config is already aligned must not restart Cockpit Tools or mutate the app bundle.
 	cockpitProcessChecker = func() bool {

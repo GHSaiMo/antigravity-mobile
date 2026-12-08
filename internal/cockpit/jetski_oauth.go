@@ -23,6 +23,7 @@ import (
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/localtls"
 	"antigravity-mobile/internal/logx"
+	"antigravity-mobile/internal/securefile"
 )
 
 // Sentinel errors returned during account switching so HTTP handlers can map failures
@@ -575,14 +576,14 @@ func writeJetskiOAuthFile(tok *parsedOAuth) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFileAtomic0600(path, raw); err != nil {
+	if err := securefile.WriteFileAtomic(path, raw); err != nil {
 		return err
 	}
 	slog.Info(fmt.Sprintf("[Cockpit] wrote jetski-standalone-oauth-token for %s", logx.MaskEmail(email)))
 
 	var syncErr error
 	for _, target := range antigravityOAuthTargetPaths() {
-		if err := writeFileAtomic0600(target, raw); err != nil {
+		if err := securefile.WriteFileAtomic(target, raw); err != nil {
 			slog.Warn("[Cockpit] failed to sync antigravity-oauth-token", "path", target, "err", err)
 			if syncErr == nil {
 				syncErr = err

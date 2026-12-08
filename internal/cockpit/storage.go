@@ -14,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -318,7 +320,7 @@ func SaveAccountDetail(acc *CockpitAccountDetail) error {
 	}
 
 	targetPath := filepath.Join(accountsDir, acc.ID+".json")
-	if err := writeFileAtomic0600(targetPath, append(envelopeBytes, '\n')); err != nil {
+	if err := securefile.WriteFileAtomic(targetPath, append(envelopeBytes, '\n')); err != nil {
 		return fmt.Errorf("write account file: %w", err)
 	}
 

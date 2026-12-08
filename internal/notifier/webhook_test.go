@@ -12,9 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
-	"os"
 	"path/filepath"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -24,6 +22,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/securefile"
 )
 
 func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
@@ -68,16 +67,8 @@ func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
 		t.Fatalf("unexpected bark masked view: %+v", barkMasked)
 	}
 
-	// Verify 0600 file permissions on Unix
-	if runtime.GOOS != "windows" {
-		fi, statErr := os.Stat(storePath)
-		if statErr != nil {
-			t.Fatalf("stat storePath: %v", statErr)
-		}
-		if fi.Mode().Perm() != 0600 {
-			t.Fatalf("expected 0600 store permissions, got %o", fi.Mode().Perm())
-		}
-	}
+	// Verify owner-only file permissions (0600 on Unix; protected current-user DACL on Windows)
+	securefile.AssertPrivateFile(t, storePath)
 
 	// Create Telegram + Feishu channels
 	tgMasked, err := store.Create(PushChannelInput{

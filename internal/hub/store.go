@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -127,11 +129,7 @@ func (s *Store) saveLocked() error {
 	if err != nil {
 		return err
 	}
-	tmp := s.path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, s.path)
+	return securefile.WriteFileAtomic(s.path, data)
 }
 
 // Secret returns the Hub's shared cluster secret.
@@ -493,11 +491,7 @@ func SaveNodeCredentials(dataDir string, creds NodeCredentials) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return securefile.WriteFileAtomic(path, data)
 }
 
 // ClusterFingerprint computes a non-reversible 16-hex-char fingerprint of a cluster secret

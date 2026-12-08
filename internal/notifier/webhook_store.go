@@ -9,13 +9,13 @@ import (
 	"log/slog"
 	"net/url"
 	"os"
-	"path/filepath"
 	"strings"
 	"sync"
 	"time"
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -194,8 +194,8 @@ func NewWebhookChannelStore(filePath string) (*WebhookChannelStore, error) {
 		if err := s.load(); err != nil && !os.IsNotExist(err) {
 			return nil, fmt.Errorf("load push channels store %s: %w", s.filePath, err)
 		}
-		if err := os.Chmod(s.filePath, 0600); err != nil && !os.IsNotExist(err) {
-			slog.Warn("[WebhookStore] failed to enforce 0600 permissions", "path", s.filePath, "err", err)
+		if err := securefile.Restrict(s.filePath); err != nil && !os.IsNotExist(err) {
+			slog.Warn("[WebhookStore] failed to enforce private permissions", "path", s.filePath, "err", err)
 		}
 	}
 	return s, nil
@@ -976,23 +976,9 @@ func (s *WebhookChannelStore) saveLocked() error {
 	if s.filePath == "" {
 		return nil
 	}
-	dir := filepath.Dir(s.filePath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("create push channels dir: %w", err)
-	}
 	data, err := json.MarshalIndent(s.channels, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := fmt.Sprintf("%s.tmp.%d", s.filePath, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return err
-	}
-	_ = os.Chmod(tmp, 0600)
-	if err := os.Rename(tmp, s.filePath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	_ = os.Chmod(s.filePath, 0600)
-	return nil
+	return securefile.WriteFileAtomic(s.filePath, data)
 }

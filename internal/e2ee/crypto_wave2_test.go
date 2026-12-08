@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 func TestLoadOrCreateIdentity_AtomicAndFailClosed(t *testing.T) {
@@ -15,13 +17,7 @@ func TestLoadOrCreateIdentity_AtomicAndFailClosed(t *testing.T) {
 			t.Fatalf("LoadOrCreateIdentity: %v", err)
 		}
 		idPath := filepath.Join(dir, "e2ee_identity.json")
-		fi, err := os.Stat(idPath)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if fi.Mode().Perm() != 0o600 {
-			t.Fatalf("identity file perm = %o, want 0600", fi.Mode().Perm())
-		}
+		securefile.AssertPrivateFile(t, idPath)
 		entries, _ := os.ReadDir(dir)
 		for _, e := range entries {
 			if strings.Contains(e.Name(), ".tmp") {

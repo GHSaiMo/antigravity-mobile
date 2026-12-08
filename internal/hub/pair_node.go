@@ -20,6 +20,7 @@ import (
 	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -184,11 +185,7 @@ func SaveHubLinks(dataDir string, links []HubLink) error {
 	if err != nil {
 		return err
 	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	return os.Rename(tmp, path)
+	return securefile.WriteFileAtomic(path, data)
 }
 
 // RemoveHubLinkOffline deletes a Hub link directly from hub_links.json when the gateway is not running.

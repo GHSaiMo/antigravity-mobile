@@ -28,6 +28,7 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/procutil"
 	"antigravity-mobile/internal/relay"
+	"antigravity-mobile/internal/securefile"
 )
 
 // PinnedCloudflaredVersion is the verified official cloudflared release version.
@@ -316,18 +317,7 @@ func InvalidateTunnelCache() error {
 }
 
 func writeTunnelCacheLocked(cachePath string, data []byte) error {
-	if err := os.MkdirAll(filepath.Dir(cachePath), 0700); err != nil {
-		return err
-	}
-	tmpPath := cachePath + ".tmp"
-	if err := os.WriteFile(tmpPath, data, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, cachePath); err != nil {
-		_ = os.Remove(tmpPath)
-		return os.WriteFile(cachePath, data, 0600)
-	}
-	return nil
+	return securefile.WriteFileAtomic(cachePath, data)
 }
 
 const (
@@ -764,7 +754,7 @@ func GetStableMachineID() string {
 	if data, err := os.ReadFile(idFile); err == nil {
 		str := strings.TrimSpace(string(data))
 		if len(str) >= 16 {
-			_ = os.Chmod(idFile, 0600)
+			_ = securefile.Restrict(idFile)
 			return str
 		}
 	}
@@ -783,16 +773,7 @@ func GetStableMachineID() string {
 		rawID = hex.EncodeToString(h.Sum(nil))
 	}
 
-	_ = os.MkdirAll(dataDir, 0700)
-	tmpFile := idFile + ".tmp"
-	if err := os.WriteFile(tmpFile, []byte(rawID+"\n"), 0600); err == nil {
-		if rErr := os.Rename(tmpFile, idFile); rErr != nil {
-			_ = os.Remove(tmpFile)
-			_ = os.WriteFile(idFile, []byte(rawID+"\n"), 0600)
-		}
-	} else {
-		_ = os.WriteFile(idFile, []byte(rawID+"\n"), 0600)
-	}
+	_ = securefile.WriteFileAtomic(idFile, []byte(rawID+"\n"))
 	return rawID
 }
 

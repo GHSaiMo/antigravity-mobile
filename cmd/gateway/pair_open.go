@@ -17,6 +17,7 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/procutil"
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -90,58 +91,10 @@ func resolvePairingOutputPath(rawPath, defaultFilename string) (string, error) {
 	return absPath, nil
 }
 
-// writePrivateFile atomically writes data to targetPath with 0600 permissions inside a 0700
-// directory, refusing to overwrite symlinks.
+// writePrivateFile atomically writes data to targetPath with owner-only permissions
+// (0600 on Unix; protected current-user-only DACL on Windows), refusing to overwrite symlinks.
 func writePrivateFile(targetPath string, data []byte) error {
-	cleanPath := filepath.Clean(targetPath)
-	dir := filepath.Dir(cleanPath)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return fmt.Errorf("create directory %s: %w", dir, err)
-	}
-	if fi, err := os.Lstat(cleanPath); err == nil {
-		if fi.Mode()&os.ModeSymlink != 0 {
-			return fmt.Errorf("refusing to overwrite symlink: %s", cleanPath)
-		}
-		if fi.IsDir() {
-			return fmt.Errorf("target path is a directory: %s", cleanPath)
-		}
-	} else if !os.IsNotExist(err) {
-		return err
-	}
-
-	tmp, err := os.CreateTemp(dir, ".mgy-qr-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := tmp.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-
-	if err := tmp.Chmod(0600); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-
-	if runtime.GOOS == "windows" {
-		// Windows os.Rename fails if the destination file already exists.
-		_ = os.Remove(cleanPath)
-	}
-	if err := os.Rename(tmpPath, cleanPath); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
+	return securefile.WriteFileAtomic(targetPath, data)
 }
 
 func isRemoteSSHSession(getenv func(string) string) bool {

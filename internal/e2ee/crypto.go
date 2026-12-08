@@ -18,6 +18,8 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -131,44 +133,6 @@ func GenerateIdentity() (*Identity, error) {
 	return &Identity{priv: priv, pub: priv.PublicKey()}, nil
 }
 
-func writeSecretFileAtomic(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	f, err := os.CreateTemp(dir, "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	tmpPath := f.Name()
-	cleanup := true
-	defer func() {
-		if cleanup {
-			_ = os.Remove(tmpPath)
-		}
-	}()
-	if err := f.Chmod(0o600); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if _, err := f.Write(data); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Sync(); err != nil {
-		_ = f.Close()
-		return err
-	}
-	if err := f.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(tmpPath, path); err != nil {
-		return err
-	}
-	cleanup = false
-	return nil
-}
-
 // LoadOrCreateIdentity loads ~/.multigravity/e2ee_identity.json or generates and persists a new P-256 keypair.
 // Fails closed if an existing identity file is unreadable or corrupt instead of silently regenerating and overwriting it.
 func LoadOrCreateIdentity(dataDir string) (*Identity, error) {
@@ -190,7 +154,7 @@ func LoadOrCreateIdentity(dataDir string) (*Identity, error) {
 		if err != nil {
 			return nil, fmt.Errorf("corrupt e2ee identity file %s: invalid P-256 key: %w", path, err)
 		}
-		_ = os.Chmod(path, 0o600)
+		_ = securefile.Restrict(path)
 		return &Identity{priv: priv, pub: priv.PublicKey()}, nil
 	}
 	if !os.IsNotExist(readErr) {
@@ -210,7 +174,7 @@ func LoadOrCreateIdentity(dataDir string) (*Identity, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := writeSecretFileAtomic(path, payload); err != nil {
+	if err := securefile.WriteFileAtomic(path, payload); err != nil {
 		return nil, fmt.Errorf("persist e2ee identity %s: %w", path, err)
 	}
 	return id, nil
@@ -254,7 +218,7 @@ func LoadOrCreateFallbackGatewayID(dataDir string) string {
 		return ""
 	}
 	id := "gw_" + hex.EncodeToString(raw)
-	_ = writeSecretFileAtomic(path, []byte(id+"\n"))
+	_ = securefile.WriteFileAtomic(path, []byte(id+"\n"))
 	return id
 }
 

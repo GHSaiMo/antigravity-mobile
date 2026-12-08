@@ -22,6 +22,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/securefile"
 )
 
 
@@ -181,12 +182,12 @@ func SaveCockpitReportSettings(enabled bool, port int, token string) error {
 		return fmt.Errorf("failed to marshal config: %w", err)
 	}
 
-	// Backup previous config (not updatedBytes) with restricted 0600 permissions
+	// Backup previous config (not updatedBytes) with restricted owner-only permissions
 	if len(existingBytes) > 0 {
-		_ = writeFileAtomic0600(configFile+".bak", existingBytes)
+		_ = securefile.WriteFileAtomic(configFile+".bak", existingBytes)
 	}
 
-	if err := writeFileAtomic0600(configFile, updatedBytes); err != nil {
+	if err := securefile.WriteFileAtomic(configFile, updatedBytes); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
 
@@ -222,9 +223,9 @@ func SaveCockpitAutoRefreshMinutes(minutes int) error {
 	}
 
 	if len(existingBytes) > 0 {
-		_ = writeFileAtomic0600(configFile+".bak", existingBytes)
+		_ = securefile.WriteFileAtomic(configFile+".bak", existingBytes)
 	}
-	if err := writeFileAtomic0600(configFile, append(updatedBytes, '\n')); err != nil {
+	if err := securefile.WriteFileAtomic(configFile, append(updatedBytes, '\n')); err != nil {
 		return fmt.Errorf("failed to write config: %w", err)
 	}
 	return nil
@@ -2059,10 +2060,10 @@ func EnsureCockpitAntigravityConfig() error {
 		return fmt.Errorf("marshal updated config: %w", err)
 	}
 
-	// Backup existing config with restricted 0600 permissions
-	_ = writeFileAtomic0600(configFile+".bak", cfgBytes)
+	// Backup existing config with restricted owner-only permissions
+	_ = securefile.WriteFileAtomic(configFile+".bak", cfgBytes)
 
-	if err := writeFileAtomic0600(configFile, append(updatedBytes, '\n')); err != nil {
+	if err := securefile.WriteFileAtomic(configFile, append(updatedBytes, '\n')); err != nil {
 		return fmt.Errorf("write config: %w", err)
 	}
 

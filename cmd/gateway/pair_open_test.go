@@ -6,12 +6,12 @@ import (
 	"image/png"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"testing"
 	"time"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/securefile"
 )
 
 func TestSelectOpenFileCommand(t *testing.T) {
@@ -106,15 +106,7 @@ func TestWritePrivateFile_AtomicAndRejectsSymlink(t *testing.T) {
 	if string(got) != "second" {
 		t.Fatalf("content = %q, want %q", string(got), "second")
 	}
-	if runtime.GOOS != "windows" {
-		fi, err := os.Stat(target)
-		if err != nil {
-			t.Fatalf("Stat failed: %v", err)
-		}
-		if fi.Mode().Perm() != 0600 {
-			t.Fatalf("file mode = %o, want 0600", fi.Mode().Perm())
-		}
-	}
+	securefile.AssertPrivateFile(t, target)
 
 	// Refuse symlink overwrite.
 	realFile := filepath.Join(dir, "victim.txt")

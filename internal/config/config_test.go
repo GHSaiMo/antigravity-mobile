@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 func TestLoadDotEnv(t *testing.T) {
@@ -286,13 +288,13 @@ func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
 	if got := os.Getenv("TEST_SEC_DATA"); got != "from_data" {
 		t.Fatalf("default LoadDotEnv did not load dataDir/.env, got %q", got)
 	}
+	securefile.AssertPrivateFile(t, dataEnv)
 	if runtime.GOOS != "windows" {
-		if fi, err := os.Stat(dataEnv); err != nil || fi.Mode().Perm() != 0600 {
-			t.Fatalf("expected dataDir/.env chmodded to 0600, got %v (err=%v)", fi.Mode().Perm(), err)
-		}
 		if fi, err := os.Stat(cwdEnv); err != nil || fi.Mode().Perm() != 0644 {
 			t.Fatalf("expected CWD .env permissions untouched (0644), got %v (err=%v)", fi.Mode().Perm(), err)
 		}
+	} else if err := securefile.VerifyPrivateFile(cwdEnv); err == nil {
+		t.Fatalf("expected CWD .env ACL untouched on Windows")
 	}
 
 	// 2. Explicit opt-in MULTIGRAVITY_LOAD_CWD_ENV=true loads ./.env (still NEVER ../.env) and NEVER chmods ./.env.
@@ -313,6 +315,8 @@ func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
 		if fi, err := os.Stat(cwdEnv); err != nil || fi.Mode().Perm() != 0644 {
 			t.Fatalf("opt-in CWD .env must NOT be silently chmodded, got %v (err=%v)", fi.Mode().Perm(), err)
 		}
+	} else if err := securefile.VerifyPrivateFile(cwdEnv); err == nil {
+		t.Fatalf("opt-in CWD .env must NOT have its Windows ACL silently restricted")
 	}
 
 	// 3. Explicit MULTIGRAVITY_ENV is loaded and chmodded to 0600, while symlink .env is skipped.
@@ -329,11 +333,7 @@ func TestLoadDotEnv_SecurityPrecedenceAndChmodBoundary(t *testing.T) {
 	if got := os.Getenv("TEST_SEC_EXPLICIT"); got != "from_explicit" {
 		t.Fatalf("expected explicit MULTIGRAVITY_ENV loaded, got %q", got)
 	}
-	if runtime.GOOS != "windows" {
-		if fi, err := os.Stat(explicitEnv); err != nil || fi.Mode().Perm() != 0600 {
-			t.Fatalf("expected explicit MULTIGRAVITY_ENV chmodded to 0600, got %v (err=%v)", fi.Mode().Perm(), err)
-		}
-	}
+	securefile.AssertPrivateFile(t, explicitEnv)
 
 	if runtime.GOOS != "windows" {
 		targetFile := filepath.Join(root, "real_secret.env")

@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 // GetActiveEnvPath returns the active .env file path to update.
@@ -110,12 +112,8 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 		output += "\n"
 	}
 
-	tmpFile := targetPath + ".tmp"
-	if err := os.WriteFile(tmpFile, []byte(output), 0600); err != nil {
-		return targetPath, fmt.Errorf("failed to write tmp env file: %w", err)
-	}
-	if err := os.Rename(tmpFile, targetPath); err != nil {
-		return targetPath, fmt.Errorf("failed to rename env file: %w", err)
+	if err := securefile.WriteFileAtomic(targetPath, []byte(output)); err != nil {
+		return targetPath, fmt.Errorf("failed to write env file: %w", err)
 	}
 
 	// Update current runtime environment

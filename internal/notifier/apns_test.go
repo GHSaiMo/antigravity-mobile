@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"os"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -14,6 +13,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/securefile"
 )
 
 func sampleHexToken(prefix string) string {
@@ -41,14 +41,8 @@ func TestPushDeviceStore_PersistenceAndLifecycle(t *testing.T) {
 		t.Fatalf("UpsertLiveActivityToken failed: %v", err)
 	}
 
-	// Verify 0600 file permissions
-	fi, err := os.Stat(storePath)
-	if err != nil {
-		t.Fatalf("stat storePath: %v", err)
-	}
-	if fi.Mode().Perm() != 0600 {
-		t.Errorf("expected 0600 perms, got %o", fi.Mode().Perm())
-	}
+	// Verify owner-only file permissions (0600 on Unix; protected current-user DACL on Windows)
+	securefile.AssertPrivateFile(t, storePath)
 
 	// Reload from disk
 	store2, err := NewPushDeviceStore(storePath)
