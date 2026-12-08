@@ -542,6 +542,7 @@
             localStorage.setItem(PERM_CHIP_STORAGE_KEY, this.showInputBarPermissionChip ? "1" : "0");
           } catch (_) {}
           this.renderPermissionUI();
+          window.syncSettingsSummaries?.();
           window.MgyUIPrefsSync?.patch?.({ showInputBarPermissionChip: this.showInputBarPermissionChip });
         });
       }
@@ -554,6 +555,7 @@
           try {
             localStorage.setItem(CONFIRM_STOP_STORAGE_KEY, this.confirmBeforeStop ? "1" : "0");
           } catch (_) {}
+          window.syncSettingsSummaries?.();
           window.MgyUIPrefsSync?.patch?.({ confirmBeforeStop: this.confirmBeforeStop });
         });
       }

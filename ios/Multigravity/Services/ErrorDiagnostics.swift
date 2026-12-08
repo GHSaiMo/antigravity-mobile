@@ -893,11 +893,11 @@ public nonisolated enum ErrorDiagnostics {
                     ? String(localized: "个人 Gemini API Key 调用失败，请检查密钥有效性与计费配额。")
                     : rawMessage,
                 checks: [
-                    String(localized: "前往「设置 → Gemini API 密钥」检查或重新填写个人密钥"),
+                    String(localized: "前往 Antigravity 桌面端设置检查或重新填写个人密钥"),
                     String(localized: "确认对应 Google AI Studio 项目的计费与配额状态正常")
                 ],
-                primaryAction: .openSettings,
-                secondaryAction: .dismiss,
+                primaryAction: .dismiss,
+                secondaryAction: nil,
                 technicalDetail: techDetail,
                 showsLinkDiagnostics: false
             )

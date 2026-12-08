@@ -1090,11 +1090,11 @@ object ErrorDiagnostics {
                 title = "Gemini API 密钥请求失败".loc,
                 summary = rawMessage.ifBlank { "个人 Gemini API Key 调用失败，请检查密钥有效性与计费配额。".loc },
                 checks = listOf(
-                    "前往「设置 → Gemini API 密钥」检查或重新填写个人密钥".loc,
+                    "前往 Antigravity 桌面端设置检查或重新填写个人密钥".loc,
                     "确认对应 Google AI Studio 项目的计费与配额状态正常".loc
                 ),
-                primaryAction = ErrorSuggestedAction.OPEN_SETTINGS,
-                secondaryAction = ErrorSuggestedAction.DISMISS,
+                primaryAction = ErrorSuggestedAction.DISMISS,
+                secondaryAction = null,
                 technicalDetail = techDetail,
                 showsLinkDiagnostics = false
             )

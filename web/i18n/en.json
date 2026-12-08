@@ -3135,7 +3135,18 @@
     "升级并重启 mgy 网关 (Beta)": "Update & Restart mgy Gateway (Beta)",
     "转发给 Agent 协助升级/排查": "Ask Agent to Upgrade / Troubleshoot",
     "复制升级命令": "Copy Upgrade Command",
-    "已复制升级命令": "Upgrade command copied"
+    "已复制升级命令": "Upgrade command copied",
+    "外观与界面": "Appearance & Interface",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home List, Chat Interface, and Input & Interaction separately.",
+    "输入与交互": "Input & Interaction",
+    "列表展示": "List Display",
+    "以可折叠工作区文件夹组织会话列表": "Organize conversations into collapsible workspace folders",
+    "顶部与配额": "Header & Quota",
+    "消息与顶栏": "Messages & Top Bar",
+    "模型余量": "Model Quota",
+    "输入栏": "Input Bar",
+    "发送与停止": "Send & Stop",
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Check or re-enter your personal key in Antigravity desktop settings"
   },
   "rules": [
     [

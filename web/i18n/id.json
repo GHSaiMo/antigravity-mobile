@@ -3135,7 +3135,18 @@
     "升级并重启 mgy 网关 (Beta)": "Perbarui & Mulai Ulang Gateway mgy (Beta)",
     "转发给 Agent 协助升级/排查": "Minta Agent Bantu Perbarui / Periksa",
     "复制升级命令": "Salin Perintah Pembaruan",
-    "已复制升级命令": "Perintah pembaruan disalin"
+    "已复制升级命令": "Perintah pembaruan disalin",
+    "外观与界面": "Tampilan & Antarmuka",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Daftar Beranda, Antarmuka Obrolan, dan Input & Interaksi secara terpisah.",
+    "输入与交互": "Input & Interaksi",
+    "列表展示": "Tampilan Daftar",
+    "以可折叠工作区文件夹组织会话列表": "Mengelompokkan percakapan ke dalam folder workspace yang dapat diciutkan",
+    "顶部与配额": "Header & Kuota",
+    "消息与顶栏": "Pesan & Bilah Atas",
+    "模型余量": "Kuota Model",
+    "输入栏": "Bilah Input",
+    "发送与停止": "Kirim & Hentikan",
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Periksa atau masukkan ulang kunci pribadi Anda di pengaturan Antigravity desktop"
   },
   "rules": [
     [

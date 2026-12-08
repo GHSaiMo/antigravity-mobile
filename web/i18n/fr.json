@@ -3135,7 +3135,18 @@
     "升级并重启 mgy 网关 (Beta)": "Mettre à jour et redémarrer mgy (Beta)",
     "转发给 Agent 协助升级/排查": "Demander à l'Agent de mettre à jour / diagnostiquer",
     "复制升级命令": "Copier la commande de mise à jour",
-    "已复制升级命令": "Commande de mise à jour copiée"
+    "已复制升级命令": "Commande de mise à jour copiée",
+    "外观与界面": "Apparence et interface",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la taille de police et la langue, et personnalisez séparément Liste d'accueil, Interface de chat et Saisie et interaction.",
+    "输入与交互": "Saisie et interaction",
+    "列表展示": "Affichage de la liste",
+    "以可折叠工作区文件夹组织会话列表": "Organise les conversations dans des dossiers de workspace repliables",
+    "顶部与配额": "En-tête et quota",
+    "消息与顶栏": "Messages et barre supérieure",
+    "模型余量": "Quota des modèles",
+    "输入栏": "Barre de saisie",
+    "发送与停止": "Envoi et arrêt",
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Vérifiez ou ressaisissez votre clé personnelle dans les réglages d'Antigravity sur ordinateur"
   },
   "rules": [
     [

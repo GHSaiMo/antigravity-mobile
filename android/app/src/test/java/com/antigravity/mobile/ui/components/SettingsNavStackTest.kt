@@ -25,34 +25,34 @@ class SettingsNavStackTest {
 
     @Test
     fun pushAndPopStepByStepThroughL3ToL2ToL1ToDismiss() {
-        // L1 -> L2 (界面显示) -> L3 (工作台模式)
+        // L1 -> L2 (智能辅助) -> L3 (推理通道)
         val l1 = SettingsNavStack()
-        val l2 = l1.push(SettingsSubpage.COMPACT)
-        assertEquals(listOf(SettingsSubpage.MAIN, SettingsSubpage.COMPACT), l2.entries)
+        val l2 = l1.push(SettingsSubpage.AI_ASSIST)
+        assertEquals(listOf(SettingsSubpage.MAIN, SettingsSubpage.AI_ASSIST), l2.entries)
         assertEquals(SettingsSubpage.MAIN, l2.parent)
         assertTrue(l2.canPop)
 
-        val l3 = l2.push(SettingsSubpage.WORKBENCH_MODE)
+        val l3 = l2.push(SettingsSubpage.AI_ASSIST_ENGINE)
         assertEquals(
-            listOf(SettingsSubpage.MAIN, SettingsSubpage.COMPACT, SettingsSubpage.WORKBENCH_MODE),
+            listOf(SettingsSubpage.MAIN, SettingsSubpage.AI_ASSIST, SettingsSubpage.AI_ASSIST_ENGINE),
             l3.entries
         )
-        assertEquals(SettingsSubpage.WORKBENCH_MODE, l3.current)
-        assertEquals(SettingsSubpage.COMPACT, l3.parent)
+        assertEquals(SettingsSubpage.AI_ASSIST_ENGINE, l3.current)
+        assertEquals(SettingsSubpage.AI_ASSIST, l3.parent)
         assertEquals(3, l3.depth)
-        assertEquals(SettingsSubpage.COMPACT.title, l3.backLabelFor(2))
+        assertEquals(SettingsSubpage.AI_ASSIST.title, l3.backLabelFor(2))
         assertEquals(SettingsSubpage.MAIN.title, l3.backLabelFor(1))
 
         // First back press: pops L3 -> L2 (MUST NOT dismiss sheet or jump to MAIN)
         val popL3 = l3.pop()
         assertFalse(popL3.shouldDismissSheet)
-        assertEquals(SettingsSubpage.WORKBENCH_MODE, popL3.poppedPage)
-        assertEquals(listOf(SettingsSubpage.MAIN, SettingsSubpage.COMPACT), popL3.nextStack.entries)
+        assertEquals(SettingsSubpage.AI_ASSIST_ENGINE, popL3.poppedPage)
+        assertEquals(listOf(SettingsSubpage.MAIN, SettingsSubpage.AI_ASSIST), popL3.nextStack.entries)
 
         // Second back press: pops L2 -> L1 (MUST NOT dismiss sheet)
         val popL2 = popL3.nextStack.pop()
         assertFalse(popL2.shouldDismissSheet)
-        assertEquals(SettingsSubpage.COMPACT, popL2.poppedPage)
+        assertEquals(SettingsSubpage.AI_ASSIST, popL2.poppedPage)
         assertEquals(listOf(SettingsSubpage.MAIN), popL2.nextStack.entries)
         assertTrue(popL2.nextStack.isAtRoot)
 
@@ -83,15 +83,23 @@ class SettingsNavStackTest {
 
     @Test
     fun duplicatePushIsNoOpAndPushingAncestorUnwindsWithoutDuplicates() {
-        val l2 = SettingsNavStack().push(SettingsSubpage.COMPACT)
-        assertEquals(l2, l2.push(SettingsSubpage.COMPACT))
+        val homeStack = SettingsNavStack().push(SettingsSubpage.HOME_LIST)
+        assertEquals(homeStack, homeStack.push(SettingsSubpage.HOME_LIST))
+        assertEquals(SettingsSubpage.MAIN.title, homeStack.backLabelFor(1))
 
-        val l3 = l2.push(SettingsSubpage.WORKBENCH_MODE)
-        assertEquals(l3, l3.push(SettingsSubpage.WORKBENCH_MODE))
+        val chatStack = SettingsNavStack().push(SettingsSubpage.CHAT_INTERFACE)
+        assertEquals(chatStack, chatStack.push(SettingsSubpage.CHAT_INTERFACE))
+
+        val inputStack = SettingsNavStack().push(SettingsSubpage.INPUT_INTERACTION)
+        assertEquals(inputStack, inputStack.push(SettingsSubpage.INPUT_INTERACTION))
+
+        val l2 = SettingsNavStack().push(SettingsSubpage.AI_ASSIST)
+        val l3 = l2.push(SettingsSubpage.AI_ASSIST_ENGINE)
+        assertEquals(l3, l3.push(SettingsSubpage.AI_ASSIST_ENGINE))
 
         // Pushing an ancestor unwinds back to that ancestor instead of creating duplicate keys
-        val unwoundToL2 = l3.push(SettingsSubpage.COMPACT)
-        assertEquals(listOf(SettingsSubpage.MAIN, SettingsSubpage.COMPACT), unwoundToL2.entries)
+        val unwoundToL2 = l3.push(SettingsSubpage.AI_ASSIST)
+        assertEquals(listOf(SettingsSubpage.MAIN, SettingsSubpage.AI_ASSIST), unwoundToL2.entries)
 
         val unwoundToMain = l3.push(SettingsSubpage.MAIN)
         assertEquals(listOf(SettingsSubpage.MAIN), unwoundToMain.entries)

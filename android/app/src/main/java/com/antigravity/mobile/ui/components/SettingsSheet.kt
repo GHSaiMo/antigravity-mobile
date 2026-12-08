@@ -71,7 +71,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.ExternalPushChannel
-import com.antigravity.mobile.data.model.GeminiApiKeyStatusResponse
 import com.antigravity.mobile.data.model.HookEntrySummaryDto
 import com.antigravity.mobile.data.model.HooksListResponseDto
 import com.antigravity.mobile.data.model.ModelDefaults
@@ -103,10 +102,8 @@ import com.antigravity.mobile.data.service.fetchAIAssistLogs
 import com.antigravity.mobile.data.service.fetchDesktopUpdateStatus
 import com.antigravity.mobile.data.service.fetchFileTransferLimits
 import com.antigravity.mobile.data.service.fetchGatewaySelfUpdateStatus
-import com.antigravity.mobile.data.service.fetchGeminiApiKeyStatus
 import com.antigravity.mobile.data.service.fetchLifecycleHooks
 import com.antigravity.mobile.data.service.fetchPermissionSettings
-import com.antigravity.mobile.data.service.setGeminiApiKey
 import com.antigravity.mobile.data.service.toggleLifecycleHook
 import com.antigravity.mobile.data.service.updateFileTransferLimits
 import com.antigravity.mobile.data.service.updatePermissionPreset
@@ -753,7 +750,9 @@ fun SettingsSheet(
                                             onThemeModeChange = onThemeModeChange,
                                             onOpenPairedHosts = { openSubpage(SettingsSubpage.PAIRED_HOSTS) },
                                             onOpenNetworkDiagnostics = { openSubpage(SettingsSubpage.NETWORK_DIAGNOSTICS) },
-                                            onOpenCompactSettings = { openSubpage(SettingsSubpage.COMPACT) },
+                                            onOpenHomeList = { openSubpage(SettingsSubpage.HOME_LIST) },
+                                            onOpenChatInterface = { openSubpage(SettingsSubpage.CHAT_INTERFACE) },
+                                            onOpenInputInteraction = { openSubpage(SettingsSubpage.INPUT_INTERACTION) },
                                             onOpenFilesAndStorage = { openSubpage(SettingsSubpage.FILES_AND_STORAGE) },
                                             onOpenAgentPermissions = {
                                                 permSyncError = null
@@ -832,11 +831,13 @@ fun SettingsSheet(
                                             onReconnectEvents = onReconnectEvents,
                                             onRunLinkProbe = onRunLinkProbe
                                         )
-                                        SettingsSubpage.COMPACT -> CompactModeSubpageContent(
-                                            prefs = prefs,
-                                            onOpenWorkbenchMode = { openSubpage(SettingsSubpage.WORKBENCH_MODE) }
+                                        SettingsSubpage.HOME_LIST -> HomeListSubpageContent(
+                                            prefs = prefs
                                         )
-                                        SettingsSubpage.WORKBENCH_MODE -> WorkbenchModeSubpageContent(
+                                        SettingsSubpage.CHAT_INTERFACE -> ChatInterfaceSubpageContent(
+                                            prefs = prefs
+                                        )
+                                        SettingsSubpage.INPUT_INTERACTION -> InputInteractionSubpageContent(
                                             prefs = prefs
                                         )
                                         SettingsSubpage.FILES_AND_STORAGE -> FilesAndStorageSubpageContent(
@@ -1309,7 +1310,9 @@ private fun MainSettingsContent(
     onThemeModeChange: (String) -> Unit,
     onOpenPairedHosts: () -> Unit,
     onOpenNetworkDiagnostics: () -> Unit,
-    onOpenCompactSettings: () -> Unit,
+    onOpenHomeList: () -> Unit,
+    onOpenChatInterface: () -> Unit,
+    onOpenInputInteraction: () -> Unit,
     onOpenFilesAndStorage: () -> Unit,
     onOpenAgentPermissions: () -> Unit,
     onOpenAIAssist: () -> Unit,
@@ -1337,7 +1340,6 @@ private fun MainSettingsContent(
     }
     val coroutineScope = rememberCoroutineScope()
     var enableLiveNotifications by remember { mutableStateOf(prefs.enableLiveNotifications) }
-    var enableVoiceMode by remember { mutableStateOf(prefs.enableVoiceMode) }
     val isPaired = prefs.isPaired()
     val deviceId = prefs.deviceId ?: "未知".loc
 
@@ -1460,24 +1462,9 @@ private fun MainSettingsContent(
         ?: gatewayDesc
 
     var settingsSearchQuery by remember { mutableStateOf("") }
-    var showGeminiKeyDialog by remember { mutableStateOf(false) }
-    var showHooksDialog by remember { mutableStateOf(false) }
-    var geminiKeyStatus by remember { mutableStateOf<GeminiApiKeyStatusResponse?>(null) }
-    var hooksCount by remember { mutableStateOf<Int?>(null) }
 
     LaunchedEffect(Unit) {
         connectionManager.probeEndpoints(prefs)
-    }
-
-    LaunchedEffect(isPaired, isDemoMode) {
-        if (isPaired && !isDemoMode) {
-            ApiClient.defaultInstance?.fetchGeminiApiKeyStatus()?.onSuccess { st ->
-                geminiKeyStatus = st
-            }
-            ApiClient.defaultInstance?.fetchLifecycleHooks()?.onSuccess { res ->
-                hooksCount = res.hooks.size
-            }
-        }
     }
 
     Column(
@@ -1522,24 +1509,20 @@ private fun MainSettingsContent(
             if (q.isNotEmpty()) {
                 data class SearchTarget(val label: String, val keywords: String, val action: () -> Unit)
                 val allTargets = buildList {
-                    add(SearchTarget("Agent 权限模式".loc, "permission sandbox turbo auto strict review 权限 沙箱 审批") { onOpenAgentPermissions() })
-                    if (isPaired && !isDemoMode && geminiKeyStatus?.supported == true && geminiKeyStatus?.unsupported != true) {
-                        add(SearchTarget("Gemini API 密钥".loc, "gemini api key byok 密钥 个人") { showGeminiKeyDialog = true })
-                    }
-                    if (isPaired && !isDemoMode) {
-                        add(SearchTarget("生命周期 Hooks".loc, "hooks lifecycle plugin pretooluse fail-open 钩子 插件") { showHooksDialog = true })
-                    }
+                    add(SearchTarget("首页列表".loc, "home list group workspace folder status filter git branch pace cursor quota host title 首页 列表 分组 工作区 状态 筛选 分支 配额条 匀速 刻度 主机名") { onOpenHomeList() })
+                    add(SearchTarget("对话界面".loc, "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口") { onOpenChatInterface() })
+                    add(SearchTarget("输入与交互".loc, "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认") { onOpenInputInteraction() })
+                    add(SearchTarget("Agent 权限模式".loc, "permission sandbox turbo auto strict review 权限 沙箱 审批 全自动") { onOpenAgentPermissions() })
                     add(SearchTarget("MCP 工具与技能看板".loc, "mcp skills plugins automations 技能 插件 定时任务") { onOpenMcpSkills() })
-                    add(SearchTarget("智能辅助".loc, "ai assist translate prompt compact rehydrate 翻译 辅助") { onOpenAIAssist() })
+                    add(SearchTarget("智能辅助".loc, "ai assist translate prompt compact rehydrate hooks lifecycle 翻译 辅助 提示词 回灌 钩子 生命周期") { onOpenAIAssist() })
                     if (isPaired && !isDemoMode) {
                         add(SearchTarget("已配对主机".loc, "paired host gateway device 配对 主机 网关") { onOpenPairedHosts() })
                     }
-                    add(SearchTarget("网络诊断".loc, "network lan custom url probe diagnostics 网络 诊断 地址") { onOpenNetworkDiagnostics() })
-                    add(SearchTarget("上下文压缩".loc, "compact context memory 压缩 上下文") { onOpenCompactSettings() })
-                    add(SearchTarget("文件与存储".loc, "files storage upload transfer cache 文件 存储 缓存") { onOpenFilesAndStorage() })
-                    add(SearchTarget("提醒类别".loc, "notification alert sound 通知 提醒 声音") { onOpenNotificationAlerts() })
+                    add(SearchTarget("网络诊断".loc, "network lan custom url probe diagnostics 网络 诊断 地址 局域网") { onOpenNetworkDiagnostics() })
+                    add(SearchTarget("文件与存储".loc, "files storage upload transfer cache 文件 存储 缓存 预览 下载") { onOpenFilesAndStorage() })
+                    add(SearchTarget("提醒内容".loc, "notification alert sound 通知 提醒 声音") { onOpenNotificationAlerts() })
                     add(SearchTarget("外部推送渠道".loc, "bark feishu dingtalk telegram webhook external push 外部推送 飞书 钉钉 推送渠道") { onOpenExternalPushChannels() })
-                    add(SearchTarget("桌面端与网关更新".loc, "update changelog version 更新 版本") { onOpenHostUpdates() })
+                    add(SearchTarget("宿主机更新".loc, "update changelog version 更新 版本 桌面端 网关") { onOpenHostUpdates() })
                 }
                 val hits = allTargets.filter {
                     it.label.lowercase().contains(q) || it.keywords.contains(q)
@@ -2105,79 +2088,6 @@ private fun MainSettingsContent(
                         modifier = Modifier.size(16.dp)
                     )
                 }
-                if (isPaired && !isDemoMode && geminiKeyStatus?.supported == true && geminiKeyStatus?.unsupported != true) {
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-                    val isConfigured = geminiKeyStatus?.isConfigured == true
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showGeminiKeyDialog = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "Gemini API 密钥".loc,
-                                color = colors.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "使用个人 AI Studio API Key 抵扣额度".loc,
-                                color = colors.textMuted,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                        Text(
-                            text = if (isConfigured) "已配置".loc else "未设置".loc,
-                            color = if (isConfigured) colors.accentGreen else colors.textSecondary,
-                            fontSize = 13.5.sp,
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-                if (isPaired && !isDemoMode) {
-                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { showHooksDialog = true }
-                            .padding(horizontal = 16.dp, vertical = 14.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                            Text(
-                                text = "生命周期 Hooks".loc,
-                                color = colors.textPrimary,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                            Text(
-                                text = "全局、工作区与插件只读 Hooks · Fail-Open".loc,
-                                color = colors.textMuted,
-                                fontSize = 11.5.sp
-                            )
-                        }
-                        Text(
-                            text = hooksCount?.let { "%d 项".loc(it) } ?: "查看".loc,
-                            color = colors.textSecondary,
-                            fontSize = 13.5.sp,
-                            modifier = Modifier.padding(end = 6.dp)
-                        )
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 val summaryLocaleKey = LocalConfiguration.current.locales.toLanguageTags()
                 val devLangForSummary = remember(L10n.getLanguagePreference(), summaryLocaleKey) {
@@ -2638,63 +2548,85 @@ private fun MainSettingsContent(
             }
         }
 
-        // MARK: - 5. 外观与主题
+        // MARK: - 5. 外观与界面
         val currentLang = L10n.currentLang
         val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
-        val showRunningTasksExpanded by prefs.showRunningTasksExpandedFlow.collectAsState()
         val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
         val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
         val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
         val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
+        val pickerQuotaWeekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
         val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
         val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
         val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
+        val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
         val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
         val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
         val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
+        val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
+        val enableVoiceModePref by prefs.enableVoiceModeFlow.collectAsState()
         val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
+        val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
-        val displaySummary = remember(
-            showToolDetails,
-            showRunningTasksExpanded,
-            showAlwaysContextMeter,
-            newChatLaunchpadEnabled,
-            weeklyPaceCursor,
-            pickerQuotaEnabled,
+
+        val homeListSummary = remember(
             groupConversationsByWorkspace,
             showHomeStatusFilterBar,
             showConversationBranchBadge,
-            useFloatingOverviewHub,
-            useGlassAttachmentPopover,
-            useFloatingComposer,
-            managedQueueMergeEnabled,
+            weeklyPaceCursor,
+            showActiveHostAsHomeTitle,
+            hasMultipleGateways,
             currentLang
         ) {
-            val workbenchCustomized = groupConversationsByWorkspace ||
-                showHomeStatusFilterBar ||
-                showConversationBranchBadge ||
-                useGlassAttachmentPopover ||
-                useFloatingComposer ||
-                managedQueueMergeEnabled ||
-                newChatLaunchpadEnabled
-            if (workbenchCustomized) {
+            val isDefault = !groupConversationsByWorkspace &&
+                !showHomeStatusFilterBar &&
+                !showConversationBranchBadge &&
+                weeklyPaceCursor &&
+                !(hasMultipleGateways && showActiveHostAsHomeTitle)
+            if (isDefault) "默认".loc else "自定义".loc
+        }
+
+        val chatInterfaceSummary = remember(
+            useFloatingOverviewHub,
+            showToolDetails,
+            showAlwaysContextMeter,
+            newChatLaunchpadEnabled,
+            pickerQuotaEnabled,
+            pickerQuotaWeekly,
+            currentLang
+        ) {
+            val otherCustomized = !showToolDetails ||
+                !showAlwaysContextMeter ||
+                newChatLaunchpadEnabled ||
+                !pickerQuotaEnabled ||
+                pickerQuotaWeekly
+            if (otherCustomized) {
                 "自定义".loc
+            } else if (useFloatingOverviewHub) {
+                "概览浮层".loc
             } else {
-                val activeCount = listOf(
-                    useFloatingOverviewHub,
-                    showToolDetails,
-                    showRunningTasksExpanded,
-                    showAlwaysContextMeter,
-                    weeklyPaceCursor,
-                    pickerQuotaEnabled
-                ).count { it }
-                when (activeCount) {
-                    6 -> "默认".loc
-                    0 -> "全部关闭".loc
-                    else -> "已开 %d/6".loc(activeCount)
-                }
+                "底部任务栏".loc
             }
         }
+
+        val inputInteractionSummary = remember(
+            useFloatingComposer,
+            useGlassAttachmentPopover,
+            showInputBarPermissionChip,
+            enableVoiceModePref,
+            managedQueueMergeEnabled,
+            confirmBeforeStop,
+            currentLang
+        ) {
+            val anyCustomized = useFloatingComposer ||
+                useGlassAttachmentPopover ||
+                showInputBarPermissionChip ||
+                enableVoiceModePref ||
+                managedQueueMergeEnabled ||
+                confirmBeforeStop
+            if (anyCustomized) "自定义".loc else "默认".loc
+        }
+
         val currentAppLanguage by prefs.appLanguageFlow.collectAsState()
         val languageOptions = remember(currentLang) {
             listOf(
@@ -2724,8 +2656,8 @@ private fun MainSettingsContent(
             )
         }
         SettingsSection(
-            title = "外观与主题".loc,
-            footer = "调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。".loc
+            title = "外观与界面".loc,
+            footer = "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -2767,13 +2699,13 @@ private fun MainSettingsContent(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clickable { onOpenCompactSettings() }
+                        .clickable { onOpenHomeList() }
                         .padding(horizontal = 16.dp, vertical = 14.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = "界面显示".loc,
+                        text = "首页列表".loc,
                         color = colors.textPrimary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
@@ -2784,7 +2716,7 @@ private fun MainSettingsContent(
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
-                            text = displaySummary,
+                            text = homeListSummary,
                             color = colors.textSecondary,
                             fontSize = 14.sp,
                             maxLines = 1,
@@ -2798,43 +2730,76 @@ private fun MainSettingsContent(
                         )
                     }
                 }
-            }
-        }
-
-        // MARK: - 5a. 实时语音对话
-        SettingsSection(
-            title = "语音".loc,
-            footer = "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。".loc
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(text = "实时语音对话".loc, color = colors.textPrimary, fontSize = 15.sp)
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenChatInterface() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
                     Text(
-                        text = if (enableVoiceMode) "已开启（空闲时显示语音入口）".loc else "已关闭".loc,
-                        color = colors.textSecondary,
-                        fontSize = 12.sp
+                        text = "对话界面".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                     )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = chatInterfaceSummary,
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
-                Switch(
-                    checked = enableVoiceMode,
-                    onCheckedChange = {
-                        enableVoiceMode = it
-                        prefs.enableVoiceMode = it
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = colors.accentIndigo
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onOpenInputInteraction() }
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text(
+                        text = "输入与交互".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                     )
-                )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = inputInteractionSummary,
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
             }
         }
 
@@ -3415,180 +3380,6 @@ private fun MainSettingsContent(
 
         Spacer(modifier = Modifier.height(24.dp))
     }
-
-    if (showGeminiKeyDialog) {
-        GeminiApiKeySettingsDialog(
-            initialStatus = geminiKeyStatus,
-            onUpdated = { updated -> geminiKeyStatus = updated },
-            onDismiss = { showGeminiKeyDialog = false }
-        )
-    }
-
-    if (showHooksDialog) {
-        LifecycleHooksSettingsDialog(
-            onCountUpdated = { c -> hooksCount = c },
-            onDismiss = { showHooksDialog = false }
-        )
-    }
-}
-
-@Composable
-private fun GeminiApiKeySettingsDialog(
-    initialStatus: GeminiApiKeyStatusResponse?,
-    onUpdated: (GeminiApiKeyStatusResponse) -> Unit,
-    onDismiss: () -> Unit
-) {
-    val colors = AntigravityTheme.colors
-    val scope = rememberCoroutineScope()
-    var status by remember { mutableStateOf(initialStatus) }
-    var apiKeyInput by remember { mutableStateOf("") }
-    var isSaving by remember { mutableStateOf(false) }
-    var notice by remember { mutableStateOf<String?>(null) }
-    var isError by remember { mutableStateOf(false) }
-    var showRestartHint by remember { mutableStateOf(false) }
-
-    LaunchedEffect(Unit) {
-        ApiClient.defaultInstance?.fetchGeminiApiKeyStatus()?.onSuccess { st ->
-            status = st
-            onUpdated(st)
-        }
-    }
-
-    AlertDialog(
-        onDismissRequest = { if (!isSaving) onDismiss() },
-        containerColor = colors.surface,
-        title = {
-            Text(
-                text = "Gemini API 密钥".loc,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = colors.textPrimary
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                val configured = status?.isConfigured == true
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(8.dp)
-                            .clip(CircleShape)
-                            .background(if (configured) colors.accentGreen else colors.textMuted)
-                    )
-                    Text(
-                        text = if (configured) {
-                            status?.maskedKey?.takeIf { it.isNotBlank() }?.let { "已配置 (%s)".loc(it) } ?: "已配置个人密钥".loc
-                        } else {
-                            "当前未设置个人密钥".loc
-                        },
-                        fontSize = 13.sp,
-                        color = colors.textSecondary
-                    )
-                }
-                OutlinedTextField(
-                    value = apiKeyInput,
-                    onValueChange = { apiKeyInput = it },
-                    singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
-                    placeholder = { Text("输入 AIza… 个人 Gemini API Key".loc, fontSize = 12.5.sp) },
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = "仅用于个人 AI Studio 密钥抵扣；保存或清除后建议重启电脑端 Antigravity 使其完全生效。".loc,
-                    fontSize = 11.5.sp,
-                    color = colors.textMuted
-                )
-                if (showRestartHint) {
-                    Text(
-                        text = "配置已更新，请重启桌面端 Antigravity 使密钥变更完全生效。".loc,
-                        fontSize = 12.sp,
-                        color = colors.accentOrange,
-                        fontWeight = FontWeight.Medium
-                    )
-                }
-                if (!notice.isNullOrBlank()) {
-                    Text(
-                        text = notice.orEmpty(),
-                        fontSize = 12.sp,
-                        color = if (isError) colors.accentRed else colors.accentGreen
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                if (status?.isConfigured == true) {
-                    TextButton(
-                        enabled = !isSaving,
-                        onClick = {
-                            isSaving = true
-                            notice = null
-                            scope.launch {
-                                ApiClient.defaultInstance?.setGeminiApiKey("")?.onSuccess { res ->
-                                    if (res.ok == true) {
-                                        val refreshed = res.status ?: GeminiApiKeyStatusResponse(supported = true, hasApiKey = false, configured = false)
-                                        status = refreshed
-                                        onUpdated(refreshed)
-                                        apiKeyInput = ""
-                                        showRestartHint = res.restartRequired == true
-                                        notice = "已清除个人 Gemini API 密钥".loc
-                                        isError = false
-                                    } else {
-                                        notice = res.error ?: "清除失败".loc
-                                        isError = true
-                                    }
-                                }?.onFailure { err ->
-                                    notice = err.message ?: "清除失败".loc
-                                    isError = true
-                                }
-                                isSaving = false
-                            }
-                        }
-                    ) {
-                        Text("清除".loc, color = colors.accentRed)
-                    }
-                }
-                Button(
-                    enabled = !isSaving && apiKeyInput.trim().isNotEmpty(),
-                    onClick = {
-                        val key = apiKeyInput.trim()
-                        isSaving = true
-                        notice = null
-                        scope.launch {
-                            ApiClient.defaultInstance?.setGeminiApiKey(key)?.onSuccess { res ->
-                                if (res.ok == true) {
-                                    val refreshed = res.status ?: GeminiApiKeyStatusResponse(supported = true, hasApiKey = true, configured = true)
-                                    status = refreshed
-                                    onUpdated(refreshed)
-                                    apiKeyInput = ""
-                                    showRestartHint = res.restartRequired == true
-                                    notice = "已保存个人 Gemini API 密钥".loc
-                                    isError = false
-                                } else {
-                                    notice = res.error ?: "保存失败".loc
-                                    isError = true
-                                }
-                            }?.onFailure { err ->
-                                notice = err.message ?: "保存失败".loc
-                                isError = true
-                            }
-                            isSaving = false
-                        }
-                    }
-                ) {
-                    Text("保存".loc)
-                }
-            }
-        },
-        dismissButton = {
-            TextButton(enabled = !isSaving, onClick = onDismiss) {
-                Text("关闭".loc, color = colors.textSecondary)
-            }
-        }
-    )
 }
 
 @Composable
@@ -5739,59 +5530,131 @@ private fun DesktopApprovalStrategySubpageContent(
 }
 
 @Composable
-private fun CompactModeSubpageContent(
-    prefs: PreferencesManager,
-    onOpenWorkbenchMode: () -> Unit
-) {
+private fun HomeListSubpageContent(prefs: PreferencesManager) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    val currentLang = L10n.currentLang
-    val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
-    val showRunningTasksExpanded by prefs.showRunningTasksExpandedFlow.collectAsState()
-    val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
-    val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
-    val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
-    val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
-    val weekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
-
     val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
     val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
     val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
-    val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
-    val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
-    val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
-    val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
-    val queueScope = rememberCoroutineScope()
+    val weeklyPaceCursor by prefs.weeklyPaceCursorFlow.collectAsState()
+    val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
+    val isDemoMode by prefs.isDemoModeFlow.collectAsState()
+    val gwStore = remember { com.antigravity.mobile.data.service.GatewayProfileStore.sharedOrNull() }
+    val emptyProfiles = remember { kotlinx.coroutines.flow.MutableStateFlow<List<com.antigravity.mobile.data.model.GatewayProfile>>(emptyList()) }
+    val gwProfiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
+    val isMultiHost = prefs.isPaired() && !isDemoMode && gwProfiles.size > 1
 
-    LaunchedEffect(Unit) {
-        if (prefs.isPaired() && !prefs.isDemoMode) {
-            ApiClient.defaultInstance?.fetchManagedQueueEnabled()?.onSuccess { enabled ->
-                prefs.managedQueueMergeEnabled = enabled
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .navigationBarsPadding(),
+        verticalArrangement = Arrangement.spacedBy(20.dp)
+    ) {
+        SettingsSection(title = "列表展示".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "按工作区分组".loc,
+                    subtitle = "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序".loc,
+                    checked = groupConversationsByWorkspace,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.groupConversationsByWorkspace = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "状态快捷筛选条".loc,
+                    subtitle = "在首页顶部显示全部、运行中、待处理、异常与已完成 5 标签筛选胶囊".loc,
+                    checked = showHomeStatusFilterBar,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showHomeStatusFilterBar = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "卡片 Git 分支标签".loc,
+                    subtitle = "在首页会话卡片上显示当前所属分支（如 main）".loc,
+                    checked = showConversationBranchBadge,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.showConversationBranchBadge = it
+                    }
+                )
             }
         }
-    }
 
-    val workbenchSummary = remember(
-        groupConversationsByWorkspace,
-        showHomeStatusFilterBar,
-        showConversationBranchBadge,
-        useGlassAttachmentPopover,
-        useFloatingComposer,
-        currentLang
-    ) {
-        val count = listOf(
-            groupConversationsByWorkspace,
-            showHomeStatusFilterBar,
-            showConversationBranchBadge,
-            useGlassAttachmentPopover,
-            useFloatingComposer
-        ).count { it }
-        when (count) {
-            0 -> "已关闭".loc
-            5 -> "全部开启".loc
-            else -> "已开 %d/5".loc(count)
+        SettingsSection(title = "顶部与配额".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "配额条匀速刻度针".loc,
+                    subtitle = "在首页与配额条上显示时间均速基准刻度针".loc,
+                    checked = weeklyPaceCursor,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.weeklyPaceCursorEnabled = it
+                    }
+                )
+                if (isMultiHost) {
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                    CompactSubpageToggleRow(
+                        title = "首页大标题显示当前主机名".loc,
+                        subtitle = "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。".loc,
+                        checked = showActiveHostAsHomeTitle,
+                        enabled = true,
+                        onCheckedChange = {
+                            haptic.light()
+                            prefs.showActiveHostAsHomeTitle = it
+                        }
+                    )
+                }
+            }
         }
+
+        Spacer(modifier = Modifier.height(16.dp))
     }
+}
+
+@Composable
+private fun ChatInterfaceSubpageContent(prefs: PreferencesManager) {
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    val useFloatingOverviewHub by prefs.useFloatingOverviewHubFlow.collectAsState()
+    val showToolDetails by prefs.showToolDetailsFlow.collectAsState()
+    val showAlwaysContextMeter by prefs.showAlwaysContextMeterFlow.collectAsState()
+    val newChatLaunchpadEnabled by prefs.newChatLaunchpadEnabledFlow.collectAsState()
+    val pickerQuotaEnabled by prefs.modelPickerQuotaEnabledFlow.collectAsState()
+    val weekly by com.antigravity.mobile.data.service.ModelPickerQuotaCache.weekly.collectAsState()
 
     Column(
         modifier = Modifier
@@ -5802,58 +5665,57 @@ private fun CompactModeSubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            footer = "默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。".loc
+            title = "任务辅助".loc,
+            footer = if (useFloatingOverviewHub) {
+                "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间。".loc
+            } else {
+                "在输入框上方完整展示运行中的任务与子代理卡片，方便随时查看与终止。".loc
+            }
         ) {
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+                    .padding(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable {
-                            haptic.light()
-                            onOpenWorkbenchMode()
-                        }
-                        .padding(horizontal = 16.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "工作台模式".loc,
-                        color = colors.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
-                    )
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                listOf(true to "概览浮层".loc, false to "底部任务栏".loc).forEach { (isFloating, label) ->
+                    val selected = useFloatingOverviewHub == isFloating
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(if (selected) colors.accentIndigo.copy(alpha = 0.16f) else Color.Transparent)
+                            .border(
+                                width = if (selected) 1.dp else 0.dp,
+                                color = if (selected) colors.accentIndigo.copy(alpha = 0.55f) else Color.Transparent,
+                                shape = RoundedCornerShape(9.dp)
+                            )
+                            .clickable {
+                                if (!selected) {
+                                    haptic.light()
+                                    prefs.useFloatingOverviewHub = isFloating
+                                }
+                            }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            text = workbenchSummary,
-                            color = colors.textSecondary,
-                            fontSize = 14.sp,
+                            text = label,
+                            color = if (selected) colors.accentIndigo else colors.textSecondary,
+                            fontSize = 13.5.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                             maxLines = 1,
-                            softWrap = false
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(18.dp)
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
         }
 
-        SettingsSection(title = "对话界面".loc) {
+        SettingsSection(title = "消息与顶栏".loc) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -5861,38 +5723,6 @@ private fun CompactModeSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                CompactSubpageToggleRow(
-                    title = "右上角「概览」浮层".loc,
-                    subtitle = "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间".loc,
-                    checked = useFloatingOverviewHub,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.useFloatingOverviewHub = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-                if (!useFloatingOverviewHub) {
-                    CompactSubpageToggleRow(
-                        title = "底部任务辅助栏".loc,
-                        subtitle = "完整展示运行中的任务；关闭后单行折叠并保留终止按钮".loc,
-                        checked = showRunningTasksExpanded,
-                        enabled = true,
-                        onCheckedChange = {
-                            haptic.light()
-                            prefs.showRunningTasksExpanded = it
-                        }
-                    )
-                    HorizontalDivider(
-                        color = colors.separator.copy(alpha = 0.35f),
-                        thickness = 0.5.dp,
-                        modifier = Modifier.padding(start = 16.dp)
-                    )
-                }
                 CompactSubpageToggleRow(
                     title = "工具执行详情".loc,
                     subtitle = "展开检索与命令步骤；关闭后收起为单行摘要".loc,
@@ -5933,32 +5763,10 @@ private fun CompactModeSubpageContent(
                         prefs.newChatLaunchpadEnabled = it
                     }
                 )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-                CompactSubpageToggleRow(
-                    title = "队列合并发送".loc,
-                    subtitle = "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列".loc,
-                    checked = managedQueueMergeEnabled,
-                    enabled = true,
-                    onCheckedChange = { enabled ->
-                        haptic.light()
-                        prefs.managedQueueMergeEnabled = enabled
-                        if (prefs.isPaired() && !prefs.isDemoMode) {
-                            queueScope.launch {
-                                ApiClient.defaultInstance?.setManagedQueueEnabled(enabled)?.onSuccess { confirmed ->
-                                    prefs.managedQueueMergeEnabled = confirmed
-                                }
-                            }
-                        }
-                    }
-                )
             }
         }
 
-        SettingsSection(title = "额度显示".loc) {
+        SettingsSection(title = "模型余量".loc) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -5966,21 +5774,6 @@ private fun CompactModeSubpageContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                CompactSubpageToggleRow(
-                    title = "配额条匀速刻度针".loc,
-                    subtitle = "在首页与配额条上显示时间均速基准刻度针".loc,
-                    checked = weeklyPaceCursor,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.weeklyPaceCursorEnabled = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
                 CompactSubpageToggleRow(
                     title = "模型选择器余量".loc,
                     subtitle = "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）".loc,
@@ -6049,20 +5842,24 @@ private fun CompactModeSubpageContent(
 }
 
 @Composable
-private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
+private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    val groupConversationsByWorkspace by prefs.groupConversationsByWorkspaceFlow.collectAsState()
-    val showHomeStatusFilterBar by prefs.showHomeStatusFilterBarFlow.collectAsState()
-    val showConversationBranchBadge by prefs.showConversationBranchBadgeFlow.collectAsState()
-    val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
     val useFloatingComposer by prefs.useFloatingComposerFlow.collectAsState()
+    val useGlassAttachmentPopover by prefs.useGlassAttachmentPopoverFlow.collectAsState()
+    val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
+    val enableVoiceMode by prefs.enableVoiceModeFlow.collectAsState()
+    val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
+    val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
+    val queueScope = rememberCoroutineScope()
 
-    val isWorkbenchEnabled = groupConversationsByWorkspace ||
-        showHomeStatusFilterBar ||
-        showConversationBranchBadge ||
-        useGlassAttachmentPopover ||
-        useFloatingComposer
+    LaunchedEffect(Unit) {
+        if (prefs.isPaired() && !prefs.isDemoMode) {
+            ApiClient.defaultInstance?.fetchManagedQueueEnabled()?.onSuccess { enabled ->
+                prefs.managedQueueMergeEnabled = enabled
+            }
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -6072,41 +5869,7 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
             .navigationBarsPadding(),
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
-        SettingsSection(
-            footer = "仅作用于当前设备，默认关闭以维持移动端极简布局；开启后自动勾选基础工作台模块，底部悬浮输入框需下方手动单独开启。".loc
-        ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                    .padding(horizontal = 16.dp, vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(
-                    text = "工作台模式".loc,
-                    color = colors.textPrimary,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Medium,
-                    modifier = Modifier.weight(1f).padding(end = 12.dp)
-                )
-                Switch(
-                    checked = isWorkbenchEnabled,
-                    onCheckedChange = { enabled ->
-                        haptic.light()
-                        prefs.setAllWorkbenchModulesEnabled(enabled)
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = Color.White,
-                        checkedTrackColor = colors.accentIndigo
-                    )
-                )
-            }
-        }
-
-        SettingsSection(title = "首页列表".loc) {
+        SettingsSection(title = "输入栏".loc) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -6115,13 +5878,13 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = "工作区折叠分组与抽屉".loc,
-                    subtitle = "按工作区折叠分组，启用顶部工具胶囊、左侧工作区抽屉与长按拖动排序".loc,
-                    checked = groupConversationsByWorkspace,
+                    title = "底部悬浮输入框".loc,
+                    subtitle = "24dp 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作".loc,
+                    checked = useFloatingComposer,
                     enabled = true,
                     onCheckedChange = {
                         haptic.light()
-                        prefs.groupConversationsByWorkspace = it
+                        prefs.useFloatingComposer = it
                     }
                 )
                 HorizontalDivider(
@@ -6129,42 +5892,6 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
                     thickness = 0.5.dp,
                     modifier = Modifier.padding(start = 16.dp)
                 )
-                CompactSubpageToggleRow(
-                    title = "状态快捷筛选条".loc,
-                    subtitle = "在首页顶部显示全部、运行中、待处理、异常与已完成 5 标签筛选胶囊".loc,
-                    checked = showHomeStatusFilterBar,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.showHomeStatusFilterBar = it
-                    }
-                )
-                HorizontalDivider(
-                    color = colors.separator.copy(alpha = 0.35f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(start = 16.dp)
-                )
-                CompactSubpageToggleRow(
-                    title = "卡片 Git 分支标签".loc,
-                    subtitle = "在首页会话卡片上显示当前所属分支（如 main）".loc,
-                    checked = showConversationBranchBadge,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.showConversationBranchBadge = it
-                    }
-                )
-            }
-        }
-
-        SettingsSection(title = "对话界面".loc) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            ) {
                 CompactSubpageToggleRow(
                     title = "轻量气泡附件菜单".loc,
                     subtitle = "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限".loc,
@@ -6181,13 +5908,71 @@ private fun WorkbenchModeSubpageContent(prefs: PreferencesManager) {
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = "底部悬浮输入框".loc,
-                    subtitle = "24dp 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作".loc,
-                    checked = useFloatingComposer,
+                    title = "输入栏显示单会话权限胶囊".loc,
+                    subtitle = "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。".loc,
+                    checked = showInputBarPermissionChip,
                     enabled = true,
                     onCheckedChange = {
                         haptic.light()
-                        prefs.useFloatingComposer = it
+                        prefs.showInputBarPermissionChip = it
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "实时语音对话".loc,
+                    subtitle = "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。".loc,
+                    checked = enableVoiceMode,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.enableVoiceMode = it
+                    }
+                )
+            }
+        }
+
+        SettingsSection(title = "发送与停止".loc) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(colors.surface)
+                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
+            ) {
+                CompactSubpageToggleRow(
+                    title = "队列合并发送".loc,
+                    subtitle = "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列".loc,
+                    checked = managedQueueMergeEnabled,
+                    enabled = true,
+                    onCheckedChange = { enabled ->
+                        haptic.light()
+                        prefs.managedQueueMergeEnabled = enabled
+                        if (prefs.isPaired() && !prefs.isDemoMode) {
+                            queueScope.launch {
+                                ApiClient.defaultInstance?.setManagedQueueEnabled(enabled)?.onSuccess { confirmed ->
+                                    prefs.managedQueueMergeEnabled = confirmed
+                                }
+                            }
+                        }
+                    }
+                )
+                HorizontalDivider(
+                    color = colors.separator.copy(alpha = 0.35f),
+                    thickness = 0.5.dp,
+                    modifier = Modifier.padding(start = 16.dp)
+                )
+                CompactSubpageToggleRow(
+                    title = "点击停止时二次确认".loc,
+                    subtitle = "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。".loc,
+                    checked = confirmBeforeStop,
+                    enabled = true,
+                    onCheckedChange = {
+                        haptic.light()
+                        prefs.confirmBeforeStop = it
                     }
                 )
             }
@@ -6802,6 +6587,15 @@ private fun AIAssistSubpageContent(
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
+    var showHooksDialog by remember { mutableStateOf(false) }
+    var hooksCount by remember { mutableStateOf<Int?>(null) }
+    LaunchedEffect(isPaired) {
+        if (isPaired && !DemoGateway.isEnabled) {
+            ApiClient.defaultInstance?.fetchLifecycleHooks()?.onSuccess { res ->
+                hooksCount = res.hooks.size
+            }
+        }
+    }
     val localeKey = LocalConfiguration.current.locales.toLanguageTags()
     val devLang = remember(L10n.getLanguagePreference(), localeKey) {
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.current()
@@ -7630,10 +7424,61 @@ private fun AIAssistSubpageContent(
                         modifier = Modifier.size(18.dp)
                     )
                 }
+                if (isPaired && !DemoGateway.isEnabled) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp, modifier = Modifier.padding(start = 16.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                haptic.light()
+                                showHooksDialog = true
+                            }
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                            Text(
+                                text = "生命周期 Hooks".loc,
+                                color = colors.textPrimary,
+                                fontSize = 14.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Text(
+                                text = "全局、工作区与插件只读 Hooks · Fail-Open".loc,
+                                color = colors.textMuted,
+                                fontSize = 11.5.sp
+                            )
+                        }
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Text(
+                                text = hooksCount?.let { "%d 项".loc(it) } ?: "查看".loc,
+                                color = colors.textSecondary,
+                                fontSize = 13.5.sp
+                            )
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                                contentDescription = null,
+                                tint = colors.textMuted,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
             }
         }
 
         Spacer(modifier = Modifier.height(16.dp))
+    }
+
+    if (showHooksDialog) {
+        LifecycleHooksSettingsDialog(
+            onCountUpdated = { c -> hooksCount = c },
+            onDismiss = { showHooksDialog = false }
+        )
     }
 }
 
@@ -9117,8 +8962,6 @@ private fun AgentPermissionsSubpageContent(
 ) {
     val colors = AntigravityTheme.colors
     val haptic = rememberHaptic()
-    val showInputBarChip by prefs.showInputBarPermissionChipFlow.collectAsState()
-    val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
     var pendingTurboConfirm by remember { mutableStateOf(false) }
 
     fun t14Perm(
@@ -9275,114 +9118,6 @@ private fun AgentPermissionsSubpageContent(
                         }
                     }
                 }
-            }
-        }
-
-        SettingsSection(
-            title = t14Perm("会话内快捷入口", "對話內快捷入口", "In-Chat Quick Control", "チャット内クイック切替", "Sohbet İçi Hızlı Kontrol", "Điều khiển nhanh trong trò chuyện", "대화 내 빠른 제어", "Controle Rápido no Chat", "Быстрый переключатель в чате", "Control rápido en el chat", "Schnellsteuerung im Chat", "Contrôle rapide dans le chat", "Kontrol Cepat di Obrolan", "ควบคุมด่วนในแชท"),
-            footer = t14Perm(
-                "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。",
-                "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，輕點循環切換四種權限，長按上滑可快速直選；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。",
-                "Shows a per-conversation permission chip next to the model selector in the input bar. Tap to cycle the 4 modes, or press and slide up to pick directly. Keep it off for a cleaner bar—you can always long-press the top-right tools button.",
-                "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで4つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。",
-                "Giriş çubuğundaki model seçicinin yanında sohbete özel izin etiketi gösterir. 4 mod arasında geçmek için dokunun veya doğrudan seçmek için basılı tutup yukarı kaydırın. Daha sade bir çubuk için kapalı tutabilirsiniz; sağ üstteki araçlar düğmesine her zaman uzun basabilirsiniz.",
-                "Hiển thị nút quyền theo cuộc trò chuyện cạnh bộ chọn mô hình trên thanh nhập. Chạm để chuyển vòng 4 chế độ hoặc nhấn giữ kéo lên để chọn trực tiếp. Tắt để thanh nhập gọn hơn—vẫn có thể nhấn giữ nút công cụ góc trên phải.",
-                "입력창 모델 선택기 옆에 대화별 권한 칩을 표시해요. 탭하여 4가지 모드를 순환하거나 길게 눌러 위로 밀어 바로 선택하세요. 꺼 두어도 우측 상단 도구 버튼 길게 누르기로 언제든 변경할 수 있어요.",
-                "Exibe um chip de permissão por conversa ao lado do seletor de modelo na barra de entrada. Toque para alternar entre os 4 modos ou segure e deslize para cima para escolher. Deixe desligado para uma barra mais limpa — você sempre pode segurar o botão de ferramentas no topo.",
-                "Показывает чип прав рядом с выбором модели в строке ввода. Нажмите для переключения 4 режимов или удерживайте и проведите вверх. При выключении права всегда доступны долгим нажатием на кнопку инструментов сверху.",
-                "Muestra un chip de permisos por chat junto al selector de modelo en la barra de entrada. Toca para alternar los 4 modos o mantén presionado y desliza hacia arriba. También puedes mantener presionado el botón de herramientas arriba.",
-                "Zeigt einen Berechtigungs-Chip neben der Modellauswahl in der Eingabeleiste. Tippen wechselt die 4 Modi, Gedrückthalten & Hochwischen wählt direkt. Auch sonst jederzeit über langes Drücken des Tools-Buttons oben rechts änderbar.",
-                "Affiche une puce de permission par discussion à côté du sélecteur de modèle. Touchez pour faire défiler les 4 modes ou maintenez et glissez vers le haut. Vous pouvez aussi maintenir le bouton Outils en haut à droite.",
-                "Menampilkan chip izin per obrolan di sebelah pemilih model pada bilah input. Ketuk untuk mengganti 4 mode, atau tekan dan geser ke atas untuk memilih langsung. Jika dimatikan, tetap bisa menekan lama tombol alat di kanan atas.",
-                "แสดงชิปสิทธิ์เฉพาะการสนทนาข้างตัวเลือกโมเดลในแถบพิมพ์ แตะเพื่อสลับทั้ง 4 โหมด หรือกดค้างแล้วลากขึ้นเพื่อเลือกทันที หากปิดไว้ก็ยังกดค้างปุ่มเครื่องมือมุมขวาบนได้เสมอ"
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            ) {
-                CompactSubpageToggleRow(
-                    title = t14Perm("输入栏显示单会话权限胶囊", "輸入欄顯示單對話權限膠囊", "Show Per-Chat Permission Chip", "入力欄に会話別権限チップを表示", "Sohbet Başına İzin Etiketini Göster", "Hiện nút quyền trên thanh nhập", "입력창에 대화별 권한 칩 표시", "Exibir Chip de Permissão por Conversa", "Чип прав в строке ввода", "Mostrar chip de permisos por chat", "Berechtigungs-Chip im Eingabefeld", "Afficher la puce de permission", "Tampilkan Chip Izin di Input", "แสดงชิปสิทธิ์ในแถบพิมพ์"),
-                    subtitle = t14Perm(
-                        "在底边栏模型胶囊旁快捷切换当前会话权限",
-                        "在底邊欄模型膠囊旁快捷切換目前對話權限",
-                        "Quick-switch per-chat permission next to the model chip",
-                        "モデルチップ横で会話ごとの権限を素早く切替",
-                        "Model etiketinin yanında sohbet iznini hızla değiştirin",
-                        "Chuyển nhanh quyền phiên cạnh nút chọn mô hình",
-                        "모델 칩 옆에서 현재 대화 권한을 빠르게 전환",
-                        "Troque rapidamente a permissão ao lado do chip de modelo",
-                        "Быстрое переключение прав чата рядом с выбором модели",
-                        "Cambia rápidamente el permiso junto al chip de modelo",
-                        "Chat-Berechtigung schnell neben dem Modell-Chip wechseln",
-                        "Changer vite la permission à côté de la puce modèle",
-                        "Ganti cepat izin obrolan di sebelah chip model",
-                        "สลับสิทธิ์การสนทนาอย่างรวดเร็วข้างชิปโมเดล"
-                    ),
-                    checked = showInputBarChip,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.showInputBarPermissionChip = it
-                    }
-                )
-            }
-        }
-
-        SettingsSection(
-            title = t14Perm("安全确认", "安全確認", "Safety Confirmation", "誤操作防止", "Güvenlik Onayı", "Xác nhận an toàn", "안전 확인", "Confirmação de Segurança", "Подтверждение действий", "Confirmación de seguridad", "Sicherheitsbestätigung", "Confirmation de sécurité", "Konfirmasi Keamanan", "การยืนยันความปลอดภัย"),
-            footer = t14Perm(
-                "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。",
-                "開啟後，點擊對話停止、終止工作流、背景任務或子智慧體等任意停止按鈕時，均會先跳出確認視窗，防止誤觸中斷任務。",
-                "When enabled, tapping any stop button (chat, workflow, background task, or subagent) will ask for confirmation first to prevent accidental interrupts.",
-                "オンにすると、会話の停止、ワークフロー、バックグラウンドタスク、サブエージェントなど、すべての停止ボタンで確認ダイアログを表示して誤操作を防ぎます。",
-                "Etkinleştirildiğinde sohbet, iş akışı, arka plan görevi veya alt ajan dahil tüm durdurma düğmelerine dokunulduğunda kazara kesintileri önlemek için önce onay istenir.",
-                "Khi bật, chạm vào bất kỳ nút dừng nào (trò chuyện, quy trình, tác vụ nền hoặc Subagent) sẽ hỏi xác nhận trước để tránh ngắt nhầm.",
-                "활성화하면 대화, 워크플로, 백그라운드 작업, 서브에이전트 등 모든 중지 버튼을 누를 때 실수 중단을 방지하기 위해 먼저 확인을 물어요.",
-                "Quando ativado, tocar em qualquer botão de parar (conversa, fluxo, tarefa em segundo plano ou subagente) pedirá confirmação antes para evitar interrupções acidentais.",
-                "Если включено, нажатие любой кнопки остановки (чат, воркфлоу, фоновая задача или субагент) сначала запросит подтверждение, чтобы избежать случайного прерывания.",
-                "Si se activa, tocar cualquier botón de detener (chat, flujo, tarea en segundo plano o subagente) pedirá confirmación previa para evitar interrupciones accidentales.",
-                "Wenn aktiv, fragt jeder Stopp-Button (Chat, Workflow, Hintergrund-Task oder Subagent) vorher nach Bestätigung, um versehentliche Abbrüche zu verhindern.",
-                "Une fois activé, chaque bouton d'arrêt (chat, workflow, tâche en fond ou sous-agent) demande une confirmation pour éviter toute interruption accidentelle.",
-                "Saat aktif, mengetuk tombol hentikan apa pun (obrolan, alur kerja, tugas latar, atau subagen) akan meminta konfirmasi dulu agar tidak terhenti tanpa sengaja.",
-                "เมื่อเปิดใช้งาน การแตะปุ่มหยุดใดๆ (แชท เวิร์กโฟลว์ งานเบื้องหลัง หรือซับเอเจนต์) จะถามยืนยันก่อนเพื่อป้องกันการกดพลาด"
-            )
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(colors.surface)
-                    .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            ) {
-                CompactSubpageToggleRow(
-                    title = t14Perm("点击停止时二次确认", "點擊停止時二次確認", "Confirm Before Stopping", "停止時に確認ダイアログを表示", "Durdurmadan Önce Onayla", "Xác nhận trước khi dừng", "중지 전 확인", "Confirmar Antes de Parar", "Подтверждать остановку", "Confirmar antes de detener", "Vor dem Stoppen bestätigen", "Confirmer avant d'arrêter", "Konfirmasi Sebelum Menghentikan", "ยืนยันก่อนหยุดทำงาน"),
-                    subtitle = t14Perm(
-                        "点击任意停止按钮时先弹窗确认，防止误触中断",
-                        "點擊任意停止按鈕時先跳出確認視窗，防止誤觸中斷",
-                        "Prompt before stopping any running task or subagent",
-                        "すべての停止操作の前に確認ポップアップを表示",
-                        "Her durdurma işleminden önce onay penceresi göster",
-                        "Hỏi trước khi dừng bất kỳ tác vụ hoặc Subagent đang chạy",
-                        "실행 중인 작업이나 서브에이전트 중지 전 확인 창 표시",
-                        "Perguntar antes de parar qualquer tarefa ou subagente em execução",
-                        "Спрашивать перед остановкой активной задачи или субагента",
-                        "Preguntar antes de detener cualquier tarea o subagente activo",
-                        "Vor dem Stoppen laufender Aufgaben oder Subagenten fragen",
-                        "Demander avant d'arrêter une tâche ou un sous-agent actif",
-                        "Tanya sebelum menghentikan tugas atau subagen yang berjalan",
-                        "ถามยืนยันก่อนหยุดงานหรือซับเอเจนต์ที่กำลังทำงาน"
-                    ),
-                    checked = confirmBeforeStop,
-                    enabled = true,
-                    onCheckedChange = {
-                        haptic.light()
-                        prefs.confirmBeforeStop = it
-                    }
-                )
             }
         }
 
@@ -10278,7 +10013,6 @@ private fun PairedHostsSubpageContent(
     val profiles by (gwStore?.profilesFlow ?: emptyProfiles).collectAsState()
     val activeId by (gwStore?.activeProfileIdFlow ?: emptyActiveId).collectAsState()
     val summaries by (gwStore?.summariesFlow ?: emptySummaries).collectAsState()
-    val showActiveHostAsHomeTitle by prefs.showActiveHostAsHomeTitleFlow.collectAsState()
 
     var renamingTarget by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewayProfile?>(null) }
     var renameText by remember { mutableStateOf("") }
@@ -10677,49 +10411,6 @@ private fun PairedHostsSubpageContent(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-            }
-        }
-
-        if (isMulti) {
-            SettingsSection(
-                title = "首页显示".loc,
-                footer = "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。".loc
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(colors.surface)
-                        .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-                        .clickable {
-                            haptic.light()
-                            prefs.showActiveHostAsHomeTitle = !showActiveHostAsHomeTitle
-                        }
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = "首页大标题显示当前主机名".loc,
-                        color = colors.textPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        modifier = Modifier
-                            .weight(1f)
-                            .padding(end = 12.dp)
-                    )
-                    Switch(
-                        checked = showActiveHostAsHomeTitle,
-                        onCheckedChange = {
-                            haptic.light()
-                            prefs.showActiveHostAsHomeTitle = it
-                        },
-                        colors = SwitchDefaults.colors(
-                            checkedThumbColor = Color.White,
-                            checkedTrackColor = colors.accentIndigo
-                        )
-                    )
-                }
             }
         }
 

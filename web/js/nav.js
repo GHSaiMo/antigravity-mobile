@@ -1376,6 +1376,7 @@ function setGroupByWorkspace(enabled, opts = {}) {
   } catch (_) {}
   const chk = document.getElementById("settings-group-by-workspace");
   if (chk) chk.checked = !!enabled;
+  window.syncSettingsSummaries?.();
   if (typeof currentTrajectories !== "undefined" && currentTrajectories) {
     renderConversationList(currentTrajectories, { forceReorder: true });
   }

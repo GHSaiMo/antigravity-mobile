@@ -72,7 +72,7 @@ public struct RunningTasksCardView: View {
         self.onStop = onStop
         self.onSendToBackground = onSendToBackground
         self.onToggleExpand = onToggleExpand
-        _isCardExpanded = State(initialValue: !AppSettings.shared.shouldCollapseRunningTasks)
+        _isCardExpanded = State(initialValue: true)
     }
     
     public var body: some View {
@@ -98,7 +98,7 @@ public struct RunningTasksCardView: View {
                 
                 Spacer()
 
-                if isCardExpanded || !settings.shouldCollapseRunningTasks {
+                if isCardExpanded {
                     Button {
                         withAnimation(.easeInOut(duration: 0.2)) {
                             showTerminalPanel.toggle()
@@ -195,13 +195,8 @@ public struct RunningTasksCardView: View {
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
-        .onChange(of: settings.shouldCollapseRunningTasks) { _, shouldCollapse in
-            withAnimation(.spring(response: 0.35, dampingFraction: 0.8)) {
-                isCardExpanded = !shouldCollapse
-            }
-        }
         .onChange(of: cascadeId) { _, _ in
-            isCardExpanded = !settings.shouldCollapseRunningTasks
+            isCardExpanded = true
         }
         .task(id: "\(cascadeId)#\(items.compactMap(\.toolSummary).joined(separator: "|"))") {
             let assist = AIAssistManager.shared

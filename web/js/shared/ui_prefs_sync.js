@@ -100,7 +100,7 @@
     };
     return {
       showToolDetails: get("mgy_show_tool_details") !== "0",
-      showRunningTasksExpanded: get("mgy_show_running_tasks_expanded") !== "0",
+      showRunningTasksExpanded: true,
       showAlwaysContextMeter: get("mgy_show_always_context_meter") !== "0",
       newChatLaunchpadEnabled: get("agy_new_chat_launchpad") === "true",
       weeklyPaceCursor: get("mgy.weeklyPaceCursorEnabled") !== "0",
@@ -125,7 +125,8 @@
         try { localStorage.setItem(k, String(v)); } catch (_) {}
       };
       if (typeof remote.showToolDetails === "boolean") set("mgy_show_tool_details", remote.showToolDetails ? "1" : "0");
-      if (typeof remote.showRunningTasksExpanded === "boolean") set("mgy_show_running_tasks_expanded", remote.showRunningTasksExpanded ? "1" : "0");
+      // Retired single-line collapse preference: always keep running tasks expanded.
+      set("mgy_show_running_tasks_expanded", "1");
       if (typeof remote.showAlwaysContextMeter === "boolean") set("mgy_show_always_context_meter", remote.showAlwaysContextMeter ? "1" : "0");
       if (typeof remote.newChatLaunchpadEnabled === "boolean") set("agy_new_chat_launchpad", remote.newChatLaunchpadEnabled ? "true" : "false");
       if (typeof remote.weeklyPaceCursor === "boolean") set("mgy.weeklyPaceCursorEnabled", remote.weeklyPaceCursor ? "1" : "0");

@@ -151,12 +151,10 @@ class StartupInitializationTest {
     }
 
     @Test
-    fun `fresh defaults keep workbench modules and managed queue off and clear resets all flows`() {
+    fun `fresh defaults keep display and input preferences clean and clear resets all flows`() {
         val fakeCtx = FakeAppContext(tempFolder.newFolder("workbench-clear"))
         val prefs = PreferencesManager(fakeCtx)
 
-        assertFalse(prefs.isWorkbenchModeActive)
-        assertEquals(0, prefs.enabledWorkbenchModuleCount)
         assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
         assertFalse(prefs.showHomeStatusFilterBarFlow.value)
         assertFalse(prefs.showConversationBranchBadgeFlow.value)
@@ -170,22 +168,16 @@ class StartupInitializationTest {
         assertFalse(prefs.confirmBeforeStopFlow.value)
         assertFalse(prefs.showInputBarPermissionChipFlow.value)
 
-        // Workbench master switch must stay independent from Floating Overview Hub
         prefs.useFloatingOverviewHub = false
-        prefs.setAllWorkbenchModulesEnabled(true)
-        assertTrue(prefs.isWorkbenchModeActive)
-        assertEquals(4, prefs.enabledWorkbenchModuleCount)
-        assertFalse(prefs.useFloatingOverviewHubFlow.value)
-        assertFalse(prefs.useFloatingComposerFlow.value)
+        prefs.groupConversationsByWorkspace = true
+        prefs.showHomeStatusFilterBar = true
+        prefs.showConversationBranchBadge = true
+        prefs.useGlassAttachmentPopover = true
         prefs.useFloatingComposer = true
-        assertEquals(5, prefs.enabledWorkbenchModuleCount)
-        prefs.useFloatingOverviewHub = true
-        assertEquals(5, prefs.enabledWorkbenchModuleCount)
         prefs.managedQueueMergeEnabled = true
         prefs.confirmBeforeStop = true
         prefs.showInputBarPermissionChip = true
         prefs.showToolDetails = false
-        prefs.showRunningTasksExpanded = false
         prefs.showAlwaysContextMeter = false
         prefs.newChatLaunchpadEnabled = true
         prefs.weeklyPaceCursorEnabled = false
@@ -193,24 +185,19 @@ class StartupInitializationTest {
         prefs.cockpitEmailMasked = true
         prefs.appLanguage = "tr"
 
-        prefs.setAllWorkbenchModulesEnabled(false)
-        assertFalse(prefs.isWorkbenchModeActive)
-        assertEquals(0, prefs.enabledWorkbenchModuleCount)
-        assertTrue(prefs.useFloatingOverviewHubFlow.value)
-        assertFalse(prefs.useFloatingComposerFlow.value)
+        assertFalse(prefs.useFloatingOverviewHubFlow.value)
+        assertTrue(prefs.groupConversationsByWorkspaceFlow.value)
+        assertTrue(prefs.useFloatingComposerFlow.value)
         assertTrue(prefs.confirmBeforeStopFlow.value)
         assertTrue(prefs.showInputBarPermissionChipFlow.value)
         assertEquals("tr", prefs.appLanguageFlow.value)
 
-        prefs.useFloatingOverviewHub = false
         prefs.clear()
 
         assertEquals("system", prefs.appLanguage)
         assertEquals("system", prefs.appLanguageFlow.value)
         assertEquals("system", com.antigravity.mobile.ui.util.L10n.getLanguagePreference())
 
-        assertFalse(prefs.isWorkbenchModeActive)
-        assertEquals(0, prefs.enabledWorkbenchModuleCount)
         assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
         assertFalse(prefs.showHomeStatusFilterBarFlow.value)
         assertFalse(prefs.showConversationBranchBadgeFlow.value)
@@ -230,6 +217,38 @@ class StartupInitializationTest {
         assertTrue(prefs.weeklyPaceCursorFlow.value)
         assertTrue(prefs.modelPickerQuotaEnabledFlow.value)
         assertFalse(prefs.cockpitEmailMaskedFlow.value)
+    }
+
+    @Test
+    fun `legacy collapsed bottom task bar migrates to floating overview hub once while expanded stays bottom bar`() {
+        // 1. Existing user with collapsed bottom task bar -> migrates to Floating Overview Hub
+        val collapsedCtx = FakeAppContext(tempFolder.newFolder("legacy-collapsed-tasks"))
+        collapsedCtx.standardPrefs.edit()
+            .putBoolean("display_options_migrated_v1", true)
+            .putBoolean(PreferencesManager.KEY_USE_FLOATING_OVERVIEW_HUB, false)
+            .putBoolean("show_running_tasks_expanded", false)
+            .apply()
+        val migratedPrefs = PreferencesManager(collapsedCtx)
+        assertTrue(migratedPrefs.useFloatingOverviewHub)
+        assertTrue(migratedPrefs.useFloatingOverviewHubFlow.value)
+        assertTrue(migratedPrefs.showRunningTasksExpanded)
+
+        // After one-time migration, user can manually switch back to Bottom Bar and it sticks across restarts
+        migratedPrefs.useFloatingOverviewHub = false
+        val restartedPrefs = PreferencesManager(collapsedCtx)
+        assertFalse(restartedPrefs.useFloatingOverviewHub)
+        assertTrue(restartedPrefs.showRunningTasksExpanded)
+
+        // 2. Existing user with expanded bottom task bar -> stays on Bottom Bar (always expanded)
+        val expandedCtx = FakeAppContext(tempFolder.newFolder("legacy-expanded-tasks"))
+        expandedCtx.standardPrefs.edit()
+            .putBoolean("display_options_migrated_v1", true)
+            .putBoolean(PreferencesManager.KEY_USE_FLOATING_OVERVIEW_HUB, false)
+            .putBoolean("show_running_tasks_expanded", true)
+            .apply()
+        val expandedPrefs = PreferencesManager(expandedCtx)
+        assertFalse(expandedPrefs.useFloatingOverviewHub)
+        assertTrue(expandedPrefs.showRunningTasksExpanded)
     }
 
     @Test

@@ -7,8 +7,9 @@ internal enum class SettingsSubpage {
     MAIN,
     PAIRED_HOSTS,
     NETWORK_DIAGNOSTICS,
-    COMPACT,
-    WORKBENCH_MODE,
+    HOME_LIST,
+    CHAT_INTERFACE,
+    INPUT_INTERACTION,
     FILES_AND_STORAGE,
     AGENT_PERMISSIONS,
     NOTIFICATION_ALERTS,
@@ -28,8 +29,9 @@ internal enum class SettingsSubpage {
             MAIN -> "设置".loc
             PAIRED_HOSTS -> "已配对主机".loc
             NETWORK_DIAGNOSTICS -> "网络连接与诊断".loc
-            COMPACT -> "界面显示".loc
-            WORKBENCH_MODE -> "工作台模式".loc
+            HOME_LIST -> "首页列表".loc
+            CHAT_INTERFACE -> "对话界面".loc
+            INPUT_INTERACTION -> "输入与交互".loc
             FILES_AND_STORAGE -> "文件与存储".loc
             AGENT_PERMISSIONS -> "Agent 权限模式".loc
             NOTIFICATION_ALERTS -> when (L10n.currentLang) {

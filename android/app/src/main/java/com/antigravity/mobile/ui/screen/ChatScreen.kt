@@ -1152,7 +1152,6 @@ fun ChatScreen(
     val enableVoiceMode by voicePrefs.enableVoiceModeFlow.collectAsState()
     val fontSizeScaleSetting by voicePrefs.fontSizeScaleFlow.collectAsState()
     val showToolDetails by voicePrefs.showToolDetailsFlow.collectAsState()
-    val showRunningTasksExpanded by voicePrefs.showRunningTasksExpandedFlow.collectAsState()
     val showAlwaysContextMeter by voicePrefs.showAlwaysContextMeterFlow.collectAsState()
     val newChatLaunchpadEnabled by voicePrefs.newChatLaunchpadEnabledFlow.collectAsState()
     val showInputBarPermissionChip by voicePrefs.showInputBarPermissionChipFlow.collectAsState()
@@ -1196,7 +1195,6 @@ fun ChatScreen(
     val modelCatalog by voicePrefs.modelCatalogFlow.collectAsState()
 
     val shouldCollapseTools = !showToolDetails
-    val shouldCollapseTasks = !showRunningTasksExpanded
     val isSessionRunning = uiState.isRunning || uiState.isAwaitingResponse
     val hasPendingApproval = uiState.pendingInteraction != null || uiState.canProceed
     val shouldShowRealtimeContext = uiState.contextMeter?.let { meter ->
@@ -4135,7 +4133,7 @@ fun ChatScreen(
                                 viewModel.sendTaskToBackground(task.stepIndex) { msg -> phase3Notice = msg }
                             },
                             cascadeId = uiState.cascadeId.ifBlank { cascadeId },
-                            compactMode = shouldCollapseTasks,
+                            compactMode = false,
                             confirmBeforeStop = confirmBeforeStop,
                             onToggleExpand = { isExpanded ->
                                 handleFloatingCardToggle(isExpanded)

@@ -284,17 +284,6 @@ public struct SettingsSheet: View {
                     if !modelCatalog.orchestratorExecutorOptions.isEmpty {
                         orchestratorExecutorModelPicker()
                     }
-                    NavigationLink {
-                        GeminiApiKeySettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("Gemini API 密钥")
-                            Spacer()
-                            Text("BYOK")
-                                .font(.caption.weight(.medium))
-                                .foregroundColor(.secondary)
-                        }
-                    }
                 }
                 
                 // MARK: - 4. 扩展与能力
@@ -454,10 +443,10 @@ public struct SettingsSheet: View {
                     }
                 }
                 
-                // MARK: - 5. 外观与主题
+                // MARK: - 5. 外观与界面
                 Section(
-                    header: Text("外观与主题"),
-                    footer: Text("调整外观模式与字号缩放；点进「界面显示」可按需自定义对话详情、启动台与额度指示。")
+                    header: Text("外观与界面"),
+                    footer: Text("调整外观模式与字号缩放，并按首页列表、对话界面与输入交互分别自定义体验。")
                 ) {
                     Picker("外观模式", selection: $settings.themeMode) {
                         Text("跟随系统").tag("system")
@@ -482,34 +471,52 @@ public struct SettingsSheet: View {
                     }
 
                     NavigationLink {
-                        InterfaceDisplaySettingsView()
+                        HomeListSettingsView()
                     } label: {
                         HStack(spacing: 8) {
-                            Text("界面显示")
+                            Text("首页列表")
                                 .lineLimit(1)
                                 .layoutPriority(1)
                             Spacer(minLength: 8)
-                            Text(interfaceDisplaySummary)
+                            Text(homeListSummary)
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                                 .minimumScaleFactor(0.85)
                         }
                     }
-                }
 
-                // MARK: - 5a. 实时语音对话
-                Section(
-                    header: Text("语音"),
-                    footer: Text("开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。")
-                ) {
-                    Toggle("实时语音对话", isOn: $settings.enableVoiceMode)
-                        .onChange(of: settings.enableVoiceMode) { _, enabled in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            if !enabled && VoiceCallManager.shared.isInCall {
-                                VoiceCallManager.shared.endCall()
-                            }
+                    NavigationLink {
+                        ChatInterfaceSettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("对话界面")
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(chatInterfaceSummary)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
                         }
+                    }
+
+                    NavigationLink {
+                        InputInteractionSettingsView()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Text("输入与交互")
+                                .lineLimit(1)
+                                .layoutPriority(1)
+                            Spacer(minLength: 8)
+                            Text(inputInteractionSummary)
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .minimumScaleFactor(0.85)
+                        }
+                    }
                 }
 
                 // MARK: - 6. 手势与使用技巧
@@ -1024,32 +1031,37 @@ public struct SettingsSheet: View {
         }
     }
 
-    private var interfaceDisplaySummary: String {
-        let workbenchCustomized = settings.groupConversationsByWorkspace
-            || settings.showHomeStatusFilterBar
-            || settings.showConversationBranchBadge
-            || settings.useGlassAttachmentPopover
-            || settings.useFloatingComposer
-            || settings.managedQueueMergeEnabled
+    private var homeListSummary: String {
+        let isDefault = settings.conversationGroupBy == .none
+            && !settings.showHomeStatusFilterBar
+            && !settings.showConversationBranchBadge
+            && settings.weeklyPaceCursorEnabled
+            && !(gatewayStore.profiles.count > 1 && settings.showActiveHostAsHomeTitle)
+        return isDefault ? String(localized: "默认") : String(localized: "自定义")
+    }
+
+    private var chatInterfaceSummary: String {
+        let otherCustomized = !settings.showToolExecutionDetails
+            || !settings.showAlwaysContextMeter
             || settings.newChatLaunchpadEnabled
-        if workbenchCustomized {
+            || !settings.modelPickerQuotaEnabled
+            || settings.modelPickerQuotaWeekly
+        if otherCustomized {
             return String(localized: "自定义")
         }
-        let states = [
-            settings.useFloatingOverviewHub,
-            settings.showToolExecutionDetails,
-            settings.showRunningTasksExpanded,
-            settings.showAlwaysContextMeter,
-            settings.weeklyPaceCursorEnabled,
-            settings.modelPickerQuotaEnabled
-        ]
-        let count = states.filter { $0 }.count
-        if count == states.count {
-            return String(localized: "默认")
-        } else if count == 0 {
-            return String(localized: "全部关闭")
-        }
-        return String(localized: "已开 \(count)/\(states.count)")
+        return settings.useFloatingOverviewHub
+            ? String(localized: "概览浮层")
+            : String(localized: "底部任务栏")
+    }
+
+    private var inputInteractionSummary: String {
+        let anyCustomized = settings.useFloatingComposer
+            || settings.useGlassAttachmentPopover
+            || settings.showInputBarPermissionChip
+            || settings.enableVoiceMode
+            || settings.managedQueueMergeEnabled
+            || settings.confirmBeforeStop
+        return anyCustomized ? String(localized: "自定义") : String(localized: "默认")
     }
 
     private var notificationSoundSummary: String {
@@ -2549,25 +2561,153 @@ private struct FilesAndStorageSettingsView: View {
     }
 }
 
-private struct InterfaceDisplaySettingsView: View {
+// MARK: - 首页列表二级页
+
+private struct HomeListSettingsView: View {
+    @State private var settings = AppSettings.shared
+    @State private var gatewayStore = GatewayProfileStore.shared
+
+    var body: some View {
+        let isMultiHost = gatewayStore.profiles.count > 1 && !settings.isDemoMode
+        Form {
+            Section("列表展示") {
+                VStack(alignment: .leading, spacing: 4) {
+                    Picker(String(localized: "分组依据"), selection: $settings.conversationGroupBy) {
+                        ForEach(AppSettings.ConversationGroupBy.allCases) { mode in
+                            Label(mode.displayName, systemImage: mode.iconName)
+                                .tag(mode)
+                        }
+                    }
+                    Text(String(localized: "选择「项目 / Repo / 环境 / 状态」时自动启用折叠分组、顶部工具胶囊与左侧快速定位抽屉"))
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 2)
+
+                settingsDisplayToggle(
+                    title: "状态快捷筛选条",
+                    subtitle: "在首页顶部显示全部、运行中、待处理、异常与已完成快捷筛选胶囊",
+                    isOn: $settings.showHomeStatusFilterBar
+                )
+                settingsDisplayToggle(
+                    title: "卡片 Git 分支标签",
+                    subtitle: "在首页会话卡片上显示当前所属分支（如 main）",
+                    isOn: $settings.showConversationBranchBadge
+                )
+            }
+
+            Section("顶部与配额") {
+                settingsDisplayToggle(
+                    title: "配额条匀速刻度针",
+                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
+                    isOn: $settings.weeklyPaceCursorEnabled
+                )
+                if isMultiHost {
+                    settingsDisplayToggle(
+                        title: "首页大标题显示当前主机名",
+                        subtitle: "开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。",
+                        isOn: $settings.showActiveHostAsHomeTitle
+                    )
+                }
+            }
+        }
+        .navigationTitle("首页列表")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 对话界面二级页
+
+private struct ChatInterfaceSettingsView: View {
+    @State private var settings = AppSettings.shared
+
+    var body: some View {
+        Form {
+            Section(
+                header: Text("任务辅助"),
+                footer: Text(
+                    settings.useFloatingOverviewHub
+                        ? String(localized: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间。")
+                        : String(localized: "在输入框上方完整展示运行中的任务与子代理卡片，方便随时查看与终止。")
+                )
+            ) {
+                Picker("任务辅助", selection: $settings.useFloatingOverviewHub) {
+                    Text("概览浮层").tag(true)
+                    Text("底部任务栏").tag(false)
+                }
+                .pickerStyle(.segmented)
+                .onChange(of: settings.useFloatingOverviewHub) { _, _ in
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                }
+            }
+
+            Section("消息与顶栏") {
+                settingsDisplayToggle(
+                    title: "工具执行详情",
+                    subtitle: "展开检索与命令步骤；关闭后收起为单行摘要",
+                    isOn: $settings.showToolExecutionDetails
+                )
+                settingsDisplayToggle(
+                    title: "常驻上下文胶囊",
+                    subtitle: "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示",
+                    isOn: $settings.showAlwaysContextMeter
+                )
+                settingsDisplayToggle(
+                    title: "新建对话启动台",
+                    subtitle: "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘",
+                    isOn: $settings.newChatLaunchpadEnabled
+                )
+            }
+
+            Section("模型余量") {
+                settingsDisplayToggle(
+                    title: "模型选择器余量",
+                    subtitle: "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）",
+                    isOn: $settings.modelPickerQuotaEnabled
+                )
+
+                HStack(spacing: 8) {
+                    Text("余量窗口")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 8)
+                    Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
+                        Text("5h").tag(false)
+                        Text("每周").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 140)
+                    .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    }
+                }
+                .disabled(!settings.modelPickerQuotaEnabled)
+                .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)
+            }
+        }
+        .navigationTitle("对话界面")
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+// MARK: - 输入与交互二级页
+
+private struct InputInteractionSettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var isSyncingQueueMerge = false
 
-    private var workbenchSummary: String {
-        let states = [
-            settings.groupConversationsByWorkspace,
-            settings.showHomeStatusFilterBar,
-            settings.showConversationBranchBadge,
-            settings.useGlassAttachmentPopover,
-            settings.useFloatingComposer
-        ]
-        let count = states.filter { $0 }.count
-        if count == 0 {
-            return String(localized: "已关闭")
-        } else if count == states.count {
-            return String(localized: "全部开启")
-        }
-        return String(localized: "已开 \(count)/\(states.count)")
+    private var voiceModeBinding: Binding<Bool> {
+        Binding(
+            get: { settings.enableVoiceMode },
+            set: { enabled in
+                settings.enableVoiceMode = enabled
+                if !enabled && VoiceCallManager.shared.isInCall {
+                    VoiceCallManager.shared.endCall()
+                }
+            }
+        )
     }
 
     private var managedQueueMergeBinding: Binding<Bool> {
@@ -2600,97 +2740,45 @@ private struct InterfaceDisplaySettingsView: View {
 
     var body: some View {
         Form {
-            Section(
-                footer: Text("默认关闭以保持极简移动端布局；点进开启后可一键启用或按需勾选工作区折叠分组、状态筛选、分支标签、气泡附件菜单与底部悬浮输入框。")
-            ) {
-                NavigationLink {
-                    WorkbenchModeSettingsView()
-                } label: {
-                    HStack(spacing: 8) {
-                        Text("工作台模式")
-                            .lineLimit(1)
-                            .layoutPriority(1)
-                        Spacer(minLength: 8)
-                        Text(workbenchSummary)
-                            .font(.subheadline)
-                            .foregroundColor(.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-                }
+            Section("输入栏") {
+                settingsDisplayToggle(
+                    title: "底部悬浮输入框",
+                    subtitle: "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作",
+                    isOn: $settings.useFloatingComposer
+                )
+                settingsDisplayToggle(
+                    title: "轻量气泡附件菜单",
+                    subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",
+                    isOn: $settings.useGlassAttachmentPopover
+                )
+                settingsDisplayToggle(
+                    title: "输入栏显示单会话权限胶囊",
+                    subtitle: "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。",
+                    isOn: $settings.showInputBarPermissionChip
+                )
+                settingsDisplayToggle(
+                    title: "实时语音对话",
+                    subtitle: "开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。",
+                    isOn: voiceModeBinding
+                )
             }
 
-            Section("对话界面") {
-                settingsDisplayToggle(
-                    title: "右上角「概览」浮层",
-                    subtitle: "将运行中任务、子代理与工具收纳至右上角「概览」浮层，释放底部正文阅读空间",
-                    isOn: $settings.useFloatingOverviewHub
-                )
-
-                if !settings.useFloatingOverviewHub {
-                    settingsDisplayToggle(
-                        title: "底部任务辅助栏",
-                        subtitle: "完整展示运行中的任务；关闭后单行折叠并保留终止按钮",
-                        isOn: $settings.showRunningTasksExpanded
-                    )
-                }
-
-                settingsDisplayToggle(
-                    title: "工具执行详情",
-                    subtitle: "展开检索与命令步骤；关闭后收起为单行摘要",
-                    isOn: $settings.showToolExecutionDetails
-                )
-                settingsDisplayToggle(
-                    title: "常驻上下文胶囊",
-                    subtitle: "顶栏始终显示占用比例；关闭后仅在 ≥ 70% 或预警时显示",
-                    isOn: $settings.showAlwaysContextMeter
-                )
-                settingsDisplayToggle(
-                    title: "新建对话启动台",
-                    subtitle: "展示快捷指令与常用模板；关闭后切回空白态并自动拉起键盘",
-                    isOn: $settings.newChatLaunchpadEnabled
-                )
+            Section("发送与停止") {
                 settingsDisplayToggle(
                     title: "队列合并发送",
                     subtitle: "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列",
                     isOn: managedQueueMergeBinding
                 )
                 .disabled(isSyncingQueueMerge)
-            }
 
-            Section("额度显示") {
                 settingsDisplayToggle(
-                    title: "配额条匀速刻度针",
-                    subtitle: "在首页与配额条上显示时间均速基准刻度针",
-                    isOn: $settings.weeklyPaceCursorEnabled
+                    title: "点击停止时二次确认",
+                    subtitle: "开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。",
+                    isOn: $settings.confirmBeforeStop
                 )
-                settingsDisplayToggle(
-                    title: "模型选择器余量",
-                    subtitle: "长按模型胶囊上滑时，在各模型右侧显示剩余百分比（低于 20% 标红）",
-                    isOn: $settings.modelPickerQuotaEnabled
-                )
-
-                HStack(spacing: 8) {
-                    Text("余量窗口")
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.85)
-                    Spacer(minLength: 8)
-                    Picker("余量窗口", selection: $settings.modelPickerQuotaWeekly) {
-                        Text("5h").tag(false)
-                        Text("每周").tag(true)
-                    }
-                    .pickerStyle(.segmented)
-                    .labelsHidden()
-                    .frame(width: 140)
-                    .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-                }
-                .disabled(!settings.modelPickerQuotaEnabled)
-                .opacity(settings.modelPickerQuotaEnabled ? 1.0 : 0.48)
             }
         }
-        .navigationTitle("界面显示")
+        .navigationTitle("输入与交互")
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
@@ -2699,87 +2787,6 @@ private struct InterfaceDisplaySettingsView: View {
                 settings.managedQueueMergeEnabled = enabled
             }
         }
-    }
-}
-
-// MARK: - 工作台模式三级页
-
-private struct WorkbenchModeSettingsView: View {
-    @State private var settings = AppSettings.shared
-
-    private var isWorkbenchEnabled: Binding<Bool> {
-        Binding(
-            get: {
-                settings.groupConversationsByWorkspace
-                    || settings.showHomeStatusFilterBar
-                    || settings.showConversationBranchBadge
-                    || settings.useGlassAttachmentPopover
-                    || settings.useFloatingComposer
-            },
-            set: { enabled in
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
-                    settings.groupConversationsByWorkspace = enabled
-                    settings.showHomeStatusFilterBar = enabled
-                    settings.showConversationBranchBadge = enabled
-                    settings.useGlassAttachmentPopover = enabled
-                    if !enabled {
-                        settings.useFloatingComposer = false
-                    }
-                }
-            }
-        )
-    }
-
-    var body: some View {
-        Form {
-            Section(
-                footer: Text("仅作用于当前设备，默认关闭以维持移动端极简布局；开启后启用基础工作台模块，底部悬浮输入框需单独按需开启。")
-            ) {
-                Toggle("工作台模式", isOn: isWorkbenchEnabled)
-            }
-
-            Section("首页列表") {
-                VStack(alignment: .leading, spacing: 4) {
-                    Picker(String(localized: "分组依据"), selection: $settings.conversationGroupBy) {
-                        ForEach(AppSettings.ConversationGroupBy.allCases) { mode in
-                            Label(mode.displayName, systemImage: mode.iconName)
-                                .tag(mode)
-                        }
-                    }
-                    Text(String(localized: "选择「项目 / Repo / 环境 / 状态」时自动启用折叠分组、顶部工具胶囊与左侧快速定位抽屉"))
-                        .font(.system(size: 12))
-                        .foregroundStyle(.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 2)
-                settingsDisplayToggle(
-                    title: "状态快捷筛选条",
-                    subtitle: "在首页顶部显示全部、运行中、待处理、异常与已完成快捷筛选胶囊",
-                    isOn: $settings.showHomeStatusFilterBar
-                )
-                settingsDisplayToggle(
-                    title: "卡片 Git 分支标签",
-                    subtitle: "在首页会话卡片上显示当前所属分支（如 main）",
-                    isOn: $settings.showConversationBranchBadge
-                )
-            }
-
-            Section("对话界面") {
-                settingsDisplayToggle(
-                    title: "轻量气泡附件菜单",
-                    subtitle: "点 + 弹出轻巧玻璃气泡菜单，通过系统选择器选图，无需完整相册权限",
-                    isOn: $settings.useGlassAttachmentPopover
-                )
-                settingsDisplayToggle(
-                    title: "底部悬浮输入框",
-                    subtitle: "24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作",
-                    isOn: $settings.useFloatingComposer
-                )
-            }
-        }
-        .navigationTitle("工作台模式")
-        .navigationBarTitleDisplayMode(.inline)
     }
 }
 
@@ -3386,26 +3393,6 @@ private struct AgentPermissionSettingsView: View {
                     .buttonStyle(.plain)
                 }
             }
-
-            Section(
-                header: Text("会话内快捷入口"),
-                footer: Text("开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。")
-            ) {
-                Toggle("输入栏显示单会话权限胶囊", isOn: $settings.showInputBarPermissionChip)
-                    .onChange(of: settings.showInputBarPermissionChip) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-            }
-
-            Section(
-                header: Text("停止安全确认"),
-                footer: Text("开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。")
-            ) {
-                Toggle("点击停止时二次确认", isOn: $settings.confirmBeforeStop)
-                    .onChange(of: settings.confirmBeforeStop) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-            }
         }
         .navigationTitle("Agent 权限模式")
         .navigationBarTitleDisplayMode(.inline)
@@ -3492,18 +3479,6 @@ private struct PairedHostsSettingsView: View {
                     }
                     .padding(.vertical, 2)
                     .contentShape(Rectangle())
-                }
-            }
-
-            if isMulti {
-                Section(
-                    header: Text("首页显示"),
-                    footer: Text("开启后，首页顶部大标题将直接显示当前活跃主机名称；仅保留 1 台主机时自动恢复为 Multigravity。")
-                ) {
-                    Toggle("首页大标题显示当前主机名", isOn: $settings.showActiveHostAsHomeTitle)
-                        .onChange(of: settings.showActiveHostAsHomeTitle) { _, _ in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        }
                 }
             }
         }
@@ -3857,10 +3832,17 @@ extension SettingsSheet {
     fileprivate var settingsSearchResultsSection: some View {
         let q = settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let entries: [(id: String, title: String, keywords: String)] = [
-            ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo 权限 审批 沙箱"),
-            ("apikey", String(localized: "Gemini API 密钥"), "gemini api key byok 密钥 个人 key"),
+            ("homeList", String(localized: "首页列表"), "home list group workspace folder status filter git branch pace cursor quota host title 首页 列表 分组 工作区 状态 筛选 分支 配额条 匀速 刻度 主机名"),
+            ("chatInterface", String(localized: "对话界面"), "chat interface task assist overview hub bottom bar tool details context meter launchpad model picker quota window 对话 界面 任务辅助 概览 浮层 底部任务栏 工具 详情 上下文 胶囊 启动台 模型 余量 窗口"),
+            ("inputInteraction", String(localized: "输入与交互"), "input interaction floating composer glass attachment popover permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 气泡 附件 权限胶囊 语音 通话 听写 队列 合并 停止 二次确认"),
+            ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo sandbox 权限 审批 沙箱 全自动"),
             ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),
-            ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist translate hooks 翻译 钩子 回灌"),
+            ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist translate hooks prompt rehydrate 翻译 钩子 回灌 提示词 智能辅助"),
+            ("alerts", String(localized: "提醒内容"), "notification alert push live activity 通知 提醒 推送 灵动岛"),
+            ("sounds", String(localized: "通知提示音"), "sound ringtone audio 提示音 声音 铃声"),
+            ("network", String(localized: "网络连接与诊断"), "network lan custom url probe diagnostics 网络 诊断 局域网 测速"),
+            ("files", String(localized: "文件与存储"), "files storage cache preview download 文件 存储 缓存 预览 下载"),
+            ("tips", String(localized: "功能速查与手势指南"), "tips gestures guide help 手势 技巧 指南"),
         ].filter { entry in
             entry.title.lowercased().contains(q) || entry.keywords.lowercased().contains(q)
         }
@@ -3872,6 +3854,18 @@ extension SettingsSheet {
             } else {
                 ForEach(entries, id: \.id) { item in
                     switch item.id {
+                    case "homeList":
+                        NavigationLink(item.title) {
+                            HomeListSettingsView()
+                        }
+                    case "chatInterface":
+                        NavigationLink(item.title) {
+                            ChatInterfaceSettingsView()
+                        }
+                    case "inputInteraction":
+                        NavigationLink(item.title) {
+                            InputInteractionSettingsView()
+                        }
                     case "perm":
                         NavigationLink(item.title) {
                             AgentPermissionSettingsView(
@@ -3879,13 +3873,33 @@ extension SettingsSheet {
                                 onApplyPreset: { applyPermissionPreset($0) }
                             )
                         }
-                    case "apikey":
-                        NavigationLink(item.title) {
-                            GeminiApiKeySettingsView()
-                        }
                     case "mcp":
                         Button(item.title) { showMcpSkillsSheet = true }
                             .foregroundColor(.primary)
+                    case "alerts":
+                        NavigationLink(item.title) {
+                            NotificationAlertsSettingsView()
+                        }
+                    case "sounds":
+                        NavigationLink(item.title) {
+                            NotificationSoundSettingsView()
+                        }
+                    case "network":
+                        NavigationLink(item.title) {
+                            NetworkDiagnosticsSettingsView(linkMonitor: linkMonitor)
+                        }
+                    case "files":
+                        NavigationLink(item.title) {
+                            FilesAndStorageSettingsView(
+                                maxPreviewMB: $maxPreviewMB,
+                                maxDownloadMB: $maxDownloadMB,
+                                localCacheBytes: $localCacheBytes
+                            )
+                        }
+                    case "tips":
+                        NavigationLink(item.title) {
+                            TipsAndGesturesGuideView()
+                        }
                     default:
                         NavigationLink(item.title) {
                             AIAssistSettingsView()
@@ -3893,141 +3907,6 @@ extension SettingsSheet {
                     }
                 }
             }
-        }
-    }
-}
-
-private struct GeminiApiKeySettingsView: View {
-    @State private var settings = AppSettings.shared
-    @State private var status: GeminiApiKeyStatusResponse? = nil
-    @State private var apiKeyInput: String = ""
-    @State private var isLoading: Bool = false
-    @State private var isSaving: Bool = false
-    @State private var feedbackText: String? = nil
-    @State private var errorText: String? = nil
-
-    private var gatewayURL: URL? { settings.gatewayURL ?? settings.serverURL }
-
-    var body: some View {
-        Form {
-            Section(
-                header: Text("个人 Gemini API 密钥"),
-                footer: Text("个人账号可将本机对话与提交信息路由至 Gemini Developer API，保存后需重启 Antigravity 生效；密钥直传本机服务，网关不落盘。")
-            ) {
-                HStack {
-                    Text("当前状态")
-                    Spacer()
-                    if isLoading {
-                        ProgressView().controlSize(.small)
-                    } else if let st = status {
-                        if st.unsupported == true || st.supported == false {
-                            Text("当前版本不支持")
-                                .foregroundColor(.secondary)
-                        } else if st.isConfigured {
-                            Text(st.maskedKey?.isEmpty == false ? "\(String(localized: "已配置")) (\(st.maskedKey!))" : String(localized: "已配置"))
-                                .foregroundColor(.teal)
-                        } else {
-                            Text("未配置")
-                                .foregroundColor(.secondary)
-                        }
-                    } else {
-                        Text("未检测")
-                            .foregroundColor(.secondary)
-                    }
-                }
-
-                SecureField("粘贴个人 Gemini API Key", text: $apiKeyInput)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
-
-                Button {
-                    let val = apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines)
-                    Task { await submitKey(val) }
-                } label: {
-                    HStack {
-                        Spacer()
-                        if isSaving {
-                            ProgressView().controlSize(.small)
-                        } else {
-                            Text("保存密钥")
-                                .fontWeight(.semibold)
-                        }
-                        Spacer()
-                    }
-                }
-                .disabled(isSaving || apiKeyInput.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || status?.unsupported == true)
-
-                if status?.isConfigured == true {
-                    Button(role: .destructive) {
-                        Task { await submitKey("") }
-                    } label: {
-                        HStack {
-                            Spacer()
-                            Text("清除已保存密钥")
-                            Spacer()
-                        }
-                    }
-                    .disabled(isSaving)
-                }
-            }
-
-            if let feedbackText {
-                Section {
-                    Text(feedbackText)
-                        .font(.caption)
-                        .foregroundColor(.teal)
-                }
-            }
-            if let errorText {
-                Section {
-                    Text(errorText)
-                        .font(.caption)
-                        .foregroundColor(.orange)
-                }
-            }
-        }
-        .navigationTitle("Gemini API 密钥")
-        .navigationBarTitleDisplayMode(.inline)
-        .task { await loadStatus() }
-    }
-
-    @MainActor
-    private func loadStatus() async {
-        guard let gw = gatewayURL else { return }
-        isLoading = true
-        defer { isLoading = false }
-        do {
-            status = try await APIClient.shared.fetchGeminiApiKeyStatus(baseURL: gw)
-            errorText = nil
-        } catch {
-            errorText = error.localizedDescription
-        }
-    }
-
-    @MainActor
-    private func submitKey(_ value: String) async {
-        guard let gw = gatewayURL else { return }
-        isSaving = true
-        errorText = nil
-        feedbackText = nil
-        defer { isSaving = false }
-        do {
-            let res = try await APIClient.shared.setGeminiApiKey(value, baseURL: gw)
-            if res.unsupported == true {
-                errorText = String(localized: "当前 Antigravity 版本不支持自带 Gemini API Key")
-                return
-            }
-            apiKeyInput = ""
-            if let updated = res.status {
-                status = updated
-            } else {
-                await loadStatus()
-            }
-            feedbackText = value.isEmpty
-                ? String(localized: "已清除 Gemini API 密钥")
-                : String(localized: "已保存 Gemini API 密钥，请重启 Antigravity 生效")
-        } catch {
-            errorText = error.localizedDescription
         }
     }
 }

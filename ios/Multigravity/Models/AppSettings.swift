@@ -157,6 +157,7 @@ public final class AppSettings {
     private let showRunningTasksExpandedKey = "antigravity.show_running_tasks_expanded"
     private let showAlwaysContextMeterKey = "antigravity.show_always_context_meter"
     private let displayOptionsMigratedKey = "antigravity.display_options_migrated_v1"
+    private let taskAssistCollapseMigratedKey = "antigravity.task_assist_collapse_migrated_v1"
     private let newChatLaunchpadEnabledKey = "antigravity.new_chat_launchpad_enabled"
     private let conversationSortOrderKey = "antigravity.conversation_sort_order"
     private let gatewayPlatformKey = "antigravity.gateway_platform"
@@ -870,8 +871,9 @@ public final class AppSettings {
         if showToolExecutionDetails != remote.showToolDetails {
             showToolExecutionDetails = remote.showToolDetails
         }
-        if showRunningTasksExpanded != remote.showRunningTasksExpanded {
-            showRunningTasksExpanded = remote.showRunningTasksExpanded
+        // Retired single-line collapse preference: ignore remote false so bottom task bar always stays expanded.
+        if !showRunningTasksExpanded {
+            showRunningTasksExpanded = true
         }
         if showAlwaysContextMeter != remote.showAlwaysContextMeter {
             showAlwaysContextMeter = remote.showAlwaysContextMeter
@@ -924,7 +926,7 @@ public final class AppSettings {
     }
 
     public var shouldCollapseRunningTasks: Bool {
-        !showRunningTasksExpanded
+        false
     }
 
     /// 是否展示新建对话启动台（默认关闭）
@@ -1913,7 +1915,7 @@ public final class AppSettings {
         self.showToolExecutionDetails = defaults.object(forKey: showToolDetailsKey) == nil
             ? true
             : defaults.bool(forKey: showToolDetailsKey)
-        self.showRunningTasksExpanded = defaults.object(forKey: showRunningTasksExpandedKey) == nil
+        let savedShowRunningTasksExpanded = defaults.object(forKey: showRunningTasksExpandedKey) == nil
             ? true
             : defaults.bool(forKey: showRunningTasksExpandedKey)
         self.showAlwaysContextMeter = defaults.object(forKey: showAlwaysContextMeterKey) == nil
@@ -1937,8 +1939,9 @@ public final class AppSettings {
         self.showHomeStatusFilterBar = defaults.bool(forKey: showHomeStatusFilterBarKey)
         self.showConversationBranchBadge = defaults.bool(forKey: showConversationBranchBadgeKey)
         self.showActiveHostAsHomeTitle = defaults.bool(forKey: showActiveHostAsHomeTitleKey)
+        var resolvedOverviewHub: Bool
         if defaults.object(forKey: useFloatingOverviewHubKey) != nil {
-            self.useFloatingOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)
+            resolvedOverviewHub = defaults.bool(forKey: useFloatingOverviewHubKey)
         } else {
             let hasExistingInstallSignals = hadDisplayOptionsMigratedV1
                 || initialIsPaired
@@ -1946,10 +1949,21 @@ public final class AppSettings {
                 || defaults.string(forKey: activeServerURLKey) != nil
                 || defaults.string(forKey: "antigravity.gateway_profiles_v1") != nil
                 || defaults.string(forKey: "antigravity.active_gateway_profile_id_v1") != nil
-            let resolvedOverviewHub = !hasExistingInstallSignals
-            defaults.set(resolvedOverviewHub, forKey: useFloatingOverviewHubKey)
-            self.useFloatingOverviewHub = resolvedOverviewHub
+            resolvedOverviewHub = !hasExistingInstallSignals
         }
+        // One-time migration: single-line task-bar collapse is retired.
+        // Existing users who had bottom task bar collapsed migrate to Floating Overview Hub;
+        // users with expanded bottom task bar stay on bottom task bar (always expanded).
+        if !defaults.bool(forKey: taskAssistCollapseMigratedKey) {
+            if !resolvedOverviewHub && !savedShowRunningTasksExpanded {
+                resolvedOverviewHub = true
+            }
+            defaults.set(true, forKey: showRunningTasksExpandedKey)
+            defaults.set(true, forKey: taskAssistCollapseMigratedKey)
+        }
+        defaults.set(resolvedOverviewHub, forKey: useFloatingOverviewHubKey)
+        self.useFloatingOverviewHub = resolvedOverviewHub
+        self.showRunningTasksExpanded = true
         self.useGlassAttachmentPopover = defaults.bool(forKey: useGlassAttachmentPopoverKey)
         self.useFloatingComposer = defaults.bool(forKey: useFloatingComposerKey)
         self.managedQueueMergeEnabled = defaults.bool(forKey: managedQueueMergeEnabledKey)

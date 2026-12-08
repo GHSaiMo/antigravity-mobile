@@ -650,22 +650,6 @@
             <div id="settings-models-note" class="settings-note">新对话默认使用首选模型，已有对话自动同步电脑端最新模型；短按模型按钮切换首选与次选，长按可任选模型。</div>
           </div>
 
-          <!-- Antigravity 2.39.0: 个人版自带 Gemini API Key (BYOK) -->
-          <div id="settings-gemini-key-section" class="ios-grouped-section" style="margin-top: 10px;">
-            <div class="ios-cell between">
-              <span class="cell-label">Gemini API 密钥</span>
-              <span id="settings-gemini-key-badge" class="status-badge">检查中</span>
-            </div>
-            <div style="padding: 8px 14px 10px; display: flex; flex-direction: column; gap: 8px;">
-              <input type="password" id="settings-gemini-key-input" class="ai-engine-input" placeholder="粘贴个人 Gemini API Key（留空保存可清除）" autocomplete="off" spellcheck="false" />
-              <div style="display: flex; gap: 8px;">
-                <button id="btn-gemini-key-save" class="ai-engine-btn primary" type="button" style="flex:1;">保存密钥</button>
-                <button id="btn-gemini-key-clear" class="ai-engine-btn secondary" type="button">清除</button>
-              </div>
-              <div id="settings-gemini-key-note" class="settings-note" style="margin:0;">个人账号可将本机对话与提交信息路由至 Gemini Developer API，保存后需重启 Antigravity 生效；密钥直传本机服务，网关不落盘。</div>
-            </div>
-          </div>
-
           <!-- 扩展与能力 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;">扩展与能力</div>
           <div class="ios-grouped-section">
@@ -702,8 +686,8 @@
           </div>
           <div class="settings-note" style="margin: 6px 4px 12px;">自定义网关推送提醒类别（任务完成、长任务卡死、额度重置与异常骤降等），跨设备实时生效。</div>
 
-          <!-- 外观与主题 -->
-          <div class="quota-section-header" style="margin: 14px 4px 6px;">外观与主题</div>
+          <!-- 外观与界面 -->
+          <div class="quota-section-header" style="margin: 14px 4px 6px;">外观与界面</div>
           <div class="ios-grouped-section">
             <div class="ios-cell between settings-mode-row">
               <span class="cell-label">外观模式</span>
@@ -742,19 +726,29 @@
                 <option value="large">大号 (130%)</option>
               </select>
             </div>
-            <label class="ios-cell between" for="settings-group-by-workspace" style="cursor: pointer;">
-              <span class="cell-label" data-i18n="按工作区分组">按工作区分组</span>
-              <input type="checkbox" id="settings-group-by-workspace" class="ios-switch-input" checked />
-            </label>
-            <button id="btn-open-compact-settings" class="ios-cell-button between settings-nav-row" type="button">
-              <span class="cell-label">界面显示</span>
+            <button id="btn-open-home-list-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="home list group workspace folder collapse status filter overflow pace cursor quota 首页 列表 分组 工作区 折叠 状态 筛选 堆积抽屉 配额条 匀速 刻度">
+              <span class="cell-label" data-i18n="首页列表">首页列表</span>
               <span class="settings-nav-trailing">
-                <span id="settings-compact-summary" class="cell-value">默认</span>
+                <span id="settings-home-list-summary" class="cell-value">默认</span>
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
+            <button id="btn-open-chat-interface-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="chat interface tool details context meter launchpad model picker quota window 对话 界面 工具 详情 上下文 胶囊 启动台 模型 余量 窗口">
+              <span class="cell-label" data-i18n="对话界面">对话界面</span>
+              <span class="settings-nav-trailing">
+                <span id="settings-chat-interface-summary" class="cell-value">默认</span>
+                <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
+              </span>
+            </button>
+            <button id="btn-open-input-interaction-settings" class="ios-cell-button between settings-nav-row" type="button" data-search-keywords="input interaction floating composer permission chip voice call dictation queue merge confirm stop 输入 交互 悬浮输入框 权限胶囊 权限按钮 语音 通话 听写 队列 合并 停止 二次确认">
+              <span class="cell-label" data-i18n="输入与交互">输入与交互</span>
+              <span class="settings-nav-trailing">
+                <span id="settings-input-interaction-summary" class="cell-value">默认</span>
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
           </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言；点进「界面显示」可按需自定义对话详情、启动台与额度指示。</div>
+          <div class="settings-note" style="margin: 6px 4px 12px;">调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。</div>
 
           <!-- 文件与存储 -->
           <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="文件与存储">文件与存储</div>
@@ -771,16 +765,6 @@
             </button>
           </div>
           <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="管理附件预览/下载体积限额与本地滚动缓存策略。">管理附件预览/下载体积限额与本地滚动缓存策略。</div>
-
-          <!-- 语音 -->
-          <div class="quota-section-header" style="margin: 14px 4px 6px;">语音</div>
-          <div class="ios-grouped-section">
-            <label class="ios-cell between" for="settings-enable-voice-mode" style="cursor: pointer;">
-              <span class="cell-label">实时语音对话</span>
-              <input type="checkbox" id="settings-enable-voice-mode" class="ios-switch-input" />
-            </label>
-          </div>
-          <div class="settings-note" style="margin: 6px 4px 12px;">开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。</div>
 
           <!-- Section 5: 关于 -->
           <div class="ios-grouped-section">
@@ -827,27 +811,47 @@
           </div>
         </div>
         <div id="settings-sub-body" class="sheet-body settings-page settings-page-sub">
-          <div id="settings-sub-compact" class="hidden">
-            <div class="ios-grouped-section" style="margin-top: 6px;">
-              <button id="btn-open-workbench-settings" class="ios-cell-button between settings-nav-row" type="button">
-                <span class="cell-label" data-i18n="工作台模式">工作台模式</span>
-                <span class="settings-nav-trailing">
-                  <span id="settings-workbench-summary" class="cell-value" data-i18n="已关闭">已关闭</span>
-                  <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
-                </span>
-              </button>
-            </div>
-            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。">默认关闭以保持经典简洁布局；点进可按需开启工作区默认折叠、5 标签状态筛选、堆积抽屉与底部悬浮输入框。</div>
-
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">对话界面</div>
+          <div id="settings-sub-home-list" class="hidden">
+            <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="列表展示">列表展示</div>
             <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-display-running-tasks" style="cursor: pointer;">
+              <label class="ios-cell between compact-subcell-page" for="settings-group-by-workspace" style="cursor: pointer;">
                 <div class="compact-subtext">
-                  <span class="cell-label">底部任务辅助栏</span>
-                  <span class="compact-subdesc">完整展示运行中的任务；关闭后单行折叠并保留终止按钮</span>
+                  <span class="cell-label" data-i18n="按工作区分组">按工作区分组</span>
+                  <span class="compact-subdesc" data-i18n="以可折叠工作区文件夹组织会话列表">以可折叠工作区文件夹组织会话列表</span>
                 </div>
-                <input type="checkbox" id="settings-display-running-tasks" class="ios-switch-input" checked />
+                <input type="checkbox" id="settings-group-by-workspace" class="ios-switch-input" checked />
               </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-folder-collapse" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="工作区默认折叠">工作区默认折叠</span>
+                  <span class="compact-subdesc" data-i18n="非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起">非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起</span>
+                </div>
+                <input type="checkbox" id="settings-wb-folder-collapse" class="ios-switch-input" />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-wb-filter-overflow" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="状态筛选与堆积抽屉">状态筛选与堆积抽屉</span>
+                  <span class="compact-subdesc" data-i18n="顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮">顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮</span>
+                </div>
+                <input type="checkbox" id="settings-wb-filter-overflow" class="ios-switch-input" />
+              </label>
+            </div>
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="顶部与配额">顶部与配额</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-display-pace-cursor" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">配额条匀速刻度针</span>
+                  <span class="compact-subdesc">在首页与配额条上显示时间均速基准刻度针</span>
+                </div>
+                <input type="checkbox" id="settings-display-pace-cursor" class="ios-switch-input" checked />
+              </label>
+            </div>
+          </div>
+
+          <div id="settings-sub-chat-interface" class="hidden">
+            <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="消息与顶栏">消息与顶栏</div>
+            <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-display-tool-details" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">工具执行详情</span>
@@ -869,24 +873,10 @@
                 </div>
                 <input type="checkbox" id="settings-display-launchpad" class="ios-switch-input" />
               </label>
-              <label class="ios-cell between compact-subcell-page" for="settings-display-managed-queue" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="队列合并发送">队列合并发送</span>
-                  <span class="compact-subdesc" data-i18n="开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列">开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列</span>
-                </div>
-                <input type="checkbox" id="settings-display-managed-queue" class="ios-switch-input" />
-              </label>
             </div>
 
-            <div class="quota-section-header" style="margin: 14px 4px 6px;">额度显示</div>
+            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="模型余量">模型余量</div>
             <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-display-pace-cursor" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">配额条匀速刻度针</span>
-                  <span class="compact-subdesc">在首页与配额条上显示时间均速基准刻度针</span>
-                </div>
-                <input type="checkbox" id="settings-display-pace-cursor" class="ios-switch-input" checked />
-              </label>
               <label class="ios-cell between compact-subcell-page" for="settings-display-picker-quota" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label">模型选择器余量</span>
@@ -904,34 +894,8 @@
             </div>
           </div>
 
-          <div id="settings-sub-workbench" class="hidden">
-            <div class="ios-grouped-section" style="margin-top: 6px;">
-              <label class="ios-cell between" for="settings-wb-master" style="cursor: pointer;">
-                <span class="cell-label" data-i18n="工作台模式">工作台模式</span>
-                <input type="checkbox" id="settings-wb-master" class="ios-switch-input" />
-              </label>
-            </div>
-            <div class="settings-note" style="margin: 6px 4px 12px;" data-i18n="仅作用于当前浏览器，默认关闭以维持简洁布局；开启后启用基础列表效率模块，底部悬浮输入框需下方手动单独开启。">仅作用于当前浏览器，默认关闭以维持简洁布局；开启后启用基础列表效率模块，底部悬浮输入框需下方手动单独开启。</div>
-
-            <div class="quota-section-header" style="margin: 10px 4px 6px;" data-i18n="首页列表">首页列表</div>
-            <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-wb-folder-collapse" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="工作区默认折叠">工作区默认折叠</span>
-                  <span class="compact-subdesc" data-i18n="非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起">非置顶工作区文件夹默认折叠，顶部提供一键全部展开/收起</span>
-                </div>
-                <input type="checkbox" id="settings-wb-folder-collapse" class="ios-switch-input" />
-              </label>
-              <label class="ios-cell between compact-subcell-page" for="settings-wb-filter-overflow" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label" data-i18n="状态筛选与堆积抽屉">状态筛选与堆积抽屉</span>
-                  <span class="compact-subdesc" data-i18n="顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮">顶部 5 标签状态筛选（运行中/待处理/异常/已完成）、工作区堆积抽屉与快跳按钮</span>
-                </div>
-                <input type="checkbox" id="settings-wb-filter-overflow" class="ios-switch-input" />
-              </label>
-            </div>
-
-            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="对话界面">对话界面</div>
+          <div id="settings-sub-input-interaction" class="hidden">
+            <div class="quota-section-header" style="margin: 6px 4px 6px;" data-i18n="输入栏">输入栏</div>
             <div class="ios-grouped-section compact-subpanel">
               <label class="ios-cell between compact-subcell-page" for="settings-wb-floating-composer" style="cursor: pointer;">
                 <div class="compact-subtext">
@@ -939,6 +903,38 @@
                   <span class="compact-subdesc" data-i18n="24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作">24pt 圆角悬浮输入卡片，并在待确认/异常状态提供「忽略」快捷操作</span>
                 </div>
                 <input type="checkbox" id="settings-wb-floating-composer" class="ios-switch-input" />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-show-input-perm-chip" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">输入框旁显示权限快捷按钮</span>
+                  <span class="compact-subdesc">默认关闭；开启后在模型按钮右侧显示当前对话权限，轻点可单独调整</span>
+                </div>
+                <input type="checkbox" id="settings-show-input-perm-chip" class="ios-switch-input" />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-enable-voice-mode" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">实时语音对话</span>
+                  <span class="compact-subdesc">开启后，输入框为空且空闲时右侧按钮支持单击实时双工语音通话、长按原生流式语音听写。</span>
+                </div>
+                <input type="checkbox" id="settings-enable-voice-mode" class="ios-switch-input" />
+              </label>
+            </div>
+
+            <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="发送与停止">发送与停止</div>
+            <div class="ios-grouped-section compact-subpanel">
+              <label class="ios-cell between compact-subcell-page" for="settings-display-managed-queue" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="队列合并发送">队列合并发送</span>
+                  <span class="compact-subdesc" data-i18n="开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列">开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列</span>
+                </div>
+                <input type="checkbox" id="settings-display-managed-queue" class="ios-switch-input" />
+              </label>
+              <label class="ios-cell between compact-subcell-page" for="settings-confirm-before-stop" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label">点击停止时二次确认</span>
+                  <span class="compact-subdesc">默认关闭；开启后点击任意停止按钮均会先弹窗确认</span>
+                </div>
+                <input type="checkbox" id="settings-confirm-before-stop" class="ios-switch-input" role="switch" />
               </label>
             </div>
           </div>
@@ -1355,30 +1351,6 @@
               </button>
             </div>
             <div class="settings-note" style="margin: 6px 4px 14px;">同步写入桌面端全局默认权限；未单独覆盖的对话将自动跟随此处设定。</div>
-
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">对话内快捷入口</div>
-            <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-show-input-perm-chip" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">输入框旁显示权限快捷按钮</span>
-                  <span class="compact-subdesc">默认关闭；开启后在模型按钮右侧显示当前对话权限，轻点可单独调整</span>
-                </div>
-                <input type="checkbox" id="settings-show-input-perm-chip" class="ios-switch-input" />
-              </label>
-            </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">关闭状态下输入框保持极简；随时可通过长按对话右上角工具按钮调整当前对话的权限模式，并与桌面端双向同步。</div>
-
-            <div class="quota-section-header" style="margin: 6px 4px 6px;">安全确认</div>
-            <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-confirm-before-stop" style="cursor: pointer;">
-                <div class="compact-subtext">
-                  <span class="cell-label">点击停止时二次确认</span>
-                  <span class="compact-subdesc">默认关闭；开启后点击任意停止按钮均会先弹窗确认</span>
-                </div>
-                <input type="checkbox" id="settings-confirm-before-stop" class="ios-switch-input" role="switch" />
-              </label>
-            </div>
-            <div class="settings-note" style="margin: 6px 4px 14px;">开启后，点击对话停止、终止工作流、后台任务或子代理等任意停止按钮时，均会先弹窗二次确认，防止误触中断任务。</div>
           </div>
           <div id="settings-sub-host-updates" class="hidden"></div>
         </div>

@@ -82,8 +82,9 @@
   function openSettingsSubpage(kind) {
     const prevSubpage = activeSettingsSubpage;
     activeSettingsSubpage =
-      kind === "compact" ||
-      kind === "workbench" ||
+      kind === "homeList" ||
+      kind === "chatInterface" ||
+      kind === "inputInteraction" ||
       kind === "filesStorage" ||
       kind === "alerts" ||
       kind === "aiAssist" ||
@@ -98,8 +99,9 @@
     const viewport = document.getElementById("settings-pages-viewport");
     const mainBody = document.getElementById("settings-main-body");
     const subBody = document.getElementById("settings-sub-body");
-    const subCompact = document.getElementById("settings-sub-compact");
-    const subWorkbench = document.getElementById("settings-sub-workbench");
+    const subHomeList = document.getElementById("settings-sub-home-list");
+    const subChatInterface = document.getElementById("settings-sub-chat-interface");
+    const subInputInteraction = document.getElementById("settings-sub-input-interaction");
     const subFilesStorage = document.getElementById("settings-sub-files-storage");
     const subAlerts = document.getElementById("settings-sub-alerts");
     const subAiAssist = document.getElementById("settings-sub-ai-assist");
@@ -137,8 +139,9 @@
       return;
     }
 
-    subCompact?.classList.add("hidden");
-    subWorkbench?.classList.add("hidden");
+    subHomeList?.classList.add("hidden");
+    subChatInterface?.classList.add("hidden");
+    subInputInteraction?.classList.add("hidden");
     subFilesStorage?.classList.add("hidden");
     subAlerts?.classList.add("hidden");
     subAiAssist?.classList.add("hidden");
@@ -159,13 +162,19 @@
     if (subBackLabel) {
       const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
-        : (activeSettingsSubpage === "workbench" ? "界面显示" : "设置");
+        : "设置";
       subBackLabel.textContent = typeof t === "function" ? t(backKey) : backKey;
     }
 
-    if (activeSettingsSubpage === "workbench") {
-      if (subTitle) subTitle.textContent = typeof t === "function" ? t("工作台模式") : "工作台模式";
-      subWorkbench?.classList.remove("hidden");
+    if (activeSettingsSubpage === "homeList") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("首页列表") : "首页列表";
+      subHomeList?.classList.remove("hidden");
+    } else if (activeSettingsSubpage === "chatInterface") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("对话界面") : "对话界面";
+      subChatInterface?.classList.remove("hidden");
+    } else if (activeSettingsSubpage === "inputInteraction") {
+      if (subTitle) subTitle.textContent = typeof t === "function" ? t("输入与交互") : "输入与交互";
+      subInputInteraction?.classList.remove("hidden");
     } else if (activeSettingsSubpage === "filesStorage") {
       if (subTitle) subTitle.textContent = typeof t === "function" ? t("文件与存储") : "文件与存储";
       subFilesStorage?.classList.remove("hidden");
@@ -202,9 +211,6 @@
           }
         });
       }
-    } else {
-      if (subTitle) subTitle.textContent = typeof t === "function" ? t("界面显示") : "界面显示";
-      subCompact?.classList.remove("hidden");
     }
   }
 
@@ -216,12 +222,14 @@
     if (subBackLabel) {
       const backKey = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "智能辅助"
-        : (activeSettingsSubpage === "workbench" ? "界面显示" : "设置");
+        : "设置";
       subBackLabel.textContent = trLocal(backKey);
     }
     if (subTitle) {
       const titleMap = {
-        workbench: "工作台模式",
+        homeList: "首页列表",
+        chatInterface: "对话界面",
+        inputInteraction: "输入与交互",
         filesStorage: "文件与存储",
         alerts: "提醒内容",
         aiAssist: "智能辅助",
@@ -229,9 +237,8 @@
         hooks: "生命周期 Hooks",
         permissions: "Agent 权限模式",
         hostUpdates: "宿主机更新",
-        compact: "界面显示",
       };
-      subTitle.textContent = trLocal(titleMap[activeSettingsSubpage] || "界面显示");
+      subTitle.textContent = trLocal(titleMap[activeSettingsSubpage] || "设置");
     }
   }
 
@@ -296,7 +303,7 @@
       if (shouldPop) {
         const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
           ? "aiAssist"
-          : (activeSettingsSubpage === "workbench" ? "compact" : null);
+          : null;
         openSettingsSubpage(parentPage);
       } else {
         mainBody.style.transform = "";
@@ -366,8 +373,9 @@
         if (mode) applyTheme(mode);
       });
     });
-    document.getElementById("btn-open-compact-settings")?.addEventListener("click", () => openSettingsSubpage("compact"));
-    document.getElementById("btn-open-workbench-settings")?.addEventListener("click", () => openSettingsSubpage("workbench"));
+    document.getElementById("btn-open-home-list-settings")?.addEventListener("click", () => openSettingsSubpage("homeList"));
+    document.getElementById("btn-open-chat-interface-settings")?.addEventListener("click", () => openSettingsSubpage("chatInterface"));
+    document.getElementById("btn-open-input-interaction-settings")?.addEventListener("click", () => openSettingsSubpage("inputInteraction"));
     document.getElementById("btn-open-files-storage-settings")?.addEventListener("click", () => openSettingsSubpage("filesStorage"));
     document.getElementById("btn-open-alerts-settings")?.addEventListener("click", () => openSettingsSubpage("alerts"));
     document.getElementById("btn-open-ai-assist-settings")?.addEventListener("click", () => openSettingsSubpage("aiAssist"));
@@ -377,7 +385,7 @@
     document.getElementById("btn-settings-sub-back")?.addEventListener("click", () => {
       const parentPage = (activeSettingsSubpage === "aiAssistEngine" || activeSettingsSubpage === "hooks")
         ? "aiAssist"
-        : (activeSettingsSubpage === "workbench" ? "compact" : null);
+        : null;
       openSettingsSubpage(parentPage);
     });
     document.getElementById("btn-settings-host-refresh")?.addEventListener("click", () => {

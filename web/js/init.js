@@ -1072,6 +1072,7 @@ function initApp() {
     voiceModeCheckbox.checked = WebVoiceCallManager.isVoiceModeEnabled();
     voiceModeCheckbox.addEventListener("change", (e) => {
       WebVoiceCallManager.setVoiceModeEnabled(!!e.target.checked);
+      window.syncSettingsSummaries?.();
     });
   }
 
@@ -1214,7 +1215,7 @@ function initApp() {
       try { return localStorage.getItem("mgy_show_tool_details") !== "0"; } catch (_) { return true; }
     },
     showRunningTasksExpanded() {
-      try { return localStorage.getItem("mgy_show_running_tasks_expanded") !== "0"; } catch (_) { return true; }
+      return true;
     },
     showAlwaysContextMeter() {
       try { return localStorage.getItem("mgy_show_always_context_meter") !== "0"; } catch (_) { return true; }
@@ -1243,7 +1244,7 @@ function initApp() {
       return !this.showToolDetails();
     },
     shouldCollapseTasks() {
-      return !this.showRunningTasksExpanded();
+      return false;
     },
     shouldShowContextMeter(meter, isRunning = false, hasPendingInteraction = false) {
       if (!meter) return false;
@@ -1259,7 +1260,6 @@ function initApp() {
   };
 
   const toolDetailsCheckbox = document.getElementById("settings-display-tool-details");
-  const runningTasksCheckbox = document.getElementById("settings-display-running-tasks");
   const alwaysCtxCheckbox = document.getElementById("settings-display-always-ctx");
   const launchpadCheckbox = document.getElementById("settings-display-launchpad");
   const managedQueueCheckbox = document.getElementById("settings-display-managed-queue");
@@ -1268,34 +1268,22 @@ function initApp() {
   const pickerQuotaWindowRow = document.getElementById("settings-picker-quota-window-row");
   const pickerQuotaSeg = document.getElementById("settings-picker-quota-seg");
 
-  const wbMasterCheckbox = document.getElementById("settings-wb-master");
   const wbFolderCollapseCheckbox = document.getElementById("settings-wb-folder-collapse");
   const wbFilterOverflowCheckbox = document.getElementById("settings-wb-filter-overflow");
   const wbFloatingComposerCheckbox = document.getElementById("settings-wb-floating-composer");
-  const wbSummaryEl = document.getElementById("settings-workbench-summary");
 
-  const kmSummary = document.getElementById("settings-compact-summary");
+  const homeListSummaryEl = document.getElementById("settings-home-list-summary");
+  const chatInterfaceSummaryEl = document.getElementById("settings-chat-interface-summary");
+  const inputInteractionSummaryEl = document.getElementById("settings-input-interaction-summary");
 
   const syncWorkbenchUI = () => {
-    const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de, fr, id, th) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de, fr, id, th)
-      : zhHans;
     const fc = window.WorkbenchPrefs.folderCollapse();
     const fo = window.WorkbenchPrefs.filterOverflow();
     const fl = window.WorkbenchPrefs.isFloatingComposerEnabled();
-    const anyOn = fc || fo || fl;
-    if (wbMasterCheckbox) wbMasterCheckbox.checked = anyOn;
     if (wbFolderCollapseCheckbox) wbFolderCollapseCheckbox.checked = fc;
     if (wbFilterOverflowCheckbox) wbFilterOverflowCheckbox.checked = fo;
     if (wbFloatingComposerCheckbox) wbFloatingComposerCheckbox.checked = fl;
     window.WorkbenchPrefs.applyDOM();
-    if (wbSummaryEl) {
-      const cnt = [fc, fo, fl].filter(Boolean).length;
-      if (cnt === 0) wbSummaryEl.textContent = tr("已关闭");
-      else if (cnt === 3) wbSummaryEl.textContent = tr("已开启");
-      else wbSummaryEl.textContent = pick4(`已开 ${cnt}/3`, `已開 ${cnt}/3`, `${cnt}/3 On`, `${cnt}/3 オン`, `${cnt}/3 Açık`, `Bật ${cnt}/3`, `${cnt}/3 켜짐`, `${cnt}/3 ativos`, `Вкл. ${cnt}/3`, `${cnt}/3 activos`, `${cnt}/3 aktiv`, `${cnt}/3 actifs`, `${cnt}/3 aktif`, `เปิด ${cnt}/3`);
-    }
   };
 
   const applyWorkbenchLiveEffects = () => {
@@ -1313,11 +1301,7 @@ function initApp() {
 
   const syncCompactUI = () => {
     const tr = (s) => (typeof t === "function" ? t(s) : s);
-    const pick4 = (zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de, fr, id, th) => window.I18n?.pick
-      ? window.I18n.pick(zhHans, zhHant, en, ja, trL, vi, ko, ptBR, ru, es, de, fr, id, th)
-      : (window.I18n?.isZhHant?.() ? zhHant : (window.I18n?.isZhHans?.() ? zhHans : (window.I18n?.isJa?.() ? ja : (window.I18n?.isTr?.() ? (trL || en) : (window.I18n?.isVi?.() ? (vi || en) : (window.I18n?.isKo?.() ? (ko || en) : (window.I18n?.isPtBR?.() ? (ptBR || en) : (window.I18n?.isRu?.() ? (ru || en) : (window.I18n?.isEs?.() ? (es || en) : (window.I18n?.isDe?.() ? (de || en) : (window.I18n?.isFr?.() ? (fr || en) : (window.I18n?.isId?.() ? (id || en) : (window.I18n?.isTh?.() ? (th || en) : en)))))))))))));
     const showTools = window.CompactModePrefs.showToolDetails();
-    const showTasks = window.CompactModePrefs.showRunningTasksExpanded();
     const showAlwaysCtx = window.CompactModePrefs.showAlwaysContextMeter();
     const showLaunchpad = window.CompactModePrefs.shouldShowNewChatLaunchpad();
     const showManagedQueue = window.CompactModePrefs.isManagedQueueEnabled();
@@ -1325,7 +1309,6 @@ function initApp() {
     const showPickerQuota = window.CompactModePrefs.shouldShowModelPickerQuota();
     const weekly = window.CompactModePrefs.isModelPickerQuotaWeekly();
     if (toolDetailsCheckbox) toolDetailsCheckbox.checked = showTools;
-    if (runningTasksCheckbox) runningTasksCheckbox.checked = showTasks;
     if (alwaysCtxCheckbox) alwaysCtxCheckbox.checked = showAlwaysCtx;
     if (launchpadCheckbox) launchpadCheckbox.checked = showLaunchpad;
     if (managedQueueCheckbox) managedQueueCheckbox.checked = showManagedQueue;
@@ -1343,21 +1326,43 @@ function initApp() {
         btn.disabled = !showPickerQuota;
       });
     }
-    if (kmSummary) {
-      if (window.WorkbenchPrefs.isEnabled() || showManagedQueue || showLaunchpad) {
-        kmSummary.textContent = tr("自定义");
-      } else {
-        const count = [showTools, showTasks, showAlwaysCtx, showPace, showPickerQuota].filter(Boolean).length;
-        if (count === 5) {
-          kmSummary.textContent = tr("默认");
-        } else if (count === 0) {
-          kmSummary.textContent = tr("全部关闭");
-        } else {
-          kmSummary.textContent = pick4(`已开 ${count}/5`, `已開 ${count}/5`, `${count}/5 On`, `${count}/5 オン`, `${count}/5 Açık`, `Bật ${count}/5`, `${count}/5 켜짐`, `${count}/5 ativos`, `Вкл. ${count}/5`, `${count}/5 act.`, `${count}/5 ein`, `${count}/5 actifs`, `${count}/5 aktif`, `เปิด ${count}/5`);
-        }
-      }
+    if (homeListSummaryEl) {
+      let groupByWs = true;
+      try { groupByWs = localStorage.getItem("mgy_group_by_workspace") !== "0"; } catch (_) {}
+      const isHomeDefault = groupByWs
+        && !window.WorkbenchPrefs.folderCollapse()
+        && !window.WorkbenchPrefs.filterOverflow()
+        && showPace;
+      homeListSummaryEl.textContent = isHomeDefault ? tr("默认") : tr("自定义");
+    }
+    if (chatInterfaceSummaryEl) {
+      const isChatDefault = showTools
+        && showAlwaysCtx
+        && !showLaunchpad
+        && showPickerQuota
+        && !weekly;
+      chatInterfaceSummaryEl.textContent = isChatDefault ? tr("默认") : tr("自定义");
+    }
+    if (inputInteractionSummaryEl) {
+      let permChipOn = false;
+      let confirmStopOn = false;
+      let voiceOn = false;
+      try {
+        permChipOn = localStorage.getItem("agy_show_input_bar_perm_chip") === "1";
+        confirmStopOn = localStorage.getItem("agy_confirm_before_stop") === "1";
+        voiceOn = typeof WebVoiceCallManager !== "undefined"
+          ? Boolean(WebVoiceCallManager.isVoiceModeEnabled())
+          : (localStorage.getItem("antigravity_voice_mode") === "1");
+      } catch (_) {}
+      const anyInputCustomized = window.WorkbenchPrefs.isFloatingComposerEnabled()
+        || permChipOn
+        || voiceOn
+        || showManagedQueue
+        || confirmStopOn;
+      inputInteractionSummaryEl.textContent = anyInputCustomized ? tr("自定义") : tr("默认");
     }
   };
+  window.syncSettingsSummaries = syncCompactUI;
 
   const syncCommunityFeedbackLink = () => {
     const linkEl = document.getElementById("settings-community-link");
@@ -1488,17 +1493,6 @@ function initApp() {
       .catch(() => {});
   });
 
-  wbMasterCheckbox?.addEventListener("change", (e) => {
-    const on = Boolean(e.target.checked);
-    try {
-      localStorage.setItem("mgy_wb_folder_collapse", on ? "1" : "0");
-      localStorage.setItem("mgy_wb_filter_overflow", on ? "1" : "0");
-      // Floating composer is strictly manual opt-in; turning master OFF clears it too.
-      if (!on) localStorage.setItem("mgy_wb_floating_composer", "0");
-    } catch (_) {}
-    syncCompactUI();
-    applyWorkbenchLiveEffects();
-  });
   wbFolderCollapseCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_wb_folder_collapse", e.target.checked ? "1" : "0"); } catch (_) {}
     syncCompactUI();
@@ -1519,12 +1513,6 @@ function initApp() {
     syncCompactUI();
     applyCompactLiveEffects();
     window.MgyUIPrefsSync?.patch?.({ showToolDetails: !!e.target.checked });
-  });
-  runningTasksCheckbox?.addEventListener("change", (e) => {
-    try { localStorage.setItem("mgy_show_running_tasks_expanded", e.target.checked ? "1" : "0"); } catch (_) {}
-    syncCompactUI();
-    applyCompactLiveEffects();
-    window.MgyUIPrefsSync?.patch?.({ showRunningTasksExpanded: !!e.target.checked });
   });
   alwaysCtxCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_show_always_context_meter", e.target.checked ? "1" : "0"); } catch (_) {}
@@ -4308,11 +4296,8 @@ function initApp() {
     window.LifecycleHooks = { mount, refresh };
   })();
 
-  // --- Antigravity 2.39.0: Settings Search + Personal Gemini API Key (BYOK) ---
+  // --- Settings Search (filters main settings rows & subpage keywords live; Cmd/Ctrl+F focuses input) ---
   (() => {
-    const tr = (s) => (typeof t === "function" ? t(s) : s);
-
-    // 1. Settings Search (filters main settings rows & sections live; Cmd/Ctrl+F focuses input)
     const searchInput = document.getElementById("settings-search-input");
     const mainBody = document.getElementById("settings-main-body");
     if (searchInput && mainBody) {
@@ -4333,7 +4318,8 @@ function initApp() {
           }
           let matchedRows = 0;
           rows.forEach((r) => {
-            const hit = (r.textContent || "").toLowerCase().includes(q);
+            const hay = `${r.textContent || ""} ${r.getAttribute("data-search-keywords") || ""}`.toLowerCase();
+            const hit = hay.includes(q);
             r.style.display = hit ? "" : "none";
             if (hit) matchedRows++;
           });
@@ -4361,62 +4347,6 @@ function initApp() {
         }
       });
     }
-
-    // 2. Personal Gemini API Key (/gateway/account/gemini-api-key)
-    const sec = document.getElementById("settings-gemini-key-section");
-    const badge = document.getElementById("settings-gemini-key-badge");
-    const keyInput = document.getElementById("settings-gemini-key-input");
-    const btnSave = document.getElementById("btn-gemini-key-save");
-    const btnClear = document.getElementById("btn-gemini-key-clear");
-    async function refreshGeminiKeyStatus() {
-      if (!sec || !badge) return;
-      try {
-        const res = await fetch("/gateway/account/gemini-api-key", { credentials: "same-origin" });
-        if (!res.ok) {
-          badge.textContent = tr("不可用");
-          badge.className = "status-badge disconnected";
-          return;
-        }
-        const data = await res.json();
-        if (data.unsupported || data.supported === false) {
-          sec.style.display = "none";
-          return;
-        }
-        sec.style.display = "";
-        const hasKey = Boolean(data.hasApiKey || data.configured || data.isSet || data.maskedKey);
-        badge.textContent = hasKey ? (data.maskedKey ? `${tr("已配置")} (${data.maskedKey})` : tr("已配置")) : tr("未配置");
-        badge.className = hasKey ? "status-badge connected" : "status-badge disconnected";
-      } catch (_) {
-        badge.textContent = tr("不可用");
-      }
-    }
-    async function submitGeminiKey(val) {
-      if (btnSave) btnSave.disabled = true;
-      if (btnClear) btnClear.disabled = true;
-      try {
-        const res = await fetch("/gateway/account/gemini-api-key", {
-          method: "POST",
-          credentials: "same-origin",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ apiKey: val }),
-        });
-        const data = await res.json().catch(() => ({}));
-        if (!res.ok || data.ok === false) {
-          throw new Error(data.error || `HTTP ${res.status}`);
-        }
-        if (keyInput) keyInput.value = "";
-        showToast?.(val ? tr("已保存 Gemini API 密钥，请重启 Antigravity 生效") : tr("已清除 Gemini API 密钥"), 3200);
-        await refreshGeminiKeyStatus();
-      } catch (err) {
-        showToast?.(tr("更新 Gemini API 密钥失败: ") + (err?.message || err), 3200);
-      } finally {
-        if (btnSave) btnSave.disabled = false;
-        if (btnClear) btnClear.disabled = false;
-      }
-    }
-    btnSave?.addEventListener("click", () => submitGeminiKey((keyInput?.value || "").trim()));
-    btnClear?.addEventListener("click", () => submitGeminiKey(""));
-    window.refreshGeminiApiKeyStatus = refreshGeminiKeyStatus;
   })();
 
   // --- AI Assist Custom Inference Channel Subpage Event Wiring (draft-only provider switch) ---

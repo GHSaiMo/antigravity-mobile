@@ -3135,7 +3135,18 @@
     "升级并重启 mgy 网关 (Beta)": "mgy Ağ Geçidini Güncelle ve Yeniden Başlat (Beta)",
     "转发给 Agent 协助升级/排查": "Yükseltme/Sorun Giderme için Agent'a Aktar",
     "复制升级命令": "Yükseltme Komutunu Kopyala",
-    "已复制升级命令": "Yükseltme komutu kopyalandı"
+    "已复制升级命令": "Yükseltme komutu kopyalandı",
+    "外观与界面": "Görünüm ve Arayüz",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Görünüm, yazı tipi ölçeği ve dili ayarlayın; Ana Sayfa Listesi, Sohbet Arayüzü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin.",
+    "输入与交互": "Giriş ve Etkileşim",
+    "列表展示": "Liste Görünümü",
+    "以可折叠工作区文件夹组织会话列表": "Sohbetleri daraltılabilir çalışma alanı klasörlerinde düzenler",
+    "顶部与配额": "Üst Bilgi ve Kota",
+    "消息与顶栏": "Mesajlar ve Üst Çubuk",
+    "模型余量": "Model Kotası",
+    "输入栏": "Giriş Çubuğu",
+    "发送与停止": "Gönder ve Durdur",
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Kişisel anahtarınızı Antigravity masaüstü ayarlarından kontrol edin veya yeniden girin"
   },
   "rules": [
     [

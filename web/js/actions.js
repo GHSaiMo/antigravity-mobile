@@ -2242,7 +2242,7 @@ function openSettingsSheet() {
   window.Phase3?.fetchGlobalPermissions?.();
   window.PushAlertPrefs?.refresh?.();
   window.refreshQueueModeFromGateway?.();
-  window.refreshGeminiApiKeyStatus?.();
+  window.syncSettingsSummaries?.();
   window.ensureLazyFeature?.("phase4");
   window.ensureLazyFeature?.("cockpit");
   window.ensureLazyFeature?.("hub_devices");

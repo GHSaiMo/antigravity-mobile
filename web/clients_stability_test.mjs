@@ -2669,13 +2669,14 @@ test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MA
   assert.deepEqual(renderedSummaries, { c1: { summary: "ok" } });
 });
 
-test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, archived route, revert slash guard, retryable lazy stubs, and Gemini key status", () => {
+test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, archived route, revert slash guard, retryable lazy stubs, and settings summary sync", () => {
   const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
   const gitSrc = fs.readFileSync(path.join(__dirname, "js", "git.js"), "utf8");
   const changesSrc = fs.readFileSync(path.join(__dirname, "js", "changes.js"), "utf8");
   const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
   const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
   const revertSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "revert_sheet.js"), "utf8");
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
 
   // 1. Changes/Commit probe lives in eager actions.js (no deadlock) and is not redeclared in lazy git.js
   assert.match(actionsSrc, /async function refreshActionAvailability\(\)/);
@@ -2705,9 +2706,15 @@ test("Web PWA Issue #127 regressions: action probe, search-clear patch guard, ar
   assert.match(initSrc, /const bindLazyFeatureClick =/);
   assert.doesNotMatch(initSrc, /ensureLazyFeature\?\.\("(?:scan|workflows|changes|git|hub_devices|cockpit)"\)[\s\S]{0,220}\{\s*once:\s*true\s*\}/);
 
-  // 6. Settings sheet refreshes Gemini API key status via openSettingsSheet(), not nonexistent #btn-open-settings
+  // 6. Settings sheet syncs 3-menu summaries via openSettingsSheet(), removes Gemini API key & workbench mode & single-line task collapse
   assert.doesNotMatch(initSrc, /btn-open-settings/);
-  assert.match(actionsSrc, /function openSettingsSheet\(\)[\s\S]{0,500}window\.refreshGeminiApiKeyStatus\?\.\(\);/);
+  assert.match(actionsSrc, /function openSettingsSheet\(\)[\s\S]{0,500}window\.syncSettingsSummaries\?\.\(\);/);
+  assert.doesNotMatch(indexHtml, /settings-gemini-key-section/);
+  assert.doesNotMatch(indexHtml, /settings-sub-workbench/);
+  assert.doesNotMatch(indexHtml, /settings-display-running-tasks/);
+  assert.match(indexHtml, /id="settings-sub-home-list"/);
+  assert.match(indexHtml, /id="settings-sub-chat-interface"/);
+  assert.match(indexHtml, /id="settings-sub-input-interaction"/);
 });
 
 test("Issue #128: browser subagent screenshot uses /api/v1/files/raw instead of dead /gateway/artifact-raw", () => {

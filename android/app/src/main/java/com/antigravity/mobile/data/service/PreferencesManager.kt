@@ -99,6 +99,20 @@ class PreferencesManager(context: Context) {
                 .putBoolean(KEY_DISPLAY_OPTIONS_MIGRATED_V1, true)
                 .apply()
         }
+        // One-time migration: single-line task-bar collapse is retired.
+        // Existing users who had bottom task bar collapsed migrate to Floating Overview Hub;
+        // users with expanded bottom task bar stay on bottom task bar (always expanded).
+        if (!prefs.getBoolean(KEY_TASK_ASSIST_COLLAPSE_MIGRATED_V1, false)) {
+            val currentOverviewHub = prefs.getBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
+            val savedExpanded = prefs.getBoolean(KEY_SHOW_RUNNING_TASKS_EXPANDED, true)
+            val editor = prefs.edit()
+                .putBoolean(KEY_SHOW_RUNNING_TASKS_EXPANDED, true)
+                .putBoolean(KEY_TASK_ASSIST_COLLAPSE_MIGRATED_V1, true)
+            if (!currentOverviewHub && !savedExpanded) {
+                editor.putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
+            }
+            editor.apply()
+        }
         scheduleDraftImageIndexWarmup(currentNamespace())
         scheduleDraftFileIndexWarmup(currentNamespace())
     }
@@ -501,7 +515,7 @@ class PreferencesManager(context: Context) {
     private val _groupByWorkspaceFlow = MutableStateFlow(groupByWorkspace)
     val groupByWorkspaceFlow: StateFlow<Boolean> = _groupByWorkspaceFlow.asStateFlow()
 
-    // MARK: - Workbench Mode (工作台模式，设备本地独立可控，默认全部关闭)
+    // MARK: - Home & Chat Interface Preferences (设备本地独立可控)
 
     /** 首页：工作区折叠分组与抽屉（设备本地，默认关闭） */
     var groupConversationsByWorkspace: Boolean
@@ -614,44 +628,6 @@ class PreferencesManager(context: Context) {
 
     private val _managedQueueMergeEnabledFlow = MutableStateFlow(managedQueueMergeEnabled)
     val managedQueueMergeEnabledFlow: StateFlow<Boolean> = _managedQueueMergeEnabledFlow.asStateFlow()
-
-    /** 是否有任意工作台模块开启 */
-    val isWorkbenchModeActive: Boolean
-        get() = groupConversationsByWorkspace ||
-            showHomeStatusFilterBar ||
-            showConversationBranchBadge ||
-            useGlassAttachmentPopover ||
-            useFloatingComposer
-
-    /** 当前开启的工作台模块数量（0..5） */
-    val enabledWorkbenchModuleCount: Int
-        get() = listOf(
-            groupConversationsByWorkspace,
-            showHomeStatusFilterBar,
-            showConversationBranchBadge,
-            useGlassAttachmentPopover,
-            useFloatingComposer
-        ).count { it }
-
-    /** 一键开启基础 4 个工作台模块（底部悬浮输入框保持手动开启）；关闭时一并关闭全部 5 个工作台模块 */
-    fun setAllWorkbenchModulesEnabled(enabled: Boolean) {
-        val editor = prefs.edit()
-            .putBoolean(KEY_GROUP_CONVERSATIONS_BY_WORKSPACE, enabled)
-            .putBoolean(KEY_SHOW_HOME_STATUS_FILTER_BAR, enabled)
-            .putBoolean(KEY_SHOW_CONVERSATION_BRANCH_BADGE, enabled)
-            .putBoolean(KEY_USE_GLASS_ATTACHMENT_POPOVER, enabled)
-        if (!enabled) {
-            editor.putBoolean(KEY_USE_FLOATING_COMPOSER, false)
-        }
-        editor.apply()
-        _groupConversationsByWorkspaceFlow.value = enabled
-        _showHomeStatusFilterBarFlow.value = enabled
-        _showConversationBranchBadgeFlow.value = enabled
-        _useGlassAttachmentPopoverFlow.value = enabled
-        if (!enabled) {
-            _useFloatingComposerFlow.value = false
-        }
-    }
 
     var cockpitEmailMasked: Boolean
         get() = prefs.getBoolean(KEY_COCKPIT_EMAIL_MASKED, false)
@@ -1042,7 +1018,8 @@ class PreferencesManager(context: Context) {
         isApplyingRemoteUIPrefs = true
         try {
             if (showToolDetails != remote.showToolDetails) showToolDetails = remote.showToolDetails
-            if (showRunningTasksExpanded != remote.showRunningTasksExpanded) showRunningTasksExpanded = remote.showRunningTasksExpanded
+            // Retired single-line collapse preference: keep bottom task bar expanded regardless of stale remote false.
+            if (!showRunningTasksExpanded) showRunningTasksExpanded = true
             if (showAlwaysContextMeter != remote.showAlwaysContextMeter) showAlwaysContextMeter = remote.showAlwaysContextMeter
             if (newChatLaunchpadEnabled != remote.newChatLaunchpadEnabled) newChatLaunchpadEnabled = remote.newChatLaunchpadEnabled
             if (weeklyPaceCursorEnabled != remote.weeklyPaceCursor) weeklyPaceCursorEnabled = remote.weeklyPaceCursor
@@ -2337,6 +2314,8 @@ class PreferencesManager(context: Context) {
         val editor = prefs.edit()
         // Persist fresh-install default explicitly so re-pairing in the same install never triggers legacy downgrade
         editor.putBoolean(KEY_USE_FLOATING_OVERVIEW_HUB, true)
+        editor.putBoolean(KEY_SHOW_RUNNING_TASKS_EXPANDED, true)
+        editor.putBoolean(KEY_TASK_ASSIST_COLLAPSE_MIGRATED_V1, true)
         if (keptVoiceTroubleshootShown) {
             editor.putBoolean(KEY_VOICE_TROUBLESHOOT_BUBBLE_SHOWN, true)
         }
@@ -2508,6 +2487,7 @@ class PreferencesManager(context: Context) {
         private const val KEY_SHOW_RUNNING_TASKS_EXPANDED = "show_running_tasks_expanded"
         private const val KEY_SHOW_ALWAYS_CONTEXT_METER = "show_always_context_meter"
         private const val KEY_DISPLAY_OPTIONS_MIGRATED_V1 = "display_options_migrated_v1"
+        private const val KEY_TASK_ASSIST_COLLAPSE_MIGRATED_V1 = "task_assist_collapse_migrated_v1"
         private const val KEY_NEW_CHAT_LAUNCHPAD_ENABLED = "new_chat_launchpad_enabled"
         private const val KEY_SHOW_INPUT_BAR_PERMISSION_CHIP = "show_input_bar_permission_chip"
         private const val KEY_CONFIRM_BEFORE_STOP = "confirm_before_stop"

@@ -3135,7 +3135,18 @@
     "升级并重启 mgy 网关 (Beta)": "Cập nhật & khởi động lại gateway mgy (Beta)",
     "转发给 Agent 协助升级/排查": "Chuyển cho Agent hỗ trợ nâng cấp/xử lý",
     "复制升级命令": "Sao chép lệnh nâng cấp",
-    "已复制升级命令": "Đã sao chép lệnh nâng cấp"
+    "已复制升级命令": "Đã sao chép lệnh nâng cấp",
+    "外观与界面": "Giao diện & Hiển thị",
+    "调整外观模式、字号缩放与语言，并按首页列表、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ, ngôn ngữ và tùy biến riêng Danh sách trang chủ, Giao diện hội thoại và Nhập liệu & Tương tác.",
+    "输入与交互": "Nhập liệu & Tương tác",
+    "列表展示": "Hiển thị danh sách",
+    "以可折叠工作区文件夹组织会话列表": "Sắp xếp hội thoại theo các thư mục không gian làm việc có thể thu gọn",
+    "顶部与配额": "Đầu trang & Hạn mức",
+    "消息与顶栏": "Tin nhắn & Thanh trên",
+    "模型余量": "Hạn mức mô hình",
+    "输入栏": "Thanh nhập liệu",
+    "发送与停止": "Gửi & Dừng",
+    "前往 Antigravity 桌面端设置检查或重新填写个人密钥": "Kiểm tra hoặc nhập lại khóa cá nhân trong cài đặt Antigravity trên máy tính"
   },
   "rules": [
     [
