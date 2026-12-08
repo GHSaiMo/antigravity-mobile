@@ -905,7 +905,7 @@ fun SettingsSheet(
                                                 openSubpage(SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR)
                                             },
                                             onToggleChannel = { ch, nextEnabled ->
-                                                if (!ch.isEnv && ch.id !in togglingPushChannelIds) {
+                                                if (ch.id !in togglingPushChannelIds) {
                                                     val prevEnabled = ch.enabled
                                                     invalidateInflightPushChannelsFetch()
                                                     pushChannels = pushChannels.map { if (it.id == ch.id) it.copy(enabled = nextEnabled) else it }

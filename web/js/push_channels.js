@@ -280,7 +280,6 @@
       const tFn = typeof translateFn === "function" ? translateFn : tr;
       const type = normalizeChannelType(channel.type);
       const provider = PROVIDERS[type] || PROVIDERS.bark;
-      const isEnv = channel.source === "env";
 
       const row = doc.createElement("div");
       row.className = "push-ch-row";
@@ -359,10 +358,7 @@
       toggle.className = "ios-switch-input";
       toggle.checked = channel.enabled !== false;
       toggle.setAttribute("aria-label", displayName);
-      if (isEnv) {
-        toggle.disabled = true;
-        toggle.title = tFn("环境变量渠道不可在界面删除，可点击测试验证连通性");
-      } else if (handlers && typeof handlers.onToggle === "function") {
+      if (handlers && typeof handlers.onToggle === "function") {
         toggle.addEventListener("change", (e) => {
           if (e && typeof e.stopPropagation === "function") e.stopPropagation();
           handlers.onToggle(channel, Boolean(toggle.checked), toggle);
@@ -730,10 +726,6 @@
       const idx = channelsState.findIndex((it) => it && it.id === id);
       if (idx < 0) return false;
       const target = channelsState[idx];
-      if (target.source === "env") {
-        if (inputEl) inputEl.checked = target.enabled !== false;
-        return false;
-      }
 
       const prevEnabled = target.enabled !== false;
       const nextEnabled = Boolean(enabled);

@@ -247,7 +247,7 @@ public struct ExternalPushChannelsView: View {
                 }
             }
         } footer: {
-            Text("点击任一渠道查看或编辑配置；环境变量渠道仅支持连通性测试。")
+            Text("点击任一渠道查看或编辑配置；环境变量渠道支持开关与连通性测试。")
         }
     }
 
@@ -363,14 +363,14 @@ public struct ExternalPushChannelsView: View {
                 Toggle("", isOn: Binding(
                     get: { channel.enabled },
                     set: { newValue in
-                        guard !channel.isEnvReadOnly, !isToggling else { return }
+                        guard !isToggling else { return }
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         Task { await performToggle(channel, enabled: newValue) }
                     }
                 ))
                 .labelsHidden()
                 .fixedSize()
-                .disabled(channel.isEnvReadOnly || isToggling)
+                .disabled(isToggling)
             }
         }
         .padding(.vertical, 3)

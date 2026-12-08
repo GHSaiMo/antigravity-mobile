@@ -278983,90 +278983,90 @@
         }
       }
     },
-    "点击任一渠道查看或编辑配置；环境变量渠道仅支持连通性测试。": {
+    "点击任一渠道查看或编辑配置；环境变量渠道支持开关与连通性测试。": {
       "localizations": {
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "点击任一渠道查看或编辑配置；环境变量渠道仅支持连通性测试。"
+            "value": "点击任一渠道查看或编辑配置；环境变量渠道支持开关与连通性测试。"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tippe auf einen Kanal, um die Konfiguration anzuzeigen oder zu bearbeiten. Umgebungsvariablen-Kanäle unterstützen nur Verbindungstests."
+            "value": "Tippe auf einen Kanal, um die Konfiguration anzuzeigen oder zu bearbeiten. Umgebungsvariablen-Kanäle unterstützen Ein-/Ausschalten und Verbindungstests."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap any channel to view or edit its configuration. Environment-variable channels support connectivity testing only."
+            "value": "Tap any channel to view or edit its configuration. Environment-variable channels support toggling and connectivity testing."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca cualquier canal para ver o editar su configuración. Los canales por variable de entorno solo admiten pruebas de conectividad."
+            "value": "Toca cualquier canal para ver o editar su configuración. Los canales por variable de entorno admiten activar/desactivar y pruebas de conectividad."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touchez un canal pour consulter ou modifier sa configuration. Les canaux issus de variables d'environnement ne prennent en charge que le test de connectivité."
+            "value": "Touchez un canal pour consulter ou modifier sa configuration. Les canaux issus de variables d'environnement prennent en charge l'activation et le test de connectivité."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketuk saluran mana saja untuk melihat atau mengedit konfigurasi. Saluran variabel lingkungan hanya mendukung uji konektivitas."
+            "value": "Ketuk saluran mana saja untuk melihat atau mengedit konfigurasi. Saluran variabel lingkungan mendukung aktivasi dan uji konektivitas."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "各チャネルをタップして設定を表示・編集できます。環境変数チャネルは接続テストのみ対応しています。"
+            "value": "各チャネルをタップして設定を表示・編集できます。環境変数チャネルはオン・オフ切り替えと接続テストに対応しています。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "채널을 탭하여 설정을 보거나 편집할 수 있습니다. 환경 변수 채널은 연결 테스트만 지원합니다."
+            "value": "채널을 탭하여 설정을 보거나 편집할 수 있습니다. 환경 변수 채널은 켜기/끄기 및 연결 테스트를 지원합니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque em qualquer canal para ver ou editar sua configuração. Canais de variável de ambiente suportam apenas teste de conectividade."
+            "value": "Toque em qualquer canal para ver ou editar sua configuração. Canais de variável de ambiente suportam ativação e teste de conectividade."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите на любой канал, чтобы просмотреть или изменить настройки. Каналы из переменных окружения поддерживают только тест доставки."
+            "value": "Нажмите на любой канал, чтобы просмотреть или изменить настройки. Каналы из переменных окружения поддерживают переключение и тест доставки."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แตะที่ช่องทางใดก็ได้เพื่อดูหรือแก้ไขการตั้งค่า ช่องทางจากตัวแปรสภาพแวดล้อมรองรับเฉพาะการทดสอบการเชื่อมต่อเท่านั้น"
+            "value": "แตะที่ช่องทางใดก็ได้เพื่อดูหรือแก้ไขการตั้งค่า ช่องทางจากตัวแปรสภาพแวดล้อมรองรับการเปิด/ปิดและการทดสอบการเชื่อมต่อ"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Yapılandırmasını görüntülemek veya düzenlemek için herhangi bir kanala dokunun. Ortam değişkeni kanalları yalnızca bağlantı testini destekler."
+            "value": "Yapılandırmasını görüntülemek veya düzenlemek için herhangi bir kanala dokunun. Ortam değişkeni kanalları açma/kapama ve bağlantı testini destekler."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Chạm vào bất kỳ kênh nào để xem hoặc chỉnh sửa cấu hình. Kênh biến môi trường chỉ hỗ trợ kiểm tra kết nối."
+            "value": "Chạm vào bất kỳ kênh nào để xem hoặc chỉnh sửa cấu hình. Kênh biến môi trường hỗ trợ bật/tắt và kiểm tra kết nối."
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "點擊任一通道檢視或編輯設定；環境變數通道僅支援連線測試。"
+            "value": "點擊任一通道檢視或編輯設定；環境變數通道支援開關與連線測試。"
           }
         }
       }

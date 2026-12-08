@@ -155,30 +155,63 @@ func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
 		t.Fatalf("expected feishu secret cleared, got %q", reloadedFeishu.Secret)
 	}
 
-	// 5. Env channel merge & read-only protection
+	// 5. Env channel merge, toggle-only persistence, and read-only config/delete protection
 	t.Setenv("WEBHOOK_URL", "https://hooks.example.com/env-hook")
 	t.Setenv("WEBHOOK_SECRET", "env-secret-val")
 	all := store.ListMasked()
 	foundEnv := false
 	for _, m := range all {
-		if m.ID == "env-webhook" && m.Source == PushChannelSourceEnv && m.HasSecret {
+		if m.ID == "env-webhook" && m.Source == PushChannelSourceEnv && m.HasSecret && m.Enabled {
 			foundEnv = true
 		}
 	}
 	if !foundEnv {
-		t.Fatalf("expected env-webhook in ListMasked(), got %+v", all)
+		t.Fatalf("expected enabled env-webhook in ListMasked(), got %+v", all)
 	}
-	if _, err := store.Update("env-webhook", PushChannelInput{Enabled: boolPtr(false)}); !errors.Is(err, ErrReadOnlyEnvChannel) {
-		t.Fatalf("expected ErrReadOnlyEnvChannel on update, got %v", err)
+	// Non-toggle mutation on env channel must remain rejected
+	if _, err := store.Update("env-webhook", PushChannelInput{Name: "Mutated Env", Enabled: boolPtr(false)}); !errors.Is(err, ErrReadOnlyEnvChannel) {
+		t.Fatalf("expected ErrReadOnlyEnvChannel on non-toggle update, got %v", err)
+	}
+	if _, err := store.Update("env-webhook", PushChannelInput{URL: "https://evil.example.com/hook"}); !errors.Is(err, ErrReadOnlyEnvChannel) {
+		t.Fatalf("expected ErrReadOnlyEnvChannel on URL update, got %v", err)
 	}
 	if err := store.Delete("env-webhook"); !errors.Is(err, ErrReadOnlyEnvChannel) {
 		t.Fatalf("expected ErrReadOnlyEnvChannel on delete, got %v", err)
 	}
+	// Toggle-only disable on env channel succeeds, persists privately, and removes it from ListEnabled()
+	disabledEnv, err := store.Update("env-webhook", PushChannelInput{Enabled: boolPtr(false)})
+	if err != nil {
+		t.Fatalf("toggle-only disable on env channel failed: %v", err)
+	}
+	if disabledEnv.Enabled || disabledEnv.Source != PushChannelSourceEnv || !disabledEnv.HasSecret {
+		t.Fatalf("unexpected disabled env channel view: %+v", disabledEnv)
+	}
+	for _, en := range store.ListEnabled() {
+		if en.ID == "env-webhook" {
+			t.Fatalf("disabled env-webhook must not appear in ListEnabled()")
+		}
+	}
+	envStatePath := filepath.Join(tmpHome, ".multigravity", "push_channels_env_state.json")
+	securefile.AssertPrivateFile(t, envStatePath)
 
-	// 6. Reload from disk & Delete
+	// 6. Reload from disk preserves both stored channels and env channel disabled state, then re-enable & Delete
 	store2, err := NewWebhookChannelStore(storePath)
 	if err != nil {
 		t.Fatalf("reload store: %v", err)
+	}
+	if envAfterReload, ok := store2.Get("env-webhook"); !ok || envAfterReload.Enabled {
+		t.Fatalf("expected env-webhook to remain disabled after reload, got ok=%v ch=%+v", ok, envAfterReload)
+	}
+	reEnabledEnv, err := store2.Update("env-webhook", PushChannelInput{Enabled: boolPtr(true)})
+	if err != nil || !reEnabledEnv.Enabled {
+		t.Fatalf("expected re-enabling env-webhook to succeed, got ch=%+v err=%v", reEnabledEnv, err)
+	}
+	store3, err := NewWebhookChannelStore(storePath)
+	if err != nil {
+		t.Fatalf("reload store3: %v", err)
+	}
+	if envAfterReEnable, ok := store3.Get("env-webhook"); !ok || !envAfterReEnable.Enabled {
+		t.Fatalf("expected env-webhook to remain enabled after reload, got ok=%v ch=%+v", ok, envAfterReEnable)
 	}
 	if _, ok := store2.Get(barkMasked.ID); !ok {
 		t.Fatalf("expected persisted bark channel after reload")

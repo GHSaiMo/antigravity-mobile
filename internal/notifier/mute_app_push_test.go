@@ -328,6 +328,31 @@ func TestMuteAppPushWhenExternalActive_DispatchSemantics(t *testing.T) {
 			beforeEnvWH, atomic.LoadInt32(&webhookHits))
 	}
 
+	// 7b. Toggling the env-configured channel OFF immediately stops webhook delivery and restores App FCM + APNs.
+	if _, err := chStore.Update("env-webhook", PushChannelInput{Enabled: boolPtr(false)}); err != nil {
+		t.Fatalf("disable env channel: %v", err)
+	}
+	if disp.HasEnabledChannelForPayload(PushPayload{Category: "antigravity_complete"}) {
+		t.Fatalf("expected HasEnabledChannelForPayload=false after disabling env webhook")
+	}
+	beforeDisabledEnvApp := countApp()
+	beforeDisabledEnvAPNs := atomic.LoadInt32(&apnsHits)
+	beforeDisabledEnvWH := atomic.LoadInt32(&webhookHits)
+	if err := notif.NotifyCompleted("cid-env-disabled", "Env Disabled Task", 3); err != nil {
+		t.Fatalf("NotifyCompleted (env channel disabled): %v", err)
+	}
+	if countApp() != beforeDisabledEnvApp+1 || atomic.LoadInt32(&apnsHits) != beforeDisabledEnvAPNs+1 {
+		t.Fatalf("disabling env external channel must restore App push: app=%d->%d apns=%d->%d",
+			beforeDisabledEnvApp, countApp(), beforeDisabledEnvAPNs, atomic.LoadInt32(&apnsHits))
+	}
+	if atomic.LoadInt32(&webhookHits) != beforeDisabledEnvWH {
+		t.Fatalf("disabled env external channel must not receive push: webhook=%d->%d",
+			beforeDisabledEnvWH, atomic.LoadInt32(&webhookHits))
+	}
+	if _, err := chStore.Update("env-webhook", PushChannelInput{Enabled: boolPtr(true)}); err != nil {
+		t.Fatalf("re-enable env channel: %v", err)
+	}
+
 	// 8. Standalone webhook-only Notifier keeps IsEnabled() == true regardless of MuteAppPushWhenExternalActive.
 	webhookOnly := NewNotifier(config.NotificationConfig{Enabled: false})
 	webhookOnly.AttachWebhookDispatcher(disp)

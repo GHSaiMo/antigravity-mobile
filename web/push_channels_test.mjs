@@ -494,7 +494,8 @@ test("buildChannelRowElement is strictly XSS-safe (never uses innerHTML) and iso
   assert.equal(tested, "ch-xss");
   assert.deepEqual(toggled, ["ch-xss", false]);
 
-  // Env channel switch must be disabled (read-only) while test button remains active
+  // Env channel switch is toggleable while config/delete remain read-only
+  let envToggled = null;
   const envRow = PC.buildChannelRowElement(
     {
       id: "env-bark",
@@ -504,11 +505,16 @@ test("buildChannelRowElement is strictly XSS-safe (never uses innerHTML) and iso
       source: "env",
       url_masked: "https://api.day.app/****",
     },
-    {},
+    {
+      onToggle: (ch, val) => { envToggled = [ch.id, val]; },
+    },
     mockDoc
   );
   const envToggle = findNode(envRow, (n) => n.className === "ios-switch-input");
-  assert.equal(envToggle.disabled, true);
+  assert.equal(envToggle.disabled, false);
+  envToggle.checked = false;
+  envToggle.dispatch("change", { stopPropagation: () => {} });
+  assert.deepEqual(envToggled, ["env-bark", false]);
 });
 
 test("static contract guards: zero innerHTML in push_channels.js, zero magenta hex in .push-ch-* CSS, script order in index.html", () => {
@@ -530,7 +536,7 @@ test("static contract guards: zero innerHTML in push_channels.js, zero magenta h
   assert.ok(indexHtml.includes('id="push-channels-list"'));
   assert.ok(indexHtml.includes('id="btn-add-push-channel"'));
   assert.ok(indexHtml.includes('id="push-channel-dialog"'));
-  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=3"></script>');
+  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=4"></script>');
   const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js?');
   assert.ok(pushScriptIdx > 0 && initScriptIdx > pushScriptIdx, "push_channels.js must load right before init.js");
 
@@ -558,6 +564,10 @@ test("REST refresh, inline toggleChannelEnabled, and testChannelById wire correc
           }),
         };
       }
+      if (String(url) === "/api/v1/push/channels/env1" && opts.method === "PUT") {
+        const parsed = JSON.parse(opts.body);
+        return { ok: true, status: 200, json: async () => ({ channel: { id: "env1", type: "feishu", name: "Env Feishu", source: "env", has_url: true, ...parsed } }) };
+      }
       if (String(url) === "/api/v1/push/channels/c1" && opts.method === "PUT") {
         if (putShouldFail) {
           return { ok: false, status: 403, json: async () => ({ error: "forbidden on lan" }) };
@@ -575,18 +585,21 @@ test("REST refresh, inline toggleChannelEnabled, and testChannelById wire correc
   const loaded = await PC.refresh();
   assert.equal(loaded.length, 2);
 
-  // Toggling an env channel is rejected client-side without sending a PUT
+  // Toggling an env channel sends minimal toggle-only PUT {enabled}
   const envToggleRes = await PC.toggleChannelEnabled("env1", false);
-  assert.equal(envToggleRes, false);
-  assert.equal(calls.length, 1);
+  assert.equal(envToggleRes, true);
+  assert.equal(calls.length, 2);
+  assert.equal(calls[1].method, "PUT");
+  assert.equal(calls[1].url, "/api/v1/push/channels/env1");
+  assert.deepEqual(calls[1].body, { enabled: false });
 
   // Toggling a store channel calls PUT without secret fields
   const okToggle = await PC.toggleChannelEnabled("c1", false);
   assert.equal(okToggle, true);
-  assert.equal(calls[1].method, "PUT");
-  assert.equal(calls[1].url, "/api/v1/push/channels/c1");
-  assert.equal(calls[1].body.enabled, false);
-  assert.equal("url" in calls[1].body, false);
+  assert.equal(calls[2].method, "PUT");
+  assert.equal(calls[2].url, "/api/v1/push/channels/c1");
+  assert.equal(calls[2].body.enabled, false);
+  assert.equal("url" in calls[2].body, false);
 
   // Failed PUT rolls back cached enabled state
   putShouldFail = true;

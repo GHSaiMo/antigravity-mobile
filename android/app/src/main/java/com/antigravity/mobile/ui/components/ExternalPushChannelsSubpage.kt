@@ -477,8 +477,8 @@ private fun ExternalPushChannelRow(
             )
             Switch(
                 checked = channel.enabled,
-                onCheckedChange = if (channel.isEnv || isToggleBusy) null else onToggle,
-                enabled = !channel.isEnv && !isToggleBusy,
+                onCheckedChange = if (isToggleBusy) null else onToggle,
+                enabled = !isToggleBusy,
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = colors.accentIndigo,

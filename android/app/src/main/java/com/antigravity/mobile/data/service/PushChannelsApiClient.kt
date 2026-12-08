@@ -179,9 +179,6 @@ internal object DemoPushChannelsStore {
         val idx = items.indexOfFirst { it.id == id }
         if (idx < 0) return@synchronized Result.failure(IllegalStateException("推送渠道不存在".loc))
         val existing = items[idx]
-        if (existing.isEnv) {
-            return@synchronized Result.failure(IllegalStateException("环境变量渠道不可在界面删除，可点击测试验证连通性".loc))
-        }
         val updated = existing.copy(enabled = enabled)
         items[idx] = updated
         Result.success(updated)

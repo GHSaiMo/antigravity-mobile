@@ -333,4 +333,29 @@ class ExternalPushChannelTest {
             L10n.setLanguagePreference(prevPref)
         }
     }
+
+    @Test
+    fun demoEnvChannelSupportsTogglingWhileKeepingConfigAndDeleteReadOnly() {
+        val envChannel = DemoPushChannelsStore.list().first { it.isEnv }
+        val originalEnabled = envChannel.enabled
+        try {
+            val toggledOff = DemoPushChannelsStore.toggle(envChannel.id, !originalEnabled)
+            assertTrue(toggledOff.isSuccess)
+            assertEquals(!originalEnabled, toggledOff.getOrThrow().enabled)
+
+            val toggledBack = DemoPushChannelsStore.toggle(envChannel.id, originalEnabled)
+            assertTrue(toggledBack.isSuccess)
+            assertEquals(originalEnabled, toggledBack.getOrThrow().enabled)
+
+            assertTrue(DemoPushChannelsStore.delete(envChannel.id).isFailure)
+            assertTrue(
+                DemoPushChannelsStore.update(
+                    envChannel.id,
+                    ExternalPushChannelDraft.fromChannel(envChannel).copy(name = "Mutated Env")
+                ).isFailure
+            )
+        } finally {
+            DemoPushChannelsStore.toggle(envChannel.id, originalEnabled)
+        }
+    }
 }

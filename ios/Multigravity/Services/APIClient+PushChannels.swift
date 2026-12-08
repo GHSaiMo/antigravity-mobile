@@ -183,7 +183,7 @@ public final class ExternalPushChannelsStore {
 
     @discardableResult
     public func toggleChannel(_ channel: ExternalPushChannel, enabled: Bool) async -> Bool {
-        guard !channel.isEnvReadOnly, let idx = channels.firstIndex(where: { $0.id == channel.id }) else { return false }
+        guard let idx = channels.firstIndex(where: { $0.id == channel.id }) else { return false }
         let startEpoch = GatewayRuntimeState.shared.epoch
         let previous = channels[idx]
         let optimistic = previous.withEnabled(enabled)
