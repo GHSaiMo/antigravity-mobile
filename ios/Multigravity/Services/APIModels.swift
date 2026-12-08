@@ -185,6 +185,10 @@ public nonisolated struct GatewayStatusResponse: Codable, Sendable {
     public let status: String
     public let os: String?
     public let platform: String?
+    public let gatewayId: String?
+    public let gatewayName: String?
+    public let gatewayVersion: String?
+    public let gatewayArch: String?
     public let upstream: UpstreamInfo?
     public let upstreamReason: String?
     public let canLaunchUpstream: Bool?
@@ -198,6 +202,10 @@ public nonisolated struct GatewayStatusResponse: Codable, Sendable {
         case status
         case os
         case platform
+        case gatewayId = "gateway_id"
+        case gatewayName = "gateway_name"
+        case gatewayVersion = "gateway_version"
+        case gatewayArch = "gateway_arch"
         case upstream
         case upstreamReason = "upstream_reason"
         case canLaunchUpstream = "can_launch_upstream"

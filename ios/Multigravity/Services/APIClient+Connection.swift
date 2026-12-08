@@ -56,10 +56,11 @@ extension APIClient {
             }
             
             var decoded = try JSONDecoder().decode(GatewayStatusResponse.self, from: data)
-            if let plat = decoded.platform ?? decoded.os {
-                await MainActor.run {
+            await MainActor.run {
+                if let plat = decoded.platform ?? decoded.os {
                     AppSettings.shared.gatewayPlatform = plat
                 }
+                GatewayVersionGuard.shared.observeGatewayStatus(decoded)
             }
             let ifaceHeader = (httpResp.allHeaderFields["X-Antigravity-Interface"] as? String) ??
                               (httpResp.allHeaderFields["x-antigravity-interface"] as? String)

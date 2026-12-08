@@ -23,6 +23,8 @@ type GatewaySelfUpdateStatus struct {
 	CurrentVersion     string `json:"currentVersion"`
 	LatestVersion      string `json:"latestVersion,omitempty"`
 	Tag                string `json:"tag,omitempty"`
+	Channel            string `json:"channel,omitempty"`       // "stable" | "beta"
+	InstallMethod      string `json:"installMethod,omitempty"` // "standalone" | "homebrew" | "winget" | "dev" | "go_run" | "readonly" | "policy" | "unsupported"
 	UpdateAvailable    bool   `json:"updateAvailable"`
 	CanSelfUpdate      bool   `json:"canSelfUpdate"`
 	CannotUpdateReason string `json:"cannotUpdateReason,omitempty"`
@@ -49,17 +51,48 @@ var (
 )
 
 type gatewaySelfUpdateState struct {
-	mu               sync.Mutex
-	state            string
-	stageKind        string // structured stage key ("checking" | "up_to_date" | "restarting" | "completed_manual" | "")
-	stageMessage     string
-	targetVersion    string
-	latestTag        string
-	checkedLatestTag string
-	checkedLatestAt  time.Time
-	lastRunningCount int
-	lastErr          string
-	updatedAt        time.Time
+	mu                   sync.Mutex
+	state                string
+	stageKind            string // structured stage key ("checking" | "up_to_date" | "restarting" | "completed_manual" | "")
+	stageMessage         string
+	targetVersion        string
+	latestTag            string
+	activeChannel        string
+	checkedLatestTag     string
+	checkedLatestChannel string
+	checkedLatestAt      time.Time
+	lastRunningCount     int
+	lastErr              string
+	updatedAt            time.Time
+}
+
+const (
+	selfUpdateChannelStable = "stable"
+	selfUpdateChannelBeta   = "beta"
+)
+
+func resolveSelfUpdateChannel(queryChannel, queryBeta, bodyChannel string, bodyBeta bool, curVer string) string {
+	for _, raw := range []string{bodyChannel, queryChannel} {
+		switch strings.ToLower(strings.TrimSpace(raw)) {
+		case selfUpdateChannelBeta, "prerelease", "pre-release":
+			return selfUpdateChannelBeta
+		case selfUpdateChannelStable, "release":
+			return selfUpdateChannelStable
+		}
+	}
+	if bodyBeta {
+		return selfUpdateChannelBeta
+	}
+	switch strings.ToLower(strings.TrimSpace(queryBeta)) {
+	case "1", "true", "yes", "on":
+		return selfUpdateChannelBeta
+	case "0", "false", "no", "off":
+		return selfUpdateChannelStable
+	}
+	if strings.Contains(strings.TrimSpace(curVer), "-") {
+		return selfUpdateChannelBeta
+	}
+	return selfUpdateChannelStable
 }
 
 func (p *Proxy) healStaleSelfUpdateLocked(uiLang string, now time.Time) {
@@ -215,7 +248,20 @@ func (p *Proxy) inspectSelfUpdateCapability(curVer, lang string) updater.SelfUpd
 	return updater.InspectSelfUpdateCapabilityForLang("", curVer, lang)
 }
 
-func (p *Proxy) checkLatestSelfTag(ctx context.Context, curVer string, force bool) (string, error) {
+func (p *Proxy) checkLatestSelfTag(ctx context.Context, curVer, channel string, force bool) (string, error) {
+	if channel == selfUpdateChannelBeta {
+		if p.selfUpdateCheckBetaFn != nil {
+			return p.selfUpdateCheckBetaFn(ctx, curVer, force)
+		}
+		if p.selfUpdateCheckFn != nil {
+			return p.selfUpdateCheckFn(ctx, curVer, force)
+		}
+		tag, _, err := updater.CheckLatestBetaCached(ctx, curVer, force, updater.Options{
+			CurrentVersion: curVer,
+			Beta:           true,
+		})
+		return tag, err
+	}
 	if p.selfUpdateCheckFn != nil {
 		return p.selfUpdateCheckFn(ctx, curVer, force)
 	}
@@ -262,10 +308,13 @@ func (p *Proxy) safeRunningCount(ctx context.Context) int {
 	return 0
 }
 
-func buildReleaseURL(tag string) string {
+func buildReleaseURL(tag, channel string) string {
 	t := strings.TrimSpace(tag)
 	if t == "" {
 		return ""
+	}
+	if channel == selfUpdateChannelBeta && strings.Contains(t, "-") {
+		return fmt.Sprintf("%s/%s/releases/tag/%s", updater.DefaultGitHubBaseURL, updater.RepoFromEnv(), updater.BetaChannelTag)
 	}
 	return fmt.Sprintf("%s/%s/releases/tag/%s", updater.DefaultGitHubBaseURL, updater.RepoFromEnv(), t)
 }
@@ -302,6 +351,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	}
 
 	curVer := p.GatewayVersion()
+	channel := resolveSelfUpdateChannel(q.Get("channel"), q.Get("beta"), "", false, curVer)
 	capInfo := p.inspectSelfUpdateCapability(curVer, uiLang)
 	_, restartMode := p.selfRestartConfig()
 
@@ -323,9 +373,13 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	rawStageMsg := p.selfUpdate.stageMessage
 	targetVer := p.selfUpdate.targetVersion
 	jobLatestTag := p.selfUpdate.latestTag
+	jobActiveChannel := p.selfUpdate.activeChannel
 	jobErr := p.selfUpdate.lastErr
 	cachedRunningCount := p.selfUpdate.lastRunningCount
 	p.selfUpdate.mu.Unlock()
+	if active && jobActiveChannel != "" {
+		channel = jobActiveChannel
+	}
 	stageMsg := formatSelfUpdateStageMessage(uiLang, stageKind, rawStageMsg, targetVer)
 
 	var latestTag string
@@ -336,17 +390,18 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	} else {
 		ctx, cancel := context.WithTimeout(r.Context(), selfUpdateCheckTimeout)
 		defer cancel()
-		tag, err := p.checkLatestSelfTag(ctx, curVer, forceRefresh)
+		tag, err := p.checkLatestSelfTag(ctx, curVer, channel, forceRefresh)
 		latestTag = strings.TrimSpace(tag)
 		if err != nil {
 			checkErrMsg = err.Error()
 		} else if latestTag != "" {
 			p.selfUpdate.mu.Lock()
 			p.selfUpdate.checkedLatestTag = latestTag
+			p.selfUpdate.checkedLatestChannel = channel
 			p.selfUpdate.checkedLatestAt = time.Now()
 			p.selfUpdate.mu.Unlock()
 		}
-		if latestTag == "" && jobLatestTag != "" {
+		if latestTag == "" && jobLatestTag != "" && (jobActiveChannel == "" || jobActiveChannel == channel) {
 			latestTag = jobLatestTag
 		}
 		runningCount = p.safeRunningCount(r.Context())
@@ -356,7 +411,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	}
 
 	latestVer := updater.NormalizeVersion(latestTag)
-	if latestTag == "" && targetVer != "" {
+	if latestTag == "" && targetVer != "" && (jobActiveChannel == "" || jobActiveChannel == channel) {
 		latestVer = updater.NormalizeVersion(targetVer)
 		if t, err := updater.EnsureTag(latestVer); err == nil {
 			latestTag = t
@@ -368,8 +423,18 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		updateAvailable = updater.IsNewer(latestVer, curVer)
 	}
 
+	installMethod := strings.TrimSpace(capInfo.InstallMethod)
+	if installMethod == "" {
+		if capInfo.CanUpdate {
+			installMethod = "standalone"
+		} else {
+			installMethod = "unsupported"
+		}
+	}
+
 	if config.GetDisableRemoteUpdate() {
 		capInfo.CanUpdate = false
+		installMethod = "policy"
 		capInfo.Reason = i18n.T14For(
 			uiLang,
 			"宿主机策略已禁用远程更新",
@@ -394,6 +459,8 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		CurrentVersion:     curVer,
 		LatestVersion:      latestVer,
 		Tag:                latestTag,
+		Channel:            channel,
+		InstallMethod:      installMethod,
 		UpdateAvailable:    updateAvailable,
 		CanSelfUpdate:      capInfo.CanUpdate,
 		CannotUpdateReason: capInfo.Reason,
@@ -406,7 +473,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 		TargetVersion:      targetVer,
 		Error:              jobErr,
 		CheckError:         checkErrMsg,
-		ReleaseURL:         buildReleaseURL(latestTag),
+		ReleaseURL:         buildReleaseURL(latestTag, channel),
 	}
 	writeJSONStatus(w, http.StatusOK, resp)
 }
@@ -418,7 +485,9 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	}
 	uiLang := resolveRequestUILang(r)
 	var req struct {
-		Confirm bool `json:"confirm"`
+		Confirm bool   `json:"confirm"`
+		Channel string `json:"channel"`
+		Beta    bool   `json:"beta"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
 		writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
@@ -430,6 +499,8 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	}
 
 	curVer := p.GatewayVersion()
+	channel := resolveSelfUpdateChannel(r.URL.Query().Get("channel"), r.URL.Query().Get("beta"), req.Channel, req.Beta, curVer)
+	isBetaChannel := channel == selfUpdateChannelBeta
 	capInfo := p.inspectSelfUpdateCapability(curVer, uiLang)
 	if !capInfo.CanUpdate {
 		reason := capInfo.Reason
@@ -488,19 +559,23 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	var reusedTargetTag string
-	if rawTag := strings.TrimSpace(p.selfUpdate.checkedLatestTag); rawTag != "" &&
-		!strings.EqualFold(rawTag, updater.BetaChannelTag) &&
-		!p.selfUpdate.checkedLatestAt.IsZero() &&
-		now.Sub(p.selfUpdate.checkedLatestAt) <= selfUpdateCheckedTagMaxAge {
-		if validTag, err := updater.EnsureTag(rawTag); err == nil {
-			if curVer == "" || updater.IsNewer(updater.NormalizeVersion(validTag), curVer) {
-				reusedTargetTag = validTag
+	if !isBetaChannel {
+		if rawTag := strings.TrimSpace(p.selfUpdate.checkedLatestTag); rawTag != "" &&
+			(p.selfUpdate.checkedLatestChannel == "" || p.selfUpdate.checkedLatestChannel == selfUpdateChannelStable) &&
+			!strings.EqualFold(rawTag, updater.BetaChannelTag) &&
+			!p.selfUpdate.checkedLatestAt.IsZero() &&
+			now.Sub(p.selfUpdate.checkedLatestAt) <= selfUpdateCheckedTagMaxAge {
+			if validTag, err := updater.EnsureTag(rawTag); err == nil {
+				if curVer == "" || updater.IsNewer(updater.NormalizeVersion(validTag), curVer) {
+					reusedTargetTag = validTag
+				}
 			}
 		}
 	}
 	p.selfUpdate.state = "checking"
 	p.selfUpdate.stageKind = "checking"
 	p.selfUpdate.stageMessage = formatSelfUpdateStageMessage(uiLang, "checking", "", "")
+	p.selfUpdate.activeChannel = channel
 	if reusedTargetTag != "" {
 		p.selfUpdate.targetVersion = updater.NormalizeVersion(reusedTargetTag)
 		p.selfUpdate.latestTag = reusedTargetTag
@@ -533,6 +608,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		res, err := p.runSelfUpdate(ctx, updater.Options{
 			CurrentVersion: curVer,
 			TargetVersion:  reusedTargetTag,
+			Beta:           isBetaChannel,
 			Out:            io.Discard,
 			Lang:           uiLang,
 			OnProgress: func(stage, detail string) {
@@ -570,7 +646,11 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		}
 
 		if res.Tag != "" {
-			updater.SaveCachedLatestTag(res.Tag)
+			if isBetaChannel {
+				updater.SaveCachedLatestBetaTag(res.Tag)
+			} else {
+				updater.SaveCachedLatestTag(res.Tag)
+			}
 		}
 
 		slog.Info("✅ [SelfUpdate] mgy 新版本已校验并替换就绪",

@@ -6481,15 +6481,28 @@
     });
   }
 
-  async function loadSelfUpdateStatus(refresh) {
+  async function loadSelfUpdateStatus(refresh, channelOverride) {
     if (cockpitState.loadingSelfUpdate) return;
+    if (channelOverride === "stable" || channelOverride === "beta") {
+      cockpitState.selfUpdateChannel = channelOverride;
+    }
     cockpitState.loadingSelfUpdate = true;
     const m0 = getLiveCockpitModal();
     if (m0 && cockpitState.tab === "system") renderCockpitBody(m0, { resetScroll: false });
     try {
-      const res = await fetch(`/gateway/self/update${refresh ? "?refresh=1" : ""}`, { credentials: "same-origin" });
+      const params = [];
+      if (refresh) params.push("refresh=1");
+      if (cockpitState.selfUpdateChannel === "beta" || cockpitState.selfUpdateChannel === "stable") {
+        params.push("channel=" + encodeURIComponent(cockpitState.selfUpdateChannel));
+      }
+      const qs = params.length ? "?" + params.join("&") : "";
+      const res = await fetch(`/gateway/self/update${qs}`, { credentials: "same-origin" });
       if (res.ok) {
-        cockpitState.selfUpdate = await res.json();
+        const st = await res.json();
+        cockpitState.selfUpdate = st;
+        if (!cockpitState.selfUpdateChannel && (st.channel === "beta" || st.channel === "stable")) {
+          cockpitState.selfUpdateChannel = st.channel;
+        }
       }
     } catch (_) {
     } finally {
@@ -6508,14 +6521,24 @@
     const m0 = getLiveCockpitModal();
     if (m0 && cockpitState.tab === "system") renderCockpitBody(m0, { resetScroll: false });
     try {
+      const ch = cockpitState.selfUpdateChannel || (cockpitState.selfUpdate && cockpitState.selfUpdate.channel) || "stable";
       const res = await fetch("/gateway/self/update/apply", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: "{}"
+        body: JSON.stringify({ confirm: true, channel: ch })
       });
       if (res.ok) {
-        cockpitState.selfUpdate = await res.json();
+        const applyRes = await res.json();
+        if (cockpitState.selfUpdate) {
+          cockpitState.selfUpdate = Object.assign({}, cockpitState.selfUpdate, {
+            state: applyRes.state || "checking",
+            stageMessage: applyRes.message || "",
+            error: applyRes.error || ""
+          });
+        } else {
+          cockpitState.selfUpdate = applyRes;
+        }
       }
     } catch (_) {
     } finally {
@@ -6603,6 +6626,9 @@
     }
     const verText = `v${String(st.currentVersion || "").replace(/^v/i, "")}` + (st.latestVersion ? ` → v${String(st.latestVersion).replace(/^v/i, "")}` : "");
     const statusMsg = st.stageMessage || st.error || st.checkError || (st.updateAvailable ? newVerLbl : upToDateLbl);
+    const activeCh = cockpitState.selfUpdateChannel || st.channel || (String(st.currentVersion || "").includes("-") ? "beta" : "stable");
+    const stableLbl = pick14("正式版", "正式版", "Stable", "安定版", "Kararlı", "Ổn định", "정식", "Estável", "Стабильная", "Estable", "Stabil", "Stable", "Stabil", "เสถียร");
+    const betaLbl = "Beta";
     const canApply = Boolean(st.updateAvailable && st.canSelfUpdate && !cockpitState.applyingSelfUpdate && (st.state === "idle" || st.state === "failed" || !st.state));
     return `
       <div class="mgy-sc-sec-title">${esc(secTitle)}</div>
@@ -6613,7 +6639,11 @@
             <div class="mgy-sc-row-desc" style="font-variant-numeric:tabular-nums;">${esc(verText)} · ${esc(statusMsg)}</div>
             ${st.updateAvailable && !st.canSelfUpdate && st.cannotUpdateReason ? `<div style="font-size:11.5px;color:var(--mgy-orange);margin-top:4px;">${esc(st.cannotUpdateReason)}</div>` : ""}
           </div>
-          <div style="display:inline-flex;gap:6px;flex-shrink:0;">
+          <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;flex-wrap:wrap;">
+            <span style="display:inline-flex;border:1px solid var(--mgy-border);border-radius:8px;overflow:hidden;">
+              <button data-su-channel="stable" type="button" class="mgy-sc-btn sm${activeCh === "stable" ? " primary" : ""}" style="border:0;border-radius:0;" ${cockpitState.loadingSelfUpdate ? "disabled" : ""}>${esc(stableLbl)}</button>
+              <button data-su-channel="beta" type="button" class="mgy-sc-btn sm${activeCh === "beta" ? " primary" : ""}" style="border:0;border-radius:0;" ${cockpitState.loadingSelfUpdate ? "disabled" : ""}>${esc(betaLbl)}</button>
+            </span>
             <button data-su-check type="button" class="mgy-sc-btn sm" ${cockpitState.loadingSelfUpdate ? "disabled" : ""}>${cockpitState.loadingSelfUpdate ? "…" : esc(checkLbl)}</button>
             ${canApply ? `<button data-su-apply type="button" class="mgy-sc-btn primary sm">${esc(applyLbl)}</button>` : ""}
           </div>
@@ -7318,6 +7348,12 @@
       bindNotificationControlEvents(bodyEl, () => renderCockpitBody(modal, { resetScroll: false }));
       const suCheck = bodyEl.querySelector("[data-su-check]");
       if (suCheck) suCheck.addEventListener("click", () => loadSelfUpdateStatus(true));
+      bodyEl.querySelectorAll("[data-su-channel]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const ch = btn.getAttribute("data-su-channel");
+          if (ch === "stable" || ch === "beta") loadSelfUpdateStatus(true, ch);
+        });
+      });
       const suApply = bodyEl.querySelector("[data-su-apply]");
       if (suApply) suApply.addEventListener("click", () => applySelfUpdate());
     } else if (tab === "accounts") {

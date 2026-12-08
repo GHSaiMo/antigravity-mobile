@@ -52,6 +52,8 @@ type GatewayStatus struct {
 	Platform              string                  `json:"platform,omitempty"`
 	GatewayID             string                  `json:"gateway_id,omitempty"`
 	GatewayName           string                  `json:"gateway_name,omitempty"`
+	GatewayVersion        string                  `json:"gateway_version,omitempty"`
+	GatewayArch           string                  `json:"gateway_arch,omitempty"`
 	Summary               *GatewaySummary         `json:"summary,omitempty"`
 	Upstream              *inspector.InstanceInfo `json:"upstream,omitempty"`
 	UpstreamReason        string                  `json:"upstream_reason,omitempty"`
@@ -200,9 +202,10 @@ type Proxy struct {
 
 	// Gateway self-update job state & test hooks
 	selfUpdate        gatewaySelfUpdateState
-	selfUpdateCapFn   func(curVer string) updater.SelfUpdateCapability
-	selfUpdateCheckFn func(ctx context.Context, curVer string, force bool) (string, error)
-	selfUpdateRunFn   func(ctx context.Context, opts updater.Options) (*updater.Result, error)
+	selfUpdateCapFn       func(curVer string) updater.SelfUpdateCapability
+	selfUpdateCheckFn     func(ctx context.Context, curVer string, force bool) (string, error)
+	selfUpdateCheckBetaFn func(ctx context.Context, curVer string, force bool) (string, error)
+	selfUpdateRunFn       func(ctx context.Context, opts updater.Options) (*updater.Result, error)
 	selfRestartDelay  time.Duration
 
 	// Desktop remote manifest update check cache & test hook
@@ -2006,6 +2009,8 @@ func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
 		Platform:              runtime.GOOS,
 		GatewayID:             gwID,
 		GatewayName:           gwName,
+		GatewayVersion:        p.GatewayVersion(),
+		GatewayArch:           runtime.GOARCH,
 		Summary:               summary,
 		Upstream:              publicInstanceInfo(cur),
 		UpstreamReason:        upstreamReason,

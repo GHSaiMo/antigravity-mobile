@@ -999,6 +999,7 @@ public extension Notification.Name {
     static let openConversationFromTaskCenter = Notification.Name("openConversationFromTaskCenter")
     static let startNewSessionForWorkspace = Notification.Name("startNewSessionForWorkspace")
     static let startAutomationPromptSession = Notification.Name("startAutomationPromptSession")
+    static let startGatewayUpgradeAgentSession = Notification.Name("startGatewayUpgradeAgentSession")
     static let openAccountQuotaSheet = Notification.Name("openAccountQuotaSheet")
 }
 

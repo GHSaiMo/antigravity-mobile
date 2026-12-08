@@ -405,11 +405,20 @@ data class DesktopApplyUpdateResponse(
 )
 
 @Serializable
+data class GatewayVersionInfo(
+    val version: String? = null,
+    @kotlinx.serialization.SerialName("app_name") val appName: String? = null,
+    val os: String? = null
+)
+
+@Serializable
 data class GatewaySelfUpdateStatus(
     val ok: Boolean = false,
     val currentVersion: String? = null,
     val latestVersion: String? = null,
     val tag: String? = null,
+    val channel: String? = null,
+    val installMethod: String? = null,
     val updateAvailable: Boolean = false,
     val canSelfUpdate: Boolean = false,
     val cannotUpdateReason: String? = null,

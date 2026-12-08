@@ -4,6 +4,10 @@ import SwiftUI
 import UIKit
 import UserNotifications
 
+public enum SettingsInitialDestination: Hashable, Sendable {
+    case hostUpdates
+}
+
 public struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
@@ -13,6 +17,9 @@ public struct SettingsSheet: View {
     @State private var pushManager = PushNotificationManager.shared
     @State private var aiAssist = AIAssistManager.shared
     @State private var tipJar = TipJarManager.shared
+    @State private var versionGuard = GatewayVersionGuard.shared
+    @State private var navPath = NavigationPath()
+    @State private var hasAppliedInitialDestination: Bool = false
     @State private var showTipJarSheet: Bool = false
     @State private var showClearCacheAlert: Bool = false
     @State private var showUnpairAlert: Bool = false
@@ -38,18 +45,21 @@ public struct SettingsSheet: View {
     @State private var localCacheBytes: Int64? = nil
     @State private var settingsSearchQuery: String = ""
     public let linkMonitor: ConversationEventsClient?
+    public let initialDestination: SettingsInitialDestination?
     public let onAddGateway: (() -> Void)?
     
     public init(
         linkMonitor: ConversationEventsClient? = nil,
+        initialDestination: SettingsInitialDestination? = nil,
         onAddGateway: (() -> Void)? = nil
     ) {
         self.linkMonitor = linkMonitor
+        self.initialDestination = initialDestination
         self.onAddGateway = onAddGateway
     }
     
     public var body: some View {
-        NavigationStack {
+        NavigationStack(path: $navPath) {
             Form {
                 if !settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     settingsSearchResultsSection
@@ -570,26 +580,26 @@ public struct SettingsSheet: View {
                     HStack {
                         Text("版本")
                         Spacer()
-                        Text(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "1.3.0")
+                        Text(versionGuard.clientVersionDisplay)
                             .foregroundColor(.secondary)
                     }
                     if settings.isPaired && !settings.isDemoMode {
-                        let anyHostUpdate = (desktopUpdateStatus?.hasUpdate == true) || (gatewayUpdateStatus?.hasUpdate == true)
+                        let gwBehind = versionGuard.activeMismatch != nil
+                        let anyHostUpdate = (desktopUpdateStatus?.hasUpdate == true) || (gatewayUpdateStatus?.hasUpdate == true) || gwBehind
                         let hasHostStatus = (desktopUpdateStatus != nil) || (gatewayUpdateStatus != nil)
-                        NavigationLink {
-                            DesktopUpdateSheet(
-                                initialStatus: desktopUpdateStatus,
-                                initialGatewayStatus: gatewayUpdateStatus,
-                                onStatusUpdated: { dStatus, gStatus in
-                                    if let dStatus { desktopUpdateStatus = dStatus }
-                                    if let gStatus { gatewayUpdateStatus = gStatus }
-                                }
-                            )
-                        } label: {
+                        NavigationLink(value: SettingsInitialDestination.hostUpdates) {
                             HStack(spacing: 6) {
                                 Text("宿主机更新")
                                 Spacer()
-                                if anyHostUpdate {
+                                if gwBehind {
+                                    Text("版本落后")
+                                        .font(.system(size: 10.5, weight: .semibold))
+                                        .foregroundColor(.white)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.orange)
+                                        .clipShape(Capsule())
+                                } else if anyHostUpdate {
                                     Text("有新版")
                                         .font(.system(size: 10.5, weight: .semibold))
                                         .foregroundColor(.white)
@@ -742,9 +752,28 @@ public struct SettingsSheet: View {
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .presentationDragIndicator(.visible)
+            .navigationDestination(for: SettingsInitialDestination.self) { dest in
+                switch dest {
+                case .hostUpdates:
+                    DesktopUpdateSheet(
+                        initialStatus: desktopUpdateStatus,
+                        initialGatewayStatus: gatewayUpdateStatus,
+                        onStatusUpdated: { dStatus, gStatus in
+                            if let dStatus { desktopUpdateStatus = dStatus }
+                            if let gStatus { gatewayUpdateStatus = gStatus }
+                        }
+                    )
+                }
+            }
         }
         .presentationDragIndicator(.visible)
         .onAppear {
+            if !hasAppliedInitialDestination, let dest = initialDestination {
+                hasAppliedInitialDestination = true
+                if settings.isPaired && !settings.isDemoMode {
+                    navPath.append(dest)
+                }
+            }
             openedProfileId = GatewayProfileStore.shared.activeProfileId
             let curLan = settings.lanServerURL ?? ""
             let curCustom = settings.customServerURL ?? ""
@@ -824,7 +853,11 @@ public struct SettingsSheet: View {
                 }
                 if !settings.isDemoMode {
                     async let desktopUpd = try? APIClient.shared.fetchDesktopUpdateStatus(baseURL: gwUrl)
-                    async let gwUpd = try? APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gwUrl, refresh: false)
+                    async let gwUpd = try? APIClient.shared.fetchGatewaySelfUpdateStatus(
+                        baseURL: gwUrl,
+                        refresh: false,
+                        channel: versionGuard.preferredGatewayChannel
+                    )
                     async let fileLimits = try? APIClient.shared.fetchFileTransferLimits(baseURL: gwUrl)
                     async let managedQueueOn = try? APIClient.shared.fetchManagedQueueEnabled(baseURL: gwUrl)
                     await settings.syncUIPreferencesFromGateway(baseURL: gwUrl)

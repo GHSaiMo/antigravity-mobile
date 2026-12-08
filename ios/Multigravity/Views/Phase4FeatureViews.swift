@@ -819,16 +819,19 @@ public struct DesktopUpdateSheet: View {
     @State private var desktopErrorText: String? = nil
 
     @State private var gatewayStatus: GatewaySelfUpdateStatus?
+    @State private var selectedGatewayChannel: String
     @State private var isApplyingGateway: Bool = false
     @State private var isWaitingGatewayReconnect: Bool = false
     @State private var showConfirmGatewayApply: Bool = false
     @State private var gatewayMessageText: String? = nil
     @State private var gatewayErrorText: String? = nil
     @State private var gatewayUnsupported: Bool = false
+    @State private var copiedUpgradeCommand: Bool = false
     @State private var loadTask: Task<Void, Never>? = nil
     @State private var loadGeneration: UInt64 = 0
     @State private var isForcedLoadInFlight: Bool = false
     @State private var gatewayPollTask: Task<Void, Never>? = nil
+    @State private var versionGuard = GatewayVersionGuard.shared
 
     public init(
         initialStatus: DesktopUpdateStatus? = nil,
@@ -840,6 +843,9 @@ public struct DesktopUpdateSheet: View {
         self.onStatusUpdated = onStatusUpdated
         _status = State(initialValue: initialStatus)
         _gatewayStatus = State(initialValue: initialGatewayStatus)
+        let defaultCh = initialGatewayStatus?.channel
+            ?? (GatewayVersionGuard.shared.isClientBeta ? "beta" : "stable")
+        _selectedGatewayChannel = State(initialValue: defaultCh == "beta" ? "beta" : "stable")
     }
 
     private var gatewayURL: URL? { AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL }
@@ -860,6 +866,9 @@ public struct DesktopUpdateSheet: View {
         if let cur = gatewayStatus?.currentVersion, !cur.isEmpty {
             return "v\(cur)"
         }
+        if let cached = versionGuard.lastKnownGatewayVersion, !cached.isEmpty {
+            return "v\(cached)"
+        }
         return String(localized: "未知")
     }
 
@@ -868,12 +877,38 @@ public struct DesktopUpdateSheet: View {
         return "v\(latest)"
     }
 
+    private var isGatewayBehindClient: Bool {
+        let gwVer = gatewayStatus?.currentVersion ?? versionGuard.lastKnownGatewayVersion ?? ""
+        return GatewayVersionGuard.isGatewayBehindClient(
+            gatewayVersion: gwVer,
+            clientVersion: versionGuard.clientReleaseVersion
+        )
+    }
+
+    private var isLegacyBetaChannelUnsupported: Bool {
+        selectedGatewayChannel == "beta"
+            && isGatewayBehindClient
+            && gatewayStatus != nil
+            && gatewayStatus?.channel != "beta"
+            && gatewayStatus?.hasUpdate != true
+    }
+
+    private var shouldShowAgentFallback: Bool {
+        guard !isGatewayBusy else { return false }
+        if gatewayUnsupported { return true }
+        if let err = gatewayErrorText, !err.isEmpty { return true }
+        if let checkErr = gatewayStatus?.checkError, !checkErr.isEmpty { return true }
+        if gatewayStatus?.hasUpdate == true && gatewayStatus?.canSelfUpdate != true { return true }
+        if isLegacyBetaChannelUnsupported { return true }
+        return false
+    }
+
     private var isGatewayBusy: Bool {
         isApplyingGateway || isWaitingGatewayReconnect || (gatewayStatus?.isInProgress == true)
     }
 
     private var anyHasUpdate: Bool {
-        (status?.hasUpdate == true) || (gatewayStatus?.hasUpdate == true)
+        (status?.hasUpdate == true) || (gatewayStatus?.hasUpdate == true) || isGatewayBehindClient
     }
 
     private var hasAnyLoadedData: Bool {
@@ -887,6 +922,7 @@ public struct DesktopUpdateSheet: View {
     private var heroAccentColor: Color {
         if isLoading && !hasAnyLoadedData { return .secondary }
         if bothFailed { return .orange }
+        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true && !isGatewayBusy { return .orange }
         if anyHasUpdate || isGatewayBusy { return .indigo }
         return .green
     }
@@ -894,6 +930,7 @@ public struct DesktopUpdateSheet: View {
     private var heroBadgeSymbol: String? {
         if isLoading && !hasAnyLoadedData { return nil }
         if bothFailed { return "exclamationmark.circle.fill" }
+        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true && !isGatewayBusy { return "exclamationmark.triangle.fill" }
         if anyHasUpdate || isGatewayBusy { return "arrow.down.circle.fill" }
         if hasAnyLoadedData { return "checkmark.circle.fill" }
         return nil
@@ -909,6 +946,9 @@ public struct DesktopUpdateSheet: View {
         if isWaitingGatewayReconnect {
             return String(localized: "正在重启网关...")
         }
+        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true {
+            return String(localized: "网关版本落后于手机端")
+        }
         if anyHasUpdate {
             return String(localized: "发现新版本")
         }
@@ -920,6 +960,9 @@ public struct DesktopUpdateSheet: View {
         if bothFailed { return nil }
         if isWaitingGatewayReconnect {
             return String(localized: "mgy 网关正在重启并恢复连接，请稍候")
+        }
+        if isGatewayBehindClient && gatewayStatus?.hasUpdate != true {
+            return String(localized: "手机端 \(versionGuard.clientVersionDisplay) 高于当前网关 \(gatewayCurrentVersionDisplay)，版本不匹配可能导致部分新功能缺失或异常")
         }
         let dUp = status?.hasUpdate == true
         let gUp = gatewayStatus?.hasUpdate == true
@@ -1198,24 +1241,79 @@ public struct DesktopUpdateSheet: View {
         VStack(alignment: .leading, spacing: 10) {
             sectionHeaderRow(
                 title: String(localized: "mgy 网关"),
-                badgeText: gatewayStatus?.hasUpdate == true ? String(localized: "有新版") : nil
+                badgeText: isGatewayBehindClient
+                    ? String(localized: "版本落后")
+                    : (gatewayStatus?.hasUpdate == true ? String(localized: "有新版") : nil)
             )
 
             if gatewayUnsupported {
+                VStack(spacing: 0) {
+                    versionRow(
+                        title: String(localized: "当前手机端版本"),
+                        value: versionGuard.clientVersionDisplay,
+                        valueColor: .primary,
+                        valueWeight: .semibold
+                    )
+                    Divider().padding(.leading, 18)
+                    versionRow(
+                        title: String(localized: "当前网关版本"),
+                        value: gatewayCurrentVersionDisplay,
+                        valueColor: isGatewayBehindClient ? .orange : .secondary,
+                        valueWeight: .semibold
+                    )
+                }
+                .background(Color(uiColor: .secondarySystemGroupedBackground))
+                .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .stroke(cardBorderColor, lineWidth: 0.5)
+                )
+
                 noticeBanner(
                     icon: "info.circle.fill",
-                    color: .secondary,
-                    text: String(localized: "当前网关版本暂不支持远程自更新检测，请在电脑端执行 mgy update 升级。"),
+                    color: .orange,
+                    text: String(localized: "当前网关版本暂不支持远程自更新检测，请在电脑端执行 mgy update 升级，或一键转发给 Agent 协助升级。"),
                     textColor: .secondary
                 )
             } else {
                 VStack(spacing: 0) {
                     versionRow(
-                        title: String(localized: "当前网关版本"),
-                        value: gatewayCurrentVersionDisplay,
-                        valueColor: gatewayStatus != nil ? .primary : .secondary,
+                        title: String(localized: "当前手机端版本"),
+                        value: versionGuard.clientVersionDisplay,
+                        valueColor: .primary,
                         valueWeight: .semibold
                     )
+                    Divider()
+                        .padding(.leading, 18)
+                    versionRow(
+                        title: String(localized: "当前网关版本"),
+                        value: gatewayCurrentVersionDisplay,
+                        valueColor: isGatewayBehindClient ? .orange : (gatewayStatus != nil ? .primary : .secondary),
+                        valueWeight: .semibold
+                    )
+                    Divider()
+                        .padding(.leading, 18)
+                    HStack(spacing: 12) {
+                        Text("更新通道")
+                            .font(.system(size: 15))
+                            .foregroundColor(.secondary)
+                        Spacer(minLength: 12)
+                        Picker("更新通道", selection: $selectedGatewayChannel) {
+                            Text("正式版").tag("stable")
+                            Text("Beta").tag("beta")
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 152)
+                        .disabled(isLoading || isGatewayBusy)
+                        .onChange(of: selectedGatewayChannel) { _, _ in
+                            guard !isGatewayBusy else { return }
+                            gatewayMessageText = nil
+                            gatewayErrorText = nil
+                            Task { await runLoadAllUpdates(forceGatewayRefresh: true) }
+                        }
+                    }
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 11)
                     if let latest = gatewayLatestVersionDisplay {
                         Divider()
                             .padding(.leading, 18)
@@ -1242,6 +1340,17 @@ public struct DesktopUpdateSheet: View {
                     RoundedRectangle(cornerRadius: 16, style: .continuous)
                         .stroke(cardBorderColor, lineWidth: 0.5)
                 )
+
+                if isGatewayBehindClient && !isGatewayBusy {
+                    noticeBanner(
+                        icon: "exclamationmark.triangle.fill",
+                        color: .orange,
+                        text: isLegacyBetaChannelUnsupported
+                            ? String(localized: "当前网关版本落后于手机端，可能导致部分新功能缺失或接口异常；旧版网关暂不支持远程直切 Beta 通道，可点击下方按钮转发给 Agent 协助升级。")
+                            : String(localized: "当前网关版本落后于手机端，版本不匹配可能导致部分新功能缺失或接口异常，建议升级至匹配版本。"),
+                        textColor: .secondary
+                    )
+                }
 
                 if isGatewayBusy {
                     HStack(spacing: 12) {
@@ -1283,7 +1392,9 @@ public struct DesktopUpdateSheet: View {
                             showConfirmGatewayApply = true
                         } label: {
                             HStack(spacing: 8) {
-                                Text(String(localized: "升级并重启 mgy 网关"))
+                                Text(selectedGatewayChannel == "beta"
+                                     ? String(localized: "升级并重启 mgy 网关 (Beta)")
+                                     : String(localized: "升级并重启 mgy 网关"))
                                     .font(.system(size: 15.5, weight: .semibold))
                             }
                             .frame(maxWidth: .infinity)
@@ -1304,7 +1415,70 @@ public struct DesktopUpdateSheet: View {
                     }
                 }
             }
+
+            if shouldShowAgentFallback {
+                let cmd = versionGuard.recommendedUpgradeCommand(
+                    gatewayStatus: gatewayStatus,
+                    isBeta: selectedGatewayChannel == "beta"
+                )
+                VStack(spacing: 8) {
+                    Button {
+                        handoffGatewayUpgradeToAgent()
+                    } label: {
+                        HStack(spacing: 8) {
+                            Image(systemName: "arrow.turn.up.right")
+                                .font(.system(size: 14, weight: .semibold))
+                            Text(String(localized: "转发给 Agent 协助升级/排查"))
+                                .font(.system(size: 15, weight: .semibold))
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.large)
+                    .tint(.indigo)
+                    .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+
+                    Button {
+                        UIPasteboard.general.string = cmd
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        copiedUpgradeCommand = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 2.0) {
+                            copiedUpgradeCommand = false
+                        }
+                    } label: {
+                        HStack(spacing: 6) {
+                            Image(systemName: copiedUpgradeCommand ? "checkmark" : "doc.on.doc")
+                                .font(.system(size: 12.5, weight: .medium))
+                            Text(copiedUpgradeCommand ? String(localized: "已复制命令：\(cmd)") : String(localized: "复制升级命令：\(cmd)"))
+                                .font(.system(size: 13, weight: .medium, design: .monospaced))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 3)
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.regular)
+                    .tint(.secondary)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+            }
         }
+    }
+
+    private func handoffGatewayUpgradeToAgent() {
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        let prompt = versionGuard.buildAgentUpgradePrompt(
+            gatewayStatus: gatewayStatus,
+            errorMessage: gatewayErrorText,
+            unsupported: gatewayUnsupported,
+            isBeta: selectedGatewayChannel == "beta"
+        )
+        NotificationCenter.default.post(
+            name: .startGatewayUpgradeAgentSession,
+            object: prompt
+        )
     }
 
     private func sectionHeaderRow(title: String, badgeText: String?) -> some View {
@@ -1435,12 +1609,14 @@ public struct DesktopUpdateSheet: View {
 
     @MainActor
     private func loadGatewayUpdate(gw: URL, refresh: Bool, generation: UInt64) async {
+        let reqChannel = selectedGatewayChannel
         do {
-            let gSt = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gw, refresh: refresh)
+            let gSt = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: gw, refresh: refresh, channel: reqChannel)
             guard loadGeneration == generation, !Task.isCancelled else { return }
             gatewayUnsupported = false
             gatewayStatus = gSt
             gatewayErrorText = nil
+            versionGuard.observeSelfUpdateStatus(gSt)
             if gSt.state == "failed", let err = gSt.error, !err.isEmpty {
                 gatewayErrorText = err
             }
@@ -1455,6 +1631,7 @@ public struct DesktopUpdateSheet: View {
             if Task.isCancelled || loadGeneration != generation { return }
             if case .serverError(let code, _) = apiErr, code == 404 {
                 gatewayUnsupported = true
+                versionGuard.checkIfNeeded(force: false, allowAlert: false)
             } else {
                 gatewayErrorText = apiErr.localizedDescription
             }
@@ -1487,8 +1664,9 @@ public struct DesktopUpdateSheet: View {
         gatewayMessageText = nil
         let prevVer = gatewayStatus?.currentVersion ?? ""
         let expectedVer = gatewayStatus?.latestVersion
+        let reqChannel = selectedGatewayChannel
         do {
-            let resp = try await APIClient.shared.applyGatewaySelfUpdate(baseURL: gw)
+            let resp = try await APIClient.shared.applyGatewaySelfUpdate(baseURL: gw, channel: reqChannel)
             if resp.ok == false {
                 isApplyingGateway = false
                 gatewayErrorText = resp.error ?? String(localized: "触发 mgy 网关更新失败")
@@ -1524,8 +1702,9 @@ public struct DesktopUpdateSheet: View {
                 // Dynamically read the latest active gateway URL on every poll so a gateway restart that
                 // migrates from a legacy Cloudflare tunnel to the E2EE relay pool (or another VPS) heals cleanly.
                 let pollBaseURL = gatewayURL ?? gw
+                let pollChannel = selectedGatewayChannel
                 do {
-                    let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: pollBaseURL, refresh: false)
+                    let st = try await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: pollBaseURL, refresh: false, channel: pollChannel)
                     consecutiveErrors = 0
                     errorStartedAt = nil
                     gatewayStatus = st
@@ -1571,10 +1750,12 @@ public struct DesktopUpdateSheet: View {
                             gatewayMessageText = st.stageMessage ?? String(localized: "mgy 网关更新完成")
                         }
                         let refreshBaseURL = gatewayURL ?? pollBaseURL
-                        if let refreshed = try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true) {
+                        if let refreshed = try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true, channel: pollChannel) {
                             gatewayStatus = refreshed
+                            versionGuard.observeSelfUpdateStatus(refreshed)
                             onStatusUpdated?(status, refreshed)
                         } else {
+                            versionGuard.observeSelfUpdateStatus(st)
                             onStatusUpdated?(status, st)
                         }
                         return

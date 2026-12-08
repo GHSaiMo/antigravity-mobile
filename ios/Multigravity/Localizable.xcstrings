@@ -279774,6 +279774,2998 @@
           }
         }
       }
+    },
+    "测试版 (Beta)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "测试版 (Beta)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "測試版 (Beta)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ベータ版 (Beta)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thử nghiệm (Beta)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "베타 (Beta)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Бета (Beta)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bêta (Beta)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Beta"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เบต้า (Beta)"
+          }
+        }
+      }
+    },
+    "正式版": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正式版"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "正式版"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "安定版"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kararlı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ổn định"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "정식"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estável"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стабильная"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Estable"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stable"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เสถียร"
+          }
+        }
+      }
+    },
+    "版本落后": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本落后"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "版本落後"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Outdated"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "バージョン遅延"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncel Değil"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản cũ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "버전 낮음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desatualizado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Устарел"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desactualizado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Veraltet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Obsolète"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi Lama"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เวอร์ชันเก่า"
+          }
+        }
+      }
+    },
+    "更新通道": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新通道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新通道"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update Channel"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新チャンネル"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncelleme Kanalı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kênh cập nhật"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "업데이트 채널"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal de atualização"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канал обновлений"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal de actualización"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update-Kanal"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal de mise à jour"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kanal Pembaruan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่องทางอัปเดต"
+          }
+        }
+      }
+    },
+    "当前手机端版本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前手机端版本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前手機端版本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current Mobile Version"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のモバイル版"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut Mobil Sürüm"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản di động hiện tại"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 모바일 버전"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versão atual do app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущая версия приложения"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versión móvil actual"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuelle App-Version"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Version mobile actuelle"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi Aplikasi Saat Ini"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เวอร์ชันแอปมือถือปัจจุบัน"
+          }
+        }
+      }
+    },
+    "网关版本落后于手机端": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "网关版本落后于手机端"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "閘道版本落後於手機端"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway Older Than Mobile App"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイがモバイル版より古い状態です"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ağ Geçidi Mobil Uygulamadan Eski"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway cũ hơn ứng dụng di động"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게이트웨이가 모바일 앱보다 구버전입니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway mais antigo que o app"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз старше мобильного приложения"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El gateway es anterior a la app móvil"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway ist älter als die mobile App"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La passerelle est plus ancienne que l'app"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway Lebih Lama dari Aplikasi"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์เก่ากว่าแอปมือถือ"
+          }
+        }
+      }
+    },
+    "电脑端网关版本落后": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "电脑端网关版本落后"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "電腦端閘道版本落後"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop Gateway Outdated"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "PC側ゲートウェイのバージョンが古いです"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bilgisayar Ağ Geçidi Eski"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway trên máy tính đã cũ"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "컴퓨터 게이트웨이 버전이 낮습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway do computador desatualizado"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз на ПК устарел"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway de escritorio desactualizado"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Desktop-Gateway veraltet"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Passerelle ordinateur obsolète"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway Komputer Kedaluwarsa"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์บนคอมพิวเตอร์เวอร์ชันเก่า"
+          }
+        }
+      }
+    },
+    "前往升级": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往升级"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "前往升級"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Go to Update"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新へ進む"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Güncellemeye Git"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đi tới cập nhật"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "업데이트로 이동"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir para atualização"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перейти к обновлению"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ir a actualizar"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zum Update"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka Pembaruan"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไปที่การอัปเดต"
+          }
+        }
+      }
+    },
+    "稍后再说（24小时后提醒）": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍后再说（24小时后提醒）"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍後再說（24小時後提醒）"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later (Remind in 24h)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "後で（24時間後に再通知）"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sonra (24 saat sonra hatırlat)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Để sau (Nhắc sau 24 giờ)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "나중에 (24시간 후 다시 알림)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Depois (Lembrar em 24h)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Позже (напомнить через 24 ч)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Más tarde (recordar en 24 h)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Später (in 24 Std. erinnern)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plus tard (rappeler dans 24 h)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nanti (Ingatkan 24 jam lagi)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไว้ทีหลัง (เตือนอีกครั้งใน 24 ชม.)"
+          }
+        }
+      }
+    },
+    "此版本不再提醒": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本不再提醒"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "此版本不再提醒"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Don't Remind for This Version"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このバージョンは再通知しない"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu Sürüm İçin Hatırlatma"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Không nhắc lại phiên bản này"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 버전 다시 알리지 않음"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Não lembrar para esta versão"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не напоминать для этой версии"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No volver a avisar para esta versión"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Für diese Version nicht mehr erinnern"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ne plus rappeler pour cette version"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jangan Ingatkan Versi Ini"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ไม่ต้องเตือนสำหรับเวอร์ชันนี้"
+          }
+        }
+      }
+    },
+    "升级并重启 mgy 网关 (Beta)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "升级并重启 mgy 网关 (Beta)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "升級並重新啟動 mgy 閘道 (Beta)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Update & Restart mgy Gateway (Beta)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mgy ゲートウェイを更新して再起動 (Beta)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mgy Ağ Geçidini Güncelle ve Yeniden Başlat (Beta)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cập nhật & khởi động lại gateway mgy (Beta)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mgy 게이트웨이 업데이트 및 재시작 (Beta)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Atualizar e reiniciar gateway mgy (Beta)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Обновить и перезапустить шлюз mgy (Beta)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Actualizar y reiniciar gateway mgy (Beta)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "mgy-Gateway aktualisieren & neu starten (Beta)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mettre à jour et redémarrer mgy (Beta)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Perbarui & Mulai Ulang Gateway mgy (Beta)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "อัปเดตและรีสตาร์ทเกตเวย์ mgy (Beta)"
+          }
+        }
+      }
+    },
+    "转发给 Agent 协助升级/排查": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "转发给 Agent 协助升级/排查"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "轉發給 Agent 協助升級/排查"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ask Agent to Upgrade / Troubleshoot"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent に更新・調査を依頼"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yükseltme/Sorun Giderme için Agent'a Aktar"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chuyển cho Agent hỗ trợ nâng cấp/xử lý"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Agent에게 업그레이드/문제 해결 요청"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedir ao Agent para atualizar / diagnosticar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Передать Agent для обновления и диагностики"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pedir al Agent que actualice / diagnostique"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "An Agent zum Aktualisieren/Prüfen senden"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demander à l'Agent de mettre à jour / diagnostiquer"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Minta Agent Bantu Perbarui / Periksa"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ส่งต่อให้ Agent ช่วยอัปเดต/ตรวจสอบ"
+          }
+        }
+      }
+    },
+    "当前网关版本暂不支持远程自更新检测，请在电脑端执行 mgy update 升级，或一键转发给 Agent 协助升级。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网关版本暂不支持远程自更新检测，请在电脑端执行 mgy update 升级，或一键转发给 Agent 协助升级。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前閘道版本暫不支援遠端自更新偵測，請在電腦端執行 mgy update 升級，或一鍵轉發給 Agent 協助升級。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This gateway version does not support remote self-update yet. Run `mgy update` on your computer, or hand off to an Agent below."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "このゲートウェイ版はリモート自己更新に未対応です。PC で `mgy update` を実行するか、下のボタンで Agent に依頼してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bu ağ geçidi sürümü uzaktan kendi kendini güncellemeyi henüz desteklemiyor. Bilgisayarda `mgy update` çalıştırın veya aşağıdan Agent'a aktarın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản gateway này chưa hỗ trợ tự cập nhật từ xa. Hãy chạy `mgy update` trên máy tính hoặc chuyển cho Agent bên dưới."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 게이트웨이 버전은 원격 자동 업데이트를 지원하지 않습니다. 컴퓨터에서 `mgy update`를 실행하거나 아래에서 Agent에게 요청하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versão do gateway ainda não suporta atualização remota. Execute `mgy update` no computador ou peça ajuda ao Agent abaixo."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Эта версия шлюза ещё не поддерживает удалённое автообновление. Выполните `mgy update` на ПК или передайте задачу Agent ниже."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Esta versión del gateway aún no admite actualización remota. Ejecuta `mgy update` en tu PC o envíalo al Agent abajo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diese Gateway-Version unterstützt noch kein Remote-Auto-Update. Führe `mgy update` auf dem PC aus oder übergib unten an einen Agent."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cette version de la passerelle ne prend pas encore en charge la mise à jour à distance. Exécutez `mgy update` sur l'ordinateur ou transmettez à l'Agent ci-dessous."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi gateway ini belum mendukung pembaruan otomatis jarak jauh. Jalankan `mgy update` di komputer atau minta bantuan Agent di bawah."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์เวอร์ชันนี้ยังไม่รองรับการอัปเดตอัตโนมัติจากระยะไกล โปรดรัน `mgy update` บนคอมพิวเตอร์ หรือส่งต่อให้ Agent ด้านล่าง"
+          }
+        }
+      }
+    },
+    "当前网关版本落后于手机端，可能导致部分新功能缺失或接口异常；旧版网关暂不支持远程直切 Beta 通道，可点击下方按钮转发给 Agent 协助升级。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网关版本落后于手机端，可能导致部分新功能缺失或接口异常；旧版网关暂不支持远程直切 Beta 通道，可点击下方按钮转发给 Agent 协助升级。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前閘道版本落後於手機端，可能導致部分新功能缺失或介面異常；舊版閘道暫不支援遠端直切 Beta 通道，可點擊下方按鈕轉發給 Agent 協助升級。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The desktop gateway is older than your mobile app, which may cause missing features or errors. Older gateways cannot switch to the Beta channel remotely — tap below to ask an Agent to upgrade."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイがモバイル版より古く、新機能の欠落やエラーが起きる可能性があります。旧版はリモートで Beta チャンネルへ切替できないため、下のボタンから Agent に更新を依頼できます。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ağ geçidi mobil uygulamadan eski; bu durum eksik özelliklere veya hatalara yol açabilir. Eski ağ geçitleri uzaktan Beta kanalına geçemez; yükseltme için aşağıdan Agent'a aktarın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway cũ hơn ứng dụng di động, có thể gây thiếu tính năng hoặc lỗi. Gateway cũ chưa hỗ trợ chuyển thẳng kênh Beta từ xa — bấm bên dưới để nhờ Agent nâng cấp."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게이트웨이가 모바일 앱보다 구버전이어서 일부 새 기능이 누락되거나 오류가 발생할 수 있습니다. 구버전 게이트웨이는 원격 Beta 전환을 지원하지 않으므로 아래에서 Agent에게 업그레이드를 요청하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O gateway está mais antigo que o app, podendo causar recursos ausentes ou erros. Gateways antigos não mudam para o canal Beta remotamente — toque abaixo para pedir ao Agent."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз старше приложения — возможны сбои или отсутствие новых функций. Старые шлюзы не умеют удалённо переходить на Beta-канал; передайте обновление Agent ниже."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El gateway es anterior a la app móvil, lo que puede causar funciones faltantes o errores. Los gateways antiguos no pueden cambiar al canal Beta de forma remota; pídelo al Agent abajo."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Gateway ist älter als die App, wodurch Funktionen fehlen oder Fehler auftreten können. Ältere Gateways unterstützen keinen Remote-Wechsel auf Beta — unten an Agent übergeben."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La passerelle est plus ancienne que l'application, ce qui peut entraîner des fonctions manquantes ou des erreurs. Les anciennes passerelles ne basculent pas sur Bêta à distance : demandez à l'Agent ci-dessous."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway lebih lama dari aplikasi, yang dapat menyebabkan fitur hilang atau error. Gateway lama belum mendukung pindah kanal Beta jarak jauh — ketuk di bawah untuk meminta Agent."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์เก่ากว่าแอปมือถือ อาจทำให้บางฟีเจอร์ขาดหายหรือเกิดข้อผิดพลาด เกตเวย์รุ่นเก่ายังไม่รองรับการสลับช่อง Beta จากระยะไกล สามารถกดด้านล่างเพื่อส่งต่อให้ Agent ช่วยอัปเดตได้"
+          }
+        }
+      }
+    },
+    "当前网关版本落后于手机端，版本不匹配可能导致部分新功能缺失或接口异常，建议升级至匹配版本。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网关版本落后于手机端，版本不匹配可能导致部分新功能缺失或接口异常，建议升级至匹配版本。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前閘道版本落後於手機端，版本不匹配可能導致部分新功能缺失或介面異常，建議升級至匹配版本。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The desktop gateway is older than your mobile app. Version mismatch may cause missing features or API errors — upgrading to a matching version is recommended."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ゲートウェイがモバイル版より古いため、一部機能の欠落や API エラーが発生する場合があります。一致するバージョンへの更新をおすすめします。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ağ geçidi mobil uygulamadan eski. Sürüm uyumsuzluğu eksik özelliklere veya API hatalarına yol açabilir; uyumlu sürüme yükseltmeniz önerilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway cũ hơn ứng dụng di động. Lệch phiên bản có thể gây thiếu tính năng hoặc lỗi API — nên nâng cấp lên phiên bản tương ứng."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "게이트웨이가 모바일 앱보다 구버전입니다. 버전 불일치로 일부 새 기능이 누락되거나 오류가 발생할 수 있으므로 일치하는 버전으로 업그레이드를 권장합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O gateway está mais antigo que o app móvel. Versões incompatíveis podem causar recursos ausentes ou erros — recomenda-se atualizar."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Шлюз старше мобильного приложения. Несовпадение версий может привести к отсутствию новых функций или ошибкам API — рекомендуется обновить шлюз."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El gateway es anterior a la app móvil. La falta de coincidencia puede causar funciones faltantes o errores de API; se recomienda actualizar."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das Gateway ist älter als die mobile App. Versionsabweichungen können fehlende Funktionen oder API-Fehler verursachen — ein Update wird empfohlen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La passerelle est plus ancienne que l'app mobile. Un écart de version peut provoquer des fonctions manquantes ou des erreurs API ; la mise à jour est recommandée."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway lebih lama dari aplikasi seluler. Ketidakcocokan versi dapat menyebabkan fitur hilang atau error API — disarankan memperbarui."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์เก่ากว่าแอปมือถือ เวอร์ชันไม่ตรงกันอาจทำให้บางฟีเจอร์ขาดหายหรือ API ผิดพลาด แนะนำให้อัปเกรดเป็นเวอร์ชันที่ตรงกัน"
+          }
+        }
+      }
+    },
+    "当前网关版本较旧，不支持远程自更新接口 (HTTP 404)": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网关版本较旧，不支持远程自更新接口 (HTTP 404)"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前閘道版本較舊，不支援遠端自更新介面 (HTTP 404)"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current gateway version is older and does not support remote self-update API (HTTP 404)"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のゲートウェイ版は古く、リモート自己更新 API に対応していません (HTTP 404)"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut ağ geçidi sürümü eski ve uzaktan kendi kendini güncelleme API'sini desteklemiyor (HTTP 404)"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Phiên bản gateway hiện tại quá cũ, chưa hỗ trợ API tự cập nhật từ xa (HTTP 404)"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 게이트웨이 버전이 구버전이어서 원격 자동 업데이트 API를 지원하지 않습니다 (HTTP 404)"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "A versão atual do gateway é antiga e não suporta a API de atualização remota (HTTP 404)"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущая версия шлюза устарела и не поддерживает API удалённого обновления (HTTP 404)"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La versión actual del gateway es antigua y no admite la API de actualización remota (HTTP 404)"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Die aktuelle Gateway-Version ist älter und unterstützt die Remote-Update-API nicht (HTTP 404)"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La version actuelle de la passerelle est ancienne et ne prend pas en charge l'API de mise à jour à distance (HTTP 404)"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Versi gateway saat ini lebih lama dan belum mendukung API pembaruan jarak jauh (HTTP 404)"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เวอร์ชันเกตเวย์ปัจจุบันเก่าเกินไปและยังไม่รองรับ API อัปเดตระยะไกล (HTTP 404)"
+          }
+        }
+      }
+    },
+    "当前网关暂不支持远程直切 Beta 通道，需通过终端命令升级至匹配版本": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前网关暂不支持远程直切 Beta 通道，需通过终端命令升级至匹配版本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前閘道暫不支援遠端直切 Beta 通道，需透過終端指令升級至匹配版本"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current gateway does not support switching to the Beta channel remotely; upgrade via CLI to match mobile version"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在のゲートウェイはリモートでの Beta チャンネル切替に未対応のため、CLI コマンドで更新が必要です"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut ağ geçidi uzaktan Beta kanalına geçişi desteklemiyor; eşleşen sürüm için CLI ile yükseltin"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway hiện tại chưa hỗ trợ chuyển thẳng kênh Beta từ xa, cần nâng cấp qua lệnh terminal"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 게이트웨이는 원격 Beta 채널 전환을 지원하지 않아 터미널 명령으로 업그레이드해야 합니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O gateway atual não suporta alternar para o canal Beta remotamente; atualize via terminal"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущий шлюз не поддерживает удалённый переход на Beta-канал; требуется обновление через терминал"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "El gateway actual no admite cambiar al canal Beta de forma remota; actualiza desde la terminal"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Das aktuelle Gateway unterstützt keinen Remote-Wechsel auf Beta; bitte per Terminalbefehl aktualisieren"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La passerelle actuelle ne permet pas de passer en canal Bêta à distance ; mise à jour requise via le terminal"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gateway saat ini belum mendukung pindah kanal Beta jarak jauh; perbarui melalui terminal"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "เกตเวย์ปัจจุบันยังไม่รองรับการสลับช่อง Beta จากระยะไกล จำเป็นต้องอัปเกรดผ่านคำสั่งเทอร์มินัล"
+          }
+        }
+      }
+    },
+    "请帮我排查并升级本机的 Multigravity (mgy) 网关。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请帮我排查并升级本机的 Multigravity (mgy) 网关。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請幫我排查並升級本機的 Multigravity (mgy) 閘道。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Please help me troubleshoot and upgrade the local Multigravity (mgy) gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ローカルの Multigravity (mgy) ゲートウェイの原因調査とアップグレードをお願いします。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lütfen yerel Multigravity (mgy) ağ geçidini sorun giderip yükseltmeme yardımcı ol."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hãy giúp tôi kiểm tra sự cố và nâng cấp Multigravity (mgy) gateway trên máy này."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "이 컴퓨터의 Multigravity (mgy) 게이트웨이 문제를 진단하고 업그레이드해 주세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ajude-me a diagnosticar e atualizar o gateway local Multigravity (mgy)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помоги диагностировать и обновить локальный шлюз Multigravity (mgy)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ayúdame a diagnosticar y actualizar el gateway local de Multigravity (mgy)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bitte hilf mir, das lokale Multigravity-(mgy)-Gateway zu prüfen und zu aktualisieren."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aide-moi à diagnostiquer et mettre à jour la passerelle locale Multigravity (mgy)."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bantu saya memeriksa masalah dan memperbarui gateway Multigravity (mgy) lokal."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่วยตรวจสอบและอัปเกรดเกตเวย์ Multigravity (mgy) บนเครื่องนี้ให้หน่อย"
+          }
+        }
+      }
+    },
+    "手机端 %@ 高于当前网关 %@，版本不匹配可能导致部分新功能缺失或异常": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手机端 %@ 高于当前网关 %@，版本不匹配可能导致部分新功能缺失或异常"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "手機端 %@ 高於目前閘道 %@，版本不匹配可能導致部分新功能缺失或異常"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mobile %@ is newer than gateway %@; version mismatch may cause missing features or errors"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "モバイル版 %@ がゲートウェイ %@ より新しいため、機能欠落やエラーが起きる場合があります"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mobil %@, ağ geçidi %@ sürümünden daha yeni; sürüm uyumsuzluğu eksik özelliklere veya hatalara yol açabilir"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ứng dụng %@ mới hơn gateway %@; lệch phiên bản có thể gây thiếu tính năng hoặc lỗi"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "모바일 %@이(가) 게이트웨이 %@보다 최신이어서 일부 기능 누락이나 오류가 발생할 수 있습니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O app %@ é mais recente que o gateway %@; a incompatibilidade pode causar recursos ausentes ou erros"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Приложение %@ новее шлюза %@; несовпадение версий может вызвать ошибки или отсутствие функций"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "La app %@ es más reciente que el gateway %@; la discrepancia puede causar funciones faltantes o errores"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "App %@ ist neuer als Gateway %@; Versionsabweichungen können fehlende Funktionen oder Fehler verursachen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "L'app %@ est plus récente que la passerelle %@ ; cet écart peut provoquer des fonctions manquantes ou des erreurs"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aplikasi %@ lebih baru dari gateway %@; ketidakcocokan versi dapat menyebabkan fitur hilang atau error"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แอปมือถือ %@ ใหม่กว่าเกตเวย์ %@ เวอร์ชันไม่ตรงกันอาจทำให้ฟีเจอร์ขาดหายหรือผิดพลาด"
+          }
+        }
+      }
+    },
+    "已复制命令：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已复制命令：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已複製指令：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copied: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "コピーしました：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopyalandı: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Đã sao chép: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "복사됨: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Скопировано: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiado: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kopiert: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copié : %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Disalin: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คัดลอกแล้ว: %@"
+          }
+        }
+      }
+    },
+    "复制升级命令：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "复制升级命令：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "複製升級指令：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copy command: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "更新コマンドをコピー：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Komutu kopyala: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sao chép lệnh: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "업그레이드 명령 복사: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar comando: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Копировать команду: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copiar comando: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Befehl kopieren: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Copier la commande : %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salin perintah: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "คัดลอกคำสั่ง: %@"
+          }
+        }
+      }
+    },
+    "%@当前网关 v%@ 低于手机端 %@。版本不匹配可能导致部分新功能缺失或接口异常，建议升级电脑端 mgy 网关。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@当前网关 v%@ 低于手机端 %@。版本不匹配可能导致部分新功能缺失或接口异常，建议升级电脑端 mgy 网关。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@目前閘道 v%@ 低於手機端 %@。版本不匹配可能導致部分新功能缺失或介面異常，建議升級電腦端 mgy 閘道。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@Gateway v%@ is older than Mobile %@. Version mismatch may cause missing features or API errors. Please upgrade the desktop mgy gateway."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@現在のゲートウェイ v%@ はモバイル版 %@ より古いです。バージョン不一致により一部機能の欠落やエラーが起きる可能性があるため、PC側 mgy ゲートウェイの更新をおすすめします。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@Mevcut ağ geçidi v%@, mobil %@ sürümünden eski. Sürüm uyumsuzluğu eksik özelliklere veya API hatalarına yol açabilir; bilgisayarınızdaki mgy ağ geçidini yükseltmeniz önerilir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@Gateway hiện tại v%@ thấp hơn ứng dụng %@. Lệch phiên bản có thể gây thiếu tính năng hoặc lỗi API, nên nâng cấp gateway mgy trên máy tính."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@현재 게이트웨이 v%@이(가) 모바일 %@보다 낮습니다. 버전 불일치로 일부 새 기능이 누락되거나 오류가 발생할 수 있으므로 컴퓨터의 mgy 게이트웨이를 업그레이드하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@O gateway atual v%@ é inferior ao app %@. Versões incompatíveis podem causar recursos ausentes ou erros de API; recomenda-se atualizar o gateway mgy no computador."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@Текущий шлюз v%@ старше приложения %@. Несовпадение версий может привести к отсутствию новых функций или ошибкам API — обновите шлюз mgy на ПК."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@El gateway actual v%@ es anterior a la app %@. La discrepancia puede causar funciones faltantes o errores de API; te recomendamos actualizar el gateway mgy en tu PC."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@Das aktuelle Gateway v%@ ist älter als die App %@. Versionsabweichungen können fehlende Funktionen oder API-Fehler verursachen; bitte aktualisiere das mgy-Gateway auf deinem PC."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@La passerelle actuelle v%@ est antérieure à l'app %@. Cet écart peut entraîner des fonctions manquantes ou des erreurs API ; nous recommandons de mettre à jour mgy sur votre ordinateur."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@Gateway saat ini v%@ lebih lama dari aplikasi %@. Ketidakcocokan versi dapat menyebabkan fitur hilang atau error API; disarankan memperbarui gateway mgy di komputer."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@เกตเวย์ปัจจุบัน v%@ เก่ากว่าแอปมือถือ %@ เวอร์ชันไม่ตรงกันอาจทำให้บางฟีเจอร์ขาดหายหรือ API ผิดพลาด แนะนำให้อัปเกรดเกตเวย์ mgy บนคอมพิวเตอร์"
+          }
+        }
+      }
+    },
+    "当前环境：": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当前环境："
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "目前環境："
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Current Environment:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "現在の環境："
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mevcut Ortam:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Môi trường hiện tại:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "현재 환경:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ambiente atual:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Текущая среда:"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Entorno actual:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Aktuelle Umgebung:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Environnement actuel:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Lingkungan Saat Ini:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "สภาพแวดล้อมปัจจุบัน:"
+          }
+        }
+      }
+    },
+    "执行要求：": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "执行要求："
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "執行要求："
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instructions:"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "実行要件："
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yürütme Kuralları:"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yêu cầu thực hiện:"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "실행 요구사항:"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requisitos de execução:"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Требования к выполнению:"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Instrucciones:"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anforderungen:"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Consignes d'exécution:"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Persyaratan Eksekusi:"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ข้อกำหนดในการดำเนินการ:"
+          }
+        }
+      }
+    },
+    "- 手机端版本：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 手机端版本：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 手機端版本：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Mobile version: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- モバイル版：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Mobil sürüm: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Phiên bản di động: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 모바일 버전: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Versão do app: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Версия приложения: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Versión móvil: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- App-Version: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Version mobile : %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Versi aplikasi: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- เวอร์ชันมือถือ: %@"
+          }
+        }
+      }
+    },
+    "- 当前网关版本：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 当前网关版本：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 目前閘道版本：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Current gateway version: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 現在のゲートウェイ版：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Mevcut ağ geçidi sürümü: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Phiên bản gateway hiện tại: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 현재 게이트웨이 버전: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Versão atual do gateway: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Текущая версия шлюза: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Versión actual del gateway: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Aktuelle Gateway-Version: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Version actuelle de la passerelle : %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Versi gateway saat ini: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- เวอร์ชันเกตเวย์ปัจจุบัน: %@"
+          }
+        }
+      }
+    },
+    "- 目标通道：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 目标通道：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 目標通道：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Target Channel: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 対象チャンネル：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Hedef Kanal: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Kênh mục tiêu: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 대상 채널: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Canal de destino: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Целевой канал: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Canal objetivo: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Zielkanal: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Canal cible: %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Kanal Target: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- ช่องทางเป้าหมาย: %@"
+          }
+        }
+      }
+    },
+    "- 宿主机环境：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 宿主机环境：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 宿主機環境：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Host OS / Arch: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- ホスト環境：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Ana Bilgisayar Ortamı: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Hệ điều hành máy chủ: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 호스트 환경: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Ambiente do host: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- ОС / архитектура хоста: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Entorno del host: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Host-Umgebung: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Environnement hôte: %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Lingkungan Host: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- สภาพแวดล้อมเครื่องโฮสต์: %@"
+          }
+        }
+      }
+    },
+    "- 错误或限制：%@": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 错误或限制：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 錯誤或限制：%@"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Error / Limitation: %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- エラーまたは制限：%@"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Hata veya Kısıtlama: %@"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Lỗi hoặc giới hạn: %@"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 오류 또는 제한: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Erro ou limitação: %@"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Ошибка или ограничение: %@"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Error o limitación: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Fehler oder Einschränkung: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Erreur ou limitation: %@"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Error atau Batasan: %@"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- ข้อผิดพลาดหรือข้อจำกัด: %@"
+          }
+        }
+      }
+    },
+    "- 建议升级命令：`%@`": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 建议升级命令：`%@`"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 建議升級指令：`%@`"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Suggested Upgrade Command: `%@`"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 推奨更新コマンド：`%@`"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Önerilen Yükseltme Komutu: `%@`"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Lệnh nâng cấp đề xuất: `%@`"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- 권장 업그레이드 명령: `%@`"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Comando de atualização sugerido: `%@`"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Рекомендуемая команда обновления: `%@`"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Comando de actualización sugerido: `%@`"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Empfohlener Update-Befehl: `%@`"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Commande de mise à jour suggérée: `%@`"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- Perintah Pembaruan yang Disarankan: `%@`"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "- คำสั่งอัปเกรดที่แนะนำ: `%@`"
+          }
+        }
+      }
+    },
+    "1. 先检查 mgy 当前安装路径与运行托管方式（mgy service status、launchd / systemd / Windows 服务 / tmux 或前台终端），并定位上述报错或无法一键更新的原因。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 先检查 mgy 当前安装路径与运行托管方式（mgy service status、launchd / systemd / Windows 服务 / tmux 或前台终端），并定位上述报错或无法一键更新的原因。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 先檢查 mgy 目前安裝路徑與執行託管方式（mgy service status、launchd / systemd / Windows 服務 / tmux 或前景終端），並定位上述報錯或無法一鍵更新的原因。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. First inspect how mgy is installed and managed (`mgy service status`, launchd / systemd / Windows Service / tmux / foreground terminal), and diagnose the error or limitation above."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. まず mgy のインストール先と起動管理方式（mgy service status、launchd / systemd / Windows サービス / tmux / フォアグラウンド端末）を確認し、上記のエラーや制限の原因を特定してください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Önce mgy'nin kurulum yolunu ve nasıl çalıştırıldığını (`mgy service status`, launchd / systemd / Windows Hizmeti / tmux / ön plan terminali) kontrol edip yukarıdaki hatanın nedenini belirle."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Trước tiên kiểm tra đường dẫn cài đặt và cách chạy mgy (`mgy service status`, launchd / systemd / Windows Service / tmux hoặc terminal trực tiếp), và xác định nguyên nhân lỗi trên."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. 먼저 mgy 설치 경로와 실행 방식(`mgy service status`, launchd / systemd / Windows 서비스 / tmux 또는 포그라운드 터미널)을 확인하고 위 오류나 제한의 원인을 파악하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Primeiro verifique o caminho de instalação e como o mgy é gerenciado (`mgy service status`, launchd / systemd / Serviço do Windows / tmux ou terminal), e diagnostique o erro acima."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Сначала проверь путь установки и способ запуска mgy (`mgy service status`, launchd / systemd / служба Windows / tmux / терминал) и определи причину ошибки или ограничения выше."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Primero revisa la ruta de instalación y cómo se ejecuta mgy (`mgy service status`, launchd / systemd / Servicio de Windows / tmux o terminal) y diagnostica el error anterior."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Prüfe zuerst Installationspfad und Betriebsart von mgy (`mgy service status`, launchd / systemd / Windows-Dienst / tmux / Terminal) und analysiere die obige Fehlermeldung."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Vérifie d'abord le chemin d'installation et le mode d'exécution de mgy (`mgy service status`, launchd / systemd / service Windows / tmux / terminal) puis identifie la cause de l'erreur ci-dessus."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. Periksa dulu jalur instalasi dan cara mgy dijalankan (`mgy service status`, launchd / systemd / Windows Service / tmux atau terminal), lalu identifikasi penyebab error di atas."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1. ตรวจสอบตำแหน่งติดตั้งและรูปแบบการรัน mgy ก่อน (`mgy service status`, launchd / systemd / Windows Service / tmux หรือเทอร์มินัล) และหาสาเหตุของข้อผิดพลาดข้างต้น"
+          }
+        }
+      }
+    },
+    "2. 执行合适的升级命令升级 mgy；若需要管理员/sudo 密码或交互确认，请先暂停并告知我，不要卡死在终端提示。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 执行合适的升级命令升级 mgy；若需要管理员/sudo 密码或交互确认，请先暂停并告知我，不要卡死在终端提示。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 執行合適的升級指令升級 mgy；若需要管理員/sudo 密碼或互動確認，請先暫停並告知我，不要卡死在終端提示。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Run the appropriate upgrade command for mgy. If admin/sudo password or interactive confirmation is required, pause and tell me instead of hanging at a prompt."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 適切な更新コマンドで mgy をアップグレードしてください。管理者権限や sudo パスワード・対話確認が必要な場合はプロンプトで停止せず、先に私へ知らせてください。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. mgy'yi yükseltmek için uygun komutu çalıştır; yönetici/sudo parolası veya etkileşimli onay gerekirse terminalde takılmadan önce durup bana bildir."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Chạy lệnh nâng cấp phù hợp cho mgy; nếu cần mật khẩu quản trị/sudo hoặc xác nhận tương tác, hãy dừng lại và báo tôi thay vì bị treo ở terminal."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. 적절한 업그레이드 명령으로 mgy를 업데이트하세요. 관리자/sudo 비밀번호나 대화형 확인이 필요하면 터미널에서 멈추지 말고 먼저 알려주세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Execute o comando de atualização adequado para o mgy; se exigir senha de administrador/sudo ou confirmação interativa, pause e me avise em vez de travar no terminal."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Выполни подходящую команду обновления mgy; если потребуется пароль администратора/sudo или интерактивное подтверждение — остановись и сообщи мне, не зависая на запросе."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Ejecuta el comando adecuado para actualizar mgy; si requiere contraseña de administrador/sudo o confirmación interactiva, detente y avísame en lugar de quedarte colgado."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Führe den passenden Update-Befehl für mgy aus; falls ein Admin-/sudo-Passwort oder eine interaktive Bestätigung nötig ist, pausiere und gib mir Bescheid, statt im Terminal zu hängen."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Exécute la commande de mise à jour adaptée pour mgy ; si un mot de passe admin/sudo ou une confirmation interactive est nécessaire, arrête-toi et préviens-moi sans rester bloqué."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. Jalankan perintah pembaruan yang sesuai untuk mgy; jika perlu kata sandi admin/sudo atau konfirmasi interaktif, berhenti dan beri tahu saya agar tidak macet di terminal."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "2. รันคำสั่งอัปเกรดที่เหมาะสมสำหรับ mgy หากต้องใช้รหัสผ่านแอดมิน/sudo หรือการยืนยันแบบโต้ตอบ ให้หยุดและแจ้งฉันก่อน อย่าปล่อยให้ค้างที่หน้าเทอร์มินัล"
+          }
+        }
+      }
+    },
+    "3. 升级完成后，请以原本的托管方式通过异步延迟 1-2 秒的方式重启 mgy（切勿直接杀掉进程后不拉起），重启期间手机会短暂断连数秒后自动重连。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. 升级完成后，请以原本的托管方式通过异步延迟 1-2 秒的方式重启 mgy（切勿直接杀掉进程后不拉起），重启期间手机会短暂断连数秒后自动重连。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. 升級完成後，請以原本的託管方式透過非同步延遲 1-2 秒的方式重新啟動 mgy（切勿直接殺掉行程後不拉起），重新啟動期間手機會短暫斷連數秒後自動重連。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. After upgrading, restart mgy using the same management method via an asynchronous 1–2s delayed detached command (never kill mgy without restarting it). Mobile will reconnect automatically after a brief disconnect."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. 更新後は、元の管理方式のまま非同期で 1〜2 秒遅延させて mgy を再起動してください（プロセスを終了したまま放置しないでください）。再起動中に数秒切断されますが自動再接続します。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Yükseltme bitince mgy'yi aynı yönetim yöntemiyle 1-2 saniye gecikmeli asenkron komutla yeniden başlat (işlemi yeniden başlatmadan sonlandırma). Mobil uygulama birkaç saniye içinde otomatik yeniden bağlanır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Sau khi nâng cấp, hãy khởi động lại mgy theo đúng cách quản lý ban đầu bằng lệnh tách nền trễ 1–2 giây (tuyệt đối không tắt tiến trình mà không khởi động lại). Điện thoại sẽ tự kết nối lại sau vài giây."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. 업그레이드 후 기존 실행 방식을 유지해 1~2초 지연된 비동기 명령으로 mgy를 재시작하세요(프로세스만 종료하고 다시 띄우지 않는 일이 없도록). 재시작 중 잠시 끊겼다가 자동 재연결됩니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Após atualizar, reinicie o mgy usando o mesmo método de gerenciamento com atraso assíncrono de 1–2s (nunca encerre o processo sem reiniciá-lo). O app reconectará automaticamente em segundos."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. После обновления перезапусти mgy тем же способом управления через асинхронную отложенную команду с задержкой 1–2 с (не завершай процесс без повторного запуска). Приложение переподключится само через пару секунд."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Tras actualizar, reinicia mgy con el mismo método de gestión mediante un comando asíncrono con retraso de 1–2 s (nunca mates el proceso sin volver a levantarlo). La app se reconectará sola en segundos."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Starte mgy nach dem Update auf dieselbe Betriebsart über einen asynchronen, um 1–2 s verzögerten Befehl neu (beende den Prozess niemals ohne Neustart). Die App verbindet sich nach wenigen Sekunden automatisch wieder."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Après la mise à jour, redémarre mgy avec le même mode de gestion via une commande détachée différée de 1 à 2 s (ne tue jamais le processus sans le relancer). Le mobile se reconnectera automatiquement en quelques secondes."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. Setelah selesai, mulai ulang mgy dengan cara pengelolaan yang sama melalui perintah latar tertunda 1–2 detik (jangan matikan proses tanpa menyalakannya lagi). Aplikasi akan tersambung kembali otomatis dalam beberapa detik."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "3. หลังอัปเกรดเสร็จ ให้รีสตาร์ท mgy ด้วยวิธีจัดการเดิมแบบอะซิงโครนัสหน่วงเวลา 1–2 วินาที (ห้ามฆ่าโปรเซสทิ้งโดยไม่สตาร์ทใหม่) มือถือจะหลุดสั้นๆ แล้วเชื่อมต่อกลับอัตโนมัติ"
+          }
+        }
+      }
+    },
+    "4. 若升级失败或新版本启动异常，请先排查根因；必要时协助回滚至原版本（`%@`）。": {
+      "localizations": {
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. 若升级失败或新版本启动异常，请先排查根因；必要时协助回滚至原版本（`%@`）。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. 若升級失敗或新版本啟動異常，請先排查根因；必要時協助回滾至原版本（`%@`）。"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. If the upgrade fails or the new version does not start cleanly, diagnose the root cause first and help roll back to the previous version if needed (`%@`)."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. 更新に失敗した場合や新バージョンが正常に起動しない場合は、まず原因を調査し、必要に応じて元のバージョンへロールバックしてください（`%@`）。"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Yükseltme başarısız olursa veya yeni sürüm düzgün başlamazsa önce kök nedeni araştır ve gerekirse önceki sürüme geri dönmeye yardımcı ol (`%@`)."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Nếu nâng cấp thất bại hoặc bản mới khởi động bất thường, hãy tìm nguyên nhân gốc trước và hỗ trợ hạ về phiên bản cũ nếu cần (`%@`)."
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. 업그레이드가 실패하거나 새 버전이 정상 시작되지 않으면 먼저 원인을 분석하고 필요 시 이전 버전으로 롤백을 도와주세요 (`%@`)."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Se a atualização falhar ou a nova versão não iniciar bem, diagnostique a causa raiz primeiro e ajude a reverter para a versão anterior se necessário (`%@`)."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Если обновление не удастся или новая версия не запустится штатно, сначала найди причину и при необходимости помоги откатиться на прежнюю версию (`%@`)."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Si la actualización falla o la nueva versión no arranca bien, investiga primero la causa y ayúdame a volver a la versión anterior si es necesario (`%@`)."
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Falls das Update fehlschlägt oder die neue Version nicht sauber startet, ermittle zuerst die Ursache und hilf bei Bedarf beim Rollback auf die vorherige Version (`%@`)."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Si la mise à jour échoue ou que la nouvelle version démarre mal, identifie d'abord la cause et aide à revenir à la version précédente si nécessaire (`%@`)."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. Jika pembaruan gagal atau versi baru tidak berjalan normal, periksa akar masalahnya dulu dan bantu rollback ke versi sebelumnya bila perlu (`%@`)."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "4. หากอัปเกรดไม่สำเร็จหรือเวอร์ชันใหม่เริ่มทำงานผิดปกติ ให้ตรวจสอบสาเหตุหลักก่อน และช่วยย้อนกลับไปเวอร์ชันเดิมหากจำเป็น (`%@`)."
+          }
+        }
+      }
     }
   },
   "version": "1.0"

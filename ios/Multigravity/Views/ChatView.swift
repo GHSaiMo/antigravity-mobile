@@ -1490,6 +1490,7 @@ public struct ChatView: View {
 
     private func dismissChatModals() {
         isInputExpanded = false
+        showSettingsSheet = false
         showAttachmentSheet = false
         showNavigatorSheet = false
         showMcpSkillsSheet = false

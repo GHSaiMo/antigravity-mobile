@@ -1,0 +1,439 @@
+import Foundation
+import Observation
+import UIKit
+
+/// Represents a detected mismatch where the paired desktop `mgy` gateway is older than the mobile app.
+public struct GatewayVersionMismatch: Equatable, Sendable {
+    public let gatewayId: String
+    public let gatewayName: String
+    public let gatewayVersion: String
+    public let clientVersion: String
+    public let isClientBeta: Bool
+    public let gatewayOS: String?
+    public let gatewayArch: String?
+
+    public var pairKey: String {
+        "\(gatewayId)|\(clientVersion)|\(gatewayVersion)"
+    }
+}
+
+/// Checks whether the paired desktop `mgy` gateway matches the running mobile app version
+/// (covering both Stable and TestFlight/Beta channels), manages 24h snooze & per-version mute,
+/// and builds structured Agent handoff prompts when remote one-tap update cannot complete.
+@MainActor
+@Observable
+public final class GatewayVersionGuard {
+    public static let shared = GatewayVersionGuard()
+
+    public private(set) var activeMismatch: GatewayVersionMismatch? = nil
+    public private(set) var lastKnownGatewayVersion: String? = nil
+    public private(set) var lastKnownGatewayOS: String? = nil
+    public private(set) var lastKnownGatewayArch: String? = nil
+    public var shouldPresentAlert: Bool = false
+
+    /// Closure provided by the root view to prevent presenting the alert over another modal/approval sheet.
+    public var canPresentAlertProvider: (() -> Bool)? = nil
+
+    private var lastFetchDateByGateway: [String: Date] = [:]
+    private var checkTask: Task<Void, Never>? = nil
+    private var pendingAlertTask: Task<Void, Never>? = nil
+
+    private static let checkThrottleSeconds: TimeInterval = 15 * 60
+    private static let snoozeIntervalSeconds: TimeInterval = 24 * 60 * 60
+    private static let snoozeDefaultsKey = "mgy_gw_ver_snooze_map_v1"
+    private static let mutedDefaultsKey = "mgy_gw_ver_muted_set_v1"
+
+    private init() {}
+
+    // MARK: - Client Version & Channel
+
+    /// Exact release version string of this app build (e.g. "1.3.4-beta.3" or "1.3.4").
+    public var clientReleaseVersion: String {
+        if let raw = Bundle.main.infoDictionary?["MGYReleaseVersion"] as? String {
+            let norm = Self.normalizeVersion(raw)
+            if !norm.isEmpty { return norm }
+        }
+        let short = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.4"
+        return Self.normalizeVersion(short)
+    }
+
+    public var isClientBeta: Bool {
+        if clientReleaseVersion.contains("-") {
+            return true
+        }
+        if let raw = Bundle.main.infoDictionary?["MGYReleaseVersion"] as? String,
+           !Self.normalizeVersion(raw).isEmpty {
+            return false
+        }
+        return Bundle.main.appStoreReceiptURL?.lastPathComponent == "sandboxReceipt"
+    }
+
+    public var preferredGatewayChannel: String {
+        isClientBeta ? "beta" : "stable"
+    }
+
+    public var clientVersionDisplay: String {
+        if isClientBeta && !clientReleaseVersion.contains("-") {
+            return "v\(clientReleaseVersion) (Beta)"
+        }
+        return "v\(clientReleaseVersion)"
+    }
+
+    // MARK: - SemVer Comparison (aligned with Go internal/updater.CompareVersions)
+
+    public nonisolated static func normalizeVersion(_ raw: String) -> String {
+        var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if s.hasPrefix("v") || s.hasPrefix("V") {
+            s.removeFirst()
+        }
+        if let plusIdx = s.firstIndex(of: "+") {
+            s = String(s[..<plusIdx])
+        }
+        return s.trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    public nonisolated static func isSemVerLike(_ raw: String) -> Bool {
+        let norm = normalizeVersion(raw)
+        guard !norm.isEmpty else { return false }
+        let core = norm.split(separator: "-", maxSplits: 1).first.map(String.init) ?? ""
+        let parts = core.split(separator: ".")
+        guard !parts.isEmpty else { return false }
+        return parts.allSatisfy { !$0.isEmpty && $0.allSatisfy(\.isNumber) }
+    }
+
+    public nonisolated static func compareVersions(_ a: String, _ b: String) -> Int {
+        let na = normalizeVersion(a)
+        let nb = normalizeVersion(b)
+        let (coreA, preA) = splitCoreAndPre(na)
+        let (coreB, preB) = splitCoreAndPre(nb)
+
+        let partsA = coreA.split(separator: ".").map { Int($0) ?? 0 }
+        let partsB = coreB.split(separator: ".").map { Int($0) ?? 0 }
+        let count = max(partsA.count, partsB.count)
+        for i in 0..<count {
+            let va = i < partsA.count ? partsA[i] : 0
+            let vb = i < partsB.count ? partsB[i] : 0
+            if va != vb { return va < vb ? -1 : 1 }
+        }
+        if preA.isEmpty && preB.isEmpty { return 0 }
+        if preA.isEmpty { return 1 } // stable > prerelease
+        if preB.isEmpty { return -1 }
+
+        let idsA = preA.split(separator: ".").map(String.init)
+        let idsB = preB.split(separator: ".").map(String.init)
+        let preCount = max(idsA.count, idsB.count)
+        for i in 0..<preCount {
+            if i >= idsA.count { return -1 }
+            if i >= idsB.count { return 1 }
+            let ia = idsA[i]
+            let ib = idsB[i]
+            if ia == ib { continue }
+            if let numA = Int(ia), let numB = Int(ib) {
+                return numA < numB ? -1 : 1
+            }
+            return ia < ib ? -1 : 1
+        }
+        return 0
+    }
+
+    private nonisolated static func splitCoreAndPre(_ v: String) -> (String, String) {
+        guard let idx = v.firstIndex(of: "-") else { return (v, "") }
+        return (String(v[..<idx]), String(v[v.index(after: idx)...]))
+    }
+
+    public nonisolated static func isGatewayBehindClient(gatewayVersion: String, clientVersion: String) -> Bool {
+        let gw = normalizeVersion(gatewayVersion)
+        let cli = normalizeVersion(clientVersion)
+        guard !gw.isEmpty, !cli.isEmpty else { return false }
+        let lower = gw.lowercased()
+        if lower == "dev" || lower == "unknown" || lower == "nightly" {
+            return false
+        }
+        guard isSemVerLike(gw), isSemVerLike(cli) else { return false }
+        return compareVersions(gw, cli) < 0
+    }
+
+    // MARK: - Snooze & Mute Persistence
+
+    private func snoozeMap() -> [String: TimeInterval] {
+        (UserDefaults.standard.dictionary(forKey: Self.snoozeDefaultsKey) as? [String: TimeInterval]) ?? [:]
+    }
+
+    private func mutedSet() -> Set<String> {
+        Set(UserDefaults.standard.stringArray(forKey: Self.mutedDefaultsKey) ?? [])
+    }
+
+    public func isSuppressed(_ mismatch: GatewayVersionMismatch, now: Date = Date()) -> Bool {
+        let key = mismatch.pairKey
+        if mutedSet().contains(key) {
+            return true
+        }
+        if let until = snoozeMap()[key], until > now.timeIntervalSince1970 {
+            return true
+        }
+        return false
+    }
+
+    public func snooze24Hours() {
+        shouldPresentAlert = false
+        pendingAlertTask?.cancel()
+        guard let mismatch = activeMismatch else { return }
+        var map = snoozeMap()
+        let now = Date().timeIntervalSince1970
+        // Prune expired entries to keep UserDefaults compact.
+        map = map.filter { $0.value > now }
+        map[mismatch.pairKey] = now + Self.snoozeIntervalSeconds
+        UserDefaults.standard.set(map, forKey: Self.snoozeDefaultsKey)
+    }
+
+    public func muteCurrentMismatch() {
+        shouldPresentAlert = false
+        pendingAlertTask?.cancel()
+        guard let mismatch = activeMismatch else { return }
+        var set = mutedSet()
+        set.insert(mismatch.pairKey)
+        if set.count > 32 {
+            // Keep bounded size while preserving the newly muted key.
+            set = Set(Array(set.prefix(31)) + [mismatch.pairKey])
+        }
+        UserDefaults.standard.set(Array(set), forKey: Self.mutedDefaultsKey)
+    }
+
+    public func dismissAlertForNavigation() {
+        shouldPresentAlert = false
+        pendingAlertTask?.cancel()
+    }
+
+    // MARK: - Lifecycle & Observation
+
+    public func resetForGatewaySwitch() {
+        checkTask?.cancel()
+        checkTask = nil
+        pendingAlertTask?.cancel()
+        pendingAlertTask = nil
+        shouldPresentAlert = false
+        activeMismatch = nil
+        lastKnownGatewayVersion = nil
+        lastKnownGatewayOS = nil
+        lastKnownGatewayArch = nil
+    }
+
+    private func currentGatewayIdentity() -> (id: String, name: String) {
+        let store = GatewayProfileStore.shared
+        let id = store.activeProfile?.id
+            ?? AppSettings.shared.gatewayURL?.host
+            ?? AppSettings.shared.serverURL?.host
+            ?? "default"
+        let name = store.activeProfile?.resolvedDisplayName
+            ?? AppSettings.shared.gatewayPlatformDisplayName
+        return (id, name)
+    }
+
+    public func observeGatewayStatus(_ status: GatewayStatusResponse, allowAlert: Bool = true) {
+        guard AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode else { return }
+        let identity = currentGatewayIdentity()
+        let gwId = (status.gatewayId?.isEmpty == false ? status.gatewayId! : identity.id)
+        let gwName = (status.gatewayName?.isEmpty == false ? status.gatewayName! : identity.name)
+        let gwOS = status.os ?? status.platform
+        let gwArch = status.gatewayArch
+        if let ver = status.gatewayVersion, !Self.normalizeVersion(ver).isEmpty {
+            lastFetchDateByGateway[gwId] = Date()
+            evaluate(
+                gatewayId: gwId,
+                gatewayName: gwName,
+                gatewayVersion: ver,
+                gatewayOS: gwOS,
+                gatewayArch: gwArch,
+                allowAlert: allowAlert
+            )
+        } else {
+            // Older gateways (< 1.3.4) omit gateway_version in /gateway/status; fall back to /api/v1/version.
+            checkIfNeeded(force: false, allowAlert: allowAlert)
+        }
+    }
+
+    public func observeSelfUpdateStatus(_ status: GatewaySelfUpdateStatus) {
+        guard AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode else { return }
+        guard let ver = status.currentVersion, !Self.normalizeVersion(ver).isEmpty else { return }
+        let identity = currentGatewayIdentity()
+        lastFetchDateByGateway[identity.id] = Date()
+        evaluate(
+            gatewayId: identity.id,
+            gatewayName: identity.name,
+            gatewayVersion: ver,
+            gatewayOS: status.os,
+            gatewayArch: status.arch,
+            allowAlert: false
+        )
+    }
+
+    public func checkIfNeeded(force: Bool = false, allowAlert: Bool = true) {
+        guard AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode else { return }
+        guard let gwURL = AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL else { return }
+        let identity = currentGatewayIdentity()
+        if !force, let last = lastFetchDateByGateway[identity.id],
+           Date().timeIntervalSince(last) < Self.checkThrottleSeconds {
+            if let mismatch = activeMismatch, mismatch.gatewayId == identity.id, allowAlert {
+                scheduleAlertIfEligible(mismatch)
+            }
+            return
+        }
+        checkTask?.cancel()
+        let expectedEpoch = GatewayRuntimeState.shared.epoch
+        checkTask = Task { [weak self] in
+            guard let self else { return }
+            do {
+                let info = try await APIClient.shared.fetchGatewayVersion(baseURL: gwURL)
+                guard !Task.isCancelled, GatewayRuntimeState.shared.epoch == expectedEpoch else { return }
+                let ver = Self.normalizeVersion(info.version ?? "")
+                guard !ver.isEmpty else { return }
+                self.lastFetchDateByGateway[identity.id] = Date()
+                self.evaluate(
+                    gatewayId: identity.id,
+                    gatewayName: identity.name,
+                    gatewayVersion: ver,
+                    gatewayOS: info.os,
+                    gatewayArch: nil,
+                    allowAlert: allowAlert
+                )
+            } catch {
+                // Silent failure when offline or endpoint unreachable.
+            }
+        }
+    }
+
+    private func evaluate(
+        gatewayId: String,
+        gatewayName: String,
+        gatewayVersion: String,
+        gatewayOS: String?,
+        gatewayArch: String?,
+        allowAlert: Bool
+    ) {
+        let normGw = Self.normalizeVersion(gatewayVersion)
+        lastKnownGatewayVersion = normGw
+        if let gwOS = gatewayOS, !gwOS.isEmpty { lastKnownGatewayOS = gwOS }
+        if let gwArch = gatewayArch, !gwArch.isEmpty { lastKnownGatewayArch = gwArch }
+
+        let clientVer = clientReleaseVersion
+        guard Self.isGatewayBehindClient(gatewayVersion: normGw, clientVersion: clientVer) else {
+            activeMismatch = nil
+            shouldPresentAlert = false
+            pendingAlertTask?.cancel()
+            return
+        }
+
+        let mismatch = GatewayVersionMismatch(
+            gatewayId: gatewayId,
+            gatewayName: gatewayName,
+            gatewayVersion: normGw,
+            clientVersion: clientVer,
+            isClientBeta: isClientBeta,
+            gatewayOS: gatewayOS ?? lastKnownGatewayOS,
+            gatewayArch: gatewayArch ?? lastKnownGatewayArch
+        )
+        activeMismatch = mismatch
+        if allowAlert {
+            scheduleAlertIfEligible(mismatch)
+        }
+    }
+
+    private func scheduleAlertIfEligible(_ mismatch: GatewayVersionMismatch) {
+        guard !isSuppressed(mismatch) else { return }
+        guard !shouldPresentAlert else { return }
+        pendingAlertTask?.cancel()
+        let expectedKey = mismatch.pairKey
+        pendingAlertTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 900_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard let cur = self.activeMismatch, cur.pairKey == expectedKey else { return }
+            guard !self.isSuppressed(cur) else { return }
+            if let canPresent = self.canPresentAlertProvider, !canPresent() {
+                return
+            }
+            self.shouldPresentAlert = true
+        }
+    }
+
+    // MARK: - Upgrade Command & Agent Handoff Prompt Builder
+
+    public func recommendedUpgradeCommand(
+        gatewayStatus: GatewaySelfUpdateStatus?,
+        isBeta: Bool
+    ) -> String {
+        let method = (gatewayStatus?.installMethod ?? "").lowercased()
+        let reason = (gatewayStatus?.cannotUpdateReason ?? "").lowercased()
+        let os = (gatewayStatus?.os ?? lastKnownGatewayOS ?? AppSettings.shared.gatewayPlatform ?? "").lowercased()
+        let isBrew = method == "homebrew" || reason.contains("homebrew") || reason.contains("brew upgrade")
+        let isWinGet = method == "winget" || reason.contains("winget")
+        let isReadonly = method == "readonly" || reason.contains("sudo mgy update")
+        let isWindows = os.contains("win")
+
+        if isBeta {
+            if isBrew || isWinGet { return "mgy update --beta -force" }
+            if isReadonly && !isWindows { return "sudo mgy update --beta" }
+            return "mgy update --beta"
+        }
+        if isBrew { return "brew upgrade mgy" }
+        if isWinGet { return "winget upgrade GHSaiMo.Multigravity" }
+        if isReadonly && !isWindows { return "sudo mgy update" }
+        return "mgy update"
+    }
+
+    public func buildAgentUpgradePrompt(
+        gatewayStatus: GatewaySelfUpdateStatus?,
+        errorMessage: String?,
+        unsupported: Bool,
+        isBeta: Bool
+    ) -> String {
+        let curGwRaw = gatewayStatus?.currentVersion ?? lastKnownGatewayVersion ?? ""
+        let curGwNorm = Self.normalizeVersion(curGwRaw)
+        let curGwDisp = curGwNorm.isEmpty ? String(localized: "未知") : "v\(curGwNorm)"
+        let targetChannel = isBeta ? String(localized: "测试版 (Beta)") : String(localized: "正式版")
+        let latestRaw = Self.normalizeVersion(gatewayStatus?.latestVersion ?? "")
+        let targetLine = latestRaw.isEmpty ? targetChannel : "\(targetChannel) (v\(latestRaw))"
+        let osStr = gatewayStatus?.os ?? lastKnownGatewayOS ?? AppSettings.shared.gatewayPlatform ?? ""
+        let archStr = gatewayStatus?.arch ?? lastKnownGatewayArch ?? ""
+        let hostEnv = [osStr, archStr].filter { !$0.isEmpty }.joined(separator: "/")
+        let envDisp = hostEnv.isEmpty ? String(localized: "未知") : hostEnv
+
+        let detailRaw: String
+        if unsupported {
+            detailRaw = String(localized: "当前网关版本较旧，不支持远程自更新接口 (HTTP 404)")
+        } else if let e = errorMessage?.trimmingCharacters(in: .whitespacesAndNewlines), !e.isEmpty {
+            detailRaw = String(e.prefix(300))
+        } else if let ce = gatewayStatus?.checkError?.trimmingCharacters(in: .whitespacesAndNewlines), !ce.isEmpty {
+            detailRaw = String(ce.prefix(300))
+        } else if let r = gatewayStatus?.cannotUpdateReason?.trimmingCharacters(in: .whitespacesAndNewlines), !r.isEmpty {
+            detailRaw = String(r.prefix(300))
+        } else if isBeta && gatewayStatus?.channel != "beta" && !curGwNorm.isEmpty && Self.isGatewayBehindClient(gatewayVersion: curGwNorm, clientVersion: clientReleaseVersion) {
+            detailRaw = String(localized: "当前网关暂不支持远程直切 Beta 通道，需通过终端命令升级至匹配版本")
+        } else {
+            detailRaw = ""
+        }
+
+        let cmd = recommendedUpgradeCommand(gatewayStatus: gatewayStatus, isBeta: isBeta)
+        let rollbackCmd = curGwNorm.isEmpty ? "mgy update -version <previous-version>" : "mgy update -version v\(curGwNorm)"
+
+        var lines: [String] = [
+            String(localized: "请帮我排查并升级本机的 Multigravity (mgy) 网关。"),
+            "",
+            String(localized: "当前环境："),
+            String(localized: "- 手机端版本：\(clientVersionDisplay)"),
+            String(localized: "- 当前网关版本：\(curGwDisp)"),
+            String(localized: "- 目标通道：\(targetLine)"),
+            String(localized: "- 宿主机环境：\(envDisp)")
+        ]
+        if !detailRaw.isEmpty {
+            lines.append(String(localized: "- 错误或限制：\(detailRaw)"))
+        }
+        lines.append(String(localized: "- 建议升级命令：`\(cmd)`"))
+        lines.append("")
+        lines.append(String(localized: "执行要求："))
+        lines.append(String(localized: "1. 先检查 mgy 当前安装路径与运行托管方式（mgy service status、launchd / systemd / Windows 服务 / tmux 或前台终端），并定位上述报错或无法一键更新的原因。"))
+        lines.append(String(localized: "2. 执行合适的升级命令升级 mgy；若需要管理员/sudo 密码或交互确认，请先暂停并告知我，不要卡死在终端提示。"))
+        lines.append(String(localized: "3. 升级完成后，请以原本的托管方式通过异步延迟 1-2 秒的方式重启 mgy（切勿直接杀掉进程后不拉起），重启期间手机会短暂断连数秒后自动重连。"))
+        lines.append(String(localized: "4. 若升级失败或新版本启动异常，请先排查根因；必要时协助回滚至原版本（`\(rollbackCmd)`）。"))
+        return lines.joined(separator: "\n")
+    }
+}

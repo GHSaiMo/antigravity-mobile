@@ -1117,10 +1117,11 @@ func IsWinGetManagedPath(execPath string) bool {
 
 // SelfUpdateCapability reports whether the running mgy binary can safely self-update in place.
 type SelfUpdateCapability struct {
-	CanUpdate  bool
-	Reason     string
-	TargetPath string
-	Dir        string
+	CanUpdate     bool
+	Reason        string
+	TargetPath    string
+	Dir           string
+	InstallMethod string // "standalone" | "homebrew" | "winget" | "dev" | "go_run" | "readonly" | "unsupported"
 }
 
 // InspectSelfUpdateCapability checks platform support, binary path, and directory writability
@@ -1134,27 +1135,31 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	l := i18n.ResolveLang(lang)
 	if _, err := assetCandidatesForLang(runtime.GOOS, runtime.GOARCH, l); err != nil {
 		return SelfUpdateCapability{
-			CanUpdate: false,
-			Reason:    err.Error(),
+			CanUpdate:     false,
+			Reason:        err.Error(),
+			InstallMethod: "unsupported",
 		}
 	}
 	targetPath, err := ResolveExecutablePath(targetPathOverride)
 	if err != nil {
 		return SelfUpdateCapability{
-			CanUpdate: false,
-			Reason:    err.Error(),
+			CanUpdate:     false,
+			Reason:        err.Error(),
+			InstallMethod: "unsupported",
 		}
 	}
 	targetDir := filepath.Dir(targetPath)
 	cap := SelfUpdateCapability{
-		CanUpdate:  true,
-		TargetPath: targetPath,
-		Dir:        targetDir,
+		CanUpdate:     true,
+		TargetPath:    targetPath,
+		Dir:           targetDir,
+		InstallMethod: "standalone",
 	}
 
 	slashPath := filepath.ToSlash(targetPath)
 	if strings.Contains(slashPath, "/go-build") {
 		cap.CanUpdate = false
+		cap.InstallMethod = "go_run"
 		cap.Reason = i18n.T14For(l,
 			"当前为临时编译运行实例（go run），请在电脑端手动更新",
 			"目前為暫時編譯執行執行個體（go run），請在電腦端手動更新",
@@ -1175,6 +1180,7 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	}
 	if strings.EqualFold(strings.TrimSpace(currentVersion), "dev") {
 		cap.CanUpdate = false
+		cap.InstallMethod = "dev"
 		cap.Reason = i18n.T14For(l,
 			"当前为开发版构建，请在电脑端手动更新",
 			"目前為開發版建置，請在電腦端手動更新",
@@ -1195,6 +1201,7 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	}
 	if IsHomebrewManagedPath(targetPath) {
 		cap.CanUpdate = false
+		cap.InstallMethod = "homebrew"
 		cap.Reason = i18n.T14For(l,
 			"当前由 Homebrew 管理安装，请在电脑端执行 `brew upgrade mgy` 升级",
 			"目前由 Homebrew 管理安裝，請在電腦端執行 `brew upgrade mgy` 升級",
@@ -1215,6 +1222,7 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	}
 	if IsWinGetManagedPath(targetPath) {
 		cap.CanUpdate = false
+		cap.InstallMethod = "winget"
 		cap.Reason = i18n.T14For(l,
 			"当前由 WinGet 管理安装，请在电脑端执行 `winget upgrade GHSaiMo.Multigravity` 升级",
 			"目前由 WinGet 管理安裝，請在電腦端執行 `winget upgrade GHSaiMo.Multigravity` 升級",
@@ -1235,6 +1243,7 @@ func InspectSelfUpdateCapabilityForLang(targetPathOverride, currentVersion, lang
 	}
 	if err := checkDirWritable(targetDir); err != nil {
 		cap.CanUpdate = false
+		cap.InstallMethod = "readonly"
 		if runtime.GOOS != "windows" {
 			cap.Reason = i18n.Sprintf14For(l,
 				"目录 %s 无写入权限，请在电脑端执行 sudo mgy update",

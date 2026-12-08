@@ -754,6 +754,28 @@ class MainActivity : ComponentActivity() {
                                     popUpTo("conversations")
                                 }
                             },
+                            onHandoffGatewayUpgradeToAgent = { promptText ->
+                                showChatSettingsSheet = false
+                                val draft = conversationListViewModel.createLocalDraftSession(
+                                    project = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
+                                    draftText = promptText
+                                )
+                                val draftTitle = "新对话".loc
+                                chatViewModel.prepareSession(
+                                    cascadeId = draft.id,
+                                    initialTitle = draftTitle,
+                                    isNewConversation = true,
+                                    workspaceName = "Chat",
+                                    isUnread = false,
+                                    conversationStatus = ConversationStatus.IDLE,
+                                    draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
+                                    lastModifiedTime = null
+                                )
+                                val encodedDraftTitle = URLEncoder.encode(draftTitle, "UTF-8")
+                                navController.navigate("chat/${draft.id}/$encodedDraftTitle?isNew=true&isUnread=false&status=IDLE") {
+                                    popUpTo("conversations")
+                                }
+                            },
                             onUnpair = {
                                 showChatSettingsSheet = false
                                 wsClient.disconnect(intentional = true)

@@ -237,14 +237,24 @@ suspend fun ApiClient.applyDesktopUpdate(): Result<DesktopApplyUpdateResponse> =
     p3PostJson("/gateway/desktop/update/apply", buildJsonObject { put("confirm", true) })
         .mapCatching { json.decodeFromString(it) }
 
-suspend fun ApiClient.fetchGatewaySelfUpdateStatus(refresh: Boolean = false): Result<GatewaySelfUpdateStatus> {
-    val path = if (refresh) "/gateway/self/update?refresh=1" else "/gateway/self/update"
-    return p3Get(path).mapCatching { json.decodeFromString(it) }
+suspend fun ApiClient.fetchGatewayVersion(): Result<GatewayVersionInfo> =
+    p3Get("/api/v1/version").mapCatching { json.decodeFromString(it) }
+
+suspend fun ApiClient.fetchGatewaySelfUpdateStatus(refresh: Boolean = false, channel: String? = null): Result<GatewaySelfUpdateStatus> {
+    val params = mutableListOf<String>()
+    if (refresh) params.add("refresh=1")
+    val ch = channel?.trim().orEmpty()
+    if (ch.isNotEmpty()) params.add("channel=${urlEnc(ch)}")
+    val qs = if (params.isEmpty()) "" else "?${params.joinToString("&")}"
+    return p3Get("/gateway/self/update$qs").mapCatching { json.decodeFromString(it) }
 }
 
-suspend fun ApiClient.applyGatewaySelfUpdate(): Result<GatewaySelfUpdateApplyResponse> =
-    p3PostJson("/gateway/self/update/apply", buildJsonObject { put("confirm", true) })
-        .mapCatching { json.decodeFromString(it) }
+suspend fun ApiClient.applyGatewaySelfUpdate(channel: String? = null): Result<GatewaySelfUpdateApplyResponse> =
+    p3PostJson("/gateway/self/update/apply", buildJsonObject {
+        put("confirm", true)
+        val ch = channel?.trim().orEmpty()
+        if (ch.isNotEmpty()) put("channel", ch)
+    }).mapCatching { json.decodeFromString(it) }
 
 // endregion
 

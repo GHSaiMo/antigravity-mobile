@@ -336,13 +336,26 @@ extension APIClient {
         try await p4PostJSON(path: "gateway/desktop/update/apply", payload: ["confirm": .bool(true)], baseURL: baseURL, timeout: 15)
     }
 
-    public func fetchGatewaySelfUpdateStatus(baseURL: URL, refresh: Bool = false) async throws -> GatewaySelfUpdateStatus {
-        let path = refresh ? "gateway/self/update?refresh=1" : "gateway/self/update"
-        return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 12)
+    public func fetchGatewayVersion(baseURL: URL) async throws -> GatewayVersionInfo {
+        try await p4Get(pathAndQuery: "api/v1/version", baseURL: baseURL, timeout: 6)
     }
 
-    public func applyGatewaySelfUpdate(baseURL: URL) async throws -> GatewaySelfUpdateApplyResponse {
-        try await p4PostJSON(path: "gateway/self/update/apply", payload: ["confirm": .bool(true)], baseURL: baseURL, timeout: 15)
+    public func fetchGatewaySelfUpdateStatus(baseURL: URL, refresh: Bool = false, channel: String? = nil) async throws -> GatewaySelfUpdateStatus {
+        var params: [String] = []
+        if refresh { params.append("refresh=1") }
+        if let ch = channel?.trimmingCharacters(in: .whitespacesAndNewlines), !ch.isEmpty {
+            params.append("channel=\(ch)")
+        }
+        let qs = params.isEmpty ? "" : "?\(params.joined(separator: "&"))"
+        return try await p4Get(pathAndQuery: "gateway/self/update\(qs)", baseURL: baseURL, timeout: 12)
+    }
+
+    public func applyGatewaySelfUpdate(baseURL: URL, channel: String? = nil) async throws -> GatewaySelfUpdateApplyResponse {
+        var payload: [String: JSONValue] = ["confirm": .bool(true)]
+        if let ch = channel?.trimmingCharacters(in: .whitespacesAndNewlines), !ch.isEmpty {
+            payload["channel"] = .string(ch)
+        }
+        return try await p4PostJSON(path: "gateway/self/update/apply", payload: payload, baseURL: baseURL, timeout: 15)
     }
 
     // MARK: - 5. Workspace Code & File Search

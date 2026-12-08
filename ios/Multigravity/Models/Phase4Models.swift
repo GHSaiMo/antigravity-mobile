@@ -351,11 +351,25 @@ public struct DesktopApplyUpdateResponse: Codable, Sendable {
     public let error: String?
 }
 
+public struct GatewayVersionInfo: Codable, Hashable, Sendable {
+    public let version: String?
+    public let appName: String?
+    public let os: String?
+
+    enum CodingKeys: String, CodingKey {
+        case version
+        case appName = "app_name"
+        case os
+    }
+}
+
 public struct GatewaySelfUpdateStatus: Codable, Hashable, Sendable {
     public let ok: Bool?
     public let currentVersion: String?
     public let latestVersion: String?
     public let tag: String?
+    public let channel: String?
+    public let installMethod: String?
     public let updateAvailable: Bool?
     public let canSelfUpdate: Bool?
     public let cannotUpdateReason: String?

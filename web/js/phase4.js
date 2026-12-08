@@ -544,8 +544,78 @@
         gatewayUnsupported: false,
         gatewayErr: "",
         gatewayNotice: "",
+        gwChannel: (this._hostUpdatesCache?.gateway?.channel === "beta" || String(this._hostUpdatesCache?.gateway?.currentVersion || "").includes("-")) ? "beta" : "stable",
         gwWaitingReconnect: false,
         loading: true,
+      };
+
+      const recommendedGatewayCmd = () => {
+        const g = state.gateway || {};
+        const method = String(g.installMethod || "").toLowerCase();
+        const reason = String(g.cannotUpdateReason || "").toLowerCase();
+        const isBeta = state.gwChannel === "beta";
+        const isBrew = method === "homebrew" || reason.includes("homebrew") || reason.includes("brew upgrade");
+        const isWinGet = method === "winget" || reason.includes("winget");
+        const isReadonly = method === "readonly" || reason.includes("sudo mgy update");
+        const isWin = String(g.os || "").toLowerCase() === "windows";
+        if (isBeta) {
+          if (isBrew || isWinGet) return "mgy update --beta -force";
+          if (isReadonly && !isWin) return "sudo mgy update --beta";
+          return "mgy update --beta";
+        }
+        if (isBrew) return "brew upgrade mgy";
+        if (isWinGet) return "winget upgrade GHSaiMo.Multigravity";
+        if (isReadonly && !isWin) return "sudo mgy update";
+        return "mgy update";
+      };
+
+      const buildGatewayAgentPrompt = () => {
+        const g = state.gateway || {};
+        const curVer = g.currentVersion ? `v${String(g.currentVersion).replace(/^v/i, "")}` : _t("未知");
+        const latestVer = g.latestVersion ? `v${String(g.latestVersion).replace(/^v/i, "")}` : "";
+        const chLabel = state.gwChannel === "beta" ? _t("测试版 (Beta)") : _t("正式版");
+        const hostEnv = [g.os, g.arch].filter(Boolean).join("/") || _t("未知");
+        const errDetail = state.gatewayUnsupported
+          ? _t("当前网关版本较旧，不支持远程自更新接口 (HTTP 404)")
+          : (state.gatewayErr || g.checkError || g.cannotUpdateReason || "");
+        const cmd = recommendedGatewayCmd();
+        const rollbackHint = g.currentVersion
+          ? `mgy update -version v${String(g.currentVersion).replace(/^v/i, "")}`
+          : "mgy update -version <previous-version>";
+        const lines = [
+          _t("请帮我排查并升级本机的 Multigravity (mgy) 网关。"),
+          "",
+          `${_t("当前环境")}：`,
+          `- ${_t("当前网关版本")}：${curVer}`,
+          ...(latestVer ? [`- ${_t("目标通道与版本")}：${chLabel} (${latestVer})`] : [`- ${_t("目标通道")}：${chLabel}`]),
+          `- ${_t("宿主机环境")}：${hostEnv}`,
+          ...(errDetail ? [`- ${_t("错误或限制")}：${String(errDetail).slice(0, 300)}`] : []),
+          `- ${_t("建议升级命令")}：\`${cmd}\``,
+          "",
+          `${_t("执行要求")}：`,
+          `1. ${_t("先检查 mgy 当前安装路径与运行托管方式（mgy service status、launchd / systemd / Windows 服务 / tmux 或前台终端），并定位上述报错或无法一键更新的原因。")}`,
+          `2. ${_t("执行合适的升级命令升级 mgy；若需要管理员/sudo 密码或交互确认，请先暂停并告知我，不要卡死在终端提示。")}`,
+          `3. ${_t("升级完成后，请以原本的托管方式通过异步延迟 1-2 秒的方式重启 mgy（切勿直接杀掉进程后不拉起），重启期间手机会短暂断连数秒后自动重连。")}`,
+          `4. ${_t("若升级失败或新版本启动异常，请先排查根因；必要时协助回滚至原版本")}（\`${rollbackHint}\`）。`,
+        ];
+        return lines.join("\n");
+      };
+
+      const handoffToAgent = () => {
+        const promptText = buildGatewayAgentPrompt();
+        if (typeof closeSettingsSheet === "function") closeSettingsSheet();
+        if (typeof startDraftSession === "function") {
+          startDraftSession({
+            isPure: true,
+            name: _t("新对话"),
+            path: "",
+            uri: "",
+            rawId: "outside-of-project",
+            prefillText: promptText,
+          });
+        } else if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(promptText).then(() => showToast?.(_t("已复制升级排查指令"), 2500)).catch(() => {});
+        }
       };
 
       const isGwBusy = (g) => !!g && ["checking", "downloading", "verifying", "replacing", "restarting"].includes(g.state);
@@ -644,6 +714,13 @@
               ${g?.updateAvailable && !busy ? `<span class="p4-badge-warn">${_esc(_t("有更新"))}</span>` : (g && !busy && !state.gatewayUnsupported && !g.checkError ? `<span class="p4-host-ok-tag">${_esc(_t("已是最新"))}</span>` : "")}
             </div>
             ${state.gatewayUnsupported ? `<div class="p4-host-muted">${_esc(_t("当前网关版本暂不支持远程自更新检测，请在电脑端执行 mgy update 升级。"))}</div>` : `
+              <div class="p4-host-channel-row">
+                <span>${_esc(_t("更新通道"))}</span>
+                <div class="p4-host-channel-seg" role="group" aria-label="${_esc(_t("更新通道"))}">
+                  <button type="button" class="p4-host-channel-btn${state.gwChannel === "stable" ? " active" : ""}" data-p4-gw-channel="stable" ${state.loading || busy ? "disabled" : ""}>${_esc(_t("正式版"))}</button>
+                  <button type="button" class="p4-host-channel-btn${state.gwChannel === "beta" ? " active" : ""}" data-p4-gw-channel="beta" ${state.loading || busy ? "disabled" : ""}>Beta</button>
+                </div>
+              </div>
               <div class="p4-host-kv"><span>${_esc(_t("当前网关版本"))}</span><code>${_esc(gCur)}</code></div>
               ${gLatest ? `<div class="p4-host-kv"><span>${_esc(_t("最新可用版本"))}</span><code class="${g?.updateAvailable ? "p4-host-ver-new" : ""}">${_esc(gLatest)}</code></div>` : (g?.checkError ? `<div class="p4-host-kv"><span>${_esc(_t("最新可用版本"))}</span><span class="p4-host-warn-text">${_esc(_t("检测失败"))}</span></div>` : "")}
               ${busy ? `<div class="p4-host-progress"><div class="ios-spinner" style="width:14px;height:14px;border-width:2px;"></div><span>${_esc(gwStageText())}</span></div>` : ""}
@@ -651,9 +728,15 @@
               ${state.gatewayNotice ? `<div class="p4-host-ok">${_esc(state.gatewayNotice)}</div>` : ""}
               ${state.gatewayErr ? `<div class="p4-host-err">${_esc(state.gatewayErr)}</div>` : ""}
               ${g?.updateAvailable && !busy ? (g.canSelfUpdate
-                ? `<button type="button" class="p3-mini-btn primary p4-host-action-btn" id="p4-gw-apply">${_esc(_t("升级并重启 mgy 网关"))}</button>`
+                ? `<button type="button" class="p3-mini-btn primary p4-host-action-btn" id="p4-gw-apply">${_esc(state.gwChannel === "beta" ? _t("升级并重启 mgy 网关 (Beta)") : _t("升级并重启 mgy 网关"))}</button>`
                 : `<div class="p4-warn-box">${_esc(g.cannotUpdateReason || _t("当前安装环境不支持一键覆盖，请在电脑端执行 mgy update 升级。"))}</div>`) : ""}
             `}
+            ${!busy && (state.gatewayUnsupported || !!state.gatewayErr || !!g?.checkError || (g?.updateAvailable && !g?.canSelfUpdate)) ? `
+              <div class="p4-host-fallback-actions">
+                <button type="button" class="p3-mini-btn primary p4-host-action-btn" id="p4-gw-agent">${_esc(_t("转发给 Agent 协助升级/排查"))}</button>
+                <button type="button" class="p3-mini-btn p4-host-secondary-btn" id="p4-gw-copy-cmd">${_esc(_t("复制升级命令"))}: <code>${_esc(recommendedGatewayCmd())}</code></button>
+              </div>
+            ` : ""}
           </div>
 
           ${mdHtml}` : ""}`;
@@ -678,6 +761,33 @@
           render();
         });
 
+        body.querySelectorAll("[data-p4-gw-channel]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            const nextCh = btn.getAttribute("data-p4-gw-channel");
+            if ((nextCh === "stable" || nextCh === "beta") && nextCh !== state.gwChannel && !state.loading && !busy) {
+              state.gwChannel = nextCh;
+              state.gatewayErr = "";
+              state.gatewayNotice = "";
+              loadAll(true);
+            }
+          });
+        });
+
+        document.getElementById("p4-gw-agent")?.addEventListener("click", () => {
+          handoffToAgent();
+        });
+
+        document.getElementById("p4-gw-copy-cmd")?.addEventListener("click", () => {
+          const cmd = recommendedGatewayCmd();
+          if (navigator.clipboard?.writeText) {
+            navigator.clipboard.writeText(cmd)
+              .then(() => showToast?.(`${_t("已复制升级命令")}: ${cmd}`, 2500))
+              .catch(() => showToast?.(cmd, 3000));
+          } else {
+            showToast?.(cmd, 3000);
+          }
+        });
+
         document.getElementById("p4-gw-apply")?.addEventListener("click", async (e) => {
           if (!(await window.MgyDialog.confirm(_t("确认更新并重启 mgy 网关？电脑端将下载校验最新版本并重启，期间会短暂断开重连。"), { destructive: true }))) return;
           e.target.disabled = true;
@@ -689,7 +799,7 @@
             const r = await fetch("/gateway/self/update/apply", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ confirm: true }),
+              body: JSON.stringify({ confirm: true, channel: state.gwChannel }),
             });
             const res = await r.json().catch(() => ({}));
             if (r.ok && res.ok) {
@@ -752,7 +862,7 @@
             return;
           }
           try {
-            const r = await fetch("/gateway/self/update");
+            const r = await fetch(`/gateway/self/update?channel=${encodeURIComponent(state.gwChannel)}`);
             if (this._gwUpdatePollGen !== gen) return;
             if (!r.ok) throw new Error(`HTTP ${r.status}`);
             const st = await r.json();
@@ -799,7 +909,7 @@
                 ? `${_t("mgy 网关已升级至")} v${cur}`
                 : (st.stageMessage || _t("mgy 网关更新完成"));
               try {
-                const fr = await fetch("/gateway/self/update?refresh=1");
+                const fr = await fetch(`/gateway/self/update?channel=${encodeURIComponent(state.gwChannel)}&refresh=1`);
                 if (this._gwUpdatePollGen === gen && fr.ok) state.gateway = await fr.json();
               } catch (_) {}
               render();
@@ -859,7 +969,7 @@
                   }
                 } catch (_) {}
               }),
-            fetch(forceRefresh ? "/gateway/self/update?refresh=1" : "/gateway/self/update")
+            fetch(`/gateway/self/update?channel=${encodeURIComponent(state.gwChannel)}${forceRefresh ? "&refresh=1" : ""}`)
               .then(async (r) => {
                 if (r.status === 404) {
                   state.gatewayUnsupported = true;

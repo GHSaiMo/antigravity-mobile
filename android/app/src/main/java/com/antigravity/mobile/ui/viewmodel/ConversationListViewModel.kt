@@ -2060,6 +2060,7 @@ class ConversationListViewModel(
 
     fun resetForGatewaySwitch() {
         stopAutoRefresh()
+        com.antigravity.mobile.data.service.GatewayVersionGuard.resetForGatewaySwitch()
         contentSearchSeq++
         contentSearchJob?.cancel()
         contentSearchJob = null

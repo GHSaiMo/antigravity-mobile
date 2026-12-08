@@ -14,6 +14,8 @@ public struct ConversationListView: View {
     @State private var settings = AppSettings.shared
     @State private var viewModel = ConversationListViewModel()
     @State private var showSettings = false
+    @State private var settingsInitialDestination: SettingsInitialDestination? = nil
+    @State private var versionGuard = GatewayVersionGuard.shared
     @State private var conversationDragState = ConversationOrderDragState()
     @State private var showQRScanner = false
     @State private var showManualInput = false
@@ -349,14 +351,22 @@ public struct ConversationListView: View {
             }
         }
         .sheet(isPresented: $showSettings, onDismiss: {
+            settingsInitialDestination = nil
             if pendingAddGatewayAfterSettings {
                 pendingAddGatewayAfterSettings = false
                 openAddGatewayFlow()
             }
+            if settings.isPaired && !settings.isDemoMode {
+                versionGuard.checkIfNeeded(force: false, allowAlert: false)
+            }
         }) {
-            SettingsSheet(linkMonitor: viewModel.linkMonitor, onAddGateway: {
-                pendingAddGatewayAfterSettings = true
-            })
+            SettingsSheet(
+                linkMonitor: viewModel.linkMonitor,
+                initialDestination: settingsInitialDestination,
+                onAddGateway: {
+                    pendingAddGatewayAfterSettings = true
+                }
+            )
             .presentationDragIndicator(.visible)
         }
         .sheet(isPresented: $showNewConversation, onDismiss: {
@@ -517,6 +527,37 @@ public struct ConversationListView: View {
         } message: {
             Text("配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。")
         }
+        .alert(
+            String(localized: "电脑端网关版本落后"),
+            isPresented: Binding(
+                get: { versionGuard.shouldPresentAlert && versionGuard.activeMismatch != nil },
+                set: { shown in
+                    if !shown {
+                        versionGuard.shouldPresentAlert = false
+                    }
+                }
+            )
+        ) {
+            Button(String(localized: "前往升级")) {
+                versionGuard.dismissAlertForNavigation()
+                settingsInitialDestination = .hostUpdates
+                showSettings = true
+            }
+            Button(String(localized: "稍后再说（24小时后提醒）"), role: .cancel) {
+                versionGuard.snooze24Hours()
+            }
+            Button(String(localized: "此版本不再提醒")) {
+                versionGuard.muteCurrentMismatch()
+            }
+        } message: {
+            if let m = versionGuard.activeMismatch {
+                let hostPart = m.gatewayName.isEmpty ? "" : "\(m.gatewayName) · "
+                let clientDisp = m.isClientBeta && !m.clientVersion.contains("-")
+                    ? "v\(m.clientVersion) (Beta)"
+                    : "v\(m.clientVersion)"
+                Text(String(localized: "\(hostPart)当前网关 v\(m.gatewayVersion) 低于手机端 \(clientDisp)。版本不匹配可能导致部分新功能缺失或接口异常，建议升级电脑端 mgy 网关。"))
+            }
+        }
     }
 
     @ViewBuilder
@@ -529,7 +570,15 @@ public struct ConversationListView: View {
         content
         .onAppear {
             DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
+            versionGuard.canPresentAlertProvider = {
+                !hasBlockingModalPresented
+                    && Self.activePresentedViewController() == nil
+                    && !PushNotificationManager.shared.hasBlockingModalPresented
+            }
             handleListAppear()
+            if settings.isPaired && !settings.isDemoMode {
+                versionGuard.checkIfNeeded(force: false, allowAlert: true)
+            }
         }
         .onChange(of: navigationPath) { oldPath, newPath in
             let viewingId = newPath.last?.id
@@ -619,6 +668,7 @@ public struct ConversationListView: View {
             navigationPath = []
             chatSessionStore.clearAll()
             AIAssistManager.shared.resetForGatewaySwitch()
+            versionGuard.resetForGatewaySwitch()
             viewModel.resetForGatewaySwitch()
             workbenchChromePinState.reset()
             scrollToTopToken += 1
@@ -630,6 +680,7 @@ public struct ConversationListView: View {
                 async let aiAssist: Void = AIAssistManager.shared.fetchStatus()
                 async let drafts: Void = RoamingDraftSyncManager.shared.pullIncrementalIfPaired(force: true)
                 _ = await (projects, workflows, launchpad, mcp, aiAssist, drafts)
+                versionGuard.checkIfNeeded(force: true, allowAlert: true)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .conversationDraftChanged)) { _ in
@@ -692,6 +743,24 @@ public struct ConversationListView: View {
             let item = session.toConversationItem()
             if hadModal {
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.18) {
+                    navigationPath = [item]
+                }
+            } else {
+                navigationPath = [item]
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: .startGatewayUpgradeAgentSession)) { notif in
+            let promptText = (notif.object as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            guard !promptText.isEmpty else { return }
+            let hadModal = dismissAllModals()
+            NotificationCenter.default.post(name: .dismissAllPresentedModals, object: nil)
+            let session = CacheManager.shared.createLocalDraftSession(
+                project: .pureChat,
+                draftText: promptText
+            )
+            let item = session.toConversationItem()
+            if hadModal {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) {
                     navigationPath = [item]
                 }
             } else {
@@ -2819,6 +2888,9 @@ public struct ConversationListView: View {
                 }
                 PushNotificationManager.shared.syncAllTokensIfPaired()
                 await ProjectCacheManager.shared.fetchAndCacheProjects()
+                if !AppSettings.shared.isDemoMode {
+                    versionGuard.checkIfNeeded(force: false, allowAlert: true)
+                }
             }
         }
         if let pendingRoute = PushNotificationManager.shared.consumePendingRoute() {

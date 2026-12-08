@@ -347,3 +347,105 @@ func TestGatewaySelfUpdate_StaleActiveJobAutoRecovers(t *testing.T) {
 		t.Fatalf("expected fresh selfUpdateRunFn to launch after stale active job auto-healed")
 	}
 }
+
+func TestGatewaySelfUpdate_BetaChannelAndInstallMethod(t *testing.T) {
+	testutil.TempHome(t)
+
+	p := &Proxy{}
+	p.SetGatewayVersion("1.3.3")
+	p.selfUpdateCapFn = func(string) updater.SelfUpdateCapability {
+		return updater.SelfUpdateCapability{
+			CanUpdate:     true,
+			TargetPath:    "/tmp/fake-mgy",
+			Dir:           "/tmp",
+			InstallMethod: "standalone",
+		}
+	}
+	p.selfUpdateCheckFn = func(context.Context, string, bool) (string, error) {
+		return "v1.3.3", nil
+	}
+	p.selfUpdateCheckBetaFn = func(context.Context, string, bool) (string, error) {
+		return "v1.3.4-beta.3", nil
+	}
+
+	// 1. Default stable check reports up to date on 1.3.3
+	rec := httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var stStable GatewaySelfUpdateStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &stStable); err != nil {
+		t.Fatalf("unmarshal stable: %v", err)
+	}
+	if stStable.Channel != "stable" || stStable.UpdateAvailable || stStable.InstallMethod != "standalone" {
+		t.Fatalf("unexpected stable status: %+v", stStable)
+	}
+
+	// 2. Beta channel query detects v1.3.4-beta.3 and links to rolling beta release tag
+	rec = httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodGet, "/gateway/self/update?channel=beta", nil))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 beta, got %d: %s", rec.Code, rec.Body.String())
+	}
+	var stBeta GatewaySelfUpdateStatus
+	if err := json.Unmarshal(rec.Body.Bytes(), &stBeta); err != nil {
+		t.Fatalf("unmarshal beta: %v", err)
+	}
+	if stBeta.Channel != "beta" || !stBeta.UpdateAvailable || stBeta.LatestVersion != "1.3.4-beta.3" || !strings.HasSuffix(stBeta.ReleaseURL, "/releases/tag/beta") {
+		t.Fatalf("unexpected beta status: %+v", stBeta)
+	}
+
+	// 3. Apply with channel=beta sets opts.Beta=true and leaves TargetVersion empty so updater downloads from rolling beta tag
+	gotOptsCh := make(chan updater.Options, 1)
+	p.selfUpdateRunFn = func(ctx context.Context, opts updater.Options) (*updater.Result, error) {
+		gotOptsCh <- opts
+		return &updater.Result{
+			CurrentVersion:   "1.3.3",
+			LatestVersion:    "1.3.4-beta.3",
+			Tag:              "v1.3.4-beta.3",
+			ReleaseTag:       updater.BetaChannelTag,
+			TargetPath:       "/tmp/fake-mgy",
+			Updated:          true,
+			ChecksumVerified: true,
+		}, nil
+	}
+	rec = httptest.NewRecorder()
+	p.HandleGatewaySelfUpdate(rec, httptest.NewRequest(http.MethodPost, "/gateway/self/update/apply", strings.NewReader(`{"confirm":true,"channel":"beta"}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200 beta apply, got %d %s", rec.Code, rec.Body.String())
+	}
+	select {
+	case opts := <-gotOptsCh:
+		if !opts.Beta || opts.TargetVersion != "" {
+			t.Fatalf("expected Beta=true and empty TargetVersion for rolling beta apply, got %+v", opts)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("timed out waiting for beta selfUpdateRunFn")
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		p.selfUpdate.mu.Lock()
+		st := p.selfUpdate.state
+		p.selfUpdate.mu.Unlock()
+		if st == "completed" || st == "failed" || st == "restarting" {
+			break
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	// 4. GatewayStatus includes gateway_version
+	stRec := httptest.NewRecorder()
+	p.ServeHTTP(stRec, httptest.NewRequest(http.MethodGet, "/gateway/status", nil))
+	if stRec.Code != http.StatusOK {
+		t.Fatalf("expected 200 /gateway/status, got %d", stRec.Code)
+	}
+	var gwStatus GatewayStatus
+	if err := json.Unmarshal(stRec.Body.Bytes(), &gwStatus); err != nil {
+		t.Fatalf("unmarshal /gateway/status: %v", err)
+	}
+	if gwStatus.GatewayVersion != "1.3.3" || gwStatus.GatewayArch == "" {
+		t.Fatalf("expected gateway_version=1.3.3 and non-empty gateway_arch, got %+v", gwStatus)
+	}
+}

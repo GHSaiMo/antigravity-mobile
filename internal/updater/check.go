@@ -39,13 +39,70 @@ func CheckLatestCached(ctx context.Context, currentVersion string, force bool, o
 	})
 }
 
-// SaveCachedLatestTag persists the latest known tag into the local update check cache.
+// CheckLatestBetaCached returns the effective latest tag for the rolling Beta channel
+// (automatically returning the latest Stable tag if Stable >= Beta, matching `mgy update --beta`),
+// cached for 15 minutes unless force is true.
+func CheckLatestBetaCached(ctx context.Context, currentVersion string, force bool, opts Options) (string, time.Time, error) {
+	cachePath := filepath.Join(config.GetDataDir(), "update_check_beta.json")
+	return checkLatestWithCache(ctx, currentVersion, cachePath, time.Now(), interactiveCheckInterval, force, func(c context.Context) (string, error) {
+		o := opts
+		if o.CurrentVersion == "" {
+			o.CurrentVersion = currentVersion
+		}
+		o.Beta = true
+		return fetchEffectiveBetaTag(c, o)
+	})
+}
+
+func fetchEffectiveBetaTag(ctx context.Context, o Options) (string, error) {
+	type res struct {
+		tag string
+		err error
+	}
+	betaCh := make(chan res, 1)
+	stableCh := make(chan res, 1)
+	go func() {
+		t, err := FetchLatestBetaTag(ctx, o)
+		betaCh <- res{tag: t, err: err}
+	}()
+	go func() {
+		t, err := FetchLatestTag(ctx, o)
+		stableCh <- res{tag: t, err: err}
+	}()
+	b := <-betaCh
+	s := <-stableCh
+	if b.err != nil {
+		if s.err == nil && s.tag != "" {
+			return s.tag, nil
+		}
+		return "", b.err
+	}
+	if s.err == nil && s.tag != "" && CompareVersions(s.tag, b.tag) >= 0 {
+		return s.tag, nil
+	}
+	return b.tag, nil
+}
+
+// SaveCachedLatestTag persists the latest known stable tag into the local update check cache.
 func SaveCachedLatestTag(latestTag string) {
 	tag, err := EnsureTag(latestTag)
 	if err != nil {
 		return
 	}
 	cachePath := filepath.Join(config.GetDataDir(), "update_check.json")
+	saveUpdateCheckCache(cachePath, updateCheckCache{
+		CheckedAt: time.Now().UTC(),
+		LatestTag: tag,
+	})
+}
+
+// SaveCachedLatestBetaTag persists the latest known beta-channel tag into the local beta cache.
+func SaveCachedLatestBetaTag(latestTag string) {
+	tag, err := EnsureTag(latestTag)
+	if err != nil {
+		return
+	}
+	cachePath := filepath.Join(config.GetDataDir(), "update_check_beta.json")
 	saveUpdateCheckCache(cachePath, updateCheckCache{
 		CheckedAt: time.Now().UTC(),
 		LatestTag: tag,

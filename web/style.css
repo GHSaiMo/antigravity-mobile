@@ -14919,6 +14919,53 @@ dialog::backdrop {
   font-weight: 600;
   margin-top: 2px;
 }
+.p4-host-channel-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 13px;
+  color: var(--ios-secondary-label);
+}
+.p4-host-channel-seg {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: var(--ios-tertiary-bg, rgba(120, 120, 128, 0.14));
+  border: 1px solid var(--ios-separator, rgba(120, 120, 128, 0.18));
+  gap: 2px;
+}
+.p4-host-channel-btn {
+  border: 0;
+  background: transparent;
+  color: var(--ios-secondary-label);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 7px;
+  cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.p4-host-channel-btn.active {
+  background: var(--ios-indigo, #5856d6);
+  color: #fff;
+}
+.p4-host-channel-btn:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+.p4-host-fallback-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 2px;
+}
+.p4-host-secondary-btn {
+  width: 100%;
+  padding: 8px 12px;
+  font-size: 13px;
+  font-weight: 500;
+}
 .p4-host-changelog-title {
   font-size: 12.5px;
   font-weight: 600;

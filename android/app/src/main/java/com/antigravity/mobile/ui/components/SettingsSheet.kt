@@ -186,6 +186,8 @@ fun SettingsSheet(
     onReconnectEvents: (() -> Unit)? = null,
     onRunLinkProbe: (suspend () -> List<DiagnosticHopResult>)? = null,
     onCreateAutomationWithPrompt: (() -> Unit)? = null,
+    onHandoffGatewayUpgradeToAgent: ((String) -> Unit)? = null,
+    openHostUpdatesDirectly: Boolean = false,
     onLoadModels: suspend () -> Result<ModelsResponse> = { Result.failure(IllegalStateException("未提供模型目录".loc)) },
     onSaveFavoriteModels: ((String, String) -> Unit)? = null,
     onSaveOrchestratorExecutorModel: ((String) -> Unit)? = null,
@@ -215,8 +217,15 @@ fun SettingsSheet(
     var gatewayUpdateStatus by remember { mutableStateOf<com.antigravity.mobile.data.model.GatewaySelfUpdateStatus?>(null) }
     var hostUpdatesRefreshSignal by remember { mutableIntStateOf(0) }
     var isHostUpdatesBusy by remember { mutableStateOf(false) }
-    var navStack by remember { mutableStateOf(SettingsNavStack()) }
-    var lastRenderedDepth by remember { mutableIntStateOf(1) }
+    var navStack by remember {
+        val initEntries = if (openHostUpdatesDirectly && prefs.isPaired() && !prefs.isDemoMode) {
+            listOf(SettingsSubpage.MAIN, SettingsSubpage.HOST_UPDATES)
+        } else {
+            listOf(SettingsSubpage.MAIN)
+        }
+        mutableStateOf(SettingsNavStack(initEntries))
+    }
+    var lastRenderedDepth by remember { mutableIntStateOf(navStack.depth) }
     val sheetScope = rememberCoroutineScope()
     val context = LocalContext.current
     val permPrefs = remember { context.getSharedPreferences("antigravity_tips", Context.MODE_PRIVATE) }
@@ -325,8 +334,12 @@ fun SettingsSheet(
                 }
             }
             launch {
-                ApiClient.defaultInstance?.fetchGatewaySelfUpdateStatus(refresh = false)?.onSuccess {
+                ApiClient.defaultInstance?.fetchGatewaySelfUpdateStatus(
+                    refresh = false,
+                    channel = com.antigravity.mobile.data.service.GatewayVersionGuard.preferredGatewayChannel
+                )?.onSuccess {
                     gatewayUpdateStatus = it
+                    com.antigravity.mobile.data.service.GatewayVersionGuard.observeSelfUpdateStatus(it, context, prefs)
                 }
             }
         }
@@ -1042,7 +1055,8 @@ fun SettingsSheet(
                                             onStatusUpdated = { dSt, gSt ->
                                                 if (dSt != null) desktopUpdateStatus = dSt
                                                 if (gSt != null) gatewayUpdateStatus = gSt
-                                            }
+                                            },
+                                            onHandoffGatewayUpgradeToAgent = onHandoffGatewayUpgradeToAgent
                                         )
                                     }
                                 }
@@ -3133,11 +3147,25 @@ private fun MainSettingsContent(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
                         )
+                        val gwMismatch by com.antigravity.mobile.data.service.GatewayVersionGuard.activeMismatch.collectAsState()
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (anyHostUpdate) {
+                            if (gwMismatch != null) {
+                                Text(
+                                    text = "版本落后".loc,
+                                    color = colors.accentOrange,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(colors.accentOrange.copy(alpha = 0.14f))
+                                        .padding(horizontal = 7.dp, vertical = 2.dp)
+                                )
+                            } else if (anyHostUpdate) {
                                 Text(
                                     text = "有更新".loc,
                                     color = colors.accentIndigo,
