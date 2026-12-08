@@ -147,6 +147,7 @@ func (pm *PairingManager) GenerateSession(ttl time.Duration) (*PairingSession, e
 		pm.byID = make(map[string]*pairingSessionRecord)
 	}
 	pm.pruneLocked(now)
+	pm.evictIfAtCapacityLocked(now)
 
 	pm.sessions[code] = session
 	pm.byID[session.SessionID] = &pairingSessionRecord{
@@ -408,13 +409,14 @@ func (pm *PairingManager) CleanupExpired() {
 	pm.pruneLocked(time.Now())
 }
 
-// pruneLocked marks expired pending sessions, removes stale finished records past retention TTL,
-// and bounds total tracked sessions to maxTrackedSessions. Caller MUST hold pm.mu.
+// pruneLocked marks expired pending sessions and removes stale finished records past retention TTL.
+// It never evicts valid unexpired sessions; capacity eviction happens only when admitting a new session.
+// Caller MUST hold pm.mu.
 func (pm *PairingManager) pruneLocked(now time.Time) {
 	for k, s := range pm.sessions {
 		if now.After(s.ExpiresAt) {
 			delete(pm.sessions, k)
-			if rec, ok := pm.byID[s.SessionID]; ok && rec.status == PairingStatusPending {
+			if rec, ok := pm.byID[s.SessionID]; ok && rec.status == PairingStatusPending && !rec.consuming {
 				rec.status = PairingStatusExpired
 				rec.finishedAt = now
 				rec.closeDoneLocked()
@@ -439,8 +441,12 @@ func (pm *PairingManager) pruneLocked(now time.Time) {
 			delete(pm.byID, id)
 		}
 	}
+}
 
-	// Hard cap to prevent unbounded memory growth under bursty session generation.
+// evictIfAtCapacityLocked makes room for one newly generated session when pm.byID has reached
+// maxTrackedSessions. Prefers evicting finished records first and never evicts consuming sessions.
+// Caller MUST hold pm.mu.
+func (pm *PairingManager) evictIfAtCapacityLocked(now time.Time) {
 	for len(pm.byID) >= maxTrackedSessions {
 		var oldestID string
 		var oldestTime time.Time

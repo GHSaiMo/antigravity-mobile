@@ -170,6 +170,30 @@ func TestPairingManager_WaitSessionLifecycle(t *testing.T) {
 			t.Fatalf("WaitSession did not complete after MarkSessionPaired")
 		}
 	})
+
+	t.Run("WaitSession at maxTrackedSessions does not evict a valid pending session", func(t *testing.T) {
+		pm := NewPairingManager()
+		var first *PairingSession
+		for i := 0; i < maxTrackedSessions; i++ {
+			s, err := pm.GenerateSession(5 * time.Minute)
+			if err != nil {
+				t.Fatalf("GenerateSession #%d: %v", i, err)
+			}
+			if i == 0 {
+				first = s
+			}
+		}
+
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+		defer cancel()
+		out, found := pm.WaitSession(ctx, first.SessionID)
+		if !found || out.Status != PairingStatusPending {
+			t.Fatalf("WaitSession at capacity must not evict live session: found=%v out=%+v", found, out)
+		}
+		if _, ok := pm.ValidateAndConsumeSession(first.Code); !ok {
+			t.Fatalf("oldest live pairing code should remain valid after WaitSession at capacity")
+		}
+	})
 }
 
 func TestAuthHandler_DeleteDeviceDistinguishesNotFoundFromWriteError(t *testing.T) {

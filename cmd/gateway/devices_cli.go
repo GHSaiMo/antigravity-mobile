@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -66,12 +67,25 @@ type devicesDeps struct {
 }
 
 // resolveGatewayAuthStorePath matches gateway startup precedence (AUTH_STORE_PATH first, then
-// auth.DefaultAuthStorePath()) so startup and offline list/clear always target the exact same file.
+// MULTIGRAVITY_AUTH_STORE_PATH, then <dataDir>/auth_store.json) and anchors relative overrides
+// to the active data directory so service startup and offline CLI invocations always target the
+// exact same file regardless of working directory.
 func resolveGatewayAuthStorePath() string {
+	var raw string
 	if custom := strings.TrimSpace(os.Getenv("AUTH_STORE_PATH")); custom != "" {
-		return auth.ResolvePath(custom)
+		raw = custom
+	} else if custom := strings.TrimSpace(os.Getenv("MULTIGRAVITY_AUTH_STORE_PATH")); custom != "" {
+		raw = custom
+	} else {
+		return filepath.Join(absCleanPath(config.GetDataDir()), "auth_store.json")
 	}
-	return auth.DefaultAuthStorePath()
+	resolved := auth.ResolvePath(raw)
+	if !filepath.IsAbs(resolved) {
+		if base := absCleanPath(config.GetDataDir()); base != "" {
+			resolved = filepath.Join(base, resolved)
+		}
+	}
+	return filepath.Clean(resolved)
 }
 
 func defaultDevicesDeps() devicesDeps {
@@ -364,6 +378,7 @@ type parsedClearArgs struct {
 	port         int
 	portExplicit bool
 	allFlag      bool
+	allFlagSet   bool
 	yesFlag      bool
 	positional   []string
 	help         bool
@@ -384,6 +399,7 @@ func parseClearArgs(args []string, defaultP int) (parsedClearArgs, error) {
 			out.help = true
 		case arg == "--all" || arg == "-all":
 			out.allFlag = true
+			out.allFlagSet = true
 		case arg == "--yes" || arg == "-yes" || arg == "-y":
 			out.yesFlag = true
 		case strings.HasPrefix(arg, "--all=") || strings.HasPrefix(arg, "-all="):
@@ -393,6 +409,7 @@ func parseClearArgs(args []string, defaultP int) (parsedClearArgs, error) {
 				return out, fmt.Errorf("invalid boolean value for --all: %q", val)
 			}
 			out.allFlag = b
+			out.allFlagSet = true
 		case strings.HasPrefix(arg, "--yes=") || strings.HasPrefix(arg, "-yes="):
 			val := arg[strings.IndexByte(arg, '=')+1:]
 			b, err := strconv.ParseBool(strings.TrimSpace(val))
@@ -487,7 +504,10 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 			clearAll = true
 		case 1:
 			arg := strings.TrimSpace(parsed.positional[0])
-			if strings.EqualFold(arg, "all") {
+			if arg == "all" {
+				if parsed.allFlagSet && !parsed.allFlag {
+					return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, "cannot combine --all=false with 'all'", nil)
+				}
 				clearAll = true
 			} else {
 				if parsed.allFlag {
@@ -505,17 +525,36 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 			return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, "clearing all devices in --json mode requires --yes", nil)
 		}
 	} else {
-		// Preserve legacy human CLI ergonomics: `mgy clear`, `mgy clear all`, `mgy clear <id>`, `mgy clear --all`.
-		if parsed.allFlag && len(parsed.positional) == 0 {
+		// Preserve legacy human CLI ergonomics (`mgy clear`, `mgy clear all`, `mgy clear <id>`, `mgy clear --all`),
+		// while rejecting explicit `--all=false` without a device ID or ambiguous `--all <id>` inputs.
+		if parsed.allFlagSet && !parsed.allFlag && len(parsed.positional) == 0 {
+			return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, "clear with --all=false requires a <device-id>", nil)
+		}
+		switch len(parsed.positional) {
+		case 0:
 			clearAll = true
-		} else if len(parsed.positional) == 0 {
-			clearAll = true
-		} else if len(parsed.positional) > 1 && parsed.positional[0] == "all" {
-			deviceID = strings.TrimSpace(parsed.positional[1])
-		} else if strings.EqualFold(strings.TrimSpace(parsed.positional[0]), "all") {
-			clearAll = true
-		} else {
-			deviceID = strings.TrimSpace(parsed.positional[0])
+		case 1:
+			arg := strings.TrimSpace(parsed.positional[0])
+			if arg == "all" {
+				if parsed.allFlagSet && !parsed.allFlag {
+					return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, "cannot combine --all=false with 'all'", nil)
+				}
+				clearAll = true
+			} else {
+				if parsed.allFlag {
+					return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, "cannot specify both --all and a device ID", nil)
+				}
+				deviceID = arg
+			}
+		default:
+			if parsed.allFlag {
+				return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, fmt.Sprintf("unexpected arguments for clear: %s", strings.Join(parsed.positional, " ")), nil)
+			}
+			if len(parsed.positional) == 2 && parsed.positional[0] == "all" {
+				deviceID = strings.TrimSpace(parsed.positional[1])
+			} else {
+				return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, fmt.Sprintf("unexpected arguments for clear: %s", strings.Join(parsed.positional, " ")), nil)
+			}
 		}
 		if !clearAll && !isValidDeviceIDArg(deviceID) {
 			return emitDevicesError(opts, deps, "clear", cliErrInvalidArgs, fmt.Sprintf("invalid device_id %q", deviceID), nil)
@@ -659,32 +698,34 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 		)
 	}
 
-	// Offline path: hold the exclusive gateway.lock throughout offline store inspection and
-	// persistence whenever dataDir exists so a concurrently starting gateway or sibling `mgy clear`
-	// cannot observe stale credentials or race on auth_store.json.
-	if disc.DataDir != "" && deps.acquireLock != nil {
-		if _, dirErr := os.Stat(disc.DataDir); dirErr == nil {
-			offlineLock, lockErr := deps.acquireLock(disc.DataDir)
-			if lockErr != nil {
-				return emitDevicesError(
-					opts,
-					deps,
-					"clear",
-					cliErrConflict,
-					fmt.Sprintf("gateway or another operation holds the instance lock in %s; refusing offline credential mutation", disc.DataDir),
-					map[string]any{"data_dir": disc.DataDir},
-				)
-			}
-			defer offlineLock.Release()
-		}
-	}
-
 	storePath := ""
 	if deps.authStorePath != nil {
 		storePath = auth.ResolvePath(strings.TrimSpace(deps.authStorePath()))
 	}
 	if storePath == "" {
-		storePath = auth.DefaultAuthStorePath()
+		storePath = resolveGatewayAuthStorePath()
+	}
+
+	// Offline path: hold the exclusive gateway.lock throughout offline store inspection and
+	// persistence whenever EITHER dataDir exists OR the target storePath exists (including
+	// external AUTH_STORE_PATH overrides), so a concurrently starting gateway or sibling clear
+	// cannot observe stale credentials or race on auth_store.json.
+	_, dirStatErr := os.Stat(disc.DataDir)
+	_, storeStatErr := os.Stat(storePath)
+	needOfflineLock := disc.DataDir != "" && deps.acquireLock != nil && (dirStatErr == nil || !os.IsNotExist(storeStatErr))
+	if needOfflineLock {
+		offlineLock, lockErr := deps.acquireLock(disc.DataDir)
+		if lockErr != nil {
+			return emitDevicesError(
+				opts,
+				deps,
+				"clear",
+				cliErrConflict,
+				fmt.Sprintf("gateway or another operation holds the instance lock in %s; refusing offline credential mutation", disc.DataDir),
+				map[string]any{"data_dir": disc.DataDir},
+			)
+		}
+		defer offlineLock.Release()
 	}
 
 	// Avoid creating auth_salt / auth_store.json when no local device store exists yet.

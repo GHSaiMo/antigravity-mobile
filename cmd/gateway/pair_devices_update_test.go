@@ -684,6 +684,19 @@ func TestExecuteClearCmd_GuardsFailClosedAndOffline(t *testing.T) {
 				t.Fatalf("args %v: expected invalid_args, got %+v", tc, env)
 			}
 		}
+
+		// Reject ambiguous human-mode clear inputs (must NOT fall through into bulk clear).
+		for _, badHuman := range [][]string{{"--all=false"}, {"--all=false", "all"}, {"--all", "dev_1"}} {
+			var out, errBuf bytes.Buffer
+			code := executeClearCmd(badHuman, globalCLIOptions{JSON: false}, devicesDeps{
+				stdout:          &out,
+				stderr:          &errBuf,
+				defaultPortFunc: func() int { return 58900 },
+			})
+			if code == 0 {
+				t.Fatalf("human mode %v should fail instead of clearing devices", badHuman)
+			}
+		}
 	})
 
 	t.Run("online error never mutates local auth_store.json", func(t *testing.T) {
@@ -1049,14 +1062,21 @@ func TestCapabilitiesAndJSONRoutingV1Complete(t *testing.T) {
 		t.Fatalf("inferCommandName(upgrade) = %q, want update", got)
 	}
 
-	// Shared auth store path resolver matches startup precedence (AUTH_STORE_PATH over MULTIGRAVITY_AUTH_STORE_PATH).
+	// Shared auth store path resolver matches startup precedence (AUTH_STORE_PATH over MULTIGRAVITY_AUTH_STORE_PATH)
+	// and anchors relative overrides to dataDir instead of process working directory.
 	tmp := t.TempDir()
+	t.Setenv("MULTIGRAVITY_DATA_DIR", tmp)
 	authPath := filepath.Join(tmp, "legacy-auth.json")
 	mgyAuthPath := filepath.Join(tmp, "mgy-auth.json")
 	t.Setenv("AUTH_STORE_PATH", authPath)
 	t.Setenv("MULTIGRAVITY_AUTH_STORE_PATH", mgyAuthPath)
 	if got := resolveGatewayAuthStorePath(); got != authPath {
 		t.Fatalf("resolveGatewayAuthStorePath() = %q, want %q", got, authPath)
+	}
+	t.Setenv("AUTH_STORE_PATH", "rel/custom_store.json")
+	wantRel := filepath.Join(absCleanPath(tmp), "rel", "custom_store.json")
+	if got := resolveGatewayAuthStorePath(); got != wantRel {
+		t.Fatalf("relative AUTH_STORE_PATH = %q, want %q", got, wantRel)
 	}
 	t.Setenv("AUTH_STORE_PATH", "")
 	if got := resolveGatewayAuthStorePath(); got != mgyAuthPath {
