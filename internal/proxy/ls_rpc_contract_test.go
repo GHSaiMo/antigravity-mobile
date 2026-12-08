@@ -17,12 +17,10 @@ import (
 // language_server 二进制抽取。纯离线，CI 上可跑；Antigravity 升级后的真实比对由脚本负责。
 // 这里挡住的是另一类错误：代码里写了不存在或拼错的 RPC 名。
 
-// 以下名字不属于 LanguageServerService（来自其它服务或不是 RPC），不参与基线校验。
+// 以下名字不属于 LanguageServerService（来自其它服务或历史兼容别名），不参与基线校验。
 var nonLSServiceNames = map[string]bool{
 	"FindFiles":      true,
 	"GetFileDetails": true,
-	"IM":             true, // Windows tasklist / taskkill 的 /IM 参数
-	"PID":            true, // Windows taskkill 的 /PID 参数
 	// 旧版客户端方法名，网关会改写成 UpdateConversationAnnotations（proxy_cascade_handlers.go）。
 	"SetCascadeTrajectoryMetadata": true,
 }
@@ -30,8 +28,18 @@ var nonLSServiceNames = map[string]bool{
 var (
 	reLSService = regexp.MustCompile(`LanguageServerService/([A-Za-z]+)`)
 	reJSRPC     = regexp.MustCompile(`rpc\("([A-Za-z]+)"`)
-	reGoPath    = regexp.MustCompile(`"/([A-Z][A-Za-z]+)"`)
+	// 仅匹配 PascalCase 裸路径（至少包含一个小写字母），排除 Windows CLI 全大写开关（如 /IM、/PID、/TN、/XML）。
+	reGoPath = regexp.MustCompile(`"/([A-Z][A-Za-z]*[a-z][A-Za-z]*)"`)
 )
+
+// shouldScanBareGoRPCPath 决定是否对 Go 文件启用裸 "/MethodName" 启发式扫描。
+// 裸路径后缀匹配（如 strings.HasSuffix(reqPath, "/ReadDir")）只出现在直接路由 LanguageServerService
+// 请求的 internal/proxy/ 与 internal/hub/ 包中；限定在此范围可避免把 cmd/、internal/cockpit/、
+// internal/inspector/、internal/service/ 中的 Windows CLI 参数（如 schtasks /Query、taskkill /IM）误判为 RPC。
+// 带完整前缀的 LanguageServerService/<Method> 仍由 reLSService 在全仓库扫描。
+func shouldScanBareGoRPCPath(relSlash string) bool {
+	return strings.HasPrefix(relSlash, "internal/proxy/") || strings.HasPrefix(relSlash, "internal/hub/")
+}
 
 func loadRPCBaseline(t *testing.T) map[string]bool {
 	t.Helper()
@@ -94,13 +102,14 @@ func collectReferencedRPCs(t *testing.T) map[string][]string {
 				return nil
 			}
 			src := string(b)
+			relSlash := filepath.ToSlash(strings.TrimPrefix(p, root+string(filepath.Separator)))
 			res := []*regexp.Regexp{reLSService, reJSRPC}
-			if filepath.Ext(p) == ".go" {
+			if filepath.Ext(p) == ".go" && shouldScanBareGoRPCPath(relSlash) {
 				res = append(res, reGoPath)
 			}
 			for _, re := range res {
 				for _, m := range re.FindAllStringSubmatch(src, -1) {
-					used[m[1]] = append(used[m[1]], filepath.ToSlash(strings.TrimPrefix(p, root+string(filepath.Separator))))
+					used[m[1]] = append(used[m[1]], relSlash)
 				}
 			}
 			return nil
@@ -175,6 +184,51 @@ func TestFeatureTableRPCsExistInBaseline(t *testing.T) {
 	for _, id := range []string{"core", "interaction", "search", "export", "changes", "revert", "slash"} {
 		if !seenID[id] {
 			t.Errorf("客户端依赖的功能 ID %q 不存在", id)
+		}
+	}
+}
+
+func TestBareGoRPCPathScopeAndPattern(t *testing.T) {
+	scopeCases := []struct {
+		rel  string
+		want bool
+	}{
+		{"internal/proxy/proxy_rpc.go", true},
+		{"internal/hub/router.go", true},
+		{"cmd/gateway/stop_cli.go", false},
+		{"internal/cockpit/process.go", false},
+		{"internal/inspector/cli_supervisor_windows.go", false},
+		{"internal/service/manager_windows.go", false},
+	}
+	for _, tc := range scopeCases {
+		if got := shouldScanBareGoRPCPath(tc.rel); got != tc.want {
+			t.Errorf("shouldScanBareGoRPCPath(%q) = %v, want %v", tc.rel, got, tc.want)
+		}
+	}
+
+	matchCases := []struct {
+		lit  string
+		want string
+	}{
+		{`"/ReadDir"`, "ReadDir"},
+		{`"/Exit"`, "Exit"},
+		{`"/GetAllCascadeTrajectories"`, "GetAllCascadeTrajectories"},
+		{`"/MCPListTools"`, "MCPListTools"},
+		{`"/IM"`, ""},
+		{`"/PID"`, ""},
+		{`"/TN"`, ""},
+		{`"/XML"`, ""},
+		{`"/F"`, ""},
+		{`"/gateway/status"`, ""},
+	}
+	for _, tc := range matchCases {
+		m := reGoPath.FindStringSubmatch(tc.lit)
+		got := ""
+		if len(m) > 1 {
+			got = m[1]
+		}
+		if got != tc.want {
+			t.Errorf("reGoPath(%s) = %q, want %q", tc.lit, got, tc.want)
 		}
 	}
 }
