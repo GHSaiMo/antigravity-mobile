@@ -58,6 +58,14 @@ type RevertExecuteRequest struct {
 
 // GetRevertPreview queries the upstream language_server for code modifications that would occur upon reverting to step.
 func (p *Proxy) GetRevertPreview(cascadeID string, messageStepIndex int, targetIndexOverride *int, port int, token string) (*RevertPreviewResponse, error) {
+	return p.GetRevertPreviewContext(context.Background(), cascadeID, messageStepIndex, targetIndexOverride, port, token)
+}
+
+// GetRevertPreviewContext is the context-aware variant of GetRevertPreview.
+func (p *Proxy) GetRevertPreviewContext(ctx context.Context, cascadeID string, messageStepIndex int, targetIndexOverride *int, port int, token string) (*RevertPreviewResponse, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if port == 0 {
 		return nil, fmt.Errorf("no active Antigravity upstream")
 	}
@@ -76,7 +84,7 @@ func (p *Proxy) GetRevertPreview(cascadeID string, messageStepIndex int, targetI
 		"stepIndex": targetIndex,
 	})
 
-	req, err := http.NewRequest(http.MethodPost, apiURL, bytes.NewReader(reqPayload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(reqPayload))
 	if err != nil {
 		return nil, err
 	}
@@ -195,6 +203,14 @@ func (p *Proxy) GetRevertPreview(cascadeID string, messageStepIndex int, targetI
 
 // ExecuteRevert sends RevertToCascadeStep to language_server, clearing downstream steps and rolling back changes.
 func (p *Proxy) ExecuteRevert(cascadeID string, messageStepIndex int, targetIndexOverride *int, conversationOnly bool, port int, token string) (int, error) {
+	return p.ExecuteRevertContext(context.Background(), cascadeID, messageStepIndex, targetIndexOverride, conversationOnly, port, token)
+}
+
+// ExecuteRevertContext is the context-aware variant of ExecuteRevert.
+func (p *Proxy) ExecuteRevertContext(ctx context.Context, cascadeID string, messageStepIndex int, targetIndexOverride *int, conversationOnly bool, port int, token string) (int, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	if port == 0 {
 		return 0, fmt.Errorf("no active Antigravity upstream")
 	}
@@ -229,7 +245,10 @@ func (p *Proxy) ExecuteRevert(cascadeID string, messageStepIndex int, targetInde
 	}()
 
 	// Stop any active invocation first so reverting a just-sent / RUNNING turn is not rejected upstream.
-	p.cancelBeforeRevert(client, cascadeID, port, token)
+	p.cancelBeforeRevert(ctx, client, cascadeID, port, token)
+	if err := ctx.Err(); err != nil {
+		return targetIndex, err
+	}
 
 	apiURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/RevertToCascadeStep", port)
 
@@ -237,7 +256,10 @@ func (p *Proxy) ExecuteRevert(cascadeID string, messageStepIndex int, targetInde
 	// which upstream RevertToCascadeStep strictly requires, without clobbering an existing model
 	// when the in-memory cascade model cache is empty (e.g. after gateway restart or desktop-initiated sessions).
 	var cfgObj interface{}
-	configBytes := p.GetCascadeConfig(cascadeID, port, token)
+	configBytes := p.GetCascadeConfigContext(ctx, cascadeID, port, token)
+	if err := ctx.Err(); err != nil {
+		return targetIndex, err
+	}
 	if len(configBytes) > 0 {
 		_ = json.Unmarshal(configBytes, &cfgObj)
 	}
@@ -264,7 +286,7 @@ func (p *Proxy) ExecuteRevert(cascadeID string, messageStepIndex int, targetInde
 		"overrideConfig":   cfgObj,
 	})
 
-	req, err := http.NewRequest(http.MethodPost, apiURL, bytes.NewReader(reqPayload))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL, bytes.NewReader(reqPayload))
 	if err != nil {
 		return targetIndex, err
 	}
@@ -284,6 +306,7 @@ func (p *Proxy) ExecuteRevert(cascadeID string, messageStepIndex int, targetInde
 		body, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
 		return targetIndex, fmt.Errorf("upstream RevertToCascadeStep returned status %d: %s", resp.StatusCode, strings.TrimSpace(string(body)))
 	}
+	drainResponseBody(resp.Body)
 
 	// Revert succeeded: Invalidate all caches and notify stream listeners
 	revertSucceeded = true
@@ -297,9 +320,12 @@ func (p *Proxy) ExecuteRevert(cascadeID string, messageStepIndex int, targetInde
 	return targetIndex, nil
 }
 
-func (p *Proxy) cancelBeforeRevert(client *http.Client, cascadeID string, port int, token string) {
+func (p *Proxy) cancelBeforeRevert(parentCtx context.Context, client *http.Client, cascadeID string, port int, token string) {
 	if cascadeID == "" || port <= 0 || client == nil {
 		return
+	}
+	if parentCtx == nil {
+		parentCtx = context.Background()
 	}
 	hasDaemon := false
 	defaultTrajCache.trajCacheMu.RLock()
@@ -318,7 +344,7 @@ func (p *Proxy) cancelBeforeRevert(client *http.Client, cascadeID string, port i
 		"cascadeId":           cascadeID,
 		"killBackgroundTasks": !hasDaemon,
 	})
-	ctx, cancel := context.WithTimeout(context.Background(), 2500*time.Millisecond)
+	ctx, cancel := context.WithTimeout(parentCtx, 2500*time.Millisecond)
 	defer cancel()
 
 	cancelURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/CancelCascadeInvocation", port)

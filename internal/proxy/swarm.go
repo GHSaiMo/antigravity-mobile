@@ -3,6 +3,7 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"hash/fnv"
@@ -2176,7 +2177,7 @@ func (p *Proxy) HandleSwarmFeedback(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg := fmt.Sprintf("@narrator user feedback: %s", feedback)
-	if err := p.sendCascadeTextMessage(targetConv, msg); err != nil {
+	if err := p.sendCascadeTextMessage(r.Context(), targetConv, msg); err != nil {
 		slog.Warn("[Swarm] Failed to send feedback to coordinator", "conv", targetConv, "err", err)
 		writeJSONError(w, "failed to dispatch feedback: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -2241,7 +2242,7 @@ func (p *Proxy) HandleSwarmNudge(w http.ResponseWriter, r *http.Request) {
 	}
 
 	msg := fmt.Sprintf("@%s 请汇报当前进展与卡点", worker)
-	if err := p.sendCascadeTextMessage(targetConv, msg); err != nil {
+	if err := p.sendCascadeTextMessage(r.Context(), targetConv, msg); err != nil {
 		slog.Warn("[Swarm] Failed to send nudge to worker", "worker", worker, "conv", targetConv, "err", err)
 		writeJSONError(w, "failed to dispatch nudge: "+err.Error(), http.StatusInternalServerError)
 		return
@@ -2252,7 +2253,10 @@ func (p *Proxy) HandleSwarmNudge(w http.ResponseWriter, r *http.Request) {
 }
 
 // sendCascadeTextMessage sends a single text prompt to the upstream language_server for a cascade.
-func (p *Proxy) sendCascadeTextMessage(cascadeID, text string) error {
+func (p *Proxy) sendCascadeTextMessage(ctx context.Context, cascadeID, text string) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	port, token := p.ActiveUpstream()
 	if p.insp != nil {
 		if cur := p.insp.Current(); cur != nil && cur.IsHealthy && cur.Port > 0 {
@@ -2276,7 +2280,7 @@ func (p *Proxy) sendCascadeTextMessage(cascadeID, text string) error {
 	}
 
 	msgURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/SendUserCascadeMessage", port)
-	msgReq, err := http.NewRequest(http.MethodPost, msgURL, strings.NewReader(string(msgBytes)))
+	msgReq, err := http.NewRequestWithContext(ctx, http.MethodPost, msgURL, strings.NewReader(string(msgBytes)))
 	if err != nil {
 		return err
 	}
@@ -2292,6 +2296,7 @@ func (p *Proxy) sendCascadeTextMessage(cascadeID, text string) error {
 	}
 	defer resp.Body.Close()
 
+	drainResponseBody(resp.Body)
 	if resp.StatusCode >= 400 {
 		return fmt.Errorf("upstream returned status %d", resp.StatusCode)
 	}

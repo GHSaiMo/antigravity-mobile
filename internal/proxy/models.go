@@ -915,6 +915,7 @@ func (p *Proxy) fetchUpstreamModels(ctx context.Context, port int, token string)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
 		return nil, fmt.Errorf("GetAvailableModels returned HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {
@@ -1048,6 +1049,7 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
 		return nil, fmt.Errorf("GetMendelFlags returned HTTP %d", resp.StatusCode)
 	}
 	var parsed struct {

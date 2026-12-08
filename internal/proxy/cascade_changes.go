@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/json"
 	"fmt"
@@ -134,11 +135,16 @@ func deletesBeforeInserts(lines []RevertDiffLine) []RevertDiffLine {
 
 // GetCascadeChanges returns the cumulative forward diff of a conversation (or of the steps from fromStepIndex on).
 func (p *Proxy) GetCascadeChanges(cascadeID string, fromStepIndex *int, port int, token string) (*CascadeChangesResponse, error) {
+	return p.GetCascadeChangesContext(context.Background(), cascadeID, fromStepIndex, port, token)
+}
+
+// GetCascadeChangesContext is the context-aware variant of GetCascadeChanges.
+func (p *Proxy) GetCascadeChangesContext(ctx context.Context, cascadeID string, fromStepIndex *int, port int, token string) (*CascadeChangesResponse, error) {
 	target := -1
 	if fromStepIndex != nil && *fromStepIndex > 0 {
 		target = *fromStepIndex - 1
 	}
-	preview, err := p.GetRevertPreview(cascadeID, 0, &target, port, token)
+	preview, err := p.GetRevertPreviewContext(ctx, cascadeID, 0, &target, port, token)
 	if err != nil {
 		return nil, err
 	}
@@ -159,11 +165,16 @@ func (p *Proxy) GetCascadeChanges(cascadeID string, fromStepIndex *int, port int
 
 // GetCascadeChangesSummary computes lightweight diff counts without copying or reordering diffLines.
 func (p *Proxy) GetCascadeChangesSummary(cascadeID string, fromStepIndex *int, port int, token string) (*CascadeChangesSummaryResponse, error) {
+	return p.GetCascadeChangesSummaryContext(context.Background(), cascadeID, fromStepIndex, port, token)
+}
+
+// GetCascadeChangesSummaryContext is the context-aware variant of GetCascadeChangesSummary.
+func (p *Proxy) GetCascadeChangesSummaryContext(ctx context.Context, cascadeID string, fromStepIndex *int, port int, token string) (*CascadeChangesSummaryResponse, error) {
 	target := -1
 	if fromStepIndex != nil && *fromStepIndex > 0 {
 		target = *fromStepIndex - 1
 	}
-	preview, err := p.GetRevertPreview(cascadeID, 0, &target, port, token)
+	preview, err := p.GetRevertPreviewContext(ctx, cascadeID, 0, &target, port, token)
 	if err != nil {
 		return nil, err
 	}
@@ -263,13 +274,13 @@ func (p *Proxy) HandleCascadeChanges(w http.ResponseWriter, r *http.Request) {
 	pageOffset, pageLimit := 0, 0
 	if req.SummaryOnly {
 		var summary *CascadeChangesSummaryResponse
-		summary, err = p.GetCascadeChangesSummary(req.CascadeID, req.FromStepIndex, port, token)
+		summary, err = p.GetCascadeChangesSummaryContext(r.Context(), req.CascadeID, req.FromStepIndex, port, token)
 		if err == nil {
 			data, err = json.Marshal(summary)
 		}
 	} else {
 		var res *CascadeChangesResponse
-		res, err = p.GetCascadeChanges(req.CascadeID, req.FromStepIndex, port, token)
+		res, err = p.GetCascadeChangesContext(r.Context(), req.CascadeID, req.FromStepIndex, port, token)
 		if err == nil {
 			pageOffset, pageLimit = applyCascadeChangesPagination(res, req.Offset, req.Limit)
 			data, err = json.Marshal(res)

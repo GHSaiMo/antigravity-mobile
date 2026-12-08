@@ -380,18 +380,18 @@ func (s *cascadeStreamSlot) run() {
 		}
 
 		t1 := time.Now()
-		rawResp, err := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, maxAge)
+		rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(s.ctx, cascadeID, port, token, maxAge)
 		if firstFetch && (err != nil || (rawResp != nil && len(rawResp.Trajectory.Steps) == 0)) && port > 0 && !strings.Contains(fmt.Sprint(err), errUpstreamTrajectoryTooLarge.Error()) {
 			defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
 				Stage:   "loading_trajectory",
 				Percent: 32,
 			})
-			if loadErr := p.LoadTrajectory(cascadeID, port, token); loadErr == nil {
+			if loadErr := p.LoadTrajectoryContext(s.ctx, cascadeID, port, token); loadErr == nil {
 				defaultTrajCache.trajCacheMu.Lock()
 				delete(defaultTrajCache.trajCache, cascadeID)
 				defaultTrajCache.trajCacheMu.Unlock()
 				trajFlights.forget(cascadeID)
-				if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAge(cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
+				if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(s.ctx, cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
 					rawResp = retryResp
 					err = nil
 				}
@@ -569,7 +569,7 @@ func (s *cascadeStreamSlot) run() {
 				})
 			}
 		} else {
-			baseMeta = p.fetchUpstreamGeneratorMetadata(cascadeID, port, token)
+			baseMeta = p.fetchUpstreamGeneratorMetadataContext(s.ctx, cascadeID, port, token)
 		}
 		if baseMeta != nil || !firstFetch {
 			details.ContextMeter = applyTrajectoryContextEnrichmentForLang(

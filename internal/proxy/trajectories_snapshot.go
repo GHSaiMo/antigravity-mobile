@@ -901,6 +901,7 @@ func (p *Proxy) fetchAllTrajectoriesUpstream(ctx context.Context, port int, toke
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
 		return nil, fmt.Errorf("upstream status %d", resp.StatusCode)
 	}
 

@@ -265,12 +265,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "打开浏览器视图失败", "開啟瀏覽器檢視失敗", "Failed to open browser view", "ブラウザビューを開けませんでした", "Tarayıcı görünümü açılamadı", "Mở chế độ xem trình duyệt thất bại", "브라우저 뷰를 열지 못했습니다", "Falha ao abrir a visualização do navegador", "Не удалось открыть окно браузера", "No se pudo abrir la vista del navegador", "Browser-Ansicht konnte nicht geöffnet werden", "Impossible d'ouvrir la vue du navigateur", "Gagal membuka tampilan browser", "ไม่สามารถเปิดมุมมองเบราว์เซอร์ได้")))
 			return
 		}
-		var up map[string]interface{}
-		if json.Unmarshal(body, &up) != nil {
-			up = map[string]interface{}{}
-		}
-		up["ok"] = true
-		writeJSONStatus(w, http.StatusOK, up)
+		writeJSONObjectWithOKTrue(w, body)
 
 	case "/gateway/browser/frame":
 		if r.Method != http.MethodPost && r.Method != http.MethodGet {
@@ -330,12 +325,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "读取浏览器画面失败", "讀取瀏覽器畫面失敗", "Failed to read browser frame", "ブラウザフレームの取得に失敗しました", "Tarayıcı karesi okunamadı", "Đọc khung hình trình duyệt thất bại", "브라우저 화면을 읽지 못했습니다", "Falha ao ler quadro do navegador", "Не удалось получить кадр браузера", "No se pudo leer el fotograma del navegador", "Browser-Bild konnte nicht gelesen werden", "Impossible de lire l'image du navigateur", "Gagal membaca frame browser", "ไม่สามารถอ่านภาพหน้าจอเบราว์เซอร์ได้")))
 			return
 		}
-		var up map[string]interface{}
-		if json.Unmarshal(body, &up) != nil {
-			up = map[string]interface{}{}
-		}
-		up["ok"] = true
-		writeJSONStatus(w, http.StatusOK, up)
+		writeJSONObjectWithOKTrue(w, body)
 
 	case "/gateway/browser/takeover":
 		if r.Method != http.MethodPost {
@@ -373,12 +363,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "接管浏览器控制权失败", "接管瀏覽器控制權失敗", "Failed to take browser control", "ブラウザ操作権の取得に失敗しました", "Tarayıcı kontrolü devralınamadı", "Chiếm quyền điều khiển trình duyệt thất bại", "브라우저 제어권을 가져오지 못했습니다", "Falha ao assumir o controle do navegador", "Не удалось перехватить управление браузером", "No se pudo tomar el control del navegador", "Browser-Steuerung konnte nicht übernommen werden", "Impossible de prendre le contrôle du navigateur", "Gagal mengambil alih kontrol browser", "ไม่สามารถเข้าควบคุมเบราว์เซอร์ได้")))
 			return
 		}
-		var up map[string]interface{}
-		if json.Unmarshal(body, &up) != nil {
-			up = map[string]interface{}{}
-		}
-		up["ok"] = true
-		writeJSONStatus(w, http.StatusOK, up)
+		writeJSONObjectWithOKTrue(w, body)
 
 	case "/gateway/browser/control":
 		if r.Method != http.MethodPost {
@@ -479,12 +464,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "浏览器控制操作失败", "瀏覽器控制操作失敗", "Browser control action failed", "ブラウザ操作に失敗しました", "Tarayıcı kontrol işlemi başarısız", "Thao tác điều khiển trình duyệt thất bại", "브라우저 제어 작업에 실패했습니다", "Falha na ação de controle do navegador", "Ошибка управления браузером", "Error en la acción de control del navegador", "Browser-Steuerungsaktion fehlgeschlagen", "Échec de l'action de contrôle du navigateur", "Aksi kontrol browser gagal", "การควบคุมเบราว์เซอร์ไม่สำเร็จ")))
 			return
 		}
-		var up map[string]interface{}
-		if json.Unmarshal(body, &up) != nil {
-			up = map[string]interface{}{}
-		}
-		up["ok"] = true
-		writeJSONStatus(w, http.StatusOK, up)
+		writeJSONObjectWithOKTrue(w, body)
 
 	case "/gateway/browser/release":
 		if r.Method != http.MethodPost {
@@ -551,12 +531,7 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, status, extractConnectErrorMessage(body, i18n.T14For(uiLang, "续期浏览器会话失败", "續期瀏覽器連線階段失敗", "Failed to renew browser view", "ブラウザセッションの更新に失敗しました", "Tarayıcı görünümü yenilenemedi", "Gia hạn phiên trình duyệt thất bại", "브라우저 뷰 갱신에 실패했습니다", "Falha ao renovar a visualização do navegador", "Не удалось продлить сессию браузера", "No se pudo renovar la vista del navegador", "Browser-Ansicht konnte nicht verlängert werden", "Impossible de renouveler la session du navigateur", "Gagal memperbarui sesi tampilan browser", "ไม่สามารถต่ออายุเซสชันเบราว์เซอร์ได้")))
 			return
 		}
-		var up map[string]interface{}
-		if json.Unmarshal(body, &up) != nil {
-			up = map[string]interface{}{}
-		}
-		up["ok"] = true
-		writeJSONStatus(w, http.StatusOK, up)
+		writeJSONObjectWithOKTrue(w, body)
 
 	case "/gateway/browser/close":
 		if r.Method != http.MethodPost {
@@ -581,6 +556,166 @@ func (p *Proxy) HandleBrowserViewer(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+var (
+	jsonOKTruePrefix = []byte(`{"ok":true,`)
+	jsonOKTrueSuffix = []byte(`}`)
+	jsonOKTrueOnly   = []byte(`{"ok":true}`)
+)
+
+// writeJSONObjectWithOKTrue streams a validated upstream JSON object with `"ok":true`
+// spliced in O(1) without allocating or re-marshaling multi-MB payloads (such as 16 MiB
+// base64 browser frames). Falls back safely to json.Unmarshal/Marshal if `"ok"` is already
+// a top-level key (or an escaped key), and to `{"ok":true}` if body is malformed or not an object.
+func writeJSONObjectWithOKTrue(w http.ResponseWriter, body []byte) {
+	prefix, inner, suffix, fallback := spliceJSONObjectOKTrue(body)
+	w.Header().Set("Content-Type", "application/json")
+	if fallback != nil {
+		w.Header().Set("Content-Length", strconv.Itoa(len(fallback)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(fallback)
+		return
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(prefix)+len(inner)+len(suffix)))
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(prefix)
+	_, _ = w.Write(inner)
+	_, _ = w.Write(suffix)
+}
+
+func spliceJSONObjectOKTrue(body []byte) (prefix, inner, suffix, fallback []byte) {
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) < 2 || trimmed[0] != '{' || trimmed[len(trimmed)-1] != '}' || !json.Valid(trimmed) {
+		return nil, nil, nil, jsonOKTrueOnly
+	}
+	inner = bytes.TrimSpace(trimmed[1 : len(trimmed)-1])
+	if len(inner) == 0 {
+		return nil, nil, nil, jsonOKTrueOnly
+	}
+	if jsonObjectHasTopLevelKey(trimmed, "ok") {
+		var up map[string]interface{}
+		if json.Unmarshal(trimmed, &up) != nil || up == nil {
+			return nil, nil, nil, jsonOKTrueOnly
+		}
+		up["ok"] = true
+		enc, err := json.Marshal(up)
+		if err != nil {
+			return nil, nil, nil, jsonOKTrueOnly
+		}
+		return nil, nil, nil, enc
+	}
+	return jsonOKTruePrefix, inner, jsonOKTrueSuffix, nil
+}
+
+func skipBrowserJSONWhitespace(b []byte, i int) int {
+	for i < len(b) {
+		switch b[i] {
+		case ' ', '\t', '\n', '\r':
+			i++
+		default:
+			return i
+		}
+	}
+	return i
+}
+
+// skipBrowserJSONString advances past a valid JSON string starting at b[i] == '"',
+// using SIMD-backed bytes.IndexByte to skip multi-MB base64 values in O(1) calls.
+func skipBrowserJSONString(b []byte, i int) int {
+	i++ // skip opening '"'
+	for i < len(b) {
+		idx := bytes.IndexByte(b[i:], '"')
+		if idx < 0 {
+			return len(b)
+		}
+		pos := i + idx
+		// Count consecutive backslashes immediately before pos to distinguish \" from \\"
+		bs := 0
+		for j := pos - 1; j >= i && b[j] == '\\'; j-- {
+			bs++
+		}
+		if bs%2 == 0 {
+			return pos + 1
+		}
+		i = pos + 1
+	}
+	return len(b)
+}
+
+func skipBrowserJSONValue(b []byte, i int) int {
+	i = skipBrowserJSONWhitespace(b, i)
+	if i >= len(b) {
+		return i
+	}
+	switch b[i] {
+	case '"':
+		return skipBrowserJSONString(b, i)
+	case '{', '[':
+		depth := 1
+		i++
+		for i < len(b) && depth > 0 {
+			switch b[i] {
+			case '"':
+				i = skipBrowserJSONString(b, i)
+				continue
+			case '{', '[':
+				depth++
+			case '}', ']':
+				depth--
+			}
+			i++
+		}
+		return i
+	default:
+		for i < len(b) {
+			switch b[i] {
+			case ',', '}', ']', ' ', '\t', '\n', '\r':
+				return i
+			}
+			i++
+		}
+		return i
+	}
+}
+
+// jsonObjectHasTopLevelKey reports whether a validated JSON object has key at top level.
+// Returns true conservatively if any top-level key contains an escape sequence (e.g. "\u006fk").
+func jsonObjectHasTopLevelKey(validObj []byte, key string) bool {
+	if len(validObj) < 2 || validObj[0] != '{' {
+		return true
+	}
+	i := skipBrowserJSONWhitespace(validObj, 1)
+	if i < len(validObj) && validObj[i] == '}' {
+		return false
+	}
+	for i < len(validObj) {
+		i = skipBrowserJSONWhitespace(validObj, i)
+		if i >= len(validObj) || validObj[i] != '"' {
+			return true
+		}
+		keyStart := i + 1
+		keyEndPlus1 := skipBrowserJSONString(validObj, i)
+		if keyEndPlus1 <= keyStart {
+			return true
+		}
+		keyBytes := validObj[keyStart : keyEndPlus1-1]
+		if string(keyBytes) == key || bytes.IndexByte(keyBytes, '\\') >= 0 {
+			return true
+		}
+		i = skipBrowserJSONWhitespace(validObj, keyEndPlus1)
+		if i >= len(validObj) || validObj[i] != ':' {
+			return true
+		}
+		i = skipBrowserJSONValue(validObj, i+1)
+		i = skipBrowserJSONWhitespace(validObj, i)
+		if i < len(validObj) && validObj[i] == ',' {
+			i++
+			continue
+		}
+		return false
+	}
+	return false
 }
 
 // ===========================================================================

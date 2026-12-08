@@ -612,8 +612,26 @@ func (p *Proxy) invalidateUserStatusCache() {
 	p.userStatusMu.Unlock()
 }
 
+// drainResponseBody consumes up to 4 KiB of a discarded HTTP response body before Close()
+// so Go's http.Transport can reuse the underlying HTTP/1.1 keep-alive / HTTP/2 connection
+// during error bursts without risking unbounded reads.
+func drainResponseBody(r io.Reader) {
+	if r != nil {
+		_, _ = io.Copy(io.Discard, io.LimitReader(r, 4096))
+	}
+}
+
 // GetActiveUserStatus queries the running Antigravity instance for the currently logged-in user email and name.
 func (p *Proxy) GetActiveUserStatus() (email string, name string, err error) {
+	return p.GetActiveUserStatusContext(context.Background())
+}
+
+// GetActiveUserStatusContext queries the running Antigravity instance for the currently logged-in
+// user email and name, respecting ctx cancellation.
+func (p *Proxy) GetActiveUserStatusContext(ctx context.Context) (email string, name string, err error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	port, token := p.ActiveUpstream()
 	if port == 0 {
 		return "", "", fmt.Errorf("no active Antigravity upstream")
@@ -628,7 +646,7 @@ func (p *Proxy) GetActiveUserStatus() (email string, name string, err error) {
 	p.userStatusMu.RUnlock()
 
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", port)
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader("{}"))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, strings.NewReader("{}"))
 	if err != nil {
 		return "", "", err
 	}
@@ -646,7 +664,7 @@ func (p *Proxy) GetActiveUserStatus() (email string, name string, err error) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 4096))
+		drainResponseBody(resp.Body)
 		return "", "", fmt.Errorf("GetUserStatus returned status %d", resp.StatusCode)
 	}
 

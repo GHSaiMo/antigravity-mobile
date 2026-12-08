@@ -532,7 +532,7 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	if autoResume && req.CascadeID != "" {
 		time.Sleep(200 * time.Millisecond)
 		resumeText := fmt.Sprintf("已成功安装插件 %s，请继续执行。", pluginID)
-		if err := p.sendCascadeTextMessage(req.CascadeID, resumeText); err == nil {
+		if err := p.sendCascadeTextMessage(r.Context(), req.CascadeID, resumeText); err == nil {
 			resumed = true
 			slog.Info("[Plugins] Auto-resumed conversation after installing plugin", "cascadeId", shortCascadeID(req.CascadeID), "pluginId", pluginID)
 		}

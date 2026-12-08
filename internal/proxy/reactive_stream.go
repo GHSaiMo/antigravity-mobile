@@ -348,6 +348,7 @@ func (h *reactiveAgentStateHub) streamOnce(
 
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	if resp.StatusCode != http.StatusOK || !strings.Contains(ct, "application/connect") {
+		drainResponseBody(resp.Body)
 		return 0, false
 	}
 
@@ -1149,6 +1150,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	if resp.StatusCode != http.StatusOK || !strings.Contains(ct, "application/connect") {
+		drainResponseBody(resp.Body)
 		return 0, false
 	}
 
@@ -1332,6 +1334,7 @@ func (p *Proxy) probeRemoteBackendSupported(ctx context.Context, port int, token
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
+		drainResponseBody(resp.Body)
 		return false
 	}
 	var parsed map[string]json.RawMessage
@@ -1418,6 +1421,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 
 	ct := strings.ToLower(resp.Header.Get("Content-Type"))
 	if resp.StatusCode != http.StatusOK || !strings.Contains(ct, "application/connect") {
+		drainResponseBody(resp.Body)
 		return 0, false
 	}
 
