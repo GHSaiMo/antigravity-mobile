@@ -498,6 +498,14 @@ test("all 13 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("Linux 网关"), "เกตเวย์ Linux");
   assert.equal(I18n.t("命令运行中"), "กำลังรันคำสั่ง");
 
+  // External push mute-app opt-in toggle strings resolve across locales
+  await I18n.setLanguage("en");
+  assert.equal(I18n.t("外部渠道启用时关闭 App 通知"), "Mute App Push When External Active");
+  await I18n.setLanguage("ja");
+  assert.equal(I18n.t("外部渠道启用时关闭 App 通知"), "外部チャネル有効時はアプリ通知を停止");
+  await I18n.setLanguage("zh-Hant");
+  assert.equal(I18n.t("外部渠道启用时关闭 App 通知"), "外部管道啟用時關閉 App 通知");
+
   // Regression guard: zero medical pill/capsule calques and zero forbidden reverse-proxy wording across packs
   const medicalCalques = {
     en: /\bcapsules?\b/i,

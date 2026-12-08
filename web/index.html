@@ -7,7 +7,7 @@
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <meta name="color-scheme" content="light dark" />
   <link rel="manifest" href="/manifest-en.json" />
-  <script src="/js/boot.js?v=6"></script>
+  <script src="/js/boot.js?v=7"></script>
   <meta name="theme-color" media="(prefers-color-scheme: light)" content="#f2f2f7" />
   <meta name="theme-color" media="(prefers-color-scheme: dark)" content="#0f172a" />
   <meta name="theme-color" id="meta-theme-color" content="#0f172a" />
@@ -1086,7 +1086,16 @@
               </button>
             </div>
             <div id="push-channels-list-error" class="push-ch-list-error hidden" role="alert"></div>
-            <div class="settings-note" style="margin: 6px 4px 14px;" data-i18n="凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。">凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。</div>
+            <div class="settings-note" style="margin: 6px 4px 10px;" data-i18n="凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。">凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。</div>
+            <div id="settings-alert-mute-app-external-wrap" class="ios-grouped-section compact-subpanel hidden" style="margin: 0 0 14px;">
+              <label id="settings-alert-mute-app-external-row" class="ios-cell between compact-subcell-page" for="settings-alert-mute-app-external" style="cursor: pointer;">
+                <div class="compact-subtext">
+                  <span class="cell-label" data-i18n="外部渠道启用时关闭 App 通知">外部渠道启用时关闭 App 通知</span>
+                  <span class="compact-subdesc" data-i18n="有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复">有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复</span>
+                </div>
+                <input type="checkbox" id="settings-alert-mute-app-external" data-alert-key="mute_app_push_when_external_active" class="ios-switch-input" />
+              </label>
+            </div>
           </div>
           <div id="settings-sub-ai-assist" class="hidden">
             <div id="ai-assist-translation-section">
@@ -2122,7 +2131,7 @@
     </form>
   </dialog>
 
-  <script defer src="/js/i18n.js?v=46"></script>
+  <script defer src="/js/i18n.js?v=47"></script>
   <script defer src="/js/shared/mgy_dialog.js?v=4"></script>
   <script defer src="/js/shared/browser_alerts.js?v=5"></script>
   <script defer src="/js/shared/events_bus.js?v=1"></script>
@@ -2149,6 +2158,6 @@
   <script defer src="/js/v233.js?v=25"></script>
   <script defer src="/js/push_channels.js?v=2"></script>
   <!-- init.js 必须最后加载：它在执行时就会调用 initApp()，依赖前面所有脚本里的函数 -->
-  <script defer src="/js/init.js?v=84"></script>
+  <script defer src="/js/init.js?v=85"></script>
 </body>
 </html>

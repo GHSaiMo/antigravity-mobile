@@ -32,22 +32,24 @@ type AlertPreferences struct {
 	DesktopIdleSeconds          int    `json:"desktop_idle_seconds,omitempty"`
 	DesktopActiveMuteApprovals  bool   `json:"desktop_active_mute_approvals"`
 	DesktopApprovalDelaySeconds int    `json:"desktop_approval_delay_seconds"`
-	DesktopPresenceSupported    *bool  `json:"desktop_presence_supported,omitempty"`
-	DesktopForegroundSupported  *bool  `json:"desktop_foreground_supported,omitempty"`
+	DesktopPresenceSupported      *bool  `json:"desktop_presence_supported,omitempty"`
+	DesktopForegroundSupported    *bool  `json:"desktop_foreground_supported,omitempty"`
+	MuteAppPushWhenExternalActive bool   `json:"mute_app_push_when_external_active"`
 }
 
 // AlertPreferencesPatch supports partial updates from mobile/web settings clients.
 type AlertPreferencesPatch struct {
-	TaskCompletion              *bool `json:"task_completion,omitempty"`
-	TaskStall                   *bool `json:"task_stall,omitempty"`
-	CacheMiss                   *bool `json:"cache_miss,omitempty"`
-	QuotaLow                    *bool `json:"quota_low,omitempty"`
-	QuotaBonusReset             *bool `json:"quota_bonus_reset,omitempty"`
-	QuotaAnomaly                *bool `json:"quota_anomaly,omitempty"`
-	DesktopActiveMute           *bool `json:"desktop_active_mute,omitempty"`
-	DesktopIdleSeconds          *int  `json:"desktop_idle_seconds,omitempty"`
-	DesktopActiveMuteApprovals  *bool `json:"desktop_active_mute_approvals,omitempty"`
-	DesktopApprovalDelaySeconds *int  `json:"desktop_approval_delay_seconds,omitempty"`
+	TaskCompletion                *bool `json:"task_completion,omitempty"`
+	TaskStall                     *bool `json:"task_stall,omitempty"`
+	CacheMiss                     *bool `json:"cache_miss,omitempty"`
+	QuotaLow                      *bool `json:"quota_low,omitempty"`
+	QuotaBonusReset               *bool `json:"quota_bonus_reset,omitempty"`
+	QuotaAnomaly                  *bool `json:"quota_anomaly,omitempty"`
+	DesktopActiveMute             *bool `json:"desktop_active_mute,omitempty"`
+	DesktopIdleSeconds            *int  `json:"desktop_idle_seconds,omitempty"`
+	DesktopActiveMuteApprovals    *bool `json:"desktop_active_mute_approvals,omitempty"`
+	DesktopApprovalDelaySeconds   *int  `json:"desktop_approval_delay_seconds,omitempty"`
+	MuteAppPushWhenExternalActive *bool `json:"mute_app_push_when_external_active,omitempty"`
 }
 
 // DefaultStallAlertMinutes reads STALL_ALERT_MINUTES (default 8; <=0 disables).
@@ -140,8 +142,9 @@ func DefaultAlertPreferences() AlertPreferences {
 		StallMinutes:                stallMins,
 		DesktopActiveMute:           envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE"),
 		DesktopIdleSeconds:          DefaultDesktopIdleSeconds(),
-		DesktopActiveMuteApprovals:  envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS"),
-		DesktopApprovalDelaySeconds: DefaultDesktopApprovalDelaySeconds(),
+		DesktopActiveMuteApprovals:    envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS"),
+		DesktopApprovalDelaySeconds:   DefaultDesktopApprovalDelaySeconds(),
+		MuteAppPushWhenExternalActive: envBoolDefaultFalse("MGY_MUTE_APP_PUSH_WHEN_EXTERNAL_ACTIVE"),
 	}
 }
 
@@ -209,6 +212,9 @@ func applyAlertPreferencesPatch(dst *AlertPreferences, p AlertPreferencesPatch) 
 	if p.DesktopApprovalDelaySeconds != nil {
 		dst.DesktopApprovalDelaySeconds = clampDesktopApprovalDelaySeconds(*p.DesktopApprovalDelaySeconds)
 	}
+	if p.MuteAppPushWhenExternalActive != nil {
+		dst.MuteAppPushWhenExternalActive = *p.MuteAppPushWhenExternalActive
+	}
 }
 
 // Get returns a snapshot of current preferences including the active stall alert threshold in minutes.
@@ -247,8 +253,9 @@ func (s *AlertPreferencesStore) Update(patch AlertPreferencesPatch) (AlertPrefer
 		QuotaAnomaly:                s.prefs.QuotaAnomaly,
 		DesktopActiveMute:           s.prefs.DesktopActiveMute,
 		DesktopIdleSeconds:          clampDesktopIdleSeconds(s.prefs.DesktopIdleSeconds),
-		DesktopActiveMuteApprovals:  s.prefs.DesktopActiveMuteApprovals,
-		DesktopApprovalDelaySeconds: clampDesktopApprovalDelaySeconds(s.prefs.DesktopApprovalDelaySeconds),
+		DesktopActiveMuteApprovals:    s.prefs.DesktopActiveMuteApprovals,
+		DesktopApprovalDelaySeconds:   clampDesktopApprovalDelaySeconds(s.prefs.DesktopApprovalDelaySeconds),
+		MuteAppPushWhenExternalActive: s.prefs.MuteAppPushWhenExternalActive,
 	}
 	raw, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {

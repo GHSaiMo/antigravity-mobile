@@ -613,3 +613,38 @@ test("init() defers network fetch when Alerts subpage is hidden on boot", async 
   await PC.init();
   assert.equal(fetchCount, 0, "init() should not fetch channels while Alerts subpage is hidden");
 });
+
+test("mute_app_push_when_external_active toggle is opt-in, hidden by default for legacy gateways, and wired via PushAlertPrefs", () => {
+  const initSource = fs.readFileSync(path.join(__dirname, "js/init.js"), "utf8");
+
+  // HTML structure inside #settings-sub-alerts
+  const alertsStart = indexHtml.indexOf('id="settings-sub-alerts"');
+  const alertsEnd = indexHtml.indexOf('id="settings-sub-ai-assist"');
+  assert.ok(alertsStart > 0 && alertsEnd > alertsStart, "expected #settings-sub-alerts section");
+  const alertsHtml = indexHtml.slice(alertsStart, alertsEnd);
+  assert.ok(
+    alertsHtml.includes('id="settings-alert-mute-app-external-wrap" class="ios-grouped-section compact-subpanel hidden"'),
+    "mute toggle wrapper must start hidden for backward compatibility with older gateways"
+  );
+  assert.ok(
+    alertsHtml.includes('id="settings-alert-mute-app-external" data-alert-key="mute_app_push_when_external_active"'),
+    "mute toggle checkbox must use data-alert-key=mute_app_push_when_external_active"
+  );
+  assert.ok(alertsHtml.includes('data-i18n="外部渠道启用时关闭 App 通知"'));
+  assert.ok(
+    alertsHtml.includes('data-i18n="有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复"')
+  );
+
+  // init.js keeps alertKeys count pure (does not mix opt-in mute switch into category summary count)
+  const alertKeysMatch = initSource.match(/const alertKeys = \[([\s\S]*?)\];/);
+  assert.ok(alertKeysMatch, "expected alertKeys array in web/js/init.js");
+  assert.equal(
+    alertKeysMatch[1].includes("mute_app_push_when_external_active"),
+    false,
+    "mute_app_push_when_external_active must not be included in alertKeys summary list"
+  );
+  // Backward-compat presence check and default-false checkbox sync
+  assert.match(initSource, /muteAppPushSupported\s*=\s*typeof data\.mute_app_push_when_external_active === "boolean"/);
+  assert.match(initSource, /muteAppWrap\.classList\.toggle\("hidden",\s*!muteAppPushSupported\)/);
+  assert.match(initSource, /muteAppInput\.checked\s*=\s*currentAlertPrefs\.mute_app_push_when_external_active === true/);
+});
