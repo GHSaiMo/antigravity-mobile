@@ -3200,7 +3200,9 @@ public final class ConversationListViewModel {
 
     private var lastTokenHistoryFetchTime: Date = .distantPast
     private var lastTokenHistorySessionKey: String? = nil
-    private let tokenHistoryRefreshInterval: TimeInterval = 3600 // 1 hour
+    /// Short 15-second client cooldown aligned with gateway's 15s incremental ledger cache,
+    /// so entering Token History renders cached numbers immediately and rolls smoothly to fresh data.
+    private let tokenHistoryRefreshInterval: TimeInterval = 15
 
     @MainActor
     public func fetchTokenHistory(force: Bool = false) async {
@@ -3209,6 +3211,21 @@ public final class ConversationListViewModel {
         guard let url = settings.serverURL else { return }
         let sessionKey = settings.isDemoMode ? "demo" : (settings.deviceToken ?? "")
         let now = Date()
+
+        // Hydrate cached snapshot on cold start so numbers appear immediately and roll once fresh data arrives.
+        var didHydrateFromCache = false
+        if tokenHistory == nil && !settings.isDemoMode {
+            if let memCached = TokenHistoryCache.shared.history,
+               TokenHistoryCache.shared.matchesSessionKey(url.absoluteString) {
+                self.tokenHistory = memCached
+                didHydrateFromCache = true
+            } else if let diskCached = CacheManager.shared.loadTokenHistory() {
+                self.tokenHistory = diskCached
+                TokenHistoryCache.shared.update(diskCached, sessionKey: url.absoluteString)
+                didHydrateFromCache = true
+            }
+        }
+
         if !force && tokenHistory != nil && lastTokenHistorySessionKey == sessionKey {
             let elapsed = now.timeIntervalSince(lastTokenHistoryFetchTime)
             if elapsed >= 0 && elapsed < tokenHistoryRefreshInterval {
@@ -3217,10 +3234,17 @@ public final class ConversationListViewModel {
         }
         isLoadingTokenHistory = true
         defer { isLoadingTokenHistory = false }
+        if didHydrateFromCache {
+            // Allow SwiftUI to commit the hydrated baseline frame before applying fresh values so odometer rolls cleanly.
+            try? await Task.sleep(nanoseconds: 60_000_000)
+        }
         do {
             let fetched = try await apiClient.fetchTokenHistory(baseURL: url, force: force)
             self.tokenHistory = fetched
             TokenHistoryCache.shared.update(fetched, sessionKey: url.absoluteString)
+            if !settings.isDemoMode {
+                CacheManager.shared.saveTokenHistory(fetched)
+            }
             self.lastTokenHistoryFetchTime = Date()
             self.lastTokenHistorySessionKey = sessionKey
         } catch {

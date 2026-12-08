@@ -234,6 +234,7 @@ public final class CacheManager: @unchecked Sendable {
         memConversations = nil
         memMcpServers = nil
         memSkills = nil
+        memTokenHistory = nil
         memSessions.removeAll()
         memSessionOrder.removeAll()
         memSessionTitles.removeAll()
@@ -274,6 +275,7 @@ public final class CacheManager: @unchecked Sendable {
             memConversations = nil
             memMcpServers = nil
             memSkills = nil
+            memTokenHistory = nil
             memSessions.removeAll()
             memSessionOrder.removeAll()
             memSessionTitles.removeAll()
@@ -347,6 +349,7 @@ public final class CacheManager: @unchecked Sendable {
     private var memConversations: [ConversationItem]?
     private var memMcpServers: [McpServerState]?
     private var memSkills: [SkillInfo]?
+    private var memTokenHistory: TokenHistoryResponse?
     private var memSessions: [String: CachedChatSession] = [:]
     private var memSessionOrder: [String] = []
     private var memSessionTitles: [String: String] = [:]
@@ -900,9 +903,41 @@ public final class CacheManager: @unchecked Sendable {
         memConversations = nil
         memMcpServers = nil
         memSkills = nil
+        memTokenHistory = nil
         lock.unlock()
     }
     
+    public func saveTokenHistory(_ history: TokenHistoryResponse) {
+        lock.lock()
+        memTokenHistory = history
+        let fileURL = directory(forNamespace: storageNamespace).appendingPathComponent("token_history.json")
+        lock.unlock()
+
+        ioQueue.async { [weak self] in
+            guard let self, let data = try? Self.deterministicEncoder.encode(history) else { return }
+            self.writeDataIfChangedOnIOQueue(data, to: fileURL)
+        }
+    }
+
+    public func loadTokenHistory() -> TokenHistoryResponse? {
+        lock.lock()
+        if let mem = memTokenHistory {
+            lock.unlock()
+            return mem
+        }
+        let fileURL = directory(forNamespace: storageNamespace).appendingPathComponent("token_history.json")
+        lock.unlock()
+
+        guard let data = try? Data(contentsOf: fileURL),
+              let decoded = try? Self.decoder.decode(TokenHistoryResponse.self, from: data) else {
+            return nil
+        }
+        lock.lock()
+        memTokenHistory = decoded
+        lock.unlock()
+        return decoded
+    }
+
     // MARK: - MCP & Skills Cache
     
     public func saveMcpServers(_ items: [McpServerState]) {

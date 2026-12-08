@@ -145,12 +145,14 @@ fun TokenHistoryTabContent(
                 TokenKpiCard(
                     label = "今日消耗".loc,
                     value = formatTokensCompact(summary.todayTokens),
+                    numericValue = summary.todayTokens.toDouble(),
                     sub = "${summary.activeDays} 活跃日".loc,
                     modifier = Modifier.weight(1f)
                 )
                 TokenKpiCard(
                     label = "近 7 日".loc,
                     value = formatTokensCompact(summary.last7dTokens),
+                    numericValue = summary.last7dTokens.toDouble(),
                     sub = "${summary.totalSteps} 轮采样".loc,
                     modifier = Modifier.weight(1f)
                 )
@@ -162,6 +164,7 @@ fun TokenHistoryTabContent(
                 TokenKpiCard(
                     label = "累计总 Token".loc,
                     value = formatTokensCompact(summary.totalTokens),
+                    numericValue = summary.totalTokens.toDouble(),
                     sub = "IDE ${formatTokensCompact(summary.desktopTokens)} · CLI ${formatTokensCompact(summary.cliTokens)}",
                     modifier = Modifier.weight(1f)
                 )
@@ -179,6 +182,7 @@ fun TokenHistoryTabContent(
                 TokenKpiCard(
                     label = "API 折算".loc,
                     value = String.format(numLocale, "$%.2f", summary.estimatedCostUsd),
+                    numericValue = summary.estimatedCostUsd,
                     sub = costSub,
                     modifier = Modifier.weight(1f)
                 )
@@ -481,6 +485,7 @@ private fun ModelUsageBreakdownSheet(
 private fun TokenKpiCard(
     label: String,
     value: String,
+    numericValue: Double,
     sub: String,
     modifier: Modifier = Modifier
 ) {
@@ -500,13 +505,13 @@ private fun TokenKpiCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        Text(
+        OdometerText(
             text = value,
+            numericValue = numericValue,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace,
-            color = colors.textPrimary,
-            maxLines = 1
+            color = colors.textPrimary
         )
         Text(
             text = sub,
@@ -543,13 +548,31 @@ private fun TokenInspectorCard(record: DailyTokenRecord) {
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
-            Text(
-                text = "${formatTokensCompact(record.total)} · ${String.format(com.antigravity.mobile.ui.util.L10n.numberLocale(), "$%.3f", record.costUsd)}",
-                fontSize = 12.sp,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.accentBlue
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                OdometerText(
+                    text = formatTokensCompact(record.total),
+                    numericValue = record.total.toDouble(),
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accentBlue
+                )
+                Text(
+                    text = " · ",
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accentBlue
+                )
+                OdometerText(
+                    text = String.format(com.antigravity.mobile.ui.util.L10n.numberLocale(), "$%.3f", record.costUsd),
+                    numericValue = record.costUsd,
+                    fontSize = 12.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = colors.accentBlue
+                )
+            }
         }
 
         HorizontalDivider(thickness = 0.5.dp, color = colors.border)
@@ -558,10 +581,10 @@ private fun TokenInspectorCard(record: DailyTokenRecord) {
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            InspectorMetric("输入".loc, formatTokensCompact(record.input))
-            InspectorMetric("缓存命中".loc, formatTokensCompact(record.cacheRead))
-            InspectorMetric("输出".loc, formatTokensCompact(record.output))
-            InspectorMetric("思考".loc, formatTokensCompact(record.thinking))
+            InspectorMetric("输入".loc, formatTokensCompact(record.input), numericValue = record.input.toDouble())
+            InspectorMetric("缓存命中".loc, formatTokensCompact(record.cacheRead), numericValue = record.cacheRead.toDouble())
+            InspectorMetric("输出".loc, formatTokensCompact(record.output), numericValue = record.output.toDouble())
+            InspectorMetric("思考".loc, formatTokensCompact(record.thinking), numericValue = record.thinking.toDouble())
         }
 
         if (record.models.isNotEmpty()) {
@@ -604,8 +627,9 @@ private fun TokenInspectorCard(record: DailyTokenRecord) {
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
-                            Text(
+                            OdometerText(
                                 text = formatTokensCompact(tokens),
+                                numericValue = tokens.toDouble(),
                                 fontSize = 11.sp,
                                 fontFamily = FontFamily.Monospace,
                                 color = colors.textPrimary
@@ -657,17 +681,28 @@ private fun TokenInspectorCard(record: DailyTokenRecord) {
 }
 
 @Composable
-private fun InspectorMetric(label: String, value: String) {
+private fun InspectorMetric(label: String, value: String, numericValue: Double? = null) {
     val colors = AntigravityTheme.colors
     Column(horizontalAlignment = Alignment.Start) {
         Text(text = label, fontSize = 10.sp, color = colors.textMuted)
-        Text(
-            text = value,
-            fontSize = 12.sp,
-            fontFamily = FontFamily.Monospace,
-            fontWeight = FontWeight.SemiBold,
-            color = colors.textPrimary
-        )
+        if (numericValue != null) {
+            OdometerText(
+                text = value,
+                numericValue = numericValue,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
+            )
+        } else {
+            Text(
+                text = value,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary
+            )
+        }
     }
 }
 

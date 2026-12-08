@@ -320,6 +320,7 @@ public struct TokenDailyBarsChartView: View {
     public let matrix: [DailyTokenRecord]
     public let selectedDate: String?
     public let palette: TokenHistoryChartPalette
+    public let animateUpdates: Bool
     public let onSelectDate: ((String) -> Void)?
 
     public static let contentHeight: CGFloat = 112
@@ -329,11 +330,13 @@ public struct TokenDailyBarsChartView: View {
         matrix: [DailyTokenRecord],
         selectedDate: String?,
         palette: TokenHistoryChartPalette,
+        animateUpdates: Bool = false,
         onSelectDate: ((String) -> Void)? = nil
     ) {
         self.matrix = matrix
         self.selectedDate = selectedDate
         self.palette = palette
+        self.animateUpdates = animateUpdates
         self.onSelectDate = onSelectDate
     }
 
@@ -347,9 +350,15 @@ public struct TokenDailyBarsChartView: View {
                     .foregroundColor(palette.primaryText)
                 Spacer()
                 if series.maxTotal > 0 {
-                    Text(String(localized: "峰值 \(AccountQuotaSheet.formatTokensCompact(series.maxTotal))"))
-                        .font(.system(size: 10.5, weight: .medium, design: .monospaced))
-                        .foregroundColor(palette.secondaryText)
+                    let formattedPeak = AccountQuotaSheet.formatTokensCompact(series.maxTotal)
+                    OdometerInlineFormattedText(
+                        localizedFullText: String(localized: "峰值 \(formattedPeak)"),
+                        formattedNumber: formattedPeak,
+                        numericValue: Double(series.maxTotal),
+                        font: .system(size: 10.5, weight: .medium, design: .monospaced),
+                        color: palette.secondaryText,
+                        animateUpdates: animateUpdates
+                    )
                 } else {
                     Text("暂无用量")
                         .font(.system(size: 10.5))
@@ -410,6 +419,10 @@ public struct TokenDailyBarsChartView: View {
                                 )
                                 .fill(barFill(total: slot.total, isSelected: isSelected))
                                 .frame(height: barHeight)
+                                .animation(
+                                    animateUpdates ? .timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.52) : nil,
+                                    value: barHeight
+                                )
                             }
                             .frame(maxWidth: .infinity)
                             .frame(height: plotHeight)
@@ -468,6 +481,7 @@ public struct TokenModelBreakdownChartView: View {
     public let matrix: [DailyTokenRecord]
     public let palette: TokenHistoryChartPalette
     public let modelSummary: [ModelTokenBreakdown]?
+    public let animateUpdates: Bool
     public let onOpenAllModels: (() -> Void)?
 
     public static let contentHeight: CGFloat = 112
@@ -476,11 +490,13 @@ public struct TokenModelBreakdownChartView: View {
         matrix: [DailyTokenRecord],
         palette: TokenHistoryChartPalette,
         modelSummary: [ModelTokenBreakdown]? = nil,
+        animateUpdates: Bool = false,
         onOpenAllModels: (() -> Void)? = nil
     ) {
         self.matrix = matrix
         self.palette = palette
         self.modelSummary = modelSummary
+        self.animateUpdates = animateUpdates
         self.onOpenAllModels = onOpenAllModels
     }
 
@@ -566,15 +582,21 @@ public struct TokenModelBreakdownChartView: View {
                                         .monospacedDigit()
                                         .foregroundColor(palette.secondaryText.opacity(0.85))
                                 }
-                                Text(AccountQuotaSheet.formatTokensCompact(slice.tokens))
-                                    .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                                    .monospacedDigit()
-                                    .foregroundColor(palette.primaryText)
-                                Text(String(format: "%.1f%%", slice.percent))
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .monospacedDigit()
-                                    .foregroundColor(palette.secondaryText)
-                                    .frame(width: 42, alignment: .trailing)
+                                OdometerText(
+                                    AccountQuotaSheet.formatTokensCompact(slice.tokens),
+                                    numericValue: Double(slice.tokens),
+                                    font: .system(size: 11, weight: .semibold, design: .monospaced),
+                                    color: palette.primaryText,
+                                    animateUpdates: animateUpdates
+                                )
+                                OdometerText(
+                                    String(format: "%.1f%%", slice.percent),
+                                    numericValue: slice.percent,
+                                    font: .system(size: 10.5, design: .monospaced),
+                                    color: palette.secondaryText,
+                                    animateUpdates: animateUpdates
+                                )
+                                .frame(width: 42, alignment: .trailing)
                             }
                         }
                     }
@@ -727,6 +749,7 @@ public struct TokenHistoryChartCarouselCard: View {
                     matrix: matrix,
                     selectedDate: selectedDate,
                     palette: palette,
+                    animateUpdates: true,
                     onSelectDate: onSelectDate
                 )
                 .padding(.horizontal, 12)
@@ -736,6 +759,7 @@ public struct TokenHistoryChartCarouselCard: View {
                     matrix: matrix,
                     palette: palette,
                     modelSummary: modelSummary,
+                    animateUpdates: true,
                     onOpenAllModels: onOpenAllModels
                 )
                 .padding(.horizontal, 12)
