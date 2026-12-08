@@ -6,6 +6,7 @@ import com.antigravity.mobile.BuildConfig
 import com.antigravity.mobile.data.model.GatewayRuntimeState
 import com.antigravity.mobile.data.model.GatewaySelfUpdateStatus
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -15,9 +16,15 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import org.json.JSONArray
-import org.json.JSONObject
+import kotlinx.serialization.encodeToString
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 
 data class GatewayVersionMismatch(
     val gatewayId: String,
@@ -41,11 +48,31 @@ object GatewayVersionGuard {
     private const val PREFS_NAME = "mgy_gateway_version_guard"
     private const val KEY_SNOOZE_JSON = "snooze_map_v1"
     private const val KEY_MUTED_JSON = "muted_set_v1"
+    private const val MAX_MUTED_ENTRIES = 32
     private const val CHECK_THROTTLE_MS = 15L * 60L * 1000L
     private const val SNOOZE_INTERVAL_MS = 24L * 60L * 60L * 1000L
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val lastFetchMsByGateway = ConcurrentHashMap<String, Long>()
+
+    // Single-threaded daemon executor keeps all SharedPreferences opens, reads, and writes off
+    // the UI thread in strict FIFO order (preventing StrictMode DiskRead/DiskWrite violations
+    // and Activity.onStop() QueuedWork stalls).
+    private val diskExecutor = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "mgy-gw-ver-guard-io").apply { isDaemon = true }
+    }
+    private val persistenceLock = Any()
+    private val preloadStarted = AtomicBoolean(false)
+    @Volatile
+    private var appContext: Context? = null
+    @Volatile
+    private var appPrefs: SharedPreferences? = null
+    @Volatile
+    private var persistenceLoaded: Boolean = false
+    @Volatile
+    private var preloadDoneSignal = CompletableDeferred<Unit>()
+    private val memSnoozeMap = mutableMapOf<String, Long>()
+    private val memMutedSet = linkedSetOf<String>()
 
     private val _activeMismatch = MutableStateFlow<GatewayVersionMismatch?>(null)
     val activeMismatch: StateFlow<GatewayVersionMismatch?> = _activeMismatch.asStateFlow()
@@ -69,12 +96,81 @@ object GatewayVersionGuard {
 
     private var checkJob: Job? = null
     private var pendingAlertJob: Job? = null
-    private var appPrefs: SharedPreferences? = null
 
-    private fun ensurePrefs(context: Context?): SharedPreferences? {
-        if (appPrefs != null) return appPrefs
-        val ctx = context?.applicationContext ?: return null
-        return ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also { appPrefs = it }
+    /**
+     * Captures the ApplicationContext and kicks off a non-blocking background preload of
+     * persisted snooze/mute state so UI lifecycle hooks never perform main-thread disk I/O.
+     */
+    fun init(context: Context) {
+        ensurePreloadStarted(context)
+    }
+
+    private fun resolveContext(context: Context?): Context? {
+        val candidate = context?.applicationContext ?: context
+        if (candidate != null && appContext == null) {
+            appContext = candidate
+        }
+        return appContext ?: candidate
+    }
+
+    private fun ensurePreloadStarted(context: Context?) {
+        val ctx = resolveContext(context) ?: return
+        if (persistenceLoaded) return
+        if (preloadStarted.compareAndSet(false, true)) {
+            val signal = preloadDoneSignal
+            diskExecutor.execute {
+                loadFromDiskOnIoThread(ctx, signal)
+            }
+        }
+    }
+
+    private fun trimMutedEntries(entries: Collection<String>): List<String> {
+        val list = entries.toList()
+        return if (list.size > MAX_MUTED_ENTRIES) {
+            list.takeLast(MAX_MUTED_ENTRIES)
+        } else {
+            list
+        }
+    }
+
+    private fun loadFromDiskOnIoThread(ctx: Context, signal: CompletableDeferred<Unit>) {
+        try {
+            val sp = appPrefs ?: ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
+                appPrefs = it
+            }
+            val diskSnooze = readSnoozeMap(sp)
+            val diskMuted = readMutedSet(sp)
+            synchronized(persistenceLock) {
+                for ((k, v) in diskSnooze) {
+                    val existing = memSnoozeMap[k] ?: 0L
+                    if (v > existing) {
+                        memSnoozeMap[k] = v
+                    }
+                }
+                if (diskMuted.isNotEmpty()) {
+                    // Place newer in-memory entries at the tail so trimming preserves recent mutes.
+                    val merged = linkedSetOf<String>()
+                    merged.addAll(diskMuted)
+                    merged.addAll(memMutedSet)
+                    memMutedSet.clear()
+                    memMutedSet.addAll(trimMutedEntries(merged))
+                }
+                persistenceLoaded = true
+            }
+        } catch (_: Throwable) {
+            synchronized(persistenceLock) {
+                persistenceLoaded = true
+            }
+        } finally {
+            signal.complete(Unit)
+        }
+    }
+
+    private suspend fun ensureLoadedAsync(context: Context?) {
+        if (persistenceLoaded) return
+        val ctx = resolveContext(context) ?: return
+        ensurePreloadStarted(ctx)
+        preloadDoneSignal.await()
     }
 
     // MARK: - Client Version & Channel
@@ -169,66 +265,136 @@ object GatewayVersionGuard {
         val out = mutableMapOf<String, Long>()
         val raw = sp?.getString(KEY_SNOOZE_JSON, null) ?: return out
         runCatching {
-            val obj = JSONObject(raw)
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val v = obj.optLong(k, 0L)
+            val obj = JsonConfig.instance.parseToJsonElement(raw).jsonObject
+            for ((k, element) in obj) {
+                val v = element.jsonPrimitive.longOrNull ?: 0L
                 if (v > 0L) out[k] = v
             }
         }
         return out
     }
 
-    private fun readMutedSet(sp: SharedPreferences?): MutableSet<String> {
-        val out = mutableSetOf<String>()
+    private fun readMutedSet(sp: SharedPreferences?): LinkedHashSet<String> {
+        val out = linkedSetOf<String>()
         val raw = sp?.getString(KEY_MUTED_JSON, null) ?: return out
         runCatching {
-            val arr = JSONArray(raw)
-            for (i in 0 until arr.length()) {
-                val item = arr.optString(i, "")
+            val arr = JsonConfig.instance.parseToJsonElement(raw).jsonArray
+            for (element in arr) {
+                val item = element.jsonPrimitive.contentOrNull.orEmpty()
                 if (item.isNotEmpty()) out.add(item)
             }
         }
         return out
     }
 
-    fun isSuppressed(mismatch: GatewayVersionMismatch, context: Context? = null, nowMs: Long = System.currentTimeMillis()): Boolean {
-        val sp = ensurePrefs(context) ?: return false
-        val key = mismatch.pairKey
-        if (readMutedSet(sp).contains(key)) return true
-        val until = readSnoozeMap(sp)[key] ?: 0L
-        return until > nowMs
+    private fun persistSnoozeOnIoThread(ctx: Context, nowMs: Long) {
+        try {
+            val sp = appPrefs ?: ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
+                appPrefs = it
+            }
+            val snapshot = synchronized(persistenceLock) {
+                memSnoozeMap.entries.removeAll { it.value <= nowMs }
+                HashMap(memSnoozeMap)
+            }
+            val encoded = JsonConfig.instance.encodeToString(snapshot)
+            sp.edit().putString(KEY_SNOOZE_JSON, encoded).commit()
+        } catch (_: Throwable) {
+            // Preserve in-memory suppression even if disk persistence fails.
+        }
     }
 
-    fun snooze24Hours(context: Context? = null) {
+    private fun persistMutedOnIoThread(ctx: Context) {
+        try {
+            val sp = appPrefs ?: ctx.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).also {
+                appPrefs = it
+            }
+            val snapshot = synchronized(persistenceLock) {
+                memMutedSet.toList()
+            }
+            val encoded = JsonConfig.instance.encodeToString(snapshot)
+            sp.edit().putString(KEY_MUTED_JSON, encoded).commit()
+        } catch (_: Throwable) {
+            // Preserve in-memory suppression even if disk persistence fails.
+        }
+    }
+
+    fun isSuppressed(mismatch: GatewayVersionMismatch, context: Context? = null, nowMs: Long = System.currentTimeMillis()): Boolean {
+        ensurePreloadStarted(context)
+        val key = mismatch.pairKey
+        synchronized(persistenceLock) {
+            if (memMutedSet.contains(key)) return true
+            val until = memSnoozeMap[key] ?: 0L
+            return until > nowMs
+        }
+    }
+
+    fun snooze24Hours(context: Context? = null, nowMs: Long = System.currentTimeMillis()) {
         _shouldPresentAlert.value = false
         pendingAlertJob?.cancel()
         val mismatch = _activeMismatch.value ?: return
-        val sp = ensurePrefs(context) ?: return
-        val now = System.currentTimeMillis()
-        val map = readSnoozeMap(sp).filterValues { it > now }.toMutableMap()
-        map[mismatch.pairKey] = now + SNOOZE_INTERVAL_MS
-        val obj = JSONObject()
-        map.forEach { (k, v) -> obj.put(k, v) }
-        sp.edit().putString(KEY_SNOOZE_JSON, obj.toString()).apply()
+        val ctx = resolveContext(context)
+        ensurePreloadStarted(ctx)
+        synchronized(persistenceLock) {
+            memSnoozeMap.entries.removeAll { it.value <= nowMs }
+            memSnoozeMap[mismatch.pairKey] = nowMs + SNOOZE_INTERVAL_MS
+        }
+        if (ctx != null) {
+            diskExecutor.execute {
+                persistSnoozeOnIoThread(ctx, nowMs)
+            }
+        }
     }
 
     fun muteCurrentMismatch(context: Context? = null) {
         _shouldPresentAlert.value = false
         pendingAlertJob?.cancel()
         val mismatch = _activeMismatch.value ?: return
-        val sp = ensurePrefs(context) ?: return
-        val set = readMutedSet(sp)
-        set.add(mismatch.pairKey)
-        val trimmed = if (set.size > 32) {
-            set.take(31).toMutableSet().apply { add(mismatch.pairKey) }
-        } else {
-            set
+        val ctx = resolveContext(context)
+        ensurePreloadStarted(ctx)
+        synchronized(persistenceLock) {
+            memMutedSet.remove(mismatch.pairKey)
+            memMutedSet.add(mismatch.pairKey)
+            val trimmed = trimMutedEntries(memMutedSet)
+            memMutedSet.clear()
+            memMutedSet.addAll(trimmed)
         }
-        val arr = JSONArray()
-        trimmed.forEach { arr.put(it) }
-        sp.edit().putString(KEY_MUTED_JSON, arr.toString()).apply()
+        if (ctx != null) {
+            diskExecutor.execute {
+                persistMutedOnIoThread(ctx)
+            }
+        }
+    }
+
+    internal fun flushDiskForTest() {
+        diskExecutor.submit {}.get()
+    }
+
+    internal fun setActiveMismatchForTest(mismatch: GatewayVersionMismatch?) {
+        _activeMismatch.value = mismatch
+    }
+
+    internal fun resetForTest() {
+        checkJob?.cancel()
+        checkJob = null
+        pendingAlertJob?.cancel()
+        pendingAlertJob = null
+        _shouldPresentAlert.value = false
+        _activeMismatch.value = null
+        _lastKnownGatewayVersion.value = null
+        lastKnownGatewayOS = null
+        lastKnownGatewayArch = null
+        canPresentAlertProvider = null
+        lastFetchMsByGateway.clear()
+        flushDiskForTest()
+        synchronized(persistenceLock) {
+            memSnoozeMap.clear()
+            memMutedSet.clear()
+            persistenceLoaded = false
+            preloadStarted.set(false)
+            preloadDoneSignal = CompletableDeferred()
+            appPrefs = null
+            appContext = null
+        }
     }
 
     fun dismissAlertForNavigation() {
@@ -264,7 +430,7 @@ object GatewayVersionGuard {
         if (prefs?.isDemoMode == true) return
         val ver = normalizeVersion(status.currentVersion.orEmpty())
         if (ver.isEmpty()) return
-        ensurePrefs(context)
+        ensurePreloadStarted(context)
         val (gwId, gwName) = currentGatewayIdentity(prefs)
         lastFetchMsByGateway[gwId] = System.currentTimeMillis()
         evaluate(
@@ -285,7 +451,7 @@ object GatewayVersionGuard {
         allowAlert: Boolean = true
     ) {
         if (!prefs.isPaired() || prefs.isDemoMode) return
-        ensurePrefs(context)
+        ensurePreloadStarted(context)
         val api = ApiClient.defaultInstance ?: return
         val (gwId, gwName) = currentGatewayIdentity(prefs)
         val now = System.currentTimeMillis()
@@ -356,11 +522,14 @@ object GatewayVersionGuard {
     }
 
     private fun scheduleAlertIfEligible(mismatch: GatewayVersionMismatch, context: Context?) {
+        ensurePreloadStarted(context)
         if (isSuppressed(mismatch, context)) return
         if (_shouldPresentAlert.value) return
         pendingAlertJob?.cancel()
         val expectedKey = mismatch.pairKey
         pendingAlertJob = scope.launch {
+            ensureLoadedAsync(context)
+            if (isSuppressed(mismatch, context)) return@launch
             delay(900L)
             val cur = _activeMismatch.value ?: return@launch
             if (cur.pairKey != expectedKey) return@launch

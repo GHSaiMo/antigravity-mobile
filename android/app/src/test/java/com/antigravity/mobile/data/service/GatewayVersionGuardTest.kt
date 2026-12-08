@@ -1,12 +1,31 @@
 package com.antigravity.mobile.data.service
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
 import com.antigravity.mobile.data.model.GatewaySelfUpdateStatus
+import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
+import java.util.Collections
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 
 class GatewayVersionGuardTest {
+
+    @Before
+    fun setUp() {
+        GatewayVersionGuard.resetForTest()
+    }
+
+    @After
+    fun tearDown() {
+        GatewayVersionGuard.resetForTest()
+    }
 
     @Test
     fun `compareVersions handles stable, beta, and numeric prerelease identifiers`() {
@@ -51,5 +70,190 @@ class GatewayVersionGuardTest {
         val standalone = GatewaySelfUpdateStatus(installMethod = "standalone", os = "darwin")
         assertEquals("mgy update", GatewayVersionGuard.recommendedUpgradeCommand(standalone, isBeta = false))
         assertEquals("mgy update --beta", GatewayVersionGuard.recommendedUpgradeCommand(standalone, isBeta = true))
+    }
+
+    @Test
+    fun `sharedPreferences access never executes on caller thread`() {
+        val callerThread = Thread.currentThread().name
+        val ctx = RecordingGuardContext()
+        val mismatch = GatewayVersionMismatch(
+            gatewayId = "gw-1",
+            gatewayName = "Mac",
+            gatewayVersion = "1.3.3",
+            clientVersion = "1.3.4",
+            isClientBeta = false
+        )
+
+        GatewayVersionGuard.init(ctx)
+        GatewayVersionGuard.observeSelfUpdateStatus(
+            GatewaySelfUpdateStatus(currentVersion = "1.3.3", os = "darwin", arch = "arm64"),
+            context = ctx,
+            prefs = null
+        )
+        assertFalse(GatewayVersionGuard.isSuppressed(mismatch, context = ctx, nowMs = 1_700_000_000_000L))
+        GatewayVersionGuard.setActiveMismatchForTest(mismatch)
+        GatewayVersionGuard.snooze24Hours(ctx, nowMs = 1_700_000_000_000L)
+        GatewayVersionGuard.muteCurrentMismatch(ctx)
+        GatewayVersionGuard.flushDiskForTest()
+
+        assertTrue("Expected background SharedPreferences access", ctx.accessThreads.isNotEmpty())
+        assertTrue(
+            "SharedPreferences must never open on caller thread ($callerThread), saw: ${ctx.accessThreads}",
+            ctx.accessThreads.none { it == callerThread }
+        )
+        assertTrue(
+            "Expected dedicated guard IO thread, saw: ${ctx.accessThreads}",
+            ctx.accessThreads.all { it == "mgy-gw-ver-guard-io" }
+        )
+    }
+
+    @Test
+    fun `snooze and mute update immediately, persist off main thread, and restore after restart`() {
+        val ctx = RecordingGuardContext()
+        val baseNow = 1_700_000_000_000L
+        val snoozedMismatch = GatewayVersionMismatch(
+            gatewayId = "gw-snooze",
+            gatewayName = "Mac",
+            gatewayVersion = "1.3.3",
+            clientVersion = "1.3.4",
+            isClientBeta = false
+        )
+        val mutedMismatch = GatewayVersionMismatch(
+            gatewayId = "gw-mute",
+            gatewayName = "Win",
+            gatewayVersion = "1.3.2",
+            clientVersion = "1.3.4",
+            isClientBeta = false
+        )
+
+        GatewayVersionGuard.setActiveMismatchForTest(snoozedMismatch)
+        GatewayVersionGuard.snooze24Hours(ctx, nowMs = baseNow)
+        assertTrue(GatewayVersionGuard.isSuppressed(snoozedMismatch, context = ctx, nowMs = baseNow + 1_000L))
+        assertFalse(
+            GatewayVersionGuard.isSuppressed(
+                snoozedMismatch,
+                context = ctx,
+                nowMs = baseNow + 24L * 60L * 60L * 1000L + 1L
+            )
+        )
+
+        GatewayVersionGuard.setActiveMismatchForTest(mutedMismatch)
+        GatewayVersionGuard.muteCurrentMismatch(ctx)
+        assertTrue(GatewayVersionGuard.isSuppressed(mutedMismatch, context = ctx, nowMs = baseNow + 10L * 86_400_000L))
+        GatewayVersionGuard.flushDiskForTest()
+
+        // Simulate cold process restart with the same backing SharedPreferences store
+        GatewayVersionGuard.resetForTest()
+        GatewayVersionGuard.init(ctx)
+        GatewayVersionGuard.flushDiskForTest()
+
+        assertTrue(GatewayVersionGuard.isSuppressed(snoozedMismatch, nowMs = baseNow + 60_000L))
+        assertFalse(
+            GatewayVersionGuard.isSuppressed(
+                snoozedMismatch,
+                nowMs = baseNow + 24L * 60L * 60L * 1000L + 1L
+            )
+        )
+        assertTrue(GatewayVersionGuard.isSuppressed(mutedMismatch, nowMs = baseNow + 10L * 86_400_000L))
+    }
+
+    @Test
+    fun `concurrent write before preload completes merges with disk state without clobbering`() {
+        val gate = CountDownLatch(1)
+        val existingDiskMuted = GatewayVersionMismatch("gw-disk", "Disk", "1.3.1", "1.3.4", false)
+        val newMemMuted = GatewayVersionMismatch("gw-mem", "Mem", "1.3.2", "1.3.4", false)
+        val ctx = RecordingGuardContext(firstOpenGate = gate)
+        ctx.seedPrefs(
+            "mgy_gateway_version_guard",
+            mapOf("muted_set_v1" to """["${existingDiskMuted.pairKey}"]""")
+        )
+
+        GatewayVersionGuard.init(ctx)
+        // User mutes another mismatch while initial disk load is still blocked on IO
+        GatewayVersionGuard.setActiveMismatchForTest(newMemMuted)
+        GatewayVersionGuard.muteCurrentMismatch(ctx)
+        assertTrue(GatewayVersionGuard.isSuppressed(newMemMuted))
+
+        // Unblock disk load and wait for queued load + persist tasks to finish
+        gate.countDown()
+        GatewayVersionGuard.flushDiskForTest()
+
+        assertTrue(GatewayVersionGuard.isSuppressed(existingDiskMuted))
+        assertTrue(GatewayVersionGuard.isSuppressed(newMemMuted))
+
+        // Verify both entries were persisted together on disk
+        GatewayVersionGuard.resetForTest()
+        val reopenedCtx = RecordingGuardContext(stores = ctx.stores)
+        GatewayVersionGuard.init(reopenedCtx)
+        GatewayVersionGuard.flushDiskForTest()
+        assertTrue(GatewayVersionGuard.isSuppressed(existingDiskMuted))
+        assertTrue(GatewayVersionGuard.isSuppressed(newMemMuted))
+    }
+
+    private class RecordingGuardContext(
+        val stores: ConcurrentHashMap<String, InMemorySharedPreferences> = ConcurrentHashMap(),
+        private val firstOpenGate: CountDownLatch? = null
+    ) : ContextWrapper(null) {
+        val accessThreads: MutableList<String> = Collections.synchronizedList(mutableListOf())
+        @Volatile
+        private var waitedOnce = false
+
+        fun seedPrefs(name: String, values: Map<String, String>) {
+            val sp = stores.computeIfAbsent(name) { InMemorySharedPreferences() }
+            val editor = sp.edit()
+            values.forEach { (k, v) -> editor.putString(k, v) }
+            editor.commit()
+        }
+
+        override fun getApplicationContext(): Context = this
+
+        override fun getSharedPreferences(name: String?, mode: Int): SharedPreferences {
+            accessThreads.add(Thread.currentThread().name)
+            if (firstOpenGate != null && !waitedOnce) {
+                waitedOnce = true
+                firstOpenGate.await(5, TimeUnit.SECONDS)
+            }
+            return stores.computeIfAbsent(name ?: "default") { InMemorySharedPreferences() }
+        }
+    }
+
+    private class InMemorySharedPreferences : SharedPreferences {
+        private val data = ConcurrentHashMap<String, Any>()
+        override fun getAll(): MutableMap<String, *> = HashMap(data)
+        override fun getString(key: String?, defValue: String?): String? =
+            if (key == null) defValue else (data[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            if (key == null) defValues else (data[key] as? Set<String>)?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int =
+            if (key == null) defValue else (data[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long =
+            if (key == null) defValue else (data[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float =
+            if (key == null) defValue else (data[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            if (key == null) defValue else (data[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = key != null && data.containsKey(key)
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = LinkedHashMap<String, Any?>()
+            private var clearAll = false
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                if (clearAll) data.clear()
+                for ((k, v) in pending) {
+                    if (v == null) data.remove(k) else data[k] = v
+                }
+            }
+        }
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
     }
 }
