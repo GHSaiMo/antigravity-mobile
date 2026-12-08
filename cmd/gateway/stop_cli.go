@@ -247,7 +247,7 @@ func queryWindowsTaskDataDir(ctx context.Context, taskName string) (string, bool
 	}
 	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(qCtx, "schtasks.exe", "/Query", "/TN", taskName, "/XML").Output()
+	out, err := exec.CommandContext(qCtx, "schtasks.exe", "/query", "/tn", taskName, "/xml").Output()
 	if err != nil || len(out) == 0 {
 		return "", false
 	}
