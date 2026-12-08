@@ -35,6 +35,7 @@ public struct ChatView: View {
     @State var narrationPlayer = NarrationAudioPlayer()
     @State var showVoiceTroubleshootBubble = false
     @State var previewDraftGallery: ImageGalleryData? = nil
+    @State var previewBubbleGallery: ImageGalleryData? = nil
     @State var previewVideoItem: DraftVideoPreviewItem? = nil
     @State var bubbleShareCardPresentation: BubbleShareCardPresentation? = nil
     @State var bubbleTextSelectionPresentation: BubbleTextSelectionPresentation? = nil
@@ -980,6 +981,11 @@ public struct ChatView: View {
                 handleURLTap(url)
             })
             .environment(\.currentCascadeId, viewModel.cascadeId)
+            .fullScreenCover(item: $previewBubbleGallery) { gallery in
+                ImageViewerSheet(gallery: gallery)
+                    .presentationBackground(.clear)
+                    .ignoresSafeArea()
+            }
             .sheet(item: $bubbleShareCardPresentation, onDismiss: {
                 AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
             }) { presentation in
@@ -1495,6 +1501,7 @@ public struct ChatView: View {
         selectedSubagentDetail = nil
         selectedGitHubPRItem = nil
         previewDraftGallery = nil
+        previewBubbleGallery = nil
         previewVideoItem = nil
         settledMessageIds = nil
         showCameraUnavailableAlert = false
