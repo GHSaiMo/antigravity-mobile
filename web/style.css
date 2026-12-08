@@ -4137,7 +4137,74 @@ html[data-theme="light"].mgy-floating-composer .ios-input-bar {
   cursor: pointer;
   user-select: none;
   -webkit-user-select: none;
+  -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
+}
+
+.quota-quick-filter-menu {
+  position: fixed;
+  z-index: 2100;
+  min-width: 210px;
+  max-width: min(300px, calc(100vw - 24px));
+  padding: 6px;
+  border-radius: 13px;
+  background: var(--ios-secondary-bg);
+  border: 0.5px solid color-mix(in srgb, var(--ios-secondary-label) 24%, transparent);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(22px);
+  -webkit-backdrop-filter: blur(22px);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.quota-qf-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 9px 11px;
+  border: none;
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ios-label);
+  font-size: 14px;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.14s ease;
+}
+
+.quota-qf-item:hover,
+.quota-qf-item:active {
+  background: color-mix(in srgb, var(--ios-label) 8%, transparent);
+}
+
+.quota-qf-item.active {
+  color: #5e5ce6;
+  font-weight: 600;
+}
+
+.quota-qf-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  flex-shrink: 0;
+  color: var(--ios-secondary-label);
+}
+
+.quota-qf-item.active .quota-qf-icon {
+  color: #5e5ce6;
+}
+
+.quota-qf-label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .quota-status-capsule {

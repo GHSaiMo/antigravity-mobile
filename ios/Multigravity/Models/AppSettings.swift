@@ -280,6 +280,7 @@ public final class AppSettings {
     }
 
     private let conversationGroupByKey = "antigravity.conversation_group_by"
+    private let lastActiveConversationGroupByKey = "antigravity.last_active_conversation_group_by"
     private let groupConversationsByWorkspaceKey = "antigravity.group_conversations_by_workspace"
     private let sortProjectFoldersByRecentActivityKey = "antigravity.sort_project_folders_by_recent_activity"
     private let showHomeStatusFilterBarKey = "antigravity.show_home_status_filter_bar"
@@ -292,10 +293,24 @@ public final class AppSettings {
     private let cacheRetentionDaysKey = "antigravity.cache_retention_days"
     private let mediaCacheMaxMBKey = "antigravity.media_cache_max_mb"
 
+    /// 上一次启用的非「无」分组依据，便于通过快捷开关关闭分组后再次开启时原样恢复（默认「项目」）
+    public var lastActiveConversationGroupBy: ConversationGroupBy {
+        didSet {
+            if lastActiveConversationGroupBy == .none {
+                lastActiveConversationGroupBy = .project
+                return
+            }
+            UserDefaults.standard.set(lastActiveConversationGroupBy.rawValue, forKey: lastActiveConversationGroupByKey)
+        }
+    }
+
     /// 首页分组依据（对齐 Antigravity 桌面端：项目 / Repo / 环境 / 状态 / 无）
     public var conversationGroupBy: ConversationGroupBy {
         didSet {
             UserDefaults.standard.set(conversationGroupBy.rawValue, forKey: conversationGroupByKey)
+            if conversationGroupBy != .none && lastActiveConversationGroupBy != conversationGroupBy {
+                lastActiveConversationGroupBy = conversationGroupBy
+            }
             let grouped = conversationGroupBy != .none
             if groupConversationsByWorkspace != grouped {
                 groupConversationsByWorkspace = grouped
@@ -303,15 +318,25 @@ public final class AppSettings {
         }
     }
 
-    /// 首页工作区工作台模式（兼容原有布尔开关；开启时自动切回「按项目分组」，关闭时切为「无」）
+    /// 首页工作区工作台模式（兼容原有布尔开关；开启时自动恢复上次分组依据，关闭时切为「无」）
     public var groupConversationsByWorkspace: Bool {
         didSet {
             UserDefaults.standard.set(groupConversationsByWorkspace, forKey: groupConversationsByWorkspaceKey)
             if groupConversationsByWorkspace && conversationGroupBy == .none {
-                conversationGroupBy = .project
+                conversationGroupBy = lastActiveConversationGroupBy == .none ? .project : lastActiveConversationGroupBy
             } else if !groupConversationsByWorkspace && conversationGroupBy != .none {
                 conversationGroupBy = .none
             }
+        }
+    }
+
+    /// 快捷开启或关闭首页列表分组；开启时自动恢复最近一次使用的分组依据（首次默认「项目」）
+    public func setConversationGroupingEnabled(_ enabled: Bool) {
+        if enabled {
+            let target = lastActiveConversationGroupBy == .none ? .project : lastActiveConversationGroupBy
+            conversationGroupBy = target
+        } else {
+            conversationGroupBy = .none
         }
     }
 
@@ -1927,12 +1952,22 @@ public final class AppSettings {
         self.showInputBarPermissionChip = UserDefaults.standard.bool(forKey: showInputBarPermissionChipKey)
         self.confirmBeforeStop = UserDefaults.standard.bool(forKey: confirmBeforeStopKey)
         let savedGroupedBool = defaults.bool(forKey: groupConversationsByWorkspaceKey)
+        let savedLastActiveGroupBy: ConversationGroupBy
+        if let raw = defaults.string(forKey: lastActiveConversationGroupByKey),
+           let parsed = ConversationGroupBy(rawValue: raw),
+           parsed != .none {
+            savedLastActiveGroupBy = parsed
+        } else {
+            savedLastActiveGroupBy = .project
+        }
         if let rawGroupBy = defaults.string(forKey: conversationGroupByKey),
            let parsedGroupBy = ConversationGroupBy(rawValue: rawGroupBy) {
+            self.lastActiveConversationGroupBy = parsedGroupBy != .none ? parsedGroupBy : savedLastActiveGroupBy
             self.conversationGroupBy = parsedGroupBy
             self.groupConversationsByWorkspace = parsedGroupBy != .none
         } else {
-            self.conversationGroupBy = savedGroupedBool ? .project : .none
+            self.lastActiveConversationGroupBy = savedLastActiveGroupBy
+            self.conversationGroupBy = savedGroupedBool ? savedLastActiveGroupBy : .none
             self.groupConversationsByWorkspace = savedGroupedBool
         }
         self.sortProjectFoldersByRecentActivity = defaults.bool(forKey: sortProjectFoldersByRecentActivityKey)

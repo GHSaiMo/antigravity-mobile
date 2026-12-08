@@ -2,9 +2,10 @@ package com.antigravity.mobile.ui.components
 
 import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,10 +35,12 @@ private val StatusBarCompactTextStyle = TextStyle(
     fontFeatureSettings = "tnum"
 )
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun QuotaStatusBar(
     account: CockpitAccountQuota?,
     onTap: () -> Unit,
+    onLongPress: (() -> Unit)? = null,
     selectedBucket: QuotaBucketKind = QuotaBucketKind.GEMINI_5H,
     showPaceCursor: Boolean = true,
     linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot? = null,
@@ -135,7 +138,10 @@ fun QuotaStatusBar(
             .clip(RoundedCornerShape(12.dp))
             .background(colors.surface)
             .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
-            .clickable { onTap() }
+            .combinedClickable(
+                onClick = onTap,
+                onLongClick = onLongPress
+            )
             .padding(horizontal = 12.dp, vertical = if (useTwoLineLayout) 8.dp else 7.dp)
     ) {
         if (useTwoLineLayout) {

@@ -1493,15 +1493,19 @@ function initApp() {
       .catch(() => {});
   });
 
+  window.WorkbenchPrefs.setFilterOverflow = (enabled) => {
+    try { localStorage.setItem("mgy_wb_filter_overflow", enabled ? "1" : "0"); } catch (_) {}
+    syncCompactUI();
+    applyWorkbenchLiveEffects();
+  };
+
   wbFolderCollapseCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_wb_folder_collapse", e.target.checked ? "1" : "0"); } catch (_) {}
     syncCompactUI();
     applyWorkbenchLiveEffects();
   });
   wbFilterOverflowCheckbox?.addEventListener("change", (e) => {
-    try { localStorage.setItem("mgy_wb_filter_overflow", e.target.checked ? "1" : "0"); } catch (_) {}
-    syncCompactUI();
-    applyWorkbenchLiveEffects();
+    window.WorkbenchPrefs.setFilterOverflow(Boolean(e.target.checked));
   });
   wbFloatingComposerCheckbox?.addEventListener("change", (e) => {
     try { localStorage.setItem("mgy_wb_floating_composer", e.target.checked ? "1" : "0"); } catch (_) {}

@@ -2725,3 +2725,20 @@ test("Issue #128: browser subagent screenshot uses /api/v1/files/raw instead of 
   assert.match(phase3Src, /resolveMediaRawUrl\(bData\.screenshotUri,\s*cid\)/);
   assert.match(phase3Src, /\/api\/v1\/files\/raw\?uri=\$\{encodeURIComponent\(bData\.screenshotUri\)\}&cascade_id=\$\{encodeURIComponent\(cid\)\}/);
 });
+
+test("Quota status bar sits above sticky workbench/filter chrome and supports long-press/contextmenu quick toggles", () => {
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const cockpitSrc = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
+  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+
+  const quotaIdx = indexHtml.indexOf('id="quota-status-bar"');
+  const stickyIdx = indexHtml.indexOf('id="conversations-sticky-header"');
+  assert.ok(quotaIdx > 0 && stickyIdx > quotaIdx, "quota-status-bar must precede conversations-sticky-header in web/index.html");
+
+  assert.match(initSrc, /window\.WorkbenchPrefs\.setFilterOverflow\s*=/);
+  assert.match(cockpitSrc, /function openQuotaQuickFilterMenu\(/);
+  assert.match(cockpitSrc, /statusBar\.addEventListener\("contextmenu"/);
+  assert.match(cockpitSrc, /statusBar\.addEventListener\("touchstart"/);
+  assert.match(cockpitSrc, /window\.WorkbenchPrefs\?\.setFilterOverflow\?\./);
+  assert.match(cockpitSrc, /window\.setGroupByWorkspace\?\./);
+});

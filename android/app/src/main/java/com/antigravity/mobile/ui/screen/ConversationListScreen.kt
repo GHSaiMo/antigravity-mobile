@@ -773,9 +773,19 @@ fun ConversationListScreen(
                                 dismissHomeDiscoveryTooltips()
                                 swipedConversationId = null
                                 haptic.light()
-                                viewModel.prefs.groupConversationsByWorkspace = !groupConversationsByWorkspace
+                                val nextGrouped = !groupConversationsByWorkspace
+                                if (nextGrouped && selectedWorkspaceFilter != null && selectedWorkspaceFilter != WorkspaceFilter.Archived) {
+                                    viewModel.clearWorkspaceFilter()
+                                }
+                                viewModel.prefs.groupConversationsByWorkspace = nextGrouped
                             },
                             showHomeStatusFilterBar = showHomeStatusFilterBar,
+                            onToggleStatusFilterBar = {
+                                dismissHomeDiscoveryTooltips()
+                                swipedConversationId = null
+                                haptic.light()
+                                viewModel.prefs.showHomeStatusFilterBar = !showHomeStatusFilterBar
+                            },
                             showConversationBranchBadge = showConversationBranchBadge,
                             selectedStatusFilter = selectedStatusFilter,
                             statusFilterCounts = statusFilterCounts,
@@ -2464,6 +2474,7 @@ private fun ConversationListContent(
     groupConversationsByWorkspace: Boolean = false,
     onToggleGrouping: () -> Unit = {},
     showHomeStatusFilterBar: Boolean = false,
+    onToggleStatusFilterBar: () -> Unit = {},
     showConversationBranchBadge: Boolean = false,
     selectedStatusFilter: StatusQuickFilter = StatusQuickFilter.ALL,
     statusFilterCounts: StatusFilterCounts = StatusFilterCounts(),
@@ -2735,7 +2746,11 @@ private fun ConversationListContent(
                     selectedQuotaBucketFlow = selectedQuotaBucketFlow,
                     showWeeklyPaceCursorFlow = showWeeklyPaceCursorFlow,
                     linkSnapshot = linkSnapshot,
-                    onQuotaTap = onQuotaTap
+                    showHomeStatusFilterBar = showHomeStatusFilterBar,
+                    groupConversationsByWorkspace = groupConversationsByWorkspace,
+                    onQuotaTap = onQuotaTap,
+                    onToggleStatusFilterBar = onToggleStatusFilterBar,
+                    onToggleGrouping = onToggleGrouping
                 )
             }
         }
@@ -5378,21 +5393,86 @@ private fun ConversationListQuotaHeaderSlot(
     selectedQuotaBucketFlow: kotlinx.coroutines.flow.StateFlow<com.antigravity.mobile.data.model.QuotaBucketKind>,
     showWeeklyPaceCursorFlow: kotlinx.coroutines.flow.StateFlow<Boolean>,
     linkSnapshot: com.antigravity.mobile.data.service.LinkSnapshot?,
-    onQuotaTap: () -> Unit
+    showHomeStatusFilterBar: Boolean,
+    groupConversationsByWorkspace: Boolean,
+    onQuotaTap: () -> Unit,
+    onToggleStatusFilterBar: () -> Unit,
+    onToggleGrouping: () -> Unit
 ) {
     val quotaData by quotaDataFlow.collectAsStateWithLifecycle()
     val selectedQuotaBucket by selectedQuotaBucketFlow.collectAsStateWithLifecycle()
     val showWeeklyPaceCursor by showWeeklyPaceCursorFlow.collectAsStateWithLifecycle()
     val acc = quotaData?.currentAccount ?: return
     if (acc.resolvedQuotaDisplay(selectedQuotaBucket) == null) return
-    QuotaStatusBar(
-        account = acc,
-        onTap = onQuotaTap,
-        selectedBucket = selectedQuotaBucket,
-        showPaceCursor = showWeeklyPaceCursor,
-        linkSnapshot = linkSnapshot,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-    )
+    val colors = AntigravityTheme.colors
+    val haptic = rememberHaptic()
+    var quickFilterMenuExpanded by remember { mutableStateOf(false) }
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        QuotaStatusBar(
+            account = acc,
+            onTap = onQuotaTap,
+            onLongPress = {
+                haptic.medium()
+                quickFilterMenuExpanded = true
+            },
+            selectedBucket = selectedQuotaBucket,
+            showPaceCursor = showWeeklyPaceCursor,
+            linkSnapshot = linkSnapshot,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp)
+        )
+        DropdownMenu(
+            expanded = quickFilterMenuExpanded,
+            onDismissRequest = { quickFilterMenuExpanded = false },
+            containerColor = colors.surface,
+            shape = RoundedCornerShape(12.dp)
+        ) {
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "按工作区分组".loc,
+                        color = if (groupConversationsByWorkspace) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (groupConversationsByWorkspace) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (groupConversationsByWorkspace) Icons.Default.Check else Icons.Default.Folder,
+                        contentDescription = null,
+                        tint = if (groupConversationsByWorkspace) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    quickFilterMenuExpanded = false
+                    onToggleGrouping()
+                }
+            )
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = "状态快捷筛选条".loc,
+                        color = if (showHomeStatusFilterBar) colors.accentIndigo else colors.textPrimary,
+                        fontWeight = if (showHomeStatusFilterBar) FontWeight.SemiBold else FontWeight.Normal,
+                        fontSize = 14.sp
+                    )
+                },
+                leadingIcon = {
+                    Icon(
+                        imageVector = if (showHomeStatusFilterBar) Icons.Default.Check else Icons.Default.FilterList,
+                        contentDescription = null,
+                        tint = if (showHomeStatusFilterBar) colors.accentIndigo else colors.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                },
+                onClick = {
+                    quickFilterMenuExpanded = false
+                    onToggleStatusFilterBar()
+                }
+            )
+        }
+    }
 }

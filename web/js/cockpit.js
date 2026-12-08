@@ -1431,10 +1431,196 @@ function closeQuotaSheet() {
   }
 }
 
+let quotaQuickFilterMenuEl = null;
+let quotaQuickFilterCleanup = null;
+
+function closeQuotaQuickFilterMenu() {
+  if (typeof quotaQuickFilterCleanup === "function") {
+    quotaQuickFilterCleanup();
+    quotaQuickFilterCleanup = null;
+  }
+  if (quotaQuickFilterMenuEl) {
+    quotaQuickFilterMenuEl.remove();
+    quotaQuickFilterMenuEl = null;
+  }
+}
+
+function openQuotaQuickFilterMenu(anchorEl) {
+  if (!anchorEl || typeof document === "undefined" || typeof document.createElement !== "function") return;
+  closeQuotaQuickFilterMenu();
+
+  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  const isFilterOn = Boolean(window.WorkbenchPrefs?.filterOverflow?.());
+  const isGrouped = typeof window.getGroupByWorkspace === "function" ? Boolean(window.getGroupByWorkspace()) : false;
+
+  const menu = document.createElement("div");
+  menu.id = "quota-quick-filter-menu";
+  menu.className = "quota-quick-filter-menu";
+  menu.setAttribute("role", "menu");
+
+  const items = [
+    {
+      label: tr("按工作区分组"),
+      checked: isGrouped,
+      iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path></svg>`,
+      onToggle: () => {
+        window.setGroupByWorkspace?.(!isGrouped);
+      },
+    },
+    {
+      label: tr("状态筛选与堆积抽屉"),
+      checked: isFilterOn,
+      iconSvg: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"></polygon></svg>`,
+      onToggle: () => {
+        window.WorkbenchPrefs?.setFilterOverflow?.(!isFilterOn);
+      },
+    },
+  ];
+
+  const checkSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="20 6 9 17 4 12"></polyline></svg>`;
+
+  for (const item of items) {
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = `quota-qf-item${item.checked ? " active" : ""}`;
+    btn.setAttribute("role", "menuitemcheckbox");
+    btn.setAttribute("aria-checked", item.checked ? "true" : "false");
+
+    const leading = document.createElement("span");
+    leading.className = "quota-qf-icon";
+    leading.innerHTML = item.checked ? checkSvg : item.iconSvg;
+
+    const label = document.createElement("span");
+    label.className = "quota-qf-label";
+    label.textContent = item.label;
+
+    btn.appendChild(leading);
+    btn.appendChild(label);
+    btn.addEventListener("click", (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      closeQuotaQuickFilterMenu();
+      item.onToggle();
+    });
+    menu.appendChild(btn);
+  }
+
+  document.body.appendChild(menu);
+  quotaQuickFilterMenuEl = menu;
+
+  const rect = anchorEl.getBoundingClientRect();
+  const menuW = Math.max(menu.offsetWidth || 210, 210);
+  const menuH = menu.offsetHeight || 96;
+  const vw = window.innerWidth || 390;
+  const vh = window.innerHeight || 844;
+  const left = Math.max(12, Math.min(rect.left, vw - menuW - 12));
+  const top = rect.bottom + 6 + menuH <= vh - 12 ? rect.bottom + 6 : Math.max(12, rect.top - menuH - 6);
+  menu.style.left = `${Math.round(left)}px`;
+  menu.style.top = `${Math.round(top)}px`;
+
+  const onOutsidePointer = (e) => {
+    if (!menu.contains(e.target)) {
+      closeQuotaQuickFilterMenu();
+    }
+  };
+  const onKeyDown = (e) => {
+    if (e.key === "Escape") {
+      closeQuotaQuickFilterMenu();
+    }
+  };
+  const scrollWrap = document.getElementById("conversations-scroll-wrap");
+  const onScroll = () => closeQuotaQuickFilterMenu();
+
+  setTimeout(() => {
+    document.addEventListener("pointerdown", onOutsidePointer, true);
+    document.addEventListener("keydown", onKeyDown, true);
+    scrollWrap?.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll, { passive: true });
+  }, 0);
+
+  quotaQuickFilterCleanup = () => {
+    document.removeEventListener("pointerdown", onOutsidePointer, true);
+    document.removeEventListener("keydown", onKeyDown, true);
+    scrollWrap?.removeEventListener("scroll", onScroll);
+    window.removeEventListener("resize", onScroll);
+  };
+}
+
 function initQuotaModule() {
   const statusBar = document.getElementById("quota-status-bar");
   if (statusBar) {
-    statusBar.addEventListener("click", openQuotaSheet);
+    let longPressTimer = null;
+    let longPressResetTimer = null;
+    let longPressTriggered = false;
+    let pressStartX = 0;
+    let pressStartY = 0;
+    const cancelLongPress = () => {
+      if (longPressTimer) {
+        clearTimeout(longPressTimer);
+        longPressTimer = null;
+      }
+    };
+    const scheduleSuppressReset = () => {
+      if (longPressResetTimer) clearTimeout(longPressResetTimer);
+      longPressResetTimer = setTimeout(() => {
+        longPressTriggered = false;
+        longPressResetTimer = null;
+      }, 450);
+    };
+
+    statusBar.addEventListener("click", (e) => {
+      if (longPressTriggered) {
+        longPressTriggered = false;
+        if (longPressResetTimer) {
+          clearTimeout(longPressResetTimer);
+          longPressResetTimer = null;
+        }
+        e?.preventDefault?.();
+        e?.stopPropagation?.();
+        return;
+      }
+      closeQuotaQuickFilterMenu();
+      openQuotaSheet();
+    });
+    statusBar.addEventListener("contextmenu", (e) => {
+      e?.preventDefault?.();
+      cancelLongPress();
+      openQuotaQuickFilterMenu(statusBar);
+    });
+    statusBar.addEventListener("touchstart", (e) => {
+      if (!e?.touches || e.touches.length !== 1) {
+        cancelLongPress();
+        return;
+      }
+      longPressTriggered = false;
+      pressStartX = e.touches[0].clientX;
+      pressStartY = e.touches[0].clientY;
+      cancelLongPress();
+      longPressTimer = setTimeout(() => {
+        longPressTimer = null;
+        longPressTriggered = true;
+        if (typeof navigator !== "undefined" && typeof navigator.vibrate === "function") {
+          try { navigator.vibrate(12); } catch (_) {}
+        }
+        openQuotaQuickFilterMenu(statusBar);
+      }, 420);
+    }, { passive: true });
+    statusBar.addEventListener("touchmove", (e) => {
+      if (!longPressTimer || !e?.touches || e.touches.length !== 1) return;
+      const dx = e.touches[0].clientX - pressStartX;
+      const dy = e.touches[0].clientY - pressStartY;
+      if (dx * dx + dy * dy > 100) {
+        cancelLongPress();
+      }
+    }, { passive: true });
+    statusBar.addEventListener("touchend", () => {
+      cancelLongPress();
+      if (longPressTriggered) scheduleSuppressReset();
+    }, { passive: true });
+    statusBar.addEventListener("touchcancel", () => {
+      cancelLongPress();
+      longPressTriggered = false;
+    }, { passive: true });
   }
 
   const closeBtn = document.getElementById("btn-quota-close");
