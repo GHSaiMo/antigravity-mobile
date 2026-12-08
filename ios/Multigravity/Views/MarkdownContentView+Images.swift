@@ -508,7 +508,7 @@ extension MarkdownContentView {
     
     func resolvedImageURL(from raw: String) -> URL? {
         if let base = AppSettings.shared.gatewayURL {
-            let resolved = APIClient.shared.resolveMediaURL(raw, baseURL: base)
+            let resolved = APIClient.shared.resolveMediaURL(raw, baseURL: base, cascadeId: currentCascadeId)
             if let url = URL(string: resolved) {
                 return url
             }

@@ -5278,12 +5278,13 @@ fun ChatScreen(
 
     // Markdown File Viewer Sheet
     uiState.markdownViewerData?.let { viewerData ->
+        val viewerCascadeId = uiState.cascadeId.ifBlank { cascadeId }
         MarkdownViewerSheet(
             data = viewerData,
             onProceed = { viewModel.proceedFromViewer() },
             onDismiss = { viewModel.closeMarkdownViewer() },
-            cascadeId = uiState.cascadeId.ifBlank { cascadeId },
-            urlResolver = { raw -> viewModel.resolveMediaUrl(raw) },
+            cascadeId = viewerCascadeId,
+            urlResolver = { raw -> viewModel.resolveMediaUrl(raw, cascadeIdOverride = viewerCascadeId) },
             onImageClick = { url ->
                 if (com.antigravity.mobile.data.service.FileIconResolver.isVideo(url)) {
                     handleFileOrLinkClick(url, "")

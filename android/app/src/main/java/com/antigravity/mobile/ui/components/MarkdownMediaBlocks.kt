@@ -257,7 +257,8 @@ internal fun MarkdownImageView(
     onImageClick: ((String) -> Unit)? = null
 ) {
     val context = LocalContext.current
-    val resolvedUrl = remember(url) { urlResolver?.invoke(url) ?: url }
+    val currentCascadeId = LocalCurrentCascadeId.current
+    val resolvedUrl = remember(url, urlResolver, currentCascadeId) { urlResolver?.invoke(url) ?: url }
     val isVideo = remember(url, resolvedUrl) {
         FileIconResolver.isVideo(url) || FileIconResolver.isVideo(resolvedUrl)
     }

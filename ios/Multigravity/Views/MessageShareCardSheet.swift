@@ -446,6 +446,7 @@ struct MessageShareCardSheet: View {
 
     @Environment(\.displayScale) private var displayScale
     @Environment(\.colorScheme) private var systemScheme
+    @Environment(\.currentCascadeId) private var currentCascadeId
 
     @State private var theme: ShareCardTheme = .default
     @State private var includeQuestion = true
@@ -605,7 +606,7 @@ struct MessageShareCardSheet: View {
         defer { isRendering = false }
 
         // 先把正文里的网络图片拉进共享缓存，避免离屏渲染出现空白占位。
-        await Self.preloadMarkdownImages(in: message.content)
+        await Self.preloadMarkdownImages(in: message.content, cascadeId: currentCascadeId)
         var loadedImages: [UIImage] = []
         for item in extraImages {
             if let image = await ImageActions.loadImage(item) { loadedImages.append(image) }
@@ -640,6 +641,7 @@ struct MessageShareCardSheet: View {
 
         let renderer = ImageRenderer(
             content: card
+                .environment(\.currentCascadeId, currentCascadeId)
                 .environment(\.shareCardThemeID, theme.preset.storageKey)
                 .environment(\.shareCardUseNord, theme.preset.id == "nord")
         )
@@ -666,11 +668,11 @@ struct MessageShareCardSheet: View {
         if let image { renderedImage = image }
     }
 
-    private static func preloadMarkdownImages(in content: String) async {
+    private static func preloadMarkdownImages(in content: String, cascadeId: String? = nil) async {
         let blocks = MarkdownBlockCache.shared.blocks(for: content)
         var urls: [URL] = []
         for block in blocks {
-            if case .image(_, _, let raw) = block, let url = resolveImageURL(raw) {
+            if case .image(_, _, let raw) = block, let url = resolveImageURL(raw, cascadeId: cascadeId) {
                 urls.append(url)
             }
         }
@@ -682,9 +684,9 @@ struct MessageShareCardSheet: View {
         }
     }
 
-    private static func resolveImageURL(_ raw: String) -> URL? {
+    private static func resolveImageURL(_ raw: String, cascadeId: String? = nil) -> URL? {
         if let base = AppSettings.shared.gatewayURL {
-            let resolved = APIClient.shared.resolveMediaURL(raw, baseURL: base)
+            let resolved = APIClient.shared.resolveMediaURL(raw, baseURL: base, cascadeId: cascadeId)
             if let url = URL(string: resolved) { return url }
         }
         return URL(string: raw)

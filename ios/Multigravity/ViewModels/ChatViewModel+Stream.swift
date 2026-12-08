@@ -359,7 +359,7 @@ extension ChatViewModel {
                 let resolvedImageUrls: [String] = {
                     let rawList = item.imageUrls ?? []
                     guard let baseURL = self.settings.gatewayURL else { return rawList }
-                    return rawList.map { self.apiClient.resolveMediaURL($0, baseURL: baseURL) }
+                    return rawList.map { self.apiClient.resolveMediaURL($0, baseURL: baseURL, cascadeId: self.cascadeId) }
                 }()
                 return ChatMessage(
                     id: item.id,

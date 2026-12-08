@@ -183,7 +183,7 @@ extension ChatViewModel {
                         .filter { FileIconResolver.isImage(for: $0) }
                         .map { rawUrl -> String in
                             if let base = resolveBase {
-                                return self.apiClient.resolveMediaURL(rawUrl, baseURL: base)
+                                return self.apiClient.resolveMediaURL(rawUrl, baseURL: base, cascadeId: self.cascadeId)
                             }
                             return rawUrl
                         }

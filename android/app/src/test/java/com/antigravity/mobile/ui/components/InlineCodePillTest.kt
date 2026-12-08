@@ -76,21 +76,42 @@ class InlineCodePillTest {
     }
 
     @Test
-    fun `adjacent inline code spans and file-icon code references behave independently`() {
+    fun `bare inline code filenames render as regular pills without fake clickable link styling`() {
         val data = buildRichTextRenderData(
-            rawText = "对比 `foo` `bar` 与 `MarkdownRichText.kt`。",
+            rawText = "对比 `foo` `08_GoogleOne.png` 与 `MarkdownRichText.kt`。",
             colors = LightAppColors,
             baseFontSize = 15.sp,
             baseFontWeight = FontWeight.Normal
         )
         val annotated = data.annotatedString
         val pills = annotated.getStringAnnotations(INLINE_CODE_ANNOTATION_TAG, 0, annotated.length)
-        // Only `foo` and `bar` get neutral pills; `MarkdownRichText.kt` renders as a blue file-icon reference.
-        assertEquals(2, pills.size)
+        // Bare backtick filenames without link targets must stay regular inline code pills (no fake blue icon link).
+        assertEquals(3, pills.size)
         assertEquals("foo", annotated.text.substring(pills[0].start, pills[0].end))
-        assertEquals("bar", annotated.text.substring(pills[1].start, pills[1].end))
+        assertEquals("08_GoogleOne.png", annotated.text.substring(pills[1].start, pills[1].end))
+        assertEquals("MarkdownRichText.kt", annotated.text.substring(pills[2].start, pills[2].end))
         assertTrue(pills[1].start - pills[0].end >= 3)
-        assertTrue(data.inlineContent.keys.any { it.startsWith("icon_") })
+        assertFalse(data.inlineContent.keys.any { it.startsWith("icon_") })
+        assertTrue(annotated.getStringAnnotations("URL", 0, annotated.length).isEmpty())
+    }
+
+    @Test
+    fun `real markdown file links attach icon and cover icon placeholder inside URL tap annotation`() {
+        val data = buildRichTextRenderData(
+            rawText = "查看 [08_GoogleOne.png](images/08_GoogleOne.png)",
+            colors = LightAppColors,
+            baseFontSize = 15.sp,
+            baseFontWeight = FontWeight.Normal
+        )
+        val annotated = data.annotatedString
+        assertTrue(data.inlineContent.keys.any { it.startsWith("icon_file_icon_image_") })
+        val urls = annotated.getStringAnnotations("URL", 0, annotated.length)
+        assertEquals(1, urls.size)
+        assertEquals("images/08_GoogleOne.png", urls[0].item)
+        // URL annotation must cover the leading inline icon placeholder + thin space as well as the text label.
+        val labelStart = annotated.text.indexOf("08_GoogleOne.png")
+        assertTrue("Expected URL annotation to start before label (covering leading icon)", urls[0].start < labelStart)
+        assertEquals(labelStart + "08_GoogleOne.png".length, urls[0].end)
     }
 
     @Test

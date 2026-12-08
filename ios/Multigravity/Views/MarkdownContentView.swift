@@ -63,7 +63,7 @@ public struct MarkdownContentView: View {
     @Environment(\.isShareExport) var isShareExport
     @Environment(\.shareCardUseNord) var shareCardUseNord
     @Environment(\.shareCardThemeID) var shareCardThemeID
-    @Environment(\.currentCascadeId) private var currentCascadeId
+    @Environment(\.currentCascadeId) var currentCascadeId
     @Environment(\.markdownAvailableWidth) var markdownAvailableWidth
     @Environment(\.markdownFontScaleMultiplier) var markdownFontScaleMultiplier
     @Environment(\.markdownBlockSpacing) var markdownBlockSpacing
