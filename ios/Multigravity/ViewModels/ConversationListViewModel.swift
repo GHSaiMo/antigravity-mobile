@@ -4215,15 +4215,15 @@ public final class ConversationListViewModel {
                 self.serverArchivedCount = max(0, cnt - 1)
             }
         }
-        self.cacheManager.deleteConversation(cascadeId: item.id)
-        if ActivityManager.shared.hasActiveActivity(for: item.id) {
-            ActivityManager.shared.endActivity(for: item.id, finalStatus: "CANCELLED")
-        }
-        
         do {
             try await apiClient.deleteConversation(cascadeId: item.id, baseURL: url)
-            // Succeeded: remove from active pending, but retain in recentlyDeletedIDs for tombstoneTTL
+            // Succeeded: commit local tombstone/cache cleanup only after remote deletion succeeds
+            // so failed deletes don't hide the conversation for deletedTombstoneTTL or wipe local draft/pin.
             self.pendingDeleteCascadeIDs.remove(item.id)
+            self.cacheManager.deleteConversation(cascadeId: item.id)
+            if ActivityManager.shared.hasActiveActivity(for: item.id) {
+                ActivityManager.shared.endActivity(for: item.id, finalStatus: "CANCELLED")
+            }
             if hadConversationDraft {
                 RoamingDraftSyncManager.shared.deleteRemoteDraft(localKey: item.id, reason: "deleted")
             }
