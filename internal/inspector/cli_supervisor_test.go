@@ -97,6 +97,7 @@ func TestResolveCLIBinaryExplicit(t *testing.T) {
 func TestInspectorCLIMissingCSRFReasonAndEnvFallback(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
@@ -156,6 +157,7 @@ func TestInspectorCLIMissingCSRFReasonAndEnvFallback(t *testing.T) {
 func TestCLISupervisorLaunchesAndConnectsManagedCLI(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_PREFER_TARGET", "cli")
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
@@ -243,6 +245,7 @@ func TestCLISupervisorLaunchesAndConnectsManagedCLI(t *testing.T) {
 func TestCLISupervisorPreferCLIOverridesDesktopApp(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_PREFER_TARGET", "cli")
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
@@ -345,6 +348,7 @@ func TestCLISupervisorPreferCLIOverridesDesktopApp(t *testing.T) {
 func TestCLISupervisorStandbyWhenDesktopHealthyAndNotPreferringCLI(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_PREFER_TARGET", "")
 	t.Setenv("MULTIGRAVITY_PREFER_TARGET", "")
 
@@ -492,6 +496,7 @@ func TestCLISupervisorRestartsAfterCrashAndHandlesMissingBinary(t *testing.T) {
 func TestCLISupervisorDoesNotDuplicateHealthyExternalCLI(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_PREFER_TARGET", "cli")
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MGY_EXCLUDE_HEADLESS", "")
@@ -548,6 +553,7 @@ func TestCLISupervisorDoesNotDuplicateHealthyExternalCLI(t *testing.T) {
 func TestCLISupervisorReportsExternalConflictAndAutoClearsWhenStopped(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_PREFER_TARGET", "cli")
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
@@ -657,6 +663,7 @@ func TestCLISupervisorReportsExternalConflictAndAutoClearsWhenStopped(t *testing
 func TestInspectorExternalConflictExcludesDaemonAndAccessDenied(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")

@@ -16,6 +16,7 @@ func TestGetSlashCommandUsageStats_PureGoAndLiveRecord(t *testing.T) {
 
 	tempHome := t.TempDir()
 	t.Setenv("HOME", tempHome)
+	t.Setenv("USERPROFILE", tempHome)
 	ResetSlashUsageCache()
 	t.Cleanup(ResetSlashUsageCache)
 

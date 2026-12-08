@@ -17,6 +17,7 @@ func TestAutomationsLocalReading(t *testing.T) {
 	// Create temporary HOME
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	// Create ~/.gemini/config/sidecars/test-task/sidecar.json
 	sidecarsDir := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "test-task")
@@ -129,6 +130,7 @@ func TestAutomationsLocalReading(t *testing.T) {
 func TestHandleManageAutomationActionMapping(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	var mu sync.Mutex
 	var lastActionReceived string
@@ -243,6 +245,7 @@ func TestParseAndBuildScheduleArgs(t *testing.T) {
 func TestHandleGetAutomationsDisabledClearsNextRun(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	sidecarsDir := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "x-outreach")
 	if err := os.MkdirAll(sidecarsDir, 0755); err != nil {
@@ -305,6 +308,7 @@ func TestHandleGetAutomationsDisabledClearsNextRun(t *testing.T) {
 func TestHandleUpdateAutomationUpstreamPreservesPermissions(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	var mu sync.Mutex
 	var capturedManage map[string]interface{}
@@ -376,6 +380,7 @@ func TestHandleUpdateAutomationUpstreamPreservesPermissions(t *testing.T) {
 func TestHandleGetAutomationLogs(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	logsDir := filepath.Join(tmpHome, ".gemini", "antigravity", "sidecar_data", "my-task", "logs")
 	if err := os.MkdirAll(logsDir, 0755); err != nil {
@@ -554,6 +559,7 @@ func TestComputeNextRunFromCron(t *testing.T) {
 func TestResolveNextRunAtIgnoresStaleJitterLogAndReflectsCronUpdate(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	shanghai, err := time.LoadLocation("Asia/Shanghai")
 	if err != nil {
@@ -605,6 +611,7 @@ func TestResolveNextRunAtIgnoresStaleJitterLogAndReflectsCronUpdate(t *testing.T
 func TestHandleGetAutomationsUsesCronOverStaleLog(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	sidecarsDir := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "x-outreach")
 	if err := os.MkdirAll(sidecarsDir, 0755); err != nil {
@@ -661,6 +668,7 @@ func TestHandleGetAutomationsUsesCronOverStaleLog(t *testing.T) {
 func TestHandleGetAutomationsEventConversationExistsDiskOnly(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	sidecarsDir := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "daily-job")
 	if err := os.MkdirAll(sidecarsDir, 0755); err != nil {
@@ -727,6 +735,7 @@ func TestHandleGetAutomationsEventConversationExistsDiskOnly(t *testing.T) {
 func TestHandleGetAutomationsEventConversationExistsWithUpstreamAndZombie(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	sidecarsDir := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "outreach")
 	if err := os.MkdirAll(sidecarsDir, 0755); err != nil {
@@ -869,6 +878,7 @@ func TestParseAndBuildScheduleArgsOnceAndTitleFlags(t *testing.T) {
 func TestHandleUpdateAutomationSetsProjectAndLiveEventStatus(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 
 	sidecarsDir := filepath.Join(tmpHome, ".gemini", "config", "sidecars", "digest")
 	if err := os.MkdirAll(sidecarsDir, 0o755); err != nil {

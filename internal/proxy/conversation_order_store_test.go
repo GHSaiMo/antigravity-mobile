@@ -10,7 +10,9 @@ import (
 )
 
 func TestConversationOrderSyncRoundTrip(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	p := &Proxy{}
 
@@ -89,7 +91,9 @@ func TestConversationOrderSyncRoundTrip(t *testing.T) {
 }
 
 func TestConversationOrderPinnedFolderCanonicalOrderAndAnnotationSync(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 	p := &Proxy{}
 
@@ -190,7 +194,9 @@ func TestConversationOrderPinnedFolderCanonicalOrderAndAnnotationSync(t *testing
 }
 
 func TestConversationOrder_RestartRecoveryAndBaseRevCASAndHubSink(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MULTIGRAVITY_DATA_DIR", "")
 
 	var sinkUpdatedAt int64
