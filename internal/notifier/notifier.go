@@ -59,9 +59,15 @@ type Notifier struct {
 	gatewayID        string
 	gatewayName      string
 	hubRelaySender   NotificationSender
-	hubLiveUpdate    func(details *proxy.TrajectoryDetails)
-	hubLiveEnd       func(cascadeID, title, state string, totalSteps int)
-	webAlertSink     func(kind, cascadeID, title, body string)
+	hubLiveUpdate      func(details *proxy.TrajectoryDetails)
+	hubLiveEnd         func(cascadeID, title, state string, totalSteps int)
+	webAlertSink       func(kind, cascadeID, title, body string)
+	upstreamIsCLI      func() bool
+	approvalVerifier   func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
+	deferredMu         sync.Mutex
+	deferredApprovals  map[string]*deferredApproval
+	escalatedApprovals map[string]time.Time
+	nowFunc            func() time.Time
 }
 
 // NewNotifier creates an initialized Notifier instance with configured push senders (e.g. FCM).
@@ -156,26 +162,34 @@ func isApprovalPushCategory(category string) bool {
 	}
 }
 
-func (n *Notifier) shouldSuppressForDesktopActive(payload PushPayload) (bool, time.Duration, int) {
+func (n *Notifier) shouldSuppressForDesktopActive(payload PushPayload, forwardedFromNode bool) (bool, time.Duration, int) {
 	if n == nil || payload.Silent {
 		return false, 0, 0
 	}
-	return n.shouldSuppressDesktopPush(isApprovalPushCategory(payload.Category))
+	return n.shouldSuppressDesktopPush(isApprovalPushCategory(payload.Category), forwardedFromNode)
 }
 
-func (n *Notifier) shouldSuppressLiveActivityStart(hasPendingAction bool) (bool, time.Duration, int) {
-	return n.shouldSuppressDesktopPush(hasPendingAction)
+func (n *Notifier) shouldSuppressLiveActivityStart(cascadeID string, hasPendingAction bool) (bool, time.Duration, int) {
+	if hasPendingAction {
+		if n.isApprovalEscalated(cascadeID) {
+			return false, 0, 0
+		}
+		dec := n.evaluateApprovalDesktopSuppression(false)
+		return dec.suppressed, dec.idle, dec.thresholdS
+	}
+	return n.shouldSuppressDesktopPush(false, false)
 }
 
-func (n *Notifier) shouldSuppressDesktopPush(isApproval bool) (bool, time.Duration, int) {
+func (n *Notifier) shouldSuppressDesktopPush(isApproval bool, forwardedFromNode bool) (bool, time.Duration, int) {
 	if n == nil {
 		return false, 0, 0
 	}
+	if isApproval {
+		dec := n.evaluateApprovalDesktopSuppression(forwardedFromNode)
+		return dec.suppressed, dec.idle, dec.thresholdS
+	}
 	prefs := n.AlertPreferences()
 	if !prefs.DesktopActiveMute {
-		return false, 0, 0
-	}
-	if isApproval && !prefs.DesktopActiveMuteApprovals {
 		return false, 0, 0
 	}
 	n.mu.RLock()
@@ -206,12 +220,29 @@ func (n *Notifier) DesktopPresenceSupported() bool {
 	return detector.IsSupported()
 }
 
+// DesktopForegroundSupported reports whether the host OS currently supports zero-prompt
+// foreground application probing for Antigravity Desktop.
+func (n *Notifier) DesktopForegroundSupported() bool {
+	if n == nil {
+		return false
+	}
+	n.mu.RLock()
+	detector := n.desktopPresence
+	n.mu.RUnlock()
+	if detector == nil {
+		return false
+	}
+	return detector.IsForegroundSupported()
+}
+
 // AlertPreferencesWithCapabilities returns active preferences augmented with host capability flags
 // for API responses without invoking OS presence probes on routine notification dispatch checks.
 func (n *Notifier) AlertPreferencesWithCapabilities() AlertPreferences {
 	prefs := n.AlertPreferences()
 	supported := n.DesktopPresenceSupported()
+	fgSupported := n.DesktopForegroundSupported()
 	prefs.DesktopPresenceSupported = &supported
+	prefs.DesktopForegroundSupported = &fgSupported
 	return prefs
 }
 
@@ -240,7 +271,11 @@ func (n *Notifier) UpdateAlertPreferences(patch AlertPreferencesPatch) (AlertPre
 	}
 	store := n.alertPrefs
 	n.mu.Unlock()
-	return store.Update(patch)
+	updated, err := store.Update(patch)
+	if err == nil && n.HasDeferredApprovals() {
+		go n.CheckDeferredApprovals()
+	}
+	return updated, err
 }
 
 // SetSender updates the notification sender (e.g. for testing or alternative channels).
@@ -616,7 +651,7 @@ func (n *Notifier) DispatchForwardedPush(ctx context.Context, payload PushPayloa
 	if payload.GatewayName == "" {
 		payload.GatewayName = hubGWName
 	}
-	return n.sendToAll(ctx, payload)
+	return n.sendToAllWithOptions(ctx, payload, sendDispatchOptions{forwardedFromNode: true})
 }
 
 // HasLiveActivityTargets reports whether at least one iOS device is subscribed to Live Activity pushes
@@ -690,6 +725,15 @@ func appendGatewayQueryParam(rawURL, gatewayID string) string {
 
 // sendToAll dispatches payload to all active notification senders in parallel.
 func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
+	return n.sendToAllWithOptions(ctx, payload, sendDispatchOptions{})
+}
+
+func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
+	PushPayload,
+	[]NotificationSender,
+	NotificationSender,
+	func(kind, cascadeID, title, body string),
+) {
 	payload.Title = SanitizePushText(payload.Title)
 	payload.Body = SanitizePushText(payload.Body)
 
@@ -708,21 +752,6 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 	relaySender := n.hubRelaySender
 	n.mu.RUnlock()
 
-	if webSink != nil && !payload.Silent {
-		var webKind string
-		switch payload.Category {
-		case "antigravity_complete":
-			webKind = "done"
-		case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
-			webKind = "action"
-		case "antigravity_error", "antigravity_stall":
-			webKind = "error"
-		}
-		if webKind != "" {
-			webSink(webKind, payload.CascadeID, payload.Title, payload.Body)
-		}
-	}
-
 	if payload.GatewayID == "" {
 		payload.GatewayID = gwID
 	}
@@ -734,9 +763,46 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 	if payload.GatewayID != "" && payload.URL != "" {
 		payload.URL = appendGatewayQueryParam(payload.URL, payload.GatewayID)
 	}
+	return payload, mobileSenders, relaySender, webSink
+}
 
-	if len(mobileSenders) == 0 && relaySender == nil {
-		if webSink != nil {
+func emitWebAlertIfNeeded(webSink func(kind, cascadeID, title, body string), payload PushPayload) {
+	if webSink == nil || payload.Silent {
+		return
+	}
+	var webKind string
+	switch payload.Category {
+	case "antigravity_complete":
+		webKind = "done"
+	case "antigravity_action", "antigravity_action_high", "antigravity_proceed":
+		webKind = "action"
+	case "antigravity_error", "antigravity_stall":
+		webKind = "error"
+	}
+	if webKind != "" {
+		webSink(webKind, payload.CascadeID, payload.Title, payload.Body)
+	}
+}
+
+func (n *Notifier) dispatchSideChannelsOnly(ctx context.Context, payload PushPayload) {
+	prepared, _, relaySender, webSink := n.preparePayloadForDispatch(payload)
+	emitWebAlertIfNeeded(webSink, prepared)
+	if relaySender != nil {
+		if err := relaySender.Send(ctx, prepared); err != nil {
+			slog.Warn("[Notifier] Hub relay forward failed during deferred approval", "cascade_id", shortID(prepared.CascadeID), "err", err)
+		}
+	}
+}
+
+func (n *Notifier) sendToAllWithOptions(ctx context.Context, payload PushPayload, opts sendDispatchOptions) error {
+	payload, mobileSenders, relaySender, webSink := n.preparePayloadForDispatch(payload)
+
+	if !opts.skipSideChannels {
+		emitWebAlertIfNeeded(webSink, payload)
+	}
+
+	if len(mobileSenders) == 0 && (relaySender == nil || opts.skipSideChannels) {
+		if !opts.skipSideChannels && webSink != nil {
 			return nil
 		}
 		return fmt.Errorf("no notification senders configured")
@@ -746,19 +812,23 @@ func (n *Notifier) sendToAll(ctx context.Context, payload PushPayload) error {
 	// keep Hub relay forwarding intact so upstream Hub web sinks and cluster policies still receive events.
 	dispatchSenders := make([]NotificationSender, 0, len(mobileSenders)+1)
 	if len(mobileSenders) > 0 {
-		if suppressed, idle, thresholdSec := n.shouldSuppressForDesktopActive(payload); suppressed {
-			slog.Info(
-				"[Notifier] 🔇 Desktop active; suppressed mobile push",
-				"category", payload.Category,
-				"cascade_id", payload.CascadeID,
-				"idle_s", int(idle.Seconds()),
-				"threshold_s", thresholdSec,
-			)
+		if !opts.skipDesktopMute {
+			if suppressed, idle, thresholdSec := n.shouldSuppressForDesktopActive(payload, opts.forwardedFromNode); suppressed {
+				slog.Info(
+					"[Notifier] 🔇 Desktop active; suppressed mobile push",
+					"category", payload.Category,
+					"cascade_id", payload.CascadeID,
+					"idle_s", int(idle.Seconds()),
+					"threshold_s", thresholdSec,
+				)
+			} else {
+				dispatchSenders = append(dispatchSenders, mobileSenders...)
+			}
 		} else {
 			dispatchSenders = append(dispatchSenders, mobileSenders...)
 		}
 	}
-	if relaySender != nil {
+	if relaySender != nil && !opts.skipSideChannels {
 		dispatchSenders = append(dispatchSenders, relaySender)
 	}
 	if len(dispatchSenders) == 0 {
@@ -804,7 +874,8 @@ func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingIntera
 	}
 
 	dedupKey := fmt.Sprintf("action:%s:%d:%s", cascadeID, pi.StepIndex, pi.Type)
-	if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+	approvalKey := fmt.Sprintf("pi:%d:%s", pi.StepIndex, pi.Type)
+	if n.dedup.IsNotified(dedupKey, 2*time.Hour) || n.isApprovalDeferred(dedupKey) {
 		return nil
 	}
 
@@ -914,11 +985,7 @@ func (n *Notifier) NotifyAction(cascadeID, title string, pi *proxy.PendingIntera
 		Localize:  buildActionCopy,
 	}
 
-	if err := n.sendToAll(context.Background(), payload); err != nil {
-		n.dedup.Remove(dedupKey)
-		return err
-	}
-	return nil
+	return n.dispatchApprovalPush(dedupKey, cascadeID, approvalKey, payload)
 }
 
 // NotifyProceed sends an alert when an implementation plan has completed and waits for Proceed.
@@ -928,7 +995,8 @@ func (n *Notifier) NotifyProceed(cascadeID, title string, totalSteps int) error 
 	}
 
 	dedupKey := fmt.Sprintf("proceed:%s:%d", cascadeID, totalSteps)
-	if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+	approvalKey := fmt.Sprintf("proceed:%d", totalSteps)
+	if n.dedup.IsNotified(dedupKey, 2*time.Hour) || n.isApprovalDeferred(dedupKey) {
 		return nil
 	}
 
@@ -963,18 +1031,19 @@ func (n *Notifier) NotifyProceed(cascadeID, title string, totalSteps int) error 
 		Localize:  buildProceedCopy,
 	}
 
-	if err := n.sendToAll(context.Background(), payload); err != nil {
-		n.dedup.Remove(dedupKey)
-		return err
-	}
-	return nil
+	return n.dispatchApprovalPush(dedupKey, cascadeID, approvalKey, payload)
 }
 
 // NotifyDismissApproval sends a silent background push instructing paired mobile clients
 // to clear already-delivered approval/proceed banners for cascadeID after resolution on desktop or another device.
 func (n *Notifier) NotifyDismissApproval(cascadeID, dismissKey string) error {
 	cascadeID = strings.TrimSpace(cascadeID)
-	if !n.IsEnabled() || cascadeID == "" {
+	if cascadeID == "" {
+		return nil
+	}
+	_, skipSilentPush := n.cancelDeferredApprovalsForCascade(cascadeID, dismissKey)
+	n.clearEscalatedApproval(cascadeID)
+	if skipSilentPush || !n.IsEnabled() {
 		return nil
 	}
 
@@ -1504,7 +1573,7 @@ func (n *Notifier) OnTrajectoryUpdate(details *proxy.TrajectoryDetails) {
 	// 1. Check for Pending Interaction (only while the cascade is actively RUNNING and not dismissed)
 	if details.Status == "CASCADE_RUN_STATUS_RUNNING" && hasActiveInteraction(details) {
 		dedupKey := fmt.Sprintf("action:%s:%d:%s", details.CascadeID, details.PendingInteraction.StepIndex, details.PendingInteraction.Type)
-		if !n.dedup.IsNotified(dedupKey, 2*time.Hour) {
+		if !n.dedup.IsNotified(dedupKey, 2*time.Hour) && !n.isApprovalDeferred(dedupKey) {
 			cascadeID := details.CascadeID
 			title := details.Title
 			pi := *details.PendingInteraction
@@ -1528,9 +1597,7 @@ func (n *Notifier) OnCascadeAlertCleared(cascadeID, dismissKey, finalStatus stri
 	if n == nil || strings.TrimSpace(cascadeID) == "" {
 		return
 	}
-	if n.IsEnabled() {
-		_ = n.NotifyDismissApproval(cascadeID, dismissKey)
-	}
+	_ = n.NotifyDismissApproval(cascadeID, dismissKey)
 	if la := n.LiveActivity(); la != nil && la.HasStateForCascade(cascadeID) {
 		if strings.TrimSpace(finalStatus) == "" {
 			finalStatus = "COMPLETED"

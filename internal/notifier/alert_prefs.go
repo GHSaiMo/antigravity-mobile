@@ -28,23 +28,26 @@ type AlertPreferences struct {
 	QuotaBonusReset            bool   `json:"quota_bonus_reset"`
 	QuotaAnomaly               bool   `json:"quota_anomaly"`
 	StallMinutes               int    `json:"stall_minutes,omitempty"`
-	DesktopActiveMute          bool   `json:"desktop_active_mute"`
-	DesktopIdleSeconds         int    `json:"desktop_idle_seconds,omitempty"`
-	DesktopActiveMuteApprovals bool   `json:"desktop_active_mute_approvals"`
-	DesktopPresenceSupported   *bool  `json:"desktop_presence_supported,omitempty"`
+	DesktopActiveMute           bool   `json:"desktop_active_mute"`
+	DesktopIdleSeconds          int    `json:"desktop_idle_seconds,omitempty"`
+	DesktopActiveMuteApprovals  bool   `json:"desktop_active_mute_approvals"`
+	DesktopApprovalDelaySeconds int    `json:"desktop_approval_delay_seconds"`
+	DesktopPresenceSupported    *bool  `json:"desktop_presence_supported,omitempty"`
+	DesktopForegroundSupported  *bool  `json:"desktop_foreground_supported,omitempty"`
 }
 
 // AlertPreferencesPatch supports partial updates from mobile/web settings clients.
 type AlertPreferencesPatch struct {
-	TaskCompletion             *bool `json:"task_completion,omitempty"`
-	TaskStall                  *bool `json:"task_stall,omitempty"`
-	CacheMiss                  *bool `json:"cache_miss,omitempty"`
-	QuotaLow                   *bool `json:"quota_low,omitempty"`
-	QuotaBonusReset            *bool `json:"quota_bonus_reset,omitempty"`
-	QuotaAnomaly               *bool `json:"quota_anomaly,omitempty"`
-	DesktopActiveMute          *bool `json:"desktop_active_mute,omitempty"`
-	DesktopIdleSeconds         *int  `json:"desktop_idle_seconds,omitempty"`
-	DesktopActiveMuteApprovals *bool `json:"desktop_active_mute_approvals,omitempty"`
+	TaskCompletion              *bool `json:"task_completion,omitempty"`
+	TaskStall                   *bool `json:"task_stall,omitempty"`
+	CacheMiss                   *bool `json:"cache_miss,omitempty"`
+	QuotaLow                    *bool `json:"quota_low,omitempty"`
+	QuotaBonusReset             *bool `json:"quota_bonus_reset,omitempty"`
+	QuotaAnomaly                *bool `json:"quota_anomaly,omitempty"`
+	DesktopActiveMute           *bool `json:"desktop_active_mute,omitempty"`
+	DesktopIdleSeconds          *int  `json:"desktop_idle_seconds,omitempty"`
+	DesktopActiveMuteApprovals  *bool `json:"desktop_active_mute_approvals,omitempty"`
+	DesktopApprovalDelaySeconds *int  `json:"desktop_approval_delay_seconds,omitempty"`
 }
 
 // DefaultStallAlertMinutes reads STALL_ALERT_MINUTES (default 8; <=0 disables).
@@ -108,22 +111,37 @@ func DefaultDesktopIdleSeconds() int {
 	return clampDesktopIdleSeconds(v)
 }
 
+// DefaultDesktopApprovalDelaySeconds reads MGY_DESKTOP_APPROVAL_DELAY_SECONDS (default 30s, clamped [0, 600]).
+// 0 explicitly disables delayed fallback pushes (permanent mute while desktop is active).
+func DefaultDesktopApprovalDelaySeconds() int {
+	raw := strings.TrimSpace(os.Getenv("MGY_DESKTOP_APPROVAL_DELAY_SECONDS"))
+	if raw == "" {
+		return defaultDesktopApprovalDelaySeconds
+	}
+	v, err := strconv.Atoi(raw)
+	if err != nil {
+		return defaultDesktopApprovalDelaySeconds
+	}
+	return clampDesktopApprovalDelaySeconds(v)
+}
+
 // DefaultAlertPreferences returns the baseline preferences honoring legacy env toggles.
 func DefaultAlertPreferences() AlertPreferences {
 	stallMins := DefaultStallAlertMinutes()
 	cacheMissMode := CacheMissAlertMode()
 	return AlertPreferences{
-		TaskCompletion:             true,
-		TaskStall:                  stallMins > 0,
-		CacheMiss:                  cacheMissMode != CacheMissModeOff,
-		CacheMissMode:              cacheMissMode,
-		QuotaLow:                   envBoolDefaultTrue("QUOTA_ALERT_ENABLED"),
-		QuotaBonusReset:            envBoolDefaultTrue("QUOTA_ALERT_ENABLED") && envBoolDefaultTrue("QUOTA_ALERT_BONUS_RESET_ENABLED"),
-		QuotaAnomaly:               envBoolDefaultTrue("QUOTA_ALERT_ENABLED") && envBoolDefaultTrue("QUOTA_ALERT_ANOMALY_ENABLED"),
-		StallMinutes:               stallMins,
-		DesktopActiveMute:          envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE"),
-		DesktopIdleSeconds:         DefaultDesktopIdleSeconds(),
-		DesktopActiveMuteApprovals: envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS"),
+		TaskCompletion:              true,
+		TaskStall:                   stallMins > 0,
+		CacheMiss:                   cacheMissMode != CacheMissModeOff,
+		CacheMissMode:               cacheMissMode,
+		QuotaLow:                    envBoolDefaultTrue("QUOTA_ALERT_ENABLED"),
+		QuotaBonusReset:             envBoolDefaultTrue("QUOTA_ALERT_ENABLED") && envBoolDefaultTrue("QUOTA_ALERT_BONUS_RESET_ENABLED"),
+		QuotaAnomaly:                envBoolDefaultTrue("QUOTA_ALERT_ENABLED") && envBoolDefaultTrue("QUOTA_ALERT_ANOMALY_ENABLED"),
+		StallMinutes:                stallMins,
+		DesktopActiveMute:           envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE"),
+		DesktopIdleSeconds:          DefaultDesktopIdleSeconds(),
+		DesktopActiveMuteApprovals:  envBoolDefaultFalse("MGY_DESKTOP_ACTIVE_MUTE_APPROVALS"),
+		DesktopApprovalDelaySeconds: DefaultDesktopApprovalDelaySeconds(),
 	}
 }
 
@@ -188,6 +206,9 @@ func applyAlertPreferencesPatch(dst *AlertPreferences, p AlertPreferencesPatch) 
 	if p.DesktopActiveMuteApprovals != nil {
 		dst.DesktopActiveMuteApprovals = *p.DesktopActiveMuteApprovals
 	}
+	if p.DesktopApprovalDelaySeconds != nil {
+		dst.DesktopApprovalDelaySeconds = clampDesktopApprovalDelaySeconds(*p.DesktopApprovalDelaySeconds)
+	}
 }
 
 // Get returns a snapshot of current preferences including the active stall alert threshold in minutes.
@@ -218,15 +239,16 @@ func (s *AlertPreferencesStore) Update(patch AlertPreferencesPatch) (AlertPrefer
 		return out, err
 	}
 	diskPayload := AlertPreferences{
-		TaskCompletion:             s.prefs.TaskCompletion,
-		TaskStall:                  s.prefs.TaskStall,
-		CacheMiss:                  s.prefs.CacheMiss,
-		QuotaLow:                   s.prefs.QuotaLow,
-		QuotaBonusReset:            s.prefs.QuotaBonusReset,
-		QuotaAnomaly:               s.prefs.QuotaAnomaly,
-		DesktopActiveMute:          s.prefs.DesktopActiveMute,
-		DesktopIdleSeconds:         clampDesktopIdleSeconds(s.prefs.DesktopIdleSeconds),
-		DesktopActiveMuteApprovals: s.prefs.DesktopActiveMuteApprovals,
+		TaskCompletion:              s.prefs.TaskCompletion,
+		TaskStall:                   s.prefs.TaskStall,
+		CacheMiss:                   s.prefs.CacheMiss,
+		QuotaLow:                    s.prefs.QuotaLow,
+		QuotaBonusReset:             s.prefs.QuotaBonusReset,
+		QuotaAnomaly:                s.prefs.QuotaAnomaly,
+		DesktopActiveMute:           s.prefs.DesktopActiveMute,
+		DesktopIdleSeconds:          clampDesktopIdleSeconds(s.prefs.DesktopIdleSeconds),
+		DesktopActiveMuteApprovals:  s.prefs.DesktopActiveMuteApprovals,
+		DesktopApprovalDelaySeconds: clampDesktopApprovalDelaySeconds(s.prefs.DesktopApprovalDelaySeconds),
 	}
 	raw, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {

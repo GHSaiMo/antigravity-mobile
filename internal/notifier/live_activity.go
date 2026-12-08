@@ -114,7 +114,7 @@ type LiveActivityDispatcher struct {
 	pendingLatest       map[string]*proxy.TrajectoryDetails
 	detailsPreprocessor   func(ctx context.Context, details *proxy.TrajectoryDetails, fallbackLang string)
 	activeStreamCheck     func(deviceID, cascadeID string) bool
-	desktopMuteStartCheck func(hasPendingAction bool) (bool, time.Duration, int)
+	desktopMuteStartCheck func(cascadeID string, hasPendingAction bool) (bool, time.Duration, int)
 	desktopMuteLoggedAt   map[string]time.Time
 	coalesceInFlight      map[string]bool
 	coalesceWorkers       int
@@ -123,7 +123,7 @@ type LiveActivityDispatcher struct {
 // SetDesktopMuteStartChecker registers a callback reporting whether Push-to-Start Live Activities
 // should be suppressed because the user is currently active at the desktop. Already-started Live
 // Activities continue receiving update and end events so lock-screen cards never stall.
-func (d *LiveActivityDispatcher) SetDesktopMuteStartChecker(fn func(hasPendingAction bool) (bool, time.Duration, int)) {
+func (d *LiveActivityDispatcher) SetDesktopMuteStartChecker(fn func(cascadeID string, hasPendingAction bool) (bool, time.Duration, int)) {
 	if d == nil {
 		return
 	}
@@ -738,7 +738,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		muteCheck := d.desktopMuteStartCheck
 		d.mu.Unlock()
 		if muteCheck != nil {
-			if suppressed, idle, thresholdSec := muteCheck(baseState.HasPendingAction); suppressed {
+			if suppressed, idle, thresholdSec := muteCheck(cascadeID, baseState.HasPendingAction); suppressed {
 				filtered := targets[:0]
 				for _, t := range targets {
 					if !t.IsStart {

@@ -148,6 +148,24 @@ func progressSignatureForDetails(steps int, details *proxy.TrajectoryDetails) st
 
 // NewWatcher creates a new background Watcher instance.
 func NewWatcher(p *proxy.Proxy, n *Notifier) *Watcher {
+	if p != nil && n != nil {
+		n.SetUpstreamCLIChecker(p.IsCLIUpstream)
+		n.SetApprovalPendingVerifier(func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails) {
+			details, err := p.FetchTrajectoryDetails(cascadeID, 250*time.Millisecond)
+			if err != nil || details == nil {
+				// Transient fetch error -> fail-open so urgent delayed approvals are never silently lost.
+				return true, nil
+			}
+			curKey := approvalKeyForDetails(details)
+			if curKey == "" {
+				return false, details
+			}
+			if approvalKey != "" && curKey != approvalKey {
+				return false, details
+			}
+			return true, details
+		})
+	}
 	return &Watcher{
 		proxy:         p,
 		notifier:      n,
@@ -315,10 +333,12 @@ func (w *Watcher) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			w.notifier.CloseDeferredApprovals()
 			slog.Info("[Watcher] Session watcher stopped")
 			return
 		case <-cleanupTicker.C:
 			w.notifier.Dedup().Cleanup(4 * time.Hour)
+			w.notifier.CleanupDeferredState(4 * time.Hour)
 			if la := w.notifier.LiveActivity(); la != nil {
 				la.CleanupStaleTracks(4 * time.Hour)
 			}
@@ -661,6 +681,14 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 			w.mu.Unlock()
 		}
 		w.notifyActivity(runningCount > 0)
+		if w.notifier != nil && w.notifier.HasDeferredApprovals() {
+			_ = w.dispatchAlert(func() {
+				w.notifier.CheckDeferredApprovals()
+			})
+			if runningCount == 0 {
+				runningCount = 1
+			}
+		}
 		return runningCount
 	}
 
@@ -1241,6 +1269,15 @@ func (w *Watcher) scanOnceWithMaxAge(summaryMaxAge time.Duration) int {
 		w.mu.Unlock()
 	}
 	w.notifyActivity(runningCount > 0)
+
+	if w.notifier != nil && w.notifier.HasDeferredApprovals() {
+		_ = w.dispatchAlert(func() {
+			w.notifier.CheckDeferredApprovals()
+		})
+		if runningCount == 0 {
+			runningCount = 1
+		}
+	}
 
 	return runningCount
 }

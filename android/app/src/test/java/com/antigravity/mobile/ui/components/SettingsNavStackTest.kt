@@ -96,4 +96,40 @@ class SettingsNavStackTest {
         val unwoundToMain = l3.push(SettingsSubpage.MAIN)
         assertEquals(listOf(SettingsSubpage.MAIN), unwoundToMain.entries)
     }
+
+    @Test
+    fun desktopApprovalStrategyL3PopsToNotificationAlertsAndDecodesGatewayCapabilities() {
+        val stack = SettingsNavStack()
+            .push(SettingsSubpage.NOTIFICATION_ALERTS)
+            .push(SettingsSubpage.DESKTOP_APPROVAL_STRATEGY)
+        assertEquals(SettingsSubpage.NOTIFICATION_ALERTS.title, stack.backLabelFor(2))
+        val popped = stack.pop()
+        assertFalse(popped.shouldDismissSheet)
+        assertEquals(SettingsSubpage.NOTIFICATION_ALERTS, popped.nextStack.current)
+
+        // Legacy gateway without desktop_active_mute
+        val legacy = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"task_completion":true,"quota_low":true}"""
+        )
+        assertFalse(legacy.supportsDesktopActiveMute)
+        assertFalse(legacy.supportsDesktopApprovalDelay)
+
+        // Gateway with desktop_active_mute but before delayed fallback push
+        val mid = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"desktop_active_mute":true,"desktop_idle_seconds":120,"desktop_active_mute_approvals":true,"desktop_presence_supported":true}"""
+        )
+        assertTrue(mid.supportsDesktopActiveMute)
+        assertFalse(mid.supportsDesktopApprovalDelay)
+        assertTrue(mid.isDesktopPresenceSupported)
+
+        // Full new gateway with explicit delay=0 (always mute)
+        val full = com.antigravity.mobile.data.service.ApiClient.AlertPreferencesPayload.decodeFromJson(
+            """{"desktop_active_mute":true,"desktop_idle_seconds":60,"desktop_active_mute_approvals":true,"desktop_approval_delay_seconds":0,"desktop_presence_supported":true,"desktop_foreground_supported":true}"""
+        )
+        assertTrue(full.supportsDesktopActiveMute)
+        assertTrue(full.supportsDesktopApprovalDelay)
+        assertEquals(0, full.desktopApprovalDelaySeconds)
+        assertTrue(full.isDesktopForegroundSupported)
+        assertEquals(5, full.visibleTotalCount)
+    }
 }

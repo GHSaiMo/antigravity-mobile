@@ -1032,6 +1032,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	notif := notifier.NewNotifier(notifCfg)
 	notif.SetGatewayIdentity(gatewayID, gatewayName)
+	notif.SetUpstreamCLIChecker(p.IsCLIUpstream)
 	alertPrefsStore := notifier.NewAlertPreferencesStore(filepath.Join(config.GetDataDir(), "notification_prefs.json"))
 	notif.SetAlertPreferencesStore(alertPrefsStore)
 	if cacheMode := notifier.CacheMissAlertMode(); cacheMode != notifier.CacheMissModeOff {
@@ -5018,6 +5019,7 @@ func buildRouterWithOptions(
 			newNotif := notifier.NewNotifier(cfg)
 			gwID, gwName := p.GatewayIdentity()
 			newNotif.SetGatewayIdentity(gwID, gwName)
+			newNotif.SetUpstreamCLIChecker(p.IsCLIUpstream)
 			p.SetNotificationSink(newNotif)
 			sink = newNotif
 		}
@@ -5102,7 +5104,9 @@ func buildRouterWithOptions(
 			return
 		}
 		supported := sink.DesktopPresenceSupported()
+		fgSupported := sink.DesktopForegroundSupported()
 		updated.DesktopPresenceSupported = &supported
+		updated.DesktopForegroundSupported = &fgSupported
 		slog.Info("[PushPrefs] Updated notification alert preferences",
 			"task_completion", updated.TaskCompletion,
 			"task_stall", updated.TaskStall,
@@ -5114,7 +5118,9 @@ func buildRouterWithOptions(
 			"desktop_active_mute", updated.DesktopActiveMute,
 			"desktop_idle_seconds", updated.DesktopIdleSeconds,
 			"desktop_active_mute_approvals", updated.DesktopActiveMuteApprovals,
+			"desktop_approval_delay_seconds", updated.DesktopApprovalDelaySeconds,
 			"desktop_presence_supported", supported,
+			"desktop_foreground_supported", fgSupported,
 		)
 		writeJSON(w, http.StatusOK, updated)
 	})

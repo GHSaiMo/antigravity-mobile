@@ -18,8 +18,11 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
     public var desktopActiveMute: Bool
     public var desktopIdleSeconds: Int
     public var desktopActiveMuteApprovals: Bool
+    public var desktopApprovalDelaySeconds: Int
     public var supportsDesktopActiveMute: Bool
+    public var supportsDesktopApprovalDelay: Bool
     public var desktopPresenceSupported: Bool
+    public var desktopForegroundSupported: Bool
 
     public static let defaultValue = GatewayAlertPreferences(
         taskCompletion: true,
@@ -33,8 +36,11 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         desktopActiveMute: false,
         desktopIdleSeconds: 60,
         desktopActiveMuteApprovals: false,
+        desktopApprovalDelaySeconds: 30,
         supportsDesktopActiveMute: true,
-        desktopPresenceSupported: true
+        supportsDesktopApprovalDelay: true,
+        desktopPresenceSupported: true,
+        desktopForegroundSupported: true
     )
 
     public var isCacheMissLive: Bool {
@@ -70,6 +76,7 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
     public mutating func apply(key: String, intValue: Int) {
         switch key {
         case "desktop_idle_seconds": desktopIdleSeconds = intValue
+        case "desktop_approval_delay_seconds": desktopApprovalDelaySeconds = intValue
         default: break
         }
     }
@@ -86,7 +93,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         case desktopActiveMute = "desktop_active_mute"
         case desktopIdleSeconds = "desktop_idle_seconds"
         case desktopActiveMuteApprovals = "desktop_active_mute_approvals"
+        case desktopApprovalDelaySeconds = "desktop_approval_delay_seconds"
         case desktopPresenceSupported = "desktop_presence_supported"
+        case desktopForegroundSupported = "desktop_foreground_supported"
     }
 
     public init(
@@ -101,8 +110,11 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         desktopActiveMute: Bool = false,
         desktopIdleSeconds: Int = 60,
         desktopActiveMuteApprovals: Bool = false,
+        desktopApprovalDelaySeconds: Int = 30,
         supportsDesktopActiveMute: Bool = true,
-        desktopPresenceSupported: Bool = true
+        supportsDesktopApprovalDelay: Bool = true,
+        desktopPresenceSupported: Bool = true,
+        desktopForegroundSupported: Bool = true
     ) {
         self.taskCompletion = taskCompletion
         self.taskStall = taskStall
@@ -115,8 +127,11 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.desktopActiveMute = desktopActiveMute
         self.desktopIdleSeconds = desktopIdleSeconds
         self.desktopActiveMuteApprovals = desktopActiveMuteApprovals
+        self.desktopApprovalDelaySeconds = desktopApprovalDelaySeconds
         self.supportsDesktopActiveMute = supportsDesktopActiveMute
+        self.supportsDesktopApprovalDelay = supportsDesktopApprovalDelay
         self.desktopPresenceSupported = desktopPresenceSupported
+        self.desktopForegroundSupported = desktopForegroundSupported
     }
 
     public init(from decoder: Decoder) throws {
@@ -130,11 +145,15 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         self.quotaAnomaly = try c.decodeIfPresent(Bool.self, forKey: .quotaAnomaly) ?? true
         self.stallMinutes = try c.decodeIfPresent(Int.self, forKey: .stallMinutes) ?? 8
         let hasDesktopMuteKey = c.contains(.desktopActiveMute)
+        let hasDesktopApprovalDelayKey = c.contains(.desktopApprovalDelaySeconds)
         self.supportsDesktopActiveMute = hasDesktopMuteKey
+        self.supportsDesktopApprovalDelay = hasDesktopApprovalDelayKey
         self.desktopActiveMute = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMute) ?? false
         self.desktopIdleSeconds = try c.decodeIfPresent(Int.self, forKey: .desktopIdleSeconds) ?? 60
         self.desktopActiveMuteApprovals = try c.decodeIfPresent(Bool.self, forKey: .desktopActiveMuteApprovals) ?? false
+        self.desktopApprovalDelaySeconds = try c.decodeIfPresent(Int.self, forKey: .desktopApprovalDelaySeconds) ?? 30
         self.desktopPresenceSupported = try c.decodeIfPresent(Bool.self, forKey: .desktopPresenceSupported) ?? hasDesktopMuteKey
+        self.desktopForegroundSupported = try c.decodeIfPresent(Bool.self, forKey: .desktopForegroundSupported) ?? hasDesktopApprovalDelayKey
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -150,7 +169,9 @@ public struct GatewayAlertPreferences: Codable, Equatable, Sendable {
         try c.encode(desktopActiveMute, forKey: .desktopActiveMute)
         try c.encode(desktopIdleSeconds, forKey: .desktopIdleSeconds)
         try c.encode(desktopActiveMuteApprovals, forKey: .desktopActiveMuteApprovals)
+        try c.encode(desktopApprovalDelaySeconds, forKey: .desktopApprovalDelaySeconds)
         try c.encode(desktopPresenceSupported, forKey: .desktopPresenceSupported)
+        try c.encode(desktopForegroundSupported, forKey: .desktopForegroundSupported)
     }
 }
 
@@ -929,20 +950,32 @@ public final class PushNotificationManager: NSObject {
     }
 
     public func updateAlertPreference(key: String, value: Bool) async {
-        await postAlertPreferencePatch(key: key, jsonValue: value) { prefs in
+        await postAlertPreferenceFields([key: value]) { prefs in
             prefs.apply(key: key, value: value)
         }
     }
 
     public func updateAlertPreference(key: String, intValue: Int) async {
-        await postAlertPreferencePatch(key: key, jsonValue: intValue) { prefs in
+        await postAlertPreferenceFields([key: intValue]) { prefs in
             prefs.apply(key: key, intValue: intValue)
         }
     }
 
-    private func postAlertPreferencePatch(
-        key: String,
-        jsonValue: Any,
+    public func updateDesktopApprovalStrategy(muteApprovals: Bool, delaySeconds: Int?) async {
+        var fields: [String: Any] = ["desktop_active_mute_approvals": muteApprovals]
+        if let delaySeconds {
+            fields["desktop_approval_delay_seconds"] = delaySeconds
+        }
+        await postAlertPreferenceFields(fields) { prefs in
+            prefs.desktopActiveMuteApprovals = muteApprovals
+            if let delaySeconds {
+                prefs.desktopApprovalDelaySeconds = delaySeconds
+            }
+        }
+    }
+
+    private func postAlertPreferenceFields(
+        _ fields: [String: Any],
         apply: (inout GatewayAlertPreferences) -> Void
     ) async {
         let previous = self.alertPreferences
@@ -954,7 +987,7 @@ public final class PushNotificationManager: NSObject {
         let settings = AppSettings.shared
         guard settings.isPaired, !settings.isDemoMode, let baseURL = settings.serverURL else { return }
 
-        guard let data = try? JSONSerialization.data(withJSONObject: [key: jsonValue]) else { return }
+        guard let data = try? JSONSerialization.data(withJSONObject: fields) else { return }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/v1/push/preferences"))
         request.httpMethod = "POST"
         request.timeoutInterval = 8.0
@@ -969,9 +1002,16 @@ public final class PushNotificationManager: NSObject {
             let (respData, response) = try await NetworkTransport.shared.send(request: request)
             if let httpResp = response as? HTTPURLResponse, (200...299).contains(httpResp.statusCode) {
                 if let decoded = try? JSONDecoder().decode(GatewayAlertPreferences.self, from: respData) {
-                    if key.hasPrefix("desktop_") && !decoded.supportsDesktopActiveMute {
+                    let hasDesktopKey = fields.keys.contains { $0.hasPrefix("desktop_") }
+                    let hasDelayKey = fields["desktop_approval_delay_seconds"] != nil
+                    if hasDesktopKey && !decoded.supportsDesktopActiveMute {
                         self.alertPreferences = previous
                         self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持此选项，请升级网关")
+                        return
+                    }
+                    if hasDelayKey && !decoded.supportsDesktopApprovalDelay {
+                        self.alertPreferences = decoded
+                        self.alertPreferencesSyncError = String(localized: "当前网关版本暂不支持延时补推，请升级网关")
                         return
                     }
                     self.alertPreferences = decoded

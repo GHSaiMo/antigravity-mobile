@@ -2935,10 +2935,39 @@ class ApiClient(
         @kotlinx.serialization.SerialName("quota_low") val quotaLow: Boolean = true,
         @kotlinx.serialization.SerialName("quota_bonus_reset") val quotaBonusReset: Boolean = true,
         @kotlinx.serialization.SerialName("quota_anomaly") val quotaAnomaly: Boolean = true,
-        @kotlinx.serialization.SerialName("stall_minutes") val stallMinutes: Int = 8
+        @kotlinx.serialization.SerialName("stall_minutes") val stallMinutes: Int = 8,
+        @kotlinx.serialization.SerialName("desktop_active_mute") val desktopActiveMute: Boolean = false,
+        @kotlinx.serialization.SerialName("desktop_idle_seconds") val desktopIdleSeconds: Int = 60,
+        @kotlinx.serialization.SerialName("desktop_active_mute_approvals") val desktopActiveMuteApprovals: Boolean = false,
+        @kotlinx.serialization.SerialName("desktop_approval_delay_seconds") val desktopApprovalDelaySeconds: Int = 30,
+        @kotlinx.serialization.SerialName("desktop_presence_supported") val desktopPresenceSupported: Boolean? = null,
+        @kotlinx.serialization.SerialName("desktop_foreground_supported") val desktopForegroundSupported: Boolean? = null,
+        @kotlinx.serialization.Transient val supportsDesktopActiveMute: Boolean = false,
+        @kotlinx.serialization.Transient val supportsDesktopApprovalDelay: Boolean = false
     ) {
+        companion object {
+            internal fun decodeFromJson(bodyStr: String, json: Json = JsonConfig.instance): AlertPreferencesPayload {
+                val obj = json.parseToJsonElement(bodyStr).jsonObject
+                val base = json.decodeFromJsonElement<AlertPreferencesPayload>(obj)
+                val hasMute = "desktop_active_mute" in obj
+                val hasDelay = "desktop_approval_delay_seconds" in obj
+                return base.copy(
+                    supportsDesktopActiveMute = hasMute,
+                    supportsDesktopApprovalDelay = hasDelay,
+                    desktopPresenceSupported = base.desktopPresenceSupported ?: hasMute,
+                    desktopForegroundSupported = base.desktopForegroundSupported ?: hasDelay
+                )
+            }
+        }
+
         val isCacheMissLive: Boolean
             get() = cacheMissMode.equals("live", ignoreCase = true)
+
+        val isDesktopPresenceSupported: Boolean
+            get() = desktopPresenceSupported ?: supportsDesktopActiveMute
+
+        val isDesktopForegroundSupported: Boolean
+            get() = desktopForegroundSupported ?: supportsDesktopApprovalDelay
 
         val visibleTotalCount: Int
             get() = if (isCacheMissLive) 6 else 5
@@ -2960,8 +2989,22 @@ class ApiClient(
             "quota_low" -> copy(quotaLow = value)
             "quota_bonus_reset" -> copy(quotaBonusReset = value)
             "quota_anomaly" -> copy(quotaAnomaly = value)
+            "desktop_active_mute" -> copy(desktopActiveMute = value)
+            "desktop_active_mute_approvals" -> copy(desktopActiveMuteApprovals = value)
             else -> this
         }
+
+        fun withUpdatedInt(key: String, value: Int): AlertPreferencesPayload = when (key) {
+            "desktop_idle_seconds" -> copy(desktopIdleSeconds = value)
+            "desktop_approval_delay_seconds" -> copy(desktopApprovalDelaySeconds = value)
+            else -> this
+        }
+
+        fun withUpdatedDesktopApprovalStrategy(muteApprovals: Boolean, delaySeconds: Int?): AlertPreferencesPayload =
+            copy(
+                desktopActiveMuteApprovals = muteApprovals,
+                desktopApprovalDelaySeconds = delaySeconds ?: desktopApprovalDelaySeconds
+            )
     }
 
     suspend fun fetchAlertPreferences(): Result<AlertPreferencesPayload> = withContext(Dispatchers.IO) {
@@ -2974,7 +3017,7 @@ class ApiClient(
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("获取提醒设置失败 (%d)".loc(response.code)))
                 }
-                Result.success(json.decodeFromString<AlertPreferencesPayload>(bodyStr))
+                Result.success(AlertPreferencesPayload.decodeFromJson(bodyStr, json))
             }
         } catch (e: Exception) {
             Log.w("ApiClient", "fetchAlertPreferences error: ${e.message}")
@@ -2982,10 +3025,18 @@ class ApiClient(
         }
     }
 
-    suspend fun updateAlertPreference(key: String, value: Boolean): Result<AlertPreferencesPayload> = withContext(Dispatchers.IO) {
+    suspend fun updateAlertPreference(key: String, value: Boolean): Result<AlertPreferencesPayload> =
+        updateAlertPreferences(mapOf(key to JsonPrimitive(value)))
+
+    suspend fun updateAlertPreference(key: String, value: Int): Result<AlertPreferencesPayload> =
+        updateAlertPreferences(mapOf(key to JsonPrimitive(value)))
+
+    suspend fun updateAlertPreferences(fields: Map<String, JsonPrimitive>): Result<AlertPreferencesPayload> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/v1/push/preferences"
-        val payload = buildJsonObject { put(key, value) }
+        val payload = buildJsonObject {
+            fields.forEach { (k, v) -> put(k, v) }
+        }
         try {
             val req = buildAuthorizedRequest(url)
                 .post(payload.toString().toRequestBody(jsonMediaType))
@@ -2995,10 +3046,10 @@ class ApiClient(
                 if (!response.isSuccessful) {
                     return@withContext Result.failure(RuntimeException("保存提醒设置失败 (%d)".loc(response.code)))
                 }
-                Result.success(json.decodeFromString<AlertPreferencesPayload>(bodyStr))
+                Result.success(AlertPreferencesPayload.decodeFromJson(bodyStr, json))
             }
         } catch (e: Exception) {
-            Log.w("ApiClient", "updateAlertPreference error: ${e.message}")
+            Log.w("ApiClient", "updateAlertPreferences error: ${e.message}")
             Result.failure(e)
         }
     }
