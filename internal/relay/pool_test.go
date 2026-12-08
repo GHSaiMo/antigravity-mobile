@@ -656,3 +656,445 @@ func TestPoolProvider_SuperviseAllNodesFailTriggersOnAllFailedWithoutPingPong(t 
 		t.Fatalf("expected backoff after pool exhaustion without immediate ping-pong, saw %d extra attempts in 1.2s", delta)
 	}
 }
+
+func TestPoolProvider_FallbackTierSkippedWhenDirectHealthy(t *testing.T) {
+	var cfProbeCalls atomic.Int32
+	fastCF := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfProbeCalls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer fastCF.Close()
+
+	slowDirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(90 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer slowDirect.Close()
+
+	var transientCalls atomic.Int32
+	transientDirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if transientCalls.Add(1) == 1 {
+			w.WriteHeader(http.StatusBadGateway)
+			return
+		}
+		time.Sleep(60 * time.Millisecond)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer transientDirect.Close()
+
+	ln := NewStreamListener()
+	defer ln.Close()
+
+	// Case 1: 90ms healthy direct node must beat 1ms lax-cf (Priority=999) and skip probing lax-cf entirely.
+	// Even when lax-cf is placed first in the input slice, initial ActiveNode and probe selection must prefer direct.
+	pool, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{
+			{
+				ID:        "lax-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  "ws://127.0.0.1:1" + TunnelUpgradePath,
+				HealthURL: fastCF.URL + "/healthz",
+				Subdomain: "r-abcd1234.jiuge.space",
+				URL:       "https://r-abcd1234.jiuge.space",
+				Token:     "tok",
+			},
+			{
+				ID:        "lax-direct",
+				Region:    "us",
+				Priority:  16,
+				Endpoint:  "ws://127.0.0.1:2" + TunnelUpgradePath,
+				HealthURL: slowDirect.URL + "/healthz",
+				Subdomain: "r-abcd1234.la1.multigravity.app",
+				URL:       "https://r-abcd1234.la1.multigravity.app",
+				Token:     "tok",
+			},
+		},
+		Listener: ln,
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider: %v", err)
+	}
+	if got := pool.ActiveNode().ID; got != "lax-direct" {
+		t.Fatalf("expected initial ActiveNode before Start to prefer primary 'lax-direct', got %q", got)
+	}
+
+	best, rtt := pool.selectFastestNode(context.Background(), pool.nodes)
+	if best.ID != "lax-direct" || rtt <= 0 {
+		t.Fatalf("expected healthy primary 'lax-direct' to beat faster fallback 'lax-cf', got %q (rtt=%v)", best.ID, rtt)
+	}
+	if got := cfProbeCalls.Load(); got != 0 {
+		t.Fatalf("expected zero health probes to fallback 'lax-cf' when primary is healthy, got %d", got)
+	}
+
+	// Case 2: 2/3 ok (non-severe transient loss) primary must still skip fallback probing.
+	pool2, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{
+			{
+				ID:        "jp2-direct",
+				Region:    "ap",
+				Priority:  5,
+				Endpoint:  "ws://127.0.0.1:3" + TunnelUpgradePath,
+				HealthURL: transientDirect.URL + "/healthz",
+				Subdomain: "r-abcd1234.jp2.multigravity.app",
+				URL:       "https://r-abcd1234.jp2.multigravity.app",
+				Token:     "tok",
+			},
+			{
+				ID:        "lax-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  "ws://127.0.0.1:1" + TunnelUpgradePath,
+				HealthURL: fastCF.URL + "/healthz",
+				Subdomain: "r-abcd1234.jiuge.space",
+				URL:       "https://r-abcd1234.jiuge.space",
+				Token:     "tok",
+			},
+		},
+		Listener: ln,
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider(pool2): %v", err)
+	}
+	best2, _ := pool2.selectFastestNode(context.Background(), pool2.nodes)
+	if best2.ID != "jp2-direct" {
+		t.Fatalf("expected 2/3 ok primary 'jp2-direct' to beat fallback 'lax-cf', got %q", best2.ID)
+	}
+	if got := cfProbeCalls.Load(); got != 0 {
+		t.Fatalf("expected zero health probes to fallback 'lax-cf' on non-severe primary loss, got %d", got)
+	}
+}
+
+func TestPoolProvider_FallbackTierActivatesWhenDirectUnavailableOrSeverelyLossy(t *testing.T) {
+	var cfProbeCalls atomic.Int32
+	healthyCF := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cfProbeCalls.Add(1)
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer healthyCF.Close()
+
+	deadDirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer deadDirect.Close()
+
+	var lossyCalls atomic.Int32
+	severelyLossyDirect := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if lossyCalls.Add(1) == 2 {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		w.WriteHeader(http.StatusBadGateway)
+	}))
+	defer severelyLossyDirect.Close()
+
+	ln := NewStreamListener()
+	defer ln.Close()
+
+	// Subcase A: All direct nodes unreachable -> Stage 2 activates lax-cf.
+	poolA, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{
+			{
+				ID:        "hk1-direct",
+				Region:    "ap",
+				Priority:  12,
+				Endpoint:  "ws://127.0.0.1:1" + TunnelUpgradePath,
+				HealthURL: deadDirect.URL + "/healthz",
+				Subdomain: "r-abcd1234.hk1.multigravity.app",
+				URL:       "https://r-abcd1234.hk1.multigravity.app",
+				Token:     "tok",
+			},
+			{
+				ID:        "lax-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  "ws://127.0.0.1:2" + TunnelUpgradePath,
+				HealthURL: healthyCF.URL + "/healthz",
+				Subdomain: "r-abcd1234.jiuge.space",
+				URL:       "https://r-abcd1234.jiuge.space",
+				Token:     "tok",
+			},
+		},
+		Listener: ln,
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider(A): %v", err)
+	}
+	bestA, rttA := poolA.selectFastestNode(context.Background(), poolA.nodes)
+	if bestA.ID != "lax-cf" || rttA <= 0 {
+		t.Fatalf("expected fallback 'lax-cf' when all direct nodes fail, got %q (rtt=%v)", bestA.ID, rttA)
+	}
+	if cfProbeCalls.Load() == 0 {
+		t.Fatalf("expected Stage 2 to probe fallback 'lax-cf' when all direct nodes fail")
+	}
+
+	// Subcase B: Only direct node is severely lossy (1/3 ok) -> Stage 2 rescues via healthy lax-cf.
+	cfProbeCalls.Store(0)
+	poolB, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{
+			{
+				ID:        "hk1-direct",
+				Region:    "ap",
+				Priority:  12,
+				Endpoint:  "ws://127.0.0.1:1" + TunnelUpgradePath,
+				HealthURL: severelyLossyDirect.URL + "/healthz",
+				Subdomain: "r-abcd1234.hk1.multigravity.app",
+				URL:       "https://r-abcd1234.hk1.multigravity.app",
+				Token:     "tok",
+			},
+			{
+				ID:        "lax-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  "ws://127.0.0.1:2" + TunnelUpgradePath,
+				HealthURL: healthyCF.URL + "/healthz",
+				Subdomain: "r-abcd1234.jiuge.space",
+				URL:       "https://r-abcd1234.jiuge.space",
+				Token:     "tok",
+			},
+		},
+		Listener: ln,
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider(B): %v", err)
+	}
+	bestB, rttB := poolB.selectFastestNode(context.Background(), poolB.nodes)
+	if bestB.ID != "lax-cf" || rttB <= 0 {
+		t.Fatalf("expected healthy fallback 'lax-cf' to rescue from 1/3 severely lossy direct node, got %q (rtt=%v)", bestB.ID, rttB)
+	}
+	if cfProbeCalls.Load() == 0 {
+		t.Fatalf("expected Stage 2 to probe fallback 'lax-cf' on severe direct loss")
+	}
+}
+
+func TestPoolProvider_EscapesFallbackToDirectOnIdleReprobe(t *testing.T) {
+	secret := "escape-fallback-secret"
+	var directHealthy atomic.Bool // starts false (simulating temporary direct outage)
+	var cfHealthCalls atomic.Int32
+
+	directSrv, _ := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"ctl.hk2.multigravity.app"},
+		AllowedSuffixes: []string{".multigravity.app"},
+	})
+	defer directSrv.Close()
+	directHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			if !directHealthy.Load() {
+				w.WriteHeader(http.StatusServiceUnavailable)
+				return
+			}
+			// Deliberately slower than lax-cf (100ms vs ~1ms) to prove escape does NOT depend on RTT advantage.
+			time.Sleep(100 * time.Millisecond)
+		}
+		directSrv.ServeHTTP(w, r)
+	}))
+	defer directHTTP.Close()
+
+	cfSrv, _ := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"relay.multigravity.app"},
+		AllowedSuffixes: []string{".jiuge.space"},
+	})
+	defer cfSrv.Close()
+	cfHTTP := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/healthz" {
+			cfHealthCalls.Add(1)
+		}
+		cfSrv.ServeHTTP(w, r)
+	}))
+	defer cfHTTP.Close()
+
+	tokDirect, _ := SignToken(secret, TokenClaims{ShortID: "abcd1234", OwnerHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Domain: "r-abcd1234.hk2.multigravity.app"})
+	tokCF, _ := SignToken(secret, TokenClaims{ShortID: "abcd1234", OwnerHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Domain: "r-abcd1234.jiuge.space"})
+
+	ln := NewStreamListener()
+	defer ln.Close()
+
+	pool, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{
+			{
+				ID:        "hk2-direct",
+				Region:    "ap",
+				Priority:  4,
+				Endpoint:  "ws" + strings.TrimPrefix(directHTTP.URL, "http") + TunnelUpgradePath,
+				HealthURL: directHTTP.URL + "/healthz",
+				Subdomain: "r-abcd1234.hk2.multigravity.app",
+				URL:       "https://r-abcd1234.hk2.multigravity.app",
+				Token:     tokDirect,
+			},
+			{
+				ID:        "lax-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  "ws" + strings.TrimPrefix(cfHTTP.URL, "http") + TunnelUpgradePath,
+				HealthURL: cfHTTP.URL + "/healthz",
+				Subdomain: "r-abcd1234.jiuge.space",
+				URL:       "https://r-abcd1234.jiuge.space",
+				Token:     tokCF,
+			},
+		},
+		Listener:        ln,
+		RefreshInterval: 6 * time.Hour,
+		ReprobeInterval: 150 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := pool.Start(ctx); err != nil {
+		t.Fatalf("pool.Start: %v", err)
+	}
+	defer pool.Stop()
+
+	if got := pool.ActiveNode().ID; got != "lax-cf" {
+		t.Fatalf("expected initial fallback to 'lax-cf' while direct is down, got %q", got)
+	}
+	d1 := time.Now().Add(3 * time.Second)
+	for cfSrv.ActiveTunnels() < 1 && time.Now().Before(d1) {
+		time.Sleep(15 * time.Millisecond)
+	}
+	if cfSrv.ActiveTunnels() < 1 {
+		t.Fatalf("expected cfSrv active tunnel while direct is down")
+	}
+
+	// Bring direct node back online (with slower 100ms RTT than 1ms lax-cf).
+	cfProbesBeforeRecovery := cfHealthCalls.Load()
+	directHealthy.Store(true)
+
+	d2 := time.Now().Add(5 * time.Second)
+	for pool.ActiveNode().ID != "hk2-direct" && time.Now().Before(d2) {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if got := pool.ActiveNode().ID; got != "hk2-direct" {
+		t.Fatalf("expected idle reprobe to escape 'lax-cf' back to slower healthy 'hk2-direct', still on %q", got)
+	}
+	d3 := time.Now().Add(3 * time.Second)
+	for directSrv.ActiveTunnels() < 1 && time.Now().Before(d3) {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if directSrv.ActiveTunnels() < 1 {
+		t.Fatalf("expected directSrv to accept migrated tunnel")
+	}
+	// Let at least one more reprobe cycle pass while on hk2-direct: lax-cf should not be probed again.
+	cfProbesAfterMigration := cfHealthCalls.Load()
+	time.Sleep(350 * time.Millisecond)
+	if delta := cfHealthCalls.Load() - cfProbesAfterMigration; delta != 0 {
+		t.Fatalf("expected 0 extra health probes on lax-cf after returning to healthy direct node, got %d (beforeRecovery=%d, afterMigration=%d)", delta, cfProbesBeforeRecovery, cfProbesAfterMigration)
+	}
+}
+
+func TestPoolProvider_SuperviseFailsOverToFallbackWhenAllDirectRejectWS(t *testing.T) {
+	secret := "ws-dpi-fallback-secret"
+	mkRejectingDirect := func() *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/healthz" {
+				w.WriteHeader(http.StatusOK)
+				return
+			}
+			http.Error(w, "ws blocked", http.StatusForbidden)
+		}))
+	}
+	directA := mkRejectingDirect()
+	defer directA.Close()
+	directB := mkRejectingDirect()
+	defer directB.Close()
+
+	cfSrv, _ := NewServer(ServerConfig{
+		SigningSecret:   secret,
+		ControlHosts:    []string{"relay.multigravity.app"},
+		AllowedSuffixes: []string{".jiuge.space"},
+	})
+	defer cfSrv.Close()
+	cfHTTP := httptest.NewServer(cfSrv)
+	defer cfHTTP.Close()
+
+	tokCF, _ := SignToken(secret, TokenClaims{ShortID: "abcd1234", OwnerHash: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", Domain: "r-abcd1234.jiuge.space"})
+	ln := NewStreamListener()
+	defer ln.Close()
+
+	pool, err := NewPoolProvider(PoolConfig{
+		Nodes: []NodeConfig{
+			{
+				ID:        "direct-a",
+				Region:    "ap",
+				Priority:  4,
+				Endpoint:  "ws" + strings.TrimPrefix(directA.URL, "http") + TunnelUpgradePath,
+				HealthURL: directA.URL + "/healthz",
+				Subdomain: "r-abcd1234.a.multigravity.app",
+				URL:       "https://r-abcd1234.a.multigravity.app",
+				Token:     "tok-a",
+			},
+			{
+				ID:        "direct-b",
+				Region:    "ap",
+				Priority:  5,
+				Endpoint:  "ws" + strings.TrimPrefix(directB.URL, "http") + TunnelUpgradePath,
+				HealthURL: directB.URL + "/healthz",
+				Subdomain: "r-abcd1234.b.multigravity.app",
+				URL:       "https://r-abcd1234.b.multigravity.app",
+				Token:     "tok-b",
+			},
+			{
+				ID:        "lax-cf",
+				Region:    "global",
+				Priority:  999,
+				Endpoint:  "ws" + strings.TrimPrefix(cfHTTP.URL, "http") + TunnelUpgradePath,
+				HealthURL: cfHTTP.URL + "/healthz",
+				Subdomain: "r-abcd1234.jiuge.space",
+				URL:       "https://r-abcd1234.jiuge.space",
+				Token:     tokCF,
+			},
+		},
+		Listener:        ln,
+		RefreshInterval: 6 * time.Hour,
+		ReprobeInterval: 6 * time.Hour,
+	})
+	if err != nil {
+		t.Fatalf("NewPoolProvider: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := pool.Start(ctx); err != nil {
+		t.Fatalf("pool.Start: %v", err)
+	}
+	defer pool.Stop()
+
+	// Should start on a direct node (Stage 1), fail WS on both direct-a & direct-b, and then fail over to lax-cf.
+	deadline := time.Now().Add(15 * time.Second)
+	for cfSrv.ActiveTunnels() < 1 && time.Now().Before(deadline) {
+		time.Sleep(50 * time.Millisecond)
+	}
+	if cfSrv.ActiveTunnels() != 1 || pool.ActiveNode().ID != "lax-cf" {
+		t.Fatalf("expected supervise to fail over to 'lax-cf' after all direct nodes rejected WS, active=%q tunnels=%d", pool.ActiveNode().ID, cfSrv.ActiveTunnels())
+	}
+}
+
+func TestShouldMigrateIdle_FallbackTierRules(t *testing.T) {
+	directHealthy := nodeProbeResult{node: NodeConfig{ID: "lax-direct", Priority: 16}, rtt: 180 * time.Millisecond, successes: 3, attempts: 3, ok: true}
+	directLossy2of3 := nodeProbeResult{node: NodeConfig{ID: "lax-direct", Priority: 16}, rtt: 220 * time.Millisecond, successes: 2, attempts: 3, ok: true}
+	directSevere := nodeProbeResult{node: NodeConfig{ID: "lax-direct", Priority: 16}, rtt: 1120 * time.Millisecond, successes: 1, attempts: 3, ok: true}
+	cfFast := nodeProbeResult{node: NodeConfig{ID: "lax-cf", Priority: 999}, rtt: 15 * time.Millisecond, successes: 3, attempts: 3, ok: true}
+
+	if shouldMigrateIdle(directHealthy, cfFast, false) {
+		t.Fatalf("must not migrate healthy direct node onto faster fallback node")
+	}
+	if shouldMigrateIdle(directHealthy, cfFast, true) {
+		t.Fatalf("must not migrate healthy direct node onto fallback even when runtime-degraded")
+	}
+	if shouldMigrateIdle(directLossy2of3, cfFast, false) {
+		t.Fatalf("must not migrate non-severe (2/3) direct node onto fallback node")
+	}
+	if !shouldMigrateIdle(directSevere, cfFast, false) {
+		t.Fatalf("expected severely lossy (1/3) direct node to escape onto healthy fallback")
+	}
+	if !shouldMigrateIdle(cfFast, directHealthy, false) {
+		t.Fatalf("expected fallback node to escape onto slower healthy direct node")
+	}
+	if shouldMigrateIdle(cfFast, directSevere, false) {
+		t.Fatalf("must not escape healthy fallback onto severely lossy (1/3) direct node")
+	}
+}

@@ -36,7 +36,15 @@ const (
 	probeSevereLossPenalty       = 1000 * time.Millisecond
 	probeColdSpikeCutoff         = 900 * time.Millisecond
 	probeColdSpikeMaxPenalty     = 200 * time.Millisecond
+	// fallbackPriorityThreshold marks nodes with Priority >= this value (e.g. lax-cf at 999)
+	// as emergency fallback-only nodes. They do not compete with healthy direct VPS nodes in
+	// RTT races and are only probed/selected when all direct nodes fail or suffer severe loss.
+	fallbackPriorityThreshold = 900
 )
+
+func isFallbackNode(n NodeConfig) bool {
+	return n.Priority >= fallbackPriorityThreshold
+}
 
 // NodeConfig represents a single VPS relay node dispatched by the Worker pool.
 type NodeConfig struct {
@@ -138,6 +146,13 @@ func NewPoolProvider(cfg PoolConfig) (*PoolProvider, error) {
 	if logger == nil {
 		logger = slog.Default()
 	}
+	initialActive := valid[0]
+	for _, n := range valid {
+		if !isFallbackNode(n) {
+			initialActive = n
+			break
+		}
+	}
 	return &PoolProvider{
 		cfg:                   cfg,
 		logger:                logger,
@@ -146,7 +161,7 @@ func NewPoolProvider(cfg PoolConfig) (*PoolProvider, error) {
 		healthPingInterval:    healthPingInterval,
 		degradedPingThreshold: degradedPingThreshold,
 		nodes:                 valid,
-		activeNode:            valid[0],
+		activeNode:            initialActive,
 		degradeCh:             make(chan struct{}, 1),
 		sessions:              make(map[*yamux.Session]struct{}),
 	}, nil
@@ -324,12 +339,82 @@ func (p *PoolProvider) selectFastestNode(ctx context.Context, nodes []NodeConfig
 		p.logger.Info("🌐 [RelayPool] 测速优选完成",
 			"node", best.node.ID,
 			"region", best.node.Region,
+			"fallback", isFallbackNode(best.node),
 			"rtt_ms", best.rtt.Milliseconds(),
 			"med_ms", best.medianRTT.Milliseconds(),
 			"ok", fmt.Sprintf("%d/%d", best.successes, best.attempts))
 		return best.node, best.rtt
 	}
-	return nodes[0], 0
+	return best.node, 0
+}
+
+type indexedNode struct {
+	idx  int
+	node NodeConfig
+}
+
+func sortProbeResults(results []nodeProbeResult) {
+	sort.Slice(results, func(i, j int) bool {
+		if results[i].ok != results[j].ok {
+			return results[i].ok
+		}
+		if results[i].ok && results[j].ok {
+			// Severely lossy nodes (<=1/3 probes succeeded) always rank behind healthy peers.
+			if results[i].severeLoss() != results[j].severeLoss() {
+				return !results[i].severeLoss()
+			}
+			// Emergency fallback nodes (Priority >= 900, e.g. lax-cf) always rank behind
+			// equally healthy primary direct nodes regardless of RTT.
+			iFallback := isFallbackNode(results[i].node)
+			jFallback := isFallbackNode(results[j].node)
+			if iFallback != jFallback {
+				return !iFallback
+			}
+			// Within 15ms tie, respect Dispatcher's region/priority order.
+			diff := results[i].rtt - results[j].rtt
+			if diff < -15*time.Millisecond {
+				return true
+			}
+			if diff > 15*time.Millisecond {
+				return false
+			}
+		} else {
+			// When both failed, still keep primary direct nodes ahead of fallback nodes.
+			iFallback := isFallbackNode(results[i].node)
+			jFallback := isFallbackNode(results[j].node)
+			if iFallback != jFallback {
+				return !iFallback
+			}
+		}
+		return results[i].idx < results[j].idx
+	})
+}
+
+func (p *PoolProvider) probeNodeGroup(ctx context.Context, group []indexedNode) []nodeProbeResult {
+	if len(group) == 0 {
+		return nil
+	}
+	probeCtx, cancel := context.WithTimeout(ctx, 5500*time.Millisecond)
+	defer cancel()
+
+	if len(group) == 1 {
+		res := p.probeNode(probeCtx, group[0].node, group[0].idx)
+		return []nodeProbeResult{res}
+	}
+
+	resCh := make(chan nodeProbeResult, len(group))
+	for _, item := range group {
+		go func(it indexedNode) {
+			resCh <- p.probeNode(probeCtx, it.node, it.idx)
+		}(item)
+	}
+
+	results := make([]nodeProbeResult, 0, len(group))
+	for range group {
+		results = append(results, <-resCh)
+	}
+	sortProbeResults(results)
+	return results
 }
 
 func (p *PoolProvider) probeAllNodes(ctx context.Context, nodes []NodeConfig) []nodeProbeResult {
@@ -341,42 +426,35 @@ func (p *PoolProvider) probeAllNodes(ctx context.Context, nodes []NodeConfig) []
 		return []nodeProbeResult{res}
 	}
 
-	probeCtx, cancel := context.WithTimeout(ctx, 5500*time.Millisecond)
-	defer cancel()
-
-	resCh := make(chan nodeProbeResult, len(nodes))
+	var primary, fallback []indexedNode
 	for i, n := range nodes {
-		go func(idx int, node NodeConfig) {
-			resCh <- p.probeNode(probeCtx, node, idx)
-		}(i, n)
+		item := indexedNode{idx: i, node: n}
+		if isFallbackNode(n) {
+			fallback = append(fallback, item)
+		} else {
+			primary = append(primary, item)
+		}
 	}
 
-	results := make([]nodeProbeResult, 0, len(nodes))
-	for range nodes {
-		results = append(results, <-resCh)
+	// Stage 1: Probe primary direct nodes first. If at least one direct node is healthy
+	// (ok and without severe packet loss), skip probing emergency fallback nodes (e.g. lax-cf)
+	// entirely so fallback endpoints do not steal traffic or burn unnecessary Cloudflare requests.
+	primaryResults := p.probeNodeGroup(ctx, primary)
+	if len(primaryResults) > 0 && primaryResults[0].ok && !primaryResults[0].severeLoss() {
+		return primaryResults
 	}
 
-	sort.Slice(results, func(i, j int) bool {
-		if results[i].ok != results[j].ok {
-			return results[i].ok
-		}
-		if results[i].ok && results[j].ok {
-			// Severely lossy nodes (<=1/3 probes succeeded) always rank behind healthy peers.
-			if results[i].severeLoss() != results[j].severeLoss() {
-				return !results[i].severeLoss()
-			}
-			// Within 15ms tie, respect Dispatcher's region/priority order.
-			diff := results[i].rtt - results[j].rtt
-			if diff < -15*time.Millisecond {
-				return true
-			}
-			if diff > 15*time.Millisecond {
-				return false
-			}
-		}
-		return results[i].idx < results[j].idx
-	})
-	return results
+	// Stage 2: No healthy primary direct node was found (all failed, severely lossy, or none configured).
+	// Probe emergency fallback nodes on demand and merge-sort both tiers.
+	if len(fallback) == 0 {
+		return primaryResults
+	}
+	fallbackResults := p.probeNodeGroup(ctx, fallback)
+	combined := make([]nodeProbeResult, 0, len(primaryResults)+len(fallbackResults))
+	combined = append(combined, primaryResults...)
+	combined = append(combined, fallbackResults...)
+	sortProbeResults(combined)
+	return combined
 }
 
 func (p *PoolProvider) probeSingle(ctx context.Context, node NodeConfig) (time.Duration, bool) {
@@ -595,6 +673,7 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 	totalConsecutiveFailures := 0
 	allFailedNotified := false
 	backoffStep := 0
+	failedNodes := make(map[string]struct{})
 
 	for {
 		if ctx.Err() != nil {
@@ -611,6 +690,7 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 		if p.ActiveNode().Endpoint != node.Endpoint {
 			consecutiveOnNode = 0
 			backoffStep = 0
+			clear(failedNodes)
 			continue
 		}
 
@@ -618,6 +698,7 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 			if time.Since(startedAt) >= 30*time.Second {
 				totalConsecutiveFailures = 0
 				allFailedNotified = false
+				clear(failedNodes)
 			}
 			consecutiveOnNode = 3
 			totalConsecutiveFailures += 3
@@ -627,6 +708,7 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 			totalConsecutiveFailures = 0
 			backoffStep = 0
 			allFailedNotified = false
+			clear(failedNodes)
 		} else {
 			consecutiveOnNode++
 			totalConsecutiveFailures++
@@ -635,6 +717,8 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 
 		// Failover to next healthy node in pool after 3 consecutive failures on current node
 		if consecutiveOnNode >= 3 {
+			failedNodes[node.Endpoint] = struct{}{}
+
 			p.mu.RLock()
 			allNodes := append([]NodeConfig(nil), p.nodes...)
 			p.mu.RUnlock()
@@ -642,13 +726,22 @@ func (p *PoolProvider) supervise(ctx context.Context) {
 			poolExhausted := len(allNodes) > 0 && totalConsecutiveFailures >= len(allNodes)*3
 
 			if len(allNodes) > 1 {
-				var alternatives []NodeConfig
+				var unfailed, alternatives []NodeConfig
 				for _, cand := range allNodes {
 					if cand.ID != node.ID || cand.Endpoint != node.Endpoint {
 						alternatives = append(alternatives, cand)
+						if _, failed := failedNodes[cand.Endpoint]; !failed {
+							unfailed = append(unfailed, cand)
+						}
 					}
 				}
-				nextNode, nextRTT := p.selectFastestNode(ctx, alternatives)
+				candidates := unfailed
+				if len(candidates) == 0 {
+					clear(failedNodes)
+					failedNodes[node.Endpoint] = struct{}{}
+					candidates = alternatives
+				}
+				nextNode, nextRTT := p.selectFastestNode(ctx, candidates)
 				if nextRTT > 0 {
 					p.logger.Warn("🔄 [RelayPool] 当前节点不可达，自动故障转移至备用节点",
 						"from", node.ID, "to", nextNode.ID, "rtt_ms", nextRTT.Milliseconds())
@@ -687,7 +780,21 @@ func shouldMigrateIdle(cur, best nodeProbeResult, degraded bool) bool {
 	if !best.ok || best.node.ID == cur.node.ID {
 		return false
 	}
+	// Never migrate from a healthy primary direct node onto an emergency fallback node
+	// (Priority >= 900, e.g. lax-cf) merely because the fallback has lower RTT.
+	if !isFallbackNode(cur.node) && isFallbackNode(best.node) && cur.ok && !cur.severeLoss() {
+		return false
+	}
+	// Always escape an emergency fallback node promptly as soon as any healthy primary direct
+	// node is reachable, without requiring an RTT delta advantage.
+	if isFallbackNode(cur.node) && !isFallbackNode(best.node) && best.ok && !best.severeLoss() {
+		return true
+	}
 	if !cur.ok {
+		return true
+	}
+	// Escape a severely lossy node (<=1/3 probes succeeded) when a healthy peer is available.
+	if cur.severeLoss() && !best.severeLoss() {
 		return true
 	}
 	// Always escape a lossy current node when a zero-loss faster alternative exists.
@@ -724,7 +831,13 @@ func (p *PoolProvider) evaluateAndMigrateIdle(ctx context.Context, nodes []NodeC
 		}
 	}
 	if !foundCur {
-		curRes = p.probeNode(ctx, curNode, len(results))
+		if isFallbackNode(curNode) && !isFallbackNode(best.node) && best.ok && !best.severeLoss() {
+			// Current node is an emergency fallback (e.g. lax-cf) and a healthy primary direct node
+			// was found in Stage 1; migrate back without wasting a probe on the fallback endpoint.
+			curRes = nodeProbeResult{node: curNode, ok: true}
+		} else {
+			curRes = p.probeNode(ctx, curNode, len(results))
+		}
 	}
 	// Re-check stream count right before closing sessions so we never interrupt newly opened streams.
 	if p.totalNumStreams() != 0 {
@@ -733,6 +846,7 @@ func (p *PoolProvider) evaluateAndMigrateIdle(ctx context.Context, nodes []NodeC
 	if shouldMigrateIdle(curRes, best, degraded) {
 		p.logger.Info("🚀 [RelayPool] 发现更优节点，空闲时无感切换",
 			"reason", reason,
+			"escape_fallback", isFallbackNode(curNode) && !isFallbackNode(best.node),
 			"from", curNode.ID, "from_ms", curRes.rtt.Milliseconds(), "from_ok", fmt.Sprintf("%d/%d", curRes.successes, curRes.attempts),
 			"to", best.node.ID, "to_ms", best.rtt.Milliseconds(), "to_ok", fmt.Sprintf("%d/%d", best.successes, best.attempts))
 		p.setActiveNode(best.node, best.rtt)
