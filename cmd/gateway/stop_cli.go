@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"encoding/xml"
 	"errors"
 	"flag"
 	"fmt"
@@ -22,6 +21,7 @@ import (
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/procutil"
 	"antigravity-mobile/internal/service"
 )
 
@@ -106,6 +106,7 @@ type matchedServiceTarget struct {
 	DataDir        string
 	PID            int
 	Port           int
+	RuntimePort    int
 	PortExplicit   bool
 	MatchedGateway bool
 }
@@ -165,29 +166,22 @@ func isDefaultGatewayDataDir(dataDir string) bool {
 }
 
 // parseWindowsTaskXMLDataDir extracts the configured data directory from a Windows Task Scheduler XML
-// definition (<Arguments> --data-dir or <WorkingDirectory>). Returns ("", false) when XML is invalid.
+// definition (<Arguments> --data-dir or <WorkingDirectory>). Reuses service.ParseWindowsTaskXMLMetadata
+// so real UTF-16LE / encoding="UTF-16" output from `schtasks.exe /query /xml` decodes cleanly.
+// Returns ("", false) when XML is invalid or lacks an Exec action.
 func parseWindowsTaskXMLDataDir(xmlBytes []byte) (string, bool) {
-	var doc struct {
-		Actions struct {
-			Exec []struct {
-				Arguments        string `xml:"Arguments"`
-				WorkingDirectory string `xml:"WorkingDirectory"`
-			} `xml:"Exec"`
-		} `xml:"Actions"`
-	}
-	if err := xml.Unmarshal(xmlBytes, &doc); err != nil {
+	meta, err := service.ParseWindowsTaskXMLMetadata(xmlBytes)
+	if err != nil {
 		return "", false
 	}
-	for _, ex := range doc.Actions.Exec {
-		if dir := extractDataDirFromArgString(ex.Arguments); dir != "" {
-			return absCleanPath(dir), true
-		}
-		if wd := strings.TrimSpace(ex.WorkingDirectory); wd != "" {
-			return absCleanPath(wd), true
-		}
+	if dir := extractDataDirFromArgString(meta.Arguments); dir != "" {
+		return absCleanPath(dir), true
 	}
-	if len(doc.Actions.Exec) > 0 {
-		// Task exists without explicit --data-dir or WorkingDirectory -> manages the default profile.
+	if wd := strings.TrimSpace(meta.WorkingDirectory); wd != "" {
+		return absCleanPath(wd), true
+	}
+	if strings.TrimSpace(meta.Command) != "" {
+		// Task has an Exec action without explicit --data-dir or WorkingDirectory -> manages the default profile.
 		return defaultGatewayDataDirPath(), true
 	}
 	return "", false
@@ -247,7 +241,8 @@ func queryWindowsTaskDataDir(ctx context.Context, taskName string) (string, bool
 	}
 	qCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(qCtx, "schtasks.exe", "/query", "/tn", taskName, "/xml").Output()
+	cmd := procutil.HideWindow(exec.CommandContext(qCtx, "schtasks.exe", "/query", "/tn", taskName, "/xml"))
+	out, err := cmd.Output()
 	if err != nil || len(out) == 0 {
 		return "", false
 	}
@@ -255,8 +250,9 @@ func queryWindowsTaskDataDir(ctx context.Context, taskName string) (string, bool
 }
 
 // inferServiceDataDir determines which data directory a registered native service manages.
-// Never trusts windowsManager's synthetic LogPath (which is derived from the current CLI invocation);
-// instead reads the real Task Scheduler XML on Windows and the real unit/plist manifest on Linux/macOS.
+// Never trusts manager-synthesized LogPath (derived from the current CLI invocation's data dir);
+// instead reads the real Task Scheduler XML on Windows and the real unit/plist manifest on Linux/macOS,
+// failing closed if no manifest directory can be verified.
 func inferServiceDataDir(ctx context.Context, st service.Status, backend string) (string, bool) {
 	if backend == "windows-task-scheduler" {
 		return queryWindowsTaskDataDir(ctx, st.Name)
@@ -298,12 +294,6 @@ func inferServiceDataDir(ctx context.Context, st service.Status, backend string)
 			}
 		}
 	}
-	if lp := strings.TrimSpace(st.LogPath); lp != "" {
-		logsDir := filepath.Dir(absCleanPath(lp))
-		if strings.EqualFold(filepath.Base(logsDir), "logs") {
-			return absCleanPath(filepath.Dir(logsDir)), true
-		}
-	}
 	return "", false
 }
 
@@ -311,11 +301,16 @@ func inferServiceDataDir(ctx context.Context, st service.Status, backend string)
 //   - Windows Task Scheduler: never trusts st.PID (which comes from findOtherMgyPID() across all mgy.exe);
 //     matches strictly on the task's actual registered data directory from Task Scheduler XML.
 //   - Linux systemd / macOS launchd: matches on verified service PID or manifest data directory.
-//   - When --port is explicitly supplied, requires a matched gateway on that port before stopping any service
-//     so `mgy stop --port <unused>` never stops a live service listening on a different port.
+//   - When --port is explicitly supplied, requires a matched gateway on that port (and consistency with
+//     any live runtime.json listen_port) so `mgy stop --port <other>` never stops a live service on another port.
 func serviceOwnsTarget(ctx context.Context, st service.Status, backend string, target matchedServiceTarget) bool {
-	if target.PortExplicit && !target.MatchedGateway {
-		return false
+	if target.PortExplicit {
+		if !target.MatchedGateway {
+			return false
+		}
+		if target.RuntimePort > 0 && target.Port > 0 && target.RuntimePort != target.Port {
+			return false
+		}
 	}
 	if backend != "windows-task-scheduler" && backend != "windows-hkcu-run" {
 		if st.PID > 0 && target.PID > 0 && st.PID == target.PID {
@@ -372,6 +367,9 @@ func stopMatchedOSServiceIfRunning(ctx context.Context, target matchedServiceTar
 	// Re-verify service state so backends that return nil on best-effort stop (e.g. launchctl)
 	// cannot report success while the supervisor is still running.
 	verifyDeadline := time.Now().Add(3 * time.Second)
+	if dl, ok := ctx.Deadline(); ok && dl.Before(verifyDeadline) {
+		verifyDeadline = dl
+	}
 	for {
 		vCtx, vCancel := context.WithTimeout(ctx, 2*time.Second)
 		after, vErr := mgr.Status(vCtx)
@@ -379,13 +377,20 @@ func stopMatchedOSServiceIfRunning(ctx context.Context, target matchedServiceTar
 		if vErr == nil && !after.Running {
 			return true, backend, nil
 		}
+		if ctx.Err() != nil {
+			return false, backend, ctx.Err()
+		}
 		if time.Now().After(verifyDeadline) {
 			if vErr != nil {
 				return false, backend, fmt.Errorf("verify service stopped: %w", vErr)
 			}
 			return false, backend, fmt.Errorf("service %s is still running after stop", backend)
 		}
-		time.Sleep(200 * time.Millisecond)
+		step := 200 * time.Millisecond
+		if rem := time.Until(verifyDeadline); rem > 0 && rem < step {
+			step = rem
+		}
+		time.Sleep(step)
 	}
 }
 
@@ -449,15 +454,17 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 	if deps.getDataDir != nil {
 		dataDir = absCleanPath(deps.getDataDir())
 	}
-	var runtimeMeta *gatewayRuntimeMetadata
-	if deps.readRuntime != nil && dataDir != "" {
-		if m, ok := deps.readRuntime(dataDir); ok {
-			runtimeMeta = m
-		}
-	}
 	lockHeld, lockExists := false, false
 	if deps.probeLockHeld != nil && dataDir != "" {
 		lockHeld, lockExists = deps.probeLockHeld(dataDir)
+	}
+	var runtimeMeta *gatewayRuntimeMetadata
+	// When gateway.lock exists on disk but is NOT held, any leftover runtime.json came from a
+	// crashed or hard-killed instance (e.g., SIGKILL or Windows schtasks /end) and is guaranteed stale.
+	if deps.readRuntime != nil && dataDir != "" && (!lockExists || lockHeld) {
+		if m, ok := deps.readRuntime(dataDir); ok {
+			runtimeMeta = m
+		}
 	}
 
 	expectedGatewayID := ""
@@ -549,21 +556,37 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 
 	waitDeadline := time.Now().Add(time.Duration(*timeoutSec) * time.Second)
 	expectLockRelease := lockHeld && lockExists && deps.probeLockHeld != nil
+	runtimePort := 0
+	if runtimeMeta != nil && runtimeMeta.ListenPort > 0 {
+		runtimePort = runtimeMeta.ListenPort
+	}
 
 	// 2. If not opted out via --no-service, stop a matching supervised OS service first.
 	//    This also cleanly stops LAN-only gateways managed by systemd/launchd/Task Scheduler.
 	if !*noServiceFlag && deps.stopOSService != nil {
-		svcStopped, backend, svcErr := deps.stopOSService(ctx, matchedServiceTarget{
+		svcCtx, svcCancel := context.WithDeadline(ctx, waitDeadline)
+		svcStopped, backend, svcErr := deps.stopOSService(svcCtx, matchedServiceTarget{
 			DataDir:        dataDir,
 			PID:            data.PID,
 			Port:           listenInfo.Port,
+			RuntimePort:    runtimePort,
 			PortExplicit:   portExplicit,
 			MatchedGateway: probeRes.Target != nil,
 		})
+		svcCancel()
 		data.ServiceBackend = backend
 		if svcErr != nil {
 			if errors.Is(svcErr, service.ErrElevationRequired) {
 				return emitStopError(opts, deps, cliErrElevationRequired, svcErr.Error(), map[string]any{"backend": backend})
+			}
+			if errors.Is(svcErr, context.DeadlineExceeded) {
+				return emitStopError(
+					opts,
+					deps,
+					cliErrTimeout,
+					fmt.Sprintf("timed out stopping OS background service (%s) within %ds: %v", backend, *timeoutSec, svcErr),
+					map[string]any{"backend": backend, "phase": "service_stop", "timeout_seconds": *timeoutSec},
+				)
 			}
 			return emitStopError(
 				opts,
@@ -580,14 +603,26 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 	}
 
 	// Re-check whether the gateway is already offline after stopping its supervised OS service.
+	// Always perform at least one immediate liveness/lock probe even if waitDeadline just elapsed
+	// so a completed service stop never falls through into an expired HTTP POST returning network_error.
 	if probeRes.Target != nil && data.ServiceStopped {
-		svcWait := 2500 * time.Millisecond
-		if rem := time.Until(waitDeadline); rem < svcWait {
-			svcWait = rem
+		svcCheckDeadline := time.Now().Add(2500 * time.Millisecond)
+		if waitDeadline.Before(svcCheckDeadline) {
+			svcCheckDeadline = waitDeadline
 		}
-		if svcWait > 0 && waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, time.Now().Add(svcWait), sleepFn) {
+		if isGatewayOfflineOnce(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, 500*time.Millisecond) ||
+			(time.Until(svcCheckDeadline) > 0 && waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, svcCheckDeadline, sleepFn)) {
 			data.Stopped = true
 			return emitStopSuccess(opts, deps, data)
+		}
+		if time.Until(waitDeadline) <= 0 {
+			return emitStopError(
+				opts,
+				deps,
+				cliErrTimeout,
+				fmt.Sprintf("service %s stopped, but gateway on %s did not finish shutting down within %ds", data.ServiceBackend, listenInfo.ProbeURL, *timeoutSec),
+				map[string]any{"timeout_seconds": *timeoutSec, "backend": data.ServiceBackend},
+			)
 		}
 	}
 
@@ -672,9 +707,19 @@ func executeStopCmd(args []string, opts globalCLIOptions, deps stopDeps) int {
 		case http.StatusNotFound, http.StatusMethodNotAllowed:
 			return emitStopError(opts, deps, cliErrConflict, "running gateway version does not support POST /api/v1/admin/shutdown", map[string]any{"http_status": httpStatus})
 		default:
-			if waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, waitDeadline, sleepFn) {
+			if isGatewayOfflineOnce(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, 500*time.Millisecond) ||
+				waitForGatewayOffline(ctx, client, listenInfo.ProbeURL, dataDir, expectLockRelease, deps.probeLockHeld, waitDeadline, sleepFn) {
 				data.Stopped = true
 				return emitStopSuccess(opts, deps, data)
+			}
+			if errors.Is(reqErr, context.DeadlineExceeded) || time.Until(waitDeadline) <= 0 {
+				return emitStopError(
+					opts,
+					deps,
+					cliErrTimeout,
+					fmt.Sprintf("gateway on %s did not stop within %ds", listenInfo.ProbeURL, *timeoutSec),
+					map[string]any{"timeout_seconds": *timeoutSec},
+				)
 			}
 			return emitStopError(opts, deps, cliErrNetworkError, fmt.Sprintf("failed to contact local gateway shutdown endpoint: %v", reqErr), nil)
 		}
@@ -811,6 +856,43 @@ func waitForLockRelease(dataDir string, probeLockHeld func(string) (bool, bool),
 	}
 }
 
+func isGatewayOfflineOnce(
+	ctx context.Context,
+	client *http.Client,
+	probeBase string,
+	dataDir string,
+	expectLockRelease bool,
+	probeLockHeld func(string) (bool, bool),
+	pollTimeout time.Duration,
+) bool {
+	if pollTimeout <= 0 {
+		pollTimeout = 500 * time.Millisecond
+	}
+	pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
+	defer cancel()
+	req, reqErr := http.NewRequestWithContext(pollCtx, http.MethodGet, probeBase+"/healthz", nil)
+	listenerClosed := false
+	if reqErr == nil {
+		resp, doErr := client.Do(req)
+		if resp != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
+			_ = resp.Body.Close()
+			// Any HTTP response (including 503/500) means the listener is still alive.
+			listenerClosed = false
+		} else if doErr != nil && !errors.Is(doErr, context.DeadlineExceeded) && !errors.Is(pollCtx.Err(), context.DeadlineExceeded) {
+			listenerClosed = true
+		}
+	}
+	if !listenerClosed {
+		return false
+	}
+	if !expectLockRelease || probeLockHeld == nil {
+		return true
+	}
+	held, _ := probeLockHeld(dataDir)
+	return !held
+}
+
 func waitForGatewayOffline(
 	ctx context.Context,
 	client *http.Client,
@@ -830,29 +912,8 @@ func waitForGatewayOffline(
 		if remaining < pollTimeout {
 			pollTimeout = remaining
 		}
-		pollCtx, cancel := context.WithTimeout(ctx, pollTimeout)
-		req, reqErr := http.NewRequestWithContext(pollCtx, http.MethodGet, probeBase+"/healthz", nil)
-		listenerClosed := false
-		if reqErr == nil {
-			resp, doErr := client.Do(req)
-			if resp != nil {
-				_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 1024))
-				_ = resp.Body.Close()
-				// Any HTTP response (including 503/500) means the listener is still alive.
-				listenerClosed = false
-			} else if doErr != nil && !errors.Is(doErr, context.DeadlineExceeded) && !errors.Is(pollCtx.Err(), context.DeadlineExceeded) {
-				listenerClosed = true
-			}
-		}
-		cancel()
-
-		if listenerClosed {
-			if !expectLockRelease || probeLockHeld == nil {
-				return true
-			}
-			if held, _ := probeLockHeld(dataDir); !held {
-				return true
-			}
+		if isGatewayOfflineOnce(ctx, client, probeBase, dataDir, expectLockRelease, probeLockHeld, pollTimeout) {
+			return true
 		}
 
 		remaining = time.Until(deadline)

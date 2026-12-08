@@ -695,11 +695,236 @@ func TestExecuteStopCmdSafetyGuardsAndLifecycle(t *testing.T) {
 		if serviceOwnsTarget(ctx, st, "linux-systemd", matchedServiceTarget{DataDir: customDataDir, PortExplicit: true, MatchedGateway: false}) {
 			t.Fatalf("expected explicit unmatched --port to refuse stopping service")
 		}
-		// Windows Task Scheduler XML parsing extracts explicit --data-dir and WorkingDirectory cleanly.
+		// Explicit --port pointing to a different port than runtime.json's live port must NOT stop the service.
+		if serviceOwnsTarget(ctx, st, "linux-systemd", matchedServiceTarget{DataDir: customDataDir, Port: 59123, RuntimePort: 58900, PortExplicit: true, MatchedGateway: true}) {
+			t.Fatalf("expected explicit --port mismatching live RuntimePort to refuse stopping service")
+		}
+		if !serviceOwnsTarget(ctx, st, "linux-systemd", matchedServiceTarget{DataDir: customDataDir, Port: 58900, RuntimePort: 58900, PortExplicit: true, MatchedGateway: true}) {
+			t.Fatalf("expected explicit --port matching live RuntimePort to allow stopping service")
+		}
+		// Unreadable manifest must fail closed instead of matching synthetic st.LogPath.
+		missingManifestSt := service.Status{
+			Backend:    "linux-systemd",
+			Installed:  true,
+			Running:    true,
+			ConfigPath: filepath.Join(unitDir, "missing.service"),
+			LogPath:    filepath.Join(customDataDir, "logs", "service.log"),
+		}
+		if serviceOwnsTarget(ctx, missingManifestSt, "linux-systemd", matchedServiceTarget{DataDir: customDataDir}) {
+			t.Fatalf("expected unreadable manifest to fail closed instead of matching synthetic LogPath")
+		}
+		// Windows Task Scheduler XML parsing extracts explicit --data-dir and WorkingDirectory cleanly,
+		// including real UTF-16LE with BOM + encoding="UTF-16" output produced by schtasks /query /xml.
 		winXML := []byte(`<Task><Actions><Exec><Command>mgy.exe</Command><Arguments>run -qr=false --data-dir "E:\Custom Data\mgy"</Arguments><WorkingDirectory>C:\Users\alice\.multigravity</WorkingDirectory></Exec></Actions></Task>`)
 		gotDir, ok := parseWindowsTaskXMLDataDir(winXML)
 		if !ok || !sameFilePath(gotDir, `E:\Custom Data\mgy`) {
 			t.Fatalf("parseWindowsTaskXMLDataDir = (%q, %v), want E:\\Custom Data\\mgy", gotDir, ok)
+		}
+
+		renderedExplicit, err := service.RenderWindowsTaskXML(service.InstallConfig{
+			BinaryPath:      `C:\Users\alice\.local\bin\mgy.exe`,
+			DataDir:         `E:\Custom Data\mgy`,
+			ExplicitDataDir: true,
+		}, service.WindowsTaskSpec{UserID: `DESKTOP\Alice`, LogonOnly: true})
+		if err != nil {
+			t.Fatalf("RenderWindowsTaskXML(explicit): %v", err)
+		}
+		utf16Explicit := service.EncodeUTF16LEWithBOM(renderedExplicit)
+		if got, ok := parseWindowsTaskXMLDataDir(utf16Explicit); !ok || !sameFilePath(got, `E:\Custom Data\mgy`) {
+			t.Fatalf("parseWindowsTaskXMLDataDir(UTF-16LE explicit) = (%q, %v), want E:\\Custom Data\\mgy", got, ok)
+		}
+
+		renderedDefault, err := service.RenderWindowsTaskXML(service.InstallConfig{
+			BinaryPath: `C:\Users\alice\.local\bin\mgy.exe`,
+			DataDir:    `C:\Users\alice\.multigravity`,
+		}, service.WindowsTaskSpec{UserID: `DESKTOP\Alice`, LogonOnly: false})
+		if err != nil {
+			t.Fatalf("RenderWindowsTaskXML(default): %v", err)
+		}
+		utf16Default := service.EncodeUTF16LEWithBOM(renderedDefault)
+		if got, ok := parseWindowsTaskXMLDataDir(utf16Default); !ok || !sameFilePath(got, `C:\Users\alice\.multigravity`) {
+			t.Fatalf("parseWindowsTaskXMLDataDir(UTF-16LE default) = (%q, %v), want C:\\Users\\alice\\.multigravity", got, ok)
+		}
+	})
+
+	t.Run("stale runtime.json with released gateway.lock is ignored by stop and status even if old port is reused", func(t *testing.T) {
+		foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{"app_name":"UnrelatedApp"}`))
+		}))
+		defer foreign.Close()
+
+		u, _ := url.Parse(foreign.URL)
+		reusedPort, _ := strconv.Atoi(u.Port())
+
+		dir := t.TempDir()
+		// Simulate a crashed/hard-killed instance: gateway.lock exists on disk (acquired then released),
+		// while runtime.json remains behind pointing to a port later reused by an unrelated service.
+		lock, err := acquireInstanceLock(dir)
+		if err != nil {
+			t.Fatalf("acquireInstanceLock: %v", err)
+		}
+		if err := lock.Release(); err != nil {
+			t.Fatalf("lock.Release: %v", err)
+		}
+		staleMeta := buildGatewayRuntimeMetadata(dir, "gw_dead", "run", "127.0.0.1", reusedPort, &net.TCPAddr{IP: net.ParseIP("127.0.0.1"), Port: reusedPort}, false, time.Now())
+		if err := writeRuntimeMetadata(dir, staleMeta); err != nil {
+			t.Fatalf("writeRuntimeMetadata: %v", err)
+		}
+
+		// mgy stop must treat this custom profile as already_stopped (NOT conflict).
+		var stopOut, stopErr bytes.Buffer
+		stopCode := executeStopCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &stopOut,
+			stderr:          &stopErr,
+			httpClient:      foreign.Client(),
+			readAdminToken:  func() string { return "tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return 58900 },
+			getDataDir:      func() string { return dir },
+			readRuntime:     readRuntimeMetadata,
+			readGatewayID:   readLocalGatewayIDReadOnly,
+			probeLockHeld:   probeInstanceLockHeld,
+			isDefaultDir:    func(_ string) bool { return false },
+			sleep:           func(_ time.Duration) {},
+		})
+		if stopCode != 0 {
+			t.Fatalf("expected idempotent already_stopped for stale runtime.json, exit=%d out=%s", stopCode, stopOut.String())
+		}
+		var stopEnv struct {
+			OK   bool        `json:"ok"`
+			Data cliStopData `json:"data"`
+		}
+		if err := json.Unmarshal(stopOut.Bytes(), &stopEnv); err != nil {
+			t.Fatalf("unmarshal stop json: %v", err)
+		}
+		if !stopEnv.OK || !stopEnv.Data.AlreadyStopped || stopEnv.Data.WasRunning {
+			t.Fatalf("expected already_stopped=true, got %+v", stopEnv.Data)
+		}
+
+		// mgy status must report offline with zero spurious port_not_multigravity warning.
+		var statusOut, statusErr bytes.Buffer
+		statusCode := executeStatusCmd([]string{"--no-service"}, globalCLIOptions{JSON: true}, statusDeps{
+			stdout:           &statusOut,
+			stderr:           &statusErr,
+			httpClient:       foreign.Client(),
+			resolveExecPath:  func() string { return "/usr/local/bin/mgy" },
+			readAdminToken:   func() string { return "tok" },
+			now:              time.Now,
+			controlHost:      func() string { return "127.0.0.1" },
+			defaultPortFunc:  func() int { return 58900 },
+			detectTrustLAN:   func() bool { return false },
+			getDataDir:       func() string { return dir },
+			getActiveEnvPath: func() string { return filepath.Join(dir, ".env") },
+			readRuntime:      readRuntimeMetadata,
+			readGatewayID:    readLocalGatewayIDReadOnly,
+			probeLockHeld:    probeInstanceLockHeld,
+			isDefaultDir:     func(_ string) bool { return false },
+		})
+		if statusCode != 0 {
+			t.Fatalf("status exit=%d out=%s", statusCode, statusOut.String())
+		}
+		var statusEnv struct {
+			OK   bool          `json:"ok"`
+			Data cliStatusData `json:"data"`
+		}
+		if err := json.Unmarshal(statusOut.Bytes(), &statusEnv); err != nil {
+			t.Fatalf("unmarshal status json: %v", err)
+		}
+		if !statusEnv.OK || statusEnv.Data.State != "offline" {
+			t.Fatalf("expected offline status, got %+v", statusEnv.Data)
+		}
+		for _, w := range statusEnv.Data.Warnings {
+			if w == "port_not_multigravity" {
+				t.Fatalf("unexpected port_not_multigravity warning from stale runtime.json: %v", statusEnv.Data.Warnings)
+			}
+		}
+	})
+
+	t.Run("stopOSService respects timeout deadline and avoids spurious network_error on boundary", func(t *testing.T) {
+		// Case 1: stopOSService returns context.DeadlineExceeded -> error.code must be timeout.
+		closedSrv := httptest.NewServer(http.NewServeMux())
+		uDead, _ := url.Parse(closedSrv.URL)
+		deadPort, _ := strconv.Atoi(uDead.Port())
+		closedSrv.Close()
+
+		var sawDeadline bool
+		var out, errBuf bytes.Buffer
+		code := executeStopCmd([]string{"--timeout", "1"}, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      newLocalStatusHTTPClient(300 * time.Millisecond),
+			readAdminToken:  func() string { return "tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return deadPort },
+			getDataDir:      func() string { return t.TempDir() },
+			stopOSService: func(ctx context.Context, _ matchedServiceTarget) (bool, string, error) {
+				_, sawDeadline = ctx.Deadline()
+				return false, "linux-systemd", context.DeadlineExceeded
+			},
+			sleep: func(_ time.Duration) {},
+		})
+		if !sawDeadline {
+			t.Fatalf("expected stopOSService context to carry --timeout deadline")
+		}
+		if code == 0 {
+			t.Fatalf("expected non-zero exit on stopOSService deadline exceeded, out=%s", out.String())
+		}
+		var env cliJSONEnvelope
+		if err := json.Unmarshal(out.Bytes(), &env); err != nil {
+			t.Fatalf("unmarshal timeout json: %v", err)
+		}
+		if env.Error == nil || env.Error.Code != cliErrTimeout {
+			t.Fatalf("expected timeout error code, got %+v", env)
+		}
+
+		// Case 2: stopOSService finishes right after --timeout expires, but the listener is ALREADY closed -> must succeed.
+		var srv *httptest.Server
+		srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch r.URL.Path {
+			case "/api/v1/version":
+				_, _ = w.Write([]byte(`{"version":"1.3.4","app_name":"Multigravity","local_shutdown":true,"gateway_id":"gw_svc_slow"}`))
+			case "/healthz":
+				_, _ = w.Write([]byte(`{"status":"ok","version":"1.3.4"}`))
+			default:
+				w.WriteHeader(http.StatusNotFound)
+			}
+		}))
+		defer srv.Close()
+
+		uLive, _ := url.Parse(srv.URL)
+		livePort, _ := strconv.Atoi(uLive.Port())
+
+		out.Reset()
+		code = executeStopCmd([]string{"--timeout", "1"}, globalCLIOptions{JSON: true}, stopDeps{
+			stdout:          &out,
+			stderr:          &errBuf,
+			httpClient:      srv.Client(),
+			readAdminToken:  func() string { return "tok" },
+			controlHost:     func() string { return "127.0.0.1" },
+			defaultPortFunc: func() int { return livePort },
+			getDataDir:      func() string { return t.TempDir() },
+			readGatewayID:   func(_ string) string { return "gw_svc_slow" },
+			stopOSService: func(_ context.Context, _ matchedServiceTarget) (bool, string, error) {
+				srv.Close()
+				time.Sleep(1050 * time.Millisecond)
+				return true, "macos-launchd", nil
+			},
+			sleep: func(_ time.Duration) {},
+		})
+		if code != 0 {
+			t.Fatalf("expected success when service stop closed listener right at deadline, exit=%d out=%s", code, out.String())
+		}
+		var okEnv struct {
+			OK   bool        `json:"ok"`
+			Data cliStopData `json:"data"`
+		}
+		if err := json.Unmarshal(out.Bytes(), &okEnv); err != nil {
+			t.Fatalf("unmarshal success json: %v", err)
+		}
+		if !okEnv.OK || !okEnv.Data.Stopped || !okEnv.Data.ServiceStopped {
+			t.Fatalf("expected stopped=true and service_stopped=true, got %+v", okEnv.Data)
 		}
 	})
 

@@ -439,16 +439,16 @@ func collectStatusDataWithOptions(ctx context.Context, port int, portExplicit, n
 
 	// Build candidate loopback probe targets: when --port is not explicitly provided, prioritize
 	// validated <dataDir>/runtime.json so custom `-port` or `-host ::1` instances are auto-discovered,
-	// falling back to configured default host/port if runtime.json is stale.
+	// ignoring leftover runtime.json when gateway.lock exists on disk but is no longer held.
+	lockHeld, lockExists := false, false
+	if deps.probeLockHeld != nil && dataDir != "" {
+		lockHeld, lockExists = deps.probeLockHeld(dataDir)
+	}
 	var runtimeMeta *gatewayRuntimeMetadata
-	if !portExplicit && deps.readRuntime != nil && dataDir != "" {
+	if !portExplicit && deps.readRuntime != nil && dataDir != "" && (!lockExists || lockHeld) {
 		if m, ok := deps.readRuntime(dataDir); ok {
 			runtimeMeta = m
 		}
-	}
-	lockHeld := false
-	if deps.probeLockHeld != nil && dataDir != "" {
-		lockHeld, _ = deps.probeLockHeld(dataDir)
 	}
 	if !portExplicit && lockHeld && runtimeMeta != nil && strings.TrimSpace(runtimeMeta.ControlHost) == "" {
 		data.Listen.Host = runtimeMeta.ListenHost

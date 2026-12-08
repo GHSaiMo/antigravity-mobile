@@ -168,7 +168,7 @@ Aggregates local gateway health, upstream Antigravity connection state, configur
 
 ### `mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]`
 
-Gracefully stops the running local Multigravity gateway via the 4-layer authenticated loopback control endpoint (`POST /api/v1/admin/shutdown`: loopback source + non-proxied + non-relay/non-E2EE + constant-time `admin_token`). When targeting the default data directory without `--no-service` and an OS background service is running, `mgy stop` also stops the OS service first to prevent keep-alive managers (`launchd` / `systemd` / Windows Task Scheduler) from immediately respawning the gateway.
+Gracefully stops the running local Multigravity gateway via the 4-layer authenticated loopback control endpoint (`POST /api/v1/admin/shutdown`: loopback source + non-proxied + non-relay/non-E2EE + constant-time `admin_token`). When an installed OS background service manages the targeted data directory and `--no-service` is not passed, `mgy stop` stops that matching OS service first to prevent keep-alive managers (`launchd` / `systemd` / Windows Task Scheduler) from immediately respawning the gateway.
 
 ```json
 {
