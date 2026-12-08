@@ -192,6 +192,7 @@ func TestFetchUpstreamTrajectoryBypassesIdleCacheWhenSummaryFresher(t *testing.T
 func TestAutomationsGetSidecarEventsRPCMergeAndReusePayload(t *testing.T) {
 	tmpHome := t.TempDir()
 	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
 	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
 	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
