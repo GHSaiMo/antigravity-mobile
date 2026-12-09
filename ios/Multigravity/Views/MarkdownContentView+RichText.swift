@@ -529,13 +529,17 @@ extension MarkdownContentView {
             text = autoLinkBareLocalPaths(in: text)
         }
         
+        let inlineMathCopyFallbacks: [String: String] = extractedMath.isEmpty
+            ? [:]
+            : Dictionary(uniqueKeysWithValues: extractedMath.map { ($0.token, $0.fallback) })
         var attr = renderInlineMarkdownNormalized(
             text,
             size: size,
             weight: weight,
             colorScheme: colorScheme,
             isStreaming: isStreaming,
-            enableInlineCopyLinks: enableInlineCopyLinks
+            enableInlineCopyLinks: enableInlineCopyLinks,
+            inlineMathCopyFallbacks: inlineMathCopyFallbacks
         )
         
         enum InlineOverlayOp {
@@ -2122,10 +2126,30 @@ extension MarkdownContentView {
         weight: Font.Weight = .regular,
         colorScheme: ColorScheme? = nil,
         isStreaming: Bool = false,
-        enableInlineCopyLinks: Bool = true
+        enableInlineCopyLinks: Bool = true,
+        inlineMathCopyFallbacks: [String: String] = [:]
     ) -> AttributedString {
         let sanitizedInput = InlineCopyActionRegistry.stripSpoofedInternalLinks(in: unwrappedText)
         let displayCleaned = stripWeChatDisplayPrefixes(in: sanitizedInput)
+        func resolveMathPlaceholders(_ raw: String) -> String {
+            guard !inlineMathCopyFallbacks.isEmpty, raw.contains("\u{E020}") else { return raw }
+            var resolved = raw
+            for (token, fallback) in inlineMathCopyFallbacks {
+                if resolved.contains(token) {
+                    resolved = resolved.replacingOccurrences(of: token, with: fallback)
+                }
+            }
+            return resolved
+        }
+        let cacheText: String = {
+            guard !inlineMathCopyFallbacks.isEmpty, displayCleaned.contains("\u{E020}") else {
+                return displayCleaned
+            }
+            let suffix = inlineMathCopyFallbacks.keys.sorted()
+                .map { "\($0)=\(inlineMathCopyFallbacks[$0] ?? "")" }
+                .joined(separator: "\u{001E}")
+            return displayCleaned + "\u{001F}" + suffix
+        }()
         let schemeTag: Int = {
             switch colorScheme {
             case .light: return 1
@@ -2135,7 +2159,7 @@ extension MarkdownContentView {
             }
         }()
         let cacheKey = InlineMarkdownCache.Key(
-            text: displayCleaned,
+            text: cacheText,
             sizeCenti: Int(size * 100),
             weight: weight,
             schemeTag: schemeTag,
@@ -2206,7 +2230,7 @@ extension MarkdownContentView {
                     attr.removeSubrange(startRange)
                     continue
                 }
-                let plainHighlightText = String(attr[innerRange].characters)
+                let plainHighlightText = resolveMathPlaceholders(String(attr[innerRange].characters))
                 if !plainHighlightText.isEmpty {
                     let copyURL = enableInlineCopyLinks
                         ? InlineCopyActionRegistry.shared.register(text: plainHighlightText, kind: .highlight, isStreaming: isStreaming)
@@ -2259,7 +2283,10 @@ extension MarkdownContentView {
         var activeExternalLabel = ""
         func flushExternalLinkLabel() {
             if enableInlineCopyLinks, !isStreaming, let url = activeExternalURL {
-                InlineCopyActionRegistry.shared.registerExternalLinkTitle(activeExternalLabel, for: Self.canonicalWebURL(url))
+                InlineCopyActionRegistry.shared.registerExternalLinkTitle(
+                    resolveMathPlaceholders(activeExternalLabel),
+                    for: Self.canonicalWebURL(url)
+                )
             }
             activeExternalURL = nil
             activeExternalLabel = ""

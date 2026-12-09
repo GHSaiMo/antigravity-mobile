@@ -1711,6 +1711,8 @@ public struct DesktopUpdateSheet: View {
         gatewayPollTask = Task { @MainActor in
             var sawRestarting = (gatewayStatus?.state == "restarting")
             var sawActiveUpdate = resumingActiveUpdate || isApplyingGateway || (gatewayStatus?.isInProgress == true)
+            var sawDisconnectDuringUpdate = false
+            var consecutiveIdleAfterUpdate = 0
             var consecutiveErrors = 0
             var errorStartedAt: Date? = nil
             let startedAt = Date()
@@ -1749,12 +1751,14 @@ public struct DesktopUpdateSheet: View {
                     if st.state == "restarting" {
                         sawRestarting = true
                         sawActiveUpdate = true
+                        consecutiveIdleAfterUpdate = 0
                         isWaitingGatewayReconnect = true
                         continue
                     }
 
                     if st.isInProgress {
                         sawActiveUpdate = true
+                        consecutiveIdleAfterUpdate = 0
                         continue
                     }
 
@@ -1791,6 +1795,35 @@ public struct DesktopUpdateSheet: View {
                         }
                         return
                     }
+
+                    let isIdleState = (st.state == "idle" || (st.state ?? "").isEmpty)
+                    if isIdleState && (sawDisconnectDuringUpdate || (sawActiveUpdate && Date().timeIntervalSince(startedAt) >= 4.0)) {
+                        consecutiveIdleAfterUpdate += 1
+                        if consecutiveIdleAfterUpdate >= 2 {
+                            isApplyingGateway = false
+                            isWaitingGatewayReconnect = false
+                            let refreshBaseURL = gatewayURL ?? pollBaseURL
+                            let finalStatus = (try? await APIClient.shared.fetchGatewaySelfUpdateStatus(baseURL: refreshBaseURL, refresh: true, channel: pollChannel)) ?? st
+                            gatewayStatus = finalStatus
+                            versionGuard.observeSelfUpdateStatus(finalStatus)
+                            onStatusUpdated?(status, finalStatus)
+                            let finalCur = finalStatus.currentVersion ?? ""
+                            let finalChanged = !finalCur.isEmpty && !previousVersion.isEmpty && finalCur != previousVersion
+                            let finalReached = !(expectedVersion ?? "").isEmpty && finalCur == expectedVersion
+                            if finalChanged || finalReached {
+                                gatewayMessageText = String(localized: "mgy 网关已升级至 v\(finalCur)")
+                                NotificationCenter.default.post(name: .gatewaySelfUpdateReconnected, object: nil)
+                            } else if finalStatus.updateAvailable == false {
+                                gatewayMessageText = finalStatus.stageMessage ?? String(localized: "mgy 网关更新完成")
+                                if sawDisconnectDuringUpdate {
+                                    NotificationCenter.default.post(name: .gatewaySelfUpdateReconnected, object: nil)
+                                }
+                            } else {
+                                gatewayErrorText = finalStatus.error ?? String(localized: "mgy 网关更新失败")
+                            }
+                            return
+                        }
+                    }
                 } catch {
                     if isRequestCancellation(error) { return }
                     consecutiveErrors += 1
@@ -1802,6 +1835,7 @@ public struct DesktopUpdateSheet: View {
                     // After entering restarting (or observing an active self-update before restart),
                     // brief network disconnects are expected while the host replaces & relaunches mgy.
                     if sawRestarting || isApplyingGateway || sawActiveUpdate {
+                        sawDisconnectDuringUpdate = true
                         isWaitingGatewayReconnect = true
                         if now.timeIntervalSince(errorStartedAt ?? now) >= reconnectGrace && consecutiveErrors >= 15 {
                             isApplyingGateway = false

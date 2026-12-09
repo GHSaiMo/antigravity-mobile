@@ -29,6 +29,7 @@ public struct MarkdownViewerSheet: View {
     @State private var showOriginalMarkdown: Bool = false
     @State private var showRawLatexSource: Bool = false
     @State private var pendingExternalLink: PendingExternalLink? = nil
+    @State private var preparedShareURL: URL? = nil
     
     public init(
         data: MarkdownFileViewerData,
@@ -81,28 +82,49 @@ public struct MarkdownViewerSheet: View {
         return activeRawMarkdown
     }
 
-    private var shareURL: URL? {
+    private var canShareDocument: Bool {
+        if let fileURL = data.cachedFileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+            return true
+        }
+        return !data.content.isEmpty
+    }
+
+    private var effectiveShareURL: URL? {
         if let fileURL = data.cachedFileURL, FileManager.default.fileExists(atPath: fileURL.path) {
             return fileURL
         }
-        guard !data.content.isEmpty else { return nil }
-        let baseName = data.title.isEmpty ? "document" : data.title
+        return preparedShareURL
+    }
+
+    private nonisolated static func writeShareFile(
+        content: String,
+        title: String,
+        uri: String,
+        id: String,
+        isLatex: Bool
+    ) -> URL? {
+        guard !content.isEmpty else { return nil }
+        let baseName = title.isEmpty ? "document" : title
         let safeName = baseName.replacingOccurrences(of: "/", with: "_")
         let lowerExt = (safeName as NSString).pathExtension.lowercased()
         let fileName: String = {
             if lowerExt == "md" || lowerExt == "markdown" || lowerExt == "tex" || lowerExt == "latex" {
                 return safeName
             }
-            return isLatexDocument ? "\(safeName).tex" : "\(safeName).md"
+            return isLatex ? "\(safeName).tex" : "\(safeName).md"
         }()
-        let uriKey = data.uri.isEmpty ? data.id : data.uri
+        let uriKey = uri.isEmpty ? id : uri
         let digest = SHA256.hash(data: Data(uriKey.utf8))
         let hashPrefix = digest.compactMap { String(format: "%02x", $0) }.prefix(8).joined()
         let tempDir = FileManager.default.temporaryDirectory.appendingPathComponent("md-share-\(hashPrefix)", isDirectory: true)
         try? FileManager.default.createDirectory(at: tempDir, withIntermediateDirectories: true)
         let tempURL = tempDir.appendingPathComponent(fileName)
-        try? data.content.write(to: tempURL, atomically: true, encoding: .utf8)
-        return tempURL
+        do {
+            try content.write(to: tempURL, atomically: true, encoding: .utf8)
+            return tempURL
+        } catch {
+            return nil
+        }
     }
     
     public var body: some View {
@@ -241,14 +263,23 @@ public struct MarkdownViewerSheet: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button(action: {
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        if shareURL != nil {
+                        if effectiveShareURL == nil, canShareDocument {
+                            preparedShareURL = Self.writeShareFile(
+                                content: data.content,
+                                title: data.title,
+                                uri: data.uri,
+                                id: data.id,
+                                isLatex: isLatexDocument
+                            )
+                        }
+                        if effectiveShareURL != nil {
                             isShowingDocumentPicker = true
                         }
                     }) {
                         Image(systemName: "square.and.arrow.down")
                             .font(.system(size: 16, weight: .semibold))
                     }
-                    .disabled(shareURL == nil)
+                    .disabled(!canShareDocument)
                     .accessibilityLabel("存储到“文件”")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -290,7 +321,7 @@ public struct MarkdownViewerSheet: View {
                         }
                         .accessibilityLabel("查看历史版本")
                     }
-                    if let url = shareURL {
+                    if let url = effectiveShareURL {
                         ShareLink(item: url, preview: SharePreview(data.title.isEmpty ? String(localized: "文档详情") : data.title)) {
                             Image(systemName: "square.and.arrow.up")
                                 .font(.system(size: 16, weight: .semibold))
@@ -299,7 +330,27 @@ public struct MarkdownViewerSheet: View {
                     }
                 }
             }
-            .task(id: "\(data.uri)|\(selectedSnapshot?.index ?? -1)|\(activeRawMarkdown.count)|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
+            .task(id: "\(data.id)|\(data.uri)|\(data.title)|\(data.content.count)|\(data.cachedFileURL?.path ?? "")") {
+                if let fileURL = data.cachedFileURL, FileManager.default.fileExists(atPath: fileURL.path) {
+                    preparedShareURL = fileURL
+                    return
+                }
+                guard !data.content.isEmpty else {
+                    preparedShareURL = nil
+                    return
+                }
+                let content = data.content
+                let title = data.title
+                let uri = data.uri
+                let id = data.id
+                let isLatex = isLatexDocument
+                let url = await Task.detached(priority: .utility) {
+                    Self.writeShareFile(content: content, title: title, uri: uri, id: id, isLatex: isLatex)
+                }.value
+                guard !Task.isCancelled else { return }
+                preparedShareURL = url
+            }
+            .task(id: "\(data.uri)|\(data.isLoading)|\(selectedSnapshot?.index ?? -1)|\(activeRawMarkdown.count)|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
                 let raw = activeRawMarkdown
                 showOriginalMarkdown = false
                 if isLatexDocument {
@@ -312,12 +363,14 @@ public struct MarkdownViewerSheet: View {
                       AIAssistManager.needsStepDetailTranslation(raw) else { return }
                 isTranslatingMarkdown = true
                 defer { isTranslatingMarkdown = false }
-                if let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(
+                let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(
                     raw,
                     kind: "artifact",
                     sourceModule: "ios.markdown_viewer",
                     cascadeId: cascadeId
-                ) {
+                )
+                guard !Task.isCancelled else { return }
+                if let tr {
                     translatedMarkdown = tr
                 }
             }
@@ -340,7 +393,7 @@ public struct MarkdownViewerSheet: View {
                 .presentationSizing(.page)
             }
             .sheet(isPresented: $isShowingDocumentPicker) {
-                if let url = shareURL {
+                if let url = effectiveShareURL {
                     DocumentExporterRepresentable(url: url) { _ in
                         UINotificationFeedbackGenerator().notificationOccurred(.success)
                         toastSuccessMessage = String(localized: "已保存至“文件”")
