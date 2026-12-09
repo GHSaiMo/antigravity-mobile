@@ -150,7 +150,21 @@ func isConfiguredAllowedOrigin(origin string) bool {
 }
 
 func sameOriginHost(u *url.URL, reqHost string) bool {
+	return sameOriginHostForRequest(u, reqHost, false, false)
+}
+
+func sameOriginHostForRequest(u *url.URL, reqHost string, reqIsHTTPS, reqIsExplicitHTTP bool) bool {
 	if u == nil || u.Hostname() == "" {
+		return false
+	}
+	scheme := strings.ToLower(u.Scheme)
+	if scheme != "http" && scheme != "https" {
+		return false
+	}
+	if reqIsHTTPS && scheme != "https" {
+		return false
+	}
+	if reqIsExplicitHTTP && scheme != "http" {
 		return false
 	}
 	reqHost = strings.TrimSpace(reqHost)
@@ -169,7 +183,7 @@ func sameOriginHost(u *url.URL, reqHost string) bool {
 	}
 	uPort := u.Port()
 	if uPort == "" {
-		switch strings.ToLower(u.Scheme) {
+		switch scheme {
 		case "https":
 			uPort = "443"
 		case "http":
@@ -177,9 +191,28 @@ func sameOriginHost(u *url.URL, reqHost string) bool {
 		}
 	}
 	if reqPort == "" {
-		return uPort == "" || uPort == "80" || uPort == "443"
+		if reqIsHTTPS {
+			return uPort == "443"
+		}
+		if reqIsExplicitHTTP {
+			return uPort == "80"
+		}
+		return uPort == "80" || uPort == "443"
 	}
 	return uPort == reqPort
+}
+
+func requestOriginSchemeHints(r *http.Request) (isHTTPS, isExplicitHTTP bool) {
+	if r == nil {
+		return false, false
+	}
+	if requestIsHTTPS(r) {
+		return true, false
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("X-Forwarded-Proto")), "http") {
+		return false, true
+	}
+	return false, false
 }
 
 // CookieWriteCSRFOK enforces same-origin protection for state-changing requests
@@ -203,6 +236,8 @@ func CookieWriteCSRFOK(r *http.Request) bool {
 		}
 	}
 
+	reqHTTPS, reqExplicitHTTP := requestOriginSchemeHints(r)
+
 	if origin != "" {
 		if origin == "null" {
 			return false
@@ -211,7 +246,7 @@ func CookieWriteCSRFOK(r *http.Request) bool {
 		if err != nil || u.Hostname() == "" {
 			return false
 		}
-		return sameOriginHost(u, r.Host)
+		return sameOriginHostForRequest(u, r.Host, reqHTTPS, reqExplicitHTTP)
 	}
 
 	if ref := strings.TrimSpace(r.Header.Get("Referer")); ref != "" {
@@ -222,7 +257,7 @@ func CookieWriteCSRFOK(r *http.Request) bool {
 		if err != nil || u.Hostname() == "" {
 			return false
 		}
-		return sameOriginHost(u, r.Host)
+		return sameOriginHostForRequest(u, r.Host, reqHTTPS, reqExplicitHTTP)
 	}
 
 	return true
@@ -236,11 +271,6 @@ func CookieWSOriginOK(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
-		if sfs != "same-origin" && sfs != "none" {
-			return false
-		}
-	}
 	origin := strings.TrimSpace(r.Header.Get("Origin"))
 	if origin == "" || origin == "null" {
 		return false
@@ -248,9 +278,15 @@ func CookieWSOriginOK(r *http.Request) bool {
 	if isConfiguredAllowedOrigin(origin) {
 		return true
 	}
+	if sfs := strings.ToLower(strings.TrimSpace(r.Header.Get("Sec-Fetch-Site"))); sfs != "" {
+		if sfs != "same-origin" && sfs != "none" {
+			return false
+		}
+	}
 	u, err := url.Parse(origin)
 	if err != nil || u.Hostname() == "" {
 		return false
 	}
-	return sameOriginHost(u, r.Host)
+	reqHTTPS, reqExplicitHTTP := requestOriginSchemeHints(r)
+	return sameOriginHostForRequest(u, r.Host, reqHTTPS, reqExplicitHTTP)
 }

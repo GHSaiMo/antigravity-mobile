@@ -198,6 +198,14 @@ type InnerHTTPReqMeta struct {
 }
 
 func decodeInnerHTTPRequest(plainBytes []byte) (method, path string, headers map[string]string, body []byte, tsMs int64, reqID string, errStatus int, errCode string) {
+	return decodeInnerHTTPRequestWithBudget(plainBytes, nil, nil)
+}
+
+// decodeInnerHTTPRequestWithBudget decodes a decrypted inner HTTP request envelope.
+// When first == FrameTypeBinFlate and the decompressed payload exceeds largeRPCBodyThreshold,
+// reserveExtra (if non-nil) is invoked before buffering past 1 MiB so tiny deflate bombs cannot
+// bypass MaxConcurrentLargeRPCs / MaxInflightLargeRPCBytes.
+func decodeInnerHTTPRequestWithBudget(plainBytes []byte, reserveExtra func(bytes int64) bool, releaseExtra func()) (method, path string, headers map[string]string, body []byte, tsMs int64, reqID string, errStatus int, errCode string) {
 	if len(plainBytes) == 0 {
 		return "", "", nil, nil, 0, "", http.StatusBadRequest, "invalid_inner_request"
 	}
@@ -206,13 +214,45 @@ func decodeInnerHTTPRequest(plainBytes []byte) (method, path string, headers map
 		var unpacked []byte
 		if first == FrameTypeBinFlate {
 			fr := flate.NewReader(bytes.NewReader(plainBytes[1:]))
-			var err error
-			unpacked, err = io.ReadAll(io.LimitReader(fr, MaxEncryptedRPCBytes+1))
-			_ = fr.Close()
-			if err != nil {
-				return "", "", nil, nil, 0, "", http.StatusBadRequest, "invalid_inner_request"
+			if reserveExtra != nil {
+				prefix, pErr := io.ReadAll(io.LimitReader(fr, largeRPCBodyThreshold+1))
+				if pErr != nil {
+					_ = fr.Close()
+					return "", "", nil, nil, 0, "", http.StatusBadRequest, "invalid_inner_request"
+				}
+				if int64(len(prefix)) <= largeRPCBodyThreshold {
+					unpacked = prefix
+				} else {
+					if !reserveExtra(MaxEncryptedRPCBytes) {
+						_ = fr.Close()
+						return "", "", nil, nil, 0, "", http.StatusTooManyRequests, "e2ee_rpc_busy"
+					}
+					remLimit := int64(MaxEncryptedRPCBytes+1) - int64(len(prefix))
+					rest, rErr := io.ReadAll(io.LimitReader(fr, remLimit))
+					_ = fr.Close()
+					if rErr != nil {
+						if releaseExtra != nil {
+							releaseExtra()
+						}
+						return "", "", nil, nil, 0, "", http.StatusBadRequest, "invalid_inner_request"
+					}
+					unpacked = make([]byte, len(prefix)+len(rest))
+					copy(unpacked, prefix)
+					copy(unpacked[len(prefix):], rest)
+				}
+			} else {
+				var err error
+				unpacked, err = io.ReadAll(io.LimitReader(fr, MaxEncryptedRPCBytes+1))
+				_ = fr.Close()
+				if err != nil {
+					return "", "", nil, nil, 0, "", http.StatusBadRequest, "invalid_inner_request"
+				}
 			}
+			_ = fr.Close()
 			if len(unpacked) > MaxEncryptedRPCBytes {
+				if releaseExtra != nil {
+					releaseExtra()
+				}
 				return "", "", nil, nil, 0, "", http.StatusRequestEntityTooLarge, "payload_too_large"
 			}
 		} else {
@@ -258,6 +298,8 @@ const maxE2EECompressBytes = 32 << 20 // 32 MiB: keep large conversation lists d
 func isRestrictedInnerHeader(name string) bool {
 	lower := strings.ToLower(strings.TrimSpace(name))
 	switch lower {
+	case "x-mgy-queue-aware", "x-mgy-draft-scope", "x-mgy-lang":
+		return false
 	case "accept-encoding", "cf-connecting-ip", "cf-ipcountry", "cf-ray",
 		"x-forwarded-for", "x-forwarded-proto", "x-forwarded-host", "x-real-ip", "forwarded":
 		return true
@@ -735,18 +777,45 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// Decrypt in-place into encBody[NonceSize:] to eliminate a second full-payload allocation.
+	// Hold any large-body reservation until innerBody is consumed by InnerHandler.ServeHTTP,
+	// because plainBytes and FrameTypeBinRaw's innerBody alias encBody's backing array.
 	plainBytes, err := DecryptWithAEADInPlace(aead, encBody, FrameAAD(deviceID, "c2s"))
 	encBody = nil
-	releaseLargeBudget()
 	if err != nil {
+		releaseLargeBudget()
 		h.recordDecryptFailure(r, deviceID)
 		writeE2EEError(w, http.StatusUnauthorized, "e2ee_decrypt_failed")
 		return
 	}
 
-	innerMethod, innerPath, innerHeaders, innerBody, tsMs, reqID, errStatus, errCode := decodeInnerHTTPRequest(plainBytes)
+	var reserveFlate func(int64) bool
+	if h.rpcLargeBudget != nil {
+		reserveFlate = func(need int64) bool {
+			if reservedLargeBytes > 0 {
+				if need <= reservedLargeBytes {
+					return true
+				}
+				delta := need - reservedLargeBytes
+				if !h.rpcLargeBudget.grow(delta) {
+					return false
+				}
+				reservedLargeBytes += delta
+				return true
+			}
+			if !h.rpcLargeBudget.acquire(need) {
+				return false
+			}
+			reservedLargeBytes = need
+			return true
+		}
+	}
+	innerMethod, innerPath, innerHeaders, innerBody, tsMs, reqID, errStatus, errCode := decodeInnerHTTPRequestWithBudget(plainBytes, reserveFlate, nil)
 	plainBytes = nil
 	if errCode != "" {
+		releaseLargeBudget()
+		if errStatus == http.StatusTooManyRequests {
+			w.Header().Set("Retry-After", "1")
+		}
 		writeE2EEError(w, errStatus, errCode)
 		return
 	}
@@ -772,6 +841,7 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 			case ErrReplayClockSkew:
 				w.Header().Set("Content-Type", "application/json; charset=utf-8")
 				w.Header().Set("Cache-Control", "no-store")
+				w.Header().Set("X-Mgy-Error", ErrReplayClockSkew)
 				w.Header().Set(HeaderE2EECaps, SupportedCaps)
 				w.WriteHeader(http.StatusUnauthorized)
 				_ = json.NewEncoder(w).Encode(map[string]any{
@@ -821,14 +891,16 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 			innerReq.Header.Set("Accept-Language", al)
 		}
 	}
-	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
-		innerReq.Header.Set("CF-Connecting-IP", cfIP)
-	}
-	if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
-		innerReq.Header.Set("CF-Ray", cfRay)
-	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		innerReq.Header.Set("X-Forwarded-For", xff)
+	if isTrustedOuterProxyHop(r) {
+		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+			innerReq.Header.Set("CF-Connecting-IP", cfIP)
+		}
+		if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
+			innerReq.Header.Set("CF-Ray", cfRay)
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			innerReq.Header.Set("X-Forwarded-For", xff)
+		}
 	}
 	innerReq.Header.Set("X-Forwarded-Proto", "https")
 
@@ -837,9 +909,11 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 		maxRespBytes = MaxRelayResponseBytes
 	}
 	rec := newBufferedResponseWriterWithBudget(maxRespBytes, h.rpcLargeBudget, largeRPCBodyThreshold)
+	rec.parentHeldSlot = reservedLargeBytes > 0
 	defer rec.releaseBudget()
 	h.InnerHandler.ServeHTTP(rec, innerReq)
 	innerBody = nil
+	releaseLargeBudget()
 	if rec.budgetBusy {
 		rec.releaseBudget()
 		w.Header().Set("Retry-After", "1")
@@ -1045,6 +1119,7 @@ type bufferedResponseWriter struct {
 	budget          *largeBodyBudget
 	budgetThreshold int64
 	reservedBytes   int64
+	parentHeldSlot  bool
 	budgetBusy      bool
 }
 
@@ -1064,7 +1139,11 @@ func newBufferedResponseWriterWithBudget(maxBytes int, budget *largeBodyBudget, 
 
 func (b *bufferedResponseWriter) releaseBudget() {
 	if b.reservedBytes > 0 && b.budget != nil {
-		b.budget.release(b.reservedBytes)
+		if b.parentHeldSlot {
+			b.budget.releaseBytesOnly(b.reservedBytes)
+		} else {
+			b.budget.release(b.reservedBytes)
+		}
 		b.reservedBytes = 0
 	}
 }
@@ -1099,7 +1178,13 @@ func (b *bufferedResponseWriter) Write(p []byte) (int, error) {
 					reserve = cl
 				}
 			}
-			if !b.budget.acquire(reserve) {
+			ok := false
+			if b.parentHeldSlot {
+				ok = b.budget.grow(reserve)
+			} else {
+				ok = b.budget.acquire(reserve)
+			}
+			if !ok {
 				b.budgetBusy = true
 				b.body = bytes.Buffer{}
 				return 0, io.ErrShortWrite

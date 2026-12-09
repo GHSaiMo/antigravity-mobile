@@ -41,42 +41,77 @@ func normalizeRateLimitIP(raw string) string {
 	return s
 }
 
+// isTrustedOuterProxyHop reports whether the outer HTTP request arrived over a trusted
+// hop (loopback local proxy/cloudflared or authenticated relay_v1 transport) whose
+// forwarding headers may be honored. Direct LAN/private peers are NOT trusted.
+func isTrustedOuterProxyHop(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	if IsRelayTransport(r.Context()) {
+		return true
+	}
+	peer := outerPeerIP(r.RemoteAddr)
+	if peer == "" || strings.EqualFold(peer, "localhost") {
+		return true
+	}
+	if addr, err := netip.ParseAddr(peer); err == nil {
+		return addr.Unmap().IsLoopback()
+	}
+	return false
+}
+
+func outerPeerIP(remoteAddr string) string {
+	peer := strings.TrimSpace(remoteAddr)
+	if h, _, err := net.SplitHostPort(peer); err == nil && h != "" {
+		peer = h
+	}
+	return strings.Trim(peer, "[]")
+}
+
 func extractClientIP(r *http.Request) string {
 	if r == nil {
 		return ""
 	}
-	peer := strings.TrimSpace(r.RemoteAddr)
-	if h, _, err := net.SplitHostPort(peer); err == nil && h != "" {
-		peer = h
-	}
-	peer = strings.Trim(peer, "[]")
+	peer := outerPeerIP(r.RemoteAddr)
+	isRelay := IsRelayTransport(r.Context())
 
-	trustedPeer := IsRelayTransport(r.Context())
-	if !trustedPeer {
-		if addr, err := netip.ParseAddr(peer); err == nil {
-			addr = addr.Unmap()
-			if addr.IsLoopback() || addr.IsPrivate() {
-				trustedPeer = true
+	if isTrustedOuterProxyHop(r) {
+		cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP"))
+		hasCFRay := strings.TrimSpace(r.Header.Get("CF-Ray")) != ""
+		xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For"))
+		realIP := strings.TrimSpace(r.Header.Get("X-Real-IP"))
+
+		// Authoritative Cloudflare Tunnel / CF-fronted relay requests carry CF-Ray.
+		// Ignore client-forged bare CF-Connecting-IP behind non-CF local proxies or direct VPS relays.
+		if hasCFRay {
+			if cf != "" {
+				if addr, err := netip.ParseAddr(strings.Trim(cf, "[]")); err == nil {
+					return normalizeRateLimitIP(addr.String())
+				}
+			}
+			if !isRelay {
+				return normalizeRateLimitIP(peer)
 			}
 		}
-	}
-
-	if trustedPeer {
-		if cf := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cf != "" {
+		if !isRelay && cf != "" && xff == "" && realIP == "" {
 			if addr, err := netip.ParseAddr(strings.Trim(cf, "[]")); err == nil {
 				return normalizeRateLimitIP(addr.String())
 			}
 		}
-		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+		// Prefer rightmost valid X-Forwarded-For entry (appended by our nearest trusted hop).
+		if xff != "" {
 			parts := strings.Split(xff, ",")
 			for i := len(parts) - 1; i >= 0; i-- {
 				cand := strings.Trim(strings.TrimSpace(parts[i]), "[]")
 				if addr, err := netip.ParseAddr(cand); err == nil {
-					addr = addr.Unmap()
-					if !addr.IsLoopback() && !addr.IsPrivate() {
-						return normalizeRateLimitIP(addr.String())
-					}
+					return normalizeRateLimitIP(addr.String())
 				}
+			}
+		}
+		if !isRelay && realIP != "" {
+			if addr, err := netip.ParseAddr(strings.Trim(realIP, "[]")); err == nil {
+				return normalizeRateLimitIP(addr.String())
 			}
 		}
 	}
@@ -274,6 +309,18 @@ func (b *largeBodyBudget) release(reservedBytes int64) {
 	if b.inflightCount > 0 {
 		b.inflightCount--
 	}
+	b.inflightBytes -= reservedBytes
+	if b.inflightBytes < 0 {
+		b.inflightBytes = 0
+	}
+}
+
+func (b *largeBodyBudget) releaseBytesOnly(reservedBytes int64) {
+	if reservedBytes <= 0 {
+		return
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.inflightBytes -= reservedBytes
 	if b.inflightBytes < 0 {
 		b.inflightBytes = 0

@@ -77,6 +77,8 @@ type AuthStore struct {
 	lastSeenCh chan lastSeenUpdate
 	stopCh     chan struct{}
 	workerDone chan struct{}
+	bgMu       sync.Mutex
+	bgClosed   bool
 	bgWG       sync.WaitGroup
 	closeOnce  sync.Once
 
@@ -307,6 +309,9 @@ func (s *AuthStore) Close() {
 		return
 	}
 	s.closeOnce.Do(func() {
+		s.bgMu.Lock()
+		s.bgClosed = true
+		s.bgMu.Unlock()
 		close(s.stopCh)
 		<-s.workerDone
 		s.bgWG.Wait()
@@ -526,7 +531,8 @@ func (s *AuthStore) AddDevice(dev PairedDevice) error {
 	s.mu.Unlock()
 
 	err := s.persistSnapshot(snap, seq)
-	if err == nil && rotated {
+	if rotated {
+		// In-memory credentials were already rotated; always invalidate old sessions/WS even if disk persistence failed.
 		s.RevokeDeviceSessions(dev.DeviceID)
 		if rotateCb != nil {
 			rotateCb(dev.DeviceID)
@@ -587,15 +593,23 @@ func (s *AuthStore) ValidateToken(rawToken string) (*PairedDevice, bool) {
 	if isLegacy && hash != "" {
 		expectedLegacy := LegacyHashToken(rawToken)
 		auditInfo("TOKEN_MIGRATION", "device_id", deviceID, "detail", "legacy unsalted hash upgraded to salted hash")
+		s.bgMu.Lock()
+		if s.bgClosed {
+			s.bgMu.Unlock()
+			devCopy := dev
+			return &devCopy, true
+		}
 		if s.stopCh != nil {
 			select {
 			case <-s.stopCh:
+				s.bgMu.Unlock()
 				devCopy := dev
 				return &devCopy, true
 			default:
 			}
 		}
 		s.bgWG.Add(1)
+		s.bgMu.Unlock()
 		go func() {
 			defer s.bgWG.Done()
 			s.mu.Lock()
@@ -840,11 +854,10 @@ func (s *AuthStore) RemoveDevice(deviceID string) error {
 	s.mu.Unlock()
 
 	err := s.persistSnapshot(snap, seq)
-	if err == nil {
-		s.RevokeDeviceSessions(deviceID)
-		if cb != nil {
-			cb(deviceID)
-		}
+	// In-memory device entry was already deleted; always revoke active sessions/WS even if disk persistence failed.
+	s.RevokeDeviceSessions(deviceID)
+	if cb != nil {
+		cb(deviceID)
 	}
 	return err
 }

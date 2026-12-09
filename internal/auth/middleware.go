@@ -471,6 +471,7 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 		if !ok || device == nil {
 			auditWarn("AUTH_FAILURE", "reason", "invalid_or_revoked_token", "ip", ExtractClientIP(r), "path", r.URL.Path)
 			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("X-Mgy-Error", "invalid_auth")
 			w.WriteHeader(http.StatusUnauthorized)
 			json.NewEncoder(w).Encode(map[string]string{
 				"error": "unauthorized: invalid or revoked token",

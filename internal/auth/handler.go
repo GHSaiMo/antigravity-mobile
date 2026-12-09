@@ -790,9 +790,11 @@ func (h *AuthHandler) HandleEndpoints(w http.ResponseWriter, r *http.Request) {
 	}
 
 	allEndpoints := h.GetEndpointsForDevice(e2eeReady)
-	// SEC-AUDIT M-5: If the request comes from an external public IP (via proxy/tunnel)
+	// SEC-AUDIT M-5: If the request comes from an external public IP, reverse proxy/tunnel, or relay
 	// and caller is not authenticated, redact private LAN endpoints to avoid leaking internal topology.
-	isExternal := IsProxiedRequest(r)
+	isExternal := IsProxiedRequest(r) ||
+		e2ee.IsRelayTransport(r.Context()) ||
+		(!IsLoopbackAddr(r.RemoteAddr) && !IsPrivateLANAddr(r.RemoteAddr))
 	if isExternal && !authed {
 		safeEndpoints := make([]EndpointInfo, 0, len(allEndpoints))
 		for _, ep := range allEndpoints {

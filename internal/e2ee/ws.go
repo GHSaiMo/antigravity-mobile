@@ -213,14 +213,18 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 			innerHeaders.Set("Accept-Language", al)
 		}
 	}
-	if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
-		innerHeaders.Set("CF-Connecting-IP", cfIP)
-	}
-	if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
-		innerHeaders.Set("CF-Ray", cfRay)
-	}
-	if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
-		innerHeaders.Set("X-Forwarded-For", xff)
+	if isTrustedOuterProxyHop(r) {
+		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
+			innerHeaders.Set("CF-Connecting-IP", cfIP)
+		}
+		if cfRay := strings.TrimSpace(r.Header.Get("CF-Ray")); cfRay != "" {
+			innerHeaders.Set("CF-Ray", cfRay)
+		}
+		if xff := strings.TrimSpace(r.Header.Get("X-Forwarded-For")); xff != "" {
+			innerHeaders.Set("X-Forwarded-For", xff)
+		}
+	} else if peerIP := outerPeerIP(r.RemoteAddr); peerIP != "" {
+		innerHeaders.Set("X-Forwarded-For", peerIP)
 	}
 	innerHeaders.Set("X-Forwarded-Proto", "https")
 
@@ -230,6 +234,9 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 		WriteBufferPool:  e2eeWSUpgrader.WriteBufferPool,
 	}
 	innerWS, resp, err := dialer.Dial("ws://"+localAddr+openReq.Path, innerHeaders)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
 		code := websocket.CloseInternalServerErr
 		if resp != nil && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode == http.StatusForbidden) {

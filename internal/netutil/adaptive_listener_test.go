@@ -368,3 +368,52 @@ func TestAdaptiveListener_MalformedProxyHeaderFailsClosed(t *testing.T) {
 		t.Fatal("timed out waiting for malformed PROXY header failure")
 	}
 }
+
+func TestAdaptiveConn_ConcurrentSetReadDeadlineWithSniffPreservesDeadline(t *testing.T) {
+	baseListener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	defer baseListener.Close()
+
+	adaptive := NewAdaptiveListener(baseListener)
+	defer adaptive.Close()
+
+	for i := 0; i < 8; i++ {
+		client, err := net.Dial("tcp", baseListener.Addr().String())
+		if err != nil {
+			t.Fatalf("dial %d: %v", i, err)
+		}
+		srvConn, err := adaptive.Accept()
+		if err != nil {
+			_ = client.Close()
+			t.Fatalf("accept %d: %v", i, err)
+		}
+		// Write a plain HTTP first line so sniff() finishes cleanly via ErrNoProxyProtocol,
+		// then leave the socket open to verify a short read deadline is preserved.
+		_, _ = client.Write([]byte("GET / HTTP/1.1\r\n"))
+
+		deadline := time.Now().Add(80 * time.Millisecond)
+		done := make(chan struct{})
+		go func() {
+			defer close(done)
+			_ = srvConn.SetReadDeadline(deadline)
+		}()
+		buf := make([]byte, 64)
+		_, _ = srvConn.Read(buf)
+		<-done
+
+		// Subsequent read with no more data MUST hit the deadline, not block forever.
+		start := time.Now()
+		_, readErr := srvConn.Read(buf)
+		elapsed := time.Since(start)
+		_ = srvConn.Close()
+		_ = client.Close()
+		if readErr == nil {
+			t.Fatalf("iter %d: expected timeout error, got nil", i)
+		}
+		if elapsed > 1*time.Second {
+			t.Fatalf("iter %d: read deadline appears cleared (took %v)", i, elapsed)
+		}
+	}
+}

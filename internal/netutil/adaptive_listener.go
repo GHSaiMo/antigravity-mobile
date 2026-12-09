@@ -133,8 +133,8 @@ func (c *adaptiveConn) sniff() {
 	c.deadlineMu.Lock()
 	restoreDeadline := c.readDeadline
 	c.sniffDone.Store(true)
-	c.deadlineMu.Unlock()
 	_ = c.Conn.SetReadDeadline(restoreDeadline)
+	c.deadlineMu.Unlock()
 
 	if parseErr == nil {
 		if header != nil && header.SourceAddr != nil {
@@ -196,10 +196,9 @@ func (c *adaptiveConn) RemoteAddr() net.Addr {
 
 func (c *adaptiveConn) SetReadDeadline(t time.Time) error {
 	c.deadlineMu.Lock()
+	defer c.deadlineMu.Unlock()
 	c.readDeadline = t
-	done := c.sniffDone.Load()
-	c.deadlineMu.Unlock()
-	if done {
+	if c.sniffDone.Load() {
 		return c.Conn.SetReadDeadline(t)
 	}
 	return nil
@@ -207,13 +206,12 @@ func (c *adaptiveConn) SetReadDeadline(t time.Time) error {
 
 func (c *adaptiveConn) SetDeadline(t time.Time) error {
 	c.deadlineMu.Lock()
+	defer c.deadlineMu.Unlock()
 	c.readDeadline = t
-	done := c.sniffDone.Load()
-	c.deadlineMu.Unlock()
 	if err := c.Conn.SetWriteDeadline(t); err != nil {
 		return err
 	}
-	if done {
+	if c.sniffDone.Load() {
 		return c.Conn.SetReadDeadline(t)
 	}
 	return nil
