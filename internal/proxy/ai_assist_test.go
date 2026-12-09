@@ -2043,7 +2043,7 @@ func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellF
 }
 
 func TestStepDetailTranslateStrictScopeGates(t *testing.T) {
-	t.Setenv("MGY_DATA_DIR", t.TempDir())
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
 	p := &Proxy{}
 	calls := 0
 	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {

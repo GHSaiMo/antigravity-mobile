@@ -521,7 +521,7 @@ func TestHandleCreateProject_UpstreamAndOfflineAndValidation(t *testing.T) {
 	if err := json.Unmarshal(wGit.Body.Bytes(), &respGit); err != nil {
 		t.Fatal(err)
 	}
-	if !respGit.OK || respGit.AlreadyExists || respGit.Project.Name != "my-git-app" || respGit.Project.Path != gitDir {
+	if !respGit.OK || respGit.AlreadyExists || respGit.Project.Name != "my-git-app" || !sameLocalPath(evalSymlinksExistingPrefix(respGit.Project.Path), evalSymlinksExistingPrefix(gitDir)) {
 		t.Fatalf("unexpected git create resp: %+v", respGit)
 	}
 	if len(createPayloads) != 1 {
@@ -548,7 +548,7 @@ func TestHandleCreateProject_UpstreamAndOfflineAndValidation(t *testing.T) {
 	}
 	found := false
 	for _, item := range projects {
-		if sameLocalPath(item.Path, normalDir) && item.Name == "notes" {
+		if sameLocalPath(evalSymlinksExistingPrefix(item.Path), evalSymlinksExistingPrefix(normalDir)) && item.Name == "notes" {
 			found = true
 			break
 		}
