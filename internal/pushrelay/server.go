@@ -34,8 +34,8 @@ var (
 )
 
 // defaultCloudflareCIDRs lists Cloudflare's published edge proxy IPv4/IPv6 ranges so
-// CF-Connecting-IP is trusted only when the TCP peer is actually Cloudflare, loopback,
-// private, or listed in Config.TrustedProxyCIDRs.
+// CF-Connecting-IP is trusted only when the TCP peer is actually Cloudflare or listed
+// in Config.TrustedProxyCIDRs.
 var defaultCloudflareCIDRs = mustParseCIDRs([]string{
 	"173.245.48.0/20",
 	"103.21.244.0/22",
@@ -292,9 +292,6 @@ func (s *Server) isTrustedProxyPeer(remoteAddr string) bool {
 	if ip == nil {
 		return false
 	}
-	if ip.IsLoopback() || ip.IsPrivate() {
-		return true
-	}
 	for _, cidr := range s.trustedProxyCIDRs {
 		if cidr != nil && cidr.Contains(ip) {
 			return true
@@ -359,9 +356,14 @@ func (s *Server) handleAPNsAlert(w http.ResponseWriter, r *http.Request, rawBody
 		return
 	}
 
-	deviceToken := strings.TrimSpace(body.DeviceToken)
+	deviceToken := strings.ToLower(strings.TrimSpace(body.DeviceToken))
 	if !hexTokenRe.MatchString(deviceToken) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid device_token"}, nil)
+		return
+	}
+	collapseID := strings.TrimSpace(body.CollapseID)
+	if collapseID != "" && !safeCollapseKeyRe.MatchString(collapseID) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid collapse_id"}, nil)
 		return
 	}
 	title := strings.TrimSpace(body.Title)
@@ -449,11 +451,8 @@ func (s *Server) handleAPNsAlert(w http.ResponseWriter, r *http.Request, rawBody
 		"apns-priority":   "10",
 		"apns-expiration": strconv.FormatInt(s.nowFunc().Unix()+apnsTTLAlertSec, 10),
 	}
-	if cid := strings.TrimSpace(body.CollapseID); cid != "" {
-		if len(cid) > 64 {
-			cid = cid[:64]
-		}
-		extraHeaders["apns-collapse-id"] = cid
+	if collapseID != "" {
+		extraHeaders["apns-collapse-id"] = collapseID
 	}
 
 	start := s.nowFunc()
@@ -481,7 +480,7 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 		return
 	}
 
-	deviceToken := strings.TrimSpace(body.DeviceToken)
+	deviceToken := strings.ToLower(strings.TrimSpace(body.DeviceToken))
 	if !hexTokenRe.MatchString(deviceToken) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid device_token"}, nil)
 		return
@@ -498,8 +497,9 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 		bgCascadeID = bgCascadeID[:128]
 	}
 	bgCollapseID := strings.TrimSpace(body.CollapseID)
-	if len(bgCollapseID) > 64 {
-		bgCollapseID = bgCollapseID[:64]
+	if bgCollapseID != "" && !safeCollapseKeyRe.MatchString(bgCollapseID) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid collapse_id"}, nil)
+		return
 	}
 	bgSig := action + "|" + bgCascadeID + "|" + bgCollapseID
 
@@ -605,7 +605,7 @@ func (s *Server) handleAPNsLiveActivity(w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	pushToken := strings.TrimSpace(body.PushToken)
+	pushToken := strings.ToLower(strings.TrimSpace(body.PushToken))
 	if !hexTokenRe.MatchString(pushToken) {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid push_token"}, nil)
 		return
@@ -614,6 +614,14 @@ func (s *Server) handleAPNsLiveActivity(w http.ResponseWriter, r *http.Request, 
 	if event != "start" && event != "update" && event != "end" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "event must be start, update, or end"}, nil)
 		return
+	}
+	laCollapseID := ""
+	if event != "start" {
+		laCollapseID = strings.TrimSpace(body.CollapseID)
+		if laCollapseID != "" && !safeCollapseKeyRe.MatchString(laCollapseID) {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "invalid collapse_id"}, nil)
+			return
+		}
 	}
 	if body.ContentState == nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"ok": false, "error": "content_state object is required"}, nil)
@@ -737,13 +745,8 @@ func (s *Server) handleAPNsLiveActivity(w http.ResponseWriter, r *http.Request, 
 		"apns-priority":   priority,
 		"apns-expiration": strconv.FormatInt(nowSec+ttlSec, 10),
 	}
-	if event != "start" {
-		if cid := strings.TrimSpace(body.CollapseID); cid != "" {
-			if len(cid) > 64 {
-				cid = cid[:64]
-			}
-			extraHeaders["apns-collapse-id"] = cid
-		}
+	if event != "start" && laCollapseID != "" {
+		extraHeaders["apns-collapse-id"] = laCollapseID
 	}
 
 	start := s.nowFunc()

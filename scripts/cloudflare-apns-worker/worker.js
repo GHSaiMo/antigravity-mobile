@@ -35,11 +35,13 @@ let cachedSigningKey = null;
 let cachedKeyFingerprint = "";
 let cachedJWT = "";
 let cachedJWTIssuedAt = 0;
+let inflightAPNsJWTRefresh = null;
 
 let cachedFCMSigningKey = null;
 let cachedFCMKeyFingerprint = "";
 let cachedFCMAccessToken = "";
 let cachedFCMAccessTokenExpiresAt = 0;
+let inflightFCMRefresh = null;
 
 // Per-token coalescing & tiered rate limits
 const TOKEN_THROTTLE_MAX_ENTRIES = 2000;
@@ -162,10 +164,51 @@ function newTokenEntry(now) {
   };
 }
 
-function checkTokenThrottle(rawToken, event, priority, dedupSig = "", keyPrefix = "") {
+async function sha256Hex(str) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(str));
+  return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function readRequestTextLimited(request, maxBytes) {
+  if (!request.body || typeof request.body.getReader !== "function") {
+    const text = await request.text();
+    if (new TextEncoder().encode(text).byteLength > maxBytes) {
+      return { tooLarge: true, text: "" };
+    }
+    return { tooLarge: false, text };
+  }
+  const reader = request.body.getReader();
+  const chunks = [];
+  let totalBytes = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (!value) continue;
+      totalBytes += value.byteLength;
+      if (totalBytes > maxBytes) {
+        try { await reader.cancel(); } catch {}
+        return { tooLarge: true, text: "" };
+      }
+      chunks.push(value);
+    }
+  } finally {
+    try { reader.releaseLock(); } catch {}
+  }
+  const combined = new Uint8Array(totalBytes);
+  let offset = 0;
+  for (const c of chunks) {
+    combined.set(c, offset);
+    offset += c.byteLength;
+  }
+  return { tooLarge: false, text: new TextDecoder().decode(combined) };
+}
+
+async function checkTokenThrottle(rawToken, event, priority, dedupSig = "", keyPrefix = "") {
   const now = Date.now();
   const kind = keyPrefix || (event === "alert" ? "a" : event === "background" ? "bg" : "la");
-  const key = `${kind}:${rawToken.slice(0, 16)}:${rawToken.slice(-8)}`;
+  const digest = await sha256Hex(rawToken);
+  const key = `${kind}:${digest}`;
   if (!tokenThrottleMap.has(key)) {
     evictMapFIFO(tokenThrottleMap, TOKEN_THROTTLE_MAX_ENTRIES, TOKEN_ENTRY_IDLE_EVICT_MS, now);
   }
@@ -414,7 +457,7 @@ export default {
       return relayRateLimitResponse("RelayRateLimited", RELAY_BURST_RETRY_AFTER_SEC);
     }
 
-    // Enforce strict request size cap before parsing
+    // Enforce strict request size cap incrementally while streaming chunks
     const contentLength = Number(request.headers.get("content-length") || "0");
     if (contentLength > MAX_REQUEST_BYTES) {
       return jsonResponse({ ok: false, error: "payload too large" }, 413);
@@ -422,12 +465,13 @@ export default {
 
     let rawText;
     try {
-      rawText = await request.text();
+      const readRes = await readRequestTextLimited(request, MAX_REQUEST_BYTES);
+      if (readRes.tooLarge) {
+        return jsonResponse({ ok: false, error: "payload too large" }, 413);
+      }
+      rawText = readRes.text;
     } catch {
       return jsonResponse({ ok: false, error: "failed to read request body" }, 400);
-    }
-    if (new TextEncoder().encode(rawText).byteLength > MAX_REQUEST_BYTES) {
-      return jsonResponse({ ok: false, error: "payload too large" }, 413);
     }
 
     let body;
@@ -435,6 +479,9 @@ export default {
       body = JSON.parse(rawText);
     } catch {
       return jsonResponse({ ok: false, error: "invalid json" }, 400);
+    }
+    if (!body || typeof body !== "object" || Array.isArray(body)) {
+      return jsonResponse({ ok: false, error: "json body must be an object" }, 400);
     }
 
     if (url.pathname === "/v1/push/alert") {
@@ -464,9 +511,13 @@ async function handleAlertPush(body, env, clientIP) {
     return jsonResponse({ ok: false, error: "relay not configured" }, 500);
   }
 
-  const deviceToken = String(body.device_token || "").trim();
+  const deviceToken = String(body.device_token || "").trim().toLowerCase();
   if (!HEX_TOKEN_RE.test(deviceToken)) {
     return jsonResponse({ ok: false, error: "invalid device_token" }, 400);
+  }
+  const alertCollapseId = body.collapse_id ? String(body.collapse_id).trim() : "";
+  if (alertCollapseId && !SAFE_COLLAPSE_KEY_RE.test(alertCollapseId)) {
+    return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
   }
 
   const title = String(body.title || "").trim();
@@ -491,7 +542,7 @@ async function handleAlertPush(body, env, clientIP) {
     return relayRateLimitResponse("RelayRateLimited", RELAY_BURST_RETRY_AFTER_SEC);
   }
 
-  const throttle = checkTokenThrottle(deviceToken, "alert", "10");
+  const throttle = await checkTokenThrottle(deviceToken, "alert", "10");
   if (throttle.action === "ratelimit") {
     recordMetric(env, { endpoint: "alert", event: "alert", priority: "10", outcome: "ratelimited", status: 429, reason: throttle.reason, apnsEnv });
     return relayRateLimitResponse(throttle.reason, throttle.retryAfter);
@@ -549,8 +600,8 @@ async function handleAlertPush(body, env, clientIP) {
     "apns-priority": "10",
     "apns-expiration": String(nowSec + APNS_TTL_ALERT_SEC),
   };
-  if (body.collapse_id && String(body.collapse_id).trim()) {
-    extraHeaders["apns-collapse-id"] = String(body.collapse_id).trim().slice(0, 64);
+  if (alertCollapseId) {
+    extraHeaders["apns-collapse-id"] = alertCollapseId;
   }
 
   return dispatchToAPNs(cfg, env, apnsEnv, deviceToken, extraHeaders, payloadStr, {
@@ -567,7 +618,7 @@ async function handleBackgroundPush(body, env, clientIP) {
     return jsonResponse({ ok: false, error: "relay not configured" }, 500);
   }
 
-  const deviceToken = String(body.device_token || "").trim();
+  const deviceToken = String(body.device_token || "").trim().toLowerCase();
   if (!HEX_TOKEN_RE.test(deviceToken)) {
     return jsonResponse({ ok: false, error: "invalid device_token" }, 400);
   }
@@ -578,7 +629,10 @@ async function handleBackgroundPush(body, env, clientIP) {
   }
 
   const bgCascadeId = body.cascade_id ? String(body.cascade_id).trim().slice(0, 128) : "";
-  const bgCollapseId = body.collapse_id ? String(body.collapse_id).trim().slice(0, 64) : "";
+  const bgCollapseId = body.collapse_id ? String(body.collapse_id).trim() : "";
+  if (bgCollapseId && !SAFE_COLLAPSE_KEY_RE.test(bgCollapseId)) {
+    return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
+  }
   const bgSig = `${action}|${bgCascadeId}|${bgCollapseId}`;
 
   if (
@@ -595,7 +649,7 @@ async function handleBackgroundPush(body, env, clientIP) {
     });
   }
 
-  const throttle = checkTokenThrottle(deviceToken, "background", "5", bgSig);
+  const throttle = await checkTokenThrottle(deviceToken, "background", "5", bgSig);
   if (throttle.action === "coalesce") {
     recordMetric(env, { endpoint: "background", event: "background", priority: "5", outcome: "coalesced", status: 200, reason: throttle.reason, apnsEnv });
     return jsonResponse({
@@ -658,7 +712,7 @@ async function handleLiveActivityPush(body, env, clientIP) {
     return jsonResponse({ ok: false, error: "relay not configured" }, 500);
   }
 
-  const pushToken = String(body.push_token || "").trim();
+  const pushToken = String(body.push_token || "").trim().toLowerCase();
   if (!HEX_TOKEN_RE.test(pushToken)) {
     return jsonResponse({ ok: false, error: "invalid push_token" }, 400);
   }
@@ -666,6 +720,10 @@ async function handleLiveActivityPush(body, env, clientIP) {
   const event = String(body.event || "").trim().toLowerCase();
   if (event !== "start" && event !== "update" && event !== "end") {
     return jsonResponse({ ok: false, error: "event must be start, update, or end" }, 400);
+  }
+  const laCollapseId = event !== "start" && body.collapse_id ? String(body.collapse_id).trim() : "";
+  if (laCollapseId && !SAFE_COLLAPSE_KEY_RE.test(laCollapseId)) {
+    return jsonResponse({ ok: false, error: "invalid collapse_id" }, 400);
   }
 
   if (!body.content_state || typeof body.content_state !== "object") {
@@ -753,7 +811,7 @@ async function handleLiveActivityPush(body, env, clientIP) {
   }
 
   const stateSig = event === "end" ? "" : contentStateSignature(body.content_state);
-  const throttle = checkTokenThrottle(pushToken, event, priority, stateSig);
+  const throttle = await checkTokenThrottle(pushToken, event, priority, stateSig);
   if (throttle.action === "coalesce") {
     recordMetric(env, { endpoint: "live-activity", event, priority, outcome: "coalesced", status: 200, reason: throttle.reason, apnsEnv });
     return jsonResponse({
@@ -776,8 +834,8 @@ async function handleLiveActivityPush(body, env, clientIP) {
     "apns-priority": priority,
     "apns-expiration": String(nowSec + ttlSec),
   };
-  if (event !== "start" && body.collapse_id && String(body.collapse_id).trim()) {
-    extraHeaders["apns-collapse-id"] = String(body.collapse_id).trim().slice(0, 64);
+  if (event !== "start" && laCollapseId) {
+    extraHeaders["apns-collapse-id"] = laCollapseId;
   }
 
   return dispatchToAPNs(cfg, env, apnsEnv, pushToken, extraHeaders, payloadStr, {
@@ -854,7 +912,7 @@ async function handleFCMPush(body, env, clientIP) {
       return jsonResponse({ ok: true, status: 200, throttled: true, reason: "coalesced_ip_limit" });
     }
     const bgSig = `${action}|${String(cleanData.cascadeId || "").trim()}|${collapseKey}`;
-    const throttle = checkTokenThrottle(deviceToken, "background", "5", bgSig, "fcm_bg");
+    const throttle = await checkTokenThrottle(deviceToken, "background", "5", bgSig, "fcm_bg");
     if (throttle.action === "coalesce") {
       recordMetric(env, { endpoint: "fcm", event: "background", priority: "5", outcome: "coalesced", status: 200, reason: throttle.reason, apnsEnv: "fcm" });
       return jsonResponse({ ok: true, status: 200, throttled: true, reason: throttle.reason || "coalesced_background" });
@@ -874,7 +932,7 @@ async function handleFCMPush(body, env, clientIP) {
       recordMetric(env, { endpoint: "fcm", event: "alert", priority: "10", outcome: "ratelimited", status: 429, reason: "CriticalIPLimit", apnsEnv: "fcm" });
       return relayRateLimitResponse("RelayRateLimited", RELAY_BURST_RETRY_AFTER_SEC);
     }
-    const throttle = checkTokenThrottle(deviceToken, "alert", "10", "", "fcm_a");
+    const throttle = await checkTokenThrottle(deviceToken, "alert", "10", "", "fcm_a");
     if (throttle.action === "ratelimit") {
       recordMetric(env, { endpoint: "fcm", event: "alert", priority: "10", outcome: "ratelimited", status: 429, reason: throttle.reason, apnsEnv: "fcm" });
       return relayRateLimitResponse(throttle.reason, throttle.retryAfter);
@@ -922,7 +980,7 @@ async function handleFCMPush(body, env, clientIP) {
 async function dispatchToFCM(cfg, env, payloadStr, metricMeta) {
   let accessToken;
   try {
-    accessToken = await getOrMintFCMAccessToken(cfg, false);
+    accessToken = await getOrMintFCMAccessToken(cfg, "");
   } catch (err) {
     recordMetric(env, { ...metricMeta, outcome: "error", status: 502, reason: "FCMOAuthFailed", apnsEnv: "fcm" });
     return jsonResponse({ ok: false, status: 502, source: "fcm", error: `fcm oauth failed: ${err.message}` }, 502);
@@ -960,7 +1018,12 @@ async function dispatchToFCM(cfg, env, payloadStr, metricMeta) {
       const errText = await resp.text();
       if (attempt === 0 && (resp.status === 401 || resp.status >= 500)) {
         if (resp.status === 401) {
-          accessToken = await getOrMintFCMAccessToken(cfg, true);
+          try {
+            accessToken = await getOrMintFCMAccessToken(cfg, accessToken);
+          } catch (refreshErr) {
+            lastErr = refreshErr;
+            break;
+          }
         }
         continue;
       }
@@ -1063,73 +1126,84 @@ function readFCMConfig(env) {
   }
 }
 
-async function getOrMintFCMAccessToken(cfg, forceRefresh = false) {
+async function getOrMintFCMAccessToken(cfg, failedToken = "") {
   const now = Date.now();
   const fingerprint = `${cfg.projectId}:${cfg.clientEmail}:${cfg.privateKey.length}`;
   if (
-    !forceRefresh &&
     cachedFCMAccessToken &&
     cachedFCMKeyFingerprint === fingerprint &&
-    now < cachedFCMAccessTokenExpiresAt
+    now < cachedFCMAccessTokenExpiresAt &&
+    (!failedToken || cachedFCMAccessToken !== failedToken)
   ) {
     return cachedFCMAccessToken;
   }
-
-  if (!cachedFCMSigningKey || cachedFCMKeyFingerprint !== fingerprint) {
-    cachedFCMSigningKey = await importRSAPrivateKey(cfg.privateKey);
-    cachedFCMKeyFingerprint = fingerprint;
+  if (inflightFCMRefresh) {
+    return inflightFCMRefresh;
   }
 
-  const iat = Math.floor(now / 1000);
-  const header = base64UrlEncodeString(JSON.stringify({ alg: "RS256", typ: "JWT" }));
-  const payload = base64UrlEncodeString(
-    JSON.stringify({
-      iss: cfg.clientEmail,
-      sub: cfg.clientEmail,
-      scope: FCM_MESSAGING_SCOPE,
-      aud: cfg.tokenUri,
-      iat,
-      exp: iat + 3600,
-    })
-  );
-  const signingInput = `${header}.${payload}`;
-  const signature = await crypto.subtle.sign(
-    { name: "RSASSA-PKCS1-v1_5" },
-    cachedFCMSigningKey,
-    new TextEncoder().encode(signingInput)
-  );
-  const assertion = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
-
-  const formBody = new URLSearchParams({
-    grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
-    assertion,
-  }).toString();
-
-  const resp = await fetch(cfg.tokenUri, {
-    method: "POST",
-    headers: { "content-type": "application/x-www-form-urlencoded" },
-    body: formBody,
-  });
-  const text = await resp.text();
-  if (resp.status !== 200) {
-    throw new Error(`oauth token endpoint returned ${resp.status}: ${text.slice(0, 200)}`);
-  }
-  const parsed = JSON.parse(text);
-  const token = String(parsed.access_token || "").trim();
-  if (!token) {
-    throw new Error("oauth token response missing access_token");
-  }
-  let ttlMs = FCM_TOKEN_CACHE_TTL_MS;
-  const expiresIn = Number(parsed.expires_in) || 0;
-  if (expiresIn > 120) {
-    const candidateMs = (expiresIn - 600) * 1000;
-    if (candidateMs > 60_000 && candidateMs < ttlMs) {
-      ttlMs = candidateMs;
+  inflightFCMRefresh = (async () => {
+    const startMs = Date.now();
+    if (!cachedFCMSigningKey || cachedFCMKeyFingerprint !== fingerprint) {
+      cachedFCMSigningKey = await importRSAPrivateKey(cfg.privateKey);
+      cachedFCMKeyFingerprint = fingerprint;
     }
+
+    const iat = Math.floor(startMs / 1000);
+    const header = base64UrlEncodeString(JSON.stringify({ alg: "RS256", typ: "JWT" }));
+    const payload = base64UrlEncodeString(
+      JSON.stringify({
+        iss: cfg.clientEmail,
+        sub: cfg.clientEmail,
+        scope: FCM_MESSAGING_SCOPE,
+        aud: cfg.tokenUri,
+        iat,
+        exp: iat + 3600,
+      })
+    );
+    const signingInput = `${header}.${payload}`;
+    const signature = await crypto.subtle.sign(
+      { name: "RSASSA-PKCS1-v1_5" },
+      cachedFCMSigningKey,
+      new TextEncoder().encode(signingInput)
+    );
+    const assertion = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
+
+    const formBody = new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion,
+    }).toString();
+
+    const resp = await fetch(cfg.tokenUri, {
+      method: "POST",
+      headers: { "content-type": "application/x-www-form-urlencoded" },
+      body: formBody,
+    });
+    const text = await resp.text();
+    if (resp.status !== 200) {
+      throw new Error(`oauth token endpoint returned ${resp.status}: ${text.slice(0, 200)}`);
+    }
+    const parsed = JSON.parse(text);
+    const token = String(parsed.access_token || "").trim();
+    if (!token) {
+      throw new Error("oauth token response missing access_token");
+    }
+    let ttlMs = FCM_TOKEN_CACHE_TTL_MS;
+    const expiresIn = Number(parsed.expires_in) || 0;
+    if (expiresIn > 0) {
+      const margin = Math.min(600, Math.floor(expiresIn / 6));
+      const candidateMs = Math.max(30_000, (expiresIn - margin) * 1000);
+      ttlMs = Math.min(FCM_TOKEN_CACHE_TTL_MS, candidateMs);
+    }
+    cachedFCMAccessToken = token;
+    cachedFCMAccessTokenExpiresAt = startMs + ttlMs;
+    return token;
+  })();
+
+  try {
+    return await inflightFCMRefresh;
+  } finally {
+    inflightFCMRefresh = null;
   }
-  cachedFCMAccessToken = token;
-  cachedFCMAccessTokenExpiresAt = now + ttlMs;
-  return token;
 }
 
 async function importRSAPrivateKey(pem) {
@@ -1200,12 +1274,16 @@ async function dispatchToAPNs(cfg, env, apnsEnv, token, extraHeaders, payloadStr
         reason = errText.slice(0, 200);
       }
 
-      // Retry once on transient 5xx from Apple or expired provider token (invalidate cache)
+      // Retry once on transient 5xx from Apple or expired provider token (coalesced refresh)
       if (attempt === 0 && (resp.status >= 500 || reason === "ExpiredProviderToken")) {
         if (reason === "ExpiredProviderToken") {
-          cachedJWT = "";
-          cachedJWTIssuedAt = 0;
-          headers.authorization = `bearer ${await getOrMintAPNsJWT(cfg)}`;
+          try {
+            jwt = await getOrMintAPNsJWT(cfg, jwt);
+            headers.authorization = `bearer ${jwt}`;
+          } catch (refreshErr) {
+            lastErr = refreshErr;
+            break;
+          }
         }
         continue;
       }
@@ -1303,38 +1381,51 @@ function normalizeInterruptionLevel(raw) {
   return "";
 }
 
-async function getOrMintAPNsJWT(cfg) {
+async function getOrMintAPNsJWT(cfg, failedToken = "") {
   const now = Date.now();
   const fingerprint = `${cfg.teamId}:${cfg.keyId}:${cfg.privateKey.length}`;
   if (
     cachedJWT &&
     cachedKeyFingerprint === fingerprint &&
-    now - cachedJWTIssuedAt < JWT_CACHE_TTL_MS
+    now - cachedJWTIssuedAt < JWT_CACHE_TTL_MS &&
+    (!failedToken || cachedJWT !== failedToken)
   ) {
     return cachedJWT;
   }
-
-  if (!cachedSigningKey || cachedKeyFingerprint !== fingerprint) {
-    cachedSigningKey = await importP8PrivateKey(cfg.privateKey);
-    cachedKeyFingerprint = fingerprint;
+  if (inflightAPNsJWTRefresh) {
+    return inflightAPNsJWTRefresh;
   }
 
-  const header = base64UrlEncodeString(JSON.stringify({ alg: "ES256", kid: cfg.keyId }));
-  const payload = base64UrlEncodeString(
-    JSON.stringify({ iss: cfg.teamId, iat: Math.floor(now / 1000) })
-  );
-  const signingInput = `${header}.${payload}`;
+  inflightAPNsJWTRefresh = (async () => {
+    const startMs = Date.now();
+    if (!cachedSigningKey || cachedKeyFingerprint !== fingerprint) {
+      cachedSigningKey = await importP8PrivateKey(cfg.privateKey);
+      cachedKeyFingerprint = fingerprint;
+    }
 
-  const signature = await crypto.subtle.sign(
-    { name: "ECDSA", hash: { name: "SHA-256" } },
-    cachedSigningKey,
-    new TextEncoder().encode(signingInput)
-  );
+    const header = base64UrlEncodeString(JSON.stringify({ alg: "ES256", kid: cfg.keyId }));
+    const payload = base64UrlEncodeString(
+      JSON.stringify({ iss: cfg.teamId, iat: Math.floor(startMs / 1000) })
+    );
+    const signingInput = `${header}.${payload}`;
 
-  const jwt = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
-  cachedJWT = jwt;
-  cachedJWTIssuedAt = now;
-  return jwt;
+    const signature = await crypto.subtle.sign(
+      { name: "ECDSA", hash: { name: "SHA-256" } },
+      cachedSigningKey,
+      new TextEncoder().encode(signingInput)
+    );
+
+    const jwt = `${signingInput}.${base64UrlEncodeBytes(new Uint8Array(signature))}`;
+    cachedJWT = jwt;
+    cachedJWTIssuedAt = startMs;
+    return jwt;
+  })();
+
+  try {
+    return await inflightAPNsJWTRefresh;
+  } finally {
+    inflightAPNsJWTRefresh = null;
+  }
 }
 
 async function importP8PrivateKey(pem) {

@@ -658,3 +658,91 @@ test("POST /v1/push/fcm sends Data-only FCM HTTP v1, caches OAuth2 token, refres
     Date.now = origNow;
   }
 });
+
+test("streaming body size limit, non-object JSON rejection, collapse_id validation, and mixed-case token normalization", async () => {
+  const { privateKey } = crypto.generateKeyPairSync("ec", { namedCurve: "prime256v1" });
+  const p8Pem = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
+  const env = {
+    APNS_PRIVATE_KEY: p8Pem,
+    APNS_KEY_ID: "KEYPHASE2A",
+    APNS_TEAM_ID: "TEAMPHASE2",
+    APNS_BUNDLE_ID: "com.ghsaimo.antigravity",
+  };
+  const origFetch = globalThis.fetch;
+  let apnsCalls = 0;
+  globalThis.fetch = async () => {
+    apnsCalls++;
+    return new Response("", { status: 200, headers: { "apns-id": "id-" + apnsCalls } });
+  };
+  try {
+    // 1. Oversized streaming body without Content-Length returns 413 cleanly.
+    const bigStream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new Uint8Array(5000).fill(65));
+        controller.enqueue(new Uint8Array(5000).fill(66));
+        controller.close();
+      },
+    });
+    const bigReq = new Request("https://push.example.com/v1/push/alert", {
+      method: "POST",
+      headers: { "CF-Connecting-IP": "198.51.100.71" },
+      body: bigStream,
+      duplex: "half",
+    });
+    const bigRes = await worker.fetch(bigReq, env);
+    assert.equal(bigRes.status, 413);
+
+    // 2. Non-object JSON payloads ([], null, string) return 400.
+    for (const raw of ["[]", "null", "\"hello\""]) {
+      const res = await worker.fetch(new Request("https://push.example.com/v1/push/alert", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.72" },
+        body: raw,
+      }), env);
+      assert.equal(res.status, 400);
+    }
+
+    // 3. Invalid collapse_id rejected with 400.
+    const lowerTok = "cd".repeat(32);
+    const badCollapseRes = await worker.fetch(new Request("https://push.example.com/v1/push/alert", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.73" },
+      body: JSON.stringify({
+        device_token: lowerTok,
+        title: "T",
+        body: "B",
+        collapse_id: "invalid id with spaces",
+      }),
+    }), env);
+    assert.equal(badCollapseRes.status, 400);
+
+    // 4. Mixed-case APNs tokens normalize to lowercase and coalesce identical background bursts.
+    const bg1 = await worker.fetch(new Request("https://push.example.com/v1/push/background", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.74" },
+      body: JSON.stringify({
+        device_token: lowerTok,
+        action: "dismiss_approval",
+        cascade_id: "c-case",
+        collapse_id: "dismiss-c-case",
+      }),
+    }), env);
+    assert.equal(bg1.status, 200);
+    const bg2 = await worker.fetch(new Request("https://push.example.com/v1/push/background", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "CF-Connecting-IP": "198.51.100.74" },
+      body: JSON.stringify({
+        device_token: lowerTok.toUpperCase(),
+        action: "dismiss_approval",
+        cascade_id: "c-case",
+        collapse_id: "dismiss-c-case",
+      }),
+    }), env);
+    assert.equal(bg2.status, 200);
+    const bg2Json = await bg2.json();
+    assert.equal(bg2Json.throttled, true);
+    assert.equal(apnsCalls, 1);
+  } finally {
+    globalThis.fetch = origFetch;
+  }
+});

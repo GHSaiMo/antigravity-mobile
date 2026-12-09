@@ -264,6 +264,13 @@ func isLoopbackIP(ip net.IP) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
+var (
+	awsIMDSv2IPv6  = net.ParseIP("fd00:ec2::254")
+	lookupIPAddrFn = func(ctx context.Context, host string) ([]net.IPAddr, error) {
+		return net.DefaultResolver.LookupIPAddr(ctx, host)
+	}
+)
+
 func isBlockedSSRFIP(ip net.IP) bool {
 	ip = normalizeIP(ip)
 	if ip == nil {
@@ -277,10 +284,19 @@ func isBlockedSSRFIP(ip net.IP) bool {
 		if ip4[0] == 169 && ip4[1] == 254 {
 			return true
 		}
+		// 100.100.100.200 Alibaba Cloud metadata endpoint
+		if ip4[0] == 100 && ip4[1] == 100 && ip4[2] == 100 && ip4[3] == 200 {
+			return true
+		}
 		// 0.0.0.0/8 "this network"
 		if ip4[0] == 0 {
 			return true
 		}
+		return false
+	}
+	// fd00:ec2::254 AWS EC2 IMDSv2 IPv6 endpoint
+	if awsIMDSv2IPv6 != nil && ip.Equal(awsIMDSv2IPv6) {
+		return true
 	}
 	return false
 }
@@ -426,8 +442,43 @@ func (d *WebhookDispatcher) safeProxyFunc() func(*http.Request) (*url.URL, error
 			if isPrivateOrTailscaleIP(ip) || isSelfHostIP(ip) {
 				return nil, nil
 			}
+			return http.ProxyFromEnvironment(req)
 		}
-		return http.ProxyFromEnvironment(req)
+		proxyURL, proxyErr := http.ProxyFromEnvironment(req)
+		if proxyErr != nil || proxyURL == nil {
+			return proxyURL, proxyErr
+		}
+		// Before forwarding a hostname through HTTP_PROXY/HTTPS_PROXY, resolve it locally so
+		// DNS names pointing at cloud metadata or loopback/private/self-host IPs cannot bypass
+		// safeDialContext via an upstream proxy.
+		lookupCtx := req.Context()
+		if lookupCtx == nil {
+			lookupCtx = context.Background()
+		}
+		if _, hasDeadline := lookupCtx.Deadline(); !hasDeadline {
+			var cancel context.CancelFunc
+			lookupCtx, cancel = context.WithTimeout(lookupCtx, 5*time.Second)
+			defer cancel()
+		}
+		ips, err := lookupIPAddrFn(lookupCtx, host)
+		if err != nil {
+			return nil, fmt.Errorf("blocked proxied webhook to unresolvable host %q: %w", host, err)
+		}
+		if len(ips) == 0 {
+			return nil, fmt.Errorf("no IP addresses resolved for %q", host)
+		}
+		for _, ipAddr := range ips {
+			if isBlockedSSRFIP(ipAddr.IP) {
+				return nil, fmt.Errorf("resolved host %q to forbidden IP %s", host, ipAddr.IP.String())
+			}
+		}
+		for _, ipAddr := range ips {
+			if isPrivateOrTailscaleIP(ipAddr.IP) || isSelfHostIP(ipAddr.IP) {
+				// Bypass proxy so safeDialContext enforces local port & SSRF protections directly.
+				return nil, nil
+			}
+		}
+		return proxyURL, nil
 	}
 }
 
@@ -458,7 +509,7 @@ func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context
 			return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
 		}
 
-		ips, err := net.DefaultResolver.LookupIPAddr(ctx, cleanHost)
+		ips, err := lookupIPAddrFn(ctx, cleanHost)
 		if err != nil {
 			return nil, err
 		}
@@ -635,7 +686,22 @@ func (d *WebhookDispatcher) prepareChannelPayload(ch PushChannel, payload PushPa
 func matchesChannelEvents(ch PushChannel, payload PushPayload) bool {
 	if payload.Silent {
 		if payload.Action == "dismiss_approval" {
-			return ch.Type == PushChannelTypeBark && ch.EffectiveAutoRecall() && strings.TrimSpace(payload.CascadeID) != ""
+			if ch.Type != PushChannelTypeBark || !ch.EffectiveAutoRecall() || strings.TrimSpace(payload.CascadeID) == "" {
+				return false
+			}
+			if len(ch.Events) == 0 {
+				return true
+			}
+			for _, ev := range ch.Events {
+				if strings.EqualFold(ev, "action") ||
+					strings.EqualFold(ev, "proceed") ||
+					strings.EqualFold(ev, "antigravity_action") ||
+					strings.EqualFold(ev, "antigravity_action_high") ||
+					strings.EqualFold(ev, "antigravity_proceed") {
+					return true
+				}
+			}
+			return false
 		}
 		return false
 	}

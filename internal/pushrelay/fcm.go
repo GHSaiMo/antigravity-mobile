@@ -38,6 +38,12 @@ type serviceAccountFile struct {
 	TokenURI    string `json:"token_uri"`
 }
 
+type fcmRefreshFlight struct {
+	done  chan struct{}
+	token string
+	err   error
+}
+
 type fcmDispatcher struct {
 	projectID   string
 	clientEmail string
@@ -50,6 +56,7 @@ type fcmDispatcher struct {
 	tokenMu       sync.Mutex
 	cachedToken   string
 	tokenExpireAt time.Time
+	inflight      *fcmRefreshFlight
 }
 
 func newFCMDispatcher(cfg FCMConfig, client *http.Client, nowFunc func() time.Time) (*fcmDispatcher, error) {
@@ -147,33 +154,87 @@ func (f *fcmDispatcher) mintAssertionJWT(now time.Time) (string, error) {
 	return signingInput + "." + base64.RawURLEncoding.EncodeToString(sig), nil
 }
 
-func (f *fcmDispatcher) getAccessToken(ctx context.Context, forceRefresh bool) (string, error) {
-	f.tokenMu.Lock()
-	defer f.tokenMu.Unlock()
-
-	now := f.nowFunc()
-	if !forceRefresh && f.cachedToken != "" && now.Before(f.tokenExpireAt) {
-		return f.cachedToken, nil
+func computeFCMTokenCacheTTL(expiresIn int) time.Duration {
+	ttl := fcmTokenCacheTTL
+	if expiresIn > 0 {
+		margin := expiresIn / 6
+		if margin > 600 {
+			margin = 600
+		}
+		candidate := time.Duration(expiresIn-margin) * time.Second
+		if candidate < 30*time.Second {
+			candidate = 30 * time.Second
+		}
+		if candidate < ttl {
+			ttl = candidate
+		}
 	}
+	return ttl
+}
 
+func (f *fcmDispatcher) getAccessToken(ctx context.Context, failedToken string) (string, error) {
+	f.tokenMu.Lock()
+	now := f.nowFunc()
+	if f.cachedToken != "" && now.Before(f.tokenExpireAt) && (failedToken == "" || f.cachedToken != failedToken) {
+		tok := f.cachedToken
+		f.tokenMu.Unlock()
+		return tok, nil
+	}
+	if fl := f.inflight; fl != nil {
+		f.tokenMu.Unlock()
+		select {
+		case <-fl.done:
+			return fl.token, fl.err
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+	}
+	fl := &fcmRefreshFlight{done: make(chan struct{})}
+	f.inflight = fl
+	f.tokenMu.Unlock()
+
+	tok, ttl, err := f.fetchAccessToken(now)
+
+	f.tokenMu.Lock()
+	if err == nil {
+		f.cachedToken = tok
+		f.tokenExpireAt = now.Add(ttl)
+	}
+	fl.token = tok
+	fl.err = err
+	f.inflight = nil
+	close(fl.done)
+	f.tokenMu.Unlock()
+
+	if err != nil {
+		return "", err
+	}
+	return tok, nil
+}
+
+func (f *fcmDispatcher) fetchAccessToken(now time.Time) (string, time.Duration, error) {
 	assertion, err := f.mintAssertionJWT(now)
 	if err != nil {
-		return "", fmt.Errorf("sign oauth assertion: %w", err)
+		return "", 0, fmt.Errorf("sign oauth assertion: %w", err)
 	}
 
 	form := url.Values{}
 	form.Set("grant_type", "urn:ietf:params:oauth:grant-type:jwt-bearer")
 	form.Set("assertion", assertion)
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, f.tokenURL, strings.NewReader(form.Encode()))
+	// Use a detached bounded timeout context so cancelling one caller does not abort
+	// a shared singleflight OAuth refresh awaited by other concurrent requests.
+	refreshCtx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(refreshCtx, http.MethodPost, f.tokenURL, strings.NewReader(form.Encode()))
 	if err != nil {
-		return "", fmt.Errorf("create oauth request: %w", err)
+		return "", 0, fmt.Errorf("create oauth request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 
 	resp, err := f.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("oauth token request failed: %w", err)
+		return "", 0, fmt.Errorf("oauth token request failed: %w", err)
 	}
 	defer resp.Body.Close()
 
@@ -183,7 +244,7 @@ func (f *fcmDispatcher) getAccessToken(ctx context.Context, forceRefresh bool) (
 		if len(snippet) > 200 {
 			snippet = snippet[:200]
 		}
-		return "", fmt.Errorf("oauth token endpoint returned %d: %s", resp.StatusCode, snippet)
+		return "", 0, fmt.Errorf("oauth token endpoint returned %d: %s", resp.StatusCode, snippet)
 	}
 
 	var parsed struct {
@@ -191,23 +252,14 @@ func (f *fcmDispatcher) getAccessToken(ctx context.Context, forceRefresh bool) (
 		ExpiresIn   int    `json:"expires_in"`
 	}
 	if err := json.Unmarshal(respBody, &parsed); err != nil {
-		return "", fmt.Errorf("decode oauth token response: %w", err)
+		return "", 0, fmt.Errorf("decode oauth token response: %w", err)
 	}
 	tok := strings.TrimSpace(parsed.AccessToken)
 	if tok == "" {
-		return "", errors.New("oauth token response missing access_token")
+		return "", 0, errors.New("oauth token response missing access_token")
 	}
 
-	ttl := fcmTokenCacheTTL
-	if parsed.ExpiresIn > 120 {
-		candidate := time.Duration(parsed.ExpiresIn-600) * time.Second
-		if candidate > 60*time.Second && candidate < ttl {
-			ttl = candidate
-		}
-	}
-	f.cachedToken = tok
-	f.tokenExpireAt = now.Add(ttl)
-	return tok, nil
+	return tok, computeFCMTokenCacheTTL(parsed.ExpiresIn), nil
 }
 
 type fcmV1Envelope struct {
@@ -227,7 +279,7 @@ type fcmV1AndroidBlock struct {
 }
 
 func (f *fcmDispatcher) dispatch(ctx context.Context, payload []byte) (int, map[string]any, map[string]string) {
-	accessToken, err := f.getAccessToken(ctx, false)
+	accessToken, err := f.getAccessToken(ctx, "")
 	if err != nil {
 		return http.StatusBadGateway, map[string]any{
 			"ok":     false,
@@ -277,9 +329,12 @@ func (f *fcmDispatcher) dispatch(ctx context.Context, payload []byte) (int, map[
 
 		if attempt == 0 && (resp.StatusCode == http.StatusUnauthorized || resp.StatusCode >= 500) {
 			if resp.StatusCode == http.StatusUnauthorized {
-				if refreshed, refErr := f.getAccessToken(ctx, true); refErr == nil {
-					accessToken = refreshed
+				refreshed, refErr := f.getAccessToken(ctx, accessToken)
+				if refErr != nil {
+					lastErr = refErr
+					break
 				}
+				accessToken = refreshed
 			}
 			continue
 		}

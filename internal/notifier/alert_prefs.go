@@ -4,11 +4,12 @@ import (
 	"encoding/json"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -231,43 +232,45 @@ func (s *AlertPreferencesStore) Get() AlertPreferences {
 }
 
 // Update applies a partial patch and persists atomically if backed by a file path.
+// Disk write failures leave in-memory preferences untouched (atomic rollback).
 func (s *AlertPreferencesStore) Update(patch AlertPreferencesPatch) (AlertPreferences, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	applyAlertPreferencesPatch(&s.prefs, patch)
-	out := s.prefs
+	next := s.prefs
+	applyAlertPreferencesPatch(&next, patch)
+	out := next
 	out.StallMinutes = DefaultStallAlertMinutes()
 	out.CacheMissMode = CacheMissAlertMode()
 	if s.path == "" {
+		s.prefs = next
 		return out, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(s.path), 0700); err != nil {
-		return out, err
-	}
 	diskPayload := AlertPreferences{
-		TaskCompletion:              s.prefs.TaskCompletion,
-		TaskStall:                   s.prefs.TaskStall,
-		CacheMiss:                   s.prefs.CacheMiss,
-		QuotaLow:                    s.prefs.QuotaLow,
-		QuotaBonusReset:             s.prefs.QuotaBonusReset,
-		QuotaAnomaly:                s.prefs.QuotaAnomaly,
-		DesktopActiveMute:           s.prefs.DesktopActiveMute,
-		DesktopIdleSeconds:          clampDesktopIdleSeconds(s.prefs.DesktopIdleSeconds),
-		DesktopActiveMuteApprovals:    s.prefs.DesktopActiveMuteApprovals,
-		DesktopApprovalDelaySeconds:   clampDesktopApprovalDelaySeconds(s.prefs.DesktopApprovalDelaySeconds),
-		MuteAppPushWhenExternalActive: s.prefs.MuteAppPushWhenExternalActive,
+		TaskCompletion:                next.TaskCompletion,
+		TaskStall:                     next.TaskStall,
+		CacheMiss:                     next.CacheMiss,
+		QuotaLow:                      next.QuotaLow,
+		QuotaBonusReset:               next.QuotaBonusReset,
+		QuotaAnomaly:                  next.QuotaAnomaly,
+		DesktopActiveMute:             next.DesktopActiveMute,
+		DesktopIdleSeconds:            clampDesktopIdleSeconds(next.DesktopIdleSeconds),
+		DesktopActiveMuteApprovals:    next.DesktopActiveMuteApprovals,
+		DesktopApprovalDelaySeconds:   clampDesktopApprovalDelaySeconds(next.DesktopApprovalDelaySeconds),
+		MuteAppPushWhenExternalActive: next.MuteAppPushWhenExternalActive,
 	}
 	raw, err := json.MarshalIndent(diskPayload, "", "  ")
 	if err != nil {
-		return out, err
+		cur := s.prefs
+		cur.StallMinutes = DefaultStallAlertMinutes()
+		cur.CacheMissMode = CacheMissAlertMode()
+		return cur, err
 	}
-	tmpPath := s.path + ".tmp." + strconv.FormatInt(time.Now().UnixNano(), 10)
-	if err := os.WriteFile(tmpPath, raw, 0600); err != nil {
-		return out, err
+	if err := securefile.WriteFileAtomic(s.path, raw); err != nil {
+		cur := s.prefs
+		cur.StallMinutes = DefaultStallAlertMinutes()
+		cur.CacheMissMode = CacheMissAlertMode()
+		return cur, err
 	}
-	if err := os.Rename(tmpPath, s.path); err != nil {
-		_ = os.Remove(tmpPath)
-		return out, err
-	}
+	s.prefs = next
 	return out, nil
 }

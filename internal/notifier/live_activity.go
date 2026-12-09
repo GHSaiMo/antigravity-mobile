@@ -138,6 +138,9 @@ type liveActivityTrack struct {
 	firstSeenAt          time.Time            // when this working run was first observed (start debounce & startedAt timer)
 	routineAnchorAt      time.Time            // anchor for stepped routine backoff (resets after leaving WAITING_APPROVAL)
 	hasSentOnce          bool                 // true once at least one start/update push has actually been dispatched
+	hasSentOnceByDevice  map[string]bool      // deviceID -> true once at least one push succeeded for this device
+	lastStatusByDevice   map[string]string    // deviceID -> last successfully pushed status
+	lastPendingByDevice  map[string]bool      // deviceID -> last successfully pushed HasPendingAction
 	lastHashByDevice     map[string]string    // deviceID -> last pushed ContentState hash
 	lastSentAtByDevice   map[string]time.Time // deviceID -> last successful/attempted send time
 	deferredSyncByDevice map[string]bool      // deviceID -> skipped routine push while foreground/desktop-muted; resync on exit
@@ -163,6 +166,7 @@ type LiveActivityDispatcher struct {
 	nowFunc                 func() time.Time
 	tracks                  map[string]*liveActivityTrack  // cascadeID -> tracking state
 	endedAt                 map[string]time.Time           // cascadeID -> recent EndSession timestamp
+	endSeq                  map[string]uint64              // cascadeID -> monotonic EndSession/eviction counter
 	cascadeStripes          [64]sync.Mutex                 // fixed striped locks for per-cascade send serialization
 	members                 map[string]*liveActivityMember // cascades admitted to hold a card (cap MaxLiveActivityCards)
 	coalesceMu              sync.Mutex
@@ -375,6 +379,7 @@ func NewLiveActivityDispatcher(client *APNsRelayClient, enabled bool) *LiveActiv
 		nowFunc:          time.Now,
 		tracks:           make(map[string]*liveActivityTrack),
 		endedAt:          make(map[string]time.Time),
+		endSeq:           make(map[string]uint64),
 		members:          make(map[string]*liveActivityMember),
 		pendingLatest:    make(map[string]*proxy.TrajectoryDetails),
 		coalesceInFlight: make(map[string]bool),
@@ -843,7 +848,9 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 	}()
 
 	now := d.nowFunc()
+	syncStartedAt := now
 	d.mu.Lock()
+	initialEndSeq := d.endSeq[cascadeID]
 	if ended, ok := d.endedAt[cascadeID]; ok && now.Sub(ended) < 3*time.Second {
 		d.mu.Unlock()
 		return
@@ -976,6 +983,10 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 	if victim != "" {
 		delete(d.tracks, victim)
 		d.endedAt[victim] = now
+		if d.endSeq == nil {
+			d.endSeq = make(map[string]uint64)
+		}
+		d.endSeq[victim]++
 	}
 	d.mu.Unlock()
 	if victim != "" {
@@ -987,7 +998,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		} else {
 			// Hold at most one stripe lock at a time (eliminates AB-BA stripe lock deadlocks):
 			// release cascadeID's stripe while serializing victim's eviction under victim's stripe,
-			// then re-acquire cascadeID's stripe and re-check endedAt before proceeding.
+			// then re-acquire cascadeID's stripe and re-check whether cascadeID ended while unlocked.
 			d.cascadeStripes[cascadeStripe].Unlock()
 			cascadeLocked = false
 
@@ -1002,7 +1013,13 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			cascadeLocked = true
 
 			d.mu.Lock()
-			if ended, ok := d.endedAt[cascadeID]; ok && d.nowFunc().Sub(ended) < 3*time.Second {
+			endedDuringEviction := d.endSeq[cascadeID] != initialEndSeq
+			if !endedDuringEviction {
+				if ended, ok := d.endedAt[cascadeID]; ok && ended.After(syncStartedAt) {
+					endedDuringEviction = true
+				}
+			}
+			if endedDuringEviction {
 				d.mu.Unlock()
 				return
 			}
@@ -1033,6 +1050,9 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		tr = &liveActivityTrack{
 			firstSeenAt:          firstSeenAt,
 			routineAnchorAt:      firstSeenAt,
+			hasSentOnceByDevice:  make(map[string]bool),
+			lastStatusByDevice:   make(map[string]string),
+			lastPendingByDevice:  make(map[string]bool),
 			lastHashByDevice:     make(map[string]string),
 			lastSentAtByDevice:   make(map[string]time.Time),
 			deferredSyncByDevice: make(map[string]bool),
@@ -1043,10 +1063,6 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		d.tracks[cascadeID] = tr
 	}
 
-	isCriticalTransition := !tr.hasSentOnce ||
-		tr.lastPending != baseState.HasPendingAction ||
-		isCriticalLiveActivityStatusTransition(tr.lastStatus, baseState.Status)
-
 	planProgressed := tr.hasSentOnce && planTotal > 0 &&
 		(planDone > tr.lastPlanDone || (tr.lastPlanTotal == 0 && planTotal > 0))
 	runAge := now.Sub(tr.routineAnchorAt)
@@ -1054,21 +1070,28 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 
 	// Pre-filter targets by backoff, push-to-start TTL, foreground/desktop suppression,
 	// and stepped routine throttle before running per-device translation.
-	var candidates []APNsLiveActivityTarget
+	type candidateTarget struct {
+		target   APNsLiveActivityTarget
+		critical bool
+	}
+	var candidates []candidateTarget
 	prevHashes := make(map[string]string, len(eligibleTargets))
 	suppressedByDesktopRoutine := false
 	for _, t := range eligibleTargets {
 		if until, ok := tr.retryAfter[t.DeviceID]; ok && now.Before(until) {
 			continue
 		}
+		devCritical := !tr.hasSentOnceByDevice[t.DeviceID] ||
+			tr.lastPendingByDevice[t.DeviceID] != baseState.HasPendingAction ||
+			isCriticalLiveActivityStatusTransition(tr.lastStatusByDevice[t.DeviceID], baseState.Status)
 		if t.IsStart {
 			// Only remote-start once per working run (backed by both in-memory track and persisted store).
 			if lastStart, ok := tr.startedAt[t.DeviceID]; ok && now.Sub(lastStart) < liveActivityStartRunTTL {
 				continue
 			}
-			candidates = append(candidates, t)
+			candidates = append(candidates, candidateTarget{target: t, critical: true})
 		} else {
-			if !isCriticalTransition {
+			if !devCritical {
 				if isForegroundDevice(t.DeviceID) {
 					// Foreground app is already connected over WS and managing ActivityKit locally;
 					// mark deferredSync so locking the phone promptly resyncs missed progress.
@@ -1092,7 +1115,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 				}
 			}
 			prevHashes[t.DeviceID] = tr.lastHashByDevice[t.DeviceID]
-			candidates = append(candidates, t)
+			candidates = append(candidates, candidateTarget{target: t, critical: devCritical})
 		}
 	}
 	runStartedAt := tr.firstSeenAt
@@ -1108,13 +1131,15 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 
 	// Prepare per-device localized & translated ContentState outside d.mu, caching preprocessing by native locale.
 	type preparedTarget struct {
-		target APNsLiveActivityTarget
-		state  LiveActivityContentState
-		hash   string
+		target   APNsLiveActivityTarget
+		state    LiveActivityContentState
+		hash     string
+		critical bool
 	}
 	preprocCache := make(map[string]*proxy.TrajectoryDetails)
 	prepared := make([]preparedTarget, 0, len(candidates))
-	for _, target := range candidates {
+	for _, cand := range candidates {
+		target := cand.target
 		eff := details
 		if !redact && preproc != nil {
 			devLocale := strings.TrimSpace(target.RawLocale)
@@ -1146,9 +1171,10 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			continue
 		}
 		prepared = append(prepared, preparedTarget{
-			target: target,
-			state:  targetState,
-			hash:   targetHash,
+			target:   target,
+			state:    targetState,
+			hash:     targetHash,
+			critical: cand.critical,
 		})
 	}
 
@@ -1156,6 +1182,9 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		return
 	}
 
+	// Record in-flight attempt timestamps/hashes before send; commit per-device status/pending
+	// state ONLY after SendLiveActivity succeeds so failed or backed-off devices never lose
+	// critical-transition priority on retry.
 	d.mu.Lock()
 	if curTr := d.tracks[cascadeID]; curTr != nil {
 		if curTr.lastHashByDevice == nil {
@@ -1163,11 +1192,6 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		}
 		if curTr.lastSentAtByDevice == nil {
 			curTr.lastSentAtByDevice = make(map[string]time.Time)
-		}
-		// Returning from WAITING_APPROVAL -> RUNNING means the user just interacted;
-		// reset the stepped backoff anchor so updates stay responsive for the next 2 minutes.
-		if curTr.lastPending && !baseState.HasPendingAction {
-			curTr.routineAnchorAt = now
 		}
 		for _, item := range prepared {
 			if item.target.IsStart {
@@ -1177,23 +1201,7 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 			curTr.lastSentAtByDevice[item.target.DeviceID] = now
 			delete(curTr.deferredSyncByDevice, item.target.DeviceID)
 		}
-		curTr.hasSentOnce = true
-		curTr.lastStatus = baseState.Status
-		curTr.lastPending = baseState.HasPendingAction
-		curTr.lastSentAt = now
-		if planTotal > 0 {
-			curTr.lastPlanDone = planDone
-			curTr.lastPlanTotal = planTotal
-		}
 	}
-	d.mu.Unlock()
-
-	priority := 5
-	if isCriticalTransition {
-		priority = 10
-	}
-
-	d.mu.Lock()
 	gwID := d.gatewayID
 	gwName := d.gatewayName
 	d.mu.Unlock()
@@ -1202,6 +1210,10 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 	sendPrepared := func(item preparedTarget) {
 		target := item.target
 		targetState := item.state
+		priority := 5
+		if item.critical {
+			priority = 10
+		}
 		req := APNsLiveActivityRequest{
 			Event:        "update",
 			Priority:     priority,
@@ -1280,6 +1292,31 @@ func (d *LiveActivityDispatcher) SyncFromDetails(ctx context.Context, details *p
 		} else {
 			d.mu.Lock()
 			if curTr := d.tracks[cascadeID]; curTr != nil {
+				if curTr.hasSentOnceByDevice == nil {
+					curTr.hasSentOnceByDevice = make(map[string]bool)
+				}
+				if curTr.lastStatusByDevice == nil {
+					curTr.lastStatusByDevice = make(map[string]string)
+				}
+				if curTr.lastPendingByDevice == nil {
+					curTr.lastPendingByDevice = make(map[string]bool)
+				}
+				// Returning from WAITING_APPROVAL -> RUNNING means the user just interacted;
+				// reset the stepped backoff anchor so updates stay responsive for the next 2 minutes.
+				if curTr.lastPendingByDevice[target.DeviceID] && !baseState.HasPendingAction {
+					curTr.routineAnchorAt = now
+				}
+				curTr.hasSentOnce = true
+				curTr.hasSentOnceByDevice[target.DeviceID] = true
+				curTr.lastStatusByDevice[target.DeviceID] = baseState.Status
+				curTr.lastPendingByDevice[target.DeviceID] = baseState.HasPendingAction
+				curTr.lastStatus = baseState.Status
+				curTr.lastPending = baseState.HasPendingAction
+				curTr.lastSentAt = now
+				if planTotal > 0 {
+					curTr.lastPlanDone = planDone
+					curTr.lastPlanTotal = planTotal
+				}
 				delete(curTr.failCount, target.DeviceID)
 				delete(curTr.retryAfter, target.DeviceID)
 			}
@@ -1329,6 +1366,10 @@ func (d *LiveActivityDispatcher) EndSession(ctx context.Context, cascadeID, titl
 	delete(d.desktopMuteLoggedAt, cascadeID)
 	delete(d.desktopMuteLoggedAt, "routine:"+cascadeID)
 	d.endedAt[cascadeID] = now
+	if d.endSeq == nil {
+		d.endSeq = make(map[string]uint64)
+	}
+	d.endSeq[cascadeID]++
 	d.mu.Unlock()
 
 	// Clear persisted Push-to-Start run markers so a future working run in this conversation can Push-to-Start cleanly.
@@ -1360,6 +1401,10 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 	delete(d.desktopMuteLoggedAt, cascadeID)
 	delete(d.desktopMuteLoggedAt, "routine:"+cascadeID)
 	d.endedAt[cascadeID] = now
+	if d.endSeq == nil {
+		d.endSeq = make(map[string]uint64)
+	}
+	d.endSeq[cascadeID]++
 	d.mu.Unlock()
 
 	d.client.Store().ClearLiveActivityStartedForCascade(cascadeID)
@@ -1484,6 +1529,7 @@ func (d *LiveActivityDispatcher) CleanupStaleTracks(maxAge time.Duration) {
 	for cid, ended := range d.endedAt {
 		if now.Sub(ended) > maxAge {
 			delete(d.endedAt, cid)
+			delete(d.endSeq, cid)
 		}
 	}
 	for cid, loggedAt := range d.desktopMuteLoggedAt {

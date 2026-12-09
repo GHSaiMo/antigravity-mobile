@@ -112,12 +112,12 @@ func parseP8ECDSAPrivateKey(raw string) (*ecdsa.PrivateKey, error) {
 	return nil, errors.New("failed to parse PKCS8/EC private key")
 }
 
-func (a *apnsDispatcher) getOrMintJWT(forceRefresh bool) (string, error) {
+func (a *apnsDispatcher) getOrMintJWT(failedToken string) (string, error) {
 	a.jwtMu.Lock()
 	defer a.jwtMu.Unlock()
 
 	now := a.nowFunc()
-	if !forceRefresh && a.cachedJWT != "" && now.Sub(a.jwtIssuedAt) < apnsJWTCacheTTL {
+	if a.cachedJWT != "" && now.Sub(a.jwtIssuedAt) < apnsJWTCacheTTL && (failedToken == "" || a.cachedJWT != failedToken) {
 		return a.cachedJWT, nil
 	}
 
@@ -155,7 +155,7 @@ func (a *apnsDispatcher) getOrMintJWT(forceRefresh bool) (string, error) {
 }
 
 func (a *apnsDispatcher) dispatch(ctx context.Context, apnsEnv, token string, extraHeaders map[string]string, payload []byte) (int, map[string]any, map[string]string) {
-	jwt, err := a.getOrMintJWT(false)
+	jwt, err := a.getOrMintJWT("")
 	if err != nil {
 		return http.StatusInternalServerError, map[string]any{
 			"ok":    false,
@@ -221,9 +221,12 @@ func (a *apnsDispatcher) dispatch(ctx context.Context, apnsEnv, token string, ex
 
 		if attempt == 0 && (resp.StatusCode >= 500 || reason == "ExpiredProviderToken") {
 			if reason == "ExpiredProviderToken" {
-				if refreshed, refErr := a.getOrMintJWT(true); refErr == nil {
-					jwt = refreshed
+				refreshed, refErr := a.getOrMintJWT(jwt)
+				if refErr != nil {
+					lastErr = refErr
+					break
 				}
+				jwt = refreshed
 			}
 			continue
 		}

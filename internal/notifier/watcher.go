@@ -308,6 +308,7 @@ func (w *Watcher) run(ctx context.Context) {
 
 	cleanupTicker := time.NewTicker(15 * time.Minute)
 	defer cleanupTicker.Stop()
+	defer w.notifier.CloseDeferredApprovals()
 
 	scanTicker := time.NewTicker(3500 * time.Millisecond)
 	defer scanTicker.Stop()
@@ -1498,12 +1499,21 @@ func (w *Watcher) cleanupKnownSessions() {
 	defer w.mu.Unlock()
 
 	const maxTrackedSessions = 300
+	const staleAge = 24 * time.Hour
+	now := w.now()
+
+	// Clear expired pendingApprovalKey markers past pendingApprovalPollTTL so abandoned sessions
+	// with stale pending approvals do not stay pinned in memory indefinitely.
+	for _, s := range w.knownSessions {
+		if s.pendingApprovalKey != "" && !s.pendingApprovalSince.IsZero() && now.Sub(s.pendingApprovalSince) > pendingApprovalPollTTL {
+			s.pendingApprovalKey = ""
+			s.pendingApprovalSince = time.Time{}
+		}
+	}
+
 	if len(w.knownSessions) <= maxTrackedSessions {
 		return
 	}
-
-	const staleAge = 24 * time.Hour
-	now := w.now()
 
 	// Evict completed/non-running sessions that have been stale for over 24 hours
 	for id, s := range w.knownSessions {

@@ -2,6 +2,8 @@ package pushrelay
 
 import (
 	"container/list"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"sort"
 	"strings"
@@ -176,15 +178,8 @@ func (s *throttleStore) evictIPLocked(now time.Time) {
 }
 
 func tokenThrottleKey(kind, rawToken string) string {
-	prefix := rawToken
-	if len(prefix) > 16 {
-		prefix = prefix[:16]
-	}
-	suffix := rawToken
-	if len(suffix) > 8 {
-		suffix = suffix[len(suffix)-8:]
-	}
-	return kind + ":" + prefix + ":" + suffix
+	sum := sha256.Sum256([]byte(rawToken))
+	return kind + ":" + hex.EncodeToString(sum[:])
 }
 
 func (s *throttleStore) checkToken(kind, rawToken, event, priority, dedupSig string) throttleDecision {

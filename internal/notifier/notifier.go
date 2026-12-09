@@ -803,6 +803,7 @@ func (n *Notifier) DispatchForwardedPush(ctx context.Context, payload PushPayloa
 	n.mu.RLock()
 	hubGWID := n.gatewayID
 	hubGWName := n.gatewayName
+	redacted := n.cfg.PushRedact
 	n.mu.RUnlock()
 	if hubGWID != "" {
 		payload.GatewayID = hubGWID
@@ -810,7 +811,73 @@ func (n *Notifier) DispatchForwardedPush(ctx context.Context, payload PushPayloa
 	if payload.GatewayName == "" {
 		payload.GatewayName = hubGWName
 	}
+	if redacted && !payload.Silent {
+		payload = redactForwardedPushPayload(payload)
+	}
 	return n.sendToAllWithOptions(ctx, payload, sendDispatchOptions{forwardedFromNode: true})
+}
+
+func redactForwardedPushPayload(payload PushPayload) PushPayload {
+	totalSteps := 0
+	eventType := ""
+	actionLabel := ""
+	if payload.Meta != nil {
+		totalSteps = payload.Meta.TotalSteps
+		eventType = strings.ToLower(strings.TrimSpace(payload.Meta.EventType))
+		actionLabel = strings.ToLower(strings.TrimSpace(payload.Meta.ActionLabel))
+	}
+	cat := strings.ToLower(strings.TrimSpace(payload.Category))
+	buildCopy := func(lang string) (string, string) {
+		switch {
+		case cat == "antigravity_complete" || eventType == "completed" || eventType == "done":
+			return msgTitleCompletedFor(lang), msgRedactedCompletedBodyFor(lang, totalSteps)
+		case cat == "antigravity_proceed" || eventType == "proceed":
+			return msgTitleProceedFor(lang), msgRedactedProceedBodyFor(lang, totalSteps)
+		case cat == "antigravity_error" || eventType == "error" || eventType == "failed":
+			return msgTitleFailedFor(lang), msgRedactedFailedBodyFor(lang)
+		case cat == "antigravity_stall" || eventType == "stall":
+			return msgTitleStallAlertFor(lang), msgRedactedFailedBodyFor(lang)
+		case cat == "cockpit_alert" || eventType == "cockpit":
+			return msgTitleCockpitOfflineFor(lang), msgRedactedCockpitBodyFor(lang)
+		case strings.HasPrefix(cat, "quota_") || eventType == "quota":
+			lvl := "warn"
+			if strings.EqualFold(payload.Level, "critical") || strings.Contains(cat, "critical") {
+				lvl = "critical"
+			}
+			return msgRedactedQuotaCopyFor(lang, lvl)
+		default:
+			isHighRisk := cat == "antigravity_action_high" || strings.EqualFold(payload.Level, "critical")
+			kind := "generic"
+			switch {
+			case strings.Contains(actionLabel, "command") || strings.Contains(actionLabel, "run"):
+				kind = "command"
+			case strings.Contains(actionLabel, "file") || strings.Contains(actionLabel, "write") || strings.Contains(actionLabel, "read"):
+				kind = "file"
+			case strings.Contains(actionLabel, "question"):
+				kind = "question"
+			case strings.Contains(actionLabel, "workflow"):
+				kind = "workflow"
+			}
+			if isHighRisk {
+				return msgTitleHighRiskApprovalFor(lang), msgRedactedActionBodyFor(lang, kind, true)
+			}
+			return msgTitleApprovalFor(lang), msgRedactedActionBodyFor(lang, kind, false)
+		}
+	}
+	if payload.Localize == nil {
+		payload.Localize = buildCopy
+	} else {
+		payload.Localize = buildCopy
+	}
+	payload.Title, payload.Body = buildCopy("")
+	if cat == "antigravity_action" || cat == "antigravity_proceed" {
+		payload.Category = "antigravity_action_high"
+	}
+	payload.GatewayName = ""
+	if payload.Meta != nil {
+		payload.Meta = sanitizePushMeta(payload.Meta, true)
+	}
+	return payload
 }
 
 // HasLiveActivityTargets reports whether at least one iOS device is subscribed to Live Activity pushes
@@ -934,10 +1001,10 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 	}
 
 	hasExternal := webhook != nil && webhook.HasEnabledChannels()
-	muteAppPush := hasExternal &&
+	externalMatchesPayload := hasExternal && webhook.HasEnabledChannelForPayload(payload)
+	muteAppPush := externalMatchesPayload &&
 		!payload.Silent &&
-		n.AlertPreferences().MuteAppPushWhenExternalActive &&
-		webhook.HasEnabledChannelForPayload(payload)
+		n.AlertPreferences().MuteAppPushWhenExternalActive
 
 	mobileSenders := make([]NotificationSender, 0, len(fcmSenders)+2)
 	if !muteAppPush {
@@ -946,7 +1013,7 @@ func (n *Notifier) preparePayloadForDispatch(payload PushPayload) (
 			mobileSenders = append(mobileSenders, apnsSender)
 		}
 	}
-	if hasExternal {
+	if externalMatchesPayload {
 		mobileSenders = append(mobileSenders, webhook)
 	}
 	appPushMuted := muteAppPush && (len(fcmSenders) > 0 || apnsSender != nil)
@@ -990,6 +1057,14 @@ func (n *Notifier) sendToAllWithOptions(ctx context.Context, payload PushPayload
 
 	if len(mobileSenders) == 0 && (relaySender == nil || opts.skipSideChannels) {
 		if !opts.skipSideChannels && webSink != nil {
+			return nil
+		}
+		// If external webhook channels are configured but intentionally filtered out this event
+		// (and no APNs/FCM senders are active), treat as a filtered no-op instead of an error.
+		n.mu.RLock()
+		wh := n.webhook
+		n.mu.RUnlock()
+		if wh != nil && wh.HasEnabledChannels() {
 			return nil
 		}
 		return fmt.Errorf("no notification senders configured")
@@ -1337,7 +1412,7 @@ func (n *Notifier) NotifyDismissApproval(cascadeID, dismissKey string) error {
 	}
 	_, skipSilentPush := n.cancelDeferredApprovalsForCascade(cascadeID, dismissKey)
 	n.clearEscalatedApproval(cascadeID)
-	if skipSilentPush || !n.IsEnabled() {
+	if !n.IsEnabled() {
 		return nil
 	}
 
@@ -1346,9 +1421,6 @@ func (n *Notifier) NotifyDismissApproval(cascadeID, dismissKey string) error {
 		keySuffix = "latest"
 	}
 	dedupKey := fmt.Sprintf("dismiss:%s:%s", cascadeID, keySuffix)
-	if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
-		return nil
-	}
 
 	payload := PushPayload{
 		URL:       fmt.Sprintf("antigravity://cascade/%s", cascadeID),
@@ -1356,6 +1428,27 @@ func (n *Notifier) NotifyDismissApproval(cascadeID, dismissKey string) error {
 		CascadeID: cascadeID,
 		Silent:    true,
 		Action:    "dismiss_approval",
+	}
+
+	if skipSilentPush {
+		// Even when local mobile approval push was deferred and never sent, forward
+		// dismiss_approval upstream to any attached Hub relay because the Hub received
+		// the approval immediately via dispatchSideChannelsOnly.
+		n.mu.RLock()
+		hasHubRelay := n.hubRelaySender != nil
+		n.mu.RUnlock()
+		if !hasHubRelay {
+			return nil
+		}
+		if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+			return nil
+		}
+		n.dispatchSideChannelsOnly(context.Background(), payload)
+		return nil
+	}
+
+	if !n.dedup.TryNotify(dedupKey, 2*time.Hour) {
+		return nil
 	}
 
 	if err := n.sendToAll(context.Background(), payload); err != nil {

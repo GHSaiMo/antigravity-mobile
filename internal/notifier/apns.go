@@ -340,7 +340,7 @@ func (c *APNsRelayClient) Send(ctx context.Context, payload PushPayload) error {
 
 func (c *APNsRelayClient) sendBackground(ctx context.Context, targets []APNsAlertTarget, payload PushPayload, cascadeID string) error {
 	if c.isCriticalRateLimited() {
-		return nil
+		return fmt.Errorf("apns critical rate limited; retry later")
 	}
 	action := strings.TrimSpace(payload.Action)
 	if action == "" {
