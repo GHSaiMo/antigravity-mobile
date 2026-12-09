@@ -64,6 +64,8 @@ function checkIPRegisterLimit(clientIP) {
   return entry.count <= IP_MAX_REGISTERS_PER_WINDOW;
 }
 
+const relayOwnerCache = new Map();
+
 function rememberOwnerBinding(tunnelId, ownerHash) {
   if (!tunnelId || !ownerHash) return;
   if (!ownerBindCache.has(tunnelId) && ownerBindCache.size >= OWNER_CACHE_MAX_ENTRIES) {
@@ -72,6 +74,60 @@ function rememberOwnerBinding(tunnelId, ownerHash) {
   }
   ownerBindCache.delete(tunnelId);
   ownerBindCache.set(tunnelId, ownerHash);
+}
+
+function rememberRelayOwner(shortId, ownerHash) {
+  if (!shortId || !ownerHash) return;
+  if (!relayOwnerCache.has(shortId) && relayOwnerCache.size >= OWNER_CACHE_MAX_ENTRIES) {
+    const oldest = relayOwnerCache.keys().next().value;
+    if (oldest !== undefined) relayOwnerCache.delete(oldest);
+  }
+  relayOwnerCache.delete(shortId);
+  relayOwnerCache.set(shortId, ownerHash);
+}
+
+// Enforces persistent shortId -> ownerHash ownership for Relay V1 when optional KV binding
+// `env.RELAY_OWNERS` is configured (fail-closed on mismatch or KV error), plus best-effort
+// in-isolate TOFU collision defense when KV is not bound. Keeps 8-char shortId unchanged.
+async function verifyAndBindRelayOwner(env, shortId, ownerHash) {
+  const kv = env && env.RELAY_OWNERS;
+  if (kv && typeof kv.get === "function" && typeof kv.put === "function") {
+    const key = `relay-owner:${shortId}`;
+    let stored;
+    try {
+      stored = await kv.get(key);
+    } catch (e) {
+      console.error("Failed to read RELAY_OWNERS KV:", shortId, e);
+      return { ok: false, status: 503, error: "Relay ownership store temporarily unavailable" };
+    }
+    if (stored && typeof stored === "string" && stored.trim()) {
+      const ownerOK = await constantTimeStringEqual(ownerHash, stored.trim());
+      if (!ownerOK) {
+        return { ok: false, status: 403, error: "Forbidden: relay subdomain ownership verification failed" };
+      }
+      rememberRelayOwner(shortId, stored.trim());
+      return { ok: true };
+    }
+    try {
+      await kv.put(key, ownerHash);
+    } catch (e) {
+      console.error("Failed to write RELAY_OWNERS KV:", shortId, e);
+      return { ok: false, status: 503, error: "Relay ownership store temporarily unavailable" };
+    }
+    rememberRelayOwner(shortId, ownerHash);
+    return { ok: true };
+  }
+
+  const cached = relayOwnerCache.get(shortId);
+  if (cached) {
+    const ownerOK = await constantTimeStringEqual(ownerHash, cached);
+    if (!ownerOK) {
+      return { ok: false, status: 403, error: "Forbidden: relay subdomain ownership verification failed" };
+    }
+    return { ok: true };
+  }
+  rememberRelayOwner(shortId, ownerHash);
+  return { ok: true };
 }
 
 /**
@@ -327,9 +383,6 @@ export function readWorkerConfig(env) {
   const CF_ACCOUNT_ID = (env.CF_ACCOUNT_ID || env.CLOUDFLARE_ACCOUNT_ID || "").trim();
   const CF_API_TOKEN = (env.CF_API_TOKEN || env.CLOUDFLARE_API_TOKEN || "").trim();
   const zones = parseZonesConfig(env);
-  if (!CF_ACCOUNT_ID || !CF_API_TOKEN || zones.length === 0) {
-    return null;
-  }
   const staleDays = Math.max(3, Number(env.STALE_DAYS) || 14);
   const neverUsedDays = Math.max(1, Number(env.NEVER_USED_DAYS) || 3);
   const zoneStrategy = String(env.ZONE_STRATEGY || "spillover").trim().toLowerCase() === "hash" ? "hash" : "spillover";
@@ -343,12 +396,20 @@ export function readWorkerConfig(env) {
   const rawAllowNewCF = String(env.CF_ALLOW_NEW_TUNNELS ?? "true").trim().toLowerCase();
   const allowNewCFTunnels = !(rawAllowNewCF === "false" || rawAllowNewCF === "0" || rawAllowNewCF === "off" || rawAllowNewCF === "no");
 
+  const hasCFConfig = Boolean(CF_ACCOUNT_ID && CF_API_TOKEN && zones.length > 0);
+  const hasRelaySecret = Boolean(relaySigningSecret) || relayPool.some((n) => Boolean(n.signingSecret));
+  const hasRelayConfig = relayPolicy !== "off" && relayPool.length > 0 && hasRelaySecret;
+  if (!hasCFConfig && !hasRelayConfig) {
+    return null;
+  }
+
   return {
+    hasCFConfig,
     accountId: CF_ACCOUNT_ID,
     apiToken: CF_API_TOKEN,
     zones,
-    zoneId: zones[0].zoneId,
-    baseDomain: zones[0].baseDomain,
+    zoneId: zones[0]?.zoneId || "",
+    baseDomain: zones[0]?.baseDomain || "",
     zoneStrategy,
     relayPolicy,
     allowNewCFTunnels,
@@ -510,7 +571,7 @@ async function handleTunnelRegister(request, env, ctx) {
 
   // Opportunistic non-blocking background GC (at most once every 6h per isolate)
   const now = Date.now();
-  if (ctx && typeof ctx.waitUntil === "function" && now - lastOpportunisticGcAt > OPPORTUNISTIC_GC_INTERVAL_MS) {
+  if (cfg.hasCFConfig && ctx && typeof ctx.waitUntil === "function" && now - lastOpportunisticGcAt > OPPORTUNISTIC_GC_INTERVAL_MS) {
     lastOpportunisticGcAt = now;
     ctx.waitUntil(cleanupStaleTunnels(env).catch((e) => console.error("Background GC error:", e)));
   }
@@ -525,10 +586,20 @@ async function handleTunnelRegister(request, env, ctx) {
   const relayOnlyReq = capabilities.has("relay_v1") && !capabilities.has("cloudflare");
   if ((cfg.relayPolicy === "prefer" || (relayOnlyReq && cfg.relayPolicy !== "off")) &&
       capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
+    const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash);
+    if (!ownerCheck.ok) {
+      return jsonResponse({ error: ownerCheck.error }, ownerCheck.status);
+    }
     const relayResp = await buildRelayV1Response(cfg, shortId, ownerHash, region);
     if (relayResp) {
       return jsonResponse(relayResp);
     }
+  }
+
+  if (!cfg.hasCFConfig) {
+    return jsonResponse({
+      error: "Relay-only dispatcher requires relay_v1 capability (Cloudflare Tunnel fallback is not configured)",
+    }, 400);
   }
 
   try {
@@ -562,6 +633,10 @@ async function handleTunnelRegister(request, env, ctx) {
       const provision = await provisionDnsAcrossZones(env, cfg, candidateZones, tunnelId, shortId);
       if (!provision.ok) {
         if (cfg.relayPolicy === "spillover" && capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
+          const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash);
+          if (!ownerCheck.ok) {
+            return jsonResponse({ error: ownerCheck.error }, ownerCheck.status);
+          }
           const relayResp = await buildRelayV1Response(cfg, shortId, ownerHash, region);
           if (relayResp) return jsonResponse(relayResp);
         }
@@ -577,18 +652,23 @@ async function handleTunnelRegister(request, env, ctx) {
         existingMeta.zone_id !== winZone.zoneId ||
         existingMeta.zone_domain !== winZone.baseDomain;
 
-      const tasks = [
-        setTunnelConfigurations(cfg.accountId, tunnelId, subdomain, targetPort, cfg.headers),
-      ];
+      let metaPatchedOK = !needsMetaPatch;
       if (needsMetaPatch) {
-        tasks.push(bindTunnelMetadata(cfg.accountId, tunnelId, existingMeta, {
-          owner_hash: ownerHash,
-          zone_id: winZone.zoneId,
-          zone_domain: winZone.baseDomain,
-        }, cfg.headers));
+        const [, patchOK] = await Promise.all([
+          setTunnelConfigurations(cfg.accountId, tunnelId, subdomain, targetPort, cfg.headers),
+          bindTunnelMetadata(cfg.accountId, tunnelId, existingMeta, {
+            owner_hash: ownerHash,
+            zone_id: winZone.zoneId,
+            zone_domain: winZone.baseDomain,
+          }, cfg.headers),
+        ]);
+        metaPatchedOK = patchOK;
+      } else {
+        await setTunnelConfigurations(cfg.accountId, tunnelId, subdomain, targetPort, cfg.headers);
       }
-      await Promise.all(tasks);
-      rememberOwnerBinding(tunnelId, ownerHash);
+      if (metaPatchedOK || storedOwnerHash) {
+        rememberOwnerBinding(tunnelId, ownerHash);
+      }
 
       const token = await fetchTunnelToken(cfg.accountId, tunnelId, cfg.headers);
       if (token) {
@@ -613,6 +693,10 @@ async function handleTunnelRegister(request, env, ctx) {
     // while brand-new Cloudflare Tunnel provisioning is blocked in favor of the E2EE relay pool.
     if (!cfg.allowNewCFTunnels) {
       if (capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
+        const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash);
+        if (!ownerCheck.ok) {
+          return jsonResponse({ error: ownerCheck.error }, ownerCheck.status);
+        }
         const relayResp = await buildRelayV1Response(cfg, shortId, ownerHash, region);
         if (relayResp) return jsonResponse(relayResp);
       }
@@ -648,6 +732,10 @@ async function handleTunnelRegister(request, env, ctx) {
     const createData = await createRes.json();
     if (!createData.success || !createData.result) {
       if (cfg.relayPolicy === "spillover" && capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
+        const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash);
+        if (!ownerCheck.ok) {
+          return jsonResponse({ error: ownerCheck.error }, ownerCheck.status);
+        }
         const relayResp = await buildRelayV1Response(cfg, shortId, ownerHash, region);
         if (relayResp) return jsonResponse(relayResp);
       }
@@ -842,7 +930,7 @@ async function provisionDnsAcrossZones(env, cfg, candidateZones, tunnelId, short
 
 async function bindTunnelMetadata(accountId, tunnelId, existingMeta, patch, headers) {
   try {
-    await fetch(
+    const res = await fetch(
       `https://api.cloudflare.com/client/v4/accounts/${accountId}/cfd_tunnel/${tunnelId}`,
       {
         method: "PATCH",
@@ -855,8 +943,18 @@ async function bindTunnelMetadata(accountId, tunnelId, existingMeta, patch, head
         }),
       }
     );
+    let data = null;
+    try {
+      data = await res.json();
+    } catch (_) {}
+    if (!res.ok || !data || data.success !== true) {
+      console.error("Failed to patch tunnel metadata:", tunnelId, res.status, data?.errors || null);
+      return false;
+    }
+    return true;
   } catch (e) {
     console.error("Failed to patch tunnel metadata:", tunnelId, e);
+    return false;
   }
 }
 
@@ -980,8 +1078,8 @@ export function isTunnelStale(t, nowMs, staleMs, neverUsedMs) {
  */
 async function cleanupStaleTunnels(env) {
   const cfg = readWorkerConfig(env);
-  if (!cfg) {
-    return { ok: false, reason: "misconfigured" };
+  if (!cfg || !cfg.hasCFConfig) {
+    return { ok: false, reason: cfg ? "relay_only" : "misconfigured" };
   }
 
   const now = Date.now();
@@ -1375,6 +1473,7 @@ ${scriptOpenTag}
   const LS_DEVICE_ID = "agy_e2ee_device_id";
   const LS_KEY_B64 = "agy_e2ee_key_b64";
   const LS_BEARER = "agy_e2ee_bearer";
+  const LS_PINNED_PUB = "agy_e2ee_pinned_pub";
   const LS_DEV_KEY = "agy_device_key";
   const PAIR_SALT = new TextEncoder().encode("mgy-e2ee-pair-v1");
   const enc = new TextEncoder();
@@ -1681,20 +1780,34 @@ ${scriptOpenTag}
     return out;
   }
 
+  function getPinnedPub() {
+    try {
+      return (localStorage.getItem(LS_PINNED_PUB) || "").trim();
+    } catch (_) { return ""; }
+  }
+  function savePinnedPub(pub) {
+    try {
+      const p = typeof pub === "string" ? pub.trim() : "";
+      if (p) localStorage.setItem(LS_PINNED_PUB, p);
+    } catch (_) {}
+  }
   function getStoredCreds() {
     try {
       const d = localStorage.getItem(LS_DEVICE_ID);
       const k = localStorage.getItem(LS_KEY_B64);
       const b = localStorage.getItem(LS_BEARER);
-      if (d && k && b) return { d, k, b };
+      if (d && k && b) return { d, k, b, g: getPinnedPub() };
     } catch (_) {}
     return null;
   }
-  function saveStoredCreds(d, k, b) {
+  function saveStoredCreds(d, k, b, g) {
     try {
       localStorage.setItem(LS_DEVICE_ID, d);
       localStorage.setItem(LS_KEY_B64, k);
       localStorage.setItem(LS_BEARER, b);
+      if (typeof g === "string" && g.trim()) {
+        localStorage.setItem(LS_PINNED_PUB, g.trim());
+      }
     } catch (_) {}
   }
   function clearStoredCreds() {
@@ -1702,6 +1815,7 @@ ${scriptOpenTag}
       localStorage.removeItem(LS_DEVICE_ID);
       localStorage.removeItem(LS_KEY_B64);
       localStorage.removeItem(LS_BEARER);
+      localStorage.removeItem(LS_PINNED_PUB);
     } catch (_) {}
   }
   function getDeviceKey() {
@@ -1718,7 +1832,9 @@ ${scriptOpenTag}
   }
 
   function encodeHandoff(creds) {
-    const payload = JSON.stringify({ d: creds.d, k: creds.k, b: creds.b, s: SID, p: location.origin, v: 1 });
+    const obj = { d: creds.d, k: creds.k, b: creds.b, s: SID, p: location.origin, v: 1 };
+    if (creds.g) obj.g = creds.g;
+    const payload = JSON.stringify(obj);
     return b64UrlEncode(enc.encode(payload));
   }
 
@@ -1753,6 +1869,10 @@ ${scriptOpenTag}
     }
   }
 
+  function hasTrustedRelayReferrer() {
+    return Boolean(document.referrer && validateNextRelayURL(document.referrer));
+  }
+
   function absorbPortalHandoff() {
     const rawHash = location.hash || "";
     const prefix = "#mgy_handoff=";
@@ -1762,6 +1882,11 @@ ${scriptOpenTag}
       history.replaceState(null, "", location.pathname + location.search);
     } catch (_) {}
     if (!encoded) return null;
+    // Always require a valid same-SID relay referrer before writing credentials into the
+    // portal vault (even when no existing credentials are stored) to prevent crafted link planting.
+    if (!hasTrustedRelayReferrer()) {
+      return null;
+    }
     try {
       const parsed = JSON.parse(dec.decode(b64DecodeFlexible(encoded)));
       if (!parsed || typeof parsed.d !== "string" || typeof parsed.k !== "string" || typeof parsed.b !== "string") {
@@ -1771,15 +1896,9 @@ ${scriptOpenTag}
       if (typeof parsed.s !== "string" || parsed.s.trim().toLowerCase() !== SID) return null;
       const rawKey = b64DecodeFlexible(parsed.k);
       if (!rawKey || rawKey.length !== 32) return null;
-      const existing = getStoredCreds();
-      if (existing) {
-        const validRef = Boolean(document.referrer && validateNextRelayURL(document.referrer));
-        if (!validRef) {
-          return null;
-        }
-      }
-      saveStoredCreds(parsed.d, parsed.k, parsed.b);
-      return { d: parsed.d, k: parsed.k, b: parsed.b };
+      const gwPub = typeof parsed.g === "string" ? parsed.g.trim() : "";
+      saveStoredCreds(parsed.d, parsed.k, parsed.b, gwPub);
+      return { d: parsed.d, k: parsed.k, b: parsed.b, g: gwPub || getPinnedPub() };
     } catch (_) {
       return null;
     }
@@ -1876,10 +1995,10 @@ ${scriptOpenTag}
     const devPeer = await crypto.subtle.importKey("raw", b64DecodeFlexible(bodyObj.e2ee_gateway_pub), { name: "ECDH", namedCurve: "P-256" }, false, []);
     const devShared = new Uint8Array(await crypto.subtle.deriveBits({ name: "ECDH", public: devPeer }, kp.privateKey, 256));
     const devKeyRaw = await hkdfSha256(devShared, b64DecodeFlexible(bodyObj.e2ee_salt), enc.encode("mgy-e2ee-device-v1:" + bodyObj.device_id));
-    return { d: bodyObj.device_id, k: b64UrlEncode(devKeyRaw), b: bodyObj.device_token };
+    return { d: bodyObj.device_id, k: b64UrlEncode(devKeyRaw), b: bodyObj.device_token, g: bodyObj.e2ee_gateway_pub };
   }
 
-  async function probeOrigin(origin) {
+  async function probeOrigin(origin, expectedPub) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
@@ -1887,16 +2006,20 @@ ${scriptOpenTag}
       if (!r.ok) throw new Error("status " + r.status);
       const j = await r.json();
       if (!j || j.status !== "ok") throw new Error("not ok");
-      return { origin, e2ee_pub: j.e2ee_pub || "" };
+      const gwPub = typeof j.e2ee_pub === "string" ? j.e2ee_pub.trim() : "";
+      if (expectedPub && (!gwPub || !publicKeysEqual(gwPub, expectedPub))) {
+        throw new Error("e2ee_pub mismatch");
+      }
+      return { origin, e2ee_pub: gwPub };
     } finally {
       clearTimeout(timer);
     }
   }
 
-  async function discoverLiveNode() {
+  async function discoverLiveNode(expectedPub) {
     if (!CANDIDATES.length) return null;
     try {
-      return await Promise.any(CANDIDATES.map((o) => probeOrigin(o)));
+      return await Promise.any(CANDIDATES.map((o) => probeOrigin(o, expectedPub)));
     } catch (_) {
       return null;
     }
@@ -1923,10 +2046,18 @@ ${scriptOpenTag}
   }
 
   const qs = new URLSearchParams(location.search);
-  if (qs.get("reauth") === "1") {
-    clearStoredCreds();
+  const isReauth = qs.get("reauth") === "1";
+  if (isReauth) {
+    // Only allow a same-SID relay node to clear vaulted credentials via ?reauth=1,
+    // and never absorb #mgy_handoff in the same navigation as ?reauth=1.
+    if (hasTrustedRelayReferrer()) {
+      clearStoredCreds();
+    }
+    if ((location.hash || "").startsWith("#mgy_handoff=")) {
+      try { history.replaceState(null, "", location.pathname + location.search); } catch (_) {}
+    }
   }
-  const importedCreds = absorbPortalHandoff();
+  const importedCreds = isReauth ? null : absorbPortalHandoff();
   const nextRelayURL = validateNextRelayURL(qs.get("next"));
   const preCode = qs.get("pair_code") || qs.get("code");
   const prePk = (qs.get("pk") || "").trim();
@@ -1934,27 +2065,41 @@ ${scriptOpenTag}
     document.getElementById("codeInput").value = preCode;
   }
 
-  // Fast-path: when a same-SID relay node bounced here for SSO or vault backup and we have
-  // credentials in the central portal vault, hand them back immediately without re-probing.
-  const immediateCreds = importedCreds || getStoredCreds();
-  if (nextRelayURL && immediateCreds) {
-    location.replace(buildTargetURL("", immediateCreds, nextRelayURL));
-    return;
-  }
-
   let activeNode = null;
 
   async function boot() {
     showView("viewLoading", "");
     document.getElementById("nodeBadge").textContent = "";
+    const creds = importedCreds || getStoredCreds();
+    const pinnedPub = creds ? ((creds.g || getPinnedPub() || "").trim()) : "";
     let found = null;
+    let pubMismatch = false;
     if (nextRelayURL) {
       try {
-        found = await probeOrigin(new URL(nextRelayURL).origin);
-      } catch (_) {}
+        found = await probeOrigin(new URL(nextRelayURL).origin, pinnedPub);
+      } catch (ex) {
+        if (ex && ex.message === "e2ee_pub mismatch") {
+          pubMismatch = true;
+        }
+      }
     }
     if (!found) {
-      found = await discoverLiveNode();
+      found = await discoverLiveNode(pinnedPub);
+    }
+    if (!found && pinnedPub) {
+      // Check if an unverified node is online on this shortId with a different E2EE key so we can
+      // fail closed and warn the user instead of leaking vaulted credentials.
+      const unpinned = await discoverLiveNode("");
+      if (unpinned) {
+        activeNode = unpinned;
+        pubMismatch = true;
+      }
+    }
+    if (pubMismatch && !found) {
+      showView("viewPair", "err");
+      document.getElementById("err").textContent = COPY[curLang].errPkMismatch;
+      document.getElementById("codeInput").focus();
+      return;
     }
     if (!found) {
       showView("viewOffline", "err");
@@ -1967,8 +2112,17 @@ ${scriptOpenTag}
       document.getElementById("nodeBadge").textContent = parts.length >= 4 ? parts[1] : "edge";
     } catch (_) {}
 
-    const creds = getStoredCreds();
     if (creds) {
+      if (pinnedPub && (!found.e2ee_pub || !publicKeysEqual(found.e2ee_pub, pinnedPub))) {
+        showView("viewPair", "err");
+        document.getElementById("err").textContent = COPY[curLang].errPkMismatch;
+        document.getElementById("codeInput").focus();
+        return;
+      }
+      if (!pinnedPub && found.e2ee_pub) {
+        savePinnedPub(found.e2ee_pub);
+        creds.g = found.e2ee_pub;
+      }
       const targetNext = nextRelayURL && new URL(nextRelayURL).origin === found.origin ? nextRelayURL : null;
       location.replace(buildTargetURL(found.origin, creds, targetNext));
       return;
@@ -1995,7 +2149,7 @@ ${scriptOpenTag}
     errEl.textContent = "";
     try {
       const creds = await e2eePair(activeNode.origin, activeNode.e2ee_pub, code, expectedPk);
-      saveStoredCreds(creds.d, creds.k, creds.b);
+      saveStoredCreds(creds.d, creds.k, creds.b, creds.g || activeNode.e2ee_pub);
       const targetNext = nextRelayURL && new URL(nextRelayURL).origin === activeNode.origin ? nextRelayURL : null;
       location.replace(buildTargetURL(activeNode.origin, creds, targetNext));
     } catch (ex) {

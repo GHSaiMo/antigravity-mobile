@@ -135,3 +135,41 @@ func TestHostDispatchAndSNICertSelection(t *testing.T) {
 		t.Fatalf("expected defaultCert for usw1.multigravity.app, got %v (err=%v)", gotDefault, err)
 	}
 }
+
+type deadlineTrackingRW struct {
+	*httptest.ResponseRecorder
+	readDeadlines  []time.Time
+	writeDeadlines []time.Time
+}
+
+func (d *deadlineTrackingRW) SetReadDeadline(t time.Time) error {
+	d.readDeadlines = append(d.readDeadlines, t)
+	return nil
+}
+
+func (d *deadlineTrackingRW) SetWriteDeadline(t time.Time) error {
+	d.writeDeadlines = append(d.writeDeadlines, t)
+	return nil
+}
+
+func TestHostDispatchResetsDeadlinesAfterPush(t *testing.T) {
+	relayHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	pushHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	})
+	h := newHostDispatchHandler(relayHandler, pushHandler, []string{"push.multigravity.app"})
+
+	rw := &deadlineTrackingRW{ResponseRecorder: httptest.NewRecorder()}
+	req := httptest.NewRequest(http.MethodPost, "/api/push", nil)
+	req.Host = "push.multigravity.app"
+	h.ServeHTTP(rw, req)
+
+	if len(rw.readDeadlines) < 2 || !rw.readDeadlines[len(rw.readDeadlines)-1].IsZero() {
+		t.Fatalf("expected read deadline to be set and reset to zero, got %v", rw.readDeadlines)
+	}
+	if len(rw.writeDeadlines) < 2 || !rw.writeDeadlines[len(rw.writeDeadlines)-1].IsZero() {
+		t.Fatalf("expected write deadline to be set and reset to zero, got %v", rw.writeDeadlines)
+	}
+}

@@ -485,7 +485,12 @@ type Server struct {
 
 	closeOnce sync.Once
 	stopCh    chan struct{}
+	closed    bool
 }
+
+type relayResponseControllerKey struct{}
+
+const maxSIDQuotaEntries = 8192
 
 type ipBucket struct {
 	windowStart time.Time
@@ -729,6 +734,7 @@ func (s *Server) Close() {
 		}
 	})
 	s.mu.Lock()
+	s.closed = true
 	groups := make([]*tunnelGroup, 0, len(s.tunnels))
 	for _, g := range s.tunnels {
 		groups = append(groups, g)
@@ -999,7 +1005,23 @@ func (s *Server) getOrCreateSIDQuota(key, sid string) *sidQuotaState {
 		st.lastActiveUnix.Store(now.Unix())
 		return st
 	}
-	if len(s.sidStats) > 4096 && now.Sub(s.lastSIDSweep) >= defaultSIDStatsSweepInterval {
+	if len(s.sidStats) >= maxSIDQuotaEntries {
+		s.sweepIdleSIDStatsLocked(now)
+		if len(s.sidStats) >= maxSIDQuotaEntries {
+			var oldestKey string
+			var oldestUnix int64
+			for k, v := range s.sidStats {
+				u := v.lastActiveUnix.Load()
+				if oldestKey == "" || u < oldestUnix {
+					oldestKey = k
+					oldestUnix = u
+				}
+			}
+			if oldestKey != "" {
+				delete(s.sidStats, oldestKey)
+			}
+		}
+	} else if len(s.sidStats) > 4096 && now.Sub(s.lastSIDSweep) >= defaultSIDStatsSweepInterval {
 		s.sweepIdleSIDStatsLocked(now)
 	}
 	st := newSIDQuotaState(sid, s.quotaCfg, s.logger, now)
@@ -1206,6 +1228,11 @@ func (s *Server) handleTunnelConnect(w http.ResponseWriter, r *http.Request) {
 	//   evicting same-slot reconnects and previous process generations automatically.
 	var toClose []*tunnelConn
 	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		_ = sess.Close()
+		return
+	}
 	g := s.tunnels[claims.Domain]
 	if g != nil && subtle.ConstantTimeCompare([]byte(g.ownerHash), []byte(claims.OwnerHash)) != 1 {
 		s.mu.Unlock()
@@ -1339,6 +1366,14 @@ func (s *Server) newTunnelGroup(claims *TokenClaims) *tunnelGroup {
 		ModifyResponse: func(resp *http.Response) error {
 			if resp == nil || resp.Request == nil {
 				return nil
+			}
+			if rc, ok := resp.Request.Context().Value(relayResponseControllerKey{}).(*http.ResponseController); ok && rc != nil {
+				if resp.StatusCode == http.StatusSwitchingProtocols {
+					_ = rc.SetReadDeadline(time.Time{})
+					_ = rc.SetWriteDeadline(time.Time{})
+				} else if strings.Contains(strings.ToLower(resp.Header.Get("Content-Type")), "text/event-stream") {
+					_ = rc.SetWriteDeadline(time.Time{})
+				}
 			}
 			if isRelayCORSPath(resp.Request.URL.Path) {
 				if allowedOrigin := allowedRelayCORSOrigin(resp.Request.Host, resp.Request.Header.Get("Origin")); allowedOrigin != "" {
@@ -1516,26 +1551,31 @@ func (s *Server) handlePublicProxy(w http.ResponseWriter, r *http.Request, host 
 		return
 	}
 
+	rc := http.NewResponseController(w)
 	if !wsUpgrade {
-		// Bound slow-body uploads (and non-SSE response drains) on plain HTTP requests without
-		// imposing server-wide ReadTimeout that would break long-lived WebSocket tunnels.
-		// Large uploads (> 1 MiB, e.g. 30-64 MiB E2EE attachments over cellular) receive an extended
-		// read deadline so slow-uplink legitimate users are not cut off mid-upload.
-		rc := http.NewResponseController(w)
+		// Bound slow-body uploads and response drains on plain HTTP requests without imposing a
+		// server-wide ReadTimeout that would break long-lived WebSocket tunnels.
+		// Never trust client Accept: text/event-stream to skip write deadlines; ModifyResponse
+		// clears the write deadline only after the upstream actually confirms text/event-stream.
 		_ = rc.SetReadDeadline(time.Now().Add(nonWSReadTimeoutForRequest(r)))
-		isSSE := strings.Contains(strings.ToLower(r.Header.Get("Accept")), "text/event-stream")
-		if !isSSE {
-			_ = rc.SetWriteDeadline(time.Now().Add(nonWSProxyWriteTimeout))
-		}
+		_ = rc.SetWriteDeadline(time.Now().Add(nonWSProxyWriteTimeout))
 		defer func() {
 			_ = rc.SetReadDeadline(time.Time{})
-			if !isSSE {
-				_ = rc.SetWriteDeadline(time.Time{})
-			}
+			_ = rc.SetWriteDeadline(time.Time{})
 		}()
 		if s.cfg.MaxRequestBodyBytes > 0 && r.Body != nil {
 			r.Body = http.MaxBytesReader(w, r.Body, s.cfg.MaxRequestBodyBytes)
 		}
+		r = r.WithContext(context.WithValue(r.Context(), relayResponseControllerKey{}, rc))
+	} else {
+		// Enforce handshake deadlines until the upstream confirms 101 Switching Protocols in ModifyResponse.
+		_ = rc.SetReadDeadline(time.Now().Add(nonWSProxyReadTimeout))
+		_ = rc.SetWriteDeadline(time.Now().Add(nonWSProxyWriteTimeout))
+		defer func() {
+			_ = rc.SetReadDeadline(time.Time{})
+			_ = rc.SetWriteDeadline(time.Time{})
+		}()
+		r = r.WithContext(context.WithValue(r.Context(), relayResponseControllerKey{}, rc))
 	}
 
 	s.activeStreams.Add(1)
@@ -1986,13 +2026,39 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     }
     return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
   }
-  function getCredsHandoffHash() {
+  function b64DecodeFlexible(str) {
+    let s = String(str || "").trim().replace(/-/g, "+").replace(/_/g, "/");
+    const rem = s.length %% 4;
+    if (rem > 0) s += "=".repeat(4 - rem);
+    const bin = atob(s);
+    const out = new Uint8Array(bin.length);
+    for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
+    return out;
+  }
+  function publicKeysEqual(a, b) {
+    if (typeof a !== "string" || typeof b !== "string") return false;
+    const ta = a.trim(), tb = b.trim();
+    if (!ta || !tb) return false;
+    try {
+      const ba = b64DecodeFlexible(ta), bb = b64DecodeFlexible(tb);
+      if (!ba.length || ba.length !== bb.length) return false;
+      let diff = 0;
+      for (let i = 0; i < ba.length; i++) diff |= ba[i] ^ bb[i];
+      return diff === 0;
+    } catch (_) { return false; }
+  }
+  function getPinnedPub() {
+    try {
+      return (localStorage.getItem("agy_e2ee_pinned_pub") || localStorage.getItem("agy_e2ee_gw_pub") || "").trim();
+    } catch (_) { return ""; }
+  }
+  function getCredsHandoffHash(pinnedPub) {
     try {
       const d = localStorage.getItem("agy_e2ee_device_id");
       const k = localStorage.getItem("agy_e2ee_key_b64");
       const b = localStorage.getItem("agy_e2ee_bearer");
-      if (d && k && b) {
-        const enc = new TextEncoder().encode(JSON.stringify({ d, k, b, s: SID, p: PORTAL_URL }));
+      if (d && k && b && pinnedPub) {
+        const enc = new TextEncoder().encode(JSON.stringify({ d, k, b, g: pinnedPub, s: SID, p: PORTAL_URL }));
         return "#mgy_handoff=" + b64UrlEncode(enc);
       }
     } catch (_) {}
@@ -2009,7 +2075,7 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     }
     return [];
   }
-  async function probe(origin) {
+  async function probe(origin, pinnedPub) {
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 4500);
     try {
@@ -2017,7 +2083,9 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
       if (!r.ok) throw new Error("status");
       const j = await r.json();
       if (!j || j.status !== "ok") throw new Error("not ok");
-      return origin;
+      const pub = typeof j.e2ee_pub === "string" ? j.e2ee_pub.trim() : "";
+      if (pinnedPub && (!pub || !publicKeysEqual(pub, pinnedPub))) throw new Error("e2ee_pub mismatch");
+      return { origin, e2ee_pub: pub };
     } finally {
       clearTimeout(timer);
     }
@@ -2040,6 +2108,7 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     document.getElementById("actions").classList.add("hidden");
     document.getElementById("title").textContent = copy.searching;
     document.getElementById("desc").textContent = copy.searchDesc;
+    const pinnedPub = getPinnedPub();
     const nodes = await fetchPool();
     const origins = [];
     const seen = new Set();
@@ -2054,11 +2123,18 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     }
     try {
       if (origins.length > 0) {
-        const live = await Promise.any(origins.map(probe));
-        const safeLive = validateNextRelayURL(live);
+        const found = await Promise.any(origins.map((o) => probe(o, pinnedPub)));
+        const safeLive = validateNextRelayURL(found && found.origin);
         if (safeLive) {
-          const target = safeLive + location.pathname + location.search + getCredsHandoffHash();
-          location.replace(target);
+          if (pinnedPub && found.e2ee_pub && publicKeysEqual(found.e2ee_pub, pinnedPub)) {
+            const target = safeLive + location.pathname + location.search + getCredsHandoffHash(pinnedPub);
+            location.replace(target);
+            return;
+          }
+          // Without a verified local gateway pubkey pin, never send #mgy_handoff directly to a peer origin;
+          // bounce through the permanent portal so the portal verifies its pinned e2ee_pub first.
+          const nextDest = safeLive + location.pathname + location.search;
+          location.replace(PORTAL_URL + "/?next=" + encodeURIComponent(nextDest));
           return;
         }
       }

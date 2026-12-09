@@ -1029,14 +1029,32 @@ func RegisterOrFetchTunnelWithOptions(ctx context.Context, workerURL, inviteCode
 		req.Header.Set("X-Invite-Code", inviteCode)
 	}
 
-	client := &http.Client{Timeout: 15 * time.Second}
+	origURL, _ := url.Parse(registerURL)
+	client := &http.Client{
+		Timeout: 15 * time.Second,
+		CheckRedirect: func(nextReq *http.Request, via []*http.Request) error {
+			if len(via) >= 5 {
+				return fmt.Errorf("too many redirects")
+			}
+			if origURL == nil || nextReq == nil || nextReq.URL == nil {
+				return fmt.Errorf("invalid redirect")
+			}
+			if strings.EqualFold(origURL.Scheme, "https") && !strings.EqualFold(nextReq.URL.Scheme, "https") {
+				return fmt.Errorf("refusing HTTPS to %s redirect", nextReq.URL.Scheme)
+			}
+			if !strings.EqualFold(nextReq.URL.Host, origURL.Host) {
+				return fmt.Errorf("refusing cross-origin redirect to %s", nextReq.URL.Host)
+			}
+			return nil
+		},
+	}
 	resp, err := client.Do(req)
 	if err != nil {
 		return nil, fmt.Errorf("request worker failed: %w", err)
 	}
 	defer resp.Body.Close()
 
-	respData, err := io.ReadAll(resp.Body)
+	respData, err := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
 	if err != nil {
 		return nil, fmt.Errorf("read worker response: %w", err)
 	}

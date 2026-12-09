@@ -536,6 +536,10 @@ func newHostDispatchHandler(relayHandler, pushHandler http.Handler, pushHosts []
 				now := time.Now()
 				_ = rc.SetReadDeadline(now.Add(15 * time.Second))
 				_ = rc.SetWriteDeadline(now.Add(15 * time.Second))
+				defer func() {
+					_ = rc.SetReadDeadline(time.Time{})
+					_ = rc.SetWriteDeadline(time.Time{})
+				}()
 				pushHandler.ServeHTTP(w, r)
 				return
 			}

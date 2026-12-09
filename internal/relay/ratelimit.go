@@ -671,7 +671,19 @@ func isWebSocketUpgrade(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
+	// RFC 6455 §4.1: WebSocket opening handshake must be GET with no request body,
+	// Sec-WebSocket-Version: 13, and a non-empty Sec-WebSocket-Key.
+	if r.Method != http.MethodGet {
+		return false
+	}
+	if r.ContentLength > 0 || len(r.TransferEncoding) > 0 {
+		return false
+	}
 	if !strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
+	if strings.TrimSpace(r.Header.Get("Sec-WebSocket-Version")) != "13" ||
+		strings.TrimSpace(r.Header.Get("Sec-WebSocket-Key")) == "" {
 		return false
 	}
 	for _, v := range r.Header.Values("Connection") {

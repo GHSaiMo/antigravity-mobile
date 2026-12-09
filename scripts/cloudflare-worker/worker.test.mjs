@@ -4,6 +4,7 @@ import worker, {
   isTunnelStale,
   buildPortalCandidateOrigins,
   renderDedicatedPortalHTML,
+  readWorkerConfig,
 } from "./worker.js";
 
 const DAY_MS = 86400 * 1000;
@@ -187,4 +188,67 @@ test("buildPortalCandidateOrigins deduplicates and appends dual-domain fallback 
   ]) {
     assert.ok(html.includes(needle), `dedicated portal HTML missing ${needle}`);
   }
+});
+
+test("relay-only readWorkerConfig works without Cloudflare Tunnel credentials and enforces RELAY_OWNERS KV binding", async () => {
+  const kvStore = new Map();
+  const mockKV = {
+    async get(k) { return kvStore.has(k) ? kvStore.get(k) : null; },
+    async put(k, v) { kvStore.set(k, v); },
+  };
+  const env = {
+    RELAY_POLICY: "prefer",
+    RELAY_SIGNING_SECRET: "0123456789abcdef0123456789abcdef",
+    RELAY_POOL: JSON.stringify([
+      { id: "tw2-direct", region: "ap", priority: 4, endpoint: "wss://ctl.tw2.multigravity.app/_mgy_tunnel", host_template: "r-{sid}.tw2.multigravity.app" },
+    ]),
+    RELAY_OWNERS: mockKV,
+  };
+
+  const cfg = readWorkerConfig(env);
+  assert.ok(cfg, "relay-only config without CF_ACCOUNT_ID/CF_API_TOKEN must be accepted");
+  assert.equal(cfg.hasCFConfig, false);
+
+  const req1 = new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      machine_id: "machine-owner-aaa-0123456789abcdef",
+      capabilities: ["relay_v1"],
+    }),
+  });
+  const res1 = await worker.fetch(req1, env, {});
+  assert.equal(res1.status, 200);
+  const body1 = await res1.json();
+  assert.equal(body1.mode, "relay_v1");
+  assert.match(body1.tunnel_id, /^relay-[0-9a-f]{8}$/, "shortId must remain 8-hex");
+  const sid = body1.tunnel_id.slice("relay-".length);
+  assert.ok(kvStore.has(`relay-owner:${sid}`), "RELAY_OWNERS KV should record shortId ownership");
+
+  // Simulate another owner attempting to claim the same shortId in KV: must fail closed with 403.
+  kvStore.set(`relay-owner:${sid}`, "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
+  const res2 = await worker.fetch(new Request("https://dispatcher.multigravity.app/api/tunnel/register", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      machine_id: "machine-owner-aaa-0123456789abcdef",
+      capabilities: ["relay_v1"],
+    }),
+  }), env, {});
+  assert.equal(res2.status, 403);
+});
+
+test("dedicated portal HTML enforces e2ee_pub pinning and same-SID referrer on reauth & handoff", () => {
+  const html = renderDedicatedPortalHTML("a1b2c3d4", ["https://r-a1b2c3d4.tw2.multigravity.app"]);
+  for (const needle of [
+    'const LS_PINNED_PUB = "agy_e2ee_pinned_pub";',
+    "function hasTrustedRelayReferrer()",
+    "const importedCreds = isReauth ? null : absorbPortalHandoff();",
+    "if (hasTrustedRelayReferrer()) {",
+    "e2ee_pub mismatch",
+  ]) {
+    assert.ok(html.includes(needle), `dedicated portal HTML missing hardening check: ${needle}`);
+  }
+  // Ensure blind fast-path without probing e2ee_pub was removed
+  assert.ok(!html.includes("const immediateCreds = importedCreds || getStoredCreds();"), "unverified fast-path handoff must be removed");
 });

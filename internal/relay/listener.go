@@ -19,6 +19,8 @@ func (a relayAddr) String() string  { return string(a) }
 // Serving an http.Server on StreamListener provides an unspoofable boundary: every connection
 // accepted here is guaranteed to have originated from the untrusted relay transport.
 type StreamListener struct {
+	mu             sync.RWMutex
+	isClosed       bool
 	ch             chan net.Conn
 	closeOnce      sync.Once
 	closed         chan struct{}
@@ -45,12 +47,20 @@ func (l *StreamListener) EnqueueContext(ctx context.Context, conn net.Conn) bool
 	if ctx == nil {
 		ctx = context.Background()
 	}
+	l.mu.RLock()
+	if l.isClosed {
+		l.mu.RUnlock()
+		_ = conn.Close()
+		return false
+	}
 	// Fast path: non-blocking check avoids timer allocation whenever buffer has room.
 	select {
 	case <-l.closed:
+		l.mu.RUnlock()
 		_ = conn.Close()
 		return false
 	case l.ch <- conn:
+		l.mu.RUnlock()
 		return true
 	default:
 	}
@@ -64,14 +74,18 @@ func (l *StreamListener) EnqueueContext(ctx context.Context, conn net.Conn) bool
 
 	select {
 	case <-l.closed:
+		l.mu.RUnlock()
 		_ = conn.Close()
 		return false
 	case <-ctx.Done():
+		l.mu.RUnlock()
 		_ = conn.Close()
 		return false
 	case l.ch <- conn:
+		l.mu.RUnlock()
 		return true
 	case <-timer.C:
+		l.mu.RUnlock()
 		_ = conn.Close()
 		return false
 	}
@@ -88,7 +102,13 @@ func (l *StreamListener) Accept() (net.Conn, error) {
 
 func (l *StreamListener) Close() error {
 	l.closeOnce.Do(func() {
+		// Close l.closed first to unblock any EnqueueContext waiting under RLock,
+		// then take write Lock to guarantee no concurrent EnqueueContext can still enqueue
+		// before draining l.ch.
 		close(l.closed)
+		l.mu.Lock()
+		l.isClosed = true
+		l.mu.Unlock()
 		for {
 			select {
 			case c := <-l.ch:
