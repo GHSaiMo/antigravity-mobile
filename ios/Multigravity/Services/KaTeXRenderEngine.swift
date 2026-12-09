@@ -163,12 +163,22 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             guard let self else { return }
             while !self.pendingQueue.isEmpty {
                 let job = self.pendingQueue.removeFirst()
-                let result = await self.executeJob(job)
-                let costBytes: Int = {
-                    guard let cg = result?.image.cgImage else { return 256 }
-                    return max(256, cg.width * cg.height * 4)
-                }()
-                self.cache.setObject(RenderedMathCacheEntry(result), forKey: job.cacheKey as NSString, cost: costBytes)
+                let outcome = await self.executeJob(job)
+                let result: RenderedMathFormula?
+                switch outcome {
+                case .success(let rendered):
+                    result = rendered
+                    let costBytes: Int = {
+                        guard let cg = rendered.image.cgImage else { return 256 }
+                        return max(256, cg.width * cg.height * 4)
+                    }()
+                    self.cache.setObject(RenderedMathCacheEntry(rendered), forKey: job.cacheKey as NSString, cost: costBytes)
+                case .permanentFailure:
+                    result = nil
+                    self.cache.setObject(RenderedMathCacheEntry(nil), forKey: job.cacheKey as NSString, cost: 256)
+                case .transientFailure:
+                    result = nil
+                }
                 let waiters = self.inFlightWaiters.removeValue(forKey: job.cacheKey) ?? []
                 for waiter in waiters {
                     waiter.resume(returning: result)
@@ -251,8 +261,14 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         window.insertSubview(container, at: 0)
     }
 
-    private func executeJob(_ job: RenderJob) async -> RenderedMathFormula? {
-        guard let wv = await ensureWebViewReady() else { return nil }
+    private enum JobOutcome {
+        case success(RenderedMathFormula)
+        case permanentFailure
+        case transientFailure
+    }
+
+    private func executeJob(_ job: RenderJob) async -> JobOutcome {
+        guard let wv = await ensureWebViewReady() else { return .transientFailure }
         attachToHostWindowIfNeeded(wv)
 
         let js = """
@@ -270,15 +286,18 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         do {
             rawResponse = try await wv.callAsyncJavaScript(js, arguments: args, in: nil, contentWorld: .page)
         } catch {
-            return nil
+            return .transientFailure
         }
 
         guard let dict = rawResponse as? [String: Any],
-              let ok = dict["ok"] as? Bool, ok,
+              let ok = dict["ok"] as? Bool else {
+            return .transientFailure
+        }
+        guard ok,
               let widthNum = dict["width"] as? Double,
               let heightNum = dict["height"] as? Double,
               widthNum > 1, heightNum > 1 else {
-            return nil
+            return .permanentFailure
         }
 
         let originX = CGFloat((dict["left"] as? Double) ?? 0)
@@ -303,7 +322,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         snapConfig.afterScreenUpdates = true
 
         guard let whiteSnap = try? await wv.takeSnapshot(configuration: snapConfig) else {
-            return nil
+            return .transientFailure
         }
 
         let finalImage: UIImage
@@ -314,7 +333,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
                 try? await Task.sleep(nanoseconds: 60_000_000)
                 guard let retrySnap = try? await wv.takeSnapshot(configuration: snapConfig),
                       let maskedRetry = autoreleasepool(invoking: { Self.extractTemplateAlphaMask(fromWhiteBgImage: retrySnap) }) else {
-                    return nil
+                    return .transientFailure
                 }
                 finalImage = maskedRetry
             }
@@ -343,13 +362,13 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             hostContainer?.frame = compactRect
         }
 
-        return RenderedMathFormula(
+        return .success(RenderedMathFormula(
             image: finalImage,
             width: targetWidth,
             height: targetHeight,
             baselineFromBottom: CGFloat(max(0, min(baselineNum, Double(targetHeight)))),
             isMonochrome: job.isMonochrome
-        )
+        ))
     }
 
     // MARK: - Lossless Alpha Extraction
@@ -470,32 +489,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
     // MARK: - WKNavigationDelegate
 
-    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        isPageLoaded = true
-        let waiters = pageReadyWaiters
-        pageReadyWaiters.removeAll()
-        for waiter in waiters {
-            waiter.resume(returning: true)
-        }
-    }
-
-    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        let waiters = pageReadyWaiters
-        pageReadyWaiters.removeAll()
-        for waiter in waiters {
-            waiter.resume(returning: false)
-        }
-    }
-
-    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        let waiters = pageReadyWaiters
-        pageReadyWaiters.removeAll()
-        for waiter in waiters {
-            waiter.resume(returning: false)
-        }
-    }
-
-    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+    private func teardownWebViewAndFailWaiters() {
+        self.webView?.navigationDelegate = nil
         self.webView?.removeFromSuperview()
         self.hostContainer?.removeFromSuperview()
         self.webView = nil
@@ -506,6 +501,31 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         for waiter in waiters {
             waiter.resume(returning: false)
         }
+    }
+
+    public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        guard webView === self.webView else { return }
+        isPageLoaded = true
+        let waiters = pageReadyWaiters
+        pageReadyWaiters.removeAll()
+        for waiter in waiters {
+            waiter.resume(returning: true)
+        }
+    }
+
+    public func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        teardownWebViewAndFailWaiters()
+    }
+
+    public func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        guard webView === self.webView else { return }
+        teardownWebViewAndFailWaiters()
+    }
+
+    public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
+        guard webView === self.webView else { return }
+        teardownWebViewAndFailWaiters()
     }
 
     // MARK: - Bundle Assets & Renderer HTML

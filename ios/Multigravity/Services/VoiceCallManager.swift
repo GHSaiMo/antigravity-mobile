@@ -418,11 +418,13 @@ public final class VoiceCallManager {
     @ObservationIgnored private var webSocketTask: GatewayWebSocketTask?
     @ObservationIgnored private var isSocketReady: Bool = false
     @ObservationIgnored private var isIntentionallyClosed: Bool = false
+    @ObservationIgnored private var socketGeneration: UInt64 = 0
 
     @ObservationIgnored private var audioEngine: AVAudioEngine?
     @ObservationIgnored private var playerNode: AVAudioPlayerNode?
     @ObservationIgnored private var playbackFormat: AVAudioFormat?
     @ObservationIgnored private var pendingPlaybackBuffers: Int = 0
+    @ObservationIgnored private var playbackGeneration: UInt64 = 0
 
     // Jitter Buffer for smooth audio playback against network jitter
     private static let minJitterBytes: Int = 7200   // ~150ms @ 24kHz 16-bit mono
@@ -504,6 +506,8 @@ public final class VoiceCallManager {
         let wasInCall = isInCall
         UIApplication.shared.isIdleTimerDisabled = false
         isIntentionallyClosed = true
+        socketGeneration &+= 1
+        playbackGeneration &+= 1
         isSocketReady = false
 
         jitterFlushTask?.cancel()
@@ -627,6 +631,8 @@ public final class VoiceCallManager {
             request.setValue(token, forHTTPHeaderField: "x-device-token")
         }
 
+        socketGeneration &+= 1
+        let gen = socketGeneration
         let task = GatewayWebSocketTask(
             request: request,
             requestTimeout: 15,
@@ -634,17 +640,17 @@ public final class VoiceCallManager {
             waitsForConnectivity: false,
             onOpen: { [weak self] in
                 Task { @MainActor in
-                    self?.handleSocketDidOpen()
+                    self?.handleSocketDidOpen(generation: gen)
                 }
             },
             onClose: { [weak self] in
                 Task { @MainActor in
-                    self?.handleSocketDidClose()
+                    self?.handleSocketDidClose(generation: gen)
                 }
             },
             onFail: { [weak self] error in
                 Task { @MainActor in
-                    self?.handleSocketDidFail(error: error)
+                    self?.handleSocketDidFail(error: error, generation: gen)
                 }
             }
         )
@@ -656,7 +662,7 @@ public final class VoiceCallManager {
         connectionWatchdogTask?.cancel()
         connectionWatchdogTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 10_000_000_000)
-            guard let self, !Task.isCancelled else { return }
+            guard let self, !Task.isCancelled, self.socketGeneration == gen else { return }
             if !self.isSocketReady && !self.isIntentionallyClosed {
                 self.callState = .failed(String(localized: "语音连接超时"))
                 self.endCall(preserveFailure: true)
@@ -664,8 +670,8 @@ public final class VoiceCallManager {
         }
     }
 
-    func handleSocketDidOpen() {
-        guard !isIntentionallyClosed else { return }
+    func handleSocketDidOpen(generation gen: UInt64) {
+        guard !isIntentionallyClosed, self.socketGeneration == gen else { return }
         connectionWatchdogTask?.cancel()
         connectionWatchdogTask = nil
         isSocketReady = true
@@ -677,13 +683,15 @@ public final class VoiceCallManager {
         }
     }
 
-    func handleSocketDidClose() {
+    func handleSocketDidClose(generation gen: UInt64) {
+        guard self.socketGeneration == gen else { return }
         if !isIntentionallyClosed {
             endCall()
         }
     }
 
-    func handleSocketDidFail(error: Error) {
+    func handleSocketDidFail(error: Error, generation gen: UInt64) {
+        guard self.socketGeneration == gen else { return }
         if !isIntentionallyClosed {
             print("[VoiceCall] WS failed: \(error)")
             callState = .failed(String(localized: "语音连接中断"))
@@ -942,16 +950,17 @@ public final class VoiceCallManager {
         pushSoundLevel(visualLevel)
 
         pendingPlaybackBuffers += 1
+        let playbackGen = playbackGeneration
         player.scheduleBuffer(buffer) { [weak self] in
             Task { @MainActor [weak self] in
-                guard let self else { return }
+                guard let self, self.playbackGeneration == playbackGen else { return }
                 self.pendingPlaybackBuffers = max(0, self.pendingPlaybackBuffers - 1)
                 if self.pendingPlaybackBuffers == 0 {
                     self.isJitterBuffering = true
                     self.agentSpeakingDecayTask?.cancel()
                     self.agentSpeakingDecayTask = Task { [weak self] in
                         try? await Task.sleep(nanoseconds: 250_000_000)
-                        guard let self, !Task.isCancelled else { return }
+                        guard let self, !Task.isCancelled, self.playbackGeneration == playbackGen else { return }
                         if self.pendingPlaybackBuffers == 0 && self.isAgentSpeaking {
                             self.isAgentSpeaking = false
                         }
@@ -962,6 +971,9 @@ public final class VoiceCallManager {
     }
 
     private func clearPlaybackQueue() {
+        playbackGeneration &+= 1
+        agentSpeakingDecayTask?.cancel()
+        agentSpeakingDecayTask = nil
         jitterFlushTask?.cancel()
         jitterFlushTask = nil
         jitterBuffer.removeAll()
@@ -1111,13 +1123,16 @@ public final class VoiceCallManager {
             case 0: // Varint
                 _ = Self.readVarint(bytes, offset: &offset)
             case 1: // 64-bit
+                guard count - offset >= 8 else { return }
                 offset += 8
             case 5: // 32-bit
+                guard count - offset >= 4 else { return }
                 offset += 4
             case 2: // Length-delimited
-                guard let lenU64 = Self.readVarint(bytes, offset: &offset) else { return }
-                let length = Int(lenU64)
-                guard length >= 0, offset + length <= count else { return }
+                guard let lenU64 = Self.readVarint(bytes, offset: &offset),
+                      let length = Int(exactly: lenU64),
+                      length >= 0,
+                      length <= count - offset else { return }
                 let subSlice = Data(bytes[offset..<(offset + length)])
                 offset += length
 
@@ -1162,13 +1177,14 @@ public final class VoiceCallManager {
             switch wt {
             case 0:
                 if let v = Self.readVarint(bytes, offset: &offset) {
-                    if field == 1 { stateVal = Int(v) }
-                    else if field == 2 { failureReason = Int(v) }
+                    if field == 1 { stateVal = Int(truncatingIfNeeded: v) }
+                    else if field == 2 { failureReason = Int(truncatingIfNeeded: v) }
                 }
             case 2:
-                guard let lenU64 = Self.readVarint(bytes, offset: &offset) else { return }
-                let len = Int(lenU64)
-                guard len >= 0, offset + len <= bytes.count else { return }
+                guard let lenU64 = Self.readVarint(bytes, offset: &offset),
+                      let len = Int(exactly: lenU64),
+                      len >= 0,
+                      len <= bytes.count - offset else { return }
                 let slice = Data(bytes[offset..<(offset + len)])
                 offset += len
                 if field == 3 {
@@ -1177,8 +1193,10 @@ public final class VoiceCallManager {
                     returnedCascadeId = String(data: slice, encoding: .utf8) ?? ""
                 }
             case 1:
+                guard bytes.count - offset >= 8 else { return }
                 offset += 8
             case 5:
+                guard bytes.count - offset >= 4 else { return }
                 offset += 4
             default:
                 return
@@ -1226,13 +1244,16 @@ public final class VoiceCallManager {
             case 0:
                 _ = readVarint(bytes, offset: &offset)
             case 1:
+                guard bytes.count - offset >= 8 else { return nil }
                 offset += 8
             case 5:
+                guard bytes.count - offset >= 4 else { return nil }
                 offset += 4
             case 2:
-                guard let lenU64 = readVarint(bytes, offset: &offset) else { return nil }
-                let len = Int(lenU64)
-                guard len >= 0, offset + len <= bytes.count else { return nil }
+                guard let lenU64 = readVarint(bytes, offset: &offset),
+                      let len = Int(exactly: lenU64),
+                      len >= 0,
+                      len <= bytes.count - offset else { return nil }
                 if field == 1 {
                     return String(data: Data(bytes[offset..<(offset + len)]), encoding: .utf8)
                 }
