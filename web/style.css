@@ -18683,6 +18683,238 @@ summary:focus-visible,
   }
 }
 
+/* ============================================================================
+   Inline Highlight Tap-to-Copy & External Link Desktop Popover
+   ============================================================================ */
+
+code.inline-code,
+mark.md-highlight {
+  user-select: text !important;
+  -webkit-user-select: text !important;
+  transition: background-color 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  code.inline-code:not(.code-block-pre code),
+  mark.md-highlight {
+    cursor: pointer;
+  }
+
+  code.inline-code:not(.code-block-pre code):hover {
+    border-color: color-mix(in srgb, var(--code-fg) 42%, transparent);
+    background-color: color-mix(in srgb, var(--code-fg) 18%, transparent);
+  }
+
+  mark.md-highlight:hover {
+    background: rgba(255, 214, 10, 0.42) !important;
+    box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.3);
+  }
+}
+
+code.inline-code.is-copied {
+  border-color: var(--ios-green) !important;
+  background-color: rgba(48, 209, 88, 0.18) !important;
+  box-shadow: 0 0 0 2px rgba(48, 209, 88, 0.22);
+}
+
+mark.md-highlight.is-copied {
+  background: rgba(48, 209, 88, 0.24) !important;
+  box-shadow: 0 0 0 1.5px var(--ios-green);
+}
+
+:root[data-theme="light"] code.inline-code.is-copied {
+  background-color: rgba(52, 199, 89, 0.15) !important;
+  box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.2);
+}
+
+:root[data-theme="light"] mark.md-highlight.is-copied {
+  background: rgba(52, 199, 89, 0.2) !important;
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) code.inline-code.is-copied {
+    background-color: rgba(52, 199, 89, 0.15) !important;
+    box-shadow: 0 0 0 2px rgba(52, 199, 89, 0.2);
+  }
+
+  :root:not([data-theme="dark"]) mark.md-highlight.is-copied {
+    background: rgba(52, 199, 89, 0.2) !important;
+  }
+}
+
+.text-link-popover {
+  position: fixed;
+  z-index: 10600;
+  min-width: 224px;
+  max-width: min(368px, calc(100vw - 20px));
+  background: var(--ios-secondary-bg);
+  color: var(--ios-label);
+  border: 0.5px solid var(--ios-separator);
+  border-radius: 12px;
+  padding: 9px 10px 8px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.34), 0 2px 6px rgba(0, 0, 0, 0.18);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  opacity: 0;
+  transform: translateY(4px) scale(0.98);
+  transition: opacity 0.14s ease, transform 0.16s cubic-bezier(0.2, 0.8, 0.2, 1);
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", sans-serif;
+}
+
+.text-link-popover[data-placement="bottom"] {
+  transform: translateY(-4px) scale(0.98);
+}
+
+.text-link-popover.is-open {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+
+.text-link-popover-url-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  padding: 0 2px;
+}
+
+.text-link-popover-scheme {
+  flex-shrink: 0;
+  font-family: var(--font-mono);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.3px;
+  padding: 1.5px 5px;
+  border-radius: 5px;
+  background: rgba(48, 209, 88, 0.16);
+  color: var(--ios-green-text);
+  user-select: none;
+}
+
+.text-link-popover-url {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--ios-secondary-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.text-link-popover-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: nowrap;
+}
+
+.text-link-popover-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 0.5px solid var(--ios-separator-subtle);
+  background: var(--ios-fill);
+  color: var(--ios-label);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-family: inherit;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.text-link-popover-btn svg {
+  flex-shrink: 0;
+}
+
+.text-link-popover-btn:hover {
+  background: var(--ios-tertiary-bg);
+}
+
+.text-link-popover-btn:active {
+  opacity: 0.78;
+}
+
+.text-link-popover-btn:focus-visible {
+  outline: 2px solid var(--ios-blue);
+  outline-offset: 1px;
+}
+
+.text-link-popover-btn.primary {
+  background: rgba(10, 132, 255, 0.16);
+  border-color: rgba(10, 132, 255, 0.32);
+  color: var(--ios-blue);
+}
+
+.text-link-popover-btn.primary:hover {
+  background: rgba(10, 132, 255, 0.24);
+}
+
+.text-link-popover-hint {
+  font-size: 10.5px;
+  line-height: 1.3;
+  color: var(--ios-tertiary-label);
+  text-align: center;
+  padding: 0 2px;
+  user-select: none;
+}
+
+:root[data-theme="light"] .text-link-popover {
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14), 0 1px 4px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-theme="light"] .text-link-popover-scheme {
+  background: rgba(52, 199, 89, 0.14);
+}
+
+:root[data-theme="light"] .text-link-popover-btn.primary {
+  background: rgba(0, 122, 255, 0.1);
+  border-color: rgba(0, 122, 255, 0.24);
+}
+
+:root[data-theme="light"] .text-link-popover-btn.primary:hover {
+  background: rgba(0, 122, 255, 0.18);
+}
+
+@media (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) .text-link-popover {
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.14), 0 1px 4px rgba(15, 23, 42, 0.08);
+  }
+
+  :root:not([data-theme="dark"]) .text-link-popover-scheme {
+    background: rgba(52, 199, 89, 0.14);
+  }
+
+  :root:not([data-theme="dark"]) .text-link-popover-btn.primary {
+    background: rgba(0, 122, 255, 0.1);
+    border-color: rgba(0, 122, 255, 0.24);
+  }
+
+  :root:not([data-theme="dark"]) .text-link-popover-btn.primary:hover {
+    background: rgba(0, 122, 255, 0.18);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  code.inline-code,
+  mark.md-highlight,
+  .text-link-popover,
+  .text-link-popover-btn {
+    transition: none;
+  }
+}
+
 
 
 
