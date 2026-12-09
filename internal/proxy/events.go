@@ -134,19 +134,21 @@ type eventSub struct {
 
 // eventsHub fans change notifications out to subscribers. The zero value is ready to use.
 type eventsHub struct {
-	mu              sync.Mutex
-	subs            map[*eventSub]struct{}
-	rev             uint64
-	sig             uint64
-	hasSig          bool
-	lastKnownSig    uint64
-	hasLastKnownSig bool
-	cancel          context.CancelFunc
-	nudge           chan struct{}
-	orderRev        uint64
-	uiPrefsRev      uint64
-	draftsRev       uint64
-	accountEpoch    uint64
+	mu                sync.Mutex
+	subs              map[*eventSub]struct{}
+	rev               uint64
+	sig               uint64
+	hasSig            bool
+	lastKnownSig      uint64
+	hasLastKnownSig   bool
+	cancel            context.CancelFunc
+	nudge             chan struct{}
+	orderRev          uint64
+	uiPrefsRev        uint64
+	draftsRev         uint64
+	accountEpoch      uint64
+	accountSwitchSink func(email string, epoch uint64, reason string)
+	quotaChangeSink   func(email string, epoch uint64, reason string)
 }
 
 func (h *eventsHub) watermarks() (rev, orderRev, uiPrefsRev, draftsRev, accountEpoch uint64) {
@@ -660,16 +662,53 @@ func (p *Proxy) BroadcastDraftEvent(ev DraftChangeEvent) {
 	p.events.broadcastDraft(ev)
 }
 
+// EventWatermarks returns the current roaming and account event watermarks tracked by this Proxy.
+func (p *Proxy) EventWatermarks() (orderRev, uiPrefsRev, draftsRev, accountEpoch uint64) {
+	if p == nil {
+		return 0, 0, 0, 0
+	}
+	_, orderRev, uiPrefsRev, draftsRev, accountEpoch = p.events.watermarks()
+	return orderRev, uiPrefsRev, draftsRev, accountEpoch
+}
+
+// SetHubAccountSwitchedSink registers a Hub-level broadcaster notified whenever this Proxy broadcasts account_switched.
+func (p *Proxy) SetHubAccountSwitchedSink(fn func(email string, epoch uint64, reason string)) {
+	if p == nil {
+		return
+	}
+	p.events.mu.Lock()
+	p.events.accountSwitchSink = fn
+	p.events.mu.Unlock()
+}
+
+// SetHubQuotaChangedSink registers a Hub-level broadcaster notified whenever this Proxy broadcasts quota_changed.
+func (p *Proxy) SetHubQuotaChangedSink(fn func(email string, epoch uint64, reason string)) {
+	if p == nil {
+		return
+	}
+	p.events.mu.Lock()
+	p.events.quotaChangeSink = fn
+	p.events.mu.Unlock()
+}
+
 // BroadcastAccountSwitched pushes an account_switched event to all connected /gateway/events clients.
 func (p *Proxy) BroadcastAccountSwitched(email string, epoch uint64, reason string) {
 	if p == nil {
 		return
 	}
+	trimmedEmail := strings.TrimSpace(email)
+	trimmedReason := strings.TrimSpace(reason)
 	p.events.broadcastAccountEvent("account_switched", AccountEventPayload{
-		Email:  strings.TrimSpace(email),
+		Email:  trimmedEmail,
 		Epoch:  epoch,
-		Reason: strings.TrimSpace(reason),
+		Reason: trimmedReason,
 	})
+	p.events.mu.Lock()
+	sink := p.events.accountSwitchSink
+	p.events.mu.Unlock()
+	if sink != nil {
+		sink(trimmedEmail, epoch, trimmedReason)
+	}
 }
 
 // BroadcastQuotaChanged pushes a quota_changed event to all connected /gateway/events clients.
@@ -677,11 +716,19 @@ func (p *Proxy) BroadcastQuotaChanged(email string, epoch uint64, reason string)
 	if p == nil {
 		return
 	}
+	trimmedEmail := strings.TrimSpace(email)
+	trimmedReason := strings.TrimSpace(reason)
 	p.events.broadcastAccountEvent("quota_changed", AccountEventPayload{
-		Email:  strings.TrimSpace(email),
+		Email:  trimmedEmail,
 		Epoch:  epoch,
-		Reason: strings.TrimSpace(reason),
+		Reason: trimmedReason,
 	})
+	p.events.mu.Lock()
+	sink := p.events.quotaChangeSink
+	p.events.mu.Unlock()
+	if sink != nil {
+		sink(trimmedEmail, epoch, trimmedReason)
+	}
 }
 
 // listSignature hashes the visible-relevant state of every non-deleted cascade in a raw

@@ -85,11 +85,29 @@ func defaultUIPreferences() UIPreferences {
 }
 
 var (
-	uiPrefsMu     sync.Mutex
-	uiPrefsLoaded bool
-	uiPrefsPath   string
-	uiPrefsState  = defaultUIPreferences()
+	uiPrefsMu      sync.Mutex
+	uiPrefsLoaded  bool
+	uiPrefsPath    string
+	uiPrefsState   = defaultUIPreferences()
+	uiPrefsSinkMu  sync.RWMutex
+	hubUIPrefsSink func(updatedAtMs int64)
 )
+
+// SetHubUIPreferencesChangeSink registers the Hub-level broadcaster notified on every UI-preferences mutation.
+func SetHubUIPreferencesChangeSink(fn func(updatedAtMs int64)) {
+	uiPrefsSinkMu.Lock()
+	hubUIPrefsSink = fn
+	uiPrefsSinkMu.Unlock()
+}
+
+func emitUIPreferencesHubChange(updatedAtMs int64) {
+	uiPrefsSinkMu.RLock()
+	sink := hubUIPrefsSink
+	uiPrefsSinkMu.RUnlock()
+	if sink != nil {
+		sink(updatedAtMs)
+	}
+}
 
 func uiPrefsFilePath() string {
 	return filepath.Join(config.GetDataDir(), "ui_preferences.json")
@@ -316,9 +334,12 @@ func (p *Proxy) ApplyUIPreferencesPatch(patch UIPreferencesPatch) (UIPreferences
 	out := uiPrefsState
 	uiPrefsMu.Unlock()
 
-	if changed && p != nil {
-		p.events.NotifyUIPreferencesChanged()
-		p.events.requestCheck()
+	if changed {
+		if p != nil {
+			p.events.NotifyUIPreferencesChanged()
+			p.events.requestCheck()
+		}
+		emitUIPreferencesHubChange(out.UpdatedAtMs)
 	}
 	return out, changed, nil
 }

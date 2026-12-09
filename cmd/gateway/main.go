@@ -1643,8 +1643,6 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		}
 		hubMgr = hm
 		hubMgrRef.Store(hubMgr)
-		proxy.SetHubDraftChangeSink(hubMgr.BroadcastDraftEvent)
-		proxy.SetHubConversationOrderChangeSink(hubMgr.BroadcastConversationOrderChanged)
 		defer hubMgr.Stop()
 	} else {
 		passiveStandalone := hubCfg.Mode == modeStandalone
@@ -1699,10 +1697,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 			}
 			hubMgr = hm
 			hubMgrRef.Store(hubMgr)
-			proxy.SetHubDraftChangeSink(hubMgr.BroadcastDraftEvent)
-			proxy.SetHubConversationOrderChangeSink(hubMgr.BroadcastConversationOrderChanged)
 			defer hubMgr.Stop()
 		}
+	}
+	if hubMgr != nil {
+		defer wireHubEventSinks(hubMgr, p)()
 	}
 
 	if dualActive && hubMgr != nil && cliProxy != nil {
@@ -4662,6 +4661,48 @@ func registerProxyRoutes(mux *http.ServeMux, p *proxy.Proxy) {
 	mux.Handle("/voice/", web.GzipHandler(p)) // Voice REST routes (/voice/chats, /voice/health, etc.)
 	mux.Handle("/exa.language_server_pb.", web.GzipHandler(p))
 	mux.Handle("/exa.language_server_pb.LanguageServerService/", web.GzipHandler(p))
+}
+
+func wireHubEventSinks(hubMgr *hub.Hub, p *proxy.Proxy) func() {
+	if hubMgr == nil {
+		return func() {}
+	}
+
+	var orderRev, uiPrefsRev, draftsRev, accountEpoch uint64
+	if p != nil {
+		orderRev, uiPrefsRev, draftsRev, accountEpoch = p.EventWatermarks()
+		if st := p.GetConversationOrderStatus(); st.Rev > 0 && uint64(st.Rev) > orderRev {
+			orderRev = uint64(st.Rev)
+		}
+	}
+	if prefs := proxy.GetActiveUIPreferences(); prefs.UpdatedAtMs > 0 && uint64(prefs.UpdatedAtMs) > uiPrefsRev {
+		uiPrefsRev = uint64(prefs.UpdatedAtMs)
+	}
+	if gRev := proxy.CurrentDraftsGlobalRev(); gRev > draftsRev {
+		draftsRev = gRev
+	}
+	if ep := cockpit.CurrentAccountEpoch(); ep > accountEpoch {
+		accountEpoch = ep
+	}
+	hubMgr.SetInitialEventWatermarks(orderRev, uiPrefsRev, draftsRev, accountEpoch)
+
+	proxy.SetHubDraftChangeSink(hubMgr.BroadcastDraftEvent)
+	proxy.SetHubConversationOrderChangeSink(hubMgr.BroadcastConversationOrderChanged)
+	proxy.SetHubUIPreferencesChangeSink(hubMgr.BroadcastUIPreferencesChanged)
+	if p != nil {
+		p.SetHubAccountSwitchedSink(hubMgr.BroadcastAccountSwitched)
+		p.SetHubQuotaChangedSink(hubMgr.BroadcastQuotaChanged)
+	}
+
+	return func() {
+		proxy.SetHubDraftChangeSink(nil)
+		proxy.SetHubConversationOrderChangeSink(nil)
+		proxy.SetHubUIPreferencesChangeSink(nil)
+		if p != nil {
+			p.SetHubAccountSwitchedSink(nil)
+			p.SetHubQuotaChangedSink(nil)
+		}
+	}
 }
 
 func buildVirtualNodeHandler(p *proxy.Proxy, insp inspector.UpstreamDiscoverer) http.Handler {

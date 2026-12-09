@@ -145,6 +145,14 @@ func SetHubDraftChangeSink(fn func(DraftChangeEvent)) {
 	draftsSinkMu.Unlock()
 }
 
+// CurrentDraftsGlobalRev returns the current monotonic global revision of the roaming drafts store.
+func CurrentDraftsGlobalRev() uint64 {
+	draftsMu.Lock()
+	defer draftsMu.Unlock()
+	ensureDraftsLoadedLocked()
+	return draftsGlobalRev
+}
+
 func emitDraftChange(p *Proxy, d *RoamingDraft) {
 	if d == nil {
 		return
