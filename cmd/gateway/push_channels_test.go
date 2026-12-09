@@ -105,8 +105,11 @@ func TestPushChannelsRESTAPI_CRUD_Test_SSRF_And_LANRejection(t *testing.T) {
 		return rr
 	}
 
-	// 1. Verify embedded 4 status PNG icons are served cleanly via web.Handler()
-	for _, icon := range []string{"/icons/push-success.png", "/icons/push-action.png", "/icons/push-alert.png", "/icons/push-quota.png"} {
+	// 1. Verify embedded 4 status PNG icons are served cleanly via web.Handler() (both bare and ?v=2 cache-busted URLs)
+	for _, icon := range []string{
+		"/icons/push-success.png", "/icons/push-action.png", "/icons/push-alert.png", "/icons/push-quota.png",
+		"/icons/push-success.png?v=2", "/icons/push-action.png?v=2", "/icons/push-alert.png?v=2", "/icons/push-quota.png?v=2",
+	} {
 		rec := doReq(http.MethodGet, icon, nil, pairedToken, "")
 		if rec.Code != http.StatusOK || !strings.Contains(rec.Header().Get("Content-Type"), "image/png") {
 			t.Fatalf("expected 200 image/png for %s, got code=%d ct=%q", icon, rec.Code, rec.Header().Get("Content-Type"))

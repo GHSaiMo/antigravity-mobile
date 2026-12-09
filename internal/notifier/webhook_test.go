@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -318,8 +319,8 @@ func TestBark_Plaintext_Markdown_Icons_AutoRecall_ClickModes(t *testing.T) {
 	if !strings.Contains(actReq.Markdown, "**") || !strings.Contains(actReq.Markdown, "`rm -rf /tmp/build && deploy.sh`") {
 		t.Fatalf("expected bold risk badge and inline code pill in markdown: %q", actReq.Markdown)
 	}
-	if actReq.Icon != "https://console.example.com/icons/push-alert.png" {
-		t.Fatalf("expected push-alert.png from web_base_url, got %q", actReq.Icon)
+	if actReq.Icon != "https://console.example.com/icons/push-alert.png?v="+defaultStatusIconVersion {
+		t.Fatalf("expected versioned push-alert.png from web_base_url, got %q", actReq.Icon)
 	}
 	if actReq.URL != "https://console.example.com/#c=casc-bark-1" {
 		t.Fatalf("expected web click URL, got %q", actReq.URL)
@@ -337,25 +338,30 @@ func TestBark_Plaintext_Markdown_Icons_AutoRecall_ClickModes(t *testing.T) {
 		t.Fatalf("expected recall with matching id=%q delete=1, got %+v", actReq.ID, recallReq)
 	}
 
-	// Check completed (requests[4]) -> NO recall ID, push-success.png, glass sound
+	// Check completed (requests[4]) -> NO recall ID, versioned push-success.png, glass sound
 	doneReq := requests[4].Body
 	if doneReq.ID != "" {
 		t.Fatalf("completed push must NEVER set recall ID, got %q", doneReq.ID)
 	}
-	if doneReq.IsArchive != "1" || doneReq.Icon != "https://console.example.com/icons/push-success.png" || doneReq.Sound != "glass" {
+	if doneReq.IsArchive != "1" || doneReq.Icon != "https://console.example.com/icons/push-success.png?v="+defaultStatusIconVersion || doneReq.Sound != "glass" {
 		t.Fatalf("unexpected completed bark payload: %+v", doneReq)
 	}
 
-	// Check quota (requests[6]) -> push-quota.png, web_base_url without #c=
+	// Check quota (requests[6]) -> versioned push-quota.png, web_base_url without #c=
 	quotaReq := requests[6].Body
-	if quotaReq.Icon != "https://console.example.com/icons/push-quota.png" || quotaReq.URL != "https://console.example.com" {
+	if quotaReq.Icon != "https://console.example.com/icons/push-quota.png?v="+defaultStatusIconVersion || quotaReq.URL != "https://console.example.com" {
 		t.Fatalf("unexpected quota bark payload: %+v", quotaReq)
 	}
 
 	// Verify GitHub raw icon fallback when web_base_url and icon_url are empty
 	chDefault := PushChannel{Type: PushChannelTypeBark}
-	if got := resolveBarkIconURL(chDefault, "antigravity_action"); got != defaultStatusIconBaseURL+"/push-action.png" {
-		t.Fatalf("expected GitHub raw fallback icon, got %q", got)
+	if got := resolveBarkIconURL(chDefault, "antigravity_action"); got != defaultStatusIconBaseURL+"/push-action.png?v="+defaultStatusIconVersion {
+		t.Fatalf("expected versioned GitHub raw fallback icon, got %q", got)
+	}
+	// Explicit custom IconURL must be preserved verbatim (no ?v= appended)
+	chCustom := PushChannel{Type: PushChannelTypeBark, IconURL: "https://cdn.example.com/custom.png"}
+	if got := resolveBarkIconURL(chCustom, "push_test"); got != "https://cdn.example.com/custom.png" {
+		t.Fatalf("expected explicit custom icon verbatim, got %q", got)
 	}
 	// Verify click_mode=auto prefers antigravity:// and click_mode=none omits URL
 	pSample := PushPayload{CascadeID: "c1", URL: "antigravity://cascade/c1?action=review", Category: "antigravity_action"}
@@ -1766,5 +1772,26 @@ func TestWebhookChannelStore_Discord_And_Slack_CRUD_Validation_Masking_EnvToggle
 	}
 	if err := reloadedStore.Delete(slMasked.ID); err != nil {
 		t.Fatalf("Delete slack: %v", err)
+	}
+}
+
+func TestBark_StatusIconVersionMatchesWebAssets(t *testing.T) {
+	files := []string{
+		filepath.Join("..", "..", "web", "index.html"),
+		filepath.Join("..", "..", "web", "sw.js"),
+	}
+	kinds := []string{"success", "action", "alert", "quota"}
+	for _, path := range files {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatalf("read %s: %v", path, err)
+		}
+		text := string(raw)
+		for _, kind := range kinds {
+			want := "/icons/push-" + kind + ".png?v=" + defaultStatusIconVersion
+			if !strings.Contains(text, want) {
+				t.Fatalf("%s missing %q — keep defaultStatusIconVersion in webhook_bark.go synced with web assets so Bark iOS busts its permanent icon cache", path, want)
+			}
+		}
 	}
 }

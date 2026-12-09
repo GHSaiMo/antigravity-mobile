@@ -19,6 +19,7 @@ import (
 const (
 	defaultBarkAPIBase         = "https://api.day.app"
 	defaultStatusIconBaseURL   = "https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/web/icons"
+	defaultStatusIconVersion   = "2" // Must stay aligned with web/index.html & web/sw.js (?v=) to bust Bark's permanent Kingfisher disk cache.
 	barkMaxPlainJSONBytes      = 3200
 	barkMaxEncryptedOuterBytes = 3400
 )
@@ -184,18 +185,21 @@ func pushStatusIconKind(category string) string {
 }
 
 // resolveBarkIconURL chooses the Bark notification icon in order:
-// 1) Explicit ch.IconURL
-// 2) <ch.WebBaseURL>/icons/push-<kind>.png
-// 3) Official GitHub raw URL for the 4 built-in status icons.
+// 1) Explicit ch.IconURL (returned verbatim)
+// 2) <ch.WebBaseURL>/icons/push-<kind>.png?v=<defaultStatusIconVersion>
+// 3) Official GitHub raw URL for the 4 built-in status icons (?v=<defaultStatusIconVersion>).
+// Bark's iOS NotificationServiceExtension caches icons on disk with StorageExpiration.never
+// keyed by full URL string, so the version query parameter is required to bust stale caches
+// whenever built-in status PNGs are updated.
 func resolveBarkIconURL(ch PushChannel, category string) string {
 	if custom := strings.TrimSpace(ch.IconURL); custom != "" {
 		return custom
 	}
 	kind := pushStatusIconKind(category)
 	if base := strings.TrimRight(strings.TrimSpace(ch.WebBaseURL), "/"); base != "" && validateDisplayHTTPURL(base, "web_base_url") == nil {
-		return fmt.Sprintf("%s/icons/push-%s.png", base, kind)
+		return fmt.Sprintf("%s/icons/push-%s.png?v=%s", base, kind, defaultStatusIconVersion)
 	}
-	return fmt.Sprintf("%s/push-%s.png", defaultStatusIconBaseURL, kind)
+	return fmt.Sprintf("%s/push-%s.png?v=%s", defaultStatusIconBaseURL, kind, defaultStatusIconVersion)
 }
 
 // barkRecallID derives a deterministic, privacy-safe APNs/Bark notification ID (<= 64 chars)
