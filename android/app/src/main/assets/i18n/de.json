@@ -3162,5 +3162,9 @@
   "琥珀黄": "Bernstein",
   "蓝色": "Blau",
   "白色": "Weiß",
-  "撤销上一步": "Rückgängig"
+  "撤销上一步": "Rückgängig",
+  "打开链接": "Link öffnen",
+  "复制文字": "Text kopieren",
+  "已复制高亮文本": "Markierter Text kopiert",
+  "已复制文字": "Text kopiert"
 }

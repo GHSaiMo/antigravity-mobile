@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextOverflow
 import com.antigravity.mobile.data.service.MathSymbolProcessor
 
 /**
@@ -82,6 +83,7 @@ object MarkdownPlainText {
                 g[1] != null -> stripInline(g[1]!!.value)
                 g[3] != null -> g[3]!!.value
                 g[11] != null -> g[11]!!.value
+                g[12] != null -> stripInline(g[12]!!.value)
                 else -> {
                     val inner = (4..10).firstNotNullOfOrNull { g[it]?.value } ?: m.value
                     stripInline(inner)
@@ -217,9 +219,14 @@ internal fun WithCleanCopyToolbar(
 
 /** Lightweight "copied" hint centered on the screen (not on the bubble); auto-dismisses. */
 @Composable
-internal fun CopiedHint(visible: Boolean, onHidden: () -> Unit) {
+internal fun CopiedHint(
+    visible: Boolean,
+    message: String = "已复制全部文字".loc,
+    nonce: Int = 0,
+    onHidden: () -> Unit
+) {
     if (!visible) return
-    LaunchedEffect(Unit) {
+    LaunchedEffect(message, nonce) {
         delay(1200)
         onHidden()
     }
@@ -238,9 +245,11 @@ internal fun CopiedHint(visible: Boolean, onHidden: () -> Unit) {
     }
     Popup(popupPositionProvider = provider) {
         Text(
-            text = "已复制全部文字".loc,
+            text = message,
             color = Color.White,
             fontSize = 15.sp,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
             modifier = Modifier
                 .background(Color.Black.copy(alpha = 0.78f), RoundedCornerShape(14.dp))
                 .padding(horizontal = 20.dp, vertical = 12.dp)

@@ -2280,6 +2280,14 @@ fun ChatScreen(
                     }
                 }
             }
+        } else if (isExternalWebUrl(clean) && isSafeExternalHttpUrl(clean)) {
+            if (GitHubPRLinkExtractor.parseUrl(clean) != null) {
+                haptic.light()
+                selectedGitHubPRUrl = clean
+            } else {
+                haptic.light()
+                com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, clean)
+            }
         } else if (!com.antigravity.mobile.data.service.FileIconResolver.isScriptFile(clean) &&
             (uriFileName.isNotEmpty() || !com.antigravity.mobile.data.service.FileIconResolver.isScriptFile(displayTitle))
         ) {
@@ -2328,11 +2336,35 @@ fun ChatScreen(
         }
     }
 
+    var pendingExternalLink by remember(cascadeId, effectiveCascadeId) { mutableStateOf<PendingExternalLinkAction?>(null) }
+    var textCopiedHintVisible by remember(cascadeId, effectiveCascadeId) { mutableStateOf(false) }
+    var textCopiedHintMessage by remember(cascadeId, effectiveCascadeId) { mutableStateOf("") }
+    var textCopiedHintNonce by remember(cascadeId, effectiveCascadeId) { mutableIntStateOf(0) }
+    DisposableEffect(cascadeId, effectiveCascadeId) {
+        onDispose {
+            pendingExternalLink = null
+            textCopiedHintVisible = false
+        }
+    }
+    val textInteractionCallbacks = remember(cascadeId, effectiveCascadeId) {
+        TextInteractionCallbacks(
+            onInlineHighlightCopied = { msg ->
+                textCopiedHintMessage = msg
+                textCopiedHintNonce += 1
+                textCopiedHintVisible = true
+            },
+            onExternalLinkTapped = { action ->
+                pendingExternalLink = action
+            }
+        )
+    }
+
     CompositionLocalProvider(
         com.antigravity.mobile.ui.components.LocalMarkdownBodyScale provides com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor(fontSizeScaleSetting),
         com.antigravity.mobile.ui.components.LocalMarkdownCodeScale provides com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor(fontSizeScaleSetting),
         com.antigravity.mobile.ui.components.LocalCurrentCascadeId provides uiState.cascadeId,
-        com.antigravity.mobile.ui.components.LocalKnowledgeModeEnabled provides shouldCollapseTools
+        com.antigravity.mobile.ui.components.LocalKnowledgeModeEnabled provides shouldCollapseTools,
+        com.antigravity.mobile.ui.components.LocalTextInteractionCallbacks provides textInteractionCallbacks
     ) {
     Box(
         modifier = Modifier
@@ -5590,6 +5622,28 @@ fun ChatScreen(
             }
         )
     }
+
+    pendingExternalLink?.let { pending ->
+        ExternalLinkActionSheet(
+            action = pending,
+            onOpenLink = { confirmed ->
+                handleFileOrLinkClick(confirmed.url, confirmed.label ?: confirmed.url)
+            },
+            onCopied = { msg ->
+                textCopiedHintMessage = msg
+                textCopiedHintNonce += 1
+                textCopiedHintVisible = true
+            },
+            onDismiss = { pendingExternalLink = null }
+        )
+    }
+
+    CopiedHint(
+        visible = textCopiedHintVisible,
+        message = textCopiedHintMessage,
+        nonce = textCopiedHintNonce,
+        onHidden = { textCopiedHintVisible = false }
+    )
 
     pendingForkStepIndex?.let { forkStep ->
         val runFork: (Boolean) -> Unit = { createWorktree ->
