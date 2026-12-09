@@ -3162,5 +3162,9 @@
   "琥珀黄": "Amber",
   "蓝色": "Blue",
   "白色": "White",
-  "撤销上一步": "Undo"
+  "撤销上一步": "Undo",
+  "打开链接": "Open Link",
+  "复制文字": "Copy Text",
+  "已复制高亮文本": "Highlighted text copied",
+  "已复制文字": "Text copied"
 }

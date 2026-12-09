@@ -45,6 +45,7 @@ import com.antigravity.mobile.data.service.LaTeXDocumentConverter
 import com.antigravity.mobile.data.service.MarkdownProseTranslationPlan
 import com.antigravity.mobile.data.service.fetchArtifactSnapshots
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.InAppBrowserUtils
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -76,9 +77,28 @@ fun MarkdownViewerSheet(
     val haptic = rememberHaptic()
     val colors = AntigravityTheme.colors
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    var pendingExternalLink by remember(cascadeId, data.uri) { mutableStateOf<PendingExternalLinkAction?>(null) }
+    var copiedHintVisible by remember(cascadeId, data.uri) { mutableStateOf(false) }
+    var copiedHintMessage by remember(cascadeId, data.uri) { mutableStateOf("") }
+    var copiedHintNonce by remember(cascadeId, data.uri) { mutableIntStateOf(0) }
+    val textInteractionCallbacks = remember(cascadeId, data.uri) {
+        TextInteractionCallbacks(
+            onInlineHighlightCopied = { msg ->
+                copiedHintMessage = msg
+                copiedHintNonce += 1
+                copiedHintVisible = true
+            },
+            onExternalLinkTapped = { action ->
+                pendingExternalLink = action
+            }
+        )
+    }
+
     val textToolbar = LocalTextToolbar.current
-    DisposableEffect(Unit) {
+    DisposableEffect(cascadeId, data.uri) {
         onDispose {
+            pendingExternalLink = null
+            copiedHintVisible = false
             runCatching { textToolbar.hide() }
         }
     }
@@ -390,17 +410,21 @@ fun MarkdownViewerSheet(
                             colors = colors
                         )
                     } else if (isLatexDocument) {
-                        MarkdownContentView(
-                            content = renderedLatexMarkdown,
-                            urlResolver = urlResolver,
-                            onImageClick = onImageClick
-                        )
+                        CompositionLocalProvider(LocalTextInteractionCallbacks provides textInteractionCallbacks) {
+                            MarkdownContentView(
+                                content = renderedLatexMarkdown,
+                                urlResolver = urlResolver,
+                                onImageClick = onImageClick
+                            )
+                        }
                     } else {
-                        MarkdownContentView(
-                            content = displayedContent,
-                            urlResolver = urlResolver,
-                            onImageClick = onImageClick
-                        )
+                        CompositionLocalProvider(LocalTextInteractionCallbacks provides textInteractionCallbacks) {
+                            MarkdownContentView(
+                                content = displayedContent,
+                                urlResolver = urlResolver,
+                                onImageClick = onImageClick
+                            )
+                        }
                     }
 
                     // Scrolls to the sheet's bottom edge; this keeps the last line clear of the gesture bar.
@@ -471,7 +495,30 @@ fun MarkdownViewerSheet(
                 }
             }
         }
+            CopiedHint(
+                visible = copiedHintVisible,
+                message = copiedHintMessage,
+                nonce = copiedHintNonce,
+                onHidden = { copiedHintVisible = false }
+            )
             }
+    }
+
+    pendingExternalLink?.let { pending ->
+        ExternalLinkActionSheet(
+            action = pending,
+            onOpenLink = { confirmed ->
+                if (isSafeExternalHttpUrl(confirmed.url)) {
+                    InAppBrowserUtils.openUrl(context, confirmed.url)
+                }
+            },
+            onCopied = { msg ->
+                copiedHintMessage = msg
+                copiedHintNonce += 1
+                copiedHintVisible = true
+            },
+            onDismiss = { pendingExternalLink = null }
+        )
     }
 
     if (showSnapshotsDialog && snapshots.size > 1) {

@@ -42,6 +42,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.setValue
@@ -1031,6 +1032,8 @@ fun MessageBubble(
                         ).isNotEmpty()
                     }
                     var userTextLayoutResult by remember { mutableStateOf<TextLayoutResult?>(null) }
+                    val userHaptic = rememberHaptic()
+                    val latestUserTextCallbacks by rememberUpdatedState(LocalTextInteractionCallbacks.current)
                     Text(
                         text = userAnnotatedText,
                         inlineContent = inlineContentMap,
@@ -1051,12 +1054,28 @@ fun MessageBubble(
                                                 end = offset
                                             ).firstOrNull()
                                             if (webHit != null) {
-                                                try {
-                                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(webHit.item)).apply {
-                                                        flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                val canonicalUrl = canonicalWebUrlString(webHit.item)
+                                                if (isExternalWebUrl(canonicalUrl) && isSafeExternalHttpUrl(canonicalUrl)) {
+                                                    val onExternalTap = latestUserTextCallbacks.onExternalLinkTapped
+                                                    if (onExternalTap != null) {
+                                                        userHaptic.light()
+                                                        onExternalTap(PendingExternalLinkAction(url = canonicalUrl, label = null))
+                                                    } else {
+                                                        try {
+                                                            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(canonicalUrl)).apply {
+                                                                flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                            }
+                                                            context.startActivity(intent)
+                                                        } catch (_: Exception) {}
                                                     }
-                                                    context.startActivity(intent)
-                                                } catch (_: Exception) {}
+                                                } else if (isSafeExternalHttpUrl(canonicalUrl)) {
+                                                    try {
+                                                        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(canonicalUrl)).apply {
+                                                            flags = Intent.FLAG_ACTIVITY_NEW_TASK
+                                                        }
+                                                        context.startActivity(intent)
+                                                    } catch (_: Exception) {}
+                                                }
                                                 return@detectTapGestures
                                             }
                                             if (onPlanClick != null) {

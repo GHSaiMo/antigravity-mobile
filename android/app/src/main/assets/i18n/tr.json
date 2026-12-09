@@ -3162,5 +3162,9 @@
   "琥珀黄": "Kehribar",
   "蓝色": "Mavi",
   "白色": "Beyaz",
-  "撤销上一步": "Geri al"
+  "撤销上一步": "Geri al",
+  "打开链接": "Bağlantıyı Aç",
+  "复制文字": "Metni Kopyala",
+  "已复制高亮文本": "Vurgulanan metin kopyalandı",
+  "已复制文字": "Metin kopyalandı"
 }
