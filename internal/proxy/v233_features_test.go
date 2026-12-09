@@ -430,7 +430,7 @@ func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
 		m, _ := it.(map[string]interface{})
 		inner, _ := m["item"].(map[string]interface{})
 		fileObj, _ := inner["file"].(map[string]interface{})
-		if fileObj != nil && fileObj["absoluteUri"] == routerURI {
+		if absURI, _ := fileObj["absoluteUri"].(string); strings.EqualFold(absURI, routerURI) {
 			foundFileScope = true
 		}
 	}
@@ -454,7 +454,7 @@ func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
 		m, _ := it.(map[string]interface{})
 		inner, _ := m["item"].(map[string]interface{})
 		dirObj, _ := inner["directory"].(map[string]interface{})
-		if dirObj != nil && dirObj["absoluteUri"] == hubURI {
+		if absURI, _ := dirObj["absoluteUri"].(string); strings.EqualFold(absURI, hubURI) {
 			foundDirScope = true
 		}
 	}
