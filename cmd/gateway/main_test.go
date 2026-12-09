@@ -1527,3 +1527,62 @@ func TestRelayDesktopConnectWebSocketPrimingAndSPAReload(t *testing.T) {
 		t.Fatalf("plaintext relay GET /connect-websocket status = %d, want 426", plainWSRec.Code)
 	}
 }
+
+func TestBuildRouterWithOptions_TypedNilCLIInspectorDoesNotPanic(t *testing.T) {
+	tmpDir := t.TempDir()
+	authStore, err := auth.NewAuthStore(filepath.Join(tmpDir, "auth.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(authStore.Close)
+
+	e2eeID, err := e2ee.LoadOrCreateIdentity(tmpDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pm := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58900, false)
+	t.Cleanup(authHandler.Close)
+	authHandler.SetE2EEIdentity(e2eeID)
+
+	insp := inspector.NewInspector(10 * time.Second)
+	p := proxy.NewProxy(insp)
+
+	// Explicitly pass a typed-nil *inspector.Inspector into routerOptions.CLIInsp,
+	// matching main() when -dual mode is inactive.
+	var nilCLIInsp *inspector.Inspector
+	router := buildRouterWithOptions(authStore, authHandler, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{TrustLAN: true}, routerOptions{
+		CLIInsp: nilCLIInsp,
+	})
+
+	desktopUA := "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36"
+	mobileUA := "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1"
+
+	for _, tc := range []struct {
+		name  string
+		path  string
+		ua    string
+		relay bool
+	}{
+		{name: "relay desktop root", path: "/", ua: desktopUA, relay: true},
+		{name: "relay pwa root", path: "/?view=pwa", ua: mobileUA, relay: true},
+		{name: "direct loopback root", path: "/", ua: desktopUA, relay: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, tc.path, nil)
+			req.Header.Set("User-Agent", tc.ua)
+			if tc.relay {
+				req = req.WithContext(e2ee.WithRelayTransport(req.Context()))
+				req.Host = "r-0353c891.hk1.multigravity.app"
+			} else {
+				req.RemoteAddr = "127.0.0.1:54321"
+				req.Host = "127.0.0.1:58900"
+			}
+			rr := httptest.NewRecorder()
+			router.ServeHTTP(rr, req)
+			if rr.Code != http.StatusOK {
+				t.Fatalf("%s status = %d, want 200 (body=%s)", tc.name, rr.Code, rr.Body.String())
+			}
+		})
+	}
+}

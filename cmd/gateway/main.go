@@ -16,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"reflect"
 	"runtime"
 	"sort"
 	"strconv"
@@ -1775,12 +1776,16 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	adminStopCh := make(chan struct{}, 1)
 	shutdownCtx, cancelShutdown := context.WithCancel(context.Background())
 	defer cancelShutdown()
+	var cliDiscoverer inspector.UpstreamDiscoverer
+	if cliInsp != nil {
+		cliDiscoverer = cliInsp
+	}
 	router := buildRouterWithOptions(authStore, authHandler, p, insp, time.Now(), webHandler, authPolicy, routerOptions{
 		LocalWSAddr:     func() string { return localWSAddr },
 		HubMgr:          hubMgr,
 		NodeAgent:       nodeAgent,
 		CLIProxy:        cliProxy,
-		CLIInsp:         cliInsp,
+		CLIInsp:         cliDiscoverer,
 		RelayDisableWeb: relayDisableWeb,
 		StrictReplay:    strictReplay,
 		QuotaAlerter:    quotaAlerter,
@@ -4764,6 +4769,14 @@ func buildRouterWithHub(
 	})
 }
 
+func isNilUpstreamDiscoverer(d inspector.UpstreamDiscoverer) bool {
+	if d == nil {
+		return true
+	}
+	rv := reflect.ValueOf(d)
+	return rv.Kind() == reflect.Ptr && rv.IsNil()
+}
+
 func buildRouterWithOptions(
 	authStore *auth.AuthStore,
 	authHandler *auth.AuthHandler,
@@ -4774,6 +4787,9 @@ func buildRouterWithOptions(
 	authPolicy auth.AuthPolicy,
 	opts routerOptions,
 ) http.Handler {
+	if isNilUpstreamDiscoverer(opts.CLIInsp) {
+		opts.CLIInsp = nil
+	}
 	localWSAddr := opts.LocalWSAddr
 	hubMgr := opts.HubMgr
 	relayDisableWeb := opts.RelayDisableWeb
@@ -5421,8 +5437,11 @@ func buildRouterWithOptions(
 		// when Desktop is stopped and only CLI is online), default PC browsers to PWA so CLI-originated
 		// history conversations remain immediately visible.
 		cliOnlyView := p.IsCLIUpstream()
-		if !cliOnlyView && opts.CLIInsp != nil {
-			desktopCur := insp.Current()
+		if !cliOnlyView && !isNilUpstreamDiscoverer(opts.CLIInsp) {
+			var desktopCur *inspector.InstanceInfo
+			if !isNilUpstreamDiscoverer(insp) {
+				desktopCur = insp.Current()
+			}
 			cliCur := opts.CLIInsp.Current()
 			if (desktopCur == nil || !desktopCur.IsHealthy) && cliCur != nil && cliCur.IsHealthy {
 				cliOnlyView = true
