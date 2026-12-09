@@ -1379,6 +1379,7 @@ func TestGitDiscardStagedRenamedAndUnbornHead(t *testing.T) {
 	repo := t.TempDir()
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", repo)
 	runGitCmd(t, repo, "init")
+	runGitCmd(t, repo, "config", "core.autocrlf", "false")
 	runGitCmd(t, repo, "config", "user.email", "test@example.com")
 	runGitCmd(t, repo, "config", "user.name", "Test")
 
@@ -1463,6 +1464,7 @@ func TestGitDiscardStagedRenamedAndUnbornHead(t *testing.T) {
 	unborn := t.TempDir()
 	t.Setenv("ALLOWED_WORKSPACE_ROOTS", unborn)
 	runGitCmd(t, unborn, "init")
+	runGitCmd(t, unborn, "config", "core.autocrlf", "false")
 	_ = os.WriteFile(filepath.Join(unborn, "first.txt"), []byte("hello\n"), 0o644)
 	runGitCmd(t, unborn, "add", "first.txt")
 

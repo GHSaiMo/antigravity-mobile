@@ -690,7 +690,8 @@ func TestPhase2AttachmentLazyReplication(t *testing.T) {
 	defer m1.Close()
 
 	// Real proxy.HandleAttachmentUpload for Hub's local inbox!
-	localProxy := proxy.NewProxy(&stubInspector{healthy: true, port: 44444})
+	localProxy := proxy.NewProxy(&stubInspector{healthy: false})
+	defer localProxy.Shutdown()
 	localMux := http.NewServeMux()
 	localMux.HandleFunc("POST /api/v1/attachments", localProxy.HandleAttachmentUpload)
 
@@ -1353,7 +1354,8 @@ func TestHubBtwRoutingAttachmentsAndLocalInspect(t *testing.T) {
 	}))
 	defer m1.Close()
 
-	localProxy := proxy.NewProxy(&stubInspector{healthy: true, port: 44444})
+	localProxy := proxy.NewProxy(&stubInspector{healthy: false})
+	defer localProxy.Shutdown()
 	localMux := http.NewServeMux()
 	localMux.HandleFunc("POST /api/v1/attachments", localProxy.HandleAttachmentUpload)
 	localMux.HandleFunc("/gateway/btw/start", func(w http.ResponseWriter, r *http.Request) {
@@ -2008,7 +2010,8 @@ func TestHub_RemoteDraftCompactSuppressionSentFingerprintAndInFlightLock(t *test
 	}))
 	defer remoteSrv.Close()
 
-	localProxy := proxy.NewProxy(&stubInspector{healthy: true, port: 44444})
+	localProxy := proxy.NewProxy(&stubInspector{healthy: false})
+	defer localProxy.Shutdown()
 	localMux := http.NewServeMux()
 	localMux.HandleFunc("/gateway/drafts", localProxy.HandleDrafts)
 
@@ -2363,7 +2366,8 @@ func TestHubRemoteDeleteCascadeTrajectory_TombstonesHubDraft(t *testing.T) {
 	}))
 	defer m1.Close()
 
-	localProxy := proxy.NewProxy(&stubInspector{healthy: true, port: 44445})
+	localProxy := proxy.NewProxy(&stubInspector{healthy: false})
+	defer localProxy.Shutdown()
 	localMux := http.NewServeMux()
 	localMux.HandleFunc("/gateway/drafts", localProxy.HandleDrafts)
 	localMux.HandleFunc("/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", func(w http.ResponseWriter, r *http.Request) {

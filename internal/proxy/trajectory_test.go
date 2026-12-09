@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/testutil"
 )
 
 func TestParseTrajectoryDetails_CanProceed(t *testing.T) {
@@ -2378,8 +2379,7 @@ func TestStreamFingerprintAndDeltaHash_DetectCompletedAtAndDurationMsUpdate(t *t
 }
 
 func TestAnnotationTitleEscapingAndDollarSigns(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
+	home := testutil.TempHome(t)
 	baseDir := filepath.Join(home, ".gemini", "antigravity")
 	cid := "11111111-2222-3333-4444-555555555555"
 	annPath := filepath.Join(baseDir, "annotations", cid+".pbtxt")
