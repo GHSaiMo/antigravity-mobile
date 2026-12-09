@@ -472,8 +472,8 @@ async function purgeAuthSessionData(clearDrafts = false) {
   if (typeof closeActiveWs === "function") {
     try { closeActiveWs(); } catch (_) {}
   }
-  if (typeof VoiceCallManager !== "undefined" && typeof VoiceCallManager.endCall === "function") {
-    try { VoiceCallManager.endCall(); } catch (_) {}
+  if (typeof WebVoiceCallManager !== "undefined" && typeof WebVoiceCallManager.endCall === "function") {
+    try { WebVoiceCallManager.endCall(); } catch (_) {}
   }
   if (typeof stopListEvents === "function") {
     try { stopListEvents(); } catch (_) {}

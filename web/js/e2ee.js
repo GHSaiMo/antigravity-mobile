@@ -1188,10 +1188,11 @@
       const innerPath = parsedUrl?.pathname || "";
       const isUpstreamSubroute =
         /^\/(?:(?:api\/)?(?:exa\.(?:language_server_pb|browser_viewer_pb|remoting)\.|product\.v1\.)|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
+      let isExplicitGatewayAuthHdr = false;
       let isGatewayAuthReject = false;
       const authErrHdr = (respHeaders.get("X-Mgy-Auth-Error") || respHeaders.get("X-Mgy-Error") || "").trim();
       if (authErrHdr && /^(?:unauthorized|invalid_auth|invalid_token|revoked|missing_token)/i.test(authErrHdr)) {
-        isGatewayAuthReject = true;
+        isExplicitGatewayAuthHdr = true;
       } else if (!isUpstreamSubroute && respBody && respBody.length > 0 && respBody.length <= 2048) {
         try {
           const errJson = JSON.parse(dec.decode(respBody));
@@ -1209,7 +1210,7 @@
           }
         } catch (_) {}
       }
-      if (isGatewayAuthReject && !isUpstreamSubroute) {
+      if (isExplicitGatewayAuthHdr || (isGatewayAuthReject && !isUpstreamSubroute)) {
         clearStoredCreds();
       }
     }

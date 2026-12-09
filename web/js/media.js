@@ -5054,7 +5054,7 @@ function sanitizeSvgStyleDeclarations(cssText) {
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/@import\b[^;]*;?/gi, "")
     .replace(/expression\s*\([^)]*\)/gi, "")
-    .replace(/url\s*\(\s*(['"]?)\s*(?!#)[^)]*\)/gi, "url($1about:invalid#)");
+    .replace(/url\s*\(\s*(['"]?)\s*(?!#)[^)]*\)/gi, "url($1about:invalid#$1)");
 }
 
 function scopeSvgCssBlock(cssText, scopeId) {

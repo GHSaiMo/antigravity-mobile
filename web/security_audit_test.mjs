@@ -236,6 +236,14 @@ test("e2ee.js preserves keepalive (<60KB), enforces bin2 bounds, handles inner-4
           });
           return new Response(wire, { status: 200 });
         }
+        if (nextReplyMode === "upstream_explicit_hdr_401") {
+          const wire = await encryptS2C(aesKey, "dev-1", {
+            s: 401,
+            h: { "Content-Type": "application/json", "X-Mgy-Error": "invalid_auth" },
+            b: Buffer.from(JSON.stringify({ error: "unauthorized" })).toString("base64"),
+          });
+          return new Response(wire, { status: 200 });
+        }
         if (nextReplyMode === "revoked_401") {
           const wire = await encryptS2C(aesKey, "dev-1", {
             s: 401,
@@ -285,7 +293,7 @@ test("e2ee.js preserves keepalive (<60KB), enforces bin2 bounds, handles inner-4
     /Truncated E2EE binary response/i
   );
 
-  // 4. Upstream /api/exa.language_server_pb.* 401 must NOT wipe stored E2EE creds
+  // 4. Upstream /api/exa.language_server_pb.* 401 without explicit gateway auth header must NOT wipe stored E2EE creds
   nextReplyMode = "upstream_401";
   const upResp = await relay.sandbox.window.fetch("/api/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory", {
     method: "POST",
@@ -293,6 +301,22 @@ test("e2ee.js preserves keepalive (<60KB), enforces bin2 bounds, handles inner-4
   });
   assert.equal(upResp.status, 401);
   assert.equal(relay.storage.get("agy_e2ee_device_id"), "dev-1", "upstream ConnectRPC 401 must preserve E2EE creds");
+
+  // 4b. Explicit gateway X-Mgy-Error: invalid_auth header on upstream subroute MUST clear creds
+  nextReplyMode = "upstream_explicit_hdr_401";
+  const upHdrResp = await relay.sandbox.window.fetch("/api/exa.language_server_pb.LanguageServerService/GetCascadeTrajectory", {
+    method: "POST",
+    body: "{}",
+  });
+  assert.equal(upHdrResp.status, 401);
+  assert.equal(relay.storage.has("agy_e2ee_device_id"), false, "explicit X-Mgy-Error: invalid_auth must clear E2EE creds even on upstream subroutes");
+
+  // Re-seed creds to test body-based revocation on regular gateway route
+  relay.storage.set("agy_e2ee_device_id", "dev-1");
+  relay.storage.set("agy_e2ee_key_b64", keyB64);
+  relay.storage.set("agy_e2ee_bearer", "tok-1");
+  relay.storage.set("agy_e2ee_portal", "https://deadbeef.multigravity.app");
+  relay.sess.set("mgy_portal_sync_tried", "dev-1");
 
   // 5. Gateway inner 401 "unauthorized: invalid or revoked token" clears creds, LS_PORTAL, SS_PORTAL_SYNC_TRIED, and notifies SW
   nextReplyMode = "revoked_401";
@@ -529,7 +553,7 @@ test("media.js blocks /\\ in isSafeURL, hardens sanitizeSVG (<use> fragment-only
   const styleEl = makeNode(
     "style",
     {},
-    "@font-face{font-family:x;src:url(https://evil.example/f.woff)} body{display:none} .node{fill:url(#grad);background:url(https://evil.example/p)}"
+    "@font-face{font-family:x;src:url(https://evil.example/f.woff)} body{display:none} .node{fill:url(#grad);background:url(\"https://evil.example/p\");mask:url('https://evil.example/q');color:red}"
   );
   svg.children = [useExt, useSameOrigin, useFrag, styleEl];
   nextSvgTree = svg;
@@ -543,6 +567,9 @@ test("media.js blocks /\\ in isSafeURL, hardens sanitizeSVG (<use> fragment-only
   assert.ok(!styleEl.textContent.includes("@font-face"));
   assert.ok(styleEl.textContent.includes(`#${scopeId} body{display:none}`));
   assert.ok(styleEl.textContent.includes("url(#grad)"));
+  assert.ok(styleEl.textContent.includes('url("about:invalid#")'), "double-quoted CSS url() replacement must close quote cleanly");
+  assert.ok(styleEl.textContent.includes("url('about:invalid#')"), "single-quoted CSS url() replacement must close quote cleanly");
+  assert.ok(styleEl.textContent.includes("color:red"));
   assert.ok(!styleEl.textContent.includes("https://evil.example/p"));
   assert.ok(out.includes(`id="${scopeId}"`));
 
@@ -694,7 +721,7 @@ test("chat/nav/actions/msgmenu/core/cockpit/phase3 race & lifecycle hardening gu
 
   // core.js: purgeAuthSessionData clears E2EE creds, ends voice call, uses clearMarkdownCache()
   assert.match(coreSrc, /window\.__MGY_E2EE__\.clearCreds\(\)/);
-  assert.match(coreSrc, /VoiceCallManager\.endCall\(\)/);
+  assert.match(coreSrc, /WebVoiceCallManager\.endCall\(\)/);
   assert.match(coreSrc, /clearMarkdownCache\(\)/);
 
   // cockpit.js: quota quick-filter timer cancelled in cleanup
