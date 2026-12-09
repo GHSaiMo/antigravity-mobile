@@ -257,6 +257,15 @@ public final class DraftFileUploadManager {
         }
     }
 
+    public func cancelAll() {
+        for task in activeTasks.values {
+            task.cancel()
+        }
+        activeTasks.removeAll()
+        liveStates.removeAll()
+        liveProgress.removeAll()
+    }
+
     public func postUpdate(draftKey: String, fileId: String, state: UploadState? = nil, progress: Double? = nil) {
         var info: [String: Any] = ["draftKey": draftKey, "fileId": fileId]
         if let state { info["state"] = state.rawValue }

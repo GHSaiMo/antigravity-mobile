@@ -120,7 +120,7 @@ public struct AudioRecordingActivityWidget: Widget {
     @ViewBuilder
     private func expandedBottomView(context: ActivityViewContext<AudioRecordingActivityAttributes>) -> some View {
         HStack(spacing: 12) {
-            Link(destination: URL(string: "antigravity://recording?action=stop&cascadeId=\(context.state.cascadeId)")!) {
+            Link(destination: recordingActionURL(action: "stop", cascadeId: context.state.cascadeId)) {
                 HStack(spacing: 6) {
                     Image(systemName: "stop.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
@@ -134,7 +134,7 @@ public struct AudioRecordingActivityWidget: Widget {
                 .clipShape(Capsule())
             }
             
-            Link(destination: URL(string: "antigravity://recording?action=send&cascadeId=\(context.state.cascadeId)")!) {
+            Link(destination: recordingActionURL(action: "send", cascadeId: context.state.cascadeId)) {
                 HStack(spacing: 6) {
                     Image(systemName: "arrow.up.circle.fill")
                         .font(.system(size: 15, weight: .semibold))
@@ -213,7 +213,7 @@ public struct AudioRecordingLockScreenView: View {
             
             // Bottom Row: Two buttons side by side (Dark-glass + Indigo-glass capsules for crisp Clear Liquid Glass legibility)
             HStack(spacing: 12) {
-                Link(destination: URL(string: "antigravity://recording?action=stop&cascadeId=\(context.state.cascadeId)")!) {
+                Link(destination: recordingActionURL(action: "stop", cascadeId: context.state.cascadeId)) {
                     HStack(spacing: 6) {
                         Image(systemName: "stop.circle.fill")
                             .font(.system(size: 16, weight: .semibold))
@@ -231,7 +231,7 @@ public struct AudioRecordingLockScreenView: View {
                     .clipShape(Capsule())
                 }
                 
-                Link(destination: URL(string: "antigravity://recording?action=send&cascadeId=\(context.state.cascadeId)")!) {
+                Link(destination: recordingActionURL(action: "send", cascadeId: context.state.cascadeId)) {
                     HStack(spacing: 6) {
                         Image(systemName: "arrow.up.circle.fill")
                             .font(.system(size: 16, weight: .semibold))
@@ -267,13 +267,25 @@ private func resolvedRecordingTitle(_ title: String) -> String {
     return String(localized: "录音中 · \(trimmed)")
 }
 
+private func recordingActionURL(action: String, cascadeId: String) -> URL {
+    var comps = URLComponents()
+    comps.scheme = "antigravity"
+    comps.host = "recording"
+    comps.queryItems = [
+        URLQueryItem(name: "action", value: action),
+        URLQueryItem(name: "cascadeId", value: cascadeId)
+    ]
+    return comps.url ?? URL(string: "antigravity://recording")!
+}
+
 private func formatRecordingDuration(_ duration: TimeInterval) -> String {
     let totalSeconds = max(0, Int(duration))
-    let minutes = totalSeconds / 60
     let seconds = totalSeconds % 60
     if totalSeconds >= 3600 {
         let hours = totalSeconds / 3600
+        let minutes = (totalSeconds % 3600) / 60
         return String(format: "%02d:%02d:%02d", hours, minutes, seconds)
     }
+    let minutes = totalSeconds / 60
     return String(format: "%02d:%02d", minutes, seconds)
 }

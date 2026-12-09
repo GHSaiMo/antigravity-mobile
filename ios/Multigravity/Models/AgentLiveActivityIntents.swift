@@ -97,16 +97,24 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
                 }
                 return .result()
             }
-            // 2. 多题问答、工作流编排脚本、表单等需审阅详情，禁止在锁屏后台盲目放行
+            // 2. 高危操作、多题问答、工作流编排脚本、表单等需审阅详情，禁止在锁屏后台盲目放行
             let kind = interaction.type.lowercased()
-            if kind == "ask_question" || kind == "workflow_approval" || kind == "elicitation" || (interaction.questions?.isEmpty == false) {
+            let isHighRisk = interaction.approvalPreview?.riskLevel?.lowercased() == "high"
+            let requiresInAppReview = isHighRisk
+                || kind == "ask_question"
+                || kind == "workflow_approval"
+                || kind == "elicitation"
+                || (interaction.questions?.isEmpty == false)
+            if requiresInAppReview {
                 if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
                     ActivityManager.shared.updateActivity(
                         cascadeId: cascadeId,
                         title: snap.title,
                         status: "WAITING_APPROVAL",
                         stepCount: max(1, snap.totalSteps),
-                        latestAction: String(localized: "请打开 App 查看完整详情并确认"),
+                        latestAction: isHighRisk
+                            ? String(localized: "高危操作，请打开 App 核验后再允许")
+                            : String(localized: "请打开 App 查看完整详情并确认"),
                         hasPendingAction: true,
                         pendingStepIndex: interaction.stepIndex,
                         pendingActionKind: interaction.type
@@ -183,7 +191,9 @@ nonisolated public struct ApproveAgentActionIntent: LiveActivityIntent {
             }
         } else if snap.canProceed {
             // 防止原本绑定到工具交互步骤的按钮，在交互已处理并转入 plan proceed 后误放行方案
-            if !normalizedExpectedKind.isEmpty && normalizedExpectedKind != "proceed" {
+            let crossStateDrift = (!normalizedExpectedKind.isEmpty && normalizedExpectedKind != "proceed")
+                || (normalizedExpectedKind.isEmpty && expectedStepIndex >= 0)
+            if crossStateDrift {
                 if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
                     ActivityManager.shared.updateActivity(
                         cascadeId: cascadeId,
@@ -390,7 +400,9 @@ nonisolated public struct RejectAgentActionIntent: LiveActivityIntent {
                 }
             }
         } else if snap.canProceed {
-            if !normalizedExpectedKind.isEmpty && normalizedExpectedKind != "proceed" {
+            let crossStateDrift = (!normalizedExpectedKind.isEmpty && normalizedExpectedKind != "proceed")
+                || (normalizedExpectedKind.isEmpty && expectedStepIndex >= 0)
+            if crossStateDrift {
                 if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
                     ActivityManager.shared.updateActivity(
                         cascadeId: cascadeId,
@@ -481,12 +493,19 @@ nonisolated public struct StopAgentRunIntent: LiveActivityIntent {
         guard !cascadeId.isEmpty else {
             return .result()
         }
-        if let targetCtx = resolveIntentGatewayContext(gatewayId: gatewayId, cascadeId: cascadeId) {
-            try? await APIClient.shared.cancelTask(cascadeId: cascadeId, killBackgroundTasks: true, context: targetCtx)
-        } else if let baseURL = AppSettings.shared.serverURL {
-            try? await APIClient.shared.cancelTask(cascadeId: cascadeId, killBackgroundTasks: true, baseURL: baseURL)
+        var cancelled = false
+        do {
+            if let targetCtx = resolveIntentGatewayContext(gatewayId: gatewayId, cascadeId: cascadeId) {
+                try await APIClient.shared.cancelTask(cascadeId: cascadeId, killBackgroundTasks: true, context: targetCtx)
+                cancelled = true
+            } else if let baseURL = AppSettings.shared.serverURL {
+                try await APIClient.shared.cancelTask(cascadeId: cascadeId, killBackgroundTasks: true, baseURL: baseURL)
+                cancelled = true
+            }
+        } catch {
+            cancelled = false
         }
-        if ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
+        if cancelled, ActivityManager.shared.findActiveActivity(for: cascadeId) != nil {
             ActivityManager.shared.endActivity(for: cascadeId, finalStatus: "CANCELLED")
         }
         #endif

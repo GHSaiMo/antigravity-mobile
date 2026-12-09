@@ -750,9 +750,25 @@ public final class ActivityManager {
         let convById = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
         let now = Date()
 
+        let activeProf = GatewayProfileStore.shared.activeProfile
+        let activeGwIds: Set<String> = {
+            var ids = Set<String>()
+            if let gid = activeProf?.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !gid.isEmpty {
+                ids.insert(gid)
+            }
+            if let pid = activeProf?.id.trimmingCharacters(in: .whitespacesAndNewlines), !pid.isEmpty {
+                ids.insert(pid)
+            }
+            return ids
+        }()
+
         // 1. Reconcile existing alive activities against server state
         let aliveSnapshot = Array(activeActivitiesByCascade)
         for (cid, activity) in aliveSnapshot {
+            let actGwId = activity.attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            if !actGwId.isEmpty && !activeGwIds.isEmpty && !activeGwIds.contains(actGwId) {
+                continue
+            }
             if let item = convById[cid] {
                 if item.isArchived {
                     endActivity(for: cid, finalStatus: "COMPLETED", dismissalPolicy: .immediate)

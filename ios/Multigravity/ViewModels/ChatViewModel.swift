@@ -639,6 +639,10 @@ public final class ChatViewModel {
             task.cancel()
         }
         fileUploadTasks.removeAll()
+        let activeDraftKey = draftKey
+        if !activeDraftKey.isEmpty {
+            DraftFileUploadManager.shared.cancelAll(draftKey: activeDraftKey)
+        }
 
         isApplyingRemoteOrRestoringDraft = true
         defer { isApplyingRemoteOrRestoringDraft = false }

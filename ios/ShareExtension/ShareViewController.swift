@@ -605,6 +605,15 @@ final class ShareViewController: UIViewController {
             try? fm.removeItem(at: targetURL)
             return nil
         }
+        if finalSize > ShareExtensionHandoff.maxCopyBytes {
+            try? fm.removeItem(at: targetURL)
+            return ShareExtensionHandoff.FileEntry(
+                storedName: "",
+                originalName: displayName,
+                isImage: isImage,
+                oversizedBytes: finalSize
+            )
+        }
         return ShareExtensionHandoff.FileEntry(
             storedName: storedName,
             originalName: displayName,

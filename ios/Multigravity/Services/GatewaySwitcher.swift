@@ -67,6 +67,7 @@ public final class GatewaySwitcher {
         ProjectCacheManager.shared.switchStorageNamespace(target.storageNamespace)
         DocumentCacheManager.shared.switchStorageNamespace(target.storageNamespace)
         WeChatArchiveCacheManager.shared.switchStorageNamespace(target.storageNamespace)
+        DraftFileUploadManager.shared.cancelAll()
         DraftFileStore.shared.switchStorageNamespace(target.storageNamespace)
         RoamingDraftSyncManager.shared.switchStorageNamespace(target.storageNamespace)
         ChatScrollBookmarkStore.shared.clearAll()
