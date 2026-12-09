@@ -2213,7 +2213,9 @@ test("#11.14 e2ee.js bypasses /i18n/ static packs, uses zero-copy subarray(1), a
   MockNativeWS.CLOSED = 3;
 
   const storage = new Map([
-    ["agy_e2ee_creds_v1", JSON.stringify({ deviceId: "dev1", keyB64, bearer: "tok" })],
+    ["agy_e2ee_device_id", "dev1"],
+    ["agy_e2ee_key_b64", keyB64],
+    ["agy_e2ee_bearer", "tok"],
   ]);
   const sandbox = {
     console,

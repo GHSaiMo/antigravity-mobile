@@ -383,7 +383,7 @@ test("media.js delegates thumbnail load/error, mermaid/code/carousel clicks, and
     },
   };
   ctx.window.renderSandboxedHtmlInFrame(fakeFrame, "<!doctype html><html><body>hi</body></html>");
-  assert.match(fakeFrame.src, /^\/js\/embed_sandbox\.html\?v=1#t=sb_/);
+  assert.match(fakeFrame.src, /^\/js\/embed_sandbox\.html\?v=\d+#t=sb_/);
   const tok = fakeFrame.dataset.sandboxToken;
   const msgListeners = winListeners.filter((l) => l.type === "message");
   assert.ok(msgListeners.length >= 1, "expected window message listener for sandbox handshake");

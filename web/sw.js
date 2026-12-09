@@ -1,13 +1,13 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v183";
+const CACHE_NAME = "antigravity-mobile-v184";
 const ASSETS = [
   "/index.html",
-  "/style.css?v=115",
-  "/js/boot.js?v=12",
-  "/js/embed_sandbox.html?v=1",
-  "/js/i18n.js?v=52",
+  "/style.css?v=116",
+  "/js/boot.js?v=13",
+  "/js/embed_sandbox.html?v=2",
+  "/js/i18n.js?v=53",
   "/js/shared/mgy_dialog.js?v=5",
-  "/js/shared/text_interactions.js?v=1",
+  "/js/shared/text_interactions.js?v=2",
   "/js/shared/browser_alerts.js?v=5",
   "/js/shared/events_bus.js?v=1",
   "/js/shared/turn_outline.js?v=6",
@@ -17,32 +17,32 @@ const ASSETS = [
   "/js/shared/composer_extras.js?v=1",
   "/js/shared/power_ux.js?v=3",
   "/js/shared/hub_devices.js?v=2",
-  "/js/shared/ui_prefs_sync.js?v=9",
+  "/js/shared/ui_prefs_sync.js?v=10",
   "/js/shared/drafts_sync.js?v=6",
-  "/js/e2ee.js?v=11",
+  "/js/e2ee.js?v=12",
   "/js/error_diagnostics.js?v=10",
-  "/js/core.js?v=61",
-  "/js/nav.js?v=81",
+  "/js/core.js?v=62",
+  "/js/nav.js?v=82",
   "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=77",
-  "/js/actions.js?v=65",
-  "/js/media.js?v=54",
-  "/js/cockpit.js?v=58",
+  "/js/chat.js?v=78",
+  "/js/actions.js?v=66",
+  "/js/media.js?v=55",
+  "/js/cockpit.js?v=59",
   "/js/scan.js?v=3",
-  "/js/msgmenu.js?v=14",
+  "/js/msgmenu.js?v=15",
   "/js/slash.js?v=10",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=4",
   "/js/git.js?v=14",
   "/js/models.js?v=8",
   "/js/subagents.js?v=8",
-  "/js/swarm.js?v=10",
+  "/js/swarm.js?v=11",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=30",
+  "/js/phase3.js?v=31",
   "/js/v233.js?v=27",
-  "/js/phase4.js?v=10",
+  "/js/phase4.js?v=11",
   "/js/push_channels.js?v=5",
-  "/js/init.js?v=88",
+  "/js/init.js?v=89",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -237,16 +237,30 @@ function shouldBridgeRelayE2EEPath(pathname, method, request) {
 async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
   const creds = await loadSwCreds();
   if (!creds || !creds.deviceId || !creds.keyB64 || !self.crypto || !self.crypto.subtle) {
+    if (isSwRelayOrigin(url)) {
+      return new Response(
+        JSON.stringify({ error: "unauthorized", code: "e2ee_unauthenticated" }),
+        {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Mgy-Error": "e2ee_unauthenticated",
+          },
+        }
+      );
+    }
     return fetch(request);
   }
   const method = String(request.method || "GET").toUpperCase();
   const headersObj = {};
+  let hasAuthHeader = false;
   request.headers.forEach((v, k) => {
     const lower = k.toLowerCase();
     if (lower === "accept-encoding" || lower === "cookie") return;
+    if (lower === "authorization") hasAuthHeader = true;
     headersObj[k] = v;
   });
-  if (!headersObj["Authorization"] && creds.bearer) {
+  if (!hasAuthHeader && creds.bearer) {
     headersObj["Authorization"] = "Bearer " + creds.bearer;
   }
   const inner = {
@@ -304,6 +318,9 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
   }
 
   const encBytes = new Uint8Array(await outerResp.arrayBuffer());
+  if (encBytes.byteLength < 28) {
+    return new Response("Invalid E2EE response payload", { status: 502 });
+  }
   const s2cAad = SW_ENC.encode("mgy-e2ee-v1:" + creds.deviceId.trim() + ":s2c");
   const plainBytes = new Uint8Array(
     await self.crypto.subtle.decrypt(
@@ -319,8 +336,14 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
   if (plainBytes.length > 0 && (plainBytes[0] === 0x01 || plainBytes[0] === 0x02)) {
     const unpacked =
       plainBytes[0] === 0x02 ? await swInflateRaw(plainBytes.subarray(1)) : plainBytes.subarray(1);
+    if (unpacked.byteLength < 4) {
+      return new Response("Truncated E2EE binary envelope", { status: 502 });
+    }
     const dv = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
     const metaLen = dv.getUint32(0, false);
+    if (metaLen > unpacked.byteLength - 4) {
+      return new Response("Malformed E2EE binary envelope length", { status: 502 });
+    }
     const meta = JSON.parse(SW_DEC.decode(unpacked.subarray(4, 4 + metaLen)));
     status = meta.s || 200;
     decodedHeaders = meta.h || null;
@@ -467,9 +490,11 @@ self.addEventListener("fetch", (event) => {
         const bypassHtmlCache = isSwRelayOrigin(url) || Boolean(swCredsCache);
         try {
           const networkResponse = await fetch(event.request);
-          if (!bypassHtmlCache && canCacheAsIndex && networkResponse && networkResponse.ok) {
-            const cache = await caches.open(CACHE_NAME);
-            await cache.put("/index.html", networkResponse.clone());
+          if (!bypassHtmlCache && canCacheAsIndex && networkResponse && networkResponse.status === 200) {
+            try {
+              const cache = await caches.open(CACHE_NAME);
+              await cache.put("/index.html", networkResponse.clone());
+            } catch (_) {}
           }
           return networkResponse;
         } catch (err) {
@@ -527,8 +552,10 @@ self.addEventListener("fetch", (event) => {
         if (cachedResponse) return cachedResponse;
         try {
           const networkResponse = await fetch(event.request);
-          if (networkResponse && networkResponse.ok) {
-            await cache.put(event.request, networkResponse.clone());
+          if (networkResponse && networkResponse.status === 200) {
+            try {
+              await cache.put(event.request, networkResponse.clone());
+            } catch (_) {}
           }
           return networkResponse;
         } catch (_) {
@@ -546,8 +573,10 @@ self.addEventListener("fetch", (event) => {
       const cachedResponse = await cache.match(event.request, { ignoreSearch: true });
       const networkFetch = fetch(event.request)
         .then(async (networkResponse) => {
-          if (networkResponse && networkResponse.ok) {
-            await cache.put(event.request, networkResponse.clone());
+          if (networkResponse && networkResponse.status === 200) {
+            try {
+              await cache.put(event.request, networkResponse.clone());
+            } catch (_) {}
           }
           return networkResponse;
         })
