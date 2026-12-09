@@ -3166,5 +3166,8 @@
   "打开链接": "Abrir link",
   "复制文字": "Copiar texto",
   "已复制高亮文本": "Texto destacado copiado",
-  "已复制文字": "Texto copiado"
+  "已复制文字": "Texto copiado",
+  "翻译此条": "Traduzir mensagem",
+  "正在翻译…": "Traduzindo…",
+  "翻译失败，请稍后重试": "Falha na tradução, tente novamente mais tarde"
 }

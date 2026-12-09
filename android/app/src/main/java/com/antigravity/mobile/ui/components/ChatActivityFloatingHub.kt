@@ -227,7 +227,7 @@ fun ChatActivityFloatingHub(
     var lastDiffFetchedKey by remember(cascadeId) { mutableStateOf("") }
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = AIAssistCache.isLiveStatusTranslateActive(aiAssistStatus)
     var translatedLabels by remember(cascadeId) { mutableStateOf<Map<String, String>>(emptyMap()) }
 
     DisposableEffect(activeTerminalTaskId, isExpanded) {
@@ -319,7 +319,7 @@ fun ChatActivityFloatingHub(
             items = reqItems,
             sourceModule = "android.activity_hub",
             cascadeId = cascadeId.ifBlank { null },
-            allowAnyContentGate = true
+            allowLiveStatusGate = true
         )
         if (res.isNotEmpty()) {
             val next = translatedLabels.toMutableMap()

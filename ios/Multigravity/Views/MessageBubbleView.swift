@@ -17,6 +17,7 @@ struct BubbleTextSelectionPresentation: Identifiable {
 public struct MessageBubbleView: View {
     @Environment(\.openURL) var openURL
     @Environment(\.isShareExport) var isShareExport
+    @Environment(\.currentCascadeId) var currentCascadeId
     public let message: ChatMessage
     public let isActiveToolBatch: Bool
     public let isActivePlan: Bool
@@ -42,6 +43,7 @@ public struct MessageBubbleView: View {
     @State var isScheduledPromptExpanded: Bool = false
     @State var translatedAgentContent: String? = nil
     @State var showOriginalAgentContent: Bool = false
+    @State var isTranslatingAgentContent: Bool = false
     @State var translatedInlineThinking: String? = nil
     @State var showOriginalInlineThinking: Bool = false
     

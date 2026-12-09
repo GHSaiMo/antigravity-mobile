@@ -3166,5 +3166,8 @@
   "打开链接": "Mở liên kết",
   "复制文字": "Sao chép văn bản",
   "已复制高亮文本": "Đã sao chép văn bản nổi bật",
-  "已复制文字": "Đã sao chép văn bản"
+  "已复制文字": "Đã sao chép văn bản",
+  "翻译此条": "Dịch tin nhắn này",
+  "正在翻译…": "Đang dịch…",
+  "翻译失败，请稍后重试": "Dịch thất bại, vui lòng thử lại sau"
 }

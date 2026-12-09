@@ -423,7 +423,7 @@ fun StepPlanCard(
     val showRunningSpinner = isActivePlan && hasInProgressStep
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = AIAssistCache.isLiveStatusTranslateActive(aiAssistStatus)
     var translatedTitles by remember(plan.anchorStepIndex) { mutableStateOf<Map<String, String>>(emptyMap()) }
     val itemsSignature = remember(plan.items) { plan.items.joinToString("\u001F") { "${it.key}:${it.title}" } }
 
@@ -439,7 +439,7 @@ fun StepPlanCard(
             items = reqItems,
             sourceModule = "android.step_plan",
             cascadeId = currentCascadeId,
-            allowAnyContentGate = true
+            allowLiveStatusGate = true
         )
         if (map.isNotEmpty()) {
             translatedTitles = translatedTitles + map
@@ -725,7 +725,7 @@ fun CollapsibleThinkingBlock(
     val haptic = rememberHaptic()
     var isExpanded by remember { mutableStateOf(initiallyExpanded) }
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = AIAssistCache.isStepDetailTranslateActive(aiAssistStatus)
     val currentCascadeId = LocalCurrentCascadeId.current
     var translatedThinking by remember(thinkingText, contentTranslateActive) {
         mutableStateOf(
@@ -891,7 +891,7 @@ fun ActiveFocusToolRow(
     var isExpanded by remember { mutableStateOf(false) }
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = AIAssistCache.isLiveStatusTranslateActive(aiAssistStatus)
     val currentCascadeId = LocalCurrentCascadeId.current
     var translatedFocus by remember(focusText, contentTranslateActive) {
         mutableStateOf(
@@ -907,7 +907,7 @@ fun ActiveFocusToolRow(
             items = listOf(AIAssistTranslateItem(id = "focus", kind = "focus", text = clean)),
             sourceModule = "android.active_focus",
             cascadeId = currentCascadeId,
-            allowAnyContentGate = true
+            allowLiveStatusGate = true
         )
         res["focus"]?.takeIf { it.isNotBlank() }?.let { translatedFocus = it }
     }

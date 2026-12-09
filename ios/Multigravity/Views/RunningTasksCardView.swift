@@ -198,9 +198,9 @@ public struct RunningTasksCardView: View {
         .onChange(of: cascadeId) { _, _ in
             isCardExpanded = true
         }
-        .task(id: "\(cascadeId)#\(items.compactMap(\.toolSummary).joined(separator: "|"))") {
+        .task(id: "\(cascadeId)#\(AIAssistManager.shared.isLiveStatusTranslateActive)#\(items.compactMap(\.toolSummary).joined(separator: "|"))") {
             let assist = AIAssistManager.shared
-            guard assist.isAnyContentTranslateActive else { return }
+            guard assist.isLiveStatusTranslateActive else { return }
             var seen = Set<String>()
             let uncached = items.compactMap { $0.toolSummary?.trimmingCharacters(in: .whitespacesAndNewlines) }.filter { s in
                 !s.isEmpty
@@ -215,7 +215,7 @@ public struct RunningTasksCardView: View {
                 items: req,
                 sourceModule: "ios.running_tasks",
                 cascadeId: cascadeId,
-                allowAnyContentGate: true
+                allowLiveStatusGate: true
             )
             for (idx, src) in uncached.enumerated() {
                 if let tr = res["rt_\(idx)"] {
@@ -261,7 +261,7 @@ public struct RunningTasksCardView: View {
             HStack(alignment: .center, spacing: 8) {
                 let rawDesc = item.toolSummary ?? item.toolAction ?? ToolLocalization.localizedName(for: item.toolName)
                 let trimmedDesc = rawDesc.trimmingCharacters(in: .whitespacesAndNewlines)
-                let desc = (AIAssistManager.shared.isAnyContentTranslateActive
+                let desc = (AIAssistManager.shared.isLiveStatusTranslateActive
                     ? (translatedTaskTitles[trimmedDesc] ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "title", text: trimmedDesc))
                     : nil) ?? rawDesc
                 if !desc.isEmpty {
@@ -913,7 +913,7 @@ public struct ChatActivityFloatingHubView: View {
         let subRoles = subagents.map(\.displayName).joined(separator: "|")
         let artTitles = deliverables.map(\.title).joined(separator: "|")
         let btwTitles = sideQuestions.compactMap { $0.title ?? $0.question }.joined(separator: "|")
-        return "\(cascadeId)#\(isExpanded)#\(taskTitles)#\(subRoles)#\(artTitles)#\(btwTitles)"
+        return "\(cascadeId)#\(isExpanded)#\(AIAssistManager.shared.isLiveStatusTranslateActive)#\(taskTitles)#\(subRoles)#\(artTitles)#\(btwTitles)"
     }
 
     private var diffFetchSignature: String {
@@ -1850,7 +1850,7 @@ public struct ChatActivityFloatingHubView: View {
 
     private func resolvedLabel(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty, AIAssistManager.shared.isAnyContentTranslateActive else { return raw }
+        guard !trimmed.isEmpty, AIAssistManager.shared.isLiveStatusTranslateActive else { return raw }
         if let tr = translatedLabels[trimmed] ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "title", text: trimmed) {
             return tr
         }
@@ -1859,7 +1859,7 @@ public struct ChatActivityFloatingHubView: View {
 
     private func translateLabelsIfNeeded() async {
         let assist = AIAssistManager.shared
-        guard assist.isAnyContentTranslateActive else { return }
+        guard assist.isLiveStatusTranslateActive else { return }
         var candidates: [String] = []
         for t in runningTasks {
             if let s = t.toolSummary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty {
@@ -1900,7 +1900,7 @@ public struct ChatActivityFloatingHubView: View {
             items: items,
             sourceModule: "ios.activity_hub",
             cascadeId: cascadeId,
-            allowAnyContentGate: true
+            allowLiveStatusGate: true
         )
         for (idx, src) in uncached.enumerated() {
             if let tr = res["hl_\(idx)"] {

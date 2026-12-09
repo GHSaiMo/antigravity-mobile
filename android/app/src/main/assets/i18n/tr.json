@@ -3166,5 +3166,8 @@
   "打开链接": "Bağlantıyı Aç",
   "复制文字": "Metni Kopyala",
   "已复制高亮文本": "Vurgulanan metin kopyalandı",
-  "已复制文字": "Metin kopyalandı"
+  "已复制文字": "Metin kopyalandı",
+  "翻译此条": "Bu Mesajı Çevir",
+  "正在翻译…": "Çevriliyor…",
+  "翻译失败，请稍后重试": "Çeviri başarısız oldu, lütfen daha sonra tekrar deneyin"
 }

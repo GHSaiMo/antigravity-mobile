@@ -1161,7 +1161,7 @@
 
   function normalizeCacheKind(kind) {
     const k = String(kind || "").toLowerCase().trim();
-    if (!k || k === "detail" || k === "prose" || k === "tool_title" || k === "thought" || k === "artifact" || k === "focus" || k === "subagent" || k === "task" || k === "title") {
+    if (!k || k === "detail" || k === "prose" || k === "manual_reply" || k === "tool_title" || k === "thought" || k === "artifact" || k === "focus" || k === "subagent" || k === "task" || k === "title") {
       return "text";
     }
     return k;
@@ -1183,10 +1183,12 @@
     if (k === "step_plan") return !!state.prefs.stepPlanTranslateEnabled;
     if (k === "focus") return !!(state.prefs.focusTranslateEnabled || state.prefs.stepDetailTranslateEnabled);
     if (k === "tool_title") return !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled);
-    if (k === "thought") return !!state.prefs.stepDetailTranslateEnabled;
-    if (k === "prose" || k === "artifact" || k === "title" || k === "subagent" || k === "task") {
+    if (k === "thought" || k === "artifact") return !!state.prefs.stepDetailTranslateEnabled;
+    if (k === "title" || k === "task") return !!(state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled);
+    if (k === "subagent") {
       return !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled);
     }
+    // Agent reply final prose is never auto-translated.
     return false;
   }
 
@@ -2256,11 +2258,16 @@
 
     const containers = document.querySelectorAll("[data-step-rows]");
     const agentResponses = document.querySelectorAll('[data-testid="agent-response"]');
-    // T2-006: titleTranslateEnabled ONLY governs background new conversation titles, never DOM content scanning
-    const anyContentOn = !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled);
+    // Strict per-toggle scopes: titleTranslateEnabled never triggers DOM scanning, and agent final reply
+    // bubbles are NEVER auto-translated (only process metadata: step plan, live status, thoughts, tools,
+    // subagents, and artifact cards under their respective switches).
+    const stepDetailOn = !!state.prefs.stepDetailTranslateEnabled;
+    const liveStatusOn = !!(state.prefs.focusTranslateEnabled || state.prefs.stepPlanTranslateEnabled);
+    const toolOrFocusOn = !!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled);
+    const subagentOn = !!(stepDetailOn || liveStatusOn);
 
     const scanCollapsibleHeaders = (root) => {
-      if (!(state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled)) return;
+      if (!toolOrFocusOn) return;
       root.querySelectorAll('[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"], [data-testid="progress-updates-collapsible"], [data-testid="subagent-group-collapsible"]').forEach((btn) => {
         if (seenCollapsibles.has(btn) || !nearView(btn)) return;
         seenCollapsibles.add(btn);
@@ -2281,7 +2288,7 @@
             const inView = nearView(panel);
             const trigTxt = (btn.textContent || "").trim();
             const isStreaming = /思考中|思考\s*\d|Thinking/i.test(trigTxt);
-            const autoAllowed = !!state.prefs.stepDetailTranslateEnabled && (userClicked || (inView && userRecentlyActive));
+            const autoAllowed = stepDetailOn && (userClicked || (inView && userRecentlyActive));
             thoughtTasks.push([panel, autoAllowed, isStreaming]);
           }
         }
@@ -2299,7 +2306,7 @@
       }
 
       scanCollapsibleHeaders(root);
-      if (state.prefs.stepDetailTranslateEnabled || state.prefs.focusTranslateEnabled) {
+      if (toolOrFocusOn) {
         root.querySelectorAll(":scope > div > .group.flex.w-full.min-w-0.items-center.min-h-8").forEach((row) => {
           if (!nearView(row)) return;
           collectLeafTextNodes(row).forEach((tn) => {
@@ -2311,67 +2318,38 @@
 
       scanThinkingTriggers(root);
 
-      if (anyContentOn) {
+      if (subagentOn) {
         root.querySelectorAll('[data-testid="browser-subagent-step"], [data-testid="browser-subagent-thinking"], [data-testid="subagent-node"]').forEach((node) => {
           if (!nearView(node)) return;
           collectLeafTextNodes(node).forEach((tn) => {
             addInlineTask(tn, "desktop.subagent_step", "subagent");
           });
         });
-
-        const allBubbles = Array.from(root.querySelectorAll('[data-testid="agent-message-bubble"]'));
-        const turnHost = root.closest('[data-testid="agent-response"]') || root;
-        const hasActiveTurnSpinner = !!turnHost.querySelector('[data-testid="agent-loading"], [data-testid="ephemeral-tool-status"], [data-testid="tool-group-elapsed"]');
-        allBubbles.forEach((bubble, bIdx) => {
-          if (!nearView(bubble)) return;
-          const isActivelyStreamingTail = hasActiveTurnSpinner && bIdx === allBubbles.length - 1 && !bubble.nextElementSibling;
-          if (isActivelyStreamingTail) return;
-          bubble.querySelectorAll("p, li, h1, h2, h3, h4, blockquote, td, th").forEach((blk) => {
-            if (blk.closest('pre, code, button, [data-testid="bubble-artifact-card"], [data-testid="artifact-card"]')) return;
-            addProseBlockTask(blk, "desktop.agent_reply", "prose");
-          });
-        });
       }
     });
 
-    // T2-007: Live Antigravity 2.37.0 completed turns collapse step rows under [data-testid="worked-for-collapsible"]
-    // and render final assistant prose + [data-testid="system-message-row"] directly inside [data-testid="agent-response"].
-    const PROSE_EXCLUDE_SEL = 'pre, code, button, [data-mgy-ai-ui="1"], [data-step-rows], [data-testid="user-message"], [data-testid="worked-for-collapsible"], [data-testid="tool-group-collapsible"], [data-testid="progress-updates-collapsible"], [data-testid="subagent-group-collapsible"], [data-testid="turn-cards-container"], [data-testid="cascade-system-message-toolbar"], [data-testid="bubble-artifact-card"], [data-testid="artifact-card"], [data-testid="thinking-collapsible-trigger"], [data-testid="system-message-row"], .cursor-edit, [data-mgy-thought-body="1"]';
+    // Live Antigravity completed turns collapse step rows under [data-testid="worked-for-collapsible"]
+    // and render [data-testid="system-message-row"] directly inside [data-testid="agent-response"].
+    // Final assistant reply prose is intentionally NOT auto-translated so foreign-language drafts/quotes stay intact.
     agentResponses.forEach((resp) => {
       if (!nearView(resp)) return;
       scanCollapsibleHeaders(resp);
       scanThinkingTriggers(resp);
 
-      if (anyContentOn) {
+      if (toolOrFocusOn) {
         resp.querySelectorAll('[data-testid="system-message-row"]').forEach((sysRow) => {
           if (!nearView(sysRow)) return;
           collectLeafTextNodes(sysRow).forEach((tn) => {
             if (tn.parentElement && tn.parentElement.closest('button, kbd, [data-testid="tool-group-elapsed"], [data-testid="cascade-system-message-toolbar"]')) return;
-            addInlineTask(tn, "desktop.system_message", "prose");
+            addInlineTask(tn, "desktop.system_message", "tool_title");
           });
-        });
-
-        const hasActiveTurnSpinner = !!resp.querySelector('[data-testid="agent-loading"], [data-testid="ephemeral-tool-status"], [data-testid="tool-group-elapsed"]');
-        const proseCandidates = [];
-        resp.querySelectorAll("p, li, h1, h2, h3, h4, blockquote, td, th").forEach((blk) => {
-          if (blk.closest(PROSE_EXCLUDE_SEL)) return;
-          // Exclude blocks belonging to an expanded thinking panel (handled lazily by ensureThoughtUI)
-          const borderPanel = blk.closest(".border-l.border-border");
-          if (borderPanel && seenThoughtPanels.has(borderPanel)) return;
-          if (!nearView(blk)) return;
-          proseCandidates.push(blk);
-        });
-        proseCandidates.forEach((blk, idx) => {
-          if (hasActiveTurnSpinner && idx === proseCandidates.length - 1) return;
-          addProseBlockTask(blk, "desktop.agent_reply", "prose");
         });
       }
     });
 
     // Artifact cards ([data-testid="artifact-card"]) live inside [data-testid="turn-cards-container"],
-    // which is mounted as a sibling OUTSIDE [data-step-rows]. Scan globally and skip action buttons
-    // (Proceed / Open / shortcut kbd) so artifact titles & summaries translate cleanly.
-    if (anyContentOn) {
+    // which is mounted as a sibling OUTSIDE [data-step-rows]. Gated strictly by stepDetailTranslateEnabled.
+    if (stepDetailOn) {
       document.querySelectorAll('[data-testid="bubble-artifact-card"], [data-testid="artifact-card"]').forEach((card) => {
         if (!nearView(card)) return;
         collectLeafTextNodes(card).forEach((tn) => {
@@ -2381,7 +2359,7 @@
       });
     }
 
-    if (anyContentOn) {
+    if (liveStatusOn) {
       const ov = document.querySelector('[data-testid="overview-panel"], [data-testid="overview-panel-host"]');
       if (ov && nearView(ov)) {
         ov.querySelectorAll('[data-testid="subagent-node"], [data-testid="doc-row-title"], [data-testid="overview-goals-body"], [data-testid="artifact-row"], [data-testid="side-question-row"]').forEach((el) => {

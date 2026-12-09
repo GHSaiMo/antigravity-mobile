@@ -2020,12 +2020,12 @@ func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellF
 		t.Fatalf("T2-006 violation: enabling ONLY titleTranslateEnabled triggered %d LLM calls (want 0)", calls)
 	}
 
-	// 4. T2-013: Unified cache key across prose, tool_title, thought, artifact, focus -> 1 LLM call total!
+	// 4. T2-013: Unified cache key across manual_reply, tool_title, thought, artifact, focus -> 1 LLM call total!
 	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
 		StepDetailTranslateEnabled: &on,
 		FocusTranslateEnabled:      &on,
 	})
-	for _, kind := range []string{"prose", "tool_title", "thought", "artifact", "focus"} {
+	for _, kind := range []string{"manual_reply", "tool_title", "thought", "artifact", "focus"} {
 		body := fmt.Sprintf(`{"targetLang":"zh-Hans","items":[{"id":"u1","kind":%q,"text":"Verifying shared translation cache behavior."}]}`, kind)
 		rec := httptest.NewRecorder()
 		p.HandleAIAssistTranslate(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(body)))
@@ -2039,6 +2039,108 @@ func TestStepDetailTranslate_T2006DecouplingT2008PlaceholdersAndT2013CacheShellF
 	}
 	if calls != 1 {
 		t.Fatalf("T2-013 violation: identical text across 5 kinds triggered %d LLM calls (want 1)", calls)
+	}
+}
+
+func TestStepDetailTranslateStrictScopeGates(t *testing.T) {
+	t.Setenv("MGY_DATA_DIR", t.TempDir())
+	p := &Proxy{}
+	calls := 0
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		calls++
+		return `[{"i":0,"t":"感谢您的五星好评与支持！"}]`, nil
+	}
+
+	on := true
+	off := false
+	builtin := AIAssistEngineBuiltin
+
+	// 1. Even when EVERY auto-translation toggle is ON, automatic agent_reply / bare prose MUST trigger 0 LLM calls.
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled:      &on,
+		FocusTranslateEnabled:      &on,
+		StepPlanTranslateEnabled:   &on,
+		StepDetailTranslateEnabled: &on,
+		SwarmTranslateEnabled:      &on,
+		EngineMode:                 &builtin,
+	})
+	for _, tc := range []struct {
+		module string
+		kind   string
+	}{
+		{"ios.agent_reply", "prose"},
+		{"android.agent_reply", "prose"},
+		{"desktop.agent_reply", "prose"},
+		{"", "prose"},
+		{"ios.agent_reply", "thought"},
+	} {
+		body := fmt.Sprintf(`{"targetLang":"zh-Hans","sourceModule":%q,"items":[{"id":"a1","kind":%q,"text":"Thank you so much for your five-star review!"}]}`, tc.module, tc.kind)
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistTranslate(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(body)))
+		var resp AIAssistTranslateResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal (%s/%s): %v", tc.module, tc.kind, err)
+		}
+		if len(resp.Translations) != 0 {
+			t.Fatalf("expected auto agent_reply (%s/%s) to be blocked, got %+v", tc.module, tc.kind, resp.Translations)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("expected 0 LLM calls for auto agent_reply/prose, got %d", calls)
+	}
+
+	// 2. Artifact & Markdown viewer are strictly gated by StepDetailTranslateEnabled (Option 2A):
+	//    turning ONLY Focus + StepPlan ON must NOT translate artifacts or legacy markdown_viewer prose.
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled:      &on,
+		FocusTranslateEnabled:      &on,
+		StepPlanTranslateEnabled:   &on,
+		StepDetailTranslateEnabled: &off,
+	})
+	for _, tc := range []struct {
+		module string
+		kind   string
+	}{
+		{"ios.artifact_card", "artifact"},
+		{"android.markdown_viewer", "artifact"},
+		{"ios.markdown_viewer", "prose"},
+		{"android.markdown_viewer", "prose"},
+	} {
+		body := fmt.Sprintf(`{"targetLang":"zh-Hans","sourceModule":%q,"items":[{"id":"d1","kind":%q,"text":"Implementation plan for authentication hardening."}]}`, tc.module, tc.kind)
+		rec := httptest.NewRecorder()
+		p.HandleAIAssistTranslate(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(body)))
+		var resp AIAssistTranslateResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal artifact (%s/%s): %v", tc.module, tc.kind, err)
+		}
+		if len(resp.Translations) != 0 {
+			t.Fatalf("expected artifact (%s/%s) to require StepDetailTranslateEnabled, got %+v", tc.module, tc.kind, resp.Translations)
+		}
+	}
+	if calls != 0 {
+		t.Fatalf("expected 0 LLM calls for artifacts when StepDetailTranslateEnabled=false, got %d", calls)
+	}
+
+	// 3. Explicit manual bubble translation (`kind="manual_reply"`, Option 1A) works on demand
+	//    even when all auto-translate toggles are OFF, as long as the engine is available.
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		TitleTranslateEnabled:      &off,
+		FocusTranslateEnabled:      &off,
+		StepPlanTranslateEnabled:   &off,
+		StepDetailTranslateEnabled: &off,
+	})
+	manualBody := `{"targetLang":"zh-Hans","sourceModule":"ios.agent_reply_manual","items":[{"id":"m1","kind":"manual_reply","text":"Thank you so much for your five-star review!"}]}`
+	rec := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(rec, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(manualBody)))
+	var manualResp AIAssistTranslateResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &manualResp); err != nil {
+		t.Fatalf("unmarshal manual_reply: %v", err)
+	}
+	if manualResp.Translations["m1"] != "感谢您的五星好评与支持！" {
+		t.Fatalf("expected manual_reply to succeed on demand, got %+v", manualResp.Translations)
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 LLM call for manual_reply, got %d", calls)
 	}
 }
 

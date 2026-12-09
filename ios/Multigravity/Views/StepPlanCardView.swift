@@ -405,7 +405,7 @@ public struct StepPlanCardView: View {
     }
 
     private func resolvedTitle(for item: StepPlanItemEntry) -> String {
-        guard AIAssistManager.shared.isAnyContentTranslateActive else { return item.title }
+        guard AIAssistManager.shared.isLiveStatusTranslateActive else { return item.title }
         if let tr = translatedTitles[item.key] ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "step_plan", text: item.title) {
             return tr
         }
@@ -536,10 +536,10 @@ public struct StepPlanCardView: View {
                 didHydrateCollapseMemory = true
             }
         }
-        .task(id: "\(plan.anchorStepIndex)|\(isActivePlan)|\(expanded)|\(plan.items.map(\.title).joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+        .task(id: "\(plan.anchorStepIndex)|\(isActivePlan)|\(expanded)|\(plan.items.map(\.title).joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isLiveStatusTranslateActive)") {
             guard expanded else { return }
             let assist = AIAssistManager.shared
-            guard assist.isAnyContentTranslateActive else { return }
+            guard assist.isLiveStatusTranslateActive else { return }
             let reqItems: [(id: String, kind: String, text: String)] = plan.items.compactMap { item in
                 guard AIAssistManager.needsStepDetailTranslation(item.title) else { return nil }
                 return (id: item.key, kind: "step_plan", text: item.title)
@@ -548,7 +548,7 @@ public struct StepPlanCardView: View {
             let map = await assist.translateStepDetailsOnDemand(
                 items: reqItems,
                 sourceModule: "ios.step_plan",
-                allowAnyContentGate: true
+                allowLiveStatusGate: true
             )
             if !map.isEmpty {
                 for (k, v) in map {

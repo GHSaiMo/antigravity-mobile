@@ -587,7 +587,10 @@ public final class AIAssistManager {
     @ObservationIgnored private var rehydrateScopeCommittedPrefs: AIAssistPrefsPayload? = nil
     @ObservationIgnored private var stepDetailCache: [String: String] = [:]
     @ObservationIgnored private var stepDetailCacheOrder: [String] = []
+    @ObservationIgnored private var manualAgentReplyCache: [String: String] = [:]
+    @ObservationIgnored private var manualAgentReplyCacheOrder: [String] = []
     private static let stepDetailCacheMaxEntries = 1200
+    private static let manualAgentReplyCacheMaxEntries = 120
     private static let stepDetailChunkMaxItems = 4
     private static let stepDetailChunkMaxChars = 2400
 
@@ -765,14 +768,39 @@ public final class AIAssistManager {
             && prefs.swarmTranslateEnabled
     }
 
-    /// Gate for seamless prose auto-translation across agent replies, inline thoughts, and Markdown artifact viewers.
-    public var isAnyContentTranslateActive: Bool {
+    /// Strict single gate for live status / step plan / running tasks / floating activity hub translation.
+    public var isLiveStatusTranslateActive: Bool {
         let settings = AppSettings.shared
         return !settings.isDemoMode
             && settings.isPaired
             && shouldShowSmartTranslation
             && isAvailable
-            && (prefs.stepDetailTranslateEnabled || prefs.liveStatusTranslateEnabled || prefs.titleTranslateEnabled)
+            && prefs.liveStatusTranslateEnabled
+    }
+
+    /// Strict single gate for subagent cards & inline summaries (follows live status or execution step translation).
+    public var isSubagentTranslateActive: Bool {
+        let settings = AppSettings.shared
+        return !settings.isDemoMode
+            && settings.isPaired
+            && shouldShowSmartTranslation
+            && isAvailable
+            && (prefs.stepDetailTranslateEnabled || prefs.liveStatusTranslateEnabled)
+    }
+
+    /// Readiness gate for explicit user-triggered on-demand translation (e.g. long-pressing an agent bubble -> "翻译此条").
+    /// Independent of automatic translation toggles so users can translate any foreign reply on demand without auto-translating bubbles.
+    public var isManualTranslateAvailable: Bool {
+        let settings = AppSettings.shared
+        return !settings.isDemoMode
+            && settings.isPaired
+            && shouldShowSmartTranslation
+            && isAvailable
+    }
+
+    /// Gate for process/metadata translation (strictly excludes `titleTranslateEnabled` and never auto-translates final agent replies).
+    public var isAnyContentTranslateActive: Bool {
+        isSubagentTranslateActive
     }
 
     public func resetForGatewaySwitch() {
@@ -798,6 +826,8 @@ public final class AIAssistManager {
         rehydrateScopeCommittedPrefs = nil
         stepDetailCache.removeAll(keepingCapacity: false)
         stepDetailCacheOrder.removeAll(keepingCapacity: false)
+        manualAgentReplyCache.removeAll(keepingCapacity: false)
+        manualAgentReplyCacheOrder.removeAll(keepingCapacity: false)
         inFlightStatusFetchTask?.cancel()
         inFlightStatusFetchTask = nil
         lastStatusFetchAt = .distantPast
@@ -1336,11 +1366,39 @@ public final class AIAssistManager {
         } catch {}
     }
 
+    private func manualReplyCacheKey(messageId: String, content: String) -> String {
+        let clean = content.trimmingCharacters(in: .whitespacesAndNewlines)
+        let digest = SHA256.hash(data: Data(clean.utf8))
+        let hex = digest.prefix(16).map { String(format: "%02x", $0) }.joined()
+        return "\(messageId)|\(deviceLanguage.bcp47Tag)|\(hex)"
+    }
+
+    private func storeManualAgentReplyCache(key: String, value: String) {
+        if manualAgentReplyCache[key] == nil {
+            manualAgentReplyCacheOrder.append(key)
+        }
+        manualAgentReplyCache[key] = value
+        if manualAgentReplyCache.count > Self.manualAgentReplyCacheMaxEntries {
+            let dropCount = min(20, manualAgentReplyCacheOrder.count)
+            for k in manualAgentReplyCacheOrder.prefix(dropCount) {
+                manualAgentReplyCache.removeValue(forKey: k)
+            }
+            manualAgentReplyCacheOrder.removeFirst(dropCount)
+        }
+    }
+
+    /// Returns a previously user-triggered manual translation for a specific agent reply message.
+    /// Untouched bubbles never consult shared step-detail caches automatically.
+    public func cachedManualAgentReplyTranslation(messageId: String, content: String) -> String? {
+        guard isManualTranslateAvailable else { return nil }
+        return manualAgentReplyCache[manualReplyCacheKey(messageId: messageId, content: content)]
+    }
+
     public func cachedStepDetailTranslation(kind: String, text: String) -> String? {
         stepDetailCache[detailCacheKey(kind: kind, text: text)]
     }
 
-    /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block or views English prose.
+    /// Translates an array of `(id, kind, text)` on demand when the user expands a step/thinking block or explicitly triggers manual translation.
     /// Hits local SHA-256 memory cache first and chunks uncached items safely within gateway payload caps.
     public func translateStepDetailsOnDemand(
         items: [(id: String, kind: String, text: String)],
@@ -1348,10 +1406,14 @@ public final class AIAssistManager {
         sourceModule: String? = nil,
         cascadeId: String? = nil,
         allowAnyContentGate: Bool = false,
-        allowSwarmGate: Bool = false
+        allowLiveStatusGate: Bool = false,
+        allowSwarmGate: Bool = false,
+        allowManualGate: Bool = false
     ) async -> [String: String] {
         let gateOpen: Bool = {
+            if allowManualGate { return isManualTranslateAvailable }
             if allowSwarmGate { return isSwarmTranslateActive }
+            if allowLiveStatusGate { return isLiveStatusTranslateActive }
             return allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
         }()
         guard gateOpen else { return [:] }
@@ -1396,7 +1458,9 @@ public final class AIAssistManager {
 
         for chunk in chunks {
             let stillOpen: Bool = {
+                if allowManualGate { return isManualTranslateAvailable }
                 if allowSwarmGate { return isSwarmTranslateActive }
+                if allowLiveStatusGate { return isLiveStatusTranslateActive }
                 return allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
             }()
             guard !Task.isCancelled, stillOpen else { break }
@@ -1639,9 +1703,10 @@ public final class AIAssistManager {
         return anyApplied ? outLines.joined(separator: "\n") : nil
     }
 
-    /// Synchronous 0ms cache lookup for Markdown prose so LazyVStack cells render already-translated bubbles without flashing English.
-    public func cachedMarkdownProseTranslation(_ markdown: String, kind: String = "prose") -> String? {
-        guard isAnyContentTranslateActive else { return nil }
+    /// Synchronous 0ms cache lookup for Markdown prose in execution steps (inline thoughts & Markdown artifacts),
+    /// gated strictly by `stepDetailTranslateEnabled`.
+    public func cachedMarkdownProseTranslation(_ markdown: String, kind: String = "artifact") -> String? {
+        guard isStepDetailTranslateActive else { return nil }
         let (plans, items) = Self.buildMarkdownLinePlans(markdown)
         guard !items.isEmpty else { return nil }
         var resolved: [String: String] = [:]
@@ -1654,15 +1719,16 @@ public final class AIAssistManager {
         return Self.assembleMarkdownPlans(plans, resolved: resolved)
     }
 
-    /// Translates Markdown prose line-by-line / cell-by-cell while preserving fenced code blocks, headings, lists, and table layout.
+    /// Translates Markdown prose line-by-line / cell-by-cell for inline thoughts & Markdown artifacts
+    /// while preserving fenced code blocks, headings, lists, and table layout. Gated strictly by `stepDetailTranslateEnabled`.
     public func translateMarkdownProseOnDemand(
         _ markdown: String,
-        kind: String = "prose",
+        kind: String = "artifact",
         sourceModule: String,
         cascadeId: String? = nil,
         force: Bool = false
     ) async -> String? {
-        guard isAnyContentTranslateActive else { return nil }
+        guard isStepDetailTranslateActive else { return nil }
         let (plans, items) = Self.buildMarkdownLinePlans(markdown)
         guard !items.isEmpty else { return nil }
         let reqItems = items.map { (id: $0.id, kind: kind, text: $0.text) }
@@ -1670,11 +1736,41 @@ public final class AIAssistManager {
             items: reqItems,
             force: force,
             sourceModule: sourceModule,
-            cascadeId: cascadeId,
-            allowAnyContentGate: true
+            cascadeId: cascadeId
         )
         guard !resolved.isEmpty else { return nil }
         return Self.assembleMarkdownPlans(plans, resolved: resolved)
+    }
+
+    /// Explicit user-triggered translation for a single agent reply bubble ("翻译此条").
+    /// Never runs automatically; persists per-(messageId, content) in memory so scroll recycling preserves the user's choice.
+    public func translateAgentReplyManually(
+        _ markdown: String,
+        messageId: String,
+        cascadeId: String? = nil
+    ) async -> String? {
+        guard isManualTranslateAvailable else { return nil }
+        let key = manualReplyCacheKey(messageId: messageId, content: markdown)
+        if let hit = manualAgentReplyCache[key], !hit.isEmpty {
+            return hit
+        }
+        let (plans, items) = Self.buildMarkdownLinePlans(markdown)
+        guard !items.isEmpty else { return nil }
+        let reqItems = items.map { (id: $0.id, kind: "manual_reply", text: $0.text) }
+        let resolved = await translateStepDetailsOnDemand(
+            items: reqItems,
+            force: false,
+            sourceModule: "ios.agent_reply_manual",
+            cascadeId: cascadeId,
+            allowManualGate: true
+        )
+        guard !resolved.isEmpty,
+              let assembled = Self.assembleMarkdownPlans(plans, resolved: resolved),
+              !assembled.isEmpty else {
+            return nil
+        }
+        storeManualAgentReplyCache(key: key, value: assembled)
+        return assembled
     }
 
     /// Synchronous 0ms cache lookup for Swarm board Markdown posts gated strictly by `swarmTranslateEnabled`.

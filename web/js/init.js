@@ -1944,6 +1944,191 @@ function initApp() {
     return !dev.isEnglish && Boolean(aiAssistState.available) && Boolean(aiAssistState.prefs.swarmTranslateEnabled);
   }
 
+  function isManualTranslateAvailableWeb() {
+    const dev = resolveWebTitleTargetLanguage();
+    return !dev.isEnglish && Boolean(aiAssistState.available);
+  }
+
+  const manualAgentReplyCache = new Map();
+  const MANUAL_AGENT_REPLY_CACHE_MAX = 100;
+
+  function manualReplyCacheKeyWeb(msgId, lang, raw) {
+    return `${String(msgId || "")}|${String(lang || "").toLowerCase()}|${stepDetailHashKey("manual_reply", lang, raw)}`;
+  }
+
+  function splitMarkdownPrefixAndCoreWeb(line) {
+    let idx = 0;
+    const len = line.length;
+    const consumeSpaces = () => {
+      while (idx < len && (line[idx] === " " || line[idx] === "\t")) idx++;
+    };
+    consumeSpaces();
+    while (idx < len && line[idx] === ">") {
+      idx++;
+      consumeSpaces();
+    }
+    let hashEnd = idx;
+    let hashCount = 0;
+    while (hashEnd < len && line[hashEnd] === "#" && hashCount < 6) {
+      hashEnd++;
+      hashCount++;
+    }
+    if (hashCount > 0 && hashEnd < len && (line[hashEnd] === " " || line[hashEnd] === "\t")) {
+      idx = hashEnd;
+      consumeSpaces();
+      return [line.slice(0, idx), line.slice(idx)];
+    }
+    if (idx < len && (line[idx] === "-" || line[idx] === "*" || line[idx] === "+")) {
+      const next = idx + 1;
+      if (next < len && (line[next] === " " || line[next] === "\t")) {
+        idx = next;
+        consumeSpaces();
+        const rem = line.slice(idx);
+        if (rem.startsWith("[ ] ") || rem.startsWith("[x] ") || rem.startsWith("[X] ")) {
+          idx += 4;
+          consumeSpaces();
+        }
+        return [line.slice(0, idx), line.slice(idx)];
+      }
+    }
+    let numEnd = idx;
+    let digits = 0;
+    while (numEnd < len && line[numEnd] >= "0" && line[numEnd] <= "9" && digits < 6) {
+      numEnd++;
+      digits++;
+    }
+    if (digits > 0 && numEnd < len && (line[numEnd] === "." || line[numEnd] === ")")) {
+      const after = numEnd + 1;
+      if (after < len && (line[after] === " " || line[after] === "\t")) {
+        idx = after;
+        consumeSpaces();
+        return [line.slice(0, idx), line.slice(idx)];
+      }
+    }
+    return [line.slice(0, idx), line.slice(idx)];
+  }
+
+  function buildMarkdownLinePlansWeb(markdown) {
+    const rawLines = String(markdown || "").split("\n");
+    const plans = [];
+    const items = [];
+    let inFence = false;
+    let activeFence = "";
+    for (let i = 0; i < rawLines.length; i++) {
+      const line = rawLines[i];
+      const trimmed = line.trim();
+      if (trimmed.startsWith("```") || trimmed.startsWith("~~~")) {
+        const marker = trimmed.startsWith("```") ? "```" : "~~~";
+        if (!inFence) {
+          inFence = true;
+          activeFence = marker;
+        } else if (trimmed.startsWith(activeFence)) {
+          inFence = false;
+          activeFence = "";
+        }
+        plans.push({ type: "pass", line });
+        continue;
+      }
+      if (inFence || !trimmed || /^[-*_ ]{3,}$/.test(trimmed) || (trimmed.startsWith("![") && trimmed.endsWith(")")) || (trimmed.startsWith("|") && trimmed.endsWith("|") && trimmed.length >= 3)) {
+        plans.push({ type: "pass", line });
+        continue;
+      }
+      const [prefix, core] = splitMarkdownPrefixAndCoreWeb(line);
+      const cleanCore = core.trim();
+      if (cleanCore && needsStepDetailTranslationWeb(cleanCore)) {
+        const id = `ln_${i}`;
+        plans.push({ type: "prose", prefix, id, original: line });
+        items.push({ id, kind: "manual_reply", text: cleanCore });
+      } else {
+        plans.push({ type: "pass", line });
+      }
+    }
+    return { plans, items };
+  }
+
+  function assembleMarkdownPlansWeb(plans, resolved) {
+    let anyApplied = false;
+    const out = plans.map((p) => {
+      if (p.type === "prose") {
+        const tr = String(resolved[p.id] || "").trim();
+        if (tr) {
+          anyApplied = true;
+          return p.prefix + tr;
+        }
+        return p.original;
+      }
+      return p.line;
+    });
+    return anyApplied ? out.join("\n") : null;
+  }
+
+  function getCachedManualAgentReplyWeb(msgId, raw) {
+    if (!raw || !isManualTranslateAvailableWeb()) return null;
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const key = manualReplyCacheKeyWeb(msgId, lang, raw);
+    return manualAgentReplyCache.get(key) || null;
+  }
+
+  async function translateAgentReplyManuallyWeb(raw, msgId, cascadeId) {
+    if (!raw || !isManualTranslateAvailableWeb()) return null;
+    const lang = resolveWebTitleTargetLanguage().bcp47;
+    const key = manualReplyCacheKeyWeb(msgId, lang, raw);
+    if (manualAgentReplyCache.has(key)) {
+      return manualAgentReplyCache.get(key);
+    }
+    const { plans, items } = buildMarkdownLinePlansWeb(raw);
+    if (!items.length) return null;
+    const resolved = {};
+    const chunks = [];
+    let cur = [];
+    let curChars = 0;
+    for (const u of items) {
+      if (cur.length > 0 && (cur.length >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + u.text.length > STEP_DETAIL_CHUNK_MAX_CHARS)) {
+        chunks.push(cur);
+        cur = [];
+        curChars = 0;
+      }
+      cur.push(u);
+      curChars += u.text.length;
+    }
+    if (cur.length > 0) chunks.push(cur);
+
+    for (const chunk of chunks) {
+      if (!isManualTranslateAvailableWeb()) break;
+      try {
+        const resp = await fetch("/gateway/ai-assist/translate", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            items: chunk,
+            targetLang: lang,
+            force: false,
+            client: "web",
+            sourceModule: "web.agent_reply_manual",
+            cascadeId: cascadeId || "",
+          }),
+        });
+        if (!resp || !resp.ok) continue;
+        const data = await resp.json();
+        const map = data?.translations || {};
+        for (const [id, tr] of Object.entries(map)) {
+          const cleanTr = String(tr || "").trim();
+          if (cleanTr) resolved[id] = cleanTr;
+        }
+      } catch (_) {}
+    }
+    const assembled = assembleMarkdownPlansWeb(plans, resolved);
+    if (assembled) {
+      if (manualAgentReplyCache.has(key)) manualAgentReplyCache.delete(key);
+      manualAgentReplyCache.set(key, assembled);
+      if (manualAgentReplyCache.size > MANUAL_AGENT_REPLY_CACHE_MAX) {
+        const oldest = manualAgentReplyCache.keys().next().value;
+        manualAgentReplyCache.delete(oldest);
+      }
+    }
+    return assembled;
+  }
+
   function splitParagraphsWeb(raw) {
     return String(raw || "").split(/\n\n+/).map((s) => s.trim()).filter(Boolean);
   }
@@ -3471,6 +3656,15 @@ function initApp() {
     },
     isSwarmTranslateActive() {
       return isSwarmTranslateActiveWeb();
+    },
+    isManualTranslateAvailable() {
+      return isManualTranslateAvailableWeb();
+    },
+    getCachedManualAgentReply(msgId, raw) {
+      return getCachedManualAgentReplyWeb(msgId, raw);
+    },
+    translateAgentReplyManually(raw, msgId, cascadeId) {
+      return translateAgentReplyManuallyWeb(raw, msgId, cascadeId);
     },
     needsStepDetailTranslation(raw) {
       return needsStepDetailTranslationWeb(raw);

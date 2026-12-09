@@ -3168,7 +3168,12 @@
     "已复制高亮文本": "Đã sao chép văn bản nổi bật",
     "已复制文字": "Đã sao chép văn bản",
     "Ctrl/⌘ + 点击直接打开": "Ctrl/⌘ + nhấp để mở trực tiếp",
-    "外部链接操作": "Thao tác liên kết ngoài"
+    "外部链接操作": "Thao tác liên kết ngoài",
+    "翻译此条": "Dịch tin nhắn này",
+    "正在翻译…": "Đang dịch…",
+    "翻译失败，请稍后重试": "Dịch thất bại, vui lòng thử lại sau",
+    "查看原文": "Xem bản gốc",
+    "查看译文": "Xem bản dịch"
   },
   "rules": [
     [

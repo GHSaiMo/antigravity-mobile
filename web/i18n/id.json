@@ -3168,7 +3168,12 @@
     "已复制高亮文本": "Teks sorotan disalin",
     "已复制文字": "Teks disalin",
     "Ctrl/⌘ + 点击直接打开": "Ctrl/⌘ + klik untuk membuka langsung",
-    "外部链接操作": "Tindakan tautan eksternal"
+    "外部链接操作": "Tindakan tautan eksternal",
+    "翻译此条": "Terjemahkan pesan",
+    "正在翻译…": "Menerjemahkan…",
+    "翻译失败，请稍后重试": "Terjemahan gagal, silakan coba lagi nanti",
+    "查看原文": "Lihat Asli",
+    "查看译文": "Lihat Terjemahan"
   },
   "rules": [
     [

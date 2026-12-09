@@ -75,7 +75,7 @@ fun SubagentsCard(
     }
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = AIAssistCache.isSubagentTranslateActive(aiAssistStatus)
     val currentCascadeId = LocalCurrentCascadeId.current
     var translatedTexts by remember { mutableStateOf<Map<String, String>>(emptyMap()) }
     val itemsSignature = remember(items) {
@@ -458,12 +458,12 @@ fun SubagentInlineCard(
     val colors = AntigravityTheme.colors
     val clickable = onClick != null && !item.isGone
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = AIAssistCache.isSubagentTranslateActive(aiAssistStatus)
     val currentCascadeId = LocalCurrentCascadeId.current
     var translatedDisplayName by remember(item.conversationId, item.displayName, contentTranslateActive) {
         mutableStateOf(
             if (contentTranslateActive && item.displayName.isNotBlank()) {
-                AIAssistCache.cachedStepDetailTranslation("title", item.displayName)
+                AIAssistCache.cachedStepDetailTranslation("subagent", item.displayName)
             } else null
         )
     }
@@ -471,13 +471,13 @@ fun SubagentInlineCard(
     LaunchedEffect(item.conversationId, item.displayName, contentTranslateActive, currentCascadeId) {
         val raw = item.displayName.trim()
         if (!contentTranslateActive || raw.isEmpty() || !AIAssistCache.needsStepDetailTranslation(raw)) return@LaunchedEffect
-        val hit = AIAssistCache.cachedStepDetailTranslation("title", raw)
+        val hit = AIAssistCache.cachedStepDetailTranslation("subagent", raw)
         if (!hit.isNullOrBlank()) {
             translatedDisplayName = hit
             return@LaunchedEffect
         }
         val res = AIAssistCache.translateStepDetailsOnDemand(
-            items = listOf(AIAssistTranslateItem(id = "sa", kind = "title", text = raw)),
+            items = listOf(AIAssistTranslateItem(id = "sa", kind = "subagent", text = raw)),
             sourceModule = "android.subagent_inline",
             cascadeId = currentCascadeId,
             allowAnyContentGate = true
@@ -486,7 +486,7 @@ fun SubagentInlineCard(
     }
 
     val resolvedDisplayName = if (contentTranslateActive) {
-        translatedDisplayName ?: AIAssistCache.cachedStepDetailTranslation("title", item.displayName) ?: item.displayName
+        translatedDisplayName ?: AIAssistCache.cachedStepDetailTranslation("subagent", item.displayName) ?: item.displayName
     } else {
         item.displayName
     }

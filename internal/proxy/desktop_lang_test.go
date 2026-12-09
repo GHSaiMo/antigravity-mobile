@@ -554,4 +554,7 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 	if strings.Contains(js, "opacity: 0.72;") {
 		t.Fatal("desktop_ai_assist.js must NOT keep low-contrast opacity: 0.72 on .mgy-dock-qcd (T1-004)")
 	}
+	if strings.Contains(js, "desktop.agent_reply") {
+		t.Fatal("desktop_ai_assist.js must NOT auto-translate final agent reply bubbles (desktop.agent_reply)")
+	}
 }

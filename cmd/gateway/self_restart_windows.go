@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/logx"
 	"antigravity-mobile/internal/service"
 	"antigravity-mobile/internal/updater"
 )
@@ -41,7 +43,16 @@ func isRunningUnderWindowsService(ctx context.Context) bool {
 func isRunningUnderWindowsTask(ctx context.Context, taskName string) bool {
 	cctx, cancel := context.WithTimeout(ctx, winServiceDetectTimeout)
 	defer cancel()
-	return service.IsWindowsScheduledTaskRunning(cctx, taskName)
+	if !service.IsWindowsScheduledTaskRunning(cctx, taskName) {
+		return false
+	}
+	curDataDir := config.GetDataDir()
+	if taskDir, ok := queryWindowsTaskDataDir(cctx, taskName); ok {
+		return sameFilePath(taskDir, curDataDir)
+	}
+	// If schtasks /query /xml is restricted (e.g. non-elevated S4U ACL), only match the default
+	// gateway instance so --profile / custom --data-dir gateways never restart the wrong service.
+	return config.ActiveProfile() == "" && isDefaultGatewayDataDir(curDataDir)
 }
 
 func findWindowsConhostPath() string {
@@ -127,8 +138,14 @@ func launchWindowsHelperDirect(helperEncodedCmd string, breakaway bool) (int, er
 // to exit (releasing listening ports) and then restarts either the Windows scheduled service
 // or mgy.exe directly. When under Windows Task Scheduler, all relaunch helpers are spawned
 // outside the Task Scheduler Job Object so they survive old process exit.
-func performSelfRestart(binaryPath string) {
-	if exitCode := performSelfRestartWithTask(binaryPath, service.DefaultWindowsTaskName, os.Args[1:]); exitCode != 0 {
+// rotLog (if non-nil) stays open throughout restart handoff so failure diagnostics are persisted
+// to service.log, then is flushed and closed before process exit.
+func performSelfRestart(binaryPath string, rotLog *logx.RotatingFileWriter) {
+	exitCode := performSelfRestartWithTask(binaryPath, service.DefaultWindowsTaskName, os.Args[1:])
+	if rotLog != nil {
+		_ = rotLog.Close()
+	}
+	if exitCode != 0 {
 		os.Exit(exitCode)
 	}
 }
@@ -147,12 +164,13 @@ func performSelfRestartWithTask(binaryPath, taskName string, args []string) int 
 
 	pid := os.Getpid()
 	ctx := context.Background()
+	workDir, _ := os.Getwd()
 	useService := isRunningUnderWindowsTask(ctx, taskName)
 
 	if useService {
 		// 1. Primary path: WMI Win32_Process.Create spawns the helper under WmiPrvSE.exe,
 		//    completely outside the Task Scheduler Job Object (~1-2s restart, no temp tasks).
-		helperScript := buildWindowsTaskRestartHelperScript(pid, taskName, "")
+		helperScript := buildWindowsTaskRestartHelperScript(pid, taskName, "", target, args, workDir)
 		encodedHelper := service.EncodePowerShellCommand(helperScript)
 		if helperPID, err := launchWindowsHelperViaWMI(ctx, encodedHelper, ""); err == nil {
 			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
@@ -163,24 +181,22 @@ func performSelfRestartWithTask(binaryPath, taskName string, args []string) int 
 				"task", taskName, "err", err)
 		}
 
-		// 2. Fallback path: register a principal-matched one-shot scheduled task that runs
-		//    in its own Job Object ~2s later and deletes itself immediately after restarting.
+		// 2. Fallback path: register a principal-matched (or InteractiveToken fallback) one-shot
+		//    scheduled task that runs in its own Job Object ~2s later and deletes itself.
 		onceTaskName := windowsRestartOnceTaskName(taskName)
-		onceScript := buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName)
+		onceScript := buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName, target, args, workDir)
 		encodedOnce := service.EncodePowerShellCommand(onceScript)
 		if err := launchWindowsTaskRestartViaOneShotTask(ctx, taskName, onceTaskName, encodedOnce); err == nil {
 			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
 				"binary", target, "service", true, "strategy", "oneshot_task", "once_task", onceTaskName)
 			return 0
 		} else {
-			slog.Error("❌ [SelfRestart] 无法在计划任务 Job Object 外拉起新版本重启助手，请手动执行 mgy service start",
+			slog.Warn("⚠️ [SelfRestart] 一次性计划任务注册失败，降级尝试直接拉起新版本网关进程",
 				"task", taskName, "err", err)
-			return 1
 		}
 	}
 
-	// Standalone / HKCU Run path: preserve current working directory and environment when possible.
-	workDir, _ := os.Getwd()
+	// Standalone / HKCU Run / last-resort service fallback: preserve args & working directory.
 	spawnScript := buildWindowsSpawnRestartHelperScript(pid, target, args, workDir)
 	encodedSpawn := service.EncodePowerShellCommand(spawnScript)
 

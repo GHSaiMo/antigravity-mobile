@@ -199,7 +199,7 @@ func (sd *stepDetailTranslatorState) putLocked(cacheKey, translated string) {
 func normalizeStepDetailCacheKind(kind string) string {
 	cleanKind := strings.ToLower(strings.TrimSpace(kind))
 	switch cleanKind {
-	case "", "detail", "prose", "tool_title", "thought", "artifact", "focus", "subagent", "task", "title":
+	case "", "detail", "prose", "manual_reply", "tool_title", "thought", "artifact", "focus", "subagent", "task", "title":
 		return "text"
 	default:
 		return cleanKind
@@ -703,6 +703,93 @@ func isStepDetailTranslationAcceptable(orig, translated, targetLang string) bool
 	return isTranslationAcceptable(orig, tr, targetLang)
 }
 
+// evaluateStepDetailTranslateGate enforces strict per-toggle authorization for
+// POST /gateway/ai-assist/translate so each feature stays within its promised scope:
+//   - Agent final reply bubbles (`*.agent_reply` / bare `prose`) are NEVER auto-translated;
+//     only explicit user-triggered `manual_reply` requests are allowed on demand.
+//   - Artifacts & Markdown viewers (`artifact` + legacy `*.markdown_viewer` `prose`) are
+//     strictly gated by `StepDetailTranslateEnabled`.
+//   - Live task/overview titles (`title`, `task`) require `FocusTranslateEnabled || StepPlanTranslateEnabled`.
+//   - `TitleTranslateEnabled` alone never authorizes any chat/step/document translation.
+func evaluateStepDetailTranslateGate(prefs AIAssistPrefs, kinds []string, sourceModule string) (logCategory string, featureEnabled bool, disabledReason string) {
+	modLower := strings.ToLower(strings.TrimSpace(sourceModule))
+	if strings.HasSuffix(modLower, ".agent_reply") {
+		return "agent_reply", false, "agentReplyAutoTranslateDisabled"
+	}
+	if len(kinds) == 0 {
+		return "step_detail", prefs.StepDetailTranslateEnabled, "stepDetailTranslateEnabled=false"
+	}
+	liveStatusOn := prefs.FocusTranslateEnabled || prefs.StepPlanTranslateEnabled
+	primaryCat := ""
+	for _, rawKind := range kinds {
+		k := strings.ToLower(strings.TrimSpace(rawKind))
+		var cat string
+		var ok bool
+		var reason string
+		switch k {
+		case "step_plan":
+			cat = "step_plan"
+			ok = prefs.StepPlanTranslateEnabled
+			reason = "stepPlanTranslateEnabled=false"
+		case "focus":
+			cat = "focus"
+			ok = prefs.FocusTranslateEnabled || prefs.StepDetailTranslateEnabled
+			reason = "focusTranslateEnabled=false"
+		case "tool_title":
+			cat = "step_detail"
+			ok = prefs.StepDetailTranslateEnabled || prefs.FocusTranslateEnabled
+			reason = "stepDetailTranslateEnabled=false"
+		case "thought", "tool_body", "artifact":
+			cat = "step_detail"
+			ok = prefs.StepDetailTranslateEnabled
+			reason = "stepDetailTranslateEnabled=false"
+		case "title", "task":
+			cat = "focus"
+			ok = liveStatusOn
+			reason = "liveStatusTranslateEnabled=false"
+		case "subagent":
+			cat = "step_detail"
+			ok = prefs.StepDetailTranslateEnabled || liveStatusOn
+			reason = "stepOrLiveTranslateEnabled=false"
+		case "manual_reply":
+			cat = "manual_reply"
+			ok = true
+		case "prose":
+			if modLower == "ios.markdown_viewer" || modLower == "android.markdown_viewer" {
+				cat = "step_detail"
+				ok = prefs.StepDetailTranslateEnabled
+				reason = "stepDetailTranslateEnabled=false"
+			} else if modLower == "desktop.system_message" {
+				cat = "step_detail"
+				ok = prefs.StepDetailTranslateEnabled || prefs.FocusTranslateEnabled
+				reason = "stepDetailTranslateEnabled=false"
+			} else {
+				cat = "agent_reply"
+				ok = false
+				reason = "agentReplyAutoTranslateDisabled"
+			}
+		case "swarm", "swarm_board":
+			cat = "swarm"
+			ok = prefs.SwarmTranslateEnabled
+			reason = "swarmTranslateEnabled=false"
+		default:
+			cat = "step_detail"
+			ok = prefs.StepDetailTranslateEnabled
+			reason = "stepDetailTranslateEnabled=false"
+		}
+		if primaryCat == "" {
+			primaryCat = cat
+		}
+		if !ok {
+			return cat, false, reason
+		}
+	}
+	if primaryCat == "" {
+		primaryCat = "step_detail"
+	}
+	return primaryCat, true, ""
+}
+
 // HandleAIAssistTranslate serves POST /gateway/ai-assist/translate for lazy, user-expanded
 // step details and thinking paragraphs with dedicated SHA-256 disk caching and strict token caps.
 func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) {
@@ -748,34 +835,10 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 	}
 
 	prefs := p.AIAssistPrefs()
-	anyTranslateOn := prefs.StepDetailTranslateEnabled || prefs.FocusTranslateEnabled || prefs.StepPlanTranslateEnabled
-	logCategory := "step_detail"
-	featureEnabled := prefs.StepDetailTranslateEnabled
-	disabledReason := "stepDetailTranslateEnabled=false"
-	switch kindSummary {
-	case "step_plan":
-		logCategory = "step_plan"
-		featureEnabled = prefs.StepPlanTranslateEnabled
-		disabledReason = "stepPlanTranslateEnabled=false"
-	case "focus":
-		logCategory = "focus"
-		featureEnabled = prefs.FocusTranslateEnabled || prefs.StepDetailTranslateEnabled
-		disabledReason = "focusTranslateEnabled=false"
-	case "tool_title":
-		logCategory = "step_detail"
-		featureEnabled = prefs.StepDetailTranslateEnabled || prefs.FocusTranslateEnabled
-		disabledReason = "stepDetailTranslateEnabled=false"
-	case "prose", "artifact", "title", "subagent", "task":
-		featureEnabled = anyTranslateOn
-		disabledReason = "allTranslateToggles=false"
-	case "swarm", "swarm_board", "swarm,swarm_board", "swarm_board,swarm":
-		logCategory = "swarm"
-		featureEnabled = prefs.SwarmTranslateEnabled
-		disabledReason = "swarmTranslateEnabled=false"
-	}
+	logCategory, featureEnabled, disabledReason := evaluateStepDetailTranslateGate(prefs, kinds, sourceModule)
 	// Strict server-side gate: when the feature is disabled, perform zero model calls
 	// (req.Force only bypasses failBackoff, except explicit settings connectivity probes).
-	isSettingsTest := sourceModule == "desktop.settings_test" || sourceModule == "web.settings_test" || sourceModule == "ios.settings_test"
+	isSettingsTest := sourceModule == "desktop.settings_test" || sourceModule == "web.settings_test" || sourceModule == "ios.settings_test" || sourceModule == "android.settings_test"
 	if !featureEnabled && !(req.Force && isSettingsTest) {
 		p.recordTranslationLog(TranslationLogEntry{
 			Client:     clientTag,

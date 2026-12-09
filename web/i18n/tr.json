@@ -3168,7 +3168,12 @@
     "已复制高亮文本": "Vurgulanan metin kopyalandı",
     "已复制文字": "Metin kopyalandı",
     "Ctrl/⌘ + 点击直接打开": "Doğrudan açmak için Ctrl/⌘ + tıklayın",
-    "外部链接操作": "Harici Bağlantı İşlemleri"
+    "外部链接操作": "Harici Bağlantı İşlemleri",
+    "翻译此条": "Bu Mesajı Çevir",
+    "正在翻译…": "Çevriliyor…",
+    "翻译失败，请稍后重试": "Çeviri başarısız oldu, lütfen daha sonra tekrar deneyin",
+    "查看原文": "Orijinali Göster",
+    "查看译文": "Çeviriyi Göster"
   },
   "rules": [
     [

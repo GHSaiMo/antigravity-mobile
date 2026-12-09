@@ -15,7 +15,7 @@ public struct ArtifactPreviewCardView: View {
     private var resolvedTitle: String {
         let raw = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return String(localized: "文档详情") }
-        guard AIAssistManager.shared.isAnyContentTranslateActive else { return raw }
+        guard AIAssistManager.shared.isStepDetailTranslateActive else { return raw }
         if let tr = translatedTitle ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "artifact", text: raw) {
             return tr
         }
@@ -26,7 +26,7 @@ public struct ArtifactPreviewCardView: View {
         guard let raw = artifact.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
-        guard AIAssistManager.shared.isAnyContentTranslateActive else { return raw }
+        guard AIAssistManager.shared.isStepDetailTranslateActive else { return raw }
         if let tr = translatedSummary ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "artifact", text: raw) {
             return tr
         }
@@ -89,9 +89,9 @@ public struct ArtifactPreviewCardView: View {
         .buttonStyle(ArtifactCardButtonStyle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(resolvedTitle)，\(resolvedSummary ?? String(localized: "点击一键预览"))")
-        .task(id: "\(artifact.uri)|\(artifact.title)|\(artifact.summary ?? "")|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+        .task(id: "\(artifact.uri)|\(artifact.title)|\(artifact.summary ?? "")|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
             let assist = AIAssistManager.shared
-            guard assist.isAnyContentTranslateActive else { return }
+            guard assist.isStepDetailTranslateActive else { return }
             var reqItems: [(id: String, kind: String, text: String)] = []
             let rawTitle = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)
             if !rawTitle.isEmpty, AIAssistManager.needsStepDetailTranslation(rawTitle) {
@@ -105,8 +105,7 @@ public struct ArtifactPreviewCardView: View {
             guard !reqItems.isEmpty else { return }
             let map = await assist.translateStepDetailsOnDemand(
                 items: reqItems,
-                sourceModule: "ios.artifact_card",
-                allowAnyContentGate: true
+                sourceModule: "ios.artifact_card"
             )
             if let trTitle = map["title"] {
                 translatedTitle = trTitle

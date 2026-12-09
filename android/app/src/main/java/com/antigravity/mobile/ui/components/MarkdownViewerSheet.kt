@@ -133,14 +133,15 @@ fun MarkdownViewerSheet(
     var showRawLatexSource by remember(data.uri, activeSnapshot?.index) { mutableStateOf(false) }
 
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
-    val contentTranslateActive = !isLatexDocument && AIAssistCache.isAnyContentTranslateActive(aiAssistStatus)
+    val contentTranslateActive = !isLatexDocument && AIAssistCache.isStepDetailTranslateActive(aiAssistStatus)
     var translatedMarkdown by remember(data.uri, activeSnapshot?.index, effectiveContent, contentTranslateActive) {
         mutableStateOf(
             if (!data.isLoading && contentTranslateActive && effectiveContent.isNotBlank()) {
                 AIAssistCache.cachedMarkdownProseTranslation(
                     raw = effectiveContent,
                     sourceModule = "android.markdown_viewer",
-                    cascadeId = cascadeId.ifBlank { null }
+                    cascadeId = cascadeId.ifBlank { null },
+                    kind = "artifact"
                 )
             } else {
                 null
@@ -160,7 +161,8 @@ fun MarkdownViewerSheet(
         val cached = AIAssistCache.cachedMarkdownProseTranslation(
             raw = effectiveContent,
             sourceModule = "android.markdown_viewer",
-            cascadeId = cid
+            cascadeId = cid,
+            kind = "artifact"
         )
         if (!cached.isNullOrBlank()) {
             translatedMarkdown = cached
@@ -172,7 +174,8 @@ fun MarkdownViewerSheet(
                 val tr = AIAssistCache.translateMarkdownProseOnDemand(
                     raw = effectiveContent,
                     sourceModule = "android.markdown_viewer",
-                    cascadeId = cid
+                    cascadeId = cid,
+                    kind = "artifact"
                 )
                 if (!tr.isNullOrBlank()) {
                     translatedMarkdown = tr

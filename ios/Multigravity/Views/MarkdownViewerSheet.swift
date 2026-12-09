@@ -56,9 +56,9 @@ public struct MarkdownViewerSheet: View {
     }
 
     private var hasMarkdownTranslation: Bool {
-        guard !isLatexDocument, AIAssistManager.shared.isAnyContentTranslateActive else { return false }
+        guard !isLatexDocument, AIAssistManager.shared.isStepDetailTranslateActive else { return false }
         return translatedMarkdown != nil
-            || AIAssistManager.shared.cachedMarkdownProseTranslation(activeRawMarkdown) != nil
+            || AIAssistManager.shared.cachedMarkdownProseTranslation(activeRawMarkdown, kind: "artifact") != nil
     }
 
     private var displayedMarkdown: String {
@@ -69,13 +69,13 @@ public struct MarkdownViewerSheet: View {
             }
             return LaTeXDocumentConverter.toMarkdown(activeRawMarkdown)
         }
-        guard !showOriginalMarkdown, AIAssistManager.shared.isAnyContentTranslateActive else {
+        guard !showOriginalMarkdown, AIAssistManager.shared.isStepDetailTranslateActive else {
             return activeRawMarkdown
         }
         if let tr = translatedMarkdown, !tr.isEmpty {
             return tr
         }
-        if let cached = AIAssistManager.shared.cachedMarkdownProseTranslation(activeRawMarkdown) {
+        if let cached = AIAssistManager.shared.cachedMarkdownProseTranslation(activeRawMarkdown, kind: "artifact") {
             return cached
         }
         return activeRawMarkdown
@@ -299,21 +299,22 @@ public struct MarkdownViewerSheet: View {
                     }
                 }
             }
-            .task(id: "\(data.uri)|\(selectedSnapshot?.index ?? -1)|\(activeRawMarkdown.count)|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+            .task(id: "\(data.uri)|\(selectedSnapshot?.index ?? -1)|\(activeRawMarkdown.count)|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
                 let raw = activeRawMarkdown
                 showOriginalMarkdown = false
                 if isLatexDocument {
                     translatedMarkdown = nil
                     return
                 }
-                translatedMarkdown = AIAssistManager.shared.cachedMarkdownProseTranslation(raw)
+                translatedMarkdown = AIAssistManager.shared.cachedMarkdownProseTranslation(raw, kind: "artifact")
                 guard !data.isLoading,
-                      AIAssistManager.shared.isAnyContentTranslateActive,
+                      AIAssistManager.shared.isStepDetailTranslateActive,
                       AIAssistManager.needsStepDetailTranslation(raw) else { return }
                 isTranslatingMarkdown = true
                 defer { isTranslatingMarkdown = false }
                 if let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(
                     raw,
+                    kind: "artifact",
                     sourceModule: "ios.markdown_viewer",
                     cascadeId: cascadeId
                 ) {

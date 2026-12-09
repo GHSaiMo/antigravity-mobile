@@ -3168,7 +3168,12 @@
     "已复制高亮文本": "Highlight copied",
     "已复制文字": "Text copied",
     "Ctrl/⌘ + 点击直接打开": "Ctrl/⌘ + Click to open directly",
-    "外部链接操作": "External Link Actions"
+    "外部链接操作": "External Link Actions",
+    "翻译此条": "Translate Message",
+    "正在翻译…": "Translating…",
+    "翻译失败，请稍后重试": "Translation failed, please try again later",
+    "查看原文": "Show Original",
+    "查看译文": "Show Translation"
   },
   "rules": [
     [

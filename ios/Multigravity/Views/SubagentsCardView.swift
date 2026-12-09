@@ -128,9 +128,9 @@ public struct SubagentsCardView: View {
         } message: { _ in
             Text("它正在进行的工作会被中断，已完成的内容会保留。")
         }
-        .task(id: "\(items.map { "\($0.id):\($0.displayName):\($0.prompt ?? "")" }.joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+        .task(id: "\(items.map { "\($0.id):\($0.displayName):\($0.prompt ?? "")" }.joined(separator: "\u{1F}"))|\(AIAssistManager.shared.isSubagentTranslateActive)") {
             let assist = AIAssistManager.shared
-            guard assist.isAnyContentTranslateActive else { return }
+            guard assist.isSubagentTranslateActive else { return }
             var reqItems: [(id: String, kind: String, text: String)] = []
             for item in items {
                 if AIAssistManager.needsStepDetailTranslation(item.displayName) {
@@ -153,7 +153,7 @@ public struct SubagentsCardView: View {
     }
 
     private func resolvedDisplayName(for item: SubagentItem) -> String {
-        guard AIAssistManager.shared.isAnyContentTranslateActive else { return item.displayName }
+        guard AIAssistManager.shared.isSubagentTranslateActive else { return item.displayName }
         return translatedTexts["n:\(item.id)"]
             ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "subagent", text: item.displayName)
             ?? item.displayName
@@ -161,7 +161,7 @@ public struct SubagentsCardView: View {
 
     private func resolvedPrompt(for item: SubagentItem) -> String? {
         guard let p = item.prompt, !p.isEmpty else { return nil }
-        guard AIAssistManager.shared.isAnyContentTranslateActive else { return p }
+        guard AIAssistManager.shared.isSubagentTranslateActive else { return p }
         return translatedTexts["p:\(item.id)"]
             ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "subagent", text: p)
             ?? p
@@ -420,8 +420,8 @@ public struct SubagentInlineCardView: View {
     }
 
     private var resolvedDisplayName: String {
-        guard AIAssistManager.shared.isAnyContentTranslateActive else { return item.displayName }
-        if let tr = translatedDisplayName ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "title", text: item.displayName) {
+        guard AIAssistManager.shared.isSubagentTranslateActive else { return item.displayName }
+        if let tr = translatedDisplayName ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "subagent", text: item.displayName) {
             return tr
         }
         return item.displayName
@@ -470,16 +470,16 @@ public struct SubagentInlineCardView: View {
                 .stroke(Color.primary.opacity(0.08), lineWidth: 0.8)
         )
         .contentShape(Rectangle())
-        .task(id: "\(item.id)|\(item.displayName)|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
+        .task(id: "\(item.id)|\(item.displayName)|\(AIAssistManager.shared.isSubagentTranslateActive)") {
             let assist = AIAssistManager.shared
-            guard assist.isAnyContentTranslateActive,
+            guard assist.isSubagentTranslateActive,
                   AIAssistManager.needsStepDetailTranslation(item.displayName) else { return }
-            if let hit = assist.cachedStepDetailTranslation(kind: "title", text: item.displayName) {
+            if let hit = assist.cachedStepDetailTranslation(kind: "subagent", text: item.displayName) {
                 translatedDisplayName = hit
                 return
             }
             let res = await assist.translateStepDetailsOnDemand(
-                items: [(id: "sa", kind: "title", text: item.displayName)],
+                items: [(id: "sa", kind: "subagent", text: item.displayName)],
                 sourceModule: "ios.subagent_inline",
                 allowAnyContentGate: true
             )

@@ -675,6 +675,7 @@ private suspend fun ApiClient.postAIAssistTranslate(
 object AIAssistCache {
     private const val STEP_DETAIL_CACHE_MAX_ENTRIES = 800
     private const val MARKDOWN_PROSE_CACHE_MAX_ENTRIES = 160
+    private const val MANUAL_AGENT_REPLY_CACHE_MAX_ENTRIES = 120
     private const val STEP_DETAIL_CHUNK_MAX_ITEMS = 8
     private const val STEP_DETAIL_CHUNK_MAX_CHARS = 3600
 
@@ -692,6 +693,11 @@ object AIAssistCache {
             return size > MARKDOWN_PROSE_CACHE_MAX_ENTRIES
         }
     }
+    private val manualAgentReplyCache = object : LinkedHashMap<String, String>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
+            return size > MANUAL_AGENT_REPLY_CACHE_MAX_ENTRIES
+        }
+    }
     private val inFlightProseRequests = ConcurrentHashMap<String, CompletableDeferred<String?>>()
 
     fun update(status: AIAssistStatusPayload) {
@@ -706,6 +712,7 @@ object AIAssistCache {
         synchronized(cacheLock) {
             stepDetailCache.clear()
             markdownProseCache.clear()
+            manualAgentReplyCache.clear()
         }
     }
 
@@ -1060,19 +1067,45 @@ object AIAssistCache {
     }
 
     /**
-     * Gate for seamless prose auto-translation across agent replies, inline thoughts,
-     * artifact cards, Markdown viewer, step plan cards, and subagent cards.
+     * Strict single gate for live status / step plan / running tasks / floating activity hub translation.
      */
-    fun isAnyContentTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+    fun isLiveStatusTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        if (DemoGateway.isEnabled) return false
+        val client = ApiClient.defaultInstance
+        if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
+        val dev = DeviceTitleTargetLanguage.current()
+        return dev.shouldShowSmartTranslation && status.available && status.prefs.liveStatusTranslateEnabled
+    }
+
+    /**
+     * Strict single gate for subagent cards & inline summaries (follows live status or execution step translation).
+     */
+    fun isSubagentTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
         if (DemoGateway.isEnabled) return false
         val client = ApiClient.defaultInstance
         if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
         val dev = DeviceTitleTargetLanguage.current()
         return dev.shouldShowSmartTranslation &&
             status.available &&
-            (status.prefs.stepDetailTranslateEnabled ||
-                status.prefs.liveStatusTranslateEnabled ||
-                status.prefs.titleTranslateEnabled)
+            (status.prefs.stepDetailTranslateEnabled || status.prefs.liveStatusTranslateEnabled)
+    }
+
+    /**
+     * Readiness gate for explicit user-triggered on-demand translation (e.g. long-pressing an agent bubble -> "翻译此条").
+     */
+    fun isManualTranslateAvailable(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        if (DemoGateway.isEnabled) return false
+        val client = ApiClient.defaultInstance
+        if (client == null || client.currentBaseUrl.isNullOrBlank()) return false
+        val dev = DeviceTitleTargetLanguage.current()
+        return dev.shouldShowSmartTranslation && status.available
+    }
+
+    /**
+     * Gate for process/metadata translation (strictly excludes `titleTranslateEnabled` and never auto-translates final agent replies).
+     */
+    fun isAnyContentTranslateActive(status: AIAssistStatusPayload = _statusFlow.value): Boolean {
+        return isSubagentTranslateActive(status)
     }
 
     private fun looksLikeBareCodeToken(t: String): Boolean {
@@ -1180,6 +1213,29 @@ object AIAssistCache {
         return "$kind|${DeviceTitleTargetLanguage.current().bcp47Tag}|$hex"
     }
 
+    private fun manualReplyCacheKey(messageId: String, raw: String): String {
+        val clean = raw.trim()
+        val digest = MessageDigest.getInstance("SHA-256").digest(clean.toByteArray(Charsets.UTF_8))
+        val hex = buildString(32) {
+            for (i in 0 until 16) {
+                val b = digest[i].toInt() and 0xFF
+                append("0123456789abcdef"[b ushr 4])
+                append("0123456789abcdef"[b and 0x0F])
+            }
+        }
+        return "$messageId|${DeviceTitleTargetLanguage.current().bcp47Tag}|$hex"
+    }
+
+    /**
+     * Returns a previously user-triggered manual translation for a specific agent reply message.
+     * Untouched bubbles never consult shared step-detail caches automatically.
+     */
+    fun cachedManualAgentReplyTranslation(messageId: String, raw: String): String? {
+        if (raw.isBlank() || !isManualTranslateAvailable()) return null
+        val key = manualReplyCacheKey(messageId, raw)
+        return synchronized(cacheLock) { manualAgentReplyCache[key] }
+    }
+
     fun cachedStepDetailTranslation(kind: String, text: String): String? {
         val key = detailCacheKey(kind, text)
         return synchronized(cacheLock) { stepDetailCache[key] }
@@ -1191,10 +1247,14 @@ object AIAssistCache {
         sourceModule: String? = null,
         cascadeId: String? = null,
         allowAnyContentGate: Boolean = false,
-        allowSwarmGate: Boolean = false
+        allowLiveStatusGate: Boolean = false,
+        allowSwarmGate: Boolean = false,
+        allowManualGate: Boolean = false
     ): Map<String, String> {
         val gateOpen = when {
+            allowManualGate -> isManualTranslateAvailable()
             allowSwarmGate -> isSwarmTranslateActive()
+            allowLiveStatusGate -> isLiveStatusTranslateActive()
             allowAnyContentGate -> isAnyContentTranslateActive()
             else -> isStepDetailTranslateActive()
         }
@@ -1237,7 +1297,9 @@ object AIAssistCache {
         for (chunk in chunks) {
             currentCoroutineContext().ensureActive()
             val stillOpen = when {
+                allowManualGate -> isManualTranslateAvailable()
                 allowSwarmGate -> isSwarmTranslateActive()
+                allowLiveStatusGate -> isLiveStatusTranslateActive()
                 allowAnyContentGate -> isAnyContentTranslateActive()
                 else -> isStepDetailTranslateActive()
             }
@@ -1275,16 +1337,16 @@ object AIAssistCache {
     }
 
     /**
-     * Synchronous 0ms cache lookup for Markdown prose so LazyColumn bubbles render already-translated
-     * content immediately without flashing original text.
+     * Synchronous 0ms cache lookup for Markdown prose in execution steps (inline thoughts & Markdown artifacts),
+     * gated strictly by `stepDetailTranslateEnabled`.
      */
     fun cachedMarkdownProseTranslation(
         raw: String,
         sourceModule: String? = null,
         cascadeId: String? = null,
-        kind: String = "prose"
+        kind: String = "artifact"
     ): String? {
-        if (raw.isBlank() || !isAnyContentTranslateActive()) return null
+        if (raw.isBlank() || !isStepDetailTranslateActive()) return null
         val wholeKey = detailCacheKey("md_$kind", raw)
         synchronized(cacheLock) { markdownProseCache[wholeKey] }?.let { return it }
 
@@ -1307,18 +1369,18 @@ object AIAssistCache {
     }
 
     /**
-     * Translates Markdown prose on demand while preserving fenced code blocks, Mermaid blocks,
-     * Markdown tables, display LaTeX blocks, URLs/paths, and headings/list prefixes verbatim.
-     * Coalesces concurrent identical requests via in-flight deduplication and caches results in LRU.
+     * Translates Markdown prose on demand for inline thoughts & Markdown artifacts while preserving
+     * fenced code blocks, Mermaid blocks, Markdown tables, display LaTeX blocks, URLs/paths, and
+     * headings/list prefixes verbatim. Gated strictly by `stepDetailTranslateEnabled`.
      */
     suspend fun translateMarkdownProseOnDemand(
         raw: String,
         sourceModule: String,
         cascadeId: String? = null,
-        kind: String = "prose",
+        kind: String = "artifact",
         force: Boolean = false
     ): String? {
-        if (raw.isBlank() || !isAnyContentTranslateActive()) return null
+        if (raw.isBlank() || !isStepDetailTranslateActive()) return null
         val wholeKey = detailCacheKey("md_$kind", raw)
         if (!force) {
             synchronized(cacheLock) { markdownProseCache[wholeKey] }?.let { return it }
@@ -1348,8 +1410,7 @@ object AIAssistCache {
                 items = reqItems,
                 force = force,
                 sourceModule = sourceModule,
-                cascadeId = cascadeId,
-                allowAnyContentGate = true
+                cascadeId = cascadeId
             )
             val assembled = plan.apply(resolved)
             if (!assembled.isNullOrBlank()) {
@@ -1372,6 +1433,38 @@ object AIAssistCache {
                 deferred.complete(null)
             }
         }
+    }
+
+    /**
+     * Explicit user-triggered translation for a single agent reply bubble ("翻译此条").
+     * Never runs automatically; persists per-(messageId, content) in memory so scroll recycling preserves the user's choice.
+     */
+    suspend fun translateAgentReplyManually(
+        raw: String,
+        messageId: String,
+        cascadeId: String? = null
+    ): String? {
+        if (raw.isBlank() || !isManualTranslateAvailable()) return null
+        val key = manualReplyCacheKey(messageId, raw)
+        synchronized(cacheLock) { manualAgentReplyCache[key] }?.let { return it }
+
+        val plan = MarkdownProseTranslationPlan.build(raw)
+        if (plan.items.isEmpty()) return null
+        val reqItems = plan.items.map { AIAssistTranslateItem(id = it.id, kind = "manual_reply", text = it.text) }
+        val resolved = translateStepDetailsOnDemand(
+            items = reqItems,
+            force = false,
+            sourceModule = "android.agent_reply_manual",
+            cascadeId = cascadeId,
+            allowManualGate = true
+        )
+        val assembled = plan.apply(resolved) ?: return null
+        if (assembled.isNotBlank()) {
+            synchronized(cacheLock) {
+                manualAgentReplyCache[key] = assembled
+            }
+        }
+        return assembled
     }
 
     /**

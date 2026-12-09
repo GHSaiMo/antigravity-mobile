@@ -28,26 +28,33 @@ extension MessageBubbleView {
     }
     
     var hasTranslatedAgentContent: Bool {
-        guard !isStreaming, AIAssistManager.shared.isAnyContentTranslateActive else { return false }
+        guard !isStreaming, AIAssistManager.shared.isManualTranslateAvailable else { return false }
         return translatedAgentContent != nil
-            || AIAssistManager.shared.cachedMarkdownProseTranslation(message.content) != nil
+            || AIAssistManager.shared.cachedManualAgentReplyTranslation(messageId: message.id, content: message.content) != nil
+    }
+
+    var canManuallyTranslateAgentContent: Bool {
+        guard !isStreaming,
+              AIAssistManager.shared.isManualTranslateAvailable,
+              !hasTranslatedAgentContent else { return false }
+        return AIAssistManager.needsStepDetailTranslation(message.content)
     }
 
     var displayedAgentContent: String {
-        guard !isStreaming, !showOriginalAgentContent, AIAssistManager.shared.isAnyContentTranslateActive else {
+        guard !isStreaming, !showOriginalAgentContent, AIAssistManager.shared.isManualTranslateAvailable else {
             return message.content
         }
         if let tr = translatedAgentContent, !tr.isEmpty {
             return tr
         }
-        if let cached = AIAssistManager.shared.cachedMarkdownProseTranslation(message.content) {
+        if let cached = AIAssistManager.shared.cachedManualAgentReplyTranslation(messageId: message.id, content: message.content) {
             return cached
         }
         return message.content
     }
 
     func displayedInlineThinking(_ raw: String) -> String {
-        guard !showOriginalInlineThinking, AIAssistManager.shared.isAnyContentTranslateActive else {
+        guard !showOriginalInlineThinking, AIAssistManager.shared.isStepDetailTranslateActive else {
             return raw
         }
         if let tr = translatedInlineThinking, !tr.isEmpty {
@@ -63,7 +70,7 @@ extension MessageBubbleView {
         VStack(alignment: .leading, spacing: 8) {
             if let think = message.thinking?.trimmingCharacters(in: .whitespacesAndNewlines), !think.isEmpty {
                 let localizedThinkDur = DesktopToolSummaryFormatter.shortThinkingDuration(message.thinkingDuration)
-                let hasInlineThinkTr = AIAssistManager.shared.isAnyContentTranslateActive
+                let hasInlineThinkTr = AIAssistManager.shared.isStepDetailTranslateActive
                     && (translatedInlineThinking != nil || AIAssistManager.shared.cachedMarkdownProseTranslation(think, kind: "thought") != nil)
                 VStack(alignment: .leading, spacing: 0) {
                     Button {
@@ -135,9 +142,9 @@ extension MessageBubbleView {
                         }
                     }
                 )
-                .task(id: "\(message.id)|think|\(isThinkingExpanded)|\(think.count)") {
+                .task(id: "\(message.id)|think|\(isThinkingExpanded)|\(think.count)|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
                     guard isThinkingExpanded,
-                          AIAssistManager.shared.isAnyContentTranslateActive,
+                          AIAssistManager.shared.isStepDetailTranslateActive,
                           AIAssistManager.needsStepDetailTranslation(think) else { return }
                     if let cached = AIAssistManager.shared.cachedMarkdownProseTranslation(think, kind: "thought") {
                         translatedInlineThinking = cached
@@ -145,7 +152,8 @@ extension MessageBubbleView {
                     if let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(
                         think,
                         kind: "thought",
-                        sourceModule: "ios.agent_inline_thought"
+                        sourceModule: "ios.agent_inline_thought",
+                        cascadeId: currentCascadeId
                     ) {
                         translatedInlineThinking = tr
                     }
@@ -205,20 +213,6 @@ extension MessageBubbleView {
         .background(Color(uiColor: .secondarySystemBackground))
         .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 18, style: .continuous))
-        .task(id: "\(message.id)|\(isStreaming)|\(message.content.count)|\(AIAssistManager.shared.isAnyContentTranslateActive)") {
-            guard !isStreaming,
-                  AIAssistManager.shared.isAnyContentTranslateActive,
-                  AIAssistManager.needsStepDetailTranslation(message.content) else { return }
-            if let cached = AIAssistManager.shared.cachedMarkdownProseTranslation(message.content) {
-                translatedAgentContent = cached
-            }
-            if let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(
-                message.content,
-                sourceModule: "ios.agent_reply"
-            ) {
-                translatedAgentContent = tr
-            }
-        }
         .contextMenu {
             // 仅做轻量非空判断；绝不在 body / contextMenu 构建期同步执行 MarkdownPlainText.convert 全量二次解析，
             // 延迟至用户实际点击菜单项时按需转换。
@@ -233,6 +227,36 @@ extension MessageBubbleView {
                             systemImage: "character.bubble"
                         )
                     }
+                }
+            } else if hasAgentText && canManuallyTranslateAgentContent {
+                Section {
+                    Button {
+                        guard !isTranslatingAgentContent else { return }
+                        isTranslatingAgentContent = true
+                        CopiedHUD.show(String(localized: "正在翻译…"))
+                        let raw = message.content
+                        let msgId = message.id
+                        let cid = currentCascadeId
+                        Task { @MainActor in
+                            defer { isTranslatingAgentContent = false }
+                            if let tr = await AIAssistManager.shared.translateAgentReplyManually(
+                                raw,
+                                messageId: msgId,
+                                cascadeId: cid
+                            ), !tr.isEmpty {
+                                translatedAgentContent = tr
+                                showOriginalAgentContent = false
+                            } else {
+                                CopiedHUD.show(String(localized: "翻译失败，请稍后重试"))
+                            }
+                        }
+                    } label: {
+                        Label(
+                            isTranslatingAgentContent ? String(localized: "正在翻译…") : String(localized: "翻译此条"),
+                            systemImage: "character.bubble"
+                        )
+                    }
+                    .disabled(isTranslatingAgentContent)
                 }
             }
             if hasAgentText, let onInsertToParent {
