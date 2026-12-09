@@ -2060,6 +2060,9 @@ class ConversationListViewModel(
 
     fun resetForGatewaySwitch() {
         stopAutoRefresh()
+        persistConversationsJob?.cancel()
+        persistConversationsJob = null
+        pendingCacheSnapshot = null
         com.antigravity.mobile.data.service.GatewayVersionGuard.resetForGatewaySwitch()
         contentSearchSeq++
         contentSearchJob?.cancel()
@@ -2192,17 +2195,27 @@ class ConversationListViewModel(
     @Volatile private var pendingCacheSnapshot: List<ConversationItem>? = null
 
     private fun persistConversationsToCache(list: List<ConversationItem>, immediate: Boolean = false) {
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         pendingCacheSnapshot = list
         persistConversationsJob?.cancel()
         persistConversationsJob = viewModelScope.launch(kotlinx.coroutines.Dispatchers.IO) {
             if (!immediate) {
                 kotlinx.coroutines.delay(PERSIST_CONVERSATIONS_DEBOUNCE_MS)
             }
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                return@launch
+            }
             val snapshot = pendingCacheSnapshot ?: list
             pendingCacheSnapshot = null
             try {
                 val nonDrafts = snapshot.filter { !it.isDraft && !prefs.isDeletedConversation(it.id) }
-                prefs.cachedConversationsJson = apiClient.json.encodeToString(nonDrafts)
+                val encoded = apiClient.json.encodeToString(nonDrafts)
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) {
+                    return@launch
+                }
+                prefs.cachedConversationsJson = encoded
+            } catch (ce: kotlinx.coroutines.CancellationException) {
+                throw ce
             } catch (e: Exception) {
                 Log.w("ConvListVM", "Failed to cache conversations: ${e.message}")
             }
@@ -2321,6 +2334,8 @@ class ConversationListViewModel(
             }
             loadModelCatalog(force = false)
             prewarmMcpAndSkillsCache()
+        } catch (ce: kotlinx.coroutines.CancellationException) {
+            throw ce
         } catch (e: Exception) {
             Log.w("ConvListVM", "loadInitialData failed: ${e.message}")
         }
@@ -2398,22 +2413,29 @@ class ConversationListViewModel(
                     viewModelScope.launch {
                         val quotaAttemptBase = apiClient.currentBaseUrl
                         val firstQuota = apiClient.fetchCockpitQuotas()
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                         val quotaResult = if (firstQuota.isFailure && probeAndDetectRouteChange(quotaAttemptBase)) {
+                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                             apiClient.fetchCockpitQuotas()
                         } else {
                             firstQuota
                         }
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                         quotaResult.onSuccess {
                             _quotaData.value = it
                         }
                     }
                     viewModelScope.launch {
-                        apiClient.fetchGlobalBackgroundTasks().onSuccess {
+                        val bgResult = apiClient.fetchGlobalBackgroundTasks()
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                        bgResult.onSuccess {
                             _globalBackgroundTasks.value = it
                         }
                     }
                     viewModelScope.launch {
-                        apiClient.fetchProjects().onSuccess { list ->
+                        val projResult = apiClient.fetchProjects()
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                        projResult.onSuccess { list ->
                             _projects.value = list
                             _projectsError.value = null
                             if (list.isNotEmpty()) {
@@ -2551,6 +2573,7 @@ class ConversationListViewModel(
             if (elapsedMs in 0L until TOKEN_HISTORY_REFRESH_INTERVAL_MS) return
         }
         _isLoadingTokenHistory.value = true
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         viewModelScope.launch {
             try {
                 // Hydrate cached snapshot on cold start so numbers appear immediately and roll once fresh data arrives.
@@ -2558,6 +2581,7 @@ class ConversationListViewModel(
                 if (_tokenHistory.value == null && !prefs.isDemoMode) {
                     val cached = com.antigravity.mobile.data.model.TokenHistoryCache.history.value
                         ?: withContext(Dispatchers.IO) { cacheManager?.loadTokenHistory() }
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                     if (cached != null) {
                         _tokenHistory.value = cached
                         com.antigravity.mobile.data.model.TokenHistoryCache.history.value = cached
@@ -2566,14 +2590,18 @@ class ConversationListViewModel(
                 }
                 if (didHydrateFromCache) {
                     delay(60L)
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                 }
                 val attemptedBase = apiClient.currentBaseUrl
                 val firstResult = apiClient.fetchTokenHistory(force = force)
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                 val result = if (firstResult.isFailure && probeAndDetectRouteChange(attemptedBase)) {
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                     apiClient.fetchTokenHistory(force = force)
                 } else {
                     firstResult
                 }
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
                 result.onSuccess {
                     _tokenHistory.value = it
                     com.antigravity.mobile.data.model.TokenHistoryCache.history.value = it
@@ -2584,7 +2612,9 @@ class ConversationListViewModel(
                     lastTokenHistorySessionKey = sessionKey
                 }
             } finally {
-                _isLoadingTokenHistory.value = false
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    _isLoadingTokenHistory.value = false
+                }
             }
         }
     }
@@ -2593,15 +2623,18 @@ class ConversationListViewModel(
         if (_switchingAccountId.value != null) return
         _switchingAccountId.value = accountId
         _switchAccountError.value = null
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         viewModelScope.launch {
             try {
                 apiClient.switchCockpitAccount(accountId)
                     .onSuccess {
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onSuccess
                         loadQuotas()
                         loadConversations()
                         loadModelCatalog(force = true)
                     }
                     .onFailure { err ->
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@onFailure
                         Log.e("ConvListVM", "Failed to switch cockpit account: ${err.message}", err)
                         _switchAccountError.value = err.message
                             ?.takeIf { it.isNotBlank() }
@@ -2625,23 +2658,30 @@ class ConversationListViewModel(
 
         _isLoadingProjects.value = true
         _projectsError.value = null
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
         viewModelScope.launch {
-            val result = apiClient.fetchProjects()
-            result.onSuccess { list ->
-                _projects.value = list
-                _projectsError.value = null
-                if (list.isNotEmpty()) {
-                    try {
-                        prefs.cachedProjectsJson = apiClient.json.encodeToString(list)
-                    } catch (_: Exception) {}
+            try {
+                val result = apiClient.fetchProjects()
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+                result.onSuccess { list ->
+                    _projects.value = list
+                    _projectsError.value = null
+                    if (list.isNotEmpty()) {
+                        try {
+                            prefs.cachedProjectsJson = apiClient.json.encodeToString(list)
+                        } catch (_: Exception) {}
+                    }
+                }.onFailure { err ->
+                    Log.e("ConvListVM", "Failed to load projects: ${err.message}", err)
+                    if (_projects.value.isEmpty()) {
+                        _projectsError.value = "拉取工作区失败: %s".loc(err.message ?: "网络或网关异常".loc)
+                    }
                 }
-            }.onFailure { err ->
-                Log.e("ConvListVM", "Failed to load projects: ${err.message}", err)
-                if (_projects.value.isEmpty()) {
-                    _projectsError.value = "拉取工作区失败: %s".loc(err.message ?: "网络或网关异常".loc)
+            } finally {
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                    _isLoadingProjects.value = false
                 }
             }
-            _isLoadingProjects.value = false
         }
     }
 
@@ -3772,6 +3812,9 @@ class ConversationListViewModel(
     fun unpairActiveGateway(onAllRemoved: () -> Unit = {}) {
         if (prefs.isDemoMode) {
             stopAutoRefresh()
+            persistConversationsJob?.cancel()
+            persistConversationsJob = null
+            pendingCacheSnapshot = null
             contentSearchSeq++
             contentSearchJob?.cancel()
             contentSearchJob = null
@@ -3828,6 +3871,9 @@ class ConversationListViewModel(
                 return
             }
             stopAutoRefresh()
+            persistConversationsJob?.cancel()
+            persistConversationsJob = null
+            pendingCacheSnapshot = null
             contentSearchSeq++
             contentSearchJob?.cancel()
             contentSearchJob = null
@@ -3885,6 +3931,9 @@ class ConversationListViewModel(
             }
         }
         stopAutoRefresh()
+        persistConversationsJob?.cancel()
+        persistConversationsJob = null
+        pendingCacheSnapshot = null
         contentSearchSeq++
         contentSearchJob?.cancel()
         contentSearchJob = null

@@ -13,6 +13,7 @@ import com.antigravity.mobile.data.service.AttachmentRules
 import com.antigravity.mobile.data.service.VideoCompressor
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -70,16 +71,17 @@ internal fun ChatViewModel.addAttachmentsFromUris(context: Context, uris: List<U
 internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
     val cid = _uiState.value.cascadeId
     if (cid.isBlank() || uris.isEmpty()) return
+    val appContext = context.applicationContext
     viewModelScope.launch(Dispatchers.IO) {
-        val dir = prefs?.draftFilesDir(cid) ?: File(context.cacheDir, "draft_files").apply { mkdirs() }
+        val dir = prefs?.draftFilesDir(cid) ?: File(appContext.cacheDir, "draft_files").apply { mkdirs() }
         val isRelay = apiClient.isRelayUploadActive()
         val accepted = mutableListOf<AttachmentFile>()
         val rejected = mutableListOf<String>()
         val oversizedVideos = mutableListOf<PendingOversizedVideo>()
 
         for (uri in uris) {
-            val mimeType = runCatching { context.contentResolver.getType(uri) }.getOrNull()
-            val (name, declaredSize) = queryNameAndSize(context, uri, mimeType)
+            val mimeType = runCatching { appContext.contentResolver.getType(uri) }.getOrNull()
+            val (name, declaredSize) = queryNameAndSize(appContext, uri, mimeType)
             val existing = currentDraftFiles(cid) + accepted
             val pendingSlotCount = existing.size + oversizedVideos.size
 
@@ -117,7 +119,7 @@ internal fun ChatViewModel.addFilesFromUris(context: Context, uris: List<Uri>) {
 
             val target = File(dir, "${UUID.randomUUID()}-${safeLocalName(name)}")
             val copied = try {
-                context.contentResolver.openInputStream(uri)?.use { input ->
+                appContext.contentResolver.openInputStream(uri)?.use { input ->
                     target.outputStream().use { out -> input.copyTo(out) }
                 } ?: -1L
             } catch (_: Exception) {
@@ -259,7 +261,9 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
 
         fileUploadJobs[targetFileId]?.cancel()
         fileUploadJobs[targetFileId] = viewModelScope.launch(Dispatchers.IO) {
+            val selfJob = coroutineContext[Job]
             var lastPct = -1
+            var shouldStartUpload = false
             try {
                 val compressed = VideoCompressor.compressToFit(
                     context = appContext,
@@ -293,8 +297,7 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
                         )
                     }
                 }
-                fileUploadJobs.remove(targetFileId)
-                startUpload(cid, targetFileId)
+                shouldStartUpload = true
             } catch (ce: CancellationException) {
                 runCatching { outFile.delete() }
                 throw ce
@@ -315,7 +318,13 @@ internal fun ChatViewModel.confirmCompressOversizedVideos(context: Context) {
                 _uiState.update {
                     it.copy(attachmentNotice = t.message ?: "视频压缩失败：%s".loc(item.name))
                 }
-                fileUploadJobs.remove(targetFileId)
+            } finally {
+                if (selfJob != null) {
+                    fileUploadJobs.remove(targetFileId, selfJob)
+                }
+            }
+            if (shouldStartUpload) {
+                startUpload(cid, targetFileId)
             }
         }
     }
@@ -334,11 +343,29 @@ internal fun ChatViewModel.updateDraftFiles(
     persist: Boolean,
     transform: (List<AttachmentFile>) -> List<AttachmentFile>
 ) {
-    if (_uiState.value.cascadeId == cid) {
-        _uiState.update { it.copy(selectedFiles = transform(it.selectedFiles)) }
-        if (persist) prefs?.saveDraftFiles(cid, _uiState.value.selectedFiles)
-    } else if (persist) {
-        prefs?.saveDraftFiles(cid, transform(prefs.loadDraftFiles(cid)))
+    var matchedUi = false
+    var updatedForPersist: List<AttachmentFile>? = null
+    _uiState.update { state ->
+        if (state.cascadeId == cid) {
+            matchedUi = true
+            val next = transform(state.selectedFiles)
+            updatedForPersist = next
+            state.copy(selectedFiles = next)
+        } else {
+            matchedUi = false
+            updatedForPersist = null
+            state
+        }
+    }
+    if (persist) {
+        val toSave = if (matchedUi) {
+            updatedForPersist
+        } else {
+            prefs?.loadDraftFiles(cid)?.let(transform)
+        }
+        if (toSave != null) {
+            prefs?.saveDraftFiles(cid, toSave)
+        }
     }
 }
 
@@ -384,54 +411,60 @@ internal fun ChatViewModel.startUpload(cid: String, fileId: String) {
 
     fileUploadJobs[fileId]?.cancel()
     fileUploadJobs[fileId] = viewModelScope.launch(Dispatchers.IO) {
-        updateDraftFiles(cid, persist = true) {
-            it.mapById(fileId) { f -> f.copy(state = UploadState.UPLOADING, progress = 0f, error = null) }
-        }
-        var lastPercent = -1
-        val result = apiClient.uploadAttachment(localFile, file.name) { p ->
-            val percent = (p * 100).toInt()
-            if (percent != lastPercent) {
-                lastPercent = percent
-                updateDraftFiles(cid, persist = false) { it.mapById(fileId) { f -> f.copy(progress = p) } }
-            }
-        }
-        coroutineContext.ensureActive()
-        result.onSuccess { up ->
-            cacheManager?.storeMediaFile(
-                source = localFile,
-                keys = listOfNotNull(
-                    up.id.takeIf { it.isNotBlank() },
-                    up.id.takeIf { it.isNotBlank() }?.let { "/api/v1/attachments/$it" },
-                    up.path?.takeIf { it.isNotBlank() }
-                ),
-                extHint = file.name.substringAfterLast('.', "").takeIf { it.isNotBlank() }
-            )
+        val selfJob = coroutineContext[Job]
+        try {
             updateDraftFiles(cid, persist = true) {
-                it.mapById(fileId) { f ->
-                    f.copy(
-                        state = UploadState.DONE,
-                        progress = 1f,
-                        attachmentId = up.id,
-                        line = up.line,
-                        estimatedTokens = up.estimatedTokens,
-                        sha256 = up.sha256,
-                        mimeType = up.mime,
-                        gatewayPath = up.path,
-                        kind = up.kind,
-                        error = null
-                    )
+                it.mapById(fileId) { f -> f.copy(state = UploadState.UPLOADING, progress = 0f, error = null) }
+            }
+            var lastPercent = -1
+            val result = apiClient.uploadAttachment(localFile, file.name) { p ->
+                val percent = (p * 100).toInt()
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    updateDraftFiles(cid, persist = false) { it.mapById(fileId) { f -> f.copy(progress = p) } }
                 }
             }
-            touchLocalDraftSessionForFiles(cid)
-            draftSyncManager?.onLocalAttachmentChanged(cid)
-        }.onFailure { e ->
-            updateDraftFiles(cid, persist = true) {
-                it.mapById(fileId) { f ->
-                    f.copy(state = UploadState.FAILED, error = e.message ?: "上传失败".loc)
+            coroutineContext.ensureActive()
+            result.onSuccess { up ->
+                cacheManager?.storeMediaFile(
+                    source = localFile,
+                    keys = listOfNotNull(
+                        up.id.takeIf { it.isNotBlank() },
+                        up.id.takeIf { it.isNotBlank() }?.let { "/api/v1/attachments/$it" },
+                        up.path?.takeIf { it.isNotBlank() }
+                    ),
+                    extHint = file.name.substringAfterLast('.', "").takeIf { it.isNotBlank() }
+                )
+                updateDraftFiles(cid, persist = true) {
+                    it.mapById(fileId) { f ->
+                        f.copy(
+                            state = UploadState.DONE,
+                            progress = 1f,
+                            attachmentId = up.id,
+                            line = up.line,
+                            estimatedTokens = up.estimatedTokens,
+                            sha256 = up.sha256,
+                            mimeType = up.mime,
+                            gatewayPath = up.path,
+                            kind = up.kind,
+                            error = null
+                        )
+                    }
+                }
+                touchLocalDraftSessionForFiles(cid)
+                draftSyncManager?.onLocalAttachmentChanged(cid)
+            }.onFailure { e ->
+                updateDraftFiles(cid, persist = true) {
+                    it.mapById(fileId) { f ->
+                        f.copy(state = UploadState.FAILED, error = e.message ?: "上传失败".loc)
+                    }
                 }
             }
+        } finally {
+            if (selfJob != null) {
+                fileUploadJobs.remove(fileId, selfJob)
+            }
         }
-        fileUploadJobs.remove(fileId)
     }
 }
 

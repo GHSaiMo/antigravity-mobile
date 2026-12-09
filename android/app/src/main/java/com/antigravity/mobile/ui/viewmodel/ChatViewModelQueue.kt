@@ -350,6 +350,7 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
     _scrollToBottomTrigger.value++
     saveSessionToCache()
 
+    val capturedModel = _uiState.value.activeModel
     viewModelScope.launch {
         try {
             val fastRes = apiClient.dispatchManagedQueue(
@@ -361,41 +362,62 @@ internal fun ChatViewModel.sendQueuedMessageNow(item: QueuedMessageItem) {
             )
             val fastVal = fastRes.getOrNull()
             if (fastRes.isSuccess && fastVal?.ok == true) {
-                setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optMsg), autoClearAfterMs = 2800L)
+                if (_uiState.value.cascadeId == cascadeId) {
+                    setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optMsg), autoClearAfterMs = 2800L)
+                }
                 return@launch
             }
             if (fastRes.isFailure) {
-                // Roll back optimistic bubble, tombstones, delivery status, and running state on failure
-                deletedQueueTombstones.remove(tombstone)
-                if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
-                awaitingStartedAtMs = prevAwaitingStartedAtMs
-                val keys = deliveryKeysFor(optMsg).toSet()
-                _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.filterNot { it.id == optId },
-                    queuedMessages = originalQueued,
-                    messageDeliveryStates = _uiState.value.messageDeliveryStates - keys,
-                    isRunning = prevIsRunning,
-                    isAwaitingResponse = prevIsAwaiting,
-                    errorMessage = "发送队列消息失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
-                )
-                saveSessionToCache()
+                // Roll back optimistic bubble, tombstones, delivery status, and running state only if still viewing the same chat
+                if (_uiState.value.cascadeId == cascadeId) {
+                    deletedQueueTombstones.remove(tombstone)
+                    if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                    awaitingStartedAtMs = prevAwaitingStartedAtMs
+                    val keys = deliveryKeysFor(optMsg).toSet()
+                    _uiState.value = _uiState.value.copy(
+                        messages = _uiState.value.messages.filterNot { it.id == optId },
+                        queuedMessages = originalQueued,
+                        messageDeliveryStates = _uiState.value.messageDeliveryStates - keys,
+                        isRunning = prevIsRunning,
+                        isAwaitingResponse = prevIsAwaiting,
+                        errorMessage = "发送队列消息失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
+                    )
+                    saveSessionToCache()
+                }
                 return@launch
             }
             // HTTP 404: item is upstream-native (not in gateway managed queue) -> fall back to legacy send + delete
-            if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
-            setMessageDeliveryStatus(null, deliveryKeysFor(optMsg))
-            _uiState.value = _uiState.value.copy(
-                messages = _uiState.value.messages.filterNot { it.id == optId }
-            )
-            sendMessage(
-                rest,
-                attachments,
-                forceImmediate = true,
-                slashCommands = slashes.map { it.name },
-                slashOptions = slashes,
-                supersedesClientMessageId = item.clientMessageId,
-                supersedesMessageId = knownServerMsgId
-            )
+            if (_uiState.value.cascadeId == cascadeId) {
+                if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                setMessageDeliveryStatus(null, deliveryKeysFor(optMsg))
+                _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages.filterNot { it.id == optId }
+                )
+                sendMessage(
+                    rest,
+                    attachments,
+                    forceImmediate = true,
+                    slashCommands = slashes.map { it.name },
+                    slashOptions = slashes,
+                    supersedesClientMessageId = item.clientMessageId,
+                    supersedesMessageId = knownServerMsgId
+                )
+            } else {
+                // User already switched chats: send directly to the original cascadeId without touching the new chat's UI.
+                val resolvedImages = resolveImagePayloadsForSend(attachments)
+                apiClient.sendMessage(
+                    cascadeId = cascadeId,
+                    text = rest,
+                    model = capturedModel,
+                    images = resolvedImages.inlineImages,
+                    deliveryStrategy = 1,
+                    clientMessageId = dispatchClientMessageId,
+                    supersedesClientMessageId = item.clientMessageId,
+                    supersedesMessageId = knownServerMsgId,
+                    mediaAttachmentIds = resolvedImages.mediaAttachmentIds,
+                    slashCommands = slashes.map { it.name }
+                )
+            }
             var targetMsgId: String? = knownServerMsgId
             if (targetMsgId == null) {
                 for (waitMs in longArrayOf(350L, 1000L)) {
@@ -561,6 +583,7 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
     _scrollToBottomTrigger.value++
     saveSessionToCache()
 
+    val capturedModel = _uiState.value.activeModel
     viewModelScope.launch {
         try {
             val fastRes = apiClient.dispatchManagedQueue(
@@ -570,37 +593,54 @@ internal fun ChatViewModel.sendAllQueuedMergedNow() {
             )
             val fastVal = fastRes.getOrNull()
             if (fastRes.isSuccess && fastVal?.ok == true) {
-                setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optMsg), autoClearAfterMs = 2800L)
+                if (_uiState.value.cascadeId == cascadeId) {
+                    setMessageDeliveryStatus(MessageDeliveryStatus.DELIVERED, deliveryKeysFor(optMsg), autoClearAfterMs = 2800L)
+                }
                 return@launch
             }
             if (fastRes.isFailure) {
-                deletedQueueTombstones.removeAll(addedTombstones.toSet())
-                if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
-                awaitingStartedAtMs = prevAwaitingStartedAtMs
-                val keys = deliveryKeysFor(optMsg).toSet()
-                _uiState.value = _uiState.value.copy(
-                    messages = _uiState.value.messages.filterNot { it.id == optId },
-                    queuedMessages = originalQueued,
-                    messageDeliveryStates = _uiState.value.messageDeliveryStates - keys,
-                    isRunning = prevIsRunning,
-                    isAwaitingResponse = prevIsAwaiting,
-                    errorMessage = "合并发送队列失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
-                )
-                saveSessionToCache()
+                if (_uiState.value.cascadeId == cascadeId) {
+                    deletedQueueTombstones.removeAll(addedTombstones.toSet())
+                    if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                    awaitingStartedAtMs = prevAwaitingStartedAtMs
+                    val keys = deliveryKeysFor(optMsg).toSet()
+                    _uiState.value = _uiState.value.copy(
+                        messages = _uiState.value.messages.filterNot { it.id == optId },
+                        queuedMessages = originalQueued,
+                        messageDeliveryStates = _uiState.value.messageDeliveryStates - keys,
+                        isRunning = prevIsRunning,
+                        isAwaitingResponse = prevIsAwaiting,
+                        errorMessage = "合并发送队列失败: %s".loc(fastRes.exceptionOrNull()?.message.orEmpty())
+                    )
+                    saveSessionToCache()
+                }
                 return@launch
             }
             // HTTP 404 fallback: send merged text + delete legacy upstream queue entries
-            if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
-            setMessageDeliveryStatus(null, deliveryKeysFor(optMsg))
-            _uiState.value = _uiState.value.copy(
-                messages = _uiState.value.messages.filterNot { it.id == optId }
-            )
             val mergedAttachments = items.flatMap { it.media?.mapNotNull { b64 -> decodeBase64ToAttachment(b64) }.orEmpty() }
-            sendMessage(
-                mergedText,
-                mergedAttachments,
-                forceImmediate = true
-            )
+            if (_uiState.value.cascadeId == cascadeId) {
+                if (pendingOptimisticMessageId == optId) pendingOptimisticMessageId = null
+                setMessageDeliveryStatus(null, deliveryKeysFor(optMsg))
+                _uiState.value = _uiState.value.copy(
+                    messages = _uiState.value.messages.filterNot { it.id == optId }
+                )
+                sendMessage(
+                    mergedText,
+                    mergedAttachments,
+                    forceImmediate = true
+                )
+            } else {
+                val resolvedImages = resolveImagePayloadsForSend(mergedAttachments)
+                apiClient.sendMessage(
+                    cascadeId = cascadeId,
+                    text = mergedText,
+                    model = capturedModel,
+                    images = resolvedImages.inlineImages,
+                    deliveryStrategy = 1,
+                    clientMessageId = dispatchClientMessageId,
+                    mediaAttachmentIds = resolvedImages.mediaAttachmentIds
+                )
+            }
             items.forEach { it ->
                 val msgId = it.id.takeUnless { id -> id.startsWith("queue-") }
                 if (!msgId.isNullOrBlank()) {

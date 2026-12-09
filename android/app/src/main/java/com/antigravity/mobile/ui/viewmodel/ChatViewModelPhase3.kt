@@ -324,12 +324,19 @@ internal suspend fun ChatViewModel.startBtwAndOpen(
         } else {
             _uiState.value.sideQuestions + optimisticCard
         }
-        _uiState.value = _uiState.value.copy(
-            isStartingBtw = false,
-            sideQuestions = updatedCards
-        )
+        if (_uiState.value.cascadeId == parentId) {
+            _uiState.value = _uiState.value.copy(
+                isStartingBtw = false,
+                sideQuestions = updatedCards
+            )
+        } else {
+            _uiState.value = _uiState.value.copy(isStartingBtw = false)
+        }
         onOpened(res.cascadeId, resolvedTitle)
         true
+    } catch (ce: kotlinx.coroutines.CancellationException) {
+        _uiState.value = _uiState.value.copy(isStartingBtw = false)
+        throw ce
     } catch (e: Exception) {
         _uiState.value = _uiState.value.copy(
             isStartingBtw = false,
