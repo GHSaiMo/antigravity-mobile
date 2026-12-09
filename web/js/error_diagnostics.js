@@ -9,6 +9,9 @@
     "relay_capacity_full",
     "gateway_unreachable",
     "tunnel_busy",
+    "tunnel_ip_busy",
+    "tunnel_rate_limited",
+    "tunnel_quota_exceeded",
     "upstream_context_overflow",
     "upstream_five_hour_limit",
     "upstream_rate_limited",
@@ -613,11 +616,29 @@
       sc === 429 ||
       code === "upstream_rate_limited" ||
       code === "tunnel_busy" ||
+      code === "tunnel_ip_busy" ||
+      code === "tunnel_rate_limited" ||
+      code === "tunnel_quota_exceeded" ||
       lower.includes("resource has been exhausted") ||
       lower.includes("rate limit") ||
       lower.includes("quota exceeded")
     ) {
-      const isBusy = code === "tunnel_busy";
+      if (code === "tunnel_quota_exceeded") {
+        return {
+          category: "rate_limited",
+          severity: "warning",
+          title: tr("公网中继 24 小时流量已达上限"),
+          summary: tr("当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。"),
+          checks: [
+            tr("手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量"),
+            tr("等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继")
+          ],
+          primaryAction: "dismiss",
+          technicalDetail: techDetail,
+          showsLinkDiagnostics: true
+        };
+      }
+      const isBusy = code === "tunnel_busy" || code === "tunnel_ip_busy" || code === "tunnel_rate_limited";
       return {
         category: "rate_limited",
         severity: "warning",

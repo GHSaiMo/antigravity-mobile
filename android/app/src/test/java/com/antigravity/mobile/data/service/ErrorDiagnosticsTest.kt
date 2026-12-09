@@ -579,4 +579,32 @@ class ErrorDiagnosticsTest {
             L10n.setLanguagePreference(prevPref)
         }
     }
+
+    @Test
+    fun `tunnel_quota_exceeded 429 shows dedicated 24h relay quota guidance across locales`() {
+        val prevPref = L10n.getLanguagePreference()
+        try {
+            L10n.setLanguagePreference("zh-Hans")
+            val resp = fakeResponse(429, """{"error":"tunnel_quota_exceeded"}""", "tunnel_quota_exceeded")
+            val formatted = ErrorDiagnostics.formatHttpResponseError(resp)
+            val guide = ErrorDiagnostics.diagnose(formatted)
+            assertEquals(ErrorCategory.RATE_LIMITED, guide.category)
+            assertEquals(ErrorSeverity.WARNING, guide.severity)
+            assertEquals("公网中继 24 小时流量已达上限", guide.title)
+            assertEquals(ErrorSuggestedAction.DISMISS, guide.primaryAction)
+            assertTrue(guide.showsLinkDiagnostics)
+            assertTrue(guide.checks.any { it.contains("局域网") })
+
+            L10n.setLanguagePreference("en")
+            val enGuide = ErrorDiagnostics.diagnose(429, "tunnel_quota_exceeded", "tunnel_quota_exceeded")
+            assertEquals("Public relay 24-hour traffic limit reached", enGuide.title)
+            assertTrue(enGuide.checks.any { it.contains("LAN", ignoreCase = true) })
+
+            val rlGuide = ErrorDiagnostics.diagnose(429, "tunnel_rate_limited", "tunnel_rate_limited")
+            assertEquals("Relay channel busy", rlGuide.title)
+            assertEquals(ErrorSuggestedAction.RETRY, rlGuide.primaryAction)
+        } finally {
+            L10n.setLanguagePreference(prevPref)
+        }
+    }
 }

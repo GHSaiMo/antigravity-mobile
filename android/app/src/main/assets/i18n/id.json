@@ -3147,5 +3147,9 @@
   "列表分组": "Kelompokkan Daftar",
   "状态筛选": "Filter Status",
   "分支标签": "Lencana Branch",
-  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah."
+  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah.",
+  "公网中继 24 小时流量已达上限": "Batas trafik 24 jam relay publik tercapai",
+  "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Data yang ditransfer melalui relay publik gratis dalam 24 jam terakhir untuk tunnel atau IP keluar ini telah mencapai batas anti-penyalahgunaan. Trafik dibatasi sementara untuk melindungi node.",
+  "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Hubungkan ponsel dan komputer ke jaringan Wi-Fi LAN yang sama untuk akses langsung tanpa memakai trafik relay publik",
+  "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Tunggu jendela bergulir 24 jam terbuka kembali lalu coba lagi, atau deploy relay mandiri sesuai dokumentasi"
 }

@@ -1954,3 +1954,250 @@ func TestShouldServeOfflineAutoHealHTML_ConversationPaths(t *testing.T) {
 		}
 	}
 }
+
+func TestRelayPerIPQuotaPreventsSIDChurnBypass(t *testing.T) {
+	secret := "per-ip-quota-test-secret"
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:                 secret,
+		ControlHosts:                  []string{"ctl.la1.multigravity.app"},
+		AllowedSuffixes:               []string{".la1.multigravity.app"},
+		PerTunnelDailySoftBytes:       1 << 20, // 1 MiB per SID (won't trigger per-SID soft cap)
+		PerTunnelDailyHardBytes:       2 << 20, // 2 MiB per SID
+		PerIPDailySoftBytes:           128 << 10,
+		PerIPDailyHardBytes:           256 << 10,
+		PerTunnelThrottledBytesPerSec: 1 << 20, // fast enough to keep test quick
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	relayHTTP := httptest.NewServer(srv)
+	defer relayHTTP.Close()
+
+	payload := bytes.Repeat([]byte("a"), 160<<10)
+	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}))
+	defer localBackend.Close()
+
+	connect := func(sid, domain string) (*Client, context.CancelFunc) {
+		tok, err := SignToken(secret, TokenClaims{
+			Version:   1,
+			ShortID:   sid,
+			OwnerHash: "0123456789abcdef0123456789abcdef",
+			Domain:    domain,
+			Region:    "us",
+			IssuedAt:  time.Now().Unix(),
+		})
+		if err != nil {
+			t.Fatalf("SignToken(%s): %v", domain, err)
+		}
+		ch := make(chan struct{}, 1)
+		cl, err := NewClient(ClientConfig{
+			RelayEndpoint: "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + TunnelUpgradePath,
+			Token:         tok,
+			LocalAddr:     strings.TrimPrefix(localBackend.URL, "http://"),
+			PublicURL:     "https://" + domain,
+			Subdomain:     domain,
+			OnConnected: func() {
+				select {
+				case ch <- struct{}{}:
+				default:
+				}
+			},
+		})
+		if err != nil {
+			t.Fatalf("NewClient: %v", err)
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		if err := cl.Start(ctx); err != nil {
+			cancel()
+			t.Fatalf("Start: %v", err)
+		}
+		select {
+		case <-ch:
+		case <-time.After(3 * time.Second):
+			cl.Stop()
+			cancel()
+			t.Fatalf("timeout connecting %s", domain)
+		}
+		return cl, cancel
+	}
+
+	fetch := func(domain string) *http.Response {
+		req, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/blob", nil)
+		req.Host = domain
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatalf("GET %s: %v", domain, err)
+		}
+		return resp
+	}
+
+	// SID1 uses 160 KiB -> below 1 MiB SID soft cap, but exceeds 128 KiB per-IP soft cap.
+	c1, k1 := connect("aaaa1111", "r-aaaa1111.la1.multigravity.app")
+	resp1 := fetch("r-aaaa1111.la1.multigravity.app")
+	_, _ = io.ReadAll(resp1.Body)
+	resp1.Body.Close()
+	if resp1.StatusCode != http.StatusOK {
+		t.Fatalf("SID1 first request status = %d, want 200", resp1.StatusCode)
+	}
+
+	hzReq, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/healthz", nil)
+	hzReq.Host = "ctl.la1.multigravity.app"
+	hzResp, err := http.DefaultClient.Do(hzReq)
+	if err != nil {
+		t.Fatalf("healthz: %v", err)
+	}
+	var hz map[string]any
+	_ = json.NewDecoder(hzResp.Body).Decode(&hz)
+	hzResp.Body.Close()
+	if int(hz["throttled_ips"].(float64)) != 1 || int(hz["active_throttled_ips"].(float64)) != 1 || int(hz["active_throttled_tunnels"].(float64)) != 1 {
+		t.Fatalf("expected IP soft-throttle active on SID1, got healthz=%v", hz)
+	}
+
+	// Disconnect SID1 and re-pair with a brand-new SID2 from the same gateway IP.
+	c1.Stop()
+	k1()
+
+	c2, k2 := connect("bbbb2222", "r-bbbb2222.la1.multigravity.app")
+	defer func() { c2.Stop(); k2() }()
+
+	// SID2 pushes aggregate IP usage past 256 KiB hard cap (may truncate stream or complete then cap next request).
+	resp2 := fetch("r-bbbb2222.la1.multigravity.app")
+	_, _ = io.ReadAll(resp2.Body)
+	resp2.Body.Close()
+
+	// Next request on SID2 MUST be rejected immediately with 429 tunnel_quota_exceeded despite brand-new SID.
+	resp3 := fetch("r-bbbb2222.la1.multigravity.app")
+	body3, _ := io.ReadAll(resp3.Body)
+	resp3.Body.Close()
+	if resp3.StatusCode != http.StatusTooManyRequests {
+		t.Fatalf("SID2 after IP hard cap status = %d (body=%s), want 429", resp3.StatusCode, string(body3))
+	}
+	if got := resp3.Header.Get("X-Mgy-Error"); got != "tunnel_quota_exceeded" {
+		t.Fatalf("X-Mgy-Error = %q, want tunnel_quota_exceeded", got)
+	}
+	if got := resp3.Header.Get("Retry-After"); got == "" {
+		t.Fatalf("expected Retry-After header on 429 tunnel_quota_exceeded")
+	}
+}
+
+func TestRelayHealthzDistinguishesActiveVsHistoricalThrottled(t *testing.T) {
+	secret := "active-vs-hist-secret"
+	srv, err := NewServer(ServerConfig{
+		SigningSecret:                 secret,
+		ControlHosts:                  []string{"ctl.la1.multigravity.app"},
+		AllowedSuffixes:               []string{".la1.multigravity.app"},
+		PerTunnelDailySoftBytes:       64 << 10,
+		PerTunnelDailyHardBytes:       10 << 20,
+		PerIPDailySoftBytes:           -1,
+		PerIPDailyHardBytes:           -1,
+		PerTunnelThrottledBytesPerSec: 1 << 20,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+	defer srv.Close()
+	relayHTTP := httptest.NewServer(srv)
+	defer relayHTTP.Close()
+
+	payload := bytes.Repeat([]byte("b"), 128<<10)
+	localBackend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(payload)
+	}))
+	defer localBackend.Close()
+
+	tok, err := SignToken(secret, TokenClaims{
+		Version:   1,
+		ShortID:   "cccc3333",
+		OwnerHash: "0123456789abcdef0123456789abcdef",
+		Domain:    "r-cccc3333.la1.multigravity.app",
+		Region:    "us",
+		IssuedAt:  time.Now().Unix(),
+	})
+	if err != nil {
+		t.Fatalf("SignToken: %v", err)
+	}
+	ch := make(chan struct{}, 1)
+	cl, err := NewClient(ClientConfig{
+		RelayEndpoint: "ws" + strings.TrimPrefix(relayHTTP.URL, "http") + TunnelUpgradePath,
+		Token:         tok,
+		LocalAddr:     strings.TrimPrefix(localBackend.URL, "http://"),
+		PublicURL:     "https://r-cccc3333.la1.multigravity.app",
+		Subdomain:     "r-cccc3333.la1.multigravity.app",
+		OnConnected: func() {
+			select {
+			case ch <- struct{}{}:
+			default:
+			}
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewClient: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	if err := cl.Start(ctx); err != nil {
+		cancel()
+		t.Fatalf("Start: %v", err)
+	}
+	select {
+	case <-ch:
+	case <-time.After(3 * time.Second):
+		cl.Stop()
+		cancel()
+		t.Fatalf("timeout connecting tunnel")
+	}
+
+	req, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/blob", nil)
+	req.Host = "r-cccc3333.la1.multigravity.app"
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatalf("GET: %v", err)
+	}
+	_, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+
+	getHealthz := func() map[string]any {
+		r, _ := http.NewRequest(http.MethodGet, relayHTTP.URL+"/healthz", nil)
+		r.Host = "ctl.la1.multigravity.app"
+		res, err := http.DefaultClient.Do(r)
+		if err != nil {
+			t.Fatalf("healthz: %v", err)
+		}
+		defer res.Body.Close()
+		var out map[string]any
+		if err := json.NewDecoder(res.Body).Decode(&out); err != nil {
+			t.Fatalf("decode healthz: %v", err)
+		}
+		return out
+	}
+
+	hz1 := getHealthz()
+	if int(hz1["throttled_tunnels"].(float64)) != 1 || int(hz1["active_throttled_tunnels"].(float64)) != 1 {
+		t.Fatalf("while connected expected throttled=1 active_throttled=1, got %v", hz1)
+	}
+	if hz1["active_top_tunnel_bytes_24h_mb"].(float64) <= 0 {
+		t.Fatalf("while connected expected active_top_tunnel_bytes_24h_mb > 0, got %v", hz1["active_top_tunnel_bytes_24h_mb"])
+	}
+
+	cl.Stop()
+	cancel()
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) && srv.ActiveTunnels() > 0 {
+		time.Sleep(25 * time.Millisecond)
+	}
+	if srv.ActiveTunnels() != 0 {
+		t.Fatalf("expected 0 active tunnels after disconnect, got %d", srv.ActiveTunnels())
+	}
+
+	hz2 := getHealthz()
+	if int(hz2["throttled_tunnels"].(float64)) != 1 || hz2["top_tunnel_bytes_24h_mb"].(float64) <= 0 {
+		t.Fatalf("after disconnect expected historical 24h window retained (throttled=1, top>0), got %v", hz2)
+	}
+	if int(hz2["active_throttled_tunnels"].(float64)) != 0 || hz2["active_top_tunnel_bytes_24h_mb"].(float64) != 0 {
+		t.Fatalf("after disconnect expected active_throttled=0 active_top=0, got %v", hz2)
+	}
+}

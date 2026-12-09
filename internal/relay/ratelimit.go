@@ -20,12 +20,15 @@ const (
 	defaultPerTunnelDailySoftBytes       int64   = 2 << 30         // 2 GiB / 24h -> automatic soft-throttle
 	defaultPerTunnelDailyHardBytes       int64   = 10 << 30        // 10 GiB / 24h -> hard 429 cutoff
 	defaultPerTunnelThrottledBytesPerSec int64   = 256 << 10       // 256 KiB/s (~2 Mbps) when soft-throttled
+	defaultPerIPDailySoftBytes           int64   = 6 << 30         // 6 GiB / 24h aggregated per gateway IP -> soft-throttle all SIDs
+	defaultPerIPDailyHardBytes           int64   = 20 << 30        // 20 GiB / 24h aggregated per gateway IP -> hard 429 cutoff
 	defaultPerTunnelRPS                  float64 = 30              // 30 req/s sustained per SID
 	defaultPerTunnelRPSBurst             int     = 60              // 60 req burst per SID
 	ratePaceChunkSize                            = 32 << 10        // pace in <= 32 KiB chunks for smooth backpressure
 	streamAccountBatchBytes                      = 16 << 10        // batch per-stream accounting flushes at >= 16 KiB
 	streamAccountFlushInterval                   = 250 * time.Millisecond
-	sidQuotaIdleEvictWindow                      = 25 * time.Hour  // evict idle zero-usage SIDs after 25h
+	sidQuotaIdleEvictWindow                      = 25 * time.Hour  // evict idle zero-usage SIDs/IPs after 25h
+	maxIPQuotaEntries                            = 8192            // hard cap on per-IP 24h quota map entries
 )
 
 var errTunnelQuotaExceeded = errors.New("tunnel_quota_exceeded")
@@ -453,6 +456,199 @@ func (q *sidQuotaState) logHardCapOncePerHour(sum int64, now time.Time) {
 
 func round1(v float64) float64 {
 	return math.Round(v*10) / 10
+}
+
+// maskIPForLog redacts the host portion of a normalized IPv4 or IPv6 /64 key for privacy-safe logs.
+func maskIPForLog(ipKey string) string {
+	s := strings.TrimSpace(ipKey)
+	if s == "" {
+		return "unknown"
+	}
+	if strings.Contains(s, ":") {
+		// IPv6 keys are already /64 prefixes (e.g. "2001:db8:abcd:1234::/64"); mask last 32 bits of prefix.
+		parts := strings.Split(s, ":")
+		if len(parts) >= 3 {
+			return parts[0] + ":" + parts[1] + "::/32"
+		}
+		return "ipv6"
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) == 4 {
+		return parts[0] + "." + parts[1] + ".x.x"
+	}
+	return "redacted"
+}
+
+type ipQuotaConfig struct {
+	dailySoftBytes int64
+	dailyHardBytes int64
+	throttledRate  int64
+	throttledBurst int64
+}
+
+// ipQuotaState aggregates rolling 24h traffic across all SIDs registered from the same
+// gateway source IP (IPv4 or IPv6 /64) so churning SIDs via re-pairing cannot bypass quotas.
+type ipQuotaState struct {
+	ipKey  string
+	cfg    ipQuotaConfig
+	logger *slog.Logger
+
+	throttledBW *byteLimiter
+	daily       rolling24hCounter
+
+	lastActiveUnix atomic.Int64
+	throttled      atomic.Bool
+	hardCapped     atomic.Bool
+
+	stateMu          sync.Mutex
+	lastSoftWarnHour int64
+	lastHardWarnHour int64
+}
+
+func newIPQuotaState(ipKey string, cfg ipQuotaConfig, logger *slog.Logger, now time.Time) *ipQuotaState {
+	st := &ipQuotaState{
+		ipKey:       ipKey,
+		cfg:         cfg,
+		logger:      logger,
+		throttledBW: newByteLimiter(cfg.throttledRate, cfg.throttledBurst, now),
+	}
+	st.lastActiveUnix.Store(now.Unix())
+	return st
+}
+
+func (q *ipQuotaState) batchThresholdBytes() int64 {
+	thresh := int64(streamAccountBatchBytes)
+	if q.cfg.dailySoftBytes > 0 && q.cfg.dailySoftBytes/4 < thresh {
+		thresh = q.cfg.dailySoftBytes / 4
+	}
+	if q.cfg.dailyHardBytes > 0 && q.cfg.dailyHardBytes/4 < thresh {
+		thresh = q.cfg.dailyHardBytes / 4
+	}
+	if thresh < 1 {
+		thresh = 1
+	}
+	return thresh
+}
+
+func (q *ipQuotaState) isHardCapped(now time.Time) bool {
+	if q == nil || q.cfg.dailyHardBytes <= 0 {
+		return false
+	}
+	sum := q.daily.sum(now)
+	q.syncThrottleState(sum, now)
+	if sum >= q.cfg.dailyHardBytes {
+		q.hardCapped.Store(true)
+		q.logHardCapOncePerHour(sum, now)
+		return true
+	}
+	q.hardCapped.Store(false)
+	return false
+}
+
+func (q *ipQuotaState) isSoftThrottled(now time.Time) (bool, int64) {
+	if q == nil {
+		return false, 0
+	}
+	sum := q.daily.sum(now)
+	q.syncThrottleState(sum, now)
+	if q.cfg.dailySoftBytes <= 0 {
+		return false, sum
+	}
+	return sum >= q.cfg.dailySoftBytes, sum
+}
+
+func (q *ipQuotaState) retryAfterSeconds(now time.Time) int {
+	if q == nil {
+		return 60
+	}
+	return q.daily.retryAfterSeconds(now)
+}
+
+func (q *ipQuotaState) accountOnly(n int64) {
+	if q == nil || n <= 0 {
+		return
+	}
+	now := time.Now()
+	q.lastActiveUnix.Store(now.Unix())
+	sum := q.daily.add(n, now)
+	q.syncThrottleState(sum, now)
+	if q.cfg.dailyHardBytes > 0 && sum >= q.cfg.dailyHardBytes {
+		q.hardCapped.Store(true)
+		q.logHardCapOncePerHour(sum, now)
+	} else {
+		q.hardCapped.Store(false)
+	}
+}
+
+func (q *ipQuotaState) accountAndPace(n int64, done <-chan struct{}, deadline time.Time) error {
+	if q == nil || n <= 0 {
+		return nil
+	}
+	now := time.Now()
+	q.lastActiveUnix.Store(now.Unix())
+	sum := q.daily.add(n, now)
+	q.syncThrottleState(sum, now)
+	if q.cfg.dailyHardBytes > 0 && sum >= q.cfg.dailyHardBytes {
+		q.hardCapped.Store(true)
+		q.logHardCapOncePerHour(sum, now)
+		return errTunnelQuotaExceeded
+	}
+	q.hardCapped.Store(false)
+	if q.throttled.Load() && q.cfg.throttledRate > 0 {
+		return q.throttledBW.waitN(n, done, deadline)
+	}
+	return nil
+}
+
+func (q *ipQuotaState) syncThrottleState(sum int64, now time.Time) {
+	if q.cfg.dailySoftBytes <= 0 || q.cfg.throttledRate <= 0 {
+		return
+	}
+	wantThrottled := sum >= q.cfg.dailySoftBytes
+	if q.throttled.Load() == wantThrottled {
+		return
+	}
+	q.stateMu.Lock()
+	curThrottled := q.throttled.Load()
+	shouldLog := false
+	curHour := now.Unix() / 3600
+	if wantThrottled && !curThrottled {
+		q.throttled.Store(true)
+		if q.lastSoftWarnHour != curHour {
+			q.lastSoftWarnHour = curHour
+			shouldLog = true
+		}
+	} else if !wantThrottled && curThrottled {
+		q.throttled.Store(false)
+	}
+	q.stateMu.Unlock()
+
+	if wantThrottled && !curThrottled {
+		q.throttledBW.setRate(q.cfg.throttledRate, q.cfg.throttledBurst, now)
+		if shouldLog && q.logger != nil {
+			q.logger.Warn("gateway ip soft-throttled",
+				"ip", maskIPForLog(q.ipKey),
+				"bytes_24h_mb", round1(float64(sum)/(1024*1024)),
+				"rate_kbps", q.cfg.throttledRate/1024,
+			)
+		}
+	}
+}
+
+func (q *ipQuotaState) logHardCapOncePerHour(sum int64, now time.Time) {
+	curHour := now.Unix() / 3600
+	q.stateMu.Lock()
+	shouldLog := q.lastHardWarnHour != curHour
+	if shouldLog {
+		q.lastHardWarnHour = curHour
+	}
+	q.stateMu.Unlock()
+	if shouldLog && q.logger != nil {
+		q.logger.Warn("gateway ip daily quota exceeded",
+			"ip", maskIPForLog(q.ipKey),
+			"bytes_24h_mb", round1(float64(sum)/(1024*1024)),
+		)
+	}
 }
 
 // isLegacyCFTunnelDomain returns true for legacy orange-cloud fallback domains

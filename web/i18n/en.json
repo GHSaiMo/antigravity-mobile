@@ -3154,7 +3154,11 @@
     "状态筛选": "Status Filter",
     "分支标签": "Branch Badge",
     "在首页会话卡片上显示当前所属分支（如 main）": "Show the current Git branch badge (e.g. main) on home conversation cards",
-    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home View, Chat View, and Input & Interaction separately."
+    "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Adjust appearance, font size, and language, and customize Home View, Chat View, and Input & Interaction separately.",
+    "公网中继 24 小时流量已达上限": "Public relay 24-hour traffic limit reached",
+    "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Data transferred via the free public relay over the last 24 hours for this tunnel or exit IP has reached the anti-abuse cap. Traffic is temporarily limited to protect relay nodes.",
+    "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Connect phone and computer to the same Wi-Fi LAN for direct access with zero public relay usage",
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Wait for the rolling 24-hour window to release and retry, or self-host your own relay per the docs"
   },
   "rules": [
     [

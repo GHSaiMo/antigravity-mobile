@@ -3147,5 +3147,9 @@
   "列表分组": "Agrupar lista",
   "状态筛选": "Filtro de status",
   "分支标签": "Selo de branch",
-  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência, tamanho da fonte e idioma, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação."
+  "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência, tamanho da fonte e idioma, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação.",
+  "公网中继 24 小时流量已达上限": "Limite de tráfego de 24 horas do relay público atingido",
+  "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Os dados transferidos pelo relay público gratuito nas últimas 24 horas para este túnel ou IP de saída atingiram o limite antiabuso. O tráfego foi temporariamente limitado para proteger os nós.",
+  "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Conecte o celular e o computador à mesma rede Wi-Fi local para acesso direto sem usar o tráfego do relay público",
+  "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Aguarde a janela móvel de 24 horas liberar e tente novamente, ou hospede seu próprio relay conforme a documentação"
 }

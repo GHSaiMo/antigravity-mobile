@@ -52,6 +52,8 @@ func main() {
 	perTunnelBurstMB := flag.Int("per-tunnel-burst-mb", envIntAllowDisable("MGY_RELAY_PER_TUNNEL_BURST_MB", 16), "Per-tunnel bandwidth burst allowance in MiB")
 	dailySoftGB := flag.Float64("daily-soft-gb", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_DAILY_SOFT_GB", 2), "Rolling 24h per-tunnel GiB triggering soft-throttle (<=0 disables)")
 	dailyHardGB := flag.Float64("daily-hard-gb", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_DAILY_HARD_GB", 10), "Rolling 24h per-tunnel GiB triggering hard 429 cutoff (<=0 disables)")
+	ipDailySoftGB := flag.Float64("ip-daily-soft-gb", envFloatAllowDisable("MGY_RELAY_PER_IP_DAILY_SOFT_GB", 6), "Rolling 24h per-gateway-IP GiB triggering soft-throttle across all SIDs (<=0 disables)")
+	ipDailyHardGB := flag.Float64("ip-daily-hard-gb", envFloatAllowDisable("MGY_RELAY_PER_IP_DAILY_HARD_GB", 20), "Rolling 24h per-gateway-IP GiB triggering hard 429 cutoff across all SIDs (<=0 disables)")
 	throttleKBps := flag.Int("throttle-kbps", envIntAllowDisable("MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS", 256), "Downgraded per-tunnel rate in KiB/s when soft-throttled")
 	perTunnelRPS := flag.Float64("per-tunnel-rps", envFloatAllowDisable("MGY_RELAY_PER_TUNNEL_RPS", 30), "Sustained per-tunnel HTTP requests per second (<=0 disables)")
 	pushHostsRaw := flag.String("push-hosts", strings.TrimSpace(os.Getenv("MGY_PUSH_HOSTS")), "Comma-separated hostnames serving the opt-in stateless APNs/FCM push relay (empty disables)")
@@ -105,6 +107,8 @@ func main() {
 		PerTunnelBurstBytes:           toBytesOrDisable(float64(*perTunnelBurstMB), 1<<20),
 		PerTunnelDailySoftBytes:       toBytesOrDisable(*dailySoftGB, 1<<30),
 		PerTunnelDailyHardBytes:       toBytesOrDisable(*dailyHardGB, 1<<30),
+		PerIPDailySoftBytes:           toBytesOrDisable(*ipDailySoftGB, 1<<30),
+		PerIPDailyHardBytes:           toBytesOrDisable(*ipDailyHardGB, 1<<30),
 		PerTunnelThrottledBytesPerSec: toBytesOrDisable(float64(*throttleKBps), 1<<10),
 		PerTunnelRPS:                  rpsVal,
 		Logger:                        logger,
@@ -193,6 +197,8 @@ func main() {
 				"per_tunnel_mbps", *perTunnelMbps,
 				"daily_soft_gb", *dailySoftGB,
 				"daily_hard_gb", *dailyHardGB,
+				"ip_daily_soft_gb", *ipDailySoftGB,
+				"ip_daily_hard_gb", *ipDailyHardGB,
 				"per_tunnel_rps", *perTunnelRPS,
 			)
 			srvErr = httpSrv.ListenAndServeTLS("", "")
@@ -211,6 +217,8 @@ func main() {
 				"per_tunnel_mbps", *perTunnelMbps,
 				"daily_soft_gb", *dailySoftGB,
 				"daily_hard_gb", *dailyHardGB,
+				"ip_daily_soft_gb", *ipDailySoftGB,
+				"ip_daily_hard_gb", *ipDailyHardGB,
 				"per_tunnel_rps", *perTunnelRPS,
 			)
 			srvErr = httpSrv.ListenAndServe()
@@ -257,6 +265,8 @@ Server Flags:
   -per-tunnel-burst-mb Per-tunnel burst allowance in MiB (default 16, env: MGY_RELAY_PER_TUNNEL_BURST_MB)
   -daily-soft-gb      Rolling 24h GiB triggering soft-throttle (default 2, env: MGY_RELAY_PER_TUNNEL_DAILY_SOFT_GB)
   -daily-hard-gb      Rolling 24h GiB triggering hard 429 cutoff (default 10, env: MGY_RELAY_PER_TUNNEL_DAILY_HARD_GB)
+  -ip-daily-soft-gb   Rolling 24h per-gateway-IP GiB triggering soft-throttle (default 6, env: MGY_RELAY_PER_IP_DAILY_SOFT_GB)
+  -ip-daily-hard-gb   Rolling 24h per-gateway-IP GiB triggering hard 429 cutoff (default 20, env: MGY_RELAY_PER_IP_DAILY_HARD_GB)
   -throttle-kbps      Soft-throttled rate in KiB/s (default 256, env: MGY_RELAY_PER_TUNNEL_THROTTLE_KBPS)
   -per-tunnel-rps     Per-tunnel HTTP req/s limit (default 30, env: MGY_RELAY_PER_TUNNEL_RPS)
   -push-hosts         Comma-separated hostnames for opt-in stateless APNs/FCM push relay (env: MGY_PUSH_HOSTS)
