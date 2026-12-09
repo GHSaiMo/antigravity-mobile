@@ -44,8 +44,8 @@ public final class AudioDictationManager {
         self.committedText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
         self.currentInterim = ""
 
-        let cid = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
-        let mime = "audio/pcm;rate=16000".addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "audio/pcm%3Brate%3D16000"
+        let cid = APIClient.encodeQueryValue(cascadeId)
+        let mime = APIClient.encodeQueryValue("audio/pcm;rate=16000")
         guard let request = APIClient.shared.authorizedWebSocketRequest(
             pathAndQuery: "gateway/audio/dictate?cascadeId=\(cid)&mimeType=\(mime)",
             baseURL: baseURL

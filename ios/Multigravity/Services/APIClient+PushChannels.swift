@@ -157,7 +157,7 @@ public final class ExternalPushChannelsStore {
             guard let http = response as? HTTPURLResponse else {
                 lastError = String(localized: "推送渠道同步失败"); return
             }
-            if http.statusCode == 404 || http.statusCode == 503 {
+            if http.statusCode == 404 {
                 isSupported = false; channels = []; lastError = nil
                 hasLoadedOnce = true; lastLoadedScopeKey = scope
                 return

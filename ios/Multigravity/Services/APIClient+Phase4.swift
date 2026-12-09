@@ -99,8 +99,8 @@ extension APIClient {
 
     public func fetchBrowserTabs(cascadeId: String?, baseURL: URL) async throws -> BrowserTabsResponse {
         var path = "gateway/browser/tabs"
-        if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty,
-           let enc = cid.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+        if let cid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines), !cid.isEmpty {
+            let enc = Self.encodeQueryValue(cid)
             path += "?cascadeId=\(enc)"
         }
         return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 10)
@@ -202,7 +202,7 @@ extension APIClient {
     }
 
     public func fetchRemoteConnectStatus(jobId: String, baseURL: URL) async throws -> RemoteConnectJob {
-        let enc = jobId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? jobId
+        let enc = Self.encodeQueryValue(jobId)
         let resp: RemoteConnectJobResponse = try await p4Get(pathAndQuery: "gateway/remotes/connect/status?jobId=\(enc)", baseURL: baseURL, timeout: 10)
         guard let job = resp.job else {
             throw APIError.serverError(statusCode: 404, message: resp.error ?? String(localized: "任务不存在"))
@@ -244,7 +244,7 @@ extension APIClient {
         if q.isEmpty {
             resp = try await p4Get(pathAndQuery: "gateway/marketplace/featured", baseURL: baseURL, timeout: 15)
         } else {
-            let enc = q.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? q
+            let enc = Self.encodeQueryValue(q)
             resp = try await p4Get(pathAndQuery: "gateway/marketplace/search?q=\(enc)", baseURL: baseURL, timeout: 15)
         }
         return resp.items ?? []
@@ -325,8 +325,8 @@ extension APIClient {
 
     public func fetchDesktopChangelog(version: String?, baseURL: URL) async throws -> DesktopChangelogResponse {
         var path = "gateway/desktop/changelog"
-        if let v = version?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty,
-           let enc = v.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+        if let v = version?.trimmingCharacters(in: .whitespacesAndNewlines), !v.isEmpty {
+            let enc = Self.encodeQueryValue(v)
             path += "?version=\(enc)"
         }
         return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 10)
@@ -344,7 +344,7 @@ extension APIClient {
         var params: [String] = []
         if refresh { params.append("refresh=1") }
         if let ch = channel?.trimmingCharacters(in: .whitespacesAndNewlines), !ch.isEmpty {
-            params.append("channel=\(ch)")
+            params.append("channel=\(Self.encodeQueryValue(ch))")
         }
         let qs = params.isEmpty ? "" : "?\(params.joined(separator: "&"))"
         return try await p4Get(pathAndQuery: "gateway/self/update\(qs)", baseURL: baseURL, timeout: 12)
@@ -399,15 +399,12 @@ extension APIClient {
     // MARK: - 6. Artifact Version Snapshots
 
     public func fetchArtifactSnapshots(cascadeId: String, uri: String?, artifactName: String?, baseURL: URL) async throws -> [ArtifactSnapshotItem] {
-        var queryItems: [String] = []
-        if let enc = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            queryItems.append("cascadeId=\(enc)")
+        var queryItems: [String] = ["cascadeId=\(Self.encodeQueryValue(cascadeId))"]
+        if let uri, !uri.isEmpty {
+            queryItems.append("uri=\(Self.encodeQueryValue(uri))")
         }
-        if let uri, !uri.isEmpty, let enc = uri.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            queryItems.append("uri=\(enc)")
-        }
-        if let artifactName, !artifactName.isEmpty, let enc = artifactName.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            queryItems.append("artifactName=\(enc)")
+        if let artifactName, !artifactName.isEmpty {
+            queryItems.append("artifactName=\(Self.encodeQueryValue(artifactName))")
         }
         let path = "gateway/artifacts/snapshots?\(queryItems.joined(separator: "&"))"
         let resp: ArtifactSnapshotsResponse = try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 12)
@@ -485,8 +482,8 @@ extension APIClient {
 
     public func fetchRemoteSkills(workspacePath: String? = nil, baseURL: URL) async throws -> RemoteSkillsListResponse {
         var path = "gateway/remote/skills"
-        if let ws = workspacePath?.trimmingCharacters(in: .whitespacesAndNewlines), !ws.isEmpty,
-           let q = ws.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+        if let ws = workspacePath?.trimmingCharacters(in: .whitespacesAndNewlines), !ws.isEmpty {
+            let q = Self.encodeQueryValue(ws)
             path += "?workspacePath=\(q)"
         }
         return try await p4Get(pathAndQuery: path, baseURL: baseURL, timeout: 12)

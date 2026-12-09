@@ -15,6 +15,20 @@ private struct P3TerminalCreateResponse: Decodable {
 }
 
 extension APIClient {
+    // MARK: - Strict Query Value Encoding
+
+    nonisolated private static let strictQueryValueAllowed: CharacterSet = {
+        var set = CharacterSet.urlQueryAllowed
+        set.remove(charactersIn: "&=+;#%?")
+        return set
+    }()
+
+    /// Percent-encodes a single URL query parameter value safely for Go `url.ParseQuery`,
+    /// escaping `&`, `=`, `+`, `;`, `#`, `%`, `?` without double-encoding.
+    nonisolated public static func encodeQueryValue(_ value: String) -> String {
+        value.addingPercentEncoding(withAllowedCharacters: strictQueryValueAllowed) ?? value
+    }
+
     // MARK: - Phase 3 Gateway HTTP & WebSocket Helpers
 
     private func p3Get<Resp: Decodable>(pathAndQuery: String, baseURL: URL, timeout: TimeInterval = 15) async throws -> Resp {
@@ -281,8 +295,8 @@ extension APIClient {
 
     public func fetchMemories(workspacePath: String? = nil, baseURL: URL) async throws -> [MemoryRuleItem] {
         var path = "gateway/memories"
-        if let workspacePath, !workspacePath.isEmpty,
-           let encoded = workspacePath.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
+        if let workspacePath, !workspacePath.isEmpty {
+            let encoded = Self.encodeQueryValue(workspacePath)
             path += "?workspacePath=\(encoded)"
         }
         let resp: MemoriesResponse = try await p3Get(pathAndQuery: path, baseURL: baseURL)
@@ -391,7 +405,7 @@ extension APIClient {
     }
 
     public func fetchBrowserSubagent(cascadeId: String, baseURL: URL) async throws -> BrowserSubagentResponse {
-        let encoded = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let encoded = Self.encodeQueryValue(cascadeId)
         return try await p3Get(pathAndQuery: "gateway/subagent/browser?cascadeId=\(encoded)", baseURL: baseURL)
     }
 
@@ -607,11 +621,11 @@ extension APIClient {
     public func fetchProjectTrustStatus(cascadeId: String? = nil, projectId: String? = nil, baseURL: URL) async throws -> ProjectTrustStatusResponse {
         var params: [String] = []
         if let projectId, !projectId.isEmpty {
-            let q = projectId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? projectId
+            let q = Self.encodeQueryValue(projectId)
             params.append("projectId=\(q)")
         }
         if let cascadeId, !cascadeId.isEmpty {
-            let q = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+            let q = Self.encodeQueryValue(cascadeId)
             params.append("cascadeId=\(q)")
         }
         let path = params.isEmpty ? "gateway/projects/trust" : "gateway/projects/trust?\(params.joined(separator: "&"))"
@@ -747,13 +761,13 @@ extension APIClient {
     }
 
     public func listBtwSideQuestions(cascadeId: String, baseURL: URL) async throws -> [BtwSideQuestionEntry] {
-        let q = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let q = Self.encodeQueryValue(cascadeId)
         let res: BtwListResponse = try await p3Get(pathAndQuery: "gateway/btw/list?cascadeId=\(q)", baseURL: baseURL, timeout: 10)
         return res.items ?? []
     }
 
     public func fetchBtwStatus(cascadeId: String, baseURL: URL) async throws -> BtwStatusResponse {
-        let q = cascadeId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? cascadeId
+        let q = Self.encodeQueryValue(cascadeId)
         return try await p3Get(pathAndQuery: "gateway/btw/status?cascadeId=\(q)", baseURL: baseURL, timeout: 15)
     }
 }

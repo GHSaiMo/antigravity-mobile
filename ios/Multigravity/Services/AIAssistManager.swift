@@ -873,10 +873,27 @@ public final class AIAssistManager {
         return String(localized: "已关闭")
     }
 
-    private func makeRequest(path: String, method: String, timeout: TimeInterval = 10.0) -> URLRequest? {
+    private func makeRequest(
+        path: String,
+        queryItems: [(String, String)] = [],
+        method: String,
+        timeout: TimeInterval = 10.0
+    ) -> URLRequest? {
         let settings = AppSettings.shared
         guard settings.isPaired, !settings.isDemoMode, let baseURL = settings.serverURL else { return nil }
-        var req = URLRequest(url: baseURL.appendingPathComponent(path))
+        let endpointBase = baseURL.appendingPathComponent(path)
+        let finalURL: URL
+        if queryItems.isEmpty {
+            finalURL = endpointBase
+        } else {
+            guard var comps = URLComponents(url: endpointBase, resolvingAgainstBaseURL: false) else { return nil }
+            comps.percentEncodedQuery = queryItems
+                .map { "\(APIClient.encodeQueryValue($0.0))=\(APIClient.encodeQueryValue($0.1))" }
+                .joined(separator: "&")
+            guard let built = comps.url else { return nil }
+            finalURL = built
+        }
+        var req = URLRequest(url: finalURL)
         req.httpMethod = method
         req.timeoutInterval = timeout
         if let authTok = KeychainHelper.shared.read(key: .deviceToken) ?? settings.deviceToken, !authTok.isEmpty {
@@ -1328,18 +1345,17 @@ public final class AIAssistManager {
         status: String = ""
     ) async {
         guard !AppSettings.shared.isDemoMode else { return }
-        var queryItems = ["limit=\(limit)"]
-        if !category.isEmpty, let enc = category.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            queryItems.append("category=\(enc)")
+        var queryItems: [(String, String)] = [("limit", "\(limit)")]
+        if !category.isEmpty {
+            queryItems.append(("category", category))
         }
-        if !module.isEmpty, let enc = module.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            queryItems.append("module=\(enc)")
+        if !module.isEmpty {
+            queryItems.append(("module", module))
         }
-        if !status.isEmpty, let enc = status.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) {
-            queryItems.append("status=\(enc)")
+        if !status.isEmpty {
+            queryItems.append(("status", status))
         }
-        let path = "gateway/ai-assist/logs?" + queryItems.joined(separator: "&")
-        guard let req = makeRequest(path: path, method: "GET", timeout: 10.0) else { return }
+        guard let req = makeRequest(path: "gateway/ai-assist/logs", queryItems: queryItems, method: "GET", timeout: 10.0) else { return }
         isLoadingTranslationLogs = true
         defer { isLoadingTranslationLogs = false }
         do {
