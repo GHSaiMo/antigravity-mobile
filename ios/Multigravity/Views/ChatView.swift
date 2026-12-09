@@ -1645,7 +1645,8 @@ public struct ChatView: View {
         DiagnosticLogStore.shared.setCurrentScreen(viewModel.isDraftConversation ? "ChatDraft" : "Chat")
         ensureFreshVisitPrepared()
         sessionStore.markMounted(sessionKey: sessionKey, viewModel: viewModel, scrollHUD: scrollHUD)
-        isViewAppeared = true
+        scrollHUD.viewLifecycleEpoch &+= 1
+        if !isViewAppeared { isViewAppeared = true }
         if !viewModel.cascadeId.isEmpty {
             PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId)
         }
@@ -1964,41 +1965,18 @@ public struct ChatView: View {
         if !viewModel.cascadeId.isEmpty && !viewModel.isDraftConversation && !viewModel.isActivelyRunning {
             CacheManager.shared.markConversationAsRead(cascadeId: viewModel.cascadeId)
         }
-        isViewAppeared = false
-        let keepScrollOnSubpage = hasInitiallyAligned && !isSplitDetail
-        if keepScrollOnSubpage {
-            // 压入子页面（如子代理会话）：保留滚动状态，返回时留在原位置
-            preserveScrollOnReturn = true
-        } else {
-            hasInitiallyAligned = false
-            currentViewportHeight = 0
-        }
-        scrollHUD.isUserDragging = false
-        scrollHUD.isScrollMoving = false
-        scrollHUD.lastKeyboardOverlapHeight = 0
         scrollHUD.cancelEntryPhaseTask()
         scrollHUD.cancelScrollHealAndJumpTasks()
         activeTurnJumpTask?.cancel()
-        activeTurnJumpTask = nil
-        jumpTransitionDimmed = false
-        jumpingToTurnIndex = nil
         scrollHUD.stepperDimTask?.cancel()
         scrollHUD.stepperDimTask = nil
         scrollHUD.stepperHideTask?.cancel()
         scrollHUD.stepperHideTask = nil
         autoFocusTask?.cancel()
-        autoFocusTask = nil
         pendingLaunchActionTask?.cancel()
-        pendingLaunchActionTask = nil
         modelLongPressTipTask?.cancel()
-        modelLongPressTipTask = nil
-        showModelLongPressTip = false
         favoriteModelsTipTask?.cancel()
-        favoriteModelsTipTask = nil
-        showFavoriteModelsTip = false
         toolsPermissionTipTask?.cancel()
-        toolsPermissionTipTask = nil
-        showToolsPermissionTip = false
         let disappearDraftKey = viewModel.draftKey
         if !disappearDraftKey.isEmpty {
             RoamingDraftSyncManager.shared.clearFocus(localKey: disappearDraftKey)
@@ -2008,8 +1986,38 @@ public struct ChatView: View {
             RoamingDraftSyncManager.shared.flushDraftNow(localKey: disappearDraftKey)
         }
 
-        let activeVM = viewModel
+        // Defer @State and toolbar-observed scrollHUD resets past the interactive swipe-back pop frame
+        // so ChatView's `.toolbar` / Liquid Glass `glassEffect()` never re-enters during pop completion.
+        let keepScrollOnSubpage = hasInitiallyAligned && !isSplitDetail
         let activeHUD = scrollHUD
+        activeHUD.viewLifecycleEpoch &+= 1
+        let disappearEpoch = activeHUD.viewLifecycleEpoch
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
+            guard activeHUD.viewLifecycleEpoch == disappearEpoch else { return }
+            if isViewAppeared { isViewAppeared = false }
+            if keepScrollOnSubpage {
+                if !preserveScrollOnReturn { preserveScrollOnReturn = true }
+            } else {
+                if hasInitiallyAligned { hasInitiallyAligned = false }
+                if currentViewportHeight != 0 { currentViewportHeight = 0 }
+            }
+            if activeHUD.isUserDragging { activeHUD.isUserDragging = false }
+            if activeHUD.isScrollMoving { activeHUD.isScrollMoving = false }
+            if activeHUD.lastKeyboardOverlapHeight != 0 { activeHUD.lastKeyboardOverlapHeight = 0 }
+            if activeTurnJumpTask != nil { activeTurnJumpTask = nil }
+            if jumpTransitionDimmed { jumpTransitionDimmed = false }
+            if jumpingToTurnIndex != nil { jumpingToTurnIndex = nil }
+            if autoFocusTask != nil { autoFocusTask = nil }
+            if pendingLaunchActionTask != nil { pendingLaunchActionTask = nil }
+            if modelLongPressTipTask != nil { modelLongPressTipTask = nil }
+            if showModelLongPressTip { showModelLongPressTip = false }
+            if favoriteModelsTipTask != nil { favoriteModelsTipTask = nil }
+            if showFavoriteModelsTip { showFavoriteModelsTip = false }
+            if toolsPermissionTipTask != nil { toolsPermissionTipTask = nil }
+            if showToolsPermissionTip { showToolsPermissionTip = false }
+        }
+
+        let activeVM = viewModel
         let voice = voiceCall
         let graceNs: UInt64 = activeVM.hasPendingOrInFlightSend ? 4_000_000_000 : 250_000_000
         sessionStore.markUnmounted(sessionKey: sessionKey, viewModel: activeVM, graceNanoseconds: graceNs) {

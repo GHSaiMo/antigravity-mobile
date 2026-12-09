@@ -966,6 +966,18 @@ public final class GatewayProfileStore {
                 unreadCount += 1
             }
         }
+        let resolvedName = activeProfile?.resolvedDisplayName
+        if let existing = summaries[aid],
+           existing.profileId == aid,
+           existing.runningCount == runningCount,
+           existing.actionCount == actionCount,
+           existing.unreadCount == unreadCount,
+           existing.totalActive == totalActive,
+           existing.isReachable == true,
+           existing.isRefreshing == false,
+           existing.gatewayName == resolvedName {
+            return
+        }
         summaries[aid] = GatewaySummarySnapshot(
             profileId: aid,
             runningCount: runningCount,
@@ -974,7 +986,7 @@ public final class GatewayProfileStore {
             totalActive: totalActive,
             isReachable: true,
             isRefreshing: false,
-            gatewayName: activeProfile?.resolvedDisplayName,
+            gatewayName: resolvedName,
             updatedAt: Date()
         )
     }

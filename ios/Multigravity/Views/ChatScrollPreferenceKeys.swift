@@ -109,6 +109,8 @@ final class ChatScrollHUDState {
     /// 各消息行挂载的轻量 UIKit 位置探针：按需直接用 `UIView.convert(_:to:)` 读取坐标，
     /// 彻底避免在 `LazyVStack` 每一行挂载 SwiftUI `.onGeometryChange` 引发同帧几何循环告警。
     @ObservationIgnored var rowProbeViews: [String: WeakUIViewBox] = [:]
+    /// Monotonic appear/disappear counter guarding deferred disappear resets against rapid re-appear.
+    @ObservationIgnored var viewLifecycleEpoch: UInt64 = 0
 
     func liveRowSpan(for messageId: String) -> RowVerticalSpan? {
         if let probe = rowProbeViews[messageId]?.view,

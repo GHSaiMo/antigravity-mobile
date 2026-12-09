@@ -1,6 +1,7 @@
 import ActivityKit
 import Foundation
 import Observation
+import QuartzCore
 import SwiftUI
 
 @Observable
@@ -136,8 +137,12 @@ public final class ConversationListViewModel {
     public var searchQuery: String = "" {
         didSet {
             if searchQuery != oldValue {
-                searchCollapsedBranchParentIDs.removeAll()
-                searchCollapsedFolderIDs.removeAll()
+                if !searchCollapsedBranchParentIDs.isEmpty {
+                    searchCollapsedBranchParentIDs.removeAll()
+                }
+                if !searchCollapsedFolderIDs.isEmpty {
+                    searchCollapsedFolderIDs.removeAll()
+                }
                 if selectedWorkspaceFilter == .archived && serverArchivedCount != nil {
                     scheduleArchivedSearchReload()
                 }
@@ -321,8 +326,24 @@ public final class ConversationListViewModel {
     @ObservationIgnored private var activePrefetchLastAt: [String: Date] = [:]
     @ObservationIgnored private var activePrefetchLastSig: [String: String] = [:]
     @ObservationIgnored private nonisolated(unsafe) var notificationObservers: [NSObjectProtocol] = []
+    @ObservationIgnored private var pendingSummariesDelta: SummariesDeltaEvent? = nil
+    @ObservationIgnored private nonisolated(unsafe) var deltaDisplayLink: CADisplayLink? = nil
+    @ObservationIgnored private var lastDeltaCommitAt: CFTimeInterval = 0
+
+    private final class DeltaDisplayLinkProxy: NSObject {
+        weak var owner: ConversationListViewModel?
+        init(_ owner: ConversationListViewModel) { self.owner = owner }
+        @objc func onTick(_ link: CADisplayLink) {
+            if let owner {
+                MainActor.assumeIsolated { owner.handleDeltaVSync(link) }
+            } else {
+                link.invalidate()
+            }
+        }
+    }
 
     deinit {
+        deltaDisplayLink?.invalidate()
         for observer in notificationObservers {
             NotificationCenter.default.removeObserver(observer)
         }
@@ -767,23 +788,28 @@ public final class ConversationListViewModel {
 
     public var contentHits: [ContentSearchHit] = []
     public var isSearchingContent: Bool = false
-    private var contentSearchTask: Task<Void, Never>? = nil
+    @ObservationIgnored private var contentSearchTask: Task<Void, Never>? = nil
 
     /// 输入停顿 350ms 后再查；少于 2 个字符不查（单字命中太泛）。由视图在 searchQuery 变化时调用。
     public func scheduleContentSearch() {
         contentSearchTask?.cancel()
+        contentSearchTask = nil
         let query = searchQuery.trimmingCharacters(in: .whitespacesAndNewlines)
         // 当前 Antigravity 没有 SearchConversations 时只保留按标题过滤，不再发必然失败的请求
         guard GatewayCompatStore.shared.isAvailable(GatewayFeature.search),
               query.unicodeScalars.count >= 2, let baseURL = settings.serverURL else {
-            contentHits = []
-            isSearchingContent = false
+            if !contentHits.isEmpty { contentHits = [] }
+            if isSearchingContent { isSearchingContent = false }
             return
         }
-        isSearchingContent = true
+        // Defer `isSearchingContent = true` past the typing debounce so `.onChange(of: searchQuery)`
+        // never mutates observed view state synchronously inside the same SwiftUI `.searchable` frame.
         contentSearchTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: 350_000_000)
             guard !Task.isCancelled, let self else { return }
+            if !self.isSearchingContent {
+                self.isSearchingContent = true
+            }
             do {
                 let results = try await self.apiClient.searchConversations(query: query, baseURL: baseURL)
                 guard !Task.isCancelled else { return }
@@ -850,9 +876,13 @@ public final class ConversationListViewModel {
                 }
             } catch {
                 guard !Task.isCancelled else { return }
-                self.contentHits = []
+                if !self.contentHits.isEmpty {
+                    self.contentHits = []
+                }
             }
-            self.isSearchingContent = false
+            if self.isSearchingContent {
+                self.isSearchingContent = false
+            }
         }
     }
 
@@ -2771,8 +2801,11 @@ public final class ConversationListViewModel {
                 (drafts + nonDraftCached).map { $0.withPinned(pinnedIds.contains($0.id)) },
                 fetchedAt: .distantFuture
             )
-            self.conversations = sortItems(all)
-            self.markReorderedNow()
+            let sorted = sortItems(all)
+            if self.conversations != sorted {
+                self.conversations = sorted
+                self.markReorderedNow()
+            }
         } else if self.conversations.contains(where: \.isDraft) {
             self.conversations.removeAll(where: \.isDraft)
         }
@@ -2865,7 +2898,7 @@ public final class ConversationListViewModel {
         }
         eventsClient.onSummariesDelta = { [weak self] delta in
             guard let self else { return }
-            self.applySummariesDelta(delta)
+            self.enqueueSummariesDelta(delta)
         }
         eventsClient.onAccountSwitched = { [weak self] _ in
             guard let self else { return }
@@ -2925,6 +2958,9 @@ public final class ConversationListViewModel {
         pollTask = nil
         pendingReorderTask?.cancel()
         pendingReorderTask = nil
+        pendingSummariesDelta = nil
+        deltaDisplayLink?.invalidate()
+        deltaDisplayLink = nil
         eventsClient.onConnectionStateChange = nil
         eventsClient.onNeedRouteProbe = nil
         eventsClient.onUIPreferencesChange = nil
@@ -2937,9 +2973,57 @@ public final class ConversationListViewModel {
     }
 
     @MainActor
+    private func enqueueSummariesDelta(_ delta: SummariesDeltaEvent) {
+        if let existing = pendingSummariesDelta {
+            var mergedUpserted = existing.upsertedRaw
+            var mergedRemoved = Set(existing.removed)
+            for cid in delta.removed {
+                mergedUpserted.removeValue(forKey: cid)
+                mergedRemoved.insert(cid)
+            }
+            for (cid, raw) in delta.upsertedRaw {
+                mergedRemoved.remove(cid)
+                mergedUpserted[cid] = raw
+            }
+            pendingSummariesDelta = SummariesDeltaEvent(
+                baseRev: delta.baseRev,
+                upsertedRaw: mergedUpserted,
+                removed: Array(mergedRemoved),
+                archivedCount: delta.archivedCount ?? existing.archivedCount
+            )
+        } else {
+            pendingSummariesDelta = delta
+        }
+        guard deltaDisplayLink == nil else { return }
+        let link = CADisplayLink(target: DeltaDisplayLinkProxy(self), selector: #selector(DeltaDisplayLinkProxy.onTick(_:)))
+        link.add(to: .main, forMode: .common)
+        deltaDisplayLink = link
+    }
+
+    @MainActor
+    private func handleDeltaVSync(_ link: CADisplayLink) {
+        guard let next = pendingSummariesDelta else {
+            link.invalidate()
+            if deltaDisplayLink === link { deltaDisplayLink = nil }
+            return
+        }
+        let now = CACurrentMediaTime()
+        if now - lastDeltaCommitAt < 0.08 {
+            return
+        }
+        pendingSummariesDelta = nil
+        lastDeltaCommitAt = now
+        link.invalidate()
+        if deltaDisplayLink === link { deltaDisplayLink = nil }
+        applySummariesDelta(next)
+    }
+
+    @MainActor
     private func applySummariesDelta(_ delta: SummariesDeltaEvent) {
-        if let archivedCount = delta.archivedCount {
+        var didMutateAuxiliaryState = false
+        if let archivedCount = delta.archivedCount, self.serverArchivedCount != archivedCount {
             self.serverArchivedCount = archivedCount
+            didMutateAuxiliaryState = true
         }
         guard !conversations.isEmpty else {
             Task { await fetchConversations(isBackgroundPoll: true) }
@@ -2987,10 +3071,10 @@ public final class ConversationListViewModel {
         }
         guard mutated else { return }
         conversationsListETag = nil
-        syncWarningMessage = nil
-        errorMessage = nil
-        isSyncingLive = false
-        isRetryingSync = false
+        if syncWarningMessage != nil { syncWarningMessage = nil; didMutateAuxiliaryState = true }
+        if errorMessage != nil { errorMessage = nil; didMutateAuxiliaryState = true }
+        if isSyncingLive { isSyncingLive = false; didMutateAuxiliaryState = true }
+        if isRetryingSync { isRetryingSync = false; didMutateAuxiliaryState = true }
         let drafts = cacheManager.loadLocalDraftConversations()
         let draftIDs = Set(drafts.map(\.id))
         let nonDraft = applyMuteOverrides(
@@ -3004,7 +3088,8 @@ public final class ConversationListViewModel {
         anchorAndRegisterVisibleFolders(from: nonDraft)
         let sorted = sortItems(drafts + nonDraft)
         let buffered = applyReorderBuffer(sorted: sorted, forceReorder: false)
-        updateConversationsWithAnimation(buffered)
+        // Avoid mixing `withAnimation` with non-animated auxiliary `@Observable` writes in the same frame.
+        updateConversationsWithAnimation(buffered, allowAnimation: !didMutateAuxiliaryState)
         cacheManager.saveConversations(nonDraft)
         GatewayProfileStore.shared.updateActiveSummary(from: nonDraft)
         ActivityManager.shared.syncWithConversations(nonDraft)
@@ -3392,17 +3477,18 @@ public final class ConversationListViewModel {
                 excludeArchived: !settings.isDemoMode
             )
             guard GatewayRuntimeState.shared.epoch == startEpoch else { return }
+            var didMutateAuxiliaryState = false
             let wasSyncVisible = self.isSyncingLive || self.isRetryingSync || self.syncWarningMessage != nil
-            self.isSyncingLive = false
-            self.isRetryingSync = false
+            if self.isSyncingLive { self.isSyncingLive = false; didMutateAuxiliaryState = true }
+            if self.isRetryingSync { self.isRetryingSync = false; didMutateAuxiliaryState = true }
             let items: [ConversationItem]
             switch fetchResult {
             case .notModified(let etag, let archivedCount):
                 if let etag { conversationsListETag = etag }
-                if let archivedCount { self.serverArchivedCount = archivedCount }
-                self.syncWarningMessage = nil
-                self.errorMessage = nil
-                self.isLoading = false
+                if let archivedCount, self.serverArchivedCount != archivedCount { self.serverArchivedCount = archivedCount }
+                if self.syncWarningMessage != nil { self.syncWarningMessage = nil }
+                if self.errorMessage != nil { self.errorMessage = nil }
+                if self.isLoading { self.isLoading = false }
                 self.triggerJustSyncedPillIfNeeded(wasVisible: wasSyncVisible)
                 if shouldSyncAuxPrefs {
                     refreshAuxiliaryHomeData(baseURL: settings.serverURL ?? url)
@@ -3411,19 +3497,24 @@ public final class ConversationListViewModel {
             case .loaded(let loadedItems, let etag, let partialNodes, let archivedCount):
                 conversationsListETag = etag
                 if let archivedCount {
-                    self.serverArchivedCount = archivedCount
+                    if self.serverArchivedCount != archivedCount {
+                        self.serverArchivedCount = archivedCount
+                        didMutateAuxiliaryState = true
+                    }
                 } else {
                     // Full 200 payload without archivedCount means Demo Mode or legacy gateway (<= v1.3.2).
-                    self.serverArchivedCount = nil
-                    self.archivedErrorMessage = nil
-                    self.archivedHasMore = false
-                    self.archivedCompletedQuery = ""
+                    if self.serverArchivedCount != nil { self.serverArchivedCount = nil; didMutateAuxiliaryState = true }
+                    if self.archivedErrorMessage != nil { self.archivedErrorMessage = nil }
+                    if self.archivedHasMore { self.archivedHasMore = false }
+                    if !self.archivedCompletedQuery.isEmpty { self.archivedCompletedQuery = "" }
                 }
                 items = loadedItems
                 if !partialNodes.isEmpty {
-                    self.syncWarningMessage = String(localized: "部分节点响应较慢（\(partialNodes.joined(separator: ", "))），列表可能不完整")
+                    let msg = String(localized: "部分节点响应较慢（\(partialNodes.joined(separator: ", "))），列表可能不完整")
+                    if self.syncWarningMessage != msg { self.syncWarningMessage = msg; didMutateAuxiliaryState = true }
                 } else {
-                    self.syncWarningMessage = nil
+                    if self.syncWarningMessage != nil { self.syncWarningMessage = nil; didMutateAuxiliaryState = true }
+                    if wasSyncVisible { didMutateAuxiliaryState = true }
                     self.triggerJustSyncedPillIfNeeded(wasVisible: wasSyncVisible)
                 }
             }
@@ -3465,14 +3556,17 @@ public final class ConversationListViewModel {
             cacheManager.reconcilePinnedConversations(from: nonDraftEnriched)
             let sorted = sortItems(drafts + nonDraftEnriched)
             let all = applyReorderBuffer(sorted: sorted, forceReorder: !isBackgroundPoll)
-            updateConversationsWithAnimation(all)
+            let wasLoading = self.isLoading
+            if self.isLoading { self.isLoading = false }
+            // Keep `conversations` in the same non-animated transaction when loading/sync flags also changed
+            // so `ConversationListView`'s NavigationStack never processes split animated + non-animated passes.
+            updateConversationsWithAnimation(all, allowAnimation: !didMutateAuxiliaryState && !wasLoading)
             cacheManager.saveConversations(nonDraftEnriched)
             cacheManager.prewarmSessions(for: all.prefix(15).map(\.id))
             GatewayProfileStore.shared.updateActiveSummary(from: nonDraftEnriched)
             ActivityManager.shared.syncWithConversations(nonDraftEnriched)
             QuotaWidgetStore.shared.publishConversationsFromApp(items: nonDraftEnriched, isDemo: settings.isDemoMode)
             scheduleActiveTasksAutoPrefetch(from: nonDraftEnriched)
-            self.isLoading = false
             if self.selectedWorkspaceFilter == .archived && self.serverArchivedCount != nil && !isBackgroundPoll {
                 Task { @MainActor [weak self] in
                     await self?.loadArchivedConversationsPage(reset: true)
@@ -3923,11 +4017,11 @@ public final class ConversationListViewModel {
         }
     }
 
-    private func updateConversationsWithAnimation(_ newItems: [ConversationItem]) {
+    private func updateConversationsWithAnimation(_ newItems: [ConversationItem], allowAnimation: Bool = true) {
         guard self.conversations != newItems else { return }
         let oldIDs = self.conversations.map(\.id)
         let newIDs = newItems.map(\.id)
-        if oldIDs != newIDs && !oldIDs.isEmpty {
+        if allowAnimation && oldIDs != newIDs && !oldIDs.isEmpty {
             withAnimation(.spring(response: 0.42, dampingFraction: 0.72)) {
                 self.conversations = newItems
             }

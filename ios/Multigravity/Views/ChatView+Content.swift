@@ -418,10 +418,10 @@ extension ChatView {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .onChange(of: viewModel.turnsCount) { _, _ in
-            // Defer turn-index HUD sync out of the active SwiftUI frame so mutating
+            // Defer turn-index HUD sync past the active SwiftUI frame so mutating
             // `scrollHUD.currentVisibleTurnIndex` (observed by `ChatToolbarPrincipalView`)
             // never re-enters `.toolbar` / `NavigationRequestObserver` in the same frame.
-            DispatchQueue.main.async {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.032) {
                 updateCurrentVisibleTurn(viewportHeight: currentViewportHeight > 0 ? currentViewportHeight : viewportHeight)
             }
         }

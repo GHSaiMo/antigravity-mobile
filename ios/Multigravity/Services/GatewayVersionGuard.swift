@@ -175,8 +175,9 @@ public final class GatewayVersionGuard {
     }
 
     public func snooze24Hours() {
-        shouldPresentAlert = false
+        if shouldPresentAlert { shouldPresentAlert = false }
         pendingAlertTask?.cancel()
+        pendingAlertTask = nil
         guard let mismatch = activeMismatch else { return }
         var map = snoozeMap()
         let now = Date().timeIntervalSince1970
@@ -187,8 +188,9 @@ public final class GatewayVersionGuard {
     }
 
     public func muteCurrentMismatch() {
-        shouldPresentAlert = false
+        if shouldPresentAlert { shouldPresentAlert = false }
         pendingAlertTask?.cancel()
+        pendingAlertTask = nil
         guard let mismatch = activeMismatch else { return }
         var set = mutedSet()
         set.insert(mismatch.pairKey)
@@ -200,8 +202,9 @@ public final class GatewayVersionGuard {
     }
 
     public func dismissAlertForNavigation() {
-        shouldPresentAlert = false
+        if shouldPresentAlert { shouldPresentAlert = false }
         pendingAlertTask?.cancel()
+        pendingAlertTask = nil
     }
 
     // MARK: - Lifecycle & Observation
@@ -211,11 +214,11 @@ public final class GatewayVersionGuard {
         checkTask = nil
         pendingAlertTask?.cancel()
         pendingAlertTask = nil
-        shouldPresentAlert = false
-        activeMismatch = nil
-        lastKnownGatewayVersion = nil
-        lastKnownGatewayOS = nil
-        lastKnownGatewayArch = nil
+        if shouldPresentAlert { shouldPresentAlert = false }
+        if activeMismatch != nil { activeMismatch = nil }
+        if lastKnownGatewayVersion != nil { lastKnownGatewayVersion = nil }
+        if lastKnownGatewayOS != nil { lastKnownGatewayOS = nil }
+        if lastKnownGatewayArch != nil { lastKnownGatewayArch = nil }
     }
 
     private func currentGatewayIdentity() -> (id: String, name: String) {
@@ -311,15 +314,22 @@ public final class GatewayVersionGuard {
         allowAlert: Bool
     ) {
         let normGw = Self.normalizeVersion(gatewayVersion)
-        lastKnownGatewayVersion = normGw
-        if let gwOS = gatewayOS, !gwOS.isEmpty { lastKnownGatewayOS = gwOS }
-        if let gwArch = gatewayArch, !gwArch.isEmpty { lastKnownGatewayArch = gwArch }
+        if lastKnownGatewayVersion != normGw {
+            lastKnownGatewayVersion = normGw
+        }
+        if let gwOS = gatewayOS, !gwOS.isEmpty, lastKnownGatewayOS != gwOS {
+            lastKnownGatewayOS = gwOS
+        }
+        if let gwArch = gatewayArch, !gwArch.isEmpty, lastKnownGatewayArch != gwArch {
+            lastKnownGatewayArch = gwArch
+        }
 
         let clientVer = clientReleaseVersion
         guard Self.isGatewayBehindClient(gatewayVersion: normGw, clientVersion: clientVer) else {
-            activeMismatch = nil
-            shouldPresentAlert = false
+            if activeMismatch != nil { activeMismatch = nil }
+            if shouldPresentAlert { shouldPresentAlert = false }
             pendingAlertTask?.cancel()
+            pendingAlertTask = nil
             return
         }
 
@@ -332,7 +342,9 @@ public final class GatewayVersionGuard {
             gatewayOS: gatewayOS ?? lastKnownGatewayOS,
             gatewayArch: gatewayArch ?? lastKnownGatewayArch
         )
-        activeMismatch = mismatch
+        if activeMismatch != mismatch {
+            activeMismatch = mismatch
+        }
         if allowAlert {
             scheduleAlertIfEligible(mismatch)
         }
@@ -344,14 +356,17 @@ public final class GatewayVersionGuard {
         pendingAlertTask?.cancel()
         let expectedKey = mismatch.pairKey
         pendingAlertTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 900_000_000)
+            // Wait past the initial launch/foreground NavigationStack settle window before presenting.
+            try? await Task.sleep(nanoseconds: 1_250_000_000)
             guard !Task.isCancelled, let self else { return }
             guard let cur = self.activeMismatch, cur.pairKey == expectedKey else { return }
             guard !self.isSuppressed(cur) else { return }
             if let canPresent = self.canPresentAlertProvider, !canPresent() {
                 return
             }
-            self.shouldPresentAlert = true
+            if !self.shouldPresentAlert {
+                self.shouldPresentAlert = true
+            }
         }
     }
 

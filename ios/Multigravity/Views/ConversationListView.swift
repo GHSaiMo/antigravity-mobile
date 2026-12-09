@@ -1,5 +1,6 @@
 import AVFoundation
 import Observation
+import QuartzCore
 import SwiftUI
 
 public struct ConversationListView: View {
@@ -80,6 +81,11 @@ public struct ConversationListView: View {
     @State private var reorderVisualSyncToken: Int = 0
     @State private var lastReturnedConversationID: String? = nil
     @State private var suppressNextReturnedHighlight: Bool = false
+    @State private var rootGeometryCoalescer = RootGeometryCoalescer()
+    @State private var lifecycleCoalescer = NextFrameCoalescer(minInterval: 0.05)
+    @State private var searchChangeCoalescer = NextFrameCoalescer()
+    @State private var navPathCoalescer = NextFrameCoalescer()
+    @State private var chatDisappearCoalescer = NextFrameCoalescer()
     
     public init() {
         _ = SwipeActionAdjuster.activateOnce
@@ -281,9 +287,13 @@ public struct ConversationListView: View {
                     return CGPoint(x: o.x.rounded(), y: o.y.rounded())
                 } action: { newOrigin in
                     if !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - newOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - newOrigin.x) > 0.5 {
-                        DispatchQueue.main.async {
-                            if !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - newOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - newOrigin.x) > 0.5 {
-                                homeOverlayGlobalOrigin = newOrigin
+                        rootGeometryCoalescer.enqueueOrigin(newOrigin) { pendingGeo, pendingOrigin in
+                            if let pendingGeo, layoutGeometry != pendingGeo {
+                                layoutGeometry = pendingGeo
+                            }
+                            if let pendingOrigin,
+                               !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - pendingOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - pendingOrigin.x) > 0.5 {
+                                homeOverlayGlobalOrigin = pendingOrigin
                                 hasMeasuredHomeOverlayOrigin = true
                             }
                         }
@@ -329,9 +339,14 @@ public struct ConversationListView: View {
             AdaptiveLayoutGeometry.measure(from: proxy)
         } action: { newGeometry in
             guard layoutGeometry != newGeometry else { return }
-            DispatchQueue.main.async {
-                if layoutGeometry != newGeometry {
-                    layoutGeometry = newGeometry
+            rootGeometryCoalescer.enqueueGeometry(newGeometry) { pendingGeo, pendingOrigin in
+                if let pendingGeo, layoutGeometry != pendingGeo {
+                    layoutGeometry = pendingGeo
+                }
+                if let pendingOrigin,
+                   !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - pendingOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - pendingOrigin.x) > 0.5 {
+                    homeOverlayGlobalOrigin = pendingOrigin
+                    hasMeasuredHomeOverlayOrigin = true
                 }
             }
         }
@@ -575,9 +590,15 @@ public struct ConversationListView: View {
                     && Self.activePresentedViewController() == nil
                     && !PushNotificationManager.shared.hasBlockingModalPresented
             }
-            handleListAppear()
-            if settings.isPaired && !settings.isDemoMode {
-                versionGuard.checkIfNeeded(force: false, allowAlert: true)
+            // Defer initial cache reload & service startup onto the next VSync so `.onAppear`
+            // never mutates root `ConversationListView` / `NavigationStack` state inside the
+            // same frame as SwiftUI's initial NavigationRequestObserver pass.
+            lifecycleCoalescer.schedule {
+                lifecycleCoalescer.markAppearHandled()
+                handleListAppear()
+                if settings.isPaired && !settings.isDemoMode {
+                    versionGuard.checkIfNeeded(force: false, allowAlert: true)
+                }
             }
         }
         .onChange(of: navigationPath) { oldPath, newPath in
@@ -586,10 +607,10 @@ public struct ConversationListView: View {
             if let viewingId, !viewingId.isEmpty {
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewingId)
             }
-            // Defer ConversationListView @State / ViewModel mutations out of the same frame as
-            // `NavigationStack(path: $navigationPath)` updates to prevent SwiftUI
-            // `Update NavigationRequestObserver tried to update multiple times per frame` faults.
-            DispatchQueue.main.async {
+            // Defer ConversationListView @State / ViewModel mutations onto the next VSync past
+            // `NavigationStack(path: $navigationPath)` pop/push completion to prevent SwiftUI
+            // `NavigationRequestObserver` / `glassEffect()` per-frame re-entrancy faults.
+            navPathCoalescer.schedule {
                 guard navigationPath.last?.id == viewingId else { return }
                 if !usesSplitLayout {
                     if !newPath.isEmpty {
@@ -650,7 +671,11 @@ public struct ConversationListView: View {
         }
         .onChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
-                DispatchQueue.main.async {
+                lifecycleCoalescer.schedule {
+                    // Skip immediate duplicate foreground churn right after cold-launch `handleListAppear`.
+                    if lifecycleCoalescer.elapsedSinceAppearHandled < 0.6 {
+                        return
+                    }
                     handleAppDidBecomeActive()
                 }
             } else if newPhase == .background {
@@ -1331,8 +1356,10 @@ public struct ConversationListView: View {
     }
 
     private func dismissHomeDiscoveryTooltips() {
-        homeTipTask?.cancel()
-        homeTipTask = nil
+        if let task = homeTipTask {
+            task.cancel()
+            homeTipTask = nil
+        }
         guard showWorkspaceFilterTip else { return }
         withAnimation(.easeOut(duration: 0.18)) {
             showWorkspaceFilterTip = false
@@ -1712,10 +1739,14 @@ public struct ConversationListView: View {
                 filterName: viewModel.selectedWorkspaceFilter?.displayName
             ))
             .onChange(of: viewModel.searchQuery) { _, newQuery in
-                if !newQuery.isEmpty {
-                    dismissHomeDiscoveryTooltips()
+                // Defer side effects onto the next VSync so `.searchable` Liquid Glass `glassEffect()`
+                // never updates twice within a single SwiftUI frame during rapid typing or clear.
+                searchChangeCoalescer.schedule {
+                    if !newQuery.isEmpty {
+                        dismissHomeDiscoveryTooltips()
+                    }
+                    viewModel.scheduleContentSearch()
                 }
-                viewModel.scheduleContentSearch()
             }
             .onChange(of: viewModel.selectedWorkspaceFilter) { _, newFilter in
                 if newFilter != nil {
@@ -1943,7 +1974,7 @@ public struct ConversationListView: View {
                 }
             }
             .onDisappear {
-                DispatchQueue.main.async {
+                chatDisappearCoalescer.schedule {
                     draftsVersion += 1
                     viewModel.reloadFromCache()
                 }
@@ -5290,13 +5321,16 @@ private struct CollapsedHostTitleGestureOverlay: UIViewRepresentable {
     }
 
     func updateUIView(_ uiView: CollapsedHostTitleGestureView, context: Context) {
-        uiView.isUserInteractionEnabled = isEnabled
-        uiView.onPressChanged = onPressChanged
-        if !isEnabled {
-            DispatchQueue.main.async {
-                onPressChanged(false)
+        let wasEnabled = uiView.isUserInteractionEnabled
+        if wasEnabled != isEnabled {
+            uiView.isUserInteractionEnabled = isEnabled
+            if !isEnabled {
+                DispatchQueue.main.async {
+                    onPressChanged(false)
+                }
             }
         }
+        uiView.onPressChanged = onPressChanged
         context.coordinator.onPressChanged = onPressChanged
         context.coordinator.onTap = onTap
         context.coordinator.canBeginLongPress = canBeginLongPress
@@ -5462,7 +5496,7 @@ private final class NavigationBarHookView: UIView {
     private var boundsObservation: NSKeyValueObservation?
     private var lastReportedCollapsed: Bool? = nil
     private var isConfigureScheduled: Bool = false
-    private var collapseEvalWorkItem: DispatchWorkItem?
+    private let collapseCoalescer = NextFrameCoalescer(minInterval: 0.08)
     var lastHandledScrollToTopToken: Int = 0
     var lastHandledScrollToTopAnimatedToken: Int = 0
     var lastHandledScrollToBottomToken: Int = 0
@@ -5472,8 +5506,7 @@ private final class NavigationBarHookView: UIView {
         if window != nil {
             configure()
         } else {
-            collapseEvalWorkItem?.cancel()
-            collapseEvalWorkItem = nil
+            collapseCoalescer.cancel()
             boundsObservation?.invalidate()
             boundsObservation = nil
             observedNavBar = nil
@@ -5488,22 +5521,17 @@ private final class NavigationBarHookView: UIView {
     }
 
     deinit {
-        collapseEvalWorkItem?.cancel()
         boundsObservation?.invalidate()
     }
 
     private func scheduleCollapseEvaluation(nav: UINavigationController, navBar: UINavigationBar) {
-        collapseEvalWorkItem?.cancel()
-        let work = DispatchWorkItem { [weak self, weak nav, weak navBar] in
-            guard let self else { return }
-            self.collapseEvalWorkItem = nil
-            guard let nav, let navBar else { return }
+        // Frame-fence rapid UINavigationBar bounds changes (e.g. iOS 27 Liquid Glass `.searchable`
+        // activation or slow TSan frames) via CADisplayLink so `.toolbar` / `glassEffect()` never
+        // updates twice per frame.
+        collapseCoalescer.schedule(debounce: 0.06) { [weak self, weak nav, weak navBar] in
+            guard let self, let nav, let navBar else { return }
             self.evaluateCollapsedState(nav: nav, navBar: navBar)
         }
-        collapseEvalWorkItem = work
-        // Debounce rapid UINavigationBar bounds changes (e.g. iOS 27 Liquid Glass `.searchable`
-        // activation or slow TSan frames) so `.toolbar` / `glassEffect()` never updates twice per frame.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.05, execute: work)
     }
     
     func configure() {
@@ -5618,6 +5646,11 @@ private final class NavigationBarHookView: UIView {
         // Only track large-title collapse when the root list screen is the active top controller.
         let isRootTop = nav.viewControllers.count <= 1 || nav.topViewController === self.nearestViewController
         guard isRootTop else { return }
+        // Do not flip toolbar `.principal` collapse state while `.searchable` is actively presenting
+        // or editing; iOS 27 Liquid Glass already drives the search bar / navigation bar chrome.
+        if nav.topViewController?.navigationItem.searchController?.isActive == true {
+            return
+        }
 
         let rawHeight = navBar.bounds.height
         guard rawHeight > 1 else { return }
@@ -6426,6 +6459,7 @@ private struct ConversationSearch: ViewModifier {
     let bottomSafeArea: CGFloat
     var filterName: String? = nil
     @State private var isDockedKeyboardVisible: Bool = false
+    @State private var keyboardStateCoalescer = NextFrameCoalescer()
 
     private var prompt: String {
         if let filterName, !filterName.isEmpty {
@@ -6469,7 +6503,7 @@ private struct ConversationSearch: ViewModifier {
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
                     let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
                     if isDockedKeyboardVisible != docked {
-                        DispatchQueue.main.async {
+                        keyboardStateCoalescer.schedule {
                             if isDockedKeyboardVisible != docked {
                                 isDockedKeyboardVisible = docked
                             }
@@ -6478,7 +6512,7 @@ private struct ConversationSearch: ViewModifier {
                 }
                 .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
                     if isDockedKeyboardVisible {
-                        DispatchQueue.main.async {
+                        keyboardStateCoalescer.schedule {
                             if isDockedKeyboardVisible {
                                 isDockedKeyboardVisible = false
                             }
@@ -6911,9 +6945,15 @@ private struct ToolbarIconActionControl: UIViewRepresentable {
     func updateUIView(_ uiView: ToolbarHitExpandedButton, context: Context) {
         context.coordinator.onTap = onTap
         context.coordinator.onLongPress = onLongPress
-        uiView.tintColor = .systemIndigo
-        uiView.accessibilityLabel = accessibilityLabel
-        uiView.accessibilityHint = accessibilityHint
+        if uiView.tintColor != .systemIndigo {
+            uiView.tintColor = .systemIndigo
+        }
+        if uiView.accessibilityLabel != accessibilityLabel {
+            uiView.accessibilityLabel = accessibilityLabel
+        }
+        if uiView.accessibilityHint != accessibilityHint {
+            uiView.accessibilityHint = accessibilityHint
+        }
     }
 
     final class Coordinator: NSObject {
@@ -7617,7 +7657,7 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
         uiView.coordinator = context.coordinator
         uiView.scheduleAttachIfNeeded()
         if rowIndexChanged {
-            context.coordinator.recomputePinStateIfAttached()
+            context.coordinator.scheduleRecomputePinStateIfAttached()
         }
     }
 
@@ -7718,6 +7758,7 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
         private var navBarBoundsObs: NSKeyValueObservation?
         private var lastMetrics: ListScrollMetrics? = nil
         private var lastPinned: Bool = false
+        private let recomputeCoalescer = NextFrameCoalescer()
 
         init(state: ListEdgeJumpState, workbenchPinState: WorkbenchChromePinState, workbenchRowIndex: Int?) {
             self.state = state
@@ -7725,7 +7766,13 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
             self.workbenchRowIndex = workbenchRowIndex
         }
 
-        func recomputePinStateIfAttached() {
+        func scheduleRecomputePinStateIfAttached() {
+            recomputeCoalescer.schedule { [weak self] in
+                self?.recomputePinStateIfAttached()
+            }
+        }
+
+        private func recomputePinStateIfAttached() {
             if workbenchRowIndex == nil {
                 if lastPinned {
                     lastPinned = false
@@ -7786,6 +7833,7 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
         }
 
         func detach() {
+            recomputeCoalescer.cancel()
             contentOffsetObs?.invalidate()
             contentSizeObs?.invalidate()
             boundsObs?.invalidate()
@@ -7873,6 +7921,118 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
     }
 }
 
+/// Coalesces UIKit/KVO/geometry-driven SwiftUI state mutations across CoreAnimation VSync
+/// boundaries using `CADisplayLink`, ensuring at most ONE state write per rendered display
+/// frame even when TSan or heavy layout stalls a frame beyond 50ms.
+@MainActor
+private final class NextFrameCoalescer {
+    private final class WeakProxy: NSObject {
+        weak var owner: NextFrameCoalescer?
+        init(_ owner: NextFrameCoalescer) { self.owner = owner }
+        @objc func handleVSync(_ link: CADisplayLink) {
+            if let owner {
+                MainActor.assumeIsolated { owner.onVSync(link) }
+            } else {
+                link.invalidate()
+            }
+        }
+    }
+
+    private nonisolated(unsafe) var displayLink: CADisplayLink?
+    private var pendingAction: (() -> Void)?
+    private let minInterval: CFTimeInterval
+    private var readyAt: CFTimeInterval = 0
+    private var lastCommitAt: CFTimeInterval = 0
+    private var lastAppearHandledAt: CFTimeInterval = 0
+
+    init(minInterval: CFTimeInterval = 0) {
+        self.minInterval = minInterval
+    }
+
+    func markAppearHandled() {
+        lastAppearHandledAt = CACurrentMediaTime()
+    }
+
+    var elapsedSinceAppearHandled: CFTimeInterval {
+        CACurrentMediaTime() - lastAppearHandledAt
+    }
+
+    deinit {
+        displayLink?.invalidate()
+    }
+
+    func schedule(debounce: CFTimeInterval = 0, _ action: @escaping () -> Void) {
+        pendingAction = action
+        let now = CACurrentMediaTime()
+        let nextAllowed = minInterval > 0 ? (lastCommitAt + minInterval) : 0
+        readyAt = max(now + debounce, nextAllowed)
+        guard displayLink == nil else { return }
+        let link = CADisplayLink(target: WeakProxy(self), selector: #selector(WeakProxy.handleVSync(_:)))
+        link.add(to: .main, forMode: .common)
+        displayLink = link
+    }
+
+    func cancel() {
+        pendingAction = nil
+        displayLink?.invalidate()
+        displayLink = nil
+    }
+
+    private func onVSync(_ link: CADisplayLink) {
+        guard let action = pendingAction else {
+            link.invalidate()
+            if displayLink === link { displayLink = nil }
+            return
+        }
+        let now = CACurrentMediaTime()
+        if now + 0.001 < readyAt {
+            return
+        }
+        pendingAction = nil
+        lastCommitAt = now
+        link.invalidate()
+        if displayLink === link { displayLink = nil }
+        action()
+    }
+}
+
+/// Batches `layoutGeometry` and `homeOverlayGlobalOrigin` updates from separate `.onGeometryChange`
+/// modifiers into a single next-VSync commit so root `NavigationStack` / `splitLayout` never
+/// re-evaluates twice within the same frame.
+@MainActor
+private final class RootGeometryCoalescer {
+    private let coalescer = NextFrameCoalescer()
+    private var pendingGeometry: AdaptiveLayoutGeometry? = nil
+    private var pendingOrigin: CGPoint? = nil
+
+    func enqueueGeometry(
+        _ geometry: AdaptiveLayoutGeometry,
+        commit: @escaping (AdaptiveLayoutGeometry?, CGPoint?) -> Void
+    ) {
+        pendingGeometry = geometry
+        scheduleCommit(commit)
+    }
+
+    func enqueueOrigin(
+        _ origin: CGPoint,
+        commit: @escaping (AdaptiveLayoutGeometry?, CGPoint?) -> Void
+    ) {
+        pendingOrigin = origin
+        scheduleCommit(commit)
+    }
+
+    private func scheduleCommit(_ commit: @escaping (AdaptiveLayoutGeometry?, CGPoint?) -> Void) {
+        coalescer.schedule { [weak self] in
+            guard let self else { return }
+            let geo = self.pendingGeometry
+            let origin = self.pendingOrigin
+            self.pendingGeometry = nil
+            self.pendingOrigin = nil
+            commit(geo, origin)
+        }
+    }
+}
+
 /// Isolated pin state for the home workbench chrome (workspace toolbar + optional status filter).
 /// Only observed by `InlineWorkbenchChromeRow` and `PinnedWorkbenchChromeOverlay` so scrolling
 /// never triggers `ConversationListView.body` recomputation.
@@ -7881,34 +8041,30 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
 private final class WorkbenchChromePinState {
     private(set) var isPinned: Bool = false
     @ObservationIgnored private var pendingPinned: Bool? = nil
-    @ObservationIgnored private var commitWorkItem: DispatchWorkItem? = nil
+    @ObservationIgnored private let coalescer = NextFrameCoalescer(minInterval: 0.032)
 
     func update(isPinned next: Bool) {
         if pendingPinned == next { return }
         if pendingPinned == nil && isPinned == next { return }
         pendingPinned = next
-        guard commitWorkItem == nil else { return }
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.commitWorkItem = nil
-            guard let target = self.pendingPinned else { return }
+        coalescer.schedule { [weak self] in
+            guard let self, let target = self.pendingPinned else { return }
             self.pendingPinned = nil
             if self.isPinned != target {
                 self.isPinned = target
             }
         }
-        commitWorkItem = work
-        DispatchQueue.main.async(execute: work)
     }
 
     func reset() {
-        commitWorkItem?.cancel()
-        commitWorkItem = nil
+        coalescer.cancel()
         pendingPinned = nil
         if isPinned {
-            DispatchQueue.main.async { [weak self] in
+            coalescer.schedule { [weak self] in
                 guard let self, self.pendingPinned == nil else { return }
-                self.isPinned = false
+                if self.isPinned {
+                    self.isPinned = false
+                }
             }
         }
     }
@@ -7955,8 +8111,7 @@ private final class ListEdgeJumpState {
     private(set) var jumpToTopActive: Bool = false
     private(set) var opacity: Double = 0.0
     @ObservationIgnored private var pendingPair: (old: ListScrollMetrics, new: ListScrollMetrics)? = nil
-    @ObservationIgnored private var commitWorkItem: DispatchWorkItem? = nil
-    @ObservationIgnored private var lastCommitAt: CFTimeInterval = 0
+    @ObservationIgnored private let coalescer = NextFrameCoalescer(minInterval: 0.05)
 
     func update(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
         if let existing = pendingPair {
@@ -7964,19 +8119,11 @@ private final class ListEdgeJumpState {
         } else {
             pendingPair = (oldMetrics, newMetrics)
         }
-        guard commitWorkItem == nil else { return }
-        let elapsed = CACurrentMediaTime() - lastCommitAt
-        let delay = max(0.016, 0.05 - elapsed)
-        let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.commitWorkItem = nil
-            guard let pair = self.pendingPair else { return }
+        coalescer.schedule { [weak self] in
+            guard let self, let pair = self.pendingPair else { return }
             self.pendingPair = nil
-            self.lastCommitAt = CACurrentMediaTime()
             self.commit(oldMetrics: pair.old, newMetrics: pair.new)
         }
-        commitWorkItem = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func commit(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
