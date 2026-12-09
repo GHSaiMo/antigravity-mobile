@@ -16,6 +16,7 @@ const (
 	LaunchReasonNonInteractiveSession = "non_interactive_session"
 	LaunchReasonGUISessionUnavailable = "gui_session_unavailable"
 	LaunchReasonUnsupportedOS         = "unsupported_os"
+	LaunchReasonProfileIsolated       = "profile_isolated"
 )
 
 // Sentinel errors returned by LaunchDesktopApp so HTTP handlers can map them to structured codes.
@@ -24,6 +25,7 @@ var (
 	ErrDesktopNonInteractiveSession = errors.New("gateway is running in a non-interactive session (Windows Session 0)")
 	ErrDesktopGUISessionUnavailable = errors.New("no active graphical desktop session available")
 	ErrDesktopUnsupportedOS         = errors.New("desktop launch is not supported on this OS")
+	ErrDesktopProfileIsolated       = errors.New("remote desktop launch is disabled in isolated profile mode")
 )
 
 // DesktopLaunchCapability reports whether this host can launch the local Antigravity Desktop app
@@ -182,11 +184,20 @@ func appendDesktopProxyEnv(env []string, opts DesktopLaunchOptions) []string {
 
 // ProbeDesktopLaunchCapability probes whether the current host and session can launch Antigravity Desktop.
 func ProbeDesktopLaunchCapability() DesktopLaunchCapability {
+	if StrictDataDirPinningEnabled() {
+		return DesktopLaunchCapability{
+			CanLaunch: false,
+			Reason:    LaunchReasonProfileIsolated,
+		}
+	}
 	return probeDesktopLaunchCapabilityOS()
 }
 
 // LaunchDesktopApp launches the local Antigravity Desktop application (or Linux systemd service)
 // using strictly host-resolved whitelisted paths.
 func LaunchDesktopApp(opts DesktopLaunchOptions) error {
+	if StrictDataDirPinningEnabled() {
+		return ErrDesktopProfileIsolated
+	}
 	return launchDesktopAppOS(opts)
 }

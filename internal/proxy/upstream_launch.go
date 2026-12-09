@@ -387,6 +387,8 @@ func classifyDesktopLaunchErrCode(err error) (int, string) {
 		return http.StatusConflict, inspector.LaunchReasonAppNotFound
 	case errors.Is(err, inspector.ErrDesktopUnsupportedOS):
 		return http.StatusConflict, inspector.LaunchReasonUnsupportedOS
+	case errors.Is(err, inspector.ErrDesktopProfileIsolated):
+		return http.StatusConflict, inspector.LaunchReasonProfileIsolated
 	default:
 		return http.StatusInternalServerError, "launch_failed"
 	}
@@ -483,6 +485,24 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 			"Aucune session graphique active n'est disponible sur l'ordinateur pour ouvrir Antigravity. Connectez-vous au bureau ou utilisez `mgy -cli` sans interface.",
 			"Tidak ada sesi desktop grafis yang aktif di komputer untuk membuka Antigravity. Masuk ke desktop atau gunakan mode tanpa antarmuka `mgy -cli`.",
 			"ไม่มีเซสชันเดสก์ท็อปแบบกราฟิกที่ใช้งานอยู่บนคอมพิวเตอร์สำหรับเปิด Antigravity กรุณาลงชื่อเข้าใช้เดสก์ท็อปหรือใช้โหมดไร้หน้าจอ `mgy -cli`",
+		)
+	case inspector.LaunchReasonProfileIsolated:
+		return i18n.T14For(
+			uiLang,
+			"当前网关运行在隔离配置（--profile / --antigravity-data-dir）模式下，已禁用远程桌面唤醒以避免误启动主默认 Antigravity；请在电脑端手动启动对应分身实例",
+			"目前閘道執行於隔離設定檔（--profile / --antigravity-data-dir）模式，已停用遠端桌面喚醒以避免誤啟動主預設 Antigravity；請在電腦端手動啟動對應分身實例",
+			"Remote desktop launch is disabled in isolated profile mode (--profile / --antigravity-data-dir) to avoid waking the primary default Antigravity app. Launch the target profile instance on your computer instead.",
+			"分離プロファイルモード（--profile / --antigravity-data-dir）では、既定の Antigravity を誤起動しないようリモートデスクトップ起動を無効にしています。PC 側で対象プロファイルを起動してください。",
+			"Yalıtılmış profil modunda (--profile / --antigravity-data-dir) varsayılan Antigravity uygulamasını yanlışlıkla başlatmamak için uzaktan masaüstü başlatma devre dışıdır. Hedef profili bilgisayardan başlatın.",
+			"Khởi chạy desktop từ xa bị tắt trong chế độ hồ sơ cô lập (--profile / --antigravity-data-dir) để tránh mở nhầm Antigravity mặc định. Hãy mở đúng hồ sơ trên máy tính.",
+			"격리 프로필 모드(--profile / --antigravity-data-dir)에서는 기본 Antigravity 앱이 잘못 실행되는 것을 막기 위해 원격 데스크톱 실행이 비활성화됩니다. 컴퓨터에서 해당 프로필을 직접 실행하세요.",
+			"A inicialização remota do desktop está desativada no modo de perfil isolado (--profile / --antigravity-data-dir) para evitar abrir o Antigravity padrão. Inicie o perfil desejado no computador.",
+			"Удалённый запуск рабочего стола отключён в режиме изолированного профиля (--profile / --antigravity-data-dir), чтобы случайно не запустить основной Antigravity. Запустите нужный профиль на компьютере.",
+			"El inicio remoto de escritorio está desactivado en modo de perfil aislado (--profile / --antigravity-data-dir) para evitar abrir la app Antigravity predeterminada. Inicia el perfil correspondiente en tu computadora.",
+			"Der Remote-Desktop-Start ist im isolierten Profilmodus (--profile / --antigravity-data-dir) deaktiviert, um nicht versehentlich die Standard-Antigravity-App zu starten. Starte das gewünschte Profil direkt am Computer.",
+			"Le lancement distant du bureau est désactivé en mode profil isolé (--profile / --antigravity-data-dir) afin d'éviter de réveiller l'application Antigravity par défaut. Lancez le profil cible sur votre ordinateur.",
+			"Peluncuran desktop jarak jauh dinonaktifkan pada mode profil terisolasi (--profile / --antigravity-data-dir) agar tidak salah membuka Antigravity default. Jalankan profil target langsung di komputer Anda.",
+			"ปิดการเปิดแอปเดสก์ท็อปจากระยะไกลในโหมดโปรไฟล์แยก (--profile / --antigravity-data-dir) เพื่อป้องกันการเปิด Antigravity หลักโดยไม่ตั้งใจ กรุณาเปิดโปรไฟล์เป้าหมายบนคอมพิวเตอร์ของคุณ",
 		)
 	case inspector.LaunchReasonAppNotFound:
 		return i18n.T14For(

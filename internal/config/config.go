@@ -152,6 +152,26 @@ func ResolveParaGravityAntigravityDataDir(profile string) string {
 	return filepath.Join(profileRoot, "home", ".gemini", "antigravity")
 }
 
+// NormalizeAntigravityDataDir normalizes a user-supplied Antigravity data directory path.
+// Supports both direct Antigravity data directories (e.g. .../home/.gemini/antigravity)
+// and ParaGravity profile root directories containing home/.gemini/antigravity.
+func NormalizeAntigravityDataDir(raw string) string {
+	cleaned := filepath.Clean(strings.TrimSpace(raw))
+	if cleaned == "" || cleaned == "." {
+		return ""
+	}
+	nested := filepath.Join(cleaned, "home", ".gemini", "antigravity")
+	if fi, err := os.Stat(nested); err == nil && fi.IsDir() {
+		return nested
+	}
+	if fi, err := os.Stat(filepath.Join(cleaned, "home")); err == nil && fi.IsDir() {
+		if _, err := os.Stat(filepath.Join(cleaned, "profile.json")); err == nil {
+			return nested
+		}
+	}
+	return cleaned
+}
+
 // GetDataDir returns the active configuration and data directory (~/.multigravity or MULTIGRAVITY_DATA_DIR).
 func GetDataDir() string {
 	if custom := strings.TrimSpace(os.Getenv("MULTIGRAVITY_DATA_DIR")); custom != "" {

@@ -19,6 +19,7 @@ import (
 const (
 	instanceLockFilename    = "gateway.lock"
 	runtimeMetadataFilename = "runtime.json"
+	profilePortFilename     = "profile_port"
 	runtimeMetadataSchema   = 1
 )
 
@@ -145,6 +146,46 @@ func runtimeMetadataPath(dataDir string) string {
 		return ""
 	}
 	return filepath.Join(dir, runtimeMetadataFilename)
+}
+
+// readPersistedProfilePort returns the previously persisted auto-selected port for a profile
+// data directory (<dataDir>/profile_port), or 0 when absent or invalid.
+func readPersistedProfilePort(dataDir string) int {
+	dir := absCleanPath(dataDir)
+	if dir == "" {
+		return 0
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, profilePortFilename))
+	if err != nil {
+		return 0
+	}
+	p, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || p < 1 || p > 65535 {
+		return 0
+	}
+	return p
+}
+
+// writePersistedProfilePort atomically persists the chosen auto-selected port for a profile
+// so mobile LAN endpoints remain stable across restarts.
+func writePersistedProfilePort(dataDir string, port int) error {
+	dir := absCleanPath(dataDir)
+	if dir == "" || port < 1 || port > 65535 {
+		return fmt.Errorf("invalid profile port persistence target")
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	target := filepath.Join(dir, profilePortFilename)
+	tmp := fmt.Sprintf("%s.tmp.%d", target, os.Getpid())
+	if err := os.WriteFile(tmp, []byte(strconv.Itoa(port)+"\n"), 0o600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, target); err != nil {
+		_ = os.Remove(tmp)
+		return err
+	}
+	return nil
 }
 
 // readLocalGatewayIDReadOnly reads the stable non-secret gateway_id for dataDir without

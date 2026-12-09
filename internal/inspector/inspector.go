@@ -710,11 +710,11 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		}
 	}
 
-	// When strict data-dir pinning is active (e.g. --profile / MGY_PROFILE or MGY_STRICT_DATA_DIR=1
-	// together with an explicit MGY_ANTIGRAVITY_DATA_DIR), never fall through to the unscoped OS
-	// process-table scan: doing so could silently attach to another account's language_server while
-	// the target profile is stopped or restarting.
-	if strictDataDirPinningEnabled() {
+	// When strict data-dir pinning is active (e.g. --profile / MGY_PROFILE or --antigravity-data-dir
+	// / MGY_STRICT_DATA_DIR=1), fail closed: never fall through to the unscoped OS process-table scan,
+	// which could silently attach to another account's language_server while the target profile is
+	// stopped or restarting.
+	if StrictDataDirPinningEnabled() {
 		i.setExternalCLIMissingCSRFPIDs(nil)
 		i.markUnhealthyWithReason(ReasonAntigravityNotRunning)
 		i.recordFailedScan()
@@ -906,6 +906,14 @@ func (i *Inspector) markUnhealthyWithReason(reason string) {
 				slog.Warn("[Inspector] ⚠️  检测到外部 Antigravity CLI (agy remote-control serve) 正在运行，但未生成 daemon/*.json 且启动参数缺少 --csrf_token（Token 仅在内存中，mgy 无法直接复用）；请按需二选一避免双进程分脑：方案 A（mgy 唯一托管）先停掉外部旧 agy 服务再运行 `mgy -cli` 或在 ~/.multigravity/.env 配置 MGY_AUTO_START_CLI=1；方案 B（外部独立托管，重启/升级 mgy 不中断任务）为外部 agy 传入随机 --csrf_token 启动并配置 MGY_PREFER_TARGET=cli 与 MGY_AUTO_START_CLI=0（详见 docs/agy_cli_guide.md）", "external_pids", conflictPIDs)
 			case ReasonLSNotReady:
 				slog.Info("[Inspector] ⏳ 检测到 Antigravity 已启动，等待 language_server 本地服务就绪...")
+			case ReasonAntigravityNotRunning:
+				if StrictDataDirPinningEnabled() {
+					if targetDir := explicitAntigravityDataDir(); targetDir != "" {
+						slog.Info("[Inspector] ⏳ 严格隔离模式已启用，等待目标实例写入 daemon 发现文件（不回退到默认账号）", "target_data_dir", targetDir)
+					} else {
+						slog.Warn("[Inspector] ⚠️  已启用 --profile 严格隔离模式，但未找到对应的 Antigravity 数据目录；请启动对应 ParaGravity 分身或传入 --antigravity-data-dir")
+					}
+				}
 			}
 		}
 	}
@@ -1018,12 +1026,15 @@ func explicitAntigravityDataDir() string {
 	return ""
 }
 
-func strictDataDirPinningEnabled() bool {
-	if explicitAntigravityDataDir() == "" {
-		return false
-	}
+// StrictDataDirPinningEnabled reports whether upstream discovery and Antigravity data-dir
+// resolution must stay strictly fail-closed to the explicitly pinned profile / data directory
+// (never falling back to default ~/.gemini/antigravity or unscoped OS process scans).
+func StrictDataDirPinningEnabled() bool {
 	if strings.TrimSpace(os.Getenv("MGY_PROFILE")) != "" || strings.TrimSpace(os.Getenv("MULTIGRAVITY_PROFILE")) != "" {
 		return true
+	}
+	if explicitAntigravityDataDir() == "" {
+		return false
 	}
 	for _, key := range []string{"MGY_STRICT_DATA_DIR", "MULTIGRAVITY_STRICT_DATA_DIR"} {
 		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
@@ -1044,7 +1055,11 @@ func DaemonDiscoveryDirsForScope(scope TargetScope) []string {
 		return []string{daemonDirOverride}
 	}
 
-	if explicitDir := explicitAntigravityDataDir(); explicitDir != "" && strictDataDirPinningEnabled() {
+	if StrictDataDirPinningEnabled() {
+		explicitDir := explicitAntigravityDataDir()
+		if explicitDir == "" {
+			return nil
+		}
 		if !scopeMatches(scope, IsAntigravityCLIDataDir(explicitDir)) {
 			return nil
 		}

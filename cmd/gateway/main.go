@@ -123,13 +123,35 @@ func main() {
 		os.Exit(1)
 	}
 
-	if _, err := applyGlobalProfileOverride(cliOpts.Profile, cliOpts.DataDir); err != nil {
+	if _, err := applyGlobalProfileOverride(cliOpts.Profile, cliOpts.DataDir, cliOpts.AntigravityDataDir); err != nil {
 		if cliOpts.JSON {
 			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
 		} else {
 			fmt.Fprintf(os.Stderr, "❌ %v\n", err)
 		}
 		os.Exit(1)
+	}
+
+	if cliOpts.AntigravityDataDir != "" {
+		if _, err := applyGlobalAntigravityDataDirOverride(cliOpts.AntigravityDataDir); err != nil {
+			if cliOpts.JSON {
+				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
+			} else {
+				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+			}
+			os.Exit(1)
+		}
+	}
+
+	if cliOpts.HostName != "" {
+		if err := applyGlobalHostNameOverride(cliOpts.HostName); err != nil {
+			if cliOpts.JSON {
+				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
+			} else {
+				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+			}
+			os.Exit(1)
+		}
 	}
 
 	if cliOpts.DataDir != "" {
@@ -262,7 +284,11 @@ func profileDefaultPort(profile string) int {
 func defaultPort() int {
 	port := 58900
 	if profile := config.ActiveProfile(); profile != "" {
-		port = profileDefaultPort(profile)
+		if persisted := readPersistedProfilePort(config.GetDataDir()); persisted > 0 {
+			port = persisted
+		} else {
+			port = profileDefaultPort(profile)
+		}
 	}
 	envPort := os.Getenv("MULTIGRAVITY_PORT")
 	if envPort != "" {
@@ -271,6 +297,70 @@ func defaultPort() int {
 		}
 	}
 	return port
+}
+
+// bindGatewayListener binds the gateway HTTP/WebSocket listener. When running in isolated
+// --profile auto-port mode (neither -port nor MULTIGRAVITY_PORT explicitly set), it reuses any
+// persisted profile port first, probes free ports in 58901..58999 (then an OS ephemeral port)
+// only if occupied, and persists the chosen port for stable mobile LAN endpoints across restarts.
+func bindGatewayListener(host string, requestedPort int, enableIPv6, autoProfilePort bool, dataDir, profile string) (net.Listener, string, string, bool, int, error) {
+	if !autoProfilePort {
+		listenNet, listenAddr, ipv6Active := resolveListenSpec(host, requestedPort, enableIPv6)
+		ln, err := net.Listen(listenNet, listenAddr)
+		if err != nil {
+			return nil, listenNet, listenAddr, ipv6Active, requestedPort, err
+		}
+		return ln, listenNet, listenAddr, ipv6Active, requestedPort, nil
+	}
+
+	candidates := make([]int, 0, 101)
+	seen := make(map[int]struct{}, 101)
+	addCandidate := func(p int) {
+		if p < 1 || p > 65535 {
+			return
+		}
+		if _, ok := seen[p]; ok {
+			return
+		}
+		seen[p] = struct{}{}
+		candidates = append(candidates, p)
+	}
+	if persisted := readPersistedProfilePort(dataDir); persisted > 0 {
+		addCandidate(persisted)
+	}
+	basePort := profileDefaultPort(profile)
+	addCandidate(requestedPort)
+	for offset := 0; offset < 99; offset++ {
+		addCandidate(58901 + ((basePort - 58901 + offset) % 99))
+	}
+
+	var lastErr error
+	for _, candPort := range candidates {
+		listenNet, listenAddr, ipv6Active := resolveListenSpec(host, candPort, enableIPv6)
+		ln, err := net.Listen(listenNet, listenAddr)
+		if err == nil {
+			_ = writePersistedProfilePort(dataDir, candPort)
+			return ln, listenNet, listenAddr, ipv6Active, candPort, nil
+		}
+		lastErr = err
+	}
+
+	// Final fallback: ask the OS for an ephemeral free port.
+	listenNet, listenAddr, ipv6Active := resolveListenSpec(host, 0, enableIPv6)
+	ln, err := net.Listen(listenNet, listenAddr)
+	if err != nil {
+		if lastErr != nil {
+			return nil, listenNet, listenAddr, ipv6Active, requestedPort, lastErr
+		}
+		return nil, listenNet, listenAddr, ipv6Active, requestedPort, err
+	}
+	actualPort := requestedPort
+	if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+		actualPort = tcpAddr.Port
+		_ = writePersistedProfilePort(dataDir, actualPort)
+		listenNet, listenAddr, ipv6Active = resolveListenSpec(host, actualPort, enableIPv6)
+	}
+	return ln, listenNet, listenAddr, ipv6Active, actualPort, nil
 }
 
 // resolveListenSpec determines the TCP network family and net.JoinHostPort address for the gateway listener.
@@ -747,12 +837,15 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	qrExplicitlySet := false
 	cliExplicitlySet := false
+	portExplicitlySet := false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "qr":
 			qrExplicitlySet = true
 		case "cli":
 			cliExplicitlySet = true
+		case "port":
+			portExplicitlySet = true
 		}
 	})
 	dualActive := *dualFlag && !hubCfg.Headless
@@ -795,11 +888,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	// Bind the TCP listener BEFORE touching ~/.multigravity/admin_token or starting background workers,
 	// so a duplicate `mgy` launch fails fast without mutating or rotating credentials owned by the running instance.
 	// Defaults to IPv4-only ("tcp4"); opt-in `-ipv6` / MULTIGRAVITY_ENABLE_IPV6=1 (or explicit IPv6 -host) binds dual-stack ("tcp").
-	listenNet, listenAddr, ipv6Active := resolveListenSpec(*host, *port, *enableIPv6)
-	rawListener, err := net.Listen(listenNet, listenAddr)
+	activeProfile := config.ActiveProfile()
+	autoProfilePort := activeProfile != "" && !portExplicitlySet && strings.TrimSpace(os.Getenv("MULTIGRAVITY_PORT")) == ""
+	rawListener, listenNet, listenAddr, ipv6Active, boundPort, err := bindGatewayListener(*host, *port, *enableIPv6, autoProfilePort, activeDataDir, activeProfile)
 	if err != nil {
 		log.Fatalf("❌ Failed to bind server address %s (%s): %v", listenAddr, listenNet, err)
 	}
+	*port = boundPort
 	defer rawListener.Close()
 
 	// Optional dedicated native HTTPS listener (when both -tls-cert and -tls-key are configured).

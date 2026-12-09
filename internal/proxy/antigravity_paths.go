@@ -98,6 +98,7 @@ type agPathCacheKey struct {
 	scopedEnv   string
 	activeDir   string
 	preferCLI   bool
+	strictPin   bool
 }
 
 type agPathCacheEntry struct {
@@ -160,6 +161,7 @@ func computeAntigravityPathKey(home string, scope inspector.TargetScope, instanc
 			activeDir = ""
 		}
 	}
+	strictPin := inspector.StrictDataDirPinningEnabled()
 	return agPathCacheKey{
 		home:        home,
 		scope:       scope,
@@ -167,6 +169,7 @@ func computeAntigravityPathKey(home string, scope inspector.TargetScope, instanc
 		scopedEnv:   scopedEnv,
 		activeDir:   activeDir,
 		preferCLI:   preferCLITargetEnv(),
+		strictPin:   strictPin,
 	}
 }
 
@@ -192,6 +195,27 @@ func getOrBuildAntigravityPathEntryFor(home string, scope inspector.TargetScope,
 	agPathCacheMu.RUnlock()
 
 rebuild:
+
+	if key.strictPin {
+		var out []string
+		primary := ""
+		if key.explicitEnv != "" {
+			out = []string{key.explicitEnv}
+			primary = key.explicitEnv
+		}
+		entry := agPathCacheEntry{
+			candidates: out,
+			primaryDir: primary,
+			fetchedAt:  now,
+		}
+		agPathCacheMu.Lock()
+		if len(agPathCache) > 32 {
+			agPathCache = make(map[agPathCacheKey]agPathCacheEntry)
+		}
+		agPathCache[key] = entry
+		agPathCacheMu.Unlock()
+		return entry
+	}
 
 	var raw []string
 	if key.explicitEnv != "" {

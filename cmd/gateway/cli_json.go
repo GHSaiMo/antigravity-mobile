@@ -45,10 +45,12 @@ var cliCapabilitiesV1 = []string{
 }
 
 type globalCLIOptions struct {
-	JSON    bool
-	DataDir string
-	Profile string
-	Lang    string
+	JSON               bool
+	DataDir            string
+	Profile            string
+	AntigravityDataDir string
+	HostName           string
+	Lang               string
 }
 
 type cliJSONEnvelope struct {
@@ -66,9 +68,10 @@ type cliJSONError struct {
 	Details           map[string]any `json:"details,omitempty"`
 }
 
-// extractGlobalCLIFlags extracts --json, --data-dir, --profile, and --lang anywhere in args (up to "--")
-// so that --profile and --data-dir take effect before config.LoadDotEnv() and trailing flags such as
-// `mgy clear <id> --json` work uniformly across all subcommands.
+// extractGlobalCLIFlags extracts --json, --data-dir, --profile, --antigravity-data-dir,
+// --host-name, and --lang anywhere in args (up to "--") so that profile/data-dir/host overrides
+// take effect before config.LoadDotEnv() and trailing flags such as `mgy clear <id> --json`
+// work uniformly across all subcommands.
 func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 	var opts globalCLIOptions
 	filtered := make([]string, 0, len(args))
@@ -148,6 +151,54 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 			continue
 		}
 
+		// --antigravity-data-dir / -antigravity-data-dir / --antigravity-data-dir=<path>
+		if arg == "--antigravity-data-dir" || arg == "-antigravity-data-dir" {
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a directory path value", arg)
+				}
+				continue
+			}
+			opts.AntigravityDataDir = strings.TrimSpace(args[i+1])
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "--antigravity-data-dir=") || strings.HasPrefix(arg, "-antigravity-data-dir=") {
+			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
+			if rawVal == "" {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a non-empty directory path", arg[:strings.IndexByte(arg, '=')])
+				}
+				continue
+			}
+			opts.AntigravityDataDir = rawVal
+			continue
+		}
+
+		// --host-name / -host-name / --host-name=<name>
+		if arg == "--host-name" || arg == "-host-name" {
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a host display name value", arg)
+				}
+				continue
+			}
+			opts.HostName = strings.TrimSpace(args[i+1])
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "--host-name=") || strings.HasPrefix(arg, "-host-name=") {
+			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
+			if rawVal == "" {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a non-empty host display name", arg[:strings.IndexByte(arg, '=')])
+				}
+				continue
+			}
+			opts.HostName = rawVal
+			continue
+		}
+
 		// --lang / -lang / --lang=<val> / -lang=<val>
 		if arg == "--lang" || arg == "-lang" {
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
@@ -173,11 +224,45 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 	return filtered, opts, parseErr
 }
 
+// applyGlobalAntigravityDataDirOverride applies --antigravity-data-dir before config.LoadDotEnv(),
+// setting MGY_ANTIGRAVITY_DATA_DIR and enabling strict fail-closed pinning (MGY_STRICT_DATA_DIR=1).
+func applyGlobalAntigravityDataDirOverride(dir string) (string, error) {
+	trimmed := strings.TrimSpace(dir)
+	if trimmed == "" {
+		return "", nil
+	}
+	expanded := expandHomePath(trimmed)
+	if abs, err := filepath.Abs(expanded); err == nil {
+		expanded = abs
+	}
+	normalized := config.NormalizeAntigravityDataDir(expanded)
+	if normalized == "" {
+		return "", fmt.Errorf("invalid --antigravity-data-dir path: %q", dir)
+	}
+	if err := os.Setenv("MGY_ANTIGRAVITY_DATA_DIR", normalized); err != nil {
+		return "", err
+	}
+	if err := os.Setenv("MGY_STRICT_DATA_DIR", "1"); err != nil {
+		return "", err
+	}
+	return normalized, nil
+}
+
+// applyGlobalHostNameOverride applies --host-name before config.LoadDotEnv() so DefaultGatewayName()
+// announces the requested host display name across pairing, Multi-Host switcher, and push notifications.
+func applyGlobalHostNameOverride(hostName string) error {
+	trimmed := strings.TrimSpace(hostName)
+	if trimmed == "" {
+		return nil
+	}
+	return os.Setenv("MGY_GATEWAY_NAME", trimmed)
+}
+
 // applyGlobalProfileOverride validates and activates --profile (or MGY_PROFILE / MULTIGRAVITY_PROFILE)
 // before config.LoadDotEnv(), isolating MULTIGRAVITY_DATA_DIR into ~/.multigravity/profiles/<name>
-// unless an explicit --data-dir or MULTIGRAVITY_DATA_DIR was provided, and auto-binding ParaGravity's
-// isolated Antigravity data directory when present on disk.
-func applyGlobalProfileOverride(cliProfile, explicitDataDir string) (string, error) {
+// unless an explicit --data-dir or MULTIGRAVITY_DATA_DIR was provided, enabling strict LS pinning,
+// and auto-binding ParaGravity's isolated Antigravity data directory when present on disk.
+func applyGlobalProfileOverride(cliProfile, explicitDataDir, explicitAntigravityDir string) (string, error) {
 	raw := strings.TrimSpace(cliProfile)
 	if raw == "" {
 		raw = strings.TrimSpace(os.Getenv("MGY_PROFILE"))
@@ -195,6 +280,9 @@ func applyGlobalProfileOverride(cliProfile, explicitDataDir string) (string, err
 	if err := os.Setenv("MGY_PROFILE", profile); err != nil {
 		return "", err
 	}
+	if err := os.Setenv("MGY_STRICT_DATA_DIR", "1"); err != nil {
+		return "", err
+	}
 
 	if strings.TrimSpace(explicitDataDir) == "" && strings.TrimSpace(os.Getenv("MULTIGRAVITY_DATA_DIR")) == "" {
 		profileDir, err := config.GetProfileDataDir(profile)
@@ -206,7 +294,8 @@ func applyGlobalProfileOverride(cliProfile, explicitDataDir string) (string, err
 		}
 	}
 
-	if strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")) == "" &&
+	if strings.TrimSpace(explicitAntigravityDir) == "" &&
+		strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")) == "" &&
 		strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")) == "" {
 		if agDir := config.ResolveParaGravityAntigravityDataDir(profile); agDir != "" {
 			_ = os.Setenv("MGY_ANTIGRAVITY_DATA_DIR", agDir)
