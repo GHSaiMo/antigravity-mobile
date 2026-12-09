@@ -4,11 +4,11 @@ import Foundation
 
 /// 外部推送渠道服务商类型，与网关 `internal/notifier/webhook_store.go` 保持 1:1 契约对齐。
 public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifiable, Codable, Sendable {
-    case bark, feishu, dingtalk, telegram, webhook
+    case bark, feishu, dingtalk, telegram, discord, slack, webhook
 
     public var id: String { rawValue }
 
-    /// 列表圆角头像短字（简中「飞/钉」、繁中「飛/釘」、其余 12 语种「FS/DT」，避免在非中文界面泄漏汉字）。
+    /// 列表圆角头像短字（简中「飞/钉」、繁中「飛/釘」、其余 12 语种「FS/DT」，新增 Discord「DC」与 Slack「SL」）。
     public var avatarText: String {
         switch self {
         case .bark: return "B"
@@ -25,6 +25,8 @@ public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifia
             case .latin: return "DT"
             }
         case .telegram: return "TG"
+        case .discord: return "DC"
+        case .slack: return "SL"
         case .webhook: return "WH"
         }
     }
@@ -49,17 +51,46 @@ public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifia
         return .latin
     }
 
+    /// 当前界面是否为简体中文（Plan A 4-vs-4 渠道分区唯一判断口径：简中走国内 4 项，其余 13 语种含繁中走海外 4 项）。
+    public static var isSimplifiedChineseLocale: Bool {
+        currentAvatarScript == .zhHans
+    }
+
+    /// 新建渠道时的语种默认渠道类型：简体中文默认 Bark，其余 13 语种默认 Telegram。
+    public static func defaultType(isSimplifiedChinese: Bool = isSimplifiedChineseLocale) -> ExternalPushChannelType {
+        isSimplifiedChinese ? .bark : .telegram
+    }
+
+    /// 4-vs-4 语种自适应新建/编辑渠道列表：
+    /// - 简体中文：`[bark, feishu, dingtalk, webhook]`
+    /// - 其余 13 语种（含繁体中文）：`[telegram, discord, slack, webhook]`
+    /// - 若编辑已有跨语种旧渠道（`current` 不在当前 4 项中），保留追加该类型以确保零数据丢失、可随时编辑查看。
+    public static func selectableCases(
+        including current: ExternalPushChannelType? = nil,
+        isSimplifiedChinese: Bool = isSimplifiedChineseLocale
+    ) -> [ExternalPushChannelType] {
+        var list: [ExternalPushChannelType] = isSimplifiedChinese
+            ? [.bark, .feishu, .dingtalk, .webhook]
+            : [.telegram, .discord, .slack, .webhook]
+        if let current, !list.contains(current) {
+            list.append(current)
+        }
+        return list
+    }
+
     public var displayName: String {
         switch self {
         case .bark: return "Bark"
         case .feishu: return String(localized: "飞书")
         case .dingtalk: return String(localized: "钉钉")
         case .telegram: return "Telegram"
+        case .discord: return "Discord"
+        case .slack: return "Slack"
         case .webhook: return String(localized: "通用 Webhook")
         }
     }
 
-    /// 5 渠道分段选择器紧凑标签，避免窄屏截断。
+    /// 4 渠道分段选择器紧凑标签，避免窄屏截断。
     public var segmentedLabel: String {
         switch self {
         case .bark: return "Bark"
@@ -68,6 +99,8 @@ public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifia
             return label.contains("/") ? "Feishu" : label
         case .dingtalk: return String(localized: "钉钉")
         case .telegram: return "Telegram"
+        case .discord: return "Discord"
+        case .slack: return "Slack"
         case .webhook: return "Webhook"
         }
     }
@@ -80,6 +113,8 @@ public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifia
         case .feishu: return "https://open.feishu.cn/open-apis/bot/v2/hook/..."
         case .dingtalk: return "https://oapi.dingtalk.com/robot/send?access_token=..."
         case .telegram: return ""
+        case .discord: return "https://discord.com/api/webhooks/..."
+        case .slack: return "https://hooks.slack.com/services/..."
         case .webhook: return "https://example.com/webhook"
         }
     }
@@ -89,18 +124,19 @@ public nonisolated enum ExternalPushChannelType: String, CaseIterable, Identifia
         case .bark: return String(localized: "加密密钥")
         case .feishu, .dingtalk: return String(localized: "加签密钥")
         case .telegram: return "Bot Token"
+        case .discord, .slack: return ""
         case .webhook: return String(localized: "签名密钥")
         }
     }
 
-    /// 飞书 / 钉钉 / 通用 Webhook 共用 `secret` / `clear_secret` 字段。
+    /// 飞书 / 钉钉 / 通用 Webhook 共用 `secret` / `clear_secret` 字段（Discord / Slack 无需密钥）。
     public var usesSigningSecret: Bool {
         self == .feishu || self == .dingtalk || self == .webhook
     }
 
     public static func normalized(_ raw: String?) -> ExternalPushChannelType {
         let key = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return ExternalPushChannelType(rawValue: key) ?? .bark
+        return ExternalPushChannelType(rawValue: key) ?? defaultType()
     }
 }
 
@@ -316,24 +352,43 @@ public nonisolated struct ExternalPushChannel: Identifiable, Codable, Equatable,
         return copy
     }
 
-    /// 演示模式内置夹具（覆盖 Bark E2EE + 飞书加签 + 环境变量钉钉）。
+    /// 演示模式内置夹具（按语种分区：简体中文展示国内 3 渠道，其余 13 语种展示 Telegram / Discord / Slack 国际 3 渠道）。
     public static func demoFixtures() -> [ExternalPushChannel] {
-        [
+        if ExternalPushChannelType.isSimplifiedChineseLocale {
+            return [
+                ExternalPushChannel(
+                    id: "demo-bark-1", type: "bark", name: "Bark 备用机",
+                    urlMasked: "https://api.day.app/a9k2***f1x8", hasURL: true,
+                    hasEncryptionKey: true, group: "Antigravity", autoRecall: true
+                ),
+                ExternalPushChannel(
+                    id: "demo-feishu-1", type: "feishu", name: "飞书项目群",
+                    events: ["action", "proceed", "complete", "stall"],
+                    urlMasked: "https://open.feishu.cn/open-apis/bot/v2/hook/8d2a***91c4",
+                    hasURL: true, hasSecret: true, autoRecall: false, webBaseURL: "https://mgy.example.com"
+                ),
+                ExternalPushChannel(
+                    id: "demo-env-dingtalk-1", type: "dingtalk", name: "运维钉钉群",
+                    source: "env", urlMasked: "https://oapi.dingtalk.com/robot/send?access_token=***",
+                    hasURL: true, hasSecret: true, autoRecall: false
+                ),
+            ]
+        }
+        return [
             ExternalPushChannel(
-                id: "demo-bark-1", type: "bark", name: String(localized: "主力 iPhone"),
-                urlMasked: "https://api.day.app/a9k2***f1x8", hasURL: true,
-                hasEncryptionKey: true, group: "Antigravity", autoRecall: true
+                id: "demo-telegram-1", type: "telegram", name: String(localized: "Telegram 通知"),
+                hasBotToken: true, chatID: "-1001928374650", autoRecall: false
             ),
             ExternalPushChannel(
-                id: "demo-feishu-1", type: "feishu", name: String(localized: "研发值班群"),
+                id: "demo-discord-1", type: "discord", name: String(localized: "Discord 开发频道"),
                 events: ["action", "proceed", "complete", "stall"],
-                urlMasked: "https://open.feishu.cn/open-apis/bot/v2/hook/8d2a***91c4",
-                hasURL: true, hasSecret: true, autoRecall: false, webBaseURL: "https://mgy.example.com"
+                urlMasked: "https://discord.com/api/webhooks/1294***8812/***",
+                hasURL: true, autoRecall: false, webBaseURL: "https://mgy.example.com"
             ),
             ExternalPushChannel(
-                id: "demo-env-dingtalk-1", type: "dingtalk", name: String(localized: "钉钉机器人"),
-                source: "env", urlMasked: "https://oapi.dingtalk.com/robot/send?access_token=***",
-                hasURL: true, hasSecret: true, autoRecall: false
+                id: "demo-env-slack-1", type: "slack", name: String(localized: "Slack 值班频道"),
+                source: "env", urlMasked: "https://hooks.slack.com/services/T04A***/B07K***/***",
+                hasURL: true, autoRecall: false
             ),
         ]
     }
@@ -453,7 +508,7 @@ public nonisolated enum ExternalPushValidator {
 
 public nonisolated struct ExternalPushChannelDraft: Equatable, Sendable {
     public let existingChannel: ExternalPushChannel?
-    public var type: ExternalPushChannelType = .bark
+    public var type: ExternalPushChannelType = ExternalPushChannelType.defaultType()
     public var name: String = ""
     public var enabled: Bool = true
     public var lang: String = ""
@@ -472,7 +527,10 @@ public nonisolated struct ExternalPushChannelDraft: Equatable, Sendable {
     public var clickMode: ExternalPushClickMode = .auto
     public var webBaseURL: String = ""
 
-    public init(existingChannel: ExternalPushChannel? = nil, defaultType: ExternalPushChannelType = .bark) {
+    public init(
+        existingChannel: ExternalPushChannel? = nil,
+        defaultType: ExternalPushChannelType = ExternalPushChannelType.defaultType()
+    ) {
         self.existingChannel = existingChannel
         if let ch = existingChannel {
             type = ch.channelType
@@ -602,6 +660,9 @@ public nonisolated struct ExternalPushChannelDraft: Equatable, Sendable {
             let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
             if !trimmedURL.isEmpty { payload["url"] = trimmedURL }
             applySecret(&payload, valueKey: "secret", clearKey: "clear_secret", rawValue: secret, clearFlag: clearSecret)
+        case .discord, .slack:
+            let trimmedURL = url.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmedURL.isEmpty { payload["url"] = trimmedURL }
         }
         return payload
     }

@@ -28,6 +28,8 @@ func setupPushChannelsTestRouter(t *testing.T, trustLAN bool) (http.Handler, *au
 	t.Setenv("DINGTALK_WEBHOOK_URL", "")
 	t.Setenv("TELEGRAM_BOT_TOKEN", "")
 	t.Setenv("TELEGRAM_CHAT_ID", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	t.Setenv("SLACK_WEBHOOK_URL", "")
 	t.Setenv("WEBHOOK_URL", "")
 
 	authStore, err := auth.NewAuthStore(filepath.Join(tmpHome, "auth.json"))
@@ -282,5 +284,85 @@ func TestPushChannelsRESTAPI_CRUD_Test_SSRF_And_LANRejection(t *testing.T) {
 	prefsGetAfter := doReq(http.MethodGet, "/api/v1/push/preferences", nil, pairedToken, "")
 	if prefsGetAfter.Code != http.StatusOK || !strings.Contains(prefsGetAfter.Body.String(), `"mute_app_push_when_external_active":true`) {
 		t.Fatalf("expected mute_app_push_when_external_active=true on subsequent GET, got %d %s", prefsGetAfter.Code, prefsGetAfter.Body.String())
+	}
+
+	// 12. Native Discord (204 No Content) and Slack (200 "ok") REST CRUD + Test + Env Toggle
+	var discordHits, slackHits int32
+	discordSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&discordHits, 1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer discordSrv.Close()
+	slackSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&slackHits, 1)
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer slackSrv.Close()
+
+	const (
+		dcRawTok = "SuperSecretDiscordWebhookToken_999"
+		slRawTok = "SuperSecretSlackWebhookToken_888"
+	)
+	dcCreate := doReq(http.MethodPost, "/api/v1/push/channels", map[string]any{
+		"type": "discord",
+		"name": "Dev Discord",
+		"url":  discordSrv.URL + "/api/webhooks/123456789012345678/" + dcRawTok,
+	}, pairedToken, "")
+	if dcCreate.Code != http.StatusOK || strings.Contains(dcCreate.Body.String(), dcRawTok) {
+		t.Fatalf("POST discord failed or leaked token: %d %s", dcCreate.Code, dcCreate.Body.String())
+	}
+	var dcResp struct {
+		Channel notifier.MaskedPushChannel `json:"channel"`
+	}
+	_ = json.Unmarshal(dcCreate.Body.Bytes(), &dcResp)
+	if dcResp.Channel.Type != notifier.PushChannelTypeDiscord || !dcResp.Channel.HasURL {
+		t.Fatalf("unexpected discord channel response: %+v", dcResp.Channel)
+	}
+	if rr := doReq(http.MethodPost, "/api/v1/push/channels/"+dcResp.Channel.ID+"/test", nil, pairedToken, ""); rr.Code != http.StatusOK {
+		t.Fatalf("POST discord /{id}/test failed: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doReq(http.MethodDelete, "/api/v1/push/channels/"+dcResp.Channel.ID, nil, pairedToken, ""); rr.Code != http.StatusOK {
+		t.Fatalf("DELETE discord failed: %d %s", rr.Code, rr.Body.String())
+	}
+
+	slCreate := doReq(http.MethodPost, "/api/v1/push/channels", map[string]any{
+		"type": "slack",
+		"name": "Ops Slack",
+		"url":  slackSrv.URL + "/services/T01234567/B01234567/" + slRawTok,
+	}, pairedToken, "")
+	if slCreate.Code != http.StatusOK || strings.Contains(slCreate.Body.String(), slRawTok) || strings.Contains(slCreate.Body.String(), "T01234567") {
+		t.Fatalf("POST slack failed or leaked secrets: %d %s", slCreate.Code, slCreate.Body.String())
+	}
+	var slResp struct {
+		Channel notifier.MaskedPushChannel `json:"channel"`
+	}
+	_ = json.Unmarshal(slCreate.Body.Bytes(), &slResp)
+	if slResp.Channel.Type != notifier.PushChannelTypeSlack || !slResp.Channel.HasURL {
+		t.Fatalf("unexpected slack channel response: %+v", slResp.Channel)
+	}
+	if rr := doReq(http.MethodPost, "/api/v1/push/channels/"+slResp.Channel.ID+"/test", nil, pairedToken, ""); rr.Code != http.StatusOK {
+		t.Fatalf("POST slack /{id}/test failed: %d %s", rr.Code, rr.Body.String())
+	}
+	if rr := doReq(http.MethodDelete, "/api/v1/push/channels/"+slResp.Channel.ID, nil, pairedToken, ""); rr.Code != http.StatusOK {
+		t.Fatalf("DELETE slack failed: %d %s", rr.Code, rr.Body.String())
+	}
+	if atomic.LoadInt32(&discordHits) != 1 || atomic.LoadInt32(&slackHits) != 1 {
+		t.Fatalf("expected 1 discord & 1 slack live test hit, got discord=%d slack=%d", atomic.LoadInt32(&discordHits), atomic.LoadInt32(&slackHits))
+	}
+
+	// Env-configured Discord & Slack support toggle-only PUT while blocking config mutation
+	t.Setenv("DISCORD_WEBHOOK_URL", discordSrv.URL+"/api/webhooks/123456789012345678/"+dcRawTok)
+	t.Setenv("SLACK_WEBHOOK_URL", slackSrv.URL+"/services/T01234567/B01234567/"+slRawTok)
+	for _, envID := range []string{"env-discord", "env-slack"} {
+		if rr := doReq(http.MethodPut, "/api/v1/push/channels/"+envID, map[string]any{"enabled": false}, pairedToken, ""); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"enabled":false`) {
+			t.Fatalf("toggle off %s failed: %d %s", envID, rr.Code, rr.Body.String())
+		}
+		if rr := doReq(http.MethodPut, "/api/v1/push/channels/"+envID, map[string]any{"name": "Illegal"}, pairedToken, ""); rr.Code != http.StatusForbidden {
+			t.Fatalf("expected 403 mutating %s, got %d %s", envID, rr.Code, rr.Body.String())
+		}
+		if rr := doReq(http.MethodPut, "/api/v1/push/channels/"+envID, map[string]any{"enabled": true}, pairedToken, ""); rr.Code != http.StatusOK || !strings.Contains(rr.Body.String(), `"enabled":true`) {
+			t.Fatalf("toggle on %s failed: %d %s", envID, rr.Code, rr.Body.String())
+		}
 	}
 }

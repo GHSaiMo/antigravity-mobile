@@ -1548,7 +1548,12 @@ private fun MainSettingsContent(
                     add(SearchTarget("网络诊断".loc, "network lan custom url probe diagnostics 网络 诊断 地址 局域网") { onOpenNetworkDiagnostics() })
                     add(SearchTarget("文件与存储".loc, "files storage upload transfer cache 文件 存储 缓存 预览 下载") { onOpenFilesAndStorage() })
                     add(SearchTarget("提醒内容".loc, "notification alert sound 通知 提醒 声音") { onOpenNotificationAlerts() })
-                    add(SearchTarget("外部推送渠道".loc, "bark feishu dingtalk telegram webhook external push 外部推送 飞书 钉钉 推送渠道") { onOpenExternalPushChannels() })
+                    val externalPushKeywords = if (L10n.currentLang == L10n.AppLang.ZH) {
+                        "bark feishu dingtalk webhook external push 外部推送 飞书 钉钉 推送渠道"
+                    } else {
+                        "telegram discord slack webhook external push notification alert"
+                    }
+                    add(SearchTarget("外部推送渠道".loc, externalPushKeywords) { onOpenExternalPushChannels() })
                     add(SearchTarget("宿主机更新".loc, "update changelog version 更新 版本 桌面端 网关") { onOpenHostUpdates() })
                 }
                 val hits = allTargets.filter {

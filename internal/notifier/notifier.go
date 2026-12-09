@@ -660,7 +660,7 @@ func (n *Notifier) AttachAPNsClient(client *APNsRelayClient, liveActivityEnabled
 	}
 }
 
-// AttachWebhookDispatcher attaches an external push channel dispatcher (Bark / Feishu / DingTalk / Telegram / Webhook).
+// AttachWebhookDispatcher attaches an external push channel dispatcher (Bark / Feishu / DingTalk / Telegram / Discord / Slack / Webhook).
 func (n *Notifier) AttachWebhookDispatcher(d *WebhookDispatcher) {
 	if n == nil {
 		return

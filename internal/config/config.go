@@ -51,7 +51,7 @@ type NotificationConfig struct {
 	FCMDeviceToken      string // Optional static Android device registration token
 	FCMEndpoint         string // Optional legacy direct FCM HTTP endpoint (empty means use stateless FCMRelayURL)
 
-	// External Push Channels (Bark / Feishu / DingTalk / Telegram / Generic Webhook)
+	// External Push Channels (Bark / Feishu / DingTalk / Telegram / Discord / Slack / Generic Webhook)
 	PushChannelsPath string // Persisted external push channel store path (defaults to ~/.multigravity/push_channels.json)
 	PushWebBaseURL   string // Optional explicit Web console base URL for push click buttons (MGY_PUSH_WEB_URL)
 }
@@ -60,7 +60,7 @@ type NotificationConfig struct {
 // All environment channels are default-OFF unless their required endpoint/token env vars are set.
 type EnvPushChannel struct {
 	ID            string
-	Type          string // "bark" | "feishu" | "dingtalk" | "telegram" | "webhook"
+	Type          string // "bark" | "feishu" | "dingtalk" | "telegram" | "discord" | "slack" | "webhook"
 	Name          string
 	URL           string
 	Secret        string
@@ -435,6 +435,26 @@ func GetEnvPushChannels() []EnvPushChannel {
 			URL:        strings.TrimRight(strings.TrimSpace(os.Getenv("TELEGRAM_API_BASE")), "/"),
 			BotToken:   tgToken,
 			ChatID:     tgChatID,
+			WebBaseURL: sharedWebURL,
+		})
+	}
+
+	if discordURL := strings.TrimSpace(os.Getenv("DISCORD_WEBHOOK_URL")); discordURL != "" {
+		channels = append(channels, EnvPushChannel{
+			ID:         "env-discord",
+			Type:       "discord",
+			Name:       "Discord (ENV)",
+			URL:        discordURL,
+			WebBaseURL: sharedWebURL,
+		})
+	}
+
+	if slackURL := strings.TrimSpace(os.Getenv("SLACK_WEBHOOK_URL")); slackURL != "" {
+		channels = append(channels, EnvPushChannel{
+			ID:         "env-slack",
+			Type:       "slack",
+			Name:       "Slack (ENV)",
+			URL:        slackURL,
 			WebBaseURL: sharedWebURL,
 		})
 	}

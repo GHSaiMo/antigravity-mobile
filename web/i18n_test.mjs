@@ -676,4 +676,27 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   assert.notEqual(iconInput.placeholder, "可选，留空默认使用内置 4 色状态图标", ".monospaced input with explicit data-i18n-placeholder must translate");
   assert.equal(/[\u4e00-\u9fff]/.test(iconInput.placeholder), false, "translated fr placeholder must not leak CJK");
   assert.equal(skippedInput.placeholder, "可选，留空默认使用内置 4 色状态图标", "data-i18n-skip must still block explicit data-i18n-placeholder");
+
+  // 3. Plan A dual-track external push copy & softened non-zh-CN TUN troubleshooting copy across all 13 packs
+  const intlEmptyKey = "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关";
+  const intlSubKey = "支持 Telegram、Discord、Slack 与 Webhook";
+  const domesticMentionRe = /(Bark|Feishu|Lark|DingTalk|飞书|飛書|钉钉|釘釘)/i;
+  for (const lang of PACK_LANGS) {
+    const pack = readPackJson(lang);
+    const emptyVal = pack.dict[intlEmptyKey];
+    const subVal = pack.dict[intlSubKey];
+    assert.equal(typeof emptyVal, "string", `${lang}.json missing ${intlEmptyKey}`);
+    assert.equal(typeof subVal, "string", `${lang}.json missing ${intlSubKey}`);
+    for (const providerName of ["Telegram", "Discord", "Slack", "Webhook"]) {
+      assert.ok(emptyVal.includes(providerName), `${lang}.json empty push desc must mention ${providerName}`);
+      assert.ok(subVal.includes(providerName), `${lang}.json push subtitle must mention ${providerName}`);
+    }
+    assert.equal(domesticMentionRe.test(emptyVal), false, `${lang}.json empty push desc must not mention domestic providers: ${emptyVal}`);
+    assert.equal(domesticMentionRe.test(subVal), false, `${lang}.json push subtitle must not mention domestic providers: ${subVal}`);
+    for (const [k, v] of Object.entries(pack.dict)) {
+      assert.equal(/\bTUN\b/.test(v), false, `${lang}.json[${k}] must not require TUN mode in non-zh-CN locale: ${v}`);
+    }
+  }
+  const htmlSource = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  assert.ok(htmlSource.includes("使用代理时请开启 TUN 模式"), "zh-CN index.html troubleshooting tip must stay intact");
 });

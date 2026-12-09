@@ -53,6 +53,7 @@ import com.antigravity.mobile.data.model.ExternalPushChannelDraft
 import com.antigravity.mobile.data.model.ExternalPushChannelType
 import com.antigravity.mobile.data.model.ExternalPushEventKey
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.util.L10n
 import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.launch
@@ -74,13 +75,20 @@ internal fun ExternalPushChannelEditorSubpageContent(
     val focusManager = LocalFocusManager.current
     val scope = rememberCoroutineScope()
 
+    val currentLang = L10n.currentLang
     var draft by remember(initialChannel) {
         mutableStateOf(
             if (initialChannel != null) {
                 ExternalPushChannelDraft.fromChannel(initialChannel)
             } else {
-                ExternalPushChannelDraft.forCreate()
+                ExternalPushChannelDraft.forCreate(ExternalPushChannelType.defaultTypeFor(currentLang))
             }
+        )
+    }
+    val availableTypes = remember(currentLang, draft.originalType, draft.type) {
+        ExternalPushChannelType.selectableTypes(
+            lang = currentLang,
+            editingType = draft.originalType ?: draft.type.takeIf { draft.isEditing }
         )
     }
     var isSaving by remember { mutableStateOf(false) }
@@ -162,8 +170,9 @@ internal fun ExternalPushChannelEditorSubpageContent(
                 )
             }
 
-            // 3. 5 渠道圆角胶囊分段切换器
+            // 3. 语种自适应服务商圆角胶囊分段切换器（4 项；编辑跨语种旧渠道时保留原类型）
             ProviderTypeSegmentedBar(
+                types = availableTypes,
                 selected = draft.type,
                 enabled = controlsEnabled,
                 colors = colors,

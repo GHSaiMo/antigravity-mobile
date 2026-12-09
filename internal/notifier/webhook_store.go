@@ -24,6 +24,8 @@ const (
 	PushChannelTypeFeishu   = "feishu"
 	PushChannelTypeDingTalk = "dingtalk"
 	PushChannelTypeTelegram = "telegram"
+	PushChannelTypeDiscord  = "discord"
+	PushChannelTypeSlack    = "slack"
 	PushChannelTypeWebhook  = "webhook"
 
 	PushChannelSourceStore = "store"
@@ -58,7 +60,7 @@ var canonicalPushEventOrder = []string{
 // PushChannel represents one configured external push destination (persisted in store or derived from .env).
 type PushChannel struct {
 	ID            string   `json:"id"`
-	Type          string   `json:"type"` // "bark" | "feishu" | "dingtalk" | "telegram" | "webhook"
+	Type          string   `json:"type"` // "bark" | "feishu" | "dingtalk" | "telegram" | "discord" | "slack" | "webhook"
 	Name          string   `json:"name"`
 	Enabled       bool     `json:"enabled"`
 	Source        string   `json:"source"` // "store" | "env"
@@ -630,7 +632,7 @@ func (s *WebhookChannelStore) normalizeAndValidate(ch PushChannel, allowDefaultN
 func validateChannelWith(ch PushChannel, urlValidator func(string) error, allowDefaultName bool) (PushChannel, error) {
 	ch.Type = strings.ToLower(strings.TrimSpace(ch.Type))
 	switch ch.Type {
-	case PushChannelTypeBark, PushChannelTypeFeishu, PushChannelTypeDingTalk, PushChannelTypeTelegram, PushChannelTypeWebhook:
+	case PushChannelTypeBark, PushChannelTypeFeishu, PushChannelTypeDingTalk, PushChannelTypeTelegram, PushChannelTypeDiscord, PushChannelTypeSlack, PushChannelTypeWebhook:
 	default:
 		return PushChannel{}, fmt.Errorf("%w: unsupported channel type %q", ErrInvalidChannel, ch.Type)
 	}
@@ -725,7 +727,7 @@ func validateChannelWith(ch PushChannel, urlValidator func(string) error, allowD
 			}
 		}
 
-	case PushChannelTypeFeishu, PushChannelTypeDingTalk, PushChannelTypeWebhook:
+	case PushChannelTypeFeishu, PushChannelTypeDingTalk, PushChannelTypeDiscord, PushChannelTypeSlack, PushChannelTypeWebhook:
 		if ch.URL == "" {
 			return PushChannel{}, fmt.Errorf("%w: webhook url is required", ErrInvalidChannel)
 		}
@@ -809,6 +811,10 @@ func defaultChannelNameForType(chType string) string {
 		return "DingTalk"
 	case PushChannelTypeTelegram:
 		return "Telegram"
+	case PushChannelTypeDiscord:
+		return "Discord"
+	case PushChannelTypeSlack:
+		return "Slack"
 	default:
 		return "Webhook"
 	}
@@ -904,13 +910,52 @@ func MaskChannelURL(chType, rawURL string) string {
 	cleanPath := strings.TrimRight(u.Path, "/")
 	if cleanPath != "" {
 		segs := strings.Split(cleanPath, "/")
-		if chType == PushChannelTypeTelegram {
+		switch chType {
+		case PushChannelTypeTelegram:
 			for i := range segs {
 				if strings.HasPrefix(strings.ToLower(segs[i]), "bot") && len(segs[i]) > 3 {
 					segs[i] = "bot***"
 				}
 			}
-		} else {
+		case PushChannelTypeDiscord:
+			// Standard Discord webhook: /api[/vN]/webhooks/<id>/<token>[/slack|/github]
+			// Always mask the token segment after /webhooks/<id>/, falling back to the last segment.
+			maskedToken := false
+			for i := 0; i < len(segs); i++ {
+				if strings.EqualFold(segs[i], "webhooks") && i+2 < len(segs) && segs[i+2] != "" {
+					segs[i+2] = maskSecretSegment(segs[i+2])
+					maskedToken = true
+					break
+				}
+			}
+			if !maskedToken {
+				lastIdx := len(segs) - 1
+				if lastIdx >= 0 && segs[lastIdx] != "" {
+					segs[lastIdx] = maskSecretSegment(segs[lastIdx])
+				}
+			}
+		case PushChannelTypeSlack:
+			// Standard Slack Incoming Webhook: /services/<T_ID>/<B_ID>/<token>
+			// Mask every secret segment after /services/, falling back to the last segment.
+			maskedService := false
+			for i := 0; i < len(segs); i++ {
+				if strings.EqualFold(segs[i], "services") && i+1 < len(segs) {
+					for j := i + 1; j < len(segs); j++ {
+						if segs[j] != "" {
+							segs[j] = maskSecretSegment(segs[j])
+							maskedService = true
+						}
+					}
+					break
+				}
+			}
+			if !maskedService {
+				lastIdx := len(segs) - 1
+				if lastIdx >= 0 && segs[lastIdx] != "" {
+					segs[lastIdx] = maskSecretSegment(segs[lastIdx])
+				}
+			}
+		default:
 			lastIdx := len(segs) - 1
 			if lastIdx >= 0 && segs[lastIdx] != "" {
 				if !(chType == PushChannelTypeDingTalk && segs[lastIdx] == "send") && segs[lastIdx] != "push" {

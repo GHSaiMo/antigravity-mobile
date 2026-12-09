@@ -10675,7 +10675,7 @@
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "**檢查網路與代理**：確保 `*.googleapis.com` 長連線（HTTP/2、gRPC）未被攔截（使用代理時請開啟 TUN 模式）"
+            "value": "**檢查網路與防火牆**：確保前往 `*.googleapis.com` 的 HTTP/2 與 gRPC 長連線未被 VPN、防火牆或代理攔截"
           }
         },
         "vi": {
@@ -10729,7 +10729,7 @@
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "**ตรวจสอบเครือข่ายและไฟร์วอลล์**: ตรวจสอบให้แน่ใจว่าการเชื่อมต่อ HTTP/2 และ gRPC ไปยัง `*.googleapis.com` ไม่ถูกบล็อกโดย VPN ไฟร์วอลล์ หรือพร็อกซี (เปิดโหมด TUN หากใช้พร็อกซี)"
+            "value": "**ตรวจสอบเครือข่ายและไฟร์วอลล์**: ตรวจสอบให้แน่ใจว่าการเชื่อมต่อ HTTP/2 และ gRPC ไปยัง `*.googleapis.com` ไม่ถูกบล็อกโดย VPN ไฟร์วอลล์ หรือพร็อกซี"
           }
         }
       }
@@ -285060,6 +285060,710 @@
         }
       }
     },
+    "Bark、飞书、钉钉与 Webhook": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk & Webhook"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk & Webhook"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk y Webhook"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk et Webhook"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk & Webhook"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark・Feishu・DingTalk・Webhook"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk 및 Webhook"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk e Webhook"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk и Webhook"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk และ Webhook"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk ve Webhook"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk và Webhook"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark、飞书、钉钉与 Webhook"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark、飛書、釘釘與 Webhook"
+          }
+        }
+      }
+    },
+    "Telegram、Discord、Slack 与 Webhook": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack & Webhook"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack & Webhook"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack y Webhook"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack et Webhook"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack & Webhook"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram・Discord・Slack・Webhook"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack 및 Webhook"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack e Webhook"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack и Webhook"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack และ Webhook"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack ve Webhook"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack và Webhook"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram、Discord、Slack 与 Webhook"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram、Discord、Slack 與 Webhook"
+          }
+        }
+      }
+    },
+    "支持 Bark、飞书、钉钉与通用 Webhook，配置以 0600 权限保存于本机网关": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unterstützt Bark, Feishu, DingTalk und allgemeine Webhook-Endpunkte; gespeichert auf dem lokalen Gateway mit 0600-Rechten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports Bark, Feishu, DingTalk, and generic Webhook. Configs are saved on your local gateway with 0600 permissions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible con Bark, Feishu, DingTalk y Webhook genérico; la configuración se guarda en el gateway local con permisos 0600"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prend en charge Bark, Feishu, DingTalk et Webhook générique ; configuration enregistrée sur le Gateway local avec droits 0600"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mendukung Bark, Feishu, DingTalk, dan Webhook umum; konfigurasi disimpan di gateway lokal dengan izin 0600"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark、Feishu、DingTalk、汎用 Webhook に対応。設定はローカルゲートウェイに 0600 権限で保存されます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk 및 일반 Webhook을 지원하며 설정은 로컬 게이트웨이에 0600 권한으로 저장돼요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatível com Bark, Feishu, DingTalk e Webhook genérico; configurações salvas no gateway local com permissão 0600"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддерживаются Bark, Feishu, DingTalk и универсальный Webhook; настройки сохраняются на локальном шлюзе с правами 0600"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รองรับ Bark, Feishu, DingTalk และ Webhook ทั่วไป โดยบันทึกการตั้งค่าไว้บน Gateway ในเครื่องด้วยสิทธิ์ 0600"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Bark, Feishu, DingTalk ve genel Webhook desteklenir; yapılandırma yerel ağ geçidinde 0600 izinleriyle saklanır"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỗ trợ Bark, Feishu, DingTalk và Webhook chung; cấu hình được lưu trên Gateway cục bộ với quyền 0600"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 Bark、飞书、钉钉与通用 Webhook，配置以 0600 权限保存于本机网关"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援 Bark、飛書、釘釘與通用 Webhook，設定以 0600 權限儲存於本機閘道"
+          }
+        }
+      }
+    },
+    "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Unterstützt Telegram, Discord, Slack und allgemeine Webhook-Endpunkte; gespeichert auf dem lokalen Gateway mit 0600-Rechten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Supports Telegram, Discord, Slack, and generic Webhook. Configs are saved on your local gateway with 0600 permissions."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatible con Telegram, Discord, Slack y Webhook genérico; la configuración se guarda en el gateway local con permisos 0600"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prend en charge Telegram, Discord, Slack et Webhook générique ; configuration enregistrée sur le Gateway local avec droits 0600"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mendukung Telegram, Discord, Slack, dan Webhook umum; konfigurasi disimpan di gateway lokal dengan izin 0600"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram、Discord、Slack、汎用 Webhook に対応。設定はローカルゲートウェイに 0600 権限で保存されます"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack 및 일반 Webhook을 지원하며 설정은 로컬 게이트웨이에 0600 권한으로 저장돼요"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Compatível com Telegram, Discord, Slack e Webhook genérico; configurações salvas no gateway local com permissão 0600"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Поддерживаются Telegram, Discord, Slack и универсальный Webhook; настройки сохраняются на локальном шлюзе с правами 0600"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "รองรับ Telegram, Discord, Slack และ Webhook ทั่วไป โดยบันทึกการตั้งค่าไว้บน Gateway ในเครื่องด้วยสิทธิ์ 0600"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram, Discord, Slack ve genel Webhook desteklenir; yapılandırma yerel ağ geçidinde 0600 izinleriyle saklanır"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hỗ trợ Telegram, Discord, Slack và Webhook chung; cấu hình được lưu trên Gateway cục bộ với quyền 0600"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "支援 Telegram、Discord、Slack 與通用 Webhook，設定以 0600 權限儲存於本機閘道"
+          }
+        }
+      }
+    },
+    "Telegram 通知": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram-Hinweise"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram Alerts"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alertas de Telegram"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alertes Telegram"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifikasi Telegram"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram 通知"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram 알림"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Alertas do Telegram"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Уведомления Telegram"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "แจ้งเตือน Telegram"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram Uyarıları"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Thông báo Telegram"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram 通知"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Telegram 通知"
+          }
+        }
+      }
+    },
+    "Discord 开发频道": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discord Dev-Kanal"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discord Dev Channel"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal Dev de Discord"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Salon Dev Discord"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Saluran Dev Discord"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discord 開発チャンネル"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discord 개발 채널"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Canal Dev do Discord"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канал разработки Discord"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่องพัฒนา Discord"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discord Geliştirme Kanalı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kênh Dev Discord"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discord 开发频道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Discord 開發頻道"
+          }
+        }
+      }
+    },
+    "Slack 值班频道": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack Bereitschaft"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack On-Call"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Guardia de Slack"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Astreinte Slack"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Siaga Slack"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack オンコール"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack 온콜 채널"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Plantão no Slack"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дежурный канал Slack"
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ช่องเวร Slack"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack Nöbet Kanalı"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kênh trực Slack"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack 值班频道"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Slack 值班頻道"
+          }
+        }
+      }
+    },
+    "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Halte auf der Startseite den Kontingentbalken gedrückt, um „Liste gruppieren“, „Statusfilter“ und „Branch-Badge“ schnell umzuschalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-press the quota bar on Home to quickly toggle List Grouping, Status Filter, and Branch Badge."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén pulsada la barra de cuota en Inicio para activar o desactivar rápidamente Agrupar lista, Filtro de estado e Insignia de rama."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez longuement sur la barre de quota sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état et Badge de branche."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekan lama bilah kuota di Beranda untuk mengaktifkan atau menonaktifkan Kelompokkan Daftar, Filter Status, dan Lencana Branch dengan cepat."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホーム画面のクォータバーを長押しすると、「リストをグループ化」「ステータス絞り込み」「ブランチラベル」を素早く切り替えられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 화면의 할당량 막대를 길게 누르면 ‘목록 그룹화’, ‘상태 필터’, ‘브랜치 배지’를 빠르게 켜고 끌 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha pressionada a barra de cota na tela inicial para alternar rapidamente Agrupar lista, Filtro de status e Selo de branch."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удерживайте шкалу квоты на главной, чтобы быстро переключать «Группировка списка», «Фильтр статуса» и «Метка ветки»."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กดค้างที่แถบโควตาบนหน้าหลักเพื่อเปิดหรือปิด \"จัดกลุ่มรายการ\", \"ตัวกรองสถานะ\" และ \"ป้ายสาขา\" ได้อย่างรวดเร็ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana ekranda kota çubuğuna uzun basarak Liste Gruplama, Durum Filtresi ve Dal Etiketi seçeneklerini hızla açıp kapatabilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn giữ thanh hạn mức trên Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái và Nhãn nhánh."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首頁長按額度條，也可快速開關「列表分組」「狀態篩選」與「分支標籤」。"
+          }
+        }
+      }
+    },
     "公网中继 24 小时流量已达上限": {
       "extractionState": "manual",
       "localizations": {
@@ -285412,94 +286116,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "รอให้หน้าต่างหมุนเวียน 24 ชั่วโมงคลายตัวแล้วลองใหม่ หรือติดตั้งรีเลย์ของคุณเองตามเอกสารคู่มือ"
-          }
-        }
-      }
-    },
-    "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": {
-      "localizations": {
-        "de": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Halte auf der Startseite den Kontingentbalken gedrückt, um „Liste gruppieren“, „Statusfilter“ und „Branch-Badge“ schnell umzuschalten."
-          }
-        },
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Long-press the quota bar on Home to quickly toggle List Grouping, Status Filter, and Branch Badge."
-          }
-        },
-        "es": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantén pulsada la barra de cuota en Inicio para activar o desactivar rápidamente Agrupar lista, Filtro de estado e Insignia de rama."
-          }
-        },
-        "fr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Appuyez longuement sur la barre de quota sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état et Badge de branche."
-          }
-        },
-        "id": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tekan lama bilah kuota di Beranda untuk mengaktifkan atau menonaktifkan Kelompokkan Daftar, Filter Status, dan Lencana Branch dengan cepat."
-          }
-        },
-        "ja": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ホーム画面のクォータバーを長押しすると、「リストをグループ化」「ステータス絞り込み」「ブランチラベル」を素早く切り替えられます。"
-          }
-        },
-        "ko": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "홈 화면의 할당량 막대를 길게 누르면 ‘목록 그룹화’, ‘상태 필터’, ‘브랜치 배지’를 빠르게 켜고 끌 수 있어요."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Mantenha pressionada a barra de cota na tela inicial para alternar rapidamente Agrupar lista, Filtro de status e Selo de branch."
-          }
-        },
-        "ru": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Удерживайте шкалу квоты на главной, чтобы быстро переключать «Группировка списка», «Фильтр статуса» и «Метка ветки»."
-          }
-        },
-        "th": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "กดค้างที่แถบโควตาบนหน้าหลักเพื่อเปิดหรือปิด \"จัดกลุ่มรายการ\", \"ตัวกรองสถานะ\" และ \"ป้ายสาขา\" ได้อย่างรวดเร็ว"
-          }
-        },
-        "tr": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ana ekranda kota çubuğuna uzun basarak Liste Gruplama, Durum Filtresi ve Dal Etiketi seçeneklerini hızla açıp kapatabilirsiniz."
-          }
-        },
-        "vi": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nhấn giữ thanh hạn mức trên Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái và Nhãn nhánh."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。"
-          }
-        },
-        "zh-Hant": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "在首頁長按額度條，也可快速開關「列表分組」「狀態篩選」與「分支標籤」。"
           }
         }
       }

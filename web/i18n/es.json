@@ -1702,7 +1702,7 @@
     "长按快捷菜单": "Menú rápido deslizante",
     "长按拖动手柄可精细选择局部文本": "Mantén y arrastra los controles para seleccionar texto específico",
     "长按聊天栏 Workflow 上滑直达": "Mantén presionado Workflow y desliza hacia arriba",
-    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " no estén bloqueadas por una VPN, firewall o proxy (activa el modo TUN si usas proxy)",
+    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " no estén bloqueadas por una VPN, firewall o proxy",
     "闪电": "Rápido",
     "队列": "Cola",
     "阶段性里程碑": "Hito celebrado",
@@ -3050,7 +3050,8 @@
     "添加外部推送渠道": "Agregar canal de push externo",
     "编辑推送渠道": "Editar canal de push",
     "暂未配置外部推送渠道": "No hay canales de push externos configurados",
-    "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关": "Compatible con Bark, Feishu / Lark, DingTalk, Telegram y Webhook genérico; la configuración se guarda en el gateway local con permisos 0600",
+    "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关": "Compatible con Telegram, Discord, Slack y Webhook genérico; la configuración se guarda en el gateway local con permisos 0600",
+    "支持 Telegram、Discord、Slack 与 Webhook": "Compatible con Telegram, Discord, Slack y Webhook.",
     "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。": "Las credenciales se guardan en el gateway local con permisos 0600 y solo se muestran enmascaradas; deja vacíos los campos de clave al editar para conservarlas.",
     "外部渠道启用时关闭 App 通知": "Silenciar push de la app con canales externos activos",
     "有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复": "Pausa las notificaciones APNs / FCM cuando un canal externo activo coincide con el evento para evitar duplicados. Se reanuda automáticamente si los canales externos están desactivados o no suscritos.",
@@ -3155,11 +3156,11 @@
     "分支标签": "Insignia de rama",
     "在首页会话卡片上显示当前所属分支（如 main）": "Mostrar la insignia de rama Git actual (p. ej. main) en las tarjetas de chat",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajusta la apariencia, el tamaño de fuente y el idioma, y personaliza por separado Vista de inicio, Vista de chat y Entrada e interacción.",
+    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Mantén pulsada o haz clic derecho en la barra de cuota en Inicio para activar o desactivar rápidamente Agrupar lista, Filtro de estado e Insignia de rama.",
     "公网中继 24 小时流量已达上限": "Límite de tráfico de 24 horas del relé público alcanzado",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Los datos transferidos a través del relé público gratuito en las últimas 24 horas para este túnel o IP de salida alcanzaron el límite antiabuso. El tráfico se limitó temporalmente para proteger los nodos.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Conecta el teléfono y la computadora a la misma red Wi-Fi local para acceso directo sin usar el relé público",
-    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Espera a que la ventana móvil de 24 horas se libere e inténtalo de nuevo, o despliega tu propio relé según la documentación",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Mantén pulsada o haz clic derecho en la barra de cuota en Inicio para activar o desactivar rápidamente Agrupar lista, Filtro de estado e Insignia de rama."
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Espera a que la ventana móvil de 24 horas se libere e inténtalo de nuevo, o despliega tu propio relé según la documentación"
   },
   "rules": [
     [

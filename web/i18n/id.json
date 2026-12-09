@@ -1702,7 +1702,7 @@
     "长按快捷菜单": "Menu Geser Cepat",
     "长按拖动手柄可精细选择局部文本": "Tekan lama pegangan seret untuk memilih teks tertentu",
     "长按聊天栏 Workflow 上滑直达": "Tekan lama Workflow di kotak input lalu geser ke atas",
-    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " tidak diblokir oleh VPN, firewall, atau proxy (aktifkan mode TUN jika memakai proxy)",
+    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " tidak diblokir oleh VPN, firewall, atau proxy",
     "闪电": "Cepat",
     "队列": "Antrean",
     "阶段性里程碑": "Tonggak pencapaian",
@@ -3050,7 +3050,8 @@
     "添加外部推送渠道": "Tambah Saluran Push Eksternal",
     "编辑推送渠道": "Edit Saluran Push",
     "暂未配置外部推送渠道": "Belum ada saluran push eksternal terkonfigurasi",
-    "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关": "Mendukung Bark, Feishu / Lark, DingTalk, Telegram, dan Webhook umum; konfigurasi disimpan di gateway lokal dengan izin 0600",
+    "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关": "Mendukung Telegram, Discord, Slack, dan Webhook umum; konfigurasi disimpan di gateway lokal dengan izin 0600",
+    "支持 Telegram、Discord、Slack 与 Webhook": "Mendukung Telegram, Discord, Slack, dan Webhook.",
     "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。": "Kredensial disimpan di gateway lokal dengan izin 0600 dan hanya ditampilkan tersamar di UI; biarkan kolom kunci kosong saat mengedit untuk mempertahankan kredensial lama.",
     "外部渠道启用时关闭 App 通知": "Matikan Notifikasi App saat Saluran Eksternal Aktif",
     "有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复": "Menjeda push APNs / FCM saat saluran eksternal yang aktif cocok dengan peristiwa ini agar tidak duplikat. Otomatis aktif kembali jika saluran eksternal mati atau tidak berlangganan.",
@@ -3155,11 +3156,11 @@
     "分支标签": "Lencana Branch",
     "在首页会话卡片上显示当前所属分支（如 main）": "Tampilkan lencana Git branch saat ini (mis. main) di kartu percakapan beranda",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Atur tampilan, ukuran font, dan bahasa, lalu sesuaikan Tampilan Beranda, Tampilan Obrolan, dan Input & Interaksi secara terpisah.",
+    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Tekan lama atau klik kanan bilah kuota di Beranda untuk mengaktifkan atau menonaktifkan Kelompokkan Daftar, Filter Status, dan Lencana Branch dengan cepat.",
     "公网中继 24 小时流量已达上限": "Batas trafik 24 jam relay publik tercapai",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Data yang ditransfer melalui relay publik gratis dalam 24 jam terakhir untuk tunnel atau IP keluar ini telah mencapai batas anti-penyalahgunaan. Trafik dibatasi sementara untuk melindungi node.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Hubungkan ponsel dan komputer ke jaringan Wi-Fi LAN yang sama untuk akses langsung tanpa memakai trafik relay publik",
-    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Tunggu jendela bergulir 24 jam terbuka kembali lalu coba lagi, atau deploy relay mandiri sesuai dokumentasi",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Tekan lama atau klik kanan bilah kuota di Beranda untuk mengaktifkan atau menonaktifkan Kelompokkan Daftar, Filter Status, dan Lencana Branch dengan cepat."
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Tunggu jendela bergulir 24 jam terbuka kembali lalu coba lagi, atau deploy relay mandiri sesuai dokumentasi"
   },
   "rules": [
     [

@@ -1,5 +1,5 @@
 // Antigravity Mobile PWA - External Push Channels Settings UI
-// Supports Bark, Feishu, DingTalk, Telegram, and Generic Webhook persisted on gateway (0600).
+// Supports Bark, Feishu, DingTalk, Telegram, Discord, Slack, and Generic Webhook persisted on gateway (0600).
 // Strictly vanilla zero-bundler JS; all dynamic DOM rendering uses textContent (never innerHTML).
 (function (root, factory) {
   const api = factory(root);
@@ -15,8 +15,19 @@
       feishu: { type: "feishu", badge: "飞", labelKey: "飞书", skipI18n: false, secretLabelKey: "加签密钥", urlPlaceholder: "https://open.feishu.cn/open-apis/bot/v2/hook/..." },
       dingtalk: { type: "dingtalk", badge: "钉", labelKey: "钉钉", skipI18n: false, secretLabelKey: "加签密钥", urlPlaceholder: "https://oapi.dingtalk.com/robot/send?access_token=..." },
       telegram: { type: "telegram", badge: "TG", labelKey: "Telegram", skipI18n: true, urlPlaceholder: "" },
+      discord: { type: "discord", badge: "DC", labelKey: "Discord", skipI18n: true, urlPlaceholder: "https://discord.com/api/webhooks/..." },
+      slack: { type: "slack", badge: "SL", labelKey: "Slack", skipI18n: true, urlPlaceholder: "https://hooks.slack.com/services/..." },
       webhook: { type: "webhook", badge: "WH", labelKey: "通用 Webhook", skipI18n: false, secretLabelKey: "签名密钥", urlPlaceholder: "https://example.com/webhook" },
     };
+
+    const DOMESTIC_CREATE_TYPES = ["bark", "feishu", "dingtalk", "webhook"];
+    const INTERNATIONAL_CREATE_TYPES = ["telegram", "discord", "slack", "webhook"];
+    const EMPTY_DESC_ZH_HANS = "支持 Bark、飞书、钉钉与通用 Webhook，配置以 0600 权限保存于本机网关";
+    const EMPTY_DESC_INTL = "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关";
+    const PROVIDERS_SUBTITLE_ZH_HANS = "支持 Bark、飞书、钉钉与 Webhook";
+    const PROVIDERS_SUBTITLE_INTL = "支持 Telegram、Discord、Slack 与 Webhook";
+    const ALERTS_KEYWORDS_ZH_HANS = "alerts push notification bark feishu dingtalk webhook 推送 提醒 通知 外部推送 渠道 飞书 钉钉 额度";
+    const ALERTS_KEYWORDS_INTL = "alerts push notification telegram discord slack webhook 推送 提醒 通知 外部推送 管道";
 
     const EVENT_KEYS = ["action", "proceed", "complete", "stall", "quota", "cockpit"];
     const EVENT_LABEL_KEYS = {
@@ -63,6 +74,40 @@
         }
       } catch (_) {}
       return "";
+    }
+
+    function isZhHansLocale(langOverride) {
+      const lang = activeUiLang(langOverride).toLowerCase().replace(/_/g, "-");
+      if (!lang) return false;
+      if (lang === "zh-hant" || lang.startsWith("zh-hant-") || lang === "zh-tw" || lang === "zh-hk" || lang === "zh-mo") {
+        return false;
+      }
+      return lang === "zh-cn" || lang === "zh" || lang === "zh-hans" || lang.startsWith("zh-hans-");
+    }
+
+    function getDefaultCreateType(langOverride) {
+      return isZhHansLocale(langOverride) ? "bark" : "telegram";
+    }
+
+    function getSelectableProviderTypes(editingType, langOverride) {
+      const base = isZhHansLocale(langOverride) ? DOMESTIC_CREATE_TYPES.slice() : INTERNATIONAL_CREATE_TYPES.slice();
+      if (editingType) {
+        const normalized = normalizeChannelType(editingType);
+        if (!base.includes(normalized)) {
+          const webhookIdx = base.indexOf("webhook");
+          if (webhookIdx >= 0) base.splice(webhookIdx, 0, normalized);
+          else base.push(normalized);
+        }
+      }
+      return base;
+    }
+
+    function getEmptyStateDescKey(langOverride) {
+      return isZhHansLocale(langOverride) ? EMPTY_DESC_ZH_HANS : EMPTY_DESC_INTL;
+    }
+
+    function getProvidersSubtitleKey(langOverride) {
+      return isZhHansLocale(langOverride) ? PROVIDERS_SUBTITLE_ZH_HANS : PROVIDERS_SUBTITLE_INTL;
     }
 
     function getProviderBadge(type, langOverride) {
@@ -261,6 +306,9 @@
       } else if (type === "telegram") {
         payload.chat_id = String(d.chat_id || "").trim();
         applySecretField(payload, "bot_token", "clear_bot_token", d.bot_token, d.clear_bot_token);
+      } else if (type === "discord" || type === "slack") {
+        const url = String(d.url || "").trim();
+        if (url) payload.url = url;
       } else {
         const url = String(d.url || "").trim();
         if (url) payload.url = url;
@@ -377,7 +425,7 @@
     let initialized = false;
     let inflightRefresh = null;
     let editingChannel = null;
-    let activeType = "bark";
+    let activeType = getDefaultCreateType();
     let selectedEvents = EVENT_KEYS.slice();
     let isBusy = false;
     const testTimers = new Map();
@@ -409,9 +457,27 @@
       el.textContent = tr(key);
     }
 
+    function syncLocaleAwareCopy() {
+      const providersNoteEl = getEl("push-channels-providers-note");
+      if (providersNoteEl) {
+        const showProvidersNote = channelsState.length > 0;
+        setI18nText(providersNoteEl, getProvidersSubtitleKey());
+        providersNoteEl.classList.toggle("hidden", !showProvidersNote);
+        applyI18n(providersNoteEl);
+      }
+      const alertsEntryBtn = getEl("btn-open-alerts-settings");
+      if (alertsEntryBtn && typeof alertsEntryBtn.setAttribute === "function") {
+        alertsEntryBtn.setAttribute(
+          "data-search-keywords",
+          isZhHansLocale() ? ALERTS_KEYWORDS_ZH_HANS : ALERTS_KEYWORDS_INTL
+        );
+      }
+    }
+
     function renderList() {
       const listEl = getEl("push-channels-list");
       const badgeEl = getEl("push-channels-enabled-badge");
+      syncLocaleAwareCopy();
       if (!listEl) return;
 
       const countInfo = formatEnabledCount(channelsState, tr);
@@ -429,7 +495,7 @@
         setI18nText(title, "暂未配置外部推送渠道");
         const desc = document.createElement("div");
         desc.className = "push-ch-empty-desc";
-        setI18nText(desc, "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关");
+        setI18nText(desc, getEmptyStateDescKey());
         empty.appendChild(title);
         empty.appendChild(desc);
         listEl.appendChild(empty);
@@ -525,6 +591,11 @@
     }
 
     function syncProviderFieldsUI() {
+      const editingOrigType = editingChannel ? normalizeChannelType(editingChannel.type) : null;
+      const visibleTypes = getSelectableProviderTypes(editingOrigType);
+      if (!editingChannel && !visibleTypes.includes(normalizeChannelType(activeType))) {
+        activeType = getDefaultCreateType();
+      }
       const type = normalizeChannelType(activeType);
       const provider = PROVIDERS[type] || PROVIDERS.bark;
       const isBark = type === "bark";
@@ -533,12 +604,25 @@
       const isEnv = Boolean(editingChannel && editingChannel.source === "env");
       const isSameTypeEdit = Boolean(editingChannel && editingChannel.id && normalizeChannelType(editingChannel.type) === type);
 
-      getEl("push-ch-type-seg")?.querySelectorAll(".push-ch-seg-btn").forEach((btn) => {
-        const on = btn.getAttribute("data-channel-type") === type;
-        btn.classList.toggle("is-active", on);
-        btn.setAttribute("aria-selected", on ? "true" : "false");
-        btn.disabled = isEnv || isBusy;
-      });
+      const segEl = getEl("push-ch-type-seg");
+      if (segEl) {
+        const btnByType = new Map();
+        segEl.querySelectorAll(".push-ch-seg-btn").forEach((btn) => {
+          const btnType = normalizeChannelType(btn.getAttribute("data-channel-type"));
+          btnByType.set(btnType, btn);
+          const visible = visibleTypes.includes(btnType);
+          btn.classList.toggle("hidden", !visible);
+          btn.hidden = !visible;
+          const on = visible && btnType === type;
+          btn.classList.toggle("is-active", on);
+          btn.setAttribute("aria-selected", on ? "true" : "false");
+          btn.disabled = isEnv || isBusy;
+        });
+        visibleTypes.forEach((vt) => {
+          const btn = btnByType.get(vt);
+          if (btn && typeof segEl.appendChild === "function") segEl.appendChild(btn);
+        });
+      }
 
       const vis = [
         ["push-ch-url-row", !isTelegram],
@@ -624,7 +708,7 @@
       if (!dlg) return;
 
       editingChannel = channel && channel.id ? { ...channel } : null;
-      activeType = editingChannel ? normalizeChannelType(editingChannel.type) : normalizeChannelType(defaultType || "bark");
+      activeType = editingChannel ? normalizeChannelType(editingChannel.type) : normalizeChannelType(defaultType || getDefaultCreateType());
       selectedEvents = editingChannel ? normalizeSelectedEvents(editingChannel.events) : EVENT_KEYS.slice();
       isBusy = false;
 
@@ -664,7 +748,7 @@
       if (!editingChannel) setTimeout(() => getEl("push-ch-name")?.focus?.(), 20);
     }
 
-    function openCreateDialog(defaultType) { openDialogInternal(null, defaultType || "bark"); }
+    function openCreateDialog(defaultType) { openDialogInternal(null, defaultType || getDefaultCreateType()); }
 
     function openEditDialog(channelOrId) {
       const ch = typeof channelOrId === "string" ? channelsState.find((it) => it && it.id === channelOrId) : channelOrId;
@@ -897,7 +981,7 @@
       if (initialized) return refresh();
       initialized = true;
 
-      getEl("btn-add-push-channel")?.addEventListener("click", () => openCreateDialog("bark"));
+      getEl("btn-add-push-channel")?.addEventListener("click", () => openCreateDialog());
 
       const dlg = getEl("push-channel-dialog");
       if (dlg) {
@@ -952,7 +1036,11 @@
         root.addEventListener("mgy:languagechange", () => {
           renderList();
           const dialogEl = getEl("push-channel-dialog");
-          if (dialogEl && dialogEl.open) syncProviderFieldsUI();
+          if (dialogEl && dialogEl.open) {
+            syncProviderFieldsUI();
+          } else if (!editingChannel) {
+            activeType = getDefaultCreateType();
+          }
         });
       }
 
@@ -966,9 +1054,16 @@
 
     return {
       PROVIDERS,
+      DOMESTIC_CREATE_TYPES,
+      INTERNATIONAL_CREATE_TYPES,
       EVENT_KEYS,
       EVENT_LABEL_KEYS,
       CLICK_MODES,
+      isZhHansLocale,
+      getDefaultCreateType,
+      getSelectableProviderTypes,
+      getEmptyStateDescKey,
+      getProvidersSubtitleKey,
       normalizeChannelType,
       getProviderBadge,
       normalizeChannelLang,

@@ -1702,7 +1702,7 @@
     "长按快捷菜单": "Wisch-Schnellmenü",
     "长按拖动手柄可精细选择局部文本": "Ziehgriffe gedrückt halten, um Text gezielt auszuwählen",
     "长按聊天栏 Workflow 上滑直达": "Workflow im Eingabefeld gedrückt halten & hochwischen",
-    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " nicht durch VPN, Firewall oder Proxy blockiert werden (bei Proxy TUN-Modus aktivieren)",
+    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " nicht durch VPN, Firewall oder Proxy blockiert werden",
     "闪电": "Schnell",
     "队列": "Warteschlange",
     "阶段性里程碑": "Meilenstein-Ton",
@@ -3050,7 +3050,8 @@
     "添加外部推送渠道": "Externen Push-Kanal hinzufügen",
     "编辑推送渠道": "Push-Kanal bearbeiten",
     "暂未配置外部推送渠道": "Keine externen Push-Kanäle konfiguriert",
-    "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关": "Unterstützt Bark, Feishu / Lark, DingTalk, Telegram und allgemeine Webhook-Endpunkte; gespeichert auf dem lokalen Gateway mit 0600-Rechten",
+    "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关": "Unterstützt Telegram, Discord, Slack und allgemeine Webhook-Endpunkte; gespeichert auf dem lokalen Gateway mit 0600-Rechten",
+    "支持 Telegram、Discord、Slack 与 Webhook": "Unterstützt Telegram, Discord, Slack und Webhook.",
     "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。": "Zugangsdaten werden mit 0600-Rechten auf dem lokalen Gateway gespeichert und hier nur maskiert angezeigt. Schlüsselfelder beim Bearbeiten leer lassen, um vorhandene Zugangsdaten zu behalten.",
     "外部渠道启用时关闭 App 通知": "App-Push bei aktiven externen Kanälen stummschalten",
     "有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复": "Pausiert APNs-/FCM-Push-Benachrichtigungen, wenn ein aktiver externer Kanal zum Ereignis passt, um doppelte Hinweise zu vermeiden. Wird automatisch fortgesetzt, wenn externe Kanäle deaktiviert oder nicht abonniert sind.",
@@ -3155,11 +3156,11 @@
     "分支标签": "Branch-Badge",
     "在首页会话卡片上显示当前所属分支（如 main）": "Aktuelles Git-Branch-Badge (z. B. main) auf Chat-Karten anzeigen",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Passe Darstellung, Schriftgröße und Sprache an und konfiguriere Start-Ansicht, Chat-Ansicht sowie Eingabe & Interaktion separat.",
+    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Halte auf der Startseite den Kontingentbalken gedrückt oder klicke ihn rechts an, um „Liste gruppieren“, „Statusfilter“ und „Branch-Badge“ schnell umzuschalten.",
     "公网中继 24 小时流量已达上限": "24-Stunden-Datenlimit des öffentlichen Relays erreicht",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Das über das kostenlose öffentliche Relay in den letzten 24 Stunden für diesen Tunnel oder diese Exit-IP übertragene Datenvolumen hat das Missbrauchsschutz-Limit erreicht. Der Verkehr wird vorübergehend zum Schutz der Knoten begrenzt.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Smartphone und Computer im selben WLAN/LAN direkt verbinden, um keinen öffentlichen Relay-Traffic zu verbrauchen",
-    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Warten, bis das rollierende 24-Stunden-Fenster wieder freigegeben wird, oder gemäß Dokumentation ein eigenes Relay betreiben",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Halte auf der Startseite den Kontingentbalken gedrückt oder klicke ihn rechts an, um „Liste gruppieren“, „Statusfilter“ und „Branch-Badge“ schnell umzuschalten."
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Warten, bis das rollierende 24-Stunden-Fenster wieder freigegeben wird, oder gemäß Dokumentation ein eigenes Relay betreiben"
   },
   "rules": [
     [

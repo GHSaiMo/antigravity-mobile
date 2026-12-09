@@ -399,6 +399,8 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 	t.Setenv("TELEGRAM_BOT_TOKEN", "")
 	t.Setenv("TELEGRAM_CHAT_ID", "")
 	t.Setenv("TELEGRAM_API_BASE", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	t.Setenv("SLACK_WEBHOOK_URL", "")
 	t.Setenv("WEBHOOK_URL", "")
 	t.Setenv("WEBHOOK_SECRET", "")
 
@@ -412,7 +414,7 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 		t.Fatalf("expected 0 env push channels when unset, got %d", len(got))
 	}
 
-	// 2. Custom path override + all 5 env providers populated
+	// 2. Custom path override + all 7 env providers populated
 	customPath := filepath.Join(tmpHome, "custom_channels.json")
 	t.Setenv("MULTIGRAVITY_PUSH_CHANNELS_PATH", customPath)
 	t.Setenv("MGY_PUSH_WEB_URL", "https://web.example.com/")
@@ -429,6 +431,8 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 	t.Setenv("TELEGRAM_BOT_TOKEN", "123456:ABCDEF")
 	t.Setenv("TELEGRAM_CHAT_ID", "-100999")
 	t.Setenv("TELEGRAM_API_BASE", "https://tg-proxy.example.com/")
+	t.Setenv("DISCORD_WEBHOOK_URL", "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWx")
+	t.Setenv("SLACK_WEBHOOK_URL", "https://hooks.slack.com/services/example-team/example-bot/example-token")
 	t.Setenv("WEBHOOK_URL", "https://hooks.example.com/notify")
 	t.Setenv("WEBHOOK_SECRET", "wh-sec")
 
@@ -441,8 +445,8 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 	}
 
 	envs := GetEnvPushChannels()
-	if len(envs) != 5 {
-		t.Fatalf("expected 5 env push channels, got %d: %+v", len(envs), envs)
+	if len(envs) != 7 {
+		t.Fatalf("expected 7 env push channels, got %d: %+v", len(envs), envs)
 	}
 	byType := map[string]EnvPushChannel{}
 	for _, ch := range envs {
@@ -459,6 +463,14 @@ func TestPushChannelsConfigAndEnvChannels(t *testing.T) {
 	tg := byType["telegram"]
 	if tg.URL != "https://tg-proxy.example.com" || tg.BotToken != "123456:ABCDEF" || tg.ChatID != "-100999" {
 		t.Fatalf("unexpected telegram env config: %+v", tg)
+	}
+	dc := byType["discord"]
+	if dc.ID != "env-discord" || dc.Name != "Discord (ENV)" || dc.URL != "https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWx" || dc.WebBaseURL != "https://web.example.com" {
+		t.Fatalf("unexpected discord env config: %+v", dc)
+	}
+	sl := byType["slack"]
+	if sl.ID != "env-slack" || sl.Name != "Slack (ENV)" || sl.URL != "https://hooks.slack.com/services/example-team/example-bot/example-token" || sl.WebBaseURL != "https://web.example.com" {
+		t.Fatalf("unexpected slack env config: %+v", sl)
 	}
 	wh := byType["webhook"]
 	if wh.Secret != "wh-sec" || wh.WebBaseURL != "https://web.example.com" {

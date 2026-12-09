@@ -76,6 +76,8 @@ internal fun ExternalPushChannelType.avatarColor(colors: AppColors): Color = whe
     ExternalPushChannelType.FEISHU -> colors.accentBlue
     ExternalPushChannelType.DINGTALK -> Color(0xFF0284C7)
     ExternalPushChannelType.TELEGRAM -> Color(0xFF0088CC)
+    ExternalPushChannelType.DISCORD -> Color(0xFF5865F2)
+    ExternalPushChannelType.SLACK -> Color(0xFF2EB67D)
     ExternalPushChannelType.WEBHOOK -> Color(0xFF475569)
 }
 
@@ -617,7 +619,11 @@ private fun EmptyPushChannelsCard(
             textAlign = TextAlign.Center
         )
         Text(
-            text = "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关".loc,
+            text = if (L10n.currentLang == L10n.AppLang.ZH) {
+                "支持 Bark、飞书、钉钉与通用 Webhook，配置以 0600 权限保存于本机网关"
+            } else {
+                "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关".loc
+            },
             color = colors.textSecondary,
             fontSize = 12.5.sp,
             lineHeight = 18.sp,

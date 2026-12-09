@@ -123,24 +123,87 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.VI -> "Nhóm vận hành DingTalk"
             L10n.AppLang.EN -> "Ops DingTalk"
         }
+        channel.id == "demo-telegram-1" && channel.name == "Telegram Bot" -> when (lang) {
+            L10n.AppLang.ZH -> "Telegram 机器人"
+            L10n.AppLang.ZH_HANT -> "Telegram 機器人"
+            L10n.AppLang.JA -> "Telegram ボット"
+            L10n.AppLang.KO -> "Telegram 봇"
+            L10n.AppLang.DE -> "Telegram-Bot"
+            L10n.AppLang.ES -> "Bot de Telegram"
+            L10n.AppLang.FR -> "Bot Telegram"
+            L10n.AppLang.ID -> "Bot Telegram"
+            L10n.AppLang.PT_BR -> "Bot Telegram"
+            L10n.AppLang.RU -> "Бот Telegram"
+            L10n.AppLang.TH -> "บอต Telegram"
+            L10n.AppLang.TR -> "Telegram Botu"
+            L10n.AppLang.VI -> "Bot Telegram"
+            L10n.AppLang.EN -> "Telegram Bot"
+        }
+        channel.id == "demo-discord-1" && channel.name == "Discord Alerts" -> when (lang) {
+            L10n.AppLang.ZH -> "Discord 通知频道"
+            L10n.AppLang.ZH_HANT -> "Discord 通知頻道"
+            L10n.AppLang.JA -> "Discord 通知"
+            L10n.AppLang.KO -> "Discord 알림"
+            L10n.AppLang.DE -> "Discord-Alerts"
+            L10n.AppLang.ES -> "Alertas de Discord"
+            L10n.AppLang.FR -> "Alertes Discord"
+            L10n.AppLang.ID -> "Notifikasi Discord"
+            L10n.AppLang.PT_BR -> "Alertas Discord"
+            L10n.AppLang.RU -> "Уведомления Discord"
+            L10n.AppLang.TH -> "แจ้งเตือน Discord"
+            L10n.AppLang.TR -> "Discord Uyarıları"
+            L10n.AppLang.VI -> "Thông báo Discord"
+            L10n.AppLang.EN -> "Discord Alerts"
+        }
+        channel.id == "env-slack-1" && channel.name == "Ops Slack" -> when (lang) {
+            L10n.AppLang.ZH -> "运维 Slack"
+            L10n.AppLang.ZH_HANT -> "維運 Slack"
+            L10n.AppLang.JA -> "運用 Slack"
+            L10n.AppLang.KO -> "운영 Slack"
+            L10n.AppLang.DE -> "Ops Slack"
+            L10n.AppLang.ES -> "Ops Slack"
+            L10n.AppLang.FR -> "Ops Slack"
+            L10n.AppLang.ID -> "Ops Slack"
+            L10n.AppLang.PT_BR -> "Ops Slack"
+            L10n.AppLang.RU -> "Дежурный Slack"
+            L10n.AppLang.TH -> "Slack ดูแลระบบ"
+            L10n.AppLang.TR -> "Operasyon Slack"
+            L10n.AppLang.VI -> "Slack vận hành"
+            L10n.AppLang.EN -> "Ops Slack"
+        }
         else -> return channel
     }
     return if (localizedName == channel.name) channel else channel.copy(name = localizedName)
 }
 
 /**
- * 演示模式内存外部推送渠道仓库，支持完整增删改开关与模拟送达而不发真实网络请求。
+ * 演示模式内存外部推送渠道仓库，按简体中文与非简体中文分轨预置夹具，支持完整增删改开关与模拟送达而不发真实网络请求。
  */
 internal object DemoPushChannelsStore {
     private val lock = Any()
     private val idSeq = AtomicInteger(1)
-    private val items = mutableListOf<ExternalPushChannel>().apply {
-        addAll(ExternalPushValidator.demoFixtureChannels())
+    private val domesticItems = mutableListOf<ExternalPushChannel>().apply {
+        addAll(ExternalPushValidator.demoFixtureChannels(L10n.AppLang.ZH))
+    }
+    private val internationalItems = mutableListOf<ExternalPushChannel>().apply {
+        addAll(ExternalPushValidator.demoFixtureChannels(L10n.AppLang.EN))
+    }
+
+    private fun bucketFor(lang: L10n.AppLang = L10n.currentLang): MutableList<ExternalPushChannel> =
+        if (lang == L10n.AppLang.ZH) domesticItems else internationalItems
+
+    private fun locateBucketById(id: String): Pair<MutableList<ExternalPushChannel>, Int>? {
+        val primary = bucketFor()
+        val pIdx = primary.indexOfFirst { it.id == id }
+        if (pIdx >= 0) return primary to pIdx
+        val fallback = if (primary === domesticItems) internationalItems else domesticItems
+        val fIdx = fallback.indexOfFirst { it.id == id }
+        return if (fIdx >= 0) fallback to fIdx else null
     }
 
     fun list(): List<ExternalPushChannel> = synchronized(lock) {
         val lang = L10n.currentLang
-        items.map { localizeDemoFixtureName(it, lang) }
+        bucketFor(lang).map { localizeDemoFixtureName(it, lang) }
     }
 
     fun create(draft: ExternalPushChannelDraft): Result<ExternalPushChannel> {
@@ -153,7 +216,7 @@ internal object DemoPushChannelsStore {
             existing = null
         )
         synchronized(lock) {
-            items.add(channel)
+            bucketFor().add(channel)
         }
         return Result.success(channel)
     }
@@ -163,40 +226,40 @@ internal object DemoPushChannelsStore {
             return Result.failure(IllegalArgumentException(errKey.loc))
         }
         synchronized(lock) {
-            val idx = items.indexOfFirst { it.id == id }
-            if (idx < 0) return Result.failure(IllegalStateException("推送渠道不存在".loc))
-            val existing = items[idx]
+            val (bucket, idx) = locateBucketById(id)
+                ?: return Result.failure(IllegalStateException("推送渠道不存在".loc))
+            val existing = bucket[idx]
             if (existing.isEnv) {
                 return Result.failure(IllegalStateException("环境变量渠道不可在界面删除，可点击测试验证连通性".loc))
             }
             val updated = buildMaskedChannel(id = existing.id, draft = draft, existing = existing)
-            items[idx] = updated
+            bucket[idx] = updated
             return Result.success(updated)
         }
     }
 
     fun toggle(id: String, enabled: Boolean): Result<ExternalPushChannel> = synchronized(lock) {
-        val idx = items.indexOfFirst { it.id == id }
-        if (idx < 0) return@synchronized Result.failure(IllegalStateException("推送渠道不存在".loc))
-        val existing = items[idx]
+        val (bucket, idx) = locateBucketById(id)
+            ?: return@synchronized Result.failure(IllegalStateException("推送渠道不存在".loc))
+        val existing = bucket[idx]
         val updated = existing.copy(enabled = enabled)
-        items[idx] = updated
-        Result.success(updated)
+        bucket[idx] = updated
+        Result.success(localizeDemoFixtureName(updated))
     }
 
     fun delete(id: String): Result<Unit> = synchronized(lock) {
-        val idx = items.indexOfFirst { it.id == id }
-        if (idx < 0) return@synchronized Result.failure(IllegalStateException("推送渠道不存在".loc))
-        if (items[idx].isEnv) {
+        val (bucket, idx) = locateBucketById(id)
+            ?: return@synchronized Result.failure(IllegalStateException("推送渠道不存在".loc))
+        if (bucket[idx].isEnv) {
             return@synchronized Result.failure(IllegalStateException("环境变量渠道不可在界面删除，可点击测试验证连通性".loc))
         }
-        items.removeAt(idx)
+        bucket.removeAt(idx)
         Result.success(Unit)
     }
 
     suspend fun testSaved(id: String): Result<Unit> {
         delay(260L)
-        val exists = synchronized(lock) { items.any { it.id == id } }
+        val exists = synchronized(lock) { locateBucketById(id) != null }
         return if (exists) Result.success(Unit) else Result.failure(IllegalStateException("推送渠道不存在".loc))
     }
 

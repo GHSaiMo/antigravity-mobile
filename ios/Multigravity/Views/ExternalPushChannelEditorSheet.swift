@@ -42,7 +42,7 @@ public struct ExternalPushChannelEditorSheet: View {
 
     public init(
         existingChannel: ExternalPushChannel?,
-        defaultType: ExternalPushChannelType = .bark,
+        defaultType: ExternalPushChannelType = ExternalPushChannelType.defaultType(),
         onCompleteNotice: @escaping (String) -> Void = { _ in }
     ) {
         self._draft = State(initialValue: ExternalPushChannelDraft(existingChannel: existingChannel, defaultType: defaultType))
@@ -107,7 +107,7 @@ public struct ExternalPushChannelEditorSheet: View {
                     Text(navigationTitleText)
                         .font(.headline)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.78)
+                        .minimumScaleFactor(0.68)
                         .allowsTightening(true)
                 }
 
@@ -167,10 +167,14 @@ public struct ExternalPushChannelEditorSheet: View {
         }
     }
 
+    private var selectableProviders: [ExternalPushChannelType] {
+        ExternalPushChannelType.selectableCases(including: draft.existingChannel?.channelType ?? draft.type)
+    }
+
     private var providerTypeSection: some View {
         Section {
             Picker(String(localized: "渠道类型"), selection: channelTypeBinding) {
-                ForEach(ExternalPushChannelType.allCases) { provider in
+                ForEach(selectableProviders) { provider in
                     Text(provider.segmentedLabel).tag(provider)
                 }
             }
@@ -451,6 +455,10 @@ public struct ExternalPushChannelEditorSheet: View {
             .scaledToFit()
             .frame(width: 22, height: 22)
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+            .overlay(
+                RoundedRectangle(cornerRadius: 6, style: .continuous)
+                    .strokeBorder(Color.primary.opacity(0.08), lineWidth: 0.5)
+            )
     }
 
     private var eventFilterSection: some View {

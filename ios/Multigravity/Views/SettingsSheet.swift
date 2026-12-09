@@ -2076,7 +2076,11 @@ private struct NotificationAlertsSettingsView: View {
                     HStack(spacing: 10) {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("外部推送渠道")
-                            Text("Bark、飞书、钉钉、Telegram 与 Webhook")
+                            Text(
+                                ExternalPushChannelType.isSimplifiedChineseLocale
+                                    ? String(localized: "Bark、飞书、钉钉与 Webhook")
+                                    : String(localized: "Telegram、Discord、Slack 与 Webhook")
+                            )
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -3855,7 +3859,9 @@ extension SettingsSheet {
             ("perm", String(localized: "Agent 权限模式"), "permission preset request review auto turbo sandbox 权限 审批 沙箱 全自动"),
             ("mcp", String(localized: "MCP 工具与技能看板"), "mcp skills plugins automations 技能 插件 定时任务"),
             ("ai", String(localized: "AI 辅助与生命周期 Hooks"), "ai assist translate hooks prompt rehydrate 翻译 钩子 回灌 提示词 智能辅助"),
-            ("alerts", String(localized: "提醒内容"), "notification alert push live activity 通知 提醒 推送 灵动岛"),
+            ("alerts", String(localized: "提醒内容"), ExternalPushChannelType.isSimplifiedChineseLocale
+                ? "notification alert push live activity bark feishu dingtalk webhook 通知 提醒 推送 灵动岛 外部推送 飞书 钉钉"
+                : "notification alert push live activity telegram discord slack webhook 通知 提醒 推送 外部推送"),
             ("sounds", String(localized: "通知提示音"), "sound ringtone audio 提示音 声音 铃声"),
             ("network", String(localized: "网络连接与诊断"), "network lan custom url probe diagnostics 网络 诊断 局域网 测速"),
             ("files", String(localized: "文件与存储"), "files storage cache preview download 文件 存储 缓存 预览 下载"),

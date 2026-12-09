@@ -12,6 +12,8 @@ extension ExternalPushChannelType {
         case .feishu: return .blue
         case .dingtalk: return Color(red: 2.0 / 255.0, green: 132.0 / 255.0, blue: 199.0 / 255.0)
         case .telegram: return Color(red: 0.0 / 255.0, green: 136.0 / 255.0, blue: 204.0 / 255.0)
+        case .discord: return Color(red: 88.0 / 255.0, green: 101.0 / 255.0, blue: 242.0 / 255.0)
+        case .slack: return Color(red: 46.0 / 255.0, green: 182.0 / 255.0, blue: 125.0 / 255.0)
         case .webhook: return Color(red: 71.0 / 255.0, green: 85.0 / 255.0, blue: 105.0 / 255.0)
         }
     }
@@ -199,7 +201,11 @@ public struct ExternalPushChannelsView: View {
                     }
                     Text("暂未配置外部推送渠道")
                         .font(.headline)
-                    Text("支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关")
+                    Text(
+                        ExternalPushChannelType.isSimplifiedChineseLocale
+                            ? String(localized: "支持 Bark、飞书、钉钉与通用 Webhook，配置以 0600 权限保存于本机网关")
+                            : String(localized: "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关")
+                    )
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)

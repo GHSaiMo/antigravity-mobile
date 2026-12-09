@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"net/url"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -18,6 +19,8 @@ import (
 )
 
 const defaultTelegramAPIBase = "https://api.telegram.org"
+
+var markdownBoldRE = regexp.MustCompile(`\*\*([^\r\n]+?)\*\*`)
 
 // =========================================================================
 // Feishu / Lark Interactive Card v2 + Official Webhook Signature
@@ -374,6 +377,194 @@ func (d *WebhookDispatcher) sendTelegram(ctx context.Context, ch PushChannel, pa
 	}
 	if len(respBody) > 0 && json.Unmarshal(respBody, &parsed) == nil && !parsed.OK {
 		return fmt.Errorf("telegram API error: %s", sanitizeChannelError(fmt.Errorf("%s", parsed.Description), ch))
+	}
+	return nil
+}
+
+// =========================================================================
+// Discord Webhook (Rich Embed)
+// =========================================================================
+
+func discordEmbedColor(payload PushPayload) int {
+	switch feishuCardTemplate(payload) {
+	case "red":
+		return 0xEF4444
+	case "orange":
+		return 0xF59E0B
+	case "green":
+		return 0x22C55E
+	default:
+		return 0x5865F2
+	}
+}
+
+func (d *WebhookDispatcher) sendDiscord(ctx context.Context, ch PushChannel, payload PushPayload, lang string) error {
+	redacted := d.Redact()
+	webURL := resolveClickURL(ch, payload)
+
+	footerText := "Multigravity"
+	if sub := buildBarkSubtitle(payload, redacted); sub != "" {
+		footerText = truncateString(sub, 2048)
+	}
+
+	embed := map[string]any{
+		"title":       truncateString(payload.Title, 256),
+		"description": truncateString(buildCardMarkdownFields(payload, lang, redacted), 4096),
+		"color":       discordEmbedColor(payload),
+		"timestamp":   d.now().UTC().Format(time.RFC3339),
+		"footer": map[string]string{
+			"text": footerText,
+		},
+	}
+	if webURL != "" {
+		embed["url"] = webURL
+	}
+
+	bodyMap := map[string]any{
+		"embeds": []map[string]any{embed},
+	}
+
+	raw, err := json.Marshal(bodyMap)
+	if err != nil {
+		return err
+	}
+	status, respBody, err := d.doPostJSON(ctx, ch.URL, raw, nil)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("discord HTTP %d: %s", status, truncateString(string(respBody), 180))
+	}
+	return nil
+}
+
+// =========================================================================
+// Slack Incoming Webhook (Attachment + mrkdwn)
+// =========================================================================
+
+func slackAttachmentColor(payload PushPayload) string {
+	switch feishuCardTemplate(payload) {
+	case "red":
+		return "#EF4444"
+	case "orange":
+		return "#F59E0B"
+	case "green":
+		return "#22C55E"
+	default:
+		return "#5865F2"
+	}
+}
+
+func escapeSlackMrkdwn(s string) string {
+	return strings.NewReplacer("&", "&amp;", "<", "&lt;", ">", "&gt;").Replace(s)
+}
+
+func convertMarkdownToSlackMrkdwn(md string) string {
+	escaped := escapeSlackMrkdwn(md)
+	if !strings.Contains(escaped, "**") {
+		return escaped
+	}
+	// Convert **bold** -> *bold* only outside inline code spans (`...`).
+	var b strings.Builder
+	b.Grow(len(escaped))
+	rest := escaped
+	for len(rest) > 0 {
+		idx := strings.IndexByte(rest, '`')
+		if idx < 0 {
+			b.WriteString(markdownBoldRE.ReplaceAllString(rest, "*$1*"))
+			break
+		}
+		if idx > 0 {
+			b.WriteString(markdownBoldRE.ReplaceAllString(rest[:idx], "*$1*"))
+		}
+		tickEnd := idx
+		for tickEnd < len(rest) && rest[tickEnd] == '`' {
+			tickEnd++
+		}
+		delim := rest[idx:tickEnd]
+		afterOpen := rest[tickEnd:]
+		closeIdx := strings.Index(afterOpen, delim)
+		if closeIdx < 0 {
+			b.WriteString(delim)
+			rest = afterOpen
+			continue
+		}
+		codeEnd := tickEnd + closeIdx + len(delim)
+		b.WriteString(rest[idx:codeEnd])
+		rest = rest[codeEnd:]
+	}
+	return b.String()
+}
+
+func buildSlackFallbackText(payload PushPayload, redacted bool) string {
+	title := truncateString(payload.Title, 180)
+	cleanBody := strings.TrimSpace(payload.Body)
+	if !redacted && payload.Meta != nil && payload.Meta.SessionTitle != "" {
+		cleanBody = stripSessionPrefix(cleanBody, payload.Meta.SessionTitle)
+	}
+	cleanBody = strings.ReplaceAll(cleanBody, "\r\n", " ")
+	cleanBody = strings.ReplaceAll(cleanBody, "\n", " ")
+	cleanBody = truncateString(cleanBody, 240)
+	switch {
+	case title != "" && cleanBody != "":
+		return title + " — " + cleanBody
+	case title != "":
+		return title
+	default:
+		return cleanBody
+	}
+}
+
+func (d *WebhookDispatcher) sendSlack(ctx context.Context, ch PushChannel, payload PushPayload, lang string) error {
+	redacted := d.Redact()
+	webURL := resolveClickURL(ch, payload)
+
+	fallbackText := buildSlackFallbackText(payload, redacted)
+	mrkdwnBody := truncateString(convertMarkdownToSlackMrkdwn(buildCardMarkdownFields(payload, lang, redacted)), 2800)
+	if webURL != "" {
+		safeURL := strings.NewReplacer("<", "%3C", ">", "%3E", "|", "%7C").Replace(webURL)
+		linkLabel := escapeSlackMrkdwn(msgOpenSessionButtonFor(lang, payload.Category))
+		linkLine := fmt.Sprintf("<%s|%s>", safeURL, linkLabel)
+		if mrkdwnBody != "" {
+			mrkdwnBody += "\n" + linkLine
+		} else {
+			mrkdwnBody = linkLine
+		}
+	}
+
+	footerText := "Multigravity"
+	if sub := buildBarkSubtitle(payload, redacted); sub != "" {
+		footerText = truncateString(sub, 300)
+	}
+
+	attachment := map[string]any{
+		"color":     slackAttachmentColor(payload),
+		"fallback":  fallbackText,
+		"title":     truncateString(payload.Title, 180),
+		"text":      mrkdwnBody,
+		"mrkdwn_in": []string{"text"},
+		"footer":    footerText,
+		"ts":        d.now().Unix(),
+	}
+	if webURL != "" {
+		attachment["title_link"] = webURL
+	}
+
+	bodyMap := map[string]any{
+		"text":        escapeSlackMrkdwn(fallbackText),
+		"attachments": []map[string]any{attachment},
+	}
+
+	raw, err := json.Marshal(bodyMap)
+	if err != nil {
+		return err
+	}
+	status, respBody, err := d.doPostJSON(ctx, ch.URL, raw, nil)
+	if err != nil {
+		return err
+	}
+	if status < 200 || status >= 300 {
+		return fmt.Errorf("slack HTTP %d: %s", status, truncateString(string(respBody), 180))
 	}
 	return nil
 }

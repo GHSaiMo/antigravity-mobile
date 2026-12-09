@@ -1770,11 +1770,36 @@ class L10nTest {
             assertEquals("飛", com.antigravity.mobile.data.model.ExternalPushChannelType.FEISHU.localizedBadgeText(L10n.AppLang.ZH_HANT))
             assertEquals("釘", com.antigravity.mobile.data.model.ExternalPushChannelType.DINGTALK.localizedBadgeText(L10n.AppLang.ZH_HANT))
             for (lang in L10n.AppLang.entries) {
+                assertEquals("DC", com.antigravity.mobile.data.model.ExternalPushChannelType.DISCORD.localizedBadgeText(lang))
+                assertEquals("SL", com.antigravity.mobile.data.model.ExternalPushChannelType.SLACK.localizedBadgeText(lang))
                 if (lang == L10n.AppLang.ZH || lang == L10n.AppLang.ZH_HANT) continue
                 val feishuBadge = com.antigravity.mobile.data.model.ExternalPushChannelType.FEISHU.localizedBadgeText(lang)
                 val dingtalkBadge = com.antigravity.mobile.data.model.ExternalPushChannelType.DINGTALK.localizedBadgeText(lang)
                 assertEquals("FS", feishuBadge)
                 assertEquals("DT", dingtalkBadge)
+            }
+
+            // 2b. Non-zh-Hans dual-track External Push copy must mention Telegram/Discord/Slack/Webhook and never Bark/Feishu/DingTalk
+            val intlPushCopyKeys = listOf(
+                "Telegram、Discord、Slack 与 Webhook",
+                "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关"
+            )
+            for (pref in allPrefs) {
+                if (pref == "zh") continue
+                L10n.setLanguagePreference(pref)
+                for (k in intlPushCopyKeys) {
+                    val v = k.loc
+                    assertTrue("Missing Telegram in $pref/$k -> $v", v.contains("Telegram"))
+                    assertTrue("Missing Discord in $pref/$k -> $v", v.contains("Discord"))
+                    assertTrue("Missing Slack in $pref/$k -> $v", v.contains("Slack"))
+                    assertTrue("Missing Webhook in $pref/$k -> $v", v.contains("Webhook"))
+                    assertFalse("Leaked Bark in $pref/$k -> $v", v.contains("Bark", ignoreCase = true))
+                    assertFalse("Leaked Feishu in $pref/$k -> $v", v.contains("Feishu", ignoreCase = true) || v.contains("飞书") || v.contains("飛書"))
+                    assertFalse("Leaked DingTalk in $pref/$k -> $v", v.contains("DingTalk", ignoreCase = true) || v.contains("钉钉") || v.contains("釘釘"))
+                    if (pref != "zh-Hant" && pref != "ja") {
+                        assertFalse("CJK leak for $pref/$k -> $v", cjkRegex.containsMatchIn(v))
+                    }
+                }
             }
 
             // 3. SettingsSubpage.NOTIFICATION_ALERTS.title must stay 100% unified with "提醒内容".loc across all 14 locales

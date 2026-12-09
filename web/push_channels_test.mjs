@@ -528,15 +528,23 @@ test("static contract guards: zero innerHTML in push_channels.js, zero magenta h
   assert.ok(cssStart > 0, "web/style.css must define .push-ch-* styles");
   const pushChCss = styleCss.slice(cssStart);
   assert.equal(
-    /#(?:BF5AF2|9333EA|A855F7|EC4899)\b/i.test(pushChCss),
+    /#(?:BF5AF2|9333EA|A855F7|C026D3|D946EF|EC4899|FF00FF)\b/i.test(pushChCss),
     false,
     "push-ch CSS must never contain magenta/fuchsia/neon-purple colors"
   );
+  assert.ok(pushChCss.includes(".push-ch-avatar.provider-discord"), "CSS must define Discord avatar style");
+  assert.ok(pushChCss.includes("#5865f2"), "Discord avatar must use Indigo #5865f2");
+  assert.ok(pushChCss.includes(".push-ch-avatar.provider-slack"), "CSS must define Slack avatar style");
+  assert.ok(pushChCss.includes("#2eb67d"), "Slack avatar must use Emerald #2eb67d");
 
   assert.ok(indexHtml.includes('id="push-channels-list"'));
   assert.ok(indexHtml.includes('id="btn-add-push-channel"'));
   assert.ok(indexHtml.includes('id="push-channel-dialog"'));
-  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=4"></script>');
+  for (const chType of ["bark", "feishu", "dingtalk", "telegram", "discord", "slack", "webhook"]) {
+    assert.ok(indexHtml.includes(`data-channel-type="${chType}"`), `index.html missing tab for ${chType}`);
+  }
+  assert.ok(indexHtml.includes('data-channel-type="webhook" data-i18n-skip="1">Webhook</button>'));
+  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=5"></script>');
   const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js?');
   assert.ok(pushScriptIdx > 0 && initScriptIdx > pushScriptIdx, "push_channels.js must load right before init.js");
 
@@ -703,4 +711,275 @@ test("provider avatar badges and empty-name fallback localize across zh-CN, zh-H
   const dingName = findNode(dingRow, (n) => n.className === "push-ch-name");
   assert.equal(dingAvatar.textContent, "DT");
   assert.equal(dingName.textContent, "DingTalk");
+
+  // Discord & Slack badges and fallback names across all locales
+  assert.equal(enPC.getProviderBadge("discord"), "DC");
+  assert.equal(enPC.getProviderBadge("slack"), "SL");
+  assert.equal(zhHansPC.getProviderBadge("discord"), "DC");
+  assert.equal(zhHansPC.getProviderBadge("slack"), "SL");
+  assert.equal(zhHantPC.getProviderBadge("discord"), "DC");
+  assert.equal(zhHantPC.getProviderBadge("slack"), "SL");
+});
+
+test("discord & slack payloads, validation, 4-vs-4 locale create split, cross-locale edit fallback, and languagechange sync", () => {
+  const PC = loadPushChannels({ lang: "en" });
+
+  // Discord & Slack payloads omit secret, bot_token, chat_id, and Bark-only fields even if present on draft
+  const discordPayload = PC.buildChannelPayload({
+    type: "discord",
+    name: "  Release Discord  ",
+    url: "  https://discord.com/api/webhooks/12345/abcdef  ",
+    secret: "should-be-ignored",
+    clear_secret: true,
+    bot_token: "ignored",
+    chat_id: "ignored",
+    encryption_key: "ignored",
+    group: "ignored",
+    events: ["action", "complete"],
+    lang: "en",
+    web_base_url: "https://mgy.example.com",
+  });
+  assert.deepEqual(plain(discordPayload), {
+    type: "discord",
+    name: "Release Discord",
+    enabled: true,
+    lang: "en",
+    events: ["action", "complete"],
+    web_base_url: "https://mgy.example.com",
+    url: "https://discord.com/api/webhooks/12345/abcdef",
+  });
+
+  const slackPayload = PC.buildChannelPayload({
+    type: "slack",
+    name: "Ops Slack",
+    url: "https://hooks.slack.com/services/T000/B000/XXXX",
+    secret: "ignored",
+    events: [],
+  });
+  assert.deepEqual(plain(slackPayload), {
+    type: "slack",
+    name: "Ops Slack",
+    enabled: true,
+    lang: "",
+    events: [],
+    web_base_url: "",
+    url: "https://hooks.slack.com/services/T000/B000/XXXX",
+  });
+
+  // Validation for discord & slack: requires valid http(s) URL (not bare key like Bark)
+  assert.deepEqual(
+    plain(PC.validateChannelDraft({ type: "discord", name: "Discord", url: "https://discord.com/api/webhooks/1/a" })),
+    { ok: true }
+  );
+  assert.deepEqual(
+    plain(PC.validateChannelDraft({ type: "slack", name: "Slack", url: "https://hooks.slack.com/services/T/B/X" })),
+    { ok: true }
+  );
+  assert.deepEqual(
+    plain(PC.validateChannelDraft({ type: "discord", name: "Discord", url: "bare_key_only" })),
+    { ok: false, errorKey: "请填写有效的推送地址" }
+  );
+  assert.deepEqual(
+    plain(
+      PC.validateChannelDraft(
+        { type: "slack", name: "Slack", url: "" },
+        { id: "s1", type: "slack", has_url: true }
+      )
+    ),
+    { ok: true }
+  );
+
+  // 4-vs-4 locale split: zh-CN gets domestic 4 (default bark), all 13 non-zh-CN (incl. zh-Hant) get intl 4 (default telegram)
+  const zhPC = loadPushChannels({ lang: "zh-CN" });
+  assert.equal(zhPC.isZhHansLocale(), true);
+  assert.equal(zhPC.getDefaultCreateType(), "bark");
+  assert.deepEqual(plain(zhPC.getSelectableProviderTypes(null)), ["bark", "feishu", "dingtalk", "webhook"]);
+  assert.ok(zhPC.getEmptyStateDescKey().includes("Bark、飞书、钉钉"));
+  assert.ok(zhPC.getProvidersSubtitleKey().includes("Bark、飞书、钉钉"));
+  // Cross-locale edit in zh-CN preserves discord / slack / telegram tab
+  assert.deepEqual(plain(zhPC.getSelectableProviderTypes("discord")), ["bark", "feishu", "dingtalk", "discord", "webhook"]);
+  assert.deepEqual(plain(zhPC.getSelectableProviderTypes("slack")), ["bark", "feishu", "dingtalk", "slack", "webhook"]);
+  assert.deepEqual(plain(zhPC.getSelectableProviderTypes("telegram")), ["bark", "feishu", "dingtalk", "telegram", "webhook"]);
+  assert.deepEqual(plain(zhPC.getSelectableProviderTypes("bark")), ["bark", "feishu", "dingtalk", "webhook"]);
+
+  for (const intlLang of ["zh-Hant", "en", "ja", "ko", "de", "es", "fr", "id", "pt-BR", "ru", "th", "tr", "vi"]) {
+    const intlPC = loadPushChannels({ lang: intlLang });
+    assert.equal(intlPC.isZhHansLocale(), false, `${intlLang} must not be treated as zh-Hans`);
+    assert.equal(intlPC.getDefaultCreateType(), "telegram", `${intlLang} default create type must be telegram`);
+    assert.deepEqual(
+      plain(intlPC.getSelectableProviderTypes(null)),
+      ["telegram", "discord", "slack", "webhook"],
+      `${intlLang} must expose 4 international create tabs`
+    );
+    assert.ok(intlPC.getEmptyStateDescKey().includes("Telegram、Discord、Slack"), `${intlLang} empty desc must use intl copy`);
+    assert.ok(intlPC.getProvidersSubtitleKey().includes("Telegram、Discord、Slack"), `${intlLang} footer must use intl copy`);
+    // Cross-locale edit keeps existing domestic channel editable without data loss
+    assert.deepEqual(
+      plain(intlPC.getSelectableProviderTypes("feishu")),
+      ["telegram", "discord", "slack", "feishu", "webhook"],
+      `${intlLang} cross-locale edit must keep feishu tab visible`
+    );
+    assert.deepEqual(
+      plain(intlPC.getSelectableProviderTypes("bark")),
+      ["telegram", "discord", "slack", "bark", "webhook"],
+      `${intlLang} cross-locale edit must keep bark tab visible`
+    );
+    assert.deepEqual(
+      plain(intlPC.getSelectableProviderTypes("discord")),
+      ["telegram", "discord", "slack", "webhook"],
+      `${intlLang} in-locale edit stays at 4 tabs`
+    );
+  }
+
+  // Live DOM + mgy:languagechange re-syncs visible tabs, default create type, footer copy, and search keywords
+  let currentLang = "zh-CN";
+  const windowListeners = new Map();
+  const makeClassList = (initial = []) => {
+    const set = new Set(initial);
+    return {
+      add: (c) => set.add(c),
+      remove: (c) => set.delete(c),
+      contains: (c) => set.has(c),
+      toggle: (c, force) => {
+        if (force === undefined) {
+          if (set.has(c)) set.delete(c);
+          else set.add(c);
+        } else if (force) set.add(c);
+        else set.delete(c);
+      },
+    };
+  };
+  const makeEl = (id, attrs = {}) => {
+    const attrMap = new Map(Object.entries(attrs));
+    const el = {
+      id,
+      value: "",
+      checked: false,
+      disabled: false,
+      hidden: false,
+      open: false,
+      placeholder: "",
+      textContent: "",
+      children: [],
+      classList: makeClassList(id === "push-channels-providers-note" ? ["hidden"] : []),
+      setAttribute: (k, v) => attrMap.set(k, String(v)),
+      getAttribute: (k) => (attrMap.has(k) ? attrMap.get(k) : null),
+      removeAttribute: (k) => attrMap.delete(k),
+      appendChild: (child) => {
+        const idx = el.children.indexOf(child);
+        if (idx >= 0) el.children.splice(idx, 1);
+        el.children.push(child);
+        return child;
+      },
+      removeChild: (child) => {
+        const idx = el.children.indexOf(child);
+        if (idx >= 0) el.children.splice(idx, 1);
+      },
+      get firstChild() {
+        return el.children[0] || null;
+      },
+      querySelectorAll: (sel) => (sel === ".push-ch-seg-btn" ? el.children.slice() : []),
+      addEventListener: () => {},
+      showModal() {
+        el.open = true;
+      },
+      close() {
+        el.open = false;
+      },
+    };
+    return el;
+  };
+
+  const segEl = makeEl("push-ch-type-seg");
+  for (const tKey of ["bark", "feishu", "dingtalk", "telegram", "discord", "slack", "webhook"]) {
+    segEl.appendChild(makeEl(`seg-${tKey}`, { "data-channel-type": tKey }));
+  }
+  const elements = new Map([
+    ["push-channel-dialog", makeEl("push-channel-dialog")],
+    ["push-ch-type-seg", segEl],
+    ["push-ch-name", makeEl("push-ch-name")],
+    ["push-ch-url", makeEl("push-ch-url")],
+    ["push-ch-url-row", makeEl("push-ch-url-row")],
+    ["push-ch-bot-token-row", makeEl("push-ch-bot-token-row")],
+    ["push-ch-chat-id-row", makeEl("push-ch-chat-id-row")],
+    ["push-ch-secret-row", makeEl("push-ch-secret-row")],
+    ["push-ch-enc-key-row", makeEl("push-ch-enc-key-row")],
+    ["push-channels-providers-note", makeEl("push-channels-providers-note")],
+    ["btn-open-alerts-settings", makeEl("btn-open-alerts-settings")],
+  ]);
+
+  const liveSandbox = {
+    console,
+    Date,
+    RegExp,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    Math,
+    Promise,
+    Error,
+    URL,
+    JSON,
+    encodeURIComponent,
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    t: (s) => s,
+    I18n: { getLanguage: () => currentLang },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ channels: [] }) }),
+    document: {
+      getElementById: (id) => elements.get(id) || null,
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      createDocumentFragment: () => makeEl("frag"),
+      createElement: (tag) => makeEl(tag),
+    },
+    addEventListener: (ev, fn) => {
+      if (!windowListeners.has(ev)) windowListeners.set(ev, []);
+      windowListeners.get(ev).push(fn);
+    },
+  };
+  liveSandbox.window = liveSandbox;
+  liveSandbox.globalThis = liveSandbox;
+  vm.createContext(liveSandbox);
+  vm.runInContext(pushChannelsSource, liveSandbox, { filename: "web/js/push_channels.js" });
+  const livePC = liveSandbox.window.PushChannels;
+  livePC.init();
+
+  const visibleSegTypes = () =>
+    segEl.children.filter((b) => !b.classList.contains("hidden")).map((b) => b.getAttribute("data-channel-type"));
+  const activeSegType = () =>
+    segEl.children.find((b) => b.classList.contains("is-active"))?.getAttribute("data-channel-type");
+
+  // 1. Create dialog in zh-CN -> 4 domestic tabs, default bark
+  livePC.openCreateDialog();
+  assert.deepEqual(visibleSegTypes(), ["bark", "feishu", "dingtalk", "webhook"]);
+  assert.equal(activeSegType(), "bark");
+  assert.ok(elements.get("btn-open-alerts-settings").getAttribute("data-search-keywords").includes("feishu"));
+
+  // 2. Switch language to en while create dialog is open -> re-syncs to 4 intl tabs, default telegram
+  currentLang = "en";
+  for (const fn of windowListeners.get("mgy:languagechange") || []) fn();
+  assert.deepEqual(visibleSegTypes(), ["telegram", "discord", "slack", "webhook"]);
+  assert.equal(activeSegType(), "telegram");
+  assert.equal(elements.get("btn-open-alerts-settings").getAttribute("data-search-keywords").includes("feishu"), false);
+  assert.ok(elements.get("btn-open-alerts-settings").getAttribute("data-search-keywords").includes("discord"));
+
+  // 3. Edit an existing feishu channel in en -> keeps feishu visible & active (zero data loss)
+  livePC.openEditDialog({ id: "old-fs", type: "feishu", name: "Legacy Feishu", enabled: true, has_url: true });
+  assert.deepEqual(visibleSegTypes(), ["telegram", "discord", "slack", "feishu", "webhook"]);
+  assert.equal(activeSegType(), "feishu");
+  assert.equal(elements.get("push-ch-secret-row").classList.contains("hidden"), false);
+
+  // 4. Edit an existing discord channel in en -> clean 4 intl tabs, URL row visible, secret/telegram/bark rows hidden
+  livePC.openEditDialog({ id: "dc-1", type: "discord", name: "Team Discord", enabled: true, has_url: true });
+  assert.deepEqual(visibleSegTypes(), ["telegram", "discord", "slack", "webhook"]);
+  assert.equal(activeSegType(), "discord");
+  assert.equal(elements.get("push-ch-url-row").classList.contains("hidden"), false);
+  assert.equal(elements.get("push-ch-secret-row").classList.contains("hidden"), true);
+  assert.equal(elements.get("push-ch-bot-token-row").classList.contains("hidden"), true);
+  assert.equal(elements.get("push-ch-enc-key-row").classList.contains("hidden"), true);
 });

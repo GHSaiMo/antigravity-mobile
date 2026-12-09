@@ -1702,7 +1702,7 @@
     "长按快捷菜单": "Hızlı Kaydırma Menüsü",
     "长按拖动手柄可精细选择局部文本": "Belirli metni seçmek için tutamaçlara basılı tutup sürükleyin",
     "长按聊天栏 Workflow 上滑直达": "Yazma çubuğundaki Workflow'a basılı tutup yukarı kaydırın",
-    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " kalıcı bağlantıların (HTTP/2, gRPC) VPN, güvenlik duvarı veya proxy tarafından engellenmediğinden emin olun (proxy kullanırken TUN modunu açın)",
+    "长连接（HTTP/2、gRPC）未被拦截（使用代理时请开启 TUN 模式）": " kalıcı bağlantıların (HTTP/2, gRPC) VPN, güvenlik duvarı veya proxy tarafından engellenmediğinden emin olun",
     "闪电": "Hızlı",
     "队列": "Kuyruk",
     "阶段性里程碑": "Dönüm noktası kutlaması",
@@ -3050,7 +3050,8 @@
     "添加外部推送渠道": "Harici Push Kanalı Ekle",
     "编辑推送渠道": "Push Kanalını Düzenle",
     "暂未配置外部推送渠道": "Yapılandırılmış harici push kanalı yok",
-    "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关": "Bark, Feishu / Lark, DingTalk, Telegram ve genel Webhook desteklenir; yapılandırma yerel ağ geçidinde 0600 izinleriyle saklanır",
+    "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关": "Telegram, Discord, Slack ve genel Webhook desteklenir; yapılandırma yerel ağ geçidinde 0600 izinleriyle saklanır",
+    "支持 Telegram、Discord、Slack 与 Webhook": "Telegram, Discord, Slack ve Webhook desteklenir.",
     "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。": "Kimlik bilgileri yerel ağ geçidinde 0600 izinleriyle saklanır ve arayüzde maskelenmiş olarak gösterilir. Düzenlerken anahtar alanlarını boş bırakırsanız mevcut kimlik bilgileri korunur.",
     "外部渠道启用时关闭 App 通知": "Harici Kanallar Aktifken Uygulama Bildirimini Kapat",
     "有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复": "Çift bildirimleri önlemek için olaya uyan etkin bir harici kanal olduğunda APNs / FCM bildirimlerini duraklatır. Harici kanallar kapalıysa veya bu olaya abone değilse otomatik devam eder.",
@@ -3155,11 +3156,11 @@
     "分支标签": "Dal Etiketi",
     "在首页会话卡片上显示当前所属分支（如 main）": "Ana sayfadaki sohbet kartlarında mevcut Git dalını (örn. main) gösterir",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm, yazı tipi ölçeği ve dili ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin.",
+    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Ana ekranda kota çubuğuna uzun basarak veya sağ tıklayarak Liste Gruplama, Durum Filtresi ve Dal Etiketi seçeneklerini hızla açıp kapatabilirsiniz.",
     "公网中继 24 小时流量已达上限": "Genel röle 24 saatlik trafik sınırına ulaşıldı",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Bu tünel veya çıkış IP'si için son 24 saatte ücretsiz genel röle üzerinden aktarılan veri, kötüye kullanım üst sınırına ulaştı. Düğümleri korumak için trafik geçici olarak sınırlandırıldı.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Genel röle trafiği harcamadan doğrudan bağlanmak için telefon ve bilgisayarı aynı Wi-Fi yerel ağına bağlayın",
-    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Kayan 24 saatlik pencerenin açılmasını bekleyip tekrar deneyin veya belgelere göre kendi rölenizi kurun",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Ana ekranda kota çubuğuna uzun basarak veya sağ tıklayarak Liste Gruplama, Durum Filtresi ve Dal Etiketi seçeneklerini hızla açıp kapatabilirsiniz."
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Kayan 24 saatlik pencerenin açılmasını bekleyip tekrar deneyin veya belgelere göre kendi rölenizi kurun"
   },
   "rules": [
     [

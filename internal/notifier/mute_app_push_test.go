@@ -83,6 +83,8 @@ func TestMuteAppPushWhenExternalActive_DispatchSemantics(t *testing.T) {
 	t.Setenv("DINGTALK_WEBHOOK_URL", "")
 	t.Setenv("TELEGRAM_BOT_TOKEN", "")
 	t.Setenv("TELEGRAM_CHAT_ID", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	t.Setenv("SLACK_WEBHOOK_URL", "")
 	t.Setenv("WEBHOOK_URL", "")
 
 	var (

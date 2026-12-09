@@ -145,7 +145,11 @@ internal fun ExternalPushChannelsEntrySection(
                     fontWeight = FontWeight.Medium
                 )
                 Text(
-                    text = "Bark、飞书、钉钉、Telegram 与 Webhook".loc,
+                    text = if (L10n.currentLang == L10n.AppLang.ZH) {
+                        "Bark、飞书、钉钉与 Webhook"
+                    } else {
+                        "Telegram、Discord、Slack 与 Webhook".loc
+                    },
                     color = colors.textSecondary,
                     fontSize = 12.sp,
                     lineHeight = 16.sp
@@ -274,6 +278,7 @@ internal fun InlineDeleteConfirmCard(
 
 @Composable
 internal fun ProviderTypeSegmentedBar(
+    types: List<ExternalPushChannelType>,
     selected: ExternalPushChannelType,
     enabled: Boolean,
     colors: AppColors,
@@ -288,7 +293,7 @@ internal fun ProviderTypeSegmentedBar(
             .padding(3.dp),
         horizontalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        ExternalPushChannelType.entries.forEach { provider ->
+        types.forEach { provider ->
             val active = provider == selected
             val labelText = provider.localizedSegmentLabel()
             Box(
@@ -303,7 +308,7 @@ internal fun ProviderTypeSegmentedBar(
                 Text(
                     text = labelText,
                     color = if (active) colors.textPrimary else colors.textSecondary,
-                    fontSize = 11.5.sp,
+                    fontSize = if (types.size <= 4) 12.sp else 11.5.sp,
                     fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
                     maxLines = 1,
                     softWrap = false,
@@ -574,6 +579,11 @@ internal fun BarkStatusIconsPreviewRow(colors: AppColors) {
                     modifier = Modifier
                         .size(22.dp)
                         .clip(RoundedCornerShape(6.dp))
+                        .border(
+                            width = 0.5.dp,
+                            color = colors.textPrimary.copy(alpha = 0.09f),
+                            shape = RoundedCornerShape(6.dp)
+                        )
                 )
             }
             Spacer(modifier = Modifier.width(2.dp))

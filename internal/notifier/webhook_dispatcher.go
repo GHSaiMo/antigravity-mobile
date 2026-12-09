@@ -37,7 +37,7 @@ type WebhookDispatcherOptions struct {
 }
 
 // WebhookDispatcher dispatches notifications across configured external push channels
-// (Bark, Feishu, DingTalk, Telegram, Generic JSON Webhook) with SSRF protection,
+// (Bark, Feishu, DingTalk, Telegram, Discord, Slack, Generic JSON Webhook) with SSRF protection,
 // per-channel localization, event filtering, redaction, and bounded parallel fan-out.
 type WebhookDispatcher struct {
 	store  *WebhookChannelStore
@@ -595,6 +595,10 @@ func (d *WebhookDispatcher) sendToChannel(ctx context.Context, ch PushChannel, p
 		return d.sendDingTalk(ctx, ch, localizedPayload, lang)
 	case PushChannelTypeTelegram:
 		return d.sendTelegram(ctx, ch, localizedPayload, lang)
+	case PushChannelTypeDiscord:
+		return d.sendDiscord(ctx, ch, localizedPayload, lang)
+	case PushChannelTypeSlack:
+		return d.sendSlack(ctx, ch, localizedPayload, lang)
 	case PushChannelTypeWebhook:
 		return d.sendGenericWebhook(ctx, ch, localizedPayload, lang)
 	default:
@@ -716,7 +720,7 @@ func resolveAppURL(payload PushPayload) string {
 }
 
 // resolveClickURL resolves the destination click URL according to provider safety rules and channel click_mode.
-// Feishu, DingTalk, and Telegram strictly receive ONLY valid http(s):// Web URLs (never antigravity://).
+// Feishu, DingTalk, Telegram, Discord, and Slack strictly receive ONLY valid http(s):// Web URLs (never antigravity://).
 func resolveClickURL(ch PushChannel, payload PushPayload) string {
 	mode := ch.EffectiveClickMode()
 	if mode == ClickModeNone {
@@ -735,8 +739,8 @@ func resolveClickURL(ch PushChannel, payload PushPayload) string {
 			}
 			return resolveWebURL(ch, payload)
 		}
-	case PushChannelTypeFeishu, PushChannelTypeDingTalk, PushChannelTypeTelegram:
-		// Action buttons in chat apps must only receive explicit http(s) Web URLs.
+	case PushChannelTypeFeishu, PushChannelTypeDingTalk, PushChannelTypeTelegram, PushChannelTypeDiscord, PushChannelTypeSlack:
+		// Action buttons and embed/message links in chat apps must only receive explicit http(s) Web URLs.
 		return resolveWebURL(ch, payload)
 	default: // generic webhook
 		switch mode {

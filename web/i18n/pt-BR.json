@@ -3050,7 +3050,8 @@
     "添加外部推送渠道": "Adicionar Canal de Push Externo",
     "编辑推送渠道": "Editar Canal de Push",
     "暂未配置外部推送渠道": "Nenhum canal de push externo configurado",
-    "支持 Bark、飞书、钉钉、Telegram 与通用 Webhook，配置以 0600 权限保存于本机网关": "Compatível com Bark, Feishu / Lark, DingTalk, Telegram e Webhook genérico; configurações salvas no gateway local com permissão 0600",
+    "支持 Telegram、Discord、Slack 与通用 Webhook，配置以 0600 权限保存于本机网关": "Compatível com Telegram, Discord, Slack e Webhook genérico; configurações salvas no gateway local com permissão 0600",
+    "支持 Telegram、Discord、Slack 与 Webhook": "Compatível com Telegram, Discord, Slack e Webhook.",
     "凭据以 0600 权限保存在本机网关，界面仅展示脱敏摘要；编辑时留空密钥字段将自动保留原凭据。": "As credenciais ficam salvas no gateway local com permissão 0600 e aparecem mascaradas aqui; deixe os campos de chave em branco ao editar para manter as credenciais atuais.",
     "外部渠道启用时关闭 App 通知": "Silenciar push do app com canais externos ativos",
     "有匹配当前事件的已启用外部渠道时暂停 APNs / FCM 推送，避免重复提醒；外部渠道关闭或未订阅该事件时自动恢复": "Pausa as notificações APNs / FCM quando um canal externo ativado corresponde ao evento para evitar duplicatas. Retoma automaticamente se os canais externos estiverem desativados ou sem assinatura.",
@@ -3155,11 +3156,11 @@
     "分支标签": "Selo de branch",
     "在首页会话卡片上显示当前所属分支（如 main）": "Exibe o selo da branch Git atual (ex.: main) nos cartões de conversa da tela inicial",
     "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência, tamanho da fonte e idioma, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação.",
+    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Mantenha pressionada ou clique com o botão direito na barra de cota na tela inicial para alternar rapidamente Agrupar lista, Filtro de status e Selo de branch.",
     "公网中继 24 小时流量已达上限": "Limite de tráfego de 24 horas do relay público atingido",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Os dados transferidos pelo relay público gratuito nas últimas 24 horas para este túnel ou IP de saída atingiram o limite antiabuso. O tráfego foi temporariamente limitado para proteger os nós.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Conecte o celular e o computador à mesma rede Wi-Fi local para acesso direto sem usar o tráfego do relay público",
-    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Aguarde a janela móvel de 24 horas liberar e tente novamente, ou hospede seu próprio relay conforme a documentação",
-    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Mantenha pressionada ou clique com o botão direito na barra de cota na tela inicial para alternar rapidamente Agrupar lista, Filtro de status e Selo de branch."
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Aguarde a janela móvel de 24 horas liberar e tente novamente, ou hospede seu próprio relay conforme a documentação"
   },
   "rules": [
     [

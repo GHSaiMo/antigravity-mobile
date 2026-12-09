@@ -33,6 +33,8 @@ func TestWebhookChannelStore_CRUD_Masking_Perms_EnvMerge(t *testing.T) {
 	t.Setenv("DINGTALK_WEBHOOK_URL", "")
 	t.Setenv("TELEGRAM_BOT_TOKEN", "")
 	t.Setenv("TELEGRAM_CHAT_ID", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	t.Setenv("SLACK_WEBHOOK_URL", "")
 	t.Setenv("WEBHOOK_URL", "")
 
 	storePath := filepath.Join(tmpHome, ".multigravity", "push_channels.json")
@@ -741,6 +743,8 @@ func TestWebhookSSRFGuard_And_RedirectBlocking(t *testing.T) {
 		"https://open.feishu.cn/open-apis/bot/v2/hook/abc",
 		"https://oapi.dingtalk.com/robot/send?access_token=abc",
 		"https://api.telegram.org",
+		"https://discord.com/api/webhooks/123456789012345678/AbCdEfGhIjKlMnOpQrStUvWx",
+		"https://hooks.slack.com/services/example-team/example-bot/example-token",
 		"http://127.0.0.1:8080/push",
 		"http://localhost:8080/push",
 		"http://192.168.1.25:8080/push",
@@ -807,6 +811,10 @@ func TestWebhookPushRedaction_AllProviders(t *testing.T) {
 	defer dingSrv.Close()
 	tgSrv := newCapture("telegram", `{"ok":true}`)
 	defer tgSrv.Close()
+	discordSrv := newCapture("discord", ``)
+	defer discordSrv.Close()
+	slackSrv := newCapture("slack", `ok`)
+	defer slackSrv.Close()
 	whSrv := newCapture("webhook", `{}`)
 	defer whSrv.Close()
 
@@ -820,6 +828,8 @@ func TestWebhookPushRedaction_AllProviders(t *testing.T) {
 	_, _ = store.Create(PushChannelInput{Type: PushChannelTypeFeishu, Name: "F", URL: feishuSrv.URL})
 	_, _ = store.Create(PushChannelInput{Type: PushChannelTypeDingTalk, Name: "D", URL: dingSrv.URL})
 	_, _ = store.Create(PushChannelInput{Type: PushChannelTypeTelegram, Name: "T", URL: tgSrv.URL, BotToken: "1:tok", ChatID: "123"})
+	_, _ = store.Create(PushChannelInput{Type: PushChannelTypeDiscord, Name: "DC", URL: discordSrv.URL})
+	_, _ = store.Create(PushChannelInput{Type: PushChannelTypeSlack, Name: "SL", URL: slackSrv.URL})
 	_, _ = store.Create(PushChannelInput{Type: PushChannelTypeWebhook, Name: "W", URL: whSrv.URL})
 
 	_ = notif.NotifyAction("cid-r1", secretTitle, &proxy.PendingInteraction{
@@ -838,7 +848,7 @@ func TestWebhookPushRedaction_AllProviders(t *testing.T) {
 	secrets := []string{secretTitle, secretCmd, secretReason, secretHost, secretEmail, "salaries", "finance"}
 	mu.Lock()
 	defer mu.Unlock()
-	for _, prov := range []string{"bark", "feishu", "dingtalk", "telegram", "webhook"} {
+	for _, prov := range []string{"bark", "feishu", "dingtalk", "telegram", "discord", "slack", "webhook"} {
 		bodies := captured[prov]
 		if len(bodies) < 4 {
 			t.Fatalf("expected 4 redacted pushes for %s, got %d", prov, len(bodies))
@@ -850,6 +860,26 @@ func TestWebhookPushRedaction_AllProviders(t *testing.T) {
 				}
 			}
 		}
+	}
+
+	// Verify Discord and Slack redacted footers fall back cleanly to "Multigravity"
+	var discordRedacted struct {
+		Embeds []struct {
+			Footer struct {
+				Text string `json:"text"`
+			} `json:"footer"`
+		} `json:"embeds"`
+	}
+	if err := json.Unmarshal([]byte(captured["discord"][0]), &discordRedacted); err != nil || len(discordRedacted.Embeds) != 1 || discordRedacted.Embeds[0].Footer.Text != "Multigravity" {
+		t.Errorf("expected redacted Discord footer \"Multigravity\", got %s", captured["discord"][0])
+	}
+	var slackRedacted struct {
+		Attachments []struct {
+			Footer string `json:"footer"`
+		} `json:"attachments"`
+	}
+	if err := json.Unmarshal([]byte(captured["slack"][0]), &slackRedacted); err != nil || len(slackRedacted.Attachments) != 1 || slackRedacted.Attachments[0].Footer != "Multigravity" {
+		t.Errorf("expected redacted Slack footer \"Multigravity\", got %s", captured["slack"][0])
 	}
 
 	// Verify Bark subtitle is empty and Generic Webhook Meta retains safe categorical/numeric fields
@@ -1193,5 +1223,548 @@ func TestWebhookSecurityHardening_Redirects_ErrorMasking_Ports_RedactedProceed_A
 	dec, err := decryptBarkAES256GCM(ct, iv, encKey)
 	if err != nil || string(dec) != `{"title":"ok"}` {
 		t.Fatalf("decryptBarkAES256GCM mismatch: err=%v dec=%q", err, string(dec))
+	}
+}
+
+func TestProviders_Discord_And_Slack(t *testing.T) {
+	testutil.TempHome(t)
+	fixedNow := time.Unix(1700000123, 456000000).UTC()
+
+	var (
+		mu              sync.Mutex
+		discordBodies   []map[string]any
+		slackBodies     []map[string]any
+		discordStatus   int32 = http.StatusNoContent
+		slackStatus     int32 = http.StatusOK
+		discordRespText       = ""
+		slackRespText         = "ok"
+	)
+
+	discordSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		mu.Lock()
+		discordBodies = append(discordBodies, m)
+		respText := discordRespText
+		mu.Unlock()
+		st := int(atomic.LoadInt32(&discordStatus))
+		w.WriteHeader(st)
+		if respText != "" {
+			_, _ = w.Write([]byte(respText))
+		}
+	}))
+	defer discordSrv.Close()
+
+	slackSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var m map[string]any
+		_ = json.NewDecoder(r.Body).Decode(&m)
+		mu.Lock()
+		slackBodies = append(slackBodies, m)
+		respText := slackRespText
+		mu.Unlock()
+		st := int(atomic.LoadInt32(&slackStatus))
+		w.WriteHeader(st)
+		if respText != "" {
+			_, _ = w.Write([]byte(respText))
+		}
+	}))
+	defer slackSrv.Close()
+
+	store, _ := NewWebhookChannelStore("")
+	disp := NewWebhookDispatcher(store, WebhookDispatcherOptions{
+		NowFunc: func() time.Time { return fixedNow },
+	})
+
+	// Discord with WebBaseURL + Discord without WebBaseURL
+	dcWithWeb, err := store.Create(PushChannelInput{
+		Type:       PushChannelTypeDiscord,
+		Name:       "Discord Web",
+		URL:        discordSrv.URL + "/api/webhooks/123456789012345678/SecretDiscordToken_1234567890",
+		Lang:       "en",
+		WebBaseURL: "https://web.example.com",
+	})
+	if err != nil {
+		t.Fatalf("create discord with web: %v", err)
+	}
+	dcNoWeb, err := store.Create(PushChannelInput{
+		Type: PushChannelTypeDiscord,
+		Name: "Discord NoWeb",
+		URL:  discordSrv.URL + "/api/webhooks/987654321098765432/SecretDiscordToken_0987654321",
+		Lang: "en",
+	})
+	if err != nil {
+		t.Fatalf("create discord without web: %v", err)
+	}
+
+	// Slack with WebBaseURL + Slack without WebBaseURL
+	slWithWeb, err := store.Create(PushChannelInput{
+		Type:       PushChannelTypeSlack,
+		Name:       "Slack Web",
+		URL:        slackSrv.URL + "/services/T01234567/B01234567/SecretSlackToken_123456789012",
+		Lang:       "en",
+		WebBaseURL: "https://web.example.com",
+	})
+	if err != nil {
+		t.Fatalf("create slack with web: %v", err)
+	}
+	slNoWeb, err := store.Create(PushChannelInput{
+		Type: PushChannelTypeSlack,
+		Name: "Slack NoWeb",
+		URL:  slackSrv.URL + "/services/T09876543/B09876543/SecretSlackToken_987654321098",
+		Lang: "en",
+	})
+	if err != nil {
+		t.Fatalf("create slack without web: %v", err)
+	}
+
+	payload := PushPayload{
+		Title:       "🚨 High-Risk <Approval> & Alert",
+		Body:        "Agent wants to run command: echo <tag> & ls",
+		Level:       "timeSensitive",
+		Category:    "antigravity_action_high",
+		CascadeID:   "cid-ds-1",
+		GatewayID:   "gw-1",
+		GatewayName: "BuildBox",
+		URL:         "antigravity://cascade/cid-ds-1",
+		Meta: &PushMeta{
+			EventType:       "run_command",
+			SessionTitle:    "Refactor <core> & tests",
+			ActionLabel:     "run_command",
+			CommandOrTarget: "echo **keep** <tag> && rm -rf /tmp/x",
+			RiskLevel:       "high",
+			RiskReasons:     []string{"shell_delete"},
+		},
+	}
+
+	// 1. Send with Discord returning 204 No Content and Slack returning 200 "ok"
+	if err := disp.Send(context.Background(), payload); err != nil {
+		t.Fatalf("disp.Send discord/slack: %v", err)
+	}
+
+	mu.Lock()
+	if len(discordBodies) != 2 {
+		mu.Unlock()
+		t.Fatalf("expected 2 discord deliveries, got %d", len(discordBodies))
+	}
+	if len(slackBodies) != 2 {
+		mu.Unlock()
+		t.Fatalf("expected 2 slack deliveries, got %d", len(slackBodies))
+	}
+
+	// Verify Discord embeds: one with web URL, one with URL omitted (never antigravity://)
+	var seenDCWeb, seenDCNoWeb bool
+	for _, body := range discordBodies {
+		embeds, ok := body["embeds"].([]any)
+		if !ok || len(embeds) != 1 {
+			mu.Unlock()
+			t.Fatalf("expected 1 Discord embed, got %+v", body)
+		}
+		emb := embeds[0].(map[string]any)
+		if emb["title"] != payload.Title {
+			mu.Unlock()
+			t.Fatalf("unexpected Discord embed title: %v", emb["title"])
+		}
+		if int(emb["color"].(float64)) != 0xEF4444 {
+			mu.Unlock()
+			t.Fatalf("expected Discord red color 0xEF4444, got %v", emb["color"])
+		}
+		if emb["timestamp"] != fixedNow.UTC().Format(time.RFC3339) {
+			mu.Unlock()
+			t.Fatalf("unexpected Discord timestamp: %v", emb["timestamp"])
+		}
+		desc := emb["description"].(string)
+		if !strings.Contains(desc, "**Host**: BuildBox") || !strings.Contains(desc, "**Risk**: High Risk (shell_delete)") || !strings.Contains(desc, "`echo **keep** <tag> && rm -rf /tmp/x`") {
+			mu.Unlock()
+			t.Fatalf("unexpected Discord description: %s", desc)
+		}
+		footer := emb["footer"].(map[string]any)
+		if footer["text"] != "BuildBox · Refactor <core> & tests" {
+			mu.Unlock()
+			t.Fatalf("unexpected Discord footer: %+v", footer)
+		}
+		if u, hasURL := emb["url"]; hasURL {
+			if u != "https://web.example.com/#c=cid-ds-1" {
+				mu.Unlock()
+				t.Fatalf("unexpected Discord embed url: %v", u)
+			}
+			seenDCWeb = true
+		} else {
+			seenDCNoWeb = true
+		}
+	}
+	if !seenDCWeb || !seenDCNoWeb {
+		mu.Unlock()
+		t.Fatalf("expected both web-URL and no-URL Discord embeds, got web=%v noWeb=%v", seenDCWeb, seenDCNoWeb)
+	}
+
+	// Verify Slack payloads: top-level text, attachment color/fallback/mrkdwn/link/escaping
+	var seenSLWeb, seenSLNoWeb bool
+	for _, body := range slackBodies {
+		topText, ok := body["text"].(string)
+		if !ok || !strings.Contains(topText, "&lt;Approval&gt; &amp; Alert") || !strings.Contains(topText, "echo &lt;tag&gt; &amp; ls") {
+			mu.Unlock()
+			t.Fatalf("unexpected Slack top-level text: %q", topText)
+		}
+		atts, ok := body["attachments"].([]any)
+		if !ok || len(atts) != 1 {
+			mu.Unlock()
+			t.Fatalf("expected 1 Slack attachment, got %+v", body)
+		}
+		att := atts[0].(map[string]any)
+		if att["color"] != "#EF4444" {
+			mu.Unlock()
+			t.Fatalf("expected Slack red color #EF4444, got %v", att["color"])
+		}
+		if fb, _ := att["fallback"].(string); !strings.Contains(fb, payload.Title) {
+			mu.Unlock()
+			t.Fatalf("unexpected Slack fallback: %q", fb)
+		}
+		if att["footer"] != "BuildBox · Refactor <core> & tests" {
+			mu.Unlock()
+			t.Fatalf("unexpected Slack footer: %v", att["footer"])
+		}
+		if int64(att["ts"].(float64)) != fixedNow.Unix() {
+			mu.Unlock()
+			t.Fatalf("unexpected Slack ts: %v", att["ts"])
+		}
+		mrkdwnIn, _ := att["mrkdwn_in"].([]any)
+		if len(mrkdwnIn) != 1 || mrkdwnIn[0] != "text" {
+			mu.Unlock()
+			t.Fatalf("expected Slack mrkdwn_in=[\"text\"], got %+v", att["mrkdwn_in"])
+		}
+		attText := att["text"].(string)
+		if !strings.Contains(attText, "*Host*: BuildBox") || !strings.Contains(attText, "*Session*: Refactor &lt;core&gt; &amp; tests") || !strings.Contains(attText, "*Risk*: High Risk (shell_delete)") {
+			mu.Unlock()
+			t.Fatalf("expected Slack mrkdwn bold & entity escaping, got: %s", attText)
+		}
+		// Inline code span must preserve **keep** untouched while outside **bold** became *bold*
+		if !strings.Contains(attText, "`echo **keep** &lt;tag&gt; &amp;&amp; rm -rf /tmp/x`") {
+			mu.Unlock()
+			t.Fatalf("expected Slack inline code to preserve **keep**, got: %s", attText)
+		}
+		if strings.Contains(attText, "**Host**") || strings.Contains(attText, "antigravity://") {
+			mu.Unlock()
+			t.Fatalf("Slack attachment leaked raw ** markdown or antigravity:// URL: %s", attText)
+		}
+		if tl, hasLink := att["title_link"]; hasLink {
+			if tl != "https://web.example.com/#c=cid-ds-1" || !strings.Contains(attText, "<https://web.example.com/#c=cid-ds-1|Open Session>") {
+				mu.Unlock()
+				t.Fatalf("unexpected Slack web link: title_link=%v text=%s", tl, attText)
+			}
+			seenSLWeb = true
+		} else {
+			if strings.Contains(attText, "<https://") {
+				mu.Unlock()
+				t.Fatalf("Slack channel without web_base_url must not emit web link: %s", attText)
+			}
+			seenSLNoWeb = true
+		}
+	}
+	if !seenSLWeb || !seenSLNoWeb {
+		mu.Unlock()
+		t.Fatalf("expected both web-URL and no-URL Slack attachments, got web=%v noWeb=%v", seenSLWeb, seenSLNoWeb)
+	}
+	discordBodies = nil
+	slackBodies = nil
+	mu.Unlock()
+
+	// 2. Discord 200 OK handling + Slack localized Console button (ja) on quota_alert
+	atomic.StoreInt32(&discordStatus, http.StatusOK)
+	mu.Lock()
+	discordRespText = `{"id":"123456"}`
+	mu.Unlock()
+
+	dcCh, _ := store.Get(dcWithWeb.ID)
+	slCh, _ := store.Get(slWithWeb.ID)
+	slCh.Lang = "ja"
+
+	quotaPayload := PushPayload{
+		Title:    "Quota Warning",
+		Body:     "Remaining 15%",
+		Category: "quota_alert",
+		Level:    "active",
+		Meta:     &PushMeta{QuotaLevel: "warn"},
+	}
+	if err := disp.sendToChannel(context.Background(), dcCh, quotaPayload); err != nil {
+		t.Fatalf("Discord 200 OK should succeed, got %v", err)
+	}
+	if err := disp.sendToChannel(context.Background(), slCh, quotaPayload); err != nil {
+		t.Fatalf("Slack quota alert failed: %v", err)
+	}
+	mu.Lock()
+	if len(slackBodies) != 1 {
+		mu.Unlock()
+		t.Fatalf("expected 1 slack quota body, got %d", len(slackBodies))
+	}
+	jaAtt := slackBodies[0]["attachments"].([]any)[0].(map[string]any)
+	if !strings.Contains(jaAtt["text"].(string), "<https://web.example.com|コンソールを開く>") {
+		mu.Unlock()
+		t.Fatalf("expected Japanese Open Console link in Slack quota alert, got: %s", jaAtt["text"].(string))
+	}
+	mu.Unlock()
+
+	// 3. Discord & Slack 4xx error handling (non-retryable failure with clear provider prefix)
+	atomic.StoreInt32(&discordStatus, http.StatusBadRequest)
+	mu.Lock()
+	discordRespText = `{"message":"Invalid Form Body","code":50035}`
+	mu.Unlock()
+	if err := disp.sendToChannel(context.Background(), dcCh, quotaPayload); err == nil || !strings.Contains(err.Error(), "discord HTTP 400") {
+		t.Fatalf("expected Discord 400 error, got %v", err)
+	}
+
+	atomic.StoreInt32(&slackStatus, http.StatusNotFound)
+	mu.Lock()
+	slackRespText = "no_service"
+	mu.Unlock()
+	if err := disp.sendToChannel(context.Background(), slCh, quotaPayload); err == nil || !strings.Contains(err.Error(), "slack HTTP 404") {
+		t.Fatalf("expected Slack 404 error, got %v", err)
+	}
+
+	// 4. Verify Discord & Slack severity color mapping (ZERO magenta)
+	colorCases := []struct {
+		name        string
+		payload     PushPayload
+		wantDiscord int
+		wantSlack   string
+	}{
+		{"action_high", PushPayload{Category: "antigravity_action_high"}, 0xEF4444, "#EF4444"},
+		{"error", PushPayload{Category: "antigravity_error"}, 0xEF4444, "#EF4444"},
+		{"stall", PushPayload{Category: "task_stall_alert"}, 0xEF4444, "#EF4444"},
+		{"cockpit", PushPayload{Category: "cockpit_alert"}, 0xEF4444, "#EF4444"},
+		{"quota_critical", PushPayload{Category: "quota_alert", Meta: &PushMeta{QuotaLevel: "critical"}}, 0xEF4444, "#EF4444"},
+		{"action", PushPayload{Category: "antigravity_action"}, 0xF59E0B, "#F59E0B"},
+		{"quota_warn", PushPayload{Category: "quota_alert", Meta: &PushMeta{QuotaLevel: "warn"}}, 0xF59E0B, "#F59E0B"},
+		{"complete", PushPayload{Category: "antigravity_complete"}, 0x22C55E, "#22C55E"},
+		{"proceed", PushPayload{Category: "antigravity_proceed"}, 0x5865F2, "#5865F2"},
+		{"push_test", PushPayload{Category: "push_test"}, 0x5865F2, "#5865F2"},
+		{"quota_bonus", PushPayload{Category: "quota_alert", Meta: &PushMeta{QuotaLevel: "bonus_reset"}}, 0x5865F2, "#5865F2"},
+	}
+	for _, tc := range colorCases {
+		if got := discordEmbedColor(tc.payload); got != tc.wantDiscord {
+			t.Errorf("%s: discordEmbedColor = 0x%X, want 0x%X", tc.name, got, tc.wantDiscord)
+		}
+		if got := slackAttachmentColor(tc.payload); got != tc.wantSlack {
+			t.Errorf("%s: slackAttachmentColor = %q, want %q", tc.name, got, tc.wantSlack)
+		}
+	}
+
+	// 5. Verify Discord title (<=256) and description (<=4096) truncation limits
+	atomic.StoreInt32(&discordStatus, http.StatusNoContent)
+	mu.Lock()
+	discordBodies = nil
+	discordRespText = ""
+	mu.Unlock()
+	dcNoWebCh, _ := store.Get(dcNoWeb.ID)
+	longPayload := PushPayload{
+		Title:    strings.Repeat("T", 320),
+		Body:     strings.Repeat("B", 5000),
+		Category: "antigravity_complete",
+	}
+	if err := disp.sendToChannel(context.Background(), dcNoWebCh, longPayload); err != nil {
+		t.Fatalf("Discord long payload failed: %v", err)
+	}
+	mu.Lock()
+	longEmbed := discordBodies[0]["embeds"].([]any)[0].(map[string]any)
+	if len([]rune(longEmbed["title"].(string))) > 256 {
+		t.Fatalf("Discord embed title exceeded 256 runes: %d", len([]rune(longEmbed["title"].(string))))
+	}
+	if len([]rune(longEmbed["description"].(string))) > 4096 {
+		t.Fatalf("Discord embed description exceeded 4096 runes: %d", len([]rune(longEmbed["description"].(string))))
+	}
+	mu.Unlock()
+	_ = slNoWeb
+}
+
+func TestWebhookChannelStore_Discord_And_Slack_CRUD_Validation_Masking_EnvToggle(t *testing.T) {
+	tmpHome := testutil.TempHome(t)
+	t.Setenv("BARK_URL", "")
+	t.Setenv("FEISHU_WEBHOOK_URL", "")
+	t.Setenv("DINGTALK_WEBHOOK_URL", "")
+	t.Setenv("TELEGRAM_BOT_TOKEN", "")
+	t.Setenv("TELEGRAM_CHAT_ID", "")
+	t.Setenv("DISCORD_WEBHOOK_URL", "")
+	t.Setenv("SLACK_WEBHOOK_URL", "")
+	t.Setenv("WEBHOOK_URL", "")
+
+	storePath := filepath.Join(tmpHome, ".multigravity", "push_channels.json")
+	store, err := NewWebhookChannelStore(storePath)
+	if err != nil {
+		t.Fatalf("NewWebhookChannelStore: %v", err)
+	}
+
+	const (
+		discordWebhookID = "123456789012345678"
+		discordToken     = "AbCdEfGhIjKlMnOpQrStUvWxYz1234567890"
+		slackTeamID      = "T01234567"
+		slackBotID       = "B01234567"
+		slackToken       = "XyZaBcDeFgHiJkLmNoPqRsTu"
+	)
+	discordURL := "https://discord.com/api/webhooks/" + discordWebhookID + "/" + discordToken
+	slackURL := "https://hooks.slack.com/services/" + slackTeamID + "/" + slackBotID + "/" + slackToken
+
+	// 1. Validation rejects missing/insecure/metadata URLs for both discord and slack
+	for _, chType := range []string{PushChannelTypeDiscord, PushChannelTypeSlack} {
+		for _, badURL := range []string{
+			"",
+			"ftp://discord.com/api/webhooks/1/tok",
+			"http://discord.com/api/webhooks/1/tok",
+			"http://169.254.169.254/latest/meta-data/",
+		} {
+			if _, err := store.Create(PushChannelInput{Type: chType, Name: "Bad", URL: badURL}); !errors.Is(err, ErrInvalidChannel) {
+				t.Errorf("expected ErrInvalidChannel for %s bad URL %q, got %v", chType, badURL, err)
+			}
+		}
+	}
+
+	// 2. Create Discord & Slack channels with ONLY type, name, URL (no secret/token/chatID/Bark fields required)
+	dcMasked, err := store.Create(PushChannelInput{
+		Type:   "  DISCORD ",
+		Name:   "Engineering Discord",
+		URL:    discordURL,
+		Events: []string{"action", "complete"},
+	})
+	if err != nil {
+		t.Fatalf("Create discord: %v", err)
+	}
+	if dcMasked.Type != PushChannelTypeDiscord || !dcMasked.HasURL || dcMasked.HasSecret || dcMasked.HasBotToken || dcMasked.AutoRecall {
+		t.Fatalf("unexpected discord masked view: %+v", dcMasked)
+	}
+	if dcMasked.URLMasked != "https://discord.com/api/webhooks/123456789012345678/AbCd***7890" {
+		t.Fatalf("unexpected discord masked URL: %q", dcMasked.URLMasked)
+	}
+
+	slMasked, err := store.Create(PushChannelInput{
+		Type: "Slack",
+		Name: "Ops Slack",
+		URL:  slackURL,
+	})
+	if err != nil {
+		t.Fatalf("Create slack: %v", err)
+	}
+	if slMasked.Type != PushChannelTypeSlack || !slMasked.HasURL || slMasked.HasSecret || slMasked.HasBotToken || slMasked.AutoRecall {
+		t.Fatalf("unexpected slack masked view: %+v", slMasked)
+	}
+	if slMasked.URLMasked != "https://hooks.slack.com/services/***/***/XyZa***RsTu" {
+		t.Fatalf("unexpected slack masked URL: %q", slMasked.URLMasked)
+	}
+
+	// Verify URL masking edge cases (Discord /slack suffix + query params, custom reverse proxy)
+	if got := MaskChannelURL(PushChannelTypeDiscord, discordURL+"/slack?wait=true"); got != "https://discord.com/api/webhooks/123456789012345678/AbCd***7890/slack?wait=***" {
+		t.Fatalf("unexpected Discord /slack masked URL: %q", got)
+	}
+	if got := MaskChannelURL(PushChannelTypeSlack, "https://proxy.example.com/hook/SuperSecretSlackPath9999"); got != "https://proxy.example.com/hook/Supe***9999" {
+		t.Fatalf("unexpected custom Slack proxy masked URL: %q", got)
+	}
+
+	// Verify ListMasked JSON never leaks Discord token or Slack T/B/token
+	maskedJSON, _ := json.Marshal(store.ListMasked())
+	for _, secret := range []string{discordToken, slackTeamID, slackBotID, slackToken} {
+		if strings.Contains(string(maskedJSON), secret) {
+			t.Fatalf("ListMasked leaked secret %q: %s", secret, string(maskedJSON))
+		}
+	}
+
+	// 3. Update preserving blank URL + toggle + ResolveDraft default names
+	if _, err := store.Update(dcMasked.ID, PushChannelInput{
+		Type: PushChannelTypeDiscord,
+		Name: "Engineering Discord v2",
+		Lang: "en",
+	}); err != nil {
+		t.Fatalf("Update discord preserving URL: %v", err)
+	}
+	reloadedDC, ok := store.Get(dcMasked.ID)
+	if !ok || reloadedDC.Name != "Engineering Discord v2" || reloadedDC.URL != discordURL || reloadedDC.Lang != "en" {
+		t.Fatalf("discord update corrupted channel: %+v", reloadedDC)
+	}
+	if _, err := store.Update(slMasked.ID, PushChannelInput{Enabled: boolPtr(false)}); err != nil {
+		t.Fatalf("toggle slack off: %v", err)
+	}
+	reloadedSL, ok := store.Get(slMasked.ID)
+	if !ok || reloadedSL.Enabled || reloadedSL.URL != slackURL {
+		t.Fatalf("slack toggle corrupted channel: %+v", reloadedSL)
+	}
+	draftDC, err := store.ResolveDraft(PushChannelInput{Type: PushChannelTypeDiscord, URL: discordURL})
+	if err != nil || draftDC.Name != "Discord" {
+		t.Fatalf("ResolveDraft discord default name: ch=%+v err=%v", draftDC, err)
+	}
+	draftSL, err := store.ResolveDraft(PushChannelInput{Type: PushChannelTypeSlack, URL: slackURL})
+	if err != nil || draftSL.Name != "Slack" {
+		t.Fatalf("ResolveDraft slack default name: ch=%+v err=%v", draftSL, err)
+	}
+
+	// 4. Env channels (DISCORD_WEBHOOK_URL & SLACK_WEBHOOK_URL) + 41e4d708 toggle persistence
+	t.Setenv("DISCORD_WEBHOOK_URL", discordURL)
+	t.Setenv("SLACK_WEBHOOK_URL", slackURL)
+
+	for _, envID := range []string{"env-discord", "env-slack"} {
+		ch, ok := store.Get(envID)
+		if !ok || ch.Source != PushChannelSourceEnv || !ch.Enabled {
+			t.Fatalf("expected enabled env channel %s, got ok=%v ch=%+v", envID, ok, ch)
+		}
+		if _, err := store.Update(envID, PushChannelInput{Name: "Mutated", Enabled: boolPtr(false)}); !errors.Is(err, ErrReadOnlyEnvChannel) {
+			t.Fatalf("expected ErrReadOnlyEnvChannel mutating %s, got %v", envID, err)
+		}
+		if err := store.Delete(envID); !errors.Is(err, ErrReadOnlyEnvChannel) {
+			t.Fatalf("expected ErrReadOnlyEnvChannel deleting %s, got %v", envID, err)
+		}
+		if _, err := store.ResolveDraft(PushChannelInput{ID: envID, Type: ch.Type, URL: ch.URL}); !errors.Is(err, ErrReadOnlyEnvChannel) {
+			t.Fatalf("expected ErrReadOnlyEnvChannel drafting %s, got %v", envID, err)
+		}
+		// Toggle-only disable succeeds
+		offView, err := store.Update(envID, PushChannelInput{Enabled: boolPtr(false)})
+		if err != nil || offView.Enabled || offView.Source != PushChannelSourceEnv {
+			t.Fatalf("toggle off %s failed: view=%+v err=%v", envID, offView, err)
+		}
+	}
+
+	// Reload store from disk and verify disabled env-discord / env-slack persist
+	reloadedStore, err := NewWebhookChannelStore(storePath)
+	if err != nil {
+		t.Fatalf("reload store: %v", err)
+	}
+	for _, envID := range []string{"env-discord", "env-slack"} {
+		ch, ok := reloadedStore.Get(envID)
+		if !ok || ch.Enabled {
+			t.Fatalf("expected %s to stay disabled after reload, got ok=%v ch=%+v", envID, ok, ch)
+		}
+		onView, err := reloadedStore.Update(envID, PushChannelInput{Enabled: boolPtr(true)})
+		if err != nil || !onView.Enabled {
+			t.Fatalf("re-enable %s failed: view=%+v err=%v", envID, onView, err)
+		}
+	}
+
+	// 5. SendTest transport error masking MUST NOT leak Discord or Slack webhook tokens
+	closedSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	closedURL := closedSrv.URL
+	closedSrv.Close()
+
+	disp := NewWebhookDispatcher(store, WebhookDispatcherOptions{})
+	dcErr := disp.SendTest(context.Background(), PushChannel{
+		ID:      "err-dc",
+		Type:    PushChannelTypeDiscord,
+		Name:    "ErrDC",
+		Enabled: true,
+		URL:     closedURL + "/api/webhooks/" + discordWebhookID + "/" + discordToken,
+	})
+	if dcErr == nil || strings.Contains(dcErr.Error(), discordToken) {
+		t.Fatalf("SendTest discord error missing or leaked token: %v", dcErr)
+	}
+	slErr := disp.SendTest(context.Background(), PushChannel{
+		ID:      "err-sl",
+		Type:    PushChannelTypeSlack,
+		Name:    "ErrSL",
+		Enabled: true,
+		URL:     closedURL + "/services/" + slackTeamID + "/" + slackBotID + "/" + slackToken,
+	})
+	if slErr == nil || strings.Contains(slErr.Error(), slackToken) || strings.Contains(slErr.Error(), slackTeamID) || strings.Contains(slErr.Error(), slackBotID) {
+		t.Fatalf("SendTest slack error missing or leaked secrets: %v", slErr)
+	}
+
+	// 6. Delete stored Discord & Slack channels
+	if err := reloadedStore.Delete(dcMasked.ID); err != nil {
+		t.Fatalf("Delete discord: %v", err)
+	}
+	if err := reloadedStore.Delete(slMasked.ID); err != nil {
+		t.Fatalf("Delete slack: %v", err)
 	}
 }

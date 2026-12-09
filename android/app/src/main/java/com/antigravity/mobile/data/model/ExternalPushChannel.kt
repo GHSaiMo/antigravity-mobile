@@ -1,5 +1,6 @@
 package com.antigravity.mobile.data.model
 
+import com.antigravity.mobile.ui.util.L10n
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -58,6 +59,24 @@ enum class ExternalPushChannelType(
         secretLabelKey = null,
         urlPlaceholder = ""
     ),
+    DISCORD(
+        wire = "discord",
+        badgeText = "DC",
+        labelKey = "Discord",
+        segmentLabelKey = "Discord",
+        isBrandLiteral = true,
+        secretLabelKey = null,
+        urlPlaceholder = "https://discord.com/api/webhooks/..."
+    ),
+    SLACK(
+        wire = "slack",
+        badgeText = "SL",
+        labelKey = "Slack",
+        segmentLabelKey = "Slack",
+        isBrandLiteral = true,
+        secretLabelKey = null,
+        urlPlaceholder = "https://hooks.slack.com/services/..."
+    ),
     WEBHOOK(
         wire = "webhook",
         badgeText = "WH",
@@ -78,6 +97,27 @@ enum class ExternalPushChannelType(
         fun fromWire(raw: String?): ExternalPushChannelType {
             val clean = raw?.trim()?.lowercase(Locale.ROOT).orEmpty()
             return entries.firstOrNull { it.wire == clean } ?: BARK
+        }
+
+        fun defaultTypeFor(lang: L10n.AppLang = L10n.currentLang): ExternalPushChannelType =
+            if (lang == L10n.AppLang.ZH) BARK else TELEGRAM
+
+        /**
+         * 4-vs-4 语种自适应创建页服务商列表：
+         * - 简体中文：Bark / 飞书 / 钉钉 / Webhook（默认 Bark）
+         * - 其余 13 语种（含繁中）：Telegram / Discord / Slack / Webhook（默认 Telegram）
+         * 编辑已有跨语种旧渠道时保留其类型，确保零数据丢失。
+         */
+        fun selectableTypes(
+            lang: L10n.AppLang = L10n.currentLang,
+            editingType: ExternalPushChannelType? = null
+        ): List<ExternalPushChannelType> {
+            val base = if (lang == L10n.AppLang.ZH) {
+                listOf(BARK, FEISHU, DINGTALK, WEBHOOK)
+            } else {
+                listOf(TELEGRAM, DISCORD, SLACK, WEBHOOK)
+            }
+            return if (editingType != null && editingType !in base) base + editingType else base
         }
     }
 }
@@ -418,6 +458,12 @@ data class ExternalPushChannelDraft(
                     }
                 }
 
+                ExternalPushChannelType.DISCORD,
+                ExternalPushChannelType.SLACK -> {
+                    val cleanUrl = url.trim()
+                    if (cleanUrl.isNotEmpty()) put("url", cleanUrl)
+                }
+
                 ExternalPushChannelType.FEISHU,
                 ExternalPushChannelType.DINGTALK,
                 ExternalPushChannelType.WEBHOOK -> {
@@ -436,7 +482,9 @@ data class ExternalPushChannelDraft(
     }
 
     companion object {
-        fun forCreate(defaultType: ExternalPushChannelType = ExternalPushChannelType.BARK): ExternalPushChannelDraft =
+        fun forCreate(
+            defaultType: ExternalPushChannelType = ExternalPushChannelType.defaultTypeFor()
+        ): ExternalPushChannelDraft =
             ExternalPushChannelDraft(
                 type = defaultType,
                 group = if (defaultType == ExternalPushChannelType.BARK) "Antigravity" else "",
@@ -656,47 +704,91 @@ object ExternalPushValidator {
         }.getOrElse { "***" }
     }
 
-    /** 演示模式预置的 3 条示例渠道（Bark E2EE + 飞书加签 + 环境变量钉钉）。 */
-    fun demoFixtureChannels(): List<ExternalPushChannel> = listOf(
-        ExternalPushChannel(
-            id = "demo-bark-1",
-            type = "bark",
-            name = "Bark 备用机",
-            enabled = true,
-            source = "store",
-            lang = "",
-            events = emptyList(),
-            urlMasked = "https://api.day.app/k8m1***p3q9",
-            hasUrl = true,
-            hasEncryptionKey = true,
-            group = "Antigravity",
-            autoRecall = true,
-            clickMode = "auto"
-        ),
-        ExternalPushChannel(
-            id = "demo-feishu-1",
-            type = "feishu",
-            name = "飞书项目群",
-            enabled = true,
-            source = "store",
-            lang = "",
-            events = listOf("action", "proceed", "complete"),
-            urlMasked = "https://open.feishu.cn/open-apis/bot/v2/hook/a31f***7b0e",
-            hasUrl = true,
-            hasSecret = true,
-            webBaseUrl = "https://mgy.example.com"
-        ),
-        ExternalPushChannel(
-            id = "env-dingtalk-1",
-            type = "dingtalk",
-            name = "运维钉钉群",
-            enabled = true,
-            source = "env",
-            lang = "",
-            events = emptyList(),
-            urlMasked = "https://oapi.dingtalk.com/robot/send?access_token=9c2a***4f1d",
-            hasUrl = true,
-            hasSecret = true
-        )
-    )
+    /**
+     * 演示模式预置示例渠道（按语种分轨）：
+     * - 简体中文：Bark E2EE + 飞书加签 + 环境变量钉钉
+     * - 其余 13 语种：Telegram + Discord + 环境变量 Slack
+     */
+    fun demoFixtureChannels(lang: L10n.AppLang = L10n.AppLang.ZH): List<ExternalPushChannel> =
+        if (lang == L10n.AppLang.ZH) {
+            listOf(
+                ExternalPushChannel(
+                    id = "demo-bark-1",
+                    type = "bark",
+                    name = "Bark 备用机",
+                    enabled = true,
+                    source = "store",
+                    lang = "",
+                    events = emptyList(),
+                    urlMasked = "https://api.day.app/k8m1***p3q9",
+                    hasUrl = true,
+                    hasEncryptionKey = true,
+                    group = "Antigravity",
+                    autoRecall = true,
+                    clickMode = "auto"
+                ),
+                ExternalPushChannel(
+                    id = "demo-feishu-1",
+                    type = "feishu",
+                    name = "飞书项目群",
+                    enabled = true,
+                    source = "store",
+                    lang = "",
+                    events = listOf("action", "proceed", "complete"),
+                    urlMasked = "https://open.feishu.cn/open-apis/bot/v2/hook/a31f***7b0e",
+                    hasUrl = true,
+                    hasSecret = true,
+                    webBaseUrl = "https://mgy.example.com"
+                ),
+                ExternalPushChannel(
+                    id = "env-dingtalk-1",
+                    type = "dingtalk",
+                    name = "运维钉钉群",
+                    enabled = true,
+                    source = "env",
+                    lang = "",
+                    events = emptyList(),
+                    urlMasked = "https://oapi.dingtalk.com/robot/send?access_token=9c2a***4f1d",
+                    hasUrl = true,
+                    hasSecret = true
+                )
+            )
+        } else {
+            listOf(
+                ExternalPushChannel(
+                    id = "demo-telegram-1",
+                    type = "telegram",
+                    name = "Telegram Bot",
+                    enabled = true,
+                    source = "store",
+                    lang = "",
+                    events = emptyList(),
+                    hasBotToken = true,
+                    chatId = "-1001928374650"
+                ),
+                ExternalPushChannel(
+                    id = "demo-discord-1",
+                    type = "discord",
+                    name = "Discord Alerts",
+                    enabled = true,
+                    source = "store",
+                    lang = "",
+                    events = listOf("action", "proceed", "complete"),
+                    urlMasked = "https://discord.com/api/webhooks/1209***8f3a",
+                    hasUrl = true,
+                    webBaseUrl = "https://mgy.example.com"
+                ),
+                ExternalPushChannel(
+                    id = "env-slack-1",
+                    type = "slack",
+                    name = "Ops Slack",
+                    enabled = true,
+                    source = "env",
+                    lang = "",
+                    events = emptyList(),
+                    urlMasked = "https://hooks.slack.com/services/T04A***9x2q",
+                    hasUrl = true
+                )
+            )
+        }
 }

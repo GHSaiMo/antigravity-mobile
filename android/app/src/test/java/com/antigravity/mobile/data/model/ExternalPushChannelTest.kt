@@ -1,9 +1,14 @@
 package com.antigravity.mobile.data.model
 
+import androidx.compose.ui.graphics.Color
 import com.antigravity.mobile.data.service.DemoPushChannelsStore
 import com.antigravity.mobile.data.service.JsonConfig
 import com.antigravity.mobile.data.service.isUnsupportedPushChannelsGatewayStatus
+import com.antigravity.mobile.ui.components.avatarColor
+import com.antigravity.mobile.ui.components.localizedBadgeText
 import com.antigravity.mobile.ui.components.localizedSegmentLabel
+import com.antigravity.mobile.ui.theme.DarkAppColors
+import com.antigravity.mobile.ui.theme.LightAppColors
 import com.antigravity.mobile.ui.util.L10n
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.jsonArray
@@ -314,6 +319,14 @@ class ExternalPushChannelTest {
             assertEquals("Feishu", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
             val enDemo = DemoPushChannelsStore.list()
             assertEquals(3, enDemo.size)
+            assertEquals(
+                listOf(
+                    ExternalPushChannelType.TELEGRAM,
+                    ExternalPushChannelType.DISCORD,
+                    ExternalPushChannelType.SLACK
+                ),
+                enDemo.map { it.channelType }
+            )
             val cjkRegex = Regex("[\\u4e00-\\u9fff]")
             enDemo.forEach { ch ->
                 assertFalse("English demo channel name leaked CJK: ${ch.name}", cjkRegex.containsMatchIn(ch.name))
@@ -321,41 +334,211 @@ class ExternalPushChannelTest {
 
             L10n.setLanguagePreference("de")
             assertEquals("Feishu", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
+            assertEquals(
+                listOf(
+                    ExternalPushChannelType.TELEGRAM,
+                    ExternalPushChannelType.DISCORD,
+                    ExternalPushChannelType.SLACK
+                ),
+                DemoPushChannelsStore.list().map { it.channelType }
+            )
 
             L10n.setLanguagePreference("zh")
             assertEquals("飞书", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
             val zhDemo = DemoPushChannelsStore.list()
+            assertEquals(
+                listOf(
+                    ExternalPushChannelType.BARK,
+                    ExternalPushChannelType.FEISHU,
+                    ExternalPushChannelType.DINGTALK
+                ),
+                zhDemo.map { it.channelType }
+            )
             assertTrue(zhDemo.any { it.name == "Bark 备用机" })
 
             L10n.setLanguagePreference("zh-Hant")
             assertEquals("飛書", ExternalPushChannelType.FEISHU.localizedSegmentLabel())
+            val zhHantDemo = DemoPushChannelsStore.list()
+            assertEquals(
+                listOf(
+                    ExternalPushChannelType.TELEGRAM,
+                    ExternalPushChannelType.DISCORD,
+                    ExternalPushChannelType.SLACK
+                ),
+                zhHantDemo.map { it.channelType }
+            )
+            assertTrue(zhHantDemo.any { it.name == "Discord 通知頻道" })
         } finally {
             L10n.setLanguagePreference(prevPref)
         }
     }
 
     @Test
-    fun demoEnvChannelSupportsTogglingWhileKeepingConfigAndDeleteReadOnly() {
-        val envChannel = DemoPushChannelsStore.list().first { it.isEnv }
-        val originalEnabled = envChannel.enabled
+    fun discordAndSlackTypesValidateSerializeDecodeAndKeepCleanPalette() {
+        assertEquals(7, ExternalPushChannelType.entries.size)
+        assertEquals(ExternalPushChannelType.DISCORD, ExternalPushChannelType.fromWire("discord"))
+        assertEquals(ExternalPushChannelType.DISCORD, ExternalPushChannelType.fromWire(" DISCORD "))
+        assertEquals(ExternalPushChannelType.SLACK, ExternalPushChannelType.fromWire("slack"))
+        assertEquals(ExternalPushChannelType.SLACK, ExternalPushChannelType.fromWire(" SLACK "))
+
+        assertEquals("DC", ExternalPushChannelType.DISCORD.badgeText)
+        assertEquals("DC", ExternalPushChannelType.DISCORD.localizedBadgeText(L10n.AppLang.EN))
+        assertEquals("Discord", ExternalPushChannelType.DISCORD.labelKey)
+        assertEquals("https://discord.com/api/webhooks/...", ExternalPushChannelType.DISCORD.urlPlaceholder)
+        assertTrue(ExternalPushChannelType.DISCORD.usesUrl)
+        assertFalse(ExternalPushChannelType.DISCORD.usesSecret)
+        assertEquals(Color(0xFF5865F2), ExternalPushChannelType.DISCORD.avatarColor(DarkAppColors))
+        assertEquals(Color(0xFF5865F2), ExternalPushChannelType.DISCORD.avatarColor(LightAppColors))
+
+        assertEquals("SL", ExternalPushChannelType.SLACK.badgeText)
+        assertEquals("SL", ExternalPushChannelType.SLACK.localizedBadgeText(L10n.AppLang.EN))
+        assertEquals("Slack", ExternalPushChannelType.SLACK.labelKey)
+        assertEquals("https://hooks.slack.com/services/...", ExternalPushChannelType.SLACK.urlPlaceholder)
+        assertTrue(ExternalPushChannelType.SLACK.usesUrl)
+        assertFalse(ExternalPushChannelType.SLACK.usesSecret)
+        assertEquals(Color(0xFF2EB67D), ExternalPushChannelType.SLACK.avatarColor(DarkAppColors))
+        assertEquals(Color(0xFF2EB67D), ExternalPushChannelType.SLACK.avatarColor(LightAppColors))
+
+        // Discord draft validation & JSON payload (no secret / bot_token / chat_id / bark fields)
+        val badDiscord = ExternalPushChannelDraft.forCreate(ExternalPushChannelType.DISCORD)
+            .copy(name = "Team Discord", url = "not-a-url")
+        assertEquals("请填写有效的推送地址", badDiscord.validate())
+
+        val goodDiscord = badDiscord.copy(
+            url = "https://discord.com/api/webhooks/1234567890/secretToken",
+            webBaseUrl = "https://mgy.example.com"
+        )
+        assertNull(goodDiscord.validate())
+        val discordJson = goodDiscord.toRequestJson(includeId = false)
+        assertEquals("discord", discordJson["type"]?.jsonPrimitive?.content)
+        assertEquals("https://discord.com/api/webhooks/1234567890/secretToken", discordJson["url"]?.jsonPrimitive?.content)
+        assertEquals("https://mgy.example.com", discordJson["web_base_url"]?.jsonPrimitive?.content)
+        assertFalse("secret" in discordJson)
+        assertFalse("clear_secret" in discordJson)
+        assertFalse("bot_token" in discordJson)
+        assertFalse("chat_id" in discordJson)
+        assertFalse("encryption_key" in discordJson)
+        assertFalse("auto_recall" in discordJson)
+        assertFalse("click_mode" in discordJson)
+
+        // Slack draft validation & JSON payload
+        val goodSlack = ExternalPushChannelDraft.forCreate(ExternalPushChannelType.SLACK)
+            .copy(name = "Ops Slack", url = "https://hooks.slack.com/services/T000/B000/XXXX")
+        assertNull(goodSlack.validate())
+        val slackJson = goodSlack.toRequestJson(includeId = false)
+        assertEquals("slack", slackJson["type"]?.jsonPrimitive?.content)
+        assertEquals("https://hooks.slack.com/services/T000/B000/XXXX", slackJson["url"]?.jsonPrimitive?.content)
+        assertFalse("secret" in slackJson)
+        assertFalse("bot_token" in slackJson)
+        assertFalse("encryption_key" in slackJson)
+
+        // Decoding discord & slack channels from gateway response
+        val decoded = JsonConfig.instance.decodeFromString<ExternalPushChannelsResponse>(
+            """
+            {
+              "channels": [
+                {"id": "d1", "type": "discord", "name": "Discord Alerts", "enabled": true, "url_masked": "https://discord.com/api/webhooks/1209***8f3a", "has_url": true},
+                {"id": "s1", "type": "slack", "name": "Ops Slack", "enabled": true, "source": "env", "url_masked": "https://hooks.slack.com/services/T04A***9x2q", "has_url": true}
+              ]
+            }
+            """.trimIndent()
+        )
+        assertEquals(ExternalPushChannelType.DISCORD, decoded.channels[0].channelType)
+        assertEquals(ExternalPushChannelType.SLACK, decoded.channels[1].channelType)
+        assertTrue(decoded.channels[1].isEnv)
+        assertEquals(listOf(ExternalPushBadgeTone.ENV), ExternalPushValidator.badgesFor(decoded.channels[1]).map { it.tone })
+    }
+
+    @Test
+    fun localeAdaptive4Vs4SelectableTypesDefaultTypeAndCrossLocaleEditFallback() {
+        val domesticExpected = listOf(
+            ExternalPushChannelType.BARK,
+            ExternalPushChannelType.FEISHU,
+            ExternalPushChannelType.DINGTALK,
+            ExternalPushChannelType.WEBHOOK
+        )
+        val intlExpected = listOf(
+            ExternalPushChannelType.TELEGRAM,
+            ExternalPushChannelType.DISCORD,
+            ExternalPushChannelType.SLACK,
+            ExternalPushChannelType.WEBHOOK
+        )
+
+        assertEquals(ExternalPushChannelType.BARK, ExternalPushChannelType.defaultTypeFor(L10n.AppLang.ZH))
+        assertEquals(domesticExpected, ExternalPushChannelType.selectableTypes(L10n.AppLang.ZH))
+
+        // All 13 non-zh-Hans locales (including zh-Hant) use the 4 international providers with Telegram default
+        for (lang in L10n.AppLang.entries) {
+            if (lang == L10n.AppLang.ZH) continue
+            assertEquals("Default type mismatch for $lang", ExternalPushChannelType.TELEGRAM, ExternalPushChannelType.defaultTypeFor(lang))
+            assertEquals("Selectable types mismatch for $lang", intlExpected, ExternalPushChannelType.selectableTypes(lang))
+        }
+
+        // Cross-locale edit fallback preserves legacy/other-track type without duplicating Webhook
+        assertEquals(
+            intlExpected + ExternalPushChannelType.FEISHU,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.EN, editingType = ExternalPushChannelType.FEISHU)
+        )
+        assertEquals(
+            intlExpected + ExternalPushChannelType.BARK,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.DE, editingType = ExternalPushChannelType.BARK)
+        )
+        assertEquals(
+            intlExpected + ExternalPushChannelType.DINGTALK,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.ZH_HANT, editingType = ExternalPushChannelType.DINGTALK)
+        )
+        assertEquals(
+            domesticExpected + ExternalPushChannelType.DISCORD,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.ZH, editingType = ExternalPushChannelType.DISCORD)
+        )
+        assertEquals(
+            domesticExpected + ExternalPushChannelType.SLACK,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.ZH, editingType = ExternalPushChannelType.SLACK)
+        )
+        assertEquals(
+            domesticExpected + ExternalPushChannelType.TELEGRAM,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.ZH, editingType = ExternalPushChannelType.TELEGRAM)
+        )
+        assertEquals(
+            intlExpected,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.EN, editingType = ExternalPushChannelType.WEBHOOK)
+        )
+        assertEquals(
+            domesticExpected,
+            ExternalPushChannelType.selectableTypes(L10n.AppLang.ZH, editingType = ExternalPushChannelType.WEBHOOK)
+        )
+    }
+
+    @Test
+    fun demoEnvChannelSupportsTogglingInBothDomesticAndInternationalLocales() {
+        val prevPref = L10n.getLanguagePreference()
         try {
-            val toggledOff = DemoPushChannelsStore.toggle(envChannel.id, !originalEnabled)
-            assertTrue(toggledOff.isSuccess)
-            assertEquals(!originalEnabled, toggledOff.getOrThrow().enabled)
+            for (pref in listOf("zh", "en")) {
+                L10n.setLanguagePreference(pref)
+                val envChannel = DemoPushChannelsStore.list().first { it.isEnv }
+                val originalEnabled = envChannel.enabled
+                try {
+                    val toggledOff = DemoPushChannelsStore.toggle(envChannel.id, !originalEnabled)
+                    assertTrue(toggledOff.isSuccess)
+                    assertEquals(!originalEnabled, toggledOff.getOrThrow().enabled)
 
-            val toggledBack = DemoPushChannelsStore.toggle(envChannel.id, originalEnabled)
-            assertTrue(toggledBack.isSuccess)
-            assertEquals(originalEnabled, toggledBack.getOrThrow().enabled)
+                    val toggledBack = DemoPushChannelsStore.toggle(envChannel.id, originalEnabled)
+                    assertTrue(toggledBack.isSuccess)
+                    assertEquals(originalEnabled, toggledBack.getOrThrow().enabled)
 
-            assertTrue(DemoPushChannelsStore.delete(envChannel.id).isFailure)
-            assertTrue(
-                DemoPushChannelsStore.update(
-                    envChannel.id,
-                    ExternalPushChannelDraft.fromChannel(envChannel).copy(name = "Mutated Env")
-                ).isFailure
-            )
+                    assertTrue(DemoPushChannelsStore.delete(envChannel.id).isFailure)
+                    assertTrue(
+                        DemoPushChannelsStore.update(
+                            envChannel.id,
+                            ExternalPushChannelDraft.fromChannel(envChannel).copy(name = "Mutated Env")
+                        ).isFailure
+                    )
+                } finally {
+                    DemoPushChannelsStore.toggle(envChannel.id, originalEnabled)
+                }
+            }
         } finally {
-            DemoPushChannelsStore.toggle(envChannel.id, originalEnabled)
+            L10n.setLanguagePreference(prevPref)
         }
     }
 }
