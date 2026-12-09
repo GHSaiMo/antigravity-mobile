@@ -1779,7 +1779,15 @@ class L10nTest {
 
             // 3. SettingsSubpage.NOTIFICATION_ALERTS.title must stay 100% unified with "提醒内容".loc across all 14 locales
             // 4. Home View & Quota quick-toggle menu strings (c89d84ad) must translate cleanly across all 14 locales
-            val homeViewKeys = listOf("首页界面", "标题与配额", "列表展示", "列表分组", "状态筛选", "分支标签")
+            val homeViewKeys = listOf(
+                "首页界面",
+                "标题与配额",
+                "列表展示",
+                "列表分组",
+                "状态筛选",
+                "分支标签",
+                "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。"
+            )
             for (pref in allPrefs) {
                 L10n.setLanguagePreference(pref)
                 assertEquals(

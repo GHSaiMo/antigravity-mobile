@@ -3151,5 +3151,6 @@
   "公网中继 24 小时流量已达上限": "Batas trafik 24 jam relay publik tercapai",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Data yang ditransfer melalui relay publik gratis dalam 24 jam terakhir untuk tunnel atau IP keluar ini telah mencapai batas anti-penyalahgunaan. Trafik dibatasi sementara untuk melindungi node.",
   "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Hubungkan ponsel dan komputer ke jaringan Wi-Fi LAN yang sama untuk akses langsung tanpa memakai trafik relay publik",
-  "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Tunggu jendela bergulir 24 jam terbuka kembali lalu coba lagi, atau deploy relay mandiri sesuai dokumentasi"
+  "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Tunggu jendela bergulir 24 jam terbuka kembali lalu coba lagi, atau deploy relay mandiri sesuai dokumentasi",
+  "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Tekan lama bilah kuota di Beranda untuk mengaktifkan atau menonaktifkan Kelompokkan Daftar, Filter Status, dan Lencana Branch dengan cepat."
 }

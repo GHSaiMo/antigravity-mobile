@@ -2585,7 +2585,10 @@ private struct HomeListSettingsView: View {
                 )
             }
 
-            Section("列表展示") {
+            Section(
+                header: Text("列表展示"),
+                footer: Text("在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。")
+            ) {
                 VStack(alignment: .leading, spacing: 4) {
                     Picker(String(localized: "列表分组"), selection: $settings.conversationGroupBy) {
                         ForEach(AppSettings.ConversationGroupBy.allCases) { mode in

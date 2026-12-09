@@ -3158,7 +3158,8 @@
     "公网中继 24 小时流量已达上限": "Đã đạt giới hạn lưu lượng 24 giờ của relay công cộng",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Dữ liệu truyền qua relay công cộng miễn phí trong 24 giờ qua của tunnel hoặc IP đầu ra này đã chạm ngưỡng chống lạm dụng. Hệ thống tạm giới hạn để bảo vệ nút mạng.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Kết nối điện thoại và máy tính vào cùng mạng Wi-Fi LAN để truy cập trực tiếp mà không tốn lưu lượng relay công cộng",
-    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Chờ cửa sổ trượt 24 giờ tự động giải phóng rồi thử lại, hoặc tự triển khai relay riêng theo tài liệu"
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Chờ cửa sổ trượt 24 giờ tự động giải phóng rồi thử lại, hoặc tự triển khai relay riêng theo tài liệu",
+    "在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Nhấn giữ hoặc nhấp chuột phải vào thanh hạn mức trên Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái và Nhãn nhánh."
   },
   "rules": [
     [

@@ -285415,6 +285415,94 @@
           }
         }
       }
+    },
+    "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": {
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Halte auf der Startseite den Kontingentbalken gedrückt, um „Liste gruppieren“, „Statusfilter“ und „Branch-Badge“ schnell umzuschalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Long-press the quota bar on Home to quickly toggle List Grouping, Status Filter, and Branch Badge."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantén pulsada la barra de cuota en Inicio para activar o desactivar rápidamente Agrupar lista, Filtro de estado e Insignia de rama."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Appuyez longuement sur la barre de quota sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état et Badge de branche."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tekan lama bilah kuota di Beranda untuk mengaktifkan atau menonaktifkan Kelompokkan Daftar, Filter Status, dan Lencana Branch dengan cepat."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ホーム画面のクォータバーを長押しすると、「リストをグループ化」「ステータス絞り込み」「ブランチラベル」を素早く切り替えられます。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "홈 화면의 할당량 막대를 길게 누르면 ‘목록 그룹화’, ‘상태 필터’, ‘브랜치 배지’를 빠르게 켜고 끌 수 있어요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mantenha pressionada a barra de cota na tela inicial para alternar rapidamente Agrupar lista, Filtro de status e Selo de branch."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Удерживайте шкалу квоты на главной, чтобы быстро переключать «Группировка списка», «Фильтр статуса» и «Метка ветки»."
+          }
+        },
+        "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "กดค้างที่แถบโควตาบนหน้าหลักเพื่อเปิดหรือปิด \"จัดกลุ่มรายการ\", \"ตัวกรองสถานะ\" และ \"ป้ายสาขา\" ได้อย่างรวดเร็ว"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ana ekranda kota çubuğuna uzun basarak Liste Gruplama, Durum Filtresi ve Dal Etiketi seçeneklerini hızla açıp kapatabilirsiniz."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nhấn giữ thanh hạn mức trên Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái và Nhãn nhánh."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在首頁長按額度條，也可快速開關「列表分組」「狀態篩選」與「分支標籤」。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

@@ -2739,7 +2739,9 @@ test("Quota status bar sits above sticky workbench/filter chrome and supports lo
   const homeSubIdx = indexHtml.indexOf('id="settings-sub-home-list"');
   const titleQuotaIdx = indexHtml.indexOf('data-i18n="标题与配额"', homeSubIdx);
   const listDisplayIdx = indexHtml.indexOf('data-i18n="列表展示"', homeSubIdx);
+  const quotaHintIdx = indexHtml.indexOf('data-i18n="在首页长按或右键配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。"', listDisplayIdx);
   assert.ok(homeSubIdx > 0 && titleQuotaIdx > homeSubIdx && listDisplayIdx > titleQuotaIdx, "标题与配额 must precede 列表展示 inside settings-sub-home-list");
+  assert.ok(quotaHintIdx > listDisplayIdx, "quota bar long-press/right-click hint must appear beneath 列表展示 inside settings-sub-home-list");
   assert.match(indexHtml, /data-i18n="首页界面"/);
 
   assert.match(initSrc, /window\.WorkbenchPrefs\.setFilterOverflow\s*=/);
