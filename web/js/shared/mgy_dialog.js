@@ -230,7 +230,7 @@
     });
   }
 
-  function actionSheet({ title = "", subtitle = "", actions = [], cancelText = _t("取消") } = {}) {
+  function actionSheet({ title = "", subtitle = "", actions = [], cancelText = _t("取消"), hostParent = null } = {}) {
     ensureStyles();
     return new Promise((resolve) => {
       const ov = document.createElement("div");
@@ -255,13 +255,18 @@
       ov.addEventListener("click", (e) => { if (e.target === ov) done(null); });
       ov.querySelector("[data-cancel]")?.addEventListener("click", () => done(null));
       ov.querySelectorAll("[data-idx]").forEach((btn) => {
-        btn.addEventListener("click", () => {
+        btn.addEventListener("click", (e) => {
           const item = actions[Number(btn.getAttribute("data-idx"))];
+          // 在同步点击手势栈内执行 onSelect，保留 iOS Safari / WebKit 的 window.open 与剪贴板用户激活上下文
+          if (item && typeof item.onSelect === "function") {
+            try { item.onSelect(e); } catch (_) {}
+          }
           done(item ? item.id : null);
         });
       });
       window.addEventListener("keydown", onKey);
-      document.body.appendChild(ov);
+      const mountTarget = hostParent && typeof hostParent.appendChild === "function" ? hostParent : document.body;
+      mountTarget.appendChild(ov);
     });
   }
 

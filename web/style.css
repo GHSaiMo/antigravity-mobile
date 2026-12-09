@@ -18695,17 +18695,17 @@ mark.md-highlight {
 }
 
 @media (hover: hover) and (pointer: fine) {
-  code.inline-code:not(.code-block-pre code),
-  mark.md-highlight {
+  code.inline-code:not(.code-block-pre code):not(pre code):not(a[href] code):not(button code):not(summary code),
+  mark.md-highlight:not(a[href] mark):not(button mark):not(summary mark) {
     cursor: pointer;
   }
 
-  code.inline-code:not(.code-block-pre code):hover {
+  code.inline-code:not(.code-block-pre code):not(pre code):not(a[href] code):not(button code):not(summary code):hover {
     border-color: color-mix(in srgb, var(--code-fg) 42%, transparent);
     background-color: color-mix(in srgb, var(--code-fg) 18%, transparent);
   }
 
-  mark.md-highlight:hover {
+  mark.md-highlight:not(a[href] mark):not(button mark):not(summary mark):hover {
     background: rgba(255, 214, 10, 0.42) !important;
     box-shadow: 0 0 0 1px rgba(217, 119, 6, 0.3);
   }
@@ -18810,7 +18810,7 @@ mark.md-highlight.is-copied {
   display: flex;
   align-items: center;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
 }
 
 .text-link-popover-btn {
@@ -18820,6 +18820,7 @@ mark.md-highlight.is-copied {
   gap: 5px;
   flex: 1 1 auto;
   min-width: 0;
+  max-width: 100%;
   height: 32px;
   padding: 0 10px;
   border-radius: 8px;
@@ -18830,8 +18831,14 @@ mark.md-highlight.is-copied {
   font-weight: 600;
   font-family: inherit;
   white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
   transition: background-color 0.14s ease, border-color 0.14s ease, opacity 0.14s ease;
+}
+
+.text-link-popover-btn span {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .text-link-popover-btn svg {

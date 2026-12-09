@@ -23,9 +23,9 @@
   const POINTER_STALE_MS = 2500;
   const COPIED_FLASH_MS = 500;
   const HIGHLIGHT_SELECTOR = "code.inline-code, mark.md-highlight";
-  const EXCLUDED_HIGHLIGHT_ANCESTOR = "a[href], pre, .code-block-pre, button";
-  const CONTAINER_IDS = ["messages-stream", "sheet-markdown-viewer", "dialog-btw", "btw-panel"];
-  const DYNAMIC_CONTAINER_SELECTOR = "#btw-status-sheet, #btw-status-body";
+  const EXCLUDED_HIGHLIGHT_ANCESTOR = "a[href], pre, .code-block-pre, button, summary, [data-action], .artifact-preview-card";
+  const CONTAINER_IDS = ["messages-stream", "sheet-markdown-viewer", "dialog-btw"];
+  const DYNAMIC_CONTAINER_SELECTOR = "#sheet-btw-status, #btw-status-body";
   const FALLBACK_AUDIO_EXTS = new Set(["mp3", "m4a", "wav", "aac", "flac", "ogg", "oga", "opus", "aif", "aiff", "wma", "amr", "caf"]);
   const FALLBACK_VIDEO_EXTS = new Set(["mp4", "mov", "mkv", "webm", "avi", "flv", "wmv", "m4v", "3gp"]);
   const LOCAL_DOC_EXTS = new Set(["md", "markdown", "tex", "latex", "ipynb", "html", "htm", "rmd", "rmarkdown", "r", "rprofile"]);
@@ -387,20 +387,44 @@
       openDesktopLinkPopover(anchorEl, linkInfo);
       return;
     }
+    let handledSync = false;
+    let syncPending = null;
+    const runAction = (id) => {
+      if (id === "open") {
+        root?.open?.(linkInfo.href, "_blank", "noopener,noreferrer");
+        return null;
+      }
+      if (id === "copy-url") return copyWithToast(linkInfo.href, "已复制链接");
+      if (id === "copy-text") return copyWithToast(linkInfo.text, "已复制文字");
+      return null;
+    };
+    const makeSyncHandler = (id) => () => {
+      handledSync = true;
+      syncPending = runAction(id);
+    };
     const actions = [
-      { id: "open", label: _t("在新标签页打开") },
-      { id: "copy-url", label: _t("复制链接") },
+      { id: "open", label: _t("在新标签页打开"), onSelect: makeSyncHandler("open") },
+      { id: "copy-url", label: _t("复制链接"), onSelect: makeSyncHandler("copy-url") },
     ];
-    if (linkInfo.shouldOfferCopyText) actions.push({ id: "copy-text", label: _t("复制文字") });
+    if (linkInfo.shouldOfferCopyText) {
+      actions.push({ id: "copy-text", label: _t("复制文字"), onSelect: makeSyncHandler("copy-text") });
+    }
+    const hostParent = anchorEl?.closest?.("dialog[open]") || undefined;
     const chosen = await root.MgyDialog.actionSheet({
       title: linkInfo.host || linkInfo.hostname,
       subtitle: linkInfo.href,
       actions,
       cancelText: _t("取消"),
+      hostParent,
     });
-    if (chosen === "open") root?.open?.(linkInfo.href, "_blank", "noopener,noreferrer");
-    else if (chosen === "copy-url") await copyWithToast(linkInfo.href, "已复制链接");
-    else if (chosen === "copy-text") await copyWithToast(linkInfo.text, "已复制文字");
+    if (handledSync) {
+      if (syncPending) await syncPending;
+      return;
+    }
+    if (chosen) {
+      const pending = runAction(chosen);
+      if (pending) await pending;
+    }
   }
 
   const boundContainers = new WeakSet();
@@ -417,33 +441,36 @@
     if (!e || e.defaultPrevented) return;
     const down = lastPointerDown;
     lastPointerDown = null;
+
+    const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
+    if (!targetEl || typeof targetEl.closest !== "function") return;
+
+    // 纵深防御：无论是否存在拖选或选区，均优先阻断 javascript:/data:/vbscript: 等危险协议链接
+    const linkEl = targetEl.closest("a[href]");
+    const linkCls = linkEl ? classifyLinkTarget(linkEl, root?.location) : null;
+    if (linkCls && linkCls.kind === "unsafe") {
+      e.preventDefault();
+      e.stopPropagation();
+      return;
+    }
+
     // 键盘回车触发的合成 click（detail === 0）不与上一次指针坐标比较
     const downPoint = down && e.detail !== 0 && Date.now() - down.time <= POINTER_STALE_MS ? down : null;
     const upPoint = downPoint ? { x: Number(e.clientX), y: Number(e.clientY) } : null;
     const selection = typeof root?.getSelection === "function" ? root.getSelection() : null;
     if (shouldIgnoreClickForSelection({ downPoint, upPoint, selection })) return;
 
-    const targetEl = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
-    if (!targetEl || typeof targetEl.closest !== "function") return;
-
     // 优先级 1：链接（a[href]）永远优先于嵌套在内的 code.inline-code / mark.md-highlight
-    const linkEl = targetEl.closest("a[href]");
     if (linkEl) {
-      const cls = classifyLinkTarget(linkEl, root?.location);
-      if (cls.kind === "unsafe") {
-        e.preventDefault();
-        e.stopPropagation();
-        return;
-      }
-      if (cls.kind !== "external") return;
+      if (linkCls.kind !== "external") return;
       if (isDirectOpenModifierEvent(e)) {
         closePopover();
         return;
       }
       e.preventDefault();
       e.stopPropagation();
-      if (isFinePointerDesktop()) openDesktopLinkPopover(linkEl, cls);
-      else await openMobileLinkActionSheet(linkEl, cls);
+      if (isFinePointerDesktop()) openDesktopLinkPopover(linkEl, linkCls);
+      else await openMobileLinkActionSheet(linkEl, linkCls);
       return;
     }
 
@@ -484,7 +511,7 @@
       doc.addEventListener("click", (e) => {
         const el = e.target?.nodeType === 1 ? e.target : e.target?.parentElement;
         if (!el?.closest?.(DYNAMIC_CONTAINER_SELECTOR)) return;
-        if (el.closest("#messages-stream, #sheet-markdown-viewer, #dialog-btw, #btw-panel")) return;
+        if (el.closest("#messages-stream, #sheet-markdown-viewer, #dialog-btw")) return;
         handleContainerClick(e);
       });
     }

@@ -7,6 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const moduleSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "text_interactions.js"), "utf8");
+const mgyDialogSrc = fs.readFileSync(path.join(__dirname, "js", "shared", "mgy_dialog.js"), "utf8");
 const msgmenuSrc = fs.readFileSync(path.join(__dirname, "js", "msgmenu.js"), "utf8");
 const styleSrc = fs.readFileSync(path.join(__dirname, "style.css"), "utf8");
 
@@ -84,6 +85,7 @@ function makeNode(tag, { attrs = {}, classes = [], text = "", rect = null, paren
         if (part === ".code-block-pre") return classList.contains("code-block-pre");
         if (part === "button") return node.tagName === "BUTTON";
         if (part === "dialog[open]") return node.tagName === "DIALOG" && node.hasAttribute("open");
+        if (part === "[data-action]") return node.hasAttribute("data-action");
         if (part.startsWith("#")) return attrMap.get("id") === part.slice(1);
         if (part.startsWith(".")) return classList.contains(part.slice(1));
         return node.tagName === part.toUpperCase();
@@ -540,6 +542,86 @@ test("touch / mobile web opens MgyDialog.actionSheet with hostname, full URL, an
   assert.deepEqual(envOpen.opened, [{ url: "http://192.168.1.24:3000/", target: "_blank", features: "noopener,noreferrer" }]);
 });
 
+test("follow-up hardening: synchronous actionSheet onSelect, dialog hostParent, summary/card exclusions, #sheet-btw-status, and unsafe-before-selection", async () => {
+  // 1. Synchronous onSelect inside MgyDialog.actionSheet runs BEFORE Promise resolution and never double-fires
+  let syncOpenCountDuringClick = 0;
+  let syncCopyCountDuringClick = 0;
+  const syncEnv = createSandbox({
+    finePointer: false,
+    actionSheetChoice: (opts) => {
+      const openAct = opts.actions.find((a) => a.id === "open");
+      assert.equal(typeof openAct.onSelect, "function", "open action must provide synchronous onSelect");
+      openAct.onSelect();
+      syncOpenCountDuringClick = syncEnv.opened.length;
+      return "open";
+    },
+  });
+  syncEnv.btw.setAttribute("open", "");
+  const dialogLink = makeNode("a", { attrs: { href: "https://example.org/spec" }, classes: ["text-link"], text: "Spec", parent: syncEnv.btw });
+  await syncEnv.api.handleContainerClick(makeClickEvent(dialogLink));
+  assert.equal(syncOpenCountDuringClick, 1, "window.open must run synchronously inside actionSheet tap");
+  assert.equal(syncEnv.opened.length, 1, "synchronous onSelect must not double-open after await");
+  assert.equal(syncEnv.actionSheets[0].hostParent, syncEnv.btw, "actionSheet inside modal <dialog open> must pass dialog as hostParent");
+
+  const syncCopyEnv = createSandbox({
+    finePointer: false,
+    actionSheetChoice: (opts) => {
+      const copyAct = opts.actions.find((a) => a.id === "copy-url");
+      assert.equal(typeof copyAct.onSelect, "function", "copy-url action must provide synchronous onSelect");
+      copyAct.onSelect();
+      syncCopyCountDuringClick = syncCopyEnv.copied.length;
+      return "copy-url";
+    },
+  });
+  const copyLink = makeNode("a", { attrs: { href: "https://example.org/lan" }, classes: ["text-link"], text: "LAN", parent: syncCopyEnv.stream });
+  await syncCopyEnv.api.handleContainerClick(makeClickEvent(copyLink));
+  assert.equal(syncCopyCountDuringClick, 1, "copyTextToClipboard must start synchronously inside actionSheet tap");
+  assert.equal(syncCopyEnv.copied.length, 1, "synchronous onSelect copy must not double-copy after await");
+  assert.deepEqual(syncCopyEnv.toasts, ["已复制链接"]);
+
+  // 2. <details><summary>, [data-action], and .artifact-preview-card exclude inline highlights from tap-to-copy
+  const guardEnv = createSandbox({ finePointer: true });
+  const details = makeNode("details", { parent: guardEnv.stream });
+  const summary = makeNode("summary", { parent: details });
+  const summaryCode = makeNode("code", { classes: ["inline-code"], text: "config.yaml", parent: summary });
+  assert.equal(guardEnv.api.extractCopyableHighlightText(summaryCode), "");
+  await guardEnv.api.handleContainerClick(makeClickEvent(summaryCode));
+
+  const actionCard = makeNode("div", { attrs: { "data-action": "open-desktop-file" }, parent: guardEnv.stream });
+  const actionCode = makeNode("code", { classes: ["inline-code"], text: "main.go", parent: actionCard });
+  assert.equal(guardEnv.api.extractCopyableHighlightText(actionCode), "");
+  await guardEnv.api.handleContainerClick(makeClickEvent(actionCode));
+
+  const artifactCard = makeNode("div", { classes: ["artifact-preview-card"], parent: guardEnv.stream });
+  const artifactMark = makeNode("mark", { classes: ["md-highlight"], text: "plan", parent: artifactCard });
+  assert.equal(guardEnv.api.extractCopyableHighlightText(artifactMark), "");
+  await guardEnv.api.handleContainerClick(makeClickEvent(artifactMark));
+  assert.deepEqual(guardEnv.copied, [], "excluded ancestors must never trigger tap-to-copy");
+
+  // 3. Dynamic #sheet-btw-status container delegation works via document listener
+  const btwSheet = makeNode("div", { attrs: { id: "sheet-btw-status" }, parent: guardEnv.body });
+  const btwCode = makeNode("code", { classes: ["inline-code"], text: "mgy status", parent: btwSheet });
+  for (const fn of guardEnv.docListeners.get("click") || []) {
+    await fn(makeClickEvent(btwCode));
+  }
+  assert.deepEqual(guardEnv.copied, ["mgy status"]);
+
+  // 4. Unsafe javascript: links are blocked even when drag > 6px or active text selection exists
+  const evil = makeNode("a", { attrs: { href: "javascript:alert(1)" }, text: "xss", parent: guardEnv.stream });
+  guardEnv.setSelection({ isCollapsed: false, toString: () => "selected text" });
+  const evSelEvil = makeClickEvent(evil);
+  await guardEnv.api.handleContainerClick(evSelEvil);
+  assert.equal(evSelEvil.defaultPrevented, true, "unsafe link must still be prevented with active selection");
+  assert.equal(evSelEvil.propagationStopped, true);
+
+  guardEnv.setSelection({ isCollapsed: true, toString: () => "" });
+  guardEnv.stream.dispatch("pointerdown", { button: 0, clientX: 10, clientY: 10 });
+  const evDragEvil = makeClickEvent(evil, { clientX: 60, clientY: 10 });
+  await guardEnv.api.handleContainerClick(evDragEvil);
+  assert.equal(evDragEvil.defaultPrevented, true, "unsafe link must still be prevented after pointer drag");
+  assert.equal(evDragEvil.propagationStopped, true);
+});
+
 test("static security and design guards: zero innerHTML, zero onclick, zero magenta, msgmenu ignore, and 14-locale keys", () => {
   assert.doesNotMatch(moduleSrc, /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/, "text_interactions.js must never use innerHTML/outerHTML/insertAdjacentHTML");
   assert.doesNotMatch(moduleSrc, /<[a-z][^>]*\s(on[a-z]{2,24})\s*=\s*(?:"[^"]*"|'[^']*')/i, "text_interactions.js must not contain inline HTML on*= handlers");
@@ -554,11 +636,15 @@ test("static security and design guards: zero innerHTML, zero onclick, zero mage
   assert.ok(ignoreLine[1].includes("mark.md-highlight"), "MESSAGE_ACTION_IGNORE must include mark.md-highlight");
 
   // style.css new text-interaction section has zero magenta and preserves user-select: text
+  const cssHeaderIdx = styleSrc.indexOf("Inline Highlight Tap-to-Copy");
   const cssSectionIdx = styleSrc.indexOf(".text-link-popover");
   assert.ok(cssSectionIdx > 0, "expected .text-link-popover rules in web/style.css");
-  const cssTail = styleSrc.slice(Math.max(0, cssSectionIdx - 1600));
+  const cssTail = styleSrc.slice(cssHeaderIdx >= 0 ? cssHeaderIdx : Math.max(0, cssSectionIdx - 2400));
   assert.doesNotMatch(cssTail, /#(BF5AF2|9333EA|A855F7|EC4899)/i, "text interaction CSS must contain zero magenta/fuchsia colors");
   assert.match(cssTail, /code\.inline-code,\s*\nmark\.md-highlight\s*\{[\s\S]*?user-select:\s*text\s*!important;/);
+  assert.match(cssTail, /\.text-link-popover-actions\s*\{[\s\S]*?flex-wrap:\s*wrap;/, "popover action row must wrap cleanly for verbose locales");
+  assert.match(mgyDialogSrc, /typeof item\.onSelect === "function"/, "MgyDialog.actionSheet must invoke synchronous item.onSelect");
+  assert.match(mgyDialogSrc, /hostParent\s*=\s*null/, "MgyDialog.actionSheet must support mounting inside dialog[open] hostParent");
 
   // All 13 non-zh-Hans i18n packs include all new text interaction keys
   const newKeys = [
