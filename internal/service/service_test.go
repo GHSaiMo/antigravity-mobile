@@ -419,3 +419,46 @@ func TestParseWindowsTaskStateOutput(t *testing.T) {
 		})
 	}
 }
+
+func TestRenderLinuxUnit_EscapesDollarInExecStartOnly(t *testing.T) {
+	cfg := InstallConfig{
+		BinaryPath: "/home/dev$user/.local/bin/mgy",
+		DataDir:    "/home/dev$user/.multigravity",
+		LogPath:    "/home/dev$user/.multigravity/logs/service$1.log",
+		Mode:       "node",
+		Name:       "Node $HOME ${USER}",
+		HubURL:     "http://192.168.50.10:58900",
+	}
+	unit, err := RenderLinuxUnit(cfg, "/home/dev$user")
+	if err != nil {
+		t.Fatalf("RenderLinuxUnit: %v", err)
+	}
+
+	var execLine, envLine string
+	for _, line := range strings.Split(unit, "\n") {
+		if strings.HasPrefix(line, "ExecStart=") {
+			execLine = line
+		}
+		if strings.HasPrefix(line, "Environment=") {
+			envLine = line
+		}
+	}
+	if execLine == "" || envLine == "" {
+		t.Fatalf("missing ExecStart or Environment line in unit:\n%s", unit)
+	}
+
+	for _, want := range []string{
+		`"/home/dev$$user/.local/bin/mgy"`,
+		`"Node $$HOME $${USER}"`,
+		`"/home/dev$$user/.multigravity/logs/service$$1.log"`,
+	} {
+		if !strings.Contains(execLine, want) {
+			t.Fatalf("ExecStart missing escaped dollar token %q:\n%s", want, execLine)
+		}
+	}
+	// Environment= must NOT double '$' -> '$$'.
+	wantEnv := `Environment="PATH=/home/dev$user/.local/bin:/usr/local/bin:/usr/bin:/bin"`
+	if envLine != wantEnv {
+		t.Fatalf("Environment line = %q, want %q", envLine, wantEnv)
+	}
+}

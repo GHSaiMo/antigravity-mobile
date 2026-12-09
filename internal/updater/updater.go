@@ -2655,24 +2655,32 @@ func copyFileBestEffort(src, dst string) error {
 	}
 	defer in.Close()
 
-	tmp := dst + ".tmp"
-	out, err := os.OpenFile(tmp, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+	out, err := os.CreateTemp(filepath.Dir(dst), ".mgy-sibling-*.tmp")
 	if err != nil {
 		return err
 	}
+	tmp := out.Name()
+	cleanup := true
+	defer func() {
+		if cleanup {
+			_ = os.Remove(tmp)
+		}
+	}()
+
 	if _, err := io.Copy(out, in); err != nil {
 		_ = out.Close()
-		_ = os.Remove(tmp)
 		return err
 	}
 	if err := out.Close(); err != nil {
-		_ = os.Remove(tmp)
+		return err
+	}
+	if err := os.Chmod(tmp, 0755); err != nil {
 		return err
 	}
 	if err := os.Rename(tmp, dst); err != nil {
-		_ = os.Remove(tmp)
 		return err
 	}
+	cleanup = false
 	return nil
 }
 

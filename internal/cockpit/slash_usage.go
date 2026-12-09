@@ -17,7 +17,7 @@ const (
 )
 
 var (
-	skillDefPathRe = regexp.MustCompile(`/skills/([a-zA-Z0-9_-]+)/SKILL\.md`)
+	skillDefPathRe = regexp.MustCompile(`[/\\]skills[/\\]([a-zA-Z0-9_-]+)[/\\]SKILL\.md`)
 
 	// Known Antigravity system slash commands eligible for history frequency tracking.
 	knownSystemSlashCommands = []string{

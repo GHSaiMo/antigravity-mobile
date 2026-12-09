@@ -128,3 +128,52 @@ func TestUpdateEnvVariables_RejectsLineInjection(t *testing.T) {
 		})
 	}
 }
+
+func TestUpdateEnvVariables_ReadErrorFailsClosedAndPreservesLongLines(t *testing.T) {
+	t.Run("non_notexist_read_error_fails_closed", func(t *testing.T) {
+		dirAsEnvPath := filepath.Join(t.TempDir(), "not-a-file")
+		if err := os.MkdirAll(dirAsEnvPath, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		t.Setenv("MULTIGRAVITY_ENV", dirAsEnvPath)
+		t.Setenv("MGY_AUDIT_SHOULD_NOT_SET", "")
+
+		if _, err := UpdateEnvVariables(map[string]string{"MGY_AUDIT_SHOULD_NOT_SET": "1"}); err == nil {
+			t.Fatalf("expected error when existing .env path cannot be read (directory), got nil")
+		}
+		if os.Getenv("MGY_AUDIT_SHOULD_NOT_SET") != "" {
+			t.Fatalf("runtime env must not be updated when reading existing .env fails")
+		}
+	})
+
+	t.Run("long_line_over_64kb_is_not_truncated", func(t *testing.T) {
+		tmpDir := t.TempDir()
+		t.Setenv("MULTIGRAVITY_DATA_DIR", tmpDir)
+		t.Setenv("MULTIGRAVITY_ENV", "")
+
+		longVal := strings.Repeat("X", 96*1024)
+		initial := "LONG_BLOB=" + longVal + "\nAFTER_LONG=keep_me\nTARGET_KEY=old\n"
+		envFile := filepath.Join(tmpDir, ".env")
+		if err := os.WriteFile(envFile, []byte(initial), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		if _, err := UpdateEnvVariables(map[string]string{"TARGET_KEY": "new"}); err != nil {
+			t.Fatalf("UpdateEnvVariables failed: %v", err)
+		}
+		gotBytes, err := os.ReadFile(envFile)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := string(gotBytes)
+		if !strings.Contains(got, "LONG_BLOB="+longVal+"\n") {
+			t.Fatalf("96KB LONG_BLOB line was truncated or lost (total len=%d)", len(got))
+		}
+		if !strings.Contains(got, "AFTER_LONG=keep_me\n") {
+			t.Fatalf("lines after >64KB line were dropped")
+		}
+		if !strings.Contains(got, "TARGET_KEY=new\n") {
+			t.Fatalf("TARGET_KEY was not updated")
+		}
+	})
+}

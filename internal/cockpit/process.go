@@ -75,7 +75,11 @@ var (
 	linuxLookPath          = exec.LookPath
 	linuxStartStandaloneLS = func(lsPath string) error {
 		cmd := exec.Command(lsPath, "--standalone", "--headless", "--persistent_mode", "--http_server_port=50005")
-		return cmd.Start()
+		if err := cmd.Start(); err != nil {
+			return err
+		}
+		go func() { _ = cmd.Wait() }()
+		return nil
 	}
 	linuxFindPIDsFn   = findLinuxAntigravityPIDs
 	linuxWaitExitedFn = waitUntilAntigravityExited

@@ -69,7 +69,7 @@ var (
 	poolUsageSeq          uint64
 	poolUsageFlushRunning bool
 	poolUsageFlushPending bool
-	poolUsageFlushWg      sync.WaitGroup
+	poolUsageFlushDone    chan struct{}
 	poolUsageSaveMu       sync.Mutex
 	poolUsageSavedSeq     uint64
 
@@ -86,7 +86,12 @@ var (
 // FlushQuotaEstimateCaches waits for any in-flight async pool-usage disk flush
 // and synchronously flushes pending pool-usage state (used by tests & shutdown).
 func FlushQuotaEstimateCaches() {
-	poolUsageFlushWg.Wait()
+	poolUsageMu.Lock()
+	done := poolUsageFlushDone
+	poolUsageMu.Unlock()
+	if done != nil {
+		<-done
+	}
 
 	poolUsageMu.Lock()
 	path := poolUsagePath
@@ -104,18 +109,24 @@ func FlushQuotaEstimateCaches() {
 
 // ResetQuotaEstimateCaches clears in-memory usage events & calibration caches (used by tests).
 func ResetQuotaEstimateCaches() {
-	poolUsageFlushWg.Wait()
-
-	poolUsageMu.Lock()
-	poolUsageLoaded = false
-	poolUsagePath = ""
-	poolUsageState = poolUsageDiskState{}
-	poolUsageSeenRIDs = nil
-	poolUsageLastFlush = time.Time{}
-	poolUsageSeq = 0
-	poolUsageFlushRunning = false
-	poolUsageFlushPending = false
-	poolUsageMu.Unlock()
+	for {
+		poolUsageMu.Lock()
+		done := poolUsageFlushDone
+		if done == nil {
+			poolUsageLoaded = false
+			poolUsagePath = ""
+			poolUsageState = poolUsageDiskState{}
+			poolUsageSeenRIDs = nil
+			poolUsageLastFlush = time.Time{}
+			poolUsageSeq = 0
+			poolUsageFlushRunning = false
+			poolUsageFlushPending = false
+			poolUsageMu.Unlock()
+			break
+		}
+		poolUsageMu.Unlock()
+		<-done
+	}
 
 	poolUsageSaveMu.Lock()
 	poolUsageSavedSeq = 0
@@ -275,20 +286,20 @@ func RecordPoolUsageEvent(ts time.Time, model string, input, cacheRead, output i
 		poolUsageSeenRIDs = rebuilt
 	}
 
-	spawnFlush := false
+	var flushDone chan struct{}
 	if poolUsagePath != "" && (poolUsageLastFlush.IsZero() || time.Since(poolUsageLastFlush) >= poolUsageFlushDebounce) {
 		poolUsageLastFlush = time.Now()
 		poolUsageFlushPending = true
 		if !poolUsageFlushRunning {
 			poolUsageFlushRunning = true
-			poolUsageFlushWg.Add(1)
-			spawnFlush = true
+			flushDone = make(chan struct{})
+			poolUsageFlushDone = flushDone
 		}
 	}
 	poolUsageMu.Unlock()
 
-	if spawnFlush {
-		go drainPoolUsageFlushLoop()
+	if flushDone != nil {
+		go drainPoolUsageFlushLoop(flushDone)
 	}
 }
 
@@ -298,13 +309,29 @@ func clonePoolUsageDiskState(src poolUsageDiskState) poolUsageDiskState {
 	return dst
 }
 
-func drainPoolUsageFlushLoop() {
-	defer poolUsageFlushWg.Done()
+func drainPoolUsageFlushLoop(done chan struct{}) {
+	closed := false
+	defer func() {
+		if !closed {
+			poolUsageMu.Lock()
+			if poolUsageFlushDone == done {
+				poolUsageFlushRunning = false
+				poolUsageFlushDone = nil
+			}
+			poolUsageMu.Unlock()
+			close(done)
+		}
+	}()
 	for {
 		poolUsageMu.Lock()
 		if !poolUsageFlushPending {
 			poolUsageFlushRunning = false
+			if poolUsageFlushDone == done {
+				poolUsageFlushDone = nil
+			}
+			closed = true
 			poolUsageMu.Unlock()
+			close(done)
 			return
 		}
 		poolUsageFlushPending = false
@@ -435,7 +462,9 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 	if now.IsZero() {
 		now = time.Now()
 	}
-	acc := resp.CurrentAccount
+	accCopy := *resp.CurrentAccount
+	resp.CurrentAccount = &accCopy
+	acc := &accCopy
 	if allowPersist && acc.SubscriptionTier != "" {
 		SetLastKnownSubscriptionTier(acc.SubscriptionTier)
 	}
@@ -530,7 +559,7 @@ func applyQuotaTokenEstimates(resp *CockpitQuotaResponse, now time.Time, allowPe
 			} else {
 				delete(quotaCalPendingResets, calKey)
 			}
-		} else if quotaCalPendingResets != nil {
+		} else if bucketAllowPersist && quotaCalPendingResets != nil {
 			delete(quotaCalPendingResets, calKey)
 		}
 		if earlyWeeklyShiftPending {

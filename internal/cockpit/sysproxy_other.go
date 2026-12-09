@@ -2,13 +2,6 @@
 
 package cockpit
 
-import "time"
-
-// IsProxyPortListening is a stub on non-Darwin platforms.
-func IsProxyPortListening(port int, timeout time.Duration) bool {
-	return false
-}
-
 // GetPrimaryNetworkService is a stub on non-Darwin platforms.
 func GetPrimaryNetworkService() (string, error) {
 	return "", nil

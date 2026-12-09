@@ -21,6 +21,17 @@ func quoteSystemdArg(s string) string {
 	return escaped
 }
 
+func quoteSystemdExecArg(s string) string {
+	// ExecStart= performs $VAR / ${VAR} environment expansion even inside double quotes;
+	// double '$' -> '$$' so literal dollar signs in paths or arguments are preserved.
+	r := strings.NewReplacer(`\`, `\\`, `"`, `\"`, `%`, `%%`, `$`, `$$`)
+	escaped := r.Replace(s)
+	if escaped == "" || strings.ContainsAny(escaped, " \t'\"\\$") {
+		return `"` + escaped + `"`
+	}
+	return escaped
+}
+
 func escapeSystemdValue(s string) string {
 	return strings.ReplaceAll(s, "%", "%%")
 }
@@ -40,9 +51,9 @@ func RenderLinuxUnit(cfg InstallConfig, homeDir string) (string, error) {
 	}
 
 	tokens := make([]string, 0, 1+len(args))
-	tokens = append(tokens, quoteSystemdArg(norm.BinaryPath))
+	tokens = append(tokens, quoteSystemdExecArg(norm.BinaryPath))
 	for _, a := range args {
-		tokens = append(tokens, quoteSystemdArg(a))
+		tokens = append(tokens, quoteSystemdExecArg(a))
 	}
 
 	pathParts := []string{"/usr/local/bin", "/usr/bin", "/bin"}

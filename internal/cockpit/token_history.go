@@ -131,6 +131,11 @@ var (
 	cachedHistoryPlanTier string
 	cachedLedger          *tokenHistoryLedger
 	cachedLedgerPath      string
+	ledgerSeq             uint64
+
+	ledgerSaveMu    sync.Mutex
+	ledgerSavedSeq  uint64
+	ledgerSavedPath string
 
 	historyFlightMu sync.Mutex
 	historyFlight   *tokenHistoryFlight
@@ -2419,6 +2424,25 @@ func getOrLoadTokenLedgerLocked(ledgerPath string) *tokenHistoryLedger {
 	return ledger
 }
 
+func persistTokenLedgerBytes(ledgerPath string, data []byte, seq uint64) error {
+	if ledgerPath == "" || len(data) == 0 {
+		return nil
+	}
+	ledgerSaveMu.Lock()
+	defer ledgerSaveMu.Unlock()
+	if seq > 0 && ledgerSavedPath == ledgerPath && seq <= ledgerSavedSeq {
+		return nil
+	}
+	if err := writeFileAtomic0600(ledgerPath, data); err != nil {
+		return err
+	}
+	if seq > 0 && (ledgerSavedPath != ledgerPath || seq > ledgerSavedSeq) {
+		ledgerSavedPath = ledgerPath
+		ledgerSavedSeq = seq
+	}
+	return nil
+}
+
 func saveTokenHistoryLedger(ledgerPath string, ledger *tokenHistoryLedger) error {
 	if ledgerPath == "" || ledger == nil {
 		return nil
@@ -2427,7 +2451,7 @@ func saveTokenHistoryLedger(ledgerPath string, ledger *tokenHistoryLedger) error
 	if err != nil {
 		return err
 	}
-	return writeFileAtomic0600(ledgerPath, data)
+	return persistTokenLedgerBytes(ledgerPath, data, 0)
 }
 
 func mergeModelBreakdown(dst map[string]*ModelTokenBreakdown, modelKey string, total, input, output, cacheRead, thinking int64, steps int, costUSD float64) {
@@ -2560,25 +2584,81 @@ func sanitizeLedgerDefaultEntries(ledger *tokenHistoryLedger, cache *tokenHistor
 
 		for dateKey, day := range sess.Days {
 			var defaultCnt int64
+			var defaultDetail *ModelTokenBreakdown
+			mergeDefaultDetail := func(md *ModelTokenBreakdown) {
+				if md == nil {
+					return
+				}
+				if defaultDetail == nil {
+					cp := *md
+					defaultDetail = &cp
+					return
+				}
+				defaultDetail.Total += md.Total
+				defaultDetail.Input += md.Input
+				defaultDetail.Output += md.Output
+				defaultDetail.CacheRead += md.CacheRead
+				defaultDetail.Thinking += md.Thinking
+				defaultDetail.Steps += md.Steps
+				defaultDetail.CostUSD += md.CostUSD
+			}
 			for mKey, cnt := range day.Models {
 				if strings.EqualFold(mKey, "default") {
 					defaultCnt += cnt
 					delete(day.Models, mKey)
 					if day.ModelDetails != nil {
+						mergeDefaultDetail(day.ModelDetails[mKey])
 						delete(day.ModelDetails, mKey)
 					}
 					changed = true
 				}
 			}
-			if defaultCnt <= 0 {
+			for mKey, md := range day.ModelDetails {
+				if strings.EqualFold(mKey, "default") {
+					mergeDefaultDetail(md)
+					delete(day.ModelDetails, mKey)
+					changed = true
+				}
+			}
+			if defaultCnt <= 0 && defaultDetail == nil {
 				sess.Days[dateKey] = day
 				continue
 			}
 			if resolvedModel != "" {
-				if day.Models == nil {
-					day.Models = make(map[string]int64)
+				if defaultCnt > 0 {
+					if day.Models == nil {
+						day.Models = make(map[string]int64)
+					}
+					day.Models[resolvedModel] += defaultCnt
 				}
-				day.Models[resolvedModel] += defaultCnt
+				if defaultDetail != nil {
+					if day.ModelDetails == nil {
+						day.ModelDetails = make(map[string]*ModelTokenBreakdown)
+					}
+					dst := day.ModelDetails[resolvedModel]
+					if dst == nil {
+						dst = &ModelTokenBreakdown{Model: resolvedModel}
+						day.ModelDetails[resolvedModel] = dst
+					}
+					dst.Total += defaultDetail.Total
+					dst.Input += defaultDetail.Input
+					dst.Output += defaultDetail.Output
+					dst.CacheRead += defaultDetail.CacheRead
+					dst.Thinking += defaultDetail.Thinking
+					dst.Steps += defaultDetail.Steps
+					dst.CostUSD = CalculateCostUSD(resolvedModel, dst.Input, dst.CacheRead, dst.Output)
+					var dayCost float64
+					for _, md := range day.ModelDetails {
+						if md != nil {
+							dayCost += md.CostUSD
+						}
+					}
+					day.CostUSD = dayCost
+				}
+				sess.Days[dateKey] = day
+				continue
+			}
+			if defaultCnt <= 0 {
 				sess.Days[dateKey] = day
 				continue
 			}
@@ -2727,11 +2807,16 @@ func ArchiveConversationTokens(cascadeID string) {
 		return
 	}
 
-	historyMu.Lock()
-	defer historyMu.Unlock()
+	var (
+		ledgerPath   string
+		archiveBytes []byte
+		archiveSeq   uint64
+	)
 
-	ledgerPath, err := tokenLedgerFilePath()
+	historyMu.Lock()
+	ledgerPath, err = tokenLedgerFilePath()
 	if err != nil {
+		historyMu.Unlock()
 		return
 	}
 	ledger := getOrLoadTokenLedgerLocked(ledgerPath)
@@ -2746,10 +2831,21 @@ func ArchiveConversationTokens(cascadeID string) {
 		size:        targetSize,
 		modTimeNano: targetModNano,
 	}, false, scanCache) {
-		if err := saveTokenHistoryLedger(ledgerPath, ledger); err != nil {
-			slog.Warn("[TokenLedger] failed to save archived session", "cascadeID", cascadeID, "err", err)
+		if b, mErr := json.Marshal(ledger); mErr == nil {
+			ledgerSeq++
+			archiveBytes = b
+			archiveSeq = ledgerSeq
+		} else {
+			slog.Warn("[TokenLedger] failed to marshal archived session", "cascadeID", cascadeID, "err", mErr)
 		}
 		cachedHistoryResp = nil
+	}
+	historyMu.Unlock()
+
+	if len(archiveBytes) > 0 && ledgerPath != "" {
+		if err := persistTokenLedgerBytes(ledgerPath, archiveBytes, archiveSeq); err != nil {
+			slog.Warn("[TokenLedger] failed to save archived session", "cascadeID", cascadeID, "err", err)
+		}
 	}
 }
 
@@ -3020,6 +3116,7 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	}
 
 	var ledgerDiskBytes []byte
+	var ledgerDiskSeq uint64
 	planTier, planMonthlyUSD := PlanMonthlyUSDForTier(LastKnownSubscriptionTier())
 	fxRates, fxUpdatedAt, _ := SnapshotFXRates()
 	speedByModel := SnapshotModelSpeedStats()
@@ -3046,7 +3143,9 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 
 	if dirty && ledgerPath != "" {
 		if b, mErr := json.Marshal(ledger); mErr == nil {
+			ledgerSeq++
 			ledgerDiskBytes = b
+			ledgerDiskSeq = ledgerSeq
 		} else {
 			slog.Warn("[TokenLedger] failed to marshal token history ledger", "err", mErr)
 		}
@@ -3256,7 +3355,7 @@ func GetTokenHistory(forceRefresh bool) (*TokenHistoryResponse, error) {
 	historyMu.Unlock()
 
 	if len(ledgerDiskBytes) > 0 && ledgerPath != "" {
-		if err := writeFileAtomic0600(ledgerPath, ledgerDiskBytes); err != nil {
+		if err := persistTokenLedgerBytes(ledgerPath, ledgerDiskBytes, ledgerDiskSeq); err != nil {
 			slog.Warn("[TokenLedger] failed to persist token history ledger", "err", err)
 		}
 	}

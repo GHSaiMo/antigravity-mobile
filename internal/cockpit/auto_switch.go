@@ -93,6 +93,7 @@ type autoSwitchStore struct {
 	status        AutoSwitchStatus
 	debounceKey   string
 	debounceSince time.Time
+	lastFailureAt time.Time
 	switching     bool
 	cfgSeq        uint64
 	stateSeq      uint64
@@ -199,6 +200,7 @@ func (s *autoSwitchStore) ensureLoadedLocked() {
 	s.status = AutoSwitchStatus{State: "disabled"}
 	s.debounceKey = ""
 	s.debounceSince = time.Time{}
+	s.lastFailureAt = time.Time{}
 
 	if wantCfg != "" {
 		if raw, err := os.ReadFile(wantCfg); err == nil {
@@ -273,6 +275,7 @@ func ResetAutoSwitchForTest() {
 	defaultAutoSwitch.statePath = ""
 	defaultAutoSwitch.debounceKey = ""
 	defaultAutoSwitch.debounceSince = time.Time{}
+	defaultAutoSwitch.lastFailureAt = time.Time{}
 	defaultAutoSwitch.switching = false
 	defaultAutoSwitch.cfgSeq = 0
 	defaultAutoSwitch.stateSeq = 0
@@ -332,9 +335,10 @@ func UpdateAutoSwitchConfig(patch AutoSwitchConfigPatch) (AutoSwitchResponse, er
 	cfg = normalizeAutoSwitchConfig(cfg)
 	defaultAutoSwitch.cfg = cfg
 
-	// Reset debounce when rule changes.
+	// Reset debounce and error cooldown when rule changes.
 	defaultAutoSwitch.debounceKey = ""
 	defaultAutoSwitch.debounceSince = time.Time{}
+	defaultAutoSwitch.lastFailureAt = time.Time{}
 	if !cfg.Enabled {
 		defaultAutoSwitch.status.State = "disabled"
 		defaultAutoSwitch.status.Reason = ""
@@ -607,10 +611,16 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 		return finishLocked()
 	}
 
-	// Cooldown guard
-	if defaultAutoSwitch.status.LastSwitchAt > 0 && now.Sub(time.UnixMilli(defaultAutoSwitch.status.LastSwitchAt)) < time.Duration(cfg.CooldownSec)*time.Second {
+	// Cooldown guard (applies after both successful switches and failed attempts to avoid tight retry loops)
+	cooldownDur := time.Duration(cfg.CooldownSec) * time.Second
+	if defaultAutoSwitch.status.LastSwitchAt > 0 && now.Sub(time.UnixMilli(defaultAutoSwitch.status.LastSwitchAt)) < cooldownDur {
 		defaultAutoSwitch.status.State = "cooldown"
 		defaultAutoSwitch.status.Reason = "cooldown_active"
+		return finishLocked()
+	}
+	if !defaultAutoSwitch.lastFailureAt.IsZero() && now.Sub(defaultAutoSwitch.lastFailureAt) < cooldownDur {
+		defaultAutoSwitch.status.State = "cooldown"
+		defaultAutoSwitch.status.Reason = "error_cooldown_active"
 		return finishLocked()
 	}
 
@@ -655,25 +665,49 @@ func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwi
 	toEmail := target.Email
 	defaultAutoSwitch.mu.Unlock()
 
+	completed := false
+	defer func() {
+		if !completed {
+			defaultAutoSwitch.mu.Lock()
+			defaultAutoSwitch.switching = false
+			defaultAutoSwitch.debounceKey = ""
+			defaultAutoSwitch.debounceSince = time.Time{}
+			defaultAutoSwitch.lastFailureAt = now
+			defaultAutoSwitch.mu.Unlock()
+		}
+	}()
+
 	err := switchFn(toID)
 
 	defaultAutoSwitch.mu.Lock()
+	completed = true
 	defaultAutoSwitch.switching = false
 	defaultAutoSwitch.debounceKey = ""
 	defaultAutoSwitch.debounceSince = time.Time{}
 
 	if err != nil {
+		defaultAutoSwitch.lastFailureAt = now
 		slog.Warn("[AutoSwitch] account switch failed", "from", logx.MaskEmail(fromEmail), "to", logx.MaskEmail(toEmail), "err", err)
-		defaultAutoSwitch.status.State = "error"
-		defaultAutoSwitch.status.Reason = err.Error()
+		if !defaultAutoSwitch.cfg.Enabled {
+			defaultAutoSwitch.status.State = "disabled"
+			defaultAutoSwitch.status.Reason = ""
+		} else {
+			defaultAutoSwitch.status.State = "error"
+			defaultAutoSwitch.status.Reason = err.Error()
+		}
 		return finishLocked()
 	}
 
+	defaultAutoSwitch.lastFailureAt = time.Time{}
 	sum := sha256.Sum256([]byte(fmt.Sprintf("%s|%s|%d", fromEmail, toEmail, nowMs)))
 	noticeID := hex.EncodeToString(sum[:8])
 
+	nextState := "switched"
+	if !defaultAutoSwitch.cfg.Enabled {
+		nextState = "disabled"
+	}
 	defaultAutoSwitch.status = AutoSwitchStatus{
-		State:              "switched",
+		State:              nextState,
 		Reason:             "",
 		LastCheckAt:        nowMs,
 		LastSwitchAt:       nowMs,

@@ -354,8 +354,14 @@ func loadOAuthFromVscdb() (*parsedOAuth, error) {
 			const oauthQuerySQL = "SELECT value FROM ItemTable WHERE key = 'antigravityUnifiedStateSync.oauthToken';"
 			if p, lookErr := exec.LookPath("sqlite3"); lookErr == nil && isExecutableValid(p) {
 				out, err = runCmdCombinedTimeout(5*time.Second, p, "-readonly", "-batch", "-noheader", "-cmd", ".timeout 3000", cleanDB, oauthQuerySQL)
+				if err != nil {
+					if msg := strings.TrimSpace(string(out)); msg != "" {
+						err = fmt.Errorf("%w: %s", err, msg)
+					}
+					out = nil
+				}
 			}
-			if len(out) == 0 {
+			if err != nil || len(out) == 0 {
 				pyScript := "import pathlib, sqlite3, sys; uri = pathlib.Path(sys.argv[1]).resolve().as_uri() + '?mode=ro'; conn = sqlite3.connect(uri, uri=True, timeout=3.0); cur = conn.cursor(); cur.execute('SELECT value FROM ItemTable WHERE key = ?', (sys.argv[2],)); row = cur.fetchone(); conn.close(); sys.stdout.write(row[0] if row and row[0] else '')"
 				for _, pyExe := range pythonCandidates() {
 					p, lookErr := exec.LookPath(pyExe)
@@ -788,6 +794,12 @@ func cacheFoundLS(port int, csrf string) {
 	lsLookupMu.Unlock()
 }
 
+func recordLSFailScan() {
+	lsLookupMu.Lock()
+	lastLSFailScan = time.Now()
+	lsLookupMu.Unlock()
+}
+
 func invalidateLanguageServerCache() {
 	lsLookupMu.Lock()
 	cachedLSPort = 0
@@ -824,10 +836,12 @@ func lookupLanguageServer() (int, string, error) {
 		psScript := `Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*language_server*' -or $_.Name -eq 'agy.exe' -or $_.Name -eq 'antigravity-cli.exe' } | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`
 		out, err := runCmdTimeout(5*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
 		if err != nil {
+			recordLSFailScan()
 			return 0, "", err
 		}
 		trimmed := strings.TrimSpace(string(out))
 		if trimmed == "" || trimmed == "null" {
+			recordLSFailScan()
 			return 0, "", fmt.Errorf("language_server not found")
 		}
 		type winProc struct {
@@ -861,10 +875,12 @@ func lookupLanguageServer() (int, string, error) {
 			}
 		}
 		if pid == 0 {
+			recordLSFailScan()
 			return 0, "", fmt.Errorf("language_server not found")
 		}
 		netstatOut, err := runCmdTimeout(5*time.Second, "netstat", "-ano", "-p", "tcp")
 		if err != nil {
+			recordLSFailScan()
 			return 0, "", err
 		}
 		pidStr := strconv.Itoa(pid)
@@ -884,9 +900,7 @@ func lookupLanguageServer() (int, string, error) {
 				}
 			}
 		}
-		lsLookupMu.Lock()
-		lastLSFailScan = time.Now()
-		lsLookupMu.Unlock()
+		recordLSFailScan()
 		return 0, "", fmt.Errorf("language_server has no listen port")
 	}
 

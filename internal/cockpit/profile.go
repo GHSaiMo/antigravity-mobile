@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/logx"
+	"antigravity-mobile/internal/securefile"
 )
 
 var antigravityIdentityKeys = []string{
@@ -135,15 +136,16 @@ func ensureAntigravityStateDBs() {
 func enforceSQLiteDBPermissions(dbPath string) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		p := dbPath + suffix
-		if _, err := os.Stat(p); err == nil {
-			_ = os.Chmod(p, 0o600)
+		if _, err := os.Lstat(p); err == nil {
+			_ = securefile.Restrict(p)
 		}
 	}
 }
 
 func sqliteQuote(s string) string {
-	// SEC: Strip NULL bytes to prevent premature string truncation in SQLite
-	cleaned := strings.ReplaceAll(s, "\x00", "")
+	// SEC: Strip NULL bytes to prevent premature string truncation in SQLite,
+	// and strip CR/LF so stdin-piped SQL lines cannot break out into sqlite3 dot-commands.
+	cleaned := strings.NewReplacer("\x00", "", "\r", "", "\n", "").Replace(s)
 	return "'" + strings.ReplaceAll(cleaned, "'", "''") + "'"
 }
 
@@ -209,19 +211,29 @@ func execSQLite(dbPath, sql string) error {
 	if pathErr != nil || (!strings.HasSuffix(cleanDB, ".vscdb") && !strings.HasSuffix(cleanDB, ".db")) {
 		return fmt.Errorf("invalid sqlite database path: %q", dbPath)
 	}
+	stdinSQL := sql
+	if trimmed := strings.TrimSpace(stdinSQL); trimmed != "" && !strings.HasSuffix(trimmed, ";") {
+		stdinSQL = trimmed + ";"
+	}
+	if !strings.HasSuffix(stdinSQL, "\n") {
+		stdinSQL += "\n"
+	}
+
+	var lastErr error
 	if p, lookErr := exec.LookPath("sqlite3"); lookErr == nil && isExecutableValid(p) {
-		if _, err := runCmdCombinedTimeout(5*time.Second, p, "-batch", "-cmd", ".timeout 3000", cleanDB, sql); err == nil {
+		out, err := runCmdCombinedStdinTimeout(5*time.Second, stdinSQL, p, "-bail", "-batch", "-cmd", ".timeout 3000", cleanDB)
+		if err == nil {
 			return nil
 		}
+		lastErr = fmt.Errorf("sqlite3: %w: %s", err, strings.TrimSpace(string(out)))
 	}
-	pyScript := "import sqlite3, sys; conn = sqlite3.connect(sys.argv[1], timeout=3.0); conn.executescript(sys.argv[2]); conn.commit(); conn.close()"
-	var lastErr error
+	pyScript := "import sqlite3, sys; conn = sqlite3.connect(sys.argv[1], timeout=3.0); conn.executescript(sys.stdin.read()); conn.commit(); conn.close()"
 	for _, py := range pythonCandidates() {
 		p, lookErr := exec.LookPath(py)
 		if lookErr != nil || !isExecutableValid(p) {
 			continue
 		}
-		out, err := runCmdCombinedTimeout(5*time.Second, p, "-c", pyScript, cleanDB, sql)
+		out, err := runCmdCombinedStdinTimeout(5*time.Second, stdinSQL, p, "-c", pyScript, cleanDB)
 		if err == nil {
 			return nil
 		}
@@ -311,14 +323,15 @@ func querySQLite(dbPath, sql string) (string, error) {
 	if pathErr != nil {
 		return "", pathErr
 	}
+	var lastErr error
 	if p, lookErr := exec.LookPath("sqlite3"); lookErr == nil && isExecutableValid(p) {
 		out, err := runCmdCombinedTimeout(5*time.Second, p, "-readonly", "-batch", "-noheader", "-cmd", ".timeout 3000", cleanDB, sql)
 		if err == nil {
 			return strings.TrimSpace(string(out)), nil
 		}
+		lastErr = fmt.Errorf("sqlite3: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	pyScript := "import pathlib, sqlite3, sys; uri = pathlib.Path(sys.argv[1]).resolve().as_uri() + '?mode=ro'; conn = sqlite3.connect(uri, uri=True, timeout=3.0); cur = conn.cursor(); cur.execute(sys.argv[2]); row = cur.fetchone(); conn.close(); sys.stdout.write(str(row[0]) if row and row[0] is not None else '')"
-	var lastErr error
 	for _, py := range pythonCandidates() {
 		p, lookErr := exec.LookPath(py)
 		if lookErr != nil || !isExecutableValid(p) {
@@ -328,7 +341,7 @@ func querySQLite(dbPath, sql string) (string, error) {
 		if err == nil {
 			return strings.TrimSpace(string(out)), nil
 		}
-		lastErr = err
+		lastErr = fmt.Errorf("%w: %s", err, strings.TrimSpace(string(out)))
 	}
 	if lastErr != nil {
 		return "", lastErr

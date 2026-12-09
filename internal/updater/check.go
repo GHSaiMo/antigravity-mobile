@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/config"
+	"antigravity-mobile/internal/securefile"
 )
 
 const (
@@ -228,18 +229,9 @@ func saveUpdateCheckCache(cachePath string, c updateCheckCache) {
 	if cachePath == "" {
 		return
 	}
-	if err := os.MkdirAll(filepath.Dir(cachePath), 0700); err != nil {
-		return
-	}
 	data, err := json.MarshalIndent(c, "", "  ")
 	if err != nil {
 		return
 	}
-	tmp := cachePath + ".tmp"
-	if err := os.WriteFile(tmp, data, 0600); err != nil {
-		return
-	}
-	if err := os.Rename(tmp, cachePath); err != nil {
-		_ = os.Remove(tmp)
-	}
+	_ = securefile.WriteFileAtomic(cachePath, data)
 }

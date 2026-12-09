@@ -1436,7 +1436,7 @@ func GetQuotas(activeEmails ...string) (*CockpitQuotaResponse, error) {
 	if len(idx.Accounts) == 0 {
 		emptyResp := &CockpitQuotaResponse{
 			Accounts:     []AccountQuota{},
-			UpdatedAt:    time.Now().Unix(),
+			UpdatedAt:    time.Now().UnixMilli(),
 			AccountEpoch: startEpoch,
 		}
 		writeQuotaCacheIfEpoch(emailKey, startEpoch, emptyResp, 30*time.Second)

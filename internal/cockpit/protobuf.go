@@ -48,7 +48,7 @@ func skipField(data []byte, offset int, wireType byte) (int, error) {
 		_, newOffset, err := readVarint(data, offset)
 		return newOffset, err
 	case 1: // 64-bit
-		if offset+8 > len(data) {
+		if offset < 0 || len(data)-offset < 8 {
 			return 0, errors.New("incomplete 64-bit field")
 		}
 		return offset + 8, nil
@@ -57,13 +57,12 @@ func skipField(data []byte, offset int, wireType byte) (int, error) {
 		if err != nil {
 			return 0, err
 		}
-		end := contentOffset + int(length)
-		if end > len(data) {
+		if contentOffset < 0 || contentOffset > len(data) || length > uint64(len(data)-contentOffset) {
 			return 0, errors.New("incomplete length-delimited field")
 		}
-		return end, nil
+		return contentOffset + int(length), nil
 	case 5: // 32-bit
-		if offset+4 > len(data) {
+		if offset < 0 || len(data)-offset < 4 {
 			return 0, errors.New("incomplete 32-bit field")
 		}
 		return offset + 4, nil
@@ -164,13 +163,11 @@ func RemoveUnifiedTopicEntry(data []byte, targetKey string) ([]byte, error) {
 		shouldRemove := false
 		if fieldNum == 1 && wireType == 2 {
 			length, contentOffset, err := readVarint(data, newOffset)
-			if err == nil {
+			if err == nil && contentOffset >= 0 && contentOffset <= len(data) && length <= uint64(len(data)-contentOffset) {
 				end := contentOffset + int(length)
-				if end <= len(data) {
-					entry := data[contentOffset:end]
-					if unifiedTopicEntryKey(entry) == targetKey {
-						shouldRemove = true
-					}
+				entry := data[contentOffset:end]
+				if unifiedTopicEntryKey(entry) == targetKey {
+					shouldRemove = true
 				}
 			}
 		}
@@ -199,10 +196,10 @@ func unifiedTopicEntryKey(data []byte) string {
 			if err != nil {
 				return ""
 			}
-			end := contentOffset + int(length)
-			if end > len(data) {
+			if contentOffset < 0 || contentOffset > len(data) || length > uint64(len(data)-contentOffset) {
 				return ""
 			}
+			end := contentOffset + int(length)
 			return string(data[contentOffset:end])
 		}
 

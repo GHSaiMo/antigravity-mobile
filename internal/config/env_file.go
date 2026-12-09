@@ -1,7 +1,7 @@
 package config
 
 import (
-	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -59,11 +59,14 @@ func UpdateEnvVariables(updates map[string]string) (string, error) {
 	var existingContent []byte
 	if b, err := os.ReadFile(targetPath); err == nil {
 		existingContent = b
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return targetPath, fmt.Errorf("failed to read existing env file: %w", err)
 	}
 
-	scanner := bufio.NewScanner(strings.NewReader(string(existingContent)))
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
+	if len(existingContent) > 0 {
+		raw := strings.ReplaceAll(string(existingContent), "\r\n", "\n")
+		raw = strings.TrimSuffix(raw, "\n")
+		lines = strings.Split(raw, "\n")
 	}
 
 	handled := make(map[string]bool)

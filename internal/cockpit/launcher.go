@@ -1,21 +1,39 @@
 package cockpit
 
 import (
-	"log/slog"
 	"fmt"
+	"log/slog"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"syscall"
 	"time"
 )
 
 var (
 	execLaunchCockpit     = defaultLaunchCockpit
 	cockpitProcessChecker = isCockpitProcessRunning
+	cockpitFindPIDsFn     = FindCockpitPIDs
+	cockpitSignalPIDsFn   = signalPIDsPOSIX
 )
+
+func cockpitExternalPIDs() []int {
+	selfPID := os.Getpid()
+	raw := cockpitFindPIDsFn()
+	if len(raw) == 0 {
+		return nil
+	}
+	pids := make([]int, 0, len(raw))
+	for _, pid := range raw {
+		if pid > 0 && pid != selfPID {
+			pids = append(pids, pid)
+		}
+	}
+	return pids
+}
 
 // isCockpitProcessRunning checks if the Cockpit Tools executable process is already running.
 func isCockpitProcessRunning() bool {
@@ -27,16 +45,13 @@ func isCockpitProcessRunning() bool {
 		return false
 	}
 	if runtime.GOOS != "darwin" {
-		return runCmdRunTimeout(3*time.Second, "pgrep", "-f", "cockpit-tools") == nil
+		return len(cockpitExternalPIDs()) > 0
 	}
-	// macOS: check exact binary name or bundle path
+	// macOS: check exact binary name or UID-scoped verified Cockpit PIDs
 	if runCmdRunTimeout(3*time.Second, "pgrep", "-x", "cockpit-tools") == nil {
 		return true
 	}
-	if runCmdRunTimeout(3*time.Second, "pgrep", "-f", "Cockpit Tools.app") == nil {
-		return true
-	}
-	return false
+	return len(cockpitExternalPIDs()) > 0
 }
 
 func sanitizeBundleID(id string) string {
@@ -118,7 +133,11 @@ func defaultLaunchCockpit() error {
 			if _, err := os.Stat(path); err == nil {
 				cmd := exec.Command(path)
 				setHideWindow(cmd)
-				return cmd.Start()
+				if err := cmd.Start(); err != nil {
+					return err
+				}
+				go func() { _ = cmd.Wait() }()
+				return nil
 			}
 		}
 		return fmt.Errorf("Cockpit Tools executable not found in AppData or ProgramFiles")
@@ -180,7 +199,7 @@ func QuitCockpitApp() error {
 	} else if runtime.GOOS == "darwin" {
 		_ = runCmdRunTimeout(3*time.Second, "osascript", "-e", `tell application "Cockpit Tools" to quit`)
 	} else {
-		_ = runCmdRunTimeout(3*time.Second, "pkill", "-f", "cockpit-tools")
+		cockpitSignalPIDsFn(cockpitExternalPIDs(), syscall.SIGTERM)
 	}
 
 	deadline := time.Now().Add(5 * time.Second)
@@ -194,11 +213,8 @@ func QuitCockpitApp() error {
 	// Force kill if graceful termination timed out
 	if runtime.GOOS == "windows" {
 		_ = runCmdRunTimeout(5*time.Second, "taskkill", "/F", "/IM", "cockpit-tools.exe", "/T")
-	} else if runtime.GOOS == "darwin" {
-		_ = runCmdRunTimeout(3*time.Second, "pkill", "-9", "-f", "Cockpit Tools")
-		_ = runCmdRunTimeout(3*time.Second, "pkill", "-9", "-f", "cockpit-tools")
 	} else {
-		_ = runCmdRunTimeout(3*time.Second, "pkill", "-9", "-f", "cockpit-tools")
+		cockpitSignalPIDsFn(cockpitExternalPIDs(), syscall.SIGKILL)
 	}
 	time.Sleep(300 * time.Millisecond)
 	return nil

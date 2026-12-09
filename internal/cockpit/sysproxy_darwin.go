@@ -5,7 +5,6 @@ package cockpit
 import (
 	"fmt"
 	"log/slog"
-	"net"
 	"strings"
 	"time"
 )
@@ -13,19 +12,6 @@ import (
 const (
 	defaultClashProxyPort = 7890
 )
-
-// IsProxyPortListening checks if the specified local port is actively accepting TCP connections.
-func IsProxyPortListening(port int, timeout time.Duration) bool {
-	if port <= 0 {
-		return false
-	}
-	conn, err := net.DialTimeout("tcp", fmt.Sprintf("127.0.0.1:%d", port), timeout)
-	if err != nil {
-		return false
-	}
-	_ = conn.Close()
-	return true
-}
 
 // GetPrimaryNetworkService detects the primary active network service name (e.g. "Ethernet", "Wi-Fi").
 func GetPrimaryNetworkService() (string, error) {

@@ -328,6 +328,10 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 			return nil, err
 		}
 		out := *resp
+		if out.CurrentAccount != nil {
+			curCopy := *out.CurrentAccount
+			out.CurrentAccount = &curCopy
+		}
 		out.Accounts = append([]AccountQuota(nil), resp.Accounts...) // don't mutate the shared cache
 		out.Source = "cockpit"
 		out.CockpitInstalled = true
@@ -421,8 +425,13 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		}
 		return &out, nil
 	}
+	var currentCopy *AccountQuota
+	if live != nil {
+		cp := *live
+		currentCopy = &cp
+	}
 	res := &CockpitQuotaResponse{
-		CurrentAccount:   live,
+		CurrentAccount:   currentCopy,
 		Accounts:         []AccountQuota{},
 		UpdatedAt:        time.Now().UnixMilli(),
 		Source:           "live",
@@ -430,7 +439,7 @@ func BuildQuotaResponse(live *AccountQuota, liveEmail string) (*CockpitQuotaResp
 		CockpitHint:      CockpitInstallHint,
 		AccountEpoch:     CurrentAccountEpoch(),
 	}
-	if live != nil {
+	if currentCopy != nil {
 		ApplyQuotaTokenEstimates(res, time.Now())
 	}
 	return res, nil

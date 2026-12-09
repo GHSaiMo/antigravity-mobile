@@ -127,24 +127,11 @@ func isSafeAccountFileID(id string) bool {
 	return IsSafeAccountIdentifier(id)
 }
 
-// writeFileAtomic0600 writes data to path atomically via a 0600 temp file and enforces
-// 0700 on the parent directory and 0600 on the final target file (preventing permission downgrade).
+// writeFileAtomic0600 writes data to path atomically via securefile.WriteFileAtomic,
+// enforcing owner-only permissions (0600 on Unix; protected current-user DACL on Windows)
+// and refusing symlink/directory targets fail-closed.
 func writeFileAtomic0600(path string, data []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return err
-	}
-	tmp := fmt.Sprintf("%s.tmp.%d", path, time.Now().UnixNano())
-	if err := os.WriteFile(tmp, data, 0o600); err != nil {
-		return err
-	}
-	_ = os.Chmod(tmp, 0o600)
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	_ = os.Chmod(path, 0o600)
-	return nil
+	return securefile.WriteFileAtomic(path, data)
 }
 
 // safeSQLitePathArg normalizes a SQLite database path and prevents leading-dash option injection

@@ -409,11 +409,11 @@ func sqliteSerialTypeSize(st uint64) (int, bool) {
 	case 10, 11:
 		return 0, false
 	default:
-		n := int((st - 12) / 2)
-		if n < 0 {
+		nU64 := (st - 12) / 2
+		if nU64 > math.MaxInt {
 			return 0, false
 		}
-		return n, true
+		return int(nU64), true
 	}
 }
 
@@ -450,7 +450,7 @@ func decodeSQLiteRecordProjected(payload []byte, needed []bool) ([]any, error) {
 		st := serialTypes[i]
 		if needed != nil && !needed[i] {
 			n, valid := sqliteSerialTypeSize(st)
-			if !valid || valPos+n > len(payload) {
+			if !valid || n < 0 || n > len(payload)-valPos {
 				return nil, fmt.Errorf("invalid/truncated skipped serial type %d", st)
 			}
 			valPos += n
@@ -520,10 +520,11 @@ func decodeSQLiteRecordProjected(payload []byte, needed []bool) ([]any, error) {
 			return nil, fmt.Errorf("reserved serial type %d", st)
 		default:
 			if st >= 12 {
-				n := int((st - 12) / 2)
-				if n < 0 || valPos+n > len(payload) {
+				nU64 := (st - 12) / 2
+				if nU64 > uint64(len(payload)-valPos) {
 					return nil, errors.New("truncated blob/text column")
 				}
+				n := int(nU64)
 				if st%2 == 0 {
 					b := make([]byte, n)
 					copy(b, payload[valPos:valPos+n])
@@ -651,11 +652,12 @@ func matchSQLiteInlineFirstCol(inline []byte, targetKey string) (matched bool, d
 		// Column 0 is NULL/int/float -> cannot equal non-empty string key.
 		return false, true
 	}
-	keyLen := int((st0 - 12) / 2)
 	hdrEnd := int(hdrSizeU64)
-	if keyLen < 0 || hdrEnd+keyLen > len(inline) {
+	keyLenU64 := (st0 - 12) / 2
+	if keyLenU64 > uint64(len(inline)-hdrEnd) {
 		return false, false
 	}
+	keyLen := int(keyLenU64)
 	if keyLen != len(targetKey) {
 		return false, true
 	}
