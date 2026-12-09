@@ -273,7 +273,7 @@ extension MessageBubbleView {
                 }
             }
 
-            if hasAgentText || onExportMarkdown != nil || !message.imageUrls.isEmpty {
+            if hasAgentText || !message.imageUrls.isEmpty {
                 Section {
                     if hasAgentText {
                         Button {
@@ -289,12 +289,12 @@ extension MessageBubbleView {
                         } label: {
                             Label("复制全文", systemImage: "doc.on.doc")
                         }
-                    }
-                    if let onExportMarkdown {
-                        Button {
-                            onExportMarkdown()
-                        } label: {
-                            Label("导出MD", systemImage: "square.and.arrow.down")
+                        if let onExportMarkdown {
+                            Button {
+                                onExportMarkdown(displayedAgentContent)
+                            } label: {
+                                Label("导出MD", systemImage: "square.and.arrow.down")
+                            }
                         }
                     }
                     if hasAgentText || !message.imageUrls.isEmpty {

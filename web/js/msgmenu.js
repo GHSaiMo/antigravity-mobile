@@ -52,8 +52,13 @@ window.copyTextToClipboard = copyTextToClipboard;
 window.showToast = showToast;
 
 // ---------------------------------------------------------------------------
-// 导出 Markdown（language_server ConvertTrajectoryToMarkdown，经网关透传）
+// 导出单条消息 Markdown（本地内存直出，不含历史轮次、思维链或工具流水）
 // ---------------------------------------------------------------------------
+const GENERIC_EXPORT_TITLES = new Set([
+  "新对话", "新会话", "会话", "会话详情",
+  "New Chat", "New Conversation", "Conversation", "Conversation Details",
+]);
+
 function sanitizeFileName(name) {
   const cleaned = String(name || "")
     .replace(/[\\/:*?"<>|\u0000-\u001f]/g, " ")
@@ -61,6 +66,53 @@ function sanitizeFileName(name) {
     .trim()
     .slice(0, 60);
   return cleaned || "会话";
+}
+
+function prepareMessageMarkdown(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  return `${trimmed}\n`;
+}
+
+function preferredMessageMarkdownTitle(sessionTitle, markdown) {
+  const trimmedTitle = String(sessionTitle || "").trim();
+  if (trimmedTitle && !GENERIC_EXPORT_TITLES.has(trimmedTitle)) {
+    return trimmedTitle;
+  }
+  const lines = String(markdown || "").split(/\r?\n/);
+  let inCodeFence = false;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trim();
+    if (line.startsWith("```") || line.startsWith("~~~")) {
+      inCodeFence = !inCodeFence;
+      continue;
+    }
+    if (inCodeFence || !line) continue;
+    if (/^[-*_=]+$/.test(line)) continue;
+    const candidate = line
+      .replace(/^[#>*+\-\s]+/, "")
+      .replace(/\*\*/g, "")
+      .replace(/__/g, "")
+      .replace(/`/g, "")
+      .trim();
+    if (candidate) return candidate;
+  }
+  return "";
+}
+
+function messageRowRawMarkdown(row) {
+  if (!row) return "";
+  const lookup = typeof window !== "undefined" && typeof window.getMessageRawMarkdown === "function"
+    ? window.getMessageRawMarkdown
+    : (typeof getMessageRawMarkdown === "function" ? getMessageRawMarkdown : null);
+  if (lookup) {
+    const raw = lookup(row);
+    if (typeof raw === "string") return raw;
+  }
+  if (row.classList?.contains("user")) {
+    return userRowEditableText(row);
+  }
+  return messageRowText(row);
 }
 
 function downloadTextFile(fileName, text, mime = "text/markdown") {
@@ -77,35 +129,26 @@ function downloadTextFile(fileName, text, mime = "text/markdown") {
 
 let exportingMarkdown = false;
 
-async function exportConversationMarkdown() {
-  if (exportingMarkdown) return;
-  const cascadeId = typeof activeCascadeId !== "undefined" ? activeCascadeId : "";
-  if (!cascadeId) return;
+async function exportMessageMarkdown(row) {
+  if (exportingMarkdown || !row) return;
+  const markdown = prepareMessageMarkdown(messageRowRawMarkdown(row));
+  if (!markdown) {
+    showToast(typeof t === "function" ? t("会话内容为空，没有可导出的内容") : "会话内容为空，没有可导出的内容");
+    return;
+  }
   exportingMarkdown = true;
-  showToast(typeof t === "function" ? t("正在导出…") : "正在导出…", 8000);
   try {
-    const data = await rpc("ConvertTrajectoryToMarkdown", { conversationId: cascadeId });
-    const markdown = data && typeof data.markdown === "string" ? data.markdown : "";
-    if (!markdown.trim()) {
-      showToast(typeof t === "function" ? t("会话内容为空，没有可导出的内容") : "会话内容为空，没有可导出的内容");
-      return;
-    }
-    // 直接用链接打开会话时导航栏标题可能还是占位文字，优先用会话列表里的真实标题
-    let info = typeof currentTrajectories !== "undefined" ? currentTrajectories?.[cascadeId] : null;
-    if (!info) {
-      // 直接用链接进入会话时列表还没加载过，补取一次拿标题
-      try {
-        const all = await rpc("GetAllCascadeTrajectories");
-        info = all?.trajectorySummaries?.[cascadeId] || null;
-      } catch (_) {}
-    }
-    const listTitle = info && typeof formatConversationTitle === "function" ? formatConversationTitle(info.annotations, info.summary, "") : "";
-    const navTitle = document.getElementById("chat-title-text")?.textContent || "";
+    const cascadeId = typeof activeCascadeId !== "undefined" ? activeCascadeId : "";
+    const info = cascadeId && typeof currentTrajectories !== "undefined" ? currentTrajectories?.[cascadeId] : null;
+    const listTitle = info && typeof formatConversationTitle === "function"
+      ? formatConversationTitle(info.annotations, info.summary, "")
+      : "";
+    const navTitle = (document.getElementById("chat-title-text")?.textContent || "").trim();
     const defaultTitle = typeof t === "function" ? t("会话") : "会话";
-    const title = listTitle || (navTitle && navTitle !== "会话详情" && navTitle !== "Conversation Details" ? navTitle : "") || defaultTitle;
+    const title = preferredMessageMarkdownTitle(listTitle || navTitle, markdown) || defaultTitle;
     const fileName = `${sanitizeFileName(title)}.md`;
     const file = typeof File === "function" ? new File([markdown], fileName, { type: "text/markdown" }) : null;
-    // 手机上优先走系统分享面板；不支持文件分享的浏览器（如桌面 Chrome / Firefox）直接下载
+    // 手机上优先走系统分享面板（同步到达 navigator.share，保留 iOS Safari 用户手势激活态）；不支持文件分享的浏览器直接下载
     if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
       try {
         await navigator.share({ files: [file], title });
@@ -289,8 +332,8 @@ function initMessageActions() {
       if (action === "copy" && row) {
         const ok = await copyTextToClipboard(messageRowText(row));
         showToast(ok ? (typeof t === "function" ? t("已复制") : "已复制") : (typeof t === "function" ? t("复制失败，请长按文字手动选择") : "复制失败，请长按文字手动选择"));
-      } else if (action === "export") {
-        exportConversationMarkdown();
+      } else if (action === "export" && row) {
+        exportMessageMarkdown(row);
       } else if (action === "share-card" && row) {
         let prevUserText = "";
         let prev = row.previousElementSibling;
@@ -417,7 +460,7 @@ function buildMessageActionsHtml(kind) {
     html += `<button type="button" class="msg-action-btn" data-msg-action="revert" data-feature="revert">${icon.revert}<span>${tr("撤回")}</span></button>`;
     html += `<button type="button" class="msg-action-btn" data-msg-action="narrate">${icon.narrate}<span>${tr("语音播报")}</span></button>`;
     html += `<button type="button" class="msg-action-btn" data-msg-action="share-card">${icon.shareCard}<span>${tr("分享长图")}</span></button>`;
-    html += `<button type="button" class="msg-action-btn" data-msg-action="export" data-feature="export">${icon.export}<span>${tr("导出MD")}</span></button>`;
+    html += `<button type="button" class="msg-action-btn" data-msg-action="export">${icon.export}<span>${tr("导出MD")}</span></button>`;
   }
   return `<div class="msg-actions" data-msg-kind="${kind}">${html}</div>`;
 }

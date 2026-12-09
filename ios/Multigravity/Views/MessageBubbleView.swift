@@ -24,7 +24,7 @@ public struct MessageBubbleView: View {
     public let isScheduledTaskPrompt: Bool
     public let deliveryStatus: MessageDeliveryStatus?
     public let onUndo: ((ChatMessage) -> Void)?
-    let onExportMarkdown: (() -> Void)?
+    let onExportMarkdown: ((String) -> Void)?
     let onCompact: (() -> Void)?
     let onStartNewSession: (() -> Void)?
     let onStopWorkflow: (() async -> Void)?
@@ -53,7 +53,7 @@ public struct MessageBubbleView: View {
         isScheduledTaskPrompt: Bool = false,
         deliveryStatus: MessageDeliveryStatus? = nil,
         onUndo: ((ChatMessage) -> Void)? = nil,
-        onExportMarkdown: (() -> Void)? = nil,
+        onExportMarkdown: ((String) -> Void)? = nil,
         onCompact: (() -> Void)? = nil,
         onStartNewSession: (() -> Void)? = nil,
         onStopWorkflow: (() async -> Void)? = nil,

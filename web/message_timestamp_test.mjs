@@ -523,3 +523,166 @@ test("P2-1: msgmenu.js scrolls #messages-stream just enough when opening bottom-
   assert.ok(cssSource.includes(".message-row:not(.has-time-stage):not(:has(> .msg-swipe-stage))"), "non-dialog rows (Todolist/tool batches/subagents) must slide cohesively with bubbles");
   assert.ok(cssSource.includes("var(--mgy-time-drag, 0px) * -0.655"), "agent bubbles must use differential parallax to align flush with user/todolist rows");
 });
+
+test("Single-message Export MD exports exact bubble Markdown locally without ConvertTrajectoryToMarkdown", async () => {
+  const msgmenuSource = fs.readFileSync(path.join(__dirname, "js/msgmenu.js"), "utf8");
+  const chatSource = fs.readFileSync(path.join(__dirname, "js/chat.js"), "utf8");
+
+  assert.doesNotMatch(
+    msgmenuSource,
+    /ConvertTrajectoryToMarkdown/,
+    "bubble Export MD must not call full-trajectory ConvertTrajectoryToMarkdown"
+  );
+  assert.ok(
+    chatSource.includes("setMessageRawMarkdown(item.id, item.text || \"\")"),
+    "chat.js must record raw agent Markdown for both full render and streaming patch"
+  );
+
+  const rawStore = new Map();
+  let rpcCalls = 0;
+  const downloads = [];
+  const toasts = [];
+  let navTitle = "独立站点数据分析";
+
+  const streamListeners = new Map();
+  const streamEl = {
+    addEventListener(type, fn) {
+      if (!streamListeners.has(type)) streamListeners.set(type, []);
+      streamListeners.get(type).push(fn);
+    },
+  };
+  const toastEl = {
+    id: "app-toast",
+    className: "app-toast",
+    setAttribute() {},
+    classList: {
+      add() {},
+      remove() {},
+    },
+    set textContent(v) {
+      toasts.push(v);
+    },
+    get textContent() {
+      return toasts[toasts.length - 1] || "";
+    },
+  };
+
+  let createdBlobParts = null;
+  class FakeBlob {
+    constructor(parts, opts) {
+      this.parts = parts;
+      this.type = opts?.type;
+      createdBlobParts = parts;
+    }
+  }
+
+  const sandbox = {
+    console,
+    Set,
+    Map,
+    Array,
+    Object,
+    String,
+    Number,
+    Boolean,
+    RegExp,
+    Blob: FakeBlob,
+    URL: {
+      createObjectURL: () => "blob:mock-md",
+      revokeObjectURL: () => {},
+    },
+    navigator: {},
+    setTimeout: () => 1,
+    clearTimeout: () => {},
+    activeCascadeId: "cid-1",
+    currentTrajectories: {},
+    rpc: async () => {
+      rpcCalls += 1;
+      throw new Error("RPC must not be called for single-message Markdown export");
+    },
+    getMessageRawMarkdown: (rowOrId) => {
+      const id = typeof rowOrId === "string" ? rowOrId : rowOrId?.id;
+      return rawStore.has(id) ? rawStore.get(id) : null;
+    },
+    document: {
+      body: {
+        appendChild() {},
+      },
+      getElementById(id) {
+        if (id === "messages-stream") return streamEl;
+        if (id === "app-toast") return toastEl;
+        if (id === "chat-title-text") return { textContent: navTitle };
+        return null;
+      },
+      createElement(tag) {
+        if (tag === "a") {
+          const a = {
+            href: "",
+            download: "",
+            click() {
+              downloads.push({
+                fileName: a.download,
+                content: createdBlobParts ? createdBlobParts.join("") : "",
+              });
+            },
+            remove() {},
+          };
+          return a;
+        }
+        return toastEl;
+      },
+      querySelectorAll: () => [],
+    },
+    t: (s) => s,
+  };
+  sandbox.window = sandbox;
+  vm.createContext(sandbox);
+  vm.runInContext(msgmenuSource, sandbox, { filename: "web/js/msgmenu.js" });
+
+  // 1. Export button must not carry data-feature="export" (works offline without LS ConvertTrajectoryToMarkdown)
+  const agentActionsHtml = sandbox.buildMessageActionsHtml("agent");
+  assert.ok(agentActionsHtml.includes('data-msg-action="export"'));
+  assert.ok(!agentActionsHtml.includes('data-feature="export"'));
+
+  // 2. Clicking export on a specific Agent row exports ONLY its raw Markdown verbatim (no RPC, no thinking/tools)
+  const sampleMarkdown = "\n## 核心结论\n\n```swift\nlet answer = 42\n```\n\n| 列1 | 列2 |\n| --- | --- |\n| A | B |\n";
+  rawStore.set("step-12", sampleMarkdown);
+  const agentRow = {
+    id: "step-12",
+    classList: { contains: (c) => c === "agent", remove() {} },
+    querySelector: () => ({ innerText: "PLAIN TEXT SHOULD NOT BE USED" }),
+  };
+  const exportBtn = {
+    closest: (sel) => (sel === ".message-row" ? agentRow : null),
+    getAttribute: (k) => (k === "data-msg-action" ? "export" : null),
+  };
+  sandbox.initMessageActions();
+  const clickHandler = streamListeners.get("click")[0];
+  await clickHandler({
+    target: {
+      closest: (sel) => (sel === ".msg-action-btn" ? exportBtn : null),
+    },
+  });
+
+  assert.equal(rpcCalls, 0, "must not call RPC when exporting a single bubble");
+  assert.equal(downloads.length, 1);
+  assert.equal(downloads[0].fileName, "独立站点数据分析.md");
+  assert.equal(downloads[0].content, `${sampleMarkdown.trim()}\n`);
+
+  // 3. Generic placeholder session title falls back to first Markdown heading
+  navTitle = "新对话";
+  await sandbox.exportMessageMarkdown(agentRow);
+  assert.equal(downloads.length, 2);
+  assert.equal(downloads[1].fileName, "核心结论.md");
+
+  // 4. Registered empty raw Markdown (e.g. still "执行中...") must show empty toast instead of exporting DOM placeholder text
+  rawStore.set("step-empty", "");
+  const emptyRow = {
+    id: "step-empty",
+    classList: { contains: (c) => c === "agent", remove() {} },
+    querySelector: () => ({ innerText: "执行中..." }),
+  };
+  await sandbox.exportMessageMarkdown(emptyRow);
+  assert.equal(downloads.length, 2, "must not download placeholder DOM text");
+  assert.equal(toasts[toasts.length - 1], "会话内容为空，没有可导出的内容");
+});

@@ -504,6 +504,27 @@ extension ChatViewModel {
 
     // MARK: - 导出 Markdown
 
+    /// 直接导出单条消息气泡的纯净 Markdown 原文（本地直出、零网络请求、不含历史轮次与工具流水）。
+    public func exportMessageMarkdown(_ markdown: String) {
+        let cleaned = MarkdownExportWriter.prepareMessageMarkdown(markdown)
+        guard !cleaned.isEmpty else {
+            errorMessage = String(localized: "会话内容为空，无法导出")
+            return
+        }
+        let title = MarkdownExportWriter.preferredTitle(sessionTitle: currentTitle, markdown: cleaned)
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            do {
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try MarkdownExportWriter.write(markdown: cleaned, title: title)
+                }.value
+                self.exportedMarkdownFile = ExportedMarkdownFile(url: file)
+            } catch {
+                self.errorMessage = String(localized: "导出失败: \(error.localizedDescription)")
+            }
+        }
+    }
+
     public func exportMarkdown() {
         guard let url = settings.serverURL else { return }
         guard !isLocalDraftSession else {
@@ -520,7 +541,9 @@ extension ChatViewModel {
                     self.errorMessage = String(localized: "会话内容为空，无法导出")
                     return
                 }
-                let file = try MarkdownExportWriter.write(markdown: md, title: title)
+                let file = try await Task.detached(priority: .userInitiated) {
+                    try MarkdownExportWriter.write(markdown: md, title: title)
+                }.value
                 self.exportedMarkdownFile = ExportedMarkdownFile(url: file)
             } catch {
                 self.errorMessage = String(localized: "导出失败: \(error.localizedDescription)")
@@ -529,8 +552,51 @@ extension ChatViewModel {
     }
 }
 
-/// 把导出的 Markdown 写到临时目录，文件名取会话标题。
+/// 把导出的 Markdown 写到临时目录，文件名取会话标题或正文首行标题。
 public enum MarkdownExportWriter {
+    private static let genericTitles: Set<String> = [
+        "新对话", "新会话", "会话", "会话详情",
+        "New Chat", "New Conversation", "Conversation", "Conversation Details"
+    ]
+
+    /// 规范化单条消息的 Markdown 文本：去除首尾空白并补齐单个结尾换行，原样保留标题、表格、代码块与公式。
+    static func prepareMessageMarkdown(_ markdown: String) -> String {
+        let trimmed = markdown.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return "" }
+        return trimmed + "\n"
+    }
+
+    /// 优先取非占位的会话标题；若会话标题为空或为通用占位名，则提取正文首条非空标题/文本行。
+    static func preferredTitle(sessionTitle: String, markdown: String) -> String {
+        let trimmedTitle = sessionTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !trimmedTitle.isEmpty && !genericTitles.contains(trimmedTitle) {
+            return trimmedTitle
+        }
+        var inCodeFence = false
+        for rawLine in markdown.split(omittingEmptySubsequences: false, whereSeparator: \.isNewline) {
+            let line = rawLine.trimmingCharacters(in: .whitespacesAndNewlines)
+            if line.hasPrefix("```") || line.hasPrefix("~~~") {
+                inCodeFence.toggle()
+                continue
+            }
+            if inCodeFence || line.isEmpty { continue }
+            if line.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" || $0 == "=" }) { continue }
+            var candidate = line
+            while let first = candidate.first, "#>-*+ \t".contains(first) {
+                candidate.removeFirst()
+            }
+            candidate = candidate
+                .replacingOccurrences(of: "**", with: "")
+                .replacingOccurrences(of: "__", with: "")
+                .replacingOccurrences(of: "`", with: "")
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            if !candidate.isEmpty {
+                return candidate
+            }
+        }
+        return ""
+    }
+
     /// 去掉路径与保留字符，限制长度，空标题回退到固定名。
     static func safeFileName(_ title: String) -> String {
         let reserved = CharacterSet(charactersIn: "\\/:*?\"<>|").union(.controlCharacters)

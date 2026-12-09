@@ -944,7 +944,6 @@ extension ChatView {
             ? viewModel.messages.first(where: { $0.isUser })?.id
             : nil
         let canRevert = GatewayCompatStore.shared.isAvailable(GatewayFeature.revert)
-        let canExport = GatewayCompatStore.shared.isAvailable(GatewayFeature.export)
         let highlightedId = highlightedTurnMessageId
         let branchOrigin = viewModel.branchOrigin
         let sideQuestionsMap = viewModel.cachedSideQuestionsByAnchorMessageId()
@@ -1021,7 +1020,6 @@ extension ChatView {
                             isHighlighted: highlightedId == message.id,
                             firstUserMessageId: firstUserMessageId,
                             canRevert: false,
-                            canExport: canExport,
                             attachedSideQuestions: [],
                             canInsertToParent: false,
                             timeDividerText: tsInfo?.divider,
@@ -1053,7 +1051,6 @@ extension ChatView {
                         isHighlighted: highlightedId == message.id,
                         firstUserMessageId: firstUserMessageId,
                         canRevert: canRevert,
-                        canExport: canExport,
                         attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
                         canInsertToParent: message.isAgent && !origin.parentCascadeId.isEmpty,
                         timeDividerText: tsInfo?.divider,
@@ -1128,7 +1125,6 @@ extension ChatView {
                             isHighlighted: highlightedId == message.id,
                             firstUserMessageId: firstUserMessageId,
                             canRevert: canRevert,
-                            canExport: canExport,
                             attachedSideQuestions: sideQuestionsMap[message.id] ?? [],
                             canInsertToParent: false,
                             timeDividerText: tsInfo?.divider,
@@ -1191,7 +1187,6 @@ extension ChatView {
         isHighlighted: Bool,
         firstUserMessageId: String?,
         canRevert: Bool,
-        canExport: Bool,
         attachedSideQuestions: [SideQuestionCardItem],
         canInsertToParent: Bool,
         timeDividerText: String?,
@@ -1206,7 +1201,6 @@ extension ChatView {
             deliveryStatus: viewModel.deliveryStatus(for: message),
             isHighlighted: isHighlighted,
             canRevert: canRevert,
-            canExport: canExport,
             attachedSideQuestions: attachedSideQuestions,
             canInsertToParent: canInsertToParent,
             timeDividerText: timeDividerText,
@@ -1214,7 +1208,7 @@ extension ChatView {
             scrollHUD: scrollHUD,
             onFollowStreamGrowth: { followStreamGrowth(proxy: proxy) },
             onUndo: { msg in viewModel.requestUndo(for: msg) },
-            onExportMarkdown: { viewModel.exportMarkdown() },
+            onExportMarkdown: { markdown in viewModel.exportMessageMarkdown(markdown) },
             onCompact: {
                 Task {
                     _ = await viewModel.sendCompactCommand()
@@ -1934,7 +1928,6 @@ private struct EquatableMessageRow: View, Equatable {
     let deliveryStatus: MessageDeliveryStatus?
     let isHighlighted: Bool
     let canRevert: Bool
-    let canExport: Bool
     let attachedSideQuestions: [SideQuestionCardItem]
     let canInsertToParent: Bool
     let timeDividerText: String?
@@ -1942,7 +1935,7 @@ private struct EquatableMessageRow: View, Equatable {
     let scrollHUD: ChatScrollHUDState
     let onFollowStreamGrowth: () -> Void
     let onUndo: (ChatMessage) -> Void
-    let onExportMarkdown: () -> Void
+    let onExportMarkdown: (String) -> Void
     let onCompact: () -> Void
     let onStartNewSession: () -> Void
     let onStopWorkflow: () -> Void
@@ -1966,7 +1959,6 @@ private struct EquatableMessageRow: View, Equatable {
             && lhs.deliveryStatus == rhs.deliveryStatus
             && lhs.isHighlighted == rhs.isHighlighted
             && lhs.canRevert == rhs.canRevert
-            && lhs.canExport == rhs.canExport
             && lhs.attachedSideQuestions == rhs.attachedSideQuestions
             && lhs.canInsertToParent == rhs.canInsertToParent
             && lhs.timeDividerText == rhs.timeDividerText
@@ -1983,7 +1975,7 @@ private struct EquatableMessageRow: View, Equatable {
                 isScheduledTaskPrompt: isScheduledTaskPrompt,
                 deliveryStatus: deliveryStatus,
                 onUndo: canRevert ? onUndo : nil,
-                onExportMarkdown: canExport ? onExportMarkdown : nil,
+                onExportMarkdown: onExportMarkdown,
                 onCompact: onCompact,
                 onStartNewSession: onStartNewSession,
                 onStopWorkflow: onStopWorkflow,

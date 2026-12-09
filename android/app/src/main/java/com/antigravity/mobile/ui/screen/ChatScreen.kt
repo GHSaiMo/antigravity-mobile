@@ -149,7 +149,6 @@ import com.antigravity.mobile.ui.viewmodel.closeChangesSheet
 import com.antigravity.mobile.ui.viewmodel.closeGitSheet
 import com.antigravity.mobile.ui.viewmodel.commitGit
 import com.antigravity.mobile.ui.viewmodel.delegateCommitToAgent
-import com.antigravity.mobile.ui.viewmodel.exportMarkdown
 import com.antigravity.mobile.ui.viewmodel.openChangesSheet
 import com.antigravity.mobile.ui.viewmodel.loadMoreCascadeChanges
 import com.antigravity.mobile.ui.viewmodel.openGitSheet
@@ -3130,17 +3129,19 @@ fun ChatScreen(
                                     { target -> latestViewModel.requestUndo(target) }
                                 } else null
                             }
-                            val canExport = compat.isAvailable(com.antigravity.mobile.data.model.GatewayFeature.EXPORT)
-                            val stableOnExportMarkdownClick = remember<(() -> Unit)?>(canExport, coroutineScope) {
-                                if (canExport) {
-                                    {
-                                        latestViewModel.exportMarkdown { title, markdown ->
-                                            coroutineScope.launch {
-                                                com.antigravity.mobile.ui.util.MarkdownExportUtils.shareMarkdown(latestContext, title, markdown)
-                                            }
+                            val stableOnExportMarkdownClick = remember<((String) -> Unit)>(coroutineScope) {
+                                { rawMarkdown ->
+                                    val prepared = com.antigravity.mobile.ui.util.MarkdownExportUtils.prepareMessageMarkdown(rawMarkdown)
+                                    if (prepared.isNotEmpty()) {
+                                        val exportTitle = com.antigravity.mobile.ui.util.MarkdownExportUtils.preferredTitle(
+                                            latestUiState.title,
+                                            prepared
+                                        )
+                                        coroutineScope.launch {
+                                            com.antigravity.mobile.ui.util.MarkdownExportUtils.shareMarkdown(latestContext, exportTitle, prepared)
                                         }
                                     }
-                                } else null
+                                }
                             }
                             val stableShareContextProvider = remember<((com.antigravity.mobile.data.model.GatewayMessageItem) -> ShareCardContext)> {
                                 { pacedTarget ->

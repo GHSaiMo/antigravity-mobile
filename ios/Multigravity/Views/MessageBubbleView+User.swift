@@ -109,6 +109,13 @@ extension MessageBubbleView {
                         )
                     }
                 }
+                let userExportText: String = {
+                    if isVoiceMessage {
+                        let cleaned = VoiceTranscriptCleaner.clean(parsed.body)
+                        return cleaned.isEmpty ? parsed.body : cleaned
+                    }
+                    return parsed.body
+                }()
                 if !parsed.body.isEmpty {
                     Button {
                         copyWholeText(parsed.body)
@@ -116,9 +123,9 @@ extension MessageBubbleView {
                         Label("复制全文", systemImage: "doc.on.doc")
                     }
                 }
-                if let onExportMarkdown {
+                if !userExportText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, let onExportMarkdown {
                     Button {
-                        onExportMarkdown()
+                        onExportMarkdown(userExportText)
                     } label: {
                         Label("导出MD", systemImage: "square.and.arrow.down")
                     }

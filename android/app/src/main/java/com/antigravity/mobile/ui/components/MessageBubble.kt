@@ -106,7 +106,7 @@ fun MessageBubble(
     onImageClick: ((url: String?, bitmap: Bitmap?) -> Unit)? = null,
     onImageGroupClick: ((items: List<ImageViewerItem>, initialIndex: Int) -> Unit)? = null,
     onUndoClick: ((GatewayMessageItem) -> Unit)? = null,
-    onExportMarkdownClick: (() -> Unit)? = null,
+    onExportMarkdownClick: ((String) -> Unit)? = null,
     onSubagentClick: ((SubagentItem) -> Unit)? = null,
     onCompactClick: (() -> Unit)? = null,
     onStartNewSessionClick: (() -> Unit)? = null,
@@ -935,13 +935,13 @@ fun MessageBubble(
                                 copyAll(userBodyText)
                             }
                         )
-                        if (onExportMarkdownClick != null) {
+                        if (onExportMarkdownClick != null && userBodyText.isNotBlank()) {
                             DropdownMenuItem(
                                 text = { Text("导出MD".loc) },
                                 leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = "导出MD".loc) },
                                 onClick = {
                                     showContextMenu = false
-                                    onExportMarkdownClick()
+                                    onExportMarkdownClick(userBodyText)
                                 }
                             )
                         }
@@ -1099,13 +1099,13 @@ fun MessageBubble(
                                 copyAll(userBodyText)
                             }
                         )
-                        if (onExportMarkdownClick != null) {
+                        if (onExportMarkdownClick != null && userBodyText.isNotBlank()) {
                             DropdownMenuItem(
                                 text = { Text("导出MD".loc) },
                                 leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = "导出MD".loc) },
                                 onClick = {
                                     showContextMenu = false
-                                    onExportMarkdownClick()
+                                    onExportMarkdownClick(userBodyText)
                                 }
                             )
                         }
@@ -1402,7 +1402,7 @@ fun MessageBubble(
                                     leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = "导出MD".loc) },
                                     onClick = {
                                         showAgentMenu = false
-                                        onExportMarkdownClick()
+                                        onExportMarkdownClick(effectiveAgentText)
                                     }
                                 )
                             }

@@ -3934,6 +3934,39 @@ function getStepMarkdownRaw(bodyEl) {
   return bodyEl.dataset?.rawText ?? bodyEl.textContent ?? "";
 }
 
+// In-memory store for raw Markdown of rendered chat messages (user / agent),
+// so single-message "Export MD" outputs exact original Markdown without DOM innerText loss or attribute bloat.
+const messageRawMarkdownStore = new Map();
+const MAX_MESSAGE_RAW_MD_ENTRIES = 1200;
+
+function setMessageRawMarkdown(id, rawText) {
+  if (!id) return;
+  const text = typeof rawText === "string" ? rawText : "";
+  if (messageRawMarkdownStore.has(id)) {
+    messageRawMarkdownStore.delete(id);
+  }
+  if (messageRawMarkdownStore.size >= MAX_MESSAGE_RAW_MD_ENTRIES) {
+    const oldest = messageRawMarkdownStore.keys().next().value;
+    if (oldest !== undefined) messageRawMarkdownStore.delete(oldest);
+  }
+  messageRawMarkdownStore.set(id, text);
+}
+
+function getMessageRawMarkdown(rowOrId) {
+  const id = typeof rowOrId === "string"
+    ? rowOrId
+    : (rowOrId && typeof rowOrId.id === "string" ? rowOrId.id : "");
+  if (id && messageRawMarkdownStore.has(id)) {
+    return messageRawMarkdownStore.get(id);
+  }
+  return null;
+}
+
+if (typeof window !== "undefined") {
+  window.setMessageRawMarkdown = setMessageRawMarkdown;
+  window.getMessageRawMarkdown = getMessageRawMarkdown;
+}
+
 function hydrateLazyMarkdownIn(root) {
   if (!root || typeof root.querySelectorAll !== "function") return false;
   const targets = root.querySelectorAll('[data-lazy-md-key][data-md-hydrated="0"]');
@@ -5199,6 +5232,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
     const parsedUser = (typeof parseUserAttachmentBlock === "function" && item.text)
       ? parseUserAttachmentBlock(item.text)
       : { body: item.text || "", files: [] };
+    setMessageRawMarkdown(item.id, parsedUser.body || "");
     const filesHtml = (typeof buildUserAttachmentCardsHtml === "function" && parsedUser.files.length > 0)
       ? buildUserAttachmentCardsHtml(parsedUser.files)
       : "";
@@ -5233,6 +5267,7 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
   }
 
   if (item.type === "agent") {
+    setMessageRawMarkdown(item.id, item.text || "");
     let thoughtHtml = "";
     if (item.thinking) {
       const thoughtKey = `thought:${item.id}`;
@@ -6008,6 +6043,7 @@ function renderMessages(steps, isRunning = false, options = null) {
           const bubble = existingEl.querySelector(".bubble.markdown-body");
           const bodyEl = existingEl.querySelector(".agent-message-body");
           if (item.type === "agent" && bubble && bodyEl) {
+            setMessageRawMarkdown(item.id, item.text || "");
             let thoughtDetails = bubble.querySelector(".thought-box");
             if (item.thinking) {
               const thoughtKey = `thought:${item.id}`;
