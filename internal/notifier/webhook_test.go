@@ -451,8 +451,9 @@ func TestBark_AES256GCM_Encryption_Recall_And_4KBBudget(t *testing.T) {
 	if err := json.Unmarshal(wire1, &enc1); err != nil {
 		t.Fatalf("unmarshal outer encrypted json: %v", err)
 	}
-	if enc1.DeviceKey != "MyPushDeviceKey" || len(enc1.IV) != 12 || enc1.Ciphertext == "" {
-		t.Fatalf("unexpected encrypted outer envelope: %+v", enc1)
+	wantRecallID := barkRecallID("casc-enc-1")
+	if enc1.DeviceKey != "MyPushDeviceKey" || len(enc1.IV) != 12 || enc1.Ciphertext == "" || enc1.ID != wantRecallID {
+		t.Fatalf("unexpected encrypted outer envelope: %+v (want id=%q)", enc1, wantRecallID)
 	}
 	plain1, err := decryptBarkAES256GCM(enc1.Ciphertext, enc1.IV, encKey)
 	if err != nil {
@@ -462,25 +463,201 @@ func TestBark_AES256GCM_Encryption_Recall_And_4KBBudget(t *testing.T) {
 	if err := json.Unmarshal(plain1, &inner1); err != nil {
 		t.Fatalf("unmarshal decrypted inner json: %v", err)
 	}
-	if inner1.Title != "⚠️ Confirm Command" || inner1.ID != barkRecallID("casc-enc-1") {
+	if inner1.Title != "⚠️ Confirm Command" || inner1.ID != wantRecallID || inner1.DeviceKey != "" {
 		t.Fatalf("unexpected decrypted inner bark payload: %+v", inner1)
 	}
 
-	// Check 2nd post: encrypted recall decrypts to {id, delete:"1"}
-	var enc2 barkEncryptedRequest
-	if err := json.Unmarshal(rawPosts[1], &enc2); err != nil {
-		t.Fatalf("unmarshal recall outer json: %v", err)
+	// Check 2nd post: recall must be unencrypted outer JSON {device_key, id, delete:"1"}
+	// so bark-server emits a background silent delete instead of an "Empty Message" alert.
+	wire2 := rawPosts[1]
+	var rawMap2 map[string]any
+	if err := json.Unmarshal(wire2, &rawMap2); err != nil {
+		t.Fatalf("unmarshal recall outer map: %v", err)
 	}
-	plain2, err := decryptBarkAES256GCM(enc2.Ciphertext, enc2.IV, encKey)
+	if _, hasCT := rawMap2["ciphertext"]; hasCT {
+		t.Fatalf("recall must not wrap delete=1 inside ciphertext: %s", string(wire2))
+	}
+	if _, hasIV := rawMap2["iv"]; hasIV {
+		t.Fatalf("recall must not include iv when unencrypted: %s", string(wire2))
+	}
+	if strings.Contains(string(wire2), "casc-enc-1") {
+		t.Fatalf("raw cascadeID leaked in recall wire payload: %s", string(wire2))
+	}
+	var recall2 barkPushRequest
+	if err := json.Unmarshal(wire2, &recall2); err != nil {
+		t.Fatalf("unmarshal recall json: %v", err)
+	}
+	if recall2.DeviceKey != "MyPushDeviceKey" || recall2.ID != wantRecallID || recall2.Delete != "1" || recall2.Title != "" || recall2.Body != "" {
+		t.Fatalf("unexpected recall payload: %+v", recall2)
+	}
+}
+
+func TestBark_AES256GCM_DeviceKeyPath_RecallAndNonApprovalEnvelope(t *testing.T) {
+	testutil.TempHome(t)
+	const encKey = "0123456789abcdef0123456789abcdef"
+
+	var (
+		mu       sync.Mutex
+		rawPosts [][]byte
+	)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		b, _ := io.ReadAll(r.Body)
+		mu.Lock()
+		rawPosts = append(rawPosts, b)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"code":200,"message":"success"}`))
+	}))
+	defer srv.Close()
+
+	store, _ := NewWebhookChannelStore("")
+	disp := NewWebhookDispatcher(store, WebhookDispatcherOptions{})
+	_, err := store.Create(PushChannelInput{
+		Type:          PushChannelTypeBark,
+		Name:          "Direct Path Encrypted Bark",
+		URL:           srv.URL + "/MyDirectKey",
+		EncryptionKey: encKey,
+	})
 	if err != nil {
-		t.Fatalf("decrypt recall failed: %v", err)
+		t.Fatalf("create encrypted bark: %v", err)
 	}
-	var inner2 barkPushRequest
-	if err := json.Unmarshal(plain2, &inner2); err != nil {
-		t.Fatalf("unmarshal recall inner json: %v", err)
+
+	// 1. Approval push on /:device_key path
+	if err := disp.Send(context.Background(), PushPayload{
+		Title:     "📋 Plan Ready",
+		Body:      "Waiting for approval",
+		Category:  "antigravity_proceed",
+		CascadeID: "casc-direct-1",
+	}); err != nil {
+		t.Fatalf("send approval: %v", err)
 	}
-	if inner2.ID != inner1.ID || inner2.Delete != "1" {
-		t.Fatalf("unexpected decrypted recall payload: %+v", inner2)
+	// 2. Recall push on /:device_key path
+	if err := disp.Send(context.Background(), PushPayload{
+		Silent:    true,
+		Action:    "dismiss_approval",
+		Category:  "dismiss_approval",
+		CascadeID: "casc-direct-1",
+	}); err != nil {
+		t.Fatalf("send recall: %v", err)
+	}
+	// 3. Completion push (no recall ID)
+	if err := disp.Send(context.Background(), PushPayload{
+		Title:     "🎉 Done",
+		Body:      "Completed",
+		Category:  "antigravity_complete",
+		CascadeID: "casc-direct-1",
+	}); err != nil {
+		t.Fatalf("send completion: %v", err)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(rawPosts) != 3 {
+		t.Fatalf("expected 3 Bark POSTs, got %d", len(rawPosts))
+	}
+
+	wantID := barkRecallID("casc-direct-1")
+
+	var encApprovalMap map[string]any
+	if err := json.Unmarshal(rawPosts[0], &encApprovalMap); err != nil {
+		t.Fatalf("unmarshal approval map: %v", err)
+	}
+	if _, hasDK := encApprovalMap["device_key"]; hasDK {
+		t.Fatalf("non-/push path must omit outer device_key: %s", string(rawPosts[0]))
+	}
+	if strings.Contains(string(rawPosts[0]), "Waiting for approval") || strings.Contains(string(rawPosts[0]), "Plan Ready") {
+		t.Fatalf("plaintext leaked in encrypted approval wire payload: %s", string(rawPosts[0]))
+	}
+	var encApproval barkEncryptedRequest
+	if err := json.Unmarshal(rawPosts[0], &encApproval); err != nil {
+		t.Fatalf("unmarshal approval struct: %v", err)
+	}
+	if encApproval.ID != wantID || encApproval.Ciphertext == "" || len(encApproval.IV) != 12 {
+		t.Fatalf("unexpected approval outer envelope: %+v", encApproval)
+	}
+	plainApproval, err := decryptBarkAES256GCM(encApproval.Ciphertext, encApproval.IV, encKey)
+	if err != nil {
+		t.Fatalf("decrypt approval failed: %v", err)
+	}
+	var innerApproval barkPushRequest
+	if err := json.Unmarshal(plainApproval, &innerApproval); err != nil {
+		t.Fatalf("unmarshal inner approval: %v", err)
+	}
+	if innerApproval.ID != wantID || innerApproval.Title != "📋 Plan Ready" {
+		t.Fatalf("unexpected inner approval payload: %+v", innerApproval)
+	}
+
+	var recall map[string]any
+	if err := json.Unmarshal(rawPosts[1], &recall); err != nil {
+		t.Fatalf("unmarshal recall: %v", err)
+	}
+	if len(recall) != 2 || recall["id"] != wantID || recall["delete"] != "1" {
+		t.Fatalf("direct-path recall must contain only allowlisted {id, delete}: %s", string(rawPosts[1]))
+	}
+
+	var encCompleteMap map[string]any
+	if err := json.Unmarshal(rawPosts[2], &encCompleteMap); err != nil {
+		t.Fatalf("unmarshal completion map: %v", err)
+	}
+	if _, hasID := encCompleteMap["id"]; hasID {
+		t.Fatalf("non-approval encrypted push should omit outer id: %s", string(rawPosts[2]))
+	}
+	if strings.Contains(string(rawPosts[2]), "Completed") {
+		t.Fatalf("plaintext leaked in encrypted completion wire payload: %s", string(rawPosts[2]))
+	}
+	var encComplete barkEncryptedRequest
+	if err := json.Unmarshal(rawPosts[2], &encComplete); err != nil {
+		t.Fatalf("unmarshal completion struct: %v", err)
+	}
+	if encComplete.Ciphertext == "" || len(encComplete.IV) != 12 {
+		t.Fatalf("unexpected completion outer envelope: %+v", encComplete)
+	}
+	plainComplete, err := decryptBarkAES256GCM(encComplete.Ciphertext, encComplete.IV, encKey)
+	if err != nil {
+		t.Fatalf("decrypt completion failed: %v", err)
+	}
+	var innerComplete barkPushRequest
+	if err := json.Unmarshal(plainComplete, &innerComplete); err != nil {
+		t.Fatalf("unmarshal inner completion: %v", err)
+	}
+	if innerComplete.Title != "🎉 Done" || innerComplete.ID != "" {
+		t.Fatalf("unexpected inner completion payload: %+v", innerComplete)
+	}
+}
+
+func TestBark_MarshalWireBody_EncryptedRecall_FailClosed(t *testing.T) {
+	const encKey = "0123456789abcdef0123456789abcdef"
+	ep := barkEndpoint{EndpointURL: "http://127.0.0.1:18095/MyKey", DeviceKey: "MyKey", IsPushPath: false}
+
+	// Reject recall with empty ID when encryption is enabled
+	if _, err := marshalBarkWireBody(barkPushRequest{Delete: "1"}, ep, encKey); err == nil {
+		t.Fatalf("expected error for encrypted recall with empty id")
+	}
+	// Reject recall carrying plaintext content fields when encryption is enabled
+	for name, badReq := range map[string]barkPushRequest{
+		"title":    {ID: "mgy-act-1", Delete: "1", Title: "secret"},
+		"subtitle": {ID: "mgy-act-1", Delete: "1", Subtitle: "secret"},
+		"body":     {ID: "mgy-act-1", Delete: "1", Body: "secret"},
+		"markdown": {ID: "mgy-act-1", Delete: "1", Markdown: "secret"},
+		"url":      {ID: "mgy-act-1", Delete: "1", URL: "https://example.com"},
+		"group":    {ID: "mgy-act-1", Delete: "1", Group: "secret-group"},
+		"icon":     {ID: "mgy-act-1", Delete: "1", Icon: "https://example.com/a.png"},
+	} {
+		if _, err := marshalBarkWireBody(badReq, ep, encKey); err == nil {
+			t.Fatalf("expected fail-closed E2EE error for encrypted recall with %s set", name)
+		}
+	}
+	// Trim whitespace on ID and Delete, and strip DeviceKey on non-/push endpoint
+	wire, err := marshalBarkWireBody(barkPushRequest{DeviceKey: "LeakedKey", ID: "  mgy-act-trim  ", Delete: " 1 "}, ep, encKey)
+	if err != nil {
+		t.Fatalf("valid encrypted recall failed: %v", err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(wire, &got); err != nil {
+		t.Fatalf("unmarshal recall wire: %v", err)
+	}
+	if len(got) != 2 || got["id"] != "mgy-act-trim" || got["delete"] != "1" {
+		t.Fatalf("expected normalized allowlisted {id, delete}, got: %s", string(wire))
 	}
 }
 
