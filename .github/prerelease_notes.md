@@ -30,7 +30,7 @@
 ### 🔧 稳定性、安全与跨平台修复
 
 - **iOS 深度修复（感谢 `@SKBL5694` PR #129 / #130 / #131）**：消除 `glassEffect` 与 `NavigationRequestObserver` 逐帧 SwiftUI 重入；修复流式状态清理、并行子代理卡片冻结、撤回重发队列与终端 WS 切换异常；修复删除会话失败时缓存提前清理、只读子代理视频封面/弹窗层级与 Markdown 表格/样式探测回退。
-- **网关 / Relay / Web / CLI 修复（感谢 `@HelloWorldGitHub114` PR #122）**：修复 Issue #128（审批关闭、Git 撤回、`.pbtxt` 标题转义、流指纹与浏览器截图路由）与 Web 端动作探测死锁、搜索清空卡死、归档路由和懒加载重试；Relay 新增单 IP 24h 防绕过限额与 `tunnel_quota_exceeded` 诊断并修复 `/connect-websocket` 204 预检及桌面工作台 SPA 刷新；CLI 补全 `pair`/`list`/`clear`/`update` 的 v1 `--json` 契约并修复 Windows CI 测试兼容；Android 将 `GatewayVersionGuard` SharedPreferences I/O 移出主线程。
+- **网关 / Relay / Web / CLI 修复（感谢 `@HelloWorldGitHub114` PR #122、`@raymond89huang-prog` PR #134）**：修复非 `-dual` 默认模式下 typed-nil `CLIInsp` 导致的根路径空指针崩溃（502）及同类 `CLISupervisor` 接口判空问题；修复 Issue #128（审批关闭、Git 撤回、`.pbtxt` 标题转义、流指纹与浏览器截图路由）与 Web 端动作探测死锁、搜索清空卡死、归档路由和懒加载重试；Relay 新增单 IP 24h 防绕过限额与 `tunnel_quota_exceeded` 诊断并修复 `/connect-websocket` 204 预检及桌面工作台 SPA 刷新；CLI 补全 `pair`/`list`/`clear`/`update` 的 v1 `--json` 契约并修复 Windows CI 测试兼容；Android 将 `GatewayVersionGuard` SharedPreferences I/O 移出主线程。
 
 ---
 
@@ -62,7 +62,7 @@
   - Fixed single-bubble local raw Markdown export, auto currency selection by active UI locale, 14-locale i18n leaks & verbose-locale layouts, and odometer finish flicker.
 - **🔧 Reliability, Security & CLI Fixes**:
   - **iOS** (thanks `@SKBL5694` PR #129/#130/#131): eliminated `glassEffect`/`NavigationRequestObserver` per-frame SwiftUI re-entrancy; fixed streaming state cleanup, parallel subagent card freeze, revert-resend queue, terminal WS switch, delete rollback, read-only subagent video/modal hoisting, and Markdown table/style probe rewind.
-  - **Gateway / Relay / Web / CLI** (thanks `@HelloWorldGitHub114` PR #122): resolved Issue #128 (approval dismissal, git discard, `.pbtxt` escaping, stream fingerprint, browser screenshot route) and Web action-probe deadlock / search-clear lockup / lazy retry; added Relay per-IP 24h anti-bypass quota & `tunnel_quota_exceeded` diagnostics plus `/connect-websocket` 204 priming; completed CLI v1 `--json` contract (`pair`/`list`/`clear`/`update`), Windows CI test portability, and Android off-main-thread `GatewayVersionGuard` I/O.
+  - **Gateway / Relay / Web / CLI** (thanks `@HelloWorldGitHub114` PR #122, `@raymond89huang-prog` PR #134): fixed the non-`-dual` typed-nil `CLIInsp` root-handler panic (502) and sibling `CLISupervisor` interface nil normalization; resolved Issue #128 (approval dismissal, git discard, `.pbtxt` escaping, stream fingerprint, browser screenshot route) and Web action-probe deadlock / search-clear lockup / lazy retry; added Relay per-IP 24h anti-bypass quota & `tunnel_quota_exceeded` diagnostics plus `/connect-websocket` 204 priming; completed CLI v1 `--json` contract (`pair`/`list`/`clear`/`update`), Windows CI test portability, and Android off-main-thread `GatewayVersionGuard` I/O.
 
 ### ✨ Cumulative Highlights Since `v1.3.3`
 
