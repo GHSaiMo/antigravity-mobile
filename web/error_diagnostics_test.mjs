@@ -294,3 +294,29 @@ test("formatReport redacts relay tokens, OAuth tokens, JWTs, API keys, CLI token
   assert.equal(safeReport.includes("space pass"), false, "quoted --password must be redacted");
   assert.equal(safeReport.includes("csrfVal888"), false, "--csrf must be redacted");
 });
+
+test("429 tunnel_quota_exceeded returns dedicated 24h public relay traffic cap guide and tunnel_ip_busy/tunnel_rate_limited stay rate_limited", () => {
+  const ED = loadErrorDiagnostics();
+
+  const quotaGuide = ED.diagnose({
+    statusCode: 429,
+    mgyError: "tunnel_quota_exceeded",
+    rawMessage: "HTTP 429 tunnel_quota_exceeded",
+  });
+  assert.equal(quotaGuide.category, "rate_limited");
+  assert.equal(quotaGuide.severity, "warning");
+  assert.equal(quotaGuide.title, "公网中继 24 小时流量已达上限");
+  assert.match(quotaGuide.summary, /防滥用硬顶/);
+  assert.equal(quotaGuide.primaryAction, "dismiss");
+  assert.equal(quotaGuide.showsLinkDiagnostics, true);
+  assert.ok(Array.isArray(quotaGuide.checks) && quotaGuide.checks.length === 2);
+  assert.match(quotaGuide.checks[0], /局域网 Wi-Fi 直连/);
+  assert.match(quotaGuide.checks[1], /自建中继/);
+
+  for (const code of ["tunnel_ip_busy", "tunnel_rate_limited"]) {
+    const busyGuide = ED.diagnose({ statusCode: 429, mgyError: code, rawMessage: `HTTP 429 ${code}` });
+    assert.equal(busyGuide.category, "rate_limited");
+    assert.equal(busyGuide.severity, "warning");
+    assert.notEqual(busyGuide.title, "公网中继 24 小时流量已达上限");
+  }
+});
