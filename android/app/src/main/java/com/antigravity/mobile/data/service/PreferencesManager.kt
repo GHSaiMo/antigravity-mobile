@@ -726,7 +726,8 @@ class PreferencesManager(context: Context) {
     var deviceToken: String?
         get() {
             memDeviceTokenCache?.let { return it.value }
-            val loaded = securePrefs?.getString(KEY_DEVICE_TOKEN, null)
+            val sp = securePrefs ?: return null
+            val loaded = sp.getString(KEY_DEVICE_TOKEN, null)
             memDeviceTokenCache = CachedSecret(loaded)
             return loaded
         }
@@ -747,7 +748,8 @@ class PreferencesManager(context: Context) {
     var deviceId: String?
         get() {
             memDeviceIdCache?.let { return it.value }
-            val loaded = securePrefs?.getString(KEY_DEVICE_ID, null)
+            val sp = securePrefs ?: return null
+            val loaded = sp.getString(KEY_DEVICE_ID, null)
             memDeviceIdCache = CachedSecret(loaded)
             return loaded
         }
@@ -768,7 +770,8 @@ class PreferencesManager(context: Context) {
     var e2eeKeyB64: String?
         get() {
             memE2eeKeyCache?.let { return it.value }
-            val loaded = securePrefs?.getString(KEY_E2EE_KEY_B64, null)
+            val sp = securePrefs ?: return null
+            val loaded = sp.getString(KEY_E2EE_KEY_B64, null)
             memE2eeKeyCache = CachedSecret(loaded)
             return loaded
         }
@@ -2435,28 +2438,32 @@ class PreferencesManager(context: Context) {
             )
         }
 
+        private val securePrefsInitLock = Any()
+
         private fun openSecurePrefs(appContext: Context): SharedPreferences? {
-            return try {
-                createEncryptedPrefs(appContext)
-            } catch (e: Exception) {
-                if (!isKeystoreOrAeadCorruption(e)) {
-                    Log.e("PreferencesManager", "Failed to init EncryptedSharedPreferences (transient): ${e.message}")
-                    return null
-                }
-                Log.w("PreferencesManager", "EncryptedSharedPreferences Keystore/AEAD corruption detected; resetting corrupted store: ${e.message}")
-                runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
-                runCatching {
-                    val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
-                    ks.load(null)
-                    if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
-                        ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
-                    }
-                }
+            return synchronized(securePrefsInitLock) {
                 try {
                     createEncryptedPrefs(appContext)
-                } catch (retryErr: Exception) {
-                    Log.e("PreferencesManager", "Failed to re-init EncryptedSharedPreferences after corruption reset: ${retryErr.message}")
-                    null
+                } catch (e: Exception) {
+                    if (!isKeystoreOrAeadCorruption(e)) {
+                        Log.e("PreferencesManager", "Failed to init EncryptedSharedPreferences (transient): ${e.message}")
+                        return@synchronized null
+                    }
+                    Log.w("PreferencesManager", "EncryptedSharedPreferences Keystore/AEAD corruption detected; resetting corrupted store: ${e.message}")
+                    runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
+                    runCatching {
+                        val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
+                        ks.load(null)
+                        if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+                            ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                        }
+                    }
+                    try {
+                        createEncryptedPrefs(appContext)
+                    } catch (retryErr: Exception) {
+                        Log.e("PreferencesManager", "Failed to re-init EncryptedSharedPreferences after corruption reset: ${retryErr.message}")
+                        null
+                    }
                 }
             }
         }

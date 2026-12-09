@@ -212,6 +212,8 @@ suspend fun ApiClient.fetchLocalDirs(
                 Result.failure(RuntimeException(errMsg))
             }
         }
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Result.failure(e)
     }
@@ -245,6 +247,8 @@ suspend fun ApiClient.createLocalDir(
                 Result.failure(RuntimeException(errMsg))
             }
         }
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Result.failure(e)
     }
@@ -287,6 +291,8 @@ suspend fun ApiClient.startCloneGitHubRepo(
                 Result.failure(RuntimeException(errMsg))
             }
         }
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Result.failure(e)
     }
@@ -310,6 +316,8 @@ suspend fun ApiClient.fetchCloneGitHubRepoStatus(jobId: String): Result<CloneRep
                 Result.failure(RuntimeException(errMsg))
             }
         }
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Result.failure(e)
     }
@@ -352,6 +360,8 @@ suspend fun ApiClient.createProjectWorkspace(
                 Result.failure(RuntimeException(errMsg))
             }
         }
+    } catch (ce: CancellationException) {
+        throw ce
     } catch (e: Exception) {
         Result.failure(e)
     }

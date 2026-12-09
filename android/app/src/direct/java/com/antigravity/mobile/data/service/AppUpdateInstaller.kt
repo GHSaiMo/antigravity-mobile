@@ -28,6 +28,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
@@ -146,6 +147,7 @@ object AppUpdateInstaller {
     @Volatile
     private var checkJob: Job? = null
     private val checkCallbacksLock = Any()
+    private var checkInFlight: Boolean = false
     private val pendingCheckCallbacks = mutableListOf<(AppUpdateState) -> Unit>()
 
     @Volatile
@@ -259,82 +261,90 @@ object AppUpdateInstaller {
             if (onComplete != null) {
                 pendingCheckCallbacks.add(onComplete)
             }
-            if (checkJob?.isActive == true) {
+            if (checkInFlight) {
                 if (!silent && _state.value !is AppUpdateState.Checking) {
                     _state.value = AppUpdateState.Checking
                 }
                 return
             }
+            checkInFlight = true
             if (!silent) {
                 _state.value = AppUpdateState.Checking
             }
             checkJob = scope.launch {
-                val installedVersion = getInstalledVersionName(appContext)
-                val result = fetchLatestRelease()
-                val now = System.currentTimeMillis()
-                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong(KEY_LAST_CHECK_MS, now)
-                    .apply()
+                var completedState: AppUpdateState? = null
+                try {
+                    val installedVersion = getInstalledVersionName(appContext)
+                    val result = fetchLatestRelease()
+                    val now = System.currentTimeMillis()
+                    appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putLong(KEY_LAST_CHECK_MS, now)
+                        .apply()
 
-                val nextState: AppUpdateState = result.fold(
-                    onSuccess = { release ->
-                        if (AppUpdateParser.isNewerVersion(release.versionName, installedVersion)) {
-                            // Reuse already-downloaded verified APK ONLY if fail-closed SHA-256,
-                            // package name, and pinned release signing certificate all verify.
-                            val cachedApk = File(File(appContext.cacheDir, UPDATES_SUBDIR), release.apkFileName)
-                            if (cachedApk.exists()) {
-                                val expectedSha = normalizeValidSha256Hex(release.expectedSha256)
-                                if (expectedSha == null || !verifyApkIntegrity(appContext, cachedApk, expectedSha)) {
-                                    Log.e(TAG, "Cached APK failed SHA-256/package verification; deleting ${cachedApk.name}")
-                                    cachedApk.delete()
-                                    AppUpdateState.Error(
-                                        message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
-                                        release = release
-                                    )
-                                } else {
-                                    val sigCheck = verifyArchiveSigningCertificate(appContext, cachedApk)
-                                    if (!sigCheck.isTrusted) {
-                                        Log.e(TAG, "Cached APK failed signing certificate pinning: ${sigCheck.reason}")
+                    val nextState: AppUpdateState = result.fold(
+                        onSuccess = { release ->
+                            if (AppUpdateParser.isNewerVersion(release.versionName, installedVersion)) {
+                                // Reuse already-downloaded verified APK ONLY if fail-closed SHA-256,
+                                // package name, and pinned release signing certificate all verify.
+                                val cachedApk = File(File(appContext.cacheDir, UPDATES_SUBDIR), release.apkFileName)
+                                if (cachedApk.exists()) {
+                                    val expectedSha = normalizeValidSha256Hex(release.expectedSha256)
+                                    if (expectedSha == null || !verifyApkIntegrity(appContext, cachedApk, expectedSha)) {
+                                        Log.e(TAG, "Cached APK failed SHA-256/package verification; deleting ${cachedApk.name}")
                                         cachedApk.delete()
                                         AppUpdateState.Error(
-                                            message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                                            message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
                                             release = release
                                         )
                                     } else {
-                                        AppUpdateState.ReadyToInstall(
-                                            release = release,
-                                            apkFilePath = cachedApk.absolutePath,
-                                            signatureDiffers = sigCheck.signatureDiffersFromInstalled
-                                        )
+                                        val sigCheck = verifyArchiveSigningCertificate(appContext, cachedApk)
+                                        if (!sigCheck.isTrusted) {
+                                            Log.e(TAG, "Cached APK failed signing certificate pinning: ${sigCheck.reason}")
+                                            cachedApk.delete()
+                                            AppUpdateState.Error(
+                                                message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                                                release = release
+                                            )
+                                        } else {
+                                            AppUpdateState.ReadyToInstall(
+                                                release = release,
+                                                apkFilePath = cachedApk.absolutePath,
+                                                signatureDiffers = sigCheck.signatureDiffersFromInstalled
+                                            )
+                                        }
                                     }
+                                } else {
+                                    AppUpdateState.Available(release)
                                 }
                             } else {
-                                AppUpdateState.Available(release)
+                                AppUpdateState.UpToDate(installedVersion, now)
                             }
-                        } else {
-                            AppUpdateState.UpToDate(installedVersion, now)
+                        },
+                        onFailure = { err ->
+                            Log.w(TAG, "Update check failed (silent=$silent): ${err.message}")
+                            if (silent && _state.value !is AppUpdateState.Checking) {
+                                _state.value
+                            } else {
+                                AppUpdateState.Error("检查更新失败，请稍后重试".loc)
+                            }
                         }
-                    },
-                    onFailure = { err ->
-                        Log.w(TAG, "Update check failed (silent=$silent): ${err.message}")
-                        if (silent && _state.value !is AppUpdateState.Checking) {
-                            _state.value
-                        } else {
-                            AppUpdateState.Error("检查更新失败，请稍后重试".loc)
-                        }
-                    }
-                )
+                    )
 
-                _state.value = nextState
-                val callbacks = synchronized(checkCallbacksLock) {
-                    val copy = pendingCheckCallbacks.toList()
-                    pendingCheckCallbacks.clear()
-                    copy
-                }
-                if (callbacks.isNotEmpty()) {
-                    withContext(Dispatchers.Main) {
-                        callbacks.forEach { cb -> runCatching { cb(nextState) } }
+                    _state.value = nextState
+                    completedState = nextState
+                } finally {
+                    val callbacks = synchronized(checkCallbacksLock) {
+                        checkInFlight = false
+                        val copy = pendingCheckCallbacks.toList()
+                        pendingCheckCallbacks.clear()
+                        copy
+                    }
+                    if (callbacks.isNotEmpty()) {
+                        val dispatchState = completedState ?: _state.value
+                        withContext(NonCancellable + Dispatchers.Main) {
+                            callbacks.forEach { cb -> runCatching { cb(dispatchState) } }
+                        }
                     }
                 }
             }

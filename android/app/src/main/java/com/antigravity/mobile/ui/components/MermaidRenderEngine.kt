@@ -429,18 +429,17 @@ object MermaidRenderEngine {
         val initPxH = (480 * density).roundToInt().coerceIn(320, MAX_BITMAP_SIDE_PX)
         val jsCall = buildOffscreenRenderCall(reqId, code, isDark, widthDp)
 
-        withContext(Dispatchers.Main) {
-            if (wv !== webView) {
-                measureDeferred.complete(JsRenderResult(false, 0f, 0f, null))
-                return@withContext
-            }
-            resizeOffscreenHostOnMain(wv, initPxW, initPxH)
-            runCatching { wv.evaluateJavascript(jsCall, null) }.onFailure {
-                measureDeferred.complete(JsRenderResult(false, 0f, 0f, null))
-            }
-        }
-
         val result = try {
+            withContext(Dispatchers.Main) {
+                if (wv !== webView) {
+                    measureDeferred.complete(JsRenderResult(false, 0f, 0f, null))
+                    return@withContext
+                }
+                resizeOffscreenHostOnMain(wv, initPxW, initPxH)
+                runCatching { wv.evaluateJavascript(jsCall, null) }.onFailure {
+                    measureDeferred.complete(JsRenderResult(false, 0f, 0f, null))
+                }
+            }
             withTimeoutOrNull(6500L) { measureDeferred.await() }
         } finally {
             pendingRenders.remove(reqId)
