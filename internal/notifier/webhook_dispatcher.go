@@ -266,6 +266,7 @@ func isLoopbackIP(ip net.IP) bool {
 
 var (
 	awsIMDSv2IPv6  = net.ParseIP("fd00:ec2::254")
+	proxyFromEnvFn = http.ProxyFromEnvironment
 	lookupIPAddrFn = func(ctx context.Context, host string) ([]net.IPAddr, error) {
 		return net.DefaultResolver.LookupIPAddr(ctx, host)
 	}
@@ -442,9 +443,9 @@ func (d *WebhookDispatcher) safeProxyFunc() func(*http.Request) (*url.URL, error
 			if isPrivateOrTailscaleIP(ip) || isSelfHostIP(ip) {
 				return nil, nil
 			}
-			return http.ProxyFromEnvironment(req)
+			return proxyFromEnvFn(req)
 		}
-		proxyURL, proxyErr := http.ProxyFromEnvironment(req)
+		proxyURL, proxyErr := proxyFromEnvFn(req)
 		if proxyErr != nil || proxyURL == nil {
 			return proxyURL, proxyErr
 		}

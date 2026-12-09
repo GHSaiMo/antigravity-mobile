@@ -41,9 +41,12 @@ func TestWebhookSafeProxyFuncBlocksMetadataAndBypassesPrivateResolvedHosts(t *te
 		}
 	}
 
-	t.Setenv("HTTP_PROXY", "http://198.51.100.10:8080")
-	t.Setenv("HTTPS_PROXY", "http://198.51.100.10:8080")
-	t.Setenv("NO_PROXY", "")
+	fakeProxyURL, _ := url.Parse("http://198.51.100.10:8080")
+	origProxyFn := proxyFromEnvFn
+	defer func() { proxyFromEnvFn = origProxyFn }()
+	proxyFromEnvFn = func(_ *http.Request) (*url.URL, error) {
+		return fakeProxyURL, nil
+	}
 
 	origLookup := lookupIPAddrFn
 	defer func() { lookupIPAddrFn = origLookup }()
