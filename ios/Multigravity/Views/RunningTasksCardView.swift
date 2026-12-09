@@ -458,7 +458,7 @@ private final class TerminalStreamSession {
         selectedTerminalId = terminalId
         errorText = nil
         guard !terminalId.isEmpty, let gwUrl = AppSettings.shared.gatewayURL else { return }
-        let q = terminalId.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? terminalId
+        let q = APIClient.encodeQueryValue(terminalId)
         guard let req = APIClient.shared.authorizedWebSocketRequest(pathAndQuery: "gateway/terminal/stream?terminalId=\(q)", baseURL: gwUrl) else { return }
         let gen = connectionGeneration
         let ws = GatewayWebSocketTask(request: req)

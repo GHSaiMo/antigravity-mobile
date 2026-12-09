@@ -308,12 +308,14 @@ public final class ConversationEventsClient {
                 onAuthRejected: { [weak self] in
                     attemptAuthRejected.withLock { $0 = true }
                     Task { @MainActor [weak self] in
-                        self?.currentAuthRejected = true
+                        guard let self, self.generation == gen else { return }
+                        self.currentAuthRejected = true
                     }
                 },
                 onRelayUnavailable: { [weak self] in
                     Task { @MainActor [weak self] in
-                        self?.onNeedRouteProbe?()
+                        guard let self, self.generation == gen else { return }
+                        self.onNeedRouteProbe?()
                     }
                 }
             )

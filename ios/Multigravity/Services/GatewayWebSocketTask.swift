@@ -83,9 +83,9 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
            let deviceID = E2EECrypto.shared.currentDeviceID,
            let key = E2EECrypto.shared.currentDeviceKey,
            let host = rawURL.host {
-            let rawComps = URLComponents(url: rawURL, resolvingAgainstBaseURL: false)
+            let rawComps = URLComponents(url: rawURL, resolvingAgainstBaseURL: true)
             let encodedPath = rawComps?.percentEncodedPath ?? ""
-            var innerPath = encodedPath.isEmpty ? "/" : encodedPath
+            var innerPath = encodedPath.isEmpty ? "/" : (encodedPath.hasPrefix("/") ? encodedPath : "/" + encodedPath)
             if let q = rawComps?.percentEncodedQuery, !q.isEmpty {
                 innerPath += "?\(q)"
             }

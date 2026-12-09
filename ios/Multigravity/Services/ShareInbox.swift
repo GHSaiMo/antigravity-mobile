@@ -223,19 +223,17 @@ public final class ShareInbox {
 
     public func discardAll() {
         let fm = FileManager.default
-        let pendingFiles = files
         files = []
         sharedText = nil
         showSheet = false
         let protectedDirs = Set(deliveries.values.flatMap { $0 }.map { $0.url.deletingLastPathComponent().lastPathComponent })
-        for file in pendingFiles {
-            let dir = file.url.deletingLastPathComponent()
-            if !protectedDirs.contains(dir.lastPathComponent) {
-                try? fm.removeItem(at: dir)
-            }
-        }
         if protectedDirs.isEmpty {
             try? fm.removeItem(at: root)
+        } else {
+            for dir in (try? fm.contentsOfDirectory(at: root, includingPropertiesForKeys: nil)) ?? []
+            where !protectedDirs.contains(dir.lastPathComponent) {
+                try? fm.removeItem(at: dir)
+            }
         }
     }
 

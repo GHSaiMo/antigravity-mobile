@@ -824,6 +824,12 @@ public final class ActivityManager {
         let allowed = Set(working.prefix(Self.maxConcurrentCards).map { $0.id })
         if !conversations.isEmpty {
             for cid in Array(activeActivitiesByCascade.keys) where !allowed.contains(cid) {
+                if let activity = activeActivitiesByCascade[cid] {
+                    let actGwId = activity.attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                    if !actGwId.isEmpty && !activeGwIds.isEmpty && !activeGwIds.contains(actGwId) {
+                        continue
+                    }
+                }
                 if let item = convById[cid], !(item.isWorking || item.status.needsAction) {
                     continue // finished sessions are handled above
                 }

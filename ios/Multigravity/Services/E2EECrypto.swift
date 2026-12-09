@@ -364,9 +364,9 @@ public nonisolated final class E2EECrypto: Sendable {
             throw E2EEError.missingCredentials
         }
 
-        let urlComps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let urlComps = URLComponents(url: url, resolvingAgainstBaseURL: true)
         let encodedPath = urlComps?.percentEncodedPath ?? ""
-        var pathWithQuery = encodedPath.isEmpty ? "/" : encodedPath
+        var pathWithQuery = encodedPath.isEmpty ? "/" : (encodedPath.hasPrefix("/") ? encodedPath : "/" + encodedPath)
         if let encodedQuery = urlComps?.percentEncodedQuery, !encodedQuery.isEmpty {
             pathWithQuery += "?\(encodedQuery)"
         }

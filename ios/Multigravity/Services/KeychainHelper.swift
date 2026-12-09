@@ -133,9 +133,11 @@ public nonisolated final class KeychainHelper: Sendable {
         guard let data = value.data(using: .utf8) else { return false }
         ioLock.lock()
         defer { ioLock.unlock() }
-        let ok = save(key: account, data: data)
+        let (ok, invalidatedExisting) = save(key: account, data: data)
         if ok {
             memoryCache.withLock { $0[account] = .some(value) }
+        } else if invalidatedExisting {
+            memoryCache.withLock { _ = $0.removeValue(forKey: account) }
         }
         return ok
     }
@@ -176,7 +178,7 @@ public nonisolated final class KeychainHelper: Sendable {
     
     // MARK: - Internal SecItem primitives
     
-    private func save(key: String, data: Data) -> Bool {
+    private func save(key: String, data: Data) -> (ok: Bool, invalidatedExisting: Bool) {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: serviceName,
@@ -188,20 +190,27 @@ public nonisolated final class KeychainHelper: Sendable {
         ]
         let updateStatus = SecItemUpdate(query as CFDictionary, attributesToUpdate as CFDictionary)
         if updateStatus == errSecSuccess {
-            return true
+            return (true, false)
         }
         if updateStatus == errSecItemNotFound {
             var insertQuery = query
             insertQuery[kSecValueData as String] = data
             insertQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            return SecItemAdd(insertQuery as CFDictionary, nil) == errSecSuccess
+            return (SecItemAdd(insertQuery as CFDictionary, nil) == errSecSuccess, false)
+        }
+        // Never delete existing credentials on transient lock/interaction errors (e.g. pre-first-unlock).
+        if updateStatus == errSecInteractionNotAllowed
+            || updateStatus == errSecAuthFailed
+            || updateStatus == errSecUserCanceled {
+            return (false, false)
         }
         // Fallback when accessibility attributes prevent in-place SecItemUpdate on an existing item.
         _ = SecItemDelete(query as CFDictionary)
         var insertQuery = query
         insertQuery[kSecValueData as String] = data
         insertQuery[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(insertQuery as CFDictionary, nil) == errSecSuccess
+        let added = SecItemAdd(insertQuery as CFDictionary, nil) == errSecSuccess
+        return (added, !added)
     }
     
     private func readWithStatus(key: String) -> (Data?, OSStatus) {
