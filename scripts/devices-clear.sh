@@ -58,9 +58,18 @@ if [ -z "${ADMIN_TOKEN:-}" ] && [ -f "${ADMIN_TOKEN_FILE}" ]; then
     ADMIN_TOKEN="$(tr -d ' \r\n' < "${ADMIN_TOKEN_FILE}")"
 fi
 
+TMP_RESP="$(mktemp)"
+TMP_DATA="$(mktemp)"
+CURL_CFG="$(mktemp)"
+chmod 600 "${TMP_RESP}" "${TMP_DATA}" "${CURL_CFG}"
+trap 'rm -f "${TMP_RESP}" "${TMP_DATA}" "${CURL_CFG}"' EXIT
+
 AUTH_ARGS=()
 if [ -n "${ADMIN_TOKEN:-}" ]; then
-    AUTH_ARGS=(-H "Authorization: Bearer ${ADMIN_TOKEN}")
+    SAFE_TOKEN="${ADMIN_TOKEN//\\/\\\\}"
+    SAFE_TOKEN="${SAFE_TOKEN//\"/\\\"}"
+    printf 'header = "Authorization: Bearer %s"\n' "${SAFE_TOKEN}" > "${CURL_CFG}"
+    AUTH_ARGS=(-K "${CURL_CFG}")
 fi
 
 BASE_URL="http://127.0.0.1:${PORT}"
@@ -89,11 +98,8 @@ for arg in "$@"; do
     esac
 done
 
-TMP_RESP="$(mktemp)"
-trap 'rm -f "${TMP_RESP}"' EXIT
-
 MODE="offline"
-JSON_DATA="[]"
+printf '[]' > "${TMP_DATA}"
 
 # 1. Probe if gateway is running
 HTTP_CODE="$(curl "${CURL_OPTS[@]}" -m 2 -o "${TMP_RESP}" -w '%{http_code}' "${BASE_URL}/healthz" 2>/dev/null || true)"
@@ -102,29 +108,29 @@ if [ "${HTTP_CODE}" = "200" ]; then
     DEV_CODE="$(curl "${CURL_OPTS[@]}" -m 3 -o "${TMP_RESP}" -w '%{http_code}' "${AUTH_ARGS[@]}" "${BASE_URL}/api/v1/devices" 2>/dev/null || true)"
     if [ "${DEV_CODE}" = "200" ]; then
         MODE="online"
-        JSON_DATA="$(cat "${TMP_RESP}")"
+        cp "${TMP_RESP}" "${TMP_DATA}"
     else
         echo "⚠️  网关已在线但获取设备接口返回 HTTP ${DEV_CODE}，回退至本地存储文件检查。" >&2
         if [ -f "${STORE_FILE}" ]; then
-            JSON_DATA="$(cat "${STORE_FILE}")"
+            cp "${STORE_FILE}" "${TMP_DATA}"
         fi
     fi
 else
     if [ -f "${STORE_FILE}" ]; then
-        JSON_DATA="$(cat "${STORE_FILE}")"
+        cp "${STORE_FILE}" "${TMP_DATA}"
     fi
 fi
 
-# Check device count using python3
+# Check device count using python3 (read JSON via stdin so tokens never appear in argv)
 DEV_COUNT=$(python3 -c '
 import json, sys
-raw = sys.argv[1].strip()
+raw = sys.stdin.read().strip()
 try:
     data = json.loads(raw) if raw else []
     print(len(data) if isinstance(data, list) else 0)
 except Exception:
     print(0)
-' "${JSON_DATA}")
+' < "${TMP_DATA}")
 
 if [ "${DEV_COUNT}" -eq 0 ]; then
     echo "ℹ️  当前暂无已配对设备，无需清理。"
@@ -135,15 +141,15 @@ fi
 if [ "${TARGET}" != "all" ]; then
     FOUND=$(python3 -c '
 import json, sys
-raw = sys.argv[1].strip()
-target = sys.argv[2].strip()
+raw = sys.stdin.read().strip()
+target = sys.argv[1].strip()
 try:
     data = json.loads(raw) if raw else []
     match = any(d.get("device_id") == target for d in data)
     print("yes" if match else "no")
 except Exception:
     print("no")
-' "${JSON_DATA}" "${TARGET}")
+' "${TARGET}" < "${TMP_DATA}")
 
     if [ "${FOUND}" != "yes" ]; then
         echo "❌ 未找到 ID 为 '${TARGET}' 的已配对设备。"
@@ -155,8 +161,8 @@ fi
 # Print pre-clear warning and summary
 python3 -c '
 import json, sys
-raw = sys.argv[1].strip()
-target = sys.argv[2].strip()
+raw = sys.stdin.read().strip()
+target = sys.argv[1].strip()
 try:
     data = json.loads(raw)
 except Exception:
@@ -184,7 +190,7 @@ else:
         print(f"   • {d_id}: {d_name} ({d_plat})")
         print("⚠️  清除后该设备将失去访问权限。")
         print("==================================================")
-' "${JSON_DATA}" "${TARGET}"
+' "${TARGET}" < "${TMP_DATA}"
 
 # Prompt for confirmation if not forced
 if [ "${FORCE_FLAG}" = false ]; then
@@ -223,8 +229,7 @@ if [ "${MODE}" = "online" ]; then
     fi
     CLEARED_COUNT=$(python3 -c '
 import json, sys
-raw = sys.argv[1].strip()
-target = sys.argv[2].strip()
+raw = sys.stdin.read().strip()
 try:
     data = json.loads(raw)
     if "cleared" in data:
@@ -233,7 +238,7 @@ try:
         print(1)
 except Exception:
     print(1)
-' "$(cat "${TMP_RESP}")" "${TARGET}")
+' < "${TMP_RESP}")
 else
     # Offline mode: perform file modification with strict 0600 permissions (MED-05)
     if [ -f "${STORE_FILE}" ]; then
@@ -267,6 +272,7 @@ os.replace(store_file + ".tmp", store_file)
 os.chmod(store_file, 0o600)
 print(cleared)
 ' "${STORE_FILE}" "${TARGET}" > "${TMP_RESP}"
+    rm -f "${STORE_FILE}.bak"
     CLEARED_COUNT="$(cat "${TMP_RESP}")"
 fi
 

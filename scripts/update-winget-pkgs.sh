@@ -62,7 +62,7 @@ if [ -z "$TOKEN" ] && [ "${DRY_RUN:-0}" != "1" ] && command -v gh >/dev/null 2>&
   TOKEN="$(gh auth token 2>/dev/null || true)"
 fi
 if [ -z "$TOKEN" ] && [ "${DRY_RUN:-0}" != "1" ]; then
-  echo "Error: WINGET_TOKEN is not set and `gh auth token` is unavailable." >&2
+  echo "Error: WINGET_TOKEN is not set and \`gh auth token\` is unavailable." >&2
   exit 1
 fi
 

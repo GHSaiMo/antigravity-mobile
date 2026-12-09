@@ -58,19 +58,25 @@ if [ -z "${ADMIN_TOKEN:-}" ] && [ -f "${ADMIN_TOKEN_FILE}" ]; then
     ADMIN_TOKEN="$(tr -d ' \r\n' < "${ADMIN_TOKEN_FILE}")"
 fi
 
+TMP_RESP="$(mktemp)"
+TMP_DATA="$(mktemp)"
+CURL_CFG="$(mktemp)"
+chmod 600 "${TMP_RESP}" "${TMP_DATA}" "${CURL_CFG}"
+trap 'rm -f "${TMP_RESP}" "${TMP_DATA}" "${CURL_CFG}"' EXIT
+
 AUTH_ARGS=()
 if [ -n "${ADMIN_TOKEN:-}" ]; then
-    AUTH_ARGS=(-H "Authorization: Bearer ${ADMIN_TOKEN}")
+    SAFE_TOKEN="${ADMIN_TOKEN//\\/\\\\}"
+    SAFE_TOKEN="${SAFE_TOKEN//\"/\\\"}"
+    printf 'header = "Authorization: Bearer %s"\n' "${SAFE_TOKEN}" > "${CURL_CFG}"
+    AUTH_ARGS=(-K "${CURL_CFG}")
 fi
 
 BASE_URL="http://127.0.0.1:${PORT}"
 CURL_OPTS=(-sS)
 
-TMP_RESP="$(mktemp)"
-trap 'rm -f "${TMP_RESP}"' EXIT
-
 MODE="offline"
-JSON_DATA="[]"
+printf '[]' > "${TMP_DATA}"
 
 # 1. Probe if gateway is running
 HTTP_CODE="$(curl "${CURL_OPTS[@]}" -m 2 -o "${TMP_RESP}" -w '%{http_code}' "${BASE_URL}/healthz" 2>/dev/null || true)"
@@ -80,17 +86,17 @@ if [ "${HTTP_CODE}" = "200" ]; then
     DEV_CODE="$(curl "${CURL_OPTS[@]}" -m 3 -o "${TMP_RESP}" -w '%{http_code}' "${AUTH_ARGS[@]}" "${BASE_URL}/api/v1/devices" 2>/dev/null || true)"
     if [ "${DEV_CODE}" = "200" ]; then
         MODE="online"
-        JSON_DATA="$(cat "${TMP_RESP}")"
+        cp "${TMP_RESP}" "${TMP_DATA}"
     else
         echo "⚠️  网关已在线但获取设备接口返回 HTTP ${DEV_CODE}，回退至本地存储文件读取。" >&2
         if [ -f "${STORE_FILE}" ]; then
-            JSON_DATA="$(cat "${STORE_FILE}")"
+            cp "${STORE_FILE}" "${TMP_DATA}"
         fi
     fi
 else
     # Gateway is offline, read directly from local store file
     if [ -f "${STORE_FILE}" ]; then
-        JSON_DATA="$(cat "${STORE_FILE}")"
+        cp "${STORE_FILE}" "${TMP_DATA}"
     fi
 fi
 
@@ -98,8 +104,8 @@ python3 -c '
 import json, sys, unicodedata
 from datetime import datetime
 
-raw = sys.argv[1].strip()
-mode = sys.argv[2]
+raw = sys.stdin.read().strip()
+mode = sys.argv[1]
 
 def str_width(s):
     w = 0
@@ -194,4 +200,4 @@ for dev in devices:
 
 print("========================================================================================================")
 print("💡 提示: 执行 make clear all 可清空所有已配对设备；执行 make pair 可生成新配对二维码。")
-' "${JSON_DATA}" "${MODE}"
+' "${MODE}" < "${TMP_DATA}"

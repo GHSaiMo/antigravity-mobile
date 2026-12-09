@@ -53,25 +53,45 @@ read -r REMOTE_HOME REMOTE_UID REMOTE_GID < <("${SSH[@]}" 'printf "%s %s %s\n" "
 NAS_WORKDIR="${NAS_WORKDIR:-${REMOTE_HOME}/.cache/mgy-ci}"
 TOOLCHAIN_DIR="${NAS_WORKDIR}/toolchain/golang.org/toolchain@${TOOLCHAIN_MOD}"
 
+Q_WORKDIR="$(printf '%q' "${NAS_WORKDIR}")"
+Q_CACHE="$(printf '%q' "${NAS_WORKDIR}/cache")"
+Q_GOPATH="$(printf '%q' "${NAS_WORKDIR}/gopath")"
+Q_REPO="$(printf '%q' "${NAS_WORKDIR}/repo")"
+Q_TOOLCHAIN_GO="$(printf '%q' "${TOOLCHAIN_DIR}/bin/go")"
+Q_TOOLCHAIN_MOD="$(printf '%q' "${TOOLCHAIN_MOD}")"
+Q_GOPROXY="$(printf '%q' "${NAS_GOPROXY}")"
+Q_GOSUMDB="$(printf '%q' "${NAS_GOSUMDB}")"
+Q_IMAGE="$(printf '%q' "${NAS_IMAGE}")"
+Q_CGO="$(printf '%q' "${NAS_CGO}")"
+Q_UID="$(printf '%q' "${REMOTE_UID}")"
+Q_GID="$(printf '%q' "${REMOTE_GID}")"
+
 echo "▶ [1/4] 准备 NAS 工作目录与 Go ${GO_VERSION} 工具链 (${NAS_HOST}:${NAS_WORKDIR})"
-"${SSH[@]}" "mkdir -p -m 700 '${NAS_WORKDIR}' '${NAS_WORKDIR}/cache' '${NAS_WORKDIR}/gopath' && chmod 700 '${NAS_WORKDIR}' '${NAS_WORKDIR}/cache' '${NAS_WORKDIR}/gopath'"
-if ! "${SSH[@]}" "test -x '${TOOLCHAIN_DIR}/bin/go'"; then
+"${SSH[@]}" "mkdir -p -m 700 ${Q_WORKDIR} ${Q_CACHE} ${Q_GOPATH} && chmod 700 ${Q_WORKDIR} ${Q_CACHE} ${Q_GOPATH}"
+if ! "${SSH[@]}" "test -x ${Q_TOOLCHAIN_GO}"; then
     echo "  下载工具链 golang.org/toolchain@${TOOLCHAIN_MOD}（首次请求代理可能先返回 404，会自动重试）"
-    "${SSH[@]}" bash -s <<EOF
+    "${SSH[@]}" "bash -s -- ${Q_WORKDIR} ${Q_GOPROXY} ${Q_TOOLCHAIN_MOD} ${Q_UID} ${Q_GID} ${Q_IMAGE} ${Q_TOOLCHAIN_GO}" <<'EOF'
 set -e
 umask 077
-cd '${NAS_WORKDIR}'
+workdir="$1"
+goproxy="$2"
+tc_mod="$3"
+ruid="$4"
+rgid="$5"
+image="$6"
+tc_go="$7"
+cd "${workdir}"
 ok=0
 for i in 1 2 3 4 5 6; do
-    code=\$(curl -s -m 600 -o go-toolchain.zip -w '%{http_code}' '${NAS_GOPROXY}/golang.org/toolchain/@v/${TOOLCHAIN_MOD}.zip' || true)
-    if [ "\$code" = "200" ]; then ok=1; break; fi
-    echo "  代理返回 \$code，10 秒后重试 (\$i/6)"; sleep 10
+    code=$(curl -s -m 600 -o go-toolchain.zip -w '%{http_code}' "${goproxy}/golang.org/toolchain/@v/${tc_mod}.zip" || true)
+    if [ "$code" = "200" ]; then ok=1; break; fi
+    echo "  代理返回 $code，10 秒后重试 ($i/6)"; sleep 10
 done
-[ "\$ok" = "1" ] || { echo "❌ 无法从 ${NAS_GOPROXY} 下载 Go 工具链" >&2; exit 4; }
+[ "$ok" = "1" ] || { echo "❌ 无法从 ${goproxy} 下载 Go 工具链" >&2; exit 4; }
 rm -rf toolchain && mkdir -m 700 toolchain
-docker run --rm -u ${REMOTE_UID}:${REMOTE_GID} -v '${NAS_WORKDIR}:/work' '${NAS_IMAGE}' sh -c 'unzip -q /work/go-toolchain.zip -d /work/toolchain && chmod -R u+rwX,go-rwx /work/toolchain'
+docker run --rm -u "${ruid}:${rgid}" -v "${workdir}:/work" "${image}" sh -c 'unzip -q /work/go-toolchain.zip -d /work/toolchain && chmod -R u+rwX,go-rwx /work/toolchain'
 rm -f go-toolchain.zip
-test -x '${TOOLCHAIN_DIR}/bin/go'
+test -x "${tc_go}"
 EOF
 fi
 
@@ -84,7 +104,7 @@ git ls-files -z --cached --others --exclude-standard \
     | grep -Ev '^(android|ios|images|logs|bin|dist|build)/' \
     | while IFS= read -r f; do [ -e "$f" ] && printf '%s\n' "$f"; done > "${FILELIST}"
 COPYFILE_DISABLE=1 tar -cf - -T "${FILELIST}" \
-    | "${SSH[@]}" "umask 077 && rm -rf '${NAS_WORKDIR}/repo' && mkdir -p -m 700 '${NAS_WORKDIR}/repo' && tar -xf - -C '${NAS_WORKDIR}/repo' 2>/dev/null; chmod -R u+rwX,go-rwx '${NAS_WORKDIR}/repo'"
+    | "${SSH[@]}" "umask 077 && rm -rf ${Q_REPO} && mkdir -p -m 700 ${Q_REPO} && tar -xf - -C ${Q_REPO} 2>/dev/null && chmod -R u+rwX,go-rwx ${Q_REPO}"
 
 echo "▶ [3/4] 在 Linux 容器中执行 vet / build / test"
 GO_TEST_ARGS=("$@")
@@ -95,15 +115,15 @@ fi
 QUOTED_ARGS="$(printf '%q ' "${GO_TEST_ARGS[@]}")"
 
 set +e
-"${SSH[@]}" "docker run --rm --network host -u ${REMOTE_UID}:${REMOTE_GID} \
+"${SSH[@]}" "docker run --rm --network host -u ${Q_UID}:${Q_GID} \
   -v /usr:/usr:ro -v /lib:/lib:ro -v /lib64:/lib64:ro -v /bin:/bin:ro -v /sbin:/sbin:ro \
   -e HOME=/home/runner -e CI=true \
-  -e GOROOT='/work/toolchain/golang.org/toolchain@${TOOLCHAIN_MOD}' \
-  -e GOTOOLCHAIN=local -e GOPROXY='${NAS_GOPROXY}' -e GOSUMDB='${NAS_GOSUMDB}' -e GOFLAGS=-mod=mod -e CGO_ENABLED='${NAS_CGO}' \
+  -e GOROOT=/work/toolchain/golang.org/toolchain@${Q_TOOLCHAIN_MOD} \
+  -e GOTOOLCHAIN=local -e GOPROXY=${Q_GOPROXY} -e GOSUMDB=${Q_GOSUMDB} -e GOFLAGS=-mod=mod -e CGO_ENABLED=${Q_CGO} \
   -e GOCACHE=/work/cache -e GOPATH=/work/gopath \
-  --tmpfs /home/runner:rw,exec,uid=${REMOTE_UID},gid=${REMOTE_GID},mode=0700 \
-  -v '${NAS_WORKDIR}:/work' -w /work/repo \
-  --entrypoint /bin/bash '${NAS_IMAGE}' -c 'export PATH=\$GOROOT/bin:\$PATH; \
+  --tmpfs /home/runner:rw,exec,uid=${Q_UID},gid=${Q_GID},mode=0700 \
+  -v ${Q_WORKDIR}:/work -w /work/repo \
+  --entrypoint /bin/bash ${Q_IMAGE} -c 'export PATH=\$GOROOT/bin:\$PATH; \
     go version && echo --- go vet && go vet ./... && echo --- go build && go build ./... \
     && echo --- go test && go test -count=1 ${QUOTED_ARGS//\'/\'\\\'\'}'"
 RC=$?

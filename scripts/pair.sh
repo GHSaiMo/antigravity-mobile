@@ -50,16 +50,21 @@ if [ -z "${ADMIN_TOKEN:-}" ] && [ -f "${ADMIN_TOKEN_FILE}" ]; then
     ADMIN_TOKEN="$(tr -d ' \r\n' < "${ADMIN_TOKEN_FILE}")"
 fi
 
+TMP_BODY="$(mktemp)"
+CURL_CFG="$(mktemp)"
+chmod 600 "${TMP_BODY}" "${CURL_CFG}"
+trap 'rm -f "${TMP_BODY}" "${CURL_CFG}"' EXIT
+
 AUTH_ARGS=()
 if [ -n "${ADMIN_TOKEN:-}" ]; then
-    AUTH_ARGS=(-H "Authorization: Bearer ${ADMIN_TOKEN}")
+    SAFE_TOKEN="${ADMIN_TOKEN//\\/\\\\}"
+    SAFE_TOKEN="${SAFE_TOKEN//\"/\\\"}"
+    printf 'header = "Authorization: Bearer %s"\n' "${SAFE_TOKEN}" > "${CURL_CFG}"
+    AUTH_ARGS=(-K "${CURL_CFG}")
 fi
 
 PAIR_URL="http://127.0.0.1:${PORT}/api/v1/auth/session"
 CURL_OPTS=()
-
-TMP_BODY="$(mktemp)"
-trap 'rm -f "${TMP_BODY}"' EXIT
 
 HTTP_CODE="$(curl -sS -o "${TMP_BODY}" -w '%{http_code}' -X POST \
     "${CURL_OPTS[@]}" \
@@ -72,12 +77,10 @@ if [ -z "${HTTP_CODE}" ] || [ "${HTTP_CODE}" = "000" ]; then
     exit 1
 fi
 
-RESP="$(cat "${TMP_BODY}")"
-
 if [ "${HTTP_CODE}" != "200" ]; then
     echo "❌ 网关拒绝签发配对码 (HTTP ${HTTP_CODE})"
-    if [ -n "${RESP}" ]; then
-        echo "   ${RESP}"
+    if [ -s "${TMP_BODY}" ]; then
+        echo "   $(cat "${TMP_BODY}")"
     fi
     if [ "${HTTP_CODE}" = "401" ]; then
         echo
@@ -90,8 +93,9 @@ fi
 python3 -c '
 import json, sys
 
+raw = sys.stdin.read()
 try:
-    data = json.loads(sys.argv[1])
+    data = json.loads(raw)
 except Exception as e:
     print(f"❌ 解析网关返回失败: {e}", file=sys.stderr)
     sys.exit(1)
@@ -101,7 +105,7 @@ uri = data.get("uri", "")
 
 if not code or not uri:
     print("❌ 返回数据中缺少 code 或 uri", file=sys.stderr)
-    print(sys.argv[1], file=sys.stderr)
+    print(raw, file=sys.stderr)
     sys.exit(1)
 
 print("==================================================")
@@ -120,4 +124,4 @@ try:
     print("💡 也可以直接复制上述完整链接 (agy://pair...) 粘贴到 App/Web 端。")
 except ImportError:
     print("💡 提示: 可直接复制上方的完整配对链接 (agy://pair...) 粘贴到手机客户端完成配对。")
-' "$RESP"
+' < "${TMP_BODY}"

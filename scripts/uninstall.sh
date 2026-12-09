@@ -282,12 +282,14 @@ MGY_TARGETS=(
     "/usr/local/bin/mgy"
     "${INSTALL_DIR}/mgy"
     "${INSTALL_DIR}/mgy.exe"
-    "${LOCALAPPDATA:-}/Microsoft/WindowsApps/mgy.exe"
 )
+if [ -n "${LOCALAPPDATA:-}" ]; then
+    MGY_TARGETS+=("${LOCALAPPDATA}/Microsoft/WindowsApps/mgy.exe")
+fi
 
 for target in "${MGY_TARGETS[@]}"; do
     if [ -n "${target}" ] && ([ -L "${target}" ] || [ -f "${target}" ]); then
-        if [ "${target}" = "/usr/local/bin/mgy" ]; then
+        if [ "${target}" = "/usr/local/bin/mgy" ] || [ "${target}" = "/opt/homebrew/bin/mgy" ]; then
             if ! is_symlink_to_install "${target}"; then
                 continue
             fi
@@ -315,8 +317,10 @@ if [ "${KEEP_CF}" = false ]; then
         "${CONF_DIR}/bin/cloudflared.exe"
         "${INSTALL_DIR}/cloudflared"
         "${INSTALL_DIR}/cloudflared.exe"
-        "${LOCALAPPDATA:-}/Microsoft/WindowsApps/cloudflared.exe"
     )
+    if [ -n "${LOCALAPPDATA:-}" ]; then
+        CF_TARGETS+=("${LOCALAPPDATA}/Microsoft/WindowsApps/cloudflared.exe")
+    fi
 
     for cf_target in "${CF_TARGETS[@]}"; do
         if [ -n "${cf_target}" ] && [ -f "${cf_target}" ]; then

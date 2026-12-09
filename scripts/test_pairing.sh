@@ -3,15 +3,17 @@ set -e
 
 PORT=58912
 AUTH_FILE=$(mktemp)
+LOG_FILE=$(mktemp)
+chmod 600 "$AUTH_FILE" "$LOG_FILE"
 export AUTH_STORE_PATH="$AUTH_FILE"
 
 # Start gateway in background
-./bin/gateway -port "$PORT" > /tmp/gw_test.log 2>&1 &
+./bin/gateway -port "$PORT" > "$LOG_FILE" 2>&1 &
 GW_PID=$!
 
 cleanup() {
   kill "$GW_PID" 2>/dev/null || true
-  rm -f "$AUTH_FILE" /tmp/gw_test.log
+  rm -f "$AUTH_FILE" "$LOG_FILE"
 }
 trap cleanup EXIT
 

@@ -204,16 +204,27 @@ if (Test-Path $mgyDataDir) {
     }
 }
 
-# 6. 清理源码工程构建产物 bin/ 目录（如存在）
-if ($PSScriptRoot) {
+# 6. 清理源码工程构建产物 bin/ 目录下的 mgy/gateway 可执行文件（仅限本仓库 scripts/ 目录内运行时）
+if ($PSScriptRoot -and ((Split-Path -Leaf $PSScriptRoot) -ieq "scripts")) {
     $repoRoot = Split-Path -Parent $PSScriptRoot
+    $goModPath = Join-Path $repoRoot "go.mod"
+    $isMgyRepo = (Test-Path $goModPath) -and [bool]((Get-Content $goModPath -TotalCount 5 -ErrorAction SilentlyContinue) -match '^module\s+antigravity-mobile\b')
     $projectBin = Join-Path $repoRoot "bin"
-    if (Test-Path $projectBin) {
-        Remove-Item $projectBin -Recurse -Force -ErrorAction SilentlyContinue
-        Write-Host (Get-Msg `
-            "✅ 已清理工程构建产物: $projectBin" `
-            "✅ Cleaned project build output: $projectBin" `
-            "✅ プロジェクトのビルド成果物を削除しました: $projectBin") -ForegroundColor Green
+    if ($isMgyRepo -and (Test-Path $projectBin)) {
+        $removedAny = $false
+        foreach ($binName in @("mgy.exe", "gateway.exe")) {
+            $binPath = Join-Path $projectBin $binName
+            if (Test-Path $binPath) {
+                Remove-Item $binPath -Force -ErrorAction SilentlyContinue
+                $removedAny = $true
+            }
+        }
+        if ($removedAny) {
+            Write-Host (Get-Msg `
+                "✅ 已清理工程构建产物: $projectBin" `
+                "✅ Cleaned project build output: $projectBin" `
+                "✅ プロジェクトのビルド成果物を削除しました: $projectBin") -ForegroundColor Green
+        }
     }
 }
 

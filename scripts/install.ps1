@@ -96,19 +96,63 @@ Write-Host (Get-Msg `
     "🖥️  Detected architecture: $archDesc ($pkgArch)" `
     "🖥️  システムアーキテクチャを検出: $archDesc ($pkgArch)") -ForegroundColor Cyan
 
+$utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+
+function Set-PrivateAcl {
+    param(
+        [string]$Path,
+        [bool]$IsDirectory = $false
+    )
+    try {
+        $userSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        if (-not $userSid) { return }
+        $perm = if ($IsDirectory) { "(OI)(CI)F" } else { "F" }
+        & icacls.exe $Path /inheritance:r /grant:r "*$($userSid):$perm" "*S-1-5-18:$perm" "*S-1-5-32-544:$perm" | Out-Null
+    } catch {}
+}
+
+function Invoke-CurlWithOptionalProxy {
+    param(
+        [string[]]$CurlArgs,
+        [string]$ProxyUrl = $null,
+        [bool]$BypassProxy = $false
+    )
+    $prevHttps = $env:HTTPS_PROXY
+    $prevHttp = $env:HTTP_PROXY
+    $prevAll = $env:ALL_PROXY
+    try {
+        if ($BypassProxy) {
+            $env:HTTPS_PROXY = $null
+            $env:HTTP_PROXY = $null
+            $env:ALL_PROXY = $null
+            & curl.exe --noproxy "*" @CurlArgs
+        } elseif ($ProxyUrl) {
+            $env:HTTPS_PROXY = $ProxyUrl
+            $env:HTTP_PROXY = $ProxyUrl
+            $env:ALL_PROXY = $ProxyUrl
+            & curl.exe @CurlArgs
+        } else {
+            & curl.exe @CurlArgs
+        }
+        return $LASTEXITCODE
+    } finally {
+        $env:HTTPS_PROXY = $prevHttps
+        $env:HTTP_PROXY = $prevHttp
+        $env:ALL_PROXY = $prevAll
+    }
+}
+
 # 3. 准备安装与配置目录 (收紧当前用户专属 ACL 权限)
 $installDir = "$HOME\.local\bin"
 $confDir = "$HOME\.multigravity"
 if (!(Test-Path $installDir)) { New-Item -ItemType Directory -Path $installDir -Force | Out-Null }
 if (!(Test-Path "$confDir\logs")) { New-Item -ItemType Directory -Path "$confDir\logs" -Force | Out-Null }
-try {
-    if ($env:USERNAME) {
-        & icacls.exe $confDir /inheritance:r /grant:r "$($env:USERNAME):(OI)(CI)F" "SYSTEM:(OI)(CI)F" "Administrators:(OI)(CI)F" | Out-Null
-    }
-} catch {}
+Set-PrivateAcl -Path $confDir -IsDirectory $true
 
 # 4. 初始化默认配置 .env (若不存在)
+$createdNewEnv = $false
 if (!(Test-Path "$confDir\.env")) {
+    $createdNewEnv = $true
     if ($uiLang -eq "zh") {
         $defaultEnv = @"
 # Multigravity 全局环境变量配置文件
@@ -188,12 +232,8 @@ MULTIGRAVITY_PORT=58900
 MULTIGRAVITY_TRUST_LAN=0
 "@
     }
-    [System.IO.File]::WriteAllText("$confDir\.env", $defaultEnv, [System.Text.Encoding]::UTF8)
-    try {
-        if ($env:USERNAME) {
-            & icacls.exe "$confDir\.env" /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" "Administrators:F" | Out-Null
-        }
-    } catch {}
+    [System.IO.File]::WriteAllText("$confDir\.env", $defaultEnv, $utf8NoBom)
+    Set-PrivateAcl -Path "$confDir\.env" -IsDirectory $false
     Write-Host (Get-Msg `
         "📝 已生成全局默认配置: $confDir\.env" `
         "📝 Created default configuration: $confDir\.env" `
@@ -363,11 +403,8 @@ try {
     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
     if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
         $csArgs = @("-fsSL", "--connect-timeout", "10", "--max-time", "25", "-o", $checksumsFile, $officialChecksumsUrl)
-        if ($proxyUrl) {
-            $csArgs = @("--proxy", $proxyUrl) + $csArgs
-        }
-        & curl.exe @csArgs
-        if ($LASTEXITCODE -ne 0) { throw "curl checksums failed" }
+        $csExit = Invoke-CurlWithOptionalProxy -CurlArgs $csArgs -ProxyUrl $proxyUrl
+        if ($csExit -ne 0) { throw "curl checksums failed" }
     } else {
         $wcCs = New-Object System.Net.WebClient
         if ($proxyUrl -and $proxyUrl -match "^https?://") {
@@ -393,11 +430,8 @@ if (-not $expectedZipSha) {
         [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
         if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
             $apiArgs = @("-fsSL", "--connect-timeout", "10", "--max-time", "20", "-H", "Accept: application/vnd.github+json", "-H", "User-Agent: Multigravity-Installer/1.0", "-o", $releaseApiFile, $officialReleaseApiUrl)
-            if ($proxyUrl) {
-                $apiArgs = @("--proxy", $proxyUrl) + $apiArgs
-            }
-            & curl.exe @apiArgs
-            if ($LASTEXITCODE -eq 0 -and (Test-Path $releaseApiFile)) {
+            $apiExit = Invoke-CurlWithOptionalProxy -CurlArgs $apiArgs -ProxyUrl $proxyUrl
+            if ($apiExit -eq 0 -and (Test-Path $releaseApiFile)) {
                 $relJson = Get-Content -Path $releaseApiFile -Raw | ConvertFrom-Json
                 foreach ($asset in $relJson.assets) {
                     if ($asset.name -ieq $zipName -and $asset.digest -match "^sha256:([0-9a-fA-F]{64})$") {
@@ -467,13 +501,14 @@ foreach ($url in $urls) {
     try {
         if (Get-Command curl.exe -ErrorAction SilentlyContinue) {
             $curlArgs = @("-fL", "--connect-timeout", "8", "--speed-limit", "10240", "--speed-time", "10", "-#", "-o", $zipFile, $url)
-            if ($isOfficial -and $proxyUrl) {
-                $curlArgs = @("--proxy", $proxyUrl) + $curlArgs
+            $dlExit = if ($isOfficial -and $proxyUrl) {
+                Invoke-CurlWithOptionalProxy -CurlArgs $curlArgs -ProxyUrl $proxyUrl
             } elseif (-not $isOfficial) {
-                $curlArgs = @("--noproxy", "*") + $curlArgs
+                Invoke-CurlWithOptionalProxy -CurlArgs $curlArgs -BypassProxy $true
+            } else {
+                Invoke-CurlWithOptionalProxy -CurlArgs $curlArgs
             }
-            & curl.exe @curlArgs
-            if ($LASTEXITCODE -ne 0) { throw "curl download failed" }
+            if ($dlExit -ne 0) { throw "curl download failed" }
         } else {
             [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
             $wc = New-Object System.Net.WebClient
@@ -677,11 +712,12 @@ if ($cfExisting) {
                     # 超时放宽至 300 秒 (5分钟)，连接超时 15 秒，显示进度条
                     $curlArgs = @("-fL", "--connect-timeout", "15", "--max-time", "300", "-#", "-o", $tmpFile, $url)
                     if ($isOfficial -and $cfProxyUrl) {
-                        $curlArgs = @("--proxy", $cfProxyUrl) + $curlArgs
+                        [void](Invoke-CurlWithOptionalProxy -CurlArgs $curlArgs -ProxyUrl $cfProxyUrl)
                     } elseif (-not $isOfficial) {
-                        $curlArgs = @("--noproxy", "*") + $curlArgs
+                        [void](Invoke-CurlWithOptionalProxy -CurlArgs $curlArgs -BypassProxy $true)
+                    } else {
+                        [void](Invoke-CurlWithOptionalProxy -CurlArgs $curlArgs)
                     }
-                    & curl.exe @curlArgs
                 } else {
                     [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
                     $wc = New-Object System.Net.WebClient
@@ -764,7 +800,7 @@ if ($cfExisting) {
 # 8.5 首次安装交互式安全向导：局域网配对策略配置
 $envFile = "$confDir\.env"
 $lanPrefConfigured = $false
-if (Test-Path $envFile) {
+if (-not $createdNewEnv -and (Test-Path $envFile)) {
     $envContent = Get-Content $envFile -Raw -ErrorAction SilentlyContinue
     if ($envContent -and ($envContent -match "(?m)^MULTIGRAVITY_TRUST_LAN=")) {
         $lanPrefConfigured = $true
@@ -847,9 +883,9 @@ if (-not $lanPrefConfigured -or ($env:FORCE_CONFIG -eq "1")) {
             if (-not $found) {
                 $newLines += "MULTIGRAVITY_TRUST_LAN=$trustVal"
             }
-            [System.IO.File]::WriteAllLines($envFile, $newLines, [System.Text.Encoding]::UTF8)
+            [System.IO.File]::WriteAllLines($envFile, $newLines, $utf8NoBom)
         } else {
-            [System.IO.File]::WriteAllText($envFile, "MULTIGRAVITY_TRUST_LAN=$trustVal`n", [System.Text.Encoding]::UTF8)
+            [System.IO.File]::WriteAllText($envFile, "MULTIGRAVITY_TRUST_LAN=$trustVal`n", $utf8NoBom)
         }
         Write-Host (Get-Msg `
             "💡 提示: 之后可随时在 $confDir\.env 中修改 MULTIGRAVITY_TRUST_LAN 的值" `
@@ -860,7 +896,7 @@ if (-not $lanPrefConfigured -or ($env:FORCE_CONFIG -eq "1")) {
         if (Test-Path $envFile) {
             $raw = Get-Content $envFile -Raw -ErrorAction SilentlyContinue
             if (-not ($raw -match "(?m)^MULTIGRAVITY_TRUST_LAN=")) {
-                [System.IO.File]::AppendAllText($envFile, "`nMULTIGRAVITY_TRUST_LAN=0`n", [System.Text.Encoding]::UTF8)
+                [System.IO.File]::AppendAllText($envFile, "`nMULTIGRAVITY_TRUST_LAN=0`n", $utf8NoBom)
             }
         }
     }

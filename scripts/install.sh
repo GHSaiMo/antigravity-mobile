@@ -310,7 +310,9 @@ mkdir -p -m 700 "${CONF_DIR}" "${CONF_DIR}/logs"
 chmod 700 "${CONF_DIR}" "${CONF_DIR}/logs" 2>/dev/null || true
 
 # 4. 初始化全局默认配置文件 ~/.multigravity/.env (若不存在)
+CREATED_NEW_ENV=false
 if [ ! -f "${CONF_DIR}/.env" ]; then
+    CREATED_NEW_ENV=true
     if [ "${UI_LANG}" = "zh" ]; then
         cat << 'ENVEOF' > "${CONF_DIR}/.env"
 # Multigravity 全局环境变量配置文件
@@ -616,6 +618,10 @@ if [ "${DOWNLOAD_SUCCESS}" = "true" ]; then
     fi
 
     chmod 755 "${STAGED_BIN}" 2>/dev/null || true
+    if [ "${OS_TYPE}" = "darwin" ]; then
+        xattr -d com.apple.quarantine "${STAGED_BIN}" 2>/dev/null || true
+        codesign -s - -f "${STAGED_BIN}" 2>/dev/null || true
+    fi
     mv -f "${STAGED_BIN}" "${INSTALL_DIR}/${BIN_NAME}"
 else
     msg \
@@ -636,9 +642,6 @@ chmod +x "${INSTALL_DIR}/${BIN_NAME}" 2>/dev/null || true
 GLOBAL_LINKED=false
 
 if [ "${OS_TYPE}" = "darwin" ]; then
-    xattr -d com.apple.quarantine "${INSTALL_DIR}/${BIN_NAME}" 2>/dev/null || true
-    codesign -s - -f "${INSTALL_DIR}/${BIN_NAME}" 2>/dev/null || true
-
     # 尝试将可执行文件软链接至已在默认 PATH 中的全局目录 (当前终端即可直接运行，免 source)
     CANDIDATE_DIRS=("/opt/homebrew/bin" "/usr/local/bin")
     for c_dir in "${CANDIDATE_DIRS[@]}"; do
@@ -752,10 +755,11 @@ fi
 # 8. 预先检测并安装 Cloudflare 穿透引擎 (用于远程外网安全直连)
 CF_BIN_DIR="${CONF_DIR}/bin"
 mkdir -p "${CF_BIN_DIR}"
-CF_TARGET="${CF_BIN_DIR}/cloudflared"
+CF_BIN_NAME="cloudflared"
 if [ "${OS_TYPE}" = "windows" ]; then
-    CF_TARGET="${CF_BIN_DIR}/cloudflared.exe"
+    CF_BIN_NAME="cloudflared.exe"
 fi
+CF_TARGET="${CF_BIN_DIR}/${CF_BIN_NAME}"
 
 CF_EXISTING=""
 if command -v cloudflared >/dev/null 2>&1; then
@@ -777,9 +781,9 @@ if [ -n "${CF_EXISTING}" ]; then
         "✅ 检测到 Cloudflare 穿透引擎已就绪: ${CF_EXISTING}" \
         "✅ Cloudflare tunnel engine already installed: ${CF_EXISTING}" \
         "✅ Cloudflare トンネルエンジンを検出済み: ${CF_EXISTING}"
-    if [ ! -f "${INSTALL_DIR}/cloudflared" ] && [ -f "${CF_TARGET}" ]; then
-        cp -f "${CF_TARGET}" "${INSTALL_DIR}/cloudflared" 2>/dev/null || true
-        chmod +x "${INSTALL_DIR}/cloudflared" 2>/dev/null || true
+    if [ ! -f "${INSTALL_DIR}/${CF_BIN_NAME}" ] && [ -f "${CF_TARGET}" ]; then
+        cp -f "${CF_TARGET}" "${INSTALL_DIR}/${CF_BIN_NAME}" 2>/dev/null || true
+        chmod +x "${INSTALL_DIR}/${CF_BIN_NAME}" 2>/dev/null || true
     fi
 else
     CF_VERSION="2026.11.1"
@@ -904,8 +908,8 @@ else
 
                     if [ -f "${CF_TARGET}" ]; then
                         chmod +x "${CF_TARGET}" 2>/dev/null || true
-                        cp -f "${CF_TARGET}" "${INSTALL_DIR}/cloudflared" 2>/dev/null || true
-                        chmod +x "${INSTALL_DIR}/cloudflared" 2>/dev/null || true
+                        cp -f "${CF_TARGET}" "${INSTALL_DIR}/${CF_BIN_NAME}" 2>/dev/null || true
+                        chmod +x "${INSTALL_DIR}/${CF_BIN_NAME}" 2>/dev/null || true
                         CF_DONE=true
                         msg \
                             "✅ Cloudflare 穿透引擎安装成功: ${CF_TARGET}" \
@@ -970,7 +974,7 @@ fi
 
 # 8.5 首次安装交互式安全向导：局域网配对策略配置
 LAN_PREF_CONFIGURED=false
-if grep -q "^MULTIGRAVITY_TRUST_LAN=" "${CONF_DIR}/.env" 2>/dev/null && [ "${FORCE_CONFIG:-0}" != "1" ]; then
+if [ "${CREATED_NEW_ENV}" != "true" ] && grep -q "^MULTIGRAVITY_TRUST_LAN=" "${CONF_DIR}/.env" 2>/dev/null && [ "${FORCE_CONFIG:-0}" != "1" ]; then
     LAN_PREF_CONFIGURED=true
 fi
 
