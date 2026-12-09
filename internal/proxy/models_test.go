@@ -750,31 +750,49 @@ func TestRefreshLiveModelsAfterSwitch_ReplacesOldAccountCache(t *testing.T) {
 func TestRefreshLiveModelsAfterSwitch_SkipsTrailingSleepAndHonorsRetryDelay(t *testing.T) {
 	resetLiveModels(t)
 	origDelay := postSwitchModelRefreshRetryDelay
-	postSwitchModelRefreshRetryDelay = 15 * time.Millisecond
+	postSwitchModelRefreshRetryDelay = 20 * time.Millisecond
 	t.Cleanup(func() { postSwitchModelRefreshRetryDelay = origDelay })
 
-	var attempts int
+	var attempts atomic.Int32
+	var countAttempts atomic.Bool
+	warmupHit := make(chan struct{})
+	var warmupOnce sync.Once
 	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/GetAvailableModels") {
-			attempts++
+			if countAttempts.Load() {
+				attempts.Add(1)
+			} else {
+				warmupOnce.Do(func() { close(warmupHit) })
+			}
 			http.Error(w, "unavailable", http.StatusServiceUnavailable)
 			return
 		}
 		http.NotFound(w, r)
 	})
+	t.Cleanup(p.Shutdown)
 
+	// Drain SetTestUpstream's background ensureLiveModels warmup before counting
+	// so it cannot race with RefreshLiveModelsAfterSwitch and inflate attempt counts.
+	select {
+	case <-warmupHit:
+	case <-time.After(2 * time.Second):
+		t.Fatal("timed out waiting for SetTestUpstream background model warmup")
+	}
+	liveModels.waitIdle(2 * time.Second)
+
+	countAttempts.Store(true)
 	start := time.Now()
 	p.RefreshLiveModelsAfterSwitch(t.Context())
 	elapsed := time.Since(start)
 
-	if attempts != 3 {
-		t.Fatalf("expected 3 refresh attempts, got %d", attempts)
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("expected 3 refresh attempts, got %d", got)
 	}
 	// Only 2 inter-attempt waits should occur (no trailing sleep after the 3rd attempt).
-	if elapsed < 25*time.Millisecond {
-		t.Fatalf("expected at least 2 retry waits (~30ms), got %v", elapsed)
+	if elapsed < 35*time.Millisecond {
+		t.Fatalf("expected at least 2 retry waits (~40ms), got %v", elapsed)
 	}
-	if elapsed > 300*time.Millisecond {
+	if elapsed > 450*time.Millisecond {
 		t.Fatalf("RefreshLiveModelsAfterSwitch took too long (%v); retry delay injection or trailing-sleep guard broken", elapsed)
 	}
 }

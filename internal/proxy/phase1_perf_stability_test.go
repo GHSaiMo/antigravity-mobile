@@ -69,18 +69,27 @@ func TestPhase1EnrichSummariesHierarchyStampAndSingleflight(t *testing.T) {
 	hierarchyMu.Lock()
 	origCache := hierarchyCache
 	origStamp := hierarchyDBStamp
+	origStampVal := hierarchyDBStampVal
+	origStampByPath := hierarchyDBStampByPath
 	hierarchyCache = make(map[string]hierarchyMeta)
 	hierarchyDBStamp = ""
+	hierarchyDBStampVal = sqliteDBStampKey{}
+	hierarchyDBStampByPath = make(map[string]sqliteDBStampKey)
 	hierarchyMu.Unlock()
 	t.Cleanup(func() {
 		hierarchyMu.Lock()
 		hierarchyCache = origCache
 		hierarchyDBStamp = origStamp
+		hierarchyDBStampVal = origStampVal
+		hierarchyDBStampByPath = origStampByPath
 		hierarchyMu.Unlock()
 	})
 
 	// 1. Cold concurrent burst: 12 callers must coalesce into 1 singleflight scan.
 	const workers = 12
+	var ready sync.WaitGroup
+	ready.Add(workers)
+	start := make(chan struct{})
 	var wg sync.WaitGroup
 	errs := make(chan string, workers*2)
 	for i := 0; i < workers; i++ {
@@ -91,6 +100,8 @@ func TestPhase1EnrichSummariesHierarchyStampAndSingleflight(t *testing.T) {
 				"p1-root":  {"status": "CASCADE_RUN_STATUS_RUNNING"},
 				"p1-child": {"status": "CASCADE_RUN_STATUS_COMPLETED"},
 			}
+			ready.Done()
+			<-start
 			EnrichSummariesHierarchy(context.Background(), sums)
 			if got := sums["p1-child"]["parentConversationId"]; got != "p1-root" {
 				errs <- fmt.Sprintf("expected parentConversationId=p1-root, got %v", got)
@@ -100,6 +111,8 @@ func TestPhase1EnrichSummariesHierarchyStampAndSingleflight(t *testing.T) {
 			}
 		}()
 	}
+	ready.Wait()
+	close(start)
 	wg.Wait()
 	close(errs)
 	for e := range errs {

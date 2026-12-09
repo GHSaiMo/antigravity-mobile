@@ -1610,6 +1610,13 @@ var postSwitchModelRefreshRetryDelay = 500 * time.Millisecond
 // RefreshLiveModelsAfterSwitch invalidates cached models and fetches the new account's
 // available models once Antigravity has relaunched and signed in.
 func (p *Proxy) RefreshLiveModelsAfterSwitch(ctx context.Context) {
+	p.mu.Lock()
+	prevWarmCancel := p.modelsWarmCancel
+	p.modelsWarmCancel = nil
+	p.mu.Unlock()
+	if prevWarmCancel != nil {
+		prevWarmCancel()
+	}
 	liveModels.invalidate()
 	p.invalidateDesktopRPCCaches()
 	p.userStatusMu.Lock()
