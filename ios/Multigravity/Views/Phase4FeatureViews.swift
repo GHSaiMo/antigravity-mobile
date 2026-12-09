@@ -1643,7 +1643,8 @@ public struct DesktopUpdateSheet: View {
                 startPollingGatewayUpdate(
                     gw: gw,
                     previousVersion: gSt.currentVersion ?? "",
-                    expectedVersion: gSt.targetVersion ?? gSt.latestVersion
+                    expectedVersion: gSt.targetVersion ?? gSt.latestVersion,
+                    resumingActiveUpdate: true
                 )
             }
         } catch let apiErr as APIError {
@@ -1700,10 +1701,16 @@ public struct DesktopUpdateSheet: View {
     }
 
     @MainActor
-    private func startPollingGatewayUpdate(gw: URL, previousVersion: String, expectedVersion: String?) {
+    private func startPollingGatewayUpdate(
+        gw: URL,
+        previousVersion: String,
+        expectedVersion: String?,
+        resumingActiveUpdate: Bool = false
+    ) {
         gatewayPollTask?.cancel()
         gatewayPollTask = Task { @MainActor in
             var sawRestarting = (gatewayStatus?.state == "restarting")
+            var sawActiveUpdate = resumingActiveUpdate || isApplyingGateway || (gatewayStatus?.isInProgress == true)
             var consecutiveErrors = 0
             var errorStartedAt: Date? = nil
             let startedAt = Date()
@@ -1741,11 +1748,13 @@ public struct DesktopUpdateSheet: View {
 
                     if st.state == "restarting" {
                         sawRestarting = true
+                        sawActiveUpdate = true
                         isWaitingGatewayReconnect = true
                         continue
                     }
 
                     if st.isInProgress {
+                        sawActiveUpdate = true
                         continue
                     }
 
@@ -1777,6 +1786,9 @@ public struct DesktopUpdateSheet: View {
                             versionGuard.observeSelfUpdateStatus(st)
                             onStatusUpdated?(status, st)
                         }
+                        if sawRestarting || versionChanged || reachedExpected {
+                            NotificationCenter.default.post(name: .gatewaySelfUpdateReconnected, object: nil)
+                        }
                         return
                     }
                 } catch {
@@ -1787,8 +1799,9 @@ public struct DesktopUpdateSheet: View {
                     if consecutiveErrors % 3 == 0 {
                         _ = await ConnectionManager.shared.probeEndpoints()
                     }
-                    // After entering restarting (or during binary swap), brief network disconnects are expected.
-                    if sawRestarting || isApplyingGateway {
+                    // After entering restarting (or observing an active self-update before restart),
+                    // brief network disconnects are expected while the host replaces & relaunches mgy.
+                    if sawRestarting || isApplyingGateway || sawActiveUpdate {
                         isWaitingGatewayReconnect = true
                         if now.timeIntervalSince(errorStartedAt ?? now) >= reconnectGrace && consecutiveErrors >= 15 {
                             isApplyingGateway = false

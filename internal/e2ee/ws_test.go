@@ -199,4 +199,17 @@ func TestHandleWS_DisconnectDeviceAndAllWS(t *testing.T) {
 	if _, _, err := connB.ReadMessage(); err == nil {
 		t.Fatalf("expected connB to be closed after DisconnectAllWS")
 	}
+
+	// Shutdown() must close active E2EE WS connections with CloseGoingAway (1001) instead of PolicyViolation.
+	connC := dialAuthed("dev-b", keyB)
+	defer connC.Close()
+	h.Shutdown()
+	_ = connC.SetReadDeadline(time.Now().Add(2 * time.Second))
+	_, _, shutdownErr := connC.ReadMessage()
+	if shutdownErr == nil {
+		t.Fatalf("expected connC to be closed after Shutdown")
+	}
+	if !websocket.IsCloseError(shutdownErr, websocket.CloseGoingAway) {
+		t.Fatalf("expected CloseGoingAway (1001) on Shutdown, got %v", shutdownErr)
+	}
 }

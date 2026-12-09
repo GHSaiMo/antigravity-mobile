@@ -1916,7 +1916,7 @@ func Run(ctx context.Context, opts Options) (*Result, error) {
 			}
 
 			if !o.SkipVerifyExec {
-				if err := verifyBinaryExecutable(ctx, stagedPath); err != nil {
+				if err := verifyBinaryExecutableForOS(ctx, stagedPath, o.GOOS); err != nil {
 					_ = os.Remove(stagedPath)
 					fmt.Fprintf(o.Out, i18n.T14For(l,
 						"⚠️  新版本二进制自检失败 (%v)，切换备用源...\n",
@@ -2465,8 +2465,28 @@ func prepareDarwinBinary(binPath string) {
 	_ = exec.Command("codesign", "-s", "-", "-f", binPath).Run()
 }
 
+var (
+	verifyExecTimeoutUnix    = 10 * time.Second
+	verifyExecTimeoutWindows = 20 * time.Second
+)
+
+func verifyBinaryTimeout(goos string) time.Duration {
+	if goos == "windows" {
+		return verifyExecTimeoutWindows
+	}
+	return verifyExecTimeoutUnix
+}
+
 func verifyBinaryExecutable(ctx context.Context, binPath string) error {
-	vctx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	return verifyBinaryExecutableForOS(ctx, binPath, runtime.GOOS)
+}
+
+func verifyBinaryExecutableForOS(ctx context.Context, binPath, goos string) error {
+	timeout := verifyBinaryTimeout(goos)
+	if timeout <= 0 {
+		timeout = 10 * time.Second
+	}
+	vctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	out, err := procutil.HideWindow(exec.CommandContext(vctx, binPath, "version")).CombinedOutput()
 	if err != nil {
@@ -2591,24 +2611,41 @@ func replaceBinary(stagedPath, targetPath, goos string) error {
 	// Best-effort removal of old binary (may still be locked if mgy is running; cleaned up next update).
 	_ = os.Remove(oldPath)
 
-	// Keep WindowsApps copy in sync when installed via scripts/install.ps1.
+	// Keep WindowsApps and ~/.local/bin copies in sync when installed via scripts/install.ps1.
 	syncWindowsAppsCopy(targetPath)
 	return nil
 }
 
 func syncWindowsAppsCopy(targetPath string) {
-	localAppData := strings.TrimSpace(os.Getenv("LOCALAPPDATA"))
-	if localAppData == "" {
+	syncWindowsSiblingCopy(targetPath, os.Getenv("LOCALAPPDATA"), func() string {
+		h, _ := os.UserHomeDir()
+		return h
+	}())
+}
+
+func syncWindowsSiblingCopy(targetPath, localAppData, homeDir string) {
+	cleanTarget := filepath.Clean(strings.TrimSpace(targetPath))
+	if cleanTarget == "" {
 		return
 	}
-	winAppsCopy := filepath.Join(localAppData, "Microsoft", "WindowsApps", "mgy.exe")
-	if strings.EqualFold(filepath.Clean(winAppsCopy), filepath.Clean(targetPath)) {
-		return
+	var candidates []string
+	if la := strings.TrimSpace(localAppData); la != "" {
+		candidates = append(candidates, filepath.Join(la, "Microsoft", "WindowsApps", "mgy.exe"))
 	}
-	if _, err := os.Stat(winAppsCopy); err != nil {
-		return
+	if hd := strings.TrimSpace(homeDir); hd != "" {
+		candidates = append(candidates, filepath.Join(hd, ".local", "bin", "mgy.exe"))
 	}
-	_ = copyFileBestEffort(targetPath, winAppsCopy)
+	for _, sibling := range candidates {
+		cleanSibling := filepath.Clean(sibling)
+		if strings.EqualFold(cleanSibling, cleanTarget) {
+			continue
+		}
+		fi, err := os.Stat(cleanSibling)
+		if err != nil || fi.IsDir() {
+			continue
+		}
+		_ = copyFileBestEffort(cleanTarget, cleanSibling)
+	}
 }
 
 func copyFileBestEffort(src, dst string) error {

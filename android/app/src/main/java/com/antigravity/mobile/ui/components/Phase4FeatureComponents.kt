@@ -823,10 +823,15 @@ fun HostUpdatesSubpageContent(
         onBusyChange?.invoke(isLoading || isGatewayBusy)
     }
 
-    fun startPollingGateway(previousVersion: String, expectedVersion: String?) {
+    fun startPollingGateway(
+        previousVersion: String,
+        expectedVersion: String?,
+        resumingActiveUpdate: Boolean = false
+    ) {
         pollJob?.cancel()
         pollJob = scope.launch {
             var sawRestarting = (gatewayStatus?.state == "restarting")
+            var sawActiveUpdate = resumingActiveUpdate || isApplyingGateway || (gatewayStatus?.isInProgress == true)
             var consecutiveErrors = 0
             var errorStartedAtMs = 0L
             val startedAtMs = SystemClock.elapsedRealtime()
@@ -862,10 +867,12 @@ fun HostUpdatesSubpageContent(
 
                     if (st.state == "restarting") {
                         sawRestarting = true
+                        sawActiveUpdate = true
                         isWaitingGatewayReconnect = true
                         continue
                     }
                     if (st.isInProgress) {
+                        sawActiveUpdate = true
                         continue
                     }
                     if (st.state == "failed") {
@@ -905,7 +912,7 @@ fun HostUpdatesSubpageContent(
                     if (consecutiveErrors % 3 == 0 && connectionManager != null && prefs != null) {
                         runCatching { connectionManager.probeEndpoints(prefs) }
                     }
-                    if (sawRestarting || isApplyingGateway) {
+                    if (sawRestarting || isApplyingGateway || sawActiveUpdate) {
                         isWaitingGatewayReconnect = true
                         if (nowMs - errorStartedAtMs >= reconnectGraceMs && consecutiveErrors >= 15) {
                             isApplyingGateway = false
@@ -951,7 +958,8 @@ fun HostUpdatesSubpageContent(
                         if (st.isInProgress) {
                             startPollingGateway(
                                 previousVersion = st.currentVersion.orEmpty(),
-                                expectedVersion = st.targetVersion ?: st.latestVersion
+                                expectedVersion = st.targetVersion ?: st.latestVersion,
+                                resumingActiveUpdate = true
                             )
                         }
                     }

@@ -3,7 +3,9 @@ package tunnel
 import (
 	"net/http"
 	"os"
+	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -289,6 +291,39 @@ func TestIsRevokedOrDeletedTunnelLogAndInvalidateCache(t *testing.T) {
 	}
 	if _, err := os.Stat(cacheFile); !os.IsNotExist(err) {
 		t.Errorf("expected cf_tunnel.json to be removed after markStaleCredentials, err=%v", err)
+	}
+}
+
+func TestCloudflareTunnelStop_WaitsForChildExit(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("uses POSIX sleep child process")
+	}
+	cmd := exec.Command("sleep", "30")
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start sleep: %v", err)
+	}
+	doneCh := make(chan struct{})
+	go func() {
+		_ = cmd.Wait()
+		close(doneCh)
+	}()
+
+	tun := &CloudflareTunnel{
+		running: true,
+		cmd:     cmd,
+		cmdDone: doneCh,
+	}
+	start := time.Now()
+	tun.Stop()
+	elapsed := time.Since(start)
+
+	select {
+	case <-doneCh:
+	default:
+		t.Fatalf("expected CloudflareTunnel.Stop() to wait until child exited (elapsed=%s)", elapsed)
+	}
+	if elapsed > 2*time.Second {
+		t.Fatalf("CloudflareTunnel.Stop() took too long to stop sleep child: %s", elapsed)
 	}
 }
 

@@ -589,7 +589,9 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	restartFn, restartMode := p.selfRestartConfig()
 	restartDelay := p.selfRestartDelay
 	if restartDelay <= 0 {
-		restartDelay = 600 * time.Millisecond
+		// Exceed the 1200ms client poll interval so active mobile/web pollers reliably observe
+		// state="restarting" before TCP/relay sockets drop during process handover.
+		restartDelay = 1500 * time.Millisecond
 	}
 
 	safeGo("selfUpdate.run", func() {

@@ -465,8 +465,19 @@ func (h *Handler) DisconnectDevice(deviceID string) {
 	}
 }
 
-// DisconnectAllWS forcefully closes all active E2EE WebSocket connections across all devices.
+// DisconnectAllWS forcefully closes all active E2EE WebSocket connections across all devices
+// using ClosePolicyViolation (used when paired devices are cleared).
 func (h *Handler) DisconnectAllWS() {
+	h.closeAllWSWithReason(websocket.ClosePolicyViolation, "devices_cleared")
+}
+
+// Shutdown gracefully closes all active E2EE WebSocket connections using CloseGoingAway
+// so clients recognize a normal gateway restart/shutdown rather than device revocation.
+func (h *Handler) Shutdown() {
+	h.closeAllWSWithReason(websocket.CloseGoingAway, "gateway shutting down")
+}
+
+func (h *Handler) closeAllWSWithReason(closeCode int, reason string) {
 	if h == nil {
 		return
 	}
@@ -484,7 +495,7 @@ func (h *Handler) DisconnectAllWS() {
 	h.activeWS = nil
 	h.wsMu.Unlock()
 
-	closePayload := websocket.FormatCloseMessage(websocket.ClosePolicyViolation, "devices_cleared")
+	closePayload := websocket.FormatCloseMessage(closeCode, reason)
 	for _, c := range conns {
 		if c == nil {
 			continue

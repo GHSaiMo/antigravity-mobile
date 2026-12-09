@@ -126,3 +126,41 @@ func TestHandleDesktopChangelog_AutoVersionAndGracefulFallback(t *testing.T) {
 		t.Fatalf("unexpected unavailable response: %+v", resp4)
 	}
 }
+
+type stubBackoffResetDiscoverer struct {
+	stubDiscoverer
+	resetCount int
+}
+
+func (s *stubBackoffResetDiscoverer) ResetBackoff() {
+	s.resetCount++
+}
+
+func TestHandleDesktopUpdateApply_ResetsInspectorBackoff(t *testing.T) {
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/exa.language_server_pb.LanguageServerService/GetUpdateStatus":
+			_, _ = w.Write([]byte(`{"status":{"currentVersion":"2.38.0","latestVersion":"2.39.0","updateAvailable":true}}`))
+		case "/exa.language_server_pb.LanguageServerService/ApplyUpdate":
+			_, _ = w.Write([]byte(`{"notifiedHost":true,"accepted":true}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	t.Cleanup(p.Shutdown)
+
+	resetter := &stubBackoffResetDiscoverer{
+		stubDiscoverer: stubDiscoverer{info: &inspector.InstanceInfo{PID: 1001, IsHealthy: true}},
+	}
+	p.insp = resetter
+
+	rec := httptest.NewRecorder()
+	p.HandleDesktopUpdate(rec, httptest.NewRequest(http.MethodPost, "/gateway/desktop/update/apply", strings.NewReader(`{"confirm":true}`)))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("ApplyUpdate status = %d, want 200; body=%s", rec.Code, rec.Body.String())
+	}
+	if resetter.resetCount != 1 {
+		t.Fatalf("expected ResetBackoff to be called once after ApplyUpdate, got %d", resetter.resetCount)
+	}
+}

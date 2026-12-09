@@ -19,6 +19,7 @@ import (
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/updater"
 )
 
@@ -322,6 +323,11 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			Accepted     bool `json:"accepted"`
 		}
 		_ = json.Unmarshal(body, &up)
+		if p.insp != nil {
+			if br, ok := p.insp.(inspector.BackoffResetter); ok {
+				br.ResetBackoff()
+			}
+		}
 		msg := i18n.T14For(
 			uiLang,
 			"已通知桌面端应用更新并重启",

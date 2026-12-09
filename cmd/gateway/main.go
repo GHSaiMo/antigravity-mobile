@@ -430,13 +430,22 @@ func runGatewayServer(args []string) {
 	runGatewayServerWithMode(modeStandalone, args)
 }
 
+type gatewayRunResult struct {
+	restartBinaryPath string
+	rotLog            *logx.RotatingFileWriter
+}
+
 func runGatewayServerWithMode(mode gatewayMode, args []string) {
-	if restartBinaryPath := runGatewayServerOnce(mode, args); restartBinaryPath != "" {
-		performSelfRestart(restartBinaryPath)
+	res := runGatewayServerOnce(mode, args)
+	if res.restartBinaryPath != "" {
+		performSelfRestart(res.restartBinaryPath, res.rotLog)
+		if res.rotLog != nil {
+			_ = res.rotLog.Close()
+		}
 	}
 }
 
-func runGatewayServerOnce(mode gatewayMode, args []string) string {
+func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	// ==============================================================================
 	// 启动项配置参数定义与中文说明
 	// 1. host: 监听主机/IP 地址。默认 "" 监听本机所有 IPv4 接口；设为 127.0.0.1 则仅限本机访问
@@ -856,12 +865,19 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		i18n.SetLang(*langFlag)
 	}
 
+	var rotLog *logx.RotatingFileWriter
+	keepLogOpenForRestart := false
 	if logFilePath := strings.TrimSpace(*logFileFlag); logFilePath != "" {
-		rotLog, logErr := logx.NewRotatingFileWriter(logFilePath, logx.DefaultLogMaxBytes)
+		rl, logErr := logx.NewRotatingFileWriter(logFilePath, logx.DefaultLogMaxBytes)
 		if logErr != nil {
 			fmt.Fprintf(os.Stderr, "⚠️  Failed to open log file %s: %v\n", logFilePath, logErr)
 		} else {
-			defer rotLog.Close()
+			rotLog = rl
+			defer func() {
+				if rotLog != nil && !keepLogOpenForRestart {
+					_ = rotLog.Close()
+				}
+			}()
 			logx.Init(io.MultiWriter(os.Stderr, rotLog))
 		}
 	}
@@ -3415,27 +3431,55 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 	}
 	stopCFTunnel()
 
-	// 2. Gracefully close all tracked WebSocket connections so server.Shutdown can drain
+	// 2. Gracefully close all tracked WebSocket connections (proxy + outer E2EE WS) so HTTP servers can drain
 	p.Shutdown()
 	if cliProxy != nil {
 		cliProxy.Shutdown()
 	}
-
-	// 3. Shutdown HTTP servers with 10s timeout (hijacked WS conns already closed)
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	_ = relayServer.Shutdown(ctx)
-	if innerWSServer != nil {
-		_ = innerWSServer.Shutdown(ctx)
+	if eh := e2eeHandlerRef.Load(); eh != nil {
+		eh.Shutdown()
 	}
-	if tlsServer != nil {
-		if err := tlsServer.Shutdown(ctx); err != nil {
-			slog.Warn("Native TLS server shutdown error", "err", err)
+
+	// 3. Shutdown all HTTP servers concurrently with a bounded timeout, forcing Close() on any
+	// server that still has non-WS streaming requests after the deadline so restart never stalls.
+	shutdownTimeout := 10 * time.Second
+	if restartBinaryPath != "" {
+		shutdownTimeout = 6 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	shutdownHTTPServer := func(name string, srv *http.Server, warnOnErr bool) {
+		if srv == nil {
+			return
+		}
+		if err := srv.Shutdown(ctx); err != nil {
+			if warnOnErr {
+				slog.Warn(name+" shutdown error, forcing close", "err", err)
+			}
+			_ = srv.Close()
 		}
 	}
-	if err := server.Shutdown(ctx); err != nil {
-		slog.Warn("Server shutdown error", "err", err)
+	var srvWG sync.WaitGroup
+	for _, item := range []struct {
+		name string
+		srv  *http.Server
+		warn bool
+	}{
+		{name: "Relay server", srv: relayServer, warn: false},
+		{name: "Inner E2EE WS server", srv: innerWSServer, warn: false},
+		{name: "Native TLS server", srv: tlsServer, warn: true},
+		{name: "Server", srv: server, warn: true},
+	} {
+		if item.srv == nil {
+			continue
+		}
+		srvWG.Add(1)
+		go func(name string, srv *http.Server, warn bool) {
+			defer srvWG.Done()
+			shutdownHTTPServer(name, srv, warn)
+		}(item.name, item.srv, item.warn)
 	}
+	srvWG.Wait()
 	// Note: runtime metadata removal and instLock.Release() run in the outermost defer registered
 	// at the top of runGatewayServerOnce — strictly AFTER deferred authStore/cacheAuditor/listener
 	// cleanup completes and strictly BEFORE runGatewayServerWithMode invokes performSelfRestart.
@@ -3455,7 +3499,11 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		"✅ Gateway berhenti dengan bersih.",
 		"✅ หยุดเกตเวย์เรียบร้อยแล้ว",
 	))
-	return restartBinaryPath
+	if restartBinaryPath != "" {
+		keepLogOpenForRestart = true
+		return gatewayRunResult{restartBinaryPath: restartBinaryPath, rotLog: rotLog}
+	}
+	return gatewayRunResult{}
 }
 
 func formatPIDList(pids []int) string {

@@ -1000,6 +1000,7 @@ public extension Notification.Name {
     static let startNewSessionForWorkspace = Notification.Name("startNewSessionForWorkspace")
     static let startAutomationPromptSession = Notification.Name("startAutomationPromptSession")
     static let startGatewayUpgradeAgentSession = Notification.Name("startGatewayUpgradeAgentSession")
+    static let gatewaySelfUpdateReconnected = Notification.Name("gatewaySelfUpdateReconnected")
     static let openAccountQuotaSheet = Notification.Name("openAccountQuotaSheet")
 }
 

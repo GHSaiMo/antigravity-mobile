@@ -1303,3 +1303,53 @@ func TestFetchChecksums_HedgedAPIRaceOnHungChecksumsTxt(t *testing.T) {
 		t.Fatalf("FetchChecksums waited too long for hung checksums.txt: %s", time.Since(start))
 	}
 }
+
+func TestVerifyBinaryTimeout_PlatformBudgets(t *testing.T) {
+	if got := verifyBinaryTimeout("windows"); got != 20*time.Second {
+		t.Fatalf("verifyBinaryTimeout(windows) = %s, want 20s", got)
+	}
+	if got := verifyBinaryTimeout("linux"); got != 10*time.Second {
+		t.Fatalf("verifyBinaryTimeout(linux) = %s, want 10s", got)
+	}
+	if got := verifyBinaryTimeout("darwin"); got != 10*time.Second {
+		t.Fatalf("verifyBinaryTimeout(darwin) = %s, want 10s", got)
+	}
+}
+
+func TestSyncWindowsSiblingCopy_Bidirectional(t *testing.T) {
+	root := t.TempDir()
+	homeDir := filepath.Join(root, "home")
+	localAppData := filepath.Join(root, "localappdata")
+	localBin := filepath.Join(homeDir, ".local", "bin", "mgy.exe")
+	winApps := filepath.Join(localAppData, "Microsoft", "WindowsApps", "mgy.exe")
+
+	if err := os.MkdirAll(filepath.Dir(localBin), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(winApps), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(localBin, []byte("v2-from-localbin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(winApps, []byte("v1-old"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+
+	// Direction 1: .local/bin -> WindowsApps
+	syncWindowsSiblingCopy(localBin, localAppData, homeDir)
+	gotWinApps, err := os.ReadFile(winApps)
+	if err != nil || string(gotWinApps) != "v2-from-localbin" {
+		t.Fatalf("WindowsApps copy = (%q, %v), want v2-from-localbin", string(gotWinApps), err)
+	}
+
+	// Direction 2: WindowsApps -> .local/bin
+	if err := os.WriteFile(winApps, []byte("v3-from-winapps"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	syncWindowsSiblingCopy(winApps, localAppData, homeDir)
+	gotLocalBin, err := os.ReadFile(localBin)
+	if err != nil || string(gotLocalBin) != "v3-from-winapps" {
+		t.Fatalf("localBin copy = (%q, %v), want v3-from-winapps", string(gotLocalBin), err)
+	}
+}

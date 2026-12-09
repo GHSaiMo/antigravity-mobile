@@ -8,15 +8,29 @@ import (
 )
 
 func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
-	script := buildWindowsTaskRestartHelperScript(10444, "MultigravityGateway", "")
+	script := buildWindowsTaskRestartHelperScript(
+		10444,
+		"MultigravityGateway",
+		"",
+		`C:\Users\Alice Smith\.local\bin\mgy.exe`,
+		[]string{"run", "-log-file", `C:\Users\Alice's PC\service.log`},
+		`C:\Users\Alice Smith\.multigravity`,
+	)
 	for _, want := range []string{
-		"Wait-Process -Id 10444 -Timeout 15",
+		"Wait-Process -Id 10444 -Timeout 20",
 		"New-Object -ComObject Schedule.Service",
 		"$folder.GetTask('MultigravityGateway')",
 		"if ([int]$task.State -ne 4) { break }",
-		"$task.Run($null)",
+		"$task.Stop(0)",
+		"schtasks.exe /end /tn 'MultigravityGateway'",
+		"$rt = $task.Run($null)",
+		"if ($null -ne $rt)",
 		"schtasks.exe /run /tn 'MultigravityGateway'",
-		"if ([int]$task.State -eq 4) { break }",
+		"$restarted = $true",
+		"if (-not $restarted)",
+		`$mgyExe = 'C:\Users\Alice Smith\.local\bin\mgy.exe'`,
+		`$mgyParams.ArgumentList = 'run -log-file "C:\Users\Alice''s PC\service.log"'`,
+		"Start-Process @mgyParams",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("task restart helper script missing %q:\n%s", want, script)
@@ -26,12 +40,15 @@ func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
 		t.Fatalf("did not expect DeleteTask when onceTaskName is empty:\n%s", script)
 	}
 
-	onceScript := buildWindowsTaskRestartHelperScript(42, "O'BrienTask", "O'BrienTaskRestartOnce")
+	onceScript := buildWindowsTaskRestartHelperScript(42, "O'BrienTask", "O'BrienTaskRestartOnce", "", nil, "")
 	if !strings.Contains(onceScript, "$folder.GetTask('O''BrienTask')") {
 		t.Fatalf("expected single quotes to be escaped in task name:\n%s", onceScript)
 	}
 	if !strings.Contains(onceScript, "$folder.DeleteTask('O''BrienTaskRestartOnce', 0)") {
 		t.Fatalf("expected self-deleting one-shot cleanup in script:\n%s", onceScript)
+	}
+	if strings.Contains(onceScript, "if (-not $restarted)") {
+		t.Fatalf("did not expect direct-spawn fallback when fallbackTarget is empty:\n%s", onceScript)
 	}
 }
 
@@ -102,6 +119,8 @@ func TestBuildWindowsOneShotTaskScript(t *testing.T) {
 		"if ([int]$td.Principal.LogonType -eq 3 -and (Test-Path -LiteralPath $conhost))",
 		"--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand QUJD",
 		"$folder.RegisterTaskDefinition('MultigravityGatewayRestartOnce', $td, 6, $null, $null, $td.Principal.LogonType)",
+		"$td.Principal.LogonType = 3",
+		"$folder.RegisterTaskDefinition('MultigravityGatewayRestartOnce', $td, 6, $null, $null, 3)",
 		winOneShotOKMarker,
 	} {
 		if !strings.Contains(script, want) {
@@ -121,18 +140,23 @@ func TestBuildWindowsSpawnRestartHelperScript(t *testing.T) {
 	script := buildWindowsSpawnRestartHelperScript(
 		7788,
 		`C:\Users\Alice Smith\.local\bin\mgy.exe`,
-		[]string{"run", "-log-file", `C:\Users\Alice's PC\service.log`},
+		[]string{"run", "-log-file", `C:\Users\Alice's PC\service.log`, "-name", `My "Homelab" Node`},
 		`C:\Users\Alice Smith\.multigravity`,
 	)
 	for _, want := range []string{
-		"Wait-Process -Id 7788 -Timeout 15",
-		`Start-Process -FilePath 'C:\Users\Alice Smith\.local\bin\mgy.exe'`,
-		`-ArgumentList @('run', '-log-file', 'C:\Users\Alice''s PC\service.log')`,
-		`-WorkingDirectory 'C:\Users\Alice Smith\.multigravity'`,
-		"-WindowStyle Hidden",
+		"Wait-Process -Id 7788 -Timeout 20",
+		`$mgyExe = 'C:\Users\Alice Smith\.local\bin\mgy.exe'`,
+		`$mgyParams = @{ FilePath = $mgyExe; WindowStyle = 'Hidden' }`,
+		`$mgyParams.ArgumentList = 'run -log-file "C:\Users\Alice''s PC\service.log" -name "My \"Homelab\" Node"'`,
+		`$mgyWd = 'C:\Users\Alice Smith\.multigravity'`,
+		`if (Test-Path -LiteralPath $mgyWd) { $mgyParams.WorkingDirectory = $mgyWd }`,
+		`Start-Process @mgyParams`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("spawn restart helper script missing %q:\n%s", want, script)
 		}
+	}
+	if strings.Contains(script, "-ArgumentList @(") {
+		t.Fatalf("spawn restart helper must not pass string[] -ArgumentList (breaks spaces in PS 5.1):\n%s", script)
 	}
 }

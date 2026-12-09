@@ -774,6 +774,12 @@ public struct ConversationListView: View {
                 navigationPath = [item]
             }
         }
+        .onReceive(NotificationCenter.default.publisher(for: .gatewaySelfUpdateReconnected)) { _ in
+            guard AppSettings.shared.isPaired, !AppSettings.shared.isDemoMode else { return }
+            Task {
+                await viewModel.retrySync()
+            }
+        }
         .onReceive(NotificationCenter.default.publisher(for: .startGatewayUpgradeAgentSession)) { notif in
             let promptText = (notif.object as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             guard !promptText.isEmpty else { return }
