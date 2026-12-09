@@ -68,6 +68,7 @@ public struct MarkdownContentView: View {
     @Environment(\.markdownFontScaleMultiplier) var markdownFontScaleMultiplier
     @Environment(\.markdownBlockSpacing) var markdownBlockSpacing
     @Environment(\.markdownAllowLazyBlockStack) var markdownAllowLazyBlockStack
+    @Environment(\.openURL) private var parentOpenURL
 
     private var fontScale: AppSettings.FontSizeScale {
         isShareExport ? .standard : AppSettings.shared.fontSizeScale
@@ -129,6 +130,17 @@ public struct MarkdownContentView: View {
             isEnabled: onImageTap == nil,
             previewImage: $internalPreviewImage
         ))
+        .environment(\.openURL, OpenURLAction { url in
+            if let copyEntry = InlineCopyActionRegistry.shared.resolve(url) {
+                performInlineCopy(copyEntry)
+                return .handled
+            }
+            if InlineCopyActionRegistry.isInternalCopyURL(url) {
+                return .handled
+            }
+            parentOpenURL(url)
+            return .handled
+        })
     }
 
     @ViewBuilder

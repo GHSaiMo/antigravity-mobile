@@ -148,6 +148,7 @@ public struct GitHubPRPillBadge: View {
 
 public struct InlineGitHubPRPillsSection: View {
     @Environment(\.openURL) private var openURL
+    @Environment(\.openGitHubPRDetail) private var openGitHubPRDetail
     public let content: String
 
     @State private var resolved: [String: GitPullRequestItem] = [:]
@@ -181,7 +182,11 @@ public struct InlineGitHubPRPillsSection: View {
                         )
                         Button {
                             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            openURL(ref.url)
+                            if let openGitHubPRDetail {
+                                openGitHubPRDetail(ref.url)
+                            } else {
+                                openURL(ref.url)
+                            }
                         } label: {
                             HStack(spacing: 5) {
                                 GitHubPRPillBadge(item: item, compact: true)
@@ -437,7 +442,7 @@ enum CompactMarkdownPreviewRenderer {
         let normalized = normalize(raw)
         guard !normalized.isEmpty else { return AttributedString() }
         let processed = MathSymbolProcessor.process(normalized)
-        var attr = MarkdownContentView.renderInlineMarkdown(processed, size: fontSize)
+        var attr = MarkdownContentView.renderInlineMarkdown(processed, size: fontSize, enableInlineCopyLinks: false)
         // Strip interactive link attributes so tapping anywhere on the compact card opens the branch.
         let linkRanges = attr.runs.compactMap { $0.link != nil ? $0.range : nil }
         for range in linkRanges {

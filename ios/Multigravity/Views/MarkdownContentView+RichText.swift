@@ -116,6 +116,7 @@ extension MarkdownContentView {
             let sizeCenti: Int
             let weight: Font.Weight
             let schemeTag: Int
+            let enableInlineCopyLinks: Bool
         }
 
         static let shared = InlineMarkdownCache()
@@ -192,6 +193,7 @@ extension MarkdownContentView {
             let sizeCenti: Int
             let weight: Font.Weight
             let schemeTag: Int
+            let enableInlineCopyLinks: Bool
         }
 
         struct Entry {
@@ -396,7 +398,8 @@ extension MarkdownContentView {
         weight: Font.Weight = .regular,
         colorScheme: ColorScheme? = nil,
         inlineMathImages: [String: RenderedMathFormula] = [:],
-        isStreaming: Bool = false
+        isStreaming: Bool = false,
+        enableInlineCopyLinks: Bool = true
     ) -> Text {
         let hasInlineMathDelimiters = rawText.contains("$") || rawText.contains(#"\("#) || rawText.contains(#"\["#)
         let canUsePreparedCache = inlineMathImages.isEmpty && !hasInlineMathDelimiters
@@ -405,10 +408,13 @@ extension MarkdownContentView {
                 rawText: rawText,
                 sizeCenti: Int(size * 100),
                 weight: weight,
-                schemeTag: schemeCacheTag(colorScheme)
+                schemeTag: schemeCacheTag(colorScheme),
+                enableInlineCopyLinks: enableInlineCopyLinks
             )
             : nil
-        if let key = preparedKey, let cached = RichTextPreparedCache.shared.get(key, isStreaming: isStreaming) {
+        if let key = preparedKey,
+           let cached = RichTextPreparedCache.shared.get(key, isStreaming: isStreaming),
+           (!enableInlineCopyLinks || InlineCopyActionRegistry.shared.allInternalCopyLinksAlive(in: cached.attr)) {
             return buildText(from: cached.attr, icons: cached.icons, size: size)
         }
 
@@ -523,7 +529,14 @@ extension MarkdownContentView {
             text = autoLinkBareLocalPaths(in: text)
         }
         
-        var attr = renderInlineMarkdownNormalized(text, size: size, weight: weight, colorScheme: colorScheme, isStreaming: isStreaming)
+        var attr = renderInlineMarkdownNormalized(
+            text,
+            size: size,
+            weight: weight,
+            colorScheme: colorScheme,
+            isStreaming: isStreaming,
+            enableInlineCopyLinks: enableInlineCopyLinks
+        )
         
         enum InlineOverlayOp {
             case icon(name: String, at: AttributedString.Index)
@@ -769,7 +782,7 @@ extension MarkdownContentView {
     }
     
     /// Splits text into inline code segments (wrapped in backticks) and regular markdown text segments.
-    public static func splitCodeSpans(in text: String) -> [(content: String, isCode: Bool)] {
+    public nonisolated static func splitCodeSpans(in text: String) -> [(content: String, isCode: Bool)] {
         guard text.contains("`") else {
             return [(content: text, isCode: false)]
         }
@@ -2015,11 +2028,23 @@ extension MarkdownContentView {
         return UIColor(red: 1.0, green: 0.84, blue: 0.04, alpha: alpha)
     })
 
-    public static func renderInlineMarkdown(_ text: String, size: CGFloat = 15, weight: Font.Weight = .regular, colorScheme: ColorScheme? = nil) -> AttributedString {
+    public static func renderInlineMarkdown(
+        _ text: String,
+        size: CGFloat = 15,
+        weight: Font.Weight = .regular,
+        colorScheme: ColorScheme? = nil,
+        enableInlineCopyLinks: Bool = true
+    ) -> AttributedString {
         let sanitized = InlineCopyActionRegistry.stripSpoofedInternalLinks(in: text)
         let textWithBreaks = replaceHtmlBreaks(in: sanitized)
         let unwrappedText = unwrapBacktickBold(in: textWithBreaks)
-        return renderInlineMarkdownNormalized(unwrappedText, size: size, weight: weight, colorScheme: colorScheme)
+        return renderInlineMarkdownNormalized(
+            unwrappedText,
+            size: size,
+            weight: weight,
+            colorScheme: colorScheme,
+            enableInlineCopyLinks: enableInlineCopyLinks
+        )
     }
 
     /// Strips `<16-hex>-` prefixes from WeChat chat archive display references in link labels,
@@ -2096,7 +2121,8 @@ extension MarkdownContentView {
         size: CGFloat = 15,
         weight: Font.Weight = .regular,
         colorScheme: ColorScheme? = nil,
-        isStreaming: Bool = false
+        isStreaming: Bool = false,
+        enableInlineCopyLinks: Bool = true
     ) -> AttributedString {
         let sanitizedInput = InlineCopyActionRegistry.stripSpoofedInternalLinks(in: unwrappedText)
         let displayCleaned = stripWeChatDisplayPrefixes(in: sanitizedInput)
@@ -2112,9 +2138,11 @@ extension MarkdownContentView {
             text: displayCleaned,
             sizeCenti: Int(size * 100),
             weight: weight,
-            schemeTag: schemeTag
+            schemeTag: schemeTag,
+            enableInlineCopyLinks: enableInlineCopyLinks
         )
-        if let cached = InlineMarkdownCache.shared.get(cacheKey, isStreaming: isStreaming) {
+        if let cached = InlineMarkdownCache.shared.get(cacheKey, isStreaming: isStreaming),
+           (!enableInlineCopyLinks || InlineCopyActionRegistry.shared.allInternalCopyLinksAlive(in: cached)) {
             return cached
         }
         
@@ -2180,7 +2208,9 @@ extension MarkdownContentView {
                 }
                 let plainHighlightText = String(attr[innerRange].characters)
                 if !plainHighlightText.isEmpty {
-                    let copyURL = InlineCopyActionRegistry.shared.register(text: plainHighlightText, kind: .highlight)
+                    let copyURL = enableInlineCopyLinks
+                        ? InlineCopyActionRegistry.shared.register(text: plainHighlightText, kind: .highlight, isStreaming: isStreaming)
+                        : nil
                     let subRuns: [(range: Range<AttributedString.Index>, hasLink: Bool, isCode: Bool, isBold: Bool, isItalic: Bool)] = attr[innerRange].runs.map { run in
                         (
                             range: run.range,
@@ -2191,9 +2221,12 @@ extension MarkdownContentView {
                         )
                     }
                     for sub in subRuns {
-                        attr[sub.range].backgroundColor = highlightBgColor
+                        if !sub.isCode {
+                            attr[sub.range].backgroundColor = highlightBgColor
+                        }
                         if !sub.hasLink && !sub.isCode {
-                            var highlightFont = Font.system(size: size, weight: sub.isBold ? .bold : .medium)
+                            let highlightWeight: Font.Weight = sub.isBold ? .bold : (weight == .regular ? .medium : weight)
+                            var highlightFont = Font.system(size: size, weight: highlightWeight)
                             if sub.isItalic {
                                 highlightFont = highlightFont.italic()
                             }
@@ -2222,6 +2255,15 @@ extension MarkdownContentView {
         let styledRuns: [(range: Range<AttributedString.Index>, link: URL?, intent: InlinePresentationIntent?)] = attr.runs.map { run in
             (range: run.range, link: run.link, intent: run.inlinePresentationIntent)
         }
+        var activeExternalURL: URL? = nil
+        var activeExternalLabel = ""
+        func flushExternalLinkLabel() {
+            if enableInlineCopyLinks, !isStreaming, let url = activeExternalURL {
+                InlineCopyActionRegistry.shared.registerExternalLinkTitle(activeExternalLabel, for: Self.canonicalWebURL(url))
+            }
+            activeExternalURL = nil
+            activeExternalLabel = ""
+        }
         for run in styledRuns {
             let isBold = (run.intent?.contains(.stronglyEmphasized) == true) || weight == .bold
             let runWeight: Font.Weight = isBold ? .bold : .medium
@@ -2233,15 +2275,32 @@ extension MarkdownContentView {
                 if linkStr.contains("implementation_plan") || linkStr.contains("walkthrough") {
                     attr[run.range].backgroundColor = Color.blue.opacity(0.12)
                 }
-            } else if run.link == nil, let intent = run.intent, intent.contains(.code) {
-                attr[run.range].foregroundColor = codeFgColor
-                attr[run.range].font = .system(size: size * 0.88, weight: runWeight, design: .monospaced)
-                let rawCode = String(attr[run.range].characters)
-                if let copyURL = InlineCopyActionRegistry.shared.register(text: rawCode, kind: .code) {
-                    attr[run.range].link = copyURL
+                if Self.isExternalWebURL(link) {
+                    if let current = activeExternalURL, current == link {
+                        activeExternalLabel += String(attr[run.range].characters)
+                    } else {
+                        flushExternalLinkLabel()
+                        activeExternalURL = link
+                        activeExternalLabel = String(attr[run.range].characters)
+                    }
+                } else {
+                    flushExternalLinkLabel()
+                }
+            } else {
+                flushExternalLinkLabel()
+                if run.link == nil, let intent = run.intent, intent.contains(.code) {
+                    attr[run.range].foregroundColor = codeFgColor
+                    attr[run.range].font = .system(size: size * 0.88, weight: runWeight, design: .monospaced)
+                    if enableInlineCopyLinks {
+                        let rawCode = String(attr[run.range].characters)
+                        if let copyURL = InlineCopyActionRegistry.shared.register(text: rawCode, kind: .code, isStreaming: isStreaming) {
+                            attr[run.range].link = copyURL
+                        }
+                    }
                 }
             }
         }
+        flushExternalLinkLabel()
         InlineMarkdownCache.shared.set(cacheKey, value: attr, isStreaming: isStreaming)
         return attr
     }

@@ -494,7 +494,8 @@ extension ChatView {
         if isExternalWeb {
             let webURL = MarkdownContentView.canonicalWebURL(url)
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            pendingExternalLink = PendingExternalLink(url: webURL, displayTitle: nil)
+            let title = InlineCopyActionRegistry.shared.resolveExternalLinkTitle(for: webURL)
+            pendingExternalLink = PendingExternalLink(url: webURL, displayTitle: title)
             return .handled
         }
 

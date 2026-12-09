@@ -392,7 +392,8 @@ public struct MarkdownViewerSheet: View {
             if MarkdownContentView.isExternalWebURL(url) {
                 let webURL = MarkdownContentView.canonicalWebURL(url)
                 UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                pendingExternalLink = PendingExternalLink(url: webURL, displayTitle: nil)
+                let title = InlineCopyActionRegistry.shared.resolveExternalLinkTitle(for: webURL)
+                pendingExternalLink = PendingExternalLink(url: webURL, displayTitle: title)
                 return .handled
             }
             let clean = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -435,6 +436,9 @@ public struct MarkdownViewerSheet: View {
             return .systemAction
         })
         .onChange(of: data.uri) { _, _ in
+            pendingExternalLink = nil
+        }
+        .onDisappear {
             pendingExternalLink = nil
         }
         .externalLinkActionDialog(pending: $pendingExternalLink) { url in

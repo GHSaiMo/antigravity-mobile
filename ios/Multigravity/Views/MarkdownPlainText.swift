@@ -59,7 +59,7 @@ public enum MarkdownPlainText {
 
     static func inline(_ text: String) -> String {
         let processed = MathSymbolProcessor.process(text)
-        let attr = MarkdownContentView.renderInlineMarkdown(processed)
+        let attr = MarkdownContentView.renderInlineMarkdown(processed, enableInlineCopyLinks: false)
         return String(attr.characters).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }

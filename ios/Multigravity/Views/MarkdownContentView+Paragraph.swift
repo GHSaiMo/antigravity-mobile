@@ -45,7 +45,8 @@ struct MathAwareInlineTextView: View {
                     size: size,
                     weight: weight,
                     colorScheme: colorScheme,
-                    isStreaming: isStreaming
+                    isStreaming: isStreaming,
+                    enableInlineCopyLinks: !isShareExport
                 )
             )
         } else {
@@ -59,7 +60,8 @@ struct MathAwareInlineTextView: View {
                     weight: weight,
                     colorScheme: colorScheme,
                     inlineMathImages: inlineMathImages,
-                    isStreaming: isStreaming
+                    isStreaming: isStreaming,
+                    enableInlineCopyLinks: !isShareExport
                 )
             )
             .task(id: taskKey) {
@@ -235,6 +237,10 @@ extension MarkdownContentView {
                 prefix = String(prefix.dropLast(2))
                 strippedLength = 2
             } else if prefix.hasSuffix("`") && suffixPreview.hasPrefix("`") {
+                prefix = String(prefix.dropLast(1))
+                strippedLength = 1
+            } else if prefix.hasSuffix(String(MarkdownContentView.highlightStartMarker))
+                && suffixPreview.hasPrefix(String(MarkdownContentView.highlightEndMarker)) {
                 prefix = String(prefix.dropLast(1))
                 strippedLength = 1
             }

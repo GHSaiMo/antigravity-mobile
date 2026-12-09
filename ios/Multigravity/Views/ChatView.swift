@@ -1014,6 +1014,9 @@ public struct ChatView: View {
             .environment(\.openURL, OpenURLAction { url in
                 handleURLTap(url)
             })
+            .environment(\.openGitHubPRDetail) { url in
+                selectedGitHubPRItem = IdentifiableURL(url: MarkdownContentView.canonicalWebURL(url))
+            }
             .environment(\.currentCascadeId, viewModel.cascadeId)
     }
 
