@@ -1628,8 +1628,12 @@
         label.innerHTML = `${escapeHtml(termPrefix)}: <span class="monospaced">${escapeHtml(terminalId)}</span>`;
       }
       if (this.activeTerminalWs) {
-        try { this.activeTerminalWs.close(); } catch (_) {}
+        const oldWs = this.activeTerminalWs;
         this.activeTerminalWs = null;
+        oldWs.onmessage = null;
+        oldWs.onerror = null;
+        oldWs.onclose = null;
+        try { oldWs.close(); } catch (_) {}
       }
       const ticketParam = await this.acquireWsTicketQueryParam("&");
       if (mySeq !== this._termStreamSeq || this.activeTerminalId !== terminalId) return;
@@ -1637,6 +1641,7 @@
       const ws = new WebSocket(`${proto}//${location.host}/gateway/terminal/stream?terminalId=${encodeURIComponent(terminalId)}${ticketParam}`);
       this.activeTerminalWs = ws;
       ws.onmessage = (ev) => {
+        if (this.activeTerminalWs !== ws) return;
         try {
           const msg = JSON.parse(ev.data);
           // Antigravity 2.39.0: update terminal header dynamically from live program titles.
@@ -1653,10 +1658,12 @@
           const chunk = msg.output || msg.data || msg.chunk || "";
           if (chunk) {
             this.terminalLogs[terminalId] = ((this.terminalLogs[terminalId] || "") + chunk).slice(-8000);
-            const pre = document.getElementById("p3-term-log");
-            if (pre) {
-              pre.textContent = this.terminalLogs[terminalId];
-              pre.scrollTop = pre.scrollHeight;
+            if (this.activeTerminalId === terminalId) {
+              const pre = document.getElementById("p3-term-log");
+              if (pre) {
+                pre.textContent = this.terminalLogs[terminalId];
+                pre.scrollTop = pre.scrollHeight;
+              }
             }
           }
         } catch (_) {}

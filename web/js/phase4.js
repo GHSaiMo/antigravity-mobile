@@ -181,6 +181,7 @@
     },
 
     async openBrowserTab(tabId, navigateUrl) {
+      const openSeq = (this._bv.openSeq = (this._bv.openSeq || 0) + 1);
       if (this._bv.pollTimer) {
         clearInterval(this._bv.pollTimer);
         this._bv.pollTimer = 0;
@@ -212,6 +213,7 @@
       try {
         const tRes = await fetch("/gateway/browser/tabs");
         const tData = await tRes.json().catch(() => ({}));
+        if (!this._bv.open || this._bv.openSeq !== openSeq) return;
         this._bv.tabs = Array.isArray(tData.tabs) ? tData.tabs : [];
         const sel = document.getElementById("p4-bv-tabs");
         if (sel) {
@@ -229,13 +231,24 @@
           body: JSON.stringify({ tabId: chosen, leaseSeconds: 60 }),
         });
         const oData = await oRes.json().catch(() => ({}));
+        const openedTabId = oData.tab?.tabId || chosen;
+        if (!this._bv.open || this._bv.openSeq !== openSeq) {
+          if (oRes.ok && oData.sessionId) {
+            fetch("/gateway/browser/close", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ sessionId: oData.sessionId, tabId: openedTabId }),
+            }).catch(() => {});
+          }
+          return;
+        }
         if (!oRes.ok || !oData.sessionId) {
           this.setBrowserNotice(oData.error || _t("宿主浏览器未启动或无可用标签页"), true);
           loading?.classList.add("hidden");
           return;
         }
         this._bv.sessionId = oData.sessionId;
-        this._bv.tabId = oData.tab?.tabId || chosen;
+        this._bv.tabId = openedTabId;
         if (sel && this._bv.tabId) sel.value = this._bv.tabId;
         const urlEl = document.getElementById("p4-bv-url");
         if (urlEl) urlEl.value = navigateUrl || oData.tab?.url || "";
@@ -245,10 +258,15 @@
         } else {
           await this.pullBrowserFrame();
         }
+        if (!this._bv.open || this._bv.openSeq !== openSeq) return;
         this.ensureBrowserVisibilityBinding();
         this._bv.renewTick = 0;
+        if (this._bv.pollTimer) {
+          clearInterval(this._bv.pollTimer);
+          this._bv.pollTimer = 0;
+        }
         this._bv.pollTimer = setInterval(() => {
-          if (!this._bv.open) return;
+          if (!this._bv.open || this._bv.openSeq !== openSeq) return;
           if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
           this.pullBrowserFrame();
           this._bv.renewTick++;
@@ -257,6 +275,7 @@
           }
         }, 850);
       } catch (err) {
+        if (!this._bv.open || this._bv.openSeq !== openSeq) return;
         this.setBrowserNotice(err.message || _t("无法连接宿主浏览器"), true);
         loading?.classList.add("hidden");
       }
@@ -364,6 +383,7 @@
 
     closeBrowserViewer() {
       this._bv.open = false;
+      this._bv.openSeq = (this._bv.openSeq || 0) + 1;
       if (this._bv.pollTimer) {
         clearInterval(this._bv.pollTimer);
         this._bv.pollTimer = 0;
@@ -904,14 +924,16 @@
             const reachedExpected = expectedVersion && cur === expectedVersion;
             if (sawRestarting || versionChanged || reachedExpected || st.state === "completed") {
               stopGwPoll();
+              const postStopGen = this._gwUpdatePollGen;
               state.gwWaitingReconnect = false;
               state.gatewayNotice = cur && (sawRestarting || versionChanged || reachedExpected)
                 ? `${_t("mgy 网关已升级至")} v${cur}`
                 : (st.stageMessage || _t("mgy 网关更新完成"));
               try {
                 const fr = await fetch(`/gateway/self/update?channel=${encodeURIComponent(state.gwChannel)}&refresh=1`);
-                if (this._gwUpdatePollGen === gen && fr.ok) state.gateway = await fr.json();
+                if (this._gwUpdatePollGen === postStopGen && fr.ok) state.gateway = await fr.json();
               } catch (_) {}
+              if (this._gwUpdatePollGen !== postStopGen) return;
               render();
               this.refreshSettingsDesktopUpdateRow();
               return;

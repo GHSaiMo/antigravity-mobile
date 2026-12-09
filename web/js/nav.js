@@ -258,6 +258,7 @@ function renderRoute() {
     }
 
     if (changed) {
+      if (typeof cancelPendingRenderMessages === "function") cancelPendingRenderMessages();
       window.ErrorDiagnostics?.hideChatErrorBanner?.();
       document.getElementById("btn-commit-push")?.classList.add("hidden");
       document.getElementById("btn-changes")?.classList.add("hidden");
@@ -289,11 +290,18 @@ function renderRoute() {
       } else {
         // P1 / B-3: Query IndexedDB persistent cache first to eliminate loading spinner on cold visits
         PersistentStepsCache.get(activeCascadeId).then(persisted => {
-          if (persisted && persisted.steps && persisted.steps.length > 0 && activeCascadeId === newCascadeId) {
+          if (activeCascadeId !== newCascadeId) return;
+          const alreadyLoadedLive = Boolean(
+            (sessionStepsCache[newCascadeId] && sessionStepsCache[newCascadeId].steps && sessionStepsCache[newCascadeId].steps.length > 0) ||
+            (typeof activeWs !== "undefined" && activeWs && activeWs.__cascadeId === newCascadeId && Array.isArray(activeWs.__steps)) ||
+            (typeof chatSyncState !== "undefined" && chatSyncState === "live" && streamEl && streamEl.querySelector(".message-row"))
+          );
+          if (alreadyLoadedLive) return;
+          if (persisted && persisted.steps && persisted.steps.length > 0) {
             setSessionStepsCache(newCascadeId, persisted);
             renderMessages(persisted.steps, persisted.isRunning, { isFromCache: true });
             if (typeof setChatSyncPillState === "function") setChatSyncPillState("syncing");
-          } else if (streamEl && activeCascadeId === newCascadeId && (!streamEl.children.length || streamEl.querySelector(".loading-state"))) {
+          } else if (streamEl && (!streamEl.children.length || streamEl.querySelector(".loading-state"))) {
             if (typeof renderChatLoadingProgress === "function") {
               renderChatLoadingProgress(streamEl, { stage: "connecting", percent: 10 });
             } else {
@@ -2421,7 +2429,7 @@ window.addEventListener("mgy:languagechange", () => {
     renderConversationList(currentTrajectories, { forceReorder: false });
   }
   if (typeof activeDraftSession !== "undefined" && activeDraftSession && !activeCascadeId) {
-    const titleEl = document.getElementById("chat-title");
+    const titleEl = document.getElementById("chat-title-text");
     if (titleEl && activeDraftSession.isPure) {
       titleEl.textContent = typeof t === "function" ? t("新对话") : "新对话";
     }

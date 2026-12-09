@@ -743,15 +743,16 @@ async function sendMessage(options = null) {
   }
   streamEl.scrollTop = streamEl.scrollHeight;
 
+  const sendCascadeId = targetCascadeForOptimistic || activeCascadeId;
   try {
-    if (currentTrajectories[activeCascadeId]) {
-      currentTrajectories[activeCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
-      currentTrajectories[activeCascadeId].needsInput = false;
+    if (currentTrajectories[sendCascadeId]) {
+      currentTrajectories[sendCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
+      currentTrajectories[sendCascadeId].needsInput = false;
     }
     updateChatControls(true, null, false);
 
     const payload = {
-      cascadeId: activeCascadeId,
+      cascadeId: sendCascadeId,
       model: activeModel,
       items: items
     };
@@ -777,8 +778,8 @@ async function sendMessage(options = null) {
     }
 
     // Ensure WebSocket stream is actively connected
-    if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
-      connectStreamWs(activeCascadeId);
+    if (activeCascadeId === sendCascadeId && (!activeWs || activeWs.readyState !== WebSocket.OPEN)) {
+      connectStreamWs(sendCascadeId);
     }
     return true;
   } catch (err) {
@@ -788,7 +789,9 @@ async function sendMessage(options = null) {
       if (targetCascadeForOptimistic && typeof window.updatePendingOptimisticDeliveryStatus === "function") {
         window.updatePendingOptimisticDeliveryStatus(targetCascadeForOptimistic, tempId, "confirming");
       }
-      updateChatControls(false, null, false);
+      if (activeCascadeId === sendCascadeId) {
+        updateChatControls(false, null, false);
+      }
       setTimeout(() => {
         if (activeCascadeId === targetCascadeForOptimistic && typeof loadChat === "function") {
           loadChat(targetCascadeForOptimistic, true);
@@ -809,23 +812,45 @@ async function sendMessage(options = null) {
       window.clearPendingOptimisticSend(targetCascadeForOptimistic, tempId);
     }
     if (!preserveDraft) {
-      if (sentSlashes.length > 0) {
-        slashState.selected = [...sentSlashes];
-        slashState.cascadeId = activeCascadeId;
-        renderSlashChip();
-      }
-      if (ctxItems.length > 0 && window.Phase3?.restoreContextItems) {
-        window.Phase3.restoreContextItems(ctxItems);
-      }
-      if (inputEl) inputEl.value = text;
-      pendingImages = imagesToSend;
-      if (typeof pendingAttachments !== "undefined") pendingAttachments = attachmentsToSend;
-      renderImagePreviews();
-      if (window.MgyDraftsSync && targetConvScope) {
-        window.MgyDraftsSync.updateDraft(targetConvScope, {
-          text,
-          attachments: collectDescriptorsFromMediaLists(imagesToSend, attachmentsToSend),
-        });
+      const stillOnSameTarget = sendCascadeId
+        ? (activeCascadeId === sendCascadeId)
+        : (!activeCascadeId && (!targetConvScope || (typeof activeDraftSession !== "undefined" && activeDraftSession?.draftScopeKey === targetConvScope)));
+      if (stillOnSameTarget) {
+        if (sentSlashes.length > 0 && typeof slashState !== "undefined" && slashState.selected.length === 0) {
+          slashState.selected = [...sentSlashes];
+          slashState.cascadeId = sendCascadeId;
+          renderSlashChip();
+        }
+        if (ctxItems.length > 0 && window.Phase3?.restoreContextItems) {
+          window.Phase3.restoreContextItems(ctxItems);
+        }
+        if (inputEl && text) {
+          const existing = (inputEl.value || "").trim();
+          inputEl.value = existing ? `${inputEl.value}\n${text}` : text;
+          inputEl.dispatchEvent(new Event("input", { bubbles: true }));
+        }
+        if (imagesToSend.length > 0) pendingImages = [...pendingImages, ...imagesToSend];
+        if (attachmentsToSend.length > 0 && typeof pendingAttachments !== "undefined") {
+          pendingAttachments = [...pendingAttachments, ...attachmentsToSend];
+        }
+        renderImagePreviews();
+        if (window.MgyDraftsSync && targetConvScope) {
+          window.MgyDraftsSync.updateDraft(targetConvScope, {
+            text: inputEl ? inputEl.value : text,
+            attachments: collectDescriptorsFromMediaLists(pendingImages, pendingAttachments),
+          });
+        }
+      } else {
+        const saved = sendCascadeId && typeof DraftManager !== "undefined" ? DraftManager.get(sendCascadeId) : "";
+        const restoredText = text && text.trim() ? (saved && saved.trim() ? `${saved}\n${text}` : text) : saved;
+        if (window.MgyDraftsSync && targetConvScope) {
+          window.MgyDraftsSync.updateDraft(targetConvScope, {
+            text: restoredText,
+            attachments: collectDescriptorsFromMediaLists(imagesToSend, attachmentsToSend),
+          });
+        } else if (sendCascadeId && restoredText && typeof DraftManager !== "undefined") {
+          DraftManager.set(sendCascadeId, restoredText);
+        }
       }
     }
     return false;
@@ -858,6 +883,7 @@ window.handleDismissProceed = handleDismissProceed;
 
 async function handleProceed() {
   if (!currentCanProceed || !currentProceedArtifactUri || !activeCascadeId) return;
+  const targetCascadeId = activeCascadeId;
   const artifactUri = currentProceedArtifactUri;
   updateProceedButton(false);
   currentCanProceed = false;
@@ -877,19 +903,19 @@ async function handleProceed() {
   autoFollowStream = true;
   userIsNearBottom = true;
   if (typeof markChatScrollBookmarkAtBottom === "function") {
-    markChatScrollBookmarkAtBottom(activeCascadeId);
+    markChatScrollBookmarkAtBottom(targetCascadeId);
   }
   streamEl.scrollTop = streamEl.scrollHeight;
 
   try {
-    if (currentTrajectories[activeCascadeId]) {
-      currentTrajectories[activeCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
-      currentTrajectories[activeCascadeId].needsInput = false;
+    if (currentTrajectories[targetCascadeId]) {
+      currentTrajectories[targetCascadeId].status = "CASCADE_RUN_STATUS_RUNNING";
+      currentTrajectories[targetCascadeId].needsInput = false;
     }
     updateChatControls(true, null, false);
 
     await rpc("SendUserCascadeMessage", {
-      cascadeId: activeCascadeId,
+      cascadeId: targetCascadeId,
       model: activeModel,
       items: [],
       artifactComments: [
@@ -902,15 +928,17 @@ async function handleProceed() {
       ]
     });
 
-    if (!activeWs || activeWs.readyState !== WebSocket.OPEN) {
-      connectStreamWs(activeCascadeId);
+    if (activeCascadeId === targetCascadeId && (!activeWs || activeWs.readyState !== WebSocket.OPEN)) {
+      connectStreamWs(targetCascadeId);
     }
   } catch (err) {
     window.MgyDialog?.alert(typeof t === "function" ? t("确认方案失败: " + err.message) : "确认方案失败: " + err.message);
-    if (thinkingIndicator) thinkingIndicator.remove();
-    updateProceedButton(true);
-    currentCanProceed = true;
-    updateChatControls(false, null, false);
+    if (thinkingIndicator && thinkingIndicator.isConnected) thinkingIndicator.remove();
+    if (activeCascadeId === targetCascadeId) {
+      updateProceedButton(true);
+      currentCanProceed = true;
+      updateChatControls(false, null, false);
+    }
   }
 }
 
@@ -929,6 +957,7 @@ async function handleContinue() {
 async function cancelCurrentTask() {
   if (!activeCascadeId) return;
   if (isPostSendStopGuarded()) return;
+  const targetCascadeId = activeCascadeId;
   let needConfirm = false;
   if (typeof window.Phase3?.shouldConfirmBeforeStop === "function") {
     needConfirm = window.Phase3.shouldConfirmBeforeStop();
@@ -941,23 +970,28 @@ async function cancelCurrentTask() {
     const confirmText = typeof t === "function" ? t("确认停止") : "确认停止";
     if (!(await window.MgyDialog.confirm(msg, { title, confirmText, destructive: true }))) return;
   }
-  currentCanProceed = false;
-  updateProceedButton(false);
-  updatePendingInteraction(null, false);
+  if (activeCascadeId === targetCascadeId) {
+    currentCanProceed = false;
+    updateProceedButton(false);
+    updatePendingInteraction(null, false);
+  }
 
-  const tasksToStop = RunningTasksManager.tasks ? RunningTasksManager.tasks.filter(t => !t.isDaemon) : [];
+  const sameTasksTarget = RunningTasksManager.cascadeId === targetCascadeId;
+  const tasksToStop = sameTasksTarget && RunningTasksManager.tasks ? RunningTasksManager.tasks.filter(t => !t.isDaemon) : [];
   for (const t of tasksToStop) {
     RunningTasksManager.stopTask(t.stepIndex, t.id, true);
   }
 
-  const hasDaemon = !!(RunningTasksManager.tasks && RunningTasksManager.tasks.some(t => t.isDaemon));
+  const hasDaemon = !!(sameTasksTarget && RunningTasksManager.tasks && RunningTasksManager.tasks.some(t => t.isDaemon));
 
   try {
-    await rpc("CancelCascadeInvocation", { cascadeId: activeCascadeId, killBackgroundTasks: !hasDaemon });
-    if (currentTrajectories[activeCascadeId]) {
-      currentTrajectories[activeCascadeId].status = "CASCADE_RUN_STATUS_IDLE";
+    await rpc("CancelCascadeInvocation", { cascadeId: targetCascadeId, killBackgroundTasks: !hasDaemon });
+    if (currentTrajectories[targetCascadeId]) {
+      currentTrajectories[targetCascadeId].status = "CASCADE_RUN_STATUS_IDLE";
     }
-    updateChatControls(false);
+    if (activeCascadeId === targetCascadeId) {
+      updateChatControls(false);
+    }
   } catch (err) {
     window.MgyDialog?.alert(typeof t === "function" ? t("取消任务失败: " + err.message) : "取消任务失败: " + err.message);
   }
@@ -1134,13 +1168,18 @@ function renderViewerDocumentText(content, filename) {
   return renderMarkdown(content || "");
 }
 
+let markdownViewerOpenSeq = 0;
+
 async function openMarkdownViewer(uri, title) {
   const sheet = document.getElementById("sheet-markdown-viewer");
   if (!sheet) return;
+  const openSeq = ++markdownViewerOpenSeq;
+  const targetCascadeId = activeCascadeId;
 
   const isRemoteOrUi = /^(?:https?|ui):\/\//i.test(uri || "");
   const normalizedUri = (!isRemoteOrUi && uri) ? uri.split("#")[0] : uri;
-  currentViewerUri = normalizedUri || "implementation_plan.md";
+  const targetUri = normalizedUri || "implementation_plan.md";
+  currentViewerUri = targetUri;
   window.__rerenderActiveViewerSnapshot = null;
   currentViewerData = null;
   currentViewerFilename = "";
@@ -1241,13 +1280,14 @@ async function openMarkdownViewer(uri, title) {
   }
 
   try {
-    const data = await fetchFileContent(currentViewerUri, activeCascadeId);
-    currentViewerData = data;
+    const data = await fetchFileContent(targetUri, targetCascadeId);
     if (mdContentCache.size >= 64) {
       const oldestKey = mdContentCache.keys().next().value;
       if (oldestKey !== undefined) mdContentCache.delete(oldestKey);
     }
     mdContentCache.set(cacheKey, data);
+    if (openSeq !== markdownViewerOpenSeq || sheet.classList.contains("hidden")) return;
+    currentViewerData = data;
 
     if (loadingEl) loadingEl.classList.add("hidden");
 
@@ -1262,9 +1302,9 @@ async function openMarkdownViewer(uri, title) {
     const isSameCachedHtml = hasCache &&
       cached &&
       cached.content === data.content &&
-      (isHtmlArtifactFilename(data.filename || filename) || isHtmlArtifactFilename(currentViewerUri));
+      (isHtmlArtifactFilename(data.filename || filename) || isHtmlArtifactFilename(targetUri));
     if (contentEl && !isSameCachedHtml) {
-      renderViewerContent(contentEl, data.content || "", data.filename || filename, currentViewerUri);
+      renderViewerContent(contentEl, data.content || "", data.filename || filename, targetUri);
     }
 
     // Check proceed capability
@@ -1277,6 +1317,7 @@ async function openMarkdownViewer(uri, title) {
       }
     }
   } catch (err) {
+    if (openSeq !== markdownViewerOpenSeq || sheet.classList.contains("hidden")) return;
     if (loadingEl) loadingEl.classList.add("hidden");
     if (!hasCache && errorEl) {
       errorEl.classList.remove("hidden");
@@ -1286,11 +1327,11 @@ async function openMarkdownViewer(uri, title) {
         (err && err.status === 413) ||
         /exceeds .*preview limit|exceeds .*limit|超过.*上限|超過.*上限|上限.*超|sınırını aşıyor|vượt quá giới hạn|미리보기 한도|한도를 초과|excede o limite|ultrapassa o limite|превышает лимит|supera el límite|excede el límite|überschreitet das .*limit|dépasse la limite|melebihi batas|เกินขีดจำกัด|\b413\b/i.test(rawErrMsg);
       if (errText) {
-        if (exceededPreview && currentViewerUri) {
+        if (exceededPreview && targetUri) {
           const _t = (s) => (typeof t === "function" ? t(s) : s);
           const dlParams = new URLSearchParams();
-          dlParams.set("uri", currentViewerUri);
-          if (activeCascadeId) dlParams.set("cascade_id", activeCascadeId);
+          dlParams.set("uri", targetUri);
+          if (targetCascadeId) dlParams.set("cascade_id", targetCascadeId);
           dlParams.set("download", "1");
           const dlHref = `/api/v1/files/raw?${dlParams.toString()}`;
           errText.innerHTML = `${escapeHtml(_t("文件超过当前在线预览上限，已禁止在线预览，请直接下载查看。"))}<div style="margin-top:12px;"><a href="${escapeHtml(dlHref)}" download style="display:inline-flex;align-items:center;padding:8px 16px;border-radius:9px;background:var(--ios-blue,#007aff);color:#fff;font-size:13px;font-weight:600;text-decoration:none;">${escapeHtml(_t("直接下载原文件"))}</a></div>`;
@@ -1303,6 +1344,7 @@ async function openMarkdownViewer(uri, title) {
 }
 
 function closeMarkdownViewer() {
+  markdownViewerOpenSeq++;
   const sheet = document.getElementById("sheet-markdown-viewer");
   if (sheet) {
     sheet.classList.add("hidden");

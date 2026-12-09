@@ -307,6 +307,11 @@ function userRowEditableText(row) {
   return messageRowText(row);
 }
 
+function getMessageRowTranslateId(row) {
+  if (!row) return "";
+  return row.id || row.getAttribute("data-id") || row.getAttribute("data-msg-id") || row.getAttribute("data-step-index") || "";
+}
+
 function renderAgentBodyMarkdown(bodyEl, markdown) {
   if (!bodyEl) return;
   if (typeof getCachedMarkdown === "function") {
@@ -321,6 +326,12 @@ function renderAgentBodyMarkdown(bodyEl, markdown) {
       bodyEl.querySelector(".math-display-block:not(.katex-rendered), .math-inline:not(.katex-inline)")) {
     window.ensureKatexLoaded();
   }
+  if (typeof renderAllMermaidDiagrams === "function") {
+    renderAllMermaidDiagrams(bodyEl);
+  }
+  if (typeof hydrateAllAgentEmbeds === "function") {
+    hydrateAllAgentEmbeds(bodyEl);
+  }
 }
 
 function syncTranslateReplyActionButton(row) {
@@ -331,7 +342,7 @@ function syncTranslateReplyActionButton(row) {
   const isStreaming = Boolean(bodyEl && bodyEl.querySelector(".agent-md-tail"));
   const rawMd = messageRowRawMarkdown(row);
   const avail = Boolean(window.AIAssist?.isManualTranslateAvailable?.());
-  const msgId = row.getAttribute("data-id") || row.getAttribute("data-msg-id") || "";
+  const msgId = getMessageRowTranslateId(row);
   const cachedTr = avail && rawMd ? window.AIAssist?.getCachedManualAgentReply?.(msgId, rawMd) : null;
   const st = row.dataset.mgyManualTrState || "";
   const busy = row.dataset.mgyManualTrBusy === "1";
@@ -357,7 +368,7 @@ async function handleTranslateReplyAction(row) {
   const rawMd = messageRowRawMarkdown(row);
   if (!bodyEl || !rawMd || !window.AIAssist?.isManualTranslateAvailable?.()) return;
   if (row.dataset.mgyManualTrBusy === "1") return;
-  const msgId = row.getAttribute("data-id") || row.getAttribute("data-msg-id") || "";
+  const msgId = getMessageRowTranslateId(row);
   const cachedTr = window.AIAssist.getCachedManualAgentReply?.(msgId, rawMd);
   if (row.dataset.mgyManualTrState === "translated") {
     renderAgentBodyMarkdown(bodyEl, rawMd);
@@ -377,7 +388,8 @@ async function handleTranslateReplyAction(row) {
   try {
     const cid = typeof activeCascadeId !== "undefined" ? activeCascadeId : "";
     const tr = await window.AIAssist.translateAgentReplyManually?.(rawMd, msgId, cid);
-    if (tr && row.isConnected) {
+    if (!row.isConnected) return;
+    if (tr) {
       const liveBody = row.querySelector(".agent-message-body");
       renderAgentBodyMarkdown(liveBody, tr);
       row.dataset.mgyManualTrState = "translated";
@@ -386,7 +398,9 @@ async function handleTranslateReplyAction(row) {
     }
   } finally {
     delete row.dataset.mgyManualTrBusy;
-    syncTranslateReplyActionButton(row);
+    if (row.isConnected) {
+      syncTranslateReplyActionButton(row);
+    }
   }
 }
 

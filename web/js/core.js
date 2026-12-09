@@ -121,8 +121,8 @@ const sessionStepsLRU = [];
 // Keeps secondary modal/feature JS (~400 KB raw) off the critical boot path while
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
-  cockpit: "/js/cockpit.js?v=58",
-  phase4: "/js/phase4.js?v=10",
+  cockpit: "/js/cockpit.js?v=59",
+  phase4: "/js/phase4.js?v=11",
   workflows: "/js/workflows.js?v=4",
   hub_devices: "/js/shared/hub_devices.js?v=2",
   share_card: "/js/shared/share_card.js?v=3",
@@ -472,8 +472,14 @@ async function purgeAuthSessionData(clearDrafts = false) {
   if (typeof closeActiveWs === "function") {
     try { closeActiveWs(); } catch (_) {}
   }
+  if (typeof VoiceCallManager !== "undefined" && typeof VoiceCallManager.endCall === "function") {
+    try { VoiceCallManager.endCall(); } catch (_) {}
+  }
   if (typeof stopListEvents === "function") {
     try { stopListEvents(); } catch (_) {}
+  }
+  if (window.__MGY_E2EE__ && typeof window.__MGY_E2EE__.clearCreds === "function") {
+    try { window.__MGY_E2EE__.clearCreds(); } catch (_) {}
   }
   if (window.Phase3) {
     try { window.Phase3.activeTerminalWs?.close?.(); } catch (_) {}
@@ -489,7 +495,11 @@ async function purgeAuthSessionData(clearDrafts = false) {
   if (typeof streamResumeCache !== "undefined" && streamResumeCache?.clear) streamResumeCache.clear();
   if (typeof mdContentCache !== "undefined" && mdContentCache?.clear) mdContentCache.clear();
   if (typeof agentEmbedContentCache !== "undefined" && agentEmbedContentCache?.clear) agentEmbedContentCache.clear();
-  if (typeof markdownCache !== "undefined" && markdownCache?.clear) markdownCache.clear();
+  if (typeof clearMarkdownCache === "function") {
+    clearMarkdownCache();
+  } else if (typeof markdownCache !== "undefined" && markdownCache?.clear) {
+    markdownCache.clear();
+  }
   if (clearDrafts) {
     try {
       window.MgyDraftsSync?.clearAllLocal?.();
