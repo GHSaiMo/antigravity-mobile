@@ -271,15 +271,11 @@ func ResolveParaGravityAntigravityDataDir(profile string) string {
 	if err != nil {
 		return ""
 	}
-	base := expandHomePrefix(os.Getenv("PARAGRAVITY_PROFILES_DIR"))
+	base := ParaGravityProfilesRoot()
 	if base == "" {
-		home, err := os.UserHomeDir()
-		if err != nil || strings.TrimSpace(home) == "" {
-			return ""
-		}
-		base = filepath.Join(home, ".antigravity-profiles")
+		return ""
 	}
-	profileRoot := filepath.Join(filepath.Clean(base), valid)
+	profileRoot := filepath.Join(base, valid)
 	if fi, err := os.Stat(profileRoot); err != nil || !fi.IsDir() {
 		return ""
 	}

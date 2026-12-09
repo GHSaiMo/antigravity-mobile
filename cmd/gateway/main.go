@@ -191,6 +191,9 @@ func main() {
 		case "status":
 			runStatusCmd(args[1:], cliOpts)
 			return
+		case "instances":
+			runInstancesCmd(args[1:], cliOpts)
+			return
 		case "stop":
 			runStopCmd(args[1:], cliOpts)
 			return
@@ -3935,6 +3938,7 @@ func runHelpCmd() {
   service           安装与管理开机自动接管后台服务 (install/uninstall/start/stop/restart/status/logs)
   update            检查并一键更新 mgy 网关到最新正式版 (支持 -check/-force/-beta/-version/--json)
   status            查看网关在线状态、上游连接、后台服务与端点概况 (支持 --json / --no-service)
+  instances         列出本机所有实例（默认 / --profile / ParaGravity 分身）的端口与运行状态 (支持 --json)
   stop              优雅停止运行中的本地网关并防后台服务自动拉起 (支持 --json / --no-service)
   version           查看当前版本信息 (支持 --json)
   help              显示帮助信息
@@ -3979,6 +3983,7 @@ func runHelpCmd() {
   service           安裝與管理開機自動接管背景服務 (install/uninstall/start/stop/restart/status/logs)
   update            檢查並一鍵更新 mgy 閘道至最新正式版 (支援 -check/-force/-beta/-version/--json)
   status            檢視閘道線上狀態、上游連線、背景服務與端點概況 (支援 --json / --no-service)
+  instances         列出本機所有實例（預設 / --profile / ParaGravity 分身）的連接埠與執行狀態 (支援 --json)
   stop              優雅停止執行中的本機閘道並防背景服務自動拉起 (支援 --json / --no-service)
   version           檢視目前版本資訊 (支援 --json)
   help              顯示說明資訊
@@ -4020,6 +4025,7 @@ func runHelpCmd() {
   service           自動起動バックグラウンドサービスを管理 (install/uninstall/start/stop/restart/status/logs)
   update            mgy ゲートウェイを最新リリースへ更新 (-check/-force/-beta/-version/--json)
   status            ゲートウェイ状態・上流接続・サービス・エンドポイントを表示 (--json / --no-service 対応)
+  instances         ローカルの全インスタンス（既定 / --profile / ParaGravity）のポートと稼働状態を一覧表示 (--json 対応)
   stop              稼働中のローカルゲートウェイを安全に停止 (--json / --no-service 対応)
   version           現在のバージョンを表示 (--json 対応)
   help              このヘルプを表示
@@ -4061,6 +4067,7 @@ Temel Alt Komutlar:
   service           Otomatik başlayan arka plan servisini kur ve yönet (install/uninstall/start/stop/restart/status/logs)
   update            mgy Gateway'i en son sürüme denetle ve güncelle (-check/-force/-beta/-version/--json)
   status            Ağ geçidi durumunu, yukarı akış bağlantısını ve uç noktaları göster (--json / --no-service)
+  instances         Tüm yerel örnekleri (varsayılan / --profile / ParaGravity) port ve durumlarıyla listele (--json)
   stop              Çalışan yerel ağ geçidini güvenli şekilde durdur (--json / --no-service)
   version           Mevcut sürüm bilgisini göster (--json)
   help              Bu yardım mesajını göster
@@ -4102,6 +4109,7 @@ Các lệnh con phổ biến:
   service           Cài đặt & quản lý dịch vụ nền tự khởi động gốc (install/uninstall/start/stop/restart/status/logs)
   update            Kiểm tra và cập nhật Gateway mgy lên phiên bản mới nhất (-check/-force/-beta/-version/--json)
   status            Xem trạng thái gateway, kết nối Antigravity, dịch vụ nền và điểm cuối (--json / --no-service)
+  instances         Liệt kê mọi phiên bản trên máy (mặc định / --profile / ParaGravity) cùng cổng và trạng thái (--json)
   stop              Dừng an toàn gateway cục bộ đang chạy (--json / --no-service)
   version           Hiển thị phiên bản hiện tại (--json)
   help              Hiển thị thông tin trợ giúp này
@@ -4143,6 +4151,7 @@ Tùy chọn khởi chạy Gateway (cho mgy hoặc mgy run):
   service           자동 시작 백그라운드 서비스 설치 및 관리 (install/uninstall/start/stop/restart/status/logs)
   update            mgy 게이트웨이 최신 버전 확인 및 업데이트 (-check/-force/-beta/-version/--json)
   status            게이트웨이 상태, 업스트림 연결, 백그라운드 서비스 및 엔드포인트 표시 (--json / --no-service)
+  instances         로컬 인스턴스(기본 / --profile / ParaGravity)의 포트와 실행 상태 목록 표시 (--json)
   stop              실행 중인 로컬 게이트웨이를 안전하게 중지 (--json / --no-service)
   version           현재 버전 정보 표시 (--json)
   help              이 도움말 표시
@@ -4184,6 +4193,7 @@ Subcomandos comuns:
   service           Instalar e gerenciar serviço nativo em segundo plano (install/uninstall/start/stop/restart/status/logs)
   update            Verificar e atualizar o Gateway mgy para a versão mais recente (-check/-force/-beta/-version/--json)
   status            Exibir estado do gateway, conexão upstream, serviço e endpoints (--json / --no-service)
+  instances         Listar instâncias locais (padrão / --profile / ParaGravity) com portas e estado (--json)
   stop              Parar o gateway local em execução com segurança (--json / --no-service)
   version           Exibir informações da versão atual (--json)
   help              Exibir esta mensagem de ajuda
@@ -4225,6 +4235,7 @@ Opções de inicialização do Gateway (para mgy ou mgy run):
   service           Установить и управлять фоновым сервисом автозапуска (install/uninstall/start/stop/restart/status/logs)
   update            Проверить и обновить шлюз mgy до последней версии (-check/-force/-beta/-version/--json)
   status            Показать состояние шлюза, Antigravity, службы и адресов (--json / --no-service)
+  instances         Список локальных экземпляров (по умолчанию / --profile / ParaGravity) с портами и состоянием (--json)
   stop              Корректно остановить запущенный локальный шлюз (--json / --no-service)
   version           Показать текущую версию (--json)
   help              Показать эту справку
@@ -4266,6 +4277,7 @@ Subcomandos principales:
   service           Instala y gestiona el servicio de inicio automático en segundo plano (install/uninstall/start/stop/restart/status/logs)
   update            Comprueba y actualiza el Gateway mgy a la última versión (-check/-force/-beta/-version/--json)
   status            Muestra el estado del gateway, conexión con Antigravity, servicio y endpoints (--json / --no-service)
+  instances         Lista las instancias locales (predeterminada / --profile / ParaGravity) con puertos y estado (--json)
   stop              Detiene de forma segura el gateway local en ejecución (--json / --no-service)
   version           Muestra la versión actual (--json)
   help              Muestra esta ayuda
@@ -4307,6 +4319,7 @@ Häufige Unterbefehle:
   service           Autostart-Hintergrunddienst installieren & verwalten (install/uninstall/start/stop/restart/status/logs)
   update            mgy-Gateway prüfen und auf die neueste Version aktualisieren (-check/-force/-beta/-version/--json)
   status            Gateway-Status, Upstream-Verbindung, Dienst und Endpunkte anzeigen (--json / --no-service)
+  instances         Lokale Instanzen (Standard / --profile / ParaGravity) mit Ports und Status auflisten (--json)
   stop              Laufendes lokales Gateway sauber stoppen (--json / --no-service)
   version           Aktuelle Version anzeigen (--json)
   help              Diese Hilfe anzeigen
@@ -4348,6 +4361,7 @@ Sous-commandes courantes :
   service           Installer et gérer le service d'arrière-plan natif (install/uninstall/start/stop/restart/status/logs)
   update            Vérifier et mettre à jour mgy vers la dernière version (-check/-force/-beta/-version/--json)
   status            Afficher l'état de la passerelle, la connexion Antigravity, le service et les points d'accès (--json / --no-service)
+  instances         Lister les instances locales (par défaut / --profile / ParaGravity) avec ports et état (--json)
   stop              Arrêter proprement la passerelle locale en cours d'exécution (--json / --no-service)
   version           Afficher la version actuelle (--json)
   help              Afficher cette aide
@@ -4389,6 +4403,7 @@ Subperintah Umum:
   service           Pasang & kelola layanan latar belakang mulai otomatis asli (install/uninstall/start/stop/restart/status/logs)
   update            Periksa dan perbarui gateway mgy ke rilis terbaru (-check/-force/-beta/-version/--json)
   status            Tampilkan status gateway, koneksi upstream, layanan, dan endpoint (--json / --no-service)
+  instances         Daftar instans lokal (default / --profile / ParaGravity) beserta port dan status (--json)
   stop              Hentikan gateway lokal yang sedang berjalan dengan aman (--json / --no-service)
   version           Tampilkan informasi versi saat ini (--json)
   help              Tampilkan pesan bantuan ini
@@ -4430,6 +4445,7 @@ Opsi Mulai Gateway (untuk mgy atau mgy run):
   service           ติดตั้งและจัดการบริการพื้นหลังเริ่มอัตโนมัติของระบบ (install/uninstall/start/stop/restart/status/logs)
   update            ตรวจสอบและอัปเดตเกตเวย์ mgy เป็นเวอร์ชันล่าสุด (-check/-force/-beta/-version/--json)
   status            ดูสถานะเกตเวย์ การเชื่อมต่อ Antigravity บริการพื้นหลัง และเอนด์พอยต์ (--json / --no-service)
+  instances         แสดงอินสแตนซ์บนเครื่อง (ค่าเริ่มต้น / --profile / ParaGravity) พร้อมพอร์ตและสถานะ (--json)
   stop              หยุดเกตเวย์บนเครื่องที่กำลังทำงานอยู่อย่างปลอดภัย (--json / --no-service)
   version           แสดงข้อมูลเวอร์ชันปัจจุบัน (--json)
   help              แสดงข้อความช่วยเหลือนี้
@@ -4471,6 +4487,7 @@ Common Subcommands:
   service           Install & manage native auto-start background service (install/uninstall/start/stop/restart/status/logs)
   update            Check and update mgy gateway to the latest release (supports -check/-force/-beta/-version/--json)
   status            Inspect gateway health, upstream connection, service, and endpoints (--json / --no-service)
+  instances         List local instances (default / --profile / ParaGravity) with ports and state (--json)
   stop              Gracefully stop the running local gateway (--json / --no-service)
   version           Show current version information (--json)
   help              Show this help message
