@@ -260,7 +260,8 @@ data class PairingInfo(
                 val pair = it.split("=", limit = 2)
                 val key = pair[0].lowercase()
                 val value = if (pair.size > 1) pair[1] else ""
-                key to java.net.URLDecoder.decode(value, "UTF-8")
+                val decoded = runCatching { java.net.URLDecoder.decode(value, "UTF-8") }.getOrDefault(value)
+                key to decoded
             }
 
             val rawHost = params["host"] ?: return null

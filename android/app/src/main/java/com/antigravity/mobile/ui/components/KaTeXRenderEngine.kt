@@ -146,40 +146,60 @@ object KaTeXRenderEngine {
         val key = cacheKey(normalized, displayMode, fontSizeSp, isDark)
         cache.get(key)?.let { return it.formula }
 
-        val newDeferred = CompletableDeferred<RenderedMathFormula?>()
+        return runSingleFlight(
+            inFlight = inFlight,
+            key = key,
+            fallbackOnCancel = null
+        ) {
+            try {
+                renderMutex.withLock {
+                    cache.get(key)?.let { return@withLock it.formula }
+                    val crashGenBefore = rendererCrashGen.get()
+                    renderSingleFormula(
+                        context = context,
+                        latex = normalized,
+                        displayMode = displayMode,
+                        fontSizeSp = (fontSizeSp * 2f).roundToInt() / 2f,
+                        density = density.coerceIn(1f, 4f),
+                        isDark = isDark
+                    ).also { rendered ->
+                        if (rendered != null || (webView != null && rendererCrashGen.get() == crashGenBefore)) {
+                            cache.put(key, CacheEntry(rendered))
+                        }
+                    }
+                }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX render failed", t)
+                null
+            }
+        }
+    }
+
+    internal suspend fun <K : Any, V> runSingleFlight(
+        inFlight: ConcurrentHashMap<K, CompletableDeferred<V>>,
+        key: K,
+        fallbackOnCancel: V,
+        block: suspend () -> V
+    ): V {
+        val newDeferred = CompletableDeferred<V>()
         val existing = inFlight.putIfAbsent(key, newDeferred)
         if (existing != null) {
             return existing.await()
         }
-
-        val result = try {
-            renderMutex.withLock {
-                cache.get(key)?.let { return@withLock it.formula }
-                val crashGenBefore = rendererCrashGen.get()
-                renderSingleFormula(
-                    context = context,
-                    latex = normalized,
-                    displayMode = displayMode,
-                    fontSizeSp = (fontSizeSp * 2f).roundToInt() / 2f,
-                    density = density.coerceIn(1f, 4f),
-                    isDark = isDark
-                ).also { rendered ->
-                    if (rendered != null || (webView != null && rendererCrashGen.get() == crashGenBefore)) {
-                        cache.put(key, CacheEntry(rendered))
-                    }
-                }
-            }
+        var result: V = fallbackOnCancel
+        try {
+            result = block()
+            return result
         } catch (ce: CancellationException) {
             throw ce
-        } catch (t: Throwable) {
-            DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX render failed", t)
-            null
         } finally {
-            inFlight.remove(key)
+            inFlight.remove(key, newDeferred)
+            if (!newDeferred.isCompleted) {
+                newDeferred.complete(result)
+            }
         }
-
-        newDeferred.complete(result)
-        return result
     }
 
     private fun findActivity(context: Context): Activity? {
@@ -429,25 +449,28 @@ object KaTeXRenderEngine {
         val measureDeferred = CompletableDeferred<MeasureResult>()
         pendingMeasures[reqId] = measureDeferred
 
-        withContext(Dispatchers.Main) {
-            runCatching {
-                attachToActivityDecorIfNeeded(context, wv)
-                val script = buildRenderFormulaCall(
-                    reqId = reqId,
-                    latex = latex,
-                    displayMode = displayMode,
-                    fontSizeSp = fontSizeSp,
-                    colorHex = colorHex
-                )
-                wv.evaluateJavascript(script, null)
-            }.onFailure { t ->
-                DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX evaluateJavascript failed", t)
-                measureDeferred.complete(MeasureResult(false, 0f, 0f, 0f))
+        val measure = try {
+            withContext(Dispatchers.Main) {
+                runCatching {
+                    attachToActivityDecorIfNeeded(context, wv)
+                    val script = buildRenderFormulaCall(
+                        reqId = reqId,
+                        latex = latex,
+                        displayMode = displayMode,
+                        fontSizeSp = fontSizeSp,
+                        colorHex = colorHex
+                    )
+                    wv.evaluateJavascript(script, null)
+                }.onFailure { t ->
+                    DiagnosticLogStore.recordError("KaTeXRenderEngine", "KaTeX evaluateJavascript failed", t)
+                    measureDeferred.complete(MeasureResult(false, 0f, 0f, 0f))
+                }
             }
-        }
 
-        val measure = withTimeoutOrNull(4000L) { measureDeferred.await() }
-        pendingMeasures.remove(reqId)
+            withTimeoutOrNull(4000L) { measureDeferred.await() }
+        } finally {
+            pendingMeasures.remove(reqId)
+        }
         if (measure == null || !measure.ok || measure.widthCss <= 1f || measure.heightCss <= 1f) {
             return null
         }

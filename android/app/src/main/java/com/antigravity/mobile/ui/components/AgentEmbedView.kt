@@ -1049,7 +1049,7 @@ private fun AgentEmbedWebViewContainer(
                                                         pendingMessageConfirmation = null
                                                         if (!isReleased.get()) {
                                                             activeBridgeScope.launch {
-                                                                val res = runCatching { inst.sendMessage(cid, msg) }
+                                                                val res = inst.sendMessage(cid, msg)
                                                                 if (res.isSuccess) {
                                                                     dispatchBridgeReply(reqId, jsonrpc, ok = true, resultObj = JSONObject())
                                                                 } else {

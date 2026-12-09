@@ -81,6 +81,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+internal fun encodeChatRouteSegment(value: String): String {
+    val nonEmpty = value.ifEmpty { " " }
+    return URLEncoder.encode(nonEmpty, "UTF-8").replace("+", "%20")
+}
+
+internal fun buildChatRoute(
+    cascadeId: String,
+    title: String,
+    isNew: Boolean,
+    isUnread: Boolean,
+    statusName: String
+): String {
+    val encodedId = encodeChatRouteSegment(cascadeId)
+    val encodedTitle = encodeChatRouteSegment(title)
+    return "chat/$encodedId/$encodedTitle?isNew=$isNew&isUnread=$isUnread&status=$statusName"
+}
+
 internal enum class PairingEntrySource {
     EXTERNAL_DEEP_LINK,
     IN_APP_QR_SCAN
@@ -453,8 +470,15 @@ class MainActivity : ComponentActivity() {
                                     isScheduledTask = convScheduled
                                 )
                                 conversationListViewModel.markConversationAsRead(cascadeId)
-                                val encodedTitle = URLEncoder.encode(title, "UTF-8")
-                                navController.navigate("chat/$cascadeId/$encodedTitle?isNew=$isNew&isUnread=$isUnread&status=${status.name}")
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = cascadeId,
+                                        title = title,
+                                        isNew = isNew,
+                                        isUnread = isUnread,
+                                        statusName = status.name
+                                    )
+                                )
                             },
                             onNavigateToPair = {
                                 wsClient.disconnect(intentional = true)
@@ -474,8 +498,15 @@ class MainActivity : ComponentActivity() {
                                 val parentConv = conversationListViewModel.getConversation(parentId)
                                 val parentTitle = parentConv?.displayTitle ?: "会话详情".loc
                                 val parentStatus = parentConv?.status ?: ConversationStatus.IDLE
-                                val encodedParentTitle = URLEncoder.encode(parentTitle, "UTF-8")
-                                navController.navigate("chat/$parentId/$encodedParentTitle?isNew=false&isUnread=false&status=${parentStatus.name}")
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = parentId,
+                                        title = parentTitle,
+                                        isNew = false,
+                                        isUnread = false,
+                                        statusName = parentStatus.name
+                                    )
+                                )
 
                                 conversationListViewModel.notifySessionFocus(sideId)
                                 val wsName = (conversationListViewModel.getWorkspaceName(sideId) ?: "")
@@ -493,8 +524,15 @@ class MainActivity : ComponentActivity() {
                                     lastModifiedTime = lastModifiedTime
                                 )
                                 conversationListViewModel.markConversationAsRead(sideId)
-                                val encodedSideTitle = URLEncoder.encode(sideTitle, "UTF-8")
-                                navController.navigate("chat/$sideId/$encodedSideTitle?isNew=false&isUnread=false&status=${sideStatus.name}")
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = sideId,
+                                        title = sideTitle,
+                                        isNew = false,
+                                        isUnread = false,
+                                        statusName = sideStatus.name
+                                    )
+                                )
                             }
                         )
                         }
@@ -504,7 +542,11 @@ class MainActivity : ComponentActivity() {
                         route = "chat/{cascadeId}/{title}?isNew={isNew}&isUnread={isUnread}&status={status}",
                         arguments = listOf(
                             navArgument("cascadeId") { type = NavType.StringType },
-                            navArgument("title") { type = NavType.StringType },
+                            navArgument("title") {
+                                type = NavType.StringType
+                                nullable = true
+                                defaultValue = ""
+                            },
                             navArgument("isNew") {
                                 type = NavType.BoolType
                                 defaultValue = false
@@ -520,14 +562,15 @@ class MainActivity : ComponentActivity() {
                         )
                     ) { backStackEntry ->
                         val cascadeId = backStackEntry.arguments?.getString("cascadeId") ?: ""
-                        val rawTitle = backStackEntry.arguments?.getString("title") ?: ""
+                        // Navigation Compose already percent-decodes path arguments via Uri.decode();
+                        // do not run a second URLDecoder.decode() which crashes on literal '%' or corrupts '+'.
+                        val title = backStackEntry.arguments?.getString("title") ?: ""
                         val isNew = backStackEntry.arguments?.getBoolean("isNew") ?: false
                         val isUnread = backStackEntry.arguments?.getBoolean("isUnread") ?: false
                         val statusRaw = backStackEntry.arguments?.getString("status") ?: ""
                         val status = try {
                             if (statusRaw.isNotBlank()) com.antigravity.mobile.data.model.ConversationStatus.valueOf(statusRaw) else null
                         } catch (_: Exception) { null }
-                        val title = URLDecoder.decode(rawTitle, "UTF-8")
 
                         androidx.compose.runtime.key(appLanguage) {
                         ChatScreen(
@@ -551,9 +594,17 @@ class MainActivity : ComponentActivity() {
                             onOpenSubagent = { sub ->
                                 val cleanId = sub.conversationId.trim()
                                 if (cleanId.isNotEmpty()) {
-                                    val subTitle = URLEncoder.encode(sub.displayName.ifBlank { "会话详情".loc }, "UTF-8")
+                                    val subTitle = sub.displayName.ifBlank { "会话详情".loc }
                                     val subStatus = if (sub.isRunning) "RUNNING" else "IDLE"
-                                    navController.navigate("chat/$cleanId/$subTitle?isNew=false&isUnread=false&status=$subStatus")
+                                    navController.navigate(
+                                        buildChatRoute(
+                                            cascadeId = cleanId,
+                                            title = subTitle,
+                                            isNew = false,
+                                            isUnread = false,
+                                            statusName = subStatus
+                                        )
+                                    )
                                 }
                             },
                             onOpenConversation = { targetId, targetTitle ->
@@ -578,8 +629,15 @@ class MainActivity : ComponentActivity() {
                                             lastModifiedTime = existing?.lastModifiedTime,
                                             isScheduledTask = existing?.isScheduledTask == true
                                         )
-                                        val encoded = URLEncoder.encode(resolvedTitle, "UTF-8")
-                                        navController.navigate("chat/$cleanId/$encoded?isNew=false&isUnread=false&status=${resolvedStatus.raw}")
+                                        navController.navigate(
+                                            buildChatRoute(
+                                                cascadeId = cleanId,
+                                                title = resolvedTitle,
+                                                isNew = false,
+                                                isUnread = false,
+                                                statusName = resolvedStatus.name
+                                            )
+                                        )
                                     }
                                 }
                             },
@@ -600,8 +658,15 @@ class MainActivity : ComponentActivity() {
                                     draftProject = project,
                                     lastModifiedTime = null
                                 )
-                                val encodedDraftTitle = URLEncoder.encode(draftTitle, "UTF-8")
-                                navController.navigate("chat/${draft.id}/$encodedDraftTitle?isNew=true&isUnread=false&status=IDLE") {
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = draft.id,
+                                        title = draftTitle,
+                                        isNew = true,
+                                        isUnread = false,
+                                        statusName = "IDLE"
+                                    )
+                                ) {
                                     popUpTo("conversations")
                                 }
                             },
@@ -629,8 +694,15 @@ class MainActivity : ComponentActivity() {
                                     draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
                                     lastModifiedTime = null
                                 )
-                                val encodedDraftTitle = URLEncoder.encode(draftTitle, "UTF-8")
-                                navController.navigate("chat/${draft.id}/$encodedDraftTitle?isNew=true&isUnread=false&status=IDLE") {
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = draft.id,
+                                        title = draftTitle,
+                                        isNew = true,
+                                        isUnread = false,
+                                        statusName = "IDLE"
+                                    )
+                                ) {
                                     popUpTo("conversations")
                                 }
                             },
@@ -747,8 +819,15 @@ class MainActivity : ComponentActivity() {
                                     draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
                                     lastModifiedTime = null
                                 )
-                                val encodedDraftTitle = URLEncoder.encode(draftTitle, "UTF-8")
-                                navController.navigate("chat/${draft.id}/$encodedDraftTitle?isNew=true&isUnread=false&status=IDLE") {
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = draft.id,
+                                        title = draftTitle,
+                                        isNew = true,
+                                        isUnread = false,
+                                        statusName = "IDLE"
+                                    )
+                                ) {
                                     popUpTo("conversations")
                                 }
                             },
@@ -769,8 +848,15 @@ class MainActivity : ComponentActivity() {
                                     draftProject = com.antigravity.mobile.data.model.ProjectItem.PURE_CHAT,
                                     lastModifiedTime = null
                                 )
-                                val encodedDraftTitle = URLEncoder.encode(draftTitle, "UTF-8")
-                                navController.navigate("chat/${draft.id}/$encodedDraftTitle?isNew=true&isUnread=false&status=IDLE") {
+                                navController.navigate(
+                                    buildChatRoute(
+                                        cascadeId = draft.id,
+                                        title = draftTitle,
+                                        isNew = true,
+                                        isUnread = false,
+                                        statusName = "IDLE"
+                                    )
+                                ) {
                                     popUpTo("conversations")
                                 }
                             },
@@ -1042,9 +1128,16 @@ class MainActivity : ComponentActivity() {
             lastModifiedTime = lastModifiedTime
         )
         conversationListViewModel.markConversationAsRead(cascadeId)
-        val encodedTitle = URLEncoder.encode(title, "UTF-8")
         try {
-            navController.navigate("chat/$cascadeId/$encodedTitle?isNew=$isNew&isUnread=false&status=${status.name}")
+            navController.navigate(
+                buildChatRoute(
+                    cascadeId = cascadeId,
+                    title = title,
+                    isNew = isNew,
+                    isUnread = false,
+                    statusName = status.name
+                )
+            )
         } catch (e: Exception) {
             Log.w("MainActivity", "Failed to open $cascadeId for shared files: ${e.message}")
             return
@@ -1248,7 +1341,7 @@ class MainActivity : ComponentActivity() {
         }
 
         val existing = conversationListViewModel.getConversation(cascadeId)
-        val title = existing?.title ?: "会话".loc
+        val title = existing?.title?.takeIf { it.isNotBlank() } ?: "会话".loc
         val isNew = false
         val isUnread = false
         val status = existing?.status ?: com.antigravity.mobile.data.model.ConversationStatus.RUNNING
@@ -1268,9 +1361,16 @@ class MainActivity : ComponentActivity() {
             lastModifiedTime = lastModified
         )
         conversationListViewModel.markConversationAsRead(cascadeId)
-        val encodedTitle = URLEncoder.encode(title, "UTF-8")
         try {
-            navController.navigate("chat/$cascadeId/$encodedTitle?isNew=$isNew&isUnread=$isUnread&status=${status.name}")
+            navController.navigate(
+                buildChatRoute(
+                    cascadeId = cascadeId,
+                    title = title,
+                    isNew = isNew,
+                    isUnread = isUnread,
+                    statusName = status.name
+                )
+            )
         } catch (e: Exception) {
             Log.w("MainActivity", "Failed to navigate to cascade $cascadeId: ${e.message}")
         }

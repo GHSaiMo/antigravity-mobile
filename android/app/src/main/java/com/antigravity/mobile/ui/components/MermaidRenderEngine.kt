@@ -164,47 +164,42 @@ object MermaidRenderEngine {
         cachedOutcome(code, isDark, bucketW)?.let { return it }
 
         val key = cacheKey(code, isDark, bucketW)
-        val newDeferred = CompletableDeferred<MermaidRenderOutcome>()
-        val existing = inFlight.putIfAbsent(key, newDeferred)
-        if (existing != null) {
-            return existing.await()
-        }
-
-        val outcome = try {
-            renderMutex.withLock {
-                cachedOutcome(code, isDark, bucketW)?.let { return@withLock it }
-                val crashGenBefore = rendererCrashGen.get()
-                renderSingleDiagram(
-                    context = context,
-                    code = code,
-                    isDark = isDark,
-                    widthDp = bucketW,
-                    density = density.coerceIn(1f, 3.5f)
-                ).also { res ->
-                    if (rendererCrashGen.get() == crashGenBefore) {
-                        when (res) {
-                            is MermaidRenderOutcome.Success -> {
-                                cache.put(key, CacheEntry(code, res.diagram, null))
+        return KaTeXRenderEngine.runSingleFlight(
+            inFlight = inFlight,
+            key = key,
+            fallbackOnCancel = MermaidRenderOutcome.FallbackToInlineWebView
+        ) {
+            try {
+                renderMutex.withLock {
+                    cachedOutcome(code, isDark, bucketW)?.let { return@withLock it }
+                    val crashGenBefore = rendererCrashGen.get()
+                    renderSingleDiagram(
+                        context = context,
+                        code = code,
+                        isDark = isDark,
+                        widthDp = bucketW,
+                        density = density.coerceIn(1f, 3.5f)
+                    ).also { res ->
+                        if (rendererCrashGen.get() == crashGenBefore) {
+                            when (res) {
+                                is MermaidRenderOutcome.Success -> {
+                                    cache.put(key, CacheEntry(code, res.diagram, null))
+                                }
+                                is MermaidRenderOutcome.SyntaxError -> {
+                                    cache.put(key, CacheEntry(code, null, res.message))
+                                }
+                                MermaidRenderOutcome.FallbackToInlineWebView -> Unit
                             }
-                            is MermaidRenderOutcome.SyntaxError -> {
-                                cache.put(key, CacheEntry(code, null, res.message))
-                            }
-                            MermaidRenderOutcome.FallbackToInlineWebView -> Unit
                         }
                     }
                 }
+            } catch (ce: CancellationException) {
+                throw ce
+            } catch (t: Throwable) {
+                DiagnosticLogStore.recordError(TAG, "Offscreen Mermaid render failed", t)
+                MermaidRenderOutcome.FallbackToInlineWebView
             }
-        } catch (ce: CancellationException) {
-            throw ce
-        } catch (t: Throwable) {
-            DiagnosticLogStore.recordError(TAG, "Offscreen Mermaid render failed", t)
-            MermaidRenderOutcome.FallbackToInlineWebView
-        } finally {
-            inFlight.remove(key)
         }
-
-        newDeferred.complete(outcome)
-        return outcome
     }
 
     fun detachFromActivity(activity: Activity?) {
