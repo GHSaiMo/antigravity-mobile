@@ -1071,7 +1071,7 @@ func TestExecuteUpdateCmd_JSONModesPackageManagedAndErrors(t *testing.T) {
 
 func TestCapabilitiesAndJSONRoutingV1Complete(t *testing.T) {
 	caps := cliJSONCapabilities()
-	want := []string{"envelope.v1", "version.v1", "status.v1", "stop.v1", "pair.v1", "devices.v1", "update.v1"}
+	want := []string{"envelope.v1", "version.v1", "status.v1", "stop.v1", "pair.v1", "devices.v1", "update.v1", "instances.v1"}
 	if len(caps) != len(want) {
 		t.Fatalf("capabilities = %v, want %v", caps, want)
 	}
@@ -1081,7 +1081,7 @@ func TestCapabilitiesAndJSONRoutingV1Complete(t *testing.T) {
 		}
 	}
 
-	for _, cmd := range []string{"version", "status", "stop", "pair", "list", "clear", "update", "upgrade"} {
+	for _, cmd := range []string{"version", "status", "stop", "pair", "list", "clear", "update", "upgrade", "instances"} {
 		if !supportsJSONCommand([]string{cmd}) {
 			t.Fatalf("expected supportsJSONCommand(%q) == true", cmd)
 		}

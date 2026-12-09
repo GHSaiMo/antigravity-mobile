@@ -71,6 +71,7 @@ External callers discover supported contract features from `mgy version --json` 
 | `pair.v1` | Implemented | `mgy pair --json` (quiet gateway QR), `mgy pair --hub --json`, & `mgy pair --wait-session <id> --json` |
 | `devices.v1` | Implemented | `mgy list --json`, `mgy clear <id\|--all --yes> --json` |
 | `update.v1` | Implemented | `mgy update --check --json`, `mgy update --json` |
+| `instances.v1` | Implemented | `mgy instances --json` (local read-only inventory of default, `--profile`, and ParaGravity instances) |
 
 ---
 
@@ -91,7 +92,7 @@ Returns build version, platform, resolved binary path, offline install source, a
     "arch": "amd64",
     "binary_path": "C:\\Users\\alice\\.local\\bin\\mgy.exe",
     "install_source": "standalone",
-    "capabilities": ["envelope.v1", "version.v1", "status.v1", "stop.v1", "pair.v1", "devices.v1", "update.v1"]
+    "capabilities": ["envelope.v1", "version.v1", "status.v1", "stop.v1", "pair.v1", "devices.v1", "update.v1", "instances.v1"]
   }
 }
 ```
@@ -168,6 +169,52 @@ Aggregates local gateway health, upstream Antigravity connection state, configur
 - **`lan` policy**: `lan.source` is `"config"`, indicating the value resolved from `.env` / environment for `--data-dir` (one-off `-trust-lan` CLI overrides on an already-running process are not inferred without live policy reporting).
 - **Nullable vs. zero**: `paired_device_count` is `0` only when verified online with zero devices; it is `null` whenever the gateway is offline or authentication fails (`401`).
 - **Strict redaction**: `status --json` never outputs `admin_token`, paired device tokens, E2EE private keys, tunnel tokens, or upstream CSRF tokens.
+
+### `mgy instances [--json]`
+
+Lists every local Multigravity instance side by side: the default instance (`~/.multigravity`), isolated gateway profiles (`~/.multigravity/profiles/<name>`), and ParaGravity profiles (`${PARAGRAVITY_PROFILES_DIR:-~/.antigravity-profiles}/<name>`), merged by profile name. It is the discovery entry point for companion launchers and scripts that manage several accounts on one machine.
+
+```json
+{
+  "schema_version": 1,
+  "command": "instances",
+  "ok": true,
+  "data": {
+    "observed_at": "2026-12-09T10:00:00Z",
+    "active_profile": "",
+    "gateway_profiles_root": "/Users/alice/.multigravity/profiles",
+    "paragravity_root": "/Users/alice/.antigravity-profiles",
+    "instances": [
+      {
+        "profile": "",
+        "is_default": true,
+        "active": true,
+        "sources": ["default"],
+        "gateway": {"data_dir": "/Users/alice/.multigravity", "exists": true, "state": "running", "pid": 812, "version": "1.3.4", "listen_host": "0.0.0.0", "listen_port": 58900, "persisted_port": 0, "default_port": 58900},
+        "antigravity": {"data_dir": "/Users/alice/.gemini/antigravity", "source": "default", "exists": true, "state": "running", "pid": 901, "ls_version": "2.39.0"},
+        "warnings": []
+      },
+      {
+        "profile": "work",
+        "is_default": false,
+        "active": false,
+        "sources": ["gateway", "paragravity"],
+        "gateway": {"data_dir": "/Users/alice/.multigravity/profiles/work", "exists": true, "state": "stopped", "pid": 0, "version": "", "listen_host": "", "listen_port": 0, "persisted_port": 58911, "default_port": 58927},
+        "antigravity": {"data_dir": "/Users/alice/.antigravity-profiles/work/home/.gemini/antigravity", "source": "paragravity", "exists": true, "state": "stopped", "pid": 0, "ls_version": ""},
+        "warnings": []
+      }
+    ]
+  }
+}
+```
+
+- `instances[0]` is always the default instance (`profile: ""`, `is_default: true`); named profiles follow sorted by name. The profile targeted by this invocation (`--profile` / `MGY_PROFILE`) is listed even if neither directory exists yet, with `active: true`.
+- `sources`: where the profile was found: `"default"`, `"gateway"` (`~/.multigravity/profiles`), and/or `"paragravity"`.
+- `gateway.state`: `"running"` when the instance lock is held (then `pid`, `version`, `listen_host`, `listen_port` come from its runtime metadata), else `"stopped"`. `persisted_port` is `<data_dir>/profile_port` (`0` when absent); `default_port` is the deterministic port used when nothing is persisted.
+- `antigravity.source`: `"env_file"` (`MGY_ANTIGRAVITY_DATA_DIR` in that instance's own `.env`), `"paragravity"`, `"default"` (`~/.gemini/antigravity`, default instance only), or `"none"`. The binding is evaluated from each instance's own files, never from the current process environment, so the result does not depend on which profile runs the command.
+- `antigravity.state`: `"running"` when a live process owns a discovery file under `<data_dir>/daemon`, `"stopped"`, or `"unresolved"` (no binding: a non-headless gateway for this profile fails closed at startup).
+- `warnings`: stable codes `antigravity_data_dir_unresolved` and `antigravity_data_dir_missing` (bound directory does not exist yet).
+- **Read-only and redacted**: no network requests, no `admin_token`, CSRF tokens, or device secrets are read or returned, and nothing on disk is created or modified. Exit code is `0` whenever the inventory could be produced, even when every instance is stopped.
 
 ### `mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]`
 
