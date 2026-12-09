@@ -27,8 +27,9 @@ type UIPreferences struct {
 	ConfirmBeforeStop          bool   `json:"confirmBeforeStop"`
 	GroupByWorkspace           bool   `json:"groupByWorkspace"`
 
-	SelectedQuotaBucket string `json:"selectedQuotaBucket"` // "auto" | "gemini_5h" | "gemini_weekly" | "claude_5h" | "claude_weekly"
-	CockpitEmailMasked  bool   `json:"cockpitEmailMasked"`
+	SelectedQuotaBucket      string `json:"selectedQuotaBucket"` // "auto" | "gemini_5h" | "gemini_weekly" | "claude_5h" | "claude_weekly"
+	CockpitEmailMasked       bool   `json:"cockpitEmailMasked"`
+	ShowDesktopSidebarFilter bool   `json:"showDesktopSidebarFilter"`
 
 	ShareCardSkinID string `json:"shareCardSkinId"` // "auto" | "default-dark" | "default-light" | "solarized-light" | "nord" | "tokyo-night" | "catppuccin-dark" | "everforest-dark"
 	DisplayCurrency string `json:"displayCurrency"` // "auto" | "USD" | "CNY" | "JPY" | "EUR" | "HKD" | "TWD" | "KRW" | "GBP" | "SGD" | "THB" | "VND" | "TRY" | "BRL" | "IDR" | "RUB" | "CAD"
@@ -50,8 +51,9 @@ type UIPreferencesPatch struct {
 	ConfirmBeforeStop          *bool   `json:"confirmBeforeStop,omitempty"`
 	GroupByWorkspace           *bool   `json:"groupByWorkspace,omitempty"`
 
-	SelectedQuotaBucket *string `json:"selectedQuotaBucket,omitempty"`
-	CockpitEmailMasked  *bool   `json:"cockpitEmailMasked,omitempty"`
+	SelectedQuotaBucket      *string `json:"selectedQuotaBucket,omitempty"`
+	CockpitEmailMasked       *bool   `json:"cockpitEmailMasked,omitempty"`
+	ShowDesktopSidebarFilter *bool   `json:"showDesktopSidebarFilter,omitempty"`
 
 	ShareCardSkinID *string `json:"shareCardSkinId,omitempty"`
 	DisplayCurrency *string `json:"displayCurrency,omitempty"`
@@ -74,6 +76,7 @@ func defaultUIPreferences() UIPreferences {
 		GroupByWorkspace:           true,
 		SelectedQuotaBucket:        "gemini_5h",
 		CockpitEmailMasked:         false,
+		ShowDesktopSidebarFilter:   true,
 		ShareCardSkinID:            "auto",
 		DisplayCurrency:            "auto",
 		AppLanguage:                "system",
@@ -236,6 +239,9 @@ func applyPatchToUIPrefs(dst *UIPreferences, patch UIPreferencesPatch) {
 	}
 	if patch.CockpitEmailMasked != nil {
 		dst.CockpitEmailMasked = *patch.CockpitEmailMasked
+	}
+	if patch.ShowDesktopSidebarFilter != nil {
+		dst.ShowDesktopSidebarFilter = *patch.ShowDesktopSidebarFilter
 	}
 	if patch.ShareCardSkinID != nil {
 		dst.ShareCardSkinID = normalizeShareCardSkin(*patch.ShareCardSkinID)

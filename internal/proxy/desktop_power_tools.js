@@ -5944,6 +5944,12 @@
     loadedTabs: Object.create(null),
     maskEmail: (() => {
       try { return localStorage.getItem("mgy_cockpit_mask_email") === "1"; } catch (_) { return false; }
+    })(),
+    showDesktopSidebarFilter: (() => {
+      try {
+        const v = localStorage.getItem("mgy_desktop_sidebar_filter");
+        return v === null ? true : v !== "0";
+      } catch (_) { return true; }
     })()
   };
 
@@ -5978,10 +5984,18 @@
       if (!d || typeof d !== "object") return;
       if (cockpitState.pendingPrefsPatches > 0) return;
       const prevMask = cockpitState.maskEmail;
+      const prevSidebarFilter = cockpitState.showDesktopSidebarFilter;
       cockpitState.uiPrefs = d;
       if (typeof d.cockpitEmailMasked === "boolean" && Number(d.updatedAtMs) > 0) {
         cockpitState.maskEmail = d.cockpitEmailMasked;
         try { localStorage.setItem("mgy_cockpit_mask_email", d.cockpitEmailMasked ? "1" : "0"); } catch (_) {}
+      }
+      if (typeof d.showDesktopSidebarFilter === "boolean" && Number(d.updatedAtMs) > 0) {
+        cockpitState.showDesktopSidebarFilter = d.showDesktopSidebarFilter;
+        try { localStorage.setItem("mgy_desktop_sidebar_filter", d.showDesktopSidebarFilter ? "1" : "0"); } catch (_) {}
+      }
+      if (prevSidebarFilter !== cockpitState.showDesktopSidebarFilter) {
+        renderSidebarStatusUI();
       }
       const modal = getLiveCockpitModal();
       if (!modal) return;
@@ -5998,10 +6012,16 @@
     const silentRender = !!(opts && opts.silentRender);
     const prevPrefs = cockpitState.uiPrefs ? Object.assign({}, cockpitState.uiPrefs) : null;
     const prevMask = cockpitState.maskEmail;
+    const prevSidebarFilter = cockpitState.showDesktopSidebarFilter;
     cockpitState.uiPrefs = Object.assign({}, cockpitState.uiPrefs || {}, patch);
     if (typeof patch.cockpitEmailMasked === "boolean") {
       cockpitState.maskEmail = patch.cockpitEmailMasked;
       try { localStorage.setItem("mgy_cockpit_mask_email", patch.cockpitEmailMasked ? "1" : "0"); } catch (_) {}
+    }
+    if (typeof patch.showDesktopSidebarFilter === "boolean") {
+      cockpitState.showDesktopSidebarFilter = patch.showDesktopSidebarFilter;
+      try { localStorage.setItem("mgy_desktop_sidebar_filter", patch.showDesktopSidebarFilter ? "1" : "0"); } catch (_) {}
+      renderSidebarStatusUI();
     }
     const modalNow = getLiveCockpitModal();
     if (modalNow) {
@@ -6029,6 +6049,9 @@
         if (prevPrefs) cockpitState.uiPrefs = prevPrefs;
         cockpitState.maskEmail = prevMask;
         try { localStorage.setItem("mgy_cockpit_mask_email", prevMask ? "1" : "0"); } catch (__) {}
+        cockpitState.showDesktopSidebarFilter = prevSidebarFilter;
+        try { localStorage.setItem("mgy_desktop_sidebar_filter", prevSidebarFilter ? "1" : "0"); } catch (__) {}
+        renderSidebarStatusUI();
         const liveModal = getLiveCockpitModal();
         if (liveModal) {
           updateCockpitChrome(liveModal);
@@ -6106,6 +6129,7 @@
       groupByWorkspace: true,
       selectedQuotaBucket: "gemini_5h",
       cockpitEmailMasked: cockpitState.maskEmail,
+      showDesktopSidebarFilter: cockpitState.showDesktopSidebarFilter,
       shareCardSkinId: "auto",
       displayCurrency: "auto",
       appLanguage: "system"
@@ -6113,6 +6137,7 @@
     const pick = pick14;
     const badgeGlobal = `<span class="mgy-sc-scope global">${esc(pick("全端生效", "全端生效", "All Devices", "全端末", "Tüm Cihazlar", "Mọi thiết bị", "모든 기기", "Todos os dispositivos", "Все устройства", "Todos los dispositivos", "Alle Geräte", "Tous les appareils", "Semua Perangkat", "ทุกอุปกรณ์"))}</span>`;
     const badgeMobile = `<span class="mgy-sc-scope mobile">${esc(pick("PWA / 手机端", "PWA / 手機端", "PWA / Mobile", "PWA / モバイル", "PWA / Mobil", "PWA / Di động", "PWA / 모바일", "PWA / Celular", "PWA / Мобильные", "PWA / Móvil", "PWA / Mobil", "PWA / Mobile", "PWA / Seluler", "PWA / มือถือ"))}</span>`;
+    const badgeDesktop = `<span class="mgy-sc-scope global">${esc(pick("电脑端网页", "電腦端網頁", "Desktop Web", "PC Web", "Masaüstü Web", "Desktop Web", "데스크톱 웹", "Desktop Web", "Desktop Web", "Desktop Web", "Desktop-Web", "Desktop Web", "Desktop Web", "Desktop Web"))}</span>`;
     const badgeLang = `<span class="mgy-sc-scope global">Desktop / PWA / Android</span>`;
     const swRow = (key, title, desc, checked, badgeHtml) => `
       <div class="mgy-sc-row">
@@ -6163,6 +6188,7 @@
           </div>
         </div>
         ${swRow("cockpitEmailMasked", pick("隐藏账号邮箱", "隱藏帳號信箱", "Mask Account Emails", "メールアドレスをマスク", "Hesap E-postalarını Gizle", "Ẩn email tài khoản", "계정 이메일 가리기", "Ocultar e-mails das contas", "Скрывать email аккаунтов", "Ocultar correos de cuentas", "Konto-E-Mails maskieren", "Masquer les e-mails des comptes", "Samarkan Email Akun", "ซ่อนอีเมลบัญชี"), pick("在额度看板、截图与录屏时自动隐藏邮箱中间字符", "在額度看板、截圖與錄屏時自動隱藏信箱中間字元", "Redact account emails across web & mobile quota views", "全端末のクォータ画面でメールを伏せ字表示", "Web ve mobil kota görünümlerinde hesap e-posta adreslerini maskeler", "Ẩn địa chỉ email tài khoản trên bảng hạn mức web và di động", "웹·모바일 할당량 화면에서 계정 이메일을 자동으로 가립니다", "Oculta e-mails das contas nas telas de cota na web e no celular", "Скрывает адреса email в панелях квот на веб- и мобильных клиентах", "Oculta los correos en las vistas de cuota web y móvil", "Blendet Konto-E-Mails in Web- und Mobil-Kontingentansichten teilweise aus", "Masque les adresses e-mail dans les vues de quota web et mobile", "Menyamarkan alamat email akun di tampilan kuota web & seluler", "ซ่อนอีเมลบัญชีอัตโนมัติบนหน้าแสดงโควตาทั้งเว็บและมือถือ"), p.cockpitEmailMasked)}
+        ${swRow("showDesktopSidebarFilter", pick("桌面端侧边栏状态筛选栏", "桌面端側邊欄狀態篩選欄", "Desktop Sidebar Status Filter Bar", "サイドバーの状態フィルターバー", "Kenar Çubuğu Durum Filtre Çubuğu", "Thanh lọc trạng thái ở thanh bên", "사이드바 상태 필터 바", "Barra de filtro de status na barra lateral", "Панель фильтра статусов в боковой панели", "Barra de filtro de estado en la barra lateral", "Status-Filterleiste in der Seitenleiste", "Barre de filtre d'état dans la barre latérale", "Bilah Filter Status di Bilah Samping", "แถบกรองสถานะในแถบด้านข้าง"), pick("在电脑端侧边栏顶部显示 5 标签会话状态筛选栏；关闭后保持原生纯净列表", "在電腦端側邊欄頂部顯示 5 標籤會話狀態篩選欄；關閉後保持原生純淨列表", "Show the 5-tab conversation status filter bar above the Desktop Web sidebar; turn off to keep the native list uncluttered", "PC Web サイドバー上部に5タブの状態フィルターを表示します（オフで標準リストのみ表示）", "Masaüstü Web kenar çubuğunun üstünde 5 sekmeli durum filtresini gösterir; yerel listeyi sade tutmak için kapatın", "Hiển thị thanh lọc trạng thái 5 tab phía trên thanh bên Desktop Web; tắt để giữ danh sách gốc gọn gàng", "데스크톱 웹 사이드바 상단에 5탭 상태 필터 바를 표시합니다. 끄면 기본 대화 목록만 깔끔하게 유지됩니다", "Exibe a barra de filtro de status com 5 abas acima da barra lateral no Desktop Web; desative para manter a lista nativa limpa", "Показывать фильтр статусов из 5 вкладок над боковой панелью Desktop Web; выключите для чистого стандартного списка", "Muestra la barra de filtro de estado de 5 pestañas sobre la barra lateral en Desktop Web; desactívela para mantener la lista nativa limpia", "Zeigt die 5-Tab-Statusfilterleiste über der Desktop-Web-Seitenleiste; deaktivieren für eine aufgeräumte native Liste", "Affiche la barre de filtre d'état à 5 onglets au-dessus de la barre latérale Desktop Web ; désactivez pour garder la liste native épurée", "Tampilkan bilah filter status 5 tab di atas bilah samping Desktop Web; matikan agar daftar asli tetap ringkas", "แสดงแถบกรองสถานะ 5 แท็บเหนือแถบด้านข้างบน Desktop Web ปิดเพื่อคงรายการสนทนาดั้งเดิมแบบคลีน"), p.showDesktopSidebarFilter !== false, badgeDesktop)}
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
             <div class="mgy-sc-row-title">${esc(T.filePreviewTitle)}</div>
@@ -8215,6 +8241,23 @@
     const sidebarList = document.querySelector('[data-testid="conversation-list-sidebar"]');
     if (!sidebarList || !sidebarList.parentElement) return;
     const parent = sidebarList.parentElement;
+    if (!cockpitState.showDesktopSidebarFilter) {
+      if (sidebarStatusState.filter !== "all") {
+        sidebarStatusState.filter = "all";
+      }
+      sidebarStatusState.lastBarSig = "";
+      sidebarStatusState.lastViewSig = "";
+      const existingBar = document.getElementById("mgy-sidebar-status-bar");
+      if (existingBar) existingBar.remove();
+      const existingPanel = document.getElementById("mgy-sidebar-filtered-view");
+      if (existingPanel) existingPanel.remove();
+      if (sidebarList.style.display === "none") {
+        sidebarList.style.display = "";
+      }
+      decorateNativeSidebarRows();
+      updateSidebarStickyFolderCollapse(sidebarList, parent);
+      return;
+    }
     const width = parent.getBoundingClientRect().width;
     const isCollapsedRail = width > 0 && width < 150;
 
@@ -8463,12 +8506,18 @@
     fetchActiveSessionMeta(true);
     fetchSidebarTrajectories(true);
     pullFileLimitsFromGateway();
+    loadUIPreferences();
     connectEventsSocket();
 
     window.addEventListener("mgy-drafts-changed", () => {
       renderSidebarStatusUI();
     });
     window.addEventListener("storage", (ev) => {
+      if (ev && ev.key === "mgy_desktop_sidebar_filter") {
+        cockpitState.showDesktopSidebarFilter = ev.newValue === null ? true : ev.newValue !== "0";
+        renderSidebarStatusUI();
+        return;
+      }
       if (ev && (ev.key === "inputDrafts" || ev.key === "pinnedProjectIds" || ev.key === "pinned_conversations_order")) {
         renderSidebarStatusUI();
       }
