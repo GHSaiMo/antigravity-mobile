@@ -3160,7 +3160,15 @@
     "公网中继 24 小时流量已达上限": "24-Stunden-Datenlimit des öffentlichen Relays erreicht",
     "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Das über das kostenlose öffentliche Relay in den letzten 24 Stunden für diesen Tunnel oder diese Exit-IP übertragene Datenvolumen hat das Missbrauchsschutz-Limit erreicht. Der Verkehr wird vorübergehend zum Schutz der Knoten begrenzt.",
     "手机与电脑连入同一局域网 Wi-Fi 直连，完全不走公网中继流量": "Smartphone und Computer im selben WLAN/LAN direkt verbinden, um keinen öffentlichen Relay-Traffic zu verbrauchen",
-    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Warten, bis das rollierende 24-Stunden-Fenster wieder freigegeben wird, oder gemäß Dokumentation ein eigenes Relay betreiben"
+    "等待滚动 24 小时窗口自动释放后重试，或参考文档部署自建中继": "Warten, bis das rollierende 24-Stunden-Fenster wieder freigegeben wird, oder gemäß Dokumentation ein eigenes Relay betreiben",
+    "打开链接": "Link öffnen",
+    "在新标签页打开": "In neuem Tab öffnen",
+    "复制链接": "Link kopieren",
+    "复制文字": "Text kopieren",
+    "已复制高亮文本": "Markierung kopiert",
+    "已复制文字": "Text kopiert",
+    "Ctrl/⌘ + 点击直接打开": "Strg/⌘ + Klick zum direkten Öffnen",
+    "外部链接操作": "Aktionen für externen Link"
   },
   "rules": [
     [

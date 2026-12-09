@@ -289,7 +289,7 @@ function ensureMessageActionsVisible(stream, row) {
 }
 
 // 点击这些元素时不展开操作条（它们有自己的行为）
-const MESSAGE_ACTION_IGNORE = "a, button, summary, details, input, textarea, select, img, video, .code-copy-btn, .artifact-preview-card, .thumbnail-card, .msg-time-rail, [data-action]";
+const MESSAGE_ACTION_IGNORE = "a, button, summary, details, input, textarea, select, img, video, code.inline-code, mark.md-highlight, .code-copy-btn, .artifact-preview-card, .thumbnail-card, .msg-time-rail, [data-action]";
 
 function messageRowText(row) {
   const scheduledBody = row.querySelector(".scheduled-task-body");
@@ -392,7 +392,7 @@ function initMessageActions() {
       return;
     }
     if (bubble.classList.contains("scheduled-task-bubble")) {
-      if (e.target.closest("a, button, img, video, .thumbnail-card, .slash-skill-link")) return;
+      if (e.target.closest("a, button, img, video, code.inline-code, mark.md-highlight, .thumbnail-card, .slash-skill-link")) return;
       const sel = window.getSelection && window.getSelection();
       if (sel && !sel.isCollapsed && sel.toString().length > 0) return;
       const expanded = bubble.classList.toggle("expanded");
