@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"math"
 	"net/http"
+	"reflect"
 	"strings"
 	"sync"
 	"time"
@@ -77,10 +78,21 @@ type upstreamLaunchState struct {
 	nowFn           func() time.Time
 }
 
+func isNilUpstreamCLIWaker(w UpstreamCLIWaker) bool {
+	if w == nil {
+		return true
+	}
+	rv := reflect.ValueOf(w)
+	return rv.Kind() == reflect.Ptr && rv.IsNil()
+}
+
 // SetUpstreamLaunchConfig configures upstream desktop/CLI launching on this Proxy.
 func (p *Proxy) SetUpstreamLaunchConfig(cfg UpstreamLaunchConfig) {
 	if p == nil {
 		return
+	}
+	if isNilUpstreamCLIWaker(cfg.CLISupervisor) {
+		cfg.CLISupervisor = nil
 	}
 	p.upstreamLaunch.mu.Lock()
 	p.upstreamLaunch.cfg = cfg

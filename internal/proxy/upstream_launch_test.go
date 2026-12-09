@@ -371,3 +371,40 @@ func TestUpstreamLaunch_OptInAutoLaunchOnActiveRPCOnly(t *testing.T) {
 		t.Fatalf("launches = %d, want 1", launches.Load())
 	}
 }
+
+func TestUpstreamLaunch_TypedNilCLISupervisorIgnored(t *testing.T) {
+	disc := &dynamicDiscoverer{reason: inspector.ReasonAntigravityNotRunning}
+	p := NewProxy(disc)
+	defer p.Shutdown()
+
+	allow := true
+	var nilSup *inspector.CLISupervisor
+	p.SetUpstreamLaunchConfig(UpstreamLaunchConfig{
+		AllowRemoteLaunch: &allow,
+		CLISupervisor:     nilSup,
+	})
+	p.upstreamLaunch.probeDesktopFn = func() inspector.DesktopLaunchCapability {
+		return inspector.DesktopLaunchCapability{
+			CanLaunch: false,
+			Reason:    inspector.LaunchReasonAppNotFound,
+		}
+	}
+
+	capInfo := p.inspectUpstreamLaunchCapability(false)
+	if capInfo.CanLaunch || capInfo.Target != "desktop" || capInfo.Reason != inspector.LaunchReasonAppNotFound {
+		t.Fatalf("typed-nil CLISupervisor must not advertise CLI fallback launch; got %+v", capInfo)
+	}
+
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/gateway/upstream/launch", nil))
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("POST /gateway/upstream/launch status = %d, want 409 (body=%s)", rec.Code, rec.Body.String())
+	}
+	var resp UpstreamLaunchResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal response: %v", err)
+	}
+	if resp.OK || resp.Code != inspector.LaunchReasonAppNotFound {
+		t.Fatalf("unexpected response for typed-nil CLISupervisor: %+v", resp)
+	}
+}

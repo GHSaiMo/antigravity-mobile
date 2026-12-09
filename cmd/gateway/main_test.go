@@ -1547,6 +1547,7 @@ func TestBuildRouterWithOptions_TypedNilCLIInspectorDoesNotPanic(t *testing.T) {
 
 	insp := inspector.NewInspector(10 * time.Second)
 	p := proxy.NewProxy(insp)
+	t.Cleanup(p.Shutdown)
 
 	// Explicitly pass a typed-nil *inspector.Inspector into routerOptions.CLIInsp,
 	// matching main() when -dual mode is inactive.
@@ -1585,4 +1586,18 @@ func TestBuildRouterWithOptions_TypedNilCLIInspectorDoesNotPanic(t *testing.T) {
 			}
 		})
 	}
+
+	t.Run("typed-nil primary inspector readyz returns 503", func(t *testing.T) {
+		var nilPrimaryInsp *inspector.Inspector
+		nilInspRouter := buildRouterWithOptions(authStore, authHandler, p, nilPrimaryInsp, time.Now(), web.Handler(), auth.AuthPolicy{TrustLAN: true}, routerOptions{
+			CLIInsp: nilCLIInsp,
+		})
+		req := httptest.NewRequest(http.MethodGet, "/readyz", nil)
+		req.RemoteAddr = "127.0.0.1:54321"
+		rr := httptest.NewRecorder()
+		nilInspRouter.ServeHTTP(rr, req)
+		if rr.Code != http.StatusServiceUnavailable {
+			t.Fatalf("GET /readyz status = %d, want 503 (body=%s)", rr.Code, rr.Body.String())
+		}
+	})
 }

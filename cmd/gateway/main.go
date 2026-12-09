@@ -879,9 +879,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		actualTLSPort = tlsPort
 		p.AddGatewayListenPort(tlsPort)
 	}
-	desktopCLISup := cliSup
-	if dualActive {
-		desktopCLISup = nil
+	var desktopCLISup proxy.UpstreamCLIWaker
+	if !dualActive && cliSup != nil {
+		desktopCLISup = cliSup
 	}
 	p.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
 		Headless:           hubCfg.Headless,
@@ -896,9 +896,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		if actualTLSPort > 0 {
 			cliProxy.AddGatewayListenPort(actualTLSPort)
 		}
+		var managedCLISup proxy.UpstreamCLIWaker
+		if cliSup != nil {
+			managedCLISup = cliSup
+		}
 		cliProxy.SetUpstreamLaunchConfig(proxy.UpstreamLaunchConfig{
 			Headless:           false,
-			CLISupervisor:      cliSup,
+			CLISupervisor:      managedCLISup,
 			DesktopProxyLoader: cockpit.LoadDesktopLaunchOptions,
 		})
 	}
@@ -4401,6 +4405,9 @@ func registerProxyRoutes(mux *http.ServeMux, p *proxy.Proxy) {
 }
 
 func buildVirtualNodeHandler(p *proxy.Proxy, insp inspector.UpstreamDiscoverer) http.Handler {
+	if isNilUpstreamDiscoverer(insp) {
+		insp = nil
+	}
 	mux := http.NewServeMux()
 	registerProxyRoutes(mux, p)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
@@ -4787,6 +4794,9 @@ func buildRouterWithOptions(
 	authPolicy auth.AuthPolicy,
 	opts routerOptions,
 ) http.Handler {
+	if isNilUpstreamDiscoverer(insp) {
+		insp = nil
+	}
 	if isNilUpstreamDiscoverer(opts.CLIInsp) {
 		opts.CLIInsp = nil
 	}
@@ -5354,7 +5364,10 @@ func buildRouterWithOptions(
 		writeJSON(w, http.StatusOK, resp)
 	})
 	rootMux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
-		cur := insp.Current()
+		var cur *inspector.InstanceInfo
+		if insp != nil {
+			cur = insp.Current()
+		}
 		isReady := cur != nil && cur.IsHealthy && cur.Port > 0
 		status := "ready"
 		httpCode := http.StatusOK
