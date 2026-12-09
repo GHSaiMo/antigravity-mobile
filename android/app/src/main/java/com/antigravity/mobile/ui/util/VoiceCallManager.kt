@@ -83,6 +83,45 @@ class VoiceCallManager(private val context: Context) {
             }
         }
 
+        internal fun readVarint(bytes: ByteArray, idx: IntArray): Long? {
+            var result = 0L
+            var shift = 0
+            while (idx[0] < bytes.size) {
+                val b = bytes[idx[0]].toInt() and 0xFF
+                idx[0]++
+                result = result or ((b and 0x7F).toLong() shl shift)
+                if ((b and 0x80) == 0) return result
+                shift += 7
+                if (shift >= 64) return null
+            }
+            return null
+        }
+
+        internal fun extractFirstStringField(bytes: ByteArray): String? {
+            val idx = intArrayOf(0)
+            while (idx[0] < bytes.size) {
+                val tag = readVarint(bytes, idx) ?: break
+                val field = (tag ushr 3).toInt()
+                val wt = (tag and 0x07L).toInt()
+                when (wt) {
+                    0 -> readVarint(bytes, idx)
+                    1 -> idx[0] += 8
+                    5 -> idx[0] += 4
+                    2 -> {
+                        val rawLen = readVarint(bytes, idx) ?: return null
+                        if (rawLen < 0L || rawLen > (bytes.size - idx[0]).toLong()) return null
+                        val len = rawLen.toInt()
+                        if (field == 1) {
+                            return bytes.copyOfRange(idx[0], idx[0] + len).toString(Charsets.UTF_8)
+                        }
+                        idx[0] += len
+                    }
+                    else -> return null
+                }
+            }
+            return null
+        }
+
         /** 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前语言选择 zh / en / ja，三端保持一致）。 */
         val TROUBLESHOOT_PROMPT: String
             get() = troubleshootPrompt(L10n.currentLang)
@@ -597,11 +636,24 @@ class VoiceCallManager(private val context: Context) {
 
     private var webSocket: WebSocket? = null
     @Volatile
+    private var callGeneration: Long = 0L
+    @Volatile
     private var isSocketReady = false
     @Volatile
     private var isIntentionallyClosed = false
     private var activeCascadeId = ""
 
+    private class ManagedAudioRecord(
+        val record: AudioRecord,
+        val echoCanceler: AcousticEchoCanceler?,
+        val noiseSuppressor: NoiseSuppressor?
+    ) {
+        var reading: Boolean = false
+        var releasePending: Boolean = false
+        var released: Boolean = false
+    }
+
+    private var managedAudioRecord: ManagedAudioRecord? = null
     private var audioRecord: AudioRecord? = null
     private var audioTrack: AudioTrack? = null
     private var echoCanceler: AcousticEchoCanceler? = null
@@ -672,6 +724,7 @@ class VoiceCallManager(private val context: Context) {
             return false
         }
 
+        val gen = ++callGeneration
         isIntentionallyClosed = false
         isSocketReady = false
         activeCascadeId = cascadeId
@@ -699,7 +752,7 @@ class VoiceCallManager(private val context: Context) {
             return false
         }
 
-        connectWebSocket(baseUrl, cascadeId, modelIdOrEnum, deviceToken)
+        connectWebSocket(baseUrl, cascadeId, modelIdOrEnum, deviceToken, callGen = gen)
         startDurationTimer()
         return true
     }
@@ -710,6 +763,7 @@ class VoiceCallManager(private val context: Context) {
             !audioPipelineActive &&
             webSocket == null &&
             audioRecord == null &&
+            managedAudioRecord == null &&
             audioTrack == null &&
             echoCanceler == null &&
             noiseSuppressor == null &&
@@ -720,6 +774,7 @@ class VoiceCallManager(private val context: Context) {
         ) {
             return
         }
+        callGeneration++
         isIntentionallyClosed = true
         isSocketReady = false
 
@@ -921,36 +976,54 @@ class VoiceCallManager(private val context: Context) {
             return null
         }
 
-        if (AcousticEchoCanceler.isAvailable()) {
-            echoCanceler = AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
-        }
-        if (NoiseSuppressor.isAvailable()) {
-            noiseSuppressor = NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
-        }
+        val aec = if (AcousticEchoCanceler.isAvailable()) {
+            AcousticEchoCanceler.create(record.audioSessionId)?.apply { enabled = true }
+        } else null
+        val ns = if (NoiseSuppressor.isAvailable()) {
+            NoiseSuppressor.create(record.audioSessionId)?.apply { enabled = true }
+        } else null
 
         record.startRecording()
+        echoCanceler = aec
+        noiseSuppressor = ns
         audioRecord = record
+        managedAudioRecord = ManagedAudioRecord(record, aec, ns)
         return record
     }
 
+    private fun releaseManagedAudioRecordResources(managed: ManagedAudioRecord) {
+        try {
+            managed.echoCanceler?.release()
+        } catch (_: Exception) {}
+        try {
+            managed.noiseSuppressor?.release()
+        } catch (_: Exception) {}
+        try {
+            managed.record.stop()
+        } catch (_: Exception) {}
+        try {
+            managed.record.release()
+        } catch (_: Exception) {}
+    }
+
     private fun releaseAudioRecordLocked() {
-        try {
-            echoCanceler?.release()
-        } catch (_: Exception) {}
-        echoCanceler = null
-
-        try {
-            noiseSuppressor?.release()
-        } catch (_: Exception) {}
-        noiseSuppressor = null
-
-        try {
-            audioRecord?.stop()
-        } catch (_: Exception) {}
-        try {
-            audioRecord?.release()
-        } catch (_: Exception) {}
+        val managed = managedAudioRecord
+        managedAudioRecord = null
         audioRecord = null
+        echoCanceler = null
+        noiseSuppressor = null
+        if (managed != null && !managed.released) {
+            // Stop unblocks any in-flight AudioRecord.read(); defer release() if capture thread is reading.
+            try {
+                managed.record.stop()
+            } catch (_: Exception) {}
+            if (managed.reading) {
+                managed.releasePending = true
+            } else {
+                managed.released = true
+                releaseManagedAudioRecordResources(managed)
+            }
+        }
     }
 
     private fun createAndStartAudioTrackLocked(audioManager: AudioManager?): AudioTrack {
@@ -1091,8 +1164,16 @@ class VoiceCallManager(private val context: Context) {
             val silenceBuf = ByteArray(CHUNK_BYTES)
             var consecutiveErrors = 0
             while (isActive && _isInCall.value && audioPipelineActive) {
-                val record = synchronized(audioRecordLock) { audioRecord }
-                if (record == null || record.state != AudioRecord.STATE_INITIALIZED) {
+                val managed = synchronized(audioRecordLock) {
+                    val m = managedAudioRecord
+                    if (m != null && !m.releasePending && !m.released && m.record.state == AudioRecord.STATE_INITIALIZED) {
+                        m.reading = true
+                        m
+                    } else {
+                        null
+                    }
+                }
+                if (managed == null) {
                     delay(150)
                     if (isActive && _isInCall.value && audioPipelineActive) {
                         recreateAudioRecord()
@@ -1101,19 +1182,38 @@ class VoiceCallManager(private val context: Context) {
                 }
                 var offset = 0
                 var fatalReadError = false
-                while (offset < CHUNK_BYTES && isActive && _isInCall.value && audioPipelineActive) {
-                    val read = try {
-                        record.read(frameBuf, offset, CHUNK_BYTES - offset)
-                    } catch (_: Exception) {
-                        AudioRecord.ERROR_INVALID_OPERATION
-                    }
-                    if (read <= 0) {
-                        if (read == AudioRecord.ERROR_DEAD_OBJECT || read == AudioRecord.ERROR_INVALID_OPERATION) {
-                            fatalReadError = true
+                try {
+                    while (offset < CHUNK_BYTES && isActive && _isInCall.value && audioPipelineActive) {
+                        val shouldStopRead = synchronized(audioRecordLock) {
+                            managed.releasePending || managed.released
                         }
-                        break
+                        if (shouldStopRead) break
+                        val read = try {
+                            managed.record.read(frameBuf, offset, CHUNK_BYTES - offset)
+                        } catch (_: Exception) {
+                            AudioRecord.ERROR_INVALID_OPERATION
+                        }
+                        if (read <= 0) {
+                            if (read == AudioRecord.ERROR_DEAD_OBJECT || read == AudioRecord.ERROR_INVALID_OPERATION) {
+                                fatalReadError = true
+                            }
+                            break
+                        }
+                        offset += read
                     }
-                    offset += read
+                } finally {
+                    val deferredRelease = synchronized(audioRecordLock) {
+                        managed.reading = false
+                        if (managed.releasePending && !managed.released) {
+                            managed.released = true
+                            managed
+                        } else {
+                            null
+                        }
+                    }
+                    if (deferredRelease != null) {
+                        releaseManagedAudioRecordResources(deferredRelease)
+                    }
                 }
                 if (fatalReadError) {
                     consecutiveErrors++
@@ -1184,7 +1284,8 @@ class VoiceCallManager(private val context: Context) {
         baseUrl: String,
         cascadeId: String,
         modelIdOrEnum: String?,
-        deviceToken: String?
+        deviceToken: String?,
+        callGen: Long
     ) {
         val cleanBase = baseUrl.trimEnd('/')
         val wsBase = when {
@@ -1214,8 +1315,12 @@ class VoiceCallManager(private val context: Context) {
             reqBuilder.header("x-device-token", token)
         }
 
-        webSocket = E2eeWebSocketHelper.openWebSocket(client, reqBuilder.build(), prefs, object : WebSocketListener() {
+        val openedWs = E2eeWebSocketHelper.openWebSocket(client, reqBuilder.build(), prefs, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (callGen != callGeneration) {
+                    runCatching { webSocket.close(1000, "stale") }
+                    return
+                }
                 isSocketReady = true
                 if (_callState.value == VoiceCallState.CONNECTING) {
                     _callState.value = VoiceCallState.LISTENING
@@ -1226,13 +1331,16 @@ class VoiceCallManager(private val context: Context) {
             }
 
             override fun onMessage(webSocket: WebSocket, bytes: ByteString) {
-                handleServerProtobufFrame(bytes.toByteArray())
+                if (callGen != callGeneration) return
+                handleServerProtobufFrame(bytes.toByteArray(), callGen)
             }
 
             override fun onClosing(webSocket: WebSocket, code: Int, reason: String) {
                 webSocket.close(1000, null)
+                if (callGen != callGeneration) return
                 if (!isIntentionallyClosed) {
                     scope.launch {
+                        if (callGen != callGeneration) return@launch
                         _failureEvents.tryEmit(VoiceFailureEvent())
                         endCall()
                     }
@@ -1241,8 +1349,10 @@ class VoiceCallManager(private val context: Context) {
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
                 Log.w("VoiceCallManager", "Voice WS failure: ${t.message}")
+                if (callGen != callGeneration) return
                 if (!isIntentionallyClosed) {
                     scope.launch {
+                        if (callGen != callGeneration) return@launch
                         _callState.value = VoiceCallState.FAILED
                         _failureEvents.tryEmit(VoiceFailureEvent())
                         endCall()
@@ -1250,6 +1360,11 @@ class VoiceCallManager(private val context: Context) {
                 }
             }
         })
+        if (callGen == callGeneration) {
+            webSocket = openedWs
+        } else {
+            runCatching { openedWs.close(1000, "stale") }
+        }
     }
 
     private fun enqueuePcm24k(pcmBytes: ByteArray) {
@@ -1463,7 +1578,7 @@ class VoiceCallManager(private val context: Context) {
         out.write(v.toInt() and 0x7F)
     }
 
-    private fun handleServerProtobufFrame(bytes: ByteArray) {
+    private fun handleServerProtobufFrame(bytes: ByteArray, callGen: Long) {
         val idx = intArrayOf(0)
         while (idx[0] < bytes.size) {
             val tag = readVarint(bytes, idx) ?: break
@@ -1475,14 +1590,15 @@ class VoiceCallManager(private val context: Context) {
                 1 -> idx[0] += 8
                 5 -> idx[0] += 4
                 2 -> {
-                    val len = readVarint(bytes, idx)?.toInt() ?: return
-                    if (len < 0 || idx[0] + len > bytes.size) return
+                    val rawLen = readVarint(bytes, idx) ?: return
+                    if (rawLen < 0L || rawLen > (bytes.size - idx[0]).toLong()) return
+                    val len = rawLen.toInt()
                     val slice = bytes.copyOfRange(idx[0], idx[0] + len)
                     idx[0] += len
 
                     when (fieldNumber) {
                         1 -> enqueuePcm24k(slice)
-                        2 -> handleSessionStatus(slice)
+                        2 -> handleSessionStatus(slice, callGen)
                         7 -> extractFirstStringField(slice)?.let {
                             updateLiveTranscript(it, VoiceTranscriptRole.AI)
                         }
@@ -1500,7 +1616,7 @@ class VoiceCallManager(private val context: Context) {
         }
     }
 
-    private fun handleSessionStatus(bytes: ByteArray) {
+    private fun handleSessionStatus(bytes: ByteArray, callGen: Long) {
         val idx = intArrayOf(0)
         var stateVal = 0
         var failureReason = 0
@@ -1520,8 +1636,9 @@ class VoiceCallManager(private val context: Context) {
                 1 -> idx[0] += 8
                 5 -> idx[0] += 4
                 2 -> {
-                    val len = readVarint(bytes, idx)?.toInt() ?: return
-                    if (len < 0 || idx[0] + len > bytes.size) return
+                    val rawLen = readVarint(bytes, idx) ?: return
+                    if (rawLen < 0L || rawLen > (bytes.size - idx[0]).toLong()) return
+                    val len = rawLen.toInt()
                     val slice = bytes.copyOfRange(idx[0], idx[0] + len)
                     idx[0] += len
                     if (field == 3) {
@@ -1534,9 +1651,14 @@ class VoiceCallManager(private val context: Context) {
             }
         }
 
+        if (callGen != callGeneration) return
+
         if (returnedCascadeId.isNotEmpty() && returnedCascadeId != activeCascadeId) {
             activeCascadeId = returnedCascadeId
-            scope.launch { onCascadeBound?.invoke(returnedCascadeId) }
+            scope.launch {
+                if (callGen != callGeneration) return@launch
+                onCascadeBound?.invoke(returnedCascadeId)
+            }
         }
 
         if (failureReason == 5) {
@@ -1553,55 +1675,21 @@ class VoiceCallManager(private val context: Context) {
             3 -> _callState.value = VoiceCallState.RECONNECTING
             4 -> {
                 isIntentionallyClosed = true
-                scope.launch { endCall() }
+                scope.launch {
+                    if (callGen != callGeneration) return@launch
+                    endCall()
+                }
             }
             5 -> {
                 // Prevent a trailing WebSocket close frame from emitting a second generic failure event.
                 isIntentionallyClosed = true
                 scope.launch {
+                    if (callGen != callGeneration) return@launch
                     _callState.value = VoiceCallState.FAILED
                     _failureEvents.tryEmit(VoiceFailureEvent(reasonCode = failureReason, message = messageText))
                     endCall()
                 }
             }
         }
-    }
-
-    private fun extractFirstStringField(bytes: ByteArray): String? {
-        val idx = intArrayOf(0)
-        while (idx[0] < bytes.size) {
-            val tag = readVarint(bytes, idx) ?: break
-            val field = (tag ushr 3).toInt()
-            val wt = (tag and 0x07L).toInt()
-            when (wt) {
-                0 -> readVarint(bytes, idx)
-                1 -> idx[0] += 8
-                5 -> idx[0] += 4
-                2 -> {
-                    val len = readVarint(bytes, idx)?.toInt() ?: return null
-                    if (len < 0 || idx[0] + len > bytes.size) return null
-                    if (field == 1) {
-                        return bytes.copyOfRange(idx[0], idx[0] + len).toString(Charsets.UTF_8)
-                    }
-                    idx[0] += len
-                }
-                else -> return null
-            }
-        }
-        return null
-    }
-
-    private fun readVarint(bytes: ByteArray, idx: IntArray): Long? {
-        var result = 0L
-        var shift = 0
-        while (idx[0] < bytes.size) {
-            val b = bytes[idx[0]].toInt() and 0xFF
-            idx[0]++
-            result = result or ((b and 0x7F).toLong() shl shift)
-            if ((b and 0x80) == 0) return result
-            shift += 7
-            if (shift >= 64) return null
-        }
-        return null
     }
 }

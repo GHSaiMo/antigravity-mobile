@@ -49,6 +49,7 @@ class LiveActivityNotificationManager(
     private val dismissRunnables = ConcurrentHashMap<Int, Runnable>()
 
     // Track active cascade IDs that currently have a running notification
+    private val activeStateLock = Any()
     private val activeCascadeIds = ConcurrentHashMap.newKeySet<String>()
     private val cascadeTitles = ConcurrentHashMap<String, String>()
     private val activityStartedAtMs = ConcurrentHashMap<String, Long>()
@@ -108,8 +109,13 @@ class LiveActivityNotificationManager(
         keepingCascadeId: String? = null,
         runningCascadeIds: Set<String>? = null
     ) {
+        val snapshotAtMs = System.currentTimeMillis()
         scope.launch {
-            cleanUpOrphanedActivities(keepingCascadeId = keepingCascadeId, runningCascadeIds = runningCascadeIds)
+            cleanUpOrphanedActivities(
+                keepingCascadeId = keepingCascadeId,
+                runningCascadeIds = runningCascadeIds,
+                snapshotAtMs = snapshotAtMs
+            )
         }
     }
 
@@ -218,30 +224,53 @@ class LiveActivityNotificationManager(
      * Clean up any zombie/orphaned Live Activity notifications for cascades that are not actively running.
      * Matches iOS ActivityManager.cleanUpOrphanedActivities behavior.
      */
-    fun cleanUpOrphanedActivities(keepingCascadeId: String? = null, runningCascadeIds: Set<String>? = null) {
-        val allowedRunningIds = mutableSetOf<String>()
-        if (runningCascadeIds != null) {
-            allowedRunningIds.addAll(runningCascadeIds)
+    fun cleanUpOrphanedActivities(
+        keepingCascadeId: String? = null,
+        runningCascadeIds: Set<String>? = null,
+        snapshotAtMs: Long = System.currentTimeMillis()
+    ) {
+        val cachedRunningIds = if (runningCascadeIds == null) {
+            getRunningCascadeIdsFromCache()
         } else {
-            allowedRunningIds.addAll(getRunningCascadeIdsFromCache())
-            // Keep currently tracked active tasks when running without an authoritative server list,
-            // so newly started tasks whose status hasn't persisted to cache yet are never wiped out.
-            allowedRunningIds.addAll(activeCascadeIds)
+            emptySet()
         }
-        if (keepingCascadeId != null) {
-            allowedRunningIds.add(keepingCascadeId)
+        val allowedRunningIds: Set<String>
+        val shouldStopService: Boolean
+        synchronized(activeStateLock) {
+            val allowed = mutableSetOf<String>()
+            if (runningCascadeIds != null) {
+                allowed.addAll(runningCascadeIds)
+                // Preserve tasks started concurrently after the caller's snapshot was captured.
+                for (cid in activeCascadeIds) {
+                    val startedAt = activityStartedAtMs[cid] ?: 0L
+                    if (startedAt >= snapshotAtMs) {
+                        allowed.add(cid)
+                    }
+                }
+            } else {
+                allowed.addAll(cachedRunningIds)
+                // Keep currently tracked active tasks when running without an authoritative server list,
+                // so newly started tasks whose status hasn't persisted to cache yet are never wiped out.
+                allowed.addAll(activeCascadeIds)
+            }
+            if (keepingCascadeId != null) {
+                allowed.add(keepingCascadeId)
+            }
+            allowedRunningIds = allowed
+
+            // Clean up internal tracking set atomically under activeStateLock
+            val toRemove = activeCascadeIds.filterNot { allowed.contains(it) }
+            activeCascadeIds.removeAll(toRemove.toSet())
+            if (activeCascadeId != null && !allowed.contains(activeCascadeId)) {
+                activeCascadeId = activeCascadeIds.firstOrNull()
+                isNotificationActive = activeCascadeId != null
+            }
+            shouldStopService = activeCascadeIds.isEmpty()
         }
 
         val allowedNotifIds = allowedRunningIds.map { resolveNotificationId(it) }.toSet()
 
-        // Clean up internal tracking set
-        activeCascadeIds.retainAll(allowedRunningIds)
-        if (activeCascadeId != null && !allowedRunningIds.contains(activeCascadeId)) {
-            activeCascadeId = activeCascadeIds.firstOrNull()
-            isNotificationActive = activeCascadeId != null
-        }
-
-        if (activeCascadeIds.isEmpty()) {
+        if (shouldStopService) {
             stopFallbackWatcher()
             AgentTaskForegroundService.detachAndStop(context, removeNotification = false)
         }
@@ -462,27 +491,30 @@ class LiveActivityNotificationManager(
         recentlyEndedAtMs.remove(cascadeId)
         consecutivePollFailures.remove(cascadeId)
 
-        val wasAlreadyTracked = activeCascadeIds.contains(cascadeId)
-        activeCascadeId = cascadeId
-        isNotificationActive = true
-        activeCascadeIds.add(cascadeId)
+        val wasAlreadyTracked: Boolean
+        synchronized(activeStateLock) {
+            wasAlreadyTracked = activeCascadeIds.contains(cascadeId)
+            activeCascadeId = cascadeId
+            isNotificationActive = true
+            activeCascadeIds.add(cascadeId)
+            if (!wasAlreadyTracked) {
+                activityStartedAtMs[cascadeId] = System.currentTimeMillis()
+                if (baselineStepCount >= 0) {
+                    activityBaselineSteps[cascadeId] = baselineStepCount
+                }
+            } else {
+                activityStartedAtMs.putIfAbsent(cascadeId, System.currentTimeMillis())
+                if (baselineStepCount >= 0) {
+                    activityBaselineSteps.putIfAbsent(cascadeId, baselineStepCount)
+                }
+            }
+        }
 
         val cleanedTitle = title.trim().takeIf {
             it.isNotBlank() && it != "未命名会话" && it != "未命名会话".loc && it != "会话详情" && it != "会话详情".loc
         }
         if (cleanedTitle != null) {
             cascadeTitles[cascadeId] = cleanedTitle
-        }
-        if (!wasAlreadyTracked) {
-            activityStartedAtMs[cascadeId] = System.currentTimeMillis()
-            if (baselineStepCount >= 0) {
-                activityBaselineSteps[cascadeId] = baselineStepCount
-            }
-        } else {
-            activityStartedAtMs.putIfAbsent(cascadeId, System.currentTimeMillis())
-            if (baselineStepCount >= 0) {
-                activityBaselineSteps.putIfAbsent(cascadeId, baselineStepCount)
-            }
         }
         if (!isOptimisticStart && LiveActivityStatusHelper.isStatusRunning(status)) {
             observedServerRunningIds.add(cascadeId)

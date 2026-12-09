@@ -153,8 +153,34 @@ object AppUpdateParser {
         // Same numeric core: stable release is newer than a pre-release.
         if (rPre == null && cPre != null) return true
         if (rPre != null && cPre == null) return false
-        if (rPre != null && cPre != null) return rPre > cPre
+        if (rPre != null && cPre != null) return comparePreRelease(rPre, cPre) > 0
         return false
+    }
+
+    /**
+     * Compares SemVer 2.0.0 pre-release strings dot-by-dot:
+     * - Numeric identifiers are compared numerically (so `beta.10` > `beta.2`).
+     * - Numeric identifiers always have lower precedence than non-numeric identifiers.
+     * - Larger set of pre-release fields has higher precedence if all preceding fields match.
+     */
+    private fun comparePreRelease(a: String, b: String): Int {
+        val aParts = a.split('.')
+        val bParts = b.split('.')
+        val minLen = minOf(aParts.size, bParts.size)
+        for (i in 0 until minLen) {
+            val ap = aParts[i]
+            val bp = bParts[i]
+            if (ap == bp) continue
+            val an = ap.toLongOrNull()
+            val bn = bp.toLongOrNull()
+            return when {
+                an != null && bn != null -> an.compareTo(bn)
+                an != null -> -1
+                bn != null -> 1
+                else -> ap.compareTo(bp)
+            }
+        }
+        return aParts.size.compareTo(bParts.size)
     }
 
     private fun splitPreRelease(version: String): Pair<String, String?> {

@@ -1408,8 +1408,8 @@ fun ChatScreen(
             audioRecorder.dispose()
             voiceCall.endCall()
             voiceCall.onCascadeBound = null
-            dictationManager.stop()
-            narrationPlayer.stop()
+            dictationManager.dispose()
+            narrationPlayer.dispose()
         }
     }
 

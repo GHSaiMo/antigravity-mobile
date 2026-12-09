@@ -6,13 +6,16 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
 import com.antigravity.mobile.R
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -33,10 +36,14 @@ import kotlinx.coroutines.launch
 class AgentTaskForegroundService : Service() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+    private val mainHandler = Handler(Looper.getMainLooper())
     private var watcherJob: Job? = null
 
     @Volatile
     private var isInForeground: Boolean = false
+
+    @Volatile
+    private var lastStartId: Int = -1
 
     override fun onCreate() {
         super.onCreate()
@@ -45,9 +52,10 @@ class AgentTaskForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        lastStartId = startId
         val action = intent?.action ?: ACTION_START_OR_UPDATE
         if (action == ACTION_STOP) {
-            stopForegroundAndSelf(removeNotification = false)
+            stopForegroundAndSelf(removeNotification = false, expectedStartId = startId)
             return START_NOT_STICKY
         }
 
@@ -65,7 +73,7 @@ class AgentTaskForegroundService : Service() {
                 notifId = TRANSIENT_NOTIF_ID,
                 notification = transientNotification
             )
-            stopForegroundAndSelf(removeNotification = promoted)
+            stopForegroundAndSelf(removeNotification = promoted, expectedStartId = startId)
             return START_NOT_STICKY
         }
 
@@ -75,7 +83,7 @@ class AgentTaskForegroundService : Service() {
             notification = binding.notification
         )
         if (!promoted) {
-            stopSelf()
+            stopSelfResult(startId)
             return START_NOT_STICKY
         }
 
@@ -116,22 +124,26 @@ class AgentTaskForegroundService : Service() {
             // Brief initial delay so a freshly posted command can reach the gateway first.
             delay(INITIAL_POLL_DELAY_MS)
             while (isActive) {
+                val stopId = lastStartId
                 if (!manager.hasActiveActivities()) {
-                    stopForegroundAndSelf(removeNotification = false)
+                    stopForegroundAndSelf(removeNotification = false, expectedStartId = stopId)
                     break
                 }
                 if (System.currentTimeMillis() - startedAtMs >= MAX_WATCHER_DURATION_MS) {
                     Log.w(TAG, "Background task watcher reached max safety duration; detaching foreground service")
-                    stopForegroundAndSelf(removeNotification = false)
+                    stopForegroundAndSelf(removeNotification = false, expectedStartId = stopId)
                     break
                 }
                 try {
                     manager.pollActiveActivitiesOnce()
+                } catch (ce: CancellationException) {
+                    throw ce
                 } catch (e: Exception) {
                     Log.w(TAG, "Background task status poll error: ${e.message}")
                 }
+                val afterPollStopId = lastStartId
                 if (!manager.hasActiveActivities()) {
-                    stopForegroundAndSelf(removeNotification = false)
+                    stopForegroundAndSelf(removeNotification = false, expectedStartId = afterPollStopId)
                     break
                 }
                 delay(POLL_INTERVAL_MS)
@@ -151,27 +163,40 @@ class AgentTaskForegroundService : Service() {
         return promoted
     }
 
-    internal fun stopForegroundAndSelf(removeNotification: Boolean) {
-        watcherJob?.cancel()
-        watcherJob = null
-        if (isInForeground) {
-            try {
-                val flags = if (removeNotification) {
-                    ServiceCompat.STOP_FOREGROUND_REMOVE
-                } else {
-                    ServiceCompat.STOP_FOREGROUND_DETACH
+    internal fun stopForegroundAndSelf(removeNotification: Boolean, expectedStartId: Int? = null) {
+        val stopBlock = {
+            if (expectedStartId == null || expectedStartId < 0 || expectedStartId == lastStartId) {
+                watcherJob?.cancel()
+                watcherJob = null
+                if (isInForeground) {
+                    try {
+                        val flags = if (removeNotification) {
+                            ServiceCompat.STOP_FOREGROUND_REMOVE
+                        } else {
+                            ServiceCompat.STOP_FOREGROUND_DETACH
+                        }
+                        ServiceCompat.stopForeground(this, flags)
+                    } catch (e: Exception) {
+                        Log.w(TAG, "stopForeground failed: ${e.message}")
+                    }
+                    isInForeground = false
                 }
-                ServiceCompat.stopForeground(this, flags)
-            } catch (e: Exception) {
-                Log.w(TAG, "stopForeground failed: ${e.message}")
+                foregroundNotifId = 0
+                foregroundCascadeId = null
+                try {
+                    if (expectedStartId != null && expectedStartId >= 0) {
+                        stopSelfResult(expectedStartId)
+                    } else {
+                        stopSelf()
+                    }
+                } catch (_: Exception) {}
             }
-            isInForeground = false
         }
-        foregroundNotifId = 0
-        foregroundCascadeId = null
-        try {
-            stopSelf()
-        } catch (_: Exception) {}
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            stopBlock()
+        } else {
+            mainHandler.post(stopBlock)
+        }
     }
 
     private fun buildTransientNotification(): Notification {
@@ -192,7 +217,7 @@ class AgentTaskForegroundService : Service() {
             TAG,
             "Foreground service reached system time limit (startId=$startId, fgsType=$fgsType); detaching and stopping"
         )
-        stopForegroundAndSelf(removeNotification = false)
+        stopForegroundAndSelf(removeNotification = false, expectedStartId = startId)
     }
 
     override fun onDestroy() {

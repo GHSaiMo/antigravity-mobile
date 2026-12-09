@@ -6,9 +6,11 @@ import android.net.Uri
 import android.os.Build
 import android.util.Log
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
@@ -137,24 +139,27 @@ class AudioRecorderManager(private val context: Context) {
             sessionGeneration
         }
         return try {
-            val (recorder, file) = withContext(Dispatchers.IO) {
-                createAndStartRecorder()
-            }
-            val stillValid = synchronized(stateLock) {
-                isStarting = false
-                if (isDisposed || gen != sessionGeneration) {
+            val started = withContext(Dispatchers.IO) {
+                val (recorder, file) = createAndStartRecorder()
+                val stillValid = synchronized(stateLock) {
+                    isStarting = false
+                    if (isDisposed || gen != sessionGeneration || !isActive) {
+                        false
+                    } else {
+                        mediaRecorder = recorder
+                        currentFile = file
+                        true
+                    }
+                }
+                if (!stillValid) {
+                    stopAndReleaseRecorder(recorder)
+                    runCatching { file.delete() }
                     false
                 } else {
-                    mediaRecorder = recorder
-                    currentFile = file
                     true
                 }
             }
-            if (!stillValid) {
-                withContext(Dispatchers.IO) {
-                    stopAndReleaseRecorder(recorder)
-                    runCatching { file.delete() }
-                }
+            if (!started) {
                 return false
             }
             _isRecording.value = true
@@ -163,6 +168,26 @@ class AudioRecorderManager(private val context: Context) {
             _soundLevels.value = List(16) { 0.12f }
             startMonitoring()
             true
+        } catch (ce: CancellationException) {
+            val orphan = synchronized(stateLock) {
+                if (gen == sessionGeneration) {
+                    isStarting = false
+                    val rec = mediaRecorder
+                    val file = currentFile
+                    mediaRecorder = null
+                    currentFile = null
+                    rec to file
+                } else {
+                    null
+                }
+            }
+            if (orphan != null && (orphan.first != null || orphan.second != null)) {
+                withContext(NonCancellable + Dispatchers.IO) {
+                    stopAndReleaseRecorder(orphan.first)
+                    runCatching { orphan.second?.delete() }
+                }
+            }
+            throw ce
         } catch (e: Exception) {
             synchronized(stateLock) {
                 if (gen == sessionGeneration) isStarting = false

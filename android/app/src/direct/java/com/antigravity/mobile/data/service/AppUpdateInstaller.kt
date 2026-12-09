@@ -145,9 +145,12 @@ object AppUpdateInstaller {
 
     @Volatile
     private var checkJob: Job? = null
+    private val checkCallbacksLock = Any()
+    private val pendingCheckCallbacks = mutableListOf<(AppUpdateState) -> Unit>()
 
     @Volatile
     private var downloadJob: Job? = null
+    private val downloadGenCounter = AtomicLong(0L)
 
     private val probeClient: OkHttpClient by lazy {
         SharedOkHttpClient.newBuilder()
@@ -252,74 +255,87 @@ object AppUpdateInstaller {
             onComplete?.invoke(currentState)
             return
         }
-        if (checkJob?.isActive == true) return
+        synchronized(checkCallbacksLock) {
+            if (onComplete != null) {
+                pendingCheckCallbacks.add(onComplete)
+            }
+            if (checkJob?.isActive == true) {
+                if (!silent && _state.value !is AppUpdateState.Checking) {
+                    _state.value = AppUpdateState.Checking
+                }
+                return
+            }
+            if (!silent) {
+                _state.value = AppUpdateState.Checking
+            }
+            checkJob = scope.launch {
+                val installedVersion = getInstalledVersionName(appContext)
+                val result = fetchLatestRelease()
+                val now = System.currentTimeMillis()
+                appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putLong(KEY_LAST_CHECK_MS, now)
+                    .apply()
 
-        if (!silent) {
-            _state.value = AppUpdateState.Checking
-        }
-
-        checkJob = scope.launch {
-            val installedVersion = getInstalledVersionName(appContext)
-            val result = fetchLatestRelease()
-            val now = System.currentTimeMillis()
-            appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                .edit()
-                .putLong(KEY_LAST_CHECK_MS, now)
-                .apply()
-
-            val nextState: AppUpdateState = result.fold(
-                onSuccess = { release ->
-                    if (AppUpdateParser.isNewerVersion(release.versionName, installedVersion)) {
-                        // Reuse already-downloaded verified APK ONLY if fail-closed SHA-256,
-                        // package name, and pinned release signing certificate all verify.
-                        val cachedApk = File(File(appContext.cacheDir, UPDATES_SUBDIR), release.apkFileName)
-                        if (cachedApk.exists()) {
-                            val expectedSha = normalizeValidSha256Hex(release.expectedSha256)
-                            if (expectedSha == null || !verifyApkIntegrity(appContext, cachedApk, expectedSha)) {
-                                Log.e(TAG, "Cached APK failed SHA-256/package verification; deleting ${cachedApk.name}")
-                                cachedApk.delete()
-                                AppUpdateState.Error(
-                                    message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
-                                    release = release
-                                )
-                            } else {
-                                val sigCheck = verifyArchiveSigningCertificate(appContext, cachedApk)
-                                if (!sigCheck.isTrusted) {
-                                    Log.e(TAG, "Cached APK failed signing certificate pinning: ${sigCheck.reason}")
+                val nextState: AppUpdateState = result.fold(
+                    onSuccess = { release ->
+                        if (AppUpdateParser.isNewerVersion(release.versionName, installedVersion)) {
+                            // Reuse already-downloaded verified APK ONLY if fail-closed SHA-256,
+                            // package name, and pinned release signing certificate all verify.
+                            val cachedApk = File(File(appContext.cacheDir, UPDATES_SUBDIR), release.apkFileName)
+                            if (cachedApk.exists()) {
+                                val expectedSha = normalizeValidSha256Hex(release.expectedSha256)
+                                if (expectedSha == null || !verifyApkIntegrity(appContext, cachedApk, expectedSha)) {
+                                    Log.e(TAG, "Cached APK failed SHA-256/package verification; deleting ${cachedApk.name}")
                                     cachedApk.delete()
                                     AppUpdateState.Error(
-                                        message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                                        message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
                                         release = release
                                     )
                                 } else {
-                                    AppUpdateState.ReadyToInstall(
-                                        release = release,
-                                        apkFilePath = cachedApk.absolutePath,
-                                        signatureDiffers = sigCheck.signatureDiffersFromInstalled
-                                    )
+                                    val sigCheck = verifyArchiveSigningCertificate(appContext, cachedApk)
+                                    if (!sigCheck.isTrusted) {
+                                        Log.e(TAG, "Cached APK failed signing certificate pinning: ${sigCheck.reason}")
+                                        cachedApk.delete()
+                                        AppUpdateState.Error(
+                                            message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                                            release = release
+                                        )
+                                    } else {
+                                        AppUpdateState.ReadyToInstall(
+                                            release = release,
+                                            apkFilePath = cachedApk.absolutePath,
+                                            signatureDiffers = sigCheck.signatureDiffersFromInstalled
+                                        )
+                                    }
                                 }
+                            } else {
+                                AppUpdateState.Available(release)
                             }
                         } else {
-                            AppUpdateState.Available(release)
+                            AppUpdateState.UpToDate(installedVersion, now)
                         }
-                    } else {
-                        AppUpdateState.UpToDate(installedVersion, now)
+                    },
+                    onFailure = { err ->
+                        Log.w(TAG, "Update check failed (silent=$silent): ${err.message}")
+                        if (silent && _state.value !is AppUpdateState.Checking) {
+                            _state.value
+                        } else {
+                            AppUpdateState.Error("检查更新失败，请稍后重试".loc)
+                        }
                     }
-                },
-                onFailure = { err ->
-                    Log.w(TAG, "Update check failed (silent=$silent): ${err.message}")
-                    if (silent) {
-                        _state.value
-                    } else {
-                        AppUpdateState.Error("检查更新失败，请稍后重试".loc)
-                    }
-                }
-            )
+                )
 
-            _state.value = nextState
-            if (onComplete != null) {
-                withContext(Dispatchers.Main) {
-                    onComplete(nextState)
+                _state.value = nextState
+                val callbacks = synchronized(checkCallbacksLock) {
+                    val copy = pendingCheckCallbacks.toList()
+                    pendingCheckCallbacks.clear()
+                    copy
+                }
+                if (callbacks.isNotEmpty()) {
+                    withContext(Dispatchers.Main) {
+                        callbacks.forEach { cb -> runCatching { cb(nextState) } }
+                    }
                 }
             }
         }
@@ -327,165 +343,200 @@ object AppUpdateInstaller {
 
     fun downloadAndInstall(context: Context, release: AppReleaseInfo) {
         val appContext = context.applicationContext
+        val gen = downloadGenCounter.incrementAndGet()
         downloadJob?.cancel()
         downloadJob = scope.launch {
             val updatesDir = File(appContext.cacheDir, UPDATES_SUBDIR).apply { mkdirs() }
-            // Clear stale APKs before downloading.
-            updatesDir.listFiles()?.forEach { it.delete() }
-
             val targetFile = File(updatesDir, release.apkFileName)
-            val tempFile = File(updatesDir, "${release.apkFileName}.tmp")
-            val allCandidates = buildDownloadCandidates(release)
-            val failedUrls = LinkedHashSet<String>()
+            val tempFile = File(updatesDir, "${release.apkFileName}.$gen.tmp")
+            try {
+                // Clear stale completed APKs (leave active generation's temp file untouched).
+                updatesDir.listFiles()?.forEach { file ->
+                    if (file.name != tempFile.name && !file.name.endsWith(".tmp")) {
+                        runCatching { file.delete() }
+                    }
+                }
 
-            var lastError: Throwable? = null
-            var checksumMismatchCount = 0
-            var downloadedSha256: String? = null
-            val expectedHash = normalizeValidSha256Hex(release.expectedSha256)
-            if (expectedHash == null) {
-                Log.e(TAG, "Refusing APK download: release ${release.versionName} missing valid 64-char SHA-256")
-                _state.value = AppUpdateState.Error(
-                    message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
-                    release = release
-                )
-                return@launch
-            }
+                val allCandidates = buildDownloadCandidates(release)
+                val failedUrls = LinkedHashSet<String>()
 
-            while (failedUrls.size < allCandidates.size) {
-                val remaining = allCandidates.filter { it.url !in failedUrls }
-                if (remaining.isEmpty()) break
-                val wave = remaining.take(RACE_WAVE_SIZE)
-
-                _state.value = AppUpdateState.Downloading(
-                    release = release,
-                    downloadedBytes = 0L,
-                    totalBytes = release.sizeBytes,
-                    usingMirror = release.usedMirrorForCheck,
-                    speedBytesPerSec = 0L,
-                    selectingChannel = true
-                )
-
-                val raced = try {
-                    raceForFastestStream(wave, preferMirror = release.usedMirrorForCheck)
-                } catch (ce: CancellationException) {
-                    tempFile.delete()
-                    _state.value = AppUpdateState.Available(release)
+                var lastError: Throwable? = null
+                var checksumMismatchCount = 0
+                var downloadedSha256: String? = null
+                val expectedHash = normalizeValidSha256Hex(release.expectedSha256)
+                if (expectedHash == null) {
+                    Log.e(TAG, "Refusing APK download: release ${release.versionName} missing valid 64-char SHA-256")
+                    if (downloadGenCounter.get() == gen) {
+                        _state.value = AppUpdateState.Error(
+                            message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
+                            release = release
+                        )
+                    }
                     return@launch
                 }
 
-                if (raced == null) {
-                    wave.forEach { failedUrls.add(it.url) }
-                    lastError = IOException("All candidates in wave failed or timed out")
-                    continue
-                }
+                while (failedUrls.size < allCandidates.size) {
+                    if (downloadGenCounter.get() != gen) return@launch
+                    val remaining = allCandidates.filter { it.url !in failedUrls }
+                    if (remaining.isEmpty()) break
+                    val wave = remaining.take(RACE_WAVE_SIZE)
 
-                val hasBackupCandidates = allCandidates.any {
-                    it.url != raced.candidate.url && it.url !in failedUrls
-                }
-
-                try {
-                    val sha256 = streamFromRacedWithWatchdog(
-                        raced = raced,
-                        tempFile = tempFile,
-                        release = release,
-                        hasBackupCandidates = hasBackupCandidates
-                    )
-                    if (!sha256.equals(expectedHash, ignoreCase = true)) {
-                        Log.e(
-                            TAG,
-                            "APK SHA-256 mismatch from ${raced.candidate.url}! expected=$expectedHash actual=$sha256"
+                    if (downloadGenCounter.get() == gen) {
+                        _state.value = AppUpdateState.Downloading(
+                            release = release,
+                            downloadedBytes = 0L,
+                            totalBytes = release.sizeBytes,
+                            usingMirror = release.usedMirrorForCheck,
+                            speedBytesPerSec = 0L,
+                            selectingChannel = true
                         )
-                        checksumMismatchCount++
-                        tempFile.delete()
-                        failedUrls.add(raced.candidate.url)
-                        lastError = IOException("SHA-256 mismatch")
+                    }
+
+                    val raced = raceForFastestStream(wave, preferMirror = release.usedMirrorForCheck)
+
+                    if (raced == null) {
+                        wave.forEach { failedUrls.add(it.url) }
+                        lastError = IOException("All candidates in wave failed or timed out")
                         continue
                     }
-                    downloadedSha256 = sha256
-                    lastError = null
-                    break
-                } catch (ce: CancellationException) {
-                    tempFile.delete()
-                    _state.value = AppUpdateState.Available(release)
+
+                    val hasBackupCandidates = allCandidates.any {
+                        it.url != raced.candidate.url && it.url !in failedUrls
+                    }
+
+                    try {
+                        val sha256 = streamFromRacedWithWatchdog(
+                            raced = raced,
+                            tempFile = tempFile,
+                            release = release,
+                            hasBackupCandidates = hasBackupCandidates,
+                            expectedGen = gen
+                        )
+                        if (!sha256.equals(expectedHash, ignoreCase = true)) {
+                            Log.e(
+                                TAG,
+                                "APK SHA-256 mismatch from ${raced.candidate.url}! expected=$expectedHash actual=$sha256"
+                            )
+                            checksumMismatchCount++
+                            runCatching { tempFile.delete() }
+                            failedUrls.add(raced.candidate.url)
+                            lastError = IOException("SHA-256 mismatch")
+                            continue
+                        }
+                        downloadedSha256 = sha256
+                        lastError = null
+                        break
+                    } catch (ce: CancellationException) {
+                        throw ce
+                    } catch (e: Exception) {
+                        Log.w(
+                            TAG,
+                            "APK stream failed (mirror=${raced.candidate.usingMirror}, url=${raced.candidate.url}): ${e.message}"
+                        )
+                        runCatching { tempFile.delete() }
+                        failedUrls.add(raced.candidate.url)
+                        lastError = e
+                    } finally {
+                        raced.closeQuietly()
+                    }
+                }
+
+                if (downloadGenCounter.get() != gen) return@launch
+
+                if (lastError != null || downloadedSha256 == null || !tempFile.exists()) {
+                    val errMsg = if (checksumMismatchCount > 0 && checksumMismatchCount == failedUrls.size) {
+                        "安装包校验未通过，请重试或前往 GitHub 手动下载".loc
+                    } else {
+                        "下载安装包失败，请检查网络或前往浏览器下载".loc
+                    }
+                    if (downloadGenCounter.get() == gen) {
+                        _state.value = AppUpdateState.Error(
+                            message = errMsg,
+                            release = release
+                        )
+                    }
                     return@launch
-                } catch (e: Exception) {
-                    Log.w(
-                        TAG,
-                        "APK stream failed (mirror=${raced.candidate.usingMirror}, url=${raced.candidate.url}): ${e.message}"
-                    )
-                    tempFile.delete()
-                    failedUrls.add(raced.candidate.url)
-                    lastError = e
-                } finally {
-                    raced.closeQuietly()
                 }
-            }
 
-            if (lastError != null || downloadedSha256 == null || !tempFile.exists()) {
-                val errMsg = if (checksumMismatchCount > 0 && checksumMismatchCount == failedUrls.size) {
-                    "安装包校验未通过，请重试或前往 GitHub 手动下载".loc
-                } else {
-                    "下载安装包失败，请检查网络或前往浏览器下载".loc
+                if (!tempFile.renameTo(targetFile)) {
+                    tempFile.copyTo(targetFile, overwrite = true)
+                    runCatching { tempFile.delete() }
                 }
-                _state.value = AppUpdateState.Error(
-                    message = errMsg,
-                    release = release
-                )
-                return@launch
-            }
 
-            if (!tempFile.renameTo(targetFile)) {
-                tempFile.copyTo(targetFile, overwrite = true)
-                tempFile.delete()
-            }
+                if (downloadGenCounter.get() != gen) return@launch
 
-            // 2. Verify APK package name matches this app.
-            if (!verifyApkPackageMatches(appContext, targetFile)) {
-                targetFile.delete()
-                _state.value = AppUpdateState.Error(
-                    message = "安装包结构异常，已取消安装".loc,
-                    release = release
-                )
-                return@launch
-            }
+                // 2. Verify APK package name matches this app.
+                if (!verifyApkPackageMatches(appContext, targetFile)) {
+                    runCatching { targetFile.delete() }
+                    if (downloadGenCounter.get() == gen) {
+                        _state.value = AppUpdateState.Error(
+                            message = "安装包结构异常，已取消安装".loc,
+                            release = release
+                        )
+                    }
+                    return@launch
+                }
 
-            // 3. Fail-closed signing certificate pinning verification.
-            val sigVerification = verifyArchiveSigningCertificate(appContext, targetFile)
-            if (!sigVerification.isTrusted) {
-                Log.e(TAG, "Downloaded APK failed signing certificate pinning: ${sigVerification.reason}")
-                targetFile.delete()
-                _state.value = AppUpdateState.Error(
-                    message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
-                    release = release
-                )
-                return@launch
-            }
-            val signatureDiffers = sigVerification.signatureDiffersFromInstalled
+                // 3. Fail-closed signing certificate pinning verification.
+                val sigVerification = verifyArchiveSigningCertificate(appContext, targetFile)
+                if (!sigVerification.isTrusted) {
+                    Log.e(TAG, "Downloaded APK failed signing certificate pinning: ${sigVerification.reason}")
+                    runCatching { targetFile.delete() }
+                    if (downloadGenCounter.get() == gen) {
+                        _state.value = AppUpdateState.Error(
+                            message = "安装包签名校验未通过，已删除并取消安装，请前往 GitHub 官方发布页下载".loc,
+                            release = release
+                        )
+                    }
+                    return@launch
+                }
+                val signatureDiffers = sigVerification.signatureDiffersFromInstalled
 
-            // 4. Check Android unknown-sources permission before triggering system installer.
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
-                !appContext.packageManager.canRequestPackageInstalls()
-            ) {
-                _state.value = AppUpdateState.NeedsInstallPermission(
+                // 4. Check Android unknown-sources permission before triggering system installer.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+                    !appContext.packageManager.canRequestPackageInstalls()
+                ) {
+                    if (downloadGenCounter.get() == gen) {
+                        _state.value = AppUpdateState.NeedsInstallPermission(
+                            release = release,
+                            apkFilePath = targetFile.absolutePath,
+                            signatureDiffers = signatureDiffers
+                        )
+                    }
+                    return@launch
+                }
+
+                if (downloadGenCounter.get() != gen) return@launch
+
+                _state.value = AppUpdateState.ReadyToInstall(
                     release = release,
                     apkFilePath = targetFile.absolutePath,
                     signatureDiffers = signatureDiffers
                 )
-                return@launch
-            }
-
-            _state.value = AppUpdateState.ReadyToInstall(
-                release = release,
-                apkFilePath = targetFile.absolutePath,
-                signatureDiffers = signatureDiffers
-            )
-            withContext(Dispatchers.Main) {
-                launchSystemInstaller(context, targetFile)
+                withContext(Dispatchers.Main) {
+                    launchSystemInstaller(appContext, targetFile)
+                }
+            } catch (ce: CancellationException) {
+                runCatching { tempFile.delete() }
+                if (downloadGenCounter.get() == gen) {
+                    _state.value = AppUpdateState.Available(release)
+                }
+                throw ce
+            } catch (e: Exception) {
+                Log.w(TAG, "Unexpected APK download/install failure: ${e.message}")
+                runCatching { tempFile.delete() }
+                if (downloadGenCounter.get() == gen) {
+                    _state.value = AppUpdateState.Error(
+                        message = "下载安装包失败，请检查网络或前往浏览器下载".loc,
+                        release = release
+                    )
+                }
             }
         }
     }
 
     fun cancelDownload() {
+        downloadGenCounter.incrementAndGet()
         downloadJob?.cancel()
         downloadJob = null
         val cur = _state.value
@@ -860,7 +911,8 @@ object AppUpdateInstaller {
         raced: RacedStream,
         tempFile: File,
         release: AppReleaseInfo,
-        hasBackupCandidates: Boolean
+        hasBackupCandidates: Boolean,
+        expectedGen: Long
     ): String = coroutineScope {
         val total = raced.contentLength.takeIf { it > 0L } ?: release.sizeBytes
         val digest = MessageDigest.getInstance("SHA-256")
@@ -934,14 +986,16 @@ object AppUpdateInstaller {
                 lastReadMsRef.set(afterPrologueMs)
                 lastEmitMs = afterPrologueMs
 
-                _state.value = AppUpdateState.Downloading(
-                    release = release,
-                    downloadedBytes = downloaded,
-                    totalBytes = total,
-                    usingMirror = raced.candidate.usingMirror,
-                    speedBytesPerSec = smoothedSpeed,
-                    selectingChannel = false
-                )
+                if (downloadGenCounter.get() == expectedGen) {
+                    _state.value = AppUpdateState.Downloading(
+                        release = release,
+                        downloadedBytes = downloaded,
+                        totalBytes = total,
+                        usingMirror = raced.candidate.usingMirror,
+                        speedBytesPerSec = smoothedSpeed,
+                        selectingChannel = false
+                    )
+                }
 
                 // 2. Continue streaming from the exact same open socket.
                 val buffer = ByteArray(STREAM_BUFFER_SIZE)
@@ -974,14 +1028,16 @@ object AppUpdateInstaller {
 
                     if (now - lastEmitMs >= PROGRESS_EMIT_INTERVAL_MS) {
                         lastEmitMs = now
-                        _state.value = AppUpdateState.Downloading(
-                            release = release,
-                            downloadedBytes = downloaded,
-                            totalBytes = total,
-                            usingMirror = raced.candidate.usingMirror,
-                            speedBytesPerSec = smoothedSpeed,
-                            selectingChannel = false
-                        )
+                        if (downloadGenCounter.get() == expectedGen) {
+                            _state.value = AppUpdateState.Downloading(
+                                release = release,
+                                downloadedBytes = downloaded,
+                                totalBytes = total,
+                                usingMirror = raced.candidate.usingMirror,
+                                speedBytesPerSec = smoothedSpeed,
+                                selectingChannel = false
+                            )
+                        }
                     }
                 }
                 output.flush()
@@ -994,14 +1050,16 @@ object AppUpdateInstaller {
                 throw IOException("Truncated APK download ($downloaded / ${raced.contentLength})")
             }
 
-            _state.value = AppUpdateState.Downloading(
-                release = release,
-                downloadedBytes = downloaded,
-                totalBytes = if (total > 0L) total else downloaded,
-                usingMirror = raced.candidate.usingMirror,
-                speedBytesPerSec = smoothedSpeed,
-                selectingChannel = false
-            )
+            if (downloadGenCounter.get() == expectedGen) {
+                _state.value = AppUpdateState.Downloading(
+                    release = release,
+                    downloadedBytes = downloaded,
+                    totalBytes = if (total > 0L) total else downloaded,
+                    usingMirror = raced.candidate.usingMirror,
+                    speedBytesPerSec = smoothedSpeed,
+                    selectingChannel = false
+                )
+            }
             digest.digest().joinToString("") { "%02x".format(it) }
         } catch (e: IOException) {
             if (!currentCoroutineContext().isActive) {

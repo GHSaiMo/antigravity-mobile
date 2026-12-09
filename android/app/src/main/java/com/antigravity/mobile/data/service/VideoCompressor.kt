@@ -228,8 +228,17 @@ object VideoCompressor {
 
                 cont.invokeOnCancellation {
                     progressJob?.cancel()
-                    runCatching { transformer.cancel() }
-                    runCatching { outputFile.delete() }
+                    val cancelBlock = {
+                        runCatching { transformer.cancel() }
+                        runCatching { outputFile.delete() }
+                    }
+                    if (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()) {
+                        cancelBlock()
+                    } else {
+                        android.os.Handler(android.os.Looper.getMainLooper()).post {
+                            cancelBlock()
+                        }
+                    }
                 }
 
                 try {

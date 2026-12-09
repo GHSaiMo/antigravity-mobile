@@ -7,15 +7,21 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaPlayer
 import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.util.Log
 import com.antigravity.mobile.data.service.ApiClient
 import com.antigravity.mobile.data.service.synthesizeNarrationAudio
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -36,6 +42,7 @@ import java.util.Locale
 
 class AudioDictationManager(private val apiClient: ApiClient) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val stateLock = Any()
     private var audioRecord: AudioRecord? = null
     private var audioRecordReleased = AtomicBoolean(true)
@@ -45,6 +52,15 @@ class AudioDictationManager(private val apiClient: ApiClient) {
     private var finalizationDeferred: CompletableDeferred<String>? = null
     private var onTranscriptCallback: ((String) -> Unit)? = null
     @Volatile private var sessionGeneration: Long = 0L
+    @Volatile private var isDisposed: Boolean = false
+
+    private fun runOnMain(block: () -> Unit) {
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            block()
+        } else {
+            mainHandler.post(block)
+        }
+    }
 
     private val _isDictating = MutableStateFlow(false)
     val isDictating: StateFlow<Boolean> = _isDictating.asStateFlow()
@@ -65,6 +81,7 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         onTranscriptUpdate: (String) -> Unit,
         onError: (String) -> Unit
     ) {
+        if (isDisposed || !scope.isActive) return
         if (_isDictating.value) return
         if (_isFinalizing.value) {
             forceCleanup(flushInterim = true)
@@ -126,7 +143,9 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                     val obj = JSONObject(text)
                     val err = obj.optString("error")
                     if (err.isNotBlank()) {
-                        onError(err)
+                        runOnMain {
+                            if (!isDisposed && gen == sessionGeneration) onError(err)
+                        }
                         forceCleanup(flushInterim = true, expectedGen = gen)
                         return
                     }
@@ -149,7 +168,9 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                                 joinText(committedText, currentInterim)
                             }
                         }
-                        onTranscriptUpdate(merged)
+                        runOnMain {
+                            if (!isDisposed && gen == sessionGeneration) onTranscriptUpdate(merged)
+                        }
                     }
                     if (msgType.equals("complete", ignoreCase = true)) {
                         forceCleanup(flushInterim = true, expectedGen = gen)
@@ -168,7 +189,9 @@ class AudioDictationManager(private val apiClient: ApiClient) {
                 val wasDictating = _isDictating.value
                 forceCleanup(flushInterim = true, expectedGen = gen)
                 if (wasDictating) {
-                    onError("语音识别连接中断".loc)
+                    runOnMain {
+                        if (!isDisposed && gen == sessionGeneration) onError("语音识别连接中断".loc)
+                    }
                 }
             }
         })
@@ -272,11 +295,22 @@ class AudioDictationManager(private val apiClient: ApiClient) {
         try {
             wsToClose?.close(1000, "done")
         } catch (_: Exception) {}
-        if (flushInterim && finalText.isNotBlank()) {
-            callback?.invoke(finalText)
+        if (flushInterim && finalText.isNotBlank() && callback != null && !isDisposed) {
+            runOnMain {
+                if (!isDisposed) callback.invoke(finalText)
+            }
         }
         deferredToComplete?.complete(finalText)
         return finalText
+    }
+
+    fun dispose() {
+        isDisposed = true
+        forceCleanup(flushInterim = false)
+        synchronized(stateLock) {
+            onTranscriptCallback = null
+        }
+        scope.cancel()
     }
 
     fun stop() {
@@ -376,18 +410,31 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                 try {
                     val prepared = withContext(Dispatchers.IO) {
                         val file = File.createTempFile("narration_", ".m4a", appContext.cacheDir)
-                        file.writeBytes(bytes)
-                        val player = MediaPlayer().apply {
-                            setDataSource(file.absolutePath)
-                            prepare()
+                        var player: MediaPlayer? = null
+                        try {
+                            file.writeBytes(bytes)
+                            player = MediaPlayer().apply {
+                                setDataSource(file.absolutePath)
+                                prepare()
+                            }
+                            if (gen != playGeneration || !currentCoroutineContext().isActive) {
+                                runCatching { player.release() }
+                                runCatching { file.delete() }
+                                null
+                            } else {
+                                file to player
+                            }
+                        } catch (t: Throwable) {
+                            runCatching { player?.release() }
+                            runCatching { file.delete() }
+                            throw t
                         }
-                        file to player
-                    }
+                    } ?: return@launch
                     tmpFile = prepared.first
                     mp = prepared.second
                     if (gen != playGeneration) {
                         runCatching { mp.release() }
-                        withContext(Dispatchers.IO) { runCatching { tmpFile.delete() } }
+                        withContext(NonCancellable + Dispatchers.IO) { runCatching { tmpFile.delete() } }
                         return@launch
                     }
                     mp.setOnCompletionListener {
@@ -404,11 +451,18 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
                     mediaPlayer = mp
                     mp.start()
                     _statusLabel.value = "语音播报中".loc
+                } catch (ce: CancellationException) {
+                    runCatching { mp?.release() }
+                    val orphanFile = tmpFile
+                    if (orphanFile != null) {
+                        withContext(NonCancellable + Dispatchers.IO) { runCatching { orphanFile.delete() } }
+                    }
+                    throw ce
                 } catch (_: Exception) {
                     runCatching { mp?.release() }
                     val orphanFile = tmpFile
                     if (orphanFile != null) {
-                        withContext(Dispatchers.IO) { runCatching { orphanFile.delete() } }
+                        withContext(NonCancellable + Dispatchers.IO) { runCatching { orphanFile.delete() } }
                     }
                     if (gen == playGeneration) {
                         speakWithSystemTts(cleaned, gen)
@@ -430,7 +484,11 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
         runCatching { mp?.stop() }
         runCatching { mp?.release() }
         if (tmp != null) {
-            scope.launch(Dispatchers.IO) { runCatching { tmp.delete() } }
+            if (scope.isActive) {
+                scope.launch(Dispatchers.IO) { runCatching { tmp.delete() } }
+            } else {
+                runCatching { tmp.delete() }
+            }
         }
     }
 
@@ -481,5 +539,10 @@ class NarrationAudioPlayer(private val context: Context, private val apiClient: 
         tts = null
         _isPlaying.value = false
         _statusLabel.value = ""
+    }
+
+    fun dispose() {
+        stop()
+        scope.cancel()
     }
 }
