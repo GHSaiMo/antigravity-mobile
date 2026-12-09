@@ -12,6 +12,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"log/slog"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
@@ -579,4 +580,216 @@ func TestServer_FCMv1DataOnlyOAuthCaching401RefreshAndUnregistered(t *testing.T)
 	if fcmCalls.Load() != fcmCallsBefore+1 {
 		t.Fatalf("expected only 1 upstream silent FCM call, got %d", fcmCalls.Load()-fcmCallsBefore)
 	}
+}
+
+func TestServer_PeriodicPushStatsSummary(t *testing.T) {
+	_, p8PEM := generateTestP8Key(t)
+
+	apnsSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(15 * time.Millisecond)
+		if strings.Contains(r.URL.Path, "deadbeef") {
+			w.WriteHeader(http.StatusInternalServerError)
+			_, _ = w.Write([]byte(`{"reason":"InternalServerError"}`))
+			return
+		}
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer apnsSrv.Close()
+
+	oauthSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(map[string]any{
+			"access_token": "ya29.stats-token",
+			"expires_in":   3600,
+			"token_type":   "Bearer",
+		})
+	}))
+	defer oauthSrv.Close()
+
+	_, saJSON := generateTestServiceAccount(t, oauthSrv.URL)
+	fcmSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		time.Sleep(25 * time.Millisecond)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"projects/multigravity-test-proj/messages/0:1"}`))
+	}))
+	defer fcmSrv.Close()
+
+	var (
+		logMu  sync.Mutex
+		logBuf bytes.Buffer
+	)
+	lockedWriter := &lockedBufferWriter{mu: &logMu, buf: &logBuf}
+	logger := slog.New(slog.NewTextHandler(lockedWriter, &slog.HandlerOptions{Level: slog.LevelInfo}))
+
+	srv, err := NewServer(Config{
+		NodeName: "usw1",
+		Logger:   logger,
+		APNs: APNsConfig{
+			PrivateKeyPEM:  p8PEM,
+			KeyID:          "KEY1234567",
+			TeamID:         "TEAM123456",
+			BundleID:       "com.ghsaimo.antigravity",
+			ProdBaseURL:    apnsSrv.URL,
+			SandboxBaseURL: apnsSrv.URL,
+		},
+		FCM: FCMConfig{
+			ServiceAccountJSON: saJSON,
+			TokenURL:           oauthSrv.URL,
+			APIBaseURL:         fcmSrv.URL,
+		},
+		StatsInterval: 40 * time.Millisecond,
+	})
+	if err != nil {
+		t.Fatalf("NewServer: %v", err)
+	}
+
+	post := func(path string, payload any) *httptest.ResponseRecorder {
+		b, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
+		req.RemoteAddr = "127.0.0.1:42000"
+		rec := httptest.NewRecorder()
+		srv.ServeHTTP(rec, req)
+		return rec
+	}
+
+	// Non-push endpoints must NOT inflate push counters
+	healthRec := httptest.NewRecorder()
+	srv.ServeHTTP(healthRec, httptest.NewRequest(http.MethodGet, "/healthz", nil))
+	scanRec := httptest.NewRecorder()
+	srv.ServeHTTP(scanRec, httptest.NewRequest(http.MethodPost, "/.env", bytes.NewReader([]byte(`{}`))))
+
+	// 1) APNs alert 200
+	if r := post("/v1/push/alert", map[string]any{
+		"device_token": sampleHexToken("aa11"),
+		"title":        "Done",
+		"body":         "OK",
+	}); r.Code != http.StatusOK {
+		t.Fatalf("alert status = %d", r.Code)
+	}
+	// 2) APNs alert 500
+	if r := post("/v1/push/alert", map[string]any{
+		"device_token": sampleHexToken("deadbeef"),
+		"title":        "Err",
+		"body":         "500",
+	}); r.Code != http.StatusInternalServerError {
+		t.Fatalf("alert 500 status = %d", r.Code)
+	}
+	// 3) APNs alert 400 (invalid token)
+	if r := post("/v1/push/alert", map[string]any{"device_token": "bad"}); r.Code != http.StatusBadRequest {
+		t.Fatalf("alert 400 status = %d", r.Code)
+	}
+	// 4) APNs background 200 + coalesced 200
+	bgTok := sampleHexToken("bb22")
+	_ = post("/v1/push/background", map[string]any{"device_token": bgTok, "action": "dismiss_approval", "cascade_id": "c1"})
+	_ = post("/v1/push/background", map[string]any{"device_token": bgTok, "action": "dismiss_approval", "cascade_id": "c1"})
+	// 5) APNs live-activity 200
+	if r := post("/v1/push/live-activity", map[string]any{
+		"push_token":    sampleHexToken("cc33"),
+		"event":         "update",
+		"priority":      10,
+		"content_state": map[string]any{"status": "RUNNING"},
+	}); r.Code != http.StatusOK {
+		t.Fatalf("la status = %d", r.Code)
+	}
+	// 6) FCM 200
+	if r := post("/v1/push/fcm", map[string]any{
+		"device_token": "fcm_stats_token_1234567890_abcdef",
+		"data":         map[string]string{"title": "FCM", "body": "Hi"},
+	}); r.Code != http.StatusOK {
+		t.Fatalf("fcm status = %d", r.Code)
+	}
+
+	// Wait for at least one periodic tick, then close cleanly.
+	time.Sleep(70 * time.Millisecond)
+	srv.Close()
+	// Idempotent second Close must not panic.
+	srv.Close()
+
+	logMu.Lock()
+	logged := logBuf.String()
+	logMu.Unlock()
+
+	if !strings.Contains(logged, `msg="push relay stats"`) || !strings.Contains(logged, "node=usw1") {
+		t.Fatalf("expected periodic push relay stats log, got:\n%s", logged)
+	}
+	if !strings.Contains(logged, "uptime_total=7") {
+		t.Fatalf("expected uptime_total=7 in stats log, got:\n%s", logged)
+	}
+
+	// Deterministic window accounting check via FlushStats on a fresh non-ticker server.
+	logMu.Lock()
+	logBuf.Reset()
+	logMu.Unlock()
+	srv2, err := NewServer(Config{
+		NodeName: "use2",
+		Logger:   logger,
+		APNs: APNsConfig{
+			PrivateKeyPEM:  p8PEM,
+			KeyID:          "KEY1234567",
+			TeamID:         "TEAM123456",
+			BundleID:       "com.ghsaimo.antigravity",
+			ProdBaseURL:    apnsSrv.URL,
+			SandboxBaseURL: apnsSrv.URL,
+		},
+		FCM: FCMConfig{
+			ServiceAccountJSON: saJSON,
+			TokenURL:           oauthSrv.URL,
+			APIBaseURL:         fcmSrv.URL,
+		},
+	})
+	if err != nil {
+		t.Fatalf("NewServer srv2: %v", err)
+	}
+	post2 := func(path string, payload any) {
+		b, _ := json.Marshal(payload)
+		req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(b))
+		req.RemoteAddr = "127.0.0.1:43000"
+		srv2.ServeHTTP(httptest.NewRecorder(), req)
+	}
+	post2("/v1/push/alert", map[string]any{"device_token": sampleHexToken("aa11"), "title": "A", "body": "B"})
+	post2("/v1/push/alert", map[string]any{"device_token": sampleHexToken("deadbeef"), "title": "E", "body": "F"})
+	post2("/v1/push/alert", map[string]any{"device_token": "bad"})
+	post2("/v1/push/background", map[string]any{"device_token": bgTok, "action": "dismiss_approval", "cascade_id": "c9"})
+	post2("/v1/push/background", map[string]any{"device_token": bgTok, "action": "dismiss_approval", "cascade_id": "c9"})
+	post2("/v1/push/live-activity", map[string]any{
+		"push_token":    sampleHexToken("cc44"),
+		"event":         "update",
+		"priority":      10,
+		"content_state": map[string]any{"status": "RUNNING"},
+	})
+	post2("/v1/push/fcm", map[string]any{
+		"device_token": "fcm_stats_token_1234567890_xyz",
+		"data":         map[string]string{"title": "FCM", "body": "Hi"},
+	})
+
+	snap := srv2.FlushStats(false, "manual")
+	if snap.Total != 7 || snap.APNsAlert != 3 || snap.APNsBackground != 2 || snap.APNsLiveAct != 1 || snap.FCM != 1 {
+		t.Fatalf("unexpected route counts: %+v", snap)
+	}
+	if snap.OK2xx != 4 || snap.Coalesced200 != 1 || snap.Err4xx != 1 || snap.Err5xx != 1 || snap.RateLimited429 != 0 {
+		t.Fatalf("unexpected outcome counts: %+v", snap)
+	}
+	if snap.APNsUpstream != 4 || snap.FCMUpstream != 1 || snap.APNsAvgMs < 10 || snap.FCMMaxMs < 20 {
+		t.Fatalf("unexpected upstream metrics: %+v", snap)
+	}
+	if snap.UptimeTotalReqs != 7 {
+		t.Fatalf("uptime_total = %d, want 7", snap.UptimeTotalReqs)
+	}
+
+	// Second flush immediately after should see an empty window while preserving uptime_total.
+	snap2 := srv2.FlushStats(true, "shutdown")
+	if snap2.Total != 0 || snap2.UptimeTotalReqs != 7 {
+		t.Fatalf("expected reset window and preserved uptime_total=7, got %+v", snap2)
+	}
+}
+
+type lockedBufferWriter struct {
+	mu  *sync.Mutex
+	buf *bytes.Buffer
+}
+
+func (w *lockedBufferWriter) Write(p []byte) (int, error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.buf.Write(p)
 }

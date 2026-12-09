@@ -59,6 +59,7 @@ func main() {
 	pushTLSKey := flag.String("push-tls-key", strings.TrimSpace(os.Getenv("MGY_PUSH_TLS_KEY")), "Optional dedicated TLS private key path for -push-hosts (served via SNI)")
 	pushAuthToken := flag.String("push-auth-token", firstNonEmptyEnv("MGY_PUSH_AUTH_TOKEN", "APNS_RELAY_AUTH_TOKEN"), "Optional Bearer auth token required on -push-hosts")
 	pushNodeName := flag.String("push-node-name", strings.TrimSpace(os.Getenv("MGY_PUSH_NODE_NAME")), "Optional node identifier returned by push relay /healthz")
+	pushStatsInterval := flag.Duration("push-stats-interval", envDurationAllowDisable("MGY_PUSH_STATS_INTERVAL", time.Hour), "Periodic push relay summary log interval (<=0 disables)")
 	flag.Parse()
 
 	logger := slog.New(slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo}))
@@ -141,6 +142,7 @@ func main() {
 			},
 			TrustedProxyCIDRs: trustedProxyCIDRs,
 			Logger:            logger,
+			StatsInterval:     *pushStatsInterval,
 		})
 		if err != nil {
 			logger.Error("failed to initialize push relay module", "err", err)
@@ -185,6 +187,7 @@ func main() {
 				"push_hosts", strings.Join(pushHosts, ","),
 				"push_apns_ready", pushSrv != nil && pushSrv.APNsConfigured(),
 				"push_fcm_ready", pushSrv != nil && pushSrv.FCMConfigured(),
+				"push_stats_interval", pushStatsInterval.String(),
 				"max_streams", *maxStreams,
 				"max_req_body_mb", *maxReqBodyMB,
 				"per_tunnel_mbps", *perTunnelMbps,
@@ -202,6 +205,7 @@ func main() {
 				"push_hosts", strings.Join(pushHosts, ","),
 				"push_apns_ready", pushSrv != nil && pushSrv.APNsConfigured(),
 				"push_fcm_ready", pushSrv != nil && pushSrv.FCMConfigured(),
+				"push_stats_interval", pushStatsInterval.String(),
 				"max_streams", *maxStreams,
 				"max_req_body_mb", *maxReqBodyMB,
 				"per_tunnel_mbps", *perTunnelMbps,
@@ -223,6 +227,9 @@ func main() {
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	_ = httpSrv.Shutdown(ctx)
+	if pushSrv != nil {
+		pushSrv.Close()
+	}
 	logger.Info("mgy-relay stopped cleanly")
 }
 
@@ -255,8 +262,9 @@ Server Flags:
   -push-hosts         Comma-separated hostnames for opt-in stateless APNs/FCM push relay (env: MGY_PUSH_HOSTS)
   -push-tls-cert      Optional SNI TLS cert for -push-hosts (env: MGY_PUSH_TLS_CERT)
   -push-tls-key       Optional SNI TLS private key for -push-hosts (env: MGY_PUSH_TLS_KEY)
-  -push-auth-token    Optional Bearer token for -push-hosts (env: MGY_PUSH_AUTH_TOKEN)
-  -push-node-name     Optional node label in push /healthz (env: MGY_PUSH_NODE_NAME)`)
+  -push-auth-token      Optional Bearer token for -push-hosts (env: MGY_PUSH_AUTH_TOKEN)
+  -push-node-name       Optional node label in push /healthz (env: MGY_PUSH_NODE_NAME)
+  -push-stats-interval  Periodic push summary log interval (default 1h, env: MGY_PUSH_STATS_INTERVAL)`)
 }
 
 func runTokenCmd(args []string, stdout, stderr io.Writer) error {
@@ -400,6 +408,21 @@ func envFloatAllowDisable(key string, fallback float64) float64 {
 	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			return f
+		}
+	}
+	return fallback
+}
+
+func envDurationAllowDisable(key string, fallback time.Duration) time.Duration {
+	if v := strings.TrimSpace(os.Getenv(key)); v != "" {
+		if v == "0" {
+			return 0
+		}
+		if d, err := time.ParseDuration(v); err == nil {
+			if d <= 0 {
+				return 0
+			}
+			return d
 		}
 	}
 	return fallback

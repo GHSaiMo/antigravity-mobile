@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -98,6 +99,7 @@ type Config struct {
 	HTTPClient        *http.Client
 	NowFunc           func() time.Time
 	Logger            *slog.Logger
+	StatsInterval     time.Duration
 }
 
 // Server serves stateless APNs and FCM HTTP v1 push relay endpoints with zero persistence.
@@ -111,6 +113,10 @@ type Server struct {
 	trustedProxyCIDRs []*net.IPNet
 	nowFunc           func() time.Time
 	logger            *slog.Logger
+	stats             *pushStatsCollector
+	statsStopCh       chan struct{}
+	statsDoneCh       chan struct{}
+	closeOnce         sync.Once
 }
 
 // NewServer initializes a stateless push relay handler supporting APNs and/or FCM HTTP v1.
@@ -164,10 +170,14 @@ func NewServer(cfg Config) (*Server, error) {
 		trustedProxyCIDRs: append(append([]*net.IPNet(nil), defaultCloudflareCIDRs...), cfg.TrustedProxyCIDRs...),
 		nowFunc:           nowFunc,
 		logger:            logger,
+		stats:             newPushStatsCollector(nowFunc()),
 	}
 	if tok := strings.TrimSpace(cfg.AuthToken); tok != "" {
 		s.authTokenHash = sha256.Sum256([]byte(tok))
 		s.hasAuthToken = true
+	}
+	if cfg.StatsInterval > 0 {
+		s.startStatsLoop(cfg.StatsInterval)
 	}
 	return s, nil
 }
@@ -206,6 +216,14 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]any{"ok": false, "error": "method not allowed"}, nil)
 		return
+	}
+
+	if route := classifyPushRoute(r.URL.Path); route != pushRouteUnknown {
+		tracker := &pushResponseTracker{ResponseWriter: w}
+		w = tracker
+		defer func() {
+			s.stats.recordRequest(route, tracker.status, tracker.coalesced)
+		}()
 	}
 
 	if !s.verifyAuth(r) {
@@ -438,7 +456,9 @@ func (s *Server) handleAPNsAlert(w http.ResponseWriter, r *http.Request, rawBody
 		extraHeaders["apns-collapse-id"] = cid
 	}
 
+	start := s.nowFunc()
 	status, out, hdrs := s.apns.dispatch(r.Context(), apnsEnv, deviceToken, extraHeaders, payloadBytes)
+	s.stats.recordUpstream(pushUpstreamAPNs, s.nowFunc().Sub(start))
 	writeJSON(w, status, out, hdrs)
 }
 
@@ -484,6 +504,7 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 	bgSig := action + "|" + bgCascadeID + "|" + bgCollapseID
 
 	if !s.throttle.checkIPBucket(clientIP, "r", ipRoutineMaxPerWin) {
+		markResponseCoalesced(w)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"status":    http.StatusOK,
@@ -496,6 +517,7 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 
 	dec := s.throttle.checkToken("bg", deviceToken, "background", "5", bgSig)
 	if dec.Action == actionCoalesce {
+		markResponseCoalesced(w)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"status":    http.StatusOK,
@@ -547,7 +569,9 @@ func (s *Server) handleAPNsBackground(w http.ResponseWriter, r *http.Request, ra
 		extraHeaders["apns-collapse-id"] = bgCollapseID
 	}
 
+	start := s.nowFunc()
 	status, out, hdrs := s.apns.dispatch(r.Context(), apnsEnv, deviceToken, extraHeaders, payloadBytes)
+	s.stats.recordUpstream(pushUpstreamAPNs, s.nowFunc().Sub(start))
 	writeJSON(w, status, out, hdrs)
 }
 
@@ -665,6 +689,7 @@ func (s *Server) handleAPNsLiveActivity(w http.ResponseWriter, r *http.Request, 
 
 	if isRoutine {
 		if !s.throttle.checkIPBucket(clientIP, "r", ipRoutineMaxPerWin) {
+			markResponseCoalesced(w)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":        true,
 				"status":    http.StatusOK,
@@ -687,6 +712,7 @@ func (s *Server) handleAPNsLiveActivity(w http.ResponseWriter, r *http.Request, 
 	}
 	dec := s.throttle.checkToken("la", pushToken, event, priority, stateSig)
 	if dec.Action == actionCoalesce {
+		markResponseCoalesced(w)
 		writeJSON(w, http.StatusOK, map[string]any{
 			"ok":        true,
 			"status":    http.StatusOK,
@@ -720,7 +746,9 @@ func (s *Server) handleAPNsLiveActivity(w http.ResponseWriter, r *http.Request, 
 		}
 	}
 
+	start := s.nowFunc()
 	status, out, hdrs := s.apns.dispatch(r.Context(), apnsEnv, pushToken, extraHeaders, payloadBytes)
+	s.stats.recordUpstream(pushUpstreamAPNs, s.nowFunc().Sub(start))
 	writeJSON(w, status, out, hdrs)
 }
 
@@ -789,6 +817,7 @@ func (s *Server) handleFCM(w http.ResponseWriter, r *http.Request, rawBody []byt
 		}
 		cleanData["silent"] = "true"
 		if !s.throttle.checkIPBucket(clientIP, "r", ipRoutineMaxPerWin) {
+			markResponseCoalesced(w)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":        true,
 				"status":    http.StatusOK,
@@ -800,6 +829,7 @@ func (s *Server) handleFCM(w http.ResponseWriter, r *http.Request, rawBody []byt
 		bgSig := action + "|" + strings.TrimSpace(cleanData["cascadeId"]) + "|" + strings.TrimSpace(body.CollapseKey)
 		dec := s.throttle.checkToken("fcm_bg", deviceToken, "background", "5", bgSig)
 		if dec.Action == actionCoalesce {
+			markResponseCoalesced(w)
 			writeJSON(w, http.StatusOK, map[string]any{
 				"ok":        true,
 				"status":    http.StatusOK,
@@ -886,7 +916,9 @@ func (s *Server) handleFCM(w http.ResponseWriter, r *http.Request, rawBody []byt
 		return
 	}
 
+	start := s.nowFunc()
 	status, out, hdrs := s.fcm.dispatch(r.Context(), payloadBytes)
+	s.stats.recordUpstream(pushUpstreamFCM, s.nowFunc().Sub(start))
 	writeJSON(w, status, out, hdrs)
 }
 
