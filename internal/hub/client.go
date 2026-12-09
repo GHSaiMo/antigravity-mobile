@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"mime"
 	"net"
 	"net/http"
 	"net/url"
+	"path"
 	"strconv"
 	"strings"
 	"time"
@@ -77,14 +79,59 @@ func isHopByHopHeader(k string) bool {
 	}
 }
 
+// isCleanHubPath reports whether p is a canonical absolute URL path without "." / ".." traversal
+// segments, backslashes, or double slashes that could bypass exact Hub-pinned route guards.
+func isCleanHubPath(p string) bool {
+	if p == "" || !strings.HasPrefix(p, "/") || strings.Contains(p, "\\") || strings.Contains(p, "//") {
+		return false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return false
+		}
+	}
+	cleaned := path.Clean(p)
+	if cleaned == p {
+		return true
+	}
+	return strings.HasSuffix(p, "/") && cleaned+"/" == p
+}
+
+// sanitizeNodeQuery validates rawQuery fail-closed and strips Hub client credentials
+// (token, auth_token, ticket) and Hub routing hints (node, mgy_node) case-insensitively
+// so compromised remote nodes can never harvest Hub user auth credentials.
+func sanitizeNodeQuery(rawQuery string) (string, error) {
+	if rawQuery == "" {
+		return "", nil
+	}
+	q, err := url.ParseQuery(rawQuery)
+	if err != nil {
+		return "", fmt.Errorf("malformed query string: %w", err)
+	}
+	for k := range q {
+		switch strings.ToLower(strings.TrimSpace(k)) {
+		case "token", "auth_token", "ticket", "node", "mgy_node":
+			delete(q, k)
+		}
+	}
+	return q.Encode(), nil
+}
+
 // buildNodeURL constructs the full target URL for a node given path and raw query.
 func buildNodeURL(baseURL, reqPath, rawQuery string) (string, error) {
+	if !isCleanHubPath(reqPath) {
+		return "", fmt.Errorf("invalid node request path %q", reqPath)
+	}
+	cleanQuery, err := sanitizeNodeQuery(rawQuery)
+	if err != nil {
+		return "", err
+	}
 	u, err := url.Parse(baseURL)
 	if err != nil {
 		return "", err
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + reqPath
-	u.RawQuery = rawQuery
+	u.RawQuery = cleanQuery
 	return u.String(), nil
 }
 
@@ -248,7 +295,9 @@ func (h *Hub) forwardHTTPToNode(
 
 	resp, err := client.Do(outReq)
 	if err != nil {
-		h.markNodeError(node.ID, err)
+		if r.Context().Err() == nil && !errors.Is(err, context.Canceled) {
+			h.markNodeError(node.ID, err)
+		}
 		writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("node %s unreachable: %v", node.Name, err))
 		return
 	}

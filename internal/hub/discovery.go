@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/url"
 	"runtime"
 	"sort"
 	"strings"
@@ -411,10 +412,31 @@ func StartNodeDiscoveryResponder(ctx context.Context, cfg NodeAnnouncerConfig) {
 				if data := buildPacket(); len(data) > 0 && remote != nil {
 					_, _ = conn.WriteToUDP(data, remote)
 				}
-				if !cfg.PassiveOnly && cfg.OnHubFound != nil && pkt.HubURL != "" {
-					cfg.OnHubFound(NormalizeBaseURL(pkt.HubURL), pkt.Name)
+				if !cfg.PassiveOnly && cfg.OnHubFound != nil && pkt.HubURL != "" && remote != nil && remote.IP != nil {
+					normURL := NormalizeBaseURL(pkt.HubURL)
+					if normURL != "" && hubURLMatchesUDPSource(normURL, remote.IP) {
+						cfg.OnHubFound(normURL, pkt.Name)
+					}
 				}
 			}
 		}
 	}()
+}
+
+// hubURLMatchesUDPSource ensures a UDP-advertised HubURL points to the exact LAN IP that sent the
+// UDP datagram, blocking third-party UDP spoofing/SSRF redirects to unrelated hosts.
+func hubURLMatchesUDPSource(hubURL string, sourceIP net.IP) bool {
+	if sourceIP == nil {
+		return false
+	}
+	u, err := url.Parse(hubURL)
+	if err != nil {
+		return false
+	}
+	host := strings.Trim(strings.TrimSpace(u.Hostname()), "[]")
+	parsed := net.ParseIP(host)
+	if parsed == nil {
+		return false
+	}
+	return parsed.Equal(sourceIP)
 }

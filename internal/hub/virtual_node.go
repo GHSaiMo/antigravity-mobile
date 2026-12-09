@@ -30,6 +30,8 @@ type memPipeListener struct {
 	conns     chan net.Conn
 	closed    chan struct{}
 	closeOnce sync.Once
+	mu        sync.RWMutex
+	isClosed  bool
 }
 
 func newMemPipeListener(addr string) *memPipeListener {
@@ -52,6 +54,9 @@ func (l *memPipeListener) Accept() (net.Conn, error) {
 func (l *memPipeListener) Close() error {
 	l.closeOnce.Do(func() {
 		close(l.closed)
+		l.mu.Lock()
+		l.isClosed = true
+		l.mu.Unlock()
 		for {
 			select {
 			case c := <-l.conns:
@@ -67,21 +72,24 @@ func (l *memPipeListener) Close() error {
 func (l *memPipeListener) Addr() net.Addr { return l.addr }
 
 func (l *memPipeListener) DialContext(ctx context.Context) (net.Conn, error) {
-	select {
-	case <-l.closed:
+	l.mu.RLock()
+	if l.isClosed {
+		l.mu.RUnlock()
 		return nil, net.ErrClosed
-	default:
 	}
 
 	clientConn, serverConn := net.Pipe()
 	select {
 	case l.conns <- serverConn:
+		l.mu.RUnlock()
 		return clientConn, nil
 	case <-l.closed:
+		l.mu.RUnlock()
 		_ = clientConn.Close()
 		_ = serverConn.Close()
 		return nil, net.ErrClosed
 	case <-ctx.Done():
+		l.mu.RUnlock()
 		_ = clientConn.Close()
 		_ = serverConn.Close()
 		return nil, ctx.Err()

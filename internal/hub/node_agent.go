@@ -214,28 +214,28 @@ func (a *NodeAgent) Start(ctx context.Context) {
 			clusterSecret = "" // standalone hosts require explicit secondary confirmation code; never auto-join
 		} else if a.explicitHubURL == "" {
 			// Only listen for UDP-discovered Hub URLs when `-hub` was NOT explicitly locked.
+			// Never lock a.hubURL or transmit HubSecret/JoinCode until the discovered Hub proves
+			// knowledge of the shared secret/join code via HMAC-SHA256 challenge-response.
 			onHubFound = func(hubURL, hubName string) {
 				hubURL = NormalizeBaseURL(hubURL)
 				if hubURL == "" || validateLANTargetURL(hubURL) != nil {
 					return
 				}
-				a.mu.Lock()
-				if a.explicitHubURL != "" || (a.hubURL != "" && a.hubURL != hubURL) {
-					a.mu.Unlock()
+				a.mu.RLock()
+				if a.explicitHubURL != "" || a.joined || (a.hubURL != "" && a.hubURL != hubURL) {
+					a.mu.RUnlock()
 					return
 				}
-				needRegister := a.hubURL == "" || !a.joined
-				if a.hubURL == "" {
-					a.hubURL = hubURL
-				}
-				a.mu.Unlock()
-				if needRegister {
-					go func() {
-						if err := a.RegisterWithHub(ctx, hubURL); err != nil {
-							slog.Debug("[HubNode] Auto-register with discovered Hub deferred", "hub", hubURL, "err", err)
-						}
-					}()
-				}
+				a.mu.RUnlock()
+				go func() {
+					if err := a.verifyDiscoveredHub(ctx, hubURL); err != nil {
+						slog.Warn("[HubNode] Rejected unauthenticated UDP-discovered Hub", "hub", hubURL, "err", err)
+						return
+					}
+					if err := a.RegisterWithHub(ctx, hubURL); err != nil {
+						slog.Debug("[HubNode] Auto-register with discovered Hub deferred", "hub", hubURL, "err", err)
+					}
+				}()
 			}
 		}
 
@@ -284,6 +284,73 @@ func (a *NodeAgent) Start(ctx context.Context) {
 			}
 		}
 	}()
+}
+
+// verifyDiscoveredHub authenticates a UDP-discovered Hub via HMAC-SHA256 challenge-response
+// keyed by the node's HubSecret or JoinCode BEFORE sending credentials or trusting a NodeToken.
+func (a *NodeAgent) verifyDiscoveredHub(ctx context.Context, hubURL string) error {
+	hubURL = NormalizeBaseURL(hubURL)
+	if hubURL == "" {
+		return fmt.Errorf("hub url is required")
+	}
+	if err := validateLANTargetURL(hubURL); err != nil {
+		return err
+	}
+
+	a.mu.RLock()
+	secret := strings.TrimSpace(a.opts.HubSecret)
+	if secret == "" && (a.creds.HubURL == "" || a.creds.HubURL == hubURL) {
+		secret = strings.TrimSpace(a.creds.HubSecret)
+	}
+	code := strings.ToUpper(strings.TrimSpace(a.opts.JoinCode))
+	a.mu.RUnlock()
+
+	if secret == "" && code == "" {
+		return fmt.Errorf("hub secret or join code is required to verify discovered hub")
+	}
+
+	nonce := randomHex(16)
+	raw, err := json.Marshal(RegisterNodeRequest{
+		HubChallengeNonce: nonce,
+	})
+	if err != nil {
+		return err
+	}
+
+	cctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(cctx, http.MethodPost, hubURL+"/api/v1/hub/register", bytes.NewReader(raw))
+	if err != nil {
+		return err
+	}
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := a.client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+
+	respBody, err := io.ReadAll(io.LimitReader(resp.Body, 16*1024))
+	if err != nil {
+		return err
+	}
+	if resp.StatusCode != http.StatusOK {
+		return fmt.Errorf("hub challenge HTTP %d", resp.StatusCode)
+	}
+
+	var parsed RegisterNodeResponse
+	if err := json.Unmarshal(respBody, &parsed); err != nil {
+		return err
+	}
+	secretOK := secret != "" && parsed.HubProofSecret != "" &&
+		ConstantTimeEquals(parsed.HubProofSecret, ComputeHubAuthProof(secret, nonce))
+	codeOK := code != "" && parsed.HubProofCode != "" &&
+		ConstantTimeEquals(parsed.HubProofCode, ComputeHubAuthProof(code, nonce))
+	if !secretOK && !codeOK {
+		return fmt.Errorf("hub challenge HMAC verification failed")
+	}
+	return nil
 }
 
 // RegisterWithHub registers this node with the specified Hub URL using HubSecret or JoinCode (`mgy node` mode).
@@ -362,6 +429,9 @@ func (a *NodeAgent) RegisterWithHub(ctx context.Context, hubURL string) error {
 	a.mu.Lock()
 	a.hubURL = hubURL
 	a.hubName = parsed.HubName
+	if parsed.HubID != "" {
+		a.creds.HubID = parsed.HubID
+	}
 	if parsed.NodeToken != "" {
 		a.nodeToken = parsed.NodeToken
 		a.creds.NodeToken = parsed.NodeToken
@@ -393,7 +463,7 @@ func (a *NodeAgent) eventTargets() (nodeID, nodeName string, targets []hubEventT
 	add := func(u, tok string) {
 		u = NormalizeBaseURL(u)
 		tok = strings.TrimSpace(tok)
-		if u == "" || tok == "" {
+		if u == "" || tok == "" || validateLANTargetURL(u) != nil {
 			return
 		}
 		key := u + "|" + tok

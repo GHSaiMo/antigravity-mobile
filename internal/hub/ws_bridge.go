@@ -2,6 +2,8 @@ package hub
 
 import (
 	"compress/flate"
+	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -54,6 +56,13 @@ func buildNodeWSURL(baseURL, reqPath, rawQuery string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if !isCleanHubPath(reqPath) {
+		return "", fmt.Errorf("invalid node ws path %q", reqPath)
+	}
+	cleanQuery, err := sanitizeNodeQuery(rawQuery)
+	if err != nil {
+		return "", err
+	}
 	switch strings.ToLower(u.Scheme) {
 	case "https":
 		u.Scheme = "wss"
@@ -61,19 +70,7 @@ func buildNodeWSURL(baseURL, reqPath, rawQuery string) (string, error) {
 		u.Scheme = "ws"
 	}
 	u.Path = strings.TrimRight(u.Path, "/") + reqPath
-
-	if rawQuery != "" {
-		q, err := url.ParseQuery(rawQuery)
-		if err == nil {
-			q.Del("ticket")
-			q.Del("auth_token")
-			q.Del("token")
-			q.Del("mgy_node")
-			u.RawQuery = q.Encode()
-		} else {
-			u.RawQuery = rawQuery
-		}
-	}
+	u.RawQuery = cleanQuery
 	return u.String(), nil
 }
 
@@ -118,7 +115,11 @@ func (h *Hub) bridgeWSToNode(w http.ResponseWriter, r *http.Request, node NodeCo
 		if resp != nil && resp.Body != nil {
 			_ = resp.Body.Close()
 		}
-		h.markNodeError(node.ID, err)
+		isClientCancel := r.Context().Err() != nil || errors.Is(err, context.Canceled)
+		isClient4xx := resp != nil && resp.StatusCode >= 400 && resp.StatusCode < 500
+		if !isClientCancel && !isClient4xx {
+			h.markNodeError(node.ID, err)
+		}
 		writeJSONError(w, http.StatusBadGateway, fmt.Sprintf("node %s websocket dial failed: %v", node.Name, err))
 		return
 	}

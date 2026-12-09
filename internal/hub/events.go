@@ -44,13 +44,21 @@ type hubEventsFrame struct {
 	Alert          *hubAlertPayload             `json:"alert,omitempty"`
 	Draft          *proxy.DraftChangeEvent      `json:"draft,omitempty"`
 	SummariesDelta *proxy.SummariesDeltaPayload `json:"summariesDelta,omitempty"`
+	Account        *proxy.AccountEventPayload   `json:"account,omitempty"`
 	OrderRev       uint64                       `json:"orderRev,omitempty"`
+	UIPrefsRev     uint64                       `json:"uiPrefsRev,omitempty"`
 	DraftsRev      uint64                       `json:"draftsRev,omitempty"`
+	AccountEpoch   uint64                       `json:"accountEpoch,omitempty"`
 }
 
 type hubSummariesDeltaMsg struct {
 	rev   uint64
 	delta *proxy.SummariesDeltaPayload
+}
+
+type hubAccountEventMsg struct {
+	typ     string
+	payload proxy.AccountEventPayload
 }
 
 type hubEventSub struct {
@@ -60,7 +68,9 @@ type hubEventSub struct {
 	deltas          chan hubSummariesDeltaMsg
 	alerts          chan hubAlertPayload
 	drafts          chan proxy.DraftChangeEvent
+	uiPrefs         chan int64
 	convOrder       chan int64
+	accountEvents   chan hubAccountEventMsg
 	stateBeats      chan *websocket.PreparedMessage
 }
 
@@ -69,17 +79,19 @@ type hubEventsBroadcaster struct {
 	mu               sync.Mutex
 	rev              uint64
 	orderRev         uint64
+	uiPrefsRev       uint64
 	draftsRev        uint64
+	accountEpoch     uint64
 	subs             map[*hubEventSub]struct{}
 	stateLoopRunning bool
 	stateLoopGen     uint64
 	lastDesktop      string
 }
 
-func (b *hubEventsBroadcaster) watermarks() (rev, orderRev, draftsRev uint64) {
+func (b *hubEventsBroadcaster) watermarks() (rev, orderRev, uiPrefsRev, draftsRev, accountEpoch uint64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	return b.rev, b.orderRev, b.draftsRev
+	return b.rev, b.orderRev, b.uiPrefsRev, b.draftsRev, b.accountEpoch
 }
 
 func (b *hubEventsBroadcaster) currentRev() uint64 {
@@ -154,7 +166,9 @@ func (b *hubEventsBroadcaster) subscribe(wantDelta, excludeArchived bool) (*hubE
 		wake:            make(chan struct{}, 1),
 		alerts:          make(chan hubAlertPayload, 16),
 		drafts:          make(chan proxy.DraftChangeEvent, 32),
+		uiPrefs:         make(chan int64, 1),
 		convOrder:       make(chan int64, 1),
+		accountEvents:   make(chan hubAccountEventMsg, 16),
 		stateBeats:      make(chan *websocket.PreparedMessage, 1),
 	}
 	if wantDelta {
@@ -354,6 +368,103 @@ func (h *Hub) BroadcastConversationOrderChanged(updatedAtMs int64) {
 	h.events.mu.Unlock()
 }
 
+// BroadcastUIPreferencesChanged fans a UI preferences revision bump out to all connected
+// Hub /gateway/events WebSocket clients (coalesced to the newest timestamp).
+func (h *Hub) BroadcastUIPreferencesChanged(updatedAtMs int64) {
+	if h == nil {
+		return
+	}
+	if updatedAtMs <= 0 {
+		updatedAtMs = time.Now().UnixMilli()
+	}
+	h.events.mu.Lock()
+	h.events.uiPrefsRev++
+	for s := range h.events.subs {
+		select {
+		case s.uiPrefs <- updatedAtMs:
+		default:
+			select {
+			case <-s.uiPrefs:
+			default:
+			}
+			select {
+			case s.uiPrefs <- updatedAtMs:
+			default:
+			}
+		}
+	}
+	h.events.mu.Unlock()
+}
+
+// BroadcastAccountSwitched fans an account_switched event out to all connected Hub /gateway/events clients.
+func (h *Hub) BroadcastAccountSwitched(email string, epoch uint64, reason string) {
+	h.broadcastAccountEvent("account_switched", email, epoch, reason)
+}
+
+// BroadcastQuotaChanged fans a quota_changed event out to all connected Hub /gateway/events clients.
+func (h *Hub) BroadcastQuotaChanged(email string, epoch uint64, reason string) {
+	h.broadcastAccountEvent("quota_changed", email, epoch, reason)
+}
+
+func (h *Hub) broadcastAccountEvent(typ, email string, epoch uint64, reason string) {
+	if h == nil || (typ != "account_switched" && typ != "quota_changed") {
+		return
+	}
+	h.events.mu.Lock()
+	if epoch > h.events.accountEpoch {
+		h.events.accountEpoch = epoch
+	} else if typ == "account_switched" {
+		h.events.accountEpoch++
+		epoch = h.events.accountEpoch
+	} else if epoch == 0 {
+		epoch = h.events.accountEpoch
+	}
+	msg := hubAccountEventMsg{
+		typ: typ,
+		payload: proxy.AccountEventPayload{
+			Email:  strings.TrimSpace(email),
+			Epoch:  epoch,
+			Reason: strings.TrimSpace(reason),
+		},
+	}
+	for s := range h.events.subs {
+		select {
+		case s.accountEvents <- msg:
+		default:
+			select {
+			case <-s.accountEvents:
+			default:
+			}
+			select {
+			case s.accountEvents <- msg:
+			default:
+			}
+		}
+	}
+	h.events.mu.Unlock()
+}
+
+// SetInitialEventWatermarks seeds initial watermark revisions on Hub /gateway/events hello frames.
+func (h *Hub) SetInitialEventWatermarks(orderRev, uiPrefsRev, draftsRev, accountEpoch uint64) {
+	if h == nil {
+		return
+	}
+	h.events.mu.Lock()
+	if orderRev > h.events.orderRev {
+		h.events.orderRev = orderRev
+	}
+	if uiPrefsRev > h.events.uiPrefsRev {
+		h.events.uiPrefsRev = uiPrefsRev
+	}
+	if draftsRev > h.events.draftsRev {
+		h.events.draftsRev = draftsRev
+	}
+	if accountEpoch > h.events.accountEpoch {
+		h.events.accountEpoch = accountEpoch
+	}
+	h.events.mu.Unlock()
+}
+
 // BumpEvents increments the Hub's unified conversation-list revision and notifies all connected clients.
 func (h *Hub) BumpEvents() {
 	h.events.bump()
@@ -422,7 +533,7 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		}
 	}()
 
-	curRev, orderRev, draftsRev := h.events.watermarks()
+	curRev, orderRev, uiPrefsRev, draftsRev, accountEpoch := h.events.watermarks()
 	helloUnchanged := hasSinceRev && sinceRevErr == nil && curRev == sinceRev
 	desktop := h.desktopState()
 	h.ensureDesktopStateBroadcaster(desktop)
@@ -436,13 +547,15 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		})
 	}
 	if err := writeFrame(hubEventsFrame{
-		Type:      "hello",
-		Rev:       curRev,
-		TS:        time.Now().UnixMilli(),
-		Desktop:   desktop,
-		Unchanged: helloUnchanged,
-		OrderRev:  orderRev,
-		DraftsRev: draftsRev,
+		Type:         "hello",
+		Rev:          curRev,
+		TS:           time.Now().UnixMilli(),
+		Desktop:      desktop,
+		Unchanged:    helloUnchanged,
+		OrderRev:     orderRev,
+		UIPrefsRev:   uiPrefsRev,
+		DraftsRev:    draftsRev,
+		AccountEpoch: accountEpoch,
 	}); err != nil {
 		return
 	}
@@ -488,16 +601,30 @@ func (h *Hub) HandleEvents(w http.ResponseWriter, r *http.Request) {
 			}
 		case ev := <-sub.drafts:
 			evCopy := ev
-			rev, _, dRev := h.events.watermarks()
+			rev, _, _, dRev, _ := h.events.watermarks()
 			if err := writeFrame(hubEventsFrame{Type: "drafts_changed", Rev: rev, TS: time.Now().UnixMilli(), Draft: &evCopy, DraftsRev: dRev}); err != nil {
 				return
 			}
+		case ts := <-sub.uiPrefs:
+			rev, _, uiRev, _, _ := h.events.watermarks()
+			if err := writeFrame(hubEventsFrame{Type: "ui_preferences_changed", Rev: rev, TS: ts, UIPrefsRev: uiRev}); err != nil {
+				return
+			}
+		case acc := <-sub.accountEvents:
+			accCopy := acc.payload
+			rev, _, _, _, accEpoch := h.events.watermarks()
+			if err := writeFrame(hubEventsFrame{
+				Type:         acc.typ,
+				Rev:          rev,
+				TS:           time.Now().UnixMilli(),
+				Account:      &accCopy,
+				AccountEpoch: accEpoch,
+			}); err != nil {
+				return
+			}
 		case ts := <-sub.convOrder:
-			h.events.mu.Lock()
-			rev := h.events.rev
-			orderRev := h.events.orderRev
-			h.events.mu.Unlock()
-			if err := writeFrame(hubEventsFrame{Type: "conversation_order_changed", Rev: rev, TS: ts, OrderRev: orderRev}); err != nil {
+			rev, ordRev, _, _, _ := h.events.watermarks()
+			if err := writeFrame(hubEventsFrame{Type: "conversation_order_changed", Rev: rev, TS: ts, OrderRev: ordRev}); err != nil {
 				return
 			}
 		case pm := <-sub.stateBeats:
@@ -606,6 +733,7 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 		}
 
 		backoff = 1 * time.Second
+		conn.SetReadLimit(hubWSMaxMessageBytes)
 		doneCh := make(chan struct{})
 		go func() {
 			select {
@@ -648,6 +776,20 @@ func (h *Hub) runRemoteEventWatcher(ctx context.Context, node NodeConfig) {
 				}
 			case "conversation_order_changed":
 				h.BroadcastConversationOrderChanged(frame.TS)
+			case "ui_preferences_changed":
+				h.BroadcastUIPreferencesChanged(frame.TS)
+			case "account_switched":
+				if frame.Account != nil {
+					h.BroadcastAccountSwitched(frame.Account.Email, frame.Account.Epoch, frame.Account.Reason)
+				} else {
+					h.BroadcastAccountSwitched("", frame.AccountEpoch, "")
+				}
+			case "quota_changed":
+				if frame.Account != nil {
+					h.BroadcastQuotaChanged(frame.Account.Email, frame.Account.Epoch, frame.Account.Reason)
+				} else {
+					h.BroadcastQuotaChanged("", frame.AccountEpoch, "")
+				}
 			case "beat":
 				if hasRev && frame.Rev != lastRev {
 					lastRev = frame.Rev
@@ -685,23 +827,37 @@ func (h *Hub) handleRemoteSummariesDelta(node NodeConfig, rawDelta *proxy.Summar
 		}
 	}
 
-	// Batch-update Hub routing indices under a single lock acquisition.
+	// Batch-update Hub routing indices under a single lock acquisition, filtering out
+	// any spoofed upserts/removals for cascades owned by another active node (Issue #54).
 	activeNodes := h.activeNodeSetSnapshot()
+	acceptedUpserts := make(map[string]bool, len(parsedUpserted))
+	acceptedRemoved := make([]string, 0, len(rawDelta.Removed))
 	h.indexMu.Lock()
 	for cid, summary := range parsedUpserted {
-		h.indexSummaryMetadataLocked(cid, summary, node.ID, activeNodes)
+		if h.indexSummaryMetadataLocked(cid, summary, node.ID, activeNodes) {
+			acceptedUpserts[cid] = true
+		}
 	}
 	for _, cid := range rawDelta.Removed {
 		trimmed := strings.TrimSpace(cid)
 		if trimmed != "" && h.cascadeIndex[trimmed] == node.ID {
 			delete(h.cascadeIndex, trimmed)
 			delete(h.cascadeSeen, trimmed)
+			acceptedRemoved = append(acceptedRemoved, trimmed)
 		}
 	}
 	h.indexMu.Unlock()
 
-	if len(parsedUpserted) > 0 {
-		h.clearNegativeProbes(parsedUpserted)
+	if len(acceptedUpserts) > 0 {
+		acceptedSummaries := make(map[string]map[string]any, len(acceptedUpserts))
+		for cid := range acceptedUpserts {
+			acceptedSummaries[cid] = parsedUpserted[cid]
+		}
+		h.clearNegativeProbes(acceptedSummaries)
+	}
+
+	if len(acceptedUpserts) == 0 && len(acceptedRemoved) == 0 {
+		return
 	}
 
 	// If Hub's active filter excludes this remote node, keep indices updated but skip client delta push.
@@ -709,13 +865,16 @@ func (h *Hub) handleRemoteSummariesDelta(node NodeConfig, rawDelta *proxy.Summar
 		return
 	}
 
-	fullUpserted := make(map[string]json.RawMessage, len(rawDelta.Upserted))
-	activeUpserted := make(map[string]json.RawMessage, len(rawDelta.Upserted))
-	fullRemoved := append([]string(nil), rawDelta.Removed...)
-	activeRemoved := append([]string(nil), rawDelta.Removed...)
+	fullUpserted := make(map[string]json.RawMessage, len(acceptedUpserts))
+	activeUpserted := make(map[string]json.RawMessage, len(acceptedUpserts))
+	fullRemoved := append([]string(nil), acceptedRemoved...)
+	activeRemoved := append([]string(nil), acceptedRemoved...)
 
 	prefixThisNode := h.shouldPrefixNode(node.ID)
 	for cid, raw := range rawDelta.Upserted {
+		if !acceptedUpserts[cid] {
+			continue
+		}
 		summary := parsedUpserted[cid]
 		outRaw := raw
 		if summary != nil && prefixThisNode {

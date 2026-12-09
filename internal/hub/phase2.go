@@ -497,11 +497,19 @@ func (h *Hub) handleWorkspaceOrCreationRoute(w http.ResponseWriter, r *http.Requ
 	var remoteNode NodeConfig
 	useRemote := false
 	if targetNodeID != "" {
-		if !strings.EqualFold(targetNodeID, LocalNodeID) {
-			if n, ok := h.lookupNode(targetNodeID); ok && n.Enabled {
-				remoteNode = n
-				useRemote = true
+		if strings.EqualFold(targetNodeID, LocalNodeID) {
+			if h.opts.Headless || local == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable on headless hub")
+				return
 			}
+		} else {
+			n, ok := h.lookupNode(targetNodeID)
+			if !ok || !n.Enabled {
+				writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
+				return
+			}
+			remoteNode = n
+			useRemote = true
 		}
 	} else {
 		// Pure chat or unscoped workspace call -> active filtered node or local/default remote node.
@@ -885,19 +893,26 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 		r.URL.RawQuery = enc
 	}
 
-	// Known remote node -> forward directly!
+	// Known remote node -> forward directly (fail closed if disabled/removed instead of falling through to local!).
 	if targetNodeID != "" && !strings.EqualFold(targetNodeID, LocalNodeID) {
-		if node, ok := h.lookupNode(targetNodeID); ok && node.Enabled {
-			h.forwardHTTPToNode(w, r, node, "", overrideQuery, nil, nil)
-			if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
-				slog.Warn("[Hub][Files] slow remote file forward", "path", r.URL.Path, "node", node.ID, "ms", elapsed.Milliseconds())
-			}
+		node, ok := h.lookupNode(targetNodeID)
+		if !ok || !node.Enabled {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", targetNodeID))
 			return
 		}
+		h.forwardHTTPToNode(w, r, node, "", overrideQuery, nil, nil)
+		if elapsed := time.Since(startedAt); elapsed >= 2*time.Second {
+			slog.Warn("[Hub][Files] slow remote file forward", "path", r.URL.Path, "node", node.ID, "ms", elapsed.Milliseconds())
+		}
+		return
 	}
 
-	// Known local node -> serve locally.
-	if strings.EqualFold(targetNodeID, LocalNodeID) && !h.opts.Headless {
+	// Known local node -> serve locally (fail closed on headless Hub).
+	if strings.EqualFold(targetNodeID, LocalNodeID) {
+		if h.opts.Headless || local == nil {
+			writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable on headless hub")
+			return
+		}
 		local.ServeHTTP(w, r)
 		return
 	}
@@ -946,7 +961,11 @@ func (h *Hub) handleCrossNodeFile(w http.ResponseWriter, r *http.Request, local 
 			if r.URL.Path == "/api/v1/files/raw" {
 				probeMethod = http.MethodHead
 			}
-			code, _, _, err := h.doNodeRequest(probeCtx, h.listClient, node, probeMethod, r.URL.Path, r.URL.RawQuery, nil, "")
+			cleanQuery, qErr := sanitizeNodeQuery(r.URL.RawQuery)
+			if qErr != nil {
+				return
+			}
+			code, _, _, err := h.doNodeRequest(probeCtx, h.listClient, node, probeMethod, r.URL.Path, cleanQuery, nil, "")
 			if err == nil && (code == http.StatusOK || code == http.StatusPartialContent) {
 				select {
 				case hitCh <- node:

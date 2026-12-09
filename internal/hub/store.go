@@ -39,6 +39,7 @@ type persistedHubState struct {
 type NodeCredentials struct {
 	NodeID    string `json:"node_id"`
 	NodeName  string `json:"node_name"`
+	HubID     string `json:"hub_id,omitempty"`
 	HubURL    string `json:"hub_url,omitempty"`
 	NodeToken string `json:"node_token,omitempty"`
 	HubSecret string `json:"hub_secret,omitempty"`
@@ -355,6 +356,35 @@ func (s *Store) AuthorizeJoin(secret, joinCode string) bool {
 	return false
 }
 
+// ComputeHubAuthProof computes an HMAC-SHA256 proof showing that a LAN Hub possesses
+// the shared cluster secret or active join code before a discovered node transmits credentials.
+func ComputeHubAuthProof(credential, nonce string) string {
+	cred := strings.TrimSpace(credential)
+	n := strings.TrimSpace(nonce)
+	if cred == "" || n == "" {
+		return ""
+	}
+	mac := hmac.New(sha256.New, []byte(cred))
+	_, _ = mac.Write([]byte("mgy-hub-auth-v1:"))
+	_, _ = mac.Write([]byte(n))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// ChallengeProofs computes Hub identity proofs over nonce using the configured cluster secret
+// and (if currently unexpired) the active join code.
+func (s *Store) ChallengeProofs(nonce string) (secretProof, codeProof string) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.hubSecret != "" {
+		secretProof = ComputeHubAuthProof(s.hubSecret, nonce)
+	}
+	now := s.now()
+	if s.joinCode != "" && (s.joinCodeExpiresAt.IsZero() || !now.After(s.joinCodeExpiresAt)) {
+		codeProof = ComputeHubAuthProof(strings.ToUpper(s.joinCode), nonce)
+	}
+	return secretProof, codeProof
+}
+
 // RegisterNode atomically verifies join authorization (shared secret or non-expired single-use join code),
 // enforces matching existing node_token when re-registering an already-registered node_id, issues an
 // independent high-entropy random token for new nodes, persists the store, and immediately rotates a
@@ -411,12 +441,17 @@ func (s *Store) RegisterNode(secret, joinCode, reqNodeToken string, cfg NodeConf
 	}
 
 	if existingKey != "" {
+		if !existing.Enabled {
+			return NodeConfig{}, 403, fmt.Errorf("forbidden: node is disabled on hub")
+		}
 		reqTok := strings.TrimSpace(reqNodeToken)
 		if reqTok == "" || existing.Token == "" || !ConstantTimeEquals(reqTok, existing.Token) {
 			return NodeConfig{}, 403, fmt.Errorf("forbidden: existing node_id requires matching node_token to re-register")
 		}
 		cfg.ID = existingKey
 		cfg.Token = existing.Token
+		cfg.Static = existing.Static
+		cfg.Enabled = existing.Enabled
 		if cfg.OS == "" {
 			cfg.OS = existing.OS
 		}
@@ -556,7 +591,7 @@ func SanitizeNodeID(raw string) string {
 	return s
 }
 
-// NormalizeBaseURL ensures an http(s) node base URL has no trailing slash.
+// NormalizeBaseURL ensures an http(s) node base URL is scheme://host[:port] with no userinfo, path, query, or fragment.
 func NormalizeBaseURL(raw string) string {
 	s := strings.TrimSpace(raw)
 	if s == "" {
@@ -569,7 +604,15 @@ func NormalizeBaseURL(raw string) string {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return ""
 	}
-	u.Path = strings.TrimRight(u.Path, "/")
+	if u.User != nil {
+		return ""
+	}
+	if p := strings.TrimRight(u.Path, "/"); p != "" {
+		return ""
+	}
+	u.User = nil
+	u.Path = ""
+	u.RawPath = ""
 	u.RawQuery = ""
 	u.Fragment = ""
 	return u.String()

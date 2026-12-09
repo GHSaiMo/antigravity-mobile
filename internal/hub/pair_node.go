@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -112,14 +113,55 @@ func NormalizePairCode(raw string) string {
 	return strings.ToUpper(s)
 }
 
-// ComputeVerifyProof computes the HMAC-SHA256 challenge-response proof used to verify
-// a paired node at a new LAN IP without ever transmitting nodeToken over the wire.
+func normalizeVerifySocketAddr(rawHost, rawPort, scheme string) (string, string) {
+	host := strings.Trim(strings.TrimSpace(rawHost), "[]")
+	if ip := net.ParseIP(host); ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			host = ip4.String()
+		} else {
+			host = ip.String()
+		}
+	} else {
+		host = strings.ToLower(host)
+	}
+	port := strings.TrimSpace(rawPort)
+	if port == "" {
+		if strings.EqualFold(scheme, "https") {
+			port = "443"
+		} else {
+			port = "80"
+		}
+	}
+	return host, port
+}
+
+// ComputeVerifyProof computes the legacy v1 HMAC-SHA256 challenge-response proof.
+// Deprecated: use ComputeVerifyProofV2 which binds the node's local socket IP and port to block LAN reflection attacks.
 func ComputeVerifyProof(nodeToken, hubID, nodeID, nonce string) string {
 	mac := hmac.New(sha256.New, []byte(strings.TrimSpace(nodeToken)))
 	_, _ = mac.Write([]byte("mgy-hub-verify-v1:"))
 	_, _ = mac.Write([]byte(strings.TrimSpace(hubID)))
 	_, _ = mac.Write([]byte(":"))
 	_, _ = mac.Write([]byte(strings.TrimSpace(nodeID)))
+	_, _ = mac.Write([]byte(":"))
+	_, _ = mac.Write([]byte(strings.TrimSpace(nonce)))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+// ComputeVerifyProofV2 computes the socket-bound HMAC-SHA256 challenge-response proof used to verify
+// a paired node at a new LAN IP:port without ever transmitting nodeToken over the wire or allowing
+// a LAN attacker to reflect challenges to the genuine node.
+func ComputeVerifyProofV2(nodeToken, hubID, nodeID, localIP, localPort, nonce string) string {
+	normIP, normPort := normalizeVerifySocketAddr(localIP, localPort, "")
+	mac := hmac.New(sha256.New, []byte(strings.TrimSpace(nodeToken)))
+	_, _ = mac.Write([]byte("mgy-hub-verify-v2:"))
+	_, _ = mac.Write([]byte(strings.TrimSpace(hubID)))
+	_, _ = mac.Write([]byte(":"))
+	_, _ = mac.Write([]byte(strings.TrimSpace(nodeID)))
+	_, _ = mac.Write([]byte(":"))
+	_, _ = mac.Write([]byte(normIP))
+	_, _ = mac.Write([]byte(":"))
+	_, _ = mac.Write([]byte(normPort))
 	_, _ = mac.Write([]byte(":"))
 	_, _ = mac.Write([]byte(strings.TrimSpace(nonce)))
 	return hex.EncodeToString(mac.Sum(nil))
@@ -319,7 +361,7 @@ func (a *NodeAgent) WrapHandler(next http.Handler) http.Handler {
 
 		// If this request was authenticated with one of our Hub tokens and advertises a new Hub LAN URL,
 		// refresh the stored link URL so push/Live Activity relay follows Hub DHCP changes automatically.
-		if hubURL := NormalizeBaseURL(r.Header.Get(HeaderHubURL)); hubURL != "" {
+		if hubURL := NormalizeBaseURL(r.Header.Get(HeaderHubURL)); hubURL != "" && validateLANTargetURL(hubURL) == nil {
 			if tok := strings.TrimSpace(r.Header.Get(HeaderHubToken)); tok != "" {
 				a.TouchHubLinkURLByToken(tok, hubURL)
 			}
@@ -366,6 +408,10 @@ func (a *NodeAgent) HandleHubPairRequest(w http.ResponseWriter, r *http.Request)
 		hubName = hubID
 	}
 	hubURL := NormalizeBaseURL(req.HubURL)
+	if hubURL != "" && validateLANTargetURL(hubURL) != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid hub_url: must be a direct LAN/loopback URL")
+		return
+	}
 
 	code := generateJoinCode(6)
 	challengeID := "hc_" + randomHex(8)
@@ -493,13 +539,17 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 		hubName = hubID
 	}
 	hubURL := NormalizeBaseURL(req.HubURL)
+	if hubURL != "" && validateLANTargetURL(hubURL) != nil {
+		writeJSONError(w, http.StatusBadRequest, "invalid hub_url: must be a direct LAN/loopback URL")
+		return
+	}
 
 	now := time.Now()
 	a.pairMu.Lock()
 	a.pruneExpiredChallengesLocked(now)
 
 	var matched *hubPairChallenge
-	var target *hubPairChallenge
+	var tested []*hubPairChallenge
 
 	cid := strings.TrimSpace(req.ChallengeID)
 	if cid != "" {
@@ -509,7 +559,7 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 				writeJSONError(w, http.StatusForbidden, "challenge does not belong to this hub")
 				return
 			}
-			target = ch
+			tested = append(tested, ch)
 			if ConstantTimeEquals(code, ch.Code) {
 				matched = ch
 			}
@@ -518,14 +568,14 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 
 	// Also allow matching an active local pre-issued code (`mgy pair -hub`),
 	// whether challenge_id was omitted OR the user used `mgy pair -hub` after starting an interactive request.
+	// Every tested challenge increments Attempts on mismatch so passing an unrelated challenge_id
+	// can never grant unlimited guesses against a LocalPreIssued code.
 	if matched == nil {
 		for _, ch := range a.challenges {
-			if !ch.LocalPreIssued {
+			if !ch.LocalPreIssued || ch.ChallengeID == cid {
 				continue
 			}
-			if target == nil {
-				target = ch
-			}
+			tested = append(tested, ch)
 			if ConstantTimeEquals(code, ch.Code) {
 				matched = ch
 				break
@@ -534,23 +584,31 @@ func (a *NodeAgent) HandleHubPairConfirm(w http.ResponseWriter, r *http.Request)
 	}
 
 	if matched == nil {
-		if target == nil {
+		if len(tested) == 0 {
 			a.pairMu.Unlock()
 			writeJSONError(w, http.StatusUnauthorized, "pairing session expired or not found; please request a new code")
 			return
 		}
-		target.Attempts++
-		remaining := hubPairMaxAttempts - target.Attempts
-		if remaining <= 0 {
-			delete(a.challenges, target.ChallengeID)
-			a.pairMu.Unlock()
+		minRemaining := hubPairMaxAttempts
+		for _, ch := range tested {
+			ch.Attempts++
+			rem := hubPairMaxAttempts - ch.Attempts
+			if rem <= 0 {
+				delete(a.challenges, ch.ChallengeID)
+				rem = 0
+			}
+			if rem < minRemaining {
+				minRemaining = rem
+			}
+		}
+		a.pairMu.Unlock()
+		if minRemaining <= 0 {
 			writeJSONError(w, http.StatusUnauthorized, "invalid confirmation code; session invalidated after 3 failed attempts")
 			return
 		}
-		a.pairMu.Unlock()
 		writeJSON(w, http.StatusUnauthorized, map[string]any{
-			"error":              fmt.Sprintf("invalid confirmation code (%d attempt(s) remaining)", remaining),
-			"attempts_remaining": remaining,
+			"error":              fmt.Sprintf("invalid confirmation code (%d attempt(s) remaining)", minRemaining),
+			"attempts_remaining": minRemaining,
 		})
 		return
 	}
@@ -633,11 +691,21 @@ func (a *NodeAgent) HandleHubVerify(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, http.StatusNotFound, "hub not paired with this node")
 		return
 	}
+	localAddr, _ := r.Context().Value(http.LocalAddrContextKey).(net.Addr)
+	if localAddr == nil {
+		writeJSONError(w, http.StatusBadRequest, "local socket address unavailable for verification")
+		return
+	}
+	localHost, localPort, err := net.SplitHostPort(localAddr.String())
+	if err != nil || strings.TrimSpace(localHost) == "" || strings.TrimSpace(localPort) == "" {
+		writeJSONError(w, http.StatusBadRequest, "invalid local socket address for verification")
+		return
+	}
 	nodeID := a.NodeID()
 	writeJSON(w, http.StatusOK, HubVerifyResponse{
 		NodeID:   nodeID,
 		NodeName: a.NodeName(),
-		Proof:    ComputeVerifyProof(token, hubID, nodeID, nonce),
+		Proof:    ComputeVerifyProofV2(token, hubID, nodeID, localHost, localPort, nonce),
 	})
 }
 
@@ -726,8 +794,8 @@ func (a *NodeAgent) tokenForHubID(hubID string) string {
 			return lk.NodeToken
 		}
 	}
-	// Fallback to legacy single-node credential (mgy node mode)
-	if a.nodeToken != "" {
+	// Fallback to legacy single-node credential (mgy node mode) ONLY when bound to this exact hub_id.
+	if a.nodeToken != "" && a.creds.HubID != "" && strings.EqualFold(a.creds.HubID, hubID) {
 		return a.nodeToken
 	}
 	return ""
@@ -817,7 +885,7 @@ func (a *NodeAgent) RevokeHubLink(idOrName string) (HubLink, bool) {
 func (a *NodeAgent) TouchHubLinkURLByToken(token, hubURL string) {
 	token = strings.TrimSpace(token)
 	hubURL = NormalizeBaseURL(hubURL)
-	if token == "" || hubURL == "" {
+	if token == "" || hubURL == "" || validateLANTargetURL(hubURL) != nil {
 		return
 	}
 	a.mu.Lock()

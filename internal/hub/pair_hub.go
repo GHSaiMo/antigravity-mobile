@@ -338,6 +338,18 @@ func parseUpstreamPairError(statusCode int, body []byte) *HubPairError {
 	}
 }
 
+const (
+	hubVerifyWindowDuration      = 10 * time.Second
+	maxHubVerifyPerNodePerWindow = 3
+)
+
+type hubVerifyWindow struct {
+	windowStart time.Time
+	count       int
+	lastURL     string
+	lastAt      time.Time
+}
+
 // verifyAndMigrateNodeIP verifies that a registered node announcing from a new LAN IP genuinely
 // possesses its paired nodeToken via HMAC-SHA256 challenge-response before updating BaseURL.
 // This prevents a rogue LAN peer spoofing a node_id from tricking the Hub into leaking nodeToken.
@@ -349,21 +361,48 @@ func (h *Hub) verifyAndMigrateNodeIP(existing NodeConfig, newBaseURL, newName st
 	if err := validateLANTargetURL(newBaseURL); err != nil {
 		return false
 	}
+	parsedNewURL, err := url.Parse(newBaseURL)
+	if err != nil || parsedNewURL.Hostname() == "" {
+		return false
+	}
+	targetIP, targetPort := normalizeVerifySocketAddr(parsedNewURL.Hostname(), parsedNewURL.Port(), parsedNewURL.Scheme)
+	if targetIP == "" || targetPort == "" {
+		return false
+	}
 
-	cooldownKey := existing.ID + "|" + newBaseURL
+	// Key rate limiting strictly on existing.ID (never port-varying URLs) so an attacker cannot
+	// bypass cooldowns or grow the map by rotating ports, while allowing a small per-window burst
+	// so a single rogue broadcast does not starve a genuine DHCP migration.
+	cooldownKey := existing.ID
 	now := time.Now()
 	h.verifyMu.Lock()
 	if h.verifyCooldown == nil {
-		h.verifyCooldown = make(map[string]time.Time)
+		h.verifyCooldown = make(map[string]hubVerifyWindow)
 	}
-	if last, ok := h.verifyCooldown[cooldownKey]; ok && now.Sub(last) < 10*time.Second {
+	if h.verifyInflight >= maxHubVerifyConcurrency {
 		h.verifyMu.Unlock()
 		return false
 	}
-	h.verifyCooldown[cooldownKey] = now
+	win := h.verifyCooldown[cooldownKey]
+	if win.windowStart.IsZero() || now.Sub(win.windowStart) >= hubVerifyWindowDuration {
+		win = hubVerifyWindow{windowStart: now}
+	}
+	if win.lastURL == newBaseURL && now.Sub(win.lastAt) < hubVerifyWindowDuration {
+		h.verifyMu.Unlock()
+		return false
+	}
+	if win.count >= maxHubVerifyPerNodePerWindow {
+		h.verifyMu.Unlock()
+		return false
+	}
+	win.count++
+	win.lastURL = newBaseURL
+	win.lastAt = now
+	h.verifyCooldown[cooldownKey] = win
+	h.verifyInflight++
 	if len(h.verifyCooldown) > maxHubVerifyCooldownCap {
-		for k, ts := range h.verifyCooldown {
-			if now.Sub(ts) >= 10*time.Second {
+		for k, entry := range h.verifyCooldown {
+			if now.Sub(entry.lastAt) >= hubVerifyWindowDuration {
 				delete(h.verifyCooldown, k)
 			}
 		}
@@ -373,8 +412,8 @@ func (h *Hub) verifyAndMigrateNodeIP(existing NodeConfig, newBaseURL, newName st
 				ts time.Time
 			}
 			list := make([]cdEntry, 0, len(h.verifyCooldown))
-			for k, ts := range h.verifyCooldown {
-				list = append(list, cdEntry{k: k, ts: ts})
+			for k, entry := range h.verifyCooldown {
+				list = append(list, cdEntry{k: k, ts: entry.lastAt})
 			}
 			sort.Slice(list, func(i, j int) bool { return list[i].ts.Before(list[j].ts) })
 			drop := len(list) - maxHubVerifyCooldownCap
@@ -390,6 +429,13 @@ func (h *Hub) verifyAndMigrateNodeIP(existing NodeConfig, newBaseURL, newName st
 		}
 	}
 	h.verifyMu.Unlock()
+	defer func() {
+		h.verifyMu.Lock()
+		if h.verifyInflight > 0 {
+			h.verifyInflight--
+		}
+		h.verifyMu.Unlock()
+	}()
 
 	nonce := randomHex(16)
 	payload, err := json.Marshal(HubVerifyRequest{
@@ -425,7 +471,7 @@ func (h *Hub) verifyAndMigrateNodeIP(existing NodeConfig, newBaseURL, newName st
 	if err := json.Unmarshal(body, &vResp); err != nil {
 		return false
 	}
-	expected := ComputeVerifyProof(existing.Token, h.hubID, existing.ID, nonce)
+	expected := ComputeVerifyProofV2(existing.Token, h.hubID, existing.ID, targetIP, targetPort, nonce)
 	if vResp.NodeID != existing.ID || !ConstantTimeEquals(vResp.Proof, expected) {
 		slog.Warn("[Hub] Rejected unverified IP change for registered node (HMAC mismatch — possible LAN spoofing)",
 			"node_id", existing.ID, "old_url", existing.BaseURL, "new_url", newBaseURL)

@@ -43,6 +43,7 @@ const (
 	maxHubTaskIndexCap      = 4096
 	maxHubAttachmentsCap    = 2048
 	maxHubVerifyCooldownCap = 1024
+	maxHubVerifyConcurrency = 4
 	maxHubProbeNegCacheCap  = 2048
 	maxHubTrajAggCacheCap   = 16
 	hubProbeNegativeTTL     = 5 * time.Second
@@ -121,7 +122,8 @@ type Hub struct {
 	probeTrigger chan struct{}
 
 	verifyMu       sync.Mutex
-	verifyCooldown map[string]time.Time
+	verifyCooldown map[string]hubVerifyWindow
+	verifyInflight int
 	registerRL     *auth.RateLimiter
 
 	indexMu        sync.RWMutex
@@ -209,7 +211,7 @@ func NewHub(opts Options) (*Hub, error) {
 		nodeStates:     make(map[string]NodeStatus),
 		discovered:     make(map[string]DiscoveredNode),
 		probeTrigger:   make(chan struct{}, 1),
-		verifyCooldown: make(map[string]time.Time),
+		verifyCooldown: make(map[string]hubVerifyWindow),
 		registerRL:     auth.NewRateLimiter(),
 		cascadeIndex:   make(map[string]string),
 		cascadeSeen:    make(map[string]int64),
@@ -745,10 +747,22 @@ func (h *Hub) indexTaskLocked(key, nodeID string, activeNodes map[string]bool) b
 	return true
 }
 
-func (h *Hub) indexSummaryMetadataLocked(cid string, summary map[string]any, nodeID string, activeNodes map[string]bool) {
-	h.indexCascadeLocked(cid, nodeID, activeNodes)
+func (h *Hub) aggregationNodeRank(nodeID string) int {
+	if nodeID == LocalNodeID {
+		return 0
+	}
+	if _, isVirtual := h.virtualNodes[nodeID]; isVirtual {
+		return 1
+	}
+	return 2
+}
+
+func (h *Hub) indexSummaryMetadataLocked(cid string, summary map[string]any, nodeID string, activeNodes map[string]bool) bool {
+	if !h.indexCascadeLocked(cid, nodeID, activeNodes) {
+		return false
+	}
 	if summary == nil {
-		return
+		return true
 	}
 	if bp, _ := summary["branchParentId"].(string); bp != "" {
 		h.indexCascadeLocked(bp, nodeID, activeNodes)
@@ -789,6 +803,7 @@ func (h *Hub) indexSummaryMetadataLocked(cid string, summary map[string]any, nod
 			}
 		}
 	}
+	return true
 }
 
 func (h *Hub) recordAttachmentLocked(id string, localAtt proxy.Attachment, nodeID string, remoteAtt proxy.Attachment) {
@@ -1279,6 +1294,10 @@ func requireHubDeviceAuth(w http.ResponseWriter, r *http.Request) bool {
 func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		path := r.URL.Path
+		if !isCleanHubPath(path) {
+			writeJSONError(w, http.StatusBadRequest, "invalid request path")
+			return
+		}
 
 		// Defense in depth: subordinate node identities ("hub-node:*") are strictly restricted
 		// to POST /api/v1/hub/internal/event even if a caller sets X-Mgy-Hub-Forwarded.
@@ -1326,6 +1345,9 @@ func (h *Hub) WrapHandler(local http.Handler) http.Handler {
 			local.ServeHTTP(w, r)
 			return
 		case path == "/gateway/conversation-order":
+			local.ServeHTTP(w, r)
+			return
+		case path == "/gateway/ui-preferences":
 			local.ServeHTTP(w, r)
 			return
 		case strings.HasPrefix(path, "/api/v1/attachments/") && (r.Method == http.MethodGet || r.Method == http.MethodHead):
@@ -1944,6 +1966,25 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Pre-registration Hub identity challenge: proves this Hub knows the cluster secret or active join code
+	// without requiring the discovered node to disclose credentials first.
+	if challengeNonce := strings.TrimSpace(req.HubChallengeNonce); challengeNonce != "" &&
+		strings.TrimSpace(req.Secret) == "" && strings.TrimSpace(req.JoinCode) == "" {
+		if len(challengeNonce) < 16 || len(challengeNonce) > 128 {
+			writeJSONError(w, http.StatusBadRequest, "hub_challenge_nonce must be 16..128 characters")
+			return
+		}
+		secProof, codeProof := h.store.ChallengeProofs(challengeNonce)
+		writeJSON(w, http.StatusOK, RegisterNodeResponse{
+			Status:         "challenge",
+			HubID:          h.hubID,
+			HubName:        h.hubName,
+			HubProofSecret: secProof,
+			HubProofCode:   codeProof,
+		})
+		return
+	}
+
 	baseURL := NormalizeBaseURL(req.BaseURL)
 	if baseURL == "" {
 		if req.Port <= 0 || req.Port > 65535 {
@@ -1954,14 +1995,22 @@ func (h *Hub) handleNodeRegister(w http.ResponseWriter, r *http.Request) {
 		if err != nil || host == "" {
 			host = r.RemoteAddr
 		}
+		host = strings.Trim(strings.TrimSpace(host), "[]")
 		if host == "::1" {
 			host = "127.0.0.1"
 		}
-		baseURL = fmt.Sprintf("http://%s:%d", host, req.Port)
+		baseURL = "http://" + net.JoinHostPort(host, strconv.Itoa(req.Port))
 	}
 	if err := validateLANTargetURL(baseURL); err != nil {
 		writeJSONError(w, http.StatusBadRequest, err.Error())
 		return
+	}
+	// Block non-loopback LAN callers from registering Hub-local loopback addresses (Hub loopback SSRF).
+	if parsedBase, pErr := url.Parse(baseURL); pErr == nil && !auth.IsLoopbackAddr(r.RemoteAddr) {
+		if auth.IsLoopbackAddr(parsedBase.Hostname()) {
+			writeJSONError(w, http.StatusForbidden, "forbidden: non-loopback caller cannot register loopback base_url")
+			return
+		}
 	}
 
 	nodeID := SanitizeNodeID(req.NodeID)
@@ -2669,6 +2718,16 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 
 	wg.Wait()
 
+	// Sort aggregation results deterministically: LocalNodeID -> virtual nodes -> remote nodes (by nodeID),
+	// so a faster compromised remote node can never beat local/virtual nodes on a cold cascadeIndex.
+	sort.Slice(results, func(i, j int) bool {
+		ri, rj := h.aggregationNodeRank(results[i].nodeID), h.aggregationNodeRank(results[j].nodeID)
+		if ri != rj {
+			return ri < rj
+		}
+		return results[i].nodeID < results[j].nodeID
+	})
+
 	merged := make(map[string]map[string]any)
 	totalArchivedCount := 0
 
@@ -2686,7 +2745,9 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			if summary == nil {
 				continue
 			}
-			h.indexSummaryMetadataLocked(cid, summary, res.nodeID, activeNodes)
+			if !h.indexSummaryMetadataLocked(cid, summary, res.nodeID, activeNodes) {
+				continue
+			}
 
 			// Handle legacy remote nodes that did not honor excludeArchived=1.
 			isArch := isHubSummaryArchived(summary)
@@ -2904,11 +2965,12 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 	// Single-node HandleGetArchivedConversations clamps limit to 200, so fetch in <=200 slices
 	// when merged Hub pagination needs deeper offsets.
 	const maxNodePageSize = 200
+	const maxFetchPages = 32
 	fetchPaged := func(fetchSlice func(pageLimit, pageOffset int) (int, []byte, error)) (map[string]map[string]any, int, int, bool) {
 		collected := make(map[string]map[string]any)
 		reportedTotal := 0
 		curOffset := 0
-		for len(collected) < perNodeLimit {
+		for page := 0; page < maxFetchPages && len(collected) < perNodeLimit; page++ {
 			need := perNodeLimit - len(collected)
 			if need > maxNodePageSize {
 				need = maxNodePageSize
@@ -2939,8 +3001,13 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 			if len(env.TrajectorySummaries) == 0 {
 				break
 			}
+			prevCount := len(collected)
 			for cid, summary := range env.TrajectorySummaries {
 				collected[cid] = summary
+			}
+			if len(collected) == prevCount {
+				// No new cascade IDs added on this page — stop to prevent infinite pagination loop.
+				break
 			}
 			if !env.HasMore {
 				break
@@ -3051,6 +3118,14 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 
 	wg.Wait()
 
+	sort.Slice(results, func(i, j int) bool {
+		ri, rj := h.aggregationNodeRank(results[i].nodeID), h.aggregationNodeRank(results[j].nodeID)
+		if ri != rj {
+			return ri < rj
+		}
+		return results[i].nodeID < results[j].nodeID
+	})
+
 	type mergedArchivedItem struct {
 		id      string
 		summary map[string]any
@@ -3065,8 +3140,10 @@ func (h *Hub) handleAggregatedArchivedConversations(w http.ResponseWriter, r *ht
 			if summary == nil || seen[cid] {
 				continue
 			}
+			if !h.indexCascade(cid, res.nodeID) {
+				continue
+			}
 			seen[cid] = true
-			h.indexCascade(cid, res.nodeID)
 			if h.shouldPrefixNode(res.nodeID) {
 				curWS, _ := summary["workspaceName"].(string)
 				summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
@@ -3201,20 +3278,27 @@ func isRemoteDraftOrAttachmentPath(path string) bool {
 }
 
 func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request, local http.Handler) {
-	// 1. Check explicit node override (?node= or ?mgy_node=)
+	// 1. Check explicit node override (?node= or ?mgy_node=); fail closed if target node is unavailable/disabled.
 	if explicit := firstNonEmpty(r.URL.Query().Get("node"), r.URL.Query().Get("mgy_node")); explicit != "" {
-		if strings.EqualFold(explicit, LocalNodeID) && !h.opts.Headless {
+		if strings.EqualFold(explicit, LocalNodeID) {
+			if h.opts.Headless || local == nil {
+				writeJSONError(w, http.StatusServiceUnavailable, "local node unavailable on headless hub")
+				return
+			}
 			local.ServeHTTP(w, r)
 			return
 		}
-		if node, ok := h.lookupNode(explicit); ok && node.Enabled {
-			if isWebSocketUpgrade(r) {
-				h.bridgeWSToNode(w, r, node, "")
-			} else {
-				h.forwardHTTPToNode(w, r, node, "", nil, nil, nil)
-			}
+		node, ok := h.lookupNode(explicit)
+		if !ok || !node.Enabled {
+			writeJSONError(w, http.StatusServiceUnavailable, fmt.Sprintf("node %s unavailable", explicit))
 			return
 		}
+		if isWebSocketUpgrade(r) {
+			h.bridgeWSToNode(w, r, node, "")
+		} else {
+			h.forwardHTTPToNode(w, r, node, "", nil, nil, nil)
+		}
+		return
 	}
 
 	// 1b. Single-node Hub fast path: direct zero-copy passthrough to local when no remote nodes are enabled.

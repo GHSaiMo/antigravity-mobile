@@ -118,25 +118,28 @@ type HubStatusResponse struct {
 
 // RegisterNodeRequest is sent by a LAN mgy node to POST /api/v1/hub/register.
 type RegisterNodeRequest struct {
-	NodeID    string `json:"node_id"`
-	Name      string `json:"name"`
-	BaseURL   string `json:"base_url,omitempty"`
-	Port      int    `json:"port,omitempty"`
-	OS        string `json:"os,omitempty"`
-	Version   string `json:"version,omitempty"`
-	Secret    string `json:"secret,omitempty"`
-	JoinCode  string `json:"join_code,omitempty"`
-	NodeToken string `json:"node_token,omitempty"`
+	NodeID            string `json:"node_id"`
+	Name              string `json:"name"`
+	BaseURL           string `json:"base_url,omitempty"`
+	Port              int    `json:"port,omitempty"`
+	OS                string `json:"os,omitempty"`
+	Version           string `json:"version,omitempty"`
+	Secret            string `json:"secret,omitempty"`
+	JoinCode          string `json:"join_code,omitempty"`
+	NodeToken         string `json:"node_token,omitempty"`
+	HubChallengeNonce string `json:"hub_challenge_nonce,omitempty"`
 }
 
 // RegisterNodeResponse is returned by POST /api/v1/hub/register on success.
 type RegisterNodeResponse struct {
-	Status    string `json:"status"`
-	HubID     string `json:"hub_id"`
-	HubName   string `json:"hub_name"`
-	NodeID    string `json:"node_id"`
-	NodeName  string `json:"node_name"`
-	NodeToken string `json:"node_token"`
+	Status         string `json:"status"`
+	HubID          string `json:"hub_id"`
+	HubName        string `json:"hub_name"`
+	NodeID         string `json:"node_id,omitempty"`
+	NodeName       string `json:"node_name,omitempty"`
+	NodeToken      string `json:"node_token,omitempty"`
+	HubProofSecret string `json:"hub_proof_secret,omitempty"`
+	HubProofCode   string `json:"hub_proof_code,omitempty"`
 }
 
 // NodeEventPayload carries real-time notifications, Live Activity updates, and list change signals
