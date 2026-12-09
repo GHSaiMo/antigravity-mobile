@@ -29,6 +29,7 @@ type agentStateStreamSlot struct {
 	cascadeID   string
 	refs        int
 	live        bool
+	runGen      uint64
 	cancel      context.CancelFunc
 	lingerTimer *time.Timer
 	usage       *liveContextUsageSnapshot
@@ -81,13 +82,15 @@ func (h *reactiveAgentStateHub) Acquire(p *Proxy, cascadeID string) func() {
 
 func (h *reactiveAgentStateHub) startSlotLocked(p *Proxy, slot *agentStateStreamSlot, port int) {
 	ctx, cancel := context.WithCancel(context.Background())
+	slot.runGen++
+	gen := slot.runGen
 	slot.cancel = cancel
 	slot.port = port
 	slot.live = false
 	cid := slot.cascadeID
 	safeGo("reactiveAgentState.runSlot", func() {
-		defer h.setSlotLive(slot, false)
-		h.runSlot(ctx, p, slot, cid)
+		defer h.setSlotLive(slot, gen, false)
+		h.runSlot(ctx, p, slot, gen, cid)
 	})
 }
 
@@ -109,6 +112,7 @@ func (h *reactiveAgentStateHub) release(cascadeID string) {
 		slot.lingerTimer = nil
 	}
 	if !slot.live || agentStateStreamLinger <= 0 {
+		slot.runGen++
 		if slot.cancel != nil {
 			slot.cancel()
 			slot.cancel = nil
@@ -124,6 +128,7 @@ func (h *reactiveAgentStateHub) release(cascadeID string) {
 		if !exists || cur != slot || cur.refs > 0 {
 			return
 		}
+		cur.runGen++
 		if cur.cancel != nil {
 			cur.cancel()
 			cur.cancel = nil
@@ -142,6 +147,7 @@ func (h *reactiveAgentStateHub) StopAll() {
 			slot.lingerTimer.Stop()
 			slot.lingerTimer = nil
 		}
+		slot.runGen++
 		if slot.cancel != nil {
 			slot.cancel()
 			slot.cancel = nil
@@ -161,6 +167,7 @@ func (h *reactiveAgentStateHub) OnUpstreamChanged(p *Proxy, newPort int) {
 		if slot.port == newPort && slot.cancel != nil {
 			continue
 		}
+		slot.runGen++
 		if slot.cancel != nil {
 			slot.cancel()
 			slot.cancel = nil
@@ -207,21 +214,21 @@ func (h *reactiveAgentStateHub) LiveContextUsage(cascadeID string, maxAge time.D
 	return slot.usage.usedTokens, slot.usage.maxTokens, slot.usage.usedTokens > 0 || slot.usage.maxTokens > 0
 }
 
-func (h *reactiveAgentStateHub) setSlotLive(slot *agentStateStreamSlot, live bool) {
+func (h *reactiveAgentStateHub) setSlotLive(slot *agentStateStreamSlot, gen uint64, live bool) {
 	h.mu.Lock()
-	if cur, ok := h.slots[slot.cascadeID]; ok && cur == slot {
+	if cur, ok := h.slots[slot.cascadeID]; ok && cur == slot && slot.runGen == gen {
 		slot.live = live
 	}
 	h.mu.Unlock()
 }
 
-func (h *reactiveAgentStateHub) setSlotStatus(slot *agentStateStreamSlot, status string) {
+func (h *reactiveAgentStateHub) setSlotStatus(slot *agentStateStreamSlot, gen uint64, status string) {
 	st := strings.TrimSpace(status)
 	if slot == nil || st == "" {
 		return
 	}
 	h.mu.Lock()
-	if cur, ok := h.slots[slot.cascadeID]; ok && cur == slot {
+	if cur, ok := h.slots[slot.cascadeID]; ok && cur == slot && slot.runGen == gen {
 		slot.status = st
 		slot.statusAt = time.Now()
 	}
@@ -242,12 +249,12 @@ func (h *reactiveAgentStateHub) LiveStatus(cascadeID string) string {
 	return slot.status
 }
 
-func (h *reactiveAgentStateHub) setSlotUsage(slot *agentStateStreamSlot, used, max int64) {
+func (h *reactiveAgentStateHub) setSlotUsage(slot *agentStateStreamSlot, gen uint64, used, max int64) {
 	if used <= 0 && max <= 0 {
 		return
 	}
 	h.mu.Lock()
-	if cur, ok := h.slots[slot.cascadeID]; ok && cur == slot {
+	if cur, ok := h.slots[slot.cascadeID]; ok && cur == slot && slot.runGen == gen {
 		slot.usage = &liveContextUsageSnapshot{
 			usedTokens: used,
 			maxTokens:  max,
@@ -257,8 +264,8 @@ func (h *reactiveAgentStateHub) setSlotUsage(slot *agentStateStreamSlot, used, m
 	h.mu.Unlock()
 }
 
-func (h *reactiveAgentStateHub) runSlot(ctx context.Context, p *Proxy, slot *agentStateStreamSlot, cascadeID string) {
-	defer h.setSlotLive(slot, false)
+func (h *reactiveAgentStateHub) runSlot(ctx context.Context, p *Proxy, slot *agentStateStreamSlot, gen uint64, cascadeID string) {
+	defer h.setSlotLive(slot, gen, false)
 
 	backoff := reactiveRetryBaseDelay
 	for {
@@ -273,7 +280,7 @@ func (h *reactiveAgentStateHub) runSlot(ctx context.Context, p *Proxy, slot *age
 			continue
 		}
 
-		framesRead, supported := h.streamOnce(ctx, p, slot, cascadeID, port, token)
+		framesRead, supported := h.streamOnce(ctx, p, slot, gen, cascadeID, port, token)
 		if ctx.Err() != nil {
 			return
 		}
@@ -302,6 +309,7 @@ func (h *reactiveAgentStateHub) streamOnce(
 	ctx context.Context,
 	p *Proxy,
 	slot *agentStateStreamSlot,
+	gen uint64,
 	cascadeID string,
 	port int,
 	token string,
@@ -371,7 +379,7 @@ func (h *reactiveAgentStateHub) streamOnce(
 		}
 		frames++
 		if frames == 1 {
-			h.setSlotLive(slot, true)
+			h.setSlotLive(slot, gen, true)
 		}
 
 		// 1. Update live pending/queued messages cache directly from stream frame.
@@ -382,10 +390,10 @@ func (h *reactiveAgentStateHub) streamOnce(
 
 		// 2. Capture live contextWindowUsage tokens and status if pushed by Antigravity 2.32+.
 		if cwu := state.Update.ContextWindowUsage; cwu != nil {
-			h.setSlotUsage(slot, int64(cwu.EstimatedTokensUsed), int64(cwu.MaxContextTokens))
+			h.setSlotUsage(slot, gen, int64(cwu.EstimatedTokensUsed), int64(cwu.MaxContextTokens))
 		}
 		if st := strings.TrimSpace(state.Update.Status); st != "" {
-			h.setSlotStatus(slot, st)
+			h.setSlotStatus(slot, gen, st)
 		}
 
 		// 3. On live delta frames (frames > 1), record dirty step bounds from mainTrajectoryUpdate.stepsUpdate
@@ -588,6 +596,7 @@ type reactiveSummariesHub struct {
 	subs             map[*summarySub]struct{}
 	keepAlive        bool
 	live             bool
+	runGen           uint64
 	ready            bool
 	unsupported      bool
 	readyCh          chan struct{}
@@ -978,6 +987,7 @@ func (h *reactiveSummariesHub) Acquire(p *Proxy) (<-chan struct{}, func()) {
 			h.mu.Lock()
 			delete(h.subs, sub)
 			if len(h.subs) == 0 && !h.keepAlive {
+				h.runGen++
 				if h.cancel != nil {
 					h.cancel()
 					h.cancel = nil
@@ -991,6 +1001,8 @@ func (h *reactiveSummariesHub) Acquire(p *Proxy) (<-chan struct{}, func()) {
 
 func (h *reactiveSummariesHub) startLocked(p *Proxy, port int) {
 	ctx, cancel := context.WithCancel(context.Background())
+	h.runGen++
+	gen := h.runGen
 	h.cancel = cancel
 	h.port = port
 	h.live = false
@@ -998,16 +1010,17 @@ func (h *reactiveSummariesHub) startLocked(p *Proxy, port int) {
 		h.readyCh = make(chan struct{})
 	}
 	safeGo("reactiveSummaries.run", func() {
-		h.run(ctx, p, port)
+		h.run(ctx, p, port, gen)
 	})
 	safeGo("reactiveSummaries.remoteCoordinator", func() {
-		h.runRemoteCoordinator(ctx, p, port)
+		h.runRemoteCoordinator(ctx, p, port, gen)
 	})
 }
 
 func (h *reactiveSummariesHub) StopAll() {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.runGen++
 	h.keepAlive = false
 	if h.cancel != nil {
 		h.cancel()
@@ -1023,6 +1036,7 @@ func (h *reactiveSummariesHub) OnUpstreamChanged(p *Proxy, newPort int) {
 	if h.port == newPort && h.cancel != nil {
 		return
 	}
+	h.runGen++
 	if h.cancel != nil {
 		h.cancel()
 		h.cancel = nil
@@ -1049,10 +1063,12 @@ func (h *reactiveSummariesHub) OnAccountSwitched(p *Proxy) {
 	}
 	if h.cancel == nil && !h.keepAlive && len(h.subs) == 0 {
 		if len(h.entries) > 0 || len(h.entriesByBackend) > 0 || len(h.cloudIDs) > 0 || len(h.remoteAvailable) > 0 {
+			h.runGen++
 			h.resetStateLocked()
 		}
 		return
 	}
+	h.runGen++
 	if h.cancel != nil {
 		h.cancel()
 		h.cancel = nil
@@ -1063,9 +1079,11 @@ func (h *reactiveSummariesHub) OnAccountSwitched(p *Proxy) {
 	}
 }
 
-func (h *reactiveSummariesHub) setLive(live bool) {
+func (h *reactiveSummariesHub) setLive(gen uint64, live bool) {
 	h.mu.Lock()
-	h.live = live
+	if h.runGen == gen {
+		h.live = live
+	}
 	h.mu.Unlock()
 }
 
@@ -1080,8 +1098,8 @@ func (h *reactiveSummariesHub) broadcast() {
 	}
 }
 
-func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort int) {
-	defer h.setLive(false)
+func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort int, gen uint64) {
+	defer h.setLive(gen, false)
 
 	backoff := reactiveRetryBaseDelay
 	for {
@@ -1096,13 +1114,13 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort i
 			continue
 		}
 
-		framesRead, supported := h.streamSummariesOnce(ctx, p, port, token)
+		framesRead, supported := h.streamSummariesOnce(ctx, p, port, token, gen)
 		if ctx.Err() != nil {
 			return
 		}
 		if !supported {
 			h.mu.Lock()
-			if h.port == port {
+			if h.port == port && h.runGen == gen {
 				h.signalReadyLocked(false, true)
 			}
 			h.mu.Unlock()
@@ -1125,7 +1143,7 @@ func (h *reactiveSummariesHub) run(ctx context.Context, p *Proxy, expectedPort i
 	}
 }
 
-func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy, port int, token string) (frames int, supported bool) {
+func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy, port int, token string, gen uint64) (frames int, supported bool) {
 	reqBytes := encodeConnectEnvelope([]byte("{}"))
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries", port)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(reqBytes))
@@ -1171,7 +1189,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		}
 		var snapCopy map[string]json.RawMessage
 		h.mu.Lock()
-		if h.port == port {
+		if h.port == port && h.runGen == gen {
 			if h.entriesByBackend == nil {
 				h.entriesByBackend = make(map[string]map[string]json.RawMessage)
 			}
@@ -1195,7 +1213,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			burstTimer.Stop()
 			burstTimer = nil
 		}
-		if !burstCommitted && len(staging) > 0 && ctx.Err() == nil {
+		if !burstCommitted && frames > 0 && ctx.Err() == nil {
 			commitBurstLocked()
 		}
 		burstMu.Unlock()
@@ -1231,7 +1249,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		}
 		frames++
 		if frames == 1 {
-			h.setLive(true)
+			h.setLive(gen, true)
 		}
 
 		burstMu.Lock()
@@ -1281,7 +1299,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 // runRemoteCoordinator probes which remote backends (cloud AICode, Enterprise cloud, Remote Control)
 // are supported by this upstream language_server via ListProjects(backend) and launches a dedicated
 // JetboxSubscribeToSummaries stream for each available remote backend.
-func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Proxy, expectedPort int) {
+func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Proxy, expectedPort int, gen uint64) {
 	if expectedPort <= 0 || p == nil {
 		return
 	}
@@ -1301,7 +1319,7 @@ func (h *reactiveSummariesHub) runRemoteCoordinator(ctx context.Context, p *Prox
 			if ctx.Err() != nil {
 				return
 			}
-			h.runRemoteBackend(ctx, p, port, b)
+			h.runRemoteBackend(ctx, p, port, gen, b)
 		})
 	}
 	wg.Wait()
@@ -1344,9 +1362,9 @@ func (p *Proxy) probeRemoteBackendSupported(ctx context.Context, port int, token
 	return true
 }
 
-func (h *reactiveSummariesHub) setRemoteBackendAvailable(port int, backend string, avail bool) {
+func (h *reactiveSummariesHub) setRemoteBackendAvailable(port int, gen uint64, backend string, avail bool) {
 	h.mu.Lock()
-	if h.port == port {
+	if h.port == port && h.runGen == gen {
 		if h.remoteAvailable == nil {
 			h.remoteAvailable = make(map[string]bool)
 		}
@@ -1362,7 +1380,7 @@ func isPermanentRemoteBackendError(body []byte) bool {
 		bytes.Contains(body, []byte(`"deprecated"`))
 }
 
-func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, expectedPort int, backend string) {
+func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, expectedPort int, gen uint64, backend string) {
 	backoff := reactiveRetryBaseDelay
 	for {
 		if ctx.Err() != nil {
@@ -1373,12 +1391,12 @@ func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, e
 			return
 		}
 
-		framesRead, supported := h.streamRemoteSummariesOnce(ctx, p, port, token, backend)
+		framesRead, supported := h.streamRemoteSummariesOnce(ctx, p, port, token, gen, backend)
 		if ctx.Err() != nil {
 			return
 		}
 		if !supported {
-			h.setRemoteBackendAvailable(port, backend, false)
+			h.setRemoteBackendAvailable(port, gen, backend, false)
 			return
 		}
 		if framesRead > 0 {
@@ -1395,7 +1413,7 @@ func (h *reactiveSummariesHub) runRemoteBackend(ctx context.Context, p *Proxy, e
 	}
 }
 
-func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p *Proxy, port int, token, backend string) (frames int, supported bool) {
+func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p *Proxy, port int, token string, gen uint64, backend string) (frames int, supported bool) {
 	reqPayload, _ := json.Marshal(map[string]string{"backend": backend})
 	reqBytes := encodeConnectEnvelope(reqPayload)
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/JetboxSubscribeToSummaries", port)
@@ -1429,7 +1447,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 	// (even when the user currently has 0 cloud conversations, so clients can still create new ones).
 	availTimer := time.AfterFunc(remoteCloudAvailableIdleDelay, func() {
 		if ctx.Err() == nil {
-			h.setRemoteBackendAvailable(port, backend, true)
+			h.setRemoteBackendAvailable(port, gen, backend, true)
 		}
 	})
 	defer availTimer.Stop()
@@ -1449,11 +1467,14 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			burstTimer.Stop()
 			burstTimer = nil
 		}
-		h.setRemoteBackendAvailable(port, backend, true)
+		h.setRemoteBackendAvailable(port, gen, backend, true)
 		var prevRemoteIDs []string
 		var mergedSnap map[string]json.RawMessage
+		stagingLen := len(staging)
+		genMatched := false
 		h.mu.Lock()
-		if h.port == port {
+		if h.port == port && h.runGen == gen {
+			genMatched = true
 			if h.entriesByBackend == nil {
 				h.entriesByBackend = make(map[string]map[string]json.RawMessage)
 			}
@@ -1483,17 +1504,28 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			}
 		}
 		h.mu.Unlock()
-		if len(staging) > 0 || len(prevRemoteIDs) > 0 {
+		if genMatched && (stagingLen > 0 || len(prevRemoteIDs) > 0) {
 			if len(prevRemoteIDs) > 0 {
 				s := &p.allTrajectories
+				deletedAny := false
 				s.mu.Lock()
 				if s.entries != nil && s.port == port && s.token == token {
 					for _, oldID := range prevRemoteIDs {
-						delete(s.entries, oldID)
+						if _, exists := s.entries[oldID]; exists {
+							delete(s.entries, oldID)
+							deletedAny = true
+						}
 					}
-					s.body = nil
+					if deletedAny {
+						s.body = nil
+						s.parsed = buildTrajectoriesIndexFromMap(s.entries)
+						s.gen++
+					}
 				}
 				s.mu.Unlock()
+				if deletedAny {
+					p.invalidateEnrichedListCache()
+				}
 			}
 			if len(mergedSnap) > 0 {
 				p.applyReactiveSummarySnapshot(port, token, mergedSnap)
@@ -1507,7 +1539,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 			burstTimer.Stop()
 			burstTimer = nil
 		}
-		if !burstCommitted && len(staging) > 0 && ctx.Err() == nil {
+		if !burstCommitted && frames > 0 && ctx.Err() == nil {
 			commitBurstLocked()
 		}
 		burstMu.Unlock()
@@ -1545,7 +1577,7 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 		}
 		frames++
 		if frames == 1 {
-			h.setRemoteBackendAvailable(port, backend, true)
+			h.setRemoteBackendAvailable(port, gen, backend, true)
 		}
 
 		// Guard against older Antigravity builds that ignore the unknown JSON field `backend`

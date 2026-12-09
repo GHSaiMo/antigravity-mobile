@@ -965,7 +965,7 @@ const mgyDesktopConversationOrder = ((language) => {
             }
             try {
               const proto = location.protocol === "https:" ? "wss:" : "ws:";
-              const sock = new WebSocket(`${proto}//${location.host}/gateway/events`);
+              const sock = new WebSocket(`${proto}//${location.host}/gateway/events?delta=1`);
               ws = sock;
               sock.onopen = () => {
                 retryDelay = 2000;

@@ -826,7 +826,7 @@ func buildTrajectoryMessagesIncremental(
 				var lines []string
 				lines = append(lines, attachmentHeader)
 				for _, rawURI := range nonImageMediaFiles {
-					filePath := strings.TrimPrefix(rawURI, "file://")
+					filePath := uriToFilePath(rawURI)
 					base := filepath.Base(filePath)
 					ext := strings.TrimPrefix(strings.ToLower(filepath.Ext(base)), ".")
 					sizeStr := "已上传"
@@ -1401,7 +1401,7 @@ func formatArtifactTitle(uri string) string {
 
 // isBrainArtifactURI reports whether a file URI points to an artifact within the brain directory.
 func isBrainArtifactURI(uri string) bool {
-	lower := strings.ToLower(strings.TrimSpace(uri))
+	lower := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(uri)), "\\", "/")
 	if lower == "" || strings.Contains(lower, "/scratch/") {
 		return false
 	}
@@ -1648,7 +1648,7 @@ func extractArtifactsFromText(text string) []ArtifactItem {
 			continue
 		}
 
-		filePath := strings.TrimPrefix(uri, "file://")
+		filePath := uriToFilePath(uri)
 		metaPath := filePath + ".metadata.json"
 		meta, hasMeta := readCachedArtifactMetadata(metaPath)
 		if !hasMeta {
@@ -2066,14 +2066,13 @@ func detectProceed(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep, last
 					uri = ca.ActionSpec.CreateFile.Path.AbsoluteURI
 				}
 
-				isScratch := strings.Contains(uri, "/scratch/")
-				isWalkthrough := strings.Contains(uri, "walkthrough.md")
-				isPlan := strings.Contains(uri, "implementation_plan.md")
+				normURI := strings.ReplaceAll(strings.ToLower(strings.TrimSpace(uri)), "\\", "/")
+				isScratch := strings.Contains(normURI, "/scratch/")
+				isWalkthrough := strings.Contains(normURI, "walkthrough.md")
+				isPlan := strings.Contains(normURI, "implementation_plan.md")
 
 				isArtifact := (ca.IsArtifactFile ||
-					strings.Contains(uri, "/brain/") ||
-					strings.Contains(uri, ".gemini/antigravity/brain") ||
-					strings.Contains(uri, ".gemini/antigravity-cli/brain") ||
+					isBrainArtifactURI(uri) ||
 					isPlan) && !isScratch
 
 				if isArtifact {
@@ -2083,10 +2082,7 @@ func detectProceed(rawResp *upstreamTrajectoryResp, steps []TrajectoryStep, last
 							reqFeedback = true
 						}
 
-						filePath := uri
-						if strings.HasPrefix(filePath, "file://") {
-							filePath = strings.TrimPrefix(filePath, "file://")
-						}
+						filePath := uriToFilePath(uri)
 
 						isCreateFile := (ca.ActionSpec != nil && ca.ActionSpec.CreateFile != nil) ||
 							(ca.ActionResult != nil && ca.ActionResult.Edit != nil && ca.ActionResult.Edit.CreateFile)

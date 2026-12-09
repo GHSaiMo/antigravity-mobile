@@ -821,7 +821,6 @@ func (p *Proxy) fetchUpstreamPendingMessages(cascadeID string, port int, token s
 	}
 
 	buf := GetSmallBuffer()
-	defer PutSmallBuffer(buf)
 
 	// Reserve 5 bytes for Connect frame header
 	var header [5]byte
@@ -829,17 +828,20 @@ func (p *Proxy) fetchUpstreamPendingMessages(cascadeID string, port int, token s
 	buf.Write(header[:])
 
 	if err := json.NewEncoder(buf).Encode(reqPayload); err != nil {
+		PutSmallBuffer(buf)
 		return nil, err
 	}
 	payloadLen := buf.Len() - 5
 	binary.BigEndian.PutUint32(buf.Bytes()[1:5], uint32(payloadLen))
+	payload := append([]byte(nil), buf.Bytes()...)
+	PutSmallBuffer(buf)
 
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/StreamAgentStateUpdates", port)
 
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(buf.Bytes()))
+	httpReq, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}

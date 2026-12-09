@@ -16,6 +16,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -245,6 +246,14 @@ func (p *Proxy) HandleTerminalStream(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		_ = writeJSONMsg(map[string]interface{}{
+			"type":  "error",
+			"error": extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode)),
+		})
+		return
+	}
 
 	lastTitle := ""
 	for {
@@ -575,19 +584,41 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
+		msg := extractConnectErrorMessage(errBody, fmt.Sprintf("upstream HTTP %d", resp.StatusCode))
+		log.Printf("[Dictate] ❌ 上游 StreamAudioTranscription 返回 HTTP %d: %s", resp.StatusCode, msg)
+		_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": msg})
+		return
+	}
 
 	sessionCh := make(chan string, 1)
 	doneCh := make(chan struct{})
 	safeGo("dictateWS.upstreamReader", func() {
 		defer close(doneCh)
-		defer cancel()
+		gotComplete := false
+		var streamErr error
+		defer func() {
+			if !gotComplete && ctx.Err() == nil {
+				errMsg := "上游听写流已断开"
+				if streamErr != nil && streamErr != io.EOF {
+					errMsg = streamErr.Error()
+				}
+				_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": errMsg})
+			}
+			cancel()
+			// Unblock main loop's conn.ReadMessage() immediately so client doesn't hang up to 70s.
+			_ = conn.SetReadDeadline(time.Now())
+		}()
 		sentSession := false
 		for {
 			flag, body, readErr := readConnectEnvelope(resp.Body)
 			if readErr != nil {
+				streamErr = readErr
 				break
 			}
 			if flag == 2 {
+				gotComplete = true
 				_ = writeJSONMsg(map[string]interface{}{"type": "complete"})
 				break
 			}
@@ -629,8 +660,11 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 	var sessionID string
 	var seq int64
 	for {
+		if ctx.Err() != nil {
+			break
+		}
 		msgType, raw, readErr := conn.ReadMessage()
-		if readErr != nil {
+		if readErr != nil || ctx.Err() != nil {
 			break
 		}
 		_ = conn.SetReadDeadline(time.Now().Add(70 * time.Second))
@@ -729,7 +763,8 @@ func parseNarrationRate(rawReq interface{}) (multiplier float64, wpm int) {
 		}
 	}
 
-	if multiplier <= 0 {
+	if math.IsNaN(multiplier) || math.IsInf(multiplier, 0) || multiplier <= 0 {
+		multiplier = 0
 		rawEnv := strings.TrimSpace(os.Getenv("MGY_NARRATION_RATE"))
 		if rawEnv == "" {
 			rawEnv = strings.TrimSpace(os.Getenv("MGY_NARRATION_SPEED"))
@@ -739,26 +774,29 @@ func parseNarrationRate(rawReq interface{}) (multiplier float64, wpm int) {
 		}
 		if rawEnv != "" {
 			clean := strings.TrimSuffix(strings.TrimSuffix(rawEnv, "x"), "X")
-			if parsed, err := strconv.ParseFloat(clean, 64); err == nil {
+			if parsed, err := strconv.ParseFloat(clean, 64); err == nil && !math.IsNaN(parsed) && !math.IsInf(parsed, 0) {
 				multiplier = parsed
 			}
 		}
 	}
 
-	if multiplier <= 0 {
+	if math.IsNaN(multiplier) || math.IsInf(multiplier, 0) || multiplier <= 0 {
 		return 1.0, 0
 	}
 
 	if multiplier > 20 {
-		// Treat as direct WPM (words per minute), e.g. 300
-		wpm = int(math.Round(multiplier))
-		multiplier = float64(wpm) / 150.0
-		if wpm < 50 {
-			wpm = 50
-		} else if wpm > 600 {
+		// Treat as direct WPM (words per minute), e.g. 300; clamp before int conversion & ratio.
+		if multiplier > 600 {
 			wpm = 600
+		} else {
+			wpm = int(math.Round(multiplier))
+			if wpm < 50 {
+				wpm = 50
+			} else if wpm > 600 {
+				wpm = 600
+			}
 		}
-		return multiplier, wpm
+		return float64(wpm) / 150.0, wpm
 	}
 
 	if math.Abs(multiplier-1.0) < 0.05 {
@@ -770,8 +808,10 @@ func parseNarrationRate(rawReq interface{}) (multiplier float64, wpm int) {
 	wpm = int(math.Round(150.0 * multiplier))
 	if wpm < 50 {
 		wpm = 50
+		multiplier = float64(wpm) / 150.0
 	} else if wpm > 600 {
 		wpm = 600
+		multiplier = float64(wpm) / 150.0
 	}
 	return multiplier, wpm
 }
@@ -825,51 +865,56 @@ func (p *Proxy) HandleNarration(w http.ResponseWriter, r *http.Request) {
 	}
 
 	// 2. Fallback to macOS `say` synthesizing AAC (.m4a) cleanly when upstream narration service is unavailable locally.
-	if _, err := exec.LookPath("say"); err == nil {
-		narrDir := filepath.Join(config.GetDataDir(), "cache", "narration")
-		if dirErr := ensurePrivateCacheDir(narrDir); dirErr == nil {
-			if f, tmpErr := os.CreateTemp(narrDir, "mgy-narr-*.m4a"); tmpErr == nil {
-				tmpFile := f.Name()
-				_ = f.Chmod(0o600)
-				_ = f.Close()
-				defer os.Remove(tmpFile)
-				sayCtx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
-				sayArgs := []string{"-o", tmpFile, "--data-format=aac"}
-				if voice != "" {
-					sayArgs = append(sayArgs, "-v", voice)
-				}
-				if wpm > 0 {
-					sayArgs = append(sayArgs, "-r", strconv.Itoa(wpm))
-				}
-				sayArgs = append(sayArgs, "--", text)
-				cmd := exec.CommandContext(sayCtx, "say", sayArgs...)
-				runErr := cmd.Run()
-				cancel()
-				if runErr != nil && (voice != "" || wpm > 0) {
-					// Retry without voice or rate flag in case the specified voice/rate is unavailable
-					retryCtx, retryCancel := context.WithTimeout(r.Context(), 20*time.Second)
-					retryCmd := exec.CommandContext(retryCtx, "say", "-o", tmpFile, "--data-format=aac", "--", text)
-					runErr = retryCmd.Run()
-					retryCancel()
-					if runErr == nil {
-						voice = ""
-						multiplier = 1.0
+	// Guard strictly on runtime.GOOS == "darwin" and feed text via stdin (`-f -`) so narration text never appears in argv/ps.
+	if runtime.GOOS == "darwin" {
+		if _, err := exec.LookPath("say"); err == nil {
+			narrDir := filepath.Join(config.GetDataDir(), "cache", "narration")
+			if dirErr := ensurePrivateCacheDir(narrDir); dirErr == nil {
+				if f, tmpErr := os.CreateTemp(narrDir, "mgy-narr-*.m4a"); tmpErr == nil {
+					tmpFile := f.Name()
+					_ = f.Chmod(0o600)
+					_ = f.Close()
+					defer os.Remove(tmpFile)
+					sayCtx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+					sayArgs := []string{"-o", tmpFile, "--data-format=aac"}
+					if voice != "" {
+						sayArgs = append(sayArgs, "-v", voice)
 					}
-				}
-				_ = os.Chmod(tmpFile, 0o600)
-				if runErr == nil {
-					if data, readErr := os.ReadFile(tmpFile); readErr == nil && len(data) > 0 {
-						w.Header().Set("Content-Type", "audio/mp4")
-						w.Header().Set("X-Narration-Source", "macos-say")
-						if voice != "" {
-							w.Header().Set("X-Narration-Voice", voice)
+					if wpm > 0 {
+						sayArgs = append(sayArgs, "-r", strconv.Itoa(wpm))
+					}
+					sayArgs = append(sayArgs, "-f", "-")
+					cmd := exec.CommandContext(sayCtx, "say", sayArgs...)
+					cmd.Stdin = strings.NewReader(text)
+					runErr := cmd.Run()
+					cancel()
+					if runErr != nil && (voice != "" || wpm > 0) {
+						// Retry without voice or rate flag in case the specified voice/rate is unavailable
+						retryCtx, retryCancel := context.WithTimeout(r.Context(), 20*time.Second)
+						retryCmd := exec.CommandContext(retryCtx, "say", "-o", tmpFile, "--data-format=aac", "-f", "-")
+						retryCmd.Stdin = strings.NewReader(text)
+						runErr = retryCmd.Run()
+						retryCancel()
+						if runErr == nil {
+							voice = ""
+							multiplier = 1.0
 						}
-						if multiplier > 0 {
-							w.Header().Set("X-Narration-Rate", fmt.Sprintf("%.2f", multiplier))
+					}
+					_ = os.Chmod(tmpFile, 0o600)
+					if runErr == nil {
+						if data, readErr := os.ReadFile(tmpFile); readErr == nil && len(data) > 0 {
+							w.Header().Set("Content-Type", "audio/mp4")
+							w.Header().Set("X-Narration-Source", "macos-say")
+							if voice != "" {
+								w.Header().Set("X-Narration-Voice", voice)
+							}
+							if multiplier > 0 {
+								w.Header().Set("X-Narration-Rate", fmt.Sprintf("%.2f", multiplier))
+							}
+							w.WriteHeader(http.StatusOK)
+							_, _ = w.Write(data)
+							return
 						}
-						w.WriteHeader(http.StatusOK)
-						_, _ = w.Write(data)
-						return
 					}
 				}
 			}

@@ -196,6 +196,26 @@ func (sd *stepDetailTranslatorState) putLocked(cacheKey, translated string) {
 	sd.scheduleDiskFlushLocked()
 }
 
+const maxStepDetailFailBackoffEntries = 2048
+
+func (sd *stepDetailTranslatorState) setFailBackoffLocked(cacheKey string, until time.Time) {
+	if sd.failBackoff == nil {
+		sd.failBackoff = make(map[string]time.Time)
+	}
+	if len(sd.failBackoff) >= maxStepDetailFailBackoffEntries {
+		now := time.Now()
+		for k, exp := range sd.failBackoff {
+			if !now.Before(exp) {
+				delete(sd.failBackoff, k)
+			}
+		}
+		if len(sd.failBackoff) >= maxStepDetailFailBackoffEntries {
+			sd.failBackoff = make(map[string]time.Time)
+		}
+	}
+	sd.failBackoff[cacheKey] = until
+}
+
 func normalizeStepDetailCacheKind(kind string) string {
 	cleanKind := strings.ToLower(strings.TrimSpace(kind))
 	switch cleanKind {
@@ -1184,7 +1204,7 @@ func (p *Proxy) HandleAIAssistTranslate(w http.ResponseWriter, r *http.Request) 
 					batchTranslations[id] = tr
 				}
 			} else {
-				sd.failBackoff[slot.cacheKey] = failUntil
+				sd.setFailBackoffLocked(slot.cacheKey, failUntil)
 				if len(samples) < translationLogMaxSamples {
 					samples = append(samples, TranslationLogSample{Source: slot.text})
 				}

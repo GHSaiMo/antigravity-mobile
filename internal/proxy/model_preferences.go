@@ -22,6 +22,7 @@ type ModelPreferenceEntry struct {
 	FavoriteModel1 string `json:"favoriteModel1,omitempty"`
 	FavoriteModel2 string `json:"favoriteModel2,omitempty"`
 	UpdatedAt      string `json:"updatedAt,omitempty"`
+	Reset          bool   `json:"reset,omitempty"`
 }
 
 // ModelPreferencesStore is the persisted JSON structure in model_preferences.json.
@@ -126,14 +127,22 @@ func writeModelPreferencesStoreLocked(store ModelPreferencesStore) error {
 
 func resolveModelPreferencesFromStore(store ModelPreferencesStore, accountKey string) ModelPreferencesResponse {
 	if accountKey != "" {
-		if entry, ok := store.Accounts[accountKey]; ok && entry.hasAny() {
-			return ModelPreferencesResponse{
-				Account:        accountKey,
-				FavoriteModel1: strings.TrimSpace(entry.FavoriteModel1),
-				FavoriteModel2: strings.TrimSpace(entry.FavoriteModel2),
-				UpdatedAt:      entry.UpdatedAt,
-				Customized:     true,
-				Source:         "account",
+		if entry, ok := store.Accounts[accountKey]; ok {
+			if entry.Reset {
+				return ModelPreferencesResponse{
+					Account:    accountKey,
+					Customized: false,
+				}
+			}
+			if entry.hasAny() {
+				return ModelPreferencesResponse{
+					Account:        accountKey,
+					FavoriteModel1: strings.TrimSpace(entry.FavoriteModel1),
+					FavoriteModel2: strings.TrimSpace(entry.FavoriteModel2),
+					UpdatedAt:      entry.UpdatedAt,
+					Customized:     true,
+					Source:         "account",
+				}
 			}
 		}
 	}
@@ -197,13 +206,16 @@ func saveModelPreferencesForAccount(accountEmail, rawFav1, rawFav2 string, ifUns
 	var merged ModelPreferenceEntry
 	if accountKey != "" {
 		if prev, ok := store.Accounts[accountKey]; ok {
-			merged = prev
+			if !prev.Reset {
+				merged = prev
+			}
 		} else if store.Default != nil {
 			merged = *store.Default
 		}
 	} else if store.Default != nil {
 		merged = *store.Default
 	}
+	merged.Reset = false
 
 	if fav1 != "" {
 		merged.FavoriteModel1 = fav1
@@ -255,8 +267,20 @@ func resetModelPreferencesForAccount(accountEmail string) (ModelPreferencesRespo
 	if err != nil {
 		return ModelPreferencesResponse{}, err
 	}
-	delete(store.Accounts, accountKey)
-	if len(store.Accounts) == 0 {
+	// Mark this account explicitly reset so it does not immediately inherit another account's
+	// stale store.Default fallback, while removing the file if no active accounts remain.
+	store.Accounts[accountKey] = ModelPreferenceEntry{
+		Reset:     true,
+		UpdatedAt: time.Now().UTC().Format(time.RFC3339Nano),
+	}
+	hasActiveAccounts := false
+	for _, entry := range store.Accounts {
+		if !entry.Reset && entry.hasAny() {
+			hasActiveAccounts = true
+			break
+		}
+	}
+	if !hasActiveAccounts {
 		store.Default = nil
 		filePath := getModelPreferencesFilePath()
 		if err := os.Remove(filePath); err != nil && !os.IsNotExist(err) {

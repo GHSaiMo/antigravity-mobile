@@ -533,7 +533,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 					samples = append(samples, TranslationLogSample{Source: toTranslate[i], Translated: cleaned})
 				}
 			} else {
-				lt.failBackoff[k] = backoffUntil
+				lt.setFailBackoffLocked(k, backoffUntil)
 				if len(samples) < translationLogMaxSamples {
 					samples = append(samples, TranslationLogSample{Source: toTranslate[i]})
 				}

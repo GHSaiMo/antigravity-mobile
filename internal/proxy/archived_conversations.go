@@ -170,10 +170,12 @@ func (p *Proxy) HandleGetArchivedConversations(w http.ResponseWriter, r *http.Re
 		usedFallback bool
 	)
 
-	if info := p.insp.Current(); info != nil && info.Port > 0 {
-		port, token = info.Port, info.CSRFToken
-		if snapEntries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(listCtx, port, token, 10*time.Second); err == nil && snapEntries != nil {
-			entries = snapEntries
+	if p.insp != nil {
+		if info := p.insp.Current(); info != nil && info.Port > 0 {
+			port, token = info.Port, info.CSRFToken
+			if snapEntries, _, err := p.fetchAllTrajectoriesEntriesMaxAge(listCtx, port, token, 10*time.Second); err == nil && snapEntries != nil {
+				entries = snapEntries
+			}
 		}
 	}
 

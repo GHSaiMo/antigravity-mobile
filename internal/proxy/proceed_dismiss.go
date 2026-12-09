@@ -119,6 +119,19 @@ func stepWatermarkActive(dismissedAt *int, currentTotalSteps int) bool {
 	return currentTotalSteps <= *dismissedAt
 }
 
+func normalizeAttentionDismissKind(kind string) string {
+	switch strings.ToLower(strings.TrimSpace(kind)) {
+	case "error":
+		return "error"
+	case "interaction", "waiting", "ask":
+		return "interaction"
+	case "proceed":
+		return "proceed"
+	default:
+		return "all"
+	}
+}
+
 // MarkAttentionDismissed records a cross-device step-watermarked dismissal for error, interaction
 // (waiting/asking), proceed, or all attention states of cascadeID.
 func MarkAttentionDismissed(cascadeID string, kind string, stepCount int) {
@@ -129,10 +142,7 @@ func MarkAttentionDismissed(cascadeID string, kind string, stepCount int) {
 	if stepCount < 0 {
 		stepCount = 0
 	}
-	normKind := strings.ToLower(strings.TrimSpace(kind))
-	if normKind == "" {
-		normKind = "all"
-	}
+	normKind := normalizeAttentionDismissKind(kind)
 	stepVal := stepCount
 
 	dismissedAttentionMu.Lock()
@@ -149,7 +159,7 @@ func MarkAttentionDismissed(cascadeID string, kind string, stepCount int) {
 	switch normKind {
 	case "error":
 		setPtr(&entry.ErrorAtStep)
-	case "interaction", "waiting", "ask":
+	case "interaction":
 		setPtr(&entry.InteractionAtStep)
 	case "proceed":
 		setPtr(&entry.ProceedAtStep)
@@ -176,10 +186,7 @@ func ClearAttentionDismissed(cascadeID string, kind string) {
 	if cascadeID == "" {
 		return
 	}
-	normKind := strings.ToLower(strings.TrimSpace(kind))
-	if normKind == "" {
-		normKind = "all"
-	}
+	normKind := normalizeAttentionDismissKind(kind)
 
 	dismissedAttentionMu.Lock()
 	ensureDismissedAttentionLoadedLocked()
@@ -191,7 +198,7 @@ func ClearAttentionDismissed(cascadeID string, kind string) {
 				entry.ErrorAtStep = nil
 				changed = true
 			}
-		case "interaction", "waiting", "ask":
+		case "interaction":
 			if entry.InteractionAtStep != nil {
 				entry.InteractionAtStep = nil
 				changed = true

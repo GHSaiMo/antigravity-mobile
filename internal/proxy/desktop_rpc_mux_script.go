@@ -43,7 +43,11 @@ const desktopRPCMuxJS = `
         const s = streams.get(id);
         if (!s) return;
         const payload = buf.subarray(5);
-        if (type === HEAD) s.head(JSON.parse(dec.decode(payload)));
+        if (type === HEAD) {
+          let headObj;
+          try { headObj = JSON.parse(dec.decode(payload)); } catch (_) { streams.delete(id); s.fail(new TypeError("invalid rpc-mux head frame")); return; }
+          s.head(headObj);
+        }
         else if (type === CHUNK) s.chunk(payload.slice());
         else if (type === END) { streams.delete(id); s.end(); }
         else if (type === ERR) { streams.delete(id); s.fail(new TypeError(dec.decode(payload))); }
@@ -72,10 +76,11 @@ const desktopRPCMuxJS = `
   function muxFetch(ws, url, headers, bodyBytes, signal) {
     return new Promise((resolve, reject) => {
       const id = nextId++;
-      let ctrl = null, done = false;
+      let ctrl = null, done = false, cleanupAbort = null;
+      const releaseAbort = () => { if (cleanupAbort) { const fn = cleanupAbort; cleanupAbort = null; fn(); } };
       const body = new ReadableStream({
         start(c) { ctrl = c; },
-        cancel() { if (!done) { done = true; streams.delete(id); try { ws.send(frame(CANCEL, id, new Uint8Array(0))); } catch (_) {} } }
+        cancel() { if (!done) { done = true; releaseAbort(); streams.delete(id); try { ws.send(frame(CANCEL, id, new Uint8Array(0))); } catch (_) {} } }
       });
       const abortErr = () => new DOMException("The operation was aborted.", "AbortError");
       const entry = {
@@ -84,26 +89,27 @@ const desktopRPCMuxJS = `
           resolve(new Response(noBody ? null : body, { status: h.status, headers: h.headers || {} }));
         },
         chunk(b) { try { ctrl.enqueue(b); } catch (_) {} },
-        end() { done = true; try { ctrl.close(); } catch (_) {} },
-        fail(err) { done = true; reject(err); try { ctrl.error(err); } catch (_) {} }
+        end() { done = true; releaseAbort(); try { ctrl.close(); } catch (_) {} },
+        fail(err) { done = true; releaseAbort(); reject(err); try { ctrl.error(err); } catch (_) {} }
       };
       streams.set(id, entry);
       if (signal) {
         const onAbort = () => {
           if (done) return;
-          done = true; streams.delete(id);
+          done = true; cleanupAbort = null; streams.delete(id);
           try { ws.send(frame(CANCEL, id, new Uint8Array(0))); } catch (_) {}
           reject(abortErr()); try { ctrl.error(abortErr()); } catch (_) {}
         };
         if (signal.aborted) { onAbort(); return; }
         signal.addEventListener("abort", onAbort, { once: true });
+        cleanupAbort = () => { try { signal.removeEventListener("abort", onAbort); } catch (_) {} };
       }
       const meta = enc.encode(JSON.stringify({ path: url.pathname, headers: headers }));
       const payload = new Uint8Array(4 + meta.length + bodyBytes.length);
       new DataView(payload.buffer).setUint32(0, meta.length);
       payload.set(meta, 4);
       payload.set(bodyBytes, 4 + meta.length);
-      try { ws.send(frame(OPEN, id, payload)); } catch (e) { streams.delete(id); reject(e); }
+      try { ws.send(frame(OPEN, id, payload)); } catch (e) { done = true; releaseAbort(); streams.delete(id); reject(e); }
     });
   }
 

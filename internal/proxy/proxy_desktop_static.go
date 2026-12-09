@@ -2454,20 +2454,32 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
         location.replace("/?view=pwa");
       }
       // Proactively prevent trapping on /onboarding?login=true
-      if (location.pathname === "/onboarding") {
-        const q = new URLSearchParams(location.search);
-        const target = q.get("redirect") || "/";
-        location.replace(target.startsWith("/onboarding") ? "/" : target);
-      }
       (() => {
+        function sanitizeRedirect(raw) {
+          if (typeof raw !== "string" || !raw.startsWith("/") || raw.startsWith("//") || raw.startsWith("/\\") || raw.startsWith("/onboarding")) {
+            return "/";
+          }
+          try {
+            const parsed = new URL(raw, location.origin);
+            if (parsed.origin !== location.origin || !parsed.pathname.startsWith("/") || parsed.pathname.startsWith("//") || parsed.pathname === "/onboarding" || parsed.pathname.startsWith("/onboarding/")) {
+              return "/";
+            }
+            return parsed.pathname + parsed.search + parsed.hash;
+          } catch (_) {
+            return "/";
+          }
+        }
+        if (location.pathname === "/onboarding") {
+          const q = new URLSearchParams(location.search);
+          location.replace(sanitizeRedirect(q.get("redirect")));
+        }
         const origPush = history.pushState.bind(history);
         const origReplace = history.replaceState.bind(history);
         history.pushState = function(state, unused, url) {
           if (typeof url === "string" && url.includes("/onboarding")) {
             try {
               const u = new URL(url, location.origin);
-              const target = u.searchParams.get("redirect") || "/";
-              return origPush(state, unused, target.startsWith("/onboarding") ? "/" : target);
+              return origPush(state, unused, sanitizeRedirect(u.searchParams.get("redirect")));
             } catch (_) {
               return origPush(state, unused, "/");
             }
@@ -2478,8 +2490,7 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
           if (typeof url === "string" && url.includes("/onboarding")) {
             try {
               const u = new URL(url, location.origin);
-              const target = u.searchParams.get("redirect") || "/";
-              return origReplace(state, unused, target.startsWith("/onboarding") ? "/" : target);
+              return origReplace(state, unused, sanitizeRedirect(u.searchParams.get("redirect")));
             } catch (_) {
               return origReplace(state, unused, "/");
             }

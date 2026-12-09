@@ -254,27 +254,18 @@ func applyPatchToUIPrefs(dst *UIPreferences, patch UIPreferencesPatch) {
 	}
 }
 
-func saveUIPrefsLocked() error {
+func saveUIPrefsLocked(next UIPreferences) error {
 	if uiPrefsPath == "" {
 		return nil
 	}
 	if err := os.MkdirAll(filepath.Dir(uiPrefsPath), 0o700); err != nil {
 		return err
 	}
-	data, err := json.MarshalIndent(uiPrefsState, "", "  ")
+	data, err := json.MarshalIndent(next, "", "  ")
 	if err != nil {
 		return err
 	}
-	tmp := uiPrefsPath + ".tmp"
-	if err := os.WriteFile(tmp, append(data, '\n'), 0o600); err != nil {
-		return err
-	}
-	_ = os.Chmod(tmp, 0o600)
-	if err := os.Rename(tmp, uiPrefsPath); err != nil {
-		_ = os.Remove(tmp)
-		return err
-	}
-	return nil
+	return writeFileAtomicSync(uiPrefsPath, append(data, '\n'), 0o600)
 }
 
 // GetActiveUIPreferences returns the current roaming UI preferences snapshot.
@@ -305,19 +296,21 @@ func (p *Proxy) ApplyUIPreferencesPatch(patch UIPreferencesPatch) (UIPreferences
 	}
 
 	before := uiPrefsState
-	applyPatchToUIPrefs(&uiPrefsState, patch)
-	changed := uiPrefsState != before || uiPrefsState.UpdatedAtMs == 0
+	next := before
+	applyPatchToUIPrefs(&next, patch)
+	changed := next != before || next.UpdatedAtMs == 0
 
 	if changed {
 		nowMs := time.Now().UnixMilli()
-		if nowMs <= uiPrefsState.UpdatedAtMs {
-			nowMs = uiPrefsState.UpdatedAtMs + 1
+		if nowMs <= next.UpdatedAtMs {
+			nowMs = next.UpdatedAtMs + 1
 		}
-		uiPrefsState.UpdatedAtMs = nowMs
-		if err := saveUIPrefsLocked(); err != nil {
+		next.UpdatedAtMs = nowMs
+		if err := saveUIPrefsLocked(next); err != nil {
 			uiPrefsMu.Unlock()
 			return UIPreferences{}, false, err
 		}
+		uiPrefsState = next
 	}
 
 	out := uiPrefsState

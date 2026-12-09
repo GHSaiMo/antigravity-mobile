@@ -232,19 +232,19 @@ func (s *SummaryEnrichmentStore) Flush() error {
 	}
 	s.mu.Unlock()
 
+	markDirty := func() {
+		s.mu.Lock()
+		s.dirty = true
+		s.mu.Unlock()
+	}
+
 	raw, err := json.Marshal(snap)
 	if err != nil {
+		markDirty()
 		return err
 	}
-	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-		return err
-	}
-	tmp := path + ".tmp"
-	if err := os.WriteFile(tmp, raw, 0600); err != nil {
-		return err
-	}
-	if err := os.Rename(tmp, path); err != nil {
-		_ = os.Remove(tmp)
+	if err := writeFileAtomic(path, raw, 0600); err != nil {
+		markDirty()
 		return err
 	}
 	return nil

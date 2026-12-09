@@ -795,16 +795,54 @@ func (p *Proxy) cancelAllRemoteJobs() {
 	}
 }
 
+const maxRemoteConnectJobs = 64
+
 func (p *Proxy) cleanupStaleRemoteJobsLocked() {
 	now := time.Now()
+	var toCancel []context.CancelFunc
 	for id, j := range p.remoteJobs {
 		j.mu.Lock()
 		done := j.snapshot.Done
 		age := now.Sub(j.created)
+		fn := j.cancel
 		j.mu.Unlock()
 		if (done && age > 10*time.Minute) || age > 30*time.Minute {
 			delete(p.remoteJobs, id)
+			if fn != nil {
+				toCancel = append(toCancel, fn)
+			}
 		}
+	}
+	// Enforce hard cap on map size by evicting oldest completed jobs first, then oldest overall.
+	for len(p.remoteJobs) >= maxRemoteConnectJobs {
+		var victimID string
+		var victimCreated time.Time
+		victimDone := false
+		for id, j := range p.remoteJobs {
+			j.mu.Lock()
+			d := j.snapshot.Done
+			c := j.created
+			j.mu.Unlock()
+			if victimID == "" || (d && !victimDone) || (d == victimDone && c.Before(victimCreated)) {
+				victimID = id
+				victimCreated = c
+				victimDone = d
+			}
+		}
+		if victimID == "" {
+			break
+		}
+		if victim := p.remoteJobs[victimID]; victim != nil {
+			victim.mu.Lock()
+			if victim.cancel != nil {
+				toCancel = append(toCancel, victim.cancel)
+			}
+			victim.mu.Unlock()
+		}
+		delete(p.remoteJobs, victimID)
+	}
+	for _, fn := range toCancel {
+		fn()
 	}
 }
 
@@ -1405,13 +1443,26 @@ func isUnimplementedRPCResponse(status int, body []byte) bool {
 
 func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJob, multiHopStr string, legacyMultiHop map[string]interface{}) {
 	connectedNow := false
+	streamEndedCleanly := false
 	defer func() {
 		job.mu.Lock()
+		cancelFn := job.cancel
 		if !job.snapshot.Done {
 			job.snapshot.Done = true
 			if job.snapshot.Status == "connecting" || job.snapshot.Status == "prompt" {
-				if job.snapshot.Error != "" {
+				if ctx.Err() != nil {
 					job.snapshot.Status = "error"
+					if job.snapshot.Error == "" {
+						job.snapshot.Error = ctx.Err().Error()
+					}
+					job.snapshot.Prompt = nil
+				} else if job.snapshot.Error != "" || job.snapshot.Status == "prompt" || !streamEndedCleanly {
+					job.snapshot.Status = "error"
+					if job.snapshot.Error == "" {
+						job.errKind = "ssh_failed"
+						job.snapshot.Error = "SSH connection stream closed before completing"
+					}
+					job.snapshot.Prompt = nil
 				} else {
 					job.snapshot.Status = "connected"
 					connectedNow = true
@@ -1422,6 +1473,9 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 			connectedNow = true
 		}
 		job.mu.Unlock()
+		if cancelFn != nil {
+			cancelFn()
+		}
 		if connectedNow {
 			p.invalidateProjectsCache()
 		}
@@ -1588,23 +1642,32 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 
 	if !strings.Contains(ct, "application/connect") {
 		// Graceful fallback for unit tests or unary JSON responses
-		raw, _ := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
-		applyFrame(raw)
+		raw, readErr := io.ReadAll(io.LimitReader(resp.Body, 1024*1024))
+		if readErr == nil && len(bytes.TrimSpace(raw)) > 0 {
+			applyFrame(raw)
+		}
 		return
 	}
 
 	for {
 		flag, body, err := readConnectEnvelope(resp.Body)
 		if err != nil {
-			if err != io.EOF && ctx.Err() == nil {
-				job.mu.Lock()
-				if !job.snapshot.Done && job.snapshot.Status != "connected" {
-					job.snapshot.Status = "error"
+			job.mu.Lock()
+			if !job.snapshot.Done && job.snapshot.Status != "connected" {
+				job.snapshot.Status = "error"
+				if ctx.Err() != nil {
+					job.snapshot.Error = ctx.Err().Error()
+				} else if err == io.EOF {
+					job.errKind = "ssh_failed"
+					job.snapshot.Error = "SSH connection stream closed unexpectedly"
+				} else {
 					job.snapshot.Error = err.Error()
-					job.snapshot.Done = true
 				}
-				job.mu.Unlock()
+				job.snapshot.Prompt = nil
+				job.snapshot.Done = true
+				job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 			}
+			job.mu.Unlock()
 			return
 		}
 		if flag != 0 {
@@ -1629,6 +1692,8 @@ func (p *Proxy) runRemoteConnectStream(ctx context.Context, job *remoteConnectJo
 				job.snapshot.Done = true
 				job.snapshot.UpdatedAt = time.Now().UTC().Format(time.RFC3339)
 				job.mu.Unlock()
+			} else if ctx.Err() == nil {
+				streamEndedCleanly = true
 			}
 			return
 		}

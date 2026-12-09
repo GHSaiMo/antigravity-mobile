@@ -50,10 +50,11 @@ func (p *Proxy) SetMobileFocus(cascadeID, title string) {
 	p.cursorMu.Lock()
 	defer p.cursorMu.Unlock()
 
+	changed := p.mobileCascadeID != cascadeID
 	p.mobileCascadeID = cascadeID
 	if title != "" && title != "未命名会话" {
 		p.mobileTitle = title
-	} else if p.mobileCascadeID != cascadeID || p.mobileTitle == "" {
+	} else if changed || p.mobileTitle == "" {
 		p.mobileTitle = title
 	}
 	p.mobileFocusedAt = now

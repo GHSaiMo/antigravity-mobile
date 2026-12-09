@@ -828,8 +828,9 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 				raw := peekBuf.Bytes()
 				if bytes.Contains(raw, []byte("FILE_TYPE_")) {
 					norm := normalizeFileTypes(raw)
+					writeErr := clientWriter.WriteMessage(msgType, norm)
 					PutLargeBuffer(peekBuf)
-					if writeErr := clientWriter.WriteMessage(msgType, norm); writeErr != nil {
+					if writeErr != nil {
 						break
 					}
 					continue
@@ -1160,8 +1161,12 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		reqHeader.Set("x-codeium-csrf-token", token)
 	}
 
-	upstreamConn, resp, err := dialer.Dial(upstreamURL, reqHeader)
+	upstreamConn, resp, err := dialer.DialContext(r.Context(), upstreamURL, reqHeader)
 	if err != nil {
+		if resp != nil && resp.Body != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64*1024))
+			_ = resp.Body.Close()
+		}
 		if resp != nil && resp.StatusCode == http.StatusNotFound {
 			p.markVoiceRelayDisabled()
 			slog.Warn(fmt.Sprintf("[VoiceWS] Upstream /voice/ws returned 404 (%s): real-time voice relay is disabled on this backend (e.g. agy CLI remote-control serve); use streaming voice dictation instead", upstreamURL))

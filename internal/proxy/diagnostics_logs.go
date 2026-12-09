@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/logx"
@@ -165,8 +166,13 @@ func truncateDiagnosticUTF8(s string, maxBytes int) string {
 		return s
 	}
 	out := s[:maxBytes]
-	for len(out) > 0 && (out[len(out)-1]&0xC0) == 0x80 {
-		out = out[:len(out)-1]
+	for len(out) > 0 {
+		r, size := utf8.DecodeLastRuneInString(out)
+		if r == utf8.RuneError && size == 1 {
+			out = out[:len(out)-1]
+			continue
+		}
+		break
 	}
 	return out
 }

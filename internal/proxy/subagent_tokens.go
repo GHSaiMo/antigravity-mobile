@@ -132,9 +132,20 @@ func noteSubagentRunStatus(childID, status string) {
 	if childID == "" {
 		return
 	}
+	now := time.Now()
 	subagentLinksMu.Lock()
 	if status == "CASCADE_RUN_STATUS_RUNNING" || status == subagentStatusRunning {
-		runningSubagentSet[childID] = time.Now()
+		if len(runningSubagentSet) >= 256 {
+			for k, ts := range runningSubagentSet {
+				if now.Sub(ts) >= subagentRunningTTL {
+					delete(runningSubagentSet, k)
+				}
+			}
+			if len(runningSubagentSet) >= 1024 {
+				runningSubagentSet = make(map[string]time.Time)
+			}
+		}
+		runningSubagentSet[childID] = now
 	} else {
 		delete(runningSubagentSet, childID)
 	}

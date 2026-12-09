@@ -95,8 +95,17 @@ func loadWorkspaceAliases() map[string]string {
 	if store.Aliases == nil {
 		store.Aliases = make(map[string]string)
 	}
-	normalized := make(map[string]string, len(store.Aliases))
-	for k, v := range store.Aliases {
+	normalized := normalizeAliasesMap(store.Aliases)
+	cachedAliasesPath = filePath
+	cachedAliasesMTime = fi.ModTime()
+	cachedAliasesSize = fi.Size()
+	cachedAliasesMap = cloneAliasesMap(normalized)
+	return cloneAliasesMap(normalized)
+}
+
+func normalizeAliasesMap(src map[string]string) map[string]string {
+	normalized := make(map[string]string, len(src))
+	for k, v := range src {
 		normalized[k] = v
 		if nk := normalizeWorkspaceKey(k); nk != "" && nk != k {
 			if _, exists := normalized[nk]; !exists {
@@ -104,11 +113,7 @@ func loadWorkspaceAliases() map[string]string {
 			}
 		}
 	}
-	cachedAliasesPath = filePath
-	cachedAliasesMTime = fi.ModTime()
-	cachedAliasesSize = fi.Size()
-	cachedAliasesMap = cloneAliasesMap(normalized)
-	return cloneAliasesMap(normalized)
+	return normalized
 }
 
 func saveWorkspaceAlias(rawKey string, alias string) error {
@@ -163,12 +168,7 @@ func saveWorkspaceAlias(rawKey string, alias string) error {
 		return fmt.Errorf("failed to encode workspace aliases: %w", err)
 	}
 
-	tmpFile := filePath + ".tmp"
-	if err := os.WriteFile(tmpFile, buf, 0644); err != nil {
-		return fmt.Errorf("failed to write temp aliases file: %w", err)
-	}
-
-	if err := os.Rename(tmpFile, filePath); err != nil {
+	if err := writeFileAtomicSync(filePath, buf, 0644); err != nil {
 		return fmt.Errorf("failed to replace aliases file: %w", err)
 	}
 
@@ -176,7 +176,7 @@ func saveWorkspaceAlias(rawKey string, alias string) error {
 		cachedAliasesPath = filePath
 		cachedAliasesMTime = fi.ModTime()
 		cachedAliasesSize = fi.Size()
-		cachedAliasesMap = cloneAliasesMap(store.Aliases)
+		cachedAliasesMap = normalizeAliasesMap(store.Aliases)
 	} else {
 		cachedAliasesMap = nil
 	}

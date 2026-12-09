@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -632,10 +631,16 @@ func annotationFileExistsInDir(annDir, filename string) bool {
 }
 
 func readAnnotationFields(cascadeID string) annotationFieldsCacheEntry {
+	return readAnnotationFieldsInDirs(antigravityHomeCandidates(), cascadeID)
+}
+
+func readAnnotationFieldsInDirs(candidates []string, cascadeID string) annotationFieldsCacheEntry {
 	if cascadeID == "" || !cascadeIDRe.MatchString(cascadeID) {
 		return annotationFieldsCacheEntry{}
 	}
-	candidates := antigravityHomeCandidates()
+	if len(candidates) == 0 {
+		candidates = antigravityHomeCandidates()
+	}
 	primaryRoot := ""
 	if len(candidates) > 0 {
 		primaryRoot = candidates[0]
@@ -665,19 +670,20 @@ func readAnnotationFields(cascadeID string) annotationFieldsCacheEntry {
 	parsed := annotationFieldsCacheEntry{fetchedAt: time.Now()}
 	if targetPath != "" {
 		if b, err := os.ReadFile(targetPath); err == nil && len(b) > 0 {
+			s := string(b)
 			if m := titleRegex.FindSubmatch(b); len(m) > 1 {
 				parsed.title = unquotePbtxtString(string(m[1]))
 			}
-			if m := archivedRegex.FindSubmatch(b); len(m) >= 2 {
+			if spans := findPbtxtTopLevelFields(s, "archived", isPbtxtBoolVal); len(spans) > 0 {
 				parsed.hasArchived = true
-				parsed.archived = string(m[1]) == "true"
+				parsed.archived = spans[len(spans)-1].val == "true"
 			}
-			if m := starredRegex.FindSubmatch(b); len(m) >= 2 {
+			if spans := findPbtxtTopLevelFields(s, "starred", isPbtxtBoolVal); len(spans) > 0 {
 				parsed.hasStarred = true
-				parsed.starred = string(m[1]) == "true"
+				parsed.starred = spans[len(spans)-1].val == "true"
 			}
-			if m := permissionPresetRegex.FindSubmatch(b); len(m) >= 2 {
-				raw := strings.TrimSpace(string(m[1]))
+			if spans := findPbtxtTopLevelFields(s, "permission_preset", isPbtxtPermissionPresetVal); len(spans) > 0 {
+				raw := strings.TrimSpace(spans[len(spans)-1].val)
 				if !strings.EqualFold(raw, "AGENT_PERMISSION_PRESET_UNSPECIFIED") {
 					parsed.permissionPreset = raw
 				}
@@ -807,7 +813,167 @@ func writeAnnotationTitleInDir(baseDir, cascadeID, title string) {
 	invalidateAnnotationCache(cascadeID)
 }
 
-var archivedRegex = regexp.MustCompile(`archived:\s*(true|false)`)
+type pbtxtFieldSpan struct {
+	start int
+	end   int
+	val   string
+}
+
+func isPbtxtIdentByte(b byte) bool {
+	return (b >= 'a' && b <= 'z') || (b >= 'A' && b <= 'Z') || (b >= '0' && b <= '9') || b == '_'
+}
+
+func isPbtxtSpace(b byte) bool {
+	return b == ' ' || b == '\t' || b == '\r' || b == '\n'
+}
+
+func isPbtxtBoolVal(v string) bool {
+	return v == "true" || v == "false"
+}
+
+func isPbtxtPermissionPresetVal(v string) bool {
+	const prefix = "AGENT_PERMISSION_PRESET_"
+	if !strings.HasPrefix(v, prefix) || len(v) <= len(prefix) {
+		return false
+	}
+	for i := len(prefix); i < len(v); i++ {
+		c := v[i]
+		if !((c >= 'A' && c <= 'Z') || c == '_') {
+			return false
+		}
+	}
+	return true
+}
+
+// findPbtxtTopLevelFields locates all top-level scalar fields matching `fieldName: <val>`
+// while ignoring quoted string literals, '#' comments, and nested message/list blocks.
+func findPbtxtTopLevelFields(s, fieldName string, valPredicate func(string) bool) []pbtxtFieldSpan {
+	var spans []pbtxtFieldSpan
+	n := len(s)
+	depth := 0
+	for i := 0; i < n; {
+		c := s[i]
+		if c == '"' || c == '\'' {
+			quote := c
+			i++
+			for i < n {
+				if s[i] == '\\' {
+					i += 2
+					continue
+				}
+				if s[i] == quote {
+					i++
+					break
+				}
+				i++
+			}
+			continue
+		}
+		if c == '#' {
+			for i < n && s[i] != '\n' {
+				i++
+			}
+			continue
+		}
+		switch c {
+		case '{', '[', '<':
+			depth++
+			i++
+			continue
+		case '}', ']', '>':
+			if depth > 0 {
+				depth--
+			}
+			i++
+			continue
+		}
+		if depth == 0 && isPbtxtIdentByte(c) {
+			identStart := i
+			for i < n && isPbtxtIdentByte(s[i]) {
+				i++
+			}
+			if s[identStart:i] != fieldName {
+				continue
+			}
+			j := i
+			for j < n && (s[j] == ' ' || s[j] == '\t') {
+				j++
+			}
+			if j >= n || s[j] != ':' {
+				continue
+			}
+			j++
+			for j < n && isPbtxtSpace(s[j]) {
+				j++
+			}
+			valStart := j
+			for j < n && isPbtxtIdentByte(s[j]) {
+				j++
+			}
+			val := s[valStart:j]
+			if val != "" && (valPredicate == nil || valPredicate(val)) {
+				spans = append(spans, pbtxtFieldSpan{start: identStart, end: j, val: val})
+				i = j
+			}
+			continue
+		}
+		i++
+	}
+	return spans
+}
+
+func replacePbtxtTopLevelField(s, fieldName string, valPredicate func(string) bool, replacement string) (string, bool) {
+	spans := findPbtxtTopLevelFields(s, fieldName, valPredicate)
+	if len(spans) == 0 {
+		return s, false
+	}
+	var sb strings.Builder
+	sb.Grow(len(s) + len(replacement))
+	prev := 0
+	for _, sp := range spans {
+		sb.WriteString(s[prev:sp.start])
+		sb.WriteString(replacement)
+		prev = sp.end
+	}
+	sb.WriteString(s[prev:])
+	return sb.String(), true
+}
+
+func removePbtxtTopLevelField(s, fieldName string, valPredicate func(string) bool) (string, bool) {
+	spans := findPbtxtTopLevelFields(s, fieldName, valPredicate)
+	if len(spans) == 0 {
+		return s, false
+	}
+	var sb strings.Builder
+	sb.Grow(len(s))
+	prev := 0
+	for _, sp := range spans {
+		trimmedSeg := strings.TrimRight(s[prev:sp.start], " \t")
+		sb.WriteString(trimmedSeg)
+		prev = sp.end
+		if len(trimmedSeg) == 0 || trimmedSeg[len(trimmedSeg)-1] == '\n' {
+			for prev < len(s) && (s[prev] == ' ' || s[prev] == '\t') {
+				prev++
+			}
+			if prev < len(s) && s[prev] == '\r' {
+				prev++
+			}
+			if prev < len(s) && s[prev] == '\n' {
+				prev++
+			}
+		}
+	}
+	sb.WriteString(s[prev:])
+	return sb.String(), true
+}
+
+func appendPbtxtTopLevelField(s, fieldEntry string) string {
+	base := strings.TrimRight(s, "\r\n")
+	if base == "" {
+		return fieldEntry + "\n"
+	}
+	return base + " " + fieldEntry + "\n"
+}
 
 func writeAnnotationArchived(cascadeID string, archived bool) {
 	writeAnnotationArchivedInDir("", cascadeID, archived)
@@ -830,11 +996,10 @@ func writeAnnotationArchivedInDir(baseDir, cascadeID string, archived bool) {
 		_ = writeFileAtomic(p, []byte(archivedStr+"\n"), 0600)
 	} else {
 		s := string(b)
-		if archivedRegex.MatchString(s) {
-			newContent := archivedRegex.ReplaceAllString(s, archivedStr)
+		if newContent, ok := replacePbtxtTopLevelField(s, "archived", isPbtxtBoolVal, archivedStr); ok {
 			_ = writeFileAtomic(p, []byte(newContent), 0600)
 		} else {
-			newContent := strings.TrimRight(s, "\n") + " " + archivedStr + "\n"
+			newContent := appendPbtxtTopLevelField(s, archivedStr)
 			_ = writeFileAtomic(p, []byte(newContent), 0600)
 		}
 	}
@@ -845,8 +1010,6 @@ func readAnnotationArchived(cascadeID string) (bool, bool) {
 	f := readAnnotationFields(cascadeID)
 	return f.archived, f.hasArchived
 }
-
-var pinnedRegex = regexp.MustCompile(`pinned:\s*(true|false)`)
 
 func writeAnnotationPinned(cascadeID string, pinned bool) {
 	writeAnnotationPinnedInDir("", cascadeID, pinned)
@@ -870,18 +1033,15 @@ func writeAnnotationPinnedInDir(baseDir, cascadeID string, pinned bool) {
 		_ = writeFileAtomic(p, []byte(pinnedStr+"\n"), 0600)
 	} else {
 		s := string(b)
-		if pinnedRegex.MatchString(s) {
-			newContent := pinnedRegex.ReplaceAllString(s, pinnedStr)
+		if newContent, ok := replacePbtxtTopLevelField(s, "pinned", isPbtxtBoolVal, pinnedStr); ok {
 			_ = writeFileAtomic(p, []byte(newContent), 0600)
 		} else {
-			newContent := strings.TrimRight(s, "\n") + " " + pinnedStr + "\n"
+			newContent := appendPbtxtTopLevelField(s, pinnedStr)
 			_ = writeFileAtomic(p, []byte(newContent), 0600)
 		}
 	}
 	invalidateAnnotationCache(cascadeID)
 }
-
-var starredRegex = regexp.MustCompile(`starred:\s*(true|false)`)
 
 func writeAnnotationStarred(cascadeID string, starred bool) {
 	writeAnnotationStarredInDir("", cascadeID, starred)
@@ -904,11 +1064,10 @@ func writeAnnotationStarredInDir(baseDir, cascadeID string, starred bool) {
 		_ = writeFileAtomic(p, []byte(starredStr+"\n"), 0600)
 	} else {
 		s := string(b)
-		if starredRegex.MatchString(s) {
-			newContent := starredRegex.ReplaceAllString(s, starredStr)
+		if newContent, ok := replacePbtxtTopLevelField(s, "starred", isPbtxtBoolVal, starredStr); ok {
 			_ = writeFileAtomic(p, []byte(newContent), 0600)
 		} else {
-			newContent := strings.TrimRight(s, "\n") + " " + starredStr + "\n"
+			newContent := appendPbtxtTopLevelField(s, starredStr)
 			_ = writeFileAtomic(p, []byte(newContent), 0600)
 		}
 	}
@@ -920,10 +1079,16 @@ func readAnnotationStarred(cascadeID string) (bool, bool) {
 	return f.starred, f.hasStarred
 }
 
-var permissionPresetRegex = regexp.MustCompile(`\s*permission_preset:\s*(AGENT_PERMISSION_PRESET_[A-Z_]+)`)
-
 func readAnnotationPermissionPreset(cascadeID string) string {
 	return readAnnotationFields(cascadeID).permissionPreset
+}
+
+func readAnnotationPermissionPresetInDir(baseDir, cascadeID string) string {
+	baseDir = strings.TrimSpace(baseDir)
+	if baseDir == "" {
+		return readAnnotationFields(cascadeID).permissionPreset
+	}
+	return readAnnotationFieldsInDirs([]string{baseDir}, cascadeID).permissionPreset
 }
 
 func writeAnnotationPermissionPreset(cascadeID, upPreset string) {
@@ -949,10 +1114,11 @@ func writeAnnotationPermissionPresetInDir(baseDir, cascadeID, upPreset string) {
 			return
 		}
 		s := string(b)
-		if !permissionPresetRegex.MatchString(s) {
+		cleaned, ok := removePbtxtTopLevelField(s, "permission_preset", isPbtxtPermissionPresetVal)
+		if !ok {
 			return
 		}
-		cleaned := strings.TrimSpace(permissionPresetRegex.ReplaceAllString(s, ""))
+		cleaned = strings.TrimSpace(cleaned)
 		if cleaned != "" {
 			cleaned += "\n"
 		}
@@ -966,20 +1132,14 @@ func writeAnnotationPermissionPresetInDir(baseDir, cascadeID, upPreset string) {
 		return
 	}
 	s := string(b)
-	if permissionPresetRegex.MatchString(s) {
-		newContent := permissionPresetRegex.ReplaceAllString(s, " "+entry)
-		newContent = strings.TrimLeft(newContent, " ")
+	if newContent, ok := replacePbtxtTopLevelField(s, "permission_preset", isPbtxtPermissionPresetVal, entry); ok {
 		if !strings.HasSuffix(newContent, "\n") {
 			newContent += "\n"
 		}
 		_ = writeFileAtomic(p, []byte(newContent), 0600)
 		return
 	}
-	base := strings.TrimRight(s, "\r\n")
-	if base == "" {
-		_ = writeFileAtomic(p, []byte(entry+"\n"), 0600)
-	} else {
-		_ = writeFileAtomic(p, []byte(base+" "+entry+"\n"), 0600)
-	}
+	newContent := appendPbtxtTopLevelField(s, entry)
+	_ = writeFileAtomic(p, []byte(newContent), 0600)
 }
 

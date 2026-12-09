@@ -288,7 +288,7 @@ func (p *Proxy) HandleCreateCascade(w http.ResponseWriter, r *http.Request) {
 	defer startResp.Body.Close()
 
 	if startResp.StatusCode != http.StatusOK {
-		b, _ := io.ReadAll(startResp.Body)
+		b, _ := io.ReadAll(io.LimitReader(startResp.Body, 256*1024))
 		w.Header().Set("Content-Type", "application/json")
 		annotateUpstreamErrorHeader(w.Header(), startResp.StatusCode, b)
 		w.WriteHeader(startResp.StatusCode)

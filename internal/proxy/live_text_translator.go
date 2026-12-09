@@ -573,6 +573,114 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 		}
 	}
 
+	// 0. Collect uncached pre-translation originals BEFORE mutating `details` in place.
+	// Without this, Latin-script target languages (es/de/fr/pt/tr/vi/id) would re-read the
+	// already-translated fields in Step 3, miss the cache (which is keyed by original text),
+	// and trigger an infinite double-translation loop on every poll.
+	var missingSteps []string
+	var missingFocus []string
+	if allowSchedule {
+		if prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled || prefs.TitleTranslateEnabled {
+			seenStep := make(map[string]bool)
+			addAuxStepPhrase := func(raw string) {
+				orig := strings.TrimSpace(raw)
+				if orig == "" || len(missingSteps) >= liveTextMaxStepBatchItems {
+					return
+				}
+				norm := normalizeLiveTextKey(orig)
+				if seenStep[norm] {
+					return
+				}
+				seenStep[norm] = true
+				if !liveTextNeedsTranslation(orig, targetLang) {
+					return
+				}
+				if _, cached := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, orig); cached {
+					return
+				}
+				missingSteps = append(missingSteps, orig)
+			}
+			// Prioritize active blocking work names (RunningTasks & Subagents shown in the queue subtitle)
+			// ahead of historical StepPlan items so they are never starved out of the batch cap.
+			if prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled {
+				for _, rt := range details.RunningTasks {
+					addAuxStepPhrase(rt.ToolSummary)
+				}
+				for _, sa := range details.Subagents {
+					addAuxStepPhrase(sa.Role)
+				}
+				addAuxStepPhrase(details.SubagentRole)
+				for _, sq := range details.SideQuestions {
+					addAuxStepPhrase(sq.Title)
+				}
+			}
+			if prefs.TitleTranslateEnabled {
+				if dt := strings.TrimSpace(details.Title); dt != "" && titleNeedsTranslation(dt, targetLang) {
+					addAuxStepPhrase(dt)
+				}
+			}
+			if prefs.StepPlanTranslateEnabled {
+				collectPlan := func(plan *StepPlanItem) {
+					if plan == nil {
+						return
+					}
+					for _, it := range plan.Items {
+						addAuxStepPhrase(it.Title)
+					}
+				}
+				collectPlan(details.ActivePlan)
+				var origPlanIndices []int
+				for i := range details.AllMessages {
+					if details.AllMessages[i].StepPlan != nil {
+						origPlanIndices = append(origPlanIndices, i)
+					}
+				}
+				startIdx := len(origPlanIndices) - liveTextRecentPlansToSchedule
+				if startIdx < 0 {
+					startIdx = 0
+				}
+				for _, msgIdx := range origPlanIndices[startIdx:] {
+					collectPlan(details.AllMessages[msgIdx].StepPlan)
+				}
+				for i := len(details.AllMessages) - 1; i >= 0 && len(missingSteps) < liveTextMaxStepBatchItems; i-- {
+					if details.AllMessages[i].Subagent != nil {
+						addAuxStepPhrase(details.AllMessages[i].Subagent.Role)
+					}
+				}
+			}
+		}
+
+		if prefs.FocusTranslateEnabled {
+			seenFocus := make(map[string]bool)
+			addFocus := func(raw string) {
+				orig := strings.TrimSpace(raw)
+				if orig == "" {
+					return
+				}
+				norm := normalizeLiveTextKey(orig)
+				if seenFocus[norm] {
+					return
+				}
+				seenFocus[norm] = true
+				if !liveTextNeedsTranslation(orig, targetLang) {
+					return
+				}
+				if _, cached := p.lookupLiveTextTranslation(liveTextKindFocus, targetLang, orig); cached {
+					return
+				}
+				missingFocus = append(missingFocus, orig)
+			}
+			addFocus(details.ActiveFocus)
+			origLastToolsFocus := ""
+			for i := range details.AllMessages {
+				if ft := strings.TrimSpace(details.AllMessages[i].FocusText); ft != "" {
+					origLastToolsFocus = ft
+				}
+			}
+			addFocus(origLastToolsFocus)
+		}
+	}
+
 	if prefs.TitleTranslateEnabled {
 		if dt := strings.TrimSpace(details.Title); dt != "" {
 			if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, dt); hit && tr != "" {
@@ -593,7 +701,6 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 	}
 
 	// 1. Apply cached StepPlan translations.
-	var stepPlanIndices []int
 	if prefs.StepPlanTranslateEnabled {
 		stepLookup := func(orig string) (string, bool) {
 			return p.lookupLiveTextTranslation(liveTextKindStep, targetLang, orig)
@@ -602,7 +709,6 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 			if details.AllMessages[i].StepPlan == nil {
 				continue
 			}
-			stepPlanIndices = append(stepPlanIndices, i)
 			if updatedPlan, changed := cloneStepPlanWithTranslations(details.AllMessages[i].StepPlan, stepLookup, recordApplied); changed {
 				mc := ensureMsgsCopy()
 				mc[i].StepPlan = updatedPlan
@@ -616,14 +722,12 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 	}
 
 	// 2. Apply cached Focus translations.
-	lastToolsFocus := ""
 	if prefs.FocusTranslateEnabled {
 		for i := range details.AllMessages {
 			ft := strings.TrimSpace(details.AllMessages[i].FocusText)
 			if ft == "" {
 				continue
 			}
-			lastToolsFocus = ft
 			if tr, ok := p.lookupLiveTextTranslation(liveTextKindFocus, targetLang, ft); ok && tr != "" {
 				recordApplied(ft, tr)
 				if tr != ft {
@@ -747,102 +851,13 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 		details.AllMessages = msgsCopy
 	}
 
-	// 3. Schedule asynchronous translations for uncached recent items (bounded to prevent history storms).
+	// 3. Schedule asynchronous translations strictly from pre-mutation uncached originals.
 	if allowSchedule {
-		if prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled || prefs.TitleTranslateEnabled {
-			var missingSteps []string
-			seenStep := make(map[string]bool)
-			addAuxStepPhrase := func(raw string) {
-				orig := strings.TrimSpace(raw)
-				if orig == "" || len(missingSteps) >= liveTextMaxStepBatchItems {
-					return
-				}
-				norm := normalizeLiveTextKey(orig)
-				if seenStep[norm] {
-					return
-				}
-				seenStep[norm] = true
-				if !liveTextNeedsTranslation(orig, targetLang) {
-					return
-				}
-				if _, cached := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, orig); cached {
-					return
-				}
-				missingSteps = append(missingSteps, orig)
-			}
-			// Prioritize active blocking work names (RunningTasks & Subagents shown in the queue subtitle)
-			// ahead of historical StepPlan items so they are never starved out of the batch cap.
-			if prefs.StepPlanTranslateEnabled || prefs.FocusTranslateEnabled {
-				for _, rt := range details.RunningTasks {
-					addAuxStepPhrase(rt.ToolSummary)
-				}
-				for _, sa := range details.Subagents {
-					addAuxStepPhrase(sa.Role)
-				}
-				addAuxStepPhrase(details.SubagentRole)
-				for _, sq := range details.SideQuestions {
-					addAuxStepPhrase(sq.Title)
-				}
-			}
-			if prefs.TitleTranslateEnabled {
-				if dt := strings.TrimSpace(details.Title); dt != "" && titleNeedsTranslation(dt, targetLang) {
-					addAuxStepPhrase(dt)
-				}
-			}
-			if prefs.StepPlanTranslateEnabled {
-				collectPlan := func(plan *StepPlanItem) {
-					if plan == nil {
-						return
-					}
-					for _, it := range plan.Items {
-						addAuxStepPhrase(it.Title)
-					}
-				}
-				collectPlan(details.ActivePlan)
-				startIdx := len(stepPlanIndices) - liveTextRecentPlansToSchedule
-				if startIdx < 0 {
-					startIdx = 0
-				}
-				for _, msgIdx := range stepPlanIndices[startIdx:] {
-					collectPlan(details.AllMessages[msgIdx].StepPlan)
-				}
-				for i := len(details.AllMessages) - 1; i >= 0 && len(missingSteps) < liveTextMaxStepBatchItems; i-- {
-					if details.AllMessages[i].Subagent != nil {
-						addAuxStepPhrase(details.AllMessages[i].Subagent.Role)
-					}
-				}
-			}
-			if len(missingSteps) > 0 {
-				p.scheduleStepPlanTranslationBatch(cascadeID, missingSteps, targetLang, targetLangName)
-			}
+		if len(missingSteps) > 0 {
+			p.scheduleStepPlanTranslationBatch(cascadeID, missingSteps, targetLang, targetLangName)
 		}
-
-		if prefs.FocusTranslateEnabled {
-			var missingFocus []string
-			seenFocus := make(map[string]bool)
-			addFocus := func(raw string) {
-				orig := strings.TrimSpace(raw)
-				if orig == "" {
-					return
-				}
-				norm := normalizeLiveTextKey(orig)
-				if seenFocus[norm] {
-					return
-				}
-				seenFocus[norm] = true
-				if !liveTextNeedsTranslation(orig, targetLang) {
-					return
-				}
-				if _, cached := p.lookupLiveTextTranslation(liveTextKindFocus, targetLang, orig); cached {
-					return
-				}
-				missingFocus = append(missingFocus, orig)
-			}
-			addFocus(details.ActiveFocus)
-			addFocus(lastToolsFocus)
-			for _, f := range missingFocus {
-				p.scheduleFocusTranslation(cascadeID, f, targetLang, targetLangName)
-			}
+		for _, f := range missingFocus {
+			p.scheduleFocusTranslation(cascadeID, f, targetLang, targetLangName)
 		}
 	}
 

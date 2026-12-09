@@ -307,7 +307,7 @@ func resolveSwarmDirInBase(brainBase, cascadeID string) (string, string) {
 
 		// Re-check brain mtime inside singleflight in case an earlier flight already refreshed it.
 		curBrainMtime := brainMtime
-		if bfi, bErr := os.Stat(brainBase); bErr == nil && !bfi.IsDir() {
+		if bfi, bErr := os.Stat(brainBase); bErr == nil && bfi.IsDir() {
 			curBrainMtime = bfi.ModTime().UnixNano()
 		}
 

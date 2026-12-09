@@ -6540,13 +6540,107 @@
     }
   }
 
+  let selfUpdatePollTimer = null;
+  let selfUpdatePollGen = 0;
+
+  function stopSelfUpdatePoll() {
+    selfUpdatePollGen++;
+    if (selfUpdatePollTimer) {
+      clearTimeout(selfUpdatePollTimer);
+      selfUpdatePollTimer = null;
+    }
+  }
+
+  function startSelfUpdatePoll(prevVersion, channel) {
+    stopSelfUpdatePoll();
+    const gen = selfUpdatePollGen;
+    const maxPolls = 45; // bounded ~90s window
+    let polls = 0;
+    let sawDisconnect = false;
+    let sawActive = false;
+    let idleCount = 0;
+
+    const scheduleNext = () => {
+      if (gen !== selfUpdatePollGen || polls >= maxPolls) return;
+      selfUpdatePollTimer = setTimeout(tick, 2000);
+    };
+
+    const refreshModal = () => {
+      const modal = getLiveCockpitModal();
+      if (modal) {
+        updateCockpitChrome(modal);
+        if (cockpitState.tab === "system") renderCockpitBody(modal, { resetScroll: false });
+      }
+    };
+
+    async function tick() {
+      selfUpdatePollTimer = null;
+      if (gen !== selfUpdatePollGen) return;
+      polls++;
+      try {
+        const qs = (channel === "beta" || channel === "stable")
+          ? "?channel=" + encodeURIComponent(channel)
+          : "";
+        const res = await fetch(`/gateway/self/update${qs}`, { credentials: "same-origin" });
+        if (gen !== selfUpdatePollGen) return;
+        if (!res.ok) {
+          sawDisconnect = true;
+          scheduleNext();
+          return;
+        }
+        const st = await res.json();
+        if (gen !== selfUpdatePollGen) return;
+        cockpitState.selfUpdate = st;
+        const state = String((st && st.state) || "").toLowerCase();
+        const curVer = String((st && st.currentVersion) || "").replace(/^v/i, "");
+        const prevNorm = String(prevVersion || "").replace(/^v/i, "");
+        if (state && state !== "idle" && state !== "failed" && state !== "error") {
+          sawActive = true;
+          idleCount = 0;
+        }
+        refreshModal();
+
+        if (state === "failed" || state === "error" || state === "manual_required" || (st && st.error)) {
+          stopSelfUpdatePoll();
+          return;
+        }
+        if (prevNorm && curVer && curVer !== prevNorm) {
+          stopSelfUpdatePoll();
+          loadSelfUpdateStatus(true);
+          return;
+        }
+        if (state === "idle" || !state) {
+          idleCount++;
+          if (sawDisconnect) {
+            stopSelfUpdatePoll();
+            loadSelfUpdateStatus(true);
+            return;
+          }
+          if (idleCount >= (sawActive ? 2 : 3)) {
+            stopSelfUpdatePoll();
+            return;
+          }
+        }
+      } catch (_) {
+        if (gen !== selfUpdatePollGen) return;
+        sawDisconnect = true;
+      }
+      scheduleNext();
+    }
+
+    scheduleNext();
+  }
+
   async function applySelfUpdate() {
     if (cockpitState.applyingSelfUpdate) return;
+    stopSelfUpdatePoll();
+    const prevVersion = cockpitState.selfUpdate && cockpitState.selfUpdate.currentVersion ? String(cockpitState.selfUpdate.currentVersion) : "";
     cockpitState.applyingSelfUpdate = true;
     const m0 = getLiveCockpitModal();
     if (m0 && cockpitState.tab === "system") renderCockpitBody(m0, { resetScroll: false });
+    let shouldPoll = false;
+    const ch = cockpitState.selfUpdateChannel || (cockpitState.selfUpdate && cockpitState.selfUpdate.channel) || "stable";
     try {
-      const ch = cockpitState.selfUpdateChannel || (cockpitState.selfUpdate && cockpitState.selfUpdate.channel) || "stable";
       const res = await fetch("/gateway/self/update/apply", {
         method: "POST",
         credentials: "same-origin",
@@ -6564,14 +6658,34 @@
         } else {
           cockpitState.selfUpdate = applyRes;
         }
+        const st = String((applyRes && applyRes.state) || "").toLowerCase();
+        if (st !== "failed" && st !== "error" && !(applyRes && applyRes.error)) {
+          shouldPoll = true;
+        }
+      } else {
+        let errText = `HTTP ${res.status}`;
+        try {
+          const errJson = await res.json();
+          if (errJson && (errJson.error || errJson.message)) errText = String(errJson.error || errJson.message);
+        } catch (_) {}
+        if (cockpitState.selfUpdate) {
+          cockpitState.selfUpdate = Object.assign({}, cockpitState.selfUpdate, {
+            state: "failed",
+            error: errText
+          });
+        }
       }
     } catch (_) {
+      shouldPoll = true;
     } finally {
       cockpitState.applyingSelfUpdate = false;
       const modal = getLiveCockpitModal();
       if (modal) {
         updateCockpitChrome(modal);
         if (cockpitState.tab === "system") renderCockpitBody(modal, { resetScroll: false });
+      }
+      if (shouldPoll) {
+        startSelfUpdatePoll(prevVersion, ch);
       }
     }
   }
@@ -7785,7 +7899,9 @@
       if (uri) {
         const clean = uri.replace(/^file:\/\//, "").replace(/\/+$/, "");
         const base = clean.split("/").pop();
-        if (base) return decodeURIComponent(base);
+        if (base) {
+          try { return decodeURIComponent(base); } catch (_) { return base; }
+        }
       }
       if (w?.repository?.computedName) {
         const parts = String(w.repository.computedName).split("/");

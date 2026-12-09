@@ -367,6 +367,15 @@ func SearchConversationsFTS5ForDB(ctx context.Context, dbPath, query string, lim
 		return cliResults, nil
 	}
 
+	pyResults, err := searchConversationsFTS5ViaPython(ctx, dbPath, query, limit)
+	if err != nil {
+		return nil, err
+	}
+	storeCached(pyResults)
+	return pyResults, nil
+}
+
+func searchConversationsFTS5ViaPython(ctx context.Context, dbPath, query string, limit int) ([]ConversationSearchResult, error) {
 	pyBin, err := findPythonExecutable()
 	if err != nil {
 		return nil, fmt.Errorf("python runtime required for SQLite FTS5 query: %w", err)
@@ -410,7 +419,7 @@ conn = open_db(db_path)
 cur = conn.cursor()
 sql = '''
 SELECT f.conversation_id, COALESCE(NULLIF(c.title, ''), f.title), COALESCE(NULLIF(f.project, ''), f.workspace), 
-       snippet(conversations_fts, 13, '<b>', '</b>', '...', 12),
+       COALESCE(snippet(conversations_fts, 13, '<b>', '</b>', '...', 12), ''),
        f.chunk_first_step, c.last_modified_time
 FROM conversations_fts f
 LEFT JOIN conversation_summaries c ON f.conversation_id = c.conversation_id
@@ -427,6 +436,7 @@ rows = cur.fetchall()
 results = []
 for r in rows:
     cid, title, ws, snip, step_idx, mod_time = r
+    snip = snip or ''
     clean_snip = snip.replace('<b>', '').replace('</b>', '')
     ranges = []
     curr = snip
@@ -473,7 +483,6 @@ sys.stdout.buffer.write(json.dumps({'results': results}, ensure_ascii=False).enc
 		return nil, fmt.Errorf("failed to decode search json: %w", err)
 	}
 
-	storeCached(searchResp.Results)
 	return searchResp.Results, nil
 }
 
