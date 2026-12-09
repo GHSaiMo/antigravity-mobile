@@ -3,6 +3,7 @@ package inspector
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
@@ -187,5 +188,20 @@ func TestInspectorStrictProfileFailClosedWithoutExplicitDataDir(t *testing.T) {
 	}
 	if pids := ins.RefreshExternalCLIMissingCSRFPIDs(0); len(pids) != 0 || procScanCalled {
 		t.Fatalf("expected RefreshExternalCLIMissingCSRFPIDs to skip unscoped scan under strict pinning, got %v (called=%v)", pids, procScanCalled)
+	}
+}
+
+func TestDesktopLauncherBlockedInStrictProfileMode(t *testing.T) {
+	t.Setenv("MGY_PROFILE", "work")
+	t.Setenv("MULTIGRAVITY_PROFILE", "")
+	t.Setenv("MGY_DESKTOP_APP_PATH", "")
+	t.Setenv("MULTIGRAVITY_DESKTOP_APP_PATH", "")
+
+	capInfo := ProbeDesktopLaunchCapability()
+	if capInfo.CanLaunch || capInfo.Reason != LaunchReasonProfileIsolated {
+		t.Fatalf("ProbeDesktopLaunchCapability() = %+v, want CanLaunch=false Reason=%q", capInfo, LaunchReasonProfileIsolated)
+	}
+	if err := LaunchDesktopApp(DesktopLaunchOptions{}); !errors.Is(err, ErrDesktopProfileIsolated) {
+		t.Fatalf("LaunchDesktopApp() err = %v, want ErrDesktopProfileIsolated", err)
 	}
 }

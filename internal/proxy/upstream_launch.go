@@ -419,6 +419,8 @@ func classifyDesktopLaunchErrCode(err error) (int, string) {
 		return http.StatusConflict, inspector.LaunchReasonAppNotFound
 	case errors.Is(err, inspector.ErrDesktopUnsupportedOS):
 		return http.StatusConflict, inspector.LaunchReasonUnsupportedOS
+	case errors.Is(err, inspector.ErrDesktopProfileIsolated):
+		return http.StatusConflict, inspector.LaunchReasonProfileIsolated
 	default:
 		return http.StatusInternalServerError, "launch_failed"
 	}

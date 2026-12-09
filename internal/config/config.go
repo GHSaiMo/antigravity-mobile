@@ -178,6 +178,9 @@ func NormalizeAntigravityDataDir(raw string) string {
 		return pgNested
 	}
 	if fi, err := os.Stat(filepath.Join(cleaned, "home")); err == nil && fi.IsDir() {
+		if _, err := os.Stat(filepath.Join(cleaned, "profile.json")); err == nil {
+			return pgNested
+		}
 		parentBase := strings.ToLower(filepath.Base(filepath.Dir(cleaned)))
 		pgBase := strings.TrimSpace(os.Getenv("PARAGRAVITY_PROFILES_DIR"))
 		if pgBase != "" {
