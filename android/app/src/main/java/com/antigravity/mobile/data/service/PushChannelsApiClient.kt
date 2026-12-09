@@ -36,6 +36,7 @@ sealed class PushChannelsFetchResult {
     data class Error(val message: String) : PushChannelsFetchResult()
 }
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private suspend fun Call.awaitPushResponse(): Response = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation {
         try {
@@ -48,12 +49,14 @@ private suspend fun Call.awaitPushResponse(): Response = suspendCancellableCorou
             if (cont.isCancelled) {
                 response.close()
             } else {
-                cont.resume(response)
+                cont.resume(response) { response.close() }
             }
         }
 
         override fun onFailure(call: Call, e: IOException) {
-            cont.resumeWithException(e)
+            if (!cont.isCancelled) {
+                cont.resumeWithException(e)
+            }
         }
     })
 }

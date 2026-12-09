@@ -614,16 +614,23 @@ data class MarkdownProseTranslationPlan(
 
 private val aiAssistJsonMediaType = "application/json; charset=utf-8".toMediaType()
 
+@OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
 private suspend fun Call.awaitAIAssist(): Response = suspendCancellableCoroutine { cont ->
     cont.invokeOnCancellation {
         try { cancel() } catch (_: Throwable) {}
     }
     enqueue(object : Callback {
         override fun onResponse(call: Call, response: Response) {
-            if (cont.isCancelled) response.close() else cont.resume(response)
+            if (cont.isCancelled) {
+                response.close()
+            } else {
+                cont.resume(response) { response.close() }
+            }
         }
         override fun onFailure(call: Call, e: IOException) {
-            cont.resumeWithException(e)
+            if (!cont.isCancelled) {
+                cont.resumeWithException(e)
+            }
         }
     })
 }
@@ -667,6 +674,8 @@ private suspend fun ApiClient.postAIAssistTranslate(
             }
             Result.success(JsonConfig.instance.decodeFromString<AIAssistTranslateResponse>(bodyStr))
         }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
     } catch (e: Exception) {
         Result.failure(e)
     }

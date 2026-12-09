@@ -23,21 +23,7 @@ import kotlinx.serialization.json.Json
 
 class PreferencesManager(context: Context) {
     private val appContext = context.applicationContext ?: context
-    private val securePrefs: SharedPreferences? = try {
-        val masterKey = MasterKey.Builder(appContext)
-            .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-            .build()
-        EncryptedSharedPreferences.create(
-            appContext,
-            "agy_secure_prefs",
-            masterKey,
-            EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-            EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-        )
-    } catch (e: Exception) {
-        Log.e("PreferencesManager", "Failed to init EncryptedSharedPreferences: ${e.message}")
-        null
-    }
+    private val securePrefs: SharedPreferences? = openSecurePrefs(appContext)
 
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences("agy_standard_prefs", Context.MODE_PRIVATE)
@@ -138,12 +124,9 @@ class PreferencesManager(context: Context) {
     }
 
     fun switchStorageNamespace(namespace: String) {
-        memDeviceToken = null
-        memDeviceTokenLoaded = false
-        memDeviceId = null
-        memDeviceIdLoaded = false
-        memE2eeKeyB64 = null
-        memE2eeKeyLoaded = false
+        memDeviceTokenCache = null
+        memDeviceIdCache = null
+        memE2eeKeyCache = null
         memDeletedConversations = null
         memMcpServers = null
         memSkills = null
@@ -168,12 +151,9 @@ class PreferencesManager(context: Context) {
             ?.remove(KEY_DEVICE_ID)
             ?.remove(KEY_E2EE_KEY_B64)
             ?.apply()
-        memDeviceToken = null
-        memDeviceTokenLoaded = false
-        memDeviceId = null
-        memDeviceIdLoaded = false
-        memE2eeKeyB64 = null
-        memE2eeKeyLoaded = false
+        memDeviceTokenCache = null
+        memDeviceIdCache = null
+        memE2eeKeyCache = null
     }
 
     fun readProfileDeviceToken(profileId: String): String? =
@@ -661,15 +641,13 @@ class PreferencesManager(context: Context) {
         if (!legacyToken.isNullOrBlank()) {
             securePrefs?.edit()?.putString(KEY_DEVICE_TOKEN, legacyToken)?.apply()
             prefs.edit().remove(KEY_DEVICE_TOKEN).apply()
-            memDeviceToken = null
-            memDeviceTokenLoaded = false
+            memDeviceTokenCache = null
         }
         val legacyId = prefs.getString(KEY_DEVICE_ID, null)
         if (!legacyId.isNullOrBlank()) {
             securePrefs?.edit()?.putString(KEY_DEVICE_ID, legacyId)?.apply()
             prefs.edit().remove(KEY_DEVICE_ID).apply()
-            memDeviceId = null
-            memDeviceIdLoaded = false
+            memDeviceIdCache = null
         }
 
         // Purge legacy customServerUrl if it was erroneously populated with LAN or cloud/gateway URLs
@@ -747,12 +725,9 @@ class PreferencesManager(context: Context) {
 
     var deviceToken: String?
         get() {
-            if (memDeviceTokenLoaded) {
-                return memDeviceToken
-            }
+            memDeviceTokenCache?.let { return it.value }
             val loaded = securePrefs?.getString(KEY_DEVICE_TOKEN, null)
-            memDeviceToken = loaded
-            memDeviceTokenLoaded = true
+            memDeviceTokenCache = CachedSecret(loaded)
             return loaded
         }
         set(value) {
@@ -763,8 +738,7 @@ class PreferencesManager(context: Context) {
                 } else {
                     sp.edit().remove(KEY_DEVICE_TOKEN).apply()
                 }
-                memDeviceToken = value
-                memDeviceTokenLoaded = true
+                memDeviceTokenCache = CachedSecret(value)
             } else {
                 Log.e("PreferencesManager", "Cannot store deviceToken: EncryptedSharedPreferences unavailable. Refusing plain storage.")
             }
@@ -772,12 +746,9 @@ class PreferencesManager(context: Context) {
 
     var deviceId: String?
         get() {
-            if (memDeviceIdLoaded) {
-                return memDeviceId
-            }
+            memDeviceIdCache?.let { return it.value }
             val loaded = securePrefs?.getString(KEY_DEVICE_ID, null)
-            memDeviceId = loaded
-            memDeviceIdLoaded = true
+            memDeviceIdCache = CachedSecret(loaded)
             return loaded
         }
         set(value) {
@@ -788,8 +759,7 @@ class PreferencesManager(context: Context) {
                 } else {
                     sp.edit().remove(KEY_DEVICE_ID).apply()
                 }
-                memDeviceId = value
-                memDeviceIdLoaded = true
+                memDeviceIdCache = CachedSecret(value)
             } else {
                 Log.e("PreferencesManager", "Cannot store deviceId: EncryptedSharedPreferences unavailable.")
             }
@@ -797,12 +767,9 @@ class PreferencesManager(context: Context) {
 
     var e2eeKeyB64: String?
         get() {
-            if (memE2eeKeyLoaded) {
-                return memE2eeKeyB64
-            }
+            memE2eeKeyCache?.let { return it.value }
             val loaded = securePrefs?.getString(KEY_E2EE_KEY_B64, null)
-            memE2eeKeyB64 = loaded
-            memE2eeKeyLoaded = true
+            memE2eeKeyCache = CachedSecret(loaded)
             return loaded
         }
         set(value) {
@@ -813,8 +780,7 @@ class PreferencesManager(context: Context) {
                 } else {
                     sp.edit().remove(KEY_E2EE_KEY_B64).apply()
                 }
-                memE2eeKeyB64 = value
-                memE2eeKeyLoaded = true
+                memE2eeKeyCache = CachedSecret(value)
             } else {
                 Log.e("PreferencesManager", "Cannot store e2eeKeyB64: EncryptedSharedPreferences unavailable.")
             }
@@ -1176,7 +1142,7 @@ class PreferencesManager(context: Context) {
         )
         _modelCatalogFlow.value = updated
         runCatching { draftJson.encodeToString(updated) }.getOrNull()?.let { encoded ->
-            prefs.edit().putString(scopedKey(KEY_CACHED_MODEL_CATALOG), encoded).apply()
+            writeMigratedJsonCache(KEY_CACHED_MODEL_CATALOG, JSON_CACHE_MODEL_CATALOG, encoded)
         }
     }
 
@@ -1191,7 +1157,7 @@ class PreferencesManager(context: Context) {
         )
         _modelCatalogFlow.value = updated
         runCatching { draftJson.encodeToString(updated) }.getOrNull()?.let { encoded ->
-            prefs.edit().putString(scopedKey(KEY_CACHED_MODEL_CATALOG), encoded).apply()
+            writeMigratedJsonCache(KEY_CACHED_MODEL_CATALOG, JSON_CACHE_MODEL_CATALOG, encoded)
         }
     }
 
@@ -2323,12 +2289,9 @@ class PreferencesManager(context: Context) {
             editor.putString(KEY_DRAFT_SYNC_DEVICE_ID, keptDraftSyncDeviceId)
         }
         editor.apply()
-        memDeviceToken = null
-        memDeviceTokenLoaded = false
-        memDeviceId = null
-        memDeviceIdLoaded = false
-        memE2eeKeyB64 = null
-        memE2eeKeyLoaded = false
+        memDeviceTokenCache = null
+        memDeviceIdCache = null
+        memE2eeKeyCache = null
         memDeletedConversations = null
         memMcpServers = null
         memSkills = null
@@ -2440,18 +2403,70 @@ class PreferencesManager(context: Context) {
             }
         }
 
+        private class CachedSecret(val value: String?)
+
+        private const val SECURE_PREFS_NAME = "agy_secure_prefs"
+
+        internal fun isKeystoreOrAeadCorruption(t: Throwable): Boolean {
+            var cur: Throwable? = t
+            var depth = 0
+            while (cur != null && depth < 8) {
+                if (cur is javax.crypto.AEADBadTagException ||
+                    cur is java.security.GeneralSecurityException
+                ) {
+                    return true
+                }
+                cur = cur.cause
+                depth++
+            }
+            return false
+        }
+
+        private fun createEncryptedPrefs(appContext: Context): SharedPreferences {
+            val masterKey = MasterKey.Builder(appContext)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            return EncryptedSharedPreferences.create(
+                appContext,
+                SECURE_PREFS_NAME,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        }
+
+        private fun openSecurePrefs(appContext: Context): SharedPreferences? {
+            return try {
+                createEncryptedPrefs(appContext)
+            } catch (e: Exception) {
+                if (!isKeystoreOrAeadCorruption(e)) {
+                    Log.e("PreferencesManager", "Failed to init EncryptedSharedPreferences (transient): ${e.message}")
+                    return null
+                }
+                Log.w("PreferencesManager", "EncryptedSharedPreferences Keystore/AEAD corruption detected; resetting corrupted store: ${e.message}")
+                runCatching { appContext.deleteSharedPreferences(SECURE_PREFS_NAME) }
+                runCatching {
+                    val ks = java.security.KeyStore.getInstance("AndroidKeyStore")
+                    ks.load(null)
+                    if (ks.containsAlias(MasterKey.DEFAULT_MASTER_KEY_ALIAS)) {
+                        ks.deleteEntry(MasterKey.DEFAULT_MASTER_KEY_ALIAS)
+                    }
+                }
+                try {
+                    createEncryptedPrefs(appContext)
+                } catch (retryErr: Exception) {
+                    Log.e("PreferencesManager", "Failed to re-init EncryptedSharedPreferences after corruption reset: ${retryErr.message}")
+                    null
+                }
+            }
+        }
+
         @Volatile
-        private var memDeviceTokenLoaded: Boolean = false
+        private var memDeviceTokenCache: CachedSecret? = null
         @Volatile
-        private var memDeviceToken: String? = null
+        private var memDeviceIdCache: CachedSecret? = null
         @Volatile
-        private var memDeviceIdLoaded: Boolean = false
-        @Volatile
-        private var memDeviceId: String? = null
-        @Volatile
-        private var memE2eeKeyLoaded: Boolean = false
-        @Volatile
-        private var memE2eeKeyB64: String? = null
+        private var memE2eeKeyCache: CachedSecret? = null
         @Volatile
         private var memDeletedConversations: Map<String, Long>? = null
         @Volatile

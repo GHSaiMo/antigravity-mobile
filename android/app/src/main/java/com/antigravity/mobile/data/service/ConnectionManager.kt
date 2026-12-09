@@ -8,9 +8,11 @@ import android.net.NetworkRequest
 import android.util.Log
 import com.antigravity.mobile.data.model.PairingInfo
 import com.antigravity.mobile.ui.util.loc
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -21,11 +23,17 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.ConnectionPool
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.Response
 import org.json.JSONObject
+import java.io.IOException
+import kotlin.coroutines.resumeWithException
 import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
@@ -683,7 +691,7 @@ class ConnectionManager(private val context: Context) {
         val start = System.currentTimeMillis()
         try {
             val req = Request.Builder().url(targetUrl).build()
-            targetClient.newCall(req).execute().use { resp ->
+            targetClient.newCall(req).awaitProbeResponse().use { resp ->
                 val took = System.currentTimeMillis() - start
                 if (resp.isSuccessful) {
                     E2eeCrypto.observeServerCapabilities(resp, resp.request.url.host)
@@ -728,6 +736,8 @@ class ConnectionManager(private val context: Context) {
                     )
                 }
             }
+        } catch (ce: CancellationException) {
+            throw ce
         } catch (e: Exception) {
             val took = System.currentTimeMillis() - start
             EndpointHealthStatus(
@@ -737,6 +747,30 @@ class ConnectionManager(private val context: Context) {
                 errorMessage = e.message ?: "连接超时".loc
             )
         }
+    }
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private suspend fun Call.awaitProbeResponse(): Response = suspendCancellableCoroutine { cont ->
+        cont.invokeOnCancellation {
+            try {
+                cancel()
+            } catch (_: Throwable) {}
+        }
+        enqueue(object : Callback {
+            override fun onResponse(call: Call, response: Response) {
+                if (cont.isCancelled) {
+                    response.close()
+                } else {
+                    cont.resume(response) { response.close() }
+                }
+            }
+
+            override fun onFailure(call: Call, e: IOException) {
+                if (!cont.isCancelled) {
+                    cont.resumeWithException(e)
+                }
+            }
+        })
     }
 
     /**
@@ -911,7 +945,7 @@ class ConnectionManager(private val context: Context) {
                 _lastProbeTime.value = System.currentTimeMillis()
                 status.platform?.takeIf { it.isNotBlank() }?.let { prefs.gatewayPlatform = it }
                 if (!prefs.deviceToken.isNullOrBlank() && !E2eeCrypto.isReady(prefs)) {
-                    CoroutineScope(Dispatchers.IO + SupervisorJob()).launch {
+                    (monitoringScope ?: CoroutineScope(Dispatchers.IO + SupervisorJob())).launch(Dispatchers.IO) {
                         E2eeCrypto.silentUpgradeIfNeeded(lan, prefs, httpClient, connectionManager = this@ConnectionManager)
                     }
                 }
@@ -931,6 +965,9 @@ class ConnectionManager(private val context: Context) {
             }
             deferred.complete(switched)
             switched
+        } catch (ce: CancellationException) {
+            deferred.complete(false)
+            throw ce
         } catch (t: Throwable) {
             deferred.complete(false)
             false

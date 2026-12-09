@@ -450,6 +450,9 @@ object E2eeCrypto {
         if (!upgradeInFlight.compareAndSet(false, true)) return
         lastUpgradeAttemptMs.set(now)
 
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val targetProfileId = GatewayProfileStore.sharedOrNull()?.activeProfileId ?: prefs.savedActiveProfileId
+
         try {
             val cleanBase = reachableBaseUrl.trim().trimEnd('/')
             val (kp, clientPubB64) = generateEphemeralKeyPair()
@@ -470,8 +473,23 @@ object E2eeCrypto {
                 val cloudUrl = obj.optString("cloud_url").trim().trimEnd('/')
                 if (deviceId.isEmpty() || gwPub.isEmpty() || saltB64.isEmpty()) return
 
-                prefs.deviceId = deviceId
+                if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch ||
+                    prefs.deviceToken?.trim() != token
+                ) {
+                    Log.d(TAG, "Silent E2EE upgrade discarded after gateway switch or token change")
+                    return
+                }
+
                 if (deriveAndSaveDeviceKey(kp.private, gwPub, saltB64, deviceId, prefs)) {
+                    prefs.deviceId = deviceId
+                    if (!targetProfileId.isNullOrBlank()) {
+                        prefs.writeProfileCredentials(
+                            profileId = targetProfileId,
+                            deviceToken = token,
+                            deviceId = deviceId,
+                            e2eeKeyB64 = prefs.e2eeKeyB64
+                        )
+                    }
                     if (cloudUrl.isNotEmpty()) {
                         ConnectionManager.applyAdvertisedCloudUrl(
                             rawHeader = cloudUrl,
@@ -1036,6 +1054,9 @@ class E2eeTransportInterceptor(
             cacheDir: File
         ): StreamedBin2RawResult {
             val inflater = Inflater(true)
+            if (!cacheDir.exists()) {
+                cacheDir.mkdirs()
+            }
             val tempFile = File.createTempFile("mgy-e2ee-resp-", ".bin", cacheDir)
             try {
                 inflater.setInput(data, offset, length)

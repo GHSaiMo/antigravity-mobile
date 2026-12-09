@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,6 +168,7 @@ class ConversationEventsClient(
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var runJob: Job? = null
     private var webSocket: WebSocket? = null
+    @Volatile private var activeSessionGen: Long = 0L
     @Volatile private var lastRev: Long = 0L
     @Volatile private var lastHost: String? = null
     @Volatile private var hasSeenHello: Boolean = false
@@ -312,6 +314,7 @@ class ConversationEventsClient(
 
     @Synchronized
     fun stop(forceCancel: Boolean = false) {
+        activeSessionGen++
         DemoGateway.removeListListener(demoListListener)
         runJob?.cancel()
         runJob = null
@@ -368,8 +371,20 @@ class ConversationEventsClient(
         val openedAtMs = java.util.concurrent.atomic.AtomicLong(0L)
         val lastSessionFrameAtMs = java.util.concurrent.atomic.AtomicLong(0L)
         val receivedValidFrame = java.util.concurrent.atomic.AtomicBoolean(false)
+        val callerCtx = currentCoroutineContext()
+        val gen = synchronized(this) {
+            if (!callerCtx.isActive || runJob?.isActive != true) {
+                return SessionOutcome.FAILED_OR_PREMATURE
+            }
+            ++activeSessionGen
+        }
         val listener = object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
+                if (gen != activeSessionGen) {
+                    runCatching { webSocket.cancel() }
+                    done.complete(SessionOutcome.FAILED_OR_PREMATURE)
+                    return
+                }
                 val now = clockMs()
                 opened.set(true)
                 openedAtMs.set(now)
@@ -379,6 +394,7 @@ class ConversationEventsClient(
             }
 
             override fun onMessage(webSocket: WebSocket, text: String) {
+                if (gen != activeSessionGen) return
                 val frame = parseConversationEventFrame(text) ?: return
                 val now = clockMs()
                 receivedValidFrame.set(true)
@@ -460,6 +476,10 @@ class ConversationEventsClient(
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
+                if (gen != activeSessionGen) {
+                    done.complete(SessionOutcome.FAILED_OR_PREMATURE)
+                    return
+                }
                 if (code == 4001 || code == 4003) {
                     done.complete(SessionOutcome.AUTH_REJECTED)
                     return
@@ -476,6 +496,10 @@ class ConversationEventsClient(
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
+                if (gen != activeSessionGen) {
+                    done.complete(SessionOutcome.FAILED_OR_PREMATURE)
+                    return
+                }
                 val httpCode = response?.code ?: 0
                 Log.d("ConvEvents", "events socket ended (http=$httpCode): ${t.message}")
                 if (httpCode == 403) {
@@ -517,7 +541,18 @@ class ConversationEventsClient(
         }
         val opener = socketOpener ?: E2eeWebSocketHelper::openWebSocket
         val ws = opener(client, builder.build(), prefs, listener)
-        synchronized(this) { webSocket = ws }
+        val installed = synchronized(this) {
+            if (gen == activeSessionGen && callerCtx.isActive) {
+                webSocket = ws
+                true
+            } else {
+                false
+            }
+        }
+        if (!installed) {
+            runCatching { ws.cancel() }
+            return SessionOutcome.FAILED_OR_PREMATURE
+        }
 
         // Active foreground watchdog: aborts stalled handshakes, missing initial `hello`, and
         // half-open zombie sockets (e.g. Tailscale/VPN/relay tunnels where frames stop arriving).
@@ -597,6 +632,9 @@ class ConversationEventsClient(
                 } else {
                     false
                 }
+            }
+            if (!done.isCompleted) {
+                runCatching { ws.cancel() }
             }
             if (wasCurrent) {
                 _connected.value = false

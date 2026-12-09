@@ -35,9 +35,10 @@ class StreamWebSocketClient(
         .addInterceptor(LanCleartextSecurityInterceptor())
         .build()
 
+    private val stateLock = Any()
     private var webSocket: WebSocket? = null
-    private var activeCascadeId: String? = null
-    private var isIntentionallyClosed = false
+    @Volatile private var activeCascadeId: String? = null
+    @Volatile private var isIntentionallyClosed = false
     @Volatile private var isClosed = false
 
     private val _connectionStatus = MutableStateFlow(ConnectionStatus.DISCONNECTED)
@@ -129,45 +130,63 @@ class StreamWebSocketClient(
         if (isClosed) return
         val currentStatus = _connectionStatus.value
         val currentRoute = currentEffectiveRouteKey()
-        if (!force && activeCascadeId == cascadeId &&
-            (currentStatus == ConnectionStatus.CONNECTED || currentStatus == ConnectionStatus.CONNECTING) &&
-            (currentRoute == null || currentRoute == activeRouteKey)
-        ) {
-            if (currentRoute != null) {
-                lastConnectedRouteKey = currentRoute
+        val alreadyConnected = synchronized(stateLock) {
+            if (!force && activeCascadeId == cascadeId &&
+                (currentStatus == ConnectionStatus.CONNECTED || currentStatus == ConnectionStatus.CONNECTING) &&
+                (currentRoute == null || currentRoute == activeRouteKey)
+            ) {
+                if (currentRoute != null) {
+                    lastConnectedRouteKey = currentRoute
+                }
+                true
+            } else {
+                if (revCascadeId != cascadeId) {
+                    lastStreamRev = 0L
+                    revCascadeId = cascadeId
+                    useDeltaV2 = true
+                    deltaReassembler.reset()
+                }
+                false
             }
-            return
         }
+        if (alreadyConnected) return
 
-        if (revCascadeId != cascadeId) {
-            lastStreamRev = 0L
-            revCascadeId = cascadeId
-            useDeltaV2 = true
-            deltaReassembler.reset()
-        }
         _progressUpdates.value = null
 
         disconnect(intentional = false)
-        reconnectAttempt = 0
-        activeCascadeId = cascadeId
-        isIntentionallyClosed = false
+        synchronized(stateLock) {
+            if (isClosed) return
+            reconnectAttempt = 0
+            activeCascadeId = cascadeId
+            isIntentionallyClosed = false
+        }
         startConnection()
     }
 
     fun disconnect(intentional: Boolean = true) {
-        isIntentionallyClosed = intentional
-        activeCascadeId?.let { liveStreamLastFrameMs.remove(it) }
+        val oldCid: String?
+        val wsToClose: WebSocket?
+        val oldReconnect: Job?
+        val oldWatchdog: Job?
+        synchronized(stateLock) {
+            isIntentionallyClosed = intentional
+            oldCid = activeCascadeId
+            reconnectAttempt = 0
+            connectionGeneration++
+            oldReconnect = reconnectJob
+            reconnectJob = null
+            oldWatchdog = connectWatchdogJob
+            connectWatchdogJob = null
+            wsToClose = webSocket
+            webSocket = null
+        }
+        oldCid?.let { liveStreamLastFrameMs.remove(it) }
         DemoGateway.removeConversationListener(demoConversationListener)
-        reconnectAttempt = 0
-        connectionGeneration++
-        reconnectJob?.cancel()
-        reconnectJob = null
-        connectWatchdogJob?.cancel()
-        connectWatchdogJob = null
+        oldReconnect?.cancel()
+        oldWatchdog?.cancel()
         try {
-            webSocket?.close(1000, "Normal Closure")
+            wsToClose?.close(1000, "Normal Closure")
         } catch (_: Exception) {}
-        webSocket = null
         if (intentional) {
             _connectionStatus.value = ConnectionStatus.DISCONNECTED
             _progressUpdates.value = null
@@ -182,7 +201,9 @@ class StreamWebSocketClient(
         isClosed = true
         connectionManager?.removeOnRouteChangedListener(routeChangeListener)
         disconnect(intentional = true)
-        activeCascadeId = null
+        synchronized(stateLock) {
+            activeCascadeId = null
+        }
         scope.cancel()
     }
 
@@ -208,14 +229,19 @@ class StreamWebSocketClient(
         }
         val routeKey = ConnectionManager.normalizedEndpointKey(baseUrl)
         val hostPart = ConnectionManager.extractHost(baseUrl)
-        activeRouteKey = routeKey
-        lastConnectedRouteKey = routeKey
-
-        val gen = ++connectionGeneration
-        connectWatchdogJob?.cancel()
-        connectWatchdogJob = null
-
-        val wsUrl = buildWebSocketUrl(baseUrl, cascadeId)
+        val oldWatchdog: Job?
+        val gen: Long
+        val wsUrl: String
+        synchronized(stateLock) {
+            if (isClosed || activeCascadeId != cascadeId) return
+            activeRouteKey = routeKey
+            lastConnectedRouteKey = routeKey
+            gen = ++connectionGeneration
+            oldWatchdog = connectWatchdogJob
+            connectWatchdogJob = null
+            wsUrl = buildWebSocketUrl(baseUrl, cascadeId)
+        }
+        oldWatchdog?.cancel()
         _connectionStatus.value = ConnectionStatus.CONNECTING
 
         val token = prefs.deviceToken?.takeIf { it.isNotBlank() }
@@ -231,19 +257,30 @@ class StreamWebSocketClient(
 
         val ws = E2eeWebSocketHelper.openWebSocket(client, request, prefs, object : WebSocketListener() {
             override fun onOpen(webSocket: WebSocket, response: Response) {
-                if (gen != connectionGeneration) {
+                val watchdogToCancel: Job?
+                val now = System.currentTimeMillis()
+                val accepted = synchronized(stateLock) {
+                    if (gen != connectionGeneration) {
+                        watchdogToCancel = null
+                        false
+                    } else {
+                        watchdogToCancel = connectWatchdogJob
+                        connectWatchdogJob = null
+                        openedAtMs = now
+                        lastFrameAtMs = now
+                        if (lastStreamRev == 0L) {
+                            deltaReassembler.reset()
+                        }
+                        true
+                    }
+                }
+                if (!accepted) {
                     try { webSocket.close(1000, "stale") } catch (_: Exception) {}
                     return
                 }
-                connectWatchdogJob?.cancel()
-                connectWatchdogJob = null
+                watchdogToCancel?.cancel()
                 Log.d("StreamWS", "Connected to cascade stream: $cascadeId")
-                openedAtMs = System.currentTimeMillis()
-                lastFrameAtMs = openedAtMs
-                liveStreamLastFrameMs[cascadeId] = openedAtMs
-                if (lastStreamRev == 0L) {
-                    deltaReassembler.reset()
-                }
+                liveStreamLastFrameMs[cascadeId] = now
                 _connectionStatus.value = ConnectionStatus.CONNECTED
             }
 
@@ -252,57 +289,79 @@ class StreamWebSocketClient(
                 try {
                     val raw = json.decodeFromString<StreamUpdatePayload>(text)
                     val now = System.currentTimeMillis()
-                    lastFrameAtMs = now
+                    var shouldEmitProgress = false
+                    var payloadToEmit: StreamUpdatePayload? = null
+                    var needsDeltaResync = false
+                    var fellBackToDeltaV1 = false
+                    synchronized(stateLock) {
+                        if (gen != connectionGeneration) return
+                        lastFrameAtMs = now
+                        if (raw.type == "progress") {
+                            reconnectAttempt = 0
+                            shouldEmitProgress = true
+                        } else if (raw.type == "noop") {
+                            reconnectAttempt = 0
+                            if (raw.rev > 0L) {
+                                lastStreamRev = raw.rev
+                                revCascadeId = cascadeId
+                            }
+                        } else if (raw.type == "retry") {
+                            // Non-destructive retry hint: keep deltaReassembler baseline, messages, and lastStreamRev intact.
+                            reconnectAttempt = 0
+                        } else {
+                            val payload = deltaReassembler.apply(raw)
+                            if (payload == null) {
+                                if (deltaReassembler.lastMismatchWasAppendDelta && useDeltaV2) {
+                                    useDeltaV2 = false
+                                    fellBackToDeltaV1 = true
+                                }
+                                lastStreamRev = 0L
+                                deltaReassembler.reset()
+                                needsDeltaResync = true
+                            } else {
+                                reconnectAttempt = 0
+                                if (raw.rev > 0L) {
+                                    lastStreamRev = raw.rev
+                                    revCascadeId = cascadeId
+                                }
+                                payloadToEmit = payload
+                            }
+                        }
+                    }
                     liveStreamLastFrameMs[cascadeId] = now
-                    if (raw.type == "progress") {
-                        reconnectAttempt = 0
+                    if (shouldEmitProgress) {
                         _progressUpdates.value = raw
                         return
                     }
-                    if (raw.type == "noop") {
-                        reconnectAttempt = 0
-                        if (raw.rev > 0L) {
-                            lastStreamRev = raw.rev
-                            revCascadeId = cascadeId
-                        }
-                        return
-                    }
-                    if (raw.type == "retry") {
-                        // Non-destructive retry hint: keep deltaReassembler baseline, messages, and lastStreamRev intact.
-                        reconnectAttempt = 0
-                        return
-                    }
-                    val payload = deltaReassembler.apply(raw)
-                    if (payload == null) {
-                        // Delta does not line up with what we hold: drop the socket and let the
-                        // normal reconnect path fetch a fresh complete "init" frame (falling back
-                        // from delta=2 to delta=1 if an append-delta base length diverged).
-                        if (deltaReassembler.lastMismatchWasAppendDelta && useDeltaV2) {
+                    if (needsDeltaResync) {
+                        if (fellBackToDeltaV1) {
                             Log.w("StreamWS", "delta=2 append length mismatch, falling back to delta=1 and resyncing")
-                            useDeltaV2 = false
                         } else {
                             Log.w("StreamWS", "Delta baseline mismatch, resyncing")
                         }
-                        lastStreamRev = 0L
-                        deltaReassembler.reset()
                         webSocket.close(1000, "delta resync")
                         return
                     }
-                    reconnectAttempt = 0
-                    if (raw.rev > 0L) {
-                        lastStreamRev = raw.rev
-                        revCascadeId = cascadeId
-                    }
-                    _streamUpdates.value = payload
+                    payloadToEmit?.let { _streamUpdates.value = it }
                 } catch (e: Exception) {
                     Log.e("StreamWS", "Failed to parse stream update: ${e.message}")
                 }
             }
 
             override fun onFailure(webSocket: WebSocket, t: Throwable, response: Response?) {
-                if (gen != connectionGeneration) return
-                connectWatchdogJob?.cancel()
-                connectWatchdogJob = null
+                val watchdogToCancel: Job?
+                val wasCurrent = synchronized(stateLock) {
+                    if (gen != connectionGeneration) {
+                        watchdogToCancel = null
+                        false
+                    } else {
+                        watchdogToCancel = connectWatchdogJob
+                        connectWatchdogJob = null
+                        true
+                    }
+                }
+                if (!wasCurrent) return
+                watchdogToCancel?.cancel()
                 liveStreamLastFrameMs.remove(cascadeId)
                 val httpCode = response?.code ?: 0
                 Log.w("StreamWS", "WebSocket failure (http=$httpCode): ${t.message}")
@@ -315,92 +374,149 @@ class StreamWebSocketClient(
                     if (CloudflareOptimizedDns.isError1034Body(snippet)) {
                         CloudflareOptimizedDns.reportEdgeRestricted()
                         connectionPool.evictAll()
-                        openedAtMs = 0L
+                        synchronized(stateLock) {
+                            if (gen != connectionGeneration) return
+                            openedAtMs = 0L
+                        }
                         _connectionStatus.value = ConnectionStatus.FAILED
                         scheduleReconnect(immediate = true)
                         return
                     }
                 }
                 if (httpCode == 401 || httpCode == 403) {
-                    isIntentionallyClosed = true
+                    synchronized(stateLock) {
+                        if (gen != connectionGeneration) return
+                        isIntentionallyClosed = true
+                    }
                     _connectionStatus.value = ConnectionStatus.FAILED
                     return
                 }
                 if (httpCode == 426 && E2eeCrypto.isReady(prefs)) {
                     E2eeCrypto.markHostRequiresE2ee(hostPart)
                     GatewayProfileStore.sharedOrNull()?.markActiveE2eeHost(hostPart)
-                    reconnectAttempt = 0
-                    openedAtMs = 0L
+                    synchronized(stateLock) {
+                        if (gen != connectionGeneration) return
+                        reconnectAttempt = 0
+                        openedAtMs = 0L
+                    }
                     _connectionStatus.value = ConnectionStatus.FAILED
                     scheduleReconnect(immediate = true)
                     return
                 }
-                if (openedAtMs > 0L && (System.currentTimeMillis() - openedAtMs) >= 15_000L) {
-                    reconnectAttempt = 0
+                synchronized(stateLock) {
+                    if (gen != connectionGeneration) return
+                    if (openedAtMs > 0L && (System.currentTimeMillis() - openedAtMs) >= 15_000L) {
+                        reconnectAttempt = 0
+                    }
+                    openedAtMs = 0L
                 }
-                openedAtMs = 0L
                 _connectionStatus.value = ConnectionStatus.FAILED
                 scheduleReconnect()
             }
 
             override fun onClosed(webSocket: WebSocket, code: Int, reason: String) {
-                if (gen != connectionGeneration) return
-                connectWatchdogJob?.cancel()
-                connectWatchdogJob = null
+                val watchdogToCancel: Job?
+                val wasCurrent = synchronized(stateLock) {
+                    if (gen != connectionGeneration) {
+                        watchdogToCancel = null
+                        false
+                    } else {
+                        watchdogToCancel = connectWatchdogJob
+                        connectWatchdogJob = null
+                        true
+                    }
+                }
+                if (!wasCurrent) return
+                watchdogToCancel?.cancel()
                 liveStreamLastFrameMs.remove(cascadeId)
                 Log.d("StreamWS", "WebSocket closed: $code - $reason")
                 if (code == 4001 || code == 4003) {
-                    isIntentionallyClosed = true
+                    synchronized(stateLock) {
+                        if (gen != connectionGeneration) return
+                        isIntentionallyClosed = true
+                    }
                     _connectionStatus.value = ConnectionStatus.FAILED
                     return
                 }
-                if (openedAtMs > 0L && (System.currentTimeMillis() - openedAtMs) >= 15_000L) {
-                    reconnectAttempt = 0
+                val shouldReconnect = synchronized(stateLock) {
+                    if (gen != connectionGeneration) return
+                    if (openedAtMs > 0L && (System.currentTimeMillis() - openedAtMs) >= 15_000L) {
+                        reconnectAttempt = 0
+                    }
+                    openedAtMs = 0L
+                    !isIntentionallyClosed
                 }
-                openedAtMs = 0L
-                if (!isIntentionallyClosed) {
+                if (shouldReconnect) {
                     _connectionStatus.value = ConnectionStatus.DISCONNECTED
                     scheduleReconnect()
                 }
             }
         })
-        webSocket = ws
-        connectWatchdogJob = scope.launch {
-            delay(10_000L)
-            if (gen == connectionGeneration && _connectionStatus.value == ConnectionStatus.CONNECTING && !isIntentionallyClosed) {
-                Log.w("StreamWS", "Handshake watchdog timeout (10s), reconnecting...")
-                try { ws.cancel() } catch (_: Exception) {}
-                _connectionStatus.value = ConnectionStatus.FAILED
-                scheduleReconnect()
+        val installed = synchronized(stateLock) {
+            if (!isClosed && gen == connectionGeneration) {
+                webSocket = ws
+                connectWatchdogJob = scope.launch {
+                    delay(10_000L)
+                    val timedOut = synchronized(stateLock) {
+                        gen == connectionGeneration &&
+                            _connectionStatus.value == ConnectionStatus.CONNECTING &&
+                            !isIntentionallyClosed
+                    }
+                    if (timedOut) {
+                        Log.w("StreamWS", "Handshake watchdog timeout (10s), reconnecting...")
+                        try { ws.cancel() } catch (_: Exception) {}
+                        _connectionStatus.value = ConnectionStatus.FAILED
+                        scheduleReconnect()
+                    }
+                }
+                true
+            } else {
+                false
             }
+        }
+        if (!installed) {
+            try { ws.cancel() } catch (_: Exception) {}
         }
     }
 
     private fun scheduleReconnect(immediate: Boolean = false) {
-        if (isClosed || isIntentionallyClosed || activeCascadeId == null) return
-        if (reconnectJob?.isActive == true) return
+        val delayMs: Long
+        val scheduledAttempt: Int
+        synchronized(stateLock) {
+            if (isClosed || isIntentionallyClosed || activeCascadeId == null) return
+            if (reconnectJob?.isActive == true) return
 
-        val delayMs = if (immediate) {
-            350L
-        } else {
-            val attempt = reconnectAttempt
-            val isLan = ConnectionManager.isLanHost(ConnectionManager.extractHost(prefs.gatewayBaseUrl ?: ""))
-            val baseDelayMs = if (isLan && !prefs.primaryCloudUrl.isNullOrBlank() && attempt == 0) {
-                500L
+            delayMs = if (immediate) {
+                350L
             } else {
-                (2500L * (1 shl attempt.coerceAtMost(5))).coerceAtMost(60_000L)
+                val attempt = reconnectAttempt
+                val isLan = ConnectionManager.isLanHost(ConnectionManager.extractHost(prefs.gatewayBaseUrl ?: ""))
+                val baseDelayMs = if (isLan && !prefs.primaryCloudUrl.isNullOrBlank() && attempt == 0) {
+                    500L
+                } else {
+                    (2500L * (1 shl attempt.coerceAtMost(5))).coerceAtMost(60_000L)
+                }
+                val jitterFactor = 0.75 + Random.nextDouble() * 0.50
+                reconnectAttempt++
+                (baseDelayMs * jitterFactor).toLong().coerceAtLeast(350L)
             }
-            val jitterFactor = 0.75 + Random.nextDouble() * 0.50
-            reconnectAttempt++
-            (baseDelayMs * jitterFactor).toLong().coerceAtLeast(350L)
-        }
+            scheduledAttempt = reconnectAttempt
 
-        reconnectJob = scope.launch {
-            delay(delayMs)
-            if (!isIntentionallyClosed && activeCascadeId != null) {
-                connectionManager?.probeEndpoints(prefs)
-                Log.d("StreamWS", "Attempting reconnection (attempt #$reconnectAttempt, delay=${delayMs}ms)...")
-                startConnection()
+            reconnectJob = scope.launch {
+                delay(delayMs)
+                val shouldProceed = synchronized(stateLock) {
+                    !isClosed && !isIntentionallyClosed && activeCascadeId != null
+                }
+                if (shouldProceed) {
+                    connectionManager?.probeEndpoints(prefs)
+                    val stillValid = synchronized(stateLock) {
+                        !isClosed && !isIntentionallyClosed && activeCascadeId != null
+                    }
+                    if (stillValid) {
+                        Log.d("StreamWS", "Attempting reconnection (attempt #$scheduledAttempt, delay=${delayMs}ms)...")
+                        startConnection()
+                    }
+                }
             }
         }
     }
