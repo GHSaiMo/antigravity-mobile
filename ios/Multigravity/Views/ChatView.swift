@@ -1,4 +1,6 @@
+import Foundation
 import SwiftUI
+import UIKit
 import PhotosUI
 import AVFoundation
 
@@ -64,6 +66,7 @@ public struct ChatView: View {
     @State var pendingForkStepIndex: Int? = nil
     @State var showSharedBranchContext: Bool = false
     @State var selectedGitHubPRItem: IdentifiableURL? = nil
+    @State var pendingExternalLink: PendingExternalLink? = nil
     @State var isSlashPickerDismissed: Bool = false
     @State var highlightedTurnMessageId: String? = nil
     @State var targetScrollTurnId: String? = nil
@@ -909,6 +912,7 @@ public struct ChatView: View {
             }
             .onChange(of: viewModel.cascadeId) { oldId, _ in
                 showSharedBranchContext = false
+                pendingExternalLink = nil
                 if isInputExpanded {
                     isInputExpanded = false
                 }
@@ -1279,6 +1283,9 @@ public struct ChatView: View {
                 GitHubPRDetailSheet(url: item.url) { browserURL in
                     viewModel.openInAppBrowser(url: browserURL)
                 }
+            }
+            .externalLinkActionDialog(pending: $pendingExternalLink) { url in
+                openExternalWebURLDirectly(url)
             }
             .sheet(item: $btwSheetPresentation) { ctx in
                 BtwSideQuestionSheet(
@@ -1994,6 +2001,7 @@ public struct ChatView: View {
         let disappearEpoch = activeHUD.viewLifecycleEpoch
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
             guard activeHUD.viewLifecycleEpoch == disappearEpoch else { return }
+            if pendingExternalLink != nil { pendingExternalLink = nil }
             if isViewAppeared { isViewAppeared = false }
             if keepScrollOnSubpage {
                 if !preserveScrollOnReturn { preserveScrollOnReturn = true }

@@ -1,4 +1,6 @@
+import Foundation
 import SwiftUI
+import UIKit
 import PhotosUI
 import AVFoundation
 
@@ -392,7 +394,40 @@ extension ChatView {
         }
     }
     
+    func openExternalWebURLDirectly(_ url: URL) {
+        let webURL = MarkdownContentView.canonicalWebURL(url)
+        if GitHubPRLinkExtractor.parse(url: webURL) != nil {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            selectedGitHubPRItem = IdentifiableURL(url: webURL)
+            return
+        }
+        // Local/LAN/private/loopback/Tailscale addresses (e.g. http://10.0.0.152) link out directly
+        // to the device's default browser so they aren't trapped in out-of-process SFSafariViewController.
+        if MarkdownContentView.isLocalNetworkWebURL(webURL) {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UIApplication.shared.open(webURL, options: [:]) { opened in
+                if !opened {
+                    Task { @MainActor in
+                        viewModel.openInAppBrowser(url: webURL)
+                    }
+                }
+            }
+            return
+        }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        viewModel.openInAppBrowser(url: webURL)
+    }
+
     func handleURLTap(_ url: URL) -> OpenURLAction.Result {
+        // -1. Internal inline code / highlight tap-to-copy links (nonce-verified)
+        if let copyEntry = InlineCopyActionRegistry.shared.resolve(url) {
+            performInlineCopy(copyEntry)
+            return .handled
+        }
+        if InlineCopyActionRegistry.isInternalCopyURL(url) {
+            return .handled
+        }
+
         let clean = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
         let unescaped = clean.removingPercentEncoding ?? clean
         let lower = unescaped.lowercased()
@@ -453,30 +488,13 @@ extension ChatView {
         }
         
         // 0.5 External Web URLs: route BEFORE local file/markdown extension checks so web URLs
-        // ending in .html / .md / .json / .zip / .png open in browser instead of local file downloader.
+        // ending in .html / .md / .json / .zip / .png present the Open/Copy action sheet instead of
+        // immediately navigating away or hitting the local file downloader.
         let isExternalWeb = MarkdownContentView.isExternalWebURL(url)
         if isExternalWeb {
             let webURL = MarkdownContentView.canonicalWebURL(url)
-            if GitHubPRLinkExtractor.parse(url: webURL) != nil {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                selectedGitHubPRItem = IdentifiableURL(url: webURL)
-                return .handled
-            }
-            // Local/LAN/private/loopback/Tailscale addresses (e.g. http://10.0.0.152) link out directly
-            // to the device's default browser so they aren't trapped in out-of-process SFSafariViewController.
-            if MarkdownContentView.isLocalNetworkWebURL(webURL) {
-                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                UIApplication.shared.open(webURL, options: [:]) { opened in
-                    if !opened {
-                        Task { @MainActor in
-                            viewModel.openInAppBrowser(url: webURL)
-                        }
-                    }
-                }
-                return .handled
-            }
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            viewModel.openInAppBrowser(url: webURL)
+            pendingExternalLink = PendingExternalLink(url: webURL, displayTitle: nil)
             return .handled
         }
 

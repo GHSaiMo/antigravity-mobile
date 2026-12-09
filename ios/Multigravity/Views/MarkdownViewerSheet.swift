@@ -1,4 +1,6 @@
+import Foundation
 import SwiftUI
+import UIKit
 import PhotosUI
 import AVFoundation
 import CryptoKit
@@ -26,6 +28,7 @@ public struct MarkdownViewerSheet: View {
     @State private var isTranslatingMarkdown: Bool = false
     @State private var showOriginalMarkdown: Bool = false
     @State private var showRawLatexSource: Bool = false
+    @State private var pendingExternalLink: PendingExternalLink? = nil
     
     public init(
         data: MarkdownFileViewerData,
@@ -379,9 +382,18 @@ public struct MarkdownViewerSheet: View {
                 .ignoresSafeArea()
         }
         .environment(\.openURL, OpenURLAction { url in
+            if let copyEntry = InlineCopyActionRegistry.shared.resolve(url) {
+                performInlineCopy(copyEntry)
+                return .handled
+            }
+            if InlineCopyActionRegistry.isInternalCopyURL(url) {
+                return .handled
+            }
             if MarkdownContentView.isExternalWebURL(url) {
                 let webURL = MarkdownContentView.canonicalWebURL(url)
-                return .systemAction(webURL)
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                pendingExternalLink = PendingExternalLink(url: webURL, displayTitle: nil)
+                return .handled
             }
             let clean = url.absoluteString.trimmingCharacters(in: .whitespacesAndNewlines)
             let unescaped = clean.removingPercentEncoding ?? clean
@@ -422,6 +434,13 @@ public struct MarkdownViewerSheet: View {
             }
             return .systemAction
         })
+        .onChange(of: data.uri) { _, _ in
+            pendingExternalLink = nil
+        }
+        .externalLinkActionDialog(pending: $pendingExternalLink) { url in
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            UIApplication.shared.open(url)
+        }
         .sheet(isPresented: Binding(
             get: { previewQuickLookURL != nil },
             set: { if !$0 { previewQuickLookURL = nil } }
