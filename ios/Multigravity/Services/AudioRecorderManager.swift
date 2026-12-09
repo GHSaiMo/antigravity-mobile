@@ -1,6 +1,9 @@
 import Foundation
 import Observation
 import AVFoundation
+#if canImport(UIKit)
+import UIKit
+#endif
 
 extension Notification.Name {
     public static let audioRecordingDidFinishFromLiveActivity = Notification.Name("audioRecordingDidFinishFromLiveActivity")
@@ -46,6 +49,27 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     
     public override init() {
         super.init()
+        #if canImport(UIKit)
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                self?.pauseForBackgroundIfNeeded()
+            }
+        }
+        #endif
+    }
+
+    private func pauseForBackgroundIfNeeded() {
+        guard isRecording, !isPaused, let recorder = audioRecorder else { return }
+        if recorder.isRecording {
+            duration = max(duration, recorder.currentTime)
+            recorder.pause()
+        }
+        isPaused = true
+        ActivityManager.shared.updateRecordingActivity(isPaused: true, pausedDuration: duration)
     }
     
     public func startRecording(
@@ -187,6 +211,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
             isPaused = true
             ActivityManager.shared.updateRecordingActivity(isPaused: true, pausedDuration: duration)
         } else {
+            try? AVAudioSession.sharedInstance().setActive(true)
             recorder.record()
             isPaused = false
             ActivityManager.shared.updateRecordingActivity(isPaused: false, pausedDuration: duration)
