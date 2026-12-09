@@ -136,27 +136,37 @@ extension APIClient {
         if !isDemoEndpoint,
            let http = finalResponse as? HTTPURLResponse,
            http.statusCode == 426,
-           E2EECrypto.shared.isReady,
            let host = endpoint.host,
            !NetworkTransport.isLocalOrPrivateHost(host) {
-            E2EECrypto.shared.markHostRequiresE2EE(host)
-            do {
-                (finalData, finalResponse) = try await transport.uploadOverE2EE(
-                    request: request,
-                    fileURL: fileURL,
-                    onProgress: onProgress,
-                    streamUpload: { outerReq, encFileURL, progressHandler in
-                        try await Self.uploadViaStreamedURLSessionRaw(
-                            request: outerReq,
-                            fileURL: encFileURL,
-                            onProgress: progressHandler
-                        )
-                    }
-                )
-            } catch is CancellationError {
+            guard GatewayRuntimeState.shared.epoch == reqEpoch else {
                 throw CancellationError()
-            } catch {
-                throw APIError.networkError(error.localizedDescription)
+            }
+            if E2EECrypto.shared.isReady {
+                E2EECrypto.shared.markHostRequiresE2EE(host)
+                var retryRequest = request
+                if let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty {
+                    retryRequest.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+                } else {
+                    retryRequest.setValue(nil, forHTTPHeaderField: "Authorization")
+                }
+                do {
+                    (finalData, finalResponse) = try await transport.uploadOverE2EE(
+                        request: retryRequest,
+                        fileURL: fileURL,
+                        onProgress: onProgress,
+                        streamUpload: { outerReq, encFileURL, progressHandler in
+                            try await Self.uploadViaStreamedURLSessionRaw(
+                                request: outerReq,
+                                fileURL: encFileURL,
+                                onProgress: progressHandler
+                            )
+                        }
+                    )
+                } catch is CancellationError {
+                    throw CancellationError()
+                } catch {
+                    throw APIError.networkError(error.localizedDescription)
+                }
             }
         }
         

@@ -1749,6 +1749,7 @@ public final class AppSettings {
             deviceToken: isDemoMode ? nil : deviceToken,
             deviceID: isDemoMode ? nil : E2EECrypto.shared.currentDeviceID,
             e2eeKeyB64: isDemoMode ? nil : E2EECrypto.shared.currentDeviceKeyB64,
+            e2eeRequiredHosts: isDemoMode ? [] : E2EECrypto.shared.snapshotRequiredHosts(),
             preferClaude: preferClaude,
             selectedBucketRaw: selectedQuotaBucket.rawValue,
             paceCursorEnabled: shouldShowWeeklyPaceCursor,

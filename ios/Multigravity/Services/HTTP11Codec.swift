@@ -7,9 +7,11 @@ import Compression
 /// Pure Foundation so it can be compiled and tested on its own.
 nonisolated enum HTTP11Codec {
     static func buildRequestHead(_ request: URLRequest, url: URL, bareHost: String, keepAlive: Bool, contentLength: Int64) -> Data {
-        var path = url.path.isEmpty ? "/" : url.path
-        if let query = url.query, !query.isEmpty {
-            path += "?" + query
+        let urlComps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let encodedPath = urlComps?.percentEncodedPath ?? ""
+        var path = encodedPath.isEmpty ? "/" : encodedPath
+        if let encodedQuery = urlComps?.percentEncodedQuery, !encodedQuery.isEmpty {
+            path += "?" + encodedQuery
         }
         let method = request.httpMethod ?? "GET"
         let defaultPort = (url.scheme?.lowercased() == "https") ? 443 : 80

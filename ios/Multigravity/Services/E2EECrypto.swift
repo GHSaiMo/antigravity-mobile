@@ -88,6 +88,10 @@ public nonisolated final class E2EECrypto: Sendable {
         e2eeRequiredHostsLock.withLock { _ = $0.insert(clean) }
     }
 
+    public func snapshotRequiredHosts() -> [String] {
+        e2eeRequiredHostsLock.withLock { Array($0).sorted() }
+    }
+
     /// Resets per-gateway host capability caches when switching active gateway profiles.
     public func resetForGatewaySwitch(requiredHosts: [String]) {
         let cleaned = Set(requiredHosts.map { NetworkTransport.extractHost(from: $0) }.filter { !$0.isEmpty })
@@ -360,9 +364,11 @@ public nonisolated final class E2EECrypto: Sendable {
             throw E2EEError.missingCredentials
         }
 
-        var pathWithQuery = url.path.isEmpty ? "/" : url.path
-        if let query = url.query, !query.isEmpty {
-            pathWithQuery += "?\(query)"
+        let urlComps = URLComponents(url: url, resolvingAgainstBaseURL: false)
+        let encodedPath = urlComps?.percentEncodedPath ?? ""
+        var pathWithQuery = encodedPath.isEmpty ? "/" : encodedPath
+        if let encodedQuery = urlComps?.percentEncodedQuery, !encodedQuery.isEmpty {
+            pathWithQuery += "?\(encodedQuery)"
         }
 
         var headers = request.allHTTPHeaderFields ?? [:]
@@ -607,7 +613,8 @@ public nonisolated final class E2EECrypto: Sendable {
         let plain = try Self.decrypt(key: pairKey, frame: cipherBytes, aad: Self.pairFrameAAD(clientPubB64: clientPubB64, direction: "s2c"))
         guard let wrapped = try JSONSerialization.jsonObject(with: plain) as? [String: Any],
               let status = wrapped["status"] as? Int,
-              let bodyObj = wrapped["body"] else {
+              let bodyObj = wrapped["body"],
+              JSONSerialization.isValidJSONObject(bodyObj) else {
             throw E2EEError.invalidEnvelope
         }
         let bodyData = try JSONSerialization.data(withJSONObject: bodyObj)

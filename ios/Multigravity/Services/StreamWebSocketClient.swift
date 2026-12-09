@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 
 public enum StreamConnectionStatus: String, Sendable {
     case disconnected
@@ -303,6 +304,7 @@ public final class StreamWebSocketClient {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         }
 
+        let attemptAuthRejected = OSAllocatedUnfairLock(initialState: false)
         let task = GatewayWebSocketTask(
             request: request,
             requestTimeout: 15,
@@ -314,24 +316,41 @@ public final class StreamWebSocketClient {
                 }
             },
             onClose: { [weak self] in
+                let rejected = attemptAuthRejected.withLock { $0 }
                 Task { @MainActor [weak self] in
                     guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
+                    if rejected {
+                        self.handleAuthRejection()
+                        return
+                    }
                     print("[StreamWS] Stream connection closed by peer")
                     self.handleConnectionLoss()
                 }
             },
             onFail: { [weak self] error in
+                let rejected = attemptAuthRejected.withLock { $0 }
                 Task { @MainActor [weak self] in
                     guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
                     let errDesc = error.localizedDescription
                     print("[StreamWS] Connection failed: \(errDesc)")
-                    if errDesc.contains(" 401") || errDesc.contains(" 403") || errDesc.contains("4001") || errDesc.contains("4003") {
-                        self.isIntentionallyClosed = true
-                        self.updateStatus(.failed)
-                        self.cleanupCurrentSocket()
+                    if rejected || errDesc.contains(" 401") || errDesc.contains(" 403") || errDesc.contains("4001") || errDesc.contains("4003") {
+                        self.handleAuthRejection()
                         return
                     }
                     self.handleConnectionLoss()
+                }
+            },
+            onAuthRejected: { [weak self] in
+                attemptAuthRejected.withLock { $0 = true }
+                Task { @MainActor [weak self] in
+                    guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
+                    self.handleAuthRejection()
+                }
+            },
+            onRelayUnavailable: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
+                    await ConnectionManager.shared.probeEndpoints()
                 }
             }
         )
@@ -471,6 +490,14 @@ public final class StreamWebSocketClient {
         }
     }
 
+    private func handleAuthRejection() {
+        isIntentionallyClosed = true
+        reconnectTask?.cancel()
+        reconnectTask = nil
+        updateStatus(.failed)
+        cleanupCurrentSocket()
+    }
+
     private func handleConnectionLoss() {
         if !isIntentionallyClosed {
             DiagnosticLogStore.shared.record(tag: "StreamWS", message: "Connection lost (attempt=\(reconnectAttempt + 1))", level: "WARN")
@@ -484,16 +511,18 @@ public final class StreamWebSocketClient {
 
         guard !isIntentionallyClosed else { return }
 
+        let gen = self.connectionGeneration
         reconnectTask?.cancel()
         reconnectTask = Task { [weak self] in
-            guard let self, !self.isIntentionallyClosed else { return }
+            guard let self, !Task.isCancelled, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
             self.reconnectAttempt += 1
             let baseDelay = min(2.5 * pow(2.0, Double(min(self.reconnectAttempt - 1, 5))), 60.0)
             let delay = baseDelay * Double.random(in: 0.75...1.25)
             let delayNano = UInt64(delay * 1_000_000_000)
             try? await Task.sleep(nanoseconds: delayNano)
-            guard !self.isIntentionallyClosed else { return }
+            guard !Task.isCancelled, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
             await ConnectionManager.shared.probeEndpoints()
+            guard !Task.isCancelled, self.connectionGeneration == gen, !self.isIntentionallyClosed else { return }
             print("[StreamWS] Reconnecting to stream... (attempt \(self.reconnectAttempt))")
             self.startConnection()
         }

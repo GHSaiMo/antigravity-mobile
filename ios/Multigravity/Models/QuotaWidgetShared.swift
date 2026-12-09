@@ -2,6 +2,7 @@ import AppIntents
 import CryptoKit
 import Foundation
 import os
+import Security
 import WidgetKit
 
 // MARK: - Shared Constants
@@ -711,6 +712,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
     public let deviceToken: String?
     public let deviceID: String?
     public let e2eeKeyB64: String?
+    public let e2eeRequiredHosts: [String]
     public let preferClaude: Bool
     public let selectedBucketRaw: String?
     public let paceCursorEnabled: Bool
@@ -724,6 +726,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         deviceToken: String?,
         deviceID: String? = nil,
         e2eeKeyB64: String? = nil,
+        e2eeRequiredHosts: [String] = [],
         preferClaude: Bool,
         selectedBucketRaw: String? = nil,
         paceCursorEnabled: Bool = true,
@@ -736,6 +739,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         self.deviceToken = deviceToken
         self.deviceID = deviceID
         self.e2eeKeyB64 = e2eeKeyB64
+        self.e2eeRequiredHosts = e2eeRequiredHosts
         self.preferClaude = preferClaude
         self.selectedBucketRaw = selectedBucketRaw
         self.paceCursorEnabled = paceCursorEnabled
@@ -746,7 +750,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case candidateBaseURLs, deviceToken, deviceID, e2eeKeyB64, preferClaude
+        case candidateBaseURLs, deviceToken, deviceID, e2eeKeyB64, e2eeRequiredHosts, preferClaude
         case selectedBucketRaw, paceCursorEnabled, isEmailMasked
         case isDemoMode, isPaired, updatedAt
     }
@@ -757,6 +761,7 @@ nonisolated public struct QuotaWidgetEndpointConfig: Codable, Sendable {
         deviceToken = try c.decodeIfPresent(String.self, forKey: .deviceToken)
         deviceID = try c.decodeIfPresent(String.self, forKey: .deviceID)
         e2eeKeyB64 = try c.decodeIfPresent(String.self, forKey: .e2eeKeyB64)
+        e2eeRequiredHosts = try c.decodeIfPresent([String].self, forKey: .e2eeRequiredHosts) ?? []
         preferClaude = try c.decodeIfPresent(Bool.self, forKey: .preferClaude) ?? false
         selectedBucketRaw = try c.decodeIfPresent(String.self, forKey: .selectedBucketRaw)
         paceCursorEnabled = try c.decodeIfPresent(Bool.self, forKey: .paceCursorEnabled) ?? true
@@ -1151,12 +1156,22 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             return (devID, rawKey)
         }()
 
+        func generateWidgetRequestID() -> String {
+            var bytes = [UInt8](repeating: 0, count: 16)
+            if SecRandomCopyBytes(kSecRandomDefault, bytes.count, &bytes) == errSecSuccess {
+                return bytes.map { String(format: "%02x", $0) }.joined()
+            }
+            return UUID().uuidString.replacingOccurrences(of: "-", with: "").lowercased()
+        }
+
         func sendEncrypted(deviceID: String, key: Data) async -> Data? {
             struct InnerReq: Encodable {
                 let m: String
                 let p: String
                 let h: [String: String]?
                 let b: String?
+                let ts: Int64
+                let id: String
             }
             struct InnerResp: Decodable {
                 let s: Int
@@ -1167,7 +1182,9 @@ nonisolated public final class QuotaWidgetStore: Sendable {
                 m: method,
                 p: normalizedPath,
                 h: headers.isEmpty ? nil : headers,
-                b: body.flatMap { $0.isEmpty ? nil : $0.base64EncodedString() }
+                b: body.flatMap { $0.isEmpty ? nil : $0.base64EncodedString() },
+                ts: Int64((Date().timeIntervalSince1970 * 1000.0).rounded()),
+                id: generateWidgetRequestID()
             )
             guard let plain = try? JSONEncoder().encode(inner),
                   let sealed = try? AES.GCM.seal(
@@ -1232,7 +1249,14 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             return data.count <= maxExtensionPayloadBytes ? data : nil
         }
 
-        if baseURL.scheme?.lowercased() == "https", host.hasPrefix("r-"), let creds = hasE2EE {
+        let requiredHosts = Set(
+            config.e2eeRequiredHosts
+                .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
+                .filter { !$0.isEmpty }
+        )
+        if baseURL.scheme?.lowercased() == "https",
+           (host.hasPrefix("r-") || requiredHosts.contains(host)),
+           let creds = hasE2EE {
             return await sendEncrypted(deviceID: creds.deviceID, key: creds.key)
         }
 

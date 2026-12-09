@@ -1,5 +1,6 @@
 import Foundation
 import Observation
+import os
 import UIKit
 
 /// Listens for conversation-list change hints and gateway heartbeats from `/gateway/events`.
@@ -247,11 +248,16 @@ public final class ConversationEventsClient {
         return await withCheckedContinuation { (continuation: CheckedContinuation<Bool, Never>) in
             var opened = false
             var finished = false
+            let attemptAuthRejected = OSAllocatedUnfairLock(initialState: false)
 
             let finish: @MainActor () -> Void = { [weak self] in
                 guard !finished else { return }
                 finished = true
+                let rejected = attemptAuthRejected.withLock { $0 }
                 if let self, self.generation == gen {
+                    if rejected {
+                        self.currentAuthRejected = true
+                    }
                     self.finishCurrent = nil
                     self.tearDown()
                     self.setConnected(false)
@@ -300,6 +306,7 @@ public final class ConversationEventsClient {
                     }
                 },
                 onAuthRejected: { [weak self] in
+                    attemptAuthRejected.withLock { $0 = true }
                     Task { @MainActor [weak self] in
                         self?.currentAuthRejected = true
                     }

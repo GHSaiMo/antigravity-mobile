@@ -83,8 +83,10 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
            let deviceID = E2EECrypto.shared.currentDeviceID,
            let key = E2EECrypto.shared.currentDeviceKey,
            let host = rawURL.host {
-            var innerPath = rawURL.path.isEmpty ? "/" : rawURL.path
-            if let q = rawURL.query, !q.isEmpty {
+            let rawComps = URLComponents(url: rawURL, resolvingAgainstBaseURL: false)
+            let encodedPath = rawComps?.percentEncodedPath ?? ""
+            var innerPath = encodedPath.isEmpty ? "/" : encodedPath
+            if let q = rawComps?.percentEncodedQuery, !q.isEmpty {
                 innerPath += "?\(q)"
             }
             var innerHeaders = request.allHTTPHeaderFields ?? [:]
@@ -196,11 +198,15 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
     }
 
     deinit {
-        if case .urlSession(let hub, let task) = engine {
+        switch engine {
+        case .urlSession(let hub, let task):
             hub.unregister(taskIdentifier: task.taskIdentifier)
             if task.state == .running || task.state == .suspended {
                 task.cancel(with: .goingAway, reason: nil)
             }
+        case .nwConnection(let connection):
+            connection.stateUpdateHandler = nil
+            connection.cancel()
         }
     }
 

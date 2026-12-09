@@ -370,7 +370,7 @@ public nonisolated final class NetworkTransport: Sendable {
            path.contains("gateway/cascade/new") ||
            path.contains("gateway/btw/start") ||
            path.contains("gateway/btw/reply") ||
-           path.contains("gateway/interaction/submit") {
+           path.contains("gateway/cascade/interaction") {
             return true
         }
         return false
@@ -1729,7 +1729,10 @@ public nonisolated final class NetworkTransport: Sendable {
         sec_protocol_options_set_tls_server_name(tlsOptions.securityProtocolOptions, bareHost)
         let parameters = NWParameters(tls: tlsOptions)
         
-        let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 443)) ?? .https
+        guard let portNum = UInt16(exactly: url.port ?? 443),
+              let port = NWEndpoint.Port(rawValue: portNum) else {
+            throw URLError(.badURL)
+        }
         
         for attempt in 0..<2 {
             let (connection, isReused) = await AcceleratedConnectionPool.shared.acquire(
@@ -1805,7 +1808,10 @@ public nonisolated final class NetworkTransport: Sendable {
             throw CancellationError()
         }
         let bareHost = (url.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        guard !bareHost.isEmpty, Self.isLocalOrPrivateHost(bareHost), let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 80)) else {
+        guard !bareHost.isEmpty,
+              Self.isLocalOrPrivateHost(bareHost),
+              let portNum = UInt16(exactly: url.port ?? 80),
+              let port = NWEndpoint.Port(rawValue: portNum) else {
             throw URLError(.appTransportSecurityRequiresSecureConnection)
         }
         if let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty,
@@ -1862,7 +1868,10 @@ public nonisolated final class NetworkTransport: Sendable {
         guard let anycastIP = CloudflareAnycastAccelerator.verifiedPrimaryIP else {
             throw URLError(.cannotFindHost)
         }
-        let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 443)) ?? .https
+        guard let portNum = UInt16(exactly: url.port ?? 443),
+              let port = NWEndpoint.Port(rawValue: portNum) else {
+            throw URLError(.badURL)
+        }
 
         let connection = NWConnection(host: NWEndpoint.Host(anycastIP), port: port, using: parameters)
         try await Self.waitUntilReady(connection, timeout: req.timeoutInterval > 0 ? min(req.timeoutInterval, 10) : 10)
@@ -1946,7 +1955,10 @@ public nonisolated final class NetworkTransport: Sendable {
             throw CancellationError()
         }
         let bareHost = (url.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        guard !bareHost.isEmpty, Self.isLocalOrPrivateHost(bareHost), let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 80)) else {
+        guard !bareHost.isEmpty,
+              Self.isLocalOrPrivateHost(bareHost),
+              let portNum = UInt16(exactly: url.port ?? 80),
+              let port = NWEndpoint.Port(rawValue: portNum) else {
             throw URLError(.appTransportSecurityRequiresSecureConnection)
         }
         if let token = KeychainHelper.shared.read(key: .deviceToken), !token.isEmpty,
@@ -2116,7 +2128,10 @@ public nonisolated final class NetworkTransport: Sendable {
             throw URLError(.badURL)
         }
         let bareHost = (url.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
-        guard !bareHost.isEmpty, Self.isLocalOrPrivateHost(bareHost), let port = NWEndpoint.Port(rawValue: UInt16(url.port ?? 80)) else {
+        guard !bareHost.isEmpty,
+              Self.isLocalOrPrivateHost(bareHost),
+              let portNum = UInt16(exactly: url.port ?? 80),
+              let port = NWEndpoint.Port(rawValue: portNum) else {
             throw URLError(.appTransportSecurityRequiresSecureConnection)
         }
 

@@ -66,6 +66,7 @@ struct ConversationEventFrame: Equatable {
             var upsertedRaw: [String: Data] = [:]
             if let upDict = deltaDict["upserted"] as? [String: Any] {
                 for (cid, rawVal) in upDict {
+                    guard JSONSerialization.isValidJSONObject(rawVal) else { continue }
                     if let rawItemData = try? JSONSerialization.data(withJSONObject: rawVal) {
                         upsertedRaw[cid] = rawItemData
                     }

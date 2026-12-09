@@ -76,8 +76,10 @@ public struct FieldLogExportResult: Sendable {
 // MARK: - Async-Signal-Safe POSIX Crash Trampoline
 
 private let mgyCapturedSignals: [Int32] = [SIGABRT, SIGILL, SIGSEGV, SIGBUS, SIGFPE, SIGTRAP]
+private let mgySignalBacktraceCapacity: Int32 = 64
 private nonisolated(unsafe) var mgySignalCrashPathC: UnsafeMutablePointer<CChar>? = nil
 private nonisolated(unsafe) var mgySignalMetaHeaderC: UnsafeMutablePointer<CChar>? = nil
+private nonisolated(unsafe) var mgySignalBacktraceBuffer: UnsafeMutablePointer<UnsafeMutableRawPointer?>? = nil
 private nonisolated(unsafe) var mgySignalHandlingActive: Int32 = 0
 
 private func mgyWriteCStr(_ fd: Int32, _ s: UnsafePointer<CChar>) {
@@ -131,16 +133,10 @@ private func mgyPOSIXSignalHandler(_ sig: Int32) {
                 mgyWriteCStr(fd, metaPtr)
             }
             mgyWriteStatic(fd, "-- backtrace --\n")
-            var frames = [UnsafeMutableRawPointer?](repeating: nil, count: 64)
-            let count = frames.withUnsafeMutableBufferPointer { buf -> Int32 in
-                guard let base = buf.baseAddress else { return 0 }
-                return backtrace(base, Int32(buf.count))
-            }
-            if count > 0 {
-                frames.withUnsafeMutableBufferPointer { buf in
-                    if let base = buf.baseAddress {
-                        backtrace_symbols_fd(base, count, fd)
-                    }
+            if let framesBase = mgySignalBacktraceBuffer {
+                let count = backtrace(framesBase, mgySignalBacktraceCapacity)
+                if count > 0 {
+                    backtrace_symbols_fd(framesBase, count, fd)
                 }
             }
             _ = Darwin.close(fd)
@@ -554,6 +550,11 @@ public final class DiagnosticLogStore: @unchecked Sendable {
         }
         if mgySignalMetaHeaderC == nil {
             mgySignalMetaHeaderC = strdup(metaStr)
+        }
+        if mgySignalBacktraceBuffer == nil {
+            let buf = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: Int(mgySignalBacktraceCapacity))
+            buf.initialize(repeating: nil, count: Int(mgySignalBacktraceCapacity))
+            mgySignalBacktraceBuffer = buf
         }
 
         for sig in mgyCapturedSignals {
