@@ -1,12 +1,12 @@
 package inspector
 
 import (
-	"log/slog"
 	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -236,6 +236,9 @@ func (i *Inspector) SetTargetScope(scope TargetScope) {
 
 // LastFailureReason returns the latest sanitized failure reason when disconnected ("" when healthy).
 func (i *Inspector) LastFailureReason() string {
+	if i == nil {
+		return ""
+	}
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	if i.current != nil && i.current.IsHealthy && i.current.Port > 0 {
@@ -378,6 +381,9 @@ func (i *Inspector) OnUpdate(fn func(InstanceInfo)) {
 
 // Current returns the current instance info (copy).
 func (i *Inspector) Current() *InstanceInfo {
+	if i == nil {
+		return nil
+	}
 	i.mu.RLock()
 	defer i.mu.RUnlock()
 	if i.current == nil {
@@ -530,20 +536,20 @@ func (i *Inspector) probeManagedCandidate(mc *ManagedCandidate, prio int) (*Inst
 	for _, port := range ports {
 		if i.verify(port, token) {
 			return &InstanceInfo{
-					PID:          mc.PID,
-					Port:         port,
-					CSRFToken:    token,
-					DiscoveredAt: time.Now(),
-					IsHealthy:    true,
-					AppDataDir:   appDataDir,
-					IsCLI:        mc.IsCLI || IsAntigravityCLIDataDir(appDataDir),
-				}, instanceMeta{
-					pid:        mc.PID,
-					port:       port,
-					csrfToken:  token,
-					fromDaemon: false,
-					priority:   prio,
-				}
+				PID:          mc.PID,
+				Port:         port,
+				CSRFToken:    token,
+				DiscoveredAt: time.Now(),
+				IsHealthy:    true,
+				AppDataDir:   appDataDir,
+				IsCLI:        mc.IsCLI || IsAntigravityCLIDataDir(appDataDir),
+			}, instanceMeta{
+				pid:        mc.PID,
+				port:       port,
+				csrfToken:  token,
+				fromDaemon: false,
+				priority:   prio,
+			}
 		}
 	}
 	return nil, instanceMeta{}
@@ -1265,23 +1271,23 @@ func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, c
 				}
 				// Upgrade fallback connection metadata in place (already verified healthy).
 				return &InstanceInfo{
-						PID:          cand.PID,
-						Port:         cand.HTTPSPort,
-						CSRFToken:    cand.CSRFToken,
-						DiscoveredAt: curr.DiscoveredAt,
-						IsHealthy:    true,
-						Version:      cand.LSVersion,
-						AppDataDir:   cand.AppDataDir,
-						IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
-					}, instanceMeta{
-						pid:        cand.PID,
-						port:       cand.HTTPSPort,
-						csrfToken:  cand.CSRFToken,
-						fromDaemon: true,
-						sourceRank: cand.SourceRank,
-						priority:   cand.Priority,
-						isHub:      cand.IsHub,
-					}
+					PID:          cand.PID,
+					Port:         cand.HTTPSPort,
+					CSRFToken:    cand.CSRFToken,
+					DiscoveredAt: curr.DiscoveredAt,
+					IsHealthy:    true,
+					Version:      cand.LSVersion,
+					AppDataDir:   cand.AppDataDir,
+					IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
+				}, instanceMeta{
+					pid:        cand.PID,
+					port:       cand.HTTPSPort,
+					csrfToken:  cand.CSRFToken,
+					fromDaemon: true,
+					sourceRank: cand.SourceRank,
+					priority:   cand.Priority,
+					isHub:      cand.IsHub,
+				}
 			}
 
 			if !daemonCandidatePreemptsCurrent(cand, currMeta) {
@@ -1296,25 +1302,24 @@ func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, c
 
 		if i.verify(cand.HTTPSPort, cand.CSRFToken) {
 			return &InstanceInfo{
-					PID:          cand.PID,
-					Port:         cand.HTTPSPort,
-					CSRFToken:    cand.CSRFToken,
-					DiscoveredAt: time.Now(),
-					IsHealthy:    true,
-					Version:      cand.LSVersion,
-					AppDataDir:   cand.AppDataDir,
-					IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
-				}, instanceMeta{
-					pid:        cand.PID,
-					port:       cand.HTTPSPort,
-					csrfToken:  cand.CSRFToken,
-					fromDaemon: true,
-					sourceRank: cand.SourceRank,
-					priority:   cand.Priority,
-					isHub:      cand.IsHub,
-				}
+				PID:          cand.PID,
+				Port:         cand.HTTPSPort,
+				CSRFToken:    cand.CSRFToken,
+				DiscoveredAt: time.Now(),
+				IsHealthy:    true,
+				Version:      cand.LSVersion,
+				AppDataDir:   cand.AppDataDir,
+				IsCLI:        IsAntigravityCLIProcess("", cand.CommandLine) || IsAntigravityCLIDataDir(cand.AppDataDir),
+			}, instanceMeta{
+				pid:        cand.PID,
+				port:       cand.HTTPSPort,
+				csrfToken:  cand.CSRFToken,
+				fromDaemon: true,
+				sourceRank: cand.SourceRank,
+				priority:   cand.Priority,
+				isHub:      cand.IsHub,
+			}
 		}
 	}
 	return nil, instanceMeta{}
 }
-
