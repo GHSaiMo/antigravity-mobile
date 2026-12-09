@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	stdpath "path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -1430,8 +1431,8 @@ func isPathUnderDirForOS(goos, p, dir string) bool {
 		normD = strings.ReplaceAll(dTrim, "/", `\`)
 	} else {
 		sep = "/"
-		normP = filepath.Clean(pTrim)
-		normD = filepath.Clean(dTrim)
+		normP = stdpath.Clean(strings.ReplaceAll(pTrim, `\`, "/"))
+		normD = stdpath.Clean(strings.ReplaceAll(dTrim, `\`, "/"))
 	}
 	if len(normD) > 1 && !(goos == "windows" && len(normD) == 3 && isWindowsDriveLetter(normD[0]) && normD[1] == ':' && normD[2] == '\\') {
 		normD = strings.TrimRight(normD, sep)
@@ -1456,8 +1457,8 @@ func relativeSlashPathUnderDirForOS(goos, root, target string) (string, bool) {
 		normRoot = strings.ReplaceAll(strings.TrimSpace(root), `\`, "/")
 		normTarget = strings.ReplaceAll(strings.TrimSpace(target), `\`, "/")
 	} else {
-		normRoot = filepath.ToSlash(filepath.Clean(root))
-		normTarget = filepath.ToSlash(filepath.Clean(target))
+		normRoot = stdpath.Clean(strings.ReplaceAll(strings.TrimSpace(root), `\`, "/"))
+		normTarget = stdpath.Clean(strings.ReplaceAll(strings.TrimSpace(target), `\`, "/"))
 	}
 	normRoot = strings.TrimRight(normRoot, "/")
 	normTarget = strings.TrimRight(normTarget, "/")

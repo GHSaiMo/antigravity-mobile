@@ -2,6 +2,7 @@ package service
 
 import (
 	"fmt"
+	"path"
 	"path/filepath"
 	"strings"
 )
@@ -57,8 +58,9 @@ func RenderLinuxUnit(cfg InstallConfig, homeDir string) (string, error) {
 	}
 
 	pathParts := []string{"/usr/local/bin", "/usr/bin", "/bin"}
-	if strings.TrimSpace(homeDir) != "" {
-		pathParts = append([]string{filepath.Join(homeDir, ".local", "bin")}, pathParts...)
+	if trimmedHome := strings.TrimSpace(homeDir); trimmedHome != "" {
+		posixHome := strings.ReplaceAll(trimmedHome, `\`, "/")
+		pathParts = append([]string{path.Join(posixHome, ".local", "bin")}, pathParts...)
 	}
 
 	unit := fmt.Sprintf(`[Unit]

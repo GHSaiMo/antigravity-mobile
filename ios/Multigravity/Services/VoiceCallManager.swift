@@ -639,17 +639,17 @@ public final class VoiceCallManager {
             resourceTimeout: 3600,
             waitsForConnectivity: false,
             onOpen: { [weak self] in
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     self?.handleSocketDidOpen(generation: gen)
                 }
             },
             onClose: { [weak self] in
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     self?.handleSocketDidClose(generation: gen)
                 }
             },
             onFail: { [weak self] error in
-                Task { @MainActor in
+                Task { @MainActor [weak self] in
                     self?.handleSocketDidFail(error: error, generation: gen)
                 }
             }

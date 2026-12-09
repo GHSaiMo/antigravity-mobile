@@ -856,7 +856,9 @@ public struct ChatView: View {
     @ViewBuilder
     private func applyLifecycleModifiers<Content: View>(_ content: Content) -> some View {
         applyDiscoveryTooltipModifiers(
-            applyCoreLifecycleModifiers(content)
+            applyBubblePresentationModifiers(
+                applyCoreLifecycleModifiers(content)
+            )
         )
     }
 
@@ -981,6 +983,11 @@ public struct ChatView: View {
                     voiceCall.updatePlanModel(viewModel.activeModel)
                 }
             }
+    }
+
+    @ViewBuilder
+    private func applyBubblePresentationModifiers<Content: View>(_ content: Content) -> some View {
+        content
             // Keep hoisted bubble modals inside `.environment(\.openURL / \.currentCascadeId)` so
             // presented sheets (e.g. MessageShareCardSheet) inherit both values just as they did inside MessageBubbleView.
             .fullScreenCover(item: $previewBubbleGallery) { gallery in

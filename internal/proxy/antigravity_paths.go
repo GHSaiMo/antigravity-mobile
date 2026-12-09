@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"os"
+	stdpath "path"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -36,21 +37,23 @@ func isPathWithinHome(home, path string) bool {
 	return isPathWithinHomeForOS(runtime.GOOS, home, path)
 }
 
-func isPathWithinHomeForOS(goos, home, path string) bool {
-	if home == "" || path == "" {
+func isPathWithinHomeForOS(goos, home, target string) bool {
+	if strings.TrimSpace(home) == "" || strings.TrimSpace(target) == "" {
 		return false
 	}
-	cleanHome := filepath.Clean(home)
-	cleanPath := filepath.Clean(path)
+	cleanHome := stdpath.Clean(strings.ReplaceAll(strings.TrimSpace(home), `\`, "/"))
+	cleanPath := stdpath.Clean(strings.ReplaceAll(strings.TrimSpace(target), `\`, "/"))
 	if goos == "windows" {
 		cleanHome = strings.ToLower(cleanHome)
 		cleanPath = strings.ToLower(cleanPath)
 	}
-	rel, err := filepath.Rel(cleanHome, cleanPath)
-	if err != nil {
-		return false
+	if cleanPath == cleanHome {
+		return true
 	}
-	return rel == "." || (rel != ".." && !strings.HasPrefix(rel, ".."+string(filepath.Separator)))
+	if cleanHome == "/" {
+		return strings.HasPrefix(cleanPath, "/")
+	}
+	return strings.HasPrefix(cleanPath, cleanHome+"/")
 }
 
 func explicitAntigravityDataDirEnv() string {

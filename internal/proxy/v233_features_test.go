@@ -367,6 +367,18 @@ func TestBtwSideQuestionLifecycleAndHiddenFromMainList(t *testing.T) {
 }
 
 func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
+	home := setupIsolatedProxyHome(t)
+	routerPath := filepath.Join(home, "router.go")
+	if err := os.WriteFile(routerPath, []byte("package main\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	hubDir := filepath.Join(home, "hub")
+	if err := os.MkdirAll(hubDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	routerURI := filePathToURI(routerPath)
+	hubURI := filePathToURI(hubDir)
+
 	var startCalls atomic.Int32
 	var lastItems []interface{}
 	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
@@ -402,11 +414,11 @@ func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
 
 	// 2. /gateway/btw/start with contextItems (even with empty question) succeeds and normalizes TextOrScopeItem.
 	okRec := httptest.NewRecorder()
-	p.ServeHTTP(okRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(`{
+	p.ServeHTTP(okRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/start", strings.NewReader(fmt.Sprintf(`{
 		"parentCascadeId":"main-1",
 		"question":"",
-		"contextItems":[{"type":"file","label":"router.go","uri":"file:///tmp/router.go"}]
-	}`)))
+		"contextItems":[{"type":"file","label":"router.go","uri":%q}]
+	}`, routerURI))))
 	if okRec.Code != http.StatusOK {
 		t.Fatalf("btw/start with contextItems failed: %d %s", okRec.Code, okRec.Body.String())
 	}
@@ -418,7 +430,7 @@ func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
 		m, _ := it.(map[string]interface{})
 		inner, _ := m["item"].(map[string]interface{})
 		fileObj, _ := inner["file"].(map[string]interface{})
-		if fileObj != nil && fileObj["absoluteUri"] == "file:///tmp/router.go" {
+		if fileObj != nil && fileObj["absoluteUri"] == routerURI {
 			foundFileScope = true
 		}
 	}
@@ -429,11 +441,11 @@ func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
 	// 3. /gateway/btw/reply also normalizes contextItems.
 	lastItems = nil
 	repRec := httptest.NewRecorder()
-	p.ServeHTTP(repRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/reply", strings.NewReader(`{
+	p.ServeHTTP(repRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/reply", strings.NewReader(fmt.Sprintf(`{
 		"cascadeId":"side-ctx-1",
 		"message":"inspect dir",
-		"contextItems":[{"type":"directory","label":"hub","uri":"file:///tmp/hub"}]
-	}`)))
+		"contextItems":[{"type":"directory","label":"hub","uri":%q}]
+	}`, hubURI))))
 	if repRec.Code != http.StatusOK {
 		t.Fatalf("btw/reply with contextItems failed: %d %s", repRec.Code, repRec.Body.String())
 	}
@@ -442,7 +454,7 @@ func TestBtwStartAndReplyContextItemsAndImageValidation(t *testing.T) {
 		m, _ := it.(map[string]interface{})
 		inner, _ := m["item"].(map[string]interface{})
 		dirObj, _ := inner["directory"].(map[string]interface{})
-		if dirObj != nil && dirObj["absoluteUri"] == "file:///tmp/hub" {
+		if dirObj != nil && dirObj["absoluteUri"] == hubURI {
 			foundDirScope = true
 		}
 	}

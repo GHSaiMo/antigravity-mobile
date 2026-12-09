@@ -929,7 +929,7 @@ conn.close()
 		if err := os.WriteFile(mdFile+".metadata.json", []byte(`{"summary":"My Design","userFacing":true}`), 0o600); err != nil {
 			t.Fatal(err)
 		}
-		encodedURI := "file://" + strings.ReplaceAll(filepath.ToSlash(mdFile), " ", "%20")
+		encodedURI := filePathToURI(mdFile)
 		arts := extractArtifactsFromText(fmt.Sprintf("See [Design](%s)", encodedURI))
 		if len(arts) != 1 || arts[0].Summary != "My Design" {
 			t.Fatalf("expected percent-encoded brain artifact to load metadata via uriToFilePath, got %+v", arts)
