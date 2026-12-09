@@ -152,3 +152,106 @@ func TestGzipHandlerSmartBufferingWithoutContentLength(t *testing.T) {
 		}
 	})
 }
+
+func TestGzipHandlerWeakensStrongETagOnDynamicGzip(t *testing.T) {
+	big := strings.Repeat(`{"item":"value"},`, 200)
+
+	t.Run("strong ETag weakened when dynamically gzipped", func(t *testing.T) {
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("ETag", `"v1-strong"`)
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write([]byte(big))
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/etag", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("expected gzip, got %q", rec.Header().Get("Content-Encoding"))
+		}
+		if got := rec.Header().Get("ETag"); got != `W/"v1-strong"` {
+			t.Fatalf("expected weakened ETag W/\"v1-strong\", got %q", got)
+		}
+	})
+
+	t.Run("already weak ETag not double-prefixed", func(t *testing.T) {
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("ETag", `W/"v1-weak"`)
+			_, _ = w.Write([]byte(big))
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/etag-weak", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if got := rec.Header().Get("ETag"); got != `W/"v1-weak"` {
+			t.Fatalf("expected W/\"v1-weak\", got %q", got)
+		}
+	})
+
+	t.Run("small uncompressed body preserves strong ETag", func(t *testing.T) {
+		h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			w.Header().Set("ETag", `"small-strong"`)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+		}))
+		req := httptest.NewRequest(http.MethodGet, "/api/etag-small", nil)
+		req.Header.Set("Accept-Encoding", "gzip")
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, req)
+
+		if rec.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("expected uncompressed small body, got %q", rec.Header().Get("Content-Encoding"))
+		}
+		if got := rec.Header().Get("ETag"); got != `"small-strong"` {
+			t.Fatalf("expected strong ETag preserved, got %q", got)
+		}
+	})
+}
+
+type statusRecordingWriter struct {
+	header   http.Header
+	statuses []int
+	body     strings.Builder
+}
+
+func (w *statusRecordingWriter) Header() http.Header         { return w.header }
+func (w *statusRecordingWriter) WriteHeader(statusCode int)  { w.statuses = append(w.statuses, statusCode) }
+func (w *statusRecordingWriter) Write(p []byte) (int, error) { return w.body.Write(p) }
+
+func TestGzipHandlerPassesThrough1xxInformationalHeaders(t *testing.T) {
+	big := strings.Repeat("hello-early-hints-", 120)
+	h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Add("Link", `</style.css>; rel=preload; as=style`)
+		w.WriteHeader(http.StatusEarlyHints)
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(big))
+	}))
+	req := httptest.NewRequest(http.MethodGet, "/api/early-hints", nil)
+	req.Header.Set("Accept-Encoding", "gzip")
+	rw := &statusRecordingWriter{header: make(http.Header)}
+	h.ServeHTTP(rw, req)
+
+	if len(rw.statuses) != 2 || rw.statuses[0] != http.StatusEarlyHints || rw.statuses[1] != http.StatusOK {
+		t.Fatalf("expected statuses [103 200], got %v", rw.statuses)
+	}
+	if rw.Header().Get("Content-Encoding") != "gzip" {
+		t.Fatalf("expected final 200 body to be gzipped, got %q", rw.Header().Get("Content-Encoding"))
+	}
+	gr, err := gzip.NewReader(strings.NewReader(rw.body.String()))
+	if err != nil {
+		t.Fatalf("gzip.NewReader: %v", err)
+	}
+	defer gr.Close()
+	decoded, err := io.ReadAll(gr)
+	if err != nil {
+		t.Fatalf("io.ReadAll: %v", err)
+	}
+	if string(decoded) != big {
+		t.Fatalf("decoded length=%d, want %d", len(decoded), len(big))
+	}
+}

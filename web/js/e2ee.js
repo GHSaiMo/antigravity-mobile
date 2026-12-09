@@ -119,8 +119,19 @@
   let cachedAesKey = null;
   let cachedAesKeyB64 = null;
   const serverCaps = new Set();
+  const sidecarMuxClients = new Map();
   const SS_SERVER_CAPS = "mgy_e2ee_server_caps";
   let clockOffsetMs = 0;
+
+  function persistServerCaps() {
+    try {
+      if (serverCaps.size > 0) {
+        sessionStorage.setItem(SS_SERVER_CAPS, Array.from(serverCaps).join(","));
+      } else {
+        sessionStorage.removeItem(SS_SERVER_CAPS);
+      }
+    } catch (_) {}
+  }
 
   function observeCapsFromHeader(raw) {
     if (!raw || typeof raw !== "string") return;
@@ -133,9 +144,7 @@
       }
     });
     if (added) {
-      try {
-        sessionStorage.setItem(SS_SERVER_CAPS, Array.from(serverCaps).join(","));
-      } catch (_) {}
+      persistServerCaps();
     }
   }
 
@@ -430,16 +439,38 @@
     syncCredsToSW();
   }
 
+  function closeAllSidecarMuxClients() {
+    if (!sidecarMuxClients || sidecarMuxClients.size === 0) return;
+    const clients = Array.from(sidecarMuxClients.values());
+    sidecarMuxClients.clear();
+    for (let i = 0; i < clients.length; i++) {
+      const client = clients[i];
+      if (!client) continue;
+      try { client.clearReaper?.(); } catch (_) {}
+      try { client.failAll?.(new TypeError("e2ee_credentials_cleared")); } catch (_) {}
+      try { client.clearIdle?.(); } catch (_) {}
+      const ws = client.sock;
+      client.sock = null;
+      client.sockPromise = null;
+      if (ws) {
+        try { ws.close(1000, "e2ee_logout"); } catch (_) {}
+      }
+    }
+  }
+
   function clearStoredCreds() {
     try {
       localStorage.removeItem(LS_DEVICE_ID);
       localStorage.removeItem(LS_KEY_B64);
       localStorage.removeItem(LS_BEARER);
       localStorage.removeItem(LS_PORTAL_SYNCED);
+      localStorage.removeItem(LS_PORTAL);
+      sessionStorage.removeItem(SS_PORTAL_SYNC_TRIED);
       cachedAesKey = null;
       cachedAesKeyB64 = null;
     } catch (_) {}
-    syncCredsToSW();
+    closeAllSidecarMuxClients();
+    syncCredsToSW(true);
   }
 
   const OFFICIAL_RELAY_HOST_RE = /^r-([0-9a-f]{8})\.(?:[a-z0-9-]+\.)?(?:multigravity\.app|jiuge\.space)$/;
@@ -783,6 +814,9 @@
       if (expectedPubKey) {
         throw makePubKeyPinError("Gateway E2EE public key missing (pinned &pk= verification failed)");
       }
+      if (isRelayOrigin()) {
+        throw new Error("Gateway E2EE public key unavailable on relay origin; refusing plaintext pairing");
+      }
       return await nativeFetch("/api/v1/auth/pair", options);
     }
 
@@ -920,7 +954,8 @@
       } catch (_) {}
     }
     const signal = (init && init.signal) || (isReq ? input.signal : undefined);
-    return { method, headers: hdrs, bodyBytes, signal };
+    const keepalive = Boolean((init && init.keepalive) || (isReq && input.keepalive));
+    return { method, headers: hdrs, bodyBytes, signal, keepalive };
   }
 
   function readMgyLangCookie() {
@@ -1053,7 +1088,7 @@
     const aesKey = await getActiveAesKey(creds.keyB64);
     const encPayload = await aesEncrypt(aesKey, plainReqBytes, frameAad(creds.deviceId, "c2s"));
 
-    const outerResp = await nativeFetch("/api/v1/e2ee/rpc", {
+    const outerFetchInit = {
       method: "POST",
       credentials: "omit",
       headers: {
@@ -1063,7 +1098,11 @@
       },
       body: encPayload,
       signal: reqNorm.signal,
-    });
+    };
+    if (reqNorm.keepalive && encPayload.byteLength < 60 * 1024) {
+      outerFetchInit.keepalive = true;
+    }
+    const outerResp = await nativeFetch("/api/v1/e2ee/rpc", outerFetchInit);
 
     observeCaps(outerResp);
     if (outerResp.status !== 200) {
@@ -1104,8 +1143,14 @@
     if (plainBytes.length > 0 && (plainBytes[0] === 0x01 || plainBytes[0] === 0x02)) {
       const unpacked =
         plainBytes[0] === 0x02 ? await inflateRawBytes(plainBytes.subarray(1)) : plainBytes.subarray(1);
+      if (unpacked.byteLength < 4) {
+        throw new Error("Truncated E2EE binary response envelope");
+      }
       const dv = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
       const metaLen = dv.getUint32(0, false);
+      if (metaLen > unpacked.byteLength - 4) {
+        throw new Error("Malformed E2EE binary response length");
+      }
       const meta = JSON.parse(dec.decode(unpacked.subarray(4, 4 + metaLen)));
       status = meta.s || 200;
       decodedHeaders = meta.h || null;
@@ -1142,7 +1187,7 @@
     if (status === 401) {
       const innerPath = parsedUrl?.pathname || "";
       const isUpstreamSubroute =
-        /^\/(?:exa\.language_server_pb\.|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
+        /^\/(?:(?:api\/)?(?:exa\.(?:language_server_pb|browser_viewer_pb|remoting)\.|product\.v1\.)|gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui)(?:\/|$)|api\/v1\/cockpit(?:\/|$))/.test(innerPath);
       let isGatewayAuthReject = false;
       const authErrHdr = (respHeaders.get("X-Mgy-Auth-Error") || respHeaders.get("X-Mgy-Error") || "").trim();
       if (authErrHdr && /^(?:unauthorized|invalid_auth|invalid_token|revoked|missing_token)/i.test(authErrHdr)) {
@@ -1156,6 +1201,8 @@
             errStr === "unauthorized: missing authentication token" ||
             errStr === "unauthorized: missing token" ||
             errStr === "unauthorized: invalid token" ||
+            errStr === "unauthorized: invalid or revoked token" ||
+            errStr === "unauthorized: revoked token" ||
             errStr === "invalid_auth"
           ) {
             isGatewayAuthReject = true;
@@ -1227,13 +1274,20 @@
     // Clear E2EE creds on logout/unpair
     if (parsedUrl.pathname === "/api/v1/auth/logout" || parsedUrl.pathname === "/api/v1/auth/unpair") {
       const creds = getStoredCreds();
-      if (isRelayOrigin() && creds) {
-        try {
-          const reqNorm = await normalizeFetchRequest(input, init);
-          return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
-        } finally {
-          clearStoredCreds();
+      if (isRelayOrigin()) {
+        if (creds) {
+          try {
+            const reqNorm = await normalizeFetchRequest(input, init);
+            return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
+          } finally {
+            clearStoredCreds();
+          }
         }
+        clearStoredCreds();
+        return new Response(JSON.stringify({ status: "ok" }), {
+          status: 200,
+          headers: { "Content-Type": "application/json" },
+        });
       }
       clearStoredCreds();
       return nativeFetch(input, init);
@@ -1267,9 +1321,21 @@
     }
 
     const creds = getStoredCreds();
-    if (isRelayOrigin() && creds) {
-      const reqNorm = await normalizeFetchRequest(input, init);
-      return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
+    if (isRelayOrigin()) {
+      if (creds) {
+        const reqNorm = await normalizeFetchRequest(input, init);
+        return await executeEncryptedRPC(parsedUrl, reqNorm, creds);
+      }
+      return new Response(
+        JSON.stringify({ error: "unauthorized", code: "e2ee_unauthenticated" }),
+        {
+          status: 401,
+          headers: {
+            "Content-Type": "application/json",
+            "X-Mgy-Error": "e2ee_unauthenticated",
+          },
+        }
+      );
     }
 
     const isReqObj = typeof Request !== "undefined" && input instanceof Request;
@@ -1416,6 +1482,7 @@
             if (this.readyState >= NativeWebSocket.CLOSING) return;
             if (this._useSeq && seq === 0) {
               serverCaps.delete(CAP_WS_SEQ1);
+              persistServerCaps();
             }
             this.close(1008, "e2ee_decrypt_failed");
           }
@@ -1457,6 +1524,9 @@
     _sendEncrypted(data) {
       this._sendChain = this._sendChain.then(async () => {
         try {
+          if (this.readyState >= NativeWebSocket.CLOSING || !this._raw || this._raw.readyState !== NativeWebSocket.OPEN) {
+            return;
+          }
           const aesKey = await this._aesPromise;
           let msgType = 1;
           let payload;
@@ -1484,6 +1554,9 @@
             ? frameSeqAad(this._creds.deviceId, "ws-c2s", seq)
             : frameAad(this._creds.deviceId, "ws-c2s");
           const frame = await aesEncrypt(aesKey, buf, aad);
+          if (this.readyState >= NativeWebSocket.CLOSING || !this._raw || this._raw.readyState !== NativeWebSocket.OPEN) {
+            return;
+          }
           this._c2sSeq = seq + 1;
           this._raw.send(frame);
         } catch (_) {
@@ -1510,19 +1583,60 @@
   E2EEWebSocket.CLOSING = NativeWebSocket.CLOSING;
   E2EEWebSocket.CLOSED = NativeWebSocket.CLOSED;
 
+  class FailClosedE2EEWebSocket extends EventTarget {
+    constructor(url) {
+      super();
+      this.url = String(url || "");
+      this.readyState = NativeWebSocket.CLOSED;
+      this.bufferedAmount = 0;
+      this.extensions = "";
+      this.protocol = "";
+      this.binaryType = "blob";
+      this.onopen = null;
+      this.onmessage = null;
+      this.onerror = null;
+      this.onclose = null;
+      const fireClose = () => {
+        try {
+          const errEv = new Event("error");
+          if (typeof this.onerror === "function") this.onerror(errEv);
+          this.dispatchEvent(errEv);
+        } catch (_) {}
+        try {
+          const closeEv = typeof CloseEvent === "function"
+            ? new CloseEvent("close", { code: 4401, reason: "e2ee_unauthenticated", wasClean: false })
+            : Object.assign(new Event("close"), { code: 4401, reason: "e2ee_unauthenticated", wasClean: false });
+          if (typeof this.onclose === "function") this.onclose(closeEv);
+          this.dispatchEvent(closeEv);
+        } catch (_) {}
+      };
+      if (typeof setTimeout === "function") {
+        setTimeout(fireClose, 0);
+      } else {
+        Promise.resolve().then(fireClose);
+      }
+    }
+    send() {}
+    close() {}
+  }
+
   window.WebSocket = function (url, protocols) {
+    let parsed = null;
     try {
-      const parsed = new URL(url, window.location.href);
+      parsed = new URL(url, window.location.href);
+    } catch (_) {}
+    if (
+      parsed &&
+      parsed.host === window.location.host &&
+      !parsed.pathname.startsWith("/api/v1/e2ee/") &&
+      isRelayOrigin()
+    ) {
       const creds = getStoredCreds();
-      if (
-        creds &&
-        parsed.host === window.location.host &&
-        !parsed.pathname.startsWith("/api/v1/e2ee/") &&
-        isRelayOrigin()
-      ) {
+      if (creds) {
         return new E2EEWebSocket(url, protocols);
       }
-    } catch (_) {}
+      return new FailClosedE2EEWebSocket(url);
+    }
     return protocols !== undefined ? new NativeWebSocket(url, protocols) : new NativeWebSocket(url);
   };
   window.WebSocket.CONNECTING = NativeWebSocket.CONNECTING;
@@ -1552,8 +1666,6 @@
   const SIDECAR_ES_CONNECTING = 0;
   const SIDECAR_ES_OPEN = 1;
   const SIDECAR_ES_CLOSED = 2;
-
-  const sidecarMuxClients = new Map();
 
   function buildMuxFrame(type, id, payload) {
     const body = payload || new Uint8Array(0);

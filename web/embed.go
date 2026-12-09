@@ -61,8 +61,12 @@ func (g *gzipResponseWriter) startGzip() {
 	gz := gzipPool.Get().(*gzip.Writer)
 	gz.Reset(g.ResponseWriter)
 	g.writer = gz
-	g.ResponseWriter.Header().Del("Content-Length")
-	g.ResponseWriter.Header().Set("Content-Encoding", "gzip")
+	h := g.ResponseWriter.Header()
+	h.Del("Content-Length")
+	if etag := h.Get("ETag"); etag != "" && !strings.HasPrefix(etag, "W/") {
+		h.Set("ETag", "W/"+etag)
+	}
+	h.Set("Content-Encoding", "gzip")
 	g.ResponseWriter.WriteHeader(g.status)
 }
 
@@ -76,6 +80,10 @@ func (g *gzipResponseWriter) startPlain(finalLen int) {
 }
 
 func (g *gzipResponseWriter) WriteHeader(status int) {
+	if status >= 100 && status <= 199 && status != http.StatusSwitchingProtocols {
+		g.ResponseWriter.WriteHeader(status)
+		return
+	}
 	if g.wroteHeader {
 		return
 	}

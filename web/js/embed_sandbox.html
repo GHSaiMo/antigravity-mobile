@@ -20,7 +20,7 @@
     if (!window.parent || window.parent === window || e.source !== window.parent) return;
     var d = e.data;
     if (!d || d.type !== "mgy:embed-sandbox-render" || typeof d.html !== "string") return;
-    if (token && d.token !== token) return;
+    if (!token || d.token !== token) return;
     rendered = true;
     window.removeEventListener("message", onMsg);
     document.open();

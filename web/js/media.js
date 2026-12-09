@@ -8,7 +8,7 @@ function _mdT(str) {
 function isSafeURL(url) {
   if (!url) return false;
   const trimmed = String(url).replace(/^[\s\u00A0]+/, "");
-  if (trimmed.startsWith("//") || trimmed.startsWith("\\\\")) return false;
+  if (/^(?:\/\/|\\\\|\/\\|\\\/)/.test(trimmed)) return false;
   if (trimmed.startsWith("/") || trimmed.startsWith("#") || trimmed.startsWith("./")) return true;
   try {
     const parsed = new URL(trimmed);
@@ -2472,7 +2472,7 @@ window.renderSandboxedHtmlInFrame = function(frame, html) {
     frame.dataset.sandboxToken = token;
     frame.dataset.sandboxLoaded = "1";
   }
-  const targetUrl = `/js/embed_sandbox.html?v=1#t=${encodeURIComponent(token)}`;
+  const targetUrl = `/js/embed_sandbox.html?v=2#t=${encodeURIComponent(token)}`;
   if (alreadyLoaded) {
     frame.src = "about:blank";
     setTimeout(() => {
@@ -4186,6 +4186,42 @@ function isHtmlBlockTagStart(trimmed, tagName) {
   return next === ">" || /\s/.test(next);
 }
 
+function replacePluginCardsOutsideCode(md) {
+  if (!md || !/<plugin-card\b/i.test(md)) return md;
+  const lines = md.split("\n");
+  let fenceChar = "";
+  let fenceLen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i];
+    const trimmed = line.trim();
+    if (!fenceChar) {
+      const openMatch = trimmed.match(/^(`{3,}|~{3,})/);
+      if (openMatch) {
+        fenceChar = openMatch[1][0];
+        fenceLen = openMatch[1].length;
+        continue;
+      }
+      if (/<plugin-card\b/i.test(line)) {
+        // Skip inline backtick spans while replacing standalone <plugin-card ...> tags
+        lines[i] = line.replace(
+          /(`+)[^`]*\1|<plugin-card\s+catalog-id=["']([^"']+)["'][^>]*>(?:<\/plugin-card>)?/gi,
+          (match, ticks, id) => {
+            if (ticks) return match;
+            return `\n\n:::plugin-card ${id}:::\n\n`;
+          }
+        );
+      }
+    } else {
+      const closeRe = new RegExp(`^${fenceChar}{${fenceLen},}\\s*$`);
+      if (closeRe.test(trimmed)) {
+        fenceChar = "";
+        fenceLen = 0;
+      }
+    }
+  }
+  return lines.join("\n");
+}
+
 function renderMarkdown(md, options = {}) {
   if (!md) return "";
   if (md.includes("\r")) md = md.replace(/\r\n?/g, "\n");
@@ -4193,10 +4229,8 @@ function renderMarkdown(md, options = {}) {
   const skipUnclosedCodeCache = !!options.skipUnclosedCodeCache;
   md = extractDisplayMathBlocks(md);
 
-  // Plugin card custom tag support (Antigravity 2.31+)
-  md = md.replace(/<plugin-card\s+catalog-id=["']([^"']+)["'][^>]*>(?:<\/plugin-card>)?/gi, (match, id) => {
-    return `\n\n:::plugin-card ${id}:::\n\n`;
-  });
+  // Plugin card custom tag support (Antigravity 2.31+) — skip fenced code blocks & inline code spans
+  md = replacePluginCardsOutsideCode(md);
 
   const lines = md.split("\n");
   const blocks = [];
@@ -5013,6 +5047,86 @@ const SVG_ALLOWED_TAGS = new Set([
   "hr", "blockquote", "h1", "h2", "h3", "h4", "h5", "h6", "a"
 ]);
 
+let sanitizeSvgScopeSeq = 0;
+
+function sanitizeSvgStyleDeclarations(cssText) {
+  return String(cssText || "")
+    .replace(/\/\*[\s\S]*?\*\//g, "")
+    .replace(/@import\b[^;]*;?/gi, "")
+    .replace(/expression\s*\([^)]*\)/gi, "")
+    .replace(/url\s*\(\s*(['"]?)\s*(?!#)[^)]*\)/gi, "url($1about:invalid#)");
+}
+
+function scopeSvgCssBlock(cssText, scopeId) {
+  const cleaned = sanitizeSvgStyleDeclarations(cssText);
+  if (!scopeId) return cleaned;
+  const prefix = `#${scopeId}`;
+  const scopeSelectorList = (selText) =>
+    selText
+      .split(",")
+      .map((raw) => raw.trim())
+      .filter(Boolean)
+      .map((sel) => {
+        if (
+          sel === prefix ||
+          sel.startsWith(prefix + " ") ||
+          sel.startsWith(prefix + ">") ||
+          sel.startsWith(prefix + ".") ||
+          sel.startsWith(prefix + ":") ||
+          sel.startsWith(prefix + "[") ||
+          sel.startsWith(prefix + "+") ||
+          sel.startsWith(prefix + "~")
+        ) {
+          return sel;
+        }
+        return `${prefix} ${sel}`;
+      })
+      .join(", ");
+
+  let out = "";
+  let i = 0;
+  const n = cleaned.length;
+  while (i < n) {
+    while (i < n && /\s/.test(cleaned[i])) {
+      out += cleaned[i++];
+    }
+    if (i >= n) break;
+    let headStart = i;
+    while (i < n && cleaned[i] !== "{" && cleaned[i] !== ";") i++;
+    if (i >= n) break;
+    if (cleaned[i] === ";") {
+      // Drop standalone at-rules such as @charset/@namespace/@import
+      i++;
+      continue;
+    }
+    const header = cleaned.slice(headStart, i).trim();
+    i++; // consume '{'
+    const bodyStart = i;
+    let depth = 1;
+    while (i < n && depth > 0) {
+      if (cleaned[i] === "{") depth++;
+      else if (cleaned[i] === "}") depth--;
+      i++;
+    }
+    const body = cleaned.slice(bodyStart, depth === 0 ? i - 1 : i);
+    const lowerHeader = header.toLowerCase();
+    if (lowerHeader.startsWith("@font-face")) {
+      continue;
+    }
+    if (lowerHeader.startsWith("@keyframes") || lowerHeader.startsWith("@-webkit-keyframes")) {
+      out += `${header}{${body}}`;
+    } else if (lowerHeader.startsWith("@media") || lowerHeader.startsWith("@supports")) {
+      out += `${header}{${scopeSvgCssBlock(body, scopeId)}}`;
+    } else if (lowerHeader.startsWith("@")) {
+      continue;
+    } else {
+      const scopedSel = scopeSelectorList(header);
+      if (scopedSel) out += `${scopedSel}{${body}}`;
+    }
+  }
+  return out;
+}
+
 function sanitizeSVG(svgStr) {
   if (!svgStr) return "";
   if (typeof DOMParser === "undefined") {
@@ -5024,13 +5138,18 @@ function sanitizeSVG(svgStr) {
     const svgEl = doc.querySelector("svg");
     if (!svgEl) return "";
 
-    const sanitizeStyleText = (cssText) =>
-      String(cssText || "")
-        .replace(/@import\b[^;]*;?/gi, "")
-        .replace(/expression\s*\([^)]*\)/gi, "")
-        .replace(/url\s*\(\s*(['"]?)\s*(?:javascript:|vbscript:|data:text\/)/gi, "url($1about:invalid#");
-
     const elements = [svgEl, ...Array.from(svgEl.querySelectorAll("*"))];
+    const hasStyleTag = elements.some((el) => (el.tagName || "").toLowerCase() === "style");
+    let scopeId = typeof svgEl.getAttribute === "function" ? (svgEl.getAttribute("id") || "").trim() : "";
+    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(scopeId)) {
+      if (hasStyleTag && typeof svgEl.setAttribute === "function") {
+        scopeId = `mgy-svg-${++sanitizeSvgScopeSeq}`;
+        svgEl.setAttribute("id", scopeId);
+      } else {
+        scopeId = "";
+      }
+    }
+
     for (const el of elements) {
       if (!el.parentNode && el !== svgEl) continue;
       const tag = (el.tagName || "").toLowerCase();
@@ -5039,7 +5158,7 @@ function sanitizeSVG(svgStr) {
         continue;
       }
       if (tag === "style") {
-        el.textContent = sanitizeStyleText(el.textContent);
+        el.textContent = scopeSvgCssBlock(el.textContent, scopeId);
       }
       const attrs = Array.from(el.attributes || []);
       for (const attr of attrs) {
@@ -5050,11 +5169,15 @@ function sanitizeSVG(svgStr) {
           continue;
         }
         if (name === "style") {
-          el.setAttribute("style", sanitizeStyleText(val));
+          el.setAttribute("style", sanitizeSvgStyleDeclarations(val));
           continue;
         }
         if (name === "href" || name === "xlink:href" || name === "src") {
           if (val.startsWith("#")) continue;
+          if (tag === "use") {
+            el.removeAttribute(attr.name);
+            continue;
+          }
           if (tag === "image" && /^data:image\/(?:png|jpeg|jpg|gif|webp);base64,[A-Za-z0-9+/=\s]+$/i.test(val)) {
             continue;
           }
