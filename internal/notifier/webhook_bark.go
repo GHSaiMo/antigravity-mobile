@@ -50,6 +50,7 @@ type barkEncryptedRequest struct {
 	DeviceKey  string `json:"device_key,omitempty"`
 	Ciphertext string `json:"ciphertext"`
 	IV         string `json:"iv"`
+	ID         string `json:"id,omitempty"`
 }
 
 // parseBarkEndpoints resolves Bark URL / bare device key / comma-separated multi-device specs
@@ -468,9 +469,39 @@ func marshalBarkWireBody(req barkPushRequest, ep barkEndpoint, encKey string) ([
 
 	buildOnce := func(r barkPushRequest) ([]byte, error) {
 		if encrypt {
+			// Bark silent recall (delete="1") must stay unencrypted on the outer JSON:
+			// bark-server only sets apns-push-type=background + content-available=1 when outer
+			// "delete"=="1", and Bark iOS handles it in AppDelegate.didReceiveRemoteNotification
+			// (outside NotificationServiceExtension / CiphertextProcessor). Encrypting delete="1"
+			// causes bark-server to hit IsEmptyAlert() and deliver a visible "Empty Message" alert.
+			// Fail-closed E2EE: only allow pure recall payloads carrying the privacy-safe hash ID.
+			if strings.TrimSpace(r.Delete) == "1" {
+				recallID := strings.TrimSpace(r.ID)
+				if recallID == "" {
+					return nil, fmt.Errorf("bark encrypted recall requires non-empty id")
+				}
+				if strings.TrimSpace(r.Title) != "" || strings.TrimSpace(r.Subtitle) != "" ||
+					strings.TrimSpace(r.Body) != "" || strings.TrimSpace(r.Markdown) != "" ||
+					strings.TrimSpace(r.URL) != "" || strings.TrimSpace(r.Group) != "" ||
+					strings.TrimSpace(r.Icon) != "" {
+					return nil, fmt.Errorf("bark encrypted recall must not carry plaintext content fields")
+				}
+				recall := barkPushRequest{
+					ID:     recallID,
+					Delete: "1",
+				}
+				if ep.IsPushPath && ep.DeviceKey != "" {
+					recall.DeviceKey = ep.DeviceKey
+				}
+				return json.Marshal(recall)
+			}
 			// Do not embed device_key inside encrypted ciphertext; attach it on the outer JSON when posting to /push.
+			// Keep ID in both inner (for Bark ArchiveProcessor after CiphertextProcessor replaces userInfo)
+			// and outer (for bark-server apns-collapse-id so iOS removeDeliveredNotifications matches).
+			trimmedID := strings.TrimSpace(r.ID)
 			inner := r
 			inner.DeviceKey = ""
+			inner.ID = trimmedID
 			innerBytes, err := json.Marshal(inner)
 			if err != nil {
 				return nil, err
@@ -482,6 +513,7 @@ func marshalBarkWireBody(req barkPushRequest, ep barkEndpoint, encKey string) ([
 			outer := barkEncryptedRequest{
 				Ciphertext: ct,
 				IV:         iv,
+				ID:         trimmedID,
 			}
 			if ep.IsPushPath && ep.DeviceKey != "" {
 				outer.DeviceKey = ep.DeviceKey
