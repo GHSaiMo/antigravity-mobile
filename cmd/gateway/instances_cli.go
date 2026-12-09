@@ -208,26 +208,30 @@ func collectInstance(profile, active string, deps instancesDeps) cliInstance {
 	if profile != "" {
 		if dir, err := config.GetProfileDataDir(profile); err == nil {
 			gwDir = absCleanPath(dir)
+		} else {
+			gwDir = ""
 		}
 		inst.Gateway.DefaultPort = profileDefaultPort(profile)
 		inst.Gateway.PersistedPort = config.ReadPersistedProfilePort(gwDir)
 	}
 	inst.Gateway.DataDir = gwDir
 	inst.Gateway.State = "stopped"
-	if fi, err := os.Stat(gwDir); err == nil && fi.IsDir() {
-		inst.Gateway.Exists = true
-		held := false
-		if deps.probeLockHeld != nil {
-			held, _ = deps.probeLockHeld(gwDir)
-		}
-		if held {
-			inst.Gateway.State = "running"
-			if deps.readRuntime != nil {
-				if meta, ok := deps.readRuntime(gwDir); ok && meta != nil {
-					inst.Gateway.PID = meta.PID
-					inst.Gateway.Version = strings.TrimSpace(meta.Version)
-					inst.Gateway.ListenHost = strings.TrimSpace(meta.ListenHost)
-					inst.Gateway.ListenPort = meta.ListenPort
+	if gwDir != "" {
+		if fi, err := os.Stat(gwDir); err == nil && fi.IsDir() {
+			inst.Gateway.Exists = true
+			held := false
+			if deps.probeLockHeld != nil {
+				held, _ = deps.probeLockHeld(gwDir)
+			}
+			if held {
+				inst.Gateway.State = "running"
+				if deps.readRuntime != nil {
+					if meta, ok := deps.readRuntime(gwDir); ok && meta != nil {
+						inst.Gateway.PID = meta.PID
+						inst.Gateway.Version = strings.TrimSpace(meta.Version)
+						inst.Gateway.ListenHost = strings.TrimSpace(meta.ListenHost)
+						inst.Gateway.ListenPort = meta.ListenPort
+					}
 				}
 			}
 		}
@@ -237,14 +241,19 @@ func collectInstance(profile, active string, deps instancesDeps) cliInstance {
 	// (profile .env first, then ParaGravity auto-binding), evaluated from files only so the result
 	// does not depend on which profile this invocation happens to run under.
 	agDir, source := "", "none"
-	if v := config.ReadEnvFileValue(filepath.Join(gwDir, ".env"), "MGY_ANTIGRAVITY_DATA_DIR", "MULTIGRAVITY_ANTIGRAVITY_DATA_DIR"); v != "" {
-		agDir, source = filepath.Clean(expandHomePath(v)), "env_file"
-	} else if profile != "" {
-		if d := config.ResolveParaGravityAntigravityDataDir(profile); d != "" {
-			agDir, source = d, "paragravity"
+	if gwDir != "" {
+		if v := config.ReadEnvFileValue(filepath.Join(gwDir, ".env"), "MGY_ANTIGRAVITY_DATA_DIR", "MULTIGRAVITY_ANTIGRAVITY_DATA_DIR"); v != "" {
+			agDir, source = filepath.Clean(expandHomePath(v)), "env_file"
 		}
-	} else if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
-		agDir, source = filepath.Join(home, ".gemini", "antigravity"), "default"
+	}
+	if agDir == "" {
+		if profile != "" {
+			if d := config.ResolveParaGravityAntigravityDataDir(profile); d != "" {
+				agDir, source = d, "paragravity"
+			}
+		} else if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			agDir, source = filepath.Join(home, ".gemini", "antigravity"), "default"
+		}
 	}
 	inst.Antigravity.Source = source
 	if agDir == "" {
@@ -263,7 +272,7 @@ func collectInstance(profile, active string, deps instancesDeps) cliInstance {
 				inst.Antigravity.LSVersion = st.LSVersion
 			}
 		}
-	} else if profile != "" {
+	} else if profile != "" || source == "env_file" {
 		inst.Warnings = append(inst.Warnings, instWarnAGMissing)
 	}
 	return inst

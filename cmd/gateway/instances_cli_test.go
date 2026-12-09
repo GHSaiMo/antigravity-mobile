@@ -227,3 +227,22 @@ func TestExecuteInstancesCmdHuman(t *testing.T) {
 		}
 	}
 }
+
+func TestCollectInstanceDefaultEnvMissingWarningAndInvalidProfileFailClosed(t *testing.T) {
+	home, deps, _ := setupInstancesFixture(t)
+	missingAG := filepath.Join(home, "does-not-exist-ag")
+	writeFileT(t, filepath.Join(home, ".multigravity", ".env"), "MGY_ANTIGRAVITY_DATA_DIR="+missingAG+"\n")
+
+	def := collectInstance("", "", deps)
+	if def.Antigravity.Source != "env_file" || def.Antigravity.Exists {
+		t.Fatalf("unexpected default env_file state: %+v", def.Antigravity)
+	}
+	if len(def.Warnings) != 1 || def.Warnings[0] != instWarnAGMissing {
+		t.Fatalf("expected %q warning for missing default env_file dir, got %v", instWarnAGMissing, def.Warnings)
+	}
+
+	bad := collectInstance("../evil", "", deps)
+	if bad.Gateway.DataDir != "" || bad.Gateway.Exists || bad.Antigravity.State != "unresolved" {
+		t.Fatalf("invalid profile must fail closed without falling back to default data dir: %+v", bad)
+	}
+}

@@ -68,14 +68,14 @@ func ListGatewayProfiles() []string {
 
 // ReadEnvFileValue returns the first non-empty value among keys declared in a .env file, using the
 // same KEY=VALUE / quote-stripping rules as LoadDotEnv. Unlike LoadDotEnv it is strictly read-only:
-// it never mutates the process environment and never changes file permissions. Symlinked or
-// oversized files are ignored.
+// it never mutates the process environment and never changes file permissions. Non-regular (e.g.
+// symlinked, directory, FIFO) or oversized files are ignored.
 func ReadEnvFileValue(path string, keys ...string) string {
 	if strings.TrimSpace(path) == "" || len(keys) == 0 {
 		return ""
 	}
 	lfi, err := os.Lstat(path)
-	if err != nil || lfi.IsDir() || lfi.Mode()&os.ModeSymlink != 0 || lfi.Size() > 1<<20 {
+	if err != nil || !lfi.Mode().IsRegular() || lfi.Size() > 1<<20 {
 		return ""
 	}
 	f, err := os.Open(path)
@@ -103,8 +103,10 @@ func ReadEnvFileValue(path string, keys ...string) string {
 				val = val[1 : len(val)-1]
 			}
 		}
-		if _, seen := found[key]; !seen {
-			found[key] = val
+		if trimmedVal := strings.TrimSpace(val); trimmedVal != "" {
+			if _, seen := found[key]; !seen {
+				found[key] = trimmedVal
+			}
 		}
 	}
 	for _, k := range keys {

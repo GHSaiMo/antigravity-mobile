@@ -22,6 +22,25 @@ type DaemonDirStatus struct {
 // Overridable in tests.
 var probeDaemonCmdlines = lookupProcessCmdlinesBatch
 
+// isLiveAntigravityDaemonCmdline verifies that a live process command line belongs to an
+// Antigravity language_server or CLI process so stale daemon discovery files whose PID was
+// later recycled by an unrelated OS process never produce false-positive "running" states.
+// Unlike ClassifyDaemonProcessCmdline, it intentionally ignores invocation-scoped MGY_EXCLUDE_*
+// env vars so listing sibling profiles stays independent of the caller's own profile config.
+func isLiveAntigravityDaemonCmdline(cmdline string) bool {
+	cmd := strings.TrimSpace(cmdline)
+	if cmd == "" ||
+		strings.Contains(cmd, "grep") ||
+		strings.Contains(cmd, "<defunct>") ||
+		strings.Contains(cmd, "multicall") {
+		return false
+	}
+	if IsAntigravityProcessBase(ExtractCmdExecutableBase(cmd)) {
+		return true
+	}
+	return IsAntigravityCLIProcess("", cmd)
+}
+
 // ProbeDaemonDir inspects <agDataDir>/daemon/{hub,ls}_*.json for exactly the given Antigravity data
 // directory and reports whether a live language_server owns one of them. Unlike DiscoverDaemonCandidates
 // it ignores MGY_ANTIGRAVITY_DATA_DIR, strict pinning, and $HOME defaults, so callers can inventory several
@@ -46,8 +65,8 @@ func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 			continue
 		}
 		for _, f := range matches {
-			st, err := os.Stat(f)
-			if err != nil || st.IsDir() || st.Size() > 64*1024 {
+			st, err := os.Lstat(f)
+			if err != nil || !st.Mode().IsRegular() || st.Size() > 64*1024 {
 				continue
 			}
 			raw, err := os.ReadFile(f)
@@ -55,7 +74,7 @@ func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 				continue
 			}
 			var d daemonDiscoveryInfo
-			if err := json.Unmarshal(raw, &d); err != nil || d.PID <= 0 || d.HTTPSPort <= 0 {
+			if err := json.Unmarshal(raw, &d); err != nil || d.PID <= 0 || d.HTTPSPort <= 0 || d.HTTPSPort > 65535 {
 				continue
 			}
 			d.CSRFToken = ""
@@ -73,7 +92,7 @@ func ProbeDaemonDir(agDataDir string) DaemonDirStatus {
 	live := probeDaemonCmdlines(pids)
 	sort.SliceStable(entries, func(a, b int) bool { return entries[a].modTime.After(entries[b].modTime) })
 	for _, e := range entries {
-		if strings.TrimSpace(live[e.info.PID]) == "" {
+		if !isLiveAntigravityDaemonCmdline(live[e.info.PID]) {
 			continue
 		}
 		return DaemonDirStatus{

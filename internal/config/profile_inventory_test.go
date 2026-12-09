@@ -13,7 +13,7 @@ import (
 func TestReadEnvFileValueIsReadOnlyAndOrdered(t *testing.T) {
 	dir := t.TempDir()
 	envPath := filepath.Join(dir, ".env")
-	body := "# comment\n\nMULTIGRAVITY_ANTIGRAVITY_DATA_DIR=/legacy\nMGY_ANTIGRAVITY_DATA_DIR='~/ag'\nMGY_ANTIGRAVITY_DATA_DIR=/second-ignored\nBROKEN_LINE\n"
+	body := "# comment\n\nMGY_ANTIGRAVITY_DATA_DIR=\nMGY_ANTIGRAVITY_DATA_DIR=\"\"\nMULTIGRAVITY_ANTIGRAVITY_DATA_DIR=/legacy\nMGY_ANTIGRAVITY_DATA_DIR='~/ag'\nMGY_ANTIGRAVITY_DATA_DIR=/second-ignored\nBROKEN_LINE\n"
 	if err := os.WriteFile(envPath, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
