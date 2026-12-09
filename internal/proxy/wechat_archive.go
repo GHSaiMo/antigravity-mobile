@@ -632,7 +632,7 @@ func materializeZipEntryFile(zipPath string, f *zip.File) (string, error) {
 	key := hex.EncodeToString(sum[:16])
 
 	ext := strings.ToLower(filepath.Ext(f.Name))
-	if len(ext) > 16 {
+	if !safeZipExtRe.MatchString(ext) {
 		ext = ""
 	}
 	dir := zipEntryCacheDir()
@@ -705,9 +705,83 @@ func findMediaBinary(name string) string {
 	return ""
 }
 
-var ffmpegDurationRe = regexp.MustCompile(`Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)`)
+var (
+	ffmpegDurationRe = regexp.MustCompile(`Duration:\s*(\d{2}):(\d{2}):(\d{2}(?:\.\d+)?)`)
+	safeZipExtRe     = regexp.MustCompile(`^\.[a-z0-9]{1,10}$`)
+)
+
+func isRecognizedZipVideoExt(name string) bool {
+	switch strings.ToLower(filepath.Ext(strings.TrimSpace(name))) {
+	case ".mp4", ".mov", ".m4v", ".webm", ".mkv", ".avi", ".3gp", ".flv", ".ts", ".mts", ".wmv", ".mpeg", ".mpg", ".ogv":
+		return true
+	default:
+		return false
+	}
+}
+
+// isSafeVideoMagicHeader inspects the leading bytes of a ZIP video entry and verifies a real
+// binary video container signature so disguised HLS playlists (#EXTM3U), ffconcat scripts, or
+// text/SVG files are rejected before invoking ffprobe/ffmpeg.
+func isSafeVideoMagicHeader(head []byte) bool {
+	if len(head) < 4 {
+		return false
+	}
+	// ISO BMFF (MP4/MOV/M4V/3GP): box type at bytes 4..8
+	if len(head) >= 8 {
+		box := string(head[4:8])
+		if box == "ftyp" || box == "moov" || box == "mdat" || box == "wide" || box == "free" || box == "skip" {
+			return true
+		}
+	}
+	// EBML (WebM / Matroska)
+	if head[0] == 0x1a && head[1] == 0x45 && head[2] == 0xdf && head[3] == 0xa3 {
+		return true
+	}
+	// AVI (RIFF....AVI )
+	if len(head) >= 12 && bytes.Equal(head[0:4], []byte("RIFF")) && bytes.Equal(head[8:12], []byte("AVI ")) {
+		return true
+	}
+	// FLV
+	if bytes.Equal(head[0:3], []byte("FLV")) {
+		return true
+	}
+	// ASF / WMV
+	if head[0] == 0x30 && head[1] == 0x26 && head[2] == 0xb2 && head[3] == 0x75 {
+		return true
+	}
+	// MPEG-PS
+	if head[0] == 0x00 && head[1] == 0x00 && head[2] == 0x01 && (head[3] == 0xba || head[3] == 0xb3) {
+		return true
+	}
+	// MPEG-TS (sync byte 0x47 at 0 and 188)
+	if head[0] == 0x47 && (len(head) < 189 || head[188] == 0x47) {
+		return true
+	}
+	// Ogg / OGV
+	if bytes.Equal(head[0:4], []byte("OggS")) {
+		return true
+	}
+	return false
+}
+
+func isSafeZipVideoEntry(normPath string, f *zip.File) bool {
+	if f == nil || !isRecognizedZipVideoExt(normPath) {
+		return false
+	}
+	rc, err := f.Open()
+	if err != nil {
+		return false
+	}
+	defer rc.Close()
+	buf := make([]byte, 256)
+	n, _ := io.ReadFull(rc, buf)
+	return isSafeVideoMagicHeader(buf[:n])
+}
 
 func probeZipVideoDuration(zipPath string, f *zip.File) string {
+	if !isSafeZipVideoEntry(f.Name, f) {
+		return ""
+	}
 	localPath, err := materializeZipEntryFile(zipPath, f)
 	if err != nil {
 		return ""
@@ -717,7 +791,7 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 
 	if ffprobeBin := findMediaBinary("ffprobe"); ffprobeBin != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffprobeBin, "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", localPath))
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffprobeBin, "-protocol_whitelist", "file", "-v", "error", "-show_entries", "format=duration", "-of", "default=noprint_wrappers=1:nokey=1", localPath))
 		out, err := cmd.Output()
 		cancel()
 		if err == nil {
@@ -732,7 +806,7 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 	}
 	if ffmpegBin := findMediaBinary("ffmpeg"); ffmpegBin != "" {
 		ctx, cancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
-		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-i", localPath))
+		cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-nostdin", "-protocol_whitelist", "file", "-i", localPath))
 		out, _ := cmd.CombinedOutput()
 		cancel()
 		if m := ffmpegDurationRe.FindStringSubmatch(string(out)); m != nil {
@@ -750,6 +824,9 @@ func probeZipVideoDuration(zipPath string, f *zip.File) string {
 }
 
 func generateZipVideoThumb(zipPath string, f *zip.File) (string, error) {
+	if !isSafeZipVideoEntry(f.Name, f) {
+		return "", errors.New("unsupported video entry for thumbnail")
+	}
 	ffmpegBin := findMediaBinary("ffmpeg")
 	if ffmpegBin == "" {
 		return "", errors.New("ffmpeg unavailable")
@@ -779,7 +856,7 @@ func generateZipVideoThumb(zipPath string, f *zip.File) (string, error) {
 	_ = tmpFile.Chmod(0o600)
 	_ = tmpFile.Close()
 	ctx, cancel := context.WithTimeout(context.Background(), mediaSubprocessTimeout)
-	cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-y", "-ss", "0.1", "-i", localPath, "-vframes", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "4", tmpThumb))
+	cmd := procutil.HideWindow(exec.CommandContext(ctx, ffmpegBin, "-nostdin", "-protocol_whitelist", "file", "-y", "-ss", "0.1", "-i", localPath, "-vframes", "1", "-vf", "scale='min(480,iw)':-2", "-q:v", "4", tmpThumb))
 	runErr := cmd.Run()
 	cancel()
 	if runErr != nil {
@@ -896,6 +973,10 @@ func (p *Proxy) HandleZipEntry(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if wantThumb {
+		if !isSafeZipVideoEntry(normPath, entryFile) {
+			http.Error(w, "thumbnail only supported for video entries", http.StatusBadRequest)
+			return
+		}
 		thumbPath, err := generateZipVideoThumb(filePath, entryFile)
 		if err != nil {
 			http.Error(w, "thumbnail unavailable", http.StatusNotFound)

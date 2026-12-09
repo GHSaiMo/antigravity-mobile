@@ -820,7 +820,22 @@ func (p *Proxy) handleBtwStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.ContextItems) > 0 {
 		msgMap["contextItems"] = req.ContextItems
-		appendNormalizedContextItems(msgMap)
+		if _, err := appendNormalizedContextItems(msgMap); err != nil {
+			cleanupStagedMediaPaths(msgMap)
+			writeRPCError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if err := validateRawScopeItems(msgMap); err != nil {
+		cleanupStagedMediaPaths(msgMap)
+		writeRPCError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, slashErr := p.expandSlashCommandsForLang(r.Context(), msgMap, resolveRequestUILang(r)); slashErr != nil {
+		cleanupStagedMediaPaths(msgMap)
+		w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
+		writeRPCError(w, http.StatusBadRequest, slashErr.Error())
+		return
 	}
 	applyClientMessageID(msgMap, clientMsgID)
 
@@ -1131,7 +1146,22 @@ func (p *Proxy) handleBtwReply(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(req.ContextItems) > 0 {
 		msgMap["contextItems"] = req.ContextItems
-		appendNormalizedContextItems(msgMap)
+		if _, err := appendNormalizedContextItems(msgMap); err != nil {
+			cleanupStagedMediaPaths(msgMap)
+			writeRPCError(w, http.StatusBadRequest, err.Error())
+			return
+		}
+	}
+	if err := validateRawScopeItems(msgMap); err != nil {
+		cleanupStagedMediaPaths(msgMap)
+		writeRPCError(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	if _, slashErr := p.expandSlashCommandsForLang(r.Context(), msgMap, resolveRequestUILang(r)); slashErr != nil {
+		cleanupStagedMediaPaths(msgMap)
+		w.Header().Set(HeaderMgyError, ErrCodeInvalidSlashCommand)
+		writeRPCError(w, http.StatusBadRequest, slashErr.Error())
+		return
 	}
 	applyClientMessageID(msgMap, clientMsgID)
 

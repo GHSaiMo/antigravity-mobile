@@ -405,6 +405,13 @@ func sortRemoteModels(items []AIAssistRemoteModelItem) []AIAssistRemoteModelItem
 }
 
 func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string) ([]AIAssistRemoteModelItem, error) {
+	return fetchRemoteAIAssistModelsWithClient(ctx, customAIAssistClient, mode, apiKey, baseURL)
+}
+
+func fetchRemoteAIAssistModelsWithClient(ctx context.Context, client *http.Client, mode, apiKey, baseURL string) ([]AIAssistRemoteModelItem, error) {
+	if client == nil {
+		client = customAIAssistClient
+	}
 	const maxModelsBodyBytes = 8 * 1024 * 1024 // Accommodate large catalogs like OpenRouter
 
 	switch mode {
@@ -417,7 +424,7 @@ func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string
 		if apiKey != "" {
 			req.Header.Set("x-goog-api-key", apiKey)
 		}
-		resp, err := customAIAssistClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -471,7 +478,7 @@ func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string
 		if apiKey != "" {
 			req.Header.Set("Authorization", "Bearer "+apiKey)
 		}
-		resp, err := customAIAssistClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -519,7 +526,7 @@ func fetchRemoteAIAssistModels(ctx context.Context, mode, apiKey, baseURL string
 			req.Header.Set("x-api-key", apiKey)
 		}
 		req.Header.Set("anthropic-version", "2023-06-01")
-		resp, err := customAIAssistClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return nil, err
 		}
@@ -615,7 +622,7 @@ func (p *Proxy) HandleAIAssistModels(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
 
-	models, err := fetchRemoteAIAssistModels(ctx, mode, apiKey, baseURL)
+	models, err := fetchRemoteAIAssistModelsWithClient(ctx, p.aiAssistHTTPClient(), mode, apiKey, baseURL)
 	if err != nil {
 		writeJSONOK(w, AIAssistModelsResponse{
 			Models: []AIAssistRemoteModelItem{},

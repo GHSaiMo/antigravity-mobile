@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -28,38 +29,118 @@ func isTerminalRPCPath(reqPath string) bool {
 		strings.HasSuffix(reqPath, "/StreamTerminalOutput")
 }
 
+var allowedUpstreamRPCServicePrefixes = []string{
+	"/exa.language_server_pb.",
+	"/exa.browser_viewer_pb.",
+	"/exa.remoting.",
+	"/product.v1.",
+}
+
+func isAllowedUpstreamRPCPath(reqPath string) bool {
+	if reqPath == "" || strings.Contains(reqPath, "..") || strings.Contains(reqPath, "\\") {
+		return false
+	}
+	if path.Clean(reqPath) != reqPath {
+		return false
+	}
+	for _, prefix := range allowedUpstreamRPCServicePrefixes {
+		if strings.HasPrefix(reqPath, prefix) {
+			return true
+		}
+	}
+	return false
+}
+
+func isTurboAutoExecutionPolicy(val string) bool {
+	execPol := strings.TrimSpace(val)
+	return isTurboOrAutoRunMode(execPol) ||
+		strings.EqualFold(execPol, "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO") ||
+		strings.EqualFold(execPol, "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER") ||
+		strings.EqualFold(execPol, "CASCADE_COMMANDS_AUTO_EXECUTION_AUTO") ||
+		strings.EqualFold(execPol, "EAGER")
+}
+
+func isTurboFileAccessPolicy(val string) bool {
+	filePol := strings.TrimSpace(val)
+	return strings.EqualFold(filePol, "FILE_ACCESS_POLICY_ALLOW") ||
+		strings.EqualFold(filePol, "AGENT_SETTING_POLICY_ALLOW") ||
+		strings.EqualFold(filePol, "ALLOW")
+}
+
+func permissionObjectRequestsTurbo(obj map[string]interface{}) bool {
+	if obj == nil {
+		return false
+	}
+	for _, k := range []string{"preset", "mode", "permissionPreset", "permission_preset"} {
+		val, exists := obj[k]
+		if !exists || val == nil {
+			continue
+		}
+		s, ok := val.(string)
+		if !ok {
+			// Fail closed on numeric proto enum (e.g. 3) or unexpected non-string value.
+			return true
+		}
+		if _, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+			return true
+		}
+		if isTurboOrAutoRunMode(s) {
+			return true
+		}
+	}
+	for _, k := range []string{"autoExecutionPolicy", "auto_execution_policy"} {
+		val, exists := obj[k]
+		if !exists || val == nil {
+			continue
+		}
+		s, ok := val.(string)
+		if !ok {
+			return true
+		}
+		if _, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+			return true
+		}
+		if isTurboAutoExecutionPolicy(s) {
+			return true
+		}
+	}
+	for _, k := range []string{"nonWorkspaceFileAccessPolicy", "non_workspace_file_access_policy"} {
+		val, exists := obj[k]
+		if !exists || val == nil {
+			continue
+		}
+		s, ok := val.(string)
+		if !ok {
+			return true
+		}
+		if _, err := strconv.Atoi(strings.TrimSpace(s)); err == nil {
+			return true
+		}
+		if isTurboFileAccessPolicy(s) {
+			return true
+		}
+	}
+	return false
+}
+
 func updatePermissionSettingsRequestsTurbo(body []byte) bool {
 	if len(bytes.TrimSpace(body)) == 0 {
 		return false
 	}
-	var payload struct {
-		Preset   string `json:"preset"`
-		Mode     string `json:"mode"`
-		Settings *struct {
-			PermissionPreset       string `json:"permissionPreset"`
-			AutoExecutionPolicy    string `json:"autoExecutionPolicy"`
-			NonWorkspaceFilePolicy string `json:"nonWorkspaceFileAccessPolicy"`
-		} `json:"settings"`
-	}
-	if err := json.Unmarshal(body, &payload); err != nil {
-		// Fail closed on non-JSON (e.g. binary protobuf) permission mutation when MGY_DISABLE_TURBO=1.
+	var root map[string]interface{}
+	if err := json.Unmarshal(body, &root); err != nil || root == nil {
+		// Fail closed on non-JSON (e.g. binary protobuf) or non-object JSON when MGY_DISABLE_TURBO=1.
 		return true
 	}
-	if isTurboOrAutoRunMode(payload.Preset) || isTurboOrAutoRunMode(payload.Mode) {
+	if permissionObjectRequestsTurbo(root) {
 		return true
 	}
-	if payload.Settings != nil {
-		if isTurboOrAutoRunMode(payload.Settings.PermissionPreset) {
+	if rawSettings, exists := root["settings"]; exists && rawSettings != nil {
+		settingsMap, ok := rawSettings.(map[string]interface{})
+		if !ok {
 			return true
 		}
-		execPol := strings.TrimSpace(payload.Settings.AutoExecutionPolicy)
-		if strings.EqualFold(execPol, "CASCADE_COMMANDS_AUTO_EXECUTION_TURBO") ||
-			strings.EqualFold(execPol, "CASCADE_COMMANDS_AUTO_EXECUTION_EAGER") {
-			return true
-		}
-		filePol := strings.TrimSpace(payload.Settings.NonWorkspaceFilePolicy)
-		if strings.EqualFold(filePol, "FILE_ACCESS_POLICY_ALLOW") ||
-			strings.EqualFold(filePol, "AGENT_SETTING_POLICY_ALLOW") {
+		if permissionObjectRequestsTurbo(settingsMap) {
 			return true
 		}
 	}
@@ -83,6 +164,11 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 			slog.Warn(fmt.Sprintf("[RPC] ⚠️ SLOW: %s in %v", r.URL.Path, dur))
 		}
 	}()
+	reqPath := strings.TrimPrefix(r.URL.Path, "/api")
+	if !isAllowedUpstreamRPCPath(reqPath) {
+		http.NotFound(w, r)
+		return
+	}
 	if r.Method == http.MethodPost && !isReadOnlyRPC(r.URL.Path) {
 		// Any non-read RPC may change the cascade list; drop the shared snapshot once it completes.
 		defer p.invalidateAllTrajectories()
@@ -93,7 +179,6 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 	token := p.activeToken
 	p.mu.RUnlock()
 
-	reqPath := strings.TrimPrefix(r.URL.Path, "/api")
 	if verboseRPC {
 		slog.Info(fmt.Sprintf("[Proxy] RPC: %s %s", r.Method, reqPath))
 	}
@@ -190,6 +275,7 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 	// Clone the request to avoid mutating the original before forwarding
 	fwdReq := r.Clone(r.Context())
 	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
 	rp.ServeHTTP(w, fwdReq)
 }
 
@@ -257,6 +343,12 @@ func (p *Proxy) handleGetCascadeNuxes(w http.ResponseWriter, r *http.Request, rp
 		fwdReq, cancel := cloneCachedRPCRequest(r, reqPath, reqBody)
 		defer cancel()
 		rp.ServeHTTP(rec, fwdReq)
+
+		if !rec.wroteHeader {
+			return cachedRPCResponse{
+				statusCode: http.StatusBadGateway,
+			}, nil
+		}
 
 		respBytes := make([]byte, rec.body.Len())
 		copy(respBytes, rec.body.Bytes())
@@ -353,6 +445,12 @@ func (p *Proxy) handleGetAuthStatus(w http.ResponseWriter, r *http.Request, rp h
 		fwdReq, cancel := cloneCachedRPCRequest(r, reqPath, reqBody)
 		defer cancel()
 		rp.ServeHTTP(rec, fwdReq)
+
+		if !rec.wroteHeader {
+			return cachedRPCResponse{
+				statusCode: http.StatusBadGateway,
+			}, nil
+		}
 
 		respBytes := make([]byte, rec.body.Len())
 		copy(respBytes, rec.body.Bytes())
@@ -654,7 +752,7 @@ func (p *Proxy) handleReadProjects(w http.ResponseWriter, r *http.Request, rp ht
 
 	rp.ServeHTTP(rec, fwdReq)
 
-	if rec.statusCode == http.StatusOK && rec.body.Len() > 0 {
+	if rec.wroteHeader && rec.statusCode == http.StatusOK && rec.body.Len() > 0 {
 		respBytes := rec.body.Bytes()
 		p.projectsCacheMu.Lock()
 		p.lastReadProjectsResp = make([]byte, len(respBytes))
@@ -662,9 +760,7 @@ func (p *Proxy) handleReadProjects(w http.ResponseWriter, r *http.Request, rp ht
 		p.projectsCacheMu.Unlock()
 		syncDiscoveredWorkspaceRootsFromReadProjectsJSON(respBytes)
 
-		for k, v := range rec.header {
-			w.Header()[k] = v
-		}
+		copyHeadersCloned(w.Header(), rec.header)
 		w.WriteHeader(rec.statusCode)
 		w.Write(respBytes)
 		return
@@ -684,9 +780,12 @@ func (p *Proxy) handleReadProjects(w http.ResponseWriter, r *http.Request, rp ht
 		return
 	}
 
-	for k, v := range rec.header {
-		w.Header()[k] = v
+	if !rec.wroteHeader {
+		writeJSONError(w, "Upstream ReadProjects failed", http.StatusBadGateway)
+		return
 	}
+
+	copyHeadersCloned(w.Header(), rec.header)
 	w.WriteHeader(rec.statusCode)
 	w.Write(rec.body.Bytes())
 }
@@ -713,7 +812,11 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		})
 	}
 
-	bodyBytes, cleanup, _ := readBodyToPool(r.Body, 5*1024*1024)
+	bodyBytes, cleanup, err := readBodyToPool(r.Body, 5*1024*1024)
+	if err != nil {
+		writeJSONError(w, "Failed to read request body", http.StatusBadRequest)
+		return
+	}
 	defer cleanup()
 
 	// P4: enforce the 6s budget (raised from 4s for Antigravity 2.35+ unlimited local history)
@@ -3078,6 +3181,10 @@ func (p *Proxy) handleSearchConversations(w http.ResponseWriter, r *http.Request
 		rec := newBufferedResponseWriter()
 		defer rec.release()
 		rp.ServeHTTP(rec, fwdReq)
+		if !rec.wroteHeader {
+			writeJSONError(w, "Upstream search failed", http.StatusBadGateway)
+			return
+		}
 		body := rec.body.Bytes()
 		if rec.statusCode == http.StatusOK && len(body) > 2 {
 			var parsed ConversationSearchResponse

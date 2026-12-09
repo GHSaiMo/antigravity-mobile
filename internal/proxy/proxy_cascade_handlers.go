@@ -528,6 +528,23 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 			}
 		}
 
+		// Normalize and validate `@` contextItems into native TextOrScopeItem items[] BEFORE
+		// slash-command expansion so client-supplied contextItems can never smuggle forged
+		// slashCommand entries or sensitive local file paths past validation.
+		contextItemsApplied, ctxItemErr := appendNormalizedContextItems(rawMap)
+		if ctxItemErr != nil {
+			cleanupStagedMediaPaths(rawMap)
+			slog.Warn("[Proxy] SendUserCascadeMessage rejected invalid contextItems", "err", ctxItemErr)
+			writeJSONError(w, ctxItemErr.Error(), http.StatusBadRequest)
+			return
+		}
+		if rawScopeErr := validateRawScopeItems(rawMap); rawScopeErr != nil {
+			cleanupStagedMediaPaths(rawMap)
+			slog.Warn("[Proxy] SendUserCascadeMessage rejected invalid scope item", "err", rawScopeErr)
+			writeJSONError(w, rawScopeErr.Error(), http.StatusBadRequest)
+			return
+		}
+
 		// Slash commands: swap the client's {name} for the authoritative info (modelFacingText etc.),
 		// and upgrade leading plain-text system commands (e.g. "/compact", "/plan ...").
 		slashApplied, slashErr := p.expandSlashCommandsForLang(r.Context(), rawMap, resolveRequestUILang(r))
@@ -545,9 +562,6 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 		if _, queued := rawMap["deliveryStrategy"]; queued {
 			tagApplied = applyClientMessageTag(rawMap, clientMsgID)
 		}
-
-		// Normalize `@` contextItems into native TextOrScopeItem items[]
-		contextItemsApplied := appendNormalizedContextItems(rawMap)
 
 		// Short-window idempotency check: prevent duplicate triggers within 15 seconds
 		// PERF: use streaming hasher to avoid full string copy for sha256
@@ -1228,7 +1242,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 	// "unlinkat ~/.gemini/antigravity/brain/<id>: directory not empty" (e.g. lingering
 	// .user_uploaded subdir), leaving a half-deleted zombie in memory after already
 	// deleting the .db / summary / annotations. Clean the brain dir and retry once.
-	if isSafeCascadeID && rec.statusCode >= 500 && isBrainDirNotEmptyDeleteError(rec.body.Bytes(), reqData.CascadeID) {
+	if isSafeCascadeID && rec.wroteHeader && rec.statusCode >= 500 && isBrainDirNotEmptyDeleteError(rec.body.Bytes(), reqData.CascadeID) {
 		if brainDir := p.resolveAntigravitySubPath("brain", reqData.CascadeID); brainDir != "" {
 			if rmErr := os.RemoveAll(brainDir); rmErr == nil {
 				slog.Warn("[Proxy] DeleteCascadeTrajectory hit brain directory-not-empty; cleaned brain dir and retrying",
@@ -1244,7 +1258,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 		}
 	}
 
-	if rec.statusCode >= 200 && rec.statusCode < 300 {
+	if rec.wroteHeader && rec.statusCode >= 200 && rec.statusCode < 300 {
 		if isSafeCascadeID {
 			if rawSummary, ok := p.lookupCachedSummaryRaw(reqData.CascadeID); ok {
 				defaultProjectActivity.RecordRawSummary(reqData.CascadeID, rawSummary)
@@ -1276,13 +1290,17 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 			}
 			slog.Info(fmt.Sprintf("[Proxy] 🗑️ 删除会话: %s", shortCascadeID(reqData.CascadeID)))
 		}
-	} else if rec.statusCode >= 400 {
-		// Upstream explicitly rejected deletion; release the tombstone so the cascade reappears.
+	} else if !rec.wroteHeader || rec.statusCode >= 400 {
+		// Upstream rejected deletion or aborted before writing headers; release tombstone so cascade reappears.
 		if isSafeCascadeID {
 			RemoveDeletedCascadeTombstone(reqData.CascadeID)
 		}
 	}
 
+	if !rec.wroteHeader {
+		writeJSONError(w, "upstream response aborted", http.StatusBadGateway)
+		return
+	}
 	for k, v := range rec.header {
 		w.Header()[k] = v
 	}
@@ -1350,7 +1368,7 @@ func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request,
 	defer rec.release()
 	rp.ServeHTTP(rec, fwdReq)
 
-	if rec.statusCode >= 200 && rec.statusCode < 300 {
+	if rec.wroteHeader && rec.statusCode >= 200 && rec.statusCode < 300 {
 		if messageID != "" {
 			RemovePendingMessageFromCache(cascadeID, messageID)
 		}
@@ -1358,17 +1376,62 @@ func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request,
 		if cascadeID != "" {
 			p.notifyStreamTouch(cascadeID)
 		}
-	} else if rec.statusCode >= 400 {
+	} else if !rec.wroteHeader || rec.statusCode >= 400 {
 		if messageID != "" {
 			RemoveDeletedMessageTombstone(cascadeID, messageID)
 		}
 	}
 
+	if !rec.wroteHeader {
+		writeJSONError(w, "upstream response aborted", http.StatusBadGateway)
+		return
+	}
 	for k, v := range rec.header {
 		w.Header()[k] = v
 	}
 	w.WriteHeader(rec.statusCode)
 	w.Write(rec.body.Bytes())
+}
+
+// annotationPayloadRequestsTurbo inspects raw UpdateConversationAnnotations bytes fail-closed
+// when DisableTurbo is active: non-JSON/binary payloads, snake_case `permission_preset`, and
+// non-string (e.g. numeric enum) permissionPreset values are blocked.
+func annotationPayloadRequestsTurbo(bodyBytes []byte) bool {
+	trimmed := bytes.TrimSpace(bodyBytes)
+	if len(trimmed) == 0 {
+		return false
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(trimmed, &top); err != nil {
+		return true
+	}
+	rawAnn, ok := top["annotations"]
+	if !ok || len(bytes.TrimSpace(rawAnn)) == 0 || bytes.Equal(bytes.TrimSpace(rawAnn), []byte("null")) {
+		return false
+	}
+	var ann map[string]json.RawMessage
+	if err := json.Unmarshal(rawAnn, &ann); err != nil {
+		return true
+	}
+	for _, key := range []string{"permissionPreset", "permission_preset"} {
+		rawPreset, exists := ann[key]
+		if !exists {
+			continue
+		}
+		rawPreset = bytes.TrimSpace(rawPreset)
+		if len(rawPreset) == 0 || bytes.Equal(rawPreset, []byte("null")) {
+			continue
+		}
+		var presetStr string
+		if err := json.Unmarshal(rawPreset, &presetStr); err != nil {
+			// Non-string (e.g. numeric proto enum) fails closed when turbo is disabled.
+			return true
+		}
+		if isTurboOrAutoRunMode(presetStr) {
+			return true
+		}
+	}
+	return false
 }
 
 func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *http.Request, rp http.Handler, reqPath string) {
@@ -1378,6 +1441,11 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 		return
 	}
 	defer cleanup()
+
+	if config.GetDisableTurbo() && annotationPayloadRequestsTurbo(bodyBytes) {
+		writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+		return
+	}
 
 	var payload struct {
 		CascadeIDs  []string `json:"cascadeIds"`
@@ -1493,6 +1561,10 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 			rw := newBufferedResponseWriter()
 			defer rw.release()
 			rp.ServeHTTP(rw, fwdReq)
+			if !rw.wroteHeader {
+				writeJSONError(w, "upstream response aborted", http.StatusBadGateway)
+				return
+			}
 			if rw.statusCode >= 200 && rw.statusCode < 400 {
 				upPreset := upstreamPresetForCanonicalMode(*pendingPermPreset)
 				for _, cid := range activeIDs {

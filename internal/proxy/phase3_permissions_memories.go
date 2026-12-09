@@ -626,7 +626,7 @@ func (p *Proxy) resolveDesktopCascadePermissionMode(ctx context.Context, cascade
 			}
 		}
 	}
-	diskPreset := readAnnotationPermissionPreset(cascadeID)
+	diskPreset := readAnnotationPermissionPresetInDir(p.resolveAntigravityHomeDir(), cascadeID)
 	ObserveUpstreamCascadePermissionPreset(cascadeID, diskPreset)
 	return normalizeCascadePermissionMode(diskPreset)
 }
@@ -742,6 +742,23 @@ func (p *Proxy) HandleCascadePermissions(w http.ResponseWriter, r *http.Request)
 	consolidated := p.isConsolidatedPermissionsUpstream()
 	if consolidated && !isInherit && normMode == "default" {
 		normMode = "strict"
+	}
+
+	// Enforce enterprise AdminControls (lock / ceiling) on per-conversation overrides too,
+	// matching HandlePermissions while leaving personal/non-enterprise accounts unaffected.
+	if admin := p.fetchAdminControls(r.Context()); admin.Applicable {
+		if admin.PermissionPresetLocked {
+			writeRPCError(w, http.StatusForbidden, "permission preset is locked by organization administrator")
+			return
+		}
+		if !isInherit {
+			if maxRank := permissionPresetRank(admin.MaxPermissionPreset); maxRank >= 0 {
+				if reqRank := permissionPresetRank(normMode); reqRank > maxRank {
+					writeRPCError(w, http.StatusForbidden, fmt.Sprintf("permission preset %q exceeds organization maximum (%s)", normMode, admin.MaxPermissionPreset))
+					return
+				}
+			}
+		}
 	}
 
 	upPreset := upstreamPresetForCanonicalMode(normMode)
@@ -1221,12 +1238,20 @@ type MemoryEntry struct {
 
 func allowedMemoryRoots(workspacePath string) []string {
 	home, _ := os.UserHomeDir()
+	return allowedMemoryRootsWithCandidates(home, workspacePath, antigravityHomeCandidatesForHome(home))
+}
+
+func (p *Proxy) allowedMemoryRootsForHome(home, workspacePath string) []string {
+	return allowedMemoryRootsWithCandidates(home, workspacePath, p.antigravityHomeCandidatesForHome(home))
+}
+
+func allowedMemoryRootsWithCandidates(home, workspacePath string, agDirs []string) []string {
 	roots := []string{
 		filepath.Join(home, ".gemini", "GEMINI.md"),
 		filepath.Join(home, ".gemini", "config", "GEMINI.md"),
 		filepath.Join(home, ".agents", "rules"),
 	}
-	for _, agDir := range antigravityHomeCandidatesForHome(home) {
+	for _, agDir := range agDirs {
 		roots = append(roots, filepath.Join(agDir, "memories"))
 	}
 	if workspacePath != "" {
@@ -1292,8 +1317,8 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodGet {
-		memRoots := allowedMemoryRoots(workspacePath)
-		items := collectLocalMemories(home, workspacePath)
+		memRoots := p.allowedMemoryRootsForHome(home, workspacePath)
+		items := p.collectLocalMemories(home, workspacePath)
 		// Merge any upstream GetAllRules entries not yet in local list.
 		if port, _ := p.ActiveUpstream(); port > 0 {
 			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
@@ -1368,7 +1393,7 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 		}
 		workspacePath = validWS
 	}
-	roots := allowedMemoryRoots(workspacePath)
+	roots := p.allowedMemoryRootsForHome(home, workspacePath)
 
 	targetPath := strings.TrimSpace(req.Path)
 	if targetPath == "" {
@@ -1419,7 +1444,7 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 			"ok":    true,
-			"items": collectLocalMemories(home, workspacePath),
+			"items": p.collectLocalMemories(home, workspacePath),
 		})
 		return
 	}
@@ -1433,13 +1458,7 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusForbidden, "拒绝写入非法或符号链接路径")
 		return
 	}
-	tmp := resolvedTarget + ".tmp"
-	if err := os.WriteFile(tmp, []byte(req.Content), 0o600); err != nil {
-		writeRPCError(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	if err := os.Rename(tmp, resolvedTarget); err != nil {
-		_ = os.Remove(tmp)
+	if err := writeFileAtomicSync(resolvedTarget, []byte(req.Content), 0o600); err != nil {
 		writeRPCError(w, http.StatusInternalServerError, err.Error())
 		return
 	}
@@ -1447,12 +1466,20 @@ func (p *Proxy) HandleMemories(w http.ResponseWriter, r *http.Request) {
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"ok":    true,
 		"path":  resolvedTarget,
-		"items": collectLocalMemories(home, workspacePath),
+		"items": p.collectLocalMemories(home, workspacePath),
 	})
 }
 
 func collectLocalMemories(home, workspacePath string) []MemoryEntry {
-	roots := allowedMemoryRoots(workspacePath)
+	return collectLocalMemoriesWithCandidates(home, workspacePath, antigravityHomeCandidatesForHome(home))
+}
+
+func (p *Proxy) collectLocalMemories(home, workspacePath string) []MemoryEntry {
+	return collectLocalMemoriesWithCandidates(home, workspacePath, p.antigravityHomeCandidatesForHome(home))
+}
+
+func collectLocalMemoriesWithCandidates(home, workspacePath string, agDirs []string) []MemoryEntry {
+	roots := allowedMemoryRootsWithCandidates(home, workspacePath, agDirs)
 	var out []MemoryEntry
 	addFile := func(title, scope, path string) {
 		if !isWithinMemoryRoots(path, roots) {
@@ -1494,7 +1521,7 @@ func collectLocalMemories(home, workspacePath string) []MemoryEntry {
 	}
 
 	scanRuleDir(filepath.Join(home, ".agents", "rules"), "global")
-	for _, agDir := range antigravityHomeCandidatesForHome(home) {
+	for _, agDir := range agDirs {
 		scanRuleDir(filepath.Join(agDir, "memories"), "memory")
 	}
 	if workspacePath != "" {

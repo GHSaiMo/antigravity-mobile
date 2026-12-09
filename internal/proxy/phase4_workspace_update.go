@@ -30,6 +30,80 @@ import (
 // 1. Desktop Update Status, Changelog & Remote Hot-Update
 // ===========================================================================
 
+var safeChangelogVersionRe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$`)
+
+func isValidChangelogVersion(version string) bool {
+	if version == "" || strings.Contains(version, "..") || strings.ContainsAny(version, `/\`) {
+		return false
+	}
+	return safeChangelogVersionRe.MatchString(version)
+}
+
+func isAllowedChangelogResolvedPath(resolved string) bool {
+	if resolved == "" || isBlockedSensitiveResolvedPath(resolved) || isDriveRoot(resolved) {
+		return false
+	}
+	// Check Antigravity data dirs, system temp dirs, cache/config dirs, and standard app install dirs.
+	var allowedRoots []string
+	addRoot := func(dir string) {
+		dir = strings.TrimSpace(dir)
+		if dir == "" {
+			return
+		}
+		clean := filepath.Clean(dir)
+		if isDriveRoot(clean) {
+			return
+		}
+		allowedRoots = append(allowedRoots, clean)
+		if ev, err := filepath.EvalSymlinks(clean); err == nil && ev != "" && !isDriveRoot(ev) {
+			allowedRoots = append(allowedRoots, filepath.Clean(ev))
+		}
+	}
+	for _, agDir := range antigravityHomeCandidates() {
+		addRoot(agDir)
+	}
+	if tmp := os.TempDir(); tmp != "" {
+		addRoot(tmp)
+	}
+	if runtime.GOOS == "darwin" || runtime.GOOS == "linux" {
+		addRoot("/tmp")
+		addRoot("/private/tmp")
+	}
+	if cacheDir, err := os.UserCacheDir(); err == nil {
+		addRoot(cacheDir)
+	}
+	if cfgDir, err := os.UserConfigDir(); err == nil {
+		addRoot(cfgDir)
+	}
+	switch runtime.GOOS {
+	case "darwin":
+		addRoot(filepath.Join("/", "Applications"))
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			addRoot(filepath.Join(home, "Applications"))
+			addRoot(filepath.Join(home, "Library", "Application Support"))
+		}
+	case "linux":
+		addRoot("/opt")
+		addRoot("/usr/share")
+		addRoot("/usr/local/share")
+		if home, err := os.UserHomeDir(); err == nil && home != "" {
+			addRoot(filepath.Join(home, ".local", "share"))
+		}
+	case "windows":
+		for _, envKey := range []string{"LOCALAPPDATA", "APPDATA", "ProgramFiles", "ProgramFiles(x86)"} {
+			if v := os.Getenv(envKey); v != "" {
+				addRoot(v)
+			}
+		}
+	}
+	for _, root := range allowedRoots {
+		if isPathUnderDirForOS(runtime.GOOS, resolved, root) {
+			return true
+		}
+	}
+	return IsSafeReadableFilePath(resolved)
+}
+
 func readSafeChangelogFile(rawPath string) (string, error) {
 	return readSafeChangelogFileForLang(rawPath, i18n.GetLang())
 }
@@ -48,10 +122,14 @@ func readSafeChangelogFileForLang(rawPath, lang string) (string, error) {
 		return "", fmt.Errorf("%s", i18n.T14For(l, "更新日志路径不是常规文件", "更新日誌路徑不是一般檔案", "Changelog path is not a regular file", "更新履歴のパスは通常ファイルではありません", "Değişiklik günlüğü yolu normal bir dosya değil", "Đường dẫn nhật ký thay đổi không phải là tệp thông thường", "변경 로그 경로가 일반 파일이 아닙니다", "O caminho do changelog não é um arquivo regular", "Путь к журналу изменений не указывает на обычный файл", "La ruta del registro de cambios no es un archivo regular", "Der Changelog-Pfad ist keine reguläre Datei", "Le chemin du journal des modifications n'est pas un fichier standard", "Jalur changelog bukan file biasa", "เส้นทางบันทึกการเปลี่ยนแปลงไม่ใช่ไฟล์ปกติ"))
 	}
 	ext := strings.ToLower(filepath.Ext(clean))
-	if ext != ".md" && ext != ".txt" && ext != ".markdown" && ext != "" {
+	if ext != ".md" && ext != ".txt" && ext != ".markdown" {
 		return "", fmt.Errorf("%s", i18n.T14For(l, "不支持的更新日志文件格式", "不支援的更新日誌檔案格式", "Unsupported changelog file format", "未対応の更新履歴ファイル形式です", "Desteklenmeyen değişiklik günlüğü dosya biçimi", "Định dạng tệp nhật ký thay đổi không được hỗ trợ", "지원되지 않는 변경 로그 파일 형식입니다", "Formato de arquivo de changelog não suportado", "Неподдерживаемый формат файла журнала изменений", "Formato de archivo de registro de cambios no compatible", "Nicht unterstütztes Changelog-Dateiformat", "Format de fichier de journal des modifications non pris en charge", "Format file changelog tidak didukung", "ไม่รองรับรูปแบบไฟล์บันทึกการเปลี่ยนแปลง"))
 	}
-	f, err := os.Open(clean)
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil || !isAllowedChangelogResolvedPath(resolved) {
+		return "", fmt.Errorf("%s", i18n.T14For(l, "无效的更新日志路径", "無效的更新日誌路徑", "Invalid changelog path", "無効な更新履歴パスです", "Geçersiz değişiklik günlüğü yolu", "Đường dẫn nhật ký thay đổi không hợp lệ", "유효하지 않은 변경 로그 경로입니다", "Caminho de changelog inválido", "Некорректный путь к журналу изменений", "Ruta del registro de cambios no válida", "Ungültiger Changelog-Pfad", "Chemin de journal des modifications invalide", "Jalur changelog tidak valid", "เส้นทางบันทึกการเปลี่ยนแปลงไม่ถูกต้อง"))
+	}
+	f, err := openRegularNoFollowWithValidator(clean, isAllowedChangelogResolvedPath)
 	if err != nil {
 		return "", err
 	}
@@ -219,20 +297,25 @@ func (p *Proxy) HandleDesktopUpdate(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 			return
 		}
-		version := updater.NormalizeVersion(r.URL.Query().Get("version"))
-		if version == "" && r.Method == http.MethodPost && r.Body != nil {
+		rawVersion := strings.TrimSpace(r.URL.Query().Get("version"))
+		if rawVersion == "" && r.Method == http.MethodPost && r.Body != nil {
 			var req struct {
 				Version string `json:"version"`
 			}
 			_ = json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req)
-			version = updater.NormalizeVersion(req.Version)
+			rawVersion = strings.TrimSpace(req.Version)
+		}
+		version := updater.NormalizeVersion(rawVersion)
+		if rawVersion != "" && !isValidChangelogVersion(version) {
+			writeRPCError(w, http.StatusBadRequest, "invalid version")
+			return
 		}
 		ctx, cancel := context.WithTimeout(r.Context(), 9*time.Second)
 		defer cancel()
 		if version == "" {
 			version = p.resolveDesktopChangelogVersion(ctx)
 		}
-		if version == "" {
+		if version == "" || !isValidChangelogVersion(version) {
 			writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 				"ok":          true,
 				"version":     "",
@@ -1186,8 +1269,6 @@ func (p *Proxy) HandleStarCascade(w http.ResponseWriter, r *http.Request) {
 	if req.Starred != nil {
 		starred = *req.Starred
 	}
-	writeAnnotationStarredInDir(p.resolveAntigravityHomeDir(), cid, starred)
-
 	if port, _ := p.ActiveUpstream(); port > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
@@ -1205,6 +1286,8 @@ func (p *Proxy) HandleStarCascade(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+
+	writeAnnotationStarredInDir(p.resolveAntigravityHomeDir(), cid, starred)
 
 	p.SuppressDesktopFocus(AntiReflectionDuration)
 	p.invalidateAllTrajectories()

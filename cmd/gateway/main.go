@@ -1107,6 +1107,8 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 			CLISupervisor:      managedCLISup,
 			DesktopProxyLoader: cockpit.LoadDesktopLaunchOptions,
 		})
+		p.AddSiblingProxy(cliProxy)
+		cliProxy.AddSiblingProxy(p)
 	}
 	restartCh := make(chan string, 1)
 	p.SetSelfRestartFunc(func(binaryPath string) {

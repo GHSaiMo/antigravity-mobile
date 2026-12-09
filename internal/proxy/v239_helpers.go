@@ -8,11 +8,14 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 	"unicode"
+
+	"antigravity-mobile/internal/config"
 )
 
 // ForkLineageRecord persists the parent conversation metadata for forked sessions
@@ -35,11 +38,11 @@ var (
 const maxForkLineageRecords = 500
 
 func resolveForkLineageFilePath() string {
-	home, err := os.UserHomeDir()
-	if err != nil || strings.TrimSpace(home) == "" {
+	dataDir := strings.TrimSpace(config.GetDataDir())
+	if dataDir == "" {
 		return ""
 	}
-	return filepath.Join(home, ".multigravity", "fork_lineage.json")
+	return filepath.Join(dataDir, "fork_lineage.json")
 }
 
 func loadForkLineageLocked() map[string]ForkLineageRecord {
@@ -478,6 +481,75 @@ func collectUploadableLocalSkills(workspacePath string) []localSkillCandidate {
 	return out
 }
 
+// isAllowedSkillDirectory verifies that rawSkillPath is a real (non-symlink) directory located
+// directly inside an allowed local skills root (~/.gemini/config/skills, ~/.agents/skills,
+// <antigravity-data-dir>/skills, or <validated-workspace>/.agents/skills).
+func (p *Proxy) isAllowedSkillDirectory(rawSkillPath string) (string, bool) {
+	trimmed := strings.TrimSpace(rawSkillPath)
+	if trimmed == "" || strings.ContainsRune(trimmed, 0) {
+		return "", false
+	}
+	clean := filepath.Clean(trimmed)
+	if !filepath.IsAbs(clean) || isDriveRoot(clean) {
+		return "", false
+	}
+	lfi, err := os.Lstat(clean)
+	if err != nil || lfi.Mode()&os.ModeSymlink != 0 || !lfi.IsDir() {
+		return "", false
+	}
+	resolved, err := filepath.EvalSymlinks(clean)
+	if err != nil || !IsSafeFilePath(resolved) || isDriveRoot(resolved) {
+		return "", false
+	}
+	resolved = filepath.Clean(resolved)
+	parent := filepath.Dir(resolved)
+	base := filepath.Base(resolved)
+	if base == "" || base == "." || base == ".." || strings.HasPrefix(base, ".") {
+		return "", false
+	}
+
+	pathsEqual := func(a, b string) bool {
+		a = filepath.Clean(a)
+		b = filepath.Clean(b)
+		if runtime.GOOS == "darwin" || runtime.GOOS == "windows" {
+			return strings.EqualFold(a, b)
+		}
+		return a == b
+	}
+
+	home, _ := os.UserHomeDir()
+	if home != "" {
+		allowedRoots := []string{
+			filepath.Join(home, ".gemini", "config", "skills"),
+			filepath.Join(home, ".agents", "skills"),
+		}
+		for _, agDir := range p.antigravityHomeCandidatesForHome(home) {
+			allowedRoots = append(allowedRoots, filepath.Join(agDir, "skills"))
+		}
+		for _, rt := range allowedRoots {
+			rtClean := filepath.Clean(rt)
+			if pathsEqual(parent, rtClean) {
+				return resolved, true
+			}
+			if rtEval, eErr := filepath.EvalSymlinks(rtClean); eErr == nil && pathsEqual(parent, rtEval) {
+				return resolved, true
+			}
+		}
+	}
+
+	// Workspace skill root: <validated-workspace>/.agents/skills/<skillName>
+	if strings.EqualFold(filepath.Base(parent), "skills") {
+		agentsDir := filepath.Dir(parent)
+		if strings.EqualFold(filepath.Base(agentsDir), ".agents") {
+			wsDir := filepath.Dir(agentsDir)
+			if validWS, wsErr := validateWorkspaceDir(wsDir, true); wsErr == nil && validWS != "" {
+				return resolved, true
+			}
+		}
+	}
+	return "", false
+}
+
 // HandleRemoteSkills serves GET/POST/DELETE /gateway/remote/skills for Antigravity 2.39.0 remote skill upload.
 func (p *Proxy) HandleRemoteSkills(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
@@ -486,6 +558,14 @@ func (p *Proxy) HandleRemoteSkills(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		ws := strings.TrimSpace(r.URL.Query().Get("workspacePath"))
+		if ws != "" {
+			validWS, wsErr := validateWorkspaceDir(ws, true)
+			if wsErr != nil {
+				writeRPCError(w, http.StatusForbidden, wsErr.Error())
+				return
+			}
+			ws = validWS
+		}
 		skills := collectUploadableLocalSkills(ws)
 		known, present := p.hasUpstreamLSRPC("UploadRemoteSkill")
 		supported := !known || present
@@ -509,14 +589,14 @@ func (p *Proxy) HandleRemoteSkills(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, "无效的请求体")
 			return
 		}
-		skillPath := filepath.Clean(strings.TrimSpace(req.SkillPath))
-		if skillPath == "" || !IsSafeFilePath(skillPath) {
+		skillPath, allowed := p.isAllowedSkillDirectory(req.SkillPath)
+		if !allowed {
 			writeRPCError(w, http.StatusForbidden, "invalid or restricted skillPath")
 			return
 		}
 		skillMD := filepath.Join(skillPath, "SKILL.md")
 		fi, err := os.Lstat(skillMD)
-		if err != nil || !fi.Mode().IsRegular() {
+		if err != nil || fi.Mode()&os.ModeSymlink != 0 || !fi.Mode().IsRegular() {
 			writeRPCError(w, http.StatusBadRequest, "SKILL.md not found in selected skill folder")
 			return
 		}

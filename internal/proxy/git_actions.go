@@ -932,7 +932,16 @@ func (p *Proxy) resolveCascadeRepo(ctx context.Context, cascadeID string, port i
 			continue
 		}
 		if root, err := gitRepoRoot(ctx, dir); err == nil {
-			return root, nil
+			cleanRoot := filepath.Clean(root)
+			if !isDriveRoot(cleanRoot) && !isBlockedSensitiveResolvedPath(cleanRoot) {
+				if hasExplicitAllowedWorkspaceRoots() || IsSafeFilePath(dir) {
+					if IsSafeFilePath(cleanRoot) {
+						return root, nil
+					}
+				} else if IsSafeReadableFilePath(cleanRoot) {
+					return root, nil
+				}
+			}
 		}
 	}
 	return "", errNotGitRepo
@@ -1019,6 +1028,9 @@ func (p *Proxy) resolveDraftWorkspaceRepo(ctx context.Context, rawURI string) (s
 	}
 	root, err := gitRepoRoot(ctx, resolvedWS)
 	if err != nil {
+		return "", errNotGitRepo
+	}
+	if cleanRoot := filepath.Clean(root); isDriveRoot(cleanRoot) || !IsSafeFilePath(cleanRoot) {
 		return "", errNotGitRepo
 	}
 	return root, nil

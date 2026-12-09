@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -338,6 +339,13 @@ type Proxy struct {
 	oauthLoopbackNow     func() time.Time
 	oauthLoopbackClient  *http.Client
 
+	// Guarded custom AI Assist HTTP client (bound to this Proxy's protected local ports) and
+	// optional sibling proxies in dual-mode so neither proxy can SSRF the other's language_server.
+	aiAssistClientOnce sync.Once
+	aiAssistClient     *http.Client
+	siblingProxiesMu   sync.RWMutex
+	siblingProxies     []*Proxy
+
 	// AI Assist (stateless GetModelResponse: conversation title, step-plan & focus translation, next-prompt suggestions)
 	aiAssistPrefs        aiAssistPrefsStore
 	conversationOrder    conversationOrderPrefsStore
@@ -420,6 +428,70 @@ func (p *Proxy) isGatewayListenPort(port int) bool {
 	defer p.gatewayListenPortsMu.RUnlock()
 	_, ok := p.gatewayListenPorts[port]
 	return ok
+}
+
+// AddSiblingProxy registers a peer Proxy instance (e.g. CLI proxy in dual-mode) so SSRF checks
+// protect all active local language_server ports across both proxies.
+func (p *Proxy) AddSiblingProxy(other *Proxy) {
+	if p == nil || other == nil || other == p {
+		return
+	}
+	p.siblingProxiesMu.Lock()
+	defer p.siblingProxiesMu.Unlock()
+	for _, existing := range p.siblingProxies {
+		if existing == other {
+			return
+		}
+	}
+	p.siblingProxies = append(p.siblingProxies, other)
+}
+
+// isProtectedLocalPort reports whether port belongs to the gateway itself (HTTP or TLS) or any
+// discovered/active Antigravity language_server instance. Legitimate local inference servers such
+// as Ollama (11434) or LM Studio (1234) return false.
+func (p *Proxy) isProtectedLocalPort(port int, reqHost string) bool {
+	if port <= 0 || port > 65535 {
+		return false
+	}
+	if _, reqPortStr, splitErr := net.SplitHostPort(strings.TrimSpace(reqHost)); splitErr == nil {
+		if gwPort, perr := strconv.Atoi(reqPortStr); perr == nil && gwPort > 0 && port == gwPort {
+			return true
+		}
+	}
+	if p == nil {
+		return false
+	}
+	if p.isGatewayListenPort(port) {
+		return true
+	}
+	if lsPort, _ := p.ActiveUpstream(); lsPort > 0 && port == lsPort {
+		return true
+	}
+	if p.insp != nil {
+		if cur := p.insp.Current(); cur != nil && cur.Port > 0 && port == cur.Port {
+			return true
+		}
+	}
+	p.siblingProxiesMu.RLock()
+	siblings := p.siblingProxies
+	p.siblingProxiesMu.RUnlock()
+	for _, sib := range siblings {
+		if sib == nil {
+			continue
+		}
+		if sib.isGatewayListenPort(port) {
+			return true
+		}
+		if lsPort, _ := sib.ActiveUpstream(); lsPort > 0 && port == lsPort {
+			return true
+		}
+		if sib.insp != nil {
+			if cur := sib.insp.Current(); cur != nil && cur.Port > 0 && port == cur.Port {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // SetNotificationSink registers a sink to receive real-time trajectory updates.
@@ -1218,7 +1290,11 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 
 	targetURL, _ := url.Parse(fmt.Sprintf("https://127.0.0.1:%d", info.Port))
 	rp := httputil.NewSingleHostReverseProxy(targetURL)
-	rp.Transport = p.transport
+	if p.transport != nil {
+		rp.Transport = p.transport
+	} else if p.mediumClient != nil && p.mediumClient.Transport != nil {
+		rp.Transport = p.mediumClient.Transport
+	}
 	rp.FlushInterval = -1 // Flush immediately to deliver streaming responses without buffering
 	rp.ErrorHandler = func(rw http.ResponseWriter, req *http.Request, err error) {
 		if errors.Is(err, context.Canceled) || errors.Is(req.Context().Err(), context.Canceled) {

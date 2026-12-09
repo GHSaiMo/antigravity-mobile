@@ -495,6 +495,12 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Enforce enterprise AdminControls when applicable (personal/unavailable accounts fail open).
+	if admin := p.fetchAdminControls(r.Context()); admin.Applicable && (admin.PluginsDisabled || admin.MarketplaceDisabled) {
+		writeJSONError(w, "plugin installation is disabled by organization administrator", http.StatusForbidden)
+		return
+	}
+
 	installPayload := map[string]interface{}{
 		"pluginId": pluginID,
 	}
@@ -523,7 +529,7 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	defer resp.Body.Close()
 
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(resp.Body)
+		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 		writeJSONError(w, fmt.Sprintf("install failed (%d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 		return
 	}

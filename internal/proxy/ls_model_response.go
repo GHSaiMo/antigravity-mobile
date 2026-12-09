@@ -47,20 +47,7 @@ var (
 	// Bound concurrent stateless GetModelResponse calls so bursts never saturate the local language_server.
 	lsModelResponseSem   = make(chan struct{}, 2)
 	customAIAssistSem    = make(chan struct{}, 4)
-	customAIAssistClient = &http.Client{
-		Timeout: 25 * time.Second,
-		// Strictly disable HTTP redirects so 302 responses can never bounce into internal/metadata hosts
-		// or forward x-goog-api-key / x-api-key headers to third-party origins.
-		CheckRedirect: func(req *http.Request, via []*http.Request) error {
-			return http.ErrUseLastResponse
-		},
-		Transport: &http.Transport{
-			Proxy:               http.ProxyFromEnvironment,
-			MaxIdleConns:        16,
-			MaxIdleConnsPerHost: 8,
-			IdleConnTimeout:     60 * time.Second,
-		},
-	}
+	customAIAssistClient = newGuardedAIAssistClient(nil)
 
 	reBearerSecret = regexp.MustCompile(`(?i)Bearer\s+[A-Za-z0-9._~+/=-]{12,}`)
 	reTokenSecret  = regexp.MustCompile(`\b(?:ya29\.[A-Za-z0-9_-]{16,}|AIza[A-Za-z0-9_-]{20,}|sk-[A-Za-z0-9_-]{16,}|gh[pousr]_[A-Za-z0-9]{16,}|xox[baprs]-[A-Za-z0-9-]{12,}|1//[A-Za-z0-9_-]{16,})\b`)
@@ -92,8 +79,208 @@ func isLocalhostEndpointURL(rawURL string) bool {
 	return host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasSuffix(host, ".local")
 }
 
+var (
+	awsIPv6IMDS = net.ParseIP("fd00:ec2::254")
+	aliIMDS     = net.ParseIP("100.100.100.200")
+	oracleIMDS  = net.ParseIP("192.0.0.192")
+)
+
+func normalizeAIAssistHost(raw string) string {
+	return strings.ToLower(strings.TrimRight(strings.TrimSpace(raw), "."))
+}
+
+func isBlockedMetadataHost(host string) bool {
+	switch normalizeAIAssistHost(host) {
+	case "metadata.google.internal", "metadata.goog", "metadata", "instance-data",
+		"metadata.aws.internal", "metadata.azure.internal":
+		return true
+	default:
+		return false
+	}
+}
+
+func isBlockedAIAssistIP(ip net.IP) bool {
+	if ip == nil {
+		return false
+	}
+	if ip4 := ip.To4(); ip4 != nil {
+		ip = ip4
+		if ip4[0] == 169 && ip4[1] == 254 {
+			return true
+		}
+		if ip4.Equal(aliIMDS) || ip4.Equal(oracleIMDS) {
+			return true
+		}
+	} else if ip.Equal(awsIPv6IMDS) {
+		return true
+	}
+	return ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast()
+}
+
+func isLoopbackAIAssistHost(host string) bool {
+	h := normalizeAIAssistHost(host)
+	if h == "" {
+		return false
+	}
+	if h == "localhost" || strings.HasSuffix(h, ".localhost") {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil {
+		return ip.IsLoopback() || ip.IsUnspecified()
+	}
+	return false
+}
+
+func defaultPortForScheme(scheme string) int {
+	if strings.EqualFold(scheme, "https") {
+		return 443
+	}
+	return 80
+}
+
+func checkAIAssistResolvedIPs(ips []net.IPAddr, port int, isProtectedPort func(int) bool) error {
+	for _, ipa := range ips {
+		ip := ipa.IP
+		if isBlockedAIAssistIP(ip) {
+			return fmt.Errorf("access to blocked IP address %s is forbidden", ip.String())
+		}
+		if ip.IsLoopback() && isProtectedPort != nil && isProtectedPort(port) {
+			return fmt.Errorf("access to protected internal service port %d is forbidden", port)
+		}
+	}
+	return nil
+}
+
+func newGuardedAIAssistClient(isProtectedPort func(int) bool) *http.Client {
+	dialer := &net.Dialer{
+		Timeout:   10 * time.Second,
+		KeepAlive: 30 * time.Second,
+	}
+	return &http.Client{
+		Timeout: 25 * time.Second,
+		// Strictly disable HTTP redirects so 302 responses can never bounce into internal/metadata hosts
+		// or forward x-goog-api-key / x-api-key headers to third-party origins.
+		CheckRedirect: func(req *http.Request, via []*http.Request) error {
+			return http.ErrUseLastResponse
+		},
+		Transport: &http.Transport{
+			Proxy: func(req *http.Request) (*url.URL, error) {
+				if req == nil || req.URL == nil {
+					return nil, nil
+				}
+				host := normalizeAIAssistHost(req.URL.Hostname())
+				if isBlockedMetadataHost(host) {
+					return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", host)
+				}
+				port := defaultPortForScheme(req.URL.Scheme)
+				if portStr := req.URL.Port(); portStr != "" {
+					if pn, err := strconv.Atoi(portStr); err == nil && pn > 0 && pn <= 65535 {
+						port = pn
+					}
+				}
+				if ip := net.ParseIP(host); ip != nil {
+					if isBlockedAIAssistIP(ip) {
+						return nil, fmt.Errorf("access to blocked IP %q is forbidden", host)
+					}
+					if ip.IsLoopback() {
+						if isProtectedPort != nil && isProtectedPort(port) {
+							return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
+						}
+						return nil, nil
+					}
+					if ip.IsPrivate() {
+						return nil, nil
+					}
+				}
+				if isLoopbackAIAssistHost(host) {
+					if isProtectedPort != nil && isProtectedPort(port) {
+						return nil, fmt.Errorf("access to protected internal service port %d is forbidden", port)
+					}
+					return nil, nil
+				}
+				proxyURL, err := http.ProxyFromEnvironment(req)
+				if err != nil || proxyURL == nil {
+					return proxyURL, err
+				}
+				// Before handing off to an upstream HTTP_PROXY, resolve the target hostname
+				// locally so DNS names pointing to metadata or protected loopback ports cannot
+				// bypass DialContext checks via the proxy.
+				lookupCtx, cancel := context.WithTimeout(req.Context(), 3*time.Second)
+				ips, lookupErr := net.DefaultResolver.LookupIPAddr(lookupCtx, host)
+				cancel()
+				if lookupErr == nil && len(ips) > 0 {
+					if chkErr := checkAIAssistResolvedIPs(ips, port, isProtectedPort); chkErr != nil {
+						return nil, chkErr
+					}
+					for _, ipa := range ips {
+						if ipa.IP.IsLoopback() {
+							return nil, nil
+						}
+					}
+				}
+				return proxyURL, nil
+			},
+			DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+				host, portStr, err := net.SplitHostPort(addr)
+				if err != nil {
+					return nil, err
+				}
+				port, err := strconv.Atoi(portStr)
+				if err != nil || port <= 0 || port > 65535 {
+					return nil, fmt.Errorf("invalid target port %q", portStr)
+				}
+				normHost := normalizeAIAssistHost(host)
+				if isBlockedMetadataHost(normHost) {
+					return nil, fmt.Errorf("access to cloud metadata host %q is forbidden", normHost)
+				}
+				var ips []net.IPAddr
+				if ip := net.ParseIP(normHost); ip != nil {
+					ips = []net.IPAddr{{IP: ip}}
+				} else {
+					resolved, lookupErr := net.DefaultResolver.LookupIPAddr(ctx, normHost)
+					if lookupErr != nil {
+						return nil, lookupErr
+					}
+					if len(resolved) == 0 {
+						return nil, fmt.Errorf("no IP addresses resolved for %q", normHost)
+					}
+					ips = resolved
+				}
+				if chkErr := checkAIAssistResolvedIPs(ips, port, isProtectedPort); chkErr != nil {
+					return nil, chkErr
+				}
+				// Pin dial strictly to the already-validated IP literal(s) to prevent DNS rebinding.
+				var lastErr error
+				for _, ipa := range ips {
+					conn, dialErr := dialer.DialContext(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
+					if dialErr == nil {
+						return conn, nil
+					}
+					lastErr = dialErr
+				}
+				return nil, lastErr
+			},
+			MaxIdleConns:        16,
+			MaxIdleConnsPerHost: 8,
+			IdleConnTimeout:     60 * time.Second,
+		},
+	}
+}
+
+func (p *Proxy) aiAssistHTTPClient() *http.Client {
+	if p == nil {
+		return customAIAssistClient
+	}
+	p.aiAssistClientOnce.Do(func() {
+		p.aiAssistClient = newGuardedAIAssistClient(func(port int) bool {
+			return p.isProtectedLocalPort(port, "")
+		})
+	})
+	return p.aiAssistClient
+}
+
 // validateAIAssistBaseURL prevents SSRF against cloud metadata services, link-local addresses,
-// the gateway's own loopback admin-local port, and Antigravity language_server ports,
+// the gateway's own loopback admin-local port(s), and Antigravity language_server ports,
 // while still allowing legitimate local inference servers such as Ollama (11434) or LM Studio (1234).
 func (p *Proxy) validateAIAssistBaseURL(rawURL, reqHost string, lang string) error {
 	trimmed := strings.TrimSpace(rawURL)
@@ -111,50 +298,46 @@ func (p *Proxy) validateAIAssistBaseURL(rawURL, reqHost string, lang string) err
 	if u.User != nil {
 		return fmt.Errorf("%s", i18n.T14For(lang, "Base URL 不允许内嵌用户名或密码", "Base URL 不允許內嵌使用者名稱或密碼", "Credentials must not be embedded in Base URL", "Base URL に認証情報を埋め込むことはできません", "Base URL içine kimlik bilgisi gömülemez", "Base URL không được chứa thông tin đăng nhập", "Base URL에는 사용자 이름이나 비밀번호를 포함할 수 없습니다", "Credenciais não podem ser incorporadas na Base URL", "Учётные данные нельзя встраивать в Base URL", "No se pueden incluir credenciales en la URL base", "Zugangsdaten dürfen nicht in der Base-URL eingebettet sein", "Les identifiants ne doivent pas être inclus dans la Base URL", "Kredensial tidak boleh disematkan dalam Base URL", "ไม่อนุญาตให้ฝังข้อมูลรับรองใน Base URL"))
 	}
-	host := strings.ToLower(strings.TrimSpace(u.Hostname()))
+	if u.RawQuery != "" || u.Fragment != "" {
+		return fmt.Errorf("%s", i18n.T14For(lang, "Base URL 包含不受支持的路径片段", "Base URL 包含不受支援的路徑片段", "Base URL contains an unsupported path segment", "Base URL に無効なパスが含まれています", "Base URL desteklenmeyen bir yol parçası içeriyor", "Base URL chứa phân đoạn đường dẫn không được hỗ trợ", "Base URL에 지원되지 않는 경로 세그먼트가 포함되어 있습니다", "A Base URL contém um segmento de caminho não suportado", "Base URL содержит неподдерживаемый сегмент пути", "La URL base contiene un segmento de ruta no compatible", "Die Base-URL enthält ein nicht unterstütztes Pfadsegment", "La Base URL contient un segment de chemin non pris en charge", "Base URL berisi segmen jalur yang tidak didukung", "Base URL มีส่วนของเส้นทางที่ไม่รองรับ"))
+	}
+	host := normalizeAIAssistHost(u.Hostname())
 	if host == "" {
 		return fmt.Errorf("%s", i18n.T14For(lang, "Base URL 缺少主机名", "Base URL 缺少主機名稱", "Base URL is missing a host", "Base URL にホスト名がありません", "Base URL ana bilgisayar adı içermiyor", "Base URL thiếu tên máy chủ", "Base URL에 호스트 이름이 없습니다", "A Base URL não contém um nome de host", "В Base URL отсутствует имя хоста", "Falta el host en la URL base", "In der Base-URL fehlt ein Hostname", "La Base URL ne contient pas d'hôte", "Base URL tidak memiliki nama host", "Base URL ขาดชื่อโฮสต์"))
 	}
 	if strings.Contains(u.Path, "..") || strings.Contains(trimmed, ":generateContent") {
 		return fmt.Errorf("%s", i18n.T14For(lang, "Base URL 包含不受支持的路径片段", "Base URL 包含不受支援的路徑片段", "Base URL contains an unsupported path segment", "Base URL に無効なパスが含まれています", "Base URL desteklenmeyen bir yol parçası içeriyor", "Base URL chứa phân đoạn đường dẫn không được hỗ trợ", "Base URL에 지원되지 않는 경로 세그먼트가 포함되어 있습니다", "A Base URL contém um segmento de caminho não suportado", "Base URL содержит неподдерживаемый сегмент пути", "La URL base contiene un segmento de ruta no compatible", "Die Base-URL enthält ein nicht unterstütztes Pfadsegment", "La Base URL contient un segment de chemin non pris en charge", "Base URL berisi segmen jalur yang tidak didukung", "Base URL มีส่วนของเส้นทางที่ไม่รองรับ"))
 	}
-	switch host {
-	case "metadata.google.internal", "metadata.goog", "metadata", "instance-data":
+	if isBlockedMetadataHost(host) {
 		return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止访问云元数据地址", "出於安全限制，禁止存取雲端中繼資料位址", "Access to cloud metadata hosts is forbidden", "セキュリティ上の理由によりメタデータアドレスへのアクセスは禁止されています", "Bulut meta veri adreslerine erişim yasaktır", "Cấm truy cập máy chủ siêu dữ liệu đám mây", "보안상 클라우드 메타데이터 호스트 접근이 금지되어 있습니다", "O acesso a hosts de metadados de nuvem é proibido", "Доступ к хостам облачных метаданных запрещён", "El acceso a hosts de metadatos en la nube está prohibido", "Der Zugriff auf Cloud-Metadaten-Hosts ist nicht zulässig", "L'accès aux hôtes de métadonnées cloud est interdit", "Akses ke host metadata cloud dilarang", "ไม่อนุญาตให้เข้าถึงโฮสต์เมตาดาต้าของคลาวด์"))
 	}
-	if ip := net.ParseIP(host); ip != nil {
-		if ip.IsLinkLocalUnicast() || ip.IsLinkLocalMulticast() || ip.IsUnspecified() || ip.IsMulticast() {
-			return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止访问链路本地或保留 IP 地址", "出於安全限制，禁止存取連結本地或保留 IP 位址", "Access to link-local or reserved IP addresses is forbidden", "リンクローカルまたは予約済み IP へのアクセスは禁止されています", "Bağlantı yerel veya ayrılmış IP adreslerine erişim yasaktır", "Cấm truy cập địa chỉ IP link-local hoặc địa chỉ dành riêng", "보안상 링크-로컬 또는 예약된 IP 주소 접근이 금지되어 있습니다", "O acesso a endereços IP link-local ou reservados é proibido", "Доступ к link-local и зарезервированным IP-адресам запрещён", "El acceso a direcciones IP link-local o reservadas está prohibido", "Der Zugriff auf Link-Local- oder reservierte IP-Adressen ist nicht zulässig", "L'accès aux adresses IP link-local ou réservées est interdit", "Akses ke alamat IP link-local atau cadangan dilarang", "ไม่อนุญาตให้เข้าถึงที่อยู่ IP แบบ link-local หรือ IP ที่สงวนไว้"))
-		}
+	if ip := net.ParseIP(host); ip != nil && isBlockedAIAssistIP(ip) {
 		if ip4 := ip.To4(); ip4 != nil && ip4[0] == 169 && ip4[1] == 254 {
 			return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止访问云元数据地址 (169.254.x.x)", "出於安全限制，禁止存取雲端中繼資料位址 (169.254.x.x)", "Access to cloud metadata range (169.254.x.x) is forbidden", "クラウドメタデータ範囲 (169.254.x.x) へのアクセスは禁止されています", "Bulut meta veri aralığına (169.254.x.x) erişim yasaktır", "Cấm truy cập dải địa chỉ siêu dữ liệu đám mây (169.254.x.x)", "보안상 클라우드 메타데이터 대역(169.254.x.x) 접근이 금지되어 있습니다", "O acesso à faixa de metadados de nuvem (169.254.x.x) é proibido", "Доступ к диапазону облачных метаданных (169.254.x.x) запрещён", "El acceso al rango de metadatos en la nube (169.254.x.x) está prohibido", "Der Zugriff auf den Cloud-Metadatenbereich (169.254.x.x) ist nicht zulässig", "L'accès à la plage de métadonnées cloud (169.254.x.x) est interdit", "Akses ke rentang metadata cloud (169.254.x.x) dilarang", "ไม่อนุญาตให้เข้าถึงช่วงเมตาดาต้าของคลาวด์ (169.254.x.x)"))
 		}
+		return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止访问链路本地或保留 IP 地址", "出於安全限制，禁止存取連結本地或保留 IP 位址", "Access to link-local or reserved IP addresses is forbidden", "リンクローカルまたは予約済み IP へのアクセスは禁止されています", "Bağlantı yerel veya ayrılmış IP adreslerine erişim yasaktır", "Cấm truy cập địa chỉ IP link-local hoặc địa chỉ dành riêng", "보안상 링크-로컬 또는 예약된 IP 주소 접근이 금지되어 있습니다", "O acesso a endereços IP link-local ou reservados é proibido", "Доступ к link-local и зарезервированным IP-адресам запрещён", "El acceso a direcciones IP link-local o reservadas está prohibido", "Der Zugriff auf Link-Local- oder reservierte IP-Adressen ist nicht zulässig", "L'accès aux adresses IP link-local ou réservées est interdit", "Akses ke alamat IP link-local atau cadangan dilarang", "ไม่อนุญาตให้เข้าถึงที่อยู่ IP แบบ link-local หรือ IP ที่สงวนไว้"))
 	}
 
-	isLoopback := host == "localhost" || host == "127.0.0.1" || host == "::1"
-	if ip := net.ParseIP(host); ip != nil && ip.IsLoopback() {
-		isLoopback = true
-	}
-	if isLoopback {
-		portNum := 0
-		if portStr := u.Port(); portStr != "" {
-			pn, perr := strconv.Atoi(portStr)
-			if perr != nil || pn <= 0 || pn > 65535 {
-				return fmt.Errorf("%s", i18n.T14For(lang, "Base URL 端口号无效", "Base URL 連接埠號無效", "Invalid port in Base URL", "Base URL のポート番号が無効です", "Base URL içinde geçersiz port", "Số cổng trong Base URL không hợp lệ", "Base URL의 포트 번호가 올바르지 않습니다", "Porta inválida na Base URL", "Некорректный порт в Base URL", "Puerto no válido en la URL base", "Ungültiger Port in der Base-URL", "Port invalide dans la Base URL", "Port tidak valid dalam Base URL", "หมายเลขพอร์ตใน Base URL ไม่ถูกต้อง"))
-			}
-			portNum = pn
+	portNum := defaultPortForScheme(scheme)
+	if portStr := u.Port(); portStr != "" {
+		pn, perr := strconv.Atoi(portStr)
+		if perr != nil || pn <= 0 || pn > 65535 {
+			return fmt.Errorf("%s", i18n.T14For(lang, "Base URL 端口号无效", "Base URL 連接埠號無效", "Invalid port in Base URL", "Base URL のポート番号が無効です", "Base URL içinde geçersiz port", "Số cổng trong Base URL không hợp lệ", "Base URL의 포트 번호가 올바르지 않습니다", "Porta inválida na Base URL", "Некорректный порт в Base URL", "Puerto no válido en la URL base", "Ungültiger Port in der Base-URL", "Port invalide dans la Base URL", "Port tidak valid dalam Base URL", "หมายเลขพอร์ตใน Base URL ไม่ถูกต้อง"))
 		}
-		// Block Multigravity gateway's own listening port (prevents loopback admin-local SSRF bypass).
+		portNum = pn
+	}
+
+	if isLoopbackAIAssistHost(host) {
 		if _, reqPortStr, splitErr := net.SplitHostPort(reqHost); splitErr == nil {
 			if gwPort, perr := strconv.Atoi(reqPortStr); perr == nil && gwPort > 0 && portNum == gwPort {
 				return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止指向网关自身端口", "出於安全限制，禁止指向閘道自身連接埠", "Pointing Base URL to the gateway's own port is forbidden", "ゲートウェイ自身のポートを Base URL に指定することはできません", "Base URL'nin ağ geçidinin kendi portuna yönlendirilmesi yasaktır", "Cấm trỏ Base URL tới chính cổng của gateway", "보안상 게이트웨이 자체 포트로 Base URL을 지정할 수 없습니다", "Não é permitido apontar a Base URL para a própria porta do gateway", "Запрещено указывать собственный порт шлюза в Base URL", "No se permite apuntar la URL base al propio puerto del gateway", "Die Base-URL darf nicht auf den eigenen Port des Gateways verweisen", "Il est interdit de diriger la Base URL vers le propre port de la passerelle", "Dilarang mengarahkan Base URL ke port gateway itu sendiri", "ไม่อนุญาตให้ชี้ Base URL ไปยังพอร์ตของ Gateway เอง"))
 			}
 		}
-		// Block Antigravity language_server port(s).
-		if p != nil {
-			if lsPort, _ := p.ActiveUpstream(); lsPort > 0 && portNum == lsPort {
-				return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止指向受保护的内部服务端口", "出於安全限制，禁止指向受保護的內部服務連接埠", "Pointing Base URL to a protected internal service port is forbidden", "保護された内部サービスポートを Base URL に指定することはできません", "Base URL'nin korunan bir dahili hizmet portuna yönlendirilmesi yasaktır", "Cấm trỏ Base URL tới cổng dịch vụ nội bộ được bảo vệ", "보안상 보호된 내부 서비스 포트로 Base URL을 지정할 수 없습니다", "Não é permitido apontar a Base URL para uma porta de serviço interno protegida", "Запрещено указывать защищённый порт внутренней службы в Base URL", "No se permite apuntar la URL base a un puerto de servicio interno protegido", "Die Base-URL darf nicht auf einen geschützten internen Dienst-Port verweisen", "Il est interdit de diriger la Base URL vers un port de service interne protégé", "Dilarang mengarahkan Base URL ke port layanan internal yang dilindungi", "ไม่อนุญาตให้ชี้ Base URL ไปยังพอร์ตบริการภายในที่ได้รับการปกป้อง"))
-			}
+		if p != nil && p.isGatewayListenPort(portNum) {
+			return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止指向网关自身端口", "出於安全限制，禁止指向閘道自身連接埠", "Pointing Base URL to the gateway's own port is forbidden", "ゲートウェイ自身のポートを Base URL に指定することはできません", "Base URL'nin ağ geçidinin kendi portuna yönlendirilmesi yasaktır", "Cấm trỏ Base URL tới chính cổng của gateway", "보안상 게이트웨이 자체 포트로 Base URL을 지정할 수 없습니다", "Não é permitido apontar a Base URL para a própria porta do gateway", "Запрещено указывать собственный порт шлюза в Base URL", "No se permite apuntar la URL base al propio puerto del gateway", "Die Base-URL darf nicht auf den eigenen Port des Gateways verweisen", "Il est interdit de diriger la Base URL vers le propre port de la passerelle", "Dilarang mengarahkan Base URL ke port gateway itu sendiri", "ไม่อนุญาตให้ชี้ Base URL ไปยังพอร์ตของ Gateway เอง"))
+		}
+		if p != nil && p.isProtectedLocalPort(portNum, reqHost) {
+			return fmt.Errorf("%s", i18n.T14For(lang, "出于安全限制，禁止指向受保护的内部服务端口", "出於安全限制，禁止指向受保護的內部服務連接埠", "Pointing Base URL to a protected internal service port is forbidden", "保護された内部サービスポートを Base URL に指定することはできません", "Base URL'nin korunan bir dahili hizmet portuna yönlendirilmesi yasaktır", "Cấm trỏ Base URL tới cổng dịch vụ nội bộ được bảo vệ", "보안상 보호된 내부 서비스 포트로 Base URL을 지정할 수 없습니다", "Não é permitido apontar a Base URL para uma porta de serviço interno protegida", "Запрещено указывать защищённый порт внутренней службы в Base URL", "No se permite apuntar la URL base a un puerto de servicio interno protegido", "Die Base-URL darf nicht auf einen geschützten internen Dienst-Port verweisen", "Il est interdit de diriger la Base URL vers un port de service interne protégé", "Dilarang mengarahkan Base URL ke port layanan internal yang dilindungi", "ไม่อนุญาตให้ชี้ Base URL ไปยังพอร์ตบริการภายในที่ได้รับการปกป้อง"))
 		}
 	}
 	return nil
@@ -716,7 +899,7 @@ func (p *Proxy) CallLSModelResponse(ctx context.Context, prompt string, modelOve
 			case <-ctx.Done():
 				return "", customInfo, ctx.Err()
 			}
-			reply, err := callCustomAIAssistEndpoint(ctx, mode, apiKey, baseURL, modelID, prompt)
+			reply, err := callCustomAIAssistEndpointWithClient(ctx, p.aiAssistHTTPClient(), mode, apiKey, baseURL, modelID, prompt)
 			if err != nil {
 				return "", customInfo, fmt.Errorf("%s", redactCustomAIAssistError(err, apiKey))
 			}
@@ -762,7 +945,7 @@ func (p *Proxy) CallNextPromptModelResponse(ctx context.Context, prompt string) 
 	case <-ctx.Done():
 		return "", customInfo, ctx.Err()
 	}
-	reply, err := callCustomAIAssistEndpoint(ctx, mode, apiKey, baseURL, modelID, prompt)
+	reply, err := callCustomAIAssistEndpointWithClient(ctx, p.aiAssistHTTPClient(), mode, apiKey, baseURL, modelID, prompt)
 	if err != nil {
 		return "", customInfo, fmt.Errorf("%s", redactCustomAIAssistError(err, apiKey))
 	}
@@ -893,6 +1076,13 @@ func extractOpenAIMessageText(raw json.RawMessage) string {
 }
 
 func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, modelID, prompt string) (string, error) {
+	return callCustomAIAssistEndpointWithClient(ctx, customAIAssistClient, mode, apiKey, baseURL, modelID, prompt)
+}
+
+func callCustomAIAssistEndpointWithClient(ctx context.Context, client *http.Client, mode, apiKey, baseURL, modelID, prompt string) (string, error) {
+	if client == nil {
+		client = customAIAssistClient
+	}
 	maxTokens := desiredAIAssistMaxTokens(prompt)
 
 	switch mode {
@@ -923,7 +1113,7 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("x-goog-api-key", apiKey)
 
-		resp, err := customAIAssistClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return "", err
 		}
@@ -993,7 +1183,7 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 			req.Header.Set("Authorization", "Bearer "+apiKey)
 		}
 
-		resp, err := customAIAssistClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return "", err
 		}
@@ -1048,7 +1238,7 @@ func callCustomAIAssistEndpoint(ctx context.Context, mode, apiKey, baseURL, mode
 		req.Header.Set("x-api-key", apiKey)
 		req.Header.Set("anthropic-version", "2023-06-01")
 
-		resp, err := customAIAssistClient.Do(req)
+		resp, err := client.Do(req)
 		if err != nil {
 			return "", err
 		}

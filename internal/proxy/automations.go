@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -336,7 +337,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 
 		if res, err := p.mediumClient.Do(req); err == nil {
 			defer res.Body.Close()
-			body, _ := io.ReadAll(res.Body)
+			body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 			var raw struct {
 				Sidecars []struct {
 					SidecarID   string `json:"sidecarId"`
@@ -545,14 +546,14 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 	for sid, sc := range schedulesMap {
 		// Only report NextRunAt when the schedule is enabled (avoid stale timestamps when paused)
 		if sc.Enabled {
-			sc.NextRunAt = resolveNextRunAt(sid, sc.CronExpression, now)
+			sc.NextRunAt = p.resolveNextRunAt(sid, sc.CronExpression, now)
 		} else {
 			sc.NextRunAt = ""
 		}
 
 		// Merge local disk events with upstream GetSidecarEvents RPC results so mismatched data
 		// directories or --reuse-conversation / alternate payload shapes never drop run history.
-		diskEvents := readLocalSidecarEventRecordsForLang(sid, sc.Name, 20, reqLang)
+		diskEvents := p.readLocalSidecarEventRecordsForLang(sid, sc.Name, 20, reqLang)
 		events := mergeSidecarEventRecords(diskEvents, rpcEventsBySID[sid], 20)
 		latestTS := ""
 		if len(events) > 0 {
@@ -569,7 +570,7 @@ func (p *Proxy) HandleGetAutomations(w http.ResponseWriter, r *http.Request) {
 				SidecarID:  sid,
 				RunStatus:  "starting",
 				Status:     "starting",
-				Timestamp:  startedAt.UTC().Format(time.RFC3339),
+				Timestamp:  startedAt.In(time.Local).Format("2006-01-02 15:04:05"),
 				Message:    "Starting",
 			})
 		}
@@ -713,7 +714,7 @@ func (p *Proxy) HandleManageAutomation(w http.ResponseWriter, r *http.Request) {
 		defer resp.Body.Close()
 
 		if resp.StatusCode != http.StatusOK {
-			respBody, _ := io.ReadAll(resp.Body)
+			respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 			writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 			return
 		}
@@ -795,7 +796,7 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			if res, err := p.mediumClient.Do(upReq); err == nil {
 				defer res.Body.Close()
 				if res.StatusCode == http.StatusOK {
-					body, _ := io.ReadAll(res.Body)
+					body, _ := io.ReadAll(io.LimitReader(res.Body, 4<<20))
 					var raw struct {
 						Sidecars []struct {
 							SidecarID string                 `json:"sidecarId"`
@@ -861,6 +862,12 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			writeJSONError(w, "cron expression cannot be empty", http.StatusBadRequest)
 			return
 		}
+		if req.Cron != nil {
+			if err := validateAutomationCronExpr(newCron); err != nil {
+				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
+		}
 		isCustomCmd := len(origArgs) > 0 && !curParts.isAgentAPI && len(curParts.customCmdArgs) > 0
 		if newPrompt == "" && !isCustomCmd {
 			writeJSONError(w, "prompt cannot be empty", http.StatusBadRequest)
@@ -904,24 +911,19 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
-				respBody, _ := io.ReadAll(resp.Body)
+				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 				return
 			}
 		} else if localPath != "" {
-			// Offline fallback: update sidecar.json in snake_case format
+			// Offline fallback: update sidecar.json in snake_case format atomically via CreateTemp + fsync.
 			snakeMap := normalizeSidecarConfigToSnake(cfgMap)
 			out, err := json.MarshalIndent(snakeMap, "", "  ")
 			if err != nil {
 				writeJSONError(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
-			tmpFile := localPath + ".tmp"
-			if err := os.WriteFile(tmpFile, append(out, '\n'), 0o644); err != nil {
-				writeJSONError(w, err.Error(), http.StatusInternalServerError)
-				return
-			}
-			if err := os.Rename(tmpFile, localPath); err != nil {
+			if err := writeFileAtomicSync(localPath, append(out, '\n'), 0o644); err != nil {
 				writeJSONError(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -1065,16 +1067,21 @@ func (p *Proxy) HandleGetAutomationLogs(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	agDir := p.resolveAntigravityHomeDir()
 	logsDir := p.resolveAntigravitySubPath("sidecar_data", sid, "logs")
-	if logsDir == "" {
+	if agDir == "" || logsDir == "" {
 		writeJSONError(w, "cannot determine user home", http.StatusInternalServerError)
+		return
+	}
+	if err := ensureNoSymlinkBelowAnchor(agDir, logsDir); err != nil {
+		writeJSONError(w, "access restricted", http.StatusForbidden)
 		return
 	}
 
 	var files []string
 	if entries, err := os.ReadDir(logsDir); err == nil {
 		for _, e := range entries {
-			if !e.IsDir() {
+			if !e.IsDir() && e.Type()&os.ModeSymlink == 0 {
 				files = append(files, e.Name())
 			}
 		}
@@ -1082,10 +1089,20 @@ func (p *Proxy) HandleGetAutomationLogs(w http.ResponseWriter, r *http.Request) 
 	}
 
 	logPath := filepath.Join(logsDir, reqFile)
+	if err := ensureNoSymlinkBelowAnchor(agDir, logPath); err != nil {
+		writeJSONError(w, "access restricted", http.StatusForbidden)
+		return
+	}
+	resolvedLogsDir, _ := filepath.EvalSymlinks(logsDir)
+	if resolvedLogsDir == "" {
+		resolvedLogsDir = filepath.Clean(logsDir)
+	}
 	content := ""
 	truncated := false
 	const maxLogTailBytes = 512 * 1024
-	if tailStr, _, tailTrunc, err := readLogFileTail(logPath, maxLogTailBytes); err == nil {
+	if tailStr, _, tailTrunc, err := readLogFileTailWithValidator(logPath, maxLogTailBytes, func(finalPath string) bool {
+		return isPathUnderDirForOS(runtime.GOOS, finalPath, resolvedLogsDir) && IsSafeReadableFilePath(finalPath)
+	}); err == nil {
 		truncated = tailTrunc
 		lines := strings.Split(strings.TrimRight(tailStr, "\n"), "\n")
 		if len(lines) > tailLines {
@@ -1450,9 +1467,16 @@ func readLocalSidecarEventsForLang(sidecarID, displayName string, limit int, lan
 }
 
 func readLocalSidecarEventRecordsForLang(sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
+	return readLocalSidecarEventRecordsInDirForLang(resolveAntigravitySubPath("sidecar_data", sidecarID, "events"), sidecarID, displayName, limit, lang)
+}
+
+func (p *Proxy) readLocalSidecarEventRecordsForLang(sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
+	return readLocalSidecarEventRecordsInDirForLang(p.resolveAntigravitySubPath("sidecar_data", sidecarID, "events"), sidecarID, displayName, limit, lang)
+}
+
+func readLocalSidecarEventRecordsInDirForLang(eventsDir, sidecarID, displayName string, limit int, lang string) []sidecarEventWithTS {
 	resolvedLang := i18n.ResolveLang(lang)
 	events := make([]sidecarEventWithTS, 0)
-	eventsDir := resolveAntigravitySubPath("sidecar_data", sidecarID, "events")
 	if eventsDir == "" {
 		return events
 	}
@@ -1837,10 +1861,18 @@ var nextRunRegex = regexp.MustCompile(`\(at\s+(\d{4}-\d{2}-\d{2}\s+\d{2}:\d{2}:\
 // stale log entries after editing a schedule). If cronExpr cannot be parsed, it falls back
 // to sidecar.log only when the logged timestamp is still in the future.
 func resolveNextRunAt(sidecarID, cronExpr string, now time.Time) string {
+	return resolveNextRunAtFromLogPath(resolveAntigravitySubPath("sidecar_data", sidecarID, "logs", "sidecar.log"), cronExpr, now)
+}
+
+func (p *Proxy) resolveNextRunAt(sidecarID, cronExpr string, now time.Time) string {
+	return resolveNextRunAtFromLogPath(p.resolveAntigravitySubPath("sidecar_data", sidecarID, "logs", "sidecar.log"), cronExpr, now)
+}
+
+func resolveNextRunAtFromLogPath(logPath, cronExpr string, now time.Time) string {
 	if next, ok := computeNextRunFromCron(cronExpr, now); ok {
 		return next.In(time.Local).Format("2006-01-02 15:04:05")
 	}
-	if t, ok := extractNextRunFromLogTime(sidecarID); ok && t.After(now) {
+	if t, ok := extractNextRunFromLogPathTime(logPath); ok && t.After(now) {
 		return t.In(time.Local).Format("2006-01-02 15:04:05")
 	}
 	return ""
@@ -1856,7 +1888,10 @@ func extractNextRunFromLog(sidecarID string) string {
 }
 
 func extractNextRunFromLogTime(sidecarID string) (time.Time, bool) {
-	logPath := resolveAntigravitySubPath("sidecar_data", sidecarID, "logs", "sidecar.log")
+	return extractNextRunFromLogPathTime(resolveAntigravitySubPath("sidecar_data", sidecarID, "logs", "sidecar.log"))
+}
+
+func extractNextRunFromLogPathTime(logPath string) (time.Time, bool) {
 	if logPath == "" {
 		return time.Time{}, false
 	}
@@ -1892,6 +1927,25 @@ var cronMonthNames = map[string]int{
 
 var cronDowNames = map[string]int{
 	"SUN": 0, "MON": 1, "TUE": 2, "WED": 3, "THU": 4, "FRI": 5, "SAT": 6,
+}
+
+// validateAutomationCronExpr rejects flag-like (leading '-') and syntactically invalid cron
+// expressions before writing schedule args so splitScheduleArgs never misparses them as CLI flags.
+func validateAutomationCronExpr(cronExpr string) error {
+	expr := strings.TrimSpace(cronExpr)
+	if expr == "" {
+		return fmt.Errorf("cron expression cannot be empty")
+	}
+	if strings.HasPrefix(expr, "-") {
+		return fmt.Errorf("invalid cron expression: must not start with '-'")
+	}
+	if strings.ContainsAny(expr, "\r\n\x00") {
+		return fmt.Errorf("invalid cron expression: contains control characters")
+	}
+	if _, ok := computeNextRunFromCron(expr, time.Now()); !ok {
+		return fmt.Errorf("invalid cron expression: %q", expr)
+	}
+	return nil
 }
 
 // computeNextRunFromCron computes the next future execution time strictly after now

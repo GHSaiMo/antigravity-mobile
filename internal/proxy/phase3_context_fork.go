@@ -181,12 +181,144 @@ type ContextMentionItem struct {
 	ScopeItem   map[string]interface{} `json:"scopeItem,omitempty"`
 }
 
+// validateContextLocalURI ensures a local file or directory URI/path attached as `@mention`
+// context is an absolute, non-root path that passes IsSafeReadableFilePath (blocking `.env`,
+// `~/.ssh`, `mcp_config.json`, symlinks escaping allowed roots, etc.).
+func validateContextLocalURI(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" || strings.ContainsRune(trimmed, 0) {
+		return "", fmt.Errorf("invalid_argument: empty context file path")
+	}
+	if strings.Contains(trimmed, "://") && !(len(trimmed) >= len("file://") && strings.EqualFold(trimmed[:len("file://")], "file://")) {
+		return "", fmt.Errorf("invalid_argument: unsupported context URI scheme")
+	}
+	localPath := uriToFilePath(trimmed)
+	if localPath == "" || strings.ContainsRune(localPath, 0) {
+		return "", fmt.Errorf("invalid_argument: invalid context file path")
+	}
+	cleanPath := filepath.Clean(localPath)
+	if isDriveRoot(cleanPath) || !IsSafeReadableFilePath(cleanPath) {
+		return "", fmt.Errorf("invalid_argument: context path not allowed")
+	}
+	return filePathToURI(cleanPath), nil
+}
+
+func validateContextLinkURL(raw string) (string, error) {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return "", fmt.Errorf("invalid_argument: empty link url")
+	}
+	u, err := url.Parse(trimmed)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", fmt.Errorf("invalid_argument: unsupported link url")
+	}
+	return trimmed, nil
+}
+
+func extractScopeAbsoluteURI(obj map[string]interface{}) string {
+	if v, ok := obj["absoluteUri"].(string); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	if v, ok := obj["absolute_uri"].(string); ok && strings.TrimSpace(v) != "" {
+		return strings.TrimSpace(v)
+	}
+	return ""
+}
+
+// sanitizeContextScopeItem strictly allowlists scopeItem kinds (`file`, `directory`,
+// `conversation`, `link`) and validates any local paths or URLs, preventing clients from
+// smuggling forged `slashCommand`/`slash_command` or sensitive local paths through `contextItems`.
+func sanitizeContextScopeItem(scopeItem map[string]interface{}) (map[string]interface{}, error) {
+	if len(scopeItem) != 1 {
+		return nil, fmt.Errorf("invalid_argument: scopeItem must contain exactly one entry")
+	}
+	for k, v := range scopeItem {
+		sub, ok := v.(map[string]interface{})
+		if !ok || sub == nil {
+			return nil, fmt.Errorf("invalid_argument: malformed scopeItem %q", k)
+		}
+		switch k {
+		case "file":
+			rawURI := extractScopeAbsoluteURI(sub)
+			normURI, err := validateContextLocalURI(rawURI)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]interface{}{"file": map[string]interface{}{"absoluteUri": normURI}}, nil
+		case "directory":
+			rawURI := extractScopeAbsoluteURI(sub)
+			normURI, err := validateContextLocalURI(rawURI)
+			if err != nil {
+				return nil, err
+			}
+			return map[string]interface{}{"directory": map[string]interface{}{"absoluteUri": normURI}}, nil
+		case "conversation":
+			cid, _ := sub["id"].(string)
+			cid = strings.TrimSpace(cid)
+			if cid == "" {
+				return nil, fmt.Errorf("invalid_argument: conversation scopeItem missing id")
+			}
+			conv := map[string]interface{}{"id": cid}
+			if title, _ := sub["title"].(string); strings.TrimSpace(title) != "" {
+				conv["title"] = strings.TrimSpace(title)
+			}
+			return map[string]interface{}{"conversation": conv}, nil
+		case "link":
+			rawURL, _ := sub["url"].(string)
+			normURL, err := validateContextLinkURL(rawURL)
+			if err != nil {
+				return nil, err
+			}
+			linkObj := map[string]interface{}{"url": normURL}
+			if title, _ := sub["title"].(string); strings.TrimSpace(title) != "" {
+				linkObj["title"] = strings.TrimSpace(title)
+			}
+			return map[string]interface{}{"link": linkObj}, nil
+		default:
+			return nil, fmt.Errorf("invalid_argument: unsupported context scopeItem %q", k)
+		}
+	}
+	return nil, fmt.Errorf("invalid_argument: empty scopeItem")
+}
+
+// validateRawScopeItems ensures direct `items[].item.{file,directory}` payloads cannot smuggle
+// sensitive or out-of-root local paths past `contextItems` normalization.
+func validateRawScopeItems(rawMap map[string]interface{}) error {
+	items, _ := rawMap["items"].([]interface{})
+	for _, it := range items {
+		m, ok := it.(map[string]interface{})
+		if !ok {
+			continue
+		}
+		inner, ok := m["item"].(map[string]interface{})
+		if !ok || inner == nil {
+			continue
+		}
+		for _, field := range []string{"file", "directory"} {
+			if rawSub, exists := inner[field]; exists {
+				sub, ok := rawSub.(map[string]interface{})
+				if !ok || sub == nil {
+					return fmt.Errorf("invalid_argument: malformed %s scope item", field)
+				}
+				rawURI := extractScopeAbsoluteURI(sub)
+				normURI, err := validateContextLocalURI(rawURI)
+				if err != nil {
+					return err
+				}
+				inner[field] = map[string]interface{}{"absoluteUri": normURI}
+			}
+		}
+	}
+	return nil
+}
+
 // appendNormalizedContextItems injects client-provided `contextItems` into `rawMap["items"]` using
 // LanguageServer's TextOrScopeItem contract so `@file` / `@dir` / `@conversation` attach natively.
-func appendNormalizedContextItems(rawMap map[string]interface{}) bool {
+// All scopeItem keys are strictly allowlisted and local file/directory URIs are validated.
+func appendNormalizedContextItems(rawMap map[string]interface{}) (bool, error) {
 	rawContext, ok := rawMap["contextItems"].([]interface{})
 	if !ok || len(rawContext) == 0 {
-		return false
+		return false, nil
 	}
 	items, _ := rawMap["items"].([]interface{})
 	for _, rc := range rawContext {
@@ -195,7 +327,11 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) bool {
 			continue
 		}
 		if scopeItem, ok := cm["scopeItem"].(map[string]interface{}); ok && len(scopeItem) > 0 {
-			items = append(items, map[string]interface{}{"item": scopeItem})
+			safeScope, err := sanitizeContextScopeItem(scopeItem)
+			if err != nil {
+				return false, err
+			}
+			items = append(items, map[string]interface{}{"item": safeScope})
 			continue
 		}
 		typ, _ := cm["type"].(string)
@@ -207,19 +343,23 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) bool {
 		switch strings.ToLower(typ) {
 		case "directory", "dir", "folder":
 			if uri != "" {
+				normURI, err := validateContextLocalURI(uri)
+				if err != nil {
+					return false, err
+				}
 				items = append(items, map[string]interface{}{
 					"item": map[string]interface{}{
-						"directory": map[string]interface{}{"absoluteUri": uri},
+						"directory": map[string]interface{}{"absoluteUri": normURI},
 					},
 				})
 			}
 		case "conversation", "cascade", "chat":
 			cid, _ := cm["cascadeId"].(string)
 			title, _ := cm["label"].(string)
-			if cid != "" {
-				conv := map[string]interface{}{"id": cid}
-				if title != "" {
-					conv["title"] = title
+			if strings.TrimSpace(cid) != "" {
+				conv := map[string]interface{}{"id": strings.TrimSpace(cid)}
+				if strings.TrimSpace(title) != "" {
+					conv["title"] = strings.TrimSpace(title)
 				}
 				items = append(items, map[string]interface{}{
 					"item": map[string]interface{}{"conversation": conv},
@@ -235,7 +375,11 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) bool {
 				title, _ = cm["label"].(string)
 			}
 			if strings.TrimSpace(linkURL) != "" {
-				linkObj := map[string]interface{}{"url": strings.TrimSpace(linkURL)}
+				normURL, err := validateContextLinkURL(linkURL)
+				if err != nil {
+					return false, err
+				}
+				linkObj := map[string]interface{}{"url": normURL}
 				if strings.TrimSpace(title) != "" {
 					linkObj["title"] = strings.TrimSpace(title)
 				}
@@ -245,9 +389,13 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) bool {
 			}
 		default:
 			if uri != "" {
+				normURI, err := validateContextLocalURI(uri)
+				if err != nil {
+					return false, err
+				}
 				items = append(items, map[string]interface{}{
 					"item": map[string]interface{}{
-						"file": map[string]interface{}{"absoluteUri": uri},
+						"file": map[string]interface{}{"absoluteUri": normURI},
 					},
 				})
 			}
@@ -255,7 +403,7 @@ func appendNormalizedContextItems(rawMap map[string]interface{}) bool {
 	}
 	rawMap["items"] = items
 	delete(rawMap, "contextItems")
-	return true
+	return true, nil
 }
 
 // HandleContextMentions resolves `@` mentions across LanguageServer, workspace files, conversations, and rules.
@@ -532,11 +680,19 @@ func scanWorkspaceMentions(ctx context.Context, root, queryLower string, limit i
 				if len(out) >= limit/3 && queryLower == "" {
 					break
 				}
+				absDir := filepath.Join(root, filepath.FromSlash(d))
+				if lfi, lerr := os.Lstat(absDir); lerr != nil || lfi.Mode()&os.ModeSymlink != 0 || !IsSafeFilePath(absDir) {
+					continue
+				}
 				addPath(d, true)
 			}
 			for _, f := range files {
 				if len(out) >= limit {
 					break
+				}
+				absFile := filepath.Join(root, filepath.FromSlash(f))
+				if lfi, lerr := os.Lstat(absFile); lerr != nil || lfi.Mode()&os.ModeSymlink != 0 || !IsSafeFilePath(absFile) {
+					continue
 				}
 				addPath(f, false)
 			}
@@ -840,7 +996,8 @@ func (p *Proxy) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 		writeRPCError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if _, wsErr := validateWorkspaceDir(cleanPath, true); wsErr != nil {
+	validPath, wsErr := validateWorkspaceDir(cleanPath, true)
+	if wsErr != nil {
 		writeRPCError(w, http.StatusForbidden, wsErr.Error())
 		return
 	}
@@ -848,7 +1005,7 @@ func (p *Proxy) HandleCreateProject(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 	defer cancel()
 
-	created, alreadyExists, statusCode, regErr := p.registerProjectFolder(ctx, cleanPath, req.Name)
+	created, alreadyExists, statusCode, regErr := p.registerProjectFolder(ctx, validPath, req.Name)
 	if regErr != nil {
 		writeRPCError(w, statusCode, regErr.Error())
 		return
@@ -887,8 +1044,9 @@ func (p *Proxy) registerProjectFolder(ctx context.Context, cleanPath, preferredN
 
 	// Avoid creating duplicate entries if this folder is already registered.
 	if existing, err := p.GetProjects(); err == nil {
+		cleanResolved := evalSymlinksExistingPrefix(cleanPath)
 		for _, prj := range existing {
-			if normalizeURI(prj.URI) == folderURI || (prj.Path != "" && filepath.Clean(prj.Path) == cleanPath) {
+			if normalizeURI(prj.URI) == folderURI || (prj.Path != "" && (sameLocalPath(prj.Path, cleanPath) || sameLocalPath(evalSymlinksExistingPrefix(prj.Path), cleanResolved))) {
 				return prj, true, http.StatusOK, nil
 			}
 		}

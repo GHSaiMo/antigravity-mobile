@@ -357,16 +357,38 @@ func (p *Proxy) HandleSlashCommands(w http.ResponseWriter, r *http.Request) {
 	w.Write(data)
 }
 
-// slashCommandName extracts the command name from an items[] element, if it is a slash-command item.
-func slashCommandName(itemMap map[string]interface{}) (name string, slash map[string]interface{}, ok bool) {
-	inner, _ := itemMap["item"].(map[string]interface{})
-	slash, _ = inner["slashCommand"].(map[string]interface{})
-	if slash == nil {
-		return "", nil, false
+// extractSlashCommandItem inspects an items[] element for either camelCase ("slashCommand")
+// or proto3 snake_case ("slash_command") slash-command payloads.
+func extractSlashCommandItem(itemMap map[string]interface{}) (name string, inner map[string]interface{}, slash map[string]interface{}, isSlash bool, malformed bool) {
+	inner, _ = itemMap["item"].(map[string]interface{})
+	if inner == nil {
+		return "", nil, nil, false, false
+	}
+	rawCamel, hasCamel := inner["slashCommand"]
+	rawSnake, hasSnake := inner["slash_command"]
+	if !hasCamel && !hasSnake {
+		return "", inner, nil, false, false
+	}
+	if hasCamel && hasSnake {
+		return "", inner, nil, true, true
+	}
+	raw := rawCamel
+	if !hasCamel {
+		raw = rawSnake
+	}
+	slash, ok := raw.(map[string]interface{})
+	if !ok || slash == nil {
+		return "", inner, nil, true, true
 	}
 	info, _ := slash["info"].(map[string]interface{})
 	name, _ = info["name"].(string)
-	return strings.TrimSpace(name), slash, true
+	return strings.TrimSpace(name), inner, slash, true, false
+}
+
+// slashCommandName extracts the command name from an items[] element, if it is a slash-command item.
+func slashCommandName(itemMap map[string]interface{}) (name string, slash map[string]interface{}, ok bool) {
+	name, _, slash, isSlash, _ := extractSlashCommandItem(itemMap)
+	return name, slash, isSlash
 }
 
 // extractLeadingSlashCommand parses a leading "/<cmd>" token from plain user text.
@@ -438,9 +460,12 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 		if !ok {
 			continue
 		}
-		name, slash, isSlash := slashCommandName(m)
+		name, inner, slash, isSlash, malformed := extractSlashCommandItem(m)
 		if !isSlash {
 			continue
+		}
+		if malformed {
+			return false, fmt.Errorf("invalid_argument: malformed slash command item")
 		}
 		if name == "" {
 			return false, fmt.Errorf("invalid_argument: slash command name is required")
@@ -519,6 +544,8 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 			return false, err
 		}
 		slash["info"] = decoded
+		inner["slashCommand"] = slash
+		delete(inner, "slash_command")
 		cockpit.RecordSlashCommandUsage(name)
 	}
 	rawMap["items"] = items

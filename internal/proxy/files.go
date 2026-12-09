@@ -1445,6 +1445,40 @@ func isPathUnderDirForOS(goos, p, dir string) bool {
 	return hasPathPrefixForOS(goos, normP, normD, sep)
 }
 
+// relativeSlashPathUnderDirForOS returns target's forward-slash relative path strictly beneath root,
+// matching directory components case-insensitively on macOS and Windows.
+func relativeSlashPathUnderDirForOS(goos, root, target string) (string, bool) {
+	if !isPathUnderDirForOS(goos, target, root) {
+		return "", false
+	}
+	var normRoot, normTarget string
+	if goos == "windows" {
+		normRoot = strings.ReplaceAll(strings.TrimSpace(root), `\`, "/")
+		normTarget = strings.ReplaceAll(strings.TrimSpace(target), `\`, "/")
+	} else {
+		normRoot = filepath.ToSlash(filepath.Clean(root))
+		normTarget = filepath.ToSlash(filepath.Clean(target))
+	}
+	normRoot = strings.TrimRight(normRoot, "/")
+	normTarget = strings.TrimRight(normTarget, "/")
+	rootSegs := strings.Split(normRoot, "/")
+	targetSegs := strings.Split(normTarget, "/")
+	if len(targetSegs) <= len(rootSegs) {
+		return "", false
+	}
+	caseInsensitive := goos == "windows" || goos == "darwin"
+	for i := range rootSegs {
+		if caseInsensitive {
+			if !strings.EqualFold(targetSegs[i], rootSegs[i]) {
+				return "", false
+			}
+		} else if targetSegs[i] != rootSegs[i] {
+			return "", false
+		}
+	}
+	return strings.Join(targetSegs[len(rootSegs):], "/"), true
+}
+
 // isBlockedWorkspaceTempPathForOS blocks Windows paths inside the system temporary directory
 // from being treated as writable workspace paths (on Windows os.TempDir() lives under
 // %USERPROFILE%\AppData\Local\Temp, which the default home root otherwise covers), while leaving
@@ -1611,25 +1645,48 @@ func isBlockedSensitiveResolvedPath(resolved string) bool {
 			return true
 		}
 	}
-	if explicitAG := config.ExplicitAntigravityDataDir(); explicitAG != "" {
-		for _, agRoot := range []string{filepath.Clean(explicitAG), evalSymlinksExistingPrefix(explicitAG)} {
-			if agRoot == "" {
-				continue
-			}
-			rel, relErr := filepath.Rel(agRoot, resolved)
-			if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
-				continue
-			}
-			relSlash := strings.ToLower(filepath.ToSlash(rel))
-			if relSlash == "daemon" || strings.HasPrefix(relSlash, "daemon/") ||
-				relSlash == "presence" || strings.HasPrefix(relSlash, "presence/") ||
-				relSlash == "settings.json" ||
-				relSlash == "mcp_config.json" ||
-				relSlash == "antigravity_state.pbtxt" ||
-				relSlash == "agyhub_summaries_proto.pb" ||
-				relSlash == "antigravity-oauth-token" {
-				return true
-			}
+	// Collect all active/configured Antigravity data directories so internal daemon/presence/config
+	// files cannot be read through custom ANTIGRAVITY_DATA_DIR / ANTIGRAVITY_APP_DATA_DIR or
+	// case-variant paths on macOS/Windows.
+	agDirSet := make(map[string]struct{})
+	addAGDir := func(d string) {
+		d = strings.TrimSpace(d)
+		if d == "" {
+			return
+		}
+		clean := filepath.Clean(d)
+		if isDriveRoot(clean) {
+			return
+		}
+		agDirSet[clean] = struct{}{}
+		if ev := evalSymlinksExistingPrefix(clean); ev != "" && !isDriveRoot(ev) {
+			agDirSet[ev] = struct{}{}
+		}
+	}
+	addAGDir(config.ExplicitAntigravityDataDir())
+	addAGDir(os.Getenv("ANTIGRAVITY_APP_DATA_DIR"))
+	activeAntigravityDataDirMu.RLock()
+	activeAGDir := activeAntigravityDataDir
+	activeAntigravityDataDirMu.RUnlock()
+	addAGDir(activeAGDir)
+	if home, err := os.UserHomeDir(); err == nil && home != "" {
+		addAGDir(filepath.Join(home, ".gemini", "antigravity"))
+		addAGDir(filepath.Join(home, ".gemini", "antigravity-cli"))
+	}
+	for agRoot := range agDirSet {
+		relSlash, under := relativeSlashPathUnderDirForOS(runtime.GOOS, agRoot, resolved)
+		if !under {
+			continue
+		}
+		relSlash = strings.ToLower(relSlash)
+		if relSlash == "daemon" || strings.HasPrefix(relSlash, "daemon/") ||
+			relSlash == "presence" || strings.HasPrefix(relSlash, "presence/") ||
+			relSlash == "settings.json" ||
+			relSlash == "mcp_config.json" ||
+			relSlash == "antigravity_state.pbtxt" ||
+			relSlash == "agyhub_summaries_proto.pb" ||
+			relSlash == "antigravity-oauth-token" {
+			return true
 		}
 	}
 
@@ -1941,10 +1998,10 @@ func readFileContentFromResolvedPath(filePath string) (*FileContentResult, error
 		Content:  string(contentBytes),
 	}
 
-	// Check companion metadata file
+	// Check companion metadata file (open with O_NOFOLLOW + size cap to prevent symlink races/OOM)
 	metaFile := filePath + ".metadata.json"
 	if IsSafeReadableFilePath(metaFile) {
-		if metaBytes, err := os.ReadFile(metaFile); err == nil {
+		if metaBytes, err := readRegularFileLimitedNoFollow(metaFile, 1<<20); err == nil {
 			var meta ArtifactMetadata
 			if err := json.Unmarshal(metaBytes, &meta); err == nil {
 				res.Summary = strings.TrimSpace(meta.Summary)

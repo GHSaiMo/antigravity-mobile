@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"html"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httputil"
 	"net/url"
@@ -23,6 +24,7 @@ import (
 	"time"
 
 	"antigravity-mobile/internal/i18n"
+	"antigravity-mobile/internal/localtls"
 	"antigravity-mobile/internal/procutil"
 )
 
@@ -42,6 +44,49 @@ var (
 )
 
 var (
+	sidecarLoopbackTransport = &http.Transport{
+		Proxy:           nil, // Never send local sidecar UI traffic through HTTP_PROXY/HTTPS_PROXY
+		TLSClientConfig: localtls.ClientConfig(),
+		DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
+			host, portStr, err := net.SplitHostPort(addr)
+			if err != nil {
+				return nil, err
+			}
+			if !isLoopbackHost(host) {
+				return nil, fmt.Errorf("sidecar target %q is not loopback", host)
+			}
+			dialer := &net.Dialer{Timeout: 5 * time.Second, KeepAlive: 30 * time.Second}
+			if ip := net.ParseIP(strings.TrimRight(strings.TrimSpace(host), ".")); ip != nil {
+				if !ip.IsLoopback() {
+					return nil, fmt.Errorf("sidecar IP %q is not loopback", host)
+				}
+				return dialer.DialContext(ctx, network, net.JoinHostPort(ip.String(), portStr))
+			}
+			ips, err := net.DefaultResolver.LookupIPAddr(ctx, strings.TrimRight(strings.TrimSpace(host), "."))
+			if err != nil {
+				return nil, err
+			}
+			var lastErr error
+			for _, ipa := range ips {
+				if !ipa.IP.IsLoopback() {
+					return nil, fmt.Errorf("sidecar host %q resolved to non-loopback IP %s", host, ipa.IP.String())
+				}
+				conn, derr := dialer.DialContext(ctx, network, net.JoinHostPort(ipa.IP.String(), portStr))
+				if derr == nil {
+					return conn, nil
+				}
+				lastErr = derr
+			}
+			if lastErr == nil {
+				return nil, fmt.Errorf("no loopback IP resolved for sidecar host %q", host)
+			}
+			return nil, lastErr
+		},
+		MaxIdleConns:        32,
+		MaxIdleConnsPerHost: 16,
+		IdleConnTimeout:     60 * time.Second,
+	}
+
 	sidecarUICacheMu   sync.RWMutex
 	sidecarUICachePort int
 	sidecarUICacheAt   time.Time
@@ -886,6 +931,7 @@ func (p *Proxy) HandleSidecarUI(w http.ResponseWriter, r *http.Request) {
 	basePrefix := "/gateway/sidecar-ui/" + matchedID
 
 	rp := httputil.NewSingleHostReverseProxy(&proxyTarget)
+	rp.Transport = sidecarLoopbackTransport
 	rp.FlushInterval = -1
 	origDirector := rp.Director
 	rp.Director = func(req *http.Request) {
@@ -1289,7 +1335,9 @@ func (p *Proxy) listSidecarTargets(ctx context.Context, forceRefresh bool) ([]ca
 			ports = append(ports, pt)
 		}
 		if rawURL := strings.TrimSpace(firstNonEmpty(sc.BaseURL, sc.WebUIURL)); rawURL != "" {
-			if u, pErr := url.Parse(rawURL); pErr == nil && isLoopbackHost(u.Hostname()) {
+			if u, pErr := url.Parse(rawURL); pErr == nil &&
+				(strings.EqualFold(u.Scheme, "http") || strings.EqualFold(u.Scheme, "https")) &&
+				isLoopbackHost(u.Hostname()) {
 				candidateURL = u
 				if uPort, convErr := strconv.Atoi(u.Port()); convErr == nil {
 					addPort(uPort)
@@ -1384,8 +1432,14 @@ func (p *Proxy) resolveSidecarUITarget(ctx context.Context, trimmedPath string) 
 }
 
 func isLoopbackHost(host string) bool {
-	h := strings.ToLower(strings.TrimSpace(host))
-	return h == "127.0.0.1" || h == "localhost" || h == "::1"
+	h := strings.ToLower(strings.TrimRight(strings.TrimSpace(host), "."))
+	if h == "127.0.0.1" || h == "localhost" || h == "::1" {
+		return true
+	}
+	if ip := net.ParseIP(h); ip != nil && ip.IsLoopback() {
+		return true
+	}
+	return false
 }
 
 // HandleAutomationCreateDelete creates or removes scheduled sidecar definitions on disk + upstream ManageSidecar.
@@ -1422,8 +1476,8 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง"))
 			return
 		}
-		cronExpr := firstNonEmpty(req.Cron, req.Schedule)
-		if strings.TrimSpace(cronExpr) == "" || strings.TrimSpace(req.Prompt) == "" {
+		cronExpr := strings.TrimSpace(firstNonEmpty(req.Cron, req.Schedule))
+		if cronExpr == "" || strings.TrimSpace(req.Prompt) == "" {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(
 				uiLang,
 				"请填写 Cron 表达式和执行提示词",
@@ -1441,6 +1495,10 @@ func (p *Proxy) HandleAutomationCreateDelete(w http.ResponseWriter, r *http.Requ
 				"Ekspresi Cron dan prompt wajib diisi",
 				"จำเป็นต้องกรอกนิพจน์ Cron และพรอมต์คำสั่ง",
 			))
+			return
+		}
+		if err := validateAutomationCronExpr(cronExpr); err != nil {
+			writeRPCError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		sid := sanitizeFileSlug(firstNonEmpty(req.ID, req.Name))
@@ -1640,11 +1698,13 @@ func (p *Proxy) HandleGitExtra(w http.ResponseWriter, r *http.Request) {
 			writeRPCError(w, http.StatusBadRequest, i18n.T14For(uiLang, "分支名不合法", "分支名稱無效", "Invalid branch name", "ブランチ名が無効です", "Geçersiz branch adı", "Tên nhánh không hợp lệ", "유효하지 않은 브랜치 이름입니다", "Nome de branch inválido", "Некорректное имя ветки", "Nombre de rama no válido", "Ungültiger Branch-Name", "Nom de branche invalide", "Nama branch tidak valid", "ชื่อ Branch ไม่ถูกต้อง"))
 			return
 		}
-		args := []string{"-C", repoRoot, "checkout"}
+		var args []string
 		if req.Create {
-			args = append(args, "-b", branch)
+			args = []string{"-C", repoRoot, "checkout", "-b", branch}
 		} else {
-			args = append(args, branch)
+			// Use `git switch -- <branch>` so switching branches can never clobber a tracked file
+			// whose filename matches validBranchNameRe (e.g. "README.md" or "Makefile").
+			args = []string{"-C", repoRoot, "switch", "--", branch}
 		}
 		cmd := procutil.HideWindow(exec.CommandContext(ctx, "git", args...))
 		out, err := cmd.CombinedOutput()
