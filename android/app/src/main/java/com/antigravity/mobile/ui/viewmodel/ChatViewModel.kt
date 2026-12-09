@@ -958,14 +958,22 @@ class ChatViewModel(
         proceedArtifact()
     }
 
-    fun openImageViewer(items: List<ImageViewerItem>, initialIndex: Int = 0) {
+    fun openImageViewer(
+        items: List<ImageViewerItem>,
+        initialIndex: Int = 0,
+        isEditableDraft: Boolean = false
+    ) {
         val activeCid = _uiState.value.cascadeId.ifBlank { ApiClient.currentCascadeId.orEmpty() }
         val resolvedItems = items.map { item ->
             val resolvedUrl = item.url?.let { apiClient.resolveMediaURL(it, cascadeId = activeCid) } ?: item.url
             item.copy(url = resolvedUrl)
         }
         _uiState.value = _uiState.value.copy(
-            imageViewerData = ImageViewerData(items = resolvedItems, initialIndex = initialIndex)
+            imageViewerData = ImageViewerData(
+                items = resolvedItems,
+                initialIndex = initialIndex,
+                isEditableDraft = isEditableDraft
+            )
         )
     }
 

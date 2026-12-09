@@ -89,6 +89,145 @@ internal fun ChatViewModel.compressAndResizeImage(bytes: ByteArray, maxDim: Int 
     }
 }
 
+internal fun encodeBitmapToJpegBytes(
+    bitmap: Bitmap,
+    maxDim: Int = 2048,
+    quality: Int = 85
+): ByteArray? {
+    return try {
+        if (bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) return null
+        val largest = maxOf(bitmap.width, bitmap.height)
+        val targetBitmap = if (largest > maxDim) {
+            val ratio = maxDim.toFloat() / largest.toFloat()
+            val targetW = (bitmap.width * ratio).roundToInt().coerceAtLeast(1)
+            val targetH = (bitmap.height * ratio).roundToInt().coerceAtLeast(1)
+            Bitmap.createScaledBitmap(bitmap, targetW, targetH, true)
+        } else {
+            bitmap
+        }
+        val outputStream = ByteArrayOutputStream()
+        targetBitmap.compress(Bitmap.CompressFormat.JPEG, quality, outputStream)
+        val bytes = outputStream.toByteArray()
+        if (targetBitmap !== bitmap) {
+            targetBitmap.recycle()
+        }
+        bytes.takeIf { it.isNotEmpty() }
+    } catch (_: Exception) {
+        null
+    }
+}
+
+internal fun ChatViewModel.addEditedImage(bitmap: Bitmap) {
+    viewModelScope.launch(Dispatchers.IO) {
+        val processed = encodeBitmapToJpegBytes(bitmap) ?: return@launch
+        val sha = DraftSyncHelpers.sha256Hex(processed)
+        val attachment = AttachmentImage(
+            uri = Uri.EMPTY,
+            bitmap = null,
+            byteArray = processed,
+            mimeType = "image/jpeg",
+            sha256 = sha,
+            filename = "image_${sha.take(10)}.jpg",
+            sizeBytes = processed.size.toLong(),
+            isThumbOnly = false
+        )
+        var updatedImages: List<AttachmentImage> = emptyList()
+        var added = false
+        _uiState.update { cur ->
+            if (cur.selectedImages.size >= ChatViewModel.MAX_DRAFT_IMAGES) {
+                updatedImages = cur.selectedImages
+                cur
+            } else {
+                added = true
+                updatedImages = (cur.selectedImages + attachment).take(ChatViewModel.MAX_DRAFT_IMAGES)
+                cur.copy(selectedImages = updatedImages)
+            }
+        }
+        if (!added) return@launch
+        val cid = _uiState.value.cascadeId
+        if (cid.isNotBlank()) {
+            prefs?.saveDraftImages(cid, updatedImages.map { it.byteArray })
+            prefs?.saveDraftImageMetas(cid, updatedImages.map { it.toPersistedMeta() })
+            if (cid.startsWith("local_draft_")) {
+                val existing = prefs?.getLocalDraftSession(cid)
+                val project = currentDraftProject ?: existing?.project
+                if (project != null) {
+                    val session = existing ?: LocalDraftSession(id = cid, project = project)
+                    session.draftText = _inputText.value
+                    session.updatedAtEpochMs = System.currentTimeMillis()
+                    prefs?.saveLocalDraftSession(session)
+                }
+            }
+            draftSyncManager?.uploadDraftImageEagerly(
+                localId = cid,
+                bytes = attachment.byteArray,
+                mimeType = attachment.mimeType,
+                filename = attachment.filename
+            )
+        }
+    }
+}
+
+internal fun ChatViewModel.replaceDraftImage(index: Int, bitmap: Bitmap) {
+    viewModelScope.launch(Dispatchers.IO) {
+        val processed = encodeBitmapToJpegBytes(bitmap) ?: return@launch
+        val sha = DraftSyncHelpers.sha256Hex(processed)
+        var replaced = false
+        var previousAttachment: AttachmentImage? = null
+        var updatedImages: List<AttachmentImage> = emptyList()
+        val replacement = AttachmentImage(
+            uri = Uri.EMPTY,
+            bitmap = null,
+            byteArray = processed,
+            mimeType = "image/jpeg",
+            sha256 = sha,
+            filename = "image_${sha.take(10)}.jpg",
+            sizeBytes = processed.size.toLong(),
+            isThumbOnly = false
+        )
+        _uiState.update { cur ->
+            if (index !in cur.selectedImages.indices) {
+                updatedImages = cur.selectedImages
+                cur
+            } else {
+                previousAttachment = cur.selectedImages[index]
+                val next = cur.selectedImages.toMutableList()
+                next[index] = replacement
+                replaced = true
+                updatedImages = next
+                cur.copy(selectedImages = next)
+            }
+        }
+        if (!replaced) return@launch
+        val cid = _uiState.value.cascadeId
+        if (cid.isNotBlank()) {
+            prefs?.saveDraftImages(cid, updatedImages.map { it.byteArray })
+            prefs?.saveDraftImageMetas(cid, updatedImages.map { it.toPersistedMeta() })
+            if (cid.startsWith("local_draft_")) {
+                val existing = prefs?.getLocalDraftSession(cid)
+                val project = currentDraftProject ?: existing?.project
+                if (project != null) {
+                    val session = existing ?: LocalDraftSession(id = cid, project = project)
+                    session.draftText = _inputText.value
+                    session.updatedAtEpochMs = System.currentTimeMillis()
+                    prefs?.saveLocalDraftSession(session)
+                }
+            }
+            val oldAttachmentId = previousAttachment?.attachmentId
+            val oldSha = previousAttachment?.sha256.orEmpty()
+            if (!oldAttachmentId.isNullOrBlank() && !oldSha.equals(sha, ignoreCase = true)) {
+                draftSyncManager?.onLocalAttachmentChanged(cid, removedAttachmentId = oldAttachmentId)
+            }
+            draftSyncManager?.uploadDraftImageEagerly(
+                localId = cid,
+                bytes = replacement.byteArray,
+                mimeType = replacement.mimeType,
+                filename = replacement.filename
+            )
+        }
+    }
+}
+
 internal fun ChatViewModel.addImagesFromUris(context: Context, uris: List<Uri>) {
     viewModelScope.launch(Dispatchers.IO) {
         val newAttachments = mutableListOf<AttachmentImage>()

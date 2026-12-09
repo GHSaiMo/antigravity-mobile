@@ -67,14 +67,21 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DocumentScanner
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.layout.SubcomposeLayout
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -535,6 +542,7 @@ fun AttachmentPickerSheet(
     remainingFileSlots: Int = AttachmentRules.MAX_FILES_PER_MESSAGE,
     onDismiss: () -> Unit,
     onPhotosPicked: (List<Uri>) -> Unit,
+    onEditedImagePicked: ((Bitmap) -> Unit)? = null,
     isDocumentScannerSupported: Boolean = false,
     onScanDocument: () -> Unit = {},
     onRecordAudio: () -> Unit = {},
@@ -570,6 +578,9 @@ fun AttachmentPickerSheet(
     var selectedAlbumId by remember { mutableStateOf(ALBUM_ID_RECENTS) }
     var showAlbumDrawer by remember { mutableStateOf(false) }
     val selected = remember { mutableStateListOf<PickerMediaItem>() }
+    var editingBitmap by remember { mutableStateOf<Bitmap?>(null) }
+    var isLoadingImageForEdit by remember { mutableStateOf(false) }
+    var hasConfirmedSelection by remember { mutableStateOf(false) }
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -1371,32 +1382,241 @@ fun AttachmentPickerSheet(
                 }
             }
 
-            // Confirm button, shown only once photos are selected and album drawer is closed.
+            // Confirm bar: primary "添加 (N)" pill pinned to horizontal center; when exactly one image
+            // is selected, a leading "编辑" capsule appears to its left (matching iOS AttachmentPickerSheet).
             if (selected.isNotEmpty() && !showAlbumDrawer) {
+                val singleEditableImageItem = if (
+                    onEditedImagePicked != null &&
+                    selected.size == 1 &&
+                    !selected[0].isVideo
+                ) {
+                    selected[0]
+                } else {
+                    null
+                }
+                val canQuickEdit = singleEditableImageItem != null
+
+                fun openQuickEditorForSelection() {
+                    val target = singleEditableImageItem ?: return
+                    if (isLoadingImageForEdit || hasConfirmedSelection) return
+                    haptic.light()
+                    isLoadingImageForEdit = true
+                    coroutineScope.launch {
+                        val loaded = QuickImageEditorRenderer.loadBitmapFromUri(context, target.uri)
+                        isLoadingImageForEdit = false
+                        if (hasConfirmedSelection) return@launch
+                        if (loaded != null) {
+                            editingBitmap = loaded
+                        } else {
+                            android.widget.Toast.makeText(
+                                context,
+                                "图片加载失败".loc,
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
+                }
+
                 HorizontalDivider(thickness = 0.5.dp, color = colors.border)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .background(colors.surface)
                         .navigationBarsPadding()
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(22.dp))
-                        .background(colors.accentIndigo)
-                        .clickable {
-                            haptic.medium()
-                            onPhotosPicked(selected.map { it.uri })
-                        },
-                    contentAlignment = Alignment.Center
+                        .padding(vertical = 10.dp)
                 ) {
-                    Text(
-                        "添加 (%d)".loc(selected.size),
-                        color = Color.White,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                    CenteredPrimaryAttachmentFooter(
+                        showLeadingAction = canQuickEdit,
+                        primaryContent = {
+                            Box(
+                                modifier = Modifier
+                                    .widthIn(min = 136.dp)
+                                    .height(44.dp)
+                                    .clip(CircleShape)
+                                    .background(colors.accentIndigo)
+                                    .clickable(enabled = !hasConfirmedSelection) {
+                                        if (hasConfirmedSelection) return@clickable
+                                        hasConfirmedSelection = true
+                                        haptic.medium()
+                                        onPhotosPicked(selected.map { it.uri })
+                                    }
+                                    .padding(horizontal = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "添加 (%d)".loc(selected.size),
+                                    color = Color.White,
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
+                            }
+                        },
+                        leadingFull = {
+                            QuickEditFooterPill(
+                                colors = colors,
+                                isLoading = isLoadingImageForEdit,
+                                showTitle = true,
+                                fontSizeSp = 15f,
+                                horizontalPaddingDp = 14.dp,
+                                onClick = ::openQuickEditorForSelection
+                            )
+                        },
+                        leadingCompact = {
+                            QuickEditFooterPill(
+                                colors = colors,
+                                isLoading = isLoadingImageForEdit,
+                                showTitle = true,
+                                fontSizeSp = 13.5f,
+                                horizontalPaddingDp = 10.dp,
+                                onClick = ::openQuickEditorForSelection
+                            )
+                        },
+                        leadingIconOnly = {
+                            QuickEditFooterPill(
+                                colors = colors,
+                                isLoading = isLoadingImageForEdit,
+                                showTitle = false,
+                                fontSizeSp = 15f,
+                                horizontalPaddingDp = 0.dp,
+                                onClick = ::openQuickEditorForSelection
+                            )
+                        }
                     )
                 }
             }
+        }
+    }
+
+    editingBitmap?.let { bmp ->
+        QuickImageEditorDialog(
+            bitmap = bmp,
+            confirmTitle = "添加".loc,
+            onCancel = { editingBitmap = null },
+            onComplete = { edited ->
+                if (hasConfirmedSelection) {
+                    editingBitmap = null
+                    return@QuickImageEditorDialog
+                }
+                hasConfirmedSelection = true
+                editingBitmap = null
+                onEditedImagePicked?.invoke(edited)
+            }
+        )
+    }
+}
+
+@Composable
+private fun QuickEditFooterPill(
+    colors: com.antigravity.mobile.ui.theme.AppColors,
+    isLoading: Boolean,
+    showTitle: Boolean,
+    fontSizeSp: Float,
+    horizontalPaddingDp: Dp,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .height(44.dp)
+            .then(if (showTitle) Modifier else Modifier.size(44.dp))
+            .clip(CircleShape)
+            .background(colors.surfaceVariant)
+            .border(0.75.dp, colors.border, CircleShape)
+            .semantics { contentDescription = "编辑".loc }
+            .clickable(enabled = !isLoading, role = Role.Button, onClick = onClick)
+            .padding(horizontal = horizontalPaddingDp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(if (showTitle) 5.dp else 0.dp, Alignment.CenterHorizontally)
+    ) {
+        if (isLoading) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                color = colors.textPrimary,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = null,
+                tint = colors.textPrimary,
+                modifier = Modifier.size(17.dp)
+            )
+        }
+        if (showTitle) {
+            Text(
+                text = "编辑".loc,
+                color = colors.textPrimary,
+                fontSize = fontSizeSp.sp,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+    }
+}
+
+/**
+ * Pins the primary footer action ("添加 (N)") to exact horizontal center while placing any
+ * leading secondary action ("编辑") immediately to its left, falling back to compact or icon-only
+ * pills on narrow widths / long locales so the primary button never shifts or collides.
+ */
+@Composable
+private fun CenteredPrimaryAttachmentFooter(
+    showLeadingAction: Boolean,
+    primaryContent: @Composable () -> Unit,
+    leadingFull: @Composable () -> Unit,
+    leadingCompact: @Composable () -> Unit,
+    leadingIconOnly: @Composable () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val spacingPx = with(density) { 10.dp.roundToPx() }
+    val edgeInsetPx = with(density) { 12.dp.roundToPx() }
+
+    SubcomposeLayout(modifier = modifier.fillMaxWidth()) { constraints ->
+        val totalWidth = constraints.maxWidth
+        val loosePrimary = constraints.copy(
+            minWidth = 0,
+            maxWidth = (totalWidth - edgeInsetPx * 2).coerceAtLeast(0),
+            minHeight = 0
+        )
+        val primaryPlaceable = subcompose("primary", primaryContent)
+            .firstOrNull()
+            ?.measure(loosePrimary)
+
+        val primaryW = primaryPlaceable?.width ?: 0
+        val primaryH = primaryPlaceable?.height ?: 0
+        val primaryX = ((totalWidth - primaryW) / 2).coerceAtLeast(edgeInsetPx)
+
+        val leadingBudget = (primaryX - edgeInsetPx - spacingPx).coerceAtLeast(0)
+        val leadingPlaceable = if (showLeadingAction && leadingBudget > 0) {
+            val unbounded = constraints.copy(minWidth = 0, maxWidth = androidx.compose.ui.unit.Constraints.Infinity, minHeight = 0)
+            val full = subcompose("leading_full", leadingFull).firstOrNull()?.measure(unbounded)
+            if (full != null && full.width <= leadingBudget) {
+                full
+            } else {
+                val compact = subcompose("leading_compact", leadingCompact).firstOrNull()?.measure(unbounded)
+                if (compact != null && compact.width <= leadingBudget) {
+                    compact
+                } else {
+                    val iconConstraints = constraints.copy(minWidth = 0, maxWidth = leadingBudget, minHeight = 0)
+                    subcompose("leading_icon", leadingIconOnly).firstOrNull()?.measure(iconConstraints)
+                }
+            }
+        } else {
+            null
+        }
+
+        val layoutHeight = maxOf(primaryH, leadingPlaceable?.height ?: 0)
+        layout(totalWidth, layoutHeight) {
+            primaryPlaceable?.placeRelative(
+                x = primaryX,
+                y = (layoutHeight - primaryPlaceable.height) / 2
+            )
+            leadingPlaceable?.placeRelative(
+                x = (primaryX - spacingPx - leadingPlaceable.width).coerceAtLeast(edgeInsetPx),
+                y = (layoutHeight - leadingPlaceable.height) / 2
+            )
         }
     }
 }

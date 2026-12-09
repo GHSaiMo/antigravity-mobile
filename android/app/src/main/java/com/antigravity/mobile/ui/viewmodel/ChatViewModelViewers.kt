@@ -110,7 +110,7 @@ internal fun ChatViewModel.openAttachmentImageViewer(attachment: AttachmentImage
     } else {
         listOf(toViewerItem(attachment))
     }
-    openImageViewer(items = items, initialIndex = index)
+    openImageViewer(items = items, initialIndex = index, isEditableDraft = true)
 
     if (attachment.byteArray.isEmpty() || (attachment.isThumbOnly && !attachment.attachmentId.isNullOrBlank())) {
         return

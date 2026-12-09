@@ -137,7 +137,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.antigravity.mobile.ui.viewmodel.addEditedImage
 import com.antigravity.mobile.ui.viewmodel.addImagesFromUris
+import com.antigravity.mobile.ui.viewmodel.replaceDraftImage
 import com.antigravity.mobile.ui.viewmodel.cancelExecution
 import com.antigravity.mobile.ui.viewmodel.clearSlashCommands
 import com.antigravity.mobile.ui.viewmodel.removeSlashCommand
@@ -5211,6 +5213,10 @@ fun ChatScreen(
                 showAttachmentSheet = false
                 viewModel.addAttachmentsFromUris(context, uris)
             },
+            onEditedImagePicked = { editedBitmap ->
+                showAttachmentSheet = false
+                viewModel.addEditedImage(editedBitmap)
+            },
             isDocumentScannerSupported = isDocumentScannerSupported,
             onScanDocument = launchDocumentScanner,
             onRecordAudio = launchAudioRecording,
@@ -5251,7 +5257,12 @@ fun ChatScreen(
     uiState.imageViewerData?.let { viewerData ->
         ImageViewerSheet(
             data = viewerData,
-            onDismiss = { viewModel.closeImageViewer() }
+            onDismiss = { viewModel.closeImageViewer() },
+            onReplaceImage = if (viewerData.isEditableDraft) {
+                { index, editedBitmap ->
+                    viewModel.replaceDraftImage(index, editedBitmap)
+                }
+            } else null
         )
     }
 
