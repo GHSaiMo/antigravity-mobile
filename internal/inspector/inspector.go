@@ -11,11 +11,13 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"sort"
 	"strings"
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/localtls"
 )
 
@@ -337,6 +339,10 @@ func (i *Inspector) RefreshExternalCLIMissingCSRFPIDs(excludePID int) []int {
 	if i.TargetScope() == ScopeDesktopOnly {
 		return nil
 	}
+	if strictDataDirPinningEnabled() {
+		i.setExternalCLIMissingCSRFPIDs(nil)
+		return nil
+	}
 	if upstreamCSRFTokenOverride() != "" {
 		return i.ExternalCLIMissingCSRFPIDs()
 	}
@@ -478,12 +484,43 @@ func upstreamCSRFTokenOverride() string {
 	return strings.TrimSpace(os.Getenv("MULTIGRAVITY_UPSTREAM_CSRF_TOKEN"))
 }
 
-func defaultDesktopDataDir() string {
-	if customDir := strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")); customDir != "" && !IsAntigravityCLIDataDir(customDir) {
-		return filepath.Clean(customDir)
+func sameCleanDataDir(a, b string) bool {
+	ca := strings.TrimSpace(a)
+	cb := strings.TrimSpace(b)
+	if ca == "" || cb == "" {
+		return false
 	}
-	if customDir := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")); customDir != "" && !IsAntigravityCLIDataDir(customDir) {
-		return filepath.Clean(customDir)
+	ca = filepath.Clean(ca)
+	cb = filepath.Clean(cb)
+	if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+		if strings.EqualFold(ca, cb) {
+			return true
+		}
+	} else if ca == cb {
+		return true
+	}
+	ra, errA := filepath.EvalSymlinks(ca)
+	rb, errB := filepath.EvalSymlinks(cb)
+	if errA == nil && errB == nil && ra != "" && rb != "" {
+		if runtime.GOOS == "windows" || runtime.GOOS == "darwin" {
+			return strings.EqualFold(filepath.Clean(ra), filepath.Clean(rb))
+		}
+		return filepath.Clean(ra) == filepath.Clean(rb)
+	}
+	return false
+}
+
+func defaultDesktopDataDir() string {
+	if customDir := explicitAntigravityDataDir(); customDir != "" {
+		if !IsAntigravityCLIDataDir(customDir) {
+			return customDir
+		}
+		if strictDataDirPinningEnabled() {
+			return ""
+		}
+	}
+	if strictDataDirPinningEnabled() {
+		return ""
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -493,11 +530,16 @@ func defaultDesktopDataDir() string {
 }
 
 func defaultCLIDataDir() string {
-	if customDir := strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")); customDir != "" && IsAntigravityCLIDataDir(customDir) {
-		return filepath.Clean(customDir)
+	if customDir := explicitAntigravityDataDir(); customDir != "" {
+		if IsAntigravityCLIDataDir(customDir) {
+			return customDir
+		}
+		if strictDataDirPinningEnabled() {
+			return ""
+		}
 	}
-	if customDir := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")); customDir != "" && IsAntigravityCLIDataDir(customDir) {
-		return filepath.Clean(customDir)
+	if strictDataDirPinningEnabled() {
+		return ""
 	}
 	home, err := os.UserHomeDir()
 	if err != nil || strings.TrimSpace(home) == "" {
@@ -583,9 +625,17 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	currMeta := i.currentMeta
 	i.mu.RUnlock()
 
+	strictPin := strictDataDirPinningEnabled()
+	explicitDir := explicitAntigravityDataDir()
+
 	managed := i.getManagedCandidate()
 	if managed != nil && !scopeMatches(scope, managed.IsCLI || IsAntigravityCLIDataDir(managed.AppDataDir)) {
 		managed = nil
+	}
+	if managed != nil && strictPin {
+		if explicitDir == "" || !sameCleanDataDir(managed.AppDataDir, explicitDir) {
+			managed = nil
+		}
 	}
 	managedOK, managedPrio := managedCandidatePriority(managed)
 
@@ -594,6 +644,11 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	currValidMeta := false
 	if curr != nil && curr.IsHealthy && curr.Port > 0 {
 		currExcluded := !scopeMatches(scope, curr.IsCLI || IsAntigravityCLIDataDir(curr.AppDataDir))
+		if !currExcluded && strictPin {
+			if explicitDir == "" || !sameCleanDataDir(curr.AppDataDir, explicitDir) {
+				currExcluded = true
+			}
+		}
 		currCmdline := ""
 		if !currExcluded && curr.PID > 0 {
 			cmdlines := i.lookupCmdlines([]int{curr.PID})
@@ -710,14 +765,13 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 		}
 	}
 
-	// When strict data-dir pinning is active (e.g. --profile / MGY_PROFILE or MGY_STRICT_DATA_DIR=1
-	// together with an explicit MGY_ANTIGRAVITY_DATA_DIR), never fall through to the unscoped OS
-	// process-table scan: doing so could silently attach to another account's language_server while
-	// the target profile is stopped or restarting.
-	if strictDataDirPinningEnabled() {
+	// When strict data-dir pinning is active (--profile / MGY_PROFILE or MGY_STRICT_DATA_DIR=1),
+	// fail closed and never fall through to the unscoped OS process-table scan: doing so could
+	// silently attach to another account's language_server while the target profile is stopped,
+	// restarting, or missing an explicit data directory.
+	if strictPin {
 		i.setExternalCLIMissingCSRFPIDs(nil)
 		i.markUnhealthyWithReason(ReasonAntigravityNotRunning)
-		i.recordFailedScan()
 		return nil
 	}
 
@@ -1009,29 +1063,11 @@ func DaemonDiscoveryDirs() []string {
 }
 
 func explicitAntigravityDataDir() string {
-	if customDir := strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")); customDir != "" {
-		return filepath.Clean(customDir)
-	}
-	if customDir := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")); customDir != "" {
-		return filepath.Clean(customDir)
-	}
-	return ""
+	return config.ExplicitAntigravityDataDir()
 }
 
 func strictDataDirPinningEnabled() bool {
-	if explicitAntigravityDataDir() == "" {
-		return false
-	}
-	if strings.TrimSpace(os.Getenv("MGY_PROFILE")) != "" || strings.TrimSpace(os.Getenv("MULTIGRAVITY_PROFILE")) != "" {
-		return true
-	}
-	for _, key := range []string{"MGY_STRICT_DATA_DIR", "MULTIGRAVITY_STRICT_DATA_DIR"} {
-		switch strings.ToLower(strings.TrimSpace(os.Getenv(key))) {
-		case "1", "true", "yes", "on":
-			return true
-		}
-	}
-	return false
+	return config.StrictAntigravityDataDirEnabled()
 }
 
 // DaemonDiscoveryDirsForScope returns the ordered, symlink-deduplicated list of daemon discovery
@@ -1044,7 +1080,11 @@ func DaemonDiscoveryDirsForScope(scope TargetScope) []string {
 		return []string{daemonDirOverride}
 	}
 
-	if explicitDir := explicitAntigravityDataDir(); explicitDir != "" && strictDataDirPinningEnabled() {
+	if strictDataDirPinningEnabled() {
+		explicitDir := explicitAntigravityDataDir()
+		if explicitDir == "" {
+			return nil
+		}
 		if !scopeMatches(scope, IsAntigravityCLIDataDir(explicitDir)) {
 			return nil
 		}

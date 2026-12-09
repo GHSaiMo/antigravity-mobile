@@ -21,6 +21,9 @@ The following flags are extracted **before** `.env` loading (`config.LoadDotEnv(
 
 - `--json` / `-json`: Enable machine-readable JSON mode.
 - `--data-dir <path>` / `-data-dir <path>`: Override `MULTIGRAVITY_DATA_DIR` for this invocation before reading `.env`, `admin_token`, `auth_store.json`, and log paths.
+- `--profile <name>` / `-profile <name>`: Run or target an isolated multi-instance profile (`~/.multigravity/profiles/<name>`, unless `--data-dir` is also specified), enabling strict fail-closed Antigravity discovery, persisted per-profile port selection, and `<Hostname> · <name>` host naming (env: `MGY_PROFILE`).
+- `--antigravity-data-dir <path>` / `-antigravity-data-dir <path>`: Pin upstream Antigravity discovery and data paths strictly (fail-closed) to a specific Antigravity data directory or ParaGravity profile root (env: `MGY_ANTIGRAVITY_DATA_DIR`).
+- `--host-name <name>` / `-host-name <name>`: Override the gateway display name (`MGY_GATEWAY_NAME`) shown in mobile Multi-Host switcher and push notifications.
 
 ### Output Stream & Silence Rules (`--json`)
 - **Single-line UTF-8 JSON on `stdout`**: Both success (`ok: true`) and structured failure (`ok: false`) emit exactly one compact UTF-8 JSON line to `stdout` (no BOM, no ANSI colors, no banners or hints).

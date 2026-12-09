@@ -143,8 +143,39 @@ func main() {
 		}
 	}
 
-	// 0.1. Load .env configuration (respecting any --data-dir override applied above)
+	if cliOpts.AntigravityDataDir != "" {
+		if _, err := applyGlobalAntigravityDataDirOverride(cliOpts.AntigravityDataDir); err != nil {
+			if cliOpts.JSON {
+				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
+			} else {
+				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+			}
+			os.Exit(1)
+		}
+	}
+
+	if cliOpts.HostName != "" {
+		if _, err := applyGlobalHostNameOverride(cliOpts.HostName); err != nil {
+			if cliOpts.JSON {
+				_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
+			} else {
+				fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+			}
+			os.Exit(1)
+		}
+	}
+
+	// 0.1. Load .env configuration (respecting --profile / --data-dir / --antigravity-data-dir / --host-name applied above)
 	config.LoadDotEnv()
+
+	if err := finalizeGlobalProfileOverrides(); err != nil {
+		if cliOpts.JSON {
+			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
+		} else {
+			fmt.Fprintf(os.Stderr, "❌ %v\n", err)
+		}
+		os.Exit(1)
+	}
 
 	i18n.Init(cliOpts.Lang)
 
@@ -251,18 +282,32 @@ func defaultHost() string {
 	return os.Getenv("MULTIGRAVITY_HOST")
 }
 
-// profileDefaultPort returns a deterministic non-colliding default port in 58901..58999
+const (
+	profilePortRangeStart = 58901
+	profilePortRangeEnd   = 58999
+)
+
+// profileDefaultPort returns a deterministic default port in 58901..58999 (excluding DefaultTLSPort 58943)
 // for an isolated profile so multiple local gateways can run concurrently without manual -port flags.
 func profileDefaultPort(profile string) int {
 	h := fnv.New32a()
-	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(profile))))
-	return 58901 + int(h.Sum32()%99)
+	_, _ = h.Write([]byte(strings.TrimSpace(profile)))
+	// Map uniformly across the 98 ports in 58901..58999 excluding config.DefaultTLSPort (58943).
+	port := profilePortRangeStart + int(h.Sum32()%98)
+	if port >= config.DefaultTLSPort {
+		port++
+	}
+	return port
 }
 
 func defaultPort() int {
 	port := 58900
 	if profile := config.ActiveProfile(); profile != "" {
-		port = profileDefaultPort(profile)
+		if persisted := config.ReadPersistedProfilePort(config.GetDataDir()); persisted > 0 {
+			port = persisted
+		} else {
+			port = profileDefaultPort(profile)
+		}
 	}
 	envPort := os.Getenv("MULTIGRAVITY_PORT")
 	if envPort != "" {
@@ -271,6 +316,79 @@ func defaultPort() int {
 		}
 	}
 	return port
+}
+
+// buildProfilePortCandidates constructs the ordered list of auto-select listen ports for an isolated profile:
+// 1. Any previously persisted port in <dataDir>/profile_port (for stable mobile LAN endpoints across restarts)
+// 2. Deterministic preferred port profileDefaultPort(profile)
+// 3. Remaining ports in 58901..58999 wrapping around, always skipping 58900, DefaultTLSPort (58943), and avoidPort.
+func buildProfilePortCandidates(dataDir, profile string, avoidPort int) []int {
+	total := (profilePortRangeEnd - profilePortRangeStart + 1)
+	candidates := make([]int, 0, total+1)
+	seen := make(map[int]struct{}, total+1)
+	add := func(p int) {
+		if p < 1 || p > 65535 || p == 58900 || p == config.DefaultTLSPort || p == avoidPort {
+			return
+		}
+		if _, dup := seen[p]; dup {
+			return
+		}
+		seen[p] = struct{}{}
+		candidates = append(candidates, p)
+	}
+	if persisted := config.ReadPersistedProfilePort(dataDir); persisted > 0 {
+		add(persisted)
+	}
+	pref := profileDefaultPort(profile)
+	add(pref)
+	for offset := 1; offset < total; offset++ {
+		p := profilePortRangeStart + ((pref - profilePortRangeStart + offset) % total)
+		add(p)
+	}
+	return candidates
+}
+
+// bindProfileGatewayListener binds the first free port for an isolated profile (reusing <dataDir>/profile_port
+// when available, skipping occupied ports, and falling back to an OS ephemeral port if the range is exhausted),
+// persisting the chosen port atomically so subsequent restarts keep stable mobile LAN endpoints.
+func bindProfileGatewayListener(host string, enableIPv6 bool, dataDir, profile string, avoidPort int) (net.Listener, int, string, string, bool, error) {
+	candidates := buildProfilePortCandidates(dataDir, profile, avoidPort)
+	var lastErr error
+	for _, candPort := range candidates {
+		listenNet, listenAddr, ipv6Active := resolveListenSpec(host, candPort, enableIPv6)
+		ln, err := net.Listen(listenNet, listenAddr)
+		if err != nil {
+			lastErr = err
+			continue
+		}
+		boundPort := candPort
+		if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+			boundPort = tcpAddr.Port
+		}
+		if boundPort != config.ReadPersistedProfilePort(dataDir) {
+			_ = config.WritePersistedProfilePort(dataDir, boundPort)
+		}
+		return ln, boundPort, listenNet, listenAddr, ipv6Active, nil
+	}
+
+	// Range exhausted: fall back to an OS-assigned free port.
+	listenNet, listenAddr, ipv6Active := resolveListenSpec(host, 0, enableIPv6)
+	ln, err := net.Listen(listenNet, listenAddr)
+	if err != nil {
+		if lastErr != nil {
+			return nil, 0, listenNet, listenAddr, ipv6Active, lastErr
+		}
+		return nil, 0, listenNet, listenAddr, ipv6Active, err
+	}
+	boundPort := 0
+	if tcpAddr, ok := ln.Addr().(*net.TCPAddr); ok && tcpAddr.Port > 0 {
+		boundPort = tcpAddr.Port
+	}
+	if boundPort > 0 {
+		_ = config.WritePersistedProfilePort(dataDir, boundPort)
+		_, listenAddr, _ = resolveListenSpec(host, boundPort, enableIPv6)
+	}
+	return ln, boundPort, listenNet, listenAddr, ipv6Active, nil
 }
 
 // resolveListenSpec determines the TCP network family and net.JoinHostPort address for the gateway listener.
@@ -747,17 +865,34 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 
 	qrExplicitlySet := false
 	cliExplicitlySet := false
+	portExplicitlySet := false
+	nameExplicitlySet := false
 	fs.Visit(func(f *flag.Flag) {
 		switch f.Name {
 		case "qr":
 			qrExplicitlySet = true
 		case "cli":
 			cliExplicitlySet = true
+		case "port":
+			portExplicitlySet = true
+		case "name":
+			nameExplicitlySet = true
 		}
 	})
 	dualActive := *dualFlag && !hubCfg.Headless
 	if *dualFlag && hubCfg.Headless {
 		slog.Warn("[DualUpstream] -dual is ignored in -headless Hub mode (no local Antigravity Desktop or CLI)")
+	}
+	if config.StrictAntigravityDataDirEnabled() {
+		if *cliFlag {
+			slog.Warn("[Profile] ⚠️  Ignoring -cli / MGY_AUTO_START_CLI under strict --profile / --antigravity-data-dir isolation so unscoped ~/.gemini/antigravity-cli is not spawned")
+			*cliFlag = false
+			cliExplicitlySet = false
+		}
+		if dualActive {
+			slog.Warn("[Profile] ⚠️  Ignoring -dual under strict --profile / --antigravity-data-dir isolation")
+			dualActive = false
+		}
 	}
 	if cliExplicitlySet && *cliFlag && !dualActive && firstNonEmptyEnv("MGY_PREFER_TARGET", "MULTIGRAVITY_PREFER_TARGET") == "" {
 		_ = os.Setenv("MGY_PREFER_TARGET", "cli")
@@ -772,18 +907,23 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		}
 	}
 
+	activeDataDir := config.GetDataDir()
+	activeProfile := config.ActiveProfile()
+	if !hubCfg.Headless && activeProfile != "" && config.ExplicitAntigravityDataDir() == "" {
+		log.Fatalf("❌ Profile %q has no Antigravity data directory configured (and no ParaGravity profile was found under ~/.antigravity-profiles/%s). Pass --antigravity-data-dir <path>, set MGY_ANTIGRAVITY_DATA_DIR in %s, or create the profile first.", activeProfile, activeProfile, filepath.Join(absCleanPath(activeDataDir), ".env"))
+	}
+
 	// Acquire a non-inheritable single-instance OS file lock for this data directory BEFORE
 	// binding TCP listeners or touching admin_token, preventing duplicate gateways from competing
 	// on credentials, SQLite stores, or tunnels. Released explicitly before performSelfRestart.
-	activeDataDir := config.GetDataDir()
 	instLock, lockErr := acquireInstanceLock(activeDataDir)
 	if lockErr != nil {
 		if errors.Is(lockErr, ErrInstanceAlreadyRunning) {
 			detail := formatRunningInstanceDetail(activeDataDir)
 			if detail != "" {
-				log.Fatalf("❌ Another Multigravity gateway instance is already running for %s (%s). Use `mgy stop` or a separate `--data-dir`.", absCleanPath(activeDataDir), detail)
+				log.Fatalf("❌ Another Multigravity gateway instance is already running for %s (%s). Use `mgy stop` or a separate `--profile` / `--data-dir`.", absCleanPath(activeDataDir), detail)
 			}
-			log.Fatalf("❌ Another Multigravity gateway instance is already running for %s. Use `mgy stop` or a separate `--data-dir`.", absCleanPath(activeDataDir))
+			log.Fatalf("❌ Another Multigravity gateway instance is already running for %s. Use `mgy stop` or a separate `--profile` / `--data-dir`.", absCleanPath(activeDataDir))
 		}
 		log.Fatalf("❌ Failed to acquire gateway instance lock in %s: %v", absCleanPath(activeDataDir), lockErr)
 	}
@@ -792,20 +932,42 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		_ = instLock.Release()
 	}()
 
+	// Optional dedicated native HTTPS listener config (evaluated early so profile auto-port avoids colliding with -tls-port).
+	tlsCertPath := strings.TrimSpace(*tlsCertFlag)
+	tlsKeyPath := strings.TrimSpace(*tlsKeyFlag)
+	avoidPort := config.DefaultTLSPort
+	if tlsCertPath != "" && tlsKeyPath != "" && *tlsPortFlag > 0 {
+		avoidPort = *tlsPortFlag
+	}
+
 	// Bind the TCP listener BEFORE touching ~/.multigravity/admin_token or starting background workers,
 	// so a duplicate `mgy` launch fails fast without mutating or rotating credentials owned by the running instance.
 	// Defaults to IPv4-only ("tcp4"); opt-in `-ipv6` / MULTIGRAVITY_ENABLE_IPV6=1 (or explicit IPv6 -host) binds dual-stack ("tcp").
-	listenNet, listenAddr, ipv6Active := resolveListenSpec(*host, *port, *enableIPv6)
-	rawListener, err := net.Listen(listenNet, listenAddr)
-	if err != nil {
-		log.Fatalf("❌ Failed to bind server address %s (%s): %v", listenAddr, listenNet, err)
+	var (
+		listenNet   string
+		listenAddr  string
+		ipv6Active  bool
+		rawListener net.Listener
+		err         error
+	)
+	if activeProfile != "" && !portExplicitlySet && strings.TrimSpace(os.Getenv("MULTIGRAVITY_PORT")) == "" {
+		var boundPort int
+		rawListener, boundPort, listenNet, listenAddr, ipv6Active, err = bindProfileGatewayListener(*host, *enableIPv6, activeDataDir, activeProfile, avoidPort)
+		if err != nil {
+			log.Fatalf("❌ Failed to bind isolated profile %q listener: %v", activeProfile, err)
+		}
+		*port = boundPort
+	} else {
+		listenNet, listenAddr, ipv6Active = resolveListenSpec(*host, *port, *enableIPv6)
+		rawListener, err = net.Listen(listenNet, listenAddr)
+		if err != nil {
+			log.Fatalf("❌ Failed to bind server address %s (%s): %v", listenAddr, listenNet, err)
+		}
 	}
 	defer rawListener.Close()
 
 	// Optional dedicated native HTTPS listener (when both -tls-cert and -tls-key are configured).
 	// Kept on its own port (default 58943) so local CLI (`mgy pair/list/clear`), LAN HTTP, and tunnels remain untouched.
-	tlsCertPath := strings.TrimSpace(*tlsCertFlag)
-	tlsKeyPath := strings.TrimSpace(*tlsKeyFlag)
 	var (
 		rawTLSListener net.Listener
 		nativeTLSConf  *tls.Config
@@ -986,6 +1148,10 @@ func runGatewayServerOnce(mode gatewayMode, args []string) string {
 		gatewayName = hubCfg.HubName
 	} else if hubCfg.Mode == modeNode && hubCfg.NodeName != "" {
 		gatewayName = hubCfg.NodeName
+	} else if hubCfg.Mode == modeStandalone && nameExplicitlySet && hubCfg.HubName != "" &&
+		strings.TrimSpace(os.Getenv("MGY_GATEWAY_NAME")) == "" &&
+		strings.TrimSpace(os.Getenv("MULTIGRAVITY_GATEWAY_NAME")) == "" {
+		gatewayName = config.NormalizeGatewayName(hubCfg.HubName)
 	}
 	var gatewayID string
 	if e2eeID, eErr := e2ee.LoadOrCreateIdentity(config.GetDataDir()); eErr != nil {
@@ -3789,6 +3955,9 @@ func runHelpCmd() {
   -log-file <文件路径>    追加写入运行日志并自动按 10MB 轮转 (环境变量: MULTIGRAVITY_LOG_FILE)
   -cli                    自动托管启动 Antigravity CLI (agy --csrf_token=<随机UUID> remote-control serve, 环境变量: MGY_AUTO_START_CLI=1)
   -dual                   单机同时连接 Antigravity 桌面客户端与 CLI (agy)，会话自动聚合且 CLI 带 [CLI] 前缀 (环境变量: MGY_DUAL_UPSTREAM=1)
+  --profile <名称>        启用独立多实例隔离配置 (~/.multigravity/profiles/<名称>, 自动持久化独立端口与 <主机名> · <名称> 标识, 环境变量: MGY_PROFILE)
+  --antigravity-data-dir <路径> 指定并严格钉死上游 Antigravity 数据目录 (支持 ParaGravity 目录或直指 .gemini/antigravity, 环境变量: MGY_ANTIGRAVITY_DATA_DIR)
+  --host-name <显示名>    自定义手机端与推送通知中的主机显示名 (环境变量: MGY_GATEWAY_NAME)
 `, Version)
 	} else if i18n.IsZhHant() {
 		fmt.Printf(`Multigravity (mgy) %s - Antigravity 統一行動伴侶與遠端閘道
@@ -4322,6 +4491,9 @@ Gateway Startup Flags (for mgy or mgy run):
   -log-file <file-path>       Append runtime logs with automatic 10MB rotation (env: MULTIGRAVITY_LOG_FILE)
   -cli                        Auto-launch & supervise Antigravity CLI (agy --csrf_token=<random-uuid> remote-control serve, env: MGY_AUTO_START_CLI=1)
   -dual                       Connect to both Antigravity Desktop and CLI (agy) simultaneously on one machine (CLI prefixed [CLI], env: MGY_DUAL_UPSTREAM=1)
+  --profile <name>            Run an isolated multi-instance profile (~/.multigravity/profiles/<name>, persisted port & "<Host> · <name>" label, env: MGY_PROFILE)
+  --antigravity-data-dir <dir> Pin upstream discovery & data paths strictly to a specific Antigravity data dir (env: MGY_ANTIGRAVITY_DATA_DIR)
+  --host-name <name>          Override the host display name in mobile Multi-Host switcher & push notifications (env: MGY_GATEWAY_NAME)
 `, Version)
 	}
 }

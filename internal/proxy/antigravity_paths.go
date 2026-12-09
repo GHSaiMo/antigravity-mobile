@@ -7,6 +7,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/inspector"
 )
 
@@ -42,13 +43,7 @@ func isPathWithinHome(home, path string) bool {
 }
 
 func explicitAntigravityDataDirEnv() string {
-	if v := strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")); v != "" {
-		return filepath.Clean(v)
-	}
-	if v := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")); v != "" {
-		return filepath.Clean(v)
-	}
-	return ""
+	return config.ExplicitAntigravityDataDir()
 }
 
 func scopedAntigravityAppDataDirEnv(home string) string {
@@ -98,6 +93,7 @@ type agPathCacheKey struct {
 	scopedEnv   string
 	activeDir   string
 	preferCLI   bool
+	strict      bool
 }
 
 type agPathCacheEntry struct {
@@ -141,13 +137,17 @@ func validateActiveAntigravityDirForHome(home, dir string) string {
 }
 
 func computeAntigravityPathKey(home string, scope inspector.TargetScope, instanceActiveDir string) agPathCacheKey {
+	strict := config.StrictAntigravityDataDirEnabled()
 	explicitEnv := explicitAntigravityDataDirEnv()
-	scopedEnv := scopedAntigravityAppDataDirEnv(home)
+	scopedEnv := ""
 	activeDir := ""
-	if instanceActiveDir != "" {
-		activeDir = validateActiveAntigravityDirForHome(home, instanceActiveDir)
-	} else if scope == inspector.ScopeAny {
-		activeDir = getActiveAntigravityDataDirForHome(home)
+	if !strict {
+		scopedEnv = scopedAntigravityAppDataDirEnv(home)
+		if instanceActiveDir != "" {
+			activeDir = validateActiveAntigravityDirForHome(home, instanceActiveDir)
+		} else if scope == inspector.ScopeAny {
+			activeDir = getActiveAntigravityDataDirForHome(home)
+		}
 	}
 	if scope != inspector.ScopeAny {
 		if !antigravityDirMatchesScope(scope, explicitEnv) {
@@ -167,6 +167,7 @@ func computeAntigravityPathKey(home string, scope inspector.TargetScope, instanc
 		scopedEnv:   scopedEnv,
 		activeDir:   activeDir,
 		preferCLI:   preferCLITargetEnv(),
+		strict:      strict,
 	}
 }
 
@@ -194,28 +195,36 @@ func getOrBuildAntigravityPathEntryFor(home string, scope inspector.TargetScope,
 rebuild:
 
 	var raw []string
-	if key.explicitEnv != "" {
-		raw = append(raw, key.explicitEnv)
-	}
-	if key.scopedEnv != "" {
-		raw = append(raw, key.scopedEnv)
-	}
-	if key.activeDir != "" {
-		raw = append(raw, key.activeDir)
-	}
-	if home != "" {
-		desktopDir := filepath.Join(home, ".gemini", "antigravity")
-		cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
-		switch scope {
-		case inspector.ScopeDesktopOnly:
-			raw = append(raw, desktopDir)
-		case inspector.ScopeCLIOnly:
-			raw = append(raw, cliDir)
-		default:
-			if key.preferCLI {
-				raw = append(raw, cliDir, desktopDir)
-			} else {
-				raw = append(raw, desktopDir, cliDir)
+	if key.strict {
+		// Strict profile/data-dir pinning (fail-closed): only resolve inside the explicit target dir
+		// and never append default ~/.gemini/antigravity(-cli) fallbacks.
+		if key.explicitEnv != "" {
+			raw = append(raw, key.explicitEnv)
+		}
+	} else {
+		if key.explicitEnv != "" {
+			raw = append(raw, key.explicitEnv)
+		}
+		if key.scopedEnv != "" {
+			raw = append(raw, key.scopedEnv)
+		}
+		if key.activeDir != "" {
+			raw = append(raw, key.activeDir)
+		}
+		if home != "" {
+			desktopDir := filepath.Join(home, ".gemini", "antigravity")
+			cliDir := filepath.Join(home, ".gemini", "antigravity-cli")
+			switch scope {
+			case inspector.ScopeDesktopOnly:
+				raw = append(raw, desktopDir)
+			case inspector.ScopeCLIOnly:
+				raw = append(raw, cliDir)
+			default:
+				if key.preferCLI {
+					raw = append(raw, cliDir, desktopDir)
+				} else {
+					raw = append(raw, desktopDir, cliDir)
+				}
 			}
 		}
 	}
@@ -344,6 +353,9 @@ func resolveAntigravityBrainPath(home, sub string) (string, error) {
 	}
 	if firstValid != "" {
 		return firstValid, nil
+	}
+	if config.StrictAntigravityDataDirEnabled() {
+		return "", os.ErrNotExist
 	}
 	return joinUnder(filepath.Join(home, ".gemini", "antigravity", "brain"), sub)
 }

@@ -20,6 +20,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/localtls"
 	"antigravity-mobile/internal/logx"
@@ -524,19 +525,23 @@ func isPathWithinHomeDir(home, target string) bool {
 func antigravityOAuthTargetPaths() []string {
 	home, _ := os.UserHomeDir()
 	var candidateDirs []string
-	if customDir := strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")); customDir != "" {
-		candidateDirs = append(candidateDirs, filepath.Clean(customDir))
-	} else if customDir := strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")); customDir != "" {
-		candidateDirs = append(candidateDirs, filepath.Clean(customDir))
-	}
-	if envDir := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR")); envDir != "" && (home == "" || isPathWithinHomeDir(home, envDir)) {
-		candidateDirs = append(candidateDirs, filepath.Clean(envDir))
-	}
-	if home != "" {
-		candidateDirs = append(candidateDirs,
-			filepath.Join(home, ".gemini", "antigravity"),
-			filepath.Join(home, ".gemini", "antigravity-cli"),
-		)
+	if config.StrictAntigravityDataDirEnabled() {
+		if customDir := config.ExplicitAntigravityDataDir(); customDir != "" {
+			candidateDirs = append(candidateDirs, customDir)
+		}
+	} else {
+		if customDir := config.ExplicitAntigravityDataDir(); customDir != "" {
+			candidateDirs = append(candidateDirs, customDir)
+		}
+		if envDir := strings.TrimSpace(os.Getenv("ANTIGRAVITY_APP_DATA_DIR")); envDir != "" && (home == "" || isPathWithinHomeDir(home, envDir)) {
+			candidateDirs = append(candidateDirs, filepath.Clean(envDir))
+		}
+		if home != "" {
+			candidateDirs = append(candidateDirs,
+				filepath.Join(home, ".gemini", "antigravity"),
+				filepath.Join(home, ".gemini", "antigravity-cli"),
+			)
+		}
 	}
 
 	seen := make(map[string]struct{}, len(candidateDirs))

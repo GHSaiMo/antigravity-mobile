@@ -64,13 +64,16 @@ func (p *Proxy) GetProjects() ([]ProjectItem, error) {
 	token := p.activeToken
 	p.mu.RUnlock()
 
-	cacheKey := fmt.Sprintf("%d|%s|%s|%s|%s|%s",
+	cacheKey := fmt.Sprintf("%d|%s|%s|%s|%s|%s|%s|%s|%s",
 		port,
 		os.Getenv("MGY_INCLUDE_WORKSPACE_CACHE"),
 		os.Getenv("HOME"),
 		os.Getenv("APPDATA"),
 		os.Getenv("ANTIGRAVITY_APP_DATA_DIR"),
 		os.Getenv("MULTIGRAVITY_DATA_DIR"),
+		os.Getenv("MGY_ANTIGRAVITY_DATA_DIR"),
+		os.Getenv("MGY_PROFILE"),
+		os.Getenv("MGY_STRICT_DATA_DIR"),
 	)
 
 	p.projectsCacheMu.RLock()

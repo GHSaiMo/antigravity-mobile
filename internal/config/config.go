@@ -76,7 +76,8 @@ type EnvPushChannel struct {
 
 // ValidateProfileName validates and normalizes an isolated gateway profile name.
 // Profile names are restricted to safe single-segment identifiers ([A-Za-z0-9][A-Za-z0-9._-]{0,31})
-// so they can never escape ~/.multigravity/profiles/<name>.
+// without trailing dots or Windows reserved device names so they can never escape or collide under
+// ~/.multigravity/profiles/<name>.
 func ValidateProfileName(raw string) (string, error) {
 	name := strings.TrimSpace(raw)
 	if name == "" {
@@ -88,6 +89,9 @@ func ValidateProfileName(raw string) (string, error) {
 	if name == "." || name == ".." {
 		return "", fmt.Errorf("invalid profile name %q", name)
 	}
+	if strings.HasSuffix(name, ".") {
+		return "", fmt.Errorf("invalid profile name %q (cannot end with '.')", name)
+	}
 	for i := 0; i < len(name); i++ {
 		c := name[i]
 		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
@@ -96,7 +100,134 @@ func ValidateProfileName(raw string) (string, error) {
 			return "", fmt.Errorf("invalid profile name %q (allowed: letters, digits, '.', '_', '-')", name)
 		}
 	}
+	stem := strings.ToUpper(name)
+	if dotIdx := strings.IndexByte(stem, '.'); dotIdx >= 0 {
+		stem = stem[:dotIdx]
+	}
+	switch stem {
+	case "CON", "PRN", "AUX", "NUL",
+		"COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+		"LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9":
+		return "", fmt.Errorf("invalid profile name %q (reserved OS device name)", name)
+	}
 	return name, nil
+}
+
+func expandHomePrefix(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	if trimmed == "" {
+		return ""
+	}
+	if trimmed == "~" || strings.HasPrefix(trimmed, "~/") || strings.HasPrefix(trimmed, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			if trimmed == "~" {
+				return home
+			}
+			return filepath.Join(home, trimmed[2:])
+		}
+	}
+	return trimmed
+}
+
+// ExplicitAntigravityDataDir returns the cleaned explicit Antigravity data directory from
+// MGY_ANTIGRAVITY_DATA_DIR or MULTIGRAVITY_ANTIGRAVITY_DATA_DIR, or "" if unset.
+func ExplicitAntigravityDataDir() string {
+	for _, key := range []string{"MGY_ANTIGRAVITY_DATA_DIR", "MULTIGRAVITY_ANTIGRAVITY_DATA_DIR"} {
+		if raw := strings.TrimSpace(os.Getenv(key)); raw != "" {
+			return filepath.Clean(expandHomePrefix(raw))
+		}
+	}
+	return ""
+}
+
+// StrictAntigravityDataDirEnabled reports whether upstream discovery and Antigravity data-dir
+// resolution must operate strictly fail-closed (never falling back to ~/.gemini/antigravity or
+// unscoped OS process scanning). Active whenever --profile / MGY_PROFILE is set (even if
+// MGY_ANTIGRAVITY_DATA_DIR is empty) or when MGY_STRICT_DATA_DIR=1 is enabled.
+func StrictAntigravityDataDirEnabled() bool {
+	if strings.TrimSpace(os.Getenv("MGY_PROFILE")) != "" ||
+		strings.TrimSpace(os.Getenv("MULTIGRAVITY_PROFILE")) != "" {
+		return true
+	}
+	return envBoolAny("MGY_STRICT_DATA_DIR", "MULTIGRAVITY_STRICT_DATA_DIR")
+}
+
+// NormalizeAntigravityDataDir resolves a user-supplied --antigravity-data-dir path into the
+// target Antigravity data directory, accepting direct data dirs (e.g. .../.gemini/antigravity),
+// ParaGravity profile roots (<root>/home/.gemini/antigravity), or redirected HOME dirs (<home>/.gemini/antigravity).
+func NormalizeAntigravityDataDir(raw string) string {
+	expanded := expandHomePrefix(raw)
+	if expanded == "" {
+		return ""
+	}
+	cleaned := filepath.Clean(expanded)
+	lowerBase := strings.ToLower(filepath.Base(cleaned))
+	if lowerBase == "antigravity" || lowerBase == "antigravity-cli" {
+		return cleaned
+	}
+	for _, marker := range []string{"daemon", "conversations", "brain"} {
+		if fi, err := os.Stat(filepath.Join(cleaned, marker)); err == nil && fi.IsDir() {
+			return cleaned
+		}
+	}
+	pgNested := filepath.Join(cleaned, "home", ".gemini", "antigravity")
+	if fi, err := os.Stat(pgNested); err == nil && fi.IsDir() {
+		return pgNested
+	}
+	if fi, err := os.Stat(filepath.Join(cleaned, "home", ".gemini")); err == nil && fi.IsDir() {
+		return pgNested
+	}
+	if fi, err := os.Stat(filepath.Join(cleaned, "home")); err == nil && fi.IsDir() {
+		parentBase := strings.ToLower(filepath.Base(filepath.Dir(cleaned)))
+		pgBase := strings.TrimSpace(os.Getenv("PARAGRAVITY_PROFILES_DIR"))
+		if pgBase != "" {
+			pgBase = filepath.Clean(expandHomePrefix(pgBase))
+		}
+		if parentBase == ".antigravity-profiles" || (pgBase != "" && filepath.Clean(filepath.Dir(cleaned)) == pgBase) {
+			return pgNested
+		}
+	}
+	homeNested := filepath.Join(cleaned, ".gemini", "antigravity")
+	if fi, err := os.Stat(homeNested); err == nil && fi.IsDir() {
+		return homeNested
+	}
+	return cleaned
+}
+
+const profilePortFilename = "profile_port"
+
+// ReadPersistedProfilePort reads a previously persisted auto-selected listen port for a profile
+// from <dataDir>/profile_port. Returns 0 when absent, unreadable, or invalid.
+func ReadPersistedProfilePort(dataDir string) int {
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" {
+		return 0
+	}
+	raw, err := os.ReadFile(filepath.Join(dir, profilePortFilename))
+	if err != nil {
+		return 0
+	}
+	p, err := strconv.Atoi(strings.TrimSpace(string(raw)))
+	if err != nil || p < 1 || p > 65535 || p == 58900 || p == DefaultTLSPort {
+		return 0
+	}
+	return p
+}
+
+// WritePersistedProfilePort atomically persists the chosen listen port for an isolated profile
+// in <dataDir>/profile_port so subsequent restarts keep stable LAN endpoints.
+func WritePersistedProfilePort(dataDir string, port int) error {
+	dir := strings.TrimSpace(dataDir)
+	if dir == "" {
+		return fmt.Errorf("empty data directory for profile port")
+	}
+	if port < 1 || port > 65535 {
+		return fmt.Errorf("invalid profile port %d", port)
+	}
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return err
+	}
+	return securefile.WriteFileAtomic(filepath.Join(dir, profilePortFilename), []byte(strconv.Itoa(port)+"\n"))
 }
 
 // ActiveProfile returns the validated active gateway profile from MGY_PROFILE or MULTIGRAVITY_PROFILE,
@@ -137,7 +268,7 @@ func ResolveParaGravityAntigravityDataDir(profile string) string {
 	if err != nil {
 		return ""
 	}
-	base := strings.TrimSpace(os.Getenv("PARAGRAVITY_PROFILES_DIR"))
+	base := expandHomePrefix(os.Getenv("PARAGRAVITY_PROFILES_DIR"))
 	if base == "" {
 		home, err := os.UserHomeDir()
 		if err != nil || strings.TrimSpace(home) == "" {
@@ -676,6 +807,25 @@ func GetTrustLAN() bool {
 		v = strings.ToLower(strings.TrimSpace(os.Getenv("ALLOW_LAN")))
 	}
 	return v == "1" || v == "true" || v == "yes"
+}
+
+// NormalizeGatewayName trims a gateway display name, strips common local mDNS suffixes,
+// and caps it at 24 runes for Live Activities and mobile Multi-Host display.
+func NormalizeGatewayName(raw string) string {
+	raw = strings.TrimSpace(raw)
+	lower := strings.ToLower(raw)
+	for _, suffix := range []string{".localdomain", ".local", ".lan", ".home"} {
+		if strings.HasSuffix(lower, suffix) && len(raw) > len(suffix) {
+			raw = raw[:len(raw)-len(suffix)]
+			break
+		}
+	}
+	raw = strings.TrimSpace(raw)
+	runes := []rune(raw)
+	if len(runes) > 24 {
+		raw = string(runes[:24])
+	}
+	return raw
 }
 
 // DefaultGatewayName returns a clean human-readable display name for this host gateway.

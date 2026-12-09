@@ -19,6 +19,22 @@ import (
 )
 
 func runServiceCmd(args []string, opts globalCLIOptions) {
+	if len(args) > 0 {
+		subPeek := strings.ToLower(strings.TrimSpace(args[0]))
+		if subPeek == "help" || subPeek == "-h" || subPeek == "--help" {
+			runServiceHelp()
+			return
+		}
+	}
+	if profile := config.ActiveProfile(); profile != "" {
+		msg := fmt.Sprintf("OS background service management does not support --profile (%q) yet; run profile gateways directly or manage the default service without --profile", profile)
+		if opts.JSON {
+			_ = writeCLIJSONError(os.Stdout, inferCommandName(append([]string{"service"}, args...)), cliErrInvalidArgs, msg, nil, nil)
+		} else {
+			fmt.Fprintf(os.Stderr, "❌ %s\n", msg)
+		}
+		os.Exit(1)
+	}
 	if len(args) == 0 {
 		runServiceStatus(nil)
 		return

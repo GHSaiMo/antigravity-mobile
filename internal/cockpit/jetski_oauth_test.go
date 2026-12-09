@@ -795,3 +795,38 @@ func TestApplyJetskiOAuthAndRelaunch_QuitFailureAndVerificationErrors(t *testing
 		}
 	})
 }
+
+func TestAntigravityOAuthTargetPathsStrictProfilePinning(t *testing.T) {
+	tmp := t.TempDir()
+	t.Setenv("HOME", tmp)
+	t.Setenv("USERPROFILE", tmp)
+	t.Setenv("ANTIGRAVITY_APP_DATA_DIR", "")
+	t.Setenv("MGY_STRICT_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_STRICT_DATA_DIR", "")
+
+	primaryDir := filepath.Join(tmp, ".gemini", "antigravity")
+	if err := os.MkdirAll(primaryDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	profileDir := filepath.Join(tmp, ".antigravity-profiles", "work", "home", ".gemini", "antigravity")
+	if err := os.MkdirAll(profileDir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+
+	// Strict profile without MGY_ANTIGRAVITY_DATA_DIR -> empty (fail-closed, never primary).
+	t.Setenv("MGY_PROFILE", "work")
+	t.Setenv("MULTIGRAVITY_PROFILE", "")
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", "")
+	t.Setenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR", "")
+	if got := antigravityOAuthTargetPaths(); len(got) != 0 {
+		t.Fatalf("antigravityOAuthTargetPaths() without explicit dir = %v, want empty", got)
+	}
+
+	// Strict profile with explicit MGY_ANTIGRAVITY_DATA_DIR -> ONLY that target (never primary).
+	t.Setenv("MGY_ANTIGRAVITY_DATA_DIR", profileDir)
+	got := antigravityOAuthTargetPaths()
+	want := filepath.Join(profileDir, "antigravity-oauth-token")
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("antigravityOAuthTargetPaths() = %v, want [%q]", got, want)
+	}
+}

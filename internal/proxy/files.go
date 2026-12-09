@@ -21,6 +21,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/e2ee"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/logx"
@@ -324,18 +325,20 @@ func resolveLocalFilePathExactWithWorkspaces(rawURI, cascadeID string, workspace
 	//    (never hijack arbitrary project paths or $HOME paths merely containing "/brain/").
 	if sub, flavor, ok := extractAntigravityBrainSubPath(home, clean); ok {
 		var resolved string
-		switch flavor {
-		case "cli":
-			if p, err := joinUnder(filepath.Join(home, ".gemini", "antigravity-cli", "brain"), sub); err != nil {
-				return "", err
-			} else if _, stErr := os.Stat(p); stErr == nil {
-				resolved = p
-			}
-		case "desktop":
-			if p, err := joinUnder(filepath.Join(home, ".gemini", "antigravity", "brain"), sub); err != nil {
-				return "", err
-			} else if _, stErr := os.Stat(p); stErr == nil {
-				resolved = p
+		if !config.StrictAntigravityDataDirEnabled() {
+			switch flavor {
+			case "cli":
+				if p, err := joinUnder(filepath.Join(home, ".gemini", "antigravity-cli", "brain"), sub); err != nil {
+					return "", err
+				} else if _, stErr := os.Stat(p); stErr == nil {
+					resolved = p
+				}
+			case "desktop":
+				if p, err := joinUnder(filepath.Join(home, ".gemini", "antigravity", "brain"), sub); err != nil {
+					return "", err
+				} else if _, stErr := os.Stat(p); stErr == nil {
+					resolved = p
+				}
 			}
 		}
 		if resolved == "" {
@@ -953,7 +956,12 @@ func hasExplicitAllowedWorkspaceRoots() bool {
 }
 
 func currentWorkspaceRootsEnvKey(home string) string {
-	return home + "|" + os.Getenv("APPDATA") + "|" + os.Getenv("ANTIGRAVITY_APP_DATA_DIR") + "|" + os.Getenv("SystemDrive")
+	strictFlag := "0"
+	if config.StrictAntigravityDataDirEnabled() {
+		strictFlag = "1"
+	}
+	return home + "|" + os.Getenv("APPDATA") + "|" + os.Getenv("ANTIGRAVITY_APP_DATA_DIR") + "|" +
+		os.Getenv("SystemDrive") + "|" + config.ExplicitAntigravityDataDir() + "|" + strictFlag
 }
 
 // isBlockedAutoWorkspaceRoot rejects system roots, broad OS directories, temp roots,
@@ -1189,9 +1197,8 @@ func allowedWorkspaceRootsWithSeq() ([]string, uint64) {
 	envKey := currentWorkspaceRootsEnvKey(home)
 
 	workspaceRootsMu.RLock()
-	if workspaceRoots != nil && workspaceRootsHome == home && workspaceRootsExtra == extra {
-		if extra != "" || (workspaceRootsEnvKey == envKey &&
-			workspaceRootsDiscVer == discoveredRootsVersion &&
+	if workspaceRoots != nil && workspaceRootsHome == home && workspaceRootsExtra == extra && workspaceRootsEnvKey == envKey {
+		if extra != "" || (workspaceRootsDiscVer == discoveredRootsVersion &&
 			time.Since(workspaceRootsAt) < autoWorkspaceRootsTTL) {
 			cached := workspaceRoots
 			seq := workspaceRootsSeq
@@ -1211,8 +1218,18 @@ func allowedWorkspaceRootsWithSeq() ([]string, uint64) {
 	workspaceRootsMu.RUnlock()
 
 	var roots []string
-	roots = appendNormalizedRootPrefix(roots, filepath.Join(home, ".gemini", "antigravity"))
-	roots = appendNormalizedRootPrefix(roots, filepath.Join(home, ".gemini", "antigravity-cli"))
+	explicitAG := config.ExplicitAntigravityDataDir()
+	if config.StrictAntigravityDataDirEnabled() {
+		if explicitAG != "" {
+			roots = appendNormalizedRootPrefix(roots, explicitAG)
+		}
+	} else {
+		roots = appendNormalizedRootPrefix(roots, filepath.Join(home, ".gemini", "antigravity"))
+		roots = appendNormalizedRootPrefix(roots, filepath.Join(home, ".gemini", "antigravity-cli"))
+		if explicitAG != "" {
+			roots = appendNormalizedRootPrefix(roots, explicitAG)
+		}
+	}
 	if extra != "" {
 		for _, raw := range filepath.SplitList(extra) {
 			raw = strings.TrimSpace(raw)
@@ -1592,6 +1609,27 @@ func isBlockedSensitiveResolvedPath(resolved string) bool {
 	} {
 		if strings.HasSuffix(slashPath, sf) {
 			return true
+		}
+	}
+	if explicitAG := config.ExplicitAntigravityDataDir(); explicitAG != "" {
+		for _, agRoot := range []string{filepath.Clean(explicitAG), evalSymlinksExistingPrefix(explicitAG)} {
+			if agRoot == "" {
+				continue
+			}
+			rel, relErr := filepath.Rel(agRoot, resolved)
+			if relErr != nil || rel == "." || rel == ".." || strings.HasPrefix(rel, ".."+string(filepath.Separator)) {
+				continue
+			}
+			relSlash := strings.ToLower(filepath.ToSlash(rel))
+			if relSlash == "daemon" || strings.HasPrefix(relSlash, "daemon/") ||
+				relSlash == "presence" || strings.HasPrefix(relSlash, "presence/") ||
+				relSlash == "settings.json" ||
+				relSlash == "mcp_config.json" ||
+				relSlash == "antigravity_state.pbtxt" ||
+				relSlash == "agyhub_summaries_proto.pb" ||
+				relSlash == "antigravity-oauth-token" {
+				return true
+			}
 		}
 	}
 
