@@ -7,6 +7,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"hash/fnv"
 	"io"
 	"log"
 	"log/slog"
@@ -118,6 +119,15 @@ func main() {
 			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, globalFlagErr.Error(), nil, nil)
 		} else {
 			fmt.Fprintf(os.Stderr, "❌ %v\n", globalFlagErr)
+		}
+		os.Exit(1)
+	}
+
+	if _, err := applyGlobalProfileOverride(cliOpts.Profile, cliOpts.DataDir); err != nil {
+		if cliOpts.JSON {
+			_ = writeCLIJSONError(os.Stdout, inferCommandName(args), cliErrInvalidArgs, err.Error(), nil, nil)
+		} else {
+			fmt.Fprintf(os.Stderr, "❌ %v\n", err)
 		}
 		os.Exit(1)
 	}
@@ -241,15 +251,26 @@ func defaultHost() string {
 	return os.Getenv("MULTIGRAVITY_HOST")
 }
 
+// profileDefaultPort returns a deterministic non-colliding default port in 58901..58999
+// for an isolated profile so multiple local gateways can run concurrently without manual -port flags.
+func profileDefaultPort(profile string) int {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(strings.ToLower(strings.TrimSpace(profile))))
+	return 58901 + int(h.Sum32()%99)
+}
+
 func defaultPort() int {
-	defaultPort := 58900
+	port := 58900
+	if profile := config.ActiveProfile(); profile != "" {
+		port = profileDefaultPort(profile)
+	}
 	envPort := os.Getenv("MULTIGRAVITY_PORT")
 	if envPort != "" {
 		if p, err := strconv.Atoi(envPort); err == nil && p > 0 {
-			defaultPort = p
+			port = p
 		}
 	}
-	return defaultPort
+	return port
 }
 
 // resolveListenSpec determines the TCP network family and net.JoinHostPort address for the gateway listener.

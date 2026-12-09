@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/logx"
 )
 
@@ -46,6 +47,7 @@ var cliCapabilitiesV1 = []string{
 type globalCLIOptions struct {
 	JSON    bool
 	DataDir string
+	Profile string
 	Lang    string
 }
 
@@ -64,8 +66,8 @@ type cliJSONError struct {
 	Details           map[string]any `json:"details,omitempty"`
 }
 
-// extractGlobalCLIFlags extracts --json, --data-dir, and --lang anywhere in args (up to "--")
-// so that --data-dir takes effect before config.LoadDotEnv() and trailing flags such as
+// extractGlobalCLIFlags extracts --json, --data-dir, --profile, and --lang anywhere in args (up to "--")
+// so that --profile and --data-dir take effect before config.LoadDotEnv() and trailing flags such as
 // `mgy clear <id> --json` work uniformly across all subcommands.
 func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 	var opts globalCLIOptions
@@ -122,6 +124,30 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 			continue
 		}
 
+		// --profile / -profile / --profile=<name> / -profile=<name>
+		if arg == "--profile" || arg == "-profile" {
+			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a profile name value", arg)
+				}
+				continue
+			}
+			opts.Profile = strings.TrimSpace(args[i+1])
+			i++
+			continue
+		}
+		if strings.HasPrefix(arg, "--profile=") || strings.HasPrefix(arg, "-profile=") {
+			rawVal := strings.TrimSpace(arg[strings.IndexByte(arg, '=')+1:])
+			if rawVal == "" {
+				if parseErr == nil {
+					parseErr = fmt.Errorf("flag %s requires a non-empty profile name", arg[:strings.IndexByte(arg, '=')])
+				}
+				continue
+			}
+			opts.Profile = rawVal
+			continue
+		}
+
 		// --lang / -lang / --lang=<val> / -lang=<val>
 		if arg == "--lang" || arg == "-lang" {
 			if i+1 >= len(args) || strings.TrimSpace(args[i+1]) == "" || strings.HasPrefix(args[i+1], "-") {
@@ -145,6 +171,48 @@ func extractGlobalCLIFlags(args []string) ([]string, globalCLIOptions, error) {
 	}
 
 	return filtered, opts, parseErr
+}
+
+// applyGlobalProfileOverride validates and activates --profile (or MGY_PROFILE / MULTIGRAVITY_PROFILE)
+// before config.LoadDotEnv(), isolating MULTIGRAVITY_DATA_DIR into ~/.multigravity/profiles/<name>
+// unless an explicit --data-dir or MULTIGRAVITY_DATA_DIR was provided, and auto-binding ParaGravity's
+// isolated Antigravity data directory when present on disk.
+func applyGlobalProfileOverride(cliProfile, explicitDataDir string) (string, error) {
+	raw := strings.TrimSpace(cliProfile)
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("MGY_PROFILE"))
+	}
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("MULTIGRAVITY_PROFILE"))
+	}
+	if raw == "" {
+		return "", nil
+	}
+	profile, err := config.ValidateProfileName(raw)
+	if err != nil {
+		return "", err
+	}
+	if err := os.Setenv("MGY_PROFILE", profile); err != nil {
+		return "", err
+	}
+
+	if strings.TrimSpace(explicitDataDir) == "" && strings.TrimSpace(os.Getenv("MULTIGRAVITY_DATA_DIR")) == "" {
+		profileDir, err := config.GetProfileDataDir(profile)
+		if err != nil {
+			return "", err
+		}
+		if err := os.Setenv("MULTIGRAVITY_DATA_DIR", profileDir); err != nil {
+			return "", err
+		}
+	}
+
+	if strings.TrimSpace(os.Getenv("MGY_ANTIGRAVITY_DATA_DIR")) == "" &&
+		strings.TrimSpace(os.Getenv("MULTIGRAVITY_ANTIGRAVITY_DATA_DIR")) == "" {
+		if agDir := config.ResolveParaGravityAntigravityDataDir(profile); agDir != "" {
+			_ = os.Setenv("MGY_ANTIGRAVITY_DATA_DIR", agDir)
+		}
+	}
+	return profile, nil
 }
 
 // applyGlobalDataDirOverride applies --data-dir before config.LoadDotEnv() so .env,
