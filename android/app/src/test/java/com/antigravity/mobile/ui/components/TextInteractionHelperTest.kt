@@ -175,6 +175,92 @@ class TextInteractionHelperTest {
         val urlAtOffset = highlightedLink.getStringAnnotations("URL", linkOffset, linkOffset)
         assertEquals(1, urlAtOffset.size)
         assertEquals("https://github.com/GHSaiMo/antigravity-mobile/pull/124", urlAtOffset[0].item)
+        assertTrue(
+            highlightedLink.spanStyles.any {
+                it.start == urlAtOffset[0].start &&
+                    it.end == urlAtOffset[0].end &&
+                    it.item.background == Color(0x52FFD60A)
+            }
+        )
+    }
+
+    @Test
+    fun `highlighted bare URLs and HTML mark with equals preserve links and never leak delimiters`() {
+        val mdBareUrl = buildRichTextRenderData(
+            rawText = "查看 ==https://example.com/docs== 与 ==https://example.com/a?x=1==.",
+            colors = LightAppColors,
+            baseFontSize = 15.sp,
+            baseFontWeight = FontWeight.Normal
+        ).annotatedString
+        assertFalse("Highlighted bare URL must not leak ==", mdBareUrl.text.contains("=="))
+        val mdUrls = mdBareUrl.getStringAnnotations("URL", 0, mdBareUrl.length).map { it.item }
+        assertEquals(listOf("https://example.com/docs", "https://example.com/a?x=1"), mdUrls)
+        assertEquals(2, mdBareUrl.getStringAnnotations(INLINE_HIGHLIGHT_ANNOTATION_TAG, 0, mdBareUrl.length).size)
+
+        val base64Url = buildRichTextRenderData(
+            rawText = "Check https://example.com/api?token=YWJj== now",
+            colors = LightAppColors,
+            baseFontSize = 15.sp,
+            baseFontWeight = FontWeight.Normal
+        ).annotatedString
+        val b64Urls = base64Url.getStringAnnotations("URL", 0, base64Url.length).map { it.item }
+        assertEquals(listOf("https://example.com/api?token=YWJj=="), b64Urls)
+
+        val markEdge = buildRichTextRenderData(
+            rawText = "表达式 <mark>a == b</mark>、<mark>flag=</mark>、x=<mark>1</mark> 与 <mark>https://example.com/m</mark>",
+            colors = LightAppColors,
+            baseFontSize = 15.sp,
+            baseFontWeight = FontWeight.Normal
+        ).annotatedString
+        val markHighlights = markEdge.getStringAnnotations(INLINE_HIGHLIGHT_ANNOTATION_TAG, 0, markEdge.length)
+        assertEquals(4, markHighlights.size)
+        assertEquals("a == b", extractAnnotatedCopyText(markEdge, markHighlights[0].start, markHighlights[0].end))
+        assertEquals("flag=", extractAnnotatedCopyText(markEdge, markHighlights[1].start, markHighlights[1].end))
+        assertEquals("1", extractAnnotatedCopyText(markEdge, markHighlights[2].start, markHighlights[2].end))
+        assertEquals("https://example.com/m", extractAnnotatedCopyText(markEdge, markHighlights[3].start, markHighlights[3].end))
+        assertEquals(listOf("https://example.com/m"), markEdge.getStringAnnotations("URL", 0, markEdge.length).map { it.item })
+        assertEquals(
+            "表达式 a == b、flag=、x=1",
+            MarkdownPlainText.inline("表达式 <mark>a == b</mark>、<mark>flag=</mark>、x=<mark>1</mark>")
+        )
+
+        val localPathInHighlight = buildRichTextRenderData(
+            rawText = "查看 ==/Users/demo/README.md== 与 <mark>/Users/demo/notes.md</mark>",
+            colors = LightAppColors,
+            baseFontSize = 15.sp,
+            baseFontWeight = FontWeight.Normal
+        ).annotatedString
+        assertFalse(localPathInHighlight.text.contains("=="))
+        assertEquals(
+            listOf("file:///Users/demo/README.md", "file:///Users/demo/notes.md"),
+            localPathInHighlight.getStringAnnotations("URL", 0, localPathInHighlight.length).map { it.item }
+        )
+    }
+
+    @Test
+    fun `highlight wrapping inline code copies clean text without synthetic spacers or NBSP`() {
+        val data = buildRichTextRenderData(
+            rawText = "==检查 (`foo`)== 与 ==运行 `git status` 检查==",
+            colors = LightAppColors,
+            baseFontSize = 15.sp,
+            baseFontWeight = FontWeight.Normal
+        ).annotatedString
+        val highlights = data.getStringAnnotations(INLINE_HIGHLIGHT_ANNOTATION_TAG, 0, data.length)
+        assertEquals(2, highlights.size)
+        assertEquals("检查 (foo)", extractAnnotatedCopyText(data, highlights[0].start, highlights[0].end))
+        assertEquals("运行 git status 检查", extractAnnotatedCopyText(data, highlights[1].start, highlights[1].end))
+
+        val codes = data.getStringAnnotations(INLINE_CODE_ANNOTATION_TAG, 0, data.length)
+        assertEquals(2, codes.size)
+        assertEquals("foo", extractAnnotatedCopyText(data, codes[0].start, codes[0].end))
+        assertEquals("git status", extractAnnotatedCopyText(data, codes[1].start, codes[1].end))
+    }
+
+    @Test
+    fun `isSafeExternalHttpUrl rejects bidi spoofing and non-ASCII control characters`() {
+        assertFalse(isSafeExternalHttpUrl("https://example.com/\u202Eevil.com"))
+        assertFalse(isSafeExternalHttpUrl("https://example.com/\u200Fpath"))
+        assertFalse(isSafeExternalHttpUrl("https://example.com/\u0085path"))
     }
 
     @Test
@@ -187,6 +273,13 @@ class TextInteractionHelperTest {
         assertEquals("检查 核心结论 与 补充", compact.text)
         assertFalse(compact.text.contains("=="))
         assertFalse(compact.text.contains("<mark>"))
+
+        val truncatedHighlight = buildCompactMarkdownPreview("检查 ==这是一段被截断的高亮…", DarkAppColors, 12.sp)
+        assertEquals("检查 这是一段被截断的高亮…", truncatedHighlight.text)
+        assertFalse(truncatedHighlight.text.contains("=="))
+
+        val truncatedEquality = buildCompactMarkdownPreview("条件 a == b && c == d…", DarkAppColors, 12.sp)
+        assertEquals("条件 a == b && c == d…", truncatedEquality.text)
     }
 
     @Test

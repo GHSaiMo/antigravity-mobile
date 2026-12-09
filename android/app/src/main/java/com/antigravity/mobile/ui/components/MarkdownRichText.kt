@@ -342,7 +342,11 @@ internal fun RichTextRenderer(
                 }
             )
             .registerTextHit(layoutRef)
-            .pointerInput(renderData.annotatedString, onLongPress) {
+            .then(
+                if (isExport) {
+                    Modifier
+                } else {
+                    Modifier.pointerInput(renderData.annotatedString, onLongPress) {
             detectTapGestures(
                 onLongPress = onLongPress?.let { cb ->
                     {
@@ -443,13 +447,31 @@ internal fun RichTextRenderer(
                                 pos.x >= layout.getLineLeft(line) - pillEdgeSlopPx &&
                                 pos.x <= layout.getLineRight(line) + pillEdgeSlopPx
                             if (inLineBounds) {
-                                val codeAnn = renderData.annotatedString
-                                    .getStringAnnotations(tag = INLINE_CODE_ANNOTATION_TAG, start = offset, end = offset)
-                                    .firstOrNull()
-                                val highlightAnn = if (codeAnn == null) {
+                                fun findInlineAnn(tag: String): AnnotatedString.Range<String>? {
                                     renderData.annotatedString
-                                        .getStringAnnotations(tag = INLINE_HIGHLIGHT_ANNOTATION_TAG, start = offset, end = offset)
+                                        .getStringAnnotations(tag = tag, start = offset, end = offset)
                                         .firstOrNull()
+                                        ?.let { return it }
+                                    if (offset > 0) {
+                                        val prevOffset = offset - 1
+                                        if (layout.getLineForOffset(prevOffset) == line) {
+                                            val prevBox = layout.getBoundingBox(prevOffset)
+                                            if (pos.x >= prevBox.left - pillEdgeSlopPx &&
+                                                pos.x <= prevBox.right + pillEdgeSlopPx &&
+                                                pos.y >= prevBox.top - pillEdgeSlopPx &&
+                                                pos.y <= prevBox.bottom + pillEdgeSlopPx
+                                            ) {
+                                                return renderData.annotatedString
+                                                    .getStringAnnotations(tag = tag, start = prevOffset, end = prevOffset)
+                                                    .firstOrNull()
+                                            }
+                                        }
+                                    }
+                                    return null
+                                }
+                                val codeAnn = findInlineAnn(INLINE_CODE_ANNOTATION_TAG)
+                                val highlightAnn = if (codeAnn == null) {
+                                    findInlineAnn(INLINE_HIGHLIGHT_ANNOTATION_TAG)
                                 } else {
                                     null
                                 }
@@ -482,7 +504,9 @@ internal fun RichTextRenderer(
                     }
                 }
             )
-        },
+                    }
+                }
+            ),
         style = TextStyle(
             color = colors.textPrimary,
             fontSize = baseFontSize,
@@ -537,24 +561,49 @@ internal fun normalizeBoldSpaces(text: String): String {
 }
 
 internal val INLINE_TOKEN_REGEX = Regex(
-    """(?<!\!)\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*\*([^\n]+?)\*\*\*|(?<![A-Za-z0-9_])___([^\n]+?)___(?![A-Za-z0-9_])|\*\*([^\n]+?)\*\*|(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])|(?<!\*)\*([^*\n]+?)\*(?!\*)|(?<![A-Za-z0-9_\\\{\}])_([^_\n\{\}]+?)_(?![A-Za-z0-9_\{])|~~([^\n]+?)~~|<([Hh][Tt][Tt][Pp][Ss]?://[^<>\s]+)>|(?<!=)==(?![=\s])((?:[^=\n]|=(?!=))*?[^\s=])==(?!=)"""
+    """(?<!\!)\[([^\]]+)\]\(([^)]+)\)|`([^`]+)`|\*\*\*([^\n]+?)\*\*\*|(?<![A-Za-z0-9_])___([^\n]+?)___(?![A-Za-z0-9_])|\*\*([^\n]+?)\*\*|(?<![A-Za-z0-9_])__([^\n]+?)__(?![A-Za-z0-9_])|(?<!\*)\*([^*\n]+?)\*(?!\*)|(?<![A-Za-z0-9_\\\{\}])_([^_\n\{\}]+?)_(?![A-Za-z0-9_\{])|~~([^\n]+?)~~|<([Hh][Tt][Tt][Pp][Ss]?://[^<>\s]+)>|(?<!=)==(?![=\s])((?:[^=\n]|=(?!=))*?[^\s=])==(?!=)|\uE022([^\n\uE022\uE023]+)\uE023"""
 )
 
 internal const val INLINE_CODE_ANNOTATION_TAG = "INLINE_CODE"
 internal const val INLINE_HIGHLIGHT_ANNOTATION_TAG = "INLINE_HIGHLIGHT"
+private const val INLINE_CODE_SPACER_ANNOTATION_TAG = "INLINE_CODE_SPACER"
+private const val HTML_MARK_OPEN = "\uE022"
+private const val HTML_MARK_CLOSE = "\uE023"
 private val UNSAFE_LINK_SCHEME_REGEX = Regex("""^\s*(?:javascript|vbscript|data|intent):""", RegexOption.IGNORE_CASE)
 private const val INLINE_CODE_OPEN_BRACKETS = "([{\"'（【「『《"
 private const val INLINE_CODE_CLOSE_PUNCT = ")]}\"',.;:!?）】。，；：！？、」』》"
 private val INLINE_MATH_TOKEN_REGEX = Regex("""\uE020M(\d+)\uE021""")
 
 /**
- * 从 AnnotatedString 的指定注解区间提取可直接复制的纯文本（不额外追加换行，剔除内联文件图标薄空格）。
+ * 从 AnnotatedString 的指定注解区间提取可直接复制的纯文本（不额外追加换行，剔除行内代码合成间距与文件图标薄空格）。
  */
 internal fun extractAnnotatedCopyText(annotated: AnnotatedString, start: Int, end: Int): String {
     val safeStart = start.coerceIn(0, annotated.length)
     val safeEnd = end.coerceIn(safeStart, annotated.length)
     if (safeEnd <= safeStart) return ""
-    val raw = annotated.text.substring(safeStart, safeEnd).replace("\u2009", "")
+    val spacers = annotated.getStringAnnotations(
+        tag = INLINE_CODE_SPACER_ANNOTATION_TAG,
+        start = safeStart,
+        end = safeEnd
+    ).sortedBy { it.start }
+    val raw = if (spacers.isEmpty()) {
+        annotated.text.substring(safeStart, safeEnd)
+    } else {
+        buildString(safeEnd - safeStart) {
+            var cursor = safeStart
+            for (sp in spacers) {
+                val spStart = sp.start.coerceIn(cursor, safeEnd)
+                val spEnd = sp.end.coerceIn(spStart, safeEnd)
+                if (spStart > cursor) {
+                    append(annotated.text, cursor, spStart)
+                }
+                cursor = spEnd
+            }
+            if (cursor < safeEnd) {
+                append(annotated.text, cursor, safeEnd)
+            }
+        }
+    }.replace("\u2009", "")
     return if (raw.isBlank()) "" else raw
 }
 
@@ -816,7 +865,7 @@ internal fun buildRichTextRenderData(
                 val italicText2 = match.groups[9]?.value
                 val strikeText = match.groups[10]?.value
                 val angleUrl = match.groups[11]?.value
-                val highlightText = match.groups[12]?.value
+                val highlightText = match.groups[12]?.value ?: match.groups[13]?.value
                 val followingChar: Char? = if (range.last + 1 < text.length) text[range.last + 1] else nextOuterChar
 
                 when {
@@ -831,7 +880,8 @@ internal fun buildRichTextRenderData(
                                 fontSize = (baseFontSize.value * 0.88f).sp,
                                 fontWeight = if (isBold || baseFontWeight == FontWeight.Bold) FontWeight.Bold else FontWeight.Medium,
                                 fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
+                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None,
+                                background = if (isHighlight) highlightBgColor else Color.Unspecified
                             ),
                             start = start,
                             end = length
@@ -896,7 +946,11 @@ internal fun buildRichTextRenderData(
                                 fontWeight = if (effectiveBold || baseFontWeight == FontWeight.Bold) FontWeight.Bold else FontWeight.Medium,
                                 fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
                                 textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None,
-                                background = if (isPlan) colors.accentBlue.copy(alpha = 0.12f) else Color.Transparent
+                                background = when {
+                                    isPlan -> colors.accentBlue.copy(alpha = 0.12f)
+                                    isHighlight -> highlightBgColor
+                                    else -> Color.Transparent
+                                }
                             ),
                             start = start,
                             end = length
@@ -938,6 +992,12 @@ internal fun buildRichTextRenderData(
                                 ),
                                 s,
                                 length
+                            )
+                            addStringAnnotation(
+                                tag = INLINE_CODE_SPACER_ANNOTATION_TAG,
+                                annotation = "1",
+                                start = s,
+                                end = length
                             )
                         }
 
@@ -1104,7 +1164,7 @@ private val BARE_LOCAL_PATH_SAFE_EXTENSIONS = setOf(
 
 private val BARE_LOCAL_PATH_STOP_CHARS = setOf(
     '<', '>', '"', '\'', '`', ']', '}',
-    '\uE010', '\uE011', '\uE014', '\uE015', '\uE020', '\uE021',
+    '\uE010', '\uE011', '\uE014', '\uE015', '\uE020', '\uE021', '\uE022', '\uE023',
     '（', '）', '【', '】', '「', '」', '『', '』', '《', '》',
     '，', '。', '；', '：', '、', '！', '？', '“', '”', '‘', '’'
 )
@@ -1116,7 +1176,7 @@ private val BARE_LOCAL_PATH_TRAILING_PUNCT = setOf(
 private val BARE_LOCAL_PATH_ALLOWED_BEFORE = setOf(
     '(', '[', '{', '（', '【', '「', '『', '《',
     ':', '：', ',', '，', '、', ';', '；',
-    '—', '–', '=', '>', '"', '\'', '“', '‘', '*', '~'
+    '—', '–', '=', '>', '"', '\'', '“', '‘', '*', '~', '\uE022'
 )
 
 private val BARE_LOCAL_PATH_LINE_SUFFIX_REGEX = Regex(
@@ -1222,7 +1282,7 @@ internal fun isExternalWebUrl(url: String): Boolean {
 
 private val BARE_WEB_URL_STOP_CHARS = setOf(
     '<', '>', '"', '\'', '`',
-    '\uE010', '\uE011', '\uE014', '\uE015', '\uE020', '\uE021',
+    '\uE010', '\uE011', '\uE014', '\uE015', '\uE020', '\uE021', '\uE022', '\uE023',
     '（', '）', '【', '】', '「', '」', '『', '』', '《', '》',
     '，', '。', '；', '：', '、', '！', '？', '“', '”', '‘', '’'
 )
@@ -1388,6 +1448,47 @@ internal fun findBareWebUrlRanges(text: String): List<Pair<IntRange, String>> {
     return results
 }
 
+/** 判断当前行在 [pos] 之前是否存在尚未闭合的 `==` 高亮起止符，避免把高亮闭标吞入裸 URL 或路径。 */
+private fun hasUnclosedHighlightBefore(text: String, pos: Int): Boolean {
+    if (pos < 2) return false
+    val lineStart = text.lastIndexOf('\n', pos - 1).let { if (it < 0) 0 else it + 1 }
+    var open = false
+    var inCode = false
+    var idx = lineStart
+    while (idx < pos) {
+        if (text[idx] == '\\' && idx + 1 < pos) {
+            idx += 2
+            continue
+        }
+        if (text[idx] == '`') {
+            inCode = !inCode
+            idx++
+            continue
+        }
+        if (!inCode && idx + 1 < pos && text[idx] == '=' && text[idx + 1] == '=') {
+            val prevEq = idx > lineStart && text[idx - 1] == '='
+            val nextEq = idx + 2 < text.length && text[idx + 2] == '='
+            if (!prevEq && !nextEq) {
+                if (!open) {
+                    val nextChar = text.getOrNull(idx + 2)
+                    if (nextChar != null && !nextChar.isWhitespace() && nextChar != '=') {
+                        open = true
+                    }
+                } else {
+                    val prevChar = text.getOrNull(idx - 1)
+                    if (prevChar != null && !prevChar.isWhitespace() && prevChar != '=') {
+                        open = false
+                    }
+                }
+            }
+            idx += 2
+            continue
+        }
+        idx++
+    }
+    return open
+}
+
 internal fun autoLinkBareWebUrls(text: String): String {
     if (!containsWebUrlScheme(text)) return text
     val out = StringBuilder(text.length + 16)
@@ -1460,7 +1561,12 @@ internal fun autoLinkBareWebUrls(text: String): String {
         val bareEnd = scanBareWebUrlEnd(text, i)
         if (bareEnd != null) {
             val rawSpan = text.substring(i, bareEnd)
-            val (urlPart, trailing) = trimBareWebUrl(rawSpan)
+            var (urlPart, trailing) = trimBareWebUrl(rawSpan)
+            if (urlPart.endsWith("==") && !urlPart.endsWith("===") && hasUnclosedHighlightBefore(text, i)) {
+                val (cleanUrl, innerTrailing) = trimBareWebUrl(urlPart.dropLast(2))
+                urlPart = cleanUrl
+                trailing = innerTrailing + "==" + trailing
+            }
             if (hasValidWebUrlHost(urlPart)) {
                 out.append('<').append(urlPart).append('>').append(trailing)
             } else {
@@ -1610,6 +1716,17 @@ internal fun autoLinkBareLocalPaths(text: String): String {
                 var end = j
                 while (end > i + rootLen && segment[end - 1] in BARE_LOCAL_PATH_TRAILING_PUNCT) {
                     end--
+                }
+                if (end > i + rootLen + 2 &&
+                    segment[end - 1] == '=' &&
+                    segment[end - 2] == '=' &&
+                    (end - 3 < i || segment[end - 3] != '=') &&
+                    hasUnclosedHighlightBefore(segment, i)
+                ) {
+                    end -= 2
+                    while (end > i + rootLen && segment[end - 1] in BARE_LOCAL_PATH_TRAILING_PUNCT) {
+                        end--
+                    }
                 }
                 if (end > i + rootLen) {
                     val candidate = segment.substring(i, end)
@@ -1762,6 +1879,20 @@ private fun repairTruncatedInlineMarkdown(text: String): String {
                 if (stack.lastOrNull()?.delim == "~~") stack.removeLast() else stack.addLast(DelimEntry("~~", i))
                 i += 2
             }
+            body.startsWith("==", i) -> {
+                val prevEq = i > 0 && body[i - 1] == '='
+                val nextEq = i + 2 < body.length && body[i + 2] == '='
+                if (!prevEq && !nextEq) {
+                    if (stack.lastOrNull()?.delim == "==") {
+                        val prevSpace = i == 0 || body[i - 1].isWhitespace()
+                        if (!prevSpace) stack.removeLast()
+                    } else {
+                        val nextSpace = i + 2 >= body.length || body[i + 2].isWhitespace()
+                        if (!nextSpace) stack.addLast(DelimEntry("==", i))
+                    }
+                }
+                i += 2
+            }
             body[i] == '*' -> {
                 val prevSpace = i == 0 || body[i - 1].isWhitespace()
                 val nextSpace = i + 1 >= body.length || body[i + 1].isWhitespace()
@@ -1864,7 +1995,7 @@ internal fun buildCompactMarkdownPreview(
                 val italicText2 = match.groups[9]?.value
                 val strikeText = match.groups[10]?.value
                 val angleUrl = match.groups[11]?.value
-                val highlightText = match.groups[12]?.value
+                val highlightText = match.groups[12]?.value ?: match.groups[13]?.value
 
                 when {
                     angleUrl != null -> {
@@ -1877,7 +2008,8 @@ internal fun buildCompactMarkdownPreview(
                                 fontSize = (baseFontSize.value * 0.9f).sp,
                                 fontWeight = if (isBold) FontWeight.Bold else FontWeight.Medium,
                                 fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
+                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None,
+                                background = if (isHighlight) highlightBgColor else Color.Unspecified
                             ),
                             start,
                             length
@@ -1900,7 +2032,8 @@ internal fun buildCompactMarkdownPreview(
                                 fontSize = (baseFontSize.value * 0.9f).sp,
                                 fontWeight = if (isBold || isInnerBold) FontWeight.Bold else FontWeight.Medium,
                                 fontStyle = if (isItalic) FontStyle.Italic else FontStyle.Normal,
-                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None
+                                textDecoration = if (isStrike) TextDecoration.LineThrough else TextDecoration.None,
+                                background = if (isHighlight) highlightBgColor else Color.Unspecified
                             ),
                             start,
                             length
@@ -1999,7 +2132,7 @@ internal fun replaceHtmlBreaks(text: String): String {
                 } else {
                     inner.lines().joinToString("\n") { line ->
                         val trimmedLine = line.trim()
-                        if (trimmedLine.isEmpty()) "" else "==$trimmedLine=="
+                        if (trimmedLine.isEmpty()) "" else "$HTML_MARK_OPEN$trimmedLine$HTML_MARK_CLOSE"
                     }
                 }
             }

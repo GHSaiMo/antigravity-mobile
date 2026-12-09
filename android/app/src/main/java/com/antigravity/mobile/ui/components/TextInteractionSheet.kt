@@ -52,14 +52,20 @@ val LocalTextInteractionCallbacks = compositionLocalOf { TextInteractionCallback
 
 private val INVALID_HOST_CHARS = setOf('[', ']', '<', '>', '"', '\'', '`', '{', '}', '|', '^', '\\')
 
+private fun isUnsafeUrlControlChar(ch: Char): Boolean {
+    if (ch.isWhitespace() || Character.isISOControl(ch)) return true
+    val code = ch.code
+    return code in 0x202A..0x202E || code in 0x2066..0x2069 || code == 0x200E || code == 0x200F || code == 0x061C
+}
+
 /**
  * 严格校验外部 Web URL：仅允许 `http://` 与 `https://` 且包含合法主机名与端口，
- * 拒绝 `javascript:`、`data:`、`intent:`、空白/控制字符及反斜杠主机混淆。
+ * 拒绝 `javascript:`、`data:`、`intent:`、空白/控制/Bidi 欺骗字符及反斜杠主机混淆。
  */
 fun isSafeExternalHttpUrl(url: String): Boolean {
     val trimmed = url.trim()
     if (trimmed.isEmpty()) return false
-    if (trimmed.any { it.isWhitespace() || it.code < 0x20 || it.code == 0x7F }) return false
+    if (trimmed.any(::isUnsafeUrlControlChar)) return false
     val schemeLen = when {
         trimmed.startsWith("https://", ignoreCase = true) -> 8
         trimmed.startsWith("http://", ignoreCase = true) -> 7

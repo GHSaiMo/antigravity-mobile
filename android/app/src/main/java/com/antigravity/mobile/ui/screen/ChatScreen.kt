@@ -1321,6 +1321,11 @@ fun ChatScreen(
     var pendingForkStepIndex by remember { mutableStateOf<Int?>(null) }
     var showSharedBranchContext by remember(cascadeId) { mutableStateOf(false) }
     var selectedGitHubPRUrl by remember { mutableStateOf<String?>(null) }
+    var pendingExternalLink by remember(cascadeId, effectiveCascadeId) { mutableStateOf<PendingExternalLinkAction?>(null) }
+    var pendingExternalLinkFromModal by remember(cascadeId, effectiveCascadeId) { mutableStateOf(false) }
+    var textCopiedHintVisible by remember(cascadeId, effectiveCascadeId) { mutableStateOf(false) }
+    var textCopiedHintMessage by remember(cascadeId, effectiveCascadeId) { mutableStateOf("") }
+    var textCopiedHintNonce by remember(cascadeId, effectiveCascadeId) { mutableIntStateOf(0) }
     var dictationBaseText by remember { mutableStateOf("") }
 
     var lastSeenDismissTrigger by remember { mutableIntStateOf(dismissModalsTrigger) }
@@ -1347,6 +1352,9 @@ fun ChatScreen(
             btwAnchorPreview = null
             selectedWorkflowSubagent = null
             selectedGitHubPRUrl = null
+            pendingExternalLink = null
+            pendingExternalLinkFromModal = false
+            textCopiedHintVisible = false
             viewModel.closeMarkdownViewer()
             viewModel.closeImageViewer()
             viewModel.closeDocumentPreview()
@@ -2336,17 +2344,14 @@ fun ChatScreen(
         }
     }
 
-    var pendingExternalLink by remember(cascadeId, effectiveCascadeId) { mutableStateOf<PendingExternalLinkAction?>(null) }
-    var textCopiedHintVisible by remember(cascadeId, effectiveCascadeId) { mutableStateOf(false) }
-    var textCopiedHintMessage by remember(cascadeId, effectiveCascadeId) { mutableStateOf("") }
-    var textCopiedHintNonce by remember(cascadeId, effectiveCascadeId) { mutableIntStateOf(0) }
     DisposableEffect(cascadeId, effectiveCascadeId) {
         onDispose {
             pendingExternalLink = null
+            pendingExternalLinkFromModal = false
             textCopiedHintVisible = false
         }
     }
-    val textInteractionCallbacks = remember(cascadeId, effectiveCascadeId) {
+    val mainTextInteractionCallbacks = remember(cascadeId, effectiveCascadeId) {
         TextInteractionCallbacks(
             onInlineHighlightCopied = { msg ->
                 textCopiedHintMessage = msg
@@ -2354,6 +2359,18 @@ fun ChatScreen(
                 textCopiedHintVisible = true
             },
             onExternalLinkTapped = { action ->
+                pendingExternalLinkFromModal = false
+                pendingExternalLink = action
+            }
+        )
+    }
+    val modalTextInteractionCallbacks = remember(cascadeId, effectiveCascadeId, context) {
+        TextInteractionCallbacks(
+            onInlineHighlightCopied = { msg ->
+                android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+            },
+            onExternalLinkTapped = { action ->
+                pendingExternalLinkFromModal = true
                 pendingExternalLink = action
             }
         )
@@ -2364,7 +2381,7 @@ fun ChatScreen(
         com.antigravity.mobile.ui.components.LocalMarkdownCodeScale provides com.antigravity.mobile.data.service.PreferencesManager.codeScaleFactor(fontSizeScaleSetting),
         com.antigravity.mobile.ui.components.LocalCurrentCascadeId provides uiState.cascadeId,
         com.antigravity.mobile.ui.components.LocalKnowledgeModeEnabled provides shouldCollapseTools,
-        com.antigravity.mobile.ui.components.LocalTextInteractionCallbacks provides textInteractionCallbacks
+        com.antigravity.mobile.ui.components.LocalTextInteractionCallbacks provides modalTextInteractionCallbacks
     ) {
     Box(
         modifier = Modifier
@@ -2377,6 +2394,9 @@ fun ChatScreen(
                 workflowSlidePickerState.containerSize = it.size
                 commitSlidePickerState.containerSize = it.size
             }
+    ) {
+    CompositionLocalProvider(
+        com.antigravity.mobile.ui.components.LocalTextInteractionCallbacks provides mainTextInteractionCallbacks
     ) {
     Scaffold(
         modifier = modifier.fillMaxSize(),
@@ -5096,6 +5116,7 @@ fun ChatScreen(
             }
         }
     }
+    }
 
     // 对话导轨与大纲导航抽屉 (Antigravity 2.30.0 对齐) — chapters computed lazily only while sheet is open.
     if (showNavigatorSheet) {
@@ -5627,14 +5648,32 @@ fun ChatScreen(
         ExternalLinkActionSheet(
             action = pending,
             onOpenLink = { confirmed ->
-                handleFileOrLinkClick(confirmed.url, confirmed.label ?: confirmed.url)
+                // ExternalLinkActionSheet already triggered haptic.light() on row tap.
+                dismissKeyboard()
+                val clean = confirmed.url.trim()
+                if (isExternalWebUrl(clean) && isSafeExternalHttpUrl(clean)) {
+                    if (GitHubPRLinkExtractor.parseUrl(clean) != null) {
+                        selectedGitHubPRUrl = clean
+                    } else {
+                        com.antigravity.mobile.ui.util.InAppBrowserUtils.openUrl(context, clean)
+                    }
+                } else {
+                    handleFileOrLinkClick(confirmed.url, confirmed.label ?: confirmed.url)
+                }
             },
             onCopied = { msg ->
-                textCopiedHintMessage = msg
-                textCopiedHintNonce += 1
-                textCopiedHintVisible = true
+                if (pendingExternalLinkFromModal) {
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                } else {
+                    textCopiedHintMessage = msg
+                    textCopiedHintNonce += 1
+                    textCopiedHintVisible = true
+                }
             },
-            onDismiss = { pendingExternalLink = null }
+            onDismiss = {
+                pendingExternalLink = null
+                pendingExternalLinkFromModal = false
+            }
         )
     }
 
