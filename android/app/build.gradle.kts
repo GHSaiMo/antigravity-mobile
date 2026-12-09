@@ -60,8 +60,8 @@ android {
         applicationId = "com.antigravity.mobile"
         minSdk = 26
         targetSdk = 36
-        versionCode = 73
-        versionName = "1.3.4-beta.3"
+        versionCode = 74
+        versionName = "1.3.4-beta.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
