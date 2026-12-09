@@ -2,6 +2,7 @@ package config
 
 import (
 	"bufio"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -73,10 +74,93 @@ type EnvPushChannel struct {
 	WebBaseURL    string
 }
 
+// ValidateProfileName validates and normalizes an isolated gateway profile name.
+// Profile names are restricted to safe single-segment identifiers ([A-Za-z0-9][A-Za-z0-9._-]{0,31})
+// so they can never escape ~/.multigravity/profiles/<name>.
+func ValidateProfileName(raw string) (string, error) {
+	name := strings.TrimSpace(raw)
+	if name == "" {
+		return "", fmt.Errorf("profile name cannot be empty")
+	}
+	if len(name) > 32 {
+		return "", fmt.Errorf("profile name %q exceeds 32 characters", name)
+	}
+	if name == "." || name == ".." {
+		return "", fmt.Errorf("invalid profile name %q", name)
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		isAlphaNum := (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		isAllowedPunct := i > 0 && (c == '-' || c == '_' || c == '.')
+		if !isAlphaNum && !isAllowedPunct {
+			return "", fmt.Errorf("invalid profile name %q (allowed: letters, digits, '.', '_', '-')", name)
+		}
+	}
+	return name, nil
+}
+
+// ActiveProfile returns the validated active gateway profile from MGY_PROFILE or MULTIGRAVITY_PROFILE,
+// or "" when running in default single-instance mode.
+func ActiveProfile() string {
+	raw := strings.TrimSpace(os.Getenv("MGY_PROFILE"))
+	if raw == "" {
+		raw = strings.TrimSpace(os.Getenv("MULTIGRAVITY_PROFILE"))
+	}
+	if raw == "" {
+		return ""
+	}
+	valid, err := ValidateProfileName(raw)
+	if err != nil {
+		return ""
+	}
+	return valid
+}
+
+// GetProfileDataDir returns the isolated gateway data directory (~/.multigravity/profiles/<profile>).
+func GetProfileDataDir(profile string) (string, error) {
+	valid, err := ValidateProfileName(profile)
+	if err != nil {
+		return "", err
+	}
+	home, err := os.UserHomeDir()
+	if err != nil || strings.TrimSpace(home) == "" {
+		return filepath.Join(".multigravity", "profiles", valid), nil
+	}
+	return filepath.Join(home, ".multigravity", "profiles", valid), nil
+}
+
+// ResolveParaGravityAntigravityDataDir resolves the isolated Antigravity data directory for a
+// ParaGravity profile (${PARAGRAVITY_PROFILES_DIR:-~/.antigravity-profiles}/<profile>/home/.gemini/antigravity)
+// when that profile directory exists on disk. Returns "" when not found.
+func ResolveParaGravityAntigravityDataDir(profile string) string {
+	valid, err := ValidateProfileName(profile)
+	if err != nil {
+		return ""
+	}
+	base := strings.TrimSpace(os.Getenv("PARAGRAVITY_PROFILES_DIR"))
+	if base == "" {
+		home, err := os.UserHomeDir()
+		if err != nil || strings.TrimSpace(home) == "" {
+			return ""
+		}
+		base = filepath.Join(home, ".antigravity-profiles")
+	}
+	profileRoot := filepath.Join(filepath.Clean(base), valid)
+	if fi, err := os.Stat(profileRoot); err != nil || !fi.IsDir() {
+		return ""
+	}
+	return filepath.Join(profileRoot, "home", ".gemini", "antigravity")
+}
+
 // GetDataDir returns the active configuration and data directory (~/.multigravity or MULTIGRAVITY_DATA_DIR).
 func GetDataDir() string {
 	if custom := strings.TrimSpace(os.Getenv("MULTIGRAVITY_DATA_DIR")); custom != "" {
 		return custom
+	}
+	if profile := ActiveProfile(); profile != "" {
+		if dir, err := GetProfileDataDir(profile); err == nil {
+			return dir
+		}
 	}
 	home, err := os.UserHomeDir()
 	if err != nil {
@@ -595,12 +679,15 @@ func GetTrustLAN() bool {
 }
 
 // DefaultGatewayName returns a clean human-readable display name for this host gateway.
-// Respects MGY_GATEWAY_NAME / MULTIGRAVITY_GATEWAY_NAME when explicitly set; otherwise derives from os.Hostname().
+// Respects MGY_GATEWAY_NAME / MULTIGRAVITY_GATEWAY_NAME when explicitly set; otherwise derives from os.Hostname(),
+// appending " · <profile>" when running under an isolated profile so multi-instance hosts and push notifications
+// remain immediately distinguishable within the 24-rune display limit.
 func DefaultGatewayName() string {
-	raw := strings.TrimSpace(os.Getenv("MGY_GATEWAY_NAME"))
-	if raw == "" {
-		raw = strings.TrimSpace(os.Getenv("MULTIGRAVITY_GATEWAY_NAME"))
+	explicit := strings.TrimSpace(os.Getenv("MGY_GATEWAY_NAME"))
+	if explicit == "" {
+		explicit = strings.TrimSpace(os.Getenv("MULTIGRAVITY_GATEWAY_NAME"))
 	}
+	raw := explicit
 	if raw == "" {
 		if h, err := os.Hostname(); err == nil {
 			raw = strings.TrimSpace(h)
@@ -614,11 +701,54 @@ func DefaultGatewayName() string {
 		}
 	}
 	raw = strings.TrimSpace(raw)
+	if explicit == "" {
+		if profile := ActiveProfile(); profile != "" {
+			return formatProfileGatewayName(raw, profile, 24)
+		}
+	}
 	runes := []rune(raw)
 	if len(runes) > 24 {
 		raw = string(runes[:24])
 	}
 	return raw
+}
+
+func formatProfileGatewayName(host, profile string, maxRunes int) string {
+	host = strings.TrimSpace(host)
+	profile = strings.TrimSpace(profile)
+	if profile == "" {
+		runes := []rune(host)
+		if len(runes) > maxRunes {
+			return string(runes[:maxRunes])
+		}
+		return host
+	}
+	if host == "" {
+		runes := []rune(profile)
+		if len(runes) > maxRunes {
+			return string(runes[:maxRunes])
+		}
+		return profile
+	}
+	sep := " · "
+	suffix := sep + profile
+	suffixRunes := []rune(suffix)
+	if len(suffixRunes) >= maxRunes {
+		pr := []rune(profile)
+		if len(pr) > maxRunes {
+			return string(pr[:maxRunes])
+		}
+		return profile
+	}
+	hostBudget := maxRunes - len(suffixRunes)
+	hostRunes := []rune(host)
+	if len(hostRunes) > hostBudget {
+		host = strings.TrimSpace(string(hostRunes[:hostBudget]))
+	}
+	if host == "" {
+		return profile
+	}
+	return host + suffix
 }
 
 func envBoolAny(keys ...string) bool {
