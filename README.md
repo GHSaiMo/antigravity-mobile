@@ -10,7 +10,7 @@
 
 > **The Full-Stack Mobile & Remote Companion for Google Antigravity AI Agent.**  
 > 随时随地，在 iPhone、iPhone Duo、iPad、Android 或手机浏览器上实时对话、审批决策、调度多智能体工作流，并掌握上下文水位与配额消耗。  
-> 🔒 **本机官方直连 · 零凭据提取**：本地 Go 网关通过官方本地 **ConnectRPC** 协议直连你电脑上运行的正版 Antigravity，**绝不提取 Google OAuth 凭据、非第三方 API 转发**；远程链路强制 `mgy-e2ee-v1` 零知识端到端加密，可选多账号备用额度仅按需懒加载、不后台轮询。  
+> 🔒 **本机官方直连 · 零凭据提取**：本地 Go 网关通过官方本地 **ConnectRPC** 协议直连你电脑上运行的正版 Antigravity，**绝不提取 Google OAuth 凭据、非第三方 API 转发、不做账号池轮询**；远程链路强制 `mgy-e2ee-v1` 零知识端到端加密，可选多账号备用额度仅按需懒加载、不后台轮询。  
 > 
 > *代码仓库保持为 `antigravity-mobile`，产品对外正式品牌命名为 **Multigravity**，全局命令行工具为 **`mgy`**。*
 
@@ -110,7 +110,7 @@ mgy
     <td align="center" valign="top" width="25%"><img src="images/zh/screen_04_lockscreen_live.jpg" alt="锁屏实时活动与推送" /><br/><b>锁屏实时活动</b><br/><sub>锁屏卡片实时追踪步骤与交互审批，与原生 APNs 推送联动</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh/screen_05_quota_accounts.jpg" alt="实时配额与多账号热切" /><br/><b>账户与配额看板</b><br/><sub>5h / 每周额度均速刻度、Ultra / Pro / Free 多账号热切换</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh/screen_05_quota_accounts.jpg" alt="实时配额与账号切换" /><br/><b>账户与配额看板</b><br/><sub>5h / 每周额度均速刻度、Ultra / Pro / Free 本人账号手动切换</sub></td>
     <td align="center" valign="top" width="25%"><img src="images/zh/screen_06_token_history.jpg" alt="Token 历史 20 周热力图" /><br/><b>Token 历史热力图</b><br/><sub>20 周活跃密度、缓存命中率与 Gemini 4 Neon 等各模型消耗明细</sub></td>
     <td align="center" valign="top" width="25%"><img src="images/zh/screen_07_model_picker.jpg" alt="Gemini 4 Neon 双列选档" /><br/><b>双列模型选档</b><br/><sub>滑动直选 Gemini 4 Neon (Extra/High)、Orchestrator 与 Opus 5.5</sub></td>
     <td align="center" valign="top" width="25%"><img src="images/zh/screen_08_cmd_approval.jpg" alt="高危生产命令安全审批" /><br/><b>高危命令安全门禁</b><br/><sub>只读预检摘要 + 完整命令预览，细粒度授权或拒绝执行</sub></td>
@@ -165,9 +165,9 @@ mgy
 - **实时语音通话、听写与朗读**：四端支持 Antigravity 全双工实时语音协议（iOS 启用硬件级回声消除 AEC），支持原生流式语音听写（Dictation）、回答语音朗读（Narration）、实时字幕、打断与倍速播放。
 - **多模态输入与产出**：支持 `@` 上下文提及、微信式相册切换器与**横向滑动多选（含边缘自动滚动）**、音视频（`≤200MB`，含 `.amr` 语音）与常规文件（`≤50MB`）的 **E2EE `req-bin2` 流式进度上传与幂等重试**、**微信聊天记录 ZIP 智能识别、离线归档缓存与原生排版预览**、双端统一长按自由选词浮层、iOS 文稿扫描、AI 生图与 7 款精选皮肤（含 Solarized Light、Nord 等桌面配色）长图海报分享。
 
-### 5. 上下文水位拆解、阈值自动切号与配额仪表盘
+### 5. 上下文水位拆解与配额仪表盘
 - **实时上下文水位拆解、Token 汇总与速率**：聊天顶栏实时展示上下文占用圆环、**上下文占用分布拆解（Context Breakdown）与 Top 3 步骤直跳定位**、会话 Token 汇总、压缩阈值提示及 `TTFT / TPS` 吐字速率，遇到上下文溢出自动升级为带「一键压缩 `/compact`」和「开启新会话」的救援卡片。
-- **低风控配额刷新、备用重置额度、经典名著彩蛋与可滑动 Token 三视图图表**：实时监控 Claude / Gemini（5h & Weekly）及 Argon 额度并展示只读**备用重置额度（Banked Quota Resets）**；主号全程直读本地 LS，备用号零后台轮询、按需 10 分钟冷却懒加载（优先经 **Cockpit Tools v1.5+** 本地 WebSocket）；支持**空闲安全阈值自动切号**、动态模型定价与配额预估；内置支持满 1 小时自动刷新的可滑动 **Token 历史三视图轮播**（近 14 天每日柱状图、模型累计占比与 20 周热力图）、**五语全球经典名著 Token 消耗彩蛋**与成本报告海报分享。
+- **低风控配额刷新、备用重置额度、经典名著彩蛋与可滑动 Token 三视图图表**：实时监控 Claude / Gemini（5h & Weekly）及 Argon 额度并展示只读**备用重置额度（Banked Quota Resets）**；主号全程直读本地 LS，备用号零后台轮询、按需 10 分钟冷却懒加载（优先经 **Cockpit Tools v1.5+** 本地 WebSocket）；支持**手动切换本人名下账号**（不做账号池轮询）、动态模型定价与配额预估；内置支持满 1 小时自动刷新的可滑动 **Token 历史三视图轮播**（近 14 天每日柱状图、模型累计占比与 20 周热力图）、**五语全球经典名著 Token 消耗彩蛋**与成本报告海报分享。
 - **全尺寸额度与活跃对话小组件 & CarPlay 实时步骤（iOS）**：内置全套尺寸锁屏与桌面额度小组件（`Inline` / `Circular` / `Rectangular` / `Small`～`ExtraLarge`）及 **`AgentStatusWidget` 活跃对话监控小组件**（`Small`～`Large`），覆盖 iPhone、iPad、StandBy、iOS 26 CarPlay 与 Mac 桌面，支持 5h/7d 双窗走秒倒计时、一键轻刷与多会话审批总览；CarPlay 仪表盘与 Apple Watch 智能叠放同步支持两段式高对比实时步骤卡片。
 
 ### 6. 移动端工程闭环与外设生态

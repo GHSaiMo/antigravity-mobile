@@ -10,7 +10,7 @@
 
 > **Google Antigravity AI Agent 的全端行動與遠端伴侶。**  
 > 隨時隨地，在 iPhone、iPhone Duo、iPad、Android 或手機瀏覽器上即時對話、審批決策、排程多代理工作流，並掌握上下文水位與額度消耗。  
-> 🔒 **本機官方直連 · 零憑證擷取**：本機 Go 閘道透過官方本機 **ConnectRPC** 協定直連你電腦上執行的正版 Antigravity，**絕不擷取 Google OAuth 憑證、非第三方 API 轉發**；遠端鏈路強制 `mgy-e2ee-v1` 零知識端對端加密，選用多帳號備用額度僅按需懶載入、不背景輪詢。  
+> 🔒 **本機官方直連 · 零憑證擷取**：本機 Go 閘道透過官方本機 **ConnectRPC** 協定直連你電腦上執行的正版 Antigravity，**絕不擷取 Google OAuth 憑證、非第三方 API 轉發、不做帳號池輪詢**；遠端鏈路強制 `mgy-e2ee-v1` 零知識端對端加密，選用多帳號備用額度僅按需懶載入、不背景輪詢。  
 > 
 > *程式碼倉庫維持為 `antigravity-mobile`，產品對外正式品牌命名為 **Multigravity**，全域命令列工具為 **`mgy`**。*
 
@@ -111,7 +111,7 @@ mgy
     <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_04_lockscreen_live.jpg" alt="鎖定螢幕即時活動與推播" /><br/><b>鎖定螢幕即時活動</b><br/><sub>鎖定螢幕卡片即時追蹤步驟與互動審批，與原生 APNs 推播連動</sub></td>
   </tr>
   <tr>
-    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_05_quota_accounts.jpg" alt="即時額度與多帳號熱切" /><br/><b>帳戶與額度看板</b><br/><sub>5h / 每週額度均速刻度、Ultra / Pro / Free 多帳號熱切換</sub></td>
+    <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_05_quota_accounts.jpg" alt="即時額度與帳號切換" /><br/><b>帳戶與額度看板</b><br/><sub>5h / 每週額度均速刻度、Ultra / Pro / Free 本人帳號手動切換</sub></td>
     <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_06_token_history.jpg" alt="Token 歷史 20 週熱力圖" /><br/><b>Token 歷史熱力圖</b><br/><sub>20 週活躍密度、快取命中率與 Gemini 4 Neon 等各模型消耗明細</sub></td>
     <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_07_model_picker.jpg" alt="Gemini 4 Neon 雙欄選檔" /><br/><b>雙欄模型選檔</b><br/><sub>滑動直選 Gemini 4 Neon (Extra/High)、Orchestrator 與 Opus 5.5</sub></td>
     <td align="center" valign="top" width="25%"><img src="images/zh_hant/screen_08_cmd_approval.jpg" alt="高風險生產指令安全審批" /><br/><b>高風險指令安全門禁</b><br/><sub>唯讀預檢摘要 + 完整指令預覽，細粒度授權或拒絕執行</sub></td>
@@ -166,9 +166,9 @@ mgy
 - **即時語音通話、聽寫與朗讀**：全端支援 Antigravity 全雙工語音協定（iOS 啟用硬體級回聲消除 AEC）、原生串流語音聽寫、回覆語音朗讀與倍速播放。
 - **多模態輸入與產出**：支援 `@` 上下文提及、相簿切換器與**橫向滑動多選（含邊緣自動捲動）**、影音（`≤200MB`，含 `.amr` 語音）與一般檔案（`≤50MB`）的 **E2EE `req-bin2` 串流上傳與冪等重試**、**微信聊天紀錄 ZIP 離線封存與原生排版預覽**、雙端統一長按自由選詞浮層、iOS 文件掃描、AI 生圖與 7 款精選配色長圖海報分享。
 
-### 5. 上下文水位拆解、閾值自動切號與額度儀表板
+### 5. 上下文水位拆解與額度儀表板
 - **即時上下文水位拆解與速率**：頂部狀態列即時顯示上下文圓環、**Context Breakdown 佔比拆解與 Top 3 步驟直跳定位**、`TTFT / TPS` 生成速率，逼近上限時提供一鍵 `/compact` 救援卡片。
-- **低風控額度重新整理、備用重置額度、經典名著彩蛋與 Token 三視圖圖表**：即時監控 Claude / Gemini（5h & Weekly）、Argon 與唯讀**備用重置額度（Banked Quota Resets）**；主帳號直讀本機 LS、備用號零背景輪詢改採 **Cockpit Tools v1.5+** 10 分鐘冷卻懶載入；內建空閒安全自動切號、可滑動 **Token 歷史三視圖輪播**與**五語全球經典名著 Token 消耗彩蛋**。
+- **低風控額度重新整理、備用重置額度、經典名著彩蛋與 Token 三視圖圖表**：即時監控 Claude / Gemini（5h & Weekly）、Argon 與唯讀**備用重置額度（Banked Quota Resets）**；主帳號直讀本機 LS、備用號零背景輪詢改採 **Cockpit Tools v1.5+** 10 分鐘冷卻懶載入；支援**手動切換本人名下帳號**（不做帳號池輪詢）、可滑動 **Token 歷史三視圖輪播**與**五語全球經典名著 Token 消耗彩蛋**。
 - **全尺寸額度與活躍對話小工具 & CarPlay 即時步驟（iOS）**：涵蓋鎖定螢幕與主畫面全尺寸額度小工具、`AgentStatusWidget`、StandBy、iOS 26 CarPlay 與 Apple Watch 智慧疊放。
 
 ### 6. 行動端工程閉環與外設生態
