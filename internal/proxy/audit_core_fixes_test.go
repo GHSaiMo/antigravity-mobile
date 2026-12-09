@@ -531,6 +531,37 @@ func TestAuditCore_ReactiveHubRunGenAndBurstRace(t *testing.T) {
 	if gotGen <= 10 {
 		t.Fatalf("expected s.gen incremented past 10, got %d", gotGen)
 	}
+
+	// 4. Post-burst live delta from a stale runGen must be dropped after OnAccountSwitched.
+	p.summariesHub.mu.Lock()
+	p.summariesHub.port = port
+	p.summariesHub.runGen = 8
+	p.summariesHub.entriesByBackend = map[string]map[string]json.RawMessage{
+		backendTypeLocal: {},
+	}
+	p.summariesHub.mu.Unlock()
+
+	staleUpdates := map[string]json.RawMessage{
+		"old-account-cid": json.RawMessage(`{"summary":"Old Account"}`),
+	}
+	if applied := p.applyReactiveSummaryUpdatesForBackendGen(port, "test-token", backendTypeLocal, staleUpdates, false, 7, true); applied {
+		t.Fatalf("expected stale-gen live delta (gen=7 vs current=8) to be rejected")
+	}
+	p.summariesHub.mu.Lock()
+	_, leakedHub := p.summariesHub.entriesByBackend[backendTypeLocal]["old-account-cid"]
+	p.summariesHub.mu.Unlock()
+	if leakedHub {
+		t.Fatalf("stale-gen live delta leaked into summariesHub.entriesByBackend")
+	}
+	if applied := p.applyReactiveSummaryUpdatesForBackendGen(port, "test-token", backendTypeLocal, staleUpdates, false, 8, true); !applied {
+		t.Fatalf("expected matching-gen live delta (gen=8) to apply")
+	}
+	p.summariesHub.mu.Lock()
+	_, storedHub := p.summariesHub.entriesByBackend[backendTypeLocal]["old-account-cid"]
+	p.summariesHub.mu.Unlock()
+	if !storedHub {
+		t.Fatalf("expected matching-gen live delta in summariesHub.entriesByBackend")
+	}
 }
 
 // Fix #21 (P1): allTrajectoriesSnapshot must increment s.gen when replacing entries/parsed/body

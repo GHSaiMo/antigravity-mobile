@@ -1188,6 +1188,7 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			burstTimer = nil
 		}
 		var snapCopy map[string]json.RawMessage
+		committed := false
 		h.mu.Lock()
 		if h.port == port && h.runGen == gen {
 			if h.entriesByBackend == nil {
@@ -1200,12 +1201,15 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 				snapCopy[k] = v
 			}
 			h.signalReadyLocked(true, false)
+			committed = true
 		}
 		h.mu.Unlock()
-		if len(snapCopy) > 0 {
-			p.applyReactiveSummarySnapshot(port, token, snapCopy)
+		if committed {
+			if len(snapCopy) > 0 {
+				p.applyReactiveSummarySnapshot(port, token, snapCopy)
+			}
+			h.broadcast()
 		}
-		h.broadcast()
 	}
 	defer func() {
 		burstMu.Lock()
@@ -1291,8 +1295,12 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		if len(env.Updates) == 0 {
 			continue
 		}
-		p.applyReactiveSummaryUpdatesForBackend(port, token, backendTypeLocal, env.Updates, false)
-		h.broadcast()
+		if ctx.Err() != nil {
+			return frames, true
+		}
+		if p.applyReactiveSummaryUpdatesForBackendGen(port, token, backendTypeLocal, env.Updates, false, gen, true) {
+			h.broadcast()
+		}
 	}
 }
 
@@ -1646,8 +1654,12 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 		if len(env.Updates) == 0 {
 			continue
 		}
-		p.applyReactiveSummaryUpdatesForBackend(port, token, backend, env.Updates, false)
-		h.broadcast()
+		if ctx.Err() != nil {
+			return frames, frames > 0
+		}
+		if p.applyReactiveSummaryUpdatesForBackendGen(port, token, backend, env.Updates, false, gen, true) {
+			h.broadcast()
+		}
 	}
 }
 
@@ -1706,6 +1718,10 @@ func (p *Proxy) applyReactiveSummaryUpdates(port int, token string, updates map[
 }
 
 func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend string, updates map[string]json.RawMessage, isInitial bool) {
+	p.applyReactiveSummaryUpdatesForBackendGen(port, token, backend, updates, isInitial, 0, false)
+}
+
+func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backend string, updates map[string]json.RawMessage, isInitial bool, expectedGen uint64, checkGen bool) bool {
 	if backend == "" {
 		backend = backendTypeLocal
 	}
@@ -1736,6 +1752,10 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend s
 	h := &p.summariesHub
 	var initialSnapshot map[string]json.RawMessage
 	h.mu.Lock()
+	if checkGen && (h.port != port || h.runGen != expectedGen) {
+		h.mu.Unlock()
+		return false
+	}
 	if h.entriesByBackend == nil {
 		h.entriesByBackend = make(map[string]map[string]json.RawMessage)
 	}
@@ -1767,6 +1787,14 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend s
 		}
 	}
 	h.mu.Unlock()
+	if checkGen {
+		h.mu.Lock()
+		stale := h.port != port || h.runGen != expectedGen
+		h.mu.Unlock()
+		if stale {
+			return false
+		}
+	}
 	if len(deltaRaw) > 0 || len(removed) > 0 {
 		p.invalidateEnrichedListCache()
 	}
@@ -1827,6 +1855,7 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackend(port int, token, backend s
 	} else {
 		p.events.requestCheck()
 	}
+	return true
 }
 
 func buildTrajectoriesIndexFromMap(summaries map[string]json.RawMessage) *allTrajectoriesParsed {

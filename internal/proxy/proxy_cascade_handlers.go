@@ -1427,6 +1427,10 @@ func annotationPayloadRequestsTurbo(bodyBytes []byte) bool {
 			// Non-string (e.g. numeric proto enum) fails closed when turbo is disabled.
 			return true
 		}
+		if _, err := strconv.Atoi(strings.TrimSpace(presetStr)); err == nil {
+			// Numeric-string enum fails closed for parity with permissionObjectRequestsTurbo.
+			return true
+		}
 		if isTurboOrAutoRunMode(presetStr) {
 			return true
 		}

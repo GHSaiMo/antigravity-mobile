@@ -1013,5 +1013,37 @@ func TestAuditFeat_P2RegressionsAndDesktopJSContracts(t *testing.T) {
 		t.Fatalf("in-memory UI preferences mutated despite save failure: before=%v after=%v", before.ShowToolDetails, after.ShowToolDetails)
 	}
 	ResetUIPreferencesCache()
+
+	// 10. annotationPayloadRequestsTurbo fails closed on numeric-string enum values.
+	if !annotationPayloadRequestsTurbo([]byte(`{"annotations":{"permissionPreset":"3"}}`)) {
+		t.Fatalf("expected numeric-string permissionPreset to fail closed")
+	}
+	if annotationPayloadRequestsTurbo([]byte(`{"annotations":{"permissionPreset":"AGENT_PERMISSION_PRESET_REQUEST_REVIEW"}}`)) {
+		t.Fatalf("expected non-turbo permissionPreset string to be allowed")
+	}
+
+	// 11. isSafeVideoMagicHeader requires >=189 bytes with dual 0x47 sync bytes for MPEG-TS.
+	if isSafeVideoMagicHeader([]byte("GET / HTTP/1.1\r\n")) {
+		t.Fatalf("expected short ASCII starting with 'G' (0x47) to fail video magic check")
+	}
+	validTS := make([]byte, 189)
+	validTS[0] = 0x47
+	validTS[188] = 0x47
+	if !isSafeVideoMagicHeader(validTS) {
+		t.Fatalf("expected valid 189-byte MPEG-TS header to pass video magic check")
+	}
+
+	// 12. desktop_power_tools.js treats "completed" as terminal in self-update polling.
+	jsBytes, err := os.ReadFile("desktop_power_tools.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	jsSrc := string(jsBytes)
+	if !strings.Contains(jsSrc, `state === "completed" || state === "failed" || state === "error" || state === "manual_required"`) {
+		t.Fatalf("expected desktop_power_tools.js startSelfUpdatePoll to stop on state === \"completed\"")
+	}
+	if !strings.Contains(jsSrc, `st !== "completed" && st !== "manual_required" && st !== "failed"`) {
+		t.Fatalf("expected desktop_power_tools.js applySelfUpdate to skip polling on completed/manual_required")
+	}
 	_ = io.Discard
 }

@@ -754,7 +754,7 @@ func isSafeVideoMagicHeader(head []byte) bool {
 		return true
 	}
 	// MPEG-TS (sync byte 0x47 at 0 and 188)
-	if head[0] == 0x47 && (len(head) < 189 || head[188] == 0x47) {
+	if len(head) >= 189 && head[0] == 0x47 && head[188] == 0x47 {
 		return true
 	}
 	// Ogg / OGV

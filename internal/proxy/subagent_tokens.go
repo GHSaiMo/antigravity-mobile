@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"antigravity-mobile/internal/cockpit"
+	"bytes"
 	"context"
 	"fmt"
 	"math"
@@ -361,15 +362,16 @@ func (p *Proxy) fetchSubagentLiveUsageCtx(ctx context.Context, subID string, por
 			return nil, generatorMetaSummary{}, false
 		}
 		buf := GetSmallBuffer()
-		defer PutSmallBuffer(buf)
 		buf.WriteString(`{"cascadeId":`)
 		buf.WriteString(strconv.Quote(subID))
 		buf.WriteString(`,"generatorMetadataOffset":`)
 		buf.WriteString(strconv.Itoa(offset))
 		buf.WriteString(`,"includeMessages":false}`)
+		payload := append([]byte(nil), buf.Bytes()...)
+		PutSmallBuffer(buf)
 
 		url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
-		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 		if err != nil {
 			return nil, generatorMetaSummary{}, false
 		}
@@ -547,15 +549,16 @@ func (p *Proxy) resolveSubagentRuntimeModelLive(subID string, isRunning bool, al
 	}
 
 	buf := GetSmallBuffer()
-	defer PutSmallBuffer(buf)
 	buf.WriteString(`{"cascadeId":`)
 	buf.WriteString(strconv.Quote(subID))
 	buf.WriteString(`,"generatorMetadataOffset":0,"includeMessages":false}`)
+	payload := append([]byte(nil), buf.Bytes()...)
+	PutSmallBuffer(buf)
 
 	ctx, cancel := context.WithTimeout(context.Background(), subagentLiveModelRPCTimeout)
 	defer cancel()
 	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetCascadeTrajectoryGeneratorMetadata", port)
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, buf)
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(payload))
 	if err != nil {
 		return staleModel
 	}

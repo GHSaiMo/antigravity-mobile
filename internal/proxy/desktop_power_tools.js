@@ -6594,13 +6594,13 @@
         const state = String((st && st.state) || "").toLowerCase();
         const curVer = String((st && st.currentVersion) || "").replace(/^v/i, "");
         const prevNorm = String(prevVersion || "").replace(/^v/i, "");
-        if (state && state !== "idle" && state !== "failed" && state !== "error") {
+        if (state && state !== "idle" && state !== "completed" && state !== "failed" && state !== "error" && state !== "manual_required") {
           sawActive = true;
           idleCount = 0;
         }
         refreshModal();
 
-        if (state === "failed" || state === "error" || state === "manual_required" || (st && st.error)) {
+        if (state === "completed" || state === "failed" || state === "error" || state === "manual_required" || (st && st.error)) {
           stopSelfUpdatePoll();
           return;
         }
@@ -6659,7 +6659,7 @@
           cockpitState.selfUpdate = applyRes;
         }
         const st = String((applyRes && applyRes.state) || "").toLowerCase();
-        if (st !== "failed" && st !== "error" && !(applyRes && applyRes.error)) {
+        if (st !== "completed" && st !== "manual_required" && st !== "failed" && st !== "error" && !(applyRes && applyRes.error)) {
           shouldPoll = true;
         }
       } else {
