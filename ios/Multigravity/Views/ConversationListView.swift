@@ -7136,8 +7136,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "Commande en cours"
         case .id: return "Menjalankan perintah"
         case .th: return "กำลังรันคำสั่ง"
-        case .it: return "Esecuzione comando"
-        case .pl: return "Wykonywanie polecenia"
+        case .it: return "Comando"
+        case .pl: return "Polecenie"
         case .en: return "Running command"
         }
     }

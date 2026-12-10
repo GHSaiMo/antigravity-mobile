@@ -1728,7 +1728,7 @@ object L10n {
         PatternRule(Regex("""^(\d+) 行$""")) { m -> plPlural(m.groupValues[1], "wiersz", "wiersze", "wierszy") },
         // 配额消耗节奏分析
         PatternRule(Regex("""^当前额度已消耗 (.+?)，低于或符合 (.+?)时间匀速基准线 \((.+?)\)。剩余额度充足，无需担心断粮。$""")) { m ->
-            "Zużyto ${m.groupValues[1]}, zgodnie z lub poniżej równomiernego tempa dla ${m.groupValues[2]} (${m.groupValues[3]}). Zapas limitu jest bezpieczny."
+            "Zużyto ${m.groupValues[1]}, w granicach lub poniżej równomiernego tempa dla ${m.groupValues[2]} (${m.groupValues[3]}). Zapas limitu jest bezpieczny."
         },
         PatternRule(Regex("""^当前额度已消耗 (.+?)，快于 (.+?)时间匀速基准线 \((.+?)\)。若保持此速率可能在周期结束前提前耗尽。$""")) { m ->
             "Zużyto ${m.groupValues[1]}, szybciej niż równomierne tempo dla ${m.groupValues[2]} (${m.groupValues[3]}). Przy tym tempie limit może skończyć się przed resetem."
@@ -2170,7 +2170,7 @@ object L10n {
         "正在运行的后台任务 (%d)" to "Attività in background attiva (%d)",
         "%d 个问题" to "%d domanda",
         "推送 %d 个未推送的提交" to "Invia %d commit locale",
-        "%d 后台" to "%d in background",
+        "%d 后台" to "%d in bg",
         "%d 项卡住" to "%d bloccato",
         "%1\$d 项等待 @%2\$s" to "%1\$d in attesa di @%2\$s"
     )

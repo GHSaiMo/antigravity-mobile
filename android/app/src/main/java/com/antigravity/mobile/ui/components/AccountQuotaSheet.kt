@@ -460,7 +460,12 @@ fun AccountQuotaSheet(
                                 fontSize = 13.sp,
                                 lineHeight = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                style = tightTextStyle
+                                style = tightTextStyle,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 8.dp)
                             )
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
@@ -511,7 +516,9 @@ fun AccountQuotaSheet(
                                             fontSize = 11.sp,
                                             lineHeight = 13.sp,
                                             fontWeight = if (isAuto) FontWeight.SemiBold else FontWeight.Medium,
-                                            style = tightTextStyle
+                                            style = tightTextStyle,
+                                            maxLines = 1,
+                                            softWrap = false
                                         )
                                     }
                                 }
@@ -535,7 +542,9 @@ fun AccountQuotaSheet(
                                         fontSize = 11.sp,
                                         lineHeight = 13.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        style = tightTextStyle
+                                        style = tightTextStyle,
+                                        maxLines = 1,
+                                        softWrap = false
                                     )
                                 }
                             }
@@ -1627,7 +1636,9 @@ private fun QuotaMetricCell(
                     lineHeight = 13.sp,
                     fontWeight = FontWeight.Bold,
                     fontFamily = FontFamily.Monospace,
-                    style = CompactTextStyle
+                    style = CompactTextStyle,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
         }
@@ -2085,6 +2096,9 @@ private fun AutoSwitchCollapsibleCard() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(end = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -2109,7 +2123,10 @@ private fun AutoSwitchCollapsibleCard() {
                     },
                     fontSize = 13.sp,
                     fontWeight = FontWeight.SemiBold,
-                    color = colors.textPrimary
+                    color = colors.textPrimary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Box(
                     modifier = Modifier
@@ -2124,7 +2141,9 @@ private fun AutoSwitchCollapsibleCard() {
                         text = statusText,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = if (cfg.enabled) colors.accentGreen else colors.textMuted
+                        color = if (cfg.enabled) colors.accentGreen else colors.textMuted,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }
@@ -2169,7 +2188,10 @@ private fun AutoSwitchCollapsibleCard() {
                             L10n.AppLang.ZH -> "启用阈值自动切换"
                         },
                         fontSize = 13.sp,
-                        color = colors.textPrimary
+                        color = colors.textPrimary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
                     Switch(
                         checked = cfg.enabled,
@@ -2412,7 +2434,9 @@ private fun IosSwitchButton(
                 lineHeight = 13.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = (-0.2).sp,
-                style = CompactTextStyle
+                style = CompactTextStyle,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

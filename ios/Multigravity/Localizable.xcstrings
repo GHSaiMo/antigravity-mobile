@@ -6457,9 +6457,33 @@
           }
         },
         "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld pobocznych"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld poboczne"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld poboczne"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pobocznych"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pobocznego"
+                }
+              }
+            }
           }
         }
       }
@@ -7914,15 +7938,51 @@
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld attivi"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld attivo"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld attivi"
+                }
+              }
+            }
           }
         },
         "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld pracuje"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pracuje"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pracują"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pracuje"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld pracuje"
+                }
+              }
+            }
           }
         }
       }
@@ -8020,9 +8080,33 @@
           }
         },
         "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld wymaga uwagi"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld wymaga uwagi"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld wymagają uwagi"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld wymaga uwagi"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld wymaga uwagi"
+                }
+              }
+            }
           }
         }
       }
@@ -27646,13 +27730,13 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Messaggio appena inviato"
+            "value": "Messaggio inviato"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wiadomość właśnie wysłana"
+            "value": "Wysłana wiadomość"
           }
         }
       }
@@ -33150,13 +33234,13 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "In attesa di"
+            "value": "In attesa"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Czeka na"
+            "value": "Oczekuje"
           }
         }
       }
@@ -46765,13 +46849,13 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Approvazione rigorosa"
+            "value": "Controllo rigoroso"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ścisłe zatwierdzanie"
+            "value": "Ścisła kontrola"
           }
         }
       }
@@ -47466,15 +47550,51 @@
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Chat principale (%lld passaggi)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Chat principale (%lld passo)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Chat principale (%lld passi)"
+                }
+              }
+            }
           }
         },
         "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Główny czat (%lld kroków)"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Główny czat (%lld krok)"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Główny czat (%lld kroki)"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Główny czat (%lld kroków)"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Główny czat (%lld kroku)"
+                }
+              }
+            }
           }
         }
       }
@@ -52499,7 +52619,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avvisa quando una Quota scende sotto il 20% o il 5%"
+            "value": "Avvisa quando una quota scende sotto il 20% o il 5%"
           }
         },
         "pl": {
@@ -55808,7 +55928,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Avviso Quota bassa"
+            "value": "Avviso quota bassa"
           }
         },
         "pl": {
@@ -56108,7 +56228,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Finestra Quota"
+            "value": "Finestra quota"
           }
         },
         "pl": {
@@ -66425,7 +66545,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Pokaż wszystko"
+            "value": "Wszystko"
           }
         }
       }
@@ -66825,7 +66945,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ukryj wszystko"
+            "value": "Ukryj"
           }
         }
       }
@@ -66919,7 +67039,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tutte le Quote"
+            "value": "Tutte le quote"
           }
         },
         "pl": {
@@ -97315,7 +97435,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra l'indicatore di ritmo temporale nella schermata principale e nelle barre Quota"
+            "value": "Mostra l'indicatore di ritmo temporale nella schermata principale e nelle barre quota"
           }
         },
         "pl": {
@@ -97415,7 +97535,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra l'indicatore di ritmo temporale nella schermata principale e nelle barre Quota."
+            "value": "Mostra l'indicatore di ritmo temporale nella schermata principale e nelle barre quota."
           }
         },
         "pl": {
@@ -107943,7 +108063,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Przegląd"
+            "value": "Weryfikacja"
           }
         }
       }
@@ -113972,9 +114092,33 @@
           }
         },
         "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "%lld zadań w tle w toku w Workspace"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld zadanie w tle w toku w Workspace"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld zadania w tle w toku w Workspace"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld zadań w tle w toku w Workspace"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld zadania w tle w toku w Workspace"
+                }
+              }
+            }
           }
         }
       }
@@ -136850,15 +136994,51 @@
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Modalità unione attiva: al termine dell'attività corrente, questi %lld messaggi verranno uniti in 1 Prompt (immagini abbinate per elemento)."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Modalità unione attiva: al termine dell'attività corrente, questo %lld messaggio verrà inviato come 1 Prompt (immagini abbinate automaticamente)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Modalità unione attiva: al termine dell'attività corrente, questi %lld messaggi verranno uniti in 1 Prompt (immagini abbinate per elemento)."
+                }
+              }
+            }
           }
         },
         "pl": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Tryb scalania aktywny: po zakończeniu bieżącego zadania te %lld wiadomości zostaną scalone w 1 prompt (obrazy przypisane automatycznie)."
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tryb scalania aktywny: po zakończeniu bieżącego zadania ta %lld wiadomość zostanie wysłana jako 1 prompt (obrazy przypisane automatycznie)."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tryb scalania aktywny: po zakończeniu bieżącego zadania te %lld wiadomości zostaną scalone w 1 prompt (obrazy przypisane automatycznie)."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tryb scalania aktywny: po zakończeniu bieżącego zadania tych %lld wiadomości zostanie scalonych w 1 prompt (obrazy przypisane automatycznie)."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Tryb scalania aktywny: po zakończeniu bieżącego zadania te %lld wiadomości zostaną scalone w 1 prompt (obrazy przypisane automatycznie)."
+                }
+              }
+            }
           }
         }
       }
@@ -195878,7 +196058,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Powiadamiaj o nieoczekiwanym wcześniejszym odnowieniu Limitu"
+            "value": "Powiadamiaj o nieoczekiwanym wcześniejszym odnowieniu limitu"
           }
         }
       }
@@ -197577,7 +197757,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modello secondario"
+            "value": "Secondario"
           }
         },
         "pl": {
@@ -205079,9 +205259,21 @@
           }
         },
         "it": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Ogni %lld ore"
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ogni %lld ora"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ogni %lld ore"
+                }
+              }
+            }
           }
         },
         "pl": {
@@ -216599,7 +216791,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "trwało %@"
+            "value": "zajęło %@"
           }
         }
       }
@@ -222320,7 +222512,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Powiadamiaj o nagłym spadku Limitu lub zużyciu w stanie bezczynności"
+            "value": "Powiadamiaj o nagłym spadku limitu lub zużyciu w stanie bezczynności"
           }
         }
       }
@@ -261081,7 +261273,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Konto i Limity"
+            "value": "Konto i limity"
           }
         }
       }
@@ -275812,7 +276004,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Znacznik tempa Limitu"
+            "value": "Znacznik tempa limitu"
           }
         }
       }
@@ -279013,13 +279205,13 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nascondi bloccato"
+            "value": "Da sbloccato"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ukryj (blokada)"
+            "value": "Bez blokady"
           }
         }
       }
@@ -286151,7 +286343,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Alerty Limitu i użycia"
+            "value": "Alerty limitu i użycia"
           }
         }
       }
@@ -286351,7 +286543,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Znacznik tempa Limitu"
+            "value": "Znacznik tempa limitu"
           }
         }
       }
@@ -286452,7 +286644,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wcześniejszy reset Limitu"
+            "value": "Wcześniejszy reset limitu"
           }
         }
       }
@@ -286846,7 +287038,7 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Modello principale"
+            "value": "Principale"
           }
         },
         "pl": {
@@ -315946,7 +316138,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Domyślny Gateway"
+            "value": "Auto (Gateway)"
           }
         }
       }
@@ -316246,7 +316438,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Język powiadomień"
+            "value": "Język alertów"
           }
         }
       }
@@ -325148,7 +325340,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tytuł i Limit"
+            "value": "Tytuł i limit"
           }
         }
       }
@@ -326445,13 +326637,13 @@
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Canale Dev Discord"
+            "value": "Discord Dev"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Kanał dev na Discordzie"
+            "value": "Discord Dev"
           }
         }
       }
@@ -326651,7 +326843,7 @@
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Przytrzymaj pasek Limitu na ekranie głównym, aby szybko przełączać Grupowanie listy, Filtr statusu i Etykietę Branch."
+            "value": "Przytrzymaj pasek limitu na ekranie głównym, aby szybko przełączać Grupowanie listy, Filtr statusu i Etykietę Branch."
           }
         }
       }

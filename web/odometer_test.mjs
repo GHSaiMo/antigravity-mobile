@@ -240,6 +240,21 @@ test("MgyCurrency auto mode uses active language currency as primary and USD as 
   assert.equal(jaPair.primaryText, "¥15,000");
   assert.equal(jaPair.secondaryText, "≈ $100.00 · ULTRA 8.5x");
 
+  // Italian & Polish -> EUR primary, ≈ $USD secondary
+  ctx.window.I18n = { isIt: () => true };
+  assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "EUR");
+  const itPair = ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory);
+  assert.equal(itPair.activeCode, "EUR");
+  assert.equal(itPair.primaryText, "€90.00");
+  assert.equal(itPair.secondaryText, "≈ $100.00 · ULTRA 8.5x");
+
+  ctx.window.I18n = { isPl: () => true };
+  assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "EUR");
+  const plPair = ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory);
+  assert.equal(plPair.activeCode, "EUR");
+  assert.equal(plPair.primaryText, "€90.00");
+  assert.equal(plPair.secondaryText, "≈ $100.00 · ULTRA 8.5x");
+
   // English -> USD primary
   ctx.window.I18n = {};
   assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "USD");

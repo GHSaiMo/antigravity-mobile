@@ -623,7 +623,12 @@ internal fun EditorLanguagePickerRow(
                 text = "通知语言".loc,
                 color = colors.textPrimary,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(end = 8.dp)
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -633,7 +638,9 @@ internal fun EditorLanguagePickerRow(
                     text = currentDisplay,
                     color = colors.textSecondary,
                     fontSize = 14.sp,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Icon(
                     imageVector = Icons.Default.UnfoldMore,
@@ -701,7 +708,12 @@ internal fun EditorClickModePickerRow(
                 text = "点击跳转".loc,
                 color = colors.textPrimary,
                 fontSize = 14.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .padding(end = 8.dp)
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -712,6 +724,7 @@ internal fun EditorClickModePickerRow(
                     color = colors.textSecondary,
                     fontSize = 14.sp,
                     maxLines = 1,
+                    softWrap = false,
                     overflow = TextOverflow.Ellipsis
                 )
                 Icon(

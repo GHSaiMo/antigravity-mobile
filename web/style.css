@@ -1095,6 +1095,10 @@ html[lang="ko"] {
     opacity: 0.7;
   }
 
+  #messages-stream:not(.mgy-time-dragging) .message-row:hover {
+    content-visibility: visible;
+  }
+
   #messages-stream:not(.mgy-time-dragging) .message-row:hover .msg-time-rail {
     opacity: 1;
     transform: translate3d(0, 0, 0);
@@ -9151,19 +9155,34 @@ html[data-clipped] #view-conversations::after {
 }
 .swarm-tabs-nav {
   display: flex;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: none;
   background: var(--ios-fill);
   border-bottom: 1px solid var(--border-color, var(--ios-separator));
-  padding: 0 12px;
+  padding: 0 8px;
+}
+.swarm-tabs-nav::-webkit-scrollbar {
+  display: none;
 }
 .swarm-tab-btn {
+  flex: 0 0 auto;
   background: transparent;
   border: none;
   border-bottom: 2px solid transparent;
   color: var(--text-secondary, var(--ios-secondary-label));
-  padding: 10px 14px;
+  padding: 10px 12px;
   font-size: 13px;
   font-weight: 600;
+  white-space: nowrap;
+  outline-offset: -2px;
   cursor: pointer;
+}
+@media (max-width: 430px) {
+  .swarm-tab-btn {
+    padding: 10px 9px;
+    font-size: 12.5px;
+  }
 }
 .swarm-tab-btn.active {
   color: var(--ios-indigo);
@@ -16826,14 +16845,17 @@ html[data-theme="light"] .ai-engine-builtin-notice {
    ========================================================================== */
 .swarm-graph-toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
+  gap: 6px 10px;
   margin-bottom: 10px;
 }
 
 .swarm-graph-seg {
   display: inline-flex;
+  max-width: 100%;
+  flex-shrink: 0;
   background: rgba(128, 128, 128, 0.14);
   border-radius: 8px;
   padding: 2px;
@@ -16848,6 +16870,7 @@ html[data-theme="light"] .ai-engine-builtin-notice {
   font-weight: 600;
   padding: 5px 10px;
   border-radius: 6px;
+  white-space: nowrap;
   cursor: pointer;
 }
 
@@ -16861,6 +16884,7 @@ html[data-theme="light"] .ai-engine-builtin-notice {
   font-size: 12px;
   color: var(--ios-secondary-label);
   font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .swarm-svg-stage {
@@ -18746,6 +18770,7 @@ summary:focus-visible,
   font-size: 14.5px;
   font-weight: 600;
   font-family: inherit;
+  white-space: nowrap;
   cursor: pointer;
   border: none;
   display: inline-flex;
@@ -18837,12 +18862,14 @@ summary:focus-visible,
   }
 
   .push-ch-btn.secondary {
-    min-width: 116px;
+    min-width: 0;
     padding: 0 12px;
     font-size: 13.5px;
   }
 
   .push-ch-btn.primary {
+    min-width: 0;
+    padding: 0 12px;
     font-size: 14px;
   }
 }

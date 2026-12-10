@@ -220,11 +220,12 @@ fun QuotaStatusBar(
                     lineHeight = 14.sp,
                     fontWeight = FontWeight.Medium,
                     style = StatusBarCompactTextStyle,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
 
                 // Dynamic width capsule progress bar with pace needle
-                progressBar(Modifier.weight(1f))
+                progressBar(Modifier.weight(1f).widthIn(min = 32.dp))
 
                 Text(
                     text = L10n.formatPercent(percent, decimals = 0),
@@ -234,7 +235,8 @@ fun QuotaStatusBar(
                     fontWeight = FontWeight.SemiBold,
                     fontFamily = FontFamily.Monospace,
                     style = StatusBarCompactTextStyle,
-                    maxLines = 1
+                    maxLines = 1,
+                    softWrap = false
                 )
 
                 compactCountdown?.let { countdown ->
@@ -245,6 +247,7 @@ fun QuotaStatusBar(
                         lineHeight = 12.sp,
                         style = StatusBarCompactTextStyle,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis
                     )
                 }

@@ -208,13 +208,20 @@ internal fun ExternalPushChannelsSubpageContent(
                             text = L10n.uppercaseUi("已配置渠道".loc),
                             color = colors.textSecondary,
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .padding(end = 8.dp)
                         )
                         Text(
                             text = "已启用 %1\$d / %2\$d".loc(enabledCount, channels.size),
                             color = colors.accentIndigo,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(999.dp))
                                 .background(colors.accentIndigo.copy(alpha = if (colors.isDark) 0.22f else 0.12f))

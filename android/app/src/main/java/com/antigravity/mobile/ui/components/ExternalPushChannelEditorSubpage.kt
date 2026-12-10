@@ -434,7 +434,12 @@ internal fun ExternalPushChannelEditorSubpageContent(
                         text = "订阅事件过滤".loc,
                         color = colors.textSecondary,
                         fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp)
                     )
                     Text(
                         text = if (selectedCount >= totalEvents) {
@@ -443,7 +448,9 @@ internal fun ExternalPushChannelEditorSubpageContent(
                             "已选 %1\$d/%2\$d".loc(selectedCount, totalEvents)
                         },
                         color = colors.textMuted,
-                        fontSize = 12.sp
+                        fontSize = 12.sp,
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
 
@@ -564,7 +571,7 @@ internal fun ExternalPushChannelEditorSubpageContent(
                             .background(if (draft.isEnv) colors.accentIndigo else colors.surfaceVariant)
                             .alpha(if (isBusy) 0.65f else 1f)
                             .clickable(enabled = !isBusy, onClick = runTestAction)
-                            .padding(vertical = 12.dp),
+                            .padding(horizontal = 8.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         if (isTesting) {
@@ -580,6 +587,7 @@ internal fun ExternalPushChannelEditorSubpageContent(
                                 fontSize = 14.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
@@ -620,7 +628,7 @@ internal fun ExternalPushChannelEditorSubpageContent(
                                         }
                                     }
                                 }
-                                .padding(vertical = 12.dp),
+                                .padding(horizontal = 8.dp, vertical = 12.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             if (isSaving) {
@@ -636,6 +644,7 @@ internal fun ExternalPushChannelEditorSubpageContent(
                                     fontSize = 14.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
+                                    softWrap = false,
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }

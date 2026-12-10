@@ -107,7 +107,7 @@ fun CascadeChangesSheet(
                             val selected = activeSegment == idx
                             Box(
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .weight(label.length.coerceIn(6, 16).toFloat())
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (selected) colors.surface else Color.Transparent)
                                     .clickable { activeSegment = idx }

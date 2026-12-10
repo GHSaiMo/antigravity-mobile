@@ -2324,7 +2324,7 @@ private fun MainSettingsContent(
                             L10n.AppLang.FR -> "Assistant IA"
                             L10n.AppLang.ID -> "Asisten AI"
                             L10n.AppLang.TH -> "ผู้ช่วย AI"
-                            L10n.AppLang.IT -> "Assistente IA"
+                            L10n.AppLang.IT -> "Assistente AI"
                             L10n.AppLang.PL -> "Asystent AI"
                             L10n.AppLang.ZH_HANT -> "智慧輔助"
                             L10n.AppLang.ZH -> "智能辅助"

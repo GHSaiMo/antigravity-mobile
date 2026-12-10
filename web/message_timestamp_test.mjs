@@ -242,18 +242,13 @@ test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail,
   assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater }, t1), null, "fallback > 1h must be suppressed");
   assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater, durationMs: 7_200_000 }, t1), 7_200_000, "explicit durationMs up to <24h must still work");
 
-  // P2-6 Desktop canonical 16-lang tookFmt & copied parity (tolerates pre-merge pick14 in isolated share workspace)
-  const hasPick16 = desktopToolsSrc.includes("pick16(");
+  // P2-6 Desktop canonical 16-lang tookFmt & copied parity
   assert.ok(
-    hasPick16
-      ? desktopToolsSrc.includes('tookFmt: pick16("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s", "durata %s", "zajęło %s")')
-      : desktopToolsSrc.includes('tookFmt: pick14("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s")'),
+    desktopToolsSrc.includes('tookFmt: pick16("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s", "durata %s", "zajęło %s")'),
     "desktop MGY_TIME_I18N.tookFmt must match canonical 16-language table"
   );
   assert.ok(
-    hasPick16
-      ? desktopToolsSrc.includes('copied: pick16("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว", "Ora copiata", "Skopiowano czas")')
-      : desktopToolsSrc.includes('copied: pick14("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว")'),
+    desktopToolsSrc.includes('copied: pick16("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว", "Ora copiata", "Skopiowano czas")'),
     "desktop MGY_TIME_I18N.copied must match canonical 16-language table"
   );
 });

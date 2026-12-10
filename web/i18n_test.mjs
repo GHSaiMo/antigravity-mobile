@@ -553,6 +553,11 @@ test("all 15 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("定时"), "Pianifica");
   assert.equal(I18n.t("确认执行 (Proceed)"), "Procedi");
   assert.equal(I18n.t("查看与启停"), "Gestisci");
+  assert.equal(I18n.t("Agent 权限模式"), "Permessi agente");
+  assert.equal(I18n.t("Token 历史看板"), "Cronologia Token");
+  assert.equal(I18n.t("下一步提示词建议"), "Suggerimento successivo");
+  assert.equal(I18n.t("提示词建议通道"), "Motore suggerimenti");
+  assert.equal(I18n.t("跟随翻译通道"), "Come traduzione");
   assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Bozza aggiornata da MacBook");
   assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Scarica file originale (25 MB)");
 
@@ -563,6 +568,13 @@ test("all 15 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("确认执行 (Proceed)"), "Kontynuuj");
   assert.equal(I18n.t("查看与启停"), "Zarządzaj");
   assert.equal(I18n.t("工作区技能"), "Projekt");
+  assert.equal(I18n.t("Agent 权限模式"), "Uprawnienia agenta");
+  assert.equal(I18n.t("Token 历史看板"), "Historia tokenów");
+  assert.equal(I18n.t("发送测试推送"), "Wyślij test push");
+  assert.equal(I18n.t("搜索会话或工作区..."), "Szukaj czatów i projektów…");
+  assert.equal(I18n.t("智能自动 (沙箱)"), "Auto (piaskownica)");
+  assert.equal(I18n.t("跟随网关默认"), "Domyślny (Gateway)");
+  assert.equal(I18n.t("跟随翻译通道"), "Jak silnik tłumaczeń");
   assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Aktualizacja szkicu z: MacBook");
   assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Pobierz oryginalny plik (25 MB)");
 

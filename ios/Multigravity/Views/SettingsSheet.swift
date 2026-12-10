@@ -2853,11 +2853,11 @@ private struct FavoriteModelPickerRow: View, Equatable {
     }
 
     var body: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: 6) {
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
                     .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                    .minimumScaleFactor(0.84)
                 if let subtitle {
                     Text(subtitle)
                         .font(.caption)
@@ -2866,7 +2866,7 @@ private struct FavoriteModelPickerRow: View, Equatable {
             }
             .layoutPriority(1)
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
 
             StableModelMenuButton(
                 accessibilityRowTitle: title,

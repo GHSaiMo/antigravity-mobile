@@ -945,34 +945,51 @@ struct SwarmGraphTabView: View {
     }
 
     private var hiveLegendRow: some View {
-        HStack(spacing: 10) {
-            HStack(spacing: 5) {
-                Capsule()
-                    .fill(SwarmTheme.liveGreen)
-                    .frame(width: 14, height: 2)
-                Text("Tasks done")
+        let doneItem = HStack(spacing: 5) {
+            Capsule()
+                .fill(SwarmTheme.liveGreen)
+                .frame(width: 14, height: 2)
+            Text("Tasks done")
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        let sentItem = HStack(spacing: 5) {
+            Capsule()
+                .fill(SwarmTheme.accent.opacity(0.75))
+                .frame(width: 14, height: 2)
+            Text("Message just sent")
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        let waitingItem = HStack(spacing: 4) {
+            HStack(spacing: 2) {
+                Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
+                Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
+                Image(systemName: "arrowtriangle.right.fill")
+                    .font(.system(size: 6.5))
+                    .foregroundColor(SwarmTheme.warnAmber)
             }
-            HStack(spacing: 5) {
-                Capsule()
-                    .fill(SwarmTheme.accent.opacity(0.75))
-                    .frame(width: 14, height: 2)
-                Text("Message just sent")
+            Text("Waiting on")
+                .fixedSize(horizontal: true, vertical: false)
+        }
+
+        return ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                doneItem
+                sentItem
+                waitingItem
             }
-            HStack(spacing: 4) {
-                HStack(spacing: 2) {
-                    Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
-                    Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
-                    Image(systemName: "arrowtriangle.right.fill")
-                        .font(.system(size: 6.5))
-                        .foregroundColor(SwarmTheme.warnAmber)
+
+            VStack(spacing: 5) {
+                HStack(spacing: 12) {
+                    doneItem
+                    sentItem
                 }
-                Text("Waiting on")
+                waitingItem
             }
+            .frame(maxWidth: .infinity)
         }
         .font(.system(size: 11.5))
         .foregroundColor(SwarmTheme.muted)
         .lineLimit(1)
-        .minimumScaleFactor(0.78)
     }
 
     private func selectedHiveCellCard(cell: SwarmHiveCell, hiveModel: SwarmHiveMapModel, synth: SwarmSynthesizedModel) -> some View {

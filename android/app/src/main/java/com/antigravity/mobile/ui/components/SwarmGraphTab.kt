@@ -285,22 +285,26 @@ fun SwarmGraphTab(
             )
 
             // Mentions Legend Row
-            Row(
+            FlowRow(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
-                verticalAlignment = Alignment.CenterVertically
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 Text(
                     text = "→ @提及 (线宽 = 次数)".loc,
                     fontSize = 11.sp,
-                    color = SwarmColors.muted(isDark)
+                    color = SwarmColors.muted(isDark),
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Text(
                     text = "⇢ 经 @all".loc,
                     fontSize = 11.sp,
-                    color = SwarmColors.muted(isDark)
+                    color = SwarmColors.muted(isDark),
+                    maxLines = 1,
+                    softWrap = false
                 )
                 Box(
                     modifier = Modifier
@@ -313,7 +317,9 @@ fun SwarmGraphTab(
                         fontSize = 9.5.sp,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
-                        color = SwarmColors.ink(isDark)
+                        color = SwarmColors.ink(isDark),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

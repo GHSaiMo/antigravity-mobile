@@ -407,7 +407,7 @@ function defaultCurrencyForActiveLanguage() {
   if (i18n.isZhHant?.()) return "TWD";
   if (i18n.isJa?.()) return "JPY";
   if (i18n.isKo?.()) return "KRW";
-  if (i18n.isDe?.() || i18n.isFr?.() || i18n.isEs?.() || i18n.isIt?.()) return "EUR";
+  if (i18n.isDe?.() || i18n.isFr?.() || i18n.isEs?.() || i18n.isIt?.() || i18n.isPl?.()) return "EUR";
   if (i18n.isTh?.()) return "THB";
   if (i18n.isVi?.()) return "VND";
   if (i18n.isTr?.()) return "TRY";

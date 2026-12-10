@@ -445,7 +445,7 @@ fun McpSkillsSheet(
                     }
                     Column(
                         modifier = Modifier
-                            .weight(1f)
+                            .weight(tabText.length.coerceIn(4, 12).toFloat())
                             .clickable {
                                 haptic.light()
                                 selectedTab = tab
@@ -465,6 +465,7 @@ fun McpSkillsSheet(
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
                                 fontSize = 11.5.sp,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

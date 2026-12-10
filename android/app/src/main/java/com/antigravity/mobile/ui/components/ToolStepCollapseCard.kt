@@ -951,7 +951,9 @@ private fun StepDetailTranslatePill(
                 text = stepDetailT16("翻译中", "翻譯中", "Translating", "翻訳中", "Çevriliyor", "Đang dịch", "번역 중", "Traduzindo", "Перевод…", "Traduciendo", "Übersetzt…", "Traduction…", "Menerjemahkan…", "กำลังแปล…", "Traduzione…", "Tłumaczenie…"),
                 color = tint,
                 fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
         } else {
             Icon(
@@ -962,13 +964,15 @@ private fun StepDetailTranslatePill(
             )
             Text(
                 text = when {
-                    hasTranslation && showOriginal -> stepDetailT16("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri", "Bản dịch", "번역 보기", "Traduzido", "Перевод", "Traducido", "Übersetzt", "Traduit", "Terjemahan", "ดูคำแปล", "Tradotto", "Przetłumaczono")
+                    hasTranslation && showOriginal -> stepDetailT16("看译文", "看譯文", "Translated", "翻訳を見る", "Çeviri", "Bản dịch", "번역 보기", "Traduzido", "Перевод", "Traducido", "Übersetzt", "Traduit", "Terjemahan", "ดูคำแปล", "Tradotto", "Przekład")
                     hasTranslation -> stepDetailT16("原文", "原文", "Original", "原文", "Orijinal", "Bản gốc", "원문", "Original", "Оригинал", "Original", "Original", "Original", "Asli", "ต้นฉบับ", "Originale", "Oryginał")
-                    else -> stepDetailT16("翻译", "翻譯", "Translate", "翻訳", "Çevir", "Dịch", "번역", "Traduzir", "Перевести", "Traducir", "Übersetzen", "Traduire", "Terjemahkan", "แปล", "Traduci", "Przetłumacz")
+                    else -> stepDetailT16("翻译", "翻譯", "Translate", "翻訳", "Çevir", "Dịch", "번역", "Traduzir", "Перевести", "Traducir", "Übersetzen", "Traduire", "Terjemahkan", "แปล", "Traduci", "Tłumacz")
                 },
                 color = tint,
                 fontSize = 10.5.sp,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.Medium,
+                maxLines = 1,
+                softWrap = false
             )
         }
     }

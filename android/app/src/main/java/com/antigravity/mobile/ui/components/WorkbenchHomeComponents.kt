@@ -548,8 +548,11 @@ fun WorkspaceSectionsToolbar(
             if (backgroundTaskCount > 0) {
                 add(Tier(2, compactDrawer = false, compactBg = true, iconOnlyCollapse = showCollapseToggle))
             }
+            if (isGroupedByWorkspace && sectionCount > 1 && backgroundTaskCount > 0) {
+                add(Tier(3, compactDrawer = true, compactBg = false, iconOnlyCollapse = showCollapseToggle))
+            }
             if (isGroupedByWorkspace && sectionCount > 1) {
-                add(Tier(3, compactDrawer = true, compactBg = backgroundTaskCount > 0, iconOnlyCollapse = showCollapseToggle))
+                add(Tier(4, compactDrawer = true, compactBg = backgroundTaskCount > 0, iconOnlyCollapse = showCollapseToggle))
             }
         }
         var chosen: Tier? = null
