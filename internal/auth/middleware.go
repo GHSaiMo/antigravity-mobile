@@ -71,7 +71,8 @@ func ExtractTokenWithSource(r *http.Request) (string, TokenSource) {
 
 	isWS := strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
 		isWebSocketPath(r.URL.Path)
-	isRawFile := strings.HasPrefix(r.URL.Path, "/api/v1/files/raw") || strings.HasPrefix(r.URL.Path, "/api/v1/files/zip-entry")
+	isRawFile := e2ee.IsCanonicalCleanPath(r.URL.Path) &&
+		(strings.HasPrefix(r.URL.Path, "/api/v1/files/raw") || strings.HasPrefix(r.URL.Path, "/api/v1/files/zip-entry"))
 	if isWS || isRawFile {
 		token := strings.TrimSpace(r.URL.Query().Get("auth_token"))
 		if token == "" {
@@ -108,6 +109,9 @@ const (
 )
 
 func isWhitelistedStaticOrProbePath(path string) bool {
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
 	// Root and standard static web files
 	if path == "/" || path == "/index.html" || path == "/desktop" || path == "/pwa" || path == "/onboarding" || path == "/manifest.json" || path == "/manifest-en.json" || path == "/manifest-ja.json" || path == "/manifest-zh-hant.json" || path == "/manifest-tr.json" || path == "/manifest-vi.json" || path == "/manifest-ko.json" || path == "/manifest-pt-br.json" || path == "/manifest-ru.json" || path == "/manifest-es.json" || path == "/manifest-de.json" || path == "/manifest-fr.json" || path == "/manifest-id.json" || path == "/manifest-th.json" ||
 		path == "/sw.js" || path == "/style.css" || strings.HasPrefix(path, "/js/") || strings.HasPrefix(path, "/i18n/") ||
@@ -136,6 +140,9 @@ func isWhitelistedStaticOrProbePath(path string) bool {
 }
 
 func isWhitelistedDevicePath(path string) bool {
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
 	if path == "/api/v1/devices" || path == "/api/v1/devices/" {
 		return true
 	}
@@ -177,6 +184,9 @@ func IsWhitelistedRequest(r *http.Request) bool {
 	}
 	method := r.Method
 	path := r.URL.Path
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
 
 	// 1. Static web assets and public probes: read-only GET/HEAD only.
 	if isWhitelistedStaticOrProbePath(path) {
@@ -373,10 +383,11 @@ func AuthMiddlewareWithPolicy(store *AuthStore, next http.Handler, policy AuthPo
 
 		// S9: Support short-lived one-time ticket for WebSocket and raw file requests
 		// to avoid putting long-lived device tokens into URLs/query strings.
+		isCanonicalPath := e2ee.IsCanonicalCleanPath(r.URL.Path)
 		isWS := strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
 			isWebSocketPath(r.URL.Path)
-		isRawFile := strings.HasPrefix(r.URL.Path, "/api/v1/files/raw") || strings.HasPrefix(r.URL.Path, "/api/v1/files/zip-entry")
-		isSidecarUI := strings.HasPrefix(r.URL.Path, "/gateway/sidecar-ui/")
+		isRawFile := isCanonicalPath && (strings.HasPrefix(r.URL.Path, "/api/v1/files/raw") || strings.HasPrefix(r.URL.Path, "/api/v1/files/zip-entry"))
+		isSidecarUI := isCanonicalPath && strings.HasPrefix(r.URL.Path, "/gateway/sidecar-ui/")
 
 		if (isWS || isRawFile || isSidecarUI) && r.URL.Query().Get("ticket") != "" {
 			ticket := strings.TrimSpace(r.URL.Query().Get("ticket"))
@@ -530,6 +541,9 @@ func isDesktopWorkbenchRequest(r *http.Request) bool {
 		return false
 	}
 	path := r.URL.Path
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
 
 	// Explicit Desktop Workbench routes and JS/Worker bundles
 	if path == "/desktop" || strings.HasPrefix(path, "/desktop/") ||
@@ -599,7 +613,7 @@ func SecurityHeadersMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		path := r.URL.Path
-		isSidecarUI := strings.HasPrefix(path, "/gateway/sidecar-ui/")
+		isSidecarUI := e2ee.IsCanonicalCleanPath(path) && strings.HasPrefix(path, "/gateway/sidecar-ui/")
 		isEmbedSandbox := path == "/js/embed_sandbox.html"
 		isDesktop := !isSidecarUI && !isEmbedSandbox && isDesktopWorkbenchRequest(r)
 
@@ -667,6 +681,9 @@ func MaxBytesMiddlewareFunc(limitForRequest func(*http.Request) int64, next http
 // isWebSocketPath reports whether path is a gateway WebSocket endpoint that may authenticate with a
 // one-time ticket or query token (browsers cannot set headers on WebSocket connections).
 func isWebSocketPath(path string) bool {
+	if !e2ee.IsCanonicalCleanPath(path) {
+		return false
+	}
 	return path == "/connect-websocket" ||
 		path == "/voice/ws" ||
 		path == "/gateway/events" ||

@@ -754,6 +754,10 @@ async function handleTunnelRegister(request, env, ctx) {
       ownerBindCache.delete(tunnelId);
       await deleteTunnelSafe(cfg.accountId, tunnelId, cfg.headers);
       if (cfg.relayPolicy === "spillover" && capabilities.has("relay_v1") && canDispatchRelay(cfg, region)) {
+        const ownerCheck = await verifyAndBindRelayOwner(env, shortId, ownerHash);
+        if (!ownerCheck.ok) {
+          return jsonResponse({ error: ownerCheck.error }, ownerCheck.status);
+        }
         const relayResp = await buildRelayV1Response(cfg, shortId, ownerHash, region);
         if (relayResp) return jsonResponse(relayResp);
       }

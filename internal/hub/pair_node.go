@@ -25,14 +25,15 @@ import (
 )
 
 const (
-	hubLinksFilename       = "hub_links.json"
-	hubPairCodeTTL         = 2 * time.Minute
-	hubPairMaxAttempts     = 3
-	hubPairMaxPending      = 16
-	hubPairReqPerIPPerMin  = 2
-	hubPairReqGlobalPerMin = 6
-	hubPairConfirmPerMin   = 10
-	hubVerifyPerIPPerMin   = 30
+	hubLinksFilename          = "hub_links.json"
+	hubPairCodeTTL            = 2 * time.Minute
+	hubPairMaxAttempts        = 3
+	hubPairMaxPending         = 16
+	hubPairReqPerIPPerMin     = 2
+	hubPairReqGlobalPerMin    = 6
+	hubPairConfirmPerMin      = 10
+	hubVerifyPerIPPerMin      = 30
+	maxSlidingRateLimiterKeys = 1024
 )
 
 type persistedHubLinks struct {
@@ -80,7 +81,12 @@ func (l *slidingRateLimiter) Allow(key string, limit int, window time.Duration) 
 		}
 	}
 
-	ts := l.buckets[key]
+	ts, exists := l.buckets[key]
+	if !exists && len(l.buckets) >= maxSlidingRateLimiterKeys {
+		// Fail closed under active key-flood instead of growing unboundedly or
+		// evicting active throttled buckets (e.g. req:global).
+		return false
+	}
 	kept := ts[:0]
 	for _, t := range ts {
 		if t.After(cutoff) {
@@ -264,17 +270,17 @@ func isDirectLANOrLoopback(r *http.Request) bool {
 	if r == nil {
 		return false
 	}
-	if e2ee.IsRelayTransport(r.Context()) || auth.IsProxiedRequest(r) {
+	if e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context()) || auth.IsProxiedRequest(r) {
 		return false
 	}
 	return auth.IsLoopbackAddr(r.RemoteAddr) || auth.IsPrivateLANAddr(r.RemoteAddr)
 }
 
 func isLocalAdminCaller(r *http.Request) bool {
-	if r == nil || e2ee.IsRelayTransport(r.Context()) || auth.IsProxiedRequest(r) {
+	if r == nil || e2ee.IsRelayTransport(r.Context()) || e2ee.IsE2EEDecrypted(r.Context()) || auth.IsProxiedRequest(r) {
 		return false
 	}
-	if auth.IsLoopbackAddr(r.RemoteAddr) {
+	if auth.IsLoopbackAddr(r.RemoteAddr) && auth.ImplicitTrustRequestOK(r) {
 		return true
 	}
 	if adminTok := auth.GetAdminToken(); adminTok != "" {

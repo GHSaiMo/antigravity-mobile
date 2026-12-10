@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"net/url"
 	"regexp"
 	"strconv"
@@ -214,7 +215,7 @@ func ValidateWebhookURL(rawURL string, opts *WebhookDispatcherOptions) error {
 		return fmt.Errorf("access to cloud metadata host %q is forbidden", host)
 	}
 
-	if ip := net.ParseIP(host); ip != nil {
+	if ip, ok := parseWebhookIP(host); ok {
 		if isBlockedSSRFIP(ip) {
 			return fmt.Errorf("access to link-local, metadata, or reserved IP %q is forbidden", host)
 		}
@@ -247,6 +248,17 @@ func isBlockedMetadataHost(host string) bool {
 		return true
 	}
 	return strings.HasSuffix(host, ".metadata.google.internal")
+}
+
+// parseWebhookIP parses IPv4, IPv6, IPv4-mapped IPv6, and IPv6 literals with
+// RFC 6874 zone identifiers (e.g. "fe80::1%en0", "::1%lo0", "fd00:ec2::254%eth0"),
+// which net.ParseIP rejects with nil.
+func parseWebhookIP(host string) (net.IP, bool) {
+	addr, err := netip.ParseAddr(host)
+	if err != nil {
+		return nil, false
+	}
+	return net.IP(addr.Unmap().AsSlice()), true
 }
 
 func normalizeIP(ip net.IP) net.IP {
@@ -436,7 +448,7 @@ func (d *WebhookDispatcher) safeProxyFunc() func(*http.Request) (*url.URL, error
 		if host == "localhost" || strings.HasSuffix(host, ".localhost") {
 			return nil, nil
 		}
-		if ip := net.ParseIP(host); ip != nil {
+		if ip, ok := parseWebhookIP(host); ok {
 			if isBlockedSSRFIP(ip) {
 				return nil, fmt.Errorf("blocked dial to forbidden IP %q", ip.String())
 			}
@@ -498,7 +510,7 @@ func (d *WebhookDispatcher) safeDialContext(dialer *net.Dialer) func(ctx context
 			return nil, fmt.Errorf("blocked dial to cloud metadata host %q", cleanHost)
 		}
 
-		if ip := net.ParseIP(cleanHost); ip != nil {
+		if ip, ok := parseWebhookIP(cleanHost); ok {
 			if isBlockedSSRFIP(ip) {
 				return nil, fmt.Errorf("blocked dial to forbidden IP %q", ip.String())
 			}

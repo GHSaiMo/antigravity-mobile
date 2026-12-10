@@ -330,6 +330,7 @@ func TestVirtualNode_DualUpstreamAggregationRoutingWSAndGracefulOffline(t *testi
 
 	// 8. Virtual node cannot be removed via DELETE /gateway/hub/nodes/local-cli.
 	delReq := httptest.NewRequest(http.MethodDelete, "/gateway/hub/nodes/"+LocalCLINodeID, nil)
+	delReq.Host = "127.0.0.1:58900"
 	delReq.RemoteAddr = "127.0.0.1:55555"
 	rec = httptest.NewRecorder()
 	wrapped.ServeHTTP(rec, delReq)

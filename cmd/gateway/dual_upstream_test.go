@@ -289,6 +289,7 @@ func TestDualUpstreamGatewayEndToEnd(t *testing.T) {
 			rdr = bytes.NewReader(nil)
 		}
 		req := httptest.NewRequest(method, target, rdr)
+		req.Host = "127.0.0.1:58900"
 		req.RemoteAddr = "127.0.0.1:54321"
 		req.Header.Set("Authorization", "Bearer "+testTok)
 		for k, v := range headers {

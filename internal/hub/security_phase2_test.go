@@ -376,6 +376,7 @@ func TestPairConfirmCountsAttemptsOnLocalPreIssuedWithExplicitChallengeID(t *tes
 
 	// Issue a local pre-issued code (`mgy pair -hub`) via local admin endpoint.
 	issueReq := httptest.NewRequest(http.MethodPost, "/api/v1/hub/pair-code", nil)
+	issueReq.Host = "127.0.0.1:58900"
 	issueReq.RemoteAddr = "127.0.0.1:49999"
 	issueRec := httptest.NewRecorder()
 	handler.ServeHTTP(issueRec, issueReq)

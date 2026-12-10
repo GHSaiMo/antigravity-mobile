@@ -592,6 +592,7 @@ func TestIssue54_DeleteNodeByDisplayNameCleansWatcherStateAndIndices(t *testing.
 
 	// Delete using DisplayName ("MacStudio") instead of canonical ID ("mac-studio-abc123").
 	req := httptest.NewRequest(http.MethodDelete, "/gateway/hub/nodes/MacStudio", nil)
+	req.Host = "127.0.0.1:58900"
 	req.RemoteAddr = "127.0.0.1:54321"
 	req = req.WithContext(context.WithValue(req.Context(), auth.DeviceContextKey, &auth.PairedDevice{
 		DeviceID: "admin-local",

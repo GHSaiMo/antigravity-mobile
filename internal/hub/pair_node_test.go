@@ -333,6 +333,7 @@ func TestLocalPairCodeAndSecurityGuards(t *testing.T) {
 
 	// 3. Background-host `mgy pair -hub` flow: local loopback issues code -> Hub confirms without challenge_id.
 	codeReq := httptest.NewRequest(http.MethodPost, "/api/v1/hub/pair-code", nil)
+	codeReq.Host = "127.0.0.1:58900"
 	codeReq.RemoteAddr = "127.0.0.1:41000"
 	codeRec := httptest.NewRecorder()
 	handler.ServeHTTP(codeRec, codeReq)
@@ -360,6 +361,7 @@ func TestLocalPairCodeAndSecurityGuards(t *testing.T) {
 
 	// GET /api/v1/hub/links returns redacted view (never leaks node_token).
 	linksReq := httptest.NewRequest(http.MethodGet, "/api/v1/hub/links", nil)
+	linksReq.Host = "127.0.0.1:58900"
 	linksReq.RemoteAddr = "127.0.0.1:43000"
 	linksRec := httptest.NewRecorder()
 	handler.ServeHTTP(linksRec, linksReq)
