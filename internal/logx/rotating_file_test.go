@@ -1,6 +1,8 @@
 package logx
 
 import (
+	"io"
+	"log"
 	"os"
 	"path/filepath"
 	"strings"
@@ -44,5 +46,36 @@ func TestRotatingFileWriterRotatesOnSizeLimit(t *testing.T) {
 	}
 	if string(active) != line2 {
 		t.Fatalf("active = %q, want %q", string(active), line2)
+	}
+}
+
+func TestSyncOnErrorFlushesRotatingFileImmediately(t *testing.T) {
+	for _, format := range []string{"", "json"} {
+		t.Run("format="+format, func(t *testing.T) {
+			t.Setenv("MULTIGRAVITY_LOG_LEVEL", "info")
+			t.Setenv("MULTIGRAVITY_LOG_FORMAT", format)
+
+			dir := t.TempDir()
+			logPath := filepath.Join(dir, "logs", "service.log")
+			rot, err := NewRotatingFileWriter(logPath, DefaultLogMaxBytes)
+			if err != nil {
+				t.Fatalf("NewRotatingFileWriter: %v", err)
+			}
+			defer rot.Close()
+
+			Init(SyncMultiWriter(io.Discard, rot))
+
+			// Simulates log.Fatalf (which logs via std log bridge and immediately exits without Close()).
+			log.Printf("❌ Failed to bind server address :58900: address already in use")
+
+			// Must already be flushed to disk without waiting for the 200ms async ticker or Close().
+			raw, err := os.ReadFile(logPath)
+			if err != nil {
+				t.Fatalf("read service.log immediately after error log: %v", err)
+			}
+			if !strings.Contains(string(raw), "Failed to bind server address :58900") {
+				t.Fatalf("expected error log to be flushed synchronously to disk, got: %q", string(raw))
+			}
+		})
 	}
 }

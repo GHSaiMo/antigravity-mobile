@@ -20,12 +20,106 @@ import (
 	"sync"
 )
 
+type syncer interface {
+	Sync() error
+}
+
+type syncMultiWriter struct {
+	writers []io.Writer
+}
+
+// SyncMultiWriter returns an io.Writer that duplicates writes to all non-nil writers
+// and forwards Sync() to any underlying writer implementing Sync() error (such as RotatingFileWriter).
+func SyncMultiWriter(writers ...io.Writer) io.Writer {
+	out := make([]io.Writer, 0, len(writers))
+	for _, w := range writers {
+		if w != nil {
+			out = append(out, w)
+		}
+	}
+	return &syncMultiWriter{writers: out}
+}
+
+func (m *syncMultiWriter) Write(p []byte) (int, error) {
+	for _, w := range m.writers {
+		n, err := w.Write(p)
+		if err != nil {
+			return n, err
+		}
+		if n != len(p) {
+			return n, io.ErrShortWrite
+		}
+	}
+	return len(p), nil
+}
+
+func (m *syncMultiWriter) Sync() error {
+	var firstErr error
+	for _, w := range m.writers {
+		if s, ok := w.(syncer); ok {
+			if err := s.Sync(); err != nil && firstErr == nil {
+				firstErr = err
+			}
+		}
+	}
+	return firstErr
+}
+
+var (
+	activeSyncerMu sync.RWMutex
+	activeSyncer   syncer
+)
+
+// Sync synchronously flushes the currently active logger output if it supports Sync().
+func Sync() error {
+	activeSyncerMu.RLock()
+	s := activeSyncer
+	activeSyncerMu.RUnlock()
+	if s == nil {
+		return nil
+	}
+	return s.Sync()
+}
+
+type syncOnErrorHandler struct {
+	inner slog.Handler
+	s     syncer
+}
+
+func (h *syncOnErrorHandler) Enabled(ctx context.Context, l slog.Level) bool {
+	return h.inner.Enabled(ctx, l)
+}
+
+func (h *syncOnErrorHandler) Handle(ctx context.Context, r slog.Record) error {
+	err := h.inner.Handle(ctx, r)
+	if r.Level >= slog.LevelError && h.s != nil {
+		_ = h.s.Sync()
+	}
+	return err
+}
+
+func (h *syncOnErrorHandler) WithAttrs(attrs []slog.Attr) slog.Handler {
+	return &syncOnErrorHandler{inner: h.inner.WithAttrs(attrs), s: h.s}
+}
+
+func (h *syncOnErrorHandler) WithGroup(name string) slog.Handler {
+	return &syncOnErrorHandler{inner: h.inner.WithGroup(name), s: h.s}
+}
+
 // Init installs the default slog logger writing to w (and the in-memory diagnostic ring buffer)
 // and bridges the standard library logger into it. It returns the configured logger.
 func Init(w io.Writer) *slog.Logger {
 	if w == nil {
 		w = os.Stderr
 	}
+	var outSyncer syncer
+	if s, ok := w.(syncer); ok {
+		outSyncer = s
+	}
+	activeSyncerMu.Lock()
+	activeSyncer = outSyncer
+	activeSyncerMu.Unlock()
+
 	level := levelFromEnv()
 	var h slog.Handler
 	if strings.EqualFold(os.Getenv("MULTIGRAVITY_LOG_FORMAT"), "json") {
@@ -39,6 +133,9 @@ func Init(w io.Writer) *slog.Logger {
 			ring = defaultRing
 		}
 		h = newCompactHandlerWithRing(w, ring, level)
+	}
+	if outSyncer != nil {
+		h = &syncOnErrorHandler{inner: h, s: outSyncer}
 	}
 	logger := slog.New(h)
 	slog.SetDefault(logger)

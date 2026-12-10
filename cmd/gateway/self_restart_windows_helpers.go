@@ -2,16 +2,22 @@ package main
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 
 	"antigravity-mobile/internal/service"
 )
 
 const (
-	winWMIResultPrefix   = "MGY_WMI_RESULT:"
-	winOneShotOKMarker   = "MGY_ONESHOT_OK"
-	winRestartOnceSuffix = "RestartOnce"
+	winWMIResultPrefix          = "MGY_WMI_RESULT:"
+	winOneShotOKMarker          = "MGY_ONESHOT_OK"
+	winRestartOnceSuffix        = "RestartOnce"
+	winRestartScriptFilePrefix  = "mgy-restart-"
+	winRestartScriptFileSuffix  = ".ps1"
+	winRestartScriptStaleMaxAge = 10 * time.Minute
 )
 
 func escapePowerShellSingleQuoted(s string) string {
@@ -26,21 +32,137 @@ func windowsRestartOnceTaskName(taskName string) string {
 	return name + winRestartOnceSuffix
 }
 
-// buildWindowsSpawnStartProcessLines emits PowerShell statements that launch target with
-// Win32-quoted arguments via a single string -ArgumentList (PowerShell 5.1 joins string[]
-// -ArgumentList elements with plain spaces without quoting args that contain spaces).
+// buildWindowsScriptStager emits a compact (~240-char) PowerShell stager suitable for
+// -EncodedCommand that reads scriptPath as UTF-8, executes it in-memory (immune to
+// ExecutionPolicy GPO restrictions and PowerShell 5.1 ANSI-vs-UTF-8 BOM parsing bugs),
+// and unconditionally deletes scriptPath in a finally block.
+// Using a tiny stager keeps every WMI and one-shot Task Scheduler command line far below
+// the Windows CreateProcessW 32,767-character hard limit.
+func buildWindowsScriptStager(scriptPath string) string {
+	return fmt.Sprintf(
+		"$ErrorActionPreference='SilentlyContinue'\n"+
+			"$mgySp=%s\n"+
+			"try{\n"+
+			"  $mgyCode=[System.IO.File]::ReadAllText($mgySp,[System.Text.Encoding]::UTF8)\n"+
+			"  &([scriptblock]::Create($mgyCode))\n"+
+			"}finally{\n"+
+			"  Remove-Item -LiteralPath $mgySp -Force -ErrorAction SilentlyContinue\n"+
+			"}\n",
+		escapePowerShellSingleQuoted(strings.TrimSpace(scriptPath)),
+	)
+}
+
+// writeWindowsRestartHelperScriptFile persists a self-restart helper PowerShell script as UTF-8
+// inside preferredDir (falling back to os.TempDir()) with owner-only permissions and cleans up
+// any stale leftover restart scripts older than winRestartScriptStaleMaxAge.
+func writeWindowsRestartHelperScriptFile(preferredDir, script string) (string, error) {
+	dir := strings.TrimSpace(preferredDir)
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			dir = ""
+		}
+	}
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	cleanupStaleWindowsRestartScripts(dir, time.Now())
+
+	f, err := os.CreateTemp(dir, winRestartScriptFilePrefix+"*"+winRestartScriptFileSuffix)
+	if err != nil {
+		if dir != os.TempDir() {
+			dir = os.TempDir()
+			f, err = os.CreateTemp(dir, winRestartScriptFilePrefix+"*"+winRestartScriptFileSuffix)
+		}
+		if err != nil {
+			return "", fmt.Errorf("create restart helper script: %w", err)
+		}
+	}
+	path := f.Name()
+	_ = os.Chmod(path, 0600)
+	if _, err := f.WriteString(script); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", fmt.Errorf("write restart helper script: %w", err)
+	}
+	if err := f.Sync(); err != nil {
+		_ = f.Close()
+		_ = os.Remove(path)
+		return "", fmt.Errorf("sync restart helper script: %w", err)
+	}
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("close restart helper script: %w", err)
+	}
+	if abs, absErr := filepath.Abs(path); absErr == nil && abs != "" {
+		path = abs
+	}
+	return path, nil
+}
+
+func cleanupStaleWindowsRestartScripts(dir string, now time.Time) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return
+	}
+	for _, entry := range entries {
+		if entry.IsDir() {
+			continue
+		}
+		name := entry.Name()
+		if !strings.HasPrefix(name, winRestartScriptFilePrefix) || !strings.HasSuffix(name, winRestartScriptFileSuffix) {
+			continue
+		}
+		info, err := entry.Info()
+		if err != nil {
+			continue
+		}
+		if now.Sub(info.ModTime()) > winRestartScriptStaleMaxAge {
+			_ = os.Remove(filepath.Join(dir, name))
+		}
+	}
+}
+
+// buildWindowsHelperLogLines emits a best-effort Write-MgyLog function that appends UTF-8
+// diagnostic lines to logPath using FileShare.ReadWrite so it never contends with mgy.exe.
+func buildWindowsHelperLogLines(logPath string) string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "$mgyLog = %s\n", escapePowerShellSingleQuoted(strings.TrimSpace(logPath)))
+	sb.WriteString("function Write-MgyLog([string]$msg) {\n")
+	sb.WriteString("  if ([string]::IsNullOrWhiteSpace($mgyLog)) { return }\n")
+	sb.WriteString("  try {\n")
+	sb.WriteString("    $line = (Get-Date).ToString('HH:mm:ss') + ' [SelfRestartHelper] ' + $msg + \"`r`n\"\n")
+	sb.WriteString("    $bytes = [System.Text.Encoding]::UTF8.GetBytes($line)\n")
+	sb.WriteString("    $fs = New-Object System.IO.FileStream($mgyLog, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)\n")
+	sb.WriteString("    try { $fs.Write($bytes, 0, $bytes.Length) } finally { $fs.Dispose() }\n")
+	sb.WriteString("  } catch {}\n")
+	sb.WriteString("}\n")
+	return sb.String()
+}
+
+// buildWindowsSpawnStartProcessLines emits PowerShell statements that launch target via
+// .NET ProcessStartInfo (UseShellExecute=$false, CreateNoWindow=$true), invoking CreateProcessW
+// directly without Explorer/ShellExecuteEx dependencies so it works reliably in both Session 0
+// (WMI/S4U) and interactive Session 1 contexts.
 func buildWindowsSpawnStartProcessLines(target string, args []string, workDir string) string {
 	var sb strings.Builder
 	fmt.Fprintf(&sb, "$mgyExe = %s\n", escapePowerShellSingleQuoted(target))
-	sb.WriteString("$mgyParams = @{ FilePath = $mgyExe; WindowStyle = 'Hidden' }\n")
+	sb.WriteString("$mgyPsi = New-Object System.Diagnostics.ProcessStartInfo\n")
+	sb.WriteString("$mgyPsi.FileName = $mgyExe\n")
+	sb.WriteString("$mgyPsi.UseShellExecute = $false\n")
+	sb.WriteString("$mgyPsi.CreateNoWindow = $true\n")
 	if len(args) > 0 {
-		fmt.Fprintf(&sb, "$mgyParams.ArgumentList = %s\n", escapePowerShellSingleQuoted(service.FormatWindowsArgs(args)))
+		fmt.Fprintf(&sb, "$mgyPsi.Arguments = %s\n", escapePowerShellSingleQuoted(service.FormatWindowsArgs(args)))
 	}
 	if wd := strings.TrimSpace(workDir); wd != "" {
 		fmt.Fprintf(&sb, "$mgyWd = %s\n", escapePowerShellSingleQuoted(wd))
-		sb.WriteString("if (Test-Path -LiteralPath $mgyWd) { $mgyParams.WorkingDirectory = $mgyWd }\n")
+		sb.WriteString("if (Test-Path -LiteralPath $mgyWd) { $mgyPsi.WorkingDirectory = $mgyWd }\n")
 	}
-	sb.WriteString("Start-Process @mgyParams\n")
+	sb.WriteString("try {\n")
+	sb.WriteString("  $mgyProc = [System.Diagnostics.Process]::Start($mgyPsi)\n")
+	sb.WriteString("  if ($null -ne $mgyProc) { Write-MgyLog ('Direct spawn started pid=' + $mgyProc.Id + ' exe=' + $mgyExe) } else { Write-MgyLog ('Direct spawn returned null for ' + $mgyExe) }\n")
+	sb.WriteString("} catch {\n")
+	sb.WriteString("  Write-MgyLog ('Direct spawn failed: ' + $_.Exception.Message)\n")
+	sb.WriteString("}\n")
 	return sb.String()
 }
 
@@ -48,16 +170,19 @@ func buildWindowsSpawnStartProcessLines(target string, args []string, workDir st
 // for the old gateway PID to exit, waits until Windows Task Scheduler transitions the task out
 // of TASK_STATE_RUNNING (4) (calling Stop(0) if a lingering wrapper/child keeps it stuck) so
 // MultipleInstancesPolicy=IgnoreNew will not drop the restart, triggers the scheduled task via
-// COM (with schtasks fallback), falls back to directly spawning fallbackTarget if Task Scheduler
-// restart fails (e.g. LeastPrivilege process cannot trigger an Admin-created S4U task), and
-// cleans up any temporary one-shot task.
-func buildWindowsTaskRestartHelperScript(pid int, taskName, onceTaskName, fallbackTarget string, fallbackArgs []string, fallbackWorkDir string) string {
+// COM (with schtasks fallback), falls back to Session-0-safe direct spawn if Task Scheduler
+// restart fails (e.g. LeastPrivilege process cannot trigger an Admin-created task), logs key
+// milestones and failures to logPath, and cleans up any temporary one-shot task.
+func buildWindowsTaskRestartHelperScript(pid int, taskName, onceTaskName, fallbackTarget string, fallbackArgs []string, fallbackWorkDir, logPath string) string {
 	escTask := escapePowerShellSingleQuoted(taskName)
 	var sb strings.Builder
 	sb.WriteString("$ProgressPreference = 'SilentlyContinue'\n")
 	sb.WriteString("$ErrorActionPreference = 'SilentlyContinue'\n")
+	sb.WriteString(buildWindowsHelperLogLines(logPath))
+	fmt.Fprintf(&sb, "Write-MgyLog ('Started helper pid=' + $PID + ' wait_pid=%d task=' + %s)\n", pid, escTask)
 	if pid > 0 {
 		fmt.Fprintf(&sb, "try { Wait-Process -Id %d -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n", pid)
+		fmt.Fprintf(&sb, "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { Write-MgyLog 'Old process %d still alive after 20s wait' }\n", pid, pid)
 	}
 	sb.WriteString("$svc = $null\n")
 	sb.WriteString("$folder = $null\n")
@@ -67,14 +192,17 @@ func buildWindowsTaskRestartHelperScript(pid int, taskName, onceTaskName, fallba
 	sb.WriteString("  $svc.Connect()\n")
 	sb.WriteString("  $folder = $svc.GetFolder('\\')\n")
 	fmt.Fprintf(&sb, "  $task = $folder.GetTask(%s)\n", escTask)
-	sb.WriteString("} catch {}\n")
+	sb.WriteString("} catch {\n")
+	sb.WriteString("  Write-MgyLog ('Schedule.Service GetTask failed: ' + $_.Exception.Message)\n")
+	sb.WriteString("}\n")
 	sb.WriteString("if ($null -ne $task) {\n")
 	sb.WriteString("  for ($i = 0; $i -lt 40; $i++) {\n")
 	sb.WriteString("    if ([int]$task.State -ne 4) { break }\n")
 	sb.WriteString("    Start-Sleep -Milliseconds 250\n")
 	sb.WriteString("  }\n")
 	sb.WriteString("  if ([int]$task.State -eq 4) {\n")
-	fmt.Fprintf(&sb, "    try { $task.Stop(0) } catch { & schtasks.exe /end /tn %s | Out-Null }\n", escTask)
+	sb.WriteString("    Write-MgyLog 'Task still Running after old PID exit; calling Stop(0)'\n")
+	fmt.Fprintf(&sb, "    try { $task.Stop(0) } catch { & schtasks.exe /end /tn %s 2>&1 | Out-Null }\n", escTask)
 	sb.WriteString("    for ($j = 0; $j -lt 20; $j++) {\n")
 	sb.WriteString("      if ([int]$task.State -ne 4) { break }\n")
 	sb.WriteString("      Start-Sleep -Milliseconds 250\n")
@@ -86,46 +214,63 @@ func buildWindowsTaskRestartHelperScript(pid int, taskName, onceTaskName, fallba
 	sb.WriteString("for ($try = 0; $try -lt 4; $try++) {\n")
 	sb.WriteString("  if ($null -ne $task) {\n")
 	sb.WriteString("    if ([int]$task.State -eq 4) {\n")
-	fmt.Fprintf(&sb, "      try { $task.Stop(0) } catch { & schtasks.exe /end /tn %s | Out-Null }\n", escTask)
+	fmt.Fprintf(&sb, "      try { $task.Stop(0) } catch { & schtasks.exe /end /tn %s 2>&1 | Out-Null }\n", escTask)
 	sb.WriteString("      Start-Sleep -Milliseconds 500\n")
 	sb.WriteString("    }\n")
 	sb.WriteString("    $rt = $null\n")
-	sb.WriteString("    try { $rt = $task.Run($null) } catch { $rt = $null }\n")
+	sb.WriteString("    try { $rt = $task.Run($null) } catch { Write-MgyLog ('COM task.Run failed (try=' + $try + '): ' + $_.Exception.Message); $rt = $null }\n")
 	sb.WriteString("    if ($null -ne $rt) {\n")
-	sb.WriteString("      Start-Sleep -Milliseconds 600\n")
-	sb.WriteString("      if ([int]$task.State -eq 4) { $restarted = $true; break }\n")
+	sb.WriteString("      for ($w = 0; $w -lt 5; $w++) {\n")
+	sb.WriteString("        Start-Sleep -Milliseconds 300\n")
+	sb.WriteString("        if ([int]$task.State -eq 4) { $restarted = $true; break }\n")
+	sb.WriteString("      }\n")
+	sb.WriteString("      if ($restarted) { Write-MgyLog ('Task restarted via COM (try=' + $try + ')'); break }\n")
+	sb.WriteString("      Write-MgyLog ('COM task.Run returned handle but task.State=' + [int]$task.State)\n")
 	sb.WriteString("    }\n")
-	fmt.Fprintf(&sb, "    & schtasks.exe /run /tn %s | Out-Null\n", escTask)
+	fmt.Fprintf(&sb, "    $schOut = (& schtasks.exe /run /tn %s 2>&1 | Out-String).Trim()\n", escTask)
 	sb.WriteString("    if ($LASTEXITCODE -eq 0) {\n")
-	sb.WriteString("      Start-Sleep -Milliseconds 600\n")
-	sb.WriteString("      if ([int]$task.State -eq 4) { $restarted = $true; break }\n")
+	sb.WriteString("      for ($w = 0; $w -lt 5; $w++) {\n")
+	sb.WriteString("        Start-Sleep -Milliseconds 300\n")
+	sb.WriteString("        if ([int]$task.State -eq 4) { $restarted = $true; break }\n")
+	sb.WriteString("      }\n")
+	sb.WriteString("      if ($restarted) { Write-MgyLog ('Task restarted via schtasks (try=' + $try + ')'); break }\n")
+	sb.WriteString("      Write-MgyLog ('schtasks /run exited 0 but task.State=' + [int]$task.State)\n")
+	sb.WriteString("    } else {\n")
+	sb.WriteString("      Write-MgyLog ('schtasks /run failed (try=' + $try + ' code=' + $LASTEXITCODE + '): ' + $schOut)\n")
 	sb.WriteString("    }\n")
 	sb.WriteString("    Start-Sleep -Milliseconds 600\n")
 	sb.WriteString("  } else {\n")
-	fmt.Fprintf(&sb, "    & schtasks.exe /run /tn %s | Out-Null\n", escTask)
-	sb.WriteString("    if ($LASTEXITCODE -eq 0) { $restarted = $true; break }\n")
+	fmt.Fprintf(&sb, "    $schOut = (& schtasks.exe /run /tn %s 2>&1 | Out-String).Trim()\n", escTask)
+	sb.WriteString("    if ($LASTEXITCODE -eq 0) { Write-MgyLog ('Task restarted via schtasks without COM (try=' + $try + ')'); $restarted = $true; break }\n")
+	sb.WriteString("    Write-MgyLog ('schtasks /run failed without COM (try=' + $try + ' code=' + $LASTEXITCODE + '): ' + $schOut)\n")
 	sb.WriteString("    Start-Sleep -Milliseconds 600\n")
 	sb.WriteString("  }\n")
 	sb.WriteString("}\n")
 	if strings.TrimSpace(fallbackTarget) != "" {
 		sb.WriteString("if (-not $restarted) {\n")
+		sb.WriteString("  Write-MgyLog 'Scheduled task restart unsuccessful; falling back to direct spawn'\n")
 		for _, line := range strings.Split(strings.TrimRight(buildWindowsSpawnStartProcessLines(strings.TrimSpace(fallbackTarget), fallbackArgs, fallbackWorkDir), "\n"), "\n") {
 			sb.WriteString("  " + line + "\n")
 		}
 		sb.WriteString("}\n")
+	} else {
+		sb.WriteString("if (-not $restarted) { Write-MgyLog 'Scheduled task restart unsuccessful and no direct fallback configured' }\n")
 	}
 	if strings.TrimSpace(onceTaskName) != "" {
-		fmt.Fprintf(&sb, "if ($null -ne $folder) { try { $folder.DeleteTask(%s, 0) } catch {} }\n", escapePowerShellSingleQuoted(strings.TrimSpace(onceTaskName)))
+		escOnce := escapePowerShellSingleQuoted(strings.TrimSpace(onceTaskName))
+		fmt.Fprintf(&sb, "if ($null -ne $folder) { try { $folder.DeleteTask(%s, 0) } catch { & schtasks.exe /delete /tn %s /f 2>&1 | Out-Null } } else { & schtasks.exe /delete /tn %s /f 2>&1 | Out-Null }\n", escOnce, escOnce, escOnce)
 	}
 	return sb.String()
 }
 
 // buildWindowsSpawnRestartHelperScript builds the detached PowerShell helper script used when
 // mgy.exe is running standalone (or under zero-admin HKCU Run) rather than Windows Task Scheduler.
-func buildWindowsSpawnRestartHelperScript(pid int, target string, args []string, workDir string) string {
+func buildWindowsSpawnRestartHelperScript(pid int, target string, args []string, workDir, logPath string) string {
 	var sb strings.Builder
 	sb.WriteString("$ProgressPreference = 'SilentlyContinue'\n")
 	sb.WriteString("$ErrorActionPreference = 'SilentlyContinue'\n")
+	sb.WriteString(buildWindowsHelperLogLines(logPath))
+	fmt.Fprintf(&sb, "Write-MgyLog ('Started spawn helper pid=' + $PID + ' wait_pid=%d')\n", pid)
 	if pid > 0 {
 		fmt.Fprintf(&sb, "try { Wait-Process -Id %d -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n", pid)
 	}
@@ -188,18 +333,21 @@ func parseWindowsWMILaunchOutput(stdout string) (returnValue int, pid int, ok bo
 }
 
 // buildWindowsOneShotTaskScript builds a fallback PowerShell script that registers a short-lived
-// one-shot scheduled task mirroring the main task's Principal (UserId, LogonType, RunLevel).
-// Because Task Scheduler launches the one-shot task in its own Job Object after a 2-second delay,
-// it survives the termination of the main task's Job Object even when WMI is unavailable.
+// one-shot scheduled task mirroring the main task's Principal (UserId, LogonType, RunLevel), or
+// falling back to the current user's InteractiveToken if the main task is unreadable or S4U
+// registration is denied. Stores $psArgs in a single variable so the outer encoded command stays
+// compact and never approaches the Windows CreateProcessW 32,767-character limit.
 func buildWindowsOneShotTaskScript(taskName, onceTaskName, helperEncodedCmd, conhostPath string) string {
 	psArgs := fmt.Sprintf("-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand %s", strings.TrimSpace(helperEncodedCmd))
 	var sb strings.Builder
 	sb.WriteString("$ProgressPreference = 'SilentlyContinue'\n")
 	sb.WriteString("$ErrorActionPreference = 'Stop'\n")
+	fmt.Fprintf(&sb, "$psArgs = %s\n", escapePowerShellSingleQuoted(psArgs))
 	sb.WriteString("$svc = New-Object -ComObject Schedule.Service\n")
 	sb.WriteString("$svc.Connect()\n")
 	sb.WriteString("$folder = $svc.GetFolder('\\')\n")
-	fmt.Fprintf(&sb, "$orig = $folder.GetTask(%s)\n", escapePowerShellSingleQuoted(taskName))
+	sb.WriteString("$orig = $null\n")
+	fmt.Fprintf(&sb, "try { $orig = $folder.GetTask(%s) } catch { $orig = $null }\n", escapePowerShellSingleQuoted(taskName))
 	sb.WriteString("$td = $svc.NewTask(0)\n")
 	sb.WriteString("$td.Settings.Enabled = $true\n")
 	sb.WriteString("$td.Settings.Hidden = $true\n")
@@ -207,9 +355,15 @@ func buildWindowsOneShotTaskScript(taskName, onceTaskName, helperEncodedCmd, con
 	sb.WriteString("$td.Settings.DisallowStartIfOnBatteries = $false\n")
 	sb.WriteString("$td.Settings.StopIfGoingOnBatteries = $false\n")
 	sb.WriteString("$td.Settings.StartWhenAvailable = $true\n")
-	sb.WriteString("$td.Principal.UserId = $orig.Definition.Principal.UserId\n")
-	sb.WriteString("$td.Principal.LogonType = $orig.Definition.Principal.LogonType\n")
-	sb.WriteString("$td.Principal.RunLevel = $orig.Definition.Principal.RunLevel\n")
+	sb.WriteString("if ($null -ne $orig) {\n")
+	sb.WriteString("  $td.Principal.UserId = $orig.Definition.Principal.UserId\n")
+	sb.WriteString("  $td.Principal.LogonType = $orig.Definition.Principal.LogonType\n")
+	sb.WriteString("  $td.Principal.RunLevel = $orig.Definition.Principal.RunLevel\n")
+	sb.WriteString("} else {\n")
+	sb.WriteString("  $td.Principal.UserId = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name\n")
+	sb.WriteString("  $td.Principal.LogonType = 3\n")
+	sb.WriteString("  $td.Principal.RunLevel = 0\n")
+	sb.WriteString("}\n")
 	sb.WriteString("$tr = $td.Triggers.Create(1)\n")
 	sb.WriteString("$start = (Get-Date).AddSeconds(2)\n")
 	sb.WriteString("$tr.StartBoundary = $start.ToString('yyyy-MM-ddTHH:mm:ss')\n")
@@ -219,14 +373,14 @@ func buildWindowsOneShotTaskScript(taskName, onceTaskName, helperEncodedCmd, con
 		fmt.Fprintf(&sb, "$conhost = %s\n", escapePowerShellSingleQuoted(ch))
 		sb.WriteString("if ([int]$td.Principal.LogonType -eq 3 -and (Test-Path -LiteralPath $conhost)) {\n")
 		sb.WriteString("  $act.Path = $conhost\n")
-		fmt.Fprintf(&sb, "  $act.Arguments = %s\n", escapePowerShellSingleQuoted("--headless powershell.exe "+psArgs))
+		sb.WriteString("  $act.Arguments = '--headless powershell.exe ' + $psArgs\n")
 		sb.WriteString("} else {\n")
 		sb.WriteString("  $act.Path = 'powershell.exe'\n")
-		fmt.Fprintf(&sb, "  $act.Arguments = %s\n", escapePowerShellSingleQuoted(psArgs))
+		sb.WriteString("  $act.Arguments = $psArgs\n")
 		sb.WriteString("}\n")
 	} else {
 		sb.WriteString("$act.Path = 'powershell.exe'\n")
-		fmt.Fprintf(&sb, "$act.Arguments = %s\n", escapePowerShellSingleQuoted(psArgs))
+		sb.WriteString("$act.Arguments = $psArgs\n")
 	}
 	sb.WriteString("try {\n")
 	fmt.Fprintf(&sb, "  $folder.RegisterTaskDefinition(%s, $td, 6, $null, $null, $td.Principal.LogonType) | Out-Null\n", escapePowerShellSingleQuoted(onceTaskName))
@@ -239,7 +393,7 @@ func buildWindowsOneShotTaskScript(taskName, onceTaskName, helperEncodedCmd, con
 	if ch := strings.TrimSpace(conhostPath); ch != "" {
 		sb.WriteString("    if (Test-Path -LiteralPath $conhost) {\n")
 		sb.WriteString("      $act.Path = $conhost\n")
-		fmt.Fprintf(&sb, "      $act.Arguments = %s\n", escapePowerShellSingleQuoted("--headless powershell.exe "+psArgs))
+		sb.WriteString("      $act.Arguments = '--headless powershell.exe ' + $psArgs\n")
 		sb.WriteString("    }\n")
 	}
 	fmt.Fprintf(&sb, "    $folder.RegisterTaskDefinition(%s, $td, 6, $null, $null, 3) | Out-Null\n", escapePowerShellSingleQuoted(onceTaskName))

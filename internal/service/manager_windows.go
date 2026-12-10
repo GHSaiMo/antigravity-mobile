@@ -296,7 +296,17 @@ func (m *windowsManager) registerTaskXML(ctx context.Context, cfg InstallConfig,
 	if err != nil {
 		return fmt.Errorf("schtasks /create failed: %w (%s)", err, strings.TrimSpace(out))
 	}
+	if isWindowsElevated() && strings.TrimSpace(spec.UserID) != "" {
+		// Best-effort: grant the task's own user Read+Execute (GRGX, no Write) on this task so
+		// the non-elevated LeastPrivilege gateway process can query and restart itself cleanly.
+		m.grantTaskUserExecuteACL(ctx, spec.UserID)
+	}
 	return nil
+}
+
+func (m *windowsManager) grantTaskUserExecuteACL(ctx context.Context, userID string) {
+	encoded := EncodePowerShellCommand(BuildWindowsTaskGrantUserExecuteACLScript(m.taskName, userID))
+	_, _ = runHiddenStdout(ctx, 10*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
 }
 
 func (m *windowsManager) Uninstall(ctx context.Context) (bool, error) {

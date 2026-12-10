@@ -427,6 +427,82 @@ func localControlHost() string {
 	return "127.0.0.1"
 }
 
+const (
+	startupAcquireRetryWindow   = 3 * time.Second
+	startupAcquireRetryInterval = 150 * time.Millisecond
+	winWSAEADDRINUSE            = syscall.Errno(10048)
+)
+
+func isAddrInUseError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, syscall.EADDRINUSE) {
+		return true
+	}
+	var errno syscall.Errno
+	if errors.As(err, &errno) && runtime.GOOS == "windows" && errno == winWSAEADDRINUSE {
+		return true
+	}
+	lower := strings.ToLower(err.Error())
+	return strings.Contains(lower, "address already in use") ||
+		strings.Contains(lower, "only one usage of each socket address")
+}
+
+// acquireInstanceLockWithRetry absorbs brief OS handle-release races during gateway self-restart
+// handover while preserving fast failure for non-contention errors.
+func acquireInstanceLockWithRetry(dataDir string, window, interval time.Duration) (*instanceLock, error) {
+	lock, err := acquireInstanceLock(dataDir)
+	if err == nil || !errors.Is(err, ErrInstanceAlreadyRunning) || window <= 0 {
+		return lock, err
+	}
+	if interval <= 0 {
+		interval = 100 * time.Millisecond
+	}
+	deadline := time.Now().Add(window)
+	attempts := 1
+	for time.Now().Before(deadline) {
+		time.Sleep(interval)
+		attempts++
+		lock, err = acquireInstanceLock(dataDir)
+		if err == nil {
+			slog.Info("🔓 [Startup] Acquired gateway instance lock after brief restart contention", "attempts", attempts)
+			return lock, nil
+		}
+		if !errors.Is(err, ErrInstanceAlreadyRunning) {
+			return nil, err
+		}
+	}
+	return nil, err
+}
+
+// listenWithTransientRetry retries net.Listen briefly when the port is momentarily busy
+// (EADDRINUSE / WSAEADDRINUSE) during process handover on self-restart.
+func listenWithTransientRetry(network, address string, window, interval time.Duration) (net.Listener, error) {
+	ln, err := net.Listen(network, address)
+	if err == nil || !isAddrInUseError(err) || window <= 0 {
+		return ln, err
+	}
+	if interval <= 0 {
+		interval = 100 * time.Millisecond
+	}
+	deadline := time.Now().Add(window)
+	attempts := 1
+	for time.Now().Before(deadline) {
+		time.Sleep(interval)
+		attempts++
+		ln, err = net.Listen(network, address)
+		if err == nil {
+			slog.Info("🔌 [Startup] Bound gateway listener after brief port release delay", "addr", address, "attempts", attempts)
+			return ln, nil
+		}
+		if !isAddrInUseError(err) {
+			return nil, err
+		}
+	}
+	return nil, err
+}
+
 func runGatewayServer(args []string) {
 	runGatewayServerWithMode(modeStandalone, args)
 }
@@ -908,7 +984,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 					_ = rotLog.Close()
 				}
 			}()
-			logx.Init(io.MultiWriter(os.Stderr, rotLog))
+			logx.Init(logx.SyncMultiWriter(os.Stderr, rotLog))
 		}
 	}
 
@@ -965,7 +1041,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	// Acquire a non-inheritable single-instance OS file lock for this data directory BEFORE
 	// binding TCP listeners or touching admin_token, preventing duplicate gateways from competing
 	// on credentials, SQLite stores, or tunnels. Released explicitly before performSelfRestart.
-	instLock, lockErr := acquireInstanceLock(activeDataDir)
+	instLock, lockErr := acquireInstanceLockWithRetry(activeDataDir, startupAcquireRetryWindow, startupAcquireRetryInterval)
 	if lockErr != nil {
 		if errors.Is(lockErr, ErrInstanceAlreadyRunning) {
 			detail := formatRunningInstanceDetail(activeDataDir)
@@ -1008,7 +1084,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		*port = boundPort
 	} else {
 		listenNet, listenAddr, ipv6Active = resolveListenSpec(*host, *port, *enableIPv6)
-		rawListener, err = net.Listen(listenNet, listenAddr)
+		rawListener, err = listenWithTransientRetry(listenNet, listenAddr, startupAcquireRetryWindow, startupAcquireRetryInterval)
 		if err != nil {
 			log.Fatalf("❌ Failed to bind server address %s (%s): %v", listenAddr, listenNet, err)
 		}
@@ -1039,7 +1115,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		}
 		var tlsNet string
 		tlsNet, tlsListenAddr, _ = resolveListenSpec(*host, *tlsPortFlag, *enableIPv6)
-		rawTLSListener, tlsErr = net.Listen(tlsNet, tlsListenAddr)
+		rawTLSListener, tlsErr = listenWithTransientRetry(tlsNet, tlsListenAddr, startupAcquireRetryWindow, startupAcquireRetryInterval)
 		if tlsErr != nil {
 			log.Fatalf("❌ Failed to bind native TLS address %s (%s): %v", tlsListenAddr, tlsNet, tlsErr)
 		}
@@ -1995,7 +2071,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	authHandler.SetAuthPolicy(authPolicy)
 
 	if auth.AuthDisabledRequested() && (authPolicy.TunnelEnabled || !authPolicy.ListenLoopback) {
-		log.Fatalf("AUTH_DISABLED is not allowed when a tunnel is enabled or the gateway is not loopback-only")
+		log.Fatalf("❌ AUTH_DISABLED is not allowed when a tunnel is enabled or the gateway is not loopback-only")
 	}
 
 	// 6 & 7. Build combined Root Router with Middleware
@@ -2137,13 +2213,13 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 
 	go func() {
 		if err := server.Serve(listener); err != nil && err != http.ErrServerClosed {
-			log.Fatalf("Server error: %v", err)
+			log.Fatalf("❌ Server error: %v", err)
 		}
 	}()
 	if tlsServer != nil && tlsListener != nil {
 		go func() {
 			if err := tlsServer.Serve(tlsListener); err != nil && err != http.ErrServerClosed && err != net.ErrClosed {
-				log.Fatalf("Native TLS server error: %v", err)
+				log.Fatalf("❌ Native TLS server error: %v", err)
 			}
 		}()
 	}

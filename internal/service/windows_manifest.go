@@ -421,10 +421,37 @@ func EncodePowerShellCommand(script string) string {
 	return base64.StdEncoding.EncodeToString(raw)
 }
 
+// BuildWindowsTaskGrantUserExecuteACLScript builds a PowerShell script that grants only
+// Read & Execute (0x1200A9 = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE, no Write/Modify) on
+// the registered scheduled task to userID's exact Windows SID. This allows a non-elevated
+// LeastPrivilege mgy.exe service process to query and restart its own Admin-registered task
+// during remote self-update without relaxing RunLevel=LeastPrivilege.
+func BuildWindowsTaskGrantUserExecuteACLScript(taskName, userID string) string {
+	escTask := strings.ReplaceAll(strings.TrimSpace(taskName), "'", "''")
+	escUser := strings.ReplaceAll(strings.TrimSpace(userID), "'", "''")
+	return fmt.Sprintf(
+		"$ProgressPreference = 'SilentlyContinue'\n"+
+			"$ErrorActionPreference = 'Stop'\n"+
+			"$svc = New-Object -ComObject Schedule.Service\n"+
+			"$svc.Connect()\n"+
+			"$task = $svc.GetFolder('\\').GetTask('%s')\n"+
+			"$sid = (New-Object System.Security.Principal.NTAccount('%s')).Translate([System.Security.Principal.SecurityIdentifier])\n"+
+			"$sddl = $task.GetSecurityDescriptor(0x4)\n"+
+			"$sd = New-Object System.Security.AccessControl.CommonSecurityDescriptor($false, $false, $sddl)\n"+
+			"$sd.DiscretionaryAcl.AddAccess([System.Security.AccessControl.AccessControlType]::Allow, $sid, 0x1200A9, [System.Security.AccessControl.InheritanceFlags]::None, [System.Security.AccessControl.PropagationFlags]::None)\n"+
+			"$newSddl = $sd.GetSddlForm([System.Security.AccessControl.AccessControlSections]::Access)\n"+
+			"$task.SetSecurityDescriptor($newSddl, 0)\n"+
+			"Write-Output 'MGY_ACL_OK'\n",
+		escTask,
+		escUser,
+	)
+}
+
 // BuildWindowsTaskStateCOMScript builds a lightweight locale-independent PowerShell script
 // that queries the Task Scheduler 2.0 COM object (Schedule.Service) directly without loading
-// the heavy ScheduledTasks CIM module. It outputs either the numeric TASK_STATE (0..4) or
-// "NOT_FOUND" when the task is absent so callers can avoid slow fallback retries.
+// the heavy ScheduledTasks CIM module. It outputs either the numeric TASK_STATE (0..4),
+// "ACCESS_DENIED" on E_ACCESSDENIED (0x80070005), or "NOT_FOUND" when the task is absent
+// so callers can avoid slow fallback retries for genuinely missing tasks.
 func BuildWindowsTaskStateCOMScript(taskName string) string {
 	escaped := strings.ReplaceAll(strings.TrimSpace(taskName), "'", "''")
 	return fmt.Sprintf(
@@ -436,7 +463,12 @@ func BuildWindowsTaskStateCOMScript(taskName string) string {
 			"  $task = $folder.GetTask('%s')\n"+
 			"  Write-Output ([int]$task.State)\n"+
 			"} catch {\n"+
-			"  Write-Output 'NOT_FOUND'\n"+
+			"  $hr = $_.Exception.HResult\n"+
+			"  if ($hr -eq -2147024891 -or $_.Exception.Message -match '0x80070005') {\n"+
+			"    Write-Output 'ACCESS_DENIED'\n"+
+			"  } else {\n"+
+			"    Write-Output 'NOT_FOUND'\n"+
+			"  }\n"+
 			"}\n",
 		escaped,
 	)

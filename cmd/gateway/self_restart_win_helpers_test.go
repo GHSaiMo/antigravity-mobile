@@ -1,8 +1,12 @@
 package main
 
 import (
+	"net"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"antigravity-mobile/internal/service"
 )
@@ -15,9 +19,13 @@ func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
 		`C:\Users\Alice Smith\.local\bin\mgy.exe`,
 		[]string{"run", "-log-file", `C:\Users\Alice's PC\service.log`},
 		`C:\Users\Alice Smith\.multigravity`,
+		`C:\Users\Alice's PC\.multigravity\logs\service.log`,
 	)
 	for _, want := range []string{
 		"Wait-Process -Id 10444 -Timeout 20",
+		"function Write-MgyLog",
+		`$mgyLog = 'C:\Users\Alice''s PC\.multigravity\logs\service.log'`,
+		"FileShare]::ReadWrite",
 		"New-Object -ComObject Schedule.Service",
 		"$folder.GetTask('MultigravityGateway')",
 		"if ([int]$task.State -ne 4) { break }",
@@ -29,26 +37,107 @@ func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
 		"$restarted = $true",
 		"if (-not $restarted)",
 		`$mgyExe = 'C:\Users\Alice Smith\.local\bin\mgy.exe'`,
-		`$mgyParams.ArgumentList = 'run -log-file "C:\Users\Alice''s PC\service.log"'`,
-		"Start-Process @mgyParams",
+		"$mgyPsi = New-Object System.Diagnostics.ProcessStartInfo",
+		"$mgyPsi.UseShellExecute = $false",
+		"$mgyPsi.CreateNoWindow = $true",
+		`$mgyPsi.Arguments = 'run -log-file "C:\Users\Alice''s PC\service.log"'`,
+		"[System.Diagnostics.Process]::Start($mgyPsi)",
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("task restart helper script missing %q:\n%s", want, script)
 		}
 	}
+	// Session 0 safety regression guard: must not use Start-Process (UseShellExecute=true).
+	if strings.Contains(script, "Start-Process") {
+		t.Fatalf("task restart helper script must not use Start-Process (unreliable in Session 0):\n%s", script)
+	}
 	if strings.Contains(script, "DeleteTask") {
 		t.Fatalf("did not expect DeleteTask when onceTaskName is empty:\n%s", script)
 	}
 
-	onceScript := buildWindowsTaskRestartHelperScript(42, "O'BrienTask", "O'BrienTaskRestartOnce", "", nil, "")
+	onceScript := buildWindowsTaskRestartHelperScript(42, "O'BrienTask", "O'BrienTaskRestartOnce", "", nil, "", "")
 	if !strings.Contains(onceScript, "$folder.GetTask('O''BrienTask')") {
 		t.Fatalf("expected single quotes to be escaped in task name:\n%s", onceScript)
 	}
 	if !strings.Contains(onceScript, "$folder.DeleteTask('O''BrienTaskRestartOnce', 0)") {
 		t.Fatalf("expected self-deleting one-shot cleanup in script:\n%s", onceScript)
 	}
-	if strings.Contains(onceScript, "if (-not $restarted)") {
+	if strings.Contains(onceScript, "New-Object System.Diagnostics.ProcessStartInfo") {
 		t.Fatalf("did not expect direct-spawn fallback when fallbackTarget is empty:\n%s", onceScript)
+	}
+}
+
+func TestWindowsScriptStagerAndCreateProcessLengthGuard(t *testing.T) {
+	dir := t.TempDir()
+	// Plant one stale and one fresh script to verify cleanupStaleWindowsRestartScripts.
+	stalePath := filepath.Join(dir, "mgy-restart-stale.ps1")
+	freshPath := filepath.Join(dir, "mgy-restart-fresh.ps1")
+	if err := os.WriteFile(stalePath, []byte("old"), 0600); err != nil {
+		t.Fatalf("write stale: %v", err)
+	}
+	if err := os.WriteFile(freshPath, []byte("new"), 0600); err != nil {
+		t.Fatalf("write fresh: %v", err)
+	}
+	oldTime := time.Now().Add(-30 * time.Minute)
+	_ = os.Chtimes(stalePath, oldTime, oldTime)
+
+	longUser := `C:\Users\Alice O'Brien Very Long User Name\.multigravity\logs\service.log`
+	helperScript := buildWindowsTaskRestartHelperScript(
+		12344,
+		"MultigravityGateway",
+		"MultigravityGatewayRestartOnce",
+		`C:\Users\Alice O'Brien Very Long User Name\.local\bin\mgy.exe`,
+		[]string{"run", "-qr=false", "-log-file", longUser},
+		`C:\Users\Alice O'Brien Very Long User Name\.multigravity`,
+		longUser,
+	)
+
+	scriptPath, err := writeWindowsRestartHelperScriptFile(dir, helperScript)
+	if err != nil {
+		t.Fatalf("writeWindowsRestartHelperScriptFile: %v", err)
+	}
+	defer os.Remove(scriptPath)
+
+	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
+		t.Fatalf("expected stale restart script %s to be cleaned up", stalePath)
+	}
+	if _, err := os.Stat(freshPath); err != nil {
+		t.Fatalf("expected fresh restart script %s to be preserved: %v", freshPath, err)
+	}
+	raw, err := os.ReadFile(scriptPath)
+	if err != nil || string(raw) != helperScript {
+		t.Fatalf("read written script mismatch: err=%v len=%d want=%d", err, len(raw), len(helperScript))
+	}
+
+	stager := buildWindowsScriptStager(scriptPath)
+	for _, want := range []string{
+		"[System.IO.File]::ReadAllText($mgySp,[System.Text.Encoding]::UTF8)",
+		"&([scriptblock]::Create($mgyCode))",
+		"Remove-Item -LiteralPath $mgySp -Force",
+	} {
+		if !strings.Contains(stager, want) {
+			t.Fatalf("stager missing %q:\n%s", want, stager)
+		}
+	}
+
+	encodedStager := service.EncodePowerShellCommand(stager)
+	const psPrefix = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand "
+
+	wmiOuter := buildWindowsWMILaunchScript(encodedStager, "")
+	wmiCmdLen := len(psPrefix) + len(service.EncodePowerShellCommand(wmiOuter))
+	if wmiCmdLen >= 16000 {
+		t.Fatalf("WMI outer PowerShell command line too long (%d chars, limit 32767)", wmiCmdLen)
+	}
+
+	oneShotOuter := buildWindowsOneShotTaskScript(
+		"MultigravityGateway",
+		"MultigravityGatewayRestartOnce",
+		encodedStager,
+		`C:\Windows\System32\conhost.exe`,
+	)
+	oneShotCmdLen := len(psPrefix) + len(service.EncodePowerShellCommand(oneShotOuter))
+	if oneShotCmdLen >= 16000 {
+		t.Fatalf("OneShot outer PowerShell command line too long (%d chars, limit 32767)", oneShotCmdLen)
 	}
 }
 
@@ -110,14 +199,16 @@ func TestBuildWindowsOneShotTaskScript(t *testing.T) {
 
 	script := buildWindowsOneShotTaskScript("MultigravityGateway", onceName, encoded, `C:\Windows\System32\conhost.exe`)
 	for _, want := range []string{
-		"$orig = $folder.GetTask('MultigravityGateway')",
+		"$psArgs = '-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand QUJD'",
+		"try { $orig = $folder.GetTask('MultigravityGateway') } catch { $orig = $null }",
 		"$td.Principal.UserId = $orig.Definition.Principal.UserId",
 		"$td.Principal.LogonType = $orig.Definition.Principal.LogonType",
 		"$td.Principal.RunLevel = $orig.Definition.Principal.RunLevel",
+		"[System.Security.Principal.WindowsIdentity]::GetCurrent().Name",
 		"$td.Settings.DeleteExpiredTaskAfter = 'PT1M'",
 		"$tr = $td.Triggers.Create(1)",
 		"if ([int]$td.Principal.LogonType -eq 3 -and (Test-Path -LiteralPath $conhost))",
-		"--headless powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand QUJD",
+		"$act.Arguments = '--headless powershell.exe ' + $psArgs",
 		"$folder.RegisterTaskDefinition('MultigravityGatewayRestartOnce', $td, 6, $null, $null, $td.Principal.LogonType)",
 		"$td.Principal.LogonType = 3",
 		"$folder.RegisterTaskDefinition('MultigravityGatewayRestartOnce', $td, 6, $null, $null, 3)",
@@ -126,6 +217,11 @@ func TestBuildWindowsOneShotTaskScript(t *testing.T) {
 		if !strings.Contains(script, want) {
 			t.Fatalf("one-shot task script missing %q:\n%s", want, script)
 		}
+	}
+	// Regression guard: EncodedCommand payload must appear exactly once (via $psArgs) so
+	// double-encoding never overflows CreateProcessW's 32,767-char command line limit.
+	if got := strings.Count(script, "QUJD"); got != 1 {
+		t.Fatalf("expected encoded helper payload to appear once in one-shot script, got %d:\n%s", got, script)
 	}
 
 	if !parseWindowsOneShotOutput("noise\r\nMGY_ONESHOT_OK\r\n") {
@@ -142,21 +238,59 @@ func TestBuildWindowsSpawnRestartHelperScript(t *testing.T) {
 		`C:\Users\Alice Smith\.local\bin\mgy.exe`,
 		[]string{"run", "-log-file", `C:\Users\Alice's PC\service.log`, "-name", `My "Homelab" Node`},
 		`C:\Users\Alice Smith\.multigravity`,
+		`C:\Users\Alice Smith\.multigravity\logs\service.log`,
 	)
 	for _, want := range []string{
 		"Wait-Process -Id 7788 -Timeout 20",
+		"function Write-MgyLog",
 		`$mgyExe = 'C:\Users\Alice Smith\.local\bin\mgy.exe'`,
-		`$mgyParams = @{ FilePath = $mgyExe; WindowStyle = 'Hidden' }`,
-		`$mgyParams.ArgumentList = 'run -log-file "C:\Users\Alice''s PC\service.log" -name "My \"Homelab\" Node"'`,
+		"$mgyPsi = New-Object System.Diagnostics.ProcessStartInfo",
+		"$mgyPsi.UseShellExecute = $false",
+		"$mgyPsi.CreateNoWindow = $true",
+		`$mgyPsi.Arguments = 'run -log-file "C:\Users\Alice''s PC\service.log" -name "My \"Homelab\" Node"'`,
 		`$mgyWd = 'C:\Users\Alice Smith\.multigravity'`,
-		`if (Test-Path -LiteralPath $mgyWd) { $mgyParams.WorkingDirectory = $mgyWd }`,
-		`Start-Process @mgyParams`,
+		`if (Test-Path -LiteralPath $mgyWd) { $mgyPsi.WorkingDirectory = $mgyWd }`,
+		`[System.Diagnostics.Process]::Start($mgyPsi)`,
 	} {
 		if !strings.Contains(script, want) {
 			t.Fatalf("spawn restart helper script missing %q:\n%s", want, script)
 		}
 	}
-	if strings.Contains(script, "-ArgumentList @(") {
-		t.Fatalf("spawn restart helper must not pass string[] -ArgumentList (breaks spaces in PS 5.1):\n%s", script)
+	if strings.Contains(script, "Start-Process") {
+		t.Fatalf("spawn restart helper must not use Start-Process (UseShellExecute=true breaks in Session 0):\n%s", script)
 	}
+}
+
+func TestStartupTransientRetryForLockAndListener(t *testing.T) {
+	dir := t.TempDir()
+	firstLock, err := acquireInstanceLock(dir)
+	if err != nil {
+		t.Fatalf("first acquireInstanceLock: %v", err)
+	}
+	go func() {
+		time.Sleep(120 * time.Millisecond)
+		_ = firstLock.Release()
+	}()
+
+	secondLock, err := acquireInstanceLockWithRetry(dir, 1500*time.Millisecond, 40*time.Millisecond)
+	if err != nil {
+		t.Fatalf("acquireInstanceLockWithRetry failed to recover after brief lock release: %v", err)
+	}
+	_ = secondLock.Release()
+
+	ln1, err := net.Listen("tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("initial net.Listen: %v", err)
+	}
+	addr := ln1.Addr().String()
+	go func() {
+		time.Sleep(120 * time.Millisecond)
+		_ = ln1.Close()
+	}()
+
+	ln2, err := listenWithTransientRetry("tcp4", addr, 1500*time.Millisecond, 40*time.Millisecond)
+	if err != nil {
+		t.Fatalf("listenWithTransientRetry failed to bind %s after brief port release: %v", addr, err)
+	}
+	_ = ln2.Close()
 }
