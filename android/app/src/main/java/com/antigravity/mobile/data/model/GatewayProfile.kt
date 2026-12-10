@@ -148,20 +148,23 @@ data class GatewayRequestContext(
     val isE2eeReady: Boolean
         get() = !deviceId.isNullOrBlank() && e2eeKey != null && e2eeKey.size == 32
 
-    fun shouldEncrypt(scheme: String, host: String, path: String): Boolean {
+    fun requiresEncryption(scheme: String, host: String, path: String): Boolean {
         if (!scheme.equals("https", ignoreCase = true) && !scheme.equals("wss", ignoreCase = true)) {
             return false
         }
-        if (path == "/healthz" || path.startsWith("/api/v1/e2ee/")) {
+        val hasTraversal = path.contains("..") || path.contains("%2e", ignoreCase = true)
+        if (!hasTraversal && (path == "/healthz" || path == "/api/v1/e2ee" || path.startsWith("/api/v1/e2ee/"))) {
             return false
         }
-        if (!isE2eeReady) return false
         val clean = ConnectionManager.extractHost(host)
         if (clean.isEmpty() || ConnectionManager.isLanHost(clean) || ConnectionManager.isTailscaleHost(clean)) {
             return false
         }
         return clean.startsWith("r-") || e2eeRequiredHosts.contains(clean)
     }
+
+    fun shouldEncrypt(scheme: String, host: String, path: String): Boolean =
+        isE2eeReady && requiresEncryption(scheme, host, path)
 
     fun candidateUrls(
         isCellular: Boolean,

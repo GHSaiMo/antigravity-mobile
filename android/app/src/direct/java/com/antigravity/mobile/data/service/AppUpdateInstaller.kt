@@ -154,24 +154,34 @@ object AppUpdateInstaller {
     private var downloadJob: Job? = null
     private val downloadGenCounter = AtomicLong(0L)
 
-    private val probeClient: OkHttpClient by lazy {
+    internal val probeClient: OkHttpClient by lazy {
         SharedOkHttpClient.newBuilder()
             .connectTimeout(4, TimeUnit.SECONDS)
             .readTimeout(6, TimeUnit.SECONDS)
             .callTimeout(10, TimeUnit.SECONDS)
             .followRedirects(true)
-            .followSslRedirects(true)
+            // Never permit HTTPS -> HTTP downgrade redirects from GitHub or third-party mirrors.
+            .followSslRedirects(false)
             .build()
     }
 
-    private val downloadClient: OkHttpClient by lazy {
+    internal val downloadClient: OkHttpClient by lazy {
         SharedOkHttpClient.newBuilder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(10, TimeUnit.SECONDS)
             .retryOnConnectionFailure(true)
             .followRedirects(true)
-            .followSslRedirects(true)
+            // Never permit HTTPS -> HTTP downgrade redirects during APK downloads.
+            .followSslRedirects(false)
             .build()
+    }
+
+    internal fun resolveSafeUpdateFile(updatesDir: File, rawFileName: String): File? {
+        val safeName = AppUpdateParser.sanitizeApkFileName(rawFileName) ?: return null
+        val candidate = File(updatesDir, safeName)
+        return runCatching {
+            if (candidate.canonicalFile.parentFile == updatesDir.canonicalFile) candidate else null
+        }.getOrNull()
     }
 
     private data class DownloadCandidate(
@@ -287,8 +297,9 @@ object AppUpdateInstaller {
                             if (AppUpdateParser.isNewerVersion(release.versionName, installedVersion)) {
                                 // Reuse already-downloaded verified APK ONLY if fail-closed SHA-256,
                                 // package name, and pinned release signing certificate all verify.
-                                val cachedApk = File(File(appContext.cacheDir, UPDATES_SUBDIR), release.apkFileName)
-                                if (cachedApk.exists()) {
+                                val updatesDir = File(appContext.cacheDir, UPDATES_SUBDIR)
+                                val cachedApk = resolveSafeUpdateFile(updatesDir, release.apkFileName)
+                                if (cachedApk != null && cachedApk.exists()) {
                                     val expectedSha = normalizeValidSha256Hex(release.expectedSha256)
                                     if (expectedSha == null || !verifyApkIntegrity(appContext, cachedApk, expectedSha)) {
                                         Log.e(TAG, "Cached APK failed SHA-256/package verification; deleting ${cachedApk.name}")
@@ -357,8 +368,18 @@ object AppUpdateInstaller {
         downloadJob?.cancel()
         downloadJob = scope.launch {
             val updatesDir = File(appContext.cacheDir, UPDATES_SUBDIR).apply { mkdirs() }
-            val targetFile = File(updatesDir, release.apkFileName)
-            val tempFile = File(updatesDir, "${release.apkFileName}.$gen.tmp")
+            val targetFile = resolveSafeUpdateFile(updatesDir, release.apkFileName)
+            if (targetFile == null) {
+                Log.e(TAG, "Refusing APK download: unsafe apkFileName=${release.apkFileName}")
+                if (downloadGenCounter.get() == gen) {
+                    _state.value = AppUpdateState.Error(
+                        message = "安装包校验未通过，请重试或前往 GitHub 手动下载".loc,
+                        release = release
+                    )
+                }
+                return@launch
+            }
+            val tempFile = File(updatesDir, "${targetFile.name}.$gen.tmp")
             try {
                 // Clear stale completed APKs (leave active generation's temp file untouched).
                 updatesDir.listFiles()?.forEach { file ->

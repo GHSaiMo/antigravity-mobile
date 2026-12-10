@@ -43,9 +43,10 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         val data = remoteMessage.data
         val pushAction = data["action"] ?: ""
         val category = data["category"] ?: ""
-        val rawDeeplink = data["deeplink"]?.takeIf { it.isNotBlank() }
-            ?: data["url"]?.takeIf { it.isNotBlank() }
-            ?: if (category.equals("quota_alert", ignoreCase = true)) "antigravity://quota" else "antigravity://cascade/"
+        val rawDeeplink = sanitizePushDeeplink(
+            rawDeeplink = data["deeplink"]?.takeIf { it.isNotBlank() } ?: data["url"]?.takeIf { it.isNotBlank() },
+            category = category
+        )
         val gatewayId = extractGatewayId(data, rawDeeplink)
         val gatewayLabel = data["gatewayLabel"]?.trim()?.takeIf { it.isNotBlank() }
             ?: data["gateway_label"]?.trim()?.takeIf { it.isNotBlank() }
@@ -248,6 +249,31 @@ class AntigravityMessagingService : FirebaseMessagingService() {
     internal fun isScopeActiveForTest(): Boolean = scope.isActive
 
     companion object {
+        private val ALLOWED_PUSH_DEEPLINK_SCHEMES = setOf("antigravity", "multigravity")
+        private val ALLOWED_PUSH_DEEPLINK_HOSTS = setOf("cascade", "session", "quota", "conversations", "home")
+
+        /**
+         * Restricts untrusted remote FCM `deeplink` / `url` values strictly to internal navigation
+         * schemes/hosts, preventing push relays from triggering `content://`, `file://`, `http(s)://`,
+         * or `agy://pair` flows via `MainActivity` `ACTION_VIEW`.
+         */
+        internal fun sanitizePushDeeplink(rawDeeplink: String?, category: String): String {
+            val fallback = if (category.equals("quota_alert", ignoreCase = true)) {
+                "antigravity://quota"
+            } else {
+                "antigravity://cascade/"
+            }
+            val clean = rawDeeplink?.trim().orEmpty()
+            if (clean.isEmpty() || clean.any { it.isISOControl() }) return fallback
+            val parsed = runCatching { java.net.URI(clean) }.getOrNull() ?: return fallback
+            val scheme = parsed.scheme?.lowercase().orEmpty()
+            val host = parsed.host?.lowercase().orEmpty()
+            if (scheme !in ALLOWED_PUSH_DEEPLINK_SCHEMES || host !in ALLOWED_PUSH_DEEPLINK_HOSTS) {
+                return fallback
+            }
+            return clean
+        }
+
         fun alertNotificationIdForCascade(cascadeId: String, gatewayId: String? = null): Int {
             val gw = gatewayId?.trim().orEmpty()
             val key = if (gw.isNotEmpty()) "cascade_alert:$gw:${cascadeId.trim()}" else "cascade_alert:${cascadeId.trim()}"

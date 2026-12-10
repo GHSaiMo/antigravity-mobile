@@ -247,15 +247,25 @@ object E2eeCrypto {
         return if (bytes.size == 32) bytes else null
     }
 
-    fun shouldEncrypt(scheme: String, host: String, path: String, prefs: PreferencesManager): Boolean {
+    /**
+     * Returns true whenever a request to `(scheme, host, path)` MUST be E2EE-wrapped regardless of
+     * whether local E2EE credentials are currently available. Callers MUST fail closed when this
+     * returns true and [isReady] is false — never fall back to plaintext over an untrusted relay.
+     */
+    fun requiresEncryption(scheme: String, host: String, path: String): Boolean {
         if (!scheme.equals("https", ignoreCase = true) && !scheme.equals("wss", ignoreCase = true)) {
             return false
         }
-        if (path == "/healthz" || path.startsWith("/api/v1/e2ee/")) {
+        val hasTraversal = path.contains("..") || path.contains("%2e", ignoreCase = true)
+        if (!hasTraversal && (path == "/healthz" || path == "/api/v1/e2ee" || path.startsWith("/api/v1/e2ee/"))) {
             return false
         }
-        if (!isReady(prefs)) return false
         return isRelayHost(host)
+    }
+
+    fun shouldEncrypt(scheme: String, host: String, path: String, prefs: PreferencesManager): Boolean {
+        if (!isReady(prefs)) return false
+        return requiresEncryption(scheme, host, path)
     }
 
     fun base64UrlEncode(data: ByteArray): String =
@@ -455,6 +465,11 @@ object E2eeCrypto {
 
         try {
             val cleanBase = reachableBaseUrl.trim().trimEnd('/')
+            // Never transmit plaintext Authorization: Bearer or trust unencrypted cloud_url over an untrusted relay.
+            if (isRelayHost(ConnectionManager.extractHost(cleanBase))) {
+                Log.w(TAG, "Refusing plaintext silent E2EE upgrade over relay host")
+                return
+            }
             val (kp, clientPubB64) = generateEphemeralKeyPair()
             val bodyJson = JSONObject().put("client_pub", clientPubB64).toString()
             val req = Request.Builder()
@@ -593,12 +608,16 @@ class E2eeTransportInterceptor(
         val ctx = original.tag(E2eeContextTag::class.java)?.context
         val reqEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
 
-        val shouldEnc = if (ctx != null) {
-            ctx.shouldEncrypt(url.scheme, url.host, url.encodedPath)
+        val requiresEnc = if (ctx != null) {
+            ctx.requiresEncryption(url.scheme, url.host, url.encodedPath)
         } else {
-            E2eeCrypto.shouldEncrypt(url.scheme, url.host, url.encodedPath, prefs)
+            E2eeCrypto.requiresEncryption(url.scheme, url.host, url.encodedPath)
         }
-        if (shouldEnc) {
+        if (requiresEnc) {
+            val e2eeReady = ctx?.isE2eeReady ?: E2eeCrypto.isReady(prefs)
+            if (!e2eeReady) {
+                throw IOException("E2EE credentials missing; refusing plaintext request to relay host ${url.host}")
+            }
             return executeEncryptedGuarded(chain, original, forceLegacyJson = false, explicitCtx = ctx, reqEpoch = reqEpoch)
         }
         val resp = chain.proceed(original)
@@ -1269,7 +1288,18 @@ object E2eeWebSocketHelper {
             url.scheme.equals("http", ignoreCase = true) -> "ws"
             else -> url.scheme
         }
-        if (!E2eeCrypto.shouldEncrypt(effectiveScheme, url.host, url.encodedPath, prefs)) {
+        if (effectiveScheme.equals("ws", ignoreCase = true) &&
+            !ConnectionManager.isPrivateOrTailscaleHost(url.host)
+        ) {
+            return failClosedWebSocket(
+                client,
+                request,
+                listener,
+                IOException("Refusing cleartext WebSocket to non-LAN host ${url.host}")
+            )
+        }
+        val requiresEnc = E2eeCrypto.requiresEncryption(effectiveScheme, url.host, url.encodedPath)
+        if (!requiresEnc) {
             val shouldWatchUpgrade = effectiveScheme.equals("wss", ignoreCase = true) &&
                 !ConnectionManager.isLanHost(url.host) &&
                 !ConnectionManager.isTailscaleHost(url.host)
@@ -1295,8 +1325,20 @@ object E2eeWebSocketHelper {
             })
         }
 
-        val deviceId = prefs.deviceId?.trim() ?: return client.newWebSocket(request, listener)
-        val key = E2eeCrypto.decodeDeviceKey(prefs) ?: return client.newWebSocket(request, listener)
+        val deviceId = prefs.deviceId?.trim()?.takeIf { it.isNotEmpty() }
+            ?: return failClosedWebSocket(
+                client,
+                request,
+                listener,
+                IOException("E2EE credentials missing; refusing plaintext WebSocket to relay host ${url.host}")
+            )
+        val key = E2eeCrypto.decodeDeviceKey(prefs)
+            ?: return failClosedWebSocket(
+                client,
+                request,
+                listener,
+                IOException("E2EE key missing; refusing plaintext WebSocket to relay host ${url.host}")
+            )
 
         val innerPath = buildString {
             append(url.encodedPath.ifEmpty { "/" })
@@ -1425,6 +1467,30 @@ object E2eeWebSocketHelper {
         })
         wrapper.attachDelegate(rawWs)
         return wrapper
+    }
+
+    private fun failClosedWebSocket(
+        client: OkHttpClient,
+        request: Request,
+        listener: WebSocketListener,
+        error: IOException
+    ): WebSocket {
+        val failed = object : WebSocket {
+            override fun request(): Request = request
+            override fun queueSize(): Long = 0L
+            override fun send(text: String): Boolean = false
+            override fun send(bytes: ByteString): Boolean = false
+            override fun close(code: Int, reason: String?): Boolean = false
+            override fun cancel() = Unit
+        }
+        try {
+            client.dispatcher.executorService.execute {
+                listener.onFailure(failed, error, null)
+            }
+        } catch (_: Exception) {
+            listener.onFailure(failed, error, null)
+        }
+        return failed
     }
 
     private class E2eeWebSocketWrapper(

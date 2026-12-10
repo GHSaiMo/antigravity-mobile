@@ -61,6 +61,7 @@ internal val LocalKnowledgeModeEnabled = compositionLocalOf { false }
 internal val LocalMarkdownSelectable = compositionLocalOf { true }
 internal val LocalMarkdownLongPress = compositionLocalOf<(() -> Unit)?> { null }
 internal val LocalInsideSelectionContainer = compositionLocalOf { false }
+internal val LocalMarkdownStreamingTail = compositionLocalOf { false }
 
 @Composable
 internal fun HeadingBlockView(

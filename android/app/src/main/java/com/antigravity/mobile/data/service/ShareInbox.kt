@@ -91,15 +91,79 @@ object ShareInbox {
         }
     }
 
+    private val UNSAFE_FILENAME_CHARS_REGEX = Regex("""[\\/:*?"<>|\u0000-\u001f]""")
+
+    /**
+     * Pure validation helper for incoming external share URIs.
+     * Accepts only `content://` URIs whose authority is non-blank and does NOT belong to this app's
+     * own FileProvider or any ContentProvider owned by [hostPackageName] (closing self-authority
+     * `content://` bypasses where this app's own UID would bypass FileProvider permission checks).
+     */
+    internal fun isSafeExternalShareUri(
+        scheme: String?,
+        authority: String?,
+        hostPackageName: String,
+        resolvedProviderPackage: String? = null
+    ): Boolean {
+        if (!scheme.equals("content", ignoreCase = true)) return false
+        val cleanAuthority = authority?.trim()?.substringAfterLast('@')?.lowercase().orEmpty()
+        if (cleanAuthority.isEmpty()) return false
+        val cleanPkg = hostPackageName.trim().lowercase()
+        if (cleanPkg.isNotEmpty()) {
+            if (cleanAuthority == cleanPkg ||
+                cleanAuthority == "$cleanPkg.fileprovider" ||
+                cleanAuthority.startsWith("$cleanPkg.")
+            ) {
+                return false
+            }
+            if (!resolvedProviderPackage.isNullOrBlank() &&
+                resolvedProviderPackage.trim().equals(cleanPkg, ignoreCase = true)
+            ) {
+                return false
+            }
+        }
+        return true
+    }
+
+    /** Context-aware guard checking both authority prefix and PackageManager provider ownership. */
+    fun isSafeExternalShareUri(context: Context, uri: Uri): Boolean {
+        val rawAuthority = uri.authority
+        val cleanAuthority = rawAuthority?.trim()?.substringAfterLast('@').orEmpty()
+        val ownerPkg = if (cleanAuthority.isNotEmpty()) {
+            runCatching {
+                context.packageManager.resolveContentProvider(cleanAuthority, 0)?.packageName
+            }.getOrNull()
+        } else {
+            null
+        }
+        return isSafeExternalShareUri(
+            scheme = uri.scheme,
+            authority = rawAuthority,
+            hostPackageName = context.packageName,
+            resolvedProviderPackage = ownerPkg
+        )
+    }
+
+    /** Sanitizes an untrusted external filename so `.` / `..` / path separators can never escape staging. */
+    internal fun sanitizeSharedFileName(rawName: String?): String {
+        val cleaned = rawName.orEmpty()
+            .replace(UNSAFE_FILENAME_CHARS_REGEX, "_")
+            .trim()
+            .take(100)
+            .trim('.', ' ')
+        return if (cleaned.isEmpty() || cleaned == "." || cleaned == "..") "file" else cleaned
+    }
+
     /** Copies [uris] into staging (blocking IO; call off the main thread). Returns how many were staged. */
     fun stage(context: Context, uris: List<Uri>): Int {
         var staged = 0
         for (uri in uris.distinct()) {
             if (_files.value.size >= MAX_STAGED) break
+            if (!isSafeExternalShareUri(context, uri)) continue
             val (name, declared) = queryNameAndSize(context, uri)
             val mime = context.contentResolver.getType(uri).orEmpty()
             val isImage = mime.startsWith("image/")
-            val safeName = name.replace(Regex("""[\\/:*?"<>|\u0000-\u001f]"""), "_").take(100).ifBlank { "file" }
+            val safeName = sanitizeSharedFileName(name)
             val fileCap = if (isImage) AttachmentRules.MAX_FILE_BYTES
             else if (AttachmentRules.isLargeMediaName(safeName)) AttachmentRules.MAX_MEDIA_FILE_BYTES
             else AttachmentRules.MAX_FILE_BYTES
@@ -120,6 +184,13 @@ object ShareInbox {
                 val dir = File(root(context), dirId).apply { mkdirs() }
                 if (reason != null) dir.delete()
                 val target = File(dir, safeName)
+                val isContained = runCatching {
+                    target.canonicalFile.parentFile == dir.canonicalFile
+                }.getOrDefault(false)
+                if (!isContained) {
+                    dir.deleteRecursively()
+                    continue
+                }
                 var exceededCap = false
                 val copied = if (reason != null) declared.coerceAtLeast(0) else try {
                     context.contentResolver.openInputStream(uri)?.use { input ->

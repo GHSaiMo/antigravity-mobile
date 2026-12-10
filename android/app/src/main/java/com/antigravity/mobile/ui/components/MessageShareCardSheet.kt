@@ -816,7 +816,10 @@ private fun QuestionBubble(
         } else {
             message.effectiveImageDataList.mapNotNull { bytes ->
                 try {
-                    val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+                    val bmp = com.antigravity.mobile.ui.util.ImageDecodeSafety.safeDecodeBitmapBytes(
+                        bytes = bytes,
+                        maxDimension = com.antigravity.mobile.ui.util.ImageDecodeSafety.FALLBACK_THUMB_MAX_DIM
+                    )
                     if (bmp != null) ImageViewerItem(bytes = bytes, bitmap = bmp) else null
                 } catch (_: Exception) { null }
             }

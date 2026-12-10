@@ -3339,12 +3339,8 @@ fun ChatScreen(
                                 tsSpringJob = null
                                 tsRevealPxState.floatValue = 0f
                             }
-                            val sharedTSMap = remember(sharedPrefixMessages) {
-                                buildMessageTimestampDecorations(sharedPrefixMessages)
-                            }
-                            val branchTSMap = remember(branchOnlyMessages) {
-                                buildMessageTimestampDecorations(branchOnlyMessages)
-                            }
+                            val sharedTSMap = rememberTimestampDecorations(sharedPrefixMessages)
+                            val branchTSMap = rememberTimestampDecorations(branchOnlyMessages)
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
@@ -6639,6 +6635,57 @@ private data class MessageTimestampDecoration(
     val railDuration: String?
 )
 
+private class TimestampDecorationsMemo {
+    private var lastMessages: List<com.antigravity.mobile.data.model.GatewayMessageItem> = emptyList()
+    private var lastLocaleKey: String = ""
+    private var lastMap: Map<String, MessageTimestampDecoration> = emptyMap()
+
+    fun getOrCompute(
+        messages: List<com.antigravity.mobile.data.model.GatewayMessageItem>,
+        localeKey: String
+    ): Map<String, MessageTimestampDecoration> {
+        if (localeKey == lastLocaleKey && hasMatchingTimestampSignature(lastMessages, messages)) {
+            return lastMap
+        }
+        val computed = buildMessageTimestampDecorations(messages)
+        lastMessages = messages
+        lastLocaleKey = localeKey
+        lastMap = computed
+        return computed
+    }
+}
+
+internal fun hasMatchingTimestampSignature(
+    a: List<com.antigravity.mobile.data.model.GatewayMessageItem>,
+    b: List<com.antigravity.mobile.data.model.GatewayMessageItem>
+): Boolean {
+    if (a === b) return true
+    if (a.size != b.size) return false
+    for (i in a.indices) {
+        val ma = a[i]
+        val mb = b[i]
+        if (ma === mb) continue
+        if (ma.id != mb.id ||
+            ma.timestamp != mb.timestamp ||
+            ma.durationMs != mb.durationMs ||
+            ma.isUser != mb.isUser ||
+            ma.isAgent != mb.isAgent
+        ) {
+            return false
+        }
+    }
+    return true
+}
+
+@Composable
+private fun rememberTimestampDecorations(
+    messages: List<com.antigravity.mobile.data.model.GatewayMessageItem>
+): Map<String, MessageTimestampDecoration> {
+    val memo = remember { TimestampDecorationsMemo() }
+    val localeKey = com.antigravity.mobile.ui.util.L10n.getLanguagePreference() + "|" + java.util.TimeZone.getDefault().id
+    return memo.getOrCompute(messages, localeKey)
+}
+
 private fun buildMessageTimestampDecorations(
     messages: List<com.antigravity.mobile.data.model.GatewayMessageItem>
 ): Map<String, MessageTimestampDecoration> {
@@ -6653,12 +6700,12 @@ private fun buildMessageTimestampDecorations(
         val divider = zoned?.let {
             com.antigravity.mobile.data.model.MessageTimestampFormatter.dividerLabel(it, prevZoned, now)
         }
-        val railTime = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabel(msg.timestamp)
+        val railTime = com.antigravity.mobile.data.model.MessageTimestampFormatter.railTimeLabelFromParsed(zoned)
         val railDuration = if (msg.isAgent) {
-            com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabel(
+            com.antigravity.mobile.data.model.MessageTimestampFormatter.durationLabelFromParsed(
                 msg.durationMs,
-                msg.timestamp,
-                prevIso
+                zoned,
+                prevZoned
             )
         } else null
         result[msg.id] = MessageTimestampDecoration(

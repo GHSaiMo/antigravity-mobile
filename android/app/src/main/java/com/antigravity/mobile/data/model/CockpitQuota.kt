@@ -26,13 +26,10 @@ data class CockpitQuotaBucket(
 ) {
     val formattedResetClockTime: String?
         get() {
-            val rt = resetTime?.takeIf { it.isNotBlank() } ?: return null
+            val instant = parseResetInstantUtc(resetTime) ?: return null
             return try {
-                val inputFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-                inputFmt.timeZone = TimeZone.getTimeZone("UTC")
-                val date = inputFmt.parse(rt.substringBefore('.')) ?: return null
-                val outputFmt = SimpleDateFormat("MM/dd HH:mm", Locale.getDefault())
-                "(${outputFmt.format(date)})"
+                val formatted = instant.atZone(ZoneId.systemDefault()).format(RESET_CLOCK_FMT)
+                "($formatted)"
             } catch (_: Exception) {
                 null
             }
@@ -95,12 +92,9 @@ data class CockpitQuotaBucket(
     }
 
     fun calculatePace(totalWindowHours: Double): WeeklyPaceInfo? {
-        val rt = resetTime?.takeIf { it.isNotBlank() } ?: return null
+        val instant = parseResetInstantUtc(resetTime) ?: return null
         return try {
-            val inputFmt = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
-            inputFmt.timeZone = TimeZone.getTimeZone("UTC")
-            val date = inputFmt.parse(rt.substringBefore('.')) ?: return null
-            val remainingMillis = date.time - System.currentTimeMillis()
+            val remainingMillis = instant.toEpochMilli() - System.currentTimeMillis()
             if (remainingMillis <= 0) return null
             val totalMillis = totalWindowHours * 3600.0 * 1000.0
             val expectedRemaining = ((remainingMillis / totalMillis) * 100.0).coerceIn(0.0, 100.0)
@@ -132,6 +126,22 @@ data class CockpitQuotaBucket(
             )
         } catch (_: Exception) {
             null
+        }
+    }
+
+    companion object {
+        private val RESET_CLOCK_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("MM/dd HH:mm", Locale.US)
+        private val RESET_UTC_LOCAL_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
+
+        private fun parseResetInstantUtc(raw: String?): Instant? {
+            val rt = raw?.trim()?.takeIf { it.isNotEmpty() } ?: return null
+            return try {
+                val clean = rt.substringBefore('.').trimEnd('Z', 'z')
+                LocalDateTime.parse(clean, RESET_UTC_LOCAL_FMT).toInstant(ZoneOffset.UTC)
+            } catch (_: Exception) {
+                runCatching { OffsetDateTime.parse(rt).toInstant() }.getOrNull()
+                    ?: runCatching { Instant.parse(rt) }.getOrNull()
+            }
         }
     }
 }

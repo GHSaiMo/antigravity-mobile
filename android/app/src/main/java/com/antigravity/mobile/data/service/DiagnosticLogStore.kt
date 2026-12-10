@@ -134,6 +134,10 @@ object DiagnosticLogStore {
 
     private var watchdogFuture: ScheduledFuture<*>? = null
     private val mainHandler = Handler(Looper.getMainLooper())
+    private val timeOnlyFormatter: java.time.format.DateTimeFormatter =
+        java.time.format.DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.US)
+    private val isoTimestampFormatter: java.time.format.DateTimeFormatter =
+        java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US)
     private val currentSessionId = UUID.randomUUID().toString().take(8)
     private val currentSessionStartedAt = formatIsoTimestamp(System.currentTimeMillis())
 
@@ -143,7 +147,7 @@ object DiagnosticLogStore {
     private val sensitiveKvRegex = Regex(
         """(?i)(["']?\b(?:[a-z0-9_\-]*(?:token|secret|password|passwd)|(?:[a-z0-9_\-]*[_-])?(?:api|private|device|e2ee|shared|signing|session|auth|master)[_-]?key|apikey|csrf|pair_code|pairing_code|invite_code|jwt|sig|signature|x-amz-signature|pk)["']?\s*[:=]\s*["']?)([^\s"&,;'\]\}]+)"""
     )
-    private val pairUriRegex = Regex("""(?i)\b(?:agy|multigravity)://pair\?[^\s"']+""")
+    private val pairUriRegex = Regex("""(?i)\b(?:agy|antigravity|multigravity)://pair\?[^\s"']+""")
     private val querySecretRegex = Regex(
         """(?i)([?&](?:[a-z0-9_.\-]*(?:token|secret|key|ticket|signature|jwt)|(?:pair_|pairing_|invite_|auth_)?code|pk|auth|csrf|sig|x-amz-signature)=)([^&\s"']+)"""
     )
@@ -1013,8 +1017,12 @@ object DiagnosticLogStore {
     }
 
     private fun formatTimeOnly(epochMs: Long): String =
-        SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(epochMs))
+        java.time.Instant.ofEpochMilli(epochMs)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(timeOnlyFormatter)
 
     private fun formatIsoTimestamp(epochMs: Long): String =
-        SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ssXXX", Locale.US).format(Date(epochMs))
+        java.time.Instant.ofEpochMilli(epochMs)
+            .atZone(java.time.ZoneId.systemDefault())
+            .format(isoTimestampFormatter)
 }

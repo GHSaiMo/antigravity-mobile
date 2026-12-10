@@ -464,7 +464,7 @@ internal object GenerativeUIHtmlHelper {
                 textPos++
             }
 
-            // 1. HTML comment: <!-- ... --> (plus HTML5 abrupt closing comments <!--> / <!--->)
+            // 1. HTML comment: <!-- ... --> or HTML5 bang-close <!-- ... --!> (plus abrupt <!--> / <!--->)
             if (html.startsWith("<!--", lt)) {
                 if (lt + 4 < len && html[lt + 4] == '>') {
                     i = lt + 5
@@ -474,23 +474,24 @@ internal object GenerativeUIHtmlHelper {
                     i = lt + 6
                     continue
                 }
-                val closeComment = html.indexOf("-->", lt + 4)
-                i = if (closeComment >= 0) closeComment + 3 else len
+                val closeStd = html.indexOf("-->", lt + 4)
+                val closeBang = html.indexOf("--!>", lt + 4)
+                val nextPos = when {
+                    closeStd >= 0 && closeBang >= 0 -> if (closeBang < closeStd) closeBang + 4 else closeStd + 3
+                    closeStd >= 0 -> closeStd + 3
+                    closeBang >= 0 -> closeBang + 4
+                    else -> len
+                }
+                i = nextPos
                 continue
             }
 
-            // 2. CDATA section: <![CDATA[ ... ]]>
-            if (html.regionMatches(lt, "<![CDATA[", 0, 9, ignoreCase = true)) {
-                val closeCdata = html.indexOf("]]>", lt + 9)
-                i = if (closeCdata >= 0) closeCdata + 3 else len
-                continue
-            }
-
-            // 3. DOCTYPE declaration: <!DOCTYPE ...>
+            // 2. DOCTYPE declaration: <!DOCTYPE ...>
+            // Per WHATWG HTML5 §13.2.5.58, '>' terminates DOCTYPE immediately even inside quotes.
             if (html.regionMatches(lt, "<!DOCTYPE", 0, 9, ignoreCase = true) &&
                 (lt + 9 == len || isTagNameBoundary(html[lt + 9]))
             ) {
-                val gt = findTagEnd(html, lt + 9)
+                val gt = html.indexOf('>', lt + 9)
                 if (gt < 0) break
                 if (doctypeEnd == null && htmlTagRange == null) {
                     doctypeEnd = gt + 1
@@ -499,7 +500,8 @@ internal object GenerativeUIHtmlHelper {
                 continue
             }
 
-            // 4. Other declarations / processing instructions (<!..., <?...)
+            // 3. Other declarations / bogus comments (<!..., <?..., including HTML5 non-foreign <![CDATA[...>)
+            // In HTML5 prologue outside foreign content (SVG/MathML), bogus comments terminate at the FIRST '>'.
             val nextCh = html[lt + 1]
             if (nextCh == '!' || nextCh == '?') {
                 val gt = html.indexOf('>', lt + 2)
@@ -507,11 +509,10 @@ internal object GenerativeUIHtmlHelper {
                 continue
             }
 
-            // 5. Stray closing tags </...>
+            // 4. Stray closing tags </...> (e.g. `</head>` closes implicit <head> in HTML5 `before head` mode,
+            // causing any later `<head>` to be ignored and its CSP `<meta>` dropped; stop scanning immediately).
             if (nextCh == '/') {
-                val gt = html.indexOf('>', lt + 2)
-                i = if (gt >= 0) gt + 1 else len
-                continue
+                break
             }
 
             // 6. Opening tag <tagName ...>
@@ -568,6 +569,7 @@ internal object GenerativeUIHtmlHelper {
         val gt = findTagEnd(html, i + 5)
         if (gt < 0) return null
         val tagText = html.substring(i, gt + 1)
+        if (tagText.contains("http-equiv", ignoreCase = true)) return null
         return if (tagText.contains("charset", ignoreCase = true)) gt + 1 else null
     }
 

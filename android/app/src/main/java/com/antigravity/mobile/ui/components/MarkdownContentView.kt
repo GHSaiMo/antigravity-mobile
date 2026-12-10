@@ -42,8 +42,11 @@ fun MarkdownContentView(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(blockSpacing)
     ) {
+        val lastBlock = blocks.lastOrNull()
         blocks.forEach { block ->
             key(block.id) {
+            val isTrailingBlock = isStreaming && block === lastBlock
+            CompositionLocalProvider(LocalMarkdownStreamingTail provides isTrailingBlock) {
             when (block) {
                 is MarkdownBlock.Frontmatter -> {
                     FrontmatterCard(
@@ -308,6 +311,7 @@ fun MarkdownContentView(
                         )
                     }
                 }
+            }
             }
             }
         }

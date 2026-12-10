@@ -4,6 +4,9 @@
     <cache-path name="camera_photos" path="camera/"/>
     <cache-path name="documents" path="antigravity_documents/"/>
     <cache-path name="app_updates" path="updates/"/>
-    <cache-path name="all_cache" path="."/>
-    <external-files-path name="external_files" path="."/>
+    <cache-path name="exports" path="exports/"/>
+    <cache-path name="audio_records" path="audio_records/"/>
+    <cache-path name="pending_share" path="pending_share/"/>
+    <cache-path name="wechat_entries" path="wechat_entries/"/>
+    <cache-path name="wechat_zips" path="wechat_zips/"/>
 </paths>

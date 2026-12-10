@@ -76,12 +76,30 @@ object GitHubPRLinkExtractor {
 
 object GitHubPRStatusCache {
     private data class Entry(val item: GitPullRequestItem, val fetchedAtMs: Long)
-    private val cache = mutableMapOf<String, Entry>()
+    private const val MAX_ENTRIES = 128
     private const val TTL_MS = 30_000L
+    private val cache = object : LinkedHashMap<String, Entry>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>?): Boolean {
+            return size > MAX_ENTRIES
+        }
+    }
+
+    fun clear() {
+        synchronized(cache) { cache.clear() }
+    }
 
     fun getCached(url: String): GitPullRequestItem? {
-        val e = synchronized(cache) { cache[url.lowercase()] } ?: return null
-        return if (System.currentTimeMillis() - e.fetchedAtMs < TTL_MS) e.item else null
+        val key = url.lowercase()
+        val now = System.currentTimeMillis()
+        return synchronized(cache) {
+            val e = cache[key] ?: return@synchronized null
+            if (now - e.fetchedAtMs < TTL_MS) {
+                e.item
+            } else {
+                cache.remove(key)
+                null
+            }
+        }
     }
 
     suspend fun resolve(urls: List<String>): Map<String, GitPullRequestItem> {

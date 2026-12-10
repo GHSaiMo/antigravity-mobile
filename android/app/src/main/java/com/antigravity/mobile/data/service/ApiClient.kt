@@ -540,6 +540,11 @@ class ApiClient(
             val candClean = candidate.trim().trimEnd('/')
             val candHost = ConnectionManager.extractHost(candClean)
             val gwPub = info.e2eePubKey?.takeIf { it.isNotBlank() }
+            if (E2eeCrypto.isRelayHost(candHost) && gwPub == null) {
+                return PairAttemptOutcome.TransportFailed(
+                    SecurityException("E2EE public key missing; refusing plaintext pairing over relay host $candHost")
+                )
+            }
             val useEncryptedPair = gwPub != null && !ConnectionManager.isPrivateOrTailscaleHost(candHost)
             val endpoint = if (useEncryptedPair) "$candClean/api/v1/e2ee/pair" else "$candClean/api/v1/auth/pair"
             return try {

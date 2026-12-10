@@ -236,10 +236,13 @@ internal fun ChatViewModel.mergeIncomingMessages(incoming: List<GatewayMessageIt
         var firstBaseMatchIdx: Int? = null
         var incomingMatchIdxForFirstBaseMatch: Int? = null
 
+        val incomingFirstIndexById = HashMap<String, Int>(filteredIncoming.size * 2)
+        for (i in filteredIncoming.indices) {
+            incomingFirstIndexById.putIfAbsent(filteredIncoming[i].id, i)
+        }
         for (baseIdx in base.indices) {
-            val baseMsg = base[baseIdx]
-            val incIdx = filteredIncoming.indexOfFirst { it.id == baseMsg.id }
-            if (incIdx >= 0) {
+            val incIdx = incomingFirstIndexById[base[baseIdx].id]
+            if (incIdx != null) {
                 firstBaseMatchIdx = baseIdx
                 incomingMatchIdxForFirstBaseMatch = incIdx
                 break

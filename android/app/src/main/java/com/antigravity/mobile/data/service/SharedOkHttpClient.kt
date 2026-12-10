@@ -26,6 +26,9 @@ object SharedOkHttpClient {
             .connectionPool(connectionPool)
             .dispatcher(dispatcher)
             .dns(CloudflareOptimizedDns)
+            // Enforce LAN/Tailscale-only cleartext policy on EVERY network hop (including 3xx redirects
+            // and clients built directly from SharedOkHttpClient like AppUpdateInstaller / AgentEmbedView).
+            .addNetworkInterceptor(LanCleartextSecurityInterceptor())
             .build()
     }
 

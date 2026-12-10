@@ -95,6 +95,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import com.antigravity.mobile.data.service.AttachmentRules
 import com.antigravity.mobile.data.service.FileIconResolver
 
+private val ATTEMPT_COUNT_REGEX = Regex("""(?i)\(attempt\s+(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\s*[·,]\s*[^)]*)?\)""")
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MessageBubble(
@@ -228,7 +230,7 @@ fun MessageBubble(
             } else if (cur != null && cur > 0) {
                 Pair(cur, if (cur <= 9) 9 else cur)
             } else {
-                val match = Regex("""(?i)\(attempt\s+(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\s*[·,]\s*[^)]*)?\)""").find(errText)
+                val match = ATTEMPT_COUNT_REGEX.find(errText)
                 if (match != null) {
                     val c = match.groupValues[1].toIntOrNull() ?: 1
                     val m = match.groupValues.getOrNull(2)?.toIntOrNull() ?: if (c <= 9) 9 else c
@@ -1203,11 +1205,18 @@ fun MessageBubble(
                 var isTranslatingAgentContent by remember(message.id, displayText) { mutableStateOf(false) }
 
                 val hasTranslatedAgentContent = !isStreaming && manualTranslateAvailable && !translatedAgentContent.isNullOrBlank()
-                val canManuallyTranslateAgentContent = !isStreaming &&
-                    manualTranslateAvailable &&
-                    !hasTranslatedAgentContent &&
-                    displayText.isNotBlank() &&
-                    AIAssistCache.needsStepDetailTranslation(displayText)
+                val canManuallyTranslateAgentContent = remember(
+                    isStreaming,
+                    manualTranslateAvailable,
+                    hasTranslatedAgentContent,
+                    displayText
+                ) {
+                    !isStreaming &&
+                        manualTranslateAvailable &&
+                        !hasTranslatedAgentContent &&
+                        displayText.isNotBlank() &&
+                        AIAssistCache.needsStepDetailTranslation(displayText)
+                }
                 val effectiveAgentText = if (hasTranslatedAgentContent && !showOriginalAgentContent) {
                     translatedAgentContent!!
                 } else {
@@ -1280,6 +1289,14 @@ fun MessageBubble(
                                     ApiClient.withImagePreview(rawUrl, ApiClient.IMAGE_PREVIEW_THUMB)
                                 }
                                 val cacheKey = remember(previewUrl) { ApiClient.mediaCacheKey(previewUrl) }
+                                val imageRequest = remember(context, previewUrl, cacheKey) {
+                                    ImageRequest.Builder(context)
+                                        .data(previewUrl)
+                                        .diskCacheKey(cacheKey)
+                                        .memoryCacheKey(cacheKey)
+                                        .crossfade(true)
+                                        .build()
+                                }
                                 Box(
                                     modifier = Modifier
                                         .size(width = 148.dp, height = 112.dp)
@@ -1294,12 +1311,7 @@ fun MessageBubble(
                                         }
                                 ) {
                                     SubcomposeAsyncImage(
-                                        model = ImageRequest.Builder(context)
-                                            .data(previewUrl)
-                                            .diskCacheKey(cacheKey)
-                                            .memoryCacheKey(cacheKey)
-                                            .crossfade(true)
-                                            .build(),
+                                        model = imageRequest,
                                         contentDescription = "Agent image",
                                         contentScale = ContentScale.Crop,
                                         modifier = Modifier.fillMaxSize()

@@ -156,7 +156,9 @@ private fun shareMultigravityApp(context: Context) {
 }
 
 private fun openExternalUrl(context: Context, url: String) {
-    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+    val clean = url.trim()
+    if (!com.antigravity.mobile.ui.util.InAppBrowserUtils.isSafeBrowserUrl(clean)) return
+    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
         if (context !is Activity) {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
@@ -165,7 +167,7 @@ private fun openExternalUrl(context: Context, url: String) {
         context.startActivity(intent)
     } catch (_: ActivityNotFoundException) {
         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-        clipboard?.setPrimaryClip(ClipData.newPlainText("URL", url))
+        clipboard?.setPrimaryClip(ClipData.newPlainText("URL", clean))
         Toast.makeText(context, "已复制链接".loc, Toast.LENGTH_SHORT).show()
     }
 }
@@ -3384,12 +3386,15 @@ private fun MainSettingsContent(
                     AppUpdateInstaller.resumePendingInstall(localContext)
                 },
                 onOpenInBrowser = { url ->
-                    runCatching {
-                        localContext.startActivity(
-                            Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                            }
-                        )
+                    val clean = url.trim()
+                    if (com.antigravity.mobile.ui.util.InAppBrowserUtils.isSafeBrowserUrl(clean)) {
+                        runCatching {
+                            localContext.startActivity(
+                                Intent(Intent.ACTION_VIEW, Uri.parse(clean)).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            )
+                        }
                     }
                 }
             )

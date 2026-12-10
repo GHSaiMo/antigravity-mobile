@@ -113,7 +113,20 @@ object AppUpdateParser {
 
     private val checksumLineRegex = Regex("""^\s*([0-9a-fA-F]{64})\s+\*?(\S+)\s*$""")
     private val sha256DigestRegex = Regex("""^sha256:([0-9a-fA-F]{64})$""", RegexOption.IGNORE_CASE)
+    private val safeApkFileNameRegex = Regex("""^[A-Za-z0-9][A-Za-z0-9._-]{0,127}\.apk$""", RegexOption.IGNORE_CASE)
     private val apkVersionRegex = Regex("""(?i)multigravity-v?(\d+(?:\.\d+)+[a-zA-Z0-9._-]*)\.apk$""")
+
+    /**
+     * Validates that an APK asset filename is a clean single-segment basename with no path traversal
+     * (`..`, `/`, `\`) or control characters.
+     */
+    internal fun sanitizeApkFileName(raw: String?): String? {
+        val candidate = raw?.trim().orEmpty()
+        if (candidate.isEmpty() || candidate.contains("..") || candidate.contains('/') || candidate.contains('\\')) {
+            return null
+        }
+        return candidate.takeIf { safeApkFileNameRegex.matches(it) }
+    }
     private val headingRegex = Regex("""^#{1,3}\s+(.+)$""")
     private val anyHeadingPrefixRegex = Regex("""^#{1,6}\s+""")
     private val markdownLinkRegex = Regex("""\[([^\]]+)\]\((https?://[^)\s]+)\)""")
@@ -246,10 +259,9 @@ object AppUpdateParser {
         for (line in checksumsText.lineSequence()) {
             val match = checksumLineRegex.matchEntire(line) ?: continue
             val hash = match.groupValues[1].lowercase()
-            val fileName = match.groupValues[2].substringAfterLast('/')
-            if (fileName.endsWith(".apk", ignoreCase = true)) {
-                return fileName to hash
-            }
+            val rawName = match.groupValues[2].substringAfterLast('/').substringAfterLast('\\')
+            val fileName = sanitizeApkFileName(rawName) ?: continue
+            return fileName to hash
         }
         return null
     }
@@ -272,12 +284,13 @@ object AppUpdateParser {
 
         if (payload.draft || payload.prerelease) return null
         val apkAsset = payload.assets.firstOrNull { asset ->
-            asset.name.endsWith(".apk", ignoreCase = true) &&
+            sanitizeApkFileName(asset.name) != null &&
                 asset.browserDownloadUrl.startsWith("https://")
         } ?: return null
+        val safeApkName = sanitizeApkFileName(apkAsset.name) ?: return null
 
         val tag = payload.tagName.trim().ifBlank {
-            extractVersionFromApkFileName(apkAsset.name)?.let { "v$it" } ?: return null
+            extractVersionFromApkFileName(safeApkName)?.let { "v$it" } ?: return null
         }
         val version = normalizeVersion(tag)
         if (version.isBlank()) return null
@@ -287,19 +300,21 @@ object AppUpdateParser {
                 asset.browserDownloadUrl.startsWith("https://")
         }?.browserDownloadUrl
 
+        val safeReleasePageUrl = payload.htmlUrl.trim()
+            .takeIf { it.startsWith("https://", ignoreCase = true) }
+            ?: "https://github.com/$REPO_SLUG/releases/tag/$tag"
+
         val release = AppReleaseInfo(
             tagName = tag,
             versionName = version,
-            apkFileName = apkAsset.name,
+            apkFileName = safeApkName,
             directDownloadUrl = apkAsset.browserDownloadUrl,
             mirrorDownloadUrl = buildMirrorUrl(apkAsset.browserDownloadUrl),
             mirrorDownloadUrls = buildMirrorUrls(apkAsset.browserDownloadUrl),
             expectedSha256 = parseGitHubAssetDigest(apkAsset.digest),
             sizeBytes = apkAsset.size,
             releaseNotes = payload.body.orEmpty().trim(),
-            releasePageUrl = payload.htmlUrl.ifBlank {
-                "https://github.com/$REPO_SLUG/releases/tag/$tag"
-            },
+            releasePageUrl = safeReleasePageUrl,
             usedMirrorForCheck = false
         )
         return release to checksumsUrl

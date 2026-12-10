@@ -76,6 +76,8 @@ object GatewaySwitcher {
         store.runtimeCacheManager()?.switchStorageNamespace(target.storageNamespace)
         store.runtimeDocumentCacheManager()?.switchStorageNamespace(target.storageNamespace)
         com.antigravity.mobile.ui.viewmodel.ChatScrollBookmarkStore.clearAll()
+        com.antigravity.mobile.ui.components.AgentEmbedCache.clear()
+        com.antigravity.mobile.ui.components.GitHubPRStatusCache.clear()
         GatewayCompatStore.update(GatewayCompat())
 
         val devToken = prefs.readProfileDeviceToken(target.id)

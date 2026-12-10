@@ -533,12 +533,37 @@ fun MarkdownViewerSheet(
     }
 }
 
+private val MARKDOWN_FILENAME_UNSAFE_REGEX = Regex("""[\\/:*?"<>|\p{Cntrl}]""")
+
+internal fun sanitizeMarkdownExportFileName(rawFilename: String): Pair<String, Boolean> {
+    val baseName = rawFilename.substringAfterLast('/').substringAfterLast('\\')
+    val isTex = baseName.lowercase().let { it.endsWith(".tex") || it.endsWith(".latex") }
+    val rawStem = when {
+        baseName.lowercase().endsWith(".markdown") -> baseName.dropLast(9)
+        baseName.lowercase().endsWith(".latex") -> baseName.dropLast(6)
+        baseName.lowercase().endsWith(".tex") -> baseName.dropLast(4)
+        baseName.lowercase().endsWith(".md") -> baseName.dropLast(3)
+        else -> baseName
+    }
+    val ext = when {
+        baseName.lowercase().endsWith(".latex") -> ".latex"
+        isTex -> ".tex"
+        else -> ".md"
+    }
+    val cleanStem = rawStem
+        .replace(MARKDOWN_FILENAME_UNSAFE_REGEX, "_")
+        .replace(Regex("\\s+"), " ")
+        .trim()
+        .take(80)
+        .trim('.', ' ')
+        .ifEmpty { "document" }
+    return "$cleanStem$ext" to isTex
+}
+
 private suspend fun saveMarkdownToDownloads(context: Context, filename: String, content: String) {
     withContext(Dispatchers.IO) {
         try {
-            val lower = filename.lowercase()
-            val isTex = lower.endsWith(".tex") || lower.endsWith(".latex")
-            val safeName = if (lower.endsWith(".md") || isTex) filename else "$filename.md"
+            val (safeName, isTex) = sanitizeMarkdownExportFileName(filename)
             val resolver = context.contentResolver
             val contentValues = ContentValues().apply {
                 put(MediaStore.MediaColumns.DISPLAY_NAME, safeName)
@@ -584,13 +609,11 @@ private suspend fun saveMarkdownToDownloads(context: Context, filename: String, 
 
 private suspend fun shareMarkdown(context: Context, filename: String, content: String) {
     try {
-        val baseName = filename.substringAfterLast('/').substringAfterLast('\\').ifBlank { "document.md" }
-        val baseLower = baseName.lowercase()
-        val isTex = baseLower.endsWith(".tex") || baseLower.endsWith(".latex")
-        val safeName = if (baseLower.endsWith(".md") || isTex) baseName else "$baseName.md"
+        val (safeName, isTex) = sanitizeMarkdownExportFileName(filename)
         val uri = withContext(Dispatchers.IO) {
             val appCtx = context.applicationContext
-            val cacheFile = File(appCtx.cacheDir, safeName)
+            val exportDir = File(appCtx.cacheDir, "exports").apply { mkdirs() }
+            val cacheFile = File(exportDir, safeName)
             cacheFile.writeText(content, Charsets.UTF_8)
             FileProvider.getUriForFile(
                 appCtx,

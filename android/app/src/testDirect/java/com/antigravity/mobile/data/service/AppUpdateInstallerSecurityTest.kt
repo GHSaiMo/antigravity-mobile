@@ -104,4 +104,28 @@ class AppUpdateInstallerSecurityTest {
         )
         assertFalse(debugUnmatchedAttacker.isTrusted)
     }
+
+    @Test
+    fun updaterClientsDisableSslDowngradeRedirectsAndContainApkPathsInsideUpdatesDir() {
+        assertFalse(
+            "probeClient must forbid HTTPS -> HTTP downgrade redirects",
+            AppUpdateInstaller.probeClient.followSslRedirects
+        )
+        assertFalse(
+            "downloadClient must forbid HTTPS -> HTTP downgrade redirects",
+            AppUpdateInstaller.downloadClient.followSslRedirects
+        )
+
+        val updatesDir = java.io.File(System.getProperty("java.io.tmpdir"), "mgy-updater-sec-test").apply { mkdirs() }
+        try {
+            assertNull(AppUpdateInstaller.resolveSafeUpdateFile(updatesDir, "../escape.apk"))
+            assertNull(AppUpdateInstaller.resolveSafeUpdateFile(updatesDir, "nested/app.apk"))
+            assertNull(AppUpdateInstaller.resolveSafeUpdateFile(updatesDir, "nested\\app.apk"))
+            assertNull(AppUpdateInstaller.resolveSafeUpdateFile(updatesDir, ".."))
+            val safe = AppUpdateInstaller.resolveSafeUpdateFile(updatesDir, "Multigravity-v1.4.0.apk")
+            assertTrue(safe != null && safe.canonicalFile.parentFile == updatesDir.canonicalFile)
+        } finally {
+            updatesDir.deleteRecursively()
+        }
+    }
 }

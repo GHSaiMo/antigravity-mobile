@@ -4212,6 +4212,12 @@ private fun SwipeableConversationCard(
     val maxLeftRevealPx = if (canPin) with(density) { leadingWidthDp.toPx() } else 0f
     val maxRightRevealPx = with(density) { trailingWidthDp.toPx() }
     val offsetX = remember { Animatable(0f) }
+    val showLeftAction by remember(canPin) {
+        derivedStateOf { canPin && offsetX.value > 0.5f }
+    }
+    val showRightActions by remember {
+        derivedStateOf { offsetX.value < -0.5f }
+    }
     val haptic = com.antigravity.mobile.ui.util.rememberHaptic()
     val latestOnStartDrag by rememberUpdatedState(onStartDrag)
     val latestOnSwipeOpened by rememberUpdatedState(onSwipeOpened)
@@ -4231,7 +4237,7 @@ private fun SwipeableConversationCard(
         contentAlignment = Alignment.Center
     ) {
         // Background Left: iOS-style circular orange pin button (only composed while swiping right)
-        if (canPin && offsetX.value > 0.5f) {
+        if (showLeftAction) {
             Box(
                 modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.CenterStart
@@ -4269,7 +4275,7 @@ private fun SwipeableConversationCard(
         }
 
         // Background Right: archive + delete circular buttons (only composed while swiping left)
-        if (offsetX.value < -0.5f) {
+        if (showRightActions) {
             Box(
                 modifier = Modifier.matchParentSize(),
                 contentAlignment = Alignment.CenterEnd

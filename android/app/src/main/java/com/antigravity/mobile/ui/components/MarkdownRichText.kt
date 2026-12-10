@@ -129,6 +129,82 @@ internal data class RichTextRenderData(
 )
 
 /**
+ * Bounded process-wide LRU cache for inline Markdown [RichTextRenderData] (text blocks without
+ * inline KaTeX bitmap formulas), eliminating redundant regex/path/URL/AnnotatedString rebuilding
+ * when `LazyColumn` recycles chat rows during scroll.
+ */
+internal object RichTextRenderCache {
+    private const val MAX_ENTRIES = 512
+    private const val MAX_CACHED_TEXT_LEN = 16_384
+    private val map = object : LinkedHashMap<String, RichTextRenderData>(MAX_ENTRIES, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, RichTextRenderData>?): Boolean {
+            return size > MAX_ENTRIES
+        }
+    }
+
+    internal fun buildKey(
+        rawText: String,
+        colors: AppColors,
+        baseFontSize: TextUnit,
+        baseFontWeight: FontWeight
+    ): String {
+        val darkBit = if (colors.isDark) 1 else 0
+        return "$darkBit|${colors.themeId}|${colors.accentBlue.value}|${baseFontSize.value}|${baseFontWeight.weight}|$rawText"
+    }
+
+    internal fun isCacheable(rawText: String, inlineMathImages: Map<String, RenderedMathFormula>): Boolean {
+        return inlineMathImages.isEmpty() &&
+            rawText.length <= MAX_CACHED_TEXT_LEN &&
+            !rawText.contains("MEDIA:")
+    }
+
+    fun getOrCompute(
+        rawText: String,
+        colors: AppColors,
+        baseFontSize: TextUnit,
+        baseFontWeight: FontWeight,
+        inlineMathImages: Map<String, RenderedMathFormula>,
+        fontScale: Float,
+        cacheResult: Boolean
+    ): RichTextRenderData {
+        if (!isCacheable(rawText, inlineMathImages)) {
+            return buildRichTextRenderData(
+                rawText = rawText,
+                colors = colors,
+                baseFontSize = baseFontSize,
+                baseFontWeight = baseFontWeight,
+                inlineMathImages = inlineMathImages,
+                fontScale = fontScale
+            )
+        }
+        val key = buildKey(rawText, colors, baseFontSize, baseFontWeight)
+        synchronized(map) {
+            map[key]?.let { return it }
+        }
+        val computed = buildRichTextRenderData(
+            rawText = rawText,
+            colors = colors,
+            baseFontSize = baseFontSize,
+            baseFontWeight = baseFontWeight,
+            inlineMathImages = inlineMathImages,
+            fontScale = fontScale
+        )
+        if (cacheResult) {
+            synchronized(map) {
+                map[key] = computed
+            }
+        }
+        return computed
+    }
+
+    fun trimMemory() {
+        synchronized(map) { map.clear() }
+    }
+
+    internal fun sizeForTest(): Int = synchronized(map) { map.size }
+}
+
+/**
  * Parses and renders inline markdown formatting:
  * - Bold: `**text**` or `__text__`
  * - Italic: `*text*` or `_text_`
@@ -206,14 +282,16 @@ internal fun RichTextRenderer(
         }
     }
 
-    val renderData = remember(text, colors, baseFontSize, baseFontWeight, inlineMathMap, density.fontScale) {
-        buildRichTextRenderData(
+    val isStreamingTail = LocalMarkdownStreamingTail.current
+    val renderData = remember(text, colors, baseFontSize, baseFontWeight, inlineMathMap, density.fontScale, isStreamingTail) {
+        RichTextRenderCache.getOrCompute(
             rawText = text,
             colors = colors,
             baseFontSize = baseFontSize,
             baseFontWeight = baseFontWeight,
             inlineMathImages = inlineMathMap,
-            fontScale = density.fontScale
+            fontScale = density.fontScale,
+            cacheResult = !isStreamingTail
         )
     }
 
@@ -706,8 +784,7 @@ internal fun buildRichTextRenderData(
 
     // Auto-link MEDIA: paths into clickable image links
     if (processed.contains("MEDIA:")) {
-        val mediaPattern = Regex("""(?:^|\s|<br\s*/?>)MEDIA:\s*([^\s\)\<\>\"\'\`]+)""", RegexOption.IGNORE_CASE)
-        processed = mediaPattern.replace(processed) { match ->
+        processed = MEDIA_AUTOLINK_REGEX.replace(processed) { match ->
             val rawPath = match.groups[1]?.value.orEmpty()
             val clean = rawPath.trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
             val fn = clean.substringAfterLast('/')
@@ -2086,16 +2163,22 @@ internal fun buildCompactMarkdownPreview(
     }
 }
 
+private val MEDIA_AUTOLINK_REGEX = Regex("""(?:^|\s|<br\s*/?>)MEDIA:\s*([^\s\)\<\>\"\'\`]+)""", RegexOption.IGNORE_CASE)
+private val ARROW_RIGHT_REGEX = Regex("""\\(?:to|rightarrow)\b""")
+private val ARROW_LEFT_REGEX = Regex("""\\(?:gets|leftarrow)\b""")
+private val ARROW_IMPLIES_REGEX = Regex("""\\(?:implies|Rightarrow)\b""")
+private val ARROW_IFF_REGEX = Regex("""\\(?:iff|Leftrightarrow)\b""")
+
 /**
  * Preprocesses bare LaTeX arrow commands into native Unicode arrows.
  */
 internal fun preprocessArrows(text: String): String {
     if (!text.contains('\\')) return text
     return text
-        .replace(Regex("""\\(?:to|rightarrow)\b"""), "→")
-        .replace(Regex("""\\(?:gets|leftarrow)\b"""), "←")
-        .replace(Regex("""\\(?:implies|Rightarrow)\b"""), "⇒")
-        .replace(Regex("""\\(?:iff|Leftrightarrow)\b"""), "⇔")
+        .replace(ARROW_RIGHT_REGEX, "→")
+        .replace(ARROW_LEFT_REGEX, "←")
+        .replace(ARROW_IMPLIES_REGEX, "⇒")
+        .replace(ARROW_IFF_REGEX, "⇔")
 }
 
 private val HTML_BREAK_REGEX = Regex("""[ \t]*<(?:\/br|br\b[^>]*\/?)>[ \t]*\n?""", RegexOption.IGNORE_CASE)

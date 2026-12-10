@@ -692,6 +692,8 @@ object MessageTimestampFormatter {
 
     fun railTimeLabel(raw: String?): String? = parseZoned(raw)?.format(hmsFmt)
 
+    fun railTimeLabelFromParsed(zoned: java.time.ZonedDateTime?): String? = zoned?.format(hmsFmt)
+
     fun durationLabel(
         durationMs: Long?,
         messageTimestamp: String?,
@@ -706,6 +708,26 @@ object MessageTimestampFormatter {
                 if (ms in 1L..3_600_000L) ms else return null
             }
         }
+        return formatDurationMs(effectiveMs)
+    }
+
+    fun durationLabelFromParsed(
+        durationMs: Long?,
+        cur: java.time.ZonedDateTime?,
+        prev: java.time.ZonedDateTime?
+    ): String? {
+        val effectiveMs: Long = when {
+            durationMs != null && durationMs > 0L -> durationMs
+            cur != null && prev != null -> {
+                val ms = java.time.Duration.between(prev, cur).toMillis()
+                if (ms in 1L..3_600_000L) ms else return null
+            }
+            else -> return null
+        }
+        return formatDurationMs(effectiveMs)
+    }
+
+    private fun formatDurationMs(effectiveMs: Long): String? {
         if (effectiveMs <= 0L || effectiveMs >= 86_400_000L) return null
         val span = when {
             effectiveMs < 1000L -> "<1s"
@@ -739,7 +761,8 @@ object MessageTimestampFormatter {
         val cur = parseZoned(raw) ?: return null
         val full = cur.format(fullHmsFmt)
         if (isAgent) {
-            val dur = durationLabel(durationMs, raw, previousTimestamp)
+            val prev = if (durationMs != null && durationMs > 0L) null else parseZoned(previousTimestamp)
+            val dur = durationLabelFromParsed(durationMs, cur, prev)
             if (!dur.isNullOrBlank()) return "$full · $dur"
         }
         return full

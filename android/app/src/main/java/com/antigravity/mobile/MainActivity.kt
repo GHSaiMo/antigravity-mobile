@@ -988,8 +988,9 @@ class MainActivity : ComponentActivity() {
         if (uris.isEmpty()) {
             intent.clipData?.let { clip -> for (i in 0 until clip.itemCount) clip.getItemAt(i).uri?.let { uris.add(it) } }
         }
-        // Only content:// is accepted; file:// could point into this app's own private storage.
-        val safe = uris.filter { it.scheme == "content" }
+        // Only external content:// URIs are accepted; reject file:// and this app's own FileProvider/providers
+        // so external apps cannot abuse our UID to stage Multigravity's private cache/files.
+        val safe = uris.filter { ShareInbox.isSafeExternalShareUri(this, it) }
         val sharedText = if (intent.action == Intent.ACTION_SEND) {
             intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.trim()?.takeIf { it.isNotEmpty() }
         } else null
@@ -1485,6 +1486,9 @@ class MainActivity : ComponentActivity() {
         ) {
             com.antigravity.mobile.ui.components.CodeSyntaxHighlighter.trimMemory()
             com.antigravity.mobile.ui.components.MarkdownParser.trimMemory()
+            com.antigravity.mobile.ui.components.RichTextRenderCache.trimMemory()
+            com.antigravity.mobile.ui.components.AgentEmbedCache.clear()
+            com.antigravity.mobile.ui.components.GitHubPRStatusCache.clear()
         }
     }
 

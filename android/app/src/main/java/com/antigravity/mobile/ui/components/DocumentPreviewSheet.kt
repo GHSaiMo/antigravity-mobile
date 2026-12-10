@@ -27,7 +27,10 @@ import com.antigravity.mobile.data.service.DiagnosticLogStore
 import com.antigravity.mobile.ui.util.WebViewSafety
 import kotlinx.coroutines.CancellationException
 import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import java.net.URLDecoder
 import java.util.zip.ZipFile
 import androidx.compose.foundation.Image
@@ -301,6 +304,15 @@ fun ApplePreviewCircleButton(
 @Composable
 private fun SvgDocumentViewer(file: File, colors: AppColors) {
     val context = LocalContext.current
+    val svgRequest = remember(context, file) {
+        ImageRequest.Builder(context)
+            .data(file)
+            .memoryCacheKey("${file.absolutePath}:${file.lastModified()}:${file.length()}")
+            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+            .decoderFactory(SvgDecoder.Factory())
+            .crossfade(true)
+            .build()
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -308,13 +320,7 @@ private fun SvgDocumentViewer(file: File, colors: AppColors) {
         contentAlignment = Alignment.Center
     ) {
         SubcomposeAsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(file)
-                .memoryCacheKey("${file.absolutePath}:${file.lastModified()}:${file.length()}")
-                .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-                .decoderFactory(SvgDecoder.Factory())
-                .crossfade(true)
-                .build(),
+            model = svgRequest,
             contentDescription = "SVG Preview",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
@@ -351,6 +357,14 @@ private fun SvgDocumentViewer(file: File, colors: AppColors) {
 @Composable
 private fun ImageDocumentViewer(file: File, colors: AppColors) {
     val context = LocalContext.current
+    val imageRequest = remember(context, file) {
+        ImageRequest.Builder(context)
+            .data(file)
+            .memoryCacheKey("${file.absolutePath}:${file.lastModified()}:${file.length()}")
+            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+            .crossfade(true)
+            .build()
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -358,12 +372,7 @@ private fun ImageDocumentViewer(file: File, colors: AppColors) {
         contentAlignment = Alignment.Center
     ) {
         SubcomposeAsyncImage(
-            model = ImageRequest.Builder(context)
-                .data(file)
-                .memoryCacheKey("${file.absolutePath}:${file.lastModified()}:${file.length()}")
-                .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-                .crossfade(true)
-                .build(),
+            model = imageRequest,
             contentDescription = "Image Preview",
             modifier = Modifier.fillMaxSize(),
             contentScale = ContentScale.Fit,
@@ -1240,6 +1249,46 @@ private data class PptxSlide(
  * Now parses all ppt/slides/slide{N}.xml numerically, extracts structured shapes, categories, titles,
  * subtitles, bullet items, and slide theme, and renders each as a 16:9 presentation slide card.
  */
+internal const val MAX_PPTX_XML_ENTRY_BYTES = 2L * 1024L * 1024L      // 2 MiB per XML/rels entry
+internal const val MAX_PPTX_IMAGE_ENTRY_BYTES = 16L * 1024L * 1024L   // 16 MiB per embedded slide image
+internal const val MAX_PPTX_TOTAL_DECOMPRESSED_BYTES = 64L * 1024L * 1024L // 64 MiB cumulative archive budget
+internal const val MAX_PPTX_SLIDES = 100
+internal const val MAX_PPTX_ZIP_ENTRIES = 2000
+
+/**
+ * Reads a ZIP entry stream with strict per-entry and cumulative uncompressed byte caps to prevent
+ * ZIP-bomb OOM crashes on untrusted `.pptx` archives. Throws [IOException] if either limit is exceeded.
+ */
+internal fun readBoundedZipStream(
+    input: InputStream,
+    maxEntryBytes: Long,
+    remainingArchiveBudget: Long
+): ByteArray {
+    val limit = minOf(maxEntryBytes, remainingArchiveBudget).coerceAtLeast(0L)
+    val out = ByteArrayOutputStream()
+    val buf = ByteArray(16 * 1024)
+    var total = 0L
+    while (true) {
+        val n = input.read(buf)
+        if (n < 0) break
+        if (n == 0) continue
+        total += n
+        if (total > limit) {
+            throw IOException("ZIP entry exceeded safe decompression limit (${limit}B)")
+        }
+        out.write(buf, 0, n)
+    }
+    return out.toByteArray()
+}
+
+private val PPTX_SLIDE_IMAGE_REGEX = Regex("""ppt/media/(?:slide|page)[-_]?(\d+)(?:[-_].*?)?\.(?:png|jpe?g|webp)""", RegexOption.IGNORE_CASE)
+private val PPTX_SLIDE_XML_REGEX = Regex("""ppt/slides/slide(\d+)\.xml""", RegexOption.IGNORE_CASE)
+private val PPTX_REL_TARGET_REGEX = Regex("""<Relationship[^>]+Id="([^"]+)"[^>]+Target="([^"]+)"""", RegexOption.IGNORE_CASE)
+private val PPTX_REL_EMBED_REGEX = Regex("""r:embed="([^"]+)"""")
+private val PPTX_PARAGRAPH_REGEX = Regex("""<a:p\b.*?</a:p>""", RegexOption.DOT_MATCHES_ALL)
+private val PPTX_TEXT_RUN_REGEX = Regex("""<a:t\b[^>]*>(.*?)</a:t>""", RegexOption.DOT_MATCHES_ALL)
+private val PPTX_DARK_HEX_REGEX = Regex("""srgbClr val="(0B0F19|111827|1E293B|0A0F1D|000000|0F172A)""", RegexOption.IGNORE_CASE)
+
 @Composable
 private fun PptxDocumentViewer(file: File, colors: AppColors) {
     val context = LocalContext.current
@@ -1248,18 +1297,40 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
     var isLoading by remember { mutableStateOf(true) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
 
+    DisposableEffect(file) {
+        onDispose {
+            slides.forEach { slide ->
+                slide.bitmap?.let { bmp ->
+                    if (!bmp.isRecycled) runCatching { bmp.recycle() }
+                }
+            }
+            slides = emptyList()
+        }
+    }
+
     LaunchedEffect(file) {
         withContext(Dispatchers.IO) {
+            val parsedSlides = mutableListOf<PptxSlide>()
             try {
-                val parsedSlides = mutableListOf<PptxSlide>()
+                var remainingBudget = MAX_PPTX_TOTAL_DECOMPRESSED_BYTES
+                fun readEntryBytes(zip: ZipFile, entry: java.util.zip.ZipEntry, maxEntryBytes: Long): ByteArray {
+                    if (entry.size > maxEntryBytes || entry.size > remainingBudget) {
+                        throw IOException("PPTX entry too large: ${entry.name} (${entry.size}B)")
+                    }
+                    val data = zip.getInputStream(entry).use { input ->
+                        readBoundedZipStream(input, maxEntryBytes, remainingBudget)
+                    }
+                    remainingBudget -= data.size.toLong()
+                    return data
+                }
+
                 ZipFile(file).use { zip ->
-                val entries = zip.entries().asSequence().toList()
+                val entries = zip.entries().asSequence().take(MAX_PPTX_ZIP_ENTRIES).toList()
 
                 // Check for slide-rendered image exports (e.g. ppt/media/slide_1.png, Slide-1-image-1.png, page-1.png, etc.)
-                val slideImageRegex = Regex("""ppt/media/(?:slide|page)[-_]?(\d+)(?:[-_].*?)?\.(?:png|jpe?g|webp)""", RegexOption.IGNORE_CASE)
                 val slideImageEntries = mutableMapOf<Int, java.util.zip.ZipEntry>()
                 for (entry in entries) {
-                    val match = slideImageRegex.find(entry.name)
+                    val match = PPTX_SLIDE_IMAGE_REGEX.find(entry.name)
                     if (match != null) {
                         val num = match.groupValues[1].toIntOrNull() ?: 1
                         if (!slideImageEntries.containsKey(num)) {
@@ -1269,24 +1340,22 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                 }
 
                 // If slide images not identified by filename, check slide .rels for background/embedded images
-                val slideXmlRegex = Regex("""ppt/slides/slide(\d+)\.xml""", RegexOption.IGNORE_CASE)
-                val xmlEntries = entries.filter { slideXmlRegex.matches(it.name) }
-                    .sortedBy { slideXmlRegex.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: 999 }
+                val xmlEntries = entries.filter { PPTX_SLIDE_XML_REGEX.matches(it.name) }
+                    .sortedBy { PPTX_SLIDE_XML_REGEX.find(it.name)?.groupValues?.get(1)?.toIntOrNull() ?: 999 }
+                    .take(MAX_PPTX_SLIDES)
 
                 if (slideImageEntries.isEmpty() && xmlEntries.isNotEmpty()) {
-                    val relTargetRegex = Regex("""<Relationship[^>]+Id="([^"]+)"[^>]+Target="([^"]+)"""", RegexOption.IGNORE_CASE)
-                    val relEmbedRegex = Regex("""r:embed="([^"]+)"""")
                     for (xmlEntry in xmlEntries) {
-                        val slideNum = slideXmlRegex.find(xmlEntry.name)?.groupValues?.get(1)?.toIntOrNull() ?: continue
+                        val slideNum = PPTX_SLIDE_XML_REGEX.find(xmlEntry.name)?.groupValues?.get(1)?.toIntOrNull() ?: continue
                         val relEntryName = "ppt/slides/_rels/slide$slideNum.xml.rels"
                         val relEntry = zip.getEntry(relEntryName)
                         if (relEntry != null) {
-                            val relXml = zip.getInputStream(relEntry).use { it.bufferedReader(Charsets.UTF_8).readText() }
-                            val relTargets = relTargetRegex.findAll(relXml).associate {
+                            val relXml = String(readEntryBytes(zip, relEntry, MAX_PPTX_XML_ENTRY_BYTES), Charsets.UTF_8)
+                            val relTargets = PPTX_REL_TARGET_REGEX.findAll(relXml).associate {
                                 it.groupValues[1] to it.groupValues[2]
                             }
-                            val slideXml = zip.getInputStream(xmlEntry).use { it.bufferedReader(Charsets.UTF_8).readText() }
-                            val embeds = relEmbedRegex.findAll(slideXml).map { it.groupValues[1] }.toList()
+                            val slideXml = String(readEntryBytes(zip, xmlEntry, MAX_PPTX_XML_ENTRY_BYTES), Charsets.UTF_8)
+                            val embeds = PPTX_REL_EMBED_REGEX.findAll(slideXml).map { it.groupValues[1] }.toList()
                             for (embedId in embeds) {
                                 val rawTarget = relTargets[embedId] ?: continue
                                 val normalizedTarget = if (rawTarget.startsWith("../")) {
@@ -1305,11 +1374,11 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                 }
 
                 if (slideImageEntries.isNotEmpty()) {
-                    // Render pure image slides if present with memory-safe downsampling
-                    val sortedKeys = slideImageEntries.keys.sorted()
+                    // Render pure image slides if present with memory-safe downsampling and slide count cap
+                    val sortedKeys = slideImageEntries.keys.sorted().take(MAX_PPTX_SLIDES)
                     for (num in sortedKeys) {
                         val entry = slideImageEntries[num]!!
-                        val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                        val bytes = readEntryBytes(zip, entry, MAX_PPTX_IMAGE_ENTRY_BYTES)
                         
                         val boundsOptions = BitmapFactory.Options().apply {
                             inJustDecodeBounds = true
@@ -1339,21 +1408,17 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                 } else {
                     // Parse structured XML slides from ppt/slides/slide{N}.xml (numerical order)
                     // Matches DrawingML paragraphs <a:p> globally to cover shapes, tables, group shapes, and text frames
-                    val pRegex = Regex("""<a:p\b.*?</a:p>""", RegexOption.DOT_MATCHES_ALL)
-                    val tRegex = Regex("""<a:t\b[^>]*>(.*?)</a:t>""", RegexOption.DOT_MATCHES_ALL)
-                    val darkHexRegex = Regex("""srgbClr val="(0B0F19|111827|1E293B|0A0F1D|000000|0F172A)""", RegexOption.IGNORE_CASE)
-
                     for (xmlEntry in xmlEntries) {
-                        val slideNum = slideXmlRegex.find(xmlEntry.name)?.groupValues?.get(1)?.toIntOrNull()
+                        val slideNum = PPTX_SLIDE_XML_REGEX.find(xmlEntry.name)?.groupValues?.get(1)?.toIntOrNull()
                             ?: (parsedSlides.size + 1)
-                        val xmlContent = zip.getInputStream(xmlEntry).use { it.bufferedReader(Charsets.UTF_8).readText() }
+                        val xmlContent = String(readEntryBytes(zip, xmlEntry, MAX_PPTX_XML_ENTRY_BYTES), Charsets.UTF_8)
 
-                        val isDark = darkHexRegex.containsMatchIn(xmlContent) || xmlContent.contains("0B0F19", ignoreCase = true)
-                        val paragraphs = pRegex.findAll(xmlContent).map { it.value }.toList()
+                        val isDark = PPTX_DARK_HEX_REGEX.containsMatchIn(xmlContent) || xmlContent.contains("0B0F19", ignoreCase = true)
+                        val paragraphs = PPTX_PARAGRAPH_REGEX.findAll(xmlContent).map { it.value }.toList()
                         val texts = mutableListOf<String>()
 
                         for (p in paragraphs) {
-                            val runs = tRegex.findAll(p).map { m ->
+                            val runs = PPTX_TEXT_RUN_REGEX.findAll(p).map { m ->
                                 unescapeXml(m.groupValues[1])
                             }.filter { it.isNotEmpty() }.toList()
 
@@ -1418,8 +1483,10 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                     isLoading = false
                 }
             } catch (ce: CancellationException) {
+                parsedSlides.forEach { it.bitmap?.let { bmp -> if (!bmp.isRecycled) runCatching { bmp.recycle() } } }
                 throw ce
             } catch (t: Throwable) {
+                parsedSlides.forEach { it.bitmap?.let { bmp -> if (!bmp.isRecycled) runCatching { bmp.recycle() } } }
                 DiagnosticLogStore.recordError("DocumentPreviewSheet", "Failed to parse PPTX preview", t)
                 withContext(Dispatchers.Main) {
                     errorMessage = t.localizedMessage ?: "无法解析幻灯片".loc
@@ -1444,14 +1511,20 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
             ),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            itemsIndexed(slides) { _, slide ->
+            itemsIndexed(
+                slides,
+                key = { idx, slide -> "slide_${slide.slideNumber}_$idx" },
+                contentType = { _, slide -> if (slide.bitmap != null) "pptx_img" else "pptx_card" }
+            ) { _, slide ->
                 Column(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    if (slide.bitmap != null) {
+                    val bmp = slide.bitmap
+                    if (bmp != null && !bmp.isRecycled) {
+                        val imgBitmap = remember(bmp) { bmp.asImageBitmap() }
                         Image(
-                            bitmap = slide.bitmap.asImageBitmap(),
+                            bitmap = imgBitmap,
                             contentDescription = "幻灯片 %d".loc(slide.slideNumber),
                             contentScale = ContentScale.FillWidth,
                             modifier = Modifier
