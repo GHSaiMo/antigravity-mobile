@@ -146,44 +146,127 @@ class QuickImageEditorTest {
     }
 
     @Test
-    fun strokeHistorySupportsUndoRedoBranchingAndCap() {
-        val history = StrokeHistory(maxSteps = 4)
+    fun editorHistorySupportsUnifiedCropAndMarkupUndoRedoBranchingAndCap() {
+        val history = EditorHistory(maxSteps = 4)
         val s1 = EditorStroke(listOf(EditorPoint(1f, 1f)), 0xFFEF4444.toInt(), 5f)
         val s2 = EditorStroke(listOf(EditorPoint(2f, 2f)), 0xFFF59E0B.toInt(), 8f)
         val s3 = EditorStroke(listOf(EditorPoint(3f, 3f)), 0xFF3B82F6.toInt(), 12f)
-        val s4 = EditorStroke(listOf(EditorPoint(4f, 4f)), 0xFFFFFFFF.toInt(), 5f)
+        val cropA = NormalizedCropRect(0.1f, 0.15f, 0.9f, 0.85f)
+        val cropB = NormalizedCropRect(0.2f, 0.25f, 0.8f, 0.75f)
 
         assertFalse(history.canUndo)
         assertFalse(history.canRedo)
         assertFalse(history.hasDrawing)
+        assertFalse(history.hasModifications)
 
-        history.commit(listOf(s1))
-        history.commit(listOf(s1, s2))
+        // Interleave markup stroke -> crop -> no-op crop -> second stroke
+        history.commitStrokes(listOf(s1))
+        assertTrue(history.commitCrop(cropA))
+        assertFalse(history.commitCrop(NormalizedCropRect(0.1005f, 0.1505f, 0.8995f, 0.8495f)))
+        history.commitStrokes(listOf(s1, s2))
         assertTrue(history.canUndo)
         assertFalse(history.canRedo)
-        assertEquals(2, history.current.size)
+        assertEquals(2, history.current.strokes.size)
+        assertEquals(cropA, history.current.cropRect)
 
-        // Undo then redo
-        assertEquals(1, history.undo()?.size)
+        // Undo stroke -> undo crop -> redo crop -> redo stroke
+        val afterUndoStroke = history.undo()!!
+        assertEquals(1, afterUndoStroke.strokes.size)
+        assertEquals(cropA, afterUndoStroke.cropRect)
+
+        val afterUndoCrop = history.undo()!!
+        assertEquals(1, afterUndoCrop.strokes.size)
+        assertEquals(NormalizedCropRect.FULL, afterUndoCrop.cropRect)
         assertTrue(history.canRedo)
-        assertEquals(2, history.redo()?.size)
-        assertFalse(history.canRedo)
 
-        // Undo then branch with new commit drops redo tail
-        assertEquals(1, history.undo()?.size)
-        history.commit(listOf(s1, s3))
-        assertFalse(history.canRedo)
-        assertEquals(s3, history.current.last())
+        val afterRedoCrop = history.redo()!!
+        assertEquals(cropA, afterRedoCrop.cropRect)
+        assertEquals(1, afterRedoCrop.strokes.size)
 
-        // Reset commits empty list so reset itself is undoable
-        history.commit(emptyList())
-        assertFalse(history.hasDrawing)
-        assertEquals(2, history.undo()?.size)
+        // Branch with a new crop drops previous redo tail
+        assertTrue(history.commitCrop(cropB))
+        assertFalse(history.canRedo)
+        assertEquals(cropB, history.current.cropRect)
+
+        // Reset commits full/empty snapshot so reset itself is undoable for both crop and strokes
+        history.commit(EditorHistorySnapshot())
+        assertFalse(history.hasModifications)
+        assertEquals(NormalizedCropRect.FULL, history.current.cropRect)
+        assertTrue(history.current.strokes.isEmpty())
+
+        val restoredAfterReset = history.undo()!!
+        assertEquals(cropB, restoredAfterReset.cropRect)
+        assertEquals(listOf(s1), restoredAfterReset.strokes)
 
         // Exceeding maxSteps trims oldest snapshots
-        history.commit(listOf(s1, s3, s4))
-        history.commit(listOf(s1, s3, s4, s2))
+        history.commitStrokes(listOf(s1, s3))
+        history.commitStrokes(listOf(s1, s3, s2))
         assertEquals(4, history.size)
+    }
+
+    @Test
+    fun resolveEffectiveDialogInsetsPreventsNavBarOverlapAndAvoidsDoublePadding() {
+        val activityInsets = SafeEdgeInsetsPx(left = 0, top = 120, right = 0, bottom = 144)
+
+        // Case 1: Floating Dialog fills full screen [0..2400], Compose Dialog insets broken (0px)
+        val brokenDialog = resolveEffectiveDialogInsetsPx(
+            dialogInsets = SafeEdgeInsetsPx(),
+            viewLeft = 0,
+            viewTop = 0,
+            viewWidth = 1080,
+            viewHeight = 2400,
+            activityLeft = 0,
+            activityTop = 0,
+            activityWidth = 1080,
+            activityHeight = 2400,
+            activityInsets = activityInsets
+        )
+        assertEquals(SafeEdgeInsetsPx(0, 120, 0, 144), brokenDialog)
+
+        // Case 2: Compose Dialog insets already working — takes max, never doubles padding
+        val workingDialog = resolveEffectiveDialogInsetsPx(
+            dialogInsets = SafeEdgeInsetsPx(0, 120, 0, 144),
+            viewLeft = 0,
+            viewTop = 0,
+            viewWidth = 1080,
+            viewHeight = 2400,
+            activityLeft = 0,
+            activityTop = 0,
+            activityWidth = 1080,
+            activityHeight = 2400,
+            activityInsets = activityInsets
+        )
+        assertEquals(SafeEdgeInsetsPx(0, 120, 0, 144), workingDialog)
+
+        // Case 3: WindowManager already inset the Dialog window between status & nav bars [120..2256]
+        val wmInsetDialog = resolveEffectiveDialogInsetsPx(
+            dialogInsets = SafeEdgeInsetsPx(),
+            viewLeft = 0,
+            viewTop = 120,
+            viewWidth = 1080,
+            viewHeight = 2136,
+            activityLeft = 0,
+            activityTop = 0,
+            activityWidth = 1080,
+            activityHeight = 2400,
+            activityInsets = activityInsets
+        )
+        assertEquals(SafeEdgeInsetsPx(0, 0, 0, 0), wmInsetDialog)
+
+        // Case 4: Partial overlap + landscape left cutout
+        val partialOverlap = resolveEffectiveDialogInsetsPx(
+            dialogInsets = SafeEdgeInsetsPx(left = 10, top = 0, right = 0, bottom = 20),
+            viewLeft = 30,
+            viewTop = 100,
+            viewWidth = 2300,
+            viewHeight = 960,
+            activityLeft = 0,
+            activityTop = 0,
+            activityWidth = 2400,
+            activityHeight = 1080,
+            activityInsets = SafeEdgeInsetsPx(left = 88, top = 0, right = 60, bottom = 120)
+        )
+        assertEquals(SafeEdgeInsetsPx(left = 58, top = 0, right = 0, bottom = 100), partialOverlap)
     }
 
     @Test

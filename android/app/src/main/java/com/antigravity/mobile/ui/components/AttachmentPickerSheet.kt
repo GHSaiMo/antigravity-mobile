@@ -67,7 +67,6 @@ import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.CameraAlt
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.DocumentScanner
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.PhotoLibrary
@@ -1536,7 +1535,7 @@ private fun QuickEditFooterPill(
             )
         } else {
             Icon(
-                imageVector = Icons.Default.Edit,
+                imageVector = QuickEditCropBrushIcon,
                 contentDescription = null,
                 tint = colors.textPrimary,
                 modifier = Modifier.size(17.dp)

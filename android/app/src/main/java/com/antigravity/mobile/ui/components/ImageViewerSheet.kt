@@ -30,7 +30,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
@@ -52,7 +51,9 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -173,9 +174,26 @@ fun ImageViewerSheet(
             decorFitsSystemWindows = false
         )
     ) {
+        ConfigureFullScreenDarkDialogWindow(opaqueBlackBackground = editingTarget != null)
+        val viewerView = LocalView.current
+        val viewerLocScratch = remember(viewerView) { IntArray(2) }
+        var viewerPositionKey by remember { mutableStateOf(0L) }
+        val viewerSafePadding = rememberDialogSafeSystemBarsPadding(positionKey = viewerPositionKey)
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .onGloballyPositioned { coords ->
+                    viewerView.getLocationOnScreen(viewerLocScratch)
+                    val size = coords.size
+                    val key = ((viewerLocScratch[0].toLong() and 0xFFFFL) shl 48) or
+                        ((viewerLocScratch[1].toLong() and 0xFFFFL) shl 32) or
+                        ((size.width.toLong() and 0xFFFFL) shl 16) or
+                        (size.height.toLong() and 0xFFFFL)
+                    if (key != viewerPositionKey) {
+                        viewerPositionKey = key
+                    }
+                }
                 .background(Color.Black.copy(alpha = bgAlpha))
                 .draggable(
                     state = rememberDraggableState { delta ->
@@ -421,8 +439,7 @@ fun ImageViewerSheet(
                 exit = fadeOut(),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 22.dp)
+                    .padding(bottom = viewerSafePadding.calculateBottomPadding() + 22.dp)
             ) {
                 Row(
                     modifier = Modifier
@@ -457,7 +474,7 @@ fun ImageViewerSheet(
                         )
                     } else {
                         Icon(
-                            imageVector = Icons.Default.Edit,
+                            imageVector = QuickEditCropBrushIcon,
                             contentDescription = null,
                             tint = Color.White,
                             modifier = Modifier.size(17.dp)

@@ -1,6 +1,8 @@
 package com.antigravity.mobile.ui.components
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.graphics.Bitmap
 import android.graphics.Canvas as AndroidCanvas
 import android.graphics.Matrix
@@ -8,9 +10,13 @@ import android.graphics.Paint as AndroidPaint
 import android.graphics.Path as AndroidPath
 import android.graphics.Rect as AndroidRect
 import android.graphics.drawable.BitmapDrawable
+import android.graphics.drawable.ColorDrawable
 import android.media.ExifInterface
 import android.net.Uri
 import android.os.Build
+import android.view.Gravity
+import android.view.View
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -31,19 +37,23 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.systemBars
+import androidx.compose.foundation.layout.union
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -54,7 +64,9 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -75,15 +87,22 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
 import androidx.compose.ui.input.pointer.PointerId
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -94,6 +113,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
 import coil.imageLoader
 import coil.request.ImageRequest
 import coil.request.SuccessResult
@@ -131,6 +154,12 @@ internal data class NormalizedCropRect(
             abs(top) > 0.002f ||
             abs(width - 1f) > 0.002f ||
             abs(height - 1f) > 0.002f
+
+    fun differsFrom(other: NormalizedCropRect, epsilon: Float = 0.002f): Boolean =
+        abs(left - other.left) > epsilon ||
+            abs(top - other.top) > epsilon ||
+            abs(right - other.right) > epsilon ||
+            abs(bottom - other.bottom) > epsilon
 
     fun toPixelRect(imageWidth: Int, imageHeight: Int): PixelCropRect {
         val safeW = imageWidth.coerceAtLeast(1)
@@ -188,25 +217,39 @@ internal enum class CropDragHandle {
     MOVE
 }
 
-internal class StrokeHistory(
+@Immutable
+internal data class EditorHistorySnapshot(
+    val cropRect: NormalizedCropRect = NormalizedCropRect.FULL,
+    val strokes: List<EditorStroke> = emptyList()
+) {
+    val hasDrawing: Boolean get() = strokes.isNotEmpty()
+    val hasModifications: Boolean get() = cropRect.isCropped || hasDrawing
+}
+
+/**
+ * Unified immutable undo/redo history covering both freehand markup strokes and free-form crop
+ * changes (including undoable Reset).
+ */
+internal class EditorHistory(
     private val maxSteps: Int = MAX_UNDO_STEPS
 ) {
-    private val snapshots: MutableList<List<EditorStroke>> = mutableListOf(emptyList())
+    private val snapshots: MutableList<EditorHistorySnapshot> = mutableListOf(EditorHistorySnapshot())
     private var cursor: Int = 0
 
-    val current: List<EditorStroke>
+    val current: EditorHistorySnapshot
         get() = snapshots[cursor.coerceIn(0, snapshots.lastIndex)]
 
     val canUndo: Boolean get() = cursor > 0
     val canRedo: Boolean get() = cursor < snapshots.lastIndex
-    val hasDrawing: Boolean get() = current.isNotEmpty()
+    val hasDrawing: Boolean get() = current.hasDrawing
+    val hasModifications: Boolean get() = current.hasModifications
     val size: Int get() = snapshots.size
 
-    fun commit(nextStrokes: List<EditorStroke>) {
+    fun commit(next: EditorHistorySnapshot) {
         if (cursor < snapshots.lastIndex) {
             snapshots.subList(cursor + 1, snapshots.size).clear()
         }
-        snapshots.add(nextStrokes.toList())
+        snapshots.add(next.copy(strokes = next.strokes.toList()))
         if (snapshots.size > maxSteps) {
             val overflow = snapshots.size - maxSteps
             snapshots.subList(0, overflow).clear()
@@ -214,13 +257,23 @@ internal class StrokeHistory(
         cursor = snapshots.lastIndex
     }
 
-    fun undo(): List<EditorStroke>? {
+    fun commitStrokes(nextStrokes: List<EditorStroke>) {
+        commit(current.copy(strokes = nextStrokes))
+    }
+
+    fun commitCrop(nextCrop: NormalizedCropRect): Boolean {
+        if (!nextCrop.differsFrom(current.cropRect)) return false
+        commit(current.copy(cropRect = nextCrop))
+        return true
+    }
+
+    fun undo(): EditorHistorySnapshot? {
         if (!canUndo) return null
         cursor -= 1
         return current
     }
 
-    fun redo(): List<EditorStroke>? {
+    fun redo(): EditorHistorySnapshot? {
         if (!canRedo) return null
         cursor += 1
         return current
@@ -229,6 +282,56 @@ internal class StrokeHistory(
     companion object {
         const val MAX_UNDO_STEPS = 50
     }
+}
+
+@Immutable
+internal data class SafeEdgeInsetsPx(
+    val left: Int = 0,
+    val top: Int = 0,
+    val right: Int = 0,
+    val bottom: Int = 0
+)
+
+/**
+ * Computes how many pixels a dialog/child view overlaps the host Activity's system bars and
+ * display cutout in screen coordinates, taking the element-wise maximum with the Dialog's own
+ * Compose WindowInsets.
+ *
+ * Prevents both bottom-bar clipping (when Compose 1.7.0 floating Dialog windows fail to deliver
+ * `WindowInsets.navigationBars` on Android 14–16 / OEM ROMs / 3-button nav) and double padding
+ * (when WindowManager already inset the Dialog window).
+ */
+internal fun resolveEffectiveDialogInsetsPx(
+    dialogInsets: SafeEdgeInsetsPx,
+    viewLeft: Int,
+    viewTop: Int,
+    viewWidth: Int,
+    viewHeight: Int,
+    activityLeft: Int,
+    activityTop: Int,
+    activityWidth: Int,
+    activityHeight: Int,
+    activityInsets: SafeEdgeInsetsPx
+): SafeEdgeInsetsPx {
+    if (viewWidth <= 0 || viewHeight <= 0 || activityWidth <= 0 || activityHeight <= 0) {
+        return dialogInsets
+    }
+    val viewRight = viewLeft + viewWidth
+    val viewBottom = viewTop + viewHeight
+    val activityRight = activityLeft + activityWidth
+    val activityBottom = activityTop + activityHeight
+
+    val overlapLeft = ((activityLeft + activityInsets.left) - viewLeft).coerceAtLeast(0)
+    val overlapTop = ((activityTop + activityInsets.top) - viewTop).coerceAtLeast(0)
+    val overlapRight = (viewRight - (activityRight - activityInsets.right)).coerceAtLeast(0)
+    val overlapBottom = (viewBottom - (activityBottom - activityInsets.bottom)).coerceAtLeast(0)
+
+    return SafeEdgeInsetsPx(
+        left = max(dialogInsets.left, overlapLeft),
+        top = max(dialogInsets.top, overlapTop),
+        right = max(dialogInsets.right, overlapRight),
+        bottom = max(dialogInsets.bottom, overlapBottom)
+    )
 }
 
 internal object QuickImageEditorGeometry {
@@ -614,6 +717,223 @@ private val QUICK_EDITOR_SWATCHES = listOf(
 private val QUICK_EDITOR_STROKE_WIDTHS_DP = listOf(3.5f, 6.5f, 11.5f)
 
 /**
+ * Custom crisp vector icon combining a crop frame with a diagonal markup pen (mirroring iOS
+ * `pencil.tip.crop.circle`) so users immediately see that Edit supports both markup and cropping.
+ */
+internal val QuickEditCropBrushIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "QuickEditCropBrush",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f
+    ).apply {
+        val white = SolidColor(Color.White)
+        // Left vertical + bottom horizontal crop L-frame
+        path(
+            stroke = white,
+            strokeLineWidth = 2.0f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round
+        ) {
+            moveTo(6f, 2.5f)
+            lineTo(6f, 17f)
+            quadTo(6f, 18f, 7f, 18f)
+            lineTo(21.5f, 18f)
+        }
+        // Top-left crop tick
+        path(
+            stroke = white,
+            strokeLineWidth = 2.0f,
+            strokeLineCap = StrokeCap.Round
+        ) {
+            moveTo(2.5f, 6f)
+            lineTo(11.5f, 6f)
+        }
+        // Bottom-right crop tick
+        path(
+            stroke = white,
+            strokeLineWidth = 2.0f,
+            strokeLineCap = StrokeCap.Round
+        ) {
+            moveTo(18f, 13.5f)
+            lineTo(18f, 21.5f)
+        }
+        // Diagonal markup pencil body + tip
+        path(fill = white) {
+            moveTo(10.3f, 13.7f)
+            lineTo(11.2f, 10.6f)
+            lineTo(17.9f, 3.9f)
+            lineTo(20.1f, 6.1f)
+            lineTo(13.4f, 12.8f)
+            close()
+        }
+        // Pencil eraser cap separated by clean visual gap
+        path(fill = white) {
+            moveTo(18.6f, 3.2f)
+            lineTo(19.7f, 2.1f)
+            lineTo(21.9f, 4.3f)
+            lineTo(20.8f, 5.4f)
+            close()
+        }
+    }.build()
+}
+
+private tailrec fun Context.findHostActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findHostActivity()
+    else -> null
+}
+
+/**
+ * Configures a Jetpack Compose full-screen dark [Dialog] window so edge-to-edge rendering,
+ * display cutouts, and white system bar icons behave consistently across API 26–36 and OEM ROMs.
+ */
+@Composable
+internal fun ConfigureFullScreenDarkDialogWindow(
+    opaqueBlackBackground: Boolean = true
+) {
+    val view = LocalView.current
+    DisposableEffect(view, opaqueBlackBackground) {
+        val window = (view.parent as? DialogWindowProvider)?.window
+        if (window != null) {
+            if (opaqueBlackBackground) {
+                window.addFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setDimAmount(1f)
+            } else {
+                window.clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                window.setDimAmount(0f)
+            }
+            window.addFlags(WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
+            window.setGravity(Gravity.FILL)
+            window.setLayout(
+                WindowManager.LayoutParams.MATCH_PARENT,
+                WindowManager.LayoutParams.MATCH_PARENT
+            )
+            window.setBackgroundDrawable(
+                ColorDrawable(
+                    if (opaqueBlackBackground) android.graphics.Color.BLACK
+                    else android.graphics.Color.TRANSPARENT
+                )
+            )
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                }
+            } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                window.attributes = window.attributes.apply {
+                    layoutInDisplayCutoutMode =
+                        WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                }
+            }
+            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+                @Suppress("DEPRECATION")
+                window.statusBarColor = android.graphics.Color.TRANSPARENT
+                @Suppress("DEPRECATION")
+                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                window.isStatusBarContrastEnforced = false
+                window.isNavigationBarContrastEnforced = false
+            }
+            WindowCompat.setDecorFitsSystemWindows(window, false)
+            WindowCompat.getInsetsController(window, view).apply {
+                isAppearanceLightStatusBars = false
+                isAppearanceLightNavigationBars = false
+            }
+            ViewCompat.requestApplyInsets(window.decorView)
+        }
+        onDispose {}
+    }
+}
+
+/**
+ * Computes resilient system-bar & cutout padding inside a Compose [Dialog], merging the Dialog's
+ * own Compose [WindowInsets] with exact screen-coordinate overlap against the host Activity's
+ * authoritative root insets so bottom toolbars never disappear behind 3-button or gesture nav bars.
+ */
+@Composable
+internal fun rememberDialogSafeSystemBarsPadding(
+    positionKey: Long = 0L
+): PaddingValues {
+    val context = LocalContext.current
+    val view = LocalView.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+
+    val composeSystemInsets = WindowInsets.systemBars.union(WindowInsets.displayCutout)
+    val dialogInsetsPx = SafeEdgeInsetsPx(
+        left = composeSystemInsets.getLeft(density, layoutDirection),
+        top = composeSystemInsets.getTop(density),
+        right = composeSystemInsets.getRight(density, layoutDirection),
+        bottom = composeSystemInsets.getBottom(density)
+    )
+
+    var viewLayoutRevision by remember(view) { mutableIntStateOf(0) }
+    DisposableEffect(view, context) {
+        val listener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+            viewLayoutRevision += 1
+        }
+        view.addOnLayoutChangeListener(listener)
+        val activityDecor = context.findHostActivity()?.window?.decorView
+        activityDecor?.addOnLayoutChangeListener(listener)
+        onDispose {
+            view.removeOnLayoutChangeListener(listener)
+            activityDecor?.removeOnLayoutChangeListener(listener)
+        }
+    }
+
+    val effectivePx = remember(dialogInsetsPx, viewLayoutRevision, positionKey, view, context) {
+        val activityDecor = context.findHostActivity()?.window?.decorView
+        val rootInsets = activityDecor?.let { ViewCompat.getRootWindowInsets(it) }
+            ?.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
+        if (activityDecor == null || rootInsets == null || view.width <= 0 || view.height <= 0) {
+            dialogInsetsPx
+        } else {
+            val viewLoc = IntArray(2)
+            val actLoc = IntArray(2)
+            view.getLocationOnScreen(viewLoc)
+            activityDecor.getLocationOnScreen(actLoc)
+            resolveEffectiveDialogInsetsPx(
+                dialogInsets = dialogInsetsPx,
+                viewLeft = viewLoc[0],
+                viewTop = viewLoc[1],
+                viewWidth = view.width,
+                viewHeight = view.height,
+                activityLeft = actLoc[0],
+                activityTop = actLoc[1],
+                activityWidth = activityDecor.width,
+                activityHeight = activityDecor.height,
+                activityInsets = SafeEdgeInsetsPx(
+                    left = rootInsets.left,
+                    top = rootInsets.top,
+                    right = rootInsets.right,
+                    bottom = rootInsets.bottom
+                )
+            )
+        }
+    }
+
+    return with(density) {
+        PaddingValues(
+            start = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                effectivePx.left.toDp()
+            } else {
+                effectivePx.right.toDp()
+            },
+            top = effectivePx.top.toDp(),
+            end = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                effectivePx.right.toDp()
+            } else {
+                effectivePx.left.toDp()
+            },
+            bottom = effectivePx.bottom.toDp()
+        )
+    }
+}
+
+/**
  * Presents [QuickImageEditorContent] inside a dedicated full-screen edge-to-edge [Dialog]
  * (used when launching from [AttachmentPickerSheet]).
  */
@@ -633,6 +953,7 @@ internal fun QuickImageEditorDialog(
             dismissOnClickOutside = false
         )
     ) {
+        ConfigureFullScreenDarkDialogWindow(opaqueBlackBackground = true)
         QuickImageEditorContent(
             bitmap = bitmap,
             confirmTitle = confirmTitle,
@@ -669,7 +990,7 @@ internal fun QuickImageEditorContent(
     var croppedDisplayBitmap by remember(baseBitmap) { mutableStateOf(baseBitmap) }
     val croppedImageBitmap = remember(croppedDisplayBitmap) { croppedDisplayBitmap.asImageBitmap() }
 
-    val strokeHistory = remember(baseBitmap) { StrokeHistory() }
+    val editorHistory = remember(baseBitmap) { EditorHistory() }
     var historyVersion by remember(baseBitmap) { mutableIntStateOf(0) }
     val activeStrokePoints = remember(baseBitmap) { mutableStateListOf<EditorPoint>() }
     var activeStrokeColorArgb by remember(baseBitmap) { mutableIntStateOf(QUICK_EDITOR_SWATCHES[0].argb) }
@@ -679,11 +1000,15 @@ internal fun QuickImageEditorContent(
     var selectedWidthIndex by remember(baseBitmap) { mutableIntStateOf(1) }
     var isDraggingCrop by remember(baseBitmap) { mutableStateOf(false) }
     var isExporting by remember(baseBitmap) { mutableStateOf(false) }
+    val rootView = LocalView.current
+    val screenLocScratch = remember(rootView) { IntArray(2) }
+    var rootPositionKey by remember { mutableStateOf(0L) }
+    val safeSystemPadding = rememberDialogSafeSystemBarsPadding(positionKey = rootPositionKey)
 
-    // Reference historyVersion so Compose recomposes when undo/redo/commit mutates strokeHistory
-    val committedStrokes = remember(historyVersion, baseBitmap) { strokeHistory.current }
-    val canUndo = remember(historyVersion, baseBitmap) { strokeHistory.canUndo }
-    val canRedo = remember(historyVersion, baseBitmap) { strokeHistory.canRedo }
+    // Reference historyVersion so Compose recomposes when undo/redo/commit mutates editorHistory
+    val committedStrokes = remember(historyVersion, baseBitmap) { editorHistory.current.strokes }
+    val canUndo = remember(historyVersion, baseBitmap) { editorHistory.canUndo }
+    val canRedo = remember(historyVersion, baseBitmap) { editorHistory.canRedo }
     val hasModifications = cropRect.isCropped || committedStrokes.isNotEmpty()
 
     val selectedSwatch = QUICK_EDITOR_SWATCHES.firstOrNull { it.id == selectedSwatchId } ?: QUICK_EDITOR_SWATCHES[0]
@@ -695,12 +1020,19 @@ internal fun QuickImageEditorContent(
         cropRect.toPixelRect(baseBitmap.width, baseBitmap.height)
     }
 
+    // Keep Markup preview bitmap aligned whenever undo/redo/reset changes cropRect while in Markup mode
+    LaunchedEffect(baseBitmap, mode, cropRect) {
+        if (mode == QuickEditorMode.MARKUP) {
+            croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, cropRect)
+        }
+    }
+
     BackHandler(enabled = !isExporting) {
         onCancel()
     }
 
     fun switchMode(target: QuickEditorMode) {
-        if (mode == target) return
+        if (mode == target || isDraggingCrop || isExporting) return
         haptic.light()
         if (target == QuickEditorMode.MARKUP) {
             croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, cropRect)
@@ -709,27 +1041,34 @@ internal fun QuickImageEditorContent(
     }
 
     fun performUndo() {
-        if (!canUndo) return
+        if (!canUndo || isDraggingCrop || isExporting) return
         haptic.light()
-        if (strokeHistory.undo() != null) {
-            historyVersion += 1
+        val restored = editorHistory.undo() ?: return
+        cropRect = restored.cropRect
+        if (mode == QuickEditorMode.MARKUP) {
+            croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, restored.cropRect)
         }
+        historyVersion += 1
     }
 
     fun performRedo() {
-        if (!canRedo) return
+        if (!canRedo || isDraggingCrop || isExporting) return
         haptic.light()
-        if (strokeHistory.redo() != null) {
-            historyVersion += 1
+        val restored = editorHistory.redo() ?: return
+        cropRect = restored.cropRect
+        if (mode == QuickEditorMode.MARKUP) {
+            croppedDisplayBitmap = QuickImageEditorRenderer.renderCroppedPreview(baseBitmap, restored.cropRect)
         }
+        historyVersion += 1
     }
 
     fun resetAllEdits() {
+        if (!hasModifications || isDraggingCrop || isExporting) return
         haptic.light()
         cropRect = NormalizedCropRect.FULL
         croppedDisplayBitmap = baseBitmap
-        if (strokeHistory.hasDrawing) {
-            strokeHistory.commit(emptyList())
+        if (editorHistory.hasModifications) {
+            editorHistory.commit(EditorHistorySnapshot())
             historyVersion += 1
         }
     }
@@ -738,6 +1077,17 @@ internal fun QuickImageEditorContent(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .onGloballyPositioned { coords ->
+                rootView.getLocationOnScreen(screenLocScratch)
+                val size = coords.size
+                val key = ((screenLocScratch[0].toLong() and 0xFFFFL) shl 48) or
+                    ((screenLocScratch[1].toLong() and 0xFFFFL) shl 32) or
+                    ((size.width.toLong() and 0xFFFFL) shl 16) or
+                    (size.height.toLong() and 0xFFFFL)
+                if (key != rootPositionKey) {
+                    rootPositionKey = key
+                }
+            }
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -747,8 +1097,7 @@ internal fun QuickImageEditorContent(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .statusBarsPadding()
-                .navigationBarsPadding()
+                .padding(safeSystemPadding)
         ) {
             // Top bar: Cancel | Undo / Redo / Reset | Confirm
             Row(
@@ -792,7 +1141,7 @@ internal fun QuickImageEditorContent(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = canUndo && !isExporting, role = Role.Button) {
+                            .clickable(enabled = canUndo && !isExporting && !isDraggingCrop, role = Role.Button) {
                                 performUndo()
                             },
                         contentAlignment = Alignment.Center
@@ -809,7 +1158,7 @@ internal fun QuickImageEditorContent(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
-                            .clickable(enabled = canRedo && !isExporting, role = Role.Button) {
+                            .clickable(enabled = canRedo && !isExporting && !isDraggingCrop, role = Role.Button) {
                                 performRedo()
                             },
                         contentAlignment = Alignment.Center
@@ -839,7 +1188,7 @@ internal fun QuickImageEditorContent(
                                 modifier = Modifier
                                     .size(34.dp)
                                     .clip(CircleShape)
-                                    .clickable(enabled = !isExporting, role = Role.Button) {
+                                    .clickable(enabled = !isExporting && !isDraggingCrop, role = Role.Button) {
                                         resetAllEdits()
                                     },
                                 contentAlignment = Alignment.Center
@@ -862,8 +1211,8 @@ internal fun QuickImageEditorContent(
                     modifier = Modifier
                         .clip(CircleShape)
                         .background(QUICK_EDITOR_PRIMARY_BLUE)
-                        .clickable(enabled = !isExporting, role = Role.Button) {
-                            if (isExporting) return@clickable
+                        .clickable(enabled = !isExporting && !isDraggingCrop, role = Role.Button) {
+                            if (isExporting || isDraggingCrop) return@clickable
                             haptic.medium()
                             isExporting = true
                             val finalCrop = cropRect
@@ -910,9 +1259,11 @@ internal fun QuickImageEditorContent(
             ) {
                 val stageWidthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
                 val stageHeightPx = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-                val insetPx = with(density) { (if (mode == QuickEditorMode.CROP) 24.dp else 10.dp).toPx() }
-                val availableW = (stageWidthPx - insetPx * 2f).coerceAtLeast(1f)
-                val availableH = (stageHeightPx - insetPx * 2f).coerceAtLeast(1f)
+                // Extra horizontal clearance in Crop mode avoids edge-back gesture zones on Android phones
+                val horizontalInsetPx = with(density) { (if (mode == QuickEditorMode.CROP) 28.dp else 10.dp).toPx() }
+                val verticalInsetPx = with(density) { (if (mode == QuickEditorMode.CROP) 24.dp else 10.dp).toPx() }
+                val availableW = (stageWidthPx - horizontalInsetPx * 2f).coerceAtLeast(1f)
+                val availableH = (stageHeightPx - verticalInsetPx * 2f).coerceAtLeast(1f)
 
                 if (mode == QuickEditorMode.MARKUP) {
                     val displaySize = QuickImageEditorGeometry.aspectFitSize(
@@ -1020,7 +1371,7 @@ internal fun QuickImageEditorContent(
                                                 strokeWidthImagePx = strokeWidthImagePx
                                             )
                                             activeStrokePoints.clear()
-                                            strokeHistory.commit(strokeHistory.current + finished)
+                                            editorHistory.commitStrokes(editorHistory.current.strokes + finished)
                                             historyVersion += 1
                                         } else {
                                             activeStrokePoints.clear()
@@ -1092,6 +1443,11 @@ internal fun QuickImageEditorContent(
                             cropRect = cropRect,
                             isDragging = isDraggingCrop,
                             onCropRectChange = { cropRect = it },
+                            onCropDragFinished = { finalRect ->
+                                if (editorHistory.commitCrop(finalRect)) {
+                                    historyVersion += 1
+                                }
+                            },
                             onDraggingChange = { dragging ->
                                 if (dragging && !isDraggingCrop) {
                                     haptic.light()
@@ -1265,7 +1621,9 @@ private fun EditorModeTabButton(
             color = if (isActive) Color.White else Color.White.copy(alpha = 0.68f),
             fontSize = 14.5.sp,
             fontWeight = FontWeight.SemiBold,
-            maxLines = 1
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
@@ -1324,6 +1682,7 @@ private fun FreeCropOverlay(
     cropRect: NormalizedCropRect,
     isDragging: Boolean,
     onCropRectChange: (NormalizedCropRect) -> Unit,
+    onCropDragFinished: (NormalizedCropRect) -> Unit,
     onDraggingChange: (Boolean) -> Unit
 ) {
     val density = LocalDensity.current
@@ -1332,18 +1691,59 @@ private fun FreeCropOverlay(
     val minBoxPx = with(density) { 52.dp.toPx() }
     val cornerArmMaxPx = with(density) { 22.dp.toPx() }
     val handleStrokePx = with(density) { 3.5.dp.toPx() }
+    val handleShadowStrokePx = with(density) { 5.8.dp.toPx() }
     val borderStrokePx = with(density) { 1.dp.toPx() }
+    val borderShadowStrokePx = with(density) { 2.4.dp.toPx() }
     val gridStrokePx = with(density) { 0.75.dp.toPx() }
+    val gridShadowStrokePx = with(density) { 1.75.dp.toPx() }
     val minTickSpanPx = with(density) { 76.dp.toPx() }
+    val exclusionHalfBandPx = with(density) { 32.dp.toPx() }
 
     val latestImageFrame by rememberUpdatedState(imageFrame)
     val latestCropRect by rememberUpdatedState(cropRect)
     val latestOnCropRectChange by rememberUpdatedState(onCropRectChange)
+    val latestOnCropDragFinished by rememberUpdatedState(onCropDragFinished)
     val latestOnDraggingChange by rememberUpdatedState(onDraggingChange)
+
+    val activeBoxTop = imageFrame.top + cropRect.top * imageFrame.height
+    val activeBoxBottom = imageFrame.top + cropRect.bottom * imageFrame.height
+    val activeBoxMidY = (activeBoxTop + activeBoxBottom) * 0.5f
 
     Canvas(
         modifier = Modifier
             .fillMaxSize()
+            // Protect top/mid/bottom crop handle bands (3 * 64dp = 192dp <= Android's 200dp/edge cap)
+            // so dragging left/right crop handles never triggers the system edge-back gesture.
+            .systemGestureExclusion { coords ->
+                val w = coords.size.width.toFloat()
+                val h = coords.size.height.toFloat()
+                Rect(
+                    left = 0f,
+                    top = (activeBoxTop - exclusionHalfBandPx).coerceIn(0f, h),
+                    right = w,
+                    bottom = (activeBoxTop + exclusionHalfBandPx).coerceIn(0f, h)
+                )
+            }
+            .systemGestureExclusion { coords ->
+                val w = coords.size.width.toFloat()
+                val h = coords.size.height.toFloat()
+                Rect(
+                    left = 0f,
+                    top = (activeBoxMidY - exclusionHalfBandPx).coerceIn(0f, h),
+                    right = w,
+                    bottom = (activeBoxMidY + exclusionHalfBandPx).coerceIn(0f, h)
+                )
+            }
+            .systemGestureExclusion { coords ->
+                val w = coords.size.width.toFloat()
+                val h = coords.size.height.toFloat()
+                Rect(
+                    left = 0f,
+                    top = (activeBoxBottom - exclusionHalfBandPx).coerceIn(0f, h),
+                    right = w,
+                    bottom = (activeBoxBottom + exclusionHalfBandPx).coerceIn(0f, h)
+                )
+            }
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1369,6 +1769,7 @@ private fun FreeCropOverlay(
                     latestOnDraggingChange(true)
                     val startPos = down.position
                     val pointerId = down.id
+                    var finalCrop = startCrop
 
                     try {
                         while (true) {
@@ -1376,6 +1777,10 @@ private fun FreeCropOverlay(
                             val change = event.changes.firstOrNull { it.id == pointerId } ?: break
                             if (!change.pressed) {
                                 change.consume()
+                                break
+                            }
+                            // Finish gracefully if a second finger touches down mid-drag
+                            if (event.changes.count { it.pressed } > 1) {
                                 break
                             }
                             val dx = change.position.x - startPos.x
@@ -1389,11 +1794,13 @@ private fun FreeCropOverlay(
                                 imageFrameHeight = frame.height,
                                 minBoxPx = minBoxPx
                             )
+                            finalCrop = next
                             latestOnCropRectChange(next)
                             change.consume()
                         }
                     } finally {
                         latestOnDraggingChange(false)
+                        latestOnCropDragFinished(finalCrop)
                     }
                 }
             }
@@ -1413,20 +1820,29 @@ private fun FreeCropOverlay(
         }
         drawPath(path = dimPath, color = Color.Black.copy(alpha = 0.60f))
 
-        // Rule-of-thirds gridlines
+        // Rule-of-thirds gridlines with subtle dark contrast halo for pure-white screenshots
         val thirdW = box.width / 3f
         val thirdH = box.height / 3f
-        val gridColor = Color.White.copy(alpha = if (isDragging) 0.42f else 0.20f)
+        val gridShadowColor = Color.Black.copy(alpha = if (isDragging) 0.24f else 0.12f)
+        val gridColor = Color.White.copy(alpha = if (isDragging) 0.48f else 0.22f)
         for (i in 1..2) {
             val gx = box.left + thirdW * i
+            drawLine(gridShadowColor, Offset(gx, box.top), Offset(gx, box.bottom), strokeWidth = gridShadowStrokePx)
             drawLine(gridColor, Offset(gx, box.top), Offset(gx, box.bottom), strokeWidth = gridStrokePx)
             val gy = box.top + thirdH * i
+            drawLine(gridShadowColor, Offset(box.left, gy), Offset(box.right, gy), strokeWidth = gridShadowStrokePx)
             drawLine(gridColor, Offset(box.left, gy), Offset(box.right, gy), strokeWidth = gridStrokePx)
         }
 
-        // Crisp outer border
+        // Crisp outer border with dark contrast backing (matches iOS legibility on light backgrounds)
         drawRect(
-            color = Color.White.copy(alpha = 0.92f),
+            color = Color.Black.copy(alpha = 0.42f),
+            topLeft = box.topLeft,
+            size = box.size,
+            style = Stroke(width = borderShadowStrokePx)
+        )
+        drawRect(
+            color = Color.White.copy(alpha = 0.94f),
             topLeft = box.topLeft,
             size = box.size,
             style = Stroke(width = borderStrokePx)
@@ -1474,6 +1890,16 @@ private fun FreeCropOverlay(
                 lineTo(maxX, midY + edgeTick * 0.5f)
             }
         }
+        // Dark contrast shadow backing underneath white handles (matches iOS QuickImageEditorView shadow)
+        drawPath(
+            path = handlesPath,
+            color = Color.Black.copy(alpha = 0.48f),
+            style = Stroke(
+                width = handleShadowStrokePx,
+                cap = StrokeCap.Square,
+                join = StrokeJoin.Miter
+            )
+        )
         drawPath(
             path = handlesPath,
             color = Color.White,
