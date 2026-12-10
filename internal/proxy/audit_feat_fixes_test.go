@@ -1045,5 +1045,8 @@ func TestAuditFeat_P2RegressionsAndDesktopJSContracts(t *testing.T) {
 	if !strings.Contains(jsSrc, `st !== "completed" && st !== "manual_required" && st !== "failed"`) {
 		t.Fatalf("expected desktop_power_tools.js applySelfUpdate to skip polling on completed/manual_required")
 	}
+	if !strings.Contains(jsSrc, `fetch("/gateway/mcp/refresh"`) || !strings.Contains(jsSrc, `data-mcp-refresh`) {
+		t.Fatalf("expected desktop_power_tools.js Control Center System tab to expose Refresh MCP action backed by /gateway/mcp/refresh")
+	}
 	_ = io.Discard
 }

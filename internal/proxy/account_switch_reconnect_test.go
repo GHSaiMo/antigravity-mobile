@@ -234,3 +234,40 @@ func TestHandleWebSocketEnsuresUpstreamWhenDisconnected(t *testing.T) {
 	}
 }
 
+func TestHandleAudioDictateEnsuresUpstreamWhenDisconnected(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+	defer upstream.Close()
+	u, _ := url.Parse(upstream.URL)
+	port, _ := strconv.Atoi(u.Port())
+
+	disc := &dynamicDiscoverer{
+		cur: nil,
+		nextOnForce: &inspector.InstanceInfo{
+			PID:       4004,
+			Port:      port,
+			CSRFToken: "tokDictate",
+			IsHealthy: true,
+		},
+	}
+	p := NewProxy(disc)
+	defer p.Shutdown()
+
+	// Non-upgrade GET to /gateway/audio/dictate while disconnected must still wake ensureActiveUpstream
+	// (getting 400 from websocket upgrader rather than 503 "No upstream").
+	rec := httptest.NewRecorder()
+	p.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/gateway/audio/dictate?cascadeId=cid-1", nil))
+	if rec.Code == http.StatusServiceUnavailable {
+		t.Fatalf("HandleAudioDictate returned 503 instead of waking upstream via ensureActiveUpstream")
+	}
+	if activePort, _ := p.ActiveUpstream(); activePort != port {
+		t.Fatalf("activePort = %d, want %d after HandleAudioDictate ensureActiveUpstream", activePort, port)
+	}
+}
+
+

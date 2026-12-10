@@ -5936,6 +5936,10 @@
     loadingTokens: false,
     loadingSelfUpdate: false,
     applyingSelfUpdate: false,
+    refreshingMcp: false,
+    mcpRefreshStatus: "",
+    mcpRefreshError: "",
+    mcpServerCount: null,
     switchingId: "",
     confirmSwitchId: "",
     savingAutoSwitch: false,
@@ -6791,6 +6795,86 @@
     `;
   }
 
+  async function refreshMcpServers() {
+    if (cockpitState.refreshingMcp) return;
+    cockpitState.refreshingMcp = true;
+    cockpitState.mcpRefreshError = "";
+    const m0 = getLiveCockpitModal();
+    if (m0 && cockpitState.tab === "system") renderCockpitBody(m0, { resetScroll: false });
+
+    const okMsg = pick14("MCP 已刷新", "MCP 已重新整理", "MCP refreshed", "MCP を更新しました", "MCP yenilendi", "Đã làm mới MCP", "MCP 새로고침 완료", "MCP atualizado", "MCP обновлён", "MCP actualizado", "MCP aktualisiert", "MCP actualisé", "MCP disegarkan", "รีเฟรช MCP แล้ว");
+    const failMsg = pick14("刷新 MCP 失败", "重新整理 MCP 失敗", "Failed to refresh MCP", "MCP の更新に失敗しました", "MCP yenilenemedi", "Làm mới MCP thất bại", "MCP 새로고침 실패", "Falha ao atualizar MCP", "Не удалось обновить MCP", "Error al actualizar MCP", "MCP-Aktualisierung fehlgeschlagen", "Échec de l'actualisation MCP", "Gagal menyegarkan MCP", "รีเฟรช MCP ไม่สำเร็จ");
+    try {
+      const res = await fetch("/gateway/mcp/refresh", {
+        method: "POST",
+        credentials: "same-origin"
+      });
+      if (!res.ok) {
+        let errText = failMsg;
+        try {
+          const payload = await res.json();
+          if (payload && payload.error) errText = String(payload.error);
+        } catch (_) {}
+        cockpitState.mcpRefreshStatus = "error";
+        cockpitState.mcpRefreshError = errText;
+        flashCockpitSyncPill(errText, true);
+      } else {
+        cockpitState.mcpRefreshStatus = "ok";
+        cockpitState.mcpRefreshError = "";
+        try {
+          const stRes = await fetch("/gateway/mcp/states", { credentials: "same-origin" });
+          if (stRes.ok) {
+            const stData = await stRes.json().catch(() => null);
+            const list = Array.isArray(stData && stData.states)
+              ? stData.states
+              : (Array.isArray(stData && stData.servers) ? stData.servers : (Array.isArray(stData) ? stData : null));
+            if (list) cockpitState.mcpServerCount = list.length;
+          }
+        } catch (_) {}
+        flashCockpitSyncPill(okMsg, false);
+      }
+    } catch (_) {
+      cockpitState.mcpRefreshStatus = "error";
+      cockpitState.mcpRefreshError = failMsg;
+      flashCockpitSyncPill(failMsg, true);
+    } finally {
+      cockpitState.refreshingMcp = false;
+      const modal = getLiveCockpitModal();
+      if (modal && cockpitState.tab === "system") renderCockpitBody(modal, { resetScroll: false });
+    }
+  }
+
+  function renderMcpToolsCardHtml() {
+    const secTitle = pick14("MCP 工具服务", "MCP 工具服務", "MCP Servers", "MCP サーバー", "MCP Sunucuları", "Máy chủ MCP", "MCP 서버", "Servidores MCP", "Серверы MCP", "Servidores MCP", "MCP-Server", "Serveurs MCP", "Server MCP", "เซิร์ฟเวอร์ MCP");
+    const title = pick14("刷新 MCP 服务器", "重新整理 MCP 伺服器", "Refresh MCP Servers", "MCP サーバーを更新", "MCP Sunucularını Yenile", "Làm mới máy chủ MCP", "MCP 서버 새로고침", "Atualizar servidores MCP", "Обновить серверы MCP", "Actualizar servidores MCP", "MCP-Server aktualisieren", "Actualiser les serveurs MCP", "Segarkan Server MCP", "รีเฟรชเซิร์ฟเวอร์ MCP");
+    const defaultDesc = pick14("重新加载本地及插件托管的 MCP 服务配置与工具列表", "重新載入本機及外掛託管的 MCP 服務設定與工具清單", "Reload local and plugin-managed MCP server configs and tools", "ローカルおよびプラグイン管理の MCP 設定とツール一覧を再読み込みします", "Yerel ve eklenti yönetimli MCP yapılandırmalarını ve araçlarını yeniden yükler", "Tải lại cấu hình và danh sách công cụ MCP cục bộ & do plugin quản lý", "로컬 및 플러그인 관리 MCP 설정과 도구 목록을 다시 불러옵니다", "Recarrega configurações e ferramentas MCP locais e gerenciadas por plugins", "Перезагружает конфигурации и инструменты локальных и плагинных MCP-серверов", "Recarga la configuración y herramientas MCP locales y de plugins", "Lädt lokale und Plugin-verwaltete MCP-Serverkonfigurationen und Tools neu", "Recharge les configurations et outils MCP locaux et gérés par plugin", "Muat ulang konfigurasi dan alat MCP lokal serta yang dikelola plugin", "โหลดการกำหนดค่าและรายการเครื่องมือของเซิร์ฟเวอร์ MCP ใหม่");
+    const btnLbl = pick14("刷新 MCP", "重新整理 MCP", "Refresh MCP", "MCP 更新", "MCP Yenile", "Làm mới MCP", "MCP 새로고침", "Atualizar MCP", "Обновить MCP", "Actualizar MCP", "MCP aktualisieren", "Actualiser MCP", "Segarkan MCP", "รีเฟรช MCP");
+    const refreshedLbl = pick14("已刷新 MCP 服务", "已重新整理 MCP 服務", "MCP servers refreshed", "MCP サーバーを更新しました", "MCP sunucuları yenilendi", "Đã làm mới máy chủ MCP", "MCP 서버 새로고침됨", "Servidores MCP atualizados", "Серверы MCP обновлены", "Servidores MCP actualizados", "MCP-Server aktualisiert", "Serveurs MCP actualisés", "Server MCP disegarkan", "รีเฟรชเซิร์ฟเวอร์ MCP แล้ว");
+
+    let descHtml = `<div class="mgy-sc-row-desc">${esc(defaultDesc)}</div>`;
+    if (cockpitState.refreshingMcp) {
+      descHtml = `<div class="mgy-sc-row-desc">${esc(T.refreshing)}</div>`;
+    } else if (cockpitState.mcpRefreshStatus === "error" && cockpitState.mcpRefreshError) {
+      descHtml = `<div class="mgy-sc-row-desc" style="color:var(--mgy-orange);">${esc(cockpitState.mcpRefreshError)}</div>`;
+    } else if (cockpitState.mcpRefreshStatus === "ok") {
+      const countSuffix = typeof cockpitState.mcpServerCount === "number" ? ` (${cockpitState.mcpServerCount})` : "";
+      descHtml = `<div class="mgy-sc-row-desc" style="color:var(--mgy-green-text);">${esc(refreshedLbl + countSuffix)}</div>`;
+    }
+
+    return `
+      <div class="mgy-sc-sec-title">${esc(secTitle)}</div>
+      <div class="mgy-sc-card">
+        <div class="mgy-sc-row" style="flex-wrap:wrap;">
+          <div class="mgy-sc-row-main">
+            <div class="mgy-sc-row-title">${esc(title)}</div>
+            ${descHtml}
+          </div>
+          <button data-mcp-refresh type="button" class="mgy-sc-btn sm" ${cockpitState.refreshingMcp ? "disabled" : ""}>${cockpitState.refreshingMcp ? "…" : esc(btnLbl)}</button>
+        </div>
+      </div>
+    `;
+  }
+
   async function loadAutoSwitchConfig() {
     try {
       const res = await fetch("/api/v1/cockpit/auto-switch", { credentials: "same-origin" });
@@ -7306,7 +7390,7 @@
 
     let bodyHtml = "";
     if (tab === "system") {
-      bodyHtml = buildNotificationControlsHtml(true) + renderSelfUpdateCardHtml();
+      bodyHtml = buildNotificationControlsHtml(true) + renderSelfUpdateCardHtml() + renderMcpToolsCardHtml();
     } else if (tab === "roaming") {
       bodyHtml = renderRoamingTabHtml();
     } else if (tab === "ai" || tab === "ai_logs") {
@@ -7493,6 +7577,8 @@
       });
       const suApply = bodyEl.querySelector("[data-su-apply]");
       if (suApply) suApply.addEventListener("click", () => applySelfUpdate());
+      const mcpRef = bodyEl.querySelector("[data-mcp-refresh]");
+      if (mcpRef) mcpRef.addEventListener("click", () => refreshMcpServers());
     } else if (tab === "accounts") {
       bodyEl.querySelectorAll("[data-acc-switch]").forEach((b) => {
         b.addEventListener("click", () => {

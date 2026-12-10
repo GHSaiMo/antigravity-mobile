@@ -1,6 +1,81 @@
 import AVFoundation
 import Foundation
 import Observation
+import os
+#if canImport(UIKit)
+import UIKit
+#endif
+
+/// Thread-safe audio transport gate shared between CoreAudio's realtime tap thread and MainActor.
+/// Buffers early/reconnecting PCM chunks until the WebSocket handshake (and E2EE ws-open) succeeds
+/// so dictation never drops first syllables or triggers POSIX ENOTCONN ("Socket is not connected").
+private nonisolated final class DictationPCMGate: @unchecked Sendable {
+    private static let maxPendingChunks = 64 // ~4s of 16kHz mono PCM16
+
+    private struct State {
+        var socket: GatewayWebSocketTask?
+        var socketGen: UInt64 = 0
+        var isOpen = false
+        var pendingChunks: [Data] = []
+    }
+
+    private let lock = OSAllocatedUnfairLock(initialState: State())
+
+    func prepareForNewSession() {
+        lock.withLock { st in
+            st.socket = nil
+            st.socketGen = 0
+            st.isOpen = false
+            st.pendingChunks.removeAll(keepingCapacity: true)
+        }
+    }
+
+    func attachSocket(_ ws: GatewayWebSocketTask, socketGen: UInt64) {
+        lock.withLock { st in
+            st.socket = ws
+            st.socketGen = socketGen
+            st.isOpen = false
+        }
+    }
+
+    func markOpenAndDrain(socketGen: UInt64) -> (GatewayWebSocketTask, [Data])? {
+        lock.withLock { st in
+            guard st.socketGen == socketGen, let ws = st.socket else { return nil }
+            st.isOpen = true
+            let chunks = st.pendingChunks
+            st.pendingChunks.removeAll(keepingCapacity: true)
+            return (ws, chunks)
+        }
+    }
+
+    func markDisconnected(keepPending: Bool) {
+        lock.withLock { st in
+            st.socket = nil
+            st.isOpen = false
+            if !keepPending {
+                st.pendingChunks.removeAll()
+            }
+        }
+    }
+
+    var isSocketOpen: Bool {
+        lock.withLock { $0.isOpen && $0.socket != nil }
+    }
+
+    func enqueueOrSend(_ data: Data) {
+        let target: GatewayWebSocketTask? = lock.withLock { st in
+            if st.isOpen, let ws = st.socket {
+                return ws
+            }
+            if st.pendingChunks.count >= Self.maxPendingChunks {
+                st.pendingChunks.removeFirst()
+            }
+            st.pendingChunks.append(data)
+            return nil
+        }
+        target?.send(.data(data)) { _ in }
+    }
+}
 
 /// 原生流式语音听写管理器 (/gateway/audio/dictate)
 @MainActor
@@ -9,13 +84,25 @@ public final class AudioDictationManager {
     public private(set) var isDictating = false
     public private(set) var isFinalizing = false
 
+    private static let maxReconnectAttempts = 2
+
     private var audioEngine: AVAudioEngine?
     private var webSocketTask: GatewayWebSocketTask?
+    private let pcmGate = DictationPCMGate()
     private var isReceiving = false
     private var sessionGeneration: UInt64 = 0
+    private var socketGeneration: UInt64 = 0
+    private var activeCascadeId: String = ""
+    private var activeBaseURL: URL?
+    private var reconnectAttempts = 0
+    private var reconnectTask: Task<Void, Never>?
+    private var authRejectedInAttempt = false
+    private var relayUnavailableInAttempt = false
+    private var receivedServerError = false
     private var finalizeWaiters: [CheckedContinuation<String, Never>] = []
     private var onTranscriptUpdate: ((String) -> Void)?
     private var onError: ((String) -> Void)?
+    @ObservationIgnored private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
 
     // 句段多句累加状态机（防止停顿后新一句话冲掉前面已定稿的句子）
     private var committedText: String = ""
@@ -25,7 +112,26 @@ public final class AudioDictationManager {
         Self.joinText(committedText, currentInterim)
     }
 
-    public init() {}
+    public init() {
+        #if canImport(UIKit)
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                guard let self, self.isDictating || self.isFinalizing else { return }
+                self.stop()
+            }
+        }
+        #endif
+    }
+
+    deinit {
+        if let observer = backgroundObserver {
+            NotificationCenter.default.removeObserver(observer)
+        }
+    }
 
     public func start(
         cascadeId: String,
@@ -35,7 +141,7 @@ public final class AudioDictationManager {
         onError: @escaping (String) -> Void
     ) {
         if isDictating { return }
-        if isReceiving || isFinalizing || webSocketTask != nil {
+        if isReceiving || isFinalizing || webSocketTask != nil || reconnectTask != nil {
             cleanupWebSocket(expectedGeneration: sessionGeneration)
         }
         sessionGeneration &+= 1
@@ -43,13 +149,14 @@ public final class AudioDictationManager {
 
         self.committedText = initialText.trimmingCharacters(in: .whitespacesAndNewlines)
         self.currentInterim = ""
+        self.activeCascadeId = cascadeId
+        self.activeBaseURL = baseURL
+        self.reconnectAttempts = 0
+        self.authRejectedInAttempt = false
+        self.relayUnavailableInAttempt = false
+        self.receivedServerError = false
 
-        let cid = APIClient.encodeQueryValue(cascadeId)
-        let mime = APIClient.encodeQueryValue("audio/pcm;rate=16000")
-        guard let request = APIClient.shared.authorizedWebSocketRequest(
-            pathAndQuery: "gateway/audio/dictate?cascadeId=\(cid)&mimeType=\(mime)",
-            baseURL: baseURL
-        ) else {
+        guard buildDictationRequest(cascadeId: cascadeId, baseURL: baseURL) != nil else {
             onError(String(localized: "无法构建语音识别连接"))
             return
         }
@@ -69,36 +176,34 @@ public final class AudioDictationManager {
         let engine = AVAudioEngine()
         let inputNode = engine.inputNode
         let hwFormat = inputNode.outputFormat(forBus: 0)
+        guard hwFormat.sampleRate > 0, hwFormat.channelCount > 0 else {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
+            onError(Self.localizedMicUnavailableError())
+            return
+        }
         guard let targetFormat = AVAudioFormat(
             commonFormat: .pcmFormatInt16,
             sampleRate: 16000,
             channels: 1,
             interleaved: true
         ) else {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
             onError(String(localized: "不支持 16kHz PCM 音频格式"))
             return
         }
         guard let converter = AVAudioConverter(from: hwFormat, to: targetFormat) else {
+            try? session.setActive(false, options: .notifyOthersOnDeactivation)
             onError(String(localized: "音频采样率转换初始化失败"))
             return
         }
 
-        let ws = GatewayWebSocketTask(
-            request: request,
-            requestTimeout: 15,
-            resourceTimeout: 600
-        )
-
-        self.webSocketTask = ws
+        pcmGate.prepareForNewSession()
         self.audioEngine = engine
         self.isDictating = true
         self.isFinalizing = false
         self.isReceiving = true
 
-        ws.resume()
-        receiveNextMessage(generation: activeGen)
-
-        let wsRef = ws
+        let gate = pcmGate
         inputNode.installTap(onBus: 0, bufferSize: 2048, format: hwFormat) { buffer, _ in
             let ratio = targetFormat.sampleRate / max(1.0, hwFormat.sampleRate)
             let cap = AVAudioFrameCount(max(256, Int(Double(buffer.frameLength) * ratio) + 64))
@@ -118,26 +223,163 @@ public final class AudioDictationManager {
                   let ch = outBuf.int16ChannelData?[0] else { return }
             let byteCount = Int(outBuf.frameLength) * MemoryLayout<Int16>.size
             let data = Data(bytes: ch, count: byteCount)
-            wsRef.send(.data(data)) { _ in }
+            gate.enqueueOrSend(data)
         }
 
         do {
             try engine.start()
         } catch {
             onError(String(localized: "启动麦克风失败: \(error.localizedDescription)"))
-            stop()
+            cleanupWebSocket(expectedGeneration: activeGen)
+            return
+        }
+
+        openDictationWebSocket(sessionGen: activeGen)
+    }
+
+    private func buildDictationRequest(cascadeId: String, baseURL: URL) -> URLRequest? {
+        let cid = APIClient.encodeQueryValue(cascadeId)
+        let mime = APIClient.encodeQueryValue("audio/pcm;rate=16000")
+        return APIClient.shared.authorizedWebSocketRequest(
+            pathAndQuery: "gateway/audio/dictate?cascadeId=\(cid)&mimeType=\(mime)",
+            baseURL: baseURL
+        )
+    }
+
+    private func openDictationWebSocket(sessionGen: UInt64) {
+        guard isDictating, sessionGen == sessionGeneration, let baseURL = activeBaseURL else { return }
+        guard let request = buildDictationRequest(cascadeId: activeCascadeId, baseURL: baseURL) else {
+            onError?(String(localized: "无法构建语音识别连接"))
+            cleanupWebSocket(expectedGeneration: sessionGen)
+            return
+        }
+
+        socketGeneration &+= 1
+        let sockGen = socketGeneration
+        authRejectedInAttempt = false
+        relayUnavailableInAttempt = false
+
+        let ws = GatewayWebSocketTask(
+            request: request,
+            requestTimeout: 15,
+            resourceTimeout: 600,
+            onOpen: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleSocketOpened(sessionGen: sessionGen, socketGen: sockGen)
+                }
+            },
+            onClose: { [weak self] in
+                Task { @MainActor [weak self] in
+                    self?.handleSocketTransportFailure(
+                        URLError(.networkConnectionLost),
+                        sessionGen: sessionGen,
+                        socketGen: sockGen
+                    )
+                }
+            },
+            onFail: { [weak self] error in
+                Task { @MainActor [weak self] in
+                    self?.handleSocketTransportFailure(
+                        error,
+                        sessionGen: sessionGen,
+                        socketGen: sockGen
+                    )
+                }
+            },
+            onAuthRejected: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.sessionGeneration == sessionGen, self.socketGeneration == sockGen else { return }
+                    self.authRejectedInAttempt = true
+                }
+            },
+            onRelayUnavailable: { [weak self] in
+                Task { @MainActor [weak self] in
+                    guard let self, self.sessionGeneration == sessionGen, self.socketGeneration == sockGen else { return }
+                    self.relayUnavailableInAttempt = true
+                }
+            }
+        )
+
+        self.webSocketTask = ws
+        pcmGate.attachSocket(ws, socketGen: sockGen)
+        ws.resume()
+        receiveNextMessage(sessionGen: sessionGen, socketGen: sockGen)
+    }
+
+    private func handleSocketOpened(sessionGen: UInt64, socketGen: UInt64) {
+        guard sessionGen == sessionGeneration, socketGen == socketGeneration else { return }
+        reconnectAttempts = 0
+        guard let (ws, bufferedChunks) = pcmGate.markOpenAndDrain(socketGen: socketGen) else { return }
+        for chunk in bufferedChunks {
+            ws.send(.data(chunk)) { _ in }
+        }
+        // If the user already tapped stop before the socket finished opening, flush buffered PCM
+        // and send the end signal now so short dictations still finalize cleanly.
+        if isFinalizing && !isDictating {
+            ws.send(.string("{\"type\":\"end\"}")) { _ in }
         }
     }
 
+    private func handleSocketTransportFailure(_ error: any Error, sessionGen: UInt64, socketGen: UInt64) {
+        guard isReceiving, sessionGen == sessionGeneration, socketGen == socketGeneration else { return }
+
+        // If we are already finalizing after user stopped speaking, close cleanly without alarming error.
+        if !isDictating || isFinalizing {
+            cleanupWebSocket(expectedGeneration: sessionGen)
+            return
+        }
+
+        // Invalidate this socket generation so duplicate callbacks (receive failure + onFail/onClose)
+        // never trigger multiple reconnect timers or duplicate error toasts.
+        socketGeneration &+= 1
+        webSocketTask?.cancel()
+        webSocketTask = nil
+
+        if !receivedServerError && !authRejectedInAttempt && reconnectAttempts < Self.maxReconnectAttempts {
+            reconnectAttempts += 1
+            if !currentInterim.isEmpty {
+                committedText = Self.joinText(committedText, currentInterim)
+                currentInterim = ""
+                onTranscriptUpdate?(committedText)
+            }
+            pcmGate.markDisconnected(keepPending: true)
+            let delayNs: UInt64 = reconnectAttempts == 1 ? 300_000_000 : 800_000_000
+            reconnectTask?.cancel()
+            reconnectTask = Task { @MainActor [weak self] in
+                try? await Task.sleep(nanoseconds: delayNs)
+                guard let self, !Task.isCancelled, self.isDictating, self.sessionGeneration == sessionGen else { return }
+                self.openDictationWebSocket(sessionGen: sessionGen)
+            }
+            return
+        }
+
+        let friendly = Self.userFriendlyErrorMessage(
+            error: error,
+            authRejected: authRejectedInAttempt,
+            relayUnavailable: relayUnavailableInAttempt
+        )
+        onError?(friendly)
+        cleanupWebSocket(expectedGeneration: sessionGen)
+    }
+
     public func stop() {
-        guard isDictating || isReceiving || audioEngine != nil || webSocketTask != nil else { return }
+        guard isDictating || isReceiving || audioEngine != nil || webSocketTask != nil || reconnectTask != nil else { return }
         let gen = sessionGeneration
+        reconnectTask?.cancel()
+        reconnectTask = nil
         stopAudioCapture()
 
         if let ws = webSocketTask, isReceiving {
             isFinalizing = true
-            ws.send(.string("{\"type\":\"end\"}")) { [weak self] _ in
-                // 保留接收窗口（绑定代际号），等待上游返回最终识别结果及 complete 标志
+            if pcmGate.isSocketOpen {
+                ws.send(.string("{\"type\":\"end\"}")) { [weak self] _ in
+                    // 保留接收窗口（绑定代际号），等待上游返回最终识别结果及 complete 标志
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
+                        self?.cleanupWebSocket(expectedGeneration: gen)
+                    }
+                }
+            } else {
+                // Socket still handshaking: give it a brief window to open, flush buffered speech and end.
                 DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { [weak self] in
                     self?.cleanupWebSocket(expectedGeneration: gen)
                 }
@@ -149,7 +391,7 @@ public final class AudioDictationManager {
 
     /// 停止听写并等待最终识别片段定稿后再返回，防止点击发送时丢失末尾 1-2 个词或事后倒灌输入框。
     public func stopAndFlush(timeoutSeconds: Double = 1.6) async -> String {
-        if !isDictating && !isReceiving && !isFinalizing && audioEngine == nil && webSocketTask == nil {
+        if !isDictating && !isReceiving && !isFinalizing && audioEngine == nil && webSocketTask == nil && reconnectTask == nil {
             return currentMergedText
         }
         let gen = sessionGeneration
@@ -181,12 +423,16 @@ public final class AudioDictationManager {
         if let expected = expectedGeneration, expected != sessionGeneration {
             return
         }
+        reconnectTask?.cancel()
+        reconnectTask = nil
         if isDictating || audioEngine != nil {
             stopAudioCapture()
         }
         let hadActive = isReceiving || isFinalizing || webSocketTask != nil
         isReceiving = false
         isFinalizing = false
+        socketGeneration &+= 1
+        pcmGate.markDisconnected(keepPending: false)
         webSocketTask?.cancel()
         webSocketTask = nil
 
@@ -206,24 +452,21 @@ public final class AudioDictationManager {
         }
     }
 
-    private func receiveNextMessage(generation gen: UInt64) {
-        guard isReceiving, gen == sessionGeneration, let ws = webSocketTask else { return }
+    private func receiveNextMessage(sessionGen: UInt64, socketGen: UInt64) {
+        guard isReceiving, sessionGen == sessionGeneration, socketGen == socketGeneration, let ws = webSocketTask else { return }
         ws.receive { [weak self] result in
             Task { @MainActor [weak self] in
-                guard let s = self, s.isReceiving, gen == s.sessionGeneration else { return }
+                guard let s = self, s.isReceiving, sessionGen == s.sessionGeneration, socketGen == s.socketGeneration else { return }
                 switch result {
                 case .success(let message):
                     if case .string(let text) = message {
-                        s.handleServerJSON(text, generation: gen)
+                        s.handleServerJSON(text, generation: sessionGen)
                     } else if case .data(let data) = message, let text = String(data: data, encoding: .utf8) {
-                        s.handleServerJSON(text, generation: gen)
+                        s.handleServerJSON(text, generation: sessionGen)
                     }
-                    s.receiveNextMessage(generation: gen)
+                    s.receiveNextMessage(sessionGen: sessionGen, socketGen: socketGen)
                 case .failure(let error):
-                    if s.isDictating {
-                        s.onError?(String(localized: "语音识别连接中断: \(error.localizedDescription)"))
-                    }
-                    s.cleanupWebSocket(expectedGeneration: gen)
+                    s.handleSocketTransportFailure(error, sessionGen: sessionGen, socketGen: socketGen)
                 }
             }
         }
@@ -234,6 +477,7 @@ public final class AudioDictationManager {
               let data = raw.data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return }
         if let err = obj["error"] as? String, !err.isEmpty {
+            receivedServerError = true
             onError?(err)
             cleanupWebSocket(expectedGeneration: gen)
             return
@@ -248,7 +492,7 @@ public final class AudioDictationManager {
         let resolved = !direct.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
             ? direct
             : (!transcriptionNested.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? transcriptionNested : updateNested)
-        
+
         let isFinalDirect = obj["isFinal"] as? Bool
         let isFinalNested = (obj["transcription"] as? [String: Any])?["isFinal"] as? Bool
         let isFinal = isFinalDirect ?? isFinalNested ?? false
@@ -266,6 +510,106 @@ public final class AudioDictationManager {
                 onTranscriptUpdate?(merged)
             }
         }
+    }
+
+    private static func localizedMicUnavailableError() -> String {
+        switch AppUILanguage.current {
+        case .zhHans: return "麦克风暂不可用，请在系统设置中检查麦克风权限后重试"
+        case .zhHant: return "麥克風暫時無法使用，請在系統設定中檢查麥克風權限後重試"
+        case .ja: return "マイクを利用できません。システム設定でマイク権限を確認して再試行してください"
+        case .tr: return "Mikrofon kullanılamıyor. Sistem ayarlarından mikrofon iznini kontrol edip tekrar deneyin"
+        case .vi: return "Không thể truy cập micro. Hãy kiểm tra quyền micro trong Cài đặt hệ thống rồi thử lại"
+        case .ko: return "마이크를 사용할 수 없습니다. 시스템 설정에서 마이크 권한을 확인한 뒤 다시 시도해 주세요"
+        case .ptBR: return "Microfone indisponível. Verifique a permissão de microfone nos Ajustes e tente novamente"
+        case .ru: return "Микрофон недоступен. Проверьте доступ к микрофону в настройках и повторите попытку"
+        case .es: return "Micrófono no disponible. Comprueba el permiso de micrófono en Ajustes y vuelve a intentarlo"
+        case .de: return "Mikrofon nicht verfügbar. Prüfe die Mikrofonberechtigung in den Einstellungen und versuche es erneut"
+        case .fr: return "Microphone indisponible. Vérifiez l'autorisation du microphone dans les Réglages puis réessayez"
+        case .id: return "Mikrofon tidak tersedia. Periksa izin mikrofon di Pengaturan lalu coba lagi"
+        case .th: return "ไม่สามารถใช้งานไมโครโฟนได้ กรุณาตรวจสอบสิทธิ์ไมโครโฟนในการตั้งค่าแล้วลองอีกครั้ง"
+        case .en: return "Microphone unavailable. Check microphone permission in Settings and try again."
+        }
+    }
+
+    private static func userFriendlyErrorMessage(
+        error: any Error,
+        authRejected: Bool,
+        relayUnavailable: Bool
+    ) -> String {
+        if authRejected {
+            switch AppUILanguage.current {
+            case .zhHans: return "设备认证已失效，请重新配对后再使用语音听写"
+            case .zhHant: return "裝置認證已失效，請重新配對後再使用語音聽寫"
+            case .ja: return "デバイス認証が無効です。再ペアリングしてから音声入力をお試しください"
+            case .tr: return "Cihaz kimlik doğrulaması geçersiz. Sesli dikteyi kullanmak için yeniden eşleştirin"
+            case .vi: return "Xác thực thiết bị đã hết hạn. Hãy ghép nối lại trước khi dùng nhập liệu giọng nói"
+            case .ko: return "기기 인증이 만료되었습니다. 다시 페어링한 뒤 음성 받아쓰기를 사용해 주세요"
+            case .ptBR: return "Autenticação do dispositivo expirada. Emparelhe novamente antes de usar o ditado"
+            case .ru: return "Авторизация устройства недействительна. Выполните повторное сопряжение для диктовки"
+            case .es: return "La autenticación del dispositivo caducó. Vuelve a emparejarlo antes de usar el dictado"
+            case .de: return "Geräteauthentifizierung abgelaufen. Bitte erneut koppeln, um das Diktieren zu nutzen"
+            case .fr: return "L'authentification de l'appareil a expiré. Veuillez réassocier l'appareil pour la dictée"
+            case .id: return "Autentikasi perangkat kedaluwarsa. Pasangkan ulang sebelum menggunakan dikte suara"
+            case .th: return "การยืนยันตัวตนอุปกรณ์หมดอายุ กรุณาจับคู่ใหม่ก่อนใช้การพิมพ์ด้วยเสียง"
+            case .en: return "Device authentication expired. Please re-pair before using voice dictation."
+            }
+        }
+        if relayUnavailable {
+            switch AppUILanguage.current {
+            case .zhHans: return "电脑端网关或 Antigravity 暂不可用，请确认电脑端在线后重试"
+            case .zhHant: return "電腦端閘道或 Antigravity 暫時無法使用，請確認電腦端在線後重試"
+            case .ja: return "PC 側のゲートウェイまたは Antigravity が利用できません。オンライン状態を確認して再試行してください"
+            case .tr: return "Bilgisayardaki ağ geçidi veya Antigravity şu anda kullanılamıyor. Çevrimiçi olduğunu doğrulayıp tekrar deneyin"
+            case .vi: return "Gateway hoặc Antigravity trên máy tính tạm thời không khả dụng. Hãy kiểm tra kết nối rồi thử lại"
+            case .ko: return "컴퓨터의 게이트웨이 또는 Antigravity에 연결할 수 없습니다. 온라인 상태를 확인 후 다시 시도해 주세요"
+            case .ptBR: return "O gateway ou o Antigravity no computador está indisponível. Verifique se está online e tente novamente"
+            case .ru: return "Шлюз или Antigravity на компьютере недоступны. Убедитесь, что компьютер в сети, и повторите"
+            case .es: return "El gateway o Antigravity en tu equipo no está disponible. Comprueba que esté en línea y reintenta"
+            case .de: return "Gateway oder Antigravity auf dem Computer ist nicht erreichbar. Prüfe die Verbindung und versuche es erneut"
+            case .fr: return "La passerelle ou Antigravity sur votre ordinateur est indisponible. Vérifiez la connexion et réessayez"
+            case .id: return "Gateway atau Antigravity di komputer sedang tidak tersedia. Pastikan komputer online lalu coba lagi"
+            case .th: return "เกตเวย์หรือ Antigravity บนคอมพิวเตอร์ไม่พร้อมใช้งาน กรุณาตรวจสอบว่าออนไลน์แล้วลองใหม่"
+            case .en: return "Gateway or Antigravity on your computer is currently unavailable. Confirm it is online and try again."
+            }
+        }
+
+        let nsErr = error as NSError
+        let isTransientSocketError: Bool = {
+            if nsErr.domain == NSPOSIXErrorDomain {
+                // ENOTCONN (57 "Socket is not connected"), ECONNRESET (54), EPIPE (32), ETIMEDOUT (60), ECONNABORTED (53)
+                return [57, 54, 32, 60, 53].contains(nsErr.code)
+            }
+            if nsErr.domain == NSURLErrorDomain {
+                let code = URLError.Code(rawValue: nsErr.code)
+                return code == .networkConnectionLost ||
+                    code == .notConnectedToInternet ||
+                    code == .timedOut ||
+                    code == .cannotConnectToHost ||
+                    code == .cannotFindHost
+            }
+            let lower = nsErr.localizedDescription.lowercased()
+            return lower.contains("socket is not connected") || lower.contains("socket未连接")
+        }()
+
+        if isTransientSocketError {
+            switch AppUILanguage.current {
+            case .zhHans: return "语音听写连接已中断（重连未成功），请确认网络畅通且电脑端 Antigravity 运行正常后重试"
+            case .zhHant: return "語音聽寫連線已中斷（重連未成功），請確認網路暢通且電腦端 Antigravity 運行正常後重試"
+            case .ja: return "音声入力の接続が切断されました。ネットワークと PC 側の Antigravity の稼働状況を確認して再試行してください"
+            case .tr: return "Sesli dikte bağlantısı kesildi. Ağ bağlantısını ve bilgisayardaki Antigravity durumunu kontrol edip tekrar deneyin"
+            case .vi: return "Kết nối nhập liệu giọng nói bị gián đoạn. Hãy kiểm tra mạng và Antigravity trên máy tính rồi thử lại"
+            case .ko: return "음성 받아쓰기 연결이 끊어졌습니다. 네트워크와 컴퓨터의 Antigravity 실행 상태를 확인한 뒤 다시 시도해 주세요"
+            case .ptBR: return "A conexão do ditado foi interrompida. Verifique a rede e se o Antigravity está ativo no computador e tente novamente"
+            case .ru: return "Соединение диктовки прервано. Проверьте сеть и работу Antigravity на компьютере, затем повторите"
+            case .es: return "Se interrumpió la conexión del dictado. Comprueba la red y que Antigravity esté activo en tu equipo y reintenta"
+            case .de: return "Diktierverbindung unterbrochen. Prüfe Netzwerk und Antigravity auf dem Computer und versuche es erneut"
+            case .fr: return "La connexion de dictée a été interrompue. Vérifiez le réseau et qu'Antigravity fonctionne sur votre ordinateur, puis réessayez"
+            case .id: return "Koneksi dikte suara terputus. Periksa jaringan dan pastikan Antigravity aktif di komputer lalu coba lagi"
+            case .th: return "การเชื่อมต่อพิมพ์ด้วยเสียงขาดหาย กรุณาตรวจสอบเครือข่ายและ Antigravity บนคอมพิวเตอร์แล้วลองใหม่"
+            case .en: return "Voice dictation connection dropped after retrying. Check your network and ensure Antigravity is running on your computer."
+            }
+        }
+        return String(localized: "语音识别连接中断: \(error.localizedDescription)")
     }
 
     private static func joinText(_ base: String, _ append: String) -> String {

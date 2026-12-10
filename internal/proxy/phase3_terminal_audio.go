@@ -487,7 +487,7 @@ func appendLocalBrowserWhitelist(targetURL string) error {
 
 // HandleAudioDictate bridges browser/mobile PCM16 audio chunks via StreamAudioTranscription -> SendAudioChunk -> EndAudioSession.
 func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
-	port, token := p.ActiveUpstream()
+	port, token, _ := p.ensureActiveUpstream(r.Context())
 	if port <= 0 {
 		http.Error(w, "No upstream", http.StatusServiceUnavailable)
 		return
@@ -580,6 +580,7 @@ func (p *Proxy) HandleAudioDictate(w http.ResponseWriter, r *http.Request) {
 	resp, err := p.streamingHTTPClient().Do(httpReq)
 	if err != nil {
 		log.Printf("[Dictate] ❌ 请求上游 StreamAudioTranscription 失败: %v", err)
+		p.triggerBackgroundRescanOnUpstreamError(port)
 		_ = writeJSONMsg(map[string]interface{}{"type": "error", "error": err.Error()})
 		return
 	}

@@ -35,7 +35,11 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
 
     private final class SendSeqBox: @unchecked Sendable {
         var c2sSeq: UInt64 = 0
+        var openFrameSent = false
+        var pendingMessages: [(Message, @Sendable ((any Error)?) -> Void)] = []
     }
+
+    private static let maxPendingE2EEMessages = 128
 
     private let engine: Engine
     private let e2eeConfig: E2EEConfig?
@@ -226,34 +230,71 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                     completionHandler(URLError(.cancelled))
                     return
                 }
-                let useSeq = self.stateLock.withLock { $0.useSeq }
-                let seq = self.sendSeqBox.c2sSeq
-                self.sendSeqBox.c2sSeq &+= 1
-                var plain = Data()
-                switch message {
-                case .string(let text):
-                    plain.append(1) // websocket.TextMessage
-                    plain.append(Data(text.utf8))
-                case .data(let data):
-                    plain.append(2) // websocket.BinaryMessage
-                    plain.append(data)
-                }
-                let aad = useSeq
-                    ? E2EECrypto.frameSeqAAD(deviceID: e2ee.deviceID, direction: "ws-c2s", seq: seq)
-                    : E2EECrypto.frameAAD(deviceID: e2ee.deviceID, direction: "ws-c2s")
-                let enc: Data
-                do {
-                    enc = try E2EECrypto.encrypt(key: e2ee.key, plaintext: plain, aad: aad)
-                } catch {
-                    completionHandler(error)
+                let terminated = self.stateLock.withLock { $0.isCancelled || $0.didFinish }
+                if terminated {
+                    completionHandler(URLError(.cancelled))
                     return
                 }
-                self.sendRaw(.data(enc), completionHandler: completionHandler)
+                // Never transmit encrypted ws-c2s frames ahead of frame0 (ws-open): callers such as
+                // AudioDictationManager may enqueue PCM audio while the outer WS handshake is still
+                // completing, which otherwise causes the gateway E2EE handler to fail decrypting
+                // frame0 and drop the socket with POSIX ENOTCONN ("Socket is not connected").
+                if !self.sendSeqBox.openFrameSent {
+                    if self.sendSeqBox.pendingMessages.count >= Self.maxPendingE2EEMessages {
+                        let dropped = self.sendSeqBox.pendingMessages.removeFirst()
+                        dropped.1(URLError(.resourceUnavailable))
+                    }
+                    self.sendSeqBox.pendingMessages.append((message, completionHandler))
+                    return
+                }
+                self.encryptAndSendOnQueue(message: message, e2ee: e2ee, completionHandler: completionHandler)
             }
             return
         }
 
         sendRaw(message, completionHandler: completionHandler)
+    }
+
+    private func encryptAndSendOnQueue(
+        message: Message,
+        e2ee: E2EEConfig,
+        completionHandler: @escaping @Sendable ((any Error)?) -> Void
+    ) {
+        let useSeq = stateLock.withLock { $0.useSeq }
+        let seq = sendSeqBox.c2sSeq
+        sendSeqBox.c2sSeq &+= 1
+        var plain = Data()
+        switch message {
+        case .string(let text):
+            plain.append(1) // websocket.TextMessage
+            plain.append(Data(text.utf8))
+        case .data(let data):
+            plain.append(2) // websocket.BinaryMessage
+            plain.append(data)
+        }
+        let aad = useSeq
+            ? E2EECrypto.frameSeqAAD(deviceID: e2ee.deviceID, direction: "ws-c2s", seq: seq)
+            : E2EECrypto.frameAAD(deviceID: e2ee.deviceID, direction: "ws-c2s")
+        let enc: Data
+        do {
+            enc = try E2EECrypto.encrypt(key: e2ee.key, plaintext: plain, aad: aad)
+        } catch {
+            completionHandler(error)
+            return
+        }
+        sendRaw(.data(enc), completionHandler: completionHandler)
+    }
+
+    private func failPendingE2EEMessages(with error: any Error) {
+        guard e2eeConfig != nil else { return }
+        e2eeSendQueue.async { [weak self] in
+            guard let self, !self.sendSeqBox.pendingMessages.isEmpty else { return }
+            let pending = self.sendSeqBox.pendingMessages
+            self.sendSeqBox.pendingMessages.removeAll()
+            for (_, handler) in pending {
+                handler(error)
+            }
+        }
     }
 
     private func sendRaw(_ outgoing: Message, completionHandler: @escaping @Sendable ((any Error)?) -> Void) {
@@ -417,6 +458,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             st.isCancelled = true
             st.didFinish = true
         }
+        failPendingE2EEMessages(with: URLError(.cancelled))
         switch engine {
         case .urlSession(let hub, let task):
             hub.unregister(taskIdentifier: task.taskIdentifier)
@@ -467,7 +509,25 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                         if let err {
                             self.notifySessionFailed(err)
                         } else {
-                            self.onOpen?()
+                            self.e2eeSendQueue.async { [weak self] in
+                                guard let self else { return }
+                                let terminated = self.stateLock.withLock { $0.isCancelled || $0.didFinish }
+                                if terminated {
+                                    let pending = self.sendSeqBox.pendingMessages
+                                    self.sendSeqBox.pendingMessages.removeAll()
+                                    for (_, handler) in pending {
+                                        handler(URLError(.cancelled))
+                                    }
+                                    return
+                                }
+                                self.sendSeqBox.openFrameSent = true
+                                let pending = self.sendSeqBox.pendingMessages
+                                self.sendSeqBox.pendingMessages.removeAll()
+                                for (msg, handler) in pending {
+                                    self.encryptAndSendOnQueue(message: msg, e2ee: e2ee, completionHandler: handler)
+                                }
+                                self.onOpen?()
+                            }
                         }
                     }
                 } catch {
@@ -486,6 +546,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             st.didFinish = true
             return true
         }
+        failPendingE2EEMessages(with: URLError(.networkConnectionLost))
         if fire {
             onClose?()
         }
@@ -497,6 +558,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             st.didFinish = true
             return true
         }
+        failPendingE2EEMessages(with: error)
         if fire {
             onFail?(error)
         }
