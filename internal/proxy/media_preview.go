@@ -15,6 +15,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"time"
 )
 
 type imagePreviewMode string
@@ -67,9 +68,12 @@ const (
 	maxPreviewCacheItemSize = 1 * 1024 * 1024  // do not cache unusually huge single items
 )
 
+var mediaPreviewIdleTTL = 10 * time.Minute
+
 type mediaPreviewEntry struct {
 	data        []byte
 	passthrough bool
+	lastAccess  time.Time
 }
 
 type mediaPreviewFlight struct {
@@ -173,6 +177,8 @@ func getOrBuildImagePreview(filePath, ext string, fi os.FileInfo, f *os.File, mo
 
 	mediaPreviewCache.Lock()
 	if entry, hit := mediaPreviewCache.m[cacheKey]; hit {
+		entry.lastAccess = time.Now()
+		mediaPreviewCache.m[cacheKey] = entry
 		mediaPreviewCache.Unlock()
 		if entry.passthrough || len(entry.data) == 0 {
 			return nil, false
@@ -224,9 +230,54 @@ func putPreviewCacheLocked(key string, entry mediaPreviewEntry) {
 			delete(mediaPreviewCache.m, evictKey)
 		}
 	}
+	entry.lastAccess = time.Now()
 	mediaPreviewCache.m[key] = entry
 	mediaPreviewCache.order = append(mediaPreviewCache.order, key)
 	mediaPreviewCache.totalBytes += itemSize
+}
+
+// SweepMediaPreviewCache evicts transcoded image previews untouched for >= mediaPreviewIdleTTL.
+func SweepMediaPreviewCache(now time.Time) int {
+	if mediaPreviewIdleTTL <= 0 {
+		return 0
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	mediaPreviewCache.Lock()
+	defer mediaPreviewCache.Unlock()
+	if len(mediaPreviewCache.m) == 0 {
+		return 0
+	}
+	removed := 0
+	kept := mediaPreviewCache.order[:0]
+	for _, key := range mediaPreviewCache.order {
+		ent, ok := mediaPreviewCache.m[key]
+		if !ok {
+			continue
+		}
+		if !ent.lastAccess.IsZero() && now.Sub(ent.lastAccess) >= mediaPreviewIdleTTL {
+			mediaPreviewCache.totalBytes -= len(ent.data)
+			delete(mediaPreviewCache.m, key)
+			removed++
+			continue
+		}
+		kept = append(kept, key)
+	}
+	if removed > 0 {
+		if len(kept) == 0 {
+			mediaPreviewCache.order = nil
+			mediaPreviewCache.totalBytes = 0
+		} else {
+			newOrder := make([]string, len(kept))
+			copy(newOrder, kept)
+			mediaPreviewCache.order = newOrder
+			if mediaPreviewCache.totalBytes < 0 {
+				mediaPreviewCache.totalBytes = 0
+			}
+		}
+	}
+	return removed
 }
 
 func buildImagePreviewFromFile(ext string, fileSize int64, f *os.File, spec imagePreviewSpec) mediaPreviewEntry {

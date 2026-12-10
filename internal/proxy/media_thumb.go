@@ -61,34 +61,55 @@ func compactTrajectoryMedia(data *upstreamTrajectoryResp) {
 
 // compactTrajectoryStepMedia compacts large inline image payloads inside a single step.
 // Calling this per-step during streaming JSON decode keeps peak memory bounded even for
-// huge trajectories containing many full-resolution mobile image uploads.
+// huge trajectories containing many full-resolution mobile image uploads or browser screenshots.
 func compactTrajectoryStepMedia(step *TrajectoryStep) {
-	if step == nil || step.UserInput == nil {
+	if step == nil {
 		return
 	}
-	ui := step.UserInput
-	for j := range ui.Media {
-		m := &ui.Media[j]
-		// Without a uri the inline data is the only copy, so it has to stay.
-		if m.URI == "" || len(m.InlineData) <= inlineMediaCompactThreshold {
-			continue
+	if ui := step.UserInput; ui != nil {
+		for j := range ui.Media {
+			m := &ui.Media[j]
+			// Without a uri the inline data is the only copy, so it has to stay.
+			if m.URI == "" || len(m.InlineData) <= inlineMediaCompactThreshold {
+				continue
+			}
+			if m.Thumbnail == "" {
+				m.Thumbnail = cachedMediaThumbnail(m.URI+"#"+strconv.Itoa(len(m.InlineData)), m.InlineData)
+			}
+			m.InlineData = ""
 		}
-		if m.Thumbnail == "" {
-			m.Thumbnail = cachedMediaThumbnail(m.URI+"#"+strconv.Itoa(len(m.InlineData)), m.InlineData)
+		for j := range ui.Images {
+			img := &ui.Images[j]
+			if len(img.Base64Data) <= inlineMediaCompactThreshold {
+				continue
+			}
+			// Legacy images carry no uri; only swap in a thumbnail when one can be made.
+			b64 := img.Base64Data
+			key := "img#" + strconv.Itoa(len(b64)) + "#" + b64[:64] + b64[len(b64)-64:]
+			if thumb := cachedMediaThumbnail(key, b64); thumb != "" {
+				img.Base64Data = thumb
+				img.MimeType = "image/jpeg"
+			}
 		}
-		m.InlineData = ""
 	}
-	for j := range ui.Images {
-		img := &ui.Images[j]
-		if len(img.Base64Data) <= inlineMediaCompactThreshold {
-			continue
+	if shot := step.CaptureBrowserScreenshot; shot != nil && len(shot.ImageBase64) > inlineMediaCompactThreshold {
+		rawB64 := shot.ImageBase64
+		hadDataPrefix := false
+		if strings.HasPrefix(rawB64, "data:") {
+			if comma := strings.IndexByte(rawB64, ','); comma >= 0 && comma+1 < len(rawB64) {
+				rawB64 = rawB64[comma+1:]
+				hadDataPrefix = true
+			}
 		}
-		// Legacy images carry no uri; only swap in a thumbnail when one can be made.
-		b64 := img.Base64Data
-		key := "img#" + strconv.Itoa(len(b64)) + "#" + b64[:64] + b64[len(b64)-64:]
-		if thumb := cachedMediaThumbnail(key, b64); thumb != "" {
-			img.Base64Data = thumb
-			img.MimeType = "image/jpeg"
+		if len(rawB64) > inlineMediaCompactThreshold {
+			key := "shot#" + shot.ScreenshotURI + "#" + strconv.Itoa(len(rawB64)) + "#" + rawB64[:64] + rawB64[len(rawB64)-64:]
+			if thumb := cachedMediaThumbnail(key, rawB64); thumb != "" {
+				if hadDataPrefix {
+					shot.ImageBase64 = "data:image/jpeg;base64," + thumb
+				} else {
+					shot.ImageBase64 = thumb
+				}
+			}
 		}
 	}
 }

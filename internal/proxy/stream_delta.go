@@ -981,22 +981,22 @@ func (s *streamResumeStore) save(
 	if prevRev > 0 {
 		delete(s.entries, prevRev)
 	}
-	if len(s.entries) >= maxStreamResumeEntries {
-		var oldestKey uint64
-		var oldestAt time.Time
-		for k, v := range s.entries {
-			if now.Sub(v.savedAt) > streamResumeTTL {
-				delete(s.entries, k)
-				continue
-			}
-			if oldestKey == 0 || v.savedAt.Before(oldestAt) {
-				oldestKey = k
-				oldestAt = v.savedAt
-			}
+	// Proactively prune expired baselines on every save (at most maxStreamResumeEntries=64)
+	// so disconnected sessions never pin full message/planner strings waiting for the cap.
+	var oldestKey uint64
+	var oldestAt time.Time
+	for k, v := range s.entries {
+		if now.Sub(v.savedAt) > streamResumeTTL {
+			delete(s.entries, k)
+			continue
 		}
-		if len(s.entries) >= maxStreamResumeEntries && oldestKey != 0 {
-			delete(s.entries, oldestKey)
+		if oldestKey == 0 || v.savedAt.Before(oldestAt) {
+			oldestKey = k
+			oldestAt = v.savedAt
 		}
+	}
+	if len(s.entries) >= maxStreamResumeEntries && oldestKey != 0 {
+		delete(s.entries, oldestKey)
 	}
 	s.entries[rev] = &streamResumeEntry{
 		cascadeID:      cascadeID,
@@ -1059,4 +1059,24 @@ func (s *streamResumeStore) lookupStepsOffset(rev uint64) (int, bool) {
 		return entry.stepsOffset, true
 	}
 	return 0, false
+}
+
+// sweepExpired deletes all stream resume entries older than streamResumeTTL.
+func (s *streamResumeStore) sweepExpired(now time.Time) int {
+	if s == nil {
+		return 0
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	removed := 0
+	for k, v := range s.entries {
+		if v == nil || now.Sub(v.savedAt) > streamResumeTTL {
+			delete(s.entries, k)
+			removed++
+		}
+	}
+	return removed
 }

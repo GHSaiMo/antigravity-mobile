@@ -19,6 +19,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"runtime"
+	"runtime/debug"
 	"sort"
 	"strconv"
 	"strings"
@@ -445,7 +446,36 @@ func runGatewayServerWithMode(mode gatewayMode, args []string) {
 	}
 }
 
+const (
+	defaultGatewayMemoryLimitBytes int64 = 256 << 20 // 256 MiB soft Go runtime memory limit
+	defaultGatewayGCPercent        int   = 75
+)
+
+// configureGatewayMemoryPolicy applies conservative Go GC and soft memory limit defaults
+// for the long-running gateway daemon unless explicitly overridden via GOMEMLIMIT / GOGC
+// or MGY_MEMORY_LIMIT_MB (set to "0" or "off" to disable the soft limit).
+func configureGatewayMemoryPolicy() {
+	if strings.TrimSpace(os.Getenv("GOGC")) == "" {
+		debug.SetGCPercent(defaultGatewayGCPercent)
+	}
+	if strings.TrimSpace(os.Getenv("GOMEMLIMIT")) != "" {
+		return
+	}
+	limitBytes := defaultGatewayMemoryLimitBytes
+	if raw := strings.TrimSpace(os.Getenv("MGY_MEMORY_LIMIT_MB")); raw != "" {
+		low := strings.ToLower(raw)
+		if low == "0" || low == "off" || low == "false" || low == "none" {
+			return
+		}
+		if mb, err := strconv.ParseInt(raw, 10, 64); err == nil && mb >= 64 {
+			limitBytes = mb << 20
+		}
+	}
+	debug.SetMemoryLimit(limitBytes)
+}
+
 func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
+	configureGatewayMemoryPolicy()
 	// ==============================================================================
 	// 启动项配置参数定义与中文说明
 	// 1. host: 监听主机/IP 地址。默认 "" 监听本机所有 IPv4 接口；设为 127.0.0.1 则仅限本机访问
@@ -1354,6 +1384,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	notifCfg := config.GetNotificationConfig()
 	watcherCtx, cancelWatcher := context.WithCancel(context.Background())
 	proxy.StartInboxJanitor(watcherCtx.Done())
+	p.StartMemoryJanitor(watcherCtx.Done())
 	defer cancelWatcher()
 
 	// Start desktop focus watcher (annotations filesystem poller)

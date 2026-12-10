@@ -170,6 +170,44 @@ func (c *enrichedListCache) putPerIDBatch(items []*perIDEnrichedSummaryEntry) {
 	c.perIDMu.Unlock()
 }
 
+// sweepExpired removes expired per-ID summary entries and stale variant snapshots.
+func (c *enrichedListCache) sweepExpired(now time.Time) int {
+	if c == nil {
+		return 0
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	removed := 0
+	c.perIDMu.Lock()
+	for k, v := range c.perIDEntries {
+		if v == nil {
+			delete(c.perIDEntries, k)
+			removed++
+			continue
+		}
+		ttl := perIDEnrichedActiveTTL
+		if v.isArchived {
+			ttl = perIDEnrichedArchivedTTL
+		}
+		if now.Sub(v.cachedAt) >= ttl {
+			delete(c.perIDEntries, k)
+			removed++
+		}
+	}
+	c.perIDMu.Unlock()
+
+	c.mu.Lock()
+	for k, v := range c.variants {
+		if v == nil || now.Sub(v.cachedAt) >= enrichedListCacheTTL {
+			delete(c.variants, k)
+			removed++
+		}
+	}
+	c.mu.Unlock()
+	return removed
+}
+
 func (c *enrichedListCache) currentGen() uint64 {
 	c.mu.Lock()
 	defer c.mu.Unlock()

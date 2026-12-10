@@ -36,11 +36,17 @@ func IsDesktopStaticPath(path string) bool {
 type desktopStaticCacheItem struct {
 	contentType string
 	etag        string
-	rawBody     []byte
+	rawBody     []byte // nil for large gzip-backed assets (> desktopStaticGzipOnlyThreshold)
+	rawLen      int
 	gzipBody    []byte
+	cachedAt    time.Time
 }
 
-const maxDesktopStaticCacheEntries = 256
+const (
+	maxDesktopStaticCacheEntries   = 256
+	maxDesktopMainJSVariants       = 2
+	desktopStaticGzipOnlyThreshold = 256 * 1024
+)
 
 type desktopStaticFlight struct {
 	done   chan struct{}
@@ -53,8 +59,6 @@ type desktopStaticFlight struct {
 var (
 	desktopStaticCacheMu   sync.RWMutex
 	desktopStaticCache     = make(map[string]*desktopStaticCacheItem)
-	desktopRawMainJS       []byte
-	desktopRawMainJSPort   int
 	desktopStaticFlightsMu sync.Mutex
 	desktopStaticFlights   = make(map[string]*desktopStaticFlight)
 
@@ -149,8 +153,57 @@ func (p *Proxy) HandleDesktopBundle(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+func newDesktopStaticCacheItem(contentType, etag string, rawBytes []byte, gzLevel int) *desktopStaticCacheItem {
+	var gzBuf bytes.Buffer
+	gw, err := gzip.NewWriterLevel(&gzBuf, gzLevel)
+	var gzBytes []byte
+	if err == nil {
+		if _, wErr := gw.Write(rawBytes); wErr == nil && gw.Close() == nil {
+			gzBytes = gzBuf.Bytes()
+		}
+	}
+	storedRaw := rawBytes
+	// For large static bundles (e.g. ~25 MiB main.js), retain only the compressed gzip payload
+	// (~5 MiB) in RAM and stream-decompress on demand for rare non-gzip clients.
+	if len(gzBytes) > 0 && len(rawBytes) > desktopStaticGzipOnlyThreshold {
+		storedRaw = nil
+	}
+	return &desktopStaticCacheItem{
+		contentType: contentType,
+		etag:        etag,
+		rawBody:     storedRaw,
+		rawLen:      len(rawBytes),
+		gzipBody:    gzBytes,
+		cachedAt:    time.Now(),
+	}
+}
+
 func putDesktopStaticCache(key string, item *desktopStaticCacheItem) {
 	desktopStaticCacheMu.Lock()
+	if strings.HasPrefix(key, "/main.js:") {
+		// Cap distinct localized /main.js variants so language switching never pins multiple 5 MiB blobs.
+		for {
+			mainCount := 0
+			oldestKey := ""
+			var oldestAt time.Time
+			for k, v := range desktopStaticCache {
+				if k == key || !strings.HasPrefix(k, "/main.js:") {
+					continue
+				}
+				mainCount++
+				if oldestKey == "" || (v != nil && v.cachedAt.Before(oldestAt)) {
+					oldestKey = k
+					if v != nil {
+						oldestAt = v.cachedAt
+					}
+				}
+			}
+			if mainCount < maxDesktopMainJSVariants || oldestKey == "" {
+				break
+			}
+			delete(desktopStaticCache, oldestKey)
+		}
+	}
 	if len(desktopStaticCache) >= maxDesktopStaticCacheEntries {
 		for k := range desktopStaticCache {
 			if !strings.HasPrefix(k, "/main.js") {
@@ -167,8 +220,6 @@ func putDesktopStaticCache(key string, item *desktopStaticCacheItem) {
 func ClearDesktopStaticCache() {
 	desktopStaticCacheMu.Lock()
 	desktopStaticCache = make(map[string]*desktopStaticCacheItem)
-	desktopRawMainJS = nil
-	desktopRawMainJSPort = 0
 	desktopStaticCacheMu.Unlock()
 
 	desktopIndexCacheMu.Lock()
@@ -182,18 +233,7 @@ func buildMainJSVariant(rawUpstream []byte, lang string) *desktopStaticCacheItem
 	localized := localizeMainJSCheckedForLang(patchDesktopConversationOrder(patchDesktopFileLimits(rawUpstream), lang), lang)
 	h := sha256.Sum256(localized)
 	etag := fmt.Sprintf(`W/"%x-%s"`, h[:8], lang)
-
-	var gzBuf bytes.Buffer
-	gw, _ := gzip.NewWriterLevel(&gzBuf, gzip.BestSpeed)
-	_, _ = gw.Write(localized)
-	_ = gw.Close()
-
-	return &desktopStaticCacheItem{
-		contentType: "application/javascript; charset=utf-8",
-		etag:        etag,
-		rawBody:     localized,
-		gzipBody:    gzBuf.Bytes(),
-	}
+	return newDesktopStaticCacheItem("application/javascript; charset=utf-8", etag, localized, gzip.BestSpeed)
 }
 
 // WarmupDesktopStatic proactively caches upstream main.js in memory and pre-builds the
@@ -228,11 +268,6 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 	if err != nil || len(rawBytes) > maxDesktopStaticBytes {
 		return
 	}
-
-	desktopStaticCacheMu.Lock()
-	desktopRawMainJS = rawBytes
-	desktopRawMainJSPort = port
-	desktopStaticCacheMu.Unlock()
 
 	defaultLang := i18n.GetLang()
 	item := buildMainJSVariant(rawBytes, defaultLang)
@@ -513,8 +548,6 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 
 	desktopStaticCacheMu.RLock()
 	item := desktopStaticCache[cacheKey]
-	cachedRawMain := desktopRawMainJS
-	cachedRawPort := desktopRawMainJSPort
 	desktopStaticCacheMu.RUnlock()
 
 	if item == nil {
@@ -533,16 +566,6 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 					desktopStaticFlightsMu.Unlock()
 					close(fl.done)
 				}()
-
-				// Fast path for /main.js: if raw upstream bundle is already cached in memory for this port,
-				// derive the requested language variant locally without re-fetching from upstream.
-				if reqPath == "/main.js" && cachedRawPort == port && len(cachedRawMain) > 0 {
-					built := buildMainJSVariant(cachedRawMain, lang)
-					putDesktopStaticCache(cacheKey, built)
-					fl.item = built
-					fl.status = http.StatusOK
-					return
-				}
 
 				targetURL := (&url.URL{
 					Scheme: "https",
@@ -597,11 +620,6 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 				}
 
 				if reqPath == "/main.js" {
-					desktopStaticCacheMu.Lock()
-					desktopRawMainJS = rawBytes
-					desktopRawMainJSPort = port
-					desktopStaticCacheMu.Unlock()
-
 					built := buildMainJSVariant(rawBytes, lang)
 					putDesktopStaticCache(cacheKey, built)
 					fl.item = built
@@ -616,17 +634,7 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 					etag = fmt.Sprintf(`W/"%x"`, h[:8])
 				}
 
-				var gzBuf bytes.Buffer
-				gw, _ := gzip.NewWriterLevel(&gzBuf, gzip.BestSpeed)
-				_, _ = gw.Write(rawBytes)
-				_ = gw.Close()
-
-				built := &desktopStaticCacheItem{
-					contentType: cType,
-					etag:        etag,
-					rawBody:     rawBytes,
-					gzipBody:    gzBuf.Bytes(),
-				}
+				built := newDesktopStaticCacheItem(cType, etag, rawBytes, gzip.BestSpeed)
 				putDesktopStaticCache(cacheKey, built)
 				fl.item = built
 				fl.status = http.StatusOK
@@ -694,12 +702,28 @@ func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodHead {
 			_, _ = w.Write(item.gzipBody)
 		}
-	} else {
+	} else if len(item.rawBody) > 0 || len(item.gzipBody) == 0 {
 		w.Header().Set("Content-Length", strconv.Itoa(len(item.rawBody)))
 		w.WriteHeader(http.StatusOK)
 		if r.Method != http.MethodHead {
 			_, _ = w.Write(item.rawBody)
 		}
+	} else {
+		if item.rawLen > 0 {
+			w.Header().Set("Content-Length", strconv.Itoa(item.rawLen))
+		}
+		if r.Method == http.MethodHead {
+			w.WriteHeader(http.StatusOK)
+			return
+		}
+		gr, err := GetGzipReader(bytes.NewReader(item.gzipBody))
+		if err != nil {
+			http.Error(w, "Failed to decompress static asset", http.StatusInternalServerError)
+			return
+		}
+		defer PutGzipReader(gr)
+		w.WriteHeader(http.StatusOK)
+		_, _ = io.Copy(w, gr)
 	}
 }
 

@@ -1,6 +1,7 @@
 package cockpit
 
 import (
+	"bufio"
 	"bytes"
 	"encoding/binary"
 	"errors"
@@ -16,13 +17,18 @@ const (
 	sqliteMagicHeader    = "SQLite format 3\x00"
 	walMagicLE           = 0x377f0682
 	walMagicBE           = 0x377f0683
-	maxSQLitePayload     = 16 << 20  // 16 MiB safety cap per row
-	maxSQLitePages       = 1 << 20   // 1M pages guard
+	maxSQLitePayload     = 16 << 20 // 16 MiB safety cap per row
+	maxSQLitePages       = 1 << 20  // 1M pages guard
 	maxOverflowHops      = 65536
-	maxSQLiteBTreeDepth  = 64        // guards against stack overflow on corrupt deep interior chains
-	maxCachedSQLitePages = 4096      // ~16 MiB cap per short-lived reader handle
-	maxContiguousWALRead = 256 << 20 // 256 MiB cap for single-read contiguous WAL load
+	maxSQLiteBTreeDepth  = 64   // guards against stack overflow on corrupt deep interior chains
+	maxCachedSQLitePages = 4096 // ~16 MiB cap per short-lived reader handle
+	walStreamReadBufSize = 256 << 10
 )
+
+// maxContiguousWALRead caps single-buffer WAL loading so multi-tens-of-MiB active conversation
+// WAL files stream through a 256 KiB buffer and deduplicate overwritten pages instead of
+// allocating 30-60 MiB contiguous heap slices on every poll.
+var maxContiguousWALRead int64 = 4 << 20
 
 var errSQLiteStopWalk = errors.New("sqlite stop btree walk")
 
@@ -176,9 +182,11 @@ func loadSQLiteWALPages(walPath string, expectedPageSize int) map[uint32][]byte 
 		return parseSQLiteWALBuffer(walBuf, expectedPageSize)
 	}
 
-	// Fallback streaming path for unusually large (>256 MiB) WAL files.
+	// Streaming path for larger WAL files (>4 MiB): sequential buffered read + page buffer reuse
+	// keeps peak heap proportional to unique committed pages rather than raw WAL file size.
+	br := bufio.NewReaderSize(f, walStreamReadBufSize)
 	var hdr [32]byte
-	if _, err := f.ReadAt(hdr[:], 0); err != nil {
+	if _, err := io.ReadFull(br, hdr[:]); err != nil {
 		return nil
 	}
 	bigEndian, salt1, salt2, s0, s1, ok := parseSQLiteWALHeader(hdr[:], expectedPageSize)
@@ -187,10 +195,11 @@ func loadSQLiteWALPages(walPath string, expectedPageSize int) map[uint32][]byte 
 	}
 	committed := make(map[uint32][]byte)
 	pending := make(map[uint32][]byte)
+	var freePages [][]byte
 	frameBuf := make([]byte, frameSize)
 
 	for offset := int64(32); offset+frameSize <= st.Size(); offset += frameSize {
-		if _, err := f.ReadAt(frameBuf, offset); err != nil {
+		if _, err := io.ReadFull(br, frameBuf); err != nil {
 			break
 		}
 		fSalt1 := binary.BigEndian.Uint32(frameBuf[8:12])
@@ -207,11 +216,23 @@ func loadSQLiteWALPages(walPath string, expectedPageSize int) map[uint32][]byte 
 		}
 		pageNum := binary.BigEndian.Uint32(frameBuf[0:4])
 		dbSizeAfterCommit := binary.BigEndian.Uint32(frameBuf[4:8])
-		pageCopy := make([]byte, expectedPageSize)
+		pageCopy, exists := pending[pageNum]
+		if !exists {
+			if n := len(freePages); n > 0 {
+				pageCopy = freePages[n-1]
+				freePages[n-1] = nil
+				freePages = freePages[:n-1]
+			} else {
+				pageCopy = make([]byte, expectedPageSize)
+			}
+			pending[pageNum] = pageCopy
+		}
 		copy(pageCopy, frameBuf[24:])
-		pending[pageNum] = pageCopy
 		if dbSizeAfterCommit > 0 {
 			for pNum, pBytes := range pending {
+				if prev, hadPrev := committed[pNum]; hadPrev {
+					freePages = append(freePages, prev)
+				}
 				committed[pNum] = pBytes
 			}
 			clear(pending)

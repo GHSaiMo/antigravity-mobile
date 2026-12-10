@@ -711,6 +711,7 @@ func (p *Proxy) fetchUpstreamTrajectoryWithMaxAgeContext(ctx context.Context, ca
 	defaultTrajCache.trajCacheMu.RLock()
 	if cached, ok := defaultTrajCache.trajCache[cascadeID]; ok && cached.port == port {
 		if time.Since(cached.fetchedAt) < maxAge {
+			cached.touch(time.Now())
 			defaultTrajCache.trajCacheMu.RUnlock()
 			return cached.data, nil
 		}
@@ -757,8 +758,8 @@ var (
 	// maxRawTrajectoryCacheBytes bounds how large a raw GetCascadeTrajectory JSON payload
 	// may be preserved verbatim in trajCache for zero-overhead desktop RPC replay.
 	// Payloads larger than this threshold are decoded via streaming step-by-step JSON parsing
-	// so multi-tens-of-MB sessions never allocate a single contiguous raw JSON buffer.
-	maxRawTrajectoryCacheBytes int64 = 8 * 1024 * 1024
+	// so multi-MB sessions never allocate a single contiguous raw JSON buffer.
+	maxRawTrajectoryCacheBytes int64 = 2 * 1024 * 1024
 
 	// maxUpstreamTrajectoryBytes is the safety ceiling for streaming a single local
 	// language_server GetCascadeTrajectory response (overrideable via MGY_MAX_UPSTREAM_TRAJECTORY_BYTES).
@@ -1307,8 +1308,9 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 			if prev, ok := defaultTrajCache.trajCache[cascadeID]; ok && prev != nil {
 				prevParseCache = prev.parseCache
 			}
-			defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
-				fetchedAt:          time.Now(),
+			now := time.Now()
+			entry := &trajectoryCacheEntry{
+				fetchedAt:          now,
 				port:               port,
 				data:               &data,
 				rawJSON:            preservedRaw,
@@ -1318,7 +1320,10 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 				stepLightHashes:    stepLightHashes,
 				parseCache:         prevParseCache,
 			}
-			defaultTrajCache.evictTrajCacheLocked()
+			entry.touch(now)
+			entry.estimatedBytes = estimateTrajectoryEntryBytes(entry)
+			defaultTrajCache.trajCache[cascadeID] = entry
+			defaultTrajCache.evictTrajCacheLockedKeep(cascadeID)
 		}
 		defaultTrajCache.trajCacheMu.Unlock()
 	}
@@ -1450,7 +1455,7 @@ func (p *Proxy) tryIncrementalTrajectoryPatch(
 				nextLiveStatus = cur.liveStatus
 			}
 		}
-		defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
+		entry := &trajectoryCacheEntry{
 			fetchedAt:          nextFetchedAt,
 			port:               port,
 			data:               &nextData,
@@ -1463,7 +1468,10 @@ func (p *Proxy) tryIncrementalTrajectoryPatch(
 			stepLightHashes:    nextLightHashes,
 			parseCache:         prevParseCache,
 		}
-		defaultTrajCache.evictTrajCacheLocked()
+		entry.touch(time.Now())
+		entry.estimatedBytes = estimateTrajectoryEntryBytes(entry)
+		defaultTrajCache.trajCache[cascadeID] = entry
+		defaultTrajCache.evictTrajCacheLockedKeep(cascadeID)
 	}
 	defaultTrajCache.trajCacheMu.Unlock()
 
@@ -1631,8 +1639,9 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 			if prev, ok := defaultTrajCache.trajCache[cascadeID]; ok && prev != nil {
 				prevParseCache = prev.parseCache
 			}
-			defaultTrajCache.trajCache[cascadeID] = &trajectoryCacheEntry{
-				fetchedAt:          time.Now(),
+			now := time.Now()
+			entry := &trajectoryCacheEntry{
+				fetchedAt:          now,
 				port:               port,
 				data:               &data,
 				rawJSON:            preservedRaw,
@@ -1642,7 +1651,10 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 				stepLightHashes:    stepLightHashes,
 				parseCache:         prevParseCache,
 			}
-			defaultTrajCache.evictTrajCacheLocked()
+			entry.touch(now)
+			entry.estimatedBytes = estimateTrajectoryEntryBytes(entry)
+			defaultTrajCache.trajCache[cascadeID] = entry
+			defaultTrajCache.evictTrajCacheLockedKeep(cascadeID)
 		}
 		defaultTrajCache.trajCacheMu.Unlock()
 	}
@@ -1860,6 +1872,7 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 		defaultTrajCache.trajCacheMu.RLock()
 		if cached, ok := defaultTrajCache.trajCache[cid]; ok && cached != nil && cached.data == rawResp {
 			if cached.parsed != nil && cached.parsedSig == sig {
+				cached.touch(time.Now())
 				cp := *cached.parsed
 				defaultTrajCache.trajCacheMu.RUnlock()
 				cp.ProceedDismissed = cp.CanProceed && IsProceedDismissed(cp.CascadeID, cp.TotalSteps)
@@ -1890,6 +1903,9 @@ func (p *Proxy) ParseTrajectoryDetailsCached(rawResp *upstreamTrajectoryResp) Tr
 			if nextParseCache != nil {
 				cached.parseCache = nextParseCache
 			}
+			cached.touch(time.Now())
+			cached.estimatedBytes = estimateTrajectoryEntryBytes(cached)
+			defaultTrajCache.evictTrajCacheLockedKeep(cid)
 		}
 		defaultTrajCache.trajCacheMu.Unlock()
 		if rawResp.NumTotalSteps > 0 || len(rawResp.Trajectory.Steps) > 0 || details.HasError || details.PendingInteraction != nil {

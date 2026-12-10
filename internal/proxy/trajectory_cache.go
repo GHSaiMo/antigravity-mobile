@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -18,6 +19,7 @@ const (
 
 type trajectoryCacheEntry struct {
 	fetchedAt          time.Time
+	lastAccessUnixNano atomic.Int64
 	port               int
 	data               *upstreamTrajectoryResp
 	rawJSON            []byte
@@ -30,9 +32,51 @@ type trajectoryCacheEntry struct {
 	stepHashes         []uint64
 	stepLightHashes    []uint64
 	parseCache         *stepParseCache
+	estimatedBytes     int64
+}
+
+func (e *trajectoryCacheEntry) touch(now time.Time) {
+	if e == nil {
+		return
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	e.lastAccessUnixNano.Store(now.UnixNano())
+}
+
+func (e *trajectoryCacheEntry) lastAccess() time.Time {
+	if e == nil {
+		return time.Time{}
+	}
+	if ns := e.lastAccessUnixNano.Load(); ns > 0 {
+		return time.Unix(0, ns)
+	}
+	return e.fetchedAt
 }
 
 const maxTrajCacheSize = 50 // Maximum number of cached trajectory entries to prevent unbounded memory growth
+
+var (
+	// maxTrajCacheBytes caps total estimated heap retained across all trajectoryCacheEntry values.
+	// Cold entries are evicted by LRU (non-running first) while always preserving the newest entry.
+	maxTrajCacheBytes int64 = 48 * 1024 * 1024
+
+	// maxTrajRawJSONTotalBytes caps verbatim desktop RPC replay buffers across the entire trajCache.
+	maxTrajRawJSONTotalBytes int64 = 8 * 1024 * 1024
+
+	// trajRawJSONIdleTTL bounds how long verbatim rawJSON stays pinned after fetch.
+	// Desktop GetCascadeTrajectory RPC maxAge is at most 15s for idle sessions, so older rawJSON
+	// can never be served again.
+	trajRawJSONIdleTTL = 20 * time.Second
+
+	// trajCacheSoftTrimTTL drops incremental parseCache checkpoints from untouched non-running entries.
+	trajCacheSoftTrimTTL = 90 * time.Second
+
+	// trajCacheIdleEvictTTL evicts untouched non-running entries completely (lightweight list signals
+	// remain persisted in SummaryEnrichmentStore and cascadeTitles).
+	trajCacheIdleEvictTTL = 5 * time.Minute
+)
 
 // metadataCacheEntry caches the result of reading a .metadata.json file.
 type metadataCacheEntry struct {
@@ -365,29 +409,319 @@ func HasSyncedHistoricalTrajectories(port int) bool {
 	return port > 0 && port == defaultTrajCache.lastSyncedPort
 }
 
-// evictTrajCacheLocked removes the oldest entries when cache exceeds maxTrajCacheSize.
+func estimateUpstreamTrajectoryBytes(data *upstreamTrajectoryResp) int64 {
+	if data == nil {
+		return 0
+	}
+	total := int64(256 + len(data.Status) + len(data.Trajectory.Summary) + len(data.Trajectory.CascadeID) + len(data.Trajectory.TrajectoryID))
+	for _, pm := range data.PendingAgentMessages {
+		total += 128 + int64(len(pm.Content)+len(pm.SourceMetadata)+len(pm.StepPayload))
+	}
+	for _, em := range data.Trajectory.ExecutorMetadatas {
+		total += 32 + int64(len(em.CascadeConfig))
+	}
+	steps := data.Trajectory.Steps
+	total += int64(len(steps)) * 512
+	for i := range steps {
+		s := &steps[i]
+		total += int64(len(s.Content) + len(s.Metadata.ToolSummary) + len(s.Metadata.ToolAction))
+		if s.Metadata.ToolCall != nil {
+			total += 64 + int64(len(s.Metadata.ToolCall.ArgumentsJson))
+		}
+		if s.ToolCall != nil {
+			total += 64 + int64(len(s.ToolCall.ArgumentsJson)+len(s.ToolCall.ToolSummary)+len(s.ToolCall.ToolAction))
+		}
+		if s.PlannerResponse != nil {
+			total += 128 + int64(len(s.PlannerResponse.Response)+len(s.PlannerResponse.Thinking)+len(s.PlannerResponse.RawThinking))
+		}
+		if s.UserInput != nil {
+			total += 128 + int64(len(s.UserInput.UserResponse))
+			for j := range s.UserInput.Items {
+				total += 48 + int64(len(s.UserInput.Items[j].Text))
+			}
+			for j := range s.UserInput.Media {
+				m := &s.UserInput.Media[j]
+				total += 96 + int64(len(m.InlineData)+len(m.Thumbnail)+len(m.Description)+len(m.URI))
+			}
+			for j := range s.UserInput.Images {
+				total += 48 + int64(len(s.UserInput.Images[j].Base64Data))
+			}
+		}
+		if s.RunCommand != nil {
+			rc := s.RunCommand
+			total += 192 + int64(len(rc.CommandLine)+len(rc.ProposedCommandLine)+len(rc.StdoutBuffer)+len(rc.StderrBuffer))
+			if rc.CombinedOutput != nil {
+				total += 48 + int64(len(rc.CombinedOutput.Full)+len(rc.CombinedOutput.Truncated))
+			}
+			if rc.StdoutOutput != nil {
+				total += 48 + int64(len(rc.StdoutOutput.Full)+len(rc.StdoutOutput.Truncated))
+			}
+			if rc.StderrOutput != nil {
+				total += 48 + int64(len(rc.StderrOutput.Full)+len(rc.StderrOutput.Truncated))
+			}
+		}
+		if s.CaptureBrowserScreenshot != nil {
+			total += 96 + int64(len(s.CaptureBrowserScreenshot.ImageBase64)+len(s.CaptureBrowserScreenshot.ScreenshotURI)+len(s.CaptureBrowserScreenshot.URL)+len(s.CaptureBrowserScreenshot.PageTitle))
+		}
+		if s.McpTool != nil {
+			mt := s.McpTool
+			total += 128 + int64(len(mt.ArgumentsJson)+len(mt.ResultString))
+			if mt.ToolCall != nil {
+				total += 64 + int64(len(mt.ToolCall.ArgumentsJson))
+			}
+			if mt.AppView != nil {
+				total += 64 + int64(len(mt.AppView.ResourceURI)+len(mt.AppView.CallToolResultJSON))
+			}
+		}
+		if s.ErrorMessage != nil {
+			total += 128 + int64(len(s.ErrorMessage.Error.FullError)+len(s.ErrorMessage.Error.UserErrorMessage)+len(s.ErrorMessage.Error.ModelErrorMessage))
+		}
+		if s.Error != nil {
+			total += 64 + int64(len(s.Error.FullError)+len(s.Error.UserErrorMessage))
+		}
+		if s.SystemMessage != nil {
+			total += 48 + int64(len(s.SystemMessage.Content)+len(s.SystemMessage.Message))
+		}
+		if s.Checkpoint != nil {
+			total += 96 + int64(len(s.Checkpoint.SessionSummary)+len(s.Checkpoint.CodeChangeSummary)+len(s.Checkpoint.UserIntent)+len(s.Checkpoint.MemorySummary))
+		}
+		if s.Generic != nil {
+			total += 64
+			for k, v := range s.Generic.Args {
+				total += 32 + int64(len(k)+len(v))
+			}
+			if s.Generic.Result != nil && s.Generic.Result.StepRenderInfo != nil {
+				ri := s.Generic.Result.StepRenderInfo
+				total += 128 + int64(len(ri.Title)+len(ri.Markdown))
+				for j := range ri.ContentBlocks {
+					cb := &ri.ContentBlocks[j]
+					total += 48 + int64(len(cb.Markdown))
+					if cb.Terminal != nil {
+						total += 64 + int64(len(cb.Terminal.Command)+len(cb.Terminal.Output))
+					}
+				}
+			}
+		}
+	}
+	return total
+}
+
+func estimateTrajectoryDetailsBytes(d *TrajectoryDetails) int64 {
+	if d == nil {
+		return 0
+	}
+	// Note: d.Steps aliases data.Trajectory.Steps, so only count parsed messages and metadata.
+	total := int64(512 + len(d.CascadeConfig) + len(d.CascadeConfigRaw) + len(d.ErrorMessage))
+	total += int64(len(d.AllMessages)) * 256
+	for i := range d.AllMessages {
+		m := &d.AllMessages[i]
+		total += int64(len(m.Text) + len(m.Thinking))
+		if m.Content != m.Text {
+			total += int64(len(m.Content))
+		}
+		for _, md := range m.Media {
+			total += 16 + int64(len(md))
+		}
+		for j := range m.ToolDetails {
+			td := &m.ToolDetails[j]
+			total += 192 + int64(len(td.Summary)+len(td.Title)+len(td.Command)+len(td.Output)+len(td.Markdown)+len(td.ErrorText))
+		}
+		for j := range m.ThinkingBlocks {
+			total += 64 + int64(len(m.ThinkingBlocks[j].Text))
+		}
+		if m.Workflow != nil {
+			total += 192 + int64(len(m.Workflow.Script)+len(m.Workflow.Output)+len(m.Workflow.ResultJSON))
+		}
+	}
+	return total
+}
+
+func estimateStepParseCacheBytes(pc *stepParseCache) int64 {
+	if pc == nil {
+		return 0
+	}
+	total := int64(64 + len(pc.stepHashes)*8)
+	for i := range pc.checkpoints {
+		cp := &pc.checkpoints[i]
+		// Checkpoint message slices duplicate CascadeMessageItem headers (256B each) plus pending buffers.
+		total += 192 + int64(len(cp.allMessages)*256) + int64(len(cp.toolDetails)*192) + int64(len(cp.pendingThinkingBlocks)*64) + int64(len(cp.pendingThinking))
+	}
+	return total
+}
+
+func estimateTrajectoryEntryBytes(e *trajectoryCacheEntry) int64 {
+	if e == nil {
+		return 0
+	}
+	total := int64(256 + len(e.rawJSON) + (len(e.stepHashes)+len(e.stepLightHashes))*8)
+	total += estimateUpstreamTrajectoryBytes(e.data)
+	total += estimateTrajectoryDetailsBytes(e.parsed)
+	total += estimateStepParseCacheBytes(e.parseCache)
+	return total
+}
+
+// evictTrajCacheLocked enforces rawJSON budget, total byte budget, and entry count cap.
 // MUST be called while holding tc.trajCacheMu.
-// Uses sort-based batch removal: O(n log n) instead of O(n²).
 func (tc *TrajectoryCache) evictTrajCacheLocked() {
-	if len(tc.trajCache) <= maxTrajCacheSize {
+	tc.evictTrajCacheLockedKeep("")
+}
+
+// evictTrajCacheLockedKeep trims stale/oversized rawJSON buffers and evicts least-recently-used
+// entries (preferring non-running sessions) while always preserving keepID if present.
+// MUST be called while holding tc.trajCacheMu.
+func (tc *TrajectoryCache) evictTrajCacheLockedKeep(keepID string) {
+	if len(tc.trajCache) == 0 {
 		return
 	}
-	type keyTime struct {
+	now := time.Now()
+
+	// 1. Reclaim expired rawJSON buffers and enforce total rawJSON RAM ceiling first
+	// so desktop replay payloads never evict useful parsed trajectories.
+	type rawItem struct {
 		key string
 		t   time.Time
+		sz  int64
 	}
-	items := make([]keyTime, 0, len(tc.trajCache))
+	var rawTotal int64
+	var rawItems []rawItem
 	for k, v := range tc.trajCache {
-		items = append(items, keyTime{key: k, t: v.fetchedAt})
+		if v == nil {
+			delete(tc.trajCache, k)
+			continue
+		}
+		if len(v.rawJSON) > 0 {
+			if k != keepID && trajRawJSONIdleTTL > 0 && !v.fetchedAt.IsZero() && now.Sub(v.fetchedAt) >= trajRawJSONIdleTTL {
+				v.estimatedBytes -= int64(len(v.rawJSON))
+				if v.estimatedBytes < 0 {
+					v.estimatedBytes = 0
+				}
+				v.rawJSON = nil
+			} else {
+				sz := int64(len(v.rawJSON))
+				rawTotal += sz
+				if k != keepID {
+					rawItems = append(rawItems, rawItem{key: k, t: v.lastAccess(), sz: sz})
+				}
+			}
+		}
 	}
-	sort.Slice(items, func(i, j int) bool {
-		return items[i].t.Before(items[j].t)
+	if maxTrajRawJSONTotalBytes > 0 && rawTotal > maxTrajRawJSONTotalBytes && len(rawItems) > 0 {
+		sort.Slice(rawItems, func(i, j int) bool {
+			return rawItems[i].t.Before(rawItems[j].t)
+		})
+		for _, ri := range rawItems {
+			if rawTotal <= maxTrajRawJSONTotalBytes {
+				break
+			}
+			if e := tc.trajCache[ri.key]; e != nil && len(e.rawJSON) > 0 {
+				rawTotal -= int64(len(e.rawJSON))
+				e.estimatedBytes -= int64(len(e.rawJSON))
+				if e.estimatedBytes < 0 {
+					e.estimatedBytes = 0
+				}
+				e.rawJSON = nil
+			}
+		}
+	}
+
+	// 2. Compute total estimated bytes across cache entries.
+	var totalBytes int64
+	for _, v := range tc.trajCache {
+		if v.estimatedBytes <= 0 {
+			v.estimatedBytes = estimateTrajectoryEntryBytes(v)
+		}
+		totalBytes += v.estimatedBytes
+	}
+	overCount := len(tc.trajCache) > maxTrajCacheSize
+	overBytes := maxTrajCacheBytes > 0 && totalBytes > maxTrajCacheBytes
+	if !overCount && !overBytes {
+		return
+	}
+
+	// 3. Evict LRU entries (non-running first) while keeping keepID intact.
+	type evictCand struct {
+		key       string
+		running   bool
+		t         time.Time
+		estBytes  int64
+	}
+	cands := make([]evictCand, 0, len(tc.trajCache))
+	for k, v := range tc.trajCache {
+		if k == keepID {
+			continue
+		}
+		running := v.data != nil && v.data.Status == "CASCADE_RUN_STATUS_RUNNING"
+		cands = append(cands, evictCand{
+			key:      k,
+			running:  running,
+			t:        v.lastAccess(),
+			estBytes: v.estimatedBytes,
+		})
+	}
+	sort.Slice(cands, func(i, j int) bool {
+		if cands[i].running != cands[j].running {
+			return !cands[i].running
+		}
+		return cands[i].t.Before(cands[j].t)
 	})
-	// Remove oldest entries until we're at the limit
-	removeCount := len(tc.trajCache) - maxTrajCacheSize
-	for i := 0; i < removeCount; i++ {
-		delete(tc.trajCache, items[i].key)
+	for _, c := range cands {
+		if len(tc.trajCache) <= maxTrajCacheSize && (maxTrajCacheBytes <= 0 || totalBytes <= maxTrajCacheBytes) {
+			break
+		}
+		delete(tc.trajCache, c.key)
+		totalBytes -= c.estBytes
 	}
+}
+
+// SweepIdle trims expired rawJSON/parseCache metadata and evicts cold non-running entries.
+// Returns counts of (evicted entries, soft-trimmed parseCaches, cleared rawJSON buffers).
+func (tc *TrajectoryCache) SweepIdle(now time.Time) (evicted int, trimmed int, rawCleared int) {
+	if tc == nil {
+		return 0, 0, 0
+	}
+	if now.IsZero() {
+		now = time.Now()
+	}
+	tc.trajCacheMu.Lock()
+	defer tc.trajCacheMu.Unlock()
+
+	for k, e := range tc.trajCache {
+		if e == nil {
+			delete(tc.trajCache, k)
+			evicted++
+			continue
+		}
+		dirty := false
+		if len(e.rawJSON) > 0 && trajRawJSONIdleTTL > 0 && (e.fetchedAt.IsZero() || now.Sub(e.fetchedAt) >= trajRawJSONIdleTTL) {
+			e.rawJSON = nil
+			rawCleared++
+			dirty = true
+		}
+		isRunning := e.data != nil && e.data.Status == "CASCADE_RUN_STATUS_RUNNING"
+		lastUse := e.lastAccess()
+		if !isRunning && !lastUse.IsZero() {
+			idleFor := now.Sub(lastUse)
+			if trajCacheIdleEvictTTL > 0 && idleFor >= trajCacheIdleEvictTTL {
+				delete(tc.trajCache, k)
+				evicted++
+				continue
+			}
+			if trajCacheSoftTrimTTL > 0 && idleFor >= trajCacheSoftTrimTTL && e.parseCache != nil {
+				e.parseCache = nil
+				trimmed++
+				dirty = true
+			}
+		}
+		if dirty {
+			e.estimatedBytes = estimateTrajectoryEntryBytes(e)
+		}
+	}
+	beforeBudget := len(tc.trajCache)
+	tc.evictTrajCacheLockedKeep("")
+	if after := len(tc.trajCache); after < beforeBudget {
+		evicted += beforeBudget - after
+	}
+	return evicted, trimmed, rawCleared
 }
 
 // defaultTrajCache is the package-level TrajectoryCache instance used by Proxy.

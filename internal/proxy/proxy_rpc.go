@@ -589,6 +589,7 @@ func (p *Proxy) handleGetCascadeTrajectoryRPC(w http.ResponseWriter, r *http.Req
 	var respBytes []byte
 	defaultTrajCache.trajCacheMu.RLock()
 	if cached, ok := defaultTrajCache.trajCache[cascadeID]; ok && cached != nil && cached.data == rawResp && len(cached.rawJSON) > 0 {
+		cached.touch(time.Now())
 		respBytes = cached.rawJSON
 	}
 	defaultTrajCache.trajCacheMu.RUnlock()
