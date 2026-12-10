@@ -229,6 +229,10 @@ type Proxy struct {
 	// rescanFlights coalesces concurrent on-demand upstream rescans when activePort == 0.
 	rescanFlights flightGroup[*inspector.InstanceInfo]
 
+	// Debounces background rescans triggered by upstream transport errors (e.g. freshly killed LS).
+	upstreamErrRescanMu     sync.Mutex
+	lastUpstreamErrRescanAt time.Time
+
 	// upstreamLaunch manages remote/auto desktop & CLI launch coordination, singleflight, and cooldown.
 	upstreamLaunch upstreamLaunchState
 
@@ -648,7 +652,8 @@ func (p *Proxy) ensureActiveUpstream(ctx context.Context) (int, string, *httputi
 }
 
 // triggerBackgroundRescan kicks off a non-blocking singleflight ForceScan when disconnected
-// (used by SQLite-backed list reads so the list renders immediately while warming upstream).
+// (used by SQLite-backed list reads and status polls so clients recover immediately without
+// waiting out exponential backoff, and without triggering auto-launch).
 func (p *Proxy) triggerBackgroundRescan() {
 	if p.insp == nil {
 		return
@@ -672,6 +677,88 @@ func (p *Proxy) triggerBackgroundRescan() {
 			}
 		}
 	})
+}
+
+// triggerBackgroundRescanOnUpstreamError triggers a debounced singleflight ForceScan when a
+// proxied request or WebSocket dial encounters a dead/restarted upstream port (for example right
+// after a computer-side account switch before the 5s Inspector poll notices the old process exited).
+func (p *Proxy) triggerBackgroundRescanOnUpstreamError(failedPort int) {
+	if p == nil || p.insp == nil {
+		return
+	}
+	now := time.Now()
+	p.upstreamErrRescanMu.Lock()
+	if !p.lastUpstreamErrRescanAt.IsZero() && now.Sub(p.lastUpstreamErrRescanAt) < 1500*time.Millisecond {
+		p.upstreamErrRescanMu.Unlock()
+		return
+	}
+	p.lastUpstreamErrRescanAt = now
+	p.upstreamErrRescanMu.Unlock()
+
+	safeGo("proxy.errorRescan", func() {
+		info, _ := p.rescanFlights.do("err-force", func() (*inspector.InstanceInfo, error) {
+			if br, ok := p.insp.(inspector.BackoffResetter); ok {
+				br.ResetBackoff()
+			}
+			return p.triggerForceScan(), nil
+		})
+		if info != nil && info.IsHealthy && info.Port > 0 {
+			p.mu.RLock()
+			curPort, curToken := p.activePort, p.activeToken
+			p.mu.RUnlock()
+			if curPort != info.Port || curToken != info.CSRFToken {
+				p.updateUpstream(*info)
+			}
+			return
+		}
+		if failedPort > 0 {
+			p.mu.RLock()
+			stillSame := p.activePort == failedPort
+			p.mu.RUnlock()
+			if stillSame {
+				p.updateUpstream(inspector.InstanceInfo{Port: failedPort, IsHealthy: false})
+			}
+		}
+	})
+}
+
+// probeUserStatusAfterReconnect retries GetActiveUserStatus briefly after connecting to a new
+// language_server instance so transient post-boot OAuth hydration errors do not suppress external
+// account-switch detection and account_switched broadcasts.
+func (p *Proxy) probeUserStatusAfterReconnect(ctx context.Context, port int, token string) {
+	if p == nil || p.shortClient == nil || port <= 0 {
+		return
+	}
+	delays := []time.Duration{
+		0,
+		250 * time.Millisecond,
+		600 * time.Millisecond,
+		1200 * time.Millisecond,
+		2000 * time.Millisecond,
+		2500 * time.Millisecond,
+	}
+	for _, d := range delays {
+		if d > 0 {
+			select {
+			case <-ctx.Done():
+				return
+			case <-time.After(d):
+			}
+		}
+		if ctx.Err() != nil {
+			return
+		}
+		p.mu.RLock()
+		curPort, curToken := p.activePort, p.activeToken
+		p.mu.RUnlock()
+		if curPort != port || curToken != token {
+			return
+		}
+		email, _, err := p.GetActiveUserStatus()
+		if err == nil && strings.TrimSpace(email) != "" {
+			return
+		}
+	}
 }
 
 // SetTestUpstream configures active port and token for testing.
@@ -912,6 +999,39 @@ func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, r
 	}
 	p.BroadcastAccountSwitched(resolvedEmail, epoch, reason)
 	return resolvedEmail, epoch
+}
+
+// SyncSiblingAccountSwitch synchronizes a sibling proxy (such as the local CLI proxy in -dual mode)
+// after an account switch finalized on the primary proxy, clearing per-proxy caches and broadcasting
+// account_switched with the exact same AccountEpoch without double-bumping the global epoch.
+func (p *Proxy) SyncSiblingAccountSwitch(ctx context.Context, email string, epoch uint64, reason string) {
+	if p == nil {
+		return
+	}
+	doneOwned := p.BeginOwnedAccountSwitch()
+	defer doneOwned()
+	invalidateAdminControlsCache(p)
+	p.cancelPendingPermissionRestore()
+	p.invalidateDesktopRPCCaches()
+	trimmed := strings.TrimSpace(email)
+	p.userStatusMu.Lock()
+	p.cachedUserEmail = ""
+	p.cachedUserName = ""
+	p.cachedUserPort = 0
+	p.cachedUserAt = time.Time{}
+	if strings.Contains(trimmed, "@") {
+		p.lastObservedAccountEmail = strings.ToLower(trimmed)
+	} else {
+		p.lastObservedAccountEmail = ""
+	}
+	p.userStatusMu.Unlock()
+	if port, _ := p.ActiveUpstream(); port > 0 {
+		p.RefreshLiveModelsAfterSwitch(ctx)
+	}
+	p.summariesHub.OnAccountSwitched(p)
+	p.invalidateProjectsCache()
+	p.invalidateAllTrajectories()
+	p.BroadcastAccountSwitched(trimmed, epoch, reason)
 }
 
 // NewProxy creates a new reverse proxy backed by the inspector.
@@ -1265,11 +1385,18 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 		if prevWarmCancel != nil {
 			prevWarmCancel()
 		}
+		if p.transport != nil {
+			p.transport.CloseIdleConnections()
+		}
 		p.invalidateDesktopRPCCaches()
 		if wasConnected {
 			p.invalidateAllTrajectories()
 			p.invalidateProjectsCache()
 			p.invalidateDesktopRemoteUpdateCache()
+			safeGo("proxy.upstreamDisconnectedHubs", func() {
+				p.agentStateHub.OnUpstreamChanged(p, 0)
+				p.summariesHub.OnUpstreamChanged(p, 0)
+			})
 		}
 		return
 	}
@@ -1295,6 +1422,9 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	} else if p.mediumClient != nil && p.mediumClient.Transport != nil {
 		rp.Transport = p.mediumClient.Transport
 	}
+	token := info.CSRFToken
+	port := info.Port
+
 	rp.FlushInterval = -1 // Flush immediately to deliver streaming responses without buffering
 	rp.ErrorHandler = func(rw http.ResponseWriter, req *http.Request, err error) {
 		if errors.Is(err, context.Canceled) || errors.Is(req.Context().Err(), context.Canceled) {
@@ -1302,13 +1432,12 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 			return
 		}
 		slog.Warn(fmt.Sprintf("[Proxy] Upstream proxy error for %s %s", req.Method, req.URL.Path), "err", err)
+		p.triggerBackgroundRescanOnUpstreamError(port)
 		rw.Header().Set(HeaderMgyError, ErrCodeUpstreamProxyError)
 		rw.WriteHeader(http.StatusBadGateway)
 	}
 
 	originalDirector := rp.Director
-	token := info.CSRFToken
-	port := info.Port
 
 	rp.Director = func(req *http.Request) {
 		originalDirector(req)
@@ -1391,10 +1520,12 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	}
 
 	prevPort, prevToken := p.activePort, p.activeToken
+	wasEverConnected := p.lastConnectedPort != 0
 	sameProcessInstance := p.lastConnectedPort == port &&
 		p.lastConnectedToken == token &&
 		(info.PID == 0 || p.lastConnectedPID == 0 || p.lastConnectedPID == info.PID)
 	upstreamSwitched := prevPort != 0 && (prevPort != port || prevToken != token)
+	reconnectedNewInstance := wasEverConnected && !sameProcessInstance
 	endpointChanged := prevPort != port || prevToken != token
 
 	p.activeProxy = rp
@@ -1437,12 +1568,17 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 				p.ensureLiveModelsForGen(warmCtx, gen)
 			})
 		}
-		if upstreamSwitched {
+		if upstreamSwitched || reconnectedNewInstance {
+			if p.transport != nil {
+				p.transport.CloseIdleConnections()
+			}
 			ClearDesktopStaticCache()
 			cockpit.InvalidateQuotaCache()
+			p.events.requestCheck()
 			if p.shortClient != nil {
+				probePort, probeToken := port, token
 				safeGo("proxy.refreshUserStatus", func() {
-					_, _, _ = p.GetActiveUserStatus()
+					p.probeUserStatusAfterReconnect(warmCtx, probePort, probeToken)
 				})
 			}
 		}
@@ -2116,8 +2252,23 @@ func (p *Proxy) buildStatusPayload(r *http.Request) GatewayStatus {
 	}
 }
 
+func (p *Proxy) maybeWakeStatusBackgroundRescan(status string) {
+	if status == "connected" || p.insp == nil {
+		return
+	}
+	if r, ok := p.insp.(inspector.InitialScanReporter); ok && !r.HasCompletedInitialScan() {
+		return
+	}
+	// Wake a non-blocking singleflight ForceScan (never auto-launches Antigravity) so clients
+	// polling /gateway/status or /gateway/bootstrap after a computer-side restart/account switch
+	// recover immediately instead of waiting out Inspector's 40s exponential backoff.
+	p.triggerBackgroundRescan()
+}
+
 func (p *Proxy) handleStatus(w http.ResponseWriter, r *http.Request) {
-	data, err := json.Marshal(p.buildStatusPayload(r))
+	payload := p.buildStatusPayload(r)
+	p.maybeWakeStatusBackgroundRescan(payload.Status)
+	data, err := json.Marshal(payload)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
@@ -2155,6 +2306,7 @@ func (p *Proxy) handleBootstrap(w http.ResponseWriter, r *http.Request) {
 	})
 	limitsResp := GetActiveFileTransferPrefs()
 	wg.Wait()
+	p.maybeWakeStatusBackgroundRescan(statusResp.Status)
 
 	data, err := json.Marshal(GatewayBootstrapResponse{
 		OK:         true,

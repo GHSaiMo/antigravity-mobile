@@ -116,18 +116,19 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 		}
 		seen[pid] = struct{}{}
 
-		if cached, ok := getCachedCmdline(pid, now); ok {
-			res[pid] = cached
-			continue
-		}
 		if pid == os.Getpid() {
 			if cmd := selfProcessCmdline(); cmd != "" {
 				res[pid] = cmd
 				continue
 			}
 		}
-		// Fast dead-PID check via kill(pid, 0) avoids spawning `ps` for stale daemon files.
+		// Fast dead-PID check via kill(pid, 0) avoids spawning `ps` or returning stale cached
+		// command lines for recently-exited daemon files (e.g. during account-switch restarts).
 		if !pidAlive(pid) {
+			continue
+		}
+		if cached, ok := getCachedCmdline(pid, now); ok {
+			res[pid] = cached
 			continue
 		}
 		if cmd := readProcCmdline(pid); cmd != "" {

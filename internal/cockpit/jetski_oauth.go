@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -167,21 +168,79 @@ func applyJetskiOAuthAndRelaunch(accountID string) error {
 	return nil
 }
 
-func writeGeminiKeychainOAuth(tok *parsedOAuth) error {
-	env := map[string]any{
-		"token": map[string]any{
+const windowsCredMaxBlobSize = 2560
+
+// buildGeminiKeychainSecret encodes the Antigravity OAuth token into the go-keyring JSON envelope
+// matching Antigravity 2.x's codeassistclient.StoredToken schema (including id_token_email and
+// token.expires_in). When maxBytes > 0 (e.g. Windows CredWriteW 2560-byte cap), optional metadata
+// fields are progressively trimmed if needed so credential writes never fail on size limits.
+func buildGeminiKeychainSecret(tok *parsedOAuth, maxBytes int) (string, error) {
+	if tok == nil {
+		return "", fmt.Errorf("nil oauth token")
+	}
+	email := strings.ToLower(strings.TrimSpace(tok.Email))
+	if email == "" && tok.IDToken != "" {
+		email, _ = jwtEmailAndExp(tok.IDToken)
+	}
+	var expiresIn int64
+	if !tok.Expiry.IsZero() {
+		if rem := int64(time.Until(tok.Expiry).Seconds()); rem > 0 {
+			expiresIn = rem
+		}
+	} else if tok.ExpiresIn > 0 {
+		expiresIn = tok.ExpiresIn
+	}
+
+	encode := func(includeEmail, includeExpiresIn bool) (string, error) {
+		tokenObj := map[string]any{
 			"access_token":  tok.AccessToken,
 			"token_type":    "Bearer",
 			"refresh_token": tok.RefreshToken,
 			"expiry":        tok.Expiry.UTC().Format("2006-01-02T15:04:05.000000Z"),
-		},
-		"auth_method": "consumer",
+		}
+		if includeExpiresIn && expiresIn > 0 {
+			tokenObj["expires_in"] = expiresIn
+		}
+		env := map[string]any{
+			"token":       tokenObj,
+			"auth_method": "consumer",
+		}
+		if includeEmail && email != "" {
+			env["id_token_email"] = email
+		}
+		raw, err := json.Marshal(env)
+		if err != nil {
+			return "", err
+		}
+		return "go-keyring-base64:" + base64.StdEncoding.EncodeToString(raw), nil
 	}
-	raw, err := json.Marshal(env)
+
+	secret, err := encode(true, true)
+	if err != nil {
+		return "", err
+	}
+	if maxBytes > 0 && len(secret) > maxBytes {
+		if trimmed, tErr := encode(true, false); tErr == nil {
+			secret = trimmed
+		}
+	}
+	if maxBytes > 0 && len(secret) > maxBytes {
+		if trimmed, tErr := encode(false, false); tErr == nil {
+			secret = trimmed
+		}
+	}
+	return secret, nil
+}
+
+func writeGeminiKeychainOAuth(tok *parsedOAuth) error {
+	maxBytes := 0
+	if runtime.GOOS == "windows" {
+		maxBytes = windowsCredMaxBlobSize
+	}
+	secret, err := buildGeminiKeychainSecret(tok, maxBytes)
 	if err != nil {
 		return err
 	}
-	secret := "go-keyring-base64:" + base64.StdEncoding.EncodeToString(raw)
 
 	if runtime.GOOS == "windows" {
 		if err := writeWindowsGenericCredential("gemini:antigravity", "antigravity", secret); err != nil {
@@ -742,13 +801,23 @@ var liveUserHTTPClient = &http.Client{
 	},
 }
 
-func liveUserEmail() (string, error) {
-	port, csrf, err := lookupLanguageServer()
-	if err != nil {
-		return "", err
+type lsEndpointCandidate struct {
+	Port int
+	CSRF string
+}
+
+// Test seams for liveUserEmail / lookupLanguageServer.
+var (
+	discoverProcessLSCandidatesFn = discoverProcessLSCandidates
+	queryLiveUserEmailFn          = queryLiveUserEmail
+)
+
+func queryLiveUserEmail(port int, csrf string) (string, error) {
+	if port <= 0 {
+		return "", fmt.Errorf("invalid language_server port %d", port)
 	}
-	url := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", port)
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader("{}"))
+	endpoint := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/GetUserStatus", port)
+	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader("{}"))
 	if err != nil {
 		return "", err
 	}
@@ -777,12 +846,93 @@ func liveUserEmail() (string, error) {
 	return strings.TrimSpace(data.UserStatus.Email), nil
 }
 
+func liveUserEmail() (string, error) {
+	now := time.Now()
+	lsLookupMu.Lock()
+	cPort, cCSRF, cUntil, failAt := cachedLSPort, cachedLSCSRF, cachedLSUntil, lastLSFailScan
+	lsLookupMu.Unlock()
+
+	tried := make(map[int]bool, 8)
+	var lastErr error
+
+	// 1. Try recently verified HTTPS endpoint cache first; immediately invalidate on any failure
+	// so a restarted or non-HTTPS port never stalls waitLiveUserEmail() for 5 seconds.
+	if cPort > 0 && now.Before(cUntil) {
+		tried[cPort] = true
+		email, err := queryLiveUserEmailFn(cPort, cCSRF)
+		if err == nil {
+			return email, nil
+		}
+		lastErr = err
+		invalidateLanguageServerCache()
+		failAt = time.Time{}
+	}
+
+	// 2. Probe live daemon discovery candidates ({hub,ls}_*.json; dead PIDs already filtered).
+	for _, cand := range inspector.DiscoverDaemonCandidates() {
+		if cand.HTTPSPort <= 0 || tried[cand.HTTPSPort] {
+			continue
+		}
+		tried[cand.HTTPSPort] = true
+		email, err := queryLiveUserEmailFn(cand.HTTPSPort, cand.CSRFToken)
+		if err == nil {
+			cacheFoundLS(cand.HTTPSPort, cand.CSRFToken)
+			return email, nil
+		}
+		lastErr = err
+	}
+
+	// Strict --profile / MGY_STRICT_DATA_DIR isolation must never fall back to unscoped OS process scanning.
+	if inspector.StrictDataDirPinningEnabled() {
+		if lastErr != nil {
+			return "", lastErr
+		}
+		return "", fmt.Errorf("language_server not found for pinned profile")
+	}
+
+	if !failAt.IsZero() && now.Sub(failAt) < 1500*time.Millisecond {
+		if lastErr != nil {
+			return "", lastErr
+		}
+		return "", fmt.Errorf("language_server scan backed off")
+	}
+
+	// 3. Fallback: probe ALL listening TCP/TCPv6 ports of candidate LS processes until one serves HTTPS GetUserStatus.
+	// language_server binds multiple ports (HTTP, HTTPS ConnectRPC, LSP); probing all ports prevents getting stuck on ports[0].
+	cands, err := discoverProcessLSCandidatesFn()
+	if err != nil {
+		recordLSFailScan()
+		if lastErr != nil {
+			return "", lastErr
+		}
+		return "", err
+	}
+	for _, cand := range cands {
+		if cand.Port <= 0 || tried[cand.Port] {
+			continue
+		}
+		tried[cand.Port] = true
+		email, qErr := queryLiveUserEmailFn(cand.Port, cand.CSRF)
+		if qErr == nil {
+			cacheFoundLS(cand.Port, cand.CSRF)
+			return email, nil
+		}
+		lastErr = qErr
+	}
+
+	recordLSFailScan()
+	if lastErr != nil {
+		return "", lastErr
+	}
+	return "", fmt.Errorf("language_server has no responsive HTTPS port")
+}
+
 var (
-	lsLookupMu      sync.Mutex
-	cachedLSPort    int
-	cachedLSCSRF    string
-	cachedLSUntil   time.Time
-	lastLSFailScan  time.Time
+	lsLookupMu     sync.Mutex
+	cachedLSPort   int
+	cachedLSCSRF   string
+	cachedLSUntil  time.Time
+	lastLSFailScan time.Time
 )
 
 func cacheFoundLS(port int, csrf string) {
@@ -811,7 +961,7 @@ func invalidateLanguageServerCache() {
 
 func lookupLanguageServer() (int, string, error) {
 	// Fast path 1: check daemon discovery files across ~/.gemini/antigravity/daemon and
-	// ~/.gemini/antigravity-cli/daemon (filtered by process exclusion rules & prioritized).
+	// ~/.gemini/antigravity-cli/daemon (filtered by process exclusion rules, dead-PID check & prioritized).
 	for _, cand := range inspector.DiscoverDaemonCandidates() {
 		if IsCockpitListening(cand.HTTPSPort, 300*time.Millisecond) {
 			cacheFoundLS(cand.HTTPSPort, cand.CSRFToken)
@@ -828,21 +978,63 @@ func lookupLanguageServer() (int, string, error) {
 	if cPort > 0 && now.Before(cUntil) && IsCockpitListening(cPort, 200*time.Millisecond) {
 		return cPort, cCSRF, nil
 	}
+	if inspector.StrictDataDirPinningEnabled() {
+		return 0, "", fmt.Errorf("language_server not found for pinned profile")
+	}
 	if !failAt.IsZero() && now.Sub(failAt) < 1500*time.Millisecond {
 		return 0, "", fmt.Errorf("language_server scan backed off")
+	}
+
+	cands, err := discoverProcessLSCandidatesFn()
+	if err != nil || len(cands) == 0 {
+		recordLSFailScan()
+		if err != nil {
+			return 0, "", err
+		}
+		return 0, "", fmt.Errorf("language_server has no listen port")
+	}
+	cacheFoundLS(cands[0].Port, cands[0].CSRF)
+	return cands[0].Port, cands[0].CSRF, nil
+}
+
+func parseWindowsNetstatPortsForPID(out []byte, pidStr string, seen map[int]bool, ports *[]int) {
+	for _, rawLine := range bytes.Split(out, []byte("\n")) {
+		line := strings.TrimSpace(string(rawLine))
+		if !strings.HasPrefix(line, "TCP") {
+			continue
+		}
+		fields := strings.Fields(line)
+		if len(fields) >= 5 && fields[4] == pidStr {
+			state := fields[3]
+			if strings.EqualFold(state, "LISTENING") || strings.Contains(strings.ToUpper(state), "LISTEN") {
+				localAddr := fields[1]
+				if idx := strings.LastIndex(localAddr, ":"); idx != -1 {
+					if p, convErr := strconv.Atoi(localAddr[idx+1:]); convErr == nil && p > 0 && !seen[p] {
+						seen[p] = true
+						*ports = append(*ports, p)
+					}
+				}
+			}
+		}
+	}
+}
+
+func discoverProcessLSCandidates() ([]lsEndpointCandidate, error) {
+	type procCand struct {
+		pid      int
+		csrf     string
+		priority int
 	}
 
 	if runtime.GOOS == "windows" {
 		psScript := `Get-CimInstance Win32_Process | Where-Object { $_.Name -like '*language_server*' -or $_.Name -eq 'agy.exe' -or $_.Name -eq 'antigravity-cli.exe' } | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress`
 		out, err := runCmdTimeout(5*time.Second, "powershell.exe", "-NoProfile", "-NonInteractive", "-Command", psScript)
 		if err != nil {
-			recordLSFailScan()
-			return 0, "", err
+			return nil, err
 		}
 		trimmed := strings.TrimSpace(string(out))
 		if trimmed == "" || trimmed == "null" {
-			recordLSFailScan()
-			return 0, "", fmt.Errorf("language_server not found")
+			return nil, fmt.Errorf("language_server not found")
 		}
 		type winProc struct {
 			ProcessID   int    `json:"ProcessId"`
@@ -857,62 +1049,67 @@ func lookupLanguageServer() (int, string, error) {
 				procs = append(procs, s)
 			}
 		}
-		var pid, bestPriority int
-		var csrf string
+		var matched []procCand
+		seenPID := make(map[int]bool)
 		for _, p := range procs {
 			ok, prio := inspector.ClassifyLanguageServerCmdline(p.CommandLine)
-			if !ok || p.ProcessID <= 0 {
+			if !ok || p.ProcessID <= 0 || seenPID[p.ProcessID] {
 				continue
 			}
 			var candCSRF string
 			if m := lsCSRFRE.FindStringSubmatch(p.CommandLine); len(m) > 1 {
 				candCSRF = m[1]
 			}
-			if prio > bestPriority || (prio == bestPriority && p.ProcessID > pid) {
-				pid = p.ProcessID
-				csrf = candCSRF
-				bestPriority = prio
+			seenPID[p.ProcessID] = true
+			matched = append(matched, procCand{pid: p.ProcessID, csrf: candCSRF, priority: prio})
+		}
+		if len(matched) == 0 {
+			return nil, fmt.Errorf("language_server not found")
+		}
+		sort.Slice(matched, func(a, b int) bool {
+			if matched[a].priority != matched[b].priority {
+				return matched[a].priority > matched[b].priority
+			}
+			return matched[a].pid > matched[b].pid
+		})
+
+		tcpOut, tcpErr := runCmdTimeout(5*time.Second, "netstat", "-ano", "-p", "tcp")
+		tcpv6Out, _ := runCmdTimeout(5*time.Second, "netstat", "-ano", "-p", "tcpv6")
+		if tcpErr != nil && len(tcpv6Out) == 0 {
+			return nil, tcpErr
+		}
+
+		var outCands []lsEndpointCandidate
+		limit := len(matched)
+		if limit > 3 {
+			limit = 3
+		}
+		for _, mc := range matched[:limit] {
+			pidStr := strconv.Itoa(mc.pid)
+			seenPorts := make(map[int]bool)
+			var ports []int
+			if len(tcpOut) > 0 {
+				parseWindowsNetstatPortsForPID(tcpOut, pidStr, seenPorts, &ports)
+			}
+			if len(tcpv6Out) > 0 {
+				parseWindowsNetstatPortsForPID(tcpv6Out, pidStr, seenPorts, &ports)
+			}
+			for _, port := range ports {
+				outCands = append(outCands, lsEndpointCandidate{Port: port, CSRF: mc.csrf})
 			}
 		}
-		if pid == 0 {
-			recordLSFailScan()
-			return 0, "", fmt.Errorf("language_server not found")
+		if len(outCands) == 0 {
+			return nil, fmt.Errorf("language_server has no listen port")
 		}
-		netstatOut, err := runCmdTimeout(5*time.Second, "netstat", "-ano", "-p", "tcp")
-		if err != nil {
-			recordLSFailScan()
-			return 0, "", err
-		}
-		pidStr := strconv.Itoa(pid)
-		for _, rawLine := range bytes.Split(netstatOut, []byte("\n")) {
-			line := strings.TrimSpace(string(rawLine))
-			if !strings.HasPrefix(line, "TCP") {
-				continue
-			}
-			fields := strings.Fields(line)
-			if len(fields) >= 5 && strings.EqualFold(fields[3], "LISTENING") && fields[4] == pidStr {
-				localAddr := fields[1]
-				if idx := strings.LastIndex(localAddr, ":"); idx != -1 {
-					if p, convErr := strconv.Atoi(localAddr[idx+1:]); convErr == nil && p > 0 {
-						cacheFoundLS(p, csrf)
-						return p, csrf, nil
-					}
-				}
-			}
-		}
-		recordLSFailScan()
-		return 0, "", fmt.Errorf("language_server has no listen port")
+		return outCands, nil
 	}
 
 	out, err := runCmdTimeout(5*time.Second, "ps", "-axo", "pid=,command=")
 	if err != nil {
-		lsLookupMu.Lock()
-		lastLSFailScan = time.Now()
-		lsLookupMu.Unlock()
-		return 0, "", err
+		return nil, err
 	}
-	var bestPID, bestPriority int
-	var csrf string
+	var matched []procCand
+	seenPID := make(map[int]bool)
 	for _, line := range strings.Split(string(out), "\n") {
 		line = strings.TrimSpace(line)
 		ok, prio := inspector.ClassifyLanguageServerCmdline(line)
@@ -924,7 +1121,7 @@ func lookupLanguageServer() (int, string, error) {
 			continue
 		}
 		pNum, convErr := strconv.Atoi(fields[0])
-		if convErr != nil || pNum <= 0 {
+		if convErr != nil || pNum <= 0 || seenPID[pNum] {
 			continue
 		}
 		if !inspector.IsAntigravityProcessBase(inspector.ExtractCmdExecutableBase(line)) {
@@ -934,80 +1131,101 @@ func lookupLanguageServer() (int, string, error) {
 		if m := lsCSRFRE.FindStringSubmatch(line); len(m) > 1 {
 			candCSRF = m[1]
 		}
-		if prio > bestPriority || (prio == bestPriority && pNum > bestPID) {
-			bestPID = pNum
-			csrf = candCSRF
-			bestPriority = prio
-		}
+		seenPID[pNum] = true
+		matched = append(matched, procCand{pid: pNum, csrf: candCSRF, priority: prio})
 	}
-	if bestPID == 0 {
-		lsLookupMu.Lock()
-		lastLSFailScan = time.Now()
-		lsLookupMu.Unlock()
-		return 0, "", fmt.Errorf("language_server not found")
+	if len(matched) == 0 {
+		return nil, fmt.Errorf("language_server not found")
 	}
-	pid := strconv.Itoa(bestPID)
-	var ports []int
-	seenPorts := make(map[int]bool)
-	tryLsof := func() error {
-		lsof, err := runCmdTimeout(5*time.Second, "lsof", "-nP", "-p", pid, "-a", "-iTCP", "-sTCP:LISTEN")
-		if err != nil {
-			return err
+	sort.Slice(matched, func(a, b int) bool {
+		if matched[a].priority != matched[b].priority {
+			return matched[a].priority > matched[b].priority
 		}
-		for _, line := range strings.Split(string(lsof), "\n") {
-			m := lsListenRE.FindStringSubmatch(line)
-			if len(m) < 2 {
-				continue
-			}
-			if p, convErr := strconv.Atoi(m[1]); convErr == nil && p > 0 && !seenPorts[p] {
-				seenPorts[p] = true
-				ports = append(ports, p)
-			}
+		return matched[a].pid > matched[b].pid
+	})
+
+	var ssOut []byte
+	var ssLoaded bool
+	loadSS := func() []byte {
+		if !ssLoaded {
+			ssLoaded = true
+			ssOut, _ = runCmdTimeout(5*time.Second, "ss", "-H", "-tlnp")
 		}
-		return nil
+		return ssOut
 	}
-	trySS := func() {
-		ssOut, ssErr := runCmdTimeout(5*time.Second, "ss", "-H", "-tlnp")
-		if ssErr != nil {
-			return
-		}
-		pidMarkerComma := fmt.Sprintf("pid=%d,", bestPID)
-		pidMarkerClose := fmt.Sprintf("pid=%d)", bestPID)
-		for _, line := range strings.Split(string(ssOut), "\n") {
-			if !strings.Contains(line, pidMarkerComma) && !strings.Contains(line, pidMarkerClose) {
-				continue
+
+	var outCands []lsEndpointCandidate
+	var lastLsofErr error
+	limit := len(matched)
+	if limit > 3 {
+		limit = 3
+	}
+	for _, mc := range matched[:limit] {
+		pidStr := strconv.Itoa(mc.pid)
+		var ports []int
+		seenPorts := make(map[int]bool)
+		tryLsof := func() error {
+			lsof, err := runCmdTimeout(5*time.Second, "lsof", "-nP", "-p", pidStr, "-a", "-iTCP", "-sTCP:LISTEN")
+			if err != nil {
+				return err
 			}
-			for _, f := range strings.Fields(line) {
-				if idx := strings.LastIndex(f, ":"); idx != -1 {
-					if p, convErr := strconv.Atoi(f[idx+1:]); convErr == nil && p > 0 && !seenPorts[p] {
-						seenPorts[p] = true
-						ports = append(ports, p)
+			for _, line := range strings.Split(string(lsof), "\n") {
+				m := lsListenRE.FindStringSubmatch(line)
+				if len(m) < 2 {
+					continue
+				}
+				if p, convErr := strconv.Atoi(m[1]); convErr == nil && p > 0 && !seenPorts[p] {
+					seenPorts[p] = true
+					ports = append(ports, p)
+				}
+			}
+			return nil
+		}
+		trySS := func() {
+			rawSS := loadSS()
+			if len(rawSS) == 0 {
+				return
+			}
+			pidMarkerComma := fmt.Sprintf("pid=%d,", mc.pid)
+			pidMarkerClose := fmt.Sprintf("pid=%d)", mc.pid)
+			for _, line := range strings.Split(string(rawSS), "\n") {
+				if !strings.Contains(line, pidMarkerComma) && !strings.Contains(line, pidMarkerClose) {
+					continue
+				}
+				for _, f := range strings.Fields(line) {
+					if idx := strings.LastIndex(f, ":"); idx != -1 {
+						if p, convErr := strconv.Atoi(f[idx+1:]); convErr == nil && p > 0 && !seenPorts[p] {
+							seenPorts[p] = true
+							ports = append(ports, p)
+						}
 					}
 				}
 			}
 		}
-	}
-	var lsofErr error
-	if runtime.GOOS == "linux" {
-		trySS()
-		if len(ports) == 0 {
-			lsofErr = tryLsof()
-		}
-	} else {
-		lsofErr = tryLsof()
-		if len(ports) == 0 {
+		if runtime.GOOS == "linux" {
 			trySS()
+			if len(ports) == 0 {
+				if lErr := tryLsof(); lErr != nil {
+					lastLsofErr = lErr
+				}
+			}
+		} else {
+			if lErr := tryLsof(); lErr != nil {
+				lastLsofErr = lErr
+			}
+			if len(ports) == 0 {
+				trySS()
+			}
+		}
+		for _, port := range ports {
+			outCands = append(outCands, lsEndpointCandidate{Port: port, CSRF: mc.csrf})
 		}
 	}
-	if len(ports) == 0 {
-		lsLookupMu.Lock()
-		lastLSFailScan = time.Now()
-		lsLookupMu.Unlock()
-		if lsofErr != nil {
-			return 0, "", fmt.Errorf("lsof language_server: %w", lsofErr)
+	if len(outCands) == 0 {
+		if lastLsofErr != nil {
+			return nil, fmt.Errorf("lsof language_server: %w", lastLsofErr)
 		}
-		return 0, "", fmt.Errorf("language_server has no listen port")
+		return nil, fmt.Errorf("language_server has no listen port")
 	}
-	cacheFoundLS(ports[0], csrf)
-	return ports[0], csrf, nil
+	return outCands, nil
 }

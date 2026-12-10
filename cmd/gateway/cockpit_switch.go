@@ -1,14 +1,92 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
+	"time"
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/proxy"
 )
+
+var (
+	postSwitchRescanMaxWait  = 8 * time.Second
+	postSwitchRescanInterval = 300 * time.Millisecond
+)
+
+// rescanInspectorAfterSwitch resets scan backoff and retries ForceScan up to maxWait until
+// the newly restarted language_server is discovered and healthy, returning immediately on the
+// first healthy hit. This prevents post-switch FinalizeAccountSwitch from running against
+// activePort == 0 when Antigravity needs a few extra seconds to finish binding HTTPS.
+func rescanInspectorAfterSwitch(ctx context.Context, insp inspector.UpstreamDiscoverer, maxWait, pollInterval time.Duration) *inspector.InstanceInfo {
+	if isNilUpstreamDiscoverer(insp) {
+		return nil
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if maxWait <= 0 {
+		maxWait = 8 * time.Second
+	}
+	if pollInterval <= 0 {
+		pollInterval = 300 * time.Millisecond
+	}
+	deadline := time.Now().Add(maxWait)
+	for {
+		if br, ok := insp.(inspector.BackoffResetter); ok {
+			br.ResetBackoff()
+		}
+		var info *inspector.InstanceInfo
+		if fs, ok := insp.(inspector.ForceScanner); ok {
+			info = fs.ForceScan()
+		} else {
+			info = insp.Scan()
+		}
+		if info != nil && info.IsHealthy && info.Port > 0 {
+			return info
+		}
+		if cur := insp.Current(); cur != nil && cur.IsHealthy && cur.Port > 0 {
+			return cur
+		}
+		if time.Now().After(deadline) {
+			return nil
+		}
+		wait := pollInterval
+		if rem := time.Until(deadline); rem < wait {
+			wait = rem
+		}
+		if wait <= 0 {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(wait):
+		}
+	}
+}
+
+// syncDualCLIProxyAfterSwitch clears scan backoff, triggers an immediate rescan, and synchronizes
+// caches on the sibling CLI proxy in -dual mode using the same AccountEpoch.
+func syncDualCLIProxyAfterSwitch(ctx context.Context, cliProxy *proxy.Proxy, cliInsp inspector.UpstreamDiscoverer, email string, epoch uint64, reason string) {
+	if !isNilUpstreamDiscoverer(cliInsp) {
+		if br, ok := cliInsp.(inspector.BackoffResetter); ok {
+			br.ResetBackoff()
+		}
+		if fs, ok := cliInsp.(inspector.ForceScanner); ok {
+			fs.ForceScan()
+		} else {
+			cliInsp.Scan()
+		}
+	}
+	if cliProxy != nil {
+		cliProxy.SyncSiblingAccountSwitch(ctx, email, epoch, reason)
+	}
+}
 
 // classifyCockpitSwitchError maps an internal SwitchAccount failure into a safe HTTP status,
 // machine-readable code, and localized user-facing message without leaking local paths, tokens,

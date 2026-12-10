@@ -442,6 +442,9 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 		upstreamPort, upstreamToken = p.ActiveUpstream()
 	}
 	if upstreamPort <= 0 {
+		upstreamPort, upstreamToken, _ = p.ensureActiveUpstream(r.Context())
+	}
+	if upstreamPort <= 0 {
 		http.Error(w, "Antigravity language_server unavailable", http.StatusServiceUnavailable)
 		return
 	}
@@ -502,6 +505,7 @@ func (p *Proxy) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	upstreamConn, resp, err := dialer.DialContext(r.Context(), upstreamURL, reqHeader)
 	if err != nil {
 		slog.Warn(fmt.Sprintf("[WS] Upstream dial failed (%s)", upstreamURL), "err", err)
+		p.triggerBackgroundRescanOnUpstreamError(upstreamPort)
 		if resp != nil {
 			if resp.Body != nil {
 				drainResponseBody(resp.Body)

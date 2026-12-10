@@ -10,17 +10,59 @@ import (
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
+	"unsafe"
 
 	"antigravity-mobile/internal/procutil"
 )
 
+const (
+	winProcessQueryLimitedInfo = 0x1000
+	winStillActive             = 259
+	winErrAccessDenied         = syscall.Errno(5)
+)
+
 var (
+	modKernel32Proc        = syscall.NewLazyDLL("kernel32.dll")
+	procOpenProcess        = modKernel32Proc.NewProc("OpenProcess")
+	procGetExitCodeProcess = modKernel32Proc.NewProc("GetExitCodeProcess")
+	procCloseHandle        = modKernel32Proc.NewProc("CloseHandle")
+
 	winMissingPIDMu    sync.RWMutex
 	winMissingPIDCache = make(map[int]time.Time)
 )
 
+// pidAlive reports whether pid currently refers to a running Windows process.
+// Processes running under a higher UAC privilege token (ERROR_ACCESS_DENIED) are treated as alive
+// so elevated Antigravity instances are never dropped.
+func pidAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	if pid == os.Getpid() {
+		return true
+	}
+	if procOpenProcess.Find() != nil || procGetExitCodeProcess.Find() != nil || procCloseHandle.Find() != nil {
+		return true
+	}
+	h, _, err := procOpenProcess.Call(winProcessQueryLimitedInfo, 0, uintptr(uint32(pid)))
+	if h == 0 {
+		return err == winErrAccessDenied
+	}
+	defer procCloseHandle.Call(h)
+	var exitCode uint32
+	r1, _, _ := procGetExitCodeProcess.Call(h, uintptr(unsafe.Pointer(&exitCode)))
+	if r1 == 0 {
+		return true
+	}
+	return exitCode == winStillActive
+}
+
 func lookupProcessDetails(pid int) ProcessDetails {
+	if !pidAlive(pid) {
+		return ProcessDetails{}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 6*time.Second)
 	defer cancel()
 
@@ -63,15 +105,20 @@ func lookupProcessCmdlinesBatch(pids []int) map[int]string {
 		}
 		seen[pid] = struct{}{}
 
-		if cached, ok := getCachedCmdline(pid, now); ok {
-			res[pid] = cached
-			continue
-		}
 		if pid == os.Getpid() {
 			if cmd := selfProcessCmdline(); cmd != "" {
 				res[pid] = cmd
 				continue
 			}
+		}
+		// Fast dead-PID check via OpenProcess avoids spawning PowerShell or returning stale cached
+		// command lines for recently-exited daemon files (e.g. during account-switch restarts).
+		if !pidAlive(pid) {
+			continue
+		}
+		if cached, ok := getCachedCmdline(pid, now); ok {
+			res[pid] = cached
+			continue
 		}
 		winMissingPIDMu.RLock()
 		exp, missing := winMissingPIDCache[pid]

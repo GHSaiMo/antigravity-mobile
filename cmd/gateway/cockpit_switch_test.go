@@ -1,15 +1,19 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
+	"antigravity-mobile/internal/proxy"
 )
 
 func TestClassifyCockpitSwitchError(t *testing.T) {
@@ -159,3 +163,134 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 		})
 	}
 }
+
+type delayedSwitchDiscoverer struct {
+	mu           sync.Mutex
+	readyAttempt int
+	forceCalls   int
+	resetCalls   int
+	cur          *inspector.InstanceInfo
+	listeners    []func(inspector.InstanceInfo)
+}
+
+func (d *delayedSwitchDiscoverer) Current() *inspector.InstanceInfo {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.cur == nil {
+		return nil
+	}
+	cp := *d.cur
+	return &cp
+}
+
+func (d *delayedSwitchDiscoverer) Scan() *inspector.InstanceInfo { return d.ForceScan() }
+func (d *delayedSwitchDiscoverer) Start()                        {}
+func (d *delayedSwitchDiscoverer) Stop()                         {}
+func (d *delayedSwitchDiscoverer) OnUpdate(fn func(inspector.InstanceInfo)) {
+	d.mu.Lock()
+	d.listeners = append(d.listeners, fn)
+	d.mu.Unlock()
+}
+
+func (d *delayedSwitchDiscoverer) ResetBackoff() {
+	d.mu.Lock()
+	d.resetCalls++
+	d.mu.Unlock()
+}
+
+func (d *delayedSwitchDiscoverer) ForceScan() *inspector.InstanceInfo {
+	d.mu.Lock()
+	d.forceCalls++
+	attempt := d.forceCalls
+	if d.readyAttempt > 0 && attempt >= d.readyAttempt {
+		info := inspector.InstanceInfo{
+			PID:       7777,
+			Port:      54321,
+			CSRFToken: "new-csrf",
+			IsHealthy: true,
+		}
+		d.cur = &info
+		listeners := append([]func(inspector.InstanceInfo){}, d.listeners...)
+		d.mu.Unlock()
+		for _, fn := range listeners {
+			fn(info)
+		}
+		return &info
+	}
+	d.mu.Unlock()
+	return nil
+}
+
+func TestRescanInspectorAfterSwitchRetriesUntilHealthy(t *testing.T) {
+	disc := &delayedSwitchDiscoverer{readyAttempt: 3}
+	info := rescanInspectorAfterSwitch(context.Background(), disc, 500*time.Millisecond, 10*time.Millisecond)
+	if info == nil || !info.IsHealthy || info.Port != 54321 {
+		t.Fatalf("expected healthy instance after retries, got %+v", info)
+	}
+	disc.mu.Lock()
+	forces, resets := disc.forceCalls, disc.resetCalls
+	disc.mu.Unlock()
+	if forces != 3 || resets != 3 {
+		t.Fatalf("expected 3 ForceScan & ResetBackoff calls, got force=%d reset=%d", forces, resets)
+	}
+}
+
+func TestRescanInspectorAfterSwitchImmediateReturnOnFirstHit(t *testing.T) {
+	disc := &delayedSwitchDiscoverer{readyAttempt: 1}
+	start := time.Now()
+	info := rescanInspectorAfterSwitch(context.Background(), disc, 5*time.Second, 500*time.Millisecond)
+	if info == nil || !info.IsHealthy {
+		t.Fatalf("expected healthy instance immediately, got %+v", info)
+	}
+	if elapsed := time.Since(start); elapsed > 200*time.Millisecond {
+		t.Fatalf("expected immediate return without sleep, took %v", elapsed)
+	}
+	disc.mu.Lock()
+	forces := disc.forceCalls
+	disc.mu.Unlock()
+	if forces != 1 {
+		t.Fatalf("expected 1 ForceScan call, got %d", forces)
+	}
+}
+
+func TestSyncDualCLIProxyAfterSwitchBroadcastsSameEpoch(t *testing.T) {
+	tmpHome := t.TempDir()
+	t.Setenv("HOME", tmpHome)
+	t.Setenv("USERPROFILE", tmpHome)
+
+	cliDisc := &delayedSwitchDiscoverer{readyAttempt: 1}
+	cliProxy := proxy.NewProxy(cliDisc)
+	defer cliProxy.Shutdown()
+
+	var (
+		mu      sync.Mutex
+		gotEvt  string
+		gotEp   uint64
+	)
+	cliProxy.SetHubAccountSwitchedSink(func(email string, epoch uint64, reason string) {
+		mu.Lock()
+		gotEvt = email + "|" + reason
+		gotEp = epoch
+		mu.Unlock()
+	})
+
+	wantEpoch := cockpit.BumpAccountEpoch()
+	syncDualCLIProxyAfterSwitch(context.Background(), cliProxy, cliDisc, "switched@example.com", wantEpoch, "manual_switch")
+
+	cliDisc.mu.Lock()
+	forces, resets := cliDisc.forceCalls, cliDisc.resetCalls
+	cliDisc.mu.Unlock()
+	if forces != 1 || resets != 1 {
+		t.Fatalf("expected CLI inspector rescan (force=%d, reset=%d)", forces, resets)
+	}
+	if cockpit.CurrentAccountEpoch() != wantEpoch {
+		t.Fatalf("syncDualCLIProxyAfterSwitch must not double-bump AccountEpoch: got %d, want %d", cockpit.CurrentAccountEpoch(), wantEpoch)
+	}
+	mu.Lock()
+	evt, ep := gotEvt, gotEp
+	mu.Unlock()
+	if evt != "switched@example.com|manual_switch" || ep != wantEpoch {
+		t.Fatalf("CLI proxy broadcast = (%q, %d), want (%q, %d)", evt, ep, "switched@example.com|manual_switch", wantEpoch)
+	}
+}
+

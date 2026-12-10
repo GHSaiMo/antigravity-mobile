@@ -75,6 +75,7 @@ var (
 	_ ForceScanner                = (*Inspector)(nil)
 	_ BackoffResetter             = (*Inspector)(nil)
 	_ FailureReasonReporter       = (*Inspector)(nil)
+	_ InitialScanReporter         = (*Inspector)(nil)
 	_ ExternalCLIConflictReporter = (*Inspector)(nil)
 )
 
@@ -82,6 +83,12 @@ var (
 // sanitized discovery failure reason (never contains paths, PIDs, or tokens).
 type FailureReasonReporter interface {
 	LastFailureReason() string
+}
+
+// InitialScanReporter is optionally implemented by UpstreamDiscoverer to report whether
+// Start() has completed its initial discovery scan.
+type InitialScanReporter interface {
+	HasCompletedInitialScan() bool
 }
 
 // ExternalCLIConflictReporter is optionally implemented by UpstreamDiscoverer to report
@@ -187,6 +194,18 @@ type Inspector struct {
 	findPortsFn      func(context.Context, int) ([]int, error)
 	verifyPortFn     func(int, string) bool
 	lookupCmdlinesFn func([]int) map[int]string
+	pidAliveFn       func(int) bool
+}
+
+func (i *Inspector) daemonPIDAliveFunc() func(int) bool {
+	if i.pidAliveFn != nil {
+		return i.pidAliveFn
+	}
+	// Preserve synthetic PIDs in unit tests that mock lookupCmdlinesFn without injecting pidAliveFn.
+	if i.lookupCmdlinesFn != nil {
+		return nil
+	}
+	return pidAlive
 }
 
 // NewInspector creates a new instance inspector.
@@ -247,6 +266,16 @@ func (i *Inspector) LastFailureReason() string {
 		return ReasonNone
 	}
 	return i.lastFailureReason
+}
+
+// HasCompletedInitialScan reports whether Start() has completed its initial discovery scan.
+func (i *Inspector) HasCompletedInitialScan() bool {
+	if i == nil {
+		return false
+	}
+	i.mu.RLock()
+	defer i.mu.RUnlock()
+	return i.initialScanDone
 }
 
 func cloneIntSlice(in []int) []int {
@@ -367,7 +396,7 @@ func (i *Inspector) RefreshExternalCLIMissingCSRFPIDs(excludePID int) []int {
 	}
 	i.mu.RUnlock()
 
-	for _, dc := range discoverDaemonCandidatesForScope(i.TargetScope(), i.lookupCmdlines) {
+	for _, dc := range discoverDaemonCandidatesForScope(i.TargetScope(), i.lookupCmdlines, i.daemonPIDAliveFunc()) {
 		if dc.PID > 0 && strings.TrimSpace(dc.CSRFToken) != "" {
 			exclude[dc.PID] = struct{}{}
 		}
@@ -700,7 +729,7 @@ func (i *Inspector) scan(force bool) *InstanceInfo {
 	}
 
 	// 1. Collect daemon discovery candidates ({hub,ls}_*.json) once for this scan pass.
-	daemonCands := discoverDaemonCandidatesForScope(scope, i.lookupCmdlines)
+	daemonCands := discoverDaemonCandidatesForScope(scope, i.lookupCmdlines, i.daemonPIDAliveFunc())
 
 	// 1a. If a gateway-managed CLI candidate (e.g. `agy --csrf_token=<uuid> remote-control serve`)
 	// strictly outranks both any daemon candidate and the current instance (for example under
@@ -1174,14 +1203,14 @@ type DaemonCandidate struct {
 //  3. hub_*.json ahead of ls_*.json
 //  4. File modTime descending
 func DiscoverDaemonCandidates() []DaemonCandidate {
-	return discoverDaemonCandidatesForScope(ScopeAny, lookupProcessCmdlinesBatch)
+	return discoverDaemonCandidatesForScope(ScopeAny, lookupProcessCmdlinesBatch, pidAlive)
 }
 
 func discoverDaemonCandidates(lookupCmdlines func([]int) map[int]string) []DaemonCandidate {
-	return discoverDaemonCandidatesForScope(ScopeAny, lookupCmdlines)
+	return discoverDaemonCandidatesForScope(ScopeAny, lookupCmdlines, nil)
 }
 
-func discoverDaemonCandidatesForScope(scope TargetScope, lookupCmdlines func([]int) map[int]string) []DaemonCandidate {
+func discoverDaemonCandidatesForScope(scope TargetScope, lookupCmdlines func([]int) map[int]string, isPIDAlive func(int) bool) []DaemonCandidate {
 	daemonDirs := DaemonDiscoveryDirsForScope(scope)
 	if len(daemonDirs) == 0 {
 		return nil
@@ -1227,6 +1256,14 @@ func discoverDaemonCandidatesForScope(scope TargetScope, lookupCmdlines func([]i
 				}
 				var d daemonDiscoveryInfo
 				if err := json.Unmarshal(data, &d); err != nil || d.HTTPSPort <= 0 {
+					continue
+				}
+				// Skip stale daemon discovery files whose recorded PID has already exited.
+				// Antigravity leaves old hub_*.json files behind on kill/account-switch restarts;
+				// probing dozens of dead loopback ports sequentially blocks reconnect for 30-60s
+				// (especially on Windows where Winsock TCP SYN retries stall each closed port).
+				// Legacy discovery files without a PID (d.PID == 0) are still allowed.
+				if d.PID > 0 && isPIDAlive != nil && !isPIDAlive(d.PID) {
 					continue
 				}
 				rawEntries = append(rawEntries, rawEntry{
@@ -1327,7 +1364,7 @@ func daemonCandidatePreemptsCurrent(cand DaemonCandidate, currMeta instanceMeta)
 // When currHealthy is true, it preserves stickiness and only returns a candidate that strictly
 // outranks currMeta (or upgrades a fallback connection to its authoritative daemon metadata).
 func (i *Inspector) findFromDaemon(curr *InstanceInfo, currMeta instanceMeta, currHealthy bool) (*InstanceInfo, instanceMeta) {
-	return i.findFromDaemonWithCandidates(discoverDaemonCandidatesForScope(i.TargetScope(), i.lookupCmdlines), curr, currMeta, currHealthy)
+	return i.findFromDaemonWithCandidates(discoverDaemonCandidatesForScope(i.TargetScope(), i.lookupCmdlines, i.daemonPIDAliveFunc()), curr, currMeta, currHealthy)
 }
 
 func (i *Inspector) findFromDaemonWithCandidates(candidates []DaemonCandidate, curr *InstanceInfo, currMeta instanceMeta, currHealthy bool) (*InstanceInfo, instanceMeta) {

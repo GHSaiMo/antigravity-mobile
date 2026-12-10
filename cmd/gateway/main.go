@@ -1926,14 +1926,16 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 					savedPermMode := p.CaptureGlobalPermissionForSwitch(watcherCtx)
 					doneSwitch := p.BeginOwnedAccountSwitch()
 					defer doneSwitch()
+					if cliProxy != nil {
+						doneCLISwitch := cliProxy.BeginOwnedAccountSwitch()
+						defer doneCLISwitch()
+					}
 					if err := cockpit.SwitchAccount(accountID); err != nil {
 						return err
 					}
-					if insp != nil {
-						insp.ResetBackoff()
-						insp.ForceScan()
-					}
-					p.FinalizeAccountSwitch(watcherCtx, accountID, "auto_switch", savedPermMode)
+					rescanInspectorAfterSwitch(watcherCtx, insp, postSwitchRescanMaxWait, postSwitchRescanInterval)
+					switchedEmail, epoch := p.FinalizeAccountSwitch(watcherCtx, accountID, "auto_switch", savedPermMode)
+					syncDualCLIProxyAfterSwitch(watcherCtx, cliProxy, cliInsp, switchedEmail, epoch, "auto_switch")
 					return nil
 				},
 				Notify: alertCfg.Notify,
@@ -5556,6 +5558,10 @@ func buildRouterWithOptions(
 		savedPermMode := p.CaptureGlobalPermissionForSwitch(r.Context())
 		doneSwitch := p.BeginOwnedAccountSwitch()
 		defer doneSwitch()
+		if opts.CLIProxy != nil {
+			doneCLISwitch := opts.CLIProxy.BeginOwnedAccountSwitch()
+			defer doneCLISwitch()
+		}
 		slog.Info(fmt.Sprintf("[Cockpit] Switching account to: %s (quit Antigravity first, then Cockpit inject+relaunch)", logx.MaskEmail(targetID)))
 		if err := cockpit.SwitchAccount(targetID); err != nil {
 			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), err)
@@ -5563,17 +5569,9 @@ func buildRouterWithOptions(
 			writeJSON(w, status, map[string]string{"error": msg, "code": code})
 			return
 		}
-		if insp != nil {
-			if br, ok := insp.(inspector.BackoffResetter); ok {
-				br.ResetBackoff()
-			}
-			if fs, ok := insp.(inspector.ForceScanner); ok {
-				fs.ForceScan()
-			} else {
-				insp.Scan()
-			}
-		}
+		rescanInspectorAfterSwitch(r.Context(), insp, postSwitchRescanMaxWait, postSwitchRescanInterval)
 		switchedEmail, epoch := p.FinalizeAccountSwitch(r.Context(), targetID, "manual_switch", savedPermMode)
+		syncDualCLIProxyAfterSwitch(r.Context(), opts.CLIProxy, opts.CLIInsp, switchedEmail, epoch, "manual_switch")
 		slog.Info(fmt.Sprintf("[Cockpit] Account switched successfully to: %s (epoch=%d)", logx.MaskEmail(switchedEmail), epoch))
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":        "ok",

@@ -97,6 +97,7 @@ func TestDaemonDiscovery(t *testing.T) {
 	}
 
 	insp := NewInspector(10 * time.Second)
+	insp.pidAliveFn = func(int) bool { return true }
 	info := insp.Scan()
 	if info == nil {
 		t.Fatalf("expected discovery info, got nil")
@@ -231,6 +232,7 @@ func TestDaemonDiscoveryAntigravityCLIFallbackAndDedup(t *testing.T) {
 	}
 
 	insp := NewInspector(10 * time.Second)
+	insp.pidAliveFn = func(int) bool { return true }
 	info := insp.Scan()
 	if info == nil {
 		t.Fatalf("expected discovery from ~/.gemini/antigravity-cli/daemon, got nil")
@@ -311,6 +313,7 @@ func TestDaemonPreemptsFallbackInstance(t *testing.T) {
 	})
 
 	insp := NewInspector(10 * time.Second)
+	insp.pidAliveFn = func(int) bool { return true }
 	// Simulate inspector having previously latched onto a still-healthy fallback instance (e.g. PID 76967)
 	insp.current = &InstanceInfo{
 		PID:          76967,
