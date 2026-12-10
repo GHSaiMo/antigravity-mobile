@@ -123,7 +123,7 @@ func defaultLinuxStartDesktopGUI(binPath string, guiEnv map[string]string, opts 
 	return nil
 }
 
-func probeDesktopLaunchCapabilityOS() DesktopLaunchCapability {
+func probeDesktopLaunchCapabilityOS(_ string) DesktopLaunchCapability {
 	if svc := detectLinuxAntigravityUserService(); svc != "" {
 		return DesktopLaunchCapability{
 			CanLaunch: true,
@@ -151,7 +151,7 @@ func probeDesktopLaunchCapabilityOS() DesktopLaunchCapability {
 	}
 }
 
-func launchDesktopAppOS(opts DesktopLaunchOptions) error {
+func launchDesktopAppOS(opts DesktopLaunchOptions, _ string) error {
 	if svc := detectLinuxAntigravityUserService(); svc != "" {
 		out, err := linuxSystemctlOutputFn(10*time.Second, "start", svc)
 		if err != nil {

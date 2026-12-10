@@ -8,24 +8,21 @@ import (
 	"os/exec"
 	"strings"
 	"time"
-
-	"antigravity-mobile/internal/config"
 )
 
 var darwinOpenRunner = func(ctx context.Context, args ...string) ([]byte, error) {
 	return exec.CommandContext(ctx, "open", args...).CombinedOutput()
 }
 
-func probeDesktopLaunchCapabilityOS() DesktopLaunchCapability {
-	appPath := desktopLaunchAppPath(false)
+func probeDesktopLaunchCapabilityOS(strictTarget string) DesktopLaunchCapability {
+	appPath := strictTarget
 	if appPath == "" {
-		reason := LaunchReasonAppNotFound
-		if config.StrictAntigravityDataDirEnabled() {
-			reason = LaunchReasonProfileIsolated
-		}
+		appPath = DetectDesktopAppPath()
+	}
+	if appPath == "" {
 		return DesktopLaunchCapability{
 			CanLaunch: false,
-			Reason:    reason,
+			Reason:    LaunchReasonAppNotFound,
 		}
 	}
 	if _, err := exec.LookPath("open"); err != nil {
@@ -60,12 +57,12 @@ func classifyDarwinOpenError(err error, out string) error {
 	return fmt.Errorf("open Antigravity.app: %w", err)
 }
 
-func launchDesktopAppOS(opts DesktopLaunchOptions) error {
-	appPath := desktopLaunchAppPath(true)
+func launchDesktopAppOS(opts DesktopLaunchOptions, strictTarget string) error {
+	appPath := strictTarget
 	if appPath == "" {
-		if config.StrictAntigravityDataDirEnabled() {
-			return ErrDesktopProfileIsolated
-		}
+		appPath = DetectDesktopAppPath()
+	}
+	if appPath == "" {
 		return ErrDesktopAppNotFound
 	}
 

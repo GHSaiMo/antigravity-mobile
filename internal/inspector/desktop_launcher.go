@@ -185,40 +185,49 @@ func appendDesktopProxyEnv(env []string, opts DesktopLaunchOptions) []string {
 	return env
 }
 
-// ProbeDesktopLaunchCapability probes whether the current host and session can launch Antigravity Desktop.
+// ProbeDesktopLaunchCapability probes whether the current host and session can launch Antigravity Desktop
+// (using the short-lived strict launcher cache when applicable).
 func ProbeDesktopLaunchCapability() DesktopLaunchCapability {
-	if config.StrictAntigravityDataDirEnabled() && CachedStrictDesktopLaunchTarget().Path == "" {
-		return DesktopLaunchCapability{
-			CanLaunch: false,
-			Reason:    LaunchReasonProfileIsolated,
+	return probeDesktopLaunchCapability(false)
+}
+
+// ProbeDesktopLaunchCapabilityFresh probes whether the current host and session can launch
+// Antigravity Desktop without reading the strict launcher cache.
+func ProbeDesktopLaunchCapabilityFresh() DesktopLaunchCapability {
+	return probeDesktopLaunchCapability(true)
+}
+
+func probeDesktopLaunchCapability(fresh bool) DesktopLaunchCapability {
+	if config.StrictAntigravityDataDirEnabled() {
+		var res ProfileLauncherResolution
+		if fresh {
+			res = ResolveStrictDesktopLaunchTarget()
+		} else {
+			res = CachedStrictDesktopLaunchTarget()
 		}
+		if res.Path == "" {
+			return DesktopLaunchCapability{
+				CanLaunch: false,
+				Reason:    LaunchReasonProfileIsolated,
+			}
+		}
+		return probeDesktopLaunchCapabilityOS(res.Path)
 	}
-	return probeDesktopLaunchCapabilityOS()
+	return probeDesktopLaunchCapabilityOS("")
 }
 
 // LaunchDesktopApp launches the local Antigravity Desktop application (or Linux systemd service)
 // using strictly host-resolved whitelisted paths.
 func LaunchDesktopApp(opts DesktopLaunchOptions) error {
 	if config.StrictAntigravityDataDirEnabled() {
-		if res := ResolveStrictDesktopLaunchTarget(); res.Path == "" {
+		res := ResolveStrictDesktopLaunchTarget()
+		if res.Path == "" {
 			logStrictLaunchRefusal(res)
 			return ErrDesktopProfileIsolated
 		}
+		return launchDesktopAppOS(opts, res.Path)
 	}
-	return launchDesktopAppOS(opts)
-}
-
-// desktopLaunchAppPath is the bundle the macOS launcher opens: in strict profile mode only the
-// validated profile launcher (never the primary Antigravity.app), otherwise the detected install.
-// fresh=true (used right before `open`) bypasses the capability cache.
-func desktopLaunchAppPath(fresh bool) string {
-	if config.StrictAntigravityDataDirEnabled() {
-		if fresh {
-			return ResolveStrictDesktopLaunchTarget().Path
-		}
-		return CachedStrictDesktopLaunchTarget().Path
-	}
-	return DetectDesktopAppPath()
+	return launchDesktopAppOS(opts, "")
 }
 
 func logStrictLaunchRefusal(res ProfileLauncherResolution) {

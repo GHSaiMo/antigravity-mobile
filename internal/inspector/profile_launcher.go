@@ -157,6 +157,9 @@ func CachedStrictDesktopLaunchTarget() ProfileLauncherResolution {
 	if c.enabled && c.key == key && !c.at.IsZero() {
 		if age := c.now().Sub(c.at); age >= 0 && age < c.ttl {
 			res := c.res
+			if len(res.Candidates) > 0 {
+				res.Candidates = append([]string(nil), res.Candidates...)
+			}
 			c.mu.Unlock()
 			return res
 		}
@@ -166,9 +169,27 @@ func CachedStrictDesktopLaunchTarget() ProfileLauncherResolution {
 	res := ResolveStrictDesktopLaunchTarget()
 
 	c.mu.Lock()
-	c.key, c.at, c.res = key, c.now(), res
+	if c.enabled {
+		stored := res
+		if len(stored.Candidates) > 0 {
+			stored.Candidates = append([]string(nil), stored.Candidates...)
+		}
+		c.key, c.at, c.res = key, c.now(), stored
+	}
 	c.mu.Unlock()
 	return res
+}
+
+func expandLauncherHomePrefix(raw string) string {
+	if raw == "~" || strings.HasPrefix(raw, "~/") || strings.HasPrefix(raw, `~\`) {
+		if home, err := os.UserHomeDir(); err == nil && strings.TrimSpace(home) != "" {
+			if raw == "~" {
+				return home
+			}
+			return filepath.Join(home, raw[2:])
+		}
+	}
+	return raw
 }
 
 // CheckExplicitProfileLauncher validates a host-configured launcher path for profile (which may be ""
@@ -179,21 +200,31 @@ func CheckExplicitProfileLauncher(rawPath, profile string) ProfileLauncherResolu
 		res.Problem = LauncherProblemUnsupportedOnOS
 		return res
 	}
-	rawPath = strings.TrimSpace(rawPath)
+	rawPath = strings.Trim(strings.TrimSpace(rawPath), `"'`)
 	if rawPath == "" || strings.ContainsAny(rawPath, "\r\n\x00") {
 		res.Problem = launcherProblemExplicitNotFound
 		return res
 	}
-	resolved, err := filepath.EvalSymlinks(filepath.Clean(rawPath))
+	absPath, err := filepath.Abs(filepath.Clean(expandLauncherHomePrefix(rawPath)))
 	if err != nil {
 		res.Problem = launcherProblemExplicitNotFound
 		return res
+	}
+	resolved, err := filepath.EvalSymlinks(absPath)
+	if err != nil {
+		res.Problem = launcherProblemExplicitNotFound
+		return res
+	}
+	if !filepath.IsAbs(resolved) {
+		if absResolved, absErr := filepath.Abs(resolved); absErr == nil {
+			resolved = absResolved
+		}
 	}
 	if !strings.HasSuffix(strings.ToLower(resolved), ".app") {
 		res.Problem = LauncherProblemNotAppBundle
 		return res
 	}
-	info, err := readAppBundleInfo(resolved)
+	info, err := readAppBundleInfo(resolved, false)
 	if err != nil {
 		res.Problem = LauncherProblemUnreadable
 		return res
@@ -277,7 +308,7 @@ func DiscoverProfileLaunchers() map[string][]string {
 				continue
 			}
 			seen[app] = true
-			info, err := readAppBundleInfo(app)
+			info, err := readAppBundleInfo(app, true)
 			if err != nil || !info.HasProfile || !info.ProfileIsString {
 				continue
 			}
@@ -318,7 +349,7 @@ func listTopLevelAppBundles(dir string) []string {
 		p := filepath.Join(root, name)
 		if e.Type()&os.ModeSymlink != 0 {
 			target, err := filepath.EvalSymlinks(p)
-			if err != nil || !pathWithin(root, target) {
+			if err != nil || !pathWithin(root, target) || !strings.HasSuffix(strings.ToLower(target), ".app") {
 				continue
 			}
 			p = target
@@ -331,7 +362,7 @@ func listTopLevelAppBundles(dir string) []string {
 	return apps
 }
 
-// pathWithin reports whether target is root itself or below it.
+// pathWithin reports whether target is strictly below root.
 func pathWithin(root, target string) bool {
 	rel, err := filepath.Rel(root, target)
 	if err != nil || rel == "." {
@@ -342,7 +373,9 @@ func pathWithin(root, target string) bool {
 
 // readAppBundleInfo reads <app>/Contents/Info.plist. The bundle, Contents and Info.plist must be a real
 // directory, directory and regular file (no symlinks), and the plist must parse unambiguously.
-func readAppBundleInfo(app string) (appBundleInfo, error) {
+// When requireProfileKey is true (auto-discovery), binary plists lacking the literal MGYProfile key
+// are skipped without spawning plutil.
+func readAppBundleInfo(app string, requireProfileKey bool) (appBundleInfo, error) {
 	var info appBundleInfo
 	for _, dir := range []string{app, filepath.Join(app, "Contents")} {
 		fi, err := os.Lstat(dir)
@@ -376,15 +409,16 @@ func readAppBundleInfo(app string) (appBundleInfo, error) {
 	if len(data) > maxInfoPlistBytes {
 		return info, fmt.Errorf("%s is too large", plistPath)
 	}
-	return parseInfoPlist(data)
+	return parseInfoPlist(data, requireProfileKey)
 }
 
-// parseInfoPlist parses an XML or binary Info.plist. Binary plists that do not even contain the
-// MGYProfile key are not converted (the key name is stored verbatim), which keeps scans of a full
-// /Applications cheap; their bundle identifier is then reported as unknown.
-func parseInfoPlist(data []byte) (appBundleInfo, error) {
+// parseInfoPlist parses an XML or binary Info.plist. When requireProfileKey is true, binary plists
+// that do not contain the literal MGYProfile key are skipped without spawning plutil, keeping full
+// /Applications scans cheap; explicit MGY_DESKTOP_APP_PATH passes requireProfileKey=false because
+// MGYProfile is optional there.
+func parseInfoPlist(data []byte, requireProfileKey bool) (appBundleInfo, error) {
 	if bytes.HasPrefix(data, []byte("bplist")) {
-		if !bytes.Contains(data, []byte(ProfileLauncherPlistKey)) {
+		if requireProfileKey && !bytes.Contains(data, []byte(ProfileLauncherPlistKey)) {
 			return appBundleInfo{}, errors.New("binary plist without launcher key")
 		}
 		if profileLauncherGOOS != "darwin" {

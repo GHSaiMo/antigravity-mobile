@@ -56,7 +56,7 @@ func defaultWindowsStartDesktopProcess(exePath string, opts DesktopLaunchOptions
 	return nil
 }
 
-func probeDesktopLaunchCapabilityOS() DesktopLaunchCapability {
+func probeDesktopLaunchCapabilityOS(_ string) DesktopLaunchCapability {
 	if windowsIsSessionZeroFn() {
 		return DesktopLaunchCapability{
 			CanLaunch: false,
@@ -76,7 +76,7 @@ func probeDesktopLaunchCapabilityOS() DesktopLaunchCapability {
 	}
 }
 
-func launchDesktopAppOS(opts DesktopLaunchOptions) error {
+func launchDesktopAppOS(opts DesktopLaunchOptions, _ string) error {
 	if windowsIsSessionZeroFn() {
 		return ErrDesktopNonInteractiveSession
 	}

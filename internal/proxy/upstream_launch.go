@@ -174,8 +174,10 @@ func (p *Proxy) probeDesktopCapability(allowCache bool) inspector.DesktopLaunchC
 	var capInfo inspector.DesktopLaunchCapability
 	if probeFn != nil {
 		capInfo = probeFn()
-	} else {
+	} else if allowCache {
 		capInfo = inspector.ProbeDesktopLaunchCapability()
+	} else {
+		capInfo = inspector.ProbeDesktopLaunchCapabilityFresh()
 	}
 
 	if probeFn == nil {
@@ -237,7 +239,13 @@ func (p *Proxy) inspectUpstreamLaunchCapability(allowCache bool) UpstreamLaunchC
 	// (on macOS: an explicit MGY_DESKTOP_APP_PATH or the unique bundle declaring MGYProfile, never
 	// com.google.antigravity; elsewhere: an explicit MGY_DESKTOP_APP_PATH).
 	if config.StrictAntigravityDataDirEnabled() {
-		if inspector.CachedStrictDesktopLaunchTarget().Path == "" {
+		var res inspector.ProfileLauncherResolution
+		if allowCache {
+			res = inspector.CachedStrictDesktopLaunchTarget()
+		} else {
+			res = inspector.ResolveStrictDesktopLaunchTarget()
+		}
+		if res.Path == "" {
 			return UpstreamLaunchCapability{
 				CanLaunch: false,
 				Target:    "desktop",

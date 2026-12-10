@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"testing"
 	"time"
+
+	"antigravity-mobile/internal/testutil"
 )
 
 // writeTestBundle creates <dir>/<name>.app with an XML Info.plist holding the given top-level entries
@@ -132,15 +134,24 @@ func TestParseInfoPlistBinaryOnlyConvertsWhenKeyPresent(t *testing.T) {
 		calls++
 		return []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>b.c</string><key>MGYProfile</key><string>work</string></dict></plist>`), nil
 	}
-	if _, err := parseInfoPlist([]byte("bplist00\x00CFBundleIdentifier")); err == nil || calls != 0 {
-		t.Fatalf("binary plist without MGYProfile must be skipped without conversion (err=%v calls=%d)", err, calls)
+	if _, err := parseInfoPlist([]byte("bplist00\x00CFBundleIdentifier"), true); err == nil || calls != 0 {
+		t.Fatalf("discovery mode must skip binary plist without MGYProfile without conversion (err=%v calls=%d)", err, calls)
 	}
-	got, err := parseInfoPlist([]byte("bplist00\x00MGYProfile"))
+	got, err := parseInfoPlist([]byte("bplist00\x00MGYProfile"), true)
 	if err != nil || calls != 1 || got.Profile != "work" || got.BundleID != "b.c" {
 		t.Fatalf("binary plist with MGYProfile: got %+v err=%v calls=%d", got, err, calls)
 	}
+	// Explicit-path mode (requireProfileKey=false) converts binary plists even without MGYProfile.
+	plistBinaryToXML = func(data []byte) ([]byte, error) {
+		calls++
+		return []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.explicit</string></dict></plist>`), nil
+	}
+	gotExplicit, err := parseInfoPlist([]byte("bplist00\x00CFBundleIdentifier"), false)
+	if err != nil || calls != 2 || gotExplicit.BundleID != "local.explicit" || gotExplicit.HasProfile {
+		t.Fatalf("explicit binary plist without MGYProfile: got %+v err=%v calls=%d", gotExplicit, err, calls)
+	}
 	plistBinaryToXML = func([]byte) ([]byte, error) { return nil, errors.New("boom") }
-	if _, err := parseInfoPlist([]byte("bplist00MGYProfile")); err == nil {
+	if _, err := parseInfoPlist([]byte("bplist00MGYProfile"), true); err == nil {
 		t.Fatalf("conversion failure must be an error")
 	}
 }
@@ -175,6 +186,17 @@ func TestDiscoverProfileLaunchers(t *testing.T) {
 	}
 	// A symlink to a bundle in the same directory resolves to the same launcher (no duplicate).
 	if err := os.Symlink(work, filepath.Join(userApps, "Alias.app")); err != nil {
+		t.Fatal(err)
+	}
+	// A symlink pointing to an in-dir non-.app directory is skipped even if it has an Info.plist.
+	nonAppDir := filepath.Join(userApps, "NotAnApp")
+	if err := os.MkdirAll(filepath.Join(nonAppDir, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(nonAppDir, "Contents", "Info.plist"), []byte(`<?xml version="1.0"?><plist version="1.0"><dict>`+launcherDict("local.nonapp", "work")+`</dict></plist>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(nonAppDir, filepath.Join(userApps, "Disguised.app")); err != nil {
 		t.Fatal(err)
 	}
 
@@ -344,5 +366,89 @@ func TestCachedStrictDesktopLaunchTarget(t *testing.T) {
 	setStrictProfileEnv(t, "other", "")
 	if res := CachedStrictDesktopLaunchTarget(); res.Path != "" || res.Problem != LauncherProblemNotFound {
 		t.Fatalf("profile change must bypass the cached answer, got %+v", res)
+	}
+}
+
+func TestCheckExplicitProfileLauncherRelativeTildeAndBinaryPlist(t *testing.T) {
+	home := realDir(t)
+	testutil.SetHome(t, home)
+	userApps := filepath.Join(home, "Applications")
+	if err := os.MkdirAll(userApps, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	useDarwinLauncherRules(t, userApps)
+
+	// 1. Tilde path (~/) resolves to canonical absolute path.
+	tildeLauncher := writeTestBundle(t, userApps, "Antigravity work", launcherDict("local.work.tilde", "work"))
+	res := CheckExplicitProfileLauncher(`"~/Applications/Antigravity work.app"`, "work")
+	if res.Path != tildeLauncher || res.Problem != "" {
+		t.Fatalf("tilde explicit launcher = %+v, want %q", res, tildeLauncher)
+	}
+
+	// 2. Relative path (./Antigravity.app) always returns an absolute path, never a bare app name
+	// that `open -a` could resolve via LaunchServices to /Applications/Antigravity.app.
+	workDir := realDir(t)
+	relLauncher := writeTestBundle(t, workDir, "Antigravity", launcherDict("local.rel.launcher", "work"))
+	origWD, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chdir(workDir); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chdir(origWD) })
+
+	relRes := CheckExplicitProfileLauncher("./Antigravity.app", "work")
+	if !filepath.IsAbs(relRes.Path) || relRes.Path != relLauncher || relRes.Problem != "" {
+		t.Fatalf("relative explicit launcher = %+v, want absolute %q", relRes, relLauncher)
+	}
+
+	// 3. Explicit binary Info.plist without MGYProfile is accepted for non-Google bundle IDs
+	// and refused as primary_antigravity_bundle for com.google.antigravity.
+	binApp := filepath.Join(workDir, "BinaryLauncher.app")
+	if err := os.MkdirAll(filepath.Join(binApp, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(binApp, "Contents", "Info.plist"), []byte("bplist00\x00dummy"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	prevConv := plistBinaryToXML
+	t.Cleanup(func() { plistBinaryToXML = prevConv })
+
+	plistBinaryToXML = func([]byte) ([]byte, error) {
+		return []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>local.binary.launcher</string></dict></plist>`), nil
+	}
+	binRes := CheckExplicitProfileLauncher(binApp, "work")
+	if binRes.Path != binApp || binRes.Problem != "" {
+		t.Fatalf("explicit binary plist launcher without MGYProfile = %+v, want %q", binRes, binApp)
+	}
+
+	plistBinaryToXML = func([]byte) ([]byte, error) {
+		return []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>com.google.antigravity</string></dict></plist>`), nil
+	}
+	binPrimary := CheckExplicitProfileLauncher(binApp, "work")
+	if binPrimary.Path != "" || binPrimary.Problem != LauncherProblemPrimaryBundle {
+		t.Fatalf("explicit binary plist with Google ID = %+v, want %q", binPrimary, LauncherProblemPrimaryBundle)
+	}
+}
+
+func TestSearchDirHookDoesNotLeakCacheAfterRestore(t *testing.T) {
+	tempApps := realDir(t)
+	prevOS := profileLauncherGOOS
+	profileLauncherGOOS = "darwin"
+	t.Cleanup(func() { profileLauncherGOOS = prevOS })
+	setStrictProfileEnv(t, "work", "")
+
+	restore := SetProfileLauncherSearchDirsForTest([]string{tempApps})
+	if res := CachedStrictDesktopLaunchTarget(); res.Path != "" {
+		t.Fatalf("expected empty result in empty temp dir, got %+v", res)
+	}
+	restore()
+
+	strictLaunchTargetCache.mu.Lock()
+	cachedAt := strictLaunchTargetCache.at
+	strictLaunchTargetCache.mu.Unlock()
+	if !cachedAt.IsZero() {
+		t.Fatalf("expected cache timestamp cleared after restore, got %v", cachedAt)
 	}
 }
