@@ -2,6 +2,7 @@ package inspector
 
 import (
 	"errors"
+	"log/slog"
 	"net/url"
 	"os"
 	"os/exec"
@@ -186,7 +187,7 @@ func appendDesktopProxyEnv(env []string, opts DesktopLaunchOptions) []string {
 
 // ProbeDesktopLaunchCapability probes whether the current host and session can launch Antigravity Desktop.
 func ProbeDesktopLaunchCapability() DesktopLaunchCapability {
-	if config.StrictAntigravityDataDirEnabled() && config.GetDesktopAppPath() == "" {
+	if config.StrictAntigravityDataDirEnabled() && CachedStrictDesktopLaunchTarget().Path == "" {
 		return DesktopLaunchCapability{
 			CanLaunch: false,
 			Reason:    LaunchReasonProfileIsolated,
@@ -198,8 +199,36 @@ func ProbeDesktopLaunchCapability() DesktopLaunchCapability {
 // LaunchDesktopApp launches the local Antigravity Desktop application (or Linux systemd service)
 // using strictly host-resolved whitelisted paths.
 func LaunchDesktopApp(opts DesktopLaunchOptions) error {
-	if config.StrictAntigravityDataDirEnabled() && config.GetDesktopAppPath() == "" {
-		return ErrDesktopProfileIsolated
+	if config.StrictAntigravityDataDirEnabled() {
+		if res := ResolveStrictDesktopLaunchTarget(); res.Path == "" {
+			logStrictLaunchRefusal(res)
+			return ErrDesktopProfileIsolated
+		}
 	}
 	return launchDesktopAppOS(opts)
+}
+
+// desktopLaunchAppPath is the bundle the macOS launcher opens: in strict profile mode only the
+// validated profile launcher (never the primary Antigravity.app), otherwise the detected install.
+// fresh=true (used right before `open`) bypasses the capability cache.
+func desktopLaunchAppPath(fresh bool) string {
+	if config.StrictAntigravityDataDirEnabled() {
+		if fresh {
+			return ResolveStrictDesktopLaunchTarget().Path
+		}
+		return CachedStrictDesktopLaunchTarget().Path
+	}
+	return DetectDesktopAppPath()
+}
+
+func logStrictLaunchRefusal(res ProfileLauncherResolution) {
+	source := "auto-discovery"
+	if res.Explicit {
+		source = "MGY_DESKTOP_APP_PATH"
+	}
+	attrs := []any{"profile", config.ActiveProfile(), "source", source, "problem", res.Problem}
+	if len(res.Candidates) > 0 {
+		attrs = append(attrs, "candidates", strings.Join(res.Candidates, ", "))
+	}
+	slog.Warn("[Launch] strict profile mode refused desktop launch target", attrs...)
 }
