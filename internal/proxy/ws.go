@@ -1099,6 +1099,14 @@ func encodeVoiceSessionFailedFrame(failureReason int, message string) []byte {
 
 // handleVoiceHealth proxies GET /voice/health to the active Antigravity language_server.
 func (p *Proxy) handleVoiceHealth(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if _, ok := validateUpstreamProxySubpath(r.URL, "/voice/"); !ok {
+		http.Error(w, "Invalid voice path", http.StatusBadRequest)
+		return
+	}
 	p.mu.RLock()
 	rp := p.activeProxy
 	p.mu.RUnlock()
@@ -1109,7 +1117,10 @@ func (p *Proxy) handleVoiceHealth(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(`{"ready":false,"state":"unavailable"}`))
 		return
 	}
-	rp.ServeHTTP(w, r)
+	fwdReq := r.Clone(r.Context())
+	fwdReq.URL.Path = "/voice/health"
+	fwdReq.URL.RawPath = ""
+	rp.ServeHTTP(w, fwdReq)
 }
 
 var (

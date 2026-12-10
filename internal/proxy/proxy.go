@@ -13,6 +13,7 @@ import (
 	"net/http/httputil"
 	"net/url"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"runtime"
@@ -2055,9 +2056,52 @@ func (p *Proxy) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	http.NotFound(w, r)
 }
 
+// validateUpstreamProxySubpath ensures reverse-proxied subpaths (such as /voice/* and
+// /static/artifacts/*) stay strictly confined under prefix without traversal, raw-path
+// percent-encoding tricks (%2e/%2f/%5c/%00), backslashes, or non-canonical segments.
+func validateUpstreamProxySubpath(u *url.URL, prefix string) (string, bool) {
+	if u == nil || prefix == "" || !strings.HasPrefix(prefix, "/") || !strings.HasSuffix(prefix, "/") {
+		return "", false
+	}
+	rawPath := u.RawPath
+	if rawPath != "" {
+		if strings.ContainsAny(rawPath, "\x00\r\n\\") {
+			return "", false
+		}
+		lowerRaw := strings.ToLower(rawPath)
+		if strings.Contains(lowerRaw, "%2e") ||
+			strings.Contains(lowerRaw, "%2f") ||
+			strings.Contains(lowerRaw, "%5c") ||
+			strings.Contains(lowerRaw, "%00") {
+			return "", false
+		}
+	}
+	p := u.Path
+	if p == "" || strings.ContainsAny(p, "\x00\r\n\\") || strings.Contains(p, "//") {
+		return "", false
+	}
+	for _, seg := range strings.Split(p, "/") {
+		if seg == "." || seg == ".." {
+			return "", false
+		}
+	}
+	if path.Clean(p) != p {
+		return "", false
+	}
+	if !strings.HasPrefix(p, prefix) || len(p) <= len(prefix) {
+		return "", false
+	}
+	return p, true
+}
+
 // handleVoiceHTTPProxy proxies non-WebSocket /voice/* HTTP endpoints (such as /voice/chats)
 // directly to the active Antigravity language_server.
 func (p *Proxy) handleVoiceHTTPProxy(w http.ResponseWriter, r *http.Request) {
+	cleanPath, ok := validateUpstreamProxySubpath(r.URL, "/voice/")
+	if !ok {
+		http.Error(w, "Invalid voice path", http.StatusBadRequest)
+		return
+	}
 	p.mu.RLock()
 	rp := p.activeProxy
 	p.mu.RUnlock()
@@ -2068,7 +2112,10 @@ func (p *Proxy) handleVoiceHTTPProxy(w http.ResponseWriter, r *http.Request) {
 		p.writeUpstreamUnavailable(w)
 		return
 	}
-	rp.ServeHTTP(w, r)
+	fwdReq := r.Clone(r.Context())
+	fwdReq.URL.Path = cleanPath
+	fwdReq.URL.RawPath = ""
+	rp.ServeHTTP(w, fwdReq)
 }
 
 // SetActiveStream records the currently connected active cascade stream on mobile.

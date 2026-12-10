@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"regexp/syntax"
 	"runtime"
 	"strings"
 	"sync"
@@ -576,6 +577,96 @@ func isSafeSearchHitPath(pth string, isDir bool) bool {
 	return true
 }
 
+const (
+	maxCodeSearchRegexLen   = 256
+	maxCodeSearchRegexDepth = 16
+	maxCodeSearchRegexCost  = 1000
+)
+
+func estimateRegexpASTCost(re *syntax.Regexp, depth, budget int) (int, error) {
+	if re == nil {
+		return 0, nil
+	}
+	if depth > maxCodeSearchRegexDepth {
+		return 0, fmt.Errorf("regex nesting depth exceeds limit")
+	}
+	if budget <= 0 {
+		return 0, fmt.Errorf("regex complexity exceeds limit")
+	}
+	switch re.Op {
+	case syntax.OpRepeat:
+		factor := re.Max
+		if factor < 0 {
+			factor = re.Min + 1
+		}
+		if factor < 1 {
+			factor = 1
+		}
+		if factor > budget {
+			return 0, fmt.Errorf("regex repetition exceeds limit")
+		}
+		subCost := 1
+		if len(re.Sub) > 0 {
+			var err error
+			subCost, err = estimateRegexpASTCost(re.Sub[0], depth+1, budget/factor)
+			if err != nil {
+				return 0, err
+			}
+			if subCost < 1 {
+				subCost = 1
+			}
+		}
+		total := factor * subCost
+		if total > budget {
+			return 0, fmt.Errorf("regex repetition complexity exceeds limit")
+		}
+		return total, nil
+	case syntax.OpLiteral:
+		cost := 1 + len(re.Rune)
+		if cost > budget {
+			return 0, fmt.Errorf("regex literal exceeds complexity limit")
+		}
+		return cost, nil
+	case syntax.OpCharClass:
+		cost := 1 + len(re.Rune)/2
+		if cost > budget {
+			return 0, fmt.Errorf("regex character class exceeds complexity limit")
+		}
+		return cost, nil
+	default:
+		total := 1
+		for _, sub := range re.Sub {
+			subCost, err := estimateRegexpASTCost(sub, depth+1, budget-total)
+			if err != nil {
+				return 0, err
+			}
+			total += subCost
+			if total > budget {
+				return 0, fmt.Errorf("regex complexity exceeds limit")
+			}
+		}
+		return total, nil
+	}
+}
+
+func compileSafeSearchRegexp(query string, caseSensitive bool) (*regexp.Regexp, error) {
+	if len(query) == 0 || len(query) > maxCodeSearchRegexLen {
+		return nil, fmt.Errorf("regex pattern exceeds maximum length (%d)", maxCodeSearchRegexLen)
+	}
+	pat := query
+	if !caseSensitive {
+		pat = "(?i)" + pat
+	}
+	parsed, err := syntax.Parse(pat, syntax.Perl)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := estimateRegexpASTCost(parsed, 0, maxCodeSearchRegexCost); err != nil {
+		return nil, err
+	}
+	return regexp.Compile(pat)
+}
+
 func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex, caseSensitive bool, maxResults int) []CodeSearchHit {
 	if rootDir == "" || query == "" {
 		return nil
@@ -588,12 +679,8 @@ func localFallbackCodeSearch(ctx context.Context, rootDir, query string, isRegex
 	}
 	var re *regexp.Regexp
 	if isRegex {
-		pat := query
-		if !caseSensitive {
-			pat = "(?i)" + pat
-		}
 		var err error
-		re, err = regexp.Compile(pat)
+		re, err = compileSafeSearchRegexp(query, caseSensitive)
 		if err != nil {
 			return nil
 		}

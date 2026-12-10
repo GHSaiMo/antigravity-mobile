@@ -42,6 +42,7 @@ func InvalidatePortCache() {
 	cachedReportExpiry = time.Time{}
 	cachedWsPort = 0
 	cachedWsExpiry = time.Time{}
+	invalidateCockpitConfigCache()
 }
 
 // VerifyReportPort tests whether a given TCP port responds to Cockpit's /report HTTP query.
@@ -56,13 +57,14 @@ func VerifyReportPort(port int, _ string, timeout time.Duration) bool {
 	}
 
 	reqURL := fmt.Sprintf("http://127.0.0.1:%d/report?format=yaml", port)
-	client := &http.Client{Timeout: timeout}
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, reqURL, nil)
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, reqURL, nil)
 	if err != nil {
 		return false
 	}
 
-	resp, err := client.Do(req)
+	resp, err := cockpitLoopbackHTTPClient.Do(req)
 	if err != nil {
 		return false
 	}
@@ -70,6 +72,7 @@ func VerifyReportPort(port int, _ string, timeout time.Duration) bool {
 
 	// Cockpit Tools responds with 401 Unauthorized when token is omitted/invalid
 	if resp.StatusCode == http.StatusUnauthorized {
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 512))
 		return true
 	}
 

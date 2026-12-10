@@ -36,6 +36,7 @@ type cascadeStreamSnapshot struct {
 	errMsg              string
 	rawResp             *upstreamTrajectoryResp
 	stepHashes          []uint64
+	stepLightHashes     []uint64
 	details             TrajectoryDetails
 	desktopModel        string
 	desktopModelName    string
@@ -301,6 +302,7 @@ func (s *cascadeStreamSlot) deliverLatestToUnseeded(rawResp *upstreamTrajectoryR
 	if rawResp != nil && s.latest.rawResp != rawResp {
 		cp := *s.latest
 		cp.rawResp = rawResp
+		cp.stepHashes, cp.stepLightHashes = cachedStepHashesPairForTrajectory(rawResp)
 		cp.fetchedAt = time.Now()
 		s.latest = &cp
 	}
@@ -602,10 +604,12 @@ func (s *cascadeStreamSlot) run() {
 		lastDetails = details
 		firstFetch = false
 
+		stepHashes, stepLightHashes := cachedStepHashesPairForTrajectory(rawResp)
 		snap := &cascadeStreamSnapshot{
 			fetchedAt:           time.Now(),
 			rawResp:             rawResp,
-			stepHashes:          cachedStepHashesForTrajectory(rawResp),
+			stepHashes:          stepHashes,
+			stepLightHashes:     stepLightHashes,
 			details:             details,
 			desktopModel:        desktopModel,
 			desktopModelName:    desktopModelName,

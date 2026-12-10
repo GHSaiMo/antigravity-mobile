@@ -957,6 +957,7 @@ func (p *Proxy) tryUpstreamNarration(parent context.Context, text string) ([]byt
 	}
 	defer resp.Body.Close()
 
+	const maxUpstreamNarrationBytes = 16 << 20 // 16 MiB cap against runaway narration audio streams
 	var audioBuf bytes.Buffer
 	var mimeType string
 	var sessionID string
@@ -989,7 +990,13 @@ func (p *Proxy) tryUpstreamNarration(parent context.Context, text string) ([]byt
 				mimeType = mt
 			}
 			if b64, ok := audioChunk["data"].(string); ok && b64 != "" {
+				if base64.StdEncoding.DecodedLen(len(b64)) > maxUpstreamNarrationBytes-audioBuf.Len() {
+					return nil, ""
+				}
 				if raw, decErr := base64.StdEncoding.DecodeString(b64); decErr == nil {
+					if audioBuf.Len()+len(raw) > maxUpstreamNarrationBytes {
+						return nil, ""
+					}
 					audioBuf.Write(raw)
 				}
 			}

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"fmt"
+	"hash/maphash"
 	"sort"
 	"strings"
 	"sync"
@@ -76,7 +77,16 @@ func (h *fnv64) u8(b byte) {
 	*h = (*h ^ fnv64(b)) * fnv64(fnvPrime64)
 }
 
+var streamHashSeed = maphash.MakeSeed()
+
 func (h *fnv64) str(s string) {
+	if len(s) >= 32 {
+		v := (uint64(*h) ^ 0xff) * fnvPrime64
+		*h = fnv64(v)
+		h.num(len(s))
+		h.i64(int64(maphash.String(streamHashSeed, s)))
+		return
+	}
 	v := uint64(*h)
 	for i := 0; i < len(s); i++ {
 		v = (v ^ uint64(s[i])) * fnvPrime64
@@ -86,6 +96,13 @@ func (h *fnv64) str(s string) {
 }
 
 func (h *fnv64) bytes(b []byte) {
+	if len(b) >= 32 {
+		v := (uint64(*h) ^ 0xff) * fnvPrime64
+		*h = fnv64(v)
+		h.num(len(b))
+		h.i64(int64(maphash.Bytes(streamHashSeed, b)))
+		return
+	}
 	v := uint64(*h)
 	for i := 0; i < len(b); i++ {
 		v = (v ^ uint64(b[i])) * fnvPrime64
@@ -680,6 +697,23 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 		newMsgSigs[m.ID] = sig
 		ids = append(ids, m.ID)
 
+		// Fast path for unchanged messages: reuse the immutable previous delta=2 baseline in O(1)
+		// instead of running a second full hashMessageItemNonText pass over all unchanged messages.
+		if prevSig, ok := d.msgSigs[m.ID]; ok && prevSig == sig {
+			if isDelta2 {
+				if prevBase, hasPrev := d.prevMsgs[m.ID]; hasPrev {
+					newPrevMsgs[m.ID] = prevBase
+				} else if len(m.Text) >= delta2MinBaseBytes || len(m.Thinking) >= delta2MinBaseBytes {
+					newPrevMsgs[m.ID] = deltaMsgBaseline{
+						text:        m.Text,
+						thinking:    m.Thinking,
+						nonTextHash: hashMessageItemNonText(m),
+					}
+				}
+			}
+			continue
+		}
+
 		var nonTextHash uint64
 		hasNonTextHash := false
 		if isDelta2 && (len(m.Text) >= delta2MinBaseBytes || len(m.Thinking) >= delta2MinBaseBytes) {
@@ -692,43 +726,41 @@ func (d *streamDeltaState) applyWithStepHashes(p *StreamUpdatePayload, precomput
 			}
 		}
 
-		if prevSig, ok := d.msgSigs[m.ID]; !ok || prevSig != sig {
-			wire := *m
-			if !isInit && isDelta2 {
-				if prevBase, hasPrev := d.prevMsgs[m.ID]; hasPrev {
-					if !hasNonTextHash {
-						nonTextHash = hashMessageItemNonText(m)
-					}
-					if nonTextHash == prevBase.nonTextHash {
-						textApp := len(prevBase.text) >= delta2MinBaseBytes &&
-							len(m.Text) > len(prevBase.text) &&
-							strings.HasPrefix(m.Text, prevBase.text) &&
-							(m.Content == m.Text || m.Content == "")
-						thinkApp := len(prevBase.thinking) >= delta2MinBaseBytes &&
-							len(m.Thinking) > len(prevBase.thinking) &&
-							strings.HasPrefix(m.Thinking, prevBase.thinking)
-						textOK := textApp || m.Text == prevBase.text
-						thinkOK := thinkApp || m.Thinking == prevBase.thinking
-						if textOK && thinkOK && (textApp || thinkApp) {
-							if textApp {
-								bl := utf16Len(prevBase.text)
-								wire.TextAppend = m.Text[len(prevBase.text):]
-								wire.TextBaseLen = &bl
-								wire.Text = ""
-								wire.Content = ""
-							}
-							if thinkApp {
-								bl := utf16Len(prevBase.thinking)
-								wire.ThinkingAppend = m.Thinking[len(prevBase.thinking):]
-								wire.ThinkingBaseLen = &bl
-								wire.Thinking = ""
-							}
+		wire := *m
+		if !isInit && isDelta2 {
+			if prevBase, hasPrev := d.prevMsgs[m.ID]; hasPrev {
+				if !hasNonTextHash {
+					nonTextHash = hashMessageItemNonText(m)
+				}
+				if nonTextHash == prevBase.nonTextHash {
+					textApp := len(prevBase.text) >= delta2MinBaseBytes &&
+						len(m.Text) > len(prevBase.text) &&
+						strings.HasPrefix(m.Text, prevBase.text) &&
+						(m.Content == m.Text || m.Content == "")
+					thinkApp := len(prevBase.thinking) >= delta2MinBaseBytes &&
+						len(m.Thinking) > len(prevBase.thinking) &&
+						strings.HasPrefix(m.Thinking, prevBase.thinking)
+					textOK := textApp || m.Text == prevBase.text
+					thinkOK := thinkApp || m.Thinking == prevBase.thinking
+					if textOK && thinkOK && (textApp || thinkApp) {
+						if textApp {
+							bl := utf16Len(prevBase.text)
+							wire.TextAppend = m.Text[len(prevBase.text):]
+							wire.TextBaseLen = &bl
+							wire.Text = ""
+							wire.Content = ""
+						}
+						if thinkApp {
+							bl := utf16Len(prevBase.thinking)
+							wire.ThinkingAppend = m.Thinking[len(prevBase.thinking):]
+							wire.ThinkingBaseLen = &bl
+							wire.Thinking = ""
 						}
 					}
 				}
 			}
-			changed = append(changed, wire)
 		}
+		changed = append(changed, wire)
 	}
 
 	var newStepSigs []uint64

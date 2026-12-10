@@ -953,7 +953,7 @@ func (p *Proxy) HandleUpdateAutomation(w http.ResponseWriter, r *http.Request) {
 			}
 			defer resp.Body.Close()
 			if resp.StatusCode != http.StatusOK {
-				respBody, _ := io.ReadAll(resp.Body)
+				respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 				writeJSONError(w, fmt.Sprintf("upstream error (HTTP %d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
 				return
 			}

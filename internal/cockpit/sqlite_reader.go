@@ -19,6 +19,7 @@ const (
 	maxSQLitePayload     = 16 << 20  // 16 MiB safety cap per row
 	maxSQLitePages       = 1 << 20   // 1M pages guard
 	maxOverflowHops      = 65536
+	maxSQLiteBTreeDepth  = 64        // guards against stack overflow on corrupt deep interior chains
 	maxCachedSQLitePages = 4096      // ~16 MiB cap per short-lived reader handle
 	maxContiguousWALRead = 256 << 20 // 256 MiB cap for single-read contiguous WAL load
 )
@@ -544,6 +545,13 @@ func (db *pureSQLiteDB) walkTableBTree(pageNum uint32, visited map[uint32]bool, 
 }
 
 func (db *pureSQLiteDB) walkTableBTreeProjected(pageNum uint32, visited map[uint32]bool, neededCols []bool, onRow func(sqliteRow) error) error {
+	return db.walkTableBTreeProjectedDepth(pageNum, visited, neededCols, 0, onRow)
+}
+
+func (db *pureSQLiteDB) walkTableBTreeProjectedDepth(pageNum uint32, visited map[uint32]bool, neededCols []bool, depth int, onRow func(sqliteRow) error) error {
+	if depth > maxSQLiteBTreeDepth {
+		return errors.New("sqlite btree depth limit exceeded")
+	}
 	if visited[pageNum] {
 		return errors.New("sqlite btree cycle detected")
 	}
@@ -578,11 +586,11 @@ func (db *pureSQLiteDB) walkTableBTreeProjected(pageNum uint32, visited map[uint
 				return errors.New("interior cell out of bounds")
 			}
 			leftChild := binary.BigEndian.Uint32(page[cellOff : cellOff+4])
-			if err := db.walkTableBTreeProjected(leftChild, visited, neededCols, onRow); err != nil {
+			if err := db.walkTableBTreeProjectedDepth(leftChild, visited, neededCols, depth+1, onRow); err != nil {
 				return err
 			}
 		}
-		return db.walkTableBTreeProjected(rightMost, visited, neededCols, onRow)
+		return db.walkTableBTreeProjectedDepth(rightMost, visited, neededCols, depth+1, onRow)
 
 	case 0x0d: // Table B-Tree Leaf Page
 		if hdrOff+8+cellCount*2 > len(page) {
@@ -680,6 +688,13 @@ func (db *pureSQLiteDB) inlinePayloadLen(payloadLen uint64) int {
 }
 
 func (db *pureSQLiteDB) lookupItemTableKeyBTree(pageNum uint32, visited map[uint32]bool, keyCol, valCol int, needed []bool, targetKey string) ([]byte, bool, error) {
+	return db.lookupItemTableKeyBTreeDepth(pageNum, visited, keyCol, valCol, needed, targetKey, 0)
+}
+
+func (db *pureSQLiteDB) lookupItemTableKeyBTreeDepth(pageNum uint32, visited map[uint32]bool, keyCol, valCol int, needed []bool, targetKey string, depth int) ([]byte, bool, error) {
+	if depth > maxSQLiteBTreeDepth {
+		return nil, false, errors.New("sqlite btree depth limit exceeded")
+	}
 	if visited[pageNum] {
 		return nil, false, errors.New("sqlite btree cycle detected")
 	}
@@ -714,12 +729,12 @@ func (db *pureSQLiteDB) lookupItemTableKeyBTree(pageNum uint32, visited map[uint
 				return nil, false, errors.New("interior cell out of bounds")
 			}
 			leftChild := binary.BigEndian.Uint32(page[cellOff : cellOff+4])
-			val, found, err := db.lookupItemTableKeyBTree(leftChild, visited, keyCol, valCol, needed, targetKey)
+			val, found, err := db.lookupItemTableKeyBTreeDepth(leftChild, visited, keyCol, valCol, needed, targetKey, depth+1)
 			if err != nil || found {
 				return val, found, err
 			}
 		}
-		return db.lookupItemTableKeyBTree(rightMost, visited, keyCol, valCol, needed, targetKey)
+		return db.lookupItemTableKeyBTreeDepth(rightMost, visited, keyCol, valCol, needed, targetKey, depth+1)
 
 	case 0x0d:
 		if hdrOff+8+cellCount*2 > len(page) {

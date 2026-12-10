@@ -224,8 +224,8 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 		return
 	}
 
-	rawBytes, err := io.ReadAll(resp.Body)
-	if err != nil {
+	rawBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxDesktopStaticBytes+1))
+	if err != nil || len(rawBytes) > maxDesktopStaticBytes {
 		return
 	}
 
@@ -265,7 +265,8 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 			resp, err := p.mediumClient.Do(authReq)
 			if err == nil {
 				if resp.StatusCode == http.StatusOK {
-					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 && isStillActive() {
+					const maxPrewarmRPCBytes = 4 << 20
+					if data, err := io.ReadAll(io.LimitReader(resp.Body, maxPrewarmRPCBytes+1)); err == nil && len(data) > 0 && len(data) <= maxPrewarmRPCBytes && isStillActive() {
 						p.authStatusCacheMu.Lock()
 						if isStillActive() && p.authStatusCacheGen == authGen {
 							p.authStatusCacheBody = data
@@ -311,7 +312,8 @@ func (p *Proxy) WarmupDesktopStatic(port int, token string) {
 			resp, err := nuxClient.Do(nuxReq)
 			if err == nil {
 				if resp.StatusCode == http.StatusOK {
-					if data, err := io.ReadAll(resp.Body); err == nil && len(data) > 0 && isStillActive() {
+					const maxPrewarmNuxBytes = 4 << 20
+					if data, err := io.ReadAll(io.LimitReader(resp.Body, maxPrewarmNuxBytes+1)); err == nil && len(data) > 0 && len(data) <= maxPrewarmNuxBytes && isStillActive() {
 						p.nuxCacheMu.Lock()
 						if isStillActive() && p.nuxCacheGen == nuxGen {
 							p.nuxCacheBody = data
@@ -2320,9 +2322,14 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bodyBytes, err := io.ReadAll(resp.Body)
+	const maxDesktopIndexBytes = 4 << 20
+	bodyBytes, err := io.ReadAll(io.LimitReader(resp.Body, maxDesktopIndexBytes+1))
 	if err != nil {
 		http.Error(w, "Failed to read upstream response: "+err.Error(), http.StatusInternalServerError)
+		return
+	}
+	if len(bodyBytes) > maxDesktopIndexBytes {
+		http.Error(w, "Upstream desktop index exceeds size limit", http.StatusBadGateway)
 		return
 	}
 

@@ -104,6 +104,13 @@ type StreamUpdatePayload struct {
 
 // Fingerprint computes a fast signature to detect changes and prevent redundant pushes.
 func (p *StreamUpdatePayload) Fingerprint() string {
+	return p.FingerprintWithStepLightHashes(nil)
+}
+
+// FingerprintWithStepLightHashes computes the same signature as Fingerprint() while reusing
+// precomputed per-step light digests (e.g. from trajCache.stepLightHashes) when len(stepLightHashes) == len(p.Steps),
+// avoiding O(N) step struct walks on every WebSocket frame.
+func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []uint64) string {
 	piKey := "none"
 	if p.PendingInteraction != nil {
 		piKey = fmt.Sprintf("%s:%d:%s", p.PendingInteraction.Type, p.PendingInteraction.StepIndex, p.PendingInteraction.DefaultOptionID)
@@ -251,16 +258,21 @@ func (p *StreamUpdatePayload) Fingerprint() string {
 	} else {
 		contentHash = hashStrings(last.Content)
 	}
-	stepsHash := hashStepsLightSummary(p.Steps)
+	var stepsHash uint64
+	if len(stepLightHashes) == len(p.Steps) {
+		stepsHash = combineStepLightHashes(stepLightHashes)
+	} else {
+		stepsHash = hashStepsLightSummary(p.Steps)
+	}
 	return fmt.Sprintf("%s:%t:%d:%d:%t:%d:%s:%s:%d:%s:%t:%t:%t:%t:%t:%s:%s:%s:%s:%s:%s:%s:%s:%s:%s:%x:%x", p.Status, p.HasError, p.TotalSteps, p.StepsOffset, p.HasMoreSteps, p.TotalTools, last.Type, last.Status, lastLen, msgsKey, p.CanProceed, p.ProceedDismissed, p.ErrorDismissed, p.InteractionDismissed, p.AttentionDismissed, piKey, queuedKey, tasksKey, p.ActiveModel, p.DesktopActiveModel, p.Title, swarmKey, cmKey, sugKey, tpKey, contentHash, stepsHash)
 }
 
-// hashStepLight computes a fast, allocation-free per-step FNV-64 light digest
-// (index + type + status + interaction presence + output/content lengths) so
-// hashStepsLightSummary can reuse cached closed-step digests in O(1) per closed step.
-func hashStepLight(idx int, s *TrajectoryStep) uint64 {
+// hashStepLight computes a fast, allocation-free, position-independent per-step light digest
+// (type + status + interaction presence + output/content lengths). Position indices are folded
+// by combineStepLightHashes / hashStepsLightSummary so paged sub-windows [stepsBaseOffset:]
+// produce identical digests to full recomputation.
+func hashStepLight(s *TrajectoryStep) uint64 {
 	h := newFNV64()
-	h.num(idx)
 	h.str(s.Type)
 	h.str(s.Status)
 	h.num(len(s.Content))
@@ -334,7 +346,8 @@ func hashStepLight(idx int, s *TrajectoryStep) uint64 {
 func combineStepLightHashes(hashes []uint64) uint64 {
 	h := newFNV64()
 	h.num(len(hashes))
-	for _, v := range hashes {
+	for i, v := range hashes {
+		h.num(i)
 		h.i64(int64(v))
 	}
 	return uint64(h)
@@ -383,23 +396,36 @@ func computeStepLightHashesIncremental(steps []TrajectoryStep, prevHashes []uint
 		copy(out[:reusePrefix], prevHashes[:reusePrefix])
 	}
 	for i := reusePrefix; i < n; i++ {
-		out[i] = hashStepLight(i, &steps[i])
+		out[i] = hashStepLight(&steps[i])
 	}
 	return out[:n:n]
 }
 
-// cachedStepHashesForTrajectory returns the cached per-step FNV-64 hashes for rawResp if present in trajCache.
-func cachedStepHashesForTrajectory(raw *upstreamTrajectoryResp) []uint64 {
+// cachedStepHashesPairForTrajectory returns both full and light cached per-step hashes for rawResp
+// under a single RLock when present in trajCache.
+func cachedStepHashesPairForTrajectory(raw *upstreamTrajectoryResp) ([]uint64, []uint64) {
 	if raw == nil || raw.Trajectory.CascadeID == "" || len(raw.Trajectory.Steps) == 0 {
-		return nil
+		return nil, nil
 	}
+	n := len(raw.Trajectory.Steps)
 	defaultTrajCache.trajCacheMu.RLock()
 	cached, ok := defaultTrajCache.trajCache[raw.Trajectory.CascadeID]
-	var hashes []uint64
-	if ok && cached != nil && cached.data == raw && len(cached.stepHashes) == len(raw.Trajectory.Steps) {
-		hashes = cached.stepHashes
+	var hashes, lightHashes []uint64
+	if ok && cached != nil && cached.data == raw {
+		if len(cached.stepHashes) == n {
+			hashes = cached.stepHashes
+		}
+		if len(cached.stepLightHashes) == n {
+			lightHashes = cached.stepLightHashes
+		}
 	}
 	defaultTrajCache.trajCacheMu.RUnlock()
+	return hashes, lightHashes
+}
+
+// cachedStepHashesForTrajectory returns the cached per-step FNV-64 hashes for rawResp if present in trajCache.
+func cachedStepHashesForTrajectory(raw *upstreamTrajectoryResp) []uint64 {
+	hashes, _ := cachedStepHashesPairForTrajectory(raw)
 	return hashes
 }
 
@@ -410,7 +436,8 @@ func hashStepsLightSummary(steps []TrajectoryStep) uint64 {
 	h := newFNV64()
 	h.num(len(steps))
 	for i := range steps {
-		h.i64(int64(hashStepLight(i, &steps[i])))
+		h.num(i)
+		h.i64(int64(hashStepLight(&steps[i])))
 	}
 	return uint64(h)
 }
@@ -806,6 +833,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 
 		stepsOffsetShifted := false
 		var stepHashesWindow []uint64
+		var stepLightHashesWindow []uint64
 		if !isMessagesOnly {
 			totalSteps := len(details.Steps)
 			if payload.TotalSteps < totalSteps {
@@ -836,6 +864,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				if len(snap.stepHashes) == totalSteps {
 					stepHashesWindow = snap.stepHashes[stepsBaseOffset:]
 				}
+				if len(snap.stepLightHashes) == totalSteps {
+					stepLightHashesWindow = snap.stepLightHashes[stepsBaseOffset:]
+				}
 			} else {
 				stepsBaseOffset = 0
 				stepsBaseOffsetSet = true
@@ -844,6 +875,9 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 				payload.HasMoreSteps = false
 				if len(snap.stepHashes) == totalSteps {
 					stepHashesWindow = snap.stepHashes
+				}
+				if len(snap.stepLightHashes) == totalSteps {
+					stepLightHashesWindow = snap.stepLightHashes
 				}
 			}
 			if len(snap.liveTranslations) > 0 {
@@ -859,7 +893,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			payload.Type = "init"
 		}
 
-		fp := payload.Fingerprint()
+		fp := payload.FingerprintWithStepLightHashes(stepLightHashesWindow)
 		if firstPush && resumedFromRev && fp == lastFingerprint {
 			firstPush = false
 			resumedFromRev = false

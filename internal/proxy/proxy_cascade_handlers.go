@@ -865,6 +865,7 @@ func (p *Proxy) handleSendUserCascadeMessage(w http.ResponseWriter, r *http.Requ
 	upstreamReq.ContentLength = int64(len(bodyBytes))
 	upstreamReq.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
 	upstreamReq.URL.Path = reqPath
+	upstreamReq.URL.RawPath = ""
 
 	rw := newBufferedResponseWriter()
 	defer rw.release()
@@ -1051,6 +1052,7 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 
 	fwdReq := r.Clone(r.Context())
 	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
 	fwdReq.Body = io.NopCloser(bytes.NewReader(forwardBody))
 	fwdReq.ContentLength = int64(len(forwardBody))
 	fwdReq.Header.Set("Content-Length", strconv.Itoa(len(forwardBody)))
@@ -1058,18 +1060,28 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 }
 
 func (p *Proxy) handleArtifactProxy(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet && r.Method != http.MethodHead {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	cleanPath, ok := validateUpstreamProxySubpath(r.URL, "/static/artifacts/")
+	if !ok {
+		http.Error(w, "Invalid artifact path", http.StatusBadRequest)
+		return
+	}
+
 	p.mu.RLock()
 	rp := p.activeProxy
 	p.mu.RUnlock()
 
-	fileName := path.Base(strings.TrimSpace(r.URL.Path))
+	fileName := path.Base(cleanPath)
 	if fileName == "" || fileName == "." || fileName == "/" {
 		fileName = "artifact"
 	}
 	forceDownload := r.URL.Query().Get("download") == "1"
 
 	if rp == nil {
-		if fileRes, err := GetFileContent(r.URL.Path, ""); err == nil {
+		if fileRes, err := GetFileContent(cleanPath, ""); err == nil {
 			if strings.TrimSpace(fileRes.Filename) != "" {
 				fileName = fileRes.Filename
 			}
@@ -1087,7 +1099,10 @@ func (p *Proxy) handleArtifactProxy(w http.ResponseWriter, r *http.Request) {
 		fileName:       fileName,
 		forceDownload:  forceDownload,
 	}
-	rp.ServeHTTP(sw, r)
+	fwdReq := r.Clone(r.Context())
+	fwdReq.URL.Path = cleanPath
+	fwdReq.URL.RawPath = ""
+	rp.ServeHTTP(sw, fwdReq)
 }
 
 type statusPassThroughWriter struct {
@@ -1177,6 +1192,7 @@ func (p *Proxy) handleStartCascadeProxy(w http.ResponseWriter, r *http.Request, 
 	r.ContentLength = int64(len(bodyBytes))
 	r.Header.Set("Content-Length", strconv.Itoa(len(bodyBytes)))
 	r.URL.Path = reqPath
+	r.URL.RawPath = ""
 
 	sw := &statusPassThroughWriter{ResponseWriter: w}
 	rp.ServeHTTP(sw, r)
@@ -1228,6 +1244,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 
 	fwdReq := r.Clone(r.Context())
 	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
 	fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
 	rec := newBufferedResponseWriter()
@@ -1251,6 +1268,7 @@ func (p *Proxy) handleDeleteCascadeTrajectory(w http.ResponseWriter, r *http.Req
 				rec = newBufferedResponseWriter()
 				retryReq := r.Clone(r.Context())
 				retryReq.URL.Path = reqPath
+				retryReq.URL.RawPath = ""
 				retryReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 				retryReq.ContentLength = int64(len(bodyBytes))
 				rp.ServeHTTP(rec, retryReq)
@@ -1362,6 +1380,7 @@ func (p *Proxy) handleDeleteAgentMessage(w http.ResponseWriter, r *http.Request,
 
 	fwdReq := r.Clone(r.Context())
 	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
 	fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
 	rec := newBufferedResponseWriter()
@@ -1559,6 +1578,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 
 		fwdReq := r.Clone(r.Context())
 		fwdReq.URL.Path = reqPath
+		fwdReq.URL.RawPath = ""
 		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 		fwdReq.ContentLength = int64(len(bodyBytes))
 		if pendingPermPreset != nil {
@@ -1598,6 +1618,7 @@ func (p *Proxy) handleUpdateConversationAnnotations(w http.ResponseWriter, r *ht
 
 	fwdReq := r.Clone(r.Context())
 	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
 	fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 	fwdReq.ContentLength = int64(len(bodyBytes))
 	rp.ServeHTTP(w, fwdReq)

@@ -190,8 +190,12 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		writeJSONError(w, "remote update disabled by host policy", http.StatusForbidden)
 		return
 	}
-	if strings.HasSuffix(reqPath, "/UpdatePermissionSettings") && r.Method == http.MethodPost {
+	if strings.HasSuffix(reqPath, "/UpdatePermissionSettings") {
 		if config.GetDisableTurbo() {
+			if r.Method != http.MethodPost {
+				writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+				return
+			}
 			rawBody, cleanup, err := readBodyToPool(r.Body, 64*1024)
 			if err != nil {
 				writeJSONError(w, "failed to read request body", http.StatusBadRequest)
@@ -207,7 +211,9 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 			r.Body = io.NopCloser(bytes.NewReader(bodyCopy))
 			r.ContentLength = int64(len(bodyCopy))
 		}
-		p.noteUserPermissionMutation()
+		if r.Method == http.MethodPost {
+			p.noteUserPermissionMutation()
+		}
 	}
 	if strings.HasSuffix(reqPath, "/SearchConversations") && r.Method == http.MethodPost {
 		p.handleSearchConversations(w, r, rp, reqPath)
@@ -251,9 +257,15 @@ func (p *Proxy) handleRpcProxy(w http.ResponseWriter, r *http.Request) {
 		p.handleGetCascadeTrajectoryRPC(w, r, port, token)
 		return
 	}
-	if (strings.HasSuffix(reqPath, "/UpdateConversationAnnotations") || strings.HasSuffix(reqPath, "/SetCascadeTrajectoryMetadata")) && r.Method == http.MethodPost {
-		p.handleUpdateConversationAnnotations(w, r, rp, reqPath)
-		return
+	if strings.HasSuffix(reqPath, "/UpdateConversationAnnotations") || strings.HasSuffix(reqPath, "/SetCascadeTrajectoryMetadata") {
+		if r.Method == http.MethodPost {
+			p.handleUpdateConversationAnnotations(w, r, rp, reqPath)
+			return
+		}
+		if config.GetDisableTurbo() {
+			writeJSONError(w, "turbo mode disabled by host policy", http.StatusForbidden)
+			return
+		}
 	}
 	if strings.HasSuffix(reqPath, "/DeleteCascadeTrajectory") && r.Method == http.MethodPost {
 		p.handleDeleteCascadeTrajectory(w, r, rp, reqPath)
@@ -291,6 +303,7 @@ func cloneCachedRPCRequest(r *http.Request, reqPath string, reqBody []byte) (*ht
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(r.Context()), 15*time.Second)
 	fwdReq := r.Clone(ctx)
 	fwdReq.URL.Path = reqPath
+	fwdReq.URL.RawPath = ""
 	if len(reqBody) > 0 {
 		fwdReq.Body = io.NopCloser(bytes.NewReader(reqBody))
 		fwdReq.ContentLength = int64(len(reqBody))
@@ -940,7 +953,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 				io.Copy(w, resp.Body)
 				return
 			}
-			if err := json.NewDecoder(resp.Body).Decode(&rawMap); err != nil {
+			if err := json.NewDecoder(io.LimitReader(resp.Body, maxAllTrajectoriesBody)).Decode(&rawMap); err != nil {
 				http.Error(w, err.Error(), http.StatusInternalServerError)
 				return
 			}
@@ -3177,6 +3190,7 @@ func (p *Proxy) handleSearchConversations(w http.ResponseWriter, r *http.Request
 	if rp != nil {
 		fwdReq := r.Clone(r.Context())
 		fwdReq.URL.Path = reqPath
+		fwdReq.URL.RawPath = ""
 		fwdReq.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 		rec := newBufferedResponseWriter()
 		defer rec.release()

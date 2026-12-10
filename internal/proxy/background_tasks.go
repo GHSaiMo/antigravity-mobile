@@ -544,8 +544,18 @@ func (p *Proxy) HandleBackgroundTaskLog(w http.ResponseWriter, r *http.Request) 
 		maxBytes = maxTaskLogTailBytes
 	}
 
-	content, sizeBytes, truncated, err := readLogFileTail(localPath, maxBytes)
+	content, sizeBytes, truncated, err := readLogFileTailWithValidator(localPath, maxBytes, func(finalPath string) bool {
+		if !IsSafeFilePath(finalPath) {
+			return false
+		}
+		return verifiedByUpstream || isAllowedBackgroundTaskLogPath(finalPath)
+	})
 	if err != nil {
+		if errors.Is(err, os.ErrPermission) {
+			w.Header().Set(HeaderMgyError, ErrCodeFileAccessRestricted)
+			writeJSONError(w, "forbidden log path", http.StatusForbidden)
+			return
+		}
 		if os.IsNotExist(err) {
 			w.Header().Set("Content-Type", "application/json")
 			_ = json.NewEncoder(w).Encode(map[string]interface{}{
