@@ -20,12 +20,15 @@ func AppBundleFromExecutable(exe string) string {
 		return ""
 	}
 	cleaned := filepath.ToSlash(filepath.Clean(exe))
-	lower := strings.ToLower(cleaned)
-	idx := strings.Index(lower, ".app/")
-	if idx <= 0 {
-		return ""
+	parts := strings.Split(cleaned, "/")
+	// Exclude the final path segment: exe itself must live inside the .app directory.
+	for i := 0; i < len(parts)-1; i++ {
+		seg := parts[i]
+		if len(seg) > len(".app") && strings.EqualFold(seg[len(seg)-len(".app"):], ".app") {
+			return filepath.FromSlash(strings.Join(parts[:i+1], "/"))
+		}
 	}
-	return filepath.FromSlash(cleaned[:idx+len(".app")])
+	return ""
 }
 
 const (

@@ -87,6 +87,11 @@ func (n *Notifier) foregroundIsOwnAntigravity(snap DesktopPresenceSnapshot) bool
 	if n == nil || !snap.ForegroundSupported || !snap.ForegroundIsAntigravity {
 		return false
 	}
+	// Short-circuit before resolving upstream process details when the OS snapshot carries neither a
+	// foreground PID nor a bundle path (e.g. Windows), avoiding unnecessary subprocess lookups.
+	if snap.ForegroundPID <= 0 && strings.TrimSpace(snap.ForegroundBundlePath) == "" {
+		return true
+	}
 	n.mu.RLock()
 	resolve := n.upstreamAppID
 	n.mu.RUnlock()
@@ -102,7 +107,7 @@ func (n *Notifier) foregroundIsOwnAntigravity(snap DesktopPresenceSnapshot) bool
 		}
 		return false
 	}
-	if snap.ForegroundBundlePath != "" && id.BundlePath != "" {
+	if strings.TrimSpace(snap.ForegroundBundlePath) != "" && strings.TrimSpace(id.BundlePath) != "" {
 		return sameAppBundlePath(snap.ForegroundBundlePath, id.BundlePath)
 	}
 	return true
@@ -121,7 +126,7 @@ func (n *Notifier) evaluateOwnPresence(detector *DesktopPresenceDetector, idleTh
 ) {
 	snap := detector.Snapshot()
 	active, idle, supported, fgSupported, fgIsOwnAntigravity, screenLocked, fgApp = evaluatePresenceSnapshot(snap, idleThreshold)
-	if fgIsOwnAntigravity {
+	if active && fgIsOwnAntigravity {
 		fgIsOwnAntigravity = n.foregroundIsOwnAntigravity(snap)
 	}
 	return active, idle, supported, fgSupported, fgIsOwnAntigravity, screenLocked, fgApp

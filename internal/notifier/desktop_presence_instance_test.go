@@ -132,3 +132,48 @@ func TestApprovalNotDeferredWhileAnotherInstanceIsInFront(t *testing.T) {
 		t.Fatalf("Live Activity cadence should see this gateway's own window in front")
 	}
 }
+
+func TestForegroundIsOwnAntigravityShortCircuitsResolver(t *testing.T) {
+	sender := &presenceRecordingSender{}
+	n := NewNotifierWithSender(config.NotificationConfig{Enabled: true}, sender)
+	defer n.CloseDeferredApprovals()
+
+	resolveCalls := 0
+	n.SetUpstreamAppIdentityResolver(func() proxy.DesktopAppIdentity {
+		resolveCalls++
+		return proxy.DesktopAppIdentity{BundlePath: workBundle, AncestorPIDs: []int{5100}}
+	})
+
+	// Windows-like snapshot (no PID, no bundle path): must short-circuit without invoking resolver.
+	winSnap := DesktopPresenceSnapshot{
+		Supported: true, IdleDuration: 2 * time.Second,
+		ForegroundSupported: true, ForegroundIsAntigravity: true, ForegroundApp: "Antigravity.exe",
+	}
+	if !n.foregroundIsOwnAntigravity(winSnap) {
+		t.Fatalf("expected true fallback for snapshot without PID or bundle path")
+	}
+	n.SetDesktopPresenceDetector(NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot {
+		return winSnap
+	}))
+	if _, fg, _, _ := n.evaluateLiveActivityDesktopRoutine(); !fg {
+		t.Fatalf("expected foreground=true on Windows-like snapshot")
+	}
+	if resolveCalls != 0 {
+		t.Fatalf("expected 0 resolver calls when snapshot has no PID/bundle path, got %d", resolveCalls)
+	}
+
+	// Idle macOS snapshot (!active): evaluateOwnPresence must skip resolver since callers bail out on !active.
+	idleSnap := DesktopPresenceSnapshot{
+		Supported: true, IdleDuration: 120 * time.Second,
+		ForegroundSupported: true, ForegroundIsAntigravity: true, ForegroundApp: "Antigravity",
+		ForegroundBundlePath: primaryBundle, ForegroundPID: 2416,
+	}
+	det := NewDesktopPresenceDetectorWithProbe(func() DesktopPresenceSnapshot { return idleSnap })
+	active, _, _, _, _, _, _ := n.evaluateOwnPresence(det, 60*time.Second)
+	if active {
+		t.Fatalf("expected active=false for idle snapshot")
+	}
+	if resolveCalls != 0 {
+		t.Fatalf("expected 0 resolver calls for idle snapshot, got %d", resolveCalls)
+	}
+}

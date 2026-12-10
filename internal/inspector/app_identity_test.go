@@ -15,6 +15,10 @@ func TestAppBundleFromExecutable(t *testing.T) {
 		// The outermost bundle wins over nested helper bundles.
 		"/Applications/Antigravity.app/Contents/Frameworks/Antigravity Helper.app/Contents/MacOS/Antigravity Helper": "/Applications/Antigravity.app",
 		"/APPLICATIONS/ANTIGRAVITY.APP/Contents/MacOS/Antigravity":                                                   "/APPLICATIONS/ANTIGRAVITY.APP",
+		// Non-ASCII characters whose UTF-8 byte length changes under strings.ToLower must not mis-slice.
+		"/Users/İ/Antigravity.app/Contents/Resources/bin/language_server": "/Users/İ/Antigravity.app",
+		"/İİİİİ/a.app/x":                                 "/İİİİİ/a.app",
+		"/.app/Contents/MacOS/bin":                       "",
 		"/usr/local/bin/agy":                             "",
 		"/opt/Antigravity/resources/bin/language_server": "",
 		"":                              "",
