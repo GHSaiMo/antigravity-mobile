@@ -14,7 +14,9 @@
   <a href="../README_DE.md">Deutsch README</a> &nbsp;|&nbsp;
   <a href="../README_FR.md">Français README</a> &nbsp;|&nbsp;
   <a href="../README_ID.md">Bahasa Indonesia README</a> &nbsp;|&nbsp;
-  <a href="../README_TH.md">ไทย README</a>
+  <a href="../README_TH.md">ไทย README</a> &nbsp;|&nbsp;
+  <a href="../README_IT.md">Italiano README</a> &nbsp;|&nbsp;
+  <a href="../README_PL.md">Polski README</a>
 </p>
 
 > Current stable release / 当前稳定版本 / 目前穩定版本 / 現行安定版 / Güncel kararlı sürüm：**`v1.3.0`** (Antigravity `2.36.0` baseline)
