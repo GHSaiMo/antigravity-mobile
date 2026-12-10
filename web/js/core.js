@@ -4,16 +4,36 @@
 // Web/PWA relies on HttpOnly Session Cookie (agy_dt) automatically managed by the browser.
 // Secret tokens are not kept in localStorage to eliminate token theft via XSS.
 const originalFetch = window.fetch;
-function isNonSessionAuth401Path(rawUrl) {
+function hasExplicitGatewayAuthError(response) {
   try {
-    const pathname = new URL(rawUrl, window.location.origin).pathname;
-    return (
+    const h = response && response.headers && typeof response.headers.get === "function"
+      ? (response.headers.get("X-Mgy-Auth-Error") || response.headers.get("X-Mgy-Error") || "").trim()
+      : "";
+    return Boolean(h && /^(?:unauthorized|invalid_auth|invalid_token|revoked|missing_token|e2ee_unauthenticated)/i.test(h));
+  } catch (_) {
+    return false;
+  }
+}
+
+function isNonSessionAuth401Path(rawUrl, response = null) {
+  try {
+    const parsed = new URL(rawUrl, window.location.origin);
+    if (parsed.origin !== window.location.origin) return true;
+    const pathname = parsed.pathname;
+    if (
       pathname === "/api/v1/auth/pair" ||
       pathname === "/gateway/diagnostics/logs" ||
-      pathname === "/gateway/diagnostics/client-reports" ||
-      /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self)(?:\/|$)/.test(pathname) ||
+      pathname === "/gateway/diagnostics/client-reports"
+    ) {
+      return true;
+    }
+    if (
+      /^\/gateway\/(?:plugins|mcp|oauth|marketplace|desktop|self|sidecar-ui)(?:\/|$)/.test(pathname) ||
       /^\/api\/v1\/cockpit(?:\/|$)/.test(pathname)
-    );
+    ) {
+      return !hasExplicitGatewayAuthError(response);
+    }
+    return false;
   } catch (_) {
     return String(rawUrl || "").includes("/api/v1/auth/pair");
   }
@@ -78,7 +98,7 @@ window.fetch = async function (url, options = {}) {
   }
 
   // Auto trigger pairing sheet if 401 Unauthorized encountered on protected session API routes
-  if (response.status === 401 && !skipGlobal401 && reqUrlStr && !isNonSessionAuth401Path(reqUrlStr)) {
+  if (response.status === 401 && !skipGlobal401 && reqUrlStr && !isNonSessionAuth401Path(reqUrlStr, response)) {
     console.warn("[Auth] 401 Unauthorized received for:", reqUrlStr);
     localStorage.removeItem("agy_paired");
     localStorage.removeItem("agy_device_id");
@@ -121,10 +141,10 @@ const sessionStepsLRU = [];
 // Keeps secondary modal/feature JS (~400 KB raw) off the critical boot path while
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
-  cockpit: "/js/cockpit.js?v=59",
+  cockpit: "/js/cockpit.js?v=60",
   phase4: "/js/phase4.js?v=11",
   workflows: "/js/workflows.js?v=4",
-  hub_devices: "/js/shared/hub_devices.js?v=2",
+  hub_devices: "/js/shared/hub_devices.js?v=3",
   share_card: "/js/shared/share_card.js?v=3",
   git: "/js/git.js?v=14",
   changes: "/js/changes.js?v=4",
@@ -495,10 +515,28 @@ async function purgeAuthSessionData(clearDrafts = false) {
   if (typeof streamResumeCache !== "undefined" && streamResumeCache?.clear) streamResumeCache.clear();
   if (typeof mdContentCache !== "undefined" && mdContentCache?.clear) mdContentCache.clear();
   if (typeof agentEmbedContentCache !== "undefined" && agentEmbedContentCache?.clear) agentEmbedContentCache.clear();
-  if (typeof clearMarkdownCache === "function") {
+  if (typeof window.clearMediaCaches === "function") {
+    try { window.clearMediaCaches(); } catch (_) {}
+  } else if (typeof clearMarkdownCache === "function") {
     clearMarkdownCache();
   } else if (typeof markdownCache !== "undefined" && markdownCache?.clear) {
     markdownCache.clear();
+  }
+  if (typeof window.clearChatMemoryCaches === "function") {
+    try { window.clearChatMemoryCaches(); } catch (_) {}
+  }
+  if (typeof window.clearInitMemoryCaches === "function") {
+    try { window.clearInitMemoryCaches(); } catch (_) {}
+  }
+  if (window.V233 && typeof window.V233.clearCaches === "function") {
+    try { window.V233.clearCaches(); } catch (_) {}
+  }
+  if (typeof changesFullCache !== "undefined" && changesFullCache?.clear) {
+    try { changesFullCache.clear(); } catch (_) {}
+  }
+  const swarmMgr = window.SwarmManager || (typeof SwarmManager !== "undefined" ? SwarmManager : null);
+  if (swarmMgr && typeof swarmMgr.reset === "function") {
+    try { swarmMgr.reset(); } catch (_) {}
   }
   if (clearDrafts) {
     try {
@@ -512,6 +550,9 @@ async function purgeAuthSessionData(clearDrafts = false) {
         }
       }
     } catch (_) {}
+    if (typeof caches !== "undefined" && typeof caches.delete === "function") {
+      caches.delete("mgy-media-cache-v1").catch(() => {});
+    }
   }
   await PersistentStepsCache.clearAll();
 }

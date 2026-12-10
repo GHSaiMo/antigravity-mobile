@@ -1559,7 +1559,10 @@ function openQuotaQuickFilterMenu(anchorEl) {
   };
 }
 
+let _quotaModuleInitialized = false;
 function initQuotaModule() {
+  if (_quotaModuleInitialized) return;
+  _quotaModuleInitialized = true;
   const statusBar = document.getElementById("quota-status-bar");
   if (statusBar) {
     let longPressTimer = null;

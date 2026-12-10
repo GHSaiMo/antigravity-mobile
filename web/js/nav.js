@@ -5492,11 +5492,23 @@ function initBottomStackObserver() {
   const stack = document.getElementById("chat-bottom-stack");
   const view = document.getElementById("view-chat");
   if (!stack || !view || typeof ResizeObserver === "undefined") return;
-  const update = () => {
-    view.style.setProperty("--bottom-stack-h", Math.ceil(stack.getBoundingClientRect().height) + "px");
+  let lastH = -1;
+  const applyHeight = (rawH) => {
+    const h = Math.ceil(Number(rawH) || 0);
+    if (h === lastH) return;
+    lastH = h;
+    view.style.setProperty("--bottom-stack-h", h + "px");
+  };
+  const update = (entries) => {
+    const entry = Array.isArray(entries) && entries.length ? entries[entries.length - 1] : null;
+    const boxSize = entry?.borderBoxSize ? (Array.isArray(entry.borderBoxSize) ? entry.borderBoxSize[0] : entry.borderBoxSize) : null;
+    const h = boxSize && typeof boxSize.blockSize === "number"
+      ? boxSize.blockSize
+      : stack.getBoundingClientRect().height;
+    applyHeight(h);
   };
   new ResizeObserver(update).observe(stack);
-  update();
+  applyHeight(stack.getBoundingClientRect().height);
 }
 
 // ==========================================================================

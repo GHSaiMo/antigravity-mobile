@@ -7,6 +7,15 @@
     return typeof window.t === "function" ? window.t(str) : str;
   }
 
+  function esc(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  }
+
   function ensureStyles() {
     if (document.getElementById("mgy-power-ux-styles")) return;
     const style = document.createElement("style");
@@ -136,30 +145,30 @@
     overlay.innerHTML = `
       <div class="mgy-tips-modal">
         <div class="mgy-tips-head">
-          <strong style="font-size:16px;">${tr("功能速查与快捷键指南")}</strong>
-          <button type="button" id="mgy-tips-close" style="background:none;border:none;color:var(--ios-blue,#0a84ff);font-size:15px;font-weight:600;cursor:pointer;">${tr("完成")}</button>
+          <strong style="font-size:16px;">${esc(tr("功能速查与快捷键指南"))}</strong>
+          <button type="button" id="mgy-tips-close" style="background:none;border:none;color:var(--ios-blue,#0a84ff);font-size:15px;font-weight:600;cursor:pointer;">${esc(tr("完成"))}</button>
         </div>
         <div class="mgy-tips-body">
           <div>
-            <div class="mgy-tips-section-title">${tr("桌面快捷键")}</div>
+            <div class="mgy-tips-section-title">${esc(tr("桌面快捷键"))}</div>
             <div class="mgy-tips-card">
               ${shortcuts
                 .map(
                   (s) => `<div class="mgy-tip-row">
-                    <div><div class="mgy-tip-title">${s.title}</div><div class="mgy-tip-desc">${s.desc}</div></div>
-                    <kbd class="mgy-kbd">${s.kbd}</kbd>
+                    <div><div class="mgy-tip-title">${esc(s.title)}</div><div class="mgy-tip-desc">${esc(s.desc)}</div></div>
+                    <kbd class="mgy-kbd">${esc(s.kbd)}</kbd>
                   </div>`
                 )
                 .join("")}
             </div>
           </div>
           <div>
-            <div class="mgy-tips-section-title">${tr("高频效率技巧")}</div>
+            <div class="mgy-tips-section-title">${esc(tr("高频效率技巧"))}</div>
             <div class="mgy-tips-card">
               ${tips
                 .map(
                   (tip) => `<div class="mgy-tip-row">
-                    <div><div class="mgy-tip-title">${tip.title}</div><div class="mgy-tip-desc">${tip.desc}</div></div>
+                    <div><div class="mgy-tip-title">${esc(tip.title)}</div><div class="mgy-tip-desc">${esc(tip.desc)}</div></div>
                   </div>`
                 )
                 .join("")}
@@ -391,15 +400,15 @@
 
     pop.innerHTML = `
       <div class="mgy-activity-pop-head">
-        <span>${tr("活动中心")}</span>
+        <span>${esc(tr("活动中心"))}</span>
         <span style="font-size:11px;color:var(--ios-secondary-label);font-weight:500;">Activity Hub</span>
       </div>
       <div>
         ${items
           .map(
-            (it) => `<button type="button" class="mgy-activity-item" data-act-id="${it.id}">
-              <span>${it.label}</span>
-              ${it.badge ? `<span class="mgy-activity-badge">${it.badge}</span>` : ""}
+            (it) => `<button type="button" class="mgy-activity-item" data-act-id="${esc(it.id)}">
+              <span>${esc(it.label)}</span>
+              ${it.badge ? `<span class="mgy-activity-badge">${esc(it.badge)}</span>` : ""}
             </button>`
           )
           .join("")}

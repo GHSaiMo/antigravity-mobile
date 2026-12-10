@@ -58,7 +58,10 @@ function initApp() {
         } else if (/\.(mp4|mov|webm|mkv|m4v|avi|3gp)$/i.test(name) && typeof resolveMediaRawUrl === "function" && typeof window.openVideoPreviewModal === "function") {
           window.openVideoPreviewModal(resolveMediaRawUrl(uri), name);
         } else if (typeof resolveMediaRawUrl === "function") {
-          window.open(resolveMediaRawUrl(uri), "_blank", "noopener");
+          const rawOpenUrl = resolveMediaRawUrl(uri);
+          if (typeof isSafeURL !== "function" || isSafeURL(rawOpenUrl)) {
+            window.open(rawOpenUrl, "_blank", "noopener,noreferrer");
+          }
         }
       }
     } else if (action === "stop-task") {
@@ -126,8 +129,11 @@ function initApp() {
     window.Phase3?.openToolsBoard?.("mcp");
   });
 
+  let videoPreviewOpenSeq = 0;
   window.openVideoPreviewModal = function openVideoPreviewModal(url, title = "") {
     if (!url) return;
+    if (typeof isSafeURL === "function" && !isSafeURL(url) && !String(url).startsWith("blob:")) return;
+    const openSeq = ++videoPreviewOpenSeq;
     let overlay = document.getElementById("mgy-video-preview-modal");
     if (!overlay) {
       overlay = document.createElement("div");
@@ -142,6 +148,7 @@ function initApp() {
       `;
       document.body.appendChild(overlay);
       const closeModal = () => {
+        videoPreviewOpenSeq++;
         const v = overlay.querySelector("video");
         if (v) {
           v.pause();
@@ -207,8 +214,15 @@ function initApp() {
     const titleEl = overlay.querySelector(".mgy-video-preview-title");
     const vidEl = overlay.querySelector("video");
     if (titleEl) titleEl.textContent = title || (typeof t === "function" ? t("视频") : "视频");
+    overlay.classList.remove("hidden");
     if (vidEl) {
       const assignSrc = (srcUrl, isBlob = false) => {
+        if (openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) {
+          if (isBlob && srcUrl && String(srcUrl).startsWith("blob:")) {
+            try { URL.revokeObjectURL(srcUrl); } catch (_) {}
+          }
+          return;
+        }
         if (vidEl.dataset.mgyBlobUrl) {
           try { URL.revokeObjectURL(vidEl.dataset.mgyBlobUrl); } catch (_) {}
           delete vidEl.dataset.mgyBlobUrl;
@@ -219,9 +233,12 @@ function initApp() {
       };
       if (typeof caches !== "undefined" && !url.startsWith("blob:") && !url.startsWith("data:")) {
         caches.open("mgy-media-cache-v1").then(async (cache) => {
+          if (openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) return;
           const hit = await cache.match(url);
+          if (openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) return;
           if (hit) {
             const blob = await hit.blob();
+            if (openSeq !== videoPreviewOpenSeq || overlay.classList.contains("hidden")) return;
             assignSrc(URL.createObjectURL(blob), true);
             return;
           }
@@ -250,7 +267,6 @@ function initApp() {
         assignSrc(url, false);
       }
     }
-    overlay.classList.remove("hidden");
   };
 
   if ("serviceWorker" in navigator) {
@@ -1951,6 +1967,18 @@ function initApp() {
 
   const manualAgentReplyCache = new Map();
   const MANUAL_AGENT_REPLY_CACHE_MAX = 100;
+
+  window.clearInitMemoryCaches = function clearInitMemoryCaches() {
+    stepDetailCache.clear();
+    stepDetailShowOriginal.clear();
+    stepDetailInFlightSealed.clear();
+    for (const timerId of stepDetailTailTimers.values()) {
+      clearTimeout(timerId);
+    }
+    stepDetailTailTimers.clear();
+    stepDetailActiveOps.clear();
+    manualAgentReplyCache.clear();
+  };
 
   function manualReplyCacheKeyWeb(msgId, lang, raw) {
     return `${String(msgId || "")}|${String(lang || "").toLowerCase()}|${stepDetailHashKey("manual_reply", lang, raw)}`;

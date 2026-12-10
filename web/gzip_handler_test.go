@@ -1,9 +1,11 @@
 package web
 
 import (
+	"bufio"
 	"compress/gzip"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -253,5 +255,52 @@ func TestGzipHandlerPassesThrough1xxInformationalHeaders(t *testing.T) {
 	}
 	if string(decoded) != big {
 		t.Fatalf("decoded length=%d, want %d", len(decoded), len(big))
+	}
+}
+
+type hijackFlushRecorder struct {
+	header      http.Header
+	wroteHeader bool
+	flushed     int
+	hijacked    bool
+}
+
+func (w *hijackFlushRecorder) Header() http.Header         { return w.header }
+func (w *hijackFlushRecorder) WriteHeader(int)             { w.wroteHeader = true }
+func (w *hijackFlushRecorder) Write(p []byte) (int, error) { return len(p), nil }
+func (w *hijackFlushRecorder) Flush()                      { w.flushed++ }
+func (w *hijackFlushRecorder) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	w.hijacked = true
+	return nil, nil, nil
+}
+
+func TestGzipHandlerRespectsQValueAndPostHijackFlush(t *testing.T) {
+	big := strings.Repeat(`{"item":"value"},`, 200)
+	h := GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(big))
+	}))
+
+	// Accept-Encoding: gzip;q=0 must NOT gzip dynamic responses.
+	req := httptest.NewRequest(http.MethodGet, "/api/q0", nil)
+	req.Header.Set("Accept-Encoding", "gzip;q=0, br;q=1")
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Header().Get("Content-Encoding") != "" {
+		t.Fatalf("expected uncompressed response for gzip;q=0, got %q", rec.Header().Get("Content-Encoding"))
+	}
+	if rec.Body.String() != big {
+		t.Fatalf("unexpected body for gzip;q=0")
+	}
+
+	// Post-Hijack Flush() must be a safe no-op (must not emit HTTP 200 header or touch hijacked conn).
+	hj := &hijackFlushRecorder{header: make(http.Header)}
+	gzw := &gzipResponseWriter{ResponseWriter: hj}
+	if _, _, err := gzw.Hijack(); err != nil {
+		t.Fatalf("Hijack failed: %v", err)
+	}
+	gzw.Flush()
+	if hj.wroteHeader || hj.flushed != 0 {
+		t.Fatalf("Flush after Hijack must be no-op, got wroteHeader=%v flushed=%d", hj.wroteHeader, hj.flushed)
 	}
 }

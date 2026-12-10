@@ -1,11 +1,11 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v184";
+const CACHE_NAME = "antigravity-mobile-v185";
 const ASSETS = [
   "/index.html",
   "/style.css?v=116",
   "/js/boot.js?v=13",
   "/js/embed_sandbox.html?v=2",
-  "/js/i18n.js?v=53",
+  "/js/i18n.js?v=54",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=2",
   "/js/shared/browser_alerts.js?v=5",
@@ -15,19 +15,19 @@ const ASSETS = [
   "/js/shared/ai_assist_extras.js?v=5",
   "/js/shared/share_card.js?v=3",
   "/js/shared/composer_extras.js?v=1",
-  "/js/shared/power_ux.js?v=3",
-  "/js/shared/hub_devices.js?v=2",
+  "/js/shared/power_ux.js?v=4",
+  "/js/shared/hub_devices.js?v=3",
   "/js/shared/ui_prefs_sync.js?v=10",
   "/js/shared/drafts_sync.js?v=6",
-  "/js/e2ee.js?v=12",
+  "/js/e2ee.js?v=13",
   "/js/error_diagnostics.js?v=10",
-  "/js/core.js?v=62",
-  "/js/nav.js?v=82",
+  "/js/core.js?v=63",
+  "/js/nav.js?v=83",
   "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=78",
+  "/js/chat.js?v=79",
   "/js/actions.js?v=66",
-  "/js/media.js?v=55",
-  "/js/cockpit.js?v=59",
+  "/js/media.js?v=56",
+  "/js/cockpit.js?v=60",
   "/js/scan.js?v=3",
   "/js/msgmenu.js?v=15",
   "/js/slash.js?v=10",
@@ -38,11 +38,11 @@ const ASSETS = [
   "/js/subagents.js?v=8",
   "/js/swarm.js?v=11",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=31",
-  "/js/v233.js?v=27",
+  "/js/phase3.js?v=32",
+  "/js/v233.js?v=28",
   "/js/phase4.js?v=11",
   "/js/push_channels.js?v=5",
-  "/js/init.js?v=89",
+  "/js/init.js?v=90",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -321,39 +321,43 @@ async function fetchViaRelayE2EE(request, url, retriedClockSkew = false) {
   if (encBytes.byteLength < 28) {
     return new Response("Invalid E2EE response payload", { status: 502 });
   }
-  const s2cAad = SW_ENC.encode("mgy-e2ee-v1:" + creds.deviceId.trim() + ":s2c");
-  const plainBytes = new Uint8Array(
-    await self.crypto.subtle.decrypt(
-      { name: "AES-GCM", iv: encBytes.subarray(0, 12), additionalData: s2cAad },
-      aesKey,
-      encBytes.subarray(12)
-    )
-  );
-
   let status = 200;
   let decodedHeaders = null;
   let respBody = null;
-  if (plainBytes.length > 0 && (plainBytes[0] === 0x01 || plainBytes[0] === 0x02)) {
-    const unpacked =
-      plainBytes[0] === 0x02 ? await swInflateRaw(plainBytes.subarray(1)) : plainBytes.subarray(1);
-    if (unpacked.byteLength < 4) {
-      return new Response("Truncated E2EE binary envelope", { status: 502 });
+  try {
+    const s2cAad = SW_ENC.encode("mgy-e2ee-v1:" + creds.deviceId.trim() + ":s2c");
+    const plainBytes = new Uint8Array(
+      await self.crypto.subtle.decrypt(
+        { name: "AES-GCM", iv: encBytes.subarray(0, 12), additionalData: s2cAad },
+        aesKey,
+        encBytes.subarray(12)
+      )
+    );
+
+    if (plainBytes.length > 0 && (plainBytes[0] === 0x01 || plainBytes[0] === 0x02)) {
+      const unpacked =
+        plainBytes[0] === 0x02 ? await swInflateRaw(plainBytes.subarray(1)) : plainBytes.subarray(1);
+      if (unpacked.byteLength < 4) {
+        return new Response("Truncated E2EE binary envelope", { status: 502 });
+      }
+      const dv = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
+      const metaLen = dv.getUint32(0, false);
+      if (metaLen > unpacked.byteLength - 4) {
+        return new Response("Malformed E2EE binary envelope length", { status: 502 });
+      }
+      const meta = JSON.parse(SW_DEC.decode(unpacked.subarray(4, 4 + metaLen)));
+      status = meta.s || 200;
+      decodedHeaders = meta.h || null;
+      const bodySlice = unpacked.subarray(4 + metaLen);
+      respBody = bodySlice.length > 0 ? bodySlice : null;
+    } else {
+      const decoded = JSON.parse(SW_DEC.decode(plainBytes));
+      status = decoded.s || 200;
+      decodedHeaders = decoded.h || null;
+      respBody = decoded.b ? swB64Decode(decoded.b) : null;
     }
-    const dv = new DataView(unpacked.buffer, unpacked.byteOffset, unpacked.byteLength);
-    const metaLen = dv.getUint32(0, false);
-    if (metaLen > unpacked.byteLength - 4) {
-      return new Response("Malformed E2EE binary envelope length", { status: 502 });
-    }
-    const meta = JSON.parse(SW_DEC.decode(unpacked.subarray(4, 4 + metaLen)));
-    status = meta.s || 200;
-    decodedHeaders = meta.h || null;
-    const bodySlice = unpacked.subarray(4 + metaLen);
-    respBody = bodySlice.length > 0 ? bodySlice : null;
-  } else {
-    const decoded = JSON.parse(SW_DEC.decode(plainBytes));
-    status = decoded.s || 200;
-    decodedHeaders = decoded.h || null;
-    respBody = decoded.b ? swB64Decode(decoded.b) : null;
+  } catch (_) {
+    return new Response("Invalid E2EE response payload", { status: 502 });
   }
 
   const respHeaders = new Headers();
@@ -445,6 +449,31 @@ self.addEventListener("activate", (event) => {
   self.clients.claim();
 });
 
+function isCacheableStaticResponse(request, response) {
+  if (!response || response.status !== 200 || response.type === "opaque") return false;
+  try {
+    if (request && request.headers && typeof request.headers.get === "function" && request.headers.get("authorization")) {
+      return false;
+    }
+  } catch (_) {}
+  try {
+    if (response.headers && typeof response.headers.get === "function") {
+      if (response.headers.get("set-cookie")) return false;
+      const cc = String(response.headers.get("cache-control") || "");
+      if (/\b(?:no-store|private)\b/i.test(cc)) return false;
+    }
+  } catch (_) {}
+  return true;
+}
+
+function isStaticAssetPathname(pathname) {
+  const p = String(pathname || "");
+  if (/^\/(?:js|i18n|icons|symbols-icons)\//.test(p) || /^\/manifest(?:-[a-z0-9-]+)?\.json$/i.test(p)) {
+    return true;
+  }
+  return /\.(?:css|js|mjs|json|png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|otf|wasm)$/i.test(p);
+}
+
 self.addEventListener("fetch", (event) => {
   const url = new URL(event.request.url);
 
@@ -456,21 +485,27 @@ self.addEventListener("fetch", (event) => {
   }
 
   // On relay origins (https://r-*, persisted BYO-Relay forceE2EE, or active E2EE), never serve cached HTML for navigations so Desktop shell & 503 auto-heal always hit network.
-  if (url.pathname === "/desktop" || url.pathname === "/pwa") {
+  if (url.pathname === "/desktop" || url.pathname.startsWith("/desktop/") || url.pathname === "/pwa" || url.pathname.startsWith("/pwa/")) {
     return;
   }
   if ((isSwRelayOrigin(url) || Boolean(swCredsCache)) && (event.request.mode === "navigate" || url.pathname === "/" || url.pathname === "/index.html")) {
     return;
   }
 
-  // Network-only for cross-origin requests, APIs, dynamic gateway endpoints, websocket
+  // Network-only for cross-origin requests, APIs, dynamic gateway/RPC endpoints, websocket, or authenticated requests
   if (
     url.origin !== self.location.origin ||
     url.pathname.startsWith("/api/") ||
     url.pathname.startsWith("/gateway/") ||
     url.pathname.startsWith("/static/") ||
+    url.pathname.startsWith("/_chaos/") ||
     url.pathname.startsWith("/exa.language_server_pb.") ||
+    url.pathname.startsWith("/exa.browser_viewer_pb.") ||
+    url.pathname.startsWith("/exa.remoting.") ||
+    url.pathname.startsWith("/product.v1.") ||
     url.pathname === "/healthz" ||
+    url.pathname === "/readyz" ||
+    url.pathname === "/onboarding" ||
     url.pathname === "/connect-websocket" ||
     url.pathname === "/voice/ws" ||
     url.pathname === "/main.js" ||
@@ -490,7 +525,8 @@ self.addEventListener("fetch", (event) => {
         const bypassHtmlCache = isSwRelayOrigin(url) || Boolean(swCredsCache);
         try {
           const networkResponse = await fetch(event.request);
-          if (!bypassHtmlCache && canCacheAsIndex && networkResponse && networkResponse.status === 200) {
+          const navCt = String((networkResponse && networkResponse.headers && networkResponse.headers.get("content-type")) || "").toLowerCase();
+          if (!bypassHtmlCache && canCacheAsIndex && isCacheableStaticResponse(event.request, networkResponse) && (!navCt || navCt.includes("text/html"))) {
             try {
               const cache = await caches.open(CACHE_NAME);
               await cache.put("/index.html", networkResponse.clone());
@@ -542,6 +578,11 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
+  // Only cache recognized static assets; let dynamic/unknown same-origin paths pass straight through.
+  if (!isStaticAssetPathname(url.pathname)) {
+    return;
+  }
+
   // Immutable versioned assets (?v=...) use pure Cache-First: zero redundant background SWR fetches
   // on startup, while on-demand heavy assets (e.g. mermaid.min.js?v=1, jsQR.js) lazy-cache on first use.
   const hasVersionParam = url.searchParams.has("v");
@@ -552,7 +593,7 @@ self.addEventListener("fetch", (event) => {
         if (cachedResponse) return cachedResponse;
         try {
           const networkResponse = await fetch(event.request);
-          if (networkResponse && networkResponse.status === 200) {
+          if (isCacheableStaticResponse(event.request, networkResponse)) {
             try {
               await cache.put(event.request, networkResponse.clone());
             } catch (_) {}
@@ -573,7 +614,7 @@ self.addEventListener("fetch", (event) => {
       const cachedResponse = await cache.match(event.request, { ignoreSearch: true });
       const networkFetch = fetch(event.request)
         .then(async (networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
+          if (isCacheableStaticResponse(event.request, networkResponse)) {
             try {
               await cache.put(event.request, networkResponse.clone());
             } catch (_) {}

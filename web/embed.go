@@ -179,7 +179,52 @@ func (g *gzipResponseWriter) Write(b []byte) (int, error) {
 	return g.writer.Write(b)
 }
 
+func acceptsGzip(header string) bool {
+	for _, part := range strings.Split(header, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		segs := strings.Split(part, ";")
+		coding := strings.ToLower(strings.TrimSpace(segs[0]))
+		if coding != "gzip" && coding != "x-gzip" {
+			continue
+		}
+		allowed := true
+		for _, param := range segs[1:] {
+			eqIdx := strings.IndexByte(param, '=')
+			if eqIdx <= 0 {
+				continue
+			}
+			if strings.EqualFold(strings.TrimSpace(param[:eqIdx]), "q") {
+				q, err := strconv.ParseFloat(strings.TrimSpace(param[eqIdx+1:]), 64)
+				if err != nil || q <= 0 || q != q {
+					allowed = false
+				}
+			}
+		}
+		if allowed {
+			return true
+		}
+	}
+	return false
+}
+
+func addVaryAcceptEncoding(h http.Header) {
+	for _, existing := range h.Values("Vary") {
+		for _, token := range strings.Split(existing, ",") {
+			if strings.EqualFold(strings.TrimSpace(token), "Accept-Encoding") {
+				return
+			}
+		}
+	}
+	h.Add("Vary", "Accept-Encoding")
+}
+
 func (g *gzipResponseWriter) Flush() {
+	if g.hijacked {
+		return
+	}
 	if !g.wroteHeader {
 		g.WriteHeader(http.StatusOK)
 	}
@@ -405,11 +450,14 @@ func serveAsset(w http.ResponseWriter, r *http.Request, a *staticAsset) {
 	}
 	h.Set("ETag", a.etag)
 	h.Set("Content-Type", a.ctype)
-	h.Add("Vary", "Accept-Encoding")
+	if h.Get("X-Content-Type-Options") == "" {
+		h.Set("X-Content-Type-Options", "nosniff")
+	}
+	addVaryAcceptEncoding(h)
 
 	var body []byte
 	// Range requests address the identity representation, so only use gzip for full-body GETs.
-	if r.Header.Get("Range") == "" && strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+	if r.Header.Get("Range") == "" && acceptsGzip(r.Header.Get("Accept-Encoding")) {
 		if gz := a.gzipped(); gz != nil {
 			body = gz
 			h.Set("Content-Encoding", "gzip")
@@ -463,7 +511,7 @@ func Handler() http.Handler {
 func GzipHandler(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodHead ||
-			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") ||
+			!acceptsGzip(r.Header.Get("Accept-Encoding")) ||
 			r.Header.Get("Range") != "" || // a compressed body would not match the requested byte range
 			strings.Contains(strings.ToLower(r.Header.Get("Upgrade")), "websocket") ||
 			r.Header.Get("Sec-WebSocket-Key") != "" ||
@@ -474,7 +522,7 @@ func GzipHandler(next http.Handler) http.Handler {
 			return
 		}
 
-		w.Header().Add("Vary", "Accept-Encoding")
+		addVaryAcceptEncoding(w.Header())
 		gzw := &gzipResponseWriter{ResponseWriter: w}
 		defer gzw.Close()
 

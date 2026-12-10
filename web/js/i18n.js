@@ -848,25 +848,49 @@
     }
   }
 
+  function stopDOMObserver() {
+    if (mutationObserver) {
+      try { mutationObserver.disconnect(); } catch (_) {}
+      mutationObserver = null;
+    }
+    pendingMutationNodes.clear();
+    mutationFlushScheduled = false;
+  }
+
   function startDOMObserver() {
+    if (isZhHans()) {
+      stopDOMObserver();
+      return;
+    }
     if (mutationObserver || typeof MutationObserver !== "function" || typeof document === "undefined" || !document.body) {
       return;
     }
     mutationObserver = new MutationObserver((records) => {
       if (isMutatingDOM || isZhHans()) return;
+      const targetSkipCache = new Map();
+      const isTargetSkipped = (node) => {
+        if (!node) return true;
+        if (targetSkipCache.has(node)) return targetSkipCache.get(node);
+        const skipped = isInsideSkippedSubtree(node);
+        targetSkipCache.set(node, skipped);
+        return skipped;
+      };
       for (let i = 0; i < records.length; i++) {
         const rec = records[i];
         if (rec.type === "characterData") {
-          if (rec.target && !isInsideSkippedSubtree(rec.target)) {
+          if (rec.target && !isTargetSkipped(rec.target)) {
             pendingMutationNodes.add(rec.target);
           }
-        } else if (rec.type === "childList" && rec.addedNodes) {
+        } else if (rec.type === "childList" && rec.addedNodes && rec.addedNodes.length > 0) {
+          if (rec.target && isTargetSkipped(rec.target)) {
+            continue;
+          }
           for (let j = 0; j < rec.addedNodes.length; j++) {
             const added = rec.addedNodes[j];
             if (!added) continue;
-            if (added.nodeType === Node.ELEMENT_NODE && !isSkippedElement(added) && !isInsideSkippedSubtree(added)) {
+            if (added.nodeType === Node.ELEMENT_NODE && !isSkippedElement(added)) {
               pendingMutationNodes.add(added);
-            } else if (added.nodeType === Node.TEXT_NODE && !isInsideSkippedSubtree(added)) {
+            } else if (added.nodeType === Node.TEXT_NODE) {
               pendingMutationNodes.add(added);
             }
           }

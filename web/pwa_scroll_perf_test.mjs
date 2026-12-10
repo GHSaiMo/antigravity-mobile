@@ -724,3 +724,335 @@ test("#11.1, #11.4, #11.8 & #11.11 Phase 2: append-only patchAgentBodyHtml, tool
   assert.match(css, /\.message-row:not\(:last-child\):not\(\.has-live-embed\)\s*\{[\s\S]*?content-visibility:\s*auto;[\s\S]*?contain-intrinsic-block-size:\s*auto 120px;/);
   assert.match(css, /\.agent-md-prefix,\s*\.agent-md-tail\s*\{\s*display:\s*contents;\s*\}/);
 });
+
+test("PERF-01 i18n.js skips MutationObserver in zh-CN and caches rec.target skip checks across addedNodes", async () => {
+  const i18nSrc = readWebFile("js/i18n.js");
+  let observerCount = 0;
+  let disconnectedCount = 0;
+  let lastCallback = null;
+  class MockMutationObserver {
+    constructor(cb) {
+      observerCount++;
+      lastCallback = cb;
+    }
+    observe() {}
+    disconnect() { disconnectedCount++; }
+  }
+  const storage = new Map([["antigravity_language", "zh"]]);
+  const rootAttrs = new Map();
+  const ctx = {
+    window: {
+      location: { origin: "http://127.0.0.1:9800" },
+      dispatchEvent: () => {},
+      CustomEvent: class { constructor(t, d) { this.type = t; this.detail = d?.detail; } },
+      requestAnimationFrame: (cb) => { cb(); return 1; },
+    },
+    document: {
+      readyState: "complete",
+      documentElement: { setAttribute: (k, v) => rootAttrs.set(k, v), getAttribute: (k) => rootAttrs.get(k) || "" },
+      body: { nodeType: 1, getAttribute: () => null, hasAttribute: () => false },
+      querySelector: () => null,
+      querySelectorAll: () => [],
+      addEventListener: () => {},
+      createTreeWalker: () => ({ nextNode: () => null }),
+    },
+    navigator: { language: "zh-CN", languages: ["zh-CN"] },
+    localStorage: { getItem: (k) => storage.get(k) || null, setItem: (k, v) => storage.set(k, String(v)) },
+    fetch: async () => ({ ok: true, json: async () => ({ dict: {}, rules: [] }) }),
+    MutationObserver: MockMutationObserver,
+    Node: { ELEMENT_NODE: 1, TEXT_NODE: 3 },
+    NodeFilter: { SHOW_ELEMENT: 1, SHOW_TEXT: 4, FILTER_ACCEPT: 1, FILTER_REJECT: 2 },
+    Map,
+    Set,
+    Array,
+    String,
+    Object,
+    RegExp,
+    Promise,
+    console,
+  };
+  vm.runInNewContext(i18nSrc, ctx, { filename: "web/js/i18n.js#perf01" });
+
+  // In zh-CN, MutationObserver must NOT be started on boot
+  assert.equal(observerCount, 0, "zh-CN must not allocate a document.body MutationObserver");
+
+  // Switch to en -> observer starts, and 50 addedNodes inside a skipped target do at most 1 skip-check
+  await ctx.window.I18n.setLanguage("en");
+  assert.equal(observerCount, 1);
+  let skipChecks = 0;
+  const skippedTarget = {
+    nodeType: 1,
+    tagName: "DIV",
+    parentElement: null,
+    matches: (sel) => {
+      skipChecks++;
+      return sel.includes("data-i18n-skip");
+    },
+  };
+  const addedNodes = Array.from({ length: 50 }, () => ({
+    nodeType: 1,
+    tagName: "SPAN",
+    parentElement: skippedTarget,
+    matches: () => { skipChecks++; return false; },
+  }));
+  lastCallback([{ type: "childList", target: skippedTarget, addedNodes }]);
+  assert.equal(skipChecks, 1, "skipped rec.target must short-circuit all 50 addedNodes with O(1) matches() check");
+
+  // Switching back to zh disconnects observer
+  await ctx.window.I18n.setLanguage("zh");
+  assert.equal(disconnectedCount, 1, "switching back to zh-CN must disconnect MutationObserver");
+});
+
+test("PERF-02 chat.js findFirstVisibleMessageRow is O(log N), handles hidden rows, pauses hidden elapsed timers, and gates branch decorations", () => {
+  const chatSrc = readWebFile("js/chat.js");
+  const startIdx = chatSrc.indexOf("function findFirstVisibleMessageRow(");
+  const endIdx = chatSrc.indexOf("let pendingScrollEndBookmarkCascadeId =", startIdx);
+  assert.ok(startIdx > 0 && endIdx > startIdx, "failed to slice findFirstVisibleMessageRow");
+  const snippet = chatSrc.slice(startIdx, endIdx);
+  const ctx = {};
+  vm.runInNewContext(snippet, ctx, { filename: "web/js/chat.js#findFirstVisibleMessageRow" });
+
+  // 400 rows including periodic zero-height hidden rows
+  let rectReads = 0;
+  const rows = Array.from({ length: 400 }, (_, i) => {
+    const hidden = i % 17 === 0;
+    return {
+      idx: i,
+      getBoundingClientRect() {
+        rectReads++;
+        if (hidden) return { top: 0, bottom: 0, height: 0 };
+        return { top: i * 100 - 25000, bottom: (i + 1) * 100 - 25000, height: 100 };
+      },
+    };
+  });
+  const thresholdTop = 8;
+  const linearExpected = rows.find((r) => {
+    const rect = r.getBoundingClientRect();
+    return rect.height > 0 && rect.bottom > thresholdTop;
+  });
+
+  rectReads = 0;
+  const found = ctx.findFirstVisibleMessageRow(rows, thresholdTop);
+  assert.ok(found && found.row === linearExpected, "binary search must return exact same first visible row as linear scan");
+  assert.ok(rectReads <= 15, `expected O(log N) <= 15 rect reads for 400 rows, got ${rectReads}`);
+
+  // Also verify visibilityState pause & branch decoration gate in chat.js
+  assert.match(chatSrc, /const updateAll = \(\) => \{\s*if \(typeof document !== "undefined" && document\.visibilityState === "hidden"\) return;/);
+  assert.match(chatSrc, /if \(hasDOMChanges \|\| isSessionSwitch\) \{\s*window\.V233\?\.applyBranchDecorations\?\.\(streamEl, activeCascadeId\);/);
+});
+
+test("PERF-03 v233.js fast-skips unchanged branch decorations, bounds caches, and guards stale media preview HEAD responses", async () => {
+  const v233Src = readWebFile("js/v233.js");
+  let resolveFirstHead;
+  let resolveSecondHead;
+  let headCount = 0;
+  const dlg = { open: false, showModal() { this.open = true; }, close() { this.open = false; }, addEventListener() {} };
+  const bodyEl = { innerHTML: "", querySelector: () => null };
+  const byId = new Map([
+    ["dialog-media-preview", dlg],
+    ["media-dialog-title", { textContent: "" }],
+    ["media-dialog-ext", { href: "" }],
+    ["media-dialog-body", bodyEl],
+  ]);
+
+  const ctx = {
+    window: {
+      isRelayOrigin: () => false,
+      resolveMediaRawUrl: (u) => `/api/v1/files/raw?uri=${encodeURIComponent(u)}`,
+    },
+    document: {
+      readyState: "loading",
+      addEventListener() {},
+      getElementById: (id) => byId.get(id) || null,
+    },
+    fetch: () => {
+      headCount++;
+      return new Promise((res) => {
+        if (headCount === 1) resolveFirstHead = res;
+        else resolveSecondHead = res;
+      });
+    },
+    encodeURIComponent,
+    isSafeURL: () => true,
+    Map,
+    Set,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Promise,
+  };
+  vm.runInNewContext(v233Src, ctx, { filename: "web/js/v233.js#perf03" });
+
+  // 1. applyBranchDecorations skips rescanning streamEl.children when fastDecorSig matches
+  ctx.window.V233.syncBranchState("cid-b", { branchOrigin: { parentCascadeId: "parent-1", forkStepIndex: 2 }, sideQuestions: [] }, { deferApply: true });
+  let childReads = 0;
+  const row0 = { id: "row-0", classList: makeClassList(["message-row"]), dataset: { stepIndex: "0" }, getAttribute: () => "0", querySelector: () => null, insertBefore() {} };
+  const fakeStream = {
+    dataset: {},
+    childElementCount: 1,
+    firstElementChild: row0,
+    lastElementChild: row0,
+    querySelectorAll: () => [],
+    insertBefore() {},
+    get children() { childReads++; return [row0]; },
+  };
+  ctx.window.V233.applyBranchDecorations(fakeStream, "cid-b");
+  const readsAfterFirst = childReads;
+  assert.ok(readsAfterFirst >= 1);
+  ctx.window.V233.applyBranchDecorations(fakeStream, "cid-b");
+  assert.equal(childReads, readsAfterFirst, "unchanged fastDecorSig must skip rescanning streamEl.children");
+
+  // 2. openMediaPreviewModal ignores stale HEAD response after newer open
+  ctx.window.V233.openMediaPreviewModal("old.mp4", "old.mp4");
+  ctx.window.V233.openMediaPreviewModal("new.mp4", "new.mp4");
+  resolveSecondHead({ status: 200, headers: { get: () => "1024" } });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(bodyEl.innerHTML.includes("new.mp4"));
+  resolveFirstHead({ status: 200, headers: { get: () => "1024" } });
+  await new Promise((r) => setTimeout(r, 10));
+  assert.ok(bodyEl.innerHTML.includes("new.mp4"), "stale HEAD response must not overwrite newer media preview");
+  assert.equal(bodyEl.innerHTML.includes("old.mp4"), false);
+});
+
+test("PERF-04 init.js video preview seq guard, cockpit.js idempotent initQuotaModule, and nav.js ResizeObserver borderBoxSize", async () => {
+  // 1. init.js openVideoPreviewModal revokes stale blob URL if closed mid-cache-lookup and works on 2nd synchronous reopen
+  const initSrc = readWebFile("js/init.js");
+  const startIdx = initSrc.indexOf("let videoPreviewOpenSeq = 0;");
+  const endIdx = initSrc.indexOf('if ("serviceWorker" in navigator)', startIdx);
+  assert.ok(startIdx > 0 && endIdx > startIdx, "failed to slice openVideoPreviewModal");
+  const videoSnippet = initSrc.slice(startIdx, endIdx);
+
+  let resolveCacheOpen;
+  const revokedUrls = [];
+  let createdBlobSeq = 0;
+  let overlayEl = null;
+  let closeHandler = null;
+  const vidEl = {
+    dataset: {},
+    style: {},
+    src: "",
+    paused: false,
+    pause() { this.paused = true; },
+    removeAttribute(k) { if (k === "src") this.src = ""; },
+    load() {},
+    play() { return Promise.resolve(); },
+  };
+  const closeBtn = { addEventListener: (ev, fn) => { if (ev === "click") closeHandler = fn; } };
+  const videoCtx = {
+    window: {},
+    isSafeURL: (u) => !String(u).startsWith("javascript:"),
+    URL: {
+      createObjectURL: () => `blob:test-${++createdBlobSeq}`,
+      revokeObjectURL: (u) => revokedUrls.push(u),
+    },
+    caches: {
+      open: () => new Promise((res) => { resolveCacheOpen = res; }),
+    },
+    document: {
+      getElementById: (id) => (id === "mgy-video-preview-modal" ? overlayEl : null),
+      createElement: () => {
+        overlayEl = {
+          id: "",
+          className: "",
+          classList: makeClassList([]),
+          style: {},
+          innerHTML: "",
+          addEventListener: () => {},
+          querySelector: (sel) => (sel === "video" ? vidEl : sel === ".mgy-video-preview-close" ? closeBtn : { textContent: "" }),
+        };
+        return overlayEl;
+      },
+      body: { appendChild: () => {} },
+      addEventListener: () => {},
+    },
+    Promise,
+    String,
+    Math,
+  };
+  vm.runInNewContext(videoSnippet, videoCtx, { filename: "web/js/init.js#video-preview" });
+
+  // Open video 1 -> close BEFORE caches.open resolves -> stale cache hit must NOT assign src or leak blob
+  videoCtx.window.openVideoPreviewModal("/api/v1/files/raw?uri=clip1.mp4", "clip1");
+  closeHandler();
+  assert.equal(overlayEl.classList.contains("hidden"), true);
+  resolveCacheOpen({ match: async () => ({ blob: async () => ({ size: 100 }) }) });
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(vidEl.src, "", "closed video modal must drop stale async cache resolution");
+  assert.equal(createdBlobSeq, 0, "stale cache hit before blob creation must not allocate ObjectURL");
+
+  // Reopen synchronously with blob: URL after close -> overlay must unhide BEFORE assignSrc so playback starts!
+  videoCtx.window.openVideoPreviewModal("blob:direct-clip-2", "clip2");
+  assert.equal(overlayEl.classList.contains("hidden"), false);
+  assert.equal(vidEl.src, "blob:direct-clip-2", "reopening modal with blob: URL must assign src cleanly");
+
+  // 2. cockpit.js initQuotaModule is idempotent (calling twice registers intervals only once)
+  const cockpitSrc = readWebFile("js/cockpit.js");
+  const qStart = cockpitSrc.indexOf("let _quotaModuleInitialized = false;");
+  const qEnd = cockpitSrc.indexOf("let cachedGlobalBackgroundTasks =", qStart);
+  assert.ok(qStart > 0 && qEnd > qStart, "failed to slice initQuotaModule");
+  let intervalCalls = 0;
+  const cockpitCtx = {
+    document: { getElementById: () => null, addEventListener: () => {} },
+    window: { addEventListener: () => {} },
+    setInterval: () => { intervalCalls++; return intervalCalls; },
+    setTimeout: () => 0,
+    clearTimeout: () => {},
+    quotaRefreshTimer: null,
+    quotaCountdownTimer: null,
+    quotaReconcileTimer: null,
+    fetchCockpitQuotas: () => {},
+    fetchGlobalBackgroundTasksBar: () => {},
+    initQuotaTabs: () => {},
+    refreshTokenHistoryIfStale: () => {},
+    isTokenHistoryTabVisible: () => false,
+    isConversationListActive: () => false,
+    refreshQuotaState: () => {},
+    updateQuotaCountdownLabels: () => {},
+    renderQuotaBar: () => {},
+    renderQuotaCard: () => {},
+    cachedQuotaData: null,
+    openQuotaDrawer: () => {},
+    closeQuotaDrawer: () => {},
+    toggleQuotaSettings: () => {},
+    quotaConfig: {},
+    saveQuotaConfig: () => {},
+    renderQuotaSettingsBody: () => {},
+  };
+  vm.runInNewContext(cockpitSrc.slice(qStart, qEnd), cockpitCtx, { filename: "web/js/cockpit.js#initQuota" });
+  cockpitCtx.initQuotaModule();
+  const afterFirst = intervalCalls;
+  assert.ok(afterFirst >= 3, "first initQuotaModule call must register timers");
+  cockpitCtx.initQuotaModule();
+  assert.equal(intervalCalls, afterFirst, "second initQuotaModule call must be a no-op");
+
+  // 3. nav.js initBottomStackObserver uses borderBoxSize without getBoundingClientRect and diff-guards CSS var writes
+  const navSrc = readWebFile("js/nav.js");
+  const bStart = navSrc.indexOf("function initBottomStackObserver()");
+  const bEnd = navSrc.indexOf("window.NewChatLaunchpadPrefs =", bStart);
+  assert.ok(bStart > 0 && bEnd > bStart, "failed to slice initBottomStackObserver");
+  let rectCalls = 0;
+  let cssWrites = [];
+  let roCb = null;
+  const stackEl = { getBoundingClientRect: () => { rectCalls++; return { height: 112 }; } };
+  const viewEl = { style: { setProperty: (k, v) => cssWrites.push([k, v]) } };
+  const navCtx = {
+    document: { getElementById: (id) => (id === "chat-bottom-stack" ? stackEl : id === "view-chat" ? viewEl : null) },
+    ResizeObserver: class { constructor(cb) { roCb = cb; } observe() {} },
+    Math,
+    Number,
+    Array,
+  };
+  vm.runInNewContext(navSrc.slice(bStart, bEnd), navCtx, { filename: "web/js/nav.js#bottomStack" });
+  navCtx.initBottomStackObserver();
+  assert.equal(rectCalls, 1);
+  assert.deepEqual(cssWrites, [["--bottom-stack-h", "112px"]]);
+  // Same height via borderBoxSize -> zero rect calls and zero CSS var writes
+  roCb([{ borderBoxSize: [{ blockSize: 112 }] }]);
+  assert.equal(rectCalls, 1, "ResizeObserver callback must use borderBoxSize without forcing reflow");
+  assert.equal(cssWrites.length, 1, "unchanged height must skip setProperty write");
+  // Changed height -> zero rect calls and 1 CSS var write
+  roCb([{ borderBoxSize: [{ blockSize: 148.2 }] }]);
+  assert.equal(rectCalls, 1);
+  assert.deepEqual(cssWrites[1], ["--bottom-stack-h", "149px"]);
+});

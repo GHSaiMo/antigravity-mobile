@@ -75,17 +75,9 @@ function saveCurrentChatScrollBookmark(cascadeId) {
   }
 
   const streamRect = streamEl.getBoundingClientRect();
-  let topRow = null;
-  let topRowRect = null;
-  for (const r of rows) {
-    const rect = r.getBoundingClientRect();
-    if (rect.height <= 0) continue;
-    if (rect.bottom > streamRect.top + 8) {
-      topRow = r;
-      topRowRect = rect;
-      break;
-    }
-  }
+  const visibleMatch = findFirstVisibleMessageRow(rows, streamRect.top + 8);
+  let topRow = visibleMatch ? visibleMatch.row : null;
+  let topRowRect = visibleMatch ? visibleMatch.rect : null;
   if (!topRow) {
     topRow = rows[0];
     topRowRect = topRow.getBoundingClientRect();
@@ -98,6 +90,56 @@ function saveCurrentChatScrollBookmark(cascadeId) {
       offsetFromTop: clampedOffset,
     });
   }
+}
+
+function findFirstVisibleMessageRow(rows, thresholdTop) {
+  const n = rows ? rows.length : 0;
+  if (n === 0) return null;
+  let lo = 0;
+  let hi = n - 1;
+  let best = null;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    let probe = mid;
+    let rect = rows[probe].getBoundingClientRect();
+    if (rect.height <= 0) {
+      let found = -1;
+      for (let k = mid + 1; k <= hi; k++) {
+        const r = rows[k].getBoundingClientRect();
+        if (r.height > 0) {
+          found = k;
+          rect = r;
+          break;
+        }
+      }
+      if (found === -1) {
+        for (let k = mid - 1; k >= lo; k--) {
+          const r = rows[k].getBoundingClientRect();
+          if (r.height > 0) {
+            found = k;
+            rect = r;
+            break;
+          }
+        }
+        if (found === -1) break;
+        if (rect.bottom > thresholdTop) {
+          best = { row: rows[found], rect };
+          hi = found - 1;
+        } else {
+          break;
+        }
+        continue;
+      }
+      probe = found;
+    }
+    if (rect.bottom > thresholdTop) {
+      best = { row: rows[probe], rect };
+      hi = mid - 1;
+    } else {
+      lo = probe + 1;
+    }
+  }
+  return best;
 }
 
 let pendingScrollEndBookmarkCascadeId = null;
@@ -2281,21 +2323,18 @@ async function loadEarlierSteps(cascadeId) {
       saveStreamResumeState(cascadeId, cachedResume.rev, mergedSteps, cachedResume.messages, updatedWin);
     }
 
-    // Capture the exact visual anchor element currently near top of viewport before prepending
+    // Capture the exact visual anchor element currently near top of viewport before prepending (O(log N) binary search)
     const streamRect = streamEl.getBoundingClientRect();
     let anchorSelector = "";
     let anchorPrevTop = 0;
     const candidateRows = streamEl.querySelectorAll(".message-row[data-step-index], .message-row[id], .message-row");
-    for (let i = 0; i < candidateRows.length; i++) {
-      const r = candidateRows[i].getBoundingClientRect();
-      if (r.bottom > streamRect.top + 8) {
-        const stepAttr = candidateRows[i].getAttribute("data-step-index");
-        const idAttr = candidateRows[i].id || candidateRows[i].getAttribute("data-msg-id");
-        if (idAttr) anchorSelector = `#${CSS.escape(idAttr)}`;
-        else if (stepAttr) anchorSelector = `.message-row[data-step-index="${CSS.escape(stepAttr)}"]`;
-        anchorPrevTop = r.top;
-        break;
-      }
+    const anchorHit = findFirstVisibleMessageRow(candidateRows, streamRect.top + 8);
+    if (anchorHit) {
+      const stepAttr = anchorHit.row.getAttribute("data-step-index");
+      const idAttr = anchorHit.row.id || anchorHit.row.getAttribute("data-msg-id");
+      if (idAttr) anchorSelector = `#${CSS.escape(idAttr)}`;
+      else if (stepAttr) anchorSelector = `.message-row[data-step-index="${CSS.escape(stepAttr)}"]`;
+      anchorPrevTop = anchorHit.rect.top;
     }
     const prevScrollHeight = streamEl.scrollHeight;
     const prevScrollTop = streamEl.scrollTop;
@@ -3185,6 +3224,7 @@ function syncFocusElapsedTimers() {
     return;
   }
   const updateAll = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
     const nodes = document.querySelectorAll(".focus-elapsed-timer[data-started-at]");
     if (!nodes.length) {
       if (_focusElapsedIntervalId) {
@@ -3966,6 +4006,24 @@ function setMessageRawMarkdown(id, rawText) {
     if (oldest !== undefined) messageRawMarkdownStore.delete(oldest);
   }
   messageRawMarkdownStore.set(id, text);
+}
+
+function clearChatMemoryCaches() {
+  lazyStepMarkdownStore.clear();
+  messageRawMarkdownStore.clear();
+  if (typeof chatScrollBookmarks !== "undefined" && chatScrollBookmarks?.clear) chatScrollBookmarks.clear();
+  if (typeof delta2FallbackCascades !== "undefined" && delta2FallbackCascades?.clear) delta2FallbackCascades.clear();
+  if (typeof scheduledTaskCascadeMap !== "undefined" && scheduledTaskCascadeMap?.clear) scheduledTaskCascadeMap.clear();
+  if (typeof pendingOptimisticSendsByCascade !== "undefined" && pendingOptimisticSendsByCascade?.clear) pendingOptimisticSendsByCascade.clear();
+  if (typeof recentlyDeliveredUserMsgByCascade !== "undefined") {
+    for (const entry of recentlyDeliveredUserMsgByCascade.values()) {
+      if (entry?.timer) clearTimeout(entry.timer);
+    }
+    recentlyDeliveredUserMsgByCascade.clear();
+  }
+}
+if (typeof window !== "undefined") {
+  window.clearChatMemoryCaches = clearChatMemoryCaches;
 }
 
 function getMessageRawMarkdown(rowOrId) {
@@ -6255,7 +6313,9 @@ function renderMessages(steps, isRunning = false, options = null) {
       window.V233?.hydrateChatPRPills?.(root);
     }
   }
-  window.V233?.applyBranchDecorations?.(streamEl, activeCascadeId);
+  if (hasDOMChanges || isSessionSwitch) {
+    window.V233?.applyBranchDecorations?.(streamEl, activeCascadeId);
+  }
 
   // Skip auto-scroll adjustments when prepending earlier history steps so scrollTop stays anchored
   if (preserveScrollOnPrepend) {

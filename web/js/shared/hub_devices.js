@@ -15,7 +15,8 @@
       .replace(/&/g, "&amp;")
       .replace(/</g, "&lt;")
       .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
   }
 
   function ensureStyles() {
@@ -122,7 +123,16 @@
   function loadSavedHosts() {
     try {
       const raw = JSON.parse(localStorage.getItem(SAVED_HOSTS_KEY) || "[]");
-      if (Array.isArray(raw)) return raw.filter((h) => h && h.url);
+      if (Array.isArray(raw)) {
+        const out = [];
+        for (const h of raw) {
+          if (!h || typeof h !== "object" || !h.url) continue;
+          const cleanUrl = normalizeGatewayUrl(h.url);
+          if (!cleanUrl) continue;
+          out.push({ ...h, url: cleanUrl });
+        }
+        return out;
+      }
     } catch (_) {}
     return [];
   }
@@ -136,9 +146,13 @@
   function normalizeGatewayUrl(raw) {
     let s = String(raw || "").trim();
     if (!s) return "";
+    if (/^(?:javascript|vbscript|data|blob|file|about|ftp|ws|wss|mailto|tel):/i.test(s)) return "";
+    if (/^[a-zA-Z][a-zA-Z0-9+.-]*:(?!\d{1,5}(?:\/|$))/.test(s) && !/^https?:\/\//i.test(s)) return "";
     if (!/^https?:\/\//i.test(s)) s = "http://" + s;
     try {
       const u = new URL(s);
+      if (u.protocol !== "http:" && u.protocol !== "https:") return "";
+      if (!u.origin || u.origin === "null") return "";
       return u.origin;
     } catch (_) {
       return "";

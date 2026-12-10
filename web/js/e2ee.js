@@ -1895,7 +1895,8 @@
         this.reapTimer = setTimeout(tick, SIDECAR_REAP_INTERVAL_MS);
       },
       removeStream(id) {
-        if (this.streams.delete(id) && this.streams.size === 0) {
+        this.streams.delete(id);
+        if (this.streams.size === 0) {
           this.scheduleIdleClose();
         }
       },
@@ -2002,6 +2003,9 @@
     const client = getSidecarMuxClient(target.nodeKey);
     const ws = await client.connect();
     if (isOwnerWindowGone(ownerWindow, ownerDoc) || (signal && signal.aborted)) {
+      if (client.streams.size === 0) {
+        client.scheduleIdleClose();
+      }
       throw makeAbortError();
     }
 

@@ -174,3 +174,44 @@ func TestCompressibleAssetAvoidsDuplicateHeapRaw(t *testing.T) {
 		t.Fatalf("identityBytes len=%d, want rawLen=%d", len(plain), a.rawLen)
 	}
 }
+
+func TestHandlerNosniffVaryDedupAndAcceptEncodingQValue(t *testing.T) {
+	h := Handler()
+
+	// 1. X-Content-Type-Options: nosniff is emitted on static assets.
+	rec := get(t, h, "/style.css", nil)
+	if got := rec.Header().Get("X-Content-Type-Options"); got != "nosniff" {
+		t.Fatalf("expected X-Content-Type-Options=nosniff, got %q", got)
+	}
+
+	// 2. Accept-Encoding: gzip;q=0 (and q=0.000 / whitespace q = 0) must NOT receive gzip.
+	for _, ae := range []string{"gzip;q=0", "gzip; q=0.000", "br, gzip; q = 0", "gzip;q=invalid"} {
+		r := get(t, h, "/style.css", map[string]string{"Accept-Encoding": ae})
+		if r.Header().Get("Content-Encoding") != "" {
+			t.Fatalf("Accept-Encoding %q must serve identity, got Content-Encoding=%q", ae, r.Header().Get("Content-Encoding"))
+		}
+	}
+
+	// 3. Case-insensitive GZIP and x-gzip with positive q are accepted.
+	for _, ae := range []string{"GZIP", "x-gzip", "br, gzip;q=0.5", "gzip;q=0, x-gzip;q=1"} {
+		r := get(t, h, "/style.css", map[string]string{"Accept-Encoding": ae})
+		if r.Header().Get("Content-Encoding") != "gzip" {
+			t.Fatalf("Accept-Encoding %q must serve gzip, got Content-Encoding=%q", ae, r.Header().Get("Content-Encoding"))
+		}
+	}
+
+	// 4. Wrapping Handler() in GzipHandler() must not emit duplicate Vary: Accept-Encoding headers.
+	wrapped := GzipHandler(h)
+	wRec := get(t, wrapped, "/style.css", map[string]string{"Accept-Encoding": "gzip"})
+	varyCount := 0
+	for _, v := range wRec.Header().Values("Vary") {
+		for _, tok := range strings.Split(v, ",") {
+			if strings.EqualFold(strings.TrimSpace(tok), "Accept-Encoding") {
+				varyCount++
+			}
+		}
+	}
+	if varyCount != 1 {
+		t.Fatalf("expected single Vary: Accept-Encoding token, got %d (%v)", varyCount, wRec.Header().Values("Vary"))
+	}
+}

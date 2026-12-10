@@ -14,6 +14,8 @@
 
   const PR_URL_RE = /https?:\/\/([^/\s]+)\/([A-Za-z0-9_.-]+)\/([A-Za-z0-9_.-]+)\/pull\/(\d+)(?:[/?#][^\s)\]"'<>]*)?/gi;
 
+  const PR_CACHE_MAX = 128;
+  const BRANCH_STATE_CACHE_MAX = 64;
   const prCache = new Map();
   const prInFlight = new Set();
   const dismissedTrust = new Set();
@@ -24,6 +26,26 @@
   let activeBtwQuote = "";
   const branchStateByCascade = new Map();
   const sharedExpandedByCascade = new Map();
+  let branchDecorRev = 0;
+  let mediaPreviewOpenSeq = 0;
+
+  function setBoundedMap(map, key, value, limit) {
+    if (map.has(key)) map.delete(key);
+    while (map.size >= limit) {
+      const oldest = map.keys().next().value;
+      if (oldest === undefined) break;
+      map.delete(oldest);
+    }
+    map.set(key, value);
+  }
+
+  function clearCaches() {
+    prCache.clear();
+    prInFlight.clear();
+    branchStateByCascade.clear();
+    sharedExpandedByCascade.clear();
+    branchDecorRev++;
+  }
 
   function fileExt(nameOrUrl) {
     const clean = String(nameOrUrl || "").split("?")[0].split("#")[0].toLowerCase();
@@ -602,7 +624,7 @@
       const list = Array.isArray(data.pullRequests) ? data.pullRequests : [];
       for (const pr of list) {
         const norm = normalizePrUrl(pr.url);
-        if (norm) prCache.set(norm, { ...pr, url: norm });
+        if (norm) setBoundedMap(prCache, norm, { ...pr, url: norm }, PR_CACHE_MAX);
       }
       // Re-pass to mount pills now that cache is warm
       for (const bubble of Array.from((document.getElementById("messages-stream") || root).querySelectorAll(".bubble"))) {
@@ -749,7 +771,8 @@
     const prev = getBranchState(cascadeId);
     const nextOrigin = payload.branchOrigin !== undefined ? (payload.branchOrigin || null) : prev.branchOrigin;
     const nextSides = Array.isArray(payload.sideQuestions) ? payload.sideQuestions : [];
-    branchStateByCascade.set(cascadeId, { branchOrigin: nextOrigin, sideQuestions: nextSides });
+    setBoundedMap(branchStateByCascade, cascadeId, { branchOrigin: nextOrigin, sideQuestions: nextSides }, BRANCH_STATE_CACHE_MAX);
+    branchDecorRev++;
     if (!opts?.deferApply && typeof activeCascadeId !== "undefined" && activeCascadeId === cascadeId) {
       applyBranchDecorations(document.getElementById("messages-stream"), cascadeId);
     }
@@ -810,6 +833,18 @@
       if (existingBanner && !existingBanner.classList.contains("hidden")) {
         existingBanner.classList.add("hidden");
       }
+      if (streamEl.dataset) delete streamEl.dataset.branchDecorAppliedSig;
+      return;
+    }
+
+    const childCount = typeof streamEl.childElementCount === "number"
+      ? streamEl.childElementCount
+      : (streamEl.children ? streamEl.children.length : 0);
+    const firstChildId = streamEl.firstElementChild?.id || "";
+    const lastChildId = streamEl.lastElementChild?.id || "";
+    const expandedFlag = branchOrigin ? (sharedExpandedByCascade.get(cid) ? 1 : 0) : 0;
+    const fastDecorSig = `${cid}|${branchDecorRev}|${expandedFlag}|${childCount}|${firstChildId}|${lastChildId}`;
+    if (streamEl.dataset && streamEl.dataset.branchDecorAppliedSig === fastDecorSig) {
       return;
     }
 
@@ -852,7 +887,8 @@
             </div>
           `;
           banner.querySelector('[data-btw-action="toggle-shared"]')?.addEventListener("click", () => {
-            sharedExpandedByCascade.set(cid, !sharedExpandedByCascade.get(cid));
+            setBoundedMap(sharedExpandedByCascade, cid, !sharedExpandedByCascade.get(cid), BRANCH_STATE_CACHE_MAX);
+            branchDecorRev++;
             applyBranchDecorations(streamEl, cid);
           });
           banner.querySelector('[data-btw-action="return-parent"]')?.addEventListener("click", () => {
@@ -904,7 +940,8 @@
           divider.innerHTML = `<button type="button" class="btw-fork-divider-pill">${btwIconHtml(12)}<span>${escapeHtmlLocal(divLabel)}</span></button>`;
           divider.querySelector("button")?.addEventListener("click", (e) => {
             e.stopPropagation();
-            sharedExpandedByCascade.set(cid, false);
+            setBoundedMap(sharedExpandedByCascade, cid, false, BRANCH_STATE_CACHE_MAX);
+            branchDecorRev++;
             applyBranchDecorations(streamEl, cid);
           });
           row.insertBefore(divider, row.firstChild);
@@ -1034,8 +1071,10 @@
     if (streamEl.dataset) {
       if (hasBranchOrigin || hasSideQuestions) {
         streamEl.dataset.hasBranchDecor = "1";
+        streamEl.dataset.branchDecorAppliedSig = fastDecorSig;
       } else {
         delete streamEl.dataset.hasBranchDecor;
+        delete streamEl.dataset.branchDecorAppliedSig;
       }
     }
   }
@@ -1514,7 +1553,11 @@
       return false;
     }
     const rawUrl = typeof window.resolveMediaRawUrl === "function" ? window.resolveMediaRawUrl(uri) : `/api/v1/files/raw?uri=${encodeURIComponent(uri)}`;
+    if (typeof isSafeURL === "function" && !isSafeURL(rawUrl) && !rawUrl.startsWith("blob:")) {
+      return false;
+    }
     const downloadUrl = appendDownloadQuery(rawUrl);
+    const openSeq = ++mediaPreviewOpenSeq;
 
     if (titleEl) titleEl.textContent = title || (uri.split("/").pop() || tr("文件预览"));
     if (extLink) extLink.href = downloadUrl;
@@ -1530,6 +1573,7 @@
       `</div>`;
 
     const mountInlineMedia = () => {
+      if (!dlg.open || openSeq !== mediaPreviewOpenSeq) return;
       bodyEl.innerHTML = renderInlineMediaHtml(ext, rawUrl);
       if (VIDEO_EXTS.has(ext) && isRelayUploadActive()) {
         const videoEl = bodyEl.querySelector("video");
@@ -1537,6 +1581,7 @@
           videoEl.addEventListener("error", async () => {
             try {
               const headRes = await fetch(rawUrl, { method: "HEAD", credentials: "same-origin" });
+              if (!dlg.open || openSeq !== mediaPreviewOpenSeq) return;
               const len = Number(headRes.headers?.get?.("X-File-Size") || headRes.headers?.get?.("Content-Length") || 0);
               if (headRes.status === 413 || len > MAX_RELAY_UPLOAD_BYTES) {
                 bodyEl.innerHTML = renderRelayLimitBlockedHtml();
@@ -1550,7 +1595,7 @@
     const maxPreviewBytes = getMaxPreviewBytesWeb();
     fetch(rawUrl, { method: "HEAD", credentials: "same-origin" })
       .then((res) => {
-        if (!dlg.open) return;
+        if (!dlg.open || openSeq !== mediaPreviewOpenSeq) return;
         const sizeHeader = Number(res.headers.get("X-File-Size") || res.headers.get("Content-Length") || "0");
         if (isRelayUploadActive() && (res.status === 413 || sizeHeader > MAX_RELAY_UPLOAD_BYTES)) {
           bodyEl.innerHTML = renderRelayLimitBlockedHtml();
@@ -1563,7 +1608,7 @@
         mountInlineMedia();
       })
       .catch(() => {
-        if (!dlg.open) return;
+        if (!dlg.open || openSeq !== mediaPreviewOpenSeq) return;
         mountInlineMedia();
       });
     return true;
@@ -1572,11 +1617,13 @@
   function initMediaDialog() {
     const dlg = document.getElementById("dialog-media-preview");
     document.getElementById("btn-media-dialog-close")?.addEventListener("click", () => {
+      mediaPreviewOpenSeq++;
       const body = document.getElementById("media-dialog-body");
       if (body) body.innerHTML = "";
       dlg?.close();
     });
     dlg?.addEventListener("close", () => {
+      mediaPreviewOpenSeq++;
       const body = document.getElementById("media-dialog-body");
       if (body) body.innerHTML = "";
     });
@@ -1646,6 +1693,7 @@
     syncBranchState,
     applyBranchDecorations,
     openMediaPreviewModal,
+    clearCaches,
   };
 
   if (document.readyState === "loading") {

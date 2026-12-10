@@ -2298,6 +2298,7 @@ if (typeof window !== "undefined" && typeof window.addEventListener === "functio
   const _embedClipboardTimestamps = [];
   window.addEventListener("message", async (e) => {
     if (!e || !e.data || typeof e.data !== "object" || e.data.type !== "mgy:clipboard-write") return;
+    if (e.origin && e.origin !== "null" && typeof location !== "undefined" && location?.origin && e.origin !== location.origin) return;
     if (!e.source || typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
 
     let sourceFrame = null;
@@ -2392,7 +2393,8 @@ window.buildAntigravityThemedHtml = function(rawContent, isDark, options = {}) {
       document.addEventListener('gestureend', function(e) { e.preventDefault(); });
       ` : ""}
       window.addEventListener('message', function(e) {
-        var d = e && e.data;
+        if (!e || e.source !== window.parent) return;
+        var d = e.data;
         if (!d || d.type !== 'antigravity:themechange') return;
         try {
           var css = ${mode === "standalone" ? "d.cssStandalone" : "d.cssInline"};
@@ -2426,10 +2428,22 @@ const _sandboxPendingFrames = new Map();
 let _sandboxBridgeInstalled = false;
 let _sandboxTokenSeq = 0;
 
+function _generateSandboxToken() {
+  if (typeof crypto !== "undefined" && typeof crypto.getRandomValues === "function") {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    let hex = "";
+    for (let i = 0; i < bytes.length; i++) hex += bytes[i].toString(16).padStart(2, "0");
+    return `sb_${++_sandboxTokenSeq}_${hex}`;
+  }
+  return `sb_${++_sandboxTokenSeq}_${Math.random().toString(36).slice(2, 10)}`;
+}
+
 function _ensureSandboxHostBridge() {
   if (_sandboxBridgeInstalled || typeof window === "undefined" || typeof window.addEventListener !== "function") return;
   _sandboxBridgeInstalled = true;
   window.addEventListener("message", (e) => {
+    if (e && e.origin && e.origin !== "null" && typeof location !== "undefined" && location?.origin && e.origin !== location.origin) return;
     const data = e && e.data;
     if (!data || data.type !== "mgy:embed-sandbox-ready" || typeof data.token !== "string") return;
     const entry = _sandboxPendingFrames.get(data.token);
@@ -2461,7 +2475,7 @@ window.renderSandboxedHtmlInFrame = function(frame, html) {
     if (prev && prev.timer) clearTimeout(prev.timer);
     _sandboxPendingFrames.delete(prevToken);
   }
-  const token = `sb_${++_sandboxTokenSeq}_${Math.random().toString(36).slice(2, 10)}`;
+  const token = _generateSandboxToken();
   const timer = setTimeout(() => {
     _sandboxPendingFrames.delete(token);
   }, 15000);
@@ -5049,38 +5063,87 @@ const SVG_ALLOWED_TAGS = new Set([
 
 let sanitizeSvgScopeSeq = 0;
 
-function sanitizeSvgStyleDeclarations(cssText) {
+const SVG_SAFE_SCOPE_ID_RE = /^(?:mermaid|mgy-svg)-[A-Za-z0-9_-]{1,56}$/;
+const SVG_URL_PRESENTATION_ATTRS = new Set([
+  "fill", "stroke", "filter", "mask", "clip-path",
+  "marker-start", "marker-mid", "marker-end", "cursor", "shape-inside"
+]);
+
+function decodeCssEscapesForSanitizer(cssText) {
   return String(cssText || "")
+    .replace(/\u0000/g, "")
+    .replace(/\\([0-9a-fA-F]{1,6})\s?/g, (_, hex) => {
+      const cp = parseInt(hex, 16);
+      if (!Number.isFinite(cp) || cp <= 0 || cp > 0x10ffff) return "";
+      try { return String.fromCodePoint(cp); } catch (_) { return ""; }
+    })
+    .replace(/\\([^\r\n\f0-9a-fA-F])/g, "$1");
+}
+
+function sanitizeSvgStyleDeclarations(cssText) {
+  return decodeCssEscapesForSanitizer(cssText)
     .replace(/\/\*[\s\S]*?\*\//g, "")
     .replace(/@import\b[^;]*;?/gi, "")
     .replace(/expression\s*\([^)]*\)/gi, "")
-    .replace(/url\s*\(\s*(['"]?)\s*(?!#)[^)]*\)/gi, "url($1about:invalid#$1)");
+    .replace(/(?:behavior|-moz-binding)\s*:[^;"]*;?/gi, "")
+    .replace(/(?:-webkit-)?image-set\s*\([^)]*\)/gi, "none")
+    .replace(/url\s*\(\s*(['"]?)\s*(?!#)[^)]*\)/gi, "url($1about:invalid#$1)")
+    .replace(/</g, "\\3c ");
 }
 
 function scopeSvgCssBlock(cssText, scopeId) {
   const cleaned = sanitizeSvgStyleDeclarations(cssText);
   if (!scopeId) return cleaned;
   const prefix = `#${scopeId}`;
+  const isAlreadyScopedToPrefix = (sel) => {
+    if (!sel.startsWith(prefix)) return false;
+    let idx = prefix.length;
+    if (idx === sel.length) return true;
+    const first = sel[idx];
+    if (first === "+" || first === "~") return false;
+    if (first === ">") return true;
+    if (/\s/.test(first)) {
+      while (idx < sel.length && /\s/.test(sel[idx])) idx++;
+      return idx < sel.length && sel[idx] !== "+" && sel[idx] !== "~";
+    }
+    if (first !== "." && first !== ":" && first !== "[") return false;
+    let parenDepth = 0;
+    let bracketDepth = 0;
+    let quote = "";
+    while (idx < sel.length) {
+      const c = sel[idx];
+      if (quote) {
+        if (c === "\\") idx++;
+        else if (c === quote) quote = "";
+      } else if (c === '"' || c === "'") {
+        quote = c;
+      } else if (c === "[") {
+        bracketDepth++;
+      } else if (c === "]") {
+        if (bracketDepth > 0) bracketDepth--;
+      } else if (c === "(") {
+        parenDepth++;
+      } else if (c === ")") {
+        if (parenDepth > 0) parenDepth--;
+      } else if (bracketDepth === 0 && parenDepth === 0) {
+        if (c === "+" || c === "~") return false;
+        if (c === ">") return true;
+        if (/\s/.test(c)) {
+          let k = idx;
+          while (k < sel.length && /\s/.test(sel[k])) k++;
+          return k >= sel.length || (sel[k] !== "+" && sel[k] !== "~");
+        }
+      }
+      idx++;
+    }
+    return true;
+  };
   const scopeSelectorList = (selText) =>
     selText
       .split(",")
       .map((raw) => raw.trim())
       .filter(Boolean)
-      .map((sel) => {
-        if (
-          sel === prefix ||
-          sel.startsWith(prefix + " ") ||
-          sel.startsWith(prefix + ">") ||
-          sel.startsWith(prefix + ".") ||
-          sel.startsWith(prefix + ":") ||
-          sel.startsWith(prefix + "[") ||
-          sel.startsWith(prefix + "+") ||
-          sel.startsWith(prefix + "~")
-        ) {
-          return sel;
-        }
-        return `${prefix} ${sel}`;
-      })
+      .map((sel) => (isAlreadyScopedToPrefix(sel) ? sel : `${prefix} ${sel}`))
       .join(", ");
 
   let out = "";
@@ -5092,7 +5155,19 @@ function scopeSvgCssBlock(cssText, scopeId) {
     }
     if (i >= n) break;
     let headStart = i;
-    while (i < n && cleaned[i] !== "{" && cleaned[i] !== ";") i++;
+    let headQuote = "";
+    while (i < n) {
+      const ch = cleaned[i];
+      if (headQuote) {
+        if (ch === "\\" && i + 1 < n) { i += 2; continue; }
+        if (ch === headQuote || ch === "\n" || ch === "\r" || ch === "\f") headQuote = "";
+        i++;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { headQuote = ch; i++; continue; }
+      if (ch === "{" || ch === ";") break;
+      i++;
+    }
     if (i >= n) break;
     if (cleaned[i] === ";") {
       // Drop standalone at-rules such as @charset/@namespace/@import
@@ -5103,9 +5178,18 @@ function scopeSvgCssBlock(cssText, scopeId) {
     i++; // consume '{'
     const bodyStart = i;
     let depth = 1;
+    let bodyQuote = "";
     while (i < n && depth > 0) {
-      if (cleaned[i] === "{") depth++;
-      else if (cleaned[i] === "}") depth--;
+      const ch = cleaned[i];
+      if (bodyQuote) {
+        if (ch === "\\" && i + 1 < n) { i += 2; continue; }
+        if (ch === bodyQuote || ch === "\n" || ch === "\r" || ch === "\f") bodyQuote = "";
+        i++;
+        continue;
+      }
+      if (ch === '"' || ch === "'") { bodyQuote = ch; i++; continue; }
+      if (ch === "{") depth++;
+      else if (ch === "}") depth--;
       i++;
     }
     const body = cleaned.slice(bodyStart, depth === 0 ? i - 1 : i);
@@ -5141,7 +5225,7 @@ function sanitizeSVG(svgStr) {
     const elements = [svgEl, ...Array.from(svgEl.querySelectorAll("*"))];
     const hasStyleTag = elements.some((el) => (el.tagName || "").toLowerCase() === "style");
     let scopeId = typeof svgEl.getAttribute === "function" ? (svgEl.getAttribute("id") || "").trim() : "";
-    if (!/^[A-Za-z][A-Za-z0-9_-]{0,63}$/.test(scopeId)) {
+    if (!SVG_SAFE_SCOPE_ID_RE.test(scopeId)) {
       if (hasStyleTag && typeof svgEl.setAttribute === "function") {
         scopeId = `mgy-svg-${++sanitizeSvgScopeSeq}`;
         svgEl.setAttribute("id", scopeId);
@@ -5189,6 +5273,13 @@ function sanitizeSVG(svgStr) {
             continue;
           }
           el.removeAttribute(attr.name);
+          continue;
+        }
+        if (SVG_URL_PRESENTATION_ATTRS.has(name) || /(?:url|image-set)\s*\(/i.test(val)) {
+          const safeVal = sanitizeSvgStyleDeclarations(val);
+          if (safeVal !== val) {
+            el.setAttribute(attr.name, safeVal);
+          }
         }
       }
     }
@@ -5485,6 +5576,23 @@ let markdownCacheBytes = 0;
 function clearMarkdownCache() {
   markdownCache.clear();
   markdownCacheBytes = 0;
+}
+
+function clearMediaCaches() {
+  clearMarkdownCache();
+  if (typeof MERMAID_SVG_CACHE !== "undefined" && MERMAID_SVG_CACHE?.clear) MERMAID_SVG_CACHE.clear();
+  if (typeof CODE_HIGHLIGHT_CACHE !== "undefined" && CODE_HIGHLIGHT_CACHE?.clear) CODE_HIGHLIGHT_CACHE.clear();
+  if (typeof katexRenderCache !== "undefined" && katexRenderCache?.clear) katexRenderCache.clear();
+  if (typeof agentEmbedContentCache !== "undefined" && agentEmbedContentCache?.clear) agentEmbedContentCache.clear();
+  if (typeof streamingMdMemo !== "undefined" && streamingMdMemo) {
+    streamingMdMemo.sessionId = (streamingMdMemo.sessionId || 0) + 1;
+    streamingMdMemo.fullPrefix = "";
+    streamingMdMemo.prefixHtml = "";
+  }
+}
+if (typeof window !== "undefined") {
+  window.clearMarkdownCache = clearMarkdownCache;
+  window.clearMediaCaches = clearMediaCaches;
 }
 
 function setMarkdownCacheEntry(key, html) {
@@ -6019,20 +6127,38 @@ const ImageViewerManager = {
     }
   },
 
+  isSafeNavigableMediaUrl(rawUrl, { allowRasterData = false } = {}) {
+    const trimmed = String(rawUrl || "").replace(/^[\s\u00A0]+/, "");
+    if (!trimmed) return false;
+    if (allowRasterData && /^data:image\/(?:png|jpeg|jpg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon);base64,[A-Za-z0-9+/=\s]+$/i.test(trimmed)) {
+      return true;
+    }
+    if (/^blob:/i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed);
+        return parsed.protocol === "blob:";
+      } catch (_) {
+        return false;
+      }
+    }
+    return isSafeURL(trimmed);
+  },
+
   downloadImage() {
-    if (!this.currentUrl) return;
+    if (!this.isSafeNavigableMediaUrl(this.currentUrl, { allowRasterData: true })) return;
     const a = document.createElement("a");
     a.href = this.currentUrl;
     a.download = this.currentTitle || "image.png";
     a.target = "_blank";
+    a.rel = "noopener noreferrer";
     document.body.appendChild(a);
     a.click();
     a.remove();
   },
 
   openExternal() {
-    if (this.currentUrl) {
-      window.open(this.currentUrl, "_blank");
+    if (this.isSafeNavigableMediaUrl(this.currentUrl, { allowRasterData: false })) {
+      window.open(this.currentUrl, "_blank", "noopener,noreferrer");
     }
   }
 };
