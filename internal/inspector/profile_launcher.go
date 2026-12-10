@@ -193,7 +193,7 @@ func CheckExplicitProfileLauncher(rawPath, profile string) ProfileLauncherResolu
 		res.Problem = LauncherProblemNotAppBundle
 		return res
 	}
-	info, err := readAppBundleInfo(resolved)
+	info, err := readAppBundleInfo(resolved, true)
 	if err != nil {
 		res.Problem = LauncherProblemUnreadable
 		return res
@@ -277,7 +277,7 @@ func DiscoverProfileLaunchers() map[string][]string {
 				continue
 			}
 			seen[app] = true
-			info, err := readAppBundleInfo(app)
+			info, err := readAppBundleInfo(app, false)
 			if err != nil || !info.HasProfile || !info.ProfileIsString {
 				continue
 			}
@@ -342,7 +342,8 @@ func pathWithin(root, target string) bool {
 
 // readAppBundleInfo reads <app>/Contents/Info.plist. The bundle, Contents and Info.plist must be a real
 // directory, directory and regular file (no symlinks), and the plist must parse unambiguously.
-func readAppBundleInfo(app string) (appBundleInfo, error) {
+// explicit is true for a single host-configured path (see parseInfoPlist).
+func readAppBundleInfo(app string, explicit bool) (appBundleInfo, error) {
 	var info appBundleInfo
 	for _, dir := range []string{app, filepath.Join(app, "Contents")} {
 		fi, err := os.Lstat(dir)
@@ -376,15 +377,17 @@ func readAppBundleInfo(app string) (appBundleInfo, error) {
 	if len(data) > maxInfoPlistBytes {
 		return info, fmt.Errorf("%s is too large", plistPath)
 	}
-	return parseInfoPlist(data)
+	return parseInfoPlist(data, explicit)
 }
 
-// parseInfoPlist parses an XML or binary Info.plist. Binary plists that do not even contain the
-// MGYProfile key are not converted (the key name is stored verbatim), which keeps scans of a full
-// /Applications cheap; their bundle identifier is then reported as unknown.
-func parseInfoPlist(data []byte) (appBundleInfo, error) {
+// parseInfoPlist parses an XML or binary Info.plist. During discovery (explicit false), binary plists
+// that do not even contain the MGYProfile key are not converted (the key name is stored verbatim),
+// which keeps scans of a full /Applications cheap; they could never match anyway. A single
+// host-configured path (explicit true) is always converted, because MGYProfile is optional there and
+// its bundle identifier still has to be checked.
+func parseInfoPlist(data []byte, explicit bool) (appBundleInfo, error) {
 	if bytes.HasPrefix(data, []byte("bplist")) {
-		if !bytes.Contains(data, []byte(ProfileLauncherPlistKey)) {
+		if !explicit && !bytes.Contains(data, []byte(ProfileLauncherPlistKey)) {
 			return appBundleInfo{}, errors.New("binary plist without launcher key")
 		}
 		if profileLauncherGOOS != "darwin" {

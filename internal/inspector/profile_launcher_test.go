@@ -132,16 +132,57 @@ func TestParseInfoPlistBinaryOnlyConvertsWhenKeyPresent(t *testing.T) {
 		calls++
 		return []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>b.c</string><key>MGYProfile</key><string>work</string></dict></plist>`), nil
 	}
-	if _, err := parseInfoPlist([]byte("bplist00\x00CFBundleIdentifier")); err == nil || calls != 0 {
+	if _, err := parseInfoPlist([]byte("bplist00\x00CFBundleIdentifier"), false); err == nil || calls != 0 {
 		t.Fatalf("binary plist without MGYProfile must be skipped without conversion (err=%v calls=%d)", err, calls)
 	}
-	got, err := parseInfoPlist([]byte("bplist00\x00MGYProfile"))
+	got, err := parseInfoPlist([]byte("bplist00\x00MGYProfile"), false)
 	if err != nil || calls != 1 || got.Profile != "work" || got.BundleID != "b.c" {
 		t.Fatalf("binary plist with MGYProfile: got %+v err=%v calls=%d", got, err, calls)
 	}
 	plistBinaryToXML = func([]byte) ([]byte, error) { return nil, errors.New("boom") }
-	if _, err := parseInfoPlist([]byte("bplist00MGYProfile")); err == nil {
+	if _, err := parseInfoPlist([]byte("bplist00MGYProfile"), false); err == nil {
 		t.Fatalf("conversion failure must be an error")
+	}
+}
+
+// An explicitly configured launcher may omit MGYProfile, so its binary Info.plist is always converted
+// and its bundle identifier checked; discovery still skips binary plists without the key.
+func TestExplicitLauncherWithBinaryPlistWithoutProfileKey(t *testing.T) {
+	apps := realDir(t)
+	useDarwinLauncherRules(t, apps)
+	prevConv := plistBinaryToXML
+	t.Cleanup(func() { plistBinaryToXML = prevConv })
+
+	app := filepath.Join(apps, "Work Launcher.app")
+	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte("bplist00\x00CFBundleIdentifier"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	bundleID := "com.example.work-launcher"
+	calls := 0
+	plistBinaryToXML = func([]byte) ([]byte, error) {
+		calls++
+		return []byte(`<plist version="1.0"><dict><key>CFBundleIdentifier</key><string>` + bundleID + `</string></dict></plist>`), nil
+	}
+
+	if got := CheckExplicitProfileLauncher(app, "work"); got.Path != app || got.Problem != "" {
+		t.Fatalf("explicit binary-plist launcher: got %+v", got)
+	}
+	if calls != 1 {
+		t.Fatalf("explicit path must convert the binary plist once, calls=%d", calls)
+	}
+
+	bundleID = GoogleAntigravityBundleID
+	if got := CheckExplicitProfileLauncher(app, "work"); got.Path != "" || got.Problem != LauncherProblemPrimaryBundle {
+		t.Fatalf("explicit binary-plist bundle with Google's identifier must be refused, got %+v", got)
+	}
+
+	calls = 0
+	if found := DiscoverProfileLaunchers(); len(found) != 0 || calls != 0 {
+		t.Fatalf("discovery must skip binary plists without MGYProfile unconverted: %v calls=%d", found, calls)
 	}
 }
 
