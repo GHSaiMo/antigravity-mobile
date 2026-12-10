@@ -18,6 +18,8 @@ import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CallSplit
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Psychology
@@ -598,8 +600,8 @@ fun MessageBubble(
 
             // Files the user attached: the gateway appends an attachment block to the message text.
             val (userBodyText, attachedFiles) = remember(displayText) { AttachmentRules.parseBlock(displayText) }
-            val isVoiceMessage = remember(userBodyText, attachedFiles) {
-                VoiceTranscriptCleaner.isVoiceMessage(userBodyText, attachedFiles)
+            val isVoiceMessage = remember(userBodyText, attachedFiles, message.voiceChat) {
+                message.voiceChat != null || VoiceTranscriptCleaner.isVoiceMessage(userBodyText, attachedFiles)
             }
             val isScheduledTaskMessage = !isVoiceMessage && (isScheduledTaskPrompt || message.isScheduledTask) && userBodyText.isNotBlank()
 
@@ -717,115 +719,14 @@ fun MessageBubble(
             }
 
             if (isVoiceMessage) {
-                var showContextMenu by remember { mutableStateOf(false) }
-                var isVoiceExpanded by remember { mutableStateOf(false) }
-                val cleanedVoiceText = remember(userBodyText) { VoiceTranscriptCleaner.clean(userBodyText) }
-
-                Box(
-                    modifier = Modifier
-                        .shadow(
-                            elevation = 1.5.dp,
-                            shape = RoundedCornerShape(18.dp),
-                            ambientColor = Color.Black.copy(alpha = 0.04f),
-                            spotColor = Color.Black.copy(alpha = 0.10f)
-                        )
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(colors.userBubbleBg)
-                        .combinedClickable(
-                            onClick = {
-                                if (cleanedVoiceText.isNotBlank()) {
-                                    isVoiceExpanded = !isVoiceExpanded
-                                }
-                            },
-                            onLongClick = { showContextMenu = true }
-                        )
-                        .padding(horizontal = 14.dp, vertical = 10.dp)
-                ) {
-                    if (!isVoiceExpanded) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            AntigravityVoiceIcon(
-                                modifier = Modifier.size((18f * bodyScale).dp),
-                                tint = colors.userBubbleText
-                            )
-                            Text(
-                                text = "语音交互".loc,
-                                color = colors.userBubbleText,
-                                fontSize = (14f * bodyScale).sp,
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    } else {
-                        Column(
-                            modifier = Modifier.widthIn(max = 320.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                AntigravityVoiceIcon(
-                                    modifier = Modifier.size((16f * bodyScale).dp),
-                                    tint = colors.userBubbleText.copy(alpha = 0.85f)
-                                )
-                                Text(
-                                    text = "语音交互".loc,
-                                    color = colors.userBubbleText.copy(alpha = 0.85f),
-                                    fontSize = (12f * bodyScale).sp,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                            }
-                            Text(
-                                text = cleanedVoiceText,
-                                color = colors.userBubbleText,
-                                fontSize = (14.5f * bodyScale).sp,
-                                lineHeight = (20f * bodyScale).sp
-                            )
-                        }
-                    }
-
-                    DropdownMenu(
-                        expanded = showContextMenu,
-                        onDismissRequest = { showContextMenu = false },
-                        containerColor = colors.surface
-                    ) {
-                        if (cleanedVoiceText.isNotBlank()) {
-                            DropdownMenuItem(
-                                text = { Text(if (isVoiceExpanded) "折叠语音".loc else "展开详情".loc) },
-                                leadingIcon = {
-                                    Icon(
-                                        if (isVoiceExpanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
-                                        contentDescription = null
-                                    )
-                                },
-                                onClick = {
-                                    showContextMenu = false
-                                    isVoiceExpanded = !isVoiceExpanded
-                                }
-                            )
-                            DropdownMenuItem(
-                                text = { Text("复制语音内容".loc) },
-                                leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = "复制语音内容".loc) },
-                                onClick = {
-                                    showContextMenu = false
-                                    copyAll(cleanedVoiceText)
-                                }
-                            )
-                        }
-                        if (onUndoClick != null) {
-                            DropdownMenuItem(
-                                text = { Text("撤回至此步骤".loc, color = colors.accentRed) },
-                                leadingIcon = { Icon(Icons.Default.Undo, contentDescription = "撤回至此步骤".loc, tint = colors.accentRed) },
-                                onClick = {
-                                    showContextMenu = false
-                                    onUndoClick(message)
-                                }
-                            )
-                        }
-                    }
-                }
+                VoicePlanABubble(
+                    bodyText = userBodyText,
+                    voiceChat = message.voiceChat,
+                    isLive = false,
+                    bodyScale = bodyScale,
+                    onCopy = { txt -> copyAll(txt) },
+                    onUndo = if (onUndoClick != null) { { onUndoClick(message) } } else null
+                )
             } else if (isScheduledTaskMessage) {
                 var showContextMenu by remember { mutableStateOf(false) }
                 var isScheduledExpanded by remember(message.id) { mutableStateOf(false) }
@@ -1678,22 +1579,22 @@ private data class ShareCardRequest(
  */
 object VoiceTranscriptCleaner {
     private val instructionsBlockRegex = Regex(
-        """<(?:voice_instructions|instructions)>[\s\S]*?(?:</(?:voice_instructions|instructions)>|(?=<talker_agent_context>)|$)""",
+        """<(?:voice_instructions|instructions)>[\s\S]*?(?:</(?:voice_instructions|instructions)>|(?=<(?:talker_agent_context|voice_call_context|voice_barge_in_context)>)|$)""",
         RegexOption.IGNORE_CASE
     )
     private val contextBlockRegex = Regex(
-        """<talker_agent_context>([\s\S]*?)(?:</talker_agent_context>|$)""",
+        """<(?:talker_agent_context|voice_call_context|voice_barge_in_context)>([\s\S]*?)(?:</(?:talker_agent_context|voice_call_context|voice_barge_in_context)>|$)""",
         RegexOption.IGNORE_CASE
     )
     private val tagRegex = Regex(
-        """</?(?:voice_instructions|instructions|talker_agent_context)>""",
+        """</?(?:voice_instructions|instructions|talker_agent_context|voice_call_context|voice_barge_in_context)>""",
         RegexOption.IGNORE_CASE
     )
     private val timestampRegex = Regex(
         """^\[\d{4}[-/]\d{2}[-/]\d{2}[ T][^\]]+\]\s*|^\[\d{2}:\d{2}(?::\d{2})?\]\s*"""
     )
     private val roleRegex = Regex(
-        """^(user|human|me|用户|我|talker|agent|assistant|ai|智能体|助手|语音)\s*[:：]\s*""",
+        """^(user|human|me|用户|我|talker|voice|agent|assistant|ai|智能体|助手|语音)\s*[:：]\s*""",
         RegexOption.IGNORE_CASE
     )
 
@@ -1746,9 +1647,13 @@ object VoiceTranscriptCleaner {
         val trimmed = body.trim()
         return trimmed.contains("<talker_agent_context>") ||
                trimmed.contains("</talker_agent_context>") ||
+               trimmed.contains("<voice_call_context>") ||
+               trimmed.contains("</voice_call_context>") ||
+               trimmed.contains("<voice_barge_in_context>") ||
+               trimmed.contains("</voice_barge_in_context>") ||
                trimmed.contains("<voice_instructions>") ||
                trimmed.contains("</voice_instructions>") ||
-               (trimmed.contains("talker:") && (trimmed.contains("user:") || trimmed.contains("[202"))) ||
+               ((trimmed.contains("talker:") || trimmed.contains("voice:")) && (trimmed.contains("user:") || trimmed.contains("[202"))) ||
                (files.isNotEmpty() && files.all { it.ext.lowercase() in listOf("wav", "m4a", "aac", "mp3", "caf", "opus") } && trimmed.isBlank())
     }
 
@@ -1823,6 +1728,373 @@ object VoiceTranscriptCleaner {
 
         finishCurrent()
         return cleaned.joinToString("\n\n")
+    }
+}
+
+private fun formatVoiceDurationLabel(sec: Int): String? {
+    if (sec <= 0) return null
+    val mins = sec / 60
+    val rem = sec % 60
+    return if (mins > 0) {
+        "${mins}分${String.format(java.util.Locale.US, "%02d", rem)}秒"
+    } else {
+        "${rem}秒"
+    }
+}
+
+private fun formatVoiceClockHHMM(isoRaw: String?): String? {
+    val trimmed = isoRaw?.trim().orEmpty()
+    if (trimmed.isEmpty()) return null
+    val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")
+    for (pat in patterns) {
+        runCatching {
+            val inFmt = java.text.SimpleDateFormat(pat, java.util.Locale.US)
+            inFmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
+            val date = inFmt.parse(trimmed) ?: return@runCatching
+            val outFmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            return outFmt.format(date)
+        }
+    }
+    return null
+}
+
+/**
+ * 方案 A 语音通话用户气泡：默认紧凑展示图标、时长与单行摘要预览，点击原地展开完整摘要与多轮语音转录。
+ */
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@Composable
+fun VoicePlanABubble(
+    bodyText: String,
+    voiceChat: com.antigravity.mobile.data.model.VoiceChatItem? = null,
+    isLive: Boolean = false,
+    bodyScale: Float = 1f,
+    onCopy: (String) -> Unit = {},
+    onUndo: (() -> Unit)? = null
+) {
+    val colors = AntigravityTheme.colors
+    var showContextMenu by remember { mutableStateOf(false) }
+    var isVoiceExpanded by remember { mutableStateOf(false) }
+
+    val structuredLines = remember(voiceChat) {
+        voiceChat?.lines.orEmpty().mapNotNull { ln ->
+            val t = VoiceTranscriptCleaner.normalizeCJKSpacing(ln.text)
+            if (t.isBlank()) null else ln.copy(text = t)
+        }
+    }
+    val summaryLead = remember(voiceChat) { voiceChat?.summary?.trim()?.takeIf { it.isNotEmpty() } }
+    val summaryPoints = remember(voiceChat) {
+        voiceChat?.summaryPoints.orEmpty().map { it.trim() }.filter { it.isNotEmpty() }
+    }
+    val isSummaryPending = voiceChat?.summaryPending == true && summaryLead == null && summaryPoints.isEmpty()
+
+    val cleanedVoiceText = remember(bodyText, structuredLines) {
+        if (structuredLines.isNotEmpty()) {
+            structuredLines.joinToString("\n\n") { ln ->
+                if (ln.role == "work") "[${ln.text}]"
+                else "${if (ln.role == "user") "用户: ".loc else "智能体: ".loc}${ln.text}"
+            }
+        } else {
+            VoiceTranscriptCleaner.clean(bodyText)
+        }
+    }
+    val canExpand = structuredLines.isNotEmpty() || summaryLead != null || summaryPoints.isNotEmpty() || cleanedVoiceText.isNotBlank()
+    val copyableText = cleanedVoiceText.ifBlank { summaryLead ?: bodyText }
+
+    val durLabel = remember(voiceChat?.durationSec) { formatVoiceDurationLabel(voiceChat?.durationSec ?: 0) }
+    val startClock = remember(voiceChat?.startedAt) { formatVoiceClockHHMM(voiceChat?.startedAt) }
+
+    val collapsedHeader = when {
+        isLive && durLabel != null -> "${"语音通话中".loc} · $durLabel"
+        isLive -> "语音通话中".loc
+        durLabel != null -> "${"语音通话".loc} · $durLabel"
+        voiceChat != null -> "语音通话".loc
+        else -> "语音交互".loc
+    }
+    val expandedHeader = buildList {
+        add(if (isLive) "语音通话中".loc else if (voiceChat != null) "语音通话".loc else "语音交互".loc)
+        if (startClock != null) add(startClock)
+        if (durLabel != null) add(durLabel)
+    }.joinToString(" · ")
+
+    val collapsedPreview: String? = remember(summaryLead, isLive, isSummaryPending, structuredLines) {
+        when {
+            summaryLead != null -> summaryLead
+            isLive -> structuredLines.lastOrNull { it.role == "user" || it.role == "ai" }?.let {
+                "${if (it.role == "user") "我".loc else "AI"}：${it.text}"
+            }
+            isSummaryPending -> structuredLines.firstOrNull { it.role == "user" }?.text ?: "正在生成通话摘要…".loc
+            else -> structuredLines.firstOrNull { it.role == "user" }?.text
+                ?: structuredLines.firstOrNull { it.role == "ai" }?.text
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .shadow(
+                elevation = 1.5.dp,
+                shape = RoundedCornerShape(18.dp),
+                ambientColor = Color.Black.copy(alpha = 0.04f),
+                spotColor = Color.Black.copy(alpha = 0.10f)
+            )
+            .clip(RoundedCornerShape(18.dp))
+            .background(colors.userBubbleBg)
+            .animateContentSize()
+            .combinedClickable(
+                onClick = {
+                    if (canExpand) {
+                        isVoiceExpanded = !isVoiceExpanded
+                    }
+                },
+                onLongClick = { showContextMenu = true }
+            )
+            .padding(horizontal = 14.dp, vertical = if (isVoiceExpanded) 12.dp else 10.dp)
+    ) {
+        if (!isVoiceExpanded) {
+            Column(
+                modifier = if (collapsedPreview != null) Modifier.widthIn(max = 276.dp) else Modifier,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AntigravityVoiceIcon(
+                        modifier = Modifier.size((17f * bodyScale).dp),
+                        tint = colors.userBubbleText
+                    )
+                    Text(
+                        text = collapsedHeader,
+                        color = colors.userBubbleText,
+                        fontSize = (14f * bodyScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = if (collapsedPreview != null) Modifier.weight(1f, fill = false) else Modifier
+                    )
+                    if (canExpand) {
+                        Icon(
+                            imageVector = Icons.Default.ExpandMore,
+                            contentDescription = null,
+                            tint = colors.userBubbleText.copy(alpha = 0.75f),
+                            modifier = Modifier.size((16f * bodyScale).dp)
+                        )
+                    }
+                }
+                if (!collapsedPreview.isNullOrBlank()) {
+                    Text(
+                        text = collapsedPreview,
+                        color = colors.userBubbleText.copy(alpha = 0.84f),
+                        fontSize = (12.5f * bodyScale).sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
+            Column(
+                modifier = Modifier.widthIn(max = 336.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    AntigravityVoiceIcon(
+                        modifier = Modifier.size((16f * bodyScale).dp),
+                        tint = colors.userBubbleText.copy(alpha = 0.92f)
+                    )
+                    Text(
+                        text = expandedHeader,
+                        color = colors.userBubbleText.copy(alpha = 0.92f),
+                        fontSize = (12.5f * bodyScale).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.Default.ExpandLess,
+                        contentDescription = null,
+                        tint = colors.userBubbleText.copy(alpha = 0.75f),
+                        modifier = Modifier.size((16f * bodyScale).dp)
+                    )
+                }
+
+                if (summaryLead != null || summaryPoints.isNotEmpty() || isSummaryPending) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(colors.userBubbleText.copy(alpha = 0.14f))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Text(
+                            text = "通话摘要".loc,
+                            color = colors.userBubbleText.copy(alpha = 0.75f),
+                            fontSize = (11f * bodyScale).sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (summaryLead != null) {
+                            Text(
+                                text = summaryLead,
+                                color = colors.userBubbleText,
+                                fontSize = (13f * bodyScale).sp,
+                                fontWeight = FontWeight.Medium,
+                                lineHeight = (18.5f * bodyScale).sp
+                            )
+                        } else if (isSummaryPending) {
+                            Text(
+                                text = "正在生成通话摘要…".loc,
+                                color = colors.userBubbleText.copy(alpha = 0.82f),
+                                fontSize = (12.5f * bodyScale).sp
+                            )
+                        }
+                        summaryPoints.forEach { pt ->
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .padding(top = 7.dp)
+                                        .size(4.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.userBubbleText.copy(alpha = 0.72f))
+                                )
+                                Text(
+                                    text = pt,
+                                    color = colors.userBubbleText.copy(alpha = 0.90f),
+                                    fontSize = (12.5f * bodyScale).sp,
+                                    lineHeight = (17.5f * bodyScale).sp
+                                )
+                            }
+                        }
+                    }
+                }
+
+                if (structuredLines.isNotEmpty()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        structuredLines.forEach { line ->
+                            if (line.role == "work") {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 1.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    HorizontalDivider(
+                                        modifier = Modifier.weight(1f),
+                                        thickness = 0.5.dp,
+                                        color = colors.userBubbleText.copy(alpha = 0.25f)
+                                    )
+                                    Text(
+                                        text = line.text,
+                                        color = colors.userBubbleText.copy(alpha = 0.78f),
+                                        fontSize = (11f * bodyScale).sp,
+                                        fontWeight = FontWeight.Medium
+                                    )
+                                    HorizontalDivider(
+                                        modifier = Modifier.weight(1f),
+                                        thickness = 0.5.dp,
+                                        color = colors.userBubbleText.copy(alpha = 0.25f)
+                                    )
+                                }
+                            } else {
+                                Column(verticalArrangement = Arrangement.spacedBy(2.5.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        val isUserLine = line.role == "user"
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(999.dp))
+                                                .background(
+                                                    if (isUserLine) colors.userBubbleText.copy(alpha = 0.92f)
+                                                    else colors.userBubbleText.copy(alpha = 0.22f)
+                                                )
+                                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                        ) {
+                                            Text(
+                                                text = if (isUserLine) "我".loc else "AI",
+                                                color = if (isUserLine) colors.userBubbleBg else colors.userBubbleText,
+                                                fontSize = (10.5f * bodyScale).sp,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                        val clk = formatVoiceClockHHMM(line.time)
+                                        if (clk != null) {
+                                            Text(
+                                                text = clk,
+                                                color = colors.userBubbleText.copy(alpha = 0.65f),
+                                                fontSize = (10.5f * bodyScale).sp,
+                                                fontFamily = FontFamily.Monospace
+                                            )
+                                        }
+                                    }
+                                    Text(
+                                        text = line.text,
+                                        color = colors.userBubbleText,
+                                        fontSize = (13.5f * bodyScale).sp,
+                                        lineHeight = (19f * bodyScale).sp
+                                    )
+                                }
+                            }
+                        }
+                    }
+                } else if (cleanedVoiceText.isNotBlank()) {
+                    Text(
+                        text = cleanedVoiceText,
+                        color = colors.userBubbleText,
+                        fontSize = (14f * bodyScale).sp,
+                        lineHeight = (20f * bodyScale).sp
+                    )
+                }
+            }
+        }
+
+        DropdownMenu(
+            expanded = showContextMenu,
+            onDismissRequest = { showContextMenu = false },
+            containerColor = colors.surface
+        ) {
+            if (canExpand) {
+                DropdownMenuItem(
+                    text = { Text(if (isVoiceExpanded) "折叠语音".loc else "展开详情".loc) },
+                    leadingIcon = {
+                        Icon(
+                            if (isVoiceExpanded) Icons.Default.UnfoldLess else Icons.Default.UnfoldMore,
+                            contentDescription = null
+                        )
+                    },
+                    onClick = {
+                        showContextMenu = false
+                        isVoiceExpanded = !isVoiceExpanded
+                    }
+                )
+                if (copyableText.isNotBlank()) {
+                    DropdownMenuItem(
+                        text = { Text("复制语音内容".loc) },
+                        leadingIcon = { Icon(Icons.Default.ContentCopy, contentDescription = "复制语音内容".loc) },
+                        onClick = {
+                            showContextMenu = false
+                            onCopy(copyableText)
+                        }
+                    )
+                }
+            }
+            if (onUndo != null) {
+                DropdownMenuItem(
+                    text = { Text("撤回至此步骤".loc, color = colors.accentRed) },
+                    leadingIcon = { Icon(Icons.Default.Undo, contentDescription = "撤回至此步骤".loc, tint = colors.accentRed) },
+                    onClick = {
+                        showContextMenu = false
+                        onUndo()
+                    }
+                )
+            }
+        }
     }
 }
 

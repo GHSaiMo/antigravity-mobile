@@ -68,7 +68,8 @@ extension APIClient {
                 thinkingDuration: item.thinkingDuration,
                 thinkingBlocks: item.thinkingBlocks,
                 toolDetails: item.toolDetails,
-                isScheduledTask: item.isScheduledTask
+                isScheduledTask: item.isScheduledTask,
+                voiceChat: item.voiceChat
             )
         }
 

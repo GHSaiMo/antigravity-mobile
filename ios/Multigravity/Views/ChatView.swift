@@ -995,12 +995,14 @@ public struct ChatView: View {
             .onChange(of: voiceCall.callState) { _, newState in
                 handleVoiceCallStateChange(newState)
             }
-            .onChange(of: voiceCall.isInCall) { _, inCall in
+            .onChange(of: voiceCall.isInCall) { wasInCall, inCall in
                 if inCall {
                     showVoiceTroubleshootBubble = false
                     if isInputExpanded {
                         isInputExpanded = false
                     }
+                } else if wasInCall {
+                    Task { await viewModel.refreshAfterVoiceCall() }
                 }
             }
             .onChange(of: viewModel.activeModel) { _, _ in

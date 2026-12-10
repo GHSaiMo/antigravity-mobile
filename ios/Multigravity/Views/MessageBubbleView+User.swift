@@ -8,7 +8,7 @@ extension MessageBubbleView {
     
     var userBubble: some View {
         let parsed = AttachmentRules.parseBlock(message.content)
-        let isVoiceMessage = VoiceTranscriptCleaner.isVoiceMessage(body: parsed.body, files: parsed.files)
+        let isVoiceMessage = message.voiceChat != nil || VoiceTranscriptCleaner.isVoiceMessage(body: parsed.body, files: parsed.files)
         let isScheduledTaskMessage = !isVoiceMessage && (isScheduledTaskPrompt || message.isScheduledTask == true) && !parsed.body.isEmpty
         let attachmentItems = userAttachmentItems
 
@@ -69,7 +69,11 @@ extension MessageBubbleView {
             }
             
             if isVoiceMessage {
-                VoiceInteractionUserBubble(bodyText: parsed.body, onCopy: { copyWholeText(parsed.body) })
+                VoiceInteractionUserBubble(
+                    bodyText: parsed.body,
+                    voiceChat: message.voiceChat,
+                    onCopy: { copyWholeText(parsed.body) }
+                )
             } else if isScheduledTaskMessage {
                 ScheduledTaskUserBubble(
                     bodyText: parsed.body,
@@ -111,6 +115,17 @@ extension MessageBubbleView {
                 }
                 let userExportText: String = {
                     if isVoiceMessage {
+                        if let vc = message.voiceChat, let lines = vc.lines, !lines.isEmpty {
+                            let body = lines.map { ln -> String in
+                                if ln.role == "work" { return "[\(ln.text)]" }
+                                let role = (ln.role == "user") ? String(localized: "用户: ") : String(localized: "智能体: ")
+                                return "\(role)\(VoiceTranscriptCleaner.normalizeCJKSpacing(ln.text))"
+                            }.joined(separator: "\n\n")
+                            if let summary = vc.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty {
+                                return "\(summary)\n\n\(body)"
+                            }
+                            return body
+                        }
                         let cleaned = VoiceTranscriptCleaner.clean(parsed.body)
                         return cleaned.isEmpty ? parsed.body : cleaned
                     }
@@ -699,22 +714,22 @@ private struct UserAsyncImageBubbleView: View {
 /// 清洗语音交互中的协议标签（<talker_agent_context>、<voice_instructions> 等）、时间戳与说明性文本，提取干净自然的用户与智能体语音对话。
 enum VoiceTranscriptCleaner {
     static let instructionsBlockRegex = try? NSRegularExpression(
-        pattern: #"<(?:voice_instructions|instructions)>[\s\S]*?(?:</(?:voice_instructions|instructions)>|(?=<talker_agent_context>)|$)"#,
+        pattern: #"<(?:voice_instructions|instructions)>[\s\S]*?(?:</(?:voice_instructions|instructions)>|(?=<(?:talker_agent_context|voice_call_context|voice_barge_in_context)>)|$)"#,
         options: .caseInsensitive
     )
     static let contextBlockRegex = try? NSRegularExpression(
-        pattern: #"<talker_agent_context>([\s\S]*?)(?:</talker_agent_context>|$)"#,
+        pattern: #"<(?:talker_agent_context|voice_call_context|voice_barge_in_context)>([\s\S]*?)(?:</(?:talker_agent_context|voice_call_context|voice_barge_in_context)>|$)"#,
         options: .caseInsensitive
     )
     static let tagRegex = try? NSRegularExpression(
-        pattern: #"</?(?:voice_instructions|instructions|talker_agent_context)>"#,
+        pattern: #"</?(?:voice_instructions|instructions|talker_agent_context|voice_call_context|voice_barge_in_context)>"#,
         options: .caseInsensitive
     )
     static let timestampRegex = try? NSRegularExpression(
         pattern: #"^\[\d{4}[-/]\d{2}[-/]\d{2}[ T][^\]]+\]\s*|^\[\d{2}:\d{2}(?::\d{2})?\]\s*"#
     )
     static let roleRegex = try? NSRegularExpression(
-        pattern: #"^(user|human|me|用户|我|talker|agent|assistant|ai|智能体|助手|语音)\s*[:：]\s*"#,
+        pattern: #"^(user|human|me|用户|我|talker|voice|agent|assistant|ai|智能体|助手|语音)\s*[:：]\s*"#,
         options: .caseInsensitive
     )
 
@@ -767,10 +782,16 @@ enum VoiceTranscriptCleaner {
         if trimmed.contains("<talker_agent_context>") || trimmed.contains("</talker_agent_context>") {
             return true
         }
+        if trimmed.contains("<voice_call_context>") || trimmed.contains("</voice_call_context>") {
+            return true
+        }
+        if trimmed.contains("<voice_barge_in_context>") || trimmed.contains("</voice_barge_in_context>") {
+            return true
+        }
         if trimmed.contains("<voice_instructions>") || trimmed.contains("</voice_instructions>") {
             return true
         }
-        if trimmed.contains("talker:") && (trimmed.contains("user:") || trimmed.contains("[202")) {
+        if (trimmed.contains("talker:") || trimmed.contains("voice:")) && (trimmed.contains("user:") || trimmed.contains("[202")) {
             return true
         }
         if !files.isEmpty && files.allSatisfy({ ["wav", "m4a", "aac", "mp3", "caf", "opus"].contains($0.ext.lowercased()) }) && trimmed.isEmpty {
@@ -876,25 +897,165 @@ enum VoiceTranscriptCleaner {
     }
 }
 
-/// 语音交互用户气泡：默认显示 Antigravity 专属 Voice 图标，点击可展开查看清洗后的对话详情
+/// 方案 A 语音通话用户气泡：默认紧凑展示图标、通话时长与单行摘要预览，点击原地展开完整摘要与多轮语音转录。
 struct VoiceInteractionUserBubble: View {
     let bodyText: String
+    let voiceChat: VoiceChatItem?
+    let isLive: Bool
     let onCopy: () -> Void
     @Environment(\.isShareExport) private var isShareExport
     @State private var isExpanded: Bool = false
+
+    init(
+        bodyText: String,
+        voiceChat: VoiceChatItem? = nil,
+        isLive: Bool = false,
+        onCopy: @escaping () -> Void
+    ) {
+        self.bodyText = bodyText
+        self.voiceChat = voiceChat
+        self.isLive = isLive
+        self.onCopy = onCopy
+    }
 
     private var bodyScale: CGFloat {
         isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale
     }
 
+    private var structuredLines: [VoiceChatLineItem] {
+        guard let lines = voiceChat?.lines, !lines.isEmpty else { return [] }
+        return lines.compactMap { ln in
+            let text = VoiceTranscriptCleaner.normalizeCJKSpacing(ln.text)
+            guard !text.isEmpty else { return nil }
+            return VoiceChatLineItem(role: ln.role, text: text, time: ln.time, spokenChars: ln.spokenChars)
+        }
+    }
+
+    private var summaryLead: String? {
+        guard let s = voiceChat?.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !s.isEmpty else {
+            return nil
+        }
+        return s
+    }
+
+    private var summaryPoints: [String] {
+        (voiceChat?.summaryPoints ?? [])
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { !$0.isEmpty }
+    }
+
+    private var isSummaryPending: Bool {
+        voiceChat?.summaryPending == true && summaryLead == nil && summaryPoints.isEmpty
+    }
+
     private var cleanedText: String {
-        VoiceTranscriptCleaner.clean(bodyText)
+        if !structuredLines.isEmpty {
+            return structuredLines.compactMap { ln -> String? in
+                if ln.role == "work" { return "[\(ln.text)]" }
+                let prefix = (ln.role == "user") ? String(localized: "用户: ") : String(localized: "智能体: ")
+                return "\(prefix)\(ln.text)"
+            }.joined(separator: "\n\n")
+        }
+        return VoiceTranscriptCleaner.clean(bodyText)
+    }
+
+    private var canExpand: Bool {
+        !structuredLines.isEmpty || summaryLead != nil || !summaryPoints.isEmpty || !cleanedText.isEmpty
+    }
+
+    private var formattedDuration: String? {
+        guard let sec = voiceChat?.durationSec, sec > 0 else { return nil }
+        let mins = sec / 60
+        let rem = sec % 60
+        if mins > 0 {
+            return String(localized: "\(mins)分\(String(format: "%02d", rem))秒")
+        }
+        return String(localized: "\(rem)秒")
+    }
+
+    private var formattedStartClock: String? {
+        guard let raw = voiceChat?.startedAt, let date = Self.parseISO(raw) else { return nil }
+        return Self.hhmmFormatter.string(from: date)
+    }
+
+    private var collapsedHeaderTitle: String {
+        if isLive {
+            if let dur = formattedDuration {
+                return String(localized: "语音通话中 · \(dur)")
+            }
+            return String(localized: "语音通话中")
+        }
+        if let dur = formattedDuration {
+            return String(localized: "语音通话 · \(dur)")
+        }
+        if voiceChat != nil {
+            return String(localized: "语音通话")
+        }
+        return String(localized: "语音交互")
+    }
+
+    private var expandedHeaderTitle: String {
+        var parts: [String] = [isLive ? String(localized: "语音通话中") : (voiceChat != nil ? String(localized: "语音通话") : String(localized: "语音交互"))]
+        if let clk = formattedStartClock {
+            parts.append(clk)
+        }
+        if let dur = formattedDuration {
+            parts.append(dur)
+        }
+        return parts.joined(separator: " · ")
+    }
+
+    private var collapsedPreviewLine: String? {
+        if let lead = summaryLead {
+            return lead
+        }
+        if isLive, let lastSpoken = structuredLines.last(where: { $0.role == "user" || $0.role == "ai" }) {
+            let speaker = (lastSpoken.role == "user") ? String(localized: "我") : "AI"
+            return "\(speaker)：\(lastSpoken.text)"
+        }
+        if isSummaryPending {
+            if let firstUser = structuredLines.first(where: { $0.role == "user" }) {
+                return firstUser.text
+            }
+            return String(localized: "正在生成通话摘要…")
+        }
+        if let firstUser = structuredLines.first(where: { $0.role == "user" }) {
+            return firstUser.text
+        }
+        if let firstAny = structuredLines.first(where: { $0.role == "ai" }) {
+            return firstAny.text
+        }
+        return nil
+    }
+
+    private static let hhmmFormatter: DateFormatter = {
+        let df = DateFormatter()
+        df.dateFormat = "HH:mm"
+        return df
+    }()
+
+    private static func parseISO(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let f1 = ISO8601DateFormatter()
+        f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f1.date(from: trimmed) { return d }
+        let f2 = ISO8601DateFormatter()
+        f2.formatOptions = [.withInternetDateTime]
+        return f2.date(from: trimmed)
+    }
+
+    private static func shortClock(_ raw: String?) -> String? {
+        guard let raw, let d = parseISO(raw) else { return nil }
+        return hhmmFormatter.string(from: d)
     }
 
     var body: some View {
         let scale = bodyScale
+        let copyableText = cleanedText.isEmpty ? (summaryLead ?? bodyText) : cleanedText
         Button {
-            if !cleanedText.isEmpty {
+            if canExpand {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 withAnimation(.easeInOut(duration: 0.2)) {
                     isExpanded.toggle()
                 }
@@ -902,41 +1063,151 @@ struct VoiceInteractionUserBubble: View {
         } label: {
             Group {
                 if !isExpanded {
-                    HStack(spacing: 6) {
-                        AntigravityVoiceShape()
-                            .fill(Color.white)
-                            .frame(width: 18 * scale, height: 18 * scale)
-                        Text("语音交互")
-                            .font(.system(size: 14 * scale, weight: .medium))
-                            .foregroundColor(.white)
-                    }
-                } else {
-                    VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 5) {
                         HStack(spacing: 6) {
                             AntigravityVoiceShape()
-                                .fill(Color.white.opacity(0.85))
-                                .frame(width: 16 * scale, height: 16 * scale)
-                            Text("语音交互")
-                                .font(.system(size: 12 * scale, weight: .semibold))
-                                .foregroundColor(.white.opacity(0.85))
+                                .fill(Color.white)
+                                .frame(width: 17 * scale, height: 17 * scale)
+                            Text(collapsedHeaderTitle)
+                                .font(.system(size: 14 * scale, weight: .semibold))
+                                .foregroundColor(.white)
+                                .monospacedDigit()
+                            if canExpand {
+                                Spacer(minLength: 4)
+                                Image(systemName: "chevron.down")
+                                    .font(.system(size: 11 * scale, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.75))
+                            }
                         }
-                        Text(cleanedText)
-                            .font(.system(size: 14.5 * scale))
-                            .foregroundColor(.white)
-                            .lineSpacing(3 * scale)
-                            .multilineTextAlignment(.leading)
+                        if let preview = collapsedPreviewLine, !preview.isEmpty {
+                            Text(preview)
+                                .font(.system(size: 12.5 * scale))
+                                .foregroundColor(.white.opacity(0.84))
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                        }
                     }
-                    .frame(maxWidth: 320, alignment: .leading)
+                    .frame(maxWidth: collapsedPreviewLine != nil ? 276 : nil, alignment: .leading)
+                } else {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack(spacing: 6) {
+                            AntigravityVoiceShape()
+                                .fill(Color.white.opacity(0.92))
+                                .frame(width: 16 * scale, height: 16 * scale)
+                            Text(expandedHeaderTitle)
+                                .font(.system(size: 12.5 * scale, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.92))
+                                .monospacedDigit()
+                            Spacer(minLength: 4)
+                            Image(systemName: "chevron.up")
+                                .font(.system(size: 11 * scale, weight: .semibold))
+                                .foregroundColor(.white.opacity(0.75))
+                        }
+
+                        if summaryLead != nil || !summaryPoints.isEmpty || isSummaryPending {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("通话摘要")
+                                    .font(.system(size: 11 * scale, weight: .semibold))
+                                    .foregroundColor(.white.opacity(0.75))
+                                if let lead = summaryLead {
+                                    Text(lead)
+                                        .font(.system(size: 13 * scale, weight: .medium))
+                                        .foregroundColor(.white)
+                                        .lineSpacing(2.5 * scale)
+                                        .multilineTextAlignment(.leading)
+                                } else if isSummaryPending {
+                                    Text("正在生成通话摘要…")
+                                        .font(.system(size: 12.5 * scale))
+                                        .foregroundColor(.white.opacity(0.82))
+                                }
+                                ForEach(summaryPoints, id: \.self) { point in
+                                    HStack(alignment: .top, spacing: 6) {
+                                        Circle()
+                                            .fill(Color.white.opacity(0.72))
+                                            .frame(width: 4, height: 4)
+                                            .padding(.top, 6.5)
+                                        Text(point)
+                                            .font(.system(size: 12.5 * scale))
+                                            .foregroundColor(.white.opacity(0.90))
+                                            .lineSpacing(2 * scale)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                }
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 8)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.white.opacity(0.14))
+                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                        }
+
+                        if !structuredLines.isEmpty {
+                            VStack(alignment: .leading, spacing: 9) {
+                                ForEach(Array(structuredLines.enumerated()), id: \.offset) { _, line in
+                                    if line.role == "work" {
+                                        HStack(spacing: 6) {
+                                            Rectangle()
+                                                .fill(Color.white.opacity(0.25))
+                                                .frame(height: 0.5)
+                                            Text(line.text)
+                                                .font(.system(size: 11 * scale, weight: .medium))
+                                                .foregroundColor(.white.opacity(0.78))
+                                                .fixedSize()
+                                            Rectangle()
+                                                .fill(Color.white.opacity(0.25))
+                                                .frame(height: 0.5)
+                                        }
+                                        .padding(.vertical, 1)
+                                    } else {
+                                        VStack(alignment: .leading, spacing: 2.5) {
+                                            HStack(spacing: 5) {
+                                                Text(line.role == "user" ? String(localized: "我") : "AI")
+                                                    .font(.system(size: 10.5 * scale, weight: .bold))
+                                                    .foregroundColor(line.role == "user" ? .indigo : .white)
+                                                    .padding(.horizontal, 5.5)
+                                                    .padding(.vertical, 1.5)
+                                                    .background(
+                                                        Capsule().fill(
+                                                            line.role == "user"
+                                                                ? Color.white.opacity(0.92)
+                                                                : Color.white.opacity(0.22)
+                                                        )
+                                                    )
+                                                if let clk = Self.shortClock(line.time) {
+                                                    Text(clk)
+                                                        .font(.system(size: 10.5 * scale, design: .monospaced))
+                                                        .foregroundColor(.white.opacity(0.65))
+                                                }
+                                            }
+                                            Text(line.text)
+                                                .font(.system(size: 13.5 * scale))
+                                                .foregroundColor(.white)
+                                                .lineSpacing(2.5 * scale)
+                                                .multilineTextAlignment(.leading)
+                                                .fixedSize(horizontal: false, vertical: true)
+                                        }
+                                    }
+                                }
+                            }
+                        } else if !cleanedText.isEmpty {
+                            Text(cleanedText)
+                                .font(.system(size: 14 * scale))
+                                .foregroundColor(.white)
+                                .lineSpacing(3 * scale)
+                                .multilineTextAlignment(.leading)
+                        }
+                    }
+                    .frame(maxWidth: 336, alignment: .leading)
                 }
             }
             .padding(.horizontal, 14)
-            .padding(.vertical, 10)
+            .padding(.vertical, isExpanded ? 12 : 10)
             .background(Color.indigo)
             .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
         }
         .buttonStyle(.plain)
         .contextMenu {
-            if !cleanedText.isEmpty {
+            if canExpand {
                 Button {
                     withAnimation {
                         isExpanded.toggle()
@@ -944,10 +1215,12 @@ struct VoiceInteractionUserBubble: View {
                 } label: {
                     Label(isExpanded ? String(localized: "折叠语音") : String(localized: "展开详情"), systemImage: isExpanded ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right")
                 }
-                Button {
-                    UIPasteboard.general.string = cleanedText
-                } label: {
-                    Label("复制语音内容", systemImage: "doc.on.doc")
+                if !copyableText.isEmpty {
+                    Button {
+                        UIPasteboard.general.string = copyableText
+                    } label: {
+                        Label("复制语音内容", systemImage: "doc.on.doc")
+                    }
                 }
             }
         }

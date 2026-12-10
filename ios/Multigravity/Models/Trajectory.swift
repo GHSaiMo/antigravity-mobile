@@ -780,6 +780,48 @@ public struct AnsweredQuestionItem: Codable, Sendable, Hashable {
 }
 
 // Clean model for SwiftUI chat view
+public nonisolated struct VoiceChatLineItem: Codable, Hashable, Sendable {
+    public let role: String // "user" | "ai" | "work" | "handoff"
+    public let text: String
+    public let time: String?
+    public let spokenChars: Int?
+
+    public init(role: String, text: String, time: String? = nil, spokenChars: Int? = nil) {
+        self.role = role
+        self.text = text
+        self.time = time
+        self.spokenChars = spokenChars
+    }
+}
+
+public nonisolated struct VoiceChatItem: Codable, Hashable, Sendable {
+    public let startedAt: String?
+    public let stoppedAt: String?
+    public let durationSec: Int?
+    public let summary: String?
+    public let summaryPoints: [String]?
+    public let summaryPending: Bool?
+    public let lines: [VoiceChatLineItem]?
+
+    public init(
+        startedAt: String? = nil,
+        stoppedAt: String? = nil,
+        durationSec: Int? = nil,
+        summary: String? = nil,
+        summaryPoints: [String]? = nil,
+        summaryPending: Bool? = nil,
+        lines: [VoiceChatLineItem]? = nil
+    ) {
+        self.startedAt = startedAt
+        self.stoppedAt = stoppedAt
+        self.durationSec = durationSec
+        self.summary = summary
+        self.summaryPoints = summaryPoints
+        self.summaryPending = summaryPending
+        self.lines = lines
+    }
+}
+
 public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
     public let id: String
     public let sender: MessageSender
@@ -823,6 +865,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
     public let toolDetails: [ToolDetailItem]?
     /// 是否为定时任务自动下发的首条提示词气泡（默认折叠为闹钟占位，点击可展开完整提示词）
     public let isScheduledTask: Bool?
+    /// 实时语音通话记录与摘要（Antigravity 2.38+ `/voice/chats` 聚合，按方案 A 紧凑气泡呈现）
+    public let voiceChat: VoiceChatItem?
 
     /// Stable SwiftUI row identity across optimistic ("optimistic-<cid>") -> confirmed ("step-N")
     /// transitions so newly sent user bubbles never unmount/remount or flicker when confirmed.
@@ -963,7 +1007,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         thinkingDuration: String? = nil,
         thinkingBlocks: [ThinkingBlockItem]? = nil,
         toolDetails: [ToolDetailItem]? = nil,
-        isScheduledTask: Bool? = nil
+        isScheduledTask: Bool? = nil,
+        voiceChat: VoiceChatItem? = nil
     ) {
         self.model = model
         self.modelName = modelName
@@ -983,6 +1028,7 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
         self.thinkingBlocks = thinkingBlocks
         self.toolDetails = toolDetails
         self.isScheduledTask = isScheduledTask
+        self.voiceChat = voiceChat
         self.id = id
         self.sender = sender
         self.content = content
@@ -1105,7 +1151,8 @@ public struct ChatMessage: Identifiable, Hashable, Sendable, Codable {
             thinkingDuration: thinkingDuration,
             thinkingBlocks: thinkingBlocks,
             toolDetails: toolDetails,
-            isScheduledTask: isScheduledTask
+            isScheduledTask: isScheduledTask,
+            voiceChat: voiceChat
         )
     }
 

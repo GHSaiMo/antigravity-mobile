@@ -348,6 +348,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
         public let errorKind: String?
         public let isOverflow: Bool?
         public let isScheduledTask: Bool?
+        public let voiceChat: VoiceChatItem?
         /// delta=2 append-only streaming fields (UTF-16 code unit base length + appended suffix).
         public let textAppend: String?
         public let textBaseLen: Int?
@@ -360,7 +361,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             case media, imageUrls, artifacts, stepIndex, attemptCount, maxAttempts
             case model, modelName, timestamp, completedAt, durationMs
             case subagent, workflow, stepPlan, answeredQuestion, slashCommands
-            case clientMessageId, errorKind, isOverflow, isScheduledTask
+            case clientMessageId, errorKind, isOverflow, isScheduledTask, voiceChat
             case textAppend, textBaseLen, thinkingAppend, thinkingBaseLen
         }
 
@@ -398,6 +399,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             self.errorKind = try c.decodeIfPresent(String.self, forKey: .errorKind)
             self.isOverflow = try c.decodeIfPresent(Bool.self, forKey: .isOverflow)
             self.isScheduledTask = try c.decodeIfPresent(Bool.self, forKey: .isScheduledTask)
+            self.voiceChat = try c.decodeIfPresent(VoiceChatItem.self, forKey: .voiceChat)
             self.textAppend = try c.decodeIfPresent(String.self, forKey: .textAppend)
             self.textBaseLen = try c.decodeIfPresent(Int.self, forKey: .textBaseLen)
             self.thinkingAppend = try c.decodeIfPresent(String.self, forKey: .thinkingAppend)
@@ -436,6 +438,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             errorKind: String? = nil,
             isOverflow: Bool? = nil,
             isScheduledTask: Bool? = nil,
+            voiceChat: VoiceChatItem? = nil,
             textAppend: String? = nil,
             textBaseLen: Int? = nil,
             thinkingAppend: String? = nil,
@@ -472,6 +475,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
             self.errorKind = errorKind
             self.isOverflow = isOverflow
             self.isScheduledTask = isScheduledTask
+            self.voiceChat = voiceChat
             self.textAppend = textAppend
             self.textBaseLen = textBaseLen
             self.thinkingAppend = thinkingAppend
@@ -546,6 +550,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
                 errorKind: errorKind ?? prev.errorKind,
                 isOverflow: isOverflow ?? prev.isOverflow,
                 isScheduledTask: isScheduledTask ?? prev.isScheduledTask,
+                voiceChat: voiceChat ?? prev.voiceChat,
                 textAppend: nil,
                 textBaseLen: nil,
                 thinkingAppend: nil,

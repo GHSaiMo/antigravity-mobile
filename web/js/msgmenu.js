@@ -490,7 +490,7 @@ function initMessageActions() {
       closeMessageActions();
       return;
     }
-    if (bubble.classList.contains("scheduled-task-bubble")) {
+    if (bubble.classList.contains("scheduled-task-bubble") || bubble.classList.contains("voice-call-bubble")) {
       if (e.target.closest("a, button, img, video, code.inline-code, mark.md-highlight, .thumbnail-card, .slash-skill-link")) return;
       const sel = window.getSelection && window.getSelection();
       if (sel && !sel.isCollapsed && sel.toString().length > 0) return;
@@ -521,7 +521,7 @@ function initMessageActions() {
 
   stream.addEventListener("keydown", (e) => {
     if (e.key !== "Enter" && e.key !== " ") return;
-    const bubble = e.target.closest?.(".scheduled-task-bubble");
+    const bubble = e.target.closest?.(".scheduled-task-bubble, .voice-call-bubble");
     if (!bubble) return;
     e.preventDefault();
     const expanded = bubble.classList.toggle("expanded");

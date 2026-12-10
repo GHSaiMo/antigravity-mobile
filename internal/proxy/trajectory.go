@@ -215,6 +215,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 	}
 
 	details := p.ParseTrajectoryDetailsCached(rawResp)
+	p.enrichDetailsWithVoiceChats(r.Context(), cascadeID, port, token, &details, false)
 	if !isMetaOnly && !details.IsScheduledTask && details.ParentConversation == "" {
 		parentBranchID := ""
 		if details.BranchOrigin != nil {

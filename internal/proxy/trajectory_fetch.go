@@ -103,7 +103,7 @@ func isCachedTrajectoryFreshAgainstRawSummary(rawSummary json.RawMessage, fetche
 	if data.NumTotalSteps > cachedSteps {
 		cachedSteps = data.NumTotalSteps
 	}
-	if sum.StepCount > 0 && cachedSteps > 0 && sum.StepCount != cachedSteps {
+	if sum.StepCount > 0 && sum.StepCount != cachedSteps {
 		return false
 	}
 	return true
@@ -1595,6 +1595,10 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		}
 		// Drain trailing whitespace/newline so the keep-alive connection stays reusable.
 		_, _ = io.Copy(io.Discard, io.LimitReader(reader, 4096))
+	}
+
+	if strings.TrimSpace(data.Trajectory.CascadeID) == "" && strings.TrimSpace(cascadeID) != "" {
+		data.Trajectory.CascadeID = cascadeID
 	}
 
 	defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{

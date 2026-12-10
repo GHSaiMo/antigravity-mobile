@@ -92,6 +92,25 @@ data class AnsweredQuestionItem(
 
 @androidx.compose.runtime.Immutable
 @Serializable
+data class VoiceChatLineItem(
+    val role: String = "",
+    val text: String = "",
+    val time: String? = null,
+    val spokenChars: Int? = null
+)
+
+@Serializable
+data class VoiceChatItem(
+    val startedAt: String? = null,
+    val stoppedAt: String? = null,
+    val durationSec: Int = 0,
+    val summary: String? = null,
+    val summaryPoints: List<String>? = null,
+    val summaryPending: Boolean = false,
+    val lines: List<VoiceChatLineItem>? = null
+)
+
+@Serializable
 data class GatewayMessageItem(
     val id: String = "",
     val type: String = "user", // "user", "agent", "tools", "error", "subagent", "workflow", "step_plan", "ask_question"
@@ -144,6 +163,8 @@ data class GatewayMessageItem(
     val thinkingBaseLen: Int? = null,
     /** 是否为定时任务自动下发的首条提示词气泡（默认折叠为闹钟占位，点击展开完整提示词）。 */
     val isScheduledTask: Boolean = false,
+    /** 实时语音通话记录与摘要（Antigravity 2.38+ `/voice/chats` 聚合，按方案 A 紧凑气泡呈现）。 */
+    val voiceChat: VoiceChatItem? = null,
     @kotlinx.serialization.Transient val imageDataList: List<ByteArray> = emptyList()
 ) {
     val effectiveRole: String

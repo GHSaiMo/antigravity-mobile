@@ -328,7 +328,8 @@ internal fun ChatViewModel.refreshMessages() {
                         turnOutline = payload.turnOutline ?: _uiState.value.turnOutline,
                         stepCount = payload.totalSteps,
                         totalTools = payload.totalTools,
-                        duration = payload.duration ?: _uiState.value.duration
+                        duration = payload.duration ?: _uiState.value.duration,
+                        isNewConversation = false
                     )
                 }
             }

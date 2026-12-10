@@ -2730,9 +2730,13 @@ async function connectStreamWs(cascadeId, opts = {}) {
         if (typeof SwarmManager !== "undefined") SwarmManager.sync(data);
         if (window.Phase3?.syncStreamData) window.Phase3.syncStreamData(data);
         const stepsToRender = data.steps || ws.__steps;
+        const serverMsgs = Array.isArray(ws.__messages) ? ws.__messages : (Array.isArray(data.messages) ? data.messages : null);
+        if (serverMsgs) {
+          syncVoiceChatMessagesFromServer(cascadeId, serverMsgs);
+        }
         window.V233?.syncBranchState?.(cascadeId, data, { deferApply: Boolean(stepsToRender) });
-        if (stepsToRender) {
-          scheduleRenderMessages(stepsToRender, isRunning);
+        if (stepsToRender || (serverMsgs && serverMsgs.some(m => m && m.voiceChat))) {
+          scheduleRenderMessages(stepsToRender || [], isRunning);
         }
       } catch (err) {
         console.warn("[WS] Error parsing stream message:", err);
@@ -4459,11 +4463,19 @@ function groupSteps(steps, baseOffset = 0) {
             if (img.base64Data) mediaList.push(img.base64Data);
           }
         }
-        const isVoicePrompt = typeof userText === "string" && (
-          userText.includes("<talker_agent_context>") ||
-          userText.includes("</talker_agent_context>") ||
-          userText.includes("<voice_instructions>") ||
-          userText.includes("</voice_instructions>")
+        const isVoicePrompt = Boolean(
+          (Array.isArray(s.userInput?.tags) && s.userInput.tags.includes("voice_turn")) ||
+          (typeof userText === "string" && (
+            userText.includes("<talker_agent_context>") ||
+            userText.includes("</talker_agent_context>") ||
+            userText.includes("<voice_call_context>") ||
+            userText.includes("</voice_call_context>") ||
+            userText.includes("<voice_barge_in_context>") ||
+            userText.includes("</voice_barge_in_context>") ||
+            userText.includes("<voice_instructions>") ||
+            userText.includes("</voice_instructions>") ||
+            ((userText.includes("talker:") || userText.includes("voice:")) && (userText.includes("user:") || userText.includes("[202")))
+          ))
         );
         const isScheduledPrompt = sessionIsScheduled && !markedScheduledPrompt && !isVoicePrompt && Boolean(userText && userText.trim());
         if (isScheduledPrompt) markedScheduledPrompt = true;
@@ -4479,6 +4491,7 @@ function groupSteps(steps, baseOffset = 0) {
           media: mediaList,
           imageUrls: imageUrls,
           isScheduledTask: isScheduledPrompt,
+          isVoicePrompt: isVoicePrompt,
           timestamp: userTimestamp,
           step: s
         });
@@ -4561,6 +4574,31 @@ function groupSteps(steps, baseOffset = 0) {
           completedAt: completedTs,
           durationMs: durationMs > 0 ? durationMs : 0,
           isStreaming: Boolean(isStepActive && !completedTs),
+          step: s
+        });
+      }
+    } else if (type === "CORTEX_STEP_TYPE_NOTIFY_USER" && s.notifyUser) {
+      const notifyResp = cleanInternalSystemMessage((s.notifyUser.notificationContent || "").trim());
+      if (notifyResp) {
+        flushBatch();
+        pendingFocus = "";
+        pendingToolsStartedAt = "";
+        const completedTs = stepCompletedTimestampWeb(s);
+        const createdTs = stepCreatedTimestampWeb(s);
+        const agentTimestamp = completedTs || createdTs || (typeof s.timestamp === "string" ? s.timestamp.trim() : "");
+        const endDate = MgyMessageTime.parseDate(agentTimestamp);
+        if (endDate) turnAnchorMs = endDate.getTime();
+        items.push({
+          type: "agent",
+          id: `item-agent-${absIdx}`,
+          index: absIdx,
+          text: notifyResp,
+          thinking: "",
+          artifacts: s.artifacts ? [...s.artifacts] : [],
+          timestamp: agentTimestamp,
+          completedAt: completedTs,
+          durationMs: 0,
+          isStreaming: false,
           step: s
         });
       }
@@ -4757,7 +4795,11 @@ function getItemFingerprint(item, isRunning, isLastItem, isActivePlan = false) {
   if (item.type === "user") {
     const mediaLen = (item.media || []).length;
     const scKey = (item.slashCommands || []).map(c => c.name).join(",");
-    return `u:${item.text.length}:${item.text.slice(-10)}:m${mediaLen}:sc${scKey}:st${item.isScheduledTask ? 1 : 0}:ds${item.deliveryStatus || ""}:ts${item.timestamp || ""}:div${item._timeDivider || ""}`;
+    const vc = item.voiceChat;
+    const vcKey = vc
+      ? `vc:${vc.durationSec || 0}:${vc.summaryPending ? 1 : 0}:${(vc.summary || "").length}:${(vc.summaryPoints || []).length}:${(vc.lines || []).length}:${item.isLiveVoice ? 1 : 0}`
+      : (item.isVoicePrompt ? "vp:1" : "vp:0");
+    return `u:${(item.text || "").length}:${(item.text || "").slice(-10)}:m${mediaLen}:sc${scKey}:st${item.isScheduledTask ? 1 : 0}:${vcKey}:ds${item.deliveryStatus || ""}:ts${item.timestamp || ""}:div${item._timeDivider || ""}`;
   }
   if (item.type === "agent") {
     const thinkLen = (item.thinking || "").length;
@@ -5321,6 +5363,12 @@ function generateItemHtml(item, isRunning, isLastItem, isActivePlan = false) {
       : "";
     const railHtml = buildMessageTimeRailHtml(item);
     const actionsHtml = buildMessageActionsHtml("user");
+    const isVoiceBubble = Boolean(item.voiceChat || item.isVoicePrompt || isWebVoicePromptText(parsedUser.body));
+    if (isVoiceBubble) {
+      const voiceBubbleHtml = buildVoicePlanABubbleHtml(item, parsedUser.body);
+      const colHtml = `<div class="bubble-col"><div class="user-bubble-row">${deliveryHtml}${voiceBubbleHtml}</div>${actionsHtml}</div>`;
+      return `${dividerHtml}<div class="msg-swipe-stage"><div class="msg-swipe-content">${colHtml}</div>${railHtml}</div>`;
+    }
     if (item.isScheduledTask && parsedUser.body) {
       const schedLabel = typeof t === "function" ? t("定时任务") : "定时任务";
       const alarmSvg = '<svg class="scheduled-task-alarm-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="13" r="8"></circle><path d="M12 9v4l2 2"></path><path d="M5 3 2 6"></path><path d="m22 6-3-3"></path><path d="M6.38 18.7 4 21"></path><path d="M17.64 18.67 20 21"></path></svg>';
@@ -5890,7 +5938,8 @@ function renderMessages(steps, isRunning = false, options = null) {
     loadingEl.remove();
   }
 
-  if (!steps || steps.length === 0) {
+  const voiceItemsForSession = getVoiceChatItemsForCascade(activeCascadeId);
+  if ((!steps || steps.length === 0) && voiceItemsForSession.length === 0) {
     streamEl.innerHTML = '<div class="loading-state"><p>暂无消息</p></div>';
     invalidateStreamUserRowsCache(streamEl);
     updateContinueButton(false);
@@ -5905,13 +5954,13 @@ function renderMessages(steps, isRunning = false, options = null) {
     const prevCache = typeof getSessionStepsCache === "function" ? getSessionStepsCache(activeCascadeId) : null;
     setSessionStepsCache(activeCascadeId, {
       ...(prevCache && typeof prevCache === "object" ? prevCache : {}),
-      steps,
+      steps: steps || [],
       isRunning,
       stepsOffset: baseStepsOffset,
     });
   }
 
-  const items = groupSteps(steps, baseStepsOffset);
+  const items = mergeVoiceItemsIntoWebRenderItems(groupSteps(steps || [], baseStepsOffset), voiceItemsForSession);
   if (activeCascadeId && pendingOptimisticSendsByCascade.has(activeCascadeId)) {
     const pending = pendingOptimisticSendsByCascade.get(activeCascadeId);
     const expired = !pending || (Date.now() - (pending.sentAt || 0) > PENDING_OPTIMISTIC_TTL_MS);
@@ -6203,6 +6252,7 @@ function renderMessages(steps, isRunning = false, options = null) {
           } else {
             const wasOpen = existingEl.querySelector(":scope > details")?.open ?? existingEl.querySelector("details")?.open;
             const wasScheduledExpanded = existingEl.querySelector(".scheduled-task-bubble")?.classList.contains("expanded") === true;
+            const wasVoiceExpanded = existingEl.querySelector(".voice-call-bubble")?.classList.contains("expanded") === true;
             const openKeys = new Set();
             const prevStepKeys = new Set();
             existingEl.querySelectorAll("details[data-step-key], [data-step-key]").forEach(d => {
@@ -6228,6 +6278,13 @@ function renderMessages(steps, isRunning = false, options = null) {
               if (newSched) {
                 newSched.classList.add("expanded");
                 newSched.setAttribute("aria-expanded", "true");
+              }
+            }
+            if (wasVoiceExpanded) {
+              const newVoice = existingEl.querySelector(".voice-call-bubble");
+              if (newVoice) {
+                newVoice.classList.add("expanded");
+                newVoice.setAttribute("aria-expanded", "true");
               }
             }
             if (wasOpen) {
@@ -8306,6 +8363,15 @@ const WebVoiceCallManager = {
     this.isSpeakerMuted = false;
     this.isAgentSpeaking = false;
     this.startedAt = Date.now();
+    this.activeCallCascadeId = targetCascadeId || "";
+    this.liveSessionLines = [];
+    this._lastLineAt = 0;
+    if (this._lastEndedClearTimer) {
+      clearTimeout(this._lastEndedClearTimer);
+      this._lastEndedClearTimer = null;
+    }
+    this.lastEndedCascadeId = "";
+    this.lastEndedVoiceChat = null;
     this.setupAudioContext();
     this.renderCard();
     updateChatControls(isCascadeRunning(activeCascadeId), null, false);
@@ -8394,11 +8460,40 @@ const WebVoiceCallManager = {
   },
 
   endCall() {
+    const wasInCall = Boolean(this.isInCall);
+    const endedCid = this.activeCallCascadeId || activeCascadeId || "";
+    const endedLines = Array.isArray(this.liveSessionLines) ? this.liveSessionLines.slice() : [];
+    const endedStartedAt = this.startedAt || 0;
+    const endedDurationSec = endedStartedAt > 0 ? Math.max(1, Math.round((Date.now() - endedStartedAt) / 1000)) : 0;
+
     this._callSeq = (this._callSeq || 0) + 1;
     this.isStarting = false;
     this.isInCall = false;
     this.callState = "idle";
     this.isAgentSpeaking = false;
+    this.activeCallCascadeId = "";
+    this.liveSessionLines = [];
+    this._lastLineAt = 0;
+
+    if (wasInCall && endedCid && endedLines.length > 0) {
+      this.lastEndedCascadeId = endedCid;
+      this.lastEndedVoiceChat = {
+        startedAt: endedStartedAt > 0 ? new Date(endedStartedAt).toISOString() : "",
+        stoppedAt: new Date().toISOString(),
+        durationSec: endedDurationSec,
+        summary: "",
+        summaryPoints: [],
+        summaryPending: true,
+        lines: endedLines,
+      };
+      if (this._lastEndedClearTimer) clearTimeout(this._lastEndedClearTimer);
+      this._lastEndedClearTimer = setTimeout(() => {
+        this.lastEndedCascadeId = "";
+        this.lastEndedVoiceChat = null;
+        rerenderCurrentWebVoiceView();
+      }, 25000);
+    }
+
     if (this.durationTimer) {
       clearInterval(this.durationTimer);
       this.durationTimer = null;
@@ -8426,6 +8521,18 @@ const WebVoiceCallManager = {
     const subRow = document.getElementById("voice-live-subtitle-row");
     if (subRow) subRow.classList.add("hidden");
     updateChatControls(isCascadeRunning(activeCascadeId), null, false);
+
+    if (wasInCall && endedCid) {
+      rerenderCurrentWebVoiceView();
+      if (activeCascadeId === endedCid) {
+        connectStreamWs(endedCid, { forceFresh: true });
+        setTimeout(() => {
+          if (activeCascadeId === endedCid) {
+            connectStreamWs(endedCid, { forceFresh: true });
+          }
+        }, 1800);
+      }
+    }
   },
 
   cleanupMedia() {
@@ -8652,6 +8759,7 @@ const WebVoiceCallManager = {
     const st = { offset: 0 };
     let stateVal = 0;
     let failureReason = 0;
+    let returnedCascadeId = "";
     while (st.offset < sub.length) {
       const tag = this.readVarint(sub, st);
       if (tag === null) break;
@@ -8663,13 +8771,27 @@ const WebVoiceCallManager = {
         else if (f === 2) failureReason = v;
       } else if (wt === 2) {
         const len = this.readVarint(sub, st);
-        st.offset += (len || 0);
+        if (len === null || st.offset + len > sub.length) break;
+        if (f === 6) {
+          returnedCascadeId = new TextDecoder().decode(sub.subarray(st.offset, st.offset + len)).trim();
+        }
+        st.offset += len;
       } else if (wt === 1) {
         st.offset += 8;
       } else if (wt === 5) {
         st.offset += 4;
       } else {
         break;
+      }
+    }
+    if (returnedCascadeId && returnedCascadeId !== this.activeCallCascadeId) {
+      this.activeCallCascadeId = returnedCascadeId;
+      if (activeCascadeId !== returnedCascadeId) {
+        if (typeof activeDraftSession !== "undefined") activeDraftSession = null;
+        activeCascadeId = returnedCascadeId;
+        window.history.replaceState({}, document.title, `#c=${returnedCascadeId}`);
+        window.Phase3?.onConversationChanged?.(returnedCascadeId, false);
+        connectStreamWs(returnedCascadeId, { forceFresh: true });
       }
     }
     if (stateVal === 1 || stateVal === 2) {
@@ -8721,18 +8843,96 @@ const WebVoiceCallManager = {
   },
 
   showSubtitle(text, role) {
+    const cleanText = String(text || "").trim();
+    if (cleanText) {
+      this.appendLiveSessionLine(cleanText, role);
+    }
     const row = document.getElementById("voice-live-subtitle-row");
     const badge = document.getElementById("voice-subtitle-badge");
     const textEl = document.getElementById("voice-subtitle-text");
     if (!row || !badge || !textEl) return;
     badge.textContent = role === "ai" ? "AI" : "我";
     badge.classList.toggle("ai", role === "ai");
-    textEl.textContent = text;
+    textEl.textContent = cleanText;
     row.classList.remove("hidden");
     if (this.subtitleTimer) clearTimeout(this.subtitleTimer);
     this.subtitleTimer = setTimeout(() => {
       row.classList.add("hidden");
     }, 3200);
+  },
+
+  appendLiveSessionLine(text, role) {
+    const roleKey = role === "ai" ? "ai" : "user";
+    const now = Date.now();
+    const iso = new Date(now).toISOString();
+    if (!Array.isArray(this.liveSessionLines)) this.liveSessionLines = [];
+    const last = this.liveSessionLines[this.liveSessionLines.length - 1];
+    if (last && last.role === roleKey) {
+      if (last.text === text) {
+        this._lastLineAt = now;
+        return;
+      }
+      if (text.startsWith(last.text) || last.text.startsWith(text)) {
+        last.text = text.length >= last.text.length ? text : last.text;
+        this._lastLineAt = now;
+        rerenderCurrentWebVoiceView();
+        return;
+      }
+      if (this._lastLineAt && (now - this._lastLineAt) < 4000 && (last.text.length + text.length) < 420) {
+        last.text = `${last.text} ${text}`.trim();
+        this._lastLineAt = now;
+        rerenderCurrentWebVoiceView();
+        return;
+      }
+    }
+    this.liveSessionLines.push({ role: roleKey, text, time: iso });
+    if (this.liveSessionLines.length > 120) {
+      this.liveSessionLines = this.liveSessionLines.slice(-120);
+    }
+    this._lastLineAt = now;
+    rerenderCurrentWebVoiceView();
+  },
+
+  getPendingVoiceBubbleItem(cascadeId, serverVoiceItems = []) {
+    if (!cascadeId) return null;
+    if (this.isInCall && this.activeCallCascadeId === cascadeId && Array.isArray(this.liveSessionLines) && this.liveSessionLines.length > 0) {
+      const durSec = this.startedAt ? Math.max(0, Math.round((Date.now() - this.startedAt) / 1000)) : 0;
+      const startedIso = this.startedAt ? new Date(this.startedAt).toISOString() : "";
+      return {
+        type: "user",
+        id: "voice-chat-live",
+        text: "",
+        timestamp: startedIso,
+        isLiveVoice: true,
+        voiceChat: {
+          startedAt: startedIso,
+          stoppedAt: "",
+          durationSec: durSec,
+          summary: "",
+          summaryPoints: [],
+          summaryPending: false,
+          lines: this.liveSessionLines.slice(),
+        },
+      };
+    }
+    if (!this.isInCall && this.lastEndedCascadeId === cascadeId && this.lastEndedVoiceChat) {
+      const endedMs = Date.parse(this.lastEndedVoiceChat.startedAt || "");
+      const covered = serverVoiceItems.some(it => {
+        const sMs = Date.parse(it?.voiceChat?.startedAt || it?.timestamp || "");
+        if (!Number.isFinite(endedMs) || !Number.isFinite(sMs)) return true;
+        return Math.abs(sMs - endedMs) <= 45000;
+      });
+      if (covered) return null;
+      return {
+        type: "user",
+        id: "voice-chat-live-ended",
+        text: "",
+        timestamp: this.lastEndedVoiceChat.startedAt || "",
+        isLiveVoice: false,
+        voiceChat: this.lastEndedVoiceChat,
+      };
+    }
+    return null;
   },
 
   pushWaveLevel(level) {
@@ -9532,4 +9732,250 @@ document.addEventListener("DOMContentLoaded", () => {
     });
   }
 });
+
+// ==================== 方案 A 语音通话气泡（/voice/chats + 实时转录聚合） ====================
+
+const voiceChatMessagesByCascade = new Map();
+
+function syncVoiceChatMessagesFromServer(cascadeId, serverMessages) {
+  if (!cascadeId || !Array.isArray(serverMessages)) return;
+  const voiceItems = [];
+  for (const m of serverMessages) {
+    if (!m || !m.voiceChat) continue;
+    voiceItems.push({
+      type: "user",
+      id: m.id || `voice-chat-${voiceItems.length}`,
+      text: m.text || m.content || "",
+      timestamp: m.timestamp || m.voiceChat.startedAt || "",
+      voiceChat: m.voiceChat,
+      isVoicePrompt: true,
+    });
+  }
+  if (voiceItems.length > 0) {
+    voiceChatMessagesByCascade.set(cascadeId, voiceItems);
+  } else {
+    voiceChatMessagesByCascade.delete(cascadeId);
+  }
+}
+
+function getVoiceChatItemsForCascade(cascadeId) {
+  if (!cascadeId) return [];
+  const persisted = voiceChatMessagesByCascade.get(cascadeId) || [];
+  const out = persisted.slice();
+  if (typeof WebVoiceCallManager !== "undefined" && typeof WebVoiceCallManager.getPendingVoiceBubbleItem === "function") {
+    const liveItem = WebVoiceCallManager.getPendingVoiceBubbleItem(cascadeId, persisted);
+    if (liveItem) out.push(liveItem);
+  }
+  return out;
+}
+
+function rerenderCurrentWebVoiceView() {
+  if (!activeCascadeId) return;
+  const cached = typeof getSessionStepsCache === "function" ? getSessionStepsCache(activeCascadeId) : null;
+  const steps = Array.isArray(cached?.steps) ? cached.steps : [];
+  const running = Boolean(cached?.isRunning || isCascadeRunning(activeCascadeId));
+  scheduleRenderMessages(steps, running);
+}
+
+function isWebVoicePromptText(raw) {
+  const s = String(raw || "").trim();
+  if (!s) return false;
+  return (
+    s.includes("<talker_agent_context>") ||
+    s.includes("</talker_agent_context>") ||
+    s.includes("<voice_call_context>") ||
+    s.includes("</voice_call_context>") ||
+    s.includes("<voice_barge_in_context>") ||
+    s.includes("</voice_barge_in_context>") ||
+    s.includes("<voice_instructions>") ||
+    s.includes("</voice_instructions>") ||
+    ((s.includes("talker:") || s.includes("voice:")) && (s.includes("user:") || s.includes("[202")))
+  );
+}
+
+function cleanWebVoiceTranscriptText(raw) {
+  const trimmed = String(raw || "").trim();
+  if (!trimmed) return "";
+  let text = trimmed;
+  const ctxMatch = trimmed.match(/<(?:talker_agent_context|voice_call_context|voice_barge_in_context)>([\s\S]*?)(?:<\/(?:talker_agent_context|voice_call_context|voice_barge_in_context)>|$)/i);
+  if (ctxMatch && ctxMatch[1] && ctxMatch[1].trim()) {
+    text = ctxMatch[1].trim();
+  } else {
+    text = text
+      .replace(/<(?:voice_instructions|instructions)>[\s\S]*?(?:<\/(?:voice_instructions|instructions)>|(?=<(?:talker_agent_context|voice_call_context|voice_barge_in_context)>)|$)/gi, "")
+      .replace(/<\/?(?:voice_instructions|instructions|talker_agent_context|voice_call_context|voice_barge_in_context)>/gi, "");
+  }
+  const out = [];
+  const userLbl = typeof t === "function" ? t("用户") : "用户";
+  const agentLbl = typeof t === "function" ? t("智能体") : "智能体";
+  for (const rawLine of text.split(/\r?\n/)) {
+    let line = rawLine.trim().replace(/^\[\d{4}[-/]\d{2}[-/]\d{2}[ T][^\]]+\]\s*|^\[\d{2}:\d{2}(?::\d{2})?\]\s*/, "").trim();
+    if (!line) continue;
+    const roleMatch = line.match(/^(user|human|me|用户|我|talker|voice|agent|assistant|ai|智能体|助手|语音)\s*[:：]\s*(.*)$/i);
+    if (roleMatch) {
+      const roleKey = roleMatch[1].toLowerCase();
+      let content = (roleMatch[2] || "").trim().replace(/^"+|"+$/g, "").trim();
+      if (!content) continue;
+      const prefix = ["user", "human", "me", "用户", "我"].includes(roleKey) ? `${userLbl}: ` : `${agentLbl}: `;
+      const formatted = `${prefix}${content}`;
+      if (out[out.length - 1] !== formatted) out.push(formatted);
+    } else if (out.length > 0) {
+      out[out.length - 1] += "\n" + line.replace(/^"+|"+$/g, "").trim();
+    }
+  }
+  return out.join("\n\n");
+}
+
+function mergeVoiceItemsIntoWebRenderItems(items, voiceItems) {
+  if (!Array.isArray(voiceItems) || voiceItems.length === 0) return items;
+  const out = Array.isArray(items) ? items.slice() : [];
+  const parseTs = (ts) => {
+    if (!ts) return NaN;
+    const ms = Date.parse(ts);
+    return Number.isFinite(ms) ? ms : NaN;
+  };
+  const dropIdx = new Set();
+  const replaceAt = new Map();
+  const unmatched = [];
+
+  for (const vi of voiceItems) {
+    const startMs = parseTs(vi.voiceChat?.startedAt || vi.timestamp);
+    const stopMs = parseTs(vi.voiceChat?.stoppedAt);
+    if (!Number.isFinite(startMs)) {
+      unmatched.push(vi);
+      continue;
+    }
+    const winStart = startMs - 15000;
+    const winEnd = Number.isFinite(stopMs) ? stopMs + 30000 : Infinity;
+    let firstMatch = -1;
+    for (let i = 0; i < out.length; i++) {
+      if (dropIdx.has(i) || replaceAt.has(i)) continue;
+      const it = out[i];
+      if (!it || it.type !== "user" || !(it.isVoicePrompt || isWebVoicePromptText(it.text))) continue;
+      const tMs = parseTs(it.timestamp);
+      if (!Number.isFinite(tMs) || tMs < winStart || tMs > winEnd) continue;
+      if (firstMatch < 0) firstMatch = i;
+      else dropIdx.add(i);
+    }
+    if (firstMatch >= 0) {
+      replaceAt.set(firstMatch, vi);
+    } else {
+      unmatched.push(vi);
+    }
+  }
+
+  const merged = [];
+  for (let i = 0; i < out.length; i++) {
+    if (dropIdx.has(i)) continue;
+    merged.push(replaceAt.has(i) ? replaceAt.get(i) : out[i]);
+  }
+  for (const vi of unmatched) {
+    const startMs = parseTs(vi.voiceChat?.startedAt || vi.timestamp);
+    if (!Number.isFinite(startMs) || merged.length === 0) {
+      merged.push(vi);
+      continue;
+    }
+    let pos = merged.length;
+    for (let i = 0; i < merged.length; i++) {
+      const tMs = parseTs(merged[i]?.timestamp || merged[i]?.startedAt);
+      if (Number.isFinite(tMs) && tMs > startMs) {
+        pos = i;
+        break;
+      }
+    }
+    merged.splice(pos, 0, vi);
+  }
+  merged._activeFocus = items?._activeFocus || "";
+  merged._activeFocusStartedAt = items?._activeFocusStartedAt || "";
+  return merged;
+}
+
+function formatWebVoiceDuration(sec) {
+  if (!sec || sec <= 0) return "";
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return m > 0 ? `${m}分${String(s).padStart(2, "0")}秒` : `${s}秒`;
+}
+
+function formatWebVoiceClock(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+
+function buildVoicePlanABubbleHtml(item, fallbackBodyText) {
+  const vc = item.voiceChat || null;
+  const isLive = Boolean(item.isLiveVoice);
+  const lines = Array.isArray(vc?.lines) ? vc.lines.filter(l => l && String(l.text || "").trim()) : [];
+  const summaryLead = String(vc?.summary || "").trim();
+  const summaryPoints = Array.isArray(vc?.summaryPoints) ? vc.summaryPoints.map(p => String(p || "").trim()).filter(Boolean) : [];
+  const isSummaryPending = Boolean(vc?.summaryPending && !summaryLead && summaryPoints.length === 0);
+  const cleanedFallback = lines.length === 0 ? cleanWebVoiceTranscriptText(fallbackBodyText) : "";
+
+  const durText = formatWebVoiceDuration(vc?.durationSec || 0);
+  const startClock = formatWebVoiceClock(vc?.startedAt || item.timestamp);
+  const baseTitle = isLive ? "语音通话中" : (vc ? "语音通话" : "语音交互");
+  const headerParts = [baseTitle];
+  if (startClock) headerParts.push(startClock);
+  if (durText) headerParts.push(durText);
+  const headerText = headerParts.join(" · ");
+
+  let previewLine = summaryLead;
+  if (!previewLine) {
+    if (isLive) {
+      const lastSpoken = [...lines].reverse().find(l => l.role === "user" || l.role === "ai");
+      if (lastSpoken) previewLine = `${lastSpoken.role === "user" ? "我" : "AI"}：${lastSpoken.text}`;
+    } else if (isSummaryPending) {
+      const firstUser = lines.find(l => l.role === "user");
+      previewLine = firstUser ? firstUser.text : "正在生成通话摘要…";
+    } else {
+      const firstSpoken = lines.find(l => l.role === "user") || lines.find(l => l.role === "ai");
+      if (firstSpoken) previewLine = firstSpoken.text;
+    }
+  }
+
+  // Export clean transcript for copy/markdown action bar
+  if (lines.length > 0) {
+    const rawCopy = lines.map(l => l.role === "work" ? `[${l.text}]` : `${l.role === "user" ? "用户: " : "智能体: "}${l.text}`).join("\n\n");
+    setMessageRawMarkdown(item.id, summaryLead ? `${summaryLead}\n\n${rawCopy}` : rawCopy);
+  } else if (cleanedFallback) {
+    setMessageRawMarkdown(item.id, cleanedFallback);
+  }
+
+  const voiceIconSvg = '<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" style="flex-shrink:0"><rect x="3" y="9" width="2.6" height="6" rx="1.3"/><rect x="7.8" y="5" width="2.6" height="14" rx="1.3"/><rect x="12.6" y="7.5" width="2.6" height="9" rx="1.3"/><path d="M19 4l.8 2.2L22 7l-2.2.8L19 10l-.8-2.2L16 7l2.2-.8L19 4z"/></svg>';
+  const chevronSvg = '<svg class="voice-call-bubble-chevron" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"></polyline></svg>';
+
+  let summaryBoxHtml = "";
+  if (summaryLead || summaryPoints.length > 0 || isSummaryPending) {
+    const ptsHtml = summaryPoints.length > 0
+      ? `<ul class="voice-call-summary-points">${summaryPoints.map(p => `<li>${escapeHtml(p)}</li>`).join("")}</ul>`
+      : "";
+    const leadHtml = summaryLead
+      ? `<div class="voice-call-summary-lead">${escapeHtml(summaryLead)}</div>`
+      : (isSummaryPending ? `<div class="voice-call-summary-lead" style="opacity:0.82;">${escapeHtml("正在生成通话摘要…")}</div>` : "");
+    summaryBoxHtml = `<div class="voice-call-summary-box"><div class="voice-call-summary-label">${escapeHtml("通话摘要")}</div>${leadHtml}${ptsHtml}</div>`;
+  }
+
+  let bodyLinesHtml = "";
+  if (lines.length > 0) {
+    bodyLinesHtml = `<div class="voice-call-lines">${lines.map(ln => {
+      if (ln.role === "work") {
+        return `<div class="voice-call-work-divider">${escapeHtml(ln.text)}</div>`;
+      }
+      const isUser = ln.role === "user";
+      const clk = formatWebVoiceClock(ln.time);
+      return `<div class="voice-call-line"><div class="voice-call-line-head"><span class="voice-call-role-pill ${isUser ? "user" : "ai"}">${isUser ? "我" : "AI"}</span>${clk ? `<span class="voice-call-line-time">${escapeHtml(clk)}</span>` : ""}</div><div class="voice-call-line-text">${escapeHtml(ln.text)}</div></div>`;
+    }).join("")}</div>`;
+  } else if (cleanedFallback) {
+    bodyLinesHtml = `<div class="voice-call-line-text">${escapeHtml(cleanedFallback)}</div>`;
+  }
+
+  const previewHtml = previewLine ? `<div class="voice-call-bubble-preview" data-i18n-skip="1">${escapeHtml(previewLine)}</div>` : "";
+  const canExpand = Boolean(summaryBoxHtml || bodyLinesHtml);
+  const bodyHtml = canExpand ? `<div class="voice-call-bubble-body" data-i18n-skip="1">${summaryBoxHtml}${bodyLinesHtml}</div>` : "";
+
+  return `<div class="bubble voice-call-bubble" data-action="toggle-voice-call" role="button" tabindex="0" aria-expanded="false"><div class="voice-call-bubble-header" data-i18n-skip="1">${voiceIconSvg}<span class="voice-call-bubble-title">${escapeHtml(headerText)}</span>${canExpand ? chevronSvg : ""}</div>${previewHtml}${bodyHtml}</div>`;
+}
+
 

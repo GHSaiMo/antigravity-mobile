@@ -1185,7 +1185,7 @@ internal fun ChatViewModel.ensureCascadeForVoiceCall(onReady: (String, String?, 
     val baseUrl = prefs?.getEffectiveGatewayUrl(false, null) ?: prefs?.gatewayBaseUrl
     val token = prefs?.deviceToken
 
-    if (currentCid.isNotBlank() && !currentCid.startsWith("local_draft_")) {
+    if (currentCid.isNotBlank() && !currentCid.startsWith("local_draft_") && !currentCid.startsWith("draft_")) {
         onReady(currentCid, baseUrl, token)
         return
     }
@@ -1247,4 +1247,24 @@ internal fun ChatViewModel.bindVoiceCascadeId(newCascadeId: String, projectOverr
     refreshActiveDraftConflict()
     wsClient.connect(newCascadeId)
     ensureWebSocketObserving()
+}
+
+internal fun ChatViewModel.refreshAfterVoiceCall() {
+    val cid = _uiState.value.cascadeId
+    if (cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return
+    wsClient.connect(cid)
+    ensureWebSocketObserving()
+    refreshMessages()
+    viewModelScope.launch {
+        kotlinx.coroutines.delay(1800L)
+        if (_uiState.value.cascadeId == cid) {
+            refreshMessages()
+        }
+        kotlinx.coroutines.delay(3000L)
+        if (_uiState.value.cascadeId == cid &&
+            (_uiState.value.messages.any { it.voiceChat?.summaryPending == true } || _uiState.value.messages.isEmpty())
+        ) {
+            refreshMessages()
+        }
+    }
 }

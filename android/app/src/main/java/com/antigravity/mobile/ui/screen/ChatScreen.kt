@@ -190,6 +190,7 @@ import com.antigravity.mobile.ui.components.VoiceTroubleshootBubble
 import com.antigravity.mobile.ui.util.AudioRecorderManager
 import com.antigravity.mobile.ui.util.VoiceCallManager
 import com.antigravity.mobile.ui.viewmodel.bindVoiceCascadeId
+import com.antigravity.mobile.ui.viewmodel.refreshAfterVoiceCall
 import com.antigravity.mobile.ui.viewmodel.ensureCascadeForVoiceCall
 import com.antigravity.mobile.ui.viewmodel.requestUndo
 import com.antigravity.mobile.ui.viewmodel.retryLoadMessages
@@ -1211,14 +1212,45 @@ fun ChatScreen(
         }
     }
 
+    val voiceLiveLines by voiceCall.liveSessionLines.collectAsState()
+    val voiceDurationSec by voiceCall.durationSeconds.collectAsState()
+    val voiceActiveCid by voiceCall.activeCallCascadeId.collectAsState()
+    val voiceLastEndedCid by voiceCall.lastEndedCascadeId.collectAsState()
+    val voiceLastEndedChat by voiceCall.lastEndedVoiceChat.collectAsState()
+    val pendingVoiceBubble = remember(
+        isInVoiceCall,
+        voiceLiveLines,
+        voiceDurationSec,
+        voiceActiveCid,
+        voiceLastEndedCid,
+        voiceLastEndedChat,
+        uiState.cascadeId,
+        uiState.messages
+    ) {
+        voiceCall.pendingVoiceBubbleItem(uiState.cascadeId, uiState.messages)
+    }
+    var wasInVoiceCall by remember(cascadeId) { mutableStateOf(false) }
+    LaunchedEffect(isInVoiceCall) {
+        if (wasInVoiceCall && !isInVoiceCall) {
+            viewModel.refreshAfterVoiceCall()
+        }
+        wasInVoiceCall = isInVoiceCall
+    }
+
     val startVoiceCallInternal: () -> Unit = {
         if (isRecordingAudio) {
             audioRecorder.cancelRecording()
         }
         voiceCall.onCascadeBound = { newCascadeId ->
+            if (newCascadeId.isNotBlank() && newCascadeId != effectiveCascadeId) {
+                promotedCascadeId = newCascadeId
+            }
             viewModel.bindVoiceCascadeId(newCascadeId)
         }
         viewModel.ensureCascadeForVoiceCall { readyCascadeId, baseUrl, token ->
+            if (readyCascadeId.isNotBlank() && readyCascadeId != effectiveCascadeId) {
+                promotedCascadeId = readyCascadeId
+            }
             val ok = voiceCall.startCall(
                 cascadeId = readyCascadeId,
                 modelIdOrEnum = uiState.activeModel,
@@ -2973,7 +3005,7 @@ fun ChatScreen(
                             }
                         )
                     }
-                    uiState.messages.isEmpty() && !shouldShowThinkingBubble -> {
+                    uiState.messages.isEmpty() && !shouldShowThinkingBubble && pendingVoiceBubble == null -> {
                         if (newChatLaunchpadEnabled && uiState.branchOrigin == null) {
                             val isDraft = uiState.cascadeId.isBlank() || uiState.cascadeId.startsWith("local_draft_")
                             val isPure = uiState.workspaceName.isBlank() || uiState.workspaceName == "Chat"
@@ -3688,6 +3720,25 @@ fun ChatScreen(
                                                     onOpen = stableOnOpenBranch
                                                 )
                                             }
+                                        }
+                                    }
+                                }
+
+                                // Live / recently-ended voice call Plan A bubble (seamless bridge before /voice/chats lands)
+                                if (pendingVoiceBubble != null) {
+                                    item(key = "live_voice_call_bubble", contentType = "live_voice_call_bubble") {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 4.dp),
+                                            horizontalArrangement = Arrangement.End
+                                        ) {
+                                            VoicePlanABubble(
+                                                bodyText = "",
+                                                voiceChat = pendingVoiceBubble.first,
+                                                isLive = pendingVoiceBubble.second,
+                                                bodyScale = com.antigravity.mobile.data.service.PreferencesManager.bodyScaleFactor(fontSizeScaleSetting)
+                                            )
                                         }
                                     }
                                 }

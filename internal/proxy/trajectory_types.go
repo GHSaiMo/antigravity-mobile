@@ -96,6 +96,26 @@ type AnsweredQuestionItem struct {
 	Items     []AnsweredQuestionEntry `json:"items"`
 }
 
+// VoiceChatLineItem represents one utterance or work-duration milestone in a real-time voice call
+// (aligned with Antigravity 2.38+ exa.jetski_cortex_pb.VoiceChatLine).
+type VoiceChatLineItem struct {
+	Role        string `json:"role"` // "user" | "ai" | "work" | "handoff"
+	Text        string `json:"text"`
+	Time        string `json:"time,omitempty"`
+	SpokenChars int    `json:"spokenChars,omitempty"`
+}
+
+// VoiceChatItem represents a real-time voice call transcript and AI summary loaded from /voice/chats.
+type VoiceChatItem struct {
+	StartedAt      string              `json:"startedAt,omitempty"`
+	StoppedAt      string              `json:"stoppedAt,omitempty"`
+	DurationSec    int                 `json:"durationSec,omitempty"`
+	Summary        string              `json:"summary,omitempty"`
+	SummaryPoints  []string            `json:"summaryPoints,omitempty"`
+	SummaryPending bool                `json:"summaryPending,omitempty"`
+	Lines          []VoiceChatLineItem `json:"lines,omitempty"`
+}
+
 type CascadeMessageItem struct {
 	ID               string                `json:"id"`
 	Type             string                `json:"type"` // "user", "agent", "tools", "error", "subagent", "workflow", "step_plan", "ask_question"
@@ -132,6 +152,10 @@ type CascadeMessageItem struct {
 	StepPlan *StepPlanItem `json:"stepPlan,omitempty"`
 	// AnsweredQuestion is set for Type "ask_question": completed Q&A card matching Desktop Antigravity.
 	AnsweredQuestion *AnsweredQuestionItem `json:"answeredQuestion,omitempty"`
+	// VoiceChat is set on synthesized /voice/chats user bubbles (Antigravity 2.38+ voice transcript + summary).
+	VoiceChat *VoiceChatItem `json:"voiceChat,omitempty"`
+	// isVoiceTurn marks USER_INPUT steps tagged "voice_turn" internally (not serialized on the wire).
+	isVoiceTurn bool
 	// Timestamp is the RFC3339 timestamp when this message was sent (user) or completed/created (agent).
 	Timestamp string `json:"timestamp,omitempty"`
 	// CompletedAt is the RFC3339 timestamp when an agent response step completed (if available).
@@ -188,6 +212,8 @@ func (m CascadeMessageItem) MarshalJSON() ([]byte, error) {
 		Workflow         *WorkflowItem         `json:"workflow,omitempty"`
 		StepPlan         *StepPlanItem         `json:"stepPlan,omitempty"`
 		AnsweredQuestion *AnsweredQuestionItem `json:"answeredQuestion,omitempty"`
+		VoiceChat        *VoiceChatItem        `json:"voiceChat,omitempty"`
+		isVoiceTurn      bool
 		Timestamp        string                `json:"timestamp,omitempty"`
 		CompletedAt      string                `json:"completedAt,omitempty"`
 		DurationMs       int64                 `json:"durationMs,omitempty"`
@@ -604,6 +630,19 @@ type TrajectoryUserInput struct {
 	Tags            []string `json:"tags,omitempty"`
 }
 
+// HasTag reports whether the USER_INPUT step carries the given tag (e.g. "voice_turn").
+func (ui *TrajectoryUserInput) HasTag(tag string) bool {
+	if ui == nil || tag == "" {
+		return false
+	}
+	for _, t := range ui.Tags {
+		if t == tag {
+			return true
+		}
+	}
+	return false
+}
+
 // ResolvedClientMessageID returns the client message ID from the native 2.30+ field or fallback mgy-client tag.
 func (ui *TrajectoryUserInput) ResolvedClientMessageID() string {
 	if ui == nil {
@@ -921,6 +960,12 @@ type TrajectoryStep struct {
 	} `json:"invokeSubagent,omitempty"`
 	UserInput       *TrajectoryUserInput       `json:"userInput"`
 	PlannerResponse *TrajectoryPlannerResponse `json:"plannerResponse"`
+	NotifyUser      *struct {
+		NotificationContent string   `json:"notificationContent,omitempty"`
+		ReviewAbsoluteUris  []string `json:"reviewAbsoluteUris,omitempty"`
+		IsBlocking          bool     `json:"isBlocking,omitempty"`
+		ShouldAutoProceed   bool     `json:"shouldAutoProceed,omitempty"`
+	} `json:"notifyUser,omitempty"`
 	SuggestedResponses *struct {
 		Suggestions []string `json:"suggestions"`
 	} `json:"suggestedResponses,omitempty"`

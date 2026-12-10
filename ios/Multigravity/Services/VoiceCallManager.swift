@@ -412,8 +412,14 @@ public final class VoiceCallManager {
     public private(set) var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 18)
     public private(set) var liveTranscriptText: String = ""
     public private(set) var liveTranscriptRole: TranscriptRole = .user
+    public private(set) var liveSessionLines: [VoiceChatLineItem] = []
+    public private(set) var liveSessionStartedAt: Date? = nil
+    public private(set) var lastEndedCascadeId: String = ""
+    public private(set) var lastEndedVoiceChat: VoiceChatItem? = nil
 
     @ObservationIgnored public var onCascadeBound: ((String) -> Void)?
+    @ObservationIgnored private var lastTranscriptLineAt: Date? = nil
+    @ObservationIgnored private var lastEndedClearTask: Task<Void, Never>? = nil
 
     @ObservationIgnored private var webSocketTask: GatewayWebSocketTask?
     @ObservationIgnored private var isSocketReady: Bool = false
@@ -478,8 +484,16 @@ public final class VoiceCallManager {
         isSpeakerMuted = false
         isAgentSpeaking = false
         liveTranscriptText = ""
+        liveSessionLines = []
+        lastTranscriptLineAt = nil
+        lastEndedClearTask?.cancel()
+        lastEndedClearTask = nil
+        lastEndedCascadeId = ""
+        lastEndedVoiceChat = nil
         soundLevels = Array(repeating: 0.12, count: 18)
-        callStartedAt = Date()
+        let started = Date()
+        callStartedAt = started
+        liveSessionStartedAt = started
 
         jitterFlushTask?.cancel()
         jitterFlushTask = nil
@@ -533,10 +547,41 @@ public final class VoiceCallManager {
 
         teardownAudioEngine()
 
+        let endedCascadeId = activeCascadeId
+        let endedLines = liveSessionLines
+        let endedStart = callStartedAt
+        let endedDurationSec = max(1, Int(round(duration)))
+
         isInCall = false
         isAgentSpeaking = false
         liveTranscriptText = ""
+        liveSessionLines = []
+        lastTranscriptLineAt = nil
         soundLevels = Array(repeating: 0.12, count: 18)
+
+        if wasInCall && !endedCascadeId.isEmpty && !endedLines.isEmpty {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime]
+            let startedISO = endedStart.map { iso.string(from: $0) }
+            let stoppedISO = iso.string(from: Date())
+            lastEndedCascadeId = endedCascadeId
+            lastEndedVoiceChat = VoiceChatItem(
+                startedAt: startedISO,
+                stoppedAt: stoppedISO,
+                durationSec: endedDurationSec,
+                summary: nil,
+                summaryPoints: nil,
+                summaryPending: true,
+                lines: endedLines
+            )
+            lastEndedClearTask?.cancel()
+            lastEndedClearTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: 25_000_000_000)
+                guard let self, !Task.isCancelled else { return }
+                self.lastEndedCascadeId = ""
+                self.lastEndedVoiceChat = nil
+            }
+        }
         if !preserveFailure {
             callState = .idle
             lastFailureReasonCode = 0
@@ -1023,6 +1068,7 @@ public final class VoiceCallManager {
         let normalized = VoiceTranscriptCleaner.normalizeCJKSpacing(trimmed)
         liveTranscriptRole = role
         liveTranscriptText = normalized
+        appendLiveSessionLine(text: normalized, role: role)
 
         transcriptClearTask?.cancel()
         transcriptClearTask = Task { [weak self] in
@@ -1030,6 +1076,95 @@ public final class VoiceCallManager {
             guard let self, !Task.isCancelled else { return }
             self.liveTranscriptText = ""
         }
+    }
+
+    private func appendLiveSessionLine(text: String, role: TranscriptRole) {
+        let roleKey = (role == .user) ? "user" : "ai"
+        let now = Date()
+        let iso = ISO8601DateFormatter()
+        iso.formatOptions = [.withInternetDateTime]
+        let ts = iso.string(from: now)
+
+        if let last = liveSessionLines.last, last.role == roleKey {
+            if text == last.text {
+                lastTranscriptLineAt = now
+                return
+            }
+            if text.hasPrefix(last.text) || last.text.hasPrefix(text) {
+                let merged = text.count >= last.text.count ? text : last.text
+                liveSessionLines[liveSessionLines.count - 1] = VoiceChatLineItem(
+                    role: roleKey,
+                    text: merged,
+                    time: last.time ?? ts
+                )
+                lastTranscriptLineAt = now
+                return
+            }
+            if let prevAt = lastTranscriptLineAt, now.timeIntervalSince(prevAt) < 4.0, last.text.count + text.count < 420 {
+                let joined = VoiceTranscriptCleaner.normalizeCJKSpacing("\(last.text) \(text)")
+                liveSessionLines[liveSessionLines.count - 1] = VoiceChatLineItem(
+                    role: roleKey,
+                    text: joined,
+                    time: last.time ?? ts
+                )
+                lastTranscriptLineAt = now
+                return
+            }
+        }
+
+        liveSessionLines.append(VoiceChatLineItem(role: roleKey, text: text, time: ts))
+        if liveSessionLines.count > 120 {
+            liveSessionLines.removeFirst(liveSessionLines.count - 120)
+        }
+        lastTranscriptLineAt = now
+    }
+
+    /// Returns a live or recently-ended Plan A VoiceChatItem for the given cascade while the server
+    /// is still persisting /voice/chats, returning nil once server history already contains it.
+    public func pendingVoiceBubbleItem(for cascadeId: String, existingMessages: [ChatMessage]) -> (voiceChat: VoiceChatItem, isLive: Bool)? {
+        guard !cascadeId.isEmpty else { return nil }
+        if isInCall && activeCascadeId == cascadeId && !liveSessionLines.isEmpty {
+            let iso = ISO8601DateFormatter()
+            iso.formatOptions = [.withInternetDateTime]
+            let vc = VoiceChatItem(
+                startedAt: liveSessionStartedAt.map { iso.string(from: $0) },
+                stoppedAt: nil,
+                durationSec: max(0, Int(round(duration))),
+                summary: nil,
+                summaryPoints: nil,
+                summaryPending: false,
+                lines: liveSessionLines
+            )
+            return (vc, true)
+        }
+        if !isInCall && lastEndedCascadeId == cascadeId, let ended = lastEndedVoiceChat {
+            // Hide local bridge once persisted server voice-chat bubble covers this call window.
+            let endedStart = ended.startedAt.flatMap { Self.parseISODate($0) }
+            let alreadyPersisted = existingMessages.contains { msg in
+                guard let serverVC = msg.voiceChat else { return false }
+                guard let sStart = serverVC.startedAt.flatMap({ Self.parseISODate($0) }),
+                      let eStart = endedStart else {
+                    return true
+                }
+                return abs(sStart.timeIntervalSince(eStart)) <= 45
+            }
+            if alreadyPersisted {
+                return nil
+            }
+            return (ended, false)
+        }
+        return nil
+    }
+
+    private static func parseISODate(_ raw: String) -> Date? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return nil }
+        let f1 = ISO8601DateFormatter()
+        f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f1.date(from: trimmed) { return d }
+        let f2 = ISO8601DateFormatter()
+        f2.formatOptions = [.withInternetDateTime]
+        return f2.date(from: trimmed)
     }
 
     // MARK: - Protobuf Wire Encoding / Decoding (exa.remote_agent_proxy_pb)

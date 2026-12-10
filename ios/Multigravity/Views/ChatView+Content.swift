@@ -979,6 +979,7 @@ extension ChatView {
             return ([], viewModel.messages)
         }()
 
+        let liveVoicePending = voiceCall.pendingVoiceBubbleItem(for: viewModel.cascadeId, existingMessages: viewModel.messages)
         let shouldReserveFloatingHubTopClearance = showsCollapsedFloatingActivityPill
         messagesStack {
             Color.clear
@@ -1063,7 +1064,7 @@ extension ChatView {
                     loadOlderMessagesButton(proxy: proxy)
                 }
                 
-                if viewModel.messages.isEmpty {
+                if viewModel.messages.isEmpty && liveVoicePending == nil {
                     let showingLaunchpad = AppSettings.shared.shouldShowNewChatLaunchpad && viewModel.branchOrigin == nil
                     emptyStateView
                         .frame(
@@ -1133,6 +1134,20 @@ extension ChatView {
                         )
                     }
                 }
+            }
+
+            if let liveVoice = liveVoicePending {
+                HStack(alignment: .bottom, spacing: 8) {
+                    Spacer(minLength: 40)
+                    VoiceInteractionUserBubble(
+                        bodyText: "",
+                        voiceChat: liveVoice.voiceChat,
+                        isLive: liveVoice.isLive,
+                        onCopy: {}
+                    )
+                }
+                .padding(.horizontal, 12)
+                .id("LIVE_VOICE_CALL_BUBBLE")
             }
             
             if shouldShowThinkingBubble {

@@ -291,7 +291,7 @@ func applyScheduledTaskFlag(details *TrajectoryDetails, isScheduled bool) {
 		rawText = firstMsg.Content
 	}
 	body, fileNames := splitAttachmentBlock(rawText)
-	if isVoiceTurnMessage(body, fileNames) || strings.TrimSpace(body) == "" {
+	if firstMsg.VoiceChat != nil || firstMsg.isVoiceTurn || isVoiceTurnMessage(body, fileNames) || strings.TrimSpace(body) == "" {
 		return
 	}
 
@@ -873,6 +873,7 @@ func buildTrajectoryMessagesIncremental(
 					SlashCommands:   slashCommands,
 					Timestamp:       userTS,
 					ClientMessageID: s.UserInput.ResolvedClientMessageID(),
+					isVoiceTurn:     s.UserInput.HasTag("voice_turn"),
 				})
 			} else if isSystemApproval {
 				// System approval/Proceed resumes the turn after human review; advance turnAnchorTime so
@@ -966,6 +967,62 @@ func buildTrajectoryMessagesIncremental(
 					Role:        "assistant",
 					Text:        respText,
 					Content:     respText,
+					StepIndex:   &stepIdx,
+					ImageURLs:   imgURLs,
+					Artifacts:   msgArtifacts,
+					Model:       modelID,
+					ModelName:   modelName,
+					Timestamp:   agentTS,
+					CompletedAt: completedAt,
+					DurationMs:  durationMs,
+				})
+			}
+		} else if stepType == "CORTEX_STEP_TYPE_NOTIFY_USER" && s.NotifyUser != nil {
+			notifyText := CleanInternalSystemMessage(s.NotifyUser.NotificationContent)
+			if notifyText != "" {
+				flushTools()
+				pendingFocus = ""
+				modelID, modelName := generatorModelOf(s)
+				imgURLs := extractImageURLsFromText(notifyText)
+				for _, art := range extractArtifactsFromText(notifyText) {
+					addTurnArtifact(art)
+				}
+				var msgArtifacts []ArtifactItem
+				if len(turnArtifacts) > 0 {
+					msgArtifacts = append([]ArtifactItem(nil), turnArtifacts...)
+					turnArtifacts = nil
+					seenArtifactURIs = make(map[string]bool)
+				}
+				stepIdx := idx
+				completedAt := strings.TrimSpace(s.Metadata.CompletedAt)
+				agentTS := completedAt
+				if agentTS == "" {
+					agentTS = strings.TrimSpace(s.Metadata.CreatedAt)
+				}
+				var durationMs int64
+				if !isStepActiveStatus(s.Status) || completedAt != "" {
+					if endT, okEnd := parseStepTimestamp(agentTS); okEnd {
+						startT := turnAnchorTime
+						if startT.IsZero() {
+							if createdT, okCr := parseStepTimestamp(s.Metadata.CreatedAt); okCr {
+								startT = createdT
+							}
+						}
+						if !startT.IsZero() && endT.After(startT) {
+							d := endT.Sub(startT).Milliseconds()
+							if d > 0 && d < 24*60*60*1000 {
+								durationMs = d
+							}
+						}
+						turnAnchorTime = endT
+					}
+				}
+				allMessages = append(allMessages, CascadeMessageItem{
+					ID:          fmt.Sprintf("step-%d", idx),
+					Type:        "agent",
+					Role:        "assistant",
+					Text:        notifyText,
+					Content:     notifyText,
 					StepIndex:   &stepIdx,
 					ImageURLs:   imgURLs,
 					Artifacts:   msgArtifacts,

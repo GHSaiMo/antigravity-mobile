@@ -1095,7 +1095,7 @@ extension ChatViewModel {
 
     @MainActor
     public func ensureCascadeForVoiceCall() async throws -> String {
-        if !cascadeId.isEmpty {
+        if !isDraftConversation && !cascadeId.isEmpty && !cascadeId.hasPrefix("local_draft_") && !cascadeId.hasPrefix("draft_") {
             return cascadeId
         }
         guard let url = settings.serverURL else {
@@ -1166,6 +1166,28 @@ extension ChatViewModel {
         self.cacheManager.markConversationAsRead(cascadeId: newCascadeId)
         ChatScrollBookmarkStore.shared.clear(for: newCascadeId)
         connectStream()
+    }
+
+    /// 挂断实时语音通话后主动刷新消息流并检查 WebSocket 连接健康状态，确保上游 /voice/chats 与执行轨迹及时落地。
+    @MainActor
+    public func refreshAfterVoiceCall() async {
+        guard !isDraftConversation,
+              !cascadeId.isEmpty,
+              !cascadeId.hasPrefix("local_draft_"),
+              !cascadeId.hasPrefix("draft_") else { return }
+        connectStream()
+        await loadMessages(isBackgroundPoll: true)
+        let targetId = cascadeId
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 1_800_000_000)
+            guard let self, self.cascadeId == targetId else { return }
+            await self.loadMessages(isBackgroundPoll: true)
+            try? await Task.sleep(nanoseconds: 3_000_000_000)
+            guard self.cascadeId == targetId else { return }
+            if self.messages.contains(where: { $0.voiceChat?.summaryPending == true }) || VoiceCallManager.shared.lastEndedCascadeId == targetId {
+                await self.loadMessages(isBackgroundPoll: true)
+            }
+        }
     }
 
 }

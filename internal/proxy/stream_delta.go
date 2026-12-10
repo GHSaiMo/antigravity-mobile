@@ -284,6 +284,28 @@ func hashMessageItemMode(m *CascadeMessageItem, includeTextAndThinking bool) uin
 	h.i64(m.DurationMs)
 	h.str(m.ClientMessageID)
 	h.flag(m.IsScheduledTask)
+	if m.VoiceChat != nil {
+		h.u8(1)
+		h.str(m.VoiceChat.StartedAt)
+		h.str(m.VoiceChat.StoppedAt)
+		h.num(m.VoiceChat.DurationSec)
+		h.str(m.VoiceChat.Summary)
+		h.flag(m.VoiceChat.SummaryPending)
+		h.num(len(m.VoiceChat.SummaryPoints))
+		for _, pt := range m.VoiceChat.SummaryPoints {
+			h.str(pt)
+		}
+		h.num(len(m.VoiceChat.Lines))
+		for i := range m.VoiceChat.Lines {
+			ln := &m.VoiceChat.Lines[i]
+			h.str(ln.Role)
+			h.str(ln.Text)
+			h.str(ln.Time)
+			h.num(ln.SpokenChars)
+		}
+	} else {
+		h.u8(0)
+	}
 	return uint64(h)
 }
 
@@ -326,6 +348,18 @@ func hashStepMode(s *TrajectoryStep, includePlannerText bool) uint64 {
 		h.str(s.TaskDetails.LogURI)
 		h.str(s.TaskDetails.Description)
 		h.flag(s.TaskDetails.IsDaemon)
+	} else {
+		h.u8(0)
+	}
+	if s.NotifyUser != nil {
+		h.u8(1)
+		h.str(s.NotifyUser.NotificationContent)
+		h.flag(s.NotifyUser.IsBlocking)
+		h.flag(s.NotifyUser.ShouldAutoProceed)
+		h.num(len(s.NotifyUser.ReviewAbsoluteUris))
+		for _, u := range s.NotifyUser.ReviewAbsoluteUris {
+			h.str(u)
+		}
 	} else {
 		h.u8(0)
 	}

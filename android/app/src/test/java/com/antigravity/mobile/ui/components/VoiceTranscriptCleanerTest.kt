@@ -102,4 +102,18 @@ class VoiceTranscriptCleanerTest {
         val englishPreserved = "Hello World this is Antigravity 2.31.0"
         assertEquals(englishPreserved, VoiceTranscriptCleaner.normalizeCJKSpacing(englishPreserved))
     }
+
+    @Test
+    fun testVoiceCallContextTagAndVoiceRole() {
+        val raw = """
+            <voice_call_context>
+            user: 帮我看下登录超时
+            voice: 好的，我马上检查 auth_handler.go
+            </voice_call_context>
+        """.trimIndent()
+
+        assertTrue(VoiceTranscriptCleaner.isVoiceMessage(raw))
+        val cleaned = VoiceTranscriptCleaner.clean(raw)
+        assertEquals("用户: 帮我看下登录超时\n\n智能体: 好的，我马上检查 auth_handler.go", cleaned)
+    }
 }

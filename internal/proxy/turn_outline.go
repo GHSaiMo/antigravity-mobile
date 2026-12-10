@@ -8,10 +8,10 @@ import (
 )
 
 var (
-	voiceContextBlockRe      = regexp.MustCompile(`(?s)<talker_agent_context>(.*?)</talker_agent_context>`)
+	voiceContextBlockRe      = regexp.MustCompile(`(?s)<(?:talker_agent_context|voice_call_context|voice_barge_in_context)>(.*?)</(?:talker_agent_context|voice_call_context|voice_barge_in_context)>`)
 	voiceInstructionsBlockRe = regexp.MustCompile(`(?s)<voice_instructions>.*?</voice_instructions>`)
 	voiceXMLTagRe            = regexp.MustCompile(`</?[a-zA-Z_][a-zA-Z0-9_-]*(?:\s+[^>]*)?>`)
-	voiceSpeakerPrefixRe     = regexp.MustCompile(`(?i)^(我|user|human|me|talker|assistant|ai)\s*[:：]\s*`)
+	voiceSpeakerPrefixRe     = regexp.MustCompile(`(?i)^(我|user|human|me|talker|voice|agent|assistant|ai|智能体|助手|语音)\s*[:：]\s*`)
 	voiceTimestampLineRe     = regexp.MustCompile(`^\[\d{4}-\d{2}-\d{2}[^\]]*\]\s*`)
 )
 
@@ -161,6 +161,26 @@ func extractTurnPromptSummary(userMsg *CascadeMessageItem) (string, bool) {
 	if userMsg == nil {
 		return "会话开场与初始化", false
 	}
+	if userMsg.VoiceChat != nil {
+		if s := firstTwoLinesTruncated(userMsg.VoiceChat.Summary, 48); s != "" {
+			return s, true
+		}
+		for _, ln := range userMsg.VoiceChat.Lines {
+			if ln.Role == "user" {
+				if s := firstTwoLinesTruncated(ln.Text, 48); s != "" {
+					return s, true
+				}
+			}
+		}
+		for _, ln := range userMsg.VoiceChat.Lines {
+			if ln.Role == "ai" {
+				if s := firstTwoLinesTruncated(ln.Text, 48); s != "" {
+					return s, true
+				}
+			}
+		}
+		return "", true
+	}
 	rawText := userMsg.Text
 	if rawText == "" {
 		rawText = userMsg.Content
@@ -222,10 +242,16 @@ func isVoiceTurnMessage(body string, fileNames []string) bool {
 	if strings.Contains(trimmed, "<talker_agent_context>") || strings.Contains(trimmed, "</talker_agent_context>") {
 		return true
 	}
+	if strings.Contains(trimmed, "<voice_call_context>") || strings.Contains(trimmed, "</voice_call_context>") {
+		return true
+	}
+	if strings.Contains(trimmed, "<voice_barge_in_context>") || strings.Contains(trimmed, "</voice_barge_in_context>") {
+		return true
+	}
 	if strings.Contains(trimmed, "<voice_instructions>") || strings.Contains(trimmed, "</voice_instructions>") {
 		return true
 	}
-	if strings.Contains(trimmed, "talker:") && (strings.Contains(trimmed, "user:") || strings.Contains(trimmed, "[202")) {
+	if (strings.Contains(trimmed, "talker:") || strings.Contains(trimmed, "voice:")) && (strings.Contains(trimmed, "user:") || strings.Contains(trimmed, "[202")) {
 		return true
 	}
 	if len(fileNames) > 0 && trimmed == "" {

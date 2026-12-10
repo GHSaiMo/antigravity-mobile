@@ -1124,8 +1124,17 @@ func (p *Proxy) handleVoiceHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 var (
-	voiceUpstreamCloseGrace    = 150 * time.Millisecond
-	voicePostCloseRefreshDelays = []time.Duration{600 * time.Millisecond, 1800 * time.Millisecond}
+	voiceUpstreamCloseGrace     = 500 * time.Millisecond
+	voicePostCloseRefreshDelays = []time.Duration{
+		500 * time.Millisecond,
+		1500 * time.Millisecond,
+		3500 * time.Millisecond,
+		7000 * time.Millisecond,
+		12000 * time.Millisecond,
+	}
+	voiceLiveStreamTouchInterval = 1200 * time.Millisecond
+	voiceSummaryPollInterval     = 2000 * time.Millisecond
+	voiceSummaryPollMaxAttempts  = 7
 )
 
 // HandleVoiceWebSocket proxies full-duplex binary Protobuf voice streams (/voice/ws)
@@ -1209,6 +1218,44 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 	p.markVoiceRelayEnabled()
 	defer upstreamConn.Close()
 	defer p.trackWSConnForDevice(upstreamConn, deviceID)()
+
+	var activeCascadeMu sync.Mutex
+	effectiveCascadeID := cascadeID
+	markedActiveID := ""
+	setEffectiveCascadeID := func(nextID string) string {
+		nextID = strings.TrimSpace(nextID)
+		activeCascadeMu.Lock()
+		defer activeCascadeMu.Unlock()
+		if nextID != "" && nextID != effectiveCascadeID {
+			if markedActiveID != "" {
+				MarkVoiceCallActive(markedActiveID, false)
+			}
+			effectiveCascadeID = nextID
+			markedActiveID = nextID
+			MarkVoiceCallActive(nextID, true)
+		} else if markedActiveID == "" && effectiveCascadeID != "" {
+			markedActiveID = effectiveCascadeID
+			MarkVoiceCallActive(effectiveCascadeID, true)
+		}
+		return effectiveCascadeID
+	}
+	getEffectiveCascadeID := func() string {
+		activeCascadeMu.Lock()
+		defer activeCascadeMu.Unlock()
+		return effectiveCascadeID
+	}
+	if effectiveCascadeID != "" {
+		setEffectiveCascadeID(effectiveCascadeID)
+	}
+	defer func() {
+		activeCascadeMu.Lock()
+		prev := markedActiveID
+		markedActiveID = ""
+		activeCascadeMu.Unlock()
+		if prev != "" {
+			MarkVoiceCallActive(prev, false)
+		}
+	}()
 
 	var wg sync.WaitGroup
 	wg.Add(2)
@@ -1299,6 +1346,7 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 		defer close(upstreamDone)
 		defer wg.Done()
 		defer closeBoth()
+		var lastLiveTouch time.Time
 		for {
 			msgType, data, err := upstreamConn.ReadMessage()
 			if err != nil {
@@ -1308,6 +1356,26 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 				break
 			}
 			upstreamConn.SetReadDeadline(time.Now().Add(voiceWSTimeout))
+			if msgType == websocket.BinaryMessage && len(data) > 0 {
+				boundCID, hasActivity := inspectVoiceServerFrame(data)
+				cid := getEffectiveCascadeID()
+				if boundCID != "" && boundCID != cid {
+					cid = setEffectiveCascadeID(boundCID)
+					ClearTrajectoryCache(cid)
+					ClearVoiceChatsCache(cid)
+					MarkCascadeMutated(cid, 8*time.Second)
+					p.notifyStreamTouch(cid)
+					lastLiveTouch = time.Now()
+				} else if hasActivity && cid != "" {
+					TouchVoiceCallRecent(cid, 30*time.Second)
+					if voiceLiveStreamTouchInterval <= 0 || time.Since(lastLiveTouch) >= voiceLiveStreamTouchInterval {
+						lastLiveTouch = time.Now()
+						MarkCascadeMutated(cid, 6*time.Second)
+						ClearVoiceChatsCache(cid)
+						p.notifyStreamTouch(cid)
+					}
+				}
+			}
 			if err := voiceClientWriter.WriteMessage(msgType, data); err != nil {
 				break
 			}
@@ -1316,16 +1384,19 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 
 	wg.Wait()
 
-	// Antigravity 2.36.0 carries spoken context from ended voice calls into the local conversation.
-	// Invalidate trajectory cache and wake connected streams immediately + shortly after hangup so
-	// mobile/web clients observe the persisted voice context without manual refresh.
-	if cascadeID != "" {
-		ClearTrajectoryCache(cascadeID)
-		MarkCascadeMutated(cascadeID, 6*time.Second)
-		p.notifyStreamTouch(cascadeID)
+	// Antigravity 2.36–2.39 persists spoken voice transcripts & async AI summaries into /voice/chats
+	// and may also finalize handoff steps shortly after /voice/ws closes. Invalidate both trajectory
+	// and voice-chats caches and wake connected streams across the post-hangup persistence window.
+	finalCascadeID := getEffectiveCascadeID()
+	if finalCascadeID != "" {
+		TouchVoiceCallRecent(finalCascadeID, 25*time.Second)
+		ClearTrajectoryCache(finalCascadeID)
+		ClearVoiceChatsCache(finalCascadeID)
+		MarkCascadeMutated(finalCascadeID, 16*time.Second)
+		p.notifyStreamTouch(finalCascadeID)
 		delays := append([]time.Duration(nil), voicePostCloseRefreshDelays...)
 		if len(delays) > 0 {
-			cid, waitList := cascadeID, delays
+			cid, waitList := finalCascadeID, delays
 			safeGo("voiceWS.postCloseRefresh", func() {
 				var prev time.Duration
 				for _, d := range waitList {
@@ -1335,7 +1406,16 @@ func (p *Proxy) HandleVoiceWebSocket(w http.ResponseWriter, r *http.Request) {
 					}
 					prev = d
 					ClearTrajectoryCache(cid)
+					ClearVoiceChatsCache(cid)
 					p.notifyStreamTouch(cid)
+				}
+				// Continue lightweight refresh while upstream async call summarization is still pending.
+				if voiceSummaryPollInterval > 0 {
+					for attempt := 0; attempt < voiceSummaryPollMaxAttempts && HasPendingVoiceSummary(cid); attempt++ {
+						time.Sleep(voiceSummaryPollInterval)
+						ClearVoiceChatsCache(cid)
+						p.notifyStreamTouch(cid)
+					}
 				}
 			})
 		}

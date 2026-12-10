@@ -386,7 +386,8 @@ extension ChatMessage {
             thinkingDuration: thinkingDuration,
             thinkingBlocks: thinkingBlocks,
             toolDetails: toolDetails,
-            isScheduledTask: isScheduledTask
+            isScheduledTask: isScheduledTask,
+            voiceChat: voiceChat
         )
     }
 }

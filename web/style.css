@@ -1168,6 +1168,168 @@ html[lang="ko"] {
   display: block;
 }
 
+/* 方案 A: 紧凑语音通话气泡（折叠单行摘要 + 原地展开多轮语音转录） */
+.message-row.user .bubble.voice-call-bubble {
+  cursor: pointer;
+  user-select: none;
+  -webkit-tap-highlight-color: transparent;
+  max-width: min(296px, 84vw);
+  transition: max-width 0.2s ease;
+}
+
+.message-row.user .bubble.voice-call-bubble.expanded {
+  user-select: text;
+  max-width: min(360px, 88vw);
+}
+
+.voice-call-bubble-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.voice-call-bubble.expanded .voice-call-bubble-header {
+  font-size: 12.5px;
+  opacity: 0.92;
+  margin-bottom: 10px;
+}
+
+.voice-call-bubble-title {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-variant-numeric: tabular-nums;
+}
+
+.voice-call-bubble-chevron {
+  flex-shrink: 0;
+  opacity: 0.78;
+  transition: transform 0.2s ease;
+}
+
+.voice-call-bubble.expanded .voice-call-bubble-chevron {
+  transform: rotate(180deg);
+}
+
+.voice-call-bubble-preview {
+  margin-top: 5px;
+  font-size: 12.5px;
+  line-height: 1.35;
+  opacity: 0.84;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.voice-call-bubble.expanded .voice-call-bubble-preview {
+  display: none;
+}
+
+.voice-call-bubble-body {
+  display: none;
+}
+
+.voice-call-bubble.expanded .voice-call-bubble-body {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.voice-call-summary-box {
+  background: rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  padding: 8px 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.voice-call-summary-label {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.76;
+}
+
+.voice-call-summary-lead {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.voice-call-summary-points {
+  margin: 0;
+  padding-left: 14px;
+  font-size: 12.5px;
+  line-height: 1.45;
+  opacity: 0.9;
+}
+
+.voice-call-lines {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+}
+
+.voice-call-line-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+
+.voice-call-role-pill {
+  font-size: 10.5px;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  line-height: 1.4;
+}
+
+.voice-call-role-pill.user {
+  background: rgba(255, 255, 255, 0.92);
+  color: var(--user-bubble-bg, #5e5ce6);
+}
+
+.voice-call-role-pill.ai {
+  background: rgba(255, 255, 255, 0.22);
+  color: #fff;
+}
+
+.voice-call-line-time {
+  font-size: 10.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  opacity: 0.68;
+}
+
+.voice-call-line-text {
+  font-size: 13.5px;
+  line-height: 1.48;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.voice-call-work-divider {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 500;
+  opacity: 0.78;
+}
+
+.voice-call-work-divider::before,
+.voice-call-work-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: rgba(255, 255, 255, 0.25);
+}
+
 .message-row.agent .bubble {
   background-color: var(--agent-bubble-bg);
   color: var(--agent-bubble-text);

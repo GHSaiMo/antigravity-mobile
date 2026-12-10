@@ -632,6 +632,22 @@ class VoiceCallManager(private val context: Context) {
     private val _liveTranscriptRole = MutableStateFlow(VoiceTranscriptRole.USER)
     val liveTranscriptRole: StateFlow<VoiceTranscriptRole> = _liveTranscriptRole.asStateFlow()
 
+    private val _liveSessionLines = MutableStateFlow<List<com.antigravity.mobile.data.model.VoiceChatLineItem>>(emptyList())
+    val liveSessionLines: StateFlow<List<com.antigravity.mobile.data.model.VoiceChatLineItem>> = _liveSessionLines.asStateFlow()
+
+    private val _activeCallCascadeId = MutableStateFlow("")
+    val activeCallCascadeId: StateFlow<String> = _activeCallCascadeId.asStateFlow()
+
+    private val _lastEndedCascadeId = MutableStateFlow("")
+    val lastEndedCascadeId: StateFlow<String> = _lastEndedCascadeId.asStateFlow()
+
+    private val _lastEndedVoiceChat = MutableStateFlow<com.antigravity.mobile.data.model.VoiceChatItem?>(null)
+    val lastEndedVoiceChat: StateFlow<com.antigravity.mobile.data.model.VoiceChatItem?> = _lastEndedVoiceChat.asStateFlow()
+
+    private var callStartedAtMs: Long = 0L
+    private var lastTranscriptLineAtMs: Long = 0L
+    private var lastEndedClearJob: Job? = null
+
     var onCascadeBound: ((String) -> Unit)? = null
 
     private var webSocket: WebSocket? = null
@@ -728,6 +744,14 @@ class VoiceCallManager(private val context: Context) {
         isIntentionallyClosed = false
         isSocketReady = false
         activeCascadeId = cascadeId
+        _activeCallCascadeId.value = cascadeId
+        callStartedAtMs = System.currentTimeMillis()
+        lastTranscriptLineAtMs = 0L
+        lastEndedClearJob?.cancel()
+        lastEndedClearJob = null
+        _lastEndedCascadeId.value = ""
+        _lastEndedVoiceChat.value = null
+        _liveSessionLines.value = emptyList()
         _isInCall.value = true
         _callState.value = VoiceCallState.CONNECTING
         _durationSeconds.value = 0
@@ -792,12 +816,39 @@ class VoiceCallManager(private val context: Context) {
         } catch (_: Exception) {}
         webSocket = null
 
+        val wasInCall = _isInCall.value
+        val endedCascadeId = activeCascadeId
+        val endedLines = _liveSessionLines.value
+        val endedStartMs = callStartedAtMs
+        val endedDurSec = _durationSeconds.value.coerceAtLeast(1)
+
         teardownAudioPipeline()
 
         _isInCall.value = false
         _isAgentSpeaking.value = false
         _liveTranscriptText.value = ""
+        _liveSessionLines.value = emptyList()
+        lastTranscriptLineAtMs = 0L
         _soundLevels.value = List(18) { 0.12f }
+
+        if (wasInCall && endedCascadeId.isNotBlank() && endedLines.isNotEmpty()) {
+            val startedIso = if (endedStartMs > 0L) formatIsoUtc(endedStartMs) else null
+            val stoppedIso = formatIsoUtc(System.currentTimeMillis())
+            _lastEndedCascadeId.value = endedCascadeId
+            _lastEndedVoiceChat.value = com.antigravity.mobile.data.model.VoiceChatItem(
+                startedAt = startedIso,
+                stoppedAt = stoppedIso,
+                durationSec = endedDurSec,
+                summaryPending = true,
+                lines = endedLines
+            )
+            lastEndedClearJob?.cancel()
+            lastEndedClearJob = scope.launch {
+                delay(25_000L)
+                _lastEndedCascadeId.value = ""
+                _lastEndedVoiceChat.value = null
+            }
+        }
 
         synchronized(jitterLock) {
             jitterFlushJob?.cancel()
@@ -808,6 +859,7 @@ class VoiceCallManager(private val context: Context) {
         }
         _callState.value = VoiceCallState.IDLE
         activeCascadeId = ""
+        _activeCallCascadeId.value = ""
     }
 
     /** Releases owned coroutines and OkHttp resources for non-singleton instances. */
@@ -1529,11 +1581,100 @@ class VoiceCallManager(private val context: Context) {
         val normalized = VoiceTranscriptCleaner.normalizeCJKSpacing(trimmed)
         _liveTranscriptRole.value = role
         _liveTranscriptText.value = normalized
+        appendLiveSessionLine(normalized, role)
         transcriptClearJob?.cancel()
         transcriptClearJob = scope.launch {
             delay(3200)
             _liveTranscriptText.value = ""
         }
+    }
+
+    private fun formatIsoUtc(epochMs: Long): String {
+        val sdf = java.text.SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss'Z'", java.util.Locale.US)
+        sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+        return sdf.format(java.util.Date(epochMs))
+    }
+
+    private fun appendLiveSessionLine(text: String, role: VoiceTranscriptRole) {
+        val roleKey = if (role == VoiceTranscriptRole.USER) "user" else "ai"
+        val now = System.currentTimeMillis()
+        val ts = formatIsoUtc(now)
+        val cur = _liveSessionLines.value.toMutableList()
+        val last = cur.lastOrNull()
+        if (last != null && last.role == roleKey) {
+            if (text == last.text) {
+                lastTranscriptLineAtMs = now
+                return
+            }
+            if (text.startsWith(last.text) || last.text.startsWith(text)) {
+                val merged = if (text.length >= last.text.length) text else last.text
+                cur[cur.lastIndex] = last.copy(text = merged)
+                _liveSessionLines.value = cur
+                lastTranscriptLineAtMs = now
+                return
+            }
+            if (lastTranscriptLineAtMs > 0L && (now - lastTranscriptLineAtMs) < 4000L && (last.text.length + text.length) < 420) {
+                val joined = VoiceTranscriptCleaner.normalizeCJKSpacing("${last.text} $text")
+                cur[cur.lastIndex] = last.copy(text = joined)
+                _liveSessionLines.value = cur
+                lastTranscriptLineAtMs = now
+                return
+            }
+        }
+        cur.add(com.antigravity.mobile.data.model.VoiceChatLineItem(role = roleKey, text = text, time = ts))
+        if (cur.size > 120) {
+            _liveSessionLines.value = cur.takeLast(120)
+        } else {
+            _liveSessionLines.value = cur
+        }
+        lastTranscriptLineAtMs = now
+    }
+
+    fun pendingVoiceBubbleItem(
+        cascadeId: String,
+        existingMessages: List<com.antigravity.mobile.data.model.GatewayMessageItem>
+    ): Pair<com.antigravity.mobile.data.model.VoiceChatItem, Boolean>? {
+        if (cascadeId.isBlank()) return null
+        if (_isInCall.value && _activeCallCascadeId.value == cascadeId && _liveSessionLines.value.isNotEmpty()) {
+            val vc = com.antigravity.mobile.data.model.VoiceChatItem(
+                startedAt = if (callStartedAtMs > 0L) formatIsoUtc(callStartedAtMs) else null,
+                stoppedAt = null,
+                durationSec = _durationSeconds.value.coerceAtLeast(0),
+                summaryPending = false,
+                lines = _liveSessionLines.value
+            )
+            return vc to true
+        }
+        val ended = _lastEndedVoiceChat.value
+        if (!_isInCall.value && _lastEndedCascadeId.value == cascadeId && ended != null) {
+            val endedStartMs = ended.startedAt?.let { parseIsoEpochMs(it) }
+            val alreadyPersisted = existingMessages.any { msg ->
+                val serverVc = msg.voiceChat ?: return@any false
+                val sStartMs = serverVc.startedAt?.let { parseIsoEpochMs(it) }
+                if (sStartMs != null && endedStartMs != null) {
+                    kotlin.math.abs(sStartMs - endedStartMs) <= 45_000L
+                } else {
+                    true
+                }
+            }
+            if (alreadyPersisted) return null
+            return ended to false
+        }
+        return null
+    }
+
+    private fun parseIsoEpochMs(raw: String): Long? {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty()) return null
+        val patterns = listOf("yyyy-MM-dd'T'HH:mm:ss.SSS'Z'", "yyyy-MM-dd'T'HH:mm:ss'Z'")
+        for (pat in patterns) {
+            runCatching {
+                val sdf = java.text.SimpleDateFormat(pat, java.util.Locale.US)
+                sdf.timeZone = java.util.TimeZone.getTimeZone("UTC")
+                return sdf.parse(trimmed)?.time
+            }
+        }
+        return null
     }
 
     // Protobuf wire helpers
@@ -1655,6 +1796,7 @@ class VoiceCallManager(private val context: Context) {
 
         if (returnedCascadeId.isNotEmpty() && returnedCascadeId != activeCascadeId) {
             activeCascadeId = returnedCascadeId
+            _activeCallCascadeId.value = returnedCascadeId
             scope.launch {
                 if (callGen != callGeneration) return@launch
                 onCascadeBound?.invoke(returnedCascadeId)
