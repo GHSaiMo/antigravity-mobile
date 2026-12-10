@@ -26,15 +26,23 @@ func resolveDarwinLSAppInfoPath() string {
 	return "lsappinfo"
 }
 
-func probeDarwinForegroundApp(ctx context.Context) (supported bool, appName string, isAntigravity bool) {
+type darwinForegroundApp struct {
+	supported     bool
+	name          string
+	isAntigravity bool
+	bundlePath    string
+	pid           int
+}
+
+func probeDarwinForegroundApp(ctx context.Context) darwinForegroundApp {
 	lsappinfoBin := resolveDarwinLSAppInfoPath()
 	frontOut, err := exec.CommandContext(ctx, lsappinfoBin, "front").Output()
 	if err != nil {
-		return false, "", false
+		return darwinForegroundApp{}
 	}
 	asn := parseDarwinLSAppInfoFrontASN(string(frontOut))
 	if asn == "" {
-		return false, "", false
+		return darwinForegroundApp{}
 	}
 	infoOut, err := exec.CommandContext(
 		ctx,
@@ -44,20 +52,27 @@ func probeDarwinForegroundApp(ctx context.Context) (supported bool, appName stri
 		"-only", "name",
 		"-only", "bundlepath",
 		"-only", "executablepath",
+		"-only", "pid",
 		asn,
 	).Output()
 	if err != nil {
-		return false, "", false
+		return darwinForegroundApp{}
 	}
 	bundleID, name, bundlePath, execPath := parseDarwinLSAppInfoDetails(string(infoOut))
 	if bundleID == "" && name == "" && bundlePath == "" && execPath == "" {
-		return false, "", false
+		return darwinForegroundApp{}
 	}
 	display := name
 	if display == "" {
 		display = bundleID
 	}
-	return true, display, isDarwinAntigravityForeground(bundleID, name, bundlePath, execPath, configuredCustomDesktopAppPath())
+	return darwinForegroundApp{
+		supported:     true,
+		name:          display,
+		isAntigravity: isDarwinAntigravityForeground(bundleID, name, bundlePath, execPath, configuredCustomDesktopAppPath()),
+		bundlePath:    bundlePath,
+		pid:           parseDarwinLSAppInfoPID(string(infoOut)),
+	}
 }
 
 func probeDesktopPresenceOS() DesktopPresenceSnapshot {
@@ -73,9 +88,7 @@ func probeDesktopPresenceOS() DesktopPresenceSnapshot {
 		idle   time.Duration
 		idleOK bool
 
-		fgSupported bool
-		fgApp       string
-		fgIsAgy     bool
+		fg darwinForegroundApp
 	)
 
 	wg.Add(3)
@@ -107,7 +120,7 @@ func probeDesktopPresenceOS() DesktopPresenceSnapshot {
 		defer wg.Done()
 		fgCtx, fgCancel := context.WithTimeout(ctx, 800*time.Millisecond)
 		defer fgCancel()
-		fgSupported, fgApp, fgIsAgy = probeDarwinForegroundApp(fgCtx)
+		fg = probeDarwinForegroundApp(fgCtx)
 	}()
 
 	wg.Wait()
@@ -129,9 +142,11 @@ func probeDesktopPresenceOS() DesktopPresenceSnapshot {
 		Supported:               true,
 		ScreenLocked:            false,
 		IdleDuration:            idle,
-		ForegroundSupported:     fgSupported,
-		ForegroundApp:           fgApp,
-		ForegroundIsAntigravity: fgIsAgy,
+		ForegroundSupported:     fg.supported,
+		ForegroundApp:           fg.name,
+		ForegroundIsAntigravity: fg.isAntigravity,
+		ForegroundBundlePath:    fg.bundlePath,
+		ForegroundPID:           fg.pid,
 		CheckedAt:               now,
 	}
 }

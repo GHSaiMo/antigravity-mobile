@@ -132,6 +132,7 @@ type Notifier struct {
 	hubLiveEnd         func(cascadeID, title, state string, totalSteps int)
 	webAlertSink       func(kind, cascadeID, title, body string)
 	upstreamIsCLI      func() bool
+	upstreamAppID      func() proxy.DesktopAppIdentity
 	approvalVerifier   func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails)
 	deferredMu         sync.Mutex
 	deferredApprovals  map[string]*deferredApproval
@@ -294,10 +295,11 @@ func (n *Notifier) evaluateLiveActivityDesktopRoutine() (muted bool, antigravity
 	if !active {
 		return false, false, snap.IdleDuration, thresholdSec
 	}
+	ownForeground := n.foregroundIsOwnAntigravity(snap)
 	if prefs.DesktopActiveMute {
-		return true, snap.ForegroundSupported && snap.ForegroundIsAntigravity, snap.IdleDuration, thresholdSec
+		return true, ownForeground, snap.IdleDuration, thresholdSec
 	}
-	return false, snap.ForegroundSupported && snap.ForegroundIsAntigravity, snap.IdleDuration, thresholdSec
+	return false, ownForeground, snap.IdleDuration, thresholdSec
 }
 
 func (n *Notifier) shouldSuppressDesktopPush(isApproval bool, forwardedFromNode bool) (bool, time.Duration, int) {

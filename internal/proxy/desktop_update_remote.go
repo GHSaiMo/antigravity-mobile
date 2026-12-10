@@ -507,3 +507,38 @@ func (p *Proxy) checkDesktopRemoteVersion(ctx context.Context, currentVersion st
 	}
 	return ver, err
 }
+
+// DesktopAppIdentity identifies the desktop app instance that owns the connected upstream
+// language_server, so per-instance features (such as foreground detection) can tell this gateway's
+// Antigravity window apart from another instance running side by side. Zero values mean unknown.
+type DesktopAppIdentity struct {
+	// BundlePath is the macOS .app bundle containing the upstream language_server.
+	BundlePath string
+	// AncestorPIDs are the language_server's ancestor PIDs, nearest first (the desktop app's main
+	// process is normally the first entry).
+	AncestorPIDs []int
+}
+
+// lookupProcessAncestors is a seam for tests.
+var lookupProcessAncestors = inspector.LookupProcessAncestors
+
+// UpstreamDesktopAppIdentity reports the desktop app instance behind the current upstream. It is
+// empty when no upstream is connected, when the upstream is Antigravity CLI, or when the OS does not
+// expose the information.
+func (p *Proxy) UpstreamDesktopAppIdentity() DesktopAppIdentity {
+	if p == nil || p.insp == nil {
+		return DesktopAppIdentity{}
+	}
+	cur := p.insp.Current()
+	if cur == nil || cur.PID <= 0 || cur.IsCLI || inspector.IsAntigravityCLIDataDir(cur.AppDataDir) {
+		return DesktopAppIdentity{}
+	}
+	details := lookupProcessDetails(cur.PID)
+	if inspector.IsAntigravityCLIProcess(details.ExecutablePath, details.CommandLine) {
+		return DesktopAppIdentity{}
+	}
+	return DesktopAppIdentity{
+		BundlePath:   inspector.AppBundleFromExecutable(details.ExecutablePath),
+		AncestorPIDs: lookupProcessAncestors(cur.PID, 4),
+	}
+}
