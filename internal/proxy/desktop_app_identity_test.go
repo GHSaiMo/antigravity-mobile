@@ -1,6 +1,7 @@
 package proxy
 
 import (
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -25,7 +26,7 @@ func TestUpstreamDesktopAppIdentity(t *testing.T) {
 
 	desktop := NewProxy(&stubDiscoverer{info: &inspector.InstanceInfo{PID: 2426, Port: 1}})
 	want := DesktopAppIdentity{
-		BundlePath:   "/Users/a/Library/Application Support/Antigravity work/Runtimes.noindex/Antigravity work.app",
+		BundlePath:   filepath.FromSlash("/Users/a/Library/Application Support/Antigravity work/Runtimes.noindex/Antigravity work.app"),
 		AncestorPIDs: []int{2416},
 	}
 	if got := desktop.UpstreamDesktopAppIdentity(); !reflect.DeepEqual(got, want) {
