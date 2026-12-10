@@ -86,6 +86,8 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		{"id-ID", i18n.LangId},
 		{"in-ID", i18n.LangId},
 		{"th-TH", i18n.LangTh},
+		{"it-IT", i18n.LangIt},
+		{"pl-PL", i18n.LangPl},
 	} {
 		if err := reloaded.UpdateLanguage("dev-ja", tc.raw); err != nil {
 			t.Fatalf("UpdateLanguage(%s): %v", tc.raw, err)
@@ -96,13 +98,13 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		}
 	}
 
-	// Unsupported explicit locale (e.g. it-IT) must persist as "en" (never remain empty / leak zh).
-	if err := reloaded.UpdateLanguage("dev-ja", "it-IT"); err != nil {
-		t.Fatalf("UpdateLanguage(it-IT): %v", err)
+	// Unsupported explicit locale (e.g. nl-NL) must persist as "en" (never remain empty / leak zh).
+	if err := reloaded.UpdateLanguage("dev-ja", "nl-NL"); err != nil {
+		t.Fatalf("UpdateLanguage(nl-NL): %v", err)
 	}
 	targets = reloaded.ListAlertTargets()
 	if len(targets) != 1 || targets[0].Lang != i18n.LangEn {
-		t.Fatalf("expected it-IT to persist as Lang=en, got %+v", targets)
+		t.Fatalf("expected nl-NL to persist as Lang=en, got %+v", targets)
 	}
 }
 
@@ -220,8 +222,8 @@ func TestFCMDeviceLanguageRouting(t *testing.T) {
 		t.Fatalf("NotifyCompleted(tr) failed: %v", err)
 	}
 
-	// Switch language to unsupported locale ("it-IT") — must normalize to English, never Chinese
-	notif.UpdateFCMDeviceLang("it-IT")
+	// Switch language to unsupported locale ("nl-NL") — must normalize to English, never Chinese
+	notif.UpdateFCMDeviceLang("nl-NL")
 	if err := notif.NotifyQuotaAlertLocalized("warn", "k-en", "中文标题", "中文内容", func(lang string) (string, string) {
 		return i18n.T3For(lang, "中文标题", "Quota Low", "クォータ低下"), i18n.T3For(lang, "中文内容", "20% left", "残り20%")
 	}); err != nil {
@@ -473,7 +475,7 @@ func TestNotifyCockpitStatus_FourLanguages(t *testing.T) {
 	_ = store.UpsertAlertToken("d-zh-hant", "ios", tokZhHant, "production", nil, nil)
 	_ = store.UpdateLanguage("d-zh-hant", "zh-HK")
 	_ = store.UpsertAlertToken("d-en", "ios", tokEn, "production", nil, nil)
-	_ = store.UpdateLanguage("d-en", "it-IT")
+	_ = store.UpdateLanguage("d-en", "nl-NL")
 	_ = store.UpsertAlertToken("d-ja", "ios", tokJa, "production", nil, nil)
 	_ = store.UpdateLanguage("d-ja", "ja-JP")
 	_ = store.UpsertAlertToken("d-tr", "ios", tokTr, "production", nil, nil)
@@ -527,6 +529,8 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		{i18n.LangId, "Persetujuan: go test", "Tugas selesai", "Konfirmasi Perintah Terminal"},
 		{"in-ID", "Persetujuan: go test", "Tugas selesai", "Konfirmasi Perintah Terminal"},
 		{i18n.LangTh, "รอการอนุมัติ: go test", "งานเสร็จสิ้น", "ยืนยันคำสั่งเทอร์มินัล"},
+		{i18n.LangIt, "Approvazione: go test", "Attività completata", "Conferma comando terminale"},
+		{i18n.LangPl, "Zatwierdzenie: go test", "Zadanie ukończone", "Potwierdź polecenie terminala"},
 	} {
 		st := BuildContentStateForLang(details, now, tc.lang)
 		if st.LatestAction != tc.wantAction || hasHanRune(st.LatestAction) {
@@ -537,6 +541,30 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		}
 		if gotTitle := msgTitleRunCommandFor(tc.lang); !strings.Contains(gotTitle, tc.wantTitle) {
 			t.Errorf("%s msgTitleRunCommandFor = %q, want substring %q", tc.lang, gotTitle, tc.wantTitle)
+		}
+	}
+
+	// Verify Polish 3-form plurals (1 / 2-4 / 0,5+) across step and cache-miss counters.
+	for _, pc := range []struct {
+		n        int
+		wantStep string
+		wantMiss string
+	}{
+		{1, "(1 krok)", "1 kolejny brak trafienia w cache"},
+		{2, "(2 kroki)", "2 kolejne braki trafienia w cache"},
+		{4, "(4 kroki)", "4 kolejne braki trafienia w cache"},
+		{5, "(5 kroków)", "5 kolejnych braków trafienia w cache"},
+		{12, "(12 kroków)", "12 kolejnych braków trafienia w cache"},
+		{22, "(22 kroki)", "22 kolejne braki trafienia w cache"},
+	} {
+		if got := msgBodyCompletedFor("pl-PL", "Build", pc.n); !strings.Contains(got, pc.wantStep) {
+			t.Errorf("pl msgBodyCompletedFor(%d) = %q, want %q", pc.n, got, pc.wantStep)
+		}
+		if got := msgRedactedCompletedBodyFor("pl-PL", pc.n); !strings.Contains(got, pc.wantStep) {
+			t.Errorf("pl msgRedactedCompletedBodyFor(%d) = %q, want %q", pc.n, got, pc.wantStep)
+		}
+		if got := msgBodyCacheMissAlertFor("pl-PL", pc.n, "12K"); !strings.Contains(got, pc.wantMiss) {
+			t.Errorf("pl msgBodyCacheMissAlertFor(%d) = %q, want %q", pc.n, got, pc.wantMiss)
 		}
 	}
 }

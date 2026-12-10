@@ -325,8 +325,8 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 		if out[i].Kind == "system" && out[i].DefinitionPath == "" {
 			switch strings.ToLower(strings.TrimSpace(out[i].Name)) {
 			case "workflow":
-				out[i].Title = i18n.T14For(l, "工作流", "工作流", "Workflow", "ワークフロー", "İş Akışı", "Quy trình", "워크플로", "Fluxo de trabalho", "Рабочий процесс", "Flujo de trabajo", "Workflow", "Workflow", "Alur kerja", "เวิร์กโฟลว์")
-				out[i].Description = i18n.T14For(l,
+				out[i].Title = i18n.T16For(l, "工作流", "工作流", "Workflow", "ワークフロー", "İş Akışı", "Quy trình", "워크플로", "Fluxo de trabalho", "Рабочий процесс", "Flujo de trabajo", "Workflow", "Workflow", "Alur kerja", "เวิร์กโฟลว์", "Workflow", "Przepływ pracy")
+				out[i].Description = i18n.T16For(l,
 					"编排 Python 多智能体工作流，并行执行多阶段任务",
 					"編排 Python 多智慧體工作流，並行執行多階段任務",
 					"Orchestrate a Python multi-agent workflow for parallel staged tasks",
@@ -341,10 +341,12 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 					"Orchestrer un workflow multi-agent Python pour des tâches parallèles par étapes",
 					"Atur alur kerja multi-agen Python untuk tugas bertahap paralel",
 					"จัดระเบียบเวิร์กโฟลว์มัลติเอเจนต์ Python สำหรับงานแบบขนานหลายขั้นตอน",
+					"Orchestra un workflow multi-agente Python per attività parallele a fasi",
+					"Orkiestruj wieloagentowy przepływ pracy w Pythonie dla równoległych zadań etapowych",
 				)
 			case "btw":
-				out[i].Title = i18n.T14For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela", "Боковой вопрос", "Pregunta paralela", "Nebenfrage", "Question annexe", "Pertanyaan sampingan", "คำถามแยก")
-				out[i].Description = i18n.T14For(l,
+				out[i].Title = i18n.T16For(l, "旁路提问", "旁路提問", "Side Question", "サイド質問", "Yan Soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta Paralela", "Боковой вопрос", "Pregunta paralela", "Nebenfrage", "Question annexe", "Pertanyaan sampingan", "คำถามแยก", "Domanda a latere", "Pytanie poboczne")
+				out[i].Description = i18n.T16For(l,
 					"基于当前上下文分支快问，不打断主对话",
 					"基於目前上下文分支快問，不中斷主對話",
 					"Ask a quick side question from current context without interrupting the main chat",
@@ -359,23 +361,25 @@ func localizeSlashCommandsForLang(options []SlashCommandOption, lang string) []S
 					"Poser une question annexe dans le contexte actuel sans interrompre le chat principal",
 					"Ajukan pertanyaan singkat dari konteks saat ini tanpa mengganggu chat utama",
 					"ถามคำถามแยกสั้นๆ จากบริบทปัจจุบันโดยไม่ขัดจังหวะแชทหลัก",
+					"Fai una rapida domanda a latere dal contesto attuale senza interrompere la chat principale",
+					"Zadaj szybkie pytanie poboczne w bieżącym kontekście bez przerywania głównej rozmowy",
 				)
 			case "compact":
-				out[i].Title = i18n.T14For(l, "压缩上下文", "壓縮上下文", out[i].Title, "コンテキスト圧縮", "Bağlamı Sıkıştır", "Nén ngữ cảnh", "컨텍스트 압축", "Compactar contexto", "Сжать контекст", "Compactar contexto", "Kontext komprimieren", "Compacter le contexte", "Padatkan konteks", "บีบอัดบริบท")
+				out[i].Title = i18n.T16For(l, "压缩上下文", "壓縮上下文", out[i].Title, "コンテキスト圧縮", "Bağlamı Sıkıştır", "Nén ngữ cảnh", "컨텍스트 압축", "Compactar contexto", "Сжать контекст", "Compactar contexto", "Kontext komprimieren", "Compacter le contexte", "Padatkan konteks", "บีบอัดบริบท", "Compatta contesto", "Kompaktuj kontekst")
 			case "plan":
-				out[i].Title = i18n.T14For(l, "规划方案", "規劃方案", out[i].Title, "プラン作成", "Plan Oluştur", "Lập kế hoạch", "계획 수립", "Planejar", "Составить план", "Planificar", "Plan erstellen", "Planifier", "Buat rencana", "วางแผน")
+				out[i].Title = i18n.T16For(l, "规划方案", "規劃方案", out[i].Title, "プラン作成", "Plan Oluştur", "Lập kế hoạch", "계획 수립", "Planejar", "Составить план", "Planificar", "Plan erstellen", "Planifier", "Buat rencana", "วางแผน", "Pianifica", "Zaplanuj")
 			case "goal":
-				out[i].Title = i18n.T14For(l, "持续目标", "持續目標", out[i].Title, "ゴール実行", "Hedef Yürüt", "Mục tiêu liên tục", "목표 실행", "Executar meta", "Выполнить цель", "Ejecutar objetivo", "Ziel verfolgen", "Exécuter l'objectif", "Jalankan target", "ดำเนินเป้าหมาย")
+				out[i].Title = i18n.T16For(l, "持续目标", "持續目標", out[i].Title, "ゴール実行", "Hedef Yürüt", "Mục tiêu liên tục", "목표 실행", "Executar meta", "Выполнить цель", "Ejecutar objetivo", "Ziel verfolgen", "Exécuter l'objectif", "Jalankan target", "ดำเนินเป้าหมาย", "Obiettivo continuo", "Realizuj cel")
 			case "boost":
-				out[i].Title = i18n.T14For(l, "深度增强", "深度增強", out[i].Title, "ブースト", "Güçlendir", "Tăng cường sâu", "부스트", "Aprofundar", "Усилить", "Potenciar", "Vertiefen", "Renforcer", "Tingkatkan", "เพิ่มพลัง")
+				out[i].Title = i18n.T16For(l, "深度增强", "深度增強", out[i].Title, "ブースト", "Güçlendir", "Tăng cường sâu", "부스트", "Aprofundar", "Усилить", "Potenciar", "Vertiefen", "Renforcer", "Tingkatkan", "เพิ่มพลัง", "Potenzia", "Wzmocnij")
 			case "teamwork":
-				out[i].Title = i18n.T14For(l, "团队协作", "團隊協作", out[i].Title, "チームワーク", "Ekip Çalışması", "Làm việc nhóm", "팀워크", "Trabalho em equipe", "Командная работа", "Trabajo en equipo", "Teamarbeit", "Travail d'équipe", "Kerja tim", "ทำงานเป็นทีม")
+				out[i].Title = i18n.T16For(l, "团队协作", "團隊協作", out[i].Title, "チームワーク", "Ekip Çalışması", "Làm việc nhóm", "팀워크", "Trabalho em equipe", "Командная работа", "Trabajo en equipo", "Teamarbeit", "Travail d'équipe", "Kerja tim", "ทำงานเป็นทีม", "Lavoro di squadra", "Praca zespołowa")
 			case "grill-me":
-				out[i].Title = i18n.T14For(l, "追问对齐", "追問對齊", out[i].Title, "要件ヒアリング", "Gereksinim Hizala", "Phỏng vấn làm rõ", "요구사항 정렬", "Alinhar requisitos", "Уточнить требования", "Alinear requisitos", "Anforderungen klären", "Affiner les besoins", "Selaraskan kebutuhan", "ซักถามให้ชัด")
+				out[i].Title = i18n.T16For(l, "追问对齐", "追問對齊", out[i].Title, "要件ヒアリング", "Gereksinim Hizala", "Phỏng vấn làm rõ", "요구사항 정렬", "Alinhar requisitos", "Уточнить требования", "Alinear requisitos", "Anforderungen klären", "Affiner les besoins", "Selaraskan kebutuhan", "ซักถามให้ชัด", "Chiarisci requisiti", "Doprecyzuj wymagania")
 			case "learn":
-				out[i].Title = i18n.T14For(l, "沉淀经验", "沉澱經驗", out[i].Title, "学習ルール化", "Deneyimi Kaydet", "Lưu kinh nghiệm", "경험 학습", "Salvar aprendizado", "Сохранить опыт", "Guardar aprendizaje", "Erfahrung speichern", "Mémoriser", "Simpan pembelajaran", "บันทึกบทเรียน")
+				out[i].Title = i18n.T16For(l, "沉淀经验", "沉澱經驗", out[i].Title, "学習ルール化", "Deneyimi Kaydet", "Lưu kinh nghiệm", "경험 학습", "Salvar aprendizado", "Сохранить опыт", "Guardar aprendizaje", "Erfahrung speichern", "Mémoriser", "Simpan pembelajaran", "บันทึกบทเรียน", "Salva esperienza", "Zapisz wnioski")
 			case "swarm":
-				out[i].Title = i18n.T14For(l, "蜂群协作", "蜂群協作", out[i].Title, "スウォーム", "Sürü İş Birliği", "Cộng tác Swarm", "Swarm 협업", "Colaboração Swarm", "Работа в рое (Swarm)", "Colaboración Swarm", "Swarm-Zusammenarbeit", "Collaboration Swarm", "Kolaborasi Swarm", "การทำงานร่วมกันแบบ Swarm")
+				out[i].Title = i18n.T16For(l, "蜂群协作", "蜂群協作", out[i].Title, "スウォーム", "Sürü İş Birliği", "Cộng tác Swarm", "Swarm 협업", "Colaboração Swarm", "Работа в рое (Swarm)", "Colaboración Swarm", "Swarm-Zusammenarbeit", "Collaboration Swarm", "Kolaborasi Swarm", "การทำงานร่วมกันแบบ Swarm", "Collaborazione Swarm", "Współpraca Swarm")
 			}
 		}
 	}
@@ -507,7 +511,7 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 
 	_, infoByName, _, syntheticNames, err := p.slashCommandsSnapshotAll(ctx, false)
 	if err != nil {
-		return false, fmt.Errorf("%s: %w", i18n.T14For(uiLang, "斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor", "Danh sách lệnh gạch chéo không khả dụng", "슬래시 명령 목록을 사용할 수 없어요", "Lista de comandos de barra indisponível", "Список слэш-команд недоступен", "Lista de comandos con barra no disponible", "Slash-Befehlsliste nicht verfügbar", "liste des commandes slash indisponible", "daftar perintah garis miring tidak tersedia", "รายการคำสั่ง Slash ไม่พร้อมใช้งาน"), err)
+		return false, fmt.Errorf("%s: %w", i18n.T16For(uiLang, "斜杠命令列表不可用", "斜線指令清單不可用", "slash commands unavailable", "スラッシュコマンド一覧を利用できません", "eğik çizgi komutları kullanılamıyor", "Danh sách lệnh gạch chéo không khả dụng", "슬래시 명령 목록을 사용할 수 없어요", "Lista de comandos de barra indisponível", "Список слэш-команд недоступен", "Lista de comandos con barra no disponible", "Slash-Befehlsliste nicht verfügbar", "liste des commandes slash indisponible", "daftar perintah garis miring tidak tersedia", "รายการคำสั่ง Slash ไม่พร้อมใช้งาน", "elenco comandi slash non disponibile", "lista poleceń ukośnikowych jest niedostępna"), err)
 	}
 	refreshed := false
 	for idx, it := range items {
@@ -532,7 +536,7 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 		if syntheticNames[name] || syntheticNames[lowerName] {
 			switch lowerName {
 			case "btw":
-				return false, fmt.Errorf("invalid_argument: %s", i18n.T14For(
+				return false, fmt.Errorf("invalid_argument: %s", i18n.T16For(
 					uiLang,
 					"/btw 为旁路提问命令，不能通过主对话发送，请单独使用旁路提问",
 					"/btw 為旁路提問指令，無法透過主對話傳送，請單獨使用旁路提問",
@@ -548,6 +552,8 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 					"/btw est une commande de question annexe et doit être envoyée via /gateway/btw/start plutôt que dans le chat principal",
 					"/btw adalah perintah pertanyaan sampingan dan harus dikirim melalui /gateway/btw/start, bukan chat utama",
 					"/btw เป็นคำสั่งคำถามแยก และต้องส่งผ่าน /gateway/btw/start แทนแชทหลัก",
+					"/btw è un comando per domande a latere e deve essere inviato tramite /gateway/btw/start invece della chat principale",
+					"/btw to polecenie pytania pobocznego i należy je wysyłać przez /gateway/btw/start zamiast w głównym czacie",
 				))
 			case "workflow":
 				items[idx] = map[string]interface{}{"text": "/workflow"}
@@ -564,7 +570,7 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 				syntheticNames = freshSyn
 				if syntheticNames[name] || syntheticNames[lowerName] {
 					if lowerName == "btw" {
-						return false, fmt.Errorf("invalid_argument: %s", i18n.T14For(
+						return false, fmt.Errorf("invalid_argument: %s", i18n.T16For(
 							uiLang,
 							"/btw 为旁路提问命令，不能通过主对话发送，请单独使用旁路提问",
 							"/btw 為旁路提問指令，無法透過主對話傳送，請單獨使用旁路提問",
@@ -580,6 +586,8 @@ func (p *Proxy) expandSlashCommandsForLang(ctx context.Context, rawMap map[strin
 							"/btw est une commande de question annexe et doit être envoyée via /gateway/btw/start plutôt que dans le chat principal",
 							"/btw adalah perintah pertanyaan sampingan dan harus dikirim melalui /gateway/btw/start, bukan chat utama",
 							"/btw เป็นคำสั่งคำถามแยก และต้องส่งผ่าน /gateway/btw/start แทนแชทหลัก",
+							"/btw è un comando per domande a latere e deve essere inviato tramite /gateway/btw/start invece della chat principale",
+							"/btw to polecenie pytania pobocznego i należy je wysyłać przez /gateway/btw/start zamiast w głównym czacie",
 						))
 					}
 					if lowerName == "workflow" {

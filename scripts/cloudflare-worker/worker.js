@@ -1437,6 +1437,8 @@ export function renderDedicatedPortalHTML(sid, candidates, nonce = "") {
       <button type="button" data-lang="fr">FR</button>
       <button type="button" data-lang="id">ID</button>
       <button type="button" data-lang="th">TH</button>
+      <button type="button" data-lang="it">IT</button>
+      <button type="button" data-lang="pl">PL</button>
       <button type="button" data-lang="tr">TR</button>
       <button type="button" data-lang="zh">简中</button>
       <button type="button" data-lang="zh-Hant">繁中</button>
@@ -1694,6 +1696,36 @@ ${scriptOpenTag}
       offDesc: "ไม่พบการเชื่อมต่อ Relay E2EE ที่ใช้งานอยู่สำหรับ Gateway นี้ โปรดตรวจสอบว่า mgy กำลังทำงานบนคอมพิวเตอร์แล้วลองใหม่",
       retryBtn: "ลองเชื่อมต่ออีกครั้ง",
     },
+    it: {
+      loadTitle: "Connessione al tuo Gateway...",
+      loadDesc: "Ricerca del nodo Relay E2EE zero-knowledge attivo per questo dominio.",
+      pairTitle: "Associa questo browser",
+      pairDesc: "Il Relay crittografato end-to-end è online. Inserisci il codice o il link di associazione (agy://pair?...) dal tuo computer per aprire il Workbench.",
+      placeholder: "Codice / link agy://pair",
+      pairBtn: "Associa e apri Workbench",
+      pairHint: "Esegui mgy pair sul computer oppure genera un codice dall'app mobile associata.",
+      errEmpty: "Inserisci un codice o un link di associazione valido.",
+      errFail: "Associazione non riuscita. Verifica se il codice è scaduto.",
+      errPkMismatch: "La chiave pubblica E2EE del Gateway non corrisponde al link di associazione (verifica &pk= non riuscita).",
+      offTitle: "Gateway offline",
+      offDesc: "Nessun tunnel Relay E2EE attivo trovato per questo Gateway. Assicurati che mgy sia in esecuzione sul computer e riprova.",
+      retryBtn: "Riprova connessione",
+    },
+    pl: {
+      loadTitle: "Łączenie z Twoim Gatewayem...",
+      loadDesc: "Wyszukiwanie aktywnego węzła Relay E2EE typu zero-knowledge dla tej domeny.",
+      pairTitle: "Sparuj tę przeglądarkę",
+      pairDesc: "Szyfrowany od końca do końca Relay jest online. Wpisz kod lub link parowania (agy://pair?...) z komputera, aby otworzyć Workbench.",
+      placeholder: "Kod / link agy://pair",
+      pairBtn: "Sparuj i otwórz Workbench",
+      pairHint: "Uruchom mgy pair na komputerze lub wygeneruj kod w sparowanej aplikacji mobilnej.",
+      errEmpty: "Wpisz prawidłowy kod lub link parowania.",
+      errFail: "Parowanie nie powiodło się. Sprawdź, czy kod nie wygasł.",
+      errPkMismatch: "Klucz publiczny E2EE Gatewaya nie pasuje do linku parowania (weryfikacja &pk= nie powiodła się).",
+      offTitle: "Gateway offline",
+      offDesc: "Nie znaleziono aktywnego tunelu Relay E2EE dla tego Gatewaya. Upewnij się, że mgy działa na komputerze, i spróbuj ponownie.",
+      retryBtn: "Ponów połączenie",
+    },
   };
 
   function detectLang() {
@@ -1719,6 +1751,8 @@ ${scriptOpenTag}
     if (nav === "fr" || nav.startsWith("fr-")) return "fr";
     if (nav === "id" || nav.startsWith("id-") || nav === "in" || nav.startsWith("in-")) return "id";
     if (nav === "th" || nav.startsWith("th-")) return "th";
+    if (nav === "it" || nav.startsWith("it-")) return "it";
+    if (nav === "pl" || nav.startsWith("pl-")) return "pl";
     return "en";
   }
 

@@ -719,10 +719,16 @@ public final class AppSettings {
         if low == "th" || low.hasPrefix("th-") {
             return "th"
         }
+        if low == "it" || low.hasPrefix("it-") {
+            return "it"
+        }
+        if low == "pl" || low.hasPrefix("pl-") {
+            return "pl"
+        }
         return "system"
     }
 
-    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th"（与 Gateway / Web / Android 对齐）
+    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl"（与 Gateway / Web / Android 对齐）
     public var appLanguage: String {
         didSet {
             let normalized = Self.normalizeAppLanguage(appLanguage)

@@ -33,7 +33,7 @@ type UIPreferences struct {
 
 	ShareCardSkinID string `json:"shareCardSkinId"` // "auto" | "default-dark" | "default-light" | "solarized-light" | "nord" | "tokyo-night" | "catppuccin-dark" | "everforest-dark"
 	DisplayCurrency string `json:"displayCurrency"` // "auto" | "USD" | "CNY" | "JPY" | "EUR" | "HKD" | "TWD" | "KRW" | "GBP" | "SGD" | "THB" | "VND" | "TRY" | "BRL" | "IDR" | "RUB" | "CAD"
-	AppLanguage     string `json:"appLanguage"`     // "system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th"
+	AppLanguage     string `json:"appLanguage"`     // "system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl"
 
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 }
@@ -189,6 +189,10 @@ func normalizeAppLanguage(v string) string {
 		return "id"
 	case low == "th" || strings.HasPrefix(low, "th-"):
 		return "th"
+	case low == "it" || strings.HasPrefix(low, "it-"):
+		return "it"
+	case low == "pl" || strings.HasPrefix(low, "pl-"):
+		return "pl"
 	default:
 		return "system"
 	}

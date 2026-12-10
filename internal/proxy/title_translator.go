@@ -283,6 +283,10 @@ func normalizeTitleTargetLang(rawCode, rawName string) (string, string) {
 		return "id", "Indonesian"
 	case lower == "th" || strings.HasPrefix(lower, "th-") || lower == "tha" || lower == "thai" || lower == "ไทย" || lower == "ภาษาไทย":
 		return "th", "Thai"
+	case lower == "it" || strings.HasPrefix(lower, "it-") || lower == "ita" || lower == "italian" || lower == "italiano":
+		return "it", "Italian"
+	case lower == "pl" || strings.HasPrefix(lower, "pl-") || lower == "pol" || lower == "polish" || lower == "polski":
+		return "pl", "Polish"
 	case lower == "en" || strings.HasPrefix(lower, "en-"):
 		return "en", "English"
 	}
@@ -361,6 +365,18 @@ func isUntitledPlaceholderTitle(title string) bool {
 		t == "Aktueller Chat" ||
 		t == "Neuer Chat" ||
 		t == "Neue Unterhaltung" ||
+		t == "Senza titolo" ||
+		t == "Sessione senza titolo" ||
+		t == "Sessione corrente" ||
+		t == "Chat corrente" ||
+		t == "Nuova chat" ||
+		t == "Nuova conversazione" ||
+		t == "Bez tytułu" ||
+		t == "Sesja bez tytułu" ||
+		t == "Bieżąca sesja" ||
+		t == "Bieżący czat" ||
+		t == "Nowy czat" ||
+		t == "Nowa rozmowa" ||
 		strings.EqualFold(t, "Untitled") ||
 		strings.EqualFold(t, "Untitled Session") ||
 		strings.EqualFold(t, "Current Session") ||

@@ -1867,6 +1867,30 @@ enum AutomationCronHelper {
                             default: thWeekday = "ทุกวันอาทิตย์"
                             }
                             base = "\(thWeekday) \(hm)"
+                        } else if AppUILanguage.current == .it {
+                            let itWeekday: String
+                            switch weekday {
+                            case 1: itWeekday = "Ogni lunedì"
+                            case 2: itWeekday = "Ogni martedì"
+                            case 3: itWeekday = "Ogni mercoledì"
+                            case 4: itWeekday = "Ogni giovedì"
+                            case 5: itWeekday = "Ogni venerdì"
+                            case 6: itWeekday = "Ogni sabato"
+                            default: itWeekday = "Ogni domenica"
+                            }
+                            base = "\(itWeekday) alle \(hm)"
+                        } else if AppUILanguage.current == .pl {
+                            let plWeekday: String
+                            switch weekday {
+                            case 1: plWeekday = "Co poniedziałek"
+                            case 2: plWeekday = "Co wtorek"
+                            case 3: plWeekday = "Co środę"
+                            case 4: plWeekday = "Co czwartek"
+                            case 5: plWeekday = "Co piątek"
+                            case 6: plWeekday = "Co sobotę"
+                            default: plWeekday = "Co niedzielę"
+                            }
+                            base = "\(plWeekday) o \(hm)"
                         } else {
                             let name = shortWeekdayName(weekday)
                             base = String(localized: "每\(name) \(hm)")

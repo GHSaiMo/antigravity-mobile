@@ -96,6 +96,11 @@ func TestHandleUIPreferences_PartialPatchAndPersistence(t *testing.T) {
 		{"in_ID", "id"},
 		{"th", "th"},
 		{"th-TH", "th"},
+		{"it", "it"},
+		{"it-IT", "it"},
+		{"it_CH", "it"},
+		{"pl", "pl"},
+		{"pl-PL", "pl"},
 	} {
 		if got := normalizeAppLanguage(tc.raw); got != tc.want {
 			t.Fatalf("normalizeAppLanguage(%q) = %q, want %q", tc.raw, got, tc.want)

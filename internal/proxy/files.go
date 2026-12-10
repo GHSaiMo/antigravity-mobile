@@ -2361,7 +2361,7 @@ func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize
 		"error":      "relay_response_too_large",
 		"sizeBytes":  fileSize,
 		"relayMaxMB": int(e2ee.MaxRelayResponseBytes / (1024 * 1024)),
-		"message": i18n.T14For(
+		"message": i18n.T16For(
 			uiLang,
 			"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。",
 			"檔案超過中繼 64MB 限制：免費中繼頻寬由大家共享，為避免大檔案佔滿通道影響訊息回應，請切換區域網路或 VPN 直連後預覽或下載，感謝理解。",
@@ -2377,6 +2377,8 @@ func writeRelayResponseTooLarge(w http.ResponseWriter, r *http.Request, fileSize
 			"Le fichier dépasse la limite de 64 Mo du Relay. La bande passante du Relay gratuit étant partagée, passez en LAN direct ou sur un VPN personnel (ex. Tailscale) pour prévisualiser ou télécharger sans ralentir les chats. Merci de votre compréhension.",
 			"File melebihi batas Relay 64 MB. Bandwidth Relay gratis dipakai bersama — agar chat tetap responsif, beralihlah ke LAN langsung atau VPN pribadi (mis. Tailscale) untuk pratinjau atau mengunduh. Terima kasih atas pengertiannya.",
 			"ไฟล์มีขนาดเกินขีดจำกัด Relay 64 MB เนื่องจากแบนด์วิดท์ Relay ฟรีใช้งานร่วมกัน เพื่อให้แชทยังคงตอบสนองเร็ว กรุณาสลับไปใช้ LAN โดยตรงหรือ VPN ส่วนตัว (เช่น Tailscale) เพื่อดูตัวอย่างหรือดาวน์โหลด ขอบคุณที่เข้าใจ",
+			"Il file supera il limite di 64 MB del Relay. La banda del Relay gratuito è condivisa tra gli utenti: per mantenere le chat reattive, passa a LAN diretta o a una VPN personale (es. Tailscale) per l'anteprima o il download. Grazie per la comprensione.",
+			"Plik przekracza limit 64 MB dla Relay. Bezpłatne pasmo Relay jest współdzielone między użytkownikami — aby zachować płynność czatów, przełącz się na bezpośrednie połączenie LAN lub prywatny VPN (np. Tailscale), aby podejrzeć lub pobrać plik. Dziękujemy za zrozumienie.",
 		),
 	})
 }
@@ -2405,7 +2407,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":        "preview_limit_exceeded",
 					"sizeBytes":    fileSize,
 					"maxPreviewMB": limits.MaxPreviewMB,
-					"message": i18n.Sprintf14For(
+					"message": i18n.Sprintf16For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
 						"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
@@ -2421,6 +2423,8 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"La taille du fichier (%d Mo) dépasse la limite d'aperçu en ligne (%d Mo). L'aperçu est désactivé ; téléchargez le fichier pour le consulter.",
 						"Ukuran file (%d MB) melebihi batas pratinjau langsung saat ini (%d MB). Pratinjau dinonaktifkan; silakan unduh untuk melihat.",
 						"ขนาดไฟล์ (%d MB) เกินขีดจำกัดการดูตัวอย่างแบบออนไลน์ปัจจุบัน (%d MB) ปิดการดูตัวอย่างแล้ว กรุณาดาวน์โหลดเพื่อดู",
+						"La dimensione del file (%d MB) supera il limite attuale di anteprima in linea (%d MB). L'anteprima è disattivata; scarica il file per visualizzarlo.",
+						"Rozmiar pliku (%d MB) przekracza bieżący limit podglądu online (%d MB). Podgląd jest wyłączony; pobierz plik, aby go zobaczyć.",
 						sizeMB,
 						limits.MaxPreviewMB,
 					),
@@ -2440,7 +2444,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 				"error":        "preview_limit_exceeded",
 				"sizeBytes":    fileSize,
 				"maxPreviewMB": limits.MaxPreviewMB,
-				"message": i18n.Sprintf14For(
+				"message": i18n.Sprintf16For(
 					uiLang,
 					"文件大小 (%d MB) 超过当前在线预览上限 (%d MB)，已禁止预览，请直接下载查看。",
 					"檔案大小 (%d MB) 超過目前線上預覽上限 (%d MB)，已禁止預覽，請直接下載查看。",
@@ -2456,6 +2460,8 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"La taille du fichier (%d Mo) dépasse la limite d'aperçu en ligne (%d Mo). L'aperçu est désactivé ; téléchargez le fichier pour le consulter.",
 					"Ukuran file (%d MB) melebihi batas pratinjau langsung saat ini (%d MB). Pratinjau dinonaktifkan; silakan unduh untuk melihat.",
 					"ขนาดไฟล์ (%d MB) เกินขีดจำกัดการดูตัวอย่างแบบออนไลน์ปัจจุบัน (%d MB) ปิดการดูตัวอย่างแล้ว กรุณาดาวน์โหลดเพื่อดู",
+					"La dimensione del file (%d MB) supera il limite attuale di anteprima in linea (%d MB). L'anteprima è disattivata; scarica il file per visualizzarlo.",
+					"Rozmiar pliku (%d MB) przekracza bieżący limit podglądu online (%d MB). Podgląd jest wyłączony; pobierz plik, aby go zobaczyć.",
 					sizeMB,
 					limits.MaxPreviewMB,
 				),
@@ -2476,7 +2482,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":         "download_limit_exceeded",
 					"sizeBytes":     fileSize,
 					"maxDownloadMB": limits.MaxDownloadMB,
-					"message": i18n.Sprintf14For(
+					"message": i18n.Sprintf16For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高或设为不限制。",
 						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高或設為不限制。",
@@ -2492,6 +2498,8 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"La taille du fichier (%d Mo) dépasse la limite de téléchargement configurée (%d Mo). Vous pouvez l'augmenter ou la passer en illimité dans le Centre de paramètres Desktop.",
 						"Ukuran file (%d MB) melebihi batas unduhan per file yang dikonfigurasi (%d MB). Anda dapat menaikkannya atau mengatur tanpa batas di Pusat Pengaturan Desktop.",
 						"ขนาดไฟล์ (%d MB) เกินขีดจำกัดการดาวน์โหลดต่อไฟล์ที่ตั้งไว้ (%d MB) คุณสามารถเพิ่มขีดจำกัดหรือตั้งเป็นไม่จำกัดได้ในศูนย์การตั้งค่าเดสก์ท็อป",
+						"La dimensione del file (%d MB) supera il limite di download configurato per singolo file (%d MB). Puoi aumentarlo o impostarlo su illimitato nel Centro impostazioni Desktop.",
+						"Rozmiar pliku (%d MB) przekracza skonfigurowany limit pobierania jednego pliku (%d MB). Możesz go zwiększyć lub ustawić brak limitu w Centrum ustawień Desktop.",
 						sizeMB,
 						limits.MaxDownloadMB,
 					),
@@ -2508,7 +2516,7 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 					"error":         "download_limit_exceeded",
 					"sizeBytes":     fileSize,
 					"maxDownloadMB": limits.MaxDownloadMB,
-					"message": i18n.Sprintf14For(
+					"message": i18n.Sprintf16For(
 						uiLang,
 						"文件大小 (%d MB) 超过当前设置的单文件下载上限 (%d MB)，可在桌面端设置中心调高（中继最高 64 MB）。",
 						"檔案大小 (%d MB) 超過目前設定的單檔下載上限 (%d MB)，可在桌面端設定中心調高（中繼最高 64 MB）。",
@@ -2524,6 +2532,8 @@ func enforceRawFileTransferLimits(w http.ResponseWriter, r *http.Request, fileSi
 						"La taille du fichier (%d Mo) dépasse la limite de téléchargement configurée (%d Mo). Vous pouvez l'augmenter dans le Centre de paramètres Desktop (jusqu'à 64 Mo via Relay).",
 						"Ukuran file (%d MB) melebihi batas unduhan per file yang dikonfigurasi (%d MB). Anda dapat menaikkannya di Pusat Pengaturan Desktop (maks. 64 MB melalui Relay).",
 						"ขนาดไฟล์ (%d MB) เกินขีดจำกัดการดาวน์โหลดต่อไฟล์ที่ตั้งไว้ (%d MB) คุณสามารถเพิ่มขีดจำกัดได้ในศูนย์การตั้งค่าเดสก์ท็อป (สูงสุด 64 MB ผ่าน Relay)",
+						"La dimensione del file (%d MB) supera il limite di download configurato per singolo file (%d MB). Puoi aumentarlo nel Centro impostazioni Desktop (fino a 64 MB via Relay).",
+						"Rozmiar pliku (%d MB) przekracza skonfigurowany limit pobierania jednego pliku (%d MB). Możesz go zwiększyć w Centrum ustawień Desktop (do 64 MB przez Relay).",
 						sizeMB,
 						limits.MaxDownloadMB,
 					),

@@ -197,8 +197,8 @@ data class AIAssistTranslateResponse(
 /**
  * Resolves the user's true device/app language for adaptive Smart Translation UI:
  * - English (`en*`): Smart Translation module is hidden.
- * - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`), & Thai (`th`): native localized menu.
- * - Other non-English languages (`it`, `nl`, ...): English UI dynamically naming the language.
+ * - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`), Thai (`th`), Italian (`it`), & Polish (`pl`): native localized menu.
+ * - Other non-English languages (`nl`, `sv`, ...): English UI dynamically naming the language.
  */
 data class DeviceTitleTargetLanguage(
     val kind: Kind,
@@ -220,6 +220,8 @@ data class DeviceTitleTargetLanguage(
         FRENCH,
         INDONESIAN,
         THAI,
+        ITALIAN,
+        POLISH,
         OTHER_NON_ENGLISH
     }
 
@@ -247,6 +249,10 @@ data class DeviceTitleTargetLanguage(
                 appPref == "id" || appPref.startsWith("id-") || appPref == "in" || appPref.startsWith("in-") ->
                     return DeviceTitleTargetLanguage(Kind.INDONESIAN, "id", "Indonesian")
                 appPref == "th" || appPref.startsWith("th-") -> return DeviceTitleTargetLanguage(Kind.THAI, "th", "Thai")
+                appPref == "it" || appPref.startsWith("it-") || appPref == "italian" || appPref == "italiano" ->
+                    return DeviceTitleTargetLanguage(Kind.ITALIAN, "it", "Italian")
+                appPref == "pl" || appPref.startsWith("pl-") || appPref == "polish" || appPref == "polski" ->
+                    return DeviceTitleTargetLanguage(Kind.POLISH, "pl", "Polish")
             }
 
             val locale = Locale.getDefault()
@@ -303,6 +309,12 @@ data class DeviceTitleTargetLanguage(
             }
             if (lang == "th" || lower == "th" || lower.startsWith("th-")) {
                 return DeviceTitleTargetLanguage(Kind.THAI, "th", "Thai")
+            }
+            if (lang == "it" || lower == "it" || lower.startsWith("it-")) {
+                return DeviceTitleTargetLanguage(Kind.ITALIAN, "it", "Italian")
+            }
+            if (lang == "pl" || lower == "pl" || lower.startsWith("pl-")) {
+                return DeviceTitleTargetLanguage(Kind.POLISH, "pl", "Polish")
             }
 
             val display = locale.getDisplayLanguage(Locale.ENGLISH).trim().ifEmpty { rawTag }
@@ -761,6 +773,8 @@ object AIAssistCache {
                 L10n.AppLang.FR -> "Intégré Antigravity"
                 L10n.AppLang.ID -> "Bawaan Antigravity"
                 L10n.AppLang.TH -> "ในตัว Antigravity"
+                L10n.AppLang.IT -> "Integrato Antigravity"
+                L10n.AppLang.PL -> "Wbudowany Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -781,6 +795,8 @@ object AIAssistCache {
                 L10n.AppLang.FR -> "API compatible OpenAI"
                 L10n.AppLang.ID -> "API Kompatibel OpenAI"
                 L10n.AppLang.TH -> "API ที่รองรับ OpenAI"
+                L10n.AppLang.IT -> "API compatibile con OpenAI"
+                L10n.AppLang.PL -> "API zgodne z OpenAI"
                 L10n.AppLang.ZH_HANT -> "OpenAI 相容 API"
                 L10n.AppLang.ZH -> "OpenAI 兼容接口"
             }
@@ -942,6 +958,8 @@ object AIAssistCache {
                     L10n.AppLang.FR -> "API personnalisée"
                     L10n.AppLang.ID -> "API Kustom"
                     L10n.AppLang.TH -> "API กำหนดเอง"
+                    L10n.AppLang.IT -> "API personalizzata"
+                    L10n.AppLang.PL -> "Własne API"
                     L10n.AppLang.ZH_HANT -> "自訂 API"
                     L10n.AppLang.ZH -> "自有 API"
                 }
@@ -962,6 +980,8 @@ object AIAssistCache {
                 L10n.AppLang.FR -> "Intégré Antigravity"
                 L10n.AppLang.ID -> "Bawaan Antigravity"
                 L10n.AppLang.TH -> "ในตัว Antigravity"
+                L10n.AppLang.IT -> "Integrato Antigravity"
+                L10n.AppLang.PL -> "Wbudowany Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -979,6 +999,8 @@ object AIAssistCache {
             L10n.AppLang.FR -> "API non configurée"
             L10n.AppLang.ID -> "API belum diatur"
             L10n.AppLang.TH -> "ยังไม่ได้ตั้งค่า API"
+            L10n.AppLang.IT -> "API non configurata"
+            L10n.AppLang.PL -> "API nieskonfigurowane"
             L10n.AppLang.ZH_HANT -> "未設定 API"
             L10n.AppLang.ZH -> "未配置 API"
         }
@@ -1000,6 +1022,8 @@ object AIAssistCache {
                 L10n.AppLang.FR -> "Suivre la traduction"
                 L10n.AppLang.ID -> "Ikuti Terjemahan"
                 L10n.AppLang.TH -> "ใช้ตามการแปล"
+                L10n.AppLang.IT -> "Segui traduzione"
+                L10n.AppLang.PL -> "Jak tłumaczenie"
                 L10n.AppLang.ZH_HANT -> "跟隨翻譯通道"
                 L10n.AppLang.ZH -> "跟随翻译通道"
             }
@@ -1018,6 +1042,8 @@ object AIAssistCache {
                 L10n.AppLang.FR -> "Intégré Antigravity"
                 L10n.AppLang.ID -> "Bawaan Antigravity"
                 L10n.AppLang.TH -> "ในตัว Antigravity"
+                L10n.AppLang.IT -> "Integrato Antigravity"
+                L10n.AppLang.PL -> "Wbudowany Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -1039,6 +1065,8 @@ object AIAssistCache {
                 L10n.AppLang.FR -> "API personnalisée"
                 L10n.AppLang.ID -> "API Kustom"
                 L10n.AppLang.TH -> "API กำหนดเอง"
+                L10n.AppLang.IT -> "API personalizzata"
+                L10n.AppLang.PL -> "Własne API"
                 L10n.AppLang.ZH_HANT -> "自訂 API"
                 L10n.AppLang.ZH -> "自有 API"
             }
@@ -1056,6 +1084,8 @@ object AIAssistCache {
             L10n.AppLang.FR -> "API non configurée"
             L10n.AppLang.ID -> "API belum diatur"
             L10n.AppLang.TH -> "ยังไม่ได้ตั้งค่า API"
+            L10n.AppLang.IT -> "API non configurata"
+            L10n.AppLang.PL -> "API nieskonfigurowane"
             L10n.AppLang.ZH_HANT -> "未設定 API"
             L10n.AppLang.ZH -> "未配置 API"
         }
@@ -1214,6 +1244,8 @@ object AIAssistCache {
             DeviceTitleTargetLanguage.Kind.GERMAN,
             DeviceTitleTargetLanguage.Kind.FRENCH,
             DeviceTitleTargetLanguage.Kind.INDONESIAN,
+            DeviceTitleTargetLanguage.Kind.ITALIAN,
+            DeviceTitleTargetLanguage.Kind.POLISH,
             DeviceTitleTargetLanguage.Kind.OTHER_NON_ENGLISH ->
                 latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || otherForeignCount >= 3
         }

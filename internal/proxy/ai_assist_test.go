@@ -1112,11 +1112,29 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 
 	reqWeightedIt := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
 	reqWeightedIt.Header.Set("Accept-Language", "en-US;q=0.7, it-IT;q=0.9, zh-CN;q=0.5")
-	if got := resolveRequestUILang(reqWeightedIt); got != i18n.LangEn {
-		t.Fatalf("it-IT UI lang = %q, want en", got)
+	if got := resolveRequestUILang(reqWeightedIt); got != i18n.LangIt {
+		t.Fatalf("it-IT UI lang = %q, want it", got)
 	}
 	if got := resolveRequestNativeLocale(reqWeightedIt); got != "it-IT" {
 		t.Fatalf("it-IT native locale = %q, want it-IT", got)
+	}
+
+	reqWeightedPl := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
+	reqWeightedPl.Header.Set("Accept-Language", "en-US;q=0.7, pl-PL;q=0.9, zh-CN;q=0.5")
+	if got := resolveRequestUILang(reqWeightedPl); got != i18n.LangPl {
+		t.Fatalf("pl-PL UI lang = %q, want pl", got)
+	}
+	if got := resolveRequestNativeLocale(reqWeightedPl); got != "pl-PL" {
+		t.Fatalf("pl-PL native locale = %q, want pl-PL", got)
+	}
+
+	reqWeightedNl := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
+	reqWeightedNl.Header.Set("Accept-Language", "en-US;q=0.7, nl-NL;q=0.9, zh-CN;q=0.5")
+	if got := resolveRequestUILang(reqWeightedNl); got != i18n.LangEn {
+		t.Fatalf("nl-NL UI lang = %q, want en", got)
+	}
+	if got := resolveRequestNativeLocale(reqWeightedNl); got != "nl-NL" {
+		t.Fatalf("nl-NL native locale = %q, want nl-NL", got)
 	}
 
 	reqCookieEn := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
@@ -1142,8 +1160,15 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	reqQueryAutoIt := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=auto", nil)
 	reqQueryAutoIt.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
 	reqQueryAutoIt.Header.Set("Accept-Language", "it-IT,it;q=0.9,en;q=0.8")
-	if gotUI, gotNat := resolveRequestUILang(reqQueryAutoIt), resolveRequestNativeLocale(reqQueryAutoIt); gotUI != i18n.LangEn || gotNat != "it-IT" {
-		t.Fatalf("?lang=auto + it-IT: ui=%q native=%q, want en / it-IT", gotUI, gotNat)
+	if gotUI, gotNat := resolveRequestUILang(reqQueryAutoIt), resolveRequestNativeLocale(reqQueryAutoIt); gotUI != i18n.LangIt || gotNat != "it-IT" {
+		t.Fatalf("?lang=auto + it-IT: ui=%q native=%q, want it / it-IT", gotUI, gotNat)
+	}
+
+	reqQueryAutoNl := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=auto", nil)
+	reqQueryAutoNl.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "zh"})
+	reqQueryAutoNl.Header.Set("Accept-Language", "nl-NL,nl;q=0.9,en;q=0.8")
+	if gotUI, gotNat := resolveRequestUILang(reqQueryAutoNl), resolveRequestNativeLocale(reqQueryAutoNl); gotUI != i18n.LangEn || gotNat != "nl-NL" {
+		t.Fatalf("?lang=auto + nl-NL: ui=%q native=%q, want en / nl-NL", gotUI, gotNat)
 	}
 
 	reqQueryRu := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs?lang=ru-RU", nil)
@@ -1195,8 +1220,10 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		{"id-ID,id;q=0.9", "id", "Indonesian"},
 		{"in-ID,in;q=0.9", "id", "Indonesian"},
 		{"th-TH,th;q=0.9", "th", "Thai"},
+		{"it-IT,it;q=0.9,en;q=0.8", "it", "Italian"},
+		{"pl-PL,pl;q=0.9,en;q=0.8", "pl", "Polish"},
 		{"en-US,en;q=0.9", "en", "English"},
-		{"it-IT,it;q=0.9,en;q=0.8", "it-IT", "Italian"},
+		{"nl-NL,nl;q=0.9,en;q=0.8", "nl-NL", "Dutch"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
 		req.Header.Set("Accept-Language", tc.al)
@@ -1328,7 +1355,7 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	if strings.Contains(frPrompt, "user's language (English)") {
 		t.Fatalf("French next-prompt must NOT force English, got:\n%s", frPrompt)
 	}
-	for _, filler := range []string{"merci", "danke", "gracias", "감사합니다", "aucune suggestion", "없음", "devam et", "tamam", "teşekkürler", "öneri yok"} {
+	for _, filler := range []string{"merci", "danke", "gracias", "감사합니다", "aucune suggestion", "없음", "devam et", "tamam", "teşekkürler", "öneri yok", "grazie", "nessun suggerimento", "dziękuję", "brak sugestii"} {
 		if got := sanitizeNextPromptSuggestion(filler, nextPromptChecklist{}); got != "" {
 			t.Errorf("expected %q filtered by sanitizeNextPromptSuggestion, got %q", filler, got)
 		}

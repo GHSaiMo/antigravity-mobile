@@ -226,6 +226,8 @@
 				fr,
 				id,
 				th,
+				it,
+				pl,
 				Base,
 			);
 			mainGroup = 3756FE0B2F42C00F00EDA5E9;

@@ -1566,6 +1566,8 @@ private enum WidgetCountdownLocale {
     case fr
     case id
     case th
+    case it
+    case pl
     case other
 
     static var current: WidgetCountdownLocale {
@@ -1580,6 +1582,8 @@ private enum WidgetCountdownLocale {
         if primary == "fr" || primary.hasPrefix("fr-") { return .fr }
         if primary == "id" || primary.hasPrefix("id-") || primary == "in" || primary.hasPrefix("in-") { return .id }
         if primary == "th" || primary.hasPrefix("th-") { return .th }
+        if primary == "it" || primary.hasPrefix("it-") { return .it }
+        if primary == "pl" || primary.hasPrefix("pl-") { return .pl }
         return .other
     }
 }
@@ -1657,6 +1661,16 @@ func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date =
             if hours > 0 { parts.append("\(hours)ชม.") }
             if minutes > 0 { parts.append("\(minutes)น.") }
             return parts.isEmpty ? "<1น." : parts.joined(separator: " ")
+        case .it:
+            if days > 0 { parts.append("\(days)g") }
+            if hours > 0 { parts.append("\(hours)h") }
+            if minutes > 0 { parts.append("\(minutes)m") }
+            return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
+        case .pl:
+            if days > 0 { parts.append("\(days)d") }
+            if hours > 0 { parts.append("\(hours)h") }
+            if minutes > 0 { parts.append("\(minutes)m") }
+            return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
         case .other:
             if days > 0 { parts.append("\(days)d") }
             if hours > 0 { parts.append("\(hours)h") }

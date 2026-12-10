@@ -487,6 +487,8 @@ private fun ReplayControlsBar(
                         L10n.AppLang.ES -> "En vivo"
                         L10n.AppLang.FR -> "En direct"
                         L10n.AppLang.TH -> "สด"
+                        L10n.AppLang.IT -> "Live"
+                        L10n.AppLang.PL -> "Na żywo"
                         else -> "Live"
                     },
                     fontSize = 11.5.sp,

@@ -16,7 +16,15 @@
   const IS_FR = UI_LANG === "fr" || UI_LANG.startsWith("fr-");
   const IS_ID = UI_LANG === "id" || UI_LANG.startsWith("id-") || UI_LANG === "in" || UI_LANG.startsWith("in-");
   const IS_TH = UI_LANG === "th" || UI_LANG.startsWith("th-");
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH;
+  const IS_IT = UI_LANG === "it" || UI_LANG.startsWith("it-");
+  const IS_PL = UI_LANG === "pl" || UI_LANG.startsWith("pl-");
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL;
+  const plPlural = (n, one, few, many) => {
+    const a = Math.abs(Math.trunc(Number(n) || 0));
+    if (a === 1) return one;
+    const m10 = a % 10, m100 = a % 100;
+    return (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? few : many;
+  };
 
   const STORAGE_KEY = "conversation-input-drafts";
   const DEVICE_ID_KEY = "mgy_draft_device_id";
@@ -428,6 +436,78 @@
     uploadErrTooLarge: "ไฟล์มีขนาดเกินขีดจำกัดของ Gateway",
     uploadErrStorageFull: "พื้นที่เก็บไฟล์แนบของ Gateway เต็มแล้ว",
     uploadErrGeneric: (code) => `อัปโหลดไม่สำเร็จ (${code})`,
+  } : IS_IT ? {
+    inboxBtn: "Bozze tra dispositivi",
+    inboxTitle: "Bozze tra dispositivi",
+    inboxEmpty: "Nessuna bozza sincronizzata",
+    inboxCount: (n) => `${n}`,
+    refresh: "Aggiorna",
+    close: "Chiudi",
+    resumeBtn: "Carica nel campo",
+    openConvBtn: "Apri chat",
+    deleteBtn: "Elimina",
+    unlinkSession: "Scollega bozza remota",
+    resumedPrefix: "Bozza collegata",
+    scopeSession: "Multi-bozza",
+    scopeNew: "Nuova chat",
+    scopeConv: "Conversazione",
+    attachmentsOnly: "(Solo allegati)",
+    attachmentsCount: (n) => `${n} allegat${n === 1 ? "o" : "i"}`,
+    syncedHint: "Sincronizzato tra dispositivi · Allegato automaticamente all'invio",
+    removeAttTip: "Rimuovi allegato",
+    previewAttTip: "Anteprima immagine intera",
+    conflictTitle: (dev) => `Bozza aggiornata da ${dev || "un altro dispositivo"}`,
+    conflictCleared: (dev) => `Bozza svuotata su ${dev || "un altro dispositivo"}`,
+    useRemoteBtn: "Usa versione remota",
+    keepLocalBtn: "Mantieni locale e sovrascrivi",
+    mergeBothBtn: "Unisci entrambe",
+    justNow: "proprio ora",
+    minsAgo: (m) => `${m} min fa`,
+    hoursAgo: (h) => `${h} h fa`,
+    daysAgo: (d) => `${d} g fa`,
+    otherDevice: "un altro dispositivo",
+    sentCleared: "Bozza inviata da un altro dispositivo",
+    uploadingAtt: "Sincronizzazione allegato...",
+    uploadErrPrefix: "Caricamento allegato non riuscito",
+    uploadErrTooLarge: "Il file supera il limite di dimensione del gateway",
+    uploadErrStorageFull: "Spazio allegati del gateway esaurito",
+    uploadErrGeneric: (code) => `Caricamento non riuscito (${code})`,
+  } : IS_PL ? {
+    inboxBtn: "Szkice między urządzeniami",
+    inboxTitle: "Szkice między urządzeniami",
+    inboxEmpty: "Brak zsynchronizowanych szkiców",
+    inboxCount: (n) => `${n}`,
+    refresh: "Odśwież",
+    close: "Zamknij",
+    resumeBtn: "Wczytaj do pola",
+    openConvBtn: "Otwórz czat",
+    deleteBtn: "Usuń",
+    unlinkSession: "Odłącz zdalny szkic",
+    resumedPrefix: "Połączony szkic",
+    scopeSession: "Wieloszkic",
+    scopeNew: "Nowy czat",
+    scopeConv: "Rozmowa",
+    attachmentsOnly: "(Tylko załączniki)",
+    attachmentsCount: (n) => `${n} ${plPlural(n, "załącznik", "załączniki", "załączników")}`,
+    syncedHint: "Zsynchronizowano między urządzeniami · Dołączane automatycznie przy wysłaniu",
+    removeAttTip: "Usuń załącznik",
+    previewAttTip: "Podgląd pełnego obrazu",
+    conflictTitle: (dev) => `Zaktualizowano szkic z: ${dev || "innego urządzenia"}`,
+    conflictCleared: (dev) => `Wyczyszczono szkic na: ${dev || "innym urządzeniu"}`,
+    useRemoteBtn: "Użyj zdalnej wersji",
+    keepLocalBtn: "Zachowaj lokalną i nadpisz",
+    mergeBothBtn: "Połącz obie",
+    justNow: "przed chwilą",
+    minsAgo: (m) => `${m} min temu`,
+    hoursAgo: (h) => `${h} godz. temu`,
+    daysAgo: (d) => `${d} ${plPlural(d, "dzień", "dni", "dni")} temu`,
+    otherDevice: "innym urządzeniu",
+    sentCleared: "Szkic został wysłany z innego urządzenia",
+    uploadingAtt: "Synchronizowanie załącznika...",
+    uploadErrPrefix: "Nie udało się przesłać załącznika",
+    uploadErrTooLarge: "Plik przekracza limit rozmiaru gatewaya",
+    uploadErrStorageFull: "Pamięć załączników gatewaya jest pełna",
+    uploadErrGeneric: (code) => `Przesyłanie nie powiodło się (${code})`,
   } : IS_JA ? {
     inboxBtn: "クロスデバイス下書き",
     inboxTitle: "クロスデバイス下書き",
@@ -4155,7 +4235,7 @@
     if (!attEl || typeof attEl.querySelector !== "function") return false;
     const btn =
       attEl.querySelector('button[aria-label*="remove" i], button[aria-label*="delete" i], button[aria-label*="close" i]') ||
-      attEl.querySelector('button[title*="remove" i], button[title*="delete" i], button[title*="移除"], button[title*="删除"], button[title*="刪除"], button[title*="削除"]') ||
+      attEl.querySelector('button[title*="remove" i], button[title*="delete" i], button[title*="rimuovi" i], button[title*="elimina" i], button[title*="usuń" i], button[title*="移除"], button[title*="删除"], button[title*="刪除"], button[title*="削除"]') ||
       attEl.querySelector("button");
     if (!btn) return false;
     suppressNativeRemovalSync = true;

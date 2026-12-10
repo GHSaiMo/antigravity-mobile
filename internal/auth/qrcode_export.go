@@ -345,6 +345,42 @@ func pairingCardCopyFor(lang string) pairingCardCopy {
 			expiredHint:   "รัน mgy pair -open อีกครั้งเพื่อสร้างคิวอาร์โค้ดใหม่",
 			footer:        "สร้างแบบออฟไลน์โดย mgy CLI ในเครื่อง รหัสจับคู่ใช้ได้ครั้งเดียวภายใน 5 นาที",
 		}
+	case i18n.LangIt:
+		return pairingCardCopy{
+			htmlLang:      "it",
+			pageTitle:     "Multigravity · Associazione mobile",
+			badge:         "100% locale · Generato offline",
+			heading:       "Scansiona per associare Multigravity",
+			subtitle:      "Scansiona il codice QR nitido qui sotto con l'app mobile Multigravity, oppure copia il link di associazione e tocca \"Incolla link di associazione\" nell'app.",
+			codeLabel:     "Codice di associazione",
+			copyBtn:       "Copia link di associazione",
+			copiedBtn:     "Link di associazione copiato",
+			copyFail:      "Copia non riuscita — copia manualmente l'URI qui sotto",
+			portalLabel:   "URL Web dedicato (Browser PC / Mobile)",
+			expiresPrefix: "Scade tra ",
+			expiredBadge:  "Scaduto",
+			expiredTitle:  "Codice QR di associazione scaduto",
+			expiredHint:   "Esegui nuovamente mgy pair -open per generare un nuovo codice QR",
+			footer:        "Generato offline dalla CLI locale mgy. Codice monouso valido per 5 minuti.",
+		}
+	case i18n.LangPl:
+		return pairingCardCopy{
+			htmlLang:      "pl",
+			pageTitle:     "Multigravity · Parowanie mobilne",
+			badge:         "100% lokalnie · Wygenerowano offline",
+			heading:       "Zeskanuj, aby sparować Multigravity",
+			subtitle:      "Zeskanuj poniższy wyraźny kod QR w aplikacji mobilnej Multigravity lub skopiuj link parowania i wybierz „Wklej link parowania” w aplikacji.",
+			codeLabel:     "Kod parowania",
+			copyBtn:       "Kopiuj link parowania",
+			copiedBtn:     "Skopiowano link parowania",
+			copyFail:      "Kopiowanie nie powiodło się — skopiuj poniższy URI ręcznie",
+			portalLabel:   "Dedykowany adres Web (Przeglądarka PC / Mobilna)",
+			expiresPrefix: "Wygasa za ",
+			expiredBadge:  "Wygasł",
+			expiredTitle:  "Kod QR parowania wygasł",
+			expiredHint:   "Uruchom ponownie mgy pair -open, aby wygenerować nowy kod QR",
+			footer:        "Wygenerowano offline przez lokalne CLI mgy. Jednorazowy kod parowania ważny przez 5 minut.",
+		}
 	default:
 		return pairingCardCopy{
 			htmlLang:      "en",

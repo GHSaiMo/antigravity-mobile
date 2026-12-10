@@ -679,6 +679,10 @@ extension ChatViewModel {
                         || lower.contains("habis waktu")
                         || lower.contains("waktu tunggu")
                         || desc.contains("หมดเวลา")
+                        || lower.contains("tempo scaduto")
+                        || lower.contains("scadut")
+                        || lower.contains("przekroczono limit czasu")
+                        || lower.contains("upłynął limit czasu")
                         || desc.contains("送达服务器")
                         || desc.contains("送達伺服器")
                         || desc.contains("サーバーに届き")
@@ -692,6 +696,9 @@ extension ChatViewModel {
                         || lower.contains("a atteint le serveur")
                         || lower.contains("tiba di server")
                         || desc.contains("ถึงเซิร์ฟเวอร์แล้ว")
+                        || lower.contains("raggiunto il server")
+                        || lower.contains("dotarła do serwera")
+                        || lower.contains("dotarło do serwera")
                 }
                 let attemptSend: () async throws -> Void = {
                     try await self.apiClient.sendMessage(
@@ -1030,6 +1037,10 @@ extension ChatViewModel {
                                        errorLower.contains("habis waktu") ||
                                        errorLower.contains("waktu tunggu") ||
                                        errorDesc.contains("หมดเวลา") ||
+                                       errorLower.contains("tempo scaduto") ||
+                                       errorLower.contains("scadut") ||
+                                       errorLower.contains("przekroczono limit czasu") ||
+                                       errorLower.contains("upłynął limit czasu") ||
                                        errorDesc.contains("送达服务器") ||
                                        errorDesc.contains("送達伺服器") ||
                                        errorDesc.contains("サーバーに届き") ||
@@ -1042,7 +1053,10 @@ extension ChatViewModel {
                                        errorLower.contains("server erreicht") ||
                                        errorLower.contains("a atteint le serveur") ||
                                        errorLower.contains("tiba di server") ||
-                                       errorDesc.contains("ถึงเซิร์ฟเวอร์แล้ว")
+                                       errorDesc.contains("ถึงเซิร์ฟเวอร์แล้ว") ||
+                                       errorLower.contains("raggiunto il server") ||
+                                       errorLower.contains("dotarła do serwera") ||
+                                       errorLower.contains("dotarło do serwera")
             
             if isTimeoutOrDispatched {
                 PendingOptimisticSendStore.shared.markConfirming(cascadeId: cascadeId, messageId: optId)

@@ -144,7 +144,7 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		fs.Usage = runUpdateHelp
 	}
 
-	checkOnly := fs.Bool("check", false, i18n.T14(
+	checkOnly := fs.Bool("check", false, i18n.T16(
 		"仅检查是否有新版本，不下载替换",
 		"僅檢查是否有新版本，不下載替換",
 		"Check for a newer version without downloading or replacing",
@@ -159,8 +159,10 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		"Vérifier uniquement s'il existe une nouvelle version sans télécharger ni remplacer",
 		"Hanya periksa versi baru tanpa mengunduh atau mengganti",
 		"ตรวจสอบเวอร์ชันใหม่เท่านั้นโดยไม่ดาวน์โหลดหรือแทนที่ไฟล์",
+		"Controlla la presenza di una versione più recente senza scaricare né sostituire",
+		"Sprawdź dostępność nowszej wersji bez pobierania ani podmiany",
 	))
-	force := fs.Bool("force", false, i18n.T14(
+	force := fs.Bool("force", false, i18n.T16(
 		"即使已是最新版本也强制重新下载安装",
 		"即使已是最新版本也強制重新下載安裝",
 		"Force re-download and reinstall even if already up to date",
@@ -175,8 +177,10 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		"Forcer le retéléchargement et la réinstallation même si déjà à jour",
 		"Paksa unduh ulang dan pasang ulang meskipun sudah versi terbaru",
 		"บังคับดาวน์โหลดและติดตั้งซ้ำแม้จะเป็นเวอร์ชันล่าสุดแล้ว",
+		"Forza il nuovo download e la reinstallazione anche se già aggiornato",
+		"Wymuś ponowne pobranie i instalację nawet jeśli wersja jest aktualna",
 	))
-	betaChannel := fs.Bool("beta", false, i18n.T14(
+	betaChannel := fs.Bool("beta", false, i18n.T16(
 		"追踪常驻测试版通道 (Beta)；正式版更新时自动切回正式版",
 		"追蹤常駐測試版通道 (Beta)；正式版更新時自動切回正式版",
 		"Track the rolling Beta pre-release channel (auto-switches to Stable when newer)",
@@ -191,8 +195,10 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		"Suivre le canal préversion Beta continu (bascule automatiquement vers Stable si plus récente)",
 		"Ikuti saluran prarilis Beta berkelanjutan (otomatis beralih ke Stabil bila lebih baru)",
 		"ติดตามช่องทาง Beta แบบต่อเนื่อง (สลับกลับเวอร์ชันเสถียรอัตโนมัติเมื่อมีรุ่นใหม่กว่า)",
+		"Segui il canale pre-release Beta continuo (passa automaticamente a Stabile quando più recente)",
+		"Śledź ciągły kanał wersji wstępnych Beta (automatycznie przełącza na wersję stabilną, gdy jest nowsza)",
 	))
-	targetVersion := fs.String("version", "", i18n.T14(
+	targetVersion := fs.String("version", "", i18n.T16(
 		"指定要安装或回滚的版本号 (例如 v1.2.0)",
 		"指定要安裝或回復的版本號 (例如 v1.2.0)",
 		"Install or roll back to a specific version (e.g. v1.2.0)",
@@ -207,12 +213,14 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		"Installer ou revenir à une version spécifique (ex. v1.2.0)",
 		"Pasang atau kembalikan ke versi tertentu (mis. v1.2.0)",
 		"ติดตั้งหรือย้อนกลับไปยังเวอร์ชันที่ระบุ (เช่น v1.2.0)",
+		"Installa o ripristina una versione specifica (es. v1.2.0)",
+		"Zainstaluj lub przywróć określoną wersję (np. v1.2.0)",
 	))
 	defaultP := 58900
 	if deps.defaultPortFunc != nil {
 		defaultP = deps.defaultPortFunc()
 	}
-	port := fs.Int("port", defaultP, i18n.T14(
+	port := fs.Int("port", defaultP, i18n.T16(
 		"用于探测本地网关是否正在运行的端口",
 		"用於偵測本機閘道是否正在執行的連接埠",
 		"Port used to probe whether the local gateway is running",
@@ -227,6 +235,8 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		"Port utilisé pour vérifier si la passerelle locale est en cours d'exécution",
 		"Port untuk memeriksa apakah gateway lokal sedang berjalan",
 		"พอร์ตสำหรับตรวจสอบว่าเกตเวย์บนเครื่องกำลังทำงานอยู่หรือไม่",
+		"Porta utilizzata per verificare se il gateway locale è in esecuzione",
+		"Port używany do sprawdzenia, czy lokalna brama jest uruchomiona",
 	))
 
 	if err := fs.Parse(args); err != nil {
@@ -332,7 +342,7 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 				"install_source": installSource,
 			})
 		}
-		_, _ = fmt.Fprintf(deps.stderr, i18n.T14("❌ 更新失败: %v\n", "❌ 更新失敗: %v\n", "❌ Update failed: %v\n", "❌ 更新に失敗しました: %v\n", "❌ Güncelleme başarısız: %v\n", "❌ Cập nhật thất bại: %v\n", "❌ 업데이트에 실패했어요: %v\n", "❌ Falha na atualização: %v\n", "❌ Ошибка обновления: %v\n", "❌ Error al actualizar: %v\n", "❌ Update fehlgeschlagen: %v\n", "❌ Échec de la mise à jour : %v\n", "❌ Pembaruan gagal: %v\n", "❌ อัปเดตไม่สำเร็จ: %v\n"), err)
+		_, _ = fmt.Fprintf(deps.stderr, i18n.T16("❌ 更新失败: %v\n", "❌ 更新失敗: %v\n", "❌ Update failed: %v\n", "❌ 更新に失敗しました: %v\n", "❌ Güncelleme başarısız: %v\n", "❌ Cập nhật thất bại: %v\n", "❌ 업데이트에 실패했어요: %v\n", "❌ Falha na atualização: %v\n", "❌ Ошибка обновления: %v\n", "❌ Error al actualizar: %v\n", "❌ Update fehlgeschlagen: %v\n", "❌ Échec de la mise à jour : %v\n", "❌ Pembaruan gagal: %v\n", "❌ อัปเดตไม่สำเร็จ: %v\n", "❌ Aggiornamento non riuscito: %v\n", "❌ Aktualizacja nie powiodła się: %v\n"), err)
 		if hint := formatUpdateNetworkHint(err, runtime.GOOS, config.DetectLocalProxy()); hint != "" {
 			_, _ = fmt.Fprintln(deps.stderr, hint)
 		}
@@ -393,11 +403,11 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 
 	if *checkOnly {
 		if res.UpToDate {
-			_, _ = fmt.Fprintf(deps.stdout, i18n.T14("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n", "✅ Zaten en güncel sürümde: v%s\n", "✅ Đã ở phiên bản mới nhất: v%s\n", "✅ 이미 최신 버전이에요: v%s\n", "✅ Já está na versão mais recente: v%s\n", "✅ Уже установлена последняя версия: v%s\n", "✅ Ya tienes la última versión: v%s\n", "✅ Bereits auf dem neuesten Stand: v%s\n", "✅ Déjà à jour : v%s\n", "✅ Sudah versi terbaru: v%s\n", "✅ เป็นเวอร์ชันล่าสุดอยู่แล้ว: v%s\n"), res.CurrentVersion)
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T16("✅ 当前已是最新版本: v%s\n", "✅ 目前已是最新版本: v%s\n", "✅ Already up to date: v%s\n", "✅ すでに最新バージョンです: v%s\n", "✅ Zaten en güncel sürümde: v%s\n", "✅ Đã ở phiên bản mới nhất: v%s\n", "✅ 이미 최신 버전이에요: v%s\n", "✅ Já está na versão mais recente: v%s\n", "✅ Уже установлена последняя версия: v%s\n", "✅ Ya tienes la última versión: v%s\n", "✅ Bereits auf dem neuesten Stand: v%s\n", "✅ Déjà à jour : v%s\n", "✅ Sudah versi terbaru: v%s\n", "✅ เป็นเวอร์ชันล่าสุดอยู่แล้ว: v%s\n", "✅ Già aggiornato all'ultima versione: v%s\n", "✅ Masz już najnowszą wersję: v%s\n"), res.CurrentVersion)
 		} else {
-			_, _ = fmt.Fprintf(deps.stdout, i18n.T14("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n", "🆕 Yeni sürüm mevcut: v%s (mevcut: v%s)\n", "🆕 Có phiên bản mới: v%s (hiện tại: v%s)\n", "🆕 새 버전이 있어요: v%s (현재: v%s)\n", "🆕 Nova versão disponível: v%s (atual: v%s)\n", "🆕 Доступна новая версия: v%s (текущая: v%s)\n", "🆕 Nueva versión disponible: v%s (actual: v%s)\n", "🆕 Neue Version verfügbar: v%s (aktuell: v%s)\n", "🆕 Nouvelle version disponible : v%s (actuelle : v%s)\n", "🆕 Versi baru tersedia: v%s (saat ini: v%s)\n", "🆕 พบเวอร์ชันใหม่: v%s (ปัจจุบัน: v%s)\n"), res.LatestVersion, res.CurrentVersion)
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T16("🆕 发现新版本: v%s (当前: v%s)\n", "🆕 發現新版本: v%s (目前: v%s)\n", "🆕 New version available: v%s (current: v%s)\n", "🆕 新しいバージョンが利用可能です: v%s（現在: v%s）\n", "🆕 Yeni sürüm mevcut: v%s (mevcut: v%s)\n", "🆕 Có phiên bản mới: v%s (hiện tại: v%s)\n", "🆕 새 버전이 있어요: v%s (현재: v%s)\n", "🆕 Nova versão disponível: v%s (atual: v%s)\n", "🆕 Доступна новая версия: v%s (текущая: v%s)\n", "🆕 Nueva versión disponible: v%s (actual: v%s)\n", "🆕 Neue Version verfügbar: v%s (aktuell: v%s)\n", "🆕 Nouvelle version disponible : v%s (actuelle : v%s)\n", "🆕 Versi baru tersedia: v%s (saat ini: v%s)\n", "🆕 พบเวอร์ชันใหม่: v%s (ปัจจุบัน: v%s)\n", "🆕 Nuova versione disponibile: v%s (attuale: v%s)\n", "🆕 Dostępna jest nowa wersja: v%s (bieżąca: v%s)\n"), res.LatestVersion, res.CurrentVersion)
 			if *betaChannel && res.ReleaseTag == updater.BetaChannelTag {
-				_, _ = fmt.Fprintln(deps.stdout, i18n.T14(
+				_, _ = fmt.Fprintln(deps.stdout, i18n.T16(
 					"💡 执行 `mgy update --beta` 即可安装最新测试版。",
 					"💡 執行 `mgy update --beta` 即可安裝最新測試版。",
 					"💡 Run `mgy update --beta` to install the latest beta build.",
@@ -412,6 +422,8 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 					"💡 Exécutez `mgy update --beta` pour installer la dernière version bêta.",
 					"💡 Jalankan `mgy update --beta` untuk memasang versi beta terbaru.",
 					"💡 รัน `mgy update --beta` เพื่อติดตั้งรุ่นเบต้าล่าสุด",
+					"💡 Esegui `mgy update --beta` per installare l'ultima build beta.",
+					"💡 Uruchom `mgy update --beta`, aby zainstalować najnowszą kompilację beta.",
 				))
 			} else {
 				_, _ = fmt.Fprintln(deps.stdout, formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged))
@@ -421,7 +433,7 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 	}
 
 	if !res.Updated && res.UpToDate {
-		_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
+		_, _ = fmt.Fprintf(deps.stdout, i18n.T16(
 			"✅ 当前已是最新版本: v%s (如需强制覆盖，可执行 `mgy update -force`)\n",
 			"✅ 目前已是最新版本: v%s (如需強制覆寫，可執行 `mgy update -force`)\n",
 			"✅ Already up to date: v%s (run `mgy update -force` to reinstall)\n",
@@ -436,11 +448,13 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 			"✅ Déjà à jour : v%s (exécutez `mgy update -force` pour réinstaller)\n",
 			"✅ Sudah versi terbaru: v%s (jalankan `mgy update -force` untuk memasang ulang)\n",
 			"✅ เป็นเวอร์ชันล่าสุดอยู่แล้ว: v%s (รัน `mgy update -force` เพื่อติดตั้งซ้ำ)\n",
+			"✅ Già aggiornato all'ultima versione: v%s (esegui `mgy update -force` per reinstallare)\n",
+			"✅ Masz już najnowszą wersję: v%s (uruchom `mgy update -force`, aby zainstalować ponownie)\n",
 		), res.CurrentVersion)
 		return 0
 	}
 
-	_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
+	_, _ = fmt.Fprintf(deps.stdout, i18n.T16(
 		"\n✅ Multigravity (mgy) 已成功更新: v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) 已成功更新: v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) updated: v%s -> v%s\n",
@@ -455,10 +469,12 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		"\n✅ Multigravity (mgy) mis à jour : v%s -> v%s\n",
 		"\n✅ Multigravity (mgy) diperbarui: v%s -> v%s\n",
 		"\n✅ อัปเดต Multigravity (mgy) เรียบร้อยแล้ว: v%s -> v%s\n",
+		"\n✅ Multigravity (mgy) aggiornato: v%s -> v%s\n",
+		"\n✅ Zaktualizowano Multigravity (mgy): v%s -> v%s\n",
 	), res.CurrentVersion, res.LatestVersion)
-	_, _ = fmt.Fprintf(deps.stdout, i18n.T14("📁 可执行文件: %s\n", "📁 執行檔: %s\n", "📁 Binary: %s\n", "📁 実行ファイル: %s\n", "📁 İkili dosya: %s\n", "📁 Tệp thực thi: %s\n", "📁 실행 파일: %s\n", "📁 Binário: %s\n", "📁 Бинарный файл: %s\n", "📁 Binario: %s\n", "📁 Binärdatei: %s\n", "📁 Binaire : %s\n", "📁 Biner: %s\n", "📁 ไฟล์ไบนารี: %s\n"), res.TargetPath)
+	_, _ = fmt.Fprintf(deps.stdout, i18n.T16("📁 可执行文件: %s\n", "📁 執行檔: %s\n", "📁 Binary: %s\n", "📁 実行ファイル: %s\n", "📁 İkili dosya: %s\n", "📁 Tệp thực thi: %s\n", "📁 실행 파일: %s\n", "📁 Binário: %s\n", "📁 Бинарный файл: %s\n", "📁 Binario: %s\n", "📁 Binärdatei: %s\n", "📁 Binaire : %s\n", "📁 Biner: %s\n", "📁 ไฟล์ไบนารี: %s\n", "📁 File binario: %s\n", "📁 Plik binarny: %s\n"), res.TargetPath)
 	if res.ChecksumVerified {
-		_, _ = fmt.Fprintln(deps.stdout, i18n.T14(
+		_, _ = fmt.Fprintln(deps.stdout, i18n.T16(
 			"🔒 校验状态:   SHA-256 校验通过 + 二进制自检通过",
 			"🔒 驗證狀態:   SHA-256 驗證通過 + 執行檔自我檢查通過",
 			"🔒 Verification: SHA-256 verified + binary self-check passed",
@@ -473,9 +489,11 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 			"🔒 Vérification : SHA-256 vérifié + autovérification du binaire réussie",
 			"🔒 Verifikasi:  SHA-256 terverifikasi + uji mandiri biner lolos",
 			"🔒 การตรวจสอบ: ผ่านการตรวจ SHA-256 และตรวจสอบไบนารีเรียบร้อย",
+			"🔒 Verifica:     SHA-256 verificato + autocontrollo del binario superato",
+			"🔒 Weryfikacja:  SHA-256 zweryfikowano + autotest pliku binarnego zaliczony",
 		))
 	} else {
-		_, _ = fmt.Fprintln(deps.stdout, i18n.T14(
+		_, _ = fmt.Fprintln(deps.stdout, i18n.T16(
 			"🛡️  校验状态:   归档完整 + 二进制自检通过",
 			"🛡️  驗證狀態:   封存檔完整 + 執行檔自我檢查通過",
 			"🛡️  Verification: Archive intact + binary self-check passed",
@@ -490,6 +508,8 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 			"🛡️  Vérification : Archive intègre + autovérification du binaire réussie",
 			"🛡️  Verifikasi:  Arsip utuh + uji mandiri biner lolos",
 			"🛡️  การตรวจสอบ: ไฟล์บีบอัดสมบูรณ์และตรวจสอบไบนารีผ่านแล้ว",
+			"🛡️  Verifica:     Archivio integro + autocontrollo del binario superato",
+			"🛡️  Weryfikacja:  Archiwum nienaruszone + autotest pliku binarnego zaliczony",
 		))
 	}
 
@@ -499,12 +519,12 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 		runningVer, gwRunning = deps.probeRunningGateway(ctx, *port, portExplicit)
 	}
 	if gwRunning {
-		svcRestartHint := i18n.T14("请重启网关以使新版本生效", "請重新啟動閘道以套用新版本", "please restart the gateway to apply the new version", "新しいバージョンを有効にするためゲートウェイを再起動してください", "yeni sürümü uygulamak için lütfen Gateway'i yeniden başlatın", "vui lòng khởi động lại Gateway để áp dụng phiên bản mới", "새 버전을 적용하려면 게이트웨이를 재시작해 주세요", "reinicie o gateway para aplicar a nova versão", "перезапустите шлюз, чтобы применить новую версию", "reinicia el gateway para aplicar la nueva versión", "starte das Gateway neu, um die neue Version anzuwenden", "veuillez redémarrer la passerelle pour appliquer la nouvelle version", "silakan mulai ulang gateway untuk menerapkan versi baru", "กรุณารีสตาร์ทเกตเวย์เพื่อใช้งานเวอร์ชันใหม่")
+		svcRestartHint := i18n.T16("请重启网关以使新版本生效", "請重新啟動閘道以套用新版本", "please restart the gateway to apply the new version", "新しいバージョンを有効にするためゲートウェイを再起動してください", "yeni sürümü uygulamak için lütfen Gateway'i yeniden başlatın", "vui lòng khởi động lại Gateway để áp dụng phiên bản mới", "새 버전을 적용하려면 게이트웨이를 재시작해 주세요", "reinicie o gateway para aplicar a nova versão", "перезапустите шлюз, чтобы применить новую версию", "reinicia el gateway para aplicar la nueva versión", "starte das Gateway neu, um die neue Version anzuwenden", "veuillez redémarrer la passerelle pour appliquer la nouvelle version", "silakan mulai ulang gateway untuk menerapkan versi baru", "กรุณารีสตาร์ทเกตเวย์เพื่อใช้งานเวอร์ชันใหม่", "riavvia il gateway per applicare la nuova versione", "uruchom ponownie bramę, aby zastosować nową wersję")
 		if deps.isServiceInstalled != nil && deps.isServiceInstalled(ctx) {
-			svcRestartHint = i18n.T14("可执行 `mgy service restart` 重启后台服务使新版本生效", "可執行 `mgy service restart` 重新啟動背景服務以套用新版本", "run `mgy service restart` to restart the background service", "`mgy service restart` でバックグラウンドサービスを再起動してください", "arka plan servisini yeniden başlatmak için `mgy service restart` çalıştırın", "chạy `mgy service restart` để khởi động lại dịch vụ nền", "`mgy service restart`를 실행해 백그라운드 서비스를 재시작해 주세요", "execute `mgy service restart` para reiniciar o serviço em segundo plano", "выполните `mgy service restart` для перезапуска фоновой службы", "ejecuta `mgy service restart` para reiniciar el servicio en segundo plano", "führe `mgy service restart` aus, um den Hintergrunddienst neu zu starten", "exécutez `mgy service restart` pour redémarrer le service en arrière-plan", "jalankan `mgy service restart` untuk memulai ulang layanan latar belakang", "รัน `mgy service restart` เพื่อรีสตาร์ทบริการพื้นหลัง")
+			svcRestartHint = i18n.T16("可执行 `mgy service restart` 重启后台服务使新版本生效", "可執行 `mgy service restart` 重新啟動背景服務以套用新版本", "run `mgy service restart` to restart the background service", "`mgy service restart` でバックグラウンドサービスを再起動してください", "arka plan servisini yeniden başlatmak için `mgy service restart` çalıştırın", "chạy `mgy service restart` để khởi động lại dịch vụ nền", "`mgy service restart`를 실행해 백그라운드 서비스를 재시작해 주세요", "execute `mgy service restart` para reiniciar o serviço em segundo plano", "выполните `mgy service restart` для перезапуска фоновой службы", "ejecuta `mgy service restart` para reiniciar el servicio en segundo plano", "führe `mgy service restart` aus, um den Hintergrunddienst neu zu starten", "exécutez `mgy service restart` pour redémarrer le service en arrière-plan", "jalankan `mgy service restart` untuk memulai ulang layanan latar belakang", "รัน `mgy service restart` เพื่อรีสตาร์ทบริการพื้นหลัง", "esegui `mgy service restart` per riavviare il servizio in background", "uruchom `mgy service restart`, aby ponownie uruchomić usługę w tle")
 		}
 		if runningVer != "" {
-			_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T16(
 				"💡 提示: 检测到本地网关仍在运行 (v%s, 端口 %d)，%s。\n",
 				"💡 提示: 偵測到本機閘道仍在執行 (v%s, 連接埠 %d)，%s。\n",
 				"💡 Tip: Local gateway is still running (v%s, port %d); %s.\n",
@@ -519,9 +539,11 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 				"💡 Astuce : la passerelle locale est toujours active (v%s, port %d) ; %s.\n",
 				"💡 Tip: Gateway lokal masih berjalan (v%s, port %d); %s.\n",
 				"💡 เคล็ดลับ: เกตเวย์บนเครื่องยังทำงานอยู่ (v%s, พอร์ต %d) %s\n",
+				"💡 Suggerimento: il gateway locale è ancora in esecuzione (v%s, porta %d); %s.\n",
+				"💡 Wskazówka: lokalna brama nadal działa (v%s, port %d); %s.\n",
 			), updater.NormalizeVersion(runningVer), *port, svcRestartHint)
 		} else {
-			_, _ = fmt.Fprintf(deps.stdout, i18n.T14(
+			_, _ = fmt.Fprintf(deps.stdout, i18n.T16(
 				"💡 提示: 检测到本地网关仍在运行 (端口 %d)，%s。\n",
 				"💡 提示: 偵測到本機閘道仍在執行 (連接埠 %d)，%s。\n",
 				"💡 Tip: Local gateway is still running (port %d); %s.\n",
@@ -536,6 +558,8 @@ func executeUpdateCmd(args []string, opts globalCLIOptions, deps updateDeps) int
 				"💡 Astuce : la passerelle locale est toujours active (port %d) ; %s.\n",
 				"💡 Tip: Gateway lokal masih berjalan (port %d); %s.\n",
 				"💡 เคล็ดลับ: เกตเวย์บนเครื่องยังทำงานอยู่ (พอร์ต %d) %s\n",
+				"💡 Suggerimento: il gateway locale è ancora in esecuzione (porta %d); %s.\n",
+				"💡 Wskazówka: lokalna brama nadal działa (port %d); %s.\n",
 			), *port, svcRestartHint)
 		}
 	}
@@ -645,7 +669,7 @@ func formatUpdateCheckUpgradeHint(homebrewManaged bool) string {
 
 func formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged bool) string {
 	if homebrewManaged {
-		return i18n.T14(
+		return i18n.T16(
 			"🍺 检测到当前 mgy 由 Homebrew 管理，请执行 `brew upgrade mgy` 升级。",
 			"🍺 偵測到目前 mgy 由 Homebrew 管理，請執行 `brew upgrade mgy` 升級。",
 			"🍺 Detected Homebrew-managed mgy — run `brew upgrade mgy` to upgrade.",
@@ -660,10 +684,12 @@ func formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged bool)
 			"🍺 Installation mgy gérée par Homebrew détectée — exécutez `brew upgrade mgy` pour mettre à jour.",
 			"🍺 mgy yang dikelola Homebrew terdeteksi — jalankan `brew upgrade mgy` untuk memperbarui.",
 			"🍺 ตรวจพบ mgy ที่จัดการโดย Homebrew — รัน `brew upgrade mgy` เพื่ออัปเกรด",
+			"🍺 Rilevata installazione mgy gestita da Homebrew — esegui `brew upgrade mgy` per aggiornare.",
+			"🍺 Wykryto instalację mgy zarządzaną przez Homebrew — uruchom `brew upgrade mgy`, aby zaktualizować.",
 		)
 	}
 	if wingetManaged {
-		return i18n.T14(
+		return i18n.T16(
 			"📦 检测到当前 mgy 由 WinGet 管理，请执行 `winget upgrade GHSaiMo.Multigravity` 升级。",
 			"📦 偵測到目前 mgy 由 WinGet 管理，請執行 `winget upgrade GHSaiMo.Multigravity` 升級。",
 			"📦 Detected WinGet-managed mgy — run `winget upgrade GHSaiMo.Multigravity` to upgrade.",
@@ -678,9 +704,11 @@ func formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged bool)
 			"📦 Installation mgy gérée par WinGet détectée — exécutez `winget upgrade GHSaiMo.Multigravity` pour mettre à jour.",
 			"📦 mgy yang dikelola WinGet terdeteksi — jalankan `winget upgrade GHSaiMo.Multigravity` untuk memperbarui.",
 			"📦 ตรวจพบ mgy ที่จัดการโดย WinGet — รัน `winget upgrade GHSaiMo.Multigravity` เพื่ออัปเกรด",
+			"📦 Rilevata installazione mgy gestita da WinGet — esegui `winget upgrade GHSaiMo.Multigravity` per aggiornare.",
+			"📦 Wykryto instalację mgy zarządzaną przez WinGet — uruchom `winget upgrade GHSaiMo.Multigravity`, aby zaktualizować.",
 		)
 	}
-	return i18n.T14(
+	return i18n.T16(
 		"💡 执行 `mgy update` 即可一键升级。",
 		"💡 執行 `mgy update` 即可一鍵升級。",
 		"💡 Run `mgy update` to upgrade.",
@@ -695,11 +723,13 @@ func formatUpdateCheckUpgradeHintForManager(homebrewManaged, wingetManaged bool)
 		"💡 Exécutez `mgy update` pour mettre à jour.",
 		"💡 Jalankan `mgy update` untuk memperbarui.",
 		"💡 รัน `mgy update` เพื่ออัปเกรดทันที",
+		"💡 Esegui `mgy update` per aggiornare.",
+		"💡 Uruchom `mgy update`, aby zaktualizować.",
 	)
 }
 
 func formatHomebrewManagedNotice(targetPath string) string {
-	return fmt.Sprintf(i18n.T14(
+	return fmt.Sprintf(i18n.T16(
 		"🍺 检测到当前 mgy 由 Homebrew 管理：\n   %s\n\n请使用 Homebrew 升级以避免破坏 Cellar 状态：\n   brew upgrade mgy\n\n提示：仅检查最新版本可执行 `mgy update -check`；如确需强行覆盖当前二进制可执行 `mgy update -force`。\n",
 		"🍺 偵測到目前 mgy 由 Homebrew 管理：\n   %s\n\n請使用 Homebrew 升級以避免破壞 Cellar 狀態：\n   brew upgrade mgy\n\n提示：僅檢查最新版本可執行 `mgy update -check`；如確需強行覆寫目前執行檔可執行 `mgy update -force`。\n",
 		"🍺 Detected Homebrew-managed mgy installation:\n   %s\n\nPlease upgrade via Homebrew to keep your Cellar consistent:\n   brew upgrade mgy\n\nTip: Run `mgy update -check` to check for updates, or `mgy update -force` to overwrite anyway.\n",
@@ -714,11 +744,13 @@ func formatHomebrewManagedNotice(targetPath string) string {
 		"🍺 Installation mgy gérée par Homebrew détectée :\n   %s\n\nVeuillez mettre à jour via Homebrew pour préserver la cohérence de Cellar :\n   brew upgrade mgy\n\nAstuce : exécutez `mgy update -check` pour vérifier les mises à jour, ou `mgy update -force` pour forcer le remplacement.\n",
 		"🍺 Pemasangan mgy yang dikelola Homebrew terdeteksi:\n   %s\n\nHarap perbarui lewat Homebrew agar status Cellar tetap konsisten:\n   brew upgrade mgy\n\nTip: Jalankan `mgy update -check` untuk memeriksa pembaruan, atau `mgy update -force` untuk menimpa paksa.\n",
 		"🍺 ตรวจพบการติดตั้ง mgy ที่จัดการโดย Homebrew:\n   %s\n\nกรุณาอัปเกรดผ่าน Homebrew เพื่อรักษาสถานะ Cellar ให้สมบูรณ์:\n   brew upgrade mgy\n\nเคล็ดลับ: รัน `mgy update -check` เพื่อตรวจสอบอัปเดตเท่านั้น หรือ `mgy update -force` เพื่อบังคับเขียนทับ\n",
+		"🍺 Rilevata installazione mgy gestita da Homebrew:\n   %s\n\nAggiorna tramite Homebrew per mantenere coerente Cellar:\n   brew upgrade mgy\n\nSuggerimento: esegui `mgy update -check` per controllare gli aggiornamenti o `mgy update -force` per sovrascrivere comunque.\n",
+		"🍺 Wykryto instalację mgy zarządzaną przez Homebrew:\n   %s\n\nZaktualizuj przez Homebrew, aby zachować spójność Cellar:\n   brew upgrade mgy\n\nWskazówka: uruchom `mgy update -check`, aby sprawdzić aktualizacje, lub `mgy update -force`, aby mimo to nadpisać.\n",
 	), targetPath)
 }
 
 func formatWinGetManagedNotice(targetPath string) string {
-	return fmt.Sprintf(i18n.T14(
+	return fmt.Sprintf(i18n.T16(
 		"📦 检测到当前 mgy 由 WinGet 管理：\n   %s\n\n请使用 WinGet 升级以避免破坏包管理状态：\n   winget upgrade GHSaiMo.Multigravity\n\n提示：仅检查最新版本可执行 `mgy update -check`；如确需强行覆盖当前二进制可执行 `mgy update -force`。\n",
 		"📦 偵測到目前 mgy 由 WinGet 管理：\n   %s\n\n請使用 WinGet 升級以避免破壞套件管理狀態：\n   winget upgrade GHSaiMo.Multigravity\n\n提示：僅檢查最新版本可執行 `mgy update -check`；如確需強行覆寫目前執行檔可執行 `mgy update -force`。\n",
 		"📦 Detected WinGet-managed mgy installation:\n   %s\n\nPlease upgrade via WinGet to keep package state consistent:\n   winget upgrade GHSaiMo.Multigravity\n\nTip: Run `mgy update -check` to check for updates, or `mgy update -force` to overwrite anyway.\n",
@@ -733,6 +765,8 @@ func formatWinGetManagedNotice(targetPath string) string {
 		"📦 Installation mgy gérée par WinGet détectée :\n   %s\n\nVeuillez mettre à jour via WinGet pour préserver la cohérence des paquets :\n   winget upgrade GHSaiMo.Multigravity\n\nAstuce : exécutez `mgy update -check` pour vérifier les mises à jour, ou `mgy update -force` pour forcer le remplacement.\n",
 		"📦 Pemasangan mgy yang dikelola WinGet terdeteksi:\n   %s\n\nHarap perbarui lewat WinGet agar status paket tetap konsisten:\n   winget upgrade GHSaiMo.Multigravity\n\nTip: Jalankan `mgy update -check` untuk memeriksa pembaruan, atau `mgy update -force` untuk menimpa paksa.\n",
 		"📦 ตรวจพบการติดตั้ง mgy ที่จัดการโดย WinGet:\n   %s\n\nกรุณาอัปเกรดผ่าน WinGet เพื่อรักษาสถานะแพ็กเกจให้สมบูรณ์:\n   winget upgrade GHSaiMo.Multigravity\n\nเคล็ดลับ: รัน `mgy update -check` เพื่อตรวจสอบอัปเดตเท่านั้น หรือ `mgy update -force` เพื่อบังคับเขียนทับ\n",
+		"📦 Rilevata installazione mgy gestita da WinGet:\n   %s\n\nAggiorna tramite WinGet per mantenere coerente lo stato del pacchetto:\n   winget upgrade GHSaiMo.Multigravity\n\nSuggerimento: esegui `mgy update -check` per controllare gli aggiornamenti o `mgy update -force` per sovrascrivere comunque.\n",
+		"📦 Wykryto instalację mgy zarządzaną przez WinGet:\n   %s\n\nZaktualizuj przez WinGet, aby zachować spójność pakietów:\n   winget upgrade GHSaiMo.Multigravity\n\nWskazówka: uruchom `mgy update -check`, aby sprawdzić aktualizacje, lub `mgy update -force`, aby mimo to nadpisać.\n",
 	), targetPath)
 }
 
@@ -747,7 +781,7 @@ func formatUpdateNetworkHint(err error, goos string, proxyURL *url.URL) string {
 		}
 		// Omit any embedded credentials before printing to stderr.
 		proxyDisplay := scheme + "://" + proxyURL.Host
-		return fmt.Sprintf(i18n.T14(
+		return fmt.Sprintf(i18n.T16(
 			"💡 排查建议: 请检查网络与代理设置（当前已检测到代理 %s）；若处于规则模式，请确认 github.com / githubusercontent.com 走代理，或尝试开启 TUN、切换全局模式 / 更换节点后重试。",
 			"💡 排查建議: 請檢查網路與代理設定（目前已偵測到代理 %s）；若處於規則模式，請確認 github.com / githubusercontent.com 走代理，或嘗試開啟 TUN、切換全域模式 / 更換節點後重試。",
 			"💡 Tip: Check your network and proxy settings (detected %s). If using rule mode, ensure github.com and githubusercontent.com are proxied, or try enabling TUN / Global mode or switching nodes before retrying.",
@@ -762,6 +796,8 @@ func formatUpdateNetworkHint(err error, goos string, proxyURL *url.URL) string {
 			"💡 Astuce : vérifiez vos paramètres réseau et proxy (détecté : %s). En mode règles, assurez-vous que github.com et githubusercontent.com passent par le proxy, ou essayez le mode TUN / Global.",
 			"💡 Tip: Periksa jaringan dan pengaturan proxy Anda (terdeteksi %s). Jika memakai mode aturan, pastikan github.com dan githubusercontent.com melewati proxy, atau coba aktifkan TUN / mode Global.",
 			"💡 เคล็ดลับ: กรุณาตรวจสอบเครือข่ายและการตั้งค่าพร็อกซี (ตรวจพบ %s) หากใช้โหมดกฎ โปรดตรวจสอบให้ github.com และ githubusercontent.com ผ่านพร็อกซี หรือลองเปิด TUN / โหมด Global แล้วลองใหม่",
+			"💡 Suggerimento: verifica la rete e le impostazioni proxy (rilevato %s). In modalità regole, assicurati che github.com e githubusercontent.com passino dal proxy, oppure prova la modalità TUN / Global o cambia nodo prima di riprovare.",
+			"💡 Wskazówka: sprawdź ustawienia sieci i proxy (wykryto %s). W trybie reguł upewnij się, że github.com i githubusercontent.com przechodzą przez proxy, lub spróbuj włączyć tryb TUN / Global albo zmienić węzeł.",
 		), proxyDisplay)
 	}
 
@@ -769,7 +805,7 @@ func formatUpdateNetworkHint(err error, goos string, proxyURL *url.URL) string {
 	if strings.EqualFold(strings.TrimSpace(goos), "windows") {
 		envExample = `$env:HTTPS_PROXY="http://127.0.0.1:7890"; mgy update`
 	}
-	return fmt.Sprintf(i18n.T14(
+	return fmt.Sprintf(i18n.T16(
 		"💡 排查建议: 请检查网络连接与代理设置（未检测到本地代理），可开启代理 / TUN 或全局模式，也可手动指定 HTTPS_PROXY（如 %s）后重试。",
 		"💡 排查建議: 請檢查網路連線與代理設定（未偵測到本機代理），可開啟代理 / TUN 或全域模式，也可手動指定 HTTPS_PROXY（如 %s）後重試。",
 		"💡 Tip: Check your network connection and proxy settings (no local proxy detected). Try enabling a proxy, TUN, or Global mode, or set HTTPS_PROXY (e.g. %s) and retry.",
@@ -784,11 +820,13 @@ func formatUpdateNetworkHint(err error, goos string, proxyURL *url.URL) string {
 		"💡 Astuce : vérifiez votre connexion réseau et vos paramètres proxy (aucun proxy local détecté). Essayez d'activer un proxy, le mode TUN ou Global, ou définissez HTTPS_PROXY (ex. %s) puis réessayez.",
 		"💡 Tip: Periksa koneksi jaringan dan pengaturan proxy Anda (tidak ada proxy lokal terdeteksi). Coba aktifkan proxy, TUN, atau mode Global, atau atur HTTPS_PROXY (mis. %s) lalu coba lagi.",
 		"💡 เคล็ดลับ: กรุณาตรวจสอบการเชื่อมต่อเครือข่ายและพร็อกซี (ไม่พบพร็อกซีบนเครื่อง) ลองเปิดพร็อกซี TUN หรือโหมด Global หรือกำหนด HTTPS_PROXY (เช่น %s) แล้วลองใหม่",
+		"💡 Suggerimento: verifica la connessione di rete e le impostazioni proxy (nessun proxy locale rilevato). Prova ad attivare un proxy, la modalità TUN o Global, oppure imposta HTTPS_PROXY (es. %s) e riprova.",
+		"💡 Wskazówka: sprawdź połączenie sieciowe i ustawienia proxy (nie wykryto lokalnego proxy). Spróbuj włączyć proxy, tryb TUN lub Global, albo ustaw HTTPS_PROXY (np. %s) i spróbuj ponownie.",
 	), envExample)
 }
 
 func formatUpdateStarHint() string {
-	return "\n" + i18n.T14(
+	return "\n" + i18n.T16(
 		"⭐ 觉得 Multigravity 好用？欢迎点个 Star 支持开源与免费中继：\n   "+updateStarRepoURL+"\n",
 		"⭐ 覺得 Multigravity 好用？歡迎點個 Star 支持開源與免費中繼：\n   "+updateStarRepoURL+"\n",
 		"⭐ Finding Multigravity useful? A GitHub star helps keep this MIT project & free relays going:\n   "+updateStarRepoURL+"\n",
@@ -803,11 +841,13 @@ func formatUpdateStarHint() string {
 		"⭐ Multigravity vous est utile ? Une étoile sur GitHub soutient ce projet MIT et les relais gratuits :\n   "+updateStarRepoURL+"\n",
 		"⭐ Merasa Multigravity bermanfaat? Bintang di GitHub membantu menjaga proyek MIT ini dan Relay gratis tetap berjalan:\n   "+updateStarRepoURL+"\n",
 		"⭐ ชอบ Multigravity ไหม? กดดาวบน GitHub เพื่อสนับสนุนโปรเจกต์โอเพนซอร์ส MIT และ Relay ฟรี:\n   "+updateStarRepoURL+"\n",
+		"⭐ Trovi utile Multigravity? Una stella su GitHub aiuta a sostenere questo progetto MIT e i Relay gratuiti:\n   "+updateStarRepoURL+"\n",
+		"⭐ Multigravity jest dla Ciebie pomocne? Gwiazdka na GitHubie wspiera ten projekt MIT i darmowe serwery Relay:\n   "+updateStarRepoURL+"\n",
 	)
 }
 
 func formatFirstPairCommunityHint() string {
-	return "\n" + i18n.T14(
+	return "\n" + i18n.T16(
 		"⭐ 首次配对成功！欢迎点 Star 支持开源，或加入交流群: "+updateStarRepoURL+" · 💬 "+firstPairWeChatURL+"\n",
 		"⭐ 首次配對成功！歡迎點 Star 支持開源，或加入社群交流: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
 		"⭐ First device paired! Star on GitHub or join @mgyapp: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
@@ -822,6 +862,8 @@ func formatFirstPairCommunityHint() string {
 		"⭐ Premier appareil appairé ! Ajoutez une étoile sur GitHub ou rejoignez @mgyapp : "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
 		"⭐ Perangkat pertama terpasang! Beri bintang di GitHub atau gabung @mgyapp: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
 		"⭐ จับคู่อุปกรณ์เครื่องแรกสำเร็จแล้ว! กดดาวบน GitHub หรือเข้าร่วม @mgyapp: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
+		"⭐ Primo dispositivo associato! Lascia una stella su GitHub o unisciti a @mgyapp: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
+		"⭐ Sparowano pierwsze urządzenie! Zostaw gwiazdkę na GitHubie lub dołącz do @mgyapp: "+updateStarRepoURL+" · 💬 "+firstPairTelegramURL+"\n",
 	)
 }
 
@@ -959,7 +1001,7 @@ func maybePrintFirstPairCommunityHint(
 }
 
 func runUpdateHelp() {
-	fmt.Printf(i18n.T14(`Multigravity (mgy) %s - 检查并一键更新网关二进制
+	fmt.Printf(i18n.T16(`Multigravity (mgy) %s - 检查并一键更新网关二进制
 
 用法:
   mgy update [参数]
@@ -1267,5 +1309,49 @@ Variabel Lingkungan:
 ตัวแปรสภาพแวดล้อม:
   MULTIGRAVITY_REPO            รีโพซิทอรี GitHub แบบกำหนดเอง (ค่าเริ่มต้น: %s)
   MULTIGRAVITY_UPDATE_CHECK    ตั้งค่าเป็น 0/false เพื่อปิดการตรวจสอบอัปเดตเมื่อเริ่มต้น
+`, `Multigravity (mgy) %s - Controlla e aggiorna il binario del gateway
+
+Uso:
+  mgy update [flag]
+
+Esempi:
+  mgy update                  Controlla e aggiorna all'ultima versione stabile
+  mgy update -beta            Segui e installa l'ultima build Beta continua
+  mgy update -check           Controlla gli aggiornamenti senza installare
+  mgy update -force           Forza il nuovo download e la reinstallazione
+  mgy update -version v1.2.0  Installa o ripristina una versione specifica
+
+Flag:
+  -beta               Segui il canale pre-release Beta continuo
+  -check              Controlla solo gli aggiornamenti
+  -force              Forza la reinstallazione
+  -version <ver>      Versione di destinazione (es. v1.2.0 o 1.2.0)
+  -port <porta>       Porta del gateway locale da verificare (predefinita: %d)
+
+Variabili d'ambiente:
+  MULTIGRAVITY_REPO            Repository GitHub personalizzato (predefinito: %s)
+  MULTIGRAVITY_UPDATE_CHECK    Imposta 0/false per disattivare il controllo aggiornamenti all'avvio
+`, `Multigravity (mgy) %s - Sprawdzanie i aktualizacja pliku binarnego bramy
+
+Użycie:
+  mgy update [flagi]
+
+Przykłady:
+  mgy update                  Sprawdź i zaktualizuj do najnowszej wersji stabilnej
+  mgy update -beta            Śledź i zainstaluj najnowszą kompilację Beta
+  mgy update -check           Tylko sprawdź aktualizacje bez instalacji
+  mgy update -force           Wymuś ponowne pobranie i instalację
+  mgy update -version v1.2.0  Zainstaluj lub przywróć określoną wersję
+
+Flagi:
+  -beta               Śledź ciągły kanał wersji wstępnych Beta
+  -check              Tylko sprawdź aktualizacje
+  -force              Wymuś ponowną instalację
+  -version <wersja>   Docelowa wersja (np. v1.2.0 lub 1.2.0)
+  -port <port>        Port lokalnej bramy do sprawdzenia (domyślnie: %d)
+
+Zmienne środowiskowe:
+  MULTIGRAVITY_REPO            Własne repozytorium GitHub (domyślnie: %s)
+  MULTIGRAVITY_UPDATE_CHECK    Ustaw 0/false, aby wyłączyć sprawdzanie aktualizacji przy starcie
 `), Version, defaultPort(), updater.DefaultRepo)
 }

@@ -11303,7 +11303,9 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
 :root[data-lang="de"] .p3-tab,
 :root[data-lang="fr"] .p3-tab,
 :root[data-lang="id"] .p3-tab,
-:root[data-lang="th"] .p3-tab {
+:root[data-lang="th"] .p3-tab,
+:root[data-lang="it"] .p3-tab,
+:root[data-lang="pl"] .p3-tab {
   font-size: 10.5px;
   letter-spacing: -0.25px;
 }
@@ -17941,31 +17943,31 @@ summary:focus-visible,
 }
 
 /* ==========================================================================
-   German, French & Russian (:lang(de), :lang(fr), :lang(ru)) Long-Word
-   Hyphenation (prose/descriptions/cards only; excludes buttons, pills,
-   badges, code blocks, and nav tabs)
+   German, French, Russian, Italian & Polish (:lang(de), :lang(fr), :lang(ru),
+   :lang(it), :lang(pl)) Long-Word Hyphenation (prose/descriptions/cards only;
+   excludes buttons, pills, badges, code blocks, and nav tabs)
    ========================================================================== */
-:is(:lang(de), :lang(fr), :lang(ru)) .settings-note,
-:is(:lang(de), :lang(fr), :lang(ru)) .compact-subdesc,
-:is(:lang(de), :lang(fr), :lang(ru)) .cell-subtitle,
-:is(:lang(de), :lang(fr), :lang(ru)) .cell-desc,
-:is(:lang(de), :lang(fr), :lang(ru)) .empty-state p,
-:is(:lang(de), :lang(fr), :lang(ru)) .guided-err-summary,
-:is(:lang(de), :lang(fr), :lang(ru)) .guided-err-checks li,
-:is(:lang(de), :lang(fr), :lang(ru)) .err-diag-summary,
-:is(:lang(de), :lang(fr), :lang(ru)) .err-diag-checklist li,
-:is(:lang(de), :lang(fr), :lang(ru)) .err-hop-detail,
-:is(:lang(de), :lang(fr), :lang(ru)) .launchpad-card-sub,
-:is(:lang(de), :lang(fr), :lang(ru)) .swarm-member-activity,
-:is(:lang(de), :lang(fr), :lang(ru)) .swarm-msg-text,
-:is(:lang(de), :lang(fr), :lang(ru)) .voice-troubleshoot-list li,
-:is(:lang(de), :lang(fr), :lang(ru)) .vtb-list li,
-:is(:lang(de), :lang(fr), :lang(ru)) .p3-card-desc,
-:is(:lang(de), :lang(fr), :lang(ru)) .p3-sub,
-:is(:lang(de), :lang(fr), :lang(ru)) .p3-empty,
-:is(:lang(de), :lang(fr), :lang(ru)) .audit-cache-notice,
-:is(:lang(de), :lang(fr), :lang(ru)) .md-content p,
-:is(:lang(de), :lang(fr), :lang(ru)) .md-content li {
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .settings-note,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .compact-subdesc,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .cell-subtitle,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .cell-desc,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .empty-state p,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .guided-err-summary,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .guided-err-checks li,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .err-diag-summary,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .err-diag-checklist li,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .err-hop-detail,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .launchpad-card-sub,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .swarm-member-activity,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .swarm-msg-text,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .voice-troubleshoot-list li,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .vtb-list li,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .p3-card-desc,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .p3-sub,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .p3-empty,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .audit-cache-notice,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .md-content p,
+:is(:lang(de), :lang(fr), :lang(ru), :lang(it), :lang(pl)) .md-content li {
   -webkit-hyphens: auto;
   hyphens: auto;
   overflow-wrap: break-word;

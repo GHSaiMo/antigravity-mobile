@@ -16,8 +16,16 @@
   const IS_FR = UI_LANG === "fr" || UI_LANG.startsWith("fr-");
   const IS_ID = UI_LANG === "id" || UI_LANG.startsWith("id-") || UI_LANG === "in" || UI_LANG.startsWith("in-");
   const IS_TH = UI_LANG === "th" || UI_LANG.startsWith("th-");
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH;
-  const pick14 = (zh, zht, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th) =>
+  const IS_IT = UI_LANG === "it" || UI_LANG.startsWith("it-");
+  const IS_PL = UI_LANG === "pl" || UI_LANG.startsWith("pl-");
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL;
+  const plPlural = (n, one, few, many) => {
+    const a = Math.abs(Math.trunc(Number(n) || 0));
+    if (a === 1) return one;
+    const m10 = a % 10, m100 = a % 100;
+    return (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? few : many;
+  };
+  const pick16 = (zh, zht, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl) =>
     IS_VI ? (vi || en)
       : IS_KO ? (ko || en)
       : IS_PT_BR ? (ptBR || en)
@@ -27,6 +35,8 @@
       : IS_FR ? (fr || en)
       : IS_ID ? (id || en)
       : IS_TH ? (th || en)
+      : IS_IT ? (it || en)
+      : IS_PL ? (pl || en)
       : IS_TR ? (tr || en)
       : IS_JA ? (ja || en)
       : IS_ZH_HANT ? (zht || zh)
@@ -1283,6 +1293,250 @@
     sbMinsAgo: (m) => `${m}น.`,
     sbHoursAgo: (h) => `${h}ชม.`,
     sbDaysAgo: (d) => `${d}วัน`
+  } : IS_IT ? {
+    turnFmt: (cur, tot) => `${cur} / ${tot}`,
+    turnTip: (cur, tot) => `Turno ${cur} di ${tot} · Struttura conversazione`,
+    outlineTitle: "Struttura conversazione",
+    filterPh: "Filtra turni o capitoli...",
+    jumpTop: "Inizio",
+    jumpBottom: "Fine",
+    prevTurn: "Turno precedente",
+    nextTurn: "Turno successivo / Scorri in fondo",
+    toolsUnit: (n) => `${n} strument${n === 1 ? "o" : "i"}`,
+    noTurns: "Nessun turno finora",
+    ctxTitle: "Finestra di contesto e utilizzo Token",
+    ctxUsed: "Finestra di contesto",
+    ctxCompacted: (n) => `Compattato${n > 1 ? " ×" + n : ""}`,
+    turnIn: "Ultimo input",
+    turnOut: "Ultimo output",
+    turnCache: "Lettura cache",
+    turnThink: "Riflessione",
+    sessTotal: "Totale sessione",
+    sessSplitTitle: "Dettaglio Token della sessione",
+    sessMainLabel: (steps) => steps > 0 ? `Chat principale (${steps} passagg${steps === 1 ? "io" : "i"})` : "Chat principale",
+    sessSubLabel: (n, steps) => steps > 0 ? `Subagent ×${n} (${steps} passagg${steps === 1 ? "io" : "i"})` : `Subagent ×${n}`,
+    cacheHit: "Tasso Cache Hit",
+    genSpeed: "Velocità gen.",
+    estCost: "Valore API stimato",
+    composition: "Composizione contesto",
+    topSteps: "Passaggi con più Token",
+    compactBtn: "Compatta contesto ora (/compact)",
+    compactSending: "Avvio /compact...",
+    compactSentTitle: "Compattazione contesto",
+    compactSentBody: "/compact avviato per questa conversazione.",
+    compactFailBody: "Impossibile avviare /compact. Riprova.",
+    ctxLoadingTip: "Caricamento utilizzo contesto...",
+    cockpitTitle: "Account, quote e analisi Token",
+    tabAccounts: "Account e quote",
+    tabTokens: "Cronologia Token e valore",
+    tabNotif: "Avvisi browser",
+    refresh: "Aggiorna",
+    refreshing: "Aggiornamento...",
+    maskEmail: "Maschera e-mail",
+    currentBadge: "Attivo",
+    switchBtn: "Cambia account",
+    switching: "Cambio in corso...",
+    switchConfirm: (em) => `Passare l'account Antigravity attivo a ${em}?`,
+    paceOk: "Ritmo regolare",
+    paceFast: "Consumo rapido",
+    w5h: "5 ore",
+    wWeek: "Settimanale",
+    kpiToday: "Oggi",
+    kpi7d: "Ultimi 7 giorni",
+    kpiMonth: "Questo mese",
+    kpiValue: "Valore API stimato",
+    dailyChart: "Andamento giornaliero Token (14 giorni)",
+    modelRank: "Utilizzo per modello",
+    nextSugLabel: "Seguito",
+    editTip: "Inserisci nel campo per modificare",
+    dismissTip: "Nascondi suggerimenti",
+    notifSecTitle: "Avvisi browser in tempo reale",
+    notifEnable: "Avvisi di completamento e approvazione",
+    notifEnableDesc: "Avvisa quando una conversazione in background termina, richiede approvazione o incontra un errore.",
+    notifSound: "Suono di avviso",
+    notifSoundDesc: "Riproduce un breve suono ai cambi di stato (funziona anche su LAN HTTP).",
+    notifSysPerm: "Notifiche desktop di sistema",
+    notifGrantBtn: "Consenti",
+    notifTestBtn: "Invia test",
+    notifGranted: "Consentito",
+    notifDenied: "Bloccato dal browser",
+    notifDefault: "Non impostato",
+    notifInsecure: "Modalità LAN HTTP (suono + lampeggio scheda + banner in-app attivi)",
+    notifDoneTitle: "Attività completata",
+    notifActionTitle: "Approvazione richiesta",
+    notifErrorTitle: "Errore di esecuzione",
+    notifClickView: "Apri conversazione →",
+    notifClearAll: "Cancella tutto",
+    notifCountLabel: (n) => `${n} avvis${n === 1 ? "o" : "i"}`,
+    notifSteps: (n) => `${n} passagg${n === 1 ? "io" : "i"}`,
+    notifTestBody: "Suono di avviso, indicatore nella scheda e banner in-app funzionano correttamente.",
+    copiedToast: "Copiato negli appunti",
+    filePreviewTitle: "Limite dimensione anteprima inline",
+    filePreviewDesc: "I file oltre questo limite saltano l'anteprima per preservare la memoria e offrono il download diretto (Relay max 64 MB; testo max 10 MB).",
+    fileDownloadTitle: "Limite massimo download singolo file",
+    fileDownloadDesc: "Relay impone un limite fisso di 64 MB per file; le opzioni superiori valgono solo su connessione LAN diretta.",
+    fileUnlimited: "Illimitato (solo LAN)",
+    fileLanOnlyTag: "Solo LAN",
+    fileRelayCapTag: "Limite Relay",
+    previewBlockedMsg: (sizeMB, capMB) => `Il file (${sizeMB} MB) supera il limite di anteprima inline di ${capMB} MB. Anteprima disattivata; scarica direttamente qui sotto.`,
+    downloadBlockedMsg: (sizeMB, capMB) => `Il file (${sizeMB} MB) supera il limite di download di ${capMB} MB. Puoi modificarlo nel Centro Multigravity.`,
+    relayDownloadBlockedMsg: (sizeMB) => `Il file (${sizeMB} MB) supera il limite di 64 MB per file su Relay. Passa a LAN diretta per l'anteprima o il download.`,
+    directDownloadBtn: (sizeMB) => sizeMB > 0 ? `Download diretto (${sizeMB} MB)` : "Download diretto",
+    sbFilterAll: "Tutte",
+    sbFilterRunning: "In corso",
+    sbFilterWaiting: "Azione",
+    sbFilterDrafts: "Errori",
+    sbFilterDone: "Completate",
+    sbBadgeRunning: "In corso",
+    sbBadgeWaiting: "Azione",
+    sbBadgeUnread: "Non lette",
+    sbBadgeDraft: "Bozza",
+    sbBadgeError: "Errore",
+    sbBadgeIgnored: "Ignorata",
+    sbIgnoreBtn: "Ignora",
+    sbRestoreBtn: "Ripristina",
+    sbSecErrors: "Errori",
+    sbSecDrafts: "Bozze",
+    sbSecIgnored: "Ignorate",
+    sbCollapseFolder: (name) => `Comprimi ${name}`,
+    sbBackAll: "Tutte",
+    sbEmptyRunning: "Nessuna conversazione in corso al momento.",
+    sbEmptyWaiting: "Nessuna conversazione in attesa o non letta.",
+    sbEmptyDrafts: "Nessuna conversazione con errori.",
+    sbEmptyDone: "Nessuna conversazione completata trovata.",
+    sbStandaloneWs: "Indipendente",
+    sbUntitled: "Conversazione senza titolo",
+    sbNewDraftTag: "Nuova bozza",
+    sbAttCount: (n) => `${n} file`,
+    sbStepsUnit: (n) => `${n} passagg${n === 1 ? "io" : "i"}`,
+    sbDraftPreviewTip: (txt, att, dev) => `Bozza${dev ? " · " + dev : ""}${att ? " · " + att + " allegat" + (att === 1 ? "o" : "i") : ""}${txt ? "\n" + txt : ""}`,
+    sbDeleteDraftTip: "Elimina bozza",
+    sbJustNow: "Proprio ora",
+    sbMinsAgo: (m) => `${m}min`,
+    sbHoursAgo: (h) => `${h}h`,
+    sbDaysAgo: (d) => `${d}g`
+  } : IS_PL ? {
+    turnFmt: (cur, tot) => `${cur} / ${tot}`,
+    turnTip: (cur, tot) => `Tura ${cur} z ${tot} · Konspekt rozmowy`,
+    outlineTitle: "Konspekt rozmowy",
+    filterPh: "Filtruj tury lub rozdziały...",
+    jumpTop: "Góra",
+    jumpBottom: "Dół",
+    prevTurn: "Poprzednia tura",
+    nextTurn: "Następna tura / Przewiń na dół",
+    toolsUnit: (n) => `${n} ${plPlural(n, "narzędzie", "narzędzia", "narzędzi")}`,
+    noTurns: "Brak tur",
+    ctxTitle: "Okno kontekstu i zużycie Tokenów",
+    ctxUsed: "Okno kontekstu",
+    ctxCompacted: (n) => `Skompaktowano${n > 1 ? " ×" + n : ""}`,
+    turnIn: "Ostatnie wejście",
+    turnOut: "Ostatnie wyjście",
+    turnCache: "Odczyt cache",
+    turnThink: "Myślenie",
+    sessTotal: "Suma sesji",
+    sessSplitTitle: "Podział Tokenów w sesji",
+    sessMainLabel: (steps) => steps > 0 ? `Czat główny (${steps} ${plPlural(steps, "krok", "kroki", "kroków")})` : "Czat główny",
+    sessSubLabel: (n, steps) => steps > 0 ? `Subagenci ×${n} (${steps} ${plPlural(steps, "krok", "kroki", "kroków")})` : `Subagenci ×${n}`,
+    cacheHit: "Wskaźnik Cache Hit",
+    genSpeed: "Prędkość gen.",
+    estCost: "Szac. wartość API",
+    composition: "Skład kontekstu",
+    topSteps: "Kroki o największym zużyciu Tokenów",
+    compactBtn: "Skompaktuj kontekst teraz (/compact)",
+    compactSending: "Uruchamianie /compact...",
+    compactSentTitle: "Kompaktowanie kontekstu",
+    compactSentBody: "Uruchomiono /compact dla tej rozmowy.",
+    compactFailBody: "Nie udało się uruchomić /compact. Spróbuj ponownie.",
+    ctxLoadingTip: "Ładowanie zużycia kontekstu...",
+    cockpitTitle: "Konta, limity i analiza Tokenów",
+    tabAccounts: "Konta i limity",
+    tabTokens: "Historia Tokenów i ROI",
+    tabNotif: "Alerty przeglądarki",
+    refresh: "Odśwież",
+    refreshing: "Odświeżanie...",
+    maskEmail: "Maskuj e-maile",
+    currentBadge: "Aktywne",
+    switchBtn: "Przełącz konto",
+    switching: "Przełączanie...",
+    switchConfirm: (em) => `Przełączyć aktywne konto Antigravity na ${em}?`,
+    paceOk: "Stabilne tempo",
+    paceFast: "Szybkie zużycie",
+    w5h: "5 godz.",
+    wWeek: "Tygodniowy",
+    kpiToday: "Dzisiaj",
+    kpi7d: "Ostatnie 7 dni",
+    kpiMonth: "Ten miesiąc",
+    kpiValue: "Szac. wartość API",
+    dailyChart: "Dzienny trend Tokenów (14 dni)",
+    modelRank: "Zużycie według modelu",
+    nextSugLabel: "Dalsze kroki",
+    editTip: "Wstaw do pola, aby edytować",
+    dismissTip: "Ukryj podpowiedzi",
+    notifSecTitle: "Alerty przeglądarki na żywo",
+    notifEnable: "Powiadomienia o ukończeniu i zatwierdzeniu",
+    notifEnableDesc: "Powiadamiaj, gdy rozmowa w tle zakończy się, wymaga zatwierdzenia lub napotka błąd.",
+    notifSound: "Dźwięk powiadomienia",
+    notifSoundDesc: "Odtwarzaj dyskretny dźwięk przy zmianie stanu (działa także w sieci LAN HTTP).",
+    notifSysPerm: "Systemowe powiadomienia pulpitu",
+    notifGrantBtn: "Zezwól",
+    notifTestBtn: "Wyślij test",
+    notifGranted: "Dozwolone",
+    notifDenied: "Zablokowane przez przeglądarkę",
+    notifDefault: "Nie ustawiono",
+    notifInsecure: "Tryb LAN HTTP (aktywny dźwięk + miganie tytułu karty + baner w aplikacji)",
+    notifDoneTitle: "Zadanie ukończone",
+    notifActionTitle: "Wymagane zatwierdzenie",
+    notifErrorTitle: "Błąd wykonania",
+    notifClickView: "Otwórz rozmowę →",
+    notifClearAll: "Wyczyść wszystko",
+    notifCountLabel: (n) => `${n} ${plPlural(n, "powiadomienie", "powiadomienia", "powiadomień")}`,
+    notifSteps: (n) => `${n} ${plPlural(n, "krok", "kroki", "kroków")}`,
+    notifTestBody: "Dźwięk powiadomienia, wskaźnik karty oraz baner powiadomień działają poprawnie.",
+    copiedToast: "Skopiowano do schowka",
+    filePreviewTitle: "Limit rozmiaru podglądu w linii",
+    filePreviewDesc: "Pliki powyżej tego limitu pomijają podgląd w celu ochrony pamięci i oferują bezpośrednie pobieranie (Relay maks. 64 MB; tekst maks. 10 MB).",
+    fileDownloadTitle: "Maksymalny rozmiar pobieranego pliku",
+    fileDownloadDesc: "Relay wymusza sztywny limit 64 MB na plik; wyższe opcje działają tylko przy bezpośrednim połączeniu LAN.",
+    fileUnlimited: "Bez limitu (tylko LAN)",
+    fileLanOnlyTag: "Tylko LAN",
+    fileRelayCapTag: "Limit Relay",
+    previewBlockedMsg: (sizeMB, capMB) => `Rozmiar pliku (${sizeMB} MB) przekracza limit podglądu ${capMB} MB. Podgląd został wyłączony; pobierz plik bezpośrednio poniżej.`,
+    downloadBlockedMsg: (sizeMB, capMB) => `Plik (${sizeMB} MB) przekracza ustawiony limit pobierania ${capMB} MB. Możesz go zmienić w Centrum Multigravity.`,
+    relayDownloadBlockedMsg: (sizeMB) => `Plik (${sizeMB} MB) przekracza limit 64 MB na plik w Relay. Przełącz się na bezpośrednie połączenie LAN, aby podejrzeć lub pobrać.`,
+    directDownloadBtn: (sizeMB) => sizeMB > 0 ? `Pobierz bezpośrednio (${sizeMB} MB)` : "Pobierz bezpośrednio",
+    sbFilterAll: "Wszystkie",
+    sbFilterRunning: "W toku",
+    sbFilterWaiting: "Akcja",
+    sbFilterDrafts: "Błędy",
+    sbFilterDone: "Gotowe",
+    sbBadgeRunning: "W toku",
+    sbBadgeWaiting: "Akcja",
+    sbBadgeUnread: "Nieprzeczytane",
+    sbBadgeDraft: "Szkic",
+    sbBadgeError: "Błąd",
+    sbBadgeIgnored: "Zignorowano",
+    sbIgnoreBtn: "Ignoruj",
+    sbRestoreBtn: "Przywróć",
+    sbSecErrors: "Błędy",
+    sbSecDrafts: "Szkice",
+    sbSecIgnored: "Zignorowane",
+    sbCollapseFolder: (name) => `Zwiń ${name}`,
+    sbBackAll: "Wszystkie",
+    sbEmptyRunning: "Brak aktywnych rozmów w tym momencie.",
+    sbEmptyWaiting: "Brak oczekujących ani nieprzeczytanych rozmów.",
+    sbEmptyDrafts: "Brak rozmów z błędami.",
+    sbEmptyDone: "Nie znaleziono ukończonych rozmów.",
+    sbStandaloneWs: "Samodzielna",
+    sbUntitled: "Rozmowa bez tytułu",
+    sbNewDraftTag: "Nowy szkic",
+    sbAttCount: (n) => `${n} ${plPlural(n, "plik", "pliki", "plików")}`,
+    sbStepsUnit: (n) => `${n} ${plPlural(n, "krok", "kroki", "kroków")}`,
+    sbDraftPreviewTip: (txt, att, dev) => `Szkic${dev ? " · " + dev : ""}${att ? " · " + att + " " + plPlural(att, "załącznik", "załączniki", "załączników") : ""}${txt ? "\n" + txt : ""}`,
+    sbDeleteDraftTip: "Usuń szkic",
+    sbJustNow: "Przed chwilą",
+    sbMinsAgo: (m) => `${m}m`,
+    sbHoursAgo: (h) => `${h}g`,
+    sbDaysAgo: (d) => `${d}d`
   } : IS_TR ? {
     turnFmt: (cur, tot) => `${cur} / ${tot}`,
     turnTip: (cur, tot) => `Tur ${cur} / ${tot} · Sohbet Anahattı`,
@@ -2158,6 +2412,8 @@
     if (IS_FR) return d > 0 ? `${d}j ${h}h` : (h > 0 ? `${h}h ${m}min` : `${m}min`);
     if (IS_ID) return d > 0 ? `${d}hr ${h}j` : (h > 0 ? `${h}j ${m}mnt` : `${m}mnt`);
     if (IS_TH) return d > 0 ? `${d}วัน ${h}ชม.` : (h > 0 ? `${h}ชม. ${m}น.` : `${m}น.`);
+    if (IS_IT) return d > 0 ? `${d}g ${h}h` : (h > 0 ? `${h}h ${m}min` : `${m}min`);
+    if (IS_PL) return d > 0 ? `${d}d ${h}g` : (h > 0 ? `${h}g ${m}m` : `${m}m`);
     if (IS_VI) return d > 0 ? `${d}ng ${h}g` : (h > 0 ? `${h}g ${m}p` : `${m}p`);
     if (IS_KO) return d > 0 ? `${d}일 ${h}시간` : (h > 0 ? `${h}시간 ${m}분` : `${m}분`);
     if (IS_TR) return d > 0 ? `${d}g ${h}sa` : (h > 0 ? `${h}sa ${m}dk` : `${m}dk`);
@@ -4681,10 +4937,10 @@
   }
 
   const MGY_TIME_I18N = {
-    today: pick14("今天", "今天", "Today", "今日", "Bugün", "Hôm nay", "오늘", "Hoje", "Сегодня", "Hoy", "Heute", "Aujourd'hui", "Hari ini", "วันนี้"),
-    yesterday: pick14("昨天", "昨天", "Yesterday", "昨日", "Dün", "Hôm qua", "어제", "Ontem", "Вчера", "Ayer", "Gestern", "Hier", "Kemarin", "เมื่อวาน"),
-    tookFmt: pick14("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s"),
-    copied: pick14("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว")
+    today: pick16("今天", "今天", "Today", "今日", "Bugün", "Hôm nay", "오늘", "Hoje", "Сегодня", "Hoy", "Heute", "Aujourd'hui", "Hari ini", "วันนี้", "Oggi", "Dzisiaj"),
+    yesterday: pick16("昨天", "昨天", "Yesterday", "昨日", "Dün", "Hôm qua", "어제", "Ontem", "Вчера", "Ayer", "Gestern", "Hier", "Kemarin", "เมื่อวาน", "Ieri", "Wczoraj"),
+    tookFmt: pick16("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s", "durata %s", "zajęło %s"),
+    copied: pick16("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว", "Ora copiata", "Skopiowano czas")
   };
 
   function fmtTookDuration(durStr) {
@@ -5545,7 +5801,7 @@
           );
         } catch (_) {}
         if (typeof flashCockpitSyncPill === "function" && container.closest("#mgy-pt-modal")) {
-          flashCockpitSyncPill(pick14("已保存", "已儲存", "Saved", "保存済み", "Kaydedildi", "Đã lưu", "저장됨", "Salvo", "Сохранено", "Guardado", "Gespeichert", "Enregistré", "Tersimpan", "บันทึกแล้ว"), false);
+          flashCockpitSyncPill(pick16("已保存", "已儲存", "Saved", "保存済み", "Kaydedildi", "Đã lưu", "저장됨", "Salvo", "Сохранено", "Guardado", "Gespeichert", "Enregistré", "Tersimpan", "บันทึกแล้ว", "Salvato", "Zapisano"), false);
         }
       });
     });
@@ -5560,7 +5816,7 @@
     if (testBtn) {
       testBtn.addEventListener("click", () => {
         const activeCid = getActiveCascadeId();
-        const fallbackTitle = pick14(
+        const fallbackTitle = pick16(
           "Multigravity 测试对话",
           "Multigravity 測試對話",
           "Multigravity Test Session",
@@ -5574,7 +5830,9 @@
           "Multigravity-Testsitzung",
           "Session de test Multigravity",
           "Sesi Uji Multigravity",
-          "เซสชันทดสอบ Multigravity"
+          "เซสชันทดสอบ Multigravity",
+          "Sessione di test Multigravity",
+          "Sesja testowa Multigravity"
         );
         dispatchConversationNotification("done", {
           conversationTitle: lookupSidebarTitleByCascadeId(activeCid) || fallbackTitle,
@@ -5597,7 +5855,7 @@
       const c = containers[i];
       const hdr = c.firstElementChild;
       const txt = ((hdr ? hdr.textContent : c.textContent) || "").slice(0, 160);
-      if (txt.includes("消息与通知") || txt.includes("Notifications") || txt.includes("通知偏好") || txt.includes("通知設定") || txt.includes("Уведомления") || txt.includes("Notificaciones") || txt.includes("Benachrichtigungen") || txt.includes("Notifikasi") || txt.includes("การแจ้งเตือน")) {
+      if (txt.includes("消息与通知") || txt.includes("Notifications") || txt.includes("通知偏好") || txt.includes("通知設定") || txt.includes("Уведомления") || txt.includes("Notificaciones") || txt.includes("Benachrichtigungen") || txt.includes("Notifikasi") || txt.includes("การแจ้งเตือน") || txt.includes("Notifiche") || txt.includes("Powiadomienia")) {
         targetCol = c;
         break;
       }
@@ -5618,7 +5876,7 @@
 
   function renderNativeNotifSection(sec) {
     if (!sec || !sec.isConnected) return;
-    const bridgeTxt = pick14(
+    const bridgeTxt = pick16(
       "在 Multigravity 统一设置中心管理额度、AI 辅助与跨端同步偏好",
       "在 Multigravity 統一設定中心管理額度、AI 輔助與跨端同步偏好",
       "Manage Quotas, AI Assist, Cross-Device Sync & Updates in one place",
@@ -5632,9 +5890,11 @@
       "Kontingente, KI-Assistent, Synchronisierung und Updates zentral verwalten",
       "Gérez quotas, assistant IA, synchronisation et mises à jour au même endroit",
       "Kelola Kuota, Asisten AI, Sinkronisasi Lintas Perangkat & Pembaruan di satu tempat",
-      "จัดการโควตา ผู้ช่วย AI การซิงค์ข้ามอุปกรณ์ และการอัปเดตได้ในที่เดียว"
+      "จัดการโควตา ผู้ช่วย AI การซิงค์ข้ามอุปกรณ์ และการอัปเดตได้ในที่เดียว",
+      "Gestisci quote, Assistente AI, sincronizzazione e aggiornamenti in un unico posto",
+      "Zarządzaj limitami, Asystentem AI, synchronizacją i aktualizacjami w jednym miejscu"
     );
-    const bridgeBtn = pick14("打开设置中心 →", "開啟設定中心 →", "Open Center →", "設定センターを開く →", "Merkezi Aç →", "Mở trung tâm →", "제어 센터 열기 →", "Abrir Central →", "Открыть центр →", "Abrir centro →", "Zentrale öffnen →", "Ouvrir le centre →", "Buka Pusat →", "เปิดศูนย์ควบคุม →");
+    const bridgeBtn = pick16("打开设置中心 →", "開啟設定中心 →", "Open Center →", "設定センターを開く →", "Merkezi Aç →", "Mở trung tâm →", "제어 센터 열기 →", "Abrir Central →", "Открыть центр →", "Abrir centro →", "Zentrale öffnen →", "Ouvrir le centre →", "Buka Pusat →", "เปิดศูนย์ควบคุม →", "Apri Centro →", "Otwórz Centrum →");
     sec.innerHTML = `
       <div class="mgy-sc-bridge-bar">
         <span>${esc(bridgeTxt)}</span>
@@ -5872,7 +6132,7 @@
 
   function renderNativeFileLimitsSection(sec) {
     if (!sec || !sec.isConnected) return;
-    const bridgeTxt = pick14(
+    const bridgeTxt = pick16(
       "在 Multigravity 统一设置中心一站管理文件限额与全部跨端同步偏好",
       "在 Multigravity 統一設定中心一站管理檔案上限與全部跨端同步偏好",
       "Manage all Gateway, File Limits & Cross-Device Sync Preferences in one unified panel",
@@ -5886,9 +6146,11 @@
       "Gateway, Dateilimits und geräteübergreifende Einstellungen in einem Panel verwalten",
       "Gérez passerelle, limites de fichiers et préférences de synchronisation dans un seul panneau",
       "Kelola semua pengaturan Gateway, Batas File & Sinkronisasi Lintas Perangkat dalam satu panel",
-      "จัดการตั้งค่า Gateway ขีดจำกัดไฟล์ และการซิงค์ข้ามอุปกรณ์ทั้งหมดได้ในหน้าเดียว"
+      "จัดการตั้งค่า Gateway ขีดจำกัดไฟล์ และการซิงค์ข้ามอุปกรณ์ทั้งหมดได้ในหน้าเดียว",
+      "Gestisci gateway, limiti file e preferenze di sincronizzazione in un unico pannello",
+      "Zarządzaj gatewayem, limitami plików i preferencjami synchronizacji w jednym panelu"
     );
-    const bridgeBtn = pick14("打开设置中心 →", "開啟設定中心 →", "Open Center →", "設定センターを開く →", "Merkezi Aç →", "Mở trung tâm →", "제어 센터 열기 →", "Abrir Central →", "Открыть центр →", "Abrir centro →", "Zentrale öffnen →", "Ouvrir le centre →", "Buka Pusat →", "เปิดศูนย์ควบคุม →");
+    const bridgeBtn = pick16("打开设置中心 →", "開啟設定中心 →", "Open Center →", "設定センターを開く →", "Merkezi Aç →", "Mở trung tâm →", "제어 센터 열기 →", "Abrir Central →", "Открыть центр →", "Abrir centro →", "Zentrale öffnen →", "Ouvrir le centre →", "Buka Pusat →", "เปิดศูนย์ควบคุม →", "Apri Centro →", "Otwórz Centrum →");
     sec.innerHTML = `
       <div class="mgy-sc-bridge-bar" style="margin-top:12px;">
         <span>${esc(bridgeTxt)}</span>
@@ -5967,7 +6229,7 @@
     if (!modal) return;
     const pill = modal.querySelector("[data-ck-sync-pill]");
     if (!pill) return;
-    pill.textContent = msg || pick14("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว");
+    pill.textContent = msg || pick16("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว", "Sincronizzato", "Zsynchronizowano");
     pill.classList.toggle("err", !!isError);
     pill.classList.add("show");
     if (cockpitState.syncPillTimer) clearTimeout(cockpitState.syncPillTimer);
@@ -6047,7 +6309,7 @@
       if (cockpitState.pendingPrefsPatches <= 1 && updated && typeof updated === "object") {
         cockpitState.uiPrefs = updated;
       }
-      flashCockpitSyncPill(pick14("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว"), false);
+      flashCockpitSyncPill(pick16("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว", "Sincronizzato", "Zsynchronizowano"), false);
     } catch (_) {
       if (cockpitState.pendingPrefsPatches <= 1) {
         if (prevPrefs) cockpitState.uiPrefs = prevPrefs;
@@ -6064,9 +6326,9 @@
           }
         }
       }
-      const errMsg = pick14("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ");
+      const errMsg = pick16("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ", "Sincronizzazione non riuscita", "Synchronizacja nie powiodła się");
       flashCockpitSyncPill(errMsg, true);
-      showInAppToast("error", errMsg, { summary: pick14("偏好保存至网关失败，已恢复原值。", "偏好儲存至閘道失敗，已恢復原值。", "Could not save preference to gateway.", "ゲートウェイへの設定保存に失敗しました。", "Tercih ağ geçidine kaydedilemedi.", "Không thể lưu tùy chọn vào cổng kết nối.", "게이트웨이에 설정을 저장하지 못했습니다.", "Não foi possível salvar a preferência no gateway.", "Не удалось сохранить настройку в шлюзе.", "No se pudo guardar la preferencia en el gateway.", "Einstellung konnte nicht im Gateway gespeichert werden.", "Impossible d'enregistrer la préférence sur la passerelle.", "Gagal menyimpan preferensi ke Gateway.", "ไม่สามารถบันทึกการตั้งค่าไปยัง Gateway ได้") }, "");
+      showInAppToast("error", errMsg, { summary: pick16("偏好保存至网关失败，已恢复原值。", "偏好儲存至閘道失敗，已恢復原值。", "Could not save preference to gateway.", "ゲートウェイへの設定保存に失敗しました。", "Tercih ağ geçidine kaydedilemedi.", "Không thể lưu tùy chọn vào cổng kết nối.", "게이트웨이에 설정을 저장하지 못했습니다.", "Não foi possível salvar a preferência no gateway.", "Не удалось сохранить настройку в шлюзе.", "No se pudo guardar la preferencia en el gateway.", "Einstellung konnte nicht im Gateway gespeichert werden.", "Impossible d'enregistrer la préférence sur la passerelle.", "Gagal menyimpan preferensi ke Gateway.", "ไม่สามารถบันทึกการตั้งค่าไปยัง Gateway ได้", "Impossibile salvare la preferenza sul gateway.", "Nie udało się zapisać ustawienia w gatewayu.") }, "");
     } finally {
       cockpitState.pendingPrefsPatches = Math.max(0, cockpitState.pendingPrefsPatches - 1);
     }
@@ -6100,7 +6362,7 @@
     try {
       if (window.mgyDesktopConversationOrder && typeof window.mgyDesktopConversationOrder.changeMode === "function") {
         window.mgyDesktopConversationOrder.changeMode(cockpitState.orderMode);
-        flashCockpitSyncPill(pick14("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว"), false);
+        flashCockpitSyncPill(pick16("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว", "Sincronizzato", "Zsynchronizowano"), false);
         return;
       }
       const res = await fetch("/gateway/conversation-order", {
@@ -6110,12 +6372,12 @@
         body: JSON.stringify({ orderMode: cockpitState.orderMode })
       });
       if (!res.ok) throw new Error("HTTP " + res.status);
-      flashCockpitSyncPill(pick14("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว"), false);
+      flashCockpitSyncPill(pick16("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว", "Sincronizzato", "Zsynchronizowano"), false);
     } catch (_) {
       cockpitState.orderMode = prevMode;
       const modal = getLiveCockpitModal();
       if (modal && cockpitState.tab === "roaming") renderCockpitBody(modal, { resetScroll: false });
-      flashCockpitSyncPill(pick14("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ"), true);
+      flashCockpitSyncPill(pick16("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ", "Sincronizzazione non riuscita", "Synchronizacja nie powiodła się"), true);
     }
   }
 
@@ -6138,10 +6400,10 @@
       displayCurrency: "auto",
       appLanguage: "system"
     };
-    const pick = pick14;
-    const badgeGlobal = `<span class="mgy-sc-scope global">${esc(pick("全端生效", "全端生效", "All Devices", "全端末", "Tüm Cihazlar", "Mọi thiết bị", "모든 기기", "Todos os dispositivos", "Все устройства", "Todos los dispositivos", "Alle Geräte", "Tous les appareils", "Semua Perangkat", "ทุกอุปกรณ์"))}</span>`;
-    const badgeMobile = `<span class="mgy-sc-scope mobile">${esc(pick("PWA / 手机端", "PWA / 手機端", "PWA / Mobile", "PWA / モバイル", "PWA / Mobil", "PWA / Di động", "PWA / 모바일", "PWA / Celular", "PWA / Мобильные", "PWA / Móvil", "PWA / Mobil", "PWA / Mobile", "PWA / Seluler", "PWA / มือถือ"))}</span>`;
-    const badgeDesktop = `<span class="mgy-sc-scope global">${esc(pick("电脑端网页", "電腦端網頁", "Desktop Web", "PC Web", "Masaüstü Web", "Desktop Web", "데스크톱 웹", "Desktop Web", "Desktop Web", "Desktop Web", "Desktop-Web", "Desktop Web", "Desktop Web", "Desktop Web"))}</span>`;
+    const pick = pick16;
+    const badgeGlobal = `<span class="mgy-sc-scope global">${esc(pick("全端生效", "全端生效", "All Devices", "全端末", "Tüm Cihazlar", "Mọi thiết bị", "모든 기기", "Todos os dispositivos", "Все устройства", "Todos los dispositivos", "Alle Geräte", "Tous les appareils", "Semua Perangkat", "ทุกอุปกรณ์", "Tutti i dispositivi", "Wszystkie urządzenia"))}</span>`;
+    const badgeMobile = `<span class="mgy-sc-scope mobile">${esc(pick("PWA / 手机端", "PWA / 手機端", "PWA / Mobile", "PWA / モバイル", "PWA / Mobil", "PWA / Di động", "PWA / 모바일", "PWA / Celular", "PWA / Мобильные", "PWA / Móvil", "PWA / Mobil", "PWA / Mobile", "PWA / Seluler", "PWA / มือถือ", "PWA / Mobile", "PWA / Mobilne"))}</span>`;
+    const badgeDesktop = `<span class="mgy-sc-scope global">${esc(pick("电脑端网页", "電腦端網頁", "Desktop Web", "PC Web", "Masaüstü Web", "Desktop Web", "데스크톱 웹", "Desktop Web", "Desktop Web", "Desktop Web", "Desktop-Web", "Desktop Web", "Desktop Web", "Desktop Web", "Desktop Web", "Desktop Web"))}</span>`;
     const badgeLang = `<span class="mgy-sc-scope global">Desktop / PWA / Android</span>`;
     const swRow = (key, title, desc, checked, badgeHtml) => `
       <div class="mgy-sc-row">
@@ -6153,9 +6415,9 @@
       </div>
     `;
     const skins = [
-      { id: "auto", label: pick("跟随明暗", "跟隨明暗", "Auto", "自動", "Otomatik", "Tự động", "자동", "Automático", "Авто", "Automático", "Automatisch", "Auto", "Otomatis", "อัตโนมัติ"), color: "linear-gradient(135deg,#161820 50%,#ffffff 50%)" },
-      { id: "default-dark", label: pick("经典深色", "經典深色", "Dark", "ダーク", "Koyu", "Tối", "다크", "Escuro", "Тёмная", "Oscuro", "Dunkel", "Sombre", "Gelap", "โหมดมืด"), color: "#161820" },
-      { id: "default-light", label: pick("经典浅色", "經典淺色", "Light", "ライト", "Açık", "Sáng", "라이트", "Claro", "Светлая", "Claro", "Hell", "Clair", "Terang", "โหมดสว่าง"), color: "#ffffff" },
+      { id: "auto", label: pick("跟随明暗", "跟隨明暗", "Auto", "自動", "Otomatik", "Tự động", "자동", "Automático", "Авто", "Automático", "Automatisch", "Auto", "Otomatis", "อัตโนมัติ", "Auto", "Auto"), color: "linear-gradient(135deg,#161820 50%,#ffffff 50%)" },
+      { id: "default-dark", label: pick("经典深色", "經典深色", "Dark", "ダーク", "Koyu", "Tối", "다크", "Escuro", "Тёмная", "Oscuro", "Dunkel", "Sombre", "Gelap", "โหมดมืด", "Scuro", "Ciemny"), color: "#161820" },
+      { id: "default-light", label: pick("经典浅色", "經典淺色", "Light", "ライト", "Açık", "Sáng", "라이트", "Claro", "Светлая", "Claro", "Hell", "Clair", "Terang", "โหมดสว่าง", "Chiaro", "Jasny"), color: "#ffffff" },
       { id: "solarized-light", label: "Solarized", color: "#FDF6E3" },
       { id: "nord", label: "Nord", color: "#2E3440" },
       { id: "tokyo-night", label: "Tokyo Night", color: "#1A1B26" },
@@ -6177,22 +6439,22 @@
     const dlOpts = dlValues.map((v) => ({ v, l: formatFileLimitOption(v, true) }));
     return `
       <div class="mgy-sc-sec-title">
-        <span>${esc(pick("全端同步（含当前电脑端）", "全端同步（含目前電腦端）", "All Devices (Including This Desktop Web)", "全端末同期（PC Web 含む）", "Tüm Cihazlar (Bu Masaüstü Web Dahil)", "Mọi thiết bị (gồm Web máy tính này)", "모든 기기 (이 데스크톱 웹 포함)", "Todos os dispositivos (incl. este Desktop Web)", "Все устройства (включая этот ПК)", "Todos los dispositivos (incl. esta web)", "Alle Geräte (inkl. Desktop-Web)", "Tous les appareils (y compris ce Desktop Web)", "Semua Perangkat (Termasuk Desktop Web Ini)", "ทุกอุปกรณ์ (รวมถึง Desktop Web นี้)"))}</span>
+        <span>${esc(pick("全端同步（含当前电脑端）", "全端同步（含目前電腦端）", "All Devices (Including This Desktop Web)", "全端末同期（PC Web 含む）", "Tüm Cihazlar (Bu Masaüstü Web Dahil)", "Mọi thiết bị (gồm Web máy tính này)", "모든 기기 (이 데스크톱 웹 포함)", "Todos os dispositivos (incl. este Desktop Web)", "Все устройства (включая этот ПК)", "Todos los dispositivos (incl. esta web)", "Alle Geräte (inkl. Desktop-Web)", "Tous les appareils (y compris ce Desktop Web)", "Semua Perangkat (Termasuk Desktop Web Ini)", "ทุกอุปกรณ์ (รวมถึง Desktop Web นี้)", "Tutti i dispositivi (incluso questo Desktop Web)", "Wszystkie urządzenia (w tym ten Desktop Web)"))}</span>
         ${badgeGlobal}
       </div>
       <div class="mgy-sc-card">
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title">${esc(pick("对话列表排序方式", "對話列表排序方式", "Conversation Sort Mode", "会話リストの並び順", "Sohbet Sıralama Modu", "Chế độ sắp xếp hội thoại", "대화 목록 정렬 방식", "Ordem das conversas", "Сортировка диалогов", "Orden de conversaciones", "Sortierung der Unterhaltungen", "Tri de la liste des conversations", "Mode Urutan Percakapan", "รูปแบบการเรียงแชท"))}</div>
-            <div class="mgy-sc-row-desc">${esc(pick("与所有客户端双向同步，支持手动拖拽调整顺序", "與所有客戶端雙向同步，支援手動拖曳排序", "Synced across all clients with manual drag ordering", "全端末で並び順を双方向同期", "Tüm istemcilerle iki yönlü eşitlenir; sürükleyerek manuel sıralama desteklenir", "Đồng bộ hai chiều trên mọi ứng dụng, hỗ trợ kéo thả sắp xếp thủ công", "모든 클라이언트와 양방향 동기화 및 드래그 순서 변경 지원", "Sincronizado em todos os clientes com ordenação manual por arraste", "Двусторонняя синхронизация со всеми клиентами и ручная сортировка перетаскиванием", "Sincronizado en todos los clientes con reordenamiento manual", "Auf allen Clients synchronisiert, mit manuellem Sortieren per Drag-and-Drop", "Synchronisé sur tous les clients avec réorganisation par glisser-déposer", "Disinkronkan ke semua klien dengan urutan seret manual", "ซิงค์สองทางกับทุกไคลเอนต์ รองรับการลากจัดลำดับเอง"))}</div>
+            <div class="mgy-sc-row-title">${esc(pick("对话列表排序方式", "對話列表排序方式", "Conversation Sort Mode", "会話リストの並び順", "Sohbet Sıralama Modu", "Chế độ sắp xếp hội thoại", "대화 목록 정렬 방식", "Ordem das conversas", "Сортировка диалогов", "Orden de conversaciones", "Sortierung der Unterhaltungen", "Tri de la liste des conversations", "Mode Urutan Percakapan", "รูปแบบการเรียงแชท", "Ordine delle conversazioni", "Sortowanie listy rozmów"))}</div>
+            <div class="mgy-sc-row-desc">${esc(pick("与所有客户端双向同步，支持手动拖拽调整顺序", "與所有客戶端雙向同步，支援手動拖曳排序", "Synced across all clients with manual drag ordering", "全端末で並び順を双方向同期", "Tüm istemcilerle iki yönlü eşitlenir; sürükleyerek manuel sıralama desteklenir", "Đồng bộ hai chiều trên mọi ứng dụng, hỗ trợ kéo thả sắp xếp thủ công", "모든 클라이언트와 양방향 동기화 및 드래그 순서 변경 지원", "Sincronizado em todos os clientes com ordenação manual por arraste", "Двусторонняя синхронизация со всеми клиентами и ручная сортировка перетаскиванием", "Sincronizado en todos los clientes con reordenamiento manual", "Auf allen Clients synchronisiert, mit manuellem Sortieren per Drag-and-Drop", "Synchronisé sur tous les clients avec réorganisation par glisser-déposer", "Disinkronkan ke semua klien dengan urutan seret manual", "ซิงค์สองทางกับทุกไคลเอนต์ รองรับการลากจัดลำดับเอง", "Sincronizzato tra tutti i client con riordino manuale tramite trascinamento", "Synchronizowane ze wszystkimi klientami z ręcznym sortowaniem metodą przeciągnij i upuść"))}</div>
           </div>
           <div class="mgy-sc-seg">
-            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode !== "creation" ? " active" : ""}" data-roam-order="activity">${esc(pick("最近活跃", "最近活躍", "Recent", "最近のアクティビティ", "Son Etkinlik", "Gần đây", "최근 활동", "Recentes", "Недавние", "Recientes", "Aktivität", "Récentes", "Terbaru", "ล่าสุด"))}</button>
-            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "creation" ? " active" : ""}" data-roam-order="creation">${esc(pick("创建时间", "建立時間", "Created", "作成日時", "Oluşturulma", "Ngày tạo", "생성 시간", "Criação", "Создано", "Creación", "Erstellt", "Création", "Dibuat", "เวลาสร้าง"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode !== "creation" ? " active" : ""}" data-roam-order="activity">${esc(pick("最近活跃", "最近活躍", "Recent", "最近のアクティビティ", "Son Etkinlik", "Gần đây", "최근 활동", "Recentes", "Недавние", "Recientes", "Aktivität", "Récentes", "Terbaru", "ล่าสุด", "Recenti", "Ostatnie"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${cockpitState.orderMode === "creation" ? " active" : ""}" data-roam-order="creation">${esc(pick("创建时间", "建立時間", "Created", "作成日時", "Oluşturulma", "Ngày tạo", "생성 시간", "Criação", "Создано", "Creación", "Erstellt", "Création", "Dibuat", "เวลาสร้าง", "Creazione", "Utworzono"))}</button>
           </div>
         </div>
-        ${swRow("cockpitEmailMasked", pick("隐藏账号邮箱", "隱藏帳號信箱", "Mask Account Emails", "メールアドレスをマスク", "Hesap E-postalarını Gizle", "Ẩn email tài khoản", "계정 이메일 가리기", "Ocultar e-mails das contas", "Скрывать email аккаунтов", "Ocultar correos de cuentas", "Konto-E-Mails maskieren", "Masquer les e-mails des comptes", "Samarkan Email Akun", "ซ่อนอีเมลบัญชี"), pick("在额度看板、截图与录屏时自动隐藏邮箱中间字符", "在額度看板、截圖與錄屏時自動隱藏信箱中間字元", "Redact account emails across web & mobile quota views", "全端末のクォータ画面でメールを伏せ字表示", "Web ve mobil kota görünümlerinde hesap e-posta adreslerini maskeler", "Ẩn địa chỉ email tài khoản trên bảng hạn mức web và di động", "웹·모바일 할당량 화면에서 계정 이메일을 자동으로 가립니다", "Oculta e-mails das contas nas telas de cota na web e no celular", "Скрывает адреса email в панелях квот на веб- и мобильных клиентах", "Oculta los correos en las vistas de cuota web y móvil", "Blendet Konto-E-Mails in Web- und Mobil-Kontingentansichten teilweise aus", "Masque les adresses e-mail dans les vues de quota web et mobile", "Menyamarkan alamat email akun di tampilan kuota web & seluler", "ซ่อนอีเมลบัญชีอัตโนมัติบนหน้าแสดงโควตาทั้งเว็บและมือถือ"), p.cockpitEmailMasked)}
-        ${swRow("showDesktopSidebarFilter", pick("侧边栏状态筛选栏", "側邊欄狀態篩選欄", "Desktop Sidebar Status Filter Bar", "サイドバーの状態フィルターバー", "Kenar Çubuğu Durum Filtre Çubuğu", "Thanh lọc trạng thái ở thanh bên", "사이드바 상태 필터 바", "Barra de filtro de status na barra lateral", "Панель фильтра статусов в боковой панели", "Barra de filtro de estado en la barra lateral", "Status-Filterleiste in der Seitenleiste", "Barre de filtre d'état dans la barre latérale", "Bilah Filter Status di Bilah Samping", "แถบกรองสถานะในแถบด้านข้าง"), pick("在电脑端侧边栏顶部显示 5 标签会话状态筛选栏；关闭后保持原生纯净列表", "在電腦端側邊欄頂部顯示 5 標籤會話狀態篩選欄；關閉後保持原生純淨列表", "Show the 5-tab conversation status filter bar above the Desktop Web sidebar; turn off to keep the native list uncluttered", "PC Web サイドバー上部に5タブの状態フィルターを表示します（オフで標準リストのみ表示）", "Masaüstü Web kenar çubuğunun üstünde 5 sekmeli durum filtresini gösterir; yerel listeyi sade tutmak için kapatın", "Hiển thị thanh lọc trạng thái 5 tab phía trên thanh bên Desktop Web; tắt để giữ danh sách gốc gọn gàng", "데스크톱 웹 사이드바 상단에 5탭 상태 필터 바를 표시합니다. 끄면 기본 대화 목록만 깔끔하게 유지됩니다", "Exibe a barra de filtro de status com 5 abas acima da barra lateral no Desktop Web; desative para manter a lista nativa limpa", "Показывать фильтр статусов из 5 вкладок над боковой панелью Desktop Web; выключите для чистого стандартного списка", "Muestra la barra de filtro de estado de 5 pestañas sobre la barra lateral en Desktop Web; desactívela para mantener la lista nativa limpia", "Zeigt die 5-Tab-Statusfilterleiste über der Desktop-Web-Seitenleiste; deaktivieren für eine aufgeräumte native Liste", "Affiche la barre de filtre d'état à 5 onglets au-dessus de la barre latérale Desktop Web ; désactivez pour garder la liste native épurée", "Tampilkan bilah filter status 5 tab di atas bilah samping Desktop Web; matikan agar daftar asli tetap ringkas", "แสดงแถบกรองสถานะ 5 แท็บเหนือแถบด้านข้างบน Desktop Web ปิดเพื่อคงรายการสนทนาดั้งเดิมแบบคลีน"), cockpitState.showDesktopSidebarFilter, badgeDesktop)}
+        ${swRow("cockpitEmailMasked", pick("隐藏账号邮箱", "隱藏帳號信箱", "Mask Account Emails", "メールアドレスをマスク", "Hesap E-postalarını Gizle", "Ẩn email tài khoản", "계정 이메일 가리기", "Ocultar e-mails das contas", "Скрывать email аккаунтов", "Ocultar correos de cuentas", "Konto-E-Mails maskieren", "Masquer les e-mails des comptes", "Samarkan Email Akun", "ซ่อนอีเมลบัญชี", "Maschera e-mail degli account", "Maskuj adresy e-mail kont"), pick("在额度看板、截图与录屏时自动隐藏邮箱中间字符", "在額度看板、截圖與錄屏時自動隱藏信箱中間字元", "Redact account emails across web & mobile quota views", "全端末のクォータ画面でメールを伏せ字表示", "Web ve mobil kota görünümlerinde hesap e-posta adreslerini maskeler", "Ẩn địa chỉ email tài khoản trên bảng hạn mức web và di động", "웹·모바일 할당량 화면에서 계정 이메일을 자동으로 가립니다", "Oculta e-mails das contas nas telas de cota na web e no celular", "Скрывает адреса email в панелях квот на веб- и мобильных клиентах", "Oculta los correos en las vistas de cuota web y móvil", "Blendet Konto-E-Mails in Web- und Mobil-Kontingentansichten teilweise aus", "Masque les adresses e-mail dans les vues de quota web et mobile", "Menyamarkan alamat email akun di tampilan kuota web & seluler", "ซ่อนอีเมลบัญชีอัตโนมัติบนหน้าแสดงโควตาทั้งเว็บและมือถือ", "Oscura gli indirizzi e-mail nelle viste quota su web e mobile", "Ukrywa adresy e-mail kont w widokach limitów w przeglądarce i na urządzeniach mobilnych"), p.cockpitEmailMasked)}
+        ${swRow("showDesktopSidebarFilter", pick("侧边栏状态筛选栏", "側邊欄狀態篩選欄", "Desktop Sidebar Status Filter Bar", "サイドバーの状態フィルターバー", "Kenar Çubuğu Durum Filtre Çubuğu", "Thanh lọc trạng thái ở thanh bên", "사이드바 상태 필터 바", "Barra de filtro de status na barra lateral", "Панель фильтра статусов в боковой панели", "Barra de filtro de estado en la barra lateral", "Status-Filterleiste in der Seitenleiste", "Barre de filtre d'état dans la barre latérale", "Bilah Filter Status di Bilah Samping", "แถบกรองสถานะในแถบด้านข้าง", "Barra filtro stato nella barra laterale", "Pasek filtra statusu w panelu bocznym"), pick("在电脑端侧边栏顶部显示 5 标签会话状态筛选栏；关闭后保持原生纯净列表", "在電腦端側邊欄頂部顯示 5 標籤會話狀態篩選欄；關閉後保持原生純淨列表", "Show the 5-tab conversation status filter bar above the Desktop Web sidebar; turn off to keep the native list uncluttered", "PC Web サイドバー上部に5タブの状態フィルターを表示します（オフで標準リストのみ表示）", "Masaüstü Web kenar çubuğunun üstünde 5 sekmeli durum filtresini gösterir; yerel listeyi sade tutmak için kapatın", "Hiển thị thanh lọc trạng thái 5 tab phía trên thanh bên Desktop Web; tắt để giữ danh sách gốc gọn gàng", "데스크톱 웹 사이드바 상단에 5탭 상태 필터 바를 표시합니다. 끄면 기본 대화 목록만 깔끔하게 유지됩니다", "Exibe a barra de filtro de status com 5 abas acima da barra lateral no Desktop Web; desative para manter a lista nativa limpa", "Показывать фильтр статусов из 5 вкладок над боковой панелью Desktop Web; выключите для чистого стандартного списка", "Muestra la barra de filtro de estado de 5 pestañas sobre la barra lateral en Desktop Web; desactívela para mantener la lista nativa limpia", "Zeigt die 5-Tab-Statusfilterleiste über der Desktop-Web-Seitenleiste; deaktivieren für eine aufgeräumte native Liste", "Affiche la barre de filtre d'état à 5 onglets au-dessus de la barre latérale Desktop Web ; désactivez pour garder la liste native épurée", "Tampilkan bilah filter status 5 tab di atas bilah samping Desktop Web; matikan agar daftar asli tetap ringkas", "แสดงแถบกรองสถานะ 5 แท็บเหนือแถบด้านข้างบน Desktop Web ปิดเพื่อคงรายการสนทนาดั้งเดิมแบบคลีน", "Mostra la barra di filtro stato a 5 schede sopra la barra laterale Desktop Web; disattiva per mantenere l'elenco nativo pulito", "Pokazuje 5-kartowy pasek filtra statusu nad panelem bocznym Desktop Web; wyłącz, aby zachować czystą natywną listę"), cockpitState.showDesktopSidebarFilter, badgeDesktop)}
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
             <div class="mgy-sc-row-title">${esc(T.filePreviewTitle)}</div>
@@ -6214,35 +6476,35 @@
       </div>
 
       <div class="mgy-sc-sec-title">
-        <span>${esc(pick("手机端与 PWA 显示偏好", "手機端與 PWA 顯示偏好", "Mobile App & PWA Display Preferences", "モバイル・PWA 表示設定", "Mobil Uygulama ve PWA Görünüm Tercihleri", "Tùy chọn hiển thị Di động & PWA", "모바일 앱 및 PWA 표시 설정", "Preferências de exibição Mobile e PWA", "Настройки отображения Mobile и PWA", "Preferencias de visualización Móvil y PWA", "Anzeigeeinstellungen für Mobil-App & PWA", "Préférences d'affichage mobile et PWA", "Preferensi Tampilan Aplikasi Seluler & PWA", "การตั้งค่าการแสดงผลบนมือถือและ PWA"))}</span>
+        <span>${esc(pick("手机端与 PWA 显示偏好", "手機端與 PWA 顯示偏好", "Mobile App & PWA Display Preferences", "モバイル・PWA 表示設定", "Mobil Uygulama ve PWA Görünüm Tercihleri", "Tùy chọn hiển thị Di động & PWA", "모바일 앱 및 PWA 표시 설정", "Preferências de exibição Mobile e PWA", "Настройки отображения Mobile и PWA", "Preferencias de visualización Móvil y PWA", "Anzeigeeinstellungen für Mobil-App & PWA", "Préférences d'affichage mobile et PWA", "Preferensi Tampilan Aplikasi Seluler & PWA", "การตั้งค่าการแสดงผลบนมือถือและ PWA", "Preferenze di visualizzazione Mobile e PWA", "Preferencje wyświetlania aplikacji mobilnej i PWA"))}</span>
         ${badgeMobile}
       </div>
-      <div class="mgy-sc-sec-hint">${esc(pick("以下选项保存在网关，会实时同步到您的手机 App 和 /pwa 页面；当前电脑端界面由官方工作台控制，不受影响。", "以下選項儲存在閘道，會即時同步到手機 App 與 /pwa 頁面；目前電腦端介面不受影響。", "Saved on the gateway and synced to iOS, Android & /pwa. The official Desktop Web layout is unaffected.", "ゲートウェイに保存され、iOS・Android・/pwa へ同期されます（PC Web のレイアウトには影響しません）。", "Ağ geçidinde saklanır ve iOS, Android ile /pwa ile eşitlenir. Resmi Masaüstü Web düzenini etkilemez.", "Lưu trên cổng kết nối và đồng bộ tức thì tới iOS, Android và /pwa. Giao diện Desktop Web chính thức không bị ảnh hưởng.", "게이트웨이에 저장되어 iOS, Android 및 /pwa와 실시간 동기화됩니다. 공식 데스크톱 웹 레이아웃에는 영향을 주지 않습니다.", "Salvo no gateway e sincronizado com iOS, Android e /pwa. O layout oficial do Desktop Web não é afetado.", "Сохраняется в шлюзе и синхронизируется с iOS, Android и /pwa. На интерфейс Desktop Web не влияет.", "Se guarda en el gateway y se sincroniza con iOS, Android y /pwa. No afecta al diseño de Desktop Web.", "Im Gateway gespeichert und mit iOS, Android & /pwa synchronisiert. Das offizielle Desktop-Web-Layout bleibt unverändert.", "Enregistré sur la passerelle et synchronisé avec iOS, Android et /pwa. L'interface officielle Desktop Web n'est pas affectée.", "Disimpan di Gateway dan disinkronkan ke iOS, Android & /pwa. Tata letak resmi Desktop Web tidak terpengaruh.", "บันทึกไว้ที่ Gateway และซิงค์ไปยัง iOS, Android และ /pwa แบบเรียลไทม์ โดยไม่กระทบหน้า Desktop Web ทางการ"))}</div>
+      <div class="mgy-sc-sec-hint">${esc(pick("以下选项保存在网关，会实时同步到您的手机 App 和 /pwa 页面；当前电脑端界面由官方工作台控制，不受影响。", "以下選項儲存在閘道，會即時同步到手機 App 與 /pwa 頁面；目前電腦端介面不受影響。", "Saved on the gateway and synced to iOS, Android & /pwa. The official Desktop Web layout is unaffected.", "ゲートウェイに保存され、iOS・Android・/pwa へ同期されます（PC Web のレイアウトには影響しません）。", "Ağ geçidinde saklanır ve iOS, Android ile /pwa ile eşitlenir. Resmi Masaüstü Web düzenini etkilemez.", "Lưu trên cổng kết nối và đồng bộ tức thì tới iOS, Android và /pwa. Giao diện Desktop Web chính thức không bị ảnh hưởng.", "게이트웨이에 저장되어 iOS, Android 및 /pwa와 실시간 동기화됩니다. 공식 데스크톱 웹 레이아웃에는 영향을 주지 않습니다.", "Salvo no gateway e sincronizado com iOS, Android e /pwa. O layout oficial do Desktop Web não é afetado.", "Сохраняется в шлюзе и синхронизируется с iOS, Android и /pwa. На интерфейс Desktop Web не влияет.", "Se guarda en el gateway y se sincroniza con iOS, Android y /pwa. No afecta al diseño de Desktop Web.", "Im Gateway gespeichert und mit iOS, Android & /pwa synchronisiert. Das offizielle Desktop-Web-Layout bleibt unverändert.", "Enregistré sur la passerelle et synchronisé avec iOS, Android et /pwa. L'interface officielle Desktop Web n'est pas affectée.", "Disimpan di Gateway dan disinkronkan ke iOS, Android & /pwa. Tata letak resmi Desktop Web tidak terpengaruh.", "บันทึกไว้ที่ Gateway และซิงค์ไปยัง iOS, Android และ /pwa แบบเรียลไทม์ โดยไม่กระทบหน้า Desktop Web ทางการ", "Salvato sul gateway e sincronizzato su iOS, Android e /pwa. Il layout ufficiale di Desktop Web resta invariato.", "Zapisywane w gatewayu i synchronizowane z iOS, Androidem oraz /pwa. Oficjalny układ Desktop Web pozostaje bez zmian."))}</div>
       <div class="mgy-sc-card">
-        ${swRow("showToolDetails", pick("默认展开命令与文件操作详情", "預設展開命令與檔案操作詳情", "Expand Tool & Command Details", "コマンド・ファイル操作詳細を展開", "Araç ve Komut Ayrıntılarını Genişlet", "Mở rộng chi tiết công cụ & lệnh", "도구 및 명령 세부 정보 펼치기", "Expandir detalhes de ferramentas e comandos", "Раскрывать детали инструментов и команд", "Expandir detalles de herramientas y comandos", "Tool- & Befehlsdetails standardmäßig ausklappen", "Déplier les détails des outils et commandes", "Bentangkan Detail Alat & Perintah", "ขยายรายละเอียดเครื่องมือและคำสั่ง"), pick("关闭后检索、读写与命令步骤收起为单行摘要", "關閉後檢索與命令步驟收起為單行摘要", "Collapse search & command steps to a single summary line when off", "オフ時は単一行サマリーに折り畳み", "Kapalıyken arama ve komut adımlarını tek satır özete daraltır", "Khi tắt, các bước tìm kiếm và lệnh thu gọn thành một dòng tóm tắt", "끄면 검색 및 명령 단계를 한 줄 요약으로 접습니다", "Quando desativado, recolhe etapas de busca e comandos em uma linha", "Когда выключено, шаги поиска и команд сворачиваются в одну строку", "Si se desactiva, contrae los pasos de búsqueda y comandos a una sola línea", "Wenn deaktiviert, werden Such- und Befehlsschritte einzeilig zusammengefasst", "Une fois désactivé, réduit les étapes de recherche et de commande sur une seule ligne", "Jika nonaktif, langkah pencarian & perintah diringkas menjadi satu baris", "เมื่อปิด จะยุบขั้นตอนค้นหาและคำสั่งเหลือเพียงสรุปบรรทัดเดียว"), p.showToolDetails)}
-        ${swRow("showAlwaysContextMeter", pick("顶部始终显示上下文占用", "頂部始終顯示上下文佔用", "Always Show Context Usage", "コンテキスト残量を常時表示", "Bağlam Kullanımını Her Zaman Göster", "Luôn hiển thị mức dùng ngữ cảnh", "상단에 컨텍스트 사용량 항상 표시", "Sempre mostrar uso de contexto", "Всегда показывать заполнение контекста", "Mostrar siempre el uso de contexto", "Kontextauslastung immer anzeigen", "Toujours afficher l'usage du contexte", "Selalu Tampilkan Penggunaan Konteks", "แสดงการใช้บริบทด้านบนเสมอ"), pick("关闭后仅在占用 ≥ 70% 或缓存预警时显示", "關閉後僅在佔用 ≥ 70% 或快取預警時顯示", "Only show at ≥ 70% or cache warning when off", "オフ時は70%以上または警告時のみ表示", "Kapalıyken yalnızca ≥ %70 kullanımda veya önbellek uyarısında gösterilir", "Khi tắt, chỉ hiển thị khi ≥ 70% hoặc có cảnh báo cache", "끄면 사용량 70% 이상이거나 캐시 경고 시에만 표시해요", "Quando desativado, exibe apenas em ≥ 70% ou alerta de cache", "Когда выключено, показывается только при ≥ 70% или предупреждении кэша", "Si se desactiva, solo aparece al ≥ 70% o con alerta de caché", "Wenn deaktiviert, erst ab ≥ 70 % oder bei Cache-Warnung sichtbar", "Si désactivé, s'affiche uniquement à ≥ 70 % ou en cas d'alerte cache", "Jika nonaktif, hanya tampil saat ≥ 70% atau ada peringatan cache", "เมื่อปิด จะแสดงเฉพาะเมื่อใช้ ≥ 70% หรือมีคำเตือนแคช"), p.showAlwaysContextMeter)}
-        ${swRow("newChatLaunchpadEnabled", pick("新建对话显示快捷入口", "新建對話顯示快捷入口", "Show New-Chat Quick Launch", "新規チャットランチャーを表示", "Yeni Sohbet Başlatıcısını Göster", "Hiển thị lối tắt khi tạo hội thoại mới", "새 대화 빠른 실행 표시", "Mostrar atalhos em nova conversa", "Быстрый старт в новом чате", "Mostrar accesos rápidos en nuevo chat", "Schnellstart bei neuem Chat anzeigen", "Afficher les raccourcis dans un nouveau chat", "Tampilkan Pintasan Chat Baru", "แสดงทางลัดในแชทใหม่"), pick("展示快捷指令与常用模板；关闭后直达空白输入框", "展示快捷指令與常用範本；關閉後直達空白輸入框", "Show quick prompts & templates on new chat", "クイックプロンプトとテンプレートを表示", "Yeni sohbette hızlı istemleri ve şablonları gösterir", "Hiển thị lời nhắc nhanh và mẫu khi mở hội thoại mới", "새 대화에서 빠른 프롬프트와 템플릿을 표시해요", "Exibe prompts rápidos e modelos ao abrir uma nova conversa", "Показывает быстрые промпты и шаблоны в новом чате", "Muestra prompts rápidos y plantillas al abrir un nuevo chat", "Zeigt Schnell-Prompts und Vorlagen in neuen Chats", "Affiche des prompts rapides et modèles à l'ouverture d'un nouveau chat", "Tampilkan prompt cepat & templat saat membuka chat baru", "แสดงคำสั่งด่วนและเทมเพลตเมื่อเริ่มแชทใหม่ หากปิดจะเข้าช่องพิมพ์ทันที"), p.newChatLaunchpadEnabled)}
-        ${swRow("groupByWorkspace", pick("对话按工作区分组", "對話按工作區分組", "Group Conversations by Workspace", "ワークスペース別にグループ化", "Sohbetleri Çalışma Alanına Göre Grupla", "Nhóm hội thoại theo Workspace", "워크스페이스별 대화 그룹화", "Agrupar conversas por workspace", "Группировать чаты по рабочим областям", "Agrupar chats por espacio de trabajo", "Chats nach Workspace gruppieren", "Grouper les conversations par workspace", "Kelompokkan Percakapan per Workspace", "จัดกลุ่มแชทตาม Workspace"), pick("在 PWA 与手机端以可折叠工作区文件夹组织对话", "在 PWA 與手機端以可摺疊工作區資料夾組織對話", "Organize conversations into collapsible workspace folders", "折りたたみ可能なワークスペース別に整理", "Sohbetleri daraltılabilir çalışma alanı klasörlerinde düzenler", "Sắp xếp hội thoại theo các thư mục Workspace có thể thu gọn", "접을 수 있는 워크스페이스 폴더별로 대화를 정리해요", "Organiza conversas em pastas recolhíveis por workspace", "Организует чаты в сворачиваемые папки рабочих областей", "Organiza los chats en carpetas plegables por espacio de trabajo", "Ordnet Chats in einklappbare Workspace-Ordner", "Organise les conversations dans des dossiers de workspace repliables", "Atur percakapan ke dalam folder workspace yang dapat diciutkan", "จัดระเบียบแชทเป็นโฟลเดอร์ Workspace ที่พับเก็บได้บน PWA และมือถือ"), p.groupByWorkspace)}
-        ${swRow("showInputBarPermissionChip", pick("输入框旁显示权限快捷按钮", "輸入框旁顯示權限快捷按鈕", "Show Quick Permission Button", "入力欄に権限切替ボタンを表示", "Hızlı İzin Düğmesini Göster", "Hiển thị nút quyền nhanh cạnh ô nhập", "입력창 옆 빠른 권한 버튼 표시", "Mostrar botão rápido de permissão", "Кнопка прав рядом с полем ввода", "Mostrar botón rápido de permisos", "Schnell-Berechtigungstaste am Eingabefeld", "Afficher le bouton rapide d'autorisation", "Tampilkan Tombol Izin Cepat", "แสดงปุ่มสิทธิ์ด่วนข้างช่องพิมพ์"), pick("在手机端与 PWA 输入框旁一键切换当前对话的审批权限", "在手機端與 PWA 輸入框旁一鍵切換目前對話的審批權限", "Quick-toggle per-conversation approval mode beside the composer", "モバイル/PWA の入力欄横で承認モードを素早く切替", "Yazma alanının yanında sohbet onay modunu hızla değiştirin", "Chuyển nhanh chế độ phê duyệt của từng hội thoại ngay cạnh ô nhập", "모바일/PWA 입력창 옆에서 대화별 승인 모드를 빠르게 전환해요", "Alterna rapidamente o modo de aprovação da conversa ao lado do editor", "Быстрое переключение режима подтверждений рядом с полем ввода", "Cambia rápido el modo de aprobación junto al campo de texto", "Wechselt den Freigabemodus pro Chat direkt neben dem Eingabefeld", "Change rapidement le mode d'approbation du chat près du champ de saisie", "Ubah cepat mode persetujuan per percakapan di samping kotak input", "สลับโหมดการอนุมัติของแชทปัจจุบันอย่างรวดเร็วข้างช่องพิมพ์บนมือถือและ PWA"), p.showInputBarPermissionChip)}
-        ${swRow("confirmBeforeStop", pick("点击停止时二次确认", "點擊停止時二次確認", "Confirm Before Stopping", "停止時に確認ダイアログを表示", "Durdurmadan Önce Onayla", "Xác nhận trước khi dừng", "중지 전 확인", "Confirmar antes de parar", "Подтверждать остановку", "Confirmar antes de detener", "Vor dem Stoppen bestätigen", "Confirmer avant d'arrêter", "Konfirmasi Sebelum Berhenti", "ยืนยันก่อนหยุดทำงาน"), pick("默认关闭；开启后点击任意停止按钮均会先弹窗确认，防止误触中断", "預設關閉；開啟後點擊任意停止按鈕均會先彈窗確認，防止誤觸中斷", "Off by default; ask for confirmation on every stop button to prevent accidental interrupts", "既定はオフ。オンにするとすべての停止ボタンで確認ダイアログを表示します", "Varsayılan kapalı; kazara kesintileri önlemek için her durdurma düğmesinde onay ister", "Mặc định tắt; khi bật sẽ hỏi xác nhận ở mọi nút dừng để tránh bấm nhầm", "기본값 꺼짐; 켜면 실수로 중단하지 않도록 모든 중지 버튼에서 확인 창을 표시해요", "Desativado por padrão; pede confirmação em todo botão parar para evitar interrupções acidentais", "По умолчанию выкл.; при включении запрашивает подтверждение перед остановкой", "Desactivado por defecto; pide confirmación al tocar detener para evitar interrupciones", "Standardmäßig aus; fragt bei jeder Stopp-Taste nach, um versehentliche Abbrüche zu vermeiden", "Désactivé par défaut ; demande confirmation avant d'arrêter pour éviter toute interruption accidentelle", "Nonaktif secara default; minta konfirmasi di setiap tombol berhenti untuk mencegah jeda tak sengaja", "ปิดเป็นค่าเริ่มต้น เมื่อเปิดจะถามยืนยันทุกครั้งที่กดหยุดเพื่อป้องกันการกดพลาด"), p.confirmBeforeStop)}
-        ${swRow("weeklyPaceCursor", pick("周额度显示消耗进度线", "週額度顯示消耗進度線", "Show Weekly Quota Pace Line", "週次クォータに基準ペース線を表示", "Haftalık Kota Tempo Çizgisini Göster", "Hiển thị vạch nhịp độ hạn mức tuần", "주간 할당량 소진 속도선 표시", "Mostrar linha de ritmo na cota semanal", "Линия темпа недельной квоты", "Mostrar indicador de ritmo semanal", "Tempo-Markierung im Wochenkontingent", "Afficher le repère de rythme hebdomadaire", "Tampilkan Garis Laju Kuota Mingguan", "แสดงเส้นเทียบอัตราใช้โควตารายสัปดาห์"), pick("在额度条上标出按时间均速消耗的参考位置", "在額度條上標出按時間均速消耗的參考位置", "Show time-paced reference notch on weekly quota bars", "週次バーに時間経過の基準線を表示", "Haftalık kota çubuklarında zamana göre eşit tüketim çizgisini gösterir", "Hiển thị mốc tham chiếu tiêu thụ đều theo thời gian trên thanh hạn mức tuần", "주간 할당량 막대에 시간 경과 기준선을 표시해요", "Exibe um marcador de ritmo proporcional ao tempo nas barras semanais", "Показывает на полосе квоты отметку равномерного расхода по времени", "Muestra una marca de referencia proporcional al tiempo en las barras semanales", "Zeigt eine zeitproportionale Referenzmarkierung auf Wochenkontingent-Balken", "Affiche un repère proportionnel au temps sur les barres de quota hebdomadaire", "Tampilkan penanda laju berbasis waktu pada bilah kuota mingguan", "แสดงขีดอ้างอิงอัตราการใช้ตามเวลาบนแถบโควตารายสัปดาห์"), p.weeklyPaceCursor)}
-        ${swRow("modelPickerQuotaEnabled", pick("模型列表显示剩余额度", "模型列表顯示剩餘額度", "Show Quota in Model Picker", "モデル選択に残量を表示", "Model Seçicide Kotayı Göster", "Hiển thị hạn mức trong bộ chọn mô hình", "모델 선택기에 잔여 할당량 표시", "Mostrar cota no seletor de modelos", "Показывать квоту в списке моделей", "Mostrar cuota en el selector de modelos", "Kontingent in der Modellauswahl anzeigen", "Afficher le quota dans le sélecteur de modèle", "Tampilkan Kuota di Pemilih Model", "แสดงโควตาคงเหลือในตัวเลือกโมเดล"), pick("在模型选择器右侧显示剩余百分比（低于 20% 标红）", "在模型選擇器右側顯示剩餘百分比（低於 20% 標紅）", "Display remaining quota beside each model", "各モデルの横にクォータ残量を表示", "Her modelin yanında kalan kota yüzdesini gösterir (%20 altı kırmızı)", "Hiển thị phần trăm hạn mức còn lại cạnh mỗi mô hình (dưới 20% tô đỏ)", "각 모델 옆에 남은 할당량 비율을 표시해요(20% 미만 빨간색)", "Exibe a porcentagem restante ao lado de cada modelo (<20% em vermelho)", "Отображает остаток квоты рядом с каждой моделью (<20% красным)", "Muestra el porcentaje restante junto a cada modelo (<20% en rojo)", "Zeigt das Restkontingent neben jedem Modell an (<20 % rot markiert)", "Affiche le pourcentage restant à côté de chaque modèle (<20 % en rouge)", "Menampilkan sisa kuota di samping setiap model (<20% berwarna merah)", "แสดงเปอร์เซ็นต์โควตาคงเหลือข้างแต่ละโมเดล (ต่ำกว่า 20% แสดงสีแดง)"), p.modelPickerQuotaEnabled)}
+        ${swRow("showToolDetails", pick("默认展开命令与文件操作详情", "預設展開命令與檔案操作詳情", "Expand Tool & Command Details", "コマンド・ファイル操作詳細を展開", "Araç ve Komut Ayrıntılarını Genişlet", "Mở rộng chi tiết công cụ & lệnh", "도구 및 명령 세부 정보 펼치기", "Expandir detalhes de ferramentas e comandos", "Раскрывать детали инструментов и команд", "Expandir detalles de herramientas y comandos", "Tool- & Befehlsdetails standardmäßig ausklappen", "Déplier les détails des outils et commandes", "Bentangkan Detail Alat & Perintah", "ขยายรายละเอียดเครื่องมือและคำสั่ง", "Espandi dettagli strumenti e comandi", "Rozwijaj szczegóły narzędzi i poleceń"), pick("关闭后检索、读写与命令步骤收起为单行摘要", "關閉後檢索與命令步驟收起為單行摘要", "Collapse search & command steps to a single summary line when off", "オフ時は単一行サマリーに折り畳み", "Kapalıyken arama ve komut adımlarını tek satır özete daraltır", "Khi tắt, các bước tìm kiếm và lệnh thu gọn thành một dòng tóm tắt", "끄면 검색 및 명령 단계를 한 줄 요약으로 접습니다", "Quando desativado, recolhe etapas de busca e comandos em uma linha", "Когда выключено, шаги поиска и команд сворачиваются в одну строку", "Si se desactiva, contrae los pasos de búsqueda y comandos a una sola línea", "Wenn deaktiviert, werden Such- und Befehlsschritte einzeilig zusammengefasst", "Une fois désactivé, réduit les étapes de recherche et de commande sur une seule ligne", "Jika nonaktif, langkah pencarian & perintah diringkas menjadi satu baris", "เมื่อปิด จะยุบขั้นตอนค้นหาและคำสั่งเหลือเพียงสรุปบรรทัดเดียว", "Se disattivato, comprime i passaggi di ricerca e comando su una sola riga", "Po wyłączeniu zwija kroki wyszukiwania i poleceń do pojedynczego wiersza podsumowania"), p.showToolDetails)}
+        ${swRow("showAlwaysContextMeter", pick("顶部始终显示上下文占用", "頂部始終顯示上下文佔用", "Always Show Context Usage", "コンテキスト残量を常時表示", "Bağlam Kullanımını Her Zaman Göster", "Luôn hiển thị mức dùng ngữ cảnh", "상단에 컨텍스트 사용량 항상 표시", "Sempre mostrar uso de contexto", "Всегда показывать заполнение контекста", "Mostrar siempre el uso de contexto", "Kontextauslastung immer anzeigen", "Toujours afficher l'usage du contexte", "Selalu Tampilkan Penggunaan Konteks", "แสดงการใช้บริบทด้านบนเสมอ", "Mostra sempre l'uso del contesto", "Zawsze pokazuj zużycie kontekstu"), pick("关闭后仅在占用 ≥ 70% 或缓存预警时显示", "關閉後僅在佔用 ≥ 70% 或快取預警時顯示", "Only show at ≥ 70% or cache warning when off", "オフ時は70%以上または警告時のみ表示", "Kapalıyken yalnızca ≥ %70 kullanımda veya önbellek uyarısında gösterilir", "Khi tắt, chỉ hiển thị khi ≥ 70% hoặc có cảnh báo cache", "끄면 사용량 70% 이상이거나 캐시 경고 시에만 표시해요", "Quando desativado, exibe apenas em ≥ 70% ou alerta de cache", "Когда выключено, показывается только при ≥ 70% или предупреждении кэша", "Si se desactiva, solo aparece al ≥ 70% o con alerta de caché", "Wenn deaktiviert, erst ab ≥ 70 % oder bei Cache-Warnung sichtbar", "Si désactivé, s'affiche uniquement à ≥ 70 % ou en cas d'alerte cache", "Jika nonaktif, hanya tampil saat ≥ 70% atau ada peringatan cache", "เมื่อปิด จะแสดงเฉพาะเมื่อใช้ ≥ 70% หรือมีคำเตือนแคช", "Se disattivato, appare solo a ≥ 70% o in caso di avviso cache", "Po wyłączeniu pojawia się tylko przy ≥ 70% lub ostrzeżeniu pamięci podręcznej"), p.showAlwaysContextMeter)}
+        ${swRow("newChatLaunchpadEnabled", pick("新建对话显示快捷入口", "新建對話顯示快捷入口", "Show New-Chat Quick Launch", "新規チャットランチャーを表示", "Yeni Sohbet Başlatıcısını Göster", "Hiển thị lối tắt khi tạo hội thoại mới", "새 대화 빠른 실행 표시", "Mostrar atalhos em nova conversa", "Быстрый старт в новом чате", "Mostrar accesos rápidos en nuevo chat", "Schnellstart bei neuem Chat anzeigen", "Afficher les raccourcis dans un nouveau chat", "Tampilkan Pintasan Chat Baru", "แสดงทางลัดในแชทใหม่", "Mostra scorciatoie in nuova chat", "Pokaż szybki start w nowym czacie"), pick("展示快捷指令与常用模板；关闭后直达空白输入框", "展示快捷指令與常用範本；關閉後直達空白輸入框", "Show quick prompts & templates on new chat", "クイックプロンプトとテンプレートを表示", "Yeni sohbette hızlı istemleri ve şablonları gösterir", "Hiển thị lời nhắc nhanh và mẫu khi mở hội thoại mới", "새 대화에서 빠른 프롬프트와 템플릿을 표시해요", "Exibe prompts rápidos e modelos ao abrir uma nova conversa", "Показывает быстрые промпты и шаблоны в новом чате", "Muestra prompts rápidos y plantillas al abrir un nuevo chat", "Zeigt Schnell-Prompts und Vorlagen in neuen Chats", "Affiche des prompts rapides et modèles à l'ouverture d'un nouveau chat", "Tampilkan prompt cepat & templat saat membuka chat baru", "แสดงคำสั่งด่วนและเทมเพลตเมื่อเริ่มแชทใหม่ หากปิดจะเข้าช่องพิมพ์ทันที", "Mostra prompt rapidi e modelli all'apertura di una nuova chat", "Wyświetla szybkie prompty i szablony po otwarciu nowego czatu"), p.newChatLaunchpadEnabled)}
+        ${swRow("groupByWorkspace", pick("对话按工作区分组", "對話按工作區分組", "Group Conversations by Workspace", "ワークスペース別にグループ化", "Sohbetleri Çalışma Alanına Göre Grupla", "Nhóm hội thoại theo Workspace", "워크스페이스별 대화 그룹화", "Agrupar conversas por workspace", "Группировать чаты по рабочим областям", "Agrupar chats por espacio de trabajo", "Chats nach Workspace gruppieren", "Grouper les conversations par workspace", "Kelompokkan Percakapan per Workspace", "จัดกลุ่มแชทตาม Workspace", "Raggruppa conversazioni per Workspace", "Grupuj rozmowy według Workspace"), pick("在 PWA 与手机端以可折叠工作区文件夹组织对话", "在 PWA 與手機端以可摺疊工作區資料夾組織對話", "Organize conversations into collapsible workspace folders", "折りたたみ可能なワークスペース別に整理", "Sohbetleri daraltılabilir çalışma alanı klasörlerinde düzenler", "Sắp xếp hội thoại theo các thư mục Workspace có thể thu gọn", "접을 수 있는 워크스페이스 폴더별로 대화를 정리해요", "Organiza conversas em pastas recolhíveis por workspace", "Организует чаты в сворачиваемые папки рабочих областей", "Organiza los chats en carpetas plegables por espacio de trabajo", "Ordnet Chats in einklappbare Workspace-Ordner", "Organise les conversations dans des dossiers de workspace repliables", "Atur percakapan ke dalam folder workspace yang dapat diciutkan", "จัดระเบียบแชทเป็นโฟลเดอร์ Workspace ที่พับเก็บได้บน PWA และมือถือ", "Organizza le conversazioni in cartelle Workspace comprimibili", "Porządkuje rozmowy w zwijanych folderach Workspace"), p.groupByWorkspace)}
+        ${swRow("showInputBarPermissionChip", pick("输入框旁显示权限快捷按钮", "輸入框旁顯示權限快捷按鈕", "Show Quick Permission Button", "入力欄に権限切替ボタンを表示", "Hızlı İzin Düğmesini Göster", "Hiển thị nút quyền nhanh cạnh ô nhập", "입력창 옆 빠른 권한 버튼 표시", "Mostrar botão rápido de permissão", "Кнопка прав рядом с полем ввода", "Mostrar botón rápido de permisos", "Schnell-Berechtigungstaste am Eingabefeld", "Afficher le bouton rapide d'autorisation", "Tampilkan Tombol Izin Cepat", "แสดงปุ่มสิทธิ์ด่วนข้างช่องพิมพ์", "Mostra pulsante rapido permessi", "Pokaż szybki przycisk uprawnień"), pick("在手机端与 PWA 输入框旁一键切换当前对话的审批权限", "在手機端與 PWA 輸入框旁一鍵切換目前對話的審批權限", "Quick-toggle per-conversation approval mode beside the composer", "モバイル/PWA の入力欄横で承認モードを素早く切替", "Yazma alanının yanında sohbet onay modunu hızla değiştirin", "Chuyển nhanh chế độ phê duyệt của từng hội thoại ngay cạnh ô nhập", "모바일/PWA 입력창 옆에서 대화별 승인 모드를 빠르게 전환해요", "Alterna rapidamente o modo de aprovação da conversa ao lado do editor", "Быстрое переключение режима подтверждений рядом с полем ввода", "Cambia rápido el modo de aprobación junto al campo de texto", "Wechselt den Freigabemodus pro Chat direkt neben dem Eingabefeld", "Change rapidement le mode d'approbation du chat près du champ de saisie", "Ubah cepat mode persetujuan per percakapan di samping kotak input", "สลับโหมดการอนุมัติของแชทปัจจุบันอย่างรวดเร็วข้างช่องพิมพ์บนมือถือและ PWA", "Cambia rapidamente la modalità di approvazione della chat accanto al campo di input", "Szybko przełączaj tryb zatwierdzania dla bieżącej rozmowy obok pola wprowadzania"), p.showInputBarPermissionChip)}
+        ${swRow("confirmBeforeStop", pick("点击停止时二次确认", "點擊停止時二次確認", "Confirm Before Stopping", "停止時に確認ダイアログを表示", "Durdurmadan Önce Onayla", "Xác nhận trước khi dừng", "중지 전 확인", "Confirmar antes de parar", "Подтверждать остановку", "Confirmar antes de detener", "Vor dem Stoppen bestätigen", "Confirmer avant d'arrêter", "Konfirmasi Sebelum Berhenti", "ยืนยันก่อนหยุดทำงาน", "Conferma prima di interrompere", "Potwierdź przed zatrzymaniem"), pick("默认关闭；开启后点击任意停止按钮均会先弹窗确认，防止误触中断", "預設關閉；開啟後點擊任意停止按鈕均會先彈窗確認，防止誤觸中斷", "Off by default; ask for confirmation on every stop button to prevent accidental interrupts", "既定はオフ。オンにするとすべての停止ボタンで確認ダイアログを表示します", "Varsayılan kapalı; kazara kesintileri önlemek için her durdurma düğmesinde onay ister", "Mặc định tắt; khi bật sẽ hỏi xác nhận ở mọi nút dừng để tránh bấm nhầm", "기본값 꺼짐; 켜면 실수로 중단하지 않도록 모든 중지 버튼에서 확인 창을 표시해요", "Desativado por padrão; pede confirmação em todo botão parar para evitar interrupções acidentais", "По умолчанию выкл.; при включении запрашивает подтверждение перед остановкой", "Desactivado por defecto; pide confirmación al tocar detener para evitar interrupciones", "Standardmäßig aus; fragt bei jeder Stopp-Taste nach, um versehentliche Abbrüche zu vermeiden", "Désactivé par défaut ; demande confirmation avant d'arrêter pour éviter toute interruption accidentelle", "Nonaktif secara default; minta konfirmasi di setiap tombol berhenti untuk mencegah jeda tak sengaja", "ปิดเป็นค่าเริ่มต้น เมื่อเปิดจะถามยืนยันทุกครั้งที่กดหยุดเพื่อป้องกันการกดพลาด", "Disattivato per impostazione predefinita; chiede conferma su ogni pulsante di arresto per evitare interruzioni accidentali", "Domyślnie wyłączone; prosi o potwierdzenie przy każdym przycisku zatrzymania, aby uniknąć przypadkowych przerwań"), p.confirmBeforeStop)}
+        ${swRow("weeklyPaceCursor", pick("周额度显示消耗进度线", "週額度顯示消耗進度線", "Show Weekly Quota Pace Line", "週次クォータに基準ペース線を表示", "Haftalık Kota Tempo Çizgisini Göster", "Hiển thị vạch nhịp độ hạn mức tuần", "주간 할당량 소진 속도선 표시", "Mostrar linha de ritmo na cota semanal", "Линия темпа недельной квоты", "Mostrar indicador de ritmo semanal", "Tempo-Markierung im Wochenkontingent", "Afficher le repère de rythme hebdomadaire", "Tampilkan Garis Laju Kuota Mingguan", "แสดงเส้นเทียบอัตราใช้โควตารายสัปดาห์", "Mostra linea ritmo quota settimanale", "Pokaż linię tempa limitu tygodniowego"), pick("在额度条上标出按时间均速消耗的参考位置", "在額度條上標出按時間均速消耗的參考位置", "Show time-paced reference notch on weekly quota bars", "週次バーに時間経過の基準線を表示", "Haftalık kota çubuklarında zamana göre eşit tüketim çizgisini gösterir", "Hiển thị mốc tham chiếu tiêu thụ đều theo thời gian trên thanh hạn mức tuần", "주간 할당량 막대에 시간 경과 기준선을 표시해요", "Exibe um marcador de ritmo proporcional ao tempo nas barras semanais", "Показывает на полосе квоты отметку равномерного расхода по времени", "Muestra una marca de referencia proporcional al tiempo en las barras semanales", "Zeigt eine zeitproportionale Referenzmarkierung auf Wochenkontingent-Balken", "Affiche un repère proportionnel au temps sur les barres de quota hebdomadaire", "Tampilkan penanda laju berbasis waktu pada bilah kuota mingguan", "แสดงขีดอ้างอิงอัตราการใช้ตามเวลาบนแถบโควตารายสัปดาห์", "Mostra un riferimento proporzionale al tempo sulle barre della quota settimanale", "Pokazuje znacznik równomiernego zużycia w czasie na paskach limitu tygodniowego"), p.weeklyPaceCursor)}
+        ${swRow("modelPickerQuotaEnabled", pick("模型列表显示剩余额度", "模型列表顯示剩餘額度", "Show Quota in Model Picker", "モデル選択に残量を表示", "Model Seçicide Kotayı Göster", "Hiển thị hạn mức trong bộ chọn mô hình", "모델 선택기에 잔여 할당량 표시", "Mostrar cota no seletor de modelos", "Показывать квоту в списке моделей", "Mostrar cuota en el selector de modelos", "Kontingent in der Modellauswahl anzeigen", "Afficher le quota dans le sélecteur de modèle", "Tampilkan Kuota di Pemilih Model", "แสดงโควตาคงเหลือในตัวเลือกโมเดล", "Mostra quota nel selettore modelli", "Pokaż limit w selektorze modeli"), pick("在模型选择器右侧显示剩余百分比（低于 20% 标红）", "在模型選擇器右側顯示剩餘百分比（低於 20% 標紅）", "Display remaining quota beside each model", "各モデルの横にクォータ残量を表示", "Her modelin yanında kalan kota yüzdesini gösterir (%20 altı kırmızı)", "Hiển thị phần trăm hạn mức còn lại cạnh mỗi mô hình (dưới 20% tô đỏ)", "각 모델 옆에 남은 할당량 비율을 표시해요(20% 미만 빨간색)", "Exibe a porcentagem restante ao lado de cada modelo (<20% em vermelho)", "Отображает остаток квоты рядом с каждой моделью (<20% красным)", "Muestra el porcentaje restante junto a cada modelo (<20% en rojo)", "Zeigt das Restkontingent neben jedem Modell an (<20 % rot markiert)", "Affiche le pourcentage restant à côté de chaque modèle (<20 % en rouge)", "Menampilkan sisa kuota di samping setiap model (<20% berwarna merah)", "แสดงเปอร์เซ็นต์โควตาคงเหลือข้างแต่ละโมเดล (ต่ำกว่า 20% แสดงสีแดง)", "Mostra la percentuale di quota rimanente accanto a ogni modello (<20% in rosso)", "Wyświetla pozostały procent limitu obok każdego modelu (<20% na czerwono)"), p.modelPickerQuotaEnabled)}
         <div class="mgy-sc-row" data-roam-win-row="1" style="${p.modelPickerQuotaEnabled ? "" : "opacity:0.46;pointer-events:none;"}">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title">${esc(pick("模型列表额度显示周期", "模型列表額度顯示週期", "Model Picker Quota Window", "モデル残量の表示期間", "Model Seçici Kota Penceresi", "Chu kỳ hạn mức ở bộ chọn mô hình", "모델 선택기 할당량 기간", "Janela de cota no seletor de modelos", "Период квоты в списке моделей", "Ventana de cuota en selector de modelos", "Kontingentfenster der Modellauswahl", "Période de quota du sélecteur", "Periode Kuota Pemilih Model", "รอบโควตาในตัวเลือกโมเดล"))}</div>
+            <div class="mgy-sc-row-title">${esc(pick("模型列表额度显示周期", "模型列表額度顯示週期", "Model Picker Quota Window", "モデル残量の表示期間", "Model Seçici Kota Penceresi", "Chu kỳ hạn mức ở bộ chọn mô hình", "모델 선택기 할당량 기간", "Janela de cota no seletor de modelos", "Период квоты в списке моделей", "Ventana de cuota en selector de modelos", "Kontingentfenster der Modellauswahl", "Période de quota du sélecteur", "Periode Kuota Pemilih Model", "รอบโควตาในตัวเลือกโมเดล", "Finestra quota del selettore modelli", "Okno limitu selektora modeli"))}</div>
           </div>
           <div class="mgy-sc-seg">
             <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow !== "weekly" ? " active" : ""}" data-roam-win="5h">5h</button>
-            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow === "weekly" ? " active" : ""}" data-roam-win="weekly">${esc(pick("每周", "每週", "Weekly", "週間", "Haftalık", "Hàng tuần", "주간", "Semanal", "Неделя", "Semanal", "Woche", "Semaine", "Mingguan", "รายสัปดาห์"))}</button>
+            <button type="button" class="mgy-sc-seg-btn${p.modelPickerQuotaWindow === "weekly" ? " active" : ""}" data-roam-win="weekly">${esc(pick("每周", "每週", "Weekly", "週間", "Haftalık", "Hàng tuần", "주간", "Semanal", "Неделя", "Semanal", "Woche", "Semaine", "Mingguan", "รายสัปดาห์", "Settimanale", "Tygodniowy"))}</button>
           </div>
         </div>
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title">${esc(pick("首页默认展示的额度池", "首頁預設展示的額度池", "Default Home Quota Pool", "ホーム既定クォータ表示", "Varsayılan Ana Sayfa Kota Havuzu", "Nhóm hạn mức mặc định ở trang chủ", "홈 기본 표시 할당량 풀", "Pool de cota padrão na tela inicial", "Пул квоты на главном экране", "Grupo de cuota predeterminado en Inicio", "Standard-Kontingentpool auf der Startseite", "Pool de quota par défaut sur l'accueil", "Pool Kuota Default di Beranda", "กลุ่มโควตาเริ่มต้นบนหน้าหลัก"))}</div>
-            <div class="mgy-sc-row-desc">${esc(pick("同步手机端首页状态栏与桌面小组件默认展示的额度池", "同步手機端首頁狀態列與桌面小元件預設展示的額度池", "Syncs the primary quota pool shown on Home & Widgets", "ホームやウィジェットに表示する既定プール", "Ana Sayfa ve araç takımlarında gösterilen birincil kota havuzunu eşitler", "Đồng bộ nhóm hạn mức chính hiển thị trên Trang chủ và Widget", "홈 화면과 위젯에 기본 표시되는 할당량 풀을 동기화합니다", "Sincroniza o pool de cota principal exibido na Tela Inicial e Widgets", "Синхронизирует основной пул квоты для главного экрана и виджетов", "Sincroniza el grupo de cuota principal mostrado en Inicio y widgets", "Synchronisiert den primären Kontingentpool für Startseite & Widgets", "Synchronise le pool de quota principal affiché sur l'accueil et les widgets", "Menyinkronkan pool kuota utama yang ditampilkan di Beranda & Widget", "ซิงค์กลุ่มโควตาหลักที่แสดงบนหน้าหลักและวิดเจ็ตของมือถือ"))}</div>
+            <div class="mgy-sc-row-title">${esc(pick("首页默认展示的额度池", "首頁預設展示的額度池", "Default Home Quota Pool", "ホーム既定クォータ表示", "Varsayılan Ana Sayfa Kota Havuzu", "Nhóm hạn mức mặc định ở trang chủ", "홈 기본 표시 할당량 풀", "Pool de cota padrão na tela inicial", "Пул квоты на главном экране", "Grupo de cuota predeterminado en Inicio", "Standard-Kontingentpool auf der Startseite", "Pool de quota par défaut sur l'accueil", "Pool Kuota Default di Beranda", "กลุ่มโควตาเริ่มต้นบนหน้าหลัก", "Pool quota predefinito in Home", "Domyślna pula limitów na ekranie głównym"))}</div>
+            <div class="mgy-sc-row-desc">${esc(pick("同步手机端首页状态栏与桌面小组件默认展示的额度池", "同步手機端首頁狀態列與桌面小元件預設展示的額度池", "Syncs the primary quota pool shown on Home & Widgets", "ホームやウィジェットに表示する既定プール", "Ana Sayfa ve araç takımlarında gösterilen birincil kota havuzunu eşitler", "Đồng bộ nhóm hạn mức chính hiển thị trên Trang chủ và Widget", "홈 화면과 위젯에 기본 표시되는 할당량 풀을 동기화합니다", "Sincroniza o pool de cota principal exibido na Tela Inicial e Widgets", "Синхронизирует основной пул квоты для главного экрана и виджетов", "Sincroniza el grupo de cuota principal mostrado en Inicio y widgets", "Synchronisiert den primären Kontingentpool für Startseite & Widgets", "Synchronise le pool de quota principal affiché sur l'accueil et les widgets", "Menyinkronkan pool kuota utama yang ditampilkan di Beranda & Widget", "ซิงค์กลุ่มโควตาหลักที่แสดงบนหน้าหลักและวิดเจ็ตของมือถือ", "Sincronizza il pool quota principale mostrato su Home e widget", "Synchronizuje główną pulę limitów pokazywaną na ekranie głównym i widżetach"))}</div>
           </div>
           <select class="mgy-sc-select" data-roam-sel="selectedQuotaBucket">
-            <option value="auto"${p.selectedQuotaBucket === "auto" ? " selected" : ""}>${esc(pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar", "Tự động chặt nhất", "자동 최저", "Automático (menor)", "Авто (минимальный)", "Auto (más ajustado)", "Auto (niedrigster)", "Auto (le plus bas)", "Otomatis (paling ketat)", "อัตโนมัติ (เหลือน้อยสุด)"))}</option>
+            <option value="auto"${p.selectedQuotaBucket === "auto" ? " selected" : ""}>${esc(pick("自动最紧", "自動最緊", "Auto Tightest", "自動最小", "Oto En Dar", "Tự động chặt nhất", "자동 최저", "Automático (menor)", "Авто (минимальный)", "Auto (más ajustado)", "Auto (niedrigster)", "Auto (le plus bas)", "Otomatis (paling ketat)", "อัตโนมัติ (เหลือน้อยสุด)", "Auto (più basso)", "Auto (najniższy)"))}</option>
             <option value="gemini_5h"${p.selectedQuotaBucket === "gemini_5h" ? " selected" : ""}>Gemini · 5h</option>
             <option value="gemini_weekly"${p.selectedQuotaBucket === "gemini_weekly" ? " selected" : ""}>Gemini · Weekly</option>
             <option value="claude_5h"${p.selectedQuotaBucket === "claude_5h" ? " selected" : ""}>Claude · 5h</option>
@@ -6251,12 +6513,12 @@
         </div>
         <div class="mgy-sc-row">
           <div class="mgy-sc-row-main">
-            <div class="mgy-sc-row-title"><span>${esc(pick("界面语言", "介面語言", "Interface Language", "表示言語", "Arayüz Dili", "Ngôn ngữ giao diện", "인터페이스 언어", "Idioma da interface", "Язык интерфейса", "Idioma de la interfaz", "Oberflächensprache", "Langue de l'interface", "Bahasa Antarmuka", "ภาษาของอินเทอร์เฟซ"))}</span>${badgeLang}</div>
-            <div class="mgy-sc-row-desc">${esc(pick("同步电脑端、PWA 与 Android 界面语言（自动写入 mgy_lang 偏好，与左下角语言菜单保持一致）；iOS 遵循系统分应用语言", "同步電腦端、PWA 與 Android 介面語言（自動寫入 mgy_lang 偏好，與左下角語言選單保持一致）；iOS 遵循系統設定", "Synced across Desktop Web, PWA & Android (updates mgy_lang cookie alongside the bottom-left menu; iOS follows system app language)", "PC Web・PWA・Android の表示言語を同期（mgy_lang Cookie と左下メニューを連動更新）", "Masaüstü Web, PWA ve Android arasında eşitlenir (mgy_lang çerezini günceller; iOS sistem uygulama dilini izler)", "Đồng bộ giữa Desktop Web, PWA và Android (cập nhật cookie mgy_lang cùng menu góc dưới trái; iOS theo ngôn ngữ ứng dụng hệ thống)", "데스크톱 웹, PWA, Android 간 언어를 동기화합니다(mgy_lang 쿠키 자동 반영; iOS는 시스템 앱 언어 사용)", "Sincronizado entre Desktop Web, PWA e Android (atualiza o cookie mgy_lang; o iOS segue o idioma do app no sistema)", "Синхронизируется между Desktop Web, PWA и Android (обновляет cookie mgy_lang; iOS использует язык приложения в системе)", "Sincronizado entre Desktop Web, PWA y Android (actualiza la cookie mgy_lang; iOS sigue el idioma del sistema)", "Zwischen Desktop-Web, PWA & Android synchronisiert (aktualisiert mgy_lang-Cookie; iOS folgt der System-App-Sprache)", "Synchronisé entre Desktop Web, PWA et Android (met à jour le cookie mgy_lang ; iOS suit la langue système de l'app)", "Disinkronkan antar Desktop Web, PWA & Android (memperbarui cookie mgy_lang; iOS mengikuti bahasa aplikasi sistem)", "ซิงค์ภาษาระหว่าง Desktop Web, PWA และ Android (อัปเดตคุกกี้ mgy_lang โดย iOS ใช้ภาษาแอปของระบบ)"))}</div>
+            <div class="mgy-sc-row-title"><span>${esc(pick("界面语言", "介面語言", "Interface Language", "表示言語", "Arayüz Dili", "Ngôn ngữ giao diện", "인터페이스 언어", "Idioma da interface", "Язык интерфейса", "Idioma de la interfaz", "Oberflächensprache", "Langue de l'interface", "Bahasa Antarmuka", "ภาษาของอินเทอร์เฟซ", "Lingua interfaccia", "Język interfejsu"))}</span>${badgeLang}</div>
+            <div class="mgy-sc-row-desc">${esc(pick("同步电脑端、PWA 与 Android 界面语言（自动写入 mgy_lang 偏好，与左下角语言菜单保持一致）；iOS 遵循系统分应用语言", "同步電腦端、PWA 與 Android 介面語言（自動寫入 mgy_lang 偏好，與左下角語言選單保持一致）；iOS 遵循系統設定", "Synced across Desktop Web, PWA & Android (updates mgy_lang cookie alongside the bottom-left menu; iOS follows system app language)", "PC Web・PWA・Android の表示言語を同期（mgy_lang Cookie と左下メニューを連動更新）", "Masaüstü Web, PWA ve Android arasında eşitlenir (mgy_lang çerezini günceller; iOS sistem uygulama dilini izler)", "Đồng bộ giữa Desktop Web, PWA và Android (cập nhật cookie mgy_lang cùng menu góc dưới trái; iOS theo ngôn ngữ ứng dụng hệ thống)", "데스크톱 웹, PWA, Android 간 언어를 동기화합니다(mgy_lang 쿠키 자동 반영; iOS는 시스템 앱 언어 사용)", "Sincronizado entre Desktop Web, PWA e Android (atualiza o cookie mgy_lang; o iOS segue o idioma do app no sistema)", "Синхронизируется между Desktop Web, PWA и Android (обновляет cookie mgy_lang; iOS использует язык приложения в системе)", "Sincronizado entre Desktop Web, PWA y Android (actualiza la cookie mgy_lang; iOS sigue el idioma del sistema)", "Zwischen Desktop-Web, PWA & Android synchronisiert (aktualisiert mgy_lang-Cookie; iOS folgt der System-App-Sprache)", "Synchronisé entre Desktop Web, PWA et Android (met à jour le cookie mgy_lang ; iOS suit la langue système de l'app)", "Disinkronkan antar Desktop Web, PWA & Android (memperbarui cookie mgy_lang; iOS mengikuti bahasa aplikasi sistem)", "ซิงค์ภาษาระหว่าง Desktop Web, PWA และ Android (อัปเดตคุกกี้ mgy_lang โดย iOS ใช้ภาษาแอปของระบบ)", "Sincronizzata tra Desktop Web, PWA e Android (aggiorna il cookie mgy_lang; iOS segue la lingua di sistema dell'app)", "Synchronizowany między Desktop Web, PWA i Androidem (aktualizuje ciasteczko mgy_lang; iOS korzysta z języka aplikacji w systemie)"))}</div>
           </div>
           <div style="display:inline-flex;align-items:center;gap:6px;flex-shrink:0;">
             <select class="mgy-sc-select" data-roam-sel="appLanguage">
-              <option value="system"${p.appLanguage === "system" ? " selected" : ""}>${esc(pick("跟随系统", "跟隨系統", "Follow System", "システムに従う", "Sistemi İzle", "Theo hệ thống", "시스템 설정 따르기", "Seguir o sistema", "Как в системе", "Según el sistema", "Systemsprache", "Suivre le système", "Ikuti Sistem", "ตามระบบ"))}</option>
+              <option value="system"${p.appLanguage === "system" ? " selected" : ""}>${esc(pick("跟随系统", "跟隨系統", "Follow System", "システムに従う", "Sistemi İzle", "Theo hệ thống", "시스템 설정 따르기", "Seguir o sistema", "Как в системе", "Según el sistema", "Systemsprache", "Suivre le système", "Ikuti Sistem", "ตามระบบ", "Segui sistema", "Jak w systemie"))}</option>
               <option value="zh-CN"${p.appLanguage === "zh-CN" ? " selected" : ""}>简体中文</option>
               <option value="zh-Hant"${p.appLanguage === "zh-Hant" ? " selected" : ""}>繁體中文</option>
               <option value="en"${p.appLanguage === "en" ? " selected" : ""}>English</option>
@@ -6270,12 +6532,14 @@
               <option value="fr"${p.appLanguage === "fr" ? " selected" : ""}>Français</option>
               <option value="id"${p.appLanguage === "id" ? " selected" : ""}>Bahasa Indonesia</option>
               <option value="th"${p.appLanguage === "th" ? " selected" : ""}>ภาษาไทย</option>
+              <option value="it"${p.appLanguage === "it" ? " selected" : ""}>Italiano</option>
+              <option value="pl"${p.appLanguage === "pl" ? " selected" : ""}>Polski</option>
               <option value="tr"${p.appLanguage === "tr" ? " selected" : ""}>Türkçe</option>
             </select>
-            <button type="button" class="mgy-sc-btn sm" data-roam-lang-reload="1" style="display:none;">${esc(pick("立即刷新", "立即重新整理", "Reload", "再読込", "Yenile", "Tải lại", "새로고침", "Recarregar", "Обновить", "Recargar", "Neu laden", "Recharger", "Muat ulang", "โหลดใหม่"))}</button>
+            <button type="button" class="mgy-sc-btn sm" data-roam-lang-reload="1" style="display:none;">${esc(pick("立即刷新", "立即重新整理", "Reload", "再読込", "Yenile", "Tải lại", "새로고침", "Recarregar", "Обновить", "Recargar", "Neu laden", "Recharger", "Muat ulang", "โหลดใหม่", "Ricarica", "Przeładuj"))}</button>
           </div>
         </div>
-        <div style="padding:11px 15px 0;font-size:13px;font-weight:500;">${esc(pick("长图分享默认皮肤", "長圖分享預設皮膚", "Default Share Card Skin", "共有カードの既定スキン", "Varsayılan Paylaşım Kartı Teması", "Giao diện mặc định thẻ chia sẻ", "공유 카드 기본 테마", "Tema padrão do cartão de compartilhamento", "Тема карточки экспорта по умолчанию", "Tema predeterminado de tarjeta compartida", "Standard-Design für Share-Karten", "Thème par défaut des cartes partagées", "Tema Default Kartu Bagikan", "ธีมเริ่มต้นของการ์ดแชร์"))}</div>
+        <div style="padding:11px 15px 0;font-size:13px;font-weight:500;">${esc(pick("长图分享默认皮肤", "長圖分享預設皮膚", "Default Share Card Skin", "共有カードの既定スキン", "Varsayılan Paylaşım Kartı Teması", "Giao diện mặc định thẻ chia sẻ", "공유 카드 기본 테마", "Tema padrão do cartão de compartilhamento", "Тема карточки экспорта по умолчанию", "Tema predeterminado de tarjeta compartida", "Standard-Design für Share-Karten", "Thème par défaut des cartes partagées", "Tema Default Kartu Bagikan", "ธีมเริ่มต้นของการ์ดแชร์", "Tema predefinito scheda condivisione", "Domyślny motyw karty udostępniania"))}</div>
         <div class="mgy-sc-skin-grid">
           ${skins.map((sk) => `
             <button type="button" class="mgy-sc-skin-chip${(p.shareCardSkinId || "auto") === sk.id ? " active" : ""}" data-roam-skin="${esc(sk.id)}">
@@ -6386,8 +6650,8 @@
         const ok = await pushFileLimitsToGateway(patch);
         flashCockpitSyncPill(
           ok
-            ? pick14("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว")
-            : pick14("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ"),
+            ? pick16("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว", "Sincronizzato", "Zsynchronizowano")
+            : pick16("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ", "Sincronizzazione non riuscita", "Synchronizacja nie powiodła się"),
           !ok
         );
       });
@@ -6720,11 +6984,11 @@
     const tok = Number(s.last_7d_tokens || s.total_tokens || 0);
     if (tok < 50000) return "";
     const books = [
-      { tok: 1200000, zh: "《三体》全三册", zht: "《三體》全三冊", en: "The Three-Body Problem Trilogy", ja: "『三体』全三部作", tr: "Üç Cisim Problemi Üçlemesi", vi: "Bộ ba Tam Thể", ko: "『삼체』 전 3부작", ptBR: "Trilogia O Problema dos Três Corpos", ru: "трилогии «Задача трёх тел»", es: "la trilogía de El problema de los tres cuerpos", de: "die Trisolaris-Trilogie", fr: "la trilogie du Problème à trois corps", id: "Trilogi Masalah Tiga Benda", th: "ไตรภาคดาวซานถี่" },
-      { tok: 1500000, zh: "《哈利·波特》全套", zht: "《哈利·波特》全套", en: "Complete Harry Potter Series", ja: "『ハリー・ポッター』全巻", tr: "Harry Potter Serisi", vi: "Trọn bộ Harry Potter", ko: "『해리 포터』 전권", ptBR: "Série Completa Harry Potter", ru: "всей серии «Гарри Поттер»", es: "la saga completa de Harry Potter", de: "die gesamte Harry-Potter-Reihe", fr: "la saga complète Harry Potter", id: "seri lengkap Harry Potter", th: "แฮร์รี่ พอตเตอร์ ครบชุด" },
-      { tok: 750000, zh: "《红楼梦》", zht: "《紅樓夢》", en: "Dream of the Red Chamber", ja: "『紅楼夢』", tr: "Kızıl Köşkün Rüyası", vi: "Hồng Lâu Mộng", ko: "『홍루몽』", ptBR: "O Sonho da Câmara Vermelha", ru: "«Сна в красном тереме»", es: "Sueño en el pabellón rojo", de: "Der Traum der roten Kammer", fr: "Le Rêve dans le pavillon rouge", id: "Impian di Bilik Merah", th: "ความฝันในหอแดง" },
-      { tok: 580000, zh: "《魔戒》三部曲", zht: "《魔戒》三部曲", en: "The Lord of the Rings", ja: "『指輪物語』三部作", tr: "Yüzüklerin Efendisi Üçlemesi", vi: "Chúa Tể Những Chiếc Nhẫn", ko: "『반지의 제왕』 3부작", ptBR: "Trilogia O Senhor dos Anéis", ru: "«Властелина колец»", es: "El Señor de los Anillos", de: "Der Herr der Ringe", fr: "Le Seigneur des anneaux", id: "Trilogi The Lord of the Rings", th: "เดอะลอร์ดออฟเดอะริงส์ ไตรภาค" },
-      { tok: 180000, zh: "《沙丘》", zht: "《沙丘》", en: "Dune", ja: "『デューン』", tr: "Dune", vi: "Xứ Cát (Dune)", ko: "『듄』", ptBR: "Duna", ru: "«Дюны»", es: "Dune", de: "Dune", fr: "Dune", id: "Dune", th: "ดูน (Dune)" }
+      { tok: 1200000, zh: "《三体》全三册", zht: "《三體》全三冊", en: "The Three-Body Problem Trilogy", ja: "『三体』全三部作", tr: "Üç Cisim Problemi Üçlemesi", vi: "Bộ ba Tam Thể", ko: "『삼체』 전 3부작", ptBR: "Trilogia O Problema dos Três Corpos", ru: "трилогии «Задача трёх тел»", es: "la trilogía de El problema de los tres cuerpos", de: "die Trisolaris-Trilogie", fr: "la trilogie du Problème à trois corps", id: "Trilogi Masalah Tiga Benda", th: "ไตรภาคดาวซานถี่", it: "la trilogia del Problema dei tre corpi", pl: "trylogii «Problem trzech ciał»" },
+      { tok: 1500000, zh: "《哈利·波特》全套", zht: "《哈利·波特》全套", en: "Complete Harry Potter Series", ja: "『ハリー・ポッター』全巻", tr: "Harry Potter Serisi", vi: "Trọn bộ Harry Potter", ko: "『해리 포터』 전권", ptBR: "Série Completa Harry Potter", ru: "всей серии «Гарри Поттер»", es: "la saga completa de Harry Potter", de: "die gesamte Harry-Potter-Reihe", fr: "la saga complète Harry Potter", id: "seri lengkap Harry Potter", th: "แฮร์รี่ พอตเตอร์ ครบชุด", it: "la saga completa di Harry Potter", pl: "całej serii «Harry Potter»" },
+      { tok: 750000, zh: "《红楼梦》", zht: "《紅樓夢》", en: "Dream of the Red Chamber", ja: "『紅楼夢』", tr: "Kızıl Köşkün Rüyası", vi: "Hồng Lâu Mộng", ko: "『홍루몽』", ptBR: "O Sonho da Câmara Vermelha", ru: "«Сна в красном тереме»", es: "Sueño en el pabellón rojo", de: "Der Traum der roten Kammer", fr: "Le Rêve dans le pavillon rouge", id: "Impian di Bilik Merah", th: "ความฝันในหอแดง", it: "Il sogno della camera rossa", pl: "«Snu czerwonego pawilonu»" },
+      { tok: 580000, zh: "《魔戒》三部曲", zht: "《魔戒》三部曲", en: "The Lord of the Rings", ja: "『指輪物語』三部作", tr: "Yüzüklerin Efendisi Üçlemesi", vi: "Chúa Tể Những Chiếc Nhẫn", ko: "『반지의 제왕』 3부작", ptBR: "Trilogia O Senhor dos Anéis", ru: "«Властелина колец»", es: "El Señor de los Anillos", de: "Der Herr der Ringe", fr: "Le Seigneur des anneaux", id: "Trilogi The Lord of the Rings", th: "เดอะลอร์ดออฟเดอะริงส์ ไตรภาค", it: "la trilogia del Signore degli Anelli", pl: "trylogii «Władca Pierścieni»" },
+      { tok: 180000, zh: "《沙丘》", zht: "《沙丘》", en: "Dune", ja: "『デューン』", tr: "Dune", vi: "Xứ Cát (Dune)", ko: "『듄』", ptBR: "Duna", ru: "«Дюны»", es: "Dune", de: "Dune", fr: "Dune", id: "Dune", th: "ดูน (Dune)", it: "Dune", pl: "«Diuny»" }
     ];
     const picked = books.find((b) => tok >= b.tok * 0.4) || books[books.length - 1];
     const count = (tok / picked.tok).toFixed(1);
@@ -6738,6 +7002,8 @@
     if (IS_FR) return `${is7d ? "7 derniers j" : "Total"} ≈ ${count}× ${picked.fr}`;
     if (IS_ID) return `${is7d ? "7 hari terakhir" : "Total"} ≈ ${count}× ${picked.id}`;
     if (IS_TH) return `${is7d ? "7 วันล่าสุด" : "รวมทั้งหมด"} ≈ ${count}× ${picked.th}`;
+    if (IS_IT) return `${is7d ? "Ultimi 7 g" : "Totale"} ≈ ${count}× ${picked.it}`;
+    if (IS_PL) return `${is7d ? "Ostatnie 7 dni" : "Łącznie"} ≈ ${count}× ${picked.pl}`;
     if (IS_EN) return `${is7d ? "Last 7d" : "Total"} usage ≈ ${count}× ${picked.en}`;
     if (IS_TR) return `${is7d ? "Son 7 gün" : "Toplam"} kullanım ≈ ${count}× ${picked.tr}`;
     if (IS_JA) return `${is7d ? "直近7日" : "累計"}の使用量は ${picked.ja} 約 ${count} 冊分に相当`;
@@ -6747,12 +7013,12 @@
 
   function renderSelfUpdateCardHtml() {
     const st = cockpitState.selfUpdate;
-    const secTitle = pick14("宿主机网关更新", "宿主機閘道更新", "Host Gateway Update", "ホストゲートウェイ更新", "Ağ Geçidi Güncellemesi", "Cập nhật cổng máy chủ", "호스트 게이트웨이 업데이트", "Atualização do Gateway", "Обновление шлюза хоста", "Actualización del gateway", "Host-Gateway-Update", "Mise à jour de la passerelle", "Pembaruan Gateway Host", "อัปเดต Host Gateway");
-    const title = pick14("Multigravity 网关 (mgy)", "Multigravity 閘道 (mgy)", "Multigravity Gateway (mgy)", "Multigravity ゲートウェイ (mgy)", "Multigravity Ağ Geçidi (mgy)", "Multigravity Gateway (mgy)", "Multigravity 게이트웨이 (mgy)", "Multigravity Gateway (mgy)", "Шлюз Multigravity (mgy)", "Gateway de Multigravity (mgy)", "Multigravity-Gateway (mgy)", "Passerelle Multigravity (mgy)", "Multigravity Gateway (mgy)", "Multigravity Gateway (mgy)");
-    const checkLbl = pick14("检查更新", "檢查更新", "Check", "確認", "Denetle", "Kiểm tra", "확인", "Verificar", "Проверить", "Comprobar", "Prüfen", "Vérifier", "Periksa", "ตรวจสอบ");
-    const applyLbl = pick14("一键升级", "立即升級", "Update Now", "今すぐ更新", "Şimdi Güncelle", "Cập nhật ngay", "지금 업데이트", "Atualizar agora", "Обновить", "Actualizar ahora", "Jetzt aktualisieren", "Mettre à jour", "Perbarui Sekarang", "อัปเดตตอนนี้");
-    const upToDateLbl = pick14("已是最新版本", "已是最新版本", "Up to date", "最新バージョンです", "Güncel", "Đã là bản mới nhất", "최신 버전입니다", "Atualizado", "Актуальная версия", "Actualizado", "Aktuell", "À jour", "Sudah terbaru", "เป็นเวอร์ชันล่าสุดแล้ว");
-    const newVerLbl = pick14("发现新版本", "發現新版本", "New version ready", "新しいバージョンが利用可能", "Yeni sürüm hazır", "Có phiên bản mới", "새 버전 사용 가능", "Nova versão disponível", "Доступна новая версия", "Nueva versión disponible", "Neue Version verfügbar", "Nouvelle version disponible", "Versi baru tersedia", "พบเวอร์ชันใหม่");
+    const secTitle = pick16("宿主机网关更新", "宿主機閘道更新", "Host Gateway Update", "ホストゲートウェイ更新", "Ağ Geçidi Güncellemesi", "Cập nhật cổng máy chủ", "호스트 게이트웨이 업데이트", "Atualização do Gateway", "Обновление шлюза хоста", "Actualización del gateway", "Host-Gateway-Update", "Mise à jour de la passerelle", "Pembaruan Gateway Host", "อัปเดต Host Gateway", "Aggiornamento Gateway host", "Aktualizacja Gatewaya hosta");
+    const title = pick16("Multigravity 网关 (mgy)", "Multigravity 閘道 (mgy)", "Multigravity Gateway (mgy)", "Multigravity ゲートウェイ (mgy)", "Multigravity Ağ Geçidi (mgy)", "Multigravity Gateway (mgy)", "Multigravity 게이트웨이 (mgy)", "Multigravity Gateway (mgy)", "Шлюз Multigravity (mgy)", "Gateway de Multigravity (mgy)", "Multigravity-Gateway (mgy)", "Passerelle Multigravity (mgy)", "Multigravity Gateway (mgy)", "Multigravity Gateway (mgy)", "Multigravity Gateway (mgy)", "Multigravity Gateway (mgy)");
+    const checkLbl = pick16("检查更新", "檢查更新", "Check", "確認", "Denetle", "Kiểm tra", "확인", "Verificar", "Проверить", "Comprobar", "Prüfen", "Vérifier", "Periksa", "ตรวจสอบ", "Controlla", "Sprawdź");
+    const applyLbl = pick16("一键升级", "立即升級", "Update Now", "今すぐ更新", "Şimdi Güncelle", "Cập nhật ngay", "지금 업데이트", "Atualizar agora", "Обновить", "Actualizar ahora", "Jetzt aktualisieren", "Mettre à jour", "Perbarui Sekarang", "อัปเดตตอนนี้", "Aggiorna ora", "Zaktualizuj teraz");
+    const upToDateLbl = pick16("已是最新版本", "已是最新版本", "Up to date", "最新バージョンです", "Güncel", "Đã là bản mới nhất", "최신 버전입니다", "Atualizado", "Актуальная версия", "Actualizado", "Aktuell", "À jour", "Sudah terbaru", "เป็นเวอร์ชันล่าสุดแล้ว", "Aggiornato", "Aktualna wersja");
+    const newVerLbl = pick16("发现新版本", "發現新版本", "New version ready", "新しいバージョンが利用可能", "Yeni sürüm hazır", "Có phiên bản mới", "새 버전 사용 가능", "Nova versão disponível", "Доступна новая версия", "Nueva versión disponible", "Neue Version verfügbar", "Nouvelle version disponible", "Versi baru tersedia", "พบเวอร์ชันใหม่", "Nuova versione disponibile", "Dostępna nowa wersja");
     if (!st) {
       return `
         <div class="mgy-sc-sec-title">${esc(secTitle)}</div>
@@ -6770,7 +7036,7 @@
     const verText = `v${String(st.currentVersion || "").replace(/^v/i, "")}` + (st.latestVersion ? ` → v${String(st.latestVersion).replace(/^v/i, "")}` : "");
     const statusMsg = st.stageMessage || st.error || st.checkError || (st.updateAvailable ? newVerLbl : upToDateLbl);
     const activeCh = cockpitState.selfUpdateChannel || st.channel || (String(st.currentVersion || "").includes("-") ? "beta" : "stable");
-    const stableLbl = pick14("正式版", "正式版", "Stable", "安定版", "Kararlı", "Ổn định", "정식", "Estável", "Стабильная", "Estable", "Stabil", "Stable", "Stabil", "เสถียร");
+    const stableLbl = pick16("正式版", "正式版", "Stable", "安定版", "Kararlı", "Ổn định", "정식", "Estável", "Стабильная", "Estable", "Stabil", "Stable", "Stabil", "เสถียร", "Stabile", "Stabilna");
     const betaLbl = "Beta";
     const canApply = Boolean(st.updateAvailable && st.canSelfUpdate && !cockpitState.applyingSelfUpdate && (st.state === "idle" || st.state === "failed" || !st.state));
     return `
@@ -6802,8 +7068,8 @@
     const m0 = getLiveCockpitModal();
     if (m0 && cockpitState.tab === "system") renderCockpitBody(m0, { resetScroll: false });
 
-    const okMsg = pick14("MCP 已刷新", "MCP 已重新整理", "MCP refreshed", "MCP を更新しました", "MCP yenilendi", "Đã làm mới MCP", "MCP 새로고침 완료", "MCP atualizado", "MCP обновлён", "MCP actualizado", "MCP aktualisiert", "MCP actualisé", "MCP disegarkan", "รีเฟรช MCP แล้ว");
-    const failMsg = pick14("刷新 MCP 失败", "重新整理 MCP 失敗", "Failed to refresh MCP", "MCP の更新に失敗しました", "MCP yenilenemedi", "Làm mới MCP thất bại", "MCP 새로고침 실패", "Falha ao atualizar MCP", "Не удалось обновить MCP", "Error al actualizar MCP", "MCP-Aktualisierung fehlgeschlagen", "Échec de l'actualisation MCP", "Gagal menyegarkan MCP", "รีเฟรช MCP ไม่สำเร็จ");
+    const okMsg = pick16("MCP 已刷新", "MCP 已重新整理", "MCP refreshed", "MCP を更新しました", "MCP yenilendi", "Đã làm mới MCP", "MCP 새로고침 완료", "MCP atualizado", "MCP обновлён", "MCP actualizado", "MCP aktualisiert", "MCP actualisé", "MCP disegarkan", "รีเฟรช MCP แล้ว", "MCP aggiornato", "Odświeżono MCP");
+    const failMsg = pick16("刷新 MCP 失败", "重新整理 MCP 失敗", "Failed to refresh MCP", "MCP の更新に失敗しました", "MCP yenilenemedi", "Làm mới MCP thất bại", "MCP 새로고침 실패", "Falha ao atualizar MCP", "Не удалось обновить MCP", "Error al actualizar MCP", "MCP-Aktualisierung fehlgeschlagen", "Échec de l'actualisation MCP", "Gagal menyegarkan MCP", "รีเฟรช MCP ไม่สำเร็จ", "Aggiornamento MCP non riuscito", "Nie udało się odświeżyć MCP");
     try {
       const res = await fetch("/gateway/mcp/refresh", {
         method: "POST",
@@ -6845,11 +7111,11 @@
   }
 
   function renderMcpToolsCardHtml() {
-    const secTitle = pick14("MCP 工具服务", "MCP 工具服務", "MCP Servers", "MCP サーバー", "MCP Sunucuları", "Máy chủ MCP", "MCP 서버", "Servidores MCP", "Серверы MCP", "Servidores MCP", "MCP-Server", "Serveurs MCP", "Server MCP", "เซิร์ฟเวอร์ MCP");
-    const title = pick14("刷新 MCP 服务器", "重新整理 MCP 伺服器", "Refresh MCP Servers", "MCP サーバーを更新", "MCP Sunucularını Yenile", "Làm mới máy chủ MCP", "MCP 서버 새로고침", "Atualizar servidores MCP", "Обновить серверы MCP", "Actualizar servidores MCP", "MCP-Server aktualisieren", "Actualiser les serveurs MCP", "Segarkan Server MCP", "รีเฟรชเซิร์ฟเวอร์ MCP");
-    const defaultDesc = pick14("重新加载本地及插件托管的 MCP 服务配置与工具列表", "重新載入本機及外掛託管的 MCP 服務設定與工具清單", "Reload local and plugin-managed MCP server configs and tools", "ローカルおよびプラグイン管理の MCP 設定とツール一覧を再読み込みします", "Yerel ve eklenti yönetimli MCP yapılandırmalarını ve araçlarını yeniden yükler", "Tải lại cấu hình và danh sách công cụ MCP cục bộ & do plugin quản lý", "로컬 및 플러그인 관리 MCP 설정과 도구 목록을 다시 불러옵니다", "Recarrega configurações e ferramentas MCP locais e gerenciadas por plugins", "Перезагружает конфигурации и инструменты локальных и плагинных MCP-серверов", "Recarga la configuración y herramientas MCP locales y de plugins", "Lädt lokale und Plugin-verwaltete MCP-Serverkonfigurationen und Tools neu", "Recharge les configurations et outils MCP locaux et gérés par plugin", "Muat ulang konfigurasi dan alat MCP lokal serta yang dikelola plugin", "โหลดการกำหนดค่าและรายการเครื่องมือของเซิร์ฟเวอร์ MCP ใหม่");
-    const btnLbl = pick14("刷新 MCP", "重新整理 MCP", "Refresh MCP", "MCP 更新", "MCP Yenile", "Làm mới MCP", "MCP 새로고침", "Atualizar MCP", "Обновить MCP", "Actualizar MCP", "MCP aktualisieren", "Actualiser MCP", "Segarkan MCP", "รีเฟรช MCP");
-    const refreshedLbl = pick14("已刷新 MCP 服务", "已重新整理 MCP 服務", "MCP servers refreshed", "MCP サーバーを更新しました", "MCP sunucuları yenilendi", "Đã làm mới máy chủ MCP", "MCP 서버 새로고침됨", "Servidores MCP atualizados", "Серверы MCP обновлены", "Servidores MCP actualizados", "MCP-Server aktualisiert", "Serveurs MCP actualisés", "Server MCP disegarkan", "รีเฟรชเซิร์ฟเวอร์ MCP แล้ว");
+    const secTitle = pick16("MCP 工具服务", "MCP 工具服務", "MCP Servers", "MCP サーバー", "MCP Sunucuları", "Máy chủ MCP", "MCP 서버", "Servidores MCP", "Серверы MCP", "Servidores MCP", "MCP-Server", "Serveurs MCP", "Server MCP", "เซิร์ฟเวอร์ MCP", "Server MCP", "Serwery MCP");
+    const title = pick16("刷新 MCP 服务器", "重新整理 MCP 伺服器", "Refresh MCP Servers", "MCP サーバーを更新", "MCP Sunucularını Yenile", "Làm mới máy chủ MCP", "MCP 서버 새로고침", "Atualizar servidores MCP", "Обновить серверы MCP", "Actualizar servidores MCP", "MCP-Server aktualisieren", "Actualiser les serveurs MCP", "Segarkan Server MCP", "รีเฟรชเซิร์ฟเวอร์ MCP", "Aggiorna server MCP", "Odśwież serwery MCP");
+    const defaultDesc = pick16("重新加载本地及插件托管的 MCP 服务配置与工具列表", "重新載入本機及外掛託管的 MCP 服務設定與工具清單", "Reload local and plugin-managed MCP server configs and tools", "ローカルおよびプラグイン管理の MCP 設定とツール一覧を再読み込みします", "Yerel ve eklenti yönetimli MCP yapılandırmalarını ve araçlarını yeniden yükler", "Tải lại cấu hình và danh sách công cụ MCP cục bộ & do plugin quản lý", "로컬 및 플러그인 관리 MCP 설정과 도구 목록을 다시 불러옵니다", "Recarrega configurações e ferramentas MCP locais e gerenciadas por plugins", "Перезагружает конфигурации и инструменты локальных и плагинных MCP-серверов", "Recarga la configuración y herramientas MCP locales y de plugins", "Lädt lokale und Plugin-verwaltete MCP-Serverkonfigurationen und Tools neu", "Recharge les configurations et outils MCP locaux et gérés par plugin", "Muat ulang konfigurasi dan alat MCP lokal serta yang dikelola plugin", "โหลดการกำหนดค่าและรายการเครื่องมือของเซิร์ฟเวอร์ MCP ใหม่", "Ricarica le configurazioni e gli strumenti dei server MCP locali e gestiti da plugin", "Przeładowuje konfiguracje i listy narzędzi lokalnych oraz zarządzanych przez wtyczki serwerów MCP");
+    const btnLbl = pick16("刷新 MCP", "重新整理 MCP", "Refresh MCP", "MCP 更新", "MCP Yenile", "Làm mới MCP", "MCP 새로고침", "Atualizar MCP", "Обновить MCP", "Actualizar MCP", "MCP aktualisieren", "Actualiser MCP", "Segarkan MCP", "รีเฟรช MCP", "Aggiorna MCP", "Odśwież MCP");
+    const refreshedLbl = pick16("已刷新 MCP 服务", "已重新整理 MCP 服務", "MCP servers refreshed", "MCP サーバーを更新しました", "MCP sunucuları yenilendi", "Đã làm mới máy chủ MCP", "MCP 서버 새로고침됨", "Servidores MCP atualizados", "Серверы MCP обновлены", "Servidores MCP actualizados", "MCP-Server aktualisiert", "Serveurs MCP actualisés", "Server MCP disegarkan", "รีเฟรชเซิร์ฟเวอร์ MCP แล้ว", "Server MCP aggiornati", "Odświeżono serwery MCP");
 
     let descHtml = `<div class="mgy-sc-row-desc">${esc(defaultDesc)}</div>`;
     if (cockpitState.refreshingMcp) {
@@ -6888,14 +7154,14 @@
 
   function formatAutoSwitchState(st) {
     const stateMap = {
-      disabled: pick14("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desativado", "Выкл.", "Desactivado", "Aus", "Désactivé", "Nonaktif", "ปิด"),
-      watching: pick14("监控中", "監控中", "Watching", "監視中", "İzleniyor", "Đang theo dõi", "감시 중", "Monitorando", "Наблюдение", "Supervisando", "Überwacht", "Surveillance", "Memantau", "กำลังเฝ้าดู"),
-      pending_debounce: pick14("等待确认中", "等待確認中", "Confirming...", "確認中...", "Onaylanıyor...", "Đang xác nhận...", "확인 중...", "Confirmando...", "Подтверждение...", "Confirmando...", "Bestätigung...", "Confirmation...", "Mengonfirmasi...", "กำลังยืนยัน..."),
-      waiting_idle: pick14("等待空闲", "等待空閒", "Waiting Idle", "完了待ち", "Boşta Bekleniyor", "Chờ rảnh", "유휴 대기 중", "Aguardando ociosidade", "Ожидание простоя", "Esperando inactividad", "Wartet auf Leerlauf", "En attente d'inactivité", "Menunggu Senggang", "รอว่างงาน"),
-      cooldown: pick14("冷却中", "冷卻中", "Cooldown", "クールダウン", "Bekleme Süresi", "Đang chờ hồi", "재사용 대기", "Aguardando intervalo", "Пауза", "En espera", "Abklingzeit", "Temporisation", "Masa Jeda", "ช่วงพัก"),
-      no_candidates: pick14("无可用备号", "無可用備號", "No Backups", "候補なし", "Yedek Yok", "Không có tài khoản dự phòng", "대체 계정 없음", "Sem contas reserva", "Нет резервных", "Sin cuentas de respaldo", "Keine Ersatzkonten", "Aucun compte de secours", "Tidak Ada Cadangan", "ไม่มีบัญชีสำรอง"),
-      switched: pick14("已切换", "已切換", "Switched", "切替済み", "Değiştirildi", "Đã chuyển", "전환됨", "Trocado", "Переключено", "Cambiado", "Gewechselt", "Basculé", "Beralih", "สลับแล้ว"),
-      error: pick14("异常", "異常", "Error", "エラー", "Hata", "Lỗi", "오류", "Erro", "Ошибка", "Error", "Fehler", "Erreur", "Error", "ผิดพลาด")
+      disabled: pick16("已关闭", "已關閉", "Off", "オフ", "Kapalı", "Tắt", "꺼짐", "Desativado", "Выкл.", "Desactivado", "Aus", "Désactivé", "Nonaktif", "ปิด", "Off", "Wył."),
+      watching: pick16("监控中", "監控中", "Watching", "監視中", "İzleniyor", "Đang theo dõi", "감시 중", "Monitorando", "Наблюдение", "Supervisando", "Überwacht", "Surveillance", "Memantau", "กำลังเฝ้าดู", "Monitoraggio", "Monitorowanie"),
+      pending_debounce: pick16("等待确认中", "等待確認中", "Confirming...", "確認中...", "Onaylanıyor...", "Đang xác nhận...", "확인 중...", "Confirmando...", "Подтверждение...", "Confirmando...", "Bestätigung...", "Confirmation...", "Mengonfirmasi...", "กำลังยืนยัน...", "Conferma...", "Potwierdzanie..."),
+      waiting_idle: pick16("等待空闲", "等待空閒", "Waiting Idle", "完了待ち", "Boşta Bekleniyor", "Chờ rảnh", "유휴 대기 중", "Aguardando ociosidade", "Ожидание простоя", "Esperando inactividad", "Wartet auf Leerlauf", "En attente d'inactivité", "Menunggu Senggang", "รอว่างงาน", "Attesa inattività", "Oczekiwanie na bezczynność"),
+      cooldown: pick16("冷却中", "冷卻中", "Cooldown", "クールダウン", "Bekleme Süresi", "Đang chờ hồi", "재사용 대기", "Aguardando intervalo", "Пауза", "En espera", "Abklingzeit", "Temporisation", "Masa Jeda", "ช่วงพัก", "Pausa", "Odczekiwanie"),
+      no_candidates: pick16("无可用备号", "無可用備號", "No Backups", "候補なし", "Yedek Yok", "Không có tài khoản dự phòng", "대체 계정 없음", "Sem contas reserva", "Нет резервных", "Sin cuentas de respaldo", "Keine Ersatzkonten", "Aucun compte de secours", "Tidak Ada Cadangan", "ไม่มีบัญชีสำรอง", "Nessun account di riserva", "Brak kont zapasowych"),
+      switched: pick16("已切换", "已切換", "Switched", "切替済み", "Değiştirildi", "Đã chuyển", "전환됨", "Trocado", "Переключено", "Cambiado", "Gewechselt", "Basculé", "Beralih", "สลับแล้ว", "Cambiato", "Przełączono"),
+      error: pick16("异常", "異常", "Error", "エラー", "Hata", "Lỗi", "오류", "Erro", "Ошибка", "Error", "Fehler", "Erreur", "Error", "ผิดพลาด", "Errore", "Błąd")
     };
     return stateMap[st] || st || "";
   }
@@ -6925,12 +7191,12 @@
           badge.style.color = cfg.enabled ? "var(--mgy-green-text)" : "var(--mgy-ink-3)";
         }
       }
-      flashCockpitSyncPill(pick14("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว"), false);
+      flashCockpitSyncPill(pick16("已同步", "已同步", "Synced", "同期済み", "Eşitlendi", "Đã đồng bộ", "동기화됨", "Sincronizado", "Синхронизировано", "Sincronizado", "Synchronisiert", "Synchronisé", "Tersinkron", "ซิงค์แล้ว", "Sincronizzato", "Zsynchronizowano"), false);
     } catch (_) {
       if (prev) cockpitState.autoSwitch = prev;
       const modal = getLiveCockpitModal();
       if (modal && cockpitState.tab === "accounts") renderCockpitBody(modal, { resetScroll: false });
-      flashCockpitSyncPill(pick14("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ"), true);
+      flashCockpitSyncPill(pick16("同步失败", "同步失敗", "Sync failed", "同期失敗", "Eşitleme başarısız", "Đồng bộ thất bại", "동기화 실패", "Falha na sincronização", "Ошибка синхронизации", "Error de sincronización", "Synchronisierung fehlgeschlagen", "Échec de la synchronisation", "Sinkronisasi gagal", "ซิงค์ไม่สำเร็จ", "Sincronizzazione non riuscita", "Synchronizacja nie powiodła się"), true);
     } finally {
       cockpitState.savingAutoSwitch = false;
     }
@@ -6941,12 +7207,12 @@
     if (!as || !as.config) return "";
     const cfg = as.config;
     const st = as.status || {};
-    const secTitle = pick14("自动化规则", "自動化規則", "Automation", "自動化", "Otomasyon", "Tự động hóa", "자동화", "Automação", "Автоматизация", "Automatización", "Automatisierung", "Automatisation", "Otomatisasi", "การทำงานอัตโนมัติ");
-    const title = pick14("低额度自动切号", "低額度自動切號", "Threshold Auto-Switch", "しきい値自動アカウント切替", "Eşik Otomatik Değiştirme", "Tự động đổi tài khoản theo ngưỡng", "임계값 자동 계정 전환", "Troca automática por limite", "Автопереключение по порогу", "Cambio automático por umbral", "Schwellenwert-Autowechsel", "Bascule auto sur seuil", "Pindah Akun Otomatis", "สลับบัญชีอัตโนมัติเมื่อโควตาต่ำ");
-    const sub = pick14("当当前账号剩余额度低于阈值时，自动切换至备用账号。", "當目前帳號剩餘額度低於閾值時，自動切換至備用帳號。", "Automatically switch to a backup account when remaining quota drops below threshold.", "残枠がしきい値を下回ると自動で予備アカウントへ切り替えます。", "Kalan kota eşiğin altına düştüğünde otomatik olarak yedek hesaba geçer.", "Tự động chuyển sang tài khoản dự phòng khi hạn mức còn lại giảm xuống dưới ngưỡng.", "남은 할당량이 임계값 미만으로 떨어지면 자동으로 예비 계정으로 전환해요.", "Alterna automaticamente para uma conta reserva quando a cota restante cair abaixo do limite.", "Автоматически переключается на резервный аккаунт, когда остаток квоты падает ниже порога.", "Cambia automáticamente a una cuenta de respaldo cuando la cuota restante baja del umbral.", "Wechselt automatisch zu einem Ersatzkonto, wenn das Restkontingent unter den Schwellenwert fällt.", "Bascule automatiquement vers un compte de secours lorsque le quota restant passe sous le seuil.", "Beralih otomatis ke akun cadangan saat sisa kuota turun di bawah ambang batas.", "สลับไปยังบัญชีสำรองโดยอัตโนมัติเมื่อโควตาคงเหลือต่ำกว่าเกณฑ์ที่ตั้งไว้");
-    const lblBucket = pick14("监控额度池", "監控額度池", "Watch Pool", "監視対象プール", "İzlenen Havuz", "Nhóm theo dõi", "감시 풀", "Pool monitorado", "Отслеживаемый пул", "Grupo vigilado", "Überwachter Pool", "Pool surveillé", "Pool Dipantau", "กลุ่มโควตาที่เฝ้าดู");
-    const lblThresh = pick14("触发阈值", "觸發閾值", "Switch Below", "切替しきい値", "Eşik Altı", "Chuyển khi dưới", "전환 기준", "Trocar abaixo de", "Переключать ниже", "Cambiar por debajo de", "Wechseln unter", "Basculer sous", "Beralih di Bawah", "สลับเมื่อต่ำกว่า");
-    const lblIdle = pick14("等待进行中任务完成后切换", "等待進行中任務完成再切換", "Wait until active tasks finish", "実行中タスク完了後に切替", "Etkin görevlerin bitmesini bekle", "Đợi tác vụ đang chạy hoàn tất", "실행 중인 작업 완료 후 전환", "Aguardar conclusão das tarefas ativas", "Дождаться завершения текущих задач", "Esperar a que terminen las tareas activas", "Warten, bis aktive Aufgaben abgeschlossen sind", "Attendre la fin des tâches en cours", "Tunggu hingga tugas aktif selesai", "รอให้งานที่กำลังทำเสร็จก่อนสลับ");
+    const secTitle = pick16("自动化规则", "自動化規則", "Automation", "自動化", "Otomasyon", "Tự động hóa", "자동화", "Automação", "Автоматизация", "Automatización", "Automatisierung", "Automatisation", "Otomatisasi", "การทำงานอัตโนมัติ", "Automazione", "Automatyzacja");
+    const title = pick16("低额度自动切号", "低額度自動切號", "Threshold Auto-Switch", "しきい値自動アカウント切替", "Eşik Otomatik Değiştirme", "Tự động đổi tài khoản theo ngưỡng", "임계값 자동 계정 전환", "Troca automática por limite", "Автопереключение по порогу", "Cambio automático por umbral", "Schwellenwert-Autowechsel", "Bascule auto sur seuil", "Pindah Akun Otomatis", "สลับบัญชีอัตโนมัติเมื่อโควตาต่ำ", "Cambio automatico su soglia", "Automatyczne przełączanie konta");
+    const sub = pick16("当当前账号剩余额度低于阈值时，自动切换至备用账号。", "當目前帳號剩餘額度低於閾值時，自動切換至備用帳號。", "Automatically switch to a backup account when remaining quota drops below threshold.", "残枠がしきい値を下回ると自動で予備アカウントへ切り替えます。", "Kalan kota eşiğin altına düştüğünde otomatik olarak yedek hesaba geçer.", "Tự động chuyển sang tài khoản dự phòng khi hạn mức còn lại giảm xuống dưới ngưỡng.", "남은 할당량이 임계값 미만으로 떨어지면 자동으로 예비 계정으로 전환해요.", "Alterna automaticamente para uma conta reserva quando a cota restante cair abaixo do limite.", "Автоматически переключается на резервный аккаунт, когда остаток квоты падает ниже порога.", "Cambia automáticamente a una cuenta de respaldo cuando la cuota restante baja del umbral.", "Wechselt automatisch zu einem Ersatzkonto, wenn das Restkontingent unter den Schwellenwert fällt.", "Bascule automatiquement vers un compte de secours lorsque le quota restant passe sous le seuil.", "Beralih otomatis ke akun cadangan saat sisa kuota turun di bawah ambang batas.", "สลับไปยังบัญชีสำรองโดยอัตโนมัติเมื่อโควตาคงเหลือต่ำกว่าเกณฑ์ที่ตั้งไว้", "Passa automaticamente a un account di riserva quando la quota rimanente scende sotto la soglia.", "Automatycznie przełącza na konto zapasowe, gdy pozostały limit spadnie poniżej progu.");
+    const lblBucket = pick16("监控额度池", "監控額度池", "Watch Pool", "監視対象プール", "İzlenen Havuz", "Nhóm theo dõi", "감시 풀", "Pool monitorado", "Отслеживаемый пул", "Grupo vigilado", "Überwachter Pool", "Pool surveillé", "Pool Dipantau", "กลุ่มโควตาที่เฝ้าดู", "Pool monitorato", "Monitorowana pula");
+    const lblThresh = pick16("触发阈值", "觸發閾值", "Switch Below", "切替しきい値", "Eşik Altı", "Chuyển khi dưới", "전환 기준", "Trocar abaixo de", "Переключать ниже", "Cambiar por debajo de", "Wechseln unter", "Basculer sous", "Beralih di Bawah", "สลับเมื่อต่ำกว่า", "Cambia sotto", "Przełącz poniżej");
+    const lblIdle = pick16("等待进行中任务完成后切换", "等待進行中任務完成再切換", "Wait until active tasks finish", "実行中タスク完了後に切替", "Etkin görevlerin bitmesini bekle", "Đợi tác vụ đang chạy hoàn tất", "실행 중인 작업 완료 후 전환", "Aguardar conclusão das tarefas ativas", "Дождаться завершения текущих задач", "Esperar a que terminen las tareas activas", "Warten, bis aktive Aufgaben abgeschlossen sind", "Attendre la fin des tâches en cours", "Tunggu hingga tugas aktif selesai", "รอให้งานที่กำลังทำเสร็จก่อนสลับ", "Attendi il completamento delle attività in corso", "Poczekaj na zakończenie aktywnych zadań");
     const stText = formatAutoSwitchState(st.state);
     const depStyle = cfg.enabled ? "" : "opacity:0.46;pointer-events:none;";
     return `
@@ -7070,55 +7336,55 @@
   }
 
   function getCockpitNavMeta() {
-    const pick = pick14;
+    const pick = pick16;
     return [
       {
-        group: pick("额度与统计", "額度與統計", "Usage", "クォータ", "Kullanım", "Mức sử dụng", "사용량", "Uso", "Использование", "Uso", "Nutzung", "Utilisation", "Penggunaan", "การใช้งาน"),
+        group: pick("额度与统计", "額度與統計", "Usage", "クォータ", "Kullanım", "Mức sử dụng", "사용량", "Uso", "Использование", "Uso", "Nutzung", "Utilisation", "Penggunaan", "การใช้งาน", "Utilizzo", "Zużycie"),
         items: [
           {
             id: "accounts",
-            label: pick("账号额度与切号", "帳號額度與切號", "Accounts & Quotas", "アカウントと残量", "Hesaplar ve Kotalar", "Tài khoản & Hạn mức", "계정 및 할당량", "Contas e Cotas", "Аккаунты и квоты", "Cuentas y cuotas", "Konten & Kontingente", "Comptes et quotas", "Akun & Kuota", "บัญชีและโควตา"),
-            sub: pick("实时额度池、待领取重置卡与低额度自动切号", "即時額度池、待領取重置卡與低額度自動切號", "Live quota pools, banked resets & threshold auto-switch", "クォータ残量と自動アカウント切替", "Canlı kota havuzları ve otomatik hesap değiştirme", "Nhóm hạn mức trực tiếp, lượt đặt lại dự trữ và tự động đổi tài khoản", "실시간 할당량 풀, 예비 리셋 및 임계값 자동 전환", "Pools de cota ao vivo, resets reservados e troca automática", "Пулы квот, накопленные сбросы и автопереключение по порогу", "Grupos de cuota en vivo, reinicios guardados y cambio automático", "Live-Kontingentpools, gespeicherte Resets & automatischer Kontowechsel", "Pools de quota en direct, réinitialisations en réserve et bascule auto", "Pool kuota langsung, reset tersimpan & pindah akun otomatis", "กลุ่มโควตาสด รีเซ็ตสะสม และการสลับบัญชีอัตโนมัติ"),
+            label: pick("账号额度与切号", "帳號額度與切號", "Accounts & Quotas", "アカウントと残量", "Hesaplar ve Kotalar", "Tài khoản & Hạn mức", "계정 및 할당량", "Contas e Cotas", "Аккаунты и квоты", "Cuentas y cuotas", "Konten & Kontingente", "Comptes et quotas", "Akun & Kuota", "บัญชีและโควตา", "Account e quote", "Konta i limity"),
+            sub: pick("实时额度池、待领取重置卡与低额度自动切号", "即時額度池、待領取重置卡與低額度自動切號", "Live quota pools, banked resets & threshold auto-switch", "クォータ残量と自動アカウント切替", "Canlı kota havuzları ve otomatik hesap değiştirme", "Nhóm hạn mức trực tiếp, lượt đặt lại dự trữ và tự động đổi tài khoản", "실시간 할당량 풀, 예비 리셋 및 임계값 자동 전환", "Pools de cota ao vivo, resets reservados e troca automática", "Пулы квот, накопленные сбросы и автопереключение по порогу", "Grupos de cuota en vivo, reinicios guardados y cambio automático", "Live-Kontingentpools, gespeicherte Resets & automatischer Kontowechsel", "Pools de quota en direct, réinitialisations en réserve et bascule auto", "Pool kuota langsung, reset tersimpan & pindah akun otomatis", "กลุ่มโควตาสด รีเซ็ตสะสม และการสลับบัญชีอัตโนมัติ", "Pool quota live, reset di riserva e cambio automatico su soglia", "Pule limitów na żywo, zapasowe resety i automatyczne przełączanie"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg>`
           },
           {
             id: "tokens",
-            label: pick("Token 历史与价值", "Token 歷史與價值", "Token History", "トークン履歴", "Token Geçmişi", "Lịch sử Token", "토큰 기록", "Histórico de Tokens", "История токенов", "Historial de tokens", "Token-Verlauf", "Historique des tokens", "Riwayat Token", "ประวัติ Token"),
-            sub: pick("近 14 日趋势、经典名著体量换算与模型速率", "近 14 日趨勢、名著體量換算與模型速率", "14-day trend, book equivalents & model throughput", "14日トレンド・名著換算・モデル速度", "14 günlük eğilim, kitap eşdeğeri ve model hızı", "Xu hướng 14 ngày, quy đổi sách kinh điển và tốc độ mô hình", "14일 추이, 명작 분량 환산 및 모델 처리량", "Tendência de 14 dias, equivalência em livros e vazão", "Тренд за 14 дней, книжные эквиваленты и скорость моделей", "Tendencia de 14 días, equivalencias en libros y velocidad", "14-Tage-Trend, Buchvergleiche & Modelldurchsatz", "Tendance sur 14 jours, équivalences littéraires et débit des modèles", "Tren 14 hari, setara buku & kecepatan model", "แนวโน้ม 14 วัน การเทียบปริมาณหนังสือ และความเร็วโมเดล"),
+            label: pick("Token 历史与价值", "Token 歷史與價值", "Token History", "トークン履歴", "Token Geçmişi", "Lịch sử Token", "토큰 기록", "Histórico de Tokens", "История токенов", "Historial de tokens", "Token-Verlauf", "Historique des tokens", "Riwayat Token", "ประวัติ Token", "Cronologia Token", "Historia Tokenów"),
+            sub: pick("近 14 日趋势、经典名著体量换算与模型速率", "近 14 日趨勢、名著體量換算與模型速率", "14-day trend, book equivalents & model throughput", "14日トレンド・名著換算・モデル速度", "14 günlük eğilim, kitap eşdeğeri ve model hızı", "Xu hướng 14 ngày, quy đổi sách kinh điển và tốc độ mô hình", "14일 추이, 명작 분량 환산 및 모델 처리량", "Tendência de 14 dias, equivalência em livros e vazão", "Тренд за 14 дней, книжные эквиваленты и скорость моделей", "Tendencia de 14 días, equivalencias en libros y velocidad", "14-Tage-Trend, Buchvergleiche & Modelldurchsatz", "Tendance sur 14 jours, équivalences littéraires et débit des modèles", "Tren 14 hari, setara buku & kecepatan model", "แนวโน้ม 14 วัน การเทียบปริมาณหนังสือ และความเร็วโมเดล", "Andamento 14 giorni, equivalenze in libri e velocità modelli", "Trend 14-dniowy, przelicznik książkowy i wydajność modeli"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>`
           }
         ]
       },
       {
-        group: pick("智能与偏好", "智慧與偏好", "Intelligence & Sync", "AI と同期設定", "AI ve Eşitleme", "AI & Đồng bộ", "AI 및 동기화", "IA e Sincronização", "ИИ и синхронизация", "IA y sincronización", "KI & Synchronisierung", "IA et synchronisation", "AI & Sinkronisasi", "AI และการซิงค์"),
+        group: pick("智能与偏好", "智慧與偏好", "Intelligence & Sync", "AI と同期設定", "AI ve Eşitleme", "AI & Đồng bộ", "AI 및 동기화", "IA e Sincronização", "ИИ и синхронизация", "IA y sincronización", "KI & Synchronisierung", "IA et synchronisation", "AI & Sinkronisasi", "AI และการซิงค์", "AI e sincronizzazione", "AI i synchronizacja"),
         items: [
           {
             id: "ai",
-            label: pick("智能辅助与翻译", "智慧輔助與翻譯", "AI Assist & Translate", "AI 補助と翻訳", "AI Yardım ve Çeviri", "AI Assist & Dịch thuật", "AI 어시스트 및 번역", "AI Assist e Tradução", "ИИ-ассистент и перевод", "Asistente IA y traducción", "KI-Assistent & Übersetzung", "Assistant IA et traduction", "Asisten AI & Terjemahan", "ผู้ช่วย AI และการแปล"),
-            sub: pick("标题/步骤/大纲翻译、提示词建议、压缩补回记忆与推理通道", "標題/步驟/大綱翻譯、提示詞建議、壓縮補回記憶與推理通道", "Translation toggles, next-prompt, memory restore & custom engines", "翻訳・プロンプト提案・記憶補完・推論エンジン", "Çeviri anahtarları, öneri, bağlam geri yükleme ve özel motorlar", "Bật/tắt dịch, gợi ý tiếp theo, khôi phục bộ nhớ và engine tùy chỉnh", "번역 설정, 후속 제안, 메모리 복원 및 사용자 지정 엔진", "Opções de tradução, sugestões, restauração de memória e motores", "Перевод, подсказки, восстановление контекста и свои движки", "Opciones de traducción, sugerencias, memoria y motores propios", "Übersetzung, Folge-Prompts, Kontextwiederherstellung & eigene Engines", "Options de traduction, suggestions, restauration du contexte et moteurs personnalisés", "Sakelar terjemahan, saran prompt, pemulihan konteks & mesin kustom", "สวิตช์แปลภาษา คำแนะนำถัดไป กู้คืนบริบท และเอนจินกำหนดเอง"),
+            label: pick("智能辅助与翻译", "智慧輔助與翻譯", "AI Assist & Translate", "AI 補助と翻訳", "AI Yardım ve Çeviri", "AI Assist & Dịch thuật", "AI 어시스트 및 번역", "AI Assist e Tradução", "ИИ-ассистент и перевод", "Asistente IA y traducción", "KI-Assistent & Übersetzung", "Assistant IA et traduction", "Asisten AI & Terjemahan", "ผู้ช่วย AI และการแปล", "Assistente AI e traduzione", "Asystent AI i tłumaczenie"),
+            sub: pick("标题/步骤/大纲翻译、提示词建议、压缩补回记忆与推理通道", "標題/步驟/大綱翻譯、提示詞建議、壓縮補回記憶與推理通道", "Translation toggles, next-prompt, memory restore & custom engines", "翻訳・プロンプト提案・記憶補完・推論エンジン", "Çeviri anahtarları, öneri, bağlam geri yükleme ve özel motorlar", "Bật/tắt dịch, gợi ý tiếp theo, khôi phục bộ nhớ và engine tùy chỉnh", "번역 설정, 후속 제안, 메모리 복원 및 사용자 지정 엔진", "Opções de tradução, sugestões, restauração de memória e motores", "Перевод, подсказки, восстановление контекста и свои движки", "Opciones de traducción, sugerencias, memoria y motores propios", "Übersetzung, Folge-Prompts, Kontextwiederherstellung & eigene Engines", "Options de traduction, suggestions, restauration du contexte et moteurs personnalisés", "Sakelar terjemahan, saran prompt, pemulihan konteks & mesin kustom", "สวิตช์แปลภาษา คำแนะนำถัดไป กู้คืนบริบท และเอนจินกำหนดเอง", "Opzioni traduzione, prompt successivo, ripristino memoria e motori personalizzati", "Przełączniki tłumaczenia, kolejny prompt, przywracanie pamięci i własne silniki"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="m5 8 6 6"/><path d="m4 14 6-6 2-3"/><path d="M2 5h12"/><path d="M7 2h1"/><path d="m22 22-5-10-5 10"/><path d="M14 18h6"/></svg>`
           },
           {
             id: "ai_logs",
-            label: pick("翻译日志与诊断", "翻譯日誌與診斷", "Translation Logs", "翻訳ログと診断", "Çeviri Günlükleri", "Nhật ký dịch thuật", "번역 로그", "Logs de Tradução", "Журнал переводов", "Registros de traducción", "Übersetzungsprotokolle", "Journaux de traduction", "Log Terjemahan", "บันทึกการแปล"),
-            sub: pick("按模块筛选近期翻译请求、缓存命中与耗时", "按模組篩選近期翻譯請求、快取命中與耗時", "Filter recent translation calls, cache hits & latency", "モジュール別の翻訳ログとキャッシュ状況", "Son çeviri çağrılarını, önbellek isabetini ve gecikmeyi filtrele", "Lọc các lượt gọi dịch gần đây, tỷ lệ trúng cache và độ trễ", "모듈별 최근 번역 요청, 캐시 적중 및 지연 시간 필터링", "Filtre traduções recentes, acertos de cache e latência", "Фильтр недавних переводов, попаданий в кэш и задержки", "Filtra traducciones recientes, aciertos de caché y latencia", "Aktuelle Übersetzungen, Cache-Treffer & Latenz filtern", "Filtrer les traductions récentes, les succès du cache et la latence", "Filter panggilan terjemahan terbaru, cache hit & latensi", "กรองคำขอแปลล่าสุด อัตราใช้แคช และเวลาตอบสนองตามโมดูล"),
+            label: pick("翻译日志与诊断", "翻譯日誌與診斷", "Translation Logs", "翻訳ログと診断", "Çeviri Günlükleri", "Nhật ký dịch thuật", "번역 로그", "Logs de Tradução", "Журнал переводов", "Registros de traducción", "Übersetzungsprotokolle", "Journaux de traduction", "Log Terjemahan", "บันทึกการแปล", "Log di traduzione", "Dziennik tłumaczeń"),
+            sub: pick("按模块筛选近期翻译请求、缓存命中与耗时", "按模組篩選近期翻譯請求、快取命中與耗時", "Filter recent translation calls, cache hits & latency", "モジュール別の翻訳ログとキャッシュ状況", "Son çeviri çağrılarını, önbellek isabetini ve gecikmeyi filtrele", "Lọc các lượt gọi dịch gần đây, tỷ lệ trúng cache và độ trễ", "모듈별 최근 번역 요청, 캐시 적중 및 지연 시간 필터링", "Filtre traduções recentes, acertos de cache e latência", "Фильтр недавних переводов, попаданий в кэш и задержки", "Filtra traducciones recientes, aciertos de caché y latencia", "Aktuelle Übersetzungen, Cache-Treffer & Latenz filtern", "Filtrer les traductions récentes, les succès du cache et la latence", "Filter panggilan terjemahan terbaru, cache hit & latensi", "กรองคำขอแปลล่าสุด อัตราใช้แคช และเวลาตอบสนองตามโมดูล", "Filtra chiamate di traduzione recenti, Cache Hit e latenza", "Filtruj ostatnie wywołania tłumaczeń, Cache Hit i opóźnienia"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/></svg>`
           },
           {
             id: "roaming",
-            label: pick("跨端同步偏好", "跨端同步偏好", "Cross-Device Sync", "クロス端末同期", "Cihazlar Arası Eşitleme", "Đồng bộ đa thiết bị", "기기 간 동기화", "Sincronização entre dispositivos", "Синхронизация устройств", "Sincronización entre dispositivos", "Geräteübergreifende Synchronisierung", "Synchronisation multi-appareils", "Sinkronisasi Lintas Perangkat", "ซิงค์ข้ามอุปกรณ์"),
-            sub: pick("托管在网关的全局与移动端偏好，修改后自动同步", "託管在閘道的全域與行動端偏好，修改後自動同步", "Gateway-hosted display, order & file limits synced across devices", "ゲートウェイに保存され全端末へ自動同期", "Ağ geçidinde barındırılan görünüm, sıra ve dosya sınırları eşitlenir", "Cài đặt hiển thị, thứ tự và giới hạn tệp lưu trên gateway, tự động đồng bộ", "게이트웨이에 저장된 표시, 정렬 및 파일 제한 설정이 모든 기기에 자동 동기화됩니다", "Preferências de exibição, ordem e limites de arquivo sincronizadas no gateway", "Настройки отображения, сортировки и лимитов файлов в шлюзе для всех устройств", "Preferencias de visualización, orden y límites de archivo sincronizadas", "Im Gateway gespeicherte Anzeige-, Sortier- & Dateilimit-Einstellungen", "Affichage, tri et limites de fichiers stockés sur la passerelle et synchronisés", "Preferensi tampilan, urutan & batas file di Gateway yang tersinkron antar perangkat", "การตั้งค่าการแสดงผล การเรียงลำดับ และขีดจำกัดไฟล์บน Gateway ที่ซิงค์ทุกอุปกรณ์"),
+            label: pick("跨端同步偏好", "跨端同步偏好", "Cross-Device Sync", "クロス端末同期", "Cihazlar Arası Eşitleme", "Đồng bộ đa thiết bị", "기기 간 동기화", "Sincronização entre dispositivos", "Синхронизация устройств", "Sincronización entre dispositivos", "Geräteübergreifende Synchronisierung", "Synchronisation multi-appareils", "Sinkronisasi Lintas Perangkat", "ซิงค์ข้ามอุปกรณ์", "Sincronizzazione tra dispositivi", "Synchronizacja między urządzeniami"),
+            sub: pick("托管在网关的全局与移动端偏好，修改后自动同步", "託管在閘道的全域與行動端偏好，修改後自動同步", "Gateway-hosted display, order & file limits synced across devices", "ゲートウェイに保存され全端末へ自動同期", "Ağ geçidinde barındırılan görünüm, sıra ve dosya sınırları eşitlenir", "Cài đặt hiển thị, thứ tự và giới hạn tệp lưu trên gateway, tự động đồng bộ", "게이트웨이에 저장된 표시, 정렬 및 파일 제한 설정이 모든 기기에 자동 동기화됩니다", "Preferências de exibição, ordem e limites de arquivo sincronizadas no gateway", "Настройки отображения, сортировки и лимитов файлов в шлюзе для всех устройств", "Preferencias de visualización, orden y límites de archivo sincronizadas", "Im Gateway gespeicherte Anzeige-, Sortier- & Dateilimit-Einstellungen", "Affichage, tri et limites de fichiers stockés sur la passerelle et synchronisés", "Preferensi tampilan, urutan & batas file di Gateway yang tersinkron antar perangkat", "การตั้งค่าการแสดงผล การเรียงลำดับ และขีดจำกัดไฟล์บน Gateway ที่ซิงค์ทุกอุปกรณ์", "Preferenze di visualizzazione, ordine e limiti file salvate sul gateway e sincronizzate", "Ustawienia wyświetlania, kolejności i limitów plików przechowywane w gatewayu i synchronizowane"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M17.5 19H9a7 7 0 1 1 6.71-9h1.79a4.5 4.5 0 1 1 0 9Z"/></svg>`
           }
         ]
       },
       {
-        group: pick("系统与提醒", "系統與提醒", "System", "システム", "Sistem", "Hệ thống", "시스템", "Sistema", "Система", "Sistema", "System", "Système", "Sistem", "ระบบ"),
+        group: pick("系统与提醒", "系統與提醒", "System", "システム", "Sistem", "Hệ thống", "시스템", "Sistema", "Система", "Sistema", "System", "Système", "Sistem", "ระบบ", "Sistema", "System"),
         items: [
           {
             id: "system",
-            label: pick("提醒与宿主机更新", "提醒與宿主機更新", "Alerts & Host Update", "通知とホスト更新", "Uyarılar ve Ağ Geçidi Güncelleme", "Thông báo & Cập nhật máy chủ", "알림 및 호스트 업데이트", "Alertas e Atualização do Host", "Уведомления и обновления", "Alertas y actualización", "Hinweise & Host-Update", "Alertes et mise à jour", "Notifikasi & Pembaruan Host", "การแจ้งเตือนและอัปเดตโฮสต์"),
-            sub: pick("浏览器实时完成/审批弹窗提示与 mgy 网关版本更新", "瀏覽器即時完成/審批彈窗與 mgy 閘道版本更新", "Browser real-time alerts, chime & mgy gateway self-update", "ブラウザ通知とゲートウェイ自動更新", "Canlı tarayıcı uyarıları, ses ve mgy ağ geçidi güncellemesi", "Thông báo trình duyệt trực tiếp, âm báo và tự cập nhật gateway mgy", "브라우저 실시간 알림, 알림음 및 mgy 게이트웨이 자동 업데이트", "Alertas ao vivo do navegador, som e atualização automática do gateway mgy", "Живые уведомления браузера, звук и автообновление шлюза mgy", "Alertas en vivo del navegador, sonido y actualización de mgy", "Live-Browser-Hinweise, Hinweiston & mgy-Gateway-Selbstupdate", "Alertes en direct du navigateur, signal sonore et mise à jour de mgy", "Notifikasi langsung browser, nada & pembaruan mandiri Gateway mgy", "การแจ้งเตือนสดของเบราว์เซอร์ เสียงเตือน และการอัปเดต Gateway mgy"),
+            label: pick("提醒与宿主机更新", "提醒與宿主機更新", "Alerts & Host Update", "通知とホスト更新", "Uyarılar ve Ağ Geçidi Güncelleme", "Thông báo & Cập nhật máy chủ", "알림 및 호스트 업데이트", "Alertas e Atualização do Host", "Уведомления и обновления", "Alertas y actualización", "Hinweise & Host-Update", "Alertes et mise à jour", "Notifikasi & Pembaruan Host", "การแจ้งเตือนและอัปเดตโฮสต์", "Avvisi e aggiornamento host", "Alerty i aktualizacja hosta"),
+            sub: pick("浏览器实时完成/审批弹窗提示与 mgy 网关版本更新", "瀏覽器即時完成/審批彈窗與 mgy 閘道版本更新", "Browser real-time alerts, chime & mgy gateway self-update", "ブラウザ通知とゲートウェイ自動更新", "Canlı tarayıcı uyarıları, ses ve mgy ağ geçidi güncellemesi", "Thông báo trình duyệt trực tiếp, âm báo và tự cập nhật gateway mgy", "브라우저 실시간 알림, 알림음 및 mgy 게이트웨이 자동 업데이트", "Alertas ao vivo do navegador, som e atualização automática do gateway mgy", "Живые уведомления браузера, звук и автообновление шлюза mgy", "Alertas en vivo del navegador, sonido y actualización de mgy", "Live-Browser-Hinweise, Hinweiston & mgy-Gateway-Selbstupdate", "Alertes en direct du navigateur, signal sonore et mise à jour de mgy", "Notifikasi langsung browser, nada & pembaruan mandiri Gateway mgy", "การแจ้งเตือนสดของเบราว์เซอร์ เสียงเตือน และการอัปเดต Gateway mgy", "Avvisi browser in tempo reale, suono e aggiornamento automatico del gateway mgy", "Alerty przeglądarki na żywo, dźwięk i autoaktualizacja gatewaya mgy"),
             icon: `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>`
           }
         ]
@@ -7129,7 +7395,7 @@
   function ensureCockpitShell(modal) {
     if (!modal || modal.dataset.shellBuilt === "1") return;
     modal.dataset.shellBuilt = "1";
-    const pick = pick14;
+    const pick = pick16;
     const navMeta = getCockpitNavMeta();
     const sidebarHtml = navMeta.map((grp) => `
       <div class="mgy-sc-nav-group-lbl">${esc(grp.group)}</div>
@@ -7148,7 +7414,7 @@
           <span class="mgy-sc-brand-badge">${ICONS.brandMark}</span>
           <div style="min-width:0;">
             <div class="mgy-sc-brand-title">Multigravity</div>
-            <div class="mgy-sc-brand-sub">${esc(pick("统一设置中心", "統一設定中心", "Control Center", "統合設定センター", "Kontrol Merkezi", "Trung tâm điều khiển", "제어 센터", "Central de Controle", "Центр управления", "Centro de control", "Kontrollzentrum", "Centre de contrôle", "Pusat Kontrol", "ศูนย์ควบคุม"))}</div>
+            <div class="mgy-sc-brand-sub">${esc(pick("统一设置中心", "統一設定中心", "Control Center", "統合設定センター", "Kontrol Merkezi", "Trung tâm điều khiển", "제어 센터", "Central de Controle", "Центр управления", "Centro de control", "Kontrollzentrum", "Centre de contrôle", "Pusat Kontrol", "ศูนย์ควบคุม", "Centro di controllo", "Centrum sterowania"))}</div>
           </div>
         </div>
         <div class="mgy-sc-nav-wrap">
@@ -7157,7 +7423,7 @@
         </div>
         <div class="mgy-sc-sidebar-foot">
           <span data-ck-ver>Gateway</span>
-          <a href="/pwa" style="color:var(--mgy-ink-2);text-decoration:none;font-weight:500;">${esc(pick("打开 PWA ↗", "開啟 PWA ↗", "Open PWA ↗", "PWA を開く ↗", "PWA'yı Aç ↗", "Mở PWA ↗", "PWA 열기 ↗", "Abrir PWA ↗", "Открыть PWA ↗", "Abrir PWA ↗", "PWA öffnen ↗", "Ouvrir PWA ↗", "Buka PWA ↗", "เปิด PWA ↗"))}</a>
+          <a href="/pwa" style="color:var(--mgy-ink-2);text-decoration:none;font-weight:500;">${esc(pick("打开 PWA ↗", "開啟 PWA ↗", "Open PWA ↗", "PWA を開く ↗", "PWA'yı Aç ↗", "Mở PWA ↗", "PWA 열기 ↗", "Abrir PWA ↗", "Открыть PWA ↗", "Abrir PWA ↗", "PWA öffnen ↗", "Ouvrir PWA ↗", "Buka PWA ↗", "เปิด PWA ↗", "Apri PWA ↗", "Otwórz PWA ↗"))}</a>
         </div>
       </aside>
       <section class="mgy-sc-main">
@@ -7288,7 +7554,7 @@
     if (IS_ZH_HANT) return "TWD";
     if (IS_JA) return "JPY";
     if (IS_KO) return "KRW";
-    if (IS_DE || IS_FR || IS_ES) return "EUR";
+    if (IS_DE || IS_FR || IS_ES || IS_IT) return "EUR";
     if (IS_TH) return "THB";
     if (IS_VI) return "VND";
     if (IS_TR) return "TRY";
@@ -7342,7 +7608,7 @@
       const active = curPref === code;
       return `<button type="button" data-dcur="${esc(code)}" style="width:100%;display:flex;align-items:center;justify-content:space-between;padding:6px 8px;border:none;border-radius:7px;background:${active ? "var(--mgy-surface-hover)" : "transparent"};color:${active ? "var(--mgy-accent)" : "var(--mgy-ink)"};font-weight:${active ? "600" : "500"};cursor:pointer;text-align:left;"><span>${esc(label)}</span><span style="opacity:0.75;font-family:ui-monospace,monospace;">${esc(sym)}${active ? " ✓" : ""}</span></button>`;
     };
-    const autoLabel = pick14("跟随语言", "跟隨語言", "Auto", "自動", "Otomatik", "Tự động", "자동", "Automático", "Авто", "Automático", "Automatisch", "Auto", "Otomatis", "อัตโนมัติ");
+    const autoLabel = pick16("跟随语言", "跟隨語言", "Auto", "自動", "Otomatik", "Tự động", "자동", "Automático", "Авто", "Automático", "Automatisch", "Auto", "Otomatis", "อัตโนมัติ", "Auto", "Auto");
     pop.innerHTML = row("auto", autoLabel, localDef) + DESKTOP_FX_CURRENCIES.map((c) => row(c.code, c.code, c.symbol)).join("");
     document.body.appendChild(pop);
     const close = () => {
@@ -7386,7 +7652,7 @@
     }
     const tab = cockpitState.tab === "notif" ? "system" : (cockpitState.tab || "accounts");
     const busy = tab === "accounts" ? cockpitState.loadingQuotas : (tab === "tokens" ? cockpitState.loadingTokens : false);
-    const pick = pick14;
+    const pick = pick16;
 
     let bodyHtml = "";
     if (tab === "system") {
@@ -7411,8 +7677,8 @@
           ? renderLoadingSkeletonHtml("accounts")
           : `<div style="padding:36px;text-align:center;color:var(--mgy-ink-3);">—</div>`;
       } else {
-        const confirmLbl = pick("确认切号", "確認切號", "Confirm", "確定", "Onayla", "Xác nhận", "확인", "Confirmar", "Подтвердить", "Confirmar", "Bestätigen", "Confirmer", "Konfirmasi", "ยืนยัน");
-        const cancelLbl = pick("取消", "取消", "Cancel", "キャンセル", "İptal", "Hủy", "취소", "Cancelar", "Отмена", "Cancelar", "Abbrechen", "Annuler", "Batal", "ยกเลิก");
+        const confirmLbl = pick("确认切号", "確認切號", "Confirm", "確定", "Onayla", "Xác nhận", "확인", "Confirmar", "Подтвердить", "Confirmar", "Bestätigen", "Confirmer", "Konfirmasi", "ยืนยัน", "Conferma", "Potwierdź");
+        const cancelLbl = pick("取消", "取消", "Cancel", "キャンセル", "İptal", "Hủy", "취소", "Cancelar", "Отмена", "Cancelar", "Abbrechen", "Annuler", "Batal", "ยกเลิก", "Annulla", "Anuluj");
         bodyHtml = allAccs.map((acc) => {
           const isCur = !!acc.is_current;
           const pace = calcWeeklyPaceBadge(acc.gemini_weekly);
@@ -7486,7 +7752,7 @@
         } else if (roiPart) {
           secondaryCostStr = roiPart;
         }
-        const curTip = pick14("点击切换显示币种", "點擊切換顯示幣種", "Click to switch currency", "クリックして通貨を切替", "Para birimini değiştirmek için tıklayın", "Nhấn để đổi tiền tệ", "클릭하여 통화 변경", "Clique para alterar a moeda", "Нажмите для смены валюты", "Haz clic para cambiar la moneda", "Klicken zum Wechseln der Währung", "Cliquer pour changer de devise", "Klik untuk ganti mata uang", "คลิกเพื่อเปลี่ยนสกุลเงิน");
+        const curTip = pick16("点击切换显示币种", "點擊切換顯示幣種", "Click to switch currency", "クリックして通貨を切替", "Para birimini değiştirmek için tıklayın", "Nhấn để đổi tiền tệ", "클릭하여 통화 변경", "Clique para alterar a moeda", "Нажмите для смены валюты", "Haz clic para cambiar la moneda", "Klicken zum Wechseln der Währung", "Cliquer pour changer de devise", "Klik untuk ganti mata uang", "คลิกเพื่อเปลี่ยนสกุลเงิน", "Clicca per cambiare valuta", "Kliknij, aby zmienić walutę");
 
         bodyHtml = `
           <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:10px;font-variant-numeric:tabular-nums;">
@@ -7612,13 +7878,13 @@
               const payload = await res.json().catch(() => ({}));
               await loadCockpitQuotas(false);
               if (window.__mgyRefreshSidebarQuota) window.__mgyRefreshSidebarQuota();
-              flashCockpitSyncPill(pick14("已切换 · 正在同步工作台…", "已切換・同步中…", "Switched · Syncing…", "切替済み・同期中…", "Değiştirildi · Eşitleniyor…", "Đã chuyển · Đang đồng bộ…", "전환됨 · 동기화 중…", "Trocado · Sincronizando…", "Переключено · Синхронизация…", "Cambiado · Sincronizando…", "Gewechselt · Synchronisiere…", "Basculé · Synchronisation…", "Beralih · Menyinkronkan…", "สลับแล้ว · กำลังซิงค์…"), false);
+              flashCockpitSyncPill(pick16("已切换 · 正在同步工作台…", "已切換・同步中…", "Switched · Syncing…", "切替済み・同期中…", "Değiştirildi · Eşitleniyor…", "Đã chuyển · Đang đồng bộ…", "전환됨 · 동기화 중…", "Trocado · Sincronizando…", "Переключено · Синхронизация…", "Cambiado · Sincronizando…", "Gewechselt · Synchronisiere…", "Basculé · Synchronisation…", "Beralih · Menyinkronkan…", "สลับแล้ว · กำลังซิงค์…", "Cambiato · Sincronizzazione…", "Przełączono · Synchronizowanie…"), false);
               scheduleAccountSwitchSoftReload(payload && payload.account_epoch, payload && payload.email, "manual_switch");
             } else {
-              flashCockpitSyncPill(pick14("切换失败", "切換失敗", "Switch failed", "切替に失敗しました", "Değiştirme başarısız", "Chuyển tài khoản thất bại", "전환 실패", "Falha ao trocar", "Ошибка переключения", "Error al cambiar", "Wechsel fehlgeschlagen", "Échec du changement", "Gagal mengganti", "สลับบัญชีไม่สำเร็จ"), true);
+              flashCockpitSyncPill(pick16("切换失败", "切換失敗", "Switch failed", "切替に失敗しました", "Değiştirme başarısız", "Chuyển tài khoản thất bại", "전환 실패", "Falha ao trocar", "Ошибка переключения", "Error al cambiar", "Wechsel fehlgeschlagen", "Échec du changement", "Gagal mengganti", "สลับบัญชีไม่สำเร็จ", "Cambio non riuscito", "Przełączanie nie powiodło się"), true);
             }
           } catch (_) {
-            flashCockpitSyncPill(pick14("切换失败", "切換失敗", "Switch failed", "切替に失敗しました", "Değiştirme başarısız", "Chuyển tài khoản thất bại", "전환 실패", "Falha ao trocar", "Ошибка переключения", "Error al cambiar", "Wechsel fehlgeschlagen", "Échec du changement", "Gagal mengganti", "สลับบัญชีไม่สำเร็จ"), true);
+            flashCockpitSyncPill(pick16("切换失败", "切換失敗", "Switch failed", "切替に失敗しました", "Değiştirme başarısız", "Chuyển tài khoản thất bại", "전환 실패", "Falha ao trocar", "Ошибка переключения", "Error al cambiar", "Wechsel fehlgeschlagen", "Échec du changement", "Gagal mengganti", "สลับบัญชีไม่สำเร็จ", "Cambio non riuscito", "Przełączanie nie powiodło się"), true);
           } finally {
             cockpitState.switchingId = "";
             const liveModal = getLiveCockpitModal();
@@ -7837,7 +8103,7 @@
       sessionStorage.setItem("mgy_last_reload_account_ts", String(Date.now()));
     } catch (_) {}
     accountReloadScheduled = true;
-    const label = pick14(
+    const label = pick16(
       "账号已切换，正在同步工作台…",
       "帳號已切換，正在同步工作台…",
       "Account switched — syncing workbench…",
@@ -7851,7 +8117,9 @@
       "Konto gewechselt — Workbench wird synchronisiert…",
       "Compte changé — synchronisation de l'espace de travail…",
       "Akun diganti — menyinkronkan workbench…",
-      "สลับบัญชีแล้ว — กำลังซิงค์ Workbench…"
+      "สลับบัญชีแล้ว — กำลังซิงค์ Workbench…",
+      "Account cambiato — sincronizzazione workbench…",
+      "Konto przełączone — synchronizowanie środowiska roboczego…"
     );
     showAccountReloadToast(label);
     setTimeout(() => {

@@ -92,6 +92,8 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.TH -> "Bark เครื่องสำรอง"
             L10n.AppLang.TR -> "Bark Yedek"
             L10n.AppLang.VI -> "Bark Dự phòng"
+            L10n.AppLang.IT -> "Bark di riserva"
+            L10n.AppLang.PL -> "Bark zapasowy"
             L10n.AppLang.EN -> "Bark Backup"
         }
         channel.id == "demo-feishu-1" && channel.name == "飞书项目群" -> when (lang) {
@@ -108,6 +110,8 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.TH -> "กลุ่มโปรเจกต์ Feishu"
             L10n.AppLang.TR -> "Feishu Ekibi"
             L10n.AppLang.VI -> "Nhóm dự án Feishu"
+            L10n.AppLang.IT -> "Team Feishu"
+            L10n.AppLang.PL -> "Zespół Feishu"
             L10n.AppLang.EN -> "Feishu Team"
         }
         channel.id == "env-dingtalk-1" && channel.name == "运维钉钉群" -> when (lang) {
@@ -124,6 +128,8 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.TH -> "กลุ่มดูแลระบบ DingTalk"
             L10n.AppLang.TR -> "Operasyon DingTalk"
             L10n.AppLang.VI -> "Nhóm vận hành DingTalk"
+            L10n.AppLang.IT -> "Ops DingTalk"
+            L10n.AppLang.PL -> "Ops DingTalk"
             L10n.AppLang.EN -> "Ops DingTalk"
         }
         channel.id == "demo-telegram-1" && channel.name == "Telegram Bot" -> when (lang) {
@@ -140,6 +146,8 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.TH -> "บอต Telegram"
             L10n.AppLang.TR -> "Telegram Botu"
             L10n.AppLang.VI -> "Bot Telegram"
+            L10n.AppLang.IT -> "Bot Telegram"
+            L10n.AppLang.PL -> "Bot Telegram"
             L10n.AppLang.EN -> "Telegram Bot"
         }
         channel.id == "demo-discord-1" && channel.name == "Discord Alerts" -> when (lang) {
@@ -156,6 +164,8 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.TH -> "แจ้งเตือน Discord"
             L10n.AppLang.TR -> "Discord Uyarıları"
             L10n.AppLang.VI -> "Thông báo Discord"
+            L10n.AppLang.IT -> "Avvisi Discord"
+            L10n.AppLang.PL -> "Alerty Discord"
             L10n.AppLang.EN -> "Discord Alerts"
         }
         channel.id == "env-slack-1" && channel.name == "Ops Slack" -> when (lang) {
@@ -172,6 +182,8 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.TH -> "Slack ดูแลระบบ"
             L10n.AppLang.TR -> "Operasyon Slack"
             L10n.AppLang.VI -> "Slack vận hành"
+            L10n.AppLang.IT -> "Ops Slack"
+            L10n.AppLang.PL -> "Ops Slack"
             L10n.AppLang.EN -> "Ops Slack"
         }
         else -> return channel

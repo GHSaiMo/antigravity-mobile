@@ -77,6 +77,8 @@
     if (low === "fr" || low.startsWith("fr-")) return "fr";
     if (low === "id" || low.startsWith("id-") || low === "in" || low.startsWith("in-")) return "id";
     if (low === "th" || low.startsWith("th-")) return "th";
+    if (low === "it" || low.startsWith("it-")) return "it";
+    if (low === "pl" || low.startsWith("pl-")) return "pl";
     return "system";
   }
 

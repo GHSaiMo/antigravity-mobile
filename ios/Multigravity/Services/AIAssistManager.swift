@@ -315,8 +315,8 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
 
 /// Resolves the device's true preferred OS/app language for adaptive Smart Translation UX:
 /// - English (`en*`): Smart Translation module is hidden.
-/// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`) & Thai (`th`): native localized menu.
-/// - All other non-English languages (e.g. `it`, `nl`): English menu dynamically naming the user's language.
+/// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`), Thai (`th`), Italian (`it`) & Polish (`pl`): native localized menu.
+/// - All other non-English languages (e.g. `nl`, `sv`): English menu dynamically naming the user's language.
 public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
         case english
@@ -333,6 +333,8 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
         case french
         case indonesian
         case thai
+        case italian
+        case polish
         case otherNonEnglish
     }
 
@@ -391,6 +393,12 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
         if lower == "th" || lower.hasPrefix("th-") {
             return DeviceTitleTargetLanguage(kind: .thai, bcp47Tag: "th", englishDisplayName: "Thai")
         }
+        if lower == "it" || lower.hasPrefix("it-") {
+            return DeviceTitleTargetLanguage(kind: .italian, bcp47Tag: "it", englishDisplayName: "Italian")
+        }
+        if lower == "pl" || lower.hasPrefix("pl-") {
+            return DeviceTitleTargetLanguage(kind: .polish, bcp47Tag: "pl", englishDisplayName: "Polish")
+        }
 
         let baseCode = lower.split(separator: "-").first.map(String.init) ?? lower
         let englishLocale = Locale(identifier: "en")
@@ -402,7 +410,7 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
     }
 }
 
-/// Canonical 14-language UI locale resolver aligned with the cross-platform wire contract:
+/// Canonical 16-language UI locale resolver aligned with the cross-platform wire contract:
 /// - `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` -> `.zhHant`
 /// - `zh-Hans` / `zh-CN` / `zh-SG` / bare `zh` -> `.zhHans`
 /// - `ja*` -> `.ja`
@@ -416,6 +424,8 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
 /// - `fr*` -> `.fr`
 /// - `id*` / `in*` -> `.id`
 /// - `th*` -> `.th`
+/// - `it*` -> `.it`
+/// - `pl*` -> `.pl`
 /// - others -> `.en`
 public enum AppUILanguage: String, Equatable, Sendable {
     case zhHans = "zh-Hans"
@@ -432,6 +442,8 @@ public enum AppUILanguage: String, Equatable, Sendable {
     case fr = "fr"
     case id = "id"
     case th = "th"
+    case it = "it"
+    case pl = "pl"
 
     public static func resolve(from rawCode: String) -> AppUILanguage {
         let lower = rawCode
@@ -480,6 +492,12 @@ public enum AppUILanguage: String, Equatable, Sendable {
         }
         if lower == "th" || lower.hasPrefix("th-") {
             return .th
+        }
+        if lower == "it" || lower.hasPrefix("it-") {
+            return .it
+        }
+        if lower == "pl" || lower.hasPrefix("pl-") {
+            return .pl
         }
         return .en
     }
@@ -1325,7 +1343,7 @@ public final class AIAssistManager {
                 return false
             }
             return latinCount >= 4
-        case .turkish, .vietnamese, .brazilianPortuguese, .spanish, .german, .french, .indonesian, .otherNonEnglish:
+        case .turkish, .vietnamese, .brazilianPortuguese, .spanish, .german, .french, .indonesian, .italian, .polish, .otherNonEnglish:
             return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || otherForeignCount >= 3
         }
     }

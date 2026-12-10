@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">Parowanie urządzenia</string>
+    <string name="conversations_title">Czaty</string>
+    <string name="chat_placeholder">Wyślij polecenia do Multigravity...</string>
+    <string name="send">Wyślij</string>
+    <string name="stop">Zatrzymaj</string>
+    <string name="proceed">Kontynuuj</string>
+    <string name="approve">Zatwierdź</string>
+    <string name="reject">Odrzuć</string>
+    <string name="channel_task_status">Powiadomienia o zadaniach Antigravity</string>
+    <string name="channel_task_status_desc">Aktualizacje statusu w czasie rzeczywistym, wywołania narzędzi i zakończenie zadań agenta</string>
+    <string name="channel_live_activity">Powiadomienia Live Activity</string>
+    <string name="channel_live_activity_desc">Dynamiczne karty postępu na ekranie blokady i pasku stanu</string>
+    <string name="channel_approval">Zatwierdzenia i potwierdzenia</string>
+    <string name="channel_approval_desc">Priorytetowe alerty wymagające Twojej zgody lub potwierdzenia</string>
+</resources>

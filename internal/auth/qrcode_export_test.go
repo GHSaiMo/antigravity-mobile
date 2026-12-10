@@ -135,6 +135,8 @@ func TestRenderPairingCardHTML(t *testing.T) {
 		{i18n.LangFr, `lang="fr"`, "Scanner pour appairer Multigravity"},
 		{i18n.LangId, `lang="id"`, "Pindai untuk Memasang Multigravity"},
 		{i18n.LangTh, `lang="th"`, "สแกนเพื่อจับคู่ Multigravity"},
+		{i18n.LangIt, `lang="it"`, "Scansiona per associare Multigravity"},
+		{i18n.LangPl, `lang="pl"`, "Zeskanuj, aby sparować Multigravity"},
 		{i18n.LangEn, `lang="en"`, "Scan to Pair Multigravity"},
 	}
 

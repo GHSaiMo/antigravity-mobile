@@ -204,6 +204,22 @@ class DemoGatewayTest {
             DemoGateway.reset()
             assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("โหมดสาธิต"))
             assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body.contains("บัญชีหลัก (สาธิต)"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("it")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo Mode (Offline)"))
+            val itQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
+            assertTrue(itQuotas.contains("Principale (Demo)"))
+            assertTrue(itQuotas.contains("Reset quota"))
+            assertTrue(itQuotas.contains("Pronto"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("pl")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo Mode (Offline)"))
+            val plQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
+            assertTrue(plQuotas.contains("Główne (Demo)"))
+            assertTrue(plQuotas.contains("Reset limitu"))
+            assertTrue(plQuotas.contains("Gotowe"))
         } finally {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
             DemoGateway.reset()

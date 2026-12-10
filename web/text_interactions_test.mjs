@@ -622,7 +622,7 @@ test("follow-up hardening: synchronous actionSheet onSelect, dialog hostParent, 
   assert.equal(evDragEvil.propagationStopped, true);
 });
 
-test("static security and design guards: zero innerHTML, zero onclick, zero magenta, msgmenu ignore, and 14-locale keys", () => {
+test("static security and design guards: zero innerHTML, zero onclick, zero magenta, msgmenu ignore, and 16-locale keys", () => {
   assert.doesNotMatch(moduleSrc, /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/, "text_interactions.js must never use innerHTML/outerHTML/insertAdjacentHTML");
   assert.doesNotMatch(moduleSrc, /<[a-z][^>]*\s(on[a-z]{2,24})\s*=\s*(?:"[^"]*"|'[^']*')/i, "text_interactions.js must not contain inline HTML on*= handlers");
   assert.doesNotMatch(moduleSrc, /\bonclick\s*=/i, "text_interactions.js must not assign inline onclick=");
@@ -657,7 +657,7 @@ test("static security and design guards: zero innerHTML, zero onclick, zero mage
     "Ctrl/⌘ + 点击直接打开",
     "外部链接操作",
   ];
-  for (const lang of ["zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es", "de", "fr", "id", "th"]) {
+  for (const lang of ["zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl"]) {
     const pack = JSON.parse(fs.readFileSync(path.join(__dirname, "i18n", `${lang}.json`), "utf8"));
     for (const k of newKeys) {
       assert.equal(typeof pack.dict[k], "string", `${lang}.json missing key: ${k}`);

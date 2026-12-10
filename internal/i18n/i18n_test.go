@@ -122,15 +122,15 @@ func TestEnglishFirstFallbackPolicy(t *testing.T) {
 		t.Fatalf("expected en for Init(nl-NL), got %s", GetLang())
 	}
 
-	t.Setenv("MGY_LANG", "it-IT")
+	t.Setenv("MGY_LANG", "sv-SE")
 	Init("")
 	if !IsEn() {
-		t.Fatalf("expected en for MGY_LANG=it-IT, got %s", GetLang())
+		t.Fatalf("expected en for MGY_LANG=sv-SE, got %s", GetLang())
 	}
 
 	// 2. ResolveLang maps any explicit unsupported locale to en even when gateway activeLang is zh.
 	SetLang(LangZh)
-	for _, raw := range []string{"it-IT", "it", "nl-NL", "en-GB"} {
+	for _, raw := range []string{"sv-SE", "sv", "nl-NL", "en-GB"} {
 		if got := ResolveLang(raw); got != LangEn {
 			t.Fatalf("ResolveLang(%q) under zh host = %q, want en", raw, got)
 		}
@@ -182,8 +182,8 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 
 	t.Setenv("MGY_LANG", "it_IT.UTF-8")
 	Init("")
-	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "it-IT" {
-		t.Fatalf("MGY_LANG=it_IT.UTF-8: ui=%q native=%q, want en / it-IT", gotUI, gotNative)
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangIt || gotNative != "it-IT" {
+		t.Fatalf("MGY_LANG=it_IT.UTF-8: ui=%q native=%q, want it / it-IT", gotUI, gotNative)
 	}
 
 	t.Setenv("MGY_LANG", "")
@@ -213,8 +213,14 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 
 	t.Setenv("LANG", "pl_PL.UTF-8")
 	Init("")
-	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "pl-PL" {
-		t.Fatalf("LANG=pl_PL.UTF-8: ui=%q native=%q, want en / pl-PL", gotUI, gotNative)
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangPl || gotNative != "pl-PL" {
+		t.Fatalf("LANG=pl_PL.UTF-8: ui=%q native=%q, want pl / pl-PL", gotUI, gotNative)
+	}
+
+	t.Setenv("LANG", "sv_SE.UTF-8")
+	Init("")
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "sv-SE" {
+		t.Fatalf("LANG=sv_SE.UTF-8: ui=%q native=%q, want en / sv-SE", gotUI, gotNative)
 	}
 
 	for _, tc := range []struct {
@@ -318,7 +324,10 @@ func TestTraditionalChineseWireContract(t *testing.T) {
 		{0x0C0C, LangFr},     // fr-CA -> fr
 		{0x0421, LangId},     // id-ID
 		{0x041E, LangTh},     // th-TH
-		{0x0410, LangEn},     // it-IT (unsupported -> en)
+		{0x0410, LangIt},     // it-IT
+		{0x0810, LangIt},     // it-CH -> it
+		{0x0415, LangPl},     // pl-PL
+		{0x0413, LangEn},     // nl-NL (unsupported -> en)
 	}
 	for _, tc := range winCases {
 		if got := windowsLangIDToLang(tc.id); got != tc.want {
@@ -673,5 +682,91 @@ func TestFrIdThWireContract(t *testing.T) {
 	}
 	if got := T14For("th", "设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen", "Paramètres", "Pengaturan", ""); got != "Settings" {
 		t.Fatalf("T14For missing th should fallback to en, got %q", got)
+	}
+}
+
+func TestItPlWireContract(t *testing.T) {
+	t.Cleanup(func() { SetLang(LangEn) })
+
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"it", LangIt},
+		{"IT", LangIt},
+		{"it-IT", LangIt},
+		{"it-CH", LangIt},
+		{"it_IT.UTF-8", LangIt},
+		{"ita", LangIt},
+		{"italian", LangIt},
+		{"Italiano", LangIt},
+		{"italiano", LangIt},
+		{"pl", LangPl},
+		{"PL", LangPl},
+		{"pl-PL", LangPl},
+		{"pl_PL.UTF-8", LangPl},
+		{"pol", LangPl},
+		{"polish", LangPl},
+		{"Polski", LangPl},
+		{"polski", LangPl},
+	} {
+		if got := NormalizeLang(tc.raw); got != tc.want {
+			t.Errorf("NormalizeLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+		if got := ResolveLang(tc.raw); got != tc.want {
+			t.Errorf("ResolveLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+
+	SetLang(LangIt)
+	if !IsIt() || IsPl() || IsEn() {
+		t.Fatalf("expected IsIt only, got %q", GetLang())
+	}
+	if got := T16("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen", "Paramètres", "Pengaturan", "การตั้งค่า", "Impostazioni", "Ustawienia"); got != "Impostazioni" {
+		t.Fatalf("T16(it) = %q", got)
+	}
+
+	SetLang(LangPl)
+	if !IsPl() || IsIt() || IsEn() {
+		t.Fatalf("expected IsPl only, got %q", GetLang())
+	}
+	if got := T16("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen", "Paramètres", "Pengaturan", "การตั้งค่า", "Impostazioni", "Ustawienia"); got != "Ustawienia" {
+		t.Fatalf("T16(pl) = %q", got)
+	}
+
+	if got := Sprintf16For("it-CH", "%d 步", "%d 步", "%d steps", "%d ステップ", "%d adım", "%d bước", "%d단계", "%d passos", "%d шагов", "%d pasos", "%d Schritte", "%d étapes", "%d langkah", "%d ขั้นตอน", "%d passaggi", "%d kroków", 5); got != "5 passaggi" {
+		t.Fatalf("Sprintf16For(it-CH) = %q", got)
+	}
+	if got := Sprintf16For("pl-PL", "%d 步", "%d 步", "%d steps", "%d ステップ", "%d adım", "%d bước", "%d단계", "%d passos", "%d шагов", "%d pasos", "%d Schritte", "%d étapes", "%d langkah", "%d ขั้นตอน", "%d passaggi", "%d kroków", 5); got != "5 kroków" {
+		t.Fatalf("Sprintf16For(pl-PL) = %q", got)
+	}
+	if got := T16For("pl", "设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen", "Paramètres", "Pengaturan", "การตั้งค่า", "Impostazioni", ""); got != "Settings" {
+		t.Fatalf("T16For missing pl should fallback to en, got %q", got)
+	}
+
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{0, "kroków"},
+		{1, "krok"},
+		{2, "kroki"},
+		{3, "kroki"},
+		{4, "kroki"},
+		{5, "kroków"},
+		{11, "kroków"},
+		{12, "kroków"},
+		{13, "kroków"},
+		{14, "kroków"},
+		{21, "kroków"},
+		{22, "kroki"},
+		{24, "kroki"},
+		{25, "kroków"},
+		{112, "kroków"},
+		{122, "kroki"},
+	} {
+		if got := PluralPl(tc.n, "krok", "kroki", "kroków"); got != tc.want {
+			t.Errorf("PluralPl(%d) = %q, want %q", tc.n, got, tc.want)
+		}
 	}
 }

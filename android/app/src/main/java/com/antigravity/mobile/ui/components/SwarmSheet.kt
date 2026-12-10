@@ -262,6 +262,8 @@ fun SwarmSheet(
                                 L10n.AppLang.ES -> "En vivo"
                                 L10n.AppLang.FR -> "En direct"
                                 L10n.AppLang.TH -> "สด"
+                                L10n.AppLang.IT -> "Live"
+                                L10n.AppLang.PL -> "Na żywo"
                                 else -> "Live"
                             },
                             color = if (isReconnecting) SwarmColors.warnAmber(isDark) else SwarmColors.muted(isDark),
@@ -1614,6 +1616,8 @@ private fun SwarmMembersTabNative(
                                     L10n.AppLang.FR -> "RETIRÉ"
                                     L10n.AppLang.ID -> "DIHENTIKAN"
                                     L10n.AppLang.TH -> "ยุติแล้ว"
+                                    L10n.AppLang.IT -> "TERMINATO"
+                                    L10n.AppLang.PL -> "ZAKOŃCZONY"
                                     L10n.AppLang.EN -> "RETIRED"
                                 },
                                 fontSize = 11.sp,

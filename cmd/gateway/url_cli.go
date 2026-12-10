@@ -302,7 +302,7 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 		fmt.Fprintln(out, primaryURL)
 	} else {
 		fmt.Fprintln(out)
-		fmt.Fprintln(out, i18n.T14(
+		fmt.Fprintln(out, i18n.T16(
 			"  Multigravity (mgy) 网页访问地址",
 			"  Multigravity (mgy) 網頁存取位址",
 			"  Multigravity (mgy) Web Access URLs",
@@ -317,11 +317,13 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 			"  Multigravity (mgy) URL d'accès Web",
 			"  Multigravity (mgy) URL Akses Web",
 			"  Multigravity (mgy) ลิงก์เข้าใช้งานผ่านเว็บ",
+			"  URL di accesso Web Multigravity (mgy)",
+			"  Adresy dostępu Web Multigravity (mgy)",
 		))
 		fmt.Fprintln(out, "  --------------------------------------------------")
 
 		if info.PortalURL != "" {
-			fmt.Fprint(out, i18n.Sprintf14(
+			fmt.Fprint(out, i18n.Sprintf16(
 				"  ➜  专属公网:   %s (PC 桌面 / 手机 PWA 固定入口，切节点免重配)\n",
 				"  ➜  專屬公網:   %s (PC 桌面 / 手機 PWA 固定入口，切節點免重配)\n",
 				"  ➜  Public Web:   %s (Fixed URL for PC Desktop & Mobile PWA, survives node switches)\n",
@@ -336,11 +338,13 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ➜  Web public :  %s (URL fixe pour bureau PC et PWA mobile, persiste aux changements de nœud)\n",
 				"  ➜  Web Publik:   %s (URL tetap untuk Desktop PC & PWA Seluler, tetap aktif saat ganti node)\n",
 				"  ➜  เว็บสาธารณะ:  %s (ลิงก์ถาวรสำหรับ PC เดสก์ท็อปและ PWA มือถือ ไม่ต้องจับคู่ใหม่เมื่อสลับโหนด)\n",
+				"  ➜  Web pubblico: %s (URL fisso per PC Desktop e PWA mobile, persiste al cambio nodo)\n",
+				"  ➜  Publiczny Web: %s (stały URL dla komputera i PWA mobilnej, działa mimo zmiany węzła)\n",
 				appendViewPath(info.PortalURL, opts.PWA, opts.Desktop),
 			))
 		} else if info.PublicURL != "" {
 			if info.PublicIsBYO {
-				fmt.Fprint(out, i18n.Sprintf14(
+				fmt.Fprint(out, i18n.Sprintf16(
 					"  ➜  自建中继:   %s (BYO-Relay E2EE 固定公网入口)\n",
 					"  ➜  自建中繼:   %s (BYO-Relay E2EE 固定公網入口)\n",
 					"  ➜  BYO-Relay:    %s (Self-hosted E2EE public URL)\n",
@@ -355,10 +359,12 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 					"  ➜  BYO-Relay :   %s (URL publique E2EE auto-hébergée)\n",
 					"  ➜  BYO-Relay:    %s (URL publik E2EE mandiri)\n",
 					"  ➜  BYO-Relay:    %s (URL สาธารณะ E2EE แบบโฮสต์เอง)\n",
+					"  ➜  BYO-Relay:    %s (URL pubblico E2EE self-hosted)\n",
+					"  ➜  BYO-Relay:    %s (własny publiczny URL E2EE)\n",
 					appendViewPath(info.PublicURL, opts.PWA, opts.Desktop),
 				))
 			} else {
-				fmt.Fprint(out, i18n.Sprintf14(
+				fmt.Fprint(out, i18n.Sprintf16(
 					"  ➜  公网地址:   %s\n",
 					"  ➜  公網位址:   %s\n",
 					"  ➜  Public URL:   %s\n",
@@ -373,11 +379,13 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 					"  ➜  URL publique : %s\n",
 					"  ➜  URL Publik:   %s\n",
 					"  ➜  URL สาธารณะ:  %s\n",
+					"  ➜  URL pubblico: %s\n",
+					"  ➜  Publiczny URL: %s\n",
 					appendViewPath(info.PublicURL, opts.PWA, opts.Desktop),
 				))
 			}
 		} else if info.TunnelEnabled {
-			fmt.Fprint(out, i18n.T14(
+			fmt.Fprint(out, i18n.T16(
 				"  ➜  专属公网:   (尚未分配，请先启动网关 mgy 或 mgy service start)\n",
 				"  ➜  專屬公網:   (尚未分配，請先啟動閘道 mgy 或 mgy service start)\n",
 				"  ➜  Public Web:   (Not assigned yet — start gateway via `mgy` or `mgy service start`)\n",
@@ -392,11 +400,13 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ➜  Web public :  (Non attribuée — démarrez via `mgy` ou `mgy service start`)\n",
 				"  ➜  Web Publik:   (Belum dialokasikan — jalankan `mgy` atau `mgy service start`)\n",
 				"  ➜  เว็บสาธารณะ:  (ยังไม่ได้รับการจัดสรร — เริ่มด้วย `mgy` หรือ `mgy service start`)\n",
+				"  ➜  Web pubblico: (Non ancora assegnato — avvia il gateway con `mgy` o `mgy service start`)\n",
+				"  ➜  Publiczny Web: (Jeszcze nieprzypisany — uruchom bramę przez `mgy` lub `mgy service start`)\n",
 			))
 		}
 
 		if info.CustomHTTPSURL != "" {
-			fmt.Fprint(out, i18n.Sprintf14(
+			fmt.Fprint(out, i18n.Sprintf16(
 				"  ➜  自定义 HTTPS: %s\n",
 				"  ➜  自訂 HTTPS: %s\n",
 				"  ➜  Custom HTTPS: %s\n",
@@ -411,12 +421,14 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ➜  HTTPS perso : %s\n",
 				"  ➜  HTTPS Kustom: %s\n",
 				"  ➜  HTTPS กำหนดเอง: %s\n",
+				"  ➜  HTTPS personalizzato: %s\n",
+				"  ➜  Własny HTTPS: %s\n",
 				appendViewPath(info.CustomHTTPSURL, opts.PWA, opts.Desktop),
 			))
 		}
 
 		if info.LANURL != "" {
-			fmt.Fprint(out, i18n.Sprintf14(
+			fmt.Fprint(out, i18n.Sprintf16(
 				"  ➜  局域网络:   %s\n",
 				"  ➜  區域網路:   %s\n",
 				"  ➜  LAN:          %s\n",
@@ -431,11 +443,13 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ➜  LAN :         %s\n",
 				"  ➜  LAN:          %s\n",
 				"  ➜  LAN:          %s\n",
+				"  ➜  LAN:          %s\n",
+				"  ➜  LAN:          %s\n",
 				appendViewPath(info.LANURL, opts.PWA, opts.Desktop),
 			))
 		}
 
-		fmt.Fprint(out, i18n.Sprintf14(
+		fmt.Fprint(out, i18n.Sprintf16(
 			"  ➜  本地访问:   %s (免配对)\n",
 			"  ➜  本機存取:   %s (免配對)\n",
 			"  ➜  Local:        %s (No pairing needed)\n",
@@ -450,6 +464,8 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 			"  ➜  Local :       %s (Sans appairage)\n",
 			"  ➜  Lokal:        %s (Tanpa pemasangan)\n",
 			"  ➜  ในเครื่อง:     %s (ไม่ต้องจับคู่)\n",
+			"  ➜  Locale:       %s (Nessuna associazione richiesta)\n",
+			"  ➜  Lokalnie:     %s (Bez parowania)\n",
 			appendViewPath(info.LocalURL, opts.PWA, opts.Desktop),
 		))
 
@@ -458,7 +474,7 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 			if info.LiveVersion != "" {
 				verSuffix = " (v" + strings.TrimPrefix(info.LiveVersion, "v") + ")"
 			}
-			fmt.Fprint(out, i18n.Sprintf14(
+			fmt.Fprint(out, i18n.Sprintf16(
 				"  ➜  网关状态:   🟢 在线%s\n",
 				"  ➜  閘道狀態:   🟢 線上%s\n",
 				"  ➜  Gateway:      🟢 Online%s\n",
@@ -473,10 +489,12 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ➜  Passerelle :  🟢 En ligne%s\n",
 				"  ➜  Gateway:      🟢 Online%s\n",
 				"  ➜  เกตเวย์:       🟢 ออนไลน์%s\n",
+				"  ➜  Gateway:      🟢 Online%s\n",
+				"  ➜  Brama:        🟢 Online%s\n",
 				verSuffix,
 			))
 		} else {
-			fmt.Fprint(out, i18n.T14(
+			fmt.Fprint(out, i18n.T16(
 				"  ➜  网关状态:   ⚪ 未运行 (执行 mgy 或 mgy service start 启动)\n",
 				"  ➜  閘道狀態:   ⚪ 未執行 (執行 mgy 或 mgy service start 啟動)\n",
 				"  ➜  Gateway:      ⚪ Not running (start with `mgy` or `mgy service start`)\n",
@@ -491,11 +509,13 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ➜  Passerelle :  ⚪ Arrêtée (démarrez avec `mgy` ou `mgy service start`)\n",
 				"  ➜  Gateway:      ⚪ Tidak berjalan (mulai dengan `mgy` atau `mgy service start`)\n",
 				"  ➜  เกตเวย์:       ⚪ ไม่ได้ทำงาน (เริ่มด้วย `mgy` หรือ `mgy service start`)\n",
+				"  ➜  Gateway:      ⚪ Non attivo (avvia con `mgy` o `mgy service start`)\n",
+				"  ➜  Brama:        ⚪ Nie działa (uruchom przez `mgy` lub `mgy service start`)\n",
 			))
 		}
 
 		fmt.Fprintln(out, "  --------------------------------------------------")
-		fmt.Fprintln(out, i18n.T14(
+		fmt.Fprintln(out, i18n.T16(
 			"  💡 同一个地址自动适配端型: PC 浏览器进入桌面工作台 (/desktop)，手机/平板浏览器进入 PWA (/pwa)。",
 			"  💡 同一個網址自動適配裝置: PC 瀏覽器進入桌面工作台 (/desktop)，手機/平板瀏覽器進入 PWA (/pwa)。",
 			"  💡 One URL adapts automatically: PC browsers open Desktop Workbench (/desktop); phones/tablets open PWA (/pwa).",
@@ -510,8 +530,10 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 			"  💡 Une seule URL s'adapte : PC ouvre Desktop (/desktop), téléphone/tablette ouvre la PWA (/pwa).",
 			"  💡 Satu URL otomatis menyesuaikan: browser PC membuka Desktop (/desktop), ponsel/tablet membuka PWA (/pwa).",
 			"  💡 ลิงก์เดียวปรับตามอุปกรณ์อัตโนมัติ: เบราว์เซอร์ PC เปิดเดสก์ท็อป (/desktop) มือถือ/แท็บเล็ตเปิด PWA (/pwa)",
+			"  💡 Un unico URL si adatta automaticamente: i browser PC aprono Desktop Workbench (/desktop); telefoni/tablet aprono PWA (/pwa).",
+			"  💡 Jeden URL dopasowuje się automatycznie: przeglądarki PC otwierają Desktop Workbench (/desktop), a telefony/tablety PWA (/pwa).",
 		))
-		fmt.Fprintln(out, i18n.T14(
+		fmt.Fprintln(out, i18n.T16(
 			"  💡 快捷操作: `mgy url -c` 复制链接 · `mgy url -open` 本机浏览器打开 · `mgy pair` 获取配对码",
 			"  💡 快捷操作: `mgy url -c` 複製連結 · `mgy url -open` 本機瀏覽器開啟 · `mgy pair` 取得配對碼",
 			"  💡 Quick tips: `mgy url -c` copy URL · `mgy url -open` open in browser · `mgy pair` get pairing code",
@@ -526,6 +548,8 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 			"  💡 Astuces : `mgy url -c` copier · `mgy url -open` ouvrir · `mgy pair` code d'appairage",
 			"  💡 Tip cepat: `mgy url -c` salin · `mgy url -open` buka di browser · `mgy pair` kode pemasangan",
 			"  💡 เคล็ดลับ: `mgy url -c` คัดลอก · `mgy url -open` เปิดในเบราว์เซอร์ · `mgy pair` รับรหัสจับคู่",
+			"  💡 Scorciatoie: `mgy url -c` copia URL · `mgy url -open` apri nel browser · `mgy pair` ottieni codice di associazione",
+			"  💡 Szybkie wskazówki: `mgy url -c` kopiuj URL · `mgy url -open` otwórz w przeglądarce · `mgy pair` pobierz kod parowania",
 		))
 		fmt.Fprintln(out)
 	}
@@ -541,7 +565,7 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 			copyFn = copyTextToClipboard
 		}
 		if err := copyFn(primaryURL); err != nil {
-			fmt.Fprintf(errOut, i18n.T14(
+			fmt.Fprintf(errOut, i18n.T16(
 				"  ⚠️  未能写入剪贴板: %v\n",
 				"  ⚠️  無法寫入剪貼簿: %v\n",
 				"  ⚠️  Could not copy to clipboard: %v\n",
@@ -556,9 +580,11 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ⚠️  Impossible de copier dans le presse-papiers : %v\n",
 				"  ⚠️  Tidak dapat menyalin ke papan klip: %v\n",
 				"  ⚠️  ไม่สามารถคัดลอกไปยังคลิปบอร์ดได้: %v\n",
+				"  ⚠️  Impossibile copiare negli appunti: %v\n",
+				"  ⚠️  Nie udało się skopiować do schowka: %v\n",
 			), err)
 		} else {
-			fmt.Fprintf(statusOut, i18n.T14(
+			fmt.Fprintf(statusOut, i18n.T16(
 				"  ✅ 已复制链接到剪贴板: %s\n",
 				"  ✅ 已複製連結到剪貼簿: %s\n",
 				"  ✅ Copied URL to clipboard: %s\n",
@@ -573,6 +599,8 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ✅ URL copiée dans le presse-papiers : %s\n",
 				"  ✅ URL disalin ke papan klip: %s\n",
 				"  ✅ คัดลอก URL ไปยังคลิปบอร์ดแล้ว: %s\n",
+				"  ✅ URL copiato negli appunti: %s\n",
+				"  ✅ Skopiowano URL do schowka: %s\n",
 			), primaryURL)
 		}
 	}
@@ -583,7 +611,7 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 			openFn = openLocalFileInBrowser
 		}
 		if err := openFn(openTarget); err != nil {
-			fmt.Fprintf(errOut, i18n.T14(
+			fmt.Fprintf(errOut, i18n.T16(
 				"  ⚠️  未能自动打开浏览器 (%s): %v\n",
 				"  ⚠️  無法自動開啟瀏覽器 (%s): %v\n",
 				"  ⚠️  Could not open browser automatically (%s): %v\n",
@@ -598,9 +626,11 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  ⚠️  Impossible d'ouvrir le navigateur automatiquement (%s) : %v\n",
 				"  ⚠️  Tidak dapat membuka browser secara otomatis (%s): %v\n",
 				"  ⚠️  ไม่สามารถเปิดเบราว์เซอร์อัตโนมัติได้ (%s): %v\n",
+				"  ⚠️  Impossibile aprire automaticamente il browser (%s): %v\n",
+				"  ⚠️  Nie udało się automatycznie otworzyć przeglądarki (%s): %v\n",
 			), openTarget, err)
 		} else {
-			fmt.Fprintf(statusOut, i18n.T14(
+			fmt.Fprintf(statusOut, i18n.T16(
 				"  🌐 已在默认浏览器打开: %s\n",
 				"  🌐 已在預設瀏覽器開啟: %s\n",
 				"  🌐 Opened in default browser: %s\n",
@@ -615,6 +645,8 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 				"  🌐 Ouvert dans le navigateur par défaut : %s\n",
 				"  🌐 Dibuka di browser bawaan: %s\n",
 				"  🌐 เปิดในเบราว์เซอร์เริ่มต้นแล้ว: %s\n",
+				"  🌐 Aperto nel browser predefinito: %s\n",
+				"  🌐 Otwarto w domyślnej przeglądarce: %s\n",
 			), openTarget)
 		}
 	}
@@ -623,12 +655,12 @@ func renderURLCommand(out io.Writer, errOut io.Writer, opts urlCommandOptions) {
 func runURLCmd(args []string) {
 	fs := flag.NewFlagSet("url", flag.ExitOnError)
 	port := defaultPort()
-	portFlag := fs.Int("port", port, i18n.T14(
+	portFlag := fs.Int("port", port, i18n.T16(
 		"网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu",
 		"Cổng Gateway", "게이트웨이 포트", "Porta do Gateway", "Порт шлюза", "Puerto del Gateway", "Gateway-Port",
-		"Port de la passerelle", "Port Gateway", "พอร์ตเกตเวย์",
+		"Port de la passerelle", "Port Gateway", "พอร์ตเกตเวย์", "Porta del gateway", "Port bramy",
 	))
-	copyFlag := fs.Bool("copy", false, i18n.T14(
+	copyFlag := fs.Bool("copy", false, i18n.T16(
 		"将首选网页链接复制到系统剪贴板",
 		"將首選網頁連結複製到系統剪貼簿",
 		"Copy the primary web URL to the system clipboard",
@@ -643,13 +675,15 @@ func runURLCmd(args []string) {
 		"Copier l'URL Web principale dans le presse-papiers",
 		"Salin URL Web utama ke papan klip sistem",
 		"คัดลอก URL เว็บหลักไปยังคลิปบอร์ดของระบบ",
+		"Copia l'URL Web principale negli appunti di sistema",
+		"Skopiuj główny URL Web do schowka systemowego",
 	))
-	copyShortFlag := fs.Bool("c", false, i18n.T14(
+	copyShortFlag := fs.Bool("c", false, i18n.T16(
 		"-copy 的简写", "-copy 的簡寫", "Shorthand for -copy", "-copy の省略形", "-copy kısaltması",
 		"Viết tắt cho -copy", "-copy의 축약형", "Atalho para -copy", "Сокращение для -copy", "Abreviatura de -copy", "Kurzform für -copy",
-		"Raccourci pour -copy", "Singkatan untuk -copy", "ตัวย่อของ -copy",
+		"Raccourci pour -copy", "Singkatan untuk -copy", "ตัวย่อของ -copy", "Abbreviazione di -copy", "Skrót dla -copy",
 	))
-	openFlag := fs.Bool("open", false, i18n.T14(
+	openFlag := fs.Bool("open", false, i18n.T16(
 		"在本机默认浏览器打开工作台",
 		"在本機預設瀏覽器開啟工作台",
 		"Open the web workbench in the local default browser",
@@ -664,8 +698,10 @@ func runURLCmd(args []string) {
 		"Ouvrir le Workbench Web dans le navigateur par défaut",
 		"Buka Workbench web di browser bawaan lokal",
 		"เปิดเว็บเวิร์กเบนช์ในเบราว์เซอร์เริ่มต้น",
+		"Apri il Workbench Web nel browser predefinito locale",
+		"Otwórz Workbench Web w lokalnej domyślnej przeglądarce",
 	))
-	plainFlag := fs.Bool("plain", false, i18n.T14(
+	plainFlag := fs.Bool("plain", false, i18n.T16(
 		"仅输出单行首选网页链接（便于脚本调用）",
 		"僅輸出單行首選網頁連結（便於指令碼呼叫）",
 		"Print only the single-line primary web URL (script-friendly)",
@@ -680,8 +716,10 @@ func runURLCmd(args []string) {
 		"Afficher uniquement l'URL Web principale sur une ligne",
 		"Hanya cetak satu baris URL Web utama",
 		"แสดงเฉพาะ URL เว็บหลักบรรทัดเดียว",
+		"Stampa solo l'URL Web principale su una singola riga (adatto agli script)",
+		"Wypisz tylko jednoliniowy główny URL Web (przyjazne dla skryptów)",
 	))
-	pwaFlag := fs.Bool("pwa", false, i18n.T14(
+	pwaFlag := fs.Bool("pwa", false, i18n.T16(
 		"附加 /pwa 路径（移动 PWA 视图）",
 		"附加 /pwa 路徑（行動 PWA 檢視）",
 		"Append /pwa path (mobile PWA view)",
@@ -696,8 +734,10 @@ func runURLCmd(args []string) {
 		"Ajouter le chemin /pwa (vue PWA mobile)",
 		"Tambahkan jalur /pwa (tampilan PWA seluler)",
 		"ต่อท้ายเส้นทาง /pwa (มุมมอง PWA มือถือ)",
+		"Aggiungi il percorso /pwa (vista PWA mobile)",
+		"Dodaj ścieżkę /pwa (widok mobilnej PWA)",
 	))
-	desktopFlag := fs.Bool("desktop", false, i18n.T14(
+	desktopFlag := fs.Bool("desktop", false, i18n.T16(
 		"附加 /desktop 路径（桌面工作台视图）",
 		"附加 /desktop 路徑（桌面工作台檢視）",
 		"Append /desktop path (desktop workbench view)",
@@ -712,6 +752,8 @@ func runURLCmd(args []string) {
 		"Ajouter le chemin /desktop (vue bureau)",
 		"Tambahkan jalur /desktop (tampilan Desktop)",
 		"ต่อท้ายเส้นทาง /desktop (มุมมองเดสก์ท็อป)",
+		"Aggiungi il percorso /desktop (vista Workbench desktop)",
+		"Dodaj ścieżkę /desktop (widok Workbench na komputer)",
 	))
 	_ = fs.Parse(args)
 

@@ -643,47 +643,53 @@ func (d *WebhookDispatcher) sendGenericWebhook(ctx context.Context, ch PushChann
 
 func msgOpenSessionButtonFor(lang, category string) string {
 	if strings.EqualFold(strings.TrimSpace(category), "quota_alert") || strings.EqualFold(strings.TrimSpace(category), "push_test") {
-		return i18n.T14For(i18n.ResolveLang(lang),
+		return i18n.T16For(i18n.ResolveLang(lang),
 			"打开控制台", "開啟主控台", "Open Console", "コンソールを開く", "Konsolu Aç",
 			"Mở bảng điều khiển", "콘솔 열기", "Abrir console", "Открыть консоль", "Abrir consola",
 			"Konsole öffnen", "Ouvrir la console", "Buka Konsol", "เปิดคอนโซล",
+			"Apri console", "Otwórz konsolę",
 		)
 	}
-	return i18n.T14For(i18n.ResolveLang(lang),
+	return i18n.T16For(i18n.ResolveLang(lang),
 		"打开会话", "開啟對話", "Open Session", "セッションを開く", "Oturumu Aç",
 		"Mở phiên", "세션 열기", "Abrir sessão", "Открыть сессию", "Abrir sesión",
 		"Sitzung öffnen", "Ouvrir la session", "Buka Sesi", "เปิดเซสชัน",
+		"Apri sessione", "Otwórz sesję",
 	)
 }
 
 func msgFieldHostFor(lang string) string {
-	return i18n.T14For(i18n.ResolveLang(lang),
+	return i18n.T16For(i18n.ResolveLang(lang),
 		"主机", "主機", "Host", "ホスト", "Ana Bilgisayar",
 		"Máy chủ", "호스트", "Host", "Хост", "Host",
 		"Host", "Hôte", "Host", "โฮสต์",
+		"Host", "Host",
 	)
 }
 
 func msgFieldSessionFor(lang string) string {
-	return i18n.T14For(i18n.ResolveLang(lang),
+	return i18n.T16For(i18n.ResolveLang(lang),
 		"会话", "對話", "Session", "セッション", "Oturum",
 		"Phiên", "세션", "Sessão", "Сессия", "Sesión",
 		"Sitzung", "Session", "Sesi", "เซสชัน",
+		"Sessione", "Sesja",
 	)
 }
 
 func msgFieldRiskFor(lang string) string {
-	return i18n.T14For(i18n.ResolveLang(lang),
+	return i18n.T16For(i18n.ResolveLang(lang),
 		"风险", "風險", "Risk", "リスク", "Risk",
 		"Rủi ro", "위험", "Risco", "Риск", "Riesgo",
 		"Risiko", "Risque", "Risiko", "ความเสี่ยง",
+		"Rischio", "Ryzyko",
 	)
 }
 
 func msgFieldLevelFor(lang string) string {
-	return i18n.T14For(i18n.ResolveLang(lang),
+	return i18n.T16For(i18n.ResolveLang(lang),
 		"级别", "級別", "Level", "レベル", "Seviye",
 		"Mức độ", "수준", "Nível", "Уровень", "Nivel",
 		"Stufe", "Niveau", "Level", "ระดับ",
+		"Livello", "Poziom",
 	)
 }

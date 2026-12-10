@@ -262,6 +262,26 @@ func TestNotifier_NotifyFailed(t *testing.T) {
 	if len(gotZh) != 1 || gotZh[0].Title != MsgTitleFailed {
 		t.Errorf("expected Chinese title %q, got %+v", MsgTitleFailed, gotZh)
 	}
+
+	// Explicit Italian & Polish
+	for _, tc := range []struct {
+		lang      string
+		wantTitle string
+	}{
+		{i18n.LangIt, "❌ Attività Antigravity non riuscita"},
+		{i18n.LangPl, "❌ Zadanie Antigravity nie powiodło się"},
+	} {
+		i18n.SetLang(tc.lang)
+		s := &mockSender{}
+		nl := NewNotifierWithSender(cfg, s)
+		if err := nl.NotifyFailed("cas_fail_"+tc.lang, "Failed task", 5); err != nil {
+			t.Fatalf("[%s] expected nil error, got: %v", tc.lang, err)
+		}
+		g := s.snapshot()
+		if len(g) != 1 || g[0].Title != tc.wantTitle {
+			t.Errorf("[%s] expected title %q, got %+v", tc.lang, tc.wantTitle, g)
+		}
+	}
 }
 
 func TestNotifier_NotifyCockpitAlert(t *testing.T) {

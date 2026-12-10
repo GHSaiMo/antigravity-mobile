@@ -580,7 +580,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 	}
 	streamTitle := p.lookupCascadeTitle(cascadeID, curPort, curToken)
 	if streamTitle == "" {
-		streamTitle = i18n.T14For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション", "Mevcut Oturum", "Phiên hiện tại", "현재 세션", "Sessão atual", "Текущая сессия", "Sesión actual", "Aktuelle Sitzung", "Session actuelle", "Sesi saat ini", "เซสชันปัจจุบัน")
+		streamTitle = i18n.T16For(streamUILang, "当前会话", "目前對話", "Current Session", "現在のセッション", "Mevcut Oturum", "Phiên hiện tại", "현재 세션", "Sessão atual", "Текущая сессия", "Sesión actual", "Aktuelle Sitzung", "Session actuelle", "Sesi saat ini", "เซสชันปัจจุบัน", "Sessione corrente", "Bieżąca sesja")
 	}
 
 	closeCh := make(chan struct{})

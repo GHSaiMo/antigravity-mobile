@@ -17,6 +17,8 @@ enum DesktopToolLocale {
     case fr
     case id
     case th
+    case it
+    case pl
     case en
 
     static var current: DesktopToolLocale {
@@ -34,6 +36,8 @@ enum DesktopToolLocale {
         case .fr: return .fr
         case .id: return .id
         case .th: return .th
+        case .it: return .it
+        case .pl: return .pl
         case .en: return .en
         }
     }
@@ -46,6 +50,16 @@ enum DesktopToolSummaryFormatter {
         let mod10 = absN % 10
         if (11...14).contains(mod100) { return many }
         if mod10 == 1 { return one }
+        if (2...4).contains(mod10) { return few }
+        return many
+    }
+
+    private static func plPlural(_ count: Int, one: String, few: String, many: String) -> String {
+        let absN = abs(count)
+        if absN == 1 { return one }
+        let mod100 = absN % 100
+        let mod10 = absN % 10
+        if (12...14).contains(mod100) { return many }
         if (2...4).contains(mod10) { return few }
         return many
     }
@@ -70,7 +84,7 @@ enum DesktopToolSummaryFormatter {
                 return s > 0 ? "\(m)分\(s)秒" : "\(m)分"
             }
             return "\(clamped)秒"
-        case .en, .ptBR, .es, .de, .fr:
+        case .en, .ptBR, .es, .de, .fr, .it, .pl:
             if m > 0 {
                 return s > 0 ? "\(m)m \(s)s" : "\(m)m"
             }
@@ -148,6 +162,8 @@ enum DesktopToolSummaryFormatter {
             case .fr: return "Réflexion..."
             case .id: return "Berpikir..."
             case .th: return "กำลังคิด..."
+            case .it: return "Ragionamento..."
+            case .pl: return "Myślenie..."
             case .en: return "Thinking..."
             }
         }
@@ -166,6 +182,8 @@ enum DesktopToolSummaryFormatter {
             case .fr: return "Réflexion (\(dur))"
             case .id: return "Berpikir \(dur)"
             case .th: return "คิดอยู่ \(dur)"
+            case .it: return "Ha ragionato per \(dur)"
+            case .pl: return "Myślał przez \(dur)"
             case .en: return "Thought for \(dur)"
             }
         }
@@ -183,6 +201,8 @@ enum DesktopToolSummaryFormatter {
         case .fr: return "Raisonnement"
         case .id: return "Proses Berpikir"
         case .th: return "กระบวนการคิด"
+        case .it: return "Ragionamento"
+        case .pl: return "Proces myślowy"
         case .en: return "Thought Process"
         }
     }
@@ -195,53 +215,53 @@ enum DesktopToolSummaryFormatter {
         if locale == .en { return p }
         switch p.lowercased() {
         case "analyzed":
-            switch locale { case .zhHans: return "已分析"; case .zhHant: return "已分析"; case .ja: return "分析済み"; case .tr: return "İncelendi"; case .vi: return "Đã phân tích"; case .ko: return "분석됨"; case .ptBR: return "Analisado"; case .ru: return "Проанализировано"; case .es: return "Analizado"; case .de: return "Analysiert"; case .fr: return "Analysé"; case .id: return "Dianalisis"; case .th: return "วิเคราะห์แล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已分析"; case .zhHant: return "已分析"; case .ja: return "分析済み"; case .tr: return "İncelendi"; case .vi: return "Đã phân tích"; case .ko: return "분석됨"; case .ptBR: return "Analisado"; case .ru: return "Проанализировано"; case .es: return "Analizado"; case .de: return "Analysiert"; case .fr: return "Analysé"; case .id: return "Dianalisis"; case .th: return "วิเคราะห์แล้ว"; case .it: return "Analizzato"; case .pl: return "Przeanalizowano"; case .en: return p }
         case "analyzing":
-            switch locale { case .zhHans: return "正在分析"; case .zhHant: return "正在分析"; case .ja: return "分析中"; case .tr: return "İnceleniyor"; case .vi: return "Đang phân tích"; case .ko: return "분석 중"; case .ptBR: return "Analisando"; case .ru: return "Анализ"; case .es: return "Analizando"; case .de: return "Analysiere"; case .fr: return "Analyse"; case .id: return "Menganalisis"; case .th: return "กำลังวิเคราะห์"; case .en: return p }
+            switch locale { case .zhHans: return "正在分析"; case .zhHant: return "正在分析"; case .ja: return "分析中"; case .tr: return "İnceleniyor"; case .vi: return "Đang phân tích"; case .ko: return "분석 중"; case .ptBR: return "Analisando"; case .ru: return "Анализ"; case .es: return "Analizando"; case .de: return "Analysiere"; case .fr: return "Analyse"; case .id: return "Menganalisis"; case .th: return "กำลังวิเคราะห์"; case .it: return "Analisi"; case .pl: return "Analizowanie"; case .en: return p }
         case "read":
-            switch locale { case .zhHans: return "已读取"; case .zhHant: return "已讀取"; case .ja: return "読み取り済み"; case .tr: return "Okundu"; case .vi: return "Đã đọc"; case .ko: return "읽음"; case .ptBR: return "Lido"; case .ru: return "Прочитано"; case .es: return "Leído"; case .de: return "Gelesen"; case .fr: return "Lu"; case .id: return "Dibaca"; case .th: return "อ่านแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已读取"; case .zhHant: return "已讀取"; case .ja: return "読み取り済み"; case .tr: return "Okundu"; case .vi: return "Đã đọc"; case .ko: return "읽음"; case .ptBR: return "Lido"; case .ru: return "Прочитано"; case .es: return "Leído"; case .de: return "Gelesen"; case .fr: return "Lu"; case .id: return "Dibaca"; case .th: return "อ่านแล้ว"; case .it: return "Letto"; case .pl: return "Odczytano"; case .en: return p }
         case "reading":
-            switch locale { case .zhHans: return "正在读取"; case .zhHant: return "正在讀取"; case .ja: return "読み取り中"; case .tr: return "Okunuyor"; case .vi: return "Đang đọc"; case .ko: return "읽는 중"; case .ptBR: return "Lendo"; case .ru: return "Чтение"; case .es: return "Leyendo"; case .de: return "Lese"; case .fr: return "Lecture"; case .id: return "Membaca"; case .th: return "กำลังอ่าน"; case .en: return p }
+            switch locale { case .zhHans: return "正在读取"; case .zhHant: return "正在讀取"; case .ja: return "読み取り中"; case .tr: return "Okunuyor"; case .vi: return "Đang đọc"; case .ko: return "읽는 중"; case .ptBR: return "Lendo"; case .ru: return "Чтение"; case .es: return "Leyendo"; case .de: return "Lese"; case .fr: return "Lecture"; case .id: return "Membaca"; case .th: return "กำลังอ่าน"; case .it: return "Lettura"; case .pl: return "Odczytywanie"; case .en: return p }
         case "edited":
-            switch locale { case .zhHans: return "已编辑"; case .zhHant: return "已編輯"; case .ja: return "編集済み"; case .tr: return "Düzenlendi"; case .vi: return "Đã sửa"; case .ko: return "편집됨"; case .ptBR: return "Editado"; case .ru: return "Изменено"; case .es: return "Editado"; case .de: return "Bearbeitet"; case .fr: return "Modifié"; case .id: return "Diedit"; case .th: return "แก้ไขแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已编辑"; case .zhHant: return "已編輯"; case .ja: return "編集済み"; case .tr: return "Düzenlendi"; case .vi: return "Đã sửa"; case .ko: return "편집됨"; case .ptBR: return "Editado"; case .ru: return "Изменено"; case .es: return "Editado"; case .de: return "Bearbeitet"; case .fr: return "Modifié"; case .id: return "Diedit"; case .th: return "แก้ไขแล้ว"; case .it: return "Modificato"; case .pl: return "Zmieniono"; case .en: return p }
         case "editing":
-            switch locale { case .zhHans: return "正在编辑"; case .zhHant: return "正在編輯"; case .ja: return "編集中"; case .tr: return "Düzenleniyor"; case .vi: return "Đang sửa"; case .ko: return "편집 중"; case .ptBR: return "Editando"; case .ru: return "Редактирование"; case .es: return "Editando"; case .de: return "Bearbeite"; case .fr: return "Modification"; case .id: return "Mengedit"; case .th: return "กำลังแก้ไข"; case .en: return p }
+            switch locale { case .zhHans: return "正在编辑"; case .zhHant: return "正在編輯"; case .ja: return "編集中"; case .tr: return "Düzenleniyor"; case .vi: return "Đang sửa"; case .ko: return "편집 중"; case .ptBR: return "Editando"; case .ru: return "Редактирование"; case .es: return "Editando"; case .de: return "Bearbeite"; case .fr: return "Modification"; case .id: return "Mengedit"; case .th: return "กำลังแก้ไข"; case .it: return "Modifica"; case .pl: return "Edytowanie"; case .en: return p }
         case "created":
-            switch locale { case .zhHans: return "已创建"; case .zhHant: return "已建立"; case .ja: return "作成済み"; case .tr: return "Oluşturuldu"; case .vi: return "Đã tạo"; case .ko: return "생성됨"; case .ptBR: return "Criado"; case .ru: return "Создано"; case .es: return "Creado"; case .de: return "Erstellt"; case .fr: return "Créé"; case .id: return "Dibuat"; case .th: return "สร้างแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已创建"; case .zhHant: return "已建立"; case .ja: return "作成済み"; case .tr: return "Oluşturuldu"; case .vi: return "Đã tạo"; case .ko: return "생성됨"; case .ptBR: return "Criado"; case .ru: return "Создано"; case .es: return "Creado"; case .de: return "Erstellt"; case .fr: return "Créé"; case .id: return "Dibuat"; case .th: return "สร้างแล้ว"; case .it: return "Creato"; case .pl: return "Utworzono"; case .en: return p }
         case "creating":
-            switch locale { case .zhHans: return "正在创建"; case .zhHant: return "正在建立"; case .ja: return "作成中"; case .tr: return "Oluşturuluyor"; case .vi: return "Đang tạo"; case .ko: return "생성 중"; case .ptBR: return "Criando"; case .ru: return "Создание"; case .es: return "Creando"; case .de: return "Erstelle"; case .fr: return "Création"; case .id: return "Membuat"; case .th: return "กำลังสร้าง"; case .en: return p }
+            switch locale { case .zhHans: return "正在创建"; case .zhHant: return "正在建立"; case .ja: return "作成中"; case .tr: return "Oluşturuluyor"; case .vi: return "Đang tạo"; case .ko: return "생성 중"; case .ptBR: return "Criando"; case .ru: return "Создание"; case .es: return "Creando"; case .de: return "Erstelle"; case .fr: return "Création"; case .id: return "Membuat"; case .th: return "กำลังสร้าง"; case .it: return "Creazione"; case .pl: return "Tworzenie"; case .en: return p }
         case "deleted":
-            switch locale { case .zhHans: return "已删除"; case .zhHant: return "已刪除"; case .ja: return "削除済み"; case .tr: return "Silindi"; case .vi: return "Đã xóa"; case .ko: return "삭제됨"; case .ptBR: return "Excluído"; case .ru: return "Удалено"; case .es: return "Eliminado"; case .de: return "Gelöscht"; case .fr: return "Supprimé"; case .id: return "Dihapus"; case .th: return "ลบแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已删除"; case .zhHant: return "已刪除"; case .ja: return "削除済み"; case .tr: return "Silindi"; case .vi: return "Đã xóa"; case .ko: return "삭제됨"; case .ptBR: return "Excluído"; case .ru: return "Удалено"; case .es: return "Eliminado"; case .de: return "Gelöscht"; case .fr: return "Supprimé"; case .id: return "Dihapus"; case .th: return "ลบแล้ว"; case .it: return "Eliminato"; case .pl: return "Usunięto"; case .en: return p }
         case "deleting":
-            switch locale { case .zhHans: return "正在删除"; case .zhHant: return "正在刪除"; case .ja: return "削除中"; case .tr: return "Siliniyor"; case .vi: return "Đang xóa"; case .ko: return "삭제 중"; case .ptBR: return "Excluindo"; case .ru: return "Удаление"; case .es: return "Eliminando"; case .de: return "Lösche"; case .fr: return "Suppression"; case .id: return "Menghapus"; case .th: return "กำลังลบ"; case .en: return p }
+            switch locale { case .zhHans: return "正在删除"; case .zhHant: return "正在刪除"; case .ja: return "削除中"; case .tr: return "Siliniyor"; case .vi: return "Đang xóa"; case .ko: return "삭제 중"; case .ptBR: return "Excluindo"; case .ru: return "Удаление"; case .es: return "Eliminando"; case .de: return "Lösche"; case .fr: return "Suppression"; case .id: return "Menghapus"; case .th: return "กำลังลบ"; case .it: return "Eliminazione"; case .pl: return "Usuwanie"; case .en: return p }
         case "ran":
-            switch locale { case .zhHans: return "已运行"; case .zhHant: return "已執行"; case .ja: return "実行済み"; case .tr: return "Çalıştırıldı"; case .vi: return "Đã chạy"; case .ko: return "실행됨"; case .ptBR: return "Executado"; case .ru: return "Выполнено"; case .es: return "Ejecutado"; case .de: return "Ausgeführt"; case .fr: return "Exécuté"; case .id: return "Dijalankan"; case .th: return "รันแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已运行"; case .zhHant: return "已執行"; case .ja: return "実行済み"; case .tr: return "Çalıştırıldı"; case .vi: return "Đã chạy"; case .ko: return "실행됨"; case .ptBR: return "Executado"; case .ru: return "Выполнено"; case .es: return "Ejecutado"; case .de: return "Ausgeführt"; case .fr: return "Exécuté"; case .id: return "Dijalankan"; case .th: return "รันแล้ว"; case .it: return "Eseguito"; case .pl: return "Wykonano"; case .en: return p }
         case "running":
-            switch locale { case .zhHans: return "正在运行"; case .zhHant: return "正在執行"; case .ja: return "実行中"; case .tr: return "Çalıştırılıyor"; case .vi: return "Đang chạy"; case .ko: return "실행 중"; case .ptBR: return "Executando"; case .ru: return "Выполнение"; case .es: return "Ejecutando"; case .de: return "Läuft"; case .fr: return "Exécution"; case .id: return "Menjalankan"; case .th: return "กำลังรัน"; case .en: return p }
+            switch locale { case .zhHans: return "正在运行"; case .zhHant: return "正在執行"; case .ja: return "実行中"; case .tr: return "Çalıştırılıyor"; case .vi: return "Đang chạy"; case .ko: return "실행 중"; case .ptBR: return "Executando"; case .ru: return "Выполнение"; case .es: return "Ejecutando"; case .de: return "Läuft"; case .fr: return "Exécution"; case .id: return "Menjalankan"; case .th: return "กำลังรัน"; case .it: return "Esecuzione"; case .pl: return "Wykonywanie"; case .en: return p }
         case "run":
-            switch locale { case .zhHans: return "运行"; case .zhHant: return "執行"; case .ja: return "実行"; case .tr: return "Çalıştır"; case .vi: return "Chạy"; case .ko: return "실행"; case .ptBR: return "Executar"; case .ru: return "Запуск"; case .es: return "Ejecutar"; case .de: return "Ausführen"; case .fr: return "Exécuter"; case .id: return "Jalankan"; case .th: return "รัน"; case .en: return p }
+            switch locale { case .zhHans: return "运行"; case .zhHant: return "執行"; case .ja: return "実行"; case .tr: return "Çalıştır"; case .vi: return "Chạy"; case .ko: return "실행"; case .ptBR: return "Executar"; case .ru: return "Запуск"; case .es: return "Ejecutar"; case .de: return "Ausführen"; case .fr: return "Exécuter"; case .id: return "Jalankan"; case .th: return "รัน"; case .it: return "Esegui"; case .pl: return "Uruchom"; case .en: return p }
         case "searched":
-            switch locale { case .zhHans: return "已搜索"; case .zhHant: return "已搜尋"; case .ja: return "検索済み"; case .tr: return "Arandı"; case .vi: return "Đã tìm"; case .ko: return "검색됨"; case .ptBR: return "Pesquisado"; case .ru: return "Найдено"; case .es: return "Buscado"; case .de: return "Gesucht"; case .fr: return "Recherché"; case .id: return "Dicari"; case .th: return "ค้นหาแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已搜索"; case .zhHant: return "已搜尋"; case .ja: return "検索済み"; case .tr: return "Arandı"; case .vi: return "Đã tìm"; case .ko: return "검색됨"; case .ptBR: return "Pesquisado"; case .ru: return "Найдено"; case .es: return "Buscado"; case .de: return "Gesucht"; case .fr: return "Recherché"; case .id: return "Dicari"; case .th: return "ค้นหาแล้ว"; case .it: return "Cercato"; case .pl: return "Wyszukano"; case .en: return p }
         case "searching":
-            switch locale { case .zhHans: return "正在搜索"; case .zhHant: return "正在搜尋"; case .ja: return "検索中"; case .tr: return "Aranıyor"; case .vi: return "Đang tìm"; case .ko: return "검색 중"; case .ptBR: return "Pesquisando"; case .ru: return "Поиск"; case .es: return "Buscando"; case .de: return "Suche"; case .fr: return "Recherche"; case .id: return "Mencari"; case .th: return "กำลังค้นหา"; case .en: return p }
+            switch locale { case .zhHans: return "正在搜索"; case .zhHant: return "正在搜尋"; case .ja: return "検索中"; case .tr: return "Aranıyor"; case .vi: return "Đang tìm"; case .ko: return "검색 중"; case .ptBR: return "Pesquisando"; case .ru: return "Поиск"; case .es: return "Buscando"; case .de: return "Suche"; case .fr: return "Recherche"; case .id: return "Mencari"; case .th: return "กำลังค้นหา"; case .it: return "Ricerca"; case .pl: return "Wyszukiwanie"; case .en: return p }
         case "listed":
-            switch locale { case .zhHans: return "已浏览"; case .zhHant: return "已瀏覽"; case .ja: return "一覧取得済み"; case .tr: return "Listelendi"; case .vi: return "Đã liệt kê"; case .ko: return "목록 조회됨"; case .ptBR: return "Listado"; case .ru: return "Просмотрено"; case .es: return "Listado"; case .de: return "Aufgelistet"; case .fr: return "Listé"; case .id: return "Didaftar"; case .th: return "แสดงรายการแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已浏览"; case .zhHant: return "已瀏覽"; case .ja: return "一覧取得済み"; case .tr: return "Listelendi"; case .vi: return "Đã liệt kê"; case .ko: return "목록 조회됨"; case .ptBR: return "Listado"; case .ru: return "Просмотрено"; case .es: return "Listado"; case .de: return "Aufgelistet"; case .fr: return "Listé"; case .id: return "Didaftar"; case .th: return "แสดงรายการแล้ว"; case .it: return "Elencato"; case .pl: return "Wypisano"; case .en: return p }
         case "listing":
-            switch locale { case .zhHans: return "正在浏览"; case .zhHant: return "正在瀏覽"; case .ja: return "一覧取得中"; case .tr: return "Listeleniyor"; case .vi: return "Đang liệt kê"; case .ko: return "목록 조회 중"; case .ptBR: return "Listando"; case .ru: return "Просмотр"; case .es: return "Listando"; case .de: return "Liste auf"; case .fr: return "Listage"; case .id: return "Mendaftar"; case .th: return "กำลังดูรายการ"; case .en: return p }
+            switch locale { case .zhHans: return "正在浏览"; case .zhHant: return "正在瀏覽"; case .ja: return "一覧取得中"; case .tr: return "Listeleniyor"; case .vi: return "Đang liệt kê"; case .ko: return "목록 조회 중"; case .ptBR: return "Listando"; case .ru: return "Просмотр"; case .es: return "Listando"; case .de: return "Liste auf"; case .fr: return "Listage"; case .id: return "Mendaftar"; case .th: return "กำลังดูรายการ"; case .it: return "Elenco"; case .pl: return "Wypisywanie"; case .en: return p }
         case "rejected":
-            switch locale { case .zhHans: return "已拒绝"; case .zhHant: return "已拒絕"; case .ja: return "拒否済み"; case .tr: return "Reddedildi"; case .vi: return "Đã từ chối"; case .ko: return "거부됨"; case .ptBR: return "Rejeitado"; case .ru: return "Отклонено"; case .es: return "Rechazado"; case .de: return "Abgelehnt"; case .fr: return "Refusé"; case .id: return "Ditolak"; case .th: return "ปฏิเสธแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已拒绝"; case .zhHant: return "已拒絕"; case .ja: return "拒否済み"; case .tr: return "Reddedildi"; case .vi: return "Đã từ chối"; case .ko: return "거부됨"; case .ptBR: return "Rejeitado"; case .ru: return "Отклонено"; case .es: return "Rechazado"; case .de: return "Abgelehnt"; case .fr: return "Refusé"; case .id: return "Ditolak"; case .th: return "ปฏิเสธแล้ว"; case .it: return "Rifiutato"; case .pl: return "Odrzucono"; case .en: return p }
         case "canceled":
-            switch locale { case .zhHans: return "已取消"; case .zhHant: return "已取消"; case .ja: return "キャンセル済み"; case .tr: return "İptal edildi"; case .vi: return "Đã hủy"; case .ko: return "취소됨"; case .ptBR: return "Cancelado"; case .ru: return "Отменено"; case .es: return "Cancelado"; case .de: return "Abgebrochen"; case .fr: return "Annulé"; case .id: return "Dibatalkan"; case .th: return "ยกเลิกแล้ว"; case .en: return p }
+            switch locale { case .zhHans: return "已取消"; case .zhHant: return "已取消"; case .ja: return "キャンセル済み"; case .tr: return "İptal edildi"; case .vi: return "Đã hủy"; case .ko: return "취소됨"; case .ptBR: return "Cancelado"; case .ru: return "Отменено"; case .es: return "Cancelado"; case .de: return "Abgebrochen"; case .fr: return "Annulé"; case .id: return "Dibatalkan"; case .th: return "ยกเลิกแล้ว"; case .it: return "Annullato"; case .pl: return "Anulowano"; case .en: return p }
         case "interrupted":
-            switch locale { case .zhHans: return "已中断"; case .zhHant: return "已中斷"; case .ja: return "中断"; case .tr: return "Kesildi"; case .vi: return "Bị gián đoạn"; case .ko: return "중단됨"; case .ptBR: return "Interrompido"; case .ru: return "Прервано"; case .es: return "Interrumpido"; case .de: return "Unterbrochen"; case .fr: return "Interrompu"; case .id: return "Terputus"; case .th: return "ถูกขัดจังหวะ"; case .en: return p }
+            switch locale { case .zhHans: return "已中断"; case .zhHant: return "已中斷"; case .ja: return "中断"; case .tr: return "Kesildi"; case .vi: return "Bị gián đoạn"; case .ko: return "중단됨"; case .ptBR: return "Interrompido"; case .ru: return "Прервано"; case .es: return "Interrumpido"; case .de: return "Unterbrochen"; case .fr: return "Interrompu"; case .id: return "Terputus"; case .th: return "ถูกขัดจังหวะ"; case .it: return "Interrotto"; case .pl: return "Przerwano"; case .en: return p }
         case "errored":
-            switch locale { case .zhHans: return "执行出错"; case .zhHant: return "執行出錯"; case .ja: return "エラー"; case .tr: return "Hata"; case .vi: return "Lỗi"; case .ko: return "오류"; case .ptBR: return "Erro"; case .ru: return "Ошибка"; case .es: return "Error"; case .de: return "Fehler"; case .fr: return "Erreur"; case .id: return "Error"; case .th: return "ผิดพลาด"; case .en: return p }
+            switch locale { case .zhHans: return "执行出错"; case .zhHant: return "執行出錯"; case .ja: return "エラー"; case .tr: return "Hata"; case .vi: return "Lỗi"; case .ko: return "오류"; case .ptBR: return "Erro"; case .ru: return "Ошибка"; case .es: return "Error"; case .de: return "Fehler"; case .fr: return "Erreur"; case .id: return "Error"; case .th: return "ผิดพลาด"; case .it: return "Errore"; case .pl: return "Błąd"; case .en: return p }
         case "canceled edit to":
-            switch locale { case .zhHans: return "已取消编辑"; case .zhHant: return "已取消編輯"; case .ja: return "編集キャンセル"; case .tr: return "Düzenleme iptal"; case .vi: return "Đã hủy sửa"; case .ko: return "편집 취소"; case .ptBR: return "Edição cancelada"; case .ru: return "Правка отменена"; case .es: return "Edición cancelada"; case .de: return "Bearbeitung abgebr."; case .fr: return "Modification annulée"; case .id: return "Edit dibatalkan"; case .th: return "ยกเลิกการแก้ไข"; case .en: return p }
+            switch locale { case .zhHans: return "已取消编辑"; case .zhHant: return "已取消編輯"; case .ja: return "編集キャンセル"; case .tr: return "Düzenleme iptal"; case .vi: return "Đã hủy sửa"; case .ko: return "편집 취소"; case .ptBR: return "Edição cancelada"; case .ru: return "Правка отменена"; case .es: return "Edición cancelada"; case .de: return "Bearbeitung abgebr."; case .fr: return "Modification annulée"; case .id: return "Edit dibatalkan"; case .th: return "ยกเลิกการแก้ไข"; case .it: return "Modifica annullata"; case .pl: return "Anulowano edycję"; case .en: return p }
         case "canceled creation of":
-            switch locale { case .zhHans: return "已取消创建"; case .zhHant: return "已取消建立"; case .ja: return "作成キャンセル"; case .tr: return "Oluşturma iptal"; case .vi: return "Đã hủy tạo"; case .ko: return "생성 취소"; case .ptBR: return "Criação cancelada"; case .ru: return "Создание отменено"; case .es: return "Creación cancelada"; case .de: return "Erstellung abgebr."; case .fr: return "Création annulée"; case .id: return "Pembuatan dibatalkan"; case .th: return "ยกเลิกการสร้าง"; case .en: return p }
+            switch locale { case .zhHans: return "已取消创建"; case .zhHant: return "已取消建立"; case .ja: return "作成キャンセル"; case .tr: return "Oluşturma iptal"; case .vi: return "Đã hủy tạo"; case .ko: return "생성 취소"; case .ptBR: return "Criação cancelada"; case .ru: return "Создание отменено"; case .es: return "Creación cancelada"; case .de: return "Erstellung abgebr."; case .fr: return "Création annulée"; case .id: return "Pembuatan dibatalkan"; case .th: return "ยกเลิกการสร้าง"; case .it: return "Creazione annullata"; case .pl: return "Anulowano tworzenie"; case .en: return p }
         case "canceled deletion of":
-            switch locale { case .zhHans: return "已取消删除"; case .zhHant: return "已取消刪除"; case .ja: return "削除キャンセル"; case .tr: return "Silme iptal"; case .vi: return "Đã hủy xóa"; case .ko: return "삭제 취소"; case .ptBR: return "Exclusão cancelada"; case .ru: return "Удаление отменено"; case .es: return "Eliminación cancelada"; case .de: return "Löschen abgebr."; case .fr: return "Suppression annulée"; case .id: return "Penghapusan dibatalkan"; case .th: return "ยกเลิกการลบ"; case .en: return p }
+            switch locale { case .zhHans: return "已取消删除"; case .zhHant: return "已取消刪除"; case .ja: return "削除キャンセル"; case .tr: return "Silme iptal"; case .vi: return "Đã hủy xóa"; case .ko: return "삭제 취소"; case .ptBR: return "Exclusão cancelada"; case .ru: return "Удаление отменено"; case .es: return "Eliminación cancelada"; case .de: return "Löschen abgebr."; case .fr: return "Suppression annulée"; case .id: return "Penghapusan dibatalkan"; case .th: return "ยกเลิกการลบ"; case .it: return "Eliminazione annullata"; case .pl: return "Anulowano usuwanie"; case .en: return p }
         default: return p
         }
     }
@@ -261,6 +281,8 @@ enum DesktopToolSummaryFormatter {
         case .fr: return count <= 1 ? "\(count) résultat" : "\(count) résultats"
         case .id: return "\(count) hasil"
         case .th: return "\(count) ผลลัพธ์"
+        case .it: return count == 1 ? "1 risultato" : "\(count) risultati"
+        case .pl: return "\(count) \(plPlural(count, one: "wynik", few: "wyniki", many: "wyników"))"
         case .en: return count == 1 ? "1 result" : "\(count) results"
         }
     }
@@ -280,6 +302,8 @@ enum DesktopToolSummaryFormatter {
         case .fr: return "… (\(count) \(count <= 1 ? "ligne masquée" : "lignes masquées") au-dessus)"
         case .id: return "… (\(count) baris di atas disembunyikan)"
         case .th: return "… (ซ่อนไว้ \(count) บรรทัดด้านบน)"
+        case .it: return "… (\(count) \(count == 1 ? "riga nascosta" : "righe nascoste") sopra)"
+        case .pl: return "… (ukryto \(count) \(plPlural(count, one: "wiersz", few: "wiersze", many: "wierszy")) powyżej)"
         case .en: return "… (\(count) \(count == 1 ? "line" : "lines") above hidden)"
         }
     }
@@ -317,6 +341,8 @@ enum DesktopToolSummaryFormatter {
             case .fr: return "Terminé"
             case .id: return "Selesai"
             case .th: return "เสร็จสิ้น"
+            case .it: return "Fine"
+            case .pl: return "Gotowe"
             case .en: return "Done"
             }
         }
@@ -434,6 +460,14 @@ enum DesktopToolSummaryFormatter {
                 if files > 0 { return "ไฟล์" }
                 if artifacts > 0 { return "อาร์ติแฟกต์" }
                 return ""
+            case .it:
+                if files > 0 { return (files + artifacts) == 1 ? "file" : "file" }
+                if artifacts > 0 { return artifacts == 1 ? "artefatto" : "artefatti" }
+                return ""
+            case .pl:
+                if files > 0 { return (files + artifacts) == 1 ? "plik" : "pliki" }
+                if artifacts > 0 { return artifacts == 1 ? "artefakt" : "artefakty" }
+                return ""
             case .en:
                 if files > 0 { return (files + artifacts) == 1 ? "file" : "files" }
                 if artifacts > 0 { return artifacts == 1 ? "artifact" : "artifacts" }
@@ -471,6 +505,10 @@ enum DesktopToolSummaryFormatter {
                 parts.append(noun.isEmpty ? "Menjelajahi" : "Menjelajahi \(noun)")
             case .th:
                 parts.append(noun.isEmpty ? "สำรวจแล้ว" : "สำรวจ\(noun)")
+            case .it:
+                parts.append(noun.isEmpty ? "Esplorato" : "Esplorato \(noun)")
+            case .pl:
+                parts.append(noun.isEmpty ? "Przejrzano" : "Przejrzano \(noun)")
             case .en:
                 parts.append(noun.isEmpty ? "Explored" : "Explored \(noun)")
             }
@@ -509,6 +547,12 @@ enum DesktopToolSummaryFormatter {
                 parts.append("\(verb) perintah")
             case .th:
                 parts.append("รันคำสั่ง")
+            case .it:
+                let verb = parts.isEmpty ? "Eseguito" : "eseguito"
+                parts.append("\(verb) \(terminalCount == 1 ? "comando" : "comandi")")
+            case .pl:
+                let verb = parts.isEmpty ? "Uruchomiono" : "uruchomiono"
+                parts.append("\(verb) \(terminalCount == 1 ? "polecenie" : "polecenia")")
             case .en:
                 let verb = parts.isEmpty ? "Ran" : "ran"
                 parts.append("\(verb) \(terminalCount == 1 ? "command" : "commands")")
@@ -552,6 +596,12 @@ enum DesktopToolSummaryFormatter {
                 parts.append(noun.isEmpty ? "\(verb) file" : "\(verb) \(noun)")
             case .th:
                 parts.append(noun.isEmpty ? "แก้ไขไฟล์" : "แก้ไข\(noun)")
+            case .it:
+                let verb = parts.isEmpty ? "Modificato" : "modificato"
+                parts.append(noun.isEmpty ? "\(verb) file" : "\(verb) \(noun)")
+            case .pl:
+                let verb = parts.isEmpty ? "Edytowano" : "edytowano"
+                parts.append(noun.isEmpty ? "\(verb) pliki" : "\(verb) \(noun)")
             case .en:
                 let verb = parts.isEmpty ? "Edited" : "edited"
                 parts.append(noun.isEmpty ? "\(verb) files" : "\(verb) \(noun)")
@@ -562,7 +612,7 @@ enum DesktopToolSummaryFormatter {
             switch locale {
             case .zhHans, .zhHant: return parts.joined(separator: "、")
             case .ja: return parts.joined(separator: "・")
-            case .en, .tr, .vi, .ko, .ptBR, .ru, .es, .de, .fr, .id, .th: return parts.joined(separator: ", ")
+            case .en, .tr, .vi, .ko, .ptBR, .ru, .es, .de, .fr, .id, .th, .it, .pl: return parts.joined(separator: ", ")
             }
         }
 
@@ -580,6 +630,8 @@ enum DesktopToolSummaryFormatter {
         case .fr: return effectiveToolCount <= 1 ? "\(effectiveToolCount) action terminée" : "\(effectiveToolCount) actions terminées"
         case .id: return "Menyelesaikan \(effectiveToolCount) tindakan"
         case .th: return "เสร็จสิ้น \(effectiveToolCount) รายการ"
+        case .it: return effectiveToolCount == 1 ? "1 azione completata" : "\(effectiveToolCount) azioni completate"
+        case .pl: return "Wykonano \(effectiveToolCount) \(plPlural(effectiveToolCount, one: "akcję", few: "akcje", many: "akcji"))"
         case .en: return effectiveToolCount == 1 ? "Completed 1 action" : "Completed \(effectiveToolCount) actions"
         }
     }

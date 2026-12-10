@@ -194,7 +194,16 @@ function isSendTimeoutOrDispatchedError(e) {
     m.includes("sampai di server") ||
     m.includes("หมดเวลา") ||
     m.includes("เกินกำหนดเวลา") ||
-    m.includes("ถึงเซิร์ฟเวอร์แล้ว")
+    m.includes("ถึงเซิร์ฟเวอร์แล้ว") ||
+    m.includes("tempo scaduto") ||
+    m.includes("scaduto") ||
+    m.includes("raggiunto il server") ||
+    m.includes("przekroczono limit czasu") ||
+    m.includes("upłynął limit czasu") ||
+    m.includes("limit czasu") ||
+    m.includes("dotarło do serwera") ||
+    m.includes("dotarła do serwera") ||
+    m.includes("dotarł do serwera")
   );
 }
 

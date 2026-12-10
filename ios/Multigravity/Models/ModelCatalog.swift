@@ -787,7 +787,7 @@ public enum ModelDefaultsLogic {
             case .zhHans: mapped = "极高"
             case .zhHant: mapped = "極高"
             case .ja: mapped = "最高"
-            case .en, .tr, .vi, .ko, .ptBR, .ru, .es, .de, .fr, .id, .th: mapped = nil
+            case .en, .tr, .vi, .ko, .ptBR, .ru, .es, .de, .fr, .id, .th, .it, .pl: mapped = nil
             }
         case "think", "thinking":
             mapped = "思考"

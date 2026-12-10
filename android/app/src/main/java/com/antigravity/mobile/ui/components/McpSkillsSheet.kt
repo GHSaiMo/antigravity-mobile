@@ -2334,7 +2334,8 @@ private fun McpServerCard(
             L10n.AppLang.KO -> "플러그인"
             L10n.AppLang.RU -> "Плагин"
             L10n.AppLang.TH -> "ปลั๊กอิน"
-            L10n.AppLang.PT_BR, L10n.AppLang.ES, L10n.AppLang.DE, L10n.AppLang.FR, L10n.AppLang.ID, L10n.AppLang.EN -> "Plugin"
+            L10n.AppLang.PL -> "Wtyczka"
+            L10n.AppLang.PT_BR, L10n.AppLang.ES, L10n.AppLang.DE, L10n.AppLang.FR, L10n.AppLang.ID, L10n.AppLang.IT, L10n.AppLang.EN -> "Plugin"
         }
         val subtitleLine = when {
             pluginLabel.isNotEmpty() && endpointLabel.isNotEmpty() -> "$pluginSingular · $pluginLabel · $endpointLabel"

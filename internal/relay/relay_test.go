@@ -1875,8 +1875,8 @@ func TestRelayServer_DefaultStreamCapAndTieredReadTimeout(t *testing.T) {
 	}
 }
 
-func TestRelayOfflineHTML_14LangParity(t *testing.T) {
-	// 1. Official auto-heal offline HTML includes zh-mo, in- -> id, and all 14 locales
+func TestRelayOfflineHTML_16LangParity(t *testing.T) {
+	// 1. Official auto-heal offline HTML includes zh-mo, in- -> id, and all 16 locales
 	rrOfficial := httptest.NewRecorder()
 	writeOfflineAutoHealHTML(rrOfficial, "a1b2c3d4", "r-a1b2c3d4.tw2.multigravity.app")
 	officialHTML := rrOfficial.Body.String()
@@ -1886,13 +1886,15 @@ func TestRelayOfflineHTML_14LangParity(t *testing.T) {
 		"Recherche d'un nœud Relay actif",
 		"Mencari node Relay aktif",
 		"กำลังค้นหาโหนด Relay ที่ออนไลน์",
+		"Ricerca di un nodo Relay attivo",
+		"Wyszukiwanie aktywnego węzła Relay",
 	} {
 		if !strings.Contains(officialHTML, want) {
 			t.Errorf("writeOfflineAutoHealHTML missing %q", want)
 		}
 	}
 
-	// 2. Self-hosted BYO-Relay offline HTML includes all 14 locales + zh-mo + in- -> id
+	// 2. Self-hosted BYO-Relay offline HTML includes all 16 locales + zh-mo + in- -> id
 	rrSelf := httptest.NewRecorder()
 	writeSelfHostedOfflineHTML(rrSelf, "r-a1b2c3d4.relay.example.com")
 	selfHTML := rrSelf.Body.String()
@@ -1912,6 +1914,8 @@ func TestRelayOfflineHTML_14LangParity(t *testing.T) {
 		"passerelle auto-hébergée",
 		"Gateway self-hosted ini sedang offline",
 		"ไม่พบ Gateway ที่ออนไลน์บน Relay ที่โฮสต์เองนี้",
+		"Questo gateway self-hosted è attualmente offline",
+		"Ten własny gateway (self-hosted) jest obecnie offline",
 	} {
 		if !strings.Contains(selfHTML, want) {
 			t.Errorf("writeSelfHostedOfflineHTML missing %q", want)

@@ -348,6 +348,22 @@ func TestOutputPairingSessionWithOptions(t *testing.T) {
 			wantOpened:  "เปิดคิวอาร์โค้ดจับคู่ในเบราว์เซอร์แล้ว",
 			wantCode:    "รหัสจับคู่:",
 		},
+		{
+			name:        "italian locale writes Italian offline HTML card and Italian CLI output",
+			lang:        i18n.LangIt,
+			wantHTML:    `lang="it"`,
+			wantHeading: "Scansiona per associare Multigravity",
+			wantOpened:  "Codice QR di associazione aperto nel browser",
+			wantCode:    "Codice di associazione:",
+		},
+		{
+			name:        "polish locale writes Polish offline HTML card and Polish CLI output",
+			lang:        i18n.LangPl,
+			wantHTML:    `lang="pl"`,
+			wantHeading: "Zeskanuj, aby sparować Multigravity",
+			wantOpened:  "Otwarto wyraźny kod QR parowania w przeglądarce",
+			wantCode:    "Kod parowania:",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			origLang := i18n.GetLang()

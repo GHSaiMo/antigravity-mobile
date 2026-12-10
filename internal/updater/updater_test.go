@@ -288,8 +288,10 @@ func TestInspectSelfUpdateCapabilityForLang_FourLocales(t *testing.T) {
 		{"id", "build pengembangan", "build sementara"},
 		{"in-ID", "build pengembangan", "build sementara"},
 		{"th", "บิลด์สำหรับนักพัฒนา", "บิลด์ชั่วคราว"},
+		{"it-IT", "build di sviluppo", "build temporanea"},
+		{"pl-PL", "kompilację deweloperską", "tymczasowej kompilacji"},
 		{"en", "development build", "temporary build"},
-		{"it-IT", "development build", "temporary build"},
+		{"nl-NL", "development build", "temporary build"},
 	} {
 		capDev := InspectSelfUpdateCapabilityForLang(fakeBin, "dev", tc.lang)
 		if capDev.CanUpdate || !strings.Contains(capDev.Reason, tc.wantDev) {

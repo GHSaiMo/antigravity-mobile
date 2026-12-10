@@ -7052,6 +7052,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "Action requise"
         case .id: return "Perlu tindakan"
         case .th: return "ต้องดำเนินการ"
+        case .it: return "Azione richiesta"
+        case .pl: return "Wymagana akcja"
         case .en: return "Action required"
         }
     }
@@ -7071,6 +7073,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "Action"
         case .id: return "Tindakan"
         case .th: return "รอยืนยัน"
+        case .it: return "Azione"
+        case .pl: return "Akcja"
         case .en: return "Action"
         }
     }
@@ -7090,6 +7094,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "Erreur"
         case .id: return "Error"
         case .th: return "ผิดพลาด"
+        case .it: return "Errore"
+        case .pl: return "Błąd"
         case .en: return "Error"
         }
     }
@@ -7109,6 +7115,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "En cours"
         case .id: return "Berjalan"
         case .th: return "กำลังทำงาน"
+        case .it: return "In corso"
+        case .pl: return "W toku"
         case .en: return "Working"
         }
     }
@@ -7128,6 +7136,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "Commande en cours"
         case .id: return "Menjalankan perintah"
         case .th: return "กำลังรันคำสั่ง"
+        case .it: return "Esecuzione comando"
+        case .pl: return "Wykonywanie polecenia"
         case .en: return "Running command"
         }
     }
@@ -7146,6 +7156,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "BROUILLON"
         case .id: return "DRAF"
         case .th: return "ฉบับร่าง"
+        case .it: return "BOZZA"
+        case .pl: return "SZKIC"
         case .en: return "DRAFT"
         }
     }
@@ -7164,6 +7176,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "Ignoré"
         case .id: return "Diabaikan"
         case .th: return "ละเว้นแล้ว"
+        case .it: return "Ignorato"
+        case .pl: return "Zignorowano"
         case .en: return "Ignored"
         }
     }
@@ -7182,6 +7196,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "Arrêté"
         case .id: return "Dihentikan"
         case .th: return "หยุดแล้ว"
+        case .it: return "Fermato"
+        case .pl: return "Zatrzymano"
         case .en: return "Stopped"
         }
     }
@@ -7201,6 +7217,8 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .fr: return "File \(count)"
         case .id: return "Antrean \(count)"
         case .th: return "คิว \(count)"
+        case .it: return "Coda \(count)"
+        case .pl: return "Kolejka \(count)"
         case .en: return "Queue \(count)"
         }
     }
@@ -7222,6 +7240,8 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .fr: return "Approuver"
             case .id: return "Setujui"
             case .th: return "อนุมัติ"
+            case .it: return "Approva"
+            case .pl: return "Zatwierdź"
             case .en: return "Approve"
             }
         case "question":
@@ -7238,6 +7258,8 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .fr: return "Question"
             case .id: return "Pertanyaan"
             case .th: return "คำถาม"
+            case .it: return "Domanda"
+            case .pl: return "Pytanie"
             case .en: return "Question"
             }
         case "proceed":
@@ -7255,6 +7277,8 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .fr: return short ? "Plan" : "Voir le plan"
             case .id: return short ? "Rencana" : "Tinjau rencana"
             case .th: return short ? "แผน" : "ตรวจแผน"
+            case .it: return short ? "Piano" : "Rivedi piano"
+            case .pl: return short ? "Plan" : "Przejrzyj plan"
             case .en: return "Review Plan"
             }
         default:

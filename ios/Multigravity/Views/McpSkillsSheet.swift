@@ -2285,7 +2285,9 @@ public struct McpSkillsSheet: View {
         _ de: String,
         _ fr: String,
         _ id: String,
-        _ th: String
+        _ th: String,
+        _ it: String,
+        _ pl: String
     ) -> String {
         switch AppUILanguage.current {
         case .zhHans: return zh
@@ -2301,6 +2303,8 @@ public struct McpSkillsSheet: View {
         case .fr: return fr
         case .id: return id
         case .th: return th
+        case .it: return it
+        case .pl: return pl
         case .en: return en
         }
     }
@@ -2327,7 +2331,9 @@ public struct McpSkillsSheet: View {
                             "GitHub-Repos, Issues und Pull Requests durchsuchen",
                             "Rechercher dépôts, issues et pull requests sur GitHub",
                             "Cari repositori, issue, dan pull request di GitHub",
-                            "ค้นหารีโพซิทอรี Issue และ Pull Request บน GitHub"
+                            "ค้นหารีโพซิทอรี Issue และ Pull Request บน GitHub",
+                            "Cerca repository, issue e pull request su GitHub",
+                            "Przeszukuj repozytoria, zgłoszenia i pull requesty na GitHubie"
                         ),
                         serverName: "github",
                         jsonSchemaString: "{\"properties\":{\"query\":{\"type\":\"string\",\"description\":\"Search query\"}},\"required\":[\"query\"]}"
@@ -2348,7 +2354,9 @@ public struct McpSkillsSheet: View {
                             "Dateiinhalte nach Branch und Pfad aus einem Repository lesen",
                             "Lire le contenu d'un fichier par branche et chemin dans un dépôt",
                             "Baca isi file sumber berdasarkan branch dan path di repositori",
-                            "อ่านเนื้อหาไฟล์ซอร์สโค้ดตาม branch และ path ในรีโพซิทอรี"
+                            "อ่านเนื้อหาไฟล์ซอร์สโค้ดตาม branch และ path ในรีโพซิทอรี",
+                            "Leggi il contenuto di un file per Branch e percorso nel repository",
+                            "Odczytaj zawartość pliku według Branch i ścieżki w repozytorium"
                         ),
                         serverName: "github",
                         jsonSchemaString: "{\"properties\":{\"owner\":{\"type\":\"string\"},\"repo\":{\"type\":\"string\"},\"path\":{\"type\":\"string\"}},\"required\":[\"owner\",\"repo\",\"path\"]}"
@@ -2369,7 +2377,9 @@ public struct McpSkillsSheet: View {
                     "GitHub-Suche und Pull-Request-Werkzeuge",
                     "Outils de recherche GitHub et d'intégration des PR",
                     "Perangkat pencarian repositori dan integrasi PR GitHub",
-                    "ชุดเครื่องมือค้นหารีโพและทำงานร่วมกับ PR บน GitHub"
+                    "ชุดเครื่องมือค้นหารีโพและทำงานร่วมกับ PR บน GitHub",
+                    "Strumenti di ricerca repository e integrazione PR su GitHub",
+                    "Narzędzia wyszukiwania repozytoriów i integracji PR na GitHubie"
                 )
             ),
             McpServerState(
@@ -2392,7 +2402,9 @@ public struct McpSkillsSheet: View {
                             "Aktuelle Wetterdaten für eine Stadt abrufen",
                             "Obtenir la météo en temps réel pour une ville donnée",
                             "Ambil informasi cuaca terkini untuk kota tertentu",
-                            "ดึงข้อมูลสภาพอากาศแบบเรียลไทม์ของเมืองที่ระบุ"
+                            "ดึงข้อมูลสภาพอากาศแบบเรียลไทม์ของเมืองที่ระบุ",
+                            "Ottieni le condizioni meteo attuali per una città",
+                            "Pobierz aktualną pogodę dla wybranego miasta"
                         ),
                         serverName: "weather",
                         jsonSchemaString: "{\"properties\":{\"city\":{\"type\":\"string\",\"description\":\"City name\"}},\"required\":[\"city\"]}"
@@ -2413,7 +2425,9 @@ public struct McpSkillsSheet: View {
                     "Globaler Echtzeit-Wetter- und Vorhersagedienst",
                     "Service mondial de météo en direct et prévisions",
                     "Layanan cuaca real-time dan prakiraan global",
-                    "บริการตรวจสอบสภาพอากาศเรียลไทม์และพยากรณ์ทั่วโลก"
+                    "บริการตรวจสอบสภาพอากาศเรียลไทม์และพยากรณ์ทั่วโลก",
+                    "Servizio globale meteo in tempo reale e previsioni",
+                    "Globalna usługa aktualnej pogody i prognoz"
                 )
             ),
             McpServerState(
@@ -2436,7 +2450,9 @@ public struct McpSkillsSheet: View {
                             "Schreibgeschützte EXPLAIN-ANALYZE-Abfrageanalyse ausführen",
                             "Exécuter un diagnostic EXPLAIN ANALYZE en lecture seule",
                             "Jalankan diagnostik rencana kueri EXPLAIN ANALYZE baca-saja",
-                            "รันการวิเคราะห์แผนคิวรี EXPLAIN ANALYZE แบบอ่านอย่างเดียว"
+                            "รันการวิเคราะห์แผนคิวรี EXPLAIN ANALYZE แบบอ่านอย่างเดียว",
+                            "Esegui diagnostica piano di query EXPLAIN ANALYZE in sola lettura",
+                            "Uruchom diagnostykę planu zapytania EXPLAIN ANALYZE tylko do odczytu"
                         ),
                         serverName: "postgres",
                         jsonSchemaString: "{\"properties\":{\"sql\":{\"type\":\"string\"}},\"required\":[\"sql\"]}"
@@ -2457,7 +2473,9 @@ public struct McpSkillsSheet: View {
                     "Schreibgeschützter PostgreSQL-Schema- und Abfrageplan-Inspektor",
                     "Inspecteur en lecture seule de schémas et plans PostgreSQL",
                     "Inspektor skema dan rencana kueri PostgreSQL baca-saja",
-                    "ตัวตรวจสอบสคีมาและแผนคิวรี PostgreSQL แบบอ่านอย่างเดียว"
+                    "ตัวตรวจสอบสคีมาและแผนคิวรี PostgreSQL แบบอ่านอย่างเดียว",
+                    "Ispettore in sola lettura di schemi e piani di query PostgreSQL",
+                    "Inspektor schematów i planów zapytań PostgreSQL tylko do odczytu"
                 )
             )
         ]
@@ -2478,7 +2496,9 @@ public struct McpSkillsSheet: View {
                     "Automatisierte Datenvisualisierung und Diagrammerstellung",
                     "Visualisation automatique de données et création de graphiques",
                     "Visualisasi data otomatis dan pembuatan grafik",
-                    "สร้างกราฟและแสดงผลข้อมูลหลายมิติอัตโนมัติ"
+                    "สร้างกราฟและแสดงผลข้อมูลหลายมิติอัตโนมัติ",
+                    "Visualizzazione automatica dei dati e creazione di grafici",
+                    "Automatyczna wizualizacja danych i generowanie wykresów"
                 ),
                 path: "builtin/skills/chart-generator/SKILL.md",
                 content: Self.demoT(
@@ -2495,7 +2515,9 @@ public struct McpSkillsSheet: View {
                     "# Chart Generator\nErzeugt interaktive Diagramme direkt aus strukturierten Daten.",
                     "# Chart Generator\nGénère des graphiques interactifs directement depuis des données structurées.",
                     "# Chart Generator\nMerender grafik interaktif langsung dari kumpulan data terstruktur.",
-                    "# Chart Generator\nสร้างกราฟแบบโต้ตอบโดยตรงจากชุดข้อมูลที่มีโครงสร้าง"
+                    "# Chart Generator\nสร้างกราฟแบบโต้ตอบโดยตรงจากชุดข้อมูลที่มีโครงสร้าง",
+                    "# Chart Generator\nGenera grafici interattivi direttamente da dataset strutturati.",
+                    "# Chart Generator\nRenderuje interaktywne wykresy bezpośrednio ze zbiorów danych strukturalnych."
                 )
             ),
             SkillInfo(
@@ -2514,7 +2536,9 @@ public struct McpSkillsSheet: View {
                     "SQL-Abfrageoptimierung und Ausführungsplan-Diagnose",
                     "Optimisation de requêtes SQL et diagnostic des plans d'exécution",
                     "Optimasi kueri SQL dan diagnostik rencana eksekusi",
-                    "ปรับแต่งคิวรี SQL และวินิจฉัยแผนการทำงาน"
+                    "ปรับแต่งคิวรี SQL และวินิจฉัยแผนการทำงาน",
+                    "Ottimizzazione query SQL e diagnostica dei piani di esecuzione",
+                    "Optymalizacja zapytań SQL i diagnostyka planów wykonania"
                 ),
                 path: "builtin/skills/sql-inspector/SKILL.md",
                 content: Self.demoT(
@@ -2531,7 +2555,9 @@ public struct McpSkillsSheet: View {
                     "# SQL Inspector\nAnalysiert langsame SQL-Abfragen und empfiehlt sichere Indizes.",
                     "# SQL Inspector\nAnalyse les requêtes SQL lentes et recommande des index sûrs.",
                     "# SQL Inspector\nMenganalisis kueri SQL lambat dan menyarankan strategi indeks yang aman.",
-                    "# SQL Inspector\nวิเคราะห์คิวรี SQL ที่ช้าและแนะนำแนวทางสร้างดัชนีอย่างปลอดภัย"
+                    "# SQL Inspector\nวิเคราะห์คิวรี SQL ที่ช้าและแนะนำแนวทางสร้างดัชนีอย่างปลอดภัย",
+                    "# SQL Inspector\nAnalizza le query SQL lente e consiglia strategie di indicizzazione sicure.",
+                    "# SQL Inspector\nAnalizuje wolne zapytania SQL i rekomenduje bezpieczne strategie indeksowania."
                 )
             ),
             SkillInfo(
@@ -2550,7 +2576,9 @@ public struct McpSkillsSheet: View {
                     "Statisches Audit für Swift-6-Nebenläufigkeit und Actor-Isolation",
                     "Audit statique de la concurrence Swift 6 et de l'isolation des acteurs",
                     "Audit statis konkurensi Swift 6 dan isolasi Actor",
-                    "ตรวจสอบความพร้อมกันของ Swift 6 และการแยก Actor แบบคงที่"
+                    "ตรวจสอบความพร้อมกันของ Swift 6 และการแยก Actor แบบคงที่",
+                    "Audit statico della concorrenza Swift 6 e isolamento degli Actor",
+                    "Statyczny audyt współbieżności Swift 6 i izolacji aktorów"
                 ),
                 path: "config/skills/swift-concurrency-audit/SKILL.md",
                 content: Self.demoT(
@@ -2567,7 +2595,9 @@ public struct McpSkillsSheet: View {
                     "# Swift Concurrency Audit\nPrüft @MainActor-Isolation, Sendable-Konformität und Task-Abbruch.",
                     "# Swift Concurrency Audit\nVérifie l'isolation @MainActor, la conformité Sendable et l'annulation des tâches.",
                     "# Swift Concurrency Audit\nMemverifikasi isolasi @MainActor, kepatuhan Sendable, dan pembatalan tugas.",
-                    "# Swift Concurrency Audit\nตรวจสอบการแยก @MainActor ความสอดคล้องของ Sendable และการส่งต่อการยกเลิกงาน"
+                    "# Swift Concurrency Audit\nตรวจสอบการแยก @MainActor ความสอดคล้องของ Sendable และการส่งต่อการยกเลิกงาน",
+                    "# Swift Concurrency Audit\nVerifica isolamento @MainActor, conformità Sendable e cancellazione dei task.",
+                    "# Swift Concurrency Audit\nWeryfikuje izolację @MainActor, zgodność z Sendable i propagację anulowania zadań."
                 )
             )
         ]

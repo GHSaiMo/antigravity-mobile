@@ -1418,7 +1418,7 @@ func parseSidecarEventRecord(id, sidecarID, friendlyName string, fallbackTime ti
 	}
 
 	status := "success"
-	msg := i18n.T14For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı", "Tự động hóa đã hoàn tất", "자동화 실행 완료", "Automação concluída", "Автоматизация завершена", "Automatización completada", "Automatisierung abgeschlossen", "Automatisation terminée", "Otomatisasi selesai", "การทำงานอัตโนมัติเสร็จสมบูรณ์")
+	msg := i18n.T16For(resolvedLang, "自动化执行完成", "自動化執行完成", "Automation completed", "オートメーション実行完了", "Otomasyon tamamlandı", "Tự động hóa đã hoàn tất", "자동화 실행 완료", "Automação concluída", "Автоматизация завершена", "Automatización completada", "Automatisierung abgeschlossen", "Automatisation terminée", "Otomatisasi selesai", "การทำงานอัตโนมัติเสร็จสมบูรณ์", "Automazione completata", "Automatyzacja zakończona")
 	if strings.TrimSpace(raw.Error) != "" {
 		status = "error"
 		msg = raw.Error

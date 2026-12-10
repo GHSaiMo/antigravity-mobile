@@ -142,6 +142,8 @@ fun StatusBadge(
                 L10n.AppLang.FR -> "Cmd en cours"
                 L10n.AppLang.ID -> "Perintah aktif"
                 L10n.AppLang.TH -> "กำลังรันคำสั่ง"
+                L10n.AppLang.IT -> "Cmd attivo"
+                L10n.AppLang.PL -> "Trwa polec."
                 L10n.AppLang.EN -> "Running cmd"
             },
             isTerminal = true

@@ -44,6 +44,10 @@ func TestLocalizeMainJSCheckedPassesThroughAndTranslates(t *testing.T) {
 		{i18n.LangId, `x="Sedang berpikir..."`},
 		{"in-ID", `x="Sedang berpikir..."`},
 		{i18n.LangTh, `x="กำลังคิด..."`},
+		{i18n.LangIt, `x="Riflessione..."`},
+		{"it-CH", `x="Riflessione..."`},
+		{i18n.LangPl, `x="Myśli..."`},
+		{"pl-PL", `x="Myśli..."`},
 	} {
 		got := localizeMainJSCheckedForLang(in, tc.lang)
 		if string(got) != tc.want {
@@ -69,9 +73,11 @@ func TestL10nDesktopBundleParityFrIdTh(t *testing.T) {
 		{"fr", l10nExactPatchesFr, l10nPatchesFr, l10nAnywhereFr, l10nUIPropFr, l10nSafeFr, l10nHeaderPropFr},
 		{"id", l10nExactPatchesId, l10nPatchesId, l10nAnywhereId, l10nUIPropId, l10nSafeId, l10nHeaderPropId},
 		{"th", l10nExactPatchesTh, l10nPatchesTh, l10nAnywhereTh, l10nUIPropTh, l10nSafeTh, l10nHeaderPropTh},
+		{"it", l10nExactPatchesIt, l10nPatchesIt, l10nAnywhereIt, l10nUIPropIt, l10nSafeIt, l10nHeaderPropIt},
+		{"pl", l10nExactPatchesPl, l10nPatchesPl, l10nAnywherePl, l10nUIPropPl, l10nSafePl, l10nHeaderPropPl},
 	}
 
-	forbidden := []string{"reverse proxy", "proxy inverse", "反代", "封号", "account ban", "pilule", "gélule", "capsule"}
+	forbidden := []string{"reverse proxy", "proxy inverse", "proxy inverso", "odwrotne proxy", "反代", "封号", "account ban", "blocco account", "blokada konta", "pilule", "gélule", "capsule"}
 	hasHan := func(s string) bool {
 		for _, r := range s {
 			if unicode.Is(unicode.Han, r) {

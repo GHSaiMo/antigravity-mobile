@@ -897,6 +897,22 @@ public struct ChatActivityFloatingHubView: View {
                 return "งาน \(taskCount)"
             }
             return "Subagent \(activeSubCount)"
+        case .it:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Attività \(taskCount) · Agenti \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Attività \(taskCount)"
+            }
+            return "Subagent \(activeSubCount)"
+        case .pl:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Zadania \(taskCount) · Agenci \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Zadania \(taskCount)"
+            }
+            return "Subagenci \(activeSubCount)"
         case .en:
             if taskCount > 0 && activeSubCount > 0 {
                 return "Tasks \(taskCount) · Agents \(activeSubCount)"
@@ -1975,6 +1991,8 @@ public enum SubagentTypeLocalizer {
             case .fr: return "Navigateur"
             case .id: return "Peramban"
             case .th: return "เบราว์เซอร์"
+            case .it: return "Browser"
+            case .pl: return "Przeglądarka"
             case .en: return raw
             }
         case "research":
@@ -1992,6 +2010,8 @@ public enum SubagentTypeLocalizer {
             case .fr: return "Recherche"
             case .id: return "Riset"
             case .th: return "ค้นคว้า"
+            case .it: return "Ricerca"
+            case .pl: return "Badania"
             case .en: return raw
             }
         case "self":
@@ -2009,6 +2029,8 @@ public enum SubagentTypeLocalizer {
             case .fr: return "Général"
             case .id: return "Umum"
             case .th: return "ทั่วไป"
+            case .it: return "Generale"
+            case .pl: return "Ogólny"
             case .en: return raw
             }
         case "image-generator", "image_generator":
@@ -2026,6 +2048,8 @@ public enum SubagentTypeLocalizer {
             case .fr: return "Image"
             case .id: return "Gambar"
             case .th: return "รูปภาพ"
+            case .it: return "Immagine"
+            case .pl: return "Obraz"
             case .en: return raw
             }
         default:

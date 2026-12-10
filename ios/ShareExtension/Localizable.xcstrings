@@ -86,6 +86,18 @@
             "state" : "translated",
             "value" : "ปิด"
           }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chiudi"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zamknij"
+          }
         }
       }
     },
@@ -173,6 +185,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "สลับไปที่ Multigravity เพื่อเลือกแชทที่ต้องการส่ง"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Passa a Multigravity per scegliere una conversazione"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Przejdź do Multigravity, aby wybrać rozmowę"
           }
         }
       }
@@ -262,6 +286,18 @@
             "state" : "translated",
             "value" : "เสร็จสิ้น"
           }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fine"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gotowe"
+          }
         }
       }
     },
@@ -349,6 +385,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "บันทึกไว้ใน Multigravity แล้ว"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salvato in Multigravity"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Zapisano w Multigravity"
           }
         }
       }
@@ -438,6 +486,18 @@
             "state" : "translated",
             "value" : "ไม่สามารถบันทึกเนื้อหาที่แชร์ได้"
           }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile salvare il contenuto condiviso"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie można zapisać udostępnionej treści"
+          }
         }
       }
     },
@@ -525,6 +585,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ไม่สามารถเข้าถึงพื้นที่จัดเก็บข้อมูลร่วมได้"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Impossibile accedere allo spazio condiviso"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie można uzyskać dostępu do współdzielonej przestrzeni"
           }
         }
       }
@@ -614,6 +686,18 @@
             "state" : "translated",
             "value" : "ไม่พบเนื้อหาที่แชร์ได้"
           }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nessun contenuto condivisibile trovato"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nie znaleziono treści do udostępnienia"
+          }
         }
       }
     },
@@ -701,6 +785,18 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "กำลังส่งไปยัง Multigravity…"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invio a Multigravity…"
+          }
+        },
+        "pl" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wysyłanie do Multigravity…"
           }
         }
       }

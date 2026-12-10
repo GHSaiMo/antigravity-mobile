@@ -73,7 +73,11 @@
     // id
     "batas waktu", "waktu habis", "habis waktu", "mencapai server", "sampai di server",
     // th
-    "หมดเวลา", "เกินกำหนดเวลา", "ถึงเซิร์ฟเวอร์แล้ว"
+    "หมดเวลา", "เกินกำหนดเวลา", "ถึงเซิร์ฟเวอร์แล้ว",
+    // it
+    "tempo scaduto", "scaduto", "raggiunto il server",
+    // pl
+    "przekroczono limit czasu", "upłynął limit czasu", "limit czasu", "dotarło do serwera", "dotarła do serwera", "dotarł do serwera"
   ];
 
   function isTimeoutMessage(raw) {
@@ -512,7 +516,15 @@
       lower.includes("ขีดจำกัด 64 mb") ||
       lower.includes("ขีดจำกัด 64mb") ||
       lower.includes("เกิน 64 mb") ||
-      lower.includes("เกิน 64mb");
+      lower.includes("เกิน 64mb") ||
+      lower.includes("limite di 64 mb") ||
+      lower.includes("limite di 64mb") ||
+      lower.includes("limite relay di 64") ||
+      lower.includes("limite del relay di 64") ||
+      lower.includes("limit relay 64") ||
+      lower.includes("limit 64 mb") ||
+      lower.includes("limit 64mb") ||
+      lower.includes("przekracza limit 64");
 
     if (isRelay64Limit) {
       return {
@@ -733,6 +745,19 @@
       lower.includes("การเชื่อมต่อเครือข่ายขัดข้อง") ||
       lower.includes("การเชื่อมต่อเครือข่ายขาดหาย") ||
       lower.includes("เครือข่ายขัดข้อง") ||
+      lower.includes("non in linea") ||
+      lower.includes("errore di rete") ||
+      lower.includes("impossibile connettersi") ||
+      lower.includes("connessione di rete interrotta") ||
+      lower.includes("nessuna connessione") ||
+      lower.includes("brak sieci") ||
+      lower.includes("błąd sieci") ||
+      lower.includes("nie można połączyć") ||
+      lower.includes("połączenie sieciowe przerwane") ||
+      lower.includes("połączenie sieciowe zostało przerwane") ||
+      lower.includes("połączenie zostało przerwane") ||
+      lower.includes("brak połączenia") ||
+      lower.includes("tryb offline") ||
       isTimeoutMessage(lower)
     ) {
       return {

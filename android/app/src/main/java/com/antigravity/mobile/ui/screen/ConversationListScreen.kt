@@ -2842,6 +2842,8 @@ private fun ConversationListContent(
                                 L10n.AppLang.FR -> if (hiddenPendingApprovalCount == 1) "1 approbation en attente ailleurs" else "$hiddenPendingApprovalCount approbations en attente ailleurs"
                                 L10n.AppLang.ID -> "$hiddenPendingApprovalCount persetujuan tertunda di Workspace lain"
                                 L10n.AppLang.TH -> "รออนุมัติ $hiddenPendingApprovalCount รายการในเวิร์กสเปซอื่น"
+                                L10n.AppLang.IT -> if (hiddenPendingApprovalCount == 1) "1 approvazione in attesa altrove" else "$hiddenPendingApprovalCount approvazioni in attesa altrove"
+                                L10n.AppLang.PL -> "${L10n.plPlural(hiddenPendingApprovalCount, "zatwierdzenie oczekuje", "zatwierdzenia oczekują", "zatwierdzeń oczekuje")} w innych obszarach"
                                 L10n.AppLang.ZH_HANT -> "其他工作區有 $hiddenPendingApprovalCount 個待審核"
                                 L10n.AppLang.ZH -> "其他工作区有 $hiddenPendingApprovalCount 个待审批"
                             },
@@ -2866,6 +2868,8 @@ private fun ConversationListContent(
                                 L10n.AppLang.FR -> "Voir ›"
                                 L10n.AppLang.ID -> "Lihat ›"
                                 L10n.AppLang.TH -> "ดู ›"
+                                L10n.AppLang.IT -> "Mostra ›"
+                                L10n.AppLang.PL -> "Pokaż ›"
                                 L10n.AppLang.ZH_HANT -> "檢視 ›"
                                 L10n.AppLang.ZH -> "查看 ›"
                             },

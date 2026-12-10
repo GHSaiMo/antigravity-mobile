@@ -142,7 +142,9 @@ object DisplayCurrencyFormatter {
             com.antigravity.mobile.ui.util.L10n.AppLang.KO -> "KRW"
             com.antigravity.mobile.ui.util.L10n.AppLang.DE,
             com.antigravity.mobile.ui.util.L10n.AppLang.FR,
-            com.antigravity.mobile.ui.util.L10n.AppLang.ES -> "EUR"
+            com.antigravity.mobile.ui.util.L10n.AppLang.ES,
+            com.antigravity.mobile.ui.util.L10n.AppLang.IT,
+            com.antigravity.mobile.ui.util.L10n.AppLang.PL -> "EUR"
             com.antigravity.mobile.ui.util.L10n.AppLang.TH -> "THB"
             com.antigravity.mobile.ui.util.L10n.AppLang.VI -> "VND"
             com.antigravity.mobile.ui.util.L10n.AppLang.TR -> "TRY"

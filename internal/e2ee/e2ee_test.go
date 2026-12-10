@@ -1260,7 +1260,7 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 	}
 }
 
-func TestHandleRPC_PayloadTooLarge_14LangParity(t *testing.T) {
+func TestHandleRPC_PayloadTooLarge_16LangParity(t *testing.T) {
 	key := make([]byte, KeySize)
 	const devID = "dev_payload_l10n"
 	h := &Handler{
@@ -1297,7 +1297,9 @@ func TestHandleRPC_PayloadTooLarge_14LangParity(t *testing.T) {
 		{"id-ID", "batas 64 MB per file", true},
 		{"in-ID", "batas 64 MB per file", true},
 		{"th-TH", "จำกัดขนาดไฟล์ละ 64 MB", true},
-		{"it-IT", "64 MB per-file limit", true},
+		{"it-IT", "limite di 64 MB per file", true},
+		{"pl-PL", "limit 64 MB na plik", true},
+		{"nl-NL", "64 MB per-file limit", true},
 	}
 	for _, tc := range cases {
 		req := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(nil))

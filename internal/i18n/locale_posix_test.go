@@ -83,10 +83,24 @@ func TestDetectSystemLanguagePosixNeutralFallback(t *testing.T) {
 			want:      LangTh,
 		},
 		{
-			name:      "macOS LANG=C.UTF-8 defers to unsupported AppleLanguages as en",
+			name:      "macOS LANG=C.UTF-8 defers to it-IT AppleLanguages",
 			env:       map[string]string{"LANG": "C.UTF-8"},
 			isDarwin:  true,
 			macLocale: "it-IT",
+			want:      LangIt,
+		},
+		{
+			name:      "macOS LANG=C.UTF-8 defers to pl-PL AppleLanguages",
+			env:       map[string]string{"LANG": "C.UTF-8"},
+			isDarwin:  true,
+			macLocale: "pl-PL",
+			want:      LangPl,
+		},
+		{
+			name:      "macOS LANG=C.UTF-8 defers to unsupported AppleLanguages as en",
+			env:       map[string]string{"LANG": "C.UTF-8"},
+			isDarwin:  true,
+			macLocale: "nl-NL",
 			want:      LangEn,
 		},
 		{
@@ -111,10 +125,24 @@ func TestDetectSystemLanguagePosixNeutralFallback(t *testing.T) {
 			want:      LangEn,
 		},
 		{
-			name:      "macOS empty env with it-IT AppleLanguages returns en",
+			name:      "macOS empty env with it-IT AppleLanguages returns it",
 			env:       map[string]string{},
 			isDarwin:  true,
 			macLocale: "it-IT",
+			want:      LangIt,
+		},
+		{
+			name:      "macOS empty env with pl-PL AppleLanguages returns pl",
+			env:       map[string]string{},
+			isDarwin:  true,
+			macLocale: "pl-PL",
+			want:      LangPl,
+		},
+		{
+			name:      "macOS empty env with nl-NL AppleLanguages returns en",
+			env:       map[string]string{},
+			isDarwin:  true,
+			macLocale: "nl-NL",
 			want:      LangEn,
 		},
 		{

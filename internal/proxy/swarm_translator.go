@@ -79,6 +79,10 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Menunggu pesan baru", true
 		case "th":
 			return "รอข้อความใหม่", true
+		case "it":
+			return "In attesa di nuovi messaggi", true
+		case "pl":
+			return "Oczekiwanie na nowe wpisy", true
 		}
 		return "", false
 	}
@@ -113,6 +117,10 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Membaca papan", true
 		case "th":
 			return "กำลังอ่านบอร์ด", true
+		case "it":
+			return "Lettura della bacheca", true
+		case "pl":
+			return "Czytanie tablicy", true
 		}
 		return "", false
 	case "Posting to the board":
@@ -144,6 +152,10 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Memposting ke papan", true
 		case "th":
 			return "กำลังโพสต์ลงบอร์ด", true
+		case "it":
+			return "Pubblicazione in bacheca", true
+		case "pl":
+			return "Publikowanie na tablicy", true
 		}
 		return "", false
 	case "Replying…", "Replying...":
@@ -175,6 +187,10 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Membalas…", true
 		case "th":
 			return "กำลังตอบกลับ…", true
+		case "it":
+			return "Risposta in corso…", true
+		case "pl":
+			return "Odpowiada…", true
 		}
 		return "", false
 	case "Working", "Working…", "Working...":
@@ -206,6 +222,10 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Bekerja…", true
 		case "th":
 			return "กำลังทำงาน…", true
+		case "it":
+			return "In corso…", true
+		case "pl":
+			return "Pracuje…", true
 		}
 		return "", false
 	case "Thinking", "Thinking…", "Thinking...":
@@ -234,6 +254,10 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "Berpikir…", true
 		case "th":
 			return "กำลังคิด…", true
+		case "it":
+			return "Riflessione…", true
+		case "pl":
+			return "Myśli…", true
 		}
 		return "", false
 	}
@@ -253,20 +277,22 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 		fr     string
 		id     string
 		th     string
+		it     string
+		pl     string
 	}
 	for _, pm := range []prefixMap{
-		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Lesen: ", fr: "Lecture : ", id: "Membaca ", th: "กำลังอ่าน "},
-		{prefix: "Reading ", zhHans: "正在读取 ", zhHant: "正在讀取 ", ja: "読み込み中: ", tr: "Okunuyor: ", vi: "Đang đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Liest: ", fr: "Lecture : ", id: "Membaca ", th: "กำลังอ่าน "},
-		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeiten: ", fr: "Modification : ", id: "Mengedit ", th: "กำลังแก้ไข "},
-		{prefix: "Editing ", zhHans: "正在编辑 ", zhHant: "正在編輯 ", ja: "編集中: ", tr: "Düzenleniyor: ", vi: "Đang sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeitet: ", fr: "Modification : ", id: "Mengedit ", th: "กำลังแก้ไข "},
-		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando ", ru: "Запись ", es: "Escribiendo ", de: "Schreiben: ", fr: "Écriture : ", id: "Menulis ", th: "กำลังเขียน "},
-		{prefix: "Writing ", zhHans: "正在写入 ", zhHant: "正在寫入 ", ja: "書き込み中: ", tr: "Yazılıyor: ", vi: "Đang ghi ", ko: "작성 중: ", ptBR: "Escrevendo ", ru: "Запись ", es: "Escribiendo ", de: "Schreibt: ", fr: "Écriture : ", id: "Menulis ", th: "กำลังเขียน "},
-		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Suchen: ", fr: "Recherche : ", id: "Mencari ", th: "กำลังค้นหา "},
-		{prefix: "Searching ", zhHans: "正在搜索 ", zhHant: "正在搜尋 ", ja: "検索中: ", tr: "Aranıyor: ", vi: "Đang tìm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Sucht: ", fr: "Recherche : ", id: "Mencari ", th: "กำลังค้นหา "},
-		{prefix: "Run ", zhHans: "运行 ", zhHant: "執行 ", ja: "実行: ", tr: "Çalıştırılıyor: ", vi: "Chạy ", ko: "실행 중: ", ptBR: "Executando ", ru: "Запуск ", es: "Ejecutando ", de: "Ausführen: ", fr: "Exécution : ", id: "Menjalankan ", th: "กำลังรัน "},
-		{prefix: "Running ", zhHans: "正在运行 ", zhHant: "正在執行 ", ja: "実行中: ", tr: "Çalıştırılıyor: ", vi: "Đang chạy ", ko: "실행 중: ", ptBR: "Executando ", ru: "Выполнение ", es: "Ejecutando ", de: "Führt aus: ", fr: "Exécution : ", id: "Menjalankan ", th: "กำลังรัน "},
-		{prefix: "List ", zhHans: "列出 ", zhHant: "列出 ", ja: "一覧: ", tr: "Listeleniyor: ", vi: "Liệt kê ", ko: "목록 조회: ", ptBR: "Listando ", ru: "Список ", es: "Listando ", de: "Auflisten: ", fr: "Listage : ", id: "Mendaftar ", th: "แสดงรายการ "},
-		{prefix: "Listing ", zhHans: "正在列出 ", zhHant: "正在列出 ", ja: "一覧表示中: ", tr: "Listeleniyor: ", vi: "Đang liệt kê ", ko: "목록 조회 중: ", ptBR: "Listando ", ru: "Список ", es: "Listando ", de: "Listet auf: ", fr: "Listage : ", id: "Memuat daftar ", th: "กำลังแสดงรายการ "},
+		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Lesen: ", fr: "Lecture : ", id: "Membaca ", th: "กำลังอ่าน ", it: "Lettura: ", pl: "Odczyt: "},
+		{prefix: "Reading ", zhHans: "正在读取 ", zhHant: "正在讀取 ", ja: "読み込み中: ", tr: "Okunuyor: ", vi: "Đang đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Liest: ", fr: "Lecture : ", id: "Membaca ", th: "กำลังอ่าน ", it: "Lettura: ", pl: "Odczytywanie: "},
+		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeiten: ", fr: "Modification : ", id: "Mengedit ", th: "กำลังแก้ไข ", it: "Modifica: ", pl: "Edycja: "},
+		{prefix: "Editing ", zhHans: "正在编辑 ", zhHant: "正在編輯 ", ja: "編集中: ", tr: "Düzenleniyor: ", vi: "Đang sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeitet: ", fr: "Modification : ", id: "Mengedit ", th: "กำลังแก้ไข ", it: "Modifica: ", pl: "Edytowanie: "},
+		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando ", ru: "Запись ", es: "Escribiendo ", de: "Schreiben: ", fr: "Écriture : ", id: "Menulis ", th: "กำลังเขียน ", it: "Scrittura: ", pl: "Zapis: "},
+		{prefix: "Writing ", zhHans: "正在写入 ", zhHant: "正在寫入 ", ja: "書き込み中: ", tr: "Yazılıyor: ", vi: "Đang ghi ", ko: "작성 중: ", ptBR: "Escrevendo ", ru: "Запись ", es: "Escribiendo ", de: "Schreibt: ", fr: "Écriture : ", id: "Menulis ", th: "กำลังเขียน ", it: "Scrittura: ", pl: "Zapisywanie: "},
+		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Suchen: ", fr: "Recherche : ", id: "Mencari ", th: "กำลังค้นหา ", it: "Ricerca: ", pl: "Szukanie: "},
+		{prefix: "Searching ", zhHans: "正在搜索 ", zhHant: "正在搜尋 ", ja: "検索中: ", tr: "Aranıyor: ", vi: "Đang tìm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Sucht: ", fr: "Recherche : ", id: "Mencari ", th: "กำลังค้นหา ", it: "Ricerca: ", pl: "Wyszukiwanie: "},
+		{prefix: "Run ", zhHans: "运行 ", zhHant: "執行 ", ja: "実行: ", tr: "Çalıştırılıyor: ", vi: "Chạy ", ko: "실행 중: ", ptBR: "Executando ", ru: "Запуск ", es: "Ejecutando ", de: "Ausführen: ", fr: "Exécution : ", id: "Menjalankan ", th: "กำลังรัน ", it: "Esecuzione: ", pl: "Uruchomienie: "},
+		{prefix: "Running ", zhHans: "正在运行 ", zhHant: "正在執行 ", ja: "実行中: ", tr: "Çalıştırılıyor: ", vi: "Đang chạy ", ko: "실행 중: ", ptBR: "Executando ", ru: "Выполнение ", es: "Ejecutando ", de: "Führt aus: ", fr: "Exécution : ", id: "Menjalankan ", th: "กำลังรัน ", it: "Esecuzione: ", pl: "Wykonywanie: "},
+		{prefix: "List ", zhHans: "列出 ", zhHant: "列出 ", ja: "一覧: ", tr: "Listeleniyor: ", vi: "Liệt kê ", ko: "목록 조회: ", ptBR: "Listando ", ru: "Список ", es: "Listando ", de: "Auflisten: ", fr: "Listage : ", id: "Mendaftar ", th: "แสดงรายการ ", it: "Elenco: ", pl: "Lista: "},
+		{prefix: "Listing ", zhHans: "正在列出 ", zhHant: "正在列出 ", ja: "一覧表示中: ", tr: "Listeleniyor: ", vi: "Đang liệt kê ", ko: "목록 조회 중: ", ptBR: "Listando ", ru: "Список ", es: "Listando ", de: "Listet auf: ", fr: "Listage : ", id: "Memuat daftar ", th: "กำลังแสดงรายการ ", it: "Elenco: ", pl: "Wyświetlanie: "},
 	} {
 		if strings.HasPrefix(t, pm.prefix) {
 			rest := strings.TrimSpace(strings.TrimPrefix(t, pm.prefix))
@@ -310,6 +336,10 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 				return pm.id + rest, true
 			case "th":
 				return pm.th + rest, true
+			case "it":
+				return pm.it + rest, true
+			case "pl":
+				return pm.pl + rest, true
 			}
 			return "", false
 		}

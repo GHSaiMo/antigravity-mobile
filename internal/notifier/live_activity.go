@@ -735,10 +735,10 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 		if pi.ApprovalPreview != nil && pi.ApprovalPreview.RiskLevel == "high" && pi.Type != "ask_question" {
 			return msgRedactedLiveActivityHighRiskFor(resolvedLang)
 		}
-		return i18n.T14For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor", "Đang chờ phê duyệt", "승인 대기 중", "Aguardando aprovação", "Ожидание подтверждения", "Esperando aprobación", "Wartet auf Freigabe", "En attente d'approbation", "Menunggu persetujuan", "รอการอนุมัติ")
+		return i18n.T16For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor", "Đang chờ phê duyệt", "승인 대기 중", "Aguardando aprovação", "Ожидание подтверждения", "Esperando aprobación", "Wartet auf Freigabe", "En attente d'approbation", "Menunggu persetujuan", "รอการอนุมัติ", "In attesa di approvazione", "Oczekiwanie na zatwierdzenie")
 	}
 	if hasActiveProceed(details) {
-		return i18n.T14For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun", "Kế hoạch sẵn sàng — nhấn Proceed", "계획 준비됨 — Proceed를 누르세요", "Plano pronto — toque em Proceed", "План готов — нажмите Proceed", "Plan listo — pulsa Proceed", "Plan bereit — auf Proceed tippen", "Plan prêt — appuyez sur Proceed", "Rencana siap — ketuk Proceed", "แผนพร้อมแล้ว — แตะ Proceed")
+		return i18n.T16For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun", "Kế hoạch sẵn sàng — nhấn Proceed", "계획 준비됨 — Proceed를 누르세요", "Plano pronto — toque em Proceed", "План готов — нажмите Proceed", "Plan listo — pulsa Proceed", "Plan bereit — auf Proceed tippen", "Plan prêt — appuyez sur Proceed", "Rencana siap — ketuk Proceed", "แผนพร้อมแล้ว — แตะ Proceed", "Piano pronto — tocca Proceed", "Plan gotowy — stuknij Proceed")
 	}
 	if details.ActivePlan != nil && details.ActivePlan.TotalCount > 0 {
 		return fmt.Sprintf("%d/%d", details.ActivePlan.DoneCount, details.ActivePlan.TotalCount)
@@ -747,9 +747,9 @@ func buildRedactedLatestActionForLang(details *proxy.TrajectoryDetails, blocking
 		return msgRedactedLiveActivityRunningTasksFor(resolvedLang, blockingCount)
 	}
 	if details.TotalSteps > 0 {
-		return i18n.Sprintf14For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", "Đang chạy bước %d...", "%d단계 실행 중...", "Executando passo %d...", "Выполняется шаг %d...", "Ejecutando paso %d...", "Schritt %d läuft...", "Étape %d en cours...", "Menjalankan langkah %d...", "กำลังรันขั้นตอนที่ %d...", details.TotalSteps)
+		return i18n.Sprintf16For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", "Đang chạy bước %d...", "%d단계 실행 중...", "Executando passo %d...", "Выполняется шаг %d...", "Ejecutando paso %d...", "Schritt %d läuft...", "Étape %d en cours...", "Menjalankan langkah %d...", "กำลังรันขั้นตอนที่ %d...", "Esecuzione passaggio %d...", "Wykonywanie kroku %d...", details.TotalSteps)
 	}
-	return i18n.T14For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...", "Agent đang xử lý...", "Agent 작업 중...", "O Agent está trabalhando...", "Агент работает...", "El agente está trabajando...", "Agent arbeitet...", "L'agent travaille...", "Agent sedang bekerja...", "Agent กำลังทำงาน...")
+	return i18n.T16For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...", "Agent đang xử lý...", "Agent 작업 중...", "O Agent está trabalhando...", "Агент работает...", "El agente está trabajando...", "Agent arbeitet...", "L'agent travaille...", "Agent sedang bekerja...", "Agent กำลังทำงาน...", "L'agente sta lavorando...", "Agent pracuje...")
 }
 
 func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTaskTitle, lang string) string {
@@ -762,12 +762,12 @@ func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTas
 			summary = strings.TrimSpace(SanitizePushText(pi.Title))
 		}
 		if summary == "" {
-			return i18n.T14For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor", "Đang chờ phê duyệt", "승인 대기 중", "Aguardando aprovação", "Ожидание подтверждения", "Esperando aprobación", "Wartet auf Freigabe", "En attente d'approbation", "Menunggu persetujuan", "รอการอนุมัติ")
+			return i18n.T16For(resolvedLang, "等待用户审批操作", "等待使用者審批操作", "Waiting for approval", "承認待ちです", "Onay bekleniyor", "Đang chờ phê duyệt", "승인 대기 중", "Aguardando aprovação", "Ожидание подтверждения", "Esperando aprobación", "Wartet auf Freigabe", "En attente d'approbation", "Menunggu persetujuan", "รอการอนุมัติ", "In attesa di approvazione", "Oczekiwanie na zatwierdzenie")
 		}
-		return i18n.Sprintf14For(resolvedLang, "待审批: %s", "待審批: %s", "Approval: %s", "承認待ち: %s", "Onay: %s", "Phê duyệt: %s", "승인 대기: %s", "Aprovação: %s", "Подтверждение: %s", "Aprobación: %s", "Freigabe: %s", "Approbation : %s", "Persetujuan: %s", "รอการอนุมัติ: %s", truncateString(summary, 80))
+		return i18n.Sprintf16For(resolvedLang, "待审批: %s", "待審批: %s", "Approval: %s", "承認待ち: %s", "Onay: %s", "Phê duyệt: %s", "승인 대기: %s", "Aprovação: %s", "Подтверждение: %s", "Aprobación: %s", "Freigabe: %s", "Approbation : %s", "Persetujuan: %s", "รอการอนุมัติ: %s", "Approvazione: %s", "Zatwierdzenie: %s", truncateString(summary, 80))
 	}
 	if hasActiveProceed(details) {
-		return i18n.T14For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun", "Kế hoạch sẵn sàng — nhấn Proceed", "계획 준비됨 — Proceed를 누르세요", "Plano pronto — toque em Proceed", "План готов — нажмите Proceed", "Plan listo — pulsa Proceed", "Plan bereit — auf Proceed tippen", "Plan prêt — appuyez sur Proceed", "Rencana siap — ketuk Proceed", "แผนพร้อมแล้ว — แตะ Proceed")
+		return i18n.T16For(resolvedLang, "方案待确认，可点击 Proceed", "方案待確認，可點擊 Proceed", "Plan ready — tap Proceed", "計画を確認して Proceed", "Plan hazır — Proceed'e dokunun", "Kế hoạch sẵn sàng — nhấn Proceed", "계획 준비됨 — Proceed를 누르세요", "Plano pronto — toque em Proceed", "План готов — нажмите Proceed", "Plan listo — pulsa Proceed", "Plan bereit — auf Proceed tippen", "Plan prêt — appuyez sur Proceed", "Rencana siap — ketuk Proceed", "แผนพร้อมแล้ว — แตะ Proceed", "Piano pronto — tocca Proceed", "Plan gotowy — stuknij Proceed")
 	}
 	if activeTaskTitle != "" {
 		return activeTaskTitle
@@ -793,9 +793,9 @@ func buildLatestActionSummaryForLang(details *proxy.TrajectoryDetails, activeTas
 		}
 	}
 	if details.TotalSteps > 0 {
-		return i18n.Sprintf14For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", "Đang chạy bước %d...", "%d단계 실행 중...", "Executando passo %d...", "Выполняется шаг %d...", "Ejecutando paso %d...", "Schritt %d läuft...", "Étape %d en cours...", "Menjalankan langkah %d...", "กำลังรันขั้นตอนที่ %d...", details.TotalSteps)
+		return i18n.Sprintf16For(resolvedLang, "正在执行第 %d 步...", "正在執行第 %d 步...", "Running step %d...", "ステップ %d を実行中...", "Adım %d çalışıyor...", "Đang chạy bước %d...", "%d단계 실행 중...", "Executando passo %d...", "Выполняется шаг %d...", "Ejecutando paso %d...", "Schritt %d läuft...", "Étape %d en cours...", "Menjalankan langkah %d...", "กำลังรันขั้นตอนที่ %d...", "Esecuzione passaggio %d...", "Wykonywanie kroku %d...", details.TotalSteps)
 	}
-	return i18n.T14For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...", "Agent đang xử lý...", "Agent 작업 중...", "O Agent está trabalhando...", "Агент работает...", "El agente está trabajando...", "Agent arbeitet...", "L'agent travaille...", "Agent sedang bekerja...", "Agent กำลังทำงาน...")
+	return i18n.T16For(resolvedLang, "Agent 正在执行...", "Agent 正在執行...", "Agent is working...", "Agent が実行中...", "Agent çalışıyor...", "Agent đang xử lý...", "Agent 작업 중...", "O Agent está trabalhando...", "Агент работает...", "El agente está trabajando...", "Agent arbeitet...", "L'agent travaille...", "Agent sedang bekerja...", "Agent กำลังทำงาน...", "L'agente sta lavorando...", "Agent pracuje...")
 }
 
 func buildPlanOrFocusSummary(details *proxy.TrajectoryDetails) string {
@@ -1414,15 +1414,15 @@ func (d *LiveActivityDispatcher) EndSessionImmediate(ctx context.Context, cascad
 func liveActivityEndSummary(lang, finalStatus string, quiet bool) string {
 	resolved := i18n.ResolveLang(lang)
 	if quiet {
-		return i18n.T14For(resolved, "已让位给需要处理的会话", "已讓位給需要處理的對話", "Yielded to a session needing attention", "対応が必要なセッションに切替え", "Dikkat gereken oturuma geçildi", "Đã nhường cho phiên cần chú ý", "확인이 필요한 세션으로 전환됨", "Substituída por uma sessão que precisa de atenção", "Уступило место более важной сессии", "Cedió lugar a una sesión que requiere atención", "Einer wichtigeren Sitzung gewichen", "Cédé la place à une session prioritaire", "Digantikan oleh sesi yang perlu perhatian", "สลับให้เซสชันที่ต้องตรวจสอบก่อน")
+		return i18n.T16For(resolved, "已让位给需要处理的会话", "已讓位給需要處理的對話", "Yielded to a session needing attention", "対応が必要なセッションに切替え", "Dikkat gereken oturuma geçildi", "Đã nhường cho phiên cần chú ý", "확인이 필요한 세션으로 전환됨", "Substituída por uma sessão que precisa de atenção", "Уступило место более важной сессии", "Cedió lugar a una sesión que requiere atención", "Einer wichtigeren Sitzung gewichen", "Cédé la place à une session prioritaire", "Digantikan oleh sesi yang perlu perhatian", "สลับให้เซสชันที่ต้องตรวจสอบก่อน", "Passato a una sessione che richiede attenzione", "Ustąpiono miejsca sesji wymagającej uwagi")
 	}
 	switch finalStatus {
 	case "FAILED":
-		return i18n.T14For(resolved, "执行遇到错误", "執行遇到錯誤", "Execution error", "実行エラー", "Çalıştırma hatası", "Lỗi thực thi", "실행 오류", "Erro de execução", "Ошибка выполнения", "Error de ejecución", "Ausführungsfehler", "Erreur d'exécution", "Error eksekusi", "ข้อผิดพลาดในการทำงาน")
+		return i18n.T16For(resolved, "执行遇到错误", "執行遇到錯誤", "Execution error", "実行エラー", "Çalıştırma hatası", "Lỗi thực thi", "실행 오류", "Erro de execução", "Ошибка выполнения", "Error de ejecución", "Ausführungsfehler", "Erreur d'exécution", "Error eksekusi", "ข้อผิดพลาดในการทำงาน", "Errore di esecuzione", "Błąd wykonania")
 	case "CANCELLED":
-		return i18n.T14For(resolved, "任务已终止", "任務已終止", "Task stopped", "タスク停止", "Görev durduruldu", "Tác vụ đã dừng", "작업 중단됨", "Tarefa interrompida", "Задача остановлена", "Tarea detenida", "Aufgabe gestoppt", "Tâche arrêtée", "Tugas dihentikan", "หยุดงานแล้ว")
+		return i18n.T16For(resolved, "任务已终止", "任務已終止", "Task stopped", "タスク停止", "Görev durduruldu", "Tác vụ đã dừng", "작업 중단됨", "Tarefa interrompida", "Задача остановлена", "Tarea detenida", "Aufgabe gestoppt", "Tâche arrêtée", "Tugas dihentikan", "หยุดงานแล้ว", "Attività interrotta", "Zadanie zatrzymane")
 	default:
-		return i18n.T14For(resolved, "任务已完成", "任務已完成", "Task completed", "タスク完了", "Görev tamamlandı", "Tác vụ đã hoàn tất", "작업 완료", "Tarefa concluída", "Задача выполнена", "Tarea completada", "Aufgabe abgeschlossen", "Tâche terminée", "Tugas selesai", "งานเสร็จสิ้น")
+		return i18n.T16For(resolved, "任务已完成", "任務已完成", "Task completed", "タスク完了", "Görev tamamlandı", "Tác vụ đã hoàn tất", "작업 완료", "Tarefa concluída", "Задача выполнена", "Tarea completada", "Aufgabe abgeschlossen", "Tâche terminée", "Tugas selesai", "งานเสร็จสิ้น", "Attività completata", "Zadanie ukończone")
 	}
 }
 

@@ -549,7 +549,9 @@ object ExternalPushValidator {
         ExternalPushLangOption("de", "Deutsch"),
         ExternalPushLangOption("fr", "Français"),
         ExternalPushLangOption("id", "Bahasa Indonesia"),
-        ExternalPushLangOption("th", "ไทย")
+        ExternalPushLangOption("th", "ไทย"),
+        ExternalPushLangOption("it", "Italiano"),
+        ExternalPushLangOption("pl", "Polski")
     )
 
     private val allowedLangCodes: Set<String> = supportedLanguages.map { it.code }.toSet()
@@ -561,6 +563,8 @@ object ExternalPushValidator {
         if (lower == "zh-cn" || lower == "zh-hans" || lower == "zh") return "zh"
         if (lower == "zh-hant" || lower == "zh-tw" || lower == "zh-hk" || lower == "zh-mo") return "zh-Hant"
         if (lower == "pt-br" || lower == "pt") return "pt-BR"
+        if (lower == "it" || lower.startsWith("it-")) return "it"
+        if (lower == "pl" || lower.startsWith("pl-")) return "pl"
         if (clean in allowedLangCodes) return clean
         return if (lower in allowedLangCodes) lower else ""
     }

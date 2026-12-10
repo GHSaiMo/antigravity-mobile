@@ -48,6 +48,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahan Cerdas"
         case .thai:
             return "แปลภาษาอัจฉริยะ"
+        case .italian:
+            return "Traduzione intelligente"
+        case .polish:
+            return "Inteligentne tłumaczenie"
         default:
             return "Smart Translation"
         }
@@ -81,6 +85,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahan Judul Percakapan"
         case .thai:
             return "แปลชื่อการสนทนา"
+        case .italian:
+            return "Traduzione titoli"
+        case .polish:
+            return "Tłumaczenie tytułów"
         default:
             return "Conversation Title Translation"
         }
@@ -114,6 +122,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahkan otomatis judul bahasa Inggris percakapan baru ke bahasa Indonesia"
         case .thai:
             return "แปลชื่อการสนทนาภาษาอังกฤษของแชทใหม่เป็นภาษาไทยอัตโนมัติ"
+        case .italian:
+            return "Traduce automaticamente in italiano i titoli in inglese delle nuove chat"
+        case .polish:
+            return "Automatycznie tłumaczy angielskie tytuły nowych rozmów na język polski"
         default:
             return "Auto-translate new English titles into \(devLang.englishDisplayName)"
         }
@@ -147,6 +159,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahan Daftar Isi"
         case .thai:
             return "แปลหัวข้อสารบัญ"
+        case .italian:
+            return "Traduzione indice capitoli"
+        case .polish:
+            return "Tłumaczenie spisu treści"
         default:
             return "Outline Chapter Translation"
         }
@@ -180,6 +196,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahkan judul bab bahasa Inggris ke bahasa Indonesia saat membuka daftar isi"
         case .thai:
             return "แปลหัวข้อภาษาอังกฤษเป็นภาษาไทยเมื่อเปิดสารบัญการสนทนา"
+        case .italian:
+            return "Traduce in italiano i titoli dei capitoli in inglese all'apertura dell'indice"
+        case .polish:
+            return "Tłumaczy angielskie tytuły rozdziałów na polski przy otwarciu spisu treści"
         default:
             return "Translate English chapter titles into \(devLang.englishDisplayName) when opening the outline"
         }
@@ -213,6 +233,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahan Status Langsung"
         case .thai:
             return "แปลสถานะแบบเรียลไทม์"
+        case .italian:
+            return "Traduzione stato live"
+        case .polish:
+            return "Tłumaczenie statusu na żywo"
         default:
             return "Live Status Translation"
         }
@@ -246,6 +270,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahkan status langsung dan daftar langkah ke bahasa Indonesia (termasuk Dynamic Island)"
         case .thai:
             return "แปลสรุปสถานะและรายการขั้นตอนที่กำลังทำงานเป็นภาษาไทย (รวม Dynamic Island)"
+        case .italian:
+            return "Traduce in italiano lo stato live e l'elenco dei passi (incl. Dynamic Island)"
+        case .polish:
+            return "Tłumaczy bieżący status i listę kroków na polski (w tym Dynamic Island)"
         default:
             return "Translate live working status and step checklists into \(devLang.englishDisplayName) (incl. Live Activity)"
         }
@@ -279,6 +307,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahan Langkah Eksekusi"
         case .thai:
             return "แปลรายละเอียดขั้นตอน"
+        case .italian:
+            return "Traduzione passi"
+        case .polish:
+            return "Tłumaczenie kroków"
         default:
             return "Execution Step Translation"
         }
@@ -312,6 +344,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahkan detail bahasa Inggris ke bahasa Indonesia saat membuka langkah dan penalaran"
         case .thai:
             return "แปลรายละเอียดภาษาอังกฤษเป็นภาษาไทยเมื่อขยายดูขั้นตอนและกระบวนการคิด"
+        case .italian:
+            return "Traduce in italiano i dettagli in inglese quando espandi passi e ragionamenti"
+        case .polish:
+            return "Tłumaczy angielskie szczegóły na polski po rozwinięciu kroków i rozumowania"
         default:
             return "Translate English details into \(devLang.englishDisplayName) when expanding steps and thoughts"
         }
@@ -345,6 +381,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahan Papan Swarm"
         case .thai:
             return "แปลบอร์ด Swarm"
+        case .italian:
+            return "Traduzione bacheca Swarm"
+        case .polish:
+            return "Tłumaczenie tablicy Swarm"
         default:
             return "Swarm Board Translation"
         }
@@ -378,6 +418,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahkan judul, target, utas, status, dan pesan papan Swarm ke bahasa Indonesia"
         case .thai:
             return "แปลหัวข้อ เป้าหมาย เธรด สถานะ และข้อความในบอร์ด Swarm เป็นภาษาไทย"
+        case .italian:
+            return "Traduce in italiano titoli, obiettivi, thread, stati e post della bacheca Swarm"
+        case .polish:
+            return "Tłumaczy tytuły, cele, wątki, statusy i wpisy tablicy Swarm na język polski"
         default:
             return "Translate English swarm titles, goals, threads, statuses, and board posts into \(devLang.englishDisplayName)"
         }
@@ -411,6 +455,10 @@ struct AIAssistSettingsView: View {
             return "Terjemahan judul hanya berlaku untuk percakapan baru tanpa mengubah percakapan lama. Terjemahan lainnya hanya tampil di perangkat ini dan Dynamic Island tanpa mengubah data asli di desktop."
         case .thai:
             return "การแปลชื่อจะใช้เฉพาะแชทใหม่หลังเปิดใช้งานโดยไม่แก้แชทเดิม ส่วนการแปลอื่นๆ ใช้แสดงผลบนอุปกรณ์นี้และ Dynamic Island เท่านั้น ไม่แก้ข้อมูลต้นฉบับบนเดสก์ท็อป"
+        case .italian:
+            return "La traduzione dei titoli aggiorna solo le nuove chat senza modificare quelle esistenti. Le altre traduzioni sono visibili solo su questo dispositivo e in Dynamic Island, senza alterare i dati desktop."
+        case .polish:
+            return "Tłumaczenie tytułów dotyczy wyłącznie nowych rozmów i nie zmienia istniejących. Pozostałe tłumaczenia są wyświetlane tylko na tym urządzeniu i w Dynamic Island, bez modyfikacji danych na komputerze."
         default:
             return "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
         }

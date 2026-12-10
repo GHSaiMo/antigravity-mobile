@@ -450,7 +450,7 @@ object AppUpdateParser {
         )
     }
 
-    private enum class NoteLang { ZH, ZH_HANT, EN, JA, TR, VI, KO, PT_BR, RU, ES, DE, FR, ID, TH }
+    private enum class NoteLang { ZH, ZH_HANT, EN, JA, TR, VI, KO, PT_BR, RU, ES, DE, FR, ID, TH, IT, PL }
 
     private fun detectSectionHeadingLang(
         trimmedLine: String,
@@ -512,6 +512,16 @@ object AppUpdateParser {
                 title.contains("บันทึกประจำรุ่น") ||
                 title.contains("มีอะไรใหม่") ||
                 lower.contains("thai") -> NoteLang.TH
+            title.contains("🇮🇹") ||
+                lower.contains("italiano") ||
+                lower.contains("note di rilascio") ||
+                lower.contains("novità") ||
+                lower.contains("italian") -> NoteLang.IT
+            title.contains("🇵🇱") ||
+                lower.contains("polski") ||
+                lower.contains("informacje o wydaniu") ||
+                lower.contains("co nowego") ||
+                lower.contains("polish") -> NoteLang.PL
             title.contains("🇹🇼") ||
                 title.contains("🇭🇰") ||
                 title.contains("繁體中文") ||
@@ -615,7 +625,9 @@ object AppUpdateParser {
         preferGerman: Boolean = false,
         preferFrench: Boolean = false,
         preferIndonesian: Boolean = false,
-        preferThai: Boolean = false
+        preferThai: Boolean = false,
+        preferItalian: Boolean = false,
+        preferPolish: Boolean = false
     ): String {
         val normalized = raw.replace("\r\n", "\n").replace('\r', '\n').trim()
         if (normalized.isBlank()) return ""
@@ -645,7 +657,9 @@ object AppUpdateParser {
             NoteLang.DE in nonEmptySections ||
             NoteLang.FR in nonEmptySections ||
             NoteLang.ID in nonEmptySections ||
-            NoteLang.TH in nonEmptySections
+            NoteLang.TH in nonEmptySections ||
+            NoteLang.IT in nonEmptySections ||
+            NoteLang.PL in nonEmptySections
 
         val targetLines: List<String> = when {
             preferTraditionalChinese -> {
@@ -732,6 +746,18 @@ object AppUpdateParser {
             }
             preferThai -> {
                 nonEmptySections[NoteLang.TH]
+                    ?: nonEmptySections[NoteLang.EN]
+                    ?: nonEmptySections.values.firstOrNull()
+                    ?: allLines
+            }
+            preferItalian -> {
+                nonEmptySections[NoteLang.IT]
+                    ?: nonEmptySections[NoteLang.EN]
+                    ?: nonEmptySections.values.firstOrNull()
+                    ?: allLines
+            }
+            preferPolish -> {
+                nonEmptySections[NoteLang.PL]
                     ?: nonEmptySections[NoteLang.EN]
                     ?: nonEmptySections.values.firstOrNull()
                     ?: allLines

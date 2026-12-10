@@ -27,6 +27,8 @@ class DisplayCurrencyFormatterTest {
         assertEquals("TWD", DisplayCurrencyFormatter.effectivePrimaryCode("auto", L10n.AppLang.ZH_HANT))
         assertEquals("JPY", DisplayCurrencyFormatter.effectivePrimaryCode("auto", L10n.AppLang.JA))
         assertEquals("EUR", DisplayCurrencyFormatter.effectivePrimaryCode("auto", L10n.AppLang.DE))
+        assertEquals("EUR", DisplayCurrencyFormatter.effectivePrimaryCode("auto", L10n.AppLang.IT))
+        assertEquals("EUR", DisplayCurrencyFormatter.effectivePrimaryCode("auto", L10n.AppLang.PL))
         assertEquals("USD", DisplayCurrencyFormatter.effectivePrimaryCode("auto", L10n.AppLang.EN))
 
         val zhAuto = DisplayCurrencyFormatter.summaryDisplay(sampleHistory, "auto", L10n.AppLang.ZH)

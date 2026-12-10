@@ -133,16 +133,22 @@ func TestLiveActivity_PerDeviceLocaleAndHashIsolation(t *testing.T) {
 	tokJa := sampleHexToken("2222")
 	tokFr := sampleHexToken("3333")
 	tokIt := sampleHexToken("4444")
+	tokPl := sampleHexToken("5555")
+	tokNl := sampleHexToken("6666")
 	_ = store.UpsertLiveActivityToken("dev-en", "ios", "cid-multi-la", tokEn, "sandbox")
 	_ = store.UpsertLiveActivityToken("dev-ja", "ios", "cid-multi-la", tokJa, "sandbox")
 	_ = store.UpsertLiveActivityToken("dev-fr", "ios", "cid-multi-la", tokFr, "sandbox")
 	_ = store.UpsertLiveActivityToken("dev-it", "ios", "cid-multi-la", tokIt, "sandbox")
+	_ = store.UpsertLiveActivityToken("dev-pl", "ios", "cid-multi-la", tokPl, "sandbox")
+	_ = store.UpsertLiveActivityToken("dev-nl", "ios", "cid-multi-la", tokNl, "sandbox")
 	_ = store.UpdateLanguage("dev-en", "en-US")
 	_ = store.UpdateLanguage("dev-ja", "ja-JP")
 	_ = store.UpdateLanguage("dev-fr", "fr-FR")
 	_ = store.UpdateLanguage("dev-it", "it-IT")
+	_ = store.UpdateLanguage("dev-pl", "pl-PL")
+	_ = store.UpdateLanguage("dev-nl", "nl-NL")
 
-	// Verify PushDeviceStore preserves RawLocale ("fr-FR" -> lang:"fr"; unsupported "it-IT" -> lang:"en") for UI chrome.
+	// Verify PushDeviceStore preserves RawLocale ("fr-FR" -> lang:"fr", "it-IT" -> lang:"it", "pl-PL" -> lang:"pl"; unsupported "nl-NL" -> lang:"en") for UI chrome.
 	targets := store.ListLiveActivityTargets("cid-multi-la", false)
 	rawByDev := map[string]string{}
 	langByDev := map[string]string{}
@@ -153,8 +159,14 @@ func TestLiveActivity_PerDeviceLocaleAndHashIsolation(t *testing.T) {
 	if langByDev["dev-fr"] != "fr" || rawByDev["dev-fr"] != "fr-FR" {
 		t.Fatalf("dev-fr store locale = lang:%q raw:%q, want fr / fr-FR", langByDev["dev-fr"], rawByDev["dev-fr"])
 	}
-	if langByDev["dev-it"] != "en" || rawByDev["dev-it"] != "it-IT" {
-		t.Fatalf("dev-it store locale = lang:%q raw:%q, want en / it-IT", langByDev["dev-it"], rawByDev["dev-it"])
+	if langByDev["dev-it"] != "it" || rawByDev["dev-it"] != "it-IT" {
+		t.Fatalf("dev-it store locale = lang:%q raw:%q, want it / it-IT", langByDev["dev-it"], rawByDev["dev-it"])
+	}
+	if langByDev["dev-pl"] != "pl" || rawByDev["dev-pl"] != "pl-PL" {
+		t.Fatalf("dev-pl store locale = lang:%q raw:%q, want pl / pl-PL", langByDev["dev-pl"], rawByDev["dev-pl"])
+	}
+	if langByDev["dev-nl"] != "en" || rawByDev["dev-nl"] != "nl-NL" {
+		t.Fatalf("dev-nl store locale = lang:%q raw:%q, want en / nl-NL", langByDev["dev-nl"], rawByDev["dev-nl"])
 	}
 
 	var mu sync.Mutex
@@ -248,7 +260,9 @@ func TestRedactedAutoSwitchQuotaCopy_FourLocales(t *testing.T) {
 		{"id-ID", "Pembaruan Kuota Akun"},
 		{"in-ID", "Pembaruan Kuota Akun"},
 		{"th-TH", "อัปเดตโควตาบัญชี"},
-		{"it-IT", "Account Quota Update"},
+		{"it-IT", "Aggiornamento quota account"},
+		{"pl-PL", "Aktualizacja limitu konta"},
+		{"nl-NL", "Account Quota Update"},
 	} {
 		title, body := msgRedactedQuotaCopyFor(tc.lang, "info")
 		if !strings.Contains(title, tc.wantTitle) || body == "" {

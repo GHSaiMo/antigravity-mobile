@@ -179,7 +179,7 @@ public nonisolated enum ExternalPushClickMode: String, CaseIterable, Identifiabl
     }
 }
 
-/// 通知语言可选项（留空表示跟随网关默认 + 14 个原生语种）。
+/// 通知语言可选项（留空表示跟随网关默认 + 16 个原生语种）。
 public nonisolated struct ExternalPushLanguageOption: Identifiable, Hashable, Sendable {
     public let code: String
     public let nativeName: String
@@ -194,7 +194,7 @@ public nonisolated struct ExternalPushLanguageOption: Identifiable, Hashable, Se
         ("zh", "简体中文"), ("zh-Hant", "繁體中文"), ("en", "English"), ("ja", "日本語"),
         ("ko", "한국어"), ("tr", "Türkçe"), ("vi", "Tiếng Việt"), ("pt-BR", "Português"),
         ("ru", "Русский"), ("es", "Español"), ("de", "Deutsch"), ("fr", "Français"),
-        ("id", "Bahasa Indonesia"), ("th", "ไทย"),
+        ("id", "Bahasa Indonesia"), ("th", "ไทย"), ("it", "Italiano"), ("pl", "Polski"),
     ]
     private static let allowedCodes: Set<String> = Set([""] + rawLangPairs.map(\.0))
 

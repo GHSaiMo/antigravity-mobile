@@ -1915,6 +1915,8 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   const isFr = nav.startsWith("fr");
   const isId = nav === "id" || nav.startsWith("id-") || nav === "in" || nav.startsWith("in-");
   const isTh = nav.startsWith("th");
+  const isIt = nav === "it" || nav.startsWith("it-");
+  const isPl = nav === "pl" || nav.startsWith("pl-");
   const copy = isZh ? {
     searching: "正在自动寻找新节点…",
     searchDesc: "检测到您的电脑可能已切换至更优中继节点，正在无感迁移连接（免重新配对）。",
@@ -2006,6 +2008,20 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     offlineDesc: "ไม่พบโหนด Relay ที่ทำงานอยู่สำหรับ Gateway นี้ โปรดตรวจสอบว่า mgy กำลังทำงานบนคอมพิวเตอร์ของคุณแล้วลองอีกครั้ง",
     retry: "ลองอีกครั้ง",
     portal: "เปิด URL ถาวร",
+  } : isIt ? {
+    searching: "Ricerca di un nodo Relay attivo…",
+    searchDesc: "Il computer potrebbe essere passato a un nodo Relay E2EE più veloce. Migrazione automatica senza nuova associazione.",
+    offline: "Gateway offline",
+    offlineDesc: "Nessun nodo Relay attivo trovato per questo gateway. Verifica che mgy sia in esecuzione sul computer e riprova.",
+    retry: "Riprova",
+    portal: "Apri URL permanente",
+  } : isPl ? {
+    searching: "Wyszukiwanie aktywnego węzła Relay…",
+    searchDesc: "Twój komputer mógł przełączyć się na szybszy węzeł Relay E2EE. Automatyczna migracja bez ponownego parowania.",
+    offline: "Gateway offline",
+    offlineDesc: "Nie znaleziono aktywnego węzła Relay dla tego gatewaya. Upewnij się, że mgy działa na komputerze, i spróbuj ponownie.",
+    retry: "Spróbuj ponownie",
+    portal: "Otwórz stały adres URL",
   } : {
     searching: "Locating active relay node...",
     searchDesc: "Your computer may have switched to a faster E2EE relay node. Migrating automatically without re-pairing.",
@@ -2210,6 +2226,8 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
   const isFr = nav.startsWith("fr");
   const isId = nav === "id" || nav.startsWith("id-") || nav === "in" || nav.startsWith("in-");
   const isTh = nav.startsWith("th");
+  const isIt = nav === "it" || nav.startsWith("it-");
+  const isPl = nav === "pl" || nav.startsWith("pl-");
   const copy = isZh ? {
     title: "网关暂未在线",
     desc: "未检测到当前自建中继下的在线网关，请确认电脑上的 mgy 正在运行后重试。",
@@ -2262,6 +2280,14 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
     title: "Gateway ออฟไลน์",
     desc: "ไม่พบ Gateway ที่ออนไลน์บน Relay ที่โฮสต์เองนี้ โปรดตรวจสอบว่า mgy กำลังทำงานบนคอมพิวเตอร์ของคุณแล้วลองอีกครั้ง",
     retry: "ลองอีกครั้ง",
+  } : isIt ? {
+    title: "Gateway offline",
+    desc: "Questo gateway self-hosted è attualmente offline. Verifica che mgy sia in esecuzione sul computer e riprova.",
+    retry: "Riprova",
+  } : isPl ? {
+    title: "Gateway offline",
+    desc: "Ten własny gateway (self-hosted) jest obecnie offline. Upewnij się, że mgy działa na komputerze, i spróbuj ponownie.",
+    retry: "Spróbuj ponownie",
   } : null;
   if (copy) {
     document.getElementById("title").textContent = copy.title;

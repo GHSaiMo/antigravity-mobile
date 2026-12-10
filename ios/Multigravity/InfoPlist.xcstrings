@@ -87,6 +87,18 @@
             "state": "translated",
             "value": "Multigravity"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
         }
       }
     },
@@ -172,6 +184,18 @@
           }
         },
         "th": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "pl": {
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity"
@@ -265,6 +289,18 @@
             "state": "translated",
             "value": "Multigravity ใช้กล้องเพื่อสแกนคิวอาร์โค้ดสำหรับจับคู่และถ่ายภาพส่งให้ Agent ของคุณ"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity usa la fotocamera per scansionare i codici QR di abbinamento e scattare foto da inviare al tuo agente."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity używa aparatu do skanowania kodów QR parowania oraz robienia zdjęć wysyłanych do agenta."
+          }
         }
       }
     },
@@ -353,6 +389,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity ใช้เครือข่ายท้องถิ่นเพื่อเชื่อมต่อตรงไปยัง Gateway บนคอมพิวเตอร์ของคุณและซิงค์การสนทนา"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity usa la rete locale per connettersi direttamente al gateway locale del tuo computer e sincronizzare le conversazioni."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity używa sieci lokalnej, aby łączyć się bezpośrednio z lokalnym gatewayem na Twoim komputerze i synchronizować rozmowy."
           }
         }
       }
@@ -443,6 +491,18 @@
             "state": "translated",
             "value": "Multigravity ใช้ไมโครโฟนสำหรับข้อความเสียงและการสนทนาด้วยเสียงแบบเรียลไทม์กับ Agent ของคุณ"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity usa il microfono per i messaggi vocali e le conversazioni vocali in tempo reale con il tuo agente."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity używa mikrofonu do wiadomości głosowych oraz rozmów głosowych w czasie rzeczywistym z agentem."
+          }
         }
       }
     },
@@ -531,6 +591,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity บันทึกภาพการสนทนาและกราฟที่ส่งออกไปยังคลังรูปภาพของคุณ"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity salva le immagini delle conversazioni e i grafici esportati nella libreria Foto."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity zapisuje wyeksportowane obrazy rozmów i wykresy w bibliotece Zdjęcia."
           }
         }
       }
@@ -621,6 +693,18 @@
             "state": "translated",
             "value": "Multigravity เข้าถึงคลังรูปภาพของคุณเพื่อให้คุณแนบและส่งรูปภาพในการสนทนาได้"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity accede alla libreria Foto per allegare e inviare immagini nelle conversazioni."
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity uzyskuje dostęp do biblioteki Zdjęcia, aby załączać i wysyłać obrazy w rozmowach."
+          }
         }
       }
     },
@@ -709,6 +793,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "แชทใหม่"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nowy czat"
           }
         }
       }
@@ -799,6 +895,18 @@
             "state": "translated",
             "value": "แชท Workspace ใหม่"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nuova chat Workspace"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nowy czat Workspace"
+          }
         }
       }
     },
@@ -888,6 +996,18 @@
             "state": "translated",
             "value": "สแกนเอกสาร"
           }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scansiona documento"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Skanuj dokument"
+          }
         }
       }
     },
@@ -976,6 +1096,18 @@
           "stringUnit": {
             "state": "translated",
             "value": "ถ่ายรูป"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scatta foto"
+          }
+        },
+        "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zrób zdjęcie"
           }
         }
       }

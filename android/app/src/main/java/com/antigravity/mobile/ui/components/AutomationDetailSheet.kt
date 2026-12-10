@@ -169,6 +169,8 @@ internal object AutomationCronHelper {
                                 val name = when {
                                     L10n.isEs() -> rawName.lowercase(Locale.forLanguageTag("es"))
                                     L10n.isFr() -> rawName.lowercase(Locale.FRANCE)
+                                    L10n.isIt() -> rawName.lowercase(Locale.ITALY)
+                                    L10n.isPl() -> rawName.lowercase(Locale.forLanguageTag("pl-PL"))
                                     else -> rawName
                                 }
                                 base = "每%1\$s %2\$s".loc(name, hm)

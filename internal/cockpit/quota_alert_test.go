@@ -672,6 +672,8 @@ func TestAlertTrilingualLocalization(t *testing.T) {
 		{"en", "⚠️ Gemini 5h quota down to 18%", "🎁 Gemini Weekly refilled early", "⚡ Gemini Weekly quota dropped 20% rapidly"},
 		{"ja", "⚠️ Gemini 5h クォータ残り 18%", "🎁 Gemini 週間枠が早期回復", "⚡ Gemini 週間クォータが短時間で 20% 急減"},
 		{"tr", "⚠️ Gemini 5h kotası: %18 kaldı", "🎁 Gemini Haftalık kotası erken yenilendi", "⚡ Gemini Haftalık kotası hızla %20 düştü"},
+		{"it", "⚠️ Quota Gemini 5h al 18%", "🎁 Quota Gemini settimanale rinnovata in anticipo", "⚡ Quota Gemini settimanale calata rapidamente del 20%"},
+		{"pl", "⚠️ Limit Gemini 5h: pozostało 18%", "🎁 Limit Gemini (tydzień) odnowiony wcześniej", "⚡ Limit Gemini (tydzień) gwałtownie spadł o 20%"},
 	} {
 		now := t0
 		var sent []QuotaAlert
