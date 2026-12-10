@@ -34,6 +34,7 @@ public nonisolated final class NetworkTransport: Sendable {
         timeoutInterval > 15 && timeoutInterval != 60
     }
 
+    private let redirectGuardDelegate = TransportRedirectGuardDelegate()
     private let fallbackSession: URLSession
     private let extendedTimeoutSession: URLSession
     private let sharedDownloadSession: SharedFileDownloadSession
@@ -58,7 +59,7 @@ public nonisolated final class NetworkTransport: Sendable {
         config.httpCookieAcceptPolicy = .never
         config.httpCookieStorage = nil
         config.protocolClasses = [DemoURLProtocol.self] + (config.protocolClasses ?? [])
-        self.fallbackSession = URLSession(configuration: config, delegate: nil, delegateQueue: nil)
+        self.fallbackSession = URLSession(configuration: config, delegate: redirectGuardDelegate, delegateQueue: nil)
 
         let longConfig = URLSessionConfiguration.default
         longConfig.timeoutIntervalForRequest = 120
@@ -67,8 +68,83 @@ public nonisolated final class NetworkTransport: Sendable {
         longConfig.httpCookieAcceptPolicy = .never
         longConfig.httpCookieStorage = nil
         longConfig.protocolClasses = [DemoURLProtocol.self] + (longConfig.protocolClasses ?? [])
-        self.extendedTimeoutSession = URLSession(configuration: longConfig, delegate: nil, delegateQueue: nil)
+        self.extendedTimeoutSession = URLSession(configuration: longConfig, delegate: redirectGuardDelegate, delegateQueue: nil)
         self.sharedDownloadSession = SharedFileDownloadSession()
+    }
+
+    nonisolated internal static func isSameOrigin(_ a: URL?, _ b: URL?) -> Bool {
+        guard let a, let b,
+              let sA = a.scheme?.lowercased(), let sB = b.scheme?.lowercased(), sA == sB,
+              let hA = a.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased(),
+              let hB = b.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased(),
+              !hA.isEmpty, hA == hB else {
+            return false
+        }
+        let defaultPort = (sA == "https" || sA == "wss") ? 443 : 80
+        return (a.port ?? defaultPort) == (b.port ?? defaultPort)
+    }
+
+    /// Guards URLSession HTTP redirects against HTTPS->HTTP downgrades, public->LAN SSRF,
+    /// inactive profile leaks, and cross-origin redirects on authenticated/gateway/relay requests.
+    nonisolated internal static func validateRedirect(
+        originalRequest: URLRequest?,
+        currentResponse: HTTPURLResponse,
+        newRequest: URLRequest
+    ) -> URLRequest? {
+        guard let targetURL = newRequest.url,
+              let targetScheme = targetURL.scheme?.lowercased(),
+              (targetScheme == "http" || targetScheme == "https"),
+              targetURL.user == nil,
+              targetURL.password == nil,
+              let rawTargetHost = targetURL.host else {
+            return nil
+        }
+        let targetHost = rawTargetHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard !targetHost.isEmpty else {
+            return nil
+        }
+        if targetScheme == "http" && !Self.isLocalOrPrivateHost(targetHost) {
+            return nil
+        }
+
+        let origURL = originalRequest?.url ?? currentResponse.url
+        let sourceURL = currentResponse.url ?? origURL
+        if sourceURL?.scheme?.lowercased() == "https" && targetScheme != "https" {
+            return nil
+        }
+        if let rawSrcHost = sourceURL?.host?.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased(),
+           !rawSrcHost.isEmpty,
+           !Self.isLocalOrPrivateHost(rawSrcHost),
+           Self.isLocalOrPrivateHost(targetHost) {
+            return nil
+        }
+        if GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(targetURL) {
+            return nil
+        }
+
+        let origHasCreds = originalRequest.map {
+            Self.hasAuthCredentials($0) || !($0.value(forHTTPHeaderField: E2EECrypto.deviceHeader) ?? "").isEmpty
+        } ?? false
+        let origPath = origURL?.path.lowercased() ?? ""
+        let origIsSensitive = origHasCreds
+            || Self.isConfiguredGatewayOrigin(origURL)
+            || origURL?.host.map({ E2EECrypto.shared.isRelayHost($0) }) == true
+            || origPath.hasPrefix("/api/v1/e2ee/")
+            || origPath.hasPrefix("/api/v1/auth/pair")
+
+        if origIsSensitive {
+            guard Self.isSameOrigin(origURL, targetURL) else {
+                return nil
+            }
+            return newRequest
+        }
+
+        var sanitized = newRequest
+        sanitized.setValue(nil, forHTTPHeaderField: "Authorization")
+        sanitized.setValue(nil, forHTTPHeaderField: "X-Antigravity-Token")
+        sanitized.setValue(nil, forHTTPHeaderField: E2EECrypto.deviceHeader)
+        sanitized.setValue(nil, forHTTPHeaderField: "Cookie")
+        return sanitized
     }
     
     nonisolated private static func isExcludedEndpointHealPath(_ path: String) -> Bool {
@@ -112,6 +188,10 @@ public nonisolated final class NetworkTransport: Sendable {
         guard let http = response as? HTTPURLResponse, let targetURL = url ?? http.url else {
             return response
         }
+        let responseOriginMatches: Bool = {
+            guard let respURL = http.url else { return true }
+            return Self.isSameOrigin(respURL, targetURL)
+        }()
         let expectedEpoch = requestEpoch ?? GatewayRuntimeState.shared.epoch
         let epochMatches = (GatewayRuntimeState.shared.epoch == expectedEpoch)
         let isStaleInactiveOrigin = GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(targetURL)
@@ -120,10 +200,11 @@ public nonisolated final class NetworkTransport: Sendable {
         let isSuccessStatus = (200...299).contains(http.statusCode)
         let targetHost = targetURL.host ?? ""
         let isUntrustedRelayResponse = !trustedByE2EE && (fromOuterE2EELayer || E2EECrypto.shared.isRelayHost(targetHost))
-        if epochMatches && !isStaleInactiveOrigin && !isPairingPath && (!fromOuterE2EELayer || isSuccessStatus) {
+        if responseOriginMatches && epochMatches && !isStaleInactiveOrigin && !isPairingPath && (!fromOuterE2EELayer || isSuccessStatus) {
             E2EECrypto.shared.observeServerCapabilities(from: http, url: targetURL)
         }
-        let canAcceptAdvertisedEndpoints = epochMatches
+        let canAcceptAdvertisedEndpoints = responseOriginMatches
+            && epochMatches
             && !isStaleInactiveOrigin
             && !isExcludedHealPath
             && isSuccessStatus
@@ -483,6 +564,41 @@ public nonisolated final class NetworkTransport: Sendable {
         return RelayPoolResolver.shared.isPoolDomainHost(clean)
     }
 
+    nonisolated private static let publicAndDynamicDNSSuffixes: Set<String> = [
+        // Common multi-label public TLDs (eTLDs)
+        "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk", "net.uk",
+        "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+        "com.hk", "org.hk", "net.hk", "edu.hk", "gov.hk",
+        "com.tw", "org.tw", "net.tw", "edu.tw", "gov.tw", "idv.tw",
+        "co.jp", "or.jp", "ne.jp", "ac.jp", "go.jp", "ed.jp",
+        "co.kr", "or.kr", "ne.kr", "go.kr",
+        "com.au", "net.au", "org.au", "edu.au", "gov.au",
+        "co.nz", "com.sg", "com.my", "com.br", "com.mx", "com.ar",
+        "co.in", "net.in", "org.in", "co.za", "co.id", "co.il",
+        "com.tr", "com.ua", "com.vn", "com.ph", "com.pl", "eu.org",
+        // Shared dynamic DNS, tunnel, and PaaS multi-tenant suffixes
+        "trycloudflare.com", "cfargotunnel.com", "multigravity.app", "jiuge.space",
+        "duckdns.org", "ddns.net", "ddnsking.com", "no-ip.org", "no-ip.biz", "no-ip.info",
+        "hopto.org", "zapto.org", "sytes.net", "myftp.org", "myftp.biz",
+        "dynv6.net", "dyndns.org", "afraid.org", "mooo.com", "freeddns.org",
+        "ts.net", "tailscale.net", "ngrok.io", "ngrok.app", "ngrok-free.app", "ngrok-free.dev",
+        "localtunnel.me", "serveo.net", "localhost.run", "pinggy.link", "zrok.io",
+        "github.io", "gitlab.io", "pages.dev", "workers.dev", "vercel.app", "netlify.app",
+        "fly.dev", "onrender.com", "herokuapp.com", "railway.app", "azurewebsites.net",
+        "appspot.com", "web.app", "firebaseapp.com", "cloudfront.net", "amazonaws.com",
+        "synology.me", "direct.quickconnect.to", "quickconnect.to", "myqnapcloud.com",
+        "asuscomm.com", "tplinkdns.com", "oray.net", "vicp.fun", "3322.org", "f3322.net"
+    ]
+
+    nonisolated internal static func isPublicOrDynamicDNSSuffix(_ parentDomain: String) -> Bool {
+        let clean = parentDomain.trimmingCharacters(in: CharacterSet(charactersIn: ".")).lowercased()
+        if clean.isEmpty { return true }
+        if publicAndDynamicDNSSuffixes.contains(clean) {
+            return true
+        }
+        return isSharedMultiTenantHost(clean)
+    }
+
     nonisolated private static func isSharedMultiTenantHost(_ host: String) -> Bool {
         let clean = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
         if clean == "trycloudflare.com" || clean.hasSuffix(".trycloudflare.com") {
@@ -529,9 +645,12 @@ public nonisolated final class NetworkTransport: Sendable {
         // Allow sibling subdomains ONLY under an already-paired private custom domain (e.g. a.example.com -> b.example.com)
         let parts = host.split(separator: ".")
         if parts.count >= 3 {
-            let parentSuffix = "." + parts.dropFirst().joined(separator: ".")
-            if configured.contains(where: { $0.hasSuffix(parentSuffix) && !isSharedMultiTenantHost($0) }) {
-                return true
+            let parentDomain = parts.dropFirst().joined(separator: ".")
+            if !Self.isPublicOrDynamicDNSSuffix(parentDomain) {
+                let parentSuffix = "." + parentDomain
+                if configured.contains(where: { $0.hasSuffix(parentSuffix) && !isSharedMultiTenantHost($0) }) {
+                    return true
+                }
             }
         }
         return false
@@ -1172,7 +1291,10 @@ public nonisolated final class NetworkTransport: Sendable {
             }
         }
 
-        if isConfiguredOrigin && E2EECrypto.shared.shouldEncrypt(url: req.url) {
+        if (isConfiguredOrigin || Self.hasAuthCredentials(req)) && E2EECrypto.shared.requiresEncryption(url: req.url) {
+            guard E2EECrypto.shared.isReady else {
+                throw E2EEError.missingCredentials
+            }
             do {
                 return try await sendOverE2EE(req, preferCellular: preferCellular, reqEpoch: reqEpoch)
             } catch {
@@ -1240,7 +1362,10 @@ public nonisolated final class NetworkTransport: Sendable {
                GatewayRuntimeState.shared.epoch == reqEpoch,
                let migratedReq = Self.rewrittenRequest(req, toBaseURL: migratedBase) {
                 DiagnosticLogStore.shared.record(tag: "Transport", message: "HTTP \(http.statusCode) on \(host) -> migrated to \(migratedBase.host ?? "?")")
-                if E2EECrypto.shared.shouldEncrypt(url: migratedReq.url) {
+                if E2EECrypto.shared.requiresEncryption(url: migratedReq.url) {
+                    guard E2EECrypto.shared.isReady else {
+                        throw E2EEError.missingCredentials
+                    }
                     return try await sendOverE2EE(migratedReq, preferCellular: preferCellular, reqEpoch: reqEpoch)
                 }
                 let (mData, mResp, mCell) = try await sendRaw(migratedReq, preferCellular: preferCellular)
@@ -1331,7 +1456,10 @@ public nonisolated final class NetworkTransport: Sendable {
             return (innerData, innerResp)
         }
 
-        if context.shouldEncrypt(url: originalURL) {
+        if context.requiresEncryption(url: originalURL) {
+            guard context.isE2EEReady else {
+                throw E2EEError.missingCredentials
+            }
             return try await sendContextE2EEOnce(forceLegacyJSON: false)
         }
 
@@ -1403,7 +1531,10 @@ public nonisolated final class NetworkTransport: Sendable {
         }
 
         let useE2EE = (allowE2EE ?? isConfiguredOrigin) && isConfiguredOrigin
-        if useE2EE && E2EECrypto.shared.shouldEncrypt(url: req.url) {
+        if (isConfiguredOrigin || Self.hasAuthCredentials(req)) && E2EECrypto.shared.requiresEncryption(url: req.url) {
+            guard allowE2EE != false, E2EECrypto.shared.isReady else {
+                throw E2EEError.missingCredentials
+            }
             return try await downloadOverE2EE(req, reqEpoch: reqEpoch, onProgress: onProgress)
         }
 
@@ -1470,7 +1601,7 @@ public nonisolated final class NetworkTransport: Sendable {
         try Task.checkCancellation()
 
         let plainTempURL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        try innerData.write(to: plainTempURL, options: .atomic)
+        try innerData.write(to: plainTempURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         let decorated = (decorateResponse(innerResp, url: originalURL, trustedByE2EE: true, authenticatedRequest: true, requestEpoch: reqEpoch) as? HTTPURLResponse) ?? innerResp
         if (200...299).contains(decorated.statusCode), !innerData.isEmpty {
             let size = Int64(innerData.count)
@@ -2102,7 +2233,7 @@ public nonisolated final class NetworkTransport: Sendable {
             guard let inflated = HTTP11Codec.gunzip(raw) else {
                 throw URLError(.cannotDecodeContentData)
             }
-            try inflated.write(to: tempFile, options: .atomic)
+            try inflated.write(to: tempFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             written = Int64(inflated.count)
         }
 
@@ -2380,7 +2511,24 @@ public nonisolated final class NetworkTransport: Sendable {
     }
 }
 
-// MARK: - Shared File Download Session & Per-Task Progress Handler
+// MARK: - Redirect Guard & Shared File Download Session
+
+private nonisolated final class TransportRedirectGuardDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        let allowed = NetworkTransport.validateRedirect(
+            originalRequest: task.originalRequest ?? task.currentRequest,
+            currentResponse: response,
+            newRequest: request
+        )
+        completionHandler(allowed)
+    }
+}
 
 private nonisolated final class SharedFileDownloadSession: NSObject, URLSessionDownloadDelegate, @unchecked Sendable {
     private let handlersLock = OSAllocatedUnfairLock(initialState: [Int: FileDownloadTaskHandler]())
@@ -2435,6 +2583,21 @@ private nonisolated final class SharedFileDownloadSession: NSObject, URLSessionD
     func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         let handler = handlersLock.withLock { $0[downloadTask.taskIdentifier] }
         handler?.handleDidFinishDownloading(downloadTask: downloadTask, location: location)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        let allowed = NetworkTransport.validateRedirect(
+            originalRequest: task.originalRequest ?? task.currentRequest,
+            currentResponse: response,
+            newRequest: request
+        )
+        completionHandler(allowed)
     }
 
     func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {

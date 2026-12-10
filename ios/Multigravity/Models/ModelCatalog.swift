@@ -583,10 +583,15 @@ public enum ModelDefaultsLogic {
         return base
     }
 
+    private nonisolated static let xhighDisplayNameRegex = try? NSRegularExpression(
+        pattern: #"(\(|[\s,\-·/|:]\s*)(xhigh|extra(?:[\s\-]+high)?)\)"#,
+        options: [.caseInsensitive]
+    )
+
     private static func normalizeDisplayName(_ name: String) -> String {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return name }
-        if let regex = try? NSRegularExpression(pattern: #"(\(|[\s,\-·/|:]\s*)(xhigh|extra(?:[\s\-]+high)?)\)"#, options: [.caseInsensitive]) {
+        if let regex = xhighDisplayNameRegex {
             let range = NSRange(trimmed.startIndex..., in: trimmed)
             return regex.stringByReplacingMatches(in: trimmed, range: range, withTemplate: "$1XHigh)")
         }
@@ -1127,12 +1132,15 @@ public enum ModelDefaultsLogic {
         return catalog.models.first(where: matchesProvider)?.id ?? saved
     }
 
+    private nonisolated static let extractModelEnumRegexes: [NSRegularExpression] = [
+        #""planModel"\s*:\s*"(MODEL_[A-Za-z0-9_]+)""#,
+        #"(MODEL_[A-Za-z0-9_]+)"#
+    ].compactMap { try? NSRegularExpression(pattern: $0) }
+
     /// 从缓存的 cascadeConfigRaw 里取出规划模型枚举（planModel 优先，否则第一个 MODEL_ 记号）。
     public static func extractModelEnum(fromConfig cfg: String) -> String? {
-        let patterns = [#""planModel"\s*:\s*"(MODEL_[A-Za-z0-9_]+)""#, #"(MODEL_[A-Za-z0-9_]+)"#]
-        for pattern in patterns {
-            guard let regex = try? NSRegularExpression(pattern: pattern) else { continue }
-            let range = NSRange(cfg.startIndex..., in: cfg)
+        let range = NSRange(cfg.startIndex..., in: cfg)
+        for regex in extractModelEnumRegexes {
             if let m = regex.firstMatch(in: cfg, range: range), m.numberOfRanges > 1,
                let r = Range(m.range(at: 1), in: cfg) {
                 return String(cfg[r])

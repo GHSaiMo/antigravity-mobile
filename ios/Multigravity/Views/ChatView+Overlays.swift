@@ -460,9 +460,30 @@ extension ChatView {
                     showSwarmSheet = true
                     return .handled
                 }
-                var target = gwURL.appendingPathComponent("gateway/sidecar-ui/\(sidecarId)")
-                if !relPath.isEmpty {
-                    target = target.appendingPathComponent(relPath)
+                let isValidSidecarId = sidecarId != "."
+                    && sidecarId != ".."
+                    && sidecarId.allSatisfy { ch in
+                        ch.isASCII && (ch.isLetter || ch.isNumber || ch == "." || ch == "_" || ch == "-")
+                    }
+                guard isValidSidecarId else {
+                    return .handled
+                }
+                let relSegments = relPath.isEmpty ? [] : relPath.split(separator: "/", omittingEmptySubsequences: false).map(String.init)
+                let hasUnsafeSegment = relSegments.contains { seg in
+                    seg.isEmpty || seg == "." || seg == ".." || seg.contains("\\") || seg.contains("\0")
+                }
+                guard !hasUnsafeSegment else {
+                    return .handled
+                }
+                let baseTarget = gwURL.appendingPathComponent("gateway/sidecar-ui/\(sidecarId)")
+                var target = baseTarget
+                for seg in relSegments {
+                    target = target.appendingPathComponent(seg)
+                }
+                let baseStdPath = baseTarget.standardized.path
+                let targetStdPath = target.standardized.path
+                guard targetStdPath == baseStdPath || targetStdPath.hasPrefix(baseStdPath + "/") else {
+                    return .handled
                 }
                 if let query = url.query, !query.isEmpty, var comps = URLComponents(url: target, resolvingAgainstBaseURL: false) {
                     comps.percentEncodedQuery = query

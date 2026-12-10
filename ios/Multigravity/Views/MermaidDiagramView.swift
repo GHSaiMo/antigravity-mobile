@@ -347,12 +347,36 @@ public struct MermaidWebView: UIViewRepresentable {
         var lastCode: String = ""
         var lastIsDark: Bool = false
         var lastReloadKey: Int = 0
+        private let allowedBasePath: String? = Bundle.main.url(forResource: "mermaid.min", withExtension: "js")?
+            .deletingLastPathComponent()
+            .standardizedFileURL
+            .path
         
         init(_ parent: MermaidWebView) {
             self.parent = parent
             self.lastCode = parent.code
             self.lastIsDark = parent.isDark
             self.lastReloadKey = parent.reloadKey
+        }
+
+        public func webView(
+            _ webView: WKWebView,
+            decidePolicyFor navigationAction: WKNavigationAction
+        ) async -> WKNavigationActionPolicy {
+            guard navigationAction.targetFrame?.isMainFrame ?? true,
+                  let targetURL = navigationAction.request.url else {
+                return .cancel
+            }
+            if targetURL.absoluteString.lowercased() == "about:blank" {
+                return .allow
+            }
+            if navigationAction.navigationType == .other,
+               targetURL.isFileURL,
+               let allowedBasePath,
+               targetURL.standardizedFileURL.path == allowedBasePath {
+                return .allow
+            }
+            return .cancel
         }
 
         public func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
@@ -363,6 +387,7 @@ public struct MermaidWebView: UIViewRepresentable {
         }
         
         public func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
+            guard message.frameInfo.isMainFrame else { return }
             DispatchQueue.main.async {
                 if message.name == "sizeNotifier", let body = message.body as? [String: Any] {
                     if let height = body["height"] as? CGFloat, height > 0 {
@@ -479,19 +504,29 @@ public struct MermaidFullscreenViewer: View {
 // MARK: - HTML Template Generator
 
 private enum MermaidHTMLTemplate {
-    static func buildHTML(code: String, isDark: Bool, isFullscreen: Bool) -> String {
-        let jsonCode: String = {
-            if let data = try? JSONEncoder().encode(code), let str = String(data: data, encoding: .utf8) {
-                return str
-            }
+    private static func escapeForInlineScript(_ raw: String) -> String {
+        guard let data = try? JSONEncoder().encode(raw),
+              let json = String(data: data, encoding: .utf8) else {
             return "\"\""
-        }()
+        }
+        return json
+            .replacingOccurrences(of: "<", with: "\\u003c")
+            .replacingOccurrences(of: ">", with: "\\u003e")
+            .replacingOccurrences(of: "&", with: "\\u0026")
+            .replacingOccurrences(of: "\u{2028}", with: "\\u2028")
+            .replacingOccurrences(of: "\u{2029}", with: "\\u2029")
+    }
+
+    static func buildHTML(code: String, isDark: Bool, isFullscreen: Bool) -> String {
+        let jsonCode = escapeForInlineScript(code)
+        let missingEngineErrorJSON = escapeForInlineScript(String(localized: "未能加载 mermaid.min.js 引擎"))
         
         return """
         <!DOCTYPE html>
         <html>
         <head>
           <meta charset="utf-8">
+          <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' file:; style-src 'unsafe-inline'; img-src data:; font-src data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none';">
           <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, user-scalable=yes">
           <style>
             :root {
@@ -553,7 +588,7 @@ private enum MermaidHTMLTemplate {
               
               if (typeof mermaid === 'undefined') {
                 if (window.webkit && window.webkit.messageHandlers && window.webkit.messageHandlers.errorNotifier) {
-                  window.webkit.messageHandlers.errorNotifier.postMessage({ error: "\(String(localized: "未能加载 mermaid.min.js 引擎"))" });
+                  window.webkit.messageHandlers.errorNotifier.postMessage({ error: \(missingEngineErrorJSON) });
                 }
                 return;
               }

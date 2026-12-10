@@ -487,7 +487,7 @@ public struct MarkdownViewerSheet: View {
                     return .handled
                 }
             }
-            return .systemAction
+            return .handled
         })
         .onChange(of: data.uri) { _, _ in
             pendingExternalLink = nil

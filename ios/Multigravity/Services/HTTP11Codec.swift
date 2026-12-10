@@ -6,6 +6,31 @@ import Compression
 /// therefore get none of its framing, keep-alive or content decoding for free.
 /// Pure Foundation so it can be compiled and tested on its own.
 nonisolated enum HTTP11Codec {
+    private static func stripHeaderControlChars(_ raw: String) -> String {
+        String(raw.unicodeScalars.filter { scalar in
+            scalar.value != 0x0D && scalar.value != 0x0A && scalar.value != 0x00
+        })
+    }
+
+    private static func isValidHTTPToken(_ raw: String) -> Bool {
+        guard !raw.isEmpty else { return false }
+        for b in raw.utf8 {
+            // RFC 7230 tchar: visible ASCII excluding delimiters and control chars
+            if b <= 0x20 || b >= 0x7F { return false }
+            switch b {
+            case UInt8(ascii: "("), UInt8(ascii: ")"), UInt8(ascii: "<"), UInt8(ascii: ">"),
+                 UInt8(ascii: "@"), UInt8(ascii: ","), UInt8(ascii: ";"), UInt8(ascii: ":"),
+                 UInt8(ascii: "\\"), UInt8(ascii: "\""), UInt8(ascii: "/"), UInt8(ascii: "["),
+                 UInt8(ascii: "]"), UInt8(ascii: "?"), UInt8(ascii: "="), UInt8(ascii: "{"),
+                 UInt8(ascii: "}"):
+                return false
+            default:
+                continue
+            }
+        }
+        return true
+    }
+
     static func buildRequestHead(_ request: URLRequest, url: URL, bareHost: String, keepAlive: Bool, contentLength: Int64) -> Data {
         let urlComps = URLComponents(url: url, resolvingAgainstBaseURL: true)
         let encodedPath = urlComps?.percentEncodedPath ?? ""
@@ -13,16 +38,21 @@ nonisolated enum HTTP11Codec {
         if let encodedQuery = urlComps?.percentEncodedQuery, !encodedQuery.isEmpty {
             path += "?" + encodedQuery
         }
-        let method = request.httpMethod ?? "GET"
+        path = stripHeaderControlChars(path)
+            .replacingOccurrences(of: " ", with: "%20")
+            .replacingOccurrences(of: "\t", with: "%09")
+        let rawMethod = stripHeaderControlChars(request.httpMethod ?? "GET")
+        let method = isValidHTTPToken(rawMethod) ? rawMethod : "GET"
+        let cleanBareHost = stripHeaderControlChars(bareHost)
         let defaultPort = (url.scheme?.lowercased() == "https") ? 443 : 80
         let port = url.port ?? defaultPort
         let hostHeader: String
-        if bareHost.contains(":") {
-            hostHeader = "[\(bareHost)]:\(port)"
+        if cleanBareHost.contains(":") {
+            hostHeader = "[\(cleanBareHost)]:\(port)"
         } else if port == defaultPort {
-            hostHeader = bareHost
+            hostHeader = cleanBareHost
         } else {
-            hostHeader = "\(bareHost):\(port)"
+            hostHeader = "\(cleanBareHost):\(port)"
         }
 
         var lines: [String] = [
@@ -34,11 +64,14 @@ nonisolated enum HTTP11Codec {
         var hasUserAgent = false
         if let headers = request.allHTTPHeaderFields {
             for (key, value) in headers {
+                guard isValidHTTPToken(key) else { continue }
                 let lower = key.lowercased()
-                if lower == "host" || lower == "connection" { continue }
+                if lower == "host" || lower == "connection" || lower == "content-length" || lower == "transfer-encoding" {
+                    continue
+                }
                 if lower == "accept-encoding" { hasAcceptEncoding = true }
                 if lower == "user-agent" { hasUserAgent = true }
-                lines.append("\(key): \(value)")
+                lines.append("\(key): \(stripHeaderControlChars(value))")
             }
         }
         if !hasUserAgent {
@@ -48,9 +81,7 @@ nonisolated enum HTTP11Codec {
         if !hasAcceptEncoding {
             lines.append("Accept-Encoding: gzip")
         }
-        if request.value(forHTTPHeaderField: "Content-Length") == nil {
-            lines.append("Content-Length: \(contentLength)")
-        }
+        lines.append("Content-Length: \(max(0, contentLength))")
         var data = Data(lines.joined(separator: "\r\n").utf8)
         data.append(Data("\r\n\r\n".utf8))
         return data

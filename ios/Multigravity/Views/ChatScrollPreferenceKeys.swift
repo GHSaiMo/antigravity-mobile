@@ -1198,9 +1198,28 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             }
         }
 
+        private final class WeakDisplayLinkProxy: NSObject {
+            weak var owner: Coordinator?
+            init(_ owner: Coordinator) { self.owner = owner }
+            @objc func stepFollow(_ link: CADisplayLink) {
+                if let owner {
+                    MainActor.assumeIsolated {
+                        owner.stepFollow(link)
+                    }
+                } else {
+                    link.invalidate()
+                }
+            }
+        }
+
+        deinit {
+            displayLink?.invalidate()
+        }
+
         private func startFollowAnimationIfNeeded() {
             guard displayLink == nil else { return }
-            let link = CADisplayLink(target: self, selector: #selector(stepFollow(_:)))
+            let proxy = WeakDisplayLinkProxy(self)
+            let link = CADisplayLink(target: proxy, selector: #selector(WeakDisplayLinkProxy.stepFollow(_:)))
             if #available(iOS 15.0, *) {
                 link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
             }
@@ -1209,7 +1228,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             displayLink = link
         }
 
-        @objc private func stepFollow(_ link: CADisplayLink) {
+        private func stepFollow(_ link: CADisplayLink) {
             guard let sv = scrollView,
                   canPin,
                   !preserveScrollOnReturn,

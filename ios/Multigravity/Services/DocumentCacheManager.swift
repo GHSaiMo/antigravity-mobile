@@ -186,7 +186,7 @@ public final class DocumentCacheManager: @unchecked Sendable {
     private func writeCacheMetadata(_ meta: CachedDocumentMetadata, for fileURL: URL) {
         let metaURL = cacheMetadataURL(for: fileURL)
         if let data = try? JSONEncoder().encode(meta) {
-            try? data.write(to: metaURL, options: .atomic)
+            try? data.write(to: metaURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -308,14 +308,14 @@ public final class DocumentCacheManager: @unchecked Sendable {
         if fileManager.fileExists(atPath: fileURL.path) {
             try? fileManager.removeItem(at: fileURL)
         }
-        try data.write(to: fileURL, options: .atomic)
+        try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         
         let meta = metadataURL(for: fileURL)
         if let metaData = try? JSONEncoder().encode(response) {
             if fileManager.fileExists(atPath: meta.path) {
                 try? fileManager.removeItem(at: meta)
             }
-            try? metaData.write(to: meta, options: .atomic)
+            try? metaData.write(to: meta, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         return (fileURL, response)
     }

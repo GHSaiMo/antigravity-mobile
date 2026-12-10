@@ -642,9 +642,11 @@ public struct WeChatChatArchiveSheet: View {
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
     }
 
+    private nonisolated static let mentionHighlightRegex = try? NSRegularExpression(pattern: #"@[^\s\n]+"#)
+
     private func styledMessageText(_ raw: String) -> AttributedString {
         var attr = AttributedString(raw)
-        if let regex = try? NSRegularExpression(pattern: #"@[^\s\n]+"#) {
+        if let regex = Self.mentionHighlightRegex {
             let ns = raw as NSString
             for match in regex.matches(in: raw, range: NSRange(location: 0, length: ns.length)) {
                 if let range = Range(match.range, in: raw),
@@ -865,7 +867,8 @@ private struct WeChatCachedImageView: View {
                 thumb: false
             )
             guard !Task.isCancelled else { return }
-            if let decoded = UIImage(data: data) {
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
+                guard !Task.isCancelled else { return }
                 WeChatArchiveCacheManager.shared.saveMediaData(
                     data,
                     image: decoded,
@@ -956,7 +959,8 @@ private struct WeChatCachedVideoThumbView: View {
                 thumb: true
             )
             guard !Task.isCancelled else { return }
-            if let decoded = UIImage(data: data) {
+            if let decoded = await MarkdownImageCache.decodeOffMainThread(data: data) {
+                guard !Task.isCancelled else { return }
                 WeChatArchiveCacheManager.shared.saveMediaData(
                     data,
                     image: decoded,

@@ -116,7 +116,7 @@ public struct GitCommitSheet: View {
                     if let urlStr = createdPRURL, !urlStr.isEmpty {
                         Section(header: Text("已创建 / 更新 PR")) {
                             Button {
-                                if let u = URL(string: urlStr) { openURL(u) }
+                                if let u = Self.validatedWebURL(urlStr) { openURL(u) }
                             } label: {
                                 Label(urlStr, systemImage: "arrow.up.right.square")
                                     .font(.system(size: 13))
@@ -203,7 +203,7 @@ public struct GitCommitSheet: View {
                 )
                 createdPRURL = resp.prUrl
                 viewModel.refreshGitStatus()
-                if let urlStr = resp.prUrl, !urlStr.isEmpty, let u = URL(string: urlStr) {
+                if let urlStr = resp.prUrl, !urlStr.isEmpty, let u = Self.validatedWebURL(urlStr) {
                     openURL(u)
                 }
             } catch {
@@ -419,6 +419,17 @@ public struct GitCommitSheet: View {
         }
     }
 
+    private static func validatedWebURL(_ raw: String) -> URL? {
+        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host,
+              !host.isEmpty else {
+            return nil
+        }
+        return url
+    }
+
     private func pullRequestRow(_ pr: GitPullRequestItem) -> some View {
         let stateUpper = pr.state.uppercased()
         let stateTint: Color = {
@@ -430,7 +441,7 @@ public struct GitCommitSheet: View {
             }
         }()
         return Button {
-            if let url = URL(string: pr.url) {
+            if let url = Self.validatedWebURL(pr.url) {
                 openURL(url)
             }
         } label: {

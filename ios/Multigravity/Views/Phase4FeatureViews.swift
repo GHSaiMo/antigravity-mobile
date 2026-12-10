@@ -16,6 +16,7 @@ private func isRequestCancellation(_ error: Error) -> Bool {
 
 public struct BrowserViewerSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.scenePhase) private var scenePhase
     public let cascadeId: String?
     public let initialNavigateURL: String?
 
@@ -294,6 +295,16 @@ public struct BrowserViewerSheet: View {
         .task {
             await bootstrapViewer()
         }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                if sessionId != nil && pollTask == nil {
+                    startPolling()
+                }
+            } else {
+                pollTask?.cancel()
+                pollTask = nil
+            }
+        }
         .onDisappear {
             pollTask?.cancel()
             pollTask = nil
@@ -378,6 +389,10 @@ public struct BrowserViewerSheet: View {
     @MainActor
     private func startPolling() {
         pollTask?.cancel()
+        guard scenePhase == .active else {
+            pollTask = nil
+            return
+        }
         pollTask = Task {
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 750_000_000)
@@ -406,11 +421,17 @@ public struct BrowserViewerSheet: View {
             if let w = resp.tab?.widthPx ?? resp.widthPx, w > 0 { frameWidthPx = w }
             if let h = resp.tab?.heightPx ?? resp.heightPx, h > 0 { frameHeightPx = h }
             if let u = resp.tab?.url, !u.isEmpty { addressText = u }
-            if let b64 = resp.imageData, !b64.isEmpty,
-               let data = Data(base64Encoded: b64),
-               let img = UIImage(data: data) {
-                frameImage = img
-                errorMessage = nil
+            if let b64 = resp.imageData, !b64.isEmpty {
+                let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+                    guard let data = Data(base64Encoded: b64), let raw = UIImage(data: data) else {
+                        return nil
+                    }
+                    return raw.preparingForDisplay() ?? raw
+                }.value
+                if let img = decoded {
+                    frameImage = img
+                    errorMessage = nil
+                }
             }
         } catch {
             if isRequestCancellation(error) { return }
@@ -685,7 +706,10 @@ public struct OAuthHybridSheet: View {
                     }
 
                     Button {
-                        if let u = URL(string: authUrl) {
+                        if let u = URL(string: authUrl.trimmingCharacters(in: .whitespacesAndNewlines)),
+                           let scheme = u.scheme?.lowercased(),
+                           (scheme == "http" || scheme == "https"),
+                           let host = u.host, !host.isEmpty {
                             openURL(u)
                         }
                     } label: {

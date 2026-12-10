@@ -156,7 +156,9 @@ public struct PairingInfo: Equatable, Sendable {
     
     public var ddnsBaseURL: String? {
         guard let ddns = ddnsHost, !ddns.isEmpty else { return nil }
-        return Self.formatDDNSURL(rawDDNS: ddns, fallbackPort: port, fallbackSSL: ssl)
+        let formatted = Self.formatDDNSURL(rawDDNS: ddns, fallbackPort: port, fallbackSSL: ssl)
+        guard !formatted.isEmpty else { return nil }
+        return formatted
     }
 
     nonisolated static func formatDDNSURL(rawDDNS: String, fallbackPort: Int, fallbackSSL: Bool) -> String {
@@ -179,6 +181,9 @@ public struct PairingInfo: Equatable, Sendable {
             working = String(working[..<cutIdx])
         }
         working = working.trimmingCharacters(in: .whitespacesAndNewlines)
+        if working.contains("@") {
+            return ""
+        }
 
         var explicitPort: Int? = nil
         if working.hasPrefix("["), let endBracket = working.firstIndex(of: "]") {
@@ -196,6 +201,9 @@ public struct PairingInfo: Equatable, Sendable {
                 working = String(working[..<colonIdx]).trimmingCharacters(in: .whitespacesAndNewlines)
                 explicitPort = parsed
             }
+        }
+        guard Self.isValidHostToken(working) else {
+            return ""
         }
 
         let isPrivate = NetworkTransport.isLocalOrPrivateHost(working)
@@ -241,14 +249,38 @@ public struct PairingInfo: Equatable, Sendable {
         return list
     }
     
+    nonisolated static func isValidHostToken(_ host: String) -> Bool {
+        let trimmed = host.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        guard !trimmed.isEmpty, trimmed.count <= 255 else { return false }
+        for scalar in trimmed.unicodeScalars {
+            if scalar.value <= 0x20 || scalar.value == 0x7F {
+                return false
+            }
+            switch scalar {
+            case "@", "/", "\\", "?", "#":
+                return false
+            default:
+                continue
+            }
+        }
+        return true
+    }
+
     nonisolated static func normalizeHost(_ raw: String?) -> String? {
         guard var value = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !value.isEmpty else {
             return nil
         }
-        if value.hasPrefix("http://") || value.hasPrefix("https://"), let url = URL(string: value), let host = url.host {
+        if value.hasPrefix("http://") || value.hasPrefix("https://") {
+            guard let url = URL(string: value),
+                  url.user == nil,
+                  url.password == nil,
+                  let host = url.host else {
+                return nil
+            }
             value = host
         }
-        return value.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        let cleaned = value.trimmingCharacters(in: CharacterSet(charactersIn: "[]"))
+        return isValidHostToken(cleaned) ? cleaned : nil
     }
 }
 
@@ -458,6 +490,9 @@ public final class PairingService: Sendable {
         guard let rawHost = host?.trimmingCharacters(in: .whitespacesAndNewlines), !rawHost.isEmpty else {
             return .failure(.missingFields(String(localized: "未找到主机地址 (host)")))
         }
+        guard PairingInfo.isValidHostToken(rawHost) else {
+            return .failure(.invalidURI(String(localized: "无效的主机地址 (host)")))
+        }
         guard let validCode = code?.trimmingCharacters(in: .whitespacesAndNewlines), !validCode.isEmpty else {
             return .failure(.missingFields(String(localized: "未找到配对码 (code)")))
         }
@@ -471,7 +506,13 @@ public final class PairingService: Sendable {
         
         let effectiveSSL = sslExplicit ?? (validPort == 443 || !NetworkTransport.isLocalOrPrivateHost(validHost))
         
-        var validRelay = relayHost?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let validLanHost = PairingInfo.normalizeHost(lanHost)
+        let validDDNS: String? = {
+            guard let raw = ddnsHost?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
+            let formatted = PairingInfo.formatDDNSURL(rawDDNS: raw, fallbackPort: validPort, fallbackSSL: effectiveSSL)
+            return formatted.isEmpty ? nil : raw
+        }()
+        var validRelay = PairingInfo.normalizeHost(relayHost)
         if let r = validRelay, !r.isEmpty, !r.contains("."), !r.contains(":"), r.lowercased() != "localhost" {
             validRelay = "\(r).jiuge.space"
         }
@@ -481,9 +522,9 @@ public final class PairingService: Sendable {
             port: validPort,
             code: validCode,
             ssl: effectiveSSL,
-            lanHost: lanHost,
+            lanHost: validLanHost,
             lanPort: lanPort,
-            ddnsHost: ddnsHost,
+            ddnsHost: validDDNS,
             relayHost: validRelay,
             os: os,
             platform: platform,
@@ -591,10 +632,21 @@ public final class PairingService: Sendable {
         }
 
         func attemptPair(at baseURL: String) async throws -> (deviceId: String, deviceToken: String) {
-            let candHost = URL(string: baseURL)?.host ?? ""
+            guard let parsedBase = URL(string: baseURL),
+                  parsedBase.user == nil,
+                  parsedBase.password == nil,
+                  let candHost = parsedBase.host,
+                  !candHost.isEmpty else {
+                throw PairingError.invalidURI(String(localized: "无可用网关端点地址"))
+            }
             let useEncryptedPair = (info.e2eePubKey != nil) && !NetworkTransport.isLocalOrPrivateHost(candHost)
+            if E2EECrypto.shared.isRelayHost(candHost) && !useEncryptedPair {
+                throw PairingError.networkError(E2EEError.missingCredentials.localizedDescription)
+            }
             let pairPath = useEncryptedPair ? "/api/v1/e2ee/pair" : "/api/v1/auth/pair"
-            guard let endpointURL = URL(string: "\(baseURL)\(pairPath)") else {
+            guard let endpointURL = URL(string: "\(baseURL)\(pairPath)"),
+                  endpointURL.user == nil,
+                  endpointURL.password == nil else {
                 throw PairingError.invalidURI(String(localized: "无可用网关端点地址"))
             }
             
@@ -974,9 +1026,12 @@ public final class PairingService: Sendable {
         // Allow sibling subdomains under the same registrable parent domain as the QR host
         let parts = h.split(separator: ".")
         if parts.count >= 3 {
-            let parentSuffix = "." + parts.dropFirst().joined(separator: ".")
-            if allowed.contains(where: { !$0.isEmpty && $0.hasSuffix(parentSuffix) }) {
-                return true
+            let parentDomain = parts.dropFirst().joined(separator: ".")
+            if !NetworkTransport.isPublicOrDynamicDNSSuffix(parentDomain) {
+                let parentSuffix = "." + parentDomain
+                if allowed.contains(where: { !$0.isEmpty && $0.hasSuffix(parentSuffix) }) {
+                    return true
+                }
             }
         }
         return false

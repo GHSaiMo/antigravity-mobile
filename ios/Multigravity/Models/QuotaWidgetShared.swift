@@ -1,4 +1,5 @@
 import AppIntents
+import Compression
 import CryptoKit
 import Foundation
 import os
@@ -1097,33 +1098,163 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         WidgetCenter.shared.reloadTimelines(ofKind: QuotaWidgetConstants.agentWidgetKind)
     }
 
+    private nonisolated struct ResetDateFormatters: @unchecked Sendable {
+        let frac: ISO8601DateFormatter
+        let std: ISO8601DateFormatter
+        let fallback: DateFormatter
+
+        init() {
+            let fFrac = ISO8601DateFormatter()
+            fFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.frac = fFrac
+
+            let fStd = ISO8601DateFormatter()
+            fStd.formatOptions = [.withInternetDateTime]
+            self.std = fStd
+
+            let df = DateFormatter()
+            df.locale = Locale(identifier: "en_US_POSIX")
+            df.timeZone = TimeZone(secondsFromGMT: 0)
+            df.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
+            self.fallback = df
+        }
+    }
+
+    private static let resetDateFormattersLock = OSAllocatedUnfairLock(initialState: ResetDateFormatters())
+
     /// Parses gateway ISO8601 timestamps into a `Date` for native WidgetKit ticking countdowns.
     public static func parseResetDate(_ raw: String?) -> Date? {
         guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !trimmed.isEmpty else {
             return nil
         }
-        let fmtFrac = ISO8601DateFormatter()
-        fmtFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = fmtFrac.date(from: trimmed) {
-            return d
+        return resetDateFormattersLock.withLock { fmts in
+            if let d = fmts.frac.date(from: trimmed) {
+                return d
+            }
+            if let d = fmts.std.date(from: trimmed) {
+                return d
+            }
+            let clean = trimmed.components(separatedBy: ".").first ?? trimmed
+            return fmts.fallback.date(from: clean)
         }
-        let fmtStd = ISO8601DateFormatter()
-        fmtStd.formatOptions = [.withInternetDateTime]
-        if let d = fmtStd.date(from: trimmed) {
-            return d
-        }
-        let clean = trimmed.components(separatedBy: ".").first ?? trimmed
-        let df = DateFormatter()
-        df.locale = Locale(identifier: "en_US_POSIX")
-        df.timeZone = TimeZone(secondsFromGMT: 0)
-        df.dateFormat = "yyyy-MM-dd'T'HH:mm:ss"
-        return df.date(from: clean)
     }
 
     // MARK: Background Network Fetchers (Widget Extension)
 
     /// Max raw response size (2.5 MB) decoded inside `ActivityExtension` to stay safely below iOS's ~30 MB Jetsam ceiling.
     private static let maxExtensionPayloadBytes = 2_500_000
+
+    private static func isLocalOrPrivateWidgetHost(_ rawHost: String) -> Bool {
+        let host = rawHost.trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        guard !host.isEmpty else { return false }
+        if host == "localhost" || host == "::1" || host.hasSuffix(".local") || host.hasSuffix(".internal") || host.hasSuffix(".ts.net") {
+            return true
+        }
+        let parts = host.split(separator: ".")
+        if parts.count == 4 {
+            let octets = parts.compactMap { UInt8($0) }
+            if octets.count == 4 {
+                let (a, b) = (octets[0], octets[1])
+                if a == 10 || a == 127 { return true }
+                if a == 172 && (16...31).contains(b) { return true }
+                if a == 192 && b == 168 { return true }
+                if a == 100 && (64...127).contains(b) { return true }
+                if a == 169 && b == 254 { return true }
+            }
+        }
+        if host.contains(":") {
+            let lower = host.lowercased()
+            if lower.hasPrefix("fc") || lower.hasPrefix("fd") || lower.hasPrefix("fe80:") {
+                return true
+            }
+        }
+        return false
+    }
+
+    private static func inflateRawBounded(_ data: Data, maxBytes: Int) -> Data? {
+        guard !data.isEmpty else { return Data() }
+        guard maxBytes > 0 else { return nil }
+        let dummy = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        dummy.initialize(to: 0)
+        defer { dummy.deallocate() }
+        var stream = compression_stream(
+            dst_ptr: dummy,
+            dst_size: 0,
+            src_ptr: UnsafePointer(dummy),
+            src_size: 0,
+            state: nil
+        )
+        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+            return nil
+        }
+        defer { compression_stream_destroy(&stream) }
+
+        let chunkSize = 32 * 1024
+        var dstBuffer = [UInt8](repeating: 0, count: chunkSize)
+        var output = Data()
+        output.reserveCapacity(min(data.count * 2, min(maxBytes, 128 * 1024)))
+
+        let ok: Bool = data.withUnsafeBytes { rawSrc in
+            guard let srcBase = rawSrc.bindMemory(to: UInt8.self).baseAddress else { return false }
+            stream.src_ptr = srcBase
+            stream.src_size = rawSrc.count
+            while true {
+                let status: compression_status = dstBuffer.withUnsafeMutableBufferPointer { dstBuf in
+                    stream.dst_ptr = dstBuf.baseAddress!
+                    stream.dst_size = dstBuf.count
+                    return compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                }
+                let produced = chunkSize - stream.dst_size
+                if produced > 0 {
+                    if output.count + produced > maxBytes {
+                        return false
+                    }
+                    output.append(dstBuffer, count: produced)
+                }
+                switch status {
+                case COMPRESSION_STATUS_END:
+                    return true
+                case COMPRESSION_STATUS_OK:
+                    if produced == 0 && stream.src_size == 0 {
+                        return false
+                    }
+                default:
+                    return false
+                }
+            }
+        }
+        return ok ? output : nil
+    }
+
+    private nonisolated final class WidgetRedirectGuardDelegate: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            guard let origURL = task.originalRequest?.url ?? response.url,
+                  let nextURL = request.url,
+                  let s1 = origURL.scheme?.lowercased(),
+                  let s2 = nextURL.scheme?.lowercased(),
+                  s1 == s2,
+                  let h1 = origURL.host?.lowercased(),
+                  let h2 = nextURL.host?.lowercased(),
+                  !h1.isEmpty, h1 == h2,
+                  nextURL.user == nil,
+                  nextURL.password == nil else {
+                completionHandler(nil)
+                return
+            }
+            let defaultPort = (s1 == "https") ? 443 : 80
+            guard (origURL.port ?? defaultPort) == (nextURL.port ?? defaultPort) else {
+                completionHandler(nil)
+                return
+            }
+            completionHandler(request)
+        }
+    }
 
     private static func decodeBase64Flexible(_ raw: String) -> Data? {
         var s = raw.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1146,7 +1277,15 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         body: Data?,
         config: QuotaWidgetEndpointConfig
     ) async -> Data? {
-        let host = (baseURL.host ?? "").lowercased()
+        let scheme = baseURL.scheme?.lowercased() ?? ""
+        let host = (baseURL.host ?? "").trimmingCharacters(in: CharacterSet(charactersIn: "[]")).lowercased()
+        let isPrivateHost = isLocalOrPrivateWidgetHost(host)
+        guard !host.isEmpty,
+              baseURL.user == nil,
+              baseURL.password == nil,
+              (scheme == "https" || (scheme == "http" && isPrivateHost)) else {
+            return nil
+        }
         let hasE2EE: (deviceID: String, key: Data)? = {
             guard let devID = config.deviceID?.trimmingCharacters(in: .whitespacesAndNewlines), !devID.isEmpty,
                   let keyB64 = config.e2eeKeyB64,
@@ -1222,7 +1361,7 @@ nonisolated public final class QuotaWidgetStore: Sendable {
             if firstByte == 0x01 || firstByte == 0x02 {
                 let unpacked: Data
                 if firstByte == 0x02 {
-                    guard let inflated = try? (Data(respPlain.dropFirst()) as NSData).decompressed(using: .zlib) as Data else {
+                    guard let inflated = inflateRawBounded(Data(respPlain.dropFirst()), maxBytes: maxExtensionPayloadBytes + 65_536) else {
                         return nil
                     }
                     unpacked = inflated
@@ -1254,9 +1393,11 @@ nonisolated public final class QuotaWidgetStore: Sendable {
                 .map { $0.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() }
                 .filter { !$0.isEmpty }
         )
-        if baseURL.scheme?.lowercased() == "https",
-           (host.hasPrefix("r-") || requiredHosts.contains(host)),
-           let creds = hasE2EE {
+        let requiresE2EE = (scheme == "https") && !isPrivateHost && (host.hasPrefix("r-") || requiredHosts.contains(host))
+        if requiresE2EE {
+            guard let creds = hasE2EE else {
+                return nil
+            }
             return await sendEncrypted(deviceID: creds.deviceID, key: creds.key)
         }
 
@@ -1303,7 +1444,8 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         sessionConfig.timeoutIntervalForRequest = 2.8
         sessionConfig.timeoutIntervalForResource = 3.2
         sessionConfig.waitsForConnectivity = false
-        let session = URLSession(configuration: sessionConfig)
+        let redirectGuard = WidgetRedirectGuardDelegate()
+        let session = URLSession(configuration: sessionConfig, delegate: redirectGuard, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
 
         let token = config.deviceToken
@@ -1367,7 +1509,8 @@ nonisolated public final class QuotaWidgetStore: Sendable {
         sessionConfig.timeoutIntervalForRequest = 2.8
         sessionConfig.timeoutIntervalForResource = 3.2
         sessionConfig.waitsForConnectivity = false
-        let session = URLSession(configuration: sessionConfig)
+        let redirectGuard = WidgetRedirectGuardDelegate()
+        let session = URLSession(configuration: sessionConfig, delegate: redirectGuard, delegateQueue: nil)
         defer { session.invalidateAndCancel() }
 
         let token = config.deviceToken

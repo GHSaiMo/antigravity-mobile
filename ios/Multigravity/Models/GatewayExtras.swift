@@ -1,4 +1,5 @@
 import Foundation
+import os
 import UIKit
 import CoreGraphics
 
@@ -922,7 +923,7 @@ public enum SlashCommandTextTokenizer {
             lookup[m.name] = SlashCommandMention(name: m.name, icon: icon, kind: m.kind, definitionPath: defPath)
         }
 
-        guard let regex = try? NSRegularExpression(pattern: #"(^|\s)\/([A-Za-z0-9_-]+)(?=$|\s)"#) else {
+        guard let regex = Self.slashTokenRegex else {
             return [.text(text)]
         }
 
@@ -991,6 +992,10 @@ public enum SlashCommandTextTokenizer {
         }
         return segments
     }
+
+    private nonisolated static let slashTokenRegex = try? NSRegularExpression(
+        pattern: #"(^|\s)\/([A-Za-z0-9_-]+)(?=$|\s)"#
+    )
 }
 
 // MARK: - 全局后台任务中心 (ListBackgroundTasks)
@@ -1076,13 +1081,26 @@ public struct GlobalBackgroundTaskItem: Codable, Sendable, Identifiable, Equatab
         return isDaemon ? String(localized: "常驻守护进程") : String(localized: "后台终端命令")
     }
 
+    private nonisolated struct ElapsedISOFormatters: @unchecked Sendable {
+        let frac: ISO8601DateFormatter
+        let std: ISO8601DateFormatter
+        init() {
+            let f1 = ISO8601DateFormatter()
+            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.frac = f1
+            let f2 = ISO8601DateFormatter()
+            f2.formatOptions = [.withInternetDateTime]
+            self.std = f2
+        }
+    }
+
+    private nonisolated static let elapsedISOFormattersLock = OSAllocatedUnfairLock(initialState: ElapsedISOFormatters())
+
     public var elapsedText: String? {
         guard let raw = startTime, !raw.isEmpty else { return nil }
-        let fmtFrac = ISO8601DateFormatter()
-        fmtFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        let fmtStd = ISO8601DateFormatter()
-        fmtStd.formatOptions = [.withInternetDateTime]
-        guard let date = fmtFrac.date(from: raw) ?? fmtStd.date(from: raw) else { return nil }
+        guard let date = Self.elapsedISOFormattersLock.withLock({ fmts in
+            fmts.frac.date(from: raw) ?? fmts.std.date(from: raw)
+        }) else { return nil }
         let sec = max(0, Int(Date().timeIntervalSince(date)))
         if sec < 60 { return "\(sec)s" }
         let min = sec / 60

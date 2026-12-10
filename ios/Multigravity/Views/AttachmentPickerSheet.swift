@@ -1497,10 +1497,29 @@ private struct PhotoGridSlideSelectBridge: UIViewRepresentable {
             }
         }
 
+        private final class WeakDisplayLinkProxy: NSObject {
+            weak var owner: Coordinator?
+            init(_ owner: Coordinator) { self.owner = owner }
+            @objc func handleAutoScrollTick(_ link: CADisplayLink) {
+                if let owner {
+                    MainActor.assumeIsolated {
+                        owner.handleAutoScrollTick(link)
+                    }
+                } else {
+                    link.invalidate()
+                }
+            }
+        }
+
+        deinit {
+            displayLink?.invalidate()
+        }
+
         private func startAutoScrollIfNeeded() {
             guard displayLink == nil else { return }
             lastTickTimestamp = 0
-            let link = CADisplayLink(target: self, selector: #selector(handleAutoScrollTick(_:)))
+            let proxy = WeakDisplayLinkProxy(self)
+            let link = CADisplayLink(target: proxy, selector: #selector(WeakDisplayLinkProxy.handleAutoScrollTick(_:)))
             link.add(to: .main, forMode: .common)
             displayLink = link
         }
@@ -1512,7 +1531,7 @@ private struct PhotoGridSlideSelectBridge: UIViewRepresentable {
             displayLink = nil
         }
 
-        @objc private func handleAutoScrollTick(_ link: CADisplayLink) {
+        private func handleAutoScrollTick(_ link: CADisplayLink) {
             guard isSlideActive,
                   let sv = scrollView,
                   let anchor = anchorView,

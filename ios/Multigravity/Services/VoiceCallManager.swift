@@ -586,7 +586,14 @@ public final class VoiceCallManager {
         }
 
         let scheme = components.scheme?.lowercased()
-        components.scheme = (scheme == "https") ? "wss" : "ws"
+        let isSecure = (scheme == "https" || scheme == "wss")
+        components.scheme = isSecure ? "wss" : "ws"
+
+        if !isSecure && !NetworkTransport.isLocalOrPrivateHost(components.host ?? "") {
+            callState = .failed(String(localized: "无效的网关地址"))
+            endCall(preserveFailure: true)
+            return
+        }
 
         var path = components.path
         if !path.hasSuffix("/") {

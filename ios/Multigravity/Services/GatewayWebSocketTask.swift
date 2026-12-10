@@ -23,6 +23,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
     private enum Engine {
         case urlSession(hub: SharedWebSocketSession, task: URLSessionWebSocketTask)
         case nwConnection(connection: NWConnection)
+        case failed(any Error)
     }
 
     private struct E2EEConfig: Sendable {
@@ -82,31 +83,46 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         var effectiveRequest = request
         var resolvedE2EE: E2EEConfig? = nil
 
-        if let rawURL = request.url,
-           E2EECrypto.shared.shouldEncrypt(url: rawURL),
-           let deviceID = E2EECrypto.shared.currentDeviceID,
-           let key = E2EECrypto.shared.currentDeviceKey,
-           let host = rawURL.host {
-            let rawComps = URLComponents(url: rawURL, resolvingAgainstBaseURL: true)
-            let encodedPath = rawComps?.percentEncodedPath ?? ""
-            var innerPath = encodedPath.isEmpty ? "/" : (encodedPath.hasPrefix("/") ? encodedPath : "/" + encodedPath)
-            if let q = rawComps?.percentEncodedQuery, !q.isEmpty {
-                innerPath += "?\(q)"
+        if let rawURL = request.url {
+            let rawScheme = rawURL.scheme?.lowercased() ?? ""
+            let rawHost = rawURL.host ?? ""
+            if (rawScheme == "ws" || rawScheme == "http") && !NetworkTransport.isLocalOrPrivateHost(rawHost) {
+                self.e2eeConfig = nil
+                self.engine = .failed(URLError(.appTransportSecurityRequiresSecureConnection))
+                return
             }
-            var innerHeaders = request.allHTTPHeaderFields ?? [:]
-            if innerHeaders["Authorization"] == nil && innerHeaders["authorization"] == nil,
-               let tok = KeychainHelper.shared.read(key: .deviceToken), !tok.isEmpty {
-                innerHeaders["Authorization"] = "Bearer \(tok)"
-            }
-            resolvedE2EE = E2EEConfig(host: host, deviceID: deviceID, key: key, openPath: innerPath, openHeaders: innerHeaders)
 
-            var outerComps = URLComponents()
-            outerComps.scheme = "wss"
-            outerComps.host = host
-            outerComps.port = rawURL.port
-            outerComps.path = "/api/v1/e2ee/ws"
-            outerComps.queryItems = [URLQueryItem(name: "d", value: deviceID)]
-            if let outerURL = outerComps.url {
+            if E2EECrypto.shared.requiresEncryption(url: rawURL) {
+                guard let deviceID = E2EECrypto.shared.currentDeviceID,
+                      let key = E2EECrypto.shared.currentDeviceKey,
+                      !rawHost.isEmpty else {
+                    self.e2eeConfig = nil
+                    self.engine = .failed(E2EEError.missingCredentials)
+                    return
+                }
+                let rawComps = URLComponents(url: rawURL, resolvingAgainstBaseURL: true)
+                let encodedPath = rawComps?.percentEncodedPath ?? ""
+                var innerPath = encodedPath.isEmpty ? "/" : (encodedPath.hasPrefix("/") ? encodedPath : "/" + encodedPath)
+                if let q = rawComps?.percentEncodedQuery, !q.isEmpty {
+                    innerPath += "?\(q)"
+                }
+                var innerHeaders = request.allHTTPHeaderFields ?? [:]
+                if innerHeaders["Authorization"] == nil && innerHeaders["authorization"] == nil,
+                   let tok = KeychainHelper.shared.read(key: .deviceToken), !tok.isEmpty {
+                    innerHeaders["Authorization"] = "Bearer \(tok)"
+                }
+                var outerComps = URLComponents()
+                outerComps.scheme = "wss"
+                outerComps.host = rawHost
+                outerComps.port = rawURL.port
+                outerComps.path = "/api/v1/e2ee/ws"
+                outerComps.queryItems = [URLQueryItem(name: "d", value: deviceID)]
+                guard let outerURL = outerComps.url else {
+                    self.e2eeConfig = nil
+                    self.engine = .failed(E2EEError.encryptionFailed)
+                    return
+                }
+                resolvedE2EE = E2EEConfig(host: rawHost, deviceID: deviceID, key: key, openPath: innerPath, openHeaders: innerHeaders)
                 var outerReq = URLRequest(url: outerURL)
                 outerReq.timeoutInterval = request.timeoutInterval
                 if let hostHdr = request.value(forHTTPHeaderField: "Host") {
@@ -211,6 +227,8 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         case .nwConnection(let connection):
             connection.stateUpdateHandler = nil
             connection.cancel()
+        case .failed:
+            break
         }
     }
 
@@ -220,6 +238,10 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             task.resume()
         case .nwConnection(let connection):
             connection.start(queue: DispatchQueue.global(qos: .userInitiated))
+        case .failed(let error):
+            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+                self?.notifySessionFailed(error)
+            }
         }
     }
 
@@ -321,6 +343,8 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                     completionHandler(err)
                 })
             }
+        case .failed(let error):
+            completionHandler(error)
         }
     }
 
@@ -360,7 +384,7 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                     let isCompressed = (rawHeader & 0x80) != 0
                     let msgType = rawHeader & 0x7F
                     let rawPayload = Data(plain.dropFirst())
-                    let payload = isCompressed ? try E2EECrypto.inflateRaw(rawPayload) : rawPayload
+                    let payload = isCompressed ? try E2EECrypto.inflateRaw(rawPayload, maxBytes: 16 * 1024 * 1024) : rawPayload
                     if msgType == 1 {
                         let text = String(data: payload, encoding: .utf8) ?? ""
                         completionHandler(.success(.string(text)))
@@ -437,6 +461,8 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
                     self?.receive(completionHandler: completionHandler)
                 }
             }
+        case .failed(let error):
+            deliver(.failure(error))
         }
     }
 
@@ -450,6 +476,8 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             connection.send(content: Data(), contentContext: ctx, isComplete: true, completion: .contentProcessed { err in
                 completionHandler(err)
             })
+        case .failed(let error):
+            completionHandler(error)
         }
     }
 
@@ -469,6 +497,8 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             let ctx = NWConnection.ContentContext(identifier: "ws-close", metadata: [meta])
             connection.send(content: nil, contentContext: ctx, isComplete: true, completion: .idempotent)
             connection.cancel()
+        case .failed:
+            break
         }
     }
 

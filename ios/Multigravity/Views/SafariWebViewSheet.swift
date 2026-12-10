@@ -29,6 +29,16 @@ public struct SafariWebViewSheet: View {
         return currentURL.absoluteString
     }
 
+    private static func isAllowedWebURL(_ url: URL) -> Bool {
+        guard let scheme = url.scheme?.lowercased(),
+              (scheme == "http" || scheme == "https"),
+              let host = url.host,
+              !host.isEmpty else {
+            return false
+        }
+        return true
+    }
+
     public var body: some View {
         VStack(spacing: 0) {
             HStack(spacing: 8) {
@@ -47,6 +57,7 @@ public struct SafariWebViewSheet: View {
                 Button {
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     let target = currentURL
+                    guard Self.isAllowedWebURL(target) else { return }
                     UIApplication.shared.open(target, options: [:]) { opened in
                         if opened {
                             onDismiss?()
@@ -71,7 +82,9 @@ public struct SafariWebViewSheet: View {
             SafariViewControllerRepresentable(
                 url: url,
                 onRedirect: { redirected in
-                    currentURL = redirected
+                    if Self.isAllowedWebURL(redirected) {
+                        currentURL = redirected
+                    }
                 },
                 onDismiss: onDismiss
             )

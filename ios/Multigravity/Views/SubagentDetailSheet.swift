@@ -14,6 +14,7 @@ public struct SubagentDetailSheet: View {
     @State private var isSendingGuidance: Bool = false
     @State private var guidanceFeedback: String? = nil
     @State private var browserState: BrowserSubagentResponse? = nil
+    @State private var decodedBrowserSnapshot: UIImage? = nil
     @State private var isBrowserActionBusy: Bool = false
     @State private var browserFeedback: String? = nil
     @State private var showBrowserViewer: Bool = false
@@ -260,9 +261,7 @@ public struct SubagentDetailSheet: View {
                                     .lineLimit(2)
                             }
 
-                            if let b64 = browserState?.imageBase64,
-                               let imgData = Data(base64Encoded: b64),
-                               let uiImg = UIImage(data: imgData) {
+                            if let uiImg = decodedBrowserSnapshot {
                                 Image(uiImage: uiImg)
                                     .resizable()
                                     .scaledToFit()
@@ -381,6 +380,20 @@ public struct SubagentDetailSheet: View {
             if isBrowserSubagent && !subagent.conversationId.isEmpty {
                 await loadBrowserSnapshot()
             }
+        }
+        .task(id: browserState?.imageBase64) {
+            guard let b64 = browserState?.imageBase64, !b64.isEmpty else {
+                decodedBrowserSnapshot = nil
+                return
+            }
+            let decoded: UIImage? = await Task.detached(priority: .userInitiated) {
+                guard let imgData = Data(base64Encoded: b64), let raw = UIImage(data: imgData) else {
+                    return nil
+                }
+                return raw.preparingForDisplay() ?? raw
+            }.value
+            guard !Task.isCancelled else { return }
+            decodedBrowserSnapshot = decoded
         }
     }
 

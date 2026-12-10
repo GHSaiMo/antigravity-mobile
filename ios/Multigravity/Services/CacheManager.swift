@@ -465,7 +465,7 @@ public final class CacheManager: @unchecked Sendable {
             return false
         }
         do {
-            try data.write(to: fileURL, options: .atomic)
+            try data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             lock.lock()
             lastWrittenFileDigests[key] = digest
             lock.unlock()
@@ -1729,7 +1729,7 @@ public final class CacheManager: @unchecked Sendable {
         guard let data = try? Self.encoder.encode(aliases) else { return }
         let aliasFile = dir.appendingPathComponent(Self.mediaAliasesFilename)
         ioQueue.async {
-            try? data.write(to: aliasFile, options: .atomic)
+            try? data.write(to: aliasFile, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -1919,7 +1919,7 @@ public final class CacheManager: @unchecked Sendable {
 
         // Write ONE physical copy atomically and register all alias keys.
         do {
-            try data.write(to: dest, options: .atomic)
+            try data.write(to: dest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             return nil
         }
@@ -2364,7 +2364,7 @@ public final class CacheManager: @unchecked Sendable {
                 }
                 for (i, data) in images.enumerated() {
                     let file = dir.appendingPathComponent("\(i).jpg")
-                    try? data.write(to: file, options: .atomic)
+                    try? data.write(to: file, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
                 }
             }
         }
@@ -2560,7 +2560,7 @@ public final class CacheManager: @unchecked Sendable {
         guard let data = try? Self.encoder.encode(list) else { return }
         let fileURL = cacheDir.appendingPathComponent("draft_sessions.json")
         ioQueue.async {
-            try? data.write(to: fileURL, options: .atomic)
+            try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
     
@@ -2675,7 +2675,7 @@ public final class CacheManager: @unchecked Sendable {
         if hadConv, let convs = memConversations, let data = try? Self.encoder.encode(convs) {
             let fileURL = cacheDir.appendingPathComponent("conversations.json")
             ioQueue.async {
-                try? data.write(to: fileURL, options: .atomic)
+                try? data.write(to: fileURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             }
         }
         

@@ -174,11 +174,18 @@ public final class ShareInbox {
         var ingestedAnything = false
         for batch in loaded {
             let filesDir = batch.dir.appendingPathComponent(ShareExtensionHandoff.filesDirectoryName, isDirectory: true)
-            let descriptors: [IncomingFileDescriptor] = batch.manifest.files.map { entry in
+            let descriptors: [IncomingFileDescriptor] = batch.manifest.files.compactMap { entry in
+                guard Self.isSafeSinglePathComponent(entry.storedName) else {
+                    return nil
+                }
                 let sourceURL = filesDir.appendingPathComponent(entry.storedName)
+                guard Self.isPathContained(sourceURL, inside: filesDir, resolveSymlinks: true) else {
+                    return nil
+                }
+                let safeDisplayName = Self.sanitizeSingleFileName(entry.originalName)
                 return IncomingFileDescriptor(
                     url: sourceURL,
-                    displayName: entry.originalName,
+                    displayName: safeDisplayName,
                     forceImage: entry.isImage,
                     oversizedBytes: entry.oversizedBytes
                 )
@@ -210,7 +217,10 @@ public final class ShareInbox {
 
     public func remove(_ id: String) {
         if let f = files.first(where: { $0.id == id }) {
-            try? FileManager.default.removeItem(at: f.url.deletingLastPathComponent())
+            let parentDir = f.url.deletingLastPathComponent()
+            if Self.isPathContained(parentDir, inside: root, resolveSymlinks: false) {
+                try? FileManager.default.removeItem(at: parentDir)
+            }
         }
         files.removeAll { $0.id == id }
         if !hasStagedContent { showSheet = false }
@@ -282,6 +292,39 @@ public final class ShareInbox {
 
     // MARK: - Internal staging helpers
 
+    private static func isSafeSinglePathComponent(_ raw: String) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              trimmed != ".",
+              trimmed != "..",
+              !trimmed.contains("/"),
+              !trimmed.contains("\\"),
+              !trimmed.contains("\0") else {
+            return false
+        }
+        return true
+    }
+
+    private static func sanitizeSingleFileName(_ raw: String, fallback: String = "shared_file") -> String {
+        let cleaned = raw
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .filter { !$0.isNewline && $0 != "\0" }
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." || cleaned.allSatisfy({ $0 == "." }) {
+            return fallback
+        }
+        return cleaned
+    }
+
+    private static func isPathContained(_ candidate: URL, inside directory: URL, resolveSymlinks: Bool) -> Bool {
+        let baseURL = resolveSymlinks ? directory.resolvingSymlinksInPath().standardizedFileURL : directory.standardizedFileURL
+        let targetURL = resolveSymlinks ? candidate.resolvingSymlinksInPath().standardizedFileURL : candidate.standardizedFileURL
+        let basePath = baseURL.path.hasSuffix("/") ? baseURL.path : baseURL.path + "/"
+        return targetURL.path.hasPrefix(basePath)
+    }
+
     private struct IncomingFileDescriptor {
         let url: URL
         let displayName: String?
@@ -297,7 +340,8 @@ public final class ShareInbox {
             guard files.count + added.count < Self.maxStaged else { break }
 
             let url = descriptor.url
-            let name = (descriptor.displayName?.isEmpty == false ? descriptor.displayName! : url.lastPathComponent)
+            let rawName = (descriptor.displayName?.isEmpty == false ? descriptor.displayName! : url.lastPathComponent)
+            let name = Self.sanitizeSingleFileName(rawName)
             let ext = (name as NSString).pathExtension.lowercased()
             let isImage = descriptor.forceImage ?? Self.imageExtensions.contains(ext)
             let preCap = isImage
@@ -338,8 +382,13 @@ public final class ShareInbox {
             let dir = root.appendingPathComponent(UUID().uuidString, isDirectory: true)
             try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
             let target = dir.appendingPathComponent(name)
+            guard Self.isPathContained(target, inside: dir, resolveSymlinks: false) else {
+                try? fm.removeItem(at: dir)
+                continue
+            }
             do {
                 try fm.copyItem(at: url, to: target)
+                try? fm.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: target.path)
             } catch {
                 try? fm.removeItem(at: dir)
                 added.append(SharedFile(

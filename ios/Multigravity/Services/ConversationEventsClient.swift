@@ -228,6 +228,10 @@ public final class ConversationEventsClient {
         components.queryItems = queryItems
 
         let isSecure = components.scheme?.lowercased() == "https" || components.scheme?.lowercased() == "wss"
+        if !isSecure && !NetworkTransport.isLocalOrPrivateHost(hostStr) {
+            print("[EventsWS] Refusing cleartext ws:// to non-private host")
+            return false
+        }
         components.scheme = isSecure ? "wss" : "ws"
         guard let wsURL = components.url else { return false }
 

@@ -1792,9 +1792,24 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
     private func loadDocument(into webView: WKWebView, coordinator: Coordinator) {
         coordinator.lastURL = url
         coordinator.lastIsDark = isDark
-        var detectedEncoding: String.Encoding = .utf8
-        let rawHTML = (try? String(contentsOf: url, encoding: .utf8))
-            ?? (try? String(contentsOf: url, usedEncoding: &detectedEncoding))
+        let rawHTML: String? = {
+            var detectedEncoding: String.Encoding = .utf8
+            if let utf8 = try? String(contentsOf: url, encoding: .utf8) {
+                return utf8
+            }
+            if let detected = try? String(contentsOf: url, usedEncoding: &detectedEncoding) {
+                return detected
+            }
+            // Lossy UTF-8 decode fallback so malformed bytes never bypass CSP/about:blank sandboxing via loadFileURL.
+            let maxBytes = 20 * 1024 * 1024
+            if let fileSize = (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize), fileSize > maxBytes {
+                return nil
+            }
+            guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), data.count <= maxBytes else {
+                return nil
+            }
+            return String(decoding: data, as: UTF8.self)
+        }()
         if let rawHTML {
             let prepared = AntigravityHTMLThemeHelper.prepareStandaloneHTML(rawHTML, isDark: isDark)
             coordinator.isGenerativeUI = prepared.isGenerativeUI
@@ -1803,7 +1818,8 @@ public struct HTMLWebViewRepresentable: UIViewRepresentable {
         } else {
             coordinator.isGenerativeUI = false
             applyWebViewBackground(webView, isGenerativeUI: false, isDark: isDark)
-            webView.loadFileURL(url, allowingReadAccessTo: url)
+            let emptyHTML = "<!DOCTYPE html><html><head><meta charset=\"utf-8\">\(AntigravityHTMLThemeHelper.strictCSPMetaTag)</head><body></body></html>"
+            webView.loadHTMLString(emptyHTML, baseURL: URL(string: "about:blank"))
         }
     }
 

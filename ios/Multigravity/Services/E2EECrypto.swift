@@ -1,3 +1,4 @@
+import Compression
 import CryptoKit
 import Foundation
 import os
@@ -212,21 +213,27 @@ public nonisolated final class E2EECrypto: Sendable {
         return e2eeRequiredHostsLock.withLock { $0.contains(clean) }
     }
 
-    /// Returns true if an outgoing request to `url` should be wrapped inside the E2EE transport channel.
-    public func shouldEncrypt(url: URL?) -> Bool {
+    /// Returns true if an outgoing request to `url` targets a relay / E2EE-enforced host on a
+    /// non-exempt path, independent of whether local E2EE credentials are currently readable.
+    /// Callers must fail closed when `requiresEncryption(url:)` is true and `isReady` is false.
+    public func requiresEncryption(url: URL?) -> Bool {
         guard let url,
               let scheme = url.scheme?.lowercased(),
               (scheme == "https" || scheme == "wss"),
               let host = url.host,
-              !host.isEmpty,
-              isReady else {
+              !host.isEmpty else {
             return false
         }
         let path = url.path
-        if path == "/healthz" || path.hasPrefix("/api/v1/e2ee/") {
+        if path == "/healthz" || path == "/readyz" || path.hasPrefix("/api/v1/e2ee/") {
             return false
         }
         return isRelayHost(host)
+    }
+
+    /// Returns true if an outgoing request to `url` should be wrapped inside the E2EE transport channel.
+    public func shouldEncrypt(url: URL?) -> Bool {
+        isReady && requiresEncryption(url: url)
     }
 
     // MARK: - Cryptographic Primitives (Byte-for-Byte Identical to Go internal/e2ee)
@@ -499,7 +506,7 @@ public nonisolated final class E2EECrypto: Sendable {
                 bodyData: fileData,
                 forceLegacyJSON: forceLegacyJSON
             )
-            try built.cipherFrame.write(to: tempURL, options: .atomic)
+            try built.cipherFrame.write(to: tempURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
             result = (built.outerRequest, built.deviceID, built.key, built.usedBinaryFrame)
         }
         guard let built = result else {
@@ -509,10 +516,65 @@ public nonisolated final class E2EECrypto: Sendable {
         return (built.0, tempURL, built.1, built.2, built.3)
     }
 
-    /// Decompresses RFC 1951 raw deflate data using Apple's native Compression framework (`.zlib`).
-    public static func inflateRaw(_ data: Data) throws -> Data {
+    /// Decompresses RFC 1951 raw deflate data with a strict output cap to prevent deflate-bomb OOMs.
+    public static func inflateRaw(_ data: Data, maxBytes: Int = 65 * 1024 * 1024) throws -> Data {
         guard !data.isEmpty else { return Data() }
-        return try (data as NSData).decompressed(using: .zlib) as Data
+        guard maxBytes > 0 else { throw E2EEError.invalidEnvelope }
+
+        let dummy = UnsafeMutablePointer<UInt8>.allocate(capacity: 1)
+        dummy.initialize(to: 0)
+        defer { dummy.deallocate() }
+        var stream = compression_stream(
+            dst_ptr: dummy,
+            dst_size: 0,
+            src_ptr: UnsafePointer(dummy),
+            src_size: 0,
+            state: nil
+        )
+        guard compression_stream_init(&stream, COMPRESSION_STREAM_DECODE, COMPRESSION_ZLIB) == COMPRESSION_STATUS_OK else {
+            throw E2EEError.invalidEnvelope
+        }
+        defer { compression_stream_destroy(&stream) }
+
+        let chunkSize = 64 * 1024
+        var dstBuffer = [UInt8](repeating: 0, count: chunkSize)
+        var output = Data()
+        output.reserveCapacity(min(data.count * 2, min(maxBytes, 256 * 1024)))
+
+        let ok: Bool = data.withUnsafeBytes { rawSrc in
+            guard let srcBase = rawSrc.bindMemory(to: UInt8.self).baseAddress else { return false }
+            stream.src_ptr = srcBase
+            stream.src_size = rawSrc.count
+
+            while true {
+                let status: compression_status = dstBuffer.withUnsafeMutableBufferPointer { dstBuf in
+                    stream.dst_ptr = dstBuf.baseAddress!
+                    stream.dst_size = dstBuf.count
+                    return compression_stream_process(&stream, Int32(COMPRESSION_STREAM_FINALIZE.rawValue))
+                }
+                let produced = chunkSize - stream.dst_size
+                if produced > 0 {
+                    if output.count + produced > maxBytes {
+                        return false
+                    }
+                    output.append(dstBuffer, count: produced)
+                }
+                switch status {
+                case COMPRESSION_STATUS_END:
+                    return true
+                case COMPRESSION_STATUS_OK:
+                    if produced == 0 && stream.src_size == 0 {
+                        return false
+                    }
+                default:
+                    return false
+                }
+            }
+        }
+        guard ok else {
+            throw E2EEError.invalidEnvelope
+        }
+        return output
     }
 
     private struct InnerHTTPMeta: Decodable {

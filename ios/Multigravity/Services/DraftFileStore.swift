@@ -13,14 +13,37 @@ public final class DraftFileStore: @unchecked Sendable {
     private var existingDraftDirs: Set<String>? = nil
 
     private func safeKey(_ key: String) -> String {
-        key.replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: ":", with: "_")
+        let cleaned = key
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .filter { !$0.isNewline && $0 != "\0" }
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." || cleaned.allSatisfy({ $0 == "." }) {
+            return "_invalid"
+        }
+        return cleaned
+    }
+
+    private func safeFileName(_ raw: String) -> String {
+        let last = (raw as NSString).lastPathComponent
+        let cleaned = last
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: "\\", with: "_")
+            .replacingOccurrences(of: ":", with: "_")
+            .filter { !$0.isNewline && $0 != "\0" }
+        if cleaned.isEmpty || cleaned == "." || cleaned == ".." || cleaned.allSatisfy({ $0 == "." }) {
+            return "_file"
+        }
+        return cleaned
     }
 
     private func ensureExistingDirsLoadedLocked() -> Set<String> {
         if let dirs = existingDraftDirs {
             return dirs
         }
-        let names = (try? FileManager.default.contentsOfDirectory(atPath: root.path)) ?? []
+        let names = (try? FileManager.default.contentsOfDirectory(atPath: rootLocked.path)) ?? []
         let set = Set(names)
         existingDraftDirs = set
         return set
@@ -28,11 +51,15 @@ public final class DraftFileStore: @unchecked Sendable {
 
     private func rootDir(forNamespace ns: String) -> URL {
         if ns.isEmpty { return baseRoot }
-        return baseRoot.appendingPathComponent("profiles", isDirectory: true).appendingPathComponent(ns, isDirectory: true)
+        return baseRoot.appendingPathComponent("profiles", isDirectory: true).appendingPathComponent(safeKey(ns), isDirectory: true)
     }
 
-    private var root: URL {
+    private var rootLocked: URL {
         rootDir(forNamespace: storageNamespace)
+    }
+
+    private func directoryLocked(for key: String) -> URL {
+        rootLocked.appendingPathComponent(safeKey(key), isDirectory: true)
     }
     
     private init() {
@@ -72,18 +99,21 @@ public final class DraftFileStore: @unchecked Sendable {
     }
     
     public func directory(for key: String) -> URL {
-        return root.appendingPathComponent(safeKey(key), isDirectory: true)
+        lock.lock()
+        let dir = directoryLocked(for: key)
+        lock.unlock()
+        return dir
     }
     
     public func localURL(for file: DraftFile, key: String) -> URL {
-        directory(for: key).appendingPathComponent(file.fileName)
+        directory(for: key).appendingPathComponent(safeFileName(file.fileName))
     }
     
     public func save(key: String, files: [DraftFile]) {
         guard !key.isEmpty else { return }
         lock.lock(); defer { lock.unlock() }
         let safe = safeKey(key)
-        let dir = root.appendingPathComponent(safe, isDirectory: true)
+        let dir = rootLocked.appendingPathComponent(safe, isDirectory: true)
         let meta = dir.appendingPathComponent("meta.json")
         if files.isEmpty {
             hasFilesCache[key] = false
@@ -95,7 +125,7 @@ public final class DraftFileStore: @unchecked Sendable {
         existingDraftDirs?.insert(safe)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         if let data = try? JSONEncoder().encode(files) {
-            try? data.write(to: meta, options: .atomic)
+            try? data.write(to: meta, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
     }
 
@@ -105,7 +135,7 @@ public final class DraftFileStore: @unchecked Sendable {
     public func updateFile(key: String, fileId: String, _ transform: (inout DraftFile) -> Void) -> Bool {
         guard !key.isEmpty else { return false }
         lock.lock(); defer { lock.unlock() }
-        let dir = directory(for: key)
+        let dir = directoryLocked(for: key)
         let meta = dir.appendingPathComponent("meta.json")
         guard let data = try? Data(contentsOf: meta),
               var files = try? JSONDecoder().decode([DraftFile].self, from: data),
@@ -114,7 +144,7 @@ public final class DraftFileStore: @unchecked Sendable {
         }
         transform(&files[idx])
         if let encoded = try? JSONEncoder().encode(files) {
-            try? encoded.write(to: meta, options: .atomic)
+            try? encoded.write(to: meta, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         }
         return true
     }
@@ -123,12 +153,12 @@ public final class DraftFileStore: @unchecked Sendable {
     public func load(key: String) -> [DraftFile] {
         guard !key.isEmpty else { return [] }
         lock.lock(); defer { lock.unlock() }
-        let dir = directory(for: key)
+        let dir = directoryLocked(for: key)
         guard let data = try? Data(contentsOf: dir.appendingPathComponent("meta.json")),
               let files = try? JSONDecoder().decode([DraftFile].self, from: data) else { return [] }
         return files.filter {
             $0.isUploaded
-                || (!$0.fileName.isEmpty && FileManager.default.fileExists(atPath: dir.appendingPathComponent($0.fileName).path))
+                || (!$0.fileName.isEmpty && FileManager.default.fileExists(atPath: dir.appendingPathComponent(safeFileName($0.fileName)).path))
                 || $0.state == .pending
                 || $0.state == .compressing
                 || $0.state == .uploading
@@ -178,7 +208,7 @@ public final class DraftFileStore: @unchecked Sendable {
         lock.lock(); defer { lock.unlock() }
         hasFilesCache[key] = false
         existingDraftDirs?.remove(safeKey(key))
-        try? FileManager.default.removeItem(at: directory(for: key))
+        try? FileManager.default.removeItem(at: directoryLocked(for: key))
     }
 }
 

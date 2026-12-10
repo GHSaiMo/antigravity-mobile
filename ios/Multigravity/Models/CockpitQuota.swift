@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 public struct CockpitQuotaResponse: Codable, Sendable {
     public let currentAccount: CockpitAccountQuota?
@@ -942,6 +943,28 @@ public enum DisplayCurrencyFormatter {
         return meta.fallbackRate
     }
 
+    private nonisolated struct DecimalFormatterPool: @unchecked Sendable {
+        var byDecimals: [Int: NumberFormatter] = [:]
+        mutating func format(_ value: Double, decimals: Int) -> String? {
+            let f: NumberFormatter
+            if let existing = byDecimals[decimals] {
+                f = existing
+            } else {
+                let created = NumberFormatter()
+                created.numberStyle = .decimal
+                created.locale = Locale(identifier: "en_US_POSIX")
+                created.usesGroupingSeparator = true
+                created.minimumFractionDigits = decimals
+                created.maximumFractionDigits = decimals
+                byDecimals[decimals] = created
+                f = created
+            }
+            return f.string(from: NSNumber(value: value))
+        }
+    }
+
+    private nonisolated static let decimalFormatterLock = OSAllocatedUnfairLock(initialState: DecimalFormatterPool())
+
     public static func format(
         usdAmount: Double,
         code: String,
@@ -961,13 +984,8 @@ public enum DisplayCurrencyFormatter {
         } else {
             decimals = 2
         }
-        let f = NumberFormatter()
-        f.numberStyle = .decimal
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.usesGroupingSeparator = true
-        f.minimumFractionDigits = decimals
-        f.maximumFractionDigits = decimals
-        let numStr = f.string(from: NSNumber(value: converted)) ?? String(format: "%.\(decimals)f", converted)
+        let numStr = decimalFormatterLock.withLock { $0.format(converted, decimals: decimals) }
+            ?? String(format: "%.\(decimals)f", converted)
         return ("\(meta.symbol)\(numStr)", converted)
     }
 
@@ -1255,12 +1273,24 @@ public struct ContextMeterItem: Codable, Sendable, Equatable {
         ) != nil
     }
 
+    private nonisolated struct CacheHealthISOFormatters: @unchecked Sendable {
+        let withFrac: ISO8601DateFormatter
+        let plain: ISO8601DateFormatter
+        init() {
+            let f1 = ISO8601DateFormatter()
+            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFrac = f1
+            let f2 = ISO8601DateFormatter()
+            f2.formatOptions = [.withInternetDateTime]
+            self.plain = f2
+        }
+    }
+
+    private nonisolated static let cacheHealthISOFormattersLock = OSAllocatedUnfairLock(initialState: CacheHealthISOFormatters())
+
     private static func parseISO8601Date(_ raw: String) -> Date? {
-        let withFrac = ISO8601DateFormatter()
-        withFrac.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-        if let d = withFrac.date(from: raw) { return d }
-        let plain = ISO8601DateFormatter()
-        plain.formatOptions = [.withInternetDateTime]
-        return plain.date(from: raw)
+        cacheHealthISOFormattersLock.withLock { fmts in
+            fmts.withFrac.date(from: raw) ?? fmts.plain.date(from: raw)
+        }
     }
 }

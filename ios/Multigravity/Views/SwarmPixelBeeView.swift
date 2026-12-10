@@ -311,8 +311,11 @@ private struct HexagonGridOverlay: View {
 }
 
 private enum PixelBeeSpriteCache {
-    private static let lock = NSLock()
-    private static var cache: [String: UIImage] = [:]
+    private static let cache: NSCache<NSString, UIImage> = {
+        let c = NSCache<NSString, UIImage>()
+        c.countLimit = 96
+        return c
+    }()
 
     // Non-magenta hue palette preserving exact desktop bee hues where non-magenta
     private static let paletteHues: [Double] = [12, 150, 206, 40, 196, 228, 96, 28, 165, 175, 350, 60]
@@ -347,18 +350,13 @@ private enum PixelBeeSpriteCache {
 
     static func image(name: String, pose: PixelBeePose, frame: Int) -> UIImage {
         let f = pose == .working ? (frame % 2) : 0
-        let key = "\(name)|\(pose.rawValue)|\(f)"
-        lock.lock()
-        if let existing = cache[key] {
-            lock.unlock()
+        let key = "\(name)|\(pose.rawValue)|\(f)" as NSString
+        if let existing = cache.object(forKey: key) {
             return existing
         }
-        lock.unlock()
 
         let rendered = renderBee(name: name, pose: pose, frame: f)
-        lock.lock()
-        cache[key] = rendered
-        lock.unlock()
+        cache.setObject(rendered, forKey: key)
         return rendered
     }
 
@@ -731,12 +729,15 @@ enum SwarmHelpers {
         return result
     }
 
+    private nonisolated static let leadingMentionsRegex = try? NSRegularExpression(
+        pattern: #"^(?:\s*@[A-Za-z0-9_\-\.]+[,:]?)+\s*"#
+    )
+
     static func stripLeadingMentions(_ text: String) -> String {
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.hasPrefix("@") else { return text }
         // Strip consecutive leading @mention tokens followed by whitespace/comma/colon
-        let pattern = #"^(?:\s*@[A-Za-z0-9_\-\.]+[,:]?)+\s*"#
-        if let regex = try? NSRegularExpression(pattern: pattern) {
+        if let regex = leadingMentionsRegex {
             let range = NSRange(trimmed.startIndex..<trimmed.endIndex, in: trimmed)
             let stripped = regex.stringByReplacingMatches(in: trimmed, range: range, withTemplate: "")
             if !stripped.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {

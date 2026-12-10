@@ -244,7 +244,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
     }()
 
     private nonisolated static let pairURIRegex = try? NSRegularExpression(
-        pattern: "(?i)\\b(?:agy|multigravity)://pair\\?[^\\s\"']+"
+        pattern: "(?i)\\b(?:agy|multigravity|antigravity)://pair\\?[^\\s\"']+"
     )
     private nonisolated static let authHeaderRegex = try? NSRegularExpression(
         pattern: "(?i)(authorization\\s*[:=]\\s*(?:bearer|basic)\\s+|bearer\\s+)([A-Za-z0-9._\\-+/=]{8,})"

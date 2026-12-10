@@ -110,30 +110,28 @@ extension APIClient {
         return comps?.url?.absoluteString ?? clean
     }
 
+    private nonisolated static let imageExtractRegexes: [NSRegularExpression] = [
+        #"\[!\[.*?\]\((?:[^\s\)]+)\)\]\((https?://[^\s\)]+|/static/[^\s\)]+|file://[^\s\)]+|/[^\s\)]+)\)"#,
+        #"!\[.*?\]\((https?://[^\s\)]+|/static/[^\s\)]+|file://[^\s\)]+|/[^\s\)]+)\)"#,
+        #"(?:^|\s)MEDIA:([^\s\)\<\>\"\'\`]+)"#,
+        #"\[.*?\]\((https?://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|file://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|/[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico))\)"#
+    ].compactMap { try? NSRegularExpression(pattern: $0, options: [.caseInsensitive]) }
+
     /// Extracts potential image URLs or media paths from text if not already populated.
     public func extractImageURLs(from text: String) -> [String] {
         guard !text.isEmpty else { return [] }
         var urls: [String] = []
-        
-        let patterns = [
-            #"\[!\[.*?\]\((?:[^\s\)]+)\)\]\((https?://[^\s\)]+|/static/[^\s\)]+|file://[^\s\)]+|/[^\s\)]+)\)"#,
-            #"!\[.*?\]\((https?://[^\s\)]+|/static/[^\s\)]+|file://[^\s\)]+|/[^\s\)]+)\)"#,
-            #"(?:^|\s)MEDIA:([^\s\)\<\>\"\'\`]+)"#,
-            #"\[.*?\]\((https?://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|file://[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico)|/[^\s\)]+\.(?:png|jpg|jpeg|webp|gif|svg|bmp|heic|ico))\)"#
-        ]
-        
-        for pat in patterns {
-            if let regex = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]) {
-                let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
-                let matches = regex.matches(in: text, range: nsRange)
-                for match in matches {
-                    if match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: text) {
-                        let candidate = String(text[range])
-                            .trimmingCharacters(in: .whitespacesAndNewlines)
-                            .trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
-                        if !candidate.isEmpty && !urls.contains(candidate) {
-                            urls.append(candidate)
-                        }
+        let nsRange = NSRange(text.startIndex..<text.endIndex, in: text)
+
+        for regex in Self.imageExtractRegexes {
+            let matches = regex.matches(in: text, range: nsRange)
+            for match in matches {
+                if match.numberOfRanges > 1, let range = Range(match.range(at: 1), in: text) {
+                    let candidate = String(text[range])
+                        .trimmingCharacters(in: .whitespacesAndNewlines)
+                        .trimmingCharacters(in: CharacterSet(charactersIn: "`\"'()[]<>"))
+                    if !candidate.isEmpty && !urls.contains(candidate) {
+                        urls.append(candidate)
                     }
                 }
             }

@@ -327,15 +327,29 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
         let finalImage: UIImage
         if job.isMonochrome {
-            if let masked = autoreleasepool(invoking: { Self.extractTemplateAlphaMask(fromWhiteBgImage: whiteSnap) }) {
-                finalImage = masked
+            let maskedCG: CGImage?
+            if let whiteCG = whiteSnap.cgImage {
+                maskedCG = await Task.detached(priority: .userInitiated) {
+                    autoreleasepool { Self.extractTemplateAlphaMaskCG(fromWhiteBgCG: whiteCG) }
+                }.value
+            } else {
+                maskedCG = nil
+            }
+            if let maskedCG {
+                finalImage = UIImage(cgImage: maskedCG, scale: whiteSnap.scale, orientation: .up).withRenderingMode(.alwaysTemplate)
             } else {
                 try? await Task.sleep(nanoseconds: 60_000_000)
                 guard let retrySnap = try? await wv.takeSnapshot(configuration: snapConfig),
-                      let maskedRetry = autoreleasepool(invoking: { Self.extractTemplateAlphaMask(fromWhiteBgImage: retrySnap) }) else {
+                      let retryCG = retrySnap.cgImage else {
                     return .transientFailure
                 }
-                finalImage = maskedRetry
+                let maskedRetryCG = await Task.detached(priority: .userInitiated) {
+                    autoreleasepool { Self.extractTemplateAlphaMaskCG(fromWhiteBgCG: retryCG) }
+                }.value
+                guard let maskedRetryCG else {
+                    return .transientFailure
+                }
+                finalImage = UIImage(cgImage: maskedRetryCG, scale: retrySnap.scale, orientation: .up).withRenderingMode(.alwaysTemplate)
             }
         } else {
             // Exact two-matte alpha extraction for colored formulas (\color / \textcolor)
@@ -347,8 +361,16 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             wv.backgroundColor = .white
             wv.scrollView.backgroundColor = .white
             if let blackSnap,
-               let exact = autoreleasepool(invoking: { Self.extractColoredTransparentImage(whiteBg: whiteSnap, blackBg: blackSnap) }) {
-                finalImage = exact
+               let whiteCG = whiteSnap.cgImage,
+               let blackCG = blackSnap.cgImage {
+                let exactCG = await Task.detached(priority: .userInitiated) {
+                    autoreleasepool { Self.extractColoredTransparentCG(whiteCG: whiteCG, blackCG: blackCG) }
+                }.value
+                if let exactCG {
+                    finalImage = UIImage(cgImage: exactCG, scale: whiteSnap.scale, orientation: .up).withRenderingMode(.alwaysOriginal)
+                } else {
+                    finalImage = whiteSnap.withRenderingMode(.alwaysOriginal)
+                }
             } else {
                 finalImage = whiteSnap.withRenderingMode(.alwaysOriginal)
             }
@@ -374,9 +396,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     // MARK: - Lossless Alpha Extraction
 
     /// Converts a black-glyph-on-white-background WKWebView snapshot into a crisp transparent
-    /// `.alwaysTemplate` UIImage preserving full anti-aliased glyph coverage.
-    private static func extractTemplateAlphaMask(fromWhiteBgImage image: UIImage) -> UIImage? {
-        guard let cg = image.cgImage else { return nil }
+    /// CGImage preserving full anti-aliased glyph coverage (runs off MainActor).
+    private nonisolated static func extractTemplateAlphaMaskCG(fromWhiteBgCG cg: CGImage) -> CGImage? {
         let width = cg.width
         let height = cg.height
         guard width > 0, height > 0 else { return nil }
@@ -394,11 +415,11 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             bytesPerRow: bytesPerRow,
             space: colorSpace,
             bitmapInfo: bitmapInfo
-        ) else {
+        ), let whiteColor = CGColor(colorSpace: colorSpace, components: [1, 1, 1, 1]) else {
             return nil
         }
 
-        ctx.setFillColor(UIColor.white.cgColor)
+        ctx.setFillColor(whiteColor)
         ctx.fill(CGRect(x: 0, y: 0, width: width, height: height))
         ctx.draw(cg, in: CGRect(x: 0, y: 0, width: width, height: height))
 
@@ -423,16 +444,15 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             idx += 4
         }
 
-        guard visiblePixels > 0, let outCG = ctx.makeImage() else {
+        guard visiblePixels > 0 else {
             return nil
         }
-        return UIImage(cgImage: outCG, scale: image.scale, orientation: .up).withRenderingMode(.alwaysTemplate)
+        return ctx.makeImage()
     }
 
-    /// Exact difference-matting alpha recovery from white-matte and black-matte snapshots:
+    /// Exact difference-matting alpha recovery from white-matte and black-matte snapshots (runs off MainActor):
     /// C_black = C_fg * alpha (already premultiplied RGB), alpha = 1 - (C_white - C_black).
-    private static func extractColoredTransparentImage(whiteBg: UIImage, blackBg: UIImage) -> UIImage? {
-        guard let wCG = whiteBg.cgImage, let bCG = blackBg.cgImage else { return nil }
+    private nonisolated static func extractColoredTransparentCG(whiteCG wCG: CGImage, blackCG bCG: CGImage) -> CGImage? {
         let width = wCG.width
         let height = wCG.height
         guard width > 0, height > 0, bCG.width == width, bCG.height == height else { return nil }
@@ -445,15 +465,17 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         let bitmapInfo = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.byteOrder32Big.rawValue
 
         guard let wCtx = CGContext(data: &wBuf, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: bitmapInfo),
-              let bCtx = CGContext(data: &bBuf, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: bitmapInfo) else {
+              let bCtx = CGContext(data: &bBuf, width: width, height: height, bitsPerComponent: 8, bytesPerRow: bytesPerRow, space: colorSpace, bitmapInfo: bitmapInfo),
+              let whiteColor = CGColor(colorSpace: colorSpace, components: [1, 1, 1, 1]),
+              let blackColor = CGColor(colorSpace: colorSpace, components: [0, 0, 0, 1]) else {
             return nil
         }
         let rect = CGRect(x: 0, y: 0, width: width, height: height)
-        wCtx.setFillColor(UIColor.white.cgColor)
+        wCtx.setFillColor(whiteColor)
         wCtx.fill(rect)
         wCtx.draw(wCG, in: rect)
 
-        bCtx.setFillColor(UIColor.black.cgColor)
+        bCtx.setFillColor(blackColor)
         bCtx.fill(rect)
         bCtx.draw(bCG, in: rect)
 
@@ -481,10 +503,10 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             idx += 4
         }
 
-        guard visiblePixels > 0, let outCG = bCtx.makeImage() else {
+        guard visiblePixels > 0 else {
             return nil
         }
-        return UIImage(cgImage: outCG, scale: whiteBg.scale, orientation: .up).withRenderingMode(.alwaysOriginal)
+        return bCtx.makeImage()
     }
 
     // MARK: - WKNavigationDelegate
@@ -501,6 +523,27 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         for waiter in waiters {
             waiter.resume(returning: false)
         }
+    }
+
+    public func webView(
+        _ webView: WKWebView,
+        decidePolicyFor navigationAction: WKNavigationAction
+    ) async -> WKNavigationActionPolicy {
+        guard webView === self.webView,
+              navigationAction.targetFrame?.isMainFrame ?? true,
+              let targetURL = navigationAction.request.url else {
+            return .cancel
+        }
+        if targetURL.absoluteString.lowercased() == "about:blank" {
+            return .allow
+        }
+        if navigationAction.navigationType == .other,
+           targetURL.isFileURL,
+           let allowedPath = Self.katexBundleDirectoryURL()?.standardizedFileURL.path,
+           targetURL.standardizedFileURL.path == allowedPath {
+            return .allow
+        }
+        return .cancel
     }
 
     public func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

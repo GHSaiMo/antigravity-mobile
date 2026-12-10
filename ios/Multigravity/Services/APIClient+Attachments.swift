@@ -21,6 +21,20 @@ extension APIClient {
         onProgress: (@Sendable (Double) -> Void)? = nil
     ) async throws -> UploadedAttachment {
         let endpoint = baseURL.appendingPathComponent("api/v1/attachments")
+        let isDemoEndpoint = DemoGateway.isEnabled
+            && endpoint.host == DemoGateway.host
+            && endpoint.port == DemoGateway.port
+        if !isDemoEndpoint {
+            if endpoint.scheme?.lowercased() == "http" {
+                let host = endpoint.host ?? ""
+                guard NetworkTransport.isLocalOrPrivateHost(host) else {
+                    throw URLError(.appTransportSecurityRequiresSecureConnection)
+                }
+            }
+            if GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(endpoint) {
+                throw CancellationError()
+            }
+        }
         var request = URLRequest(url: endpoint)
         request.httpMethod = "POST"
         request.setValue("application/octet-stream", forHTTPHeaderField: "Content-Type")
@@ -35,14 +49,15 @@ extension APIClient {
         let uploadBytes = ((try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.size] as? NSNumber)?.int64Value ?? 0
         let uploadHost = endpoint.host ?? "unknown"
         let reqEpoch = GatewayRuntimeState.shared.epoch
-        let isDemoEndpoint = DemoGateway.isEnabled
-            && endpoint.host == DemoGateway.host
-            && endpoint.port == DemoGateway.port
-        let uploadViaE2EE = !isDemoEndpoint && E2EECrypto.shared.shouldEncrypt(url: endpoint)
+        let requiresE2EE = !isDemoEndpoint && E2EECrypto.shared.requiresEncryption(url: endpoint)
+        let uploadViaE2EE = requiresE2EE && E2EECrypto.shared.isReady
         
         let data: Data
         let response: URLResponse
-        if !isDemoEndpoint, E2EECrypto.shared.shouldEncrypt(url: endpoint) {
+        if requiresE2EE {
+            guard E2EECrypto.shared.isReady else {
+                throw APIError.networkError(E2EEError.missingCredentials.localizedDescription)
+            }
             do {
                 (data, response) = try await transport.uploadOverE2EE(
                     request: request,
@@ -347,6 +362,21 @@ nonisolated private final class UploadProgressDelegate: NSObject, URLSessionTask
     func urlSession(_ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64, totalBytesSent: Int64, totalBytesExpectedToSend: Int64) {
         guard totalBytesExpectedToSend > 0 else { return }
         reporter.report(bytesSent: totalBytesSent, totalBytes: totalBytesExpectedToSend)
+    }
+
+    func urlSession(
+        _ session: URLSession,
+        task: URLSessionTask,
+        willPerformHTTPRedirection response: HTTPURLResponse,
+        newRequest request: URLRequest,
+        completionHandler: @escaping (URLRequest?) -> Void
+    ) {
+        let allowed = NetworkTransport.validateRedirect(
+            originalRequest: task.originalRequest ?? task.currentRequest,
+            currentResponse: response,
+            newRequest: request
+        )
+        completionHandler(allowed)
     }
 }
 

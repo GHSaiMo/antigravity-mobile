@@ -1038,7 +1038,8 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                 let args = toJSONValue(params["arguments"])
                 let lockedAppUri = embedSrc.trimmingCharacters(in: .whitespacesAndNewlines)
                 let cid = !boundCascadeId.isEmpty ? boundCascadeId : ChatViewModel.activeCascadeId
-                Task { @MainActor in
+                let safeReqId = BridgeRequestID(raw: reqId)
+                Task { @MainActor [weak webView] in
                     do {
                         let raw = try await APIClient.shared.callMcpAppTool(
                             toolName: toolName,
@@ -1050,14 +1051,14 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                         )
                         postBridgeReply(
                             to: webView,
-                            id: reqId,
+                            id: safeReqId?.jsonValue,
                             jsonrpc: jsonrpc,
                             ok: true,
                             rawJSON: raw,
                             unwrapToolResult: jsonrpc != nil
                         )
                     } catch {
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
+                        postBridgeReply(to: webView, id: safeReqId?.jsonValue, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
                     }
                 }
             case "resources/read":
@@ -1072,6 +1073,10 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "MCP resource read denied outside bound MCP App")
                     return
                 }
+                if uri.lowercased().hasPrefix("file://") {
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Local file MCP resource URI denied")
+                    return
+                }
                 if !reqServer.isEmpty && reqServer.caseInsensitiveCompare(boundServer) != .orderedSame {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Cross-server MCP resource read denied")
                     return
@@ -1081,16 +1086,24 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Cross-server MCP resource URI denied")
                     return
                 }
-                Task { @MainActor in
+                let uriHostServer = AgentEmbedSecurityPolicy.extractMcpServer(from: uri)
+                if !uriHostServer.isEmpty,
+                   uriHostServer.caseInsensitiveCompare(boundServer) != .orderedSame,
+                   (srcServer.isEmpty || uriHostServer.caseInsensitiveCompare(srcServer) != .orderedSame) {
+                    postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Cross-server MCP resource URI denied")
+                    return
+                }
+                let safeReqId = BridgeRequestID(raw: reqId)
+                Task { @MainActor [weak webView] in
                     do {
                         let raw = try await APIClient.shared.getMcpAppResource(
                             uri: uri,
                             serverName: boundServer,
                             baseURL: gwUrl
                         )
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: true, rawJSON: raw)
+                        postBridgeReply(to: webView, id: safeReqId?.jsonValue, jsonrpc: jsonrpc, ok: true, rawJSON: raw)
                     } catch {
-                        postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
+                        postBridgeReply(to: webView, id: safeReqId?.jsonValue, jsonrpc: jsonrpc, ok: false, error: error.localizedDescription)
                     }
                 }
             default:
@@ -1579,6 +1592,11 @@ internal enum AntigravityHTMLThemeHelper {
         return scan
     }
 
+    private nonisolated static let htmlClassAttrRegex = try? NSRegularExpression(
+        pattern: #"(\bclass\s*=\s*)(["'])([^"']*)(\2)"#,
+        options: [.caseInsensitive]
+    )
+
     /// Safely adds `dark` or `light` ONLY to the real leading `<html ...>` tag (ignoring HTML comments)
     /// without touching descendant `class="..."` attributes.
     static func applyHtmlRootThemeClass(_ html: String, isDark: Bool) -> String {
@@ -1597,7 +1615,7 @@ internal enum AntigravityHTMLThemeHelper {
         let attrsEnd = rawScalars.index(before: rawScalars.endIndex)
         let attrs = String(rawScalars[attrsStart..<attrsEnd])
         let updatedTag: String
-        if let classRegex = try? NSRegularExpression(pattern: #"(\bclass\s*=\s*)(["'])([^"']*)(\2)"#, options: [.caseInsensitive]),
+        if let classRegex = htmlClassAttrRegex,
            let classMatch = classRegex.firstMatch(in: attrs, options: [], range: NSRange(attrs.startIndex..<attrs.endIndex, in: attrs)),
            let fullClassRange = Range(classMatch.range, in: attrs),
            let prefixRange = Range(classMatch.range(at: 1), in: attrs),
@@ -1641,6 +1659,11 @@ internal enum AntigravityHTMLThemeHelper {
 // MARK: - HTML Enhancement Builder
 
 private enum AgentEmbedHTMLBuilder {
+    private nonisolated static let viewportMetaRegex = try? NSRegularExpression(
+        pattern: #"<meta\s+[^>]*?name=["']viewport["'][^>]*>"#,
+        options: .caseInsensitive
+    )
+
     static func build(html: String, isDark: Bool) -> String {
         let themeCSS = "<style id=\"\(AntigravityHTMLThemeHelper.styleElementID)\">\n\(AntigravityHTMLThemeHelper.themeCSSBody(isDark: isDark, mode: .inlineEmbed, includeContainerTheme: true))\n</style>"
         
@@ -1719,7 +1742,7 @@ private enum AgentEmbedHTMLBuilder {
         var modified = html
         
         // Strip any existing viewport meta tags to prevent conflicting zoom/scale settings
-        if let vpRegex = try? NSRegularExpression(pattern: #"<meta\s+[^>]*?name=["']viewport["'][^>]*>"#, options: .caseInsensitive) {
+        if let vpRegex = viewportMetaRegex {
             let range = NSRange(modified.startIndex..<modified.endIndex, in: modified)
             modified = vpRegex.stringByReplacingMatches(in: modified, options: [], range: range, withTemplate: "")
         }

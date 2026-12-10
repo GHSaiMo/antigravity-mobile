@@ -35,6 +35,20 @@ private struct PacedAgentSyncBridge: UIViewRepresentable {
 /// 按真实经过时间 `dt` 积分推进字符，避免 120Hz ProMotion 屏幕上的拍点漂移与顿挫。
 @MainActor
 private final class PacedDisplayLinkDriver: NSObject {
+    private final class WeakProxy: NSObject {
+        weak var owner: PacedDisplayLinkDriver?
+        init(_ owner: PacedDisplayLinkDriver) { self.owner = owner }
+        @objc func handleFrame(_ link: CADisplayLink) {
+            if let owner {
+                MainActor.assumeIsolated {
+                    owner.handleFrame(link)
+                }
+            } else {
+                link.invalidate()
+            }
+        }
+    }
+
     private var displayLink: CADisplayLink?
     private var lastTimestamp: CFTimeInterval = 0
     var latestContent: String = ""
@@ -44,13 +58,18 @@ private final class PacedDisplayLinkDriver: NSObject {
     var isDisappeared: Bool = false
     var onTick: ((Double) -> Void)?
 
+    deinit {
+        displayLink?.invalidate()
+    }
+
     var isRunning: Bool {
         displayLink != nil
     }
 
     func start() {
         guard displayLink == nil else { return }
-        let link = CADisplayLink(target: self, selector: #selector(handleFrame(_:)))
+        let proxy = WeakProxy(self)
+        let link = CADisplayLink(target: proxy, selector: #selector(WeakProxy.handleFrame(_:)))
         if #available(iOS 15.0, *) {
             // 60Hz 文字步进配合 120Hz 平滑滚屏：在视觉丝滑与 SwiftUI diff 开销间取得最佳平衡
             link.preferredFrameRateRange = CAFrameRateRange(minimum: 30, maximum: 60, preferred: 60)
@@ -66,7 +85,7 @@ private final class PacedDisplayLinkDriver: NSObject {
         lastTimestamp = 0
     }
 
-    @objc private func handleFrame(_ link: CADisplayLink) {
+    private func handleFrame(_ link: CADisplayLink) {
         let dt: Double
         if lastTimestamp > 0 {
             dt = min(max(link.timestamp - lastTimestamp, 1.0 / 120.0), 1.0 / 20.0)

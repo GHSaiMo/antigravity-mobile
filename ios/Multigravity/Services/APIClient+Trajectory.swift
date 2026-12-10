@@ -572,12 +572,7 @@ extension APIClient {
         let lastCreated = steps.last(where: { $0.metadata?.createdAt != nil })?.metadata?.createdAt
         
         if let firstStr = firstCreated, let lastStr = lastCreated {
-            let fmtWithFraction = ISO8601DateFormatter()
-            fmtWithFraction.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let fmtStandard = ISO8601DateFormatter()
-            
-            let startDate = fmtWithFraction.date(from: firstStr) ?? fmtStandard.date(from: firstStr)
-            let endDate = fmtWithFraction.date(from: lastStr) ?? fmtStandard.date(from: lastStr)
+            let (startDate, endDate) = Self.parseTrajectoryISODatePair(firstStr, lastStr)
             
             if let start = startDate, let end = endDate {
                 let diff = max(0, Int(end.timeIntervalSince(start)))
@@ -603,9 +598,41 @@ extension APIClient {
         return (runStatus, messages, steps.count, totalToolsCount, durationString, title, latestTurnHasError, latestTurnErrorMessage)
     }
     
+    private nonisolated struct TrajectoryISOFormatters: @unchecked Sendable {
+        let withFraction: ISO8601DateFormatter
+        let standard: ISO8601DateFormatter
+        init() {
+            let f = ISO8601DateFormatter()
+            f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+            self.withFraction = f
+            self.standard = ISO8601DateFormatter()
+        }
+    }
+
+    private nonisolated static let trajectoryISOFormattersLock = OSAllocatedUnfairLock(initialState: TrajectoryISOFormatters())
+    private nonisolated static let attemptErrorRegex = try? NSRegularExpression(
+        pattern: #"(?i)^(.*?)\s*\(attempt\s+(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\s*[·,]\s*[^)]*)?\)\s*[:：\-]?\s*(.*)$"#,
+        options: .dotMatchesLineSeparators
+    )
+    private nonisolated static let systemMessagePreambleRegex = try? NSRegularExpression(
+        pattern: "(?is)The following is a <SYSTEM_MESSAGE> not actually sent by the user.*?(?:<SYSTEM_MESSAGE>|\\z)",
+        options: []
+    )
+    private nonisolated static let systemMessageBlockRegex = try? NSRegularExpression(
+        pattern: "(?is)<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>",
+        options: []
+    )
+
+    private nonisolated static func parseTrajectoryISODatePair(_ firstStr: String, _ lastStr: String) -> (Date?, Date?) {
+        trajectoryISOFormattersLock.withLock { fmts in
+            let s = fmts.withFraction.date(from: firstStr) ?? fmts.standard.date(from: firstStr)
+            let e = fmts.withFraction.date(from: lastStr) ?? fmts.standard.date(from: lastStr)
+            return (s, e)
+        }
+    }
+
     static func parseAttemptError(_ text: String) -> (isAttempt: Bool, prefix: String, attempt: Int, maxAttempts: Int, baseError: String) {
-        let pattern = #"(?i)^(.*?)\s*\(attempt\s+(\d+)(?:\s*(?:of|/)\s*(\d+))?(?:\s*[·,]\s*[^)]*)?\)\s*[:：\-]?\s*(.*)$"#
-        guard let regex = try? NSRegularExpression(pattern: pattern, options: .dotMatchesLineSeparators) else {
+        guard let regex = attemptErrorRegex else {
             return (false, "API error", 0, 0, text)
         }
         let ns = text as NSString
@@ -640,13 +667,13 @@ extension APIClient {
         if t.isEmpty { return "" }
         
         // Remove "The following is a <SYSTEM_MESSAGE>..." preamble first
-        if let regex = try? NSRegularExpression(pattern: "(?is)The following is a <SYSTEM_MESSAGE> not actually sent by the user.*?(?:<SYSTEM_MESSAGE>|\\z)", options: []) {
+        if let regex = systemMessagePreambleRegex {
             let range = NSRange(t.startIndex..<t.endIndex, in: t)
             t = regex.stringByReplacingMatches(in: t, options: [], range: range, withTemplate: "")
         }
         
         // Remove <SYSTEM_MESSAGE>...</SYSTEM_MESSAGE> blocks
-        if let regex = try? NSRegularExpression(pattern: "(?is)<SYSTEM_MESSAGE>.*?</SYSTEM_MESSAGE>", options: []) {
+        if let regex = systemMessageBlockRegex {
             let range = NSRange(t.startIndex..<t.endIndex, in: t)
             t = regex.stringByReplacingMatches(in: t, options: [], range: range, withTemplate: "")
         }

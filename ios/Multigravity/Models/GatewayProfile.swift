@@ -320,17 +320,18 @@ public nonisolated struct GatewayRequestContext: Sendable {
         return true
     }
 
-    public func shouldEncrypt(url: URL?) -> Bool {
+    /// Returns true if `url` targets a relay / E2EE-enforced host on a non-exempt path,
+    /// independent of whether E2EE credentials are currently present.
+    public func requiresEncryption(url: URL?) -> Bool {
         guard let url,
               let scheme = url.scheme?.lowercased(),
               (scheme == "https" || scheme == "wss"),
               let host = url.host,
-              !host.isEmpty,
-              isE2EEReady else {
+              !host.isEmpty else {
             return false
         }
         let path = url.path
-        if path == "/healthz" || path.hasPrefix("/api/v1/e2ee/") {
+        if path == "/healthz" || path == "/readyz" || path.hasPrefix("/api/v1/e2ee/") {
             return false
         }
         let clean = NetworkTransport.extractHost(from: host)
@@ -338,6 +339,10 @@ public nonisolated struct GatewayRequestContext: Sendable {
             return false
         }
         return clean.hasPrefix("r-") || e2eeRequiredHosts.contains(clean)
+    }
+
+    public func shouldEncrypt(url: URL?) -> Bool {
+        isE2EEReady && requiresEncryption(url: url)
     }
 
     public func candidateURLs(isCellular: Bool, allowVpnLan: Bool = false) -> [URL] {

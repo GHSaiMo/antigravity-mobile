@@ -237,7 +237,7 @@ final class ShareViewController: UIViewController {
             let encoder = JSONEncoder()
             encoder.dateEncodingStrategy = .iso8601
             let data = try encoder.encode(manifest)
-            try data.write(to: manifestURL, options: .atomic)
+            try data.write(to: manifestURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
         } catch {
             try? fm.removeItem(at: batchDir)
             showFailure(String(localized: "无法保存分享的内容"))
@@ -544,16 +544,26 @@ final class ShareViewController: UIViewController {
             .replacingOccurrences(of: ":", with: "_")
             .filter { !$0.isNewline && $0 != "\0" }
 
-        var name = cleaned.isEmpty ? defaultStem : cleaned
+        var name = (cleaned.isEmpty || cleaned == "." || cleaned == ".." || cleaned.allSatisfy({ $0 == "." }))
+            ? defaultStem
+            : cleaned
         if name.count > 100 {
             let ext = (name as NSString).pathExtension
             let stem = (name as NSString).deletingPathExtension
             let maxStem = max(1, 100 - (ext.isEmpty ? 0 : ext.count + 1))
             name = ext.isEmpty ? String(stem.prefix(maxStem)) : "\(stem.prefix(maxStem)).\(ext)"
         }
+        let cleanExt = fallbackExtension
+            .trimmingCharacters(in: CharacterSet(charactersIn: ". \t\r\n"))
+            .replacingOccurrences(of: "/", with: "")
+            .replacingOccurrences(of: "\\", with: "")
+            .filter { $0 != "\0" }
         let existingExt = (name as NSString).pathExtension
-        if existingExt.isEmpty && !fallbackExtension.isEmpty {
-            name += ".\(fallbackExtension)"
+        if existingExt.isEmpty && !cleanExt.isEmpty {
+            name += ".\(cleanExt)"
+        }
+        if name == "." || name == ".." || name.allSatisfy({ $0 == "." }) {
+            name = cleanExt.isEmpty ? defaultStem : "\(defaultStem).\(cleanExt)"
         }
         return name
     }
@@ -713,7 +723,7 @@ final class ShareViewController: UIViewController {
                     let displayName = sanitizeFileName(suggestedName, defaultStem: "image", fallbackExtension: concreteExt)
                     let storedName = "\(index)-\(displayName)"
                     let targetURL = destDir.appendingPathComponent(storedName)
-                    if (try? data.write(to: targetURL, options: .atomic)) != nil {
+                    if (try? data.write(to: targetURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil {
                         continuation.resume(returning: ShareExtensionHandoff.FileEntry(
                             storedName: storedName,
                             originalName: displayName,
@@ -800,7 +810,7 @@ final class ShareViewController: UIViewController {
         let displayName = sanitizeFileName(baseName, defaultStem: "image", fallbackExtension: "jpg")
         let storedName = "\(index)-\(displayName)"
         let targetURL = destDir.appendingPathComponent(storedName)
-        guard (try? jpeg.write(to: targetURL, options: .atomic)) != nil else { return nil }
+        guard (try? jpeg.write(to: targetURL, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])) != nil else { return nil }
         return ShareExtensionHandoff.FileEntry(
             storedName: storedName,
             originalName: displayName,
