@@ -349,6 +349,7 @@ public struct MermaidWebView: UIViewRepresentable {
         var lastReloadKey: Int = 0
         private let allowedBasePath: String? = Bundle.main.url(forResource: "mermaid.min", withExtension: "js")?
             .deletingLastPathComponent()
+            .resolvingSymlinksInPath()
             .standardizedFileURL
             .path
         
@@ -363,7 +364,7 @@ public struct MermaidWebView: UIViewRepresentable {
             _ webView: WKWebView,
             decidePolicyFor navigationAction: WKNavigationAction
         ) async -> WKNavigationActionPolicy {
-            guard navigationAction.targetFrame?.isMainFrame ?? true,
+            guard navigationAction.targetFrame?.isMainFrame == true,
                   let targetURL = navigationAction.request.url else {
                 return .cancel
             }
@@ -373,7 +374,7 @@ public struct MermaidWebView: UIViewRepresentable {
             if navigationAction.navigationType == .other,
                targetURL.isFileURL,
                let allowedBasePath,
-               targetURL.standardizedFileURL.path == allowedBasePath {
+               targetURL.resolvingSymlinksInPath().standardizedFileURL.path == allowedBasePath {
                 return .allow
             }
             return .cancel

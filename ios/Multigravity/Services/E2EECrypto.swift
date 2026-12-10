@@ -224,8 +224,15 @@ public nonisolated final class E2EECrypto: Sendable {
               !host.isEmpty else {
             return false
         }
-        let path = url.path
-        if path == "/healthz" || path == "/readyz" || path.hasPrefix("/api/v1/e2ee/") {
+        let rawPath = url.path
+        let stdPath = url.standardized.path
+        let encodedPath = URLComponents(url: url, resolvingAgainstBaseURL: true)?.percentEncodedPath.lowercased() ?? ""
+        let hasTraversal = rawPath.split(separator: "/").contains("..")
+            || rawPath.split(separator: "/").contains(".")
+            || encodedPath.contains("%2e")
+            || encodedPath.contains("%2f")
+            || encodedPath.contains("%5c")
+        if !hasTraversal && (stdPath == "/healthz" || stdPath == "/readyz" || stdPath.hasPrefix("/api/v1/e2ee/")) {
             return false
         }
         return isRelayHost(host)

@@ -1073,7 +1073,7 @@ public struct AgentEmbedWebView: UIViewRepresentable {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "MCP resource read denied outside bound MCP App")
                     return
                 }
-                if uri.lowercased().hasPrefix("file://") {
+                if uri.lowercased().hasPrefix("file:") {
                     postBridgeReply(to: webView, id: reqId, jsonrpc: jsonrpc, ok: false, error: "Local file MCP resource URI denied")
                     return
                 }

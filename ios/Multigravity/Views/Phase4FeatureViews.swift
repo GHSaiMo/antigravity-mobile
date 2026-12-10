@@ -428,6 +428,7 @@ public struct BrowserViewerSheet: View {
                     }
                     return raw.preparingForDisplay() ?? raw
                 }.value
+                guard !Task.isCancelled else { return }
                 if let img = decoded {
                     frameImage = img
                     errorMessage = nil

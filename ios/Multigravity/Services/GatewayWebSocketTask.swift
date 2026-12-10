@@ -84,6 +84,16 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
         var resolvedE2EE: E2EEConfig? = nil
 
         if let rawURL = request.url {
+            if rawURL.user != nil || rawURL.password != nil {
+                self.e2eeConfig = nil
+                self.engine = .failed(URLError(.badURL))
+                return
+            }
+            if GatewayRuntimeState.shared.isOriginOwnedByInactiveProfile(rawURL) {
+                self.e2eeConfig = nil
+                self.engine = .failed(CancellationError())
+                return
+            }
             let rawScheme = rawURL.scheme?.lowercased() ?? ""
             let rawHost = rawURL.host ?? ""
             if (rawScheme == "ws" || rawScheme == "http") && !NetworkTransport.isLocalOrPrivateHost(rawHost) {
@@ -631,6 +641,9 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             config.timeoutIntervalForRequest = 30
             config.timeoutIntervalForResource = 86_400
             config.waitsForConnectivity = waitsForConnectivity
+            config.httpShouldSetCookies = false
+            config.httpCookieAcceptPolicy = .never
+            config.httpCookieStorage = nil
             let created = URLSession(configuration: config, delegate: self, delegateQueue: nil)
             sessionLock.withLock { $0 = created }
         }
@@ -675,6 +688,18 @@ public nonisolated final class GatewayWebSocketTask: @unchecked Sendable {
             tasksLock.withLock { map in
                 map.removeValue(forKey: task.taskIdentifier)?.owner
             }
+        }
+
+        func urlSession(
+            _ session: URLSession,
+            task: URLSessionTask,
+            willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest,
+            completionHandler: @escaping (URLRequest?) -> Void
+        ) {
+            // Never follow 3xx redirects during WebSocket handshakes (prevents wss:// downgrade,
+            // cross-origin / inactive-profile pivot, Bearer/ticket leakage, and capability poisoning).
+            completionHandler(nil)
         }
 
         func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {

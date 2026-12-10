@@ -530,7 +530,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         decidePolicyFor navigationAction: WKNavigationAction
     ) async -> WKNavigationActionPolicy {
         guard webView === self.webView,
-              navigationAction.targetFrame?.isMainFrame ?? true,
+              navigationAction.targetFrame?.isMainFrame == true,
               let targetURL = navigationAction.request.url else {
             return .cancel
         }
@@ -539,8 +539,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         }
         if navigationAction.navigationType == .other,
            targetURL.isFileURL,
-           let allowedPath = Self.katexBundleDirectoryURL()?.standardizedFileURL.path,
-           targetURL.standardizedFileURL.path == allowedPath {
+           let allowedPath = Self.katexBundleDirectoryURL()?.resolvingSymlinksInPath().standardizedFileURL.path,
+           targetURL.resolvingSymlinksInPath().standardizedFileURL.path == allowedPath {
             return .allow
         }
         return .cancel
