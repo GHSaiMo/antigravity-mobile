@@ -30,6 +30,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
@@ -254,7 +255,11 @@ object AppUpdateInstaller {
     }
 
     /**
-     * Checks latest GitHub Release (with automatic `ghfast.top` mirror fallback for Mainland China).
+     * Checks GitHub Releases (with automatic China mirror fallback).
+     * - Stable installs check `/releases/latest` only and never receive Beta builds.
+     * - Pre-release installs (e.g. `1.3.4-beta.5`) check both `/releases/tags/beta` and
+     *   `/releases/latest` in parallel, tracking newer Betas and returning to Stable automatically
+     *   once Stable reaches or surpasses the Beta version.
      */
     fun checkNow(
         context: Context,
@@ -285,7 +290,7 @@ object AppUpdateInstaller {
                 var completedState: AppUpdateState? = null
                 try {
                     val installedVersion = getInstalledVersionName(appContext)
-                    val result = fetchLatestRelease()
+                    val result = fetchLatestRelease(installedVersion)
                     val now = System.currentTimeMillis()
                     appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                         .edit()
@@ -675,45 +680,139 @@ object AppUpdateInstaller {
         }
     }
 
-    private suspend fun fetchLatestRelease(): Result<AppReleaseInfo> {
+    internal fun resolveEffectiveBetaRelease(
+        installedVersion: String,
+        stableResult: Result<AppReleaseInfo>,
+        betaResult: Result<AppReleaseInfo>
+    ): Result<AppReleaseInfo> {
+        val stable = stableResult.getOrNull()
+        val beta = betaResult.getOrNull()
+        if (stable != null && beta != null) {
+            val preferred = AppUpdateParser.selectPreferredRelease(stable, beta)
+                ?: return Result.failure(IllegalStateException("No candidate release available"))
+            return Result.success(preferred)
+        }
+        if (stable != null) {
+            if (AppUpdateParser.isNewerVersion(stable.versionName, installedVersion)) {
+                return Result.success(stable)
+            }
+            return Result.failure(
+                betaResult.exceptionOrNull() ?: IllegalStateException("Beta channel check failed")
+            )
+        }
+        if (beta != null) {
+            if (AppUpdateParser.isNewerVersion(beta.versionName, installedVersion)) {
+                return Result.success(beta)
+            }
+            return Result.failure(
+                stableResult.exceptionOrNull() ?: IllegalStateException("Stable channel check failed")
+            )
+        }
+        return Result.failure(
+            betaResult.exceptionOrNull()
+                ?: stableResult.exceptionOrNull()
+                ?: IllegalStateException("Update check failed")
+        )
+    }
+
+    private suspend fun fetchLatestRelease(installedVersion: String): Result<AppReleaseInfo> {
+        if (!AppUpdateParser.isPreReleaseVersion(installedVersion)) {
+            return fetchStableRelease()
+        }
+        return coroutineScope {
+            val stableDeferred = async { fetchStableRelease() }
+            val betaDeferred = async { fetchBetaRelease() }
+            resolveEffectiveBetaRelease(
+                installedVersion = installedVersion,
+                stableResult = stableDeferred.await(),
+                betaResult = betaDeferred.await()
+            )
+        }
+    }
+
+    private suspend fun fetchStableRelease(): Result<AppReleaseInfo> {
+        return fetchChannelRelease(
+            apiUrl = AppUpdateParser.GITHUB_LATEST_API_URL,
+            checksumsMirrorUrls = AppUpdateParser.buildLatestChecksumsMirrorUrls(),
+            releaseTagOverride = null,
+            allowPrerelease = false,
+            notesMirrorUrlsForVersion = { versionName ->
+                AppUpdateParser.buildReleaseNotesMirrorUrls("v$versionName")
+            }
+        )
+    }
+
+    private suspend fun fetchBetaRelease(): Result<AppReleaseInfo> {
+        return fetchChannelRelease(
+            apiUrl = AppUpdateParser.GITHUB_BETA_API_URL,
+            checksumsMirrorUrls = AppUpdateParser.buildBetaChecksumsMirrorUrls(),
+            releaseTagOverride = AppUpdateParser.BETA_RELEASE_TAG,
+            allowPrerelease = true,
+            notesMirrorUrlsForVersion = { versionName ->
+                AppUpdateParser.buildBetaReleaseNotesMirrorUrls("v$versionName")
+            }
+        )
+    }
+
+    private suspend fun fetchChannelRelease(
+        apiUrl: String,
+        checksumsMirrorUrls: List<String>,
+        releaseTagOverride: String?,
+        allowPrerelease: Boolean,
+        notesMirrorUrlsForVersion: (String) -> List<String>
+    ): Result<AppReleaseInfo> {
         // 1. Primary: Official GitHub Releases API (already carries official asset SHA-256 `digest`).
         val directResult = runCatching {
             val req = Request.Builder()
-                .url(AppUpdateParser.GITHUB_LATEST_API_URL)
+                .url(apiUrl)
                 .header("Accept", "application/vnd.github+json")
                 .header("User-Agent", USER_AGENT)
                 .build()
             probeClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) error("HTTP ${resp.code}")
                 val body = resp.body?.string().orEmpty()
-                val (release, checksumsUrl) = AppUpdateParser.parseGitHubRelease(body)
-                    ?: error("No APK asset in latest release")
+                val (release, checksumsUrl) = AppUpdateParser.parseGitHubRelease(
+                    jsonBody = body,
+                    allowPrerelease = allowPrerelease
+                ) ?: error("No APK asset in release ($apiUrl)")
                 val resolved = if (normalizeValidSha256Hex(release.expectedSha256) != null) {
                     release
                 } else {
                     val sha256 = checksumsUrl?.let { fetchTextOrNull(it) }
-                        ?.let { AppUpdateParser.parseApkChecksum(it)?.second }
+                        ?.let {
+                            AppUpdateParser.parseApkChecksum(
+                                checksumsText = it,
+                                preferredFileName = release.apkFileName
+                            )?.second
+                        }
                     release.copy(expectedSha256 = sha256)
                 }
                 if (normalizeValidSha256Hex(resolved.expectedSha256) == null) {
-                    error("Latest GitHub release missing valid SHA-256 checksum")
+                    error("GitHub release missing valid SHA-256 checksum")
                 }
                 resolved
             }
         }
         if (directResult.isSuccess) return directResult
 
-        // 2. Fallback: Race China mirrors for `checksums.txt` (+ tagged `release_notes.md`).
+        // 2. Fallback: Race China mirrors for `checksums.txt` (+ release notes).
         return runCatching {
-            val checksumsText = fetchFirstText(AppUpdateParser.buildLatestChecksumsMirrorUrls()) { text ->
-                AppUpdateParser.parseApkChecksum(text) != null
+            val checksumsText = fetchFirstText(checksumsMirrorUrls) { text ->
+                AppUpdateParser.buildReleaseFromChecksums(
+                    checksumsText = text,
+                    releaseTagOverride = releaseTagOverride,
+                    allowPrerelease = allowPrerelease
+                ) != null
             } ?: error("Mirror checksums unavailable")
-            val parsedBase = AppUpdateParser.buildReleaseFromChecksums(checksumsText)
-                ?: error("Could not parse APK release from mirror checksums")
+            val parsedBase = AppUpdateParser.buildReleaseFromChecksums(
+                checksumsText = checksumsText,
+                releaseTagOverride = releaseTagOverride,
+                allowPrerelease = allowPrerelease
+            ) ?: error("Could not parse APK release from mirror checksums")
             if (normalizeValidSha256Hex(parsedBase.expectedSha256) == null) {
                 error("Mirror checksums missing valid SHA-256")
             }
-            val notesText = fetchFirstText(AppUpdateParser.buildReleaseNotesMirrorUrls(parsedBase.tagName)) { text ->
+            val notesText = fetchFirstText(notesMirrorUrlsForVersion(parsedBase.versionName)) { text ->
                 text.isNotBlank() && !text.trimStart().startsWith("<!DOCTYPE", ignoreCase = true)
             }.orEmpty()
             parsedBase.copy(releaseNotes = notesText.trim())

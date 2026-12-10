@@ -328,4 +328,213 @@ class AppUpdateParserTest {
         assertTrue(frFallback.contains("Fixed connection issue"))
         assertFalse(frFallback.contains("修复连接问题"))
     }
+
+    @Test
+    fun `isPreReleaseVersion distinguishes stable, prerelease, build metadata, and invalid strings`() {
+        assertTrue(AppUpdateParser.isPreReleaseVersion("1.3.4-beta.4"))
+        assertTrue(AppUpdateParser.isPreReleaseVersion("v1.3.4-beta.5"))
+        assertTrue(AppUpdateParser.isPreReleaseVersion("1.3.4-rc.1"))
+        assertTrue(AppUpdateParser.isPreReleaseVersion("1.3.4-beta.5+75"))
+
+        assertFalse(AppUpdateParser.isPreReleaseVersion("1.3.3"))
+        assertFalse(AppUpdateParser.isPreReleaseVersion("v1.3.4"))
+        assertFalse(AppUpdateParser.isPreReleaseVersion("1.3.4+75"))
+        assertFalse(AppUpdateParser.isPreReleaseVersion("1.3.4-"))
+        assertFalse(AppUpdateParser.isPreReleaseVersion("beta"))
+        assertFalse(AppUpdateParser.isPreReleaseVersion(""))
+    }
+
+    @Test
+    fun `parseGitHubRelease parses rolling beta tag release and isolates stable channel`() {
+        val betaJson = """
+            {
+              "tag_name": "beta",
+              "html_url": "https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta",
+              "draft": false,
+              "prerelease": true,
+              "body": "> 🧪 Rolling Beta Channel\n\n---\n\n## 🆕 `v1.3.4-beta.5` 新增更新（较 `beta.4`）\n- 修复 Beta 自动追更\n\n## 🇨🇳 简体中文累计亮点\n- 性能优化\n\n---\n\n## 🇺🇸 English Release Notes\n- Added Beta auto-update",
+              "assets": [
+                {
+                  "name": "checksums.txt",
+                  "size": 875,
+                  "browser_download_url": "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/checksums.txt"
+                },
+                {
+                  "name": "Multigravity-v1.3.4-beta.5-unsigned.ipa",
+                  "size": 18195129,
+                  "digest": "sha256:813f9ed658035d99b11ef96d9e0c6397304570a4a46c0daf2201709e96856bf7",
+                  "browser_download_url": "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/Multigravity-v1.3.4-beta.5-unsigned.ipa"
+                },
+                {
+                  "name": "Multigravity-v1.3.4-beta.4.apk",
+                  "size": 14000000,
+                  "digest": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                  "browser_download_url": "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/Multigravity-v1.3.4-beta.4.apk"
+                },
+                {
+                  "name": "Multigravity-v1.3.4-beta.5.apk",
+                  "size": 14680064,
+                  "digest": "sha256:5B61B5328C503F283DBB84B88E4A5135F936D8A631E8D25DC3F7AEC4A8EF7504",
+                  "browser_download_url": "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/Multigravity-v1.3.4-beta.5.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+
+        // Stable-only parsing must reject prerelease payloads.
+        assertNull(AppUpdateParser.parseGitHubRelease(betaJson))
+
+        // Even a mis-flagged prerelease=false payload with a -beta version must be rejected on Stable.
+        val misflaggedStable = betaJson.replace("\"prerelease\": true", "\"prerelease\": false")
+        assertNull(AppUpdateParser.parseGitHubRelease(misflaggedStable, allowPrerelease = false))
+
+        // Beta parsing extracts real SemVer from the highest APK asset while keeping rolling tag "beta".
+        val parsed = AppUpdateParser.parseGitHubRelease(betaJson, allowPrerelease = true)
+        assertNotNull(parsed)
+        val (release, checksumsUrl) = parsed!!
+        assertEquals("beta", release.tagName)
+        assertEquals("1.3.4-beta.5", release.versionName)
+        assertEquals("Multigravity-v1.3.4-beta.5.apk", release.apkFileName)
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/Multigravity-v1.3.4-beta.5.apk",
+            release.directDownloadUrl
+        )
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta",
+            release.releasePageUrl
+        )
+        assertEquals(
+            "5b61b5328c503f283dbb84b88e4a5135f936d8a631e8d25dc3f7aec4a8ef7504",
+            release.expectedSha256
+        )
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/checksums.txt",
+            checksumsUrl
+        )
+        assertTrue(AppUpdateParser.isNewerVersion(release.versionName, "1.3.4-beta.4"))
+        assertFalse(AppUpdateParser.isNewerVersion(release.versionName, "1.3.4-beta.5"))
+        assertFalse(AppUpdateParser.isNewerVersion(release.versionName, "1.3.4"))
+
+        // Release notes formatter captures both "新增更新" and "简体中文" sections without preamble or English.
+        val zhNotes = AppUpdateParser.formatReleaseNotes(release.releaseNotes, preferChinese = true)
+        assertTrue(zhNotes.contains("修复 Beta 自动追更"))
+        assertTrue(zhNotes.contains("性能优化"))
+        assertFalse(zhNotes.contains("Rolling Beta Channel"))
+        assertFalse(zhNotes.contains("Added Beta auto-update"))
+
+        val enNotes = AppUpdateParser.formatReleaseNotes(release.releaseNotes, preferChinese = false)
+        assertTrue(enNotes.contains("Added Beta auto-update"))
+        assertFalse(enNotes.contains("修复 Beta 自动追更"))
+
+        // Rolling tag without versioned APK filename must fail closed instead of returning version="beta".
+        val unversionedBetaJson = """
+            {
+              "tag_name": "beta",
+              "draft": false,
+              "prerelease": true,
+              "assets": [
+                {
+                  "name": "app-release.apk",
+                  "size": 1000000,
+                  "digest": "sha256:5b61b5328c503f283dbb84b88e4a5135f936d8a631e8d25dc3f7aec4a8ef7504",
+                  "browser_download_url": "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/app-release.apk"
+                }
+              ]
+            }
+        """.trimIndent()
+        assertNull(AppUpdateParser.parseGitHubRelease(unversionedBetaJson, allowPrerelease = true))
+    }
+
+    @Test
+    fun `buildReleaseFromChecksums supports rolling beta mirrors and blocks prerelease on stable`() {
+        val betaChecksums = """
+            813f9ed658035d99b11ef96d9e0c6397304570a4a46c0daf2201709e96856bf7  Multigravity-v1.3.4-beta.5-unsigned.ipa
+            5b61b5328c503f283dbb84b88e4a5135f936d8a631e8d25dc3f7aec4a8ef7504  Multigravity-v1.3.4-beta.5.apk
+            3859f57860810bd5db94e2c22470b00000000000000000000000000000000000  version.txt
+        """.trimIndent()
+
+        // Stable mirror fallback must never accept a pre-release APK.
+        assertNull(AppUpdateParser.buildReleaseFromChecksums(betaChecksums))
+
+        val betaRelease = AppUpdateParser.buildReleaseFromChecksums(
+            checksumsText = betaChecksums,
+            releaseNotes = "## 🆕 `v1.3.4-beta.5` 新增更新\n- 测试镜像兜底",
+            releaseTagOverride = AppUpdateParser.BETA_RELEASE_TAG,
+            allowPrerelease = true
+        )
+        assertNotNull(betaRelease)
+        assertEquals("beta", betaRelease!!.tagName)
+        assertEquals("1.3.4-beta.5", betaRelease.versionName)
+        assertEquals("Multigravity-v1.3.4-beta.5.apk", betaRelease.apkFileName)
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/Multigravity-v1.3.4-beta.5.apk",
+            betaRelease.directDownloadUrl
+        )
+        assertEquals(
+            "https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta",
+            betaRelease.releasePageUrl
+        )
+        assertTrue(
+            betaRelease.mirrorDownloadUrls.contains(
+                "https://ghfast.top/https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/Multigravity-v1.3.4-beta.5.apk"
+            )
+        )
+        assertTrue(
+            AppUpdateParser.buildBetaChecksumsMirrorUrls().contains(
+                "https://ghfast.top/https://github.com/GHSaiMo/antigravity-mobile/releases/download/beta/checksums.txt"
+            )
+        )
+
+        val betaNoteUrls = AppUpdateParser.buildBetaReleaseNotesMirrorUrls("v1.3.4-beta.5")
+        assertTrue(
+            betaNoteUrls.contains(
+                "https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/v1.3.4-beta.5/.github/prerelease_notes.md"
+            )
+        )
+        assertTrue(
+            betaNoteUrls.contains(
+                "https://ghfast.top/https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/beta/.github/prerelease_notes.md"
+            )
+        )
+        assertFalse(betaNoteUrls.any { it.contains("/main/") })
+
+        // Preferred filename matching fails closed when the target APK is absent.
+        assertEquals(
+            "5b61b5328c503f283dbb84b88e4a5135f936d8a631e8d25dc3f7aec4a8ef7504",
+            AppUpdateParser.parseApkChecksum(betaChecksums, preferredFileName = "Multigravity-v1.3.4-beta.5.apk")?.second
+        )
+        assertNull(
+            AppUpdateParser.parseApkChecksum(betaChecksums, preferredFileName = "Multigravity-v1.3.4-beta.6.apk")
+        )
+    }
+
+    @Test
+    fun `selectPreferredRelease tracks newer betas and seamlessly returns to stable`() {
+        fun fakeRelease(tag: String, version: String) = AppReleaseInfo(
+            tagName = tag,
+            versionName = version,
+            apkFileName = "Multigravity-v$version.apk",
+            directDownloadUrl = "https://github.com/GHSaiMo/antigravity-mobile/releases/download/$tag/Multigravity-v$version.apk",
+            mirrorDownloadUrl = "https://ghfast.top/https://github.com/GHSaiMo/antigravity-mobile/releases/download/$tag/Multigravity-v$version.apk",
+            expectedSha256 = "a".repeat(64)
+        )
+
+        val stable133 = fakeRelease("v1.3.3", "1.3.3")
+        val stable134 = fakeRelease("v1.3.4", "1.3.4")
+        val stable135 = fakeRelease("v1.3.5", "1.3.5")
+        val beta134b5 = fakeRelease("beta", "1.3.4-beta.5")
+
+        // Beta 1.3.4-beta.5 > Stable 1.3.3 -> pick Beta.
+        assertEquals(beta134b5, AppUpdateParser.selectPreferredRelease(stable133, beta134b5))
+        // Stable 1.3.4 > Beta 1.3.4-beta.5 -> return to Stable!
+        assertEquals(stable134, AppUpdateParser.selectPreferredRelease(stable134, beta134b5))
+        // Stable 1.3.5 > Beta 1.3.4-beta.5 -> return to Stable!
+        assertEquals(stable135, AppUpdateParser.selectPreferredRelease(stable135, beta134b5))
+        // Equal versions prefer Stable.
+        assertEquals(stable134, AppUpdateParser.selectPreferredRelease(stable134, fakeRelease("beta", "1.3.4")))
+        // Single-sided fallback.
+        assertEquals(beta134b5, AppUpdateParser.selectPreferredRelease(null, beta134b5))
+        assertEquals(stable134, AppUpdateParser.selectPreferredRelease(stable134, null))
+        assertNull(AppUpdateParser.selectPreferredRelease(null, null))
+    }
 }

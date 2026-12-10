@@ -87,7 +87,9 @@ internal data class GitHubReleaseAssetPayload(
  */
 object AppUpdateParser {
     const val REPO_SLUG = "GHSaiMo/antigravity-mobile"
+    const val BETA_RELEASE_TAG = "beta"
     const val GITHUB_LATEST_API_URL = "https://api.github.com/repos/$REPO_SLUG/releases/latest"
+    const val GITHUB_BETA_API_URL = "https://api.github.com/repos/$REPO_SLUG/releases/tags/$BETA_RELEASE_TAG"
     const val MIRROR_PREFIX = "https://ghfast.top/"
     val DOWNLOAD_MIRROR_PREFIXES: List<String> = listOf(
         "https://edgeone.gh-proxy.com/",
@@ -101,6 +103,8 @@ object AppUpdateParser {
     )
     const val GITHUB_LATEST_CHECKSUMS_URL =
         "https://github.com/$REPO_SLUG/releases/latest/download/checksums.txt"
+    const val GITHUB_BETA_CHECKSUMS_URL =
+        "https://github.com/$REPO_SLUG/releases/download/$BETA_RELEASE_TAG/checksums.txt"
     const val MIRROR_LATEST_CHECKSUMS_URL =
         "${MIRROR_PREFIX}$GITHUB_LATEST_CHECKSUMS_URL"
     const val MIRROR_RELEASE_NOTES_URL =
@@ -137,6 +141,41 @@ object AppUpdateParser {
 
     fun normalizeVersion(raw: String): String {
         return raw.trim().removePrefix("v").removePrefix("V").trim()
+    }
+
+    private fun isValidSemVer(raw: String): Boolean {
+        val norm = normalizeVersion(raw)
+        if (norm.isBlank()) return false
+        val (core, pre) = splitPreRelease(norm)
+        if (parseCoreNumbers(core).isEmpty()) return false
+        if (pre != null && pre.isBlank()) return false
+        return true
+    }
+
+    /**
+     * Returns true iff [raw] is a valid SemVer pre-release (e.g. `1.3.4-beta.4`, `v1.3.4-rc.1`).
+     * Build metadata (`1.3.4+75`) without a `-prerelease` segment is not treated as pre-release.
+     */
+    fun isPreReleaseVersion(raw: String): Boolean {
+        val norm = normalizeVersion(raw)
+        if (norm.isBlank()) return false
+        val (core, pre) = splitPreRelease(norm)
+        return parseCoreNumbers(core).isNotEmpty() && !pre.isNullOrBlank()
+    }
+
+    /**
+     * Selects the effective update candidate for a pre-release install tracking both Stable and
+     * rolling Beta channels:
+     * - Returns [beta] only when [beta] is strictly newer than [stable] under SemVer rules.
+     * - Automatically prefers [stable] once Stable reaches or surpasses Beta (seamless return to Stable).
+     */
+    fun selectPreferredRelease(
+        stable: AppReleaseInfo?,
+        beta: AppReleaseInfo?
+    ): AppReleaseInfo? {
+        if (stable == null) return beta
+        if (beta == null) return stable
+        return if (isNewerVersion(beta.versionName, stable.versionName)) beta else stable
     }
 
     /**
@@ -233,6 +272,10 @@ object AppUpdateParser {
         return buildMirrorUrls(GITHUB_LATEST_CHECKSUMS_URL)
     }
 
+    fun buildBetaChecksumsMirrorUrls(): List<String> {
+        return buildMirrorUrls(GITHUB_BETA_CHECKSUMS_URL)
+    }
+
     fun buildReleaseNotesMirrorUrls(tagName: String): List<String> {
         val normalizedTag = tagName.trim().takeIf { it.isNotBlank() }
         val rawUrls = buildList {
@@ -240,6 +283,19 @@ object AppUpdateParser {
                 add("https://raw.githubusercontent.com/$REPO_SLUG/$normalizedTag/.github/release_notes.md")
             }
             add("https://raw.githubusercontent.com/$REPO_SLUG/main/.github/release_notes.md")
+        }
+        return rawUrls.flatMap { rawUrl ->
+            RAW_MIRROR_PREFIXES.map { prefix -> buildMirrorUrl(rawUrl, prefix) }
+        }.distinct()
+    }
+
+    fun buildBetaReleaseNotesMirrorUrls(versionTag: String): List<String> {
+        val normalizedTag = versionTag.trim().takeIf { it.isNotBlank() }
+        val rawUrls = buildList {
+            if (normalizedTag != null && !normalizedTag.equals(BETA_RELEASE_TAG, ignoreCase = true)) {
+                add("https://raw.githubusercontent.com/$REPO_SLUG/$normalizedTag/.github/prerelease_notes.md")
+            }
+            add("https://raw.githubusercontent.com/$REPO_SLUG/$BETA_RELEASE_TAG/.github/prerelease_notes.md")
         }
         return rawUrls.flatMap { rawUrl ->
             RAW_MIRROR_PREFIXES.map { prefix -> buildMirrorUrl(rawUrl, prefix) }
@@ -254,16 +310,35 @@ object AppUpdateParser {
 
     /**
      * Parses `checksums.txt` and returns `(apkFileName, lowercaseSha256)` for the Android APK line.
+     * When [preferredFileName] is provided, only that exact APK entry is accepted (fail-closed).
      */
-    fun parseApkChecksum(checksumsText: String): Pair<String, String>? {
+    fun parseApkChecksum(
+        checksumsText: String,
+        preferredFileName: String? = null
+    ): Pair<String, String>? {
+        val targetName = preferredFileName?.trim()?.takeIf { it.isNotBlank() }
+        var best: Pair<String, String>? = null
+        var bestVersion: String? = null
         for (line in checksumsText.lineSequence()) {
             val match = checksumLineRegex.matchEntire(line) ?: continue
             val hash = match.groupValues[1].lowercase()
             val rawName = match.groupValues[2].substringAfterLast('/').substringAfterLast('\\')
             val fileName = sanitizeApkFileName(rawName) ?: continue
-            return fileName to hash
+            if (targetName != null) {
+                if (fileName.equals(targetName, ignoreCase = true)) {
+                    return fileName to hash
+                }
+                continue
+            }
+            val candidateVersion = extractVersionFromApkFileName(fileName)
+            if (best == null ||
+                (candidateVersion != null && (bestVersion == null || isNewerVersion(candidateVersion, bestVersion)))
+            ) {
+                best = fileName to hash
+                bestVersion = candidateVersion
+            }
         }
-        return null
+        return best
     }
 
     fun extractVersionFromApkFileName(apkFileName: String): String? {
@@ -273,27 +348,50 @@ object AppUpdateParser {
     }
 
     /**
-     * Parses a GitHub `/releases/latest` JSON payload into an [AppReleaseInfo] + optional checksums asset URL.
+     * Parses a GitHub Release JSON payload (`/releases/latest` or `/releases/tags/beta`) into an
+     * [AppReleaseInfo] + optional checksums asset URL.
+     *
+     * When [allowPrerelease] is false (default, Stable track), pre-release payloads and SemVer
+     * pre-release versions are strictly rejected. For rolling channel tags such as `beta`, the
+     * semantic version is extracted from the APK asset filename while preserving `tagName = "beta"`.
      */
     fun parseGitHubRelease(
-        jsonBody: String
+        jsonBody: String,
+        allowPrerelease: Boolean = false
     ): Pair<AppReleaseInfo, String?>? {
         val payload = runCatching {
             json.decodeFromString<GitHubReleasePayload>(jsonBody)
         }.getOrNull() ?: return null
 
-        if (payload.draft || payload.prerelease) return null
-        val apkAsset = payload.assets.firstOrNull { asset ->
-            sanitizeApkFileName(asset.name) != null &&
-                asset.browserDownloadUrl.startsWith("https://")
-        } ?: return null
+        if (payload.draft) return null
+        if (!allowPrerelease && payload.prerelease) return null
+        val apkAsset = payload.assets
+            .filter { asset ->
+                sanitizeApkFileName(asset.name) != null &&
+                    asset.browserDownloadUrl.startsWith("https://")
+            }
+            .reduceOrNull { best, candidate ->
+                val bestVer = extractVersionFromApkFileName(best.name)
+                val candVer = extractVersionFromApkFileName(candidate.name)
+                when {
+                    candVer != null && bestVer == null -> candidate
+                    candVer != null && bestVer != null && isNewerVersion(candVer, bestVer) -> candidate
+                    else -> best
+                }
+            } ?: return null
         val safeApkName = sanitizeApkFileName(apkAsset.name) ?: return null
 
+        val apkVersion = extractVersionFromApkFileName(safeApkName)
         val tag = payload.tagName.trim().ifBlank {
-            extractVersionFromApkFileName(safeApkName)?.let { "v$it" } ?: return null
+            apkVersion?.let { "v$it" } ?: return null
         }
-        val version = normalizeVersion(tag)
-        if (version.isBlank()) return null
+        val normalizedTag = normalizeVersion(tag)
+        val version = when {
+            isValidSemVer(normalizedTag) -> normalizedTag
+            apkVersion != null && isValidSemVer(apkVersion) -> apkVersion
+            else -> return null
+        }
+        if (!allowPrerelease && isPreReleaseVersion(version)) return null
 
         val checksumsUrl = payload.assets.firstOrNull { asset ->
             asset.name.equals("checksums.txt", ignoreCase = true) &&
@@ -322,14 +420,20 @@ object AppUpdateParser {
 
     /**
      * Builds an [AppReleaseInfo] purely from `checksums.txt` (used when GitHub API is unreachable in Mainland China).
+     * For the rolling Beta channel, pass [releaseTagOverride] = [BETA_RELEASE_TAG] and [allowPrerelease] = true
+     * so download and release-page URLs resolve under `releases/download/beta/` and `releases/tag/beta`.
      */
     fun buildReleaseFromChecksums(
         checksumsText: String,
-        releaseNotes: String = ""
+        releaseNotes: String = "",
+        releaseTagOverride: String? = null,
+        allowPrerelease: Boolean = false
     ): AppReleaseInfo? {
         val (apkFileName, sha256) = parseApkChecksum(checksumsText) ?: return null
         val version = extractVersionFromApkFileName(apkFileName) ?: return null
-        val tag = "v$version"
+        if (!isValidSemVer(version)) return null
+        if (!allowPrerelease && isPreReleaseVersion(version)) return null
+        val tag = releaseTagOverride?.trim()?.takeIf { it.isNotBlank() } ?: "v$version"
         val directUrl = "https://github.com/$REPO_SLUG/releases/download/$tag/$apkFileName"
         return AppReleaseInfo(
             tagName = tag,
@@ -418,7 +522,8 @@ object AppUpdateParser {
                 title.contains("简体中文") ||
                 title.contains("中文") ||
                 title.contains("更新说明") ||
-                title.contains("更新日志") -> NoteLang.ZH
+                title.contains("更新日志") ||
+                title.contains("新增更新") -> NoteLang.ZH
             title.contains("🇺🇸") ||
                 title.contains("🇬🇧") ||
                 lower.contains("english") ||

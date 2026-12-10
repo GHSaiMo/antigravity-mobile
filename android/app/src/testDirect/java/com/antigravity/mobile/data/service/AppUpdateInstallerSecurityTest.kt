@@ -128,4 +128,77 @@ class AppUpdateInstallerSecurityTest {
             updatesDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun resolveEffectiveBetaRelease_tracksNewerBetaReturnsToStableAndSurfacesUnverifiedFailures() {
+        fun fakeRelease(tag: String, version: String) = AppReleaseInfo(
+            tagName = tag,
+            versionName = version,
+            apkFileName = "Multigravity-v$version.apk",
+            directDownloadUrl = "https://github.com/GHSaiMo/antigravity-mobile/releases/download/$tag/Multigravity-v$version.apk",
+            mirrorDownloadUrl = "https://ghfast.top/https://github.com/GHSaiMo/antigravity-mobile/releases/download/$tag/Multigravity-v$version.apk",
+            expectedSha256 = "5".repeat(64)
+        )
+
+        val stable133 = fakeRelease("v1.3.3", "1.3.3")
+        val stable134 = fakeRelease("v1.3.4", "1.3.4")
+        val beta134b5 = fakeRelease("beta", "1.3.4-beta.5")
+        val netErr = java.io.IOException("network down")
+
+        // 1. Installed beta.4 -> detects beta.5 when Stable is still 1.3.3.
+        val betaUpgrade = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4-beta.4",
+            stableResult = Result.success(stable133),
+            betaResult = Result.success(beta134b5)
+        )
+        assertEquals(beta134b5, betaUpgrade.getOrNull())
+
+        // 2. Installed beta.5 -> automatically returns to Stable once 1.3.4 ships.
+        val returnToStable = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4-beta.5",
+            stableResult = Result.success(stable134),
+            betaResult = Result.success(beta134b5)
+        )
+        assertEquals(stable134, returnToStable.getOrNull())
+
+        // 3. Even if Beta channel fails, a newer Stable (1.3.4 > 1.3.4-beta.5) still upgrades cleanly.
+        val stableWinsOnBetaFailure = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4-beta.5",
+            stableResult = Result.success(stable134),
+            betaResult = Result.failure(netErr)
+        )
+        assertEquals(stable134, stableWinsOnBetaFailure.getOrNull())
+
+        // 4. If Beta channel fails while Stable (1.3.3) trails installed beta.4, do NOT falsely report UpToDate.
+        val betaFailureSurfaced = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4-beta.4",
+            stableResult = Result.success(stable133),
+            betaResult = Result.failure(netErr)
+        )
+        assertTrue(betaFailureSurfaced.isFailure)
+
+        // 5. If Stable channel fails while Beta already has a newer build (beta.5 > beta.4), offer Beta.
+        val betaWinsOnStableFailure = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4-beta.4",
+            stableResult = Result.failure(netErr),
+            betaResult = Result.success(beta134b5)
+        )
+        assertEquals(beta134b5, betaWinsOnStableFailure.getOrNull())
+
+        // 6. If Stable fails and Beta is not newer than installed beta.5, do NOT hide a possible 1.3.4 Stable release.
+        val stableFailureSurfaced = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4-beta.5",
+            stableResult = Result.failure(netErr),
+            betaResult = Result.success(beta134b5)
+        )
+        assertTrue(stableFailureSurfaced.isFailure)
+
+        // 7. Both channels fail -> failure.
+        val bothFailed = AppUpdateInstaller.resolveEffectiveBetaRelease(
+            installedVersion = "1.3.4-beta.4",
+            stableResult = Result.failure(netErr),
+            betaResult = Result.failure(netErr)
+        )
+        assertTrue(bothFailed.isFailure)
+    }
 }
