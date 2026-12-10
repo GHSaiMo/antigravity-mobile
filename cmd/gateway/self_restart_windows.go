@@ -21,11 +21,6 @@ import (
 )
 
 const (
-	winCreateNewProcessGroup  = 0x00000200
-	winDetachedProcess        = 0x00000008
-	winCreateNoWindow         = 0x08000000
-	winCreateBreakawayFromJob = 0x01000000
-
 	winServiceDetectTimeout = 10 * time.Second
 	winHelperLaunchTimeout  = 15 * time.Second
 )
@@ -135,14 +130,10 @@ func launchWindowsTaskRestartViaOneShotTask(ctx context.Context, taskName, onceT
 }
 
 func launchWindowsHelperDirect(helperEncodedCmd string, breakaway bool) (int, error) {
-	flags := uint32(winCreateNewProcessGroup | winDetachedProcess | winCreateNoWindow)
-	if breakaway {
-		flags |= winCreateBreakawayFromJob
-	}
 	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", helperEncodedCmd)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
-		CreationFlags: flags,
+		CreationFlags: windowsDirectHelperCreationFlags(breakaway),
 	}
 	if err := cmd.Start(); err != nil {
 		return 0, err

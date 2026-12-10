@@ -18,7 +18,24 @@ const (
 	winRestartScriptFilePrefix  = "mgy-restart-"
 	winRestartScriptFileSuffix  = ".ps1"
 	winRestartScriptStaleMaxAge = 10 * time.Minute
+
+	winCreateNewProcessGroup  = 0x00000200
+	winCreateNoWindow         = 0x08000000
+	winCreateBreakawayFromJob = 0x01000000
 )
+
+// windowsDirectHelperCreationFlags returns the Win32 CreateProcessW creation flags for launching
+// the detached powershell.exe self-restart helper.
+// IMPORTANT: Never include DETACHED_PROCESS (0x00000008) here — Windows PowerShell 5.1 ConsoleHost
+// silently exits with code 0 during initialization when DETACHED_PROCESS is set (even with
+// CREATE_NO_WINDOW), skipping the -EncodedCommand script completely and leaving mgy stopped.
+func windowsDirectHelperCreationFlags(breakaway bool) uint32 {
+	flags := uint32(winCreateNewProcessGroup | winCreateNoWindow)
+	if breakaway {
+		flags |= winCreateBreakawayFromJob
+	}
+	return flags
+}
 
 func escapePowerShellSingleQuoted(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"

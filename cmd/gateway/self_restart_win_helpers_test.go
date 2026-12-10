@@ -294,3 +294,24 @@ func TestStartupTransientRetryForLockAndListener(t *testing.T) {
 	}
 	_ = ln2.Close()
 }
+
+func TestWindowsDirectHelperCreationFlagsOmitsDetachedProcess(t *testing.T) {
+	const winDetachedProcess uint32 = 0x00000008
+
+	noBreak := windowsDirectHelperCreationFlags(false)
+	if noBreak&winDetachedProcess != 0 {
+		t.Fatalf("flags(false)=0x%x must not set DETACHED_PROCESS (0x8): PowerShell 5.1 exits 0 without executing script", noBreak)
+	}
+	if noBreak != (winCreateNewProcessGroup | winCreateNoWindow) {
+		t.Fatalf("flags(false)=0x%x, want 0x%x", noBreak, winCreateNewProcessGroup|winCreateNoWindow)
+	}
+
+	withBreak := windowsDirectHelperCreationFlags(true)
+	if withBreak&winDetachedProcess != 0 {
+		t.Fatalf("flags(true)=0x%x must not set DETACHED_PROCESS (0x8)", withBreak)
+	}
+	wantBreak := uint32(winCreateNewProcessGroup | winCreateNoWindow | winCreateBreakawayFromJob)
+	if withBreak != wantBreak {
+		t.Fatalf("flags(true)=0x%x, want 0x%x", withBreak, wantBreak)
+	}
+}
