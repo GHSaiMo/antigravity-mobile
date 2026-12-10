@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>$(MARKETING_VERSION)</string>
 	<key>MGYReleaseVersion</key>
-	<string>1.3.4-beta.5</string>
+	<string>1.3.4</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
