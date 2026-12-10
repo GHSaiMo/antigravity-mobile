@@ -22,15 +22,17 @@ import (
 )
 
 const (
-	liveTextCacheMaxEntries         = 1500
-	liveTextFailBackoff             = 5 * time.Minute
+	liveTextCacheMaxEntries         = 4000
+	liveTextFailBackoff             = 10 * time.Minute
 	liveTextBatchTimeout            = 15 * time.Second
 	liveTextSingleTimeout           = 12 * time.Second
 	liveTextChapterTranslateTimeout = 6 * time.Second
 	liveTextChapterFallbackTimeout  = 4 * time.Second
 	liveTextLiveActivityWaitCap     = 1500 * time.Millisecond
 	liveTextDiskFlushDebounce       = 2 * time.Second
+	liveTextSummaryEventMinInterval = 5 * time.Second
 	liveTextMaxStepBatchItems       = 24
+	liveTextMaxTitleOverlayBatch    = 8
 	liveTextMaxChapterBatchItems    = 32
 	liveTextMaxStepOutputRunes      = 160
 	liveTextMaxFocusOutputRunes     = 200
@@ -40,6 +42,10 @@ const (
 	liveTextMaxCascadeVersions      = 2048
 	liveTextMaxFailBackoffs         = 2048
 )
+
+// liveTextFocusDebounce coalesces rapid ephemeral update_focus transitions per cascade
+// so transient phrases replaced within ~1.2s never burn an LLM call.
+var liveTextFocusDebounce = 1200 * time.Millisecond
 
 const (
 	liveTextKindStep    = "step"
@@ -54,16 +60,19 @@ type liveTextCacheEntry struct {
 }
 
 type liveTextTranslatorState struct {
-	mu             sync.Mutex
-	loaded         bool
-	cachePath      string
-	cache          map[string]liveTextCacheEntry
-	inFlight       map[string]chan struct{}
-	failBackoff    map[string]time.Time
-	cascadeVersion map[string]uint64
-	prefsVersion   uint64
-	dirty          bool
-	flushTimer     *time.Timer
+	mu                     sync.Mutex
+	loaded                 bool
+	cachePath              string
+	cache                  map[string]liveTextCacheEntry
+	inFlight               map[string]chan struct{}
+	failBackoff            map[string]time.Time
+	cascadeVersion         map[string]uint64
+	focusDebounceTimers    map[string]*time.Timer
+	focusPendingText       map[string]string
+	lastSummaryEventNotify time.Time
+	prefsVersion           uint64
+	dirty                  bool
+	flushTimer             *time.Timer
 }
 
 func liveTextCacheFilePath() string {
@@ -85,6 +94,12 @@ func (lt *liveTextTranslatorState) ensureLoadedLocked() {
 	}
 	if lt.cascadeVersion == nil {
 		lt.cascadeVersion = make(map[string]uint64)
+	}
+	if lt.focusDebounceTimers == nil {
+		lt.focusDebounceTimers = make(map[string]*time.Timer)
+	}
+	if lt.focusPendingText == nil {
+		lt.focusPendingText = make(map[string]string)
 	}
 	lt.loaded = true
 
@@ -230,6 +245,11 @@ func (lt *liveTextTranslatorState) PurgeCascade(cascadeID string) {
 	}
 	lt.mu.Lock()
 	delete(lt.cascadeVersion, cid)
+	if tmr := lt.focusDebounceTimers[cid]; tmr != nil {
+		tmr.Stop()
+		delete(lt.focusDebounceTimers, cid)
+	}
+	delete(lt.focusPendingText, cid)
 	lt.mu.Unlock()
 }
 
@@ -671,13 +691,18 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 				missingFocus = append(missingFocus, orig)
 			}
 			addFocus(details.ActiveFocus)
-			origLastToolsFocus := ""
-			for i := range details.AllMessages {
-				if ft := strings.TrimSpace(details.AllMessages[i].FocusText); ft != "" {
-					origLastToolsFocus = ft
+			// Only fall back to historical tools FocusText when the cascade is actively running
+			// and has no ActiveFocus; never spend LLM calls translating stale focus lines when
+			// simply opening an idle historical conversation.
+			if strings.TrimSpace(details.ActiveFocus) == "" && details.Status == "CASCADE_RUN_STATUS_RUNNING" {
+				origLastToolsFocus := ""
+				for i := range details.AllMessages {
+					if ft := strings.TrimSpace(details.AllMessages[i].FocusText); ft != "" {
+						origLastToolsFocus = ft
+					}
 				}
+				addFocus(origLastToolsFocus)
 			}
-			addFocus(origLastToolsFocus)
 		}
 	}
 
@@ -857,7 +882,7 @@ func (p *Proxy) ApplyLiveTextTranslations(cascadeID string, details *TrajectoryD
 			p.scheduleStepPlanTranslationBatch(cascadeID, missingSteps, targetLang, targetLangName)
 		}
 		for _, f := range missingFocus {
-			p.scheduleFocusTranslation(cascadeID, f, targetLang, targetLangName)
+			p.scheduleFocusTranslationDebounced(cascadeID, f, targetLang, targetLangName)
 		}
 	}
 
@@ -942,9 +967,12 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			}
 		}
 
-		const maxLiveChunk = 6
+		const maxLiveChunk = 12
 		var usedModel AIAssistModelInfo
+		var totalUsage AIAssistTokenUsage
+		llmCalls := 0
 		var lastCallErr error
+		rateLimited := false
 		for start := 0; start < len(toTranslate); start += maxLiveChunk {
 			end := start + maxLiveChunk
 			if end > len(toTranslate) {
@@ -959,11 +987,17 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			prompt := buildStepPlanBatchTranslatePrompt(chunkItems, targetLang, targetLangName)
 			rawResp, mdlSpec, err := p.CallLSModelResponse(ctx, prompt, nil)
 			cancel()
+			llmCalls++
+			totalUsage.Add(mdlSpec.Usage)
 			if mdlSpec.ID != "" {
 				usedModel = mdlSpec
 			}
 			if err != nil {
 				lastCallErr = err
+				if errors.Is(err, ErrAIAssistRateLimited) {
+					rateLimited = true
+					break
+				}
 				continue
 			}
 			extractBatch(rawResp, chunkIdx)
@@ -977,23 +1011,32 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 				errSamples = append(errSamples, TranslationLogSample{Source: toTranslate[i]})
 			}
 			p.recordTranslationLog(TranslationLogEntry{
-				Client:     "gateway",
-				Module:     "gateway.step_plan_live",
-				Category:   "step_plan",
-				Kind:       liveTextKindStep,
-				CascadeID:  cascadeID,
-				TargetLang: targetLang,
-				EngineMode: engMode,
-				Provider:   prov,
-				Model:      mdl,
-				Status:     "error",
-				Requested:  len(toTranslate),
-				DurationMs: time.Since(startedAt).Milliseconds(),
-				Error:      lastCallErr.Error(),
-				Samples:    errSamples,
+				Client:           "gateway",
+				Module:           "gateway.step_plan_live",
+				Category:         "step_plan",
+				Kind:             liveTextKindStep,
+				CascadeID:        cascadeID,
+				TargetLang:       targetLang,
+				EngineMode:       engMode,
+				Provider:         prov,
+				Model:            mdl,
+				Status:           "error",
+				Requested:        len(toTranslate),
+				DurationMs:       time.Since(startedAt).Milliseconds(),
+				LLMCalls:         llmCalls,
+				PromptTokens:     totalUsage.PromptTokens,
+				CompletionTokens: totalUsage.CompletionTokens,
+				ReasoningTokens:  totalUsage.ReasoningTokens,
+				CachedTokens:     totalUsage.CachedTokens,
+				Error:            lastCallErr.Error(),
+				Samples:          errSamples,
 			})
 			lt.mu.Lock()
-			backoffUntil := time.Now().Add(liveTextFailBackoff)
+			backoffDur := liveTextFailBackoff
+			if rateLimited {
+				backoffDur = time.Minute
+			}
+			backoffUntil := time.Now().Add(backoffDur)
 			for _, k := range toKeys {
 				lt.setFailBackoffLocked(k, backoffUntil)
 			}
@@ -1007,7 +1050,7 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 				missingIdx = append(missingIdx, i)
 			}
 		}
-		if len(missingIdx) > 0 && len(missingIdx) <= maxLiveChunk {
+		if !rateLimited && len(missingIdx) > 0 && len(missingIdx) <= maxLiveChunk {
 			fbCtx, fbCancel := context.WithTimeout(context.Background(), liveTextBatchTimeout)
 			fbModel := p.ResolveAIAssistFallbackModel(fbCtx, usedModel.Enum)
 			if fbModel != nil {
@@ -1015,7 +1058,9 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 				for j, idx := range missingIdx {
 					subItems[j] = toTranslate[idx]
 				}
-				fbResp, _, fbErr := p.CallLSModelResponse(fbCtx, buildStepPlanBatchTranslatePrompt(subItems, targetLang, targetLangName), fbModel)
+				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, buildStepPlanBatchTranslatePrompt(subItems, targetLang, targetLangName), fbModel)
+				llmCalls++
+				totalUsage.Add(fbUsed.Usage)
 				if fbErr == nil {
 					extractBatch(fbResp, missingIdx)
 				}
@@ -1026,6 +1071,7 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 		updated := false
 		translatedCount := 0
 		var samples []TranslationLogSample
+		shouldNotifySummaryEvent := false
 		lt.mu.Lock()
 		backoffUntil := time.Now().Add(liveTextFailBackoff)
 		for i, k := range toKeys {
@@ -1045,6 +1091,13 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 		}
 		if updated {
 			lt.bumpCascadeVersionLocked(cascadeID)
+			if cascadeID == "" {
+				nowNotify := time.Now()
+				if lt.lastSummaryEventNotify.IsZero() || nowNotify.Sub(lt.lastSummaryEventNotify) >= liveTextSummaryEventMinInterval {
+					lt.lastSummaryEventNotify = nowNotify
+					shouldNotifySummaryEvent = true
+				}
+			}
 		}
 		lt.mu.Unlock()
 
@@ -1056,30 +1109,36 @@ func (p *Proxy) scheduleStepPlanTranslationBatch(cascadeID string, items []strin
 			errStr = "model returned 0 accepted step translations"
 		}
 		p.recordTranslationLog(TranslationLogEntry{
-			Client:     "gateway",
-			Module:     "gateway.step_plan_live",
-			Category:   "step_plan",
-			Kind:       liveTextKindStep,
-			CascadeID:  cascadeID,
-			TargetLang: targetLang,
-			EngineMode: engMode,
-			Provider:   prov,
-			Model:      mdl,
-			Status:     st,
-			Requested:  len(toTranslate),
-			Translated: translatedCount,
-			DurationMs: time.Since(startedAt).Milliseconds(),
-			Error:      errStr,
-			Samples:    samples,
+			Client:           "gateway",
+			Module:           "gateway.step_plan_live",
+			Category:         "step_plan",
+			Kind:             liveTextKindStep,
+			CascadeID:        cascadeID,
+			TargetLang:       targetLang,
+			EngineMode:       engMode,
+			Provider:         prov,
+			Model:            mdl,
+			Status:           st,
+			Requested:        len(toTranslate),
+			Translated:       translatedCount,
+			DurationMs:       time.Since(startedAt).Milliseconds(),
+			LLMCalls:         llmCalls,
+			PromptTokens:     totalUsage.PromptTokens,
+			CompletionTokens: totalUsage.CompletionTokens,
+			ReasoningTokens:  totalUsage.ReasoningTokens,
+			CachedTokens:     totalUsage.CachedTokens,
+			Error:            errStr,
+			Samples:          samples,
 		})
 
 		if updated {
 			if cascadeID != "" {
 				p.notifyStreamTouch(cascadeID)
-			} else {
+				p.events.requestCheck()
+			} else if shouldNotifySummaryEvent {
 				p.events.observe(uint64(time.Now().UnixNano()))
+				p.events.requestCheck()
 			}
-			p.events.requestCheck()
 		}
 	})
 
@@ -1109,6 +1168,9 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslations(summaries map[string]map[strin
 
 // ApplyLiveSummaryTitleTranslationsForLang behaves like ApplyLiveSummaryTitleTranslations while
 // honoring the requesting client's locale hint (explicit English clients always stay untranslated).
+// Overlay of already-cached titles is 0-cost; scheduling NEW LLM calls strictly obeys
+// TitleTranslateEnabledAt & baselineIDs (never sweeping pre-existing historical titles) and never
+// double-translates regular conversations already handled by gateway.title_auto.
 func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]map[string]interface{}, fallbackLang string) {
 	if p == nil || len(summaries) == 0 {
 		return
@@ -1118,10 +1180,17 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 		return
 	}
 
+	prefs := p.AIAssistPrefs()
+	enabledAt, hasEnabledAt := parseSummaryTimestamp(prefs.TitleTranslateEnabledAt)
+	gwTitleLang, _ := normalizeTitleTargetLang(prefs.TitleTranslateLang, prefs.TitleTranslateLangName)
+
+	ts := &p.titleTranslator
+	ts.mu.Lock()
+	ts.ensureInitLocked()
 	var missing []string
 	seen := make(map[string]bool)
 
-	for _, s := range summaries {
+	for id, s := range summaries {
 		if s == nil || isSummaryArchived(s) {
 			continue
 		}
@@ -1152,6 +1221,7 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 			continue
 		}
 
+		// 1. Always overlay already-cached translations with 0 LLM cost.
 		if tr, hit := p.lookupLiveTextTranslation(liveTextKindStep, targetLang, effective); hit && tr != "" {
 			if ann == nil {
 				ann = make(map[string]interface{})
@@ -1162,18 +1232,94 @@ func (p *Proxy) ApplyLiveSummaryTitleTranslationsForLang(summaries map[string]ma
 			continue
 		}
 
-		if len(missing) < liveTextMaxStepBatchItems {
-			norm := normalizeLiveTextKey(effective)
-			if !seen[norm] {
-				seen[norm] = true
-				missing = append(missing, effective)
+		// 2. Schedule new LLM calls ONLY for post-enablement conversations that are NOT already
+		// owned by gateway.title_auto (i.e. /btw side-questions or secondary multi-device locales).
+		if !hasEnabledAt || len(missing) >= liveTextMaxTitleOverlayBatch {
+			continue
+		}
+		if ts.baselineIDs[id] || isSubagentTrajectoryMap(s, id) {
+			continue
+		}
+		createdAt, hasCreated := parseSummaryTimestamp(s["createdTime"])
+		modTime, hasMod := parseSummaryTimestamp(s["lastModifiedTime"])
+		if hasCreated {
+			if createdAt.Before(enabledAt) {
+				continue
 			}
+		} else if hasMod {
+			if modTime.Before(enabledAt) {
+				continue
+			}
+		} else {
+			continue
+		}
+		// Regular conversations in the gateway's primary target language are translated once by
+		// gateway.title_auto (which also warms liveTextTranslator); do not double-bill here.
+		if !isSideQ && strings.EqualFold(targetLang, gwTitleLang) {
+			continue
+		}
+
+		norm := normalizeLiveTextKey(effective)
+		if !seen[norm] {
+			seen[norm] = true
+			missing = append(missing, effective)
 		}
 	}
+	ts.mu.Unlock()
 
 	if len(missing) > 0 {
 		p.scheduleStepPlanTranslationBatch("", missing, targetLang, targetLangName)
 	}
+}
+
+// scheduleFocusTranslationDebounced coalesces rapid ephemeral update_focus changes per cascade
+// before calling scheduleFocusTranslation, eliminating transient LLM churn during tool bursts.
+func (p *Proxy) scheduleFocusTranslationDebounced(cascadeID, focus, targetLang, targetLangName string) {
+	orig := strings.TrimSpace(focus)
+	if orig == "" {
+		return
+	}
+	if liveTextFocusDebounce <= 0 || strings.TrimSpace(cascadeID) == "" {
+		p.scheduleFocusTranslation(cascadeID, orig, targetLang, targetLangName)
+		return
+	}
+	key := makeLiveTextCacheKey(liveTextKindFocus, targetLang, orig)
+	now := time.Now()
+	lt := &p.liveTextTranslator
+	lt.mu.Lock()
+	lt.ensureLoadedLocked()
+	if _, cached := lt.cache[key]; cached {
+		lt.mu.Unlock()
+		return
+	}
+	if retryAt, backedOff := lt.failBackoff[key]; backedOff && now.Before(retryAt) {
+		lt.mu.Unlock()
+		return
+	}
+	if _, busy := lt.inFlight[key]; busy {
+		lt.mu.Unlock()
+		return
+	}
+	lt.focusPendingText[cascadeID] = orig
+	if oldTmr := lt.focusDebounceTimers[cascadeID]; oldTmr != nil {
+		oldTmr.Stop()
+	}
+	cidCopy, langCopy, nameCopy := cascadeID, targetLang, targetLangName
+	lt.focusDebounceTimers[cascadeID] = time.AfterFunc(liveTextFocusDebounce, func() {
+		lt.mu.Lock()
+		pending := lt.focusPendingText[cidCopy]
+		delete(lt.focusPendingText, cidCopy)
+		delete(lt.focusDebounceTimers, cidCopy)
+		lt.mu.Unlock()
+		if strings.TrimSpace(pending) == "" {
+			return
+		}
+		if !p.AIAssistPrefs().FocusTranslateEnabled || !p.IsAIAssistAvailable() {
+			return
+		}
+		p.scheduleFocusTranslation(cidCopy, pending, langCopy, nameCopy)
+	})
+	lt.mu.Unlock()
 }
 
 // scheduleFocusTranslation starts a single-flight GetModelResponse call for a single focus phrase
@@ -1220,27 +1366,38 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 
 		prompt := buildFocusTranslatePrompt(orig, targetLang, targetLangName)
 		rawResp, usedModel, err := p.CallLSModelResponse(ctx, prompt, nil)
+		totalUsage := usedModel.Usage
+		llmCalls := 1
 		if err != nil {
 			slog.Debug("[LiveTextTranslate] focus failed", "cascade_id", shortCascadeID(cascadeID), "err", err)
 			engMode, prov, mdl := p.activeAIAssistEngineLogMeta(usedModel)
 			p.recordTranslationLog(TranslationLogEntry{
-				Client:     "gateway",
-				Module:     "gateway.focus_live",
-				Category:   "focus",
-				Kind:       liveTextKindFocus,
-				CascadeID:  cascadeID,
-				TargetLang: targetLang,
-				EngineMode: engMode,
-				Provider:   prov,
-				Model:      mdl,
-				Status:     "error",
-				Requested:  1,
-				DurationMs: time.Since(startedAt).Milliseconds(),
-				Error:      err.Error(),
-				Samples:    []TranslationLogSample{{Source: orig}},
+				Client:           "gateway",
+				Module:           "gateway.focus_live",
+				Category:         "focus",
+				Kind:             liveTextKindFocus,
+				CascadeID:        cascadeID,
+				TargetLang:       targetLang,
+				EngineMode:       engMode,
+				Provider:         prov,
+				Model:            mdl,
+				Status:           "error",
+				Requested:        1,
+				DurationMs:       time.Since(startedAt).Milliseconds(),
+				LLMCalls:         llmCalls,
+				PromptTokens:     totalUsage.PromptTokens,
+				CompletionTokens: totalUsage.CompletionTokens,
+				ReasoningTokens:  totalUsage.ReasoningTokens,
+				CachedTokens:     totalUsage.CachedTokens,
+				Error:            err.Error(),
+				Samples:          []TranslationLogSample{{Source: orig}},
 			})
+			backoffDur := liveTextFailBackoff
+			if errors.Is(err, ErrAIAssistRateLimited) {
+				backoffDur = time.Minute
+			}
 			lt.mu.Lock()
-			lt.setFailBackoffLocked(key, time.Now().Add(liveTextFailBackoff))
+			lt.setFailBackoffLocked(key, time.Now().Add(backoffDur))
 			lt.mu.Unlock()
 			return
 		}
@@ -1252,6 +1409,8 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 				fbCtx, fbCancel := context.WithTimeout(context.Background(), liveTextSingleTimeout)
 				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, prompt, fbModel)
 				fbCancel()
+				llmCalls++
+				totalUsage.Add(fbUsed.Usage)
 				if fbErr == nil {
 					if fbClean := cleanLiveTranslatedOutput(fbResp, liveTextMaxFocusOutputRunes); isTranslationAcceptable(orig, fbClean, targetLang) {
 						cleaned = fbClean
@@ -1282,21 +1441,26 @@ func (p *Proxy) scheduleFocusTranslation(cascadeID, focus, targetLang, targetLan
 			st = "fallback_ok"
 		}
 		p.recordTranslationLog(TranslationLogEntry{
-			Client:     "gateway",
-			Module:     "gateway.focus_live",
-			Category:   "focus",
-			Kind:       liveTextKindFocus,
-			CascadeID:  cascadeID,
-			TargetLang: targetLang,
-			EngineMode: engMode,
-			Provider:   prov,
-			Model:      mdl,
-			Status:     st,
-			Requested:  1,
-			Translated: trCount,
-			DurationMs: time.Since(startedAt).Milliseconds(),
-			Error:      errStr,
-			Samples:    []TranslationLogSample{{Source: orig, Translated: cleaned}},
+			Client:           "gateway",
+			Module:           "gateway.focus_live",
+			Category:         "focus",
+			Kind:             liveTextKindFocus,
+			CascadeID:        cascadeID,
+			TargetLang:       targetLang,
+			EngineMode:       engMode,
+			Provider:         prov,
+			Model:            mdl,
+			Status:           st,
+			Requested:        1,
+			Translated:       trCount,
+			DurationMs:       time.Since(startedAt).Milliseconds(),
+			LLMCalls:         llmCalls,
+			PromptTokens:     totalUsage.PromptTokens,
+			CompletionTokens: totalUsage.CompletionTokens,
+			ReasoningTokens:  totalUsage.ReasoningTokens,
+			CachedTokens:     totalUsage.CachedTokens,
+			Error:            errStr,
+			Samples:          []TranslationLogSample{{Source: orig, Translated: cleaned}},
 		})
 
 		if cleaned != "" && cascadeID != "" {
@@ -1517,6 +1681,8 @@ func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeCh
 			primaryCtx, primaryCancel := context.WithTimeout(ctx, liveTextChapterTranslateTimeout)
 			rawResp, usedModel, primaryErr := p.CallLSModelResponse(primaryCtx, buildChapterTitleBatchTranslatePrompt(texts, targetLang, targetLangName), nil)
 			primaryCancel()
+			totalUsage := usedModel.Usage
+			llmCalls := 1
 
 			// Never poison failBackoff when caller canceled/disconnected.
 			if ctx.Err() != nil || errors.Is(primaryErr, context.Canceled) {
@@ -1557,7 +1723,7 @@ func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeCh
 				slog.Debug("[LiveTextTranslate] chapter batch failed", "count", len(pending), "err", primaryErr)
 			}
 
-			if len(accepted) < len(pending) && ctx.Err() == nil {
+			if !errors.Is(primaryErr, ErrAIAssistRateLimited) && len(accepted) < len(pending) && ctx.Err() == nil {
 				var missingIdx []int
 				var missingTexts []string
 				for i, slot := range pending {
@@ -1568,8 +1734,10 @@ func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeCh
 				}
 				if fbModel := p.ResolveAIAssistFallbackModel(ctx, usedModel.Enum); fbModel != nil {
 					fbCtx, fbCancel := context.WithTimeout(ctx, liveTextChapterFallbackTimeout)
-					fbResp, _, fbErr := p.CallLSModelResponse(fbCtx, buildChapterTitleBatchTranslatePrompt(missingTexts, targetLang, targetLangName), fbModel)
+					fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, buildChapterTitleBatchTranslatePrompt(missingTexts, targetLang, targetLangName), fbModel)
 					fbCancel()
+					llmCalls++
+					totalUsage.Add(fbUsed.Usage)
 
 					if ctx.Err() != nil || errors.Is(fbErr, context.Canceled) {
 						if len(accepted) > 0 {
@@ -1626,20 +1794,25 @@ func (p *Proxy) TranslateChapterTitles(ctx context.Context, chapters []CascadeCh
 				}
 			}
 			p.recordTranslationLog(TranslationLogEntry{
-				Client:     "gateway",
-				Module:     "gateway.chapter_live",
-				Category:   "chapter",
-				Kind:       liveTextKindChapter,
-				TargetLang: targetLang,
-				EngineMode: engMode,
-				Provider:   prov,
-				Model:      mdl,
-				Status:     st,
-				Requested:  len(pending),
-				Translated: translatedCount,
-				DurationMs: time.Since(startedAt).Milliseconds(),
-				Error:      errStr,
-				Samples:    samples,
+				Client:           "gateway",
+				Module:           "gateway.chapter_live",
+				Category:         "chapter",
+				Kind:             liveTextKindChapter,
+				TargetLang:       targetLang,
+				EngineMode:       engMode,
+				Provider:         prov,
+				Model:            mdl,
+				Status:           st,
+				Requested:        len(pending),
+				Translated:       translatedCount,
+				DurationMs:       time.Since(startedAt).Milliseconds(),
+				LLMCalls:         llmCalls,
+				PromptTokens:     totalUsage.PromptTokens,
+				CompletionTokens: totalUsage.CompletionTokens,
+				ReasoningTokens:  totalUsage.ReasoningTokens,
+				CachedTokens:     totalUsage.CachedTokens,
+				Error:            errStr,
+				Samples:          samples,
 			})
 		}()
 	}

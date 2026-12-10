@@ -986,11 +986,11 @@ private fun DesktopThinkingStepRow(
         }
     }
 
-    // Split Task 2: debounce tail while streaming (1.8s), or translate immediately once finished/static.
+    // Split Task 2: debounce tail while streaming (2.8s), or translate immediately once finished/static.
     LaunchedEffect(isExpanded, stepDetailActive, isRunning, text) {
         if (!isExpanded || !stepDetailActive || paragraphs.isEmpty()) return@LaunchedEffect
         if (isRunning) {
-            delay(1800L)
+            delay(2800L)
         }
         val uncached = paragraphs.filter { p ->
             AIAssistCache.needsStepDetailTranslation(p) &&
@@ -1231,7 +1231,7 @@ private fun DesktopToolStepRow(
         if (trimmedMd.isEmpty()) emptyList() else trimmedMd.split("\n\n").map { it.trim() }.filter { it.isNotEmpty() }
     }
 
-    LaunchedEffect(isExpanded, stepDetailActive, trimmedMd) {
+    LaunchedEffect(isExpanded, stepDetailActive, isRunning, trimmedMd) {
         if (!isExpanded || !stepDetailActive || mdParagraphs.isEmpty()) return@LaunchedEffect
         val uncached = mdParagraphs.filter { p ->
             AIAssistCache.needsStepDetailTranslation(p) &&
@@ -1239,6 +1239,9 @@ private fun DesktopToolStepRow(
                 AIAssistCache.cachedStepDetailTranslation("tool_body", p) == null
         }
         if (uncached.isEmpty()) return@LaunchedEffect
+        if (isRunning) {
+            delay(1500L)
+        }
         isTranslatingBody = true
         try {
             val batch = uncached.mapIndexed { idx, p -> AIAssistTranslateItem("md_$idx", "tool_body", p) }

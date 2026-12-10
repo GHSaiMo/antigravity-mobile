@@ -1142,7 +1142,9 @@
     return false;
   }
 
-  const MAX_CACHE_ENTRIES = 1500;
+  const MAX_CACHE_ENTRIES = 3000;
+  const FAIL_BACKOFF_MS = 10 * 60 * 1000;
+  const NETWORK_FAIL_BACKOFF_MS = 5 * 60 * 1000;
 
   function setCache(key, val) {
     if (state.cache.has(key)) state.cache.delete(key);
@@ -1350,7 +1352,7 @@
   function maybeKickTitleSync(force) {
     if (!state.prefs.titleTranslateEnabled) return;
     const now = Date.now();
-    if (!force && now - lastTitleKickAt < 18000) return;
+    if (!force && now - lastTitleKickAt < 45000) return;
     lastTitleKickAt = now;
     // Desktop Web receives updates via gRPC-Web / StreamAgentStateUpdates instead of polling
     // GetAllCascadeTrajectories JSON; trigger the gateway RPC directly so gateway.title_auto
@@ -1601,7 +1603,11 @@
       Listing: "正在列出", Listed: "已列出", Searching: "正在搜索", Searched: "已搜索",
       Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在检查", Checked: "已检查",
       "Running command": "正在运行命令", "Exploring": "正在探索", "Explored": "已探索",
-      "Working": "工作中", "Thinking": "思考中", "Compacting": "压缩中"
+      "Working": "工作中", "Thinking": "思考中", "Compacting": "压缩中",
+      "Generating": "生成中", "Loading": "加载中", "Waiting": "等待中",
+      "Preparing": "准备中", "Executing": "执行中", "Validating": "验证中",
+      "Building": "构建中", "Testing": "测试中", "Planning": "规划中",
+      "Reviewing": "审查中", "Completed": "已完成", "Failed": "已失败", "Done": "已完成"
     },
     "zh-hant": {
       Reading: "正在讀取", Read: "已讀取", Editing: "正在編輯", Edited: "已編輯",
@@ -1610,7 +1616,11 @@
       Listing: "正在列出", Listed: "已列出", Searching: "正在搜尋", Searched: "已搜尋",
       Analyzing: "正在分析", Analyzed: "已分析", Checking: "正在檢查", Checked: "已檢查",
       "Running command": "正在執行指令", "Exploring": "正在探索", "Explored": "已探索",
-      "Working": "工作中", "Thinking": "思考中", "Compacting": "壓縮中"
+      "Working": "工作中", "Thinking": "思考中", "Compacting": "壓縮中",
+      "Generating": "產生中", "Loading": "載入中", "Waiting": "等待中",
+      "Preparing": "準備中", "Executing": "執行中", "Validating": "驗證中",
+      "Building": "建置中", "Testing": "測試中", "Planning": "規劃中",
+      "Reviewing": "審查中", "Completed": "已完成", "Failed": "已失敗", "Done": "已完成"
     },
     "ja": {
       Reading: "読み込み中", Read: "読み込み済み", Editing: "編集中", Edited: "編集済み",
@@ -1619,7 +1629,11 @@
       Listing: "一覧表示中", Listed: "一覧表示済み", Searching: "検索中", Searched: "検索済み",
       Analyzing: "分析中", Analyzed: "分析済み", Checking: "確認中", Checked: "確認済み",
       "Running command": "コマンドを実行中", "Exploring": "探索中", "Explored": "探索済み",
-      "Working": "作業中", "Thinking": "思考中", "Compacting": "圧縮中"
+      "Working": "作業中", "Thinking": "思考中", "Compacting": "圧縮中",
+      "Generating": "生成中", "Loading": "読み込み中", "Waiting": "待機中",
+      "Preparing": "準備中", "Executing": "実行中", "Validating": "検証中",
+      "Building": "ビルド中", "Testing": "テスト中", "Planning": "計画中",
+      "Reviewing": "レビュー中", "Completed": "完了", "Failed": "失敗", "Done": "完了"
     },
     "tr": {
       Reading: "Okunuyor", Read: "Okundu", Editing: "Düzenleniyor", Edited: "Düzenlendi",
@@ -1628,7 +1642,11 @@
       Listing: "Listeleniyor", Listed: "Listelendi", Searching: "Aranıyor", Searched: "Arandı",
       Analyzing: "İnceleniyor", Analyzed: "İncelendi", Checking: "Kontrol ediliyor", Checked: "Kontrol edildi",
       "Running command": "Komut çalıştırılıyor", "Exploring": "Keşfediliyor", "Explored": "Keşfedildi",
-      "Working": "Çalışıyor", "Thinking": "Düşünüyor", "Compacting": "Sıkıştırılıyor"
+      "Working": "Çalışıyor", "Thinking": "Düşünüyor", "Compacting": "Sıkıştırılıyor",
+      "Generating": "Oluşturuluyor", "Loading": "Yükleniyor", "Waiting": "Bekliyor",
+      "Preparing": "Hazırlanıyor", "Executing": "Çalıştırılıyor", "Validating": "Doğrulanıyor",
+      "Building": "Derleniyor", "Testing": "Test ediliyor", "Planning": "Planlanıyor",
+      "Reviewing": "İnceleniyor", "Completed": "Tamamlandı", "Failed": "Başarısız", "Done": "Tamamlandı"
     },
     "vi": {
       Reading: "Đang đọc", Read: "Đã đọc", Editing: "Đang sửa", Edited: "Đã sửa",
@@ -1637,7 +1655,11 @@
       Listing: "Đang liệt kê", Listed: "Đã liệt kê", Searching: "Đang tìm", Searched: "Đã tìm",
       Analyzing: "Đang phân tích", Analyzed: "Đã phân tích", Checking: "Đang kiểm tra", Checked: "Đã kiểm tra",
       "Running command": "Đang chạy lệnh", "Exploring": "Đang khám phá", "Explored": "Đã khám phá",
-      "Working": "Đang xử lý", "Thinking": "Đang suy nghĩ", "Compacting": "Đang nén"
+      "Working": "Đang xử lý", "Thinking": "Đang suy nghĩ", "Compacting": "Đang nén",
+      "Generating": "Đang tạo", "Loading": "Đang tải", "Waiting": "Đang chờ",
+      "Preparing": "Đang chuẩn bị", "Executing": "Đang thực thi", "Validating": "Đang xác thực",
+      "Building": "Đang dựng", "Testing": "Đang kiểm thử", "Planning": "Đang lập kế hoạch",
+      "Reviewing": "Đang xem xét", "Completed": "Hoàn tất", "Failed": "Thất bại", "Done": "Xong"
     },
     "ko": {
       Reading: "읽는 중", Read: "읽음", Editing: "편집 중", Edited: "편집됨",
@@ -1646,7 +1668,11 @@
       Listing: "목록 조회 중", Listed: "목록 조회됨", Searching: "검색 중", Searched: "검색됨",
       Analyzing: "분석 중", Analyzed: "분석 완료", Checking: "확인 중", Checked: "확인됨",
       "Running command": "명령 실행 중", "Exploring": "탐색 중", "Explored": "탐색 완료",
-      "Working": "작업 중", "Thinking": "생각 중", "Compacting": "압축 중"
+      "Working": "작업 중", "Thinking": "생각 중", "Compacting": "압축 중",
+      "Generating": "생성 중", "Loading": "불러오는 중", "Waiting": "대기 중",
+      "Preparing": "준비 중", "Executing": "실행 중", "Validating": "검증 중",
+      "Building": "빌드 중", "Testing": "테스트 중", "Planning": "계획 중",
+      "Reviewing": "검토 중", "Completed": "완료됨", "Failed": "실패함", "Done": "완료"
     },
     "pt-br": {
       Reading: "Lendo", Read: "Leu", Editing: "Editando", Edited: "Editou",
@@ -1655,7 +1681,11 @@
       Listing: "Listando", Listed: "Listou", Searching: "Buscando", Searched: "Buscou",
       Analyzing: "Analisando", Analyzed: "Analisou", Checking: "Verificando", Checked: "Verificou",
       "Running command": "Executando comando", "Exploring": "Explorando", "Explored": "Explorou",
-      "Working": "Trabalhando", "Thinking": "Pensando", "Compacting": "Compactando"
+      "Working": "Trabalhando", "Thinking": "Pensando", "Compacting": "Compactando",
+      "Generating": "Gerando", "Loading": "Carregando", "Waiting": "Aguardando",
+      "Preparing": "Preparando", "Executing": "Executando", "Validating": "Validando",
+      "Building": "Compilando", "Testing": "Testando", "Planning": "Planejando",
+      "Reviewing": "Revisando", "Completed": "Concluído", "Failed": "Falhou", "Done": "Concluído"
     },
     "ru": {
       Reading: "Чтение", Read: "Прочитано", Editing: "Редактирование", Edited: "Изменено",
@@ -1664,7 +1694,11 @@
       Listing: "Список", Listed: "Получен список", Searching: "Поиск", Searched: "Найдено",
       Analyzing: "Анализ", Analyzed: "Проанализировано", Checking: "Проверка", Checked: "Проверено",
       "Running command": "Выполнение команды", "Exploring": "Изучение", "Explored": "Изучено",
-      "Working": "Работает", "Thinking": "Думает", "Compacting": "Сжатие"
+      "Working": "Работает", "Thinking": "Думает", "Compacting": "Сжатие",
+      "Generating": "Генерация", "Loading": "Загрузка", "Waiting": "Ожидание",
+      "Preparing": "Подготовка", "Executing": "Выполнение", "Validating": "Проверка",
+      "Building": "Сборка", "Testing": "Тестирование", "Planning": "Планирование",
+      "Reviewing": "Обзор", "Completed": "Завершено", "Failed": "Ошибка", "Done": "Готово"
     },
     "es": {
       Reading: "Leyendo", Read: "Leído", Editing: "Editando", Edited: "Editado",
@@ -1673,7 +1707,11 @@
       Listing: "Listando", Listed: "Listado", Searching: "Buscando", Searched: "Buscado",
       Analyzing: "Analizando", Analyzed: "Analizado", Checking: "Comprobando", Checked: "Comprobado",
       "Running command": "Ejecutando comando", "Exploring": "Explorando", "Explored": "Explorado",
-      "Working": "Trabajando", "Thinking": "Pensando", "Compacting": "Compactando"
+      "Working": "Trabajando", "Thinking": "Pensando", "Compacting": "Compactando",
+      "Generating": "Generando", "Loading": "Cargando", "Waiting": "Esperando",
+      "Preparing": "Preparando", "Executing": "Ejecutando", "Validating": "Validando",
+      "Building": "Compilando", "Testing": "Probando", "Planning": "Planificando",
+      "Reviewing": "Revisando", "Completed": "Completado", "Failed": "Error", "Done": "Listo"
     },
     "de": {
       Reading: "Liest", Read: "Gelesen", Editing: "Bearbeitet", Edited: "Bearbeitet",
@@ -1682,7 +1720,11 @@
       Listing: "Listet auf", Listed: "Aufgelistet", Searching: "Sucht", Searched: "Gesucht",
       Analyzing: "Analysiert", Analyzed: "Analysiert", Checking: "Prüft", Checked: "Geprüft",
       "Running command": "Befehl wird ausgeführt", "Exploring": "Erkundet", "Explored": "Erkundet",
-      "Working": "Arbeitet", "Thinking": "Denkt nach", "Compacting": "Komprimiert"
+      "Working": "Arbeitet", "Thinking": "Denkt nach", "Compacting": "Komprimiert",
+      "Generating": "Generiert", "Loading": "Lädt", "Waiting": "Wartet",
+      "Preparing": "Bereitet vor", "Executing": "Führt aus", "Validating": "Validiert",
+      "Building": "Erstellt", "Testing": "Testet", "Planning": "Plant",
+      "Reviewing": "Prüft", "Completed": "Abgeschlossen", "Failed": "Fehlgeschlagen", "Done": "Fertig"
     },
     "fr": {
       Reading: "Lecture", Read: "Lu", Editing: "Modification", Edited: "Modifié",
@@ -1691,7 +1733,11 @@
       Listing: "Listage", Listed: "Listé", Searching: "Recherche", Searched: "Recherché",
       Analyzing: "Analyse", Analyzed: "Analysé", Checking: "Vérification", Checked: "Vérifié",
       "Running command": "Exécution de la commande", "Exploring": "Exploration", "Explored": "Exploré",
-      "Working": "En cours", "Thinking": "Réflexion", "Compacting": "Compression"
+      "Working": "En cours", "Thinking": "Réflexion", "Compacting": "Compression",
+      "Generating": "Génération", "Loading": "Chargement", "Waiting": "En attente",
+      "Preparing": "Préparation", "Executing": "Exécution", "Validating": "Validation",
+      "Building": "Compilation", "Testing": "Test", "Planning": "Planification",
+      "Reviewing": "Revue", "Completed": "Terminé", "Failed": "Échec", "Done": "Terminé"
     },
     "id": {
       Reading: "Membaca", Read: "Dibaca", Editing: "Mengedit", Edited: "Diedit",
@@ -1700,7 +1746,11 @@
       Listing: "Memuat daftar", Listed: "Daftar dimuat", Searching: "Mencari", Searched: "Dicari",
       Analyzing: "Menganalisis", Analyzed: "Dianalisis", Checking: "Memeriksa", Checked: "Diperiksa",
       "Running command": "Menjalankan perintah", "Exploring": "Menjelajahi", "Explored": "Dijelajahi",
-      "Working": "Bekerja", "Thinking": "Berpikir", "Compacting": "Memadatkan"
+      "Working": "Bekerja", "Thinking": "Berpikir", "Compacting": "Memadatkan",
+      "Generating": "Menghasilkan", "Loading": "Memuat", "Waiting": "Menunggu",
+      "Preparing": "Menyiapkan", "Executing": "Menjalankan", "Validating": "Memvalidasi",
+      "Building": "Membangun", "Testing": "Menguji", "Planning": "Merencanakan",
+      "Reviewing": "Meninjau", "Completed": "Selesai", "Failed": "Gagal", "Done": "Selesai"
     },
     "th": {
       Reading: "กำลังอ่าน", Read: "อ่านแล้ว", Editing: "กำลังแก้ไข", Edited: "แก้ไขแล้ว",
@@ -1709,9 +1759,61 @@
       Listing: "กำลังแสดงรายการ", Listed: "แสดงรายการแล้ว", Searching: "กำลังค้นหา", Searched: "ค้นหาแล้ว",
       Analyzing: "กำลังวิเคราะห์", Analyzed: "วิเคราะห์แล้ว", Checking: "กำลังตรวจสอบ", Checked: "ตรวจสอบแล้ว",
       "Running command": "กำลังรันคำสั่ง", "Exploring": "กำลังสำรวจ", "Explored": "สำรวจแล้ว",
-      "Working": "กำลังทำงาน", "Thinking": "กำลังคิด", "Compacting": "กำลังบีบอัด"
+      "Working": "กำลังทำงาน", "Thinking": "กำลังคิด", "Compacting": "กำลังบีบอัด",
+      "Generating": "กำลังสร้าง", "Loading": "กำลังโหลด", "Waiting": "กำลังรอ",
+      "Preparing": "กำลังเตรียม", "Executing": "กำลังดำเนินการ", "Validating": "กำลังตรวจสอบ",
+      "Building": "กำลังบิลด์", "Testing": "กำลังทดสอบ", "Planning": "กำลังวางแผน",
+      "Reviewing": "กำลังตรวจทาน", "Completed": "เสร็จสิ้น", "Failed": "ล้มเหลว", "Done": "เสร็จแล้ว"
     }
   };
+
+  const RE_LOCAL_DURATION_LABEL = /^(Worked|Thought|Thinking|Running|Searched|Analyzed|Explored)\s+for\s+(\d+(?:\.\d+)?\s*(?:ms|s|m(?:\s*\d+s)?|h(?:\s*\d+m)?|seconds?|mins?|minutes?))$/i;
+  const RE_LOCAL_COUNT_LABEL = /^(Analyzed|Read|Edited|Searched|Checked|Listed|Viewed|Created|Deleted|Modified|Updated|Inspected|Explored|Ran|Executed)\s+(\d+)\s+(files?|directories|directory|folders?|items?|matches?|match|results?|commands?|tools?|steps?|lines?|changes?)$/i;
+
+  const LOCAL_DURATION_VERB = {
+    "zh": { worked: "已工作", thought: "已思考", thinking: "思考中", running: "已运行", searched: "已搜索", analyzed: "已分析", explored: "已探索" },
+    "zh-hant": { worked: "已工作", thought: "已思考", thinking: "思考中", running: "已執行", searched: "已搜尋", analyzed: "已分析", explored: "已探索" },
+    "ja": { worked: "作業完了", thought: "思考完了", thinking: "思考中", running: "実行中", searched: "検索完了", analyzed: "分析完了", explored: "探索完了" },
+    "ko": { worked: "작업 완료", thought: "생각함", thinking: "생각 중", running: "실행 중", searched: "검색함", analyzed: "분석함", explored: "탐색함" },
+    "tr": { worked: "Çalışıldı", thought: "Düşünüldü", thinking: "Düşünüyor", running: "Çalışıyor", searched: "Arandı", analyzed: "İncelendi", explored: "Keşfedildi" },
+    "vi": { worked: "Đã xử lý", thought: "Đã suy nghĩ", thinking: "Đang suy nghĩ", running: "Đang chạy", searched: "Đã tìm", analyzed: "Đã phân tích", explored: "Đã khám phá" },
+    "pt-br": { worked: "Trabalhou por", thought: "Pensou por", thinking: "Pensando há", running: "Executando há", searched: "Buscou por", analyzed: "Analisou por", explored: "Explorou por" },
+    "ru": { worked: "Работа:", thought: "Размышление:", thinking: "Думает:", running: "Выполнение:", searched: "Поиск:", analyzed: "Анализ:", explored: "Изучение:" },
+    "es": { worked: "Trabajó", thought: "Pensó", thinking: "Pensando", running: "Ejecutando", searched: "Buscó", analyzed: "Analizó", explored: "Exploró" },
+    "de": { worked: "Bearbeitet:", thought: "Nachgedacht:", thinking: "Denkt nach:", running: "Läuft:", searched: "Gesucht:", analyzed: "Analysiert:", explored: "Erkundet:" },
+    "fr": { worked: "Travail :", thought: "Réflexion :", thinking: "Réflexion :", running: "Exécution :", searched: "Recherche :", analyzed: "Analyse :", explored: "Exploration :" },
+    "id": { worked: "Bekerja selama", thought: "Berpikir selama", thinking: "Berpikir", running: "Berjalan", searched: "Mencari", analyzed: "Menganalisis", explored: "Menjelajahi" },
+    "th": { worked: "ทำงานแล้ว", thought: "คิดแล้ว", thinking: "กำลังคิด", running: "กำลังรัน", searched: "ค้นหาแล้ว", analyzed: "วิเคราะห์แล้ว", explored: "สำรวจแล้ว" }
+  };
+
+  const LOCAL_COUNT_NOUN = {
+    "zh": { file: "个文件", directory: "个目录", folder: "个文件夹", item: "项", match: "处匹配", result: "条结果", command: "条命令", tool: "个工具", step: "个步骤", line: "行", change: "处更改" },
+    "zh-hant": { file: "個檔案", directory: "個目錄", folder: "個資料夾", item: "項", match: "處符合", result: "筆結果", command: "條指令", tool: "個工具", step: "個步驟", line: "行", change: "處變更" },
+    "ja": { file: "件のファイル", directory: "件のディレクトリ", folder: "件のフォルダ", item: "件", match: "件の一致", result: "件の結果", command: "件のコマンド", tool: "件のツール", step: "ステップ", line: "行", change: "件の変更" },
+    "ko": { file: "개 파일", directory: "개 디렉터리", folder: "개 폴더", item: "개 항목", match: "개 일치", result: "개 결과", command: "개 명령", tool: "개 도구", step: "단계", line: "줄", change: "개 변경" }
+  };
+  const LOCAL_EXTRA_PAST_VERB = {
+    "zh": { modified: "已修改", updated: "已更新", inspected: "已检查", ran: "已运行", executed: "已执行" },
+    "zh-hant": { modified: "已修改", updated: "已更新", inspected: "已檢查", ran: "已執行", executed: "已執行" },
+    "ja": { modified: "変更済み", updated: "更新済み", inspected: "確認済み", ran: "実行済み", executed: "実行済み" },
+    "ko": { modified: "수정됨", updated: "업데이트됨", inspected: "확인됨", ran: "실행됨", executed: "실행됨" }
+  };
+
+  function normalizeCountNounKey(rawNoun) {
+    const n = String(rawNoun || "").toLowerCase();
+    if (n.startsWith("file")) return "file";
+    if (n.startsWith("director")) return "directory";
+    if (n.startsWith("folder")) return "folder";
+    if (n.startsWith("item")) return "item";
+    if (n.startsWith("match")) return "match";
+    if (n.startsWith("result")) return "result";
+    if (n.startsWith("command")) return "command";
+    if (n.startsWith("tool")) return "tool";
+    if (n.startsWith("step")) return "step";
+    if (n.startsWith("line")) return "line";
+    if (n.startsWith("change")) return "change";
+    return "";
+  }
 
   function tryLocalToolLabelTranslate(raw, targetLang) {
     const t = String(raw || "").trim();
@@ -1745,11 +1847,43 @@
     if (!mapKey) return null;
     const dict = LOCAL_VERB_MAPS[mapKey];
     if (dict[t]) return dict[t];
+    // Handle trailing ellipsis on exact status words (e.g. "Working...", "Thinking…", "Generating...")
+    const strippedEllipsis = t.replace(/(?:\.\.\.|…)+$/, "").trim();
+    if (strippedEllipsis && strippedEllipsis !== t && dict[strippedEllipsis]) {
+      return dict[strippedEllipsis] + "…";
+    }
     const m = LOCAL_FILE_VERB_RE.exec(t);
     if (m && dict[m[1]]) {
       if (mapKey === "ja") return m[2] + " を" + dict[m[1]];
       if (mapKey === "ko") return m[2] + " " + dict[m[1]];
       return dict[m[1]] + " " + m[2];
+    }
+    // 0-token dynamic duration labels (e.g. "Worked for 12s", "Thought for 5s", "Running for 1m 20s")
+    const md = RE_LOCAL_DURATION_LABEL.exec(t);
+    if (md) {
+      const vKey = md[1].toLowerCase();
+      const dur = md[2].trim();
+      const vMap = LOCAL_DURATION_VERB[mapKey];
+      if (vMap && vMap[vKey]) {
+        return vMap[vKey] + " " + dur;
+      }
+    }
+    // 0-token dynamic count labels (e.g. "Analyzed 4 files", "Ran 3 commands", "Searched 12 results")
+    const mc = RE_LOCAL_COUNT_LABEL.exec(t);
+    if (mc) {
+      const nounKey = normalizeCountNounKey(mc[3]);
+      const nounMap = LOCAL_COUNT_NOUN[mapKey];
+      if (nounKey && nounMap && nounMap[nounKey]) {
+        const rawVerb = mc[1];
+        const verbCap = rawVerb.charAt(0).toUpperCase() + rawVerb.slice(1).toLowerCase();
+        const extraVerb = LOCAL_EXTRA_PAST_VERB[mapKey]?.[rawVerb.toLowerCase()];
+        const trVerb = dict[verbCap] || extraVerb;
+        if (trVerb) {
+          if (mapKey === "ja") return mc[2] + nounMap[nounKey] + "を" + trVerb;
+          if (mapKey === "ko") return mc[2] + nounMap[nounKey] + " " + trVerb;
+          return trVerb + " " + mc[2] + " " + nounMap[nounKey];
+        }
+      }
     }
     return null;
   }
@@ -1762,7 +1896,7 @@
     return rect.bottom >= -140 && rect.top <= vh + 140;
   }
 
-  const RE_TRAILING_ELAPSED = /(\s*·\s*\d+(?:m\s*\d+s|s))$/i;
+  const RE_TRAILING_ELAPSED = /(\s*·\s*\d+(?:h\s*\d+m|m\s*\d+s|[hms])|\s*\(\d+(?:h\s*\d+m|m\s*\d+s|[hms])\))$/i;
 
   function queueInlineTextNode(textNode, sourceModule, kind) {
     if (!textNode || textNode.nodeType !== 3 || !textNode.isConnected) return;
@@ -1939,14 +2073,14 @@
                 });
               }
             } else {
-              state.failedUntil.set(it.ck, Date.now() + 60000);
+              state.failedUntil.set(it.ck, Date.now() + FAIL_BACKOFF_MS);
             }
           }
         })
         .catch(() => {
           for (const it of batchItems) {
             state.inFlight.delete(it.ck);
-            state.failedUntil.set(it.ck, Date.now() + 30000);
+            state.failedUntil.set(it.ck, Date.now() + NETWORK_FAIL_BACKOFF_MS);
           }
         });
     }
@@ -2094,15 +2228,18 @@
       }, 80);
     }
 
-    // 2. Actively-streaming tail paragraph translates on a steady throttle (~950ms) so continuous token
-    //    streaming never starves translation indefinitely while avoiding per-token API churn.
+    // 2. Actively-streaming tail paragraph uses true debounce (~2800ms) so continuous token
+    //    streaming doesn't fire uncacheable intermediate LLM calls every second; once the paragraph
+    //    seals (newline break) or streaming finishes, it translates immediately via the sealed path.
     if (isStreaming && paragraphs.length > 0) {
       const tailIdx = paragraphs.length - 1;
       const tailText = paragraphs[tailIdx];
       if (tailText.length >= 24 && needsTranslation(tailText, lang)) {
         const tailCk = getCacheKey("thought", lang, tailText);
         if (!state.cache.has(tailCk) && !st.inFlightSet.has(tailCk) && Date.now() >= (state.failedUntil.get(tailCk) || 0)) {
-          if (!st.tailTimer) {
+          if (st.lastTailText !== tailText || !st.tailTimer) {
+            st.lastTailText = tailText;
+            if (st.tailTimer) clearTimeout(st.tailTimer);
             st.tailTimer = setTimeout(() => {
               st.tailTimer = null;
               if (!panelEl.isConnected || document.visibilityState !== "visible" || st.userToggledOriginal) return;
@@ -2112,12 +2249,16 @@
               const latestText = latestParas[latestIdx];
               if (!needsTranslation(latestText, lang)) return;
               const latestCk = getCacheKey("thought", lang, latestText);
-              if (state.cache.has(latestCk) || st.inFlightSet.has(latestCk)) return;
+              if (state.cache.has(latestCk) || st.inFlightSet.has(latestCk) || Date.now() < (state.failedUntil.get(latestCk) || 0)) return;
               triggerThoughtParagraphBatch(panelEl, sourceRoot, st, trBody, [{ idx: latestIdx, text: latestText, ck: latestCk }], "desktop.thought_expand");
-            }, 950);
+            }, 2800);
           }
         }
       }
+    } else if (!isStreaming && st.tailTimer) {
+      clearTimeout(st.tailTimer);
+      st.tailTimer = null;
+      st.lastTailText = "";
     }
   }
 
@@ -2168,7 +2309,7 @@
           if (tr && tr.trim()) {
             setCache(ck, tr.trim());
           } else {
-            state.failedUntil.set(ck, Date.now() + 45000);
+            state.failedUntil.set(ck, Date.now() + FAIL_BACKOFF_MS);
           }
         }
       }
@@ -2177,7 +2318,7 @@
       }
     } catch (_) {
       for (const it of items) {
-        state.failedUntil.set(ckById.get(it.id), Date.now() + 30000);
+        state.failedUntil.set(ckById.get(it.id), Date.now() + NETWORK_FAIL_BACKOFF_MS);
       }
     } finally {
       for (const it of items) {

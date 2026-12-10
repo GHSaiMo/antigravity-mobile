@@ -1947,23 +1947,38 @@ internal fun SwarmMarkdownBody(
 ) {
     val aiAssistStatus by AIAssistCache.statusFlow.collectAsState()
     val swarmTranslateActive = AIAssistCache.isSwarmTranslateActive(aiAssistStatus)
-    var translatedMarkdown by remember(markdown, swarmTranslateActive) {
+    val targetSource = remember(markdown, collapsed) {
+        if (collapsed) buildSwarmCollapsedMarkdownPreview(markdown) else markdown
+    }
+    var translatedMarkdown by remember(markdown, collapsed, swarmTranslateActive) {
         mutableStateOf(
-            if (swarmTranslateActive) AIAssistCache.cachedSwarmMarkdownTranslation(markdown) else null
+            if (swarmTranslateActive) {
+                AIAssistCache.cachedSwarmMarkdownTranslation(markdown)
+                    ?: if (collapsed) AIAssistCache.cachedSwarmMarkdownTranslation(targetSource) else null
+            } else {
+                null
+            }
         )
     }
-    LaunchedEffect(markdown, swarmTranslateActive) {
+    LaunchedEffect(markdown, collapsed, swarmTranslateActive) {
         if (!swarmTranslateActive) {
             translatedMarkdown = null
             return@LaunchedEffect
         }
-        val cached = AIAssistCache.cachedSwarmMarkdownTranslation(markdown)
-        if (cached != null) {
-            translatedMarkdown = cached
+        val cachedFull = AIAssistCache.cachedSwarmMarkdownTranslation(markdown)
+        if (cachedFull != null) {
+            translatedMarkdown = cachedFull
             return@LaunchedEffect
         }
+        if (collapsed) {
+            val cachedPreview = AIAssistCache.cachedSwarmMarkdownTranslation(targetSource)
+            if (cachedPreview != null) {
+                translatedMarkdown = cachedPreview
+                return@LaunchedEffect
+            }
+        }
         val tr = AIAssistCache.translateSwarmMarkdownOnDemand(
-            raw = markdown,
+            raw = targetSource,
             sourceModule = "android.swarm_board"
         )
         if (!tr.isNullOrBlank()) {

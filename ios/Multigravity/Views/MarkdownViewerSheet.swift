@@ -361,6 +361,8 @@ public struct MarkdownViewerSheet: View {
                 guard !data.isLoading,
                       AIAssistManager.shared.isStepDetailTranslateActive,
                       AIAssistManager.needsStepDetailTranslation(raw) else { return }
+                try? await Task.sleep(nanoseconds: 400_000_000)
+                guard !Task.isCancelled else { return }
                 isTranslatingMarkdown = true
                 defer { isTranslatingMarkdown = false }
                 let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(

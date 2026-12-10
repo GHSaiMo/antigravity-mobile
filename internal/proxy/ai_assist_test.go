@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -11,6 +12,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -2673,5 +2675,496 @@ func TestSummariesDeltaLocaleFilterEnglishHostAutoTranslate(t *testing.T) {
 	case <-zhSub.wake:
 	default:
 		t.Fatal("expected zh-Hans subscriber to be woken with changed fallback")
+	}
+}
+
+func TestAIAssist_BuiltinModelPrefersInternalFlashLiteAndSkipsUnavailable(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	// Restore global liveModels cleanly after test.
+	t.Cleanup(func() { liveModels.invalidate() })
+	liveModels.invalidate()
+
+	raw := map[string]upstreamModel{
+		"gemini-3.5-flash-lite": {
+			DisplayName:   "Gemini 3.5 Flash Lite",
+			Model:         "MODEL_PLACEHOLDER_M198",
+			ModelProvider: "MODEL_PROVIDER_GOOGLE",
+			IsInternal:    true,
+		},
+		"gemini-3.8-flash-low": {
+			DisplayName:   "Gemini 3.8 Flash (Low)",
+			Model:         "MODEL_PLACEHOLDER_M37",
+			ModelProvider: "MODEL_PROVIDER_GOOGLE",
+			Disabled:      true,
+			TagTitle:      "Unavailable",
+		},
+		"gemini-4-hydrogen-low": {
+			DisplayName:   "Gemini 4 Hydrogen (Low)",
+			Model:         "MODEL_PLACEHOLDER_M527",
+			ModelProvider: "MODEL_PROVIDER_GOOGLE",
+		},
+	}
+	opts, byID, byEnum := buildModelTables(raw, nil)
+	internalByID, unavailableIDs := buildAuxiliaryModelTables(raw)
+	liveModels.mu.RLock()
+	gen := liveModels.generation
+	liveModels.mu.RUnlock()
+	liveModels.set(opts, byID, byEnum, "gemini-4-hydrogen-low")
+	liveModels.setAuxiliaryTablesIfGen(gen, internalByID, unavailableIDs)
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtin})
+
+	// 1. Primary model MUST pick internal Flash Lite (M198), NOT heavy Gemini 4 Hydrogen Low (M527),
+	//    and MUST NOT pick disabled/unavailable M37.
+	got := p.resolveBuiltinAIAssistModel(context.Background())
+	if got.Enum != "MODEL_PLACEHOLDER_M198" {
+		t.Fatalf("expected internal Flash Lite M198, got %+v", got)
+	}
+
+	// 2. Fallback from M198 skips unavailable M37 and lands on live M527.
+	fb := p.ResolveAIAssistFallbackModel(context.Background(), got.Enum)
+	if fb == nil || fb.Enum != "MODEL_PLACEHOLDER_M527" {
+		t.Fatalf("expected fallback M527 skipping unavailable M37, got %+v", fb)
+	}
+
+	// 3. Only after upstream explicitly rejects M198 (builtinPrimaryRejected=true) does primary
+	//    gracefully degrade to M527.
+	p.builtinPrimaryRejected.Store(true)
+	degraded := p.resolveBuiltinAIAssistModel(context.Background())
+	if degraded.Enum != "MODEL_PLACEHOLDER_M527" {
+		t.Fatalf("expected degraded primary M527 after primary rejection, got %+v", degraded)
+	}
+	p.builtinPrimaryRejected.Store(false)
+	recovered := p.resolveBuiltinAIAssistModel(context.Background())
+	if recovered.Enum != "MODEL_PLACEHOLDER_M198" {
+		t.Fatalf("expected recovered primary M198 after reset, got %+v", recovered)
+	}
+}
+
+func TestAIAssist_CustomProviderThinkingDisablePrefixSplitAndUsageTelemetry(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	// 1. OpenAI reasoning model (gpt-6-luna): system/user split, tight max_completion_tokens,
+	//    reasoning_effort "minimal" -> cached HTTP 400 downgrade to "low", and usage parsing.
+	var openaiHits atomic.Int32
+	var seenEfforts []string
+	var mu sync.Mutex
+	openaiMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hit := openaiHits.Add(1)
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		msgs, _ := body["messages"].([]interface{})
+		if len(msgs) != 2 {
+			http.Error(w, fmt.Sprintf("expected 2 messages (system+user), got %d", len(msgs)), http.StatusBadRequest)
+			return
+		}
+		m0, _ := msgs[0].(map[string]interface{})
+		m1, _ := msgs[1].(map[string]interface{})
+		if m0["role"] != "system" || m1["role"] != "user" {
+			http.Error(w, "expected system then user roles", http.StatusBadRequest)
+			return
+		}
+		if mt, _ := body["max_completion_tokens"].(float64); mt <= 0 || mt > 1024 {
+			http.Error(w, fmt.Sprintf("expected tight max_completion_tokens <= 1024 for short prompt, got %v", mt), http.StatusBadRequest)
+			return
+		}
+		eff, _ := body["reasoning_effort"].(string)
+		mu.Lock()
+		seenEfforts = append(seenEfforts, eff)
+		mu.Unlock()
+		if hit == 1 && eff == "minimal" {
+			http.Error(w, `{"error":{"message":"Unsupported value: 'minimal' is not supported for reasoning_effort"}}`, http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"choices":[{"message":{"content":"测试译文"}}],
+			"usage":{
+				"prompt_tokens":120,
+				"completion_tokens":45,
+				"completion_tokens_details":{"reasoning_tokens":7},
+				"prompt_tokens_details":{"cached_tokens":80}
+			}
+		}`))
+	}))
+	defer openaiMock.Close()
+
+	samplePrompt := "Translate to Simplified Chinese.\n\nInput:\nChecking build logs"
+	out1, usage1, err := callCustomAIAssistEndpointWithUsage(context.Background(), openaiMock.Client(), AIAssistEngineOpenAI, "sk-test-openai-key", openaiMock.URL, "gpt-6-luna", samplePrompt)
+	if err != nil || out1 != "测试译文" {
+		t.Fatalf("expected OpenAI 400 fallback from minimal->low to succeed, got %q err=%v", out1, err)
+	}
+	if usage1.PromptTokens != 120 || usage1.CompletionTokens != 45 || usage1.ReasoningTokens != 7 || usage1.CachedTokens != 80 {
+		t.Fatalf("unexpected OpenAI token usage: %+v", usage1)
+	}
+
+	// Second call MUST reuse cached downgrade level ("low") directly in 1 single HTTP hit.
+	hitsBefore := openaiHits.Load()
+	out2, _, err := callCustomAIAssistEndpointWithUsage(context.Background(), openaiMock.Client(), AIAssistEngineOpenAI, "sk-test-openai-key", openaiMock.URL, "gpt-6-luna", samplePrompt)
+	if err != nil || out2 != "测试译文" {
+		t.Fatalf("expected second OpenAI call to succeed, got %q err=%v", out2, err)
+	}
+	if delta := openaiHits.Load() - hitsBefore; delta != 1 {
+		t.Fatalf("expected cached reasoning_effort fallback to use 1 HTTP call, got %d (efforts=%v)", delta, seenEfforts)
+	}
+	if len(seenEfforts) != 3 || seenEfforts[0] != "minimal" || seenEfforts[1] != "low" || seenEfforts[2] != "low" {
+		t.Fatalf("expected reasoning_effort sequence [minimal low low], got %v", seenEfforts)
+	}
+
+	// 2. Gemini API: systemInstruction split + thinkingConfig.thinkingBudget=0 + usageMetadata parsing.
+	geminiMock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body map[string]interface{}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			http.Error(w, "bad json", http.StatusBadRequest)
+			return
+		}
+		if _, hasSys := body["systemInstruction"]; !hasSys {
+			http.Error(w, "missing systemInstruction split", http.StatusBadRequest)
+			return
+		}
+		gc, _ := body["generationConfig"].(map[string]interface{})
+		tc, _ := gc["thinkingConfig"].(map[string]interface{})
+		tb, hasTB := tc["thinkingBudget"].(float64)
+		if !hasTB || tb != 0 {
+			http.Error(w, fmt.Sprintf("expected thinkingBudget=0, got %+v", tc), http.StatusBadRequest)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{
+			"candidates":[{"content":{"parts":[{"text":"正在检查构建日志"}]}}],
+			"usageMetadata":{"promptTokenCount":90,"candidatesTokenCount":18,"thoughtsTokenCount":0,"cachedContentTokenCount":60}
+		}`))
+	}))
+	defer geminiMock.Close()
+
+	gOut, gUsage, err := callCustomAIAssistEndpointWithUsage(context.Background(), geminiMock.Client(), AIAssistEngineGemini, "AIzaSy-test-key-1234", geminiMock.URL, "gemini-3.5-flash-lite", samplePrompt)
+	if err != nil || gOut != "正在检查构建日志" {
+		t.Fatalf("expected Gemini call with thinkingBudget=0 to succeed, got %q err=%v", gOut, err)
+	}
+	if gUsage.PromptTokens != 90 || gUsage.CompletionTokens != 18 || gUsage.CachedTokens != 60 {
+		t.Fatalf("unexpected Gemini usageMetadata: %+v", gUsage)
+	}
+}
+
+func TestAIAssist_RateLimitCircuitBreakerStopsBurst(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{EngineMode: &builtin})
+	p.aiAssistRateGuard.maxPerMin = 2
+	p.aiAssistRateGuard.maxPerHour = 10
+	p.aiAssistRateGuard.enforceOnHook = true
+
+	var hookCalls atomic.Int32
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		hookCalls.Add(1)
+		return "ok", nil
+	}
+
+	for i := 0; i < 2; i++ {
+		if _, _, err := p.CallLSModelResponse(context.Background(), "hello", nil); err != nil {
+			t.Fatalf("call %d unexpectedly failed: %v", i+1, err)
+		}
+	}
+	if _, _, err := p.CallLSModelResponse(context.Background(), "hello", nil); !errors.Is(err, ErrAIAssistRateLimited) {
+		t.Fatalf("expected 3rd call to hit ErrAIAssistRateLimited, got %v", err)
+	}
+	if hookCalls.Load() != 2 {
+		t.Fatalf("expected rate-limited call not to invoke model hook, hookCalls=%d", hookCalls.Load())
+	}
+
+	// Connectivity probe bypass still succeeds.
+	if _, _, err := p.CallLSModelResponse(withAIAssistBypassRateLimit(context.Background()), "probe", nil); err != nil {
+		t.Fatalf("expected bypassed connectivity probe to succeed, got %v", err)
+	}
+}
+
+func TestLiveSummaryTitleTranslations_RespectsBaselineAndAvoidsDoubleTranslate(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	on := true
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:            &builtin,
+		TitleTranslateEnabled: &on,
+		TitleTranslateLang:    &zh,
+	})
+	enabledAt := p.AIAssistPrefs().TitleTranslateEnabledAt
+	if enabledAt == "" {
+		t.Fatal("expected TitleTranslateEnabledAt to be populated")
+	}
+	enabledTime, err := time.Parse(time.RFC3339, enabledAt)
+	if err != nil {
+		t.Fatalf("parse enabledAt: %v", err)
+	}
+
+	var calls atomic.Int32
+	var lastPrompt string
+	var promptMu sync.Mutex
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		calls.Add(1)
+		promptMu.Lock()
+		lastPrompt = prompt
+		promptMu.Unlock()
+		return `{"1":"关于缓存的快速侧栏问题"}`, nil
+	}
+
+	// Pre-seed cache for one historical conversation to confirm 0-cost cached overlay still works.
+	p.liveTextTranslator.mu.Lock()
+	p.liveTextTranslator.putLocked(makeLiveTextCacheKey(liveTextKindStep, "zh-Hans", "Historical Cached Title"), "历史已缓存标题")
+	p.liveTextTranslator.mu.Unlock()
+
+	summaries := map[string]map[string]interface{}{
+		"cid-old-uncached": {
+			"summary":     "Legacy Preexisting Conversation Title",
+			"createdTime": enabledTime.Add(-2 * time.Hour).Format(time.RFC3339),
+		},
+		"cid-old-cached": {
+			"summary":     "Historical Cached Title",
+			"createdTime": enabledTime.Add(-3 * time.Hour).Format(time.RFC3339),
+		},
+		"cid-new-regular": {
+			"summary":     "Brand New Session Title",
+			"createdTime": enabledTime.Add(5 * time.Minute).Format(time.RFC3339),
+		},
+	}
+
+	// 1. Primary language (zh-Hans): cached historical title is overlaid with 0 LLM calls,
+	//    uncached historical title is NEVER scheduled, and new regular title is left to
+	//    gateway.title_auto (0 duplicate LLM calls from live_summary_title).
+	p.ApplyLiveSummaryTitleTranslationsForLang(summaries, "zh-Hans")
+	time.Sleep(40 * time.Millisecond)
+	if got := summaries["cid-old-cached"]["summary"]; got != "历史已缓存标题" {
+		t.Fatalf("expected cached historical title overlay, got %v", got)
+	}
+	if calls.Load() != 0 {
+		t.Fatalf("expected 0 live_summary_title LLM calls for primary lang / historical baseline, got %d", calls.Load())
+	}
+
+	// 2. Post-enablement /btw side-question IS scheduled (since title_auto skips side-questions),
+	//    while pre-existing historical uncached titles are STILL skipped.
+	summariesSideQ := map[string]map[string]interface{}{
+		"cid-old-uncached": {
+			"summary":     "Legacy Preexisting Conversation Title",
+			"createdTime": enabledTime.Add(-2 * time.Hour).Format(time.RFC3339),
+		},
+		"cid-new-sideq": {
+			"summary":        "Quick Side Question About Cache",
+			"isSideQuestion": true,
+			"createdTime":    enabledTime.Add(5 * time.Minute).Format(time.RFC3339),
+		},
+	}
+	p.ApplyLiveSummaryTitleTranslationsForLang(summariesSideQ, "zh-Hans")
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && calls.Load() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if calls.Load() != 1 {
+		t.Fatalf("expected exactly 1 live_summary_title call for new side-question only, got %d", calls.Load())
+	}
+	promptMu.Lock()
+	gotPrompt := lastPrompt
+	promptMu.Unlock()
+	if strings.Contains(gotPrompt, "Legacy Preexisting Conversation Title") {
+		t.Fatalf("pre-existing historical title must NEVER be sent to LLM, got prompt=%q", gotPrompt)
+	}
+	if !strings.Contains(gotPrompt, "Quick Side Question About Cache") {
+		t.Fatalf("expected new side-question title to be translated, got prompt=%q", gotPrompt)
+	}
+}
+
+func TestStepDetail_CrossCacheReuseProperNounBackoffAndPackedChunks(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	on := true
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:                 &builtin,
+		StepDetailTranslateEnabled: &on,
+		FocusTranslateEnabled:      &on,
+		StepPlanTranslateEnabled:   &on,
+		TitleTranslateLang:         &zh,
+	})
+
+	// Pre-warm liveTextTranslator with a step translation and verify cross-cache reuse for title/subagent.
+	p.liveTextTranslator.mu.Lock()
+	p.liveTextTranslator.putLocked(makeLiveTextCacheKey(liveTextKindStep, "zh-Hans", "Inspect gateway rate limiter"), "检查网关限流器")
+	p.liveTextTranslator.mu.Unlock()
+
+	var hookCalls atomic.Int32
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		hookCalls.Add(1)
+		// Parse array size from Input JSON and return valid JSON (echoing "TestFlight Beta" unchanged).
+		if strings.Contains(prompt, "TestFlight Beta") {
+			return `[{"i":0,"t":"TestFlight Beta"},{"i":1,"t":"检查缓存配置"}]`, nil
+		}
+		var out []map[string]interface{}
+		for i := 0; i < 10; i++ {
+			out = append(out, map[string]interface{}{"i": i, "t": fmt.Sprintf("译文第%d条", i)})
+		}
+		b, _ := json.Marshal(out)
+		return string(b), nil
+	}
+
+	// 1. Cross-cache hit: 0 LLM calls.
+	crossBody := `{"targetLang":"zh-Hans","items":[{"id":"t1","kind":"title","text":"Inspect gateway rate limiter"},{"id":"s1","kind":"subagent","text":"Inspect gateway rate limiter"}]}`
+	rec1 := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(rec1, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(crossBody)))
+	var resp1 AIAssistTranslateResponse
+	_ = json.Unmarshal(rec1.Body.Bytes(), &resp1)
+	if resp1.Translations["t1"] != "检查网关限流器" || resp1.Translations["s1"] != "检查网关限流器" {
+		t.Fatalf("expected cross-cache hit from liveTextTranslator, got %+v", resp1)
+	}
+	if hookCalls.Load() != 0 {
+		t.Fatalf("expected 0 LLM calls for cross-cache hit, got %d", hookCalls.Load())
+	}
+
+	// 2. 10 items pack into 1 single LLM call (chunk cap 12, not 4 -> 3 calls).
+	var batchItems []AIAssistTranslateItem
+	for i := 0; i < 10; i++ {
+		batchItems = append(batchItems, AIAssistTranslateItem{
+			ID:   fmt.Sprintf("b%d", i),
+			Kind: "thought",
+			Text: fmt.Sprintf("Investigating translation item number %d in detail.", i),
+		})
+	}
+	bPayload, _ := json.Marshal(AIAssistTranslateRequest{TargetLang: "zh-Hans", Items: batchItems})
+	rec2 := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(rec2, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(string(bPayload))))
+	if hookCalls.Load() != 1 {
+		t.Fatalf("expected 10 items to pack into 1 single LLM call, got %d", hookCalls.Load())
+	}
+
+	// 3. Proper-noun echo ("TestFlight Beta") in valid JSON must NOT explode into 1-by-1 retries
+	//    or fallback escalation, and must stay backed off on immediate repeat.
+	callsBefore := hookCalls.Load()
+	echoBody := `{"targetLang":"zh-Hans","items":[{"id":"e0","kind":"thought","text":"TestFlight Beta"},{"id":"e1","kind":"thought","text":"Inspecting cache config."}]}`
+	rec3 := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(rec3, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(echoBody)))
+	if delta := hookCalls.Load() - callsBefore; delta != 1 {
+		t.Fatalf("expected 1 LLM call with zero retry/fallback explosion on proper-noun echo, got %d", delta)
+	}
+	// Repeat proper-noun item immediately: must hit 30m echo backoff with 0 LLM calls.
+	callsBeforeRepeat := hookCalls.Load()
+	repeatBody := `{"targetLang":"zh-Hans","items":[{"id":"e0","kind":"thought","text":"TestFlight Beta"}]}`
+	rec4 := httptest.NewRecorder()
+	p.HandleAIAssistTranslate(rec4, httptest.NewRequest(http.MethodPost, "/gateway/ai-assist/translate", strings.NewReader(repeatBody)))
+	if hookCalls.Load() != callsBeforeRepeat {
+		t.Fatalf("expected proper-noun echo to be backed off with 0 LLM calls, got %d extra calls", hookCalls.Load()-callsBeforeRepeat)
+	}
+}
+
+func TestTitleTranslator_NoCustomAPISingleItemRetryExplosion(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	var httpCalls atomic.Int32
+	mockAPI := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		httpCalls.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		// Valid JSON batch where item 0 succeeds and item 1 echoes unchanged proper noun "TestFlight"
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"[{\"i\":0,\"t\":\"修复翻译缓存\"},{\"i\":1,\"t\":\"TestFlight\"}]"}}]}`))
+	}))
+	defer mockAPI.Close()
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	on := true
+	zh := "zh-Hans"
+	openai := AIAssistEngineOpenAI
+	apiKey := "sk-title-custom-test-key"
+	model := "gpt-6-luna"
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:            &openai,
+		CustomBaseURL:         &mockAPI.URL,
+		CustomAPIKey:          &apiKey,
+		CustomModel:           &model,
+		TitleTranslateEnabled: &on,
+		TitleTranslateLang:    &zh,
+	})
+
+	cands := []titleCandidate{
+		{CascadeID: "cid-t1", SourceTitle: "Fix translation cache", CurrentTitle: "Fix translation cache"},
+		{CascadeID: "cid-t2", SourceTitle: "TestFlight", CurrentTitle: "TestFlight"},
+	}
+	_, _, _ = p.translateAndApplyCandidates(context.Background(), cands, "zh-Hans", "Simplified Chinese")
+	if httpCalls.Load() != 1 {
+		t.Fatalf("expected custom API valid-JSON batch to make exactly 1 HTTP call (no 1-by-1 retry explosion), got %d", httpCalls.Load())
+	}
+}
+
+func TestLiveTextTranslator_DebouncedFocusCoalescesRapidTransitions(t *testing.T) {
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	testutil.TempHome(t)
+
+	prevDebounce := liveTextFocusDebounce
+	liveTextFocusDebounce = 35 * time.Millisecond
+	t.Cleanup(func() { liveTextFocusDebounce = prevDebounce })
+
+	p := NewProxy(inspector.NewInspector(time.Second))
+	on := true
+	zh := "zh-Hans"
+	builtin := AIAssistEngineBuiltin
+	_, _ = p.aiAssistPrefs.Update(AIAssistPrefsPatch{
+		EngineMode:            &builtin,
+		FocusTranslateEnabled: &on,
+		TitleTranslateLang:    &zh,
+	})
+
+	var calls atomic.Int32
+	var lastPrompt string
+	var mu sync.Mutex
+	p.lsModelResponseHook = func(ctx context.Context, prompt, modelEnum string) (string, error) {
+		calls.Add(1)
+		mu.Lock()
+		lastPrompt = prompt
+		mu.Unlock()
+		return "最终聚焦状态", nil
+	}
+
+	for _, status := range []string{
+		"Inspecting file alpha",
+		"Inspecting file beta",
+		"Inspecting file gamma",
+		"Inspecting file delta",
+		"Final settled focus text",
+	} {
+		data := &TrajectoryDetails{
+			Status:      "CASCADE_RUN_STATUS_RUNNING",
+			ActiveFocus: status,
+		}
+		p.ApplyLiveTextTranslations("cid-debounce-1", data, "zh-Hans", true)
+		time.Sleep(5 * time.Millisecond)
+	}
+
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) && calls.Load() == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	time.Sleep(60 * time.Millisecond)
+
+	if calls.Load() != 1 {
+		t.Fatalf("expected 5 rapid focus transitions to coalesce into 1 LLM call, got %d", calls.Load())
+	}
+	mu.Lock()
+	gotPrompt := lastPrompt
+	mu.Unlock()
+	if !strings.Contains(gotPrompt, "Final settled focus text") {
+		t.Fatalf("expected debounced call to translate the final focus state, got prompt=%q", gotPrompt)
 	}
 }

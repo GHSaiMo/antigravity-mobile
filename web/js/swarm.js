@@ -14,7 +14,9 @@ const SwarmManager = (() => {
   const SWARM_MAX_MESSAGES = 600;
   const swarmBoardTrCache = new Map();
   const swarmBoardTrInFlight = new Set();
-  const SWARM_TR_CACHE_MAX = 300;
+  const swarmBoardFailedUntil = new Map();
+  const SWARM_TR_CACHE_MAX = 600;
+  const SWARM_TR_FAIL_BACKOFF_MS = 5 * 60 * 1000;
 
   function init() {
     createSwarmUI();
@@ -621,18 +623,20 @@ const SwarmManager = (() => {
     const lang = window.AIAssist.getTargetLangTag?.() || "";
     if (!lang) return;
     const targetEntries = pendingEntries.slice(-16);
+    const now = Date.now();
     for (const entry of targetEntries) {
       if (!window.AIAssist?.isSwarmTranslateActive?.()) break;
       const key = swarmBoardCacheKey(lang, entry.bodyText);
       if (swarmBoardTrCache.has(key) || swarmBoardTrInFlight.has(key)) continue;
+      if (now < (swarmBoardFailedUntil.get(key) || 0)) continue;
       const { plans, items } = buildWebSwarmMarkdownPlan(entry.bodyText);
       if (!items.length) continue;
       swarmBoardTrInFlight.add(key);
       try {
         const resolved = {};
-        for (let start = 0; start < items.length; start += 6) {
+        for (let start = 0; start < items.length; start += 12) {
           if (!window.AIAssist?.isSwarmTranslateActive?.()) break;
-          const chunk = items.slice(start, start + 6);
+          const chunk = items.slice(start, start + 12);
           const resp = await fetch("/gateway/ai-assist/translate", {
             method: "POST",
             credentials: "same-origin",
@@ -654,12 +658,16 @@ const SwarmManager = (() => {
         const assembled = applyWebSwarmMarkdownPlan(plans, resolved);
         if (assembled) {
           swarmBoardCacheSet(key, assembled);
+          swarmBoardFailedUntil.delete(key);
           const el = container?.querySelector?.(`.swarm-msg-text[data-swarm-seq="${entry.seq}"]`);
           if (el && window.AIAssist?.isSwarmTranslateActive?.()) {
             el.innerHTML = renderBoardMessageHtml(assembled);
           }
+        } else {
+          swarmBoardFailedUntil.set(key, Date.now() + SWARM_TR_FAIL_BACKOFF_MS);
         }
       } catch (_) {
+        swarmBoardFailedUntil.set(key, Date.now() + SWARM_TR_FAIL_BACKOFF_MS);
       } finally {
         swarmBoardTrInFlight.delete(key);
       }

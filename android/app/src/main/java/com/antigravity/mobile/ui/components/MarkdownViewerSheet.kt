@@ -48,6 +48,7 @@ import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.util.InAppBrowserUtils
 import com.antigravity.mobile.ui.util.rememberHaptic
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -169,6 +170,7 @@ fun MarkdownViewerSheet(
         }
         val plan = MarkdownProseTranslationPlan.build(effectiveContent)
         if (plan.items.isNotEmpty()) {
+            delay(400L)
             isTranslatingMarkdown = true
             try {
                 val tr = AIAssistCache.translateMarkdownProseOnDemand(

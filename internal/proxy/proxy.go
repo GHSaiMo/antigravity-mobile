@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
@@ -352,15 +353,17 @@ type Proxy struct {
 	siblingProxies     []*Proxy
 
 	// AI Assist (stateless GetModelResponse: conversation title, step-plan & focus translation, next-prompt suggestions)
-	aiAssistPrefs        aiAssistPrefsStore
-	conversationOrder    conversationOrderPrefsStore
-	titleTranslator      titleTranslatorState
-	liveTextTranslator   liveTextTranslatorState
-	stepDetailTranslator stepDetailTranslatorState
-	translationLogs      translationLogStore
-	nextPrompt           nextPromptEngine
-	lsModelResponseHook func(ctx context.Context, prompt, modelEnum string) (string, error)
-	titleWriteHook      func(ctx context.Context, cascadeID, title string) error
+	aiAssistPrefs          aiAssistPrefsStore
+	conversationOrder      conversationOrderPrefsStore
+	titleTranslator        titleTranslatorState
+	liveTextTranslator     liveTextTranslatorState
+	stepDetailTranslator   stepDetailTranslatorState
+	translationLogs        translationLogStore
+	nextPrompt             nextPromptEngine
+	aiAssistRateGuard      aiAssistRateLimiter
+	builtinPrimaryRejected atomic.Bool
+	lsModelResponseHook    func(ctx context.Context, prompt, modelEnum string) (string, error)
+	titleWriteHook         func(ctx context.Context, cascadeID, title string) error
 }
 
 const activeUserStatusTTL = 30 * time.Second
@@ -925,6 +928,7 @@ func (p *Proxy) InvalidateAllAccountCaches(email, reason string) uint64 {
 		return epoch
 	}
 	invalidateAdminControlsCache(p)
+	p.builtinPrimaryRejected.Store(false)
 	p.cancelPendingPermissionRestore()
 	p.invalidateDesktopRPCCaches()
 	p.userStatusMu.Lock()
@@ -971,6 +975,7 @@ func (p *Proxy) FinalizeAccountSwitch(ctx context.Context, fallbackIdentifier, r
 	cockpit.InvalidateQuotaCache()
 	ClearDesktopStaticCache()
 	invalidateAdminControlsCache(p)
+	p.builtinPrimaryRejected.Store(false)
 	p.cancelPendingPermissionRestore()
 	startPermGen := p.currentPermissionMutationGen()
 	p.RefreshLiveModelsAfterSwitch(ctx)
@@ -1012,6 +1017,7 @@ func (p *Proxy) SyncSiblingAccountSwitch(ctx context.Context, email string, epoc
 	doneOwned := p.BeginOwnedAccountSwitch()
 	defer doneOwned()
 	invalidateAdminControlsCache(p)
+	p.builtinPrimaryRejected.Store(false)
 	p.cancelPendingPermissionRestore()
 	p.invalidateDesktopRPCCaches()
 	trimmed := strings.TrimSpace(email)
@@ -1563,6 +1569,7 @@ func (p *Proxy) updateUpstream(info inspector.InstanceInfo) {
 	p.invalidateProjectsCache()
 	p.onUpstreamConnectedResetLaunch()
 	if upstreamSwitched || !sameProcessInstance {
+		p.builtinPrimaryRejected.Store(false)
 		gen := liveModels.invalidate()
 		if p.mediumClient != nil {
 			safeGo("proxy.ensureLiveModels", func() {

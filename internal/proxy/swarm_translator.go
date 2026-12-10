@@ -3,6 +3,7 @@ package proxy
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -16,7 +17,7 @@ const (
 	swarmTextMaxInputRunes      = 600
 	swarmTextMaxOutputRunes     = 600
 	swarmTranslateMaxBatchItems = 32
-	swarmTranslateChunkSize     = 8
+	swarmTranslateChunkSize     = 12
 	swarmTranslateBatchTimeout  = 18 * time.Second
 	swarmTranslateInitialWait   = 2500 * time.Millisecond
 	swarmTranslatePollWait      = 1000 * time.Millisecond
@@ -176,6 +177,65 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 			return "กำลังตอบกลับ…", true
 		}
 		return "", false
+	case "Working", "Working…", "Working...":
+		switch baseLang {
+		case "zh":
+			if isHant {
+				return "工作中…", true
+			}
+			return "工作中…", true
+		case "ja":
+			return "作業中…", true
+		case "tr":
+			return "Çalışıyor…", true
+		case "vi":
+			return "Đang xử lý…", true
+		case "ko":
+			return "작업 중…", true
+		case "pt":
+			return "Trabalhando…", true
+		case "ru":
+			return "Работает…", true
+		case "es":
+			return "Trabajando…", true
+		case "de":
+			return "Arbeitet…", true
+		case "fr":
+			return "En cours…", true
+		case "id", "in":
+			return "Bekerja…", true
+		case "th":
+			return "กำลังทำงาน…", true
+		}
+		return "", false
+	case "Thinking", "Thinking…", "Thinking...":
+		switch baseLang {
+		case "zh":
+			return "思考中…", true
+		case "ja":
+			return "思考中…", true
+		case "tr":
+			return "Düşünüyor…", true
+		case "vi":
+			return "Đang suy nghĩ…", true
+		case "ko":
+			return "생각 중…", true
+		case "pt":
+			return "Pensando…", true
+		case "ru":
+			return "Думает…", true
+		case "es":
+			return "Pensando…", true
+		case "de":
+			return "Denkt nach…", true
+		case "fr":
+			return "Réflexion…", true
+		case "id", "in":
+			return "Berpikir…", true
+		case "th":
+			return "กำลังคิด…", true
+		}
+		return "", false
 	}
 
 	type prefixMap struct {
@@ -196,14 +256,31 @@ func translateSwarmToolActivityFast(raw, targetLang string, preserveGenericWait 
 	}
 	for _, pm := range []prefixMap{
 		{prefix: "Read ", zhHans: "读取 ", zhHant: "讀取 ", ja: "読み込み: ", tr: "Okunuyor: ", vi: "Đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Lesen: ", fr: "Lecture : ", id: "Membaca ", th: "กำลังอ่าน "},
+		{prefix: "Reading ", zhHans: "正在读取 ", zhHant: "正在讀取 ", ja: "読み込み中: ", tr: "Okunuyor: ", vi: "Đang đọc ", ko: "읽는 중: ", ptBR: "Lendo ", ru: "Чтение ", es: "Leyendo ", de: "Liest: ", fr: "Lecture : ", id: "Membaca ", th: "กำลังอ่าน "},
 		{prefix: "Edit ", zhHans: "编辑 ", zhHant: "編輯 ", ja: "編集: ", tr: "Düzenleniyor: ", vi: "Chỉnh sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeiten: ", fr: "Modification : ", id: "Mengedit ", th: "กำลังแก้ไข "},
+		{prefix: "Editing ", zhHans: "正在编辑 ", zhHant: "正在編輯 ", ja: "編集中: ", tr: "Düzenleniyor: ", vi: "Đang sửa ", ko: "편집 중: ", ptBR: "Editando ", ru: "Редактирование ", es: "Editando ", de: "Bearbeitet: ", fr: "Modification : ", id: "Mengedit ", th: "กำลังแก้ไข "},
 		{prefix: "Write ", zhHans: "写入 ", zhHant: "寫入 ", ja: "書き込み: ", tr: "Yazılıyor: ", vi: "Ghi ", ko: "작성 중: ", ptBR: "Gravando ", ru: "Запись ", es: "Escribiendo ", de: "Schreiben: ", fr: "Écriture : ", id: "Menulis ", th: "กำลังเขียน "},
+		{prefix: "Writing ", zhHans: "正在写入 ", zhHant: "正在寫入 ", ja: "書き込み中: ", tr: "Yazılıyor: ", vi: "Đang ghi ", ko: "작성 중: ", ptBR: "Escrevendo ", ru: "Запись ", es: "Escribiendo ", de: "Schreibt: ", fr: "Écriture : ", id: "Menulis ", th: "กำลังเขียน "},
 		{prefix: "Search ", zhHans: "搜索 ", zhHant: "搜尋 ", ja: "検索: ", tr: "Aranıyor: ", vi: "Tìm kiếm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Suchen: ", fr: "Recherche : ", id: "Mencari ", th: "กำลังค้นหา "},
+		{prefix: "Searching ", zhHans: "正在搜索 ", zhHant: "正在搜尋 ", ja: "検索中: ", tr: "Aranıyor: ", vi: "Đang tìm ", ko: "검색 중: ", ptBR: "Pesquisando ", ru: "Поиск ", es: "Buscando ", de: "Sucht: ", fr: "Recherche : ", id: "Mencari ", th: "กำลังค้นหา "},
+		{prefix: "Run ", zhHans: "运行 ", zhHant: "執行 ", ja: "実行: ", tr: "Çalıştırılıyor: ", vi: "Chạy ", ko: "실행 중: ", ptBR: "Executando ", ru: "Запуск ", es: "Ejecutando ", de: "Ausführen: ", fr: "Exécution : ", id: "Menjalankan ", th: "กำลังรัน "},
+		{prefix: "Running ", zhHans: "正在运行 ", zhHant: "正在執行 ", ja: "実行中: ", tr: "Çalıştırılıyor: ", vi: "Đang chạy ", ko: "실행 중: ", ptBR: "Executando ", ru: "Выполнение ", es: "Ejecutando ", de: "Führt aus: ", fr: "Exécution : ", id: "Menjalankan ", th: "กำลังรัน "},
+		{prefix: "List ", zhHans: "列出 ", zhHant: "列出 ", ja: "一覧: ", tr: "Listeleniyor: ", vi: "Liệt kê ", ko: "목록 조회: ", ptBR: "Listando ", ru: "Список ", es: "Listando ", de: "Auflisten: ", fr: "Listage : ", id: "Mendaftar ", th: "แสดงรายการ "},
+		{prefix: "Listing ", zhHans: "正在列出 ", zhHant: "正在列出 ", ja: "一覧表示中: ", tr: "Listeleniyor: ", vi: "Đang liệt kê ", ko: "목록 조회 중: ", ptBR: "Listando ", ru: "Список ", es: "Listando ", de: "Listet auf: ", fr: "Listage : ", id: "Memuat daftar ", th: "กำลังแสดงรายการ "},
 	} {
 		if strings.HasPrefix(t, pm.prefix) {
 			rest := strings.TrimSpace(strings.TrimPrefix(t, pm.prefix))
 			if rest == "" {
 				return "", false
+			}
+			// For generic verbs ("Running ", "Listing ", etc.), only fast-translate when the target
+			// is a single file/path/symbol token or a shell command so natural phrases like
+			// "Running unit tests" still translate cleanly via LLM.
+			if pm.prefix == "Running " || pm.prefix == "Run " || pm.prefix == "Listing " || pm.prefix == "List " ||
+				pm.prefix == "Reading " || pm.prefix == "Editing " || pm.prefix == "Writing " || pm.prefix == "Searching " {
+				if strings.Contains(rest, " ") && !looksLikeShellCommand(rest) && !strings.ContainsAny(rest, `/\._:`) {
+					continue
+				}
 			}
 			switch baseLang {
 			case "zh":
@@ -463,8 +540,11 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 		}
 
 		var usedModel AIAssistModelInfo
+		var totalUsage AIAssistTokenUsage
+		llmCalls := 0
 		var lastCallErr error
 		usedFallback := false
+		rateLimited := false
 
 		for start := 0; start < len(toTranslate); start += swarmTranslateChunkSize {
 			end := start + swarmTranslateChunkSize
@@ -480,11 +560,17 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 			prompt := buildSwarmBatchTranslatePrompt(chunkItems, targetLang, targetLangName)
 			rawResp, mdlSpec, err := p.CallLSModelResponse(ctx, prompt, nil)
 			cancel()
+			llmCalls++
+			totalUsage.Add(mdlSpec.Usage)
 			if mdlSpec.ID != "" {
 				usedModel = mdlSpec
 			}
 			if err != nil {
 				lastCallErr = err
+				if errors.Is(err, ErrAIAssistRateLimited) {
+					rateLimited = true
+					break
+				}
 				continue
 			}
 			extractBatch(rawResp, chunkIdx)
@@ -496,7 +582,7 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 				missingIdx = append(missingIdx, i)
 			}
 		}
-		if len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
+		if !rateLimited && len(missingIdx) > 0 && len(missingIdx) <= swarmTranslateChunkSize {
 			fbCtx, fbCancel := context.WithTimeout(context.Background(), swarmTranslateBatchTimeout)
 			if fbModel := p.ResolveAIAssistFallbackModel(fbCtx, usedModel.Enum); fbModel != nil {
 				subItems := make([]string, len(missingIdx))
@@ -504,6 +590,8 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 					subItems[j] = toTranslate[idx]
 				}
 				fbResp, fbUsed, fbErr := p.CallLSModelResponse(fbCtx, buildSwarmBatchTranslatePrompt(subItems, targetLang, targetLangName), fbModel)
+				llmCalls++
+				totalUsage.Add(fbUsed.Usage)
 				if fbErr == nil {
 					before := len(accepted)
 					extractBatch(fbResp, missingIdx)
@@ -523,7 +611,11 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 		translatedCount := 0
 		var samples []TranslationLogSample
 		lt.mu.Lock()
-		backoffUntil := time.Now().Add(liveTextFailBackoff)
+		backoffDur := liveTextFailBackoff
+		if rateLimited {
+			backoffDur = time.Minute
+		}
+		backoffUntil := time.Now().Add(backoffDur)
 		for i, k := range toKeys {
 			if cleaned, ok := accepted[i]; ok && cleaned != "" {
 				lt.putLocked(k, cleaned)
@@ -568,21 +660,26 @@ func (p *Proxy) scheduleSwarmTranslationBatch(coordID, cascadeID, module string,
 			logCascade = coordID
 		}
 		p.recordTranslationLog(TranslationLogEntry{
-			Client:     "gateway",
-			Module:     module,
-			Category:   "swarm",
-			Kind:       liveTextKindSwarm,
-			CascadeID:  logCascade,
-			TargetLang: targetLang,
-			EngineMode: engMode,
-			Provider:   prov,
-			Model:      mdl,
-			Status:     st,
-			Requested:  len(toTranslate),
-			Translated: translatedCount,
-			DurationMs: time.Since(startedAt).Milliseconds(),
-			Error:      errStr,
-			Samples:    samples,
+			Client:           "gateway",
+			Module:           module,
+			Category:         "swarm",
+			Kind:             liveTextKindSwarm,
+			CascadeID:        logCascade,
+			TargetLang:       targetLang,
+			EngineMode:       engMode,
+			Provider:         prov,
+			Model:            mdl,
+			Status:           st,
+			Requested:        len(toTranslate),
+			Translated:       translatedCount,
+			DurationMs:       time.Since(startedAt).Milliseconds(),
+			LLMCalls:         llmCalls,
+			PromptTokens:     totalUsage.PromptTokens,
+			CompletionTokens: totalUsage.CompletionTokens,
+			ReasoningTokens:  totalUsage.ReasoningTokens,
+			CachedTokens:     totalUsage.CachedTokens,
+			Error:            errStr,
+			Samples:          samples,
 		})
 
 		if updated {

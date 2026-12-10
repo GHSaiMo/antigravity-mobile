@@ -1293,10 +1293,10 @@ private struct DesktopThinkingStepRowView: View {
                 launchSealedBatch(uncachedSealed, forceManual: false)
             }
 
-            // 仅对正在流式追加的末尾段落做独立的 1.8s 静默防抖，不影响已封口段落的在途请求
+            // 仅对正在流式追加的末尾段落做独立的 2.8s 静默防抖，不影响已封口段落的在途请求
             tailDebounceTask?.cancel()
             tailDebounceTask = Task { @MainActor in
-                try? await Task.sleep(nanoseconds: 1_800_000_000)
+                try? await Task.sleep(nanoseconds: 2_800_000_000)
                 guard !Task.isCancelled, isParentExpanded, isExpanded, assist.isStepDetailTranslateActive else { return }
                 let latestParas = paragraphs
                 let uncachedTail = latestParas.filter { p in
@@ -1593,6 +1593,13 @@ private struct DesktopToolStepRowView: View {
             }
             translateMarkdownBody(md, force: false)
         }
+        .onChange(of: detail.status) { _, _ in
+            guard !isRunning, isExpanded, isParentExpanded, AIAssistManager.shared.isStepDetailTranslateActive,
+                  let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty else {
+                return
+            }
+            translateMarkdownBody(md, force: false)
+        }
         .onChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
             if enabled, isExpanded, isParentExpanded,
                let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
@@ -1623,8 +1630,16 @@ private struct DesktopToolStepRowView: View {
         guard !uncached.isEmpty else { return }
 
         bodyTranslateTask?.cancel()
-        isTranslatingBody = true
+        let shouldDebounce = isRunning && !force
+        if !shouldDebounce {
+            isTranslatingBody = true
+        }
         bodyTranslateTask = Task { @MainActor in
+            if shouldDebounce {
+                try? await Task.sleep(nanoseconds: 1_500_000_000)
+                guard !Task.isCancelled, isExpanded, isParentExpanded, assist.isStepDetailTranslateActive else { return }
+                isTranslatingBody = true
+            }
             let items = uncached.enumerated().map { idx, p in
                 (id: "md_\(idx)", kind: "tool_body", text: p)
             }

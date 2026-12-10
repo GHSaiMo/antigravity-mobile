@@ -142,12 +142,18 @@ extension MessageBubbleView {
                         }
                     }
                 )
-                .task(id: "\(message.id)|think|\(isThinkingExpanded)|\(think.count)|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
+                .task(id: "\(message.id)|think|\(isThinkingExpanded)|\(isStreaming)|\(think.count)|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
                     guard isThinkingExpanded,
                           AIAssistManager.shared.isStepDetailTranslateActive,
                           AIAssistManager.needsStepDetailTranslation(think) else { return }
                     if let cached = AIAssistManager.shared.cachedMarkdownProseTranslation(think, kind: "thought") {
                         translatedInlineThinking = cached
+                    }
+                    // Debounce while actively streaming so token-by-token growth does not fire
+                    // uncacheable intermediate LLM requests on every delta.
+                    if isStreaming {
+                        try? await Task.sleep(nanoseconds: 2_500_000_000)
+                        guard !Task.isCancelled else { return }
                     }
                     if let tr = await AIAssistManager.shared.translateMarkdownProseOnDemand(
                         think,

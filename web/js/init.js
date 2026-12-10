@@ -1826,10 +1826,13 @@ function initApp() {
   };
 
   // --- On-demand Step & Thinking Translation (bounded LRU cache + split sealed/tail scheduler) ---
-  const STEP_DETAIL_CACHE_MAX = 400;
+  const STEP_DETAIL_CACHE_MAX = 1200;
   const STEP_DETAIL_CHUNK_MAX_ITEMS = 12;
   const STEP_DETAIL_CHUNK_MAX_CHARS = 6500;
+  const STEP_DETAIL_FAIL_BACKOFF_MS = 5 * 60 * 1000;
   const stepDetailCache = new Map();
+  const stepDetailFailedUntil = new Map(); // cacheKey -> epoch ms
+  const stepDetailInFlightPromises = new Map(); // cacheKey -> Promise<void>
   const stepDetailShowOriginal = new Map(); // blockKey -> bool
   const stepDetailInFlightSealed = new Set(); // cacheKey
   const stepDetailTailTimers = new Map(); // blockKey -> timerId
@@ -1970,6 +1973,8 @@ function initApp() {
 
   window.clearInitMemoryCaches = function clearInitMemoryCaches() {
     stepDetailCache.clear();
+    stepDetailFailedUntil.clear();
+    stepDetailInFlightPromises.clear();
     stepDetailShowOriginal.clear();
     stepDetailInFlightSealed.clear();
     for (const timerId of stepDetailTailTimers.values()) {
@@ -2203,8 +2208,12 @@ function initApp() {
   async function translateStepDetailsOnDemandWeb(items, force = false) {
     if (!isStepDetailTranslateActiveWeb() || !Array.isArray(items) || items.length === 0) return {};
     const lang = resolveWebTitleTargetLanguage().bcp47;
+    const now = Date.now();
     const resolved = {};
     const uncached = [];
+    const awaiting = [];
+    const seenKeys = new Map(); // cacheKey -> first uncached entry (to dedup within one call)
+
     for (const entry of items) {
       const clean = String(entry?.text || "").trim();
       if (!needsStepDetailTranslationWeb(clean)) continue;
@@ -2212,50 +2221,103 @@ function initApp() {
       const hit = stepDetailCache.get(cKey);
       if (hit) {
         resolved[entry.id] = hit;
-      } else {
-        uncached.push({ id: entry.id, kind: entry.kind, text: clean, cacheKey: cKey });
+        continue;
       }
-    }
-    if (uncached.length === 0) return resolved;
-
-    const chunks = [];
-    let cur = [];
-    let curChars = 0;
-    for (const u of uncached) {
-      if (cur.length > 0 && (cur.length >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + u.text.length > STEP_DETAIL_CHUNK_MAX_CHARS)) {
-        chunks.push(cur);
-        cur = [];
-        curChars = 0;
-      }
-      cur.push(u);
-      curChars += u.text.length;
-    }
-    if (cur.length > 0) chunks.push(cur);
-
-    for (const chunk of chunks) {
-      if (!isStepDetailTranslateActiveWeb()) break;
-      const keyById = new Map();
-      const reqItems = chunk.map((u) => {
-        keyById.set(u.id, u.cacheKey);
-        return { id: u.id, kind: u.kind, text: u.text };
-      });
-      try {
-        const resp = await fetch("/gateway/ai-assist/translate", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ items: reqItems, targetLang: lang, force: Boolean(force) }),
-        });
-        if (!resp || !resp.ok) continue;
-        const data = await resp.json();
-        const map = data?.translations || {};
-        for (const [id, tr] of Object.entries(map)) {
-          const cleanTr = String(tr || "").trim();
-          if (!cleanTr) continue;
-          resolved[id] = cleanTr;
-          const cKey = keyById.get(id);
-          if (cKey) stepDetailCacheSet(cKey, cleanTr);
+      if (!force) {
+        const failUntil = stepDetailFailedUntil.get(cKey) || 0;
+        if (now < failUntil) continue;
+        const inflight = stepDetailInFlightPromises.get(cKey);
+        if (inflight) {
+          awaiting.push({ id: entry.id, cacheKey: cKey, promise: inflight });
+          continue;
         }
-      } catch (_) {}
+      }
+      if (seenKeys.has(cKey)) {
+        seenKeys.get(cKey).extraIds.push(entry.id);
+        continue;
+      }
+      const itemRec = { id: entry.id, extraIds: [], kind: entry.kind, text: clean, cacheKey: cKey };
+      seenKeys.set(cKey, itemRec);
+      uncached.push(itemRec);
+    }
+
+    if (uncached.length > 0) {
+      const deferredResolvers = new Map();
+      for (const u of uncached) {
+        let done;
+        const p = new Promise((res) => { done = res; });
+        stepDetailInFlightPromises.set(u.cacheKey, p);
+        deferredResolvers.set(u.cacheKey, done);
+      }
+
+      const chunks = [];
+      let cur = [];
+      let curChars = 0;
+      for (const u of uncached) {
+        if (cur.length > 0 && (cur.length >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + u.text.length > STEP_DETAIL_CHUNK_MAX_CHARS)) {
+          chunks.push(cur);
+          cur = [];
+          curChars = 0;
+        }
+        cur.push(u);
+        curChars += u.text.length;
+      }
+      if (cur.length > 0) chunks.push(cur);
+
+      try {
+        for (const chunk of chunks) {
+          if (!isStepDetailTranslateActiveWeb()) break;
+          const recById = new Map();
+          const reqItems = chunk.map((u) => {
+            recById.set(u.id, u);
+            return { id: u.id, kind: u.kind, text: u.text };
+          });
+          let okMap = null;
+          try {
+            const resp = await fetch("/gateway/ai-assist/translate", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ items: reqItems, targetLang: lang, force: Boolean(force) }),
+            });
+            if (resp && resp.ok) {
+              const data = await resp.json();
+              okMap = data?.translations || {};
+            }
+          } catch (_) {}
+
+          const failExp = Date.now() + STEP_DETAIL_FAIL_BACKOFF_MS;
+          for (const u of chunk) {
+            const tr = okMap ? String(okMap[u.id] || "").trim() : "";
+            if (tr) {
+              resolved[u.id] = tr;
+              for (const eid of u.extraIds) resolved[eid] = tr;
+              stepDetailCacheSet(u.cacheKey, tr);
+              stepDetailFailedUntil.delete(u.cacheKey);
+            } else {
+              stepDetailFailedUntil.set(u.cacheKey, failExp);
+            }
+          }
+        }
+      } finally {
+        for (const [cKey, done] of deferredResolvers.entries()) {
+          stepDetailInFlightPromises.delete(cKey);
+          try { done(); } catch (_) {}
+        }
+        if (stepDetailFailedUntil.size > 600) {
+          const ts = Date.now();
+          for (const [fk, exp] of stepDetailFailedUntil.entries()) {
+            if (exp <= ts) stepDetailFailedUntil.delete(fk);
+          }
+        }
+      }
+    }
+
+    if (awaiting.length > 0) {
+      await Promise.all(awaiting.map((a) => a.promise.catch(() => {})));
+      for (const a of awaiting) {
+        const tr = stepDetailCache.get(a.cacheKey);
+        if (tr) resolved[a.id] = tr;
+      }
     }
     return resolved;
   }
@@ -2353,10 +2415,12 @@ function initApp() {
     const runBatch = async (paras, markSealed, force) => {
       const toSend = [];
       const sealedKeys = [];
+      const nowTs = Date.now();
       paras.forEach((p, idx) => {
         if (!needsStepDetailTranslationWeb(p)) return;
         const cKey = stepDetailHashKey("thought", lang, p);
         if (stepDetailCache.has(cKey)) return;
+        if (!force && nowTs < (stepDetailFailedUntil.get(cKey) || 0)) return;
         if (stepDetailInFlightSealed.has(cKey)) return;
         if (markSealed) {
           stepDetailInFlightSealed.add(cKey);
@@ -2394,7 +2458,7 @@ function initApp() {
         const liveBody = liveEl.querySelector(":scope > .desktop-thinking-body");
         const liveRaw = (liveBody && window.getStepMarkdownRaw?.(liveBody)) ?? liveBody?.dataset.rawText ?? liveBody?.textContent ?? "";
         runBatch(splitParagraphsWeb(liveRaw), false, false);
-      }, 1800));
+      }, 2800));
       return;
     }
 

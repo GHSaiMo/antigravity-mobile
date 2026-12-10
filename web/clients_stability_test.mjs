@@ -2757,3 +2757,43 @@ test("Quota status bar sits above sticky workbench/filter chrome and supports lo
   assert.match(cockpitSrc, /window\.setGroupByWorkspace\?\./);
   assert.match(cockpitSrc, /tr\("列表分组"\)[\s\S]*tr\("状态筛选"\)[\s\S]*tr\("分支标签"\)/);
 });
+
+test("Translation storm prevention: Web negative backoff/in-flight coalescing, Swarm 12-item chunks, and Desktop zero-token local templates", () => {
+  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  const swarmSrc = fs.readFileSync(path.join(__dirname, "js", "swarm.js"), "utf8");
+  const desktopAiSrc = fs.readFileSync(path.join(repoRoot, "internal/proxy/desktop_ai_assist.js"), "utf8");
+
+  // 1. Web init.js: 5-min negative backoff, in-flight promise coalescing, 2800ms tail debounce
+  assert.match(initSrc, /const STEP_DETAIL_CACHE_MAX = 1200;/);
+  assert.match(initSrc, /const STEP_DETAIL_FAIL_BACKOFF_MS = 5 \* 60 \* 1000;/);
+  assert.match(initSrc, /const stepDetailFailedUntil = new Map\(\);/);
+  assert.match(initSrc, /const stepDetailInFlightPromises = new Map\(\);/);
+  assert.match(initSrc, /stepDetailFailedUntil\.clear\(\);/);
+  assert.match(initSrc, /stepDetailInFlightPromises\.clear\(\);/);
+  assert.match(initSrc, /runBatch\(splitParagraphsWeb\(liveRaw\), false, false\);\s*\}, 2800\)\);/);
+
+  // 2. Web swarm.js: negative backoff + 12-item chunks
+  assert.match(swarmSrc, /const swarmBoardFailedUntil = new Map\(\);/);
+  assert.match(swarmSrc, /const SWARM_TR_FAIL_BACKOFF_MS = 5 \* 60 \* 1000;/);
+  assert.match(swarmSrc, /for \(let start = 0; start < items\.length; start \+= 12\)/);
+
+  // 3. Desktop AI Assist: zero-token duration/count/status templates + true 2800ms tail debounce + 45s title kick throttle
+  assert.match(desktopAiSrc, /const MAX_CACHE_ENTRIES = 3000;/);
+  assert.match(desktopAiSrc, /const FAIL_BACKOFF_MS = 10 \* 60 \* 1000;/);
+  assert.match(desktopAiSrc, /if \(!force && now - lastTitleKickAt < 45000\) return;/);
+  assert.match(desktopAiSrc, /st\.lastTailText !== tailText \|\| !st\.tailTimer/);
+
+  // Execute extracted local tool-label translator helper directly in a VM sandbox to verify 0-token outputs
+  const helperStart = desktopAiSrc.indexOf("const LOCAL_FILE_VERB_RE =");
+  const helperEnd = desktopAiSrc.indexOf("function isElementNearViewport(");
+  assert.ok(helperStart > 0 && helperEnd > helperStart, "must locate tryLocalToolLabelTranslate helper block");
+  const sandbox = {};
+  vm.runInNewContext(`${desktopAiSrc.slice(helperStart, helperEnd)}\nthis.tryLocalToolLabelTranslate = tryLocalToolLabelTranslate;`, sandbox);
+  assert.equal(sandbox.tryLocalToolLabelTranslate("Worked for 12s", "zh-Hans"), "已工作 12s");
+  assert.equal(sandbox.tryLocalToolLabelTranslate("Thought for 5s", "zh-Hans"), "已思考 5s");
+  assert.equal(sandbox.tryLocalToolLabelTranslate("Analyzed 4 files", "zh-Hans"), "已分析 4 个文件");
+  assert.equal(sandbox.tryLocalToolLabelTranslate("Ran 3 commands", "zh-Hans"), "已运行 3 条命令");
+  assert.equal(sandbox.tryLocalToolLabelTranslate("Working...", "zh-Hans"), "工作中…");
+  assert.equal(sandbox.tryLocalToolLabelTranslate("Generating…", "ja"), "生成中…");
+  assert.equal(sandbox.tryLocalToolLabelTranslate("Reading proxy.go", "zh-Hans"), "正在读取 proxy.go");
+});

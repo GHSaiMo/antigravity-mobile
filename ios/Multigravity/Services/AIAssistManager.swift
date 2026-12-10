@@ -527,6 +527,11 @@ public struct TranslationLogEntry: Codable, Sendable, Identifiable, Hashable {
     public let cacheHits: Int
     public let translated: Int
     public let durationMs: Int64
+    public let llmCalls: Int?
+    public let promptTokens: Int?
+    public let completionTokens: Int?
+    public let reasoningTokens: Int?
+    public let cachedTokens: Int?
     public let force: Bool?
     public let error: String?
     public let samples: [TranslationLogSample]?
@@ -587,12 +592,15 @@ public final class AIAssistManager {
     @ObservationIgnored private var rehydrateScopeCommittedPrefs: AIAssistPrefsPayload? = nil
     @ObservationIgnored private var stepDetailCache: [String: String] = [:]
     @ObservationIgnored private var stepDetailCacheOrder: [String] = []
+    @ObservationIgnored private var stepDetailFailedUntil: [String: Date] = [:]
+    @ObservationIgnored private var stepDetailInFlightTasks: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private var manualAgentReplyCache: [String: String] = [:]
     @ObservationIgnored private var manualAgentReplyCacheOrder: [String] = []
-    private static let stepDetailCacheMaxEntries = 1200
+    private static let stepDetailCacheMaxEntries = 2500
     private static let manualAgentReplyCacheMaxEntries = 120
-    private static let stepDetailChunkMaxItems = 4
-    private static let stepDetailChunkMaxChars = 2400
+    private static let stepDetailChunkMaxItems = 12
+    private static let stepDetailChunkMaxChars = 4200
+    private static let stepDetailFailBackoffSeconds: TimeInterval = 300.0
 
     private init() {}
 
@@ -826,6 +834,11 @@ public final class AIAssistManager {
         rehydrateScopeCommittedPrefs = nil
         stepDetailCache.removeAll(keepingCapacity: false)
         stepDetailCacheOrder.removeAll(keepingCapacity: false)
+        stepDetailFailedUntil.removeAll(keepingCapacity: false)
+        for (_, task) in stepDetailInFlightTasks {
+            task.cancel()
+        }
+        stepDetailInFlightTasks.removeAll(keepingCapacity: false)
         manualAgentReplyCache.removeAll(keepingCapacity: false)
         manualAgentReplyCacheOrder.removeAll(keepingCapacity: false)
         inFlightStatusFetchTask?.cancel()
@@ -1434,8 +1447,11 @@ public final class AIAssistManager {
         }()
         guard gateOpen else { return [:] }
 
+        let now = Date()
         var resolved: [String: String] = [:]
-        var uncachedEntries: [(id: String, kind: String, text: String, cacheKey: String)] = []
+        var uncachedEntries: [(id: String, extraIds: [String], kind: String, text: String, cacheKey: String)] = []
+        var uncachedIndexByKey: [String: Int] = [:]
+        var awaitingEntries: [(id: String, cacheKey: String, task: Task<Void, Never>)] = []
 
         for entry in items {
             let clean = entry.text.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -1443,82 +1459,140 @@ public final class AIAssistManager {
             let cKey = detailCacheKey(kind: entry.kind, text: clean)
             if !force, let hit = stepDetailCache[cKey] {
                 resolved[entry.id] = hit
+                continue
+            }
+            if !force {
+                if let failUntil = stepDetailFailedUntil[cKey], now < failUntil {
+                    continue
+                }
+                if let inflight = stepDetailInFlightTasks[cKey] {
+                    awaitingEntries.append((id: entry.id, cacheKey: cKey, task: inflight))
+                    continue
+                }
+            }
+            if let idx = uncachedIndexByKey[cKey] {
+                uncachedEntries[idx].extraIds.append(entry.id)
             } else {
-                uncachedEntries.append((id: entry.id, kind: entry.kind, text: clean, cacheKey: cKey))
+                uncachedIndexByKey[cKey] = uncachedEntries.count
+                uncachedEntries.append((id: entry.id, extraIds: [], kind: entry.kind, text: clean, cacheKey: cKey))
             }
         }
 
-        guard !uncachedEntries.isEmpty else { return resolved }
-
-        // Split into compact chunks (<= 4 items and <= 2400 chars per request) for reliable sub-second local LLM batching.
-        var chunks: [[(id: String, kind: String, text: String, cacheKey: String)]] = []
-        var curChunk: [(id: String, kind: String, text: String, cacheKey: String)] = []
-        var curChars = 0
-        for item in uncachedEntries {
-            let len = item.text.count
-            if !curChunk.isEmpty && (curChunk.count >= Self.stepDetailChunkMaxItems || curChars + len > Self.stepDetailChunkMaxChars) {
+        if !uncachedEntries.isEmpty {
+            // Pack up to 12 items / 4200 chars per request to minimize prompt-header & RPC overhead.
+            var chunks: [[(id: String, extraIds: [String], kind: String, text: String, cacheKey: String)]] = []
+            var curChunk: [(id: String, extraIds: [String], kind: String, text: String, cacheKey: String)] = []
+            var curChars = 0
+            for item in uncachedEntries {
+                let len = item.text.count
+                if !curChunk.isEmpty && (curChunk.count >= Self.stepDetailChunkMaxItems || curChars + len > Self.stepDetailChunkMaxChars) {
+                    chunks.append(curChunk)
+                    curChunk = []
+                    curChars = 0
+                }
+                curChunk.append(item)
+                curChars += len
+            }
+            if !curChunk.isEmpty {
                 chunks.append(curChunk)
-                curChunk = []
-                curChars = 0
             }
-            curChunk.append(item)
-            curChars += len
-        }
-        if !curChunk.isEmpty {
-            chunks.append(curChunk)
-        }
 
-        struct TranslateResp: Decodable {
-            let translations: [String: String]?
-        }
+            struct TranslateResp: Decodable {
+                let translations: [String: String]?
+            }
 
-        for chunk in chunks {
-            let stillOpen: Bool = {
-                if allowManualGate { return isManualTranslateAvailable }
-                if allowSwarmGate { return isSwarmTranslateActive }
-                if allowLiveStatusGate { return isLiveStatusTranslateActive }
-                return allowAnyContentGate ? isAnyContentTranslateActive : isStepDetailTranslateActive
-            }()
-            guard !Task.isCancelled, stillOpen else { break }
-            guard var req = makeRequest(path: "gateway/ai-assist/translate", method: "POST", timeout: 24.0) else {
-                break
-            }
-            var keyByItemID: [String: String] = [:]
-            let reqItems: [[String: String]] = chunk.map { entry in
-                keyByItemID[entry.id] = entry.cacheKey
-                return ["id": entry.id, "kind": entry.kind, "text": entry.text]
-            }
-            var payload: [String: Any] = [
-                "items": reqItems,
-                "targetLang": deviceLanguage.bcp47Tag,
-                "force": force,
-                "client": "ios"
-            ]
-            if let sourceModule, !sourceModule.isEmpty {
-                payload["sourceModule"] = sourceModule
-            }
-            if let cascadeId, !cascadeId.isEmpty {
-                payload["cascadeId"] = cascadeId
-            }
-            guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { continue }
-            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
-            req.httpBody = bodyData
-
-            do {
-                let (data, resp) = try await NetworkTransport.shared.send(request: req)
-                guard !Task.isCancelled else { break }
-                if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
-                   let decoded = try? JSONDecoder().decode(TranslateResp.self, from: data),
-                   let map = decoded.translations {
-                    for (id, tr) in map where !tr.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-                        resolved[id] = tr
-                        if let cKey = keyByItemID[id] {
-                            storeStepDetailCache(key: cKey, value: tr)
-                        }
+            let targetLangTag = deviceLanguage.bcp47Tag
+            let keysOwned = uncachedEntries.map(\.cacheKey)
+            let batchTask = Task { @MainActor in
+                defer {
+                    for k in keysOwned {
+                        self.stepDetailInFlightTasks.removeValue(forKey: k)
+                    }
+                    if self.stepDetailFailedUntil.count > 800 {
+                        let pruneNow = Date()
+                        self.stepDetailFailedUntil = self.stepDetailFailedUntil.filter { $0.value > pruneNow }
                     }
                 }
-            } catch {
-                // Silently ignore transient translation errors; user still sees original text.
+                for chunk in chunks {
+                    let stillOpen: Bool = {
+                        if allowManualGate { return self.isManualTranslateAvailable }
+                        if allowSwarmGate { return self.isSwarmTranslateActive }
+                        if allowLiveStatusGate { return self.isLiveStatusTranslateActive }
+                        return allowAnyContentGate ? self.isAnyContentTranslateActive : self.isStepDetailTranslateActive
+                    }()
+                    guard !Task.isCancelled, stillOpen else { break }
+                    guard var req = self.makeRequest(path: "gateway/ai-assist/translate", method: "POST", timeout: 24.0) else {
+                        break
+                    }
+                    let reqItems: [[String: String]] = chunk.map { entry in
+                        ["id": entry.id, "kind": entry.kind, "text": entry.text]
+                    }
+                    var payload: [String: Any] = [
+                        "items": reqItems,
+                        "targetLang": targetLangTag,
+                        "force": force,
+                        "client": "ios"
+                    ]
+                    if let sourceModule, !sourceModule.isEmpty {
+                        payload["sourceModule"] = sourceModule
+                    }
+                    if let cascadeId, !cascadeId.isEmpty {
+                        payload["cascadeId"] = cascadeId
+                    }
+                    guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else { continue }
+                    req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+                    req.httpBody = bodyData
+
+                    var decodedMap: [String: String]? = nil
+                    do {
+                        let (data, resp) = try await NetworkTransport.shared.send(request: req)
+                        guard !Task.isCancelled else { break }
+                        if let http = resp as? HTTPURLResponse, (200...299).contains(http.statusCode),
+                           let decoded = try? JSONDecoder().decode(TranslateResp.self, from: data) {
+                            decodedMap = decoded.translations ?? [:]
+                        }
+                    } catch {
+                        // Transient translation error; record short client-side negative backoff below.
+                    }
+
+                    guard !Task.isCancelled else { break }
+                    let failExp = Date().addingTimeInterval(Self.stepDetailFailBackoffSeconds)
+                    for entry in chunk {
+                        if let rawTr = decodedMap?[entry.id] {
+                            let cleanTr = rawTr.trimmingCharacters(in: .whitespacesAndNewlines)
+                            if !cleanTr.isEmpty {
+                                self.storeStepDetailCache(key: entry.cacheKey, value: cleanTr)
+                                self.stepDetailFailedUntil.removeValue(forKey: entry.cacheKey)
+                                continue
+                            }
+                        }
+                        self.stepDetailFailedUntil[entry.cacheKey] = failExp
+                    }
+                }
+            }
+
+            for k in keysOwned {
+                stepDetailInFlightTasks[k] = batchTask
+            }
+            await batchTask.value
+            for entry in uncachedEntries {
+                if let hit = stepDetailCache[entry.cacheKey] {
+                    resolved[entry.id] = hit
+                    for extraId in entry.extraIds {
+                        resolved[extraId] = hit
+                    }
+                }
+            }
+        }
+
+        if !awaitingEntries.isEmpty {
+            for a in awaitingEntries {
+                await a.task.value
+            }
+            for a in awaitingEntries {
+                if let hit = stepDetailCache[a.cacheKey] {
+                    resolved[a.id] = hit
+                }
             }
         }
         return resolved
@@ -1603,10 +1677,27 @@ public final class AIAssistManager {
 
         var inFence = false
         var activeFence = ""
+        var pendingPlainLines: [String] = []
+        var pendingPlainOriginals: [String] = []
+        var pendingPlainStartIdx = 0
+        var pendingPlainChars = 0
+
+        func flushPendingPlainParagraph() {
+            guard !pendingPlainLines.isEmpty else { return }
+            let joinedCore = pendingPlainLines.joined(separator: "\n")
+            let joinedOrig = pendingPlainOriginals.joined(separator: "\n")
+            let lid = "ln_\(pendingPlainStartIdx)"
+            plans.append(.proseLine(prefix: "", id: lid, core: joinedCore, original: joinedOrig))
+            items.append((id: lid, text: joinedCore))
+            pendingPlainLines.removeAll(keepingCapacity: true)
+            pendingPlainOriginals.removeAll(keepingCapacity: true)
+            pendingPlainChars = 0
+        }
 
         for (lineIdx, line) in rawLines.enumerated() {
             let trimmed = line.trimmingCharacters(in: .whitespaces)
             if trimmed.hasPrefix("```") || trimmed.hasPrefix("~~~") {
+                flushPendingPlainParagraph()
                 let marker = trimmed.hasPrefix("```") ? "```" : "~~~"
                 if !inFence {
                     inFence = true
@@ -1619,6 +1710,7 @@ public final class AIAssistManager {
                 continue
             }
             if inFence || trimmed.isEmpty {
+                flushPendingPlainParagraph()
                 plans.append(.passthrough(line))
                 continue
             }
@@ -1626,16 +1718,19 @@ public final class AIAssistManager {
             if trimmed.count >= 3
                 && trimmed.allSatisfy({ $0 == "-" || $0 == "*" || $0 == "_" || $0 == " " })
                 && !trimmed.contains(where: { $0.isLetter || $0.isNumber }) {
+                flushPendingPlainParagraph()
                 plans.append(.passthrough(line))
                 continue
             }
             if trimmed.hasPrefix("![") && trimmed.hasSuffix(")") {
+                flushPendingPlainParagraph()
                 plans.append(.passthrough(line))
                 continue
             }
 
             // Markdown table rows (`| col1 | col2 |`)
             if trimmed.hasPrefix("|") && trimmed.hasSuffix("|") && trimmed.count >= 3 {
+                flushPendingPlainParagraph()
                 let escaped = trimmed.replacingOccurrences(of: "\\|", with: "\u{E000}")
                 var rawParts = escaped.split(separator: "|", omittingEmptySubsequences: false).map(String.init)
                 if !rawParts.isEmpty { rawParts.removeFirst() }
@@ -1674,13 +1769,30 @@ public final class AIAssistManager {
             let (prefix, core) = splitMarkdownPrefixAndCore(line)
             let cleanCore = core.trimmingCharacters(in: .whitespacesAndNewlines)
             if needsStepDetailTranslation(cleanCore) {
-                let lid = "ln_\(lineIdx)"
-                plans.append(.proseLine(prefix: prefix, id: lid, core: cleanCore, original: line))
-                items.append((id: lid, text: cleanCore))
+                // Coalesce consecutive plain prose lines (empty prefix) into a single paragraph item
+                // so wrapped prose doesn't multiply JSON/token overhead line by line.
+                if prefix.isEmpty {
+                    if !pendingPlainLines.isEmpty && pendingPlainChars + cleanCore.count + 1 > 1200 {
+                        flushPendingPlainParagraph()
+                    }
+                    if pendingPlainLines.isEmpty {
+                        pendingPlainStartIdx = lineIdx
+                    }
+                    pendingPlainLines.append(cleanCore)
+                    pendingPlainOriginals.append(line)
+                    pendingPlainChars += cleanCore.count + 1
+                } else {
+                    flushPendingPlainParagraph()
+                    let lid = "ln_\(lineIdx)"
+                    plans.append(.proseLine(prefix: prefix, id: lid, core: cleanCore, original: line))
+                    items.append((id: lid, text: cleanCore))
+                }
             } else {
+                flushPendingPlainParagraph()
                 plans.append(.passthrough(line))
             }
         }
+        flushPendingPlainParagraph()
         return (plans, items)
     }
 

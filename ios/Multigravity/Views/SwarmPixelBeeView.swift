@@ -884,13 +884,20 @@ struct SwarmMarkdownBodyView: View {
     @State private var aiAssist = AIAssistManager.shared
     @State private var translatedMarkdown: String? = nil
 
+    private var targetTranslationSource: String {
+        collapsed ? SwarmHelpers.collapsedMarkdownPreview(markdown) : markdown
+    }
+
     private var displayedMarkdown: String {
         guard aiAssist.isSwarmTranslateActive else { return markdown }
         if let tr = translatedMarkdown, !tr.isEmpty {
             return tr
         }
-        if let cached = aiAssist.cachedSwarmMarkdownTranslation(markdown) {
-            return cached
+        if let cachedFull = aiAssist.cachedSwarmMarkdownTranslation(markdown) {
+            return cachedFull
+        }
+        if collapsed, let cachedPreview = aiAssist.cachedSwarmMarkdownTranslation(targetTranslationSource) {
+            return cachedPreview
         }
         return markdown
     }
@@ -922,16 +929,25 @@ struct SwarmMarkdownBodyView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
         }
-        .task(id: "\(markdown)|\(aiAssist.isSwarmTranslateActive)") {
+        .task(id: "\(markdown)|\(collapsed)|\(aiAssist.isSwarmTranslateActive)") {
             guard aiAssist.isSwarmTranslateActive else {
                 translatedMarkdown = nil
                 return
             }
-            if let cached = aiAssist.cachedSwarmMarkdownTranslation(markdown) {
-                translatedMarkdown = cached
+            if let cachedFull = aiAssist.cachedSwarmMarkdownTranslation(markdown) {
+                translatedMarkdown = cachedFull
+                if !collapsed {
+                    // Still allow any partially uncached lines in full body to finish below.
+                } else {
+                    return
+                }
+            }
+            let sourceToTranslate = targetTranslationSource
+            if collapsed, let cachedPreview = aiAssist.cachedSwarmMarkdownTranslation(sourceToTranslate) {
+                translatedMarkdown = cachedPreview
             }
             if let tr = await aiAssist.translateSwarmMarkdownOnDemand(
-                markdown,
+                sourceToTranslate,
                 sourceModule: "ios.swarm_board",
                 cascadeId: currentCascadeId
             ) {

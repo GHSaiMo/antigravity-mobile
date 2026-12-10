@@ -1,6 +1,7 @@
 package com.antigravity.mobile.data.service
 
 import com.antigravity.mobile.ui.util.L10n
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -149,6 +150,11 @@ data class TranslationLogEntry(
     val cacheHits: Int = 0,
     val translated: Int = 0,
     val durationMs: Long = 0L,
+    val llmCalls: Int = 0,
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val reasoningTokens: Int = 0,
+    val cachedTokens: Int = 0,
     val force: Boolean = false,
     val error: String = "",
     val samples: List<TranslationLogSample> = emptyList()
@@ -682,11 +688,12 @@ private suspend fun ApiClient.postAIAssistTranslate(
 }
 
 object AIAssistCache {
-    private const val STEP_DETAIL_CACHE_MAX_ENTRIES = 800
-    private const val MARKDOWN_PROSE_CACHE_MAX_ENTRIES = 160
+    private const val STEP_DETAIL_CACHE_MAX_ENTRIES = 2000
+    private const val MARKDOWN_PROSE_CACHE_MAX_ENTRIES = 240
     private const val MANUAL_AGENT_REPLY_CACHE_MAX_ENTRIES = 120
-    private const val STEP_DETAIL_CHUNK_MAX_ITEMS = 8
-    private const val STEP_DETAIL_CHUNK_MAX_CHARS = 3600
+    private const val STEP_DETAIL_CHUNK_MAX_ITEMS = 12
+    private const val STEP_DETAIL_CHUNK_MAX_CHARS = 4200
+    private const val STEP_DETAIL_FAIL_BACKOFF_MS = 5L * 60L * 1000L
 
     private val _statusFlow = MutableStateFlow(AIAssistStatusPayload())
     val statusFlow: StateFlow<AIAssistStatusPayload> = _statusFlow.asStateFlow()
@@ -697,6 +704,8 @@ object AIAssistCache {
             return size > STEP_DETAIL_CACHE_MAX_ENTRIES
         }
     }
+    private val stepDetailFailedUntil = HashMap<String, Long>()
+    private val inFlightDetailRequests = ConcurrentHashMap<String, CompletableDeferred<String?>>()
     private val markdownProseCache = object : LinkedHashMap<String, String>(128, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, String>?): Boolean {
             return size > MARKDOWN_PROSE_CACHE_MAX_ENTRIES
@@ -720,6 +729,7 @@ object AIAssistCache {
     fun clearStepDetailCache() {
         synchronized(cacheLock) {
             stepDetailCache.clear()
+            stepDetailFailedUntil.clear()
             markdownProseCache.clear()
             manualAgentReplyCache.clear()
         }
@@ -1271,74 +1281,142 @@ object AIAssistCache {
         val client = ApiClient.defaultInstance ?: return emptyMap()
         val targetLang = DeviceTitleTargetLanguage.current().bcp47Tag
 
+        val now = System.currentTimeMillis()
         val resolved = LinkedHashMap<String, String>()
-        data class UncachedEntry(val item: AIAssistTranslateItem, val cacheKey: String)
+        data class UncachedEntry(
+            val item: AIAssistTranslateItem,
+            val extraIds: MutableList<String>,
+            val cacheKey: String
+        )
+        data class AwaitingEntry(
+            val id: String,
+            val cacheKey: String,
+            val deferred: CompletableDeferred<String?>
+        )
         val uncached = mutableListOf<UncachedEntry>()
+        val uncachedByKey = HashMap<String, UncachedEntry>()
+        val ownedDeferreds = LinkedHashMap<String, CompletableDeferred<String?>>()
+        val awaiting = mutableListOf<AwaitingEntry>()
 
         for (entry in items) {
             val clean = entry.text.trim()
             if (!needsStepDetailTranslation(clean)) continue
             val cKey = detailCacheKey(entry.kind, clean)
-            val hit = if (!force) synchronized(cacheLock) { stepDetailCache[cKey] } else null
-            if (!hit.isNullOrBlank()) {
-                resolved[entry.id] = hit
-            } else {
-                uncached.add(UncachedEntry(entry.copy(text = clean), cKey))
+            val cachedHit: String?
+            val backedOff: Boolean
+            synchronized(cacheLock) {
+                cachedHit = if (!force) stepDetailCache[cKey] else null
+                val exp = stepDetailFailedUntil[cKey] ?: 0L
+                backedOff = !force && now < exp
             }
-        }
-        if (uncached.isEmpty()) return resolved
+            if (!cachedHit.isNullOrBlank()) {
+                resolved[entry.id] = cachedHit
+                continue
+            }
+            if (backedOff) continue
 
-        val chunks = mutableListOf<List<UncachedEntry>>()
-        var cur = mutableListOf<UncachedEntry>()
-        var curChars = 0
-        for (u in uncached) {
-            val len = u.item.text.length
-            if (cur.isNotEmpty() && (cur.size >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + len > STEP_DETAIL_CHUNK_MAX_CHARS)) {
-                chunks.add(cur)
-                cur = mutableListOf()
-                curChars = 0
+            uncachedByKey[cKey]?.let { existing ->
+                existing.extraIds.add(entry.id)
+                continue
             }
-            cur.add(u)
-            curChars += len
+            if (!force) {
+                val created = CompletableDeferred<String?>()
+                val existing = inFlightDetailRequests.putIfAbsent(cKey, created)
+                if (existing != null) {
+                    awaiting.add(AwaitingEntry(entry.id, cKey, existing))
+                    continue
+                }
+                ownedDeferreds[cKey] = created
+            }
+            val rec = UncachedEntry(entry.copy(text = clean), mutableListOf(), cKey)
+            uncachedByKey[cKey] = rec
+            uncached.add(rec)
         }
-        if (cur.isNotEmpty()) chunks.add(cur)
 
-        for (chunk in chunks) {
-            currentCoroutineContext().ensureActive()
-            val stillOpen = when {
-                allowManualGate -> isManualTranslateAvailable()
-                allowSwarmGate -> isSwarmTranslateActive()
-                allowLiveStatusGate -> isLiveStatusTranslateActive()
-                allowAnyContentGate -> isAnyContentTranslateActive()
-                else -> isStepDetailTranslateActive()
+        if (uncached.isNotEmpty()) {
+            val chunks = mutableListOf<List<UncachedEntry>>()
+            var cur = mutableListOf<UncachedEntry>()
+            var curChars = 0
+            for (u in uncached) {
+                val len = u.item.text.length
+                if (cur.isNotEmpty() && (cur.size >= STEP_DETAIL_CHUNK_MAX_ITEMS || curChars + len > STEP_DETAIL_CHUNK_MAX_CHARS)) {
+                    chunks.add(cur)
+                    cur = mutableListOf()
+                    curChars = 0
+                }
+                cur.add(u)
+                curChars += len
             }
-            if (!stillOpen) break
-            val keyById = chunk.associate { it.item.id to it.cacheKey }
-            val res = if (!sourceModule.isNullOrBlank() || !cascadeId.isNullOrBlank()) {
-                client.postAIAssistTranslate(
-                    items = chunk.map { it.item },
-                    targetLang = targetLang,
-                    force = force,
-                    sourceModule = sourceModule,
-                    cascadeId = cascadeId
-                )
-            } else {
-                client.translateStepDetails(
-                    items = chunk.map { it.item },
-                    targetLang = targetLang,
-                    force = force
-                )
-            }
-            currentCoroutineContext().ensureActive()
-            res.getOrNull()?.translations?.forEach { (id, tr) ->
-                val cleanTr = tr.trim()
-                if (cleanTr.isNotEmpty()) {
-                    resolved[id] = cleanTr
-                    keyById[id]?.let { cKey ->
-                        synchronized(cacheLock) {
-                            stepDetailCache[cKey] = cleanTr
+            if (cur.isNotEmpty()) chunks.add(cur)
+
+            val translatedByKey = HashMap<String, String>()
+            var wasCanceled = false
+            try {
+                for (chunk in chunks) {
+                    currentCoroutineContext().ensureActive()
+                    val stillOpen = when {
+                        allowManualGate -> isManualTranslateAvailable()
+                        allowSwarmGate -> isSwarmTranslateActive()
+                        allowLiveStatusGate -> isLiveStatusTranslateActive()
+                        allowAnyContentGate -> isAnyContentTranslateActive()
+                        else -> isStepDetailTranslateActive()
+                    }
+                    if (!stillOpen) break
+                    val res = if (!sourceModule.isNullOrBlank() || !cascadeId.isNullOrBlank()) {
+                        client.postAIAssistTranslate(
+                            items = chunk.map { it.item },
+                            targetLang = targetLang,
+                            force = force,
+                            sourceModule = sourceModule,
+                            cascadeId = cascadeId
+                        )
+                    } else {
+                        client.translateStepDetails(
+                            items = chunk.map { it.item },
+                            targetLang = targetLang,
+                            force = force
+                        )
+                    }
+                    currentCoroutineContext().ensureActive()
+                    val map = res.getOrNull()?.translations
+                    val failExp = System.currentTimeMillis() + STEP_DETAIL_FAIL_BACKOFF_MS
+                    synchronized(cacheLock) {
+                        for (u in chunk) {
+                            val cleanTr = map?.get(u.item.id)?.trim().orEmpty()
+                            if (cleanTr.isNotEmpty()) {
+                                resolved[u.item.id] = cleanTr
+                                for (eid in u.extraIds) resolved[eid] = cleanTr
+                                stepDetailCache[u.cacheKey] = cleanTr
+                                stepDetailFailedUntil.remove(u.cacheKey)
+                                translatedByKey[u.cacheKey] = cleanTr
+                            } else {
+                                stepDetailFailedUntil[u.cacheKey] = failExp
+                            }
+                        }
+                        if (stepDetailFailedUntil.size > 800) {
+                            val ts = System.currentTimeMillis()
+                            stepDetailFailedUntil.entries.removeAll { it.value <= ts }
                         }
                     }
+                }
+            } catch (ce: CancellationException) {
+                wasCanceled = true
+                throw ce
+            } finally {
+                for ((cKey, def) in ownedDeferreds) {
+                    inFlightDetailRequests.remove(cKey, def)
+                    def.complete(if (wasCanceled) null else translatedByKey[cKey])
+                }
+            }
+        }
+
+        if (awaiting.isNotEmpty()) {
+            for (a in awaiting) {
+                currentCoroutineContext().ensureActive()
+                val tr = runCatching { a.deferred.await() }.getOrNull()
+                    ?: synchronized(cacheLock) { stepDetailCache[a.cacheKey] }
+                if (!tr.isNullOrBlank()) {
+                    resolved[a.id] = tr
                 }
             }
         }

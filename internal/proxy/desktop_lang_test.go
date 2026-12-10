@@ -546,6 +546,11 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		`const IS_TH = UI_LANG_NORM === "th"`,
 		"mgy-ai-builtin-notice",
 		"GetModelResponse",
+		// Cost & storm-prevention contracts (local zero-token templates, 10m backoff, true tail debounce)
+		"RE_LOCAL_DURATION_LABEL",
+		"RE_LOCAL_COUNT_LABEL",
+		"FAIL_BACKOFF_MS",
+		"st.lastTailText",
 	} {
 		if !strings.Contains(js, want) {
 			t.Fatalf("desktop_ai_assist.js missing expected contract %q", want)

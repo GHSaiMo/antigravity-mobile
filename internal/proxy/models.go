@@ -170,6 +170,8 @@ type modelRegistry struct {
 	officialDef         string        // vendor's defaultAgentModelId
 	byID                map[string]ModelOption      // every named model, keyed by lower-case id
 	byEnum              map[string]ModelOption      // enum -> preferred option (never overwritten by synthetic orchestrator specs)
+	internalByID        map[string]ModelOption      // internal/non-picker models (e.g. Flash Lite) for stateless AI Assist
+	unavailableIDs      map[string]bool             // lower-case IDs marked Unavailable or Disabled by upstream
 	orchSpecs           map[string]orchestratorSpec // lower-case synthetic orchestrator id -> spec
 	orchByPlannerEnum   map[string]string           // planner enum -> synthetic orchestrator id (for planExecute trajectory reverse-lookup)
 	orchRoles           *orchestratorRoles          // Mendel orchestrator/executor roles from the last refresh
@@ -435,6 +437,50 @@ func buildModelTables(raw map[string]upstreamModel, curatedIDs []string) (option
 	return options, byID, byEnum
 }
 
+// buildAuxiliaryModelTables captures internal lightweight models (e.g. Flash Lite) and
+// hard-unavailable/disabled model IDs from GetAvailableModels so stateless AI Assist never
+// skips internal Flash Lite models or accidentally selects a retired/unavailable model.
+func buildAuxiliaryModelTables(raw map[string]upstreamModel) (internalByID map[string]ModelOption, unavailableIDs map[string]bool) {
+	internalByID = make(map[string]ModelOption)
+	unavailableIDs = make(map[string]bool)
+	for id, m := range raw {
+		lowerID := strings.ToLower(strings.TrimSpace(id))
+		if lowerID == "" {
+			continue
+		}
+		isUnavail := isUnavailableModelTag(m.TagTitle) || m.Disabled || strings.HasSuffix(lowerID, "-disabled")
+		if isUnavail {
+			unavailableIDs[lowerID] = true
+			continue
+		}
+		if m.IsInternal && strings.TrimSpace(m.Model) != "" && !strings.HasPrefix(lowerID, "chat_") {
+			name := normalizeModelDisplayName(m.DisplayName)
+			if name == "" {
+				name = id
+			}
+			internalByID[lowerID] = ModelOption{
+				ID:        id,
+				Name:      name,
+				Provider:  providerOf(m.ModelProvider, id, m.DisplayName),
+				Enum:      strings.TrimSpace(m.Model),
+				Thinking:  m.Thinking,
+				MaxTokens: int64(m.MaxTokens),
+			}
+		}
+	}
+	return internalByID, unavailableIDs
+}
+
+func (r *modelRegistry) setAuxiliaryTablesIfGen(gen uint64, internalByID map[string]ModelOption, unavailableIDs map[string]bool) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.generation != gen {
+		return
+	}
+	r.internalByID = internalByID
+	r.unavailableIDs = unavailableIDs
+}
+
 func (r *modelRegistry) set(options []ModelOption, byID, byEnum map[string]ModelOption, officialDefault string) {
 	r.setWithOrchestrator(options, byID, byEnum, officialDefault, nil, nil)
 }
@@ -518,6 +564,8 @@ func (r *modelRegistry) invalidate() uint64 {
 	r.options = nil
 	r.rawOptions = nil
 	r.officialDef = ""
+	r.internalByID = nil
+	r.unavailableIDs = nil
 	r.orchRoles = nil
 	r.orchExecutorOptions = nil
 	r.lastPreferredExec = ""
@@ -1599,6 +1647,8 @@ func (p *Proxy) refreshLiveModelsForGen(ctx context.Context, port int, token str
 		return nil
 	}
 	liveModels.setWithOrchestratorMetaIfGen(gen, options, rawOptions, byID, byEnum, list.DefaultAgentID, orchSpecs, orchByPlannerEnum, roles, execOptions, preferredExec)
+	internalByID, unavailableIDs := buildAuxiliaryModelTables(list.Models)
+	liveModels.setAuxiliaryTablesIfGen(gen, internalByID, unavailableIDs)
 	return nil
 }
 

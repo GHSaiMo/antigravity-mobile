@@ -47,13 +47,18 @@ type TranslationLogEntry struct {
 	Provider   string                 `json:"provider,omitempty"`
 	Model      string                 `json:"model,omitempty"`
 	Status     string                 `json:"status"` // "ok" | "fallback_ok" | "cache_hit" | "skipped" | "error"
-	Requested  int                    `json:"requested"`
-	CacheHits  int                    `json:"cacheHits"`
-	Translated int                    `json:"translated"`
-	DurationMs int64                  `json:"durationMs"`
-	Force      bool                   `json:"force,omitempty"`
-	Error      string                 `json:"error,omitempty"`
-	Samples    []TranslationLogSample `json:"samples,omitempty"`
+	Requested        int                    `json:"requested"`
+	CacheHits        int                    `json:"cacheHits"`
+	Translated       int                    `json:"translated"`
+	DurationMs       int64                  `json:"durationMs"`
+	LLMCalls         int                    `json:"llmCalls,omitempty"`
+	PromptTokens     int                    `json:"promptTokens,omitempty"`
+	CompletionTokens int                    `json:"completionTokens,omitempty"`
+	ReasoningTokens  int                    `json:"reasoningTokens,omitempty"`
+	CachedTokens     int                    `json:"cachedTokens,omitempty"`
+	Force            bool                   `json:"force,omitempty"`
+	Error            string                 `json:"error,omitempty"`
+	Samples          []TranslationLogSample `json:"samples,omitempty"`
 }
 
 type TranslationLogsResponse struct {
@@ -372,6 +377,11 @@ func (p *Proxy) recordTranslationLog(entry TranslationLogEntry) {
 			"requested", entry.Requested,
 			"cache_hits", entry.CacheHits,
 			"translated", entry.Translated,
+			"llm_calls", entry.LLMCalls,
+			"prompt_tokens", entry.PromptTokens,
+			"completion_tokens", entry.CompletionTokens,
+			"reasoning_tokens", entry.ReasoningTokens,
+			"cached_tokens", entry.CachedTokens,
 			"duration_ms", entry.DurationMs,
 		)
 	}
