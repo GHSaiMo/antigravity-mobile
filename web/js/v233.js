@@ -819,6 +819,11 @@
     const cid = cascadeId || (typeof activeCascadeId !== "undefined" ? activeCascadeId : "");
     if (!streamEl || !cid) {
       document.getElementById("btw-branch-origin-banner")?.classList.add("hidden");
+      if (streamEl) {
+        if (streamEl.dataset) delete streamEl.dataset.branchDecorAppliedSig;
+        streamEl._branchDecorFirstEl = null;
+        streamEl._branchDecorLastEl = null;
+      }
       return;
     }
 
@@ -834,17 +839,26 @@
         existingBanner.classList.add("hidden");
       }
       if (streamEl.dataset) delete streamEl.dataset.branchDecorAppliedSig;
+      streamEl._branchDecorFirstEl = null;
+      streamEl._branchDecorLastEl = null;
       return;
     }
 
     const childCount = typeof streamEl.childElementCount === "number"
       ? streamEl.childElementCount
       : (streamEl.children ? streamEl.children.length : 0);
-    const firstChildId = streamEl.firstElementChild?.id || "";
-    const lastChildId = streamEl.lastElementChild?.id || "";
+    const firstEl = streamEl.firstElementChild || null;
+    const lastEl = streamEl.lastElementChild || null;
+    const firstChildId = firstEl?.id || "";
+    const lastChildId = lastEl?.id || "";
     const expandedFlag = branchOrigin ? (sharedExpandedByCascade.get(cid) ? 1 : 0) : 0;
     const fastDecorSig = `${cid}|${branchDecorRev}|${expandedFlag}|${childCount}|${firstChildId}|${lastChildId}`;
-    if (streamEl.dataset && streamEl.dataset.branchDecorAppliedSig === fastDecorSig) {
+    if (
+      streamEl.dataset &&
+      streamEl.dataset.branchDecorAppliedSig === fastDecorSig &&
+      streamEl._branchDecorFirstEl === firstEl &&
+      streamEl._branchDecorLastEl === lastEl
+    ) {
       return;
     }
 
@@ -1072,9 +1086,13 @@
       if (hasBranchOrigin || hasSideQuestions) {
         streamEl.dataset.hasBranchDecor = "1";
         streamEl.dataset.branchDecorAppliedSig = fastDecorSig;
+        streamEl._branchDecorFirstEl = firstEl;
+        streamEl._branchDecorLastEl = lastEl;
       } else {
         delete streamEl.dataset.hasBranchDecor;
         delete streamEl.dataset.branchDecorAppliedSig;
+        streamEl._branchDecorFirstEl = null;
+        streamEl._branchDecorLastEl = null;
       }
     }
   }

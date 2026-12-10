@@ -884,24 +884,36 @@ test("PERF-03 v233.js fast-skips unchanged branch decorations, bounds caches, an
   };
   vm.runInNewContext(v233Src, ctx, { filename: "web/js/v233.js#perf03" });
 
-  // 1. applyBranchDecorations skips rescanning streamEl.children when fastDecorSig matches
+  // 1. applyBranchDecorations skips rescanning streamEl.children when fastDecorSig + node refs match,
+  //    but immediately re-decorates after an innerHTML rebuild even with identical childCount & IDs
   ctx.window.V233.syncBranchState("cid-b", { branchOrigin: { parentCascadeId: "parent-1", forkStepIndex: 2 }, sideQuestions: [] }, { deferApply: true });
   let childReads = 0;
-  const row0 = { id: "row-0", classList: makeClassList(["message-row"]), dataset: { stepIndex: "0" }, getAttribute: () => "0", querySelector: () => null, insertBefore() {} };
+  let currentRows = [
+    { id: "row-0", classList: makeClassList(["message-row"]), dataset: { stepIndex: "0" }, getAttribute: () => "0", querySelector: () => null, insertBefore() {} },
+  ];
   const fakeStream = {
     dataset: {},
-    childElementCount: 1,
-    firstElementChild: row0,
-    lastElementChild: row0,
+    get childElementCount() { return currentRows.length; },
+    get firstElementChild() { return currentRows[0] || null; },
+    get lastElementChild() { return currentRows[currentRows.length - 1] || null; },
     querySelectorAll: () => [],
     insertBefore() {},
-    get children() { childReads++; return [row0]; },
+    get children() { childReads++; return currentRows; },
   };
   ctx.window.V233.applyBranchDecorations(fakeStream, "cid-b");
   const readsAfterFirst = childReads;
   assert.ok(readsAfterFirst >= 1);
+  assert.equal(currentRows[0].classList.contains("branch-shared-hidden"), true, "initial render must decorate shared prefix row");
   ctx.window.V233.applyBranchDecorations(fakeStream, "cid-b");
-  assert.equal(childReads, readsAfterFirst, "unchanged fastDecorSig must skip rescanning streamEl.children");
+  assert.equal(childReads, readsAfterFirst, "unchanged fastDecorSig + DOM refs must skip rescanning streamEl.children");
+
+  // Simulate full streamEl.innerHTML rebuild with fresh DOM nodes carrying identical childCount & row ID
+  currentRows = [
+    { id: "row-0", classList: makeClassList(["message-row"]), dataset: { stepIndex: "0" }, getAttribute: () => "0", querySelector: () => null, insertBefore() {} },
+  ];
+  ctx.window.V233.applyBranchDecorations(fakeStream, "cid-b");
+  assert.ok(childReads > readsAfterFirst, "innerHTML rebuild with fresh DOM nodes must invalidate fastDecorSig");
+  assert.equal(currentRows[0].classList.contains("branch-shared-hidden"), true, "rebuilt DOM row must receive branch decorations");
 
   // 2. openMediaPreviewModal ignores stale HEAD response after newer open
   ctx.window.V233.openMediaPreviewModal("old.mp4", "old.mp4");
