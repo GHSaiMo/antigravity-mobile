@@ -6,6 +6,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"antigravity-mobile/internal/inspector"
@@ -125,6 +126,8 @@ func TestUpstreamLaunchBlockedInStrictProfileModeWithoutExplicitDesktopPath(t *t
 	t.Setenv("MGY_DESKTOP_APP_PATH", "")
 	t.Setenv("MULTIGRAVITY_DESKTOP_APP_PATH", "")
 	t.Setenv("MGY_ALLOW_REMOTE_LAUNCH", "1")
+	launcherDir := t.TempDir()
+	t.Cleanup(inspector.SetProfileLauncherSearchDirsForTest([]string{launcherDir}))
 
 	insp := inspector.NewInspector(0)
 	p := NewProxy(insp)
@@ -164,9 +167,52 @@ func TestUpstreamLaunchBlockedInStrictProfileModeWithoutExplicitDesktopPath(t *t
 	}
 
 	// When a profile-specific MGY_DESKTOP_APP_PATH is explicitly configured, remote launch is permitted.
-	t.Setenv("MGY_DESKTOP_APP_PATH", "/Applications/Antigravity-work.app")
+	// On macOS it must be a launcher bundle, never one carrying Google's bundle identifier.
+	workLauncher := writeProxyTestBundle(t, launcherDir, "Antigravity work", "local.work.launcher", "")
+	t.Setenv("MGY_DESKTOP_APP_PATH", workLauncher)
 	capAllowed := p.inspectUpstreamLaunchCapability(false)
 	if !capAllowed.CanLaunch || capAllowed.Target != "desktop" {
 		t.Fatalf("expected CanLaunch=true with explicit MGY_DESKTOP_APP_PATH, got %+v", capAllowed)
 	}
+
+	if runtime.GOOS != "darwin" {
+		return
+	}
+	primary := writeProxyTestBundle(t, t.TempDir(), "Antigravity", inspector.GoogleAntigravityBundleID, "")
+	t.Setenv("MGY_DESKTOP_APP_PATH", primary)
+	if c := p.inspectUpstreamLaunchCapability(false); c.CanLaunch || c.Reason != "profile_remote_launch_disabled" {
+		t.Fatalf("explicit primary Antigravity.app must be refused in strict mode, got %+v", c)
+	}
+
+	// Without an explicit path, the unique launcher declaring MGYProfile=work is used; a second one fails closed.
+	t.Setenv("MGY_DESKTOP_APP_PATH", "")
+	writeProxyTestBundle(t, launcherDir, "Antigravity work 2", "local.work.launcher2", "work")
+	if c := p.inspectUpstreamLaunchCapability(false); !c.CanLaunch {
+		t.Fatalf("expected discovered MGYProfile launcher to allow launch, got %+v", c)
+	}
+	writeProxyTestBundle(t, launcherDir, "Antigravity work 3", "local.work.launcher3", "work")
+	if c := p.inspectUpstreamLaunchCapability(false); c.CanLaunch || c.Reason != "profile_remote_launch_disabled" {
+		t.Fatalf("expected two launchers for one profile to fail closed, got %+v", c)
+	}
+}
+
+func writeProxyTestBundle(t *testing.T, dir, name, bundleID, profile string) string {
+	t.Helper()
+	app := filepath.Join(dir, name+".app")
+	if err := os.MkdirAll(filepath.Join(app, "Contents"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	body := "<key>CFBundleIdentifier</key><string>" + bundleID + "</string>"
+	if profile != "" {
+		body += "<key>MGYProfile</key><string>" + profile + "</string>"
+	}
+	plist := `<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict>` + body + `</dict></plist>`
+	if err := os.WriteFile(filepath.Join(app, "Contents", "Info.plist"), []byte(plist), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	resolved, err := filepath.EvalSymlinks(app)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return resolved
 }

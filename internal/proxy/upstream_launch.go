@@ -233,9 +233,11 @@ func (p *Proxy) inspectUpstreamLaunchCapability(allowCache bool) UpstreamLaunchC
 	}
 
 	// Guard against accidentally waking the primary default Antigravity app or an unscoped CLI
-	// when running under strict profile/data-dir pinning without an explicit MGY_DESKTOP_APP_PATH.
+	// under strict profile/data-dir pinning: only a validated per-profile launcher may be opened
+	// (on macOS: an explicit MGY_DESKTOP_APP_PATH or the unique bundle declaring MGYProfile, never
+	// com.google.antigravity; elsewhere: an explicit MGY_DESKTOP_APP_PATH).
 	if config.StrictAntigravityDataDirEnabled() {
-		if config.GetDesktopAppPath() == "" {
+		if inspector.CachedStrictDesktopLaunchTarget().Path == "" {
 			return UpstreamLaunchCapability{
 				CanLaunch: false,
 				Target:    "desktop",
@@ -467,20 +469,20 @@ func formatUpstreamLaunchErrorMessage(uiLang, code string) string {
 	case "profile_remote_launch_disabled":
 		return i18n.T14For(
 			uiLang,
-			"当前网关处于 --profile / 严格目录隔离模式，已禁用默认远程拉起以防误唤醒主账号；请在本地启动对应隔离实例，或在 profile 的 .env 中显式配置 MGY_DESKTOP_APP_PATH",
-			"目前閘道處於 --profile / 嚴格目錄隔離模式，已停用預設遠端啟動以防誤喚醒主帳號；請在本機啟動對應隔離實例，或在 profile 的 .env 中明確設定 MGY_DESKTOP_APP_PATH",
-			"Remote desktop launch is disabled in isolated --profile / strict data-dir mode to avoid waking the primary default Antigravity instance. Start the target profile locally or configure MGY_DESKTOP_APP_PATH in the profile's .env.",
-			"分離 --profile / 厳格データディレクトリモードでは、既定のメイン Antigravity を誤起動しないようリモート起動を無効化しています。対象プロファイルをローカルで起動するか、プロファイルの .env で MGY_DESKTOP_APP_PATH を指定してください。",
-			"Yalıtılmış --profile / katı veri dizini modunda varsayılan ana Antigravity örneğini yanlışlıkla uyandırmamak için uzaktan başlatma devre dışı bırakıldı. Hedef profili yerel olarak başlatın veya profilin .env dosyasında MGY_DESKTOP_APP_PATH tanımlayın.",
-			"Khởi chạy desktop từ xa bị tắt trong chế độ --profile / ghim thư mục nghiêm ngặt để tránh mở nhầm tài khoản chính. Hãy khởi chạy profile mục tiêu trên máy hoặc đặt MGY_DESKTOP_APP_PATH trong .env của profile.",
-			"격리된 --profile / 엄격한 데이터 디렉터리 모드에서는 기본 주 계정의 Antigravity가 실수로 실행되지 않도록 원격 실행이 비활성화되어 있습니다. 대상 프로필을 로컬에서 시작하거나 프로필 .env에 MGY_DESKTOP_APP_PATH를 설정하세요.",
-			"A inicialização remota está desativada no modo isolado --profile / diretório estrito para evitar abrir a instância principal por engano. Inicie o perfil localmente ou defina MGY_DESKTOP_APP_PATH no .env do perfil.",
-			"Удалённый запуск отключён в изолированном режиме --profile / строгой привязки каталога, чтобы случайно не запустить основной экземпляр Antigravity. Запустите нужный профиль локально или задайте MGY_DESKTOP_APP_PATH в .env профиля.",
-			"El inicio remoto está desactivado en modo aislado --profile / directorio estricto para evitar abrir por error la instancia principal. Inicia el perfil localmente o configura MGY_DESKTOP_APP_PATH en el .env del perfil.",
-			"Der Fernstart ist im isolierten --profile- / Strict-Data-Dir-Modus deaktiviert, um nicht versehentlich die primäre Antigravity-Instanz zu starten. Starte das Zielprofil lokal oder setze MGY_DESKTOP_APP_PATH in der Profil-.env.",
-			"Le lancement à distance est désactivé en mode isolé --profile / répertoire strict afin d'éviter de réveiller l'instance principale par erreur. Démarrez le profil localement ou configurez MGY_DESKTOP_APP_PATH dans le .env du profil.",
-			"Peluncuran jarak jauh dinonaktifkan dalam mode terisolasi --profile / direktori ketat agar tidak salah membuka instans utama Antigravity. Jalankan profil target secara lokal atau atur MGY_DESKTOP_APP_PATH di .env profil.",
-			"ปิดใช้งานการเปิดแอปจากระยะไกลในโหมดแยก --profile / โฟลเดอร์เข้มงวด เพื่อป้องกันการเปิดบัญชีหลักโดยไม่ได้ตั้งใจ กรุณาเปิดโปรไฟล์เป้าหมายบนเครื่องหรือตั้งค่า MGY_DESKTOP_APP_PATH ในไฟล์ .env ของโปรไฟล์",
+			"当前网关处于 --profile / 严格目录隔离模式，只能拉起该分身自己的启动器，不会打开主应用（com.google.antigravity）；请为该 profile 保留唯一一个在 Info.plist 中声明 MGYProfile 的启动器，或在 profile 的 .env 中用 MGY_DESKTOP_APP_PATH 指定启动器",
+			"目前閘道處於 --profile / 嚴格目錄隔離模式，只能啟動該分身自己的啟動器，不會開啟主應用程式（com.google.antigravity）；請為該 profile 保留唯一一個在 Info.plist 中宣告 MGYProfile 的啟動器，或在 profile 的 .env 中用 MGY_DESKTOP_APP_PATH 指定啟動器",
+			"In isolated --profile / strict data-dir mode the gateway only opens this profile's own launcher, never the primary Antigravity app (com.google.antigravity). Keep exactly one launcher whose Info.plist declares MGYProfile for this profile, or set MGY_DESKTOP_APP_PATH to the launcher in the profile's .env.",
+			"分離 --profile / 厳格データディレクトリモードでは、このプロファイル専用のランチャーだけを起動し、メインの Antigravity（com.google.antigravity）は開きません。Info.plist で MGYProfile を宣言したランチャーをこのプロファイルに 1 つだけ置くか、プロファイルの .env で MGY_DESKTOP_APP_PATH にランチャーを指定してください。",
+			"Yalıtılmış --profile / katı veri dizini modunda ağ geçidi yalnızca bu profilin kendi başlatıcısını açar, ana Antigravity uygulamasını (com.google.antigravity) asla açmaz. Bu profil için Info.plist dosyasında MGYProfile bildiren tek bir başlatıcı bırakın veya profilin .env dosyasında MGY_DESKTOP_APP_PATH ile başlatıcıyı belirtin.",
+			"Ở chế độ --profile / ghim thư mục nghiêm ngặt, gateway chỉ mở trình khởi chạy riêng của profile này, không bao giờ mở ứng dụng Antigravity chính (com.google.antigravity). Hãy giữ đúng một trình khởi chạy khai báo MGYProfile trong Info.plist cho profile này, hoặc đặt MGY_DESKTOP_APP_PATH trỏ tới trình khởi chạy trong .env của profile.",
+			"격리된 --profile / 엄격한 데이터 디렉터리 모드에서는 이 프로필 전용 런처만 실행하며 기본 Antigravity 앱(com.google.antigravity)은 열지 않습니다. Info.plist에 MGYProfile을 선언한 런처를 이 프로필에 하나만 두거나, 프로필 .env에서 MGY_DESKTOP_APP_PATH로 런처를 지정하세요.",
+			"No modo isolado --profile / diretório estrito, o gateway só abre o inicializador próprio deste perfil, nunca o app principal do Antigravity (com.google.antigravity). Mantenha exatamente um inicializador cujo Info.plist declare MGYProfile para este perfil, ou defina MGY_DESKTOP_APP_PATH com o inicializador no .env do perfil.",
+			"В изолированном режиме --profile / строгой привязки каталога шлюз открывает только собственный лаунчер этого профиля и никогда не открывает основное приложение Antigravity (com.google.antigravity). Оставьте ровно один лаунчер, в Info.plist которого указан MGYProfile для этого профиля, или задайте путь к лаунчеру в MGY_DESKTOP_APP_PATH в .env профиля.",
+			"En modo aislado --profile / directorio estricto, el gateway solo abre el lanzador propio de este perfil, nunca la app principal de Antigravity (com.google.antigravity). Deja exactamente un lanzador cuyo Info.plist declare MGYProfile para este perfil, o define MGY_DESKTOP_APP_PATH con el lanzador en el .env del perfil.",
+			"Im isolierten --profile- / Strict-Data-Dir-Modus öffnet das Gateway nur den eigenen Launcher dieses Profils, niemals die Haupt-App von Antigravity (com.google.antigravity). Behalte genau einen Launcher, dessen Info.plist MGYProfile für dieses Profil angibt, oder setze MGY_DESKTOP_APP_PATH in der Profil-.env auf den Launcher.",
+			"En mode isolé --profile / répertoire strict, la passerelle n'ouvre que le lanceur propre à ce profil, jamais l'application principale Antigravity (com.google.antigravity). Gardez un seul lanceur dont l'Info.plist déclare MGYProfile pour ce profil, ou définissez MGY_DESKTOP_APP_PATH sur le lanceur dans le .env du profil.",
+			"Dalam mode terisolasi --profile / direktori ketat, gateway hanya membuka peluncur milik profil ini, tidak pernah aplikasi utama Antigravity (com.google.antigravity). Sisakan tepat satu peluncur yang Info.plist-nya mendeklarasikan MGYProfile untuk profil ini, atau atur MGY_DESKTOP_APP_PATH ke peluncur tersebut di .env profil.",
+			"ในโหมดแยก --profile / โฟลเดอร์เข้มงวด เกตเวย์จะเปิดเฉพาะตัวเปิดแอปของโปรไฟล์นี้เท่านั้น และจะไม่เปิดแอป Antigravity หลัก (com.google.antigravity) กรุณาเก็บตัวเปิดแอปที่ประกาศ MGYProfile ใน Info.plist ไว้สำหรับโปรไฟล์นี้เพียงตัวเดียว หรือกำหนด MGY_DESKTOP_APP_PATH ให้ชี้ไปที่ตัวเปิดแอปในไฟล์ .env ของโปรไฟล์",
 		)
 	case "headless_hub":
 		return i18n.T14For(

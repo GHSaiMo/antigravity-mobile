@@ -196,6 +196,7 @@ func TestDesktopLauncherBlockedInStrictProfileMode(t *testing.T) {
 	t.Setenv("MULTIGRAVITY_PROFILE", "")
 	t.Setenv("MGY_DESKTOP_APP_PATH", "")
 	t.Setenv("MULTIGRAVITY_DESKTOP_APP_PATH", "")
+	t.Cleanup(SetProfileLauncherSearchDirsForTest([]string{t.TempDir()}))
 
 	capInfo := ProbeDesktopLaunchCapability()
 	if capInfo.CanLaunch || capInfo.Reason != LaunchReasonProfileIsolated {

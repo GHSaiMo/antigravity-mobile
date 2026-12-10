@@ -52,3 +52,40 @@ func TestLaunchDesktopAppDarwin_BackgroundAndSessionError(t *testing.T) {
 		t.Fatalf("expected ErrDesktopGUISessionUnavailable, got %v", err)
 	}
 }
+
+// The capability answer may be cached, but the bundle handed to `open` is always re-validated.
+func TestLaunchDesktopAppDarwin_StrictLaunchRevalidatesTarget(t *testing.T) {
+	apps := realDir(t)
+	t.Cleanup(SetProfileLauncherSearchDirsForTest([]string{apps}))
+	enableStrictTargetCacheForTest(t)
+	setStrictProfileEnv(t, "work", "")
+	launcher := writeTestBundle(t, apps, "Antigravity work", launcherDict("local.work", "work"))
+
+	origRunner := darwinOpenRunner
+	t.Cleanup(func() { darwinOpenRunner = origRunner })
+	var opened []string
+	darwinOpenRunner = func(_ context.Context, args ...string) ([]byte, error) {
+		opened = append([]string(nil), args...)
+		return nil, nil
+	}
+
+	if c := ProbeDesktopLaunchCapability(); !c.CanLaunch || c.AppPath != launcher {
+		t.Fatalf("ProbeDesktopLaunchCapability() = %+v, want launcher %s", c, launcher)
+	}
+	if err := LaunchDesktopApp(DesktopLaunchOptions{Background: true}); err != nil {
+		t.Fatalf("LaunchDesktopApp() error = %v", err)
+	}
+	if got := strings.Join(opened, " "); got != "-g -a "+launcher {
+		t.Fatalf("open args = %q, want the profile launcher", got)
+	}
+
+	// The launcher turns into a Google-ID bundle after the capability answer was cached.
+	writeTestBundle(t, apps, "Antigravity work", launcherDict(GoogleAntigravityBundleID, "work"))
+	opened = nil
+	if err := LaunchDesktopApp(DesktopLaunchOptions{Background: true}); !errors.Is(err, ErrDesktopProfileIsolated) {
+		t.Fatalf("LaunchDesktopApp() err = %v, want ErrDesktopProfileIsolated", err)
+	}
+	if opened != nil {
+		t.Fatalf("open must not run for a re-validated primary bundle, got %v", opened)
+	}
+}

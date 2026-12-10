@@ -37,7 +37,11 @@ type cliInstance struct {
 	Sources     []string               `json:"sources"` // "default" | "gateway" | "paragravity"
 	Gateway     cliInstanceGateway     `json:"gateway"`
 	Antigravity cliInstanceAntigravity `json:"antigravity"`
-	Warnings    []string               `json:"warnings"`
+	// LauncherPath is the per-profile desktop launcher remote wake would open (macOS, named profiles
+	// only): the profile's own MGY_DESKTOP_APP_PATH when it passes the strict checks, else the unique
+	// bundle declaring MGYProfile=<profile>. "" when there is none.
+	LauncherPath string   `json:"launcher_path"`
+	Warnings     []string `json:"warnings"`
 }
 
 type cliInstanceGateway struct {
@@ -65,6 +69,10 @@ type cliInstanceAntigravity struct {
 const (
 	instWarnAGUnresolved = "antigravity_data_dir_unresolved"
 	instWarnAGMissing    = "antigravity_data_dir_missing"
+	// MGY_DESKTOP_APP_PATH in the profile's .env is set but strict mode would refuse it.
+	instWarnLauncherRejected = "profile_launcher_rejected"
+	// Several launchers declare this profile; remote wake stays disabled until one is chosen.
+	instWarnLauncherAmbiguous = "profile_launcher_ambiguous"
 )
 
 type instancesDeps struct {
@@ -75,10 +83,13 @@ type instancesDeps struct {
 	probeLockHeld func(dataDir string) (held bool, exists bool)
 	readRuntime   func(dataDir string) (*gatewayRuntimeMetadata, bool)
 	probeDaemon   func(agDataDir string) inspector.DaemonDirStatus
+	// Launcher lookup (nil discoverLaunchers disables it, as on non-macOS hosts).
+	discoverLaunchers     func() map[string][]string
+	checkExplicitLauncher func(path, profile string) inspector.ProfileLauncherResolution
 }
 
 func defaultInstancesDeps() instancesDeps {
-	return instancesDeps{
+	deps := instancesDeps{
 		stdout:        os.Stdout,
 		stderr:        os.Stderr,
 		now:           time.Now,
@@ -87,6 +98,11 @@ func defaultInstancesDeps() instancesDeps {
 		readRuntime:   readRuntimeMetadata,
 		probeDaemon:   inspector.ProbeDaemonDir,
 	}
+	if inspector.ProfileLauncherDiscoverySupported() {
+		deps.discoverLaunchers = inspector.DiscoverProfileLaunchers
+		deps.checkExplicitLauncher = inspector.CheckExplicitProfileLauncher
+	}
+	return deps
 }
 
 func runInstancesCmd(args []string, opts globalCLIOptions) {
@@ -179,8 +195,15 @@ func collectInstancesData(deps instancesDeps) cliInstancesData {
 		names = append(names, active)
 	}
 	sort.Strings(names)
+	var launchers map[string][]string
+	if deps.discoverLaunchers != nil && len(names) > 0 {
+		launchers = deps.discoverLaunchers()
+	}
 	for _, p := range names {
 		inst := collectInstance(p, active, deps)
+		if deps.discoverLaunchers != nil {
+			resolveInstanceLauncher(&inst, launchers, deps)
+		}
 		inst.Sources = []string{}
 		if gwSet[p] {
 			inst.Sources = append(inst.Sources, "gateway")
@@ -191,6 +214,31 @@ func collectInstancesData(deps instancesDeps) cliInstancesData {
 		data.Instances = append(data.Instances, inst)
 	}
 	return data
+}
+
+// resolveInstanceLauncher fills launcher_path the way a strict gateway for that profile would choose
+// its launch target, reading MGY_DESKTOP_APP_PATH from the profile's own .env (never from this process).
+func resolveInstanceLauncher(inst *cliInstance, launchers map[string][]string, deps instancesDeps) {
+	if inst.Profile == "" {
+		return
+	}
+	explicit := ""
+	if inst.Gateway.DataDir != "" {
+		explicit = strings.Trim(config.ReadEnvFileValue(filepath.Join(inst.Gateway.DataDir, ".env"), "MGY_DESKTOP_APP_PATH", "MULTIGRAVITY_DESKTOP_APP_PATH"), `"'`)
+	}
+	var res inspector.ProfileLauncherResolution
+	if explicit != "" && deps.checkExplicitLauncher != nil {
+		res = deps.checkExplicitLauncher(explicit, inst.Profile)
+		if res.Path == "" {
+			inst.Warnings = append(inst.Warnings, instWarnLauncherRejected)
+		}
+	} else {
+		res = inspector.PickProfileLauncher(launchers[inst.Profile])
+		if res.Problem == inspector.LauncherProblemAmbiguous {
+			inst.Warnings = append(inst.Warnings, instWarnLauncherAmbiguous)
+		}
+	}
+	inst.LauncherPath = res.Path
 }
 
 func collectInstance(profile, active string, deps instancesDeps) cliInstance {
@@ -357,6 +405,9 @@ func printInstancesHuman(w io.Writer, d cliInstancesData) {
 		)
 		if inst.Antigravity.DataDir != "" {
 			_, _ = fmt.Fprintf(w, "    %s [%s]\n", inst.Antigravity.DataDir, inst.Antigravity.Source)
+		}
+		if inst.LauncherPath != "" {
+			_, _ = fmt.Fprintf(w, "    launcher: %s\n", inst.LauncherPath)
 		}
 		for _, warn := range inst.Warnings {
 			_, _ = fmt.Fprintf(w, "    ⚠️  %s\n", warn)

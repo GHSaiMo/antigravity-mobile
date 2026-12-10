@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"antigravity-mobile/internal/config"
 )
 
 var darwinOpenRunner = func(ctx context.Context, args ...string) ([]byte, error) {
@@ -15,11 +17,15 @@ var darwinOpenRunner = func(ctx context.Context, args ...string) ([]byte, error)
 }
 
 func probeDesktopLaunchCapabilityOS() DesktopLaunchCapability {
-	appPath := DetectDesktopAppPath()
+	appPath := desktopLaunchAppPath(false)
 	if appPath == "" {
+		reason := LaunchReasonAppNotFound
+		if config.StrictAntigravityDataDirEnabled() {
+			reason = LaunchReasonProfileIsolated
+		}
 		return DesktopLaunchCapability{
 			CanLaunch: false,
-			Reason:    LaunchReasonAppNotFound,
+			Reason:    reason,
 		}
 	}
 	if _, err := exec.LookPath("open"); err != nil {
@@ -55,8 +61,11 @@ func classifyDarwinOpenError(err error, out string) error {
 }
 
 func launchDesktopAppOS(opts DesktopLaunchOptions) error {
-	appPath := DetectDesktopAppPath()
+	appPath := desktopLaunchAppPath(true)
 	if appPath == "" {
+		if config.StrictAntigravityDataDirEnabled() {
+			return ErrDesktopProfileIsolated
+		}
 		return ErrDesktopAppNotFound
 	}
 

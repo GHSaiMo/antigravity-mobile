@@ -246,3 +246,79 @@ func TestCollectInstanceDefaultEnvMissingWarningAndInvalidProfileFailClosed(t *t
 		t.Fatalf("invalid profile must fail closed without falling back to default data dir: %+v", bad)
 	}
 }
+
+func TestCollectInstancesLauncherPath(t *testing.T) {
+	home, deps, out := setupInstancesFixture(t)
+	workGW := filepath.Join(home, ".multigravity", "profiles", "work")
+	writeFileT(t, filepath.Join(workGW, ".env"), "MGY_ANTIGRAVITY_DATA_DIR=\"~/custom-ag\"\nMGY_DESKTOP_APP_PATH=\"/Applications/Antigravity.app\"\n")
+
+	discoverCalls := 0
+	deps.discoverLaunchers = func() map[string][]string {
+		discoverCalls++
+		return map[string][]string{
+			"zwe":  {"/Applications/Antigravity zwe.app"},
+			"lab":  {"/Users/alice/Applications/Antigravity lab.app", "/Applications/Antigravity lab.app"},
+			"work": {"/Applications/Antigravity work.app"},
+		}
+	}
+	var checked []string
+	deps.checkExplicitLauncher = func(path, profile string) inspector.ProfileLauncherResolution {
+		checked = append(checked, profile+"="+path)
+		return inspector.ProfileLauncherResolution{Explicit: true, Problem: inspector.LauncherProblemPrimaryBundle}
+	}
+
+	data := collectInstancesData(deps)
+	if discoverCalls != 1 {
+		t.Fatalf("expected one discovery scan for the whole inventory, got %d", discoverCalls)
+	}
+	if len(checked) != 1 || checked[0] != "work=/Applications/Antigravity.app" {
+		t.Fatalf("explicit launcher must be read from the profile's own .env only, got %v", checked)
+	}
+	if d := findInstance(t, data, ""); d.LauncherPath != "" {
+		t.Fatalf("default instance must not report a profile launcher, got %q", d.LauncherPath)
+	}
+	if z := findInstance(t, data, "zwe"); z.LauncherPath != "/Applications/Antigravity zwe.app" || len(z.Warnings) != 0 {
+		t.Fatalf("zwe launcher = %q warnings=%v", z.LauncherPath, z.Warnings)
+	}
+	// A rejected explicit path never falls back to the discovered launcher.
+	if w := findInstance(t, data, "work"); w.LauncherPath != "" || !containsString(w.Warnings, instWarnLauncherRejected) {
+		t.Fatalf("work launcher = %q warnings=%v", w.LauncherPath, w.Warnings)
+	}
+	if l := findInstance(t, data, "lab"); l.LauncherPath != "" || !containsString(l.Warnings, instWarnLauncherAmbiguous) {
+		t.Fatalf("lab launcher = %q warnings=%v", l.LauncherPath, l.Warnings)
+	}
+	if o := findInstance(t, data, "orphan"); o.LauncherPath != "" || containsString(o.Warnings, instWarnLauncherAmbiguous) || containsString(o.Warnings, instWarnLauncherRejected) {
+		t.Fatalf("orphan launcher = %q warnings=%v", o.LauncherPath, o.Warnings)
+	}
+
+	if code := executeInstancesCmd(nil, globalCLIOptions{JSON: true}, deps); code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	if !strings.Contains(out.String(), `"launcher_path":"/Applications/Antigravity zwe.app"`) || !strings.Contains(out.String(), `"launcher_path":""`) {
+		t.Fatalf("expected launcher_path in JSON, got %s", out.String())
+	}
+	out.Reset()
+	if code := executeInstancesCmd(nil, globalCLIOptions{}, deps); code != 0 {
+		t.Fatalf("exit code = %d", code)
+	}
+	if !strings.Contains(out.String(), "launcher: /Applications/Antigravity zwe.app") {
+		t.Fatalf("human output missing launcher line:\n%s", out.String())
+	}
+
+	// Without launcher support (non-macOS), the field stays empty and no launcher warnings appear.
+	deps.discoverLaunchers, deps.checkExplicitLauncher = nil, nil
+	for _, inst := range collectInstancesData(deps).Instances {
+		if inst.LauncherPath != "" || containsString(inst.Warnings, instWarnLauncherRejected) || containsString(inst.Warnings, instWarnLauncherAmbiguous) {
+			t.Fatalf("unexpected launcher data without discovery: %+v", inst)
+		}
+	}
+}
+
+func containsString(list []string, s string) bool {
+	for _, v := range list {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
