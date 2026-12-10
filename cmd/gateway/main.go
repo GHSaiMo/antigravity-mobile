@@ -204,7 +204,7 @@ func main() {
 			runURLCmd(args[1:])
 			return
 		case "cockpit":
-			cockpit.RunCockpitCmd(args[1:])
+			runCockpitCmd(args[1:], cliOpts)
 			return
 		case "cloudflare", "cf":
 			tunnel.RunCloudflareCmd(args[1:])
@@ -1879,7 +1879,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	// - Backup accounts refresh only on-demand via Cockpit Tools (lazy on quota-sheet open
 	//   with 10-minute cooldown, or explicit manual refresh), while Cockpit Tools' own
 	//   auto_refresh_minutes remains completely under user control (recommended: -1).
-	if !hubCfg.Headless {
+	if !hubCfg.Headless && !config.StrictAntigravityDataDirEnabled() {
 		if err := cockpit.EnsureCockpitAntigravityConfig(); err != nil {
 			slog.Info("[Cockpit] Note: EnsureCockpitAntigravityConfig", "err", err)
 		}
@@ -1910,6 +1910,9 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		}
 		alertCfg.OnSnapshot = func(q *cockpit.CockpitQuotaResponse, liveEmail string) {
 			p.ObserveLiveAccountEmail(liveEmail)
+			if config.StrictAntigravityDataDirEnabled() {
+				return
+			}
 			cockpit.EvaluateAutoSwitch(q, liveEmail, cockpit.AutoSwitchRuntime{
 				IsBusy: func() bool {
 					if watcher != nil {
@@ -5511,7 +5514,7 @@ func buildRouterWithOptions(
 		}
 
 		var outcome cockpit.RefreshOutcome
-		if cockpit.IsCockpitInstalled() {
+		if !config.StrictAntigravityDataDirEnabled() && cockpit.IsCockpitInstalled() {
 			slog.Info("[Cockpit] Triggering backup quota refresh...", "mode", mode)
 			_, outcome = cockpit.RefreshBackupQuotas(mode, liveEmail)
 			if outcome.Err != nil {
@@ -5554,6 +5557,11 @@ func buildRouterWithOptions(
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid account_id"})
 			return
 		}
+		if config.StrictAntigravityDataDirEnabled() {
+			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), cockpit.ErrSwitchProfileIsolated)
+			writeJSON(w, status, map[string]string{"error": msg, "code": code})
+			return
+		}
 		if !cockpit.IsCockpitInstalled() {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": cockpit.CockpitInstallHint, "code": "COCKPIT_REQUIRED"})
 			return
@@ -5590,6 +5598,11 @@ func buildRouterWithOptions(
 	})
 	rootMux.HandleFunc("POST /api/v1/cockpit/auto-switch", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
+		if config.StrictAntigravityDataDirEnabled() {
+			status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), cockpit.ErrSwitchProfileIsolated)
+			writeJSON(w, status, map[string]string{"error": msg, "code": code})
+			return
+		}
 		var patch cockpit.AutoSwitchConfigPatch
 		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&patch); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -5597,6 +5610,11 @@ func buildRouterWithOptions(
 		}
 		resp, err := cockpit.UpdateAutoSwitchConfig(patch)
 		if err != nil {
+			if errors.Is(err, cockpit.ErrSwitchProfileIsolated) {
+				status, code, msg := classifyCockpitSwitchError(proxy.ResolveDesktopLang(r), err)
+				writeJSON(w, status, map[string]string{"error": msg, "code": code})
+				return
+			}
 			slog.Warn("[AutoSwitch] failed to update config", "err", err)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to save auto-switch config"})
 			return

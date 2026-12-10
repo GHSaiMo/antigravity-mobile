@@ -22,6 +22,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/securefile"
 )
@@ -92,6 +93,10 @@ type CockpitQuotaResponse struct {
 	Source           string `json:"source,omitempty"`
 	CockpitInstalled bool   `json:"cockpit_installed"`
 	CockpitHint      string `json:"cockpit_hint,omitempty"`
+	// ProfileIsolated marks a strict-profile live-only snapshot whose JSON encoding omits
+	// cockpit_installed so Web/iOS/Android clients neither show machine-wide Cockpit backup
+	// accounts nor display the misleading "Install Cockpit Tools" guidance banner.
+	ProfileIsolated bool `json:"-"`
 
 	// RefreshStatus reports the outcome of POST /api/v1/cockpit/refresh:
 	// "refreshed" | "in_flight" | "cooldown" | "cockpit_offline" | "no_backups".
@@ -100,6 +105,34 @@ type CockpitQuotaResponse struct {
 	// AccountEpoch is a monotonic generation counter incremented on every account switch
 	// so clients can discard out-of-order pre-switch quota snapshots.
 	AccountEpoch uint64 `json:"account_epoch,omitempty"`
+}
+
+// MarshalJSON omits cockpit_installed in strict profile-isolated mode while keeping
+// CockpitInstalled=false in Go memory (so internal fail-closed checks stay truthful).
+func (r CockpitQuotaResponse) MarshalJSON() ([]byte, error) {
+	type alias CockpitQuotaResponse
+	if !r.ProfileIsolated {
+		return json.Marshal(alias(r))
+	}
+	return json.Marshal(struct {
+		CurrentAccount       *AccountQuota  `json:"current_account"`
+		Accounts             []AccountQuota `json:"accounts"`
+		UpdatedAt            int64          `json:"updated_at"`
+		Source               string         `json:"source,omitempty"`
+		CockpitHint          string         `json:"cockpit_hint,omitempty"`
+		RefreshStatus        string         `json:"refresh_status,omitempty"`
+		CooldownRemainingSec int            `json:"cooldown_remaining_sec,omitempty"`
+		AccountEpoch         uint64         `json:"account_epoch,omitempty"`
+	}{
+		CurrentAccount:       r.CurrentAccount,
+		Accounts:             r.Accounts,
+		UpdatedAt:            r.UpdatedAt,
+		Source:               r.Source,
+		CockpitHint:          r.CockpitHint,
+		RefreshStatus:        r.RefreshStatus,
+		CooldownRemainingSec: r.CooldownRemainingSec,
+		AccountEpoch:         r.AccountEpoch,
+	})
 }
 
 type accountsIndex struct {
@@ -2022,6 +2055,9 @@ func QueryReport(port int, token string) error {
 // ("lazy" respects the 10-minute cooldown; "manual" triggers immediately) and waits up to
 // refreshWaitTimeout (10s) for completion before returning the latest local snapshot + status.
 func RefreshBackupQuotas(mode RefreshMode, activeEmails ...string) (*CockpitQuotaResponse, RefreshOutcome) {
+	if config.StrictAntigravityDataDirEnabled() {
+		return nil, RefreshOutcome{Status: RefreshStatusNoBackups}
+	}
 	activeEmail := ""
 	if len(activeEmails) > 0 {
 		activeEmail = strings.TrimSpace(activeEmails[0])
@@ -2086,6 +2122,9 @@ var detectAntigravityAppPathFn = DetectAntigravityAppPath
 // App Management TCC prompts, invalidates the bundle's code signature, and is unnecessary
 // because gateway manages relaunch via `open -a Antigravity` with antigravity_launch_on_switch=false.
 func EnsureCockpitAntigravityConfig() error {
+	if config.StrictAntigravityDataDirEnabled() {
+		return nil
+	}
 	dataDir, err := GetCockpitDataDir()
 	if err != nil {
 		return err

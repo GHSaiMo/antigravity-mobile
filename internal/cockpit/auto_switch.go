@@ -289,6 +289,15 @@ func ResetAutoSwitchForTest() {
 
 // GetAutoSwitchResponse returns the current auto-switch configuration and status snapshot.
 func GetAutoSwitchResponse() AutoSwitchResponse {
+	if config.StrictAntigravityDataDirEnabled() {
+		cfg := DefaultAutoSwitchConfig()
+		cfg.Enabled = false
+		return AutoSwitchResponse{
+			Config:           cfg,
+			Status:           AutoSwitchStatus{State: "disabled", Reason: "profile_isolated"},
+			CockpitInstalled: false,
+		}
+	}
 	defaultAutoSwitch.mu.Lock()
 	defaultAutoSwitch.ensureLoadedLocked()
 	cfg := defaultAutoSwitch.cfg
@@ -304,6 +313,9 @@ func GetAutoSwitchResponse() AutoSwitchResponse {
 
 // UpdateAutoSwitchConfig applies a partial patch, persists to disk, and returns the updated snapshot.
 func UpdateAutoSwitchConfig(patch AutoSwitchConfigPatch) (AutoSwitchResponse, error) {
+	if config.StrictAntigravityDataDirEnabled() {
+		return AutoSwitchResponse{}, ErrSwitchProfileIsolated
+	}
 	defaultAutoSwitch.mu.Lock()
 	defaultAutoSwitch.ensureLoadedLocked()
 
@@ -533,6 +545,9 @@ func buildAutoSwitchAlert(lang, bucketKey, fromEmail, toEmail string, toRemPct f
 
 // EvaluateAutoSwitch runs one safe evaluation tick against a fresh CockpitQuotaResponse.
 func EvaluateAutoSwitch(resp *CockpitQuotaResponse, liveEmail string, rt AutoSwitchRuntime) AutoSwitchStatus {
+	if config.StrictAntigravityDataDirEnabled() {
+		return AutoSwitchStatus{State: "disabled", Reason: "profile_isolated"}
+	}
 	nowFn := rt.Now
 	if nowFn == nil {
 		nowFn = time.Now

@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/logx"
 
 	"github.com/gorilla/websocket"
@@ -24,6 +25,11 @@ var switchMu sync.Mutex
 // ErrSwitchCockpitWSUnavailable indicates local encrypted account storage was unavailable
 // and the fallback Cockpit Tools WebSocket server could not be reached.
 var ErrSwitchCockpitWSUnavailable = errors.New("cockpit tools websocket unavailable")
+
+// ErrSwitchProfileIsolated indicates account switching is disabled in strict isolated profile /
+// data-dir mode (--profile / --antigravity-data-dir / MGY_STRICT_DATA_DIR=1), because switching
+// mutates machine-wide credentials and quits Antigravity processes across instances.
+var ErrSwitchProfileIsolated = errors.New("account switching is disabled in isolated profile mode")
 
 // CockpitServerInfo contains runtime server details from ~/.antigravity_cockpit/server.json.
 type CockpitServerInfo struct {
@@ -198,6 +204,9 @@ func switchAccountDirect(accountID string) (bool, error) {
 // SwitchAccount switches active account using direct local storage if available,
 // falling back to Cockpit Tools WebSocket server only if local storage is missing.
 func SwitchAccount(accountID string) (err error) {
+	if config.StrictAntigravityDataDirEnabled() {
+		return ErrSwitchProfileIsolated
+	}
 	accountID = strings.TrimSpace(accountID)
 	if accountID == "" {
 		return errors.New("account_id is required")

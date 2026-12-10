@@ -1,19 +1,27 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
+	"antigravity-mobile/internal/auth"
 	"antigravity-mobile/internal/cockpit"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
+	"antigravity-mobile/internal/testutil"
+	"antigravity-mobile/web"
 )
 
 func TestClassifyCockpitSwitchError(t *testing.T) {
@@ -27,6 +35,14 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 		wantSubZH  string
 		wantSubEN  string
 	}{
+		{
+			name:       "profile_isolated",
+			err:        fmt.Errorf("switch denied: %w (%s)", cockpit.ErrSwitchProfileIsolated, secretLeak),
+			wantStatus: http.StatusConflict,
+			wantCode:   "COCKPIT_PROFILE_ISOLATED",
+			wantSubZH:  "独立分身模式",
+			wantSubEN:  "isolated profile mode",
+		},
 		{
 			name:       "still_running",
 			err:        fmt.Errorf("quit Antigravity before switch: %w (%s)", cockpit.ErrAntigravityStillRunning, secretLeak),
@@ -263,9 +279,9 @@ func TestSyncDualCLIProxyAfterSwitchBroadcastsSameEpoch(t *testing.T) {
 	defer cliProxy.Shutdown()
 
 	var (
-		mu      sync.Mutex
-		gotEvt  string
-		gotEp   uint64
+		mu     sync.Mutex
+		gotEvt string
+		gotEp  uint64
 	)
 	cliProxy.SetHubAccountSwitchedSink(func(email string, epoch uint64, reason string) {
 		mu.Lock()
@@ -294,3 +310,217 @@ func TestSyncDualCLIProxyAfterSwitchBroadcastsSameEpoch(t *testing.T) {
 	}
 }
 
+func TestStrictProfileCockpitEndpoints(t *testing.T) {
+	home := testutil.TempHome(t)
+	for _, k := range []string{
+		"MGY_PROFILE",
+		"MULTIGRAVITY_PROFILE",
+		"MGY_ANTIGRAVITY_DATA_DIR",
+		"MULTIGRAVITY_ANTIGRAVITY_DATA_DIR",
+		"MGY_STRICT_DATA_DIR",
+		"MULTIGRAVITY_STRICT_DATA_DIR",
+		"MULTIGRAVITY_DATA_DIR",
+		"COCKPIT_DATA_DIR",
+	} {
+		t.Setenv(k, "")
+	}
+	t.Setenv("MULTIGRAVITY_DATA_DIR", filepath.Join(home, ".multigravity", "profiles", "work"))
+	t.Setenv("MGY_PROFILE", "work")
+	t.Setenv("MGY_STRICT_DATA_DIR", "1")
+	cockpit.InvalidateQuotaCache()
+	cockpit.ResetAutoSwitchForTest()
+	cockpit.ResetQuotaEstimateCaches()
+	t.Cleanup(func() {
+		cockpit.InvalidateQuotaCache()
+		cockpit.ResetAutoSwitchForTest()
+		cockpit.ResetQuotaEstimateCaches()
+	})
+
+	authStore, err := auth.NewAuthStore(filepath.Join(home, "auth.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	t.Cleanup(authStore.Close)
+	pairedToken := "mgy_test_strict_profile_token_123456"
+	if err := authStore.AddDevice(auth.PairedDevice{
+		DeviceID:   "paired-phone",
+		DeviceName: "iPhone",
+		Platform:   "ios",
+		TokenHash:  auth.HashToken(pairedToken),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+	pm := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58900, false)
+	t.Cleanup(authHandler.Close)
+	insp := inspector.NewInspector(10 * time.Second)
+	p := proxy.NewProxy(insp)
+	t.Cleanup(p.Shutdown)
+	router := buildRouter(authStore, authHandler, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{})
+
+	newAuthedReq := func(method, target string, body []byte) *http.Request {
+		var r *http.Request
+		if body != nil {
+			r = httptest.NewRequest(method, target, bytes.NewReader(body))
+			r.Header.Set("Content-Type", "application/json")
+		} else {
+			r = httptest.NewRequest(method, target, nil)
+		}
+		r.RemoteAddr = "127.0.0.1:12345"
+		r.Header.Set("Authorization", "Bearer "+pairedToken)
+		return r
+	}
+
+	// 1. Even when Cockpit Tools is NOT installed, POST /api/v1/cockpit/switch must return
+	// 409 COCKPIT_PROFILE_ISOLATED rather than COCKPIT_REQUIRED.
+	for _, langCase := range []struct {
+		header  string
+		wantSub string
+	}{
+		{"zh-CN", "独立分身模式"},
+		{"en-US", "isolated profile mode"},
+	} {
+		req := newAuthedReq(http.MethodPost, "/api/v1/cockpit/switch", []byte(`{"account_id":"acc-1"}`))
+		req.Header.Set("Accept-Language", langCase.header)
+		rr := httptest.NewRecorder()
+		router.ServeHTTP(rr, req)
+
+		if rr.Code != http.StatusConflict {
+			t.Fatalf("POST /api/v1/cockpit/switch (%s) status = %d, want 409; body=%s", langCase.header, rr.Code, rr.Body.String())
+		}
+		var body map[string]string
+		if err := json.Unmarshal(rr.Body.Bytes(), &body); err != nil {
+			t.Fatalf("decode switch body: %v", err)
+		}
+		if body["code"] != "COCKPIT_PROFILE_ISOLATED" {
+			t.Fatalf("code = %q, want COCKPIT_PROFILE_ISOLATED", body["code"])
+		}
+		if !strings.Contains(body["error"], langCase.wantSub) {
+			t.Fatalf("error (%s) = %q, want substring %q", langCase.header, body["error"], langCase.wantSub)
+		}
+	}
+
+	// Seed a fake machine-wide ~/.cockpit_tools with primary + backup accounts and ensure
+	// /quotas, /refresh, /auto-switch never leak them or enable switching.
+	cockpitDir := filepath.Join(home, ".cockpit_tools")
+	if err := os.MkdirAll(cockpitDir, 0o700); err != nil {
+		t.Fatalf("mkdir cockpitDir: %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(cockpitDir, "accounts.json"), []byte(`{
+		"current_account_id": "acc-primary",
+		"accounts": [
+			{"id": "acc-primary", "email": "primary@example.com", "name": "Primary"},
+			{"id": "acc-backup", "email": "backup@example.com", "name": "Backup"}
+		]
+	}`), 0o600); err != nil {
+		t.Fatalf("write accounts.json: %v", err)
+	}
+	cockpit.InvalidateQuotaCache()
+
+	// 2. GET /api/v1/cockpit/quotas omits cockpit_installed and returns empty accounts.
+	qReq := newAuthedReq(http.MethodGet, "/api/v1/cockpit/quotas", nil)
+	qRR := httptest.NewRecorder()
+	router.ServeHTTP(qRR, qReq)
+	if qRR.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/cockpit/quotas status = %d, body=%s", qRR.Code, qRR.Body.String())
+	}
+	var qBody map[string]any
+	if err := json.Unmarshal(qRR.Body.Bytes(), &qBody); err != nil {
+		t.Fatalf("decode quotas body: %v", err)
+	}
+	if _, hasInstalled := qBody["cockpit_installed"]; hasInstalled {
+		t.Fatalf("quotas JSON must omit cockpit_installed in strict profile mode: %s", qRR.Body.String())
+	}
+	if accs, _ := qBody["accounts"].([]any); len(accs) != 0 {
+		t.Fatalf("quotas JSON must hide machine-wide backup accounts, got %v", accs)
+	}
+	if strings.Contains(qRR.Body.String(), "primary@example.com") || strings.Contains(qRR.Body.String(), "backup@example.com") {
+		t.Fatalf("quotas JSON leaked primary Cockpit accounts: %s", qRR.Body.String())
+	}
+
+	// 3. POST /api/v1/cockpit/refresh?mode=manual skips RefreshBackupQuotas and reports no_backups.
+	rReq := newAuthedReq(http.MethodPost, "/api/v1/cockpit/refresh?mode=manual", nil)
+	rRR := httptest.NewRecorder()
+	router.ServeHTTP(rRR, rReq)
+	if rRR.Code != http.StatusOK {
+		t.Fatalf("POST /api/v1/cockpit/refresh status = %d, body=%s", rRR.Code, rRR.Body.String())
+	}
+	var rBody map[string]any
+	if err := json.Unmarshal(rRR.Body.Bytes(), &rBody); err != nil {
+		t.Fatalf("decode refresh body: %v", err)
+	}
+	if rBody["refresh_status"] != cockpit.RefreshStatusNoBackups {
+		t.Fatalf("refresh_status = %v, want %q", rBody["refresh_status"], cockpit.RefreshStatusNoBackups)
+	}
+	if _, hasInstalled := rBody["cockpit_installed"]; hasInstalled {
+		t.Fatalf("refresh JSON must omit cockpit_installed in strict profile mode: %s", rRR.Body.String())
+	}
+
+	// 4. GET /api/v1/cockpit/auto-switch returns disabled; POST returns 409 COCKPIT_PROFILE_ISOLATED.
+	asGetReq := newAuthedReq(http.MethodGet, "/api/v1/cockpit/auto-switch", nil)
+	asGetRR := httptest.NewRecorder()
+	router.ServeHTTP(asGetRR, asGetReq)
+	if asGetRR.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/cockpit/auto-switch status = %d, body=%s", asGetRR.Code, asGetRR.Body.String())
+	}
+	var asResp cockpit.AutoSwitchResponse
+	if err := json.Unmarshal(asGetRR.Body.Bytes(), &asResp); err != nil {
+		t.Fatalf("decode auto-switch response: %v", err)
+	}
+	if asResp.Config.Enabled || asResp.CockpitInstalled || asResp.Status.State != "disabled" || asResp.Status.Reason != "profile_isolated" {
+		t.Fatalf("GET /api/v1/cockpit/auto-switch = %+v, want disabled/profile_isolated", asResp)
+	}
+
+	asPostReq := newAuthedReq(http.MethodPost, "/api/v1/cockpit/auto-switch", []byte(`{"enabled":true}`))
+	asPostReq.Header.Set("Accept-Language", "en-US")
+	asPostRR := httptest.NewRecorder()
+	router.ServeHTTP(asPostRR, asPostReq)
+	if asPostRR.Code != http.StatusConflict {
+		t.Fatalf("POST /api/v1/cockpit/auto-switch status = %d, want 409; body=%s", asPostRR.Code, asPostRR.Body.String())
+	}
+	var asErr map[string]string
+	if err := json.Unmarshal(asPostRR.Body.Bytes(), &asErr); err != nil {
+		t.Fatalf("decode auto-switch error: %v", err)
+	}
+	if asErr["code"] != "COCKPIT_PROFILE_ISOLATED" {
+		t.Fatalf("auto-switch POST code = %q, want COCKPIT_PROFILE_ISOLATED", asErr["code"])
+	}
+}
+
+func TestCheckCockpitCLIProfileIsolated(t *testing.T) {
+	for _, k := range []string{
+		"MGY_PROFILE",
+		"MULTIGRAVITY_PROFILE",
+		"MGY_ANTIGRAVITY_DATA_DIR",
+		"MULTIGRAVITY_ANTIGRAVITY_DATA_DIR",
+		"MGY_STRICT_DATA_DIR",
+		"MULTIGRAVITY_STRICT_DATA_DIR",
+	} {
+		t.Setenv(k, "")
+	}
+
+	// Default mode allows mgy cockpit.
+	if blocked, msg := checkCockpitCLIProfileIsolated([]string{"status"}); blocked {
+		t.Fatalf("default mode must not block mgy cockpit: %q", msg)
+	}
+
+	// Strict --profile mode blocks operational subcommands, still allows help.
+	t.Setenv("MGY_PROFILE", "work")
+	if blocked, msg := checkCockpitCLIProfileIsolated([]string{"status"}); !blocked || !strings.Contains(msg, `"work"`) {
+		t.Fatalf("profile mode must block mgy cockpit status, got blocked=%v msg=%q", blocked, msg)
+	}
+	if blocked, _ := checkCockpitCLIProfileIsolated([]string{"help"}); blocked {
+		t.Fatal("mgy cockpit help must stay allowed in profile mode")
+	}
+	if blocked, _ := checkCockpitCLIProfileIsolated([]string{"--help"}); blocked {
+		t.Fatal("mgy cockpit --help must stay allowed in profile mode")
+	}
+
+	// Strict --antigravity-data-dir without profile name also blocks.
+	t.Setenv("MGY_PROFILE", "")
+	t.Setenv("MGY_STRICT_DATA_DIR", "1")
+	if blocked, msg := checkCockpitCLIProfileIsolated(nil); !blocked || !strings.Contains(msg, "--antigravity-data-dir") {
+		t.Fatalf("strict data-dir mode must block mgy cockpit, got blocked=%v msg=%q", blocked, msg)
+	}
+}

@@ -3,11 +3,14 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
+	"os"
 	"strings"
 	"time"
 
 	"antigravity-mobile/internal/cockpit"
+	"antigravity-mobile/internal/config"
 	"antigravity-mobile/internal/i18n"
 	"antigravity-mobile/internal/inspector"
 	"antigravity-mobile/internal/proxy"
@@ -93,6 +96,25 @@ func syncDualCLIProxyAfterSwitch(ctx context.Context, cliProxy *proxy.Proxy, cli
 // or unmasked account emails.
 func classifyCockpitSwitchError(uiLang string, err error) (status int, code string, message string) {
 	switch {
+	case errors.Is(err, cockpit.ErrSwitchProfileIsolated):
+		return http.StatusConflict, "COCKPIT_PROFILE_ISOLATED", i18n.T14For(
+			uiLang,
+			"当前处于独立分身模式，不支持远程切号；请直接在该分身的 Antigravity 窗口中登录或切换账号",
+			"目前處於獨立分身模式，不支援遠端切換帳號；請直接在該分身的 Antigravity 視窗中登入或切換帳號",
+			"Account switching is disabled in isolated profile mode. Sign in or switch accounts directly inside that profile's Antigravity window.",
+			"独立プロファイルモードではリモートアカウント切替に対応していません。該当プロファイルの Antigravity ウィンドウ内で直接ログインまたは切り替えてください。",
+			"Yalıtılmış profil modunda uzaktan hesap değiştirme devre dışıdır. Hesabınızı doğrudan o profilin Antigravity penceresinden değiştirin.",
+			"Chế độ hồ sơ độc lập không hỗ trợ chuyển tài khoản từ xa. Hãy đăng nhập hoặc chuyển tài khoản trực tiếp trong cửa sổ Antigravity của hồ sơ đó.",
+			"독립 프로필 모드에서는 원격 계정 전환을 지원하지 않습니다. 해당 프로필의 Antigravity 창에서 직접 로그인하거나 계정을 전환해 주세요.",
+			"A troca remota de conta está desativada no modo de perfil isolado. Faça login ou troque de conta diretamente na janela do Antigravity desse perfil.",
+			"Удалённое переключение аккаунтов отключено в режиме изолированного профиля. Войдите или переключите аккаунт прямо в окне Antigravity этого профиля.",
+			"El cambio remoto de cuenta está desactivado en el modo de perfil aislado. Inicia sesión o cambia de cuenta directamente en la ventana de Antigravity de ese perfil.",
+			"Der Remote-Kontowechsel ist im isolierten Profilmodus deaktiviert. Melde dich direkt im Antigravity-Fenster dieses Profils an oder wechsle dort das Konto.",
+			"Le changement de compte à distance est désactivé en mode profil isolé. Connectez-vous ou changez de compte directement dans la fenêtre Antigravity de ce profil.",
+			"Peralihan akun jarak jauh dinonaktifkan dalam mode profil terisolasi. Masuk atau ganti akun langsung di jendela Antigravity profil tersebut.",
+			"ปิดใช้งานการสลับบัญชีระยะไกลในโหมดโปรไฟล์แยกอิสระ กรุณาลงชื่อเข้าใช้หรือสลับบัญชีโดยตรงในหน้าต่าง Antigravity ของโปรไฟล์นั้น",
+		)
+
 	case errors.Is(err, cockpit.ErrAntigravityStillRunning):
 		return http.StatusConflict, "DESKTOP_STILL_RUNNING", i18n.T14For(
 			uiLang,
@@ -302,4 +324,32 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"สลับบัญชีไม่สำเร็จ กรุณาตรวจสอบบันทึกของเกตเวย์ mgy บนคอมพิวเตอร์เพื่อดูรายละเอียด",
 		)
 	}
+}
+
+func checkCockpitCLIProfileIsolated(args []string) (bool, string) {
+	if len(args) > 0 {
+		sub := strings.ToLower(strings.TrimSpace(args[0]))
+		if sub == "help" || sub == "-h" || sub == "--help" {
+			return false, ""
+		}
+	}
+	if !config.StrictAntigravityDataDirEnabled() {
+		return false, ""
+	}
+	if profile := config.ActiveProfile(); profile != "" {
+		return true, fmt.Sprintf("mgy cockpit manages machine-wide Cockpit Tools configuration and is disabled under --profile %q; configure Cockpit Tools on the default instance without --profile", profile)
+	}
+	return true, "mgy cockpit manages machine-wide Cockpit Tools configuration and is disabled under strict --antigravity-data-dir isolation; run without --antigravity-data-dir"
+}
+
+func runCockpitCmd(args []string, opts globalCLIOptions) {
+	if blocked, msg := checkCockpitCLIProfileIsolated(args); blocked {
+		if opts.JSON {
+			_ = writeCLIJSONError(os.Stdout, inferCommandName(append([]string{"cockpit"}, args...)), cliErrInvalidArgs, msg, nil, nil)
+		} else {
+			fmt.Fprintf(os.Stderr, "❌ %s\n", msg)
+		}
+		os.Exit(1)
+	}
+	cockpit.RunCockpitCmd(args)
 }
