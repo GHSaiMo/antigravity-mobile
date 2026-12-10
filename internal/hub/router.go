@@ -60,6 +60,7 @@ type trajAggCacheKey struct {
 	rev             uint64
 	filter          string
 	excludeArchived bool
+	stripIsUnread   bool
 	nodesSig        string
 	bodyKey         string
 }
@@ -2527,6 +2528,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 	excludeArchived := r.Header.Get("X-Exclude-Archived") == "1" ||
 		r.URL.Query().Get("excludeArchived") == "1" ||
 		r.URL.Query().Get("includeArchived") == "0"
+	stripIsUnread := proxy.ShouldStripSummaryIsUnreadForClient(r)
 
 	bodyKey := ""
 	if !bytes.Equal(trimmedBody, []byte("{}")) {
@@ -2537,6 +2539,7 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 		rev:             h.events.currentRev(),
 		filter:          h.store.ActiveFilter(),
 		excludeArchived: excludeArchived,
+		stripIsUnread:   stripIsUnread,
 		nodesSig:        buildHubNodesSig(remoteNodes, includeLocal),
 		bodyKey:         bodyKey,
 	}
@@ -2765,6 +2768,9 @@ func (h *Hub) handleAggregatedTrajectories(w http.ResponseWriter, r *http.Reques
 			if h.shouldPrefixNode(res.nodeID) {
 				curWS, _ := summary["workspaceName"].(string)
 				summary["workspaceName"] = prefixWorkspaceWithNode(res.nodeName, curWS)
+			}
+			if stripIsUnread {
+				delete(summary, "isUnread")
 			}
 			merged[cid] = summary
 		}

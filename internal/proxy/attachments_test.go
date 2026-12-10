@@ -170,7 +170,7 @@ func TestSanitizeAttachmentName(t *testing.T) {
 
 func TestApplySmallAttachmentUsesNativeMedia(t *testing.T) {
 	inbox := setupInbox(t)
-	a := decodeAttachment(t, upload(t, "plan.md", []byte("# plan")))
+	a := decodeAttachment(t, upload(t, "plan.pdf", []byte("%PDF-1.7\nhello")))
 
 	msg := map[string]interface{}{
 		"cascadeId":   "c1",
@@ -185,7 +185,7 @@ func TestApplySmallAttachmentUsesNativeMedia(t *testing.T) {
 	if _, still := msg["attachments"]; still {
 		t.Error("attachments key must be removed before forwarding")
 	}
-	// Small files (<= 20MB) are passed as native media items AND retain attachment block in prompt text
+	// Supported native multimodal files (e.g. PDF <= 20MB) are passed as native media items AND retain attachment block in prompt text
 	if gotText := msg["text"].(string); !strings.HasPrefix(gotText, "看看这个\n\n"+attachmentHeader) || !strings.Contains(gotText, a.Path) {
 		t.Errorf("prompt text should include attachment block, got: %q", gotText)
 	}
@@ -195,10 +195,13 @@ func TestApplySmallAttachmentUsesNativeMedia(t *testing.T) {
 	}
 	mItem := media[0].(map[string]interface{})
 	uri, _ := mItem["uri"].(string)
-	if !strings.HasPrefix(uri, "file://") {
-		t.Fatalf("expected file:// uri, got %v", uri)
+	if !strings.HasPrefix(uri, "file:///") {
+		t.Fatalf("expected RFC 8089 file:/// uri, got %v", uri)
 	}
-	stagedPath := strings.TrimPrefix(uri, "file://")
+	if gotMime, _ := mItem["mimeType"].(string); gotMime != "application/pdf" {
+		t.Fatalf("expected application/pdf mimeType, got %q", gotMime)
+	}
+	stagedPath := uriToFilePath(uri)
 	if stagedPath == a.Path {
 		t.Fatalf("media uri must be staged separately so upstream move cannot delete canonical Inbox file: %s", stagedPath)
 	}
@@ -212,7 +215,7 @@ func TestApplySmallAttachmentUsesNativeMedia(t *testing.T) {
 	}
 	// Canonical Inbox file referenced by the prompt text MUST remain intact and readable.
 	gotBytes, err := os.ReadFile(a.Path)
-	if err != nil || string(gotBytes) != "# plan" {
+	if err != nil || string(gotBytes) != "%PDF-1.7\nhello" {
 		t.Fatalf("canonical Inbox file must stay intact after upstream move: err=%v data=%q", err, string(gotBytes))
 	}
 	// Re-sending a queued message via "Send Now" (text block only, no attachments[]) re-attaches staged native media.
@@ -389,15 +392,15 @@ func TestApplyAttachmentsWithMultipleSlashCommandsOnly(t *testing.T) {
 
 func TestApplyAttachmentsOnlyNoText(t *testing.T) {
 	setupInbox(t)
-	a := decodeAttachment(t, upload(t, "x.csv", []byte("a,b")))
+	a := decodeAttachment(t, upload(t, "doc.pdf", []byte("%PDF-1.4\nbody")))
 	msg := map[string]interface{}{"cascadeId": "c1", "attachments": []interface{}{map[string]interface{}{"id": a.ID}}}
 	if _, err := applyAttachmentsToMessage(msg); err != nil {
 		t.Fatal(err)
 	}
-	// Small attachment without text produces media entry and synthesized empty items
+	// Native multimodal attachment without text produces media entry and synthesized items block
 	media, ok := msg["media"].([]interface{})
 	if !ok || len(media) != 1 {
-		t.Fatalf("expected 1 media entry, got: %v", msg["media"])
+		t.Fatalf("expected 1 media entry for PDF, got: %v", msg["media"])
 	}
 	items, ok := msg["items"].([]interface{})
 	if !ok || len(items) != 1 {
@@ -439,7 +442,7 @@ func TestApplyAttachmentsAllows24Files(t *testing.T) {
 	}
 	attList := make([]interface{}, 0, 24)
 	for i := 0; i < 24; i++ {
-		a := decodeAttachment(t, upload(t, "f"+string(rune('a'+i))+".txt", []byte("body-"+string(rune('A'+i)))))
+		a := decodeAttachment(t, upload(t, "f"+string(rune('a'+i))+".pdf", []byte("%PDF-1.4\nbody-"+string(rune('A'+i)))))
 		attList = append(attList, map[string]interface{}{"id": a.ID})
 	}
 	msg := map[string]interface{}{
@@ -455,6 +458,159 @@ func TestApplyAttachmentsAllows24Files(t *testing.T) {
 	if media, ok := msg["media"].([]interface{}); !ok || len(media) != 24 {
 		t.Fatalf("expected 24 staged media entries, got %d", len(media))
 	}
+}
+
+func TestApplyNonNativeAttachmentsStayTextOnlyAndSkipMedia(t *testing.T) {
+	inbox := setupInbox(t)
+	nonNative := []struct {
+		name string
+		body []byte
+	}{
+		{"财务明细.xlsx", []byte("PK\x03\x04xlsx-bytes")},
+		{"legacy.xls", []byte{0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1}},
+		{"方案.docx", []byte("PK\x03\x04docx-bytes")},
+		{"slides.pptx", []byte("PK\x03\x04pptx-bytes")},
+		{"table.csv", []byte("a,b,c\n1,2,3\n")},
+		{"bundle.zip", []byte("PK\x03\x04zip-bytes")},
+		{"notes.md", []byte("# notes")},
+		{"plain.txt", []byte("hello world")},
+		{"vector.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`)},
+		{"video.mkv", []byte{0x1a, 0x45, 0xdf, 0xa3, 0x01, 0x02}},
+		{"audio.wma", []byte("wma-bytes")},
+		{"voice.caf", []byte("caff-bytes")},
+		{"tool.bin", []byte("bin-bytes")},
+	}
+
+	for _, tc := range nonNative {
+		t.Run(tc.name, func(t *testing.T) {
+			a := decodeAttachment(t, upload(t, tc.name, tc.body))
+			msg := map[string]interface{}{
+				"cascadeId":   "c-xlsx",
+				"text":        "请分析这个文件",
+				"items":       []interface{}{map[string]interface{}{"text": "请分析这个文件"}},
+				"attachments": []interface{}{map[string]interface{}{"id": a.ID}},
+			}
+			changed, err := applyAttachmentsToMessage(msg)
+			if err != nil || !changed {
+				t.Fatalf("applyAttachmentsToMessage(%s): changed=%v err=%v", tc.name, changed, err)
+			}
+			if media, exists := msg["media"]; exists {
+				t.Fatalf("non-native attachment %s must NOT be added to media[], got: %v", tc.name, media)
+			}
+			gotText, _ := msg["text"].(string)
+			if !strings.Contains(gotText, attachmentHeader) || !strings.Contains(gotText, a.Path) {
+				t.Fatalf("non-native attachment %s must remain referenced in prompt text, got: %q", tc.name, gotText)
+			}
+			// Queued-message resend ("Send Now") without attachments[] must also keep media[] absent.
+			resend := map[string]interface{}{
+				"cascadeId": "c-xlsx",
+				"text":      gotText,
+				"items":     []interface{}{map[string]interface{}{"text": gotText}},
+			}
+			changedResend, err := applyAttachmentsToMessage(resend)
+			if err != nil {
+				t.Fatalf("resend(%s) err=%v", tc.name, err)
+			}
+			if changedResend {
+				t.Fatalf("resend(%s) must not mutate message by adding native media", tc.name)
+			}
+			if media, exists := resend["media"]; exists {
+				t.Fatalf("resend(%s) must NOT add non-native attachment to media[], got: %v", tc.name, media)
+			}
+		})
+	}
+
+	// No .tmp/media-* staging directories should have been created for non-native attachments.
+	if entries, err := os.ReadDir(filepath.Join(inbox, ".tmp")); err == nil {
+		for _, e := range entries {
+			if strings.HasPrefix(e.Name(), "media-") {
+				t.Errorf("unexpected staging dir created for non-native attachments: %s", e.Name())
+			}
+		}
+	}
+}
+
+func TestSupportsNativeAttachmentAllowlistAndSizeCaps(t *testing.T) {
+	cases := []struct {
+		name string
+		att  Attachment
+		want bool
+	}{
+		{"png within 20MB", Attachment{Name: "a.png", Mime: "image/png", Size: 5 << 20}, true},
+		{"jpeg within 20MB", Attachment{Name: "a.jpg", Mime: "image/jpeg", Size: 1 << 20}, true},
+		{"webp within 20MB", Attachment{Name: "a.webp", Mime: "image/webp", Size: 1 << 20}, true},
+		{"heic within 20MB", Attachment{Name: "a.heic", Mime: "image/heic", Size: 1 << 20}, true},
+		{"png over 20MB", Attachment{Name: "big.png", Mime: "image/png", Size: 21 << 20}, false},
+		{"svg rejected", Attachment{Name: "icon.svg", Mime: "image/svg+xml", Size: 1024}, false},
+		{"pdf within 20MB", Attachment{Name: "report.pdf", Mime: "application/pdf", Size: 15 << 20}, true},
+		{"pdf over 20MB", Attachment{Name: "huge.pdf", Mime: "application/pdf", Size: 25 << 20}, false},
+		{"mp3 within 200MB", Attachment{Name: "song.mp3", Mime: "audio/mpeg", Size: 100 << 20}, true},
+		{"amr within 200MB", Attachment{Name: "voice.amr", Mime: "audio/amr", Size: 2 << 20}, true},
+		{"mp4 within 200MB", Attachment{Name: "clip.mp4", Mime: "video/mp4", Size: 180 << 20}, true},
+		{"mov within 200MB", Attachment{Name: "clip.mov", Mime: "video/quicktime", Size: 50 << 20}, true},
+		{"mp4 over 200MB", Attachment{Name: "huge.mp4", Mime: "video/mp4", Size: 201 << 20}, false},
+		{"xlsx rejected", Attachment{Name: "sheet.xlsx", Mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", Size: 1024}, false},
+		{"docx rejected", Attachment{Name: "doc.docx", Mime: "application/vnd.openxmlformats-officedocument.wordprocessingml.document", Size: 1024}, false},
+		{"pptx rejected", Attachment{Name: "deck.pptx", Mime: "application/vnd.openxmlformats-officedocument.presentationml.presentation", Size: 1024}, false},
+		{"csv rejected", Attachment{Name: "data.csv", Mime: "text/csv; charset=utf-8", Size: 1024}, false},
+		{"zip rejected", Attachment{Name: "arch.zip", Mime: "application/zip", Size: 1024}, false},
+		{"markdown rejected", Attachment{Name: "readme.md", Mime: "text/markdown; charset=utf-8", Size: 1024}, false},
+		{"txt rejected", Attachment{Name: "notes.txt", Mime: "text/plain; charset=utf-8", Size: 1024}, false},
+		{"mkv rejected", Attachment{Name: "clip.mkv", Mime: "video/x-matroska", Size: 1024}, false},
+		{"wma rejected", Attachment{Name: "old.wma", Mime: "audio/x-ms-wma", Size: 1024}, false},
+		{"octet-stream unknown ext rejected", Attachment{Name: "file.custom", Mime: "application/octet-stream", Size: 1024}, false},
+		{"empty mime inferred from pdf name", Attachment{Name: "REPORT.PDF", Size: 1024}, true},
+		{"empty mime inferred from xlsx name", Attachment{Name: "SHEET.XLSX", Size: 1024}, false},
+	}
+	for _, tc := range cases {
+		if got := supportsNativeAttachment(tc.att); got != tc.want {
+			t.Errorf("%s: supportsNativeAttachment(%+v) = %v, want %v", tc.name, tc.att, got, tc.want)
+		}
+	}
+}
+
+func TestStagedMediaURI_RFC8089DedupAndCleanup(t *testing.T) {
+	inbox := setupInbox(t)
+	a := decodeAttachment(t, upload(t, "季度 报告.pdf", []byte("%PDF-1.7\ncontent")))
+	msg := map[string]interface{}{
+		"cascadeId":   "c-uri",
+		"text":        "看下PDF",
+		"items":       []interface{}{map[string]interface{}{"text": "看下PDF"}},
+		"attachments": []interface{}{map[string]interface{}{"id": a.ID}},
+	}
+	if _, err := applyAttachmentsToMessage(msg); err != nil {
+		t.Fatalf("applyAttachmentsToMessage: %v", err)
+	}
+	media, _ := msg["media"].([]interface{})
+	if len(media) != 1 {
+		t.Fatalf("expected 1 media entry, got %v", msg["media"])
+	}
+	uri, _ := media[0].(map[string]interface{})["uri"].(string)
+	if !strings.HasPrefix(uri, "file:///") {
+		t.Fatalf("expected RFC 8089 file:/// URI, got %q", uri)
+	}
+	if got := canonicalMediaURIForDedup(uri); got != "staged:"+filepath.Base(a.Path) {
+		t.Fatalf("canonicalMediaURIForDedup(%q) = %q, want %q", uri, got, "staged:"+filepath.Base(a.Path))
+	}
+	// Windows RFC 8089 URI normalization check (cross-platform).
+	winURI := "file:///C:/Users/alice/Multigravity/Inbox/.tmp/media-deadbeef/0123456789abcdef-report.pdf"
+	if got := canonicalMediaURIForDedup(winURI); got != "staged:0123456789abcdef-report.pdf" {
+		t.Fatalf("canonicalMediaURIForDedup(windows) = %q, want staged:0123456789abcdef-report.pdf", got)
+	}
+	// cleanupStagedMediaPaths must decode percent-encoded URIs and remove the .tmp/media-* staging dir.
+	stagedPath := uriToFilePath(uri)
+	stageDir := filepath.Dir(stagedPath)
+	if _, err := os.Stat(stagedPath); err != nil {
+		t.Fatalf("expected staged file to exist at %s: %v", stagedPath, err)
+	}
+	cleanupStagedMediaPaths(msg)
+	if _, err := os.Stat(stageDir); !os.IsNotExist(err) {
+		t.Fatalf("expected cleanupStagedMediaPaths to remove %s, err=%v", stageDir, err)
+	}
+	if _, err := os.Stat(a.Path); err != nil {
+		t.Fatalf("canonical Inbox file %s must remain intact: %v", a.Path, err)
+	}
+	_ = inbox
 }
 
 func TestAttachmentLifecycle_24hOrphanVs30dSentRetention(t *testing.T) {

@@ -841,6 +841,7 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	isApiClient := strings.HasPrefix(r.URL.Path, "/api/")
 	isWidgetLite := r.Header.Get("X-Widget-Lite") == "1"
 	excludeArchived := isApiClient && !isWidgetLite && (r.Header.Get("X-Exclude-Archived") == "1" || r.URL.Query().Get("excludeArchived") == "1" || r.URL.Query().Get("includeArchived") == "0")
+	stripIsUnread := isApiClient && !isWidgetLite && ShouldStripSummaryIsUnreadForClient(r)
 	reqLangHint := extractRequestLangHint(r)
 	reqTitleLang, _, _ := p.resolveLiveSummaryTitleTargetLang(reqLangHint)
 	defaultDeltaTitleLang, _, _ := p.resolveLiveSummaryTitleTargetLang("")
@@ -855,6 +856,9 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 	cacheVariant := variant
 	if reqTitleLang != "" {
 		cacheVariant = variant + "|tl:" + reqTitleLang
+	}
+	if stripIsUnread {
+		cacheVariant += "|ios-ucompat"
 	}
 	ifNoneMatch := r.Header.Get("If-None-Match")
 
@@ -993,6 +997,9 @@ func (p *Proxy) handleGetAllCascadeTrajectories(w http.ResponseWriter, r *http.R
 		slog.Warn("[Proxy] GetAllCascadeTrajectories: failed to encode response", "err", err)
 		http.Error(w, err.Error(), http.StatusInternalServerError)
 		return
+	}
+	if stripIsUnread {
+		respBytes = StripIsUnreadFromTrajectorySummariesJSON(respBytes)
 	}
 
 	etag := computeWeakETag(respBytes)

@@ -654,7 +654,7 @@ func TestCompactSidePreviewMarkdownCleanup(t *testing.T) {
 
 func TestBtwAttachmentValidationSchemaAndErrorHeaders(t *testing.T) {
 	setupInbox(t)
-	att := decodeAttachment(t, upload(t, "notes.md", []byte("# side note")))
+	att := decodeAttachment(t, upload(t, "notes.pdf", []byte("%PDF-1.7\nside note")))
 
 	var startCalls atomic.Int32
 	var sendMode atomic.Int32 // 0=ok, 1=429 rate_limited

@@ -210,6 +210,11 @@ func (h *Handler) HandleWS(w http.ResponseWriter, r *http.Request) {
 			innerHeaders.Set("Accept-Language", al)
 		}
 	}
+	if strings.TrimSpace(innerHeaders.Get("User-Agent")) == "" {
+		if ua := strings.TrimSpace(r.Header.Get("User-Agent")); ua != "" {
+			innerHeaders.Set("User-Agent", ua)
+		}
+	}
 	if isTrustedOuterProxyHop(r) {
 		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
 			innerHeaders.Set("CF-Connecting-IP", cfIP)

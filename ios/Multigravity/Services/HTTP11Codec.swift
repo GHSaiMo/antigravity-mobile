@@ -75,7 +75,9 @@ nonisolated enum HTTP11Codec {
             }
         }
         if !hasUserAgent {
-            lines.append("User-Agent: Multigravity/1.2.5 (iOS)")
+            let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.4"
+            let buildVer = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
+            lines.append("User-Agent: Multigravity/\(appVer) (iOS; build \(buildVer))")
         }
         // URLSession adds this implicitly; without it the gateway (and Cloudflare) reply uncompressed.
         if !hasAcceptEncoding {

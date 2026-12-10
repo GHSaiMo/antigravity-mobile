@@ -209,8 +209,22 @@ func attachmentFromPath(path string) (Attachment, bool) {
 }
 
 var extraMimeTypes = map[string]string{
+	".pdf":       "application/pdf",
+	".png":       "image/png",
+	".jpg":       "image/jpeg",
+	".jpeg":      "image/jpeg",
+	".webp":      "image/webp",
+	".gif":       "image/gif",
+	".heic":      "image/heic",
+	".heif":      "image/heif",
+	".avif":      "image/avif",
+	".bmp":       "image/bmp",
+	".tif":       "image/tiff",
+	".tiff":      "image/tiff",
 	".amr":       "audio/amr",
 	".aac":       "audio/aac",
+	".aif":       "audio/aiff",
+	".aiff":      "audio/aiff",
 	".ogg":       "audio/ogg",
 	".oga":       "audio/ogg",
 	".opus":      "audio/opus",
@@ -220,12 +234,17 @@ var extraMimeTypes = map[string]string{
 	".m4a":       "audio/mp4",
 	".mp3":       "audio/mpeg",
 	".wav":       "audio/wav",
+	".weba":      "audio/webm",
 	".mp4":       "video/mp4",
 	".webm":      "video/webm",
 	".mov":       "video/quicktime",
 	".m4v":       "video/x-m4v",
 	".mkv":       "video/x-matroska",
 	".avi":       "video/x-msvideo",
+	".flv":       "video/x-flv",
+	".wmv":       "video/x-ms-wmv",
+	".mpeg":      "video/mpeg",
+	".mpg":       "video/mpeg",
 	".3gp":       "video/3gpp",
 	".r":         "text/plain; charset=utf-8",
 	".rmd":       "text/markdown; charset=utf-8",
@@ -284,11 +303,70 @@ func tooLargeAttachmentMessage(limitBytes int64, relayCapped bool) string {
 	return fmt.Sprintf("文件超过 %dMB 上限", limitMB)
 }
 
-func supportsNativeAttachment(a Attachment) bool {
-	if isLargeMediaKind(a.Kind) {
-		return a.Size <= maxNativeMediaAttachBytes
+func baseAttachmentMimeType(raw string) string {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	if semi := strings.IndexByte(s, ';'); semi >= 0 {
+		s = strings.TrimSpace(s[:semi])
 	}
-	return a.Size <= maxNativeAttachmentBytes
+	return s
+}
+
+// supportsNativeAttachment reports whether an uploaded Inbox attachment may be staged into
+// upstream SendUserCascadeMessage media[]. Only upstream-natively-supported multimodal formats
+// (raster images, PDF, supported audio/video) within size limits are eligible. Non-native files
+// such as spreadsheets (.xlsx/.csv), office docs (.docx/.pptx), archives (.zip), plain text/code
+// (.md/.txt), and unsupported containers (.svg/.mkv/.wma/.caf) are kept strictly as Inbox path
+// references in the prompt text so they never trigger Gemini HTTP 400 INVALID_ARGUMENT lockouts.
+func supportsNativeAttachment(a Attachment) bool {
+	if a.Size < 0 {
+		return false
+	}
+	mimeType := baseAttachmentMimeType(a.Mime)
+	if mimeType == "" && strings.TrimSpace(a.Name) != "" {
+		mimeType = baseAttachmentMimeType(mimeForName(a.Name))
+	}
+	if mimeType == "" && strings.TrimSpace(a.Name) == "" {
+		switch strings.ToLower(strings.TrimSpace(a.Kind)) {
+		case "audio", "video":
+			return a.Size <= maxNativeMediaAttachBytes
+		case "image":
+			return a.Size <= maxNativeAttachmentBytes
+		default:
+			return false
+		}
+	}
+	switch mimeType {
+	// Raster images (exclude image/svg+xml which is XML text and rejected by vision models).
+	case "image/png", "image/jpeg", "image/jpg", "image/webp", "image/gif",
+		"image/heic", "image/heif", "image/avif", "image/bmp", "image/tiff":
+		return a.Size <= maxNativeAttachmentBytes
+	// Native PDF document support.
+	case "application/pdf":
+		return a.Size <= maxNativeAttachmentBytes
+	// Native audio formats aligned with Antigravity 2.39 / Gemini AudioContent.
+	case "audio/mpeg", "audio/mp3", "audio/mp4", "audio/m4a", "audio/x-m4a",
+		"audio/wav", "audio/x-wav", "audio/wave",
+		"audio/aac", "audio/x-aac",
+		"audio/flac", "audio/x-flac",
+		"audio/ogg", "audio/ogg_opus", "audio/opus",
+		"audio/amr",
+		"audio/aiff", "audio/x-aiff",
+		"audio/webm", "audio/l16":
+		return a.Size <= maxNativeMediaAttachBytes
+	// Native video formats aligned with Antigravity 2.39 / Gemini VideoContent.
+	case "video/mp4", "video/x-m4v",
+		"video/quicktime", "video/mov",
+		"video/webm",
+		"video/mpeg", "video/mpg",
+		"video/avi", "video/x-msvideo",
+		"video/x-flv",
+		"video/wmv", "video/x-ms-wmv",
+		"video/3gpp",
+		"video/ogg":
+		return a.Size <= maxNativeMediaAttachBytes
+	default:
+		return false
+	}
 }
 
 func mimeForName(name string) string {
@@ -745,7 +823,7 @@ func appendStagedNativeMedia(rawMap map[string]interface{}, inbox string, atts [
 		for _, item := range existing {
 			if m, ok := item.(map[string]interface{}); ok {
 				if u, ok := m["uri"].(string); ok && u != "" {
-					existingBases[filepath.Base(strings.TrimPrefix(u, "file://"))] = true
+					existingBases[filepath.Base(uriToFilePath(u))] = true
 				}
 			}
 		}
@@ -763,7 +841,7 @@ func appendStagedNativeMedia(rawMap map[string]interface{}, inbox string, atts [
 		}
 		mediaPath := stageNativeMediaForUpstream(inbox, a)
 		mediaList = append(mediaList, map[string]interface{}{
-			"uri":      "file://" + mediaPath,
+			"uri":      filePathToURI(mediaPath),
 			"mimeType": mimeType,
 		})
 		existingBases[base] = true
@@ -776,13 +854,13 @@ func appendStagedNativeMedia(rawMap map[string]interface{}, inbox string, atts [
 }
 
 // canonicalMediaURIForDedup normalizes per-send staged attachment URIs
-// (file://<inbox>/.tmp/media-<rand>/<id16>-<name>) to a stable content-addressed key
+// (file:///<inbox>/.tmp/media-<rand>/<id16>-<name>) to a stable content-addressed key
 // so short-window hash deduplication still matches retries of attachment/video messages.
 func canonicalMediaURIForDedup(uri string) string {
-	if !strings.HasPrefix(uri, "file://") {
+	if len(uri) < len("file://") || !strings.EqualFold(uri[:len("file://")], "file://") {
 		return uri
 	}
-	rawPath := filepath.Clean(strings.TrimPrefix(uri, "file://"))
+	rawPath := filepath.Clean(uriToFilePath(uri))
 	stageDir := filepath.Dir(rawPath)
 	if strings.HasPrefix(filepath.Base(stageDir), "media-") && filepath.Base(filepath.Dir(stageDir)) == ".tmp" {
 		return "staged:" + filepath.Base(rawPath)
@@ -812,12 +890,17 @@ func cleanupStagedMediaPaths(rawMap map[string]interface{}) {
 			continue
 		}
 		uri, ok := m["uri"].(string)
-		if !ok || !strings.HasPrefix(uri, "file://") {
+		if !ok || len(uri) < len("file://") || !strings.EqualFold(uri[:len("file://")], "file://") {
 			continue
 		}
-		stagedPath := filepath.Clean(strings.TrimPrefix(uri, "file://"))
+		stagedPath := filepath.Clean(uriToFilePath(uri))
 		stageDir := filepath.Dir(stagedPath)
-		if filepath.Dir(stageDir) == tmpRoot && strings.HasPrefix(filepath.Base(stageDir), "media-") {
+		parentDir := filepath.Dir(stageDir)
+		sameRoot := parentDir == tmpRoot
+		if runtime.GOOS == "windows" {
+			sameRoot = strings.EqualFold(parentDir, tmpRoot)
+		}
+		if sameRoot && strings.HasPrefix(filepath.Base(stageDir), "media-") {
 			_ = os.RemoveAll(stageDir)
 		}
 	}

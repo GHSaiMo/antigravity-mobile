@@ -855,6 +855,7 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 	}
 
 	reqLangHint := extractRequestLangHint(r)
+	stripIsUnread := ShouldStripSummaryIsUnreadForClient(r)
 	deviceID := p.resolveDeviceID(r)
 	sanitizeWebSocketHeaders(r)
 	conn, err := streamUpgrader.Upgrade(w, r, nil)
@@ -977,12 +978,16 @@ func (p *Proxy) HandleEvents(w http.ResponseWriter, r *http.Request) {
 		case d := <-sub.deltas:
 			if d.delta != nil && d.delta.BaseRev == clientRev && d.rev > clientRev {
 				clientRev = d.rev
+				deltaPayload := d.delta
+				if stripIsUnread {
+					deltaPayload = StripIsUnreadFromSummariesDelta(d.delta)
+				}
 				if err := write(eventsFrame{
 					Type:           "summaries_delta",
 					Rev:            d.rev,
 					TS:             time.Now().UnixMilli(),
 					BgTaskSig:      resolveBgTaskSig(),
-					SummariesDelta: d.delta,
+					SummariesDelta: deltaPayload,
 				}); err != nil {
 					return
 				}

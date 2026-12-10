@@ -1,8 +1,12 @@
 package proxy
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"hash/fnv"
+	"net/http"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -436,4 +440,200 @@ func (p *Proxy) GetSummaryQueuedCount(cascadeID string) int {
 		}
 	}
 	return count
+}
+
+const maxVulnerableIOSDateGEBuild = 91
+
+// ShouldStripSummaryIsUnreadForClient reports whether the requesting client is a shipped iOS
+// Multigravity build (<= Build 91 / <= 1.3.4 without build>=92) compiled against Xcode 27.2 SDK,
+// where `ConversationItem.init(id:summary:)` hits `@backDeployed(before: iOS 27.2)` `Date.>=`
+// (`_$s10Foundation4DateV2geoiySbAC_ACtFZ`) whenever `summary.isUnread == true` and crashes with
+// SIGKILL / CODESIGNING 0x2 (NULL jump) on iOS 27.2.0.
+//
+// Omitting `isUnread` for these builds is behaviorally lossless: iOS falls back to its identical
+// canonical unread calculation (`markedAsUnread`, `lastModified > max(lastUserViewTime, localViewDate)`,
+// and 14-day cold-start window) using safe `Date.>` / `Double.<=` operators.
+func ShouldStripSummaryIsUnreadForClient(r *http.Request) bool {
+	if r == nil {
+		return false
+	}
+	// WidgetKit uses QuotaWidgetShared.swift (no Date.>=) and strips annotations.lastUserViewTime.
+	if r.Header.Get("X-Widget-Lite") == "1" {
+		return false
+	}
+	ua := strings.TrimSpace(r.Header.Get("User-Agent"))
+	if ua == "" {
+		return false
+	}
+	lua := strings.ToLower(ua)
+	if !strings.HasPrefix(lua, "multigravity/") {
+		return false
+	}
+	rest := lua[len("multigravity/"):]
+	verToken := rest
+	if sp := strings.IndexAny(rest, " \t/"); sp >= 0 {
+		verToken = rest[:sp]
+	}
+
+	// Default iOS URLSession UA: "Multigravity/<CFBundleVersion> CFNetwork/... Darwin/..."
+	if strings.Contains(lua, "cfnetwork/") || strings.Contains(lua, "darwin/") {
+		if build, err := strconv.Atoi(verToken); err == nil && build > 0 {
+			return build <= maxVulnerableIOSDateGEBuild
+		}
+		if maj, min, pat, ok := parseSimpleSemVerCore(verToken); ok {
+			return !isVersionAfter134(maj, min, pat)
+		}
+		return false
+	}
+
+	// Explicit iOS WebSocket / Tailscale HTTP11Codec UAs:
+	// e.g. "Multigravity/1.3.4 (iPhone; iOS)", "Multigravity/1.2.5 (iOS)",
+	// or fixed builds "Multigravity/1.3.4 (iPhone; iOS; build 92)".
+	if strings.Contains(lua, "ios") || strings.Contains(lua, "iphone") || strings.Contains(lua, "ipad") {
+		if build, ok := parseIOSBuildTokenFromUA(lua); ok {
+			return build <= maxVulnerableIOSDateGEBuild
+		}
+		if maj, min, pat, ok := parseSimpleSemVerCore(verToken); ok {
+			return !isVersionAfter134(maj, min, pat)
+		}
+		return true
+	}
+
+	return false
+}
+
+func parseIOSBuildTokenFromUA(lua string) (int, bool) {
+	idx := strings.Index(lua, "build ")
+	if idx < 0 {
+		return 0, false
+	}
+	tail := lua[idx+len("build "):]
+	end := 0
+	for end < len(tail) && tail[end] >= '0' && tail[end] <= '9' {
+		end++
+	}
+	if end == 0 {
+		return 0, false
+	}
+	n, err := strconv.Atoi(tail[:end])
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
+}
+
+func parseSimpleSemVerCore(token string) (int, int, int, bool) {
+	s := strings.TrimSpace(token)
+	s = strings.TrimPrefix(s, "v")
+	if idx := strings.IndexAny(s, "-+"); idx >= 0 {
+		s = s[:idx]
+	}
+	parts := strings.Split(s, ".")
+	if len(parts) < 2 || len(parts) > 3 {
+		return 0, 0, 0, false
+	}
+	maj, err1 := strconv.Atoi(parts[0])
+	min, err2 := strconv.Atoi(parts[1])
+	pat := 0
+	var err3 error
+	if len(parts) == 3 {
+		pat, err3 = strconv.Atoi(parts[2])
+	}
+	if err1 != nil || err2 != nil || err3 != nil || maj < 0 || min < 0 || pat < 0 {
+		return 0, 0, 0, false
+	}
+	return maj, min, pat, true
+}
+
+func isVersionAfter134(maj, min, pat int) bool {
+	if maj != 1 {
+		return maj > 1
+	}
+	if min != 3 {
+		return min > 3
+	}
+	return pat > 4
+}
+
+var isUnreadKeyBytes = []byte(`"isUnread"`)
+
+func stripIsUnreadFromSummaryRaw(raw json.RawMessage) (json.RawMessage, bool) {
+	if len(raw) == 0 || !bytes.Contains(raw, isUnreadKeyBytes) {
+		return raw, false
+	}
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return raw, false
+	}
+	if _, exists := m["isUnread"]; !exists {
+		return raw, false
+	}
+	delete(m, "isUnread")
+	b, err := json.Marshal(m)
+	if err != nil {
+		return raw, false
+	}
+	return json.RawMessage(b), true
+}
+
+// StripIsUnreadFromTrajectorySummariesJSON returns a copy of a GetAllCascadeTrajectories JSON
+// response with the top-level "isUnread" field removed from each trajectory summary entry.
+func StripIsUnreadFromTrajectorySummariesJSON(respBytes []byte) []byte {
+	if len(respBytes) == 0 || !bytes.Contains(respBytes, isUnreadKeyBytes) {
+		return respBytes
+	}
+	var outMap map[string]json.RawMessage
+	if err := json.Unmarshal(respBytes, &outMap); err != nil || outMap == nil {
+		return respBytes
+	}
+	summariesRaw, ok := outMap["trajectorySummaries"]
+	if !ok || !bytes.Contains(summariesRaw, isUnreadKeyBytes) {
+		return respBytes
+	}
+	var entries map[string]json.RawMessage
+	if err := json.Unmarshal(summariesRaw, &entries); err != nil || entries == nil {
+		return respBytes
+	}
+	changed := false
+	for id, raw := range entries {
+		if stripped, didStrip := stripIsUnreadFromSummaryRaw(raw); didStrip {
+			entries[id] = stripped
+			changed = true
+		}
+	}
+	if !changed {
+		return respBytes
+	}
+	outMap["trajectorySummaries"] = assembleSummariesObjectJSON(entries)
+	res, err := json.Marshal(outMap)
+	if err != nil {
+		return respBytes
+	}
+	return res
+}
+
+// StripIsUnreadFromSummariesDelta returns a shallow copy of delta with "isUnread" removed from
+// each upserted summary payload, leaving the shared broadcast payload unmodified.
+func StripIsUnreadFromSummariesDelta(delta *SummariesDeltaPayload) *SummariesDeltaPayload {
+	if delta == nil || len(delta.Upserted) == 0 {
+		return delta
+	}
+	needsCopy := false
+	for _, raw := range delta.Upserted {
+		if bytes.Contains(raw, isUnreadKeyBytes) {
+			needsCopy = true
+			break
+		}
+	}
+	if !needsCopy {
+		return delta
+	}
+	cloned := *delta
+	upserted := make(map[string]json.RawMessage, len(delta.Upserted))
+	for id, raw := range delta.Upserted {
+		stripped, _ := stripIsUnreadFromSummaryRaw(raw)
+		upserted[id] = stripped
+	}
+	cloned.Upserted = upserted
+	return &cloned
 }

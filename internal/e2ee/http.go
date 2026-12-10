@@ -943,6 +943,11 @@ func (h *Handler) HandleRPC(w http.ResponseWriter, r *http.Request) {
 			innerReq.Header.Set("Accept-Language", al)
 		}
 	}
+	if strings.TrimSpace(innerReq.Header.Get("User-Agent")) == "" {
+		if ua := strings.TrimSpace(r.Header.Get("User-Agent")); ua != "" {
+			innerReq.Header.Set("User-Agent", ua)
+		}
+	}
 	if isTrustedOuterProxyHop(r) {
 		if cfIP := strings.TrimSpace(r.Header.Get("CF-Connecting-IP")); cfIP != "" {
 			innerReq.Header.Set("CF-Connecting-IP", cfIP)

@@ -722,3 +722,79 @@ func TestHubSingleNodeFastPath_BootstrapAndStreamingWSBridge(t *testing.T) {
 		t.Fatalf("large text echo mismatch: err=%v mt=%d len=%d", err, mt, len(gotText))
 	}
 }
+
+func TestHubAggregatedTrajectories_IOSDateGEUnreadShield(t *testing.T) {
+	testutil.TempHome(t)
+
+	remote := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isRPCMethod(r.URL.Path, "GetAllCascadeTrajectories") {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"trajectorySummaries": map[string]any{
+					"remote-u1": map[string]any{"summary": "Remote Unread", "isUnread": true, "activeTier": 3},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	}))
+	defer remote.Close()
+
+	h, err := NewHub(Options{
+		HubID:            "hub-ios-shield",
+		HubName:          "HubMac",
+		DataDir:          t.TempDir(),
+		Secret:           "sec-ios-shield",
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true, port: 12345},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+
+	if _, err := h.Store().UpsertNode(NodeConfig{
+		ID:      "m1",
+		Name:    "Node-M1",
+		BaseURL: remote.URL,
+		Token:   "tok-m1",
+		Enabled: true,
+	}); err != nil {
+		t.Fatalf("UpsertNode: %v", err)
+	}
+	local := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if isRPCMethod(r.URL.Path, "GetAllCascadeTrajectories") {
+			writeJSON(w, http.StatusOK, map[string]any{
+				"trajectorySummaries": map[string]any{
+					"local-u1": map[string]any{"summary": "Local Unread", "isUnread": true, "activeTier": 3},
+				},
+			})
+			return
+		}
+		w.WriteHeader(http.StatusNotFound)
+	})
+	wrapped := withTestHubAuth(h.WrapHandler(local))
+
+	// 1. Standard client retains isUnread on both local and remote entries.
+	reqStd := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader("{}"))
+	reqStd.Header.Set("User-Agent", "okhttp/4.12.0")
+	recStd := httptest.NewRecorder()
+	wrapped.ServeHTTP(recStd, reqStd)
+	if recStd.Code != http.StatusOK || !strings.Contains(recStd.Body.String(), `"isUnread":true`) {
+		t.Fatalf("standard client expected isUnread=true, got %d %s", recStd.Code, recStd.Body.String())
+	}
+
+	// 2. Vulnerable iOS Build 90 gets separate cache entry with isUnread stripped on both local & remote.
+	reqIOS := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader("{}"))
+	reqIOS.Header.Set("User-Agent", "Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0")
+	recIOS := httptest.NewRecorder()
+	wrapped.ServeHTTP(recIOS, reqIOS)
+	if recIOS.Code != http.StatusOK {
+		t.Fatalf("iOS Build 90 status = %d, want 200", recIOS.Code)
+	}
+	if strings.Contains(recIOS.Body.String(), `"isUnread"`) {
+		t.Fatalf("Hub must omit isUnread for iOS Build 90, got %s", recIOS.Body.String())
+	}
+	if recIOS.Header().Get("ETag") == recStd.Header().Get("ETag") {
+		t.Fatalf("Hub ETag for iOS Build 90 must differ from standard ETag: %q", recIOS.Header().Get("ETag"))
+	}
+}

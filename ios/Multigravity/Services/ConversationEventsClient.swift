@@ -240,8 +240,9 @@ public final class ConversationEventsClient {
         if CloudflareAnycastAccelerator.isCloudflareTunnelHost(hostStr) {
             request.setValue(hostStr, forHTTPHeaderField: "Host")
         }
-        let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.0"
-        request.setValue("Multigravity/\(appVer) (iPhone; iOS)", forHTTPHeaderField: "User-Agent")
+        let appVer = (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String) ?? "1.3.4"
+        let buildVer = (Bundle.main.infoDictionary?["CFBundleVersion"] as? String) ?? "0"
+        request.setValue("Multigravity/\(appVer) (iPhone; iOS; build \(buildVer))", forHTTPHeaderField: "User-Agent")
         request.setValue(deviceLang, forHTTPHeaderField: "Accept-Language")
         if let token = KeychainHelper.shared.read(key: .deviceToken) ?? AppSettings.shared.deviceToken, !token.isEmpty {
             request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")

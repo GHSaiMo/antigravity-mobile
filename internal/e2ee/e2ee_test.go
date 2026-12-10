@@ -1151,19 +1151,22 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 	devToken := "tok_locale_123456"
 	devKey := bytes.Repeat([]byte{0x42}, KeySize)
 
-	var gotAcceptLang, gotCookie string
+	var gotAcceptLang, gotCookie, gotUA string
 	wsUpgrader := websocket.Upgrader{CheckOrigin: func(*http.Request) bool { return true }}
 	wsAcceptLangCh := make(chan string, 2)
+	wsUACh := make(chan string, 2)
 
 	innerMux := http.NewServeMux()
 	innerMux.HandleFunc("/desktop", func(w http.ResponseWriter, r *http.Request) {
 		gotAcceptLang = r.Header.Get("Accept-Language")
 		gotCookie = r.Header.Get("Cookie")
+		gotUA = r.Header.Get("User-Agent")
 		w.WriteHeader(http.StatusOK)
 		_, _ = w.Write([]byte("ok"))
 	})
 	innerMux.HandleFunc("/gateway/events", func(w http.ResponseWriter, r *http.Request) {
 		wsAcceptLangCh <- r.Header.Get("Accept-Language")
+		wsUACh <- r.Header.Get("User-Agent")
 		conn, err := wsUpgrader.Upgrade(w, r, nil)
 		if err != nil {
 			return
@@ -1200,6 +1203,7 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 	req1 := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(enc1))
 	req1.Header.Set(HeaderDeviceID, devID)
 	req1.Header.Set("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+	req1.Header.Set("User-Agent", "Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0")
 	rr1 := httptest.NewRecorder()
 	h.HandleRPC(rr1, req1)
 	if rr1.Code != http.StatusOK {
@@ -1208,14 +1212,18 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 	if gotAcceptLang != "zh-CN,zh;q=0.9,en;q=0.8" {
 		t.Fatalf("inner Accept-Language = %q, want outer zh-CN header", gotAcceptLang)
 	}
+	if gotUA != "Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0" {
+		t.Fatalf("inner User-Agent = %q, want outer iOS CFNetwork UA", gotUA)
+	}
 
-	// 2. Explicit inner Accept-Language and Cookie: mgy_lang=zh take precedence over outer header.
+	// 2. Explicit inner Accept-Language, User-Agent, and Cookie: mgy_lang=zh take precedence over outer header.
 	plain2, _ := json.Marshal(InnerHTTPRequest{
 		Method: http.MethodGet,
 		Path:   "/desktop",
 		Headers: map[string]string{
 			"Authorization":   "Bearer " + devToken,
 			"Accept-Language": "ja-JP,ja;q=0.9",
+			"User-Agent":      "Multigravity/1.3.4 (iOS; build 92)",
 			"Cookie":          "mgy_lang=zh",
 		},
 	})
@@ -1223,20 +1231,24 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 	req2 := httptest.NewRequest(http.MethodPost, "/api/v1/e2ee/rpc", bytes.NewReader(enc2))
 	req2.Header.Set(HeaderDeviceID, devID)
 	req2.Header.Set("Accept-Language", "en-US,en;q=0.9")
+	req2.Header.Set("User-Agent", "Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0")
 	rr2 := httptest.NewRecorder()
 	h.HandleRPC(rr2, req2)
 	if rr2.Code != http.StatusOK {
 		t.Fatalf("rpc2 status = %d, want 200", rr2.Code)
 	}
-	if gotAcceptLang != "ja-JP,ja;q=0.9" || gotCookie != "mgy_lang=zh" {
-		t.Fatalf("inner headers = (Accept-Language=%q, Cookie=%q), want (ja-JP,ja;q=0.9, mgy_lang=zh)", gotAcceptLang, gotCookie)
+	if gotAcceptLang != "ja-JP,ja;q=0.9" || gotCookie != "mgy_lang=zh" || gotUA != "Multigravity/1.3.4 (iOS; build 92)" {
+		t.Fatalf("inner headers = (Accept-Language=%q, Cookie=%q, User-Agent=%q), want (ja-JP,ja;q=0.9, mgy_lang=zh, Multigravity/1.3.4 (iOS; build 92))", gotAcceptLang, gotCookie, gotUA)
 	}
 
-	// 3. HandleWS also propagates outer Accept-Language when Frame 0 omits it.
+	// 3. HandleWS also propagates outer Accept-Language and User-Agent when Frame 0 omits them.
 	outerWS := httptest.NewServer(http.HandlerFunc(h.HandleWS))
 	defer outerWS.Close()
 	wsURL := "ws" + strings.TrimPrefix(outerWS.URL, "http") + "?d=" + devID
-	dialHdr := http.Header{"Accept-Language": []string{"zh-CN,zh;q=0.9"}}
+	dialHdr := http.Header{
+		"Accept-Language": []string{"zh-CN,zh;q=0.9"},
+		"User-Agent":      []string{"Multigravity/1.3.4 (iPhone; iOS)"},
+	}
 	wsConn, _, err := websocket.DefaultDialer.Dial(wsURL, dialHdr)
 	if err != nil {
 		t.Fatalf("ws dial: %v", err)
@@ -1254,6 +1266,9 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 	case gotWSLang := <-wsAcceptLangCh:
 		if gotWSLang != "zh-CN,zh;q=0.9" {
 			t.Fatalf("inner WS Accept-Language = %q, want zh-CN,zh;q=0.9", gotWSLang)
+		}
+		if gotWSUA := <-wsUACh; gotWSUA != "Multigravity/1.3.4 (iPhone; iOS)" {
+			t.Fatalf("inner WS User-Agent = %q, want Multigravity/1.3.4 (iPhone; iOS)", gotWSUA)
 		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("timed out waiting for inner WS handshake")

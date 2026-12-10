@@ -996,7 +996,13 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
             if summary.annotations?.markedAsUnread == true {
                 unread = true
             } else if let serverUnread = summary.isUnread {
-                if serverUnread, let modDate = self.lastModified, let localV = localViewDate, localV >= modDate {
+                // Compare via timeIntervalSinceReferenceDate instead of `Date.>=` to avoid Xcode 27.2 SDK's
+                // `@backDeployed(before: iOS 27.2)` weak-linked `_$s10Foundation4DateV2geoiySbAC_ACtFZ` stub,
+                // which resolves to NULL (0x0) and crashes with SIGKILL / CODESIGNING 0x2 on iOS 27.2.0.
+                if serverUnread,
+                   let modDate = self.lastModified,
+                   let localV = localViewDate,
+                   localV.timeIntervalSinceReferenceDate >= modDate.timeIntervalSinceReferenceDate {
                     unread = false
                 } else {
                     unread = serverUnread

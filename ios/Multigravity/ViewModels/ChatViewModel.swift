@@ -257,7 +257,9 @@ public final class ChatViewModel {
 
     func filterActiveRevertFloor(_ incoming: [ChatMessage]) -> [ChatMessage] {
         guard let floor = revertedStepFloor else { return incoming }
-        if Date() >= revertedStepFloorUntil {
+        // Compare via timeIntervalSinceReferenceDate instead of `Date.>=` (see Conversation.swift:
+        // avoids weak-linked `_$s10Foundation4DateV2geoiySbAC_ACtFZ` NULL jump on iOS 27.2.0).
+        if Date().timeIntervalSinceReferenceDate >= revertedStepFloorUntil.timeIntervalSinceReferenceDate {
             revertedStepFloor = nil
             return incoming
         }

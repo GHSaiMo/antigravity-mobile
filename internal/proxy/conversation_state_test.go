@@ -1,6 +1,10 @@
 package proxy
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -101,5 +105,171 @@ func TestComputeCanonicalSummaryState_PriorityAndBuckets(t *testing.T) {
 	}, 0, now)
 	if !stArch.IsArchived || stArch.ActiveTier != -1 {
 		t.Fatalf("archived must be excluded from activeTier: %+v", stArch)
+	}
+}
+
+func TestShouldStripSummaryIsUnreadForClient(t *testing.T) {
+	mkReq := func(ua string, widgetLite bool) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", nil)
+		if ua != "" {
+			r.Header.Set("User-Agent", ua)
+		}
+		if widgetLite {
+			r.Header.Set("X-Widget-Lite", "1")
+		}
+		return r
+	}
+
+	cases := []struct {
+		name   string
+		req    *http.Request
+		want   bool
+	}{
+		{"nil request", nil, false},
+		{"empty UA", mkReq("", false), false},
+		{"iOS Build 88 URLSession", mkReq("Multigravity/88 CFNetwork/3826.400.120 Darwin/27.2.0", false), true},
+		{"iOS Build 90 URLSession", mkReq("Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0", false), true},
+		{"iOS Build 91 URLSession", mkReq("Multigravity/91 CFNetwork/3826.400.120 Darwin/27.2.0", false), true},
+		{"iOS Build 92 URLSession (fixed)", mkReq("Multigravity/92 CFNetwork/3826.400.120 Darwin/27.2.0", false), false},
+		{"iOS WidgetKit on Build 90", mkReq("Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0", true), false},
+		{"iOS Tailscale legacy HTTP11Codec", mkReq("Multigravity/1.2.5 (iOS)", false), true},
+		{"iOS WS 1.3.4 without build", mkReq("Multigravity/1.3.4 (iPhone; iOS)", false), true},
+		{"iOS WS 1.3.4 build 91", mkReq("Multigravity/1.3.4 (iPhone; iOS; build 91)", false), true},
+		{"iOS WS 1.3.4 build 92 (fixed)", mkReq("Multigravity/1.3.4 (iPhone; iOS; build 92)", false), false},
+		{"iOS Tailscale 1.3.4 build 92 (fixed)", mkReq("Multigravity/1.3.4 (iOS; build 92)", false), false},
+		{"iOS WS 1.3.5 (fixed)", mkReq("Multigravity/1.3.5 (iPhone; iOS)", false), false},
+		{"Android OkHttp", mkReq("okhttp/4.12.0", false), false},
+		{"Desktop Safari/Chrome", mkReq("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7)", false), false},
+		{"Probe UA", mkReq("Multigravity-Probe/1.0", false), false},
+	}
+
+	for _, tc := range cases {
+		if got := ShouldStripSummaryIsUnreadForClient(tc.req); got != tc.want {
+			t.Errorf("%s: ShouldStripSummaryIsUnreadForClient = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}
+
+func TestStripIsUnreadFromTrajectorySummariesJSONAndDelta(t *testing.T) {
+	origResp := []byte(`{"archivedCount":2,"trajectorySummaries":{"c1":{"status":"CASCADE_RUN_STATUS_IDLE","resolvedStatus":"IDLE","isUnread":true,"activeTier":3,"annotations":{"title":"hello"}},"c2":{"status":"CASCADE_RUN_STATUS_RUNNING","isUnread":false}}}`)
+	stripped := StripIsUnreadFromTrajectorySummariesJSON(origResp)
+
+	var decoded struct {
+		ArchivedCount       int                        `json:"archivedCount"`
+		TrajectorySummaries map[string]map[string]any  `json:"trajectorySummaries"`
+	}
+	if err := json.Unmarshal(stripped, &decoded); err != nil {
+		t.Fatalf("unmarshal stripped: %v", err)
+	}
+	if decoded.ArchivedCount != 2 {
+		t.Fatalf("archivedCount = %d, want 2", decoded.ArchivedCount)
+	}
+	for _, cid := range []string{"c1", "c2"} {
+		entry := decoded.TrajectorySummaries[cid]
+		if entry == nil {
+			t.Fatalf("missing entry %s", cid)
+		}
+		if _, has := entry["isUnread"]; has {
+			t.Fatalf("entry %s must not contain isUnread after strip: %+v", cid, entry)
+		}
+	}
+	if decoded.TrajectorySummaries["c1"]["resolvedStatus"] != "IDLE" || decoded.TrajectorySummaries["c1"]["activeTier"] != float64(3) {
+		t.Fatalf("other canonical fields must be preserved: %+v", decoded.TrajectorySummaries["c1"])
+	}
+
+	// Delta strip must clone without mutating the shared SummariesDeltaPayload.
+	origDelta := &SummariesDeltaPayload{
+		BaseRev: 7,
+		Upserted: map[string]json.RawMessage{
+			"c1": json.RawMessage(`{"status":"CASCADE_RUN_STATUS_IDLE","isUnread":true,"activeTier":3}`),
+		},
+		Removed: []string{"old-1"},
+	}
+	strippedDelta := StripIsUnreadFromSummariesDelta(origDelta)
+	if strippedDelta == origDelta {
+		t.Fatalf("expected cloned SummariesDeltaPayload when stripping isUnread")
+	}
+	if strings.Contains(string(strippedDelta.Upserted["c1"]), `"isUnread"`) {
+		t.Fatalf("stripped delta still contains isUnread: %s", string(strippedDelta.Upserted["c1"]))
+	}
+	if !strings.Contains(string(origDelta.Upserted["c1"]), `"isUnread":true`) {
+		t.Fatalf("shared original delta must not be mutated: %s", string(origDelta.Upserted["c1"]))
+	}
+}
+
+func TestGetAllCascadeTrajectories_IOSDateGEUnreadShieldAndCacheIsolation(t *testing.T) {
+	recent := time.Now().UTC().Add(-5 * time.Minute).Format(time.RFC3339)
+	p, cleanup := newMockArchivedUpstreamProxy(t, map[string]map[string]interface{}{
+		"conv-unread": {
+			"summary":          "Unread test",
+			"status":           "CASCADE_RUN_STATUS_IDLE",
+			"stepCount":        4,
+			"lastModifiedTime": recent,
+		},
+	})
+	defer cleanup()
+
+	call := func(ua string, widgetLite bool) (int, string, map[string]map[string]any) {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("X-Exclude-Archived", "1")
+		if ua != "" {
+			req.Header.Set("User-Agent", ua)
+		}
+		if widgetLite {
+			req.Header.Set("X-Widget-Lite", "1")
+		}
+		rec := httptest.NewRecorder()
+		p.ServeHTTP(rec, req)
+		var env struct {
+			TrajectorySummaries map[string]map[string]any `json:"trajectorySummaries"`
+		}
+		if rec.Code == http.StatusOK {
+			if err := json.Unmarshal(rec.Body.Bytes(), &env); err != nil {
+				t.Fatalf("unmarshal response for UA=%q: %v", ua, err)
+			}
+		}
+		return rec.Code, rec.Header().Get("ETag"), env.TrajectorySummaries
+	}
+
+	// 1. Android / modern client gets isUnread: true.
+	codeA, etagA, sumA := call("okhttp/4.12.0", false)
+	if codeA != http.StatusOK || sumA["conv-unread"]["isUnread"] != true {
+		t.Fatalf("Android client expected isUnread=true, got code=%d entry=%+v", codeA, sumA["conv-unread"])
+	}
+
+	// 2. Vulnerable iOS Build 90 must NOT get isUnread (and gets a distinct ETag / cache slot).
+	codeIOS90, etagIOS90, sumIOS90 := call("Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0", false)
+	if codeIOS90 != http.StatusOK {
+		t.Fatalf("iOS Build 90 status = %d, want 200", codeIOS90)
+	}
+	if _, has := sumIOS90["conv-unread"]["isUnread"]; has {
+		t.Fatalf("iOS Build 90 must omit isUnread to prevent iOS 27.2.0 Date.>= crash, got %+v", sumIOS90["conv-unread"])
+	}
+	if etagIOS90 == "" || etagIOS90 == etagA {
+		t.Fatalf("iOS compat response must have distinct ETag from standard response: ios=%q std=%q", etagIOS90, etagA)
+	}
+
+	// 3. Cached HIT for iOS Build 90 still omits isUnread and honors 304 Not Modified.
+	req304 := httptest.NewRequest(http.MethodPost, "/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories", strings.NewReader(`{}`))
+	req304.Header.Set("Content-Type", "application/json")
+	req304.Header.Set("X-Exclude-Archived", "1")
+	req304.Header.Set("User-Agent", "Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0")
+	req304.Header.Set("If-None-Match", etagIOS90)
+	rec304 := httptest.NewRecorder()
+	p.ServeHTTP(rec304, req304)
+	if rec304.Code != http.StatusNotModified {
+		t.Fatalf("expected 304 on cached iOS Build 90 ETag match, got %d", rec304.Code)
+	}
+
+	// 4. Fixed iOS Build 92 and WidgetKit both continue receiving isUnread=true.
+	_, _, sumIOS92 := call("Multigravity/92 CFNetwork/3826.400.120 Darwin/27.2.0", false)
+	if sumIOS92["conv-unread"]["isUnread"] != true {
+		t.Fatalf("iOS Build 92 expected isUnread=true, got %+v", sumIOS92["conv-unread"])
+	}
+	_, _, sumWidget := call("Multigravity/90 CFNetwork/3826.400.120 Darwin/27.2.0", true)
+	if sumWidget["conv-unread"]["isUnread"] != true {
+		t.Fatalf("WidgetKit expected isUnread=true, got %+v", sumWidget["conv-unread"])
 	}
 }
