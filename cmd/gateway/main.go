@@ -1378,6 +1378,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 	notif := notifier.NewNotifier(notifCfg)
 	notif.SetGatewayIdentity(gatewayID, gatewayName)
 	notif.SetUpstreamCLIChecker(p.IsCLIUpstream)
+	notif.SetUpstreamAppIdentityResolver(p.UpstreamDesktopAppIdentity)
 	alertPrefsStore := notifier.NewAlertPreferencesStore(filepath.Join(config.GetDataDir(), "notification_prefs.json"))
 	notif.SetAlertPreferencesStore(alertPrefsStore)
 	if cacheMode := notifier.CacheMissAlertMode(); cacheMode != notifier.CacheMissModeOff {
@@ -1711,6 +1712,7 @@ func runGatewayServerOnce(mode gatewayMode, args []string) gatewayRunResult {
 		})
 		cliNotif.SetGatewayIdentity(gatewayID, gatewayName)
 		cliNotif.SetUpstreamCLIChecker(cliProxy.IsCLIUpstream)
+		cliNotif.SetUpstreamAppIdentityResolver(cliProxy.UpstreamDesktopAppIdentity)
 		cliNotif.SetAlertPreferencesStore(alertPrefsStore)
 		hubMgr.AttachVirtualNodeNotifier(hub.LocalCLINodeID, cliProxy, cliNotif)
 		cliProxy.SetNotificationSink(cliNotif)
@@ -5288,6 +5290,7 @@ func buildRouterWithOptions(
 			gwID, gwName := p.GatewayIdentity()
 			newNotif.SetGatewayIdentity(gwID, gwName)
 			newNotif.SetUpstreamCLIChecker(p.IsCLIUpstream)
+			newNotif.SetUpstreamAppIdentityResolver(p.UpstreamDesktopAppIdentity)
 			p.SetNotificationSink(newNotif)
 			sink = newNotif
 		}

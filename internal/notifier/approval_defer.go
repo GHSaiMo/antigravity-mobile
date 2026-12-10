@@ -59,6 +59,74 @@ func (n *Notifier) SetUpstreamCLIChecker(fn func() bool) {
 	n.mu.Unlock()
 }
 
+// SetUpstreamAppIdentityResolver registers a callback describing the desktop app instance behind the
+// current upstream (see proxy.DesktopAppIdentity). With it, "Antigravity is in front" means this
+// gateway's own instance is in front, not just any app carrying Antigravity's bundle identifier, so a
+// second instance running side by side (for example a ParaGravity profile) never mutes or defers this
+// gateway's approvals. It is evaluated on every check, so a restarted upstream is picked up at once.
+func (n *Notifier) SetUpstreamAppIdentityResolver(fn func() proxy.DesktopAppIdentity) {
+	if n == nil {
+		return
+	}
+	n.mu.Lock()
+	n.upstreamAppID = fn
+	n.mu.Unlock()
+}
+
+// foregroundIsOwnAntigravity narrows snap.ForegroundIsAntigravity to this gateway's own instance:
+//  1. frontmost PID is an ancestor of the upstream language_server (tells apart several instances of
+//     the same bundle, e.g. `open -n`);
+//  2. otherwise, when PIDs are unknown, the frontmost bundle path equals the upstream's bundle
+//     (tells apart ParaGravity runtime copies from /Applications/Antigravity.app);
+//  3. otherwise the existing bundle-identifier / MGY_DESKTOP_APP_PATH match decides, so single-instance
+//     behavior and platforms without these details are unchanged.
+//
+// When the evidence says the frontmost window belongs to another instance, approvals are delivered
+// instead of deferred.
+func (n *Notifier) foregroundIsOwnAntigravity(snap DesktopPresenceSnapshot) bool {
+	if n == nil || !snap.ForegroundSupported || !snap.ForegroundIsAntigravity {
+		return false
+	}
+	n.mu.RLock()
+	resolve := n.upstreamAppID
+	n.mu.RUnlock()
+	if resolve == nil {
+		return true
+	}
+	id := resolve()
+	if snap.ForegroundPID > 0 && len(id.AncestorPIDs) > 0 {
+		for _, pid := range id.AncestorPIDs {
+			if pid == snap.ForegroundPID {
+				return true
+			}
+		}
+		return false
+	}
+	if snap.ForegroundBundlePath != "" && id.BundlePath != "" {
+		return sameAppBundlePath(snap.ForegroundBundlePath, id.BundlePath)
+	}
+	return true
+}
+
+// evaluateOwnPresence is DesktopPresenceDetector.EvaluatePresence with fgIsAntigravity narrowed to
+// this gateway's own instance (see foregroundIsOwnAntigravity), from a single snapshot.
+func (n *Notifier) evaluateOwnPresence(detector *DesktopPresenceDetector, idleThreshold time.Duration) (
+	active bool,
+	idle time.Duration,
+	supported bool,
+	fgSupported bool,
+	fgIsOwnAntigravity bool,
+	screenLocked bool,
+	fgApp string,
+) {
+	snap := detector.Snapshot()
+	active, idle, supported, fgSupported, fgIsOwnAntigravity, screenLocked, fgApp = evaluatePresenceSnapshot(snap, idleThreshold)
+	if fgIsOwnAntigravity {
+		fgIsOwnAntigravity = n.foregroundIsOwnAntigravity(snap)
+	}
+	return active, idle, supported, fgSupported, fgIsOwnAntigravity, screenLocked, fgApp
+}
+
 func (n *Notifier) isUpstreamCLI() bool {
 	if n == nil {
 		return false
@@ -117,7 +185,7 @@ func (n *Notifier) evaluateApprovalDesktopSuppression(forwardedFromNode bool) ap
 		return approvalSuppressionDecision{}
 	}
 	thresholdSec := clampDesktopIdleSeconds(prefs.DesktopIdleSeconds)
-	active, idle, supported, fgSupported, fgIsAntigravity, _, fgApp := detector.EvaluatePresence(time.Duration(thresholdSec) * time.Second)
+	active, idle, supported, fgSupported, fgIsAntigravity, _, fgApp := n.evaluateOwnPresence(detector, time.Duration(thresholdSec)*time.Second)
 	if !supported || !active {
 		return approvalSuppressionDecision{
 			suppressed:  false,
@@ -445,7 +513,7 @@ func (n *Notifier) CheckDeferredApprovals() {
 			wakeTrigger = "detector_unavailable"
 		} else {
 			thresholdSec := clampDesktopIdleSeconds(prefs.DesktopIdleSeconds)
-			active, _, supported, fgSupported, fgIsAntigravity, screenLocked, _ := detector.EvaluatePresence(time.Duration(thresholdSec) * time.Second)
+			active, _, supported, fgSupported, fgIsAntigravity, screenLocked, _ := n.evaluateOwnPresence(detector, time.Duration(thresholdSec)*time.Second)
 			switch {
 			case !supported:
 				wakeTrigger = "presence_unsupported"

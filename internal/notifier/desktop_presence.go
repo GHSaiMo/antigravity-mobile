@@ -19,6 +19,7 @@ var (
 	reLSAppInfoBundleID    = regexp.MustCompile(`bundleID="([^"]*)"`)
 	reLSAppInfoBundlePath  = regexp.MustCompile(`bundle path="([^"]*)"`)
 	reLSAppInfoExecPath    = regexp.MustCompile(`executable path="([^"]*)"`)
+	reLSAppInfoPID         = regexp.MustCompile(`(?:^|[\s"])pid"?\s*=\s*(\d+)`)
 )
 
 const (
@@ -42,6 +43,12 @@ type DesktopPresenceSnapshot struct {
 	ForegroundApp           string
 	ForegroundIsAntigravity bool
 	CheckedAt               time.Time
+
+	// ForegroundBundlePath and ForegroundPID identify the frontmost app instance when the OS exposes
+	// them (macOS), so a gateway can tell its own Antigravity window from another instance that shares
+	// the same bundle identifier. Empty / 0 when unknown.
+	ForegroundBundlePath string
+	ForegroundPID        int
 }
 
 type presenceFlight struct {
@@ -162,7 +169,22 @@ func (d *DesktopPresenceDetector) EvaluatePresence(idleThreshold time.Duration) 
 	if idleThreshold <= 0 {
 		idleThreshold = time.Duration(defaultDesktopIdleSeconds) * time.Second
 	}
-	snap := d.Snapshot()
+	return evaluatePresenceSnapshot(d.Snapshot(), idleThreshold)
+}
+
+// evaluatePresenceSnapshot is EvaluatePresence for an already-taken snapshot.
+func evaluatePresenceSnapshot(snap DesktopPresenceSnapshot, idleThreshold time.Duration) (
+	active bool,
+	idle time.Duration,
+	supported bool,
+	fgSupported bool,
+	fgIsAntigravity bool,
+	screenLocked bool,
+	fgApp string,
+) {
+	if idleThreshold <= 0 {
+		idleThreshold = time.Duration(defaultDesktopIdleSeconds) * time.Second
+	}
 	if !snap.Supported {
 		return false, 0, false, false, false, false, ""
 	}
@@ -277,6 +299,29 @@ func parseDarwinLSAppInfoDetails(raw string) (bundleID, name, bundlePath, execPa
 		execPath = strings.TrimSpace(m[1])
 	}
 	return bundleID, name, bundlePath, execPath
+}
+
+// parseDarwinLSAppInfoPID extracts the process id from `lsappinfo info` output (0 when absent).
+func parseDarwinLSAppInfoPID(raw string) int {
+	m := reLSAppInfoPID.FindStringSubmatch(raw)
+	if len(m) < 2 {
+		return 0
+	}
+	pid, err := strconv.Atoi(m[1])
+	if err != nil || pid <= 0 {
+		return 0
+	}
+	return pid
+}
+
+// sameAppBundlePath compares two macOS bundle paths, ignoring case and trailing slashes
+// (APFS volumes are case-insensitive by default).
+func sameAppBundlePath(a, b string) bool {
+	a, b = strings.TrimSpace(a), strings.TrimSpace(b)
+	if a == "" || b == "" {
+		return false
+	}
+	return strings.EqualFold(filepath.ToSlash(filepath.Clean(a)), filepath.ToSlash(filepath.Clean(b)))
 }
 
 func isDarwinAntigravityForeground(bundleID, name, bundlePath, execPath, customAppPath string) bool {

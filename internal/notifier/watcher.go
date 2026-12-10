@@ -150,6 +150,7 @@ func progressSignatureForDetails(steps int, details *proxy.TrajectoryDetails) st
 func NewWatcher(p *proxy.Proxy, n *Notifier) *Watcher {
 	if p != nil && n != nil {
 		n.SetUpstreamCLIChecker(p.IsCLIUpstream)
+		n.SetUpstreamAppIdentityResolver(p.UpstreamDesktopAppIdentity)
 		n.SetApprovalPendingVerifier(func(cascadeID, approvalKey string) (bool, *proxy.TrajectoryDetails) {
 			details, err := p.FetchTrajectoryDetails(cascadeID, 250*time.Millisecond)
 			if err != nil || details == nil {
