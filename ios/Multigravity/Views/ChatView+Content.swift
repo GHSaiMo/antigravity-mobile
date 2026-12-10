@@ -948,9 +948,10 @@ extension ChatView {
         let branchOrigin = viewModel.branchOrigin
         let sideQuestionsMap = viewModel.cachedSideQuestionsByAnchorMessageId()
 
-        // 按时间顺序连续切分共享前文与旁路分支，避免无 stepIndex 的工具摘要/旧缓存项泄漏到折叠区之外或打乱顺序。
+        // 仅活跃的 /btw 旁路分支按时间顺序折叠共享前文；普通分叉或从旁路提升为独立会话后直接展示完整对话（对齐桌面客户端）。
+        let collapsesSharedPrefix = branchOrigin?.isSideQuestion == true && (branchOrigin?.forkStepIndex ?? -1) >= 0
         let (sharedPrefixMessages, branchOnlyMessages): ([ChatMessage], [ChatMessage]) = {
-            guard let origin = branchOrigin, origin.forkStepIndex >= 0 else {
+            guard collapsesSharedPrefix, let origin = branchOrigin else {
                 return ([], viewModel.messages)
             }
             let branchStepOf: (ChatMessage) -> Int? = { msg in
@@ -1005,7 +1006,9 @@ extension ChatView {
                     }
                 )
                 .id("BRANCH_ORIGIN_BANNER")
+            }
 
+            if let origin = branchOrigin, origin.isSideQuestion {
                 if showSharedBranchContext {
                     if viewModel.hasMore && !viewModel.messages.contains(where: { $0.id == "step-0" || $0.effectiveStepIndex == 0 }) {
                         loadOlderMessagesButton(proxy: proxy)

@@ -207,10 +207,11 @@ internal data class ChatRenderedLayout(
     ): Int {
         if (targetMessageId.isNullOrBlank()) return -1
         val effectiveTarget = absorbedToHeadId[targetMessageId] ?: targetMessageId
+        val collapsesSharedPrefix = branchOrigin != null && branchOrigin.isSideQuestion && branchOrigin.forkStepIndex >= 0
         var prefixCount = 0
         if (branchOrigin != null) prefixCount += 1 // branch_origin_banner
         if (showOlderButton) prefixCount += 1 // load_older_messages
-        if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
+        if (collapsesSharedPrefix && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
             val sharedIdx = sharedPrefixMessages.indexOfFirst {
                 it.id == effectiveTarget || it.stableRenderKey == effectiveTarget
             }
@@ -236,14 +237,15 @@ internal fun buildChatRenderedLayout(
     isRunning: Boolean,
     isAwaitingResponse: Boolean
 ): ChatRenderedLayout {
-    val (sharedPrefixMessages, branchOnlyMessages) = if (branchOrigin == null || branchOrigin.forkStepIndex < 0) {
+    val collapsesSharedPrefix = branchOrigin != null && branchOrigin.isSideQuestion && branchOrigin.forkStepIndex >= 0
+    val (sharedPrefixMessages, branchOnlyMessages) = if (!collapsesSharedPrefix) {
         emptyList<GatewayMessageItem>() to messages
     } else {
         var firstBranchIdx = -1
         var lastSharedIdx = -1
         for (idx in messages.indices) {
             val si = messages[idx].effectiveStepIndex ?: continue
-            if (si > branchOrigin.forkStepIndex) {
+            if (si > branchOrigin!!.forkStepIndex) {
                 if (firstBranchIdx < 0) firstBranchIdx = idx
             } else {
                 lastSharedIdx = idx
@@ -295,13 +297,13 @@ internal fun buildChatRenderedLayout(
     } else {
         branchOnlyMessages.filterNot { absorbed.contains(it.id) }
     }
-    val renderedMessages = if (branchOrigin != null && showSharedBranchContext) {
+    val renderedMessages = if (collapsesSharedPrefix && showSharedBranchContext) {
         sharedPrefixMessages + displayBranchMessages
     } else {
         displayBranchMessages
     }
 
-    val showOlderButton = hasMore && (branchOrigin == null || showSharedBranchContext)
+    val showOlderButton = hasMore && (!collapsesSharedPrefix || showSharedBranchContext)
     val isStreamingOrRunning = isAwaitingResponse || isRunning
     val hasActiveToolTail = isStreamingOrRunning && messages.lastOrNull()?.isTools == true
     val showThinkingBubble = isStreamingOrRunning && !hasActiveToolTail
@@ -309,7 +311,7 @@ internal fun buildChatRenderedLayout(
     var totalItems = displayBranchMessages.size + 1 // + chat_bottom_spacer
     if (branchOrigin != null) totalItems += 1 // branch_origin_banner
     if (showOlderButton) totalItems += 1 // load_older_messages
-    if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
+    if (collapsesSharedPrefix && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
         totalItems += sharedPrefixMessages.size + 1 // sharedPrefix + branch_fork_divider
     }
     if (showThinkingBubble) totalItems += 1 // agent_thinking_bubble

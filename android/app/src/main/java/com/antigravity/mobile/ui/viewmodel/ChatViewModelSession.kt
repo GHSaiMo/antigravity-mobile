@@ -858,7 +858,7 @@ internal fun ChatViewModel.initSession(
                         activeFocus = payload.activeFocus,
                         activeFocusStartedAt = payload.activeFocusStartedAt,
                         activePlan = payload.activePlan,
-                        branchOrigin = payload.branchOrigin ?: _uiState.value.branchOrigin,
+                        branchOrigin = payload.branchOrigin ?: if (payload.totalSteps > 0 || mergedMsgs.isNotEmpty()) null else _uiState.value.branchOrigin,
                         sideQuestions = payload.sideQuestions.orEmpty(),
                         isScheduledTask = payload.isScheduledTask || _uiState.value.isScheduledTask
                     )
@@ -1326,7 +1326,7 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                     activeFocus = payload.activeFocus,
                     activeFocusStartedAt = payload.activeFocusStartedAt,
                     activePlan = payload.activePlan,
-                    branchOrigin = payload.branchOrigin ?: _uiState.value.branchOrigin,
+                    branchOrigin = payload.branchOrigin ?: if (payload.totalSteps > 0 || msgs.isNotEmpty()) null else _uiState.value.branchOrigin,
                     sideQuestions = payload.sideQuestions.orEmpty(),
                     isScheduledTask = payload.isScheduledTask || _uiState.value.isScheduledTask
                 )
@@ -1475,7 +1475,7 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                             activeFocus = payload.activeFocus,
                             activeFocusStartedAt = payload.activeFocusStartedAt,
                             activePlan = payload.activePlan,
-                            branchOrigin = payload.branchOrigin ?: _uiState.value.branchOrigin,
+                            branchOrigin = payload.branchOrigin ?: if (payload.totalSteps > 0 || msgs.isNotEmpty()) null else _uiState.value.branchOrigin,
                             sideQuestions = payload.sideQuestions.orEmpty(),
                             isScheduledTask = payload.isScheduledTask || _uiState.value.isScheduledTask
                         )

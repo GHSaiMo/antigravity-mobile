@@ -504,7 +504,7 @@ type SideQuestionOrigin struct {
 	ParentTitle     string `json:"parentTitle,omitempty"`
 	ForkStepIndex   int    `json:"forkStepIndex"`
 	ForkTurnNumber  int    `json:"forkTurnNumber,omitempty"`
-	IsSideQuestion  bool   `json:"isSideQuestion,omitempty"`
+	IsSideQuestion  bool   `json:"isSideQuestion"`
 }
 
 // SideQuestionCardItem represents an inline /btw side-question branch anchored to a parent message.
@@ -1127,8 +1127,9 @@ type TrajectoryStep struct {
 		FullError        string `json:"fullError"`
 	} `json:"error"`
 	SystemMessage *struct {
-		Content string `json:"content"`
-		Message string `json:"message,omitempty"`
+		Content   string `json:"content"`
+		Message   string `json:"message,omitempty"`
+		EventType string `json:"eventType,omitempty"`
 	} `json:"systemMessage,omitempty"`
 	Checkpoint *struct {
 		SessionSummary           string `json:"sessionSummary,omitempty"`

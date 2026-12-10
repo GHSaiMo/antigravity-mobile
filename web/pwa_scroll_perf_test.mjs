@@ -886,7 +886,7 @@ test("PERF-03 v233.js fast-skips unchanged branch decorations, bounds caches, an
 
   // 1. applyBranchDecorations skips rescanning streamEl.children when fastDecorSig + node refs match,
   //    but immediately re-decorates after an innerHTML rebuild even with identical childCount & IDs
-  ctx.window.V233.syncBranchState("cid-b", { branchOrigin: { parentCascadeId: "parent-1", forkStepIndex: 2 }, sideQuestions: [] }, { deferApply: true });
+  ctx.window.V233.syncBranchState("cid-b", { branchOrigin: { parentCascadeId: "parent-1", forkStepIndex: 2, isSideQuestion: true }, sideQuestions: [] }, { deferApply: true });
   let childReads = 0;
   let currentRows = [
     { id: "row-0", classList: makeClassList(["message-row"]), dataset: { stepIndex: "0" }, getAttribute: () => "0", querySelector: () => null, insertBefore() {} },
@@ -914,6 +914,14 @@ test("PERF-03 v233.js fast-skips unchanged branch decorations, bounds caches, an
   ctx.window.V233.applyBranchDecorations(fakeStream, "cid-b");
   assert.ok(childReads > readsAfterFirst, "innerHTML rebuild with fresh DOM nodes must invalidate fastDecorSig");
   assert.equal(currentRows[0].classList.contains("branch-shared-hidden"), true, "rebuilt DOM row must receive branch decorations");
+
+  // Standalone forked / promoted-from-side-question conversation (isSideQuestion: false) must NEVER hide rows
+  ctx.window.V233.syncBranchState("cid-promoted", { branchOrigin: { parentCascadeId: "parent-1", parentTitle: "Parent", forkStepIndex: 10, isSideQuestion: false }, sideQuestions: [] }, { deferApply: true });
+  const promotedRow = { id: "row-p0", classList: makeClassList(["message-row", "agent"]), dataset: { stepIndex: "5" }, getAttribute: () => "5", querySelector: () => null, insertBefore() {}, appendChild() {} };
+  currentRows = [promotedRow];
+  ctx.window.V233.applyBranchDecorations(fakeStream, "cid-promoted");
+  assert.equal(promotedRow.classList.contains("branch-shared-hidden"), false, "standalone forked/promoted conversation must never hide inherited messages");
+  assert.equal(promotedRow.classList.contains("branch-shared-prefix"), false);
 
   // 2. openMediaPreviewModal ignores stale HEAD response after newer open
   ctx.window.V233.openMediaPreviewModal("old.mp4", "old.mp4");

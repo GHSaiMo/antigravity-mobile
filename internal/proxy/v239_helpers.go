@@ -129,7 +129,7 @@ func (p *Proxy) resolveForkOriginForCascade(cascadeID string, port int, token st
 	return &SideQuestionOrigin{
 		ParentCascadeID: rec.ParentCascadeID,
 		ParentTitle:     parentTitle,
-		ForkStepIndex:   rec.ForkStepIndex,
+		ForkStepIndex:   -1,
 		IsSideQuestion:  false,
 	}
 }

@@ -3285,7 +3285,7 @@ public final class ConversationListViewModel {
                         gitChipLabel: existingCached?.gitChipLabel,
                         hasSessionChanges: existingCached?.hasSessionChanges,
                         workspaceName: entry.item.workspaceName,
-                        branchOrigin: result.branchOrigin ?? existingCached?.branchOrigin,
+                        branchOrigin: result.branchOrigin ?? ((result.totalSteps > 0 || !result.messages.isEmpty) ? nil : existingCached?.branchOrigin),
                         sideQuestions: result.sideQuestions ?? existingCached?.sideQuestions,
                         historyEpoch: result.historyEpoch ?? existingCached?.historyEpoch,
                         savedAt: Date()

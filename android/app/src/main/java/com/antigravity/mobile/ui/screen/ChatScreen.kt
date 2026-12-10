@@ -2469,7 +2469,7 @@ fun ChatScreen(
                         contentAlignment = Alignment.CenterStart
                     ) {
                         val branchOrigin = uiState.branchOrigin
-                        if (branchOrigin != null && (branchOrigin.isSideQuestion || branchOrigin.parentCascadeId.isNotBlank())) {
+                        if (branchOrigin != null && branchOrigin.isSideQuestion) {
                             val isSide = branchOrigin.isSideQuestion
                             Column {
                                 Text(
@@ -3324,7 +3324,7 @@ fun ChatScreen(
                             }
                             LaunchedEffect(cascadeId, uiState.hasMore, uiState.isLoadingOlder, hasInitiallyAligned, branchOrigin, showSharedBranchContext, isSessionMismatched, preserveScrollOnReturn) {
                                 if (isSessionMismatched || preserveScrollOnReturn || !hasInitiallyAligned || !uiState.hasMore || uiState.isLoadingOlder) return@LaunchedEffect
-                                if (branchOrigin != null && !showSharedBranchContext) return@LaunchedEffect
+                                if (branchOrigin != null && branchOrigin.isSideQuestion && !showSharedBranchContext) return@LaunchedEffect
                                 snapshotFlow {
                                     listState.firstVisibleItemIndex to listState.canScrollBackward
                                 }.collect { (firstIdx, canBack) ->
@@ -3337,9 +3337,10 @@ fun ChatScreen(
                                 val anchorKey = pendingPrependAnchorKey
                                 if (anchorKey != null && !uiState.isLoadingOlder) {
                                     // Locate anchor message in the updated LazyColumn items
+                                    val collapsesPrefix = branchOrigin != null && branchOrigin.isSideQuestion && branchOrigin.forkStepIndex >= 0
                                     val prefixCount = (if (branchOrigin != null) 1 else 0) +
-                                        (if (uiState.hasMore && (branchOrigin == null || showSharedBranchContext)) 1 else 0) +
-                                        (if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) sharedPrefixMessages.size + 1 else 0)
+                                        (if (renderedLayout.showOlderButton) 1 else 0) +
+                                        (if (collapsesPrefix && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) sharedPrefixMessages.size + 1 else 0)
                                     val msgIdx = branchOnlyMessages.indexOfFirst {
                                         it.stableRenderKey == anchorKey || it.id == anchorKey
                                     }
@@ -3476,7 +3477,7 @@ fun ChatScreen(
                                     }
                                 }
 
-                                val showOlderBtn = uiState.hasMore && (branchOrigin == null || showSharedBranchContext)
+                                val showOlderBtn = renderedLayout.showOlderButton
                                 if (showOlderBtn) {
                                     item(key = "load_older_messages", contentType = "load_older_messages") {
                                         Box(
@@ -3532,7 +3533,7 @@ fun ChatScreen(
                                     }
                                 }
 
-                                if (branchOrigin != null && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
+                                if (branchOrigin != null && branchOrigin.isSideQuestion && showSharedBranchContext && sharedPrefixMessages.isNotEmpty()) {
                                     items(
                                         sharedPrefixMessages,
                                         key = { "shared_${if (it.id.isNotBlank()) it.id else "${it.timestamp}_${it.role}_${it.stepIndex ?: 0}"}" },
@@ -3650,7 +3651,7 @@ fun ChatScreen(
                                         Color.Transparent
                                     }
                                     val attachedSides = sideQuestionsByMessageId[rawMsg.id].orEmpty()
-                                    val allowInsertParent = branchOrigin != null && branchOrigin.parentCascadeId.isNotBlank() && rawMsg.isAgent
+                                    val allowInsertParent = branchOrigin != null && branchOrigin.isSideQuestion && branchOrigin.parentCascadeId.isNotBlank() && rawMsg.isAgent
                                     val tsInfo = branchTSMap[rawMsg.id]
                                     val railTime = tsInfo?.railTime
                                     val railDuration = if (!isLastAgentStreaming) tsInfo?.railDuration else null

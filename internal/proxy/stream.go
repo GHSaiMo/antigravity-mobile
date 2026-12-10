@@ -153,7 +153,7 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 		tasksKey = sb.String()
 	}
 	if p.BranchOrigin != nil {
-		tasksKey += fmt.Sprintf("|bo:%s:%d:%t", p.BranchOrigin.ParentCascadeID, p.BranchOrigin.ForkStepIndex, p.BranchOrigin.IsSideQuestion)
+		tasksKey += fmt.Sprintf("|bo:%s:%s:%d:%t", p.BranchOrigin.ParentCascadeID, p.BranchOrigin.ParentTitle, p.BranchOrigin.ForkStepIndex, p.BranchOrigin.IsSideQuestion)
 	}
 	msgsKey := fmt.Sprintf("%d:%d:%t", p.TotalMessages, len(p.TurnOutline), p.IsScheduledTask)
 	if len(p.Messages) > 0 {

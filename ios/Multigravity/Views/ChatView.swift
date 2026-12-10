@@ -200,7 +200,7 @@ public struct ChatView: View {
                 return SideQuestionOrigin(
                     parentCascadeId: parentId,
                     parentTitle: conversation.branchParentTitle,
-                    forkStepIndex: conversation.forkStepIndex ?? 0,
+                    forkStepIndex: conversation.forkStepIndex ?? (conversation.isSideQuestion ? 0 : -1),
                     forkTurnNumber: nil,
                     isSideQuestion: conversation.isSideQuestion
                 )

@@ -438,6 +438,27 @@ class ChatScrollGuardTest {
         assertEquals(2, expandedBranch.resolveItemIndex("step-1", origin, true))
         assertEquals(5, expandedBranch.resolveItemIndex("step-3", origin, true))
         assertEquals(6, expandedBranch.resolveItemIndex("step-5", origin, true))
+
+        // Standalone forked / promoted-from-side-question conversation (isSideQuestion = false) must
+        // NEVER hide or collapse inherited messages even when forkStepIndex >= 0, and must keep
+        // load_older_messages + subagent grouping active.
+        val promotedOrigin = SideQuestionOrigin(parentCascadeId = "parent-1", forkStepIndex = 10, isSideQuestion = false)
+        val promotedLayout = buildChatRenderedLayout(
+            messages = msgs,
+            branchOrigin = promotedOrigin,
+            showSharedBranchContext = false,
+            hasMore = true,
+            isRunning = false,
+            isAwaitingResponse = false
+        )
+        assertEquals(0, promotedLayout.sharedPrefixMessages.size)
+        assertEquals(4, promotedLayout.displayBranchMessages.size)
+        assertTrue(promotedLayout.showOlderButton)
+        // banner (1) + load_older (1) + 4 rendered rows (step-3 & step-4 grouped) + spacer (1) = 7
+        assertEquals(7, promotedLayout.totalLazyItemCount)
+        assertEquals(2, promotedLayout.resolveItemIndex("step-1", promotedOrigin, false))
+        assertEquals(4, promotedLayout.resolveItemIndex("step-3", promotedOrigin, false))
+        assertEquals(5, promotedLayout.resolveItemIndex("step-5", promotedOrigin, false))
     }
 
     @Test

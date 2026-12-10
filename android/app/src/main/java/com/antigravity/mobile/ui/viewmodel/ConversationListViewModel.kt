@@ -1983,7 +1983,7 @@ class ConversationListViewModel(
                                     activeModel = payload.activeModel ?: existingCached?.activeModel,
                                     activeModelName = payload.activeModelName ?: existingCached?.activeModelName,
                                     startedAt = payload.startedAt ?: existingCached?.startedAt,
-                                    branchOrigin = payload.branchOrigin ?: existingCached?.branchOrigin,
+                                    branchOrigin = payload.branchOrigin ?: if (payload.totalSteps > 0 || mergedMsgs.isNotEmpty()) null else existingCached?.branchOrigin,
                                     sideQuestions = payload.sideQuestions ?: existingCached?.sideQuestions,
                                     historyEpoch = payload.historyEpoch ?: existingCached?.historyEpoch
                                 )

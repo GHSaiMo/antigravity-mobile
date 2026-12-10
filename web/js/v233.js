@@ -769,7 +769,14 @@
   function syncBranchState(cascadeId, payload, opts = null) {
     if (!cascadeId || !payload) return;
     const prev = getBranchState(cascadeId);
-    const nextOrigin = payload.branchOrigin !== undefined ? (payload.branchOrigin || null) : prev.branchOrigin;
+    const hasAuthoritativeFrame =
+      payload.type === "init" ||
+      payload.type === "update" ||
+      Array.isArray(payload.messages) ||
+      typeof payload.totalSteps === "number";
+    const nextOrigin = payload.branchOrigin !== undefined
+      ? (payload.branchOrigin || null)
+      : (hasAuthoritativeFrame ? null : prev.branchOrigin);
     const nextSides = Array.isArray(payload.sideQuestions) ? payload.sideQuestions : [];
     setBoundedMap(branchStateByCascade, cascadeId, { branchOrigin: nextOrigin, sideQuestions: nextSides }, BRANCH_STATE_CACHE_MAX);
     branchDecorRev++;
@@ -851,7 +858,8 @@
     const lastEl = streamEl.lastElementChild || null;
     const firstChildId = firstEl?.id || "";
     const lastChildId = lastEl?.id || "";
-    const expandedFlag = branchOrigin ? (sharedExpandedByCascade.get(cid) ? 1 : 0) : 0;
+    const isSideQ = !!(branchOrigin && branchOrigin.isSideQuestion === true);
+    const expandedFlag = isSideQ ? (sharedExpandedByCascade.get(cid) ? 1 : 0) : 0;
     const fastDecorSig = `${cid}|${branchDecorRev}|${expandedFlag}|${childCount}|${firstChildId}|${lastChildId}`;
     if (
       streamEl.dataset &&
@@ -865,21 +873,21 @@
     const banner = hasBranchOrigin ? ensureBranchOriginBanner(streamEl) : existingBanner;
     const rows = Array.from(streamEl.children).filter((el) => el.classList?.contains("message-row"));
 
-    // 1. Branched chat view: origin banner + collapsed shared prefix + one-tap insert to parent
+    // 1. Branched chat view: origin banner + (for active /btw side questions only) collapsed shared prefix & insert-to-parent
     if (banner) {
       if (branchOrigin && branchOrigin.parentCascadeId) {
-        const expanded = !!sharedExpandedByCascade.get(cid);
+        const expanded = isSideQ && !!sharedExpandedByCascade.get(cid);
         const parentTitle = String(branchOrigin.parentTitle || "").trim();
         const turnNum = Number(branchOrigin.forkTurnNumber || 0);
-        const isSideQ = branchOrigin.isSideQuestion !== false;
-        const prefixVerb = isSideQ ? "承接自" : "分叉自";
-        const originLabel = parentTitle && turnNum > 0
-          ? `${prefixVerb}「${parentTitle}」第 ${turnNum} 轮`
-          : parentTitle
-          ? `${prefixVerb}「${parentTitle}」`
-          : turnNum > 0
-          ? `${prefixVerb}主会话第 ${turnNum} 轮`
-          : (isSideQ ? "承接自主会话上下文" : "分叉自原会话");
+        const originLabel = !isSideQ
+          ? (parentTitle ? `分叉自「${parentTitle}」` : "分叉自原会话")
+          : (parentTitle && turnNum > 0
+            ? `承接自「${parentTitle}」第 ${turnNum} 轮`
+            : parentTitle
+            ? `承接自「${parentTitle}」`
+            : turnNum > 0
+            ? `承接自主会话第 ${turnNum} 轮`
+            : "承接自主会话上下文");
         const sig = `${branchOrigin.parentCascadeId}|${originLabel}|${expanded ? 1 : 0}|${isSideQ ? 1 : 0}`;
         if (banner.getAttribute("data-sig") !== sig || banner.classList.contains("hidden")) {
           banner.setAttribute("data-sig", sig);
@@ -914,11 +922,11 @@
       }
     }
 
-    const forkStep = branchOrigin ? Number(branchOrigin.forkStepIndex) : -1;
-    const isExpanded = branchOrigin ? !!sharedExpandedByCascade.get(cid) : false;
+    const forkStep = isSideQ ? Number(branchOrigin.forkStepIndex) : -1;
+    const isExpanded = isSideQ ? !!sharedExpandedByCascade.get(cid) : false;
     let firstBranchRowIdx = -1;
     let lastSharedRowIdx = -1;
-    if (branchOrigin && Number.isFinite(forkStep) && forkStep >= 0) {
+    if (isSideQ && Number.isFinite(forkStep) && forkStep >= 0) {
       for (let i = 0; i < rows.length; i++) {
         const rawStep = rows[i].getAttribute("data-step-index");
         const stepIdx = rawStep !== null && rawStep !== "" && !Number.isNaN(Number(rawStep)) ? Number(rawStep) : null;
@@ -931,17 +939,19 @@
         }
       }
     }
-    const branchSplitIdx = firstBranchRowIdx >= 0 ? firstBranchRowIdx : (lastSharedRowIdx >= 0 ? lastSharedRowIdx + 1 : 0);
+    const branchSplitIdx = isSideQ
+      ? (firstBranchRowIdx >= 0 ? firstBranchRowIdx : (lastSharedRowIdx >= 0 ? lastSharedRowIdx + 1 : 0))
+      : 0;
     let firstPostForkMarked = false;
 
     for (let i = 0; i < rows.length; i++) {
       const row = rows[i];
-      const isSharedPrefix = !!(branchOrigin && branchSplitIdx > 0 && i < branchSplitIdx);
+      const isSharedPrefix = !!(isSideQ && branchSplitIdx > 0 && i < branchSplitIdx);
 
       row.classList.toggle("branch-shared-hidden", isSharedPrefix && !isExpanded);
       row.classList.toggle("branch-shared-prefix", isSharedPrefix && isExpanded);
 
-      const markDivider = !!(branchOrigin && isExpanded && !isSharedPrefix && !firstPostForkMarked);
+      const markDivider = !!(isSideQ && isExpanded && !isSharedPrefix && !firstPostForkMarked);
       if (markDivider) firstPostForkMarked = true;
       row.classList.toggle("branch-fork-divider-before", markDivider);
 
@@ -965,7 +975,7 @@
       }
 
       const existingInsertBar = row.querySelector(":scope > .btw-insert-parent-bar");
-      const shouldHaveInsert = !!(branchOrigin && branchOrigin.parentCascadeId && !isSharedPrefix && row.classList.contains("agent") && !row.classList.contains("error-row"));
+      const shouldHaveInsert = !!(isSideQ && branchOrigin.parentCascadeId && !isSharedPrefix && row.classList.contains("agent") && !row.classList.contains("error-row"));
       if (shouldHaveInsert) {
         if (!existingInsertBar) {
           const bar = document.createElement("div");

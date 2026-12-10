@@ -318,8 +318,14 @@ extension ChatViewModel {
         if self.activePlan != payload.activePlan {
             self.activePlan = payload.activePlan
         }
-        if let origin = payload.branchOrigin, self.branchOrigin != origin {
-            self.branchOrigin = origin
+        if let origin = payload.branchOrigin {
+            if self.branchOrigin != origin {
+                self.branchOrigin = origin
+            }
+        } else if (payload.totalSteps ?? 0) > 0 || (payload.messages?.isEmpty == false) {
+            if self.branchOrigin != nil {
+                self.branchOrigin = nil
+            }
         }
         let incomingSides = payload.sideQuestions ?? []
         if self.sideQuestions != incomingSides {

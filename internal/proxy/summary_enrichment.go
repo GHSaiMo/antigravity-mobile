@@ -123,6 +123,8 @@ func (s *SummaryEnrichmentStore) resolvePathLocked() string {
 	return filepath.Join(config.GetDataDir(), "summary_enrichment.json")
 }
 
+const summaryEnrichmentDiskVersion = 2
+
 func readSummaryEnrichmentDisk(path string) map[string]SummaryEnrichment {
 	entries := make(map[string]SummaryEnrichment)
 	data, err := os.ReadFile(path)
@@ -135,6 +137,11 @@ func readSummaryEnrichmentDisk(path string) map[string]SummaryEnrichment {
 	}
 	for cid, entry := range snap.Entries {
 		if cid == "" {
+			continue
+		}
+		// Schema v2 invalidated legacy non-side-question BranchOrigin entries that may have pointed
+		// at deleted ephemeral SIDE_QUESTION parents or stored a positive forkStepIndex.
+		if snap.Version < summaryEnrichmentDiskVersion && entry.BranchOrigin != nil && !entry.BranchOrigin.IsSideQuestion {
 			continue
 		}
 		if entry.CascadeID == "" {
@@ -224,7 +231,7 @@ func (s *SummaryEnrichmentStore) Flush() error {
 	path := s.resolvePathLocked()
 	s.dirty = false
 	snap := summaryEnrichmentDiskSnapshot{
-		Version: 1,
+		Version: summaryEnrichmentDiskVersion,
 		Entries: make(map[string]SummaryEnrichment, len(s.entries)),
 	}
 	for k, v := range s.entries {
@@ -575,19 +582,27 @@ func ApplySummaryEnrichmentToMap(s map[string]interface{}, entry SummaryEnrichme
 	if entry.BranchOrigin != nil {
 		if entry.BranchOrigin.IsSideQuestion {
 			s["isSideQuestion"] = true
-		}
-		if entry.BranchOrigin.ParentCascadeID != "" {
-			if cur, _ := s["branchParentId"].(string); cur == "" {
+			if entry.BranchOrigin.ParentCascadeID != "" {
+				if cur, _ := s["branchParentId"].(string); cur == "" {
+					s["branchParentId"] = entry.BranchOrigin.ParentCascadeID
+				}
+			}
+			if entry.BranchOrigin.ParentTitle != "" {
+				if cur, _ := s["branchParentTitle"].(string); cur == "" {
+					s["branchParentTitle"] = entry.BranchOrigin.ParentTitle
+				}
+			}
+			if entry.BranchOrigin.ForkStepIndex >= 0 {
+				s["forkStepIndex"] = entry.BranchOrigin.ForkStepIndex
+			}
+		} else {
+			if entry.BranchOrigin.ParentCascadeID != "" {
 				s["branchParentId"] = entry.BranchOrigin.ParentCascadeID
 			}
-		}
-		if entry.BranchOrigin.ParentTitle != "" {
-			if cur, _ := s["branchParentTitle"].(string); cur == "" {
+			if entry.BranchOrigin.ParentTitle != "" {
 				s["branchParentTitle"] = entry.BranchOrigin.ParentTitle
 			}
-		}
-		if entry.BranchOrigin.ForkStepIndex >= 0 {
-			s["forkStepIndex"] = entry.BranchOrigin.ForkStepIndex
+			s["forkStepIndex"] = -1
 		}
 	}
 }

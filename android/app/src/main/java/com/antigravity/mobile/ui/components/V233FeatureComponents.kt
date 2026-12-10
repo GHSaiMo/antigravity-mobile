@@ -615,7 +615,7 @@ fun BranchOriginBanner(
                         modifier = Modifier.size(12.dp)
                     )
                     Text(
-                        text = "回主会话".loc,
+                        text = if (isSideQ) "回主会话".loc else "返回原会话".loc,
                         color = colors.textPrimary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,

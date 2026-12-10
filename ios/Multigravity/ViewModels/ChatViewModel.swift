@@ -1995,6 +1995,10 @@ public final class ChatViewModel {
                 if self.branchOrigin != origin {
                     self.branchOrigin = origin
                 }
+            } else if result.totalSteps > 0 || !result.messages.isEmpty {
+                if self.branchOrigin != nil {
+                    self.branchOrigin = nil
+                }
             }
             let incomingSides = result.sideQuestions ?? []
             if self.sideQuestions != incomingSides {

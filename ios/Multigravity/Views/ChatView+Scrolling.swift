@@ -16,9 +16,10 @@ extension ChatView {
         }
     }
 
-    /// 返回当前实际渲染在 ScrollView 内的消息切片（分支会话折叠共享前文时仅包含分支内消息）。
+    /// 返回当前实际渲染在 ScrollView 内的消息切片（仅 /btw 旁路分支折叠共享前文时过滤分支外消息）。
     var visibleRenderedMessages: [ChatMessage] {
         guard let origin = viewModel.branchOrigin,
+              origin.isSideQuestion,
               origin.forkStepIndex >= 0,
               !showSharedBranchContext else {
             return viewModel.messages
