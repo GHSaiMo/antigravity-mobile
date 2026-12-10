@@ -2,19 +2,1466 @@ import Foundation
 import ActivityKit
 import UIKit
 
-@MainActor
-public final class ActivityManager {
-    public static let shared = ActivityManager()
-    
-    private var activeActivitiesByCascade: [String: Activity<AgentActivityAttributes>] = [:]
-    private var observersStarted = false
+// MARK: - Off-MainActor ActivityKit Bridge Types
+
+nonisolated private struct SendableDismissalPolicy: @unchecked Sendable {
+    let value: ActivityUIDismissalPolicy
+}
+
+nonisolated private struct UncheckedActivityBox<Attributes: ActivityAttributes>: @unchecked Sendable {
+    let activity: Activity<Attributes>
+}
+
+nonisolated private struct UncheckedAuthInfoBox: @unchecked Sendable {
+    let info: ActivityAuthorizationInfo
+}
+
+nonisolated private struct AgentActivitySnapshot: Sendable, Equatable {
+    let activityId: String
+    let cascadeId: String
+    let gatewayId: String?
+    let attributesTitle: String
+    let contentState: AgentActivityAttributes.ContentState
+    let isActive: Bool // true for .active, false for .stale
+
+    nonisolated static func rank(_ lhs: AgentActivitySnapshot, _ rhs: AgentActivitySnapshot) -> Bool {
+        if lhs.isActive != rhs.isActive {
+            return lhs.isActive
+        }
+        if lhs.contentState.lastUpdated != rhs.contentState.lastUpdated {
+            return lhs.contentState.lastUpdated > rhs.contentState.lastUpdated
+        }
+        if lhs.contentState.stepCount != rhs.contentState.stepCount {
+            return lhs.contentState.stepCount > rhs.contentState.stepCount
+        }
+        return lhs.activityId < rhs.activityId
+    }
+
+    nonisolated func updatingContentState(_ newState: AgentActivityAttributes.ContentState) -> AgentActivitySnapshot {
+        AgentActivitySnapshot(
+            activityId: activityId,
+            cascadeId: cascadeId,
+            gatewayId: gatewayId,
+            attributesTitle: attributesTitle,
+            contentState: newState,
+            isActive: isActive
+        )
+    }
+}
+
+nonisolated private struct AgentActivityEntry: Sendable {
+    let snapshot: AgentActivitySnapshot
+    let tokenHex: String?
+}
+
+nonisolated private struct RecordingActivitySnapshot: Sendable, Equatable {
+    let activityId: String
+    let cascadeId: String
+    let contentState: AudioRecordingActivityAttributes.ContentState
+    let isActive: Bool
+
+    nonisolated func updatingContentState(_ newState: AudioRecordingActivityAttributes.ContentState) -> RecordingActivitySnapshot {
+        RecordingActivitySnapshot(
+            activityId: activityId,
+            cascadeId: cascadeId,
+            contentState: newState,
+            isActive: isActive
+        )
+    }
+}
+
+nonisolated private struct ReconcileSnapshotResult: Sendable {
+    let targetCascadeId: String?
+    let winnersByCascade: [String: AgentActivityEntry]
+    let recordingSnapshot: RecordingActivitySnapshot?
+    let isAuthorized: Bool
+}
+
+nonisolated private struct AgentScanRecord: Sendable {
+    let box: UncheckedActivityBox<AgentActivityAttributes>
+    let snapshot: AgentActivitySnapshot
+    let tokenHex: String?
+}
+
+nonisolated private struct RecordingScanRecord: Sendable {
+    let box: UncheckedActivityBox<AudioRecordingActivityAttributes>
+    let snapshot: RecordingActivitySnapshot
+}
+
+nonisolated private struct FullReconcileScanOutcome: Sendable {
+    let isAuthorized: Bool
+    let winners: [AgentScanRecord]
+    let duplicates: [UncheckedActivityBox<AgentActivityAttributes>]
+    let activeRecording: RecordingScanRecord?
+    let aliveAgentIds: Set<String>
+}
+
+nonisolated private enum StartAgentScanOutcome: Sendable {
+    case disabled
+    case reused(winner: AgentScanRecord, duplicates: [UncheckedActivityBox<AgentActivityAttributes>])
+    case created(AgentScanRecord)
+}
+
+nonisolated private enum StartRecordingScanOutcome: Sendable {
+    case disabled(previous: [UncheckedActivityBox<AudioRecordingActivityAttributes>])
+    case created(record: RecordingScanRecord, previous: [UncheckedActivityBox<AudioRecordingActivityAttributes>])
+}
+
+nonisolated private enum SystemActivityUpdateScanOutcome: Sendable {
+    case alive(winner: AgentScanRecord, duplicates: [UncheckedActivityBox<AgentActivityAttributes>])
+    case ended(activityId: String, cascadeId: String, wasDismissed: Bool, replacement: AgentScanRecord?)
+}
+
+nonisolated private struct EndTargetRecord: Sendable {
+    let box: UncheckedActivityBox<AgentActivityAttributes>
+    let activityId: String
+    let cascadeId: String
+    let finalTitle: String
+    let stepCount: Int
+    let startedAt: Date?
+}
+
+nonisolated private struct DisplayPreferenceScanOutcome: Sendable {
+    let agents: [(box: UncheckedActivityBox<AgentActivityAttributes>, state: AgentActivityAttributes.ContentState)]
+    let recordings: [(box: UncheckedActivityBox<AudioRecordingActivityAttributes>, state: AudioRecordingActivityAttributes.ContentState)]
+}
+
+nonisolated private enum BridgeCommand: Sendable {
+    case startAuthObserver
+    case startRemoteObservers
+    case reconcile(
+        targetCascadeId: String?,
+        reportTokens: Bool,
+        startGlobalEndAllGen: UInt64,
+        startCascadeGens: [String: UInt64],
+        startRecordingGen: UInt64,
+        completion: CheckedContinuation<Void, Never>?
+    )
+    case startAgent(
+        cascadeId: String,
+        generation: UInt64,
+        globalGen: UInt64,
+        attributes: AgentActivityAttributes,
+        initialState: AgentActivityAttributes.ContentState
+    )
+    case updateAgent(
+        cascadeId: String,
+        generation: UInt64,
+        updateSeq: UInt64,
+        state: AgentActivityAttributes.ContentState
+    )
+    case endAgent(
+        cascadeId: String,
+        generation: UInt64,
+        finalStatus: String,
+        summary: String,
+        dismissalPolicy: SendableDismissalPolicy
+    )
+    case endAllAgents(
+        globalGen: UInt64,
+        finalStatus: String,
+        summary: String,
+        dismissalPolicy: SendableDismissalPolicy
+    )
+    case refreshDisplayPreferences
+    case startRecording(
+        generation: UInt64,
+        attributes: AudioRecordingActivityAttributes,
+        initialState: AudioRecordingActivityAttributes.ContentState
+    )
+    case updateRecording(
+        generation: UInt64,
+        updateSeq: UInt64,
+        state: AudioRecordingActivityAttributes.ContentState
+    )
+    case endAllRecordings(
+        generation: UInt64
+    )
+    case flushCascade(
+        cascadeId: String,
+        completion: CheckedContinuation<Void, Never>
+    )
+}
+
+/// Runs synchronous, potentially blocking ActivityKit SDK calls (`Activity.activities`,
+/// `ActivityAuthorizationInfo()`, `Activity.request`, `activity.activityState`, `activity.content`,
+/// `activity.pushToken`) on a dedicated serial background `DispatchQueue` so they never execute on
+/// `@MainActor` (avoiding iOS 27 `0x8BADF00D` deadlocks) and never block Swift's cooperative pool.
+nonisolated private final class ActivityKitSyncRunner: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "com.multigravity.activitykit.sync", qos: .utility)
+
+    nonisolated func run<T: Sendable>(_ work: @escaping @Sendable () -> T) async -> T {
+        await withCheckedContinuation { continuation in
+            queue.async {
+                continuation.resume(returning: work())
+            }
+        }
+    }
+
+    nonisolated func runThrowing<T: Sendable>(_ work: @escaping @Sendable () throws -> T) async throws -> T {
+        try await withCheckedThrowingContinuation { continuation in
+            queue.async {
+                do {
+                    continuation.resume(returning: try work())
+                } catch {
+                    continuation.resume(throwing: error)
+                }
+            }
+        }
+    }
+}
+
+nonisolated private func isActivityStateAlive(_ state: ActivityState) -> Bool {
+    state == .active || state == .stale
+}
+
+nonisolated private func encodePushTokenHex(_ data: Data?) -> String? {
+    guard let data, !data.isEmpty else { return nil }
+    return data.map { String(format: "%02x", $0) }.joined()
+}
+
+nonisolated private func makeAgentSnapshot(from activity: Activity<AgentActivityAttributes>, state: ActivityState) -> AgentActivitySnapshot {
+    AgentActivitySnapshot(
+        activityId: activity.id,
+        cascadeId: activity.attributes.cascadeId,
+        gatewayId: activity.attributes.gatewayId,
+        attributesTitle: activity.attributes.conversationTitle,
+        contentState: activity.content.state,
+        isActive: state == .active
+    )
+}
+
+nonisolated private func makeRecordingSnapshot(from activity: Activity<AudioRecordingActivityAttributes>, state: ActivityState) -> RecordingActivitySnapshot {
+    RecordingActivitySnapshot(
+        activityId: activity.id,
+        cascadeId: activity.attributes.cascadeId,
+        contentState: activity.content.state,
+        isActive: state == .active
+    )
+}
+
+/// Confines all ActivityKit SDK handles, observers, and XPC calls strictly off `@MainActor`.
+/// Commands arrive in deterministic FIFO order via `AsyncStream` (`enqueue(_:)` is non-blocking on MainActor)
+/// and execute per-cascade in strict serial order so Swift actor reentrancy can never interleave
+/// `start`, `update`, and `end` out of order.
+private actor ActivityKitBridge {
+    private let syncRunner = ActivityKitSyncRunner()
+    nonisolated let commandContinuation: AsyncStream<BridgeCommand>.Continuation
+    private var pendingStream: AsyncStream<BridgeCommand>?
+    private var commandLoopTask: Task<Void, Never>?
+
+    private weak var manager: ActivityManager?
+
+    private var authObserverStarted = false
+    private var remoteObserversStarted = false
+    private var authUpdatesTask: Task<Void, Never>?
     private var pushToStartTask: Task<Void, Never>?
     private var activityUpdatesTask: Task<Void, Never>?
+
+    private var agentHandlesById: [String: Activity<AgentActivityAttributes>] = [:]
+    private var agentPrimaryIdByCascade: [String: String] = [:]
+    private var recordingHandle: Activity<AudioRecordingActivityAttributes>?
+    private var endedActivityIds: Set<String> = []
+
     private var activityTokenTasks: [String: Task<Void, Never>] = [:]
     private var activityTokenTaskIDs: [String: UUID] = [:]
     private var activityStateTasks: [String: Task<Void, Never>] = [:]
     private var activityStateTaskIDs: [String: UUID] = [:]
+
+    private var latestCascadeGen: [String: UInt64] = [:]
+    private var latestUpdateSeqByCascade: [String: UInt64] = [:]
+    private var minValidGlobalGen: UInt64 = 0
+
+    private var latestRecordingGen: UInt64 = 0
+    private var latestRecordingUpdateSeq: UInt64 = 0
+
+    private var perCascadeTail: [String: (id: UUID, task: Task<Void, Never>)] = [:]
+    private var globalEndAllTask: Task<Void, Never>?
+    private var recordingTail: (id: UUID, task: Task<Void, Never>)?
+    private var reconcileTail: (id: UUID, task: Task<Void, Never>)?
+
+    init() {
+        let (stream, continuation) = AsyncStream.makeStream(of: BridgeCommand.self)
+        self.pendingStream = stream
+        self.commandContinuation = continuation
+    }
+
+    nonisolated func start(manager: ActivityManager) {
+        Task.detached(priority: .utility) { [weak self, weak manager] in
+            guard let self, let manager else { return }
+            await self.beginCommandLoop(manager: manager)
+        }
+    }
+
+    nonisolated func enqueue(_ command: BridgeCommand) {
+        commandContinuation.yield(command)
+    }
+
+    nonisolated func shutdown() {
+        commandContinuation.finish()
+    }
+
+    private func beginCommandLoop(manager: ActivityManager) {
+        guard let stream = pendingStream else { return }
+        self.pendingStream = nil
+        self.manager = manager
+        commandLoopTask = Task.detached(priority: .utility) { [weak self] in
+            for await command in stream {
+                guard let self else { break }
+                await self.dispatch(command)
+            }
+            await self?.cancelAllBackgroundTasks()
+        }
+    }
+
+    private func cancelAllBackgroundTasks() {
+        authUpdatesTask?.cancel()
+        authUpdatesTask = nil
+        pushToStartTask?.cancel()
+        pushToStartTask = nil
+        activityUpdatesTask?.cancel()
+        activityUpdatesTask = nil
+        for (_, t) in activityTokenTasks { t.cancel() }
+        activityTokenTasks.removeAll()
+        activityTokenTaskIDs.removeAll()
+        for (_, t) in activityStateTasks { t.cancel() }
+        activityStateTasks.removeAll()
+        activityStateTaskIDs.removeAll()
+    }
+
+    // MARK: - Command Router
+
+    private func dispatch(_ command: BridgeCommand) {
+        switch command {
+        case .startAuthObserver:
+            startAuthObserverIfNeeded()
+
+        case .startRemoteObservers:
+            startAuthObserverIfNeeded()
+            startRemoteObserversIfNeeded()
+
+        case let .reconcile(targetCascadeId, reportTokens, startGlobalEndAllGen, startCascadeGens, startRecordingGen, completion):
+            enqueueReconcileOperation { [weak self] in
+                guard let self else {
+                    completion?.resume()
+                    return
+                }
+                await self.performReconcile(
+                    targetCascadeId: targetCascadeId,
+                    reportTokens: reportTokens,
+                    startGlobalEndAllGen: startGlobalEndAllGen,
+                    startCascadeGens: startCascadeGens,
+                    startRecordingGen: startRecordingGen
+                )
+                completion?.resume()
+            }
+
+        case let .startAgent(cascadeId, generation, globalGen, attributes, initialState):
+            latestCascadeGen[cascadeId] = max(latestCascadeGen[cascadeId] ?? 0, generation)
+            enqueueCascadeOperation(cascadeId: cascadeId) { [weak self] in
+                await self?.performStartAgent(
+                    cascadeId: cascadeId,
+                    generation: generation,
+                    globalGen: globalGen,
+                    attributes: attributes,
+                    initialState: initialState
+                )
+            }
+
+        case let .updateAgent(cascadeId, generation, updateSeq, state):
+            latestUpdateSeqByCascade[cascadeId] = max(latestUpdateSeqByCascade[cascadeId] ?? 0, updateSeq)
+            enqueueCascadeOperation(cascadeId: cascadeId) { [weak self] in
+                await self?.performUpdateAgent(
+                    cascadeId: cascadeId,
+                    generation: generation,
+                    updateSeq: updateSeq,
+                    state: state
+                )
+            }
+
+        case let .endAgent(cascadeId, generation, finalStatus, summary, dismissalPolicy):
+            latestCascadeGen[cascadeId] = max(latestCascadeGen[cascadeId] ?? 0, generation)
+            enqueueCascadeOperation(cascadeId: cascadeId) { [weak self] in
+                await self?.performEndAgent(
+                    cascadeId: cascadeId,
+                    finalStatus: finalStatus,
+                    summary: summary,
+                    dismissalPolicy: dismissalPolicy
+                )
+            }
+
+        case let .endAllAgents(globalGen, finalStatus, summary, dismissalPolicy):
+            minValidGlobalGen = max(minValidGlobalGen, globalGen)
+            let existingCascadeTails = perCascadeTail.values.map(\.task)
+            let prevGlobal = globalEndAllTask
+            let task = Task.detached(priority: .utility) { [weak self] in
+                _ = await prevGlobal?.value
+                for t in existingCascadeTails {
+                    _ = await t.value
+                }
+                await self?.performEndAllAgents(
+                    finalStatus: finalStatus,
+                    summary: summary,
+                    dismissalPolicy: dismissalPolicy
+                )
+            }
+            globalEndAllTask = task
+
+        case .refreshDisplayPreferences:
+            Task.detached(priority: .utility) { [weak self] in
+                await self?.performRefreshDisplayPreferences()
+            }
+
+        case let .startRecording(generation, attributes, initialState):
+            latestRecordingGen = max(latestRecordingGen, generation)
+            enqueueRecordingOperation { [weak self] in
+                await self?.performStartRecording(
+                    generation: generation,
+                    attributes: attributes,
+                    initialState: initialState
+                )
+            }
+
+        case let .updateRecording(generation, updateSeq, state):
+            latestRecordingUpdateSeq = max(latestRecordingUpdateSeq, updateSeq)
+            enqueueRecordingOperation { [weak self] in
+                await self?.performUpdateRecording(
+                    generation: generation,
+                    updateSeq: updateSeq,
+                    state: state
+                )
+            }
+
+        case let .endAllRecordings(generation):
+            latestRecordingGen = max(latestRecordingGen, generation)
+            enqueueRecordingOperation { [weak self] in
+                await self?.performEndAllRecordings()
+            }
+
+        case let .flushCascade(cascadeId, completion):
+            let tail = perCascadeTail[cascadeId]?.task
+            let globalTask = globalEndAllTask
+            Task.detached(priority: .utility) {
+                _ = await globalTask?.value
+                _ = await tail?.value
+                completion.resume()
+            }
+        }
+    }
+
+    // MARK: - Serial Chain Helpers
+
+    private func enqueueCascadeOperation(
+        cascadeId: String,
+        _ operation: @escaping @Sendable () async -> Void
+    ) {
+        let previousCascade = perCascadeTail[cascadeId]?.task
+        let barrier = globalEndAllTask
+        let opID = UUID()
+        let next = Task.detached(priority: .utility) { [weak self] in
+            _ = await barrier?.value
+            _ = await previousCascade?.value
+            await operation()
+            await self?.clearCascadeTailIfCurrent(cascadeId: cascadeId, opID: opID)
+        }
+        perCascadeTail[cascadeId] = (opID, next)
+    }
+
+    private func clearCascadeTailIfCurrent(cascadeId: String, opID: UUID) {
+        if perCascadeTail[cascadeId]?.id == opID {
+            perCascadeTail.removeValue(forKey: cascadeId)
+        }
+    }
+
+    private func enqueueRecordingOperation(
+        _ operation: @escaping @Sendable () async -> Void
+    ) {
+        let previous = recordingTail?.task
+        let opID = UUID()
+        let next = Task.detached(priority: .utility) { [weak self] in
+            _ = await previous?.value
+            await operation()
+            await self?.clearRecordingTailIfCurrent(opID: opID)
+        }
+        recordingTail = (opID, next)
+    }
+
+    private func clearRecordingTailIfCurrent(opID: UUID) {
+        if recordingTail?.id == opID {
+            recordingTail = nil
+        }
+    }
+
+    private func enqueueReconcileOperation(
+        _ operation: @escaping @Sendable () async -> Void
+    ) {
+        let previous = reconcileTail?.task
+        let opID = UUID()
+        let next = Task.detached(priority: .utility) { [weak self] in
+            _ = await previous?.value
+            await operation()
+            await self?.clearReconcileTailIfCurrent(opID: opID)
+        }
+        reconcileTail = (opID, next)
+    }
+
+    private func clearReconcileTailIfCurrent(opID: UUID) {
+        if reconcileTail?.id == opID {
+            reconcileTail = nil
+        }
+    }
+
+    // MARK: - System Observers (Strictly Off @MainActor)
+
+    private func startAuthObserverIfNeeded() {
+        guard !authObserverStarted else { return }
+        authObserverStarted = true
+        let runner = syncRunner
+        authUpdatesTask = Task.detached(priority: .utility) { [weak self] in
+            let (authBox, initialEnabled): (UncheckedAuthInfoBox, Bool) = await runner.run {
+                let info = ActivityAuthorizationInfo()
+                return (UncheckedAuthInfoBox(info: info), info.areActivitiesEnabled)
+            }
+            await self?.notifyAuthorizationChanged(initialEnabled)
+
+            for await enabled in authBox.info.activityEnablementUpdates {
+                if Task.isCancelled { break }
+                await self?.notifyAuthorizationChanged(enabled)
+            }
+        }
+    }
+
+    private func startRemoteObserversIfNeeded() {
+        guard !remoteObserversStarted else { return }
+        remoteObserversStarted = true
+
+        // 1. Push-to-Start token stream strictly off @MainActor.
+        pushToStartTask = Task.detached(priority: .utility) {
+            for await tokenData in Activity<AgentActivityAttributes>.pushToStartTokenUpdates {
+                if Task.isCancelled { break }
+                guard let hex = encodePushTokenHex(tokenData) else { continue }
+                await MainActor.run {
+                    PushNotificationManager.shared.updateLiveActivityStartToken(hex)
+                }
+            }
+        }
+
+        // 2. Newly created / updated activities stream (including Push-to-Start) strictly off @MainActor.
+        let runner = syncRunner
+        activityUpdatesTask = Task.detached(priority: .utility) { [weak self] in
+            for await activity in Activity<AgentActivityAttributes>.activityUpdates {
+                if Task.isCancelled { break }
+                let box = UncheckedActivityBox(activity: activity)
+                let cascadeId = await runner.run { box.activity.attributes.cascadeId }
+                await self?.enqueueSystemActivityUpdate(cascadeId: cascadeId, box: box)
+            }
+        }
+    }
+
+    private func enqueueSystemActivityUpdate(
+        cascadeId: String,
+        box: UncheckedActivityBox<AgentActivityAttributes>
+    ) {
+        enqueueCascadeOperation(cascadeId: cascadeId) { [weak self] in
+            await self?.handleSystemActivityUpdate(box)
+        }
+    }
+
+    private func notifyAuthorizationChanged(_ enabled: Bool) async {
+        let manager = self.manager
+        await MainActor.run {
+            manager?.applyAuthorizationState(enabled)
+        }
+    }
+
+    private func handleSystemActivityUpdate(_ box: UncheckedActivityBox<AgentActivityAttributes>) async {
+        let outcome: SystemActivityUpdateScanOutcome = await syncRunner.run {
+            let activity = box.activity
+            let state = activity.activityState
+            let cid = activity.attributes.cascadeId
+            if isActivityStateAlive(state) {
+                let matching = Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
+                    let candidateState = candidate.activityState
+                    guard isActivityStateAlive(candidateState), candidate.attributes.cascadeId == cid else { return nil }
+                    let snap = makeAgentSnapshot(from: candidate, state: candidateState)
+                    return AgentScanRecord(
+                        box: UncheckedActivityBox(activity: candidate),
+                        snapshot: snap,
+                        tokenHex: encodePushTokenHex(candidate.pushToken)
+                    )
+                }
+                let sorted = matching.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }
+                if let winner = sorted.first {
+                    return .alive(winner: winner, duplicates: sorted.dropFirst().map(\.box))
+                }
+                let fallbackSnap = makeAgentSnapshot(from: activity, state: state)
+                let fallback = AgentScanRecord(
+                    box: box,
+                    snapshot: fallbackSnap,
+                    tokenHex: encodePushTokenHex(activity.pushToken)
+                )
+                return .alive(winner: fallback, duplicates: [])
+            } else {
+                let replacement = Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
+                    let candidateState = candidate.activityState
+                    guard isActivityStateAlive(candidateState),
+                          candidate.attributes.cascadeId == cid,
+                          candidate.id != activity.id else { return nil }
+                    let snap = makeAgentSnapshot(from: candidate, state: candidateState)
+                    return AgentScanRecord(
+                        box: UncheckedActivityBox(activity: candidate),
+                        snapshot: snap,
+                        tokenHex: encodePushTokenHex(candidate.pushToken)
+                    )
+                }.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }.first
+                return .ended(
+                    activityId: activity.id,
+                    cascadeId: cid,
+                    wasDismissed: state == .dismissed,
+                    replacement: replacement
+                )
+            }
+        }
+
+        switch outcome {
+        case let .alive(winner, duplicates):
+            // Ignore late activityUpdates deliveries for activities we already explicitly ended.
+            guard !endedActivityIds.contains(winner.snapshot.activityId) else { return }
+
+            let cid = winner.snapshot.cascadeId
+            agentHandlesById[winner.snapshot.activityId] = winner.box.activity
+            agentPrimaryIdByCascade[cid] = winner.snapshot.activityId
+
+            for dupBox in duplicates {
+                let dupId = dupBox.activity.id
+                cancelObservers(for: dupId)
+                agentHandlesById.removeValue(forKey: dupId)
+                markEndedActivityId(dupId)
+                Task.detached(priority: .utility) {
+                    await dupBox.activity.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applySystemActivityAlive(snapshot: winner.snapshot, tokenHex: winner.tokenHex)
+            }
+            ensureObservers(for: winner.box, snapshot: winner.snapshot)
+
+        case let .ended(activityId, cascadeId, wasDismissed, replacement):
+            await handleObservedActivityEnded(
+                activityId: activityId,
+                cascadeId: cascadeId,
+                wasDismissed: wasDismissed,
+                replacement: replacement
+            )
+        }
+    }
+
+    private func ensureObservers(
+        for box: UncheckedActivityBox<AgentActivityAttributes>,
+        snapshot: AgentActivitySnapshot
+    ) {
+        observePushToken(for: box, snapshot: snapshot)
+        observeStateUpdates(for: box, snapshot: snapshot)
+    }
+
+    private func observePushToken(
+        for box: UncheckedActivityBox<AgentActivityAttributes>,
+        snapshot: AgentActivitySnapshot
+    ) {
+        let activityId = snapshot.activityId
+        let cascadeId = snapshot.cascadeId
+        let gwId = snapshot.gatewayId
+        guard activityTokenTasks[activityId] == nil else { return }
+
+        // Keep ActivityKit pushToken read + pushTokenUpdates iteration strictly off @MainActor:
+        // on iOS 27, ActivityKit bridges pushTokenUpdates through Combine + pushTokenClientQueue.sync,
+        // which can AB-BA deadlock against concurrent pushTokenClientQueue callbacks if executed on Thread 0.
+        let token = UUID()
+        let runner = syncRunner
+        let manager = self.manager
+        activityTokenTaskIDs[activityId] = token
+        activityTokenTasks[activityId] = Task.detached(priority: .utility) { [weak self, weak manager] in
+            let initialHex = await runner.run {
+                encodePushTokenHex(box.activity.pushToken)
+            }
+            if let hex = initialHex {
+                await MainActor.run { [weak manager] in
+                    manager?.applyLiveActivityToken(
+                        activityId: activityId,
+                        cascadeId: cascadeId,
+                        gatewayId: gwId,
+                        tokenHex: hex
+                    )
+                }
+            }
+            for await tokenData in box.activity.pushTokenUpdates {
+                if Task.isCancelled { break }
+                guard let hex = encodePushTokenHex(tokenData) else { continue }
+                let stillAlive = await MainActor.run { [weak manager] () -> Bool in
+                    guard let manager else { return false }
+                    manager.applyLiveActivityToken(
+                        activityId: activityId,
+                        cascadeId: cascadeId,
+                        gatewayId: gwId,
+                        tokenHex: hex
+                    )
+                    return true
+                }
+                if !stillAlive { break }
+            }
+            await self?.clearTokenObserverIfCurrent(activityId: activityId, token: token)
+        }
+    }
+
+    private func clearTokenObserverIfCurrent(activityId: String, token: UUID) {
+        guard activityTokenTaskIDs[activityId] == token else { return }
+        activityTokenTaskIDs.removeValue(forKey: activityId)
+        activityTokenTasks.removeValue(forKey: activityId)
+    }
+
+    private func observeStateUpdates(
+        for box: UncheckedActivityBox<AgentActivityAttributes>,
+        snapshot: AgentActivitySnapshot
+    ) {
+        let activityId = snapshot.activityId
+        let cascadeId = snapshot.cascadeId
+        guard activityStateTasks[activityId] == nil else { return }
+
+        let token = UUID()
+        let runner = syncRunner
+        activityStateTaskIDs[activityId] = token
+        activityStateTasks[activityId] = Task.detached(priority: .utility) { [weak self] in
+            for await state in box.activity.activityStateUpdates {
+                if Task.isCancelled { break }
+                if state == .ended || state == .dismissed {
+                    let wasDismissed = (state == .dismissed)
+                    let replacement: AgentScanRecord? = await runner.run {
+                        Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
+                            let candidateState = candidate.activityState
+                            guard isActivityStateAlive(candidateState),
+                                  candidate.attributes.cascadeId == cascadeId,
+                                  candidate.id != activityId else { return nil }
+                            let snap = makeAgentSnapshot(from: candidate, state: candidateState)
+                            return AgentScanRecord(
+                                box: UncheckedActivityBox(activity: candidate),
+                                snapshot: snap,
+                                tokenHex: encodePushTokenHex(candidate.pushToken)
+                            )
+                        }.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }.first
+                    }
+                    await self?.handleObservedActivityEnded(
+                        activityId: activityId,
+                        cascadeId: cascadeId,
+                        wasDismissed: wasDismissed,
+                        replacement: replacement
+                    )
+                    break
+                }
+            }
+            await self?.clearStateObserverIfCurrent(activityId: activityId, token: token)
+        }
+    }
+
+    private func clearStateObserverIfCurrent(activityId: String, token: UUID) {
+        guard activityStateTaskIDs[activityId] == token else { return }
+        activityStateTaskIDs.removeValue(forKey: activityId)
+        activityStateTasks.removeValue(forKey: activityId)
+    }
+
+    private func cancelObservers(for activityId: String) {
+        activityTokenTasks[activityId]?.cancel()
+        activityTokenTasks.removeValue(forKey: activityId)
+        activityTokenTaskIDs.removeValue(forKey: activityId)
+        activityStateTasks[activityId]?.cancel()
+        activityStateTasks.removeValue(forKey: activityId)
+        activityStateTaskIDs.removeValue(forKey: activityId)
+    }
+
+    private func markEndedActivityId(_ activityId: String) {
+        endedActivityIds.insert(activityId)
+        if endedActivityIds.count > 128 {
+            endedActivityIds = Set(endedActivityIds.suffix(64))
+        }
+    }
+
+    private func handleObservedActivityEnded(
+        activityId: String,
+        cascadeId: String,
+        wasDismissed: Bool,
+        replacement: AgentScanRecord?
+    ) async {
+        cancelObservers(for: activityId)
+        agentHandlesById.removeValue(forKey: activityId)
+        markEndedActivityId(activityId)
+
+        var replacementEntry: AgentActivityEntry?
+        if agentPrimaryIdByCascade[cascadeId] == activityId {
+            if let rep = replacement, !endedActivityIds.contains(rep.snapshot.activityId) {
+                agentHandlesById[rep.snapshot.activityId] = rep.box.activity
+                agentPrimaryIdByCascade[cascadeId] = rep.snapshot.activityId
+                replacementEntry = AgentActivityEntry(snapshot: rep.snapshot, tokenHex: rep.tokenHex)
+            } else {
+                agentPrimaryIdByCascade.removeValue(forKey: cascadeId)
+            }
+        }
+
+        let resolvedReplacement = replacementEntry
+        let manager = self.manager
+        await MainActor.run {
+            manager?.applyActivityEnded(
+                cascadeId: cascadeId,
+                endedActivityId: activityId,
+                wasDismissed: wasDismissed,
+                replacement: resolvedReplacement
+            )
+        }
+
+        if let rep = replacement, resolvedReplacement != nil {
+            ensureObservers(for: rep.box, snapshot: rep.snapshot)
+        }
+    }
+
+    // MARK: - Bridge Operations
+
+    private func performReconcile(
+        targetCascadeId: String?,
+        reportTokens: Bool,
+        startGlobalEndAllGen: UInt64,
+        startCascadeGens: [String: UInt64],
+        startRecordingGen: UInt64
+    ) async {
+        let scan: FullReconcileScanOutcome = await syncRunner.run {
+            let isAuthorized = ActivityAuthorizationInfo().areActivitiesEnabled
+            let allActivities = Activity<AgentActivityAttributes>.activities
+            var aliveRecords: [AgentScanRecord] = []
+            var aliveAgentIds = Set<String>()
+            for activity in allActivities {
+                let state = activity.activityState
+                guard isActivityStateAlive(state) else { continue }
+                aliveAgentIds.insert(activity.id)
+                if let targetCascadeId, activity.attributes.cascadeId != targetCascadeId {
+                    continue
+                }
+                let snap = makeAgentSnapshot(from: activity, state: state)
+                aliveRecords.append(
+                    AgentScanRecord(
+                        box: UncheckedActivityBox(activity: activity),
+                        snapshot: snap,
+                        tokenHex: encodePushTokenHex(activity.pushToken)
+                    )
+                )
+            }
+
+            let grouped = Dictionary(grouping: aliveRecords, by: { $0.snapshot.cascadeId })
+            var winners: [AgentScanRecord] = []
+            var duplicates: [UncheckedActivityBox<AgentActivityAttributes>] = []
+            for (_, group) in grouped {
+                let sorted = group.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }
+                guard let primary = sorted.first else { continue }
+                winners.append(primary)
+                duplicates.append(contentsOf: sorted.dropFirst().map(\.box))
+            }
+
+            var activeRecording: RecordingScanRecord?
+            if targetCascadeId == nil {
+                for rec in Activity<AudioRecordingActivityAttributes>.activities {
+                    let recState = rec.activityState
+                    if recState == .active {
+                        activeRecording = RecordingScanRecord(
+                            box: UncheckedActivityBox(activity: rec),
+                            snapshot: makeRecordingSnapshot(from: rec, state: recState)
+                        )
+                        break
+                    }
+                }
+            }
+
+            return FullReconcileScanOutcome(
+                isAuthorized: isAuthorized,
+                winners: winners,
+                duplicates: duplicates,
+                activeRecording: activeRecording,
+                aliveAgentIds: aliveAgentIds
+            )
+        }
+
+        // Prune endedActivityIds that ActivityKit has already dropped.
+        if targetCascadeId == nil {
+            endedActivityIds = endedActivityIds.intersection(scan.aliveAgentIds)
+        }
+
+        // End duplicate activities off @MainActor.
+        for dupBox in scan.duplicates {
+            let dupId = dupBox.activity.id
+            cancelObservers(for: dupId)
+            agentHandlesById.removeValue(forKey: dupId)
+            markEndedActivityId(dupId)
+            Task.detached(priority: .utility) {
+                await dupBox.activity.end(nil, dismissalPolicy: .immediate)
+            }
+        }
+
+        let isGlobalStillCurrent = (minValidGlobalGen <= startGlobalEndAllGen)
+        var winnersByCascade: [String: AgentActivityEntry] = [:]
+        var observerTargets: [AgentScanRecord] = []
+
+        if isGlobalStillCurrent {
+            if targetCascadeId == nil {
+                for cid in Array(agentPrimaryIdByCascade.keys) {
+                    let startedGen = startCascadeGens[cid] ?? 0
+                    let currentGen = latestCascadeGen[cid] ?? 0
+                    if currentGen == startedGen,
+                       !scan.winners.contains(where: { $0.snapshot.cascadeId == cid }) {
+                        if let oldId = agentPrimaryIdByCascade.removeValue(forKey: cid) {
+                            cancelObservers(for: oldId)
+                            agentHandlesById.removeValue(forKey: oldId)
+                        }
+                    }
+                }
+            }
+
+            for winner in scan.winners {
+                let cid = winner.snapshot.cascadeId
+                guard !endedActivityIds.contains(winner.snapshot.activityId) else { continue }
+                let startedGen = startCascadeGens[cid] ?? 0
+                let currentGen = latestCascadeGen[cid] ?? 0
+                guard currentGen == startedGen else { continue }
+
+                agentHandlesById[winner.snapshot.activityId] = winner.box.activity
+                agentPrimaryIdByCascade[cid] = winner.snapshot.activityId
+                winnersByCascade[cid] = AgentActivityEntry(snapshot: winner.snapshot, tokenHex: winner.tokenHex)
+                observerTargets.append(winner)
+            }
+        }
+
+        if targetCascadeId == nil && latestRecordingGen == startRecordingGen {
+            recordingHandle = scan.activeRecording?.box.activity
+        }
+
+        let result = ReconcileSnapshotResult(
+            targetCascadeId: targetCascadeId,
+            winnersByCascade: winnersByCascade,
+            recordingSnapshot: scan.activeRecording?.snapshot,
+            isAuthorized: scan.isAuthorized
+        )
+
+        let manager = self.manager
+        await MainActor.run {
+            manager?.applyReconcileResult(
+                result,
+                reportTokens: reportTokens,
+                startGlobalEndAllGen: startGlobalEndAllGen,
+                startCascadeGens: startCascadeGens,
+                startRecordingGen: startRecordingGen
+            )
+        }
+
+        for target in observerTargets {
+            ensureObservers(for: target.box, snapshot: target.snapshot)
+        }
+    }
+
+    private func performStartAgent(
+        cascadeId: String,
+        generation: UInt64,
+        globalGen: UInt64,
+        attributes: AgentActivityAttributes,
+        initialState: AgentActivityAttributes.ContentState
+    ) async {
+        func isStillValid() -> Bool {
+            (latestCascadeGen[cascadeId] ?? 0) == generation && globalGen >= minValidGlobalGen
+        }
+
+        guard isStillValid() else {
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyStartCancelled(cascadeId: cascadeId, generation: generation)
+            }
+            return
+        }
+
+        let outcome: StartAgentScanOutcome
+        do {
+            outcome = try await syncRunner.runThrowing {
+                guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+                    return .disabled
+                }
+                // Guard against cold-start races (e.g. an existing Push-to-Start Live Activity already exists).
+                let existing = Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
+                    let state = candidate.activityState
+                    guard isActivityStateAlive(state), candidate.attributes.cascadeId == cascadeId else { return nil }
+                    let snap = makeAgentSnapshot(from: candidate, state: state)
+                    return AgentScanRecord(
+                        box: UncheckedActivityBox(activity: candidate),
+                        snapshot: snap,
+                        tokenHex: encodePushTokenHex(candidate.pushToken)
+                    )
+                }.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }
+
+                if let winner = existing.first {
+                    return .reused(winner: winner, duplicates: existing.dropFirst().map(\.box))
+                }
+
+                let activity = try Activity.request(
+                    attributes: attributes,
+                    content: .init(state: initialState, staleDate: nil),
+                    pushType: .token
+                )
+                let state = activity.activityState
+                let snap = makeAgentSnapshot(from: activity, state: state)
+                let record = AgentScanRecord(
+                    box: UncheckedActivityBox(activity: activity),
+                    snapshot: snap,
+                    tokenHex: encodePushTokenHex(activity.pushToken)
+                )
+                return .created(record)
+            }
+        } catch {
+            print("[LiveActivity] Failed to start for \(cascadeId): \(error)")
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyStartFailed(cascadeId: cascadeId, generation: generation, globalGen: globalGen)
+            }
+            return
+        }
+
+        switch outcome {
+        case .disabled:
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyAuthorizationState(false)
+                manager?.applyStartFailed(cascadeId: cascadeId, generation: generation, globalGen: globalGen)
+            }
+
+        case let .reused(winner, duplicates):
+            for dupBox in duplicates {
+                let dupId = dupBox.activity.id
+                cancelObservers(for: dupId)
+                agentHandlesById.removeValue(forKey: dupId)
+                markEndedActivityId(dupId)
+                Task.detached(priority: .utility) {
+                    await dupBox.activity.end(nil, dismissalPolicy: .immediate)
+                }
+            }
+
+            guard isStillValid() else {
+                let manager = self.manager
+                await MainActor.run {
+                    manager?.applyStartCancelled(cascadeId: cascadeId, generation: generation)
+                }
+                return
+            }
+
+            agentHandlesById[winner.snapshot.activityId] = winner.box.activity
+            agentPrimaryIdByCascade[cascadeId] = winner.snapshot.activityId
+            await winner.box.activity.update(.init(state: initialState, staleDate: nil))
+
+            let updatedSnapshot = winner.snapshot.updatingContentState(initialState)
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyStartSucceeded(
+                    cascadeId: cascadeId,
+                    generation: generation,
+                    globalGen: globalGen,
+                    snapshot: updatedSnapshot,
+                    tokenHex: winner.tokenHex
+                )
+            }
+            ensureObservers(for: winner.box, snapshot: updatedSnapshot)
+
+        case let .created(record):
+            if !isStillValid() {
+                // `endActivity` or `endAllActivities` arrived while Activity.request was in flight:
+                // immediately tear down the newly created activity off @MainActor so it never leaks.
+                markEndedActivityId(record.snapshot.activityId)
+                let box = record.box
+                Task.detached(priority: .utility) {
+                    await box.activity.end(nil, dismissalPolicy: .immediate)
+                }
+                let manager = self.manager
+                await MainActor.run {
+                    manager?.applyStartCancelled(cascadeId: cascadeId, generation: generation)
+                }
+                return
+            }
+
+            agentHandlesById[record.snapshot.activityId] = record.box.activity
+            agentPrimaryIdByCascade[cascadeId] = record.snapshot.activityId
+
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyStartSucceeded(
+                    cascadeId: cascadeId,
+                    generation: generation,
+                    globalGen: globalGen,
+                    snapshot: record.snapshot,
+                    tokenHex: record.tokenHex
+                )
+            }
+            ensureObservers(for: record.box, snapshot: record.snapshot)
+        }
+    }
+
+    private func performUpdateAgent(
+        cascadeId: String,
+        generation: UInt64,
+        updateSeq: UInt64,
+        state: AgentActivityAttributes.ContentState
+    ) async {
+        // Skip if superseded by a newer start/end generation or a newer queued update for the same cascade.
+        guard (latestCascadeGen[cascadeId] ?? 0) == generation else { return }
+        guard latestUpdateSeqByCascade[cascadeId] == updateSeq else { return }
+
+        var targetBox: UncheckedActivityBox<AgentActivityAttributes>?
+        if let primaryId = agentPrimaryIdByCascade[cascadeId], let handle = agentHandlesById[primaryId] {
+            targetBox = UncheckedActivityBox(activity: handle)
+        } else {
+            // Fallback lookup off @MainActor (e.g. cold-start AppIntent before initial reconcile completed).
+            let found: AgentScanRecord? = await syncRunner.run {
+                Activity<AgentActivityAttributes>.activities.compactMap { candidate -> AgentScanRecord? in
+                    let candidateState = candidate.activityState
+                    guard isActivityStateAlive(candidateState), candidate.attributes.cascadeId == cascadeId else { return nil }
+                    let snap = makeAgentSnapshot(from: candidate, state: candidateState)
+                    return AgentScanRecord(
+                        box: UncheckedActivityBox(activity: candidate),
+                        snapshot: snap,
+                        tokenHex: encodePushTokenHex(candidate.pushToken)
+                    )
+                }.sorted { AgentActivitySnapshot.rank($0.snapshot, $1.snapshot) }.first
+            }
+            if let found, !endedActivityIds.contains(found.snapshot.activityId),
+               (latestCascadeGen[cascadeId] ?? 0) == generation {
+                agentHandlesById[found.snapshot.activityId] = found.box.activity
+                agentPrimaryIdByCascade[cascadeId] = found.snapshot.activityId
+                targetBox = found.box
+                ensureObservers(for: found.box, snapshot: found.snapshot)
+            }
+        }
+
+        guard let targetBox else { return }
+        await targetBox.activity.update(.init(state: state, staleDate: nil))
+    }
+
+    private func performEndAgent(
+        cascadeId: String,
+        finalStatus: String,
+        summary: String,
+        dismissalPolicy: SendableDismissalPolicy
+    ) async {
+        let targets: [EndTargetRecord] = await syncRunner.run {
+            Activity<AgentActivityAttributes>.activities.compactMap { activity -> EndTargetRecord? in
+                let state = activity.activityState
+                guard isActivityStateAlive(state), activity.attributes.cascadeId == cascadeId else { return nil }
+                let contentState = activity.content.state
+                let finalTitle = !contentState.conversationTitle.isEmpty
+                    ? contentState.conversationTitle
+                    : activity.attributes.conversationTitle
+                return EndTargetRecord(
+                    box: UncheckedActivityBox(activity: activity),
+                    activityId: activity.id,
+                    cascadeId: cascadeId,
+                    finalTitle: finalTitle,
+                    stepCount: contentState.stepCount,
+                    startedAt: contentState.startedAt
+                )
+            }
+        }
+
+        if let trackedId = agentPrimaryIdByCascade.removeValue(forKey: cascadeId) {
+            cancelObservers(for: trackedId)
+            agentHandlesById.removeValue(forKey: trackedId)
+            markEndedActivityId(trackedId)
+        }
+
+        await endTargetsOffMain(targets, finalStatus: finalStatus, summary: summary, dismissalPolicy: dismissalPolicy)
+    }
+
+    private func performEndAllAgents(
+        finalStatus: String,
+        summary: String,
+        dismissalPolicy: SendableDismissalPolicy
+    ) async {
+        let targets: [EndTargetRecord] = await syncRunner.run {
+            Activity<AgentActivityAttributes>.activities.compactMap { activity -> EndTargetRecord? in
+                let state = activity.activityState
+                guard isActivityStateAlive(state) else { return nil }
+                let contentState = activity.content.state
+                let finalTitle = !contentState.conversationTitle.isEmpty
+                    ? contentState.conversationTitle
+                    : activity.attributes.conversationTitle
+                return EndTargetRecord(
+                    box: UncheckedActivityBox(activity: activity),
+                    activityId: activity.id,
+                    cascadeId: activity.attributes.cascadeId,
+                    finalTitle: finalTitle,
+                    stepCount: contentState.stepCount,
+                    startedAt: contentState.startedAt
+                )
+            }
+        }
+
+        for trackedId in Array(agentHandlesById.keys) {
+            cancelObservers(for: trackedId)
+            markEndedActivityId(trackedId)
+        }
+        agentHandlesById.removeAll()
+        agentPrimaryIdByCascade.removeAll()
+
+        let extraCids = Set(targets.map(\.cascadeId))
+        if !extraCids.isEmpty {
+            await MainActor.run {
+                for cid in extraCids {
+                    PushNotificationManager.shared.clearLiveActivityToken(cascadeId: cid)
+                }
+            }
+        }
+
+        await endTargetsOffMain(targets, finalStatus: finalStatus, summary: summary, dismissalPolicy: dismissalPolicy)
+    }
+
+    private func endTargetsOffMain(
+        _ targets: [EndTargetRecord],
+        finalStatus: String,
+        summary: String,
+        dismissalPolicy: SendableDismissalPolicy
+    ) async {
+        for target in targets {
+            cancelObservers(for: target.activityId)
+            agentHandlesById.removeValue(forKey: target.activityId)
+            if agentPrimaryIdByCascade[target.cascadeId] == target.activityId {
+                agentPrimaryIdByCascade.removeValue(forKey: target.cascadeId)
+            }
+            markEndedActivityId(target.activityId)
+
+            let finalState = AgentActivityAttributes.ContentState(
+                conversationTitle: target.finalTitle,
+                status: finalStatus,
+                stepCount: target.stepCount,
+                latestAction: summary,
+                runningTaskCount: 0,
+                runningTasks: [],
+                activeTaskTitle: nil,
+                activeTaskCommand: nil,
+                hasPendingAction: false,
+                startedAt: target.startedAt,
+                lastUpdated: Date()
+            )
+            await target.box.activity.end(
+                .init(state: finalState, staleDate: nil),
+                dismissalPolicy: dismissalPolicy.value
+            )
+        }
+    }
+
+    private func performRefreshDisplayPreferences() async {
+        let scan: DisplayPreferenceScanOutcome = await syncRunner.run {
+            let agents = Activity<AgentActivityAttributes>.activities.compactMap { activity -> (UncheckedActivityBox<AgentActivityAttributes>, AgentActivityAttributes.ContentState)? in
+                guard isActivityStateAlive(activity.activityState) else { return nil }
+                let current = activity.content.state
+                let refreshed = AgentActivityAttributes.ContentState(
+                    conversationTitle: current.conversationTitle,
+                    status: current.status,
+                    stepCount: current.stepCount,
+                    latestAction: current.latestAction,
+                    runningTaskCount: current.runningTaskCount,
+                    runningTasks: current.runningTasks,
+                    activeTaskTitle: current.activeTaskTitle,
+                    activeTaskCommand: current.activeTaskCommand,
+                    hasPendingAction: current.hasPendingAction,
+                    pendingStepIndex: current.pendingStepIndex,
+                    pendingActionKind: current.pendingActionKind,
+                    startedAt: current.startedAt,
+                    lastUpdated: current.lastUpdated.addingTimeInterval(0.001)
+                )
+                return (UncheckedActivityBox(activity: activity), refreshed)
+            }
+
+            let recordings = Activity<AudioRecordingActivityAttributes>.activities.compactMap { rec -> (UncheckedActivityBox<AudioRecordingActivityAttributes>, AudioRecordingActivityAttributes.ContentState)? in
+                guard isActivityStateAlive(rec.activityState) else { return nil }
+                let current = rec.content.state
+                let refreshed = AudioRecordingActivityAttributes.ContentState(
+                    recordingStartDate: current.recordingStartDate.addingTimeInterval(0.001),
+                    isPaused: current.isPaused,
+                    pausedDuration: current.pausedDuration,
+                    conversationTitle: current.conversationTitle,
+                    cascadeId: current.cascadeId
+                )
+                return (UncheckedActivityBox(activity: rec), refreshed)
+            }
+
+            return DisplayPreferenceScanOutcome(agents: agents, recordings: recordings)
+        }
+
+        for (box, refreshed) in scan.agents {
+            await box.activity.update(.init(state: refreshed, staleDate: nil))
+        }
+        for (box, refreshed) in scan.recordings {
+            await box.activity.update(.init(state: refreshed, staleDate: nil))
+        }
+    }
+
+    // MARK: - Audio Recording Bridge Operations
+
+    private func performStartRecording(
+        generation: UInt64,
+        attributes: AudioRecordingActivityAttributes,
+        initialState: AudioRecordingActivityAttributes.ContentState
+    ) async {
+        guard latestRecordingGen == generation else {
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyRecordingStartCancelled(generation: generation)
+            }
+            return
+        }
+
+        let outcome: StartRecordingScanOutcome
+        do {
+            outcome = try await syncRunner.runThrowing {
+                let previous = Activity<AudioRecordingActivityAttributes>.activities.compactMap { act -> UncheckedActivityBox<AudioRecordingActivityAttributes>? in
+                    act.activityState == .active ? UncheckedActivityBox(activity: act) : nil
+                }
+                guard ActivityAuthorizationInfo().areActivitiesEnabled else {
+                    return .disabled(previous: previous)
+                }
+                let activity = try Activity.request(
+                    attributes: attributes,
+                    content: .init(state: initialState, staleDate: nil, relevanceScore: 100.0)
+                )
+                let snap = makeRecordingSnapshot(from: activity, state: activity.activityState)
+                let record = RecordingScanRecord(
+                    box: UncheckedActivityBox(activity: activity),
+                    snapshot: snap
+                )
+                return .created(record: record, previous: previous)
+            }
+        } catch {
+            print("[LiveActivity] Failed to start recording activity: \(error)")
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyRecordingStartFailed(generation: generation)
+            }
+            return
+        }
+
+        switch outcome {
+        case let .disabled(previous):
+            recordingHandle = nil
+            for prevBox in previous {
+                await prevBox.activity.end(nil, dismissalPolicy: .immediate)
+            }
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyAuthorizationState(false)
+                manager?.applyRecordingStartFailed(generation: generation)
+            }
+
+        case let .created(record, previous):
+            for prevBox in previous where prevBox.activity.id != record.snapshot.activityId {
+                await prevBox.activity.end(nil, dismissalPolicy: .immediate)
+            }
+
+            if latestRecordingGen != generation {
+                // Recording was stopped or restarted while Activity.request was in flight.
+                await record.box.activity.end(nil, dismissalPolicy: .immediate)
+                let manager = self.manager
+                await MainActor.run {
+                    manager?.applyRecordingStartCancelled(generation: generation)
+                }
+                return
+            }
+
+            recordingHandle = record.box.activity
+            let manager = self.manager
+            await MainActor.run {
+                manager?.applyRecordingStartSucceeded(generation: generation, snapshot: record.snapshot)
+            }
+        }
+    }
+
+    private func performUpdateRecording(
+        generation: UInt64,
+        updateSeq: UInt64,
+        state: AudioRecordingActivityAttributes.ContentState
+    ) async {
+        guard latestRecordingGen == generation else { return }
+        guard latestRecordingUpdateSeq == updateSeq else { return }
+
+        var targetBox = recordingHandle.map(UncheckedActivityBox.init)
+        if targetBox == nil {
+            let found: RecordingScanRecord? = await syncRunner.run {
+                for rec in Activity<AudioRecordingActivityAttributes>.activities {
+                    let recState = rec.activityState
+                    if recState == .active {
+                        return RecordingScanRecord(
+                            box: UncheckedActivityBox(activity: rec),
+                            snapshot: makeRecordingSnapshot(from: rec, state: recState)
+                        )
+                    }
+                }
+                return nil
+            }
+            if let found, latestRecordingGen == generation {
+                recordingHandle = found.box.activity
+                targetBox = found.box
+            }
+        }
+
+        guard let targetBox else { return }
+        await targetBox.activity.update(.init(state: state, staleDate: nil, relevanceScore: 100.0))
+    }
+
+    private func performEndAllRecordings() async {
+        recordingHandle = nil
+        let activeBoxes: [UncheckedActivityBox<AudioRecordingActivityAttributes>] = await syncRunner.run {
+            Activity<AudioRecordingActivityAttributes>.activities.compactMap { act -> UncheckedActivityBox<AudioRecordingActivityAttributes>? in
+                act.activityState == .active ? UncheckedActivityBox(activity: act) : nil
+            }
+        }
+        for box in activeBoxes {
+            await box.activity.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+}
+
+// MARK: - MainActor ActivityManager (Pure In-Memory Snapshot Facade)
+
+@MainActor
+public final class ActivityManager {
+    public static let shared = ActivityManager()
+
+    private let bridge = ActivityKitBridge()
+
+    /// Pure value-type snapshots mirrored from `ActivityKitBridge`.
+    /// `@MainActor` never calls ActivityKit APIs and never retains/releases `Activity<T>` instances.
+    private var activeSnapshotsByCascade: [String: AgentActivitySnapshot] = [:]
+    private var recordingSnapshot: RecordingActivitySnapshot?
+
+    /// Three-state authorization cache (`nil` = loading on cold start, `true` = enabled, `false` = disabled).
+    /// Prevents `syncWithConversations` from terminating live Push-to-Start activities before initial probe finishes.
+    private var cachedAuthorizationEnabled: Bool?
+    private var hasCompletedInitialHydration = false
+    private var initialHydrationWaiters: [CheckedContinuation<Void, Never>] = []
+
+    private var observersStarted = false
+    private var reconcileInFlight = false
+    private var reconcilePendingForce = false
+    private var reconcilePendingReportTokens = false
+    private var lastReconcileCompletedAt: Date?
+    private var lastTokenReportReconcileCompletedAt: Date?
+    private var didCleanupWhileDisabled = false
+
     private var startingCascadeIds: Set<String> = []
+    private var cascadeGenerationByCascade: [String: UInt64] = [:]
+    private var cascadeUpdateSeqByCascade: [String: UInt64] = [:]
+    private var globalEndAllGeneration: UInt64 = 0
+
+    private var isStartingRecordingActivity = false
+    private var recordingGeneration: UInt64 = 0
+    private var recordingUpdateSeq: UInt64 = 0
+
     private var activityStartDates: [String: Date] = [:]
     private var locallyDismissedCascadeIds: Set<String> = []
 
@@ -43,6 +1490,7 @@ public final class ActivityManager {
     }
 
     private static let routineUpdateMinInterval: TimeInterval = 3.0
+    private static let reconcileCoalesceInterval: TimeInterval = 0.5
     private var lastPushedSignatureByCascade: [String: LiveActivityUpdateSignature] = [:]
     private var lastPushDateByCascade: [String: Date] = [:]
     private var pendingThrottledUpdateTasks: [String: Task<Void, Never>] = [:]
@@ -75,30 +1523,45 @@ public final class ActivityManager {
         if dismissedAt <= 0 { return true }
         return stepCount <= dismissedAt
     }
-    
+
     private static let optimisticStartGraceSeconds: TimeInterval = 8.0
     /// Max concurrent session cards (needs-action first, then most recently active).
     static let maxConcurrentCards = 3
-    
+
+    private static func pendingActivityId(for cascadeId: String) -> String {
+        "pending:\(cascadeId)"
+    }
+
     public init() {
-        deduplicateActivities()
+        bridge.start(manager: self)
+        bridge.enqueue(.startAuthObserver)
+        scheduleFullReconcile(reportTokens: false, force: true)
     }
 
-    private func isAlive(_ state: ActivityState) -> Bool {
-        state == .active || state == .stale
+    deinit {
+        bridge.shutdown()
     }
 
-    private func rankActivity(_ lhs: Activity<AgentActivityAttributes>, _ rhs: Activity<AgentActivityAttributes>) -> Bool {
-        if (lhs.activityState == .active) != (rhs.activityState == .active) {
-            return lhs.activityState == .active
-        }
-        if lhs.content.state.lastUpdated != rhs.content.state.lastUpdated {
-            return lhs.content.state.lastUpdated > rhs.content.state.lastUpdated
-        }
-        if lhs.content.state.stepCount != rhs.content.state.stepCount {
-            return lhs.content.state.stepCount > rhs.content.state.stepCount
-        }
-        return lhs.id < rhs.id
+    private func nextCascadeGeneration(for cascadeId: String) -> UInt64 {
+        let next = (cascadeGenerationByCascade[cascadeId] ?? 0) &+ 1
+        cascadeGenerationByCascade[cascadeId] = next
+        return next
+    }
+
+    private func nextCascadeUpdateSeq(for cascadeId: String) -> UInt64 {
+        let next = (cascadeUpdateSeqByCascade[cascadeId] ?? 0) &+ 1
+        cascadeUpdateSeqByCascade[cascadeId] = next
+        return next
+    }
+
+    private func nextRecordingGeneration() -> UInt64 {
+        recordingGeneration &+= 1
+        return recordingGeneration
+    }
+
+    private func nextRecordingUpdateSeq() -> UInt64 {
+        recordingUpdateSeq &+= 1
+        return recordingUpdateSeq
     }
 
     /// Starts observing ActivityKit push-to-start tokens and active Live Activity update tokens
@@ -106,262 +1569,373 @@ public final class ActivityManager {
     public func startRemoteTokenObservers() {
         guard !observersStarted else { return }
         observersStarted = true
+        bridge.enqueue(.startRemoteObservers)
 
-        // 1. Observe Push-to-Start token off @MainActor so ActivityKit's internal Combine /
-        //    pushTokenClientQueue synchronization can never block Thread 0.
-        pushToStartTask = Task.detached(priority: .utility) {
-            for await tokenData in Activity<AgentActivityAttributes>.pushToStartTokenUpdates {
-                if Task.isCancelled { break }
-                let hex = tokenData.map { String(format: "%02x", $0) }.joined()
-                await MainActor.run {
-                    PushNotificationManager.shared.updateLiveActivityStartToken(hex)
-                }
-            }
-        }
-
-        // 2. Deduplicate and attach observers to any already-alive activities on launch,
-        //    and re-publish once so pre-upgrade or Push-to-Start cards immediately adopt
-        //    the latest lock-screen renderer and synced App Group theme/privacy preferences.
+        // Reconcile existing alive activities (reporting push tokens to the gateway) and
+        // re-publish once so pre-upgrade or Push-to-Start cards immediately adopt the latest
+        // lock-screen renderer and synced App Group theme/privacy preferences.
         reconcileActiveActivities()
         refreshActiveActivitiesForDisplayPreference()
-
-        // 3. Observe newly created activities (including ones launched remotely via Push-to-Start!)
-        //    off @MainActor to avoid synchronous ActivityKit queue contention on the main thread.
-        activityUpdatesTask = Task.detached(priority: .utility) { [weak self] in
-            for await activity in Activity<AgentActivityAttributes>.activityUpdates {
-                if Task.isCancelled { break }
-                let initialTokenHex = activity.pushToken?.map { String(format: "%02x", $0) }.joined()
-                let shouldContinue = await MainActor.run { [weak self] () -> Bool in
-                    guard let self else { return false }
-                    let cid = activity.attributes.cascadeId
-                    if self.isAlive(activity.activityState) {
-                        self.locallyDismissedCascadeIds.remove(cid)
-                        self.deduplicateActivities(for: cid)
-                        if let winner = self.findActiveActivity(for: cid) {
-                            let hadObserver = self.activityTokenTasks[winner.id] != nil
-                            self.observePushToken(for: winner)
-                            self.observeStateUpdates(for: winner)
-                            if winner.id == activity.id, let hex = initialTokenHex {
-                                PushNotificationManager.shared.updateLiveActivityToken(
-                                    cascadeId: cid,
-                                    tokenHex: hex,
-                                    gatewayId: winner.attributes.gatewayId
-                                )
-                            } else if hadObserver {
-                                self.reportCurrentPushTokenOffMain(for: winner)
-                            }
-                        }
-                    } else {
-                        self.handleActivityEnded(activity, wasDismissed: activity.activityState == .dismissed)
-                    }
-                    return true
-                }
-                if !shouldContinue { break }
-            }
-        }
     }
 
-    /// Reconciles active Live Activities on launch or foreground resume: ensures 1 activity per cascade and fresh token observers.
+    /// Reconciles active Live Activities on launch or foreground resume off `@MainActor`:
+    /// ensures 1 activity per cascade and fresh token observers.
     public func reconcileActiveActivities() {
-        deduplicateActivities()
-        for activity in activeActivitiesByCascade.values where isAlive(activity.activityState) {
-            let hadObserver = activityTokenTasks[activity.id] != nil
-            observePushToken(for: activity)
-            observeStateUpdates(for: activity)
-            if hadObserver {
-                reportCurrentPushTokenOffMain(for: activity)
+        scheduleFullReconcile(reportTokens: true, force: false)
+    }
+
+    /// Awaits initial off-MainActor ActivityKit hydration (for cold-started `LiveActivityIntent`s
+    /// running in the background host process before `ConversationListView` has appeared).
+    public func ensureHydrated() async {
+        if hasCompletedInitialHydration { return }
+        if !reconcileInFlight {
+            scheduleFullReconcile(reportTokens: false, force: true)
+        }
+        await withCheckedContinuation { continuation in
+            if hasCompletedInitialHydration {
+                continuation.resume()
+            } else {
+                initialHydrationWaiters.append(continuation)
             }
         }
     }
 
-    /// Reads `activity.pushToken` off @MainActor so synchronous `pushTokenClientQueue.sync` inside
-    /// ActivityKit can never block or AB-BA deadlock Thread 0.
-    private func reportCurrentPushTokenOffMain(for activity: Activity<AgentActivityAttributes>) {
-        let activityId = activity.id
-        let cascadeId = activity.attributes.cascadeId
-        let gwId = activity.attributes.gatewayId
-        Task.detached(priority: .utility) { [weak self] in
-            guard let existingToken = activity.pushToken else { return }
-            let hex = existingToken.map { String(format: "%02x", $0) }.joined()
-            await MainActor.run { [weak self] in
-                guard let self, self.activeActivitiesByCascade[cascadeId]?.id == activityId else { return }
-                PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
+    /// Waits for queued off-MainActor updates/ends for `cascadeId` to complete before a background
+    /// `LiveActivityIntent.perform()` returns `.result()` and iOS suspends the host process.
+    public func flushPendingOperations(for cascadeId: String) async {
+        let cid = cascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cid.isEmpty else { return }
+        if let pendingTask = pendingThrottledUpdateTasks.removeValue(forKey: cid) {
+            pendingTask.cancel()
+            if let pending = pendingThrottledStates.removeValue(forKey: cid),
+               hasActiveActivity(for: cid),
+               lastPushedSignatureByCascade[cid] != pending.signature {
+                lastPushedSignatureByCascade[cid] = pending.signature
+                lastPushDateByCascade[cid] = Date()
+                dispatchUpdateToBridge(cascadeId: cid, state: pending.state)
             }
+        }
+        await withCheckedContinuation { continuation in
+            bridge.enqueue(.flushCascade(cascadeId: cid, completion: continuation))
         }
     }
 
-    private func observePushToken(for activity: Activity<AgentActivityAttributes>) {
-        let activityId = activity.id
-        let cascadeId = activity.attributes.cascadeId
-        let gwId = activity.attributes.gatewayId
-        guard activityTokenTasks[activityId] == nil else { return }
+    private func scheduleFullReconcile(reportTokens: Bool, force: Bool) {
+        if reconcileInFlight {
+            if reportTokens { reconcilePendingReportTokens = true }
+            if force { reconcilePendingForce = true }
+            return
+        }
+        if !force {
+            let lastAt = reportTokens ? lastTokenReportReconcileCompletedAt : lastReconcileCompletedAt
+            if let lastAt, Date().timeIntervalSince(lastAt) < Self.reconcileCoalesceInterval {
+                return
+            }
+        }
+        reconcileInFlight = true
+        let startGlobalGen = globalEndAllGeneration
+        let startCascadeGens = cascadeGenerationByCascade
+        let startRecGen = recordingGeneration
+        bridge.enqueue(
+            .reconcile(
+                targetCascadeId: nil,
+                reportTokens: reportTokens,
+                startGlobalEndAllGen: startGlobalGen,
+                startCascadeGens: startCascadeGens,
+                startRecordingGen: startRecGen,
+                completion: nil
+            )
+        )
+    }
 
-        // Run ActivityKit pushToken read + pushTokenUpdates iteration strictly off @MainActor:
-        // on iOS 27, ActivityKit bridges pushTokenUpdates through Combine + pushTokenClientQueue.sync,
-        // which can AB-BA deadlock against concurrent pushTokenClientQueue callbacks if executed on Thread 0
-        // (causing a FrontBoard 0x8BADF00D watchdog kill).
-        let token = UUID()
-        activityTokenTaskIDs[activityId] = token
-        activityTokenTasks[activityId] = Task.detached(priority: .utility) { [weak self] in
-            if let existingToken = activity.pushToken {
-                let hex = existingToken.map { String(format: "%02x", $0) }.joined()
-                await MainActor.run { [weak self] in
-                    guard let self, self.activeActivitiesByCascade[cascadeId]?.id == activityId else { return }
-                    PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
+    // MARK: - Bridge -> MainActor Callbacks
+
+    fileprivate func applyAuthorizationState(_ enabled: Bool) {
+        let previous = cachedAuthorizationEnabled
+        cachedAuthorizationEnabled = enabled
+        if enabled {
+            didCleanupWhileDisabled = false
+        } else if previous != false {
+            endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+            endRecordingActivity()
+            didCleanupWhileDisabled = true
+        }
+    }
+
+    fileprivate func applyReconcileResult(
+        _ result: ReconcileSnapshotResult,
+        reportTokens: Bool,
+        startGlobalEndAllGen: UInt64,
+        startCascadeGens: [String: UInt64],
+        startRecordingGen: UInt64
+    ) {
+        let previousAuth = cachedAuthorizationEnabled
+        cachedAuthorizationEnabled = result.isAuthorized
+        if result.isAuthorized {
+            didCleanupWhileDisabled = false
+        }
+
+        let shouldReportTokens = reportTokens || reconcilePendingReportTokens
+
+        if globalEndAllGeneration == startGlobalEndAllGen {
+            if result.targetCascadeId == nil {
+                let winnerCids = Set(result.winnersByCascade.keys)
+                for cid in Array(activeSnapshotsByCascade.keys) where !winnerCids.contains(cid) {
+                    guard !startingCascadeIds.contains(cid),
+                          cascadeGenerationByCascade[cid] == startCascadeGens[cid] else { continue }
+                    activeSnapshotsByCascade.removeValue(forKey: cid)
+                    activityStartDates.removeValue(forKey: cid)
                 }
             }
-            for await tokenData in activity.pushTokenUpdates {
-                if Task.isCancelled { break }
-                let hex = tokenData.map { String(format: "%02x", $0) }.joined()
-                let stillAlive = await MainActor.run { [weak self] () -> Bool in
-                    guard let self else { return false }
-                    guard self.activeActivitiesByCascade[cascadeId]?.id == activityId else { return true }
-                    PushNotificationManager.shared.updateLiveActivityToken(cascadeId: cascadeId, tokenHex: hex, gatewayId: gwId)
-                    return true
+
+            for (cid, entry) in result.winnersByCascade {
+                guard cascadeGenerationByCascade[cid] == startCascadeGens[cid] else { continue }
+                activeSnapshotsByCascade[cid] = entry.snapshot
+                if activityStartDates[cid] == nil, let startedAt = entry.snapshot.contentState.startedAt {
+                    activityStartDates[cid] = startedAt
                 }
-                if !stillAlive { break }
+                if shouldReportTokens, let hex = entry.tokenHex {
+                    PushNotificationManager.shared.updateLiveActivityToken(
+                        cascadeId: cid,
+                        tokenHex: hex,
+                        gatewayId: entry.snapshot.gatewayId
+                    )
+                }
             }
-            await MainActor.run { [weak self] in
-                guard let self, self.activityTokenTaskIDs[activityId] == token else { return }
-                self.activityTokenTaskIDs.removeValue(forKey: activityId)
-                self.activityTokenTasks.removeValue(forKey: activityId)
+        }
+
+        if result.targetCascadeId == nil,
+           recordingGeneration == startRecordingGen,
+           !isStartingRecordingActivity {
+            recordingSnapshot = result.recordingSnapshot
+        }
+
+        if result.targetCascadeId == nil {
+            reconcileInFlight = false
+            let completedAt = Date()
+            lastReconcileCompletedAt = completedAt
+            if shouldReportTokens {
+                lastTokenReportReconcileCompletedAt = completedAt
             }
+
+            if !hasCompletedInitialHydration {
+                hasCompletedInitialHydration = true
+                let waiters = initialHydrationWaiters
+                initialHydrationWaiters.removeAll()
+                for waiter in waiters {
+                    waiter.resume()
+                }
+            }
+
+            let rerunForce = reconcilePendingForce
+            let rerunReportTokens = reconcilePendingReportTokens && !shouldReportTokens
+            reconcilePendingForce = false
+            reconcilePendingReportTokens = false
+            if rerunForce || rerunReportTokens {
+                scheduleFullReconcile(reportTokens: rerunReportTokens || observersStarted, force: rerunForce)
+            }
+        }
+
+        if !result.isAuthorized && previousAuth != false {
+            endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+            endRecordingActivity()
+            didCleanupWhileDisabled = true
         }
     }
 
-    private func observeStateUpdates(for activity: Activity<AgentActivityAttributes>) {
-        let activityId = activity.id
-        guard activityStateTasks[activityId] == nil else { return }
-
-        let token = UUID()
-        activityStateTaskIDs[activityId] = token
-        activityStateTasks[activityId] = Task.detached(priority: .utility) { [weak self] in
-            for await state in activity.activityStateUpdates {
-                if Task.isCancelled { break }
-                if state == .ended || state == .dismissed {
-                    await MainActor.run { [weak self] in
-                        self?.handleActivityEnded(activity, wasDismissed: state == .dismissed)
-                    }
-                    break
-                }
-            }
-            await MainActor.run { [weak self] in
-                guard let self, self.activityStateTaskIDs[activityId] == token else { return }
-                self.activityStateTaskIDs.removeValue(forKey: activityId)
-                self.activityStateTasks.removeValue(forKey: activityId)
-            }
+    fileprivate func applySystemActivityAlive(snapshot: AgentActivitySnapshot, tokenHex: String?) {
+        let cid = snapshot.cascadeId
+        locallyDismissedCascadeIds.remove(cid)
+        didCleanupWhileDisabled = false
+        if let existing = activeSnapshotsByCascade[cid],
+           existing.activityId == snapshot.activityId,
+           existing.contentState.lastUpdated > snapshot.contentState.lastUpdated {
+            // Preserve newer optimistic state already enqueued by MainActor.
+            activeSnapshotsByCascade[cid] = snapshot.updatingContentState(existing.contentState)
+        } else {
+            activeSnapshotsByCascade[cid] = snapshot
+        }
+        if activityStartDates[cid] == nil, let startedAt = snapshot.contentState.startedAt {
+            activityStartDates[cid] = startedAt
+        }
+        if let hex = tokenHex {
+            PushNotificationManager.shared.updateLiveActivityToken(
+                cascadeId: cid,
+                tokenHex: hex,
+                gatewayId: snapshot.gatewayId
+            )
         }
     }
 
-    private func cancelObservers(for activityId: String) {
-        activityTokenTasks[activityId]?.cancel()
-        activityTokenTasks.removeValue(forKey: activityId)
-        activityTokenTaskIDs.removeValue(forKey: activityId)
-        activityStateTasks[activityId]?.cancel()
-        activityStateTasks.removeValue(forKey: activityId)
-        activityStateTaskIDs.removeValue(forKey: activityId)
+    fileprivate func applyLiveActivityToken(
+        activityId: String,
+        cascadeId: String,
+        gatewayId: String?,
+        tokenHex: String
+    ) {
+        guard let current = activeSnapshotsByCascade[cascadeId] else { return }
+        let matchesId = current.activityId == activityId
+            || (startingCascadeIds.contains(cascadeId) && current.activityId == Self.pendingActivityId(for: cascadeId))
+        guard matchesId else { return }
+        PushNotificationManager.shared.updateLiveActivityToken(
+            cascadeId: cascadeId,
+            tokenHex: tokenHex,
+            gatewayId: gatewayId
+        )
     }
 
-    private func handleActivityEnded(_ activity: Activity<AgentActivityAttributes>, wasDismissed: Bool) {
-        let activityId = activity.id
-        let cid = activity.attributes.cascadeId
-        cancelObservers(for: activityId)
+    fileprivate func applyStartSucceeded(
+        cascadeId: String,
+        generation: UInt64,
+        globalGen: UInt64,
+        snapshot: AgentActivitySnapshot,
+        tokenHex: String?
+    ) {
+        if cascadeGenerationByCascade[cascadeId] == generation {
+            startingCascadeIds.remove(cascadeId)
+        }
+        guard cascadeGenerationByCascade[cascadeId] == generation,
+              globalEndAllGeneration == globalGen else { return }
 
-        guard activeActivitiesByCascade[cid]?.id == activityId else { return }
+        if let optimistic = activeSnapshotsByCascade[cascadeId],
+           optimistic.contentState.lastUpdated > snapshot.contentState.lastUpdated {
+            activeSnapshotsByCascade[cascadeId] = snapshot.updatingContentState(optimistic.contentState)
+        } else {
+            activeSnapshotsByCascade[cascadeId] = snapshot
+        }
 
-        if let replacement = Activity<AgentActivityAttributes>.activities
-            .filter({ isAlive($0.activityState) && $0.attributes.cascadeId == cid && $0.id != activityId })
-            .sorted(by: rankActivity)
-            .first {
-            activeActivitiesByCascade[cid] = replacement
-            observePushToken(for: replacement)
-            observeStateUpdates(for: replacement)
+        if let hex = tokenHex {
+            PushNotificationManager.shared.updateLiveActivityToken(
+                cascadeId: cascadeId,
+                tokenHex: hex,
+                gatewayId: snapshot.gatewayId
+            )
+        }
+    }
+
+    fileprivate func applyStartFailed(cascadeId: String, generation: UInt64, globalGen: UInt64) {
+        if cascadeGenerationByCascade[cascadeId] == generation {
+            startingCascadeIds.remove(cascadeId)
+        }
+        guard cascadeGenerationByCascade[cascadeId] == generation,
+              globalEndAllGeneration == globalGen else { return }
+        activeSnapshotsByCascade.removeValue(forKey: cascadeId)
+        activityStartDates.removeValue(forKey: cascadeId)
+        pendingThrottledUpdateTasks.removeValue(forKey: cascadeId)?.cancel()
+        pendingThrottledStates.removeValue(forKey: cascadeId)
+        lastPushedSignatureByCascade.removeValue(forKey: cascadeId)
+        lastPushDateByCascade.removeValue(forKey: cascadeId)
+    }
+
+    fileprivate func applyStartCancelled(cascadeId: String, generation: UInt64) {
+        if cascadeGenerationByCascade[cascadeId] == generation {
+            startingCascadeIds.remove(cascadeId)
+        }
+    }
+
+    fileprivate func applyActivityEnded(
+        cascadeId: String,
+        endedActivityId: String,
+        wasDismissed: Bool,
+        replacement: AgentActivityEntry?
+    ) {
+        guard !startingCascadeIds.contains(cascadeId) else { return }
+        guard activeSnapshotsByCascade[cascadeId]?.activityId == endedActivityId else { return }
+
+        if let rep = replacement {
+            activeSnapshotsByCascade[cascadeId] = rep.snapshot
+            if let hex = rep.tokenHex {
+                PushNotificationManager.shared.updateLiveActivityToken(
+                    cascadeId: cascadeId,
+                    tokenHex: hex,
+                    gatewayId: rep.snapshot.gatewayId
+                )
+            }
             return
         }
 
-        activeActivitiesByCascade.removeValue(forKey: cid)
-        activityStartDates.removeValue(forKey: cid)
-        PushNotificationManager.shared.dropCachedLiveActivityToken(cascadeId: cid)
+        activeSnapshotsByCascade.removeValue(forKey: cascadeId)
+        activityStartDates.removeValue(forKey: cascadeId)
+        pendingThrottledUpdateTasks.removeValue(forKey: cascadeId)?.cancel()
+        pendingThrottledStates.removeValue(forKey: cascadeId)
+        lastPushedSignatureByCascade.removeValue(forKey: cascadeId)
+        lastPushDateByCascade.removeValue(forKey: cascadeId)
+        PushNotificationManager.shared.dropCachedLiveActivityToken(cascadeId: cascadeId)
         if wasDismissed {
-            locallyDismissedCascadeIds.insert(cid)
+            locallyDismissedCascadeIds.insert(cascadeId)
         }
     }
-    
+
+    fileprivate func applyRecordingStartSucceeded(generation: UInt64, snapshot: RecordingActivitySnapshot) {
+        guard recordingGeneration == generation else { return }
+        isStartingRecordingActivity = false
+        if let optimistic = recordingSnapshot,
+           optimistic.activityId == Self.pendingActivityId(for: "recording"),
+           optimistic.contentState != snapshot.contentState {
+            recordingSnapshot = snapshot.updatingContentState(optimistic.contentState)
+        } else {
+            recordingSnapshot = snapshot
+        }
+    }
+
+    fileprivate func applyRecordingStartFailed(generation: UInt64) {
+        guard recordingGeneration == generation else { return }
+        isStartingRecordingActivity = false
+        recordingSnapshot = nil
+    }
+
+    fileprivate func applyRecordingStartCancelled(generation: UInt64) {
+        if recordingGeneration == generation {
+            isStartingRecordingActivity = false
+        }
+    }
+
+    // MARK: - Pure In-Memory Queries (Zero ActivityKit Calls on @MainActor)
+
     public var isLiveActivityEnabled: Bool {
-        ActivityAuthorizationInfo().areActivitiesEnabled
+        cachedAuthorizationEnabled ?? true
     }
-    
-    public var currentActivity: Activity<AgentActivityAttributes>? {
-        let alive = activeActivitiesByCascade.values.filter { isAlive($0.activityState) }
-        if let best = alive.sorted(by: rankActivity).first {
-            return best
-        }
-        deduplicateActivities()
-        return activeActivitiesByCascade.values.sorted(by: rankActivity).first
+
+    private var currentSnapshot: AgentActivitySnapshot? {
+        activeSnapshotsByCascade.values.sorted(by: AgentActivitySnapshot.rank).first
     }
-    
+
     public var currentCascadeId: String? {
-        currentActivity?.attributes.cascadeId
+        currentSnapshot?.cascadeId
     }
-    
+
     public var hasActiveActivity: Bool {
-        currentActivity != nil
+        currentSnapshot != nil
     }
 
     public func hasActiveActivity(for cascadeId: String) -> Bool {
-        findActiveActivity(for: cascadeId) != nil
+        guard !cascadeId.isEmpty else { return false }
+        return activeSnapshotsByCascade[cascadeId] != nil || startingCascadeIds.contains(cascadeId)
     }
-    
-    public func findActiveActivity(for cascadeId: String) -> Activity<AgentActivityAttributes>? {
-        guard !cascadeId.isEmpty else { return nil }
-        if let tracked = activeActivitiesByCascade[cascadeId], isAlive(tracked.activityState) {
-            return tracked
-        }
-        let matching = Activity<AgentActivityAttributes>.activities
-            .filter { isAlive($0.activityState) && $0.attributes.cascadeId == cascadeId }
-            .sorted(by: rankActivity)
-        if let best = matching.first {
-            activeActivitiesByCascade[cascadeId] = best
-            return best
-        }
-        activeActivitiesByCascade.removeValue(forKey: cascadeId)
-        return nil
-    }
-    
-    /// Ensures each working cascadeId has at most ONE alive Live Activity without terminating other working cascades.
+
+    /// Triggers an asynchronous off-MainActor deduplication sweep.
     public func deduplicateActivities(for targetCascadeId: String? = nil) {
-        let aliveActivities = Activity<AgentActivityAttributes>.activities.filter { activity in
-            guard isAlive(activity.activityState) else { return false }
-            if let targetCascadeId {
-                return activity.attributes.cascadeId == targetCascadeId
-            }
-            return true
-        }
-
-        if targetCascadeId == nil {
-            let aliveCids = Set(aliveActivities.map { $0.attributes.cascadeId })
-            for cid in Array(activeActivitiesByCascade.keys) where !aliveCids.contains(cid) {
-                activeActivitiesByCascade.removeValue(forKey: cid)
-            }
-        }
-
-        let grouped = Dictionary(grouping: aliveActivities, by: { $0.attributes.cascadeId })
-        for (cid, group) in grouped {
-            let sorted = group.sorted(by: rankActivity)
-            guard let primary = sorted.first else { continue }
-            activeActivitiesByCascade[cid] = primary
-            observePushToken(for: primary)
-            observeStateUpdates(for: primary)
-
-            for duplicate in sorted.dropFirst() {
-                cancelObservers(for: duplicate.id)
-                Task {
-                    await duplicate.end(nil, dismissalPolicy: .immediate)
-                }
-            }
+        if let cid = targetCascadeId, !cid.isEmpty {
+            let startGlobalGen = globalEndAllGeneration
+            let startCascadeGens = cascadeGenerationByCascade
+            let startRecGen = recordingGeneration
+            bridge.enqueue(
+                .reconcile(
+                    targetCascadeId: cid,
+                    reportTokens: observersStarted,
+                    startGlobalEndAllGen: startGlobalGen,
+                    startCascadeGens: startCascadeGens,
+                    startRecordingGen: startRecGen,
+                    completion: nil
+                )
+            )
+        } else {
+            scheduleFullReconcile(reportTokens: observersStarted, force: false)
         }
     }
-    
+
+    // MARK: - Lifecycle Mutations (Optimistic MainActor Snapshot + Async Off-MainActor Bridge)
+
     public func startActivity(
         title: String,
         cascadeId: String,
@@ -382,10 +1956,10 @@ public final class ActivityManager {
               !cascadeId.hasPrefix("draft_") else { return }
 
         locallyDismissedCascadeIds.remove(cascadeId)
-        deduplicateActivities(for: cascadeId)
+        didCleanupWhileDisabled = false
 
-        // 1. If an alive activity already exists for this conversation, update in-place to avoid duplicates
-        if findActiveActivity(for: cascadeId) != nil {
+        // 1. If an alive (or starting) activity already exists for this conversation, update in-place to avoid duplicates.
+        if hasActiveActivity(for: cascadeId) {
             updateActivity(
                 cascadeId: cascadeId,
                 title: title,
@@ -404,20 +1978,19 @@ public final class ActivityManager {
         }
 
         // Cap concurrent cards: needs-action sessions outrank routine ones.
-        if activeActivitiesByCascade.count >= Self.maxConcurrentCards {
+        if activeSnapshotsByCascade.count >= Self.maxConcurrentCards {
             guard hasPendingAction else { return }
-            let victim = activeActivitiesByCascade
-                .filter { !$0.value.content.state.hasPendingAction }
+            let victim = activeSnapshotsByCascade
+                .filter { !$0.value.contentState.hasPendingAction }
                 .min { (activityStartDates[$0.key] ?? .distantPast) < (activityStartDates[$1.key] ?? .distantPast) }?.key
             guard let victim else { return }
             endActivity(for: victim, finalStatus: "COMPLETED", dismissalPolicy: .immediate)
         }
 
-        // Guard against re-entrant duplicate requests for the same cascade
+        // Guard against re-entrant duplicate requests for the same cascade.
         guard !startingCascadeIds.contains(cascadeId) else { return }
         startingCascadeIds.insert(cascadeId)
-        defer { startingCascadeIds.remove(cascadeId) }
-        
+
         let resolvedTitle = title.trimmingCharacters(in: .whitespacesAndNewlines)
         let safeTitle = resolvedTitle.isEmpty ? "Multigravity Agent" : resolvedTitle
         let activeProf = GatewayProfileStore.shared.activeProfile
@@ -430,38 +2003,61 @@ public final class ActivityManager {
             gatewayLabel: activeGwLabel
         )
         let now = Date()
+        let resolvedAction = latestAction.isEmpty
+            ? (runningTaskCount > 0 ? String(localized: "正在执行后台任务...") : String(localized: "正在执行..."))
+            : latestAction
         let initialContentState = AgentActivityAttributes.ContentState(
             conversationTitle: safeTitle,
             status: status,
             stepCount: max(1, stepCount),
-            latestAction: latestAction.isEmpty ? (runningTaskCount > 0 ? String(localized: "正在执行后台任务...") : String(localized: "正在执行...")) : latestAction,
+            latestAction: resolvedAction,
             runningTaskCount: runningTaskCount,
             runningTasks: runningTasks,
             activeTaskTitle: activeTaskTitle,
             activeTaskCommand: activeTaskCommand,
             hasPendingAction: hasPendingAction,
-            pendingStepIndex: pendingStepIndex,
-            pendingActionKind: pendingActionKind,
+            pendingStepIndex: hasPendingAction ? pendingStepIndex : nil,
+            pendingActionKind: hasPendingAction ? pendingActionKind : nil,
             startedAt: now,
             lastUpdated: now
         )
-        
-        do {
-            let activity = try Activity.request(
+
+        let generation = nextCascadeGeneration(for: cascadeId)
+        let globalGen = globalEndAllGeneration
+        let optimisticSnapshot = AgentActivitySnapshot(
+            activityId: Self.pendingActivityId(for: cascadeId),
+            cascadeId: cascadeId,
+            gatewayId: activeGwId,
+            attributesTitle: safeTitle,
+            contentState: initialContentState,
+            isActive: true
+        )
+        activeSnapshotsByCascade[cascadeId] = optimisticSnapshot
+        activityStartDates[cascadeId] = now
+        lastPushedSignatureByCascade[cascadeId] = LiveActivityUpdateSignature(
+            title: safeTitle,
+            status: status,
+            stepCount: max(1, stepCount),
+            latestAction: resolvedAction,
+            runningTaskCount: runningTaskCount,
+            activeTaskTitle: activeTaskTitle,
+            hasPendingAction: hasPendingAction,
+            pendingStepIndex: hasPendingAction ? pendingStepIndex : nil,
+            pendingActionKind: hasPendingAction ? pendingActionKind : nil
+        )
+        lastPushDateByCascade[cascadeId] = now
+
+        bridge.enqueue(
+            .startAgent(
+                cascadeId: cascadeId,
+                generation: generation,
+                globalGen: globalGen,
                 attributes: attributes,
-                content: .init(state: initialContentState, staleDate: nil),
-                pushType: .token
+                initialState: initialContentState
             )
-            activeActivitiesByCascade[cascadeId] = activity
-            activityStartDates[cascadeId] = now
-            observePushToken(for: activity)
-            observeStateUpdates(for: activity)
-            deduplicateActivities(for: cascadeId)
-        } catch {
-            print("[LiveActivity] Failed to start for \(cascadeId): \(error)")
-        }
+        )
     }
-    
+
     public func updateActivity(
         cascadeId: String? = nil,
         title: String? = nil,
@@ -476,14 +2072,14 @@ public final class ActivityManager {
         pendingStepIndex: Int? = nil,
         pendingActionKind: String? = nil
     ) {
-        let activity: Activity<AgentActivityAttributes>?
+        let snapshot: AgentActivitySnapshot?
         if let cid = cascadeId, !cid.isEmpty {
-            activity = findActiveActivity(for: cid)
+            snapshot = activeSnapshotsByCascade[cid]
         } else {
-            activity = currentActivity
+            snapshot = currentSnapshot
         }
-        guard let activity, isAlive(activity.activityState) else { return }
-        
+        guard let snapshot else { return }
+
         let actionText: String
         if !latestAction.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             actionText = latestAction
@@ -494,17 +2090,17 @@ public final class ActivityManager {
         } else {
             actionText = String(localized: "正在执行...")
         }
-        
+
         let resolvedTitle: String
         if let newTitle = title?.trimmingCharacters(in: .whitespacesAndNewlines), !newTitle.isEmpty {
             resolvedTitle = newTitle
-        } else if !activity.content.state.conversationTitle.isEmpty {
-            resolvedTitle = activity.content.state.conversationTitle
+        } else if !snapshot.contentState.conversationTitle.isEmpty {
+            resolvedTitle = snapshot.contentState.conversationTitle
         } else {
-            resolvedTitle = activity.attributes.conversationTitle
+            resolvedTitle = snapshot.attributesTitle
         }
-        
-        let cidKey = activity.attributes.cascadeId
+
+        let cidKey = snapshot.cascadeId
         let signature = LiveActivityUpdateSignature(
             title: resolvedTitle,
             status: status,
@@ -524,7 +2120,7 @@ public final class ActivityManager {
         }
 
         let now = Date()
-        let preservedStartedAt = activity.content.state.startedAt ?? activityStartDates[cidKey] ?? now
+        let preservedStartedAt = snapshot.contentState.startedAt ?? activityStartDates[cidKey] ?? now
         if activityStartDates[cidKey] == nil {
             activityStartDates[cidKey] = preservedStartedAt
         }
@@ -544,6 +2140,9 @@ public final class ActivityManager {
             lastUpdated: now
         )
 
+        // Mirror latest state in memory so subsequent reads (e.g. updateTitle / syncWithConversations) never stale-read.
+        activeSnapshotsByCascade[cidKey] = snapshot.updatingContentState(updatedState)
+
         let isCritical = signature.isCriticalTransition(from: previousSig)
         let elapsedSinceLastPush = lastPushDateByCascade[cidKey].map { now.timeIntervalSince($0) } ?? .greatestFiniteMagnitude
 
@@ -553,9 +2152,7 @@ public final class ActivityManager {
             pendingThrottledStates.removeValue(forKey: cidKey)
             lastPushedSignatureByCascade[cidKey] = signature
             lastPushDateByCascade[cidKey] = now
-            Task {
-                await activity.update(.init(state: updatedState, staleDate: nil))
-            }
+            dispatchUpdateToBridge(cascadeId: cidKey, state: updatedState)
         } else {
             // Coalesce routine step/action progress updates on a 3.0s trailing edge.
             pendingThrottledStates[cidKey] = (signature: signature, state: updatedState)
@@ -566,75 +2163,66 @@ public final class ActivityManager {
                     guard let self, !Task.isCancelled else { return }
                     self.pendingThrottledUpdateTasks.removeValue(forKey: cidKey)
                     guard let pending = self.pendingThrottledStates.removeValue(forKey: cidKey),
-                          let liveActivity = self.findActiveActivity(for: cidKey),
-                          self.isAlive(liveActivity.activityState) else { return }
+                          self.hasActiveActivity(for: cidKey) else { return }
                     if self.lastPushedSignatureByCascade[cidKey] == pending.signature {
                         return
                     }
                     self.lastPushedSignatureByCascade[cidKey] = pending.signature
                     self.lastPushDateByCascade[cidKey] = Date()
-                    await liveActivity.update(.init(state: pending.state, staleDate: nil))
+                    self.dispatchUpdateToBridge(cascadeId: cidKey, state: pending.state)
                 }
             }
         }
     }
-    
-    public func updateTitle(cascadeId: String, newTitle: String) {
-        guard let activity = findActiveActivity(for: cascadeId) else { return }
-        updateActivity(
-            cascadeId: cascadeId,
-            title: newTitle,
-            status: activity.content.state.status,
-            stepCount: activity.content.state.stepCount,
-            latestAction: activity.content.state.latestAction,
-            runningTaskCount: activity.content.state.runningTaskCount,
-            runningTasks: activity.content.state.runningTasks,
-            activeTaskTitle: activity.content.state.activeTaskTitle,
-            activeTaskCommand: activity.content.state.activeTaskCommand,
-            hasPendingAction: activity.content.state.hasPendingAction,
-            pendingStepIndex: activity.content.state.pendingStepIndex,
-            pendingActionKind: activity.content.state.pendingActionKind
+
+    private func dispatchUpdateToBridge(cascadeId: String, state: AgentActivityAttributes.ContentState) {
+        let generation = cascadeGenerationByCascade[cascadeId] ?? 0
+        let updateSeq = nextCascadeUpdateSeq(for: cascadeId)
+        bridge.enqueue(
+            .updateAgent(
+                cascadeId: cascadeId,
+                generation: generation,
+                updateSeq: updateSeq,
+                state: state
+            )
         )
     }
 
-    /// Re-publishes the current ContentState for all alive Live Activities so SpringBoard immediately
-    /// re-evaluates SwiftUI views after local display preferences (e.g. summary visibility) change.
+    public func updateTitle(cascadeId: String, newTitle: String) {
+        guard let snapshot = activeSnapshotsByCascade[cascadeId] else { return }
+        let state = snapshot.contentState
+        updateActivity(
+            cascadeId: cascadeId,
+            title: newTitle,
+            status: state.status,
+            stepCount: state.stepCount,
+            latestAction: state.latestAction,
+            runningTaskCount: state.runningTaskCount,
+            runningTasks: state.runningTasks,
+            activeTaskTitle: state.activeTaskTitle,
+            activeTaskCommand: state.activeTaskCommand,
+            hasPendingAction: state.hasPendingAction,
+            pendingStepIndex: state.pendingStepIndex,
+            pendingActionKind: state.pendingActionKind
+        )
+    }
+
+    /// Re-publishes the current ContentState for all alive Live Activities off `@MainActor` so SpringBoard
+    /// immediately re-evaluates SwiftUI views after local display preferences (e.g. summary visibility) change.
     public func refreshActiveActivitiesForDisplayPreference() {
-        let alive = Activity<AgentActivityAttributes>.activities.filter { isAlive($0.activityState) }
-        for activity in alive {
-            let current = activity.content.state
-            let refreshed = AgentActivityAttributes.ContentState(
-                conversationTitle: current.conversationTitle,
-                status: current.status,
-                stepCount: current.stepCount,
-                latestAction: current.latestAction,
-                runningTaskCount: current.runningTaskCount,
-                runningTasks: current.runningTasks,
-                activeTaskTitle: current.activeTaskTitle,
-                activeTaskCommand: current.activeTaskCommand,
-                hasPendingAction: current.hasPendingAction,
-                pendingStepIndex: current.pendingStepIndex,
-                pendingActionKind: current.pendingActionKind,
-                startedAt: current.startedAt,
-                lastUpdated: current.lastUpdated.addingTimeInterval(0.001)
-            )
-            Task {
-                await activity.update(.init(state: refreshed, staleDate: nil))
-            }
-        }
-        let aliveRecordings = Activity<AudioRecordingActivityAttributes>.activities.filter { isAlive($0.activityState) }
-        for rec in aliveRecordings {
-            let current = rec.content.state
-            let refreshed = AudioRecordingActivityAttributes.ContentState(
-                recordingStartDate: current.recordingStartDate.addingTimeInterval(0.001),
-                isPaused: current.isPaused,
-                pausedDuration: current.pausedDuration,
-                conversationTitle: current.conversationTitle,
-                cascadeId: current.cascadeId
-            )
-            Task {
-                await rec.update(.init(state: refreshed, staleDate: nil))
-            }
+        bridge.enqueue(.refreshDisplayPreferences)
+    }
+
+    private static func localizedEndSummary(for finalStatus: String) -> String {
+        switch finalStatus {
+        case "COMPLETED":
+            return String(localized: "任务已完成")
+        case "CANCELLED":
+            return String(localized: "任务已终止")
+        case "FAILED":
+            return String(localized: "执行遇到错误")
+        default:
+            return String(localized: "执行已结束")
         }
     }
 
@@ -650,10 +2238,9 @@ public final class ActivityManager {
             return
         }
 
-        let matching = Activity<AgentActivityAttributes>.activities.filter {
-            isAlive($0.activityState) && $0.attributes.cascadeId == targetCascadeId
-        }
-        activeActivitiesByCascade.removeValue(forKey: targetCascadeId)
+        let generation = nextCascadeGeneration(for: targetCascadeId)
+        startingCascadeIds.remove(targetCascadeId)
+        activeSnapshotsByCascade.removeValue(forKey: targetCascadeId)
         activityStartDates.removeValue(forKey: targetCascadeId)
         pendingThrottledUpdateTasks.removeValue(forKey: targetCascadeId)?.cancel()
         pendingThrottledStates.removeValue(forKey: targetCascadeId)
@@ -666,17 +2253,30 @@ public final class ActivityManager {
         }
         PushNotificationManager.shared.clearLiveActivityToken(cascadeId: targetCascadeId)
 
-        guard !matching.isEmpty else { return }
-        endActivitiesList(matching, finalStatus: finalStatus, dismissalPolicy: dismissalPolicy)
+        let summary = Self.localizedEndSummary(for: finalStatus)
+        bridge.enqueue(
+            .endAgent(
+                cascadeId: targetCascadeId,
+                generation: generation,
+                finalStatus: finalStatus,
+                summary: summary,
+                dismissalPolicy: SendableDismissalPolicy(value: dismissalPolicy)
+            )
+        )
     }
 
     public func endAllActivities(
         finalStatus: String = "CANCELLED",
         dismissalPolicy: ActivityUIDismissalPolicy = .immediate
     ) {
-        let alive = Activity<AgentActivityAttributes>.activities.filter { isAlive($0.activityState) }
-        let cids = Set(alive.map { $0.attributes.cascadeId }).union(activeActivitiesByCascade.keys)
-        activeActivitiesByCascade.removeAll()
+        globalEndAllGeneration &+= 1
+        let globalGen = globalEndAllGeneration
+        let cids = Set(activeSnapshotsByCascade.keys).union(startingCascadeIds)
+        for cid in cids {
+            _ = nextCascadeGeneration(for: cid)
+        }
+        startingCascadeIds.removeAll()
+        activeSnapshotsByCascade.removeAll()
         activityStartDates.removeAll()
         locallyDismissedCascadeIds.removeAll()
         for (_, t) in pendingThrottledUpdateTasks { t.cancel() }
@@ -687,65 +2287,29 @@ public final class ActivityManager {
         for cid in cids {
             PushNotificationManager.shared.clearLiveActivityToken(cascadeId: cid)
         }
-        guard !alive.isEmpty else { return }
-        endActivitiesList(alive, finalStatus: finalStatus, dismissalPolicy: dismissalPolicy)
-    }
 
-    private func endActivitiesList(
-        _ activities: [Activity<AgentActivityAttributes>],
-        finalStatus: String,
-        dismissalPolicy: ActivityUIDismissalPolicy
-    ) {
-        let summary: String
-        switch finalStatus {
-        case "COMPLETED":
-            summary = String(localized: "任务已完成")
-        case "CANCELLED":
-            summary = String(localized: "任务已终止")
-        case "FAILED":
-            summary = String(localized: "执行遇到错误")
-        default:
-            summary = String(localized: "执行已结束")
-        }
-
-        for activity in activities {
-            cancelObservers(for: activity.id)
-
-            let finalTitle = !activity.content.state.conversationTitle.isEmpty
-                ? activity.content.state.conversationTitle
-                : activity.attributes.conversationTitle
-            let finalState = AgentActivityAttributes.ContentState(
-                conversationTitle: finalTitle,
-                status: finalStatus,
-                stepCount: activity.content.state.stepCount,
-                latestAction: summary,
-                runningTaskCount: 0,
-                runningTasks: [],
-                activeTaskTitle: nil,
-                activeTaskCommand: nil,
-                hasPendingAction: false,
-                startedAt: activity.content.state.startedAt,
-                lastUpdated: Date()
+        let summary = Self.localizedEndSummary(for: finalStatus)
+        bridge.enqueue(
+            .endAllAgents(
+                globalGen: globalGen,
+                finalStatus: finalStatus,
+                summary: summary,
+                dismissalPolicy: SendableDismissalPolicy(value: dismissalPolicy)
             )
-
-            Task {
-                await activity.end(
-                    .init(state: finalState, staleDate: nil),
-                    dismissalPolicy: dismissalPolicy
-                )
-            }
-        }
+        )
     }
 
-    /// Reconciles Live Activities with the authoritative server conversation list:
-    /// guarantees 1 dedicated Live Activity per working session and ends finished/orphaned ones.
+    /// Reconciles Live Activities with the authoritative server conversation list strictly using
+    /// `@MainActor` in-memory snapshots (zero synchronous ActivityKit SDK calls on Thread 0).
     public func syncWithConversations(_ conversations: [ConversationItem]) {
-        guard AppSettings.shared.enableLiveActivities, isLiveActivityEnabled else {
-            endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+        guard AppSettings.shared.enableLiveActivities, cachedAuthorizationEnabled != false else {
+            if !didCleanupWhileDisabled || !activeSnapshotsByCascade.isEmpty || !startingCascadeIds.isEmpty {
+                didCleanupWhileDisabled = true
+                endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+            }
             return
         }
-
-        deduplicateActivities()
+        didCleanupWhileDisabled = false
 
         let convById = Dictionary(conversations.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
         let now = Date()
@@ -762,10 +2326,10 @@ public final class ActivityManager {
             return ids
         }()
 
-        // 1. Reconcile existing alive activities against server state
-        let aliveSnapshot = Array(activeActivitiesByCascade)
-        for (cid, activity) in aliveSnapshot {
-            let actGwId = activity.attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        // 1. Reconcile existing alive snapshots against server state
+        let aliveSnapshot = Array(activeSnapshotsByCascade)
+        for (cid, snapshot) in aliveSnapshot {
+            let actGwId = snapshot.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
             if !actGwId.isEmpty && !activeGwIds.isEmpty && !activeGwIds.contains(actGwId) {
                 continue
             }
@@ -785,9 +2349,14 @@ public final class ActivityManager {
                         continue
                     }
                     let finalStatus = item.status.isError ? "FAILED" : "COMPLETED"
-                    endActivity(for: cid, finalStatus: finalStatus, dismissalPolicy: isProceedSuppressed ? .immediate : .after(Date().addingTimeInterval(4)), suppressAutoRestart: isProceedSuppressed)
+                    endActivity(
+                        for: cid,
+                        finalStatus: finalStatus,
+                        dismissalPolicy: isProceedSuppressed ? .immediate : .after(Date().addingTimeInterval(4)),
+                        suppressAutoRestart: isProceedSuppressed
+                    )
                 } else {
-                    let currentTitle = activity.content.state.conversationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                    let currentTitle = snapshot.contentState.conversationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     let incomingTitle = item.title.trimmingCharacters(in: .whitespacesAndNewlines)
                     if (currentTitle.isEmpty || currentTitle == "未命名会话" || currentTitle == "Multigravity Agent"),
                        !incomingTitle.isEmpty, incomingTitle != "未命名会话" {
@@ -823,9 +2392,9 @@ public final class ActivityManager {
         }
         let allowed = Set(working.prefix(Self.maxConcurrentCards).map { $0.id })
         if !conversations.isEmpty {
-            for cid in Array(activeActivitiesByCascade.keys) where !allowed.contains(cid) {
-                if let activity = activeActivitiesByCascade[cid] {
-                    let actGwId = activity.attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            for cid in Array(activeSnapshotsByCascade.keys) where !allowed.contains(cid) {
+                if let snapshot = activeSnapshotsByCascade[cid] {
+                    let actGwId = snapshot.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
                     if !actGwId.isEmpty && !activeGwIds.isEmpty && !activeGwIds.contains(actGwId) {
                         continue
                     }
@@ -845,7 +2414,7 @@ public final class ActivityManager {
         for item in working.prefix(Self.maxConcurrentCards) {
             guard UIApplication.shared.applicationState == .active else { continue }
             guard !locallyDismissedCascadeIds.contains(item.id) else { continue }
-            if findActiveActivity(for: item.id) == nil {
+            if !hasActiveActivity(for: item.id) {
                 let status = item.status.needsAction ? "WAITING_APPROVAL" : "RUNNING"
                 let actionText = item.status.needsAction
                     ? String(localized: "等待用户确认")
@@ -861,28 +2430,19 @@ public final class ActivityManager {
             }
         }
     }
-    
+
     // MARK: - Audio Recording Live Activity
-    
-    private var _recordingActivity: Activity<AudioRecordingActivityAttributes>?
-    
-    public var currentRecordingActivity: Activity<AudioRecordingActivityAttributes>? {
-        if let act = _recordingActivity, act.activityState == .active {
-            return act
-        }
-        let active = Activity<AudioRecordingActivityAttributes>.activities.first(where: { $0.activityState == .active })
-        _recordingActivity = active
-        return active
-    }
-    
+
     public func startRecordingActivity(
         cascadeId: String,
         title: String,
         startDate: Date = Date()
     ) {
         guard isLiveActivityEnabled else { return }
-        cleanUpRecordingActivities()
-        
+
+        let generation = nextRecordingGeneration()
+        isStartingRecordingActivity = true
+
         let attributes = AudioRecordingActivityAttributes(cascadeId: cascadeId)
         let initialContentState = AudioRecordingActivityAttributes.ContentState(
             recordingStartDate: startDate,
@@ -891,63 +2451,68 @@ public final class ActivityManager {
             conversationTitle: title,
             cascadeId: cascadeId
         )
-        
-        do {
-            let activity = try Activity.request(
+
+        recordingSnapshot = RecordingActivitySnapshot(
+            activityId: Self.pendingActivityId(for: "recording"),
+            cascadeId: cascadeId,
+            contentState: initialContentState,
+            isActive: true
+        )
+
+        bridge.enqueue(
+            .startRecording(
+                generation: generation,
                 attributes: attributes,
-                content: .init(state: initialContentState, staleDate: nil, relevanceScore: 100.0)
+                initialState: initialContentState
             )
-            self._recordingActivity = activity
-        } catch {
-            print("[LiveActivity] Failed to start recording activity: \(error)")
-        }
+        )
     }
-    
+
     public func updateRecordingActivity(
         isPaused: Bool,
         pausedDuration: TimeInterval,
         title: String? = nil
     ) {
-        guard let activity = currentRecordingActivity, activity.activityState == .active else { return }
-        
+        guard let snapshot = recordingSnapshot, snapshot.isActive else { return }
+
         let startDate: Date
         if isPaused {
-            startDate = activity.content.state.recordingStartDate
+            startDate = snapshot.contentState.recordingStartDate
         } else {
             startDate = Date().addingTimeInterval(-pausedDuration)
         }
-        
-        let resolvedTitle = title ?? activity.content.state.conversationTitle
+
+        let resolvedTitle = title ?? snapshot.contentState.conversationTitle
         let updatedState = AudioRecordingActivityAttributes.ContentState(
             recordingStartDate: startDate,
             isPaused: isPaused,
             pausedDuration: pausedDuration,
             conversationTitle: resolvedTitle,
-            cascadeId: activity.attributes.cascadeId
+            cascadeId: snapshot.cascadeId
         )
-        
-        Task {
-            await activity.update(.init(state: updatedState, staleDate: nil, relevanceScore: 100.0))
-        }
+
+        recordingSnapshot = snapshot.updatingContentState(updatedState)
+        let updateSeq = nextRecordingUpdateSeq()
+        bridge.enqueue(
+            .updateRecording(
+                generation: recordingGeneration,
+                updateSeq: updateSeq,
+                state: updatedState
+            )
+        )
     }
-    
+
     public func endRecordingActivity() {
-        let activeActivities = Activity<AudioRecordingActivityAttributes>.activities.filter { $0.activityState == .active }
-        self._recordingActivity = nil
-        for activity in activeActivities {
-            Task {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
-        }
+        let generation = nextRecordingGeneration()
+        isStartingRecordingActivity = false
+        recordingSnapshot = nil
+        bridge.enqueue(.endAllRecordings(generation: generation))
     }
-    
+
     public func cleanUpRecordingActivities() {
-        let activeActivities = Activity<AudioRecordingActivityAttributes>.activities.filter { $0.activityState == .active }
-        for activity in activeActivities {
-            Task {
-                await activity.end(nil, dismissalPolicy: .immediate)
-            }
-        }
-        self._recordingActivity = nil
+        let generation = nextRecordingGeneration()
+        isStartingRecordingActivity = false
+        recordingSnapshot = nil
+        bridge.enqueue(.endAllRecordings(generation: generation))
     }
 }
