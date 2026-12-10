@@ -93,12 +93,14 @@ public struct ChatView: View {
     let linkMonitor: ConversationEventsClient?
     let initialLaunchAction: HomeScreenQuickAction.ChatLaunchAction?
     let onConsumeLaunchAction: (() -> Void)?
+    let onRequestBack: (() -> Void)?
     @State var initialLoadCompletedTick: Int = 0
     @State var hasAutoFocused = false
     @State var initialKeyboardLatch: Bool
     @State var hasConsumedLaunchAction = false
     @State var shouldFocusInputAfterCaptureDismiss = false
     @State var isViewAppeared = false
+    @State var isPoppingBack = false
     @State var autoFocusTask: Task<Void, Never>? = nil
     @State var pendingLaunchActionTask: Task<Void, Never>? = nil
     @State var shownModelTipThisVisit = false
@@ -121,7 +123,8 @@ public struct ChatView: View {
         sessionStore: ChatSessionStore? = nil,
         linkMonitor: ConversationEventsClient? = nil,
         initialLaunchAction: HomeScreenQuickAction.ChatLaunchAction? = nil,
-        onConsumeLaunchAction: (() -> Void)? = nil
+        onConsumeLaunchAction: (() -> Void)? = nil,
+        onRequestBack: (() -> Void)? = nil
     ) {
         let resolvedStore = sessionStore ?? ChatSessionStore.shared
         self.initialConversation = conversation
@@ -140,6 +143,7 @@ public struct ChatView: View {
         self.linkMonitor = linkMonitor
         self.initialLaunchAction = initialLaunchAction
         self.onConsumeLaunchAction = onConsumeLaunchAction
+        self.onRequestBack = onRequestBack
 
         if let retained = resolvedStore.peek(sessionKey: conversation.id) {
             // 纯只读 peek：严禁在 ChatView.init 中修改 retained.scrollHUD，
@@ -245,6 +249,7 @@ public struct ChatView: View {
         self.linkMonitor = linkMonitor
         self.initialLaunchAction = nil
         self.onConsumeLaunchAction = nil
+        self.onRequestBack = nil
         if let retained = resolvedStore.peek(sessionKey: draftSession.id) {
             self.restoredFromSessionStore = true
             self.shouldAutoFocus = false
@@ -279,6 +284,7 @@ public struct ChatView: View {
         self.linkMonitor = linkMonitor
         self.initialLaunchAction = nil
         self.onConsumeLaunchAction = nil
+        self.onRequestBack = nil
         self.shouldAutoFocus = true
         _initialKeyboardLatch = State(initialValue: true)
         let initialHUD = ChatScrollHUDState()
@@ -323,11 +329,14 @@ public struct ChatView: View {
         ZStack(alignment: .top) {
             Color.clear
                 .allowsHitTesting(false)
+                .ignoresSafeArea(.keyboard)
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.safeAreaInsets.bottom.rounded()
                 } action: { newInset in
+                    guard !isPoppingBack else { return }
                     if abs(outerBottomSafeArea - newInset) > 0.5 {
                         DispatchQueue.main.async {
+                            guard !isPoppingBack else { return }
                             if abs(outerBottomSafeArea - newInset) > 0.5 {
                                 outerBottomSafeArea = newInset
                             }
@@ -347,8 +356,10 @@ public struct ChatView: View {
                             .onGeometryChange(for: CGFloat.self) { proxy in
                                 proxy.size.height.rounded()
                             } action: { newHeight in
+                                guard !isPoppingBack else { return }
                                 if newHeight > 0, abs(swarmBannerHeight - newHeight) > 0.5 {
                                     DispatchQueue.main.async {
+                                        guard !isPoppingBack else { return }
                                         if abs(swarmBannerHeight - newHeight) > 0.5 {
                                             swarmBannerHeight = newHeight
                                         }
@@ -394,8 +405,10 @@ public struct ChatView: View {
                 .onGeometryChange(for: CGFloat.self) { proxy in
                     proxy.size.height.rounded()
                 } action: { newHeight in
+                    guard !isPoppingBack else { return }
                     if newHeight > 0, abs(chatAreaHeight - newHeight) > 1 {
                         DispatchQueue.main.async {
+                            guard !isPoppingBack else { return }
                             if abs(chatAreaHeight - newHeight) > 1 {
                                 chatAreaHeight = newHeight
                             }
@@ -426,7 +439,9 @@ public struct ChatView: View {
             .onGeometryChange(for: CGSize.self) { proxy in
                 CGSize(width: proxy.size.width.rounded(), height: proxy.size.height.rounded())
             } action: { newSize in
+                guard !isPoppingBack else { return }
                 DispatchQueue.main.async {
+                    guard !isPoppingBack else { return }
                     if modelPickerState.containerSize != newSize {
                         modelPickerState.containerSize = newSize
                     }
@@ -574,14 +589,26 @@ public struct ChatView: View {
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
+            guard !isPoppingBack, isViewAppeared else { return }
             let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
             if isDockedKeyboardVisible != docked {
-                isDockedKeyboardVisible = docked
+                DispatchQueue.main.async {
+                    guard !isPoppingBack, isViewAppeared else { return }
+                    if isDockedKeyboardVisible != docked {
+                        isDockedKeyboardVisible = docked
+                    }
+                }
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+            guard !isPoppingBack, isViewAppeared else { return }
             if isDockedKeyboardVisible {
-                isDockedKeyboardVisible = false
+                DispatchQueue.main.async {
+                    guard !isPoppingBack, isViewAppeared else { return }
+                    if isDockedKeyboardVisible {
+                        isDockedKeyboardVisible = false
+                    }
+                }
             }
         }
         .onChange(of: modelPickerState.isPresented) { _, presented in
@@ -625,9 +652,7 @@ public struct ChatView: View {
         // In the iPad split view the detail column has no back navigation.
         if !isSplitDetail {
             ToolbarItem(placement: .topBarLeading) {
-                Button(action: {
-                    dismiss()
-                }) {
+                Button(action: handleBackButtonTap) {
                     Image(systemName: "chevron.left")
                         .font(.system(size: 16, weight: .semibold))
                 }
@@ -1663,7 +1688,12 @@ public struct ChatView: View {
         ensureFreshVisitPrepared()
         sessionStore.markMounted(sessionKey: sessionKey, viewModel: viewModel, scrollHUD: scrollHUD)
         scrollHUD.viewLifecycleEpoch &+= 1
+        if isPoppingBack { isPoppingBack = false }
         if !isViewAppeared { isViewAppeared = true }
+        if scrollHUD.pendingPreserveScrollOnReturn {
+            scrollHUD.pendingPreserveScrollOnReturn = false
+            if !preserveScrollOnReturn { preserveScrollOnReturn = true }
+        }
         if !viewModel.cascadeId.isEmpty {
             PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId)
         }
@@ -1976,6 +2006,46 @@ public struct ChatView: View {
         scheduleAutoFocus(delay: 0.28)
     }
 
+    private func handleBackButtonTap() {
+        guard !isPoppingBack else { return }
+        isPoppingBack = true
+        autoFocusTask?.cancel()
+        pendingLaunchActionTask?.cancel()
+        activeTurnJumpTask?.cancel()
+        modelLongPressTipTask?.cancel()
+        favoriteModelsTipTask?.cancel()
+        toolsPermissionTipTask?.cancel()
+        scrollHUD.cancelEntryPhaseTask()
+        scrollHUD.cancelScrollHealAndJumpTasks()
+        if isInputFocused {
+            isInputFocused = false
+        }
+        UIApplication.shared.sendAction(
+            #selector(UIResponder.resignFirstResponder),
+            to: nil,
+            from: nil,
+            for: nil
+        )
+        let activeHUD = scrollHUD
+        let popEpoch = activeHUD.viewLifecycleEpoch
+        let popAction = onRequestBack
+        // Defer the stack pop to the next main RunLoop turn so UIKit responder teardown and
+        // SwiftUI's toolbar Button action dispatch never re-enter NavigationStack synchronously.
+        DispatchQueue.main.async {
+            if let popAction {
+                popAction()
+            } else {
+                dismiss()
+            }
+        }
+        // Safety valve: if the pop was unexpectedly blocked/cancelled and this view remained mounted,
+        // re-enable the Back button after the standard transition duration.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.65) {
+            guard activeHUD.viewLifecycleEpoch == popEpoch, isPoppingBack else { return }
+            isPoppingBack = false
+        }
+    }
+
     private func handleViewDisappear() {
         // 离开前再同步采集一次当前阅读锚点（滚动停稳时已实时更新，此处仅在底层 UIScrollView 仍挂载时补采最后瞬间的位置）。
         captureLiveBookmarkIfNeeded(allowWhenNotSettled: false)
@@ -2003,36 +2073,44 @@ public struct ChatView: View {
             RoamingDraftSyncManager.shared.flushDraftNow(localKey: disappearDraftKey)
         }
 
-        // Defer @State and toolbar-observed scrollHUD resets past the interactive swipe-back pop frame
-        // so ChatView's `.toolbar` / Liquid Glass `glassEffect()` never re-enters during pop completion.
-        let keepScrollOnSubpage = hasInitiallyAligned && !isSplitDetail
+        // Record subpage scroll-preservation in non-observed storage synchronously so rapid subpage
+        // round-trips preserve scroll position without mutating SwiftUI `@State` during pop transitions.
+        let wasPoppingBack = isPoppingBack
+        let keepScrollOnSubpage = hasInitiallyAligned && !isSplitDetail && !wasPoppingBack
         let activeHUD = scrollHUD
+        activeHUD.pendingPreserveScrollOnReturn = keepScrollOnSubpage
         activeHUD.viewLifecycleEpoch &+= 1
         let disappearEpoch = activeHUD.viewLifecycleEpoch
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.04) {
-            guard activeHUD.viewLifecycleEpoch == disappearEpoch else { return }
-            if pendingExternalLink != nil { pendingExternalLink = nil }
-            if isViewAppeared { isViewAppeared = false }
-            if keepScrollOnSubpage {
-                if !preserveScrollOnReturn { preserveScrollOnReturn = true }
-            } else {
-                if hasInitiallyAligned { hasInitiallyAligned = false }
-                if currentViewportHeight != 0 { currentViewportHeight = 0 }
+
+        // Defer @State and toolbar-observed scrollHUD resets past the full ~350ms UIKit pop animation
+        // (and skip dead-view @State writes when popping back) so ChatView's `.toolbar` / Liquid Glass
+        // `glassEffect()` and NavigationRequestObserver never re-enter mid-transition.
+        if !wasPoppingBack {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.42) {
+                guard activeHUD.viewLifecycleEpoch == disappearEpoch else { return }
+                if pendingExternalLink != nil { pendingExternalLink = nil }
+                if isViewAppeared { isViewAppeared = false }
+                if keepScrollOnSubpage {
+                    if !preserveScrollOnReturn { preserveScrollOnReturn = true }
+                } else {
+                    if hasInitiallyAligned { hasInitiallyAligned = false }
+                    if currentViewportHeight != 0 { currentViewportHeight = 0 }
+                }
+                if activeHUD.isUserDragging { activeHUD.isUserDragging = false }
+                if activeHUD.isScrollMoving { activeHUD.isScrollMoving = false }
+                if activeHUD.lastKeyboardOverlapHeight != 0 { activeHUD.lastKeyboardOverlapHeight = 0 }
+                if activeTurnJumpTask != nil { activeTurnJumpTask = nil }
+                if jumpTransitionDimmed { jumpTransitionDimmed = false }
+                if jumpingToTurnIndex != nil { jumpingToTurnIndex = nil }
+                if autoFocusTask != nil { autoFocusTask = nil }
+                if pendingLaunchActionTask != nil { pendingLaunchActionTask = nil }
+                if modelLongPressTipTask != nil { modelLongPressTipTask = nil }
+                if showModelLongPressTip { showModelLongPressTip = false }
+                if favoriteModelsTipTask != nil { favoriteModelsTipTask = nil }
+                if showFavoriteModelsTip { showFavoriteModelsTip = false }
+                if toolsPermissionTipTask != nil { toolsPermissionTipTask = nil }
+                if showToolsPermissionTip { showToolsPermissionTip = false }
             }
-            if activeHUD.isUserDragging { activeHUD.isUserDragging = false }
-            if activeHUD.isScrollMoving { activeHUD.isScrollMoving = false }
-            if activeHUD.lastKeyboardOverlapHeight != 0 { activeHUD.lastKeyboardOverlapHeight = 0 }
-            if activeTurnJumpTask != nil { activeTurnJumpTask = nil }
-            if jumpTransitionDimmed { jumpTransitionDimmed = false }
-            if jumpingToTurnIndex != nil { jumpingToTurnIndex = nil }
-            if autoFocusTask != nil { autoFocusTask = nil }
-            if pendingLaunchActionTask != nil { pendingLaunchActionTask = nil }
-            if modelLongPressTipTask != nil { modelLongPressTipTask = nil }
-            if showModelLongPressTip { showModelLongPressTip = false }
-            if favoriteModelsTipTask != nil { favoriteModelsTipTask = nil }
-            if showFavoriteModelsTip { showFavoriteModelsTip = false }
-            if toolsPermissionTipTask != nil { toolsPermissionTipTask = nil }
-            if showToolsPermissionTip { showToolsPermissionTip = false }
         }
 
         let activeVM = viewModel

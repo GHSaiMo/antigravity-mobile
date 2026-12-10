@@ -86,6 +86,7 @@ public struct ConversationListView: View {
     @State private var searchChangeCoalescer = NextFrameCoalescer()
     @State private var navPathCoalescer = NextFrameCoalescer()
     @State private var chatDisappearCoalescer = NextFrameCoalescer()
+    @State private var tooltipAnchorCoalescer = NextFrameCoalescer()
     
     public init() {
         _ = SwipeActionAdjuster.activateOnce
@@ -282,6 +283,7 @@ public struct ConversationListView: View {
 
             Color.clear
                 .allowsHitTesting(false)
+                .ignoresSafeArea(.keyboard)
                 .onGeometryChange(for: CGPoint.self) { proxy in
                     let o = proxy.frame(in: .global).origin
                     return CGPoint(x: o.x.rounded(), y: o.y.rounded())
@@ -335,20 +337,28 @@ public struct ConversationListView: View {
         .coordinateSpace(name: "homeListRoot")
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: gatewaySwitcher.switchBannerText)
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
-        .onGeometryChange(for: AdaptiveLayoutGeometry.self) { proxy in
-            AdaptiveLayoutGeometry.measure(from: proxy)
-        } action: { newGeometry in
-            guard layoutGeometry != newGeometry else { return }
-            rootGeometryCoalescer.enqueueGeometry(newGeometry) { pendingGeo, pendingOrigin in
-                if let pendingGeo, layoutGeometry != pendingGeo {
-                    layoutGeometry = pendingGeo
+        .background {
+            // Measure adaptive container geometry ignoring keyboard safe-area changes so keyboard
+            // open/resize/close inside ChatView or `.searchable` never mutates root `layoutGeometry`
+            // and never forces `NavigationStack` / Liquid Glass `glassEffect()` to re-evaluate mid-transition.
+            Color.clear
+                .allowsHitTesting(false)
+                .ignoresSafeArea(.keyboard)
+                .onGeometryChange(for: AdaptiveLayoutGeometry.self) { proxy in
+                    AdaptiveLayoutGeometry.measure(from: proxy)
+                } action: { newGeometry in
+                    guard layoutGeometry != newGeometry else { return }
+                    rootGeometryCoalescer.enqueueGeometry(newGeometry) { pendingGeo, pendingOrigin in
+                        if let pendingGeo, layoutGeometry != pendingGeo {
+                            layoutGeometry = pendingGeo
+                        }
+                        if let pendingOrigin,
+                           !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - pendingOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - pendingOrigin.x) > 0.5 {
+                            homeOverlayGlobalOrigin = pendingOrigin
+                            hasMeasuredHomeOverlayOrigin = true
+                        }
+                    }
                 }
-                if let pendingOrigin,
-                   !hasMeasuredHomeOverlayOrigin || abs(homeOverlayGlobalOrigin.y - pendingOrigin.y) > 0.5 || abs(homeOverlayGlobalOrigin.x - pendingOrigin.x) > 0.5 {
-                    homeOverlayGlobalOrigin = pendingOrigin
-                    hasMeasuredHomeOverlayOrigin = true
-                }
-            }
         }
     }
 
@@ -1198,8 +1208,16 @@ public struct ConversationListView: View {
                   navigationPath.last?.id != parentItem.id {
             navigationPath = [parentItem, item]
         } else {
+            if navigationPath.last?.id == item.id {
+                return
+            }
             navigationPath.append(item)
         }
+    }
+
+    private func popTopConversationSafely() {
+        guard !navigationPath.isEmpty else { return }
+        navigationPath.removeLast()
     }
 
     private func openConversationById(_ targetId: String) {
@@ -1741,7 +1759,7 @@ public struct ConversationListView: View {
             .modifier(ConversationSearch(
                 text: $viewModel.searchQuery,
                 usesBottomCapsule: usesSplitLayout,
-                bottomSafeArea: layoutGeometry.bottomSafeArea,
+                bottomSafeArea: usesSplitLayout ? layoutGeometry.bottomSafeArea : 0,
                 filterName: viewModel.selectedWorkspaceFilter?.displayName
             ))
             .onChange(of: viewModel.searchQuery) { _, newQuery in
@@ -1954,6 +1972,7 @@ public struct ConversationListView: View {
     
     @ViewBuilder
     private func chatDestination(for item: ConversationItem, forceNonSplitDetail: Bool = false) -> some View {
+        let shouldPopSharedPath = !forceNonSplitDetail && !usesSplitLayout
         ChatView(
             conversation: item,
             isNewConversation: item.isDraft || item.stepCount == 0,
@@ -1962,7 +1981,10 @@ public struct ConversationListView: View {
             initialLaunchAction: pendingChatLaunchActions[item.id],
             onConsumeLaunchAction: {
                 pendingChatLaunchActions.removeValue(forKey: item.id)
-            }
+            },
+            onRequestBack: shouldPopSharedPath ? {
+                popTopConversationSafely()
+            } : nil
         )
             .id(item.id)
             .environment(\.isSplitDetail, forceNonSplitDetail ? false : usesSplitLayout)
@@ -4919,10 +4941,11 @@ public struct ConversationListView: View {
                                 .padding(.vertical, 6)
                                 .padding(.horizontal, 5)
                                 .contentShape(Rectangle())
-                                .modifier(OptionalGlobalRectReporter(isEnabled: isTooltipAnchorCard) { newRect in
+                                .modifier(OptionalGlobalRectReporter(isEnabled: isTooltipAnchorCard && navigationPath.isEmpty) { newRect in
                                     guard newRect.width > 0 else { return }
                                     if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {
-                                        DispatchQueue.main.async {
+                                        tooltipAnchorCoalescer.schedule {
+                                            guard navigationPath.isEmpty else { return }
                                             if abs(firstCardWorkspaceIconRect.minY - newRect.minY) > 1 || abs(firstCardWorkspaceIconRect.minX - newRect.minX) > 1 {
                                                 firstCardWorkspaceIconRect = newRect
                                                 scheduleHomeDiscoveryTooltipIfNeeded()
@@ -5652,6 +5675,15 @@ private final class NavigationBarHookView: UIView {
         // Only track large-title collapse when the root list screen is the active top controller.
         let isRootTop = nav.viewControllers.count <= 1 || nav.topViewController === self.nearestViewController
         guard isRootTop else { return }
+        // Do not flip toolbar `.principal` collapse state mid-push/pop animation while UIKit is
+        // morphing the navigation bar between inline ChatView and large-title ConversationListView.
+        if let tc = nav.transitionCoordinator {
+            tc.animate(alongsideTransition: nil) { [weak self, weak nav, weak navBar] _ in
+                guard let self, let nav, let navBar else { return }
+                self.scheduleCollapseEvaluation(nav: nav, navBar: navBar)
+            }
+            return
+        }
         // Do not flip toolbar `.principal` collapse state while `.searchable` is actively presenting
         // or editing; iOS 27 Liquid Glass already drives the search bar / navigation bar chrome.
         if nav.topViewController?.navigationItem.searchController?.isActive == true {
@@ -7554,7 +7586,7 @@ private struct FirstCardPeekOffsetModifier: ViewModifier {
 @MainActor
 private final class OverflowCollapseBarState {
     @ObservationIgnored private var visibleOverflowRows: [String: Set<String>] = [:]
-    @ObservationIgnored private var isRecomputeScheduled: Bool = false
+    @ObservationIgnored private let coalescer = NextFrameCoalescer()
     private(set) var activeFolderID: String? = nil
 
     func rowAppeared(folderID: String, rowID: String) {
@@ -7581,22 +7613,18 @@ private final class OverflowCollapseBarState {
     }
 
     func clearAll() {
-        isRecomputeScheduled = false
+        coalescer.cancel()
         guard !visibleOverflowRows.isEmpty || activeFolderID != nil else { return }
         visibleOverflowRows.removeAll()
-        DispatchQueue.main.async { [weak self] in
+        coalescer.schedule { [weak self] in
             guard let self, self.visibleOverflowRows.isEmpty, self.activeFolderID != nil else { return }
             self.activeFolderID = nil
         }
     }
 
     private func scheduleRecomputeActive() {
-        guard !isRecomputeScheduled else { return }
-        isRecomputeScheduled = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.isRecomputeScheduled = false
-            self.recomputeActive()
+        coalescer.schedule { [weak self] in
+            self?.recomputeActive()
         }
     }
 
@@ -7888,6 +7916,19 @@ private struct ListScrollMetricsBridge: UIViewRepresentable {
             }
 
             attachNavBarIfNeeded(for: sv)
+            if let nav = sv.nearestViewController?.navigationController {
+                let isRootTop = nav.viewControllers.count <= 1 || nav.topViewController === sv.nearestViewController
+                guard isRootTop else { return }
+                if let tc = nav.transitionCoordinator {
+                    tc.animate(alongsideTransition: nil) { [weak self] _ in
+                        self?.scheduleRecomputePinStateIfAttached()
+                    }
+                    return
+                }
+                if nav.topViewController?.navigationItem.searchController?.isActive == true {
+                    return
+                }
+            }
             let isNavBarCollapsed: Bool
             if let navBar = observedNavBar ?? sv.nearestViewController?.navigationController?.navigationBar,
                navBar.bounds.height > 1 {

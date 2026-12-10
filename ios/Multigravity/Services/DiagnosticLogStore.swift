@@ -665,13 +665,13 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                     let excType = crash.exceptionType?.intValue ?? 0
                     let excCode = crash.exceptionCode?.intValue ?? 0
                     let reason = Self.sanitize(crash.terminationReason ?? "")
-                    let treeJSON = String(data: crash.callStackTree.jsonRepresentation(), encoding: .utf8) ?? ""
+                    let formattedTree = Self.formatMetricKitCallStackTree(crash.callStackTree.jsonRepresentation())
                     let summary = Self.sanitize(
                         """
                         source=MetricKit MXCrashDiagnostic
                         signal=\(sigNum) exceptionType=\(excType) exceptionCode=\(excCode)
                         terminationReason=\(reason)
-                        callStackTree=\(treeJSON.prefix(10_000))
+                        \(formattedTree)
                         """
                     )
                     let rep = ClientDiagnosticReportPayload(
@@ -683,7 +683,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                         device: devStr,
                         appVersion: crash.applicationVersion.isEmpty ? appStr : crash.applicationVersion,
                         kind: "metrickit_crash",
-                        title: "MetricKit Crash (sig=\(sigNum), exc=\(excType)/\(excCode))",
+                        title: "MetricKit Crash (signal=\(sigNum), exc=\(excType)/\(excCode))",
                         screen: nil,
                         mainThread: nil,
                         summary: String(summary.prefix(maxSingleCrashBytes)),
@@ -697,12 +697,12 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             if let hangs = payload.hangDiagnostics {
                 for hang in hangs.prefix(2) {
                     let durSec = hang.hangDuration.converted(to: .seconds).value
-                    let treeJSON = String(data: hang.callStackTree.jsonRepresentation(), encoding: .utf8) ?? ""
+                    let formattedTree = Self.formatMetricKitCallStackTree(hang.callStackTree.jsonRepresentation())
                     let summary = Self.sanitize(
                         """
                         source=MetricKit MXHangDiagnostic
                         hangDuration=\(String(format: "%.2fs", durSec))
-                        callStackTree=\(treeJSON.prefix(10_000))
+                        \(formattedTree)
                         """
                     )
                     let rep = ClientDiagnosticReportPayload(
@@ -728,7 +728,14 @@ public final class DiagnosticLogStore: @unchecked Sendable {
             if let cpuExcs = payload.cpuExceptionDiagnostics {
                 for cpu in cpuExcs.prefix(1) {
                     let totalCPU = cpu.totalCPUTime.converted(to: .seconds).value
-                    let summary = Self.sanitize("source=MetricKit MXCPUExceptionDiagnostic\ntotalCPUTime=\(String(format: "%.1fs", totalCPU))")
+                    let formattedTree = Self.formatMetricKitCallStackTree(cpu.callStackTree.jsonRepresentation())
+                    let summary = Self.sanitize(
+                        """
+                        source=MetricKit MXCPUExceptionDiagnostic
+                        totalCPUTime=\(String(format: "%.1fs", totalCPU))
+                        \(formattedTree)
+                        """
+                    )
                     let rep = ClientDiagnosticReportPayload(
                         id: "ios-mx-cpu-\(UUID().uuidString.prefix(8).lowercased())",
                         receivedAt: nil,
@@ -741,7 +748,7 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                         title: "MetricKit CPU Exception (\(String(format: "%.1fs", totalCPU)))",
                         screen: nil,
                         mainThread: nil,
-                        summary: summary,
+                        summary: String(summary.prefix(maxSingleCrashBytes)),
                         recentLogs: nil
                     )
                     appendCrashReport(rep, persistFilesFallback: false)
@@ -757,6 +764,123 @@ public final class DiagnosticLogStore: @unchecked Sendable {
                 await self?.flushPendingReportsToGatewayIfNeeded()
             }
         }
+    }
+
+    /// Formats a MetricKit `MXCallStackTree` JSON payload into a compact, symbolication-ready
+    /// call stack summary preserving `binaryName`, `binaryUUID`, offsets, addresses, and deep
+    /// caller frames instead of truncating deeply-indented pretty JSON after ~20 frames.
+    nonisolated static func formatMetricKitCallStackTree(_ data: Data, maxBytes: Int = 11_000) -> String {
+        guard !data.isEmpty else { return "callStackTree=(empty)" }
+        if let rootObj = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            let treeObj = (rootObj["callStackTree"] as? [String: Any]) ?? rootObj
+            if let callStacks = treeObj["callStacks"] as? [[String: Any]], !callStacks.isEmpty {
+                let orderedStacks: [(index: Int, stack: [String: Any])] = callStacks.enumerated()
+                    .map { (index: $0.offset, stack: $0.element) }
+                    .sorted { lhs, rhs in
+                        let la = (lhs.stack["threadAttributed"] as? Bool) ?? false
+                        let ra = (rhs.stack["threadAttributed"] as? Bool) ?? false
+                        if la != ra { return la && !ra }
+                        return lhs.index < rhs.index
+                    }
+
+                var binaryImagesOrder: [String] = []
+                var binaryNameByUUID: [String: String] = [:]
+                var threadBlocks: [String] = []
+                var totalBodyLen = 0
+                let maxThreads = 3
+                let maxFramesPerThread = 120
+                let bodyBudget = max(2_000, maxBytes - 1_600)
+
+                for (tPos, entry) in orderedStacks.prefix(maxThreads).enumerated() {
+                    guard let rootFrames = entry.stack["callStackRootFrames"] as? [[String: Any]], !rootFrames.isEmpty else {
+                        continue
+                    }
+                    let isAttributed = (entry.stack["threadAttributed"] as? Bool) ?? false
+                    var lines: [String] = [
+                        "Thread \(entry.index)\(isAttributed ? " [attributed]" : ""):"
+                    ]
+                    var frameCount = 0
+                    var truncatedFrames = false
+
+                    // Iterative DFS preserving order; detects whether tree branches to format cleanly.
+                    var workStack: [(frame: [String: Any], depth: Int, branched: Bool)] = rootFrames.reversed().map {
+                        ($0, 0, rootFrames.count > 1)
+                    }
+                    while let current = workStack.popLast() {
+                        if frameCount >= maxFramesPerThread {
+                            truncatedFrames = true
+                            break
+                        }
+                        let f = current.frame
+                        let binName = (f["binaryName"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "?"
+                        let binUUID = (f["binaryUUID"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+                        if !binUUID.isEmpty, binaryNameByUUID[binUUID] == nil {
+                            binaryNameByUUID[binUUID] = binName
+                            binaryImagesOrder.append(binUUID)
+                        }
+                        let offsetVal: Int64? = (f["offsetIntoBinaryTextSegment"] as? NSNumber)?.int64Value
+                        let addrVal: UInt64? = (f["address"] as? NSNumber)?.uint64Value
+                        let samples = (f["sampleCount"] as? NSNumber)?.intValue ?? 1
+
+                        let indent = current.branched ? String(repeating: "  ", count: min(current.depth, 10)) : ""
+                        let idxStr = String(format: "#%02d", frameCount)
+                        let offsetStr = offsetVal.map { " +\($0)" } ?? ""
+                        let addrStr = addrVal.map { String(format: " [0x%llx]", $0) } ?? ""
+                        let sampleStr = samples > 1 ? " (\(samples)x)" : ""
+                        lines.append("  \(indent)\(idxStr) \(binName)\(offsetStr)\(addrStr)\(sampleStr)")
+                        frameCount += 1
+
+                        if let subs = f["subFrames"] as? [[String: Any]], !subs.isEmpty {
+                            let isBranch = current.branched || subs.count > 1
+                            let nextDepth = isBranch ? (current.depth + 1) : 0
+                            for sub in subs.reversed() {
+                                workStack.append((sub, nextDepth, isBranch))
+                            }
+                        }
+                    }
+
+                    if truncatedFrames {
+                        lines.append("  ... (truncated after \(maxFramesPerThread) frames)")
+                    }
+                    let block = lines.joined(separator: "\n")
+                    if tPos > 0 && totalBodyLen + block.count > bodyBudget {
+                        break
+                    }
+                    threadBlocks.append(block)
+                    totalBodyLen += block.count + 1
+                }
+
+                if !threadBlocks.isEmpty {
+                    var sections: [String] = []
+                    if !binaryImagesOrder.isEmpty {
+                        var imgLines = ["Binary Images:"]
+                        for uuid in binaryImagesOrder.prefix(32) {
+                            let name = binaryNameByUUID[uuid] ?? "?"
+                            imgLines.append("  \(name): \(uuid)")
+                        }
+                        sections.append(imgLines.joined(separator: "\n"))
+                    }
+                    sections.append(contentsOf: threadBlocks)
+                    if orderedStacks.count > threadBlocks.count {
+                        sections.append("(\(orderedStacks.count - threadBlocks.count) additional thread(s) omitted)")
+                    }
+                    let joined = sections.joined(separator: "\n")
+                    if joined.count <= maxBytes {
+                        return joined
+                    }
+                    return String(joined.prefix(maxBytes))
+                }
+            }
+        }
+
+        // Fallback: compact JSON (strip pretty-print indentation) if schema differs.
+        if let rawObj = try? JSONSerialization.jsonObject(with: data),
+           let compactData = try? JSONSerialization.data(withJSONObject: rawObj, options: []),
+           let compactStr = String(data: compactData, encoding: .utf8) {
+            return "callStackTree=\(compactStr.prefix(maxBytes))"
+        }
+        let raw = String(data: data, encoding: .utf8) ?? ""
+        return "callStackTree=\(raw.prefix(maxBytes))"
     }
 
     // MARK: - Logging & Disk Persistence

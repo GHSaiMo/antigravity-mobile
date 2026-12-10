@@ -111,6 +111,9 @@ final class ChatScrollHUDState {
     @ObservationIgnored var rowProbeViews: [String: WeakUIViewBox] = [:]
     /// Monotonic appear/disappear counter guarding deferred disappear resets against rapid re-appear.
     @ObservationIgnored var viewLifecycleEpoch: UInt64 = 0
+    /// Non-observed flag set synchronously when leaving ChatView for a subpage (e.g. subagent)
+    /// so returning within the pop-settle window still preserves scroll position without mutating `@State` mid-disappear.
+    @ObservationIgnored var pendingPreserveScrollOnReturn: Bool = false
 
     func liveRowSpan(for messageId: String) -> RowVerticalSpan? {
         if let probe = rowProbeViews[messageId]?.view,

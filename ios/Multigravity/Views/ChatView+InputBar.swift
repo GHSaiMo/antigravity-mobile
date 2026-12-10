@@ -391,8 +391,10 @@ extension ChatView {
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width.rounded()
             } action: { newWidth in
+                guard !isPoppingBack else { return }
                 if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
                     DispatchQueue.main.async {
+                        guard !isPoppingBack else { return }
                         if abs(inputBarRowWidth - newWidth) > 0.5 {
                             inputBarRowWidth = newWidth
                         }
@@ -895,8 +897,10 @@ extension ChatView {
             .onGeometryChange(for: CGFloat.self) { proxy in
                 proxy.size.width.rounded()
             } action: { newWidth in
+                guard !isPoppingBack else { return }
                 if newWidth > 0, abs(inputBarRowWidth - newWidth) > 0.5 {
                     DispatchQueue.main.async {
+                        guard !isPoppingBack else { return }
                         if abs(inputBarRowWidth - newWidth) > 0.5 {
                             inputBarRowWidth = newWidth
                         }

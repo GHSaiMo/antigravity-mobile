@@ -89,6 +89,12 @@ final class SwipeBackHookView: UIView {
             coordinator.navigationController = nav
             coordinator.hostView = self
             guard nav.topViewController === self.nearestViewController else { return }
+            if let tc = nav.transitionCoordinator {
+                tc.animate(alongsideTransition: nil) { [weak self] _ in
+                    self?.configure()
+                }
+                return
+            }
             self.install(on: nav, coordinator: coordinator)
             if let topVC = self.nearestViewController {
                 if !topVC.navigationItem.hidesBackButton {
@@ -166,7 +172,8 @@ struct SwipeBackEnabler: UIViewRepresentable {
         uiView.onPushTransitionComplete = onPushTransitionComplete
         guard !isSplitDetail else { return }
         if let nav = context.coordinator.navigationController {
-            guard nav.topViewController === uiView.nearestViewController else { return }
+            guard nav.topViewController === uiView.nearestViewController,
+                  nav.transitionCoordinator == nil else { return }
             let edgeNeedsFix = nav.interactivePopGestureRecognizer?.delegate !== context.coordinator
                 || nav.interactivePopGestureRecognizer?.isEnabled != true
             let contentNeedsFix: Bool
