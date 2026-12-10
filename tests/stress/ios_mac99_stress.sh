@@ -15,6 +15,8 @@ ENABLE_TSAN="${CHAOS_IOS_TSAN:-0}"
 SIM_DEVICE_NAME="${CHAOS_IOS_DEVICE:-iPhone 18 Pro}"
 CHAOS_PORT="${CHAOS_IOS_PORT:-58992}"
 REPORT_DIR="${CHAOS_REPORT_DIR:-/tmp/mgy-stress-report/ios}"
+MIN_FREE_GB="${MGY_IOS_MIN_FREE_GB:-10}"
+ONLY_TESTING="${CHAOS_IOS_ONLY_TESTING:-}"
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -24,6 +26,7 @@ while [[ $# -gt 0 ]]; do
     --device) SIM_DEVICE_NAME="$2"; shift 2 ;;
     --port) CHAOS_PORT="$2"; shift 2 ;;
     --report-dir) REPORT_DIR="$2"; shift 2 ;;
+    --only-testing) ONLY_TESTING="$2"; shift 2 ;;
     *) echo "Unknown arg: $1" >&2; exit 2 ;;
   esac
 done
@@ -32,17 +35,59 @@ mkdir -p "$REPORT_DIR"
 REMOTE_SRC="/tmp/mgy-ios-stress-src"
 REMOTE_OUT="/tmp/mgy-ios-stress-out"
 
+CLEANUP_DONE=0
 cleanup_remote() {
-  ssh -o BatchMode=yes "$MAC99_HOST" '
-    pkill -f "/tmp/mgy-chaos-gateway-ios" >/dev/null 2>&1 || true
+  if [[ "$CLEANUP_DONE" == "1" ]]; then
+    return 0
+  fi
+  CLEANUP_DONE=1
+  if [[ ! -f "$REPORT_DIR/ios_chaos_report.json" ]]; then
+    ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC99_HOST" "xcrun simctl io booted screenshot '$REMOTE_OUT/final_screen.png' >/dev/null 2>&1 || true; tail -n 300 '$REMOTE_OUT/sim_app.log' > '$REMOTE_OUT/sim_app.tail.log' 2>/dev/null || true" >/dev/null 2>&1 || true
+    for rf in uitest.log autopair.log monkey_trace.log tsan_reports.txt chaos_gateway.log memory_samples.csv final_screen.png sim_app.tail.log; do
+      scp -q -o BatchMode=yes -o ConnectTimeout=5 "$MAC99_HOST:$REMOTE_OUT/$rf" "$REPORT_DIR/$rf" 2>/dev/null || true
+    done
+    if [[ ! -s "$REPORT_DIR/autopair.log" ]]; then
+      scp -q -o BatchMode=yes -o ConnectTimeout=5 "$MAC99_HOST:/tmp/mgy-ios-autopair.log" "$REPORT_DIR/autopair.log" 2>/dev/null || true
+    fi
+    if [[ ! -s "$REPORT_DIR/tsan_reports.txt" ]]; then
+      ssh -o BatchMode=yes -o ConnectTimeout=6 "$MAC99_HOST" '
+        if [[ -d /tmp/mgy-ios-tsan ]]; then
+          for tf in /tmp/mgy-ios-tsan/tsan*; do
+            if [[ -f "$tf" ]]; then
+              echo "===== $(basename "$tf") ====="
+              cat "$tf"
+            fi
+          done
+        fi
+      ' > "$REPORT_DIR/tsan_reports.txt" 2>/dev/null || true
+    fi
+  fi
+  ssh -o BatchMode=yes -o ConnectTimeout=8 "$MAC99_HOST" 'bash -s' <<'CLEANEOF' >/dev/null 2>&1 || true
+    pkill -f '[/]tmp/mgy_ios_remote_run.sh' >/dev/null 2>&1 || true
+    pkill -f '[/]tmp/mgy-chaos-gateway-ios' >/dev/null 2>&1 || true
+    pkill -f '[/]tmp/mgy-ios-stress-dd' >/dev/null 2>&1 || true
+    pkill -f '[/]tmp/mgy-ios-uitest-dd' >/dev/null 2>&1 || true
+    pkill -f 'simctl [d]iagnose.*mgy-ios-uitest-dd' >/dev/null 2>&1 || true
+    pkill -f 'log [s]tream .*process == "Multigravity"' >/dev/null 2>&1 || true
+    sleep 1
+    pkill -9 -f '[/]tmp/mgy-ios-stress-dd' >/dev/null 2>&1 || true
+    pkill -9 -f '[/]tmp/mgy-ios-uitest-dd' >/dev/null 2>&1 || true
+    pkill -9 -f 'simctl [d]iagnose.*mgy-ios-uitest-dd' >/dev/null 2>&1 || true
     xcrun simctl shutdown all >/dev/null 2>&1 || true
-    rm -rf /tmp/mgy-ios-stress-src /tmp/mgy-ios-stress-dd /tmp/mgy-ios-uitest-dd /tmp/mgy-ios-stress-out /tmp/mgy-chaos-gateway-ios /tmp/mgy-ios-monkey-trace.log /tmp/mgy_ios_remote_run.sh /tmp/mgy-ios-tsan
-  ' >/dev/null 2>&1 || true
+    rm -rf /tmp/mgy-ios-stress-src /tmp/mgy-ios-stress-dd /tmp/mgy-ios-uitest-dd /tmp/mgy-ios-stress-out /tmp/mgy-chaos-gateway-ios /tmp/mgy-ios-monkey-trace.log /tmp/mgy_ios_remote_run.sh /tmp/mgy-ios-tsan /tmp/mgy-ios-autopair.log
+CLEANEOF
 }
 trap cleanup_remote EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
 echo "[IOS-CHAOS] Probing $MAC99_HOST..."
 ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC99_HOST" 'echo OK' >/dev/null
+AVAIL_GB="$(ssh -o BatchMode=yes -o ConnectTimeout=5 "$MAC99_HOST" "df -Pk /System/Volumes/Data /tmp 2>/dev/null | awk 'NR==2 {printf \"%.1f\", \$4/1048576}'" 2>/dev/null || echo "")"
+if [[ -n "$AVAIL_GB" ]] && awk "BEGIN{exit !(${AVAIL_GB} < ${MIN_FREE_GB})}"; then
+  echo "[IOS-CHAOS] ERROR: $MAC99_HOST free disk space too low (${AVAIL_GB} GiB < ${MIN_FREE_GB} GiB required). Clean old Simulator runtimes/devices first." >&2
+  exit 13
+fi
 
 echo "[IOS-CHAOS] Syncing source to $MAC99_HOST:$REMOTE_SRC ..."
 rsync -az --delete \
@@ -69,7 +114,16 @@ export GOPROXY="http://192.168.50.39:10001,https://goproxy.cn,direct"
 export NO_PROXY="localhost,127.0.0.1,::1,192.168.50.0/24,192.168.50.39,192.168.50.99,*.local"
 export no_proxy="$NO_PROXY"
 
+rm -rf /tmp/mgy-ios-stress-dd /tmp/mgy-ios-uitest-dd "$REMOTE_OUT" /tmp/mgy-ios-tsan /tmp/mgy-ios-autopair.log
 mkdir -p "$REMOTE_OUT"
+
+GW_PID=""
+SIMLOG_PID=""
+MEM_PID=""
+cleanup_inner() {
+  kill ${MEM_PID:-} ${SIMLOG_PID:-} ${GW_PID:-} >/dev/null 2>&1 || true
+}
+trap cleanup_inner EXIT INT TERM
 
 # 16GB RAM stagger rule: ensure no Android Emulator is running before booting iOS Simulator
 adb emu kill >/dev/null 2>&1 || true
@@ -94,7 +148,6 @@ echo "[IOS-CHAOS] Building chaos-gateway..."
 # Start chaos-gateway in background
 /tmp/mgy-chaos-gateway-ios -host 127.0.0.1 -port "$CHAOS_PORT" -scenario baseline -seed "$SEED" >"$REMOTE_OUT/chaos_gateway.log" 2>&1 &
 GW_PID=$!
-trap 'kill "$GW_PID" >/dev/null 2>&1 || true' EXIT
 
 for _ in $(seq 1 30); do
   if curl -fsS "http://127.0.0.1:${CHAOS_PORT}/healthz" >/dev/null 2>&1; then
@@ -180,6 +233,10 @@ MEM_PID=$!
 # Run standalone XCUITest chaos suite against installed Multigravity.app
 echo "[IOS-CHAOS] Running ChaosStressUITests via xcodebuild test..."
 UITEST_EXIT=0
+ONLY_TESTING_ARGS=()
+if [[ -n "${ONLY_TESTING:-}" ]]; then
+  ONLY_TESTING_ARGS=("-only-testing:${ONLY_TESTING}")
+fi
 TEST_RUNNER_CHAOS_URL="http://127.0.0.1:${CHAOS_PORT}" \
 TEST_RUNNER_CHAOS_CODE="CHAOS-000000" \
 TEST_RUNNER_CHAOS_SEED="$SEED" \
@@ -192,6 +249,7 @@ DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer xcodebuild test \
   -sdk iphonesimulator \
   -destination "platform=iOS Simulator,id=$SIM_ID" \
   -derivedDataPath /tmp/mgy-ios-uitest-dd \
+  ${ONLY_TESTING_ARGS[@]+"${ONLY_TESTING_ARGS[@]}"} \
   CODE_SIGN_IDENTITY="" CODE_SIGNING_REQUIRED=NO CODE_SIGNING_ALLOWED=NO \
   >"$REMOTE_OUT/uitest.log" 2>&1 || UITEST_EXIT=$?
 
@@ -271,7 +329,7 @@ fi
 exit $( [[ "$UITEST_EXIT" == "0" && "$CRASH_COUNT" == "0" && "${TSAN_WARNINGS:-0}" == "0" && "${MTC_WARNINGS:-0}" == "0" && "${SWIFTUI_FAULTS:-0}" == "0" ]] && echo 0 || echo 1 )
 EOF
 ssh -o BatchMode=yes "$MAC99_HOST" \
-  "SIM_DEVICE_NAME='$SIM_DEVICE_NAME' SEED='$SEED' MONKEY_STEPS='$MONKEY_STEPS' ENABLE_TSAN='$ENABLE_TSAN' CHAOS_PORT='$CHAOS_PORT' REMOTE_SRC='$REMOTE_SRC' REMOTE_OUT='$REMOTE_OUT' bash /tmp/mgy_ios_remote_run.sh" || REMOTE_EXIT=$?
+  "SIM_DEVICE_NAME='$SIM_DEVICE_NAME' SEED='$SEED' MONKEY_STEPS='$MONKEY_STEPS' ENABLE_TSAN='$ENABLE_TSAN' CHAOS_PORT='$CHAOS_PORT' ONLY_TESTING='$ONLY_TESTING' REMOTE_SRC='$REMOTE_SRC' REMOTE_OUT='$REMOTE_OUT' bash /tmp/mgy_ios_remote_run.sh" || REMOTE_EXIT=$?
 
 echo "[IOS-CHAOS] Pulling artifacts to $REPORT_DIR ..."
 scp -q -r "$MAC99_HOST:$REMOTE_OUT/." "$REPORT_DIR/" 2>/dev/null || true

@@ -324,6 +324,75 @@ final class ChaosStressUITests: XCTestCase {
         assertAlive("orientation churn")
     }
 
+    private struct MonkeyTapCandidate {
+        let label: String
+        let identifier: String
+        let point: CGPoint
+    }
+
+    private func collectSafeTapCandidates(
+        from root: XCUIElementSnapshot,
+        forbiddenWords: [String]
+    ) -> (candidates: [MonkeyTapCandidate], forbiddenRects: [CGRect], appFrame: CGRect) {
+        let appFrame = root.frame
+        guard appFrame.width > 1 && appFrame.height > 1 else {
+            return ([], [], appFrame)
+        }
+        let maxTapY = max(300.0, appFrame.height - 30.0)
+        var rawCandidates: [MonkeyTapCandidate] = []
+        var forbiddenRects: [CGRect] = []
+
+        var stack: [XCUIElementSnapshot] = [root]
+        var visited = 0
+        let maxVisited = 50_000
+        while let node = stack.popLast(), visited < maxVisited {
+            visited += 1
+            let type = node.elementType
+            let textCombined = "\(node.label) \(node.title) \(node.identifier)".lowercased()
+            let isForbidden = forbiddenWords.contains(where: { textCombined.contains($0) })
+            let frame = node.frame
+            if isForbidden && frame.width >= 8 && frame.height >= 8 && !frame.isEmpty {
+                forbiddenRects.append(frame.insetBy(dx: -8, dy: -8))
+            }
+            if !isForbidden && (type == .button || type == .cell) && node.isEnabled {
+                if frame.width >= 16 && frame.height >= 16
+                    && frame.midX > 8 && frame.midX < appFrame.width - 8
+                    && frame.midY > 44 && frame.midY < maxTapY {
+                    let displayLabel = !node.label.isEmpty ? node.label : node.title
+                    rawCandidates.append(
+                        MonkeyTapCandidate(
+                            label: displayLabel,
+                            identifier: node.identifier,
+                            point: CGPoint(x: frame.midX, y: frame.midY)
+                        )
+                    )
+                }
+            }
+            let children = node.children
+            if !children.isEmpty {
+                for child in children.reversed() {
+                    stack.append(child)
+                }
+            }
+        }
+
+        let safe = rawCandidates.filter { cand in
+            !forbiddenRects.contains(where: { $0.contains(cand.point) })
+        }
+        if safe.count <= 24 {
+            return (safe, forbiddenRects, appFrame)
+        }
+        // Keep both top-of-tree navigation controls and front-most modal sheet controls
+        let head = Array(safe.prefix(12))
+        let tail = Array(safe.suffix(12))
+        return (head + tail, forbiddenRects, appFrame)
+    }
+
+    private func appendMonkeyTrace(_ line: String) {
+        activeMonkeyTraceLines.append(line)
+        try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
+    }
+
     // MARK: - Test 4: Deterministic Seeded UI Monkey
 
     func test04_DeterministicSeedMonkey() {
@@ -333,7 +402,11 @@ final class ChaosStressUITests: XCTestCase {
 
         var prng = XorShift64(seed: monkeySeed == 0 ? 42 : monkeySeed)
         activeMonkeyTraceLines = ["seed=\(monkeySeed) steps=\(monkeySteps)"]
-        let forbiddenWords = ["unpair", "解绑", "取消配对", "移除网关", "删除", "delete", "logout", "退出", "清除所有", "clear all", "重置", "体验演示", "demo"]
+        try? activeMonkeyTraceLines.joined(separator: "\n").write(toFile: traceFilePath, atomically: true, encoding: .utf8)
+        let forbiddenWords = [
+            "unpair", "解绑", "取消配对", "解除设备配对", "解除配对", "移除网关", "remove gateway",
+            "删除", "delete", "logout", "退出", "清除所有", "clear all", "重置", "体验演示", "demo"
+        ]
 
         for step in 1...monkeySteps {
             dismissSystemAlertsIfAny()
@@ -345,59 +418,67 @@ final class ChaosStressUITests: XCTestCase {
 
             let roll = prng.nextUnit()
             if roll < 0.48 {
-                // Tap a random safe visible button or cell (bounded scan for fast step cadence)
-                let buttons = app.buttons.allElementsBoundByIndex.prefix(10)
-                let cells = app.cells.allElementsBoundByIndex.prefix(8)
-                var candidates: [XCUIElement] = []
-                let maxTapY = max(300.0, app.frame.height - 30.0)
-                for el in Array(buttons) + Array(cells) {
-                    guard el.exists && el.isHittable else { continue }
-                    let label = (el.label + " " + el.identifier).lowercased()
-                    if forbiddenWords.contains(where: { label.contains($0) }) { continue }
-                    let frame = el.frame
-                    if frame.width >= 16 && frame.height >= 16 && frame.midY > 40 && frame.midY < maxTapY {
-                        candidates.append(el)
+                // Capture the accessibility hierarchy ONCE per step in memory instead of
+                // triggering 35-60 separate XPC full-tree snapshots via per-element queries.
+                var tapped = false
+                if let rootSnap = try? app.snapshot() {
+                    let scan = collectSafeTapCandidates(from: rootSnap, forbiddenWords: forbiddenWords)
+                    if !scan.candidates.isEmpty && scan.appFrame.width > 1 && scan.appFrame.height > 1 {
+                        let pick = scan.candidates[Int(prng.next() % UInt64(scan.candidates.count))]
+                        let nx = min(max(Double(pick.point.x / scan.appFrame.width), 0.02), 0.98)
+                        let ny = min(max(Double(pick.point.y / scan.appFrame.height), 0.06), 0.96)
+                        appendMonkeyTrace("step \(step): tap(\(pick.label.prefix(32)) | id=\(pick.identifier))")
+                        app.coordinate(withNormalizedOffset: CGVector(dx: nx, dy: ny)).tap()
+                        tapped = true
+                    } else if scan.appFrame.width > 1 && scan.appFrame.height > 1 {
+                        for _ in 0..<5 {
+                            let x = 0.15 + prng.nextUnit() * 0.70
+                            let y = 0.20 + prng.nextUnit() * 0.65
+                            let pt = CGPoint(x: x * Double(scan.appFrame.width), y: y * Double(scan.appFrame.height))
+                            if !scan.forbiddenRects.contains(where: { $0.contains(pt) }) {
+                                appendMonkeyTrace(String(format: "step %d: coordTap(%.2f, %.2f)", step, x, y))
+                                app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
+                                tapped = true
+                                break
+                            }
+                        }
                     }
                 }
-                if !candidates.isEmpty {
-                    let pick = candidates[Int(prng.next() % UInt64(candidates.count))]
-                    activeMonkeyTraceLines.append("step \(step): tap(\(pick.label.prefix(32)) | id=\(pick.identifier))")
-                    pick.tap()
-                } else {
+                if !tapped {
                     let x = 0.15 + prng.nextUnit() * 0.70
                     let y = 0.20 + prng.nextUnit() * 0.65
-                    activeMonkeyTraceLines.append(String(format: "step %d: coordTap(%.2f, %.2f)", step, x, y))
+                    appendMonkeyTrace(String(format: "step %d: coordTap(%.2f, %.2f)", step, x, y))
                     app.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y)).tap()
                 }
             } else if roll < 0.72 {
                 // Fast vertical swipe
                 if prng.next() % 2 == 0 {
-                    activeMonkeyTraceLines.append("step \(step): swipeUp")
+                    appendMonkeyTrace("step \(step): swipeUp")
                     app.swipeUp(velocity: .fast)
                 } else {
-                    activeMonkeyTraceLines.append("step \(step): swipeDown")
+                    appendMonkeyTrace("step \(step): swipeDown")
                     app.swipeDown(velocity: .fast)
                 }
             } else if roll < 0.84 {
                 // Back navigation
-                activeMonkeyTraceLines.append("step \(step): back")
+                appendMonkeyTrace("step \(step): back")
                 tapBackIfPresent()
             } else if roll < 0.92 {
                 // Inject live backend chaos event mid-exploration
                 let action = (prng.next() % 2 == 0) ? "drop_all_ws" : "broadcast_changed"
-                activeMonkeyTraceLines.append("step \(step): chaos(\(action))")
+                appendMonkeyTrace("step \(step): chaos(\(action))")
                 chaosPost("/_chaos/trigger", body: ["action": action])
             } else {
                 // Quick background/resume or orientation flip
                 if prng.next() % 2 == 0 {
-                    activeMonkeyTraceLines.append("step \(step): bg_fg")
+                    appendMonkeyTrace("step \(step): bg_fg")
                     XCUIDevice.shared.press(.home)
                     Thread.sleep(forTimeInterval: 0.6)
                     app.activate()
                     _ = app.wait(for: .runningForeground, timeout: 8)
                 } else {
                     let nextOri: UIDeviceOrientation = (XCUIDevice.shared.orientation == .portrait) ? .landscapeLeft : .portrait
-                    activeMonkeyTraceLines.append("step \(step): rotate(\(nextOri.rawValue))")
+                    appendMonkeyTrace("step \(step): rotate(\(nextOri.rawValue))")
                     XCUIDevice.shared.orientation = nextOri
                 }
             }
