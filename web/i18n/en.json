@@ -3173,7 +3173,17 @@
     "正在翻译…": "Translating…",
     "翻译失败，请稍后重试": "Translation failed, please try again later",
     "查看原文": "Show Original",
-    "查看译文": "Show Translation"
+    "查看译文": "Show Translation",
+    "前文默认折叠": "Context collapsed",
+    "已展开前文": "Context expanded",
+    "转为独立对话": "Promote to Chat",
+    "转换中…": "Promoting…",
+    "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Keep this side question's context and replies as a standalone conversation. The original side note will be removed.",
+    "在当前工作区继续": "Continue in Current Workspace",
+    "在新建 Git Worktree 中继续": "Continue in New Git Worktree",
+    "已转为独立对话": "Promoted to standalone chat",
+    "转为独立对话失败": "Failed to promote to chat",
+    "转换失败": "Promotion failed"
   },
   "rules": [
     [

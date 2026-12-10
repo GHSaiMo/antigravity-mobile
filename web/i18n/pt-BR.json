@@ -3173,7 +3173,17 @@
     "正在翻译…": "Traduzindo…",
     "翻译失败，请稍后重试": "Falha na tradução, tente novamente mais tarde",
     "查看原文": "Ver original",
-    "查看译文": "Ver tradução"
+    "查看译文": "Ver tradução",
+    "前文默认折叠": "Contexto recolhido",
+    "已展开前文": "Contexto expandido",
+    "转为独立对话": "Promover para chat",
+    "转换中…": "Promovendo…",
+    "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Mantém o contexto e todas as respostas desta pergunta paralela em uma conversa independente. O registro paralelo original será removido.",
+    "在当前工作区继续": "Continuar no workspace atual",
+    "在新建 Git Worktree 中继续": "Continuar em novo Git Worktree",
+    "已转为独立对话": "Promovido para chat independente",
+    "转为独立对话失败": "Falha ao promover para chat",
+    "转换失败": "Falha na conversão"
   },
   "rules": [
     [

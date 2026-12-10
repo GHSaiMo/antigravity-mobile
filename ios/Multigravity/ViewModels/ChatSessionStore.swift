@@ -99,6 +99,16 @@ public final class ChatSessionStore {
         entries[sessionKey] = entry
     }
 
+    /// Removes a deleted/promoted side question from any retained parent view models.
+    func pruneSideQuestion(cascadeId: String) {
+        guard !cascadeId.isEmpty else { return }
+        for entry in entries.values {
+            if entry.viewModel.sideQuestions.contains(where: { $0.cascadeId == cascadeId }) {
+                entry.viewModel.sideQuestions.removeAll { $0.cascadeId == cascadeId }
+            }
+        }
+    }
+
     /// Evicts all retained chat sessions immediately (used when switching between decoupled gateways).
     func clearAll() {
         for entry in entries.values {

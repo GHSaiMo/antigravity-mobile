@@ -805,6 +805,7 @@ public final class ChatViewModel {
     public var branchOrigin: SideQuestionOrigin? = nil
     public var sideQuestions: [SideQuestionCardItem] = []
     public var isStartingBtw: Bool = false
+    public var isPromotingSideQuestion: Bool = false
     public var isSideQuestionSession: Bool { branchOrigin?.isSideQuestion == true }
     public var activeTerminals: [TerminalItem] = []
     public var isForkingConversation: Bool = false

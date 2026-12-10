@@ -13586,18 +13586,31 @@ dialog::backdrop {
   border: 0.8px solid rgba(99, 102, 241, 0.24);
 }
 .btw-branch-origin-banner.hidden { display: none; }
+.btw-branch-origin-banner.is-side-question {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 12px;
+}
+.btw-origin-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
 .btw-origin-main {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 7px;
   min-width: 0;
-  flex: 1 1 200px;
+  flex: 1 1 auto;
 }
 .btw-origin-icon {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  color: var(--ios-indigo, #5856d6);
+  color: var(--ios-indigo, #5e5ce6);
   line-height: 1;
   flex-shrink: 0;
 }
@@ -13614,25 +13627,78 @@ dialog::backdrop {
   font-size: 11px;
   color: var(--ios-secondary-label);
 }
+.btw-origin-status {
+  font-size: 11px;
+  color: var(--ios-secondary-label);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
 .btw-origin-actions {
   display: flex;
   align-items: center;
   gap: 6px;
   flex-shrink: 0;
 }
+.btw-origin-actions.is-side-question {
+  width: 100%;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 8px;
+}
+.btw-origin-actions-left {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
 .btw-origin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
   border: none;
   border-radius: 999px;
-  padding: 4px 10px;
+  padding: 5px 10px;
   font-size: 11.5px;
   font-weight: 600;
+  line-height: 1.2;
   cursor: pointer;
   background: var(--ios-tertiary-bg);
   color: var(--ios-label);
+  white-space: nowrap;
+}
+.btw-origin-btn .btw-btn-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+  flex-shrink: 0;
 }
 .btw-origin-btn.accent {
   background: rgba(99, 102, 241, 0.14);
-  color: var(--ios-indigo, #5856d6);
+  color: var(--ios-indigo, #5e5ce6);
+}
+.btw-origin-btn.primary {
+  background: var(--ios-indigo, #5e5ce6);
+  color: #fff;
+  padding: 5px 11px;
+}
+.btw-origin-btn.primary:disabled,
+.btw-origin-btn.primary.is-disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+.btw-origin-spinner {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  border: 1.8px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #fff;
+  animation: btw-origin-spin 0.75s linear infinite;
+}
+@keyframes btw-origin-spin {
+  to { transform: rotate(360deg); }
 }
 
 .message-row.branch-shared-hidden {

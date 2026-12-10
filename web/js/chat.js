@@ -2031,6 +2031,7 @@ function updateChatControls(isRunning, wsUri, hasAction = false) {
 
     window.Phase3?.syncExpandInputButton?.();
     window.Phase3?.syncExpandComposerControls?.(isRunning, hasContent, stopGuarded);
+    window.V233?.syncPromoteButtonState?.(activeCascadeId, isRunning);
   }
 }
 

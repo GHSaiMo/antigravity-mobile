@@ -183,6 +183,32 @@ extension APIClient {
         )
     }
 
+    private struct BtwPromoteRequest: Encodable {
+        let cascadeId: String
+        let parentCascadeId: String?
+        let createWorktree: Bool
+    }
+
+    public func promoteBtwSideQuestion(
+        cascadeId: String,
+        parentCascadeId: String? = nil,
+        createWorktree: Bool = false,
+        baseURL: URL
+    ) async throws -> BtwPromoteResponse {
+        let trimmedParent = parentCascadeId?.trimmingCharacters(in: .whitespacesAndNewlines)
+        let req = BtwPromoteRequest(
+            cascadeId: cascadeId,
+            parentCascadeId: (trimmedParent?.isEmpty == false) ? trimmedParent : nil,
+            createWorktree: createWorktree
+        )
+        return try await p3PostEncodable(
+            path: "gateway/btw/promote",
+            body: req,
+            baseURL: baseURL,
+            timeout: 45
+        )
+    }
+
     public func createWorktreeSession(
         repoUri: String,
         workspacePath: String,

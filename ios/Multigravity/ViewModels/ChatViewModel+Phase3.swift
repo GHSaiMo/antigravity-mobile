@@ -444,4 +444,67 @@ extension ChatViewModel {
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         NotificationCenter.default.post(name: .openConversationById, object: parentId)
     }
+
+    /// 将当前 `/btw` 旁路会话升级为独立会话并清理原旁路记录（对齐 Antigravity 2.39+ 桌面端 Promote 流程）。
+    @MainActor
+    public func promoteSideQuestionToStandalone(createWorktree: Bool = false) async {
+        guard let url = settings.gatewayURL,
+              !cascadeId.isEmpty,
+              !isPromotingSideQuestion,
+              !isRunning,
+              !isAwaitingResponse else { return }
+        let oldSideId = cascadeId
+        let parentId = branchOrigin?.parentCascadeId.trimmingCharacters(in: .whitespacesAndNewlines)
+        isPromotingSideQuestion = true
+        defer { isPromotingSideQuestion = false }
+        do {
+            let resp = try await apiClient.promoteBtwSideQuestion(
+                cascadeId: oldSideId,
+                parentCascadeId: (parentId?.isEmpty == false) ? parentId : nil,
+                createWorktree: createWorktree,
+                baseURL: url
+            )
+            guard resp.ok != false,
+                  let newId = resp.cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !newId.isEmpty else {
+                errorMessage = resp.error ?? String(localized: "转为独立对话失败")
+                return
+            }
+
+            let resolvedTitle: String = {
+                if let t = resp.title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+                    return t
+                }
+                let cur = currentTitle.trimmingCharacters(in: .whitespacesAndNewlines)
+                return cur.isEmpty ? String(localized: "会话详情") : cur
+            }()
+            let resolvedParentId = resp.parentCascadeId?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let resolvedParentTitle = resp.parentTitle?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let promotedItem = ConversationItem(
+                id: newId,
+                title: resolvedTitle,
+                status: .idle,
+                stepCount: max(1, messages.count),
+                workspaceName: workspaceName,
+                lastModified: Date(),
+                isSubagent: false,
+                isUnread: false,
+                isSideQuestion: false,
+                branchParentId: (resolvedParentId?.isEmpty == false) ? resolvedParentId : nil,
+                branchParentTitle: (resolvedParentTitle?.isEmpty == false) ? resolvedParentTitle : nil,
+                forkStepIndex: -1
+            )
+            cacheManager.upsertConversation(promotedItem)
+            NotificationCenter.default.post(name: .conversationUpserted, object: promotedItem)
+
+            cacheManager.deleteConversation(cascadeId: oldSideId)
+            ChatSessionStore.shared.pruneSideQuestion(cascadeId: oldSideId)
+            NotificationCenter.default.post(name: .conversationDeleted, object: oldSideId)
+
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            NotificationCenter.default.post(name: .openConversationById, object: newId)
+        } catch {
+            errorMessage = String(localized: "转为独立对话失败: \(error.localizedDescription)")
+        }
+    }
 }

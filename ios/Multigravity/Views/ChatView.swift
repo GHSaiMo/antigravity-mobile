@@ -65,6 +65,18 @@ public struct ChatView: View {
     @State var btwSheetPresentation: BtwSheetPresentation? = nil
     @State var pendingForkStepIndex: Int? = nil
     @State var showSharedBranchContext: Bool = false
+    @State var showPromoteSideQuestionDialog: Bool = false
+
+    private var canPromoteSideQuestionWithWorktree: Bool {
+        if let uri = viewModel.workspaceUri?.trimmingCharacters(in: .whitespacesAndNewlines), !uri.isEmpty {
+            return true
+        }
+        if let branch = viewModel.gitBranch?.trimmingCharacters(in: .whitespacesAndNewlines), !branch.isEmpty {
+            return true
+        }
+        let name = viewModel.workspaceName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return !name.isEmpty && name != "Chat"
+    }
     @State var selectedGitHubPRItem: IdentifiableURL? = nil
     @State var pendingExternalLink: PendingExternalLink? = nil
     @State var isSlashPickerDismissed: Bool = false
@@ -939,6 +951,7 @@ public struct ChatView: View {
             }
             .onChange(of: viewModel.cascadeId) { oldId, _ in
                 showSharedBranchContext = false
+                showPromoteSideQuestionDialog = false
                 pendingExternalLink = nil
                 if isInputExpanded {
                     isInputExpanded = false
@@ -1224,6 +1237,27 @@ public struct ChatView: View {
                 }
             } message: {
                 Text(String(localized: "选择在当前工作目录分叉，或为 Git 仓库创建独立 Worktree 分叉。"))
+            }
+            .confirmationDialog(
+                String(localized: "转为独立对话"),
+                isPresented: $showPromoteSideQuestionDialog,
+                titleVisibility: .visible
+            ) {
+                Button(String(localized: "在当前工作区继续")) {
+                    showPromoteSideQuestionDialog = false
+                    Task { await viewModel.promoteSideQuestionToStandalone(createWorktree: false) }
+                }
+                if canPromoteSideQuestionWithWorktree {
+                    Button(String(localized: "在新建 Git Worktree 中继续")) {
+                        showPromoteSideQuestionDialog = false
+                        Task { await viewModel.promoteSideQuestionToStandalone(createWorktree: true) }
+                    }
+                }
+                Button(String(localized: "取消"), role: .cancel) {
+                    showPromoteSideQuestionDialog = false
+                }
+            } message: {
+                Text(String(localized: "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。"))
             }
             .alert("视频超过上传上限", isPresented: isOversizedVideoAlertPresented) {
                 Button("压缩并上传") {

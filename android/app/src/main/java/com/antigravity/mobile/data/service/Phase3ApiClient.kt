@@ -159,6 +159,23 @@ suspend fun ApiClient.forkConversation(cascadeId: String, stepIndex: Int, create
     }
 }
 
+suspend fun ApiClient.promoteBtwSideQuestion(
+    cascadeId: String,
+    parentCascadeId: String? = null,
+    createWorktree: Boolean = false
+): Result<BtwPromoteResponse> {
+    val payload = buildJsonObject {
+        put("cascadeId", cascadeId)
+        if (!parentCascadeId.isNullOrBlank()) {
+            put("parentCascadeId", parentCascadeId.trim())
+        }
+        put("createWorktree", createWorktree)
+    }
+    return p3PostJson("/gateway/btw/promote", payload, timeoutSeconds = 45L).mapCatching { body ->
+        json.decodeFromString<BtwPromoteResponse>(body)
+    }
+}
+
 suspend fun ApiClient.createWorktreeSession(repoUri: String, workspacePath: String, startSession: Boolean = true): Result<WorktreeCreateResponse> {
     val payload = buildJsonObject {
         put("repoUri", repoUri)

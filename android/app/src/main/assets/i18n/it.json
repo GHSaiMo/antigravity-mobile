@@ -3169,5 +3169,14 @@
   "已复制文字": "Testo copiato",
   "翻译此条": "Traduci messaggio",
   "正在翻译…": "Traduzione…",
-  "翻译失败，请稍后重试": "Traduzione non riuscita, riprova più tardi"
+  "翻译失败，请稍后重试": "Traduzione non riuscita, riprova più tardi",
+  "前文默认折叠": "Contesto compresso",
+  "已展开前文": "Contesto espanso",
+  "转为独立对话": "Promuovi a chat",
+  "转换中…": "Conversione…",
+  "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Mantiene il contesto e tutte le risposte di questa domanda a latere in una chat indipendente. La nota a latere originale verrà rimossa.",
+  "在当前工作区继续": "Continua nello spazio attuale",
+  "在新建 Git Worktree 中继续": "Continua in un nuovo Git Worktree",
+  "转为独立对话失败": "Promozione a chat non riuscita",
+  "转为独立对话失败: %s": "Promozione a chat non riuscita: %s"
 }

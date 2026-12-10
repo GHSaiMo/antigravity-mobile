@@ -402,6 +402,14 @@
       "android": "supported",
       "note": "Desktop Web has native /btw side-question drawer."
     },
+    "/gateway/btw/promote": {
+      "category": "btw",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Promotes an active /btw side question into a standalone conversation (current workspace or new Git Worktree) and removes the ephemeral side-question record; Desktop Web uses its native Promote button."
+    },
     "/gateway/btw/reply": {
       "category": "btw",
       "desktop_web": "native_upstream",

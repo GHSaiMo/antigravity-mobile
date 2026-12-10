@@ -255,6 +255,17 @@ public struct BtwStartResponse: Codable, Sendable {
     public let createdAt: String?
 }
 
+public struct BtwPromoteResponse: Codable, Sendable {
+    public let ok: Bool?
+    public let cascadeId: String?
+    public let title: String?
+    public let promotedFromCascadeId: String?
+    public let parentCascadeId: String?
+    public let parentTitle: String?
+    public let createWorktree: Bool?
+    public let error: String?
+}
+
 public struct BtwListResponse: Codable, Sendable {
     public let parentCascadeId: String?
     public let items: [BtwSideQuestionEntry]?

@@ -441,6 +441,20 @@ public final class ConversationListViewModel {
         })
 
         notificationObservers.append(NotificationCenter.default.addObserver(
+            forName: .conversationDeleted,
+            object: nil,
+            queue: .main
+        ) { [weak self] notif in
+            MainActor.assumeIsolated {
+                guard let self = self else { return }
+                if let cid = notif.object as? String, !cid.isEmpty {
+                    self.conversations.removeAll { $0.id == cid }
+                    self.recentlyDeletedIDs[cid] = Date()
+                }
+            }
+        })
+
+        notificationObservers.append(NotificationCenter.default.addObserver(
             forName: .conversationSortOrderChanged,
             object: nil,
             queue: .main

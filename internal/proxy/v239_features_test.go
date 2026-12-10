@@ -387,6 +387,117 @@ func TestGetAllCascadeTrajectoriesNativeForkParentConversationID(t *testing.T) {
 	}
 }
 
+func TestBtwPromoteToStandaloneConversationAndCleanup(t *testing.T) {
+	testutil.TempHome(t)
+	const parentID = "parent-promote-main"
+	const sideID = "side-to-promote-1"
+	const siblingID = "side-sibling-keep"
+	const newStandaloneID = "standalone-promoted-99"
+	t.Cleanup(func() {
+		defaultBtwTracker.remove(sideID)
+		defaultBtwTracker.remove(siblingID)
+		RemoveDeletedCascadeTombstone(sideID)
+	})
+
+	setCachedCascadeTitle(parentID, "论文答辩")
+	defaultBtwTracker.record(BtwSideQuestionEntry{
+		CascadeID:       sideID,
+		ParentCascadeID: parentID,
+		Title:           "MCP 边界探讨",
+	})
+	defaultBtwTracker.record(BtwSideQuestionEntry{
+		CascadeID:       siblingID,
+		ParentCascadeID: parentID,
+		Title:           "保留的兄弟旁路",
+	})
+
+	sideStatus := "CASCADE_RUN_STATUS_RUNNING"
+	var gotForkSource, gotForkTarget string
+	var gotForkStep float64
+	var gotDeletedID string
+	var gotPrunedSideIDs []string
+
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/GetCascadeTrajectory"):
+			_, _ = w.Write([]byte(`{"status":"` + sideStatus + `","trajectory":{"cascadeId":"` + sideID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION","parentReferences":[{"conversationId":"` + parentID + `","trajectoryType":"CORTEX_TRAJECTORY_TYPE_CASCADE","stepIndex":12,"referenceType":"CORTEX_TRAJECTORY_REFERENCE_TYPE_FORK"}],"steps":[]}}`))
+		case strings.HasSuffix(r.URL.Path, "/ForkConversation"):
+			var body map[string]interface{}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotForkSource, _ = body["sourceCascadeId"].(string)
+			gotForkTarget, _ = body["targetForkWorkspace"].(string)
+			gotForkStep, _ = body["forkAtStepIndex"].(float64)
+			_, _ = w.Write([]byte(`{"newCascadeId":"` + newStandaloneID + `"}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAllCascadeTrajectories"):
+			_, _ = w.Write([]byte(`{"trajectorySummaries":{"` + parentID + `":{"status":"CASCADE_RUN_STATUS_IDLE","stepCount":20,"annotations":{"title":"论文答辩","sideQuestionCascadeIds":["` + sideID + `","` + siblingID + `"],"sideQuestionTitles":{"` + sideID + `":"MCP 边界探讨","` + siblingID + `":"保留的兄弟旁路"}}}}}`))
+		case strings.HasSuffix(r.URL.Path, "/DeleteCascadeTrajectory"):
+			var body struct {
+				CascadeID string `json:"cascadeId"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotDeletedID = body.CascadeID
+			_, _ = w.Write([]byte(`{}`))
+		case strings.HasSuffix(r.URL.Path, "/UpdateConversationAnnotations"):
+			var body struct {
+				Annotations struct {
+					SideQuestionCascadeIDs []string `json:"sideQuestionCascadeIds"`
+				} `json:"annotations"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			gotPrunedSideIDs = body.Annotations.SideQuestionCascadeIDs
+			_, _ = w.Write([]byte(`{}`))
+		default:
+			_, _ = w.Write([]byte(`{}`))
+		}
+	})
+
+	// 1. Running side question must be rejected with 409 Conflict
+	runningRec := httptest.NewRecorder()
+	p.ServeHTTP(runningRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/promote", strings.NewReader(`{"cascadeId":"`+sideID+`"}`)))
+	if runningRec.Code != http.StatusConflict {
+		t.Fatalf("expected 409 when promoting running side question, got %d %s", runningRec.Code, runningRec.Body.String())
+	}
+
+	// 2. Idle side question promotes cleanly, deletes ephemeral side, preserves sibling, records lineage
+	sideStatus = "CASCADE_RUN_STATUS_IDLE"
+	ClearTrajectoryCache(sideID)
+	okRec := httptest.NewRecorder()
+	p.ServeHTTP(okRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/promote", strings.NewReader(`{"cascadeId":"`+sideID+`","createWorktree":true}`)))
+	if okRec.Code != http.StatusOK {
+		t.Fatalf("promote failed: %d %s", okRec.Code, okRec.Body.String())
+	}
+	var out struct {
+		OK                    bool   `json:"ok"`
+		CascadeID             string `json:"cascadeId"`
+		PromotedFromCascadeID string `json:"promotedFromCascadeId"`
+		ParentCascadeID       string `json:"parentCascadeId"`
+		ParentTitle           string `json:"parentTitle"`
+		CreateWorktree        bool   `json:"createWorktree"`
+	}
+	if err := json.Unmarshal(okRec.Body.Bytes(), &out); err != nil {
+		t.Fatal(err)
+	}
+	if !out.OK || out.CascadeID != newStandaloneID || out.PromotedFromCascadeID != sideID || out.ParentCascadeID != parentID || out.ParentTitle != "论文答辩" || !out.CreateWorktree {
+		t.Fatalf("unexpected promote response: %+v", out)
+	}
+	if gotForkSource != sideID || int(gotForkStep) != -1 || gotForkTarget != "FORK_TARGET_NEW_WORKTREE" {
+		t.Fatalf("unexpected ForkConversation args: source=%q step=%v target=%q", gotForkSource, gotForkStep, gotForkTarget)
+	}
+	if gotDeletedID != sideID {
+		t.Fatalf("expected ephemeral side %q deleted upstream, got %q", sideID, gotDeletedID)
+	}
+	if defaultBtwTracker.isSideQuestion(sideID) {
+		t.Fatalf("expected promoted side %q removed from tracker", sideID)
+	}
+	if len(gotPrunedSideIDs) != 1 || gotPrunedSideIDs[0] != siblingID {
+		t.Fatalf("expected sibling side %q preserved in parent annotations, got %v", siblingID, gotPrunedSideIDs)
+	}
+	if origin := p.resolveForkOriginForCascade(newStandaloneID, 0, ""); origin == nil || origin.ParentCascadeID != parentID || origin.ForkStepIndex != -1 || origin.IsSideQuestion {
+		t.Fatalf("expected recorded standalone fork lineage to parent %q, got %+v", parentID, origin)
+	}
+}
+
 func TestV239_TerminalLiveTitleExtraction(t *testing.T) {
 	if got := extractOSCTerminalTitle("hello \x1b]0;npm run dev\x07 world"); got != "npm run dev" {
 		t.Fatalf("BEL OSC title mismatch: got %q", got)

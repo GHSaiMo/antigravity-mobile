@@ -188,6 +188,7 @@ public extension Notification.Name {
     static let conversationDraftChanged = Notification.Name("com.antigravity.mobile.draftChanged")
     static let conversationDraftDeleted = Notification.Name("com.antigravity.mobile.draftDeleted")
     static let conversationUpserted = Notification.Name("com.antigravity.mobile.conversationUpserted")
+    static let conversationDeleted = Notification.Name("com.antigravity.mobile.conversationDeleted")
 }
 
 public final class CacheManager: @unchecked Sendable {

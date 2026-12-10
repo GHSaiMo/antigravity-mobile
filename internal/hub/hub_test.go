@@ -1346,6 +1346,13 @@ func TestHubBtwRoutingAttachmentsAndLocalInspect(t *testing.T) {
 		case "/gateway/btw/reply":
 			_ = json.NewDecoder(r.Body).Decode(&remoteReplyBody)
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "cascadeId": "side-m1"})
+		case "/gateway/btw/promote":
+			writeJSON(w, http.StatusOK, map[string]any{
+				"ok":                    true,
+				"cascadeId":             "promoted-m1-new",
+				"promotedFromCascadeId": "side-m1",
+				"parentCascadeId":       "parent-m1",
+			})
 		case "/gateway/btw/list":
 			writeJSON(w, http.StatusOK, map[string]any{
 				"parentCascadeId": "parent-m1",
@@ -1447,6 +1454,19 @@ func TestHubBtwRoutingAttachmentsAndLocalInspect(t *testing.T) {
 	}
 	if nid, ok := h.lookupCascadeNode("local-fork-new"); !ok || nid != LocalNodeID {
 		t.Fatalf("expected local-fork-new indexed to local, got (%q, %v)", nid, ok)
+	}
+
+	// 4. Remote /gateway/btw/promote must route to m1, index the new standalone cascade, and evict the old side cascade.
+	promoteRec := httptest.NewRecorder()
+	handler.ServeHTTP(promoteRec, httptest.NewRequest(http.MethodPost, "/gateway/btw/promote", strings.NewReader(`{"cascadeId":"side-m1","parentCascadeId":"parent-m1"}`)))
+	if promoteRec.Code != http.StatusOK {
+		t.Fatalf("remote btw/promote failed: %d %s", promoteRec.Code, promoteRec.Body.String())
+	}
+	if nid, ok := h.lookupCascadeNode("promoted-m1-new"); !ok || nid != "m1" {
+		t.Fatalf("expected promoted-m1-new indexed to m1, got (%q, %v)", nid, ok)
+	}
+	if _, stillIndexed := h.lookupCascadeNode("side-m1"); stillIndexed {
+		t.Fatalf("expected side-m1 evicted from hub index after /gateway/btw/promote")
 	}
 }
 

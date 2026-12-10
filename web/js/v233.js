@@ -26,6 +26,7 @@
   let activeBtwQuote = "";
   const branchStateByCascade = new Map();
   const sharedExpandedByCascade = new Map();
+  const promotingSideIds = new Set();
   let branchDecorRev = 0;
   let mediaPreviewOpenSeq = 0;
 
@@ -44,6 +45,7 @@
     prInFlight.clear();
     branchStateByCascade.clear();
     sharedExpandedByCascade.clear();
+    promotingSideIds.clear();
     branchDecorRev++;
   }
 
@@ -790,6 +792,126 @@
       ? window.renderSideQuestionIconHtml(size)
       : "";
 
+  const chevronIconHtml = (expanded) =>
+    expanded
+      ? '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M18 15l-6-6-6 6"/></svg>'
+      : '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M6 9l6 6 6-6"/></svg>';
+
+  const returnIconHtml = () =>
+    '<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M9 14L4 9l5-5"/><path d="M20 20v-7a4 4 0 0 0-4-4H4"/></svg>';
+
+  const promoteArrowIconHtml = () =>
+    '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="4"/><path d="M9 15l6-6"/><path d="M10 9h5v5"/></svg>';
+
+  const promoteSpinnerHtml = () => '<span class="btw-origin-spinner" aria-hidden="true"></span>';
+
+  function canPromoteWithWorktree(cid, parentCid) {
+    const trajs = typeof currentTrajectories !== "undefined" && currentTrajectories ? currentTrajectories : null;
+    const sum = (trajs && cid && trajs[cid]) || (trajs && parentCid && trajs[parentCid]) || null;
+    let wsUri = String(
+      sum?.workspaceUris?.[0] ||
+      sum?.trajectoryMetadata?.workspaceUris?.[0] ||
+      sum?.workspaces?.[0]?.workspaceFolderAbsoluteUri ||
+      ""
+    ).trim();
+    if (!wsUri) {
+      const wsTitle = String(document.getElementById("chat-workspace-text")?.title || "").trim();
+      if (wsTitle.startsWith("file://") || wsTitle.startsWith("/") || /^[A-Za-z]:[\\/]/.test(wsTitle)) {
+        wsUri = wsTitle;
+      }
+    }
+    if (!wsUri) return false;
+    if (typeof gitState !== "undefined" && gitState && gitState.loaded && gitState.isGitRepo === false) {
+      const gitCid = gitState.cascadeId || "";
+      if (!gitCid || gitCid === cid || gitCid === parentCid) return false;
+    }
+    return true;
+  }
+
+  function syncPromoteButtonState(cascadeId, isRunning) {
+    const cid = String(cascadeId || "").trim();
+    if (!cid || (typeof activeCascadeId !== "undefined" && activeCascadeId !== cid)) return;
+    const btn = document.querySelector('#btw-branch-origin-banner [data-btw-action="promote-standalone"]');
+    if (!btn) return;
+    const isPromoting = promotingSideIds.has(cid);
+    const disabled = Boolean(isRunning || isPromoting);
+    btn.disabled = disabled;
+    btn.classList.toggle("is-disabled", disabled);
+  }
+
+  async function confirmAndPromoteSideQuestion(cid, branchOrigin) {
+    const sideId = String(cid || "").trim();
+    if (!sideId || promotingSideIds.has(sideId)) return;
+    if (typeof isCascadeRunning === "function" && isCascadeRunning(sideId)) return;
+    const _t = (s) => (typeof t === "function" ? t(s) : s);
+    const parentId = String(branchOrigin?.parentCascadeId || "").trim();
+    const allowWorktree = canPromoteWithWorktree(sideId, parentId);
+    const actions = [{ id: "current", label: _t("在当前工作区继续") }];
+    if (allowWorktree) {
+      actions.push({ id: "worktree", label: _t("在新建 Git Worktree 中继续") });
+    }
+    let choice = null;
+    if (window.MgyDialog?.actionSheet) {
+      choice = await window.MgyDialog.actionSheet({
+        title: _t("转为独立对话"),
+        subtitle: _t("保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。"),
+        actions,
+        cancelText: _t("取消"),
+      });
+    } else if (window.MgyDialog?.confirm) {
+      const ok = await window.MgyDialog.confirm(
+        _t("保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。"),
+        { title: _t("转为独立对话"), confirmText: _t("在当前工作区继续"), cancelText: _t("取消") }
+      );
+      choice = ok ? "current" : null;
+    }
+    if (!choice) return;
+    const createWorktree = choice === "worktree";
+
+    promotingSideIds.add(sideId);
+    branchDecorRev++;
+    if (typeof activeCascadeId !== "undefined" && activeCascadeId === sideId) {
+      applyBranchDecorations(document.getElementById("messages-stream"), sideId);
+    }
+    try {
+      const res = await fetch("/gateway/btw/promote", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          cascadeId: sideId,
+          parentCascadeId: parentId,
+          createWorktree,
+        }),
+      });
+      const d = await res.json().catch(() => ({}));
+      if (!res.ok || d?.ok === false || !d?.cascadeId) {
+        throw new Error(d?.error || _t("转换失败"));
+      }
+      branchStateByCascade.delete(sideId);
+      sharedExpandedByCascade.delete(sideId);
+      if (parentId) {
+        const parentState = branchStateByCascade.get(parentId);
+        if (parentState && Array.isArray(parentState.sideQuestions)) {
+          parentState.sideQuestions = parentState.sideQuestions.filter((sq) => sq?.cascadeId !== sideId);
+        }
+      }
+      if (typeof currentTrajectories !== "undefined" && currentTrajectories && currentTrajectories[sideId]) {
+        delete currentTrajectories[sideId];
+      }
+      window.showToast?.(_t("已转为独立对话"));
+      if (typeof loadConversations === "function") loadConversations(true);
+      if (typeof navigateTo === "function") navigateTo("#c=" + d.cascadeId);
+    } catch (err) {
+      window.showToast?.(`${_t("转为独立对话失败")}: ${err?.message || _t("未知错误")}`, 3000);
+    } finally {
+      promotingSideIds.delete(sideId);
+      branchDecorRev++;
+      if (typeof activeCascadeId !== "undefined" && activeCascadeId === sideId) {
+        applyBranchDecorations(document.getElementById("messages-stream"), sideId);
+      }
+    }
+  }
+
   function ensureBranchOriginBanner(streamEl) {
     let banner = document.getElementById("btw-branch-origin-banner");
     if (!banner && streamEl && streamEl.parentNode) {
@@ -860,7 +982,9 @@
     const lastChildId = lastEl?.id || "";
     const isSideQ = !!(branchOrigin && branchOrigin.isSideQuestion === true);
     const expandedFlag = isSideQ ? (sharedExpandedByCascade.get(cid) ? 1 : 0) : 0;
-    const fastDecorSig = `${cid}|${branchDecorRev}|${expandedFlag}|${childCount}|${firstChildId}|${lastChildId}`;
+    const isRunningFlag = isSideQ && typeof isCascadeRunning === "function" && isCascadeRunning(cid) ? 1 : 0;
+    const isPromotingFlag = isSideQ && promotingSideIds.has(cid) ? 1 : 0;
+    const fastDecorSig = `${cid}|${branchDecorRev}|${expandedFlag}|${isRunningFlag}|${isPromotingFlag}|${childCount}|${firstChildId}|${lastChildId}`;
     if (
       streamEl.dataset &&
       streamEl.dataset.branchDecorAppliedSig === fastDecorSig &&
@@ -876,7 +1000,10 @@
     // 1. Branched chat view: origin banner + (for active /btw side questions only) collapsed shared prefix & insert-to-parent
     if (banner) {
       if (branchOrigin && branchOrigin.parentCascadeId) {
+        const _t = (s) => (typeof t === "function" ? t(s) : s);
         const expanded = isSideQ && !!sharedExpandedByCascade.get(cid);
+        const isRunning = isRunningFlag === 1;
+        const isPromoting = isPromotingFlag === 1;
         const parentTitle = String(branchOrigin.parentTitle || "").trim();
         const turnNum = Number(branchOrigin.forkTurnNumber || 0);
         const originLabel = !isSideQ
@@ -888,37 +1015,72 @@
             : turnNum > 0
             ? `承接自主会话第 ${turnNum} 轮`
             : "承接自主会话上下文");
-        const sig = `${branchOrigin.parentCascadeId}|${originLabel}|${expanded ? 1 : 0}|${isSideQ ? 1 : 0}`;
+        const sig = `${branchOrigin.parentCascadeId}|${originLabel}|${expanded ? 1 : 0}|${isSideQ ? 1 : 0}|${isRunning ? 1 : 0}|${isPromoting ? 1 : 0}`;
         if (banner.getAttribute("data-sig") !== sig || banner.classList.contains("hidden")) {
           banner.setAttribute("data-sig", sig);
           banner.classList.remove("hidden");
-          const subText = isSideQ
-            ? (expanded ? "已展开共享前文" : "已共享前文上下文（默认折叠）")
-            : "点击可快速返回原会话";
-          banner.innerHTML = `
-            <div class="btw-origin-main">
-              <span class="btw-origin-icon" aria-hidden="true">${btwIconHtml(14)}</span>
-              <div class="btw-origin-text">
-                <div class="btw-origin-title">${escapeHtmlLocal(originLabel)}</div>
-                <div class="btw-origin-sub">${escapeHtmlLocal(subText)}</div>
+          banner.classList.toggle("is-side-question", isSideQ);
+          if (isSideQ) {
+            const statusText = expanded ? _t("已展开前文") : _t("前文默认折叠");
+            const promoteDisabled = isRunning || isPromoting;
+            banner.innerHTML = `
+              <div class="btw-origin-top">
+                <div class="btw-origin-main">
+                  <span class="btw-origin-icon" aria-hidden="true">${btwIconHtml(14)}</span>
+                  <div class="btw-origin-title">${escapeHtmlLocal(_t(originLabel))}</div>
+                </div>
+                <div class="btw-origin-status">${escapeHtmlLocal(statusText)}</div>
               </div>
-            </div>
-            <div class="btw-origin-actions">
-              ${isSideQ ? `<button type="button" class="btw-origin-btn accent" data-btw-action="toggle-shared">${expanded ? "收起前文" : "展开前文"}</button>` : ""}
-              <button type="button" class="btw-origin-btn" data-btw-action="return-parent">${isSideQ ? "回主会话" : "返回原会话"}</button>
-            </div>
-          `;
-          banner.querySelector('[data-btw-action="toggle-shared"]')?.addEventListener("click", () => {
-            setBoundedMap(sharedExpandedByCascade, cid, !sharedExpandedByCascade.get(cid), BRANCH_STATE_CACHE_MAX);
-            branchDecorRev++;
-            applyBranchDecorations(streamEl, cid);
-          });
-          banner.querySelector('[data-btw-action="return-parent"]')?.addEventListener("click", () => {
-            if (typeof navigateTo === "function") navigateTo("#c=" + branchOrigin.parentCascadeId);
-          });
+              <div class="btw-origin-actions is-side-question">
+                <div class="btw-origin-actions-left">
+                  <button type="button" class="btw-origin-btn" data-btw-action="toggle-shared">
+                    <span class="btw-btn-icon" aria-hidden="true">${chevronIconHtml(expanded)}</span>
+                    <span>${escapeHtmlLocal(expanded ? _t("收起前文") : _t("展开前文"))}</span>
+                  </button>
+                  <button type="button" class="btw-origin-btn" data-btw-action="return-parent">
+                    <span class="btw-btn-icon" aria-hidden="true">${returnIconHtml()}</span>
+                    <span>${escapeHtmlLocal(_t("回主会话"))}</span>
+                  </button>
+                </div>
+                <button type="button" class="btw-origin-btn primary${promoteDisabled ? " is-disabled" : ""}${isPromoting ? " is-promoting" : ""}" data-btw-action="promote-standalone"${promoteDisabled ? " disabled" : ""}>
+                  <span class="btw-btn-icon" aria-hidden="true">${isPromoting ? promoteSpinnerHtml() : promoteArrowIconHtml()}</span>
+                  <span>${escapeHtmlLocal(isPromoting ? _t("转换中…") : _t("转为独立对话"))}</span>
+                </button>
+              </div>
+            `;
+            banner.querySelector('[data-btw-action="toggle-shared"]')?.addEventListener("click", () => {
+              setBoundedMap(sharedExpandedByCascade, cid, !sharedExpandedByCascade.get(cid), BRANCH_STATE_CACHE_MAX);
+              branchDecorRev++;
+              applyBranchDecorations(streamEl, cid);
+            });
+            banner.querySelector('[data-btw-action="return-parent"]')?.addEventListener("click", () => {
+              if (typeof navigateTo === "function") navigateTo("#c=" + branchOrigin.parentCascadeId);
+            });
+            banner.querySelector('[data-btw-action="promote-standalone"]')?.addEventListener("click", () => {
+              confirmAndPromoteSideQuestion(cid, branchOrigin);
+            });
+          } else {
+            const subText = _t("点击可快速返回原会话");
+            banner.innerHTML = `
+              <div class="btw-origin-main">
+                <span class="btw-origin-icon" aria-hidden="true">${btwIconHtml(14)}</span>
+                <div class="btw-origin-text">
+                  <div class="btw-origin-title">${escapeHtmlLocal(_t(originLabel))}</div>
+                  <div class="btw-origin-sub">${escapeHtmlLocal(subText)}</div>
+                </div>
+              </div>
+              <div class="btw-origin-actions">
+                <button type="button" class="btw-origin-btn" data-btw-action="return-parent">${escapeHtmlLocal(_t("返回原会话"))}</button>
+              </div>
+            `;
+            banner.querySelector('[data-btw-action="return-parent"]')?.addEventListener("click", () => {
+              if (typeof navigateTo === "function") navigateTo("#c=" + branchOrigin.parentCascadeId);
+            });
+          }
         }
       } else {
         banner.classList.add("hidden");
+        banner.classList.remove("is-side-question");
       }
     }
 
@@ -1720,6 +1882,8 @@
     startBtwAndOpen,
     syncBranchState,
     applyBranchDecorations,
+    syncPromoteButtonState,
+    confirmAndPromoteSideQuestion,
     openMediaPreviewModal,
     clearCaches,
   };

@@ -3461,11 +3461,15 @@ func (h *Hub) handleCascadeRoutedRequest(w http.ResponseWriter, r *http.Request,
 					}
 				},
 			}
-		case r.URL.Path == "/gateway/cascade/fork" || r.URL.Path == "/gateway/btw/start":
+		case r.URL.Path == "/gateway/cascade/fork" || r.URL.Path == "/gateway/btw/start" || r.URL.Path == "/gateway/btw/promote":
 			hooks = &forwardHooks{
 				inspectBody: func(statusCode int, respBody []byte) {
 					if statusCode >= 200 && statusCode < 300 {
 						h.indexRelatedCascadesFromResponse(r.URL.Path, respBody, ownerNodeID)
+						if r.URL.Path == "/gateway/btw/promote" && cascadeID != "" {
+							h.removeCascade(cascadeID)
+							proxy.MarkDraftDeletedForCascade(cascadeID)
+						}
 						h.BumpEvents()
 					}
 				},
@@ -3683,7 +3687,7 @@ func (h *Hub) indexRelatedCascadesFromResponse(path string, respBody []byte, own
 	}
 	var ids []string
 	switch path {
-	case "/gateway/cascade/fork", "/gateway/btw/start":
+	case "/gateway/cascade/fork", "/gateway/btw/start", "/gateway/btw/promote":
 		if newCID := extractNewCascadeIDFromResponse(respBody); newCID != "" {
 			ids = append(ids, newCID)
 		}

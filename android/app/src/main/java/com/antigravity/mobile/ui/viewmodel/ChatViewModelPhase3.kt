@@ -422,3 +422,66 @@ internal fun ChatViewModel.insertConclusionIntoParent(
     prefs?.setDraftText(parentId, merged)
     onOpenParent(parentId, origin.parentTitle.orEmpty())
 }
+
+/** 将当前 `/btw` 旁路会话升级为独立会话并清理原旁路记录（对齐 Antigravity 2.39+ 桌面端 Promote 流程）。 */
+internal fun ChatViewModel.promoteSideQuestionToStandalone(
+    createWorktree: Boolean,
+    onPromoted: (cascadeId: String, title: String) -> Unit
+) {
+    val state = _uiState.value
+    val oldSideId = state.cascadeId.trim()
+    if (oldSideId.isEmpty() ||
+        oldSideId.startsWith("local_draft_") ||
+        oldSideId.startsWith("draft_") ||
+        state.isPromotingSideQuestion ||
+        state.isRunning ||
+        state.isAwaitingResponse
+    ) {
+        return
+    }
+    val parentId = state.branchOrigin?.parentCascadeId?.trim()?.takeIf { it.isNotEmpty() }
+    _uiState.value = state.copy(isPromotingSideQuestion = true)
+    viewModelScope.launch {
+        apiClient.promoteBtwSideQuestion(
+            cascadeId = oldSideId,
+            parentCascadeId = parentId,
+            createWorktree = createWorktree
+        ).onSuccess { resp ->
+            val newId = resp.cascadeId?.trim().orEmpty()
+            if (resp.ok == false || newId.isEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    isPromotingSideQuestion = false,
+                    attachmentNotice = resp.error ?: "转为独立对话失败".loc
+                )
+                return@onSuccess
+            }
+            val resolvedTitle = resp.title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: state.title.trim().takeIf { it.isNotEmpty() }
+                ?: "会话详情".loc
+            val resolvedParentId = resp.parentCascadeId?.trim()?.takeIf { it.isNotEmpty() }
+            val resolvedParentTitle = resp.parentTitle?.trim()?.takeIf { it.isNotEmpty() }
+            val promotedItem = ConversationItem(
+                id = newId,
+                title = resolvedTitle,
+                status = ConversationStatus.IDLE,
+                stepCount = maxOf(1, state.messages.size),
+                workspaceName = state.workspaceName.ifBlank { "Chat" },
+                isSubagent = false,
+                isUnread = false,
+                isSideQuestion = false,
+                branchParentId = resolvedParentId,
+                branchParentTitle = resolvedParentTitle,
+                forkStepIndex = -1
+            )
+            onConversationUpdated?.invoke(promotedItem)
+            onConversationDeleted?.invoke(oldSideId)
+            _uiState.value = _uiState.value.copy(isPromotingSideQuestion = false)
+            onPromoted(newId, resolvedTitle)
+        }.onFailure { err ->
+            _uiState.value = _uiState.value.copy(
+                isPromotingSideQuestion = false,
+                attachmentNotice = "转为独立对话失败: %s".loc(err.message.orEmpty())
+            )
+        }
+    }
+}

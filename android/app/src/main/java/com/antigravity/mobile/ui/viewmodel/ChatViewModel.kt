@@ -196,6 +196,7 @@ data class ChatUiState(
     val branchOrigin: SideQuestionOrigin? = null,
     val sideQuestions: List<SideQuestionCardItem> = emptyList(),
     val isStartingBtw: Boolean = false,
+    val isPromotingSideQuestion: Boolean = false,
     val isScheduledTask: Boolean = false,
     val loadingProgressPercent: Int = 0,
     val loadingStageLabel: String = "",
@@ -567,6 +568,7 @@ class ChatViewModel(
     val isRefreshing: StateFlow<Boolean> = _isRefreshing.asStateFlow()
 
     var onConversationUpdated: ((ConversationItem) -> Unit)? = null
+    var onConversationDeleted: ((String) -> Unit)? = null
 
     internal var wsJob: Job? = null
     internal var fetchJob: Job? = null
@@ -1070,6 +1072,7 @@ class ChatViewModel(
             activeOpenCascadeId = null
         }
         onConversationUpdated = null
+        onConversationDeleted = null
         runningFallbackPollJob?.cancel()
         runningFallbackPollJob = null
         wsJob?.cancel()

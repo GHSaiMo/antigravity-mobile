@@ -993,6 +993,8 @@ extension ChatView {
                     origin: origin,
                     hiddenCount: sharedPrefixMessages.count,
                     isExpanded: showSharedBranchContext,
+                    isRunning: viewModel.isRunning || viewModel.isAwaitingResponse,
+                    isPromoting: viewModel.isPromotingSideQuestion,
                     onToggleExpand: {
                         withAnimation(.easeInOut(duration: 0.22)) {
                             showSharedBranchContext.toggle()
@@ -1003,7 +1005,10 @@ extension ChatView {
                             name: .openConversationById,
                             object: origin.parentCascadeId
                         )
-                    }
+                    },
+                    onPromoteToStandalone: origin.isSideQuestion ? {
+                        showPromoteSideQuestionDialog = true
+                    } : nil
                 )
                 .id("BRANCH_ORIGIN_BANNER")
             }

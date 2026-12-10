@@ -2795,6 +2795,25 @@ class ConversationListViewModel(
         }
     }
 
+    fun isConversationDeleted(cascadeId: String): Boolean {
+        return cascadeId.isNotBlank() && deletedCascadeIds.contains(cascadeId)
+    }
+
+    fun removeConversationLocally(cascadeId: String) {
+        if (cascadeId.isBlank()) return
+        clearReturnedConversation(cascadeId)
+        liveActivityManager?.cancelActivity(cascadeId)
+        deletedCascadeIds.add(cascadeId)
+        prefs.recordDeletedConversation(cascadeId)
+        cacheManager?.deleteSession(cascadeId)
+        rawConversations = rawConversations.filter { it.id != cascadeId }
+        persistConversationsToCache(rawConversations)
+        applyFilter()
+        viewModelScope.launch {
+            loadConversations()
+        }
+    }
+
     fun togglePinConversation(cascadeId: String) {
         val current = rawConversations.find { it.id == cascadeId }
         if (current?.isSideQuestion == true) return

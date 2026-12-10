@@ -679,8 +679,31 @@ public struct BranchOriginBannerView: View {
     public let origin: SideQuestionOrigin
     public let hiddenCount: Int
     public let isExpanded: Bool
+    public let isRunning: Bool
+    public let isPromoting: Bool
     public let onToggleExpand: () -> Void
     public let onReturnToParent: () -> Void
+    public let onPromoteToStandalone: (() -> Void)?
+
+    public init(
+        origin: SideQuestionOrigin,
+        hiddenCount: Int,
+        isExpanded: Bool,
+        isRunning: Bool = false,
+        isPromoting: Bool = false,
+        onToggleExpand: @escaping () -> Void,
+        onReturnToParent: @escaping () -> Void,
+        onPromoteToStandalone: (() -> Void)? = nil
+    ) {
+        self.origin = origin
+        self.hiddenCount = hiddenCount
+        self.isExpanded = isExpanded
+        self.isRunning = isRunning
+        self.isPromoting = isPromoting
+        self.onToggleExpand = onToggleExpand
+        self.onReturnToParent = onReturnToParent
+        self.onPromoteToStandalone = onPromoteToStandalone
+    }
 
     private var originLabel: String {
         let title = origin.parentTitle?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -712,23 +735,18 @@ public struct BranchOriginBannerView: View {
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(.primary)
                     .lineLimit(1)
-                Spacer(minLength: 4)
+                Spacer(minLength: 6)
+                if origin.isSideQuestion {
+                    Text(isExpanded ? String(localized: "已展开前文") : String(localized: "前文默认折叠"))
+                        .font(.system(size: 11))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                }
             }
 
-            HStack(spacing: 8) {
-                Text(
-                    origin.isSideQuestion
-                        ? (isExpanded ? String(localized: "已展开共享前文") : String(localized: "已共享前文上下文（默认折叠）"))
-                        : String(localized: "点击可快速返回原会话")
-                )
-                    .font(.system(size: 11.5))
-                    .foregroundColor(.secondary)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.82)
-
-                Spacer(minLength: 4)
-
-                if origin.isSideQuestion {
+            if origin.isSideQuestion {
+                HStack(spacing: 6) {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onToggleExpand()
@@ -741,37 +759,104 @@ public struct BranchOriginBannerView: View {
                                 .lineLimit(1)
                         }
                         .fixedSize(horizontal: true, vertical: false)
-                        .foregroundColor(.indigo)
-                        .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
-                        .background(Color.indigo.opacity(0.11))
-                        .clipShape(Capsule())
-                    }
-                    .buttonStyle(.plain)
-                    .layoutPriority(1)
-                }
-
-                if !origin.parentCascadeId.isEmpty {
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        onReturnToParent()
-                    } label: {
-                        HStack(spacing: 3) {
-                            Image(systemName: "arrow.uturn.backward")
-                                .font(.system(size: 9.5, weight: .bold))
-                            Text(origin.isSideQuestion ? String(localized: "回主会话") : String(localized: "返回原会话"))
-                                .font(.system(size: 11.5, weight: .semibold))
-                                .lineLimit(1)
-                        }
-                        .fixedSize(horizontal: true, vertical: false)
                         .foregroundColor(.primary)
                         .padding(.horizontal, 9)
-                        .padding(.vertical, 4)
+                        .padding(.vertical, 5)
                         .background(Color(uiColor: .tertiarySystemFill))
                         .clipShape(Capsule())
                     }
                     .buttonStyle(.plain)
                     .layoutPriority(1)
+
+                    if !origin.parentCascadeId.isEmpty {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onReturnToParent()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                Text(String(localized: "回主会话"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundColor(.primary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(Color(uiColor: .tertiarySystemFill))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .layoutPriority(1)
+                    }
+
+                    Spacer(minLength: 4)
+
+                    if let onPromote = onPromoteToStandalone {
+                        let promoteDisabled = isRunning || isPromoting
+                        Button {
+                            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                            onPromote()
+                        } label: {
+                            HStack(spacing: 4) {
+                                if isPromoting {
+                                    ProgressView()
+                                        .controlSize(.mini)
+                                        .tint(.white)
+                                } else {
+                                    Image(systemName: "arrow.up.right.square")
+                                        .font(.system(size: 10, weight: .bold))
+                                }
+                                Text(isPromoting ? String(localized: "转换中…") : String(localized: "转为独立对话"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundColor(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.indigo)
+                            .clipShape(Capsule())
+                            .opacity(promoteDisabled ? 0.45 : 1.0)
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(promoteDisabled)
+                        .layoutPriority(2)
+                    }
+                }
+            } else {
+                HStack(spacing: 8) {
+                    Text(String(localized: "点击可快速返回原会话"))
+                        .font(.system(size: 11.5))
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+
+                    Spacer(minLength: 4)
+
+                    if !origin.parentCascadeId.isEmpty {
+                        Button {
+                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                            onReturnToParent()
+                        } label: {
+                            HStack(spacing: 3) {
+                                Image(systemName: "arrow.uturn.backward")
+                                    .font(.system(size: 9.5, weight: .bold))
+                                Text(String(localized: "返回原会话"))
+                                    .font(.system(size: 11.5, weight: .semibold))
+                                    .lineLimit(1)
+                            }
+                            .fixedSize(horizontal: true, vertical: false)
+                            .foregroundColor(.primary)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 4)
+                            .background(Color(uiColor: .tertiarySystemFill))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .layoutPriority(1)
+                    }
                 }
             }
         }

@@ -1076,3 +1076,122 @@ test("PERF-04 init.js video preview seq guard, cockpit.js idempotent initQuotaMo
   assert.equal(rectCalls, 1);
   assert.deepEqual(cssWrites[1], ["--bottom-stack-h", "149px"]);
 });
+
+test("BTW-PROMOTE v233.js renders Proposal A banner, gates while running, and promotes to standalone chat", async () => {
+  const v233Src = readWebFile("js/v233.js");
+  let running = true;
+  let sheetOpts = null;
+  let promoteFetchReq = null;
+  let navigatedHash = "";
+  let refreshCount = 0;
+
+  const bannerAttrs = new Map();
+  const bannerListeners = new Map();
+  const bannerEl = {
+    id: "btw-branch-origin-banner",
+    classList: makeClassList(["btw-branch-origin-banner", "hidden"]),
+    innerHTML: "",
+    getAttribute: (k) => bannerAttrs.get(k) ?? null,
+    setAttribute: (k, v) => bannerAttrs.set(k, String(v)),
+    querySelector: (sel) => ({
+      addEventListener: (_ev, fn) => bannerListeners.set(sel, fn),
+    }),
+  };
+  const streamEl = {
+    dataset: {},
+    parentNode: { insertBefore() {} },
+    childElementCount: 0,
+    firstElementChild: null,
+    lastElementChild: null,
+    children: [],
+    querySelectorAll: () => [],
+  };
+  const byId = new Map([
+    ["btw-branch-origin-banner", bannerEl],
+    ["messages-stream", streamEl],
+  ]);
+
+  const ctx = {
+    activeCascadeId: "side-1",
+    currentTrajectories: {
+      "side-1": { workspaceUris: ["file:///tmp/repo"] },
+    },
+    isCascadeRunning: () => running,
+    navigateTo: (h) => { navigatedHash = h; },
+    loadConversations: () => { refreshCount++; },
+    window: {
+      isRelayOrigin: () => false,
+      showToast: () => {},
+      MgyDialog: {
+        actionSheet: async (opts) => {
+          sheetOpts = opts;
+          return "worktree";
+        },
+      },
+    },
+    document: {
+      readyState: "loading",
+      addEventListener() {},
+      getElementById: (id) => byId.get(id) || null,
+      querySelector: () => null,
+    },
+    fetch: async (url, init) => {
+      promoteFetchReq = { url, body: JSON.parse(init.body) };
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          cascadeId: "standalone-99",
+          promotedFromCascadeId: "side-1",
+          parentCascadeId: "parent-1",
+        }),
+      };
+    },
+    encodeURIComponent,
+    isSafeURL: () => true,
+    Map,
+    Set,
+    Array,
+    String,
+    Number,
+    Boolean,
+    Promise,
+  };
+  vm.runInNewContext(v233Src, ctx, { filename: "web/js/v233.js#btw-promote" });
+
+  // 1. While side question is running, Proposal A banner renders with disabled promote button
+  ctx.window.V233.syncBranchState("side-1", {
+    branchOrigin: { parentCascadeId: "parent-1", parentTitle: "论文答辩", forkStepIndex: 4, forkTurnNumber: 2, isSideQuestion: true },
+    sideQuestions: [],
+  });
+  assert.equal(bannerEl.classList.contains("is-side-question"), true);
+  assert.ok(bannerEl.innerHTML.includes('data-btw-action="promote-standalone"'), "side question banner must include promote button");
+  assert.ok(bannerEl.innerHTML.includes("前文默认折叠"));
+  assert.ok(bannerEl.innerHTML.includes("disabled"), "promote button must be disabled while side question is running");
+
+  // 2. Once idle, promote button is enabled and triggers actionSheet + POST /gateway/btw/promote + navigation
+  running = false;
+  ctx.window.V233.applyBranchDecorations(streamEl, "side-1");
+  assert.equal(bannerEl.innerHTML.includes("disabled"), false, "promote button must be enabled when idle");
+
+  const onPromoteClick = bannerListeners.get('[data-btw-action="promote-standalone"]');
+  assert.equal(typeof onPromoteClick, "function");
+  await ctx.window.V233.confirmAndPromoteSideQuestion("side-1", { parentCascadeId: "parent-1", isSideQuestion: true });
+  assert.ok(sheetOpts && sheetOpts.actions.some((a) => a.id === "current") && sheetOpts.actions.some((a) => a.id === "worktree"));
+  assert.deepEqual(promoteFetchReq, {
+    url: "/gateway/btw/promote",
+    body: { cascadeId: "side-1", parentCascadeId: "parent-1", createWorktree: true },
+  });
+  assert.equal(navigatedHash, "#c=standalone-99");
+  assert.equal(refreshCount, 1);
+  assert.equal("side-1" in ctx.currentTrajectories, false, "promoted side question must be pruned from local trajectories");
+
+  // 3. Standalone promoted conversation (isSideQuestion: false) must NOT render promote button
+  ctx.activeCascadeId = "standalone-99";
+  ctx.window.V233.syncBranchState("standalone-99", {
+    branchOrigin: { parentCascadeId: "parent-1", parentTitle: "论文答辩", forkStepIndex: -1, isSideQuestion: false },
+    sideQuestions: [],
+  });
+  assert.equal(bannerEl.classList.contains("is-side-question"), false);
+  assert.equal(bannerEl.innerHTML.includes('data-btw-action="promote-standalone"'), false);
+});

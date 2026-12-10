@@ -3169,5 +3169,14 @@
   "已复制文字": "Đã sao chép văn bản",
   "翻译此条": "Dịch tin nhắn này",
   "正在翻译…": "Đang dịch…",
-  "翻译失败，请稍后重试": "Dịch thất bại, vui lòng thử lại sau"
+  "翻译失败，请稍后重试": "Dịch thất bại, vui lòng thử lại sau",
+  "前文默认折叠": "Đang thu gọn ngữ cảnh",
+  "已展开前文": "Đã mở ngữ cảnh",
+  "转为独立对话": "Chuyển thành chat riêng",
+  "转换中…": "Đang chuyển…",
+  "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Giữ toàn bộ ngữ cảnh và phản hồi của câu hỏi bên lề này để tạo cuộc trò chuyện độc lập. Bản ghi bên lề cũ sẽ tự động được dọn dẹp.",
+  "在当前工作区继续": "Tiếp tục trong workspace hiện tại",
+  "在新建 Git Worktree 中继续": "Tiếp tục trong Git Worktree mới",
+  "转为独立对话失败": "Chuyển thành chat riêng thất bại",
+  "转为独立对话失败: %s": "Chuyển thành chat riêng thất bại: %s"
 }

@@ -3173,7 +3173,17 @@
     "正在翻译…": "Menerjemahkan…",
     "翻译失败，请稍后重试": "Terjemahan gagal, silakan coba lagi nanti",
     "查看原文": "Lihat Asli",
-    "查看译文": "Lihat Terjemahan"
+    "查看译文": "Lihat Terjemahan",
+    "前文默认折叠": "Konteks dilipat",
+    "已展开前文": "Konteks dibuka",
+    "转为独立对话": "Jadikan Chat Mandiri",
+    "转换中…": "Mengonversi…",
+    "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Simpan konteks dan semua balasan pertanyaan sampingan ini sebagai percakapan mandiri. Catatan sampingan asal akan dihapus otomatis.",
+    "在当前工作区继续": "Lanjutkan di Workspace Saat Ini",
+    "在新建 Git Worktree 中继续": "Lanjutkan di Git Worktree Baru",
+    "已转为独立对话": "Berhasil dijadikan chat mandiri",
+    "转为独立对话失败": "Gagal menjadikan chat mandiri",
+    "转换失败": "Konversi gagal"
   },
   "rules": [
     [

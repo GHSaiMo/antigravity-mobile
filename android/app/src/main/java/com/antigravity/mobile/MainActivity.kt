@@ -225,6 +225,9 @@ class MainActivity : ComponentActivity() {
         chatViewModel.onConversationUpdated = { item ->
             conversationListViewModel.upsertConversation(item)
         }
+        chatViewModel.onConversationDeleted = { cid ->
+            conversationListViewModel.removeConversationLocally(cid)
+        }
         liveActivityManager.onBackgroundTaskEnded = { cid, _ ->
             lifecycleScope.launch(Dispatchers.Main) {
                 if (chatViewModel.uiState.value.cascadeId == cid) {
@@ -629,6 +632,9 @@ class MainActivity : ComponentActivity() {
                                             lastModifiedTime = existing?.lastModifiedTime,
                                             isScheduledTask = existing?.isScheduledTask == true
                                         )
+                                        if (conversationListViewModel.isConversationDeleted(cascadeId)) {
+                                            navController.popBackStack()
+                                        }
                                         navController.navigate(
                                             buildChatRoute(
                                                 cascadeId = cleanId,

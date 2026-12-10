@@ -3173,7 +3173,17 @@
     "正在翻译…": "Wird übersetzt…",
     "翻译失败，请稍后重试": "Übersetzung fehlgeschlagen, bitte später erneut versuchen",
     "查看原文": "Original anzeigen",
-    "查看译文": "Übersetzung anzeigen"
+    "查看译文": "Übersetzung anzeigen",
+    "前文默认折叠": "Kontext eingeklappt",
+    "已展开前文": "Kontext ausgeklappt",
+    "转为独立对话": "In Chat umwandeln",
+    "转换中…": "Wird umgewandelt…",
+    "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Behält den Kontext und alle Antworten dieser Nebenfrage als eigenständigen Chat. Die ursprüngliche Nebenfrage wird entfernt.",
+    "在当前工作区继续": "Im aktuellen Workspace fortfahren",
+    "在新建 Git Worktree 中继续": "In neuem Git Worktree fortfahren",
+    "已转为独立对话": "In eigenständigen Chat umgewandelt",
+    "转为独立对话失败": "Umwandlung in Chat fehlgeschlagen",
+    "转换失败": "Umwandlung fehlgeschlagen"
   },
   "rules": [
     [

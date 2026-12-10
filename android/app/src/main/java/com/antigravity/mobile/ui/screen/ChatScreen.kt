@@ -218,6 +218,7 @@ import com.antigravity.mobile.ui.viewmodel.consumeDraftForBtw
 import com.antigravity.mobile.ui.viewmodel.restoreDraftForBtw
 import com.antigravity.mobile.ui.viewmodel.startBtwAndOpen
 import com.antigravity.mobile.ui.viewmodel.insertConclusionIntoParent
+import com.antigravity.mobile.ui.viewmodel.promoteSideQuestionToStandalone
 import com.antigravity.mobile.ui.viewmodel.setConversationPermissionMode
 import com.antigravity.mobile.ui.viewmodel.setPermissionPreset
 import com.antigravity.mobile.ui.components.BranchOriginBanner
@@ -1352,6 +1353,7 @@ fun ChatScreen(
     var btwAnchorPreview by remember { mutableStateOf<String?>(null) }
     var pendingForkStepIndex by remember { mutableStateOf<Int?>(null) }
     var showSharedBranchContext by remember(cascadeId) { mutableStateOf(false) }
+    var showPromoteSideQuestionDialog by remember(cascadeId) { mutableStateOf(false) }
     var selectedGitHubPRUrl by remember { mutableStateOf<String?>(null) }
     var pendingExternalLink by remember(cascadeId, effectiveCascadeId) { mutableStateOf<PendingExternalLinkAction?>(null) }
     var pendingExternalLinkFromModal by remember(cascadeId, effectiveCascadeId) { mutableStateOf(false) }
@@ -1381,6 +1383,7 @@ fun ChatScreen(
             showBtwSheet = false
             btwAnchorStepIndex = null
             pendingForkStepIndex = null
+            showPromoteSideQuestionDialog = false
             btwAnchorPreview = null
             selectedWorkflowSubagent = null
             selectedGitHubPRUrl = null
@@ -3467,12 +3470,17 @@ fun ChatScreen(
                                         BranchOriginBanner(
                                             origin = branchOrigin,
                                             isExpanded = showSharedBranchContext,
+                                            isRunning = uiState.isRunning || uiState.isAwaitingResponse,
+                                            isPromoting = uiState.isPromotingSideQuestion,
                                             onToggleExpand = { showSharedBranchContext = !showSharedBranchContext },
                                             onReturnToParent = {
                                                 if (branchOrigin.parentCascadeId.isNotBlank()) {
                                                     onOpenConversation(branchOrigin.parentCascadeId, branchOrigin.parentTitle.orEmpty())
                                                 }
-                                            }
+                                            },
+                                            onPromoteToStandalone = if (branchOrigin.isSideQuestion) {
+                                                { showPromoteSideQuestionDialog = true }
+                                            } else null
                                         )
                                     }
                                 }
@@ -5735,6 +5743,7 @@ fun ChatScreen(
     pendingForkStepIndex?.let { forkStep ->
         val runFork: (Boolean) -> Unit = { createWorktree ->
             pendingForkStepIndex = null
+            showPromoteSideQuestionDialog = false
             val snapshot = uiState
             viewModel.forkConversationAt(forkStep, createWorktree) { newId ->
                 viewModel.prepareSession(
@@ -5780,6 +5789,63 @@ fun ChatScreen(
             confirmButton = {},
             dismissButton = {
                 TextButton(onClick = { pendingForkStepIndex = null }) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            }
+        )
+    }
+
+    if (showPromoteSideQuestionDialog) {
+        val canPromoteWithWorktree = !uiState.workspaceFolder.isNullOrBlank() ||
+            !uiState.gitBranch.isNullOrBlank() ||
+            (uiState.workspaceName.isNotBlank() && uiState.workspaceName != "Chat")
+        val runPromote: (Boolean) -> Unit = { createWorktree ->
+            showPromoteSideQuestionDialog = false
+            viewModel.promoteSideQuestionToStandalone(createWorktree) { newId, resolvedTitle ->
+                onOpenConversation(newId, resolvedTitle)
+            }
+        }
+        AlertDialog(
+            onDismissRequest = { showPromoteSideQuestionDialog = false },
+            containerColor = colors.surface,
+            title = {
+                Text(
+                    text = "转为独立对话".loc,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。".loc,
+                        fontSize = 13.sp,
+                        color = colors.textSecondary
+                    )
+                    Button(
+                        onClick = { runPromote(false) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = colors.accentIndigo,
+                            contentColor = Color.White
+                        )
+                    ) {
+                        Text("在当前工作区继续".loc)
+                    }
+                    if (canPromoteWithWorktree) {
+                        OutlinedButton(
+                            onClick = { runPromote(true) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text("在新建 Git Worktree 中继续".loc)
+                        }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showPromoteSideQuestionDialog = false }) {
                     Text("取消".loc, color = colors.textSecondary)
                 }
             }

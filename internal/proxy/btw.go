@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"regexp"
 	"strconv"
 	"strings"
@@ -745,6 +746,7 @@ func formatBtwInsertText(cascadeID, title, question, answer string) string {
 //   - POST /gateway/btw/start
 //   - POST /gateway/btw/reply
 //   - POST /gateway/btw/cancel
+//   - POST /gateway/btw/promote
 //   - GET  /gateway/btw/list?cascadeId=...
 //   - GET  /gateway/btw/status?cascadeId=...
 func (p *Proxy) HandleBtw(w http.ResponseWriter, r *http.Request) {
@@ -755,6 +757,8 @@ func (p *Proxy) HandleBtw(w http.ResponseWriter, r *http.Request) {
 		p.handleBtwReply(w, r)
 	case "/gateway/btw/cancel":
 		p.handleBtwCancel(w, r)
+	case "/gateway/btw/promote":
+		p.handleBtwPromote(w, r)
 	case "/gateway/btw/list":
 		p.handleBtwList(w, r)
 	case "/gateway/btw/status":
@@ -1335,6 +1339,262 @@ func (p *Proxy) handleBtwCancel(w http.ResponseWriter, r *http.Request) {
 	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
 		"ok":        true,
 		"cascadeId": sideID,
+	})
+}
+
+// handleBtwPromote promotes an active /btw side question into a standalone conversation
+// (aligned with Antigravity 2.39+ desktop "Continue as a New Conversation"):
+//  1. Rejects while the side question is actively running.
+//  2. Calls upstream ForkConversation(sourceCascadeId: sideID, forkAtStepIndex: -1, targetForkWorkspace).
+//  3. Inherits model/config and records fork lineage onto the true non-side-question parent.
+//  4. Deletes the ephemeral side-question cascade upstream and prunes it from parent annotations & tracker.
+func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	var req struct {
+		CascadeID       string `json:"cascadeId"`
+		ParentCascadeID string `json:"parentCascadeId"`
+		CreateWorktree  bool   `json:"createWorktree"`
+	}
+	if err := json.NewDecoder(io.LimitReader(r.Body, 256*1024)).Decode(&req); err != nil {
+		writeRPCError(w, http.StatusBadRequest, "invalid request body")
+		return
+	}
+	sideID := strings.TrimSpace(req.CascadeID)
+	if sideID == "" {
+		writeRPCError(w, http.StatusBadRequest, "cascadeId is required")
+		return
+	}
+
+	port, token := p.ActiveUpstream()
+	parentID := strings.TrimSpace(req.ParentCascadeID)
+	originalParentID := ""
+	if entry, ok := defaultBtwTracker.getSide(sideID); ok {
+		if parentID == "" {
+			parentID = strings.TrimSpace(entry.ParentCascadeID)
+		}
+	}
+
+	// Best-effort inspect side trajectory to block promotion while running and resolve the true
+	// non-side-question ancestor (matching Antigravity desktop's parentReferences resolution).
+	if port > 0 {
+		if rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(r.Context(), sideID, port, token, 1500*time.Millisecond); err == nil && rawResp != nil {
+			if rawResp.Status == "CASCADE_RUN_STATUS_RUNNING" {
+				writeRPCError(w, http.StatusConflict, i18n.T16For(
+					i18n.ResolveLang(resolveRequestUILang(r)),
+					"旁路对话正在生成中，请等待完成后再转为独立对话",
+					"旁路對話正在生成中，請等待完成後再轉為獨立對話",
+					"Cannot continue as a new conversation while the side question is still running",
+					"サイド質問の生成中は独立した会話に変換できません。完了後にお試しください",
+					"Yan soru çalışırken yeni sohbete dönüştürülemez",
+					"Không thể chuyển thành hội thoại độc lập khi câu hỏi phụ đang chạy",
+					"사이드 질문이 생성 중일 때는 독립 대화로 전환할 수 없습니다",
+					"Não é possível continuar como nova conversa enquanto a pergunta paralela está em execução",
+					"Нельзя преобразовать в отдельный диалог, пока побочный вопрос выполняется",
+					"No se puede continuar como nueva conversación mientras la pregunta paralela sigue ejecutándose",
+					"Kann nicht in eine eigenständige Unterhaltung umgewandelt werden, solange die Nebenfrage läuft",
+					"Impossible de convertir en conversation indépendante pendant que la question annexe est en cours",
+					"Tidak dapat dijadikan percakapan mandiri saat pertanyaan sampingan masih berjalan",
+					"ไม่สามารถเปลี่ยนเป็นบทสนทนาอิสระได้ในขณะที่คำถามแยกกำลังทำงาน",
+					"Impossibile convertire in conversazione autonoma mentre la domanda a parte è in esecuzione",
+					"Nie można przekształcić w osobną rozmowę, gdy pytanie poboczne nadal działa",
+				))
+				return
+			}
+			for i := len(rawResp.Trajectory.ParentReferences) - 1; i >= 0; i-- {
+				ref := rawResp.Trajectory.ParentReferences[i]
+				refCID := strings.TrimSpace(ref.ConversationID)
+				if refCID == "" || refCID == sideID {
+					continue
+				}
+				if parentID == "" {
+					parentID = refCID
+				}
+				if originalParentID == "" && ref.TrajectoryType != "CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION" {
+					originalParentID = refCID
+				}
+			}
+		}
+	}
+	if originalParentID == "" {
+		originalParentID = parentID
+	}
+
+	target := "FORK_TARGET_CURRENT_WORKSPACE"
+	if req.CreateWorktree {
+		target = "FORK_TARGET_NEW_WORKTREE"
+	}
+	forkPayload := map[string]interface{}{
+		"sourceCascadeId":     sideID,
+		"forkAtStepIndex":     -1,
+		"targetForkWorkspace": target,
+	}
+	forkCtx, forkCancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer forkCancel()
+	body, status, err := p.callUpstreamRPC(forkCtx, "ForkConversation", forkPayload)
+	if err != nil {
+		annotateUpstreamErrorHeader(w.Header(), status, []byte(err.Error()))
+		writeRPCError(w, status, err.Error())
+		return
+	}
+	if status != http.StatusOK {
+		annotateUpstreamErrorHeader(w.Header(), status, body)
+		writeRPCError(w, status, strings.TrimSpace(string(body)))
+		return
+	}
+
+	var resp map[string]interface{}
+	if err := json.Unmarshal(body, &resp); err != nil {
+		writeRPCError(w, http.StatusBadGateway, "upstream ForkConversation response decode failed")
+		return
+	}
+	newCID, _ := resp["newCascadeId"].(string)
+	if newCID == "" {
+		newCID, _ = resp["cascadeId"].(string)
+	}
+	if newCID == "" {
+		newCID, _ = resp["cascade_id"].(string)
+	}
+	newCID = strings.TrimSpace(newCID)
+	if newCID == "" {
+		writeRPCError(w, http.StatusBadGateway, "upstream ForkConversation returned empty cascadeId")
+		return
+	}
+
+	// Capture display title of the side question before deleting it so clients can
+	// display an immediate header title when navigating to the promoted standalone chat.
+	promotedTitle := ""
+	if entry, ok := defaultBtwTracker.getSide(sideID); ok {
+		promotedTitle = strings.TrimSpace(entry.Title)
+	}
+	if promotedTitle == "" {
+		promotedTitle = strings.TrimSpace(getCachedCascadeTitleAny(sideID))
+	}
+	if promotedTitle == "" && port > 0 {
+		promotedTitle = strings.TrimSpace(p.lookupCascadeTitle(sideID, port, token))
+	}
+
+	// Inherit model & cascade config from the side question onto the newly promoted conversation.
+	sideModel, sideCfg := GetCascadeModel(sideID)
+	var cfgBytes json.RawMessage
+	if len(sideCfg) > 0 {
+		cfgBytes = sideCfg
+	} else if port > 0 {
+		if cfg := p.GetCascadeConfig(sideID, port, token); len(cfg) > 0 {
+			cfgBytes = cfg
+		}
+	}
+	if sideModel != "" || len(cfgBytes) > 0 {
+		SetCascadeModel(newCID, sideModel, cfgBytes)
+	}
+	if promotedTitle != "" {
+		setCachedCascadeTitle(newCID, promotedTitle)
+	}
+
+	originalParentTitle := ""
+	if originalParentID != "" && originalParentID != newCID {
+		if port > 0 {
+			originalParentTitle = p.lookupCascadeTitle(originalParentID, port, token)
+		}
+		if originalParentTitle == "" {
+			originalParentTitle = getCachedCascadeTitleAny(originalParentID)
+		}
+		recordForkLineage(newCID, originalParentID, originalParentTitle, -1, req.CreateWorktree)
+	}
+
+	// Clean up the ephemeral side question (mirroring Antigravity desktop A9c cleanup):
+	// snapshot sibling side questions on parent BEFORE pruning so desktop-created siblings stay intact.
+	var keepSideIDs []string
+	keepSideTitles := make(map[string]string)
+	hasParentAnnotationUpdate := false
+	if parentID != "" && port > 0 {
+		if rawAll, errAll := p.fetchAllTrajectoriesRaw(forkCtx, port, token); errAll == nil {
+			var parsed struct {
+				Summaries map[string]parsedSummaryForBtw `json:"trajectorySummaries"`
+			}
+			if json.Unmarshal(rawAll, &parsed) == nil {
+				if parentSum, ok := parsed.Summaries[parentID]; ok {
+					for _, sid := range parentSum.Annotations.SideQuestionCascadeIDs {
+						if sid == "" || sid == sideID || IsDeletedCascade(sid) {
+							continue
+						}
+						keepSideIDs = append(keepSideIDs, sid)
+						if t := strings.TrimSpace(parentSum.Annotations.SideQuestionTitles[sid]); t != "" {
+							keepSideTitles[sid] = t
+						}
+					}
+					hasParentAnnotationUpdate = true
+				}
+			}
+		}
+	}
+
+	RecordDeletedCascade(sideID)
+	defaultBtwTracker.remove(sideID)
+	p.liveTextTranslator.PurgeCascade(sideID)
+	ClearTrajectoryCache(sideID)
+	ClearTrajectoryCache(newCID)
+	ClearCascadeMuted(sideID)
+	ClearCascadeRevertEpoch(sideID)
+	ClearAttentionDismissed(sideID, "all")
+	ClearManagedQueueStateForCascade(sideID)
+	p.summariesHub.DeleteEntry(sideID)
+	p.MarkDraftDeletedForCascade(sideID)
+
+	// Delete the ephemeral side-question trajectory upstream and prune parent annotations.
+	cleanupCtx, cleanupCancel := context.WithTimeout(context.WithoutCancel(r.Context()), 5*time.Second)
+	defer cleanupCancel()
+	if delBody, delCode, delErr := p.callUpstreamRPC(cleanupCtx, "DeleteCascadeTrajectory", map[string]interface{}{
+		"cascadeId": sideID,
+	}); delErr == nil && delCode >= 500 && cascadeIDRe.MatchString(sideID) && isBrainDirNotEmptyDeleteError(delBody, sideID) {
+		if brainDir := p.resolveAntigravitySubPath("brain", sideID); brainDir != "" {
+			if rmErr := os.RemoveAll(brainDir); rmErr == nil {
+				_, _, _ = p.callUpstreamRPC(cleanupCtx, "DeleteCascadeTrajectory", map[string]interface{}{
+					"cascadeId": sideID,
+				})
+			}
+		}
+	}
+	if parentID != "" {
+		if !hasParentAnnotationUpdate {
+			entries := defaultBtwTracker.listForParent(parentID)
+			for _, e := range entries {
+				if e.CascadeID == "" || e.CascadeID == sideID || IsDeletedCascade(e.CascadeID) {
+					continue
+				}
+				keepSideIDs = append(keepSideIDs, e.CascadeID)
+				if e.Title != "" {
+					keepSideTitles[e.CascadeID] = e.Title
+				}
+			}
+		}
+		if keepSideIDs == nil {
+			keepSideIDs = []string{}
+		}
+		_, _, _ = p.callUpstreamRPC(cleanupCtx, "UpdateConversationAnnotations", map[string]interface{}{
+			"cascadeId":        parentID,
+			"mergeAnnotations": true,
+			"annotations": map[string]interface{}{
+				"sideQuestionCascadeIds": keepSideIDs,
+				"sideQuestionTitles":     keepSideTitles,
+			},
+		})
+		p.notifyStreamTouch(parentID)
+	}
+
+	p.invalidateAllTrajectories()
+	p.notifyStreamTouch(newCID)
+
+	writeJSONStatus(w, http.StatusOK, map[string]interface{}{
+		"ok":                    true,
+		"cascadeId":             newCID,
+		"title":                 promotedTitle,
+		"promotedFromCascadeId": sideID,
+		"parentCascadeId":       originalParentID,
+		"parentTitle":           originalParentTitle,
+		"createWorktree":        req.CreateWorktree,
 	})
 }
 

@@ -3169,5 +3169,14 @@
   "已复制文字": "Skopiowano tekst",
   "翻译此条": "Przetłumacz wiadomość",
   "正在翻译…": "Tłumaczenie…",
-  "翻译失败，请稍后重试": "Tłumaczenie nie powiodło się, spróbuj ponownie później"
+  "翻译失败，请稍后重试": "Tłumaczenie nie powiodło się, spróbuj ponownie później",
+  "前文默认折叠": "Kontekst zwinięty",
+  "已展开前文": "Kontekst rozwinięty",
+  "转为独立对话": "Zmień w czat",
+  "转换中…": "Konwertowanie…",
+  "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Zachowuje kontekst i wszystkie odpowiedzi tego pytania pobocznego jako osobny czat. Pierwotny wątek poboczny zostanie usunięty.",
+  "在当前工作区继续": "Kontynuuj w bieżącym obszarze",
+  "在新建 Git Worktree 中继续": "Kontynuuj w nowym Git Worktree",
+  "转为独立对话失败": "Nie udało się przekształcić w czat",
+  "转为独立对话失败: %s": "Nie udało się przekształcić w czat: %s"
 }

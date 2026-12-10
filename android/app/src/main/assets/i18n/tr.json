@@ -3169,5 +3169,14 @@
   "已复制文字": "Metin kopyalandı",
   "翻译此条": "Bu Mesajı Çevir",
   "正在翻译…": "Çevriliyor…",
-  "翻译失败，请稍后重试": "Çeviri başarısız oldu, lütfen daha sonra tekrar deneyin"
+  "翻译失败，请稍后重试": "Çeviri başarısız oldu, lütfen daha sonra tekrar deneyin",
+  "前文默认折叠": "Bağlam daraltıldı",
+  "已展开前文": "Bağlam genişletildi",
+  "转为独立对话": "Bağımsız Sohbete Dönüştür",
+  "转换中…": "Dönüştürülüyor…",
+  "保留当前旁路上下文与全部回复并创建独立会话，原旁路记录将自动清理。": "Bu yan sorunun bağlamını ve tüm yanıtlarını bağımsız bir sohbete dönüştürür. Orijinal yan kayıt otomatik olarak temizlenir.",
+  "在当前工作区继续": "Mevcut Çalışma Alanında Devam Et",
+  "在新建 Git Worktree 中继续": "Yeni Git Worktree İçinde Devam Et",
+  "转为独立对话失败": "Bağımsız sohbete dönüştürülemedi",
+  "转为独立对话失败: %s": "Bağımsız sohbete dönüştürülemedi: %s"
 }

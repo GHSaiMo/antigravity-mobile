@@ -19,6 +19,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.PlatformTextStyle
@@ -510,6 +511,9 @@ fun BranchOriginBanner(
     isExpanded: Boolean,
     onToggleExpand: () -> Unit,
     onReturnToParent: () -> Unit,
+    isRunning: Boolean = false,
+    isPromoting: Boolean = false,
+    onPromoteToStandalone: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
@@ -554,74 +558,149 @@ fun BranchOriginBanner(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-        }
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Text(
-                text = if (isSideQ) {
-                    if (isExpanded) "已展开共享前文".loc else "已共享前文上下文（默认折叠）".loc
-                } else {
-                    "点击可快速返回原会话".loc
-                },
-                color = colors.textSecondary,
-                fontSize = 11.5.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
             if (isSideQ) {
+                Text(
+                    text = if (isExpanded) "已展开前文".loc else "前文默认折叠".loc,
+                    color = colors.textSecondary,
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+        }
+        if (isSideQ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(999.dp))
-                        .background(colors.accentIndigo.copy(alpha = 0.12f))
+                        .background(colors.surfaceVariant)
                         .clickable(onClick = onToggleExpand)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
                         contentDescription = null,
-                        tint = colors.accentIndigo,
+                        tint = colors.textPrimary,
                         modifier = Modifier.size(13.dp)
                     )
                     Text(
                         text = if (isExpanded) "收起前文".loc else "展开前文".loc,
-                        color = colors.accentIndigo,
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        softWrap = false
-                    )
-                }
-            }
-            if (origin.parentCascadeId.isNotBlank()) {
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(colors.surfaceVariant)
-                        .clickable(onClick = onReturnToParent)
-                        .padding(horizontal = 9.dp, vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(3.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.SubdirectoryArrowLeft,
-                        contentDescription = null,
-                        tint = colors.textPrimary,
-                        modifier = Modifier.size(12.dp)
-                    )
-                    Text(
-                        text = if (isSideQ) "回主会话".loc else "返回原会话".loc,
                         color = colors.textPrimary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         softWrap = false
                     )
+                }
+                if (origin.parentCascadeId.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.surfaceVariant)
+                            .clickable(onClick = onReturnToParent)
+                            .padding(horizontal = 9.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SubdirectoryArrowLeft,
+                            contentDescription = null,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "回主会话".loc,
+                            color = colors.textPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.weight(1f))
+                if (onPromoteToStandalone != null) {
+                    val promoteDisabled = isRunning || isPromoting
+                    Row(
+                        modifier = Modifier
+                            .alpha(if (promoteDisabled) 0.45f else 1f)
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.accentIndigo)
+                            .clickable(enabled = !promoteDisabled, onClick = onPromoteToStandalone)
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        if (isPromoting) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(11.dp),
+                                strokeWidth = 1.6.dp,
+                                color = Color.White
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                        Text(
+                            text = if (isPromoting) "转换中…".loc else "转为独立对话".loc,
+                            color = Color.White,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+        } else {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Text(
+                    text = "点击可快速返回原会话".loc,
+                    color = colors.textSecondary,
+                    fontSize = 11.5.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                if (origin.parentCascadeId.isNotBlank()) {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(colors.surfaceVariant)
+                            .clickable(onClick = onReturnToParent)
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.SubdirectoryArrowLeft,
+                            contentDescription = null,
+                            tint = colors.textPrimary,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = "返回原会话".loc,
+                            color = colors.textPrimary,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
             }
         }

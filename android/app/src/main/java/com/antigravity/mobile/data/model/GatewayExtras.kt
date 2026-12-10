@@ -145,6 +145,18 @@ data class BtwStartResponse(
 )
 
 @Serializable
+data class BtwPromoteResponse(
+    val ok: Boolean? = null,
+    val cascadeId: String? = null,
+    val title: String? = null,
+    val promotedFromCascadeId: String? = null,
+    val parentCascadeId: String? = null,
+    val parentTitle: String? = null,
+    val createWorktree: Boolean? = null,
+    val error: String? = null
+)
+
+@Serializable
 data class BtwListResponse(
     val parentCascadeId: String? = null,
     val items: List<BtwSideQuestionEntry> = emptyList()
