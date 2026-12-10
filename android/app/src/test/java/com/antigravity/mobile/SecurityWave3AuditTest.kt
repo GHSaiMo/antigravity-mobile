@@ -118,7 +118,9 @@ class SecurityWave3AuditTest {
             // 3. Stray </head> closes implicit <head>, causing second <head> to be ignored in after-head mode
             """</head><head><script>fetch("https://evil.example/3")</script></head>""",
             // 4. HTML5 DOCTYPE terminates at first '>' even inside quotes
-            """<!DOCTYPE html "><script>fetch("https://evil.example/4")</script>"><head></head>"""
+            """<!DOCTYPE html "><script>fetch("https://evil.example/4")</script>"><head></head>""",
+            // 5. Stray '<' before '<head>' emits a character token that implicitly opens <body> in HTML5
+            """<<head><script>fetch("https://evil.example/5")</script></head>"""
         )
 
         for (payload in bypasses) {
@@ -157,6 +159,10 @@ class SecurityWave3AuditTest {
         assertTrue(
             "SharedOkHttpClient.root MUST register LanCleartextSecurityInterceptor as a network interceptor to block 3xx HTTP downgrades",
             hasNetworkCleartextGuard
+        )
+        assertFalse(
+            "SharedOkHttpClient.root MUST disable followSslRedirects to block HTTPS->HTTP downgrade/SSRF redirects",
+            SharedOkHttpClient.root.followSslRedirects
         )
     }
 
@@ -448,17 +454,24 @@ class SecurityWave3AuditTest {
     @Test
     fun agentEmbedSecurityPolicy_blocksCrossServerMcpAndLocalSchemesWhileAllowingUiWidget() {
         assertEquals("other-server", AgentEmbedSecurityPolicy.extractExplicitMcpServer("mcp://other-server/secrets"))
+        assertEquals("other-server", AgentEmbedSecurityPolicy.extractExplicitMcpServer("mcp://other-server/my secret"))
         assertEquals("other-server", AgentEmbedSecurityPolicy.extractExplicitMcpServer("ui://widget/index.html?serverName=other-server"))
+        assertEquals("other-server", AgentEmbedSecurityPolicy.extractExplicitMcpServer("ui://widget/my file?serverName=other-server"))
         // Legitimate ui://<widget-id> must not falsely treat widget ID as serverName.
         assertEquals("", AgentEmbedSecurityPolicy.extractExplicitMcpServer("ui://weather-widget/index.html"))
+        assertEquals("", AgentEmbedSecurityPolicy.extractExplicitMcpServer("ui://weather-widget/my file"))
 
         assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("file:///etc/passwd", "weather-mcp"))
+        assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("file:/etc/passwd", "weather-mcp"))
         assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("content://com.antigravity.mobile.fileprovider/cache/x", "weather-mcp"))
         assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("data:text/html,<script>alert(1)</script>", "weather-mcp"))
         assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("javascript:alert(1)", "weather-mcp"))
         assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("mcp://other-server/secrets", "weather-mcp"))
+        assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("mcp://other-server/my secret", "weather-mcp"))
+        assertFalse(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("ui://widget/my file?serverName=other-server", "weather-mcp"))
         assertTrue(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("mcp://weather-mcp/docs/forecast", "weather-mcp"))
         assertTrue(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("ui://weather-widget/index.html", "weather-mcp"))
+        assertTrue(AgentEmbedSecurityPolicy.isAllowedResourceReadUri("ui://weather-widget/my file", "weather-mcp"))
     }
 
     // --- SEC-08: DiagnosticLogStore antigravity://pair Redaction ---

@@ -582,22 +582,26 @@ internal object AgentEmbedSecurityPolicy {
     /**
      * Extracts an explicit server override from `?serverName=` / `?server=` OR from an `mcp://<server>/...`
      * host (never treats `ui://<widget-id>` host as a server name since MCP Apps widget IDs can differ from
-     * the hosting server name). Uses java.net.URI so pure-JVM unit tests can exercise it without Robolectric.
+     * the hosting server name). Parses raw URI strings directly so spaces or unencoded path characters
+     * never cause strict `java.net.URI` parsing to fail open.
      */
-    fun extractExplicitMcpServer(rawUri: String): String {
+    fun extractExplicitMcpServer(rawUri: String, depth: Int = 0): String {
+        if (depth > 4) return ""
         val clean = rawUri.trim().trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
         if (clean.isEmpty()) return ""
-        val parsed = runCatching { java.net.URI(clean) }.getOrNull() ?: return ""
-        val query = parsed.rawQuery.orEmpty()
-        if (query.isNotEmpty()) {
+        val withoutFragment = clean.substringBefore('#')
+        val qIdx = withoutFragment.indexOf('?')
+        if (qIdx >= 0 && qIdx + 1 < withoutFragment.length) {
+            val query = withoutFragment.substring(qIdx + 1)
             val params = query.split('&')
             for (pair in params) {
                 val eq = pair.indexOf('=')
                 if (eq <= 0) continue
-                val key = pair.substring(0, eq)
+                val key = pair.substring(0, eq).trim()
+                val rawVal = pair.substring(eq + 1)
                 val value = runCatching {
-                    java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
-                }.getOrDefault(pair.substring(eq + 1)).trim()
+                    java.net.URLDecoder.decode(rawVal, "UTF-8")
+                }.getOrDefault(rawVal).trim()
                 if ((key == "serverName" || key == "server") && value.isNotEmpty()) {
                     return value
                 }
@@ -605,32 +609,42 @@ internal object AgentEmbedSecurityPolicy {
             for (pair in params) {
                 val eq = pair.indexOf('=')
                 if (eq <= 0) continue
-                val key = pair.substring(0, eq)
+                val key = pair.substring(0, eq).trim()
                 if (key == "uri" || key == "appUri") {
+                    val rawVal = pair.substring(eq + 1)
                     val nested = runCatching {
-                        java.net.URLDecoder.decode(pair.substring(eq + 1), "UTF-8")
-                    }.getOrDefault(pair.substring(eq + 1)).trim()
+                        java.net.URLDecoder.decode(rawVal, "UTF-8")
+                    }.getOrDefault(rawVal).trim()
                     if (nested.isNotEmpty()) {
-                        val extracted = extractExplicitMcpServer(nested)
+                        val extracted = extractExplicitMcpServer(nested, depth + 1)
                         if (extracted.isNotEmpty()) return extracted
                     }
                 }
             }
         }
-        if (parsed.scheme?.equals("mcp", ignoreCase = true) == true) {
-            val host = parsed.host?.trim().orEmpty()
+        val basePart = if (qIdx >= 0) withoutFragment.substring(0, qIdx) else withoutFragment
+        if (basePart.startsWith("mcp://", ignoreCase = true)) {
+            val afterScheme = basePart.substring(6)
+            val authority = afterScheme.substringBefore('/').substringBefore('\\').trim()
+            val hostPart = authority.substringAfterLast('@')
+            val host = if (hostPart.startsWith("[")) {
+                hostPart.substringBefore(']') + "]"
+            } else {
+                hostPart.substringBefore(':')
+            }.trim()
             if (host.isNotEmpty()) return host
         }
         return ""
     }
 
     /**
-     * Rejects dangerous local/script schemes (`file:`, `content:`, `javascript:`, `data:`, `intent:`)
-     * and cross-server MCP resource URIs before forwarding `resources/read` to the gateway.
+     * Rejects dangerous local/script schemes (`file:`, `content:`, `javascript:`, `data:`, `intent:`),
+     * control characters, and cross-server MCP resource URIs before forwarding `resources/read` to the gateway.
      */
     fun isAllowedResourceReadUri(rawUri: String, boundServer: String): Boolean {
         val clean = rawUri.trim().trim('`', '"', '\'', '(', ')', '[', ']', '<', '>')
         if (clean.isEmpty() || boundServer.isBlank()) return false
+        if (clean.any { it.isISOControl() }) return false
         val colonIdx = clean.indexOf(':')
         if (colonIdx > 0) {
             val scheme = clean.substring(0, colonIdx).lowercase()

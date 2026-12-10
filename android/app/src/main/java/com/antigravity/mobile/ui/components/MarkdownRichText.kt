@@ -189,7 +189,7 @@ internal object RichTextRenderCache {
             inlineMathImages = inlineMathImages,
             fontScale = fontScale
         )
-        if (cacheResult) {
+        if (cacheResult && computed.inlineContent.keys.none { it.startsWith("math_") }) {
             synchronized(map) {
                 map[key] = computed
             }

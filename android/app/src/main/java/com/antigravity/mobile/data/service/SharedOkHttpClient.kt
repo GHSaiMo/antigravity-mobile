@@ -26,6 +26,9 @@ object SharedOkHttpClient {
             .connectionPool(connectionPool)
             .dispatcher(dispatcher)
             .dns(CloudflareOptimizedDns)
+            // Block cross-scheme SSL downgrade redirects (e.g. https://public -> http://127.0.0.1/LAN)
+            // across all derived clients (ApiClient, ConnectionManager, AgentEmbedView, WebSockets, updater).
+            .followSslRedirects(false)
             // Enforce LAN/Tailscale-only cleartext policy on EVERY network hop (including 3xx redirects
             // and clients built directly from SharedOkHttpClient like AppUpdateInstaller / AgentEmbedView).
             .addNetworkInterceptor(LanCleartextSecurityInterceptor())

@@ -516,9 +516,11 @@ internal object GenerativeUIHtmlHelper {
             }
 
             // 6. Opening tag <tagName ...>
+            // In HTML5, a `<` not followed by an ASCII letter, `!`, `?`, or `/` emits a literal `<`
+            // character token that implicitly opens `<body>`, causing any later `<head>` and CSP `<meta>`
+            // to be ignored. Stop scanning immediately so CSP is prepended before the token.
             if (!isAsciiLetter(nextCh)) {
-                i = lt + 1
-                continue
+                break
             }
             var nameEnd = lt + 1
             while (nameEnd < len &&

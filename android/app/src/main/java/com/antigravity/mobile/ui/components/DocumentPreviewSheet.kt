@@ -1299,11 +1299,9 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
 
     DisposableEffect(file) {
         onDispose {
-            slides.forEach { slide ->
-                slide.bitmap?.let { bmp ->
-                    if (!bmp.isRecycled) runCatching { bmp.recycle() }
-                }
-            }
+            // Release Compose state references without synchronously recycling published bitmaps,
+            // avoiding RenderThread/HWUI "Canvas: trying to use a recycled bitmap" crashes during
+            // dismiss animations; on API 26+ NativeAllocationRegistry reclaims pixels automatically.
             slides = emptyList()
         }
     }
