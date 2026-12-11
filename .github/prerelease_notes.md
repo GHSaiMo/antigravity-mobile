@@ -5,7 +5,7 @@
 >   - 已安装用户：`mgy update --beta`（后续发布 `v1.3.5` 正式版后运行 `mgy update` 即可无缝升回正式版）
 >   - 首次一键安装（macOS / Linux）：`MGY_CHANNEL=beta curl -fsSL https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.sh | bash`
 >   - 首次一键安装（Windows PowerShell）：`$env:MGY_CHANNEL="beta"; irm https://raw.githubusercontent.com/GHSaiMo/antigravity-mobile/main/scripts/install.ps1 | iex`
-> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.5-beta.1.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=78`；测试版内置自动追踪滚动 Beta 更新，待 `v1.3.5` 正式版发布后自动平滑切回正式版）。
+> - **Android 测试安装**：直接下载下方 `Multigravity-v1.3.5-beta.1.apk` 覆盖安装（沿用正式版私有签名密钥，`versionCode=79`；测试版内置自动追踪滚动 Beta 更新，待 `v1.3.5` 正式版发布后自动平滑切回正式版）。
 > - **iOS 测试与自签安装**（`1.3.5 Build 92`）：
 >   - **推荐**：加入 **[TestFlight 公开测试](https://testflight.apple.com/join/YM7f4aSK)**（`1.3.5 Build 92` 已提交 Beta 审核，过审后即可直接更新；在此之前仅需升级本版电脑端网关即可为 App Store `1.3.4 Build 91` 与 TestFlight `Build 90` 立即止血）；
 >   - **自签 / 巨魔侧载**：下载下方 `Multigravity-v1.3.5-beta.1-unsigned.ipa`（`1.3.5 Build 92`，已彻底根除 iOS 27.2.0 `Date.>=` 崩溃并含全 17 语种；自签包不含官方远程 APNs 推送）。
@@ -21,6 +21,11 @@
   - **iOS 客户端根治（`1.3.5 Build 92`）**：将 `ConversationItem.init` 与 `ChatViewModel.filterActiveRevertFloor` 中全部 `Date.>=` 替换为 `timeIntervalSinceReferenceDate >=`，彻底绕开 Xcode 27.2 SDK `@backDeployed(before: iOS 27.2)` 弱链接符号在 iOS 27.2.0 上空指针跳转引发的 `SIGKILL / CODESIGNING 0x2` 崩溃，并在显式 WebSocket / `HTTP11Codec` `User-Agent` 中补齐 `CFBundleVersion`。
 - **修复上传 `.xlsx` 等非原生多模态附件触发 Gemini HTTP 400 并锁死会话**：
   - 收紧网关 `supportsNativeAttachment` 原生多模态白名单（仅光栅图片、PDF 与受支持音视频进入 `media` 字段），`.xlsx` / `.docx` / `.csv` / `.zip` / `.md` 等格式仅在提示词中注入本机 `Inbox` 路径，不再写入上游不支持的 `file://` URI；同步按 RFC 8089 规范化 Windows `file://` 路径转换。
+
+### 🤖 Android 稳定性与生命周期修复（`versionCode 79`）
+
+- **彻底修复从聊天页退回列表再进其他聊天 8 秒后断连并永久卡在“工作中”（Fixes #149）**：将 `ChatViewModel` 的 App 级前后台检测从 `ChatScreen` 路由级 `NavBackStackEntry` 迁至 `MainActivity`（带 `!isChangingConfigurations` 防旋转误触发），在 `resetSession()` / `prepareSession()` / `initSession()` 中复位 `isAppInBackground` 并取消遗留的 `backgroundDisconnectJob`（绑定 `sessionGeneration` 防跨会话误杀），同时在退出聊天页返回列表时显式释放旧 WebSocket 与兜底轮询；
+- **修复多主机 / 切号场景的 ANR、主线程卡顿与跨主机故障转移串台**：异步化主机与账号切换链路并收紧状态隔离，避免并发探活与故障转移泄漏到新主机。
 
 ### 🧊 iOS 27 稳定性与导航卡死治理
 
@@ -40,7 +45,7 @@
 
 > - **Permanent Beta Channel**: [`releases/tag/beta`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta) — completely isolated from Stable (`/releases/latest`, Homebrew, WinGet, and stable in-app updaters).
 > - **Gateway CLI**: run `mgy update --beta` (recommended immediately if you hit iOS 27.2.0 home-screen crashes or `.xlsx` HTTP 400 errors; run `mgy update` once `v1.3.5` Stable ships to return seamlessly to Stable).
-> - **Android**: install `Multigravity-v1.3.5-beta.1.apk` below (same private release signing key, `versionCode=78`; beta builds auto-track rolling betas in-app and transition back to Stable automatically).
+> - **Android**: install `Multigravity-v1.3.5-beta.1.apk` below (same private release signing key, `versionCode=79`; beta builds auto-track rolling betas in-app and transition back to Stable automatically).
 > - **iOS (`1.3.5 Build 92`)**: submitted to **[TestFlight Public Beta](https://testflight.apple.com/join/YM7f4aSK)** (awaiting Apple Beta Review; upgrading your desktop gateway to `v1.3.5-beta.1` immediately shields App Store `1.3.4 Build 91` and TestFlight `Build 90` in the meantime), or sideload `Multigravity-v1.3.5-beta.1-unsigned.ipa` below.
 
 ### 🔥 Urgent Compatibility Fixes: iOS 27.2.0 Crash Shield & `.xlsx` HTTP 400 Fix
@@ -50,6 +55,11 @@
   - **iOS Client Root Fix (`1.3.5 Build 92`)**: Replaces `Date.>=` with `timeIntervalSinceReferenceDate >=` in `ConversationItem.init` and `ChatViewModel.filterActiveRevertFloor` to avoid Xcode 27.2 SDK's weak-linked `@backDeployed(before: iOS 27.2)` `_$s10Foundation4DateV2geoiySbAC_ACtFZ` NULL-jump `SIGKILL` (`CODESIGNING 0x2`) on iOS 27.2.0, and includes `CFBundleVersion` in explicit WebSocket/`HTTP11Codec` User-Agent headers.
 - **Native Multimodal Attachment Allowlist (Fixes `.xlsx` Gemini HTTP 400 Session Lockouts)**:
   - Restricts `supportsNativeAttachment` to Antigravity 2.39 / Gemini native multimodal formats (raster images, PDF, supported audio/video) so `.xlsx`, `.docx`, `.csv`, `.zip`, `.md`, etc. are passed strictly as prompt-text Inbox paths without attaching unsupported `file://` URIs into `media`; normalizes Windows staged media URIs with RFC 8089 `filePathToURI` / `uriToFilePath`.
+
+### 🤖 Android Stability & Lifecycle Fixes (`versionCode 79`)
+
+- **Fixed Chat → ConversationList → New Chat WebSocket Disconnect & Permanent "工作中" Stall (Fixes #149)**: Moved app-level background/foreground signaling for `ChatViewModel` from `ChatScreen`'s route-scoped `NavBackStackEntry` lifecycle to `MainActivity` (`onStop` guarded by `!isChangingConfigurations` / `onResume`), cleared `isAppInBackground` and cancelled orphaned `backgroundDisconnectJob` timers in `resetSession()` / `prepareSession()` / `initSession()` (guarded by `sessionGeneration` + `targetCascadeId`), and cleanly detached the chat WebSocket and fallback poller on route exit without leaking background state.
+- **Prevented ANR, Main-Thread Stalls & Cross-Host Failover Leakage on Host/Account Switch**: Hardened multi-host and account switching concurrency so background probes and failovers cannot stall the UI thread or leak across hosts.
 
 ### 🧊 iOS 27 Stability & Navigation Hardening
 
