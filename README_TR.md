@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <b>Türkçe</b> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **iOS 27.2.0 Uyumluluk Bildirimi (Yalnızca iOS 27.2.0 + Uygulama `1.3.3` / `1.3.4` cihazlarını etkiler)**  
+> iPhone'unuz tam olarak **iOS 27.2.0** sürümündeyse (27.2.1+ değil) ve App Store `1.3.3` / `1.3.4 (Build 91)` veya TestFlight `Build ≤ 90` ile `v1.3.3` / `v1.3.4` ağ geçidine bağlanıyorsanız, Xcode 27.2 SDK `Date.>=` sembol uyumsuzluğu nedeniyle sohbet listesi açılırken çökme yaşanabilir (**iOS 27.1 ve öncesi, Android ve Web etkilenmez**).  
+> 👉 **Doğrulanmış Anında Çözüm**: Bilgisayarınızda `mgy update --beta` komutunu çalıştırarak ağ geçidini **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** sürümüne güncelleyin (App Store `1.3.4` için dahili uyumluluk kalkanı ve `.xlsx` ek HTTP 400 düzeltmesini içerir) veya iOS'u **27.2.1+** sürümüne yükseltin. İstemci tarafı kalıcı düzeltme **`1.3.5 (Build 92)`** TestFlight incelemesindedir.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Android Google Play Kapalı Test Başvuruları Açık — Resmi Yayına Destek Olun!**  
 > Google Play politikası gereği herkese açık yayın için en az **12 test kullanıcısının 14 gün kesintisiz testte kalması** gerekiyor. Resmi sitemizden 30 saniyede 1–5 Google Play e-posta adresinizi gizlice iletin (yalnızca yönetici görür, aynı tarayıcıdan düzenlenebilir; Play paketi `com.ghsaimo.multigravity`, GitHub APK `com.antigravity.mobile` ile yan yana çalışır) 👉 **[multigravity.app Üzerinden Google Play Beta’ya Katıl](https://multigravity.app/play-beta?lang=tr)**

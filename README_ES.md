@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <b>Español</b> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Aviso de compatibilidad con iOS 27.2.0 (Solo afecta a dispositivos en iOS 27.2.0 + App `1.3.3` / `1.3.4`)**  
+> Si tu iPhone está exactamente en **iOS 27.2.0** (sin actualizar a 27.2.1+) usando App Store `1.3.3` / `1.3.4 (Build 91)` o TestFlight `Build ≤ 90` con un gateway `v1.3.3` / `v1.3.4`, abrir la lista de conversaciones puede cerrar la app al instante por una incompatibilidad del símbolo `Date.>=` del SDK de Xcode 27.2 (**iOS 27.1 y anteriores, Android y Web no se ven afectados**).  
+> 👉 **Solución inmediata verificada**: Ejecuta `mgy update --beta` en tu ordenador para actualizar el gateway a **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (protege de inmediato a App Store `1.3.4` y corrige el error HTTP 400 en adjuntos `.xlsx`), o actualiza iOS a **27.2.1+**. La corrección definitiva del cliente **`1.3.5 (Build 92)`** ya está en revisión en TestFlight.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Prueba cerrada de Google Play para Android abierta — ¡Ayúdanos a desbloquear el lanzamiento público!**  
 > Google Play exige que las cuentas personales de desarrollador cuenten con **al menos 12 testers activos durante 14 días consecutivos** antes de abrir el lanzamiento público. Solo toma 30 segundos enviar de forma privada entre 1 y 5 correos de Google Play en nuestro sitio oficial (visibles solo para el administrador y editables en cualquier momento desde el mismo navegador; el paquete de Play `com.ghsaimo.multigravity` convive sin conflictos junto al APK de GitHub `com.antigravity.mobile`) 👉 **[Únete a la prueba cerrada de Google Play en multigravity.app](https://multigravity.app/play-beta?lang=es)**

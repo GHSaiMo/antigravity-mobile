@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <b>Bahasa Indonesia</b> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Pemberitahuan Kompatibilitas iOS 27.2.0 (Hanya memengaruhi perangkat iOS 27.2.0 + App `1.3.3` / `1.3.4`)**  
+> Jika iPhone Anda tepat di **iOS 27.2.0** (belum 27.2.1+) dan menjalankan App Store `1.3.3` / `1.3.4 (Build 91)` atau TestFlight `Build ≤ 90` dengan gateway `v1.3.3` / `v1.3.4`, membuka daftar percakapan dapat langsung crash akibat ketidakcocokan simbol `Date.>=` Xcode 27.2 SDK (**iOS 27.1 ke bawah, Android, dan Web tidak terdampak**).  
+> 👉 **Solusi Instan Terverifikasi**: Jalankan `mgy update --beta` di komputer untuk memperbarui gateway ke **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (termasuk perisai kompatibilitas untuk App Store `1.3.4` dan perbaikan HTTP 400 lampiran `.xlsx`), atau perbarui iOS ke **27.2.1+**. Perbaikan penuh di sisi klien **`1.3.5 (Build 92)`** sedang ditinjau di TestFlight.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Uji Coba Tertutup Google Play (Android) Telah Dibuka — Bantu Kami Membuka Rilis Publik!**  
 > Google Play mewajibkan akun pengembang pribadi memiliki minimal **12 penguji terdaftar selama 14 hari berturut-turut** sebelum rilis publik dibuka. Luangkan 30 detik untuk mengirimkan 1–5 alamat email Google Play secara privat di situs resmi kami (hanya terlihat oleh admin, dapat diubah kapan saja di browser yang sama; paket Play `com.ghsaimo.multigravity` terpasang bersih berdampingan dengan APK GitHub `com.antigravity.mobile`) 👉 **[Gabung Uji Coba Tertutup Google Play di multigravity.app](https://multigravity.app/play-beta.html?lang=id)**

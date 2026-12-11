@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <b>Français</b> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Avis de compatibilité iOS 27.2.0 (Concerne uniquement iOS 27.2.0 + App `1.3.3` / `1.3.4`)**  
+> Si votre iPhone est précisément sous **iOS 27.2.0** (pas encore en 27.2.1+) avec l'app App Store `1.3.3` / `1.3.4 (Build 91)` ou TestFlight `Build ≤ 90` et une passerelle `v1.3.3` / `v1.3.4`, ouvrir la liste des conversations peut provoquer un plantage immédiat lié au symbole `Date.>=` du SDK Xcode 27.2 (**iOS 27.1 et antérieurs, Android et Web ne sont pas concernés**).  
+> 👉 **Correctif immédiat vérifié** : Exécutez `mgy update --beta` sur votre ordinateur pour passer la passerelle en **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (bouclier de compatibilité protégeant immédiatement App Store `1.3.4` et correctif HTTP 400 pour les pièces jointes `.xlsx`), ou mettez à jour iOS vers **27.2.1+**. Le correctif client **`1.3.5 (Build 92)`** est en cours de validation TestFlight.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Test fermé Android sur Google Play ouvert — aidez-nous à débloquer le lancement public !**  
 > Google Play impose aux comptes développeur personnels au moins **12 testeurs inscrits pendant 14 jours consécutifs** avant d'autoriser la publication publique. En 30 secondes, soumettez en privé 1 à 5 adresses e-mail Google Play sur notre site officiel (visibles uniquement par l'administrateur, modifiables à tout moment depuis le même navigateur ; le paquet Play `com.ghsaimo.multigravity` s'installe proprement en parallèle de l'APK GitHub `com.antigravity.mobile`) 👉 **[Rejoindre le test fermé Google Play sur multigravity.app](https://multigravity.app/play-beta.html?lang=fr)**

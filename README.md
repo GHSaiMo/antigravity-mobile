@@ -4,6 +4,13 @@
   <b>简体中文</b> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **iOS 27.2.0 兼容提示（仅影响停留在 iOS 27.2.0 + App `1.3.3` / `1.3.4` 的设备）**  
+> 若你的 iPhone 系统正好停留在 **iOS 27.2.0**（未升至 27.2.1+），且使用 App Store `1.3.3` / `1.3.4 (Build 91)` 或 TestFlight `Build ≤ 90` 连接 `v1.3.3` / `v1.3.4` 网关，进入会话列表可能会秒退（Xcode 27.2 SDK `Date.>=` 系统符号兼容问题；**iOS 27.1 及更早系统、Android 与 Web 均不受影响**）。  
+> 👉 **已验证的立即可用解决方案**：在电脑端运行 `mgy update --beta` 将网关升级至 **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**（内置旧版 iOS 兼容热盾，可立刻解决 App Store `1.3.4` 进首页闪退并同步修复 `.xlsx` 附件报 400），或将 iPhone 升级至 **iOS 27.2.1+**；客户端根治版 **`1.3.5 (Build 92)`** 已提交 TestFlight 审核，过审后即可直接更新。
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Android Google Play 封闭测试招募中（急需 12+ 位安卓伙伴助力正式上架）**  
 > Google Play 新规要求个人开发者至少有 **12 位测试用户连续保持 14 天测试资格** 才能解锁全球正式上架。花 30 秒前往官网隐私投递你的 Google Play 邮箱（最多可填 5 个，仅管理员后台可见、同浏览器随时可修改；Play 版 `com.ghsaimo.multigravity` 与 GitHub 直装 APK `com.antigravity.mobile` 共存不冲突）👉 **[点击前往官网报名加入 Google Play 内测](https://multigravity.app/play-beta?lang=zh)**

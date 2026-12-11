@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <b>Русский</b> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Предупреждение о совместимости с iOS 27.2.0 (затрагивает только iOS 27.2.0 + приложение `1.3.3` / `1.3.4`)**  
+> Если ваш iPhone работает именно на **iOS 27.2.0** (не обновлен до 27.2.1+) с версией из App Store `1.3.3` / `1.3.4 (Build 91)` или TestFlight `Build ≤ 90` и шлюзом `v1.3.3` / `v1.3.4`, открытие списка диалогов может приводить к мгновенному вылету из-за несовместимости символа `Date.>=` в Xcode 27.2 SDK (**iOS 27.1 и ниже, Android и Web не затронуты**).  
+> 👉 **Проверенное немедленное решение**: Выполните `mgy update --beta` на компьютере, чтобы обновить шлюз до **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (встроенная защита сразу устраняет вылет в App Store `1.3.4` и исправляет ошибку HTTP 400 для вложений `.xlsx`), либо обновите iOS до **27.2.1+**. Клиентское исправление **`1.3.5 (Build 92)`** уже проходит проверку в TestFlight.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Открыто закрытое тестирование в Google Play (Android) — помогите нам открыть публичный релиз!**  
 > По правилам Google Play для личных аккаунтов разработчиков требуется **не менее 12 активных тестировщиков в течение 14 дней подряд**, чтобы открыть публичный выпуск. Уделите 30 секунд и приватно укажите 1–5 адресов электронной почты Google Play на нашем официальном сайте (видны только администратору, можно изменить в любой момент в том же браузере; пакет из Play `com.ghsaimo.multigravity` спокойно ставится рядом с GitHub APK `com.antigravity.mobile`) 👉 **[Присоединиться к закрытому тестированию Google Play на multigravity.app](https://multigravity.app/play-beta?lang=ru)**

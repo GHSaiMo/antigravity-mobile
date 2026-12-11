@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <b>한국어</b> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **iOS 27.2.0 호환성 안내 (iOS 27.2.0 + 앱 `1.3.3` / `1.3.4` 기기에만 해당)**  
+> iPhone이 **iOS 27.2.0**(27.2.1+ 미업데이트) 상태이고 App Store `1.3.3` / `1.3.4 (Build 91)` 또는 TestFlight `Build ≤ 90`으로 `v1.3.3` / `v1.3.4` 게이트웨이에 연결하면 Xcode 27.2 SDK의 `Date.>=` 런타임 심볼 불일치로 대화 목록 진입 시 즉시 종료될 수 있습니다 (**iOS 27.1 이하, Android, Web은 전혀 영향 없음**).  
+> 👉 **검증된 즉시 해결 방법**: PC에서 `mgy update --beta`를 실행해 게이트웨이를 **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)**로 업데이트하거나(기존 App Store `1.3.4` 보호 실드 및 `.xlsx` 첨부 HTTP 400 수정 포함), iOS를 **27.2.1+**로 업데이트하세요. 클라이언트 근본 수정 버전 **`1.3.5 (Build 92)`**는 TestFlight 심사 중입니다.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Android Google Play 비공개 테스트 참여자 모집 중 — 정식 출시를 함께 열어주세요!**  
 > Google Play 개인 개발자 정책상 글로벌 정식 출시를 위해서는 **최소 12명의 테스터가 14일 연속 참여**해야 합니다. 공식 웹사이트에서 30초 만에 Google Play 이메일(1~5개)을 비공개로 등록해 주세요(관리자만 열람 가능, 동일 브라우저에서 언제든 수정 가능; Play 버전 `com.ghsaimo.multigravity`는 GitHub 직설치 APK `com.antigravity.mobile`과 충돌 없이 공존) 👉 **[multigravity.app에서 Google Play 비공개 테스트 신청하기](https://multigravity.app/play-beta?lang=ko)**

@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <b>日本語</b> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **iOS 27.2.0 互換性のお知らせ（iOS 27.2.0 + App `1.3.3` / `1.3.4` のみ対象）**  
+> **iOS 27.2.0**（27.2.1+ 未適用）の iPhone で App Store 版 `1.3.3` / `1.3.4 (Build 91)` または TestFlight `Build ≤ 90` を `v1.3.3` / `v1.3.4` ゲートウェイに接続すると、Xcode 27.2 SDK の `Date.>=` シンボル互換問題により会話一覧画面で即時クラッシュする場合があります（**iOS 27.1 以前・Android・Web には一切影響ありません**）。  
+> 👉 **実機検証済みの即時対策**：PC で `mgy update --beta` を実行してゲートウェイを **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** へ更新してください（既存の App Store `1.3.4` を即座に保護する互換シールドと `.xlsx` 添付 HTTP 400 修正を収録）。または iOS を **27.2.1+** に更新してください。クライアント側の根本修正版 **`1.3.5 (Build 92)`** は TestFlight 審査中です。
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Android Google Play クローズドテスト募集中（一般公開にご協力ください！）**  
 > Google Play の規約により、一般公開には **12 名以上のテスターによる 14 日間連続の参加** が必要です。公式サイトから Google Play 用メールアドレス（最大 5 件・管理者のみ閲覧可・同一ブラウザでいつでも編集可；Play 版 `com.ghsaimo.multigravity` は GitHub APK `com.antigravity.mobile` と完全共存）を 30 秒でご登録いただけます 👉 **[公式サイトから Google Play ベータに参加する](https://multigravity.app/play-beta?lang=ja)**

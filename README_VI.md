@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <b>Tiếng Việt</b> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **Thông báo tương thích iOS 27.2.0 (Chỉ ảnh hưởng thiết bị chạy iOS 27.2.0 + App `1.3.3` / `1.3.4`)**  
+> Nếu iPhone của bạn đang ở đúng **iOS 27.2.0** (chưa lên 27.2.1+) dùng bản App Store `1.3.3` / `1.3.4 (Build 91)` hoặc TestFlight `Build ≤ 90` với gateway `v1.3.3` / `v1.3.4`, mở danh sách hội thoại có thể bị thoát đột ngột do lỗi tương thích ký hiệu `Date.>=` của Xcode 27.2 SDK (**iOS 27.1 trở xuống, Android và Web hoàn toàn không bị ảnh hưởng**).  
+> 👉 **Giải pháp tức thì đã kiểm chứng**: Chạy `mgy update --beta` trên máy tính để nâng cấp gateway lên **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (tích hợp lá chắn tương thích bảo vệ ngay bản App Store `1.3.4` và sửa lỗi HTTP 400 khi gửi tệp `.xlsx`), hoặc cập nhật iOS lên **27.2.1+**. Bản sửa tận gốc **`1.3.5 (Build 92)`** đang chờ duyệt trên TestFlight.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Đang mở đăng ký thử nghiệm kín Google Play cho Android — Chung tay mở khóa phát hành công khai!**  
 > Chính sách Google Play yêu cầu tài khoản nhà phát triển cá nhân phải có **tối thiểu 12 người thử nghiệm tham gia liên tục trong 14 ngày** trước khi mở phát hành toàn cầu. Chỉ mất 30 giây để gửi riêng tư 1–5 email Google Play trên trang chủ chính thức (chỉ quản trị viên xem được, có thể chỉnh sửa bất cứ lúc nào trên cùng trình duyệt; gói Play `com.ghsaimo.multigravity` cài song song mượt mà với APK GitHub `com.antigravity.mobile`) 👉 **[Tham gia thử nghiệm kín Google Play trên multigravity.app](https://multigravity.app/play-beta?lang=vi)**

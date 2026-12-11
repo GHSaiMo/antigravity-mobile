@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <b>ไทย</b> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **แจ้งเตือนความเข้ากันได้ iOS 27.2.0 (กระทบเฉพาะอุปกรณ์ที่ใช้ iOS 27.2.0 + แอป `1.3.3` / `1.3.4`)**  
+> หาก iPhone ของคุณอยู่ที่ **iOS 27.2.0** (ยังไม่ได้อัปเดตเป็น 27.2.1+) และใช้แอป App Store `1.3.3` / `1.3.4 (Build 91)` หรือ TestFlight `Build ≤ 90` กับเกตเวย์ `v1.3.3` / `v1.3.4` การเปิดหน้ารายการสนทนาอาจปิดตัวลงทันทีจากปัญหาความเข้ากันได้ของสัญลักษณ์ `Date.>=` ใน Xcode 27.2 SDK (**iOS 27.1 หรือเก่ากว่า, Android และ Web ไม่ได้รับผลกระทบ**).  
+> 👉 **วิธีแก้ไขทันทีที่ยืนยันแล้ว**: รันคำสั่ง `mgy update --beta` บนคอมพิวเตอร์เพื่ออัปเดตเกตเวย์เป็น **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (มีเกราะป้องกันความเข้ากันได้สำหรับ App Store `1.3.4` ทันที พร้อมแก้ปัญหาไฟล์แนบ `.xlsx` HTTP 400) หรืออัปเดต iOS เป็น **27.2.1+** ส่วนตัวแอปเวอร์ชันแก้ที่ต้นเหตุ **`1.3.5 (Build 92)`** อยู่ระหว่างตรวจสอบบน TestFlight
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **เปิดรับสมัครทดสอบแบบปิดบน Google Play สำหรับ Android แล้ว — มาร่วมปลดล็อกการเปิดตัวสาธารณะด้วยกัน!**  
 > นโยบายของ Google Play กำหนดให้บัญชีนักพัฒนาบุคคลต้องมี**ผู้ทดสอบอย่างน้อย 12 คนเข้าร่วมต่อเนื่องกัน 14 วัน**ก่อนเปิดเผยแพร่สาธารณะ ใช้เวลาเพียง 30 วินาทีส่งอีเมล Google Play 1–5 บัญชีแบบส่วนตัวบนเว็บไซต์ทางการของเรา (เห็นได้เฉพาะผู้ดูแลระบบ แก้ไขได้ทุกเมื่อบนเบราว์เซอร์เดิม แพ็กเกจ Play `com.ghsaimo.multigravity` ติดตั้งคู่กับ GitHub APK `com.antigravity.mobile` ได้อย่างสะอาดหมดจด) 👉 **[เข้าร่วมการทดสอบแบบปิดบน Google Play ที่ multigravity.app](https://multigravity.app/play-beta.html?lang=th)**

@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <a href="README_EN.md">English</a> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <b>العربية</b>
 </p>
 
+> [!WARNING]
+> ⚠️ **تنبيه توافق iOS 27.2.0 (يؤثر فقط على الأجهزة التي تعمل بنظام iOS 27.2.0 مع التطبيق `1.3.3` / `1.3.4`)**  
+> إذا كان جهاز iPhone يعمل تحديداً على **iOS 27.2.0** (ولم يُحدّث بعد إلى 27.2.1+) مع إصدار App Store `1.3.3` / `1.3.4 (Build 91)` أو TestFlight `Build ≤ 90` وبوابة `v1.3.3` / `v1.3.4`، فقد يتوقف التطبيق فجأة عند فتح قائمة المحادثات بسبب تعارض رمز `Date.>=` في حزمة Xcode 27.2 SDK (**أنظمة iOS 27.1 والأقدم وAndroid والويب غير متأثرة إطلاقاً**).  
+> 👈 **الحل الفوري المُتحقّق منه**: شغّل `mgy update --beta` على جهاز الكمبيوتر لترقية البوابة إلى **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (تتضمن درع توافق يحمي إصدار App Store `1.3.4` فوراً وتُصلح خطأ HTTP 400 لمرفقات `.xlsx`)، أو حدّث iOS إلى **27.2.1+**. الإصلاح الجذري للتطبيق **`1.3.5 (Build 92)`** قيد المراجعة حالياً في TestFlight.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **الاختبار المغلق لتطبيق Android على Google Play مفتوح الآن — ساعدنا في إتاحة الإطلاق العام!**  
 > يشترط Google Play لحسابات المطورين الأفراد انضمام **12 مختبراً على الأقل لمدة 14 يوماً متواصلة** قبل فتح النشر العام. خصّص 30 ثانية لتقديم 1–5 عناوين بريد إلكتروني لحسابات Google Play بخصوصية على موقعنا الرسمي (مرئية للمسؤول فقط، ويمكنك تعديلها في أي وقت من نفس المتصفح؛ كما تتثبت حزمة Play `com.ghsaimo.multigravity` بنظافة جنباً إلى جنب مع حزمة GitHub APK `com.antigravity.mobile`) 👈 **[انضم إلى الاختبار المغلق على Google Play عبر multigravity.app](https://multigravity.app/play-beta.html?lang=ar)**

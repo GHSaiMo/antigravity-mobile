@@ -4,6 +4,13 @@
   <a href="README.md">简体中文</a> &nbsp;|&nbsp; <a href="README_ZH_HANT.md">繁體中文</a> &nbsp;|&nbsp; <b>English</b> &nbsp;|&nbsp; <a href="README_JA.md">日本語</a> &nbsp;|&nbsp; <a href="README_TR.md">Türkçe</a> &nbsp;|&nbsp; <a href="README_VI.md">Tiếng Việt</a> &nbsp;|&nbsp; <a href="README_KO.md">한국어</a> &nbsp;|&nbsp; <a href="README_PT_BR.md">Português (BR)</a> &nbsp;|&nbsp; <a href="README_RU.md">Русский</a> &nbsp;|&nbsp; <a href="README_ES.md">Español</a> &nbsp;|&nbsp; <a href="README_DE.md">Deutsch</a> &nbsp;|&nbsp; <a href="README_FR.md">Français</a> &nbsp;|&nbsp; <a href="README_ID.md">Bahasa Indonesia</a> &nbsp;|&nbsp; <a href="README_TH.md">ไทย</a> &nbsp;|&nbsp; <a href="README_IT.md">Italiano</a> &nbsp;|&nbsp; <a href="README_PL.md">Polski</a> &nbsp;|&nbsp; <a href="README_AR.md">العربية</a>
 </p>
 
+> [!WARNING]
+> ⚠️ **iOS 27.2.0 Compatibility Advisory (Only affects devices on iOS 27.2.0 + App `1.3.3` / `1.3.4`)**  
+> If your iPhone is specifically on **iOS 27.2.0** (not yet on 27.2.1+) running App Store `1.3.3` / `1.3.4 (Build 91)` or TestFlight `Build ≤ 90` with a `v1.3.3` / `v1.3.4` gateway, opening the conversation list may crash immediately due to an Xcode 27.2 SDK `Date.>=` runtime symbol mismatch (**iOS 27.1 and earlier, Android, and Web are completely unaffected**).  
+> 👉 **Verified Immediate Fix**: Run `mgy update --beta` on your computer to upgrade the gateway to **[`v1.3.5-beta.1`](https://github.com/GHSaiMo/antigravity-mobile/releases/tag/beta)** (includes a built-in compatibility shield that immediately protects shipped App Store `1.3.4` builds and also fixes `.xlsx` attachment HTTP 400 errors), or update iOS to **27.2.1+**. The client-side root fix **`1.3.5 (Build 92)`** is already submitted for TestFlight Beta review.
+
+<!-- -->
+
 > [!TIP]
 > 🤖 **Android Google Play Closed Testing Open — Help Us Unlock Public Launch!**  
 > Google Play requires personal developer accounts to have **12+ opted-in testers for 14 consecutive days** before opening public release. Take 30 seconds to privately submit 1–5 Google Play emails on our official website (admin-only visibility, editable anytime in the same browser; Play package `com.ghsaimo.multigravity` installs cleanly alongside the GitHub APK `com.antigravity.mobile`) 👉 **[Join Google Play Closed Testing on multigravity.app](https://multigravity.app/play-beta?lang=en)**
