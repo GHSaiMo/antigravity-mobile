@@ -87,6 +87,16 @@ public struct MarkdownContentView: View {
         markdownAllowLazyBlockStack && !isShareExport && !isStreaming && (blocks.count > 12 || content.utf16.count > 16_000)
     }
 
+    private var mayContainMath: Bool {
+        if content.contains("$") || content.contains("\\[") || content.contains("\\(") || content.contains("\\begin{") {
+            return true
+        }
+        return blocks.contains { block in
+            if case .mathBlock = block { return true }
+            return false
+        }
+    }
+
     @ViewBuilder
     private func renderAllBlocks(bodyScale: CGFloat, codeScale: CGFloat, lastBlockID: String?) -> some View {
         ForEach(blocks) { block in
@@ -124,6 +134,11 @@ public struct MarkdownContentView: View {
                 VStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
                 }
+            }
+        }
+        .onAppear {
+            if !isShareExport && mayContainMath {
+                KaTeXRenderEngine.shared.prewarmIfNeeded()
             }
         }
         .modifier(OptionalInternalImageCoverModifier(

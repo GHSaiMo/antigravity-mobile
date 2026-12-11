@@ -1497,3 +1497,35 @@ test("findLastSafeMarkdownSplit ignores <styled-components> and <details-menu> l
   const splitDetails = media.findLastSafeMarkdownSplit(detailsDoc, true);
   assert.ok(splitDetails > detailsDoc.indexOf("Second paragraph"), `expected split past lookalike <details-menu>, got ${splitDetails}`);
 });
+
+test("KaTeX assets preload in index.html before init.js, precache in sw.js with Cache-First fonts, and use LRU cache >= 1000", () => {
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const swJs = fs.readFileSync(path.join(__dirname, "sw.js"), "utf8");
+  const mediaJs = fs.readFileSync(path.join(__dirname, "js", "media.js"), "utf8");
+
+  assert.ok(
+    indexHtml.includes('<link rel="stylesheet" href="/js/vendor/katex/katex.min.css?v=1" data-mgy-katex-css="1" />'),
+    "index.html must preload katex.min.css in <head>"
+  );
+  const katexScriptIdx = indexHtml.indexOf('<script defer src="/js/vendor/katex/katex.min.js?v=1"></script>');
+  const mhchemScriptIdx = indexHtml.indexOf('<script defer src="/js/vendor/katex/mhchem.min.js?v=1"></script>');
+  const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js');
+  assert.ok(katexScriptIdx > 0 && mhchemScriptIdx > katexScriptIdx && initScriptIdx > mhchemScriptIdx,
+    "index.html must defer-load katex.min.js -> mhchem.min.js before init.js"
+  );
+
+  for (const asset of [
+    "/js/vendor/katex/katex.min.css?v=1",
+    "/js/vendor/katex/katex.min.js?v=1",
+    "/js/vendor/katex/mhchem.min.js?v=1",
+    "/js/vendor/katex/fonts/KaTeX_Main-Regular.woff2",
+    "/js/vendor/katex/fonts/KaTeX_Math-Italic.woff2",
+  ]) {
+    assert.ok(swJs.includes(`"${asset}"`), `sw.js ASSETS missing ${asset}`);
+  }
+  assert.ok(
+    swJs.includes('url.pathname.startsWith("/js/vendor/katex/fonts/")'),
+    "sw.js must serve bundled KaTeX fonts via Cache-First"
+  );
+  assert.match(mediaJs, /KATEX_CACHE_LIMIT\s*=\s*1200/);
+});

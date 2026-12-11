@@ -5812,28 +5812,50 @@ function ensureKatexLoaded() {
   if (katexLazyLoadPromise) return katexLazyLoadPromise;
 
   katexLazyLoadPromise = new Promise((resolve) => {
-    if (!document.querySelector('link[data-mgy-katex-css="1"], link[href*="katex.min.css"]')) {
-      const link = document.createElement("link");
-      link.rel = "stylesheet";
-      link.href = "/js/vendor/katex/katex.min.css?v=1";
-      link.setAttribute("data-mgy-katex-css", "1");
-      document.head.appendChild(link);
+    let cssPromise = Promise.resolve(true);
+    const existingCss = document.querySelector('link[data-mgy-katex-css="1"], link[href*="katex.min.css"]');
+    if (!existingCss) {
+      cssPromise = new Promise((res) => {
+        const link = document.createElement("link");
+        link.rel = "stylesheet";
+        link.href = "/js/vendor/katex/katex.min.css?v=1";
+        link.setAttribute("data-mgy-katex-css", "1");
+        let done = false;
+        const finish = () => {
+          if (done) return;
+          done = true;
+          res(true);
+        };
+        link.onload = finish;
+        link.onerror = finish;
+        setTimeout(finish, 1500);
+        document.head.appendChild(link);
+      });
     }
     const loadScript = (src) => new Promise((res) => {
       const s = document.createElement("script");
       s.src = src;
       s.async = true;
       s.onload = () => res(true);
-      s.onerror = () => res(false);
+      s.onerror = () => {
+        try { s.remove(); } catch (_) {}
+        res(false);
+      };
       document.head.appendChild(s);
     });
-    loadScript("/js/vendor/katex/katex.min.js?v=1").then(async (ok) => {
+    const jsPromise = loadScript("/js/vendor/katex/katex.min.js?v=1").then(async (ok) => {
       if (!ok || !window.katex) {
+        return false;
+      }
+      await loadScript("/js/vendor/katex/mhchem.min.js?v=1");
+      return true;
+    });
+    Promise.all([jsPromise, cssPromise]).then(([jsOk]) => {
+      if (!jsOk) {
         katexLazyLoadPromise = null;
         resolve(false);
         return;
       }
-      await loadScript("/js/vendor/katex/mhchem.min.js?v=1");
       resolve(true);
     });
   }).then((loaded) => {

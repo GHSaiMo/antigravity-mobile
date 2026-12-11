@@ -911,7 +911,7 @@ function processBareLatexSymbols(text) {
 }
 
 const katexRenderCache = new Map();
-const KATEX_CACHE_LIMIT = 400;
+const KATEX_CACHE_LIMIT = 1200;
 
 const TOP_LEVEL_MATH_ENV_NAMES = new Set([
   "equation", "equation*",
@@ -1461,7 +1461,11 @@ function renderKatexMarkup(latex, displayMode) {
   if (!katexObj || typeof katexObj.renderToString !== "function") return null;
   const cacheKey = (displayMode ? "D:" : "I:") + raw;
   if (katexRenderCache.has(cacheKey)) {
-    return katexRenderCache.get(cacheKey);
+    const hit = katexRenderCache.get(cacheKey);
+    // Refresh LRU order so active conversations stay hot across tab/session switches.
+    katexRenderCache.delete(cacheKey);
+    katexRenderCache.set(cacheKey, hit);
+    return hit;
   }
   try {
     const rendered = katexObj.renderToString(raw, {

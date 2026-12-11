@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import SwiftUI
 import UIKit
@@ -21,22 +22,288 @@ private final class RenderedMathCacheEntry: NSObject {
     }
 }
 
+/// Persistent L2 disk cache for rendered KaTeX formulas.
+/// Stores a compact 24-byte little-endian header + lossless PNG bytes per SHA-256 cacheKey hash,
+/// backed by an in-memory filename index so cache misses incur zero filesystem syscalls while
+/// cache hits decode synchronously on the first frame after app relaunch or memory pressure.
+private final class KaTeXDiskCache: @unchecked Sendable {
+    private static let magic: [UInt8] = [0x4D, 0x47, 0x59, 0x4B] // "MGYK"
+    private static let formatVersion: UInt8 = 1
+    private static let headerSize = 24
+    private static let maxDiskBytes: Int64 = 32 * 1024 * 1024 // 32 MB ceiling
+    private static let maxDiskFiles = 900
+    private static let pruneInterval = 32
+
+    private let directoryURL: URL?
+    private let ioQueue = DispatchQueue(label: "com.multigravity.katex.diskcache", qos: .utility)
+    private let indexLock = NSLock()
+    private var knownHashes: Set<String> = []
+    private var indexLoaded = false
+    private var writesSincePrune = 0
+
+    init() {
+        let fm = FileManager.default
+        if let cachesDir = fm.urls(for: .cachesDirectory, in: .userDomainMask).first {
+            let dir = cachesDir
+                .appendingPathComponent("KaTeXFormulaCache", isDirectory: true)
+                .appendingPathComponent("v1", isDirectory: true)
+            self.directoryURL = dir
+            ioQueue.async { [weak self] in
+                self?.loadIndexAndPruneIfNeeded()
+            }
+        } else {
+            self.directoryURL = nil
+            self.indexLoaded = true
+        }
+    }
+
+    private static func hashKey(_ cacheKey: String) -> String {
+        let digest = SHA256.hash(data: Data(cacheKey.utf8))
+        var out = ""
+        out.reserveCapacity(64)
+        let hex: [Character] = ["0","1","2","3","4","5","6","7","8","9","a","b","c","d","e","f"]
+        for byte in digest {
+            out.append(hex[Int(byte >> 4)])
+            out.append(hex[Int(byte & 0x0F)])
+        }
+        return out
+    }
+
+    private func fileURL(forHash hash: String) -> URL? {
+        directoryURL?.appendingPathComponent("\(hash).mgyk", isDirectory: false)
+    }
+
+    private func loadIndexAndPruneIfNeeded() {
+        guard let dir = directoryURL else { return }
+        let fm = FileManager.default
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        guard let urls = try? fm.contentsOfDirectory(
+            at: dir,
+            includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+            options: [.skipsHiddenFiles]
+        ) else {
+            indexLock.lock()
+            indexLoaded = true
+            indexLock.unlock()
+            return
+        }
+
+        var hashes = Set<String>()
+        hashes.reserveCapacity(urls.count)
+        for url in urls where url.pathExtension == "mgyk" {
+            hashes.insert(url.deletingPathExtension().lastPathComponent)
+        }
+
+        indexLock.lock()
+        knownHashes.formUnion(hashes)
+        indexLoaded = true
+        indexLock.unlock()
+
+        pruneIfNeededLockedOnIOQueue(prefetchedURLs: urls)
+    }
+
+    /// Synchronous read used by `KaTeXRenderEngine.cached(...)`.
+    /// O(1) zero-syscall rejection when `indexLoaded == true` and hash is absent.
+    func read(cacheKey: String) -> RenderedMathFormula? {
+        guard directoryURL != nil else { return nil }
+        let hash = Self.hashKey(cacheKey)
+
+        indexLock.lock()
+        let loaded = indexLoaded
+        let present = knownHashes.contains(hash)
+        indexLock.unlock()
+
+        if loaded && !present {
+            return nil
+        }
+
+        guard let url = fileURL(forHash: hash),
+              let data = try? Data(contentsOf: url, options: [.mappedIfSafe]) else {
+            if present {
+                indexLock.lock()
+                knownHashes.remove(hash)
+                indexLock.unlock()
+            }
+            return nil
+        }
+
+        guard let decoded = Self.decode(data) else {
+            indexLock.lock()
+            knownHashes.remove(hash)
+            indexLock.unlock()
+            ioQueue.async {
+                try? FileManager.default.removeItem(at: url)
+            }
+            return nil
+        }
+        return decoded
+    }
+
+    func writeAsync(formula: RenderedMathFormula, cacheKey: String) {
+        guard directoryURL != nil else { return }
+        let hash = Self.hashKey(cacheKey)
+        ioQueue.async { [weak self] in
+            guard let self, let dir = self.directoryURL, let url = self.fileURL(forHash: hash) else { return }
+            guard let payload = Self.encode(formula) else { return }
+            let fm = FileManager.default
+            if !fm.fileExists(atPath: dir.path) {
+                try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            }
+            do {
+                try payload.write(to: url, options: .atomic)
+                self.indexLock.lock()
+                self.knownHashes.insert(hash)
+                self.indexLock.unlock()
+
+                self.writesSincePrune += 1
+                if self.writesSincePrune >= Self.pruneInterval {
+                    self.writesSincePrune = 0
+                    self.pruneIfNeededLockedOnIOQueue(prefetchedURLs: nil)
+                }
+            } catch {
+                // Best-effort disk cache write; ignore transient storage errors.
+            }
+        }
+    }
+
+    private func pruneIfNeededLockedOnIOQueue(prefetchedURLs: [URL]?) {
+        guard let dir = directoryURL else { return }
+        let fm = FileManager.default
+        let urls: [URL]
+        if let prefetchedURLs {
+            urls = prefetchedURLs
+        } else {
+            guard let listed = try? fm.contentsOfDirectory(
+                at: dir,
+                includingPropertiesForKeys: [.fileSizeKey, .contentModificationDateKey],
+                options: [.skipsHiddenFiles]
+            ) else { return }
+            urls = listed
+        }
+
+        var entries: [(url: URL, hash: String, size: Int64, mtime: Date)] = []
+        entries.reserveCapacity(urls.count)
+        var totalBytes: Int64 = 0
+        for url in urls where url.pathExtension == "mgyk" {
+            let vals = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
+            let size = Int64(vals?.fileSize ?? 0)
+            let mtime = vals?.contentModificationDate ?? .distantPast
+            totalBytes += size
+            entries.append((url, url.deletingPathExtension().lastPathComponent, size, mtime))
+        }
+
+        guard totalBytes > Self.maxDiskBytes || entries.count > Self.maxDiskFiles else { return }
+        entries.sort { $0.mtime < $1.mtime }
+
+        let targetBytes = (Self.maxDiskBytes * 3) / 4
+        let targetFiles = (Self.maxDiskFiles * 3) / 4
+        var currentBytes = totalBytes
+        var currentFiles = entries.count
+        var removedHashes: [String] = []
+
+        for entry in entries {
+            if currentBytes <= targetBytes && currentFiles <= targetFiles { break }
+            try? fm.removeItem(at: entry.url)
+            currentBytes -= entry.size
+            currentFiles -= 1
+            removedHashes.append(entry.hash)
+        }
+
+        if !removedHashes.isEmpty {
+            indexLock.lock()
+            for h in removedHashes {
+                knownHashes.remove(h)
+            }
+            indexLock.unlock()
+        }
+    }
+
+    private static func encode(_ formula: RenderedMathFormula) -> Data? {
+        guard let pngData = formula.image.pngData(), !pngData.isEmpty else { return nil }
+        var data = Data(capacity: headerSize + pngData.count)
+        data.append(contentsOf: magic)
+        data.append(formatVersion)
+        data.append(formula.isMonochrome ? 1 : 0)
+        data.append(0)
+        data.append(0)
+
+        func appendFloat32(_ v: CGFloat) {
+            var bits = Float32(v).bitPattern.littleEndian
+            withUnsafeBytes(of: &bits) { data.append(contentsOf: $0) }
+        }
+        appendFloat32(formula.width)
+        appendFloat32(formula.height)
+        appendFloat32(formula.baselineFromBottom)
+        appendFloat32(max(1.0, formula.image.scale))
+        data.append(pngData)
+        return data
+    }
+
+    private static func decode(_ data: Data) -> RenderedMathFormula? {
+        guard data.count > headerSize else { return nil }
+        let base = data.startIndex
+        guard data[base] == magic[0],
+              data[base + 1] == magic[1],
+              data[base + 2] == magic[2],
+              data[base + 3] == magic[3],
+              data[base + 4] == formatVersion else {
+            return nil
+        }
+        let isMonochrome = (data[base + 5] & 1) != 0
+
+        func readFloat32(at offset: Int) -> CGFloat {
+            let i = base + offset
+            let b0 = UInt32(data[i])
+            let b1 = UInt32(data[i + 1]) << 8
+            let b2 = UInt32(data[i + 2]) << 16
+            let b3 = UInt32(data[i + 3]) << 24
+            return CGFloat(Float32(bitPattern: b0 | b1 | b2 | b3))
+        }
+
+        let width = readFloat32(at: 8)
+        let height = readFloat32(at: 12)
+        let baseline = readFloat32(at: 16)
+        let scale = readFloat32(at: 20)
+        guard width.isFinite, height.isFinite, baseline.isFinite, scale.isFinite,
+              width > 1, height > 1, width <= 2600, height <= 1800,
+              scale >= 1.0, scale <= 4.0 else {
+            return nil
+        }
+
+        let pngSlice = data.subdata(in: (base + headerSize)..<data.endIndex)
+        guard let rawImage = UIImage(data: pngSlice, scale: scale) else { return nil }
+        let mode: UIImage.RenderingMode = isMonochrome ? .alwaysTemplate : .alwaysOriginal
+        return RenderedMathFormula(
+            image: rawImage.withRenderingMode(mode),
+            width: width,
+            height: height,
+            baselineFromBottom: max(0, min(baseline, height)),
+            isMonochrome: isMonochrome
+        )
+    }
+}
+
 /// Global singleton offscreen KaTeX renderer backed by a single lazily-created WKWebView.
-/// Produces transparent Retina UIImages cached in memory so LazyVStack scrolling,
-/// theme switching, and ImageRenderer share-card exports remain 120fps and WebView-free.
+/// Produces transparent Retina UIImages cached in L1 memory (NSCache) + L2 persistent disk cache,
+/// and coalesces concurrent same-frame requests into single-snapshot Batch Atlas passes so
+/// LazyVStack scrolling, conversation reopening, and theme switching stay fast and flicker-free.
 @MainActor
 public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     public static let shared = KaTeXRenderEngine()
 
     nonisolated(unsafe) private let cache: NSCache<NSString, RenderedMathCacheEntry> = {
         let c = NSCache<NSString, RenderedMathCacheEntry>()
-        c.countLimit = 180
-        c.totalCostLimit = 24 * 1024 * 1024 // 24 MB bitmap ceiling
+        c.countLimit = 400
+        c.totalCostLimit = 36 * 1024 * 1024 // 36 MB bitmap ceiling
         return c
     }()
 
-    private static let defaultStageSize = CGSize(width: 1200, height: 480)
-    private static let idleTeardownNanoseconds: UInt64 = 15_000_000_000
+    nonisolated private let diskCache = KaTeXDiskCache()
+
+    private static let defaultStageSize = CGSize(width: 1200, height: 960)
+    private static let idleTeardownNanoseconds: UInt64 = 120_000_000_000 // 2 minutes foreground keep-alive
+    private static let batchCoalesceNanoseconds: UInt64 = 6_000_000 // 6ms micro-batch window
+    private static let maxBatchJobs = 16
 
     private var webView: WKWebView?
     private var hostContainer: UIView?
@@ -46,7 +313,9 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     private var pendingQueue: [RenderJob] = []
     private var isProcessingQueue = false
     private var idleTeardownTask: Task<Void, Never>?
+    private var prewarmTask: Task<Void, Never>?
     private var memoryWarningObserver: NSObjectProtocol?
+    private var backgroundObserver: NSObjectProtocol?
 
     private struct RenderJob {
         let cacheKey: String
@@ -65,8 +334,33 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             queue: .main
         ) { [weak self] _ in
             Task { @MainActor in
+                // Clear L1 RAM bitmaps & release offscreen WebView; L2 disk cache survives for instant recovery.
                 self?.cache.removeAllObjects()
                 self?.teardownWebViewIfIdle(force: true)
+            }
+        }
+        backgroundObserver = NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor in
+                // Release offscreen WebView process in background while keeping L1+L2 caches hot.
+                self?.teardownWebViewIfIdle(force: false)
+            }
+        }
+    }
+
+    /// Lazily prewarms the offscreen KaTeX WebView and core math fonts when a math-bearing view appears,
+    /// shaving cold-start latency off the first uncached formula without costing non-math users anything.
+    public func prewarmIfNeeded() {
+        if webView != nil || prewarmTask != nil { return }
+        prewarmTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            _ = await self.ensureWebViewReady()
+            self.prewarmTask = nil
+            if !self.isProcessingQueue && self.pendingQueue.isEmpty {
+                self.scheduleIdleTeardown()
             }
         }
     }
@@ -86,6 +380,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         }
         idleTeardownTask?.cancel()
         idleTeardownTask = nil
+        prewarmTask?.cancel()
+        prewarmTask = nil
         webView?.stopLoading()
         webView?.navigationDelegate = nil
         webView?.removeFromSuperview()
@@ -117,10 +413,27 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         return (key, monochrome, colorHex)
     }
 
-    /// Synchronous thread-safe cache lookup so previously rendered formulas paint on the first frame with zero flicker.
+    nonisolated private static func bitmapCostBytes(_ rendered: RenderedMathFormula) -> Int {
+        guard let cg = rendered.image.cgImage else { return 256 }
+        return max(256, cg.width * cg.height * 4)
+    }
+
+    /// Synchronous thread-safe L1+L2 cache lookup so previously rendered formulas paint on Frame 0
+    /// with zero flicker even after app relaunch or memory pressure.
     nonisolated public func cached(latex: String, displayMode: Bool, fontSize: CGFloat, isDark: Bool) -> RenderedMathFormula? {
         let info = makeCacheKey(latex: latex, displayMode: displayMode, fontSize: fontSize, isDark: isDark)
-        return cache.object(forKey: info.key as NSString)?.formula
+        if let entry = cache.object(forKey: info.key as NSString) {
+            return entry.formula
+        }
+        if let diskHit = diskCache.read(cacheKey: info.key) {
+            cache.setObject(
+                RenderedMathCacheEntry(diskHit),
+                forKey: info.key as NSString,
+                cost: Self.bitmapCostBytes(diskHit)
+            )
+            return diskHit
+        }
+        return nil
     }
 
     /// Renders LaTeX using the offline bundled KaTeX engine, returning nil on syntax error so callers
@@ -132,6 +445,14 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         let info = makeCacheKey(latex: normalizedLatex, displayMode: displayMode, fontSize: fontSize, isDark: isDark)
         if let entry = cache.object(forKey: info.key as NSString) {
             return entry.formula
+        }
+        if let diskHit = diskCache.read(cacheKey: info.key) {
+            cache.setObject(
+                RenderedMathCacheEntry(diskHit),
+                forKey: info.key as NSString,
+                cost: Self.bitmapCostBytes(diskHit)
+            )
+            return diskHit
         }
 
         return await withCheckedContinuation { continuation in
@@ -152,6 +473,51 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         }
     }
 
+    private func finishJob(_ job: RenderJob, outcome: JobOutcome) {
+        let result: RenderedMathFormula?
+        switch outcome {
+        case .success(let rendered):
+            result = rendered
+            cache.setObject(
+                RenderedMathCacheEntry(rendered),
+                forKey: job.cacheKey as NSString,
+                cost: Self.bitmapCostBytes(rendered)
+            )
+            diskCache.writeAsync(formula: rendered, cacheKey: job.cacheKey)
+        case .permanentFailure:
+            result = nil
+            cache.setObject(RenderedMathCacheEntry(nil), forKey: job.cacheKey as NSString, cost: 256)
+        case .transientFailure:
+            result = nil
+        }
+        let waiters = inFlightWaiters.removeValue(forKey: job.cacheKey) ?? []
+        for waiter in waiters {
+            waiter.resume(returning: result)
+        }
+    }
+
+    private func dequeueNextBatch() -> [RenderJob] {
+        guard !pendingQueue.isEmpty else { return [] }
+        let first = pendingQueue.removeFirst()
+        // Colored (\color / \textcolor) formulas require 2-matte black+white capture; process alone.
+        if !first.isMonochrome {
+            return [first]
+        }
+        var batch: [RenderJob] = [first]
+        batch.reserveCapacity(min(Self.maxBatchJobs, pendingQueue.count + 1))
+        var remaining: [RenderJob] = []
+        remaining.reserveCapacity(pendingQueue.count)
+        for job in pendingQueue {
+            if batch.count < Self.maxBatchJobs && job.isMonochrome {
+                batch.append(job)
+            } else {
+                remaining.append(job)
+            }
+        }
+        pendingQueue = remaining
+        return batch
+    }
+
     private func processNextIfNeeded() {
         guard !isProcessingQueue else { return }
         guard !pendingQueue.isEmpty else { return }
@@ -162,26 +528,50 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         Task { @MainActor [weak self] in
             guard let self else { return }
             while !self.pendingQueue.isEmpty {
-                let job = self.pendingQueue.removeFirst()
-                let outcome = await self.executeJob(job)
-                let result: RenderedMathFormula?
-                switch outcome {
-                case .success(let rendered):
-                    result = rendered
-                    let costBytes: Int = {
-                        guard let cg = rendered.image.cgImage else { return 256 }
-                        return max(256, cg.width * cg.height * 4)
-                    }()
-                    self.cache.setObject(RenderedMathCacheEntry(rendered), forKey: job.cacheKey as NSString, cost: costBytes)
-                case .permanentFailure:
-                    result = nil
-                    self.cache.setObject(RenderedMathCacheEntry(nil), forKey: job.cacheKey as NSString, cost: 256)
-                case .transientFailure:
-                    result = nil
+                // Warm WebView first so sibling same-frame SwiftUI tasks accumulate into pendingQueue
+                // while WebKit initializes; when already warm and only 1 item is queued, coalesce briefly.
+                let wasAlreadyReady = (self.webView != nil && self.isPageLoaded)
+                if !wasAlreadyReady {
+                    _ = await self.ensureWebViewReady()
                 }
-                let waiters = self.inFlightWaiters.removeValue(forKey: job.cacheKey) ?? []
-                for waiter in waiters {
-                    waiter.resume(returning: result)
+                if self.pendingQueue.count == 1 && self.pendingQueue[0].isMonochrome {
+                    try? await Task.sleep(nanoseconds: Self.batchCoalesceNanoseconds)
+                }
+
+                let batch = self.dequeueNextBatch()
+                if batch.isEmpty { continue }
+
+                if batch.count == 1 {
+                    let job = batch[0]
+                    let outcome = await self.executeJob(job)
+                    self.finishJob(job, outcome: outcome)
+                } else {
+                    let (outcomes, deferred) = await self.executeMonochromeBatch(batch)
+                    // Safety invariant: if every item in a batch was deferred (e.g. first item exceeded
+                    // batch surface limits), run the first item via single-formula fallback so the queue
+                    // is guaranteed to make forward progress.
+                    if deferred.count == batch.count, let firstDeferred = deferred.first {
+                        let tail = Array(deferred.dropFirst())
+                        if !tail.isEmpty {
+                            self.pendingQueue.insert(contentsOf: tail, at: 0)
+                        }
+                        let singleOutcome = await self.executeJob(firstDeferred)
+                        self.finishJob(firstDeferred, outcome: singleOutcome)
+                        continue
+                    }
+                    // Re-queue any overflow/colliding items at the front for the very next pass.
+                    if !deferred.isEmpty {
+                        self.pendingQueue.insert(contentsOf: deferred, at: 0)
+                    }
+                    for (job, outcome) in outcomes {
+                        if case .transientFailure = outcome {
+                            // Automatic single-formula fallback guarantees zero dropped formulas on tile miss.
+                            let retryOutcome = await self.executeJob(job)
+                            self.finishJob(job, outcome: retryOutcome)
+                        } else {
+                            self.finishJob(job, outcome: outcome)
+                        }
+                    }
                 }
             }
             self.isProcessingQueue = false
@@ -205,7 +595,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
         let config = WKWebViewConfiguration()
         config.suppressesIncrementalRendering = false
-        let wv = WKWebView(frame: CGRect(x: 0, y: 0, width: 1200, height: 480), configuration: config)
+        let initialFrame = CGRect(origin: .zero, size: Self.defaultStageSize)
+        let wv = WKWebView(frame: initialFrame, configuration: config)
         wv.navigationDelegate = self
         wv.isOpaque = true
         wv.backgroundColor = .white
@@ -227,7 +618,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
         // Place behind the opaque root view inside window bounds so WebKit actively rasterizes
         // every tile at full alpha=1.0 without ever appearing on screen or receiving touches.
-        let container = UIView(frame: CGRect(x: 0, y: 0, width: 1200, height: 480))
+        let container = UIView(frame: initialFrame)
         container.clipsToBounds = true
         container.isUserInteractionEnabled = false
         container.accessibilityElementsHidden = true
@@ -265,6 +656,175 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         case success(RenderedMathFormula)
         case permanentFailure
         case transientFailure
+    }
+
+    private struct BatchItemRect {
+        let index: Int
+        let left: CGFloat
+        let top: CGFloat
+        let width: CGFloat
+        let height: CGFloat
+        let baselineFromBottom: CGFloat
+    }
+
+    /// Renders up to `maxBatchJobs` monochrome formulas stacked vertically in a single WebKit layout,
+    /// font-wait, and `takeSnapshot` call, then slices and alpha-masks every formula off the MainActor.
+    private func executeMonochromeBatch(_ jobs: [RenderJob]) async -> (outcomes: [(RenderJob, JobOutcome)], deferred: [RenderJob]) {
+        guard let wv = await ensureWebViewReady() else {
+            return (jobs.map { ($0, .transientFailure) }, [])
+        }
+        attachToHostWindowIfNeeded(wv)
+
+        let jsItems: [[String: Any]] = jobs.map { job in
+            [
+                "latex": job.latex,
+                "displayMode": job.displayMode,
+                "fontSizePx": Double(job.fontSize)
+            ]
+        }
+        let js = "return await window.renderBatch(items, bgHex);"
+        let args: [String: Any] = [
+            "items": jsItems,
+            "bgHex": "#FFFFFF"
+        ]
+
+        let rawResponse: Any?
+        do {
+            rawResponse = try await wv.callAsyncJavaScript(js, arguments: args, in: nil, contentWorld: .page)
+        } catch {
+            return (jobs.map { ($0, .transientFailure) }, [])
+        }
+
+        guard let dict = rawResponse as? [String: Any],
+              (dict["ok"] as? Bool) == true,
+              let itemsArr = dict["items"] as? [[String: Any]],
+              itemsArr.count == jobs.count else {
+            return (jobs.map { ($0, .transientFailure) }, [])
+        }
+
+        var resultsByIndex: [Int: JobOutcome] = [:]
+        var deferredJobs: [RenderJob] = []
+        var permanentFailedIndices = Set<Int>()
+        var validRects: [BatchItemRect] = []
+        validRects.reserveCapacity(jobs.count)
+
+        for (idx, itemDict) in itemsArr.enumerated() {
+            if (itemDict["fallbackSingle"] as? Bool) == true {
+                resultsByIndex[idx] = .transientFailure
+                continue
+            }
+            if (itemDict["deferred"] as? Bool) == true {
+                deferredJobs.append(jobs[idx])
+                continue
+            }
+            guard (itemDict["ok"] as? Bool) == true,
+                  let w = itemDict["width"] as? Double,
+                  let h = itemDict["height"] as? Double,
+                  w > 1, h > 1 else {
+                permanentFailedIndices.insert(idx)
+                continue
+            }
+            let left = CGFloat((itemDict["left"] as? Double) ?? 0)
+            let top = CGFloat((itemDict["top"] as? Double) ?? 0)
+            let baseline = CGFloat((itemDict["baselineFromBottom"] as? Double) ?? 0)
+            let targetW = min(CGFloat(ceil(w)), 2000)
+            let targetH = min(CGFloat(ceil(h)), 1400)
+            validRects.append(BatchItemRect(
+                index: idx,
+                left: max(0, left),
+                top: max(0, top),
+                width: targetW,
+                height: targetH,
+                baselineFromBottom: max(0, min(baseline, targetH))
+            ))
+        }
+
+        for idx in permanentFailedIndices {
+            resultsByIndex[idx] = .permanentFailure
+        }
+
+        if !validRects.isEmpty {
+            let batchRight = CGFloat(ceil((dict["batchWidth"] as? Double) ?? 0))
+            let batchBottom = CGFloat(ceil((dict["batchHeight"] as? Double) ?? 0))
+            let snapW = min(max(batchRight, validRects.map { $0.left + $0.width }.max() ?? 1), 2200)
+            let snapH = min(max(batchBottom, validRects.map { $0.top + $0.height }.max() ?? 1), 1600)
+
+            let requiredW = max(Self.defaultStageSize.width, snapW + 32)
+            let requiredH = max(Self.defaultStageSize.height, snapH + 32)
+            if wv.frame.width < requiredW || wv.frame.height < requiredH {
+                wv.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
+                hostContainer?.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
+                wv.layoutIfNeeded()
+                try? await Task.sleep(nanoseconds: 16_000_000)
+            }
+            wv.scrollView.contentOffset = .zero
+
+            let snapConfig = WKSnapshotConfiguration()
+            snapConfig.rect = CGRect(x: 0, y: 0, width: snapW, height: snapH)
+            snapConfig.snapshotWidth = NSNumber(value: Double(snapW))
+            snapConfig.afterScreenUpdates = true
+
+            if let batchSnap = try? await wv.takeSnapshot(configuration: snapConfig),
+               let batchCG = batchSnap.cgImage {
+                let snapScale = batchSnap.scale
+                let scaleX = CGFloat(batchCG.width) / snapW
+                let scaleY = CGFloat(batchCG.height) / snapH
+                let rectsSnapshot = validRects
+
+                let slicedCGs: [(Int, CGImage?)] = await Task.detached(priority: .userInitiated) {
+                    autoreleasepool {
+                        rectsSnapshot.map { r in
+                            let px = max(0, floor(r.left * scaleX))
+                            let py = max(0, floor(r.top * scaleY))
+                            let pw = min(CGFloat(batchCG.width) - px, ceil(r.width * scaleX))
+                            let ph = min(CGFloat(batchCG.height) - py, ceil(r.height * scaleY))
+                            guard pw >= 2, ph >= 2,
+                                  let cropped = batchCG.cropping(to: CGRect(x: px, y: py, width: pw, height: ph)),
+                                  let masked = Self.extractTemplateAlphaMaskCG(fromWhiteBgCG: cropped) else {
+                                return (r.index, nil)
+                            }
+                            return (r.index, masked)
+                        }
+                    }
+                }.value
+
+                let rectByIndex = Dictionary(uniqueKeysWithValues: validRects.map { ($0.index, $0) })
+                for (idx, maskedCG) in slicedCGs {
+                    if let maskedCG, let r = rectByIndex[idx] {
+                        let img = UIImage(cgImage: maskedCG, scale: snapScale, orientation: .up)
+                            .withRenderingMode(.alwaysTemplate)
+                        resultsByIndex[idx] = .success(RenderedMathFormula(
+                            image: img,
+                            width: r.width,
+                            height: r.height,
+                            baselineFromBottom: r.baselineFromBottom,
+                            isMonochrome: true
+                        ))
+                    } else {
+                        resultsByIndex[idx] = .transientFailure
+                    }
+                }
+            } else {
+                for r in validRects {
+                    resultsByIndex[r.index] = .transientFailure
+                }
+            }
+
+            if wv.frame.width > Self.defaultStageSize.width || wv.frame.height > Self.defaultStageSize.height {
+                let compactRect = CGRect(origin: .zero, size: Self.defaultStageSize)
+                wv.frame = compactRect
+                hostContainer?.frame = compactRect
+            }
+        }
+
+        let deferredKeys = Set(deferredJobs.map(\.cacheKey))
+        var outcomes: [(RenderJob, JobOutcome)] = []
+        outcomes.reserveCapacity(jobs.count - deferredJobs.count)
+        for (idx, job) in jobs.enumerated() {
+            if deferredKeys.contains(job.cacheKey) { continue }
+            outcomes.append((job, resultsByIndex[idx] ?? .transientFailure))
+        }
+        return (outcomes, deferredJobs)
     }
 
     private func executeJob(_ job: RenderJob) async -> JobOutcome {
@@ -306,8 +866,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         let targetWidth = min(CGFloat(ceil(widthNum)), 2400)
         let targetHeight = min(CGFloat(ceil(heightNum)), 1600)
 
-        let requiredW = max(1200, originX + targetWidth + 32)
-        let requiredH = max(480, originY + targetHeight + 32)
+        let requiredW = max(Self.defaultStageSize.width, originX + targetWidth + 32)
+        let requiredH = max(Self.defaultStageSize.height, originY + targetHeight + 32)
         if wv.frame.width < requiredW || wv.frame.height < requiredH {
             wv.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
             hostContainer?.frame = CGRect(x: 0, y: 0, width: requiredW, height: requiredH)
@@ -617,20 +1177,46 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
         #stage.display-mode {
           padding: 3px 5px;
         }
-        #stage .katex-display {
+        #stage .katex-display,
+        .batch-row .katex-display {
           margin: 0 !important;
           padding: 0 !important;
           display: inline-block !important;
         }
-        #stage .katex-display > .katex {
+        #stage .katex-display > .katex,
+        .batch-row .katex-display > .katex {
           display: inline-block !important;
           text-align: left !important;
         }
-        #baseline-probe {
+        #baseline-probe,
+        .batch-probe {
           display: inline-block;
           width: 0;
           height: 0;
           overflow: hidden;
+        }
+        #batch-stage {
+          position: fixed;
+          top: 0;
+          left: 0;
+          display: none;
+          flex-direction: column;
+          align-items: flex-start;
+          padding: 4px;
+          gap: 20px;
+          background: transparent;
+          color: #000000;
+        }
+        .batch-row {
+          display: inline-flex;
+          align-items: baseline;
+          padding: 1px 2px;
+          background: transparent;
+          color: #000000;
+          white-space: nowrap;
+        }
+        .batch-row.display-mode {
+          padding: 3px 5px;
         }
       </style>
       <script src="katex.min.js"></script>
@@ -638,22 +1224,69 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
     </head>
     <body>
       <div id="stage"><span id="formula"></span><span id="baseline-probe"></span></div>
+      <div id="batch-stage"></div>
       <script>
+        window.__fontsWarmed = false;
+        (function warmCoreFonts() {
+          if (!document.fonts || typeof document.fonts.load !== 'function') return;
+          Promise.all([
+            document.fonts.load('400 16px KaTeX_Main'),
+            document.fonts.load('700 16px KaTeX_Main'),
+            document.fonts.load('italic 400 16px KaTeX_Main'),
+            document.fonts.load('italic 400 16px KaTeX_Math'),
+            document.fonts.load('400 16px KaTeX_AMS'),
+            document.fonts.load('400 16px KaTeX_Size1'),
+            document.fonts.load('400 16px KaTeX_Size2')
+          ]).then(function() {
+            window.__fontsWarmed = true;
+          }).catch(function() {});
+        })();
+
+        async function waitForLayoutAndFonts(el) {
+          void el.offsetWidth;
+          var neededFontWait = false;
+          if (document.fonts && document.fonts.status !== 'loaded') {
+            neededFontWait = true;
+            try { await document.fonts.ready; } catch (_) {}
+          }
+          if (neededFontWait || !window.__fontsWarmed) {
+            await new Promise(function(resolve) {
+              requestAnimationFrame(function() {
+                requestAnimationFrame(resolve);
+              });
+            });
+            if (document.fonts && document.fonts.status !== 'loaded') {
+              try { await document.fonts.ready; } catch (_) {}
+            }
+          } else {
+            await new Promise(function(resolve) {
+              requestAnimationFrame(resolve);
+            });
+          }
+        }
+
         window.setStageBg = async function(bgHex) {
           document.documentElement.style.background = bgHex || '#FFFFFF';
           document.body.style.background = bgHex || '#FFFFFF';
           await new Promise(function(resolve) { requestAnimationFrame(resolve); });
           return true;
         };
+
         window.renderFormula = async function(latex, displayMode, fontSizePx, textColorHex, bgHex) {
           if (typeof katex === 'undefined') {
             return { ok: false, error: 'katex_missing' };
           }
           document.documentElement.style.background = bgHex || '#FFFFFF';
           document.body.style.background = bgHex || '#FFFFFF';
+          const batchStage = document.getElementById('batch-stage');
+          if (batchStage) {
+            batchStage.style.display = 'none';
+            batchStage.textContent = '';
+          }
           const stage = document.getElementById('stage');
           const formulaEl = document.getElementById('formula');
           const probe = document.getElementById('baseline-probe');
+          stage.style.display = 'inline-flex';
           stage.className = displayMode ? 'display-mode' : '';
           stage.style.fontSize = fontSizePx + 'px';
           stage.style.color = textColorHex || '#000000';
@@ -671,20 +1304,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
           } catch (e) {
             return { ok: false, error: String(e && e.message || e) };
           }
-          // Force style & layout before awaiting document.fonts.ready so WebKit triggers
-          // lazy-loading of any newly referenced faces (e.g. KaTeX_Main-Bold / BoldItalic).
-          void formulaEl.offsetWidth;
-          if (document.fonts && document.fonts.ready) {
-            try { await document.fonts.ready; } catch (_) {}
-          }
-          await new Promise(function(resolve) {
-            requestAnimationFrame(function() {
-              requestAnimationFrame(resolve);
-            });
-          });
-          if (document.fonts && document.fonts.ready) {
-            try { await document.fonts.ready; } catch (_) {}
-          }
+          await waitForLayoutAndFonts(formulaEl);
           const stageRect = stage.getBoundingClientRect();
           const formulaRect = formulaEl.getBoundingClientRect();
           const katexHtml = formulaEl.querySelector('.katex-html');
@@ -704,6 +1324,116 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             width: w,
             height: h,
             baselineFromBottom: baselineFromBottom
+          };
+        };
+
+        window.renderBatch = async function(items, bgHex) {
+          if (typeof katex === 'undefined' || !Array.isArray(items)) {
+            return { ok: false, error: 'katex_missing' };
+          }
+          document.documentElement.style.background = bgHex || '#FFFFFF';
+          document.body.style.background = bgHex || '#FFFFFF';
+          const singleStage = document.getElementById('stage');
+          if (singleStage) {
+            singleStage.style.display = 'none';
+          }
+          const batchStage = document.getElementById('batch-stage');
+          batchStage.textContent = '';
+          batchStage.style.display = 'flex';
+
+          const nodes = [];
+          for (var i = 0; i < items.length; i++) {
+            var it = items[i];
+            var row = document.createElement('div');
+            row.className = it.displayMode ? 'batch-row display-mode' : 'batch-row';
+            row.style.fontSize = it.fontSizePx + 'px';
+            var formulaEl = document.createElement('span');
+            var probe = document.createElement('span');
+            probe.className = 'batch-probe';
+            row.appendChild(formulaEl);
+            row.appendChild(probe);
+            var parseOk = true;
+            try {
+              katex.render(it.latex, formulaEl, {
+                displayMode: !!it.displayMode,
+                throwOnError: true,
+                strict: 'ignore',
+                trust: false,
+                output: 'html',
+                maxSize: 50,
+                maxExpand: 300
+              });
+            } catch (_) {
+              parseOk = false;
+            }
+            if (parseOk) {
+              batchStage.appendChild(row);
+            }
+            nodes.push({ ok: parseOk, row: row, formulaEl: formulaEl, probe: probe });
+          }
+
+          await waitForLayoutAndFonts(batchStage);
+
+          var results = new Array(items.length);
+          var maxW = 0;
+          var maxH = 0;
+          var prevBottom = -1;
+          var overflowed = false;
+          var acceptedCount = 0;
+
+          for (var j = 0; j < nodes.length; j++) {
+            var n = nodes[j];
+            if (!n.ok) {
+              results[j] = { ok: false };
+              continue;
+            }
+            if (overflowed) {
+              results[j] = { ok: false, deferred: true };
+              continue;
+            }
+            var rowRect = n.row.getBoundingClientRect();
+            var formulaRect = n.formulaEl.getBoundingClientRect();
+            var katexHtml = n.formulaEl.querySelector('.katex-html');
+            var htmlRect = katexHtml ? katexHtml.getBoundingClientRect() : formulaRect;
+            var probeRect = n.probe.getBoundingClientRect();
+            var left = Math.max(0, Math.floor(Math.min(rowRect.left, formulaRect.left, htmlRect.left)));
+            var top = Math.max(0, Math.floor(Math.min(rowRect.top, formulaRect.top, htmlRect.top)));
+            var right = Math.ceil(Math.max(rowRect.right, formulaRect.right, htmlRect.right) + 4);
+            var bottom = Math.ceil(Math.max(rowRect.bottom, formulaRect.bottom, htmlRect.bottom) + 2);
+            var w = Math.max(1, right - left);
+            var h = Math.max(1, bottom - top);
+
+            // Guard against oversized surfaces or vertical glyph bleed between adjacent rows.
+            if (acceptedCount > 0 && (bottom > 1400 || right > 1800 || top <= prevBottom)) {
+              overflowed = true;
+              results[j] = { ok: false, deferred: true };
+              continue;
+            }
+            if (acceptedCount === 0 && (bottom > 1500 || right > 2000)) {
+              results[j] = { ok: false, fallbackSingle: true };
+              continue;
+            }
+
+            var baselineFromBottom = Math.max(0, bottom - probeRect.bottom);
+            results[j] = {
+              ok: true,
+              left: left,
+              top: top,
+              width: w,
+              height: h,
+              baselineFromBottom: baselineFromBottom
+            };
+            if (right > maxW) maxW = right;
+            if (bottom > maxH) maxH = bottom;
+            prevBottom = bottom;
+            acceptedCount++;
+          }
+
+          return {
+            ok: true,
+            batchWidth: maxW,
+            batchHeight: maxH,
+            items: results
           };
         };
       </script>

@@ -68,7 +68,8 @@ struct MathAwareInlineTextView: View {
                 if isShareExport { return }
                 var updated = inlineMathImages
                 var changed = false
-                var uncached: [(latex: String, isDisplay: Bool)] = []
+                var uncached: [(key: String, latex: String, isDisplay: Bool)] = []
+                var seenUncachedKeys = Set<String>()
                 for item in complexFormulas {
                     let key = KaTeXRenderEngine.cacheKey(
                         latex: item.latex,
@@ -85,8 +86,8 @@ struct MathAwareInlineTextView: View {
                     ) {
                         updated[key] = hit
                         changed = true
-                    } else {
-                        uncached.append(item)
+                    } else if seenUncachedKeys.insert(key).inserted {
+                        uncached.append((key: key, latex: item.latex, isDisplay: item.isDisplay))
                     }
                 }
                 if changed {
@@ -98,29 +99,36 @@ struct MathAwareInlineTextView: View {
                     try? await Task.sleep(nanoseconds: 200_000_000)
                     guard !Task.isCancelled else { return }
                 }
-                var didRenderNew = false
-                for item in uncached {
-                    guard !Task.isCancelled else { return }
-                    let key = KaTeXRenderEngine.cacheKey(
-                        latex: item.latex,
-                        displayMode: item.isDisplay,
-                        fontSize: mathFontSize,
-                        isDark: isDark
-                    )
-                    if updated[key] != nil { continue }
-                    if let rendered = await KaTeXRenderEngine.shared.render(
-                        latex: item.latex,
-                        displayMode: item.isDisplay,
-                        fontSize: mathFontSize,
-                        isDark: isDark
-                    ) {
-                        updated[key] = rendered
-                        didRenderNew = true
+                // Submit all uncached inline formulas concurrently so KaTeXRenderEngine coalesces
+                // them into a single Batch Atlas snapshot instead of serializing one by one.
+                let renderedBatch: [(String, RenderedMathFormula)] = await withTaskGroup(
+                    of: (String, RenderedMathFormula?).self
+                ) { group in
+                    for item in uncached {
+                        group.addTask {
+                            let rendered = await KaTeXRenderEngine.shared.render(
+                                latex: item.latex,
+                                displayMode: item.isDisplay,
+                                fontSize: mathFontSize,
+                                isDark: isDark
+                            )
+                            return (item.key, rendered)
+                        }
                     }
+                    var results: [(String, RenderedMathFormula)] = []
+                    results.reserveCapacity(uncached.count)
+                    for await (key, rendered) in group {
+                        if let rendered {
+                            results.append((key, rendered))
+                        }
+                    }
+                    return results
                 }
-                if didRenderNew && !Task.isCancelled {
-                    inlineMathImages = updated
+                guard !Task.isCancelled, !renderedBatch.isEmpty else { return }
+                for (key, rendered) in renderedBatch {
+                    updated[key] = rendered
                 }
+                inlineMathImages = updated
             }
         }
     }

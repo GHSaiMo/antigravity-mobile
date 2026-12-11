@@ -135,4 +135,48 @@ class SecurityWave2KaTeXTest {
         assertFalse(nanCall.contains("NaN"))
         assertTrue(nanCall.contains("14.0"))
     }
+
+    @Test
+    fun buildRenderBatchCall_escapesScriptBreakoutAndParsesBatchRowsPayload() {
+        val call = KaTeXRenderEngine.buildRenderBatchCall(
+            reqId = 99L,
+            items = listOf(
+                KaTeXRenderEngine.BatchJsItem(
+                    latex = """\frac{1}{2}</script><script>evil()</script>""" + "\u2028\u2029",
+                    displayMode = true,
+                    fontSizeSp = 16.5f
+                ),
+                KaTeXRenderEngine.BatchJsItem(
+                    latex = "x^2",
+                    displayMode = false,
+                    fontSizeSp = Float.NaN
+                )
+            )
+        )
+        assertTrue(call.startsWith("window.__renderBatch(99,["))
+        assertFalse(call.contains("</script>", ignoreCase = true))
+        assertFalse(call.contains('<'))
+        assertFalse(call.contains('>'))
+        assertFalse(call.contains('\u2028'))
+        assertFalse(call.contains('\u2029'))
+        assertFalse(call.contains("NaN"))
+        assertTrue(call.contains("14.0"))
+
+        val bootstrap = KaTeXRenderEngine.BOOTSTRAP_JS
+        assertTrue(bootstrap.contains("window.__renderBatch"))
+        assertTrue(bootstrap.contains("warmCoreFonts"))
+        assertEquals(2, Regex("""trust:\s*false""").findAll(bootstrap).count())
+
+        val rows = KaTeXRenderEngine.parseBatchRowsPayload("1,4,6,120,38,9.50;0;D;S")
+        assertEquals(4, rows.size)
+        assertTrue(rows[0].ok)
+        assertEquals(4f, rows[0].leftCss, 0.01f)
+        assertEquals(6f, rows[0].topCss, 0.01f)
+        assertEquals(120f, rows[0].widthCss, 0.01f)
+        assertEquals(38f, rows[0].heightCss, 0.01f)
+        assertEquals(9.5f, rows[0].baselineFromBottomCss, 0.01f)
+        assertFalse(rows[1].ok || rows[1].deferred || rows[1].fallbackSingle)
+        assertTrue(rows[2].deferred)
+        assertTrue(rows[3].fallbackSingle)
+    }
 }

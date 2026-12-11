@@ -11,6 +11,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.*
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -36,6 +37,20 @@ fun MarkdownContentView(
     val blocks = remember(content, isStreaming) { MarkdownParser.parse(content, cacheResult = !isStreaming) }
     val colors = AntigravityTheme.colors
     val isExport = LocalShareExport.current
+    val context = LocalContext.current
+
+    val mayContainMath = remember(content, blocks) {
+        content.contains('$') ||
+            content.contains("\\[") ||
+            content.contains("\\(") ||
+            content.contains("\\begin{") ||
+            blocks.any { it is MarkdownBlock.MathBlock }
+    }
+    if (!isExport && mayContainMath) {
+        LaunchedEffect(Unit) {
+            KaTeXRenderEngine.prewarm(context)
+        }
+    }
 
     val body: @Composable () -> Unit = {
     Column(

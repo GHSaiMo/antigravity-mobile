@@ -1,8 +1,18 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v188";
+const CACHE_NAME = "antigravity-mobile-v189";
 const ASSETS = [
   "/index.html",
   "/style.css?v=119",
+  "/js/vendor/katex/katex.min.css?v=1",
+  "/js/vendor/katex/katex.min.js?v=1",
+  "/js/vendor/katex/mhchem.min.js?v=1",
+  "/js/vendor/katex/fonts/KaTeX_Main-Regular.woff2",
+  "/js/vendor/katex/fonts/KaTeX_Main-Bold.woff2",
+  "/js/vendor/katex/fonts/KaTeX_Main-Italic.woff2",
+  "/js/vendor/katex/fonts/KaTeX_Math-Italic.woff2",
+  "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
+  "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
+  "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
   "/js/boot.js?v=16",
   "/js/embed_sandbox.html?v=2",
   "/js/i18n.js?v=57",
@@ -24,9 +34,9 @@ const ASSETS = [
   "/js/core.js?v=66",
   "/js/nav.js?v=85",
   "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=81",
+  "/js/chat.js?v=82",
   "/js/actions.js?v=68",
-  "/js/media.js?v=56",
+  "/js/media.js?v=57",
   "/js/cockpit.js?v=63",
   "/js/scan.js?v=3",
   "/js/msgmenu.js?v=15",
@@ -589,10 +599,12 @@ self.addEventListener("fetch", (event) => {
     return;
   }
 
-  // Immutable versioned assets (?v=...) use pure Cache-First: zero redundant background SWR fetches
-  // on startup, while on-demand heavy assets (e.g. mermaid.min.js?v=1, jsQR.js) lazy-cache on first use.
+  // Immutable versioned assets (?v=...) and bundled vendor fonts use pure Cache-First: zero redundant
+  // background SWR fetches on startup, while on-demand heavy assets (e.g. mermaid.min.js?v=1, jsQR.js)
+  // lazy-cache on first use.
   const hasVersionParam = url.searchParams.has("v");
-  if (hasVersionParam) {
+  const isImmutableVendorFont = url.pathname.startsWith("/js/vendor/katex/fonts/");
+  if (hasVersionParam || isImmutableVendorFont) {
     event.respondWith(
       caches.open(CACHE_NAME).then(async (cache) => {
         const cachedResponse = await cache.match(event.request);
