@@ -1,12 +1,11 @@
 import Foundation
-import Observation
+import Combine
 import SwiftUI
 
 /// Manages full-lifecycle one-time discovery tooltips with a 24-hour maturity delay and strict staggering
 /// so tooltips never stack on the same screen or disturb users who already discovered a feature.
 @MainActor
-@Observable
-public final class DiscoveryTooltipStore {
+public final class DiscoveryTooltipStore: ObservableObject {
     public static let shared = DiscoveryTooltipStore()
 
     private static let firstLaunchKey = "antigravity.app_first_launch_at"
@@ -18,8 +17,8 @@ public final class DiscoveryTooltipStore {
     /// Wait 24 hours after first launch before surfacing hidden-gesture discovery tooltips.
     public static let maturityInterval: TimeInterval = 24 * 60 * 60
 
-    public private(set) var hasShownHomeTipThisSession: Bool = false
-    public private(set) var hasShownChatTipThisSession: Bool = false
+    @Published public private(set) var hasShownHomeTipThisSession: Bool = false
+    @Published public private(set) var hasShownChatTipThisSession: Bool = false
 
     private let defaults: UserDefaults
 
@@ -69,18 +68,22 @@ public final class DiscoveryTooltipStore {
     }
 
     public func markWorkspaceFilterUsed() {
+        objectWillChange.send()
         defaults.set(true, forKey: Self.workspaceFilterSeenKey)
     }
 
     public func markChatToolsPermissionUsed() {
+        objectWillChange.send()
         defaults.set(true, forKey: Self.chatToolsPermissionSeenKey)
     }
 
     public func markModelLongPressUsed() {
+        objectWillChange.send()
         defaults.set(true, forKey: Self.modelLongPressSeenKey)
     }
 
     public func markFavoriteModelsSettingUsed() {
+        objectWillChange.send()
         defaults.set(true, forKey: Self.favoriteModelsSeenKey)
     }
 

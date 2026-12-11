@@ -1,6 +1,6 @@
 import CryptoKit
 import Foundation
-import Observation
+import Combine
 import os
 
 /// Thread-safe monotonic epoch & active-profile state readable from any isolation context
@@ -412,15 +412,14 @@ public struct GatewaySummarySnapshot: Equatable, Sendable {
     }
 }
 
-@Observable
 @MainActor
-public final class GatewayProfileStore {
+public final class GatewayProfileStore: ObservableObject {
     public static let shared = GatewayProfileStore()
 
     private static let profilesKey = "antigravity.gateway_profiles_v1"
     private static let activeProfileIdKey = "antigravity.active_gateway_profile_id_v1"
 
-    public private(set) var profiles: [GatewayProfile] = [] {
+    @Published public private(set) var profiles: [GatewayProfile] = [] {
         didSet {
             if profileCount != profiles.count {
                 profileCount = profiles.count
@@ -429,9 +428,9 @@ public final class GatewayProfileStore {
     }
     /// Stored profile count updated only when profiles are added or removed, so toolbar observers
     /// checking `hasMultipleGateways` do not re-evaluate on metadata-only profile refreshes.
-    public private(set) var profileCount: Int = 0
-    public private(set) var activeProfileId: String? = nil
-    public private(set) var summaries: [String: GatewaySummarySnapshot] = [:]
+    @Published public private(set) var profileCount: Int = 0
+    @Published public private(set) var activeProfileId: String? = nil
+    @Published public private(set) var summaries: [String: GatewaySummarySnapshot] = [:]
 
     private var lastInactiveRefreshDate: Date = .distantPast
     private var inFlightSummaryTask: Task<Void, Never>? = nil

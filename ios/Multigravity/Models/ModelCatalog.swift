@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 
 // MARK: - 模型目录（网关 /gateway/models）
 
@@ -1154,14 +1154,13 @@ public enum ModelDefaultsLogic {
 
 /// 缓存最近一次取到的模型目录：设置页展示、id ↔ 枚举互查都读它。离线或网关未更新时回退到内置映射。
 @MainActor
-@Observable
-public final class ModelCatalogStore {
+public final class ModelCatalogStore: ObservableObject {
     public static let shared = ModelCatalogStore()
     private static let storageKey = "antigravity.model_catalog_json"
 
-    public private(set) var catalog: ModelsResponse?
-    public private(set) var isLoading = false
-    public private(set) var loadFailed = false
+    @Published public private(set) var catalog: ModelsResponse?
+    @Published public private(set) var isLoading = false
+    @Published public private(set) var loadFailed = false
     private var lastRefreshedAt: Date = .distantPast
     private var lastRefreshedBaseURL: String? = nil
     private var lastMutationGeneration: UInt64 = 0

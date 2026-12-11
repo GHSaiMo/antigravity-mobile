@@ -117,9 +117,7 @@ private struct AgentStatusWidgetEntryView: View {
         }
         .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
         .applyWidgetWesternDigits()
-        .containerBackground(for: .widget) {
-            WidgetCardBackground()
-        }
+        .mgyWidgetContainerBackground(usesSystemCardBackground: true)
     }
 
     private var smallDeepLinkURL: URL {

@@ -1,8 +1,7 @@
-import ActivityKit
 import AudioToolbox
 import AVFoundation
+import Combine
 import Foundation
-import Observation
 import UIKit
 import UserNotifications
 
@@ -242,9 +241,8 @@ public final class MultigravityAppDelegate: NSObject, UIApplicationDelegate {
 
 /// Manages native iOS APNs notification authorization, token synchronization with the paired gateway,
 /// Live Activity push token syncing, and notification tap routing.
-@Observable
 @MainActor
-public final class PushNotificationManager: NSObject {
+public final class PushNotificationManager: NSObject, ObservableObject {
     public static let shared = PushNotificationManager()
 
     public enum NotificationRoute: Equatable, Sendable {
@@ -253,12 +251,12 @@ public final class PushNotificationManager: NSObject {
         case deepLink(URL)
     }
 
-    public private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
-    public private(set) var deviceTokenHex: String?
-    public private(set) var liveActivityStartTokenHex: String?
-    public private(set) var alertPreferences: GatewayAlertPreferences = .defaultValue
-    public private(set) var isLoadingAlertPreferences: Bool = false
-    public private(set) var alertPreferencesSyncError: String? = nil
+    @Published public private(set) var authorizationStatus: UNAuthorizationStatus = .notDetermined
+    @Published public private(set) var deviceTokenHex: String?
+    @Published public private(set) var liveActivityStartTokenHex: String?
+    @Published public private(set) var alertPreferences: GatewayAlertPreferences = .defaultValue
+    @Published public private(set) var isLoadingAlertPreferences: Bool = false
+    @Published public private(set) var alertPreferencesSyncError: String? = nil
 
     public var alertPreferencesSummary: String {
         let count = alertPreferences.enabledCount
@@ -274,8 +272,8 @@ public final class PushNotificationManager: NSObject {
 
     /// Cascade currently visible on screen; foreground notifications for this exact cascade are suppressed
     /// unless a blocking modal sheet (e.g. Account Quota or Settings) is covering the screen.
-    public var activeViewingCascadeId: String?
-    public var hasBlockingModalPresented: Bool = false
+    @Published public var activeViewingCascadeId: String?
+    @Published public var hasBlockingModalPresented: Bool = false
 
     private struct InFlightTokenRequest {
         let id: UInt64

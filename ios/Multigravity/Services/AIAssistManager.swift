@@ -1,6 +1,6 @@
 import CryptoKit
+import Combine
 import Foundation
-import Observation
 
 public enum AIAssistEngineMode: String, CaseIterable, Codable, Equatable, Sendable {
     case openai = "openai"
@@ -634,55 +634,54 @@ public struct TranslationLogsResponse: Codable, Sendable {
     public let entries: [TranslationLogEntry]?
 }
 
-@Observable
 @MainActor
-public final class AIAssistManager {
+public final class AIAssistManager: ObservableObject {
     public static let shared = AIAssistManager()
 
-    public private(set) var prefs: AIAssistPrefsPayload = .defaultValue
-    public private(set) var modelName: String = "Gemini 3.8 Flash"
-    public private(set) var nextPromptModelName: String = "Gemini 3.8 Flash"
-    public private(set) var resolvedLangName: String = ""
-    public private(set) var isAvailable: Bool = true
-    public private(set) var isNextPromptAvailable: Bool = true
-    public private(set) var rehydrateHookInstalled: Bool = false
-    public private(set) var hasCustomApiKey: Bool = false
-    public private(set) var maskedApiKey: String = ""
-    public private(set) var savedKeySlots: [String: String] = [:]
-    public private(set) var providerProfiles: [String: AIAssistEngineProfile] = [:]
-    public private(set) var nextPromptProviderProfiles: [String: AIAssistEngineProfile] = [:]
-    public private(set) var slotProfiles: [String: AIAssistEngineProfile] = [:]
-    public private(set) var usingCustomEngine: Bool = false
-    public private(set) var nextPromptUsingCustomEngine: Bool = false
-    public private(set) var providers: [AIAssistProviderSpec] = []
-    public private(set) var remoteModels: [AIAssistRemoteModelItem] = []
-    public private(set) var remoteModelsSlotKey: String = ""
-    public private(set) var isFetchingRemoteModels: Bool = false
-    public private(set) var remoteModelsError: String? = nil
-    public private(set) var translationLogs: [TranslationLogEntry] = []
-    public private(set) var translationLogsTotal: Int = 0
-    public private(set) var translationLogsByModule: [String: Int] = [:]
-    public private(set) var isLoadingTranslationLogs: Bool = false
-    public private(set) var isLoading: Bool = false
-    public private(set) var isTestingConnection: Bool = false
-    public private(set) var syncError: String? = nil
-    public private(set) var lastTestSucceeded: Bool? = nil
-    public private(set) var lastTestMessage: String? = nil
+    @Published public private(set) var prefs: AIAssistPrefsPayload = .defaultValue
+    @Published public private(set) var modelName: String = "Gemini 3.8 Flash"
+    @Published public private(set) var nextPromptModelName: String = "Gemini 3.8 Flash"
+    @Published public private(set) var resolvedLangName: String = ""
+    @Published public private(set) var isAvailable: Bool = true
+    @Published public private(set) var isNextPromptAvailable: Bool = true
+    @Published public private(set) var rehydrateHookInstalled: Bool = false
+    @Published public private(set) var hasCustomApiKey: Bool = false
+    @Published public private(set) var maskedApiKey: String = ""
+    @Published public private(set) var savedKeySlots: [String: String] = [:]
+    @Published public private(set) var providerProfiles: [String: AIAssistEngineProfile] = [:]
+    @Published public private(set) var nextPromptProviderProfiles: [String: AIAssistEngineProfile] = [:]
+    @Published public private(set) var slotProfiles: [String: AIAssistEngineProfile] = [:]
+    @Published public private(set) var usingCustomEngine: Bool = false
+    @Published public private(set) var nextPromptUsingCustomEngine: Bool = false
+    @Published public private(set) var providers: [AIAssistProviderSpec] = []
+    @Published public private(set) var remoteModels: [AIAssistRemoteModelItem] = []
+    @Published public private(set) var remoteModelsSlotKey: String = ""
+    @Published public private(set) var isFetchingRemoteModels: Bool = false
+    @Published public private(set) var remoteModelsError: String? = nil
+    @Published public private(set) var translationLogs: [TranslationLogEntry] = []
+    @Published public private(set) var translationLogsTotal: Int = 0
+    @Published public private(set) var translationLogsByModule: [String: Int] = [:]
+    @Published public private(set) var isLoadingTranslationLogs: Bool = false
+    @Published public private(set) var isLoading: Bool = false
+    @Published public private(set) var isTestingConnection: Bool = false
+    @Published public private(set) var syncError: String? = nil
+    @Published public private(set) var lastTestSucceeded: Bool? = nil
+    @Published public private(set) var lastTestMessage: String? = nil
 
-    @ObservationIgnored private var remoteModelsFetchTask: Task<Bool, Never>? = nil
-    @ObservationIgnored private var remoteModelsFetchGen: UInt64 = 0
-    @ObservationIgnored private var inFlightStatusFetchTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var lastStatusFetchAt: Date = .distantPast
+    private var remoteModelsFetchTask: Task<Bool, Never>? = nil
+    private var remoteModelsFetchGen: UInt64 = 0
+    private var inFlightStatusFetchTask: Task<Void, Never>? = nil
+    private var lastStatusFetchAt: Date = .distantPast
     private static let statusFetchTTL: TimeInterval = 20.0
-    @ObservationIgnored private var pendingRehydrateScopeUpdate: (scope: String, paths: [String])? = nil
-    @ObservationIgnored private var isFlushingRehydrateScope: Bool = false
-    @ObservationIgnored private var rehydrateScopeCommittedPrefs: AIAssistPrefsPayload? = nil
-    @ObservationIgnored private var stepDetailCache: [String: String] = [:]
-    @ObservationIgnored private var stepDetailCacheOrder: [String] = []
-    @ObservationIgnored private var stepDetailFailedUntil: [String: Date] = [:]
-    @ObservationIgnored private var stepDetailInFlightTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var manualAgentReplyCache: [String: String] = [:]
-    @ObservationIgnored private var manualAgentReplyCacheOrder: [String] = []
+    private var pendingRehydrateScopeUpdate: (scope: String, paths: [String])? = nil
+    private var isFlushingRehydrateScope: Bool = false
+    private var rehydrateScopeCommittedPrefs: AIAssistPrefsPayload? = nil
+    private var stepDetailCache: [String: String] = [:]
+    private var stepDetailCacheOrder: [String] = []
+    private var stepDetailFailedUntil: [String: Date] = [:]
+    private var stepDetailInFlightTasks: [String: Task<Void, Never>] = [:]
+    private var manualAgentReplyCache: [String: String] = [:]
+    private var manualAgentReplyCacheOrder: [String] = []
     private static let stepDetailCacheMaxEntries = 2500
     private static let manualAgentReplyCacheMaxEntries = 120
     private static let stepDetailChunkMaxItems = 12

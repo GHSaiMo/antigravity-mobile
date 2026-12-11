@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 import os
 import UIKit
 
@@ -14,23 +14,22 @@ import UIKit
 ///    enforcing `HTTP 426 e2ee_required` stay permanently connected.
 /// 2. Preserves system Wi-Fi / proxy support via `URLSessionWebSocketTask` for LAN & HTTPS.
 /// 3. Switches to `NWConnection` for Tailscale cleartext `ws://` hosts blocked by iOS ATS.
-@Observable
 @MainActor
-public final class ConversationEventsClient {
-    public private(set) var isConnected = false
+public final class ConversationEventsClient: ObservableObject {
+    @Published public private(set) var isConnected = false
     /// Local time of the last frame received from the gateway (any type).
-    public private(set) var lastBeatAt: Date?
+    @Published public private(set) var lastBeatAt: Date?
     /// Desktop language_server state from the last `hello`/`beat` (`ok` / `down` / `unknown`).
-    public private(set) var desktopState: String?
+    @Published public private(set) var desktopState: String?
     /// True once a `beat` (or `hello` carrying `desktop`) arrived, i.e. the gateway supports heartbeats.
-    public private(set) var supportsBeat = false
+    @Published public private(set) var supportsBeat = false
     /// Bumped on every heartbeat so the indicator can pulse.
-    public private(set) var beatCount = 0
+    @Published public private(set) var beatCount = 0
     /// Round-trip hint: `now - server ts` is clock-skew-prone, so it is only shown as a rough latency when small.
-    public private(set) var lastServerTS: Int64?
-    public private(set) var hasEverConnected = false
-    public private(set) var startedAt: Date?
-    public private(set) var isStarted = false
+    @Published public private(set) var lastServerTS: Int64?
+    @Published public private(set) var hasEverConnected = false
+    @Published public private(set) var startedAt: Date?
+    @Published public private(set) var isStarted = false
     public var onChange: (() -> Void)?
     public var onSummariesDelta: ((SummariesDeltaEvent) -> Void)?
     public var onAccountSwitched: ((AccountSwitchEvent) -> Void)?

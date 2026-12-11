@@ -1,6 +1,6 @@
 import AVFoundation
 import Foundation
-import Observation
+import Combine
 import os
 #if canImport(UIKit)
 import UIKit
@@ -79,10 +79,9 @@ private nonisolated final class DictationPCMGate: @unchecked Sendable {
 
 /// 原生流式语音听写管理器 (/gateway/audio/dictate)
 @MainActor
-@Observable
-public final class AudioDictationManager {
-    public private(set) var isDictating = false
-    public private(set) var isFinalizing = false
+public final class AudioDictationManager: ObservableObject {
+    @Published public private(set) var isDictating = false
+    @Published public private(set) var isFinalizing = false
 
     private static let maxReconnectAttempts = 2
 
@@ -102,11 +101,11 @@ public final class AudioDictationManager {
     private var finalizeWaiters: [CheckedContinuation<String, Never>] = []
     private var onTranscriptUpdate: ((String) -> Void)?
     private var onError: ((String) -> Void)?
-    @ObservationIgnored private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
+    private nonisolated(unsafe) var backgroundObserver: NSObjectProtocol?
 
     // 句段多句累加状态机（防止停顿后新一句话冲掉前面已定稿的句子）
-    private var committedText: String = ""
-    private var currentInterim: String = ""
+    @Published private var committedText: String = ""
+    @Published private var currentInterim: String = ""
 
     public var currentMergedText: String {
         Self.joinText(committedText, currentInterim)
@@ -665,10 +664,9 @@ public final class AudioDictationManager {
 
 /// 消息旁白语音播报播放器 (/gateway/narration + 系统 AVSpeechSynthesizer 兜底)
 @MainActor
-@Observable
-public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate {
-    public private(set) var isPlaying = false
-    public private(set) var statusLabel = ""
+public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpeechSynthesizerDelegate, ObservableObject {
+    @Published public private(set) var isPlaying = false
+    @Published public private(set) var statusLabel = ""
 
     private var audioPlayer: AVAudioPlayer?
     private var synthesizer: AVSpeechSynthesizer?

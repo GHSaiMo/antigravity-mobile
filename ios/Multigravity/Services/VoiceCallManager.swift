@@ -1,12 +1,11 @@
 import Foundation
 import AVFoundation
+import Combine
 import Network
-import Observation
 import UIKit
 
-@Observable
 @MainActor
-public final class VoiceCallManager {
+public final class VoiceCallManager: ObservableObject {
     public static let shared = VoiceCallManager()
 
     /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar / uk / he / ms，三端保持一致）。
@@ -556,53 +555,53 @@ public final class VoiceCallManager {
     /// 网关在检测到上游 /voice/ws 返回 HTTP 404（例如 agy CLI remote-control serve 模式）时下发的失败码。
     public static let failureReasonRelayDisabled: Int = 100
 
-    public private(set) var isInCall: Bool = false
-    public private(set) var callState: CallState = .idle
-    public private(set) var lastFailureReasonCode: Int = 0
-    public private(set) var activeCascadeId: String = ""
-    public private(set) var duration: TimeInterval = 0
-    public private(set) var isMicMuted: Bool = false
-    public private(set) var isSpeakerMuted: Bool = false
-    public private(set) var playbackSpeed: Double = 1.0
-    public private(set) var isAgentSpeaking: Bool = false
-    public private(set) var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 18)
-    public private(set) var liveTranscriptText: String = ""
-    public private(set) var liveTranscriptRole: TranscriptRole = .user
-    public private(set) var liveSessionLines: [VoiceChatLineItem] = []
-    public private(set) var liveSessionStartedAt: Date? = nil
-    public private(set) var lastEndedCascadeId: String = ""
-    public private(set) var lastEndedVoiceChat: VoiceChatItem? = nil
+    @Published public private(set) var isInCall: Bool = false
+    @Published public private(set) var callState: CallState = .idle
+    @Published public private(set) var lastFailureReasonCode: Int = 0
+    @Published public private(set) var activeCascadeId: String = ""
+    @Published public private(set) var duration: TimeInterval = 0
+    @Published public private(set) var isMicMuted: Bool = false
+    @Published public private(set) var isSpeakerMuted: Bool = false
+    @Published public private(set) var playbackSpeed: Double = 1.0
+    @Published public private(set) var isAgentSpeaking: Bool = false
+    @Published public private(set) var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 18)
+    @Published public private(set) var liveTranscriptText: String = ""
+    @Published public private(set) var liveTranscriptRole: TranscriptRole = .user
+    @Published public private(set) var liveSessionLines: [VoiceChatLineItem] = []
+    @Published public private(set) var liveSessionStartedAt: Date? = nil
+    @Published public private(set) var lastEndedCascadeId: String = ""
+    @Published public private(set) var lastEndedVoiceChat: VoiceChatItem? = nil
 
-    @ObservationIgnored public var onCascadeBound: ((String) -> Void)?
-    @ObservationIgnored private var lastTranscriptLineAt: Date? = nil
-    @ObservationIgnored private var lastEndedClearTask: Task<Void, Never>? = nil
+    public var onCascadeBound: ((String) -> Void)?
+    private var lastTranscriptLineAt: Date? = nil
+    private var lastEndedClearTask: Task<Void, Never>? = nil
 
-    @ObservationIgnored private var webSocketTask: GatewayWebSocketTask?
-    @ObservationIgnored private var isSocketReady: Bool = false
-    @ObservationIgnored private var isIntentionallyClosed: Bool = false
-    @ObservationIgnored private var socketGeneration: UInt64 = 0
+    private var webSocketTask: GatewayWebSocketTask?
+    private var isSocketReady: Bool = false
+    private var isIntentionallyClosed: Bool = false
+    private var socketGeneration: UInt64 = 0
 
-    @ObservationIgnored private var audioEngine: AVAudioEngine?
-    @ObservationIgnored private var playerNode: AVAudioPlayerNode?
-    @ObservationIgnored private var playbackFormat: AVAudioFormat?
-    @ObservationIgnored private var pendingPlaybackBuffers: Int = 0
-    @ObservationIgnored private var playbackGeneration: UInt64 = 0
+    private var audioEngine: AVAudioEngine?
+    private var playerNode: AVAudioPlayerNode?
+    private var playbackFormat: AVAudioFormat?
+    private var pendingPlaybackBuffers: Int = 0
+    private var playbackGeneration: UInt64 = 0
 
     // Jitter Buffer for smooth audio playback against network jitter
     private static let minJitterBytes: Int = 7200   // ~150ms @ 24kHz 16-bit mono
     private static let jitterTimeoutNs: UInt64 = 120_000_000 // 120ms timeout
-    @ObservationIgnored private var jitterBuffer: [Data] = []
-    @ObservationIgnored private var jitterBufferedBytes: Int = 0
-    @ObservationIgnored private var isJitterBuffering: Bool = true
-    @ObservationIgnored private var jitterFlushTask: Task<Void, Never>?
+    private var jitterBuffer: [Data] = []
+    private var jitterBufferedBytes: Int = 0
+    private var isJitterBuffering: Bool = true
+    private var jitterFlushTask: Task<Void, Never>?
 
-    @ObservationIgnored private var durationTimer: Timer?
-    @ObservationIgnored private var callStartedAt: Date?
-    @ObservationIgnored private var transcriptClearTask: Task<Void, Never>?
-    @ObservationIgnored private var agentSpeakingDecayTask: Task<Void, Never>?
-    @ObservationIgnored private var connectionWatchdogTask: Task<Void, Never>?
+    private var durationTimer: Timer?
+    private var callStartedAt: Date?
+    private var transcriptClearTask: Task<Void, Never>?
+    private var agentSpeakingDecayTask: Task<Void, Never>?
+    private var connectionWatchdogTask: Task<Void, Never>?
 
-    @ObservationIgnored private let audioQueue = DispatchQueue(label: "com.antigravity.mobile.voice.audio", qos: .userInteractive)
+    private let audioQueue = DispatchQueue(label: "com.antigravity.mobile.voice.audio", qos: .userInteractive)
 
     private init() {}
 

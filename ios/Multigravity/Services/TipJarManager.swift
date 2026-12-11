@@ -1,4 +1,5 @@
 import Foundation
+import Combine
 import StoreKit
 import SwiftUI
 import UIKit
@@ -10,8 +11,7 @@ import UIKit
 /// 2. App Store Connect 尚未配置上架商品时自动静默隐藏，不产生报错噪音；同时在 Demo Mode 下保持可访问，确保 App Store 审核员可按 Guideline 2.1(b) 实测内购。
 /// 3. 应用启动时即挂载 `Transaction.updates` 监听，确保异常中断或 Ask to Buy 交易完整 `finish()`。
 @MainActor
-@Observable
-public final class TipJarManager {
+public final class TipJarManager: ObservableObject {
     public static let shared = TipJarManager()
 
     public enum TipTier: String, CaseIterable, Identifiable, Sendable {
@@ -90,13 +90,13 @@ public final class TipJarManager {
         static let processedTransactionIDs = "antigravity.tipjar.processed_tx_ids"
     }
 
-    public private(set) var products: [Product] = []
-    public private(set) var isLoading: Bool = false
-    public private(set) var purchasingProductID: String? = nil
-    public private(set) var lastThankYouTier: TipTier? = nil
-    public private(set) var statusNotice: String? = nil
-    public private(set) var errorMessage: String? = nil
-    public private(set) var totalTipsCount: Int = 0
+    @Published public private(set) var products: [Product] = []
+    @Published public private(set) var isLoading: Bool = false
+    @Published public private(set) var purchasingProductID: String? = nil
+    @Published public private(set) var lastThankYouTier: TipTier? = nil
+    @Published public private(set) var statusNotice: String? = nil
+    @Published public private(set) var errorMessage: String? = nil
+    @Published public private(set) var totalTipsCount: Int = 0
 
     public var hasAvailableProducts: Bool {
         !products.isEmpty

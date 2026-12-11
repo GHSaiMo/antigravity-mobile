@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 import os
 
 public enum StreamConnectionStatus: String, Sendable {
@@ -148,10 +148,9 @@ private actor StreamFrameProcessor {
     }
 }
 
-@Observable
 @MainActor
-public final class StreamWebSocketClient {
-    public var status: StreamConnectionStatus = .disconnected
+public final class StreamWebSocketClient: ObservableObject {
+    @Published public var status: StreamConnectionStatus = .disconnected
 
     public var onUpdate: ((StreamUpdatePayload) -> Void)?
     public var onProgress: ((StreamUpdatePayload) -> Void)?
@@ -172,8 +171,8 @@ public final class StreamWebSocketClient {
     private var revCascadeId: String?
     /// Opt in to `?delta=2` (append-only UTF-16 streaming) with automatic fallback to `delta=1` on mismatch.
     private var useDeltaV2: Bool = true
-    @ObservationIgnored private let frameProcessor = StreamFrameProcessor()
-    @ObservationIgnored nonisolated(unsafe) private var routeObserver: NSObjectProtocol?
+    private let frameProcessor = StreamFrameProcessor()
+    nonisolated(unsafe) private var routeObserver: NSObjectProtocol?
 
     public init() {
         routeObserver = NotificationCenter.default.addObserver(

@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 import AVFoundation
 #if canImport(UIKit)
 import UIKit
@@ -16,33 +16,32 @@ private final class UncheckedAudioRecorderTransfer: @unchecked Sendable {
     }
 }
 
-@Observable
 @MainActor
-public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
+public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate, ObservableObject {
     public static let shared = AudioRecorderManager()
     
-    public var isRecording: Bool = false
-    public var isPaused: Bool = false
-    public var duration: TimeInterval = 0
-    public var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 16)
+    @Published public var isRecording: Bool = false
+    @Published public var isPaused: Bool = false
+    @Published public var duration: TimeInterval = 0
+    @Published public var soundLevels: [CGFloat] = Array(repeating: 0.12, count: 16)
     
-    public var currentCascadeId: String = ""
-    public var currentConversationTitle: String = ""
-    public var recordingStartDate: Date?
+    @Published public var currentCascadeId: String = ""
+    @Published public var currentConversationTitle: String = ""
+    @Published public var recordingStartDate: Date?
     
     public struct PendingLiveRecording: Sendable {
         public let url: URL
         public let sendImmediately: Bool
         public let cascadeId: String
     }
-    public var pendingLiveRecording: PendingLiveRecording?
+    @Published public var pendingLiveRecording: PendingLiveRecording?
     
-    @ObservationIgnored private var audioRecorder: AVAudioRecorder?
-    @ObservationIgnored private var timer: Timer?
-    @ObservationIgnored private var currentFileURL: URL?
-    @ObservationIgnored private var isStartingRecording: Bool = false
-    @ObservationIgnored private var startGeneration: UInt64 = 0
-    @ObservationIgnored nonisolated private let audioSessionQueue = DispatchQueue(
+    private var audioRecorder: AVAudioRecorder?
+    private var timer: Timer?
+    private var currentFileURL: URL?
+    private var isStartingRecording: Bool = false
+    private var startGeneration: UInt64 = 0
+    nonisolated private let audioSessionQueue = DispatchQueue(
         label: "com.multigravity.audio-recorder.session",
         qos: .userInitiated
     )

@@ -32,23 +32,45 @@ private func redactLiveActivityCommand(_ raw: String) -> String {
     return out
 }
 
+@available(iOS 16.1, *)
+private func agentActivityDeepLinkURL(for attributes: AgentActivityAttributes) -> URL? {
+    if let gw = attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !gw.isEmpty {
+        return URL(string: "antigravity://cascade/\(attributes.cascadeId)?gw=\(gw)")
+    }
+    return URL(string: "antigravity://cascade/\(attributes.cascadeId)")
+}
+
+@available(iOS 18.0, *)
 public struct AgentActivityWidget: Widget {
     public init() {}
-    
-    private func activityDeepLinkURL(for attributes: AgentActivityAttributes) -> URL? {
-        if let gw = attributes.gatewayId?.trimmingCharacters(in: .whitespacesAndNewlines), !gw.isEmpty {
-            return URL(string: "antigravity://cascade/\(attributes.cascadeId)?gw=\(gw)")
-        }
-        return URL(string: "antigravity://cascade/\(attributes.cascadeId)")
-    }
 
     public var body: some WidgetConfiguration {
+        AgentActivityWidgetLegacy.makeConfiguration()
+            .supplementalActivityFamilies([.small])
+    }
+}
+
+@available(iOS 16.1, *)
+public struct AgentActivityWidgetLegacy: Widget {
+    public init() {}
+
+    public var body: some WidgetConfiguration {
+        Self.makeConfiguration()
+    }
+
+    static func makeConfiguration() -> some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivityAttributes.self) { context in
-            // Routes .small (CarPlay Dashboard / Apple Watch Smart Stack) vs .medium (iPhone Lock Screen)
-            AgentActivityPresentationView(context: context)
-                .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
-                .applyWidgetWesternDigits()
-                .widgetURL(activityDeepLinkURL(for: context.attributes))
+            // Routes .small (CarPlay Dashboard / Apple Watch Smart Stack) on iOS 18+ vs iPhone Lock Screen
+            Group {
+                if #available(iOS 18.0, *) {
+                    AgentActivityPresentationView(context: context)
+                } else {
+                    AgentLockScreenView(context: context)
+                }
+            }
+            .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
+            .applyWidgetWesternDigits()
+            .widgetURL(agentActivityDeepLinkURL(for: context.attributes))
         } dynamicIsland: { context in
             let widgetDirection: LayoutDirection = isWidgetRTLLocale() ? .rightToLeft : .leftToRight
             return DynamicIsland {
@@ -79,15 +101,14 @@ public struct AgentActivityWidget: Widget {
             } minimal: {
                 minimalView(context: context)
             }
-            .widgetURL(activityDeepLinkURL(for: context.attributes))
+            .widgetURL(agentActivityDeepLinkURL(for: context.attributes))
         }
-        .supplementalActivityFamilies([.small])
     }
     
     // MARK: - Dynamic Island Subviews
     
     @ViewBuilder
-    private func compactLeadingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func compactLeadingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         if context.state.hasPendingAction {
             Image(systemName: "exclamationmark.circle.fill")
                 .font(.system(size: 18))
@@ -110,7 +131,7 @@ public struct AgentActivityWidget: Widget {
     }
     
     @ViewBuilder
-    private func compactTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func compactTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         if context.state.hasPendingAction {
             Text("待确认")
                 .font(.system(size: 13, weight: .bold))
@@ -135,12 +156,12 @@ public struct AgentActivityWidget: Widget {
     }
     
     @ViewBuilder
-    private func minimalView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func minimalView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         compactLeadingView(context: context)
     }
     
     @ViewBuilder
-    private func expandedTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
+    private static func expandedTrailingView(context: ActivityViewContext<AgentActivityAttributes>) -> some View {
         if context.state.hasPendingAction {
             Text("待审批")
                 .font(.system(size: 11.5, weight: .bold))
@@ -178,6 +199,7 @@ public struct AgentActivityWidget: Widget {
 
 // MARK: - Dynamic Island Expanded Subviews (Privacy-Aware)
 
+@available(iOS 16.1, *)
 private struct AgentExpandedLeadingView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
 
@@ -218,6 +240,7 @@ private struct AgentExpandedLeadingView: View {
     }
 }
 
+@available(iOS 16.1, *)
 private struct LiveActivityTimeBadge: View {
     let state: AgentActivityAttributes.ContentState
     let color: Color
@@ -267,6 +290,7 @@ private struct LiveActivityTimeBadge: View {
     }
 }
 
+@available(iOS 16.1, *)
 private struct AgentExpandedBottomView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
 
@@ -372,7 +396,7 @@ private struct AgentExpandedBottomView: View {
                     .background(Color.orange.opacity(0.18))
                     .clipShape(Capsule())
                     .padding(.top, 2)
-                } else {
+                } else if #available(iOS 17.0, *) {
                     let stepIdx = context.state.pendingStepIndex ?? -1
                     let actionKind = context.state.pendingActionKind ?? ""
                     HStack(spacing: 8) {
@@ -407,24 +431,41 @@ private struct AgentExpandedBottomView: View {
                         .buttonStyle(.plain)
                     }
                     .padding(.top, 2)
-                }
-            } else if context.state.status == "RUNNING" {
-                HStack {
-                    Spacer()
-                    Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
-                        HStack(spacing: 4) {
-                            Image(systemName: "stop.fill")
-                                .font(.system(size: 9))
-                            Text("停止")
-                                .font(.system(size: 11, weight: .semibold))
+                } else {
+                    Link(destination: agentActivityDeepLinkURL(for: context.attributes) ?? QuotaWidgetConstants.conversationsDeepLinkURL) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "arrow.up.forward.app")
+                                .font(.system(size: 10.5, weight: .semibold))
+                            Text("轻点进入 App 查看详情并确认")
+                                .font(.system(size: 11.5, weight: .semibold))
                         }
-                        .foregroundColor(Color(red: 1.0, green: 0.55, blue: 0.55))
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 4)
-                        .background(Color.red.opacity(0.22))
+                        .foregroundColor(.orange)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 5)
+                        .background(Color.orange.opacity(0.18))
                         .clipShape(Capsule())
                     }
-                    .buttonStyle(.plain)
+                    .padding(.top, 2)
+                }
+            } else if context.state.status == "RUNNING" {
+                if #available(iOS 17.0, *) {
+                    HStack {
+                        Spacer()
+                        Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
+                            HStack(spacing: 4) {
+                                Image(systemName: "stop.fill")
+                                    .font(.system(size: 9))
+                                Text("停止")
+                                    .font(.system(size: 11, weight: .semibold))
+                            }
+                            .foregroundColor(Color(red: 1.0, green: 0.55, blue: 0.55))
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 4)
+                            .background(Color.red.opacity(0.22))
+                            .clipShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                    }
                 }
             }
         }
@@ -435,6 +476,7 @@ private struct AgentExpandedBottomView: View {
 
 // MARK: - Activity Family Router (iPhone Lock Screen vs CarPlay / Apple Watch .small)
 
+@available(iOS 18.0, *)
 private struct AgentActivityPresentationView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
     @Environment(\.activityFamily) private var activityFamily
@@ -451,6 +493,7 @@ private struct AgentActivityPresentationView: View {
 
 /// Glancable 2-row high-contrast Live Activity view shared by CarPlay Dashboard (iOS 26+)
 /// and Apple Watch Smart Stack. Pure informational (no interactive buttons for driving safety).
+@available(iOS 16.1, *)
 private struct AgentSmallActivityView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
     @Environment(\.colorScheme) private var colorScheme
@@ -621,6 +664,7 @@ private struct AgentSmallActivityView: View {
 
 // MARK: - Lock Screen Live Activity View (Unified Pure Liquid Glass)
 
+@available(iOS 16.1, *)
 struct AgentLockScreenView: View {
     let context: ActivityViewContext<AgentActivityAttributes>
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced
@@ -760,7 +804,7 @@ struct AgentLockScreenView: View {
                             .padding(.vertical, 3.5)
                             .background(Color(red: 0.28, green: 0.14, blue: 0.02).opacity(0.60))
                             .clipShape(Capsule())
-                        } else {
+                        } else if #available(iOS 17.0, *) {
                             let stepIdx = context.state.pendingStepIndex ?? -1
                             let actionKind = context.state.pendingActionKind ?? ""
                             HStack(spacing: 6) {
@@ -792,25 +836,44 @@ struct AgentLockScreenView: View {
                             }
                             .fixedSize(horizontal: true, vertical: false)
                             .layoutPriority(2)
+                        } else {
+                            Link(destination: agentActivityDeepLinkURL(for: context.attributes) ?? QuotaWidgetConstants.conversationsDeepLinkURL) {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "arrow.up.forward.app")
+                                        .font(.system(size: 9.5, weight: .semibold))
+                                    Text("进 App 确认")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .lineLimit(1)
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundColor(Color(red: 1.0, green: 0.78, blue: 0.42))
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 3.5)
+                                .background(Color(red: 0.28, green: 0.14, blue: 0.02).opacity(0.60))
+                                .clipShape(Capsule())
+                            }
+                            .layoutPriority(2)
                         }
                     } else if context.state.status == "RUNNING" {
-                        Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
-                            HStack(spacing: 3) {
-                                Image(systemName: "stop.fill")
-                                    .font(.system(size: 8.5))
-                                Text("停止")
-                                    .font(.system(size: 10.5, weight: .bold))
-                                    .lineLimit(1)
+                        if #available(iOS 17.0, *) {
+                            Button(intent: StopAgentRunIntent(cascadeId: context.attributes.cascadeId, gatewayId: context.attributes.gatewayId ?? "")) {
+                                HStack(spacing: 3) {
+                                    Image(systemName: "stop.fill")
+                                        .font(.system(size: 8.5))
+                                    Text("停止")
+                                        .font(.system(size: 10.5, weight: .bold))
+                                        .lineLimit(1)
+                                }
+                                .fixedSize(horizontal: true, vertical: false)
+                                .foregroundColor(Color(red: 1.0, green: 0.64, blue: 0.64))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 3)
+                                .background(Color(red: 0.32, green: 0.06, blue: 0.08).opacity(0.62))
+                                .clipShape(Capsule())
                             }
-                            .fixedSize(horizontal: true, vertical: false)
-                            .foregroundColor(Color(red: 1.0, green: 0.64, blue: 0.64))
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(Color(red: 0.32, green: 0.06, blue: 0.08).opacity(0.62))
-                            .clipShape(Capsule())
+                            .buttonStyle(.plain)
+                            .layoutPriority(2)
                         }
-                        .buttonStyle(.plain)
-                        .layoutPriority(2)
                     }
                 }
             }
@@ -975,12 +1038,13 @@ struct AgentLockScreenView: View {
 
 // MARK: - Shared Liquid Glass Platter Modifier
 
+@available(iOS 16.1, *)
 extension View {
     /// Unified Lock Screen Live Activity platter shared by Agent & Audio Recording activities:
     /// - iOS 26+: Pure native Liquid Glass (`.activityBackgroundTint(.clear)`, system-managed action foreground)
     ///   with zero opaque inner background so Light, Dark, and Always-On `chronod` archives are 100% identical
     ///   and collapsed Lock Screen stacks never leak a white platter behind dark cards.
-    /// - iOS 18 fallback: Unified translucent dark frosted platter so text remains legible without Liquid Glass.
+    /// - iOS 16.1–18 fallback: Unified translucent dark frosted platter so text remains legible without Liquid Glass.
     @ViewBuilder
     func mgyLiveActivityLiquidGlassPlatter() -> some View {
         if #available(iOS 26.0, *) {
@@ -1003,6 +1067,7 @@ private func currentLiveActivitySummaryVisibility() -> LiveActivitySummaryVisibi
     QuotaWidgetStore.shared.loadLiveActivitySummaryVisibility()
 }
 
+@available(iOS 16.1, *)
 private func hiddenLiveActivitySummaryText(
     for state: AgentActivityAttributes.ContentState
 ) -> String {
@@ -1025,6 +1090,7 @@ private func hiddenLiveActivitySummaryText(
     return String(localized: "任务执行中 · 轻点查看进度")
 }
 
+@available(iOS 16.1, *)
 private func hiddenLiveActivitySummaryIcon(
     for state: AgentActivityAttributes.ContentState,
     isDark: Bool
@@ -1141,6 +1207,7 @@ private func renderMarkdownText(_ rawText: String, defaultColor: Color, isDark: 
     return attr
 }
 
+@available(iOS 16.1, *)
 private func resolvedTitle(context: ActivityViewContext<AgentActivityAttributes>) -> String {
     let dynamicTitle = context.state.conversationTitle.trimmingCharacters(in: .whitespacesAndNewlines)
     if !dynamicTitle.isEmpty {

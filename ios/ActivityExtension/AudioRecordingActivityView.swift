@@ -2,6 +2,7 @@ import SwiftUI
 import WidgetKit
 import ActivityKit
 
+@available(iOS 16.1, *)
 public struct AudioRecordingActivityWidget: Widget {
     public init() {}
     
@@ -169,6 +170,7 @@ public struct AudioRecordingActivityWidget: Widget {
 
 // MARK: - Lock Screen Live Activity View (Unified Pure Liquid Glass)
 
+@available(iOS 16.1, *)
 public struct AudioRecordingLockScreenView: View {
     let context: ActivityViewContext<AudioRecordingActivityAttributes>
     @Environment(\.isLuminanceReduced) private var isLuminanceReduced

@@ -1,6 +1,7 @@
 import Foundation
 import ActivityKit
 
+@available(iOS 16.1, *)
 nonisolated public struct AudioRecordingActivityAttributes: ActivityAttributes, Sendable {
     public struct ContentState: Codable, Hashable, Sendable {
         public var recordingStartDate: Date

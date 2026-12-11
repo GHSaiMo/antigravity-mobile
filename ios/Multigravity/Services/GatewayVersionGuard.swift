@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 import UIKit
 
 /// Represents a detected mismatch where the paired desktop `mgy` gateway is older than the mobile app.
@@ -21,15 +21,14 @@ public struct GatewayVersionMismatch: Equatable, Sendable {
 /// (covering both Stable and TestFlight/Beta channels), manages 24h snooze & per-version mute,
 /// and builds structured Agent handoff prompts when remote one-tap update cannot complete.
 @MainActor
-@Observable
-public final class GatewayVersionGuard {
+public final class GatewayVersionGuard: ObservableObject {
     public static let shared = GatewayVersionGuard()
 
-    public private(set) var activeMismatch: GatewayVersionMismatch? = nil
-    public private(set) var lastKnownGatewayVersion: String? = nil
-    public private(set) var lastKnownGatewayOS: String? = nil
-    public private(set) var lastKnownGatewayArch: String? = nil
-    public var shouldPresentAlert: Bool = false
+    @Published public private(set) var activeMismatch: GatewayVersionMismatch? = nil
+    @Published public private(set) var lastKnownGatewayVersion: String? = nil
+    @Published public private(set) var lastKnownGatewayOS: String? = nil
+    @Published public private(set) var lastKnownGatewayArch: String? = nil
+    @Published public var shouldPresentAlert: Bool = false
 
     /// Closure provided by the root view to prevent presenting the alert over another modal/approval sheet.
     public var canPresentAlertProvider: (() -> Bool)? = nil

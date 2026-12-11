@@ -1,12 +1,10 @@
-import ActivityKit
+import Combine
 import Foundation
-import Observation
 import QuartzCore
 import SwiftUI
 
-@Observable
 @MainActor
-public final class ConversationListViewModel {
+public final class ConversationListViewModel: ObservableObject {
     public enum WorkspaceFilter: Equatable, Hashable, Sendable {
         case chat
         case starred
@@ -122,19 +120,19 @@ public final class ConversationListViewModel {
         }
     }
 
-    public var selectedStatusFilter: StatusQuickFilter = .all
+    @Published public var selectedStatusFilter: StatusQuickFilter = .all
 
-    @ObservationIgnored private var conversationsRevision: UInt64 = 0
-    @ObservationIgnored private var archivedItemsRevision: UInt64 = 0
-    @ObservationIgnored private var deleteTombstoneRevision: UInt64 = 0
-    @ObservationIgnored private var folderStateRevision: UInt64 = 0
-    @ObservationIgnored private var branchExpansionRevision: UInt64 = 0
-    @ObservationIgnored private var manualOrderRevision: UInt64 = 0
+    private var conversationsRevision: UInt64 = 0
+    private var archivedItemsRevision: UInt64 = 0
+    private var deleteTombstoneRevision: UInt64 = 0
+    private var folderStateRevision: UInt64 = 0
+    private var branchExpansionRevision: UInt64 = 0
+    private var manualOrderRevision: UInt64 = 0
 
-    public var conversations: [ConversationItem] = [] {
+    @Published public var conversations: [ConversationItem] = [] {
         didSet { conversationsRevision &+= 1 }
     }
-    public var searchQuery: String = "" {
+    @Published public var searchQuery: String = "" {
         didSet {
             if searchQuery != oldValue {
                 if !searchCollapsedBranchParentIDs.isEmpty {
@@ -150,58 +148,58 @@ public final class ConversationListViewModel {
         }
     }
     /// 已手动展开旁路快问折叠组的父会话 ID 集合（默认全部折叠）。
-    public var expandedBranchParentIDs: Set<String> = [] {
+    @Published public var expandedBranchParentIDs: Set<String> = [] {
         didSet { branchExpansionRevision &+= 1 }
     }
     /// 搜索状态下用户手动收起的父会话 ID 集合（搜索词变化时自动清空）。
-    public var searchCollapsedBranchParentIDs: Set<String> = [] {
+    @Published public var searchCollapsedBranchParentIDs: Set<String> = [] {
         didSet { branchExpansionRevision &+= 1 }
     }
     /// 子旁路存在待审批（Action）自动展开后，用户显式手动折叠的父会话 ID 集合。
-    public var manuallyCollapsedActionBranchParentIDs: Set<String> = [] {
+    @Published public var manuallyCollapsedActionBranchParentIDs: Set<String> = [] {
         didSet { branchExpansionRevision &+= 1 }
     }
     /// 已手动展开的工作区文件夹 ID 集合（与网关漫游同步；默认非置顶文件夹收起）。
-    public var expandedFolderIDs: Set<String> = [] {
+    @Published public var expandedFolderIDs: Set<String> = [] {
         didSet { folderStateRevision &+= 1 }
     }
     /// 已手动折叠的工作区文件夹 ID 集合（含显式折叠的置顶文件夹，与网关漫游同步）。
-    public var collapsedFolderIDs: Set<String> = [] {
+    @Published public var collapsedFolderIDs: Set<String> = [] {
         didSet { folderStateRevision &+= 1 }
     }
     /// 非项目分组（状态 / 环境 / 代码库）的纯本地展开集合（不写入网关漫游同步）。
-    public var nonProjectExpandedFolderIDs: Set<String> = [] {
+    @Published public var nonProjectExpandedFolderIDs: Set<String> = [] {
         didSet { folderStateRevision &+= 1 }
     }
     /// 非项目分组（状态 / 环境 / 代码库）的纯本地折叠集合（不写入网关漫游同步）。
-    public var nonProjectCollapsedFolderIDs: Set<String> = [] {
+    @Published public var nonProjectCollapsedFolderIDs: Set<String> = [] {
         didSet { folderStateRevision &+= 1 }
     }
     /// 搜索状态下用户临时手动折叠的工作区文件夹 ID 集合（搜索词变化时自动清空）。
-    public var searchCollapsedFolderIDs: Set<String> = [] {
+    @Published public var searchCollapsedFolderIDs: Set<String> = [] {
         didSet { folderStateRevision &+= 1 }
     }
     /// 文件夹拖拽排序期间的纯本地临时全折叠态（绝不写入持久化或网关漫游状态，拖拽结束/取消后立即还原）。
-    public var isFolderReorderCollapseActive: Bool = false {
+    @Published public var isFolderReorderCollapseActive: Bool = false {
         didSet { folderStateRevision &+= 1 }
     }
     /// 已置顶在首页顶部的工作区文件夹 ID 集合（按网关隔离持久化）。
-    public var pinnedFolderIDs: Set<String> = [] {
+    @Published public var pinnedFolderIDs: Set<String> = [] {
         didSet { folderStateRevision &+= 1 }
     }
     /// 用户自定义调整过的工作区文件夹顺序（按网关隔离持久化）。
-    public var customFolderOrder: [String] = [] {
+    @Published public var customFolderOrder: [String] = [] {
         didSet { folderStateRevision &+= 1 }
     }
     /// 已置顶会话的跨端同步排序（按网关隔离持久化）。
-    public var pinnedConversationOrder: [String] = []
+    @Published public var pinnedConversationOrder: [String] = []
     /// 标记现有文件夹顺序是否已完成首次锚定（锚定后原有顺序锁定，后续新文件夹自动排在最顶部）。
-    public var folderOrderAnchored: Bool = false
+    @Published public var folderOrderAnchored: Bool = false
     /// 会话较多的工作区文件夹中，用户已点击「展开其余会话」的文件夹 ID 集合。
-    public var expandedOverflowFolderIDs: Set<String> = [] {
+    @Published public var expandedOverflowFolderIDs: Set<String> = [] {
         didSet { folderStateRevision &+= 1 }
     }
-    public var selectedWorkspaceFilter: WorkspaceFilter? = nil {
+    @Published public var selectedWorkspaceFilter: WorkspaceFilter? = nil {
         didSet {
             if selectedWorkspaceFilter != .archived {
                 cancelArchiveAutoExit()
@@ -213,39 +211,39 @@ public final class ConversationListViewModel {
         }
     }
     /// Server-reported archived conversation count when the gateway honors `X-Exclude-Archived: 1`.
-    public var serverArchivedCount: Int? = nil
+    @Published public var serverArchivedCount: Int? = nil
     /// On-demand paginated archived conversations loaded from `GET /gateway/conversations/archived`.
-    public var archivedPageItems: [ConversationItem] = [] {
+    @Published public var archivedPageItems: [ConversationItem] = [] {
         didSet { archivedItemsRevision &+= 1 }
     }
-    public var archivedTotalCount: Int = 0
-    public var archivedHasMore: Bool = false
-    public var isLoadingArchivedPage: Bool = false
-    public var archivedErrorMessage: String? = nil
+    @Published public var archivedTotalCount: Int = 0
+    @Published public var archivedHasMore: Bool = false
+    @Published public var isLoadingArchivedPage: Bool = false
+    @Published public var archivedErrorMessage: String? = nil
     /// Normalized query string for which `archivedPageItems` currently reflects authoritative server filtering.
-    public var archivedCompletedQuery: String = ""
-    @ObservationIgnored private var archivedNextOffset: Int = 0
-    @ObservationIgnored private var archivedLoadedQuery: String = ""
-    @ObservationIgnored private var archivedLoadedSort: AppSettings.ConversationListOrder = .recentActivity
-    @ObservationIgnored private var archivedFetchTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var archivedSearchDebounceTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var lastAuxPrefsSyncAt: Date = .distantPast
+    @Published public var archivedCompletedQuery: String = ""
+    private var archivedNextOffset: Int = 0
+    private var archivedLoadedQuery: String = ""
+    private var archivedLoadedSort: AppSettings.ConversationListOrder = .recentActivity
+    private var archivedFetchTask: Task<Void, Never>? = nil
+    private var archivedSearchDebounceTask: Task<Void, Never>? = nil
+    private var lastAuxPrefsSyncAt: Date = .distantPast
     private static let backgroundAuxSyncMinInterval: TimeInterval = 300.0
     /// True during the brief window after unarchiving the last archived item while its row
     /// finishes sliding out before exiting the `.archived` filter, preventing the empty-state flash.
-    public var isAutoExitingArchive: Bool = false
-    public var isLoading: Bool = false
+    @Published public var isAutoExitingArchive: Bool = false
+    @Published public var isLoading: Bool = false
     /// True while fetching live list updates on top of already-rendered cached conversations.
-    public var isSyncingLive: Bool = false
+    @Published public var isSyncingLive: Bool = false
     /// True after user tapped Refresh on a cached/warning state until request finishes.
-    public var isRetryingSync: Bool = false
+    @Published public var isRetryingSync: Bool = false
     /// Briefly true (~1.1s) after a visible syncing/cached indicator completes cleanly (green "已同步" pill).
-    public var showJustSyncedPill: Bool = false
-    @ObservationIgnored private var justSyncedDismissTask: Task<Void, Never>? = nil
-    public var errorMessage: String? = nil
+    @Published public var showJustSyncedPill: Bool = false
+    private var justSyncedDismissTask: Task<Void, Never>? = nil
+    @Published public var errorMessage: String? = nil
     /// Non-blocking calm notice shown when a refresh could not complete or Hub reports slow nodes
     /// while cached conversations are already on screen.
-    public var syncWarningMessage: String? = nil
+    @Published public var syncWarningMessage: String? = nil
 
     private func triggerJustSyncedPillIfNeeded(wasVisible: Bool) {
         guard wasVisible, !conversations.isEmpty else { return }
@@ -257,34 +255,34 @@ public final class ConversationListViewModel {
             self.showJustSyncedPill = false
         }
     }
-    @ObservationIgnored private var conversationsListETag: String? = nil
+    private var conversationsListETag: String? = nil
     
-    public var quotaResponse: CockpitQuotaResponse? = nil
-    public var tokenHistory: TokenHistoryResponse? = nil
-    public var isLoadingTokenHistory: Bool = false
-    public var globalBackgroundTasks: [GlobalBackgroundTaskItem] = []
+    @Published public var quotaResponse: CockpitQuotaResponse? = nil
+    @Published public var tokenHistory: TokenHistoryResponse? = nil
+    @Published public var isLoadingTokenHistory: Bool = false
+    @Published public var globalBackgroundTasks: [GlobalBackgroundTaskItem] = []
     
     private let apiClient: APIClient
     private let settings: AppSettings
     private let cacheManager: CacheManager
     
     // Tombstones to prevent race conditions & data reflow from polling while deleting
-    private var pendingDeleteCascadeIDs: Set<String> = [] {
+    @Published private var pendingDeleteCascadeIDs: Set<String> = [] {
         didSet { deleteTombstoneRevision &+= 1 }
     }
-    private var recentlyDeletedIDs: [String: Date] = [:] {
+    @Published private var recentlyDeletedIDs: [String: Date] = [:] {
         didSet { deleteTombstoneRevision &+= 1 }
     }
     private let tombstoneTTL: TimeInterval = 600.0 // 10 minutes
     // Optimistic archive overrides to prevent in-flight background polls from flipping archive state back mid-animation
-    private var pendingArchiveStates: [String: (archived: Bool, token: UUID)] = [:]
-    private var recentlyArchivedStates: [String: (archived: Bool, settledAt: Date)] = [:]
+    @Published private var pendingArchiveStates: [String: (archived: Bool, token: UUID)] = [:]
+    @Published private var recentlyArchivedStates: [String: (archived: Bool, settledAt: Date)] = [:]
     private let archiveSettlementWindow: TimeInterval = 5.0
     private var archiveAutoExitTask: Task<Void, Never>? = nil
     // Optimistic pin overrides to prevent in-flight background polls from reverting local pin toggles before RPC settles
-    private var pendingPinStates: [String: (pinned: Bool, expiresAt: Date)] = [:]
+    @Published private var pendingPinStates: [String: (pinned: Bool, expiresAt: Date)] = [:]
     // Optimistic mute overrides to prevent in-flight background polls from reverting local mute toggles before RPC settles
-    private var pendingMuteStates: [String: (muted: Bool, token: UUID, expiresAt: Date)] = [:]
+    @Published private var pendingMuteStates: [String: (muted: Bool, token: UUID, expiresAt: Date)] = [:]
     
     private var pollTask: Task<Void, Never>? = nil
     /// Gateway push hints for list changes; polling is the fallback and a slow safety net.
@@ -321,14 +319,14 @@ public final class ConversationListViewModel {
     private var dirtyOrderSyncFields: OrderSyncField = []
     private var inFlightOrderSyncFields: OrderSyncField = []
     private var pendingOrderSyncTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var activePrefetchTasksById: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var activePrefetchQueue: [(item: ConversationItem, sig: String)] = []
-    @ObservationIgnored private var activePrefetchLastAt: [String: Date] = [:]
-    @ObservationIgnored private var activePrefetchLastSig: [String: String] = [:]
-    @ObservationIgnored private nonisolated(unsafe) var notificationObservers: [NSObjectProtocol] = []
-    @ObservationIgnored private var pendingSummariesDelta: SummariesDeltaEvent? = nil
-    @ObservationIgnored private nonisolated(unsafe) var deltaDisplayLink: CADisplayLink? = nil
-    @ObservationIgnored private var lastDeltaCommitAt: CFTimeInterval = 0
+    private var activePrefetchTasksById: [String: Task<Void, Never>] = [:]
+    private var activePrefetchQueue: [(item: ConversationItem, sig: String)] = []
+    private var activePrefetchLastAt: [String: Date] = [:]
+    private var activePrefetchLastSig: [String: String] = [:]
+    private nonisolated(unsafe) var notificationObservers: [NSObjectProtocol] = []
+    private var pendingSummariesDelta: SummariesDeltaEvent? = nil
+    private nonisolated(unsafe) var deltaDisplayLink: CADisplayLink? = nil
+    private var lastDeltaCommitAt: CFTimeInterval = 0
 
     private final class DeltaDisplayLinkProxy: NSObject {
         weak var owner: ConversationListViewModel?
@@ -510,7 +508,7 @@ public final class ConversationListViewModel {
         let deletedTombstonesRevision: UInt64
     }
 
-    @ObservationIgnored private var _cachedBaseVisibility: (key: BaseVisibilityCacheKey, visible: [ConversationItem], archived: [ConversationItem])? = nil
+    private var _cachedBaseVisibility: (key: BaseVisibilityCacheKey, visible: [ConversationItem], archived: [ConversationItem])? = nil
 
     private func resolvedBaseVisibility() -> (visible: [ConversationItem], archived: [ConversationItem]) {
         // Touch observed storage so SwiftUI Observation tracks mutations even on cache hit.
@@ -800,9 +798,9 @@ public final class ConversationListViewModel {
         public let item: ConversationItem
     }
 
-    public var contentHits: [ContentSearchHit] = []
-    public var isSearchingContent: Bool = false
-    @ObservationIgnored private var contentSearchTask: Task<Void, Never>? = nil
+    @Published public var contentHits: [ContentSearchHit] = []
+    @Published public var isSearchingContent: Bool = false
+    private var contentSearchTask: Task<Void, Never>? = nil
 
     /// 输入停顿 350ms 后再查；少于 2 个字符不查（单字命中太泛）。由视图在 searchQuery 变化时调用。
     public func scheduleContentSearch() {
@@ -983,8 +981,8 @@ public final class ConversationListViewModel {
         "antigravity.expanded_overflow_folders." + profileStorageSuffix
     }
 
-    @ObservationIgnored private var cachedManualOrder: [String: [String]]? = nil
-    @ObservationIgnored private var cachedManualOrderKey: String = ""
+    private var cachedManualOrder: [String: [String]]? = nil
+    private var cachedManualOrderKey: String = ""
 
     private var manualOrder: [String: [String]] {
         let key = manualOrderStorageKey
@@ -998,6 +996,7 @@ public final class ConversationListViewModel {
     }
 
     private func saveManualOrder(_ ranks: [String: [String]]) {
+        objectWillChange.send()
         let key = manualOrderStorageKey
         cachedManualOrder = ranks
         cachedManualOrderKey = key
@@ -2431,8 +2430,8 @@ public final class ConversationListViewModel {
         let branchExpansionRevision: UInt64
     }
 
-    @ObservationIgnored private var _cachedFilteredConversations: (key: FilteredCacheKey, items: [ConversationItem])? = nil
-    @ObservationIgnored private var _cachedDerivedListSnapshot: (key: DerivedListSnapshotKey, snapshot: DerivedListSnapshot)? = nil
+    private var _cachedFilteredConversations: (key: FilteredCacheKey, items: [ConversationItem])? = nil
+    private var _cachedDerivedListSnapshot: (key: DerivedListSnapshotKey, snapshot: DerivedListSnapshot)? = nil
 
     public static func computeStatusFilterCounts(from base: [ConversationItem]) -> StatusFilterCounts {
         var counts = StatusFilterCounts()

@@ -29,6 +29,7 @@ nonisolated public struct AgentTaskSnapshot: Codable, Hashable, Sendable, Identi
     }
 }
 
+@available(iOS 16.1, *)
 nonisolated public struct AgentActivityAttributes: ActivityAttributes, Sendable {
     public struct ContentState: Codable, Hashable, Sendable {
         public var conversationTitle: String   // Dynamic conversation title (can be updated in real time)

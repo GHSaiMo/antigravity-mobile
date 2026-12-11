@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 
 /// A file received from another app (WeChat "用其他应用打开", Files, Share Extension, ...) that is waiting for a destination.
 public struct SharedFile: Identifiable, Equatable, Sendable {
@@ -21,19 +21,18 @@ public struct SharedFile: Identifiable, Equatable, Sendable {
 /// into app caches right away. After the user picks a destination, the staged items are handed to
 /// that chat (`ChatView` consumes them), which inserts shared text into the input bar and runs the
 /// normal attach pipeline for files/images without auto-sending anything.
-@Observable
 @MainActor
-public final class ShareInbox {
+public final class ShareInbox: ObservableObject {
     public static let shared = ShareInbox()
 
-    public private(set) var files: [SharedFile] = []
-    public private(set) var sharedText: String? = nil
+    @Published public private(set) var files: [SharedFile] = []
+    @Published public private(set) var sharedText: String? = nil
     /// Whether the destination sheet is open (it can be dismissed while items stay staged).
-    public var showSheet = false
+    @Published public var showSheet = false
     /// Bumped on every delivery so an already-open chat notices new files or text.
-    public private(set) var deliveryTick = 0
-    private var deliveries: [String: [SharedFile]] = [:]
-    private var textDeliveries: [String: [String]] = [:]
+    @Published public private(set) var deliveryTick = 0
+    @Published private var deliveries: [String: [SharedFile]] = [:]
+    @Published private var textDeliveries: [String: [String]] = [:]
     private var hasCleanedSystemInboxAtLaunch = false
 
     public var hasStagedContent: Bool {

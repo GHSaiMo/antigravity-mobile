@@ -1,8 +1,8 @@
 import CFNetwork
+import Combine
 import Darwin
 import Foundation
 import Network
-import Observation
 import os
 
 public struct EndpointHealthStatus: Identifiable, Sendable {
@@ -106,19 +106,18 @@ public final nonisolated class NetworkStatus: Sendable {
     }
 }
 
-@Observable
 @MainActor
-public final class ConnectionManager {
+public final class ConnectionManager: ObservableObject {
     public static let shared = ConnectionManager()
     
-    public var isProbing: Bool = false
-    public var lastProbeDate: Date? = nil
-    public var endpointStatuses: [String: EndpointHealthStatus] = [:]
-    public var isCellular: Bool = false
-    public var isWifi: Bool = true
-    public var isVpnActive: Bool = false
-    public var isConnectedToNetwork: Bool = true
-    public var verifiedLanEndpointKey: String? = nil
+    @Published public var isProbing: Bool = false
+    @Published public var lastProbeDate: Date? = nil
+    @Published public var endpointStatuses: [String: EndpointHealthStatus] = [:]
+    @Published public var isCellular: Bool = false
+    @Published public var isWifi: Bool = true
+    @Published public var isVpnActive: Bool = false
+    @Published public var isConnectedToNetwork: Bool = true
+    @Published public var verifiedLanEndpointKey: String? = nil
 
     public var isDirectWifi: Bool {
         isWifi && !isCellular

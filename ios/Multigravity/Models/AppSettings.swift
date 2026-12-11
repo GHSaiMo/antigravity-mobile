@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 import SwiftUI
 import UIKit
 
@@ -114,8 +114,7 @@ extension Notification.Name {
     public static let conversationSortOrderChanged = Notification.Name("antigravity.conversation_sort_order_changed")
 }
 
-@Observable
-public final class AppSettings {
+public final class AppSettings: ObservableObject {
     public static let shared = AppSettings()
     
     private let serverURLKey = "antigravity.server_url"
@@ -192,7 +191,7 @@ public final class AppSettings {
         }
     }
 
-    public var workspaceNotes: [String: String] {
+    @Published public var workspaceNotes: [String: String] {
         didSet {
             UserDefaults.standard.set(workspaceNotes, forKey: workspaceNotesKey)
             mirrorToActiveGatewayProfileIfNeeded()
@@ -228,7 +227,7 @@ public final class AppSettings {
         }
     }
 
-    public var conversationSortOrder: ConversationSortOrder {
+    @Published public var conversationSortOrder: ConversationSortOrder {
         didSet {
             UserDefaults.standard.set(conversationSortOrder.rawValue, forKey: conversationSortOrderKey)
             if oldValue != conversationSortOrder {
@@ -273,7 +272,7 @@ public final class AppSettings {
             case .project: return "folder.fill"
             case .repo: return "arrow.triangle.branch"
             case .environment: return "desktopcomputer"
-            case .status: return "circle.dotted.and.circle"
+            case .status: return "circle.dashed.inset.filled"
             case .none: return "list.bullet"
             }
         }
@@ -294,7 +293,7 @@ public final class AppSettings {
     private let mediaCacheMaxMBKey = "antigravity.media_cache_max_mb"
 
     /// 上一次启用的非「无」分组依据，便于通过快捷开关关闭分组后再次开启时原样恢复（默认「项目」）
-    public var lastActiveConversationGroupBy: ConversationGroupBy {
+    @Published public var lastActiveConversationGroupBy: ConversationGroupBy {
         didSet {
             if lastActiveConversationGroupBy == .none {
                 lastActiveConversationGroupBy = .project
@@ -305,7 +304,7 @@ public final class AppSettings {
     }
 
     /// 首页分组依据（对齐 Antigravity 桌面端：项目 / Repo / 环境 / 状态 / 无）
-    public var conversationGroupBy: ConversationGroupBy {
+    @Published public var conversationGroupBy: ConversationGroupBy {
         didSet {
             UserDefaults.standard.set(conversationGroupBy.rawValue, forKey: conversationGroupByKey)
             if conversationGroupBy != .none && lastActiveConversationGroupBy != conversationGroupBy {
@@ -319,7 +318,7 @@ public final class AppSettings {
     }
 
     /// 首页工作区工作台模式（兼容原有布尔开关；开启时自动恢复上次分组依据，关闭时切为「无」）
-    public var groupConversationsByWorkspace: Bool {
+    @Published public var groupConversationsByWorkspace: Bool {
         didSet {
             UserDefaults.standard.set(groupConversationsByWorkspace, forKey: groupConversationsByWorkspaceKey)
             if groupConversationsByWorkspace && conversationGroupBy == .none {
@@ -341,63 +340,63 @@ public final class AppSettings {
     }
 
     /// 按项目分组且选择「最近活动」排序时，允许解除项目顺序锁定并按最近活动动态排序（本机偏好，默认关闭）
-    public var sortProjectFoldersByRecentActivity: Bool {
+    @Published public var sortProjectFoldersByRecentActivity: Bool {
         didSet {
             UserDefaults.standard.set(sortProjectFoldersByRecentActivity, forKey: sortProjectFoldersByRecentActivityKey)
         }
     }
 
     /// 首页状态快捷筛选条（全部 / 运行中 / 待处理 / 已完成 / 草稿；本机偏好，默认关闭）
-    public var showHomeStatusFilterBar: Bool {
+    @Published public var showHomeStatusFilterBar: Bool {
         didSet {
             UserDefaults.standard.set(showHomeStatusFilterBar, forKey: showHomeStatusFilterBarKey)
         }
     }
 
     /// 首页会话卡片 Git 分支标签（如 main；本机偏好，默认关闭）
-    public var showConversationBranchBadge: Bool {
+    @Published public var showConversationBranchBadge: Bool {
         didSet {
             UserDefaults.standard.set(showConversationBranchBadge, forKey: showConversationBranchBadgeKey)
         }
     }
 
     /// 多主机首页大标题显示当前活跃主机名（本机偏好，默认关闭；仅在已配对 ≥ 2 台主机且非演示模式时生效）
-    public var showActiveHostAsHomeTitle: Bool {
+    @Published public var showActiveHostAsHomeTitle: Bool {
         didSet {
             UserDefaults.standard.set(showActiveHostAsHomeTitle, forKey: showActiveHostAsHomeTitleKey)
         }
     }
 
     /// 对话页任务与工具面板形态：true = 右上角「概览」浮层 Hub（新装默认），false = 经典底部任务辅助栏（升级老用户保持原习惯）
-    public var useFloatingOverviewHub: Bool {
+    @Published public var useFloatingOverviewHub: Bool {
         didSet {
             UserDefaults.standard.set(useFloatingOverviewHub, forKey: useFloatingOverviewHubKey)
         }
     }
 
     /// 对话页附件选择方式：false = 经典相册直选抽屉（默认），true = 轻量玻璃气泡菜单（免完整相册权限）
-    public var useGlassAttachmentPopover: Bool {
+    @Published public var useGlassAttachmentPopover: Bool {
         didSet {
             UserDefaults.standard.set(useGlassAttachmentPopover, forKey: useGlassAttachmentPopoverKey)
         }
     }
 
     /// 工作台子选项：底部 24pt 圆角悬浮输入框（默认关闭，仅由用户手动开启，开启后在待确认/异常态提供「忽略」按钮）
-    public var useFloatingComposer: Bool {
+    @Published public var useFloatingComposer: Bool {
         didSet {
             UserDefaults.standard.set(useFloatingComposer, forKey: useFloatingComposerKey)
         }
     }
 
     /// 界面显示子选项：队列合并发送（默认关闭保持经典上游直通队列，开启后与网关 /gateway/queue-mode 同步）
-    public var managedQueueMergeEnabled: Bool {
+    @Published public var managedQueueMergeEnabled: Bool {
         didSet {
             UserDefaults.standard.set(managedQueueMergeEnabled, forKey: managedQueueMergeEnabledKey)
         }
     }
 
     /// 本地历史消息与发送媒体滚动缓存保留天数（默认 2 天，可设 1/2/3/7/14/30 天）
-    public var cacheRetentionDays: Int {
+    @Published public var cacheRetentionDays: Int {
         didSet {
             let clamped = max(1, min(30, cacheRetentionDays))
             if clamped != cacheRetentionDays {
@@ -409,7 +408,7 @@ public final class AppSettings {
     }
 
     /// 本地图片与视频缓存空间上限（MB，默认 1024 MB = 1 GB，按最久未访问滚动清理）
-    public var mediaCacheMaxMB: Int {
+    @Published public var mediaCacheMaxMB: Int {
         didSet {
             let clamped = max(100, min(4096, mediaCacheMaxMB))
             if clamped != mediaCacheMaxMB {
@@ -456,7 +455,7 @@ public final class AppSettings {
         }
     }
     
-    public var gatewayPlatform: String? {
+    @Published public var gatewayPlatform: String? {
         didSet {
             if let val = gatewayPlatform?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased() {
                 let normalized: String
@@ -487,7 +486,7 @@ public final class AppSettings {
         }
     }
     
-    public var rawServerURL: String {
+    @Published public var rawServerURL: String {
         didSet {
             UserDefaults.standard.set(rawServerURL, forKey: serverURLKey)
             if !isApplyingGatewayProfile && activeServerURL != rawServerURL {
@@ -497,7 +496,7 @@ public final class AppSettings {
         }
     }
     
-    public var primaryCloudURL: String? {
+    @Published public var primaryCloudURL: String? {
         didSet {
             if let val = primaryCloudURL?.trimmingCharacters(in: .whitespacesAndNewlines), !val.isEmpty {
                 if !NetworkTransport.isLocalOrPrivateHost(val) {
@@ -512,7 +511,7 @@ public final class AppSettings {
         }
     }
     
-    public var lanServerURL: String? {
+    @Published public var lanServerURL: String? {
         didSet {
             if let val = lanServerURL {
                 UserDefaults.standard.set(val, forKey: lanServerURLKey)
@@ -523,7 +522,7 @@ public final class AppSettings {
         }
     }
 
-    public var relayServerURL: String? {
+    @Published public var relayServerURL: String? {
         didSet {
             if let val = relayServerURL {
                 UserDefaults.standard.set(val, forKey: relayServerURLKey)
@@ -534,7 +533,7 @@ public final class AppSettings {
         }
     }
     
-    public var customServerURL: String? {
+    @Published public var customServerURL: String? {
         didSet {
             if let val = customServerURL {
                 UserDefaults.standard.set(val, forKey: customServerURLKey)
@@ -545,7 +544,7 @@ public final class AppSettings {
         }
     }
     
-    public var activeServerURL: String? {
+    @Published public var activeServerURL: String? {
         didSet {
             if let val = activeServerURL {
                 UserDefaults.standard.set(val, forKey: activeServerURLKey)
@@ -570,66 +569,66 @@ public final class AppSettings {
         }
     }
     
-    public var enableLiveActivities: Bool {
+    @Published public var enableLiveActivities: Bool {
         didSet {
             UserDefaults.standard.set(enableLiveActivities, forKey: enableLiveActivityKey)
         }
     }
 
     /// 实时活动与灵动岛标题与摘要显示模式（全部显示 / 锁屏隐藏 / 全部隐藏），仅本机生效并双写至 App Group。
-    public var liveActivitySummaryVisibility: LiveActivitySummaryVisibility {
+    @Published public var liveActivitySummaryVisibility: LiveActivitySummaryVisibility {
         didSet {
             UserDefaults.standard.set(liveActivitySummaryVisibility.rawValue, forKey: liveActivitySummaryVisibilityKey)
             QuotaWidgetStore.shared.saveLiveActivitySummaryVisibility(liveActivitySummaryVisibility)
         }
     }
 
-    public var enablePushNotifications: Bool {
+    @Published public var enablePushNotifications: Bool {
         didSet {
             UserDefaults.standard.set(enablePushNotifications, forKey: enablePushNotificationsKey)
         }
     }
 
-    public var notificationCompleteSound: String {
+    @Published public var notificationCompleteSound: String {
         didSet {
             UserDefaults.standard.set(notificationCompleteSound, forKey: notificationCompleteSoundKey)
         }
     }
 
-    public var notificationActionSound: String {
+    @Published public var notificationActionSound: String {
         didSet {
             UserDefaults.standard.set(notificationActionSound, forKey: notificationActionSoundKey)
         }
     }
 
-    public var notificationErrorSound: String {
+    @Published public var notificationErrorSound: String {
         didSet {
             UserDefaults.standard.set(notificationErrorSound, forKey: notificationErrorSoundKey)
         }
     }
     
-    public var activeModel: String {
+    @Published public var activeModel: String {
         didSet {
             UserDefaults.standard.set(activeModel, forKey: activeModelKey)
         }
     }
     
     /// 是否在输入框右侧显示「实时语音对话」入口按钮（默认关闭，关闭时保持传统的 ↑ 发送按钮）
-    public var enableVoiceMode: Bool {
+    @Published public var enableVoiceMode: Bool {
         didSet {
             UserDefaults.standard.set(enableVoiceMode, forKey: enableVoiceModeKey)
         }
     }
 
     /// 语音连接失败排查气泡是否已展示过（安装后永久只弹一次，解除配对不重置）
-    public var hasShownVoiceTroubleshootBubble: Bool {
+    @Published public var hasShownVoiceTroubleshootBubble: Bool {
         didSet {
             UserDefaults.standard.set(hasShownVoiceTroubleshootBubble, forKey: voiceTroubleshootBubbleShownKey)
         }
     }
 
     /// 是否在 Weekly 额度条上显示时间匀速流逝刻度游标（默认开启）
-    public var weeklyPaceCursorEnabled: Bool {
+    @Published public var weeklyPaceCursorEnabled: Bool {
         didSet {
             UserDefaults.standard.set(weeklyPaceCursorEnabled, forKey: weeklyPaceCursorKey)
             syncWidgetConfiguration()
@@ -638,7 +637,7 @@ public final class AppSettings {
     }
 
     /// 长按模型选择器的行内是否显示对应额度池剩余百分比（默认开启）
-    public var modelPickerQuotaEnabled: Bool {
+    @Published public var modelPickerQuotaEnabled: Bool {
         didSet {
             UserDefaults.standard.set(modelPickerQuotaEnabled, forKey: modelPickerQuotaEnabledKey)
             pushRoamingUIPrefPatch(.init(modelPickerQuotaEnabled: modelPickerQuotaEnabled))
@@ -646,7 +645,7 @@ public final class AppSettings {
     }
 
     /// 模型选择器余量窗口：false = 5h（默认），true = Weekly
-    public var modelPickerQuotaWeekly: Bool {
+    @Published public var modelPickerQuotaWeekly: Bool {
         didSet {
             UserDefaults.standard.set(modelPickerQuotaWeekly, forKey: modelPickerQuotaWeeklyKey)
             pushRoamingUIPrefPatch(.init(modelPickerQuotaWindow: modelPickerQuotaWeekly ? "weekly" : "5h"))
@@ -654,7 +653,7 @@ public final class AppSettings {
     }
 
     /// 新建对话页是否展示快捷启动台（默认关闭；开启后展示快捷指令与常用模板，关闭后切回纯空白态并自动拉起键盘）
-    public var newChatLaunchpadEnabled: Bool {
+    @Published public var newChatLaunchpadEnabled: Bool {
         didSet {
             UserDefaults.standard.set(newChatLaunchpadEnabled, forKey: newChatLaunchpadEnabledKey)
             pushRoamingUIPrefPatch(.init(newChatLaunchpadEnabled: newChatLaunchpadEnabled))
@@ -662,7 +661,7 @@ public final class AppSettings {
     }
 
     /// 首页额度条默认对齐显示的配额框（默认 Gemini · 5h）
-    public var selectedQuotaBucket: QuotaBucketKind {
+    @Published public var selectedQuotaBucket: QuotaBucketKind {
         didSet {
             UserDefaults.standard.set(selectedQuotaBucket.rawValue, forKey: selectedQuotaBucketKey)
             syncWidgetConfiguration()
@@ -741,7 +740,7 @@ public final class AppSettings {
     }
 
     /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar" | "uk" | "he" | "ms"（与 Gateway / Web / Android 对齐）
-    public var appLanguage: String {
+    @Published public var appLanguage: String {
         didSet {
             let normalized = Self.normalizeAppLanguage(appLanguage)
             if appLanguage != normalized {
@@ -773,7 +772,7 @@ public final class AppSettings {
     }
 
     /// 外观主题模式："system"（跟随系统）、"light"（浅色）、"dark"（深色）
-    public var themeMode: String {
+    @Published public var themeMode: String {
         didSet {
             if themeMode == "nord" {
                 themeMode = "dark"
@@ -786,7 +785,7 @@ public final class AppSettings {
     }
 
     /// 分享长图卡片（对话分享 & Token 历史分享共用）皮肤 ID；"auto" 表示跟随当前系统明暗
-    public var shareCardSkinID: String {
+    @Published public var shareCardSkinID: String {
         didSet {
             UserDefaults.standard.set(shareCardSkinID, forKey: shareCardSkinKey)
             pushRoamingUIPrefPatch(.init(shareCardSkinId: shareCardSkinID))
@@ -794,7 +793,7 @@ public final class AppSettings {
     }
 
     /// 用量参考费用显示币种；"auto" 表示跟随当前界面语言自动折算本币
-    public var displayCurrency: String {
+    @Published public var displayCurrency: String {
         didSet {
             let norm = DisplayCurrencyFormatter.normalize(displayCurrency)
             if norm != displayCurrency {
@@ -807,21 +806,21 @@ public final class AppSettings {
     }
 
     /// Token 历史页用户手动选择过的图表类型（空字符串表示自动按活跃天数决定）
-    public var tokenHistoryChartType: String {
+    @Published public var tokenHistoryChartType: String {
         didSet {
             UserDefaults.standard.set(tokenHistoryChartType, forKey: tokenHistoryChartKey)
         }
     }
 
     /// 字体缩放比例：紧凑、标准、舒适
-    public var fontSizeScale: FontSizeScale {
+    @Published public var fontSizeScale: FontSizeScale {
         didSet {
             UserDefaults.standard.set(fontSizeScale.rawValue, forKey: fontSizeScaleKey)
         }
     }
 
     /// 对话界面：展开工具执行详情（默认开启；关闭后收起为单行摘要）
-    public var showToolExecutionDetails: Bool {
+    @Published public var showToolExecutionDetails: Bool {
         didSet {
             UserDefaults.standard.set(showToolExecutionDetails, forKey: showToolDetailsKey)
             pushRoamingUIPrefPatch(.init(showToolDetails: showToolExecutionDetails))
@@ -829,7 +828,7 @@ public final class AppSettings {
     }
 
     /// 对话界面：完整展开底部运行任务辅助栏（默认开启；关闭后单行折叠并保留终止按钮）
-    public var showRunningTasksExpanded: Bool {
+    @Published public var showRunningTasksExpanded: Bool {
         didSet {
             UserDefaults.standard.set(showRunningTasksExpanded, forKey: showRunningTasksExpandedKey)
             pushRoamingUIPrefPatch(.init(showRunningTasksExpanded: showRunningTasksExpanded))
@@ -837,7 +836,7 @@ public final class AppSettings {
     }
 
     /// 对话界面：顶栏常驻上下文胶囊（默认开启；关闭后仅在 ≥ 70% 或预警时显示）
-    public var showAlwaysContextMeter: Bool {
+    @Published public var showAlwaysContextMeter: Bool {
         didSet {
             UserDefaults.standard.set(showAlwaysContextMeter, forKey: showAlwaysContextMeterKey)
             pushRoamingUIPrefPatch(.init(showAlwaysContextMeter: showAlwaysContextMeter))
@@ -845,7 +844,7 @@ public final class AppSettings {
     }
 
     /// 电脑端同步缓存的 Agent 权限预设模式（"strict" / "default" / "auto" / "turbo"），避免每次打开设置跳变刷新
-    public var cachedPermissionPreset: String {
+    @Published public var cachedPermissionPreset: String {
         didSet {
             UserDefaults.standard.set(cachedPermissionPreset, forKey: cachedPermissionPresetKey)
             mirrorToActiveGatewayProfileIfNeeded()
@@ -853,7 +852,7 @@ public final class AppSettings {
     }
 
     /// 是否在聊天底边栏显示单会话权限快捷胶囊（默认关闭，保持底边栏零侵入；关闭时仍可长按右上角工具按钮修改当前会话权限）
-    public var showInputBarPermissionChip: Bool {
+    @Published public var showInputBarPermissionChip: Bool {
         didSet {
             UserDefaults.standard.set(showInputBarPermissionChip, forKey: showInputBarPermissionChipKey)
             pushRoamingUIPrefPatch(.init(showInputBarPermissionChip: showInputBarPermissionChip))
@@ -861,7 +860,7 @@ public final class AppSettings {
     }
 
     /// 点击停止按钮时是否弹窗进行二次确认（默认关闭；开启后所有停止按钮均先弹窗确认，防止误触中断任务）
-    public var confirmBeforeStop: Bool {
+    @Published public var confirmBeforeStop: Bool {
         didSet {
             UserDefaults.standard.set(confirmBeforeStop, forKey: confirmBeforeStopKey)
             pushRoamingUIPrefPatch(.init(confirmBeforeStop: confirmBeforeStop))
@@ -1094,11 +1093,11 @@ public final class AppSettings {
     
     /// 「常用模型」：设置页配置的两个常用模型（全模型全思考强度可选）。
     /// 常用模型 1 为进入新会话的首选模型；单击输入框上方模型胶囊在常用模型 1 与常用模型 2 间快速切换。
-    public var favoriteModel1: String {
+    @Published public var favoriteModel1: String {
         didSet { UserDefaults.standard.set(favoriteModel1, forKey: favoriteModel1Key) }
     }
 
-    public var favoriteModel2: String {
+    @Published public var favoriteModel2: String {
         didSet { UserDefaults.standard.set(favoriteModel2, forKey: favoriteModel2Key) }
     }
 
@@ -1471,11 +1470,11 @@ public final class AppSettings {
         KeychainHelper.shared.read(key: .deviceID)
     }
     
-    public private(set) var isPaired: Bool
+    @Published public private(set) var isPaired: Bool
     
     /// Demo mode: the app talks to the built-in `DemoGateway` instead of a real gateway
     /// (used for App Review and for trying the app without a desktop).
-    public private(set) var isDemoMode: Bool = false
+    @Published public private(set) var isDemoMode: Bool
     
     public func enterDemoMode() {
         DemoGateway.shared.reset()

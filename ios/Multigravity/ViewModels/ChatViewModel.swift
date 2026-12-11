@@ -1,5 +1,5 @@
 import Foundation
-import Observation
+import Combine
 import UIKit
 import SwiftUI
 
@@ -60,13 +60,11 @@ public struct DocumentActionItem: Identifiable, Sendable, Equatable {
     }
 }
 
-@Observable
-
 @MainActor
-public final class ChatViewModel {
+public final class ChatViewModel: ObservableObject {
     public static var activeCascadeId: String = ""
 
-    public var cascadeId: String {
+    @Published public var cascadeId: String {
         didSet {
             if !cascadeId.isEmpty {
                 Self.activeCascadeId = cascadeId
@@ -74,21 +72,21 @@ public final class ChatViewModel {
         }
     }
     public let initialTitle: String
-    public var currentTitle: String
-    public var workspaceName: String = "Chat"
-    public var workspaceUri: String? = nil
-    public var isScheduledTask: Bool = false
-    public var isNewConversation: Bool
+    @Published public var currentTitle: String
+    @Published public var workspaceName: String = "Chat"
+    @Published public var workspaceUri: String? = nil
+    @Published public var isScheduledTask: Bool = false
+    @Published public var isNewConversation: Bool
     /// 仅当尚未在服务端创建真实 cascadeId（即本地未发送草稿）时为 true；服务端已有但 0 步的空会话仍需对齐桌面端模型。
     public var isDraftConversation: Bool {
         cascadeId.isEmpty || cascadeId.hasPrefix("local_draft_") || cascadeId.hasPrefix("draft_")
     }
-    public var draftProject: ProjectItem?
-    public var draftSession: LocalDraftSession?
-    public var originDraftId: String? = nil
+    @Published public var draftProject: ProjectItem?
+    @Published public var draftSession: LocalDraftSession?
+    @Published public var originDraftId: String? = nil
     var isInitializing: Bool = true
     
-    public var messages: [ChatMessage] = [] {
+    @Published public var messages: [ChatMessage] = [] {
         didSet {
             messagesRevision &+= 1
             if isApplyingTailOnlyMutation {
@@ -102,7 +100,7 @@ public final class ChatViewModel {
             }
         }
     }
-    public var turnOutline: [TurnOutlineItem] = [] {
+    @Published public var turnOutline: [TurnOutlineItem] = [] {
         didSet {
             turnOutlineRevision &+= 1
             syncTurnsCountIfNeeded()
@@ -110,32 +108,32 @@ public final class ChatViewModel {
     }
     /// Stored turn count updated only when the count actually changes so toolbar / HUD observers
     /// (e.g. `ChatToolbarPrincipalView` inside `.toolbar`) do not re-evaluate on every streaming token.
-    public private(set) var turnsCount: Int = 0
+    @Published public private(set) var turnsCount: Int = 0
     
     /// messages / turnOutline / chapterTitles 每次赋值（含整体替换与原地修改）都会递增的版本号，
     /// 用作 turns / chapters 缓存键：O(1) 比较，且不会漏掉列表中间消息或同名章节标题的变化。
-    @ObservationIgnored private var messagesRevision: UInt64 = 0
-    @ObservationIgnored private(set) var structuralMessagesRevision: UInt64 = 0
-    @ObservationIgnored private var lastStructuralSignature: Int = 0
-    @ObservationIgnored var isApplyingTailOnlyMutation: Bool = false
-    @ObservationIgnored private var turnOutlineRevision: UInt64 = 0
-    @ObservationIgnored private var chapterTitlesRevision: UInt64 = 0
-    @ObservationIgnored private var _cachedTurnsKey: String = ""
-    @ObservationIgnored private var _cachedTurns: [ConversationTurn] = []
-    @ObservationIgnored private var _cachedChaptersKey: String = ""
-    @ObservationIgnored private var _cachedChapters: [ConversationChapter] = []
+    private var messagesRevision: UInt64 = 0
+    private(set) var structuralMessagesRevision: UInt64 = 0
+    private var lastStructuralSignature: Int = 0
+    var isApplyingTailOnlyMutation: Bool = false
+    private var turnOutlineRevision: UInt64 = 0
+    private var chapterTitlesRevision: UInt64 = 0
+    private var _cachedTurnsKey: String = ""
+    private var _cachedTurns: [ConversationTurn] = []
+    private var _cachedChaptersKey: String = ""
+    private var _cachedChapters: [ConversationChapter] = []
 
     public struct MessageTimestampDecoration {
         public let divider: String?
         public let prevTimestamp: String?
     }
 
-    @ObservationIgnored private var _cachedSubagentGroupingRev: UInt64 = .max
-    @ObservationIgnored private var _cachedSubagentGrouping: (groupByHeadId: [String: [SubagentItem]], absorbedIds: Set<String>) = ([:], [])
-    @ObservationIgnored private var _cachedSideQuestionsRev: UInt64 = .max
-    @ObservationIgnored private var _cachedSideQuestionsInput: [SideQuestionCardItem] = []
-    @ObservationIgnored private var _cachedSideQuestionsMap: [String: [SideQuestionCardItem]] = [:]
-    @ObservationIgnored private var _cachedTimestampDecorationsBySlice: [String: (key: String, map: [String: MessageTimestampDecoration])] = [:]
+    private var _cachedSubagentGroupingRev: UInt64 = .max
+    private var _cachedSubagentGrouping: (groupByHeadId: [String: [SubagentItem]], absorbedIds: Set<String>) = ([:], [])
+    private var _cachedSideQuestionsRev: UInt64 = .max
+    private var _cachedSideQuestionsInput: [SideQuestionCardItem] = []
+    private var _cachedSideQuestionsMap: [String: [SideQuestionCardItem]] = [:]
+    private var _cachedTimestampDecorationsBySlice: [String: (key: String, map: [String: MessageTimestampDecoration])] = [:]
 
     private static func computeStructuralSignature(for messages: [ChatMessage]) -> Int {
         var hasher = Hasher()
@@ -247,13 +245,13 @@ public final class ChatViewModel {
         _cachedTimestampDecorationsBySlice[sliceKey] = (cacheKey, map)
         return map
     }
-    @ObservationIgnored private var draftSaveTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var draftRestoreTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var draftMutationGeneration: UInt64 = 0
-    @ObservationIgnored var isApplyingRemoteOrRestoringDraft: Bool = false
-    @ObservationIgnored var lastLocalSendAt: Date = .distantPast
-    @ObservationIgnored var revertedStepFloor: Int? = nil
-    @ObservationIgnored var revertedStepFloorUntil: Date = .distantPast
+    private var draftSaveTask: Task<Void, Never>? = nil
+    private var draftRestoreTask: Task<Void, Never>? = nil
+    private var draftMutationGeneration: UInt64 = 0
+    var isApplyingRemoteOrRestoringDraft: Bool = false
+    var lastLocalSendAt: Date = .distantPast
+    var revertedStepFloor: Int? = nil
+    var revertedStepFloorUntil: Date = .distantPast
 
     func filterActiveRevertFloor(_ incoming: [ChatMessage]) -> [ChatMessage] {
         guard let floor = revertedStepFloor else { return incoming }
@@ -270,7 +268,7 @@ public final class ChatViewModel {
             return true
         }
     }
-    @ObservationIgnored var preSendMaxStepIndex: Int = -1
+    var preSendMaxStepIndex: Int = -1
 
     /// 防止本地刚发送消息后，乱序到达的旧 HTTP/WebSocket 帧把已确认的新气泡（如 step-60）回退抹掉。
     /// 主动撤回（confirmUndo 会清空 lastLocalSendAt）与静默超过 8 秒后的桌面端回退不受影响。
@@ -345,15 +343,15 @@ public final class ChatViewModel {
         return built
     }
     
-    public var selectedImageData: [Data] = []
+    @Published public var selectedImageData: [Data] = []
     /// Non-image attachments (documents, archives, source files) of the current draft.
-    public var selectedFiles: [DraftFile] = []
+    @Published public var selectedFiles: [DraftFile] = []
     /// One-shot message about rejected / failed attachments, shown as an alert by the view.
-    public var attachmentNotice: String?
+    @Published public var attachmentNotice: String?
     /// Oversized videos awaiting user confirmation to hardware-compress into MP4 before uploading.
-    public var pendingOversizedVideos: [PendingOversizedVideo] = []
-    @ObservationIgnored var fileUploadTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored nonisolated(unsafe) var networkRoutingObserver: NSObjectProtocol?
+    @Published public var pendingOversizedVideos: [PendingOversizedVideo] = []
+    var fileUploadTasks: [String: Task<Void, Never>] = [:]
+    nonisolated(unsafe) var networkRoutingObserver: NSObjectProtocol?
 
     deinit {
         if let observer = networkRoutingObserver {
@@ -362,16 +360,16 @@ public final class ChatViewModel {
         }
     }
     /// One-shot flag to select the first `[placeholder]` after inserting a workflow template.
-    public var pendingSelectFirstPlaceholder: Bool = false
+    @Published public var pendingSelectFirstPlaceholder: Bool = false
     /// UTF-16 lower bound for searching `[placeholder]` so appended templates don't jump back to pre-existing brackets.
-    public var pendingPlaceholderSearchStartUTF16: Int = 0
+    @Published public var pendingPlaceholderSearchStartUTF16: Int = 0
     /// Current UTF-16 selection range in the chat text input (only observed by child input/slash views).
-    public var inputSelectionUTF16: NSRange = NSRange(location: 0, length: 0)
+    @Published public var inputSelectionUTF16: NSRange = NSRange(location: 0, length: 0)
     /// True while an IME composition (marked text) is active in the chat text input.
-    public var isInputMarkedTextActive: Bool = false
+    @Published public var isInputMarkedTextActive: Bool = false
     /// One-shot target UTF-16 cursor offset applied after stripping a mid/leading slash command token.
-    public var pendingCursorUTF16Offset: Int? = nil
-    public var inputText: String = "" {
+    @Published public var pendingCursorUTF16Offset: Int? = nil
+    @Published public var inputText: String = "" {
         didSet {
             guard !isInitializing, !isApplyingRemoteOrRestoringDraft else { return }
             markDraftMutated()
@@ -667,39 +665,39 @@ public final class ChatViewModel {
         }
     }
     
-    public var isLoading: Bool = false
-    public var isRunning: Bool = false
-    public var stepCount: Int = 0
-    public var totalTools: Int = 0
-    public var duration: String = String(localized: "0秒")
-    public var hasMore: Bool = false
-    public var nextOffset: Int = 0
-    public var isLoadingOlder: Bool = false
-    public var errorMessage: String? = nil
-    public var hasError: Bool = false
-    public var trajectoryErrorMessage: String? = nil
-    public var cascadeConfigRaw: String? = nil
-    public var contextMeter: ContextMeterItem? = nil
-    public var isAwaitingResponse: Bool = false
-    public var scrollToTurnStartTrigger: Int = 0
-    public var scrollToBottomTrigger: Int = 0
+    @Published public var isLoading: Bool = false
+    @Published public var isRunning: Bool = false
+    @Published public var stepCount: Int = 0
+    @Published public var totalTools: Int = 0
+    @Published public var duration: String = String(localized: "0秒")
+    @Published public var hasMore: Bool = false
+    @Published public var nextOffset: Int = 0
+    @Published public var isLoadingOlder: Bool = false
+    @Published public var errorMessage: String? = nil
+    @Published public var hasError: Bool = false
+    @Published public var trajectoryErrorMessage: String? = nil
+    @Published public var cascadeConfigRaw: String? = nil
+    @Published public var contextMeter: ContextMeterItem? = nil
+    @Published public var isAwaitingResponse: Bool = false
+    @Published public var scrollToTurnStartTrigger: Int = 0
+    @Published public var scrollToBottomTrigger: Int = 0
     
     public func triggerScrollToBottom() {
         scrollToBottomTrigger &+= 1
     }
     
-    public var canProceed: Bool = false
-    public var proceedDismissed: Bool = false
-    public var proceedArtifactUri: String? = nil
-    public var pendingInteraction: PendingInteraction? = nil
-    public var isSubmittingInteraction: Bool = false
-    public var queuedMessages: [QueuedMessageItem] = []
-    public var queueDeliveryMode: String = "merge"
-    public var serverManagedQueueEnabled: Bool? = nil
+    @Published public var canProceed: Bool = false
+    @Published public var proceedDismissed: Bool = false
+    @Published public var proceedArtifactUri: String? = nil
+    @Published public var pendingInteraction: PendingInteraction? = nil
+    @Published public var isSubmittingInteraction: Bool = false
+    @Published public var queuedMessages: [QueuedMessageItem] = []
+    @Published public var queueDeliveryMode: String = "merge"
+    @Published public var serverManagedQueueEnabled: Bool? = nil
     public var effectiveManagedQueueEnabled: Bool {
         serverManagedQueueEnabled ?? settings.managedQueueMergeEnabled
     }
-    public var runningTasks: [RunningTaskItem] = []
+    @Published public var runningTasks: [RunningTaskItem] = []
 
     @MainActor
     public func setQueueDeliveryMode(_ rawMode: String) {
@@ -730,17 +728,17 @@ public final class ChatViewModel {
     public func toggleQueueDeliveryMode() {
         setQueueDeliveryMode(queueDeliveryMode == "sequential" ? "merge" : "sequential")
     }
-    public var globalBackgroundTasks: [GlobalBackgroundTaskItem] = []
+    @Published public var globalBackgroundTasks: [GlobalBackgroundTaskItem] = []
     public var hasAnyBackgroundTasks: Bool { !runningTasks.isEmpty || !globalBackgroundTasks.isEmpty }
     /// 本会话派发的子代理（来自 stream，不入缓存）。
-    public var subagents: [SubagentItem] = []
+    @Published public var subagents: [SubagentItem] = []
     /// 本会话关联的 Swarm 蜂群状态（来自 stream）。
-    public var swarmBrief: SwarmBrief? = nil
+    @Published public var swarmBrief: SwarmBrief? = nil
     public var isSwarmActive: Bool { swarmBrief?.active == true }
     /// 非空说明当前会话本身就是子代理，界面只读。
-    public var parentConversationId: String? = nil
-    public var subagentRole: String? = nil
-    public var subagentModel: String? = nil
+    @Published public var parentConversationId: String? = nil
+    @Published public var subagentRole: String? = nil
+    @Published public var subagentModel: String? = nil
     public var isSubagentSession: Bool { !(parentConversationId ?? "").isEmpty }
     public var effectiveSubagentModel: String? {
         if let m = subagentModel?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { return m }
@@ -748,41 +746,41 @@ public final class ChatViewModel {
         if let m = activeModelName?.trimmingCharacters(in: .whitespacesAndNewlines), !m.isEmpty { return m }
         return nil
     }
-    public var isSending: Bool = false
-    public var viewingMarkdownFile: MarkdownFileViewerData? = nil
-    public var isDownloadingDocument: Bool = false
-    public var downloadingDocumentName: String = ""
-    public var downloadProgress: Double = 0.0
-    public var downloadBytesWritten: Int64 = 0
-    public var downloadBytesTotal: Int64 = 0
+    @Published public var isSending: Bool = false
+    @Published public var viewingMarkdownFile: MarkdownFileViewerData? = nil
+    @Published public var isDownloadingDocument: Bool = false
+    @Published public var downloadingDocumentName: String = ""
+    @Published public var downloadProgress: Double = 0.0
+    @Published public var downloadBytesWritten: Int64 = 0
+    @Published public var downloadBytesTotal: Int64 = 0
     var documentDownloadTask: Task<Void, Never>? = nil
     var activeDocumentDownloadID: UUID? = nil
-    public var quickLookURL: URL? = nil
-    public var quickLookTitle: String = ""
-    public var htmlPreviewURL: URL? = nil
-    public var htmlPreviewTitle: String = ""
-    public var weChatArchiveItem: WeChatArchiveSessionItem? = nil
+    @Published public var quickLookURL: URL? = nil
+    @Published public var quickLookTitle: String = ""
+    @Published public var htmlPreviewURL: URL? = nil
+    @Published public var htmlPreviewTitle: String = ""
+    @Published public var weChatArchiveItem: WeChatArchiveSessionItem? = nil
     /// 应用内沉浸式安全浏览器 URL (SFSafariViewController)
-    public var inAppBrowserURL: URL? = nil
+    @Published public var inAppBrowserURL: URL? = nil
 
     // MARK: - Phase 3 State
-    public var suggestedResponses: [String] = []
-    public var suggestedResponseSource: String = ""
-    public var dismissedPredictedSuggestion: String? = nil
+    @Published public var suggestedResponses: [String] = []
+    @Published public var suggestedResponseSource: String = ""
+    @Published public var dismissedPredictedSuggestion: String? = nil
     public var isPredictedSuggestion: Bool { suggestedResponseSource == "predicted" }
-    public var activeFocus: String? = nil
-    public var activeFocusStartedAt: String? = nil
-    public var activePlan: StepPlanItem? = nil
-    public var selectedContextItems: [ContextMentionItem] = []
-    public var mentionCandidates: [ContextMentionItem] = []
-    public var isLoadingMentions: Bool = false
-    public var showMentionPicker: Bool = false
-    public var mentionQuery: String = ""
+    @Published public var activeFocus: String? = nil
+    @Published public var activeFocusStartedAt: String? = nil
+    @Published public var activePlan: StepPlanItem? = nil
+    @Published public var selectedContextItems: [ContextMentionItem] = []
+    @Published public var mentionCandidates: [ContextMentionItem] = []
+    @Published public var isLoadingMentions: Bool = false
+    @Published public var showMentionPicker: Bool = false
+    @Published public var mentionQuery: String = ""
     /// 通过长按 `+` 手动打开的 @ 引用浮窗，输入光标或文本变化不应意外关闭。
-    @ObservationIgnored public var isMentionPickerManual: Bool = false
+    public var isMentionPickerManual: Bool = false
     /// 用户主动点关闭后，对当前正在编辑的 `@xxx` 片段保持静音，避免继续敲字时反复弹回。
-    @ObservationIgnored public var isMentionPickerDismissedForCurrentAt: Bool = false
-    public var permissionState: PermissionStateResponse = {
+    public var isMentionPickerDismissedForCurrentAt: Bool = false
+    @Published public var permissionState: PermissionStateResponse = {
         let cached = PermissionStateResponse.canonicalMode(from: AppSettings.shared.cachedPermissionPreset)
         let label = PermissionStateResponse.localizedLabel(forMode: cached)
         return PermissionStateResponse(
@@ -796,23 +794,23 @@ public final class ChatViewModel {
         )
     }()
     /// 本地草稿会话在首轮发送前预设的本对话独立审核模式（nil 表示跟随全局默认）
-    public var localDraftPermissionMode: String? = nil
-    @ObservationIgnored var permissionRequestGen: Int = 0
-    @ObservationIgnored var lastConfirmedPermissionState: PermissionStateResponse? = nil
-    public var trustStatus: ProjectTrustStatusResponse? = nil
-    public var isUpdatingTrust: Bool = false
-    public var btwEntries: [BtwSideQuestionEntry] = []
-    public var branchOrigin: SideQuestionOrigin? = nil
-    public var sideQuestions: [SideQuestionCardItem] = []
-    public var isStartingBtw: Bool = false
-    public var isPromotingSideQuestion: Bool = false
+    @Published public var localDraftPermissionMode: String? = nil
+    var permissionRequestGen: Int = 0
+    var lastConfirmedPermissionState: PermissionStateResponse? = nil
+    @Published public var trustStatus: ProjectTrustStatusResponse? = nil
+    @Published public var isUpdatingTrust: Bool = false
+    @Published public var btwEntries: [BtwSideQuestionEntry] = []
+    @Published public var branchOrigin: SideQuestionOrigin? = nil
+    @Published public var sideQuestions: [SideQuestionCardItem] = []
+    @Published public var isStartingBtw: Bool = false
+    @Published public var isPromotingSideQuestion: Bool = false
     public var isSideQuestionSession: Bool { branchOrigin?.isSideQuestion == true }
-    public var activeTerminals: [TerminalItem] = []
-    public var isForkingConversation: Bool = false
+    @Published public var activeTerminals: [TerminalItem] = []
+    @Published public var isForkingConversation: Bool = false
     /// 发送消息后的短暂防误触保护期（防止手指连点两下把刚发出的消息直接点成停止）
-    public var isPostSendStopGuarded: Bool = false
-    @ObservationIgnored var postSendStopGuardTask: Task<Void, Never>? = nil
-    @ObservationIgnored var mentionSearchTask: Task<Void, Never>? = nil
+    @Published public var isPostSendStopGuarded: Bool = false
+    var postSendStopGuardTask: Task<Void, Never>? = nil
+    var mentionSearchTask: Task<Void, Never>? = nil
 
     @MainActor
     public func armPostSendStopGuard(duration: TimeInterval = 0.65) {
@@ -849,32 +847,32 @@ public final class ChatViewModel {
     }
     
     // Revert / Undo State
-    public var revertPreview: RevertPreviewResponse? = nil
-    public var activeUndoMessage: ChatMessage? = nil
-    public var showConfirmUndoSheet: Bool = false
-    public var isReverting: Bool = false
-    public var isLoadingRevertPreview: Bool = false
-    public var undoErrorMessage: String? = nil
-    @ObservationIgnored var undoPreviewTask: Task<Void, Never>? = nil
-    public var focusInputTrigger: Int = 0
+    @Published public var revertPreview: RevertPreviewResponse? = nil
+    @Published public var activeUndoMessage: ChatMessage? = nil
+    @Published public var showConfirmUndoSheet: Bool = false
+    @Published public var isReverting: Bool = false
+    @Published public var isLoadingRevertPreview: Bool = false
+    @Published public var undoErrorMessage: String? = nil
+    var undoPreviewTask: Task<Void, Never>? = nil
+    @Published public var focusInputTrigger: Int = 0
 
     // 本会话改动 / Git 提交 / Markdown 导出
     /// 进程内按网关与作用域缓存的斜杠命令列表：新建草稿首帧即可复用，切会话后按目标节点作用域刷新。
     static var cachedSlashCommandsByServer: [String: [SlashCommandOption]] = [:]
-    @ObservationIgnored var slashCommandsLoadedScopeKey: String = ""
+    var slashCommandsLoadedScopeKey: String = ""
     /// 斜杠命令菜单（首次键入 "/" 时懒加载）与输入框里已选中的命令标签列表（有序去重）。
-    public var slashCommands: [SlashCommandOption] = []
-    public var isLoadingSlashCommands: Bool = false
-    public var selectedSlashCommands: [SlashCommandOption] = []
+    @Published public var slashCommands: [SlashCommandOption] = []
+    @Published public var isLoadingSlashCommands: Bool = false
+    @Published public var selectedSlashCommands: [SlashCommandOption] = []
 
-    public var changesSheet: ChangesSheetState? = nil
-    public var gitSheet: GitSheetState? = nil
+    @Published public var changesSheet: ChangesSheetState? = nil
+    @Published public var gitSheet: GitSheetState? = nil
     /// Commit / Changes 快捷按钮的动态可见性：会话没有 Git 工作区、或没有文件变动及 PR 时不显示。
-    public var hasGitChanges: Bool = false
-    public var hasUncommittedFiles: Bool = false
-    public var gitBranch: String? = nil
-    public var uncommittedFileCount: Int = 0
-    public var gitChipLabel: String = {
+    @Published public var hasGitChanges: Bool = false
+    @Published public var hasUncommittedFiles: Bool = false
+    @Published public var gitBranch: String? = nil
+    @Published public var uncommittedFileCount: Int = 0
+    @Published public var gitChipLabel: String = {
         switch AppUILanguage.current {
         case .zhHans, .zhHant: return "提交"
         case .ja: return "コミット"
@@ -884,13 +882,13 @@ public final class ChatViewModel {
         case .en, .tr, .vi, .ptBR, .es, .de, .fr, .id, .th, .it, .pl, .ar, .he, .ms: return "Commit"
         }
     }()
-    public var hasSessionChanges: Bool = false
-    public var exportedMarkdownFile: ExportedMarkdownFile? = nil
+    @Published public var hasSessionChanges: Bool = false
+    @Published public var exportedMarkdownFile: ExportedMarkdownFile? = nil
     /// Antigravity 2.30.0 GetChapterTitles 生成的章节标题缓存（key: "start:end" 或 "start:s"）
-    public var chapterTitles: [String: String] = [:] {
+    @Published public var chapterTitles: [String: String] = [:] {
         didSet { chapterTitlesRevision &+= 1 }
     }
-    public var isLoadingChapterTitles: Bool = false
+    @Published public var isLoadingChapterTitles: Bool = false
     
     /// ID of the first message of the latest response turn (e.g., tool batch or agent response following the last user message)
     public var latestTurnStartMessageId: String? {
@@ -901,19 +899,19 @@ public final class ChatViewModel {
         return subsequent.first?.id
     }
     
-    public var isUnreadOnEntry: Bool = false
-    public var initialConversationStatus: ConversationItem.ConversationStatus? = nil
+    @Published public var isUnreadOnEntry: Bool = false
+    @Published public var initialConversationStatus: ConversationItem.ConversationStatus? = nil
     /// True while showing cached messages before the first live server snapshot confirms freshness.
-    public var isShowingCachedMessages: Bool = false
+    @Published public var isShowingCachedMessages: Bool = false
     /// True while fetching live updates on top of cached messages (drives subtle animated sync pill).
-    public var isSyncingLive: Bool = false
+    @Published public var isSyncingLive: Bool = false
     /// Non-nil when refreshing cached messages could not complete (drives calm cached refresh pill without wiping messages).
-    public var syncFailureWhileCached: Bool = false
-    public var isRetryingSync: Bool = false
+    @Published public var syncFailureWhileCached: Bool = false
+    @Published public var isRetryingSync: Bool = false
     /// Briefly true (~1.1s) after a visible syncing/cached pill transitions cleanly to synced (drives green "已同步" pill).
-    public var showJustSyncedPill: Bool = false
-    @ObservationIgnored private var justSyncedDismissTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var deferredCachedPillTask: Task<Void, Never>? = nil
+    @Published public var showJustSyncedPill: Bool = false
+    private var justSyncedDismissTask: Task<Void, Never>? = nil
+    private var deferredCachedPillTask: Task<Void, Never>? = nil
 
     static func isCancellationError(_ error: Error) -> Bool {
         if Task.isCancelled || error is CancellationError { return true }
@@ -943,15 +941,15 @@ public final class ChatViewModel {
         }
     }
     /// Real-time staged entry loading progress (from WS `type == "progress"` frames).
-    public var loadingProgressPercent: Int = 8
-    public var loadingStageLabel: String = String(localized: "正在连接网关…")
-    public var loadingStepDetail: String? = nil
+    @Published public var loadingProgressPercent: Int = 8
+    @Published public var loadingStageLabel: String = String(localized: "正在连接网关…")
+    @Published public var loadingStepDetail: String? = nil
     /// Attention dismissal flags synced from gateway.
-    public var errorDismissed: Bool = false
-    public var interactionDismissed: Bool = false
+    @Published public var errorDismissed: Bool = false
+    @Published public var interactionDismissed: Bool = false
     /// Short guard window after a local dismiss tap so an in-flight pre-RPC WS frame (which omits `false` via Go `omitempty`) does not briefly resurrect the banner.
-    @ObservationIgnored var localAttentionDismissedAt: Date = .distantPast
-    @ObservationIgnored var localAttentionDismissedStepCount: Int = -1
+    var localAttentionDismissedAt: Date = .distantPast
+    var localAttentionDismissedStepCount: Int = -1
 
     @MainActor
     public func dismissCurrentAttention(kind: String) async {
@@ -1101,16 +1099,16 @@ public final class ChatViewModel {
         return rendered.last(where: { $0.sender == .agent })?.id
     }
     
-    public var activeModel: String {
+    @Published public var activeModel: String {
         didSet {
             settings.activeModel = activeModel
         }
     }
     
     /// 网关给出的模型完整展示名（如 "Gemini 3.8 Flash (High)"）；为空时界面回退到由 id 推断的名称。
-    public var activeModelName: String? = nil
+    @Published public var activeModelName: String? = nil
     /// 会话发起时间（ISO-8601），用于长图分享等场景。
-    public var startedAt: String? = nil
+    @Published public var startedAt: String? = nil
 
     public var isClaudeActive: Bool {
         ModelDefaultsLogic.isClaude(activeModel)
@@ -1158,15 +1156,15 @@ public final class ChatViewModel {
     }
     
     var awaitingResponseSince: Date? = nil
-    var pendingOptimisticMessageId: String? = nil
+    @Published var pendingOptimisticMessageId: String? = nil
     /// Per-user-message server delivery receipt status keyed by message.id and/or "cid:<clientMessageId>".
-    public var messageDeliveryStatusByKey: [String: MessageDeliveryStatus] = [:]
+    @Published public var messageDeliveryStatusByKey: [String: MessageDeliveryStatus] = [:]
     /// Per-queued-item upload / delivery confirmation tracking keyed by clientMessageId.
-    public var inFlightQueueClientIds: Set<String> = []
-    public var recentlyDeliveredQueueClientIds: Set<String> = []
-    public var confirmingQueueClientIds: Set<String> = []
-    @ObservationIgnored private var deliveryClearTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored private var queueDeliveryClearTasks: [String: Task<Void, Never>] = [:]
+    @Published public var inFlightQueueClientIds: Set<String> = []
+    @Published public var recentlyDeliveredQueueClientIds: Set<String> = []
+    @Published public var confirmingQueueClientIds: Set<String> = []
+    private var deliveryClearTasks: [String: Task<Void, Never>] = [:]
+    private var queueDeliveryClearTasks: [String: Task<Void, Never>] = [:]
 
     public var hasPendingOrInFlightSend: Bool {
         if pendingOptimisticMessageId != nil { return true }
@@ -1276,7 +1274,7 @@ public final class ChatViewModel {
         /// 随消息发给网关的客户端 id，用来在服务端队列里精确认出这一条。
         var clientMessageId: String? = nil
     }
-    var pendingOptimisticQueueItems: [PendingOptimisticQueueItem] = []
+    @Published var pendingOptimisticQueueItems: [PendingOptimisticQueueItem] = []
     
     struct QueuedMessageTombstone: Equatable, Sendable {
         let id: String?
@@ -1284,11 +1282,11 @@ public final class ChatViewModel {
         let deletedAt: Date
     }
     var deletedQueueItemTombstones: [QueuedMessageTombstone] = []
-    var inFlightDeletingQueueIds: Set<String> = []
-    var inFlightSendingQueueIds: Set<String> = []
-    var isDispatchingMergedQueue: Bool = false
-    @ObservationIgnored var inFlightQueueUploadTasks: [String: Task<Void, Never>] = [:]
-    @ObservationIgnored var cancelledQueueClientIds: Set<String> = []
+    @Published var inFlightDeletingQueueIds: Set<String> = []
+    @Published var inFlightSendingQueueIds: Set<String> = []
+    @Published var isDispatchingMergedQueue: Bool = false
+    var inFlightQueueUploadTasks: [String: Task<Void, Never>] = [:]
+    var cancelledQueueClientIds: Set<String> = []
     var knownServerMessageIds: Set<String> = []
 
     @MainActor
@@ -1315,20 +1313,20 @@ public final class ChatViewModel {
     let activityManager: ActivityManager
     let cacheManager: CacheManager
     var lastResumeTime: Date = .distantPast
-    @ObservationIgnored private var activeLoadMessagesTask: Task<Void, Never>? = nil
-    @ObservationIgnored private var activeLoadMessagesCascadeId: String? = nil
-    @ObservationIgnored private var activeLoadMessagesIsPoll: Bool = false
-    @ObservationIgnored private var activeLoadMessagesStartedAt: TimeInterval = 0
-    @ObservationIgnored private var activeLoadMessagesSeq: UInt64 = 0
-    @ObservationIgnored private var pendingLoadMessagesFollowUp: (cascadeId: String, isPoll: Bool)? = nil
-    @ObservationIgnored var lastConnectedRouteURL: String? = nil
-    @ObservationIgnored var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
-    @ObservationIgnored var backgroundDisconnectTask: Task<Void, Never>? = nil
-    @ObservationIgnored let streamFrameFence = StreamDisplayLinkFence()
-    @ObservationIgnored var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]
-    @ObservationIgnored var lastUserCancelledAt: Date = .distantPast
-    @ObservationIgnored var currentTurnHadRemoteApproval: Bool = false
-    @ObservationIgnored public var historyEpoch: String? = nil
+    private var activeLoadMessagesTask: Task<Void, Never>? = nil
+    private var activeLoadMessagesCascadeId: String? = nil
+    private var activeLoadMessagesIsPoll: Bool = false
+    private var activeLoadMessagesStartedAt: TimeInterval = 0
+    private var activeLoadMessagesSeq: UInt64 = 0
+    private var pendingLoadMessagesFollowUp: (cascadeId: String, isPoll: Bool)? = nil
+    var lastConnectedRouteURL: String? = nil
+    var backgroundTaskId: UIBackgroundTaskIdentifier = .invalid
+    var backgroundDisconnectTask: Task<Void, Never>? = nil
+    let streamFrameFence = StreamDisplayLinkFence()
+    var decodedStreamMediaCache: [String: (rawMedia: [String], decoded: [Data])] = [:]
+    var lastUserCancelledAt: Date = .distantPast
+    var currentTurnHadRemoteApproval: Bool = false
+    public var historyEpoch: String? = nil
     
     public init(
         cascadeId: String,
@@ -1343,35 +1341,16 @@ public final class ChatViewModel {
         conversationStatus: ConversationItem.ConversationStatus? = nil,
         initialBranchOrigin: SideQuestionOrigin? = nil
     ) {
-        self.cascadeId = cascadeId
-        self.initialTitle = initialTitle
-        self.currentTitle = initialTitle
-        self.workspaceName = workspaceName
-        self.isScheduledTask = isScheduledTask
-        self.isNewConversation = isNewConversation
-        self.isUnreadOnEntry = isUnread
-        self.initialConversationStatus = conversationStatus
-        self.branchOrigin = initialBranchOrigin
         let resolvedApiClient = apiClient ?? .shared
         let resolvedSettings = settings ?? .shared
         let resolvedCacheManager = cacheManager ?? .shared
-        self.apiClient = resolvedApiClient
-        self.settings = resolvedSettings
-        self.activityManager = ActivityManager.shared
-        self.cacheManager = resolvedCacheManager
-        self.streamClient = StreamWebSocketClient()
-        
         let isDraftCascade = cascadeId.hasPrefix("local_draft_") || cascadeId.hasPrefix("draft_")
-        if isDraftCascade {
-            self.originDraftId = cascadeId
-            if let session = resolvedCacheManager.getLocalDraftSession(id: cascadeId) {
-                self.draftSession = session
-                self.draftProject = session.project
-            }
-            self.cascadeId = ""
-            self.isNewConversation = true
-        }
-        
+        let loadedDraftSession: LocalDraftSession? = isDraftCascade
+            ? resolvedCacheManager.getLocalDraftSession(id: cascadeId)
+            : nil
+        let resolvedCascadeId = isDraftCascade ? "" : cascadeId
+        let resolvedIsNew = isDraftCascade ? true : isNewConversation
+
         let memCachedSession: CachedChatSession? = (!cascadeId.isEmpty && !isDraftCascade)
             ? resolvedCacheManager.loadMemoryCachedSession(for: cascadeId)
             : nil
@@ -1419,8 +1398,32 @@ public final class ChatViewModel {
                 }
             }
         }
-        self.hasResolvedSessionModel = resolvedFromSessionCache
+
+        // Initialize all non-defaulted stored properties first (Swift Definite Initialization for @Published)
+        self.cascadeId = resolvedCascadeId
+        self.initialTitle = initialTitle
+        self.currentTitle = initialTitle
+        self.isNewConversation = resolvedIsNew
+        self.apiClient = resolvedApiClient
+        self.settings = resolvedSettings
+        self.activityManager = ActivityManager.shared
+        self.cacheManager = resolvedCacheManager
+        self.streamClient = StreamWebSocketClient()
         self.activeModel = initialModel
+
+        self.workspaceName = workspaceName
+        self.isScheduledTask = isScheduledTask
+        self.isUnreadOnEntry = isUnread
+        self.initialConversationStatus = conversationStatus
+        self.branchOrigin = initialBranchOrigin
+        if isDraftCascade {
+            self.originDraftId = cascadeId
+            if let session = loadedDraftSession {
+                self.draftSession = session
+                self.draftProject = session.project
+            }
+        }
+        self.hasResolvedSessionModel = resolvedFromSessionCache
         self.activeModelName = initialModelName
         
         self.setupStreamClient()
@@ -1618,23 +1621,23 @@ public final class ChatViewModel {
         settings: AppSettings? = nil,
         cacheManager: CacheManager? = nil
     ) {
-        self.cascadeId = ""
         let isPure = draftProject.isPureChat
         let title = isPure ? String(localized: "新对话") : draftProject.name
-        self.initialTitle = title
-        self.currentTitle = title
-        self.workspaceName = isPure ? "Chat" : draftProject.name
-        self.isNewConversation = true
-        self.draftProject = draftProject
-        self.originDraftId = "draft_project_\(draftProject.id)"
         let resolvedCacheManager = cacheManager ?? .shared
         let resolvedSettings = settings ?? .shared
+        self.cascadeId = ""
+        self.initialTitle = title
+        self.currentTitle = title
+        self.isNewConversation = true
         self.apiClient = apiClient ?? .shared
         self.settings = resolvedSettings
         self.activityManager = ActivityManager.shared
         self.cacheManager = resolvedCacheManager
         self.streamClient = StreamWebSocketClient()
         self.activeModel = resolvedSettings.favoriteModel1
+        self.workspaceName = isPure ? "Chat" : draftProject.name
+        self.draftProject = draftProject
+        self.originDraftId = "draft_project_\(draftProject.id)"
         let draftKey = "draft_project_\(draftProject.id)"
         let memImgs = resolvedCacheManager.getMemoryDraftImages(for: draftKey)
         self.selectedImageData = memImgs ?? []
@@ -1652,24 +1655,24 @@ public final class ChatViewModel {
         settings: AppSettings? = nil,
         cacheManager: CacheManager? = nil
     ) {
-        self.cascadeId = ""
         let isPure = draftSession.project.isPureChat
         let title = isPure ? String(localized: "新对话") : draftSession.project.name
-        self.initialTitle = title
-        self.currentTitle = title
-        self.workspaceName = isPure ? "Chat" : draftSession.project.name
-        self.isNewConversation = true
-        self.draftSession = draftSession
-        self.draftProject = draftSession.project
-        self.originDraftId = draftSession.id
         let resolvedCacheManager = cacheManager ?? .shared
         let resolvedSettings = settings ?? .shared
+        self.cascadeId = ""
+        self.initialTitle = title
+        self.currentTitle = title
+        self.isNewConversation = true
         self.apiClient = apiClient ?? .shared
         self.settings = resolvedSettings
         self.activityManager = ActivityManager.shared
         self.cacheManager = resolvedCacheManager
         self.streamClient = StreamWebSocketClient()
         self.activeModel = resolvedSettings.favoriteModel1
+        self.workspaceName = isPure ? "Chat" : draftSession.project.name
+        self.draftSession = draftSession
+        self.draftProject = draftSession.project
+        self.originDraftId = draftSession.id
         if let serverKey = resolvedSettings.serverURL?.absoluteString,
            let cachedSlashes = Self.cachedSlashCommandsByServer[serverKey],
            !cachedSlashes.isEmpty {

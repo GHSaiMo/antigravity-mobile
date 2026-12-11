@@ -204,12 +204,28 @@ private struct QuotaWidgetEntryView: View {
         }
         .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
         .applyWidgetWesternDigits()
-        .containerBackground(for: .widget) {
-            if usesSystemCardBackground {
-                WidgetCardBackground()
-            } else {
-                Color.clear
+        .mgyWidgetContainerBackground(usesSystemCardBackground: usesSystemCardBackground)
+    }
+}
+
+extension View {
+    @ViewBuilder
+    func mgyWidgetContainerBackground(usesSystemCardBackground: Bool) -> some View {
+        if #available(iOS 17.0, *) {
+            self.containerBackground(for: .widget) {
+                if usesSystemCardBackground {
+                    WidgetCardBackground()
+                } else {
+                    Color.clear
+                }
             }
+        } else if usesSystemCardBackground {
+            self
+                .padding(16)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .background(WidgetCardBackground())
+        } else {
+            self
         }
     }
 }
@@ -601,7 +617,7 @@ private struct QuotaLargeHomeView: View {
                     } else {
                         Link(destination: QuotaWidgetConstants.conversationsDeepLinkURL) {
                             HStack(spacing: 6) {
-                                Image(systemName: "bubble.left.and.text.bubble.right")
+                                Image(systemName: "bubble.left.and.bubble.right")
                                     .font(.system(size: 12, weight: .semibold))
                                     .foregroundStyle(.secondary)
                                 Text(String(localized: "暂无活跃对话，轻点打开 Multigravity"))
@@ -1349,17 +1365,20 @@ struct WidgetRefreshIconButton<IntentType: AppIntent>: View {
 
     private var isDark: Bool { colorScheme == .dark }
 
+    @ViewBuilder
     var body: some View {
-        Button(intent: intent) {
-            Image(systemName: "arrow.clockwise")
-                .font(.system(size: size * 0.48, weight: .semibold))
-                .foregroundStyle(.secondary)
-                .frame(width: size, height: size)
-                .background(
-                    Circle().fill(isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
-                )
+        if #available(iOS 17.0, *) {
+            Button(intent: intent) {
+                Image(systemName: "arrow.clockwise")
+                    .font(.system(size: size * 0.48, weight: .semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: size, height: size)
+                    .background(
+                        Circle().fill(isDark ? Color.white.opacity(0.08) : Color.black.opacity(0.05))
+                    )
+            }
+            .buttonStyle(.plain)
         }
-        .buttonStyle(.plain)
     }
 }
 

@@ -4,7 +4,7 @@ import SwiftUI
 struct MultigravityApp: App {
     @UIApplicationDelegateAdaptor(MultigravityAppDelegate.self) private var appDelegate
     @Environment(\.scenePhase) private var scenePhase
-    @State private var settings: AppSettings
+    @ObservedObject private var settings: AppSettings
 
     init() {
         DiagnosticLogStore.shared.installCrashHandler()
@@ -30,7 +30,7 @@ struct MultigravityApp: App {
             appSettings.applyProfile(active)
             appSettings.syncWidgetConfiguration(reloadWidget: false)
         }
-        _settings = State(initialValue: appSettings)
+        _settings = ObservedObject(wrappedValue: appSettings)
         let memoryCapacity = 50 * 1024 * 1024 // 50 MB
         let diskCapacity = 200 * 1024 * 1024  // 200 MB
         URLCache.shared = URLCache(
@@ -64,7 +64,7 @@ struct MultigravityApp: App {
                     Self.applyChaosAutoPairIfRequested()
                     #endif
                 }
-                .onChange(of: scenePhase) { _, newPhase in
+                .mgyOnChange(of: scenePhase) { _, newPhase in
                     if newPhase == .active {
                         settings.applyAppearance()
                         DiagnosticLogStore.shared.markDidBecomeActive()
