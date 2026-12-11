@@ -1444,6 +1444,16 @@ private struct NetworkDiagnosticsSettingsView: View {
     }
 
     var body: some View {
+        if let monitor = linkMonitor {
+            ObservedEventsMonitorBridge(monitor: monitor) { _ in
+                diagnosticsContent
+            }
+        } else {
+            diagnosticsContent
+        }
+    }
+
+    private var diagnosticsContent: some View {
         Form {
             if settings.isDemoMode {
                 Section(

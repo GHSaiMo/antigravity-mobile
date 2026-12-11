@@ -100,6 +100,19 @@ private struct MgyClearFullScreenBackgroundView: UIViewRepresentable {
                 hostingRoot.backgroundColor = .clear
                 hostingRoot.isOpaque = false
             }
+            var responder: UIResponder? = next
+            while let current = responder {
+                if let vc = current as? UIViewController {
+                    vc.view.backgroundColor = .clear
+                    vc.view.isOpaque = false
+                    break
+                }
+                if let view = current as? UIView {
+                    view.backgroundColor = .clear
+                    view.isOpaque = false
+                }
+                responder = current.next
+            }
         }
     }
 
