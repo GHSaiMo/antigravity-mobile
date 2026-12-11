@@ -977,15 +977,16 @@ private fun SuggestedReplyChip(
                     val p = holdProgress.value
                     if (p > 0.001f) {
                         val w = size.width * p
+                        val startX = if (layoutDirection == androidx.compose.ui.unit.LayoutDirection.Rtl) size.width - w else 0f
                         drawRect(
                             color = colors.accentIndigo.copy(alpha = 0.22f),
-                            topLeft = Offset.Zero,
+                            topLeft = Offset(startX, 0f),
                             size = androidx.compose.ui.geometry.Size(w, size.height)
                         )
                         val barH = 2.5.dp.toPx()
                         drawRect(
                             color = colors.accentIndigo,
-                            topLeft = Offset(0f, size.height - barH),
+                            topLeft = Offset(startX, size.height - barH),
                             size = androidx.compose.ui.geometry.Size(w, barH)
                         )
                     }

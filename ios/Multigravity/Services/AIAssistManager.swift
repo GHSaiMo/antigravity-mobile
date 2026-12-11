@@ -913,7 +913,7 @@ public final class AIAssistManager {
         let rehydrateOn = prefs.postCompactRehydrateEnabled
         let count = [titleOn, chapterOn, liveStatusOn, detailOn, swarmOn, nextOn, rehydrateOn].filter { $0 }.count
         if count >= 2 {
-            return String(localized: "已开启 \(count) 项")
+            return String(localized: "已开启 \(count) 项", locale: AppUILanguage.westernDigitLocale)
         }
         if titleOn {
             return String(localized: "标题翻译")

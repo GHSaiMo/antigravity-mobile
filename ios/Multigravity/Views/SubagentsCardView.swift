@@ -64,7 +64,7 @@ public struct SubagentsCardView: View {
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
                     }
-                    Text(runningCount > 0 ? String(localized: "\(runningCount) 个子代理运行中") : String(localized: "\(items.count) 个子代理"))
+                    Text(runningCount > 0 ? String(localized: "\(runningCount) 个子代理运行中", locale: AppUILanguage.westernDigitLocale) : String(localized: "\(items.count) 个子代理", locale: AppUILanguage.westernDigitLocale))
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundColor(.primary)
                     Text("\(items.count)")
@@ -543,8 +543,8 @@ public struct SubagentGroupInlineCardView: View {
         let base: String
         if running > 0 {
             base = done > 0
-                ? String(localized: "\(running) 运行中 · \(done) 已完成")
-                : String(localized: "\(running) 运行中")
+                ? String(localized: "\(running) 运行中 · \(done) 已完成", locale: AppUILanguage.westernDigitLocale)
+                : String(localized: "\(running) 运行中", locale: AppUILanguage.westernDigitLocale)
         } else {
             base = String(localized: "全部已完成")
         }
@@ -575,7 +575,7 @@ public struct SubagentGroupInlineCardView: View {
                             .foregroundColor(.secondary)
                     }
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(String(localized: "并行启动 \(items.count) 个子代理"))
+                        Text(String(localized: "并行启动 \(items.count) 个子代理", locale: AppUILanguage.westernDigitLocale))
                             .font(.system(size: 14, weight: .medium))
                             .foregroundColor(.primary)
                             .lineLimit(1)

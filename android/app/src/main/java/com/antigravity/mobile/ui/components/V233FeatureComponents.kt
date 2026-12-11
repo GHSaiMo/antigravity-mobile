@@ -11,6 +11,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallMerge
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -161,7 +163,7 @@ fun GitHubPRPillBadge(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         Icon(
-            imageVector = Icons.Default.CallMerge,
+            imageVector = Icons.AutoMirrored.Filled.CallMerge,
             contentDescription = label,
             tint = color,
             modifier = Modifier.size(if (compact) 10.dp else 12.dp)
@@ -547,7 +549,7 @@ fun BranchOriginBanner(
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Icon(
-                imageVector = if (isSideQ) Icons.AutoMirrored.Outlined.LiveHelp else Icons.Default.CallSplit,
+                imageVector = if (isSideQ) Icons.AutoMirrored.Outlined.LiveHelp else Icons.AutoMirrored.Filled.CallSplit,
                 contentDescription = null,
                 tint = colors.accentIndigo,
                 modifier = Modifier.size(14.dp)

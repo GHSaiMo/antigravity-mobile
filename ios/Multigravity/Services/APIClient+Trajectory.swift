@@ -297,7 +297,7 @@ extension APIClient {
             messages.append(ChatMessage(
                 id: toolId,
                 sender: .toolBatch(count: count, tools: allTools),
-                content: String(localized: "已执行 \(count) 次工具调用"),
+                content: String(localized: "已执行 \(count) 次工具调用", locale: AppUILanguage.westernDigitLocale),
                 toolCount: count,
                 toolNames: allTools
             ))
@@ -444,7 +444,7 @@ extension APIClient {
                     if parsed.isAttempt && prevParsed.isAttempt && Self.normalizeErrKey(prevParsed.baseError) == Self.normalizeErrKey(parsed.baseError) {
                         let newAttempt = max(parsed.attempt, (last.attemptCount ?? prevParsed.attempt) + 1)
                         let maxAttempts = parsed.maxAttempts > 0 ? parsed.maxAttempts : (last.maxAttempts ?? 9)
-                        let retried = String(localized: "已重试 \(newAttempt) 次")
+                        let retried = String(localized: "已重试 \(newAttempt) 次", locale: AppUILanguage.westernDigitLocale)
                         let formatted = "\(parsed.prefix) (attempt \(newAttempt)/\(maxAttempts) · \(retried)): \(parsed.baseError)"
                         messages[messages.count - 1] = ChatMessage(
                             id: last.id,
@@ -457,7 +457,7 @@ extension APIClient {
                         continue
                     } else if !parsed.isAttempt && !prevParsed.isAttempt && Self.normalizeErrKey(last.content) == Self.normalizeErrKey(trimmed) {
                         let count = (last.attemptCount ?? 1) + 1
-                        let retried = String(localized: "已重试 \(count) 次")
+                        let retried = String(localized: "已重试 \(count) 次", locale: AppUILanguage.westernDigitLocale)
                         let formatted = "\(trimmed) (\(retried))"
                         messages[messages.count - 1] = ChatMessage(
                             id: last.id,
@@ -581,11 +581,11 @@ extension APIClient {
                 let minutes = (diff % 3600) / 60
                 let secs = diff % 60
                 if hours > 0 {
-                    durationString = String(localized: "\(hours)小时\(minutes)分")
+                    durationString = String(localized: "\(hours)小时\(minutes)分", locale: AppUILanguage.westernDigitLocale)
                 } else if minutes > 0 {
-                    durationString = String(localized: "\(minutes)分\(secs)秒")
+                    durationString = String(localized: "\(minutes)分\(secs)秒", locale: AppUILanguage.westernDigitLocale)
                 } else {
-                    durationString = String(localized: "\(secs)秒")
+                    durationString = String(localized: "\(secs)秒", locale: AppUILanguage.westernDigitLocale)
                 }
             }
         }

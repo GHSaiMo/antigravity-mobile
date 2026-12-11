@@ -37,12 +37,12 @@ struct ShareTargetSheet: View {
 
     private var navigationTitleText: String {
         if deliverableCount > 0 && hasSharedText {
-            return String(localized: "投递文本与 \(deliverableCount) 个文件到…")
+            return String(localized: "投递文本与 \(deliverableCount) 个文件到…", locale: AppUILanguage.westernDigitLocale)
         }
         if hasSharedText {
             return String(localized: "投递分享文本到…")
         }
-        return String(localized: "投递 \(deliverableCount) 个文件到…")
+        return String(localized: "投递 \(deliverableCount) 个文件到…", locale: AppUILanguage.westernDigitLocale)
     }
 
     private var filteredConversations: [ConversationItem] {

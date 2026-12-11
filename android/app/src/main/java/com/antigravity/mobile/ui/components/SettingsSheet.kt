@@ -556,6 +556,8 @@ fun SettingsSheet(
                     (topEnterProgress.value - popProgress.value).coerceIn(0f, 1f)
                 }
 
+                val navIsRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
+                val navDirSign = if (navIsRtl) -1f else 1f
                 entries.forEachIndexed { index, page ->
                     key(page) {
                         val isTop = index == lastIndex
@@ -564,12 +566,12 @@ fun SettingsSheet(
 
                         val isLockedPushEditor = page == SettingsSubpage.EXTERNAL_PUSH_CHANNEL_EDITOR && pushEditorBusy
                         val dragModifier = if (isTop && lastIndex > 0 && !isLockedPushEditor) {
-                            Modifier.pointerInput(page, widthPx) {
+                            Modifier.pointerInput(page, widthPx, navIsRtl) {
                                 var totalDragX = 0f
                                 detectHorizontalDragGestures(
                                     onDragStart = { totalDragX = 0f },
                                     onHorizontalDrag = { change, dragAmount ->
-                                        val nextDrag = (totalDragX + dragAmount).coerceIn(0f, widthPx)
+                                        val nextDrag = (totalDragX + dragAmount * navDirSign).coerceIn(0f, widthPx)
                                         if (nextDrag > 0f || totalDragX > 0f) {
                                             change.consume()
                                             totalDragX = nextDrag
@@ -613,7 +615,7 @@ fun SettingsSheet(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .graphicsLayer {
-                                    translationX = when {
+                                    translationX = navDirSign * when {
                                         lastIndex == 0 -> 0f
                                         isTop -> widthPx * (1f - effectiveProgress)
                                         isImmediateParent -> -0.28f * widthPx * effectiveProgress
@@ -2964,7 +2966,10 @@ private fun MainSettingsContent(
                                 color = colors.textSecondary,
                                 fontSize = 14.sp,
                                 maxLines = 1,
-                                softWrap = false
+                                softWrap = false,
+                                style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                    textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                                )
                             )
                         }
                         Icon(
@@ -3730,12 +3735,14 @@ private fun AppUpdateDialog(
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp
                 )
-                Text(
-                    text = "v${AppUpdateParser.normalizeVersion(currentVersion)} → v${release.versionName}",
-                    color = colors.textSecondary,
-                    fontSize = 12.5.sp,
-                    fontFamily = FontFamily.Monospace
-                )
+                CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                    Text(
+                        text = "v${AppUpdateParser.normalizeVersion(currentVersion)} → v${release.versionName}",
+                        color = colors.textSecondary,
+                        fontSize = 12.5.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
         },
         text = {
@@ -6479,7 +6486,16 @@ private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
                         modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(12.dp))
-                    Text(cacheSizeLabel, color = colors.textSecondary, fontSize = 14.sp, maxLines = 1, softWrap = false)
+                    Text(
+                        cacheSizeLabel,
+                        color = colors.textSecondary,
+                        fontSize = 14.sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(
+                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                        )
+                    )
                 }
             }
         }

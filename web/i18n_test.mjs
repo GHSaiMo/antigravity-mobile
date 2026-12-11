@@ -894,8 +894,21 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
     'html[dir="rtl"] .quota-status-capsule',
     'html[dir="rtl"] .slash-item-name',
     'html[dir="rtl"] #input-pairing-code',
+    'html[dir="rtl"] .model-switch-text',
+    'html[dir="rtl"] .settings-select',
+    'html[dir="rtl"] .swarm-msg-agent',
+    'html[dir="rtl"] .swarm-msg-arrow',
+    'html[dir="rtl"] .settings-sub-back-btn svg',
+    'html[dir="rtl"] .focus-tool-chevron',
+    'html[dir="rtl"] .wf-switch-slider::before',
+    'html[dir="rtl"] .quota-banked-reset-stub::before',
+    'html[dir="rtl"] #global-tasks-bar',
+    'html[dir="rtl"] #settings-search-input',
   ]) {
-    assert.ok(rtlTail.includes(requiredSel), `RTL CSS missing mandatory Bidi isolation selector: ${requiredSel}`);
+    assert.ok(rtlTail.includes(requiredSel), `RTL CSS missing mandatory selector: ${requiredSel}`);
   }
+  assert.ok(!rtlTail.includes("box-shadow: 6px 0 28px"), "RTL #view-chat must not bleed offscreen shadow in light mode");
+  assert.ok(!rtlTail.includes(".mp-arrow"), "Unicode › .mp-arrow must not be double-mirrored with scaleX(-1)");
+  assert.ok(!rtlTail.includes(".btw-inline-card-arrow"), "Unicode › .btw-inline-card-arrow must not be double-mirrored with scaleX(-1)");
   assert.match(rtlTail, /direction:\s*ltr;\s*unicode-bidi:\s*isolate;\s*text-align:\s*left;/);
 });

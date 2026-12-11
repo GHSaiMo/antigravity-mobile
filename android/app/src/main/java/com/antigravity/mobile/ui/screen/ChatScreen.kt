@@ -38,6 +38,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.CallSplit
+import androidx.compose.material.icons.automirrored.filled.ViewSidebar
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.AttachFile
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -2504,7 +2506,7 @@ fun ChatScreen(
                                                 .padding(horizontal = 7.dp, vertical = 1.5.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (isSide) Icons.AutoMirrored.Outlined.LiveHelp else Icons.Default.CallSplit,
+                                                imageVector = if (isSide) Icons.AutoMirrored.Outlined.LiveHelp else Icons.AutoMirrored.Filled.CallSplit,
                                                 contentDescription = null,
                                                 tint = colors.accentIndigo,
                                                 modifier = Modifier.size(11.dp)
@@ -2711,7 +2713,7 @@ fun ChatScreen(
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
-                                        imageVector = if (isSessionTurbo && !isOverviewHubExpanded) Icons.Default.Bolt else Icons.Default.ViewSidebar,
+                                        imageVector = if (isSessionTurbo && !isOverviewHubExpanded) Icons.Default.Bolt else Icons.AutoMirrored.Filled.ViewSidebar,
                                         contentDescription = "打开会话概览".loc,
                                         tint = when {
                                             isOverviewHubExpanded -> colors.accentIndigo
@@ -2741,17 +2743,21 @@ fun ChatScreen(
                                             .border(1.5.dp, colors.accentBlue, RoundedCornerShape(6.dp)),
                                         contentAlignment = Alignment.Center
                                     ) {
-                                        Text(
-                                            text = ">_",
-                                            fontSize = 11.sp,
-                                            lineHeight = 12.sp,
-                                            fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
-                                            fontWeight = FontWeight.Bold,
-                                            color = colors.accentBlue,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            style = TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
-                                        )
+                                        androidx.compose.runtime.CompositionLocalProvider(
+                                            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+                                        ) {
+                                            Text(
+                                                text = ">_",
+                                                fontSize = 11.sp,
+                                                lineHeight = 12.sp,
+                                                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                                                fontWeight = FontWeight.Bold,
+                                                color = colors.accentBlue,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                                style = TextStyle(platformStyle = androidx.compose.ui.text.PlatformTextStyle(includeFontPadding = false))
+                                            )
+                                        }
                                     }
                                 }
                             } else {
@@ -3377,11 +3383,13 @@ fun ChatScreen(
                             }
                             val sharedTSMap = rememberTimestampDecorations(sharedPrefixMessages)
                             val branchTSMap = rememberTimestampDecorations(branchOnlyMessages)
+                            val tsIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                            val tsDirSign = if (tsIsRtl) -1f else 1f
                             LazyColumn(
                                 state = listState,
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .pointerInput(cascadeId, tsMaxRevealPx, tsLeftEdgeGuardPx, tsRightEdgeGuardPx) {
+                                    .pointerInput(cascadeId, tsMaxRevealPx, tsLeftEdgeGuardPx, tsRightEdgeGuardPx, tsIsRtl) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
                                             // Protect both left and right system Predictive Back edges and active vertical flings.
@@ -3393,7 +3401,7 @@ fun ChatScreen(
                                             }
                                             var totalDx = 0f
                                             var totalDy = 0f
-                                            var axisDecided = 0 // 0=none, 1=horizontal-left, -1=other
+                                            var axisDecided = 0 // 0=none, 1=horizontal-reveal, -1=other
                                             try {
                                                 while (true) {
                                                     // Before locking horizontal drag, inspect Main pass so child horizontal
@@ -3416,7 +3424,7 @@ fun ChatScreen(
                                                         break
                                                     }
                                                     val delta = change.positionChange()
-                                                    totalDx += delta.x
+                                                    totalDx += delta.x * tsDirSign
                                                     totalDy += delta.y
                                                     if (axisDecided == 0) {
                                                         val absX = kotlin.math.abs(totalDx)
@@ -6877,12 +6885,13 @@ private fun MessageTimestampSwipeRow(
 ) {
     // Keep a single stable outer+inner Box topology whether timeText is present or not,
     // so late-arriving timestamps on optimistic/streaming messages never dispose MessageBubble state.
+    val tsDirSign = if (androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl) -1f else 1f
     Box(modifier = Modifier.fillMaxWidth()) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
                 .graphicsLayer {
-                    translationX = -revealPxProvider() * offsetFactor
+                    translationX = -tsDirSign * revealPxProvider() * offsetFactor
                 }
         ) {
             content()
@@ -6904,7 +6913,7 @@ private fun MessageTimestampSwipeRow(
                         val drag = revealPxProvider()
                         val progress = ((drag - fadeStartPx) / fadeSpanPx).coerceIn(0f, 1f)
                         alpha = progress
-                        translationX = railEdgeShiftPx + (1f - progress) * slideInPx
+                        translationX = tsDirSign * (railEdgeShiftPx + (1f - progress) * slideInPx)
                     },
                 horizontalAlignment = Alignment.End
             ) {

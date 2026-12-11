@@ -113,7 +113,7 @@ public struct MessageBubbleView: View {
                     let effectiveOps = max(message.toolDetails?.count ?? 0, max(count, tools.count))
                     let compactLabel: String = {
                         if effectiveOps > 0 {
-                            return String(localized: "已完成 \(effectiveOps) 项检索与命令操作")
+                            return String(localized: "已完成 \(effectiveOps) 项检索与命令操作", locale: AppUILanguage.westernDigitLocale)
                         }
                         let bestDur = message.thinkingBlocks?.last(where: { !($0.duration ?? "").isEmpty })?.duration ?? message.thinkingDuration
                         return DesktopToolSummaryFormatter.thinkingTitle(duration: bestDur, isRunning: false)

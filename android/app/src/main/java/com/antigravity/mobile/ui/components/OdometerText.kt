@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -30,11 +31,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.TextUnit
 import kotlin.math.abs
 import kotlin.math.roundToInt
@@ -385,49 +388,51 @@ fun OdometerText(
             else -> Alignment.CenterStart
         }
     ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            tok.prefix.forEachIndexed { idx, ch ->
-                key("p-$idx") {
-                    Text(
-                        text = ch.toString(),
-                        fontSize = fontSize,
-                        fontWeight = fontWeight,
-                        fontFamily = fontFamily,
-                        color = color,
-                        maxLines = 1
-                    )
-                }
-            }
-
-            val bodyCount = tok.body.size
-            tok.body.forEachIndexed { idx, ch ->
-                val rightIdx = bodyCount - 1 - idx
-                val digit = OdometerMath.digitValue(ch)
-                if (digit != null) {
-                    key("r-$rightIdx-d") {
-                        val reel = state.reels[rightIdx]
-                            ?: OdometerReelSpec(digit.toFloat(), digit.toFloat(), 0, 0)
-                        OdometerDigitReel(
-                            initialPosition = reel.initialPosition,
-                            targetPosition = reel.targetPosition,
-                            durationMs = reel.durationMs,
-                            delayMs = reel.delayMs,
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                tok.prefix.forEachIndexed { idx, ch ->
+                    key("p-$idx") {
+                        Text(
+                            text = ch.toString(),
                             fontSize = fontSize,
                             fontWeight = fontWeight,
                             fontFamily = fontFamily,
-                            color = color
+                            color = color,
+                            maxLines = 1
                         )
                     }
-                } else {
-                    key("r-$rightIdx-s") {
-                        OdometerSymbolSlot(
-                            character = ch,
-                            direction = state.direction,
-                            fontSize = fontSize,
-                            fontWeight = fontWeight,
-                            fontFamily = fontFamily,
-                            color = color
-                        )
+                }
+
+                val bodyCount = tok.body.size
+                tok.body.forEachIndexed { idx, ch ->
+                    val rightIdx = bodyCount - 1 - idx
+                    val digit = OdometerMath.digitValue(ch)
+                    if (digit != null) {
+                        key("r-$rightIdx-d") {
+                            val reel = state.reels[rightIdx]
+                                ?: OdometerReelSpec(digit.toFloat(), digit.toFloat(), 0, 0)
+                            OdometerDigitReel(
+                                initialPosition = reel.initialPosition,
+                                targetPosition = reel.targetPosition,
+                                durationMs = reel.durationMs,
+                                delayMs = reel.delayMs,
+                                fontSize = fontSize,
+                                fontWeight = fontWeight,
+                                fontFamily = fontFamily,
+                                color = color
+                            )
+                        }
+                    } else {
+                        key("r-$rightIdx-s") {
+                            OdometerSymbolSlot(
+                                character = ch,
+                                direction = state.direction,
+                                fontSize = fontSize,
+                                fontWeight = fontWeight,
+                                fontFamily = fontFamily,
+                                color = color
+                            )
+                        }
                     }
                 }
             }

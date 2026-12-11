@@ -120,7 +120,7 @@ public struct QueuedMessagesCardView: View {
         let sep = AppUILanguage.current.usesIdeographicComma ? "、" : ", "
         let head = cleaned.prefix(2).joined(separator: sep)
         if cleaned.count > 2 {
-            return String(localized: "等待 \(head) 等\(cleaned.count)项完成后出列")
+            return String(localized: "等待 \(head) 等\(cleaned.count)项完成后出列", locale: AppUILanguage.westernDigitLocale)
         }
         return String(localized: "等待 \(head) 完成后出列")
     }
@@ -132,7 +132,7 @@ public struct QueuedMessagesCardView: View {
     private var modeExplanationText: String {
         if isMergeMode {
             if items.count > 1 {
-                return String(localized: "当前为合并模式：待当前任务结束后，将这 \(items.count) 条消息合并为 1 条发送（附图自动按条对应）")
+                return String(localized: "当前为合并模式：待当前任务结束后，将这 \(items.count) 条消息合并为 1 条发送（附图自动按条对应）", locale: AppUILanguage.westernDigitLocale)
             }
             return String(localized: "当前为合并模式：待当前任务结束后发送；继续排队将自动合并为 1 条")
         }
@@ -325,7 +325,7 @@ public struct QueuedMessagesCardView: View {
                                 Image(systemName: items.count > 1 ? "arrow.triangle.merge" : "arrow.up.circle.fill")
                                     .font(.system(size: 13, weight: .semibold))
                                 Text(items.count > 1
-                                     ? String(localized: "合并并立即发送 (\(items.count))")
+                                     ? String(localized: "合并并立即发送 (\(items.count))", locale: AppUILanguage.westernDigitLocale)
                                      : String(localized: "立即发送"))
                                     .font(.system(size: 13, weight: .semibold))
                             }
@@ -1060,7 +1060,7 @@ private struct QueuedMessagePreviewSheet: View {
                         HStack(spacing: 10) {
                             if isMergeMode && items.count > 1 {
                                 Button(action: onSendAllMergedNow) {
-                                    Label(String(localized: "合并并立即发送 (\(items.count))"), systemImage: "arrow.triangle.merge")
+                                    Label(String(localized: "合并并立即发送 (\(items.count))", locale: AppUILanguage.westernDigitLocale), systemImage: "arrow.triangle.merge")
                                         .font(.system(size: 13.5, weight: .semibold))
                                         .frame(maxWidth: .infinity)
                                         .padding(.vertical, 10)

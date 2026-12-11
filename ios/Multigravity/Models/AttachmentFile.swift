@@ -229,7 +229,7 @@ public enum AttachmentRules {
             return .rejected(String(localized: "文件为空：\(name)"))
         }
         if existing.count >= maxFilesPerMessage {
-            return .rejected(String(localized: "一条消息最多附带 \(maxFilesPerMessage) 个文件"))
+            return .rejected(String(localized: "一条消息最多附带 \(maxFilesPerMessage) 个文件", locale: AppUILanguage.westernDigitLocale))
         }
         let isVideo = forceVideo || isVideoName(name)
         let isLarge = isVideo || isLargeMediaName(name)
@@ -240,9 +240,9 @@ public enum AttachmentRules {
             }
             let capMB = fileCap / 1024 / 1024
             if isRelay && isLarge {
-                return .rejected(String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)"))
+                return .rejected(String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)", locale: AppUILanguage.westernDigitLocale))
             }
-            return .rejected(String(localized: "文件超过 \(capMB)MB：\(name)"))
+            return .rejected(String(localized: "文件超过 \(capMB)MB：\(name)", locale: AppUILanguage.westernDigitLocale))
         }
         let hasMedia = isLarge || existing.contains { isLargeMediaName($0.name) }
         let totalCap = hasMedia ? maxMediaTotalBytes : maxTotalBytes
@@ -254,7 +254,7 @@ public enum AttachmentRules {
                     return .oversizedVideo(maxBytes: remainingTotal, isRelay: isRelay)
                 }
             }
-            return .rejected(String(localized: "附件总大小超过 \(totalCap / 1024 / 1024)MB"))
+            return .rejected(String(localized: "附件总大小超过 \(totalCap / 1024 / 1024)MB", locale: AppUILanguage.westernDigitLocale))
         }
         return .allowed
     }
@@ -269,9 +269,9 @@ public enum AttachmentRules {
         case .oversizedVideo(let maxBytes, let relay):
             let capMB = maxBytes / 1024 / 1024
             if relay {
-                return String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)")
+                return String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）：\(name)", locale: AppUILanguage.westernDigitLocale)
             }
-            return String(localized: "文件超过 \(capMB)MB：\(name)")
+            return String(localized: "文件超过 \(capMB)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
         }
     }
     

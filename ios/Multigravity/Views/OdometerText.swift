@@ -300,7 +300,7 @@ public struct OdometerText: View {
 
         Group {
             if !animateUpdates || reduceMotion || !tok.hasDigits {
-                Text(renderedText)
+                Text(verbatim: renderedText)
                     .font(font)
                     .monospacedDigit()
                     .foregroundColor(color)
@@ -309,7 +309,7 @@ public struct OdometerText: View {
                 let bodyItems = Self.makeBodyItems(from: tok.body)
                 HStack(alignment: .firstTextBaseline, spacing: 0) {
                     ForEach(Array(tok.prefix.enumerated()), id: \.offset) { _, ch in
-                        Text(String(ch))
+                        Text(verbatim: String(ch))
                             .font(font)
                             .monospacedDigit()
                             .foregroundColor(color)
@@ -339,6 +339,7 @@ public struct OdometerText: View {
                 .animation(.timingCurve(0.22, 1.0, 0.36, 1.0, duration: 0.38), value: renderedText.count)
             }
         }
+        .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(text))
         .onChange(of: text) { _, newValue in
@@ -454,9 +455,9 @@ private struct OdometerDigitReel: View, Animatable {
                     let strideH = h * 1.04
 
                     ZStack {
-                        Text("\(frame.primaryDigit)")
+                        Text(verbatim: "\(frame.primaryDigit)")
                             .offset(y: CGFloat(frame.primaryOffsetFactor) * strideH)
-                        Text("\(frame.neighborDigit)")
+                        Text(verbatim: "\(frame.neighborDigit)")
                             .offset(y: CGFloat(frame.neighborOffsetFactor) * strideH)
                             .opacity(frame.showNeighbor ? 1 : 0)
                     }
@@ -495,7 +496,7 @@ private struct OdometerSymbolSlot: View {
     var body: some View {
         let text = String(character)
         ZStack {
-            Text(text)
+            Text(verbatim: text)
                 .font(font)
                 .monospacedDigit()
                 .foregroundColor(color)

@@ -31,6 +31,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
@@ -41,6 +42,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.SlashCommandIconCatalog
@@ -339,8 +341,9 @@ fun SlashCommandPicker(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
+                                    val isRtlSlash = LocalLayoutDirection.current == LayoutDirection.Rtl
                                     Text(
-                                        text = "/${command.name}",
+                                        text = if (isRtlSlash) "\u2066/${command.name}\u2069" else "/${command.name}",
                                         color = colors.textPrimary,
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,

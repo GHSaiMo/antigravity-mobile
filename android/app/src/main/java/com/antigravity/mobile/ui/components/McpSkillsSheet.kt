@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
+import androidx.compose.material.icons.automirrored.filled.Subject
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -2859,7 +2860,7 @@ private fun GlobalBackgroundTaskCard(
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Subject,
+                                imageVector = Icons.AutoMirrored.Filled.Subject,
                                 contentDescription = null,
                                 tint = colors.accentIndigo,
                                 modifier = Modifier.size(13.dp)

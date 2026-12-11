@@ -1226,7 +1226,7 @@ public struct DesktopUpdateSheet: View {
                 noticeBanner(
                     icon: "exclamationmark.triangle.fill",
                     color: .orange,
-                    text: String(localized: "当前有 \(running) 个活跃会话正在运行。Antigravity 2.35.1+ 重启后会自动恢复会话，但仍建议等关键操作完成后更新。"),
+                    text: String(localized: "当前有 \(running) 个活跃会话正在运行。Antigravity 2.35.1+ 重启后会自动恢复会话，但仍建议等关键操作完成后更新。", locale: AppUILanguage.westernDigitLocale),
                     textColor: .secondary
                 )
             }
@@ -1417,7 +1417,7 @@ public struct DesktopUpdateSheet: View {
                     noticeBanner(
                         icon: "exclamationmark.triangle.fill",
                         color: .orange,
-                        text: String(localized: "当前有 \(running) 个活跃会话正在运行。重启 mgy 网关会短暂断开重连，不会中断电脑端任务。"),
+                        text: String(localized: "当前有 \(running) 个活跃会话正在运行。重启 mgy 网关会短暂断开重连，不会中断电脑端任务。", locale: AppUILanguage.westernDigitLocale),
                         textColor: .secondary
                     )
                 }
@@ -1471,6 +1471,7 @@ public struct DesktopUpdateSheet: View {
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "arrow.turn.up.right")
+                                .flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 14, weight: .semibold))
                             Text(String(localized: "转发给 Agent 协助升级/排查"))
                                 .font(.system(size: 15, weight: .semibold))

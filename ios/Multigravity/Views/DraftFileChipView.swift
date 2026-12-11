@@ -136,7 +136,7 @@ struct DraftFileChipView: View {
             return prefix
         case .compressing where file.progress > 0:
             let percent = max(1, min(99, Int((file.progress * 100).rounded())))
-            return String(localized: "压缩中 \(percent)%")
+            return String(localized: "压缩中 \(percent)%", locale: AppUILanguage.westernDigitLocale)
         case .compressing:
             return String(localized: "视频压缩中...")
         case .uploading where file.progress > 0:

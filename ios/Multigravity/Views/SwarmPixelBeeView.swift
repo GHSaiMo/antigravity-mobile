@@ -858,15 +858,15 @@ enum SwarmHelpers {
               let d1 = parseDate(startRaw), let d2 = parseDate(endRaw) else { return nil }
         let sec = max(0, Int(d2.timeIntervalSince(d1).rounded()))
         if sec <= 0 { return nil }
-        if sec < 60 { return String(localized: "\(sec)秒") }
+        if sec < 60 { return String(localized: "\(sec)秒", locale: AppUILanguage.westernDigitLocale) }
         let mins = sec / 60
         let rem = sec % 60
         if mins < 60 {
-            return rem > 0 ? String(localized: "\(mins)分\(rem)秒") : String(localized: "\(mins)分")
+            return rem > 0 ? String(localized: "\(mins)分\(rem)秒", locale: AppUILanguage.westernDigitLocale) : String(localized: "\(mins)分", locale: AppUILanguage.westernDigitLocale)
         }
         let hrs = mins / 60
         let remMins = mins % 60
-        return remMins > 0 ? String(localized: "\(hrs)小时\(remMins)分") : String(localized: "\(hrs)小时")
+        return remMins > 0 ? String(localized: "\(hrs)小时\(remMins)分", locale: AppUILanguage.westernDigitLocale) : String(localized: "\(hrs)小时", locale: AppUILanguage.westernDigitLocale)
     }
 }
 
@@ -1501,7 +1501,7 @@ enum SwarmHiveEngine {
                     if waiters.count == 1, let only = waiters.first {
                         return String(localized: "Waiting on @\(only)")
                     }
-                    return waiters.count > 1 ? String(localized: "Waiting on \(waiters.count)") : String(localized: "Waiting")
+                    return waiters.count > 1 ? String(localized: "Waiting on \(waiters.count)", locale: AppUILanguage.westernDigitLocale) : String(localized: "Waiting")
                 case .stuck: return String(localized: "Stuck")
                 case .running: return String(localized: "Moving")
                 case .queued: return String(localized: "Not started")
@@ -1584,7 +1584,7 @@ enum SwarmHiveEngine {
             }
         }
 
-        let waitingChips = waitMap.sorted { $0.value > $1.value }.prefix(2).map { String(localized: "\($0.value) waiting on @\($0.key)") }
+        let waitingChips = waitMap.sorted { $0.value > $1.value }.prefix(2).map { String(localized: "\($0.value) waiting on @\($0.key)", locale: AppUILanguage.westernDigitLocale) }
         let stuckCount = synthMembers.values.filter { !$0.killed && $0.hasIssue }.count
         let openThreads = synthThreads.filter { $0.state != .done }.count
         let needsYouCount = askByMember["coordinator"] != nil ? 1 : 0

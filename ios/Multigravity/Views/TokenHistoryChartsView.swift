@@ -521,7 +521,7 @@ public struct TokenModelBreakdownChartView: View {
                     .foregroundColor(palette.primaryText)
                 Spacer()
                 if series.uniqueModelCount > 0 {
-                    let baseLabel = String(localized: "\(series.uniqueModelCount) 款模型")
+                    let baseLabel = String(localized: "\(series.uniqueModelCount) 款模型", locale: AppUILanguage.westernDigitLocale)
                     Text(canOpen ? "\(baseLabel) ›" : baseLabel)
                         .font(.system(size: 10.5, weight: .medium, design: .monospaced))
                         .foregroundColor(canOpen ? palette.accent : palette.secondaryText)

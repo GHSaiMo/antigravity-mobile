@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material3.CircularProgressIndicator
@@ -19,6 +20,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -28,11 +30,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.DailyTokenRecord
@@ -271,7 +276,7 @@ fun TokenHistoryTabContent(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = Icons.Default.MenuBook,
+                        imageVector = Icons.AutoMirrored.Filled.MenuBook,
                         contentDescription = null,
                         tint = colors.accentIndigo,
                         modifier = Modifier.size(16.dp)
@@ -486,13 +491,15 @@ private fun ModelUsageBreakdownSheet(
                                     fontSize = 12.sp,
                                     fontFamily = FontFamily.Monospace,
                                     fontWeight = FontWeight.Bold,
-                                    color = colors.accentBlue
+                                    color = colors.accentBlue,
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                                 )
                                 Text(
                                     text = com.antigravity.mobile.ui.util.L10n.formatPercent(pct, decimals = 1),
                                     fontSize = 11.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = colors.textSecondary
+                                    color = colors.textSecondary,
+                                    style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                                 )
                             }
 
@@ -546,7 +553,8 @@ private fun ModelUsageBreakdownSheet(
                                             text = modelCost.text,
                                             fontSize = 10.5.sp,
                                             fontFamily = FontFamily.Monospace,
-                                            color = colors.textSecondary
+                                            color = colors.textSecondary,
+                                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                                         )
                                     }
                                 }
@@ -639,30 +647,32 @@ private fun TokenInspectorCard(
                 fontWeight = FontWeight.SemiBold,
                 color = colors.textPrimary
             )
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                OdometerText(
-                    text = formatTokensCompact(record.total),
-                    numericValue = record.total.toDouble(),
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.accentBlue
-                )
-                Text(
-                    text = " · ",
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.accentBlue
-                )
-                OdometerText(
-                    text = dayCost.text,
-                    numericValue = dayCost.numeric,
-                    fontSize = 12.sp,
-                    fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
-                    color = colors.accentBlue
-                )
+            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    OdometerText(
+                        text = formatTokensCompact(record.total),
+                        numericValue = record.total.toDouble(),
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accentBlue
+                    )
+                    Text(
+                        text = " · ",
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accentBlue
+                    )
+                    OdometerText(
+                        text = dayCost.text,
+                        numericValue = dayCost.numeric,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        color = colors.accentBlue
+                    )
+                }
             }
         }
 
@@ -791,7 +801,8 @@ private fun InspectorMetric(label: String, value: String, numericValue: Double? 
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary
+                color = colors.textPrimary,
+                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
             )
         }
     }

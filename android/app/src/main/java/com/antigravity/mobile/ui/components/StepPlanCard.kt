@@ -478,8 +478,9 @@ fun StepPlanCard(
         }.joinToString(" · ")
     }
 
+    val planIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val chevronAngle by animateFloatAsState(
-        targetValue = if (isCardExpanded) 90f else 0f,
+        targetValue = if (isCardExpanded) (if (planIsRtl) -90f else 90f) else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
         label = "stepPlanChevron"
     )
@@ -766,8 +767,9 @@ fun CollapsibleThinkingBlock(
     val hasTranslatedThinking = contentTranslateActive && !translatedThinking.isNullOrBlank()
     val displayedThinking = if (hasTranslatedThinking && !showOriginalThinking) translatedThinking!! else thinkingText
 
+    val thinkIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val chevronAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
+        targetValue = if (isExpanded) (if (thinkIsRtl) -90f else 90f) else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
         label = "thinkingChevron"
     )
@@ -941,8 +943,9 @@ fun ActiveFocusToolRow(
         label = "focusBreathAlpha"
     )
 
+    val focusIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val chevronAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
+        targetValue = if (isExpanded) (if (focusIsRtl) -90f else 90f) else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
         label = "focusChevron"
     )

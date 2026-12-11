@@ -225,7 +225,7 @@ internal fun MarkdownVideoPreviewCard(
 
             val badgeText = durationMs?.let { ms ->
                 val sec = (ms / 1000).coerceAtLeast(0)
-                "%02d:%02d".format(sec / 60, sec % 60)
+                String.format(java.util.Locale.US, "%02d:%02d", sec / 60, sec % 60)
             } ?: "MP4"
 
             Surface(

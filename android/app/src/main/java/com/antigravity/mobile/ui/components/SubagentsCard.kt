@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.HelpOutline
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.HelpOutline
@@ -511,7 +512,7 @@ fun SubagentInlineCard(
                 color = colors.accentIndigo,
                 trackColor = colors.accentIndigo.copy(alpha = 0.2f)
             )
-            item.isGone -> Icon(Icons.Default.HelpOutline, null, tint = colors.textMuted, modifier = Modifier.size(18.dp))
+            item.isGone -> Icon(Icons.AutoMirrored.Filled.HelpOutline, null, tint = colors.textMuted, modifier = Modifier.size(18.dp))
             else -> Icon(Icons.Default.CheckCircleOutline, null, tint = colors.textMuted, modifier = Modifier.size(18.dp))
         }
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {

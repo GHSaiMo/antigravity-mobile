@@ -79,6 +79,9 @@ internal fun MathBlockView(
     val cardBorder = colors.border.copy(alpha = 0.65f)
 
     DisableSelection {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+        ) {
         BoxWithConstraints(
             modifier = modifier
                 .fillMaxWidth()
@@ -175,6 +178,7 @@ internal fun MathBlockView(
                     )
                 }
             }
+        }
         }
     }
 }

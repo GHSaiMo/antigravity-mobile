@@ -2086,7 +2086,7 @@ public final class ActivityManager {
         } else if runningTaskCount > 0 {
             actionText = String(localized: "正在执行后台任务...")
         } else if stepCount > 0 {
-            actionText = String(localized: "正在执行第 \(stepCount) 步...")
+            actionText = String(localized: "正在执行第 \(stepCount) 步...", locale: AppUILanguage.westernDigitLocale)
         } else {
             actionText = String(localized: "正在执行...")
         }

@@ -13,7 +13,9 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -1303,7 +1305,7 @@ fun MessageBubble(
                             if (hasGroup1) {
                                 DropdownMenuItem(
                                     text = { Text("语音播报".loc) },
-                                    leadingIcon = { Icon(Icons.Default.VolumeUp, contentDescription = "语音播报".loc) },
+                                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.VolumeUp, contentDescription = "语音播报".loc) },
                                     onClick = {
                                         showAgentMenu = false
                                         val plain = MarkdownPlainText.convert(effectiveAgentText)
@@ -1317,7 +1319,7 @@ fun MessageBubble(
                                 if (onForkClick != null) {
                                     DropdownMenuItem(
                                         text = { Text("分叉会话".loc) },
-                                        leadingIcon = { Icon(Icons.Default.CallSplit, contentDescription = "分叉会话".loc) },
+                                        leadingIcon = { Icon(Icons.AutoMirrored.Filled.CallSplit, contentDescription = "分叉会话".loc) },
                                         onClick = {
                                             showAgentMenu = false
                                             onForkClick(message)

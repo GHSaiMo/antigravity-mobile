@@ -257,7 +257,8 @@ object DemoGateway {
                 zhHant = "重構 JWT 雙金鑰輪換與零停機 JWKS 快取",
                 en = "Migrate JWT key rotation & zero-downtime JWKS cache",
                 ja = "JWT 鍵ローテーションと無停止 JWKS キャッシュ移行",
-                tr = "JWT çift anahtar rotasyonu ve kesintisiz JWKS önbelleği"
+                tr = "JWT çift anahtar rotasyonu ve kesintisiz JWKS önbelleği",
+                ar = "تحديث تدوير مفاتيح JWT وذاكرة JWKS دون توقف"
             ),
             workspaceName = "edge-auth-proxy",
             workspaceUri = "file:///Users/dev/Projects/edge-auth-proxy",
@@ -282,22 +283,22 @@ object DemoGateway {
                     buildJsonArray {
                         add(buildJsonObject {
                             put("key", "1")
-                            put("title", t("实现双密钥 JWKS 环形缓存", "Implement dual-key JWKS ring buffer", "デュアル鍵 JWKS リングバッファ実装", zhHant = "實作雙金鑰 JWKS 環形快取", tr = "Çift anahtarlı JWKS halka önbelleğini uygula"))
+                            put("title", t("实现双密钥 JWKS 环形缓存", "Implement dual-key JWKS ring buffer", "デュアル鍵 JWKS リングバッファ実装", zhHant = "實作雙金鑰 JWKS 環形快取", tr = "Çift anahtarlı JWKS halka önbelleğini uygula", ar = "تنفيذ ذاكرة JWKS الدائرية بمفتاحين"))
                             put("status", "done")
                         })
                         add(buildJsonObject {
                             put("key", "2")
-                            put("title", t("接入 singleflight 防缓存击穿锁", "Add singleflight refresh lock", "singleflight 更新ロックを追加", zhHant = "導入 singleflight 防快取擊穿鎖", tr = "singleflight yenileme kilidini ekle"))
+                            put("title", t("接入 singleflight 防缓存击穿锁", "Add singleflight refresh lock", "singleflight 更新ロックを追加", zhHant = "導入 singleflight 防快取擊穿鎖", tr = "singleflight yenileme kilidini ekle", ar = "إضافة قفل التحديث singleflight"))
                             put("status", "done")
                         })
                         add(buildJsonObject {
                             put("key", "3")
-                            put("title", t("运行单元测试与竞态检测", "Verify unit tests & race detector", "単体テストと競合検出を検証", zhHant = "執行單元測試與競爭偵測", tr = "Birim testlerini ve race detector'ı doğrula"))
+                            put("title", t("运行单元测试与竞态检测", "Verify unit tests & race detector", "単体テストと競合検出を検証", zhHant = "執行單元測試與競爭偵測", tr = "Birim testlerini ve race detector'ı doğrula", ar = "تشغيل اختبارات الوحدة وكشف السباق"))
                             put("status", "done")
                         })
                         add(buildJsonObject {
                             put("key", "4")
-                            put("title", t("执行预发环境密钥轮换冒烟测试", "Run staging migration smoke test", "ステージング移行スモークテスト実行", zhHant = "執行預發環境金鑰輪換冒煙測試", tr = "Staging anahtar rotasyonu smoke testini çalıştır"))
+                            put("title", t("执行预发环境密钥轮换冒烟测试", "Run staging migration smoke test", "ステージング移行スモークテスト実行", zhHant = "執行預發環境金鑰輪換冒煙測試", tr = "Staging anahtar rotasyonu smoke testini çalıştır", ar = "تشغيل اختبار الدخان لبيئة التجربة"))
                             put("status", "in_progress")
                         })
                     }
@@ -313,7 +314,8 @@ object DemoGateway {
                         zhHant = "重構 `internal/jwks/cache.go` 支援雙金鑰平滑輪換，確保切換期間在途 Token 零錯誤，並執行預發驗證腳本。",
                         en = "Refactor `internal/jwks/cache.go` to support dual-key rotation without dropping in-flight tokens, then run the staging verification script.",
                         ja = "`internal/jwks/cache.go` をリファクタして進行中トークンを落とさないデュアル鍵ローテーションに対応し、ステージング検証スクリプトを実行して。",
-                        tr = "Geçiş sırasında aktif Token'ları düşürmeden çift anahtar rotasyonunu destekleyecek şekilde `internal/jwks/cache.go` dosyasını refaktör et, ardından staging doğrulama betiğini çalıştır."
+                        tr = "Geçiş sırasında aktif Token'ları düşürmeden çift anahtar rotasyonunu destekleyecek şekilde `internal/jwks/cache.go` dosyasını refaktör et, ardından staging doğrulama betiğini çalıştır.",
+                        ar = "أعد هيكلة `internal/jwks/cache.go` لدعم تدوير المفتاحين دون إسقاط الرموز الجارية، ثم شغّل سكربت التحقق لبيئة التجربة."
                     ),
                     timestamp = isoNowOffset(-16)
                 ),
@@ -329,7 +331,8 @@ object DemoGateway {
                         zhHant = "已更新 JWKS 快取並通過 go test -race",
                         en = "Updated JWKS ring buffer and passed go test -race",
                         ja = "JWKS キャッシュ更新＆go test -race 合格",
-                        tr = "JWKS halka önbelleği güncellendi ve go test -race geçti"
+                        tr = "JWKS halka önbelleği güncellendi ve go test -race geçti",
+                        ar = "تم تحديث ذاكرة JWKS واجتياز go test -race"
                     ),
                     timestamp = isoNowOffset(-9)
                 ),
@@ -343,7 +346,8 @@ object DemoGateway {
                         zhHant = "已完成 `internal/jwks/cache.go` 改造：在 15 分鐘寬限期內同時保留**目前金鑰**與**前一代金鑰**，並以 `singleflight.Group` 合併並行回源請求。\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n全部 42 項單元測試已通過 `go test -race ./...`。請於下方安全審批卡片確認是否執行預發驗證腳本。",
                         en = "I refactored `internal/jwks/cache.go` to keep both the **active** and **previous** signing keys valid during the 15-minute grace window and serialized upstream JWKS fetches with `singleflight.Group`.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\nAll 42 unit tests pass under `go test -race ./...` (0 data races). Ready to run the staging smoke check once you approve below.",
                         ja = "`internal/jwks/cache.go` を更新し、15 分間の猶予期間中は**現行鍵**と**旧鍵**の両方を検証対象に保持、`singleflight.Group` で上流取得を直列化しました。\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n全 42 件の単体テストが `go test -race ./...` で通過済みです。下の承認カードからステージング検証を実行できます。",
-                        tr = "`internal/jwks/cache.go` dosyasını 15 dakikalık geçiş penceresinde hem **aktif** hem de **önceki** imzalama anahtarını geçerli tutacak şekilde refaktör ettim ve üst akış JWKS isteklerini `singleflight.Group` ile birleştirdim.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n42 birim testinin tamamı `go test -race ./...` altında geçti (0 veri yarışı). Aşağıdan onayladığınızda staging smoke testini çalıştırmaya hazırım."
+                        tr = "`internal/jwks/cache.go` dosyasını 15 dakikalık geçiş penceresinde hem **aktif** hem de **önceki** imzalama anahtarını geçerli tutacak şekilde refaktör ettim ve üst akış JWKS isteklerini `singleflight.Group` ile birleştirdim.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\n42 birim testinin tamamı `go test -race ./...` altında geçti (0 veri yarışı). Aşağıdan onayladığınızda staging smoke testini çalıştırmaya hazırım.",
+                        ar = "تم تحديث `internal/jwks/cache.go` للاحتفاظ بكل من **المفتاح النشط** و**المفتاح السابق** صالحين خلال فترة السماح البالغة 15 دقيقة مع توحيد طلبات JWKS عبر `singleflight.Group`.\n\n```diff\n- func (c *Cache) Verify(token string) (*Claims, error) {\n-     key := c.activeKey.Load()\n-     return verifyWithKey(token, key)\n+ func (c *Cache) Verify(token string) (*Claims, error) {\n+     if claims, err := verifyWithKey(token, c.activeKey.Load()); err == nil {\n+         return claims, nil\n+     }\n+     return verifyWithKey(token, c.previousKey.Load())\n }\n```\n\nاجتازت جميع اختبارات الوحدة الـ 42 الفحص عبر `go test -race ./...` (0 تعارضات بيانات). يرجى الموافقة أدناه لتشغيل فحص بيئة التجربة."
                     ),
                     timestamp = isoNowOffset(-2)
                 )
@@ -352,7 +356,7 @@ object DemoGateway {
                 put("type", "run_command")
                 put("trajectoryId", "demo-approval-01")
                 put("stepIndex", 14)
-                put("title", t("执行预发 JWKS 轮换校验", "Run Staging JWKS Rotation Check", "ステージング JWKS ローテーション検証を実行", zhHant = "執行預發 JWKS 輪換驗證", tr = "Staging JWKS Rotasyon Kontrolünü Çalıştır"))
+                put("title", t("执行预发 JWKS 轮换校验", "Run Staging JWKS Rotation Check", "ステージング JWKS ローテーション検証を実行", zhHant = "執行預發 JWKS 輪換驗證", tr = "Staging JWKS Rotasyon Kontrolünü Çalıştır", ar = "تشغيل فحص تدوير JWKS التجريبي"))
                 put("target", "./scripts/verify-jwks-rotation.sh --env staging --grace-window 15m")
                 put("command", "./scripts/verify-jwks-rotation.sh --env staging --grace-window 15m")
                 put(
@@ -362,7 +366,8 @@ object DemoGateway {
                         "Triggers a non-destructive key rollover probe against staging edge nodes and verifies 0 HTTP 401 errors across 1,000 concurrent requests.",
                         "ステージング環境に対して非破壊の鍵切替プローブを実行し、1,000 並列リクエストで HTTP 401 が 0 件であることを確認します。",
                         zhHant = "向預發邊緣節點發起無損金鑰滾動探針，驗證 1,000 並行請求 0 次 HTTP 401 錯誤。",
-                        tr = "Staging uç düğümlerine zararsız bir anahtar geçiş probu gönderir ve 1.000 eşzamanlı istekte 0 HTTP 401 hatası oluştuğunu doğrular."
+                        tr = "Staging uç düğümlerine zararsız bir anahtar geçiş probu gönderir ve 1.000 eşzamanlı istekte 0 HTTP 401 hatası oluştuğunu doğrular.",
+                        ar = "يُشغّل فحص تدوير مفاتيح غير تدميري ضد عقد بيئة التجربة ويتحقق من 0 أخطاء HTTP 401 عبر 1,000 طلب متزامن."
                     )
                 )
                 put(
@@ -372,8 +377,8 @@ object DemoGateway {
                         put(
                             "riskReasons",
                             buildJsonArray {
-                                add(JsonPrimitive(t("连接预发环境节点", "Connects to staging environment", "ステージング環境に接続", zhHant = "連線至預發環境節點", tr = "Staging ortamına bağlanır")))
-                                add(JsonPrimitive(t("执行本地 Shell 脚本", "Executes shell script", "シェルスクリプトを実行", zhHant = "執行本機 Shell 腳本", tr = "Yerel kabuk betiği çalıştırır")))
+                                add(JsonPrimitive(t("连接预发环境节点", "Connects to staging environment", "ステージング環境に接続", zhHant = "連線至預發環境節點", tr = "Staging ortamına bağlanır", ar = "يتصل ببيئة التجربة")))
+                                add(JsonPrimitive(t("执行本地 Shell 脚本", "Executes shell script", "シェルスクリプトを実行", zhHant = "執行本機 Shell 腳本", tr = "Yerel kabuk betiği çalıştırır", ar = "ينفّذ سكربت صدفة محلي")))
                             }
                         )
                         put("cwd", "/Users/dev/Projects/edge-auth-proxy")
@@ -385,13 +390,13 @@ object DemoGateway {
                     buildJsonArray {
                         add(buildJsonObject {
                             put("id", "1")
-                            put("text", t("批准并执行", "Approve & Run", "承認して実行", zhHant = "核准並執行", tr = "Onayla ve Çalıştır"))
+                            put("text", t("批准并执行", "Approve & Run", "承認して実行", zhHant = "核准並執行", tr = "Onayla ve Çalıştır", ar = "موافقة وتشغيل"))
                             put("scope", 1)
                             put("is_default", true)
                         })
                         add(buildJsonObject {
                             put("id", "2")
-                            put("text", t("拒绝", "Reject", "拒否", zhHant = "拒絕", tr = "Reddet"))
+                            put("text", t("拒绝", "Reject", "拒否", zhHant = "拒絕", tr = "Reddet", ar = "رفض"))
                             put("isDeny", true)
                         })
                     }
@@ -407,7 +412,8 @@ object DemoGateway {
                 zhHant = "選擇灰度發布策略與回滾閾值（AskQuestion）",
                 en = "Choose canary rollout strategy & rollback thresholds",
                 ja = "カナリアリリース戦略とロールバック閾値の選定",
-                tr = "Canary dağıtım stratejisi ve geri alma eşiklerini seç"
+                tr = "Canary dağıtım stratejisi ve geri alma eşiklerini seç",
+                ar = "اختيار استراتيجية الإطلاق التدريجي وحدود التراجع"
             ),
             workspaceName = "edge-auth-proxy",
             workspaceUri = "file:///Users/dev/Projects/edge-auth-proxy",
@@ -431,7 +437,8 @@ object DemoGateway {
                         "Generate the v2.4 canary rollout pipeline config for our edge gateway.",
                         "エッジゲートウェイ v2.4 のカナリア配信パイプライン設定を作成して。",
                         zhHant = "幫我產生 v2.4 邊緣閘道的灰度發布流水線設定。",
-                        tr = "Uç ağ geçidimiz için v2.4 canary dağıtım pipeline yapılandırmasını oluştur."
+                        tr = "Uç ağ geçidimiz için v2.4 canary dağıtım pipeline yapılandırmasını oluştur.",
+                        ar = "أنشئ إعداد خط الإطلاق التدريجي لإصدار v2.4 لبوابة الحافة."
                     ),
                     timestamp = isoNowOffset(-24)
                 ),
@@ -445,7 +452,8 @@ object DemoGateway {
                         "Before writing `.github/workflows/deploy-canary.yml`, please confirm your preferred canary traffic schedule below.",
                         "`.github/workflows/deploy-canary.yml` を生成する前に、希望するトラフィック切替ステップを選択してください。",
                         zhHant = "在寫入 `.github/workflows/deploy-canary.yml` 之前，請確認本次發布的流量切分方案。",
-                        tr = "`.github/workflows/deploy-canary.yml` dosyasını yazmadan önce lütfen aşağıdan tercih ettiğiniz canary trafik geçiş planını onaylayın."
+                        tr = "`.github/workflows/deploy-canary.yml` dosyasını yazmadan önce lütfen aşağıdan tercih ettiğiniz canary trafik geçiş planını onaylayın.",
+                        ar = "قبل كتابة `.github/workflows/deploy-canary.yml`، يرجى تأكيد جدول توزيع حركة المرور التدريجي المفضل أدناه."
                     ),
                     timestamp = isoNowOffset(-4)
                 )
@@ -454,12 +462,12 @@ object DemoGateway {
                 put("type", "ask_question")
                 put("trajectoryId", "demo-ask-02")
                 put("stepIndex", 8)
-                put("title", t("灰度发布方案确认", "Confirm Rollout Strategy", "配信戦略の確認", zhHant = "灰度發布方案確認", tr = "Dağıtım Stratejisini Onayla"))
+                put("title", t("灰度发布方案确认", "Confirm Rollout Strategy", "配信戦略の確認", zhHant = "灰度發布方案確認", tr = "Dağıtım Stratejisini Onayla", ar = "تأكيد استراتيجية الإطلاق"))
                 put(
                     "questions",
                     buildJsonArray {
                         add(buildJsonObject {
-                            put("question", t("请选择生产灰度切流节奏：", "Which canary traffic ramp should we configure?", "本番カナリア切替ステップを選択してください：", zhHant = "請選擇正式環境灰度切流節奏：", tr = "Üretim ortamı için hangi canary trafik geçişini yapılandıralım?"))
+                            put("question", t("请选择生产灰度切流节奏：", "Which canary traffic ramp should we configure?", "本番カナリア切替ステップを選択してください：", zhHant = "請選擇正式環境灰度切流節奏：", tr = "Üretim ortamı için hangi canary trafik geçişini yapılandıralım?", ar = "أي خطة تدرّج لحركة الإنتاج نعتمدها؟"))
                             put("isMultiSelect", false)
                             put("defaultOptionId", "A")
                             put(
@@ -467,16 +475,16 @@ object DemoGateway {
                                 buildJsonArray {
                                     add(buildJsonObject {
                                         put("id", "A")
-                                        put("text", t("5% → 25% → 100%（推荐，自动监测 5xx）", "5% → 25% → 100% (Recommended, auto 5xx guard)", "5% → 25% → 100%（推奨・5xx 自動監視）", zhHant = "5% → 25% → 100%（推薦，自動監測 5xx）", tr = "%5 → %25 → %100 (Önerilen, otomatik 5xx korumalı)"))
+                                        put("text", t("5% → 25% → 100%（推荐，自动监测 5xx）", "5% → 25% → 100% (Recommended, auto 5xx guard)", "5% → 25% → 100%（推奨・5xx 自動監視）", zhHant = "5% → 25% → 100%（推薦，自動監測 5xx）", tr = "%5 → %25 → %100 (Önerilen, otomatik 5xx korumalı)", ar = "تدرّج 5% ← 25% ← 100% (موصى به، حماية تلقائية ضد 5xx)"))
                                         put("is_default", true)
                                     })
                                     add(buildJsonObject {
                                         put("id", "B")
-                                        put("text", t("蓝绿一键全量切换 + 10 分钟热备回滚", "Blue/Green instant cutover with 10m warm rollback", "Blue/Green 一括切替＋10 分ウォームロールバック", zhHant = "藍綠一鍵全量切換 + 10 分鐘熱備回滾", tr = "Blue/Green anında geçiş + 10 dk sıcak geri alma"))
+                                        put("text", t("蓝绿一键全量切换 + 10 分钟热备回滚", "Blue/Green instant cutover with 10m warm rollback", "Blue/Green 一括切替＋10 分ウォームロールバック", zhHant = "藍綠一鍵全量切換 + 10 分鐘熱備回滾", tr = "Blue/Green anında geçiş + 10 dk sıcak geri alma", ar = "تبديل Blue/Green فوري مع تراجع ساخن خلال 10 دقائق"))
                                     })
                                     add(buildJsonObject {
                                         put("id", "C")
-                                        put("text", t("先跑 24h 镜像流量压测再切流", "24h shadow traffic replay before live cutover", "24 時間シャドウ流量検証後に切替", zhHant = "先跑 24h 鏡像流量壓測再切流", tr = "Canlı geçiş öncesi 24 saat gölge trafik testi"))
+                                        put("text", t("先跑 24h 镜像流量压测再切流", "24h shadow traffic replay before live cutover", "24 時間シャドウ流量検証後に切替", zhHant = "先跑 24h 鏡像流量壓測再切流", tr = "Canlı geçiş öncesi 24 saat gölge trafik testi", ar = "إعادة تشغيل حركة ظل لمدة 24 ساعة قبل التحويل المباشر"))
                                     })
                                 }
                             )
@@ -494,7 +502,8 @@ object DemoGateway {
                 zhHant = "向量化 Hash-Join 溢寫架構與記憶體代價模型",
                 en = "Vectorized hash-join spill architecture & cost model",
                 ja = "ベクトル化 Hash-Join スピル設計とコストモデル",
-                tr = "Vektörize Hash-Join taşma mimarisi ve bellek maliyet modeli"
+                tr = "Vektörize Hash-Join taşma mimarisi ve bellek maliyet modeli",
+                ar = "معمارية تفريغ Hash-Join المتجهي ونموذج تكلفة الذاكرة"
             ),
             workspaceName = "realtime-sql-engine",
             workspaceUri = "file:///Users/dev/Projects/realtime-sql-engine",
@@ -518,7 +527,8 @@ object DemoGateway {
                         "Compare Grace Hash Join vs. Adaptive Partitioned Spill for our 128 MB operator budget and summarize the memory formula + pipeline diagram.",
                         "128 MB オペレータ予算での Grace Hash Join と適応型スピルを比較し、コスト式とパイプライン図をまとめて。",
                         zhHant = "比較 128 MB 運算子記憶體預算下的 Grace Hash Join 與自適應分區溢寫方案，給出代價公式與流程圖。",
-                        tr = "128 MB operatör bellek bütçemiz için Grace Hash Join ile Uyarlamalı Bölümlü Taşma (Adaptive Partitioned Spill) yaklaşımını karşılaştır, bellek maliyet formülünü ve akış şemasını özetle."
+                        tr = "128 MB operatör bellek bütçemiz için Grace Hash Join ile Uyarlamalı Bölümlü Taşma (Adaptive Partitioned Spill) yaklaşımını karşılaştır, bellek maliyet formülünü ve akış şemasını özetle.",
+                        ar = "قارن بين Grace Hash Join والتفريغ المقسّم التكيفي لميزانية ذاكرة 128 MB، مع صيغة التكلفة ومخطط المسار."
                     ),
                     timestamp = isoNowOffset(-40)
                 ),
@@ -532,7 +542,8 @@ object DemoGateway {
                         zhHant = "### 自適應分區溢寫代價模型\n\n當建置端基數超過 L3 友善預算 \$M = 128\\text{ MiB}\$ 時，\$P\$ 個基數分區的總 I/O 代價滿足：\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| 策略 | 峰值記憶體 | P99 延遲 | 溢寫放大 |\n| :--- | :---: | :---: | :---: |\n| 傳統 Grace Join | 128 MiB | 412 ms | 2.00x |\n| **自適應混合分區** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\n混合路徑可將前 48 個熱點分區常駐記憶體，P99 延遲降低 **59%**。",
                         en = "### Adaptive Partitioned Spill Cost Model\n\nWhen build-side cardinality exceeds the L3-friendly budget \$M = 128\\text{ MiB}\$, total I/O cost across \$P\$ radix partitions satisfies:\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| Strategy | Peak RAM | P99 Latency | Spill Amp. |\n| :--- | :---: | :---: | :---: |\n| Naive Grace Join | 128 MiB | 412 ms | 2.00x |\n| **Adaptive Hybrid** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\nThe hybrid path keeps the first 48 hot partitions resident in RAM, cutting P99 latency by **59%**.",
                         ja = "### 適応型パーティションスピル・コストモデル\n\nビルド側が \$M = 128\\text{ MiB}\$ を超える場合、\$P\$ 分割の総 I/O コストは次式で表されます：\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| 方式 | 最大メモリ | P99 レイテンシ | スピル倍率 |\n| :--- | :---: | :---: | :---: |\n| 従来 Grace Join | 128 MiB | 412 ms | 2.00x |\n| **適応型ハイブリッド** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\n上位 48 ホットパーティションをメモリに常駐させることで P99 レイテンシを **59%** 削減できました。",
-                        tr = "### Uyarlamalı Bölümlü Taşma Maliyet Modeli\n\nBuild tarafı kardinalitesi L3 dostu \$M = 128\\text{ MiB}\$ bütçesini aştığında, \$P\$ radix bölümü üzerindeki toplam I/O maliyeti şunu sağlar:\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| Strateji | Tepe RAM | P99 Gecikme | Taşma Çarpanı |\n| :--- | :---: | :---: | :---: |\n| Klasik Grace Join | 128 MiB | 412 ms | 2.00x |\n| **Uyarlamalı Hibrit** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Build Tarafını Tara] --> B{128 MiB içine sığar mı?}\n  B -->|Evet| C[Bellek İçi SIMD Probe]\n  B -->|Hayır| D[Radix Bölümleme P=64]\n  D --> E[Sıcak Bölümleri RAM'de Tut]\n  D --> F[Soğuk Kovaları NVMe'ye Taşır]\n```\n\nHibrit yol ilk 48 sıcak bölümü RAM'de tutarak P99 gecikmesini **%59** azaltır."
+                        tr = "### Uyarlamalı Bölümlü Taşma Maliyet Modeli\n\nBuild tarafı kardinalitesi L3 dostu \$M = 128\\text{ MiB}\$ bütçesini aştığında, \$P\$ radix bölümü üzerindeki toplam I/O maliyeti şunu sağlar:\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| Strateji | Tepe RAM | P99 Gecikme | Taşma Çarpanı |\n| :--- | :---: | :---: | :---: |\n| Klasik Grace Join | 128 MiB | 412 ms | 2.00x |\n| **Uyarlamalı Hibrit** | **124 MiB** | **168 ms** | **1.18x** |\n\n```mermaid\nflowchart LR\n  A[Build Tarafını Tara] --> B{128 MiB içine sığar mı?}\n  B -->|Evet| C[Bellek İçi SIMD Probe]\n  B -->|Hayır| D[Radix Bölümleme P=64]\n  D --> E[Sıcak Bölümleri RAM'de Tut]\n  D --> F[Soğuk Kovaları NVMe'ye Taşır]\n```\n\nHibrit yol ilk 48 sıcak bölümü RAM'de tutarak P99 gecikmesini **%59** azaltır.",
+                        ar = "### نموذج تكلفة التفريغ المقسّم التكيفي\n\nعندما يتجاوز حجم جدول البناء ميزانية الذاكرة \$M = 128\\text{ MiB}\$، فإن تكلفة الإدخال والإخراج الإجمالية عبر \$P\$ قسماً تتبع المعادلة:\n\n\$\$C_{\\text{spill}} = 2 \\cdot \\frac{|R| + |S|}{B} \\cdot \\left(1 - \\frac{M - P \\cdot B}{\\max(|R|, M)}\\right)\$\$\n\n| الاستراتيجية | ذروة RAM | تأخير P99 | تضخيم التفريغ |\n| :--- | :---: | :---: | :---: |\n| Grace Join تقليدي | \u2066128 MiB\u2069 | \u2066412 ms\u2069 | \u20662.00x\u2069 |\n| **هجين تكيفي** | **\u2066124 MiB\u2069** | **\u2066168 ms\u2069** | **\u20661.18x\u2069** |\n\n```mermaid\nflowchart LR\n  A[Scan Build Side] --> B{Fits in 128 MiB?}\n  B -->|Yes| C[In-Memory SIMD Probe]\n  B -->|No| D[Radix Partition P=64]\n  D --> E[Keep Hot Partitions in RAM]\n  D --> F[Spill Cold Buckets to NVMe]\n```\n\nيُبقي المسار الهجين أول 48 قسماً نشطاً داخل RAM، مما يقلّص تأخير P99 بنسبة **59%**."
                     ),
                     timestamp = isoNowOffset(-7)
                 )
@@ -547,7 +558,8 @@ object DemoGateway {
                 zhHant = "跨端 E2EE 中繼容災聯調審計 (/swarm)",
                 en = "Cross-platform E2EE relay failover audit (/swarm)",
                 ja = "クロスプラットフォーム E2EE リレー障害切替監査 (/swarm)",
-                tr = "Çoklu platform E2EE Relay yük devretme denetimi (/swarm)"
+                tr = "Çoklu platform E2EE Relay yük devretme denetimi (/swarm)",
+                ar = "تدقيق تجاوز أعطال مرحّل E2EE متعدد المنصات (/swarm)"
             ),
             workspaceName = "multigravity",
             workspaceUri = "file:///Users/dev/Projects/multigravity",
@@ -577,7 +589,8 @@ object DemoGateway {
                         "/swarm Audit automatic relay failover across the Go gateway, iOS, and Android clients on HTTP 503.",
                         "/swarm HTTP 503 時のリレー自動フェイルオーバーを Go・iOS・Android で並列監査して。",
                         zhHant = "/swarm 並行檢查 Go 閘道、iOS 與 Android 在中繼節點 503 時的自動降級切換邏輯。",
-                        tr = "/swarm HTTP 503 durumunda Go ağ geçidi, iOS ve Android istemcilerindeki otomatik Relay yük devretme mantığını paralel olarak denetle."
+                        tr = "/swarm HTTP 503 durumunda Go ağ geçidi, iOS ve Android istemcilerindeki otomatik Relay yük devretme mantığını paralel olarak denetle.",
+                        ar = "/swarm دقّق التبديل التلقائي لمرحّل E2EE عبر بوابة Go وعملاء iOS وAndroid عند خطأ HTTP 503."
                     ),
                     timestamp = isoNowOffset(-52)
                 ),
@@ -591,7 +604,8 @@ object DemoGateway {
                         "Dispatched 3 parallel sub-agents across the stack:\n- **go-auditor**: Verified `relay_pool.go` circuit breaker & jitter backoff (Done ✅)\n- **ios-auditor**: Checking E2EE key isolation during `NetworkTransport` node failover (Running…)\n- **android-auditor**: Verifying `RelayPoolResolver` unit test coverage (Running…)",
                         "3 つの並列サブエージェントで監査を実行中：\n- **go-auditor**: `relay_pool.go` のサーキットブレーカー検証完了 ✅\n- **ios-auditor**: `NetworkTransport` ノード切替時の E2EE 鍵分離を確認中…\n- **android-auditor**: `RelayPoolResolver` テスト網羅率を確認中…",
                         zhHant = "已派出 3 個並行子智慧體分端審計：\n- **go-auditor**：驗證 `relay_pool.go` 健康檢查與熔斷退避（已完成 ✅）\n- **ios-auditor**：檢查 `NetworkTransport` 切換候選節點時 E2EE 金鑰隔離（執行中…）\n- **android-auditor**：驗證 `RelayPoolResolver` 單元測試覆蓋率（執行中…）",
-                        tr = "Tüm katmanlarda 3 paralel Subagent görevlendirildi:\n- **go-auditor**: `relay_pool.go` devre kesici ve jitter bekleme doğrulandı (Tamamlandı ✅)\n- **ios-auditor**: `NetworkTransport` düğüm geçişinde E2EE anahtar izolasyonu inceleniyor (Çalışıyor…)\n- **android-auditor**: `RelayPoolResolver` birim test kapsamı doğrulanıyor (Çalışıyor…)"
+                        tr = "Tüm katmanlarda 3 paralel Subagent görevlendirildi:\n- **go-auditor**: `relay_pool.go` devre kesici ve jitter bekleme doğrulandı (Tamamlandı ✅)\n- **ios-auditor**: `NetworkTransport` düğüm geçişinde E2EE anahtar izolasyonu inceleniyor (Çalışıyor…)\n- **android-auditor**: `RelayPoolResolver` birim test kapsamı doğrulanıyor (Çalışıyor…)",
+                        ar = "تم إرسال 3 وكلاء فرعيين متوازيين عبر جميع الطبقات:\n- **go-auditor**: تم التحقق من قاطع الدائرة والتراجع العشوائي في `relay_pool.go` (مكتمل ✅)\n- **ios-auditor**: جارٍ فحص عزل مفاتيح E2EE أثناء تبديل عقد `NetworkTransport` (قيد التشغيل…)\n- **android-auditor**: جارٍ التحقق من تغطية اختبارات الوحدة في `RelayPoolResolver` (قيد التشغيل…)"
                     ),
                     timestamp = isoNowOffset(-14)
                 )
@@ -606,7 +620,8 @@ object DemoGateway {
                 zhHant = "修復弱網丟包場景下 WebSocket 偶發重連抖動",
                 en = "Fix flaky WebSocket reconnect under packet loss",
                 ja = "パケットロス環境での WebSocket 再接続フラッピング修正",
-                tr = "Paket kaybında kararsız WebSocket yeniden bağlanma düzeltmesi"
+                tr = "Paket kaybında kararsız WebSocket yeniden bağlanma düzeltmesi",
+                ar = "إصلاح تذبذب إعادة اتصال WebSocket عند فقدان الحزم"
             ),
             workspaceName = "edge-auth-proxy",
             workspaceUri = "file:///Users/dev/Projects/edge-auth-proxy",
@@ -630,7 +645,8 @@ object DemoGateway {
                         "Investigate duplicate WebSocket sockets occasionally spawning when switching between 5G and Wi-Fi.",
                         "5G と Wi-Fi の切替時に WebSocket 接続が二重に張られる問題を調査して。",
                         zhHant = "排查行動端切換 5G/Wi-Fi 時 WebSocket 偶發觸發雙連線的問題。",
-                        tr = "5G ve Wi-Fi geçişleri sırasında zaman zaman çift WebSocket bağlantısı açılması sorununu incele."
+                        tr = "5G ve Wi-Fi geçişleri sırasında zaman zaman çift WebSocket bağlantısı açılması sorununu incele.",
+                        ar = "تحقّق من سبب إنشاء اتصالات WebSocket مكررة أحياناً عند التبديل بين 5G وWi-Fi."
                     ),
                     timestamp = isoNowOffset(-78)
                 ),
@@ -644,7 +660,8 @@ object DemoGateway {
                         "Root cause isolated: stale `onFailure` callbacks from the prior socket fired after the new socket connected. Guarding callbacks with a monotonic `connectionGeneration` counter eliminated duplicate sockets across 500 simulated handoffs.",
                         "旧ソケットの遅延 `onFailure` コールバックが新規接続後に発火していたのが原因でした。単調増加する `connectionGeneration` ガードを導入し、500 回の切替テストで重複接続ゼロを確認済みです。",
                         zhHant = "已定位根因：舊連線 `onFailure` 回呼晚於新連線建立，導致誤觸發額外重連。導入單調遞增的 `connectionGeneration` 權杖後，過時回呼已 100% 過濾，壓測 500 次網路切換零重影連線。",
-                        tr = "Kök neden belirlendi: önceki soketten gelen gecikmiş `onFailure` geri çağrıları, yeni soket bağlandıktan sonra tetikleniyordu. Geri çağrıları monoton artan bir `connectionGeneration` sayacıyla koruyarak 500 simüle ağ geçişinde çift bağlantı sorunu tamamen giderildi."
+                        tr = "Kök neden belirlendi: önceki soketten gelen gecikmiş `onFailure` geri çağrıları, yeni soket bağlandıktan sonra tetikleniyordu. Geri çağrıları monoton artan bir `connectionGeneration` sayacıyla koruyarak 500 simüle ağ geçişinde çift bağlantı sorunu tamamen giderildi.",
+                        ar = "تم تحديد السبب الجذري: كانت استدعاءات `onFailure` المتأخرة من المقبس السابق تُطلق بعد اتصال المقبس الجديد. بحماية الاستدعاءات بعدّاد `connectionGeneration` تصاعدي، اختفت الاتصالات المكررة تماماً عبر 500 تبديل شبكة محاكى."
                     ),
                     timestamp = isoNowOffset(-38)
                 )
@@ -737,7 +754,7 @@ object DemoGateway {
                     val now = isoNowOffset(0)
                     conversations[newId] = DemoConversation(
                         id = newId,
-                        title = t("新演示对话", "New Demo Conversation", "新しいデモ会話", zhHant = "新演示對話", tr = "Yeni Demo Sohbeti"),
+                        title = t("新演示对话", "New Demo Conversation", "新しいデモ会話", zhHant = "新演示對話", tr = "Yeni Demo Sohbeti", ar = "محادثة تجريبية جديدة"),
                         workspaceName = found?.name ?: "Chat",
                         workspaceUri = found?.uri ?: "",
                         status = "IDLE",
@@ -796,7 +813,8 @@ object DemoGateway {
                                         zhHant = "已收到你在離線展示模式下的指令：「$userText」。\n\n目前處於**本機離線展示模式**（零網路請求）。配對電腦端開源閘道 `mgy` 後，訊息將透過零知識端對端加密（E2EE）即時傳送至本機 Google Antigravity 代理。",
                                         en = "Received your prompt in Offline Demo Mode: \"$userText\".\n\nYou are exploring the **local offline sandbox** (zero network requests). Once paired with your desktop `mgy` gateway, prompts stream end-to-end encrypted directly to your local Google Antigravity agent.",
                                         ja = "オフラインデモモードでメッセージを受信しました：「$userText」。\n\n現在は**ローカルオフライン環境**（通信なし）です。PC のオープンソースゲートウェイ `mgy` とペアリングすると、E2EE 暗号化でローカルの Google Antigravity エージェントとリアルタイム連携できます。",
-                                        tr = "Çevrimdışı Demo Modu'nda talimatınız alındı: \"$userText\".\n\nŞu anda **yerel çevrimdışı sanal alanı** keşfediyorsunuz (ağ isteği gönderilmez). Masaüstü `mgy` ağ geçidinizle eşleştirdiğinizde, istemleriniz uçtan uca şifreli (E2EE) olarak doğrudan yerel Google Antigravity agent'ınıza akar."
+                                        tr = "Çevrimdışı Demo Modu'nda talimatınız alındı: \"$userText\".\n\nŞu anda **yerel çevrimdışı sanal alanı** keşfediyorsunuz (ağ isteği gönderilmez). Masaüstü `mgy` ağ geçidinizle eşleştirdiğinizde, istemleriniz uçtan uca şifreli (E2EE) olarak doğrudan yerel Google Antigravity agent'ınıza akar.",
+                                        ar = "تم استلام رسالتك في وضع العرض غير المتصل: «$userText».\n\nأنت تتصفح حالياً **بيئة محاكاة محلية غير متصلة** (دون أي طلبات شبكة). بعد الاقتران ببوابة `mgy` على حاسوبك، تُبث أوامرك بتشفير طرف لطرف (E2EE) مباشرةً إلى وكيل Google Antigravity المحلي."
                                     ),
                                     timestamp = now
                                 )
@@ -830,27 +848,30 @@ object DemoGateway {
                         conv.lastModifiedTime = isoNowOffset(0)
                         conv.stepCount += 1
                         val replyText = when {
-                            skipped -> t("已跳过当前交互步骤。", "Skipped the pending interaction.", "保留中の操作をスキップしました。", zhHant = "已略過目前互動步驟。", tr = "Bekleyen etkileşim atlandı.")
+                            skipped -> t("已跳过当前交互步骤。", "Skipped the pending interaction.", "保留中の操作をスキップしました。", zhHant = "已略過目前互動步驟。", tr = "Bekleyen etkileşim atlandı.", ar = "تم تخطي التفاعل المعلّق.")
                             wasAsk -> t(
                                 "已按你选择的灰度方案更新 `.github/workflows/deploy-canary.yml`（含自动 5xx 熔断回滚与健康探针），随时可以提交合并。",
                                 "Updated `.github/workflows/deploy-canary.yml` with your selected rollout schedule and automated 5xx rollback guards.",
                                 "選択された配信戦略で `.github/workflows/deploy-canary.yml`（5xx 自動ロールバック付き）を更新しました。",
                                 zhHant = "已依你選擇的灰度方案更新 `.github/workflows/deploy-canary.yml`（含自動 5xx 熔斷回滾與健康探針），隨時可提交合併。",
-                                tr = "`.github/workflows/deploy-canary.yml` dosyası seçtiğiniz dağıtım planı ve otomatik 5xx geri alma korumalarıyla güncellendi."
+                                tr = "`.github/workflows/deploy-canary.yml` dosyası seçtiğiniz dağıtım planı ve otomatik 5xx geri alma korumalarıyla güncellendi.",
+                                ar = "تم تحديث `.github/workflows/deploy-canary.yml` وفق خطة الإطلاق المختارة مع حماية التراجع التلقائي ضد 5xx."
                             )
                             allow && optionId != "deny" && optionId != "2" -> t(
                                 "已批准并完成执行 `./scripts/verify-jwks-rotation.sh --env staging`：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\n全部步骤已完成 ✅",
                                 "Approved and completed `./scripts/verify-jwks-rotation.sh --env staging`:\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nAll verification checks passed ✅",
                                 "`./scripts/verify-jwks-rotation.sh --env staging` の実行が完了しました：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nすべての検証項目に合格しました ✅",
                                 zhHant = "已核准並完成執行 `./scripts/verify-jwks-rotation.sh --env staging`：\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\n全部步驟已完成 ✅",
-                                tr = "`./scripts/verify-jwks-rotation.sh --env staging` onaylandı ve tamamlandı:\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nTüm doğrulama kontrolleri geçti ✅"
+                                tr = "`./scripts/verify-jwks-rotation.sh --env staging` onaylandı ve tamamlandı:\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nTüm doğrulama kontrolleri geçti ✅",
+                                ar = "تمت الموافقة واكتمل تنفيذ `./scripts/verify-jwks-rotation.sh --env staging`:\n\n```text\n[OK] Active + previous JWKS keys loaded (grace=15m)\n[OK] 1000/1000 concurrent requests returned HTTP 200 (0 errors)\n[OK] P99 verification latency: 1.4 ms\n```\n\nاجتازت جميع فحوصات التحقق بنجاح ✅"
                             )
                             else -> t(
                                 "已按要求拒绝执行该预发脚本，本地代码更改保持不动，等待你的下一步指示。",
                                 "Command rejected as requested. No staging script was executed; your local diff remains intact.",
                                 "コマンド実行を拒否しました。ステージングスクリプトは実行せず、ローカル差分を保持しています。",
                                 zhHant = "已依要求拒絕執行該預發腳本，本機程式碼變更維持不動，等待你的下一步指示。",
-                                tr = "Komut isteğiniz üzerine reddedildi. Staging betiği çalıştırılmadı; yerel Diff değişiklikleriniz korundu."
+                                tr = "Komut isteğiniz üzerine reddedildi. Staging betiği çalıştırılmadı; yerel Diff değişiklikleriniz korundu.",
+                                ar = "تم رفض تنفيذ الأمر حسب طلبك. لم يُشغّل سكربت التجربة، وبقيت تعديلاتك المحلية سليمة."
                             )
                         }
                         conv.messages.add(
@@ -1018,11 +1039,11 @@ object DemoGateway {
                 put("skills", buildJsonArray {
                     add(buildJsonObject {
                         put("name", "code-review")
-                        put("description", t("安全与并发缺陷代码审查技能", "Security & concurrency code review skill", "セキュリティ・並行処理レビュー", zhHant = "安全與並行缺陷程式碼審查技能", tr = "Güvenlik ve eşzamanlılık kod inceleme Skill'i"))
+                        put("description", t("安全与并发缺陷代码审查技能", "Security & concurrency code review skill", "セキュリティ・並行処理レビュー", zhHant = "安全與並行缺陷程式碼審查技能", tr = "Güvenlik ve eşzamanlılık kod inceleme Skill'i", ar = "مهارة مراجعة الشيفرة للأمان والتزامن"))
                     })
                     add(buildJsonObject {
                         put("name", "release-checklist")
-                        put("description", t("跨平台版本发布前检查清单", "Cross-platform pre-release audit checklist", "クロスプラットフォームリリース監査", zhHant = "跨平台版本發布前檢查清單", tr = "Çoklu platform sürüm öncesi denetim listesi"))
+                        put("description", t("跨平台版本发布前检查清单", "Cross-platform pre-release audit checklist", "クロスプラットフォームリリース監査", zhHant = "跨平台版本發布前檢查清單", tr = "Çoklu platform sürüm öncesi denetim listesi", ar = "قائمة تدقيق ما قبل الإصدار متعددة المنصات"))
                     })
                 })
             })
@@ -1031,15 +1052,15 @@ object DemoGateway {
                 put("commands", buildJsonArray {
                     add(buildJsonObject {
                         put("name", "plan")
-                        put("description", t("先制定分步计划再动手修改", "Plan step-by-step before editing", "編集前にステップ計画を作成", zhHant = "先制定分步計畫再動手修改", tr = "Düzenlemeden önce adım adım planla"))
+                        put("description", t("先制定分步计划再动手修改", "Plan step-by-step before editing", "編集前にステップ計画を作成", zhHant = "先制定分步計畫再動手修改", tr = "Düzenlemeden önce adım adım planla", ar = "ضع خطة خطوة بخطوة قبل التعديل"))
                     })
                     add(buildJsonObject {
                         put("name", "swarm")
-                        put("description", t("启动多智能体并行协同审计", "Coordinate parallel sub-agents", "マルチエージェント並列監査", zhHant = "啟動多智慧體並行協同審計", tr = "Paralel Subagent ekibini koordine et"))
+                        put("description", t("启动多智能体并行协同审计", "Coordinate parallel sub-agents", "マルチエージェント並列監査", zhHant = "啟動多智慧體並行協同審計", tr = "Paralel Subagent ekibini koordine et", ar = "تنسيق وكلاء فرعيين متوازيين للتدقيق"))
                     })
                     add(buildJsonObject {
                         put("name", "compact")
-                        put("description", t("压缩当前会话上下文窗口", "Compact conversation context window", "コンテキストウィンドウを圧縮", zhHant = "壓縮目前對話上下文視窗", tr = "Sohbet bağlam penceresini sıkıştır"))
+                        put("description", t("压缩当前会话上下文窗口", "Compact conversation context window", "コンテキストウィンドウを圧縮", zhHant = "壓縮目前對話上下文視窗", tr = "Sohbet bağlam penceresini sıkıştır", ar = "ضغط نافذة سياق المحادثة الحالية"))
                     })
                 })
             })

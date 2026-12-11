@@ -115,7 +115,7 @@ public final class GatewaySwitcher {
     public func presentSwitchToast(for gatewayName: String, index: Int? = nil, total: Int? = nil) {
         bannerDismissTask?.cancel()
         if let index, let total, total >= 3 {
-            switchBannerText = String(localized: "已切换 · \(gatewayName) (\(index)/\(total))")
+            switchBannerText = String(localized: "已切换 · \(gatewayName) (\(index)/\(total))", locale: AppUILanguage.westernDigitLocale)
         } else {
             switchBannerText = String(localized: "已切换 · \(gatewayName)")
         }

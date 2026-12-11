@@ -65,12 +65,12 @@ public final class ExternalPushChannelsStore {
         if !isSupported { return String(localized: "需升级网关") }
         if !hasLoadedOnce && channels.isEmpty { return "" }
         if channels.isEmpty { return String(localized: "未配置") }
-        return String(localized: "已启用 \(enabledCount)/\(totalCount)")
+        return String(localized: "已启用 \(enabledCount)/\(totalCount)", locale: AppUILanguage.westernDigitLocale)
     }
 
     /// L3 渠道列表区块头部胶囊摘要。
     public var headerBadgeText: String {
-        channels.isEmpty ? "" : String(localized: "已启用 \(enabledCount) / \(totalCount)")
+        channels.isEmpty ? "" : String(localized: "已启用 \(enabledCount) / \(totalCount)", locale: AppUILanguage.westernDigitLocale)
     }
 
     public func clearError() { lastError = nil }

@@ -25,6 +25,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallSplit
 import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.AddCircle
@@ -800,8 +801,9 @@ fun WorkspaceFolderHeaderRow(
     modifier: Modifier = Modifier
 ) {
     val colors = AntigravityTheme.colors
+    val folderIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val chevronRotation by animateFloatAsState(
-        targetValue = if (section.isCollapsed) 0f else 90f,
+        targetValue = if (section.isCollapsed) 0f else (if (folderIsRtl) -90f else 90f),
         animationSpec = tween(durationMillis = 220, easing = FastOutSlowInEasing),
         label = "FolderChevronRotation"
     )
@@ -1105,7 +1107,7 @@ fun ConversationBranchBadgePill(
         horizontalArrangement = Arrangement.spacedBy(2.5.dp)
     ) {
         Icon(
-            imageVector = Icons.Default.CallSplit,
+            imageVector = Icons.AutoMirrored.Filled.CallSplit,
             contentDescription = null,
             tint = tintFg.copy(alpha = 0.85f),
             modifier = Modifier.size(if (compact) 9.5.dp else 10.5.dp)

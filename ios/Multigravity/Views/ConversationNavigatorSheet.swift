@@ -144,7 +144,7 @@ public struct ConversationNavigatorSheet: View {
             
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
-                    Text(chapters.count > 1 ? String(localized: "共 \(chapters.count) 个章节 · \(turns.count) 轮问答") : String(localized: "共 \(turns.count) 轮问答步骤"))
+                    Text(chapters.count > 1 ? String(localized: "共 \(chapters.count) 个章节 · \(turns.count) 轮问答", locale: AppUILanguage.westernDigitLocale) : String(localized: "共 \(turns.count) 轮问答步骤", locale: AppUILanguage.westernDigitLocale))
                         .font(.system(size: 14.5, weight: .semibold))
                         .foregroundColor(.primary)
                     if isLoadingChapterTitles {
@@ -352,10 +352,8 @@ public struct ConversationNavigatorSheet: View {
                     .fixedSize(horizontal: true, vertical: false)
                     .layoutPriority(1)
                     
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                    AccordionChevronImage(isExpanded: !isCollapsed, size: 11, weight: .semibold)
                         .foregroundColor(.secondary)
-                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
                         .animation(.easeInOut(duration: 0.22), value: isCollapsed)
                 }
                 .padding(.horizontal, 10)

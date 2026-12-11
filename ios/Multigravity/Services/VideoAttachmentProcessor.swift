@@ -26,7 +26,7 @@ public enum VideoAttachmentProcessor {
                 return detail.isEmpty ? String(localized: "视频压缩失败") : detail
             case .stillExceedsLimit(let capMB, let actualMB):
                 let formatted = String(format: "%.1f", actualMB)
-                return String(localized: "压缩后仍超过 \(capMB)MB 上限（约 \(formatted)MB），请裁剪视频时长后再试")
+                return String(localized: "压缩后仍超过 \(capMB)MB 上限（约 \(formatted)MB），请裁剪视频时长后再试", locale: AppUILanguage.westernDigitLocale)
             }
         }
     }

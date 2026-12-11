@@ -412,19 +412,19 @@ public struct GatewaySlidePickerOverlay: View {
                 HStack(spacing: 4) {
                     if summary.actionCount > 0 {
                         compactPill(
-                            text: String(localized: "\(summary.actionCount) 待确认"),
+                            text: String(localized: "\(summary.actionCount) 待确认", locale: AppUILanguage.westernDigitLocale),
                             color: .orange
                         )
                     }
                     if summary.runningCount > 0 {
                         compactPill(
-                            text: String(localized: "\(summary.runningCount) 工作中"),
+                            text: String(localized: "\(summary.runningCount) 工作中", locale: AppUILanguage.westernDigitLocale),
                             color: .blue
                         )
                     }
                     if summary.unreadCount > 0 && summary.actionCount == 0 {
                         compactPill(
-                            text: String(localized: "\(summary.unreadCount) 未读"),
+                            text: String(localized: "\(summary.unreadCount) 未读", locale: AppUILanguage.westernDigitLocale),
                             color: .indigo
                         )
                     }

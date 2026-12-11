@@ -49,6 +49,7 @@ struct MultigravityApp: App {
             ConversationListView()
                 .tint(.indigo)
                 .environment(\.layoutDirection, settings.isRTLLanguage ? .rightToLeft : .leftToRight)
+                .applyingArabicWesternDigitsLocale(settings.isRTLLanguage)
                 .onAppear {
                     settings.applyAppearance()
                     DiagnosticLogStore.shared.markDidBecomeActive()
@@ -160,4 +161,39 @@ struct MultigravityApp: App {
         }
     }
     #endif
+}
+
+public extension View {
+    /// Forces Western ASCII digits (`0-9`) across all SwiftUI `Text` interpolations when Arabic (`ar`)
+    /// RTL is active, while leaving all 16 LTR locales completely untouched.
+    @ViewBuilder
+    func applyingArabicWesternDigitsLocale(_ isRTL: Bool) -> some View {
+        if isRTL {
+            self.environment(\.locale, Locale(identifier: "ar-u-nu-latn"))
+        } else {
+            self
+        }
+    }
+}
+
+/// Direction-aware rotating accordion chevron that points inward (`>` in LTR, `<` in RTL)
+/// when collapsed and smoothly rotates down (`v`) when expanded without double-flipping.
+public struct AccordionChevronImage: View {
+    @Environment(\.layoutDirection) private var layoutDirection
+    public let isExpanded: Bool
+    public var size: CGFloat = 10
+    public var weight: Font.Weight = .semibold
+
+    public init(isExpanded: Bool, size: CGFloat = 10, weight: Font.Weight = .semibold) {
+        self.isExpanded = isExpanded
+        self.size = size
+        self.weight = weight
+    }
+
+    public var body: some View {
+        Image(systemName: "chevron.right")
+            .flipsForRightToLeftLayoutDirection(true)
+            .font(.system(size: size, weight: weight))
+            .rotationEffect(.degrees(isExpanded ? (layoutDirection == .rightToLeft ? -90 : 90) : 0))
+    }
 }

@@ -228,6 +228,23 @@ class DemoGatewayTest {
             assertTrue(arQuotas.contains("الرئيسي (تجريبي)"))
             assertTrue(arQuotas.contains("إعادة تعيين الحصة"))
             assertTrue(arQuotas.contains("جاهز"))
+            val arList = DemoGateway.handle(
+                "POST",
+                "${DemoGateway.BASE_URL}/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories".toHttpUrl(),
+                "{}"
+            ).body
+            assertTrue(arList.contains("تحديث تدوير مفاتيح JWT"))
+            assertTrue(arList.contains("معمارية تفريغ Hash-Join"))
+            assertTrue(arList.contains("تدقيق تجاوز أعطال مرحّل E2EE"))
+            assertFalse(arList.contains("Migrate JWT key rotation"))
+            val arApproval = DemoGateway.handle(
+                "GET",
+                "${DemoGateway.BASE_URL}/gateway/cascade/messages?cascadeId=demo-approval-01".toHttpUrl(),
+                null
+            ).body
+            assertTrue(arApproval.contains("موافقة وتشغيل"))
+            assertTrue(arApproval.contains("تنفيذ ذاكرة JWKS"))
+            assertFalse(Regex("""[\u0660-\u0669\u06F0-\u06F9]""").containsMatchIn(arList + arApproval + arQuotas))
         } finally {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
             DemoGateway.reset()

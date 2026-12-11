@@ -558,7 +558,7 @@ extension ChatViewModel {
                     if parsed.isAttempt && prevParsed.isAttempt && APIClient.normalizeErrKey(prevParsed.baseError) == APIClient.normalizeErrKey(parsed.baseError) {
                         let newAttempt = max(parsed.attempt, (last.attemptCount ?? prevParsed.attempt) + 1)
                         let maxAttempts = parsed.maxAttempts > 0 ? parsed.maxAttempts : (last.maxAttempts ?? 9)
-                        let retried = String(localized: "已重试 \(newAttempt) 次")
+                        let retried = String(localized: "已重试 \(newAttempt) 次", locale: AppUILanguage.westernDigitLocale)
                         let formatted = "\(parsed.prefix) (attempt \(newAttempt)/\(maxAttempts) · \(retried)): \(parsed.baseError)"
                         mergedParsedMessages[mergedParsedMessages.count - 1] = ChatMessage(
                             id: last.id,

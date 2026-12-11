@@ -281,7 +281,7 @@ public struct GitCommitSheet: View {
                         Button {
                             viewModel.retryGitPush()
                         } label: {
-                            Text(state.isWorking ? String(localized: "推送中...") : String(localized: "推送 \(status.ahead) 个未推送的提交"))
+                            Text(state.isWorking ? String(localized: "推送中...") : String(localized: "推送 \(status.ahead) 个未推送的提交", locale: AppUILanguage.westernDigitLocale))
                                 .frame(maxWidth: .infinity)
                         }
                         .mgyGlassButtonStyle()

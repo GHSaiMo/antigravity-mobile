@@ -304,7 +304,8 @@ internal fun TableBlockView(
                 .background(bg)
                 .drawBehind {
                     if (!isLastCol) {
-                        drawLine(vLine, Offset(size.width, 0f), Offset(size.width, size.height), strokeWidth = 0.8.dp.toPx())
+                        val dividerX = if (layoutDirection == LayoutDirection.Rtl) 0f else size.width
+                        drawLine(vLine, Offset(dividerX, 0f), Offset(dividerX, size.height), strokeWidth = 0.8.dp.toPx())
                     }
                     if (drawBottom) {
                         drawLine(hLine, Offset(0f, size.height), Offset(size.width, size.height), strokeWidth = 0.6.dp.toPx())
@@ -589,10 +590,11 @@ internal fun AlertBlockView(
             .background(accentColor.copy(alpha = 0.08f))
             .drawBehind {
                 val strokeWidth = 3.5.dp.toPx()
+                val barX = if (layoutDirection == LayoutDirection.Rtl) size.width - strokeWidth / 2 else strokeWidth / 2
                 drawLine(
                     color = accentColor,
-                    start = Offset(strokeWidth / 2, 0f),
-                    end = Offset(strokeWidth / 2, size.height),
+                    start = Offset(barX, 0f),
+                    end = Offset(barX, size.height),
                     strokeWidth = strokeWidth
                 )
             }
@@ -653,10 +655,11 @@ internal fun BlockquoteBlockView(
             .background(bgColor)
             .drawBehind {
                 val strokeWidth = 3.5.dp.toPx()
+                val barX = if (layoutDirection == LayoutDirection.Rtl) size.width - strokeWidth / 2 else strokeWidth / 2
                 drawLine(
                     color = barColor,
-                    start = Offset(strokeWidth / 2, 0f),
-                    end = Offset(strokeWidth / 2, size.height),
+                    start = Offset(barX, 0f),
+                    end = Offset(barX, size.height),
                     strokeWidth = strokeWidth
                 )
             }

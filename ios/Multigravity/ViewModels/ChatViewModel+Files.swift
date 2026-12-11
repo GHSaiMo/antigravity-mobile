@@ -35,7 +35,7 @@ extension ChatViewModel {
             let name = url.lastPathComponent
             let existing = selectedFiles + accepted
             if existing.count + oversized.count >= AttachmentRules.maxFilesPerMessage {
-                rejected.append(String(localized: "一条消息最多附带 \(AttachmentRules.maxFilesPerMessage) 个文件"))
+                rejected.append(String(localized: "一条消息最多附带 \(AttachmentRules.maxFilesPerMessage) 个文件", locale: AppUILanguage.westernDigitLocale))
                 continue
             }
 
@@ -126,7 +126,7 @@ extension ChatViewModel {
             let meta = VideoAttachmentProcessor.probeAsset(asset)
             let existing = selectedFiles + toExport.map(\.placeholder)
             if existing.count + oversized.count >= AttachmentRules.maxFilesPerMessage {
-                rejected.append(String(localized: "一条消息最多附带 \(AttachmentRules.maxFilesPerMessage) 个文件"))
+                rejected.append(String(localized: "一条消息最多附带 \(AttachmentRules.maxFilesPerMessage) 个文件", locale: AppUILanguage.westernDigitLocale))
                 continue
             }
 
@@ -318,7 +318,7 @@ extension ChatViewModel {
                 if item.ownsSourceFile, let src = item.sourceURL {
                     try? FileManager.default.removeItem(at: src)
                 }
-                rejected.append(String(localized: "一条消息最多附带 \(AttachmentRules.maxFilesPerMessage) 个文件"))
+                rejected.append(String(localized: "一条消息最多附带 \(AttachmentRules.maxFilesPerMessage) 个文件", locale: AppUILanguage.westernDigitLocale))
                 continue
             }
 
@@ -614,8 +614,8 @@ extension ChatViewModel {
         if actualSize > activeCap {
             let capMB = activeCap / 1024 / 1024
             let msg = (isRelay && AttachmentRules.isLargeMediaName(file.name))
-                ? String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）")
-                : String(localized: "文件超过 \(capMB)MB：\(file.name)")
+                ? String(localized: "当前通过中继连接，单文件上限 \(capMB)MB（局域网直连最高 200MB）", locale: AppUILanguage.westernDigitLocale)
+                : String(localized: "文件超过 \(capMB)MB：\(file.name)", locale: AppUILanguage.westernDigitLocale)
             updateFile(fileId, persist: true) {
                 $0.state = .failed
                 $0.progress = 0

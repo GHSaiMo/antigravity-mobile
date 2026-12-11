@@ -387,8 +387,11 @@ internal fun EditorTextFieldRow(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterEnd
             ) {
+                val outerDir = androidx.compose.ui.platform.LocalLayoutDirection.current
+                val isOuterRtl = outerDir == androidx.compose.ui.unit.LayoutDirection.Rtl
                 val forceLtr = monospace || keyboardType == KeyboardType.Uri
-                val fieldDirection = if (forceLtr) androidx.compose.ui.unit.LayoutDirection.Ltr else androidx.compose.ui.platform.LocalLayoutDirection.current
+                val fieldDirection = if (forceLtr) androidx.compose.ui.unit.LayoutDirection.Ltr else outerDir
+                val outerEdgeAlign = if (isOuterRtl && forceLtr) TextAlign.Start else TextAlign.End
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides fieldDirection) {
                     if (value.isEmpty() && placeholder.isNotEmpty()) {
                         Text(
@@ -398,7 +401,7 @@ internal fun EditorTextFieldRow(
                             fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
-                            textAlign = TextAlign.End,
+                            textAlign = outerEdgeAlign,
                             modifier = Modifier.fillMaxWidth()
                         )
                     }
@@ -413,7 +416,7 @@ internal fun EditorTextFieldRow(
                             color = if (enabled) colors.textPrimary else colors.textSecondary,
                             fontSize = if (monospace) 13.sp else 14.sp,
                             fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-                            textAlign = TextAlign.End
+                            textAlign = outerEdgeAlign
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -482,6 +485,8 @@ internal fun EditorSecretFieldRow(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
+                val isOuterRtlSecret = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
+                val secretAlign = if (isOuterRtlSecret) TextAlign.Start else TextAlign.End
                 CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
                     BasicTextField(
                         value = value,
@@ -495,7 +500,7 @@ internal fun EditorSecretFieldRow(
                             color = if (enabled) colors.textPrimary else colors.textSecondary,
                             fontSize = 13.sp,
                             fontFamily = FontFamily.Monospace,
-                            textAlign = TextAlign.End
+                            textAlign = secretAlign
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )

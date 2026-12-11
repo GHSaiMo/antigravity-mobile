@@ -186,9 +186,7 @@ public struct WorkflowApprovalCardView: View {
                             }
                         }) {
                             HStack(spacing: 5) {
-                                Image(systemName: "chevron.right")
-                                    .font(.system(size: 10.5, weight: .bold))
-                                    .rotationEffect(.degrees(isCodeExpanded ? 90 : 0))
+                                AccordionChevronImage(isExpanded: isCodeExpanded, size: 10.5, weight: .bold)
                                 let lineCount = scriptContent.components(separatedBy: "\n").count
                                 Text(isCodeExpanded ? String(localized: "收起 Python 脚本") : String(localized: "查看 Python 脚本源码"))
                                     .font(.system(size: 11.5, weight: .semibold))

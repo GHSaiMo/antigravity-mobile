@@ -536,11 +536,13 @@ struct LeftEdgeWorkspaceDrawerGestureInstaller: UIViewRepresentable {
                 return false
             }
             let loc = touch.location(in: hostView)
-            // 避开顶部导航栏区域，且仅在左侧边缘 36pt 内（兼顾带手机壳拇指边缘滑入）响应抽屉手势；
-            // 卡片内部（> 36pt）按下直接返回 false，0ms 放行卡片右滑置顶与列表滚动。
+            let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let leadingX = isRTL ? (hostView.bounds.width - loc.x) : loc.x
+            // 避开顶部导航栏区域，且仅在领先边缘 36pt 内（兼顾带手机壳拇指边缘滑入）响应抽屉手势；
+            // 卡片内部（> 36pt）按下直接返回 false，0ms 放行卡片滑动操作与列表滚动。
             guard loc.y >= hostView.safeAreaInsets.top,
-                  loc.x >= -8.0,
-                  loc.x <= 36.0 else {
+                  leadingX >= -8.0,
+                  leadingX <= 36.0 else {
                 return false
             }
             return true
@@ -579,8 +581,11 @@ struct LeftEdgeWorkspaceDrawerGestureInstaller: UIViewRepresentable {
 
         @objc private func handleEdgePan(_ recognizer: LeftEdgeDrawerPanRecognizer) {
             guard let hostView = attachedHostView, let window = hostView.window else { return }
-            let dx = max(0, recognizer.translationInWindow(in: window).x)
-            let vx = recognizer.velocityInWindow(in: window).x
+            let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+            let rawDx = recognizer.translationInWindow(in: window).x
+            let rawVx = recognizer.velocityInWindow(in: window).x
+            let dx = max(0, isRTL ? -rawDx : rawDx)
+            let vx = isRTL ? -rawVx : rawVx
 
             switch recognizer.state {
             case .began, .changed:
@@ -646,7 +651,9 @@ final class LeftEdgeDrawerPanRecognizer: UIGestureRecognizer {
         }
 
         let localX = touch.location(in: hostView).x
-        guard localX <= edgeWidth else {
+        let isRTL = hostView.effectiveUserInterfaceLayoutDirection == .rightToLeft
+        let leadingX = isRTL ? (hostView.bounds.width - localX) : localX
+        guard leadingX <= edgeWidth else {
             state = .failed
             return
         }
@@ -673,11 +680,13 @@ final class LeftEdgeDrawerPanRecognizer: UIGestureRecognizer {
         prevTimestamp = touch.timestamp
         currentPointInWindow = pt
 
-        let dx = pt.x - startPointInWindow.x
+        let isRTL = (view?.effectiveUserInterfaceLayoutDirection == .rightToLeft)
+        let rawDx = pt.x - startPointInWindow.x
+        let dx = isRTL ? -rawDx : rawDx
         let dy = pt.y - startPointInWindow.y
 
         if state == .possible {
-            // 若在左边缘其实是上下滑列表，或向左滑，立即失败放行
+            // 若在领先边缘其实是上下滑列表，或向边缘外滑，立即失败放行
             if dx < -6 || (abs(dy) > 12 && abs(dy) > abs(dx)) {
                 state = .failed
                 return

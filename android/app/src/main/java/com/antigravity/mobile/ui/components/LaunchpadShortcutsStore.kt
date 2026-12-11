@@ -29,9 +29,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.LaunchpadShortcutItem
@@ -600,7 +602,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                             fontSize = 11.5.sp
                         )
                         Text(
-                            text = titleSub.first,
+                            text = bidiSafeLaunchpadTitle(titleSub.first, LocalLayoutDirection.current == LayoutDirection.Rtl),
                             color = colors.textPrimary,
                             fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -697,7 +699,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                                             LaunchpadSvgIcon(svgKey = svgKey, tint = tint, size = 12.dp)
                                         }
                                         Text(
-                                            text = titleSub.first,
+                                            text = bidiSafeLaunchpadTitle(titleSub.first, LocalLayoutDirection.current == LayoutDirection.Rtl),
                                             color = colors.textPrimary,
                                             fontSize = 12.5.sp,
                                             fontWeight = FontWeight.SemiBold,
@@ -928,7 +930,7 @@ fun LaunchpadShortcutConfiguratorSheet(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
-                                    text = entry.title,
+                                    text = bidiSafeLaunchpadTitle(entry.title, LocalLayoutDirection.current == LayoutDirection.Rtl),
                                     color = colors.textPrimary,
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.SemiBold,

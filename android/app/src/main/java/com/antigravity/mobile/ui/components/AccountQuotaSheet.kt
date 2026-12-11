@@ -1073,7 +1073,8 @@ private fun buildBankedResetTicketPath(
     size: Size,
     cornerRadiusPx: Float,
     stubWidthPx: Float,
-    notchRadiusPx: Float
+    notchRadiusPx: Float,
+    layoutDirection: LayoutDirection = LayoutDirection.Ltr
 ): Pair<Path, Float> {
     val w = size.width
     val h = size.height
@@ -1081,7 +1082,8 @@ private fun buildBankedResetTicketPath(
     val nr = minOf(notchRadiusPx, h / 3f)
     val minCutX = r + nr + 2f
     val maxCutX = (w - r - nr - 2f).coerceAtLeast(minCutX)
-    val cutX = (w - stubWidthPx).coerceIn(minCutX, maxCutX)
+    val rawCutX = if (layoutDirection == LayoutDirection.Rtl) stubWidthPx else (w - stubWidthPx)
+    val cutX = rawCutX.coerceIn(minCutX, maxCutX)
 
     val path = Path().apply {
         moveTo(r, 0f)
@@ -1146,7 +1148,8 @@ private class BankedResetTicketShape(
             size = size,
             cornerRadiusPx = cornerRadius.toPx(),
             stubWidthPx = stubWidth.toPx(),
-            notchRadiusPx = notchRadius.toPx()
+            notchRadiusPx = notchRadius.toPx(),
+            layoutDirection = layoutDirection
         )
         Outline.Generic(path)
     }
@@ -1222,7 +1225,8 @@ private fun BankedResetsReadOnlySection(
                             size = size,
                             cornerRadiusPx = cornerRadius.toPx(),
                             stubWidthPx = stubWidth.toPx(),
-                            notchRadiusPx = notchRadius.toPx()
+                            notchRadiusPx = notchRadius.toPx(),
+                            layoutDirection = layoutDirection
                         )
                         val dashStartY = nrPx + 1.dp.toPx()
                         val dashEndY = (size.height - nrPx - 1.dp.toPx()).coerceAtLeast(dashStartY)
@@ -1305,13 +1309,19 @@ private fun BankedResetsReadOnlySection(
                                         .background(pillBg)
                                         .padding(horizontal = 6.dp, vertical = 1.5.dp)
                                 ) {
+                                    val pillIsRtlArabic = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl &&
+                                        pill.any { it in '\u0600'..'\u06FF' }
                                     Text(
-                                        text = pill,
+                                        text = if (pillIsRtlArabic) "\u200F$pill" else pill,
                                         color = if (idx == 0) colors.textPrimary.copy(alpha = 0.86f) else colors.textSecondary,
                                         fontSize = 10.sp,
                                         lineHeight = 12.sp,
                                         fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Medium,
-                                        style = CompactTextStyle,
+                                        style = if (pillIsRtlArabic) {
+                                            CompactTextStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Rtl)
+                                        } else {
+                                            CompactTextStyle
+                                        },
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -1330,16 +1340,20 @@ private fun BankedResetsReadOnlySection(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = "×${card.remainingCount}",
-                        color = stubAccent,
-                        fontSize = 15.5.sp,
-                        lineHeight = 17.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        style = CompactTextStyle,
-                        maxLines = 1,
-                        softWrap = false
-                    )
+                    androidx.compose.runtime.CompositionLocalProvider(
+                        androidx.compose.ui.platform.LocalLayoutDirection provides LayoutDirection.Ltr
+                    ) {
+                        Text(
+                            text = "×${card.remainingCount}",
+                            color = stubAccent,
+                            fontSize = 15.5.sp,
+                            lineHeight = 17.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            style = CompactTextStyle,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     val isLongStubLabel = statusText.length >= 11
                     Text(
@@ -1648,8 +1662,11 @@ private fun QuotaMetricCell(
             }
         }
 
-        // Mini progress bar with quota pace cursor
+        // Mini progress bar with quota pace cursor (strict LTR fill & pace needle)
         val hasCursor = isPaceSupported && showPaceCursor && paceInfo != null
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalLayoutDirection provides LayoutDirection.Ltr
+        ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1715,13 +1732,20 @@ private fun QuotaMetricCell(
                 }
             }
         }
+        }
 
         // Countdown & reset description
-        val displayText = bucket?.resetCountdownDisplay?.takeIf { it.isNotBlank() } ?: "配额充足".loc
+        val rawDisplayText = bucket?.resetCountdownDisplay?.takeIf { it.isNotBlank() } ?: "配额充足".loc
+        val isRtlCountdown = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl
+        val displayText = if (isRtlCountdown && rawDisplayText.contains("(")) {
+            rawDisplayText.replace(Regex("""\((\d{2}/\d{2}\s+\d{2}:\d{2})\)"""), "(\u2066$1\u2069)")
+        } else {
+            rawDisplayText
+        }
         com.antigravity.mobile.ui.theme.ProvideCappedFontScale(1.45f) {
             Text(
                 text = displayText,
-                color = if (displayText == "配额充足".loc) colors.textMuted.copy(alpha = 0.7f) else colors.textSecondary,
+                color = if (rawDisplayText == "配额充足".loc) colors.textMuted.copy(alpha = 0.7f) else colors.textSecondary,
                 fontSize = 9.5.sp,
                 lineHeight = 11.5.sp,
                 style = CompactTextStyle,

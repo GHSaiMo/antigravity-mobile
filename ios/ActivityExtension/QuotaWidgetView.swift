@@ -203,6 +203,7 @@ private struct QuotaWidgetEntryView: View {
             }
         }
         .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
+        .applyWidgetWesternDigits()
         .containerBackground(for: .widget) {
             if usesSystemCardBackground {
                 WidgetCardBackground()
@@ -1404,13 +1405,13 @@ struct AgentStatusCompactSummaryPills: View {
         HStack(spacing: 4) {
             if snapshot.pendingActionCount > 0 {
                 pill(
-                    text: String(localized: "\(snapshot.pendingActionCount) 待确认"),
+                    text: String(localized: "\(snapshot.pendingActionCount) 待确认", locale: widgetWesternDigitLocale()),
                     color: .orange
                 )
             }
             if snapshot.runningCount > 0 && (snapshot.pendingActionCount == 0 || maxPills >= 2) {
                 pill(
-                    text: String(localized: "\(snapshot.runningCount) 运行中"),
+                    text: String(localized: "\(snapshot.runningCount) 运行中", locale: widgetWesternDigitLocale()),
                     color: Color(red: 0.20, green: 0.56, blue: 1.0)
                 )
             }
@@ -1507,7 +1508,7 @@ struct WidgetConversationRow: View {
                             Text("·")
                                 .font(.system(size: 10))
                                 .foregroundStyle(.secondary)
-                            Text(String(localized: "第 \(item.stepCount) 步"))
+                            Text(String(localized: "第 \(item.stepCount) 步", locale: widgetWesternDigitLocale()))
                                 .font(.system(size: 10, weight: .medium, design: .rounded))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -1602,6 +1603,10 @@ private enum WidgetCountdownLocale {
 
 func isWidgetRTLLocale() -> Bool {
     WidgetCountdownLocale.current == .ar
+}
+
+func widgetWesternDigitLocale() -> Locale {
+    isWidgetRTLLocale() ? Locale(identifier: "ar-u-nu-latn") : .current
 }
 
 extension View {

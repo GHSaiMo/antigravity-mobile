@@ -52,7 +52,7 @@ extension APIClient {
             }
             
             guard httpResp.statusCode == 200 else {
-                throw APIError.networkError(String(localized: "网关未返回 200 (HTTP \(httpResp.statusCode))"))
+                throw APIError.networkError(String(localized: "网关未返回 200 (HTTP \(httpResp.statusCode))", locale: AppUILanguage.westernDigitLocale))
             }
             
             var decoded = try JSONDecoder().decode(GatewayStatusResponse.self, from: data)

@@ -1844,9 +1844,9 @@ object L10n {
         PatternRule(Regex("""^(\d+)\s*待关注$""")) { m -> "${m.groupValues[1]} للمراجعة" },
 
         // 前缀与后缀
-        PatternRule(Regex("""^#(.*?)\s*看板$""")) { m -> "لوحة #${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^#(.*?)\s*看板$""")) { m -> "لوحة \u2066#${m.groupValues[1].trim()}\u2069" },
         PatternRule(Regex("""^(.*?)\s*· 上传中$""")) { m -> "${m.groupValues[1].trim()} · جارٍ الرفع" },
-        PatternRule(Regex("""^(.*?)\s*用量明细$""")) { m -> "تفاصيل الاستخدام · ${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*用量明细$""")) { m -> "تفاصيل الاستخدام · \u2066${m.groupValues[1].trim()}\u2069" },
         PatternRule(Regex("""^(.*?)\s*消耗节奏分析$""")) { m -> "تحليل وتيرة الاستهلاك · ${m.groupValues[1].trim()}" },
         PatternRule(Regex("""^(.*?)\s*\(分支\)$""")) { m -> "${m.groupValues[1].trim()} (Branch)" },
         PatternRule(Regex("""^Live · 共 (\d+) 条消息$""")) { m -> "Live · ${arPluralCount(m.groupValues[1], "0 رسائل", "رسالة واحدة", "رسالتان", "رسائل", "رسالة", "رسالة")}" },

@@ -968,9 +968,9 @@ struct VoiceInteractionUserBubble: View {
         let mins = sec / 60
         let rem = sec % 60
         if mins > 0 {
-            return String(localized: "\(mins)分\(String(format: "%02d", rem))秒")
+            return String(localized: "\(mins)分\(String(format: "%02d", rem))秒", locale: AppUILanguage.westernDigitLocale)
         }
-        return String(localized: "\(rem)秒")
+        return String(localized: "\(rem)秒", locale: AppUILanguage.westernDigitLocale)
     }
 
     private var formattedStartClock: String? {

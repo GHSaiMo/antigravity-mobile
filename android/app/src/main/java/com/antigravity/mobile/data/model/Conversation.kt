@@ -365,9 +365,9 @@ data class ConversationItem(
         const val UNREAD_COLD_START_WINDOW_MS = 14L * 24L * 3600L * 1000L
         private const val EXECUTOR_TERMINATION_REASON_ERROR = "EXECUTOR_TERMINATION_REASON_ERROR"
 
-        private val TIME_ONLY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-        private val MONTH_DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d", Locale.getDefault())
-        private val YEAR_MONTH_DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/M/d", Locale.getDefault())
+        private val TIME_ONLY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm", Locale.US)
+        private val MONTH_DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("M/d", Locale.US)
+        private val YEAR_MONTH_DAY_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("yyyy/M/d", Locale.US)
 
         fun sanitizeTitle(raw: String): String {
             val stripped = if (raw.contains('<')) raw.replace(Regex("<[^>]+>"), "").trim() else raw.trim()

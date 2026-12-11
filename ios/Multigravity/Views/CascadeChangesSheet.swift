@@ -75,12 +75,15 @@ public struct CascadeChangesSheet: View {
                         Text("\(data.effectiveTotalFileCount) 个文件")
                             .font(.system(size: 13))
                             .foregroundColor(.secondary)
-                        Text("+\(data.additions)")
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
-                            .foregroundColor(.green)
-                        Text("-\(data.deletions)")
-                            .font(.system(size: 13, weight: .bold, design: .monospaced))
-                            .foregroundColor(.red)
+                        HStack(spacing: 8) {
+                            Text(verbatim: "+\(data.additions)")
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundColor(.green)
+                            Text(verbatim: "-\(data.deletions)")
+                                .font(.system(size: 13, weight: .bold, design: .monospaced))
+                                .foregroundColor(.red)
+                        }
+                        .environment(\.layoutDirection, .leftToRight)
                     }
                     ForEach(data.files) { file in
                         fileCard(file)
@@ -147,12 +150,12 @@ public struct CascadeChangesSheet: View {
                         actionBadge(file.actionType)
                         HStack(spacing: 6) {
                             if file.additions > 0 {
-                                Text("+\(file.additions)")
+                                Text(verbatim: "+\(file.additions)")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                                     .foregroundColor(.green)
                             }
                             if file.deletions > 0 {
-                                Text("-\(file.deletions)")
+                                Text(verbatim: "-\(file.deletions)")
                                     .font(.system(size: 11, weight: .bold, design: .monospaced))
                                     .foregroundColor(.red)
                             }

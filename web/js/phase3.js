@@ -1293,9 +1293,9 @@
             const preview = (sc.description || sc.prompt || "").replace(/\s+/g, " ").trim().slice(0, 100);
             const nextLbl = typeof t === "function" ? t("下次") : "下次";
             const lastLbl = typeof t === "function" ? t("上次") : "上次";
-            const runLine = [
-              running && sc.nextRunAt ? `${nextLbl} ${sc.nextRunAt}` : "",
-              sc.lastRunAt ? `${lastLbl} ${sc.lastRunAt}` : "",
+            const runLineHtml = [
+              running && sc.nextRunAt ? `${escapeHtml(nextLbl)} <bdi dir="ltr">${escapeHtml(sc.nextRunAt)}</bdi>` : "",
+              sc.lastRunAt ? `${escapeHtml(lastLbl)} <bdi dir="ltr">${escapeHtml(sc.lastRunAt)}</bdi>` : "",
             ].filter(Boolean).join(" · ");
             return `
               <div class="p3-row p3-auto-card" data-auto-open="${escapeHtml(sc.id)}">
@@ -1309,7 +1309,7 @@
                     ${summary ? `<span>⏱ ${escapeHtml(summary)}</span>` : ""}
                     ${sc.projectName ? `<span>· 📁 ${escapeHtml(sc.projectName)}</span>` : ""}
                   </div>
-                  ${runLine ? `<div class="p3-row-sub monospaced" style="font-size:11px;opacity:.72;">${escapeHtml(runLine)}</div>` : ""}
+                  ${runLineHtml ? `<div class="p3-row-sub monospaced" style="font-size:11px;opacity:.72;">${runLineHtml}</div>` : ""}
                   ${preview ? `<div class="p3-row-sub p3-auto-preview">${escapeHtml(preview)}</div>` : ""}
                 </div>
                 <div class="p3-row-actions p3-auto-actions">

@@ -51,7 +51,7 @@ struct LinkHealthDetailCard: View {
     private func ageText(_ date: Date?, now: Date) -> String {
         guard let date else { return "—" }
         let s = max(0, Int(now.timeIntervalSince(date)))
-        return s < 2 ? String(localized: "刚刚") : String(localized: "\(s) 秒前")
+        return s < 2 ? String(localized: "刚刚") : String(localized: "\(s) 秒前", locale: AppUILanguage.westernDigitLocale)
     }
 
     private var desktopText: String {

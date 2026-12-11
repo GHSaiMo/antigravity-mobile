@@ -364,6 +364,16 @@ enum LaunchpadCatalog {
         }
     }
 
+    static func bidiSafeDisplayTitle(_ raw: String) -> String {
+        guard AppUILanguage.current.isRTL, raw.hasPrefix("/") else { return raw }
+        if let spaceIdx = raw.firstIndex(of: " ") {
+            let cmd = raw[..<spaceIdx]
+            let rest = raw[spaceIdx...]
+            return "\u{2066}\(cmd)\u{2069}\(rest)"
+        }
+        return "\u{2066}\(raw)\u{2069}"
+    }
+
     static let coreSlashPool: [CoreSlashSpec] = [
         CoreSlashSpec(
             name: "plan", svgKey: "slash_plan", tintName: "blue", tint: tintBlue,
@@ -1958,7 +1968,7 @@ public struct NewChatLaunchpadView: View {
                             .frame(width: 22, height: 22)
                         LaunchpadSVGIconView(iconKey: card.svgKey, tint: card.tint, size: 13.5)
                     }
-                    Text(card.title)
+                    Text(LaunchpadCatalog.bidiSafeDisplayTitle(card.title))
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundColor(.primary)
                         .lineLimit(1)

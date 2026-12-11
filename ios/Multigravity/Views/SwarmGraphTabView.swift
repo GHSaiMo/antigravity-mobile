@@ -327,7 +327,7 @@ struct SwarmGraphTabView: View {
                         .minimumScaleFactor(0.75)
                 } else {
                     let span = SwarmHelpers.formatSpanDuration(from: allMessages.first?.time, to: allMessages.last?.time)
-                    let postsLabel = total == 1 ? String(localized: "1 post") : String(localized: "\(total) posts")
+                    let postsLabel = total == 1 ? String(localized: "1 post") : String(localized: "\(total) posts", locale: AppUILanguage.westernDigitLocale)
                     Group {
                         if let span {
                             let overLabel = String(localized: "over \(span)")
@@ -665,7 +665,7 @@ struct SwarmGraphTabView: View {
                                     }
                                     Text(hiveModel.coordinatorNeedsYou
                                          ? String(localized: "Needs you")
-                                         : (r >= 52 ? String(localized: "\(hiveModel.allDone) of \(hiveModel.allTotal) done") : "\(hiveModel.allDone)/\(hiveModel.allTotal)"))
+                                         : (r >= 52 ? String(localized: "\(hiveModel.allDone) of \(hiveModel.allTotal) done", locale: AppUILanguage.westernDigitLocale) : "\(hiveModel.allDone)/\(hiveModel.allTotal)"))
                                         .font(.system(size: r >= 80 ? 11 : 9.5, weight: hiveModel.coordinatorNeedsYou ? .semibold : .regular, design: .rounded))
                                         .foregroundColor(hiveModel.coordinatorNeedsYou ? SwarmTheme.warnAmber : SwarmTheme.muted)
                                 }
@@ -1007,8 +1007,8 @@ struct SwarmGraphTabView: View {
                 }
                 Spacer()
                 Text(cell.countOnly == nil && cell.total > 0
-                     ? String(localized: "\(cell.done) of \(cell.total) done")
-                     : (cell.bees.count == 1 ? String(localized: "1 bee") : String(localized: "\(cell.bees.count) bees")))
+                     ? String(localized: "\(cell.done) of \(cell.total) done", locale: AppUILanguage.westernDigitLocale)
+                     : (cell.bees.count == 1 ? String(localized: "1 bee") : String(localized: "\(cell.bees.count) bees", locale: AppUILanguage.westernDigitLocale)))
                     .font(.system(size: 11.5, design: .monospaced))
                     .foregroundColor(SwarmTheme.muted)
                     .padding(.top, 2)

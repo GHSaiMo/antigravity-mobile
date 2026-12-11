@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.MenuBook
@@ -19,6 +20,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
@@ -45,6 +47,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -139,7 +142,7 @@ fun TokenHistoryShareCard(
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.material3.Icon(
-                            imageVector = androidx.compose.material.icons.Icons.Default.MenuBook,
+                            imageVector = androidx.compose.material.icons.Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
                             tint = cardColors.accentBlue,
                             modifier = Modifier.size(14.dp)
@@ -257,7 +260,8 @@ private fun HeaderSection(colors: AppColors) {
                 fontSize = 10.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.Medium,
-                color = colors.textSecondary
+                color = colors.textSecondary,
+                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
             )
         }
     }
@@ -344,7 +348,8 @@ private fun KpiCell(
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.Bold,
             color = colors.textPrimary,
-            maxLines = 1
+            maxLines = 1,
+            style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
         )
         Text(
             text = sub,
@@ -486,7 +491,8 @@ private fun InspectorCardSection(
                 fontSize = 12.sp,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
-                color = colors.accentBlue
+                color = colors.accentBlue,
+                style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
             )
         }
 
@@ -528,7 +534,8 @@ private fun InspectorCardSection(
                             text = formatTokensCompact(tokens),
                             fontSize = 11.sp,
                             fontFamily = FontFamily.Monospace,
-                            color = colors.textPrimary
+                            color = colors.textPrimary,
+                            style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
                         )
                     }
                 }
@@ -546,7 +553,8 @@ private fun InspectorCell(label: String, value: String, colors: AppColors) {
             fontSize = 12.sp,
             fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
-            color = colors.textPrimary
+            color = colors.textPrimary,
+            style = LocalTextStyle.current.copy(textDirection = TextDirection.Ltr)
         )
     }
 }

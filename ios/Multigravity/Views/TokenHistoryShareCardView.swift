@@ -155,8 +155,8 @@ public struct TokenHistoryShareCardView: View {
             columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
             spacing: 8
         ) {
-            kpiCell(title: String(localized: "今日消耗"), value: AccountQuotaSheet.formatTokensCompact(s.todayTokens), sub: String(localized: "\(s.activeDays) 活跃日"))
-            kpiCell(title: String(localized: "近 7 日"), value: AccountQuotaSheet.formatTokensCompact(s.last7dTokens), sub: String(localized: "\(s.totalSteps) 轮采样"))
+            kpiCell(title: String(localized: "今日消耗"), value: AccountQuotaSheet.formatTokensCompact(s.todayTokens), sub: String(localized: "\(s.activeDays) 活跃日", locale: AppUILanguage.westernDigitLocale))
+            kpiCell(title: String(localized: "近 7 日"), value: AccountQuotaSheet.formatTokensCompact(s.last7dTokens), sub: String(localized: "\(s.totalSteps) 轮采样", locale: AppUILanguage.westernDigitLocale))
             kpiCell(title: String(localized: "累计总 Token"), value: AccountQuotaSheet.formatTokensCompact(s.totalTokens), sub: "IDE \(AccountQuotaSheet.formatTokensCompact(s.desktopTokens)) · CLI \(AccountQuotaSheet.formatTokensCompact(s.cliTokens))")
             kpiCell(title: String(localized: "API 折算"), value: costDisplay.primaryText, sub: costDisplay.secondaryText)
         }
@@ -388,7 +388,12 @@ public struct TokenHistoryShareCardView: View {
     /// 离屏渲染长图（含 8192px 像素高度上限保护，避免模型明细过多时内存峰值过高）
     @MainActor
     public func renderImage(displayScale: CGFloat) -> UIImage? {
-        let renderer = ImageRenderer(content: self)
+        let isRTL = AppSettings.shared.isRTLLanguage
+        let renderer = ImageRenderer(
+            content: self
+                .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
+                .applyingArabicWesternDigitsLocale(isRTL)
+        )
         renderer.isOpaque = true
         var scale = max(displayScale, 2.0)
         renderer.scale = scale

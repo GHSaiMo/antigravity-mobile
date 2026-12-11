@@ -10,9 +10,9 @@ struct AIAssistSettingsView: View {
         let count = manager.prefs.rehydrateScopePaths.count
         switch manager.prefs.normalizedRehydrateScope {
         case "include":
-            return String(localized: "仅 \(count) 个项目")
+            return String(localized: "仅 \(count) 个项目", locale: AppUILanguage.westernDigitLocale)
         case "exclude":
-            return String(localized: "排除 \(count) 个项目")
+            return String(localized: "排除 \(count) 个项目", locale: AppUILanguage.westernDigitLocale)
         default:
             return String(localized: "全部项目")
         }
@@ -1139,7 +1139,7 @@ struct AIAssistEngineSettingsView: View {
                                         }
                                         Text(
                                             hasCachedRemoteModelsForCurrentSlot
-                                                ? String(localized: "选择模型 (\(manager.remoteModels.count))")
+                                                ? String(localized: "选择模型 (\(manager.remoteModels.count))", locale: AppUILanguage.westernDigitLocale)
                                                 : String(localized: "拉取可用模型")
                                         )
                                         .font(.system(size: 11.5, weight: .semibold))
@@ -1496,7 +1496,7 @@ private struct AIAssistTranslationLogsSheet: View {
                     Section(header: Text(String(localized: "按触发模块筛选"))) {
                         ScrollView(.horizontal, showsIndicators: false) {
                             HStack(spacing: 6) {
-                                moduleChip(label: String(localized: "全部 (\(manager.translationLogsTotal))"), module: "")
+                                moduleChip(label: String(localized: "全部 (\(manager.translationLogsTotal))", locale: AppUILanguage.westernDigitLocale), module: "")
                                 ForEach(sortedModules, id: \.0) { mod, cnt in
                                     moduleChip(label: "\(mod) (\(cnt))", module: mod)
                                 }
@@ -1510,7 +1510,7 @@ private struct AIAssistTranslationLogsSheet: View {
                     }
                 }
 
-                Section(header: Text(String(localized: "最近记录 (\(manager.translationLogs.count))"))) {
+                Section(header: Text(String(localized: "最近记录 (\(manager.translationLogs.count))", locale: AppUILanguage.westernDigitLocale))) {
                     if manager.isLoadingTranslationLogs && manager.translationLogs.isEmpty {
                         HStack {
                             Spacer()

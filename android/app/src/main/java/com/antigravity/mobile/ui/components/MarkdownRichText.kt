@@ -947,6 +947,8 @@ internal fun buildRichTextRenderData(
 
                 when {
                     angleUrl != null -> {
+                        val isolateRtlUrl = com.antigravity.mobile.ui.util.L10n.isArabic && angleUrl.isNotEmpty()
+                        if (isolateRtlUrl) append("\u2066")
                         val start = length
                         append(angleUrl)
                         if (angleUrl.isNotEmpty()) lastEmittedChar = angleUrl.last()
@@ -975,6 +977,7 @@ internal fun buildRichTextRenderData(
                             start = start,
                             end = length
                         )
+                        if (isolateRtlUrl) append("\u2069")
                     }
 
                     linkText != null && linkUrl != null -> {
@@ -1087,6 +1090,8 @@ internal fun buildRichTextRenderData(
                             }
                         }
 
+                        val isolateRtlCode = com.antigravity.mobile.ui.util.L10n.isArabic && displayCode.isNotEmpty()
+                        if (isolateRtlCode) append("\u2066")
                         val codeStart = length
                         append(displayCode)
                         if (displayCode.isNotEmpty()) lastEmittedChar = displayCode.last()
@@ -1110,6 +1115,7 @@ internal fun buildRichTextRenderData(
                                 end = length
                             )
                         }
+                        if (isolateRtlCode) append("\u2069")
 
                         if (followingChar != null) {
                             when {
@@ -2118,6 +2124,8 @@ internal fun buildCompactMarkdownPreview(
                     }
                     inlineCode != null -> {
                         val displayCode = FileIconResolver.strippingWeChatDisplayPrefix(inlineCode)
+                        val isolateRtlCode = com.antigravity.mobile.ui.util.L10n.isArabic && displayCode.isNotEmpty()
+                        if (isolateRtlCode) append("\u2066")
                         val start = length
                         append(displayCode)
                         addStyle(
@@ -2132,6 +2140,7 @@ internal fun buildCompactMarkdownPreview(
                             start,
                             length
                         )
+                        if (isolateRtlCode) append("\u2069")
                     }
                     boldItalic1 != null || boldItalic2 != null -> {
                         appendInline(boldItalic1 ?: boldItalic2.orEmpty(), true, true, isStrike, isHighlight, depth + 1)

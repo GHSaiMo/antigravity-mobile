@@ -3,6 +3,7 @@ import SwiftUI
 public struct SwarmSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scenePhase
+    @Environment(\.layoutDirection) private var layoutDirection
     @Namespace private var tabIndicatorNamespace
     @State private var settings = AppSettings.shared
     @State private var aiAssist = AIAssistManager.shared
@@ -398,15 +399,15 @@ public struct SwarmSheet: View {
 
                                 HStack(spacing: 8) {
                                     if synth.stuckCount > 0 {
-                                        progressStatusChip(text: String(localized: "\(synth.stuckCount) stuck"), color: SwarmTheme.errorRed)
+                                        progressStatusChip(text: String(localized: "\(synth.stuckCount) stuck", locale: AppUILanguage.westernDigitLocale), color: SwarmTheme.errorRed)
                                     } else if let waitFirst = synth.waitingChips.first {
                                         progressStatusChip(text: waitFirst, color: SwarmTheme.warnAmber)
                                     }
                                     if synth.reviewCount > 0 {
-                                        progressStatusChip(text: String(localized: "\(synth.reviewCount) in review"), color: SwarmTheme.accent)
+                                        progressStatusChip(text: String(localized: "\(synth.reviewCount) in review", locale: AppUILanguage.westernDigitLocale), color: SwarmTheme.accent)
                                     }
                                     if synth.openThreadsCount > 0 {
-                                        Text(synth.openThreadsCount == 1 ? String(localized: "1 thread open") : String(localized: "\(synth.openThreadsCount) threads open"))
+                                        Text(synth.openThreadsCount == 1 ? String(localized: "1 thread open") : String(localized: "\(synth.openThreadsCount) threads open", locale: AppUILanguage.westernDigitLocale))
                                             .font(.system(size: 12))
                                             .foregroundColor(SwarmTheme.muted)
                                             .lineLimit(1)
@@ -713,6 +714,7 @@ public struct SwarmSheet: View {
                             .font(.system(size: 12, design: .monospaced))
                             .foregroundColor(SwarmTheme.muted)
                         Image(systemName: isOpen ? "chevron.down" : "chevron.right")
+                            .flipsForRightToLeftLayoutDirection(!isOpen)
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundColor(SwarmTheme.faint)
                     }
@@ -1150,7 +1152,7 @@ public struct SwarmSheet: View {
                         .foregroundColor(SwarmTheme.ink)
 
                     if !targets.isEmpty {
-                        Text("→")
+                        Text(layoutDirection == .rightToLeft ? "←" : "→")
                             .font(.system(size: 12))
                             .foregroundColor(SwarmTheme.faint)
                         Text(targets.map { "@\($0)" }.joined(separator: " "))
@@ -1324,6 +1326,7 @@ public struct SwarmSheet: View {
                                             .font(.system(size: 11, weight: .semibold, design: .monospaced))
                                             .foregroundColor(SwarmTheme.faint)
                                         Image(systemName: showRetiredMembers ? "chevron.down" : "chevron.right")
+                                            .flipsForRightToLeftLayoutDirection(!showRetiredMembers)
                                             .font(.system(size: 10, weight: .semibold))
                                             .foregroundColor(SwarmTheme.faint)
                                         Spacer()
@@ -1528,7 +1531,9 @@ public struct SwarmSheet: View {
                             onSelectConversation?(member.conversationId)
                         }) {
                             HStack(spacing: 4) {
-                                Image(systemName: "arrow.up.right.square").font(.system(size: 10.5))
+                                Image(systemName: "arrow.up.right.square")
+                                    .flipsForRightToLeftLayoutDirection(true)
+                                    .font(.system(size: 10.5))
                                 Text("进入子会话")
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .lineLimit(1)

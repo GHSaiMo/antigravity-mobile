@@ -535,10 +535,12 @@ fun NewConversationSheet(
                                         else -> ""
                                     }
                                 }
+                                val isFilePath = !project.isCloud && !project.isVirtualProject
+                                val isolatedPath = if (isFilePath && displayPath.isNotEmpty()) "\u2066$displayPath\u2069" else displayPath
                                 val subtitleText = if (project.hasCustomAlias) {
-                                    "${project.name} · $displayPath"
+                                    "${project.name} · $isolatedPath"
                                 } else {
-                                    displayPath
+                                    isolatedPath
                                 }
                                 Text(
                                     text = subtitleText,

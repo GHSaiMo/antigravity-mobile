@@ -413,7 +413,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 Text(t17("2×2 已满，点选下方任意槽位替换为：", "2×2 已滿，點選下方任意槽位替換為：", "2×2 is full — tap any slot below to replace with:", "2×2が満枠です。下の枠をタップして置換：", "2×2 dolu — değiştirmek için bir yuvaya dokunun:", "2×2 đã đầy — chạm một vị trí bên dưới để thay bằng:", "2×2가 가득 찼습니다 — 아래 슬롯을 탭하여 교체:", "2×2 está cheio — toque em um espaço abaixo para substituir por:", "Сетка 2×2 заполнена — нажмите слот ниже для замены на:", "2×2 lleno — toca un espacio abajo para reemplazar con:", "2×2 voll — unten einen Platz zum Ersetzen tippen:", "2×2 plein — touchez un emplacement ci-dessous pour remplacer par :", "2×2 penuh — ketuk slot di bawah untuk mengganti dengan:", "2×2 เต็มแล้ว — แตะช่องด้านล่างเพื่อแทนที่ด้วย:", "2×2 pieno — tocca uno slot sotto per sostituire con:", "2×2 pełne — stuknij miejsce poniżej, aby zastąpić przez:", "شبكة 2×2 ممتلئة — اضغط على أي خانة أدناه لاستبدالها بـ:"))
                     .font(.system(size: 11.5))
                     .foregroundColor(.secondary)
-                Text(info.title)
+                Text(LaunchpadCatalog.bidiSafeDisplayTitle(info.title))
                     .font(.system(size: 13.5, weight: .semibold))
                     .foregroundColor(.primary)
                     .lineLimit(1)
@@ -509,7 +509,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                         .frame(width: 22, height: 22)
                     LaunchpadSVGIconView(iconKey: info.svgKey, tint: info.tint, size: 13)
                 }
-                Text(info.title)
+                Text(LaunchpadCatalog.bidiSafeDisplayTitle(info.title))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundColor(.primary)
                     .lineLimit(1)
@@ -845,7 +845,7 @@ struct LaunchpadShortcutConfiguratorSheet: View {
                 }
                 VStack(alignment: .leading, spacing: 2.5) {
                     HStack(spacing: 6) {
-                        Text(title)
+                        Text(LaunchpadCatalog.bidiSafeDisplayTitle(title))
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineLimit(1)

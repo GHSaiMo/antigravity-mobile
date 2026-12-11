@@ -400,6 +400,9 @@ private fun ReplayControlsBar(
             .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        androidx.compose.runtime.CompositionLocalProvider(
+            androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -506,6 +509,7 @@ private fun ReplayControlsBar(
                     softWrap = false
                 )
             }
+        }
         }
 
         FlowRow(
@@ -1609,21 +1613,22 @@ private fun DetailMessageCard(
             .padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
+        val graphIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Row(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
             Text(
-                text = msg.agent,
+                text = "\u2066${msg.agent}\u2069",
                 fontSize = 13.5.sp,
                 fontWeight = FontWeight.Bold,
                 color = SwarmColors.ink(isDark)
             )
 
             if (targets.isNotEmpty()) {
-                Text(text = "→", fontSize = 12.sp, color = SwarmColors.faint(isDark))
+                Text(text = if (graphIsRtl) "←" else "→", fontSize = 12.sp, color = SwarmColors.faint(isDark))
                 Text(
-                    text = targets.joinToString(" ") { "@$it" },
+                    text = targets.joinToString(" ") { "\u2066@$it\u2069" },
                     fontSize = 12.5.sp,
                     fontWeight = FontWeight.Medium,
                     color = SwarmColors.muted(isDark),

@@ -1885,7 +1885,7 @@ public struct McpSkillsSheet: View {
             }
 
             if !otherTasks.isEmpty {
-                Section(header: Text(currentConversationId != nil ? String(localized: "其他会话任务 (\(otherTasks.count))") : String(localized: "正在运行的后台任务 (\(otherTasks.count))"))) {
+                Section(header: Text(currentConversationId != nil ? String(localized: "其他会话任务 (\(otherTasks.count))", locale: AppUILanguage.westernDigitLocale) : String(localized: "正在运行的后台任务 (\(otherTasks.count))", locale: AppUILanguage.westernDigitLocale))) {
                     ForEach(otherTasks) { task in
                         backgroundTaskRow(task, isCurrentSession: false)
                     }

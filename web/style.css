@@ -19220,11 +19220,36 @@ html[dir="rtl"] #view-conversations.pushed-left {
 
 html[dir="rtl"] #view-chat {
   transform: translateX(-100%);
-  box-shadow: 6px 0 28px rgba(0, 0, 0, 0.45);
+  box-shadow: none;
 }
 
 html[dir="rtl"] #view-chat.active {
   transform: translateX(0);
+}
+
+@media (max-width: 899.98px) {
+  html[dir="rtl"] .ios-navbar.has-activity-hub .nav-center,
+  html[dir="rtl"] .ios-navbar:has(#btn-activity-hub:not(.hidden)) .nav-center {
+    left: 108px;
+    right: 60px;
+  }
+
+  html[dir="rtl"] .ios-navbar.has-activity-hub .nav-inline-title,
+  html[dir="rtl"] .ios-navbar:has(#btn-activity-hub:not(.hidden)) .nav-inline-title {
+    text-align: right;
+  }
+}
+
+html[dir="rtl"] .settings-page-sub {
+  transform: translate3d(-100%, 0, 0);
+}
+
+html[dir="rtl"] .settings-pages-viewport.subpage-active .settings-page-main {
+  transform: translate3d(100%, 0, 0);
+}
+
+html[dir="rtl"] .settings-pages-viewport.subpage-active .settings-page-sub {
+  transform: translate3d(0, 0, 0);
 }
 
 @media (min-width: 900px) {
@@ -19357,6 +19382,27 @@ html[dir="rtl"] .quota-banked-reset-stub {
   border-right: 1px dashed var(--q-reset-dash, rgba(255, 255, 255, 0.16));
 }
 
+html[dir="rtl"] .quota-banked-reset-stub::before,
+html[dir="rtl"] .quota-banked-reset-stub::after {
+  left: auto;
+  right: -5.5px;
+}
+
+html[dir="rtl"] .quota-banked-reset-ticket.is-claimable .quota-banked-reset-stub {
+  border-left-color: transparent;
+  border-right-color: var(--q-reset-claimable-dash, rgba(20, 184, 166, 0.42));
+}
+
+html[dir="rtl"] .quota-banked-reset-ticket.is-ready-soon .quota-banked-reset-stub {
+  border-left-color: transparent;
+  border-right-color: var(--q-reset-soon-dash, rgba(245, 158, 11, 0.45));
+}
+
+html[dir="rtl"] .desktop-step-timeline {
+  padding-left: 0;
+  padding-right: 12px;
+}
+
 html[dir="rtl"] .ios-list,
 html[dir="rtl"] .markdown-body ul,
 html[dir="rtl"] .markdown-body ol {
@@ -19384,16 +19430,29 @@ html[dir="rtl"] .ios-list li.ios-list-sub.level-4 {
   margin-right: 64px;
 }
 
-/* 5. Directional chevrons & navigation icons */
+/* 5. Directional SVG chevrons & navigation icons (exclude Unicode › glyphs already mirrored by Bidi) */
 html[dir="rtl"] .nav-back-btn svg,
+html[dir="rtl"] .settings-sub-back-btn svg,
 html[dir="rtl"] .settings-chevron,
 html[dir="rtl"] .quota-chevron,
-html[dir="rtl"] .btw-inline-card-arrow,
-html[dir="rtl"] .desktop-step-chevron,
-html[dir="rtl"] .model-picker-overlay .mp-arrow {
+html[dir="rtl"] .focus-tool-chevron,
+html[dir="rtl"] .desktop-step-chevron {
   transform: scaleX(-1);
 }
 
+html[dir="rtl"] .settings-sub-back-btn {
+  padding-left: 6px;
+  padding-right: 0;
+}
+
+html[dir="rtl"] .swarm-msg-arrow {
+  display: inline-block;
+  transform: scaleX(-1);
+}
+
+html[dir="rtl"] .focus-tool-row[open] .focus-tool-chevron,
+html[dir="rtl"] .desktop-completed-accordion[open] > .focus-tool-summary .focus-tool-chevron,
+html[dir="rtl"] .desktop-thinking-row[open] > .desktop-step-summary .desktop-step-chevron,
 html[dir="rtl"] .desktop-step-expandable[open] > .desktop-step-summary .desktop-step-chevron {
   transform: rotate(90deg);
 }
@@ -19426,9 +19485,19 @@ html[dir="rtl"] input.ios-switch-input:checked:active:not(:disabled)::after {
   transform: translateX(-15px);
 }
 
+html[dir="rtl"] .wf-switch-slider::before {
+  left: auto;
+  right: 3px;
+}
+
+html[dir="rtl"] .wf-switch input:checked + .wf-switch-slider::before {
+  transform: translateX(-20px);
+}
+
 html[dir="rtl"] #settings-language-select,
 html[dir="rtl"] #settings-font-size-scale {
   text-align: left !important;
+  text-align-last: left;
 }
 
 html[dir="rtl"] .quota-qf-item,
@@ -19512,8 +19581,17 @@ html[dir="rtl"] #push-ch-web-base-url,
 html[dir="rtl"] #settings-ai-base-url,
 html[dir="rtl"] .slash-item-name,
 html[dir="rtl"] .composer-trigger-sym,
+html[dir="rtl"] .model-switch-text,
+html[dir="rtl"] .model-picker-overlay .mp-label,
+html[dir="rtl"] .settings-select,
 html[dir="rtl"] .swarm-msg-seq,
+html[dir="rtl"] .swarm-msg-agent,
+html[dir="rtl"] .swarm-msg-targets,
+html[dir="rtl"] .swarm-mention-pill,
 html[dir="rtl"] .v233-btw-badge,
+html[dir="rtl"] .desktop-file-link,
+html[dir="rtl"] .desktop-file-pill,
+html[dir="rtl"] .desktop-step-error-box,
 html[dir="rtl"] .tool-step-name,
 html[dir="rtl"] .tool-batch-banner .tool-names,
 html[dir="rtl"] .tool-step-detail,
@@ -19524,10 +19602,38 @@ html[dir="rtl"] .metric-mini-track,
 html[dir="rtl"] .audit-progress-bar,
 html[dir="rtl"] .quota-status-percent,
 html[dir="rtl"] .metric-box-value,
+html[dir="rtl"] .quota-banked-reset-count,
 html[dir="rtl"] .weekly-pace-cursor {
   direction: ltr;
   unicode-bidi: isolate;
   text-align: left;
+}
+
+/* Keep non-quota status bars and Arabic search/metadata rows flowing naturally RTL */
+html[dir="rtl"] #global-tasks-bar,
+html[dir="rtl"] #global-tasks-bar .global-tasks-capsule,
+html[dir="rtl"] #settings-search-input,
+html[dir="rtl"] .p3-auto-card .p3-row-sub.monospaced {
+  direction: rtl;
+  text-align: right;
+}
+
+html[dir="rtl"] .global-tasks-icon {
+  direction: ltr;
+  unicode-bidi: isolate;
+}
+
+html[dir="rtl"] .p3-row .p3-row-sub.monospaced {
+  text-align: right;
+}
+
+html[dir="rtl"] #push-ch-web-base-url::placeholder,
+html[dir="rtl"] #push-ch-icon-url::placeholder,
+html[dir="rtl"] #push-ch-enc-key::placeholder,
+html[dir="rtl"] #input-pairing-code::placeholder {
+  direction: rtl;
+  unicode-bidi: plaintext;
+  text-align: right;
 }
 
 /* Keep diff-gutter right-aligned within LTR diff-view */

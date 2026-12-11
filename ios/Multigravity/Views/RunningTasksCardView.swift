@@ -1328,7 +1328,7 @@ public struct ChatActivityFloatingHubView: View {
                                             Circle()
                                                 .fill(Color.indigo)
                                                 .frame(width: 6, height: 6)
-                                            Text(String(localized: "工作区共有 \(globalBackgroundTasksCount) 个后台任务运行中"))
+                                            Text(String(localized: "工作区共有 \(globalBackgroundTasksCount) 个后台任务运行中", locale: AppUILanguage.westernDigitLocale))
                                                 .font(.system(size: 12))
                                                 .foregroundColor(.primary)
                                                 .lineLimit(1)

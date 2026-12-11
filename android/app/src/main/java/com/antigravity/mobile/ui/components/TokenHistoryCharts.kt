@@ -21,11 +21,13 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.DailyTokenRecord
@@ -352,148 +354,150 @@ fun TokenDailyBarsChartContent(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(CHART_CONTENT_HEIGHT),
-            verticalArrangement = Arrangement.spacedBy(6.dp)
-        ) {
-            Box(
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(BAR_PLOT_HEIGHT)
+                    .height(CHART_CONTENT_HEIGHT),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                // Subtle horizontal guide lines
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(BAR_PLOT_HEIGHT)
                 ) {
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(gridLineColor))
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(gridLineColor))
-                    Box(Modifier.fillMaxWidth().height(0.5.dp).background(gridLineColor))
-                }
-
-                // Active-day average reference dashed line
-                if (series.maxTotal > 0L && series.activeAverage > 0L && series.activeAverage < series.maxTotal) {
-                    val avgRatio = (series.activeAverage.toFloat() / series.maxTotal.toFloat()).coerceIn(0.05f, 0.95f)
-                    val bottomOffset = BAR_PLOT_HEIGHT * avgRatio
-                    Row(
-                        modifier = Modifier
-                            .align(Alignment.BottomCenter)
-                            .fillMaxWidth()
-                            .padding(bottom = bottomOffset),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    // Subtle horizontal guide lines
+                    Column(
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        repeat(24) {
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(gridLineColor))
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(gridLineColor))
+                        Box(Modifier.fillMaxWidth().height(0.5.dp).background(gridLineColor))
+                    }
+
+                    // Active-day average reference dashed line
+                    if (series.maxTotal > 0L && series.activeAverage > 0L && series.activeAverage < series.maxTotal) {
+                        val avgRatio = (series.activeAverage.toFloat() / series.maxTotal.toFloat()).coerceIn(0.05f, 0.95f)
+                        val bottomOffset = BAR_PLOT_HEIGHT * avgRatio
+                        Row(
+                            modifier = Modifier
+                                .align(Alignment.BottomCenter)
+                                .fillMaxWidth()
+                                .padding(bottom = bottomOffset),
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            repeat(24) {
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(1.dp)
+                                        .clip(CircleShape)
+                                        .background(colors.textSecondary.copy(alpha = 0.24f))
+                                )
+                            }
+                        }
+                    }
+
+                    // 14 vertical bars
+                    Row(
+                        modifier = Modifier.fillMaxSize(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalAlignment = Alignment.Bottom
+                    ) {
+                        series.slots.forEach { slot ->
+                            val isSelected = (slot.date == selectedDate) && (slot.total > 0L)
+                            val targetBarHeight: Dp = if (series.maxTotal > 0L && slot.total > 0L) {
+                                val ratio = (slot.total.toFloat() / series.maxTotal.toFloat()).coerceIn(0f, 1f)
+                                (BAR_PLOT_HEIGHT * ratio).coerceAtLeast(6.dp)
+                            } else {
+                                3.dp
+                            }
+                            val barHeight: Dp = if (animateUpdates) {
+                                animateDpAsState(
+                                    targetValue = targetBarHeight,
+                                    animationSpec = androidx.compose.animation.core.tween(
+                                        durationMillis = 520,
+                                        easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
+                                    ),
+                                    label = "dailyBarHeight_${slot.date}"
+                                ).value
+                            } else {
+                                targetBarHeight
+                            }
+                            val barShape = RoundedCornerShape(
+                                topStart = 3.5.dp,
+                                topEnd = 3.5.dp,
+                                bottomStart = 1.5.dp,
+                                bottomEnd = 1.5.dp
+                            )
+
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(1.dp)
-                                    .clip(CircleShape)
-                                    .background(colors.textSecondary.copy(alpha = 0.24f))
-                            )
-                        }
-                    }
-                }
-
-                // 14 vertical bars
-                Row(
-                    modifier = Modifier.fillMaxSize(),
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                    verticalAlignment = Alignment.Bottom
-                ) {
-                    series.slots.forEach { slot ->
-                        val isSelected = (slot.date == selectedDate) && (slot.total > 0L)
-                        val targetBarHeight: Dp = if (series.maxTotal > 0L && slot.total > 0L) {
-                            val ratio = (slot.total.toFloat() / series.maxTotal.toFloat()).coerceIn(0f, 1f)
-                            (BAR_PLOT_HEIGHT * ratio).coerceAtLeast(6.dp)
-                        } else {
-                            3.dp
-                        }
-                        val barHeight: Dp = if (animateUpdates) {
-                            animateDpAsState(
-                                targetValue = targetBarHeight,
-                                animationSpec = androidx.compose.animation.core.tween(
-                                    durationMillis = 520,
-                                    easing = androidx.compose.animation.core.CubicBezierEasing(0.22f, 1.0f, 0.36f, 1.0f)
-                                ),
-                                label = "dailyBarHeight_${slot.date}"
-                            ).value
-                        } else {
-                            targetBarHeight
-                        }
-                        val barShape = RoundedCornerShape(
-                            topStart = 3.5.dp,
-                            topEnd = 3.5.dp,
-                            bottomStart = 1.5.dp,
-                            bottomEnd = 1.5.dp
-                        )
-
-                        Box(
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                                .then(
-                                    if (slot.record != null && slot.total > 0L && onSelectDate != null) {
-                                        Modifier.clickable(
-                                            interactionSource = remember { MutableInteractionSource() },
-                                            indication = null
-                                        ) {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSelectDate(slot.record.date)
-                                        }
-                                    } else {
-                                        Modifier
-                                    }
-                                ),
-                            contentAlignment = Alignment.BottomCenter
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(barHeight)
-                                    .clip(barShape)
+                                    .fillMaxHeight()
                                     .then(
-                                        when {
-                                            slot.total <= 0L -> Modifier.background(emptyBarColor)
-                                            isSelected -> Modifier.background(colors.accentBlue)
-                                            else -> Modifier.background(activeBarBrush)
+                                        if (slot.record != null && slot.total > 0L && onSelectDate != null) {
+                                            Modifier.clickable(
+                                                interactionSource = remember { MutableInteractionSource() },
+                                                indication = null
+                                            ) {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectDate(slot.record.date)
+                                            }
+                                        } else {
+                                            Modifier
                                         }
-                                    )
-                            )
+                                    ),
+                                contentAlignment = Alignment.BottomCenter
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(barHeight)
+                                        .clip(barShape)
+                                        .then(
+                                            when {
+                                                slot.total <= 0L -> Modifier.background(emptyBarColor)
+                                                isSelected -> Modifier.background(colors.accentBlue)
+                                                else -> Modifier.background(activeBarBrush)
+                                            }
+                                        )
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Crisp 3-anchor X-axis labels
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = series.slots.firstOrNull()?.shortLabel ?: "",
-                    fontSize = 9.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = colors.textMuted
-                )
-                if (series.slots.size > 7) {
+                // Crisp 3-anchor X-axis labels
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = series.slots[series.slots.size / 2].shortLabel,
+                        text = series.slots.firstOrNull()?.shortLabel ?: "",
+                        fontSize = 9.5.sp,
+                        fontFamily = FontFamily.Monospace,
+                        color = colors.textMuted
+                    )
+                    if (series.slots.size > 7) {
+                        Text(
+                            text = series.slots[series.slots.size / 2].shortLabel,
+                            fontSize = 9.5.sp,
+                            fontFamily = FontFamily.Monospace,
+                            color = colors.textMuted
+                        )
+                    }
+                    Text(
+                        text = series.slots.lastOrNull()?.shortLabel ?: "",
                         fontSize = 9.5.sp,
                         fontFamily = FontFamily.Monospace,
                         color = colors.textMuted
                     )
                 }
-                Text(
-                    text = series.slots.lastOrNull()?.shortLabel ?: "",
-                    fontSize = 9.5.sp,
-                    fontFamily = FontFamily.Monospace,
-                    color = colors.textMuted
-                )
             }
         }
     }
@@ -749,41 +753,43 @@ private fun HeatmapGridMatrix(
         TokenHistoryChartData.buildFixedHeatmapWeeks(dailyMatrix, weekCount)
     }
 
-    Row(horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)) {
-        weeks.forEach { week ->
-            Column(verticalArrangement = Arrangement.spacedBy(spacingDp.dp)) {
-                week.forEach { cell ->
-                    if (cell.isFuture) {
-                        Spacer(modifier = Modifier.size(cellSize))
-                    } else {
-                        val isSelected = cell.date == selectedDate
-                        Box(
-                            modifier = Modifier
-                                .size(cellSize)
-                                .clip(RoundedCornerShape(2.5.dp))
-                                .background(tokenChartHeatColor(cell.level, colors))
-                                .then(
-                                    if (isSelected) {
-                                        Modifier.border(
-                                            1.5.dp,
-                                            colors.accentBlue,
-                                            RoundedCornerShape(2.5.dp)
-                                        )
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                                .then(
-                                    if (cell.record != null && onSelectDate != null) {
-                                        Modifier.clickable {
-                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            onSelectDate(cell.record.date)
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+        Row(horizontalArrangement = Arrangement.spacedBy(spacingDp.dp)) {
+            weeks.forEach { week ->
+                Column(verticalArrangement = Arrangement.spacedBy(spacingDp.dp)) {
+                    week.forEach { cell ->
+                        if (cell.isFuture) {
+                            Spacer(modifier = Modifier.size(cellSize))
+                        } else {
+                            val isSelected = cell.date == selectedDate
+                            Box(
+                                modifier = Modifier
+                                    .size(cellSize)
+                                    .clip(RoundedCornerShape(2.5.dp))
+                                    .background(tokenChartHeatColor(cell.level, colors))
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(
+                                                1.5.dp,
+                                                colors.accentBlue,
+                                                RoundedCornerShape(2.5.dp)
+                                            )
+                                        } else {
+                                            Modifier
                                         }
-                                    } else {
-                                        Modifier
-                                    }
-                                )
-                        )
+                                    )
+                                    .then(
+                                        if (cell.record != null && onSelectDate != null) {
+                                            Modifier.clickable {
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                onSelectDate(cell.record.date)
+                                            }
+                                        } else {
+                                            Modifier
+                                        }
+                                    )
+                            )
+                        }
                     }
                 }
             }

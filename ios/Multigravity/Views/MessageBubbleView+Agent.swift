@@ -198,6 +198,7 @@ extension MessageBubbleView {
                     } label: {
                         HStack(spacing: 4) {
                             Image(systemName: "arrow.turn.down.left")
+                                .flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 10.5, weight: .semibold))
                             Text("插入主对话")
                                 .font(.system(size: 11.5, weight: .semibold))

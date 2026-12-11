@@ -38,10 +38,12 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.LaunchpadShortcutItem
@@ -1152,6 +1154,16 @@ private fun LaunchpadWorkspacePulseBar(
     }
 }
 
+internal fun bidiSafeLaunchpadTitle(raw: String, isRtl: Boolean): String {
+    if (!isRtl || !raw.startsWith("/")) return raw
+    val spaceIdx = raw.indexOfFirst { it.isWhitespace() }
+    return if (spaceIdx < 0) {
+        "\u2066$raw\u2069"
+    } else {
+        "\u2066${raw.substring(0, spaceIdx)}\u2069${raw.substring(spaceIdx)}"
+    }
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LaunchpadTwoColumnGrid(
@@ -1162,6 +1174,7 @@ private fun LaunchpadTwoColumnGrid(
     onLongPressPin: (LaunchpadShortcutItem) -> Unit
 ) {
     val colors = AntigravityTheme.colors
+    val isRtl = LocalLayoutDirection.current == LayoutDirection.Rtl
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         cards.chunked(2).forEach { rowCards ->
             Row(
@@ -1203,7 +1216,7 @@ private fun LaunchpadTwoColumnGrid(
                                 LaunchpadSvgIcon(svgKey = card.svgKey, tint = card.tint, size = 13.5.dp)
                             }
                             Text(
-                                text = card.title,
+                                text = bidiSafeLaunchpadTitle(card.title, isRtl),
                                 color = colors.textPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,

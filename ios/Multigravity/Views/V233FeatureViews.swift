@@ -715,13 +715,13 @@ public struct BranchOriginBannerView: View {
             return String(localized: "分叉自原会话")
         }
         if !title.isEmpty, let turn = origin.forkTurnNumber, turn > 0 {
-            return String(localized: "承接自「\(title)」第 \(turn) 轮")
+            return String(localized: "承接自「\(title)」第 \(turn) 轮", locale: AppUILanguage.westernDigitLocale)
         }
         if !title.isEmpty {
             return String(localized: "承接自「\(title)」")
         }
         if let turn = origin.forkTurnNumber, turn > 0 {
-            return String(localized: "承接自主会话第 \(turn) 轮")
+            return String(localized: "承接自主会话第 \(turn) 轮", locale: AppUILanguage.westernDigitLocale)
         }
         return String(localized: "承接自主会话上下文")
     }
@@ -776,6 +776,7 @@ public struct BranchOriginBannerView: View {
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "arrow.uturn.backward")
+                                    .flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 9.5, weight: .bold))
                                 Text(String(localized: "回主会话"))
                                     .font(.system(size: 11.5, weight: .semibold))
@@ -843,6 +844,7 @@ public struct BranchOriginBannerView: View {
                         } label: {
                             HStack(spacing: 3) {
                                 Image(systemName: "arrow.uturn.backward")
+                                    .flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 9.5, weight: .bold))
                                 Text(String(localized: "返回原会话"))
                                     .font(.system(size: 11.5, weight: .semibold))
@@ -1074,6 +1076,7 @@ public struct BtwSideQuestionSheet: View {
                                 .frame(width: 36, height: 36)
                         } else {
                             Image(systemName: "paperplane.fill")
+                                .flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 15, weight: .semibold))
                                 .foregroundColor(.white)
                                 .frame(width: 36, height: 36)

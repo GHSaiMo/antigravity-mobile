@@ -76,7 +76,7 @@ public struct SettingsSheet: View {
                             ? String(localized: "当前为演示模式，数据均为模拟，不会连接任何电脑。")
                             : (canManageHosts
                                 ? (hostCount > 1
-                                    ? String(localized: "已配对 \(hostCount) 台主机，当前连接「\(activeHostLabel)」。点击上方可查看设备 ID、切换或添加更多电脑主机。")
+                                    ? String(localized: "已配对 \(hostCount) 台主机，当前连接「\(activeHostLabel)」。点击上方可查看设备 ID、切换或添加更多电脑主机。", locale: AppUILanguage.westernDigitLocale)
                                     : String(localized: "管理当前设备与「\(activeHostLabel)」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。"))
                                 : String(localized: "请先完成与电脑端网关的扫码或手动配对。"))
                     )
@@ -1271,7 +1271,7 @@ private struct NetworkDiagnosticsSettingsView: View {
     private func beatAgeText(_ date: Date?, now: Date) -> String {
         guard let date else { return "—" }
         let seconds = max(0, Int(now.timeIntervalSince(date)))
-        return seconds < 2 ? String(localized: "刚刚") : String(localized: "\(seconds) 秒前")
+        return seconds < 2 ? String(localized: "刚刚") : String(localized: "\(seconds) 秒前", locale: AppUILanguage.westernDigitLocale)
     }
 
     private var deviceNetworkText: String {
@@ -1361,7 +1361,7 @@ private struct NetworkDiagnosticsSettingsView: View {
                 if item.isActive {
                     return ("\(ms) ms", .green)
                 }
-                return (String(localized: "备用 · \(ms) ms"), .secondary)
+                return (String(localized: "备用 · \(ms) ms", locale: AppUILanguage.westernDigitLocale), .secondary)
             }
             let detail: String
             let mismatchLabel = String(localized: "网关身份不匹配")
@@ -1875,9 +1875,9 @@ private struct NotificationAlertsSettingsView: View {
         default:
             if seconds >= 60 && seconds % 60 == 0 {
                 let mins = seconds / 60
-                return String(localized: "\(mins) 分钟后补推")
+                return String(localized: "\(mins) 分钟后补推", locale: AppUILanguage.westernDigitLocale)
             }
-            return String(localized: "\(seconds) 秒后补推")
+            return String(localized: "\(seconds) 秒后补推", locale: AppUILanguage.westernDigitLocale)
         }
     }
 
@@ -1903,9 +1903,9 @@ private struct NotificationAlertsSettingsView: View {
         default:
             if seconds >= 60 && seconds % 60 == 0 {
                 let mins = seconds / 60
-                return String(localized: "\(mins) 分钟")
+                return String(localized: "\(mins) 分钟", locale: AppUILanguage.westernDigitLocale)
             }
-            return String(localized: "\(seconds) 秒")
+            return String(localized: "\(seconds) 秒", locale: AppUILanguage.westernDigitLocale)
         }
     }
 
@@ -1923,7 +1923,7 @@ private struct NotificationAlertsSettingsView: View {
                 )
                 alertToggleRow(
                     title: String(localized: "长任务疑似卡死"),
-                    subtitle: String(localized: "连续 \(stallThresholdMinutes) 分钟无新输出或步骤推进时提醒"),
+                    subtitle: String(localized: "连续 \(stallThresholdMinutes) 分钟无新输出或步骤推进时提醒", locale: AppUILanguage.westernDigitLocale),
                     key: "task_stall",
                     isOn: pushManager.alertPreferences.taskStall
                 )
@@ -3456,7 +3456,7 @@ private struct PairedHostsSettingsView: View {
 
         Form {
             Section(
-                header: Text(isMulti ? String(localized: "已配对主机（\(profiles.count)）") : String(localized: "已配对主机")),
+                header: Text(isMulti ? String(localized: "已配对主机（\(profiles.count)）", locale: AppUILanguage.westernDigitLocale) : String(localized: "已配对主机")),
                 footer: Text(
                     isMulti
                         ? String(localized: "轻点主机即可切换当前连接；点击右侧「⋯」可重命名、复制设备 ID 或移除该主机。")
@@ -3758,7 +3758,7 @@ private struct PairedHostsSettingsView: View {
                     .controlSize(.mini)
                     .tint(.secondary)
             } else if summary.actionCount > 0 {
-                Text(String(localized: "\(summary.actionCount) 待确认"))
+                Text(String(localized: "\(summary.actionCount) 待确认", locale: AppUILanguage.westernDigitLocale))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundColor(.orange)
                     .padding(.horizontal, 6)
@@ -3766,7 +3766,7 @@ private struct PairedHostsSettingsView: View {
                     .background(Capsule().fill(Color.orange.opacity(0.14)))
                     .fixedSize()
             } else if summary.runningCount > 0 {
-                Text(String(localized: "\(summary.runningCount) 工作中"))
+                Text(String(localized: "\(summary.runningCount) 工作中", locale: AppUILanguage.westernDigitLocale))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundColor(.blue)
                     .padding(.horizontal, 6)
@@ -3774,7 +3774,7 @@ private struct PairedHostsSettingsView: View {
                     .background(Capsule().fill(Color.blue.opacity(0.14)))
                     .fixedSize()
             } else if summary.unreadCount > 0 {
-                Text(String(localized: "\(summary.unreadCount) 未读"))
+                Text(String(localized: "\(summary.unreadCount) 未读", locale: AppUILanguage.westernDigitLocale))
                     .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     .foregroundColor(.indigo)
                     .padding(.horizontal, 6)

@@ -119,7 +119,7 @@ data class ShareCardContext(
             val instant = runCatching { java.time.Instant.parse(raw) }.getOrNull()
                 ?: runCatching { java.time.OffsetDateTime.parse(raw).toInstant() }.getOrNull()
                 ?: return null
-            return java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm").withZone(zone).format(instant)
+            return java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", java.util.Locale.US).withZone(zone).format(instant)
         }
 
         /** 把 `gemini-3.8-flash-high` / `claude-opus-4-6-thinking` 这类内部模型 ID 转成展示名。 */

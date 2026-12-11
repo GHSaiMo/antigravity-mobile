@@ -1358,10 +1358,8 @@ public struct AccountQuotaSheet: View {
                         .padding(.vertical, 2)
                         .background((isEnabled ? Color.blue : Color.secondary).opacity(0.12))
                         .clipShape(Capsule())
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 11, weight: .semibold))
+                    AccordionChevronImage(isExpanded: isAutoSwitchExpanded, size: 11, weight: .semibold)
                         .foregroundColor(.secondary)
-                        .rotationEffect(.degrees(isAutoSwitchExpanded ? 90 : 0))
                 }
                 .contentShape(Rectangle())
             }
@@ -1610,13 +1608,13 @@ extension AccountQuotaSheet {
                         title: String(localized: "今日消耗"),
                         value: Self.formatTokensCompact(s.todayTokens),
                         numericValue: Double(s.todayTokens),
-                        sub: String(localized: "\(s.activeDays) 活跃日")
+                        sub: String(localized: "\(s.activeDays) 活跃日", locale: AppUILanguage.westernDigitLocale)
                     )
                     tokenKpiCard(
                         title: String(localized: "近 7 日"),
                         value: Self.formatTokensCompact(s.last7dTokens),
                         numericValue: Double(s.last7dTokens),
-                        sub: String(localized: "\(s.totalSteps) 轮采样")
+                        sub: String(localized: "\(s.totalSteps) 轮采样", locale: AppUILanguage.westernDigitLocale)
                     )
                     tokenKpiCard(
                         title: String(localized: "累计总 Token"),

@@ -9,6 +9,7 @@ public struct AudioRecordingActivityWidget: Widget {
         ActivityConfiguration(for: AudioRecordingActivityAttributes.self) { context in
             AudioRecordingLockScreenView(context: context)
                 .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
+                .applyWidgetWesternDigits()
                 .widgetURL(URL(string: "antigravity://cascade/\(context.attributes.cascadeId)"))
         } dynamicIsland: { context in
             let widgetDirection: LayoutDirection = isWidgetRTLLocale() ? .rightToLeft : .leftToRight
@@ -16,20 +17,24 @@ public struct AudioRecordingActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.leading) {
                     expandedLeadingView(context: context)
                         .environment(\.layoutDirection, widgetDirection)
+                        .applyWidgetWesternDigits()
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     expandedTrailingView(context: context)
                         .environment(\.layoutDirection, .leftToRight)
+                        .applyWidgetWesternDigits()
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     expandedBottomView(context: context)
                         .environment(\.layoutDirection, widgetDirection)
+                        .applyWidgetWesternDigits()
                 }
             } compactLeading: {
                 compactLeadingView(context: context)
             } compactTrailing: {
                 compactTrailingView(context: context)
                     .environment(\.layoutDirection, .leftToRight)
+                    .applyWidgetWesternDigits()
             } minimal: {
                 minimalView(context: context)
             }

@@ -422,7 +422,7 @@ struct AutomationDetailView: View {
                         Button {
                             showAllEvents.toggle()
                         } label: {
-                            Text(showAllEvents ? String(localized: "收起记录") : String(localized: "查看全部 (\(taskEvents.count))"))
+                            Text(showAllEvents ? String(localized: "收起记录") : String(localized: "查看全部 (\(taskEvents.count))", locale: AppUILanguage.westernDigitLocale))
                                 .font(.system(size: 13, weight: .medium))
                                 .foregroundColor(.indigo)
                                 .frame(maxWidth: .infinity, alignment: .center)
@@ -1794,7 +1794,7 @@ enum AutomationCronHelper {
             if min == "0" && hour == "*" && dom == "*" && mon == "*" && dow == "*" {
                 base = String(localized: "每小时整点")
             } else if min == "0", hour.hasPrefix("*/"), let step = Int(hour.dropFirst(2)), dom == "*" && mon == "*" && dow == "*" {
-                base = String(localized: "每 \(step) 小时")
+                base = String(localized: "每 \(step) 小时", locale: AppUILanguage.westernDigitLocale)
             } else if let m = Int(min), let h = Int(hour), (0...59).contains(m), (0...23).contains(h), mon == "*" {
                 let hm = String(format: "%02d:%02d", h, m)
                 if dom == "*" {
@@ -1915,7 +1915,7 @@ enum AutomationCronHelper {
                         }
                     }
                 } else if dow == "*", let dayNum = Int(dom), (1...31).contains(dayNum) {
-                    base = String(localized: "每月 \(dayNum) 日 \(hm)")
+                    base = String(localized: "每月 \(dayNum) 日 \(hm)", locale: AppUILanguage.westernDigitLocale)
                 }
             }
         }

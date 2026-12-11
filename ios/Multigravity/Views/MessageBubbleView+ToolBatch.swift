@@ -1175,10 +1175,8 @@ private struct DesktopThinkingStepRowView: View {
                             .pulsingOpacity(isActive: isRunning, minOpacity: 0.55, period: 2.4)
                             .lineLimit(1)
 
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 9.5, weight: .medium))
+                        AccordionChevronImage(isExpanded: isExpanded, size: 9.5, weight: .medium)
                             .foregroundColor(.secondary.opacity(0.65))
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
 
                         Spacer(minLength: 0)
@@ -1822,10 +1820,8 @@ private struct DesktopToolStepRowView: View {
             }
 
             if isExpandable {
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 9.5, weight: .medium))
+                AccordionChevronImage(isExpanded: isExpanded, size: 9.5, weight: .medium)
                     .foregroundColor(.secondary.opacity(0.65))
-                    .rotationEffect(.degrees(isExpanded ? 90 : 0))
                     .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
             }
 
@@ -2013,10 +2009,8 @@ extension MessageBubbleView {
                             .lineLimit(1)
                             .truncationMode(.tail)
 
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 10, weight: .medium))
+                        AccordionChevronImage(isExpanded: isExpanded, size: 10, weight: .medium)
                             .foregroundColor(.secondary.opacity(0.65))
-                            .rotationEffect(.degrees(isExpanded ? 90 : 0))
                             .animation(.snappy(duration: 0.22, extraBounce: 0), value: isExpanded)
 
                         Spacer(minLength: 0)

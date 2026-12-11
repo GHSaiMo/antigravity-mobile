@@ -331,9 +331,9 @@ public nonisolated enum ErrorDiagnostics {
         } else if guide.category == .generic {
             let clean = stripLeadingErrorCodeTag(cleanRaw)
             if clean.isEmpty || clean.lowercased() == "http \(statusCode)" {
-                result = String(localized: "请求异常（HTTP \(statusCode)），请稍后重试或点击查看排查")
+                result = String(localized: "请求异常（HTTP \(statusCode)），请稍后重试或点击查看排查", locale: AppUILanguage.westernDigitLocale)
             } else {
-                result = String(localized: "请求异常（HTTP \(statusCode)）：\(clean)")
+                result = String(localized: "请求异常（HTTP \(statusCode)）：\(clean)", locale: AppUILanguage.westernDigitLocale)
             }
         } else {
             result = "\(guide.title)（HTTP \(statusCode)）"

@@ -1097,8 +1097,9 @@ private fun DesktopThinkingStepRow(
         if (anyTr) mapped.joinToString("\n\n") else text
     }
 
+    val thinkIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val chevronAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
+        targetValue = if (isExpanded) (if (thinkIsRtl) -90f else 90f) else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
         label = "desktopThinkChevron"
     )
@@ -1318,8 +1319,9 @@ private fun DesktopToolStepRow(
             isTranslatingBody = false
         }
     }
+    val stepIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val chevronAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
+        targetValue = if (isExpanded) (if (stepIsRtl) -90f else 90f) else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
         label = "desktopStepChevron"
     )
@@ -1436,21 +1438,25 @@ private fun DesktopToolStepRow(
                 }
 
                 if (detail.hasDiffStats == true || (detail.additions ?: 0) > 0 || (detail.deletions ?: 0) > 0) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = "+${detail.additions ?: 0}",
-                            color = Color(0xFF22C55E),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace
-                        )
-                        Text(
-                            text = "-${detail.deletions ?: 0}",
-                            color = Color(0xFFEF4444),
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            fontFamily = FontFamily.Monospace
-                        )
+                    CompositionLocalProvider(
+                        androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "+${detail.additions ?: 0}",
+                                color = Color(0xFF22C55E),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Text(
+                                text = "-${detail.deletions ?: 0}",
+                                color = Color(0xFFEF4444),
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                fontFamily = FontFamily.Monospace
+                            )
+                        }
                     }
                 }
             } else if (norm.title.isNotEmpty()) {
@@ -1820,8 +1826,9 @@ fun ToolStepCollapseCard(
         )
     }
 
+    val batchIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
     val chevronAngle by animateFloatAsState(
-        targetValue = if (isExpanded) 90f else 0f,
+        targetValue = if (isExpanded) (if (batchIsRtl) -90f else 90f) else 0f,
         animationSpec = spring(dampingRatio = 0.85f, stiffness = Spring.StiffnessMedium),
         label = "completedToolChevron"
     )

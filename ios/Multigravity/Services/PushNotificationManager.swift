@@ -269,7 +269,7 @@ public final class PushNotificationManager: NSObject {
         if count == 0 {
             return String(localized: "全部关闭")
         }
-        return String(localized: "已开 \(count)/\(total)")
+        return String(localized: "已开 \(count)/\(total)", locale: AppUILanguage.westernDigitLocale)
     }
 
     /// Cascade currently visible on screen; foreground notifications for this exact cascade are suppressed

@@ -296,12 +296,10 @@ public struct WorkflowStageCardView: View {
                                 HStack(spacing: 4) {
                                     Image(systemName: "terminal")
                                         .font(.system(size: 10))
-                                    Text(isLogsExpanded ? String(localized: "收起日志输出") : String(localized: "展开执行日志 (\(currentLogs.count) 行)"))
+                                    Text(isLogsExpanded ? String(localized: "收起日志输出") : String(localized: "展开执行日志 (\(currentLogs.count) 行)", locale: AppUILanguage.westernDigitLocale))
                                         .font(.system(size: 11, weight: .semibold))
                                     Spacer()
-                                    Image(systemName: "chevron.right")
-                                        .font(.system(size: 9, weight: .bold))
-                                        .rotationEffect(.degrees(isLogsExpanded ? 90 : 0))
+                                    AccordionChevronImage(isExpanded: isLogsExpanded, size: 9, weight: .bold)
                                 }
                                 .foregroundColor(.secondary)
                             }

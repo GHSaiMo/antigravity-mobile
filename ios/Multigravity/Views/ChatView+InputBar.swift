@@ -2049,7 +2049,7 @@ private struct ChatExpandedComposerOverlay: View {
                     Spacer(minLength: 4)
 
                     if !viewModel.inputText.isEmpty {
-                        Text(String(localized: "\(viewModel.inputText.count) 字"))
+                        Text(String(localized: "\(viewModel.inputText.count) 字", locale: AppUILanguage.westernDigitLocale))
                             .font(.system(size: 11.5).monospacedDigit())
                             .foregroundStyle(.secondary)
                             .fixedSize()
@@ -3737,13 +3737,13 @@ private struct DraftConflictBannerHost: View {
             .replacingOccurrences(of: "\n", with: " ")
         let attCount = conflict.remoteDraft.attachments.count
         if !trimmed.isEmpty && attCount > 0 {
-            return String(localized: "\(trimmed) · \(attCount) 项附件")
+            return String(localized: "\(trimmed) · \(attCount) 项附件", locale: AppUILanguage.westernDigitLocale)
         }
         if !trimmed.isEmpty {
             return trimmed
         }
         if attCount > 0 {
-            return String(localized: "包含 \(attCount) 项附件")
+            return String(localized: "包含 \(attCount) 项附件", locale: AppUILanguage.westernDigitLocale)
         }
         return nil
     }

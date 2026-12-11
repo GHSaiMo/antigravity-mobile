@@ -78,9 +78,9 @@ public struct ExternalPushChannelEditorSheet: View {
         let count = draft.selectedEvents.count
         let total = ExternalPushEventKey.allCases.count
         if count == total {
-            return String(localized: "已选 \(count)/\(total)（全部）")
+            return String(localized: "已选 \(count)/\(total)（全部）", locale: AppUILanguage.westernDigitLocale)
         }
-        return String(localized: "已选 \(count)/\(total)")
+        return String(localized: "已选 \(count)/\(total)", locale: AppUILanguage.westernDigitLocale)
     }
 
     public var body: some View {

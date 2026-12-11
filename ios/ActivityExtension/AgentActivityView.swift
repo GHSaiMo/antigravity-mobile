@@ -47,6 +47,7 @@ public struct AgentActivityWidget: Widget {
             // Routes .small (CarPlay Dashboard / Apple Watch Smart Stack) vs .medium (iPhone Lock Screen)
             AgentActivityPresentationView(context: context)
                 .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
+                .applyWidgetWesternDigits()
                 .widgetURL(activityDeepLinkURL(for: context.attributes))
         } dynamicIsland: { context in
             let widgetDirection: LayoutDirection = isWidgetRTLLocale() ? .rightToLeft : .leftToRight
@@ -55,22 +56,26 @@ public struct AgentActivityWidget: Widget {
                 DynamicIslandExpandedRegion(.leading, priority: 1) {
                     AgentExpandedLeadingView(context: context)
                         .environment(\.layoutDirection, widgetDirection)
+                        .applyWidgetWesternDigits()
                 }
                 
                 DynamicIslandExpandedRegion(.trailing) {
                     expandedTrailingView(context: context)
                         .environment(\.layoutDirection, widgetDirection)
+                        .applyWidgetWesternDigits()
                 }
                 
                 DynamicIslandExpandedRegion(.bottom) {
                     AgentExpandedBottomView(context: context)
                         .environment(\.layoutDirection, widgetDirection)
+                        .applyWidgetWesternDigits()
                 }
             } compactLeading: {
                 compactLeadingView(context: context)
             } compactTrailing: {
                 compactTrailingView(context: context)
                     .environment(\.layoutDirection, widgetDirection)
+                    .applyWidgetWesternDigits()
             } minimal: {
                 minimalView(context: context)
             }
@@ -481,7 +486,7 @@ private struct AgentSmallActivityView: View {
         case "CANCELLED":
             return String(localized: "已停止")
         default:
-            return String(localized: "第 \(context.state.stepCount) 步")
+            return String(localized: "第 \(context.state.stepCount) 步", locale: widgetWesternDigitLocale())
         }
     }
 
@@ -523,9 +528,9 @@ private struct AgentSmallActivityView: View {
             return trimmedAction
         }
         if context.state.status == "COMPLETED" {
-            return String(localized: "任务已完成 · 共 \(context.state.stepCount) 步")
+            return String(localized: "任务已完成 · 共 \(context.state.stepCount) 步", locale: widgetWesternDigitLocale())
         }
-        return String(localized: "正在执行第 \(context.state.stepCount) 步")
+        return String(localized: "正在执行第 \(context.state.stepCount) 步", locale: widgetWesternDigitLocale())
     }
 
     @ViewBuilder
@@ -1006,7 +1011,7 @@ private func hiddenLiveActivitySummaryText(
     }
     if state.runningTaskCount > 1 {
         let count = state.runningTaskCount
-        return String(localized: "\(count) 个后台任务运行中 · 轻点查看")
+        return String(localized: "\(count) 个后台任务运行中 · 轻点查看", locale: widgetWesternDigitLocale())
     }
     if state.runningTaskCount == 1 {
         return String(localized: "后台任务运行中 · 轻点查看")

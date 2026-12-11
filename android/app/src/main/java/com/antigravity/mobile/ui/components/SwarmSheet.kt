@@ -1406,21 +1406,22 @@ private fun BoardMessageRowNative(
             modifier = Modifier.weight(1f),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            val swarmIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Text(
-                    text = "@${msg.agent}",
+                    text = "\u2066@${msg.agent}\u2069",
                     fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = SwarmColors.ink(isDark)
                 )
 
                 if (targets.isNotEmpty()) {
-                    Text(text = "→", fontSize = 12.sp, color = SwarmColors.faint(isDark))
+                    Text(text = if (swarmIsRtl) "←" else "→", fontSize = 12.sp, color = SwarmColors.faint(isDark))
                     Text(
-                        text = targets.joinToString(" ") { "@$it" },
+                        text = targets.joinToString(" ") { "\u2066@$it\u2069" },
                         fontSize = 13.sp,
                         color = SwarmColors.muted(isDark),
                         maxLines = 1,

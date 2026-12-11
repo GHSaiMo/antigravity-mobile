@@ -149,6 +149,7 @@ fun WorkspaceQuickDrawerOverlay(
         }
 
         // Drawer panel — edge-to-edge vertically, clean surface without clipping border stroke
+        val drawerIsRtl = androidx.compose.ui.platform.LocalLayoutDirection.current == androidx.compose.ui.unit.LayoutDirection.Rtl
         Surface(
             modifier = Modifier
                 .align(Alignment.CenterStart)
@@ -157,6 +158,7 @@ fun WorkspaceQuickDrawerOverlay(
                 .offset { IntOffset(slideOffsetPx, 0) }
                 .draggable(
                     orientation = Orientation.Horizontal,
+                    reverseDirection = drawerIsRtl,
                     state = rememberDraggableState { delta ->
                         scope.launch {
                             val next = (progress.value + delta / drawerWidthPx).coerceIn(0f, 1f)

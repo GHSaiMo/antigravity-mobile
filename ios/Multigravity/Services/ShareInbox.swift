@@ -356,7 +356,7 @@ public final class ShareInbox {
                     size: oversizedBytes,
                     url: url,
                     isImage: isImage,
-                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)")
+                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
                 ))
                 continue
             }
@@ -374,7 +374,7 @@ public final class ShareInbox {
                     size: preSize,
                     url: url,
                     isImage: isImage,
-                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)")
+                    rejectReason: String(localized: "文件超过 \(mb)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
                 ))
                 continue
             }
@@ -410,7 +410,7 @@ public final class ShareInbox {
                 if size <= 0 { return String(localized: "文件为空：\(name)") }
                 if isImage {
                     return size > AttachmentRules.maxFileBytes
-                        ? String(localized: "文件超过 \(AttachmentRules.maxFileBytes / 1024 / 1024)MB：\(name)")
+                        ? String(localized: "文件超过 \(AttachmentRules.maxFileBytes / 1024 / 1024)MB：\(name)", locale: AppUILanguage.westernDigitLocale)
                         : nil
                 }
                 return AttachmentRules.validate(name: name, size: size, existing: [])
