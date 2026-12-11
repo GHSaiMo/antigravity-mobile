@@ -6,20 +6,24 @@ public struct WorkflowApprovalCardView: View {
     public let interaction: PendingInteraction
     public let isSubmitting: Bool
     public let onSubmit: (String, String?) -> Void
+    public let onEditingChange: ((Bool) -> Void)?
     
     @State private var isCodeExpanded: Bool = false
     @State private var isScriptCopied: Bool = false
     @State private var showFeedbackInput: Bool = false
     @State private var feedbackText: String = ""
+    @FocusState private var isFeedbackFocused: Bool
     
     public init(
         interaction: PendingInteraction,
         isSubmitting: Bool,
-        onSubmit: @escaping (String, String?) -> Void
+        onSubmit: @escaping (String, String?) -> Void,
+        onEditingChange: ((Bool) -> Void)? = nil
     ) {
         self.interaction = interaction
         self.isSubmitting = isSubmitting
         self.onSubmit = onSubmit
+        self.onEditingChange = onEditingChange
     }
     
     private var approval: WorkflowApprovalDetails? {
@@ -250,8 +254,10 @@ public struct WorkflowApprovalCardView: View {
                         TextField("例如：请减少并发数，先审查 auth 模块...", text: $feedbackText)
                             .font(.system(size: 12.5))
                             .textFieldStyle(.roundedBorder)
+                            .focused($isFeedbackFocused)
                         
                         Button(action: {
+                            isFeedbackFocused = false
                             onSubmit("5", feedbackText.isEmpty ? String(localized: "用户拒绝执行该工作流") : feedbackText)
                         }) {
                             Text("发送打回")
@@ -363,5 +369,17 @@ public struct WorkflowApprovalCardView: View {
                 .stroke(Color.indigo.opacity(0.35), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 3)
+        .onChange(of: isFeedbackFocused) { _, focused in
+            onEditingChange?(focused)
+        }
+        .onChange(of: showFeedbackInput) { _, showing in
+            if !showing {
+                isFeedbackFocused = false
+                onEditingChange?(false)
+            }
+        }
+        .onDisappear {
+            onEditingChange?(false)
+        }
     }
 }

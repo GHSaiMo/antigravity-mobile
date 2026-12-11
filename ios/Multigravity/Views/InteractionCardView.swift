@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 private struct OptionsHeightKey: PreferenceKey {
@@ -15,13 +16,23 @@ private struct HeaderHeightKey: PreferenceKey {
 }
 
 public struct InteractionCardView: View {
+    private enum WriteInDictationTarget: Equatable {
+        case single
+        case multi(Int)
+    }
+
     public let interaction: PendingInteraction
+    public let cascadeId: String
     public let isSubmitting: Bool
     public let maxAvailableHeight: CGFloat?
     public let onSubmit: (String, String?, String?, [QuestionResponse]?) -> Void
     public let onSkip: ([QuestionResponse]?) -> Void
     public let onIgnore: (() -> Void)?
     public let onToggleExpand: (@MainActor @Sendable (Bool) -> Void)?
+    public let onEditingWriteInChange: ((Bool) -> Void)?
+    public let onWillStartDictation: (() -> Void)?
+    public let onDictationError: ((String) -> Void)?
+    public let onMicrophonePermissionDenied: (() -> Void)?
     
     @State private var selectedOptionId: String
     @State private var writeInText: String = ""
@@ -31,6 +42,10 @@ public struct InteractionCardView: View {
     @FocusState private var focusedMultiQuestionIndex: Int?
     @State private var pendingAutoFocusSingleWriteIn: Bool = false
     @State private var pendingAutoFocusQuestionIndex: Int? = nil
+    @State private var dictationManager = AudioDictationManager()
+    @State private var activeDictationTarget: WriteInDictationTarget? = nil
+    @State private var isFlushingDictationBeforeSubmit: Bool = false
+    @State private var scrollToWriteInTask: Task<Void, Never>? = nil
     
     // Single-question multi-select state
     @State private var singleMultiSelectedIds: Set<String> = []
@@ -183,6 +198,47 @@ public struct InteractionCardView: View {
         }
     }
 
+    private var isBusySubmitting: Bool {
+        isSubmitting || isFlushingDictationBeforeSubmit
+    }
+
+    private var isAnyWriteInFocused: Bool {
+        isSingleWriteInFocused || focusedMultiQuestionIndex != nil
+    }
+
+    private var isDictatingWriteIn: Bool {
+        dictationManager.isDictating || dictationManager.isFinalizing
+    }
+
+    private var isActivelyEditingWriteIn: Bool {
+        isAnyWriteInFocused || isDictatingWriteIn
+    }
+
+    private var isCompactEditingViewport: Bool {
+        isActivelyEditingWriteIn && effectiveAvailableHeight < 260
+    }
+
+    private var canUseWriteInDictation: Bool {
+        !settings.isDemoMode && settings.gatewayURL != nil && !VoiceCallManager.shared.isInCall
+    }
+
+    private var activeScrollWriteInId: String? {
+        if let qIdx = focusedMultiQuestionIndex {
+            return "write_in_q_\(qIdx)"
+        }
+        if isSingleWriteInFocused {
+            return "write_in_single"
+        }
+        switch activeDictationTarget {
+        case .multi(let qIdx):
+            return "write_in_q_\(qIdx)"
+        case .single:
+            return "write_in_single"
+        case nil:
+            return nil
+        }
+    }
+
     private var effectiveAvailableHeight: CGFloat {
         if let maxAvailableHeight, maxAvailableHeight > 0 {
             return maxAvailableHeight
@@ -190,26 +246,29 @@ public struct InteractionCardView: View {
         return 380
     }
 
-    /// 卡片固定壳层高度（顶栏 + 底部按钮栏 + 内外边距与分割线）
+    /// 卡片固定壳层高度（顶栏 + 听写状态栏 + 底部按钮栏 + 内外边距与分割线）
     private var fixedChromeHeight: CGFloat {
-        max(headerHeight, 28) + 96
+        let baseChrome: CGFloat = isCompactEditingViewport ? 88 : 104
+        let dictationBarHeight: CGFloat = dictationManager.isDictating ? 38 : 0
+        return max(headerHeight, 26) + baseChrome + dictationBarHeight
     }
 
     private var maxCardCollapsedHeight: CGFloat {
-        let preferred = min(440, max(260, effectiveAvailableHeight * 0.56))
-        return min(max(180, effectiveAvailableHeight - 16), preferred)
+        let ceiling = max(120, effectiveAvailableHeight - 12)
+        let preferred = min(440, max(220, effectiveAvailableHeight * 0.56))
+        return min(ceiling, preferred)
     }
 
     private var maxCardExpandedHeight: CGFloat {
-        max(maxCardCollapsedHeight, effectiveAvailableHeight - 16)
-    }
-
-    private var maxScrollCollapsedHeight: CGFloat {
-        max(72, maxCardCollapsedHeight - fixedChromeHeight)
+        max(120, effectiveAvailableHeight - 12)
     }
 
     private var maxScrollExpandedHeight: CGFloat {
-        max(maxScrollCollapsedHeight, maxCardExpandedHeight - fixedChromeHeight)
+        max(48, maxCardExpandedHeight - fixedChromeHeight)
+    }
+
+    private var maxScrollCollapsedHeight: CGFloat {
+        min(maxScrollExpandedHeight, max(48, maxCardCollapsedHeight - fixedChromeHeight))
     }
 
     private var exceedsCollapsedHeight: Bool {
@@ -217,11 +276,16 @@ public struct InteractionCardView: View {
     }
 
     private var canExpand: Bool {
-        isExpanded || (exceedsCollapsedHeight && maxScrollExpandedHeight > maxScrollCollapsedHeight + 24)
+        guard !isActivelyEditingWriteIn else { return false }
+        return isExpanded || (exceedsCollapsedHeight && maxScrollExpandedHeight > maxScrollCollapsedHeight + 24)
+    }
+
+    private var isAutoExpandedForEditing: Bool {
+        isExpanded || isActivelyEditingWriteIn
     }
 
     private var targetScrollHeight: CGFloat {
-        let maxH = isExpanded ? maxScrollExpandedHeight : maxScrollCollapsedHeight
+        let maxH = isAutoExpandedForEditing ? maxScrollExpandedHeight : maxScrollCollapsedHeight
         if scrollContentHeight > 0 {
             return min(scrollContentHeight, maxH)
         }
@@ -232,20 +296,30 @@ public struct InteractionCardView: View {
     
     public init(
         interaction: PendingInteraction,
+        cascadeId: String = "",
         isSubmitting: Bool,
         maxAvailableHeight: CGFloat? = nil,
         onSubmit: @escaping (String, String?, String?, [QuestionResponse]?) -> Void,
         onSkip: @escaping ([QuestionResponse]?) -> Void,
         onIgnore: (() -> Void)? = nil,
-        onToggleExpand: (@MainActor @Sendable (Bool) -> Void)? = nil
+        onToggleExpand: (@MainActor @Sendable (Bool) -> Void)? = nil,
+        onEditingWriteInChange: ((Bool) -> Void)? = nil,
+        onWillStartDictation: (() -> Void)? = nil,
+        onDictationError: ((String) -> Void)? = nil,
+        onMicrophonePermissionDenied: (() -> Void)? = nil
     ) {
         self.interaction = interaction
+        self.cascadeId = cascadeId
         self.isSubmitting = isSubmitting
         self.maxAvailableHeight = maxAvailableHeight
         self.onSubmit = onSubmit
         self.onSkip = onSkip
         self.onIgnore = onIgnore
         self.onToggleExpand = onToggleExpand
+        self.onEditingWriteInChange = onEditingWriteInChange
+        self.onWillStartDictation = onWillStartDictation
+        self.onDictationError = onDictationError
+        self.onMicrophonePermissionDenied = onMicrophonePermissionDenied
         
         let defaultFallback = (interaction.hasWriteIn == true) ? "__write_in__" : "1"
         let initialSelectedId = interaction.defaultOptionId ?? interaction.options.first?.id ?? defaultFallback
@@ -421,6 +495,143 @@ public struct InteractionCardView: View {
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
     }
 
+    private func stopWriteInDictation() {
+        if dictationManager.isDictating || dictationManager.isFinalizing {
+            dictationManager.stop()
+        }
+        activeDictationTarget = nil
+    }
+
+    private func handleToggleWriteInDictation(
+        target: WriteInDictationTarget,
+        optionId: String,
+        isMulti: Bool
+    ) {
+        guard !isBusySubmitting, canUseWriteInDictation else { return }
+
+        if dictationManager.isDictating && activeDictationTarget == target {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            stopWriteInDictation()
+            return
+        }
+
+        if dictationManager.isDictating || dictationManager.isFinalizing {
+            dictationManager.stop()
+        }
+
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        withAnimation(.easeInOut(duration: 0.15)) {
+            switch target {
+            case .single:
+                if isMulti {
+                    singleWriteInActive = true
+                } else {
+                    selectedOptionId = optionId
+                }
+            case .multi(let qIdx):
+                if isMulti {
+                    writeInActiveByQuestion[qIdx] = true
+                } else {
+                    selectedOptionsByQuestion[qIdx] = optionId
+                }
+            }
+        }
+
+        requestMicPermissionAndBeginDictation(for: target)
+    }
+
+    private func requestMicPermissionAndBeginDictation(for target: WriteInDictationTarget) {
+        if #available(iOS 17.0, *) {
+            switch AVAudioApplication.shared.recordPermission {
+            case .granted:
+                beginWriteInDictation(for: target)
+            case .undetermined:
+                AVAudioApplication.requestRecordPermission { granted in
+                    Task { @MainActor in
+                        if granted {
+                            beginWriteInDictation(for: target)
+                        } else {
+                            onMicrophonePermissionDenied?()
+                        }
+                    }
+                }
+            case .denied:
+                onMicrophonePermissionDenied?()
+            @unknown default:
+                beginWriteInDictation(for: target)
+            }
+        } else {
+            let session = AVAudioSession.sharedInstance()
+            switch session.recordPermission {
+            case .granted:
+                beginWriteInDictation(for: target)
+            case .undetermined:
+                session.requestRecordPermission { granted in
+                    Task { @MainActor in
+                        if granted {
+                            beginWriteInDictation(for: target)
+                        } else {
+                            onMicrophonePermissionDenied?()
+                        }
+                    }
+                }
+            case .denied:
+                onMicrophonePermissionDenied?()
+            @unknown default:
+                beginWriteInDictation(for: target)
+            }
+        }
+    }
+
+    private func beginWriteInDictation(for target: WriteInDictationTarget) {
+        guard let gwUrl = settings.gatewayURL else { return }
+        onWillStartDictation?()
+        activeDictationTarget = target
+        let initialText: String = {
+            switch target {
+            case .single:
+                return writeInText
+            case .multi(let qIdx):
+                return writeInByQuestion[qIdx] ?? ""
+            }
+        }()
+        dictationManager.start(
+            cascadeId: cascadeId,
+            baseURL: gwUrl,
+            initialText: initialText,
+            onTranscriptUpdate: { fullText in
+                switch target {
+                case .single:
+                    writeInText = fullText
+                case .multi(let qIdx):
+                    writeInByQuestion[qIdx] = fullText
+                }
+            },
+            onError: { err in
+                activeDictationTarget = nil
+                onDictationError?(err)
+            }
+        )
+        if dictationManager.isDictating {
+            dismissKeyboard()
+        }
+    }
+
+    private func scheduleScrollToWriteIn(_ targetId: String, proxy: ScrollViewProxy, includeKeyboardSettle: Bool) {
+        scrollToWriteInTask?.cancel()
+        withAnimation(.easeOut(duration: 0.18)) {
+            proxy.scrollTo(targetId, anchor: .bottom)
+        }
+        guard includeKeyboardSettle else { return }
+        scrollToWriteInTask = Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 280_000_000)
+            guard !Task.isCancelled, activeScrollWriteInId == targetId else { return }
+            withAnimation(.easeOut(duration: 0.2)) {
+                proxy.scrollTo(targetId, anchor: .bottom)
+            }
+        }
+    }
+
     private func toggleExpansion() {
         dismissKeyboard()
         UISelectionFeedbackGenerator().selectionChanged()
@@ -431,7 +642,9 @@ public struct InteractionCardView: View {
     }
     
     private func handleSkip() {
+        stopWriteInDictation()
         dismissKeyboard()
+        onEditingWriteInChange?(false)
         if hasMultipleQuestions, let questions = interaction.questions {
             let responses = questions.enumerated().map { idx, _ in
                 QuestionResponse(questionIndex: idx, selectedOptionIds: [], writeInResponse: "", skipped: true)
@@ -443,8 +656,35 @@ public struct InteractionCardView: View {
     }
     
     private func handleSubmit() {
+        guard canSubmit, !isBusySubmitting else { return }
+        if dictationManager.isDictating || dictationManager.isFinalizing {
+            let target = activeDictationTarget
+            isFlushingDictationBeforeSubmit = true
+            Task { @MainActor in
+                let flushed = await dictationManager.stopAndFlush()
+                if !flushed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                    switch target {
+                    case .single:
+                        writeInText = flushed
+                    case .multi(let qIdx):
+                        writeInByQuestion[qIdx] = flushed
+                    case nil:
+                        break
+                    }
+                }
+                activeDictationTarget = nil
+                isFlushingDictationBeforeSubmit = false
+                performSubmitNow()
+            }
+            return
+        }
+        performSubmitNow()
+    }
+
+    private func performSubmitNow() {
         guard canSubmit else { return }
         dismissKeyboard()
+        onEditingWriteInChange?(false)
         if hasMultipleQuestions, let questions = interaction.questions {
             let responses = questions.enumerated().map { idx, q -> QuestionResponse in
                 if q.isMultiSelect == true {
@@ -545,7 +785,7 @@ public struct InteractionCardView: View {
                             .font(.system(size: 14.5, weight: .semibold))
                             .foregroundColor(.primary)
                             .lineSpacing(2.5)
-                            .lineLimit(3)
+                            .lineLimit(isCompactEditingViewport ? 1 : (isActivelyEditingWriteIn ? 2 : 3))
                             .multilineTextAlignment(.leading)
                             .fixedSize(horizontal: false, vertical: true)
                         multiSelectBadgeView
@@ -556,7 +796,7 @@ public struct InteractionCardView: View {
                     .font(.system(size: 14.5, weight: .semibold))
                     .foregroundColor(.primary)
                     .lineSpacing(2.5)
-                    .lineLimit(3)
+                    .lineLimit(isCompactEditingViewport ? 1 : (isActivelyEditingWriteIn ? 2 : 3))
                     .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
             }
@@ -594,7 +834,9 @@ public struct InteractionCardView: View {
         )
         .contentShape(Rectangle())
         .onTapGesture {
-            if canExpand {
+            if isAnyWriteInFocused {
+                dismissKeyboard()
+            } else if canExpand {
                 toggleExpansion()
             }
         }
@@ -825,6 +1067,58 @@ public struct InteractionCardView: View {
     }
     
     @ViewBuilder
+    private func writeInVoiceButton(
+        isSelected: Bool,
+        isActive: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            ZStack {
+                Circle()
+                    .fill(isActive ? Color.red : (isSelected ? Color.indigo.opacity(0.14) : Color(uiColor: .tertiarySystemFill)))
+                    .frame(width: 26, height: 26)
+                    .scaleEffect(isActive ? 1.06 : 1.0)
+                    .animation(.spring(response: 0.22, dampingFraction: 0.72), value: isActive)
+
+                Image(systemName: isActive ? "stop.fill" : "mic")
+                    .font(.system(size: isActive ? 9.5 : 12.5, weight: .semibold))
+                    .foregroundColor(isActive ? .white : (isSelected ? .indigo : .secondary))
+            }
+            .padding(2)
+            .contentShape(Circle())
+        }
+        .buttonStyle(.plain)
+        .disabled(isBusySubmitting)
+        .accessibilityLabel(isActive ? String(localized: "停止语音听写") : String(localized: "开始语音听写"))
+    }
+
+    @ViewBuilder
+    private var writeInDictationActiveBar: some View {
+        if dictationManager.isDictating {
+            HStack(spacing: 8) {
+                Circle()
+                    .fill(Color.red)
+                    .frame(width: 7, height: 7)
+                Text(String(localized: "语音输入"))
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundColor(.primary)
+                Spacer()
+                Button(String(localized: "完成")) {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    stopWriteInDictation()
+                }
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundColor(.indigo)
+                .buttonStyle(.plain)
+            }
+            .padding(.horizontal, 10)
+            .padding(.vertical, 6)
+            .background(Color.red.opacity(0.1))
+            .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+    }
+
+    @ViewBuilder
     private func multiQuestionSection(qIdx: Int, q: InteractionQuestion) -> some View {
         let opts = displayOptions(for: q)
         let isMulti = (q.isMultiSelect == true)
@@ -872,15 +1166,18 @@ public struct InteractionCardView: View {
                         ? (isSelected ? "checkmark.square.fill" : "square")
                         : (isSelected ? "largecircle.fill.circle" : "circle")
                     let toggleWriteInOff = {
-                        guard !isSubmitting else { return }
+                        guard !isBusySubmitting else { return }
                         UISelectionFeedbackGenerator().selectionChanged()
+                        if activeDictationTarget == .multi(qIdx) {
+                            stopWriteInDictation()
+                        }
                         withAnimation(.easeInOut(duration: 0.15)) {
                             writeInActiveByQuestion[qIdx] = false
                         }
                         dismissKeyboard()
                     }
                     let handleOptionTap = {
-                        guard !isSubmitting else { return }
+                        guard !isBusySubmitting else { return }
                         if canToggleWriteInOff {
                             focusedMultiQuestionIndex = qIdx
                             return
@@ -908,6 +1205,9 @@ public struct InteractionCardView: View {
                             }
                         } else {
                             let wasAlreadySelected = isSelected
+                            if !isWriteIn && activeDictationTarget == .multi(qIdx) {
+                                stopWriteInDictation()
+                            }
                             withAnimation(.easeInOut(duration: 0.15)) {
                                 selectedOptionsByQuestion[qIdx] = option.id
                             }
@@ -922,7 +1222,7 @@ public struct InteractionCardView: View {
                         }
                     }
                     let handleAccessoryTap = {
-                        guard !isSubmitting else { return }
+                        guard !isBusySubmitting else { return }
                         if canToggleWriteInOff {
                             toggleWriteInOff()
                         } else {
@@ -956,8 +1256,9 @@ public struct InteractionCardView: View {
                             )
                             .font(.system(size: 12.5, weight: .regular))
                             .foregroundColor(.primary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .disabled(isSubmitting)
+                            .lineLimit(1...6)
+                            .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                            .disabled(isBusySubmitting)
                             .focused($focusedMultiQuestionIndex, equals: qIdx)
                             .onAppear {
                                 if pendingAutoFocusQuestionIndex == qIdx {
@@ -973,6 +1274,21 @@ public struct InteractionCardView: View {
                                 .lineSpacing(2)
                                 .multilineTextAlignment(.leading)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+
+                        if isWriteIn && canUseWriteInDictation {
+                            writeInVoiceButton(
+                                isSelected: isSelected,
+                                isActive: dictationManager.isDictating && activeDictationTarget == .multi(qIdx),
+                                action: {
+                                    handleToggleWriteInDictation(
+                                        target: .multi(qIdx),
+                                        optionId: option.id,
+                                        isMulti: isMulti
+                                    )
+                                }
+                            )
+                            .padding(.top, -3)
                         }
                         
                         Image(systemName: indicatorName)
@@ -998,7 +1314,8 @@ public struct InteractionCardView: View {
                     )
                     .contentShape(Rectangle())
                     .onTapGesture(perform: handleOptionTap)
-                    .accessibilityElement(children: .combine)
+                    .id(isWriteIn ? "write_in_q_\(qIdx)" : "opt_q_\(qIdx)_\(option.id)")
+                    .accessibilityElement(children: (isWriteIn && (isSelected || canUseWriteInDictation)) ? .contain : .combine)
                     .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
                 }
             }
@@ -1024,15 +1341,18 @@ public struct InteractionCardView: View {
                     ? (isSelected ? "checkmark.square.fill" : "square")
                     : (isSelected ? "largecircle.fill.circle" : "circle")
                 let toggleSingleWriteInOff = {
-                    guard !isSubmitting else { return }
+                    guard !isBusySubmitting else { return }
                     UISelectionFeedbackGenerator().selectionChanged()
+                    if activeDictationTarget == .single {
+                        stopWriteInDictation()
+                    }
                     withAnimation(.easeInOut(duration: 0.15)) {
                         singleWriteInActive = false
                     }
                     dismissKeyboard()
                 }
                 let handleSingleOptionTap = {
-                    guard !isSubmitting else { return }
+                    guard !isBusySubmitting else { return }
                     if canToggleWriteInOff {
                         isSingleWriteInFocused = true
                         return
@@ -1056,6 +1376,9 @@ public struct InteractionCardView: View {
                         }
                     } else {
                         let wasAlreadySelected = isSelected
+                        if !isWriteIn && activeDictationTarget == .single {
+                            stopWriteInDictation()
+                        }
                         withAnimation(.easeInOut(duration: 0.15)) {
                             selectedOptionId = option.id
                         }
@@ -1070,7 +1393,7 @@ public struct InteractionCardView: View {
                     }
                 }
                 let handleSingleAccessoryTap = {
-                    guard !isSubmitting else { return }
+                    guard !isBusySubmitting else { return }
                     if canToggleWriteInOff {
                         toggleSingleWriteInOff()
                     } else {
@@ -1100,8 +1423,9 @@ public struct InteractionCardView: View {
                         )
                         .font(.system(size: 13, weight: .regular))
                         .foregroundColor(.primary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .disabled(isSubmitting)
+                        .lineLimit(1...6)
+                        .frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
+                        .disabled(isBusySubmitting)
                         .focused($isSingleWriteInFocused)
                         .onAppear {
                             if pendingAutoFocusSingleWriteIn {
@@ -1116,6 +1440,21 @@ public struct InteractionCardView: View {
                             .lineSpacing(2)
                             .multilineTextAlignment(.leading)
                             .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    if isWriteIn && canUseWriteInDictation {
+                        writeInVoiceButton(
+                            isSelected: isSelected,
+                            isActive: dictationManager.isDictating && activeDictationTarget == .single,
+                            action: {
+                                handleToggleWriteInDictation(
+                                    target: .single,
+                                    optionId: option.id,
+                                    isMulti: isMulti
+                                )
+                            }
+                        )
+                        .padding(.top, -3)
                     }
                     
                     Image(systemName: indicatorName)
@@ -1141,7 +1480,8 @@ public struct InteractionCardView: View {
                 )
                 .contentShape(Rectangle())
                 .onTapGesture(perform: handleSingleOptionTap)
-                .accessibilityElement(children: .combine)
+                .id(isWriteIn ? "write_in_single" : "opt_single_\(option.id)")
+                .accessibilityElement(children: (isWriteIn && (isSelected || canUseWriteInDictation)) ? .contain : .combine)
                 .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             }
         }
@@ -1154,6 +1494,9 @@ public struct InteractionCardView: View {
                 if let onIgnore {
                     Button {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        stopWriteInDictation()
+                        dismissKeyboard()
+                        onEditingWriteInChange?(false)
                         onIgnore()
                     } label: {
                         Text(String(localized: "忽略"))
@@ -1165,7 +1508,7 @@ public struct InteractionCardView: View {
                             .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     }
                     .buttonStyle(.plain)
-                    .disabled(isSubmitting)
+                    .disabled(isBusySubmitting)
                 }
 
                 Button(action: handleSkip) {
@@ -1178,11 +1521,11 @@ public struct InteractionCardView: View {
                         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 }
                 .buttonStyle(.plain)
-                .disabled(isSubmitting)
+                .disabled(isBusySubmitting)
                 
                 Button(action: handleSubmit) {
                     HStack(spacing: 5) {
-                        if isSubmitting {
+                        if isBusySubmitting {
                             ProgressView()
                                 .tint(.white)
                                 .scaleEffect(0.8)
@@ -1199,7 +1542,7 @@ public struct InteractionCardView: View {
                     .shadow(color: canSubmit ? Color.blue.opacity(0.3) : .clear, radius: 3, x: 0, y: 1.5)
                 }
                 .buttonStyle(.plain)
-                .disabled(isSubmitting || !canSubmit)
+                .disabled(isBusySubmitting || !canSubmit)
             }
         }
         .padding(.top, 2)
@@ -1212,67 +1555,91 @@ public struct InteractionCardView: View {
                 isSubmitting: isSubmitting,
                 onSubmit: { optionId, text in
                     onSubmit(optionId, text, interaction.target, nil)
-                }
+                },
+                onEditingChange: onEditingWriteInChange
             )
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
         } else {
-            let showBottomDivider = exceedsCollapsedHeight || (isExpanded && scrollContentHeight > maxScrollExpandedHeight + 2)
-            VStack(alignment: .leading, spacing: 8) {
+            let activeMaxScrollH = isAutoExpandedForEditing ? maxScrollExpandedHeight : maxScrollCollapsedHeight
+            let showBottomDivider = scrollContentHeight > activeMaxScrollH + 2
+            VStack(alignment: .leading, spacing: isCompactEditingViewport ? 6 : 8) {
                 headerView
                 
                 if isLongSingleQuestion {
                     Divider().opacity(0.45)
                 }
                 
-                ScrollView(.vertical, showsIndicators: exceedsCollapsedHeight || isExpanded) {
-                    VStack(alignment: .leading, spacing: 10) {
-                        if isLongSingleQuestion {
-                            Text(singleQuestionTitle)
-                                .font(.system(size: 13.5, weight: .medium))
-                                .foregroundColor(.primary)
-                                .lineSpacing(3)
-                                .multilineTextAlignment(.leading)
-                                .fixedSize(horizontal: false, vertical: true)
-                                .textSelection(.enabled)
-                                .frame(maxWidth: .infinity, alignment: .leading)
-                        }
-
-                        riskSummaryBannerView
-
-                        targetBoxView
-
-                        compactDiffPreviewView
-
-                        if hasMultipleQuestions, let questions = interaction.questions {
-                            VStack(alignment: .leading, spacing: 14) {
-                                ForEach(Array(questions.enumerated()), id: \.offset) { qIdx, q in
-                                    multiQuestionSection(qIdx: qIdx, q: q)
-                                }
+                ScrollViewReader { scrollProxy in
+                    ScrollView(.vertical, showsIndicators: showBottomDivider || isAutoExpandedForEditing) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            if isLongSingleQuestion {
+                                Text(singleQuestionTitle)
+                                    .font(.system(size: 13.5, weight: .medium))
+                                    .foregroundColor(.primary)
+                                    .lineSpacing(3)
+                                    .multilineTextAlignment(.leading)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .textSelection(.enabled)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
                             }
-                        } else {
-                            singleQuestionOptions
+
+                            riskSummaryBannerView
+
+                            targetBoxView
+
+                            compactDiffPreviewView
+
+                            if hasMultipleQuestions, let questions = interaction.questions {
+                                VStack(alignment: .leading, spacing: 14) {
+                                    ForEach(Array(questions.enumerated()), id: \.offset) { qIdx, q in
+                                        multiQuestionSection(qIdx: qIdx, q: q)
+                                    }
+                                }
+                            } else {
+                                singleQuestionOptions
+                            }
+                        }
+                        .padding(.vertical, 2)
+                        .background(
+                            GeometryReader { geo in
+                                Color.clear.preference(key: OptionsHeightKey.self, value: geo.size.height)
+                            }
+                        )
+                    }
+                    .scrollDismissesKeyboard(.interactively)
+                    .frame(height: targetScrollHeight)
+                    .onChange(of: activeScrollWriteInId) { _, targetId in
+                        guard let targetId else {
+                            scrollToWriteInTask?.cancel()
+                            scrollToWriteInTask = nil
+                            return
+                        }
+                        scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: true)
+                    }
+                    .onChange(of: effectiveAvailableHeight) { _, _ in
+                        if let targetId = activeScrollWriteInId {
+                            scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: false)
                         }
                     }
-                    .padding(.vertical, 2)
-                    .background(
-                        GeometryReader { geo in
-                            Color.clear.preference(key: OptionsHeightKey.self, value: geo.size.height)
+                    .onChange(of: scrollContentHeight) { _, _ in
+                        if let targetId = activeScrollWriteInId {
+                            scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: false)
                         }
-                    )
+                    }
                 }
-                .scrollDismissesKeyboard(.immediately)
-                .frame(height: targetScrollHeight)
                 
                 if showBottomDivider {
                     Divider().opacity(0.45)
                 }
+
+                writeInDictationActiveBar
                 
                 bottomActionBar
             }
             .frame(maxWidth: .infinity, alignment: .topLeading)
             .padding(.horizontal, 16)
-            .padding(.vertical, 12)
+            .padding(.vertical, isCompactEditingViewport ? 8 : 12)
             .background(Color(uiColor: .secondarySystemGroupedBackground))
             .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .overlay(
@@ -1283,6 +1650,7 @@ public struct InteractionCardView: View {
             .padding(.horizontal, 12)
             .padding(.bottom, 6)
             .animation(.spring(response: 0.35, dampingFraction: 0.82), value: isExpanded)
+            .animation(.easeInOut(duration: 0.18), value: dictationManager.isDictating)
             .onPreferenceChange(OptionsHeightKey.self) { height in
                 if height > 0, abs(self.scrollContentHeight - height) > 0.5 {
                     self.scrollContentHeight = height
@@ -1294,17 +1662,43 @@ public struct InteractionCardView: View {
                 }
             }
             .onChange(of: focusedMultiQuestionIndex) { _, newFocus in
-                if newFocus == nil {
+                if newFocus != nil {
+                    if dictationManager.isDictating {
+                        stopWriteInDictation()
+                    }
+                } else {
                     pendingAutoFocusQuestionIndex = nil
                 }
             }
             .onChange(of: isSingleWriteInFocused) { _, newFocus in
-                if !newFocus {
+                if newFocus {
+                    if dictationManager.isDictating {
+                        stopWriteInDictation()
+                    }
+                } else {
                     pendingAutoFocusSingleWriteIn = false
+                }
+            }
+            .onChange(of: isActivelyEditingWriteIn) { _, isEditing in
+                onEditingWriteInChange?(isEditing)
+            }
+            .onChange(of: isDictatingWriteIn) { _, dictating in
+                if !dictating && !isFlushingDictationBeforeSubmit {
+                    activeDictationTarget = nil
                 }
             }
             .onChange(of: interaction.id) { _, _ in
                 isDiffExpanded = false
+                scrollToWriteInTask?.cancel()
+                scrollToWriteInTask = nil
+                stopWriteInDictation()
+                onEditingWriteInChange?(false)
+            }
+            .onDisappear {
+                scrollToWriteInTask?.cancel()
+                scrollToWriteInTask = nil
+                stopWriteInDictation()
+                onEditingWriteInChange?(false)
             }
         }
     }
