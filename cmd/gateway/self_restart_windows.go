@@ -23,6 +23,11 @@ import (
 const (
 	winServiceDetectTimeout = 10 * time.Second
 	winHelperLaunchTimeout  = 15 * time.Second
+
+	winProcessTerminate               = 0x0001
+	winProcessQueryLimitedInformation = 0x1000
+	winStillActive                    = 259
+	winErrInvalidParameter            = syscall.Errno(87)
 )
 
 var (
@@ -83,11 +88,52 @@ func findWindowsConhostPath() string {
 	return ""
 }
 
+// checkWindowsProcessExited reports whether pid has already terminated.
+// ERROR_INVALID_PARAMETER (87) from OpenProcess means Windows has already reaped the PID.
+// Access-denied or other transient errors conservatively report exited=false so the caller
+// continues polling the readiness marker until timeout.
+func checkWindowsProcessExited(pid int) (exited bool, exitCode uint32) {
+	if pid <= 0 {
+		return false, 0
+	}
+	h, err := syscall.OpenProcess(winProcessQueryLimitedInformation, false, uint32(pid))
+	if err != nil {
+		if errno, ok := err.(syscall.Errno); ok && errno == winErrInvalidParameter {
+			return true, 0
+		}
+		return false, 0
+	}
+	defer syscall.CloseHandle(h)
+
+	var code uint32
+	if err := syscall.GetExitCodeProcess(h, &code); err != nil {
+		return false, 0
+	}
+	if code == winStillActive {
+		return false, 0
+	}
+	return true, code
+}
+
+// terminateWindowsProcessBestEffort kills a helper process that failed its readiness handshake
+// so a slow-starting helper cannot race with a subsequent fallback strategy.
+func terminateWindowsProcessBestEffort(pid int) {
+	if pid <= 0 {
+		return
+	}
+	h, err := syscall.OpenProcess(winProcessTerminate, false, uint32(pid))
+	if err != nil {
+		return
+	}
+	defer syscall.CloseHandle(h)
+	_ = syscall.TerminateProcess(h, 1)
+}
+
 func runHiddenPowerShellEncodedStdout(ctx context.Context, timeout time.Duration, script string) (string, error) {
 	cctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
 	encoded := service.EncodePowerShellCommand(script)
-	cmd := exec.CommandContext(cctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", encoded)
+	cmd := exec.CommandContext(cctx, "powershell.exe", "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: winCreateNoWindow,
@@ -97,9 +143,10 @@ func runHiddenPowerShellEncodedStdout(ctx context.Context, timeout time.Duration
 }
 
 // launchWindowsHelperViaWMI asks WmiPrvSE.exe (via WMI Win32_Process.Create) to spawn the
-// hidden restart helper completely outside the current Task Scheduler Job Object.
-func launchWindowsHelperViaWMI(ctx context.Context, helperEncodedCmd, workDir string) (int, error) {
-	launcherScript := buildWindowsWMILaunchScript(helperEncodedCmd, workDir)
+// hidden restart helper completely outside the current Task Scheduler Job Object, then verifies
+// that the helper survives AV/HIPS startup interception and signals readyPath before returning.
+func launchWindowsHelperViaWMI(ctx context.Context, helper windowsStagedHelper, workDir, readyPath string) (int, error) {
+	launcherScript := buildWindowsWMILaunchScript(helper, workDir)
 	stdout, err := runHiddenPowerShellEncodedStdout(ctx, winHelperLaunchTimeout, launcherScript)
 	if err != nil {
 		return 0, fmt.Errorf("wmi launcher failed: %w (stdout=%q)", err, strings.TrimSpace(stdout))
@@ -111,14 +158,20 @@ func launchWindowsHelperViaWMI(ctx context.Context, helperEncodedCmd, workDir st
 	if rv != 0 || pid <= 0 {
 		return 0, fmt.Errorf("Win32_Process.Create returned code %d (pid=%d)", rv, pid)
 	}
+	if err := waitForWindowsHelperReady(readyPath, winHelperReadyTimeout, winHelperReadyPollInterval, func() (bool, uint32) {
+		return checkWindowsProcessExited(pid)
+	}); err != nil {
+		terminateWindowsProcessBestEffort(pid)
+		return pid, fmt.Errorf("wmi helper readiness handshake failed (pid=%d): %w", pid, err)
+	}
 	return pid, nil
 }
 
 // launchWindowsTaskRestartViaOneShotTask registers a short-lived one-shot scheduled task
 // mirroring the main task's Principal (UserId, LogonType, RunLevel) as a fallback when WMI
 // is disabled or blocked. Task Scheduler executes it in a fresh Job Object after ~2 seconds.
-func launchWindowsTaskRestartViaOneShotTask(ctx context.Context, taskName, onceTaskName, helperEncodedCmd string) error {
-	script := buildWindowsOneShotTaskScript(taskName, onceTaskName, helperEncodedCmd, findWindowsConhostPath())
+func launchWindowsTaskRestartViaOneShotTask(ctx context.Context, taskName, onceTaskName string, helper windowsStagedHelper) error {
+	script := buildWindowsOneShotTaskScript(taskName, onceTaskName, helper, findWindowsConhostPath())
 	stdout, err := runHiddenPowerShellEncodedStdout(ctx, winHelperLaunchTimeout, script)
 	if err != nil {
 		return fmt.Errorf("register one-shot restart task failed: %w (stdout=%q)", err, strings.TrimSpace(stdout))
@@ -129,8 +182,8 @@ func launchWindowsTaskRestartViaOneShotTask(ctx context.Context, taskName, onceT
 	return nil
 }
 
-func launchWindowsHelperDirect(helperEncodedCmd string, breakaway bool) (int, error) {
-	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-EncodedCommand", helperEncodedCmd)
+func launchWindowsHelperDirect(helper windowsStagedHelper, breakaway bool, readyPath string) (int, error) {
+	cmd := exec.Command("powershell.exe", buildWindowsHelperExecArgs(helper)...)
 	cmd.SysProcAttr = &syscall.SysProcAttr{
 		HideWindow:    true,
 		CreationFlags: windowsDirectHelperCreationFlags(breakaway),
@@ -141,22 +194,51 @@ func launchWindowsHelperDirect(helperEncodedCmd string, breakaway bool) (int, er
 	pid := 0
 	if cmd.Process != nil {
 		pid = cmd.Process.Pid
+	}
+	if err := waitForWindowsHelperReady(readyPath, winHelperReadyTimeout, winHelperReadyPollInterval, func() (bool, uint32) {
+		return checkWindowsProcessExited(pid)
+	}); err != nil {
+		if cmd.Process != nil {
+			_ = cmd.Process.Kill()
+			_ = cmd.Process.Release()
+		} else {
+			terminateWindowsProcessBestEffort(pid)
+		}
+		return pid, fmt.Errorf("direct helper readiness handshake failed (pid=%d): %w", pid, err)
+	}
+	if cmd.Process != nil {
 		_ = cmd.Process.Release()
 	}
 	return pid, nil
 }
 
 // stageWindowsHelperCommand writes script to a private self-deleting .ps1 file and returns
-// a compact Base64 stager command (well below CreateProcessW's 32,767-char ceiling), along
-// with a cleanup function to remove the temp script if launching the helper fails.
-func stageWindowsHelperCommand(scriptDir, script string) (encodedCmd string, cleanup func()) {
+// a compact single-line -Command stager (avoiding -WindowStyle Hidden and -EncodedCommand and
+// staying well below CreateProcessW's 32,767-char ceiling), along with a cleanup function to
+// remove the temp script if launching the helper fails.
+func stageWindowsHelperCommand(scriptDir, script string) (helper windowsStagedHelper, cleanup func()) {
 	scriptPath, err := writeWindowsRestartHelperScriptFile(scriptDir, script)
 	if err != nil {
 		slog.Warn("⚠️ [SelfRestart] 写入临时重启脚本失败，回退内联编码", "err", err)
-		return service.EncodePowerShellCommand(script), func() {}
+		return windowsStagedHelper{
+			EncodedFallback: service.EncodePowerShellCommand(script),
+		}, func() {}
 	}
-	return service.EncodePowerShellCommand(buildWindowsScriptStager(scriptPath)), func() {
-		_ = os.Remove(scriptPath)
+	return windowsStagedHelper{
+			CommandArg: buildWindowsScriptStager(scriptPath),
+		}, func() {
+			_ = os.Remove(scriptPath)
+		}
+}
+
+func newWindowsRestartReadyMarker(scriptDir string) (readyPath string, cleanup func()) {
+	path, err := createWindowsRestartReadyFile(scriptDir)
+	if err != nil {
+		slog.Warn("⚠️ [SelfRestart] 创建重启助手就绪标记失败，跳过握手校验", "err", err)
+		return "", func() {}
+	}
+	return path, func() {
+		_ = os.Remove(path)
 	}
 }
 
@@ -208,25 +290,28 @@ func performSelfRestartWithTask(binaryPath, taskName string, args []string, logP
 
 	if useService {
 		// 1. Primary path: WMI Win32_Process.Create spawns the helper under WmiPrvSE.exe,
-		//    completely outside the Task Scheduler Job Object (~1-2s restart, no temp tasks).
-		helperScript := buildWindowsTaskRestartHelperScript(pid, taskName, "", target, args, workDir, logPath)
-		encodedHelper, cleanupHelper := stageWindowsHelperCommand(scriptDir, helperScript)
-		if helperPID, err := launchWindowsHelperViaWMI(ctx, encodedHelper, ""); err == nil {
+		//    completely outside the Task Scheduler Job Object (~1-2s restart, no temp tasks),
+		//    verified with a readiness handshake so AV/HIPS silent kills fall back immediately.
+		wmiReadyPath, cleanupWMIReady := newWindowsRestartReadyMarker(scriptDir)
+		helperScript := buildWindowsTaskRestartHelperScript(pid, taskName, "", target, args, workDir, logPath, wmiReadyPath)
+		wmiHelper, cleanupHelper := stageWindowsHelperCommand(scriptDir, helperScript)
+		helperPID, err := launchWindowsHelperViaWMI(ctx, wmiHelper, "", wmiReadyPath)
+		cleanupWMIReady()
+		if err == nil {
 			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
 				"binary", target, "service", true, "strategy", "wmi", "helper_pid", helperPID)
 			return 0
-		} else {
-			cleanupHelper()
-			slog.Warn("⚠️ [SelfRestart] WMI 脱离 Job Object 拉起重启助手失败，切换一次性计划任务兜底",
-				"task", taskName, "err", err)
 		}
+		cleanupHelper()
+		slog.Warn("⚠️ [SelfRestart] WMI 脱离 Job Object 拉起重启助手失败，切换一次性计划任务兜底",
+			"task", taskName, "err", err)
 
 		// 2. Fallback path: register a principal-matched (or InteractiveToken fallback) one-shot
 		//    scheduled task that runs in its own Job Object ~2s later and deletes itself.
 		onceTaskName := windowsRestartOnceTaskName(taskName)
-		onceScript := buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName, target, args, workDir, logPath)
-		encodedOnce, cleanupOnce := stageWindowsHelperCommand(scriptDir, onceScript)
-		if err := launchWindowsTaskRestartViaOneShotTask(ctx, taskName, onceTaskName, encodedOnce); err == nil {
+		onceScript := buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName, target, args, workDir, logPath, "")
+		onceHelper, cleanupOnce := stageWindowsHelperCommand(scriptDir, onceScript)
+		if err := launchWindowsTaskRestartViaOneShotTask(ctx, taskName, onceTaskName, onceHelper); err == nil {
 			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
 				"binary", target, "service", true, "strategy", "oneshot_task", "once_task", onceTaskName)
 			return 0
@@ -239,43 +324,64 @@ func performSelfRestartWithTask(binaryPath, taskName string, args []string, logP
 		// 3. Last-resort out-of-job attempt: CREATE_BREAKAWAY_FROM_JOB only.
 		//    NEVER fall back to in-job direct spawn here — Task Scheduler kills in-job children
 		//    when mgy.exe exits, leaving the gateway permanently stopped with exit code 0.
-		spawnScript := buildWindowsSpawnRestartHelperScript(pid, target, args, workDir, logPath)
-		encodedSpawn, cleanupSpawn := stageWindowsHelperCommand(scriptDir, spawnScript)
-		if helperPID, err := launchWindowsHelperDirect(encodedSpawn, true); err == nil {
+		breakawayReadyPath, cleanupBreakawayReady := newWindowsRestartReadyMarker(scriptDir)
+		spawnScript := buildWindowsSpawnRestartHelperScript(pid, target, args, workDir, logPath, breakawayReadyPath)
+		spawnHelper, cleanupSpawn := stageWindowsHelperCommand(scriptDir, spawnScript)
+		helperPID, err = launchWindowsHelperDirect(spawnHelper, true, breakawayReadyPath)
+		cleanupBreakawayReady()
+		if err == nil {
 			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
 				"binary", target, "service", true, "strategy", "direct_breakaway", "helper_pid", helperPID)
 			return 0
-		} else {
-			cleanupSpawn()
-			slog.Error("❌ [SelfRestart] 无法在计划任务 Job Object 外拉起新版本重启助手，请手动执行 mgy service start",
-				"task", taskName, "err", err)
-			return 1
 		}
+		cleanupSpawn()
+		slog.Error("❌ [SelfRestart] 无法在计划任务 Job Object 外拉起新版本重启助手，请手动执行 mgy service start",
+			"task", taskName, "err", err)
+		return 1
 	}
 
 	// Standalone / HKCU Run path: preserve args & working directory.
-	spawnScript := buildWindowsSpawnRestartHelperScript(pid, target, args, workDir, logPath)
-	encodedSpawn, cleanupSpawn := stageWindowsHelperCommand(scriptDir, spawnScript)
-
-	if helperPID, err := launchWindowsHelperDirect(encodedSpawn, true); err == nil {
-		slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
-			"binary", target, "service", false, "strategy", "direct_breakaway", "helper_pid", helperPID)
-		return 0
+	// Prepare a fresh temp script + ready marker per attempt so cleaning up a failed attempt
+	// never invalidates the staged script of a subsequent fallback strategy.
+	prepareSpawnAttempt := func() (helper windowsStagedHelper, readyPath string, cleanupScript func(), cleanupReady func()) {
+		readyPath, cleanupReady = newWindowsRestartReadyMarker(scriptDir)
+		spawnScript := buildWindowsSpawnRestartHelperScript(pid, target, args, workDir, logPath, readyPath)
+		helper, cleanupScript = stageWindowsHelperCommand(scriptDir, spawnScript)
+		return helper, readyPath, cleanupScript, cleanupReady
 	}
-	if helperPID, err := launchWindowsHelperViaWMI(ctx, encodedSpawn, workDir); err == nil {
-		slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
-			"binary", target, "service", false, "strategy", "wmi", "helper_pid", helperPID)
-		return 0
+
+	{
+		spawnHelper, readyPath, cleanupScript, cleanupReady := prepareSpawnAttempt()
+		helperPID, err := launchWindowsHelperDirect(spawnHelper, true, readyPath)
+		cleanupReady()
+		if err == nil {
+			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
+				"binary", target, "service", false, "strategy", "direct_breakaway", "helper_pid", helperPID)
+			return 0
+		}
+		cleanupScript()
+		slog.Warn("⚠️ [SelfRestart] Breakaway 直启重启助手失败，尝试 WMI 兜底", "err", err)
+	}
+	{
+		spawnHelper, readyPath, cleanupScript, cleanupReady := prepareSpawnAttempt()
+		helperPID, err := launchWindowsHelperViaWMI(ctx, spawnHelper, workDir, readyPath)
+		cleanupReady()
+		if err == nil {
+			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
+				"binary", target, "service", false, "strategy", "wmi", "helper_pid", helperPID)
+			return 0
+		}
+		cleanupScript()
+		slog.Warn("⚠️ [SelfRestart] WMI 拉起重启助手失败，继续尝试后续兜底策略", "err", err)
 	}
 	if inJob {
 		// Current process is inside a Job Object even though task detection returned false
 		// (e.g. non-elevated ACL blocked GetTask). Escape via a one-shot task that tries
 		// restarting the scheduled task first, falls back to direct spawn, and deletes itself.
-		cleanupSpawn()
 		onceTaskName := windowsRestartOnceTaskName(taskName)
-		inJobScript := buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName, target, args, workDir, logPath)
-		encodedInJob, cleanupInJob := stageWindowsHelperCommand(scriptDir, inJobScript)
-		if err := launchWindowsTaskRestartViaOneShotTask(ctx, taskName, onceTaskName, encodedInJob); err == nil {
+		inJobScript := buildWindowsTaskRestartHelperScript(pid, taskName, onceTaskName, target, args, workDir, logPath, "")
+		inJobHelper, cleanupInJob := stageWindowsHelperCommand(scriptDir, inJobScript)
+		if err := launchWindowsTaskRestartViaOneShotTask(ctx, taskName, onceTaskName, inJobHelper); err == nil {
 			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
 				"binary", target, "service", false, "strategy", "oneshot_task_in_job", "once_task", onceTaskName)
 			return 0
@@ -286,12 +392,16 @@ func performSelfRestartWithTask(binaryPath, taskName string, args []string, logP
 			return 1
 		}
 	}
-	if helperPID, err := launchWindowsHelperDirect(encodedSpawn, false); err == nil {
-		slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
-			"binary", target, "service", false, "strategy", "direct", "helper_pid", helperPID)
-		return 0
-	} else {
-		cleanupSpawn()
+	{
+		spawnHelper, readyPath, cleanupScript, cleanupReady := prepareSpawnAttempt()
+		helperPID, err := launchWindowsHelperDirect(spawnHelper, false, readyPath)
+		cleanupReady()
+		if err == nil {
+			slog.Info("🚀 [SelfRestart] 已交接给后台重启助手，当前旧进程即将退出...",
+				"binary", target, "service", false, "strategy", "direct", "helper_pid", helperPID)
+			return 0
+		}
+		cleanupScript()
 		slog.Error("❌ [SelfRestart] 拉起新版本重启助手失败，请手动重启 mgy.exe", "err", err)
 		return 1
 	}

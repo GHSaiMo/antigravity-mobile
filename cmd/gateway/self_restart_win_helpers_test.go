@@ -12,6 +12,7 @@ import (
 )
 
 func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
+	readyPath := `C:\Users\Alice's PC\.multigravity\logs\mgy-restart-ready-1.ok`
 	script := buildWindowsTaskRestartHelperScript(
 		10444,
 		"MultigravityGateway",
@@ -20,11 +21,13 @@ func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
 		[]string{"run", "-log-file", `C:\Users\Alice's PC\service.log`},
 		`C:\Users\Alice Smith\.multigravity`,
 		`C:\Users\Alice's PC\.multigravity\logs\service.log`,
+		readyPath,
 	)
 	for _, want := range []string{
 		"Wait-Process -Id 10444 -Timeout 20",
 		"function Write-MgyLog",
 		`$mgyLog = 'C:\Users\Alice''s PC\.multigravity\logs\service.log'`,
+		`[System.IO.File]::WriteAllText('C:\Users\Alice''s PC\.multigravity\logs\mgy-restart-ready-1.ok', 'MGY_HELPER_READY', [System.Text.Encoding]::UTF8)`,
 		"FileShare]::ReadWrite",
 		"New-Object -ComObject Schedule.Service",
 		"$folder.GetTask('MultigravityGateway')",
@@ -47,6 +50,13 @@ func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
 			t.Fatalf("task restart helper script missing %q:\n%s", want, script)
 		}
 	}
+	// Ready marker must be written BEFORE waiting for the old gateway PID to exit,
+	// otherwise the exiting gateway would time out waiting for the handshake.
+	readyIdx := strings.Index(script, winHelperReadyMarker)
+	waitIdx := strings.Index(script, "Wait-Process -Id 10444")
+	if readyIdx < 0 || waitIdx < 0 || readyIdx >= waitIdx {
+		t.Fatalf("expected ready marker (idx=%d) before Wait-Process (idx=%d):\n%s", readyIdx, waitIdx, script)
+	}
 	// Session 0 safety regression guard: must not use Start-Process (UseShellExecute=true).
 	if strings.Contains(script, "Start-Process") {
 		t.Fatalf("task restart helper script must not use Start-Process (unreliable in Session 0):\n%s", script)
@@ -55,7 +65,7 @@ func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
 		t.Fatalf("did not expect DeleteTask when onceTaskName is empty:\n%s", script)
 	}
 
-	onceScript := buildWindowsTaskRestartHelperScript(42, "O'BrienTask", "O'BrienTaskRestartOnce", "", nil, "", "")
+	onceScript := buildWindowsTaskRestartHelperScript(42, "O'BrienTask", "O'BrienTaskRestartOnce", "", nil, "", "", "")
 	if !strings.Contains(onceScript, "$folder.GetTask('O''BrienTask')") {
 		t.Fatalf("expected single quotes to be escaped in task name:\n%s", onceScript)
 	}
@@ -65,31 +75,37 @@ func TestBuildWindowsTaskRestartHelperScript(t *testing.T) {
 	if strings.Contains(onceScript, "New-Object System.Diagnostics.ProcessStartInfo") {
 		t.Fatalf("did not expect direct-spawn fallback when fallbackTarget is empty:\n%s", onceScript)
 	}
+	if strings.Contains(onceScript, winHelperReadyMarker) {
+		t.Fatalf("did not expect ready marker emission when readyPath is empty:\n%s", onceScript)
+	}
 }
 
 func TestWindowsScriptStagerAndCreateProcessLengthGuard(t *testing.T) {
 	dir := t.TempDir()
-	// Plant one stale and one fresh script to verify cleanupStaleWindowsRestartScripts.
+	// Plant stale and fresh script + ready marker files to verify cleanupStaleWindowsRestartScripts.
 	stalePath := filepath.Join(dir, "mgy-restart-stale.ps1")
 	freshPath := filepath.Join(dir, "mgy-restart-fresh.ps1")
-	if err := os.WriteFile(stalePath, []byte("old"), 0600); err != nil {
-		t.Fatalf("write stale: %v", err)
-	}
-	if err := os.WriteFile(freshPath, []byte("new"), 0600); err != nil {
-		t.Fatalf("write fresh: %v", err)
+	staleReady := filepath.Join(dir, "mgy-restart-ready-stale.ok")
+	freshReady := filepath.Join(dir, "mgy-restart-ready-fresh.ok")
+	for _, p := range []string{stalePath, freshPath, staleReady, freshReady} {
+		if err := os.WriteFile(p, []byte("tmp"), 0600); err != nil {
+			t.Fatalf("write %s: %v", p, err)
+		}
 	}
 	oldTime := time.Now().Add(-30 * time.Minute)
 	_ = os.Chtimes(stalePath, oldTime, oldTime)
+	_ = os.Chtimes(staleReady, oldTime, oldTime)
 
-	longUser := `C:\Users\Alice O'Brien Very Long User Name\.multigravity\logs\service.log`
+	longUser := `C:\Users\Alice O'Brien 中文 & Very Long User Name\.multigravity\logs\service.log`
 	helperScript := buildWindowsTaskRestartHelperScript(
 		12344,
 		"MultigravityGateway",
 		"MultigravityGatewayRestartOnce",
-		`C:\Users\Alice O'Brien Very Long User Name\.local\bin\mgy.exe`,
+		`C:\Users\Alice O'Brien 中文 & Very Long User Name\.local\bin\mgy.exe`,
 		[]string{"run", "-qr=false", "-log-file", longUser},
-		`C:\Users\Alice O'Brien Very Long User Name\.multigravity`,
+		`C:\Users\Alice O'Brien 中文 & Very Long User Name\.multigravity`,
 		longUser,
+		`C:\Users\Alice O'Brien 中文 & Very Long User Name\.multigravity\logs\mgy-restart-ready-1.ok`,
 	)
 
 	scriptPath, err := writeWindowsRestartHelperScriptFile(dir, helperScript)
@@ -101,8 +117,14 @@ func TestWindowsScriptStagerAndCreateProcessLengthGuard(t *testing.T) {
 	if _, err := os.Stat(stalePath); !os.IsNotExist(err) {
 		t.Fatalf("expected stale restart script %s to be cleaned up", stalePath)
 	}
+	if _, err := os.Stat(staleReady); !os.IsNotExist(err) {
+		t.Fatalf("expected stale ready marker %s to be cleaned up", staleReady)
+	}
 	if _, err := os.Stat(freshPath); err != nil {
 		t.Fatalf("expected fresh restart script %s to be preserved: %v", freshPath, err)
+	}
+	if _, err := os.Stat(freshReady); err != nil {
+		t.Fatalf("expected fresh ready marker %s to be preserved: %v", freshReady, err)
 	}
 	raw, err := os.ReadFile(scriptPath)
 	if err != nil || string(raw) != helperScript {
@@ -110,9 +132,11 @@ func TestWindowsScriptStagerAndCreateProcessLengthGuard(t *testing.T) {
 	}
 
 	stager := buildWindowsScriptStager(scriptPath)
+	if strings.ContainsAny(stager, "\r\n\"") {
+		t.Fatalf("stager must be a single line with no double quotes for CreateProcessW -Command safety:\n%s", stager)
+	}
 	for _, want := range []string{
-		"[System.IO.File]::ReadAllText($mgySp,[System.Text.Encoding]::UTF8)",
-		"&([scriptblock]::Create($mgyCode))",
+		"&([scriptblock]::Create([System.IO.File]::ReadAllText($mgySp,[System.Text.Encoding]::UTF8)))",
 		"Remove-Item -LiteralPath $mgySp -Force",
 	} {
 		if !strings.Contains(stager, want) {
@@ -120,10 +144,10 @@ func TestWindowsScriptStagerAndCreateProcessLengthGuard(t *testing.T) {
 		}
 	}
 
-	encodedStager := service.EncodePowerShellCommand(stager)
-	const psPrefix = "powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand "
+	stagedHelper := windowsStagedHelper{CommandArg: stager}
+	const psPrefix = "powershell.exe -NoProfile -NonInteractive -EncodedCommand "
 
-	wmiOuter := buildWindowsWMILaunchScript(encodedStager, "")
+	wmiOuter := buildWindowsWMILaunchScript(stagedHelper, "")
 	wmiCmdLen := len(psPrefix) + len(service.EncodePowerShellCommand(wmiOuter))
 	if wmiCmdLen >= 16000 {
 		t.Fatalf("WMI outer PowerShell command line too long (%d chars, limit 32767)", wmiCmdLen)
@@ -132,7 +156,7 @@ func TestWindowsScriptStagerAndCreateProcessLengthGuard(t *testing.T) {
 	oneShotOuter := buildWindowsOneShotTaskScript(
 		"MultigravityGateway",
 		"MultigravityGatewayRestartOnce",
-		encodedStager,
+		stagedHelper,
 		`C:\Windows\System32\conhost.exe`,
 	)
 	oneShotCmdLen := len(psPrefix) + len(service.EncodePowerShellCommand(oneShotOuter))
@@ -142,13 +166,15 @@ func TestWindowsScriptStagerAndCreateProcessLengthGuard(t *testing.T) {
 }
 
 func TestBuildWindowsWMILaunchScriptAndParseOutput(t *testing.T) {
-	encoded := service.EncodePowerShellCommand("Write-Output 'ok'")
-	script := buildWindowsWMILaunchScript(encoded, "")
+	stager := buildWindowsScriptStager(`C:\Users\Alice's PC\中文\.multigravity\logs\mgy-restart-1.ps1`)
+	staged := windowsStagedHelper{CommandArg: stager}
+	script := buildWindowsWMILaunchScript(staged, "")
 	for _, want := range []string{
 		"$startup = ([wmiclass]'Win32_ProcessStartup').CreateInstance()",
 		"$startup.ShowWindow = 0",
 		"([wmiclass]'Win32_Process').Create(",
-		"-EncodedCommand " + encoded,
+		"powershell.exe -NoProfile -NonInteractive -Command \"",
+		`C:\Users\Alice''''s PC\中文\.multigravity\logs\mgy-restart-1.ps1`,
 		", $null, $startup)",
 		winWMIResultPrefix,
 	} {
@@ -156,12 +182,31 @@ func TestBuildWindowsWMILaunchScriptAndParseOutput(t *testing.T) {
 			t.Fatalf("WMI launch script missing %q:\n%s", want, script)
 		}
 	}
-	// Regression guard: WMI Win32_ProcessStartup rejects CREATE_NO_WINDOW (0x08000000) with ReturnValue=21.
-	if strings.Contains(script, "CreateFlags") || strings.Contains(script, "0x08000000") {
-		t.Fatalf("WMI launch script must not set unsupported CreateFlags:\n%s", script)
+	// Regression guard (Issue #151): WmiPrvSE.exe spawning powershell.exe with -WindowStyle Hidden
+	// or -EncodedCommand triggers Huorong System Hardening and similar AV/HIPS rules.
+	for _, forbidden := range []string{
+		"-WindowStyle",
+		"Hidden",
+		"-EncodedCommand",
+		"CreateFlags",
+		"0x08000000",
+	} {
+		if strings.Contains(script, forbidden) {
+			t.Fatalf("WMI launch script must not contain %q:\n%s", forbidden, script)
+		}
 	}
 
-	scriptWithCWD := buildWindowsWMILaunchScript(encoded, `C:\Users\O'Connor\.multigravity`)
+	// Fallback-only path when disk staging fails: still omits -WindowStyle Hidden.
+	encoded := service.EncodePowerShellCommand("Write-Output 'ok'")
+	fallbackScript := buildWindowsWMILaunchScript(windowsStagedHelper{EncodedFallback: encoded}, "")
+	if !strings.Contains(fallbackScript, "-NoProfile -NonInteractive -EncodedCommand "+encoded) {
+		t.Fatalf("fallback WMI launch script missing encoded payload:\n%s", fallbackScript)
+	}
+	if strings.Contains(fallbackScript, "-WindowStyle") {
+		t.Fatalf("fallback WMI launch script must not set -WindowStyle Hidden:\n%s", fallbackScript)
+	}
+
+	scriptWithCWD := buildWindowsWMILaunchScript(staged, `C:\Users\O'Connor\.multigravity`)
 	if !strings.Contains(scriptWithCWD, `'C:\Users\O''Connor\.multigravity', $startup`) {
 		t.Fatalf("WMI launch script missing escaped working directory:\n%s", scriptWithCWD)
 	}
@@ -191,15 +236,16 @@ func TestBuildWindowsWMILaunchScriptAndParseOutput(t *testing.T) {
 }
 
 func TestBuildWindowsOneShotTaskScript(t *testing.T) {
-	encoded := "QUJD"
+	stager := buildWindowsScriptStager(`C:\Users\Alice's PC\logs\mgy-restart-once.ps1`)
+	staged := windowsStagedHelper{CommandArg: stager}
 	onceName := windowsRestartOnceTaskName("MultigravityGateway")
 	if onceName != "MultigravityGatewayRestartOnce" {
 		t.Fatalf("windowsRestartOnceTaskName = %q, want MultigravityGatewayRestartOnce", onceName)
 	}
 
-	script := buildWindowsOneShotTaskScript("MultigravityGateway", onceName, encoded, `C:\Windows\System32\conhost.exe`)
+	script := buildWindowsOneShotTaskScript("MultigravityGateway", onceName, staged, `C:\Windows\System32\conhost.exe`)
 	for _, want := range []string{
-		"$psArgs = '-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand QUJD'",
+		`$psArgs = '-NoProfile -NonInteractive -Command "`,
 		"try { $orig = $folder.GetTask('MultigravityGateway') } catch { $orig = $null }",
 		"$td.Principal.UserId = $orig.Definition.Principal.UserId",
 		"$td.Principal.LogonType = $orig.Definition.Principal.LogonType",
@@ -218,10 +264,13 @@ func TestBuildWindowsOneShotTaskScript(t *testing.T) {
 			t.Fatalf("one-shot task script missing %q:\n%s", want, script)
 		}
 	}
-	// Regression guard: EncodedCommand payload must appear exactly once (via $psArgs) so
-	// double-encoding never overflows CreateProcessW's 32,767-char command line limit.
-	if got := strings.Count(script, "QUJD"); got != 1 {
-		t.Fatalf("expected encoded helper payload to appear once in one-shot script, got %d:\n%s", got, script)
+	// Regression guard: staged one-shot task must not emit -WindowStyle Hidden or -EncodedCommand.
+	if strings.Contains(script, "-WindowStyle") || strings.Contains(script, "-EncodedCommand") {
+		t.Fatalf("one-shot task script must not emit -WindowStyle Hidden or -EncodedCommand:\n%s", script)
+	}
+	// Regression guard: stager path must appear exactly once (via $psArgs) so outer command stays compact.
+	if got := strings.Count(script, "mgy-restart-once.ps1"); got != 1 {
+		t.Fatalf("expected staged helper path to appear once in one-shot script, got %d:\n%s", got, script)
 	}
 
 	if !parseWindowsOneShotOutput("noise\r\nMGY_ONESHOT_OK\r\n") {
@@ -239,10 +288,12 @@ func TestBuildWindowsSpawnRestartHelperScript(t *testing.T) {
 		[]string{"run", "-log-file", `C:\Users\Alice's PC\service.log`, "-name", `My "Homelab" Node`},
 		`C:\Users\Alice Smith\.multigravity`,
 		`C:\Users\Alice Smith\.multigravity\logs\service.log`,
+		`C:\Users\Alice Smith\.multigravity\logs\mgy-restart-ready-2.ok`,
 	)
 	for _, want := range []string{
 		"Wait-Process -Id 7788 -Timeout 20",
 		"function Write-MgyLog",
+		`[System.IO.File]::WriteAllText('C:\Users\Alice Smith\.multigravity\logs\mgy-restart-ready-2.ok', 'MGY_HELPER_READY', [System.Text.Encoding]::UTF8)`,
 		`$mgyExe = 'C:\Users\Alice Smith\.local\bin\mgy.exe'`,
 		"$mgyPsi = New-Object System.Diagnostics.ProcessStartInfo",
 		"$mgyPsi.UseShellExecute = $false",
@@ -256,9 +307,116 @@ func TestBuildWindowsSpawnRestartHelperScript(t *testing.T) {
 			t.Fatalf("spawn restart helper script missing %q:\n%s", want, script)
 		}
 	}
+	if strings.Index(script, winHelperReadyMarker) >= strings.Index(script, "Wait-Process -Id 7788") {
+		t.Fatalf("expected ready marker before Wait-Process:\n%s", script)
+	}
 	if strings.Contains(script, "Start-Process") {
 		t.Fatalf("spawn restart helper must not use Start-Process (UseShellExecute=true breaks in Session 0):\n%s", script)
 	}
+}
+
+func TestBuildWindowsHelperExecArgs(t *testing.T) {
+	staged := buildWindowsHelperExecArgs(windowsStagedHelper{CommandArg: "$x=1"})
+	wantStaged := []string{"-NoProfile", "-NonInteractive", "-Command", "$x=1"}
+	if strings.Join(staged, "|") != strings.Join(wantStaged, "|") {
+		t.Fatalf("staged exec args = %v, want %v", staged, wantStaged)
+	}
+
+	fallback := buildWindowsHelperExecArgs(windowsStagedHelper{EncodedFallback: "QUJD"})
+	wantFallback := []string{"-NoProfile", "-NonInteractive", "-EncodedCommand", "QUJD"}
+	if strings.Join(fallback, "|") != strings.Join(wantFallback, "|") {
+		t.Fatalf("fallback exec args = %v, want %v", fallback, wantFallback)
+	}
+}
+
+func TestWaitForWindowsHelperReady(t *testing.T) {
+	t.Run("signals ready asynchronously including UTF-8 BOM", func(t *testing.T) {
+		dir := t.TempDir()
+		readyPath, err := createWindowsRestartReadyFile(dir)
+		if err != nil {
+			t.Fatalf("createWindowsRestartReadyFile: %v", err)
+		}
+		defer os.Remove(readyPath)
+
+		go func() {
+			time.Sleep(60 * time.Millisecond)
+			// Match PowerShell 5.1 [System.Text.Encoding]::UTF8 which prepends a UTF-8 BOM.
+			payload := append([]byte{0xEF, 0xBB, 0xBF}, []byte(winHelperReadyMarker)...)
+			_ = os.WriteFile(readyPath, payload, 0600)
+		}()
+
+		err = waitForWindowsHelperReady(readyPath, 2*time.Second, 15*time.Millisecond, func() (bool, uint32) {
+			return false, 0
+		})
+		if err != nil {
+			t.Fatalf("waitForWindowsHelperReady failed: %v", err)
+		}
+	})
+
+	t.Run("fails fast when helper is killed before signaling ready", func(t *testing.T) {
+		dir := t.TempDir()
+		readyPath, err := createWindowsRestartReadyFile(dir)
+		if err != nil {
+			t.Fatalf("createWindowsRestartReadyFile: %v", err)
+		}
+		defer os.Remove(readyPath)
+
+		start := time.Now()
+		err = waitForWindowsHelperReady(readyPath, 3*time.Second, 15*time.Millisecond, func() (bool, uint32) {
+			return true, 0xC000013A
+		})
+		elapsed := time.Since(start)
+		if err == nil {
+			t.Fatalf("expected error when helper exited before writing ready marker")
+		}
+		if !strings.Contains(err.Error(), "exited before signaling ready") {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if elapsed >= 500*time.Millisecond {
+			t.Fatalf("expected fast early-exit detection (<500ms), took %s", elapsed)
+		}
+	})
+
+	t.Run("succeeds when fast helper writes marker and exits before next poll", func(t *testing.T) {
+		dir := t.TempDir()
+		readyPath, err := createWindowsRestartReadyFile(dir)
+		if err != nil {
+			t.Fatalf("createWindowsRestartReadyFile: %v", err)
+		}
+		defer os.Remove(readyPath)
+
+		err = waitForWindowsHelperReady(readyPath, 2*time.Second, 15*time.Millisecond, func() (bool, uint32) {
+			_ = os.WriteFile(readyPath, []byte(winHelperReadyMarker), 0600)
+			return true, 0
+		})
+		if err != nil {
+			t.Fatalf("expected success when marker was written right before exit, got %v", err)
+		}
+	})
+
+	t.Run("times out when helper hangs without signaling ready", func(t *testing.T) {
+		dir := t.TempDir()
+		readyPath, err := createWindowsRestartReadyFile(dir)
+		if err != nil {
+			t.Fatalf("createWindowsRestartReadyFile: %v", err)
+		}
+		defer os.Remove(readyPath)
+
+		err = waitForWindowsHelperReady(readyPath, 80*time.Millisecond, 15*time.Millisecond, func() (bool, uint32) {
+			return false, 0
+		})
+		if err == nil || !strings.Contains(err.Error(), "timed out") {
+			t.Fatalf("expected timeout error, got %v", err)
+		}
+	})
+
+	t.Run("skips wait when readyPath is empty", func(t *testing.T) {
+		if err := waitForWindowsHelperReady("", 50*time.Millisecond, 10*time.Millisecond, func() (bool, uint32) {
+			return true, 1
+		}); err != nil {
+			t.Fatalf("expected nil when readyPath is empty, got %v", err)
+		}
+	})
 }
 
 func TestStartupTransientRetryForLockAndListener(t *testing.T) {

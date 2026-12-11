@@ -14,15 +14,50 @@ import (
 const (
 	winWMIResultPrefix          = "MGY_WMI_RESULT:"
 	winOneShotOKMarker          = "MGY_ONESHOT_OK"
+	winHelperReadyMarker        = "MGY_HELPER_READY"
 	winRestartOnceSuffix        = "RestartOnce"
 	winRestartScriptFilePrefix  = "mgy-restart-"
 	winRestartScriptFileSuffix  = ".ps1"
+	winRestartReadyFilePrefix   = "mgy-restart-ready-"
+	winRestartReadyFileSuffix   = ".ok"
 	winRestartScriptStaleMaxAge = 10 * time.Minute
+
+	winHelperReadyTimeout      = 4 * time.Second
+	winHelperReadyPollInterval = 50 * time.Millisecond
 
 	winCreateNewProcessGroup  = 0x00000200
 	winCreateNoWindow         = 0x08000000
 	winCreateBreakawayFromJob = 0x01000000
 )
+
+// windowsStagedHelper represents a prepared PowerShell restart helper invocation.
+// Normally CommandArg carries a compact single-line -Command stager reading a staged UTF-8 .ps1
+// file (avoiding -WindowStyle Hidden and -EncodedCommand, which trigger AV/HIPS system-hardening
+// rules such as Huorong when spawned by WmiPrvSE.exe). EncodedFallback is only populated if
+// writing the temporary .ps1 file to disk fails.
+type windowsStagedHelper struct {
+	CommandArg      string
+	EncodedFallback string
+}
+
+// buildWindowsHelperPowerShellArgs formats the powershell.exe argument string for WMI
+// Win32_Process.Create and Task Scheduler Exec actions without -WindowStyle Hidden (redundant
+// with WMI ShowWindow=0, conhost --headless, and S4U Session 0) or -EncodedCommand.
+func buildWindowsHelperPowerShellArgs(helper windowsStagedHelper) string {
+	if cmd := strings.TrimSpace(helper.CommandArg); cmd != "" {
+		return fmt.Sprintf("-NoProfile -NonInteractive -Command %s", service.QuoteWindowsArg(cmd))
+	}
+	return fmt.Sprintf("-NoProfile -NonInteractive -EncodedCommand %s", strings.TrimSpace(helper.EncodedFallback))
+}
+
+// buildWindowsHelperExecArgs returns the exec.Command argv slice for launching powershell.exe
+// directly with CREATE_NO_WINDOW (omitting -WindowStyle Hidden and, when staged, -EncodedCommand).
+func buildWindowsHelperExecArgs(helper windowsStagedHelper) []string {
+	if cmd := strings.TrimSpace(helper.CommandArg); cmd != "" {
+		return []string{"-NoProfile", "-NonInteractive", "-Command", cmd}
+	}
+	return []string{"-NoProfile", "-NonInteractive", "-EncodedCommand", strings.TrimSpace(helper.EncodedFallback)}
+}
 
 // windowsDirectHelperCreationFlags returns the Win32 CreateProcessW creation flags for launching
 // the detached powershell.exe self-restart helper.
@@ -49,22 +84,17 @@ func windowsRestartOnceTaskName(taskName string) string {
 	return name + winRestartOnceSuffix
 }
 
-// buildWindowsScriptStager emits a compact (~240-char) PowerShell stager suitable for
-// -EncodedCommand that reads scriptPath as UTF-8, executes it in-memory (immune to
-// ExecutionPolicy GPO restrictions and PowerShell 5.1 ANSI-vs-UTF-8 BOM parsing bugs),
-// and unconditionally deletes scriptPath in a finally block.
-// Using a tiny stager keeps every WMI and one-shot Task Scheduler command line far below
-// the Windows CreateProcessW 32,767-character hard limit.
+// buildWindowsScriptStager emits a compact single-line (~230-char) PowerShell stager suitable
+// for plain -Command execution (no -EncodedCommand, no -WindowStyle Hidden, no double quotes)
+// that reads scriptPath as UTF-8, executes it in-memory (immune to ExecutionPolicy GPO
+// restrictions and PowerShell 5.1 ANSI-vs-UTF-8 BOM parsing bugs), and unconditionally deletes
+// scriptPath in a finally block.
+// Keeping the ReadAllText call inline inside [scriptblock]::Create(...) also avoids triggering
+// AV/HIPS heuristics under conhost.exe --headless, and keeps every WMI and one-shot Task
+// Scheduler command line far below the Windows CreateProcessW 32,767-character hard limit.
 func buildWindowsScriptStager(scriptPath string) string {
 	return fmt.Sprintf(
-		"$ErrorActionPreference='SilentlyContinue'\n"+
-			"$mgySp=%s\n"+
-			"try{\n"+
-			"  $mgyCode=[System.IO.File]::ReadAllText($mgySp,[System.Text.Encoding]::UTF8)\n"+
-			"  &([scriptblock]::Create($mgyCode))\n"+
-			"}finally{\n"+
-			"  Remove-Item -LiteralPath $mgySp -Force -ErrorAction SilentlyContinue\n"+
-			"}\n",
+		"$ErrorActionPreference='SilentlyContinue';$mgySp=%s;try{&([scriptblock]::Create([System.IO.File]::ReadAllText($mgySp,[System.Text.Encoding]::UTF8)))}finally{Remove-Item -LiteralPath $mgySp -Force -ErrorAction SilentlyContinue}",
 		escapePowerShellSingleQuoted(strings.TrimSpace(scriptPath)),
 	)
 }
@@ -116,6 +146,16 @@ func writeWindowsRestartHelperScriptFile(preferredDir, script string) (string, e
 	return path, nil
 }
 
+func isStaleWindowsRestartTempName(name string) bool {
+	if strings.HasPrefix(name, winRestartScriptFilePrefix) && strings.HasSuffix(name, winRestartScriptFileSuffix) {
+		return true
+	}
+	if strings.HasPrefix(name, winRestartReadyFilePrefix) && strings.HasSuffix(name, winRestartReadyFileSuffix) {
+		return true
+	}
+	return false
+}
+
 func cleanupStaleWindowsRestartScripts(dir string, now time.Time) {
 	entries, err := os.ReadDir(dir)
 	if err != nil {
@@ -126,7 +166,7 @@ func cleanupStaleWindowsRestartScripts(dir string, now time.Time) {
 			continue
 		}
 		name := entry.Name()
-		if !strings.HasPrefix(name, winRestartScriptFilePrefix) || !strings.HasSuffix(name, winRestartScriptFileSuffix) {
+		if !isStaleWindowsRestartTempName(name) {
 			continue
 		}
 		info, err := entry.Info()
@@ -137,6 +177,122 @@ func cleanupStaleWindowsRestartScripts(dir string, now time.Time) {
 			_ = os.Remove(filepath.Join(dir, name))
 		}
 	}
+}
+
+// createWindowsRestartReadyFile allocates a private empty readiness marker file inside
+// preferredDir (falling back to os.TempDir()) so the launched restart helper can prove it
+// survived AV/HIPS startup checks and began executing the staged script before the old
+// gateway process exits.
+func createWindowsRestartReadyFile(preferredDir string) (string, error) {
+	dir := strings.TrimSpace(preferredDir)
+	if dir != "" {
+		if err := os.MkdirAll(dir, 0700); err != nil {
+			dir = ""
+		}
+	}
+	if dir == "" {
+		dir = os.TempDir()
+	}
+	cleanupStaleWindowsRestartScripts(dir, time.Now())
+
+	f, err := os.CreateTemp(dir, winRestartReadyFilePrefix+"*"+winRestartReadyFileSuffix)
+	if err != nil {
+		if dir != os.TempDir() {
+			dir = os.TempDir()
+			f, err = os.CreateTemp(dir, winRestartReadyFilePrefix+"*"+winRestartReadyFileSuffix)
+		}
+		if err != nil {
+			return "", fmt.Errorf("create restart ready marker: %w", err)
+		}
+	}
+	path := f.Name()
+	_ = os.Chmod(path, 0600)
+	if err := f.Close(); err != nil {
+		_ = os.Remove(path)
+		return "", fmt.Errorf("close restart ready marker: %w", err)
+	}
+	if abs, absErr := filepath.Abs(path); absErr == nil && abs != "" {
+		path = abs
+	}
+	return path, nil
+}
+
+// isWindowsRestartReadyMarkerSet reports whether the restart helper has written
+// winHelperReadyMarker to readyPath.
+func isWindowsRestartReadyMarkerSet(readyPath string) bool {
+	p := strings.TrimSpace(readyPath)
+	if p == "" {
+		return false
+	}
+	raw, err := os.ReadFile(p)
+	if err != nil {
+		return false
+	}
+	return strings.Contains(string(raw), winHelperReadyMarker)
+}
+
+// waitForWindowsHelperReady polls until the launched restart helper writes winHelperReadyMarker
+// to readyPath, exits prematurely (e.g., terminated by AV/HIPS before PowerShell engine
+// initialization), or exceeds timeout. When readyPath is empty, readiness cannot be checked via
+// file marker and it returns nil immediately.
+func waitForWindowsHelperReady(
+	readyPath string,
+	timeout, pollInterval time.Duration,
+	checkProcessExited func() (exited bool, exitCode uint32),
+) error {
+	p := strings.TrimSpace(readyPath)
+	if p == "" {
+		return nil
+	}
+	if isWindowsRestartReadyMarkerSet(p) {
+		return nil
+	}
+	if timeout <= 0 {
+		timeout = winHelperReadyTimeout
+	}
+	if pollInterval <= 0 {
+		pollInterval = winHelperReadyPollInterval
+	}
+	deadline := time.Now().Add(timeout)
+	for {
+		if isWindowsRestartReadyMarkerSet(p) {
+			return nil
+		}
+		if checkProcessExited != nil {
+			if exited, exitCode := checkProcessExited(); exited {
+				// Re-check readyPath once after observing exit to avoid racing with a
+				// helper that wrote the marker and completed very quickly.
+				if isWindowsRestartReadyMarkerSet(p) {
+					return nil
+				}
+				return fmt.Errorf("restart helper exited before signaling ready (exit_code=%d)", exitCode)
+			}
+		}
+		remaining := time.Until(deadline)
+		if remaining <= 0 {
+			return fmt.Errorf("timed out after %s waiting for restart helper ready signal", timeout)
+		}
+		sleep := pollInterval
+		if remaining < sleep {
+			sleep = remaining
+		}
+		time.Sleep(sleep)
+	}
+}
+
+// buildWindowsHelperReadyLines emits a best-effort statement that writes winHelperReadyMarker
+// to readyPath immediately after the restart helper initializes, proving to the exiting gateway
+// process that the helper survived AV/HIPS startup checks and entered the staged script.
+func buildWindowsHelperReadyLines(readyPath string) string {
+	p := strings.TrimSpace(readyPath)
+	if p == "" {
+		return ""
+	}
+	return fmt.Sprintf(
+		"try { [System.IO.File]::WriteAllText(%s, %s, [System.Text.Encoding]::UTF8) } catch {}\n",
+		escapePowerShellSingleQuoted(p),
+		escapePowerShellSingleQuoted(winHelperReadyMarker),
+	)
 }
 
 // buildWindowsHelperLogLines emits a best-effort Write-MgyLog function that appends UTF-8
@@ -190,13 +346,14 @@ func buildWindowsSpawnStartProcessLines(target string, args []string, workDir st
 // COM (with schtasks fallback), falls back to Session-0-safe direct spawn if Task Scheduler
 // restart fails (e.g. LeastPrivilege process cannot trigger an Admin-created task), logs key
 // milestones and failures to logPath, and cleans up any temporary one-shot task.
-func buildWindowsTaskRestartHelperScript(pid int, taskName, onceTaskName, fallbackTarget string, fallbackArgs []string, fallbackWorkDir, logPath string) string {
+func buildWindowsTaskRestartHelperScript(pid int, taskName, onceTaskName, fallbackTarget string, fallbackArgs []string, fallbackWorkDir, logPath, readyPath string) string {
 	escTask := escapePowerShellSingleQuoted(taskName)
 	var sb strings.Builder
 	sb.WriteString("$ProgressPreference = 'SilentlyContinue'\n")
 	sb.WriteString("$ErrorActionPreference = 'SilentlyContinue'\n")
 	sb.WriteString(buildWindowsHelperLogLines(logPath))
 	fmt.Fprintf(&sb, "Write-MgyLog ('Started helper pid=' + $PID + ' wait_pid=%d task=' + %s)\n", pid, escTask)
+	sb.WriteString(buildWindowsHelperReadyLines(readyPath))
 	if pid > 0 {
 		fmt.Fprintf(&sb, "try { Wait-Process -Id %d -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n", pid)
 		fmt.Fprintf(&sb, "if (Get-Process -Id %d -ErrorAction SilentlyContinue) { Write-MgyLog 'Old process %d still alive after 20s wait' }\n", pid, pid)
@@ -282,12 +439,13 @@ func buildWindowsTaskRestartHelperScript(pid int, taskName, onceTaskName, fallba
 
 // buildWindowsSpawnRestartHelperScript builds the detached PowerShell helper script used when
 // mgy.exe is running standalone (or under zero-admin HKCU Run) rather than Windows Task Scheduler.
-func buildWindowsSpawnRestartHelperScript(pid int, target string, args []string, workDir, logPath string) string {
+func buildWindowsSpawnRestartHelperScript(pid int, target string, args []string, workDir, logPath, readyPath string) string {
 	var sb strings.Builder
 	sb.WriteString("$ProgressPreference = 'SilentlyContinue'\n")
 	sb.WriteString("$ErrorActionPreference = 'SilentlyContinue'\n")
 	sb.WriteString(buildWindowsHelperLogLines(logPath))
 	fmt.Fprintf(&sb, "Write-MgyLog ('Started spawn helper pid=' + $PID + ' wait_pid=%d')\n", pid)
+	sb.WriteString(buildWindowsHelperReadyLines(readyPath))
 	if pid > 0 {
 		fmt.Fprintf(&sb, "try { Wait-Process -Id %d -Timeout 20 -ErrorAction SilentlyContinue } catch {}\n", pid)
 	}
@@ -298,11 +456,11 @@ func buildWindowsSpawnRestartHelperScript(pid int, target string, args []string,
 
 // buildWindowsWMILaunchScript builds a PowerShell script that invokes WMI Win32_Process.Create
 // with ShowWindow=0 so the child helper is created by WmiPrvSE.exe outside any enclosing
-// Windows Task Scheduler Job Object.
+// Windows Task Scheduler Job Object without passing -WindowStyle Hidden or -EncodedCommand.
 // Note: Win32_ProcessStartup.CreateFlags intentionally omits CREATE_NO_WINDOW (0x08000000)
 // because WMI rejects it with ReturnValue=21 (Invalid Parameter); ShowWindow=0 keeps it hidden.
-func buildWindowsWMILaunchScript(helperEncodedCmd, workDir string) string {
-	targetCmdLine := fmt.Sprintf("powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand %s", strings.TrimSpace(helperEncodedCmd))
+func buildWindowsWMILaunchScript(helper windowsStagedHelper, workDir string) string {
+	targetCmdLine := "powershell.exe " + buildWindowsHelperPowerShellArgs(helper)
 	cwdExpr := "$null"
 	if wd := strings.TrimSpace(workDir); wd != "" {
 		cwdExpr = escapePowerShellSingleQuoted(wd)
@@ -354,8 +512,8 @@ func parseWindowsWMILaunchOutput(stdout string) (returnValue int, pid int, ok bo
 // falling back to the current user's InteractiveToken if the main task is unreadable or S4U
 // registration is denied. Stores $psArgs in a single variable so the outer encoded command stays
 // compact and never approaches the Windows CreateProcessW 32,767-character limit.
-func buildWindowsOneShotTaskScript(taskName, onceTaskName, helperEncodedCmd, conhostPath string) string {
-	psArgs := fmt.Sprintf("-NoProfile -NonInteractive -WindowStyle Hidden -EncodedCommand %s", strings.TrimSpace(helperEncodedCmd))
+func buildWindowsOneShotTaskScript(taskName, onceTaskName string, helper windowsStagedHelper, conhostPath string) string {
+	psArgs := buildWindowsHelperPowerShellArgs(helper)
 	var sb strings.Builder
 	sb.WriteString("$ProgressPreference = 'SilentlyContinue'\n")
 	sb.WriteString("$ErrorActionPreference = 'Stop'\n")
