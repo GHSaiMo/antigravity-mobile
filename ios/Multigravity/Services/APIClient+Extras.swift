@@ -398,7 +398,7 @@ extension APIClient {
             path: "gateway/plugins/install",
             body: PluginInstallRequest(pluginId: id, cascadeId: conversationId, autoResume: autoResume),
             baseURL: baseURL,
-            timeout: 30,
+            timeout: 60,
             failurePrefix: String(localized: "安装插件失败")
         )
     }

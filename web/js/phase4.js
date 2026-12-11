@@ -1658,17 +1658,23 @@
             btn.addEventListener("click", async () => {
               const pluginId = btn.getAttribute("data-mkt-install");
               btn.disabled = true;
-              const ir = await fetch("/gateway/plugins/install", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ pluginId, cascadeId: typeof activeCascadeId === "string" ? activeCascadeId : "", autoResume: false }),
-              });
-              if (ir.ok) {
-                showToast?.(_t("插件安装成功"));
-                onInstalled?.();
-              } else {
+              try {
+                const ir = await fetch("/gateway/plugins/install", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ pluginId, cascadeId: typeof activeCascadeId === "string" ? activeCascadeId : "", autoResume: false }),
+                });
+                const idata = await ir.json().catch(() => ({}));
+                if (ir.ok && idata.success !== false) {
+                  showToast?.(_t("插件安装成功"));
+                  onInstalled?.();
+                } else {
+                  btn.disabled = false;
+                  showToast?.(idata.error || idata.message || _t("插件安装失败"));
+                }
+              } catch (err) {
                 btn.disabled = false;
-                showToast?.(_t("插件安装失败"));
+                showToast?.(err?.message || _t("插件安装失败"));
               }
             });
           });

@@ -231,3 +231,244 @@ func TestHandleGetPluginsNormalisesAuthProviders(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleInstallPluginUsesInstallCustomizationAndValidatesResponse(t *testing.T) {
+	t.Run("success forwards id/bundleId/isUpgrade and omits reserved marketplace field", func(t *testing.T) {
+		var gotPath string
+		var gotPayload map[string]interface{}
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/FetchAdminControls"):
+				_, _ = w.Write([]byte(`{"adminControlsApplicable":false}`))
+			case strings.HasSuffix(r.URL.Path, "/InstallCustomization"):
+				gotPath = r.URL.Path
+				_ = json.NewDecoder(r.Body).Decode(&gotPayload)
+				_, _ = w.Write([]byte(`{
+					"success": true,
+					"message": "Installed Elephant-Goldfish Model",
+					"installDir": "/Users/test/.gemini/config/plugins/egm",
+					"memberInstallDirs": ["/Users/test/.gemini/config/plugins/egm"]
+				}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		t.Cleanup(func() { invalidateAdminControlsCache(p) })
+
+		req := httptest.NewRequest(http.MethodPost, "/gateway/plugins/install", strings.NewReader(`{
+			"pluginId": "antigravity-plugins-official/plugin/egm",
+			"bundleId": "bundle-1",
+			"isUpgrade": true,
+			"marketplace": "antigravity-plugins-official",
+			"autoResume": false
+		}`))
+		w := httptest.NewRecorder()
+		p.HandleInstallPlugin(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected HTTP 200, got %d: %s", w.Code, w.Body.String())
+		}
+		if gotPath != "/exa.language_server_pb.LanguageServerService/InstallCustomization" {
+			t.Fatalf("expected InstallCustomization RPC, got %q", gotPath)
+		}
+		if gotPayload["id"] != "antigravity-plugins-official/plugin/egm" {
+			t.Errorf("payload.id = %v, want catalog id", gotPayload["id"])
+		}
+		if gotPayload["bundleId"] != "bundle-1" {
+			t.Errorf("payload.bundleId = %v, want bundle-1", gotPayload["bundleId"])
+		}
+		if gotPayload["isUpgrade"] != true {
+			t.Errorf("payload.isUpgrade = %v, want true", gotPayload["isUpgrade"])
+		}
+		if _, hasReserved := gotPayload["marketplace"]; hasReserved {
+			t.Errorf("payload must NOT include reserved field marketplace: %+v", gotPayload)
+		}
+		if _, hasLegacy := gotPayload["pluginId"]; hasLegacy {
+			t.Errorf("payload must NOT include legacy InstallCascadePlugin field pluginId: %+v", gotPayload)
+		}
+
+		var resp map[string]interface{}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal resp: %v", err)
+		}
+		if resp["success"] != true || resp["installed"] != true {
+			t.Errorf("expected success=true installed=true, got %+v", resp)
+		}
+		if resp["installDir"] != "/Users/test/.gemini/config/plugins/egm" {
+			t.Errorf("expected installDir in response, got %+v", resp)
+		}
+		if resp["message"] != "Installed Elephant-Goldfish Model" {
+			t.Errorf("expected upstream message, got %+v", resp)
+		}
+	})
+
+	t.Run("upstream success=false returns 422 with message and skips autoResume", func(t *testing.T) {
+		sendCalled := false
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/FetchAdminControls"):
+				_, _ = w.Write([]byte(`{"adminControlsApplicable":false}`))
+			case strings.HasSuffix(r.URL.Path, "/InstallCustomization"):
+				_, _ = w.Write([]byte(`{"success":false,"message":"customization not found: __nonexistent_test__"}`))
+			case strings.HasSuffix(r.URL.Path, "/SendUserCascadeMessage"):
+				sendCalled = true
+				_, _ = w.Write([]byte(`{}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		t.Cleanup(func() { invalidateAdminControlsCache(p) })
+
+		req := httptest.NewRequest(http.MethodPost, "/gateway/plugins/install", strings.NewReader(`{
+			"pluginId": "__nonexistent_test__",
+			"cascadeId": "cid-1",
+			"autoResume": true
+		}`))
+		w := httptest.NewRecorder()
+		p.HandleInstallPlugin(w, req)
+
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("expected HTTP 422, got %d: %s", w.Code, w.Body.String())
+		}
+		if sendCalled {
+			t.Errorf("must not auto-resume conversation when install fails")
+		}
+		var resp map[string]interface{}
+		if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+			t.Fatalf("unmarshal error resp: %v", err)
+		}
+		if resp["error"] != "customization not found: __nonexistent_test__" {
+			t.Errorf("expected upstream error message, got %+v", resp)
+		}
+		if resp["success"] != false || resp["installed"] != false {
+			t.Errorf("expected success=false installed=false, got %+v", resp)
+		}
+	})
+
+	t.Run("empty proto3 JSON object implies success=false and returns 422", func(t *testing.T) {
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/FetchAdminControls"):
+				_, _ = w.Write([]byte(`{"adminControlsApplicable":false}`))
+			case strings.HasSuffix(r.URL.Path, "/InstallCustomization"):
+				_, _ = w.Write([]byte(`{}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		t.Cleanup(func() { invalidateAdminControlsCache(p) })
+
+		req := httptest.NewRequest(http.MethodPost, "/gateway/plugins/install", strings.NewReader(`{"id":"__empty__"}`))
+		w := httptest.NewRecorder()
+		p.HandleInstallPlugin(w, req)
+
+		if w.Code != http.StatusUnprocessableEntity {
+			t.Fatalf("expected HTTP 422 for empty InstallCustomizationResponse, got %d: %s", w.Code, w.Body.String())
+		}
+	})
+
+	t.Run("upstream HTTP 404 connect error surfaces clean message", func(t *testing.T) {
+		p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "application/json")
+			switch {
+			case strings.HasSuffix(r.URL.Path, "/FetchAdminControls"):
+				_, _ = w.Write([]byte(`{"adminControlsApplicable":false}`))
+			case strings.HasSuffix(r.URL.Path, "/InstallCustomization"):
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = w.Write([]byte(`{"code":"not_found","message":"unknown customization id"}`))
+			default:
+				http.NotFound(w, r)
+			}
+		})
+		t.Cleanup(func() { invalidateAdminControlsCache(p) })
+
+		req := httptest.NewRequest(http.MethodPost, "/gateway/plugins/install", strings.NewReader(`{"pluginId":"bad/id"}`))
+		w := httptest.NewRecorder()
+		p.HandleInstallPlugin(w, req)
+
+		if w.Code != http.StatusNotFound {
+			t.Fatalf("expected HTTP 404, got %d: %s", w.Code, w.Body.String())
+		}
+		if !strings.Contains(w.Body.String(), "unknown customization id") {
+			t.Errorf("expected extracted Connect error message, got %s", w.Body.String())
+		}
+	})
+}
+
+func TestFetchInstalledPluginIDSetMatchesInstalledFrom(t *testing.T) {
+	p := newFakeLSProxy(t, func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/FetchAdminControls"):
+			_, _ = w.Write([]byte(`{"adminControlsApplicable":false}`))
+		case strings.HasSuffix(r.URL.Path, "/GetAllPlugins"):
+			_, _ = w.Write([]byte(`{
+				"plugins": [
+					{
+						"name": "egm",
+						"displayName": "EGM Local Name",
+						"installedFrom": {
+							"marketplace": "antigravity-plugins-official",
+							"id": "antigravity-plugins-official/plugin/egm",
+							"bundleIds": ["antigravity-plugins-official/bundle/science-pack"]
+						}
+					}
+				]
+			}`))
+		case strings.HasSuffix(r.URL.Path, "/SearchMarketplace"):
+			_, _ = w.Write([]byte(`{
+				"customizations": [
+					{
+						"id": "antigravity-plugins-official/plugin/egm",
+						"displayName": "Elephant-Goldfish Model",
+						"description": "EGM plugin"
+					},
+					{
+						"id": "antigravity-plugins-official/bundle/science-pack",
+						"displayName": "Science Pack",
+						"description": "Bundle"
+					},
+					{
+						"id": "antigravity-plugins-official/plugin/uninstalled",
+						"displayName": "Other Plugin",
+						"description": "Not installed"
+					}
+				]
+			}`))
+		default:
+			http.NotFound(w, r)
+		}
+	})
+	t.Cleanup(func() { invalidateAdminControlsCache(p) })
+
+	rec := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodGet, "/gateway/marketplace/search?q=egm", nil)
+	p.HandleMarketplace(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected HTTP 200, got %d: %s", rec.Code, rec.Body.String())
+	}
+
+	var resp struct {
+		OK    bool              `json:"ok"`
+		Items []MarketplaceItem `json:"items"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatalf("unmarshal marketplace resp: %v", err)
+	}
+	got := map[string]bool{}
+	for _, it := range resp.Items {
+		got[it.ID] = it.Installed
+	}
+	if !got["antigravity-plugins-official/plugin/egm"] {
+		t.Errorf("expected egm matched via installedFrom.id as installed=true, got %+v", got)
+	}
+	if !got["antigravity-plugins-official/bundle/science-pack"] {
+		t.Errorf("expected science-pack matched via installedFrom.bundleIds as installed=true, got %+v", got)
+	}
+	if got["antigravity-plugins-official/plugin/uninstalled"] {
+		t.Errorf("expected uninstalled item to remain installed=false, got %+v", got)
+	}
+}

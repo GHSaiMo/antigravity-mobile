@@ -471,6 +471,8 @@ func TestAuditFeat_AdminControlsEnforcedOnCascadePermsAndPluginInstall(t *testin
 				},
 			})
 			_, _ = w.Write(raw)
+		case strings.HasSuffix(r.URL.Path, "/InstallCustomization"):
+			_, _ = w.Write([]byte(`{"success":true,"installDir":"/tmp/demo-plugin"}`))
 		default:
 			_, _ = w.Write([]byte(`{}`))
 		}

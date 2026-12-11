@@ -424,10 +424,14 @@ func (p *Proxy) fetchInstalledPluginIDSet(ctx context.Context) map[string]bool {
 	}
 	var raw struct {
 		Plugins []struct {
-			ID          string `json:"id"`
-			CatalogID   string `json:"catalogId"`
-			Name        string `json:"name"`
-			DisplayName string `json:"displayName"`
+			ID            string `json:"id"`
+			CatalogID     string `json:"catalogId"`
+			Name          string `json:"name"`
+			DisplayName   string `json:"displayName"`
+			InstalledFrom *struct {
+				ID        string   `json:"id"`
+				BundleIDs []string `json:"bundleIds"`
+			} `json:"installedFrom"`
 		} `json:"plugins"`
 	}
 	if json.Unmarshal(body, &raw) == nil {
@@ -435,6 +439,16 @@ func (p *Proxy) fetchInstalledPluginIDSet(ctx context.Context) map[string]bool {
 			for _, candidate := range []string{pl.ID, pl.CatalogID, pl.Name, pl.DisplayName} {
 				if s := strings.TrimSpace(candidate); s != "" {
 					res[s] = true
+				}
+			}
+			if pl.InstalledFrom != nil {
+				if s := strings.TrimSpace(pl.InstalledFrom.ID); s != "" {
+					res[s] = true
+				}
+				for _, bid := range pl.InstalledFrom.BundleIDs {
+					if s := strings.TrimSpace(bid); s != "" {
+						res[s] = true
+					}
 				}
 			}
 		}

@@ -15,6 +15,7 @@ import (
 // PluginItem represents an installed or available plugin.
 type PluginItem struct {
 	ID          string   `json:"id"`
+	CatalogID   string   `json:"catalogId,omitempty"`
 	Name        string   `json:"name"`
 	Description string   `json:"description,omitempty"`
 	Version     string   `json:"version,omitempty"`
@@ -196,18 +197,23 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 		body := allPluginsBody
 		var raw struct {
 			Plugins []struct {
-				ID          string `json:"id"`
-				Name        string `json:"name"`
-				DisplayName string `json:"displayName"`
-				Path        string `json:"path"`
-				Description string `json:"description"`
-				Version     string `json:"version"`
-				Enabled     *bool  `json:"enabled"`
-				Disabled    bool   `json:"disabled"`
-				IsGlobal    bool   `json:"isGlobal"`
-				IsBuiltin   bool   `json:"isBuiltin"`
-				Kind        string `json:"kind"`
-				Sidecars    []struct {
+				ID            string `json:"id"`
+				CatalogID     string `json:"catalogId"`
+				Name          string `json:"name"`
+				DisplayName   string `json:"displayName"`
+				Path          string `json:"path"`
+				Description   string `json:"description"`
+				Version       string `json:"version"`
+				Enabled       *bool  `json:"enabled"`
+				Disabled      bool   `json:"disabled"`
+				IsGlobal      bool   `json:"isGlobal"`
+				IsBuiltin     bool   `json:"isBuiltin"`
+				Kind          string `json:"kind"`
+				InstalledFrom *struct {
+					ID        string   `json:"id"`
+					BundleIDs []string `json:"bundleIds"`
+				} `json:"installedFrom"`
+				Sidecars []struct {
 					SidecarID string `json:"sidecarId"`
 				} `json:"sidecars"`
 			} `json:"plugins"`
@@ -281,8 +287,14 @@ func (p *Proxy) HandleGetPlugins(w http.ResponseWriter, r *http.Request) {
 					}
 				}
 
+				catalogID := strings.TrimSpace(pl.CatalogID)
+				if catalogID == "" && pl.InstalledFrom != nil {
+					catalogID = strings.TrimSpace(pl.InstalledFrom.ID)
+				}
+
 				resp.Plugins = append(resp.Plugins, PluginItem{
 					ID:          pid,
+					CatalogID:   catalogID,
 					Name:        displayName,
 					Description: pl.Description,
 					Version:     pl.Version,
@@ -449,13 +461,17 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var req struct {
-		PluginID          string `json:"pluginId"`
-		PluginIDAlt       string `json:"id"`
-		CascadeID         string `json:"cascadeId"`
-		CascadeIDAlt      string `json:"conversation_id"`
-		CascadeIDAlt2     string `json:"conversationId"`
-		AutoResume        *bool  `json:"autoResume"`
-		AutoResumeAlt     *bool  `json:"auto_resume"`
+		PluginID      string `json:"pluginId"`
+		PluginIDAlt   string `json:"id"`
+		BundleID      string `json:"bundleId"`
+		BundleIDAlt   string `json:"bundle_id"`
+		IsUpgrade     bool   `json:"isUpgrade"`
+		IsUpgradeAlt  bool   `json:"is_upgrade"`
+		CascadeID     string `json:"cascadeId"`
+		CascadeIDAlt  string `json:"conversation_id"`
+		CascadeIDAlt2 string `json:"conversationId"`
+		AutoResume    *bool  `json:"autoResume"`
+		AutoResumeAlt *bool  `json:"auto_resume"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 64*1024)).Decode(&req); err != nil {
 		writeJSONError(w, "invalid request: "+err.Error(), http.StatusBadRequest)
@@ -465,6 +481,11 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 	if pluginID == "" {
 		pluginID = strings.TrimSpace(req.PluginIDAlt)
 	}
+	bundleID := strings.TrimSpace(req.BundleID)
+	if bundleID == "" {
+		bundleID = strings.TrimSpace(req.BundleIDAlt)
+	}
+	isUpgrade := req.IsUpgrade || req.IsUpgradeAlt
 	if req.CascadeID == "" {
 		if req.CascadeIDAlt2 != "" {
 			req.CascadeID = req.CascadeIDAlt2
@@ -501,15 +522,21 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Antigravity Marketplace installs use LanguageServerService/InstallCustomization.
+	// Note: field 1 ("marketplace") is reserved/removed in InstallCustomizationRequest (2.39+),
+	// so only send id, optional bundleId, and optional isUpgrade.
 	installPayload := map[string]interface{}{
-		"pluginId": pluginID,
+		"id": pluginID,
 	}
-	if req.CascadeID != "" {
-		installPayload["cascadeId"] = req.CascadeID
+	if bundleID != "" {
+		installPayload["bundleId"] = bundleID
+	}
+	if isUpgrade {
+		installPayload["isUpgrade"] = true
 	}
 	bodyBytes, _ := json.Marshal(installPayload)
 
-	installURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/InstallCascadePlugin", port)
+	installURL := fmt.Sprintf("https://127.0.0.1:%d/exa.language_server_pb.LanguageServerService/InstallCustomization", port)
 	upReq, err := http.NewRequestWithContext(r.Context(), http.MethodPost, installURL, bytes.NewReader(bodyBytes))
 	if err != nil {
 		writeJSONError(w, "failed to build request: "+err.Error(), http.StatusInternalServerError)
@@ -521,16 +548,42 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		upReq.Header.Set("x-codeium-csrf-token", token)
 	}
 
-	resp, err := p.mediumClient.Do(upReq)
+	// Downloading & unpacking a marketplace customization can exceed mediumClient's 10s timeout.
+	resp, err := p.trajectoryHTTPClient().Do(upReq)
 	if err != nil {
-		writeJSONError(w, "install request failed: "+err.Error(), http.StatusInternalServerError)
+		writeJSONError(w, "install request failed: "+err.Error(), http.StatusBadGateway)
 		return
 	}
 	defer resp.Body.Close()
 
+	respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
 	if resp.StatusCode >= 400 {
-		respBody, _ := io.ReadAll(io.LimitReader(resp.Body, 256*1024))
-		writeJSONError(w, fmt.Sprintf("install failed (%d): %s", resp.StatusCode, string(respBody)), resp.StatusCode)
+		msg := extractConnectErrorMessage(respBody, fmt.Sprintf("install failed (%d)", resp.StatusCode))
+		writeJSONError(w, msg, resp.StatusCode)
+		return
+	}
+
+	var upResp struct {
+		Success           bool     `json:"success"`
+		Message           string   `json:"message"`
+		InstallDir        string   `json:"installDir"`
+		MemberInstallDirs []string `json:"memberInstallDirs"`
+	}
+	if err := json.Unmarshal(respBody, &upResp); err != nil {
+		writeJSONError(w, "invalid install response from upstream", http.StatusBadGateway)
+		return
+	}
+	if !upResp.Success {
+		errMsg := firstNonEmpty(strings.TrimSpace(upResp.Message), "插件安装失败")
+		writeJSONStatus(w, http.StatusUnprocessableEntity, map[string]interface{}{
+			"status":    "error",
+			"success":   false,
+			"id":        pluginID,
+			"pluginId":  pluginID,
+			"installed": false,
+			"message":   errMsg,
+			"error":     errMsg,
+		})
 		return
 	}
 
@@ -544,16 +597,24 @@ func (p *Proxy) HandleInstallPlugin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(map[string]interface{}{
+	out := map[string]interface{}{
 		"status":    "ok",
 		"success":   true,
 		"id":        pluginID,
 		"pluginId":  pluginID,
 		"installed": true,
 		"resumed":   resumed,
-		"message":   "插件安装成功",
-	})
+		"message":   firstNonEmpty(strings.TrimSpace(upResp.Message), "插件安装成功"),
+	}
+	if dir := strings.TrimSpace(upResp.InstallDir); dir != "" {
+		out["installDir"] = dir
+	}
+	if len(upResp.MemberInstallDirs) > 0 {
+		out["memberInstallDirs"] = upResp.MemberInstallDirs
+	}
+
+	w.Header().Set("Content-Type", "application/json")
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // HandleRevokePluginPermissionGrant serves POST /gateway/plugins/grants/revoke (Antigravity 2.35+).

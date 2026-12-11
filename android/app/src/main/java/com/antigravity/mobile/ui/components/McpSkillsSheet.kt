@@ -1097,7 +1097,12 @@ fun McpSkillsSheet(
                                     }
                                 }
                             }
-                            val installedIds = plugins.filter { it.installed }.mapTo(HashSet()) { it.effectiveId }
+                            val installedIds = buildSet {
+                                plugins.filter { it.installed }.forEach { pl ->
+                                    add(pl.effectiveId)
+                                    pl.catalogId?.takeIf { it.isNotBlank() }?.let { add(it) }
+                                }
+                            }
                             itemsIndexed(marketplaceItems, key = { index, it -> "mkt_${index}_${it.id}" }) { _, item ->
                                 val alreadyInstalled = item.installed || installedIds.contains(item.id)
                                 val isInstalling = installingPluginIds.contains(item.id)
@@ -1145,14 +1150,23 @@ fun McpSkillsSheet(
                                             onClick = {
                                                 scope.launch {
                                                     installingPluginIds.add(item.id)
-                                                    apiClient.installPlugin(item.id, currentConversationId, autoResume = false)
-                                                        .onFailure {
-                                                            Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
+                                                    val res = apiClient.installPlugin(item.id, null, autoResume = false)
+                                                    res.onSuccess {
+                                                        Toast.makeText(context, "插件安装成功。".loc, Toast.LENGTH_SHORT).show()
+                                                        apiClient.fetchPluginsCatalog().onSuccess {
+                                                            plugins = it.plugins
+                                                            pluginProviders = it.providers
+                                                            pluginPermissionGrants = it.permissionGrants
                                                         }
-                                                    apiClient.fetchPluginsCatalog().onSuccess {
-                                                        plugins = it.plugins
-                                                        pluginProviders = it.providers
-                                                        pluginPermissionGrants = it.permissionGrants
+                                                        val rawQuery = searchText.trim()
+                                                        val mktRes = if (rawQuery.isEmpty()) apiClient.fetchMarketplaceFeatured() else apiClient.searchMarketplace(rawQuery)
+                                                        mktRes.onSuccess { resp ->
+                                                            if (!resp.marketplaceDisabled && resp.code != "MARKETPLACE_DISABLED_BY_ADMIN") {
+                                                                marketplaceItems = resp.items
+                                                            }
+                                                        }
+                                                    }.onFailure {
+                                                        Toast.makeText(context, it.message ?: "安装插件失败".loc, Toast.LENGTH_SHORT).show()
                                                     }
                                                     installingPluginIds.remove(item.id)
                                                 }
@@ -2135,6 +2149,13 @@ fun McpSkillsSheet(
                             apiClient.deletePlugin(pid).onSuccess {
                                 Toast.makeText(context, "插件已卸载".loc, Toast.LENGTH_SHORT).show()
                                 loadData()
+                                val q = searchText.trim()
+                                val mktRes = if (q.isEmpty()) apiClient.fetchMarketplaceFeatured() else apiClient.searchMarketplace(q)
+                                mktRes.onSuccess { resp ->
+                                    if (!resp.marketplaceDisabled && resp.code != "MARKETPLACE_DISABLED_BY_ADMIN") {
+                                        marketplaceItems = resp.items
+                                    }
+                                }
                             }.onFailure {
                                 Toast.makeText(context, "卸载失败: %s".loc(it.message.orEmpty()), Toast.LENGTH_SHORT).show()
                             }

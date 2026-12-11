@@ -1096,7 +1096,7 @@ public struct McpSkillsSheet: View {
                             Spacer(minLength: 8)
 
                             if !plugin.installed {
-                                Button(action: { installPlugin(plugin.id) }) {
+                                Button(action: { installPlugin(plugin.id, autoResume: true) }) {
                                     if installingPluginIds.contains(plugin.id) {
                                         ProgressView().scaleEffect(0.7)
                                     } else {
@@ -1228,7 +1228,7 @@ public struct McpSkillsSheet: View {
                                     .foregroundColor(.green)
                             } else {
                                 Button {
-                                    installPlugin(item.id)
+                                    installPlugin(item.id, autoResume: false)
                                 } label: {
                                     if installingPluginIds.contains(item.id) {
                                         ProgressView().scaleEffect(0.7)
@@ -1305,6 +1305,9 @@ public struct McpSkillsSheet: View {
             do {
                 try await APIClient.shared.deletePlugin(pluginId: plugin.id, baseURL: url)
                 plugins.removeAll { $0.id == plugin.id }
+                if hasLoadedMarketplace || !marketplaceItems.isEmpty {
+                    await loadMarketplace(query: searchText)
+                }
                 showNoticeToast(String(localized: "已卸载插件 \(plugin.name)"))
             } catch {
                 actionErrorMessage = error.localizedDescription
@@ -1411,18 +1414,37 @@ public struct McpSkillsSheet: View {
         }
     }
 
-    private func installPlugin(_ id: String) {
-        guard let url = settings.serverURL else { return }
+    private func installPlugin(_ id: String, autoResume: Bool = false) {
+        guard let url = settings.gatewayURL ?? settings.serverURL else { return }
         installingPluginIds.insert(id)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-        Task {
-            _ = try? await APIClient.shared.installPlugin(id: id, conversationId: currentConversationId, autoResume: true, baseURL: url)
-            if let refreshed = try? await APIClient.shared.fetchPlugins(baseURL: url) {
-                self.plugins = refreshed.plugins
-                self.pluginProviders = refreshed.providers
-                self.pluginPermissionGrants = refreshed.permissionGrants
+        Task { @MainActor in
+            defer { installingPluginIds.remove(id) }
+            do {
+                let resp = try await APIClient.shared.installPlugin(
+                    id: id,
+                    conversationId: autoResume ? currentConversationId : nil,
+                    autoResume: autoResume,
+                    baseURL: url
+                )
+                guard resp.isSuccess else {
+                    let msg = resp.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    actionErrorMessage = (msg?.isEmpty == false) ? msg : String(localized: "安装插件失败")
+                    return
+                }
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                if let refreshed = try? await APIClient.shared.fetchPlugins(baseURL: url) {
+                    self.plugins = refreshed.plugins
+                    self.pluginProviders = refreshed.providers
+                    self.pluginPermissionGrants = refreshed.permissionGrants
+                }
+                if hasLoadedMarketplace || !marketplaceItems.isEmpty {
+                    await loadMarketplace(query: searchText)
+                }
+                showNoticeToast(String(localized: "插件安装成功。"))
+            } catch {
+                actionErrorMessage = error.localizedDescription
             }
-            installingPluginIds.remove(id)
         }
     }
 

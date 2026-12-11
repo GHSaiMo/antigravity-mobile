@@ -1636,6 +1636,7 @@ data class SwarmNudgeRequest(
 @Serializable
 data class CascadePluginItem(
     val id: String = "",
+    val catalogId: String? = null,
     val name: String = "",
     val description: String = "",
     val version: String? = null,

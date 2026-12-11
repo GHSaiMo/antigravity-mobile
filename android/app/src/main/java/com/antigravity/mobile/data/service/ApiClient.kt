@@ -4492,12 +4492,18 @@ class ApiClient(
             val request = buildAuthorizedRequest("$baseUrl/gateway/plugins/install")
                 .post(payload.toRequestBody(jsonMediaType))
                 .build()
-            client.newCall(request).await().use { response ->
+            clientWithTimeoutSeconds(60).newCall(request).await().use { response ->
                 val respStr = response.body?.string().orEmpty()
                 if (!response.isSuccessful) {
-                    return@withContext Result.failure(RuntimeException("HTTP ${response.code}"))
+                    return@withContext Result.failure(RuntimeException(extractGatewayErrorMessage(respStr, response.code)))
                 }
-                Result.success(json.decodeFromString<PluginInstallResponse>(respStr))
+                val parsed = json.decodeFromString<PluginInstallResponse>(respStr)
+                if (!parsed.success && !parsed.installed) {
+                    return@withContext Result.failure(
+                        RuntimeException(parsed.message.ifBlank { "安装插件失败".loc })
+                    )
+                }
+                Result.success(parsed)
             }
         } catch (ce: CancellationException) {
             throw ce

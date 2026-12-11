@@ -400,7 +400,7 @@ private struct PluginCardBlockView: View {
     }
 
     private func install() {
-        guard let baseURL = AppSettings.shared.serverURL else {
+        guard let baseURL = AppSettings.shared.gatewayURL ?? AppSettings.shared.serverURL else {
             statusText = String(localized: "未连接网关")
             return
         }
@@ -414,9 +414,14 @@ private struct PluginCardBlockView: View {
                     autoResume: true,
                     baseURL: baseURL
                 )
-                isInstalled = resp.isSuccess
-                statusText = resp.resumed == true ? String(localized: "插件已安装，已自动续接当前对话。") : String(localized: "插件安装成功。")
-                UINotificationFeedbackGenerator().notificationOccurred(.success)
+                if resp.isSuccess {
+                    isInstalled = true
+                    statusText = resp.resumed == true ? String(localized: "插件已安装，已自动续接当前对话。") : String(localized: "插件安装成功。")
+                    UINotificationFeedbackGenerator().notificationOccurred(.success)
+                } else {
+                    let msg = resp.message?.trimmingCharacters(in: .whitespacesAndNewlines)
+                    statusText = String(localized: "安装失败: \((msg?.isEmpty == false ? msg! : String(localized: "安装插件失败")))")
+                }
             } catch {
                 statusText = String(localized: "安装失败: \(error.localizedDescription)")
             }

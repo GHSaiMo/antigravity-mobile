@@ -1227,7 +1227,12 @@
               }
             });
           });
-          const installedIds = new Set(list.filter((pl) => pl.installed !== false).map((pl) => pl.id || pl.name));
+          const installedIds = new Set();
+          list.filter((pl) => pl.installed !== false).forEach((pl) => {
+            if (pl.id) installedIds.add(pl.id);
+            if (pl.catalogId) installedIds.add(pl.catalogId);
+            if (pl.name) installedIds.add(pl.name);
+          });
           if (!window.Phase4?.renderMarketplaceSection && typeof window.ensureLazyFeature === "function") {
             window.ensureLazyFeature("phase4").then((ok) => {
               if (ok) {
