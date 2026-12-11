@@ -2354,6 +2354,7 @@ class L10nTest {
             assertEquals("Агент", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.UK))
             val ukDec = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyDecimal, nowMs = 86_400_000L * 3L)!!
             assertTrue("UK book eq should use decimal comma: ${ukDec.formattedCount}", ukDec.formattedCount.contains(','))
+            assertEquals("Щотижня пн 09:00", com.antigravity.mobile.ui.components.AutomationCronHelper.humanSummary("0 9 * * 1"))
 
             val ukRussianCharRe = Regex("[ыэёъЫЭЁЪ]")
             val ukCalqueRe = Regex("\\b(пігулк|таблетк|капсул)\\w*", RegexOption.IGNORE_CASE)
@@ -2438,6 +2439,10 @@ class L10nTest {
             assertEquals("סוכן", com.antigravity.mobile.ui.components.localizedSwarmRole("worker", L10n.AppLang.HE))
             val heDec = com.antigravity.mobile.data.model.TokenBookEquivalent.resolve(historyDecimal, nowMs = 86_400_000L * 3L)!!
             assertTrue("HE book eq should use Western decimal dot: ${heDec.formattedCount}", heDec.formattedCount.contains('.'))
+            assertFalse("HE book title should use Hebrew quotes rather than guillemets: ${heDec.bookTitle}", heDec.bookTitle.contains('«') || heDec.bookTitle.contains('»'))
+            assertTrue("HE book eq multiplier should be LRI-isolated: ${heDec.sentence}", heDec.sentence.contains("\u2066${heDec.formattedCount}${heDec.unit}\u2069"))
+            val heDesktopBar = "桌面端 Antigravity %1\$d%% · CLI %2\$d%%".loc(65, 35)
+            assertEquals("\u2066Antigravity\u2069 לשולחן עבודה \u206665%\u2069 · \u2066CLI 35%\u2069", heDesktopBar)
 
             val heForbiddenGlyphRe = Regex("[\u0660-\u0669\u06F0-\u06F9\u060C]")
             val heCalqueRe = Regex("(גלול|כמוס|קפסול)")

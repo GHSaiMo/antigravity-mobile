@@ -566,7 +566,7 @@ object DemoGateway {
                         tr = "128 MB operatör bellek bütçemiz için Grace Hash Join ile Uyarlamalı Bölümlü Taşma (Adaptive Partitioned Spill) yaklaşımını karşılaştır, bellek maliyet formülünü ve akış şemasını özetle.",
                         ar = "قارن بين Grace Hash Join والتفريغ المقسّم التكيفي لميزانية ذاكرة 128 MB، مع صيغة التكلفة ومخطط المسار.",
                         uk = "Порівняй Grace Hash Join та адаптивне партиційоване скидання для бюджету оператора 128 МБ, наведи формулу витрат пам'яті та схему конвеєра.",
-                        he = "השווה בין Grace Hash Join לבין גלישה מחולקת אדפטיבית לתקציב זיכרון של 128 MB, וסכם את נוסחת העלות ותרשים הצינור.",
+                        he = "השווה בין Grace Hash Join לבין גלישה מחולקת אדפטיבית לתקציב זיכרון של \u2066128 MB\u2069, וסכם את נוסחת העלות ותרשים הצינור.",
                         ms = "Bandingkan Grace Hash Join dengan Limpahan Terpetak Suai bagi bajet memori pengendali 128 MB serta ringkaskan formula kos dan gambar rajah saluran paip."
                     ),
                     timestamp = isoNowOffset(-40)

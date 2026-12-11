@@ -1595,7 +1595,7 @@ public struct ConversationListView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(filter.isStarred ? .yellow : .indigo)
                     Text(filter.displayName)
-                        .font(.system(size: 12.5, weight: .semibold, design: (filter.isPureChat || filter.isArchived || filter.isStarred) ? .default : .monospaced))
+                        .font(.system(size: 12.5, weight: .semibold, design: workspaceDisplayFontDesign(for: filter.displayName, preferDefault: filter.isPureChat || filter.isArchived || filter.isStarred)))
                         .foregroundColor(.primary)
                         .lineLimit(1)
                     if viewModel.isScheduledWorkspaceFilter(filter) {
@@ -3926,7 +3926,7 @@ public struct ConversationListView: View {
                 }
 
                 Text(section.title)
-                    .font(.system(size: 13.5, weight: .semibold, design: (section.isPureChat || section.groupBy == .status || section.groupBy == .environment) ? .default : .monospaced))
+                    .font(.system(size: 13.5, weight: .semibold, design: workspaceDisplayFontDesign(for: section.title, preferDefault: section.isPureChat || section.groupBy == .status || section.groupBy == .environment)))
                     .foregroundStyle(.primary)
                     .lineLimit(1)
                     .truncationMode(.tail)
@@ -4666,8 +4666,9 @@ public struct ConversationListView: View {
                     }
                 } else {
                     HStack(spacing: 4) {
-                        Text(item.isPureChat ? String(localized: "独立会话") : item.workspaceName)
-                            .font(.system(size: 11.5, design: item.isPureChat ? .default : .monospaced))
+                        let wsLabel = item.isPureChat ? String(localized: "独立会话") : item.workspaceName
+                        Text(wsLabel)
+                            .font(.system(size: 11.5, design: workspaceDisplayFontDesign(for: wsLabel, preferDefault: item.isPureChat)))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                         if item.isScheduledTask && !item.isPureChat {
@@ -4960,7 +4961,7 @@ public struct ConversationListView: View {
                         .accessibilityLabel(String(localized: "筛选 \(displayWs) 的会话"))
 
                         Text(displayWs)
-                            .font(.system(size: 12, design: item.isPureChat ? .default : .monospaced))
+                            .font(.system(size: 12, design: workspaceDisplayFontDesign(for: displayWs, preferDefault: item.isPureChat)))
                             .lineLimit(1)
                             .allowsHitTesting(false)
 
@@ -7036,6 +7037,22 @@ private struct ToolbarIconActionControl: UIViewRepresentable {
     }
 }
 
+fileprivate func workspaceDisplayFontDesign(for text: String, preferDefault: Bool) -> Font.Design {
+    if preferDefault { return .default }
+    // iOS SF Mono lacks native Hebrew/Arabic glyphs and falls back to stretched wide cells.
+    for scalar in text.unicodeScalars {
+        let v = scalar.value
+        if (v >= 0x0590 && v <= 0x05FF)
+            || (v >= 0x0600 && v <= 0x06FF)
+            || (v >= 0x0750 && v <= 0x077F)
+            || (v >= 0xFB50 && v <= 0xFDFF)
+            || (v >= 0xFE70 && v <= 0xFEFF) {
+            return .default
+        }
+    }
+    return .monospaced
+}
+
 fileprivate enum ConversationStatusBadgeStrings {
     static var actionRequired: String {
         switch AppUILanguage.current {
@@ -7057,7 +7074,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ar: return "إجراء مطلوب"
         case .uk: return "Потрібна дія"
         case .he: return "נדרשת פעולה"
-        case .ms: return "Tindakan diperlukan"
+        case .ms: return "Perlu tindakan"
         case .en: return "Action required"
         }
     }
@@ -7132,7 +7149,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .ar: return "قيد العمل"
         case .uk: return "Працює"
         case .he: return "בעבודה"
-        case .ms: return "Sedang bekerja"
+        case .ms: return "Bekerja"
         case .en: return "Working"
         }
     }
@@ -7155,9 +7172,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Comando"
         case .pl: return "Polecenie"
         case .ar: return "تنفيذ أمر"
-        case .uk: return "Виконує команду"
+        case .uk: return "Команда"
         case .he: return "מריץ פקודה"
-        case .ms: return "Menjalankan arahan"
+        case .ms: return "Arahan"
         case .en: return "Running command"
         }
     }
@@ -7419,8 +7436,9 @@ private struct ArchivedConversationsModalSheet: View {
                                             .foregroundStyle(.primary)
                                             .lineLimit(1)
                                         HStack(spacing: 6) {
-                                            Text(item.isPureChat ? String(localized: "独立会话") : item.workspaceName)
-                                                .font(.system(size: 12, design: item.isPureChat ? .default : .monospaced))
+                                            let wsArchived = item.isPureChat ? String(localized: "独立会话") : item.workspaceName
+                                            Text(wsArchived)
+                                                .font(.system(size: 12, design: workspaceDisplayFontDesign(for: wsArchived, preferDefault: item.isPureChat)))
                                                 .foregroundStyle(.secondary)
                                                 .lineLimit(1)
                                             if !item.relativeTimeString.isEmpty {
@@ -8629,7 +8647,7 @@ private struct WorkspaceDrawerPanelContent: View {
                                                     .foregroundStyle(.orange)
                                             }
                                             Text(section.title)
-                                                .font(.system(size: 14, weight: .semibold, design: section.isPureChat ? .default : .monospaced))
+                                                .font(.system(size: 14, weight: .semibold, design: workspaceDisplayFontDesign(for: section.title, preferDefault: section.isPureChat)))
                                                 .foregroundStyle(.primary)
                                                 .lineLimit(1)
                                             if section.isScheduledTask {

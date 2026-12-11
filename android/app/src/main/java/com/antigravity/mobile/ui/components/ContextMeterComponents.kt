@@ -357,8 +357,8 @@ fun ContextAuditSheet(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                val secFmt2 = if (L10n.isRu()) "%.2f с" else "%.2fs"
-                val secFmt1 = if (L10n.isRu()) "%.1f с" else "%.1fs"
+                val secFmt2 = if (L10n.isRu() || L10n.isUk()) "%.2f с" else "%.2fs"
+                val secFmt1 = if (L10n.isRu() || L10n.isUk()) "%.1f с" else "%.1fs"
                 AuditMetricTile(
                     label = "输出速度".loc,
                     value = if (meter.tokensPerSecond > 0) String.format(L10n.numberLocale(), "%.1f t/s", meter.tokensPerSecond) else "--",

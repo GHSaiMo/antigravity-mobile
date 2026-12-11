@@ -29550,7 +29550,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude · 5 שע׳"
+            "value": "⁦Claude⁩ · ⁧5 שע׳⁩"
           }
         },
         "ms": {
@@ -29674,7 +29674,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Claude · שבועי"
+            "value": "⁦Claude⁩ · ⁧שבועי⁩"
           }
         },
         "ms": {
@@ -32285,7 +32285,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gemini · 5 שע׳"
+            "value": "⁦Gemini⁩ · ⁧5 שע׳⁩"
           }
         },
         "ms": {
@@ -32409,7 +32409,7 @@
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gemini · שבועי"
+            "value": "⁦Gemini⁩ · ⁧שבועי⁩"
           }
         },
         "ms": {
@@ -72758,7 +72758,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Використовується"
+            "value": "Поточний"
           }
         },
         "he": {
@@ -111520,7 +111520,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hub Gambaran Keseluruhan Kanan Atas"
+            "value": "Hab Ringkasan Kanan Atas"
           }
         }
       }
@@ -187999,7 +187999,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Buka Gambaran Keseluruhan Sesi"
+            "value": "Buka Ringkasan Sesi"
           }
         }
       }
@@ -204323,7 +204323,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Пошук чатів або робочих просторів…"
+            "value": "Пошук чатів або проєктів…"
           }
         },
         "he": {
@@ -210169,7 +210169,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Runtuhkan Gambaran Keseluruhan"
+            "value": "Runtuhkan Ringkasan"
           }
         }
       }
@@ -247947,7 +247947,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gambaran Keseluruhan"
+            "value": "Ringkasan"
           }
         }
       }
@@ -248071,7 +248071,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hub Gambaran Keseluruhan"
+            "value": "Hab Ringkasan"
           }
         }
       }
@@ -248195,7 +248195,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Gambaran Keseluruhan"
+            "value": "Ringkasan"
           }
         }
       }
@@ -249177,7 +249177,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Додаткова модель"
+            "value": "Друга модель"
           }
         },
         "he": {
@@ -261471,7 +261471,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ще немає шлюзу? Спробуйте демо-режим"
+            "value": "Ще немає шлюзу? Спробуйте деморежим"
           }
         },
         "he": {
@@ -267056,7 +267056,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Демо-режим"
+            "value": "Деморежим"
           }
         },
         "he": {
@@ -267181,7 +267181,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "У демо-режимі доступний лише попередній перегляд. Сполучіться зі шлюзом для застосування."
+            "value": "У деморежимі доступний лише попередній перегляд. Сполучіться зі шлюзом для застосування."
           }
         },
         "he": {
@@ -267305,7 +267305,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Голосові дзвінки в реальному часі потребують десктопного шлюзу. Надсилайте текстові повідомлення або переглядайте сценарії в демо-режимі."
+            "value": "Голосові дзвінки в реальному часі потребують десктопного шлюзу. Надсилайте текстові повідомлення або переглядайте сценарії в деморежимі."
           }
         },
         "he": {
@@ -358421,7 +358421,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Верхня панель: Закріплено"
+            "value": "Панель: закріп."
           }
         },
         "he": {
@@ -358545,7 +358545,7 @@
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Верхня панель: Авто (найменша квота)"
+            "value": "Панель: авто"
           }
         },
         "he": {
@@ -358557,7 +358557,7 @@
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bar Atas: Auto (terendah)"
+            "value": "Bar Atas: Auto"
           }
         }
       }

@@ -2621,7 +2621,7 @@ struct ContextAuditSheetView: View {
                 ProgressView(value: clampedPct, total: 100)
                     .tint(accentColor)
 
-                let secUnit = AppUILanguage.current == .ru ? " с" : "s"
+                let secUnit = (AppUILanguage.current == .ru || AppUILanguage.current == .uk) ? " с" : "s"
                 HStack(spacing: 8) {
                     auditTile(title: String(localized: "输出速度"), value: (meter.tokensPerSecond ?? 0) > 0 ? String(format: "%.1f t/s", meter.tokensPerSecond ?? 0) : "--")
                     auditTile(title: String(localized: "首字延迟 (TTFT)"), value: (meter.timeToFirstTokenSec ?? 0) > 0 ? String(format: "%.2f%@", meter.timeToFirstTokenSec ?? 0, secUnit) : "--")

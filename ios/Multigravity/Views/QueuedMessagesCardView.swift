@@ -1025,7 +1025,7 @@ private struct QueuedMessagePreviewSheet: View {
                                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                                     selectedItemId = items[currentIndex - 1].id
                                 } label: {
-                                    Label(String(localized: "上一条"), systemImage: "chevron.left")
+                                    Label(String(localized: "上一条"), systemImage: "chevron.backward")
                                         .font(.system(size: 12.5, weight: .medium))
                                 }
                                 .disabled(!canGoPrev)
@@ -1035,6 +1035,7 @@ private struct QueuedMessagePreviewSheet: View {
                                 Text("\(currentIndex + 1) / \(items.count)")
                                     .font(.system(size: 12, weight: .semibold).monospacedDigit())
                                     .foregroundColor(.secondary)
+                                    .environment(\.layoutDirection, .leftToRight)
 
                                 Spacer()
 

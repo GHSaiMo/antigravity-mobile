@@ -3068,7 +3068,7 @@ code.inline-code, .markdown-body code:not(.code-block-pre code) {
     padding: 6px 4px;
   }
   #settings-header-sub #settings-sub-back-label {
-    max-width: 96px;
+    max-width: 118px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -7850,7 +7850,7 @@ html[data-unavail~="models"] [data-feature="models"] {
   width: 6px;
   height: 6px;
   border-radius: 50%;
-  margin-right: 4px;
+  margin-inline-end: 4px;
   vertical-align: middle;
 }
 .conv-filter-dot.is-running { background: #22c55e; }
@@ -9000,8 +9000,16 @@ html[data-clipped] #view-conversations::after {
   border-radius: 5px;
   flex-shrink: 0;
 }
+.global-tasks-capsule .quota-capsule-left {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.global-tasks-capsule .quota-capsule-right {
+  flex-shrink: 0;
+}
 #global-tasks-label {
   flex: 1;
+  min-width: 0;
   font-size: 12px;
   font-weight: 600;
   color: var(--ios-label);
@@ -15496,7 +15504,7 @@ dialog::backdrop {
 }
 .conv-star-icon {
   color: #f59e0b;
-  margin-right: 4px;
+  margin-inline-end: 4px;
   flex-shrink: 0;
   font-size: 12px;
 }
@@ -19239,7 +19247,9 @@ html[dir="rtl"] #view-chat.active {
   }
 
   html[dir="rtl"] .ios-navbar.has-activity-hub .nav-inline-title,
-  html[dir="rtl"] .ios-navbar:has(#btn-activity-hub:not(.hidden)) .nav-inline-title {
+  html[dir="rtl"] .ios-navbar:has(#btn-activity-hub:not(.hidden)) .nav-inline-title,
+  html[dir="rtl"] .ios-navbar.has-activity-hub .nav-inline-title .subtitle-text,
+  html[dir="rtl"] .ios-navbar:has(#btn-activity-hub:not(.hidden)) .nav-inline-title .subtitle-text {
     text-align: right;
   }
 }
@@ -19551,6 +19561,8 @@ html[dir="rtl"] .git-flag,
 html[dir="rtl"] .git-pr-num,
 html[dir="rtl"] .git-pr-meta,
 html[dir="rtl"] .interaction-diff-box,
+html[dir="rtl"] .interaction-target-box,
+html[dir="rtl"] .interaction-option-badge,
 html[dir="rtl"] .desktop-diff-stats,
 html[dir="rtl"] .lp-ws-branch,
 html[dir="rtl"] .p3-terminal-pre,
@@ -19648,6 +19660,23 @@ html[dir="rtl"] .diff-gutter {
 /* Keep quota-status-capsule chevron pointing toward trailing end in LTR-isolated compact 5h bar */
 html[dir="rtl"] .quota-status-capsule .quota-chevron {
   transform: none;
+}
+
+/* Keep chronological usage charts and token progress tracks flowing LTR (oldest -> newest) */
+html[dir="rtl"] .token-14d-bars,
+html[dir="rtl"] .token-heatmap-grid,
+html[dir="rtl"] .token-top-model-track {
+  direction: ltr;
+}
+
+/* Preserve natural punctuation/order on mixed English/Hebrew thinking logs and swarm board prose */
+html[dir="rtl"] .desktop-thinking-body,
+html[dir="rtl"] .desktop-thinking-body p,
+html[dir="rtl"] .desktop-thinking-body li,
+html[dir="rtl"] .swarm-msg-text p,
+html[dir="rtl"] .swarm-msg-text li,
+html[dir="rtl"] .swarm-member-activity {
+  unicode-bidi: plaintext;
 }
 
 

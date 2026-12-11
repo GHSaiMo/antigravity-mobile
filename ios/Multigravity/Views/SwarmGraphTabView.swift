@@ -222,7 +222,7 @@ struct SwarmGraphTabView: View {
                         isPlaying = false
                         replayIndex = total > 0 ? 1 : 0
                     }) {
-                        Image(systemName: "backward.end.fill")
+                        Image(systemName: "backward.end.fill").flipsForRightToLeftLayoutDirection(true)
                             .font(.system(size: 11.5))
                             .foregroundColor(total > 0 && !(!isLive && currentPos <= 1) ? SwarmTheme.ink : SwarmTheme.faint)
                             .frame(width: 26, height: 26)
@@ -964,6 +964,7 @@ struct SwarmGraphTabView: View {
                 Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
                 Rectangle().fill(SwarmTheme.warnAmber).frame(width: 4, height: 2)
                 Image(systemName: "arrowtriangle.right.fill")
+                    .flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 6.5))
                     .foregroundColor(SwarmTheme.warnAmber)
             }

@@ -1247,6 +1247,7 @@ public struct ChatActivityFloatingHubView: View {
                                         if !sideQuestions.isEmpty {
                                             countCapsule(sideQuestions.count)
                                             Image(systemName: isSideQuestionsCollapsed ? "chevron.right" : "chevron.down")
+                                                .flipsForRightToLeftLayoutDirection(true)
                                                 .font(.system(size: 9.5, weight: .bold))
                                                 .foregroundColor(.secondary.opacity(0.7))
                                         }
@@ -1308,6 +1309,7 @@ public struct ChatActivityFloatingHubView: View {
                                             .foregroundColor(.secondary)
                                         countCapsule(totalBackgroundTaskBadgeCount)
                                         Image(systemName: isTasksCollapsed ? "chevron.right" : "chevron.down")
+                                            .flipsForRightToLeftLayoutDirection(true)
                                             .font(.system(size: 9.5, weight: .bold))
                                             .foregroundColor(.secondary.opacity(0.7))
                                     }
@@ -1627,6 +1629,7 @@ public struct ChatActivityFloatingHubView: View {
                 countCapsule(count)
                 Spacer()
                 Image(systemName: isCollapsed.wrappedValue ? "chevron.right" : "chevron.down")
+                    .flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 9.5, weight: .bold))
                     .foregroundColor(.secondary.opacity(0.65))
             }

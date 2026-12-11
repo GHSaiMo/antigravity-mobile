@@ -204,6 +204,7 @@ public struct SettingsSheet: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
+                            .environment(\.layoutDirection, .leftToRight)
                             .onSubmit {
                                 saveLanAddress()
                             }
@@ -245,6 +246,7 @@ public struct SettingsSheet: View {
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .keyboardType(.URL)
+                            .environment(\.layoutDirection, .leftToRight)
                             .onSubmit {
                                 saveCustomAddress()
                             }

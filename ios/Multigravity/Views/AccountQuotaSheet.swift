@@ -236,53 +236,71 @@ public struct AccountQuotaSheet: View {
                         } else {
                             if let current = currentAccount {
                                 VStack(alignment: .leading, spacing: 10) {
-                                    HStack(spacing: 6) {
-                                        Text("当前使用账号")
-                                            .font(.system(size: 13, weight: .semibold))
-                                            .foregroundColor(.secondary)
-                                            .textCase(.uppercase)
-                                            .lineLimit(1)
-                                            .minimumScaleFactor(0.8)
-                                        
-                                        Spacer(minLength: 4)
+                                    let activeTitle = Text("当前使用账号")
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundColor(.secondary)
+                                        .textCase(.uppercase)
+                                        .lineLimit(1)
+                                        .minimumScaleFactor(0.78)
+                                        .layoutPriority(1)
 
-                                        let isAutoTightest = AppSettings.shared.selectedQuotaBucket == .auto
-                                        Button(action: {
-                                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                            withAnimation(.easeInOut(duration: 0.18)) {
-                                                AppSettings.shared.selectedQuotaBucket = isAutoTightest ? .gemini5h : .auto
-                                            }
-                                        }) {
-                                            HStack(spacing: 3) {
-                                                Image(systemName: isAutoTightest ? "sparkles" : "scope")
-                                                    .font(.system(size: 9.5, weight: .semibold))
-                                                Text(isAutoTightest ? String(localized: "顶栏：自动最紧") : String(localized: "顶栏：手动固定"))
-                                                    .font(.system(size: 10.5, weight: .semibold))
-                                                    .lineLimit(1)
-                                                    .fixedSize(horizontal: true, vertical: false)
-                                            }
-                                            .foregroundColor(isAutoTightest ? .blue : .secondary)
-                                            .padding(.horizontal, 7)
-                                            .padding(.vertical, 3)
-                                            .background(isAutoTightest ? Color.blue.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
-                                            .clipShape(Capsule())
+                                    let isAutoTightest = AppSettings.shared.selectedQuotaBucket == .auto
+                                    let topBarPill = Button(action: {
+                                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                                        withAnimation(.easeInOut(duration: 0.18)) {
+                                            AppSettings.shared.selectedQuotaBucket = isAutoTightest ? .gemini5h : .auto
                                         }
-                                        .buttonStyle(.plain)
-                                        
-                                        HStack(spacing: 4) {
-                                            Circle()
-                                                .fill(Color.blue)
-                                                .frame(width: 6, height: 6)
-                                            Text("使用中")
-                                                .font(.system(size: 11, weight: .semibold))
-                                                .foregroundColor(.blue)
+                                    }) {
+                                        HStack(spacing: 3) {
+                                            Image(systemName: isAutoTightest ? "sparkles" : "scope")
+                                                .font(.system(size: 9.5, weight: .semibold))
+                                            Text(isAutoTightest ? String(localized: "顶栏：自动最紧") : String(localized: "顶栏：手动固定"))
+                                                .font(.system(size: 10.5, weight: .semibold))
                                                 .lineLimit(1)
                                                 .fixedSize(horizontal: true, vertical: false)
                                         }
-                                        .padding(.horizontal, 8)
+                                        .foregroundColor(isAutoTightest ? .blue : .secondary)
+                                        .padding(.horizontal, 7)
                                         .padding(.vertical, 3)
-                                        .background(Color.blue.opacity(0.12))
+                                        .background(isAutoTightest ? Color.blue.opacity(0.14) : Color(uiColor: .tertiarySystemFill))
                                         .clipShape(Capsule())
+                                    }
+                                    .buttonStyle(.plain)
+
+                                    let inUsePill = HStack(spacing: 4) {
+                                        Circle()
+                                            .fill(Color.blue)
+                                            .frame(width: 6, height: 6)
+                                        Text("使用中")
+                                            .font(.system(size: 11, weight: .semibold))
+                                            .foregroundColor(.blue)
+                                            .lineLimit(1)
+                                            .fixedSize(horizontal: true, vertical: false)
+                                    }
+                                    .padding(.horizontal, 8)
+                                    .padding(.vertical, 3)
+                                    .background(Color.blue.opacity(0.12))
+                                    .clipShape(Capsule())
+
+                                    ViewThatFits(in: .horizontal) {
+                                        HStack(spacing: 6) {
+                                            activeTitle
+                                                .fixedSize(horizontal: true, vertical: false)
+                                            Spacer(minLength: 4)
+                                            topBarPill
+                                            inUsePill
+                                        }
+                                        VStack(alignment: .leading, spacing: 6) {
+                                            HStack(spacing: 6) {
+                                                activeTitle
+                                                Spacer(minLength: 4)
+                                                inUsePill
+                                            }
+                                            HStack {
+                                                Spacer(minLength: 0)
+                                                topBarPill
+                                            }
+                                        }
                                     }
                                     .padding(.horizontal, 4)
                                     
@@ -1851,6 +1869,7 @@ extension AccountQuotaSheet {
                         color: .blue
                     )
                 }
+                .environment(\.layoutDirection, .leftToRight)
             }
             Divider()
             HStack {

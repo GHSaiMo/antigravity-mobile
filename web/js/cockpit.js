@@ -349,14 +349,16 @@ function renderQuotaStatusBar(data) {
     fillEl.className = `quota-progress-fill fill-${statusClass}`;
   }
   if (descEl) {
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
     const resetTxt = metric.reset_friendly || "就绪";
+    const localizedReset = tr(resetTxt);
     const dateTime = formatResetDateTime(metric.reset_time);
-    let displayText = resetTxt;
+    let displayText = localizedReset;
     if (isWeekly) {
-      displayText = dateTime || (resetTxt === "就绪" || resetTxt === "已就绪" || resetTxt === "未知" ? resetTxt : "");
+      displayText = dateTime || (resetTxt === "就绪" || resetTxt === "已就绪" || resetTxt === "未知" ? localizedReset : "");
     } else if (resetTxt !== "就绪" && resetTxt !== "已就绪" && resetTxt !== "未知") {
       if (dateTime) {
-        displayText = `${resetTxt} ${dateTime}`;
+        displayText = `${localizedReset} ${dateTime}`;
       }
     }
     descEl.textContent = displayText;
@@ -551,7 +553,7 @@ function openCurrencyPopover(anchorEl) {
 
   const rowHtml = (code, label, sub) => {
     const active = selectedDisplayCurrency === code;
-    return `<button type="button" role="menuitemradio" aria-checked="${active ? "true" : "false"}" data-cur-code="${escapeHtml(code)}" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:none;border-radius:9px;background:${active ? "rgba(99,102,241,0.16)" : "transparent"};color:${active ? "var(--ios-blue,#0a84ff)" : "var(--ios-label,#fff)"};font-size:13px;font-weight:${active ? "600" : "500"};cursor:pointer;text-align:left;">
+    return `<button type="button" role="menuitemradio" aria-checked="${active ? "true" : "false"}" data-cur-code="${escapeHtml(code)}" style="width:100%;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px;border:none;border-radius:9px;background:${active ? "rgba(99,102,241,0.16)" : "transparent"};color:${active ? "var(--ios-blue,#0a84ff)" : "var(--ios-label,#fff)"};font-size:13px;font-weight:${active ? "600" : "500"};cursor:pointer;text-align:start;">
       <span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${escapeHtml(label)}</span>
       <span style="flex-shrink:0;font-size:11.5px;opacity:0.75;font-family:ui-monospace,monospace;">${escapeHtml(sub)}${active ? " ✓" : ""}</span>
     </button>`;

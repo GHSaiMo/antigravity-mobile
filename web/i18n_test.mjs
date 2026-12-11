@@ -811,7 +811,7 @@ test("all 19 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("查看与启停"), "Urus");
   assert.equal(I18n.t("工作区技能"), "Ruang Kerja");
   assert.equal(I18n.t("Agent 权限模式"), "Mod Kebenaran Ejen");
-  assert.equal(I18n.t("Token 历史看板"), "Papan Sejarah Token");
+  assert.equal(I18n.t("Token 历史看板"), "Sejarah Token");
   assert.equal(I18n.t("发送测试推送"), "Hantar Push Ujian");
   assert.equal(I18n.t("搜索会话或工作区..."), "Cari sembang atau ruang kerja...");
   assert.equal(I18n.t("智能自动 (沙箱)"), "Auto Pintar (Kotak Pasir)");
@@ -1058,6 +1058,12 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
     'html[dir="rtl"] #global-tasks-bar',
     'html[dir="rtl"] #settings-search-input',
     'html[dir="rtl"][lang="he"]',
+    'html[dir="rtl"] .interaction-target-box',
+    'html[dir="rtl"] .interaction-option-badge',
+    'html[dir="rtl"] .token-14d-bars',
+    'html[dir="rtl"] .desktop-thinking-body',
+    'html[dir="rtl"] .swarm-msg-text p',
+    'html[dir="rtl"] .ios-navbar.has-activity-hub .nav-inline-title .subtitle-text',
   ]) {
     assert.ok(rtlTail.includes(requiredSel), `RTL CSS missing mandatory selector: ${requiredSel}`);
   }
@@ -1065,4 +1071,9 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
   assert.ok(!rtlTail.includes(".mp-arrow"), "Unicode › .mp-arrow must not be double-mirrored with scaleX(-1)");
   assert.ok(!rtlTail.includes(".btw-inline-card-arrow"), "Unicode › .btw-inline-card-arrow must not be double-mirrored with scaleX(-1)");
   assert.match(rtlTail, /direction:\s*ltr;\s*unicode-bidi:\s*isolate;\s*text-align:\s*left;/);
+  const swarmSrc = fs.readFileSync(path.join(__dirname, "js", "swarm.js"), "utf8");
+  assert.ok(!swarmSrc.includes('">动态:'), "swarm.js must not leak raw Chinese 动态: label in member cards");
+  assert.ok(swarmSrc.includes("const phaseText = swarmBrief.phase ? tr(swarmBrief.phase)"), "swarm.js must translate swarmBrief.phase before joining title");
+  const navSrc = fs.readFileSync(path.join(__dirname, "js", "nav.js"), "utf8");
+  assert.ok(navSrc.includes('<bdi dir="ltr">${escapeHtml(m[1])}</bdi>'), "nav.js launchpad must Bidi-isolate leading /command prefixes");
 });

@@ -598,6 +598,7 @@ public struct SubagentGroupInlineCardView: View {
                     }
                     Spacer(minLength: 8)
                     Image(systemName: isExpanded ? "chevron.down" : "chevron.right")
+                        .flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.secondary.opacity(0.7))
                 }

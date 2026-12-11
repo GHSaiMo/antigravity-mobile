@@ -171,6 +171,7 @@ internal object AutomationCronHelper {
                                     L10n.isFr() -> rawName.lowercase(Locale.FRANCE)
                                     L10n.isIt() -> rawName.lowercase(Locale.ITALY)
                                     L10n.isPl() -> rawName.lowercase(Locale.forLanguageTag("pl-PL"))
+                                    L10n.isUk() -> rawName.lowercase(Locale.forLanguageTag("uk-UA"))
                                     else -> rawName
                                 }
                                 base = "每%1\$s %2\$s".loc(name, hm)

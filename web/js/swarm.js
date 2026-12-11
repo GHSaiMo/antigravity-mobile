@@ -194,8 +194,10 @@ const SwarmManager = (() => {
     const titleSpan = pill.querySelector(".swarm-pill-title");
     const badgeSpan = document.getElementById("swarm-pill-badge");
     if (titleSpan) {
-      const fallbackTitle = typeof t === "function" ? t("蜂群") : "蜂群";
-      const phase = swarmBrief.phase ? ` · ${swarmBrief.phase}` : "";
+      const tr = (s) => (typeof t === "function" ? t(s) : s);
+      const fallbackTitle = tr("蜂群");
+      const phaseText = swarmBrief.phase ? tr(swarmBrief.phase) : "";
+      const phase = phaseText ? ` · ${phaseText}` : "";
       titleSpan.textContent = `${swarmBrief.title || fallbackTitle}${phase}`;
     }
     if (badgeSpan) {
@@ -351,7 +353,8 @@ const SwarmManager = (() => {
         phaseEl.textContent = typeof t === "function" ? t("重连中") : "重连中";
         phaseEl.style.color = "var(--ios-orange, #ff9f0a)";
       } else {
-        phaseEl.textContent = swarmSnapshot.brief?.phase || "执行中";
+        const rawPhase = swarmSnapshot.brief?.phase || "执行中";
+        phaseEl.textContent = typeof t === "function" ? t(rawPhase) : rawPhase;
         phaseEl.style.color = "";
       }
     }
@@ -492,7 +495,7 @@ const SwarmManager = (() => {
           window.MgyDialog?.alert(typeof t === "function" ? t("请求出错: " + err.message) : "请求出错: " + err.message);
         } finally {
           sendBtn.disabled = false;
-          sendBtn.textContent = "发送";
+          sendBtn.textContent = typeof t === "function" ? t("发送") : "发送";
         }
       };
     }
@@ -738,6 +741,19 @@ const SwarmManager = (() => {
       return;
     }
 
+    const tr = (s) => (typeof t === "function" ? t(s) : s);
+    const modelLbl = window.I18n?.pick
+      ? window.I18n.pick("模型", "模型", "Model", "モデル", "Model", "Mô hình", "모델", "Modelo", "Модель", "Modelo", "Modell", "Modèle", "Model", "โมเดล", "Modello", "Model", "النموذج", "Модель", "מודל", "Model")
+      : "模型";
+    const activityLbl = window.I18n?.pick
+      ? window.I18n.pick("动态", "動態", "Activity", "活動", "Etkinlik", "Hoạt động", "활동", "Atividade", "Активность", "Actividad", "Aktivität", "Activité", "Aktivitas", "กิจกรรม", "Attività", "Aktywność", "النشاط", "Активність", "פעילות", "Aktiviti")
+      : "动态";
+    const defaultLbl = tr("默认");
+    const nudgeLbl = tr("⚡ 催促唤醒");
+    const nudgedLbl = tr("已催促");
+    const jumpLbl = tr("跳转查看");
+    const currentTagLbl = tr("当前会话");
+
     container.innerHTML = `
       <div class="swarm-members-container">
         ${members.map(m => {
@@ -750,17 +766,17 @@ const SwarmManager = (() => {
                 <div class="swarm-member-name-row">
                   <span class="swarm-member-status-dot ${statusClass}"></span>
                   <strong>${escapeHtml(m.name)}</strong>
-                  ${m.isCurrent ? '<span class="swarm-current-tag">当前会话</span>' : ''}
+                  ${m.isCurrent ? `<span class="swarm-current-tag">${escapeHtml(currentTagLbl)}</span>` : ''}
                   <span class="swarm-role-tag">${escapeHtml(m.role || 'worker')}</span>
                 </div>
                 <div class="swarm-member-actions">
-                  <button class="swarm-nudge-btn" data-worker="${escapeHtml(m.name)}" title="催促 / 唤醒该智能体">⚡ 催促唤醒</button>
-                  ${(m.conversationId || m.conversationID) && !m.isCurrent ? `<button class="swarm-jump-btn" data-conv="${escapeHtml(m.conversationId || m.conversationID)}">跳转查看</button>` : ''}
+                  <button class="swarm-nudge-btn" data-worker="${escapeHtml(m.name)}" title="${escapeHtml(tr("催促 / 唤醒该智能体"))}">${escapeHtml(nudgeLbl)}</button>
+                  ${(m.conversationId || m.conversationID) && !m.isCurrent ? `<button class="swarm-jump-btn" data-conv="${escapeHtml(m.conversationId || m.conversationID)}">${escapeHtml(jumpLbl)}</button>` : ''}
                 </div>
               </div>
               <div class="swarm-member-body">
-                <div class="swarm-member-model">模型: ${escapeHtml(m.model || '默认')}</div>
-                ${m.lastActivity ? `<div class="swarm-member-activity">动态: ${escapeHtml(m.lastActivity)}</div>` : ''}
+                <div class="swarm-member-model">${escapeHtml(modelLbl)}: <bdi dir="ltr">${escapeHtml(m.model || defaultLbl)}</bdi></div>
+                ${m.lastActivity ? `<div class="swarm-member-activity">${escapeHtml(activityLbl)}: <bdi dir="auto">${escapeHtml(m.lastActivity)}</bdi></div>` : ''}
               </div>
             </div>
           `;
@@ -773,7 +789,7 @@ const SwarmManager = (() => {
       btn.onclick = async () => {
         const worker = btn.getAttribute("data-worker");
         btn.disabled = true;
-        btn.textContent = "已催促";
+        btn.textContent = nudgedLbl;
         try {
           await fetch("/gateway/swarm/nudge", {
             method: "POST",
@@ -789,7 +805,7 @@ const SwarmManager = (() => {
         } finally {
           setTimeout(() => {
             btn.disabled = false;
-            btn.textContent = "⚡ 催促唤醒";
+            btn.textContent = nudgeLbl;
           }, 3000);
         }
       };

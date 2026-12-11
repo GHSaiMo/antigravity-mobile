@@ -3133,7 +3133,14 @@ private fun MainSettingsContent(
                 ) {
                     Text(text = "版本".loc, color = colors.textPrimary, fontSize = 15.sp)
                     if (!AppUpdateInstaller.isSupported) {
-                        Text(text = appVersion, color = colors.textSecondary, fontSize = 14.sp)
+                        Text(
+                            text = appVersion,
+                            color = colors.textSecondary,
+                            fontSize = 14.sp,
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                            )
+                        )
                     } else {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -3156,10 +3163,14 @@ private fun MainSettingsContent(
                                     Text(
                                         text = appVersion,
                                         color = colors.textSecondary,
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
+                                        style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                                        )
                                     )
+                                    val isRtlVersion = LocalLayoutDirection.current == LayoutDirection.Rtl
                                     Text(
-                                        text = "v${st.release.versionName} ${"可更新".loc}",
+                                        text = if (isRtlVersion) "\u2066v${st.release.versionName}\u2069 ${"可更新".loc}" else "v${st.release.versionName} ${"可更新".loc}",
                                         color = colors.accentIndigo,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -3187,7 +3198,10 @@ private fun MainSettingsContent(
                                     Text(
                                         text = appVersion,
                                         color = colors.textSecondary,
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
+                                        style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                                        )
                                     )
                                     Text(
                                         text = "点击安装".loc,
@@ -3204,7 +3218,10 @@ private fun MainSettingsContent(
                                     Text(
                                         text = appVersion,
                                         color = colors.textSecondary,
-                                        fontSize = 14.sp
+                                        fontSize = 14.sp,
+                                        style = androidx.compose.material3.LocalTextStyle.current.copy(
+                                            textDirection = androidx.compose.ui.text.style.TextDirection.Ltr
+                                        )
                                     )
                                 }
                             }
@@ -3774,8 +3791,9 @@ private fun AppUpdateDialog(
         containerColor = colors.surface,
         title = {
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                val isRtlUpdateTitle = LocalLayoutDirection.current == LayoutDirection.Rtl
                 Text(
-                    text = "${"发现新版本".loc} v${release.versionName}",
+                    text = if (isRtlUpdateTitle) "${"发现新版本".loc} \u2066v${release.versionName}\u2069" else "${"发现新版本".loc} v${release.versionName}",
                     color = colors.textPrimary,
                     fontWeight = FontWeight.Bold,
                     fontSize = 17.sp
@@ -3836,17 +3854,17 @@ private fun AppUpdateDialog(
                             "正在选择最快通道…".loc
                         } else {
                             val mbUnit = when {
-                                L10n.isRu() -> "МБ"
+                                L10n.isRu() || L10n.isUk() -> "МБ"
                                 L10n.isFr() -> "Mo"
                                 else -> "MB"
                             }
                             val kbPerSec = when {
-                                L10n.isRu() -> "КБ/с"
+                                L10n.isRu() || L10n.isUk() -> "КБ/с"
                                 L10n.isFr() -> "Ko/s"
                                 else -> "KB/s"
                             }
                             val mbPerSec = when {
-                                L10n.isRu() -> "МБ/с"
+                                L10n.isRu() || L10n.isUk() -> "МБ/с"
                                 L10n.isFr() -> "Mo/s"
                                 else -> "MB/s"
                             }
@@ -6388,12 +6406,12 @@ private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
     val previewOptions = remember { listOf(20, 50, 100, 200, 500) }
     val downloadOptions = remember { listOf(64, 200, 500, 1024, 2048, 0) }
     val mbUnit = when {
-        L10n.isRu() -> "МБ"
+        L10n.isRu() || L10n.isUk() -> "МБ"
         L10n.isFr() -> "Mo"
         else -> "MB"
     }
     val gbUnit = when {
-        L10n.isRu() -> "ГБ"
+        L10n.isRu() || L10n.isUk() -> "ГБ"
         L10n.isFr() -> "Go"
         else -> "GB"
     }

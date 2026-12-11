@@ -521,7 +521,7 @@ private fun ModelUsageBreakdownSheet(
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         val numLocale = com.antigravity.mobile.ui.util.L10n.numberLocale()
-                                        val ttftFmt = if (com.antigravity.mobile.ui.util.L10n.isRu()) " · %.2f с" else " · %.2fs"
+                                        val ttftFmt = if (com.antigravity.mobile.ui.util.L10n.isRu() || com.antigravity.mobile.ui.util.L10n.isUk()) " · %.2f с" else " · %.2fs"
                                         val leftMeta = buildString {
                                             append("${item.steps} 轮采样".loc)
                                             if (item.medianTps > 0.1) {

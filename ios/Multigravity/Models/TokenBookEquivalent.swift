@@ -327,7 +327,7 @@ public struct TokenBookEquivalent: Sendable, Equatable {
             )
         case .ar:
             let period = useLast7d ? "آخر 7 أيام" : "الإجمالي"
-            let sentence = "Token (\(period)) ≈ \(formattedCount)\(book.unitAr) \(book.titleAr)"
+            let sentence = "Token (\(period)) ≈ \u{2066}\(formattedCount)\(book.unitAr)\u{2069} \(book.titleAr)"
             return TokenBookEquivalent(
                 periodLabel: period,
                 formattedCount: formattedCount,
@@ -349,7 +349,7 @@ public struct TokenBookEquivalent: Sendable, Equatable {
             )
         case .he:
             let period = useLast7d ? "7 ימים" : "סה״כ"
-            let sentence = "טוקנים (\(period)) ≈ \(formattedCount)\(book.unitHe) \(book.titleHe)"
+            let sentence = "טוקנים (\(period)) ≈ \u{2066}\(formattedCount)\(book.unitHe)\u{2069} \(book.titleHe)"
             return TokenBookEquivalent(
                 periodLabel: period,
                 formattedCount: formattedCount,
