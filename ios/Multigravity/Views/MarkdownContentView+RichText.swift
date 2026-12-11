@@ -4,12 +4,14 @@ import UIKit
 
 /// Marks inline code runs inside SwiftUI `Text` so `InlineCodePillTextRenderer`
 /// can paint continuous rounded neutral capsules per line without breaking wrapping.
+@available(iOS 17.0, *)
 struct InlineCodePillAttribute: TextAttribute {
     let spanID: Int
 }
 
 /// Renders soft neutral rounded pills behind inline code spans on iOS 18+.
 /// Preserves native CoreText wrapping, multi-line continuation corners, and links.
+@available(iOS 18.0, *)
 struct InlineCodePillTextRenderer: TextRenderer {
     let isDark: Bool
 
@@ -346,8 +348,13 @@ extension MarkdownContentView {
 
             let spanID = nextSpanID
             nextSpanID += 1
-            let codeText = Text(AttributedString(fullAttr[run.range]))
-                .customAttribute(InlineCodePillAttribute(spanID: spanID))
+            let codeText: Text
+            if #available(iOS 18.0, *) {
+                codeText = Text(AttributedString(fullAttr[run.range]))
+                    .customAttribute(InlineCodePillAttribute(spanID: spanID))
+            } else {
+                codeText = Text(AttributedString(fullAttr[run.range]))
+            }
             combined = combined + codeText
 
             if let next = nextChar {
@@ -2329,6 +2336,19 @@ extension MarkdownContentView {
                 if run.link == nil, let intent = run.intent, intent.contains(.code) {
                     attr[run.range].foregroundColor = codeFgColor
                     attr[run.range].font = .system(size: size * 0.88, weight: runWeight, design: .monospaced)
+                    if #available(iOS 18.0, *) {
+                        // Rounded pills are rendered by InlineCodePillTextRenderer on iOS 18+.
+                    } else {
+                        let fallbackCodeBg: Color = {
+                            switch colorScheme {
+                            case .dark: return Color.white.opacity(0.11)
+                            case .light: return Color.primary.opacity(0.068)
+                            case nil: return Color.secondary.opacity(0.12)
+                            @unknown default: return Color.secondary.opacity(0.12)
+                            }
+                        }()
+                        attr[run.range].backgroundColor = fallbackCodeBg
+                    }
                     if enableInlineCopyLinks {
                         let rawCode = String(attr[run.range].characters)
                         if let copyURL = InlineCopyActionRegistry.shared.register(text: rawCode, kind: .code, isStreaming: isStreaming) {

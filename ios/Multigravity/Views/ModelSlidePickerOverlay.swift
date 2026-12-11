@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 public struct ModelPickerRow: Identifiable, Equatable {
@@ -14,19 +15,18 @@ public struct ModelPickerRow: Identifiable, Equatable {
 }
 
 @MainActor
-@Observable
-public final class ModelSlidePickerState {
-    public var isPresented: Bool = false
-    public var isInteractiveTapMode: Bool = false
-    public var anchorRect: CGRect = .zero
-    public var containerSize: CGSize = .zero
-    public var providerKind: ModelProviderKind = .gemini
-    public var rows: [ModelPickerRow] = []
-    public var hoveredRowIndex: Int? = nil
-    public var hoveredVariantIndex: Int? = nil
-    public var isInRightColumn: Bool = false
-    public var hasEnteredMenu: Bool = false
-    public var activeModelID: String = ""
+public final class ModelSlidePickerState: ObservableObject {
+    @Published public var isPresented: Bool = false
+    @Published public var isInteractiveTapMode: Bool = false
+    @Published public var anchorRect: CGRect = .zero
+    @Published public var containerSize: CGSize = .zero
+    @Published public var providerKind: ModelProviderKind = .gemini
+    @Published public var rows: [ModelPickerRow] = []
+    @Published public var hoveredRowIndex: Int? = nil
+    @Published public var hoveredVariantIndex: Int? = nil
+    @Published public var isInRightColumn: Bool = false
+    @Published public var hasEnteredMenu: Bool = false
+    @Published public var activeModelID: String = ""
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
 
@@ -342,10 +342,9 @@ public final class ModelSlidePickerState {
 
 /// 模型选择器行内余量的只读缓存：由首页额度拉取（`publishQuotaToWidget`）同步当前账号额度，零额外请求。
 @MainActor
-@Observable
-public final class ModelPickerQuotaCache {
+public final class ModelPickerQuotaCache: ObservableObject {
     public static let shared = ModelPickerQuotaCache()
-    public var account: CockpitAccountQuota? = nil
+    @Published public var account: CockpitAccountQuota? = nil
 
     private init() {}
 
@@ -456,9 +455,21 @@ public extension ModelProviderKind {
 }
 
 public struct ModelSlidePickerOverlay: View {
-    @Bindable var state: ModelSlidePickerState
+    @ObservedObject var state: ModelSlidePickerState
     var isRunning: Bool = false
     let onSelectModel: (String) -> Void
+    @ObservedObject private var appSettings = AppSettings.shared
+    @ObservedObject private var quotaCache = ModelPickerQuotaCache.shared
+
+    public init(
+        state: ModelSlidePickerState,
+        isRunning: Bool = false,
+        onSelectModel: @escaping (String) -> Void
+    ) {
+        self._state = ObservedObject(wrappedValue: state)
+        self.isRunning = isRunning
+        self.onSelectModel = onSelectModel
+    }
 
     private func accentColor(for kind: ModelProviderKind) -> Color {
         kind.accentColor
@@ -769,7 +780,7 @@ public struct ModelSwitchChipButton: View {
     let providerKind: ModelProviderKind
     let activeModelID: String
     var isAnimating: Bool = false
-    @Bindable var pickerState: ModelSlidePickerState
+    @ObservedObject var pickerState: ModelSlidePickerState
     let onToggle: () -> Void
     let onSelectModel: (String) -> Void
     var onChipInteracted: (() -> Void)? = nil
@@ -778,6 +789,8 @@ public struct ModelSwitchChipButton: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var isPressing: Bool = false
+    @ObservedObject private var appSettings = AppSettings.shared
+    @ObservedObject private var quotaCache = ModelPickerQuotaCache.shared
 
     public init(
         displayName: String,
@@ -800,7 +813,7 @@ public struct ModelSwitchChipButton: View {
         self.providerKind = providerKind
         self.activeModelID = activeModelID
         self.isAnimating = isAnimating
-        self.pickerState = pickerState
+        self._pickerState = ObservedObject(wrappedValue: pickerState)
         self.onToggle = onToggle
         self.onSelectModel = onSelectModel
         self.onChipInteracted = onChipInteracted

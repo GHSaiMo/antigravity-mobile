@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 import UIKit
 
 public struct PermissionSlidePickerOption: Identifiable, Equatable {
@@ -24,17 +25,16 @@ public struct PermissionSlidePickerOption: Identifiable, Equatable {
 }
 
 @MainActor
-@Observable
-public final class PermissionSlidePickerState {
-    public var isPresented: Bool = false
-    public var isInteractiveTapMode: Bool = false
-    public var anchorRect: CGRect = .zero
-    public var containerSize: CGSize = .zero
-    public var options: [PermissionSlidePickerOption] = []
-    public var activeMode: String = "strict"
-    public var isOverridden: Bool = false
-    public var hoveredIndex: Int? = nil
-    public var hasEnteredMenu: Bool = false
+public final class PermissionSlidePickerState: ObservableObject {
+    @Published public var isPresented: Bool = false
+    @Published public var isInteractiveTapMode: Bool = false
+    @Published public var anchorRect: CGRect = .zero
+    @Published public var containerSize: CGSize = .zero
+    @Published public var options: [PermissionSlidePickerOption] = []
+    @Published public var activeMode: String = "strict"
+    @Published public var isOverridden: Bool = false
+    @Published public var hoveredIndex: Int? = nil
+    @Published public var hasEnteredMenu: Bool = false
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
 
@@ -237,7 +237,7 @@ public final class PermissionSlidePickerState {
 }
 
 public struct PermissionSlidePickerOverlay: View {
-    @Bindable var state: PermissionSlidePickerState
+    @ObservedObject var state: PermissionSlidePickerState
     var isRunning: Bool = false
     let onSelectMode: (String) -> Void
 
@@ -246,7 +246,7 @@ public struct PermissionSlidePickerOverlay: View {
         isRunning: Bool = false,
         onSelectMode: @escaping (String) -> Void
     ) {
-        self.state = state
+        self._state = ObservedObject(wrappedValue: state)
         self.isRunning = isRunning
         self.onSelectMode = onSelectMode
     }
@@ -423,7 +423,7 @@ public struct PermissionChipButton: View {
     let compactLabel: String
     let isOverridden: Bool
     let globalMode: String
-    @Bindable var pickerState: PermissionSlidePickerState
+    @ObservedObject var pickerState: PermissionSlidePickerState
     let onCycleMode: () -> Void
     let onSelectMode: (String) -> Void
     var onWillOpen: (() -> Void)? = nil
@@ -444,7 +444,7 @@ public struct PermissionChipButton: View {
         self.compactLabel = compactLabel
         self.isOverridden = isOverridden
         self.globalMode = globalMode
-        self.pickerState = pickerState
+        self._pickerState = ObservedObject(wrappedValue: pickerState)
         self.onCycleMode = onCycleMode
         self.onSelectMode = onSelectMode
         self.onWillOpen = onWillOpen

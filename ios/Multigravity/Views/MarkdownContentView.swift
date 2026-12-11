@@ -69,6 +69,7 @@ public struct MarkdownContentView: View {
     @Environment(\.markdownBlockSpacing) var markdownBlockSpacing
     @Environment(\.markdownAllowLazyBlockStack) var markdownAllowLazyBlockStack
     @Environment(\.openURL) private var parentOpenURL
+    @ObservedObject private var appSettings = AppSettings.shared
 
     private var fontScale: AppSettings.FontSizeScale {
         isShareExport ? .standard : AppSettings.shared.fontSizeScale
@@ -129,7 +130,7 @@ public struct MarkdownContentView: View {
                 LazyVStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
                 }
-                .scrollTargetLayout()
+                .mgyScrollTargetLayout()
             } else {
                 VStack(alignment: .leading, spacing: markdownBlockSpacing) {
                     renderAllBlocks(bodyScale: bodyScale, codeScale: codeScale, lastBlockID: lastBlockID)
@@ -439,7 +440,7 @@ private struct OptionalInternalImageCoverModifier: ViewModifier {
         if isEnabled {
             content.fullScreenCover(item: $previewImage) { item in
                 ImageViewerSheet(item: item)
-                    .presentationBackground(.clear)
+                    .mgyClearFullScreenBackground()
                     .ignoresSafeArea()
             }
         } else {

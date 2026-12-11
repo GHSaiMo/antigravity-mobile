@@ -961,6 +961,7 @@ public struct DesktopToolTimelineListView: View {
     @State private var translatedToolTitles: [String: String] = [:]
     @State private var inFlightToolTitles: Set<String> = []
     @State private var toolTranslateTask: Task<Void, Never>? = nil
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     public init(
         thinking: String? = nil,
@@ -1055,19 +1056,19 @@ public struct DesktopToolTimelineListView: View {
             toolTranslateTask?.cancel()
             toolTranslateTask = nil
         }
-        .onChange(of: isParentExpanded) { _, expanded in
+        .mgyOnChange(of: isParentExpanded) { _, expanded in
             if expanded {
                 triggerToolTitlesTranslationIfNeeded()
             } else {
                 toolTranslateTask?.cancel()
             }
         }
-        .onChange(of: toolTitlesSignature) { _, _ in
+        .mgyOnChange(of: toolTitlesSignature) { _, _ in
             if isParentExpanded {
                 triggerToolTitlesTranslationIfNeeded()
             }
         }
-        .onChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
+        .mgyOnChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
             if enabled && isParentExpanded {
                 triggerToolTitlesTranslationIfNeeded()
             } else if !enabled {
@@ -1163,6 +1164,7 @@ private struct DesktopThinkingStepRowView: View {
     @State private var sealedTasks: [UUID: Task<Void, Never>] = [:]
     @State private var inFlightSealed: Set<String> = []
     @State private var tailDebounceTask: Task<Void, Never>? = nil
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     init(
         text: String,
@@ -1347,32 +1349,32 @@ private struct DesktopThinkingStepRowView: View {
         .onDisappear {
             cancelAllTranslationTasks()
         }
-        .onChange(of: isExpanded) { _, expanded in
+        .mgyOnChange(of: isExpanded) { _, expanded in
             if expanded && isParentExpanded {
                 scheduleTranslation(forceManual: false, immediate: !isRunning)
             } else if !expanded {
                 cancelAllTranslationTasks()
             }
         }
-        .onChange(of: isParentExpanded) { _, parentExpanded in
+        .mgyOnChange(of: isParentExpanded) { _, parentExpanded in
             if parentExpanded && isExpanded {
                 scheduleTranslation(forceManual: false, immediate: !isRunning)
             } else if !parentExpanded {
                 cancelAllTranslationTasks()
             }
         }
-        .onChange(of: isRunning) { wasRunning, nowRunning in
+        .mgyOnChange(of: isRunning) { wasRunning, nowRunning in
             // 思考流式输出刚结束时，将最后一段一次性补齐翻译
             if wasRunning && !nowRunning && isParentExpanded && isExpanded {
                 scheduleTranslation(forceManual: false, immediate: true)
             }
         }
-        .onChange(of: text) { _, _ in
+        .mgyOnChange(of: text) { _, _ in
             guard isParentExpanded && isExpanded else { return }
             // 流式过程中：已封口段落独立 Task 不被打断，末尾段独立 1.8s 防抖，彻底消除取消风暴
             scheduleTranslation(forceManual: false, immediate: !isRunning)
         }
-        .onChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
+        .mgyOnChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
             if enabled && isParentExpanded && isExpanded {
                 scheduleTranslation(forceManual: false, immediate: !isRunning)
             } else if !enabled {
@@ -1533,6 +1535,7 @@ private struct DesktopToolStepRowView: View {
     @State private var isTranslatingBody: Bool = false
     @State private var showOriginalBody: Bool = false
     @State private var bodyTranslateTask: Task<Void, Never>? = nil
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     private var norm: (
         kind: String,
@@ -1721,7 +1724,7 @@ private struct DesktopToolStepRowView: View {
             bodyTranslateTask = nil
             isTranslatingBody = false
         }
-        .onChange(of: isExpanded) { _, expanded in
+        .mgyOnChange(of: isExpanded) { _, expanded in
             if expanded, isParentExpanded, AIAssistManager.shared.isStepDetailTranslateActive,
                let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
                 translateMarkdownBody(md, force: false)
@@ -1731,7 +1734,7 @@ private struct DesktopToolStepRowView: View {
                 isTranslatingBody = false
             }
         }
-        .onChange(of: isParentExpanded) { _, parentExpanded in
+        .mgyOnChange(of: isParentExpanded) { _, parentExpanded in
             if parentExpanded, isExpanded, AIAssistManager.shared.isStepDetailTranslateActive,
                let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
                 translateMarkdownBody(md, force: false)
@@ -1741,21 +1744,21 @@ private struct DesktopToolStepRowView: View {
                 isTranslatingBody = false
             }
         }
-        .onChange(of: detail.markdown) { _, newMd in
+        .mgyOnChange(of: detail.markdown) { _, newMd in
             guard isExpanded, isParentExpanded, AIAssistManager.shared.isStepDetailTranslateActive,
                   let md = newMd?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty else {
                 return
             }
             translateMarkdownBody(md, force: false)
         }
-        .onChange(of: detail.status) { _, _ in
+        .mgyOnChange(of: detail.status) { _, _ in
             guard !isRunning, isExpanded, isParentExpanded, AIAssistManager.shared.isStepDetailTranslateActive,
                   let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty else {
                 return
             }
             translateMarkdownBody(md, force: false)
         }
-        .onChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
+        .mgyOnChange(of: AIAssistManager.shared.prefs.stepDetailTranslateEnabled) { _, enabled in
             if enabled, isExpanded, isParentExpanded,
                let md = detail.markdown?.trimmingCharacters(in: .whitespacesAndNewlines), !md.isEmpty {
                 translateMarkdownBody(md, force: false)

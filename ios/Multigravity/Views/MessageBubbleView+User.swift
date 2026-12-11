@@ -239,7 +239,7 @@ extension MessageBubbleView {
                 .padding(.horizontal, 2)
                 .padding(.bottom, 2)
             }
-            .defaultScrollAnchor(.trailing)
+            .mgyDefaultScrollAnchor(.trailing)
         }
     }
     
@@ -905,6 +905,7 @@ struct VoiceInteractionUserBubble: View {
     let onCopy: () -> Void
     @Environment(\.isShareExport) private var isShareExport
     @State private var isExpanded: Bool = false
+    @ObservedObject private var appSettings = AppSettings.shared
 
     init(
         bodyText: String,
@@ -1234,6 +1235,13 @@ struct ScheduledTaskUserBubble: View {
     let slashCommands: [SlashCommandMention]
     @Binding var isExpanded: Bool
     @Environment(\.isShareExport) private var isShareExport
+    @ObservedObject private var appSettings = AppSettings.shared
+
+    init(bodyText: String, slashCommands: [SlashCommandMention], isExpanded: Binding<Bool>) {
+        self.bodyText = bodyText
+        self.slashCommands = slashCommands
+        self._isExpanded = isExpanded
+    }
 
     private var bodyScale: CGFloat {
         isShareExport ? 1.0 : AppSettings.shared.fontSizeScale.bodyScale

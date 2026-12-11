@@ -7,7 +7,7 @@ import AVFoundation
 public struct ChatView: View {
     @Environment(\.dismiss) var dismiss
     @Environment(\.scenePhase) var scenePhase
-    @State var viewModel: ChatViewModel
+    @StateObject var viewModel: ChatViewModel
     @Environment(\.isSplitDetail) var isSplitDetail
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @State var isInputFocused: Bool = false
@@ -32,10 +32,14 @@ public struct ChatView: View {
     @State var showSendQueuedNowConfirmAlert = false
     @State var queuedItemToSendNow: QueuedMessageItem? = nil
     @State var pendingSendAllMergedConfirm = false
-    let audioRecorder = AudioRecorderManager.shared
-    let voiceCall = VoiceCallManager.shared
-    @State var dictationManager = AudioDictationManager()
-    @State var narrationPlayer = NarrationAudioPlayer()
+    @ObservedObject var audioRecorder = AudioRecorderManager.shared
+    @ObservedObject var voiceCall = VoiceCallManager.shared
+    @ObservedObject var appSettings = AppSettings.shared
+    @ObservedObject var gatewayCompat = GatewayCompatStore.shared
+    @ObservedObject var shareInbox = ShareInbox.shared
+    @ObservedObject var modelCatalog = ModelCatalogStore.shared
+    @StateObject var dictationManager = AudioDictationManager()
+    @StateObject var narrationPlayer = NarrationAudioPlayer()
     @State var showVoiceTroubleshootBubble = false
     @State var previewDraftGallery: ImageGalleryData? = nil
     @State var previewBubbleGallery: ImageGalleryData? = nil
@@ -58,10 +62,10 @@ public struct ChatView: View {
     @State var showAutoPermissionConfirm = false
     @State var showStopTaskConfirmAlert = false
     @State var workflowSheetStartInEditMode = false
-    @State var modelPickerState = ModelSlidePickerState()
-    @State var permissionPickerState = PermissionSlidePickerState()
-    @State var workflowPickerState = WorkflowSlidePickerState()
-    @State var commitPickerState = CommitSlidePickerState()
+    @StateObject var modelPickerState = ModelSlidePickerState()
+    @StateObject var permissionPickerState = PermissionSlidePickerState()
+    @StateObject var workflowPickerState = WorkflowSlidePickerState()
+    @StateObject var commitPickerState = CommitSlidePickerState()
     @State var selectedSubagentDetail: SubagentItem? = nil
     @State var btwSheetPresentation: BtwSheetPresentation? = nil
     @State var pendingForkStepIndex: Int? = nil
@@ -185,7 +189,7 @@ public struct ChatView: View {
             let freshHUD = ChatScrollHUDState()
             freshHUD.prepareForFreshVisit(bookmark: restoredBookmark, preferUnreadReplyStart: false)
             _hasMountedScrollSession = State(initialValue: true)
-            _viewModel = State(initialValue: retained.viewModel)
+            _viewModel = StateObject(wrappedValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
             _useLazyMessagesStack = State(initialValue: retained.useLazyMessagesStack)
@@ -211,14 +215,14 @@ public struct ChatView: View {
             _initialKeyboardLatch = State(initialValue: initialLaunchAction == nil)
             if let draftSession = CacheManager.shared.getLocalDraftSession(id: conversation.id) {
                 // 内存图片已由 getLocalDraftSession 同步附带；磁盘草稿图片延后由 restoreDraftsIfNeeded 异步加载，避免推入动画首帧主线程磁盘 I/O
-                _viewModel = State(initialValue: ChatViewModel(draftSession: draftSession))
+                _viewModel = StateObject(wrappedValue: ChatViewModel(draftSession: draftSession))
             } else if let project = conversation.draftProject {
                 let session = LocalDraftSession(
                     id: conversation.id,
                     project: project,
                     draftText: CacheManager.shared.getDraft(for: conversation.id)
                 )
-                _viewModel = State(initialValue: ChatViewModel(draftSession: session))
+                _viewModel = StateObject(wrappedValue: ChatViewModel(draftSession: session))
             } else {
                 let isNewOrEmpty = isNewConversation || (conversation.stepCount == 0 && !conversation.isCloud)
                 let vm = ChatViewModel(
@@ -230,7 +234,7 @@ public struct ChatView: View {
                     isUnread: conversation.isUnread,
                     conversationStatus: conversation.status
                 )
-                _viewModel = State(initialValue: vm)
+                _viewModel = StateObject(wrappedValue: vm)
                 _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: vm.messages))
             }
         } else {
@@ -257,7 +261,7 @@ public struct ChatView: View {
                 conversationStatus: conversation.status,
                 initialBranchOrigin: seededBranchOrigin
             )
-            _viewModel = State(initialValue: vm)
+            _viewModel = StateObject(wrappedValue: vm)
             _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: vm.messages))
         }
     }
@@ -309,7 +313,7 @@ public struct ChatView: View {
             let freshHUD = ChatScrollHUDState()
             freshHUD.prepareForFreshVisit(bookmark: restoredBookmark, preferUnreadReplyStart: false)
             _hasMountedScrollSession = State(initialValue: true)
-            _viewModel = State(initialValue: retained.viewModel)
+            _viewModel = StateObject(wrappedValue: retained.viewModel)
             _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
             _useLazyMessagesStack = State(initialValue: retained.useLazyMessagesStack)
@@ -322,7 +326,7 @@ public struct ChatView: View {
             initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
             _hasMountedScrollSession = State(initialValue: true)
             _scrollHUD = State(initialValue: initialHUD)
-            _viewModel = State(initialValue: ChatViewModel(
+            _viewModel = StateObject(wrappedValue: ChatViewModel(
                 draftSession: draftSession
             ))
         }
@@ -347,7 +351,7 @@ public struct ChatView: View {
         initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
         _hasMountedScrollSession = State(initialValue: true)
         _scrollHUD = State(initialValue: initialHUD)
-        _viewModel = State(initialValue: ChatViewModel(
+        _viewModel = StateObject(wrappedValue: ChatViewModel(
             draftProject: draftProject
         ))
     }
@@ -458,12 +462,12 @@ public struct ChatView: View {
                             .zIndex(isOverviewHubExpanded ? 60 : 45)
                     }
                 }
-                .onChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
+                .mgyOnChange(of: viewModel.swarmBrief?.active == true) { _, isActive in
                     if !isActive && swarmBannerHeight != 0 {
                         swarmBannerHeight = 0
                     }
                 }
-                .onChange(of: isInputExpanded) { _, expanded in
+                .mgyOnChange(of: isInputExpanded) { _, expanded in
                     if expanded {
                         isOverviewHubExpanded = false
                     }
@@ -585,132 +589,103 @@ public struct ChatView: View {
                     .zIndex(420)
             }
 
-            if showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover {
-                let attachmentPopoverBottomOffset: CGFloat = {
-                    if isInputExpanded {
-                        return max(chatBottomPadding + 56, 72)
-                    }
-                    if AppSettings.shared.useFloatingComposer {
-                        return max(chatBottomPadding + 58, 66)
-                    }
-                    let safeInset = isDockedKeyboardVisible ? 0 : outerBottomSafeArea
-                    return max((chatBottomPadding + 96) - safeInset + 4, 84)
-                }()
-                ChatAttachmentGlassPopover(
-                    isPresented: $showAttachmentSheet,
-                    bottomOffset: attachmentPopoverBottomOffset,
-                    remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
-                    remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
-                    onPhotosPicked: { images in handlePickedImages(images) },
-                    onVideosPicked: { urls in handlePickedVideoURLs(urls) },
-                    onOpenAudioRecorder: {
-                        isInputFocused = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { handleAudioRecordAction() }
-                    },
-                    onOpenCamera: {
-                        isInputFocused = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleCameraAction() }
-                    },
-                    onOpenDocumentScanner: {
-                        isInputFocused = false
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleDocumentScannerAction() }
-                    },
-                    onOpenContextMention: {
-                        viewModel.openMentionPicker(manual: true)
-                    },
-                    onFilesPicked: { urls in viewModel.addFiles(from: urls) }
-                )
-                .transition(
-                    .asymmetric(
-                        insertion: .scale(scale: 0.86, anchor: .bottomLeading).combined(with: .opacity),
-                        removal: .scale(scale: 0.90, anchor: .bottomLeading).combined(with: .opacity)
-                    )
-                )
-                .zIndex(480)
-            }
-
-            if let toastText = copyToastMessage {
-                HStack(spacing: 6) {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundColor(.green)
-                    Text(toastText)
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundColor(.primary)
-                        .lineLimit(1)
-                }
-                .padding(.horizontal, 14)
-                .padding(.vertical, 8)
-                .background(.ultraThinMaterial, in: Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
-                )
-                .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
-                .padding(.top, 10)
-                .allowsHitTesting(false)
-                .transition(.move(edge: .top).combined(with: .opacity))
-                .zIndex(600)
-            }
+            chatAttachmentPopoverOverlay
+            chatCopyToastOverlay
         }
         .animation(.spring(response: 0.28, dampingFraction: 0.85), value: copyToastMessage)
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
-            guard !isPoppingBack, isViewAppeared else { return }
-            let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
-            if isDockedKeyboardVisible != docked {
-                DispatchQueue.main.async {
-                    guard !isPoppingBack, isViewAppeared else { return }
-                    if isDockedKeyboardVisible != docked {
-                        isDockedKeyboardVisible = docked
-                    }
-                }
-            }
-        }
-        .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
-            guard !isPoppingBack, isViewAppeared else { return }
-            if isDockedKeyboardVisible {
-                DispatchQueue.main.async {
-                    guard !isPoppingBack, isViewAppeared else { return }
-                    if isDockedKeyboardVisible {
-                        isDockedKeyboardVisible = false
-                    }
-                }
-            }
-        }
-        .onChange(of: modelPickerState.isPresented) { _, presented in
-            if presented {
-                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                if commitPickerState.isPresented { commitPickerState.dismiss() }
-            }
-        }
-        .onChange(of: permissionPickerState.isPresented) { _, presented in
-            if presented {
-                if modelPickerState.isPresented { modelPickerState.dismiss() }
-                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-                if commitPickerState.isPresented { commitPickerState.dismiss() }
-            }
-        }
-        .onChange(of: workflowPickerState.isPresented) { _, presented in
-            if presented {
-                if modelPickerState.isPresented { modelPickerState.dismiss() }
-                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                if commitPickerState.isPresented { commitPickerState.dismiss() }
-            }
-        }
-        .onChange(of: commitPickerState.isPresented) { _, presented in
-            if presented {
-                if modelPickerState.isPresented { modelPickerState.dismiss() }
-                if permissionPickerState.isPresented { permissionPickerState.dismiss() }
-                if workflowPickerState.isPresented { workflowPickerState.dismiss() }
-            }
-        }
+        .modifier(applyRootChatKeyboardAndPickerModifiers)
         .navigationTitle(viewModel.currentTitle)
         .navigationBarTitleDisplayMode(.inline)
         .navigationBarBackButtonHidden(true)
         .toolbar {
             chatToolbarContent
         }
+    }
+
+    @ViewBuilder
+    private var chatAttachmentPopoverOverlay: some View {
+        if showAttachmentSheet && AppSettings.shared.useGlassAttachmentPopover {
+            let attachmentPopoverBottomOffset: CGFloat = {
+                if isInputExpanded {
+                    return max(chatBottomPadding + 56, 72)
+                }
+                if AppSettings.shared.useFloatingComposer {
+                    return max(chatBottomPadding + 58, 66)
+                }
+                let safeInset = isDockedKeyboardVisible ? 0 : outerBottomSafeArea
+                return max((chatBottomPadding + 96) - safeInset + 4, 84)
+            }()
+            ChatAttachmentGlassPopover(
+                isPresented: $showAttachmentSheet,
+                bottomOffset: attachmentPopoverBottomOffset,
+                remainingImageSlots: max(0, ChatViewModel.maxDraftImages - viewModel.selectedImageData.count),
+                remainingFileSlots: max(0, AttachmentRules.maxFilesPerMessage - viewModel.selectedFiles.count),
+                onPhotosPicked: { images in handlePickedImages(images) },
+                onVideosPicked: { urls in handlePickedVideoURLs(urls) },
+                onOpenAudioRecorder: {
+                    isInputFocused = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { handleAudioRecordAction() }
+                },
+                onOpenCamera: {
+                    isInputFocused = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleCameraAction() }
+                },
+                onOpenDocumentScanner: {
+                    isInputFocused = false
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) { handleDocumentScannerAction() }
+                },
+                onOpenContextMention: {
+                    viewModel.openMentionPicker(manual: true)
+                },
+                onFilesPicked: { urls in viewModel.addFiles(from: urls) }
+            )
+            .transition(
+                .asymmetric(
+                    insertion: .scale(scale: 0.86, anchor: .bottomLeading).combined(with: .opacity),
+                    removal: .scale(scale: 0.90, anchor: .bottomLeading).combined(with: .opacity)
+                )
+            )
+            .zIndex(480)
+        }
+    }
+
+    @ViewBuilder
+    private var chatCopyToastOverlay: some View {
+        if let toastText = copyToastMessage {
+            HStack(spacing: 6) {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundColor(.green)
+                Text(toastText)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundColor(.primary)
+                    .lineLimit(1)
+            }
+            .padding(.horizontal, 14)
+            .padding(.vertical, 8)
+            .background(.ultraThinMaterial, in: Capsule())
+            .overlay(
+                Capsule()
+                    .stroke(Color.primary.opacity(0.12), lineWidth: 0.8)
+            )
+            .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
+            .padding(.top, 10)
+            .allowsHitTesting(false)
+            .transition(.move(edge: .top).combined(with: .opacity))
+            .zIndex(600)
+        }
+    }
+
+    private var applyRootChatKeyboardAndPickerModifiers: ChatRootKeyboardAndPickerModifier {
+        ChatRootKeyboardAndPickerModifier(
+            isPoppingBack: isPoppingBack,
+            isViewAppeared: isViewAppeared,
+            isDockedKeyboardVisible: $isDockedKeyboardVisible,
+            modelPickerState: modelPickerState,
+            permissionPickerState: permissionPickerState,
+            workflowPickerState: workflowPickerState,
+            commitPickerState: commitPickerState
+        )
     }
 
     @ToolbarContentBuilder
@@ -955,6 +930,13 @@ public struct ChatView: View {
 
     @ViewBuilder
     private func applyCoreLifecycleModifiers<Content: View>(_ content: Content) -> some View {
+        applyCoreAudioVoiceLifecycleModifiers(
+            applyCoreSessionLifecycleModifiers(content)
+        )
+    }
+
+    @ViewBuilder
+    private func applyCoreSessionLifecycleModifiers<Content: View>(_ content: Content) -> some View {
         content
             .background(
                 SwipeBackEnabler(
@@ -965,7 +947,7 @@ public struct ChatView: View {
                     }
                 )
             )
-            .onChange(of: ShareInbox.shared.deliveryTick) { _, _ in
+            .mgyOnChange(of: ShareInbox.shared.deliveryTick) { _, _ in
                 consumeSharedFiles()
             }
             .onAppear {
@@ -1003,7 +985,7 @@ public struct ChatView: View {
                 viewModel.inputText = merged
                 viewModel.focusInputTrigger &+= 1
             }
-            .onChange(of: viewModel.cascadeId) { oldId, _ in
+            .mgyOnChange(of: viewModel.cascadeId) { oldId, _ in
                 showSharedBranchContext = false
                 showPromoteSideQuestionDialog = false
                 pendingExternalLink = nil
@@ -1017,14 +999,19 @@ public struct ChatView: View {
                     RoamingDraftSyncManager.shared.setFocused(localKey: viewModel.draftKey)
                 }
             }
-            .onChange(of: isInputFocused) { _, focused in
+            .mgyOnChange(of: isInputFocused) { _, focused in
                 if focused {
                     RoamingDraftSyncManager.shared.setFocused(localKey: viewModel.draftKey)
                 } else {
                     RoamingDraftSyncManager.shared.clearFocus(localKey: viewModel.draftKey)
                 }
             }
-            .onChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
+    }
+
+    @ViewBuilder
+    private func applyCoreAudioVoiceLifecycleModifiers<Content: View>(_ content: Content) -> some View {
+        content
+            .mgyOnChange(of: viewModel.pendingInteraction != nil) { _, hasPending in
                 if hasPending {
                     if isInputExpanded {
                         isInputExpanded = false
@@ -1033,7 +1020,7 @@ public struct ChatView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
             }
-            .onChange(of: showVoiceTroubleshootBubble) { _, showing in
+            .mgyOnChange(of: showVoiceTroubleshootBubble) { _, showing in
                 if showing {
                     if isInputExpanded {
                         isInputExpanded = false
@@ -1042,12 +1029,12 @@ public struct ChatView: View {
                     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
                 }
             }
-            .onChange(of: audioRecorder.isRecording) { _, recording in
+            .mgyOnChange(of: audioRecorder.isRecording) { _, recording in
                 if recording && isInputExpanded {
                     isInputExpanded = false
                 }
             }
-            .onChange(of: scenePhase) { _, newPhase in
+            .mgyOnChange(of: scenePhase) { _, newPhase in
                 handleScenePhaseChange(newPhase)
             }
             .onReceive(NotificationCenter.default.publisher(for: .audioRecordingDidFinishFromLiveActivity)) { notif in
@@ -1059,10 +1046,10 @@ public struct ChatView: View {
             .onDisappear {
                 handleViewDisappear()
             }
-            .onChange(of: voiceCall.callState) { _, newState in
+            .mgyOnChange(of: voiceCall.callState) { _, newState in
                 handleVoiceCallStateChange(newState)
             }
-            .onChange(of: voiceCall.isInCall) { wasInCall, inCall in
+            .mgyOnChange(of: voiceCall.isInCall) { wasInCall, inCall in
                 if inCall {
                     showVoiceTroubleshootBubble = false
                     if isInputExpanded {
@@ -1072,7 +1059,7 @@ public struct ChatView: View {
                     Task { await viewModel.refreshAfterVoiceCall() }
                 }
             }
-            .onChange(of: viewModel.activeModel) { _, _ in
+            .mgyOnChange(of: viewModel.activeModel) { _, _ in
                 if voiceCall.isInCall {
                     voiceCall.updatePlanModel(viewModel.activeModel)
                 }
@@ -1086,7 +1073,7 @@ public struct ChatView: View {
             // presented sheets (e.g. MessageShareCardSheet) inherit both values just as they did inside MessageBubbleView.
             .fullScreenCover(item: $previewBubbleGallery) { gallery in
                 ImageViewerSheet(gallery: gallery)
-                    .presentationBackground(.clear)
+                    .mgyClearFullScreenBackground()
                     .ignoresSafeArea()
             }
             .fullScreenCover(item: $previewVideoItem) { videoItem in
@@ -1169,25 +1156,32 @@ public struct ChatView: View {
 
     @ViewBuilder
     private func applyDiscoveryTooltipModifiers<Content: View>(_ content: Content) -> some View {
+        applyInteractionTipModifiers(
+            applyModelTipModifiers(content)
+        )
+    }
+
+    @ViewBuilder
+    private func applyModelTipModifiers<Content: View>(_ content: Content) -> some View {
         content
-            .onChange(of: modelPickerState.isPresented) { _, presented in
+            .mgyOnChange(of: modelPickerState.isPresented) { _, presented in
                 if presented {
                     markModelLongPressTipSeen()
                     dismissFavoriteModelsTip()
                 }
             }
-            .onChange(of: modelPickerState.anchorRect.width > 0) { _, hasAnchor in
+            .mgyOnChange(of: modelPickerState.anchorRect.width > 0) { _, hasAnchor in
                 if hasAnchor {
                     scheduleModelLongPressTipIfNeeded()
                     scheduleFavoriteModelsTipIfNeeded()
                 }
             }
-            .onChange(of: ModelCatalogStore.shared.catalog?.isLive ?? false) { _, isLive in
+            .mgyOnChange(of: ModelCatalogStore.shared.catalog?.isLive ?? false) { _, isLive in
                 if isLive {
                     scheduleFavoriteModelsTipIfNeeded()
                 }
             }
-            .onChange(of: viewModel.suggestedResponses) { _, _ in
+            .mgyOnChange(of: viewModel.suggestedResponses) { _, _ in
                 if hasVisibleSuggestedResponsesNow {
                     dismissModelLongPressTip()
                     dismissFavoriteModelsTip()
@@ -1196,13 +1190,18 @@ public struct ChatView: View {
                     scheduleFavoriteModelsTipIfNeeded()
                 }
             }
-            .onChange(of: viewModel.dismissedPredictedSuggestion) { _, _ in
+            .mgyOnChange(of: viewModel.dismissedPredictedSuggestion) { _, _ in
                 if !hasVisibleSuggestedResponsesNow {
                     scheduleModelLongPressTipIfNeeded()
                     scheduleFavoriteModelsTipIfNeeded()
                 }
             }
-            .onChange(of: viewModel.pendingInteraction == nil) { _, noPending in
+    }
+
+    @ViewBuilder
+    private func applyInteractionTipModifiers<Content: View>(_ content: Content) -> some View {
+        content
+            .mgyOnChange(of: viewModel.pendingInteraction == nil) { _, noPending in
                 if noPending {
                     if isEditingInteractionWriteIn {
                         isEditingInteractionWriteIn = false
@@ -1216,16 +1215,16 @@ public struct ChatView: View {
                     dismissToolsPermissionTip()
                 }
             }
-            .onChange(of: showAttachmentSheet) { _, showing in
+            .mgyOnChange(of: showAttachmentSheet) { _, showing in
                 if showing { dismissFavoriteModelsTip() }
             }
-            .onChange(of: isOverviewHubExpanded) { _, expanded in
+            .mgyOnChange(of: isOverviewHubExpanded) { _, expanded in
                 if expanded { dismissFavoriteModelsTip() }
             }
-            .onChange(of: isInputExpanded) { _, expanded in
+            .mgyOnChange(of: isInputExpanded) { _, expanded in
                 if expanded { dismissFavoriteModelsTip() }
             }
-            .onChange(of: showSettingsSheet) { _, showing in
+            .mgyOnChange(of: showSettingsSheet) { _, showing in
                 if showing { dismissFavoriteModelsTip() }
             }
     }
@@ -1331,7 +1330,7 @@ public struct ChatView: View {
             }) { (item: MarkdownFileViewerData) in
                 renderMarkdownViewer(data: item)
                     .presentationDragIndicator(.visible)
-                    .presentationSizing(.page)
+                    .mgyPresentationSizingPage()
             }
             .sheet(isPresented: isQuickLookPresented) {
                 if let qlURL = viewModel.quickLookURL {
@@ -1364,7 +1363,7 @@ public struct ChatView: View {
                         viewModel.closeWeChatArchive()
                     }
                 )
-                .presentationBackground(.clear)
+                .mgyClearFullScreenBackground()
             }
             .sheet(isPresented: $showNavigatorSheet) {
                 ConversationNavigatorSheet(
@@ -2230,6 +2229,71 @@ public struct ChatView: View {
     }
 }
 
+private struct ChatRootKeyboardAndPickerModifier: ViewModifier {
+    let isPoppingBack: Bool
+    let isViewAppeared: Bool
+    @Binding var isDockedKeyboardVisible: Bool
+    @ObservedObject var modelPickerState: ModelSlidePickerState
+    @ObservedObject var permissionPickerState: PermissionSlidePickerState
+    @ObservedObject var workflowPickerState: WorkflowSlidePickerState
+    @ObservedObject var commitPickerState: CommitSlidePickerState
+
+    func body(content: Content) -> some View {
+        content
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillChangeFrameNotification)) { notif in
+                guard !isPoppingBack, isViewAppeared else { return }
+                let docked = ChatBottomBarLayout.isKeyboardDocked(from: notif)
+                if isDockedKeyboardVisible != docked {
+                    DispatchQueue.main.async {
+                        guard !isPoppingBack, isViewAppeared else { return }
+                        if isDockedKeyboardVisible != docked {
+                            isDockedKeyboardVisible = docked
+                        }
+                    }
+                }
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIResponder.keyboardWillHideNotification)) { _ in
+                guard !isPoppingBack, isViewAppeared else { return }
+                if isDockedKeyboardVisible {
+                    DispatchQueue.main.async {
+                        guard !isPoppingBack, isViewAppeared else { return }
+                        if isDockedKeyboardVisible {
+                            isDockedKeyboardVisible = false
+                        }
+                    }
+                }
+            }
+            .mgyOnChange(of: modelPickerState.isPresented) { _, presented in
+                if presented {
+                    if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                    if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                    if commitPickerState.isPresented { commitPickerState.dismiss() }
+                }
+            }
+            .mgyOnChange(of: permissionPickerState.isPresented) { _, presented in
+                if presented {
+                    if modelPickerState.isPresented { modelPickerState.dismiss() }
+                    if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                    if commitPickerState.isPresented { commitPickerState.dismiss() }
+                }
+            }
+            .mgyOnChange(of: workflowPickerState.isPresented) { _, presented in
+                if presented {
+                    if modelPickerState.isPresented { modelPickerState.dismiss() }
+                    if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                    if commitPickerState.isPresented { commitPickerState.dismiss() }
+                }
+            }
+            .mgyOnChange(of: commitPickerState.isPresented) { _, presented in
+                if presented {
+                    if modelPickerState.isPresented { modelPickerState.dismiss() }
+                    if permissionPickerState.isPresented { permissionPickerState.dismiss() }
+                    if workflowPickerState.isPresented { workflowPickerState.dismiss() }
+                }
+            }
+    }
+}
+
 private struct ChatPermissionAlertsModifier: ViewModifier {
     @Binding var showCameraUnavailableAlert: Bool
     @Binding var showCameraPermissionAlert: Bool
@@ -3014,11 +3078,11 @@ struct ContextAuditSheetView: View {
 /// 独立观察 `scrollHUD.currentVisibleTurnIndex` 的顶部导航栏标题组件，
 /// 避免滚动切换可见轮次时触发 `ChatView.body` 与整条消息列表重新求值。
 private struct ChatToolbarPrincipalView: View {
-    let viewModel: ChatViewModel
-    let scrollHUD: ChatScrollHUDState
+    @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject var scrollHUD: ChatScrollHUDState
     let onOpenNavigator: () -> Void
     let onOpenContextAudit: () -> Void
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         // Do not pass an oversized idealWidth (e.g. 10_000): after a cancelled interactive swipe-back

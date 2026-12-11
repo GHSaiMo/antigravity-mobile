@@ -102,7 +102,7 @@ struct AccordionRevealContainer<Content: View>: View {
                 }
             }
         }
-        .onChange(of: isExpanded) { _, expanded in
+        .mgyOnChange(of: isExpanded) { _, expanded in
             transitionGen &+= 1
             let gen = transitionGen
             pendingRevealWork?.cancel()
@@ -385,6 +385,7 @@ public struct StepPlanCardView: View {
     @State private var isManuallyCollapsedWhenActive: Bool = false
     @State private var didHydrateCollapseMemory: Bool = false
     @State private var translatedTitles: [String: String] = [:]
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     public init(plan: StepPlanItem, isActivePlan: Bool, scrollAnchorID: String? = nil) {
         self.plan = plan
@@ -518,13 +519,13 @@ public struct StepPlanCardView: View {
                 didHydrateCollapseMemory = true
             }
         }
-        .onChange(of: cascadeId) { _, _ in
+        .mgyOnChange(of: cascadeId) { _, _ in
             if isActivePlan {
                 isManuallyCollapsedWhenActive = StepPlanCollapseMemory.isCollapsed(memoryKey)
                 didHydrateCollapseMemory = true
             }
         }
-        .onChange(of: isActivePlan) { wasActive, nowActive in
+        .mgyOnChange(of: isActivePlan) { wasActive, nowActive in
             if wasActive && !nowActive {
                 withAnimation(.easeInOut(duration: 0.22)) {
                     isManuallyExpanded = false

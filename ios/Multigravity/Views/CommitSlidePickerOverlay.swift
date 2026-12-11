@@ -1,15 +1,15 @@
 import SwiftUI
+import Combine
 import UIKit
 
 @MainActor
-@Observable
-public final class CommitSlidePickerState {
-    public var isPresented: Bool = false
-    public var isInteractiveTapMode: Bool = false
-    public var anchorRect: CGRect = .zero
-    public var containerSize: CGSize = .zero
-    public var hoveredIndex: Int? = nil
-    public var hasEnteredMenu: Bool = false
+public final class CommitSlidePickerState: ObservableObject {
+    @Published public var isPresented: Bool = false
+    @Published public var isInteractiveTapMode: Bool = false
+    @Published public var anchorRect: CGRect = .zero
+    @Published public var containerSize: CGSize = .zero
+    @Published public var hoveredIndex: Int? = nil
+    @Published public var hasEnteredMenu: Bool = false
 
     public var options: [String] {
         switch AppUILanguage.current {
@@ -144,11 +144,11 @@ public final class CommitSlidePickerState {
 }
 
 public struct CommitSlidePickerOverlay: View {
-    @Bindable var state: CommitSlidePickerState
+    @ObservedObject var state: CommitSlidePickerState
     let onSelect: (String) -> Void
 
     public init(state: CommitSlidePickerState, onSelect: @escaping (String) -> Void) {
-        self.state = state
+        self._state = ObservedObject(wrappedValue: state)
         self.onSelect = onSelect
     }
 
@@ -221,7 +221,7 @@ public struct CommitSlidePickerOverlay: View {
 public struct CommitChipButton: View {
     let label: String
     let canCommit: Bool
-    @Bindable var pickerState: CommitSlidePickerState
+    @ObservedObject var pickerState: CommitSlidePickerState
     let onTap: () -> Void
     let onSelectAction: (String) -> Void
     var onWillOpen: (() -> Void)? = nil
@@ -238,7 +238,7 @@ public struct CommitChipButton: View {
     ) {
         self.label = label
         self.canCommit = canCommit
-        self.pickerState = pickerState
+        self._pickerState = ObservedObject(wrappedValue: pickerState)
         self.onTap = onTap
         self.onSelectAction = onSelectAction
         self.onWillOpen = onWillOpen

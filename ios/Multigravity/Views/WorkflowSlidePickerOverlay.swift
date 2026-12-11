@@ -1,16 +1,16 @@
 import SwiftUI
+import Combine
 import UIKit
 
 @MainActor
-@Observable
-public final class WorkflowSlidePickerState {
-    public var isPresented: Bool = false
-    public var isInteractiveTapMode: Bool = false
-    public var anchorRect: CGRect = .zero
-    public var containerSize: CGSize = .zero
-    public var quickTemplates: [WorkflowTemplateRecord] = []
-    public var hoveredIndex: Int? = nil
-    public var hasEnteredMenu: Bool = false
+public final class WorkflowSlidePickerState: ObservableObject {
+    @Published public var isPresented: Bool = false
+    @Published public var isInteractiveTapMode: Bool = false
+    @Published public var anchorRect: CGRect = .zero
+    @Published public var containerSize: CGSize = .zero
+    @Published public var quickTemplates: [WorkflowTemplateRecord] = []
+    @Published public var hoveredIndex: Int? = nil
+    @Published public var hasEnteredMenu: Bool = false
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
 
@@ -184,7 +184,7 @@ public final class WorkflowSlidePickerState {
 }
 
 public struct WorkflowSlidePickerOverlay: View {
-    @Bindable var state: WorkflowSlidePickerState
+    @ObservedObject var state: WorkflowSlidePickerState
     let onSelectTemplate: (String) -> Void
     let onOpenSetup: () -> Void
 
@@ -315,7 +315,7 @@ public struct WorkflowSlidePickerOverlay: View {
 }
 
 public struct WorkflowChipButton: View {
-    @Bindable var pickerState: WorkflowSlidePickerState
+    @ObservedObject var pickerState: WorkflowSlidePickerState
     let onOpenSheet: () -> Void
     let onSelectTemplate: (String) -> Void
     let onOpenSetup: () -> Void
@@ -330,7 +330,7 @@ public struct WorkflowChipButton: View {
         onOpenSetup: @escaping () -> Void,
         onWillOpen: (() -> Void)? = nil
     ) {
-        self.pickerState = pickerState
+        self._pickerState = ObservedObject(wrappedValue: pickerState)
         self.onOpenSheet = onOpenSheet
         self.onSelectTemplate = onSelectTemplate
         self.onOpenSetup = onOpenSetup

@@ -11,6 +11,7 @@ public struct SubagentsCardView: View {
     @State private var userToggledExpand: Bool = false
     @State private var pendingStop: SubagentItem? = nil
     @State private var translatedTexts: [String: String] = [:]
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     public init(
         items: [SubagentItem],
@@ -112,7 +113,7 @@ public struct SubagentsCardView: View {
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
-        .onChange(of: runningCount > 0) { _, hasRunning in
+        .mgyOnChange(of: runningCount > 0) { _, hasRunning in
             if !userToggledExpand {
                 isExpanded = hasRunning
             }
@@ -438,6 +439,7 @@ public struct SubagentReadOnlyBar: View {
 public struct SubagentInlineCardView: View {
     public let item: SubagentItem
     @State private var translatedDisplayName: String? = nil
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     public init(item: SubagentItem) {
         self.item = item

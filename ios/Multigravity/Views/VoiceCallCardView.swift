@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct VoiceCallCardView: View {
-    var voiceCall: VoiceCallManager
+    @ObservedObject var voiceCall: VoiceCallManager
     let isAgentRunning: Bool
     let onStopAgentTask: () -> Void
 
@@ -10,7 +10,7 @@ public struct VoiceCallCardView: View {
         isAgentRunning: Bool,
         onStopAgentTask: @escaping () -> Void
     ) {
-        self.voiceCall = voiceCall
+        self._voiceCall = ObservedObject(wrappedValue: voiceCall)
         self.isAgentRunning = isAgentRunning
         self.onStopAgentTask = onStopAgentTask
     }

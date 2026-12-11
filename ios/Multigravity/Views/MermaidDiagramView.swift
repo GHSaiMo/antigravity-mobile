@@ -36,7 +36,7 @@ public struct MermaidDiagramView: View {
             // Header Bar
             HStack(spacing: 6) {
                 HStack(spacing: 4) {
-                    Image(systemName: "point.topleft.down.to.point.bottomright.curvepath")
+                    Image(systemName: "point.topleft.down.curvedto.point.bottomright.up")
                         .font(.system(size: 11, weight: .bold))
                         .foregroundColor(.secondary)
                     Text("MERMAID")
@@ -242,7 +242,7 @@ public struct MermaidDiagramView: View {
         .sheet(isPresented: $isFullscreen) {
             MermaidFullscreenViewer(code: code)
         }
-        .onChange(of: code) { _, _ in
+        .mgyOnChange(of: code) { _, _ in
             if renderError != nil {
                 renderError = nil
             }
@@ -250,7 +250,7 @@ public struct MermaidDiagramView: View {
                 rendererCrashed = false
             }
         }
-        .onChange(of: isStreaming) { _, streaming in
+        .mgyOnChange(of: isStreaming) { _, streaming in
             if !streaming {
                 if renderError != nil {
                     renderError = nil

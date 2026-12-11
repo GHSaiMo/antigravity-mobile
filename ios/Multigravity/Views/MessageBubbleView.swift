@@ -46,6 +46,8 @@ public struct MessageBubbleView: View {
     @State var isTranslatingAgentContent: Bool = false
     @State var translatedInlineThinking: String? = nil
     @State var showOriginalInlineThinking: Bool = false
+    @ObservedObject var appSettings = AppSettings.shared
+    @ObservedObject var aiAssist = AIAssistManager.shared
     
     init(
         message: ChatMessage,
@@ -198,7 +200,7 @@ extension MessageBubbleView {
             )
             onPresentShareCard?(presentation)
         } label: {
-            Label("分享长图", systemImage: "photo.badge.plus")
+            Label("分享长图", systemImage: "photo.on.rectangle.angled")
         }
     }
     

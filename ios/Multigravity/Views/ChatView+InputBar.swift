@@ -101,7 +101,7 @@ extension ChatView {
                     }
                 }
             )
-            .presentationBackground(.clear)
+            .mgyClearFullScreenBackground()
         }
     }
 
@@ -987,10 +987,11 @@ extension ChatView {
 }
 
 private struct ChatFloatingSlashPopupHost: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     @Binding var isSlashPickerDismissed: Bool
     let currentViewportHeight: CGFloat
     var onSelectWorkflow: (() -> Void)? = nil
+    @ObservedObject private var gatewayCompat = GatewayCompatStore.shared
 
     private var activeCursorOffset: Int? {
         guard !viewModel.isInputMarkedTextActive, viewModel.inputSelectionUTF16.length == 0 else {
@@ -1046,9 +1047,9 @@ private struct ChatFloatingSlashPopupHost: View {
 }
 
 private struct ChatComposerActionButton: View {
-    @Bindable var viewModel: ChatViewModel
-    var voiceCall: VoiceCallManager
-    let dictationManager: AudioDictationManager
+    @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject var voiceCall: VoiceCallManager
+    @ObservedObject var dictationManager: AudioDictationManager
     let compact: Bool
     let hasSendableDraft: Bool
     let isSendDisabled: Bool
@@ -1056,6 +1057,7 @@ private struct ChatComposerActionButton: View {
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: () -> Void
+    @ObservedObject private var appSettings = AppSettings.shared
 
     var body: some View {
         let diameter: CGFloat = compact ? 36 : 44
@@ -1227,13 +1229,14 @@ private struct ComposerGlassCardBorder<S: InsettableShape>: View {
 
 /// 仅在存在 Continue / Proceed 或 AI 建议气泡时才挂载在输入框毛玻璃卡片上方，平时高度为 0。
 private struct ChatContextualTopStripHost: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     @Binding var isInputFocused: Bool
     let maxChipWidth: CGFloat
     let onContinue: () -> Void
     let onInsertContinue: () -> Void
     let onProceed: () -> Void
     let onSendSuggestion: (String) -> Void
+    @ObservedObject private var appSettings = AppSettings.shared
 
     private var hasVisibleSuggestions: Bool {
         guard !viewModel.suggestedResponses.isEmpty,
@@ -1357,13 +1360,14 @@ private struct ChatContextualTopStripHost: View {
 }
 
 private struct ChatComposerBottomTrailingCluster: View {
-    @Bindable var viewModel: ChatViewModel
-    var voiceCall: VoiceCallManager
-    let dictationManager: AudioDictationManager
+    @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject var voiceCall: VoiceCallManager
+    @ObservedObject var dictationManager: AudioDictationManager
     let onSend: () -> Void
     let onCancel: () -> Void
     let onStartVoiceCall: () -> Void
     let onStartDictation: () -> Void
+    @ObservedObject private var appSettings = AppSettings.shared
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -1490,9 +1494,9 @@ private enum ChatComposerTypingDetector {
 /// 经典底部输入栏的胶囊输入框与右侧 44×44 发送/停止/语音主按钮行。
 /// 独立为子 View 以隔离 viewModel.inputText 的 @Observable 订阅，避免打字时重绘整个 ChatView.body。
 private struct ChatClassicInputTextAndSendRow: View {
-    @Bindable var viewModel: ChatViewModel
-    var voiceCall: VoiceCallManager
-    let dictationManager: AudioDictationManager
+    @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject var voiceCall: VoiceCallManager
+    @ObservedObject var dictationManager: AudioDictationManager
     @Binding var isInputFocused: Bool
     @Binding var isInputExpanded: Bool
     @Binding var isSlashPickerDismissed: Bool
@@ -1606,7 +1610,7 @@ private struct ChatClassicInputTextAndSendRow: View {
         .animation(.easeInOut(duration: 0.2), value: viewModel.isActivelyRunning)
         .animation(.easeInOut(duration: 0.2), value: voiceCall.isInCall)
         .animation(.easeInOut(duration: 0.18), value: hasSendableDraft)
-        .onChange(of: viewModel.inputText) { oldText, newText in
+        .mgyOnChange(of: viewModel.inputText) { oldText, newText in
             ChatComposerTypingDetector.handleTextChange(
                 oldText: oldText,
                 newText: newText,
@@ -1614,7 +1618,7 @@ private struct ChatClassicInputTextAndSendRow: View {
                 isSlashPickerDismissed: $isSlashPickerDismissed
             )
         }
-        .onChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
+        .mgyOnChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
             ChatComposerTypingDetector.handleSelectionChange(
                 newSelection: newSelection,
                 viewModel: viewModel,
@@ -1626,7 +1630,7 @@ private struct ChatClassicInputTextAndSendRow: View {
 
 /// 悬浮 24pt 圆角输入框内的无边框多行文本区域（发送与语音按钮位于其下方的集成底栏）。
 private struct ChatFloatingInputTextRow: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     @Binding var isInputFocused: Bool
     @Binding var isInputExpanded: Bool
     @Binding var isSlashPickerDismissed: Bool
@@ -1714,7 +1718,7 @@ private struct ChatFloatingInputTextRow: View {
         }
         .frame(minHeight: 40)
         .animation(.easeOut(duration: 0.16), value: shouldShowInlineExpandButton)
-        .onChange(of: viewModel.inputText) { oldText, newText in
+        .mgyOnChange(of: viewModel.inputText) { oldText, newText in
             ChatComposerTypingDetector.handleTextChange(
                 oldText: oldText,
                 newText: newText,
@@ -1722,7 +1726,7 @@ private struct ChatFloatingInputTextRow: View {
                 isSlashPickerDismissed: $isSlashPickerDismissed
             )
         }
-        .onChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
+        .mgyOnChange(of: viewModel.inputSelectionUTF16) { _, newSelection in
             ChatComposerTypingDetector.handleSelectionChange(
                 newSelection: newSelection,
                 viewModel: viewModel,
@@ -1734,7 +1738,7 @@ private struct ChatFloatingInputTextRow: View {
 
 /// 独立隔离在子视图中的全屏浮层附件栏：只订阅附件数组，不订阅 inputText，打字绝不触发主线程图片解码。
 private struct ChatExpandedAttachmentStrip: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     let onPreviewImageAt: (Int) -> Void
     let onPreviewVideo: (DraftVideoPreviewItem) -> Void
     let onRemoveImageAt: (Int) -> Void
@@ -1840,9 +1844,9 @@ private struct ChatExpandedAttachmentStrip: View {
 /// 非破坏性全屏长文编辑浮层（叠加在对话上方，完整保留对话滚动位置、审批卡与所有 Sheet 宿主，支持全屏模型筛选切换）
 private struct ChatExpandedComposerOverlay: View {
     @Environment(\.colorScheme) private var colorScheme
-    @Bindable var viewModel: ChatViewModel
-    var voiceCall: VoiceCallManager
-    let dictationManager: AudioDictationManager
+    @ObservedObject var viewModel: ChatViewModel
+    @ObservedObject var voiceCall: VoiceCallManager
+    @ObservedObject var dictationManager: AudioDictationManager
     @Binding var isInputFocused: Bool
     @Binding var isInputExpanded: Bool
     @Binding var isSlashPickerDismissed: Bool
@@ -1863,6 +1867,7 @@ private struct ChatExpandedComposerOverlay: View {
     @State private var showModelFilterPanel: Bool = false
     @State private var selectedModelProviderFilter: String = "all"
     @State private var modelFilterQuery: String = ""
+    @ObservedObject private var modelCatalog = ModelCatalogStore.shared
 
     private var hasSendableDraft: Bool {
         !viewModel.inputText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -2353,7 +2358,7 @@ private struct ChatExpandedComposerOverlay: View {
 }
 
 private struct NarrationPlayerBar: View {
-    let player: NarrationAudioPlayer
+    @ObservedObject var player: NarrationAudioPlayer
 
     var body: some View {
         HStack(spacing: 8) {
@@ -2485,7 +2490,7 @@ private struct VoiceModeButton: View {
                     }
                 }
         )
-        .onChange(of: isGestureActive) { wasActive, nowActive in
+        .mgyOnChange(of: isGestureActive) { wasActive, nowActive in
             // 兜底：若系统/布局中断导致 DragGesture 被取消而未触发 onEnded，
             // @GestureState 仍会重置为 false，确保听写状态不会滞留。
             if wasActive && !nowActive {
@@ -2582,7 +2587,7 @@ private struct ConstrainedMaxWidthLayout: Layout {
 
 /// 独立子 View 隔离 viewModel.inputText 观察，避免打字时触发 ChatView.body 整页重绘
 private struct ChatSuggestedReplyChipsHost: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     @Binding var isInputFocused: Bool
     let maxChipWidth: CGFloat
     let onSendSuggestion: (String) -> Void
@@ -2849,7 +2854,7 @@ private struct ContextMentionsChipBar: View {
 }
 
 private struct ChatFloatingMentionPopupHost: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     let currentViewportHeight: CGFloat
 
     var body: some View {
@@ -2876,7 +2881,7 @@ private struct ChatFloatingMentionPopupHost: View {
 }
 
 private struct MentionPickerView: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     var maxListHeight: CGFloat = 320
 
     @State private var contentHeight: CGFloat = 0
@@ -3012,7 +3017,7 @@ private struct MentionPickerView: View {
                         }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .mgyScrollBounceBasedOnSize()
                 .frame(height: effectiveListHeight)
             }
         }
@@ -3727,7 +3732,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
 /// cross-device draft edit collides with an actively focused dirty composer or returns HTTP 409 Conflict.
 private struct DraftConflictBannerHost: View {
     @Environment(\.colorScheme) private var colorScheme
-    let viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     @ObservedObject private var syncManager = RoamingDraftSyncManager.shared
 
     private var activeConflict: DraftConflictState? {

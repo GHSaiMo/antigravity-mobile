@@ -342,7 +342,7 @@ public struct OdometerText: View {
         .environment(\.layoutDirection, .leftToRight)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(Text(text))
-        .onChange(of: text) { _, newValue in
+        .mgyOnChange(of: text) { _, newValue in
             handleTextChange(to: newValue)
         }
     }

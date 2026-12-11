@@ -1,4 +1,5 @@
 import SwiftUI
+import Combine
 
 public enum RunningTaskCommandSanitizer {
     /// Extracts an executable shell command from `RunningTaskItem.commandLine`.
@@ -52,7 +53,8 @@ public struct RunningTasksCardView: View {
     public let onSendToBackground: (@MainActor @Sendable (RunningTaskItem) -> Void)?
     public let onToggleExpand: (@MainActor @Sendable (Bool) -> Void)?
     
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var aiAssist = AIAssistManager.shared
     @State private var isCardExpanded: Bool
     @State private var expandedCommandIds: Set<String> = []
     @State private var copiedCommandId: String? = nil
@@ -195,7 +197,7 @@ public struct RunningTasksCardView: View {
         .shadow(color: Color.black.opacity(0.12), radius: 10, x: 0, y: 4)
         .padding(.horizontal, 12)
         .padding(.bottom, 6)
-        .onChange(of: cascadeId) { _, _ in
+        .mgyOnChange(of: cascadeId) { _, _ in
             isCardExpanded = true
         }
         .task(id: "\(cascadeId)#\(AIAssistManager.shared.isLiveStatusTranslateActive)#\(items.compactMap(\.toolSummary).joined(separator: "|"))") {
@@ -430,14 +432,13 @@ public struct RunningTasksCardView: View {
 }
 
 @MainActor
-@Observable
-private final class TerminalStreamSession {
-    var terminals: [TerminalItem] = []
-    var selectedTerminalId: String = ""
-    var liveTitle: String? = nil
-    var outputText: String = ""
-    var isConnected = false
-    var errorText: String? = nil
+private final class TerminalStreamSession: ObservableObject {
+    @Published var terminals: [TerminalItem] = []
+    @Published var selectedTerminalId: String = ""
+    @Published var liveTitle: String? = nil
+    @Published var outputText: String = ""
+    @Published var isConnected = false
+    @Published var errorText: String? = nil
 
     private var wsTask: GatewayWebSocketTask?
     private var connectionGeneration: UInt64 = 0
@@ -531,7 +532,7 @@ private final class TerminalStreamSession {
 
 struct InteractiveTerminalPanelView: View {
     let cascadeId: String
-    @State private var session = TerminalStreamSession()
+    @StateObject private var session = TerminalStreamSession()
     @State private var commandInput = ""
 
     var body: some View {
@@ -693,6 +694,7 @@ public struct ChatActivityFloatingHubView: View {
     @State private var translatedLabels: [String: String] = [:]
     @State private var liveDiffStats: (files: Int, additions: Int, deletions: Int)? = nil
     @State private var lastDiffFetchedForKey: String = ""
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     public init(
         isExpanded: Binding<Bool>,
@@ -971,39 +973,44 @@ public struct ChatActivityFloatingHubView: View {
         "\(cascadeId)#\(isExpanded)#\(messageCount)"
     }
 
-    public var body: some View {
-        if shouldRenderContainer {
-            ZStack(alignment: .topTrailing) {
-                if isExpanded {
-                    Color.black.opacity(0.001)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                        .contentShape(Rectangle())
-                        .onTapGesture {
-                            withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
-                                isExpanded = false
-                            }
+    @ViewBuilder
+    private var hubContentStack: some View {
+        ZStack(alignment: .topTrailing) {
+            if isExpanded {
+                Color.black.opacity(0.001)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .onTapGesture {
+                        withAnimation(.spring(response: 0.26, dampingFraction: 0.88)) {
+                            isExpanded = false
                         }
-                }
-
-                Group {
-                    if isExpanded {
-                        expandedPanel
-                            .transition(
-                                .asymmetric(
-                                    insertion: .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity),
-                                    removal: .scale(scale: 0.95, anchor: .topTrailing).combined(with: .opacity)
-                                )
-                            )
-                    } else if hasLiveCollapsedIndicator {
-                        collapsedPill
-                            .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
                     }
-                }
-                .padding(.top, 8)
-                .padding(.trailing, 12)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-            .onChange(of: cascadeId) { _, _ in
+
+            Group {
+                if isExpanded {
+                    expandedPanel
+                        .transition(
+                            .asymmetric(
+                                insertion: .scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity),
+                                removal: .scale(scale: 0.95, anchor: .topTrailing).combined(with: .opacity)
+                            )
+                        )
+                } else if hasLiveCollapsedIndicator {
+                    collapsedPill
+                        .transition(.scale(scale: 0.92, anchor: .topTrailing).combined(with: .opacity))
+                }
+            }
+            .padding(.top, 8)
+            .padding(.trailing, 12)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+    }
+
+    @ViewBuilder
+    private func applyHubLifecycleModifiers<Content: View>(_ content: Content) -> some View {
+        content
+            .mgyOnChange(of: cascadeId) { _, _ in
                 isExpanded = false
                 showTerminalPanel = false
                 userToggledSubagents = false
@@ -1012,12 +1019,12 @@ public struct ChatActivityFloatingHubView: View {
                 liveDiffStats = nil
                 lastDiffFetchedForKey = ""
             }
-            .onChange(of: runningSubagents.isEmpty) { _, isEmpty in
+            .mgyOnChange(of: runningSubagents.isEmpty) { _, isEmpty in
                 if !userToggledSubagents {
                     isSubagentsCollapsed = isEmpty
                 }
             }
-            .onChange(of: isExpanded) { _, expanded in
+            .mgyOnChange(of: isExpanded) { _, expanded in
                 if expanded && !userToggledSubagents {
                     isSubagentsCollapsed = runningSubagents.isEmpty
                 }
@@ -1028,6 +1035,11 @@ public struct ChatActivityFloatingHubView: View {
             .task(id: diffFetchSignature) {
                 await refreshDiffStatsIfNeeded()
             }
+    }
+
+    @ViewBuilder
+    private func applyHubConfirmationDialogs<Content: View>(_ content: Content) -> some View {
+        content
             .confirmationDialog(
                 pendingStopTask?.isDaemon == true ? String(localized: "停止常驻服务？") : String(localized: "停止后台任务？"),
                 isPresented: Binding(
@@ -1071,6 +1083,13 @@ public struct ChatActivityFloatingHubView: View {
             } message: { _ in
                 Text("它正在进行的工作会被中断，已完成的内容会保留。")
             }
+    }
+
+    public var body: some View {
+        if shouldRenderContainer {
+            applyHubConfirmationDialogs(
+                applyHubLifecycleModifiers(hubContentStack)
+            )
         }
     }
 

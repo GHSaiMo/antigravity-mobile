@@ -1,22 +1,22 @@
 import AVFoundation
+import Combine
 import SwiftUI
 import UIKit
 
 @MainActor
-@Observable
-public final class GatewaySlidePickerState {
-    public var isPresented: Bool = false
-    public var isInteractiveTapMode: Bool = false
+public final class GatewaySlidePickerState: ObservableObject {
+    @Published public var isPresented: Bool = false
+    @Published public var isInteractiveTapMode: Bool = false
     /// Anchor rect of the Hero title in the overlay's own coordinate space (top-left origin).
-    public var anchorRect: CGRect = .zero
-    public var containerSize: CGSize = .zero
+    @Published public var anchorRect: CGRect = .zero
+    @Published public var containerSize: CGSize = .zero
     /// Optional column bounds (e.g. navigation bar frame in window) so wide/split layouts center inside the list column.
-    public var columnRect: CGRect? = nil
+    @Published public var columnRect: CGRect? = nil
     /// Explicit alignment hint from caller (e.g. collapsed centered inline title, including iPad split sidebar).
-    public var preferCenteredAnchor: Bool = false
+    @Published public var preferCenteredAnchor: Bool = false
     /// 0..<profiles.count = host row, profiles.count = "+ 添加主机" row
-    public var hoveredRowIndex: Int? = nil
-    public var hasEnteredMenu: Bool = false
+    @Published public var hoveredRowIndex: Int? = nil
+    @Published public var hasEnteredMenu: Bool = false
 
     private let selectionHaptic = UISelectionFeedbackGenerator()
 
@@ -210,13 +210,26 @@ public final class GatewaySlidePickerState {
 }
 
 public struct GatewaySlidePickerOverlay: View {
-    @Bindable var state: GatewaySlidePickerState
+    @ObservedObject var state: GatewaySlidePickerState
     let onSelectProfile: (GatewayProfile) -> Void
     let onAddGateway: () -> Void
     let onRenameProfile: (GatewayProfile) -> Void
     let onRemoveProfile: (GatewayProfile) -> Void
+    @ObservedObject private var store = GatewayProfileStore.shared
 
-    private var store: GatewayProfileStore { GatewayProfileStore.shared }
+    public init(
+        state: GatewaySlidePickerState,
+        onSelectProfile: @escaping (GatewayProfile) -> Void,
+        onAddGateway: @escaping () -> Void,
+        onRenameProfile: @escaping (GatewayProfile) -> Void,
+        onRemoveProfile: @escaping (GatewayProfile) -> Void
+    ) {
+        self._state = ObservedObject(wrappedValue: state)
+        self.onSelectProfile = onSelectProfile
+        self.onAddGateway = onAddGateway
+        self.onRenameProfile = onRenameProfile
+        self.onRemoveProfile = onRemoveProfile
+    }
 
     public var body: some View {
         if state.isPresented {

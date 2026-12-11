@@ -497,12 +497,12 @@ public struct QueuedMessagesCardView: View {
         .padding(.horizontal, 12)
         .padding(.bottom, isCompactForKeyboard ? 4 : 6)
         .animation(.spring(response: 0.24, dampingFraction: 0.9), value: isCompactForKeyboard)
-        .onChange(of: cascadeId) { _, newId in
+        .mgyOnChange(of: cascadeId) { _, newId in
             if !newId.isEmpty {
                 isExpanded = QueueExpandMemory.byCascade[newId] ?? true
             }
         }
-        .onChange(of: items) { _, newItems in
+        .mgyOnChange(of: items) { _, newItems in
             let validIds = Set(newItems.map(\.id))
             tappedActionItemIds = tappedActionItemIds.intersection(validIds)
             if let openId = previewQueuedItemId, !validIds.contains(openId) {
@@ -568,7 +568,7 @@ public struct QueuedMessagesCardView: View {
         }
         .fullScreenCover(item: $previewImage) { item in
             ImageViewerSheet(item: item)
-                .presentationBackground(.clear)
+                .mgyClearFullScreenBackground()
                 .ignoresSafeArea()
         }
         .fullScreenCover(item: $previewVideo) { item in
@@ -664,6 +664,7 @@ private struct QueuedMessageRowView: View {
     let onEdit: () -> Void
     let onDelete: () -> Void
     let onPreviewImage: (IdentifiableImage) -> Void
+    @ObservedObject private var appSettings = AppSettings.shared
     
     var body: some View {
         let parsed = AttachmentRules.parseBlock(item.text)

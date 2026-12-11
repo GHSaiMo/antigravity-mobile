@@ -33,6 +33,7 @@ public struct NotebookPreviewView: View {
     @State private var errorMessage: String? = nil
     @State private var isLoading: Bool = true
     @State private var copiedCellIndex: Int? = nil
+    @ObservedObject private var appSettings = AppSettings.shared
 
     public init(url: URL) {
         self.url = url

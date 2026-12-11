@@ -37,12 +37,13 @@ public struct InteractionCardView: View {
     @State private var selectedOptionId: String
     @State private var writeInText: String = ""
     @State private var targetText: String
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var voiceCall = VoiceCallManager.shared
     @FocusState private var isSingleWriteInFocused: Bool
     @FocusState private var focusedMultiQuestionIndex: Int?
     @State private var pendingAutoFocusSingleWriteIn: Bool = false
     @State private var pendingAutoFocusQuestionIndex: Int? = nil
-    @State private var dictationManager = AudioDictationManager()
+    @StateObject private var dictationManager = AudioDictationManager()
     @State private var activeDictationTarget: WriteInDictationTarget? = nil
     @State private var isFlushingDictationBeforeSubmit: Bool = false
     @State private var scrollToWriteInTask: Task<Void, Never>? = nil
@@ -1548,6 +1549,112 @@ public struct InteractionCardView: View {
         .padding(.top, 2)
     }
     
+    @ViewBuilder
+    private func interactionScrollSection(showBottomDivider: Bool) -> some View {
+        ScrollViewReader { scrollProxy in
+            ScrollView(.vertical, showsIndicators: showBottomDivider || isAutoExpandedForEditing) {
+                VStack(alignment: .leading, spacing: 10) {
+                    if isLongSingleQuestion {
+                        Text(singleQuestionTitle)
+                            .font(.system(size: 13.5, weight: .medium))
+                            .foregroundColor(.primary)
+                            .lineSpacing(3)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
+
+                    riskSummaryBannerView
+
+                    targetBoxView
+
+                    compactDiffPreviewView
+
+                    if hasMultipleQuestions, let questions = interaction.questions {
+                        VStack(alignment: .leading, spacing: 14) {
+                            ForEach(Array(questions.enumerated()), id: \.offset) { qIdx, q in
+                                multiQuestionSection(qIdx: qIdx, q: q)
+                            }
+                        }
+                    } else {
+                        singleQuestionOptions
+                    }
+                }
+                .padding(.vertical, 2)
+                .background(
+                    GeometryReader { geo in
+                        Color.clear.preference(key: OptionsHeightKey.self, value: geo.size.height)
+                    }
+                )
+            }
+            .scrollDismissesKeyboard(.interactively)
+            .frame(height: targetScrollHeight)
+            .mgyOnChange(of: activeScrollWriteInId) { _, targetId in
+                guard let targetId else {
+                    scrollToWriteInTask?.cancel()
+                    scrollToWriteInTask = nil
+                    return
+                }
+                scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: true)
+            }
+            .mgyOnChange(of: effectiveAvailableHeight) { _, _ in
+                if let targetId = activeScrollWriteInId {
+                    scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: false)
+                }
+            }
+            .mgyOnChange(of: scrollContentHeight) { _, _ in
+                if let targetId = activeScrollWriteInId {
+                    scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: false)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func applyInteractionFocusAndLifecycle<Content: View>(_ content: Content) -> some View {
+        content
+            .mgyOnChange(of: focusedMultiQuestionIndex) { _, newFocus in
+                if newFocus != nil {
+                    if dictationManager.isDictating {
+                        stopWriteInDictation()
+                    }
+                } else {
+                    pendingAutoFocusQuestionIndex = nil
+                }
+            }
+            .mgyOnChange(of: isSingleWriteInFocused) { _, newFocus in
+                if newFocus {
+                    if dictationManager.isDictating {
+                        stopWriteInDictation()
+                    }
+                } else {
+                    pendingAutoFocusSingleWriteIn = false
+                }
+            }
+            .mgyOnChange(of: isActivelyEditingWriteIn) { _, isEditing in
+                onEditingWriteInChange?(isEditing)
+            }
+            .mgyOnChange(of: isDictatingWriteIn) { _, dictating in
+                if !dictating && !isFlushingDictationBeforeSubmit {
+                    activeDictationTarget = nil
+                }
+            }
+            .mgyOnChange(of: interaction.id) { _, _ in
+                isDiffExpanded = false
+                scrollToWriteInTask?.cancel()
+                scrollToWriteInTask = nil
+                stopWriteInDictation()
+                onEditingWriteInChange?(false)
+            }
+            .onDisappear {
+                scrollToWriteInTask?.cancel()
+                scrollToWriteInTask = nil
+                stopWriteInDictation()
+                onEditingWriteInChange?(false)
+            }
+    }
+
     public var body: some View {
         if interaction.type == "workflow_approval" || interaction.workflowApproval != nil {
             WorkflowApprovalCardView(
@@ -1563,71 +1670,14 @@ public struct InteractionCardView: View {
         } else {
             let activeMaxScrollH = isAutoExpandedForEditing ? maxScrollExpandedHeight : maxScrollCollapsedHeight
             let showBottomDivider = scrollContentHeight > activeMaxScrollH + 2
-            VStack(alignment: .leading, spacing: isCompactEditingViewport ? 6 : 8) {
+            let cardBody = VStack(alignment: .leading, spacing: isCompactEditingViewport ? 6 : 8) {
                 headerView
                 
                 if isLongSingleQuestion {
                     Divider().opacity(0.45)
                 }
                 
-                ScrollViewReader { scrollProxy in
-                    ScrollView(.vertical, showsIndicators: showBottomDivider || isAutoExpandedForEditing) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            if isLongSingleQuestion {
-                                Text(singleQuestionTitle)
-                                    .font(.system(size: 13.5, weight: .medium))
-                                    .foregroundColor(.primary)
-                                    .lineSpacing(3)
-                                    .multilineTextAlignment(.leading)
-                                    .fixedSize(horizontal: false, vertical: true)
-                                    .textSelection(.enabled)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-
-                            riskSummaryBannerView
-
-                            targetBoxView
-
-                            compactDiffPreviewView
-
-                            if hasMultipleQuestions, let questions = interaction.questions {
-                                VStack(alignment: .leading, spacing: 14) {
-                                    ForEach(Array(questions.enumerated()), id: \.offset) { qIdx, q in
-                                        multiQuestionSection(qIdx: qIdx, q: q)
-                                    }
-                                }
-                            } else {
-                                singleQuestionOptions
-                            }
-                        }
-                        .padding(.vertical, 2)
-                        .background(
-                            GeometryReader { geo in
-                                Color.clear.preference(key: OptionsHeightKey.self, value: geo.size.height)
-                            }
-                        )
-                    }
-                    .scrollDismissesKeyboard(.interactively)
-                    .frame(height: targetScrollHeight)
-                    .onChange(of: activeScrollWriteInId) { _, targetId in
-                        guard let targetId else {
-                            scrollToWriteInTask?.cancel()
-                            scrollToWriteInTask = nil
-                            return
-                        }
-                        scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: true)
-                    }
-                    .onChange(of: effectiveAvailableHeight) { _, _ in
-                        if let targetId = activeScrollWriteInId {
-                            scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: false)
-                        }
-                    }
-                    .onChange(of: scrollContentHeight) { _, _ in
-                        if let targetId = activeScrollWriteInId {
-                            scheduleScrollToWriteIn(targetId, proxy: scrollProxy, includeKeyboardSettle: false)
-                        }
-                    }
-                }
+                interactionScrollSection(showBottomDivider: showBottomDivider)
                 
                 if showBottomDivider {
                     Divider().opacity(0.45)
@@ -1661,45 +1711,7 @@ public struct InteractionCardView: View {
                     self.headerHeight = height
                 }
             }
-            .onChange(of: focusedMultiQuestionIndex) { _, newFocus in
-                if newFocus != nil {
-                    if dictationManager.isDictating {
-                        stopWriteInDictation()
-                    }
-                } else {
-                    pendingAutoFocusQuestionIndex = nil
-                }
-            }
-            .onChange(of: isSingleWriteInFocused) { _, newFocus in
-                if newFocus {
-                    if dictationManager.isDictating {
-                        stopWriteInDictation()
-                    }
-                } else {
-                    pendingAutoFocusSingleWriteIn = false
-                }
-            }
-            .onChange(of: isActivelyEditingWriteIn) { _, isEditing in
-                onEditingWriteInChange?(isEditing)
-            }
-            .onChange(of: isDictatingWriteIn) { _, dictating in
-                if !dictating && !isFlushingDictationBeforeSubmit {
-                    activeDictationTarget = nil
-                }
-            }
-            .onChange(of: interaction.id) { _, _ in
-                isDiffExpanded = false
-                scrollToWriteInTask?.cancel()
-                scrollToWriteInTask = nil
-                stopWriteInDictation()
-                onEditingWriteInChange?(false)
-            }
-            .onDisappear {
-                scrollToWriteInTask?.cancel()
-                scrollToWriteInTask = nil
-                stopWriteInDictation()
-                onEditingWriteInChange?(false)
-            }
+            applyInteractionFocusAndLifecycle(cardBody)
         }
     }
 }

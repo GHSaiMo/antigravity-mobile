@@ -220,7 +220,7 @@ struct SlashCommandPickerView: View {
                         }
                     }
                 }
-                .scrollBounceBehavior(.basedOnSize)
+                .mgyScrollBounceBasedOnSize()
                 .frame(height: effectiveListHeight)
             }
         }

@@ -369,10 +369,10 @@ public struct WorkflowApprovalCardView: View {
                 .stroke(Color.indigo.opacity(0.35), lineWidth: 1)
         )
         .shadow(color: Color.black.opacity(0.08), radius: 6, x: 0, y: 3)
-        .onChange(of: isFeedbackFocused) { _, focused in
+        .mgyOnChange(of: isFeedbackFocused) { _, focused in
             onEditingChange?(focused)
         }
-        .onChange(of: showFeedbackInput) { _, showing in
+        .mgyOnChange(of: showFeedbackInput) { _, showing in
             if !showing {
                 isFeedbackFocused = false
                 onEditingChange?(false)

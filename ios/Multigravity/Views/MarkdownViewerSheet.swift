@@ -30,6 +30,7 @@ public struct MarkdownViewerSheet: View {
     @State private var showRawLatexSource: Bool = false
     @State private var pendingExternalLink: PendingExternalLink? = nil
     @State private var preparedShareURL: URL? = nil
+    @ObservedObject private var aiAssist = AIAssistManager.shared
     
     public init(
         data: MarkdownFileViewerData,
@@ -210,7 +211,7 @@ public struct MarkdownViewerSheet: View {
                         .frame(width: resolvedContentWidth, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .center)
                     }
-                    .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                    .mgyScrollBounceBasedOnSize(axes: .horizontal)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     
                     // Bottom Fixed Proceed Bar (when planning mode artifact needs approval)
@@ -392,7 +393,7 @@ public struct MarkdownViewerSheet: View {
                 ArtifactSnapshotsSheet(snapshots: artifactSnapshots) { snap in
                     selectedSnapshot = snap
                 }
-                .presentationSizing(.page)
+                .mgyPresentationSizingPage()
             }
             .sheet(isPresented: $isShowingDocumentPicker) {
                 if let url = effectiveShareURL {
@@ -407,7 +408,7 @@ public struct MarkdownViewerSheet: View {
             }
         }
         .presentationDragIndicator(.visible)
-        .presentationSizing(.page)
+        .mgyPresentationSizingPage()
         .overlay(alignment: .center) {
             if let msg = toastSuccessMessage {
                 VStack(spacing: 12) {
@@ -434,7 +435,7 @@ public struct MarkdownViewerSheet: View {
         .animation(.spring(response: 0.3, dampingFraction: 0.78), value: toastSuccessMessage)
         .fullScreenCover(item: $previewImage) { item in
             ImageViewerSheet(item: item)
-                .presentationBackground(.clear)
+                .mgyClearFullScreenBackground()
                 .ignoresSafeArea()
         }
         .environment(\.openURL, OpenURLAction { url in
@@ -491,7 +492,7 @@ public struct MarkdownViewerSheet: View {
             }
             return .handled
         })
-        .onChange(of: data.uri) { _, _ in
+        .mgyOnChange(of: data.uri) { _, _ in
             pendingExternalLink = nil
         }
         .onDisappear {
