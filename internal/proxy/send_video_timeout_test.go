@@ -140,7 +140,7 @@ func TestSendUserCascadeMessage_SurvivesClientDisconnectDuringSlowVideoProcessin
 	if gotMime, _ := seenMediaMime.Load().(string); gotMime != "video/mp4" {
 		t.Fatalf("expected staged media mimeType video/mp4, got %q", gotMime)
 	}
-	if gotURI, _ := seenMediaURI.Load().(string); !strings.HasPrefix(gotURI, "file://"+filepath.Join(inbox, ".tmp", "media-")) {
+	if gotURI, _ := seenMediaURI.Load().(string); !strings.HasPrefix(gotURI, filePathToURI(filepath.Join(inbox, ".tmp", "media-"))) {
 		t.Fatalf("expected staged media uri under .tmp/media-, got %q", gotURI)
 	}
 
