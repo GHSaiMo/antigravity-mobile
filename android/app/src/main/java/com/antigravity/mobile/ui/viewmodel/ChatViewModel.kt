@@ -575,6 +575,8 @@ class ChatViewModel(
     internal var runningFallbackPollJob: Job? = null
     internal var backgroundDisconnectJob: Job? = null
     internal var isAppInBackground: Boolean = false
+    internal var isStreamDetached: Boolean = false
+    internal var sessionGeneration: Long = 0L
     internal var mentionSearchJob: Job? = null
     internal var undoPreviewJob: Job? = null
     internal var pendingOptimisticMessageId: String? = null
@@ -925,6 +927,7 @@ class ChatViewModel(
             )
         }
         draftSyncManager?.setActiveComposer(null)
+        detachActiveStreamForRouteExit(effectiveCid)
     }
 
     fun saveDraft(flushRemote: Boolean = false) {
@@ -1075,6 +1078,10 @@ class ChatViewModel(
         onConversationDeleted = null
         runningFallbackPollJob?.cancel()
         runningFallbackPollJob = null
+        backgroundDisconnectJob?.cancel()
+        backgroundDisconnectJob = null
+        isAppInBackground = false
+        isStreamDetached = true
         wsJob?.cancel()
         wsJob = null
         fetchJob?.cancel()

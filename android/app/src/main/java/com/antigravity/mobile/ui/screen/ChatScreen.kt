@@ -130,8 +130,6 @@ import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.ui.components.*
 import com.antigravity.mobile.ui.theme.AntigravityTheme
 import com.antigravity.mobile.ui.viewmodel.ChatViewModel
-import com.antigravity.mobile.ui.viewmodel.handleAppBackgrounded
-import com.antigravity.mobile.ui.viewmodel.handleAppForegrounded
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -1599,7 +1597,6 @@ fun ChatScreen(
     saveScrollBookmarkRef[0] = ::saveCurrentScrollBookmarkAndReadState
 
     DisposableEffect(lifecycleOwner, cascadeId) {
-        var hasLeftForeground = false
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_PAUSE -> {
@@ -1610,21 +1607,9 @@ fun ChatScreen(
                     }
                 }
                 Lifecycle.Event.ON_STOP -> {
-                    hasLeftForeground = true
                     textToolbar.hide()
                     if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
                         viewModel.saveDraft(flushRemote = true)
-                        if (!latestIsLeavingToChild) {
-                            viewModel.handleAppBackgrounded()
-                        }
-                    }
-                }
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
-                    if (hasLeftForeground) {
-                        hasLeftForeground = false
-                        if (viewModel.uiState.value.cascadeId == latestEffectiveCascadeId) {
-                            viewModel.handleAppForegrounded()
-                        }
                     }
                 }
                 else -> {}

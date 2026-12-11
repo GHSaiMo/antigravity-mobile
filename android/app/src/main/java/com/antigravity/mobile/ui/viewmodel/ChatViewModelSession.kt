@@ -252,7 +252,32 @@ internal fun ChatViewModel.notifyConversationUpdated() {
     }
 }
 
+internal fun ChatViewModel.clearBackgroundStateWithoutReconnect() {
+    isAppInBackground = false
+    backgroundDisconnectJob?.cancel()
+    backgroundDisconnectJob = null
+}
+
+internal fun ChatViewModel.detachActiveStreamForRouteExit(expectedCascadeId: String? = null) {
+    if (!expectedCascadeId.isNullOrBlank() && _uiState.value.cascadeId != expectedCascadeId) {
+        return
+    }
+    sessionGeneration++
+    isStreamDetached = true
+    clearBackgroundStateWithoutReconnect()
+    fetchJob?.cancel()
+    fetchJob = null
+    stopRunningFallbackPolling()
+    wsJob?.cancel()
+    wsJob = null
+    wsClient.disconnect(intentional = true)
+    wsClient.lastConnectedRouteKey = null
+}
+
 internal fun ChatViewModel.resetSession() {
+    sessionGeneration++
+    isStreamDetached = false
+    clearBackgroundStateWithoutReconnect()
     fetchJob?.cancel()
     fetchJob = null
     runningFallbackPollJob?.cancel()
@@ -402,6 +427,9 @@ internal fun ChatViewModel.prepareSession(
     this.hasVisitedLocallyOnEntry = localViewed > 0L
     this.initialBookmarkOnEntry = if (!isDraftEntry) ChatScrollBookmarkStore.get(cascadeId) else null
 
+    sessionGeneration++
+    isStreamDetached = false
+    clearBackgroundStateWithoutReconnect()
     fetchJob?.cancel()
     fetchJob = null
     runningFallbackPollJob?.cancel()
@@ -553,6 +581,11 @@ internal fun ChatViewModel.initSession(
 ) {
     val isDifferentSession = _uiState.value.cascadeId != cascadeId
     val isDraft = cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")
+    if (isDifferentSession) {
+        sessionGeneration++
+    }
+    isStreamDetached = false
+    clearBackgroundStateWithoutReconnect()
     if (isDifferentSession) {
         this.isUnreadOnEntry = isUnread
         this.initialConversationStatus = conversationStatus
@@ -1057,14 +1090,20 @@ internal fun ChatViewModel.resolveAwaitingForPayload(
     return stillAwaiting
 }
 
-internal fun ChatViewModel.handleAppBackgrounded() {
+internal fun ChatViewModel.handleAppBackgrounded(graceMsOverride: Long? = null) {
     isAppInBackground = true
     backgroundDisconnectJob?.cancel()
     val state = _uiState.value
-    val graceMs = if (state.isRunning || state.isAwaitingResponse) 25_000L else 8_000L
+    val targetCascadeId = state.cascadeId
+    val expectedGeneration = sessionGeneration
+    val graceMs = graceMsOverride ?: if (state.isRunning || state.isAwaitingResponse) 25_000L else 8_000L
     backgroundDisconnectJob = viewModelScope.launch {
         delay(graceMs)
-        if (isAppInBackground) {
+        if (isAppInBackground &&
+            !isStreamDetached &&
+            sessionGeneration == expectedGeneration &&
+            _uiState.value.cascadeId == targetCascadeId
+        ) {
             wsClient.disconnect(intentional = true)
             stopRunningFallbackPolling()
         }
@@ -1073,6 +1112,7 @@ internal fun ChatViewModel.handleAppBackgrounded() {
 
 internal fun ChatViewModel.handleAppForegrounded() {
     val hadActiveGraceWindow = backgroundDisconnectJob?.isActive == true
+    isStreamDetached = false
     isAppInBackground = false
     backgroundDisconnectJob?.cancel()
     backgroundDisconnectJob = null
@@ -1110,7 +1150,7 @@ internal fun ChatViewModel.handleAppForegrounded() {
             }
         }
 
-        if (isDraftCid || _uiState.value.cascadeId != activeCid || isAppInBackground) return@launch
+        if (isDraftCid || _uiState.value.cascadeId != activeCid || isAppInBackground || isStreamDetached) return@launch
 
         val currentRouteKey = wsClient.currentEffectiveRouteKey()
         val routeChanged = currentRouteKey != null && currentRouteKey != wsClient.lastConnectedRouteKey
@@ -1130,13 +1170,13 @@ internal fun ChatViewModel.handleAppForegrounded() {
 }
 
 internal fun ChatViewModel.ensureRunningFallbackPolling() {
-    if (isAppInBackground) return
+    if (isAppInBackground || isStreamDetached) return
     val cid = _uiState.value.cascadeId
     if (cid.isBlank() || cid.startsWith("local_draft_") || cid.startsWith("draft_")) return
     if (runningFallbackPollJob?.isActive == true) return
 
     runningFallbackPollJob = viewModelScope.launch {
-        while (isActive && !isAppInBackground) {
+        while (isActive && !isAppInBackground && !isStreamDetached) {
             val state = _uiState.value
             val currentCid = state.cascadeId
             if (currentCid.isBlank() || currentCid.startsWith("local_draft_") || currentCid.startsWith("draft_")) {
@@ -1150,7 +1190,7 @@ internal fun ChatViewModel.ensureRunningFallbackPolling() {
             }
             val wsConnected = wsClient.connectionStatus.value == ConnectionStatus.CONNECTED
             delay(if (wsConnected) 10_000L else 3_500L)
-            if (isAppInBackground) break
+            if (isAppInBackground || isStreamDetached) break
             val afterDelayState = _uiState.value
             if (afterDelayState.cascadeId != currentCid) break
             val stillShouldPoll = afterDelayState.isRunning ||

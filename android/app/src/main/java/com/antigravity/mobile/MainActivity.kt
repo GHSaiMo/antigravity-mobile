@@ -46,6 +46,10 @@ import com.antigravity.mobile.data.service.GatewaySwitcher
 import com.antigravity.mobile.data.service.NotificationActionReceiver
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.StreamWebSocketClient
+import com.antigravity.mobile.ui.viewmodel.clearBackgroundStateWithoutReconnect
+import com.antigravity.mobile.ui.viewmodel.detachActiveStreamForRouteExit
+import com.antigravity.mobile.ui.viewmodel.handleAppBackgrounded
+import com.antigravity.mobile.ui.viewmodel.handleAppForegrounded
 import com.antigravity.mobile.ui.viewmodel.resetSession
 import com.antigravity.mobile.ui.screen.ChatScreen
 import com.antigravity.mobile.ui.screen.ConversationListScreen
@@ -1290,6 +1294,9 @@ class MainActivity : ComponentActivity() {
                 dismissAllModals()
                 val navController = activeNavController
                 if (navController?.currentDestination?.route?.startsWith("chat/") == true) {
+                    if (::chatViewModel.isInitialized) {
+                        chatViewModel.detachActiveStreamForRouteExit()
+                    }
                     navController.popBackStack("conversations", false)
                 }
                 return
@@ -1331,6 +1338,9 @@ class MainActivity : ComponentActivity() {
         ShareInbox.hideSheet()
         if (navController.currentDestination?.route?.startsWith("chat/") == true) {
             dismissModalsTriggerFlow.value = dismissModalsTriggerFlow.value + 1
+            if (::chatViewModel.isInitialized) {
+                chatViewModel.detachActiveStreamForRouteExit()
+            }
             navController.popBackStack("conversations", false)
         }
         openQuotaRequestedFlow.value = true
@@ -1422,6 +1432,16 @@ class MainActivity : ComponentActivity() {
         if (::connectionManager.isInitialized && ::prefs.isInitialized) {
             connectionManager.setAppForeground(true, prefs)
         }
+        if (::chatViewModel.isInitialized) {
+            val onChatRoute = activeNavController?.currentDestination?.route?.startsWith("chat/") == true
+            if (onChatRoute) {
+                if (chatViewModel.isAppInBackground) {
+                    chatViewModel.handleAppForegrounded()
+                }
+            } else {
+                chatViewModel.clearBackgroundStateWithoutReconnect()
+            }
+        }
         if (::connectionManager.isInitialized && ::prefs.isInitialized && prefs.isPaired()) {
             connectionManager.noteForegroundResume()
             if (::draftSyncManager.isInitialized) {
@@ -1469,6 +1489,14 @@ class MainActivity : ComponentActivity() {
         com.antigravity.mobile.data.service.DiagnosticLogStore.markForegroundActive(applicationContext, false)
         if (::connectionManager.isInitialized) {
             connectionManager.setAppForeground(false)
+        }
+        if (::chatViewModel.isInitialized && !isChangingConfigurations) {
+            val onChatRoute = activeNavController?.currentDestination?.route?.startsWith("chat/") == true
+            if (onChatRoute) {
+                chatViewModel.handleAppBackgrounded()
+            } else {
+                chatViewModel.clearBackgroundStateWithoutReconnect()
+            }
         }
         if (::prefs.isInitialized) {
             prefs.flushPendingDraftWrites()
