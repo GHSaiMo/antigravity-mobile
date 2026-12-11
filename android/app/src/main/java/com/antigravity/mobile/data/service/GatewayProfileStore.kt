@@ -686,6 +686,9 @@ class GatewayProfileStore private constructor(
             }
         }
 
+        internal fun createForTesting(context: Context, prefs: PreferencesManager): GatewayProfileStore =
+            GatewayProfileStore(context.applicationContext ?: context, prefs)
+
         fun sharedOrNull(): GatewayProfileStore? = instance
     }
 }

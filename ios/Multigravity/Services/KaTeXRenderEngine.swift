@@ -293,15 +293,15 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
 
     nonisolated(unsafe) private let cache: NSCache<NSString, RenderedMathCacheEntry> = {
         let c = NSCache<NSString, RenderedMathCacheEntry>()
-        c.countLimit = 400
-        c.totalCostLimit = 36 * 1024 * 1024 // 36 MB bitmap ceiling
+        c.countLimit = 300
+        c.totalCostLimit = 24 * 1024 * 1024 // 24 MB L1 bitmap ceiling (L2 disk cache preserves instant recovery)
         return c
     }()
 
     nonisolated private let diskCache = KaTeXDiskCache()
 
-    private static let defaultStageSize = CGSize(width: 1200, height: 960)
-    private static let idleTeardownNanoseconds: UInt64 = 120_000_000_000 // 2 minutes foreground keep-alive
+    private static let defaultStageSize = CGSize(width: 1200, height: 480)
+    private static let idleTeardownNanoseconds: UInt64 = 45_000_000_000 // 45s foreground keep-alive
     private static let batchCoalesceNanoseconds: UInt64 = 6_000_000 // 6ms micro-batch window
     private static let maxBatchJobs = 16
 
@@ -764,6 +764,7 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
             snapConfig.snapshotWidth = NSNumber(value: Double(snapW))
             snapConfig.afterScreenUpdates = true
 
+            let snapResult: (slicedCGs: [(Int, CGImage?)], snapScale: CGFloat)?
             if let batchSnap = try? await wv.takeSnapshot(configuration: snapConfig),
                let batchCG = batchSnap.cgImage {
                 let snapScale = batchSnap.scale
@@ -772,8 +773,8 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
                 let rectsSnapshot = validRects
 
                 let slicedCGs: [(Int, CGImage?)] = await Task.detached(priority: .userInitiated) {
-                    autoreleasepool {
-                        rectsSnapshot.map { r in
+                    rectsSnapshot.map { r in
+                        autoreleasepool {
                             let px = max(0, floor(r.left * scaleX))
                             let py = max(0, floor(r.top * scaleY))
                             let pw = min(CGFloat(batchCG.width) - px, ceil(r.width * scaleX))
@@ -787,11 +788,16 @@ public final class KaTeXRenderEngine: NSObject, WKNavigationDelegate {
                         }
                     }
                 }.value
+                snapResult = (slicedCGs, snapScale)
+            } else {
+                snapResult = nil
+            }
 
+            if let snapResult {
                 let rectByIndex = Dictionary(uniqueKeysWithValues: validRects.map { ($0.index, $0) })
-                for (idx, maskedCG) in slicedCGs {
+                for (idx, maskedCG) in snapResult.slicedCGs {
                     if let maskedCG, let r = rectByIndex[idx] {
-                        let img = UIImage(cgImage: maskedCG, scale: snapScale, orientation: .up)
+                        let img = UIImage(cgImage: maskedCG, scale: snapResult.snapScale, orientation: .up)
                             .withRenderingMode(.alwaysTemplate)
                         resultsByIndex[idx] = .success(RenderedMathFormula(
                             image: img,

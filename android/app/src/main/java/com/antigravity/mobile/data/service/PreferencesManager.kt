@@ -21,9 +21,16 @@ import kotlinx.coroutines.launch
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
-class PreferencesManager(context: Context) {
+class PreferencesManager internal constructor(
+    context: Context,
+    private val securePrefs: SharedPreferences?
+) {
+    constructor(context: Context) : this(
+        context,
+        openSecurePrefs(context.applicationContext ?: context)
+    )
+
     private val appContext = context.applicationContext ?: context
-    private val securePrefs: SharedPreferences? = openSecurePrefs(appContext)
 
     private val prefs: SharedPreferences =
         appContext.getSharedPreferences("agy_standard_prefs", Context.MODE_PRIVATE)
@@ -47,6 +54,18 @@ class PreferencesManager(context: Context) {
     private var draftFileIndexedSafeKeys: MutableSet<String>? = null
     // In-memory cache for large JSON blobs migrated out of agy_standard_prefs.xml into CacheManager files.
     private val memJsonCache = java.util.concurrent.ConcurrentHashMap<String, String>()
+    private val jsonCacheGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    // Instance-scoped in-memory caches for EncryptedSharedPreferences secrets (shared app-wide via
+    // PreferencesManager.shared(), while keeping unit-test instances fully isolated).
+    @Volatile
+    private var memDeviceTokenCache: CachedSecret? = null
+    @Volatile
+    private var memDeviceIdCache: CachedSecret? = null
+    @Volatile
+    private var memE2eeKeyCache: CachedSecret? = null
+    private val memProfileCredentials = java.util.concurrent.ConcurrentHashMap<String, CachedSecret>()
+    private val pendingSecurePrefsClears = java.util.concurrent.atomic.AtomicInteger(0)
+    private val securePrefsClearGeneration = java.util.concurrent.atomic.AtomicLong(0L)
     // In-memory draft text cache + debounced flush queue to avoid full XML rewrites on every keystroke.
     private val memDraftTexts = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val pendingDraftTextKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
@@ -156,31 +175,52 @@ class PreferencesManager(context: Context) {
                 }
             }
         }
-        _gatewayPlatformFlow.value = gatewayPlatform
+        _gatewayPlatformFlow.value = resolveGatewayPlatformFromMemory(cleanNs)
+        hydrateGatewayPlatformFromCacheAsync(cleanNs)
         _gatewayBaseUrlFlow.value = gatewayBaseUrl
     }
 
-    private fun enqueueSecurePrefsEdit(block: (SharedPreferences.Editor) -> Unit) {
+    private fun enqueueSecurePrefsEdit(
+        markPendingClear: Boolean = false,
+        block: (SharedPreferences.Editor) -> Unit
+    ) {
         val sp = securePrefs ?: return
-        draftImageDiskExecutor.execute {
-            runCatching {
-                val editor = sp.edit()
-                block(editor)
-                editor.apply()
+        if (markPendingClear) {
+            pendingSecurePrefsClears.incrementAndGet()
+        }
+        try {
+            draftImageDiskExecutor.execute {
+                try {
+                    runCatching {
+                        val editor = sp.edit()
+                        block(editor)
+                        editor.apply()
+                    }
+                } finally {
+                    if (markPendingClear) {
+                        pendingSecurePrefsClears.decrementAndGet()
+                    }
+                }
             }
+        } catch (t: Throwable) {
+            if (markPendingClear) {
+                pendingSecurePrefsClears.decrementAndGet()
+            }
+            throw t
         }
     }
 
     // MARK: - Per-Profile Secure Credentials & Profile Registry
 
-    fun readLegacyDeviceToken(): String? = securePrefs?.getString(KEY_DEVICE_TOKEN, null)
-    fun readLegacyDeviceId(): String? = securePrefs?.getString(KEY_DEVICE_ID, null)
-    fun readLegacyE2eeKeyB64(): String? = securePrefs?.getString(KEY_E2EE_KEY_B64, null)
+    fun readLegacyDeviceToken(): String? = deviceToken
+    fun readLegacyDeviceId(): String? = deviceId
+    fun readLegacyE2eeKeyB64(): String? = e2eeKeyB64
 
     fun clearLegacyCredentials() {
-        memDeviceTokenCache = null
-        memDeviceIdCache = null
-        memE2eeKeyCache = null
+        securePrefsClearGeneration.incrementAndGet()
+        memDeviceTokenCache = CachedSecret(null)
+        memDeviceIdCache = CachedSecret(null)
+        memE2eeKeyCache = CachedSecret(null)
         enqueueSecurePrefsEdit { editor ->
             editor.remove(KEY_DEVICE_TOKEN)
             editor.remove(KEY_DEVICE_ID)
@@ -189,10 +229,15 @@ class PreferencesManager(context: Context) {
     }
 
     private fun readProfileSecret(profileId: String, key: String): String? {
+        val sp = securePrefs ?: return null
         val fullKey = "p_${profileId}_$key"
         memProfileCredentials[fullKey]?.let { return it.value }
-        val sp = securePrefs ?: return null
+        val genBefore = securePrefsClearGeneration.get()
+        if (pendingSecurePrefsClears.get() > 0) return null
         val loaded = sp.getString(fullKey, null)
+        if (securePrefsClearGeneration.get() != genBefore || pendingSecurePrefsClears.get() > 0) {
+            return memProfileCredentials[fullKey]?.value
+        }
         memProfileCredentials[fullKey] = CachedSecret(loaded)
         return loaded
     }
@@ -230,9 +275,10 @@ class PreferencesManager(context: Context) {
     }
 
     fun clearProfileCredentials(profileId: String) {
-        memProfileCredentials.remove("p_${profileId}_$KEY_DEVICE_TOKEN")
-        memProfileCredentials.remove("p_${profileId}_$KEY_DEVICE_ID")
-        memProfileCredentials.remove("p_${profileId}_$KEY_E2EE_KEY_B64")
+        securePrefsClearGeneration.incrementAndGet()
+        memProfileCredentials["p_${profileId}_$KEY_DEVICE_TOKEN"] = CachedSecret(null)
+        memProfileCredentials["p_${profileId}_$KEY_DEVICE_ID"] = CachedSecret(null)
+        memProfileCredentials["p_${profileId}_$KEY_E2EE_KEY_B64"] = CachedSecret(null)
         enqueueSecurePrefsEdit { editor ->
             editor.remove("p_${profileId}_$KEY_DEVICE_TOKEN")
             editor.remove("p_${profileId}_$KEY_DEVICE_ID")
@@ -378,8 +424,12 @@ class PreferencesManager(context: Context) {
             }
         }
         editor.apply()
+        jsonCacheGeneration.incrementAndGet()
         val nsPrefix = "$ns:"
         memJsonCache.keys.removeIf { it.startsWith(nsPrefix) }
+        for (cacheName in ALL_MIGRATED_JSON_CACHES) {
+            memJsonCache["$ns:$cacheName"] = JSON_CACHE_NULL_SENTINEL
+        }
         draftImageDiskExecutor.execute {
             CacheManager.clearJsonCacheForNamespace(appContext, ns)
         }
@@ -732,29 +782,68 @@ class PreferencesManager(context: Context) {
             }
         }
         _gatewayPlatformFlow.value = gatewayPlatform
+        hydrateGatewayPlatformFromCacheAsync(currentNamespace())
         _gatewayBaseUrlFlow.value = gatewayBaseUrl
         val savedLang = normalizeAppLanguage(prefs.getString(KEY_APP_LANGUAGE, "system"))
         com.antigravity.mobile.ui.util.L10n.setLanguagePreference(savedLang)
         _appLanguageFlow.value = savedLang
     }
 
-    var gatewayPlatform: String?
-        get() {
-            val saved = prefs.getString(KEY_GATEWAY_PLATFORM, null)
-            if (!saved.isNullOrBlank()) return saved
-            // Heuristic fallback: check cached projects or conversations for Windows/Mac path clues
-            val projects = cachedProjectsJson
-            if (!projects.isNullOrBlank()) {
-                if (projects.contains(":\\\\") || projects.contains(":/") || projects.contains(":\\")) {
-                    return "windows"
-                } else if (projects.contains("/Users/")) {
-                    return "darwin"
-                } else if (projects.contains("/home/")) {
-                    return "linux"
+    private fun inferPlatformFromProjectsJson(projects: String?): String? {
+        if (projects.isNullOrBlank()) return null
+        return when {
+            projects.contains(":\\\\") || projects.contains(":/") || projects.contains(":\\") -> "windows"
+            projects.contains("/Users/") -> "darwin"
+            projects.contains("/home/") -> "linux"
+            else -> null
+        }
+    }
+
+    private fun hydrateGatewayPlatformFromCacheAsync(namespace: String = currentNamespace()) {
+        if (!prefs.getString(KEY_GATEWAY_PLATFORM, null).isNullOrBlank()) return
+        val cleanNs = namespace.trim()
+        val memProjects = peekMigratedJsonCache(JSON_CACHE_PROJECTS, cleanNs)
+        if (memProjects != null) {
+            if (memProjects !== JSON_CACHE_NULL_SENTINEL && memProjects != JSON_CACHE_NULL_SENTINEL) {
+                inferPlatformFromProjectsJson(memProjects)?.let { inferred ->
+                    if (currentNamespace() == cleanNs && _gatewayPlatformFlow.value.isNullOrBlank()) {
+                        _gatewayPlatformFlow.value = inferred
+                    }
                 }
             }
-            return null
+            return
         }
+        val genBefore = jsonCacheGeneration.get()
+        draftImageDiskExecutor.execute {
+            if (jsonCacheGeneration.get() != genBefore) return@execute
+            if (currentNamespace() != cleanNs) return@execute
+            if (!prefs.getString(KEY_GATEWAY_PLATFORM, null).isNullOrBlank()) return@execute
+            val raw = readMigratedJsonCache(KEY_CACHED_PROJECTS, JSON_CACHE_PROJECTS, cleanNs)
+            if (jsonCacheGeneration.get() != genBefore) return@execute
+            val inferred = inferPlatformFromProjectsJson(raw)
+            if (inferred != null && currentNamespace() == cleanNs && _gatewayPlatformFlow.value.isNullOrBlank()) {
+                _gatewayPlatformFlow.value = inferred
+            }
+        }
+    }
+
+    private fun resolveGatewayPlatformFromMemory(namespace: String = currentNamespace()): String? {
+        val saved = prefs.getString(KEY_GATEWAY_PLATFORM, null)
+        if (!saved.isNullOrBlank()) return saved
+        // Heuristic fallback without synchronous disk I/O (safe on Main Thread / StrictMode):
+        // only inspect the warm in-memory projects cache; disk-backed cold hydration runs async.
+        val memProjects = peekMigratedJsonCache(JSON_CACHE_PROJECTS, namespace)
+        if (memProjects != null &&
+            memProjects !== JSON_CACHE_NULL_SENTINEL &&
+            memProjects != JSON_CACHE_NULL_SENTINEL
+        ) {
+            return inferPlatformFromProjectsJson(memProjects)
+        }
+        return null
+    }
+
+    var gatewayPlatform: String?
+        get() = resolveGatewayPlatformFromMemory()
         set(value) {
             val clean = value?.trim()?.lowercase()
             if (clean.isNullOrBlank()) {
@@ -795,9 +884,14 @@ class PreferencesManager(context: Context) {
 
     var deviceToken: String?
         get() {
-            memDeviceTokenCache?.let { return it.value }
             val sp = securePrefs ?: return null
+            memDeviceTokenCache?.let { return it.value }
+            val genBefore = securePrefsClearGeneration.get()
+            if (pendingSecurePrefsClears.get() > 0) return null
             val loaded = sp.getString(KEY_DEVICE_TOKEN, null)
+            if (securePrefsClearGeneration.get() != genBefore || pendingSecurePrefsClears.get() > 0) {
+                return memDeviceTokenCache?.value
+            }
             memDeviceTokenCache = CachedSecret(loaded)
             return loaded
         }
@@ -814,9 +908,14 @@ class PreferencesManager(context: Context) {
 
     var deviceId: String?
         get() {
-            memDeviceIdCache?.let { return it.value }
             val sp = securePrefs ?: return null
+            memDeviceIdCache?.let { return it.value }
+            val genBefore = securePrefsClearGeneration.get()
+            if (pendingSecurePrefsClears.get() > 0) return null
             val loaded = sp.getString(KEY_DEVICE_ID, null)
+            if (securePrefsClearGeneration.get() != genBefore || pendingSecurePrefsClears.get() > 0) {
+                return memDeviceIdCache?.value
+            }
             memDeviceIdCache = CachedSecret(loaded)
             return loaded
         }
@@ -833,9 +932,14 @@ class PreferencesManager(context: Context) {
 
     var e2eeKeyB64: String?
         get() {
-            memE2eeKeyCache?.let { return it.value }
             val sp = securePrefs ?: return null
+            memE2eeKeyCache?.let { return it.value }
+            val genBefore = securePrefsClearGeneration.get()
+            if (pendingSecurePrefsClears.get() > 0) return null
             val loaded = sp.getString(KEY_E2EE_KEY_B64, null)
+            if (securePrefsClearGeneration.get() != genBefore || pendingSecurePrefsClears.get() > 0) {
+                return memE2eeKeyCache?.value
+            }
             memE2eeKeyCache = CachedSecret(loaded)
             return loaded
         }
@@ -1393,7 +1497,12 @@ class PreferencesManager(context: Context) {
         memJsonCache[memKey]?.let { cached ->
             return if (cached === JSON_CACHE_NULL_SENTINEL || cached == JSON_CACHE_NULL_SENTINEL) null else cached
         }
+        val genBefore = jsonCacheGeneration.get()
         val fromFile = CacheManager.readJsonCacheFile(appContext, ns, cacheName)
+        if (jsonCacheGeneration.get() != genBefore) {
+            val latest = memJsonCache[memKey]
+            return if (latest == null || latest === JSON_CACHE_NULL_SENTINEL || latest == JSON_CACHE_NULL_SENTINEL) null else latest
+        }
         if (fromFile != null) {
             memJsonCache[memKey] = fromFile
             return fromFile
@@ -1401,10 +1510,14 @@ class PreferencesManager(context: Context) {
         // Transparent one-time migration from legacy SharedPreferences XML into dedicated CacheManager file.
         val legacyKey = scopedKey(prefBaseKey, ns)
         val legacy = prefs.getString(legacyKey, null)
+        if (jsonCacheGeneration.get() != genBefore) {
+            val latest = memJsonCache[memKey]
+            return if (latest == null || latest === JSON_CACHE_NULL_SENTINEL || latest == JSON_CACHE_NULL_SENTINEL) null else latest
+        }
         if (legacy != null) {
             memJsonCache[memKey] = legacy
             draftImageDiskExecutor.execute {
-                if (CacheManager.writeJsonCacheFile(appContext, ns, cacheName, legacy)) {
+                if (jsonCacheGeneration.get() == genBefore && CacheManager.writeJsonCacheFile(appContext, ns, cacheName, legacy)) {
                     prefs.edit().remove(legacyKey).apply()
                 }
             }
@@ -2350,11 +2463,12 @@ class PreferencesManager(context: Context) {
     fun clear() {
         val keptVoiceTroubleshootShown = hasShownVoiceTroubleshootBubble
         val keptDraftSyncDeviceId = prefs.getString(KEY_DRAFT_SYNC_DEVICE_ID, null)
-        memDeviceTokenCache = null
-        memDeviceIdCache = null
-        memE2eeKeyCache = null
+        securePrefsClearGeneration.incrementAndGet()
+        memDeviceTokenCache = CachedSecret(null)
+        memDeviceIdCache = CachedSecret(null)
+        memE2eeKeyCache = CachedSecret(null)
         memProfileCredentials.clear()
-        enqueueSecurePrefsEdit { it.clear() }
+        enqueueSecurePrefsEdit(markPendingClear = true) { it.clear() }
         prefs.edit().clear().apply()
         val editor = prefs.edit()
         // Persist fresh-install default explicitly so re-pairing in the same install never triggers legacy downgrade
@@ -2368,13 +2482,11 @@ class PreferencesManager(context: Context) {
             editor.putString(KEY_DRAFT_SYNC_DEVICE_ID, keptDraftSyncDeviceId)
         }
         editor.apply()
-        memDeviceTokenCache = null
-        memDeviceIdCache = null
-        memE2eeKeyCache = null
         memDeletedConversations = null
         memMcpServers = null
         memSkills = null
         memDraftImages.evictAll()
+        jsonCacheGeneration.incrementAndGet()
         memJsonCache.clear()
         memDraftTexts.clear()
         pendingDraftTextKeys.clear()
@@ -2384,8 +2496,19 @@ class PreferencesManager(context: Context) {
             draftTextFlushJob = null
         }
         val activeNs = currentNamespace()
+        for (cacheName in ALL_MIGRATED_JSON_CACHES) {
+            memJsonCache["$activeNs:$cacheName"] = JSON_CACHE_NULL_SENTINEL
+        }
+        if (activeNs.isNotEmpty()) {
+            for (cacheName in ALL_MIGRATED_JSON_CACHES) {
+                memJsonCache[":$cacheName"] = JSON_CACHE_NULL_SENTINEL
+            }
+        }
         draftImageDiskExecutor.execute {
             CacheManager.clearJsonCacheForNamespace(appContext, activeNs)
+            if (activeNs.isNotEmpty()) {
+                CacheManager.clearJsonCacheForNamespace(appContext, "")
+            }
         }
         synchronized(draftImageIndexLock) {
             draftImageIndexNamespace = activeNs
@@ -2545,13 +2668,6 @@ class PreferencesManager(context: Context) {
         }
 
         @Volatile
-        private var memDeviceTokenCache: CachedSecret? = null
-        @Volatile
-        private var memDeviceIdCache: CachedSecret? = null
-        @Volatile
-        private var memE2eeKeyCache: CachedSecret? = null
-        private val memProfileCredentials = java.util.concurrent.ConcurrentHashMap<String, CachedSecret>()
-        @Volatile
         private var memDeletedConversations: Map<String, Long>? = null
         @Volatile
         private var memMcpServers: List<McpServerState>? = null
@@ -2565,6 +2681,13 @@ class PreferencesManager(context: Context) {
         private const val JSON_CACHE_MCP_SERVERS = "mcp_servers"
         private const val JSON_CACHE_SKILLS = "skills"
         private const val JSON_CACHE_MODEL_CATALOG = "model_catalog"
+        private val ALL_MIGRATED_JSON_CACHES = listOf(
+            JSON_CACHE_CONVERSATIONS,
+            JSON_CACHE_PROJECTS,
+            JSON_CACHE_MCP_SERVERS,
+            JSON_CACHE_SKILLS,
+            JSON_CACHE_MODEL_CATALOG
+        )
 
         private const val KEY_GATEWAY_PLATFORM = "gateway_platform"
         private const val KEY_GATEWAY_URL = "gateway_base_url"

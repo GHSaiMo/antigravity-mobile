@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.SharedPreferences
 import com.antigravity.mobile.data.model.CachedChatSession
+import com.antigravity.mobile.data.model.GatewayProfile
 import com.antigravity.mobile.data.model.GatewayRuntimeState
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
@@ -283,6 +284,160 @@ class GatewaySwitchConcurrencyTest {
         )
     }
 
+    @Test
+    fun prefsClearDoesNotResurrectStaleCredentialsOrTouchDiskWhenCreatingGatewayProfileStore() {
+        val root = tempFolder.newFolder("prefs-clear-strictmode")
+        val strictCtx = SwitchTestContext(root)
+        // Seed disk projects.json and stale secure credentials from a prior paired session.
+        val projectsDir = File(File(File(root, "cache"), "AntigravityCache"), "json_cache").apply { mkdirs() }
+        File(projectsDir, "projects.json").writeText("""[{"path":"/Users/test/antigravity-mobile"}]""", Charsets.UTF_8)
+
+        val clearGate = CountDownLatch(1)
+        val clearStarted = CountDownLatch(1)
+        val blockingSecurePrefs = BlockingClearSharedPreferences(
+            initial = mapOf(
+                "device_token" to "stale-token-before-clear",
+                "device_id" to "stale-device-id",
+                "e2ee_key_b64" to "c3RhbGUtZTJlZQ==",
+                "p_gw_alpha_device_token" to "stale-profile-token"
+            ),
+            clearStarted = clearStarted,
+            clearGate = clearGate
+        )
+
+        val prefs = PreferencesManager(strictCtx, blockingSecurePrefs)
+        assertEquals("stale-token-before-clear", prefs.readLegacyDeviceToken())
+        assertEquals("stale-profile-token", prefs.readProfileDeviceToken("gw_alpha"))
+
+        // Mirror MainActivity.onCreate: StrictMode activates after PreferencesManager.shared(),
+        // right before prefs.clear() + MainSessionViewModel/GatewayProfileStore construction.
+        strictCtx.forbidCacheDirOnThread(Thread.currentThread())
+        try {
+            prefs.clear()
+            assertTrue("Async securePrefs.clear() should start on background executor", clearStarted.await(2, TimeUnit.SECONDS))
+
+            // While securePrefs.clear() is still blocked in-flight, legacy/profile reads and
+            // GatewayProfileStore migration MUST NOT resurrect old tokens or touch disk cache.
+            assertNull("Legacy token must not resurrect during in-flight async clear()", prefs.readLegacyDeviceToken())
+            assertNull("Legacy deviceId must not resurrect during in-flight async clear()", prefs.readLegacyDeviceId())
+            assertNull("Legacy E2EE key must not resurrect during in-flight async clear()", prefs.readLegacyE2eeKeyB64())
+            assertNull("Profile token must not resurrect during in-flight async clear()", prefs.readProfileDeviceToken("gw_alpha"))
+            assertNull("cachedProjectsJson must stay null after clear() without touching disk", prefs.cachedProjectsJson)
+            assertNull("gatewayPlatform must stay null after clear() without touching disk", prefs.gatewayPlatform)
+
+            val store = GatewayProfileStore.createForTesting(strictCtx, prefs)
+            assertTrue("GatewayProfileStore must not falsely migrate legacy_primary after clear()", store.profilesFlow.value.isEmpty())
+            assertNull("Active profile id must remain null after clear()", store.activeProfileIdFlow.value)
+            assertEquals("Zero getCacheDir() disk calls allowed on calling thread", 0, strictCtx.callingThreadCacheDirCalls.get())
+
+            // Re-pairing while clear() is still draining must preserve FIFO ordering and return fresh secrets immediately.
+            prefs.writeProfileCredentials("gw_fresh", "fresh-profile-token", "fresh-dev", null)
+            prefs.deviceToken = "fresh-active-token"
+            assertEquals("fresh-profile-token", prefs.readProfileDeviceToken("gw_fresh"))
+            assertEquals("fresh-active-token", prefs.deviceToken)
+        } finally {
+            clearGate.countDown()
+            strictCtx.forbidCacheDirOnThread(null)
+        }
+
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (blockingSecurePrefs.getString("device_token", null) != "fresh-active-token" && System.currentTimeMillis() < deadline) {
+            Thread.sleep(10L)
+        }
+        assertEquals("fresh-active-token", blockingSecurePrefs.getString("device_token", null))
+        assertEquals("fresh-profile-token", blockingSecurePrefs.getString("p_gw_fresh_device_token", null))
+        assertNull("Old profile credential must be wiped once async clear finishes", blockingSecurePrefs.getString("p_gw_alpha_device_token", null))
+    }
+
+    @Test
+    fun gatewayPlatformNeverReadsDiskOnMainThreadAndHydratesAsync() {
+        val root = tempFolder.newFolder("gateway-platform-async")
+        val strictCtx = SwitchTestContext(root)
+        val profileProjectsDir = File(
+            File(File(File(File(root, "cache"), "AntigravityCache"), "profiles"), "gw_mac"),
+            "json_cache"
+        ).apply { mkdirs() }
+        File(profileProjectsDir, "projects.json").writeText("""[{"path":"/Users/alice/workspace"}]""", Charsets.UTF_8)
+
+        val fakeSecurePrefs = InMemorySharedPreferences()
+        val prefs = PreferencesManager(strictCtx, fakeSecurePrefs)
+
+        val emptyProfile = GatewayProfile(
+            id = "p_empty",
+            gatewayId = "gw_empty",
+            storageNamespace = "gw_empty_ns",
+            displayName = "Empty",
+            platform = null
+        )
+        val macProfile = GatewayProfile(
+            id = "p_mac",
+            gatewayId = "gw_mac",
+            storageNamespace = "gw_mac",
+            displayName = "Mac",
+            platform = null
+        )
+
+        strictCtx.forbidCacheDirOnThread(Thread.currentThread())
+        try {
+            // Switch to empty namespace: must stay null without touching disk.
+            GatewayRuntimeState.sync(emptyProfile.id, listOf(emptyProfile, macProfile))
+            prefs.switchStorageNamespace(emptyProfile.storageNamespace)
+            assertNull(prefs.gatewayPlatform)
+            assertNull(prefs.gatewayPlatformFlow.value)
+
+            // Switch to namespace with disk-backed projects.json: calling thread must still perform ZERO disk I/O.
+            GatewayRuntimeState.sync(macProfile.id, listOf(emptyProfile, macProfile))
+            prefs.switchStorageNamespace(macProfile.storageNamespace)
+            prefs.gatewayPlatform
+            assertEquals("Zero getCacheDir() calls allowed on calling thread", 0, strictCtx.callingThreadCacheDirCalls.get())
+        } finally {
+            strictCtx.forbidCacheDirOnThread(null)
+        }
+
+        // Background IO executor hydrates _gatewayPlatformFlow from profiles/gw_mac/json_cache/projects.json asynchronously.
+        val deadline = System.currentTimeMillis() + 2_000L
+        while (prefs.gatewayPlatformFlow.value != "darwin" && System.currentTimeMillis() < deadline) {
+            Thread.sleep(15L)
+        }
+        assertEquals("darwin", prefs.gatewayPlatformFlow.value)
+
+        // Once hydrated in memJsonCache, gatewayPlatform returns "darwin" without touching disk.
+        strictCtx.forbidCacheDirOnThread(Thread.currentThread())
+        try {
+            assertEquals("darwin", prefs.gatewayPlatform)
+            assertEquals(0, strictCtx.callingThreadCacheDirCalls.get())
+        } finally {
+            strictCtx.forbidCacheDirOnThread(null)
+        }
+    }
+
+    @Test
+    fun clearProfileCredentialsDoesNotResurrectBeforeAsyncApply() {
+        val root = tempFolder.newFolder("clear-profile-creds-race")
+        val ctx = SwitchTestContext(root)
+        val editGate = CountDownLatch(1)
+        val editStarted = CountDownLatch(1)
+        val blockingSecurePrefs = BlockingRemoveSharedPreferences(
+            initial = mapOf("p_gw_1_device_token" to "tok-gw-1"),
+            removeStarted = editStarted,
+            removeGate = editGate
+        )
+
+        val prefs = PreferencesManager(ctx, blockingSecurePrefs)
+        assertEquals("tok-gw-1", prefs.readProfileDeviceToken("gw_1"))
+
+        try {
+            prefs.clearProfileCredentials("gw_1")
+            assertTrue(editStarted.await(2, TimeUnit.SECONDS))
+            assertNull(
+                "Cleared profile token must not resurrect while async removal is in-flight",
+                prefs.readProfileDeviceToken("gw_1")
+            )
+        } finally {
+            editGate.countDown()
+        }
+    }
+
     private class FakeChain(
         private val req: Request,
         private val handler: (Request) -> Response
@@ -301,13 +456,126 @@ class GatewaySwitchConcurrencyTest {
 
     private class SwitchTestContext(private val rootDir: File) : ContextWrapper(null) {
         private val prefsMap = ConcurrentHashMap<String, InMemorySharedPreferences>()
+        @Volatile
+        private var forbiddenCacheDirThread: Thread? = null
+        val callingThreadCacheDirCalls = AtomicInteger(0)
+
+        fun forbidCacheDirOnThread(thread: Thread?) {
+            forbiddenCacheDirThread = thread
+            if (thread != null) callingThreadCacheDirCalls.set(0)
+        }
 
         override fun getApplicationContext(): Context = this
         override fun getSystemService(name: String): Any? = null
         override fun getFilesDir(): File = File(rootDir, "files").apply { mkdirs() }
-        override fun getCacheDir(): File = File(rootDir, "cache").apply { mkdirs() }
+        override fun getCacheDir(): File {
+            if (Thread.currentThread() === forbiddenCacheDirThread) {
+                callingThreadCacheDirCalls.incrementAndGet()
+            }
+            return File(rootDir, "cache").apply { mkdirs() }
+        }
         override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
             prefsMap.computeIfAbsent(name) { InMemorySharedPreferences() }
+    }
+
+    private class BlockingClearSharedPreferences(
+        initial: Map<String, Any>,
+        private val clearStarted: CountDownLatch,
+        private val clearGate: CountDownLatch
+    ) : SharedPreferences {
+        private val store = ConcurrentHashMap<String, Any>(initial)
+        override fun getAll(): MutableMap<String, *> = HashMap(store)
+        override fun getString(key: String?, defValue: String?): String? =
+            if (key == null) defValue else (store[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            if (key == null) defValues else (store[key] as? Set<String>)?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int =
+            if (key == null) defValue else (store[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long =
+            if (key == null) defValue else (store[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float =
+            if (key == null) defValue else (store[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            if (key == null) defValue else (store[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = key != null && store.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = LinkedHashMap<String, Any?>()
+            private var clearAll = false
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                if (clearAll) {
+                    clearStarted.countDown()
+                    clearGate.await(5, TimeUnit.SECONDS)
+                    store.clear()
+                }
+                for ((k, v) in pending) {
+                    if (v == null) store.remove(k) else store[k] = v
+                }
+                pending.clear()
+                clearAll = false
+            }
+        }
+    }
+
+    private class BlockingRemoveSharedPreferences(
+        initial: Map<String, Any>,
+        private val removeStarted: CountDownLatch,
+        private val removeGate: CountDownLatch
+    ) : SharedPreferences {
+        private val store = ConcurrentHashMap<String, Any>(initial)
+        override fun getAll(): MutableMap<String, *> = HashMap(store)
+        override fun getString(key: String?, defValue: String?): String? =
+            if (key == null) defValue else (store[key] as? String) ?: defValue
+        @Suppress("UNCHECKED_CAST")
+        override fun getStringSet(key: String?, defValues: MutableSet<String>?): MutableSet<String>? =
+            if (key == null) defValues else (store[key] as? Set<String>)?.toMutableSet() ?: defValues
+        override fun getInt(key: String?, defValue: Int): Int =
+            if (key == null) defValue else (store[key] as? Int) ?: defValue
+        override fun getLong(key: String?, defValue: Long): Long =
+            if (key == null) defValue else (store[key] as? Long) ?: defValue
+        override fun getFloat(key: String?, defValue: Float): Float =
+            if (key == null) defValue else (store[key] as? Float) ?: defValue
+        override fun getBoolean(key: String?, defValue: Boolean): Boolean =
+            if (key == null) defValue else (store[key] as? Boolean) ?: defValue
+        override fun contains(key: String?): Boolean = key != null && store.containsKey(key)
+        override fun registerOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun unregisterOnSharedPreferenceChangeListener(listener: SharedPreferences.OnSharedPreferenceChangeListener?) {}
+        override fun edit(): SharedPreferences.Editor = object : SharedPreferences.Editor {
+            private val pending = LinkedHashMap<String, Any?>()
+            private var clearAll = false
+            override fun putString(key: String?, value: String?) = apply { if (key != null) pending[key] = value }
+            override fun putStringSet(key: String?, values: MutableSet<String>?) = apply { if (key != null) pending[key] = values?.toSet() }
+            override fun putInt(key: String?, value: Int) = apply { if (key != null) pending[key] = value }
+            override fun putLong(key: String?, value: Long) = apply { if (key != null) pending[key] = value }
+            override fun putFloat(key: String?, value: Float) = apply { if (key != null) pending[key] = value }
+            override fun putBoolean(key: String?, value: Boolean) = apply { if (key != null) pending[key] = value }
+            override fun remove(key: String?) = apply { if (key != null) pending[key] = null }
+            override fun clear() = apply { clearAll = true }
+            override fun commit(): Boolean { apply(); return true }
+            override fun apply() {
+                if (pending.values.any { it == null }) {
+                    removeStarted.countDown()
+                    removeGate.await(5, TimeUnit.SECONDS)
+                }
+                if (clearAll) store.clear()
+                for ((k, v) in pending) {
+                    if (v == null) store.remove(k) else store[k] = v
+                }
+                pending.clear()
+                clearAll = false
+            }
+        }
     }
 
     private class InMemorySharedPreferences : SharedPreferences {
