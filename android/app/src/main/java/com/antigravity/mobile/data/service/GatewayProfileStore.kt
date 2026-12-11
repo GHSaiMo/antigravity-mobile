@@ -625,23 +625,25 @@ class GatewayProfileStore private constructor(
 
         val activeId = _activeProfileIdFlow.value
         val targets = list.filter { it.id != activeId }
-        val contexts = targets.mapNotNull { requestContext(it.id) }
-        if (contexts.isEmpty()) return
+        if (targets.isEmpty()) return
 
         val marking = _summariesFlow.value.toMutableMap()
-        for (ctx in contexts) {
-            val prev = marking[ctx.profileId]
-            marking[ctx.profileId] = prev?.copy(isRefreshing = true) ?: GatewaySummarySnapshot(
-                profileId = ctx.profileId,
+        for (target in targets) {
+            val prev = marking[target.id]
+            marking[target.id] = prev?.copy(isRefreshing = true) ?: GatewaySummarySnapshot(
+                profileId = target.id,
                 isReachable = true,
                 isRefreshing = true,
-                gatewayName = ctx.displayName,
+                gatewayName = target.resolvedDisplayName,
                 updatedAtMs = 0L
             )
         }
         _summariesFlow.value = marking
 
         inFlightSummaryJob = scope.launch {
+            // Build request contexts (which may touch EncryptedSharedPreferences on first read) on Dispatchers.IO.
+            val contexts = targets.mapNotNull { requestContext(it.id) }
+            if (contexts.isEmpty()) return@launch
             val results = coroutineScope {
                 contexts.map { ctx ->
                     async {

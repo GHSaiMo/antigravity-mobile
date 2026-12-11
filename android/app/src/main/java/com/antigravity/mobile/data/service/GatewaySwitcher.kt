@@ -29,6 +29,7 @@ data class GatewaySwitchEvent(
  */
 object GatewaySwitcher {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val _switchBannerText = MutableStateFlow<String?>(null)
     val switchBannerText: StateFlow<String?> = _switchBannerText.asStateFlow()
@@ -37,6 +38,7 @@ object GatewaySwitcher {
     val switchEvents: SharedFlow<GatewaySwitchEvent> = _switchEvents.asSharedFlow()
 
     private var bannerJob: Job? = null
+    private var pushSyncJob: Job? = null
 
     fun switchTo(
         profileId: String,
@@ -57,14 +59,20 @@ object GatewaySwitcher {
         // 1. Bump epoch FIRST so all in-flight responses / probes / failovers from the old gateway are discarded.
         GatewayRuntimeState.bumpEpoch()
 
-        // 2. Snapshot current active gateway state & flush pending disk writes before swapping namespaces.
+        // 2. Snapshot current active gateway state before swapping namespaces.
+        // Note: CacheManager.switchStorageNamespace() snapshots any pendingWrites and flushes them
+        // asynchronously to the previous namespace under fileMutex on Dispatchers.IO — never block
+        // the Main Thread with synchronous JSON serialization / disk writes here.
+        val previousNamespace = store.activeProfile?.storageNamespace
         if (currentConversations != null) {
             store.updateActiveSummary(currentConversations)
         }
         if (snapshotCurrent && store.activeProfileId != null && store.activeProfileId != target.id) {
             store.updateActiveProfileFromPrefs(prefs)
         }
-        store.runtimeCacheManager()?.flushPendingSessionWritesSync()
+        if (previousNamespace == target.storageNamespace) {
+            store.runtimeCacheManager()?.flushPendingSessionWrites()
+        }
 
         // 3. Tear down active transport / WebSocket / endpoint probing state.
         store.runtimeWsClient()?.disconnect(intentional = true)
@@ -94,10 +102,13 @@ object GatewaySwitcher {
         _switchEvents.tryEmit(GatewaySwitchEvent(profileId = target.id, preserveNavigation = preserveNavigation))
 
         // 6. Keep FCM tokens & multi-gateway subtitles synchronized across all paired gateways.
+        // Coalesce/debounce rapid swipes onto a single IO job instead of spawning concurrent scopes.
         val fcmToken = prefs.fcmPushToken
         val client = store.runtimeApiClient()
         if (!fcmToken.isNullOrBlank() && client != null) {
-            CoroutineScope(Dispatchers.IO).launch {
+            pushSyncJob?.cancel()
+            pushSyncJob = ioScope.launch {
+                delay(600L)
                 client.syncPushTokenToAllGateways(fcmToken)
             }
         }

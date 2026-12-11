@@ -126,9 +126,17 @@ class ConnectionManager(private val context: Context) {
     private val httpConnectionPool: ConnectionPool
         get() = SharedOkHttpClient.connectionPool
 
+    private val probeDispatcher = okhttp3.Dispatcher().apply {
+        maxRequests = 32
+        maxRequestsPerHost = 8
+    }
+
     // Short timeout for LAN probes so off-network Wi-Fi failover stays snappy;
     // longer timeout for public HTTPS / cellular relay-pool discovery & cold TLS handshakes.
+    // Uses a dedicated Dispatcher (while still sharing SharedOkHttpClient.connectionPool) so
+    // RouteFailoverInterceptor probes can never starve or deadlock the main API Dispatcher.
     private val httpClient = SharedOkHttpClient.newBuilder()
+        .dispatcher(probeDispatcher)
         .connectTimeout(1200, TimeUnit.MILLISECONDS)
         .readTimeout(1200, TimeUnit.MILLISECONDS)
         .writeTimeout(1200, TimeUnit.MILLISECONDS)
@@ -161,9 +169,20 @@ class ConnectionManager(private val context: Context) {
     @Volatile private var lastFailedLanProbeAtMs: Long = 0L
     @Volatile private var lastLanEndpointHealAtMs: Long = 0L
     @Volatile private var verifiedLanEndpointKey: String? = null
+    private class InFlightMigration(
+        val epoch: Long,
+        val failedOrigin: String,
+        val deferred: CompletableDeferred<String?>,
+        @Volatile var job: kotlinx.coroutines.Job? = null
+    )
+
+    private val migrationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val migrationLock = Any()
+    @Volatile private var inFlightMigration: InFlightMigration? = null
     @Volatile private var lastFailedMigrationOrigin: String? = null
     @Volatile private var lastFailedMigrationAtMs: Long = 0L
+    @Volatile private var lastFailedMigrationEpoch: Long = 0L
+    internal var cloudMigrationResolver: (suspend (String, PreferencesManager) -> String?)? = null
 
     private val _endpointStatuses = MutableStateFlow<Map<String, EndpointHealthStatus>>(emptyMap())
     val endpointStatuses: StateFlow<Map<String, EndpointHealthStatus>> = _endpointStatuses.asStateFlow()
@@ -304,20 +323,32 @@ class ConnectionManager(private val context: Context) {
         return changed
     }
 
-    /** Resets cached endpoint health and detaches any in-flight probes when switching gateways. */
+    /** Resets cached endpoint health and detaches/cancels any in-flight probes or relay migrations when switching gateways. */
     fun resetForGatewaySwitch() {
+        val oldProbe: CompletableDeferred<String?>?
         synchronized(probeLock) {
-            inFlightProbe?.complete(null)
+            oldProbe = inFlightProbe
             inFlightProbe = null
         }
+        val oldLanProbe: CompletableDeferred<Boolean>?
         synchronized(lanProbeLock) {
-            inFlightLanProbe?.complete(false)
+            oldLanProbe = inFlightLanProbe
             inFlightLanProbe = null
         }
+        val oldMigration: InFlightMigration?
         synchronized(migrationLock) {
+            oldMigration = inFlightMigration
+            inFlightMigration = null
             lastFailedMigrationOrigin = null
             lastFailedMigrationAtMs = 0L
+            lastFailedMigrationEpoch = 0L
         }
+        // Complete/cancel outside all locks so the Main Thread is never blocked on in-flight network I/O
+        // and any OkHttp threads awaiting an old gateway's migration wake up immediately.
+        oldProbe?.complete(null)
+        oldLanProbe?.complete(false)
+        oldMigration?.deferred?.complete(null)
+        oldMigration?.job?.cancel()
         lastFailedLanProbeAtMs = 0L
         lastLanEndpointHealAtMs = 0L
         opportunisticLanConsecutiveMisses = 0
@@ -794,14 +825,33 @@ class ConnectionManager(private val context: Context) {
     /**
      * Synchronous single-flight relay migration for OkHttp interceptors when an active cloud/relay
      * endpoint fails with HTTP 502/503 (`gateway_offline`) or a network error.
-     * Deduplicates concurrent failures so only one thread queries `/api/relay/pool` and probes peers.
+     * Deduplicates concurrent failures so only one coroutine queries `/api/relay/pool` and probes peers.
+     *
+     * CRITICAL: Never holds [migrationLock] across blocking I/O (`runBlocking` / HTTP calls) so
+     * [resetForGatewaySwitch] on the Main Thread is guaranteed O(1) non-blocking and cancels stale
+     * migrations immediately when the user switches hosts.
      */
-    fun migrateUnreachableCloudBlocking(prefs: PreferencesManager, failedOrigin: String): String? {
+    fun migrateUnreachableCloudBlocking(
+        prefs: PreferencesManager,
+        failedOrigin: String,
+        reqEpoch: Long = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    ): String? {
         val cleanFailed = failedOrigin.trim().trimEnd('/').lowercase()
-        if (cleanFailed.isEmpty() || !E2eeCrypto.isReady(prefs)) return null
+        if (cleanFailed.isEmpty()) return null
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) return null
+        val customResolver = cloudMigrationResolver
+        if (customResolver == null && !E2eeCrypto.isReady(prefs)) return null
+
+        var existingDeferred: CompletableDeferred<String?>? = null
+        var ownedMigration: InFlightMigration? = null
+        var staleToCancel: InFlightMigration? = null
+        var fastPathResult: String? = null
 
         synchronized(migrationLock) {
-            // Fast path: another thread already migrated away from cleanFailed.
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) {
+                return null
+            }
+            // Fast path: another thread already migrated the SAME gateway epoch away from cleanFailed.
             val currentCloud = prefs.primaryCloudUrl?.trim()?.trimEnd('/')
             if (!currentCloud.isNullOrBlank() &&
                 !currentCloud.equals(cleanFailed, ignoreCase = true) &&
@@ -811,56 +861,152 @@ class ConnectionManager(private val context: Context) {
                 if (curActive.isNullOrBlank() || curActive.equals(cleanFailed, ignoreCase = true)) {
                     prefs.gatewayBaseUrl = currentCloud
                 }
-                return currentCloud
+                fastPathResult = currentCloud
+            } else {
+                val now = System.currentTimeMillis()
+                if (lastFailedMigrationEpoch == reqEpoch &&
+                    lastFailedMigrationOrigin == cleanFailed &&
+                    (now - lastFailedMigrationAtMs) < 10_000L
+                ) {
+                    return null
+                }
+                val current = inFlightMigration
+                if (current != null &&
+                    !current.deferred.isCompleted &&
+                    current.epoch == reqEpoch &&
+                    current.failedOrigin == cleanFailed
+                ) {
+                    existingDeferred = current.deferred
+                } else {
+                    if (current != null && current.epoch != reqEpoch) {
+                        staleToCancel = current
+                    }
+                    val created = InFlightMigration(
+                        epoch = reqEpoch,
+                        failedOrigin = cleanFailed,
+                        deferred = CompletableDeferred()
+                    )
+                    inFlightMigration = created
+                    ownedMigration = created
+                }
             }
+        }
 
-            val now = System.currentTimeMillis()
-            if (lastFailedMigrationOrigin == cleanFailed && (now - lastFailedMigrationAtMs) < 10_000L) {
+        staleToCancel?.deferred?.complete(null)
+        staleToCancel?.job?.cancel()
+
+        if (fastPathResult != null) {
+            return if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) fastPathResult else null
+        }
+
+        val toAwait: CompletableDeferred<String?> = if (existingDeferred != null) {
+            existingDeferred!!
+        } else {
+            val migration = ownedMigration!!
+            val job = migrationScope.launch {
+                var resultUrl: String? = null
+                try {
+                    val migratedUrl = if (customResolver != null) {
+                        customResolver.invoke(cleanFailed, prefs)
+                    } else {
+                        RelayPoolResolver.resolveReachableCloudUrl(
+                            currentCloudUrl = cleanFailed,
+                            prefs = prefs,
+                            connectionManager = this@ConnectionManager,
+                            httpClient = publicProbeClient
+                        )
+                    }
+                    if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) {
+                        resultUrl = null
+                    } else if (!migratedUrl.isNullOrBlank() && !migratedUrl.equals(cleanFailed, ignoreCase = true)) {
+                        val cleanMigrated = migratedUrl.trim().trimEnd('/')
+                        var applied = false
+                        var oldBase: String? = null
+                        synchronized(migrationLock) {
+                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {
+                                lastFailedMigrationOrigin = null
+                                lastFailedMigrationAtMs = 0L
+                                lastFailedMigrationEpoch = 0L
+                                oldBase = prefs.gatewayBaseUrl
+                                prefs.primaryCloudUrl = cleanMigrated
+                                if (extractHost(cleanMigrated).startsWith("r-")) {
+                                    prefs.relayServerUrl = cleanMigrated
+                                }
+                                prefs.gatewayBaseUrl = cleanMigrated
+                                applied = true
+                            }
+                        }
+                        if (applied && com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {
+                            Log.i("ConnectionManager", "Migrated cloud relay from $cleanFailed to $cleanMigrated")
+                            if (!oldBase.equals(cleanMigrated, ignoreCase = true)) {
+                                notifyRouteChanged(cleanMigrated)
+                            }
+                            resultUrl = cleanMigrated
+                        }
+                    } else {
+                        synchronized(migrationLock) {
+                            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {
+                                lastFailedMigrationOrigin = cleanFailed
+                                lastFailedMigrationAtMs = System.currentTimeMillis()
+                                lastFailedMigrationEpoch = reqEpoch
+                            }
+                        }
+                    }
+                } catch (_: CancellationException) {
+                    resultUrl = null
+                } catch (e: Exception) {
+                    Log.w("ConnectionManager", "Blocking relay migration failed for $cleanFailed: ${e.message}")
+                    synchronized(migrationLock) {
+                        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) {
+                            lastFailedMigrationOrigin = cleanFailed
+                            lastFailedMigrationAtMs = System.currentTimeMillis()
+                            lastFailedMigrationEpoch = reqEpoch
+                        }
+                    }
+                    resultUrl = null
+                } finally {
+                    synchronized(migrationLock) {
+                        if (inFlightMigration === migration) {
+                            inFlightMigration = null
+                        }
+                    }
+                    migration.deferred.complete(resultUrl)
+                }
+            }
+            migration.job = job
+            val stillCurrent = synchronized(migrationLock) {
+                inFlightMigration === migration &&
+                    com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch
+            }
+            if (!stillCurrent) {
+                job.cancel()
+                migration.deferred.complete(null)
                 return null
             }
-
-            val migratedUrl = try {
-                runBlocking(Dispatchers.IO) {
-                    RelayPoolResolver.resolveReachableCloudUrl(
-                        currentCloudUrl = cleanFailed,
-                        prefs = prefs,
-                        connectionManager = this@ConnectionManager,
-                        httpClient = publicProbeClient
-                    )
-                }
-            } catch (e: Exception) {
-                Log.w("ConnectionManager", "Blocking relay migration failed for $cleanFailed: ${e.message}")
-                null
-            }
-
-            if (!migratedUrl.isNullOrBlank() && !migratedUrl.equals(cleanFailed, ignoreCase = true)) {
-                lastFailedMigrationOrigin = null
-                lastFailedMigrationAtMs = 0L
-                val cleanMigrated = migratedUrl.trim().trimEnd('/')
-                val oldBase = prefs.gatewayBaseUrl
-                prefs.primaryCloudUrl = cleanMigrated
-                if (extractHost(cleanMigrated).startsWith("r-")) {
-                    prefs.relayServerUrl = cleanMigrated
-                }
-                prefs.gatewayBaseUrl = cleanMigrated
-                Log.i("ConnectionManager", "Migrated cloud relay from $cleanFailed to $cleanMigrated")
-                if (!oldBase.equals(cleanMigrated, ignoreCase = true)) {
-                    notifyRouteChanged(cleanMigrated)
-                }
-                return cleanMigrated
-            }
-
-            lastFailedMigrationOrigin = cleanFailed
-            lastFailedMigrationAtMs = System.currentTimeMillis()
-            return null
+            migration.deferred
         }
+
+        val resolved = try {
+            runBlocking(Dispatchers.IO) {
+                kotlinx.coroutines.withTimeoutOrNull(15_000L) {
+                    toAwait.await()
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
+        return if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == reqEpoch) resolved else null
     }
 
     /**
      * Synchronous fast LAN fallback for OkHttp interceptors when a public cloud/tunnel endpoint
      * returns HTTP 502/503/530 on direct Wi-Fi. Returns the reachable LAN base URL if elected, or null.
      */
-    fun probeLanFastBlocking(prefs: PreferencesManager): String? {
+    fun probeLanFastBlocking(
+        prefs: PreferencesManager,
+        reqEpoch: Long = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+    ): String? {
+        if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) return null
         if (!prefs.isPaired() || !isDirectWifi) return null
         val lan = prefs.lanServerUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() } ?: return null
         if (!isLanHost(extractHost(lan))) return null
@@ -868,7 +1014,13 @@ class ConnectionManager(private val context: Context) {
             val switched = runBlocking(Dispatchers.IO) {
                 probeLanFastIfNeeded(prefs, force = true)
             }
-            if (switched || isSameEndpoint(prefs.gatewayBaseUrl, lan)) lan else null
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != reqEpoch) {
+                null
+            } else if (switched || isSameEndpoint(prefs.gatewayBaseUrl, lan)) {
+                lan
+            } else {
+                null
+            }
         } catch (_: Exception) {
             null
         }

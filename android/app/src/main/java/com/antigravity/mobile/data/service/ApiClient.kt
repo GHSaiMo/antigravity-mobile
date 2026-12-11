@@ -4981,6 +4981,7 @@ class RouteFailoverInterceptor(
         targetBaseUrl: String,
         reqEpoch: Long = GatewayRuntimeState.epoch
     ): okhttp3.Response? {
+        if (GatewayRuntimeState.epoch != reqEpoch) return null
         val clean = targetBaseUrl.trim().trimEnd('/')
         if (clean.isEmpty()) return null
         val targetUri = java.net.URI(if (!clean.contains("://")) "https://$clean" else clean)
@@ -5087,13 +5088,17 @@ class RouteFailoverInterceptor(
             // HTTP 503 gateway_offline / HTTP 530 (Cloudflare 1033) (or 502/503 on a safe read request),
             // prefer local LAN on Wi-Fi first, then discover the active node via /api/relay/pool and retry once.
             if (!isLan &&
+                GatewayRuntimeState.epoch == reqEpoch &&
                 connectionManager != null &&
                 request.body?.isOneShot() != true &&
                 (response.code == 502 || response.code == 503 || response.code == 530) &&
                 !isGatewayUpstreamUnavailableResponse(response) &&
                 (isRelayGatewayOfflineResponse(response) || isSafeReadRequest(request))
             ) {
-                val lanFallback = connectionManager.probeLanFastBlocking(prefs)
+                val lanFallback = connectionManager.probeLanFastBlocking(prefs, reqEpoch)
+                if (GatewayRuntimeState.epoch != reqEpoch) {
+                    return response
+                }
                 if (!lanFallback.isNullOrBlank()) {
                     try {
                         retryOnTargetBase(chain, request, lanFallback, reqEpoch)?.let { lanResp ->
@@ -5104,8 +5109,14 @@ class RouteFailoverInterceptor(
                         Log.w("ApiClient", "LAN fast fallback to $lanFallback failed: ${lanEx.message}")
                     }
                 }
+                if (GatewayRuntimeState.epoch != reqEpoch) {
+                    return response
+                }
                 val failedOrigin = originOf(originalUrl)
-                val migratedUrl = connectionManager.migrateUnreachableCloudBlocking(prefs, failedOrigin)
+                val migratedUrl = connectionManager.migrateUnreachableCloudBlocking(prefs, failedOrigin, reqEpoch)
+                if (GatewayRuntimeState.epoch != reqEpoch) {
+                    return response
+                }
                 if (!migratedUrl.isNullOrBlank()) {
                     val migratedHost = ConnectionManager.extractHost(migratedUrl)
                     if (migratedHost.isNotBlank() && !migratedHost.equals(originalHost, ignoreCase = true)) {
@@ -5126,7 +5137,7 @@ class RouteFailoverInterceptor(
         }
 
         val e = initialError!!
-        if (!canSafelyFailover(request, e)) {
+        if (GatewayRuntimeState.epoch != reqEpoch || !canSafelyFailover(request, e)) {
             throw e
         }
         val cloud = prefs.primaryCloudUrl?.trim()?.trimEnd('/')
@@ -5144,14 +5155,16 @@ class RouteFailoverInterceptor(
                     null
                 }
                 if (fallbackResponse != null) {
-                    if ((fallbackResponse.code == 502 || fallbackResponse.code == 503 || fallbackResponse.code == 530) &&
+                    if (GatewayRuntimeState.epoch == reqEpoch &&
+                        (fallbackResponse.code == 502 || fallbackResponse.code == 503 || fallbackResponse.code == 530) &&
                         !isGatewayUpstreamUnavailableResponse(fallbackResponse) &&
                         connectionManager != null &&
                         (isRelayGatewayOfflineResponse(fallbackResponse) || isSafeReadRequest(request))
                     ) {
                         migrationAttempted = true
-                        val migratedUrl = connectionManager.migrateUnreachableCloudBlocking(prefs, cloud)
-                        if (!migratedUrl.isNullOrBlank() &&
+                        val migratedUrl = connectionManager.migrateUnreachableCloudBlocking(prefs, cloud, reqEpoch)
+                        if (GatewayRuntimeState.epoch == reqEpoch &&
+                            !migratedUrl.isNullOrBlank() &&
                             !ConnectionManager.extractHost(migratedUrl).equals(cloudHost, ignoreCase = true)
                         ) {
                             try {
@@ -5175,9 +5188,14 @@ class RouteFailoverInterceptor(
             failedCloudOrigin = originOf(originalUrl)
         }
 
-        if (!migrationAttempted && !failedCloudOrigin.isNullOrBlank() && connectionManager != null) {
-            val migratedUrl = connectionManager.migrateUnreachableCloudBlocking(prefs, failedCloudOrigin)
-            if (!migratedUrl.isNullOrBlank() &&
+        if (GatewayRuntimeState.epoch == reqEpoch &&
+            !migrationAttempted &&
+            !failedCloudOrigin.isNullOrBlank() &&
+            connectionManager != null
+        ) {
+            val migratedUrl = connectionManager.migrateUnreachableCloudBlocking(prefs, failedCloudOrigin, reqEpoch)
+            if (GatewayRuntimeState.epoch == reqEpoch &&
+                !migratedUrl.isNullOrBlank() &&
                 !ConnectionManager.extractHost(migratedUrl).equals(originalHost, ignoreCase = true)
             ) {
                 try {

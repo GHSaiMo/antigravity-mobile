@@ -123,20 +123,52 @@ class PreferencesManager(context: Context) {
         }
     }
 
-    fun switchStorageNamespace(namespace: String) {
-        memDeviceTokenCache = null
-        memDeviceIdCache = null
-        memE2eeKeyCache = null
+    fun switchStorageNamespace(namespace: String, preserveCredentialCache: Boolean = false) {
+        val cleanNs = namespace.trim()
+        if (!preserveCredentialCache) {
+            memDeviceTokenCache = null
+            memDeviceIdCache = null
+            memE2eeKeyCache = null
+        }
         memDeletedConversations = null
         memMcpServers = null
         memSkills = null
         memDraftImages.evictAll()
-        invalidateAndWarmDraftImageIndex(namespace.trim())
-        invalidateAndWarmDraftFileIndex(namespace.trim())
+        invalidateAndWarmDraftImageIndex(cleanNs)
+        invalidateAndWarmDraftFileIndex(cleanNs)
         lastRemoteUIPrefsUpdatedAtMs = 0L
-        _modelCatalogFlow.value = cachedModelCatalog
+        // Avoid synchronous File.readText() + JSON decode on the Main Thread during gateway switch:
+        // hydrate immediately if already warm in memJsonCache, otherwise load on the background IO executor.
+        val memCatalogRaw = peekMigratedJsonCache(JSON_CACHE_MODEL_CATALOG, cleanNs)
+        if (memCatalogRaw != null) {
+            _modelCatalogFlow.value = if (memCatalogRaw === JSON_CACHE_NULL_SENTINEL || memCatalogRaw == JSON_CACHE_NULL_SENTINEL) {
+                null
+            } else {
+                runCatching { draftJson.decodeFromString<ModelsResponse>(memCatalogRaw) }.getOrNull()
+            }
+        } else {
+            _modelCatalogFlow.value = null
+            draftImageDiskExecutor.execute {
+                val raw = readMigratedJsonCache(KEY_CACHED_MODEL_CATALOG, JSON_CACHE_MODEL_CATALOG, cleanNs)
+                val decoded = raw?.let { runCatching { draftJson.decodeFromString<ModelsResponse>(it) }.getOrNull() }
+                if (currentNamespace() == cleanNs) {
+                    _modelCatalogFlow.value = decoded
+                }
+            }
+        }
         _gatewayPlatformFlow.value = gatewayPlatform
         _gatewayBaseUrlFlow.value = gatewayBaseUrl
+    }
+
+    private fun enqueueSecurePrefsEdit(block: (SharedPreferences.Editor) -> Unit) {
+        val sp = securePrefs ?: return
+        draftImageDiskExecutor.execute {
+            runCatching {
+                val editor = sp.edit()
+                block(editor)
+                editor.apply()
+            }
+        }
     }
 
     // MARK: - Per-Profile Secure Credentials & Profile Registry
@@ -146,24 +178,33 @@ class PreferencesManager(context: Context) {
     fun readLegacyE2eeKeyB64(): String? = securePrefs?.getString(KEY_E2EE_KEY_B64, null)
 
     fun clearLegacyCredentials() {
-        securePrefs?.edit()
-            ?.remove(KEY_DEVICE_TOKEN)
-            ?.remove(KEY_DEVICE_ID)
-            ?.remove(KEY_E2EE_KEY_B64)
-            ?.apply()
         memDeviceTokenCache = null
         memDeviceIdCache = null
         memE2eeKeyCache = null
+        enqueueSecurePrefsEdit { editor ->
+            editor.remove(KEY_DEVICE_TOKEN)
+            editor.remove(KEY_DEVICE_ID)
+            editor.remove(KEY_E2EE_KEY_B64)
+        }
+    }
+
+    private fun readProfileSecret(profileId: String, key: String): String? {
+        val fullKey = "p_${profileId}_$key"
+        memProfileCredentials[fullKey]?.let { return it.value }
+        val sp = securePrefs ?: return null
+        val loaded = sp.getString(fullKey, null)
+        memProfileCredentials[fullKey] = CachedSecret(loaded)
+        return loaded
     }
 
     fun readProfileDeviceToken(profileId: String): String? =
-        securePrefs?.getString("p_${profileId}_$KEY_DEVICE_TOKEN", null)
+        readProfileSecret(profileId, KEY_DEVICE_TOKEN)
 
     fun readProfileDeviceId(profileId: String): String? =
-        securePrefs?.getString("p_${profileId}_$KEY_DEVICE_ID", null)
+        readProfileSecret(profileId, KEY_DEVICE_ID)
 
     fun readProfileE2eeKeyB64(profileId: String): String? =
-        securePrefs?.getString("p_${profileId}_$KEY_E2EE_KEY_B64", null)
+        readProfileSecret(profileId, KEY_E2EE_KEY_B64)
 
     fun writeProfileCredentials(
         profileId: String,
@@ -171,20 +212,32 @@ class PreferencesManager(context: Context) {
         deviceId: String?,
         e2eeKeyB64: String?
     ) {
-        val sp = securePrefs ?: return
-        val editor = sp.edit()
-        if (!deviceToken.isNullOrBlank()) editor.putString("p_${profileId}_$KEY_DEVICE_TOKEN", deviceToken)
-        if (!deviceId.isNullOrBlank()) editor.putString("p_${profileId}_$KEY_DEVICE_ID", deviceId)
-        if (!e2eeKeyB64.isNullOrBlank()) editor.putString("p_${profileId}_$KEY_E2EE_KEY_B64", e2eeKeyB64)
-        editor.apply()
+        if (securePrefs == null) return
+        if (!deviceToken.isNullOrBlank()) {
+            memProfileCredentials["p_${profileId}_$KEY_DEVICE_TOKEN"] = CachedSecret(deviceToken)
+        }
+        if (!deviceId.isNullOrBlank()) {
+            memProfileCredentials["p_${profileId}_$KEY_DEVICE_ID"] = CachedSecret(deviceId)
+        }
+        if (!e2eeKeyB64.isNullOrBlank()) {
+            memProfileCredentials["p_${profileId}_$KEY_E2EE_KEY_B64"] = CachedSecret(e2eeKeyB64)
+        }
+        enqueueSecurePrefsEdit { editor ->
+            if (!deviceToken.isNullOrBlank()) editor.putString("p_${profileId}_$KEY_DEVICE_TOKEN", deviceToken)
+            if (!deviceId.isNullOrBlank()) editor.putString("p_${profileId}_$KEY_DEVICE_ID", deviceId)
+            if (!e2eeKeyB64.isNullOrBlank()) editor.putString("p_${profileId}_$KEY_E2EE_KEY_B64", e2eeKeyB64)
+        }
     }
 
     fun clearProfileCredentials(profileId: String) {
-        securePrefs?.edit()
-            ?.remove("p_${profileId}_$KEY_DEVICE_TOKEN")
-            ?.remove("p_${profileId}_$KEY_DEVICE_ID")
-            ?.remove("p_${profileId}_$KEY_E2EE_KEY_B64")
-            ?.apply()
+        memProfileCredentials.remove("p_${profileId}_$KEY_DEVICE_TOKEN")
+        memProfileCredentials.remove("p_${profileId}_$KEY_DEVICE_ID")
+        memProfileCredentials.remove("p_${profileId}_$KEY_E2EE_KEY_B64")
+        enqueueSecurePrefsEdit { editor ->
+            editor.remove("p_${profileId}_$KEY_DEVICE_TOKEN")
+            editor.remove("p_${profileId}_$KEY_DEVICE_ID")
+            editor.remove("p_${profileId}_$KEY_E2EE_KEY_B64")
+        }
     }
 
     fun loadGatewayProfilesJson(): String? = prefs.getString(KEY_GATEWAY_PROFILES_V1, null)
@@ -216,9 +269,18 @@ class PreferencesManager(context: Context) {
                 _isDemoModeFlow.value = false
                 DemoGateway.isEnabled = false
             }
-            deviceToken = profileDeviceToken
-            deviceId = profileDeviceId
-            e2eeKeyB64 = profileE2eeKeyB64
+            if (securePrefs != null) {
+                memDeviceTokenCache = CachedSecret(profileDeviceToken)
+                memDeviceIdCache = CachedSecret(profileDeviceId)
+                memE2eeKeyCache = CachedSecret(profileE2eeKeyB64)
+                enqueueSecurePrefsEdit { secEditor ->
+                    if (profileDeviceToken != null) secEditor.putString(KEY_DEVICE_TOKEN, profileDeviceToken) else secEditor.remove(KEY_DEVICE_TOKEN)
+                    if (profileDeviceId != null) secEditor.putString(KEY_DEVICE_ID, profileDeviceId) else secEditor.remove(KEY_DEVICE_ID)
+                    if (profileE2eeKeyB64 != null) secEditor.putString(KEY_E2EE_KEY_B64, profileE2eeKeyB64) else secEditor.remove(KEY_E2EE_KEY_B64)
+                }
+            } else {
+                Log.e("PreferencesManager", "Cannot store profile credentials: EncryptedSharedPreferences unavailable.")
+            }
 
             val editor = prefs.edit()
             fun putOrRemove(key: String, v: String?) {
@@ -237,7 +299,7 @@ class PreferencesManager(context: Context) {
             _gatewayBaseUrlFlow.value = profile.gatewayBaseUrl?.trim()?.trimEnd('/')?.takeIf { it.isNotBlank() }
             _gatewayPlatformFlow.value = plat?.takeIf { it.isNotBlank() }
 
-            switchStorageNamespace(profile.storageNamespace)
+            switchStorageNamespace(profile.storageNamespace, preserveCredentialCache = true)
         } finally {
             isApplyingGatewayProfile = false
         }
@@ -639,15 +701,23 @@ class PreferencesManager(context: Context) {
         // H-2: If legacy plaintext preferences held credentials, migrate to securePrefs and purge from plaintext
         val legacyToken = prefs.getString(KEY_DEVICE_TOKEN, null)
         if (!legacyToken.isNullOrBlank()) {
-            securePrefs?.edit()?.putString(KEY_DEVICE_TOKEN, legacyToken)?.apply()
+            if (securePrefs != null) {
+                enqueueSecurePrefsEdit { it.putString(KEY_DEVICE_TOKEN, legacyToken) }
+                memDeviceTokenCache = CachedSecret(legacyToken)
+            } else {
+                memDeviceTokenCache = null
+            }
             prefs.edit().remove(KEY_DEVICE_TOKEN).apply()
-            memDeviceTokenCache = null
         }
         val legacyId = prefs.getString(KEY_DEVICE_ID, null)
         if (!legacyId.isNullOrBlank()) {
-            securePrefs?.edit()?.putString(KEY_DEVICE_ID, legacyId)?.apply()
+            if (securePrefs != null) {
+                enqueueSecurePrefsEdit { it.putString(KEY_DEVICE_ID, legacyId) }
+                memDeviceIdCache = CachedSecret(legacyId)
+            } else {
+                memDeviceIdCache = null
+            }
             prefs.edit().remove(KEY_DEVICE_ID).apply()
-            memDeviceIdCache = null
         }
 
         // Purge legacy customServerUrl if it was erroneously populated with LAN or cloud/gateway URLs
@@ -732,14 +802,11 @@ class PreferencesManager(context: Context) {
             return loaded
         }
         set(value) {
-            val sp = securePrefs
-            if (sp != null) {
-                if (value != null) {
-                    sp.edit().putString(KEY_DEVICE_TOKEN, value).apply()
-                } else {
-                    sp.edit().remove(KEY_DEVICE_TOKEN).apply()
-                }
+            if (securePrefs != null) {
                 memDeviceTokenCache = CachedSecret(value)
+                enqueueSecurePrefsEdit { editor ->
+                    if (value != null) editor.putString(KEY_DEVICE_TOKEN, value) else editor.remove(KEY_DEVICE_TOKEN)
+                }
             } else {
                 Log.e("PreferencesManager", "Cannot store deviceToken: EncryptedSharedPreferences unavailable. Refusing plain storage.")
             }
@@ -754,14 +821,11 @@ class PreferencesManager(context: Context) {
             return loaded
         }
         set(value) {
-            val sp = securePrefs
-            if (sp != null) {
-                if (value != null) {
-                    sp.edit().putString(KEY_DEVICE_ID, value).apply()
-                } else {
-                    sp.edit().remove(KEY_DEVICE_ID).apply()
-                }
+            if (securePrefs != null) {
                 memDeviceIdCache = CachedSecret(value)
+                enqueueSecurePrefsEdit { editor ->
+                    if (value != null) editor.putString(KEY_DEVICE_ID, value) else editor.remove(KEY_DEVICE_ID)
+                }
             } else {
                 Log.e("PreferencesManager", "Cannot store deviceId: EncryptedSharedPreferences unavailable.")
             }
@@ -776,14 +840,11 @@ class PreferencesManager(context: Context) {
             return loaded
         }
         set(value) {
-            val sp = securePrefs
-            if (sp != null) {
-                if (value != null) {
-                    sp.edit().putString(KEY_E2EE_KEY_B64, value).apply()
-                } else {
-                    sp.edit().remove(KEY_E2EE_KEY_B64).apply()
-                }
+            if (securePrefs != null) {
                 memE2eeKeyCache = CachedSecret(value)
+                enqueueSecurePrefsEdit { editor ->
+                    if (value != null) editor.putString(KEY_E2EE_KEY_B64, value) else editor.remove(KEY_E2EE_KEY_B64)
+                }
             } else {
                 Log.e("PreferencesManager", "Cannot store e2eeKeyB64: EncryptedSharedPreferences unavailable.")
             }
@@ -1313,6 +1374,11 @@ class PreferencesManager(context: Context) {
             }
             notifyActiveProfileMutatedIfNeeded()
         }
+
+    private fun peekMigratedJsonCache(
+        cacheName: String,
+        namespace: String = currentNamespace()
+    ): String? = memJsonCache["${namespace.trim()}:$cacheName"]
 
     private fun readMigratedJsonCache(
         prefBaseKey: String,
@@ -2281,7 +2347,11 @@ class PreferencesManager(context: Context) {
     fun clear() {
         val keptVoiceTroubleshootShown = hasShownVoiceTroubleshootBubble
         val keptDraftSyncDeviceId = prefs.getString(KEY_DRAFT_SYNC_DEVICE_ID, null)
-        securePrefs?.edit()?.clear()?.apply()
+        memDeviceTokenCache = null
+        memDeviceIdCache = null
+        memE2eeKeyCache = null
+        memProfileCredentials.clear()
+        enqueueSecurePrefsEdit { it.clear() }
         prefs.edit().clear().apply()
         val editor = prefs.edit()
         // Persist fresh-install default explicitly so re-pairing in the same install never triggers legacy downgrade
@@ -2477,6 +2547,7 @@ class PreferencesManager(context: Context) {
         private var memDeviceIdCache: CachedSecret? = null
         @Volatile
         private var memE2eeKeyCache: CachedSecret? = null
+        private val memProfileCredentials = java.util.concurrent.ConcurrentHashMap<String, CachedSecret>()
         @Volatile
         private var memDeletedConversations: Map<String, Long>? = null
         @Volatile

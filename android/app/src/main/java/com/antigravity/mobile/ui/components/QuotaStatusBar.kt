@@ -111,24 +111,25 @@ fun QuotaStatusBar(
                 )
             }
 
-            // Vertical Pace Cursor Needle
+            // Vertical Pace Cursor Needle (drawn directly on Canvas to avoid BoxWithConstraints subcomposition)
             if (hasCursor) {
                 val expectedFrac = (paceInfo.expectedRemainingPercent / 100.0).toFloat().coerceIn(0f, 1f)
                 val needleColor = if (paceInfo.isOverPacing) Color(0xFFFF9F0A) else Color.White.copy(alpha = 0.92f)
-                BoxWithConstraints(
+                androidx.compose.foundation.Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(9.dp),
-                    contentAlignment = Alignment.CenterStart
+                        .height(9.dp)
                 ) {
-                    val maxW = maxWidth
-                    val needleOffset = (maxW * expectedFrac - 0.75.dp).coerceIn(0.dp, (maxW - 1.5.dp).coerceAtLeast(0.dp))
-                    Box(
-                        modifier = Modifier
-                            .padding(start = needleOffset)
-                            .size(width = 1.5.dp, height = 9.dp)
-                            .clip(RoundedCornerShape(0.75.dp))
-                            .background(needleColor)
+                    val needleW = 1.5.dp.toPx()
+                    val needleH = 9.dp.toPx()
+                    val radius = 0.75.dp.toPx()
+                    val x = (size.width * expectedFrac - needleW / 2f)
+                        .coerceIn(0f, (size.width - needleW).coerceAtLeast(0f))
+                    drawRoundRect(
+                        color = needleColor,
+                        topLeft = androidx.compose.ui.geometry.Offset(x, 0f),
+                        size = androidx.compose.ui.geometry.Size(needleW, needleH),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius)
                     )
                 }
             }

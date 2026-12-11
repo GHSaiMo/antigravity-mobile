@@ -224,6 +224,14 @@ fun AccountQuotaSheet(
             }
 
             suspend fun captureTokenHistoryBitmap(): android.graphics.Bitmap {
+                // Allow Compose to mount, measure, and record the on-demand offscreen TokenHistoryShareCard.
+                androidx.compose.runtime.withFrameNanos {}
+                androidx.compose.runtime.withFrameNanos {}
+                var attempts = 0
+                while ((cardGraphicsLayer.size.width <= 0 || cardGraphicsLayer.size.height <= 0) && attempts < 20) {
+                    androidx.compose.runtime.withFrameNanos {}
+                    attempts++
+                }
                 if (cardGraphicsLayer.size.width <= 0 || cardGraphicsLayer.size.height <= 0) {
                     kotlinx.coroutines.delay(120)
                 }
@@ -725,16 +733,18 @@ fun AccountQuotaSheet(
                         )
 
                         otherAccounts.forEach { acc ->
-                            AccountQuotaCard(
-                                account = acc,
-                                isCurrent = false,
-                                isMasked = isMasked,
-                                showWeeklyPaceCursor = showWeeklyPaceCursor,
-                                onWeeklyClick = { title, info, b -> paceDetailTitleAndInfo = Triple(title, info, b) },
-                                isSwitching = switchingAccountId == acc.id,
-                                switchEnabled = switchingAccountId == null,
-                                onSwitch = { pendingSwitchAccount = acc }
-                            )
+                            key(acc.id) {
+                                AccountQuotaCard(
+                                    account = acc,
+                                    isCurrent = false,
+                                    isMasked = isMasked,
+                                    showWeeklyPaceCursor = showWeeklyPaceCursor,
+                                    onWeeklyClick = { title, info, b -> paceDetailTitleAndInfo = Triple(title, info, b) },
+                                    isSwitching = switchingAccountId == acc.id,
+                                    switchEnabled = switchingAccountId == null,
+                                    onSwitch = { pendingSwitchAccount = acc }
+                                )
+                            }
                         }
 
                         AutoSwitchCollapsibleCard()
@@ -760,8 +770,8 @@ fun AccountQuotaSheet(
                 }
             }
 
-            // 离屏高清长图海报录制容器（0 尺寸占位，屏幕外布局，完整测量并绘制到 GraphicsLayer）
-            if (tokenHistory != null) {
+            // 离屏高清长图海报录制容器：仅在「Token 历史」页点击保存时按需挂载，避免在账户切换页持续录制硬件 GraphicsLayer 引发 RenderThread 卡顿
+            if (selectedTab == 1 && isSavingTokenHistory && tokenHistory != null) {
                 Box(
                     modifier = Modifier
                         .layout { measurable, _ ->
@@ -1710,24 +1720,25 @@ private fun QuotaMetricCell(
                 )
             }
 
-            // Vertical Pace Cursor Needle
+            // Vertical Pace Cursor Needle (drawn directly on Canvas to avoid per-cell BoxWithConstraints subcomposition)
             if (hasCursor) {
                 val expectedFrac = (paceInfo.expectedRemainingPercent / 100.0).toFloat().coerceIn(0f, 1f)
                 val needleColor = if (paceInfo.isOverPacing) Color(0xFFFF9F0A) else Color.White.copy(alpha = 0.92f)
-                BoxWithConstraints(
+                androidx.compose.foundation.Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(7.5.dp),
-                    contentAlignment = Alignment.CenterStart
+                        .height(7.5.dp)
                 ) {
-                    val maxW = maxWidth
-                    val needleOffset = (maxW * expectedFrac - 0.75.dp).coerceIn(0.dp, (maxW - 1.5.dp).coerceAtLeast(0.dp))
-                    Box(
-                        modifier = Modifier
-                            .padding(start = needleOffset)
-                            .size(width = 1.5.dp, height = 7.5.dp)
-                            .clip(RoundedCornerShape(0.75.dp))
-                            .background(needleColor)
+                    val needleW = 1.5.dp.toPx()
+                    val needleH = 7.5.dp.toPx()
+                    val radius = 0.75.dp.toPx()
+                    val x = (size.width * expectedFrac - needleW / 2f)
+                        .coerceIn(0f, (size.width - needleW).coerceAtLeast(0f))
+                    drawRoundRect(
+                        color = needleColor,
+                        topLeft = Offset(x, 0f),
+                        size = Size(needleW, needleH),
+                        cornerRadius = androidx.compose.ui.geometry.CornerRadius(radius, radius)
                     )
                 }
             }
