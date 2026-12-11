@@ -91,7 +91,7 @@ public struct SafariWebViewSheet: View {
             .ignoresSafeArea(edges: .bottom)
         }
         .background(Color(uiColor: .secondarySystemBackground))
-        .onChange(of: url) { _, newValue in
+        .mgyOnChange(of: url) { _, newValue in
             currentURL = newValue
         }
     }

@@ -1,5 +1,5 @@
 import AVFoundation
-import Observation
+import Combine
 import QuartzCore
 import SwiftUI
 
@@ -12,11 +12,11 @@ public struct ConversationListView: View {
     @State private var swipedBranchChildId: String? = nil
     @State private var layoutGeometry = AdaptiveLayoutGeometry()
     @State private var chatSessionStore = ChatSessionStore.shared
-    @State private var settings = AppSettings.shared
-    @State private var viewModel = ConversationListViewModel()
+    @ObservedObject private var settings = AppSettings.shared
+    @StateObject private var viewModel = ConversationListViewModel()
     @State private var showSettings = false
     @State private var settingsInitialDestination: SettingsInitialDestination? = nil
-    @State private var versionGuard = GatewayVersionGuard.shared
+    @ObservedObject private var versionGuard = GatewayVersionGuard.shared
     @State private var conversationDragState = ConversationOrderDragState()
     @State private var showQRScanner = false
     @State private var showManualInput = false
@@ -29,7 +29,7 @@ public struct ConversationListView: View {
     @State private var showBackgroundTasksSheet = false
     @State private var showArchivedModalSheet = false
     @State private var navigationPath: [ConversationItem] = []
-    @State private var shareInbox = ShareInbox.shared
+    @ObservedObject private var shareInbox = ShareInbox.shared
     @State private var pendingShareItem: ConversationItem? = nil
     
     @State private var pendingRowConfirmation: ConversationRowConfirmation? = nil
@@ -38,7 +38,7 @@ public struct ConversationListView: View {
     @State private var renameText = ""
     @State private var showRenameAlert = false
     @State private var draftsVersion: Int = 0
-    private let audioRecorder = AudioRecorderManager.shared
+    @ObservedObject private var audioRecorder = AudioRecorderManager.shared
     @State private var pendingPairing: PairingInfo?
     @State private var showPairingConfirm = false
     @State private var pairingErrorMessage: String?
@@ -56,8 +56,9 @@ public struct ConversationListView: View {
     @State private var homeTipTask: Task<Void, Never>? = nil
 
     @State private var gatewayPickerState = GatewaySlidePickerState()
-    @State private var gatewayStore = GatewayProfileStore.shared
-    @State private var gatewaySwitcher = GatewaySwitcher.shared
+    @ObservedObject private var gatewayStore = GatewayProfileStore.shared
+    @ObservedObject private var gatewaySwitcher = GatewaySwitcher.shared
+    @ObservedObject private var gatewayCompatStore = GatewayCompatStore.shared
     @State private var navTitleState = NavTitleCollapseState()
     @State private var scrollToTopToken: Int = 0
     @State private var scrollToTopAnimatedToken: Int = 0
@@ -592,6 +593,11 @@ public struct ConversationListView: View {
 
     @ViewBuilder
     private func applyLifecycleModifiers<Content: View>(_ content: Content) -> some View {
+        applyLifecycleNotificationModifiers(applyLifecycleStateModifiers(content))
+    }
+
+    @ViewBuilder
+    private func applyLifecycleStateModifiers<Content: View>(_ content: Content) -> some View {
         content
         .onAppear {
             DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
@@ -611,7 +617,7 @@ public struct ConversationListView: View {
                 }
             }
         }
-        .onChange(of: navigationPath) { oldPath, newPath in
+        .mgyOnChange(of: navigationPath) { oldPath, newPath in
             let viewingId = newPath.last?.id
             PushNotificationManager.shared.activeViewingCascadeId = viewingId
             if let viewingId, !viewingId.isEmpty {
@@ -659,12 +665,12 @@ public struct ConversationListView: View {
                 }
             }
         }
-        .onChange(of: viewModel.conversations.count) { _, newCount in
+        .mgyOnChange(of: viewModel.conversations.count) { _, newCount in
             if newCount > 0 {
                 scheduleHomeDiscoveryTooltipIfNeeded()
             }
         }
-        .onChange(of: hasBlockingModalPresented) { oldBlocked, isBlocked in
+        .mgyOnChange(of: hasBlockingModalPresented) { oldBlocked, isBlocked in
             PushNotificationManager.shared.hasBlockingModalPresented = isBlocked
             if isBlocked {
                 dismissHomeDiscoveryTooltips()
@@ -679,7 +685,7 @@ public struct ConversationListView: View {
         .onDisappear {
             viewModel.stopAutoRefresh()
         }
-        .onChange(of: scenePhase) { _, newPhase in
+        .mgyOnChange(of: scenePhase) { _, newPhase in
             if newPhase == .active {
                 lifecycleCoalescer.schedule {
                     // Skip immediate duplicate foreground churn right after cold-launch `handleListAppear`.
@@ -692,6 +698,11 @@ public struct ConversationListView: View {
                 viewModel.stopAutoRefresh()
             }
         }
+    }
+
+    @ViewBuilder
+    private func applyLifecycleNotificationModifiers<Content: View>(_ content: Content) -> some View {
+        content
         .onReceive(NotificationCenter.default.publisher(for: .deviceTokenRevoked)) { notif in
             handleTokenRevoked(notif)
         }
@@ -815,12 +826,12 @@ public struct ConversationListView: View {
                 handleDeepLink(url)
             }
         }
-        .onChange(of: settings.conversationListOrder) { _, _ in
+        .mgyOnChange(of: settings.conversationListOrder) { _, _ in
             conversationDragState.reset()
             viewModel.refreshConversationOrder()
             viewModel.handleLocalOrderModeChanged()
         }
-        .onChange(of: settings.groupConversationsByWorkspace) { _, newValue in
+        .mgyOnChange(of: settings.groupConversationsByWorkspace) { _, newValue in
             conversationDragState.reset()
             if newValue {
                 lastReturnedConversationID = nil
@@ -829,17 +840,17 @@ public struct ConversationListView: View {
                 workspaceDrawer.close(animated: false)
             }
         }
-        .onChange(of: usesSplitLayout) { _, isSplit in
+        .mgyOnChange(of: usesSplitLayout) { _, isSplit in
             if isSplit {
                 lastReturnedConversationID = nil
             }
         }
-        .onChange(of: settings.showHomeStatusFilterBar) { _, newValue in
+        .mgyOnChange(of: settings.showHomeStatusFilterBar) { _, newValue in
             if !newValue && viewModel.selectedStatusFilter != .all {
                 viewModel.selectedStatusFilter = .all
             }
         }
-        .onChange(of: settings.selectedQuotaBucket) { _, _ in
+        .mgyOnChange(of: settings.selectedQuotaBucket) { _, _ in
             viewModel.publishQuotaToWidget()
         }
         .sheet(isPresented: $shareInbox.showSheet, onDismiss: {
@@ -1751,8 +1762,8 @@ public struct ConversationListView: View {
         pairedContentView
             .safeAreaInset(edge: .top, spacing: 0) {
                 // 升级自检：基础能力缺失时在首页顶部提示（任何状态下可见，包括加载失败）
-                if GatewayCompatStore.shared.compat.isIncompatible {
-                    compatBanner(GatewayCompatStore.shared.compat.bannerText)
+                if gatewayCompatStore.compat.isIncompatible {
+                    compatBanner(gatewayCompatStore.compat.bannerText)
                 }
             }
             .navigationTitle(resolvedHomeLargeTitle)
@@ -1762,7 +1773,7 @@ public struct ConversationListView: View {
                 bottomSafeArea: usesSplitLayout ? layoutGeometry.bottomSafeArea : 0,
                 filterName: viewModel.selectedWorkspaceFilter?.displayName
             ))
-            .onChange(of: viewModel.searchQuery) { _, newQuery in
+            .mgyOnChange(of: viewModel.searchQuery) { _, newQuery in
                 // Defer side effects onto the next VSync so `.searchable` Liquid Glass `glassEffect()`
                 // never updates twice within a single SwiftUI frame during rapid typing or clear.
                 searchChangeCoalescer.schedule {
@@ -1772,7 +1783,7 @@ public struct ConversationListView: View {
                     viewModel.scheduleContentSearch()
                 }
             }
-            .onChange(of: viewModel.selectedWorkspaceFilter) { _, newFilter in
+            .mgyOnChange(of: viewModel.selectedWorkspaceFilter) { _, newFilter in
                 if newFilter != nil {
                     dismissHomeDiscoveryTooltips()
                 }
@@ -1780,7 +1791,7 @@ public struct ConversationListView: View {
                     viewModel.scheduleContentSearch()
                 }
             }
-            .onChange(of: shouldUseCollapsedHostHeader) { _, isMulti in
+            .mgyOnChange(of: shouldUseCollapsedHostHeader) { _, isMulti in
                 if !isMulti && navTitleState.isPressed {
                     navTitleState.isPressed = false
                 }
@@ -1947,8 +1958,8 @@ public struct ConversationListView: View {
                         chatDestination(for: item)
                             .id(item.id)
                     } else {
-                        ContentUnavailableView {
-                            Label("选择一个会话", systemImage: "bubble.left.and.text.bubble.right")
+                        MgyContentUnavailableView {
+                            Label("选择一个会话", systemImage: "bubble.left.and.bubble.right")
                         } description: {
                             Text("从左侧选择会话查看，或新建一个会话")
                         } actions: {
@@ -2162,7 +2173,7 @@ public struct ConversationListView: View {
     }
     
     private var emptyView: some View {
-        ContentUnavailableView {
+        MgyContentUnavailableView {
             Label(
                 viewModel.searchQuery.isEmpty ? String(localized: "暂无会话") : String(localized: "未找到匹配会话"),
                 systemImage: viewModel.searchQuery.isEmpty ? "bubble.left.and.bubble.right" : "magnifyingglass"
@@ -2689,7 +2700,7 @@ public struct ConversationListView: View {
         }
         .listStyle(.plain)
         .listRowSpacing(0)
-        .listSectionSpacing(0)
+        .mgyListSectionSpacing(0)
         .environment(\.defaultMinListRowHeight, 0)
         .overlay(alignment: .top) {
             if showPinnedWorkbenchChrome {
@@ -2743,15 +2754,15 @@ public struct ConversationListView: View {
                 }
             )
         }
-        .onChange(of: viewModel.selectedStatusFilter) { _, _ in
+        .mgyOnChange(of: viewModel.selectedStatusFilter) { _, _ in
             overflowCollapseBarState.clearAll()
         }
-        .onChange(of: showPinnedWorkbenchChrome) { _, isShown in
+        .mgyOnChange(of: showPinnedWorkbenchChrome) { _, isShown in
             if !isShown {
                 workbenchChromePinState.reset()
             }
         }
-        .onChange(of: pendingFolderScrollTargetID) { _, targetID in
+        .mgyOnChange(of: pendingFolderScrollTargetID) { _, targetID in
             guard let targetID else { return }
             let anchor = pendingFolderScrollAnchor
             let shouldClearPinnedBar = (anchor == .top) && showPinnedWorkbenchChrome
@@ -2988,7 +2999,9 @@ public struct ConversationListView: View {
             scheduleHomeDiscoveryTooltipIfNeeded()
         }
         if settings.isPaired {
-            ActivityManager.shared.reconcileActiveActivities()
+            if #available(iOS 16.1, *) {
+                ActivityManager.shared.reconcileActiveActivities()
+            }
             ConnectionManager.shared.ensureStarted()
             if shouldKeepListAutoRefreshActive {
                 viewModel.startAutoRefresh()
@@ -3009,7 +3022,9 @@ public struct ConversationListView: View {
     }
 
     private func handleAppDidBecomeActive() {
-        ActivityManager.shared.reconcileActiveActivities()
+        if #available(iOS 16.1, *) {
+            ActivityManager.shared.reconcileActiveActivities()
+        }
         handleShareExtensionHandoff()
         if AppSettings.shared.isPaired {
             ConnectionManager.shared.ensureStarted()
@@ -3733,7 +3748,7 @@ public struct ConversationListView: View {
                     }
                 } label: {
                     HStack(spacing: 3.5) {
-                        Image(systemName: allCollapsed ? "chevron.down.2" : "chevron.up.2")
+                        Image(systemName: allCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                             .font(.system(size: 9.5, weight: .bold))
                         if !iconOnly {
                             Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
@@ -6697,6 +6712,7 @@ private struct BranchInternalTreeConnector: Shape {
 }
 
 /// Direction-gated UIKit pan recognizer for embedded swipe cards inside SwiftUI List so vertical scrolling stays 100% native.
+@available(iOS 18.0, *)
 private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
     var canSwipeRight: () -> Bool = { true }
     var onBegan: () -> Void
@@ -6763,6 +6779,56 @@ private struct HorizontalSwipePanGesture: UIGestureRecognizerRepresentable {
                 return false
             }
             return true
+        }
+    }
+}
+
+private struct BranchChildHorizontalSwipeModifier: ViewModifier {
+    var canSwipeRight: () -> Bool
+    var onBegan: () -> Void
+    var onChanged: (CGFloat) -> Void
+    var onEnded: (CGFloat, CGFloat) -> Void
+
+    @State private var isHorizontalDrag: Bool? = nil
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content.gesture(
+                HorizontalSwipePanGesture(
+                    canSwipeRight: canSwipeRight,
+                    onBegan: onBegan,
+                    onChanged: onChanged,
+                    onEnded: onEnded
+                )
+            )
+        } else {
+            content.simultaneousGesture(
+                DragGesture(minimumDistance: 14, coordinateSpace: .local)
+                    .onChanged { value in
+                        let dx = value.translation.width
+                        let dy = value.translation.height
+                        if isHorizontalDrag == nil {
+                            let isHoriz = abs(dx) > abs(dy) * 1.4 && abs(dx) > 4
+                            if isHoriz && (dx < 0 || canSwipeRight()) {
+                                isHorizontalDrag = true
+                                onBegan()
+                            } else if abs(dy) > 8 || abs(dx) > 12 {
+                                isHorizontalDrag = false
+                            }
+                        }
+                        if isHorizontalDrag == true {
+                            onChanged(dx)
+                        }
+                    }
+                    .onEnded { value in
+                        let wasHorizontal = isHorizontalDrag == true
+                        isHorizontalDrag = nil
+                        guard wasHorizontal else { return }
+                        let tx = value.translation.width
+                        let estimatedVelocity = (value.predictedEndTranslation.width - tx) * 4.0
+                        onEnded(tx, estimatedVelocity)
+                    }
+            )
         }
     }
 }
@@ -6879,8 +6945,8 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
                     onTap()
                 }
             }
-            .gesture(
-                HorizontalSwipePanGesture(
+            .modifier(
+                BranchChildHorizontalSwipeModifier(
                     canSwipeRight: { offsetX < -0.5 },
                     onBegan: {
                         onWillBeginSwipe()
@@ -6923,7 +6989,7 @@ private struct BranchChildSwipeRow<StatusBadge: View>: View {
             .hoverEffect(.highlight)
         }
         .clipShape(cardShape)
-        .onChange(of: isSwipedOpen) { _, open in
+        .mgyOnChange(of: isSwipedOpen) { _, open in
             if !open && offsetX != 0 {
                 withAnimation(.snappy(duration: 0.22, extraBounce: 0)) {
                     offsetX = 0
@@ -7355,7 +7421,7 @@ fileprivate enum ConversationStatusBadgeStrings {
 /// 独立弹窗呈现已归档会话：避免在主列表页原地切换上下文造成体验割裂。
 private struct ArchivedConversationsModalSheet: View {
     @Environment(\.dismiss) private var dismiss
-    let viewModel: ConversationListViewModel
+    @ObservedObject var viewModel: ConversationListViewModel
     let onOpenConversation: (ConversationItem) -> Void
     @State private var searchText = ""
     @State private var pendingDeleteItem: ConversationItem? = nil
@@ -7388,7 +7454,7 @@ private struct ArchivedConversationsModalSheet: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else if let err = viewModel.archivedErrorMessage, filteredItems.isEmpty {
-                    ContentUnavailableView {
+                    MgyContentUnavailableView {
                         Label(String(localized: "加载归档会话失败"), systemImage: "exclamationmark.triangle")
                     } description: {
                         Text(err)
@@ -7399,7 +7465,7 @@ private struct ArchivedConversationsModalSheet: View {
                         .buttonStyle(.borderedProminent)
                     }
                 } else if filteredItems.isEmpty {
-                    ContentUnavailableView(
+                    MgyContentUnavailableView(
                         searchText.isEmpty ? String(localized: "暂无归档会话") : String(localized: "未找到匹配的归档会话"),
                         systemImage: searchText.isEmpty ? "archivebox" : "magnifyingglass",
                         description: Text(searchText.isEmpty
@@ -7650,14 +7716,13 @@ private struct ConversationRowConfirmationDialogModifier: ViewModifier {
 
 fileprivate typealias BranchAggregateStatus = ConversationListViewModel.BranchAggregateStatus
 
-@Observable
 @MainActor
-private final class FirstCardPeekState {
-    var offset: CGFloat = 0
+private final class FirstCardPeekState: ObservableObject {
+    @Published var offset: CGFloat = 0
 }
 
 private struct FirstCardPeekOffsetModifier: ViewModifier {
-    let state: FirstCardPeekState
+    @ObservedObject var state: FirstCardPeekState
     let isEnabled: Bool
 
     func body(content: Content) -> some View {
@@ -7672,12 +7737,11 @@ private struct FirstCardPeekOffsetModifier: ViewModifier {
 }
 
 /// 隔离追踪「展开较早会话」行可见性：仅由底部悬浮条观察，绝不触发 `ConversationListView.body` 重绘，保持 120Hz 满帧滚动。
-@Observable
 @MainActor
-private final class OverflowCollapseBarState {
-    @ObservationIgnored private var visibleOverflowRows: [String: Set<String>] = [:]
-    @ObservationIgnored private let coalescer = NextFrameCoalescer()
-    private(set) var activeFolderID: String? = nil
+private final class OverflowCollapseBarState: ObservableObject {
+    private var visibleOverflowRows: [String: Set<String>] = [:]
+    private let coalescer = NextFrameCoalescer()
+    @Published private(set) var activeFolderID: String? = nil
 
     func rowAppeared(folderID: String, rowID: String) {
         var set = visibleOverflowRows[folderID] ?? []
@@ -8173,12 +8237,11 @@ private final class RootGeometryCoalescer {
 /// Isolated pin state for the home workbench chrome (workspace toolbar + optional status filter).
 /// Only observed by `InlineWorkbenchChromeRow` and `PinnedWorkbenchChromeOverlay` so scrolling
 /// never triggers `ConversationListView.body` recomputation.
-@Observable
 @MainActor
-private final class WorkbenchChromePinState {
-    private(set) var isPinned: Bool = false
-    @ObservationIgnored private var pendingPinned: Bool? = nil
-    @ObservationIgnored private let coalescer = NextFrameCoalescer(minInterval: 0.032)
+private final class WorkbenchChromePinState: ObservableObject {
+    @Published private(set) var isPinned: Bool = false
+    private var pendingPinned: Bool? = nil
+    private let coalescer = NextFrameCoalescer(minInterval: 0.032)
 
     func update(isPinned next: Bool) {
         if pendingPinned == next { return }
@@ -8208,7 +8271,7 @@ private final class WorkbenchChromePinState {
 }
 
 private struct InlineWorkbenchChromeRow<Content: View>: View {
-    let pinState: WorkbenchChromePinState
+    @ObservedObject var pinState: WorkbenchChromePinState
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -8220,7 +8283,7 @@ private struct InlineWorkbenchChromeRow<Content: View>: View {
 }
 
 private struct PinnedWorkbenchChromeOverlay<Content: View>: View {
-    let pinState: WorkbenchChromePinState
+    @ObservedObject var pinState: WorkbenchChromePinState
     @ViewBuilder let content: () -> Content
 
     var body: some View {
@@ -8242,13 +8305,12 @@ private struct PinnedWorkbenchChromeOverlay<Content: View>: View {
 
 /// 隔离追踪首页列表滚动距离与方向：仅由右下角「回到顶部/直达底部」悬浮按钮观察，
 /// 绝不触发 `ConversationListView.body` 重绘，保持 120Hz 满帧滚动。
-@Observable
 @MainActor
-private final class ListEdgeJumpState {
-    private(set) var jumpToTopActive: Bool = false
-    private(set) var opacity: Double = 0.0
-    @ObservationIgnored private var pendingPair: (old: ListScrollMetrics, new: ListScrollMetrics)? = nil
-    @ObservationIgnored private let coalescer = NextFrameCoalescer(minInterval: 0.05)
+private final class ListEdgeJumpState: ObservableObject {
+    @Published private(set) var jumpToTopActive: Bool = false
+    @Published private(set) var opacity: Double = 0.0
+    private var pendingPair: (old: ListScrollMetrics, new: ListScrollMetrics)? = nil
+    private let coalescer = NextFrameCoalescer(minInterval: 0.05)
 
     func update(oldMetrics: ListScrollMetrics, newMetrics: ListScrollMetrics) {
         if let existing = pendingPair {
@@ -8294,7 +8356,7 @@ private final class ListEdgeJumpState {
 }
 
 private struct ListEdgeJumpFloatingButtonView: View {
-    let state: ListEdgeJumpState
+    @ObservedObject var state: ListEdgeJumpState
     let isSuppressed: Bool
     let onJumpToTop: () -> Void
     let onJumpToBottom: () -> Void
@@ -8312,7 +8374,7 @@ private struct ListEdgeJumpFloatingButtonView: View {
                     onJumpToBottom()
                 }
             } label: {
-                Image(systemName: showingTop ? "chevron.up.2" : "chevron.down.2")
+                Image(systemName: showingTop ? "arrow.up.to.line.compact" : "arrow.down.to.line.compact")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundColor(Color.accentColor)
                     .frame(width: 40, height: 40)
@@ -8340,8 +8402,8 @@ private struct ListEdgeJumpFloatingButtonView: View {
 /// - 列表同步中时显示轻量「同步中」胶囊（不降低列表透明度）；
 /// - 仅当存在展开「较早会话」的文件夹在视口内时，显示「收起较早会话」胶囊。
 private struct ListBottomFloatingOverlayView: View {
-    let tracker: OverflowCollapseBarState
-    let viewModel: ConversationListViewModel
+    @ObservedObject var tracker: OverflowCollapseBarState
+    @ObservedObject var viewModel: ConversationListViewModel
     let validOverflowFolderIDs: Set<String>
     let onCollapseOverflow: (String) -> Void
 
@@ -8429,7 +8491,7 @@ private struct ListBottomFloatingOverlayView: View {
 private struct WorkspaceQuickDrawerHostView: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.layoutDirection) private var layoutDirection
-    @Bindable var controller: WorkspaceDrawerController
+    @ObservedObject var controller: WorkspaceDrawerController
     let drawerWidth: CGFloat
     let isGroupedByWorkspace: Bool
     let loadSections: () -> [ConversationListViewModel.WorkspaceSection]
@@ -8541,7 +8603,7 @@ private struct WorkspaceQuickDrawerHostView: View {
                 )
             }
         }
-        .onChange(of: controller.isMounted) { _, mounted in
+        .mgyOnChange(of: controller.isMounted) { _, mounted in
             if mounted {
                 cachedSections = loadSections()
             } else {
@@ -8587,7 +8649,7 @@ private struct WorkspaceDrawerPanelContent: View {
                 if sections.count > 1 && isGroupedByWorkspace {
                     Button(action: onToggleAllCollapse) {
                         HStack(spacing: 4) {
-                            Image(systemName: allCollapsed ? "chevron.down.2" : "chevron.up.2")
+                            Image(systemName: allCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                                 .font(.system(size: 9.5, weight: .bold))
                             Text(allCollapsed ? String(localized: "展开") : String(localized: "收起"))
                                 .font(.system(size: 11.5, weight: .medium))
@@ -8826,19 +8888,18 @@ private struct ToolbarNewChatControl: View {
 
 /// 隔离大标题折叠与按压态：仅由工具栏中间 `CollapsedNavigationTitleView` 观察，
 /// 避免列表上下滑过大标题折叠阈值时触发整个 `ConversationListView` / `List` 重绘。
-@Observable
 @MainActor
-private final class NavTitleCollapseState {
-    var isCollapsed: Bool = false
-    var isPressed: Bool = false
+private final class NavTitleCollapseState: ObservableObject {
+    @Published var isCollapsed: Bool = false
+    @Published var isPressed: Bool = false
 }
 
 private struct CollapsedNavigationTitleView: View {
-    let navTitleState: NavTitleCollapseState
+    @ObservedObject var navTitleState: NavTitleCollapseState
     let isMultiHost: Bool
     let titleText: String
     let hasPendingAction: Bool
-    let gatewayPickerState: GatewaySlidePickerState
+    @ObservedObject var gatewayPickerState: GatewaySlidePickerState
     let onTap: (CGRect, CGSize) -> Void
     let canBeginLongPress: () -> Bool
     let onLongPressBegan: (CGRect, CGSize) -> Void

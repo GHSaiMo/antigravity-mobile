@@ -5,7 +5,7 @@ import SwiftUI
 /// conversation's attachment bar and text/links into its input field so the user can review
 /// or add an instruction first.
 struct ShareTargetSheet: View {
-    @Bindable var inbox: ShareInbox
+    @ObservedObject var inbox: ShareInbox
     let conversations: [ConversationItem]
     let currentConversationId: String?
     let onSelectProject: (ProjectItem) -> Void
@@ -23,7 +23,7 @@ struct ShareTargetSheet: View {
         onSelectProject: @escaping (ProjectItem) -> Void,
         onSelectConversation: @escaping (ConversationItem) -> Void
     ) {
-        self.inbox = inbox
+        self._inbox = ObservedObject(wrappedValue: inbox)
         self.conversations = conversations
         self.currentConversationId = currentConversationId
         self.onSelectProject = onSelectProject
@@ -145,7 +145,7 @@ struct ShareTargetSheet: View {
             fileRows
         } else {
             ScrollView { fileRows }
-                .scrollBounceBehavior(.basedOnSize)
+                .mgyScrollBounceBasedOnSize()
                 .frame(maxHeight: hasSharedText ? 240 : 320)
         }
     }

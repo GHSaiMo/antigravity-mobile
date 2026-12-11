@@ -1,14 +1,14 @@
 import SwiftUI
 
 public struct ConfirmUndoSheet: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     @Environment(\.dismiss) private var dismiss
     @State private var viewingDiffFile: RevertPreviewFile? = nil
     @State private var editedPrompt: String = ""
     @State private var conversationOnly: Bool = false
     
     public init(viewModel: ChatViewModel) {
-        self.viewModel = viewModel
+        self._viewModel = ObservedObject(wrappedValue: viewModel)
     }
 
     private var originalPromptTrimmed: String {
@@ -224,7 +224,7 @@ public struct ConfirmUndoSheet: View {
                 editedPrompt = viewModel.activeUndoMessage?.content ?? ""
                 conversationOnly = false
             }
-            .onChange(of: viewModel.activeUndoMessage?.id) { _, _ in
+            .mgyOnChange(of: viewModel.activeUndoMessage?.id) { _, _ in
                 editedPrompt = viewModel.activeUndoMessage?.content ?? ""
                 conversationOnly = false
             }

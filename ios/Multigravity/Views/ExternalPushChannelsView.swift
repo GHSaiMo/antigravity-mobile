@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import SwiftUI
 import UIKit
 
@@ -67,9 +66,9 @@ public struct ExternalPushChannelsView: View {
         let isError: Bool
     }
 
-    @State private var store = ExternalPushChannelsStore.shared
-    @State private var pushManager = PushNotificationManager.shared
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var store = ExternalPushChannelsStore.shared
+    @ObservedObject private var pushManager = PushNotificationManager.shared
+    @ObservedObject private var settings = AppSettings.shared
 
     @State private var editorTarget: EditorTarget? = nil
     @State private var inlineTestStates: [String: InlineTestState] = [:]

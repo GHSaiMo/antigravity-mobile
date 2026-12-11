@@ -1,4 +1,4 @@
-import Observation
+import Combine
 import SwiftUI
 import UIKit
 import UIKit.UIGestureRecognizerSubclass
@@ -22,10 +22,9 @@ enum ReorderDragSubject: Equatable {
     case folder(FolderOrderDragSource)
 }
 
-@Observable
 @MainActor
-final class ConversationOrderDragState {
-    var activeSubject: ReorderDragSubject?
+final class ConversationOrderDragState: ObservableObject {
+    @Published var activeSubject: ReorderDragSubject?
 
     var activeConversationSource: ConversationOrderDragSource? {
         if case .conversation(let src) = activeSubject { return src }
@@ -286,15 +285,14 @@ private struct ReorderRowDropDelegate: DropDelegate {
 /// 独立于 ConversationListView.body 的抽屉动画控制器：
 /// - 拖动进度 `progress` 与开关状态完全被隔离在子视图观察，拖动与收起时 `List` 主体零重绘；
 /// - 收起时保持 `isMounted = true` 直至弹簧动画完全落到 `progress == 0` 后再卸载，彻底消除收起卡帧与硬切闪烁。
-@Observable
 @MainActor
-final class WorkspaceDrawerController {
-    var isPresented: Bool = false
-    var isDragging: Bool = false
-    var isMounted: Bool = false
-    var progress: CGFloat = 0
+final class WorkspaceDrawerController: ObservableObject {
+    @Published var isPresented: Bool = false
+    @Published var isDragging: Bool = false
+    @Published var isMounted: Bool = false
+    @Published var progress: CGFloat = 0
 
-    @ObservationIgnored private var unmountTask: Task<Void, Never>?
+    private var unmountTask: Task<Void, Never>?
 
     func open(animated: Bool = true) {
         unmountTask?.cancel()

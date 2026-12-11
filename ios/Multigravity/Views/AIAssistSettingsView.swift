@@ -2,8 +2,8 @@ import SwiftUI
 import UIKit
 
 struct AIAssistSettingsView: View {
-    @State private var manager = AIAssistManager.shared
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var manager = AIAssistManager.shared
+    @ObservedObject private var settings = AppSettings.shared
     @State private var showTranslationLogsSheet: Bool = false
 
     private var rehydrateScopeSummary: String {
@@ -828,8 +828,8 @@ struct AIAssistSettingsView: View {
 struct AIAssistEngineSettingsView: View {
     var target: AIAssistChannelTarget = .translation
 
-    @State private var manager = AIAssistManager.shared
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var manager = AIAssistManager.shared
+    @ObservedObject private var settings = AppSettings.shared
 
     @State private var followTranslationChannel: Bool = false
     @State private var selectedEngineMode: AIAssistEngineMode = .openai
@@ -1131,7 +1131,7 @@ struct AIAssistEngineSettingsView: View {
                             .font(.system(size: 14, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .onChange(of: draftApiKey) { _, _ in
+                            .mgyOnChange(of: draftApiKey) { _, _ in
                                 manager.clearTestFeedback()
                             }
 
@@ -1166,7 +1166,7 @@ struct AIAssistEngineSettingsView: View {
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .onChange(of: draftBaseURL) { _, _ in
+                            .mgyOnChange(of: draftBaseURL) { _, _ in
                                 manager.clearTestFeedback()
                                 if manager.remoteModelsSlotKey != currentSlotKey {
                                     manager.clearRemoteModels()
@@ -1232,7 +1232,7 @@ struct AIAssistEngineSettingsView: View {
                             .font(.system(size: 14, design: .monospaced))
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
-                            .onChange(of: draftModel) { _, _ in
+                            .mgyOnChange(of: draftModel) { _, _ in
                                 manager.clearTestFeedback()
                             }
 
@@ -1550,7 +1550,7 @@ private struct AIAssistRemoteModelPickerSheet: View {
 
 private struct AIAssistTranslationLogsSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var manager = AIAssistManager.shared
+    @ObservedObject private var manager = AIAssistManager.shared
     @State private var selectedModule: String = ""
     @State private var onlyErrors: Bool = false
 
@@ -1576,7 +1576,7 @@ private struct AIAssistTranslationLogsSheet: View {
                             .padding(.vertical, 2)
                         }
                         Toggle(String(localized: "仅看失败记录"), isOn: $onlyErrors)
-                            .onChange(of: onlyErrors) { _, _ in
+                            .mgyOnChange(of: onlyErrors) { _, _ in
                                 reload()
                             }
                     }
@@ -1758,8 +1758,8 @@ private struct AIAssistTranslationLogsSheet: View {
 }
 
 private struct RehydrateScopeSettingsView: View {
-    @State private var manager = AIAssistManager.shared
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var manager = AIAssistManager.shared
+    @ObservedObject private var settings = AppSettings.shared
     @State private var projects: [ProjectItem] = []
     @State private var isLoading: Bool = false
     @State private var loadError: String?
@@ -2003,7 +2003,7 @@ private struct HooksListResponseDTO: Codable {
 }
 
 private struct LifecycleHooksViewerView: View {
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
     @State private var projects: [ProjectItem] = []
     @State private var selectedProjectId: String = ""
     @State private var hooks: [HookEntrySummaryDTO] = []
@@ -2035,7 +2035,7 @@ private struct LifecycleHooksViewerView: View {
                         Text(item.displayName).tag(item.id)
                     }
                 }
-                .onChange(of: selectedProjectId) { _, _ in
+                .mgyOnChange(of: selectedProjectId) { _, _ in
                     Task { await fetchHooks() }
                 }
             }

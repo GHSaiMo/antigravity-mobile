@@ -1,7 +1,7 @@
 import SwiftUI
 
 public struct AudioRecordingCardView: View {
-    var recorder: AudioRecorderManager
+    @ObservedObject var recorder: AudioRecorderManager
     let onCancel: () -> Void
     let onDone: () -> Void
     var onSend: (() -> Void)? = nil
@@ -12,7 +12,7 @@ public struct AudioRecordingCardView: View {
         onDone: @escaping () -> Void,
         onSend: (() -> Void)? = nil
     ) {
-        self.recorder = recorder
+        self._recorder = ObservedObject(wrappedValue: recorder)
         self.onCancel = onCancel
         self.onDone = onDone
         self.onSend = onSend

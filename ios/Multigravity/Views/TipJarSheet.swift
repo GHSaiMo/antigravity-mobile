@@ -3,7 +3,7 @@ import StoreKit
 
 /// 极简低侵入的原生 StoreKit 2 咖啡打赏页（纯自愿、无功能付费墙）。
 struct TipJarSheet: View {
-    private var tipJar = TipJarManager.shared
+    @ObservedObject private var tipJar = TipJarManager.shared
 
     var body: some View {
         NavigationStack {

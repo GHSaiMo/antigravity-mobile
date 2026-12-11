@@ -2,6 +2,8 @@ import SwiftUI
 
 public struct NewConversationSheet: View {
     @Environment(\.dismiss) private var dismiss
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var compatStore = GatewayCompatStore.shared
     
     public var onSelectProject: ((ProjectItem) -> Void)?
     public var onCreated: ((String, ConversationItem) -> Void)?
@@ -81,7 +83,7 @@ public struct NewConversationSheet: View {
                     LazyVStack(spacing: 9) {
                         chatCard
 
-                        if GatewayCompatStore.shared.compat.cloudConversations {
+                        if compatStore.compat.cloudConversations {
                             cloudChatCard
                         }
                         

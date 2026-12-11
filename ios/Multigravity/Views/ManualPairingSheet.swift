@@ -77,7 +77,7 @@ public struct ManualPairingSheet: View {
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .environment(\.layoutDirection, .leftToRight)
-                                .onChange(of: host) { _, newVal in
+                                .mgyOnChange(of: host) { _, newVal in
                                     // If user pastes an agy:// link (even with prefix/line breaks) into host field
                                     if PairingService.shared.extractPairingURI(from: newVal) != nil {
                                         parseAndPopulate(from: newVal)
@@ -159,7 +159,7 @@ public struct ManualPairingSheet: View {
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .environment(\.layoutDirection, .leftToRight)
-                                .onChange(of: code) { _, newVal in
+                                .mgyOnChange(of: code) { _, newVal in
                                     if PairingService.shared.extractPairingURI(from: newVal) != nil {
                                         parseAndPopulate(from: newVal)
                                     }
@@ -246,6 +246,13 @@ public struct ManualPairingSheet: View {
             }
             .navigationTitle("手动输入配对信息")
             .navigationBarTitleDisplayMode(.inline)
+            .background {
+                if #unavailable(iOS 16.4) {
+                    Rectangle()
+                        .fill(.ultraThinMaterial)
+                        .ignoresSafeArea()
+                }
+            }
             .alert("输入错误", isPresented: Binding(
                 get: { errorMessage != nil },
                 set: { if !$0 { errorMessage = nil } }
@@ -257,8 +264,8 @@ public struct ManualPairingSheet: View {
         }
         .presentationDetents([.fraction(0.72), .large])
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(24)
-        .presentationBackground(.ultraThinMaterial)
+        .mgyPresentationCornerRadius(24)
+        .mgyPresentationBackground(.ultraThinMaterial)
     }
     
     private var isFormValid: Bool {

@@ -1,5 +1,4 @@
 import Foundation
-import Observation
 import SwiftUI
 import UIKit
 
@@ -27,7 +26,7 @@ public struct ExternalPushChannelEditorSheet: View {
     }
 
     @Environment(\.dismiss) private var dismiss
-    @State private var store = ExternalPushChannelsStore.shared
+    @ObservedObject private var store = ExternalPushChannelsStore.shared
     @State private var draft: ExternalPushChannelDraft
     @State private var isSaving: Bool = false
     @State private var isTesting: Bool = false
@@ -344,7 +343,7 @@ public struct ExternalPushChannelEditorSheet: View {
                     .autocorrectionDisabled()
                     .multilineTextAlignment(.trailing)
                     .disabled(fieldsDisabled)
-                    .onChange(of: text.wrappedValue) { _, newValue in
+                    .mgyOnChange(of: text.wrappedValue) { _, newValue in
                         if !newValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && clearFlag.wrappedValue {
                             clearFlag.wrappedValue = false
                         }

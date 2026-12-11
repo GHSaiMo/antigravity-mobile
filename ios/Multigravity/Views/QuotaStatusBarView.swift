@@ -1,6 +1,7 @@
 import SwiftUI
 
 public struct QuotaStatusBarView: View {
+    @ObservedObject private var settings = AppSettings.shared
     public let account: CockpitAccountQuota?
     public let onTap: () -> Void
     /// When set, a small connection-heartbeat dot is drawn at the far right of the bar.
@@ -13,7 +14,7 @@ public struct QuotaStatusBarView: View {
     }
     
     private var resolvedDisplay: (kind: QuotaBucketKind, bucket: CockpitQuotaBucket)? {
-        account?.resolvedQuotaDisplay(preferred: AppSettings.shared.selectedQuotaBucket)
+        account?.resolvedQuotaDisplay(preferred: settings.selectedQuotaBucket)
     }
 
     private var resolvedKind: QuotaBucketKind {
@@ -152,7 +153,7 @@ public struct QuotaStatusBarView: View {
                     
                     // Mini progress bar - stretched to fill available width with pace needle
                     let paceInfo = bucket?.calculatePace(for: resolvedKind)
-                    let showCursor = AppSettings.shared.shouldShowWeeklyPaceCursor && paceInfo != nil
+                    let showCursor = settings.shouldShowWeeklyPaceCursor && paceInfo != nil
 
                     GeometryReader { geo in
                         ZStack(alignment: .leading) {

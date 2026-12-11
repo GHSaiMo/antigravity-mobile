@@ -9,7 +9,7 @@ func suggestCommitMessage(for files: [GitFileStatus]) -> String {
 
 /// 直接调用网关提交 / 推送，不再消耗一轮 Agent 对话。
 public struct GitCommitSheet: View {
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     /// 「让 Agent 写提交信息并提交」：保留原有行为，由 ChatView 把指令放进输入框。
     let onDelegateToAgent: () -> Void
     @Environment(\.dismiss) private var dismiss
@@ -37,7 +37,7 @@ public struct GitCommitSheet: View {
     @State private var createdPRURL: String? = nil
 
     public init(viewModel: ChatViewModel, onDelegateToAgent: @escaping () -> Void) {
-        self.viewModel = viewModel
+        self._viewModel = ObservedObject(wrappedValue: viewModel)
         self.onDelegateToAgent = onDelegateToAgent
     }
 
@@ -348,13 +348,13 @@ public struct GitCommitSheet: View {
                 }
             }
         }
-        .onChange(of: status.files.count, initial: true) { _, count in
+        .mgyOnChange(of: status.files.count, initial: true) { _, count in
             // 文件多到半屏放不下时默认全屏（只升不降，避免用户手动拉到全屏后又被缩回）
             if count > 3 { detent = .large }
         }
         .onAppear { refreshSuggestion(status) }
-        .onChange(of: status.files) { _, _ in refreshSuggestion(status) }
-        .onChange(of: unchecked) { _, _ in refreshSuggestion(status) }
+        .mgyOnChange(of: status.files) { _, _ in refreshSuggestion(status) }
+        .mgyOnChange(of: unchecked) { _, _ in refreshSuggestion(status) }
     }
 
     private func refreshSuggestion(_ status: GitStatusResponse) {

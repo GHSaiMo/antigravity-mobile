@@ -8,12 +8,12 @@ public struct CascadeChangesSheet: View {
         case files = "文件"
     }
 
-    @Bindable var viewModel: ChatViewModel
+    @ObservedObject var viewModel: ChatViewModel
     @State private var selectedTab: SheetTab
     @State private var viewingDiffFile: RevertPreviewFile? = nil
 
     public init(viewModel: ChatViewModel, initialTab: SheetTab? = nil) {
-        self.viewModel = viewModel
+        self._viewModel = ObservedObject(wrappedValue: viewModel)
         let tab = initialTab ?? viewModel.changesSheet?.initialTab ?? .changes
         self._selectedTab = State(initialValue: tab)
     }

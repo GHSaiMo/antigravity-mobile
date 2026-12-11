@@ -175,7 +175,7 @@ public struct QuickLookPreviewSheet: View {
             .presentationDragIndicator(.visible)
         }
         .presentationDragIndicator(.visible)
-        .onChange(of: url) { _, _ in
+        .mgyOnChange(of: url) { _, _ in
             showMarkdownSource = false
         }
         .overlay(alignment: .center) {

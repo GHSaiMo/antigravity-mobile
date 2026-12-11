@@ -5,6 +5,7 @@ public struct AccountQuotaSheet: View {
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.displayScale) private var displayScale
     @Environment(\.scenePhase) private var scenePhase
+    @ObservedObject private var settings = AppSettings.shared
     @AppStorage("cockpit_email_masked") private var isMasked: Bool = false
     @State private var switchingAccountId: String? = nil
     @State private var pendingSwitch: CockpitAccountQuota? = nil
@@ -441,7 +442,7 @@ public struct AccountQuotaSheet: View {
                     }
                 }
             }
-            .onChange(of: scenePhase) { _, newPhase in
+            .mgyOnChange(of: scenePhase) { _, newPhase in
                 if newPhase == .active && selectedTab == 1 {
                     Task { await onLoadTokenHistory?(false) }
                 }
@@ -1768,7 +1769,7 @@ extension AccountQuotaSheet {
                         }
                     }
                 }
-                .onChange(of: selectedChartType) { _, newValue in
+                .mgyOnChange(of: selectedChartType) { _, newValue in
                     if suppressNextChartPersist {
                         suppressNextChartPersist = false
                         return

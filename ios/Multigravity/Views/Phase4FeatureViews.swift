@@ -295,7 +295,7 @@ public struct BrowserViewerSheet: View {
         .task {
             await bootstrapViewer()
         }
-        .onChange(of: scenePhase) { _, phase in
+        .mgyOnChange(of: scenePhase) { _, phase in
             if phase == .active {
                 if sessionId != nil && pollTask == nil {
                     startPolling()
@@ -856,7 +856,7 @@ public struct DesktopUpdateSheet: View {
     @State private var loadGeneration: UInt64 = 0
     @State private var isForcedLoadInFlight: Bool = false
     @State private var gatewayPollTask: Task<Void, Never>? = nil
-    @State private var versionGuard = GatewayVersionGuard.shared
+    @ObservedObject private var versionGuard = GatewayVersionGuard.shared
 
     public init(
         initialStatus: DesktopUpdateStatus? = nil,
@@ -1350,7 +1350,7 @@ public struct DesktopUpdateSheet: View {
                         }
                     }
                     .disabled(isLoading || isGatewayBusy)
-                    .onChange(of: selectedGatewayChannel) { _, _ in
+                    .mgyOnChange(of: selectedGatewayChannel) { _, _ in
                         guard !isGatewayBusy else { return }
                         gatewayMessageText = nil
                         gatewayErrorText = nil
@@ -2316,7 +2316,7 @@ public struct ArtifactSnapshotsSheet: View {
                             .frame(width: resolvedContentWidth, alignment: .leading)
                             .frame(maxWidth: .infinity, alignment: .center)
                         }
-                        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+                        .mgyScrollBounceBasedOnSize(axes: .horizontal)
                         .frame(maxWidth: .infinity, maxHeight: .infinity)
                     }
                 }

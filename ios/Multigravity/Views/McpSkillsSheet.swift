@@ -2,7 +2,7 @@ import SwiftUI
 
 public struct McpSkillsSheet: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
     
     @State private var selectedTab: Tab = .mcp
     @State private var searchText: String = ""
@@ -49,6 +49,7 @@ public struct McpSkillsSheet: View {
         let openPromptEditor: Bool
     }
     @State private var selectedAutomation: AutomationNavSelection? = nil
+    @State private var cachedAutomationNav: AutomationNavSelection? = nil
     @State private var showStopAllTasksConfirm: Bool = false
     @State private var pendingStopTask: GlobalBackgroundTaskItem? = nil
     @State private var actionErrorMessage: String? = nil
@@ -107,85 +108,162 @@ public struct McpSkillsSheet: View {
     
     public var body: some View {
         NavigationStack {
-            VStack(spacing: 0) {
-                // Segmented control
-                Picker("类别", selection: $selectedTab) {
-                    Text("MCP").tag(Tab.mcp)
-                    Text("技能").tag(Tab.skills)
-                    Text("插件").tag(Tab.plugins)
-                    Text("定时").tag(Tab.automations)
-                    Text("任务").tag(Tab.tasks)
-                }
-                .pickerStyle(.segmented)
-                .onChange(of: selectedTab) { _, newTab in
-                    if newTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace {
-                        Task { await loadMarketplace(query: searchText) }
-                    }
+            applyDialogModifiers(
+                applySheetModifiers(
+                    applyAutomationDestination(mainBoardContent)
+                )
+            )
+            .task {
+                await loadData()
+            }
+        }
+        .overlay(alignment: .center) {
+            if let msg = noticeToastMessage {
+                HStack(spacing: 8) {
+                    Image(systemName: "info.circle.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundColor(.orange)
+                    Text(msg)
+                        .font(.system(size: 13.5, weight: .medium))
+                        .foregroundColor(.primary)
+                        .lineLimit(2)
                 }
                 .padding(.horizontal, 16)
-                .padding(.top, 10)
-                .padding(.bottom, 8)
-                
-                // Content
-                if isLoading && mcpServers.isEmpty && skills.isEmpty && backgroundTasks.isEmpty {
-                    Spacer()
-                    ProgressView("正在检测已连接服务与后台任务...")
-                        .font(.system(size: 14))
-                        .foregroundColor(.secondary)
-                    Spacer()
-                } else if let error = errorMessage, mcpServers.isEmpty && skills.isEmpty && plugins.isEmpty && automations.isEmpty && backgroundTasks.isEmpty {
-                    errorStateView(error)
-                } else {
-                    List {
-                        switch selectedTab {
-                        case .mcp:
-                            mcpServersSection
-                        case .skills:
-                            skillsSection
-                        case .plugins:
-                            pluginsSection
-                        case .automations:
-                            automationsSection
-                        case .tasks:
-                            backgroundTasksSection
-                        }
-                    }
-                    .listStyle(.insetGrouped)
-                    .searchable(text: $searchText, prompt: searchPrompt)
-                    .refreshable {
-                        if selectedTab == .mcp, !settings.isDemoMode, let url = settings.gatewayURL {
-                            try? await APIClient.shared.refreshMcpServers(baseURL: url)
-                        }
-                        await loadData()
-                    }
+                .padding(.vertical, 10)
+                .background(.ultraThinMaterial)
+                .clipShape(Capsule())
+                .overlay(
+                    Capsule()
+                        .stroke(Color.primary.opacity(0.1), lineWidth: 0.7)
+                )
+                .shadow(color: Color.black.opacity(0.18), radius: 14, x: 0, y: 6)
+                .padding(.horizontal, 24)
+                .allowsHitTesting(false)
+                .transition(.scale(scale: 0.88).combined(with: .opacity))
+            }
+        }
+        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: noticeToastMessage)
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
+    }
+
+    private var mainBoardContent: some View {
+        VStack(spacing: 0) {
+            // Segmented control
+            Picker("类别", selection: $selectedTab) {
+                Text("MCP").tag(Tab.mcp)
+                Text("技能").tag(Tab.skills)
+                Text("插件").tag(Tab.plugins)
+                Text("定时").tag(Tab.automations)
+                Text("任务").tag(Tab.tasks)
+            }
+            .pickerStyle(.segmented)
+            .mgyOnChange(of: selectedTab) { _, newTab in
+                if newTab == .plugins && !hasLoadedMarketplace && !isLoadingMarketplace {
+                    Task { await loadMarketplace(query: searchText) }
                 }
             }
-            .navigationTitle("工具与任务看板")
-            .navigationBarTitleDisplayMode(.inline)
-            .presentationDragIndicator(.visible)
-            .navigationDestination(item: $selectedAutomation) { nav in
-                if let sidecar = automations.first(where: { $0.id == nav.sidecarId }) {
-                    AutomationDetailView(
-                        sidecar: sidecar,
-                        allEvents: automationEvents,
-                        initialEditPrompt: nav.openPromptEditor,
-                        onRefresh: {
-                            await refreshAutomations()
-                        },
-                        onDeleted: {
-                            selectedAutomation = nil
-                        },
-                        onSelectConversation: { cid in
-                            dismiss()
-                            onSelectConversation?(cid)
+            .padding(.horizontal, 16)
+            .padding(.top, 10)
+            .padding(.bottom, 8)
+            
+            // Content
+            if isLoading && mcpServers.isEmpty && skills.isEmpty && backgroundTasks.isEmpty {
+                Spacer()
+                ProgressView("正在检测已连接服务与后台任务...")
+                    .font(.system(size: 14))
+                    .foregroundColor(.secondary)
+                Spacer()
+            } else if let error = errorMessage, mcpServers.isEmpty && skills.isEmpty && plugins.isEmpty && automations.isEmpty && backgroundTasks.isEmpty {
+                errorStateView(error)
+            } else {
+                List {
+                    switch selectedTab {
+                    case .mcp:
+                        mcpServersSection
+                    case .skills:
+                        skillsSection
+                    case .plugins:
+                        pluginsSection
+                    case .automations:
+                        automationsSection
+                    case .tasks:
+                        backgroundTasksSection
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .searchable(text: $searchText, prompt: searchPrompt)
+                .refreshable {
+                    if selectedTab == .mcp, !settings.isDemoMode, let url = settings.gatewayURL {
+                        try? await APIClient.shared.refreshMcpServers(baseURL: url)
+                    }
+                    await loadData()
+                }
+            }
+        }
+        .navigationTitle("工具与任务看板")
+        .navigationBarTitleDisplayMode(.inline)
+        .presentationDragIndicator(.visible)
+    }
+
+    @ViewBuilder
+    private func automationDestinationView(for nav: AutomationNavSelection) -> some View {
+        if let sidecar = automations.first(where: { $0.id == nav.sidecarId }) {
+            AutomationDetailView(
+                sidecar: sidecar,
+                allEvents: automationEvents,
+                initialEditPrompt: nav.openPromptEditor,
+                onRefresh: {
+                    await refreshAutomations()
+                },
+                onDeleted: {
+                    selectedAutomation = nil
+                },
+                onSelectConversation: { cid in
+                    dismiss()
+                    onSelectConversation?(cid)
+                }
+            )
+        } else {
+            Text("任务不存在或已删除")
+                .font(.system(size: 14))
+                .foregroundColor(.secondary)
+        }
+    }
+
+    @ViewBuilder
+    private func applyAutomationDestination<Content: View>(_ content: Content) -> some View {
+        if #available(iOS 17.0, *) {
+            content.navigationDestination(item: $selectedAutomation) { nav in
+                automationDestinationView(for: nav)
+            }
+        } else {
+            content
+                .mgyOnChange(of: selectedAutomation) { _, newValue in
+                    if let newValue {
+                        cachedAutomationNav = newValue
+                    }
+                }
+                .navigationDestination(
+                    isPresented: Binding(
+                        get: { selectedAutomation != nil },
+                        set: { presented in
+                            if !presented {
+                                selectedAutomation = nil
+                            }
                         }
                     )
-                } else {
-                    Text("任务不存在或已删除")
-                        .font(.system(size: 14))
-                        .foregroundColor(.secondary)
+                ) {
+                    if let nav = selectedAutomation ?? cachedAutomationNav {
+                        automationDestinationView(for: nav)
+                    }
                 }
-            }
+        }
+    }
+
+    @ViewBuilder
+    private func applySheetModifiers<Content: View>(_ content: Content) -> some View {
+        content
             .sheet(item: $viewingSkill) { skill in
                 skillDetailSheet(skill)
             }
@@ -211,6 +289,11 @@ public struct McpSkillsSheet: View {
                     }
                 )
             }
+    }
+
+    @ViewBuilder
+    private func applyDialogModifiers<Content: View>(_ content: Content) -> some View {
+        content
             .confirmationDialog(
                 "确认卸载插件？",
                 isPresented: Binding(
@@ -311,38 +394,6 @@ public struct McpSkillsSheet: View {
             } message: {
                 Text(actionErrorMessage ?? "")
             }
-            .task {
-                await loadData()
-            }
-        }
-        .overlay(alignment: .center) {
-            if let msg = noticeToastMessage {
-                HStack(spacing: 8) {
-                    Image(systemName: "info.circle.fill")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundColor(.orange)
-                    Text(msg)
-                        .font(.system(size: 13.5, weight: .medium))
-                        .foregroundColor(.primary)
-                        .lineLimit(2)
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(.ultraThinMaterial)
-                .clipShape(Capsule())
-                .overlay(
-                    Capsule()
-                        .stroke(Color.primary.opacity(0.1), lineWidth: 0.7)
-                )
-                .shadow(color: Color.black.opacity(0.18), radius: 14, x: 0, y: 6)
-                .padding(.horizontal, 24)
-                .allowsHitTesting(false)
-                .transition(.scale(scale: 0.88).combined(with: .opacity))
-            }
-        }
-        .animation(.spring(response: 0.3, dampingFraction: 0.82), value: noticeToastMessage)
-        .presentationDetents([.large])
-        .presentationDragIndicator(.visible)
     }
     
     private var searchPrompt: String {

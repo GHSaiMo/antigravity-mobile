@@ -111,7 +111,7 @@ public struct DiffViewerSheet: View {
             .navigationTitle(file.fileName)
             .navigationBarTitleDisplayMode(.inline)
             .presentationDragIndicator(.visible)
-            .onChange(of: file.diffLines) { _, newLines in
+            .mgyOnChange(of: file.diffLines) { _, newLines in
                 processedLines = Self.processDiffLines(newLines)
             }
         }

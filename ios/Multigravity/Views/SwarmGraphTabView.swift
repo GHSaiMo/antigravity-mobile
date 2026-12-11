@@ -155,7 +155,7 @@ struct SwarmGraphTabView: View {
                 waitDashPhase = -8
             }
         }
-        .onChange(of: hiveModel.beamSeq) { _, newSeq in
+        .mgyOnChange(of: hiveModel.beamSeq) { _, newSeq in
             guard let seq = newSeq, seq != lastAnimatedBeamSeq else { return }
             lastAnimatedBeamSeq = seq
             beamProgress = 0

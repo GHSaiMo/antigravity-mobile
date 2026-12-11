@@ -1,5 +1,5 @@
+import Combine
 import SwiftUI
-import Observation
 
 /// 统一自绘 24×24 矢量图标路径（与 Android / Web 端像素级对齐，替代星形为 Xcode 编译锤子，Bug 对齐昆虫甲虫）。
 enum WorkflowTemplateStyle {
@@ -232,14 +232,13 @@ struct WorkflowVectorIconView: View {
 
 /// 混合模式模板仓库：本地 UserDefaults 毫秒级兜底 + Go 网关跨端同步。
 @MainActor
-@Observable
-public final class WorkflowTemplateStore {
+public final class WorkflowTemplateStore: ObservableObject {
     public static let shared = WorkflowTemplateStore()
     private static let cacheKey = "agy_workflow_templates_v1"
 
-    public private(set) var templates: [WorkflowTemplateRecord]
-    public private(set) var isSyncing = false
-    public var syncError: String?
+    @Published public private(set) var templates: [WorkflowTemplateRecord]
+    @Published public private(set) var isSyncing = false
+    @Published public var syncError: String?
 
     private init() {
         let cached = Self.loadCache() ?? WorkflowTemplateDefaults.all
@@ -365,7 +364,7 @@ public struct WorkflowTemplateSheet: View {
     private static let guideDismissedKey = "agy_wf_quick_guide_dismissed_v1"
 
     @Environment(\.dismiss) private var dismiss
-    @State private var store = WorkflowTemplateStore.shared
+    @ObservedObject private var store = WorkflowTemplateStore.shared
     @State private var isEditing: Bool
     @State private var editorDraft: EditorDraft?
     @State private var showResetConfirm = false
@@ -1331,6 +1330,7 @@ private struct WorkflowTemplateEditorSheet: View {
                         TextEditor(text: $templatePrompt)
                             .font(.system(size: 14))
                             .frame(minHeight: 130)
+                            .scrollContentBackground(.hidden)
                     }
                 } header: {
                     Text("提示词 / 命令模板（必填）")

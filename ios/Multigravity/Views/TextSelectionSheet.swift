@@ -5,6 +5,7 @@ import UIKit
 
 public struct TextSelectionSheet: View {
     @Environment(\.dismiss) var dismiss
+    @ObservedObject private var settings = AppSettings.shared
     public let title: String
     public let content: String
     
@@ -33,7 +34,7 @@ public struct TextSelectionSheet: View {
                 
                 SelectableTextViewRepresentable(
                     text: content,
-                    fontSize: 15.5 * AppSettings.shared.fontSizeScale.bodyScale
+                    fontSize: 15.5 * settings.fontSizeScale.bodyScale
                 )
                     .background(Color(uiColor: .systemBackground))
             }

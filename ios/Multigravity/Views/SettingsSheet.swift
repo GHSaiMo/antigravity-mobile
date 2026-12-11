@@ -11,13 +11,13 @@ public enum SettingsInitialDestination: Hashable, Sendable {
 public struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
-    @State private var settings = AppSettings.shared
-    @State private var gatewayStore = GatewayProfileStore.shared
-    @State private var connectionManager = ConnectionManager.shared
-    @State private var pushManager = PushNotificationManager.shared
-    @State private var aiAssist = AIAssistManager.shared
-    @State private var tipJar = TipJarManager.shared
-    @State private var versionGuard = GatewayVersionGuard.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var gatewayStore = GatewayProfileStore.shared
+    @ObservedObject private var connectionManager = ConnectionManager.shared
+    @ObservedObject private var pushManager = PushNotificationManager.shared
+    @ObservedObject private var aiAssist = AIAssistManager.shared
+    @ObservedObject private var tipJar = TipJarManager.shared
+    @ObservedObject private var versionGuard = GatewayVersionGuard.shared
     @State private var navPath = NavigationPath()
     @State private var hasAppliedInitialDestination: Bool = false
     @State private var showTipJarSheet: Bool = false
@@ -28,7 +28,7 @@ public struct SettingsSheet: View {
     @State private var initialLanAddress: String = ""
     @State private var initialCustomAddress: String = ""
     @State private var openedProfileId: String? = nil
-    @State private var modelCatalog = ModelCatalogStore.shared
+    @ObservedObject private var modelCatalog = ModelCatalogStore.shared
     @State private var showMcpSkillsSheet: Bool = false
     @State private var webSheetURL: IdentifiableURL? = nil
     @State private var showPrivacyPolicySheet: Bool = false
@@ -64,698 +64,15 @@ public struct SettingsSheet: View {
                 if !settingsSearchQuery.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                     settingsSearchResultsSection
                 }
-                // MARK: - 1. 设备配对与鉴权
-                let gwStore = gatewayStore
-                let hostCount = gwStore.profiles.count
-                let activeHostLabel = gwStore.activeProfile?.resolvedDisplayName ?? settings.gatewayPlatformDisplayName
-                let canManageHosts = settings.isPaired && !settings.isDemoMode
-                Section(
-                    header: Text("设备配对"),
-                    footer: Text(
-                        settings.isDemoMode
-                            ? String(localized: "当前为演示模式，数据均为模拟，不会连接任何电脑。")
-                            : (canManageHosts
-                                ? (hostCount > 1
-                                    ? String(localized: "已配对 \(hostCount) 台主机，当前连接「\(activeHostLabel)」。点击上方可查看设备 ID、切换或添加更多电脑主机。", locale: AppUILanguage.westernDigitLocale)
-                                    : String(localized: "管理当前设备与「\(activeHostLabel)」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。"))
-                                : String(localized: "请先完成与电脑端网关的扫码或手动配对。"))
-                    )
-                ) {
-                    if canManageHosts {
-                        NavigationLink {
-                            PairedHostsSettingsView(
-                                onAddGateway: {
-                                    if let onAddGateway {
-                                        onAddGateway()
-                                        dismiss()
-                                    } else {
-                                        dismiss()
-                                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-                                            NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
-                                        }
-                                    }
-                                },
-                                onDismissSettings: {
-                                    dismiss()
-                                }
-                            )
-                        } label: {
-                            HStack(spacing: 8) {
-                                Text("已配对主机")
-                                    .lineLimit(1)
-                                    .layoutPriority(1)
-                                Spacer(minLength: 8)
-                                HStack(spacing: 5) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                        .font(.system(size: 14))
-                                    Text(activeHostLabel)
-                                        .foregroundColor(.secondary)
-                                        .lineLimit(1)
-                                        .truncationMode(.tail)
-                                    if hostCount > 1 {
-                                        Text("\(hostCount)")
-                                            .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
-                                            .foregroundColor(.secondary)
-                                            .padding(.horizontal, 6)
-                                            .padding(.vertical, 1.5)
-                                            .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
-                                            .fixedSize()
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        HStack {
-                            Text("配对状态")
-                            Spacer()
-                            if settings.isPaired {
-                                HStack(spacing: 4) {
-                                    Image(systemName: "checkmark.circle.fill")
-                                        .foregroundColor(.green)
-                                        .font(.system(size: 14))
-                                    Text("演示模式")
-                                        .foregroundColor(.secondary)
-                                        .lineLimit(1)
-                                }
-                            } else {
-                                Text("未配对")
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-
-                    if settings.isPaired {
-                        Button(role: .destructive, action: {
-                            showUnpairAlert = true
-                        }) {
-                            Text(settings.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除设备配对"))
-                        }
-                    }
-                }
-                
-                // MARK: - 2. 网络 (实时连接状态 + 局域网与自定义平铺，主域名后台智能路由)
-                Section(
-                    header: Text("网络"),
-                    footer: Text("配置局域网或自定义节点直连地址（如 Tailscale/VPN/DDNS）。点击「保存」即可保存并立即测速探活。")
-                ) {
-                    NavigationLink {
-                        NetworkDiagnosticsSettingsView(linkMonitor: linkMonitor)
-                    } label: {
-                        NetworkStatusEntryRow(
-                            settings: settings,
-                            connectionManager: connectionManager,
-                            linkMonitor: linkMonitor
-                        )
-                    }
-
-                    // 局域网 (扫码配对默认填写)
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("局域网")
-                            Spacer()
-                            let isLanDirty = normalizeURLString(lanAddress) != (settings.lanServerURL ?? "")
-                            Button(action: saveLanAddress) {
-                                if !isLanDirty && settings.lanServerURL != nil {
-                                    HStack(spacing: 3) {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 10, weight: .bold))
-                                        Text("已保存")
-                                            .font(.system(size: 12, weight: .medium))
-                                    }
-                                    .foregroundColor(.secondary)
-                                } else {
-                                    Text("保存")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(isLanDirty ? .white : Color.accentColor)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 3)
-                                        .background(
-                                            Capsule()
-                                                .fill(isLanDirty ? Color.accentColor : Color.accentColor.opacity(0.12))
-                                        )
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        
-                        TextField("如 http://192.168.1.50:58900", text: $lanAddress)
-                            .font(.system(size: 13, design: .monospaced))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .environment(\.layoutDirection, .leftToRight)
-                            .onSubmit {
-                                saveLanAddress()
-                            }
-                    }
-                    .padding(.vertical, 2)
-                    
-                    // 自定义 (留给用户配置，如 Tailscale)
-                    VStack(alignment: .leading, spacing: 6) {
-                        HStack {
-                            Text("自定义")
-                            Spacer()
-                            let isCustomDirty = normalizeURLString(customAddress) != (settings.customServerURL ?? "")
-                            Button(action: saveCustomAddress) {
-                                if !isCustomDirty && settings.customServerURL != nil {
-                                    HStack(spacing: 3) {
-                                        Image(systemName: "checkmark")
-                                            .font(.system(size: 10, weight: .bold))
-                                        Text("已保存")
-                                            .font(.system(size: 12, weight: .medium))
-                                    }
-                                    .foregroundColor(.secondary)
-                                } else {
-                                    Text("保存")
-                                        .font(.system(size: 12, weight: .semibold))
-                                        .foregroundColor(isCustomDirty ? .white : Color.accentColor)
-                                        .padding(.horizontal, 10)
-                                        .padding(.vertical, 3)
-                                        .background(
-                                            Capsule()
-                                                .fill(isCustomDirty ? Color.accentColor : Color.accentColor.opacity(0.12))
-                                        )
-                                }
-                            }
-                            .buttonStyle(.plain)
-                        }
-                        
-                        TextField("如 http://100.x.x.x:58900", text: $customAddress)
-                            .font(.system(size: 13, design: .monospaced))
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                            .keyboardType(.URL)
-                            .environment(\.layoutDirection, .leftToRight)
-                            .onSubmit {
-                                saveCustomAddress()
-                            }
-                    }
-                    .padding(.vertical, 2)
-                }
-                
-                // MARK: - 3. 模型
-                Section(
-                    header: Text("模型"),
-                    footer: Text(favoriteModelFooter)
-                ) {
-                    favoriteModelPicker(
-                        title: String(localized: "首选模型"),
-                        selection: $settings.favoriteModel1,
-                        onSelect: { selectedID in
-                            modelCatalog.saveFavoriteModels(
-                                favorite1: selectedID,
-                                favorite2: settings.favoriteModel2,
-                                settings: settings,
-                                baseURL: settings.serverURL
-                            )
-                        }
-                    )
-                    favoriteModelPicker(
-                        title: String(localized: "次选模型"),
-                        selection: $settings.favoriteModel2,
-                        onSelect: { selectedID in
-                            modelCatalog.saveFavoriteModels(
-                                favorite1: settings.favoriteModel1,
-                                favorite2: selectedID,
-                                settings: settings,
-                                baseURL: settings.serverURL
-                            )
-                        }
-                    )
-                    if !modelCatalog.orchestratorExecutorOptions.isEmpty {
-                        orchestratorExecutorModelPicker()
-                    }
-                }
-                
-                // MARK: - 4. 扩展与能力
-                Section(
-                    header: Text("扩展与能力"),
-                    footer: Text("配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。")
-                ) {
-                    NavigationLink {
-                        AgentPermissionSettingsView(
-                            confirmedPermissionPreset: $confirmedPermissionPreset,
-                            onApplyPreset: { next in
-                                applyPermissionPreset(next)
-                            }
-                        )
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("Agent 权限模式")
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(PermissionStateResponse.compactChipLabel(forMode: confirmedPermissionPreset))
-                                .font(.subheadline)
-                                .foregroundColor(confirmedPermissionPreset == "turbo" ? .orange : .secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                    }
-                    Button(action: {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        showMcpSkillsSheet = true
-                    }) {
-                        HStack {
-                            Text("MCP 工具与技能看板")
-                                .foregroundColor(.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundColor(.secondary)
-                        }
-                    }
-
-                    NavigationLink {
-                        AIAssistSettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("智能辅助")
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(aiAssist.summaryText)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                    }
-                }
-                
-                // MARK: - 4b. 通知与实时活动
-                Section(
-                    header: Text("通知与实时活动"),
-                    footer: Text("在锁屏、通知中心与灵动岛接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。")
-                ) {
-                    if settings.isDemoMode {
-                        HStack {
-                            Text("推送通知")
-                            Spacer()
-                            Text("配对网关后可用")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                        }
-                    } else if pushManager.authorizationStatus == .denied {
-                        Button {
-                            if let url = URL(string: UIApplication.openSettingsURLString) {
-                                UIApplication.shared.open(url)
-                            }
-                        } label: {
-                            HStack {
-                                Text("推送通知")
-                                    .foregroundColor(.primary)
-                                Spacer()
-                                Text("前往系统设置开启")
-                                    .font(.subheadline)
-                                    .foregroundColor(.indigo)
-                            }
-                        }
-                    } else if pushManager.authorizationStatus == .notDetermined {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            Task {
-                                _ = await pushManager.requestAuthorizationAndRegister()
-                            }
-                        } label: {
-                            HStack {
-                                Text("开启推送通知")
-                                Spacer()
-                                Text("未开启")
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    } else {
-                        Toggle("推送通知", isOn: $settings.enablePushNotifications)
-                            .onChange(of: settings.enablePushNotifications) { _, enabled in
-                                UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                                if enabled {
-                                    pushManager.syncAllTokensIfPaired(force: true)
-                                } else {
-                                    pushManager.syncPreferencesWithGateway()
-                                }
-                            }
-                    }
-
-                    Toggle(isOn: $settings.enableLiveActivities) {
-                        Text("灵动岛与实时活动")
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.84)
-                    }
-                        .onChange(of: settings.enableLiveActivities) { _, enabled in
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            if !enabled {
-                                ActivityManager.shared.endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
-                            }
-                            pushManager.syncPreferencesWithGateway()
-                        }
-
-                    NavigationLink {
-                        NotificationAlertsSettingsView()
-                    } label: {
-                        HStack {
-                            Text("提醒内容")
-                            Spacer()
-                            Text(pushManager.alertPreferencesSummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-
-                    NavigationLink {
-                        NotificationSoundSettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("通知提示音")
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.88)
-                                .layoutPriority(1)
-                            Spacer(minLength: 6)
-                            Text(notificationSoundSummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.68)
-                                .allowsTightening(true)
-                        }
-                    }
-                }
-                
-                // MARK: - 5. 外观与界面
-                Section(
-                    header: Text("外观与界面"),
-                    footer: Text("调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。")
-                ) {
-                    Picker("外观模式", selection: $settings.themeMode) {
-                        Text("跟随系统").tag("system")
-                        Text("浅色").tag("light")
-                        Text("深色").tag("dark")
-                    }
-                    .pickerStyle(.segmented)
-                    .onChange(of: settings.themeMode) { _, _ in
-                        settings.applyAppearance()
-                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-
-                    Picker("字号缩放", selection: $settings.fontSizeScale) {
-                        ForEach(AppSettings.FontSizeScale.allCases) { scale in
-                            Text(scale.displayName).tag(scale)
-                        }
-                    }
-                    .pickerStyle(.menu)
-                    .onChange(of: settings.fontSizeScale) { _, _ in
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    }
-
-                    NavigationLink {
-                        HomeListSettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("首页界面")
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(homeListSummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                    }
-
-                    NavigationLink {
-                        ChatInterfaceSettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("对话界面")
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(chatInterfaceSummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                    }
-
-                    NavigationLink {
-                        InputInteractionSettingsView()
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("输入与交互")
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            Text(inputInteractionSummary)
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                        }
-                    }
-                }
-
-                // MARK: - 6. 手势与使用技巧
-                Section(
-                    header: Text("手势与使用技巧"),
-                    footer: Text("掌握常用快捷手势与界面隐蔽功能，大幅提升移动端操作效率。")
-                ) {
-                    NavigationLink {
-                        TipsAndGesturesGuideView()
-                    } label: {
-                        Label {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("功能速查与手势指南")
-                                    .font(.body)
-                                Text("会话手势、模型轮换、文件夹过滤、工具看板等")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        } icon: {
-                            Image(systemName: "lightbulb.fill")
-                                .foregroundColor(.orange)
-                        }
-                    }
-                }
-
-                // MARK: - 7. 文件与存储（一级页仅保留「当前本地缓存」二级入口与「清空本地缓存」）
-                Section(
-                    header: Text("文件与存储"),
-                    footer: Text("管理附件预览/下载体积限额与本地滚动缓存策略。")
-                ) {
-                    NavigationLink {
-                        FilesAndStorageSettingsView(
-                            maxPreviewMB: $maxPreviewMB,
-                            maxDownloadMB: $maxDownloadMB,
-                            localCacheBytes: $localCacheBytes
-                        )
-                    } label: {
-                        HStack(spacing: 8) {
-                            Text("当前本地缓存")
-                                .lineLimit(1)
-                                .layoutPriority(1)
-                            Spacer(minLength: 8)
-                            if let bytes = localCacheBytes {
-                                Text(AppUILanguage.formatByteCount(bytes))
-                                    .font(.subheadline)
-                                    .foregroundColor(.secondary)
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                            }
-                        }
-                    }
-
-                    Button(role: .destructive, action: {
-                        showClearCacheAlert = true
-                    }) {
-                        Text("清空本地缓存")
-                    }
-                }
-                
-                // MARK: - 8. 关于
-                Section(header: Text("关于")) {
-                    HStack {
-                        Text("应用名称")
-                        Spacer()
-                        Text("Multigravity")
-                            .foregroundColor(.secondary)
-                    }
-                    HStack {
-                        Text("版本")
-                        Spacer()
-                        Text(versionGuard.clientVersionDisplay)
-                            .foregroundColor(.secondary)
-                    }
-                    if settings.isPaired && !settings.isDemoMode {
-                        let gwBehind = versionGuard.activeMismatch != nil
-                        let anyHostUpdate = (desktopUpdateStatus?.hasUpdate == true) || (gatewayUpdateStatus?.hasUpdate == true) || gwBehind
-                        let hasHostStatus = (desktopUpdateStatus != nil) || (gatewayUpdateStatus != nil)
-                        NavigationLink(value: SettingsInitialDestination.hostUpdates) {
-                            HStack(spacing: 6) {
-                                Text("宿主机更新")
-                                Spacer()
-                                if gwBehind {
-                                    Text("版本落后")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.orange)
-                                        .clipShape(Capsule())
-                                } else if anyHostUpdate {
-                                    Text("有新版")
-                                        .font(.system(size: 10.5, weight: .semibold))
-                                        .foregroundColor(.white)
-                                        .padding(.horizontal, 6)
-                                        .padding(.vertical, 2)
-                                        .background(Color.indigo)
-                                        .clipShape(Capsule())
-                                } else if hasHostStatus {
-                                    Text("已是最新")
-                                        .font(.subheadline)
-                                        .foregroundColor(.secondary)
-                                }
-                            }
-                        }
-                    }
-                    if !settings.isDemoMode {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            if let url = URL(string: "https://apps.apple.com/app/id6835508934?action=write-review") {
-                                openURL(url)
-                            }
-                        } label: {
-                            HStack {
-                                Text("在 App Store 评分")
-                                    .foregroundColor(.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-                                Spacer(minLength: 8)
-                                Image(systemName: "star")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                    if tipJar.hasAvailableProducts {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            showTipJarSheet = true
-                        } label: {
-                            HStack {
-                                Text("支持 Multigravity")
-                                    .foregroundColor(.primary)
-                                    .lineLimit(1)
-                                    .minimumScaleFactor(0.85)
-                                Spacer(minLength: 8)
-                                Image(systemName: "cup.and.saucer")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                    if let shareURL = appShareURL {
-                        Button {
-                            UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                            NativeSharePresenter.shareURL(
-                                shareURL,
-                                title: "Multigravity",
-                                subject: "Multigravity",
-                                message: appShareMessage,
-                                icon: UIImage(named: "AppLogo")
-                            )
-                        } label: {
-                            HStack {
-                                Text("分享此应用")
-                                    .foregroundColor(.primary)
-                                Spacer()
-                                Image(systemName: "square.and.arrow.up")
-                                    .font(.caption)
-                                    .foregroundColor(.secondary)
-                            }
-                        }
-                    }
-                    let isSimplifiedChinese = AppUILanguage.current == .zhHans
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        if isSimplifiedChinese {
-                            if let url = URL(string: "https://multigravity.app/wechat") {
-                                webSheetURL = IdentifiableURL(url: url)
-                            }
-                        } else if let url = URL(string: "https://t.me/mgyapp") {
-                            openURL(url)
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("社区与反馈")
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                            Spacer(minLength: 8)
-                            Text(verbatim: isSimplifiedChinese ? "微信群" : "Telegram")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .fixedSize()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    Button {
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        if let url = URL(string: "https://github.com/GHSaiMo/antigravity-mobile") {
-                            openURL(url)
-                        }
-                    } label: {
-                        HStack(spacing: 6) {
-                            Text("支持与源代码")
-                                .foregroundColor(.primary)
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.85)
-                            Spacer(minLength: 8)
-                            Text("GitHub")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                                .fixedSize()
-                            Image(systemName: "arrow.up.right.square")
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    Button {
-                        showPrivacyPolicySheet = true
-                    } label: {
-                        HStack {
-                            Text("隐私政策")
-                                .foregroundColor(.primary)
-                            Spacer()
-                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                    Button {
-                        showLicensesSheet = true
-                    } label: {
-                        HStack {
-                            Text("开源许可")
-                                .foregroundColor(.primary)
-                            Spacer()
-                            Text("MIT")
-                                .font(.subheadline)
-                                .foregroundColor(.secondary)
-                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
-                                .font(.caption)
-                                .foregroundColor(.secondary)
-                        }
-                    }
-                }
+                pairingSection
+                networkSection
+                modelsSection
+                extensionsSection
+                notificationsSection
+                appearanceSection
+                tipsSection
+                filesAndStorageSection
+                aboutSection
             }
             .searchable(text: $settingsSearchQuery, placement: .navigationBarDrawer(displayMode: .automatic), prompt: Text("搜索设置项…"))
             .navigationTitle("设置")
@@ -797,7 +114,7 @@ public struct SettingsSheet: View {
             permissionPreset = normCached
             confirmedPermissionPreset = normCached
         }
-        .onChange(of: settings.lanServerURL) { _, newValue in
+        .mgyOnChange(of: settings.lanServerURL) { _, newValue in
             guard openedProfileId == GatewayProfileStore.shared.activeProfileId else { return }
             if normalizeURLString(lanAddress) == initialLanAddress {
                 let updated = newValue ?? ""
@@ -805,7 +122,7 @@ public struct SettingsSheet: View {
                 initialLanAddress = normalizeURLString(updated)
             }
         }
-        .onChange(of: settings.customServerURL) { _, newValue in
+        .mgyOnChange(of: settings.customServerURL) { _, newValue in
             guard openedProfileId == GatewayProfileStore.shared.activeProfileId else { return }
             if normalizeURLString(customAddress) == initialCustomAddress {
                 let updated = newValue ?? ""
@@ -978,6 +295,730 @@ public struct SettingsSheet: View {
         }
     }
 
+    // MARK: - 1. 设备配对与鉴权
+
+    private var pairingSection: some View {
+        let gwStore = gatewayStore
+        let hostCount = gwStore.profiles.count
+        let activeHostLabel = gwStore.activeProfile?.resolvedDisplayName ?? settings.gatewayPlatformDisplayName
+        let canManageHosts = settings.isPaired && !settings.isDemoMode
+        return Section(
+            header: Text("设备配对"),
+            footer: Text(
+                settings.isDemoMode
+                    ? String(localized: "当前为演示模式，数据均为模拟，不会连接任何电脑。")
+                    : (canManageHosts
+                        ? (hostCount > 1
+                            ? String(localized: "已配对 \(hostCount) 台主机，当前连接「\(activeHostLabel)」。点击上方可查看设备 ID、切换或添加更多电脑主机。", locale: AppUILanguage.westernDigitLocale)
+                            : String(localized: "管理当前设备与「\(activeHostLabel)」的配对状态。点击上方可查看设备 ID、切换或添加更多电脑主机。"))
+                        : String(localized: "请先完成与电脑端网关的扫码或手动配对。"))
+            )
+        ) {
+            if canManageHosts {
+                NavigationLink {
+                    PairedHostsSettingsView(
+                        onAddGateway: {
+                            if let onAddGateway {
+                                onAddGateway()
+                                dismiss()
+                            } else {
+                                dismiss()
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                                    NotificationCenter.default.post(name: .requestAddGatewayFromSettings, object: nil)
+                                }
+                            }
+                        },
+                        onDismissSettings: {
+                            dismiss()
+                        }
+                    )
+                } label: {
+                    HStack(spacing: 8) {
+                        Text("已配对主机")
+                            .lineLimit(1)
+                            .layoutPriority(1)
+                        Spacer(minLength: 8)
+                        HStack(spacing: 5) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.green)
+                                .font(.system(size: 14))
+                            Text(activeHostLabel)
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.tail)
+                            if hostCount > 1 {
+                                Text("\(hostCount)")
+                                    .font(.system(size: 11.5, weight: .semibold).monospacedDigit())
+                                    .foregroundColor(.secondary)
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 1.5)
+                                    .background(Color(uiColor: .tertiarySystemFill), in: Capsule())
+                                    .fixedSize()
+                            }
+                        }
+                    }
+                }
+            } else {
+                HStack {
+                    Text("配对状态")
+                    Spacer()
+                    if settings.isPaired {
+                        HStack(spacing: 4) {
+                            Image(systemName: "checkmark.circle.fill")
+                                .foregroundColor(.green)
+                                .font(.system(size: 14))
+                            Text("演示模式")
+                                .foregroundColor(.secondary)
+                                .lineLimit(1)
+                        }
+                    } else {
+                        Text("未配对")
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+
+            if settings.isPaired {
+                Button(role: .destructive, action: {
+                    showUnpairAlert = true
+                }) {
+                    Text(settings.isDemoMode ? String(localized: "退出演示模式") : String(localized: "解除设备配对"))
+                }
+            }
+        }
+    }
+
+    // MARK: - 2. 网络 (实时连接状态 + 局域网与自定义平铺，主域名后台智能路由)
+
+    private var networkSection: some View {
+        Section(
+            header: Text("网络"),
+            footer: Text("配置局域网或自定义节点直连地址（如 Tailscale/VPN/DDNS）。点击「保存」即可保存并立即测速探活。")
+        ) {
+            NavigationLink {
+                NetworkDiagnosticsSettingsView(linkMonitor: linkMonitor)
+            } label: {
+                NetworkStatusEntryRow(
+                    settings: settings,
+                    connectionManager: connectionManager,
+                    linkMonitor: linkMonitor
+                )
+            }
+
+            // 局域网 (扫码配对默认填写)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("局域网")
+                    Spacer()
+                    let isLanDirty = normalizeURLString(lanAddress) != (settings.lanServerURL ?? "")
+                    Button(action: saveLanAddress) {
+                        if !isLanDirty && settings.lanServerURL != nil {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text("已保存")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .foregroundColor(.secondary)
+                        } else {
+                            Text("保存")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(isLanDirty ? .white : Color.accentColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule()
+                                        .fill(isLanDirty ? Color.accentColor : Color.accentColor.opacity(0.12))
+                                )
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                TextField("如 http://192.168.1.50:58900", text: $lanAddress)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .onSubmit {
+                        saveLanAddress()
+                    }
+            }
+            .padding(.vertical, 2)
+
+            // 自定义 (留给用户配置，如 Tailscale)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text("自定义")
+                    Spacer()
+                    let isCustomDirty = normalizeURLString(customAddress) != (settings.customServerURL ?? "")
+                    Button(action: saveCustomAddress) {
+                        if !isCustomDirty && settings.customServerURL != nil {
+                            HStack(spacing: 3) {
+                                Image(systemName: "checkmark")
+                                    .font(.system(size: 10, weight: .bold))
+                                Text("已保存")
+                                    .font(.system(size: 12, weight: .medium))
+                            }
+                            .foregroundColor(.secondary)
+                        } else {
+                            Text("保存")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundColor(isCustomDirty ? .white : Color.accentColor)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 3)
+                                .background(
+                                    Capsule()
+                                        .fill(isCustomDirty ? Color.accentColor : Color.accentColor.opacity(0.12))
+                                )
+                        }
+                    }
+                    .buttonStyle(.plain)
+                }
+
+                TextField("如 http://100.x.x.x:58900", text: $customAddress)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .keyboardType(.URL)
+                    .environment(\.layoutDirection, .leftToRight)
+                    .onSubmit {
+                        saveCustomAddress()
+                    }
+            }
+            .padding(.vertical, 2)
+        }
+    }
+
+    // MARK: - 3. 模型
+
+    private var modelsSection: some View {
+        Section(
+            header: Text("模型"),
+            footer: Text(favoriteModelFooter)
+        ) {
+            favoriteModelPicker(
+                title: String(localized: "首选模型"),
+                selection: $settings.favoriteModel1,
+                onSelect: { selectedID in
+                    modelCatalog.saveFavoriteModels(
+                        favorite1: selectedID,
+                        favorite2: settings.favoriteModel2,
+                        settings: settings,
+                        baseURL: settings.serverURL
+                    )
+                }
+            )
+            favoriteModelPicker(
+                title: String(localized: "次选模型"),
+                selection: $settings.favoriteModel2,
+                onSelect: { selectedID in
+                    modelCatalog.saveFavoriteModels(
+                        favorite1: settings.favoriteModel1,
+                        favorite2: selectedID,
+                        settings: settings,
+                        baseURL: settings.serverURL
+                    )
+                }
+            )
+            if !modelCatalog.orchestratorExecutorOptions.isEmpty {
+                orchestratorExecutorModelPicker()
+            }
+        }
+    }
+
+    // MARK: - 4. 扩展与能力
+
+    private var extensionsSection: some View {
+        Section(
+            header: Text("扩展与能力"),
+            footer: Text("配置 Agent 权限模式、查看 MCP 工具与技能，并按需开启智能翻译、提示词建议与压缩后上下文回灌。")
+        ) {
+            NavigationLink {
+                AgentPermissionSettingsView(
+                    confirmedPermissionPreset: $confirmedPermissionPreset,
+                    onApplyPreset: { next in
+                        applyPermissionPreset(next)
+                    }
+                )
+            } label: {
+                HStack(spacing: 8) {
+                    Text("Agent 权限模式")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Text(PermissionStateResponse.compactChipLabel(forMode: confirmedPermissionPreset))
+                        .font(.subheadline)
+                        .foregroundColor(confirmedPermissionPreset == "turbo" ? .orange : .secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+            Button(action: {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                showMcpSkillsSheet = true
+            }) {
+                HStack {
+                    Text("MCP 工具与技能看板")
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundColor(.secondary)
+                }
+            }
+
+            NavigationLink {
+                AIAssistSettingsView()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("智能辅助")
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Text(aiAssist.summaryText)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+        }
+    }
+
+    // MARK: - 4b. 通知与实时活动
+
+    private var notificationsSection: some View {
+        Section(
+            header: Text("通知与实时活动"),
+            footer: Text("在锁屏、通知中心与灵动岛接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。")
+        ) {
+            if settings.isDemoMode {
+                HStack {
+                    Text("推送通知")
+                    Spacer()
+                    Text("配对网关后可用")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                }
+            } else if pushManager.authorizationStatus == .denied {
+                Button {
+                    if let url = URL(string: UIApplication.openSettingsURLString) {
+                        UIApplication.shared.open(url)
+                    }
+                } label: {
+                    HStack {
+                        Text("推送通知")
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Text("前往系统设置开启")
+                            .font(.subheadline)
+                            .foregroundColor(.indigo)
+                    }
+                }
+            } else if pushManager.authorizationStatus == .notDetermined {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    Task {
+                        _ = await pushManager.requestAuthorizationAndRegister()
+                    }
+                } label: {
+                    HStack {
+                        Text("开启推送通知")
+                        Spacer()
+                        Text("未开启")
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            } else {
+                Toggle("推送通知", isOn: $settings.enablePushNotifications)
+                    .mgyOnChange(of: settings.enablePushNotifications) { _, enabled in
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        if enabled {
+                            pushManager.syncAllTokensIfPaired(force: true)
+                        } else {
+                            pushManager.syncPreferencesWithGateway()
+                        }
+                    }
+            }
+
+            Toggle(isOn: $settings.enableLiveActivities) {
+                Text("灵动岛与实时活动")
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.84)
+            }
+            .mgyOnChange(of: settings.enableLiveActivities) { _, enabled in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if !enabled {
+                    if #available(iOS 16.1, *) {
+                        ActivityManager.shared.endAllActivities(finalStatus: "CANCELLED", dismissalPolicy: .immediate)
+                    }
+                }
+                pushManager.syncPreferencesWithGateway()
+            }
+
+            NavigationLink {
+                NotificationAlertsSettingsView()
+            } label: {
+                HStack {
+                    Text("提醒内容")
+                    Spacer()
+                    Text(pushManager.alertPreferencesSummary)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                }
+            }
+
+            NavigationLink {
+                NotificationSoundSettingsView()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("通知提示音")
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.88)
+                        .layoutPriority(1)
+                    Spacer(minLength: 6)
+                    Text(notificationSoundSummary)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.68)
+                        .allowsTightening(true)
+                }
+            }
+        }
+    }
+
+    // MARK: - 5. 外观与界面
+
+    private var appearanceSection: some View {
+        Section(
+            header: Text("外观与界面"),
+            footer: Text("调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。")
+        ) {
+            Picker("外观模式", selection: $settings.themeMode) {
+                Text("跟随系统").tag("system")
+                Text("浅色").tag("light")
+                Text("深色").tag("dark")
+            }
+            .pickerStyle(.segmented)
+            .mgyOnChange(of: settings.themeMode) { _, _ in
+                settings.applyAppearance()
+                if #available(iOS 16.1, *) {
+                    ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+
+            Picker("字号缩放", selection: $settings.fontSizeScale) {
+                ForEach(AppSettings.FontSizeScale.allCases) { scale in
+                    Text(scale.displayName).tag(scale)
+                }
+            }
+            .pickerStyle(.menu)
+            .mgyOnChange(of: settings.fontSizeScale) { _, _ in
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            }
+
+            NavigationLink {
+                HomeListSettingsView()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("首页界面")
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Text(homeListSummary)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+
+            NavigationLink {
+                ChatInterfaceSettingsView()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("对话界面")
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Text(chatInterfaceSummary)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+
+            NavigationLink {
+                InputInteractionSettingsView()
+            } label: {
+                HStack(spacing: 8) {
+                    Text("输入与交互")
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    Text(inputInteractionSummary)
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                }
+            }
+        }
+    }
+
+    // MARK: - 6. 手势与使用技巧
+
+    private var tipsSection: some View {
+        Section(
+            header: Text("手势与使用技巧"),
+            footer: Text("掌握常用快捷手势与界面隐蔽功能，大幅提升移动端操作效率。")
+        ) {
+            NavigationLink {
+                TipsAndGesturesGuideView()
+            } label: {
+                Label {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("功能速查与手势指南")
+                            .font(.body)
+                        Text("会话手势、模型轮换、文件夹过滤、工具看板等")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                } icon: {
+                    Image(systemName: "lightbulb.fill")
+                        .foregroundColor(.orange)
+                }
+            }
+        }
+    }
+
+    // MARK: - 7. 文件与存储（一级页仅保留「当前本地缓存」二级入口与「清空本地缓存」）
+
+    private var filesAndStorageSection: some View {
+        Section(
+            header: Text("文件与存储"),
+            footer: Text("管理附件预览/下载体积限额与本地滚动缓存策略。")
+        ) {
+            NavigationLink {
+                FilesAndStorageSettingsView(
+                    maxPreviewMB: $maxPreviewMB,
+                    maxDownloadMB: $maxDownloadMB,
+                    localCacheBytes: $localCacheBytes
+                )
+            } label: {
+                HStack(spacing: 8) {
+                    Text("当前本地缓存")
+                        .lineLimit(1)
+                        .layoutPriority(1)
+                    Spacer(minLength: 8)
+                    if let bytes = localCacheBytes {
+                        Text(AppUILanguage.formatByteCount(bytes))
+                            .font(.subheadline)
+                            .foregroundColor(.secondary)
+                            .monospacedDigit()
+                            .lineLimit(1)
+                    }
+                }
+            }
+
+            Button(role: .destructive, action: {
+                showClearCacheAlert = true
+            }) {
+                Text("清空本地缓存")
+            }
+        }
+    }
+
+    // MARK: - 8. 关于
+
+    private var aboutSection: some View {
+        Section(header: Text("关于")) {
+            HStack {
+                Text("应用名称")
+                Spacer()
+                Text("Multigravity")
+                    .foregroundColor(.secondary)
+            }
+            HStack {
+                Text("版本")
+                Spacer()
+                Text(versionGuard.clientVersionDisplay)
+                    .foregroundColor(.secondary)
+            }
+            if settings.isPaired && !settings.isDemoMode {
+                let gwBehind = versionGuard.activeMismatch != nil
+                let anyHostUpdate = (desktopUpdateStatus?.hasUpdate == true) || (gatewayUpdateStatus?.hasUpdate == true) || gwBehind
+                let hasHostStatus = (desktopUpdateStatus != nil) || (gatewayUpdateStatus != nil)
+                NavigationLink(value: SettingsInitialDestination.hostUpdates) {
+                    HStack(spacing: 6) {
+                        Text("宿主机更新")
+                        Spacer()
+                        if gwBehind {
+                            Text("版本落后")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.orange)
+                                .clipShape(Capsule())
+                        } else if anyHostUpdate {
+                            Text("有新版")
+                                .font(.system(size: 10.5, weight: .semibold))
+                                .foregroundColor(.white)
+                                .padding(.horizontal, 6)
+                                .padding(.vertical, 2)
+                                .background(Color.indigo)
+                                .clipShape(Capsule())
+                        } else if hasHostStatus {
+                            Text("已是最新")
+                                .font(.subheadline)
+                                .foregroundColor(.secondary)
+                        }
+                    }
+                }
+            }
+            if !settings.isDemoMode {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    if let url = URL(string: "https://apps.apple.com/app/id6835508934?action=write-review") {
+                        openURL(url)
+                    }
+                } label: {
+                    HStack {
+                        Text("在 App Store 评分")
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 8)
+                        Image(systemName: "star")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            if tipJar.hasAvailableProducts {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    showTipJarSheet = true
+                } label: {
+                    HStack {
+                        Text("支持 Multigravity")
+                            .foregroundColor(.primary)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                        Spacer(minLength: 8)
+                        Image(systemName: "cup.and.saucer")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            if let shareURL = appShareURL {
+                Button {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    NativeSharePresenter.shareURL(
+                        shareURL,
+                        title: "Multigravity",
+                        subject: "Multigravity",
+                        message: appShareMessage,
+                        icon: UIImage(named: "AppLogo")
+                    )
+                } label: {
+                    HStack {
+                        Text("分享此应用")
+                            .foregroundColor(.primary)
+                        Spacer()
+                        Image(systemName: "square.and.arrow.up")
+                            .font(.caption)
+                            .foregroundColor(.secondary)
+                    }
+                }
+            }
+            let isSimplifiedChinese = AppUILanguage.current == .zhHans
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if isSimplifiedChinese {
+                    if let url = URL(string: "https://multigravity.app/wechat") {
+                        webSheetURL = IdentifiableURL(url: url)
+                    }
+                } else if let url = URL(string: "https://t.me/mgyapp") {
+                    openURL(url)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("社区与反馈")
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 8)
+                    Text(verbatim: isSimplifiedChinese ? "微信群" : "Telegram")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .fixedSize()
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            Button {
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                if let url = URL(string: "https://github.com/GHSaiMo/antigravity-mobile") {
+                    openURL(url)
+                }
+            } label: {
+                HStack(spacing: 6) {
+                    Text("支持与源代码")
+                        .foregroundColor(.primary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.85)
+                    Spacer(minLength: 8)
+                    Text("GitHub")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                        .fixedSize()
+                    Image(systemName: "arrow.up.right.square")
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            Button {
+                showPrivacyPolicySheet = true
+            } label: {
+                HStack {
+                    Text("隐私政策")
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+            Button {
+                showLicensesSheet = true
+            } label: {
+                HStack {
+                    Text("开源许可")
+                        .foregroundColor(.primary)
+                    Spacer()
+                    Text("MIT")
+                        .font(.subheadline)
+                        .foregroundColor(.secondary)
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
+                        .font(.caption)
+                        .foregroundColor(.secondary)
+                }
+            }
+        }
+    }
+
     private func normalizeURLString(_ raw: String) -> String {
         let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         guard !trimmed.isEmpty else { return "" }
@@ -1131,14 +1172,33 @@ private struct NetworkStatusSummaryRowContent: View, Equatable {
     }
 }
 
+private struct ObservedEventsMonitorBridge<Content: View>: View {
+    @ObservedObject var monitor: ConversationEventsClient
+    @ViewBuilder let content: (ConversationEventsClient) -> Content
+
+    var body: some View {
+        content(monitor)
+    }
+}
+
 private struct NetworkStatusEntryRow: View {
-    let settings: AppSettings
-    let connectionManager: ConnectionManager
+    @ObservedObject var settings: AppSettings
+    @ObservedObject var connectionManager: ConnectionManager
     let linkMonitor: ConversationEventsClient?
 
     var body: some View {
+        if let monitor = linkMonitor {
+            ObservedEventsMonitorBridge(monitor: monitor) { _ in
+                entryContent
+            }
+        } else {
+            entryContent
+        }
+    }
+
+    private var entryContent: some View {
         let dates = nextTransitionDates()
-        TimelineView(.explicit(dates)) { context in
+        return TimelineView(.explicit(dates)) { context in
             NetworkStatusSummaryRowContent(summary: resolvedSummary(at: context.date))
                 .equatable()
         }
@@ -1246,8 +1306,8 @@ private struct NetworkCandidateRowModel: Identifiable {
 
 private struct NetworkDiagnosticsSettingsView: View {
     @Environment(\.openURL) private var openURL
-    @State private var settings = AppSettings.shared
-    @State private var connectionManager = ConnectionManager.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var connectionManager = ConnectionManager.shared
     let linkMonitor: ConversationEventsClient?
 
     @State private var isReconnecting = false
@@ -1824,9 +1884,9 @@ private struct NetworkDiagnosticsSettingsView: View {
 // MARK: - 提醒内容二级页
 
 private struct NotificationAlertsSettingsView: View {
-    @State private var pushManager = PushNotificationManager.shared
-    @State private var settings = AppSettings.shared
-    @State private var pushChannelsStore = ExternalPushChannelsStore.shared
+    @ObservedObject private var pushManager = PushNotificationManager.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var pushChannelsStore = ExternalPushChannelsStore.shared
 
     private static let presetDesktopIdleSeconds: [Int] = [30, 60, 120, 300, 600]
 
@@ -2062,9 +2122,11 @@ private struct NotificationAlertsSettingsView: View {
                     }
                     .pickerStyle(.segmented)
                     .labelsHidden()
-                    .onChange(of: settings.liveActivitySummaryVisibility) { _, _ in
+                    .mgyOnChange(of: settings.liveActivitySummaryVisibility) { _, _ in
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                        ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                        if #available(iOS 16.1, *) {
+                            ActivityManager.shared.refreshActiveActivitiesForDisplayPreference()
+                        }
                     }
                 }
                 .padding(.vertical, 2)
@@ -2134,7 +2196,7 @@ private struct NotificationAlertsSettingsView: View {
 }
 
 private struct DesktopApprovalStrategySettingsView: View {
-    @State private var pushManager = PushNotificationManager.shared
+    @ObservedObject private var pushManager = PushNotificationManager.shared
 
     private struct StrategyOption: Identifiable {
         let id: String
@@ -2319,8 +2381,8 @@ private extension LiveActivitySummaryVisibility {
 // MARK: - 通知提示音二级页
 
 private struct NotificationSoundSettingsView: View {
-    @State private var settings = AppSettings.shared
-    @State private var pushManager = PushNotificationManager.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var pushManager = PushNotificationManager.shared
 
     var body: some View {
         Form {
@@ -2471,7 +2533,7 @@ private func settingsDisplayToggle(
 }
 
 private struct FilesAndStorageSettingsView: View {
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
     @Binding var maxPreviewMB: Int
     @Binding var maxDownloadMB: Int
     @Binding var localCacheBytes: Int64?
@@ -2490,7 +2552,7 @@ private struct FilesAndStorageSettingsView: View {
                         Text("200 MB (仅局域网)").tag(200)
                         Text("500 MB (仅局域网)").tag(500)
                     }
-                    .onChange(of: maxPreviewMB) { _, newValue in
+                    .mgyOnChange(of: maxPreviewMB) { _, newValue in
                         guard let gwUrl = settings.gatewayURL else { return }
                         Task {
                             if let updated = try? await APIClient.shared.updateFileTransferLimits(maxPreviewMB: newValue, baseURL: gwUrl) {
@@ -2510,7 +2572,7 @@ private struct FilesAndStorageSettingsView: View {
                         Text("2 GB (仅局域网)").tag(2048)
                         Text("不限制 (仅局域网)").tag(0)
                     }
-                    .onChange(of: maxDownloadMB) { _, newValue in
+                    .mgyOnChange(of: maxDownloadMB) { _, newValue in
                         guard let gwUrl = settings.gatewayURL else { return }
                         Task {
                             if let updated = try? await APIClient.shared.updateFileTransferLimits(maxDownloadMB: newValue, baseURL: gwUrl) {
@@ -2572,8 +2634,8 @@ private struct FilesAndStorageSettingsView: View {
 // MARK: - 首页界面二级页
 
 private struct HomeListSettingsView: View {
-    @State private var settings = AppSettings.shared
-    @State private var gatewayStore = GatewayProfileStore.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var gatewayStore = GatewayProfileStore.shared
 
     var body: some View {
         let isMultiHost = gatewayStore.profiles.count > 1 && !settings.isDemoMode
@@ -2631,7 +2693,7 @@ private struct HomeListSettingsView: View {
 // MARK: - 对话界面二级页
 
 private struct ChatInterfaceSettingsView: View {
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
 
     var body: some View {
         Form {
@@ -2648,7 +2710,7 @@ private struct ChatInterfaceSettingsView: View {
                     Text("底部任务栏").tag(false)
                 }
                 .pickerStyle(.segmented)
-                .onChange(of: settings.useFloatingOverviewHub) { _, _ in
+                .mgyOnChange(of: settings.useFloatingOverviewHub) { _, _ in
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
             }
@@ -2705,7 +2767,7 @@ private struct ChatInterfaceSettingsView: View {
                         .labelsHidden()
                     }
                 }
-                .onChange(of: settings.modelPickerQuotaWeekly) { _, _ in
+                .mgyOnChange(of: settings.modelPickerQuotaWeekly) { _, _ in
                     UIImpactFeedbackGenerator(style: .light).impactOccurred()
                 }
                 .disabled(!settings.modelPickerQuotaEnabled)
@@ -2720,7 +2782,7 @@ private struct ChatInterfaceSettingsView: View {
 // MARK: - 输入与交互二级页
 
 private struct InputInteractionSettingsView: View {
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
     @State private var isSyncingQueueMerge = false
 
     private var voiceModeBinding: Binding<Bool> {
@@ -3336,7 +3398,7 @@ private struct OpenSourceLicensesSheet: View {
 }
 
 private struct AgentPermissionSettingsView: View {
-    @Bindable var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
     @Binding var confirmedPermissionPreset: String
     @State private var showTurboConfirm = false
     let onApplyPreset: (String) -> Void
@@ -3435,8 +3497,8 @@ private struct AgentPermissionSettingsView: View {
 // MARK: - 已配对主机二级管理页
 
 private struct PairedHostsSettingsView: View {
-    @State private var store = GatewayProfileStore.shared
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var store = GatewayProfileStore.shared
+    @ObservedObject private var settings = AppSettings.shared
     let onAddGateway: () -> Void
     let onDismissSettings: () -> Void
 

@@ -1,9 +1,9 @@
+import Combine
 import SwiftUI
 
 /// 新建对话 2×2 快捷指令仓库：本地 UserDefaults 毫秒级兜底 + Go 网关 `/gateway/launchpad-shortcuts` 跨端同步。
 @MainActor
-@Observable
-public final class LaunchpadShortcutsStore {
+public final class LaunchpadShortcutsStore: ObservableObject {
     public static let shared = LaunchpadShortcutsStore()
     public static let maxSlots = 4
     private static let cacheKey = "mgy_launchpad_shortcuts_v1"
@@ -14,10 +14,10 @@ public final class LaunchpadShortcutsStore {
         case full
     }
 
-    public private(set) var customized: Bool = false
-    public private(set) var items: [LaunchpadShortcutItem] = []
-    public private(set) var isSyncing: Bool = false
-    public var syncError: String?
+    @Published public private(set) var customized: Bool = false
+    @Published public private(set) var items: [LaunchpadShortcutItem] = []
+    @Published public private(set) var isSyncing: Bool = false
+    @Published public var syncError: String?
 
     private struct LocalCache: Codable {
         let customized: Bool
@@ -168,8 +168,8 @@ struct LaunchpadShortcutConfiguratorSheet: View {
     let onOpenWorkflowManager: () -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var shortcutStore = LaunchpadShortcutsStore.shared
-    @State private var workflowStore = WorkflowTemplateStore.shared
+    @ObservedObject private var shortcutStore = LaunchpadShortcutsStore.shared
+    @ObservedObject private var workflowStore = WorkflowTemplateStore.shared
     @State private var activeTab: PickerTab = .workflow
     @State private var searchQuery: String = ""
     @State private var activePendingItem: LaunchpadShortcutItem?

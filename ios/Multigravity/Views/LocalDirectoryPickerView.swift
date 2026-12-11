@@ -308,7 +308,7 @@ struct LocalDirectoryBrowserSection: View {
                     .stroke(Color.primary.opacity(0.07), lineWidth: 1)
             )
         }
-        .onChange(of: viewModel.currentPath) { _, newVal in
+        .mgyOnChange(of: viewModel.currentPath) { _, newVal in
             onSelectDirPathChanged?(newVal)
         }
         .alert("新建本地目录", isPresented: $showNewFolderAlert) {
@@ -422,7 +422,7 @@ struct CloneGitHubRepoView: View {
                                 .autocorrectionDisabled()
                                 .font(.system(size: 14, design: .monospaced))
                                 .environment(\.layoutDirection, .leftToRight)
-                                .onChange(of: repoInput) { _, _ in
+                                .mgyOnChange(of: repoInput) { _, _ in
                                     errorMessage = nil
                                     conflictAlreadyClonedPath = nil
                                 }
@@ -503,7 +503,7 @@ struct CloneGitHubRepoView: View {
                                     .textInputAutocapitalization(.never)
                                     .autocorrectionDisabled()
                                     .font(.system(size: 13.5, design: .monospaced))
-                                    .onChange(of: customFolderName) { _, _ in
+                                    .mgyOnChange(of: customFolderName) { _, _ in
                                         errorMessage = nil
                                         conflictAlreadyClonedPath = nil
                                     }

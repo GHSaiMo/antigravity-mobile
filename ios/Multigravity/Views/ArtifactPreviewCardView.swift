@@ -4,6 +4,7 @@ import SwiftUI
 
 public struct ArtifactPreviewCardView: View {
     @Environment(\.openURL) private var openURL
+    @ObservedObject private var aiAssist = AIAssistManager.shared
     public let artifact: ArtifactItem
     @State private var translatedTitle: String? = nil
     @State private var translatedSummary: String? = nil
@@ -15,8 +16,8 @@ public struct ArtifactPreviewCardView: View {
     private var resolvedTitle: String {
         let raw = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !raw.isEmpty else { return String(localized: "文档详情") }
-        guard AIAssistManager.shared.isStepDetailTranslateActive else { return raw }
-        if let tr = translatedTitle ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "artifact", text: raw) {
+        guard aiAssist.isStepDetailTranslateActive else { return raw }
+        if let tr = translatedTitle ?? aiAssist.cachedStepDetailTranslation(kind: "artifact", text: raw) {
             return tr
         }
         return raw
@@ -26,8 +27,8 @@ public struct ArtifactPreviewCardView: View {
         guard let raw = artifact.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else {
             return nil
         }
-        guard AIAssistManager.shared.isStepDetailTranslateActive else { return raw }
-        if let tr = translatedSummary ?? AIAssistManager.shared.cachedStepDetailTranslation(kind: "artifact", text: raw) {
+        guard aiAssist.isStepDetailTranslateActive else { return raw }
+        if let tr = translatedSummary ?? aiAssist.cachedStepDetailTranslation(kind: "artifact", text: raw) {
             return tr
         }
         return raw
@@ -89,8 +90,8 @@ public struct ArtifactPreviewCardView: View {
         .buttonStyle(ArtifactCardButtonStyle())
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(resolvedTitle)，\(resolvedSummary ?? String(localized: "点击一键预览"))")
-        .task(id: "\(artifact.uri)|\(artifact.title)|\(artifact.summary ?? "")|\(AIAssistManager.shared.isStepDetailTranslateActive)") {
-            let assist = AIAssistManager.shared
+        .task(id: "\(artifact.uri)|\(artifact.title)|\(artifact.summary ?? "")|\(aiAssist.isStepDetailTranslateActive)") {
+            let assist = aiAssist
             guard assist.isStepDetailTranslateActive else { return }
             var reqItems: [(id: String, kind: String, text: String)] = []
             let rawTitle = artifact.title.trimmingCharacters(in: .whitespacesAndNewlines)

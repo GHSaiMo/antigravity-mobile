@@ -1242,7 +1242,7 @@ struct LaunchpadSVGIconView: View {
 /// - 宽屏物理键盘（iPad 妙控键盘等无虚拟键盘遮挡时）：保持输入框可即打即发，并在顶部提供「快捷 2×2 / 探索 2×4」轻量切换
 /// - 全程严禁使用洋红/亮紫红系配色（遵守 AGENTS.md 第 9 节红线）。
 public struct NewChatLaunchpadView: View {
-    public let viewModel: ChatViewModel
+    @ObservedObject public var viewModel: ChatViewModel
     public let isKeyboardFocused: Bool
     public let isAwaitingInitialAutoFocus: Bool
     public let onFillPrompt: (String) -> Void
@@ -1255,8 +1255,8 @@ public struct NewChatLaunchpadView: View {
 
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
 
-    @State private var workflowStore = WorkflowTemplateStore.shared
-    @State private var shortcutStore = LaunchpadShortcutsStore.shared
+    @ObservedObject private var workflowStore = WorkflowTemplateStore.shared
+    @ObservedObject private var shortcutStore = LaunchpadShortcutsStore.shared
     @State private var shuffleSeed: Int = Int.random(in: 1...999_999)
     @State private var softwareKeyboardHeight: CGFloat = 0
     @State private var wideScreenExploreMode: Bool = false
@@ -1292,7 +1292,7 @@ public struct NewChatLaunchpadView: View {
         onDismissKeyboard: @escaping () -> Void,
         onOpenWorkflowTemplates: @escaping () -> Void
     ) {
-        self.viewModel = viewModel
+        self._viewModel = ObservedObject(wrappedValue: viewModel)
         self.isKeyboardFocused = isKeyboardFocused
         self.isAwaitingInitialAutoFocus = isAwaitingInitialAutoFocus
         self.onFillPrompt = onFillPrompt

@@ -276,9 +276,15 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     
     private var captureSession: AVCaptureSession?
     private var previewLayer: AVCaptureVideoPreviewLayer?
-    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
+    private var rotationCoordinatorStorage: AnyObject?
     private var rotationObservation: NSKeyValueObservation?
     private var hasDetectedCode = false
+
+    @available(iOS 17.0, *)
+    private var rotationCoordinator: AVCaptureDevice.RotationCoordinator? {
+        get { rotationCoordinatorStorage as? AVCaptureDevice.RotationCoordinator }
+        set { rotationCoordinatorStorage = newValue }
+    }
 
     deinit {
         rotationObservation?.invalidate()
@@ -292,8 +298,12 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     override func viewDidLayoutSubviews() {
         super.viewDidLayoutSubviews()
         previewLayer?.frame = view.bounds
-        if let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelPreview {
-            applyPreviewRotation(angle)
+        if #available(iOS 17.0, *) {
+            if let angle = rotationCoordinator?.videoRotationAngleForHorizonLevelPreview {
+                applyPreviewRotation(angle)
+            }
+        } else {
+            applyLegacyPreviewOrientation()
         }
     }
     
@@ -338,14 +348,18 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         view.layer.addSublayer(preview)
         previewLayer = preview
 
-        let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
-        rotationCoordinator = coordinator
-        applyPreviewRotation(coordinator.videoRotationAngleForHorizonLevelPreview)
-        rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] _, change in
-            guard let angle = change.newValue else { return }
-            DispatchQueue.main.async { [weak self] in
-                self?.applyPreviewRotation(angle)
+        if #available(iOS 17.0, *) {
+            let coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
+            rotationCoordinator = coordinator
+            applyPreviewRotation(coordinator.videoRotationAngleForHorizonLevelPreview)
+            rotationObservation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview, options: [.new]) { [weak self] _, change in
+                guard let angle = change.newValue else { return }
+                DispatchQueue.main.async { [weak self] in
+                    self?.applyPreviewRotation(angle)
+                }
             }
+        } else {
+            applyLegacyPreviewOrientation()
         }
         
         DispatchQueue.global(qos: .userInitiated).async {
@@ -353,12 +367,35 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
         }
     }
 
+    @available(iOS 17.0, *)
     private func applyPreviewRotation(_ angle: CGFloat) {
         guard let connection = previewLayer?.connection,
               connection.isVideoRotationAngleSupported(angle) else {
             return
         }
         connection.videoRotationAngle = angle
+    }
+
+    private func applyLegacyPreviewOrientation() {
+        guard let connection = previewLayer?.connection,
+              connection.isVideoOrientationSupported else {
+            return
+        }
+        let interfaceOrientation = view.window?.windowScene?.interfaceOrientation ?? .portrait
+        let videoOrientation: AVCaptureVideoOrientation
+        switch interfaceOrientation {
+        case .portrait:
+            videoOrientation = .portrait
+        case .portraitUpsideDown:
+            videoOrientation = .portraitUpsideDown
+        case .landscapeLeft:
+            videoOrientation = .landscapeLeft
+        case .landscapeRight:
+            videoOrientation = .landscapeRight
+        default:
+            videoOrientation = .portrait
+        }
+        connection.videoOrientation = videoOrientation
     }
     
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {

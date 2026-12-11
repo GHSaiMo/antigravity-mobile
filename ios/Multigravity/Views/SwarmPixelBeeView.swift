@@ -881,7 +881,7 @@ struct SwarmMarkdownBodyView: View {
     var blockSpacing: CGFloat = 6
 
     @Environment(\.currentCascadeId) private var currentCascadeId
-    @State private var aiAssist = AIAssistManager.shared
+    @ObservedObject private var aiAssist = AIAssistManager.shared
     @State private var translatedMarkdown: String? = nil
 
     private var targetTranslationSource: String {
@@ -969,7 +969,7 @@ struct SwarmTranslatableText: View {
     var compactMarkdownFontSize: CGFloat? = nil
 
     @Environment(\.currentCascadeId) private var currentCascadeId
-    @State private var aiAssist = AIAssistManager.shared
+    @ObservedObject private var aiAssist = AIAssistManager.shared
     @State private var translatedText: String? = nil
 
     private var displayedText: String {

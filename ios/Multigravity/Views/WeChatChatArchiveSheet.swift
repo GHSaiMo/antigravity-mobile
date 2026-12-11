@@ -220,7 +220,7 @@ public struct WeChatChatArchiveSheet: View {
         }
         .fullScreenCover(item: $previewGallery) { gallery in
             ImageViewerSheet(gallery: gallery)
-                .presentationBackground(.clear)
+                .mgyClearFullScreenBackground()
                 .ignoresSafeArea()
         }
         .fullScreenCover(item: $playingVideoURL) { videoItem in

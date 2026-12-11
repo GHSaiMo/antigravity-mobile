@@ -90,7 +90,7 @@ public struct ConversationNavigatorSheet: View {
                         .padding(.horizontal, 16)
                         .padding(.top, 4)
                         .padding(.bottom, 36)
-                        .onChange(of: scrollTarget) { _, target in
+                        .mgyOnChange(of: scrollTarget) { _, target in
                             guard let target = target else { return }
                             withAnimation(.easeInOut(duration: 0.28)) {
                                 verticalScrollProxy.scrollTo(target.id, anchor: target.anchor)
@@ -109,8 +109,13 @@ public struct ConversationNavigatorSheet: View {
                             DispatchQueue.main.asyncAfter(deadline: .now() + 0.08) {
                                 verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
                             }
+                            if #unavailable(iOS 18.0) {
+                                DispatchQueue.main.asyncAfter(deadline: .now() + 0.24) {
+                                    verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
+                                }
+                            }
                         }
-                        .onChange(of: chapters.count) { _, _ in
+                        .mgyOnChange(of: chapters.count) { _, _ in
                             if selectedChapterId == nil {
                                 selectedChapterId = chapters.last?.id
                                 verticalScrollProxy.scrollTo("nav-bottom-sentinel", anchor: .bottom)
@@ -118,9 +123,9 @@ public struct ConversationNavigatorSheet: View {
                         }
                     }
                 }
-                .defaultScrollAnchor(.bottom, for: .initialOffset)
-                .defaultScrollAnchor(.top, for: .alignment)
-                .defaultScrollAnchor(.top, for: .sizeChanges)
+                .mgyDefaultScrollAnchor(.bottom, for: .initialOffset)
+                .mgyDefaultScrollAnchor(.top, for: .alignment)
+                .mgyDefaultScrollAnchor(.top, for: .sizeChanges)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("对话大纲与步骤导轨")
@@ -172,7 +177,7 @@ public struct ConversationNavigatorSheet: View {
                     }
                 }) {
                     HStack(spacing: 4) {
-                        Image(systemName: allCollapsed ? "chevron.down.2" : "chevron.up.2")
+                        Image(systemName: allCollapsed ? "rectangle.expand.vertical" : "rectangle.compress.vertical")
                             .font(.system(size: 10, weight: .semibold))
                         Text(allCollapsed ? String(localized: "展开全部") : String(localized: "折叠全部"))
                             .font(.system(size: 12, weight: .medium))

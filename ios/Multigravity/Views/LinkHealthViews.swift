@@ -24,7 +24,7 @@ extension LinkHealthState {
 /// Uses a low-frequency 10s staleness check and static halo when connected so the idle home screen
 /// never wakes ProMotion at 1Hz/60Hz.
 struct LinkHealthDot: View {
-    let monitor: ConversationEventsClient
+    @ObservedObject var monitor: ConversationEventsClient
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 10)) { context in
@@ -46,7 +46,7 @@ struct LinkHealthDot: View {
 
 /// Connection detail card shown at the top of the quota sheet.
 struct LinkHealthDetailCard: View {
-    let monitor: ConversationEventsClient
+    @ObservedObject var monitor: ConversationEventsClient
 
     private func ageText(_ date: Date?, now: Date) -> String {
         guard let date else { return "—" }

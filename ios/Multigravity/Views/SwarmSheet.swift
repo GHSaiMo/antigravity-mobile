@@ -5,8 +5,8 @@ public struct SwarmSheet: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.layoutDirection) private var layoutDirection
     @Namespace private var tabIndicatorNamespace
-    @State private var settings = AppSettings.shared
-    @State private var aiAssist = AIAssistManager.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var aiAssist = AIAssistManager.shared
 
     public let cascadeId: String
     public let onSelectConversation: ((String) -> Void)?
@@ -114,7 +114,7 @@ public struct SwarmSheet: View {
             }
         }
         .animation(.easeInOut(duration: 0.2), value: toastMessage)
-        .onChange(of: aiAssist.prefs.swarmTranslateEnabled) { _, _ in
+        .mgyOnChange(of: aiAssist.prefs.swarmTranslateEnabled) { _, _ in
             lastETag = nil
             Task { await loadSnapshot(silent: false) }
         }
@@ -1772,6 +1772,7 @@ private struct SwarmBoardScrollContent<RowContent: View>: View {
     @ViewBuilder let rowBuilder: (SwarmBoardMessage) -> RowContent
 
     @State private var showScrollToBottom: Bool = false
+    @State private var isBottomAnchorVisible: Bool = false
     @State private var scrollToBottomTask: Task<Void, Never>? = nil
 
     private let bottomAnchorID = "SWARM_BOARD_BOTTOM"
@@ -1779,69 +1780,69 @@ private struct SwarmBoardScrollContent<RowContent: View>: View {
     var body: some View {
         ScrollViewReader { proxy in
             ZStack(alignment: .bottomTrailing) {
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        if hasMoreBefore {
-                            HStack {
-                                Spacer()
-                                Button(action: onLoadEarlier) {
-                                    HStack(spacing: 6) {
-                                        if isLoadingEarlier {
-                                            ProgressView().scaleEffect(0.75)
+                applyBoardScrollTracking(
+                    ScrollView {
+                        LazyVStack(alignment: .leading, spacing: 0) {
+                            if hasMoreBefore {
+                                HStack {
+                                    Spacer()
+                                    Button(action: onLoadEarlier) {
+                                        HStack(spacing: 6) {
+                                            if isLoadingEarlier {
+                                                ProgressView().scaleEffect(0.75)
+                                            }
+                                            Text(isLoadingEarlier ? String(localized: "正在加载更早消息...") : String(localized: "加载更早消息"))
+                                                .font(.system(size: 12, weight: .medium))
+                                                .foregroundColor(SwarmTheme.accent)
                                         }
-                                        Text(isLoadingEarlier ? String(localized: "正在加载更早消息...") : String(localized: "加载更早消息"))
-                                            .font(.system(size: 12, weight: .medium))
-                                            .foregroundColor(SwarmTheme.accent)
+                                        .padding(.horizontal, 12)
+                                        .padding(.vertical, 6)
+                                        .background(SwarmTheme.cardBg)
+                                        .clipShape(Capsule())
                                     }
-                                    .padding(.horizontal, 12)
-                                    .padding(.vertical, 6)
-                                    .background(SwarmTheme.cardBg)
-                                    .clipShape(Capsule())
+                                    .buttonStyle(.plain)
+                                    .disabled(isLoadingEarlier)
+                                    Spacer()
                                 }
-                                .buttonStyle(.plain)
-                                .disabled(isLoadingEarlier)
-                                Spacer()
+                                .padding(.vertical, 10)
                             }
-                            .padding(.vertical, 10)
-                        }
-                        ForEach(filtered) { msg in
-                            rowBuilder(msg)
-                            Divider()
-                                .overlay(SwarmTheme.border.opacity(0.6))
-                                .padding(.leading, 56)
-                        }
-                        Color.clear
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 1)
-                            .id(bottomAnchorID)
-                    }
-                    .padding(.bottom, 16)
-                }
-                .refreshable {
-                    await onRefresh()
-                }
-                .onScrollPhaseChange { _, newPhase in
-                    if newPhase == .interacting {
-                        scrollToBottomTask?.cancel()
-                        scrollToBottomTask = nil
-                    }
-                }
-                .onScrollGeometryChange(for: Bool.self) { geo in
-                    let totalHeight = geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom
-                    let viewportHeight = geo.containerSize.height
-                    guard viewportHeight > 0, totalHeight > viewportHeight + 40 else { return false }
-                    let distanceFromBottom = (geo.contentSize.height + geo.contentInsets.bottom) - (geo.contentOffset.y + viewportHeight)
-                    return distanceFromBottom > 80
-                } action: { _, shouldShow in
-                    guard showScrollToBottom != shouldShow else { return }
-                    DispatchQueue.main.async {
-                        if showScrollToBottom != shouldShow {
-                            withAnimation(.easeInOut(duration: 0.18)) {
-                                showScrollToBottom = shouldShow
+                            ForEach(filtered) { msg in
+                                rowBuilder(msg)
+                                Divider()
+                                    .overlay(SwarmTheme.border.opacity(0.6))
+                                    .padding(.leading, 56)
                             }
+                            Color.clear
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 1)
+                                .id(bottomAnchorID)
+                                .onAppear {
+                                    isBottomAnchorVisible = true
+                                    if #unavailable(iOS 18.0) {
+                                        if showScrollToBottom {
+                                            withAnimation(.easeInOut(duration: 0.18)) {
+                                                showScrollToBottom = false
+                                            }
+                                        }
+                                    }
+                                }
+                                .onDisappear {
+                                    isBottomAnchorVisible = false
+                                    if #unavailable(iOS 18.0) {
+                                        if !filtered.isEmpty && !showScrollToBottom {
+                                            withAnimation(.easeInOut(duration: 0.18)) {
+                                                showScrollToBottom = true
+                                            }
+                                        }
+                                    }
+                                }
                         }
+                        .padding(.bottom, 16)
                     }
-                }
+                    .refreshable {
+                        await onRefresh()
+                    }
+                )
 
                 if showScrollToBottom {
                     Button(action: {
@@ -1871,6 +1872,63 @@ private struct SwarmBoardScrollContent<RowContent: View>: View {
                 scrollToBottomTask?.cancel()
                 scrollToBottomTask = nil
             }
+        }
+    }
+
+    @ViewBuilder
+    private func applyBoardScrollTracking<Content: View>(_ content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+                .onScrollPhaseChange { _, newPhase in
+                    if newPhase == .interacting {
+                        scrollToBottomTask?.cancel()
+                        scrollToBottomTask = nil
+                    }
+                }
+                .onScrollGeometryChange(for: Bool.self) { geo in
+                    let totalHeight = geo.contentSize.height + geo.contentInsets.top + geo.contentInsets.bottom
+                    let viewportHeight = geo.containerSize.height
+                    guard viewportHeight > 0, totalHeight > viewportHeight + 40 else { return false }
+                    let distanceFromBottom = (geo.contentSize.height + geo.contentInsets.bottom) - (geo.contentOffset.y + viewportHeight)
+                    return distanceFromBottom > 80
+                } action: { _, shouldShow in
+                    guard showScrollToBottom != shouldShow else { return }
+                    DispatchQueue.main.async {
+                        if showScrollToBottom != shouldShow {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                showScrollToBottom = shouldShow
+                            }
+                        }
+                    }
+                }
+        } else {
+            content
+                .simultaneousGesture(
+                    DragGesture(minimumDistance: 4)
+                        .onChanged { _ in
+                            scrollToBottomTask?.cancel()
+                            scrollToBottomTask = nil
+                        }
+                )
+                .onAppear {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                        let shouldShow = !filtered.isEmpty && !isBottomAnchorVisible
+                        if showScrollToBottom != shouldShow {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                showScrollToBottom = shouldShow
+                            }
+                        }
+                    }
+                }
+                .mgyOnChange(of: filtered.count) { _, count in
+                    if count == 0 && showScrollToBottom {
+                        showScrollToBottom = false
+                    } else if count > 0 && !isBottomAnchorVisible && !showScrollToBottom {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            showScrollToBottom = true
+                        }
+                    }
+                }
         }
     }
 

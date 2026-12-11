@@ -12,7 +12,8 @@ struct AutomationDetailView: View {
     let onSelectConversation: ((String) -> Void)?
 
     @Environment(\.dismiss) private var dismiss
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var modelCatalog = ModelCatalogStore.shared
 
     // Busy / feedback state
     @State private var isToggling = false
@@ -90,7 +91,7 @@ struct AutomationDetailView: View {
     }
 
     private var modelOptions: [ModelOption] {
-        let live = ModelCatalogStore.shared.allOptions
+        let live = modelCatalog.allOptions
         return live.isEmpty ? ModelDefaultsLogic.fallbackOptions : live
     }
 
@@ -1227,7 +1228,8 @@ struct CreateAutomationSheet: View {
     let onCreated: () async -> Void
 
     @Environment(\.dismiss) private var dismiss
-    @State private var settings = AppSettings.shared
+    @ObservedObject private var settings = AppSettings.shared
+    @ObservedObject private var modelCatalog = ModelCatalogStore.shared
 
     @State private var name: String = ""
     @State private var scheduleDraft: AutomationScheduleDraft = {
@@ -1244,7 +1246,7 @@ struct CreateAutomationSheet: View {
     @State private var errorMessage: String? = nil
 
     private var modelOptions: [ModelOption] {
-        let live = ModelCatalogStore.shared.allOptions
+        let live = modelCatalog.allOptions
         return live.isEmpty ? ModelDefaultsLogic.fallbackOptions : live
     }
 
@@ -1341,6 +1343,7 @@ struct CreateAutomationSheet: View {
                         TextEditor(text: $prompt)
                             .font(.system(size: 14))
                             .frame(minHeight: 150)
+                            .scrollContentBackground(.hidden)
                     }
                 } header: {
                     Text("执行指令")
