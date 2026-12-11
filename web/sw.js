@@ -1,11 +1,11 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v187";
+const CACHE_NAME = "antigravity-mobile-v188";
 const ASSETS = [
   "/index.html",
-  "/style.css?v=118",
-  "/js/boot.js?v=15",
+  "/style.css?v=119",
+  "/js/boot.js?v=16",
   "/js/embed_sandbox.html?v=2",
-  "/js/i18n.js?v=56",
+  "/js/i18n.js?v=57",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=2",
   "/js/shared/browser_alerts.js?v=5",
@@ -13,36 +13,36 @@ const ASSETS = [
   "/js/shared/turn_outline.js?v=6",
   "/js/shared/revert_sheet.js?v=4",
   "/js/shared/ai_assist_extras.js?v=5",
-  "/js/shared/share_card.js?v=3",
+  "/js/shared/share_card.js?v=4",
   "/js/shared/composer_extras.js?v=1",
   "/js/shared/power_ux.js?v=4",
-  "/js/shared/hub_devices.js?v=3",
-  "/js/shared/ui_prefs_sync.js?v=11",
+  "/js/shared/hub_devices.js?v=4",
+  "/js/shared/ui_prefs_sync.js?v=12",
   "/js/shared/drafts_sync.js?v=6",
   "/js/e2ee.js?v=13",
-  "/js/error_diagnostics.js?v=11",
-  "/js/core.js?v=65",
-  "/js/nav.js?v=84",
+  "/js/error_diagnostics.js?v=12",
+  "/js/core.js?v=66",
+  "/js/nav.js?v=85",
   "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=80",
-  "/js/actions.js?v=67",
+  "/js/chat.js?v=81",
+  "/js/actions.js?v=68",
   "/js/media.js?v=56",
-  "/js/cockpit.js?v=62",
+  "/js/cockpit.js?v=63",
   "/js/scan.js?v=3",
   "/js/msgmenu.js?v=15",
   "/js/slash.js?v=10",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=4",
-  "/js/git.js?v=15",
+  "/js/git.js?v=16",
   "/js/models.js?v=8",
   "/js/subagents.js?v=8",
-  "/js/swarm.js?v=11",
+  "/js/swarm.js?v=12",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=33",
+  "/js/phase3.js?v=34",
   "/js/v233.js?v=28",
   "/js/phase4.js?v=11",
-  "/js/push_channels.js?v=6",
-  "/js/init.js?v=91",
+  "/js/push_channels.js?v=7",
+  "/js/init.js?v=92",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -571,7 +571,9 @@ self.addEventListener("fetch", (event) => {
                                                                 ? "Offline: impossibile connettersi al Gateway"
                                                                 : (navLang.startsWith("pl")
                                                                     ? "Tryb offline: nie można połączyć z Gateway"
-                                                                    : "Offline: unable to connect to gateway"))))))))))))));
+                                                                    : (navLang.startsWith("ar")
+                                                                        ? "غير متصل: تعذر الاتصال بـ Gateway"
+                                                                        : "Offline: unable to connect to gateway")))))))))))))));
           return new Response(offlineMsg, {
             status: 503,
             headers: { "Content-Type": "text/html; charset=utf-8" }

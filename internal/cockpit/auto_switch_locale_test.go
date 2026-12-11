@@ -90,6 +90,10 @@ func TestBuildAutoSwitchAlert_FourLocales(t *testing.T) {
 	if containsHanRunes(plTitle) || containsHanRunes(plBody) || !strings.Contains(plTitle, "Automatycznie przełączono konto") || !strings.Contains(plBody, "b@example.com") {
 		t.Fatalf("unexpected pl localize: %q / %q", plTitle, plBody)
 	}
+	arTitle, arBody := alert.Localize("ar-SA")
+	if containsHanRunes(arTitle) || containsHanRunes(arBody) || !strings.Contains(arTitle, "تم تبديل الحساب تلقائياً") || !strings.Contains(arBody, "b@example.com") {
+		t.Fatalf("unexpected ar localize: %q / %q", arTitle, arBody)
+	}
 	for _, other := range []string{"en", "en-US", "nl-NL", "sv-SE"} {
 		t2, b2 := alert.Localize(other)
 		if containsHanRunes(t2) || containsHanRunes(b2) || !strings.Contains(t2, "Switched Account") {

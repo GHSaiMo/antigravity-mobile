@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.CheckCircleOutline
 import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -230,7 +231,7 @@ fun SubagentsCard(
                                 )
                                 if (!item.isGone) {
                                     Icon(
-                                        imageVector = Icons.Default.KeyboardArrowRight,
+                                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                         contentDescription = null,
                                         tint = colors.textMuted,
                                         modifier = Modifier.size(16.dp)
@@ -533,7 +534,7 @@ fun SubagentInlineCard(
             }
         }
         if (clickable) {
-            Icon(Icons.Default.KeyboardArrowRight, null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
+            Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, null, tint = colors.textMuted, modifier = Modifier.size(16.dp))
         }
     }
 }
@@ -614,7 +615,7 @@ fun SubagentGroupInlineCard(
                 )
             }
             Icon(
-                imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
+                imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                 contentDescription = null,
                 tint = colors.textMuted,
                 modifier = Modifier.size(18.dp)

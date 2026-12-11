@@ -47,6 +47,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"th-TH,th;q=0.9", true, "", "กรุณายืนยันก่อนอัปเดต"},
 		{"it-IT,it;q=0.9", true, "", "Conferma prima di aggiornare"},
 		{"pl-PL,pl;q=0.9", true, "", "Potwierdź przed aktualizacją"},
+		{"ar-SA,ar;q=0.9", true, "", "يرجى التأكيد قبل تحديث بوابة mgy"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil)
 		req.Header.Set("Accept-Language", tc.al)
@@ -101,6 +102,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"th", true, "การคิดวิเคราะห์", "เทอร์มินัล"},
 		{"it", true, "Riflessione", "Terminale"},
 		{"pl", true, "Myślenie", "Terminal"},
+		{"ar", true, "التفكير", "الطرفية"},
 		{"en", true, "Thinking", "Terminal"},
 		{"nl-NL", true, "Thinking", "Terminal"},
 	} {
@@ -139,6 +141,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"th-TH", true, "คำถามแยก"},
 		{"it-IT", true, "Domanda a latere"},
 		{"pl-PL", true, "Pytanie poboczne"},
+		{"ar-SA", true, "سؤال جانبي"},
 		{"en-US", true, "Side Question"},
 		{"nl-NL", true, "Side Question"},
 	} {
@@ -172,6 +175,12 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	}
 	if got := formatBtwPromptForLang("dlaczego?", "code", "pl"); containsHan([]byte(got)) || !strings.Contains(got, "W odniesieniu do poniższej treści") {
 		t.Errorf("formatBtwPromptForLang(pl) = %q", got)
+	}
+	if got := formatBtwPromptForLang("", "code", "ar-SA"); containsHan([]byte(got)) || !strings.Contains(got, "يرجى شرح ما يلي") {
+		t.Errorf("formatBtwPromptForLang(ar-SA) = %q", got)
+	}
+	if got := formatBtwPromptForLang("لماذا؟", "code", "ar"); containsHan([]byte(got)) || !strings.Contains(got, "بخصوص ما يلي") {
+		t.Errorf("formatBtwPromptForLang(ar) = %q", got)
 	}
 	if got := formatBtwPromptForLang("", "code", "ja"); !strings.Contains(got, "説明してください") {
 		t.Errorf("formatBtwPromptForLang(ja) = %q", got)
@@ -233,16 +242,17 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		wantTh  string
 		wantIt  string
 		wantPl  string
+		wantAr  string
 	}{
-		{p.HandleBrowserViewer, "/gateway/browser/renew", `{}`, "sessionId eksik", "Отсутствует sessionId", "Falta sessionId", "sessionId fehlt", "sessionId manquant", "sessionId tidak ada", "ขาด sessionId", "sessionId mancante", "Brak parametru sessionId"},
-		{p.HandleRemotes, "/gateway/remotes/connect", `{}`, "Uzak ana bilgisayar", "Отсутствует конфигурация удалённого хоста", "Falta la configuración del host remoto", "Konfiguration des Remote-Hosts fehlt", "Configuration de l'hôte distant manquante", "Konfigurasi host jarak jauh tidak ada", "ขาดการตั้งค่าโฮสต์ระยะไกล", "Configurazione host remoto mancante", "Brak konfiguracji zdalnego hosta"},
-		{p.HandlePluginManageExtra, "/gateway/plugins/delete", `{}`, "pluginId eksik", "Отсутствует pluginId", "Falta pluginId", "pluginId fehlt", "pluginId manquant", "pluginId tidak ada", "ขาด pluginId", "pluginId mancante", "Brak pluginId"},
-		{p.HandleMcpOAuth, "/gateway/oauth/callback-forward", `{"callbackUrl":"https://evil.example/cb"}`, "yerel geri çağırımlarına", "локальные callback-ссылки", "devoluciones de llamada locales", "Loopback-Callbacks", "rappels locaux", "callback lokal", "ลิงก์เรียกกลับภายในเครื่อง", "callback locali", "lokalne wywołania zwrotne"},
-		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`, "onaylayın", "Подтвердите перед обновлением", "Confirma antes de actualizar", "Bitte bestätige", "Veuillez confirmer avant de mettre à jour", "Harap konfirmasi sebelum memperbarui", "กรุณายืนยันก่อนอัปเดต", "Conferma prima di aggiornare", "Potwierdź przed aktualizacją"},
-		{p.HandleArtifactSnapshots, "/gateway/artifacts/snapshots", `{}`, "cascadeId eksik", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt", "cascadeId valide manquant", "cascadeId yang valid tidak ada", "ขาด cascadeId ที่ถูกต้อง", "cascadeId valido mancante", "Brak prawidłowego cascadeId"},
-		{p.HandleAutomationCreateDelete, "/gateway/automations/create", `{}`, "Cron ifadesi", "Cron-выражение", "expresión Cron", "Cron-Ausdruck", "expression Cron", "Ekspresi Cron", "นิพจน์ Cron", "espressione Cron", "Wyrażenie Cron"},
+		{p.HandleBrowserViewer, "/gateway/browser/renew", `{}`, "sessionId eksik", "Отсутствует sessionId", "Falta sessionId", "sessionId fehlt", "sessionId manquant", "sessionId tidak ada", "ขาด sessionId", "sessionId mancante", "Brak parametru sessionId", "معرّف sessionId مفقود"},
+		{p.HandleRemotes, "/gateway/remotes/connect", `{}`, "Uzak ana bilgisayar", "Отсутствует конфигурация удалённого хоста", "Falta la configuración del host remoto", "Konfiguration des Remote-Hosts fehlt", "Configuration de l'hôte distant manquante", "Konfigurasi host jarak jauh tidak ada", "ขาดการตั้งค่าโฮสต์ระยะไกล", "Configurazione host remoto mancante", "Brak konfiguracji zdalnego hosta", "إعداد المضيف البعيد مفقود"},
+		{p.HandlePluginManageExtra, "/gateway/plugins/delete", `{}`, "pluginId eksik", "Отсутствует pluginId", "Falta pluginId", "pluginId fehlt", "pluginId manquant", "pluginId tidak ada", "ขาด pluginId", "pluginId mancante", "Brak pluginId", "معرّف pluginId مفقود"},
+		{p.HandleMcpOAuth, "/gateway/oauth/callback-forward", `{"callbackUrl":"https://evil.example/cb"}`, "yerel geri çağırımlarına", "локальные callback-ссылки", "devoluciones de llamada locales", "Loopback-Callbacks", "rappels locaux", "callback lokal", "ลิงก์เรียกกลับภายในเครื่อง", "callback locali", "lokalne wywołania zwrotne", "بردود الاتصال المحلية"},
+		{p.HandleDesktopUpdate, "/gateway/desktop/update/apply", `{"confirm":false}`, "onaylayın", "Подтвердите перед обновлением", "Confirma antes de actualizar", "Bitte bestätige", "Veuillez confirmer avant de mettre à jour", "Harap konfirmasi sebelum memperbarui", "กรุณายืนยันก่อนอัปเดต", "Conferma prima di aggiornare", "Potwierdź przed aktualizacją", "يرجى التأكيد قبل تحديث سطح المكتب"},
+		{p.HandleArtifactSnapshots, "/gateway/artifacts/snapshots", `{}`, "cascadeId eksik", "Отсутствует корректный cascadeId", "Falta un cascadeId válido", "Gültige cascadeId fehlt", "cascadeId valide manquant", "cascadeId yang valid tidak ada", "ขาด cascadeId ที่ถูกต้อง", "cascadeId valido mancante", "Brak prawidłowego cascadeId", "معرّف cascadeId الصالح مفقود"},
+		{p.HandleAutomationCreateDelete, "/gateway/automations/create", `{}`, "Cron ifadesi", "Cron-выражение", "expresión Cron", "Cron-Ausdruck", "expression Cron", "Ekspresi Cron", "นิพจน์ Cron", "espressione Cron", "Wyrażenie Cron", "تعبير Cron"},
 	} {
-		for _, al := range []string{"en-US", "nl-NL", "ko-KR", "tr-TR", "ru-RU", "es-ES", "de-DE", "fr-FR", "id-ID", "in-ID", "th-TH", "it-IT", "pl-PL"} {
+		for _, al := range []string{"en-US", "nl-NL", "ko-KR", "tr-TR", "ru-RU", "es-ES", "de-DE", "fr-FR", "id-ID", "in-ID", "th-TH", "it-IT", "pl-PL", "ar-SA"} {
 			req := httptest.NewRequest(http.MethodPost, ep.path, strings.NewReader(ep.body))
 			req.Header.Set("Accept-Language", al)
 			rec := httptest.NewRecorder()
@@ -287,6 +297,10 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 				if !strings.Contains(rec.Body.String(), ep.wantPl) {
 					t.Errorf("%s (pl-PL) missing Polish %q: %s", ep.path, ep.wantPl, rec.Body.String())
 				}
+			case "ar-SA":
+				if !strings.Contains(rec.Body.String(), ep.wantAr) {
+					t.Errorf("%s (ar-SA) missing Arabic %q: %s", ep.path, ep.wantAr, rec.Body.String())
+				}
 			}
 		}
 	}
@@ -310,6 +324,9 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 	}
 	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "pl-PL"); len(evs) != 1 || evs[0].Message != "Automatyzacja zakończona" {
 		t.Errorf("sidecar event (pl-PL) = %+v", evs)
+	}
+	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "ar-SA"); len(evs) != 1 || evs[0].Message != "اكتملت الأتمتة" {
+		t.Errorf("sidecar event (ar-SA) = %+v", evs)
 	}
 	if evs := readLocalSidecarEventsForLang("sched-test", "Test", 5, "ja"); len(evs) != 1 || !strings.Contains(evs[0].Message, "オートメーション") {
 		t.Errorf("sidecar event (ja) = %+v", evs)
@@ -354,6 +371,7 @@ func TestFourLocaleAPIResponses_ZeroChineseLeakForEnAndFr(t *testing.T) {
 		{"th-TH", true, "การอัปเดตระยะไกลถูกปิดใช้งาน"},
 		{"it-IT", true, "Aggiornamento remoto disattivato"},
 		{"pl-PL", true, "Zdalna aktualizacja jest wyłączona"},
+		{"ar-SA", true, "تم تعطيل التحديث عن بُعد"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/self/update", nil)
 		req.Header.Set("Accept-Language", tc.al)

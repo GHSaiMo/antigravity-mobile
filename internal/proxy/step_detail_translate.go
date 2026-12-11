@@ -501,6 +501,14 @@ func stepDetailNeedsTranslation(raw, targetLang string) bool {
 			return false
 		}
 		return c.latin >= 4 || c.han >= 2
+	case "ar", "fa":
+		if c.kana >= 2 || c.hangul >= 2 || c.cyrillic >= 3 || c.thai >= 3 || c.hebrew >= 3 {
+			return true
+		}
+		if c.arabic >= 2 && c.arabic*3 >= (c.arabic+c.latin) {
+			return false
+		}
+		return c.latin >= 4 || c.han >= 2
 	default:
 		return c.latin >= 4 || c.han >= 2 || c.kana >= 2 || c.hangul >= 2 || c.cyrillic >= 3 || c.arabic >= 3 || c.thai >= 3 || c.hebrew >= 3
 	}

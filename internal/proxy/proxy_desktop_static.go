@@ -516,7 +516,7 @@ func (p *Proxy) desktopStaticNoRedirectClient() *http.Client {
 }
 
 // HandleDesktopStatic serves desktop static assets with in-memory caching, pre-compressed gzip,
-// per-language desktop bundle localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl), and conditional 304 validation.
+// per-language desktop bundle localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar), and conditional 304 validation.
 func (p *Proxy) HandleDesktopStatic(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet && r.Method != http.MethodHead {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
@@ -808,9 +808,18 @@ func desktopConnectingSplashHTML(lang string) []byte {
 		title = "Uruchamianie Multigravity..."
 		heading = "Łączenie z usługą agenta Multigravity..."
 		sub = "Środowisko robocze załaduje się automatycznie po uruchomieniu language_server"
+	case i18n.LangAr:
+		htmlLang = "ar"
+		title = "جارٍ تشغيل Multigravity..."
+		heading = "جارٍ الاتصال بخدمة وكيل Multigravity..."
+		sub = "سيتم تحميل مساحة العمل تلقائياً عند بدء تشغيل language_server"
+	}
+	dirAttr := ""
+	if htmlLang == "ar" {
+		dirAttr = ` dir="rtl"`
 	}
 	return []byte(fmt.Sprintf(`<!DOCTYPE html>
-<html lang="%s">
+<html lang="%s"%s>
 <head>
   <meta charset="UTF-8">
   <title>%s</title>
@@ -836,7 +845,7 @@ func desktopConnectingSplashHTML(lang string) []byte {
   <p class="sub">%s</p>
   <script>setTimeout(() => location.reload(), 2000);</script>
 </body>
-</html>`, htmlLang, title, heading, sub))
+</html>`, htmlLang, dirAttr, title, heading, sub))
 }
 
 func desktopTextInterceptorJS(lang string) string {
@@ -2293,6 +2302,113 @@ func desktopTextInterceptorJS(lang string) string {
           return text;
         }` + safeHooksJS + `
       })();`
+	case i18n.LangAr:
+		return `      // Ancestor-aware O(1) DOM text/attribute interceptor for dynamic Arabic strings
+      (() => {
+        const dict = {
+          "Ask anything, @ to mention, / for actions": "اسأل أي شيء، @ للإشارة، / للإجراءات",
+          "Ask anything, @ to mention": "اسأل أي شيء، @ للإشارة",
+          ", / for actions": "، / للإجراءات",
+          "No Model Selected": "لم يتم اختيار نموذج",
+          "No Models Available": "لا توجد نماذج متاحة",
+          "No models are available for your current project or organization.": "لا توجد نماذج متاحة لمشروعك أو مؤسستك الحالية.",
+          "No Project": "بلا مشروع",
+          "Main Agent": "الوكيل الرئيسي",
+          "New Conversation": "محادثة جديدة",
+          "New Workspace": "مساحة عمل جديدة",
+          "Thinking...": "يفكر...",
+          "No conversations yet": "لا توجد محادثات بعد",
+          "Pinned Conversations": "المحادثات المثبتة",
+          "Search settings": "البحث في الإعدادات",
+          "Knowledge Work": "العمل المعرفي",
+          "Simplified interface for research, writing, and everyday tasks.": "واجهة مبسطة للبحث والكتابة والمهام اليومية.",
+          "Software Engineering": "هندسة البرمجيات",
+          "Full interface for coding, developer tools, and managing agents.": "واجهة كاملة للبرمجة وأدوات المطورين وإدارة الوكلاء.",
+          "Gemini Models": "نماذج Gemini",
+          "Claude and GPT models": "نماذج Claude و GPT",
+          "Weekly Limit Remaining": "الحد الأسبوعي المتبقي",
+          "Five Hour Limit Remaining": "الحد المتبقي لـ 5 ساعات",
+          "You are subscribed to the best Google AI plan.": "أنت مشترك في أعلى باقة Google AI.",
+          "Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "ضمن كل مجموعة، تشترك النماذج في حد أسبوعي وحد لـ 5 ساعات. يتم استهلاك الحصة بما يتناسب مع تكلفة Token، لذا تدوم الحدود لفترة أطول مع المهام الأقصر أو النماذج الأكثر كفاءة. يعمل حد الـ 5 ساعات على موازنة الطلب الإجمالي لتوزيع السعة العالمية بعدالة، بينما يرتبط حدك الأسبوعي مباشرة بباقتك.",
+          "Manage project folders and settings.": "إدارة مجلدات المشروع وإعداداته.",
+          "Manage workspace folders and settings.": "إدارة مجلدات مساحة العمل وإعداداتها.",
+          "Mcp Tools": "أدوات MCP",
+          "Run until the specified goal is completely finished.": "الاستمرار في التشغيل حتى يكتمل الهدف المحدد تماماً.",
+          "Compact the conversation now (summarize history to free up the context window).": "ضغط المحادثة الآن (تلخيص السجل لتحرير نافذة السياق).",
+          "Run an instruction on a recurring schedule or as a one-time timer.": "تشغيل تعليمة وفق جدول متكرر أو كمؤقت لمرة واحدة.",
+          "Invoke a browser agent for web tasks.": "استدعاء وكيل المتصفح لمهام الويب.",
+          "Plan carefully before executing a task.": "التخطيط بعناية قبل تنفيذ المهمة.",
+          "Interview me to align on a plan.": "اسألني لتوافقنا على الخطة.",
+          "Invoke a team of agents to autonomously tackle large projects.": "استدعاء فريق من الوكلاء لإنجاز المشاريع الكبيرة باستقلالية.",
+          "Persist a correction or setup so the agent remembers it in future tasks.": "حفظ تصحيح أو إعداد ليتذكره الوكيل في المهام القادمة.",
+          "Run a deep-thinking, multi-perspective coding or research workflow.": "تشغيل سير عمل برمجي أو بحثي عميق متعدد الزوايا.",
+          "Design and create a scheduled background automation.": "تصميم وإنشاء أتمتة مجدولة تعمل في الخلفية.",
+          "Manage plugins — install, enable, disable, or create plugins.": "إدارة الإضافات — تثبيت أو تفعيل أو تعطيل أو إنشاء إضافات.",
+          "Copy Project Name": "نسخ اسم المشروع",
+          "Copy Workspace Name": "نسخ اسم مساحة العمل",
+          "Project Settings": "إعدادات المشروع",
+          "Workspace Settings": "إعدادات مساحة العمل",
+          "Delete Project": "حذف المشروع",
+          "Delete Workspace": "حذف مساحة العمل",
+          "Archive Project": "أرشفة المشروع",
+          "Archive Workspace": "أرشفة مساحة العمل",
+          "Pin Project": "تثبيت المشروع",
+          "Unpin Project": "إلغاء تثبيت المشروع",
+          "Pin Workspace": "تثبيت مساحة العمل",
+          "Unpin Workspace": "إلغاء تثبيت مساحة العمل",
+          "Custom Order": "ترتيب مخصص",
+          "Manual Order": "ترتيب يدوي",
+          "Sort Projects": "ترتيب المشاريع",
+          "Sort Workspaces": "ترتيب مساحات العمل",
+          "Auto Pin": "تثبيت تلقائي"
+        };
+        const reQuotaUsed = /^You have used (some|all) of your (weekly|5-hour) limit, it will fully refresh in (.+)\.$/;
+        const reQuotaGroup = /^Models within this group: (.+)$/;
+        const reYourPlan = /^Your plan: (.+)$/;
+        const reAvailCredits = /^Available AI credits: (.+)$/;
+        const reDurUnit = /(\d+)\s+(day|hour|minute|second)s?/g;
+        function arPlural(n, zero, one, two, few, many, other) {
+          const a = Math.abs(n);
+          if (a === 0) return zero;
+          if (a === 1) return one;
+          if (a === 2) return two;
+          const m100 = a % 100;
+          if (m100 >= 3 && m100 <= 10) return few;
+          if (m100 >= 11 && m100 <= 99) return many;
+          return other;
+        }
+        function fmtDur(s) {
+          return s.replace(reDurUnit, (_, nStr, u) => {
+            const n = parseInt(nStr, 10);
+            if (u === "day") return arPlural(n, "0 يوم", "يوم واحد", "يومين", nStr + " أيام", nStr + " يوماً", nStr + " يوم");
+            if (u === "hour") return arPlural(n, "0 ساعة", "ساعة واحدة", "ساعتين", nStr + " ساعات", nStr + " ساعة", nStr + " ساعة");
+            if (u === "minute") return arPlural(n, "0 دقيقة", "دقيقة واحدة", "دقيقتين", nStr + " دقائق", nStr + " دقيقة", nStr + " دقيقة");
+            if (u === "second") return arPlural(n, "0 ثانية", "ثانية واحدة", "ثانيتين", nStr + " ثوانٍ", nStr + " ثانية", nStr + " ثانية");
+            return nStr + " " + u;
+          }).replace(/, and /g, " و").replace(/, /g, " و").replace(/ and /g, " و");
+        }
+        function translateText(text) {
+          if (typeof text !== "string" || text.length === 0 || text.length > 520) return text;
+          const tr = text.trim();
+          if (!tr) return text;
+          if (dict[tr]) return text.replace(tr, dict[tr]);
+          let m;
+          const c0 = tr.charCodeAt(0);
+          if (c0 === 89) {
+            if ((m = reQuotaUsed.exec(tr))) {
+              const kind = m[2] === "weekly" ? "حدك الأسبوعي" : "حدك لـ 5 ساعات";
+              const usedPhrase = m[1] === "all" ? ("لقد استنفدت كامل " + kind) : ("لقد استخدمت جزءاً من " + kind);
+              return text.replace(tr, usedPhrase + "؛ سيعاد تعيينه بالكامل خلال " + fmtDur(m[3]) + ".");
+            }
+            if ((m = reYourPlan.exec(tr))) return text.replace(tr, "خطتك: " + m[1]);
+          } else if (c0 === 77 && (m = reQuotaGroup.exec(tr))) {
+            return text.replace(tr, "النماذج في هذه المجموعة: " + m[1]);
+          } else if (c0 === 65 && (m = reAvailCredits.exec(tr))) {
+            return text.replace(tr, "رصيد الذكاء الاصطناعي المتاح: " + m[1]);
+          }
+          return text;
+        }` + safeHooksJS + `
+      })();`
 	default:
 		return ""
 	}
@@ -2347,13 +2463,16 @@ func desktopLangSwitcherJS(lang, pref string) string {
 	case i18n.LangPl:
 		autoLabel = "Auto"
 		ariaLabel = "Język"
+	case i18n.LangAr:
+		autoLabel = "تلقائي"
+		ariaLabel = "اللغة"
 	}
 	return fmt.Sprintf(`      // Subtle native-matching Desktop Workbench language selector (sidebar footer next to Settings)
       (() => {
         const currentPref = %q;
         const autoLabel = %q;
         const ariaLabel = %q;
-        const settingsRe = /^(Settings|系统设置|系統設定|設定|Ayarlar|Cài đặt|설정|Configurações|Настройки|Configuración|Ajustes|Einstellungen|Paramètres|Pengaturan|การตั้งค่า|Impostazioni|Ustawienia)$/;
+        const settingsRe = /^(Settings|系统设置|系統設定|設定|Ayarlar|Cài đặt|설정|Configurações|Настройки|Configuración|Ajustes|Einstellungen|Paramètres|Pengaturan|การตั้งค่า|Impostazioni|Ustawienia|الإعدادات)$/;
         function mountLangControl() {
           if (document.getElementById("mgy-desktop-lang-select")) return true;
           const btns = document.querySelectorAll(".bg-sidebar button");
@@ -2402,6 +2521,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
             ["th", "ภาษาไทย"],
             ["it", "Italiano"],
             ["pl", "Polski"],
+            ["ar", "العربية"],
             ["tr", "Türkçe"],
             ["zh", "简体中文"],
             ["zh-Hant", "繁體中文"]
@@ -2457,7 +2577,7 @@ func desktopLangSwitcherJS(lang, pref string) string {
 }
 
 // HandleDesktopIndex serves the official desktop web index.html with live CSRF injection,
-// per-language localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl), fast memory caching, and tablet detection redirect.
+// per-language localization (zh / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar), fast memory caching, and tablet detection redirect.
 func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	lang := ResolveDesktopLang(r)
 	pref := ResolveDesktopLangPref(r)
@@ -2645,6 +2765,9 @@ func (p *Proxy) HandleDesktopIndex(w http.ResponseWriter, r *http.Request) {
 	case i18n.LangPl:
 		htmlLang = "pl"
 		manifestHref = "/manifest-pl.json"
+	case i18n.LangAr:
+		htmlLang = "ar"
+		manifestHref = "/manifest-ar.json"
 	}
 	htmlStr = strings.Replace(htmlStr, `<html lang="en">`, fmt.Sprintf(`<html lang="%s">`, htmlLang), 1)
 

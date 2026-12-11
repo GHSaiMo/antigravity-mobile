@@ -338,7 +338,9 @@ async function openGitBranchPicker() {
                                                           ? `Branch attuale: ${cur}\n\nBranch disponibili:\n${listText}\n\nInserisci un numero o il nome del branch per cambiare, oppure +nuovo-branch per crearlo e passare:`
                                                           : (window.I18n?.isPl?.()
                                                               ? `Bieżący branch: ${cur}\n\nDostępne branche:\n${listText}\n\nWpisz numer lub nazwę brancha, aby przełączyć, albo +nowy-branch, aby utworzyć i przełączyć:`
-                                                              : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`))))))))))))));
+                                                              : (window.I18n?.isAr?.()
+                                                                  ? `الفرع الحالي: ${cur}\n\nالفروع المتاحة:\n${listText}\n\nأدخل رقمًا أو اسم Branch للتبديل، أو +new-branch للإنشاء والتبديل:`
+                                                                  : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`)))))))))))))));
     const raw = await window.MgyDialog.prompt(branchPrompt, "");
     if (!raw || !raw.trim()) return;
     let trimmed = raw.trim();

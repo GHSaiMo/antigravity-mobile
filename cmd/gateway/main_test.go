@@ -190,7 +190,7 @@ func TestStaticWebAssetsAccessible(t *testing.T) {
 		}
 	}
 
-	t.Run("manifest-it and manifest-pl allowlisted without auth", func(t *testing.T) {
+	t.Run("manifest-it, manifest-pl, and manifest-ar allowlisted without auth", func(t *testing.T) {
 		tmpDir := t.TempDir()
 		authStore, err := auth.NewAuthStore(filepath.Join(tmpDir, "auth.json"))
 		if err != nil {
@@ -213,7 +213,7 @@ func TestStaticWebAssetsAccessible(t *testing.T) {
 		})
 		stubRouter := buildRouter(authStore, authHandler, p, insp, time.Now(), stubWeb, auth.AuthPolicy{})
 
-		for _, path := range []string{"/manifest-it.json", "/manifest-pl.json"} {
+		for _, path := range []string{"/manifest-it.json", "/manifest-pl.json", "/manifest-ar.json"} {
 			req := httptest.NewRequest(http.MethodGet, path, nil)
 			req.RemoteAddr = "192.168.1.100:12345"
 			rr := httptest.NewRecorder()
@@ -222,8 +222,8 @@ func TestStaticWebAssetsAccessible(t *testing.T) {
 				t.Errorf("expected 200 for remote unauthenticated %s, got %d", path, rr.Code)
 			}
 		}
-		if len(seen) != 2 || seen[0] != "/manifest-it.json" || seen[1] != "/manifest-pl.json" {
-			t.Fatalf("expected stub webHandler to serve /manifest-it.json and /manifest-pl.json, got %v", seen)
+		if len(seen) != 3 || seen[0] != "/manifest-it.json" || seen[1] != "/manifest-pl.json" || seen[2] != "/manifest-ar.json" {
+			t.Fatalf("expected stub webHandler to serve /manifest-it.json, /manifest-pl.json, and /manifest-ar.json, got %v", seen)
 		}
 	})
 }
@@ -664,6 +664,12 @@ func TestExtractLangFlag(t *testing.T) {
 			expectedLang: "pl",
 			expectedArgs: []string{"run"},
 		},
+		{
+			name:         "arabic equals flag",
+			args:         []string{"run", "--lang=ar"},
+			expectedLang: "ar",
+			expectedArgs: []string{"run"},
+		},
 	}
 
 	for _, tc := range tests {
@@ -1069,10 +1075,14 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 		i18n.LangTh:   `<html lang="th">`,
 		i18n.LangIt:   `<html lang="it">`,
 		i18n.LangPl:   `<html lang="pl">`,
+		i18n.LangAr:   `<html lang="ar" dir="rtl">`,
 	} {
 		got := renderDesktopPairingHTML(lang)
 		if !strings.Contains(got, wantHTML) {
 			t.Errorf("pairing HTML for %q missing %q", lang, wantHTML)
+		}
+		if lang != i18n.LangAr && strings.Contains(got, `dir="rtl"`) {
+			t.Errorf("LTR pairing HTML for %q must not contain dir=\"rtl\"", lang)
 		}
 		for _, btn := range []string{
 			`data-lang="tr">Türkçe</button>`,
@@ -1087,6 +1097,7 @@ func TestRenderDesktopPairingHTML_FourLanguages(t *testing.T) {
 			`data-lang="th">ภาษาไทย</button>`,
 			`data-lang="it">Italiano</button>`,
 			`data-lang="pl">Polski</button>`,
+			`data-lang="ar">العربية</button>`,
 		} {
 			if !strings.Contains(got, btn) {
 				t.Errorf("pairing HTML for %q missing switcher button %q", lang, btn)
@@ -1431,15 +1442,16 @@ func TestCLIHelp_16LangParityAndZeroForbiddenTerms(t *testing.T) {
 		{i18n.LangTh, "คำสั่งย่อยทั่วไป", "การรวมหลายโฮสต์", "นโยบายการเข้าถึงและการจับคู่ผ่าน LAN", "ตัวจัดการบริการพื้นหลังเริ่มอัตโนมัติของระบบ"},
 		{i18n.LangIt, "Sottocomandi principali", "Aggregazione multi-host", "Criterio di sicurezza accesso e associazione LAN", "Gestore nativo del servizio in background con avvio automatico"},
 		{i18n.LangPl, "Podstawowe polecenia", "Agregacja wielu hostów", "Polityka bezpieczeństwa dostępu i parowania LAN", "Natywny menedżer usługi w tle z autostartem"},
+		{i18n.LangAr, "الأوامر الفرعية الأساسية", "تجميع عدة مضيفين", "سياسة أمان الوصول والإقران عبر LAN", "مدير خدمة الخلفية الأصلية مع التشغيل التلقائي"},
 	}
 
-	forbidden := []string{"反代", "封号", "封號", "reverse-proxy", "reverse proxy", "proxy inverso", "odwrotne proxy", "account ban", "blocco account", "blokada konta"}
+	forbidden := []string{"反代", "封号", "封號", "reverse-proxy", "reverse proxy", "proxy inverso", "odwrotne proxy", "account ban", "blocco account", "blokada konta", "بروكسي عكسي", "وكيل عكسي", "حظر الحساب", "تجميد الحساب", "حظر"}
 
 	for _, tc := range langs {
 		i18n.SetLang(tc.code)
 		mainHelp := captureStdout(runHelpCmd)
-		if !strings.Contains(mainHelp, "-lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th|it|pl>") {
-			t.Errorf("[%s] runHelpCmd missing full 16-locale -lang list", tc.code)
+		if !strings.Contains(mainHelp, "-lang <zh|zh-Hant|en|ja|tr|vi|ko|pt-BR|ru|es|de|fr|id|th|it|pl|ar>") {
+			t.Errorf("[%s] runHelpCmd missing full 17-locale -lang list", tc.code)
 		}
 		outputs := []struct {
 			name string

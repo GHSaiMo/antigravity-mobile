@@ -1435,7 +1435,9 @@ internal fun AddLocalWorkspaceSubView(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text("当前选定目录".loc, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = colors.textSecondary)
-                        Text(dirState.currentPath, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, color = colors.textPrimary)
+                        CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                            Text(dirState.currentPath, fontSize = 12.5.sp, fontFamily = FontFamily.Monospace, color = colors.textPrimary)
+                        }
                     }
                 }
 

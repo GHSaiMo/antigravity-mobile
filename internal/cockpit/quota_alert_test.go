@@ -674,6 +674,7 @@ func TestAlertTrilingualLocalization(t *testing.T) {
 		{"tr", "⚠️ Gemini 5h kotası: %18 kaldı", "🎁 Gemini Haftalık kotası erken yenilendi", "⚡ Gemini Haftalık kotası hızla %20 düştü"},
 		{"it", "⚠️ Quota Gemini 5h al 18%", "🎁 Quota Gemini settimanale rinnovata in anticipo", "⚡ Quota Gemini settimanale calata rapidamente del 20%"},
 		{"pl", "⚠️ Limit Gemini 5h: pozostało 18%", "🎁 Limit Gemini (tydzień) odnowiony wcześniej", "⚡ Limit Gemini (tydzień) gwałtownie spadł o 20%"},
+		{"ar", "⚠️ انخفضت حصة Gemini 5h إلى 18%", "🎁 أُعيدت تعبئة حصة Gemini الأسبوعي مبكراً", "⚡ انخفضت حصة Gemini الأسبوعي بنسبة 20% بسرعة"},
 	} {
 		now := t0
 		var sent []QuotaAlert

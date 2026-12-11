@@ -438,6 +438,7 @@ func TestHandleLifecycleHooks_14LangWarningsAndErrors(t *testing.T) {
 		{"th-TH", true, "แยกวิเคราะห์ hooks.json ไม่สำเร็จ", "ต้องระบุพารามิเตอร์ name และ enabled"},
 		{"it-IT", true, "Impossibile analizzare hooks.json", "I parametri name ed enabled sono obbligatori"},
 		{"pl-PL", true, "Nie udało się przeanalizować hooks.json", "Parametry name oraz enabled są wymagane"},
+		{"ar-SA", true, "فشل تحليل hooks.json", "الحقلان name وenabled مطلوبان"},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/gateway/hooks", nil)
 		req.Header.Set("Accept-Language", tc.al)

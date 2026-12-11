@@ -235,7 +235,11 @@ fun AccountQuotaSheet(
                         (size.width * ratio).roundToInt().coerceAtLeast(1),
                         maxPixelHeight
                     )
-                    scaledCardLayer.record(density, androidx.compose.ui.unit.LayoutDirection.Ltr, target) {
+                    scaledCardLayer.record(
+                        density,
+                        if (L10n.isArabic) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+                        target
+                    ) {
                         scale(ratio, pivot = Offset.Zero) {
                             drawLayer(cardGraphicsLayer)
                         }
@@ -509,6 +513,7 @@ fun AccountQuotaSheet(
                                                 L10n.AppLang.TH -> "อัตโนมัติ (ต่ำสุด)"
                                                 L10n.AppLang.IT -> "Auto (min.)"
                                                 L10n.AppLang.PL -> "Auto (min.)"
+                                                L10n.AppLang.AR -> "تلقائي (الأدنى)"
                                                 L10n.AppLang.ZH_HANT -> "自動最緊"
                                                 L10n.AppLang.ZH -> "自动最紧"
                                             },
@@ -739,7 +744,7 @@ fun AccountQuotaSheet(
                 // Footer: Updated at time
                 quotaData?.updatedAt?.takeIf { it > 0 }?.let { timestamp ->
                     val date = Date(timestamp)
-                    val timeFmt = SimpleDateFormat("HH:mm:ss", Locale.getDefault())
+                    val timeFmt = SimpleDateFormat("HH:mm:ss", L10n.numberLocale())
                     Text(
                         text = "配额数据更新于 %s".loc(timeFmt.format(date)),
                         color = colors.textMuted,
@@ -1838,6 +1843,7 @@ private fun WeeklyPaceDetailDialog(
                                     L10n.AppLang.TH -> "การใช้งานที่ตรวจพบในรอบนี้"
                                     L10n.AppLang.IT -> "Consumo osservato nel ciclo"
                                     L10n.AppLang.PL -> "Zaobserwowane zużycie cyklu"
+                                    L10n.AppLang.AR -> "الاستهلاك المرصود في الدورة"
                                     L10n.AppLang.ZH_HANT -> "本週期觀測已耗"
                                     L10n.AppLang.ZH -> "本周期观测已耗"
                                 },
@@ -1862,6 +1868,7 @@ private fun WeeklyPaceDetailDialog(
                                     L10n.AppLang.TH -> "คงเหลือโดยประมาณ"
                                     L10n.AppLang.IT -> "Residuo stimato"
                                     L10n.AppLang.PL -> "Szacowany zapas"
+                                    L10n.AppLang.AR -> "المتبقي التقديري"
                                     L10n.AppLang.ZH_HANT -> "本週期估算約剩"
                                     L10n.AppLang.ZH -> "本周期估算约剩"
                                 },
@@ -1949,6 +1956,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "กำลังเฝ้าดู"
             L10n.AppLang.IT -> "Monitoraggio"
             L10n.AppLang.PL -> "Monitorowanie"
+            L10n.AppLang.AR -> "قيد المراقبة"
             L10n.AppLang.ZH_HANT -> "監控中"
             L10n.AppLang.ZH -> "监控中"
         }
@@ -1967,6 +1975,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "รอยืนยัน"
             L10n.AppLang.IT -> "In attesa"
             L10n.AppLang.PL -> "Oczekuje"
+            L10n.AppLang.AR -> "قيد التحقق"
             L10n.AppLang.ZH_HANT -> "防抖確認"
             L10n.AppLang.ZH -> "防抖确认"
         }
@@ -1985,6 +1994,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "พักรอ"
             L10n.AppLang.IT -> "In pausa"
             L10n.AppLang.PL -> "Wstrzymano"
+            L10n.AppLang.AR -> "فترة تهدئة"
             L10n.AppLang.ZH_HANT -> "冷卻中"
             L10n.AppLang.ZH -> "冷却中"
         }
@@ -2003,6 +2013,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "รอเครื่องว่าง"
             L10n.AppLang.IT -> "Attesa inattività"
             L10n.AppLang.PL -> "Czeka na bezczynność"
+            L10n.AppLang.AR -> "بانتظار الخمول"
             L10n.AppLang.ZH_HANT -> "等待閒置"
             L10n.AppLang.ZH -> "等待空闲"
         }
@@ -2021,6 +2032,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "ไม่มีบัญชีสำรอง"
             L10n.AppLang.IT -> "Nessuna riserva"
             L10n.AppLang.PL -> "Brak zapasowego"
+            L10n.AppLang.AR -> "لا يوجد بديل"
             L10n.AppLang.ZH_HANT -> "無可用備號"
             L10n.AppLang.ZH -> "无可用备号"
         }
@@ -2039,6 +2051,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "สลับแล้ว"
             L10n.AppLang.IT -> "Cambiato"
             L10n.AppLang.PL -> "Przełączono"
+            L10n.AppLang.AR -> "تم التبديل"
             L10n.AppLang.ZH_HANT -> "已切換"
             L10n.AppLang.ZH -> "已切换"
         }
@@ -2057,6 +2070,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "ผิดพลาด"
             L10n.AppLang.IT -> "Errore"
             L10n.AppLang.PL -> "Błąd"
+            L10n.AppLang.AR -> "خطأ"
             L10n.AppLang.ZH_HANT -> "切換異常"
             L10n.AppLang.ZH -> "切换异常"
         }
@@ -2075,6 +2089,7 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.TH -> "ปิดอยู่"
             L10n.AppLang.IT -> "Disattivo"
             L10n.AppLang.PL -> "Wył."
+            L10n.AppLang.AR -> "متوقف"
             L10n.AppLang.ZH_HANT -> "已關閉"
             L10n.AppLang.ZH -> "已关闭"
         }
@@ -2118,6 +2133,7 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.TH -> "สลับบัญชีอัตโนมัติตามเกณฑ์"
                         L10n.AppLang.IT -> "Cambio automatico per soglia"
                         L10n.AppLang.PL -> "Auto-przełączanie wg progu"
+                        L10n.AppLang.AR -> "التبديل التلقائي حسب الحد"
                         L10n.AppLang.ZH_HANT -> "閾值自動切換帳號"
                         L10n.AppLang.ZH -> "阈值自动切号"
                     },
@@ -2184,6 +2200,7 @@ private fun AutoSwitchCollapsibleCard() {
                             L10n.AppLang.TH -> "เปิดการสลับบัญชีอัตโนมัติ"
                             L10n.AppLang.IT -> "Attiva cambio automatico"
                             L10n.AppLang.PL -> "Włącz auto-przełączanie"
+                            L10n.AppLang.AR -> "تفعيل التبديل التلقائي"
                             L10n.AppLang.ZH_HANT -> "啟用閾值自動切換"
                             L10n.AppLang.ZH -> "启用阈值自动切换"
                         },
@@ -2219,6 +2236,7 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.TH -> "โควตาที่ติดตาม"
                         L10n.AppLang.IT -> "Quota monitorata"
                         L10n.AppLang.PL -> "Monitorowany limit"
+                        L10n.AppLang.AR -> "الحصة المراقَبة"
                         L10n.AppLang.ZH_HANT -> "監控額度維度"
                         L10n.AppLang.ZH -> "监控额度维度"
                     },
@@ -2273,6 +2291,7 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.TH -> "สลับเมื่อต่ำกว่า (%)"
                         L10n.AppLang.IT -> "Cambia sotto (%)"
                         L10n.AppLang.PL -> "Przełącz poniżej (%)"
+                        L10n.AppLang.AR -> "التبديل دون (%)"
                         L10n.AppLang.ZH_HANT -> "剩餘低於閾值時切換"
                         L10n.AppLang.ZH -> "剩余低于阈值时切换"
                     },
@@ -2328,6 +2347,7 @@ private fun AutoSwitchCollapsibleCard() {
                                 L10n.AppLang.TH -> "รอจนเครื่องว่าง"
                                 L10n.AppLang.IT -> "Attendi inattività"
                                 L10n.AppLang.PL -> "Czekaj na bezczynność"
+                                L10n.AppLang.AR -> "الانتظار حتى الخمول"
                                 L10n.AppLang.ZH_HANT -> "僅在閒置時切換"
                                 L10n.AppLang.ZH -> "仅在空闲时切换"
                             },
@@ -2350,6 +2370,7 @@ private fun AutoSwitchCollapsibleCard() {
                                 L10n.AppLang.TH -> "หลีกเลี่ยงการรีสตาร์ต IDE ขณะที่มีงานกำลังทำงานอยู่"
                                 L10n.AppLang.IT -> "Evita di riavviare l'IDE mentre è in corso un'attività"
                                 L10n.AppLang.PL -> "Unika restartu IDE podczas wykonywania zadania"
+                                L10n.AppLang.AR -> "تجنّب إعادة تشغيل IDE أثناء تنفيذ أي مهمة"
                                 L10n.AppLang.ZH_HANT -> "避免在任務執行中重新啟動 Antigravity"
                                 L10n.AppLang.ZH -> "避免在任务执行中重启 Antigravity"
                             },

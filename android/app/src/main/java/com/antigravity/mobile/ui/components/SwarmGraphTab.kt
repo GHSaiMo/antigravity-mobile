@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.*
@@ -495,6 +496,7 @@ private fun ReplayControlsBar(
                         L10n.AppLang.TH -> "สด"
                         L10n.AppLang.IT -> "Live"
                         L10n.AppLang.PL -> "Na żywo"
+                        L10n.AppLang.AR -> "مباشر"
                         else -> "Live"
                     },
                     fontSize = 11.5.sp,
@@ -1648,7 +1650,7 @@ private fun DetailMessageCard(
                             color = SwarmColors.accent(isDark)
                         )
                         Icon(
-                            imageVector = Icons.Default.OpenInNew,
+                            imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                             contentDescription = null,
                             tint = SwarmColors.accent(isDark),
                             modifier = Modifier.size(10.dp)

@@ -196,7 +196,10 @@ data class NotificationSoundOption(
                     title.contains("non riuscito") || title.contains("bloccato") ||
                     title.contains("błąd") || title.contains("niepowodzenie") ||
                     title.contains("nie udało się") || title.contains("zablokowane") ||
-                    title.contains("zawieszone")
+                    title.contains("zawieszone") ||
+                    title.contains("خطأ") || title.contains("فشل") ||
+                    title.contains("تعذّر") || title.contains("متوقف") ||
+                    title.contains("عالق")
                 ) {
                     return AlertSoundCategory.ERROR
                 }
@@ -228,7 +231,9 @@ data class NotificationSoundOption(
                     title.contains("continua") ||
                     title.contains("zatwierdzenie") || title.contains("zatwierdź") ||
                     title.contains("potwierdzenie") || title.contains("potwierdź") ||
-                    title.contains("wysokie ryzyko") || title.contains("kontynuuj")
+                    title.contains("wysokie ryzyko") || title.contains("kontynuuj") ||
+                    title.contains("موافقة") || title.contains("تأكيد") ||
+                    title.contains("مخاطر عالية") || title.contains("متابعة")
                 ) {
                     return AlertSoundCategory.ACTION
                 }

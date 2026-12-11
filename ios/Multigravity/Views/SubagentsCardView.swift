@@ -49,7 +49,7 @@ public struct SubagentsCardView: View {
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                             Spacer()
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundColor(.secondary)
                         }
@@ -187,6 +187,7 @@ public struct SubagentsCardView: View {
             case .th: return "เบราว์เซอร์"
             case .it: return "Browser"
             case .pl: return "Przeglądarka"
+            case .ar: return "المتصفح"
             case .en: return raw
             }
         case "research":
@@ -206,6 +207,7 @@ public struct SubagentsCardView: View {
             case .th: return "ค้นคว้า"
             case .it: return "Ricerca"
             case .pl: return "Badania"
+            case .ar: return "بحث"
             case .en: return raw
             }
         case "self":
@@ -225,6 +227,7 @@ public struct SubagentsCardView: View {
             case .th: return "ทั่วไป"
             case .it: return "Generale"
             case .pl: return "Ogólny"
+            case .ar: return "عام"
             case .en: return raw
             }
         case "image-generator", "image_generator":
@@ -244,6 +247,7 @@ public struct SubagentsCardView: View {
             case .th: return "รูปภาพ"
             case .it: return "Immagine"
             case .pl: return "Obraz"
+            case .ar: return "صورة"
             case .en: return raw
             }
         default: return raw
@@ -259,7 +263,7 @@ public struct SubagentsCardView: View {
                 NavigationLink(value: item.conversationItem) {
                     HStack(spacing: 6) {
                         info(item)
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(.secondary.opacity(0.6))
                     }
@@ -463,7 +467,7 @@ public struct SubagentInlineCardView: View {
             }
             Spacer(minLength: 8)
             if !item.isGone {
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundColor(.secondary.opacity(0.6))
             }

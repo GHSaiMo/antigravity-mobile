@@ -357,66 +357,72 @@ fun ManualPairingBottomSheet(
                     }
                 }
 
-                OutlinedTextField(
-                    value = host,
-                    onValueChange = { newVal ->
-                        if (!tryPopulateFromUri(newVal)) {
-                            host = newVal
-                        }
-                    },
-                    label = { Text("网关 IP 或域名 (Host)".loc, color = colors.textSecondary) },
-                    placeholder = { Text("例如 192.168.1.100 或 [2408:...]".loc, color = colors.textMuted) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceVariant,
-                        unfocusedContainerColor = colors.surfaceVariant,
-                        focusedBorderColor = colors.accentIndigo,
-                        unfocusedBorderColor = colors.border,
-                        focusedTextColor = colors.textPrimary,
-                        unfocusedTextColor = colors.textPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        value = host,
+                        onValueChange = { newVal ->
+                            if (!tryPopulateFromUri(newVal)) {
+                                host = newVal
+                            }
+                        },
+                        label = { Text("网关 IP 或域名 (Host)".loc, color = colors.textSecondary) },
+                        placeholder = { Text("例如 192.168.1.100 或 [2408:...]".loc, color = colors.textMuted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.surfaceVariant,
+                            unfocusedContainerColor = colors.surfaceVariant,
+                            focusedBorderColor = colors.accentIndigo,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-                OutlinedTextField(
-                    value = port,
-                    onValueChange = { port = it },
-                    label = { Text("端口号 (Port)".loc, color = colors.textSecondary) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceVariant,
-                        unfocusedContainerColor = colors.surfaceVariant,
-                        focusedBorderColor = colors.accentIndigo,
-                        unfocusedBorderColor = colors.border,
-                        focusedTextColor = colors.textPrimary,
-                        unfocusedTextColor = colors.textPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        value = port,
+                        onValueChange = { port = it },
+                        label = { Text("端口号 (Port)".loc, color = colors.textSecondary) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.surfaceVariant,
+                            unfocusedContainerColor = colors.surfaceVariant,
+                            focusedBorderColor = colors.accentIndigo,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
-                OutlinedTextField(
-                    value = code,
-                    onValueChange = { newVal ->
-                        if (!tryPopulateFromUri(newVal)) {
-                            code = newVal
-                        }
-                    },
-                    label = { Text("配对码 (Code)".loc, color = colors.textSecondary) },
-                    placeholder = { Text("终端输出的配对码 (5分钟有效)".loc, color = colors.textMuted) },
-                    singleLine = true,
-                    shape = RoundedCornerShape(12.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedContainerColor = colors.surfaceVariant,
-                        unfocusedContainerColor = colors.surfaceVariant,
-                        focusedBorderColor = colors.accentIndigo,
-                        unfocusedBorderColor = colors.border,
-                        focusedTextColor = colors.textPrimary,
-                        unfocusedTextColor = colors.textPrimary
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    OutlinedTextField(
+                        value = code,
+                        onValueChange = { newVal ->
+                            if (!tryPopulateFromUri(newVal)) {
+                                code = newVal
+                            }
+                        },
+                        label = { Text("配对码 (Code)".loc, color = colors.textSecondary) },
+                        placeholder = { Text("终端输出的配对码 (5分钟有效)".loc, color = colors.textMuted) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(12.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedContainerColor = colors.surfaceVariant,
+                            unfocusedContainerColor = colors.surfaceVariant,
+                            focusedBorderColor = colors.accentIndigo,
+                            unfocusedBorderColor = colors.border,
+                            focusedTextColor = colors.textPrimary,
+                            unfocusedTextColor = colors.textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),

@@ -1170,7 +1170,7 @@ const SwarmManager = (() => {
     try {
       const d = new Date(isoStr);
       if (isNaN(d.getTime())) return escapeHtml(String(isoStr || ""));
-      return d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      return d.toLocaleTimeString(window.I18n?.isAr?.() ? "ar-u-nu-latn" : [], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
     } catch {
       return escapeHtml(String(isoStr || ""));
     }

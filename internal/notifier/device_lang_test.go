@@ -88,6 +88,8 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		{"th-TH", i18n.LangTh},
 		{"it-IT", i18n.LangIt},
 		{"pl-PL", i18n.LangPl},
+		{"ar-SA", i18n.LangAr},
+		{"ar-EG", i18n.LangAr},
 	} {
 		if err := reloaded.UpdateLanguage("dev-ja", tc.raw); err != nil {
 			t.Fatalf("UpdateLanguage(%s): %v", tc.raw, err)
@@ -531,6 +533,7 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		{i18n.LangTh, "รอการอนุมัติ: go test", "งานเสร็จสิ้น", "ยืนยันคำสั่งเทอร์มินัล"},
 		{i18n.LangIt, "Approvazione: go test", "Attività completata", "Conferma comando terminale"},
 		{i18n.LangPl, "Zatwierdzenie: go test", "Zadanie ukończone", "Potwierdź polecenie terminala"},
+		{i18n.LangAr, "الموافقة: go test", "اكتملت المهمة", "تأكيد أمر الطرفية"},
 	} {
 		st := BuildContentStateForLang(details, now, tc.lang)
 		if st.LatestAction != tc.wantAction || hasHanRune(st.LatestAction) {
@@ -565,6 +568,30 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		}
 		if got := msgBodyCacheMissAlertFor("pl-PL", pc.n, "12K"); !strings.Contains(got, pc.wantMiss) {
 			t.Errorf("pl msgBodyCacheMissAlertFor(%d) = %q, want %q", pc.n, got, pc.wantMiss)
+		}
+	}
+
+	// Verify Arabic 6-form plurals (0 / 1 / 2 / 3-10 / 11-99 / 100+) with Western digits.
+	for _, ac := range []struct {
+		n        int
+		wantStep string
+		wantMiss string
+	}{
+		{1, "(خطوة واحدة)", "إخفاق واحد متتالٍ لذاكرة التخزين المؤقت"},
+		{2, "(خطوتان)", "إخفاقان متتاليان لذاكرة التخزين المؤقت"},
+		{3, "(3 خطوات)", "3 إخفاقات متتالية لذاكرة التخزين المؤقت"},
+		{10, "(10 خطوات)", "10 إخفاقات متتالية لذاكرة التخزين المؤقت"},
+		{11, "(11 خطوة)", "11 إخفاقاً متتالياً لذاكرة التخزين المؤقت"},
+		{100, "(100 خطوة)", "100 إخفاق متتالٍ لذاكرة التخزين المؤقت"},
+	} {
+		if got := msgBodyCompletedFor("ar-SA", "Build", ac.n); !strings.Contains(got, ac.wantStep) {
+			t.Errorf("ar msgBodyCompletedFor(%d) = %q, want %q", ac.n, got, ac.wantStep)
+		}
+		if got := msgRedactedCompletedBodyFor("ar-SA", ac.n); !strings.Contains(got, ac.wantStep) {
+			t.Errorf("ar msgRedactedCompletedBodyFor(%d) = %q, want %q", ac.n, got, ac.wantStep)
+		}
+		if got := msgBodyCacheMissAlertFor("ar-SA", ac.n, "12K"); !strings.Contains(got, ac.wantMiss) {
+			t.Errorf("ar msgBodyCacheMissAlertFor(%d) = %q, want %q", ac.n, got, ac.wantMiss)
 		}
 	}
 }

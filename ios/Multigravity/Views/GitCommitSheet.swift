@@ -471,6 +471,7 @@ public struct GitCommitSheet: View {
                             .font(.system(size: 11, design: .monospaced))
                             .foregroundColor(.secondary)
                             .lineLimit(1)
+                            .environment(\.layoutDirection, .leftToRight)
                     }
                 }
                 Spacer()
@@ -518,6 +519,7 @@ public struct GitCommitSheet: View {
                             .foregroundColor(.secondary)
                             .lineLimit(1)
                             .truncationMode(.head)
+                            .environment(\.layoutDirection, .leftToRight)
                     }
                 }
                 Spacer()

@@ -443,9 +443,13 @@ func liveTextNeedsTranslation(raw, targetLang string) bool {
 		return latinCount >= 3 || hanCount >= 2
 	case "ar", "fa":
 		if arabicCount >= 2 {
+			startsLatin := (firstLetter >= 'a' && firstLetter <= 'z') || (firstLetter >= 'A' && firstLetter <= 'Z')
+			if startsLatin && hasCommonEnglishGlueWord(t) && arabicCount*3 < (arabicCount+latinCount) {
+				return true
+			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || thaiCount > 0
 	case "th":
 		if thaiCount >= 2 {
 			startsLatin := (firstLetter >= 'a' && firstLetter <= 'z') || (firstLetter >= 'A' && firstLetter <= 'Z')

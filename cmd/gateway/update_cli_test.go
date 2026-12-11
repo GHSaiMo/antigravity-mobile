@@ -163,6 +163,7 @@ func TestFormatUpdateStarHint_FourLocalesSingleCleanURL(t *testing.T) {
 		{lang: i18n.LangTh, wantSnippet: "ชอบ Multigravity ไหม? กดดาวบน GitHub เพื่อสนับสนุนโปรเจกต์โอเพนซอร์ส MIT และ Relay ฟรี"},
 		{lang: i18n.LangIt, wantSnippet: "Trovi utile Multigravity? Una stella su GitHub aiuta a sostenere questo progetto MIT e i Relay gratuiti"},
 		{lang: i18n.LangPl, wantSnippet: "Multigravity jest dla Ciebie pomocne? Gwiazdka na GitHubie wspiera ten projekt MIT i darmowe serwery Relay"},
+		{lang: i18n.LangAr, wantSnippet: "هل وجدت Multigravity مفيداً؟ نجمة على GitHub تساعد في استمرار هذا المشروع المفتوح وخوادم Relay المجانية"},
 	}
 
 	for _, tc := range cases {
@@ -206,6 +207,7 @@ func TestHomebrewUpdateMessages_FourLocales(t *testing.T) {
 		{lang: i18n.LangTh, wantNotice: "จัดการโดย Homebrew", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 		{lang: i18n.LangIt, wantNotice: "gestita da Homebrew", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 		{lang: i18n.LangPl, wantNotice: "zarządzaną przez Homebrew", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
+		{lang: i18n.LangAr, wantNotice: "عبر Homebrew", wantBrew: "brew upgrade mgy", wantSelf: "mgy update"},
 	}
 
 	for _, tc := range cases {
@@ -247,6 +249,7 @@ func TestWinGetUpdateMessages_FourLocales(t *testing.T) {
 		{lang: i18n.LangTh, wantNotice: "จัดการโดย WinGet"},
 		{lang: i18n.LangIt, wantNotice: "gestita da WinGet"},
 		{lang: i18n.LangPl, wantNotice: "zarządzaną przez WinGet"},
+		{lang: i18n.LangAr, wantNotice: "عبر WinGet"},
 	}
 
 	for _, tc := range cases {
@@ -351,6 +354,7 @@ func TestFormatFirstPairCommunityHint_FourLocales(t *testing.T) {
 		{lang: i18n.LangTh, wantText: "จับคู่อุปกรณ์เครื่องแรกสำเร็จแล้ว", wantSecond: firstPairTelegramURL},
 		{lang: i18n.LangIt, wantText: "Primo dispositivo associato", wantSecond: firstPairTelegramURL},
 		{lang: i18n.LangPl, wantText: "Sparowano pierwsze urządzenie", wantSecond: firstPairTelegramURL},
+		{lang: i18n.LangAr, wantText: "تم إقران أول جهاز", wantSecond: firstPairTelegramURL},
 	}
 
 	for _, tc := range cases {
@@ -391,6 +395,7 @@ func TestFormatUpdateNetworkHint_FourLocalesAndProxyRedaction(t *testing.T) {
 		{lang: i18n.LangTh, wantSubstr: "โหมด Global"},
 		{lang: i18n.LangIt, wantSubstr: "Global"},
 		{lang: i18n.LangPl, wantSubstr: "Global"},
+		{lang: i18n.LangAr, wantSubstr: "الوضع الشامل"},
 	}
 	for _, tc := range withProxyCases {
 		i18n.SetLang(tc.lang)

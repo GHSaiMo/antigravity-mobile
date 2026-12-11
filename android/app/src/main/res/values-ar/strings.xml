@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">إقران الجهاز</string>
+    <string name="conversations_title">المحادثات</string>
+    <string name="chat_placeholder">أرسل تعليمات إلى Multigravity...</string>
+    <string name="send">إرسال</string>
+    <string name="stop">إيقاف</string>
+    <string name="proceed">متابعة</string>
+    <string name="approve">موافقة</string>
+    <string name="reject">رفض</string>
+    <string name="channel_task_status">إشعارات مهام Antigravity</string>
+    <string name="channel_task_status_desc">تحديثات الحالة الفورية واستدعاءات الأدوات وإتمام مهام الوكيل</string>
+    <string name="channel_live_activity">إشعارات Live Activity</string>
+    <string name="channel_live_activity_desc">بطاقات تقدّم ديناميكية على شاشة القفل وشريط الحالة</string>
+    <string name="channel_approval">الموافقات والتأكيدات اليدوية</string>
+    <string name="channel_approval_desc">تنبيهات عالية الأولوية تتطلب إذنك أو تأكيدك</string>
+</resources>

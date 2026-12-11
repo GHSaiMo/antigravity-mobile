@@ -52,6 +52,8 @@ struct AIAssistSettingsView: View {
             return "Traduzione intelligente"
         case .polish:
             return "Inteligentne tłumaczenie"
+        case .arabic:
+            return "الترجمة الذكية"
         default:
             return "Smart Translation"
         }
@@ -89,6 +91,8 @@ struct AIAssistSettingsView: View {
             return "Traduzione titoli"
         case .polish:
             return "Tłumaczenie tytułów"
+        case .arabic:
+            return "ترجمة عناوين المحادثات"
         default:
             return "Conversation Title Translation"
         }
@@ -126,6 +130,8 @@ struct AIAssistSettingsView: View {
             return "Traduce automaticamente in italiano i titoli in inglese delle nuove chat"
         case .polish:
             return "Automatycznie tłumaczy angielskie tytuły nowych rozmów na język polski"
+        case .arabic:
+            return "ترجمة العناوين الإنجليزية للمحادثات الجديدة تلقائيًا إلى العربية"
         default:
             return "Auto-translate new English titles into \(devLang.englishDisplayName)"
         }
@@ -163,6 +169,8 @@ struct AIAssistSettingsView: View {
             return "Traduzione indice capitoli"
         case .polish:
             return "Tłumaczenie spisu treści"
+        case .arabic:
+            return "ترجمة فهرس الفصول"
         default:
             return "Outline Chapter Translation"
         }
@@ -200,6 +208,8 @@ struct AIAssistSettingsView: View {
             return "Traduce in italiano i titoli dei capitoli in inglese all'apertura dell'indice"
         case .polish:
             return "Tłumaczy angielskie tytuły rozdziałów na polski przy otwarciu spisu treści"
+        case .arabic:
+            return "ترجمة عناوين الفصول الإنجليزية إلى العربية عند فتح الفهرس"
         default:
             return "Translate English chapter titles into \(devLang.englishDisplayName) when opening the outline"
         }
@@ -237,6 +247,8 @@ struct AIAssistSettingsView: View {
             return "Traduzione stato live"
         case .polish:
             return "Tłumaczenie statusu na żywo"
+        case .arabic:
+            return "ترجمة الحالة الفورية"
         default:
             return "Live Status Translation"
         }
@@ -274,6 +286,8 @@ struct AIAssistSettingsView: View {
             return "Traduce in italiano lo stato live e l'elenco dei passi (incl. Dynamic Island)"
         case .polish:
             return "Tłumaczy bieżący status i listę kroków na polski (w tym Dynamic Island)"
+        case .arabic:
+            return "ترجمة الحالة الفورية وقائمة الخطوات إلى العربية (بما في ذلك Dynamic Island)"
         default:
             return "Translate live working status and step checklists into \(devLang.englishDisplayName) (incl. Live Activity)"
         }
@@ -311,6 +325,8 @@ struct AIAssistSettingsView: View {
             return "Traduzione passi"
         case .polish:
             return "Tłumaczenie kroków"
+        case .arabic:
+            return "ترجمة خطوات التنفيذ"
         default:
             return "Execution Step Translation"
         }
@@ -348,6 +364,8 @@ struct AIAssistSettingsView: View {
             return "Traduce in italiano i dettagli in inglese quando espandi passi e ragionamenti"
         case .polish:
             return "Tłumaczy angielskie szczegóły na polski po rozwinięciu kroków i rozumowania"
+        case .arabic:
+            return "ترجمة التفاصيل الإنجليزية إلى العربية عند توسيع الخطوات والتفكير"
         default:
             return "Translate English details into \(devLang.englishDisplayName) when expanding steps and thoughts"
         }
@@ -385,6 +403,8 @@ struct AIAssistSettingsView: View {
             return "Traduzione bacheca Swarm"
         case .polish:
             return "Tłumaczenie tablicy Swarm"
+        case .arabic:
+            return "ترجمة لوحة Swarm"
         default:
             return "Swarm Board Translation"
         }
@@ -422,6 +442,8 @@ struct AIAssistSettingsView: View {
             return "Traduce in italiano titoli, obiettivi, thread, stati e post della bacheca Swarm"
         case .polish:
             return "Tłumaczy tytuły, cele, wątki, statusy i wpisy tablicy Swarm na język polski"
+        case .arabic:
+            return "ترجمة عناوين Swarm وأهدافها وسلاسلها وحالاتها ومنشورات اللوحة إلى العربية"
         default:
             return "Translate English swarm titles, goals, threads, statuses, and board posts into \(devLang.englishDisplayName)"
         }
@@ -459,6 +481,8 @@ struct AIAssistSettingsView: View {
             return "La traduzione dei titoli aggiorna solo le nuove chat senza modificare quelle esistenti. Le altre traduzioni sono visibili solo su questo dispositivo e in Dynamic Island, senza alterare i dati desktop."
         case .polish:
             return "Tłumaczenie tytułów dotyczy wyłącznie nowych rozmów i nie zmienia istniejących. Pozostałe tłumaczenia są wyświetlane tylko na tym urządzeniu i w Dynamic Island, bez modyfikacji danych na komputerze."
+        case .arabic:
+            return "تُطبَّق ترجمة العناوين على المحادثات الجديدة فقط دون تعديل المحادثات الحالية. أما الترجمات الأخرى فتظهر على هذا الجهاز وDynamic Island فقط دون تغيير بيانات سطح المكتب."
         default:
             return "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
         }
@@ -687,7 +711,7 @@ struct AIAssistSettingsView: View {
                                 .font(.caption.monospacedDigit())
                                 .foregroundColor(.secondary)
                         }
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                             .font(.caption.weight(.semibold))
                             .foregroundColor(.secondary.opacity(0.6))
                     }
@@ -1653,6 +1677,7 @@ private struct AIAssistTranslationLogsSheet: View {
         let fmt = ISO8601DateFormatter()
         if let d = fmt.date(from: iso) {
             let out = DateFormatter()
+            out.locale = Locale(identifier: "en_US_POSIX")
             out.dateFormat = "HH:mm:ss"
             return out.string(from: d)
         }

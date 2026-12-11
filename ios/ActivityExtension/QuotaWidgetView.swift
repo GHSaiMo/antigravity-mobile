@@ -202,6 +202,7 @@ private struct QuotaWidgetEntryView: View {
                     .widgetURL(QuotaWidgetConstants.deepLinkURL)
             }
         }
+        .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
         .containerBackground(for: .widget) {
             if usesSystemCardBackground {
                 WidgetCardBackground()
@@ -307,6 +308,7 @@ private struct QuotaRectangularView: View {
                         .font(.system(size: 10.5, weight: .medium, design: .rounded))
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
 
                 if let short = resolved.shortWindow {
@@ -350,6 +352,7 @@ private struct QuotaRectangularView: View {
                 .font(.system(size: 10.5, weight: .bold, design: .monospaced))
                 .frame(width: 30, alignment: .trailing)
         }
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -1018,6 +1021,7 @@ private struct WidgetQuotaMetricCell: View {
             }
             .frame(maxWidth: .infinity)
             .frame(height: density.barHeight)
+            .environment(\.layoutDirection, .leftToRight)
 
             let resetInfo = panelResetDisplayText(for: bucket, now: now)
             HStack(spacing: 4) {
@@ -1027,6 +1031,7 @@ private struct WidgetQuotaMetricCell: View {
                     .opacity(resetInfo.isMuted ? 0.6 : 1.0)
                     .lineLimit(1)
                     .minimumScaleFactor(0.75)
+                    .environment(\.layoutDirection, .leftToRight)
 
                 if showPaceTag, let pace {
                     Spacer(minLength: 4)
@@ -1151,6 +1156,7 @@ private struct QuotaProgressRow: View {
                 .foregroundStyle(.primary)
                 .frame(width: 31, alignment: .trailing)
         }
+        .environment(\.layoutDirection, .leftToRight)
     }
 }
 
@@ -1379,6 +1385,7 @@ struct WidgetSyncFooter: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(alignment)
                     .lineLimit(1)
+                    .applyWidgetWesternDigits()
             }
         }
     }
@@ -1552,6 +1559,9 @@ func compactRelativeTimeText(from date: Date, now: Date = Date()) -> String {
     }
     let formatter = RelativeDateTimeFormatter()
     formatter.unitsStyle = .abbreviated
+    if WidgetCountdownLocale.current == .ar {
+        formatter.locale = Locale(identifier: "ar-u-nu-latn")
+    }
     return formatter.localizedString(for: date, relativeTo: now)
 }
 
@@ -1568,6 +1578,7 @@ private enum WidgetCountdownLocale {
     case th
     case it
     case pl
+    case ar
     case other
 
     static var current: WidgetCountdownLocale {
@@ -1584,7 +1595,23 @@ private enum WidgetCountdownLocale {
         if primary == "th" || primary.hasPrefix("th-") { return .th }
         if primary == "it" || primary.hasPrefix("it-") { return .it }
         if primary == "pl" || primary.hasPrefix("pl-") { return .pl }
+        if primary == "ar" || primary.hasPrefix("ar-") { return .ar }
         return .other
+    }
+}
+
+func isWidgetRTLLocale() -> Bool {
+    WidgetCountdownLocale.current == .ar
+}
+
+extension View {
+    @ViewBuilder
+    func applyWidgetWesternDigits() -> some View {
+        if isWidgetRTLLocale() {
+            self.environment(\.locale, Locale(identifier: "ar-u-nu-latn"))
+        } else {
+            self
+        }
     }
 }
 
@@ -1593,7 +1620,7 @@ private func isWidgetTurkishLocale() -> Bool {
 }
 
 func widgetFormatPercent(_ value: Double, decimals: Int = 1) -> String {
-    let num = String(format: "%.\(decimals)f", value)
+    let num = String(format: "%.\(decimals)f", locale: Locale(identifier: "en_US_POSIX"), value)
     return isWidgetTurkishLocale() ? "%\(num)" : "\(num)%"
 }
 
@@ -1667,6 +1694,11 @@ func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date =
             if minutes > 0 { parts.append("\(minutes)m") }
             return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
         case .pl:
+            if days > 0 { parts.append("\(days)d") }
+            if hours > 0 { parts.append("\(hours)h") }
+            if minutes > 0 { parts.append("\(minutes)m") }
+            return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
+        case .ar:
             if days > 0 { parts.append("\(days)d") }
             if hours > 0 { parts.append("\(hours)h") }
             if minutes > 0 { parts.append("\(minutes)m") }

@@ -178,22 +178,27 @@ test("buildPortalCandidateOrigins deduplicates and appends dual-domain fallback 
   ]);
   const html = renderDedicatedPortalHTML("a1b2c3d4", origins);
   assert.ok(html.includes("a1b2c3d4.multigravity.app"));
-  // Verify all 16 languages include localized errPkMismatch and in -> id handling
+  // Verify all 17 languages include localized errPkMismatch, in -> id handling, and scoped RTL for ar only
   for (const needle of [
     "errPkMismatch:",
     'if (sl === "in" || sl.startsWith("in-")) return "id";',
     '<button type="button" data-lang="it">IT</button>',
     '<button type="button" data-lang="pl">PL</button>',
+    '<button type="button" data-lang="ar">AR</button>',
     'if (nav === "it" || nav.startsWith("it-")) return "it";',
     'if (nav === "pl" || nav.startsWith("pl-")) return "pl";',
+    'if (nav === "ar" || nav.startsWith("ar-")) return "ar";',
+    'if (curLang === "ar") {\n      document.documentElement.dir = "rtl";',
     "La clé publique E2EE de la passerelle ne correspond pas",
     "Kunci publik E2EE Gateway tidak cocok",
     "คีย์สาธารณะ E2EE ของ Gateway ไม่ตรงกับลิงก์จับคู่",
     "La chiave pubblica E2EE del Gateway non corrisponde",
     "Klucz publiczny E2EE Gatewaya nie pasuje",
+    "المفتاح العام E2EE للبوابة لا يطابق رابط الإقران",
   ]) {
     assert.ok(html.includes(needle), `dedicated portal HTML missing ${needle}`);
   }
+  assert.ok(!html.includes('<html lang="en" dir="rtl">'), "initial LTR portal HTML must not hardcode dir=rtl");
 });
 
 test("relay-only readWorkerConfig works without Cloudflare Tunnel credentials and enforces RELAY_OWNERS KV binding", async () => {

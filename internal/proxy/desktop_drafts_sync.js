@@ -18,12 +18,23 @@
   const IS_TH = UI_LANG === "th" || UI_LANG.startsWith("th-");
   const IS_IT = UI_LANG === "it" || UI_LANG.startsWith("it-");
   const IS_PL = UI_LANG === "pl" || UI_LANG.startsWith("pl-");
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL;
+  const IS_AR = UI_LANG === "ar" || UI_LANG.startsWith("ar-");
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL && !IS_AR;
   const plPlural = (n, one, few, many) => {
     const a = Math.abs(Math.trunc(Number(n) || 0));
     if (a === 1) return one;
     const m10 = a % 10, m100 = a % 100;
     return (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? few : many;
+  };
+  const arPlural = (n, zero, one, two, few, many, other) => {
+    const a = Math.abs(Math.trunc(Number(n) || 0));
+    if (a === 0) return zero;
+    if (a === 1) return one;
+    if (a === 2) return two;
+    const m100 = a % 100;
+    if (m100 >= 3 && m100 <= 10) return few;
+    if (m100 >= 11 && m100 <= 99) return many;
+    return other;
   };
 
   const STORAGE_KEY = "conversation-input-drafts";
@@ -508,6 +519,42 @@
     uploadErrTooLarge: "Plik przekracza limit rozmiaru gatewaya",
     uploadErrStorageFull: "Pamięć załączników gatewaya jest pełna",
     uploadErrGeneric: (code) => `Przesyłanie nie powiodło się (${code})`,
+  } : IS_AR ? {
+    inboxBtn: "المسودات عبر الأجهزة",
+    inboxTitle: "المسودات عبر الأجهزة",
+    inboxEmpty: "لا توجد مسودات متزامنة",
+    inboxCount: (n) => `${n}`,
+    refresh: "تحديث",
+    close: "إغلاق",
+    resumeBtn: "تحميل إلى الحقل",
+    openConvBtn: "فتح الدردشة",
+    deleteBtn: "حذف",
+    unlinkSession: "فصل المسودة البعيدة",
+    resumedPrefix: "مسودة مرتبطة",
+    scopeSession: "مسودات متعددة",
+    scopeNew: "محادثة جديدة",
+    scopeConv: "محادثة",
+    attachmentsOnly: "(مرفقات فقط)",
+    attachmentsCount: (n) => arPlural(n, "0 مرفق", "مرفق واحد", "مرفقان", `${n} مرفقات`, `${n} مرفقاً`, `${n} مرفق`),
+    syncedHint: "متزامن عبر الأجهزة · يُرفق تلقائياً عند الإرسال",
+    removeAttTip: "إزالة المرفق",
+    previewAttTip: "معاينة الصورة كاملة",
+    conflictTitle: (dev) => `تم تحديث المسودة من ${dev || "جهاز آخر"}`,
+    conflictCleared: (dev) => `تم مسح المسودة على ${dev || "جهاز آخر"}`,
+    useRemoteBtn: "استخدام النسخة البعيدة",
+    keepLocalBtn: "الإبقاء على المحلية والكتابة فوقها",
+    mergeBothBtn: "دمج الاثنتين",
+    justNow: "الآن",
+    minsAgo: (m) => `منذ ${arPlural(m, "0 دقيقة", "دقيقة", "دقيقتين", `${m} دقائق`, `${m} دقيقة`, `${m} دقيقة`)}`,
+    hoursAgo: (h) => `منذ ${arPlural(h, "0 ساعة", "ساعة", "ساعتين", `${h} ساعات`, `${h} ساعة`, `${h} ساعة`)}`,
+    daysAgo: (d) => `منذ ${arPlural(d, "0 يوم", "يوم", "يومين", `${d} أيام`, `${d} يوماً`, `${d} يوم`)}`,
+    otherDevice: "جهاز آخر",
+    sentCleared: "تم إرسال المسودة من جهاز آخر",
+    uploadingAtt: "جارٍ مزامنة المرفق...",
+    uploadErrPrefix: "فشل رفع المرفق",
+    uploadErrTooLarge: "يتجاوز الملف حد حجم البوابة",
+    uploadErrStorageFull: "مساحة مرفقات البوابة ممتلئة",
+    uploadErrGeneric: (code) => `فشل الرفع (${code})`,
   } : IS_JA ? {
     inboxBtn: "クロスデバイス下書き",
     inboxTitle: "クロスデバイス下書き",
@@ -1604,6 +1651,7 @@
       el.setAttribute("role", "alert");
       el.setAttribute("data-mgy-ai-ui", "1");
       el.setAttribute("data-mgy-drafts-ui", "1");
+      if (IS_AR) el.setAttribute("dir", "rtl");
     }
     if (anchor) {
       el.classList.remove("floating");
@@ -3939,6 +3987,7 @@
       pop.id = "mgy-drafts-popover";
       pop.setAttribute("data-mgy-ai-ui", "1");
       pop.setAttribute("data-mgy-drafts-ui", "1");
+      if (IS_AR) pop.setAttribute("dir", "rtl");
       document.body.appendChild(pop);
     }
 
@@ -4235,7 +4284,7 @@
     if (!attEl || typeof attEl.querySelector !== "function") return false;
     const btn =
       attEl.querySelector('button[aria-label*="remove" i], button[aria-label*="delete" i], button[aria-label*="close" i]') ||
-      attEl.querySelector('button[title*="remove" i], button[title*="delete" i], button[title*="rimuovi" i], button[title*="elimina" i], button[title*="usuń" i], button[title*="移除"], button[title*="删除"], button[title*="刪除"], button[title*="削除"]') ||
+      attEl.querySelector('button[title*="remove" i], button[title*="delete" i], button[title*="rimuovi" i], button[title*="elimina" i], button[title*="usuń" i], button[title*="إزالة"], button[title*="حذف"], button[title*="移除"], button[title*="删除"], button[title*="刪除"], button[title*="削除"]') ||
       attEl.querySelector("button");
     if (!btn) return false;
     suppressNativeRemovalSync = true;
@@ -4361,6 +4410,7 @@
       bar.id = "mgy-draft-attachments-bar";
       bar.setAttribute("data-mgy-ai-ui", "1");
       bar.setAttribute("data-mgy-drafts-ui", "1");
+      if (IS_AR) bar.setAttribute("dir", "rtl");
       bar.style.flexShrink = "0";
       bar.style.position = "relative";
       bar.style.zIndex = "2";
@@ -4467,6 +4517,7 @@
       bar.id = "mgy-draft-conflict-bar";
       bar.setAttribute("data-mgy-ai-ui", "1");
       bar.setAttribute("data-mgy-drafts-ui", "1");
+      if (IS_AR) bar.setAttribute("dir", "rtl");
       // Prevent clicking banner buttons from stealing focus away from composer
       bar.addEventListener("mousedown", (ev) => { ev.preventDefault(); });
     }

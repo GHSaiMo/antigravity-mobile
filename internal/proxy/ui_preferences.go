@@ -33,7 +33,7 @@ type UIPreferences struct {
 
 	ShareCardSkinID string `json:"shareCardSkinId"` // "auto" | "default-dark" | "default-light" | "solarized-light" | "nord" | "tokyo-night" | "catppuccin-dark" | "everforest-dark"
 	DisplayCurrency string `json:"displayCurrency"` // "auto" | "USD" | "CNY" | "JPY" | "EUR" | "HKD" | "TWD" | "KRW" | "GBP" | "SGD" | "THB" | "VND" | "TRY" | "BRL" | "IDR" | "RUB" | "CAD"
-	AppLanguage     string `json:"appLanguage"`     // "system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl"
+	AppLanguage     string `json:"appLanguage"`     // "system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar"
 
 	UpdatedAtMs int64 `json:"updatedAtMs"`
 }
@@ -193,6 +193,8 @@ func normalizeAppLanguage(v string) string {
 		return "it"
 	case low == "pl" || strings.HasPrefix(low, "pl-"):
 		return "pl"
+	case low == "ar" || strings.HasPrefix(low, "ar-"):
+		return "ar"
 	default:
 		return "system"
 	}

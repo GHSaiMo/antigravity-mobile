@@ -329,6 +329,7 @@ fun QuickActionChips(
                     L10n.AppLang.TH -> "ทำต่อ"
                     L10n.AppLang.IT -> "Continua"
                     L10n.AppLang.PL -> "Kontynuuj"
+                    L10n.AppLang.AR -> "متابعة"
                     L10n.AppLang.EN -> "Continue"
                 }
                 Icon(
@@ -923,6 +924,7 @@ fun QuickActionChips(
                         L10n.AppLang.TH -> "การเปลี่ยนแปลง"
                         L10n.AppLang.IT -> "Modifiche"
                         L10n.AppLang.PL -> "Zmiany"
+                        L10n.AppLang.AR -> "التغييرات"
                         L10n.AppLang.EN -> "Changes"
                     },
                     color = colors.textPrimary,
@@ -1110,6 +1112,7 @@ private fun SuggestedReplyChip(
                             com.antigravity.mobile.ui.util.L10n.AppLang.TH -> "ปิดคำแนะนำ"
                             com.antigravity.mobile.ui.util.L10n.AppLang.IT -> "Chiudi suggerimento"
                             com.antigravity.mobile.ui.util.L10n.AppLang.PL -> "Ukryj podpowiedź"
+                            com.antigravity.mobile.ui.util.L10n.AppLang.AR -> "إغلاق الاقتراح"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH_HANT -> "關閉建議"
                             com.antigravity.mobile.ui.util.L10n.AppLang.ZH -> "关闭建议"
                         },

@@ -1296,7 +1296,7 @@ public struct ConversationListView: View {
                     Text("管理")
                         .font(.system(size: 11.5, weight: .semibold))
                         .lineLimit(1)
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 9.5, weight: .bold))
                 }
                 .fixedSize(horizontal: true, vertical: false)
@@ -1340,7 +1340,7 @@ public struct ConversationListView: View {
                         .font(.system(size: 11.5, weight: .semibold))
                         .foregroundColor(.orange)
                         .lineLimit(1)
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 9.5, weight: .bold))
                         .foregroundColor(.orange.opacity(0.85))
                 }
@@ -2643,7 +2643,7 @@ public struct ConversationListView: View {
                                 .font(.system(size: 12, weight: .medium))
                             Text(String(localized: "已归档会话 (\(viewModel.archivedCount))"))
                                 .font(.system(size: 12.5, weight: .medium))
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 10, weight: .semibold))
                         }
                         .foregroundColor(.secondary)
@@ -7054,6 +7054,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "ต้องดำเนินการ"
         case .it: return "Azione richiesta"
         case .pl: return "Wymagana akcja"
+        case .ar: return "إجراء مطلوب"
         case .en: return "Action required"
         }
     }
@@ -7075,6 +7076,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "รอยืนยัน"
         case .it: return "Azione"
         case .pl: return "Akcja"
+        case .ar: return "إجراء"
         case .en: return "Action"
         }
     }
@@ -7096,6 +7098,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "ผิดพลาด"
         case .it: return "Errore"
         case .pl: return "Błąd"
+        case .ar: return "خطأ"
         case .en: return "Error"
         }
     }
@@ -7117,6 +7120,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "กำลังทำงาน"
         case .it: return "In corso"
         case .pl: return "W toku"
+        case .ar: return "قيد العمل"
         case .en: return "Working"
         }
     }
@@ -7138,6 +7142,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "กำลังรันคำสั่ง"
         case .it: return "Comando"
         case .pl: return "Polecenie"
+        case .ar: return "تنفيذ أمر"
         case .en: return "Running command"
         }
     }
@@ -7158,6 +7163,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "ฉบับร่าง"
         case .it: return "BOZZA"
         case .pl: return "SZKIC"
+        case .ar: return "مسودة"
         case .en: return "DRAFT"
         }
     }
@@ -7178,6 +7184,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "ละเว้นแล้ว"
         case .it: return "Ignorato"
         case .pl: return "Zignorowano"
+        case .ar: return "مُتجاهَل"
         case .en: return "Ignored"
         }
     }
@@ -7198,6 +7205,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "หยุดแล้ว"
         case .it: return "Fermato"
         case .pl: return "Zatrzymano"
+        case .ar: return "متوقف"
         case .en: return "Stopped"
         }
     }
@@ -7219,6 +7227,7 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .th: return "คิว \(count)"
         case .it: return "Coda \(count)"
         case .pl: return "Kolejka \(count)"
+        case .ar: return "انتظار \(count)"
         case .en: return "Queue \(count)"
         }
     }
@@ -7242,6 +7251,7 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .th: return "อนุมัติ"
             case .it: return "Approva"
             case .pl: return "Zatwierdź"
+            case .ar: return "موافقة"
             case .en: return "Approve"
             }
         case "question":
@@ -7260,6 +7270,7 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .th: return "คำถาม"
             case .it: return "Domanda"
             case .pl: return "Pytanie"
+            case .ar: return "سؤال"
             case .en: return "Question"
             }
         case "proceed":
@@ -7279,6 +7290,7 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .th: return short ? "แผน" : "ตรวจแผน"
             case .it: return short ? "Piano" : "Rivedi piano"
             case .pl: return short ? "Plan" : "Przejrzyj plan"
+            case .ar: return short ? "الخطة" : "مراجعة الخطة"
             case .en: return "Review Plan"
             }
         default:

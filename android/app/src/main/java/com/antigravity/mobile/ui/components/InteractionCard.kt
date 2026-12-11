@@ -177,6 +177,7 @@ fun InteractionCard(
         L10n.AppLang.TH -> "ส่ง"
         L10n.AppLang.IT -> "Invia"
         L10n.AppLang.PL -> "Wyślij"
+        L10n.AppLang.AR -> "إرسال"
         L10n.AppLang.EN -> "Submit"
     }
     val submitButtonLabel = if (isSingleMultiSelect && singleMultiSelectionCount > 0) {

@@ -78,7 +78,8 @@ class MessageTimestampFormatterTest {
                 Triple("id", "durasi 12m34s", "Salin waktu"),
                 Triple("th", "ใช้เวลา 12m34s", "คัดลอกเวลา"),
                 Triple("it", "durata 12m34s", "Copia orario"),
-                Triple("pl", "zajęło 12m34s", "Kopiuj czas")
+                Triple("pl", "zajęło 12m34s", "Kopiuj czas"),
+                Triple("ar", "استغرق 12m34s", "نسخ الوقت")
             )
             for ((lang, expectedDur, expectedCopy) in expected) {
                 L10n.setLanguagePreference(lang)

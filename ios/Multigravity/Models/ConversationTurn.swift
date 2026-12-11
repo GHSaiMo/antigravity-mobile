@@ -599,12 +599,13 @@ public enum ConversationTurnBuilder {
     private nonisolated static func formatLocalizedDateLabel(_ date: Date, sameYear: Bool) -> String {
         dateFormatLock.lock()
         defer { dateFormatLock.unlock() }
-        let currentLocaleID = Locale.current.identifier
+        let effectiveLocale = AppUILanguage.westernDigitLocale
+        let currentLocaleID = effectiveLocale.identifier
         if cachedLocaleIdentifier != currentLocaleID {
             cachedLocaleIdentifier = currentLocaleID
-            sameYearDateFormatter.locale = Locale.current
+            sameYearDateFormatter.locale = effectiveLocale
             sameYearDateFormatter.setLocalizedDateFormatFromTemplate("MMMd")
-            otherYearDateFormatter.locale = Locale.current
+            otherYearDateFormatter.locale = effectiveLocale
             otherYearDateFormatter.setLocalizedDateFormatFromTemplate("yyyyMMMd")
         }
         return sameYear ? sameYearDateFormatter.string(from: date) : otherYearDateFormatter.string(from: date)

@@ -48,6 +48,7 @@ struct MultigravityApp: App {
         WindowGroup {
             ConversationListView()
                 .tint(.indigo)
+                .environment(\.layoutDirection, settings.isRTLLanguage ? .rightToLeft : .leftToRight)
                 .onAppear {
                     settings.applyAppearance()
                     DiagnosticLogStore.shared.markDidBecomeActive()

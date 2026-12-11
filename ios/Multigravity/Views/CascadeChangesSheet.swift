@@ -145,20 +145,23 @@ public struct CascadeChangesSheet: View {
                         .lineLimit(1)
                     HStack(spacing: 6) {
                         actionBadge(file.actionType)
-                        if file.additions > 0 {
-                            Text("+\(file.additions)")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundColor(.green)
+                        HStack(spacing: 6) {
+                            if file.additions > 0 {
+                                Text("+\(file.additions)")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.green)
+                            }
+                            if file.deletions > 0 {
+                                Text("-\(file.deletions)")
+                                    .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                    .foregroundColor(.red)
+                            }
                         }
-                        if file.deletions > 0 {
-                            Text("-\(file.deletions)")
-                                .font(.system(size: 11, weight: .bold, design: .monospaced))
-                                .foregroundColor(.red)
-                        }
+                        .environment(\.layoutDirection, .leftToRight)
                     }
                 }
                 Spacer()
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.secondary)
             }

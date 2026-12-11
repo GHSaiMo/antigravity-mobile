@@ -51,12 +51,12 @@ public struct BrowserViewerSheet: View {
                 // Address & Navigation Bar
                 HStack(spacing: 6) {
                     Button { sendNavAction("back") } label: {
-                        Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "chevron.left").flipsForRightToLeftLayoutDirection(true).font(.system(size: 14, weight: .semibold))
                     }
                     .disabled(!isControlling || isBusyAction)
 
                     Button { sendNavAction("forward") } label: {
-                        Image(systemName: "chevron.right").font(.system(size: 14, weight: .semibold))
+                        Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true).font(.system(size: 14, weight: .semibold))
                     }
                     .disabled(!isControlling || isBusyAction)
 

@@ -115,6 +115,7 @@ public final class AudioRecorderManager: NSObject, AVAudioRecorderDelegate {
     private func beginRecording(generation gen: UInt64) {
         let tempDir = FileManager.default.temporaryDirectory
         let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
         formatter.dateFormat = "yyyyMMdd_HHmmss"
         let prefix = String(localized: "录音_")
         let fileName = "\(prefix)\(formatter.string(from: Date())).m4a"

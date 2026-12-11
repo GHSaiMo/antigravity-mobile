@@ -121,6 +121,7 @@ public struct MathBlockView: View {
                 }
             }
         }
+        .environment(\.layoutDirection, .leftToRight)
         .padding(.vertical, 12)
         .frame(maxWidth: .infinity)
         .background(cardBackground)

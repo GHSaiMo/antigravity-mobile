@@ -875,7 +875,7 @@ test("#F4 and #F16 /btw waits for uploading images, partitions mediaAttachmentId
   assert.deepEqual(Array.from(btwFetchCalls[1].body.attachments, (a) => a.id), ["att_file_1"]);
 });
 
-test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, and actions.js detects all 16 locales", async () => {
+test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, and actions.js detects all 17 locales", async () => {
   // 1. Test core.js rpc() timeout flagging (even without ErrorDiagnostics loaded)
   let nextFetchBehavior = async () => ({ ok: false, status: 504, statusText: "Gateway Timeout", headers: new Map(), json: async () => ({}) });
   const coreSandbox = {
@@ -969,6 +969,7 @@ test("#F18 core.js rpc() attaches isTimeout/code on 502/504/524 and AbortError, 
     "ส่งคำสั่งถึงเซิร์ฟเวอร์แล้ว แต่หมดเวลารอการตอบกลับ",
     "Il comando ha raggiunto il server, ma la risposta è andata in timeout",
     "Polecenie dotarło do serwera, ale upłynął limit czasu odpowiedzi",
+    "وصل الأمر إلى الخادم، لكن انتهت مهلة الاستجابة",
   ]) {
     assert.equal(
       actionsSandbox.isSendTimeoutOrDispatchedError(new Error(phrase)),
@@ -2570,13 +2571,13 @@ test("#11.2, #11.7, #11.9 & #11.11 Phase 2: lazy script loader, sw.js parity, MA
 
   // Singleflight dedup on concurrent loads + cached resolve on repeat load
   const [r1, r2] = await Promise.all([
-    lazyCtx.loadLazyScript("/js/git.js?v=15"),
-    lazyCtx.loadLazyScript("/js/git.js?v=15"),
+    lazyCtx.loadLazyScript("/js/git.js?v=16"),
+    lazyCtx.loadLazyScript("/js/git.js?v=16"),
   ]);
   assert.equal(r1, true);
   assert.equal(r2, true);
   assert.equal(appended.length, 1, "concurrent loadLazyScript must coalesce to 1 <script> tag");
-  assert.equal(await lazyCtx.loadLazyScript("/js/git.js?v=15"), true);
+  assert.equal(await lazyCtx.loadLazyScript("/js/git.js?v=16"), true);
   assert.equal(appended.length, 1, "loaded script must resolve from memory cache");
 
   // Failed script clears in-flight map AND removes zombie <script> from document.head so retry actually reloads

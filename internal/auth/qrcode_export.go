@@ -381,6 +381,24 @@ func pairingCardCopyFor(lang string) pairingCardCopy {
 			expiredHint:   "Uruchom ponownie mgy pair -open, aby wygenerować nowy kod QR",
 			footer:        "Wygenerowano offline przez lokalne CLI mgy. Jednorazowy kod parowania ważny przez 5 minut.",
 		}
+	case i18n.LangAr:
+		return pairingCardCopy{
+			htmlLang:      "ar",
+			pageTitle:     "Multigravity · إقران الجوال",
+			badge:         "100% محلي · مولّد دون اتصال",
+			heading:       "امسح لإقران Multigravity",
+			subtitle:      "امسح رمز QR الواضح أدناه عبر تطبيق Multigravity على الجوال، أو انسخ رابط الإقران واضغط «لصق رابط الإقران» داخل التطبيق.",
+			codeLabel:     "رمز الإقران",
+			copyBtn:       "نسخ رابط الإقران",
+			copiedBtn:     "تم نسخ رابط الإقران",
+			copyFail:      "فشل النسخ — يرجى نسخ الرابط أدناه يدوياً",
+			portalLabel:   "رابط الويب المخصص (متصفح الحاسوب / الجوال)",
+			expiresPrefix: "ينتهي خلال ",
+			expiredBadge:  "منتهي الصلاحية",
+			expiredTitle:  "انتهت صلاحية رمز QR للإقران",
+			expiredHint:   "أعد تشغيل mgy pair -open لإنشاء رمز QR جديد",
+			footer:        "مولّد محلياً دون اتصال عبر mgy CLI. رمز إقران لمرة واحدة صالح لمدة 5 دقائق.",
+		}
 	default:
 		return pairingCardCopy{
 			htmlLang:      "en",
@@ -446,8 +464,13 @@ func RenderPairingCardHTML(code, uri string, expiresAt time.Time) (string, error
 		)
 	}
 
+	htmlDirAttr := ""
+	if c.htmlLang == "ar" {
+		htmlDirAttr = ` dir="rtl"`
+	}
+
 	return fmt.Sprintf(`<!DOCTYPE html>
-<html lang="%s">
+<html lang="%s"%s>
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -759,6 +782,7 @@ func RenderPairingCardHTML(code, uri string, expiresAt time.Time) (string, error
 </html>
 `,
 		html.EscapeString(c.htmlLang),
+		htmlDirAttr,
 		html.EscapeString(c.pageTitle),
 		html.EscapeString(c.badge),
 		html.EscapeString(c.heading),

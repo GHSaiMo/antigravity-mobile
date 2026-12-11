@@ -189,7 +189,7 @@ public struct DiscoveryTooltipBubbleView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.84)
                 if showTrailingChevron {
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 9.5, weight: .semibold))
                         .foregroundColor(.white.opacity(0.72))
                 }

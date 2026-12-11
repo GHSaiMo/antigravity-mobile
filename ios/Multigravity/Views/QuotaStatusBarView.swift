@@ -199,6 +199,7 @@ public struct QuotaStatusBarView: View {
                         LinkHealthDot(monitor: monitor)
                     }
                 }
+                .environment(\.layoutDirection, .leftToRight)
                 .frame(maxWidth: .infinity)
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)

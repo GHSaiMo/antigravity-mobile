@@ -82,7 +82,7 @@ public struct SwarmBannerView: View {
                     .fixedSize(horizontal: true, vertical: false)
                 }
 
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundColor(.secondary)
             }

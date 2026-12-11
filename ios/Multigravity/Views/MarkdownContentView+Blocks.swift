@@ -116,6 +116,7 @@ extension MarkdownContentView {
                     .padding(10)
                 }
             }
+            .environment(\.layoutDirection, .leftToRight)
             .fixedSize(horizontal: false, vertical: true)
         }
         .background(cardBg)

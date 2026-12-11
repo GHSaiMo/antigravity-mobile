@@ -11,6 +11,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.NavigateNext
 import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
@@ -292,31 +293,33 @@ fun GitHubPRDetailBottomSheet(
             )
 
             item?.headRefName?.takeIf { it.isNotBlank() }?.let { head ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = head,
-                        color = colors.textPrimary,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.surfaceVariant)
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
-                    Text("→", color = colors.textSecondary, fontSize = 12.sp)
-                    Text(
-                        text = item?.baseRefName?.ifBlank { "main" } ?: "main",
-                        color = colors.textPrimary,
-                        fontSize = 12.sp,
-                        fontFamily = FontFamily.Monospace,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(colors.surfaceVariant)
-                            .padding(horizontal = 7.dp, vertical = 3.dp)
-                    )
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = head,
+                            color = colors.textPrimary,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surfaceVariant)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                        Text("→", color = colors.textSecondary, fontSize = 12.sp)
+                        Text(
+                            text = item?.baseRefName?.ifBlank { "main" } ?: "main",
+                            color = colors.textPrimary,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(colors.surfaceVariant)
+                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
@@ -474,7 +477,7 @@ fun SideQuestionInlineCardsSection(
                             )
                         }
                         Icon(
-                            imageVector = Icons.Default.ChevronRight,
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
                             contentDescription = null,
                             tint = colors.textSecondary.copy(alpha = 0.75f),
                             modifier = Modifier.size(14.dp)
@@ -947,7 +950,7 @@ fun BtwSideQuestionBottomSheet(
                                 if (branch.isRunning) {
                                     CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = colors.accentIndigo)
                                 }
-                                Icon(Icons.Default.ChevronRight, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.AutoMirrored.Filled.NavigateNext, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(16.dp))
                             }
                         }
                     }

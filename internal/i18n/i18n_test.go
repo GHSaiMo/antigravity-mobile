@@ -217,6 +217,12 @@ func TestGetNativeLocale_PreservesNonZhJaEnWhileUIFallsBackToEn(t *testing.T) {
 		t.Fatalf("LANG=pl_PL.UTF-8: ui=%q native=%q, want pl / pl-PL", gotUI, gotNative)
 	}
 
+	t.Setenv("LANG", "ar_SA.UTF-8")
+	Init("")
+	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangAr || gotNative != "ar-SA" {
+		t.Fatalf("LANG=ar_SA.UTF-8: ui=%q native=%q, want ar / ar-SA", gotUI, gotNative)
+	}
+
 	t.Setenv("LANG", "sv_SE.UTF-8")
 	Init("")
 	if gotUI, gotNative := GetLang(), GetNativeLocale(); gotUI != LangEn || gotNative != "sv-SE" {
@@ -327,6 +333,10 @@ func TestTraditionalChineseWireContract(t *testing.T) {
 		{0x0410, LangIt},     // it-IT
 		{0x0810, LangIt},     // it-CH -> it
 		{0x0415, LangPl},     // pl-PL
+		{0x0401, LangAr},     // ar-SA
+		{0x0C01, LangAr},     // ar-EG
+		{0x3801, LangAr},     // ar-AE
+		{0x0001, LangAr},     // ar neutral
 		{0x0413, LangEn},     // nl-NL (unsupported -> en)
 	}
 	for _, tc := range winCases {
@@ -767,6 +777,85 @@ func TestItPlWireContract(t *testing.T) {
 	} {
 		if got := PluralPl(tc.n, "krok", "kroki", "kroków"); got != tc.want {
 			t.Errorf("PluralPl(%d) = %q, want %q", tc.n, got, tc.want)
+		}
+	}
+}
+
+func TestArWireContract(t *testing.T) {
+	t.Cleanup(func() { SetLang(LangEn) })
+
+	for _, tc := range []struct {
+		raw  string
+		want string
+	}{
+		{"ar", LangAr},
+		{"AR", LangAr},
+		{"ar-SA", LangAr},
+		{"ar-EG", LangAr},
+		{"ar-AE", LangAr},
+		{"ar-MA", LangAr},
+		{"ar_SA.UTF-8", LangAr},
+		{"ar-Arab-EG", LangAr},
+		{"ara", LangAr},
+		{"arabic", LangAr},
+		{"Arabic", LangAr},
+		{"العربية", LangAr},
+		// es-AR (Spanish Argentina) must remain Spanish, never Arabic.
+		{"es-AR", LangEs},
+		{"es_AR.UTF-8", LangEs},
+	} {
+		if got := NormalizeLang(tc.raw); got != tc.want {
+			t.Errorf("NormalizeLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+		if got := ResolveLang(tc.raw); got != tc.want {
+			t.Errorf("ResolveLang(%q) = %q, want %q", tc.raw, got, tc.want)
+		}
+	}
+
+	SetLang(LangAr)
+	if !IsAr() || IsPl() || IsIt() || IsEn() {
+		t.Fatalf("expected IsAr only, got %q", GetLang())
+	}
+	if got := T17("设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen", "Paramètres", "Pengaturan", "การตั้งค่า", "Impostazioni", "Ustawienia", "الإعدادات"); got != "الإعدادات" {
+		t.Fatalf("T17(ar) = %q", got)
+	}
+	if got := Sprintf17("端口 %d", "連接埠 %d", "Port %d", "ポート %d", "Port %d", "Cổng %d", "포트 %d", "Porta %d", "Порт %d", "Puerto %d", "Port %d", "Port %d", "Port %d", "พอร์ต %d", "Porta %d", "Port %d", "المنفذ %d", 58900); got != "المنفذ 58900" {
+		t.Fatalf("Sprintf17(ar) = %q", got)
+	}
+	if got := Sprintf17For("ar-EG", "%d 步", "%d 步", "%d steps", "%d ステップ", "%d adım", "%d bước", "%d단계", "%d passos", "%d шагов", "%d pasos", "%d Schritte", "%d étapes", "%d langkah", "%d ขั้นตอน", "%d passaggi", "%d kroków", "%d خطوات", 5); got != "5 خطوات" {
+		t.Fatalf("Sprintf17For(ar-EG) = %q", got)
+	}
+	if got := T17For("ar-SA", "设置", "設定", "Settings", "設定", "Ayarlar", "Cài đặt", "설정", "Configurações", "Настройки", "Configuración", "Einstellungen", "Paramètres", "Pengaturan", "การตั้งค่า", "Impostazioni", "Ustawienia", ""); got != "Settings" {
+		t.Fatalf("T17For missing ar should fallback to en, got %q", got)
+	}
+
+	for _, tc := range []struct {
+		n    int
+		want string
+	}{
+		{0, "zero"},
+		{1, "one"},
+		{2, "two"},
+		{3, "few"},
+		{5, "few"},
+		{10, "few"},
+		{11, "many"},
+		{12, "many"},
+		{20, "many"},
+		{99, "many"},
+		{100, "other"},
+		{101, "other"},
+		{102, "other"},
+		{103, "few"},
+		{110, "few"},
+		{111, "many"},
+		{199, "many"},
+		{200, "other"},
+		{1000, "other"},
+		{-3, "few"},
+	} {
+		if got := PluralAr(tc.n, "zero", "one", "two", "few", "many", "other"); got != tc.want {
+			t.Errorf("PluralAr(%d) = %q, want %q", tc.n, got, tc.want)
 		}
 	}
 }

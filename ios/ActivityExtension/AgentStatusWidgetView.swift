@@ -115,6 +115,7 @@ private struct AgentStatusWidgetEntryView: View {
                     .widgetURL(smallDeepLinkURL)
             }
         }
+        .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
         .containerBackground(for: .widget) {
             WidgetCardBackground()
         }
@@ -203,6 +204,7 @@ private struct AgentStatusSmallView: View {
                                 .font(.system(size: 10, weight: .medium))
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
+                                .applyWidgetWesternDigits()
                         } else {
                             WidgetSyncFooter(syncedAt: snap.syncedAt, isDemo: snap.isDemo, isStale: entry.isStale)
                         }

@@ -234,7 +234,7 @@ struct SwarmGraphTabView: View {
                         let cur = replayIndex ?? total
                         replayIndex = max(1, cur - 1)
                     }) {
-                        Image(systemName: "chevron.left")
+                        Image(systemName: "chevron.left").flipsForRightToLeftLayoutDirection(true)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(currentPos > 1 ? SwarmTheme.ink : SwarmTheme.faint)
                             .frame(width: 24, height: 26)
@@ -269,7 +269,7 @@ struct SwarmGraphTabView: View {
                             replayIndex = cur + 1
                         }
                     }) {
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundColor(!isLive ? SwarmTheme.ink : SwarmTheme.faint)
                             .frame(width: 24, height: 26)

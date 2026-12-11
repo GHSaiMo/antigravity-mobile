@@ -388,7 +388,8 @@ class ErrorDiagnosticsTest {
             "Batas waktu gateway habis atau koneksi tidak stabil",
             "เกตเวย์หมดเวลาหรือการเชื่อมต่อไม่เสถียร",
             "Timeout del gateway o connessione instabile",
-            "Przekroczono limit czasu bramki lub niestabilne połączenie"
+            "Przekroczono limit czasu bramki lub niestabilne połączenie",
+            "انتهت مهلة البوابة أو الاتصال غير مستقر"
         )
         for (msg in eightLocaleMessages) {
             assertTrue("Expected timeout recognition for: $msg", ErrorDiagnostics.isTimeoutOrDispatchedError(RuntimeException(msg)))
@@ -478,7 +479,8 @@ class ErrorDiagnosticsTest {
                 Triple("id", java.util.Locale.forLanguageTag("id-ID"), "Gagal terhubung ke layanan lokal Cockpit Tools. Buka Cockpit Tools di komputer Anda lalu coba lagi."),
                 Triple("th", java.util.Locale.forLanguageTag("th-TH"), "ไม่สามารถเชื่อมต่อบริการ Cockpit Tools ในเครื่องได้ โปรดเปิด Cockpit Tools บนคอมพิวเตอร์แล้วลองอีกครั้ง"),
                 Triple("it", java.util.Locale.ITALY, "Impossibile connettersi al servizio locale Cockpit Tools. Apri Cockpit Tools sul computer e riprova."),
-                Triple("pl", java.util.Locale.forLanguageTag("pl-PL"), "Nie można połączyć się z lokalną usługą Cockpit Tools. Otwórz Cockpit Tools na komputerze i spróbuj ponownie.")
+                Triple("pl", java.util.Locale.forLanguageTag("pl-PL"), "Nie można połączyć się z lokalną usługą Cockpit Tools. Otwórz Cockpit Tools na komputerze i spróbuj ponownie."),
+                Triple("ar", java.util.Locale.forLanguageTag("ar-SA"), "تعذّر الاتصال بخدمة Cockpit Tools المحلية. افتح Cockpit Tools على حاسوبك وأعد المحاولة.")
             )
             for ((langPref, jvmLocale, expectedMsg) in localizedMessages) {
                 L10n.setLanguagePreference(langPref)

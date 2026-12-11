@@ -28,7 +28,7 @@ func runLanCmd(args []string) {
 	case "help", "-h", "--help":
 		runLanHelp()
 	default:
-		fmt.Fprint(os.Stderr, i18n.Sprintf16(
+		fmt.Fprint(os.Stderr, i18n.Sprintf17(
 			"❌ 未知参数: %s\n\n",
 			"❌ 未知參數: %s\n\n",
 			"❌ Unknown argument: %s\n\n",
@@ -45,6 +45,7 @@ func runLanCmd(args []string) {
 			"❌ อาร์กิวเมนต์ไม่รู้จัก: %s\n\n",
 			"❌ Argomento sconosciuto: %s\n\n",
 			"❌ Nieznany argument: %s\n\n",
+			"❌ وسيط غير معروف: %s\n\n",
 			args[0],
 		))
 		runLanHelp()
@@ -57,7 +58,7 @@ func runLanInteractiveWizard() {
 	netAddrs := auth.DetectNetworkAddresses()
 	lanIP := netAddrs.LANIPv4
 	if lanIP == "" {
-		lanIP = i18n.T16(
+		lanIP = i18n.T17(
 			"未探测到 (请检查局域网连接)",
 			"未偵測到 (請檢查區域網路連線)",
 			"Not detected (check LAN connection)",
@@ -74,11 +75,12 @@ func runLanInteractiveWizard() {
 			"ตรวจไม่พบ (กรุณาตรวจสอบการเชื่อมต่อ LAN)",
 			"Non rilevato (controlla la connessione LAN)",
 			"Nie wykryto (sprawdź połączenie LAN)",
+			"غير مكتشف (تحقق من اتصال LAN)",
 		)
 	}
 
 	fmt.Println()
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"🌐 Multigravity 局域网配对安全策略配置",
 		"🌐 Multigravity 區域網路配對安全策略設定",
 		"🌐 Multigravity LAN Pairing Security Policy Configuration",
@@ -95,9 +97,10 @@ func runLanInteractiveWizard() {
 		"🌐 การตั้งค่านโยบายความปลอดภัยการจับคู่ผ่าน LAN ของ Multigravity",
 		"🌐 Configurazione criterio di sicurezza associazione LAN Multigravity",
 		"🌐 Konfiguracja polityki bezpieczeństwa parowania LAN Multigravity",
+		"🌐 إعداد سياسة أمان الإقران عبر LAN في Multigravity",
 	))
 	fmt.Println("--------------------------------------------------")
-	fmt.Print(i18n.Sprintf16(
+	fmt.Print(i18n.Sprintf17(
 		"➜  当前局域网 IP:   %s\n",
 		"➜  目前區域網路 IP: %s\n",
 		"➜  Current LAN IP:   %s\n",
@@ -114,10 +117,11 @@ func runLanInteractiveWizard() {
 		"➜  IP LAN ปัจจุบัน:   %s\n",
 		"➜  IP LAN attuale:   %s\n",
 		"➜  Bieżący IP LAN:   %s\n",
+		"➜  عنوان LAN IP الحالي: %s\n",
 		lanIP,
 	))
 	if currentTrust {
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"➜  当前安全策略:   局域网已信任免密放行 (Trust LAN: 免配对码)",
 			"➜  目前安全策略:   區域網路已信任免密放行 (Trust LAN: 免配對碼)",
 			"➜  Current Policy:   LAN Trusted without pairing (Trust LAN: No pairing code)",
@@ -134,9 +138,10 @@ func runLanInteractiveWizard() {
 			"➜  นโยบายปัจจุบัน:     เชื่อถือ LAN โดยไม่ต้องจับคู่ (Trust LAN: ไม่ต้องใช้รหัส)",
 			"➜  Criterio attuale: LAN attendibile senza associazione (Trust LAN: nessun codice)",
 			"➜  Bieżąca polityka: Zaufana sieć LAN bez parowania (Trust LAN: bez kodu)",
+			"➜  السياسة الحالية: LAN موثوقة بدون إقران (Trust LAN: بلا رمز إقران)",
 		))
 	} else {
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"➜  当前安全策略:   局域网标准安全配对 (Standard Pair: 需扫码/配对码)",
 			"➜  目前安全策略:   區域網路標準安全配對 (Standard Pair: 需掃碼/配對碼)",
 			"➜  Current Policy:   LAN Standard Pairing (Standard Pair: QR code or pairing code required)",
@@ -153,10 +158,11 @@ func runLanInteractiveWizard() {
 			"➜  นโยบายปัจจุบัน:     การจับคู่มาตรฐาน LAN (Standard Pair: ต้องใช้ QR หรือรหัสจับคู่)",
 			"➜  Criterio attuale: Associazione standard LAN (Standard Pair: richiesto QR o codice)",
 			"➜  Bieżąca polityka: Standardowe parowanie LAN (Standard Pair: wymagany kod QR lub kod)",
+			"➜  السياسة الحالية: إقران LAN قياسي (Standard Pair: يتطلب رمز QR أو رمز إقران)",
 		))
 	}
 	fmt.Println("--------------------------------------------------")
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"请选择要设定的局域网访问策略:",
 		"請選擇要設定的區域網路存取策略:",
 		"Select LAN access security policy:",
@@ -173,8 +179,9 @@ func runLanInteractiveWizard() {
 		"เลือกนโยบายความปลอดภัยการเข้าถึง LAN:",
 		"Seleziona il criterio di sicurezza per l'accesso LAN:",
 		"Wybierz politykę bezpieczeństwa dostępu LAN:",
+		"اختر سياسة أمان الوصول عبر LAN:",
 	))
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"  [1] 局域网已信任免密放行 (Trust LAN) - 同一 Wi-Fi/以太网设备免配对直接访问",
 		"  [1] 區域網路已信任免密放行 (Trust LAN) - 同一 Wi-Fi/乙太網路裝置免配對直接存取",
 		"  [1] Trust LAN without pairing (Trust LAN) - Direct access for devices on the same Wi-Fi/Ethernet",
@@ -191,8 +198,9 @@ func runLanInteractiveWizard() {
 		"  [1] เชื่อถือ LAN โดยไม่ต้องจับคู่ (Trust LAN) - อุปกรณ์ใน Wi-Fi/Ethernet เดียวกันเข้าถึงได้โดยตรง",
 		"  [1] Considera attendibile LAN senza associazione (Trust LAN) - Accesso diretto per dispositivi sulla stessa rete Wi-Fi/Ethernet",
 		"  [1] Zaufaj sieci LAN bez parowania (Trust LAN) - Bezpośredni dostęp dla urządzeń w tej samej sieci Wi-Fi/Ethernet",
+		"  [1] الوثوق بشبكة LAN بدون إقران (Trust LAN) - وصول مباشر للأجهزة على نفس Wi-Fi/Ethernet",
 	))
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"  [2] 局域网标准安全配对 (Standard Pair) - 首次连接必须通过二维码或配对码授权 (推荐)",
 		"  [2] 區域網路標準安全配對 (Standard Pair) - 首次連線必須透過 QR Code 或配對碼授權 (推薦)",
 		"  [2] LAN Standard Pairing (Standard Pair) - Authorization via QR or pairing code required (Recommended)",
@@ -209,8 +217,9 @@ func runLanInteractiveWizard() {
 		"  [2] การจับคู่มาตรฐาน LAN (Standard Pair) - ต้องยืนยันด้วยคิวอาร์โค้ดหรือรหัสจับคู่ครั้งแรก (แนะนำ)",
 		"  [2] Associazione standard LAN (Standard Pair) - Autorizzazione tramite codice QR o codice di associazione richiesta (Consigliato)",
 		"  [2] Standardowe parowanie LAN (Standard Pair) - Wymagana autoryzacja kodem QR lub kodem parowania (Zalecane)",
+		"  [2] إقران LAN قياسي (Standard Pair) - يتطلب التفويض عبر رمز QR أو رمز إقران (موصى به)",
 	))
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"  [q] 退出 (保持当前配置不变)",
 		"  [q] 離開 (維持目前設定不變)",
 		"  [q] Quit (Keep current configuration)",
@@ -227,8 +236,9 @@ func runLanInteractiveWizard() {
 		"  [q] ออก (คงการตั้งค่าปัจจุบันไว้)",
 		"  [q] Esci (Mantieni configurazione attuale)",
 		"  [q] Wyjdź (Zachowaj bieżącą konfigurację)",
+		"  [q] خروج (الإبقاء على الإعداد الحالي)",
 	))
-	fmt.Print(i18n.T16(
+	fmt.Print(i18n.T17(
 		"\n请输入选项 [1/2/q]: ",
 		"\n請輸入選項 [1/2/q]: ",
 		"\nEnter choice [1/2/q]: ",
@@ -245,6 +255,7 @@ func runLanInteractiveWizard() {
 		"\nกรอกตัวเลือก [1/2/q]: ",
 		"\nInserisci scelta [1/2/q]: ",
 		"\nWybierz opcję [1/2/q]: ",
+		"\nأدخل اختيارك [1/2/q]: ",
 	))
 
 	reader := bufio.NewReader(os.Stdin)
@@ -257,7 +268,7 @@ func runLanInteractiveWizard() {
 	case "2":
 		applyLanPolicy(false)
 	case "q", "Q", "exit", "":
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"已取消操作，配置保持不变。",
 			"已取消操作，設定維持不變。",
 			"Operation cancelled, configuration unchanged.",
@@ -274,9 +285,10 @@ func runLanInteractiveWizard() {
 			"ยกเลิกการทำงานแล้ว การตั้งค่าไม่มีการเปลี่ยนแปลง",
 			"Operazione annullata, configurazione invariata.",
 			"Operację anulowano, konfiguracja bez zmian.",
+			"تم إلغاء العملية، لم يتغير الإعداد.",
 		))
 	default:
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"❌ 无效选项，已退出。",
 			"❌ 無效選項，已離開。",
 			"❌ Invalid choice, exited.",
@@ -293,13 +305,14 @@ func runLanInteractiveWizard() {
 			"❌ ตัวเลือกไม่ถูกต้อง ออกจากระบบแล้ว",
 			"❌ Scelta non valida, uscita.",
 			"❌ Nieprawidłowy wybór, zakończono.",
+			"❌ خيار غير صالح، تم الخروج.",
 		))
 	}
 }
 
 func applyLanPolicy(trust bool) {
 	val := "0"
-	desc := i18n.T16(
+	desc := i18n.T17(
 		"局域网标准安全配对 (需配对码)",
 		"區域網路標準安全配對 (需配對碼)",
 		"LAN Standard Pairing (Pairing code required)",
@@ -316,10 +329,11 @@ func applyLanPolicy(trust bool) {
 		"การจับคู่มาตรฐาน LAN (ต้องใช้รหัสจับคู่)",
 		"Associazione standard LAN (codice di associazione richiesto)",
 		"Standardowe parowanie LAN (wymagany kod parowania)",
+		"إقران LAN قياسي (يتطلب رمز إقران)",
 	)
 	if trust {
 		val = "1"
-		desc = i18n.T16(
+		desc = i18n.T17(
 			"局域网已信任免密放行 (免配对)",
 			"區域網路已信任免密放行 (免配對)",
 			"Trust LAN without pairing (No pairing code)",
@@ -336,6 +350,7 @@ func applyLanPolicy(trust bool) {
 			"เชื่อถือ LAN โดยไม่ต้องจับคู่ (ไม่ต้องใช้รหัส)",
 			"LAN attendibile senza associazione (nessun codice)",
 			"Zaufana sieć LAN bez parowania (bez kodu)",
+			"الوثوق بشبكة LAN بدون إقران (بلا رمز إقران)",
 		)
 	}
 
@@ -343,7 +358,7 @@ func applyLanPolicy(trust bool) {
 		"MULTIGRAVITY_TRUST_LAN": val,
 	})
 	if err != nil {
-		fmt.Fprint(os.Stderr, i18n.Sprintf16(
+		fmt.Fprint(os.Stderr, i18n.Sprintf17(
 			"❌ 保存配置失败: %v\n",
 			"❌ 儲存設定失敗: %v\n",
 			"❌ Failed to save configuration: %v\n",
@@ -360,12 +375,13 @@ func applyLanPolicy(trust bool) {
 			"❌ บันทึกการตั้งค่าไม่สำเร็จ: %v\n",
 			"❌ Impossibile salvare la configurazione: %v\n",
 			"❌ Nie udało się zapisać konfiguracji: %v\n",
+			"❌ فشل حفظ الإعداد: %v\n",
 			err,
 		))
 		return
 	}
 
-	fmt.Print(i18n.Sprintf16(
+	fmt.Print(i18n.Sprintf17(
 		"\n✅ 已成功将局域网策略更新为: %s\n",
 		"\n✅ 已成功將區域網路策略更新為: %s\n",
 		"\n✅ Successfully updated LAN policy to: %s\n",
@@ -382,9 +398,10 @@ func applyLanPolicy(trust bool) {
 		"\n✅ อัปเดตนโยบาย LAN เป็น: %s เรียบร้อยแล้ว\n",
 		"\n✅ Criterio LAN aggiornato a: %s\n",
 		"\n✅ Zaktualizowano politykę LAN na: %s\n",
+		"\n✅ تم تحديث سياسة LAN بنجاح إلى: %s\n",
 		desc,
 	))
-	fmt.Print(i18n.Sprintf16(
+	fmt.Print(i18n.Sprintf17(
 		"📁 配置文件: %s\n",
 		"📁 設定檔: %s\n",
 		"📁 Config file: %s\n",
@@ -401,9 +418,10 @@ func applyLanPolicy(trust bool) {
 		"📁 ไฟล์การตั้งค่า: %s\n",
 		"📁 File di configurazione: %s\n",
 		"📁 Plik konfiguracyjny: %s\n",
+		"📁 ملف الإعدادات: %s\n",
 		path,
 	))
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"💡 提示: 下次启动 `mgy` 将默认使用此策略；若网关已在运行，重启后立即生效。",
 		"💡 提示: 下次啟動 `mgy` 將預設使用此策略；若閘道已在執行，重新啟動後立即生效。",
 		"💡 Tip: Next launch of `mgy` will use this policy; if gateway is running, restart to apply.",
@@ -420,6 +438,7 @@ func applyLanPolicy(trust bool) {
 		"💡 เคล็ดลับ: การรัน `mgy` ครั้งถัดไปจะใช้นโยบายนี้ หากเกตเวย์กำลังทำงานอยู่ให้รีสตาร์ทเพื่อให้มีผลทันที",
 		"💡 Suggerimento: il prossimo avvio di `mgy` userà questo criterio; se il gateway è già attivo, riavvialo per applicarlo.",
 		"💡 Wskazówka: następne uruchomienie `mgy` użyje tej polityki; jeśli brama już działa, uruchom ją ponownie, aby zastosować zmiany.",
+		"💡 تلميح: سيستخدم التشغيل القادم لـ `mgy` هذه السياسة؛ إذا كانت البوابة تعمل فأعد تشغيلها للتطبيق.",
 	))
 }
 
@@ -432,7 +451,7 @@ func runLanStatus() {
 	}
 
 	fmt.Println()
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"🌐 Multigravity 局域网安全策略状态",
 		"🌐 Multigravity 區域網路安全策略狀態",
 		"🌐 Multigravity LAN Security Policy Status",
@@ -449,9 +468,10 @@ func runLanStatus() {
 		"🌐 สถานะนโยบายความปลอดภัย LAN ของ Multigravity",
 		"🌐 Stato del criterio di sicurezza LAN Multigravity",
 		"🌐 Stan polityki bezpieczeństwa LAN Multigravity",
+		"🌐 حالة سياسة أمان LAN في Multigravity",
 	))
 	fmt.Println("--------------------------------------------------")
-	fmt.Print(i18n.Sprintf16(
+	fmt.Print(i18n.Sprintf17(
 		"  局域网 IP:      %s\n",
 		"  區域網路 IP:    %s\n",
 		"  LAN IP:         %s\n",
@@ -468,10 +488,11 @@ func runLanStatus() {
 		"  ไอพี LAN:       %s\n",
 		"  IP LAN:         %s\n",
 		"  IP LAN:         %s\n",
+		"  LAN IP:         %s\n",
 		lanIP,
 	))
 	if currentTrust {
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"  配对模式:       已信任免密放行 (MULTIGRAVITY_TRUST_LAN=1)",
 			"  配對模式:       已信任免密放行 (MULTIGRAVITY_TRUST_LAN=1)",
 			"  Pairing Mode:   Trusted without pairing (MULTIGRAVITY_TRUST_LAN=1)",
@@ -488,8 +509,9 @@ func runLanStatus() {
 			"  โหมดการจับคู่:   เชื่อถือ LAN โดยไม่ต้องจับคู่ (MULTIGRAVITY_TRUST_LAN=1)",
 			"  Modalità associazione: LAN attendibile senza associazione (MULTIGRAVITY_TRUST_LAN=1)",
 			"  Tryb parowania: Zaufana sieć LAN bez parowania (MULTIGRAVITY_TRUST_LAN=1)",
+			"  وضع الإقران:    موثوق بدون إقران (MULTIGRAVITY_TRUST_LAN=1)",
 		))
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"  说明:           局域网内任意客户端均可直接接入控制台，无需扫码配对。",
 			"  說明:           區域網路內任意用戶端皆可直接存取控制台，無需掃碼配對。",
 			"  Description:    Any client in the LAN can access the console directly without pairing.",
@@ -506,9 +528,10 @@ func runLanStatus() {
 			"  คำอธิบาย:       ไคลเอนต์ใดก็ได้ใน LAN สามารถเข้าถึงคอนโซลได้โดยตรงโดยไม่ต้องจับคู่",
 			"  Descrizione:    Qualsiasi client nella LAN può accedere direttamente alla console senza associazione.",
 			"  Opis:           Dowolny klient w sieci LAN może uzyskać bezpośredni dostęp do konsoli bez parowania.",
+			"  الوصف:          يمكن لأي عميل على شبكة LAN الوصول إلى لوحة التحكم مباشرة بدون إقران.",
 		))
 	} else {
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"  配对模式:       标准安全配对 (MULTIGRAVITY_TRUST_LAN=0)",
 			"  配對模式:       標準安全配對 (MULTIGRAVITY_TRUST_LAN=0)",
 			"  Pairing Mode:   Standard Pairing (MULTIGRAVITY_TRUST_LAN=0)",
@@ -525,8 +548,9 @@ func runLanStatus() {
 			"  โหมดการจับคู่:   การจับคู่มาตรฐาน (MULTIGRAVITY_TRUST_LAN=0)",
 			"  Modalità associazione: Associazione standard (MULTIGRAVITY_TRUST_LAN=0)",
 			"  Tryb parowania: Standardowe parowanie (MULTIGRAVITY_TRUST_LAN=0)",
+			"  وضع الإقران:    إقران قياسي (MULTIGRAVITY_TRUST_LAN=0)",
 		))
-		fmt.Println(i18n.T16(
+		fmt.Println(i18n.T17(
 			"  说明:           局域网设备首次访问必须在终端执行 `mgy pair` 扫码或输入配对码。",
 			"  說明:           區域網路裝置首次存取必須在終端機執行 `mgy pair` 掃碼或輸入配對碼。",
 			"  Description:    LAN devices must run `mgy pair` on the terminal to pair on first access.",
@@ -543,10 +567,11 @@ func runLanStatus() {
 			"  คำอธิบาย:       อุปกรณ์ใน LAN ต้องรัน `mgy pair` บนเทอร์มินัลเพื่อจับคู่ในการเข้าใช้งานครั้งแรก",
 			"  Descrizione:    I dispositivi LAN devono eseguire `mgy pair` nel terminale per associarsi al primo accesso.",
 			"  Opis:           Urządzenia LAN muszą uruchomić `mgy pair` w terminalu, aby sparować się przy pierwszym dostępie.",
+			"  الوصف:          يجب على أجهزة LAN تشغيل `mgy pair` في الطرفية للإقران عند أول وصول.",
 		))
 	}
 	fmt.Println("--------------------------------------------------")
-	fmt.Println(i18n.T16(
+	fmt.Println(i18n.T17(
 		"  💡 切换策略: 执行 `mgy lan` 可进入交互式切换。",
 		"  💡 切換策略: 執行 `mgy lan` 可進入互動式切換。",
 		"  💡 Switch Policy: Run `mgy lan` to switch interactively.",
@@ -563,6 +588,7 @@ func runLanStatus() {
 		"  💡 สลับนโยบาย: รัน `mgy lan` เพื่อเลือกเปลี่ยนแบบโต้ตอบ",
 		"  💡 Cambia criterio: esegui `mgy lan` per cambiare in modo interattivo.",
 		"  💡 Zmień politykę: uruchom `mgy lan`, aby przełączyć interaktywnie.",
+		"  💡 تبديل السياسة: نفّذ `mgy lan` للتبديل بشكل تفاعلي.",
 	))
 	fmt.Println()
 }
@@ -717,6 +743,16 @@ Użycie:
   mgy lan trust (lub on) Włącz zaufanie sieci LAN bez parowania
   mgy lan pair (lub off) Włącz standardowe bezpieczne parowanie (wymagany kod parowania)
   mgy lan help          Wyświetl tę pomoc
+`)
+	} else if i18n.IsAr() {
+		fmt.Print(`🌐 Multigravity (mgy) - سياسة أمان الوصول والإقران عبر LAN
+
+الاستخدام:
+  mgy lan               اختيار وتبديل سياسة أمان LAN تفاعلياً (Trust LAN / Standard Pair)
+  mgy lan status        عرض عنوان LAN IP الحالي وحالة سياسة الإقران
+  mgy lan trust (أو on) تفعيل الثقة بشبكة LAN دون إقران
+  mgy lan pair (أو off) تفعيل الإقران الآمن القياسي (يتطلب رمز إقران)
+  mgy lan help          عرض رسالة المساعدة هذه
 `)
 	} else {
 		fmt.Print(`🌐 Multigravity (mgy) - LAN Access & Pairing Security Policy

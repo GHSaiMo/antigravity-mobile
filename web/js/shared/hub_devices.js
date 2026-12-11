@@ -672,7 +672,7 @@
                       return `<div class="mgy-submodal-row">
                         <div class="mgy-submodal-row-main">
                           <div class="mgy-submodal-row-title">${esc(ep.title || cid.slice(0, 12) || "Session")}</div>
-                          <div class="mgy-submodal-row-sub">${esc(status)} · ${missCount} steps · peak ${Number(peak).toLocaleString()} tok</div>
+                          <div class="mgy-submodal-row-sub">${esc(status)} · ${missCount} steps · peak ${Number(peak).toLocaleString(window.I18n?.isAr?.() ? "ar-u-nu-latn" : undefined)} tok</div>
                         </div>
                         ${
                           cid

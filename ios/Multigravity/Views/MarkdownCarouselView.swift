@@ -54,7 +54,7 @@ public struct MarkdownCarouselView: View {
                             goToPrevious()
                         } label: {
                             HStack(spacing: 3) {
-                                Image(systemName: "chevron.left")
+                                Image(systemName: "chevron.left").flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 10.5, weight: .bold))
                                 Text("上一张")
                                     .font(.system(size: 11.5, weight: .medium))
@@ -81,7 +81,7 @@ public struct MarkdownCarouselView: View {
                             HStack(spacing: 3) {
                                 Text("下一张")
                                     .font(.system(size: 11.5, weight: .medium))
-                                Image(systemName: "chevron.right")
+                                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 10.5, weight: .bold))
                             }
                             .foregroundColor(safeIndex < slides.count - 1 ? .primary : .secondary.opacity(0.35))

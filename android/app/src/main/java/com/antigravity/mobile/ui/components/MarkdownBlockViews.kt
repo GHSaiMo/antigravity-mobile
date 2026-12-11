@@ -44,6 +44,8 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.*
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -249,21 +251,23 @@ internal fun CodeBlockView(
             }
         }
         val codeLayoutRef = remember { TextLayoutRef() }
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(if (isExport) Modifier else Modifier.horizontalScroll(rememberScrollState()))
-                .padding(12.dp)
-        ) {
-            Text(
-                text = highlighted,
-                color = colors.textPrimary,
-                fontSize = (12.5f * codeScale).sp,
-                fontFamily = FontFamily.Monospace,
-                lineHeight = (18f * codeScale).sp,
-                modifier = Modifier.registerTextHit(codeLayoutRef),
-                onTextLayout = { codeLayoutRef.value = it }
-            )
+        CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .then(if (isExport) Modifier else Modifier.horizontalScroll(rememberScrollState()))
+                    .padding(12.dp)
+            ) {
+                Text(
+                    text = highlighted,
+                    color = colors.textPrimary,
+                    fontSize = (12.5f * codeScale).sp,
+                    fontFamily = FontFamily.Monospace,
+                    lineHeight = (18f * codeScale).sp,
+                    modifier = Modifier.registerTextHit(codeLayoutRef),
+                    onTextLayout = { codeLayoutRef.value = it }
+                )
+            }
         }
     }
 }

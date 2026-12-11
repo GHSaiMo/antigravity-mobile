@@ -7,7 +7,7 @@ import (
 )
 
 func TestDesktopDraftsSyncScriptEmbeddingAndSafety(t *testing.T) {
-	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "fr", "id", "in", "th", "it", "pl", ""} {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "fr", "id", "in", "th", "it", "pl", "ar", ""} {
 		script := desktopDraftsSyncScript(lang)
 		if len(script) < 4000 {
 			t.Fatalf("desktopDraftsSyncScript(%q) unexpectedly short: %d bytes", lang, len(script))

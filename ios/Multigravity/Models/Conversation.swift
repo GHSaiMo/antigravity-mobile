@@ -1175,13 +1175,14 @@ public struct ConversationItem: Identifiable, Hashable, Sendable, Codable {
     public var createdTimeDisplayString: String {
         guard let createdAt, createdAt != .distantPast else { return "" }
         let calendar = Calendar.current
+        let loc = AppUILanguage.westernDigitLocale
         if calendar.isDateInToday(createdAt) {
-            return createdAt.formatted(date: .omitted, time: .shortened)
+            return createdAt.formatted(Date.FormatStyle(date: .omitted, time: .shortened, locale: loc))
         }
         if calendar.isDate(createdAt, equalTo: Date(), toGranularity: .year) {
-            return createdAt.formatted(.dateTime.month(.defaultDigits).day(.defaultDigits))
+            return createdAt.formatted(.dateTime.month(.defaultDigits).day(.defaultDigits).locale(loc))
         }
-        return createdAt.formatted(.dateTime.year().month(.defaultDigits).day(.defaultDigits))
+        return createdAt.formatted(.dateTime.year().month(.defaultDigits).day(.defaultDigits).locale(loc))
     }
 
     public var effectiveLastModified: Date {

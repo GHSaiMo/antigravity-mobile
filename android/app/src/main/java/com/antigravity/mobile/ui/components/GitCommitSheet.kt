@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.OpenInNew
@@ -486,6 +487,7 @@ private fun PullRequestsSection(prs: List<GitPullRequestItem>) {
                 L10n.AppLang.TH -> "GitHub Pull Requests"
                 L10n.AppLang.IT -> "Pull Request GitHub"
                 L10n.AppLang.PL -> "Pull Requesty GitHub"
+                L10n.AppLang.AR -> "طلبات السحب في GitHub"
             },
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -547,19 +549,21 @@ private fun PullRequestsSection(prs: List<GitPullRequestItem>) {
                         )
                     }
                     if (!pr.headRefName.isNullOrBlank() && !pr.baseRefName.isNullOrBlank()) {
-                        Text(
-                            text = "${pr.headRefName} → ${pr.baseRefName}",
-                            fontSize = 11.sp,
-                            fontFamily = FontFamily.Monospace,
-                            color = colors.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                            Text(
+                                text = "${pr.headRefName} → ${pr.baseRefName}",
+                                fontSize = 11.sp,
+                                fontFamily = FontFamily.Monospace,
+                                color = colors.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 if (pr.url.isNotBlank()) {
                     Icon(
-                        imageVector = Icons.Default.OpenInNew,
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = "Open PR",
                         tint = colors.textMuted,
                         modifier = Modifier.size(15.dp)
@@ -597,9 +601,11 @@ private fun GitFileRow(
         Checkbox(checked = checked, onCheckedChange = { onToggle() })
         Text(label, fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = FontFamily.Monospace, color = tint, modifier = Modifier.width(18.dp))
         Column(modifier = Modifier.weight(1f)) {
-            Text(file.path.substringAfterLast('/'), fontSize = 13.5.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            val dir = file.path.substringBeforeLast('/', "")
-            if (dir.isNotEmpty()) Text(dir, fontSize = 11.sp, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace)
+            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                Text(file.path.substringAfterLast('/'), fontSize = 13.5.sp, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                val dir = file.path.substringBeforeLast('/', "")
+                if (dir.isNotEmpty()) Text(dir, fontSize = 11.sp, color = colors.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, fontFamily = FontFamily.Monospace)
+            }
         }
         if (onDiscard != null) {
             TextButton(

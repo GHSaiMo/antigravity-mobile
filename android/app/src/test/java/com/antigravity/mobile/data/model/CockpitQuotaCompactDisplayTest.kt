@@ -22,7 +22,7 @@ class CockpitQuotaCompactDisplayTest {
                 resetTime = "2026-12-06T12:58:00Z",
                 resetFriendly = "1h 36m"
             )
-            val allLangs = listOf("zh", "zh-Hant", "en", "ja", "ko", "de", "tr", "vi", "ru", "es", "pt-BR", "fr", "id", "th", "it", "pl")
+            val allLangs = listOf("zh", "zh-Hant", "en", "ja", "ko", "de", "tr", "vi", "ru", "es", "pt-BR", "fr", "id", "th", "it", "pl", "ar")
             for (lang in allLangs) {
                 L10n.setLanguagePreference(lang)
                 assertEquals(
@@ -66,7 +66,7 @@ class CockpitQuotaCompactDisplayTest {
             assertEquals("已就绪".loc, readyBucket.compactResetCountdownDisplay)
             assertEquals("已就绪".loc, readyBucket.copy(resetFriendly = "已就绪".loc).compactResetCountdownDisplay)
 
-            for (lang in listOf("fr", "id", "th", "it", "pl")) {
+            for (lang in listOf("fr", "id", "th", "it", "pl", "ar")) {
                 L10n.setLanguagePreference(lang)
                 assertEquals("已就绪".loc, readyBucket.compactResetCountdownDisplay)
                 assertEquals("已就绪".loc, readyBucket.copy(resetFriendly = "已就绪".loc).compactResetCountdownDisplay)

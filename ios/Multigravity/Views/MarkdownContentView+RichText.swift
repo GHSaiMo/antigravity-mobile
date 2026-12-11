@@ -2141,14 +2141,18 @@ extension MarkdownContentView {
             }
             return resolved
         }
+        let isolateInlineCodeLTR = AppUILanguage.current.isRTL
         let cacheText: String = {
-            guard !inlineMathCopyFallbacks.isEmpty, displayCleaned.contains("\u{E020}") else {
-                return displayCleaned
+            let base: String
+            if !inlineMathCopyFallbacks.isEmpty, displayCleaned.contains("\u{E020}") {
+                let suffix = inlineMathCopyFallbacks.keys.sorted()
+                    .map { "\($0)=\(inlineMathCopyFallbacks[$0] ?? "")" }
+                    .joined(separator: "\u{001E}")
+                base = displayCleaned + "\u{001F}" + suffix
+            } else {
+                base = displayCleaned
             }
-            let suffix = inlineMathCopyFallbacks.keys.sorted()
-                .map { "\($0)=\(inlineMathCopyFallbacks[$0] ?? "")" }
-                .joined(separator: "\u{001E}")
-            return displayCleaned + "\u{001F}" + suffix
+            return isolateInlineCodeLTR ? (base + "\u{001D}rtl") : base
         }()
         let schemeTag: Int = {
             switch colorScheme {
@@ -2291,6 +2295,7 @@ extension MarkdownContentView {
             activeExternalURL = nil
             activeExternalLabel = ""
         }
+        var inlineLTRRanges: [Range<AttributedString.Index>] = []
         for run in styledRuns {
             let isBold = (run.intent?.contains(.stronglyEmphasized) == true) || weight == .bold
             let runWeight: Font.Weight = isBold ? .bold : .medium
@@ -2301,6 +2306,12 @@ extension MarkdownContentView {
                 let linkStr = link.absoluteString.lowercased()
                 if linkStr.contains("implementation_plan") || linkStr.contains("walkthrough") {
                     attr[run.range].backgroundColor = Color.blue.opacity(0.12)
+                }
+                if isolateInlineCodeLTR {
+                    let visible = String(attr[run.range].characters)
+                    if visible.contains("://") || visible.hasPrefix("/") || visible.hasPrefix("~/") {
+                        inlineLTRRanges.append(run.range)
+                    }
                 }
                 if Self.isExternalWebURL(link) {
                     if let current = activeExternalURL, current == link {
@@ -2324,10 +2335,21 @@ extension MarkdownContentView {
                             attr[run.range].link = copyURL
                         }
                     }
+                    if isolateInlineCodeLTR {
+                        inlineLTRRanges.append(run.range)
+                    }
                 }
             }
         }
         flushExternalLinkLabel()
+        if isolateInlineCodeLTR && !inlineLTRRanges.isEmpty {
+            for range in inlineLTRRanges.reversed() {
+                var wrapped = AttributedString("\u{2066}")
+                wrapped.append(AttributedString(attr[range]))
+                wrapped.append(AttributedString("\u{2069}"))
+                attr.replaceSubrange(range, with: wrapped)
+            }
+        }
         InlineMarkdownCache.shared.set(cacheKey, value: attr, isStreaming: isStreaming)
         return attr
     }

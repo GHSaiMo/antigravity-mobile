@@ -71,7 +71,7 @@ func TestHandlerFallbackAnd404(t *testing.T) {
 	if rec := get(t, h, "/", nil); rec.Header().Get("Cache-Control") != "no-cache, must-revalidate" {
 		t.Fatalf("index cache-control: %q", rec.Header().Get("Cache-Control"))
 	}
-	for _, p := range []string{"/js/boot.js", "/js/embed_sandbox.html", "/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/manifest-it.json", "/manifest-pl.json", "/js/i18n.js", "/i18n/en.json", "/i18n/ja.json", "/i18n/zh-Hant.json", "/i18n/tr.json", "/i18n/vi.json", "/i18n/ko.json", "/i18n/pt-BR.json", "/i18n/ru.json", "/i18n/es.json", "/i18n/de.json", "/i18n/fr.json", "/i18n/id.json", "/i18n/th.json", "/i18n/it.json", "/i18n/pl.json"} {
+	for _, p := range []string{"/js/boot.js", "/js/embed_sandbox.html", "/manifest.json", "/manifest-zh-hant.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/manifest-it.json", "/manifest-pl.json", "/manifest-ar.json", "/js/i18n.js", "/i18n/en.json", "/i18n/ja.json", "/i18n/zh-Hant.json", "/i18n/tr.json", "/i18n/vi.json", "/i18n/ko.json", "/i18n/pt-BR.json", "/i18n/ru.json", "/i18n/es.json", "/i18n/de.json", "/i18n/fr.json", "/i18n/id.json", "/i18n/th.json", "/i18n/it.json", "/i18n/pl.json", "/i18n/ar.json"} {
 		if rec := get(t, h, p, nil); rec.Code != http.StatusOK {
 			t.Fatalf("expected 200 for %s, got %d", p, rec.Code)
 		}
@@ -99,8 +99,8 @@ func TestPrecompressedWebI18nPacksMatchSources(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(entries) < 15 {
-		t.Fatalf("expected at least 15 web/i18n/*.json packs, got %v", entries)
+	if len(entries) < 16 {
+		t.Fatalf("expected at least 16 web/i18n/*.json packs, got %v", entries)
 	}
 
 	for _, srcPath := range entries {

@@ -1030,6 +1030,7 @@ struct VoiceInteractionUserBubble: View {
 
     private static let hhmmFormatter: DateFormatter = {
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")
         df.dateFormat = "HH:mm"
         return df
     }()

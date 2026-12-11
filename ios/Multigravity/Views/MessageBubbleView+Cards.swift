@@ -65,6 +65,7 @@ extension MessageBubbleView {
                         .foregroundColor(.primary.opacity(0.9))
                         .lineSpacing(3)
                         .textSelection(.enabled)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 10)
@@ -133,6 +134,7 @@ extension MessageBubbleView {
                     .font(.system(size: 11, design: .monospaced))
                     .foregroundColor(.secondary)
                     .lineLimit(3)
+                    .environment(\.layoutDirection, .leftToRight)
             }
 
             HStack(spacing: 8) {

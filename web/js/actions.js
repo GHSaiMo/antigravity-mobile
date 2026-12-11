@@ -203,7 +203,13 @@ function isSendTimeoutOrDispatchedError(e) {
     m.includes("limit czasu") ||
     m.includes("dotarło do serwera") ||
     m.includes("dotarła do serwera") ||
-    m.includes("dotarł do serwera")
+    m.includes("dotarł do serwera") ||
+    m.includes("انتهت المهلة") ||
+    m.includes("انتهت مهلة") ||
+    m.includes("نفدت المهلة") ||
+    m.includes("وصل الأمر إلى الخادم") ||
+    m.includes("وصلت الرسالة إلى الخادم") ||
+    m.includes("وصل الطلب إلى الخادم")
   );
 }
 

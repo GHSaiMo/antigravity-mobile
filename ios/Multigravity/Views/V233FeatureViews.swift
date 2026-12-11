@@ -282,6 +282,7 @@ public struct GitHubPRDetailSheet: View {
                                     .background(Color.secondary.opacity(0.14))
                                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                             }
+                            .environment(\.layoutDirection, .leftToRight)
                         }
 
                         if let author = item.authorLogin, !author.isEmpty {
@@ -634,7 +635,7 @@ public struct SideQuestionInlineCardsSection: View {
                                             .fill(Color.indigo.opacity(0.65))
                                             .frame(width: 6, height: 6)
                                     }
-                                    Image(systemName: "chevron.right")
+                                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                         .font(.system(size: 9.5, weight: .semibold))
                                         .foregroundColor(.secondary.opacity(0.75))
                                 }
@@ -1037,7 +1038,7 @@ public struct BtwSideQuestionSheet: View {
                                             if branch.isRunning {
                                                 ProgressView().controlSize(.mini).tint(.indigo)
                                             }
-                                            Image(systemName: "chevron.right")
+                                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                                 .font(.system(size: 11, weight: .semibold))
                                                 .foregroundColor(.secondary)
                                         }

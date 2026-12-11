@@ -352,6 +352,20 @@ class AppUpdateParserTest {
         val plFallback = AppUpdateParser.formatReleaseNotes(enOnlyNotes, preferChinese = false, preferPolish = true)
         assertTrue(plFallback.contains("Fixed connection issue"))
         assertFalse(plFallback.contains("修复连接问题"))
+
+        val arNotes = """
+            ## 🇺🇸 English
+            - Added Arabic with RTL support
+
+            ## 🇸🇦 العربية
+            - إضافة دعم اللغة العربية واتجاه RTL
+        """.trimIndent()
+        val ar = AppUpdateParser.formatReleaseNotes(arNotes, preferChinese = false, preferArabic = true)
+        assertTrue(ar.contains("دعم اللغة العربية"))
+        assertFalse(ar.contains("Added Arabic"))
+        val arFallback = AppUpdateParser.formatReleaseNotes(enOnlyNotes, preferChinese = false, preferArabic = true)
+        assertTrue(arFallback.contains("Fixed connection issue"))
+        assertFalse(arFallback.contains("修复连接问题"))
     }
 
     @Test

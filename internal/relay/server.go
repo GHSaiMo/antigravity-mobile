@@ -1917,6 +1917,7 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   const isTh = nav.startsWith("th");
   const isIt = nav === "it" || nav.startsWith("it-");
   const isPl = nav === "pl" || nav.startsWith("pl-");
+  const isAr = nav === "ar" || nav.startsWith("ar-");
   const copy = isZh ? {
     searching: "正在自动寻找新节点…",
     searchDesc: "检测到您的电脑可能已切换至更优中继节点，正在无感迁移连接（免重新配对）。",
@@ -2022,6 +2023,13 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     offlineDesc: "Nie znaleziono aktywnego węzła Relay dla tego gatewaya. Upewnij się, że mgy działa na komputerze, i spróbuj ponownie.",
     retry: "Spróbuj ponownie",
     portal: "Otwórz stały adres URL",
+  } : isAr ? {
+    searching: "جارٍ البحث عن عقدة Relay نشطة…",
+    searchDesc: "ربما انتقل حاسوبك إلى عقدة Relay E2EE أسرع. جارٍ الترحيل التلقائي دون الحاجة لإعادة الإقران.",
+    offline: "البوابة غير متصلة",
+    offlineDesc: "لم يتم العثور على عقدة Relay نشطة لهذه البوابة. تأكد من تشغيل mgy على حاسوبك ثم أعد المحاولة.",
+    retry: "إعادة المحاولة",
+    portal: "فتح الرابط الدائم",
   } : {
     searching: "Locating active relay node...",
     searchDesc: "Your computer may have switched to a faster E2EE relay node. Migrating automatically without re-pairing.",
@@ -2030,6 +2038,10 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     retry: "Retry",
     portal: "Open Permanent URL",
   };
+  if (isAr) {
+    document.documentElement.lang = "ar";
+    document.documentElement.dir = "rtl";
+  }
   document.getElementById("title").textContent = copy.searching;
   document.getElementById("desc").textContent = copy.searchDesc;
   document.getElementById("retryBtn").textContent = copy.retry;
@@ -2122,7 +2134,11 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   async function run() {
     document.getElementById("spinner").classList.remove("hidden");
     document.getElementById("actions").classList.add("hidden");
-    document.getElementById("title").textContent = copy.searching;
+    if (isAr) {
+    document.documentElement.lang = "ar";
+    document.documentElement.dir = "rtl";
+  }
+  document.getElementById("title").textContent = copy.searching;
     document.getElementById("desc").textContent = copy.searchDesc;
     const pinnedPub = getPinnedPub();
     const nodes = await fetchPool();
@@ -2228,6 +2244,7 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
   const isTh = nav.startsWith("th");
   const isIt = nav === "it" || nav.startsWith("it-");
   const isPl = nav === "pl" || nav.startsWith("pl-");
+  const isAr = nav === "ar" || nav.startsWith("ar-");
   const copy = isZh ? {
     title: "网关暂未在线",
     desc: "未检测到当前自建中继下的在线网关，请确认电脑上的 mgy 正在运行后重试。",
@@ -2288,7 +2305,15 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
     title: "Gateway offline",
     desc: "Ten własny gateway (self-hosted) jest obecnie offline. Upewnij się, że mgy działa na komputerze, i spróbuj ponownie.",
     retry: "Spróbuj ponownie",
+  } : isAr ? {
+    title: "البوابة غير متصلة",
+    desc: "هذه البوابة المستضافة ذاتياً غير متصلة حالياً. تأكد من تشغيل mgy على حاسوبك ثم أعد المحاولة.",
+    retry: "إعادة المحاولة",
   } : null;
+  if (isAr) {
+    document.documentElement.lang = "ar";
+    document.documentElement.dir = "rtl";
+  }
   if (copy) {
     document.getElementById("title").textContent = copy.title;
     document.getElementById("desc").textContent = copy.desc;

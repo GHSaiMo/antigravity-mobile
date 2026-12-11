@@ -209,7 +209,7 @@ fun WorkflowStageCard(
                         modifier = Modifier.size(24.dp)
                     ) {
                         Icon(
-                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
+                            imageVector = if (isExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                             contentDescription = if (isExpanded) "折叠".loc else "展开".loc,
                             tint = colors.textMuted,
                             modifier = Modifier.size(18.dp)
@@ -439,7 +439,7 @@ fun WorkflowStageCard(
                                 }
 
                                 Icon(
-                                    imageVector = if (isLogsExpanded) Icons.Default.KeyboardArrowDown else Icons.Default.KeyboardArrowRight,
+                                    imageVector = if (isLogsExpanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                     contentDescription = null,
                                     tint = colors.textMuted,
                                     modifier = Modifier.size(14.dp)

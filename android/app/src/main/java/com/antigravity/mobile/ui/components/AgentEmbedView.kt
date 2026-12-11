@@ -305,6 +305,7 @@ fun AgentEmbedView(
                             L10n.AppLang.TH -> "โต้ตอบได้"
                             L10n.AppLang.IT -> "INTERATTIVO"
                             L10n.AppLang.PL -> "INTERAKTYWNY"
+                            L10n.AppLang.AR -> "تفاعلي"
                             L10n.AppLang.EN -> "INTERACTIVE"
                         },
                         color = colors.accentIndigo,

@@ -445,6 +445,8 @@ test("getChannelBadges, formatChannelSummary, and formatEnabledCount cover all p
   assert.equal(PC.normalizeChannelLang("pt"), "pt-BR");
   assert.equal(PC.normalizeChannelLang("it-IT"), "it");
   assert.equal(PC.normalizeChannelLang("pl-PL"), "pl");
+  assert.equal(PC.normalizeChannelLang("ar-SA"), "ar");
+  assert.equal(PC.normalizeChannelLang("ar"), "ar");
 });
 
 test("buildChannelRowElement is strictly XSS-safe (never uses innerHTML) and isolates env/action controls", () => {
@@ -546,7 +548,8 @@ test("static contract guards: zero innerHTML in push_channels.js, zero magenta h
     assert.ok(indexHtml.includes(`data-channel-type="${chType}"`), `index.html missing tab for ${chType}`);
   }
   assert.ok(indexHtml.includes('data-channel-type="webhook" data-i18n-skip="1">Webhook</button>'));
-  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=6"></script>');
+  assert.ok(indexHtml.includes('<option value="ar" data-i18n-skip="1">العربية</option>'));
+  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=7"></script>');
   const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js?');
   assert.ok(pushScriptIdx > 0 && initScriptIdx > pushScriptIdx, "push_channels.js must load right before init.js");
 
@@ -804,7 +807,7 @@ test("discord & slack payloads, validation, 4-vs-4 locale create split, cross-lo
   assert.deepEqual(plain(zhPC.getSelectableProviderTypes("telegram")), ["bark", "feishu", "dingtalk", "telegram", "webhook"]);
   assert.deepEqual(plain(zhPC.getSelectableProviderTypes("bark")), ["bark", "feishu", "dingtalk", "webhook"]);
 
-  for (const intlLang of ["zh-Hant", "en", "ja", "ko", "de", "es", "fr", "id", "pt-BR", "ru", "th", "tr", "vi", "it", "pl"]) {
+  for (const intlLang of ["zh-Hant", "en", "ja", "ko", "de", "es", "fr", "id", "pt-BR", "ru", "th", "tr", "vi", "it", "pl", "ar"]) {
     const intlPC = loadPushChannels({ lang: intlLang });
     assert.equal(intlPC.isZhHansLocale(), false, `${intlLang} must not be treated as zh-Hans`);
     assert.equal(intlPC.getDefaultCreateType(), "telegram", `${intlLang} default create type must be telegram`);

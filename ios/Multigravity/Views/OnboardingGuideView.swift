@@ -135,7 +135,7 @@ public struct OnboardingGuideView: View {
                                         .fixedSize(horizontal: false, vertical: true)
                                 }
                                 Spacer()
-                                Image(systemName: "chevron.right")
+                                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 11.5, weight: .semibold))
                                     .foregroundColor(.secondary.opacity(0.7))
                             }

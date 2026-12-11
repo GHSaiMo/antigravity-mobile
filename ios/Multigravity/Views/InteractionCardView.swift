@@ -695,6 +695,7 @@ public struct InteractionCardView: View {
                 .padding(.vertical, 7)
                 .background(Color(uiColor: .tertiarySystemFill))
                 .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .environment(\.layoutDirection, .leftToRight)
             }
         }
     }
@@ -793,6 +794,7 @@ public struct InteractionCardView: View {
                         .padding(.vertical, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .environment(\.layoutDirection, .leftToRight)
                     .frame(height: boxHeight)
                     .background(Color(uiColor: .systemBackground).opacity(0.85))
                     .overlay(

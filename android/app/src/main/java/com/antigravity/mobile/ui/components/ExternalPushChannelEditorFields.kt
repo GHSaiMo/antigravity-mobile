@@ -30,6 +30,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -386,33 +387,37 @@ internal fun EditorTextFieldRow(
                 modifier = Modifier.weight(1f),
                 contentAlignment = Alignment.CenterEnd
             ) {
-                if (value.isEmpty() && placeholder.isNotEmpty()) {
-                    Text(
-                        text = placeholder,
-                        color = colors.textMuted,
-                        fontSize = if (monospace) 13.sp else 14.sp,
-                        fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        textAlign = TextAlign.End,
+                val forceLtr = monospace || keyboardType == KeyboardType.Uri
+                val fieldDirection = if (forceLtr) androidx.compose.ui.unit.LayoutDirection.Ltr else androidx.compose.ui.platform.LocalLayoutDirection.current
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides fieldDirection) {
+                    if (value.isEmpty() && placeholder.isNotEmpty()) {
+                        Text(
+                            text = placeholder,
+                            color = colors.textMuted,
+                            fontSize = if (monospace) 13.sp else 14.sp,
+                            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        enabled = enabled,
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
+                        cursorBrush = SolidColor(colors.accentIndigo),
+                        textStyle = TextStyle(
+                            color = if (enabled) colors.textPrimary else colors.textSecondary,
+                            fontSize = if (monospace) 13.sp else 14.sp,
+                            fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
+                            textAlign = TextAlign.End
+                        ),
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    enabled = enabled,
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = keyboardType),
-                    cursorBrush = SolidColor(colors.accentIndigo),
-                    textStyle = TextStyle(
-                        color = if (enabled) colors.textPrimary else colors.textSecondary,
-                        fontSize = if (monospace) 13.sp else 14.sp,
-                        fontFamily = if (monospace) FontFamily.Monospace else FontFamily.Default,
-                        textAlign = TextAlign.End
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
             }
         }
         belowField?.invoke()
@@ -477,22 +482,24 @@ internal fun EditorSecretFieldRow(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-                BasicTextField(
-                    value = value,
-                    onValueChange = onValueChange,
-                    enabled = enabled,
-                    singleLine = true,
-                    visualTransformation = if (showPlaintext) VisualTransformation.None else PasswordVisualTransformation(),
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    cursorBrush = SolidColor(colors.accentIndigo),
-                    textStyle = TextStyle(
-                        color = if (enabled) colors.textPrimary else colors.textSecondary,
-                        fontSize = 13.sp,
-                        fontFamily = FontFamily.Monospace,
-                        textAlign = TextAlign.End
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
+                CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                    BasicTextField(
+                        value = value,
+                        onValueChange = onValueChange,
+                        enabled = enabled,
+                        singleLine = true,
+                        visualTransformation = if (showPlaintext) VisualTransformation.None else PasswordVisualTransformation(),
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                        cursorBrush = SolidColor(colors.accentIndigo),
+                        textStyle = TextStyle(
+                            color = if (enabled) colors.textPrimary else colors.textSecondary,
+                            fontSize = 13.sp,
+                            fontFamily = FontFamily.Monospace,
+                            textAlign = TextAlign.End
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
             }
             if (value.isNotEmpty()) {
                 Icon(

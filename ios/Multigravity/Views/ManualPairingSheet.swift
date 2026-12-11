@@ -76,6 +76,7 @@ public struct ManualPairingSheet: View {
                                 .font(.system(size: 14.5))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .environment(\.layoutDirection, .leftToRight)
                                 .onChange(of: host) { _, newVal in
                                     // If user pastes an agy:// link (even with prefix/line breaks) into host field
                                     if PairingService.shared.extractPairingURI(from: newVal) != nil {
@@ -119,6 +120,7 @@ public struct ManualPairingSheet: View {
                                 .keyboardType(.numberPad)
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .environment(\.layoutDirection, .leftToRight)
                             
                             if !port.isEmpty && port != "58900" {
                                 Button(action: { port = "58900" }) {
@@ -156,6 +158,7 @@ public struct ManualPairingSheet: View {
                                 .font(.system(size: 14.5, design: .monospaced))
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
+                                .environment(\.layoutDirection, .leftToRight)
                                 .onChange(of: code) { _, newVal in
                                     if PairingService.shared.extractPairingURI(from: newVal) != nil {
                                         parseAndPopulate(from: newVal)

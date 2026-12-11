@@ -320,7 +320,7 @@ public struct SettingsSheet: View {
                             Text("MCP 工具与技能看板")
                                 .foregroundColor(.primary)
                             Spacer()
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 13, weight: .semibold))
                                 .foregroundColor(.secondary)
                         }
@@ -560,7 +560,7 @@ public struct SettingsSheet: View {
                                 .layoutPriority(1)
                             Spacer(minLength: 8)
                             if let bytes = localCacheBytes {
-                                Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                                Text(AppUILanguage.formatByteCount(bytes))
                                     .font(.subheadline)
                                     .foregroundColor(.secondary)
                                     .monospacedDigit()
@@ -733,7 +733,7 @@ public struct SettingsSheet: View {
                             Text("隐私政策")
                                 .foregroundColor(.primary)
                             Spacer()
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -748,7 +748,7 @@ public struct SettingsSheet: View {
                             Text("MIT")
                                 .font(.subheadline)
                                 .foregroundColor(.secondary)
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                 .font(.caption)
                                 .foregroundColor(.secondary)
                         }
@@ -1088,7 +1088,7 @@ public struct SettingsSheet: View {
             return URL(string: "https://multigravity.app/zh-hant.html")
         case .ja:
             return URL(string: "https://multigravity.app/ja.html")
-        case .en, .tr, .vi, .ko, .ptBR, .ru, .es, .de, .fr, .id, .th, .it, .pl:
+        case .en, .tr, .vi, .ko, .ptBR, .ru, .es, .de, .fr, .id, .th, .it, .pl, .ar:
             return URL(string: "https://multigravity.app/")
         }
     }
@@ -1469,6 +1469,7 @@ private struct NetworkDiagnosticsSettingsView: View {
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
                                 .truncationMode(.middle)
+                                .environment(\.layoutDirection, .leftToRight)
                         }
 
                         HStack(spacing: 8) {
@@ -1578,6 +1579,7 @@ private struct NetworkDiagnosticsSettingsView: View {
                                 .foregroundColor(.secondary)
                                 .lineLimit(2)
                                 .textSelection(.enabled)
+                                .environment(\.layoutDirection, .leftToRight)
                         }
                         .padding(.vertical, 2)
 
@@ -2544,7 +2546,7 @@ private struct FilesAndStorageSettingsView: View {
                     Text(String(localized: "当前本地缓存"))
                     Spacer()
                     if let bytes = localCacheBytes {
-                        Text(ByteCountFormatter.string(fromByteCount: bytes, countStyle: .file))
+                        Text(AppUILanguage.formatByteCount(bytes))
                             .foregroundColor(.secondary)
                             .monospacedDigit()
                     } else {

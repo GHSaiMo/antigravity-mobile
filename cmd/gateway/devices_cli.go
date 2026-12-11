@@ -284,10 +284,10 @@ func executeListCmd(args []string, opts globalCLIOptions, deps devicesDeps) int 
 	if deps.defaultPortFunc != nil {
 		portVal = deps.defaultPortFunc()
 	}
-	portFlag := fs.Int("port", portVal, i18n.T16(
+	portFlag := fs.Int("port", portVal, i18n.T17(
 		"网关端口", "閘道連接埠", "Gateway port", "ゲートウェイポート", "Gateway portu",
 		"Cổng Gateway", "게이트웨이 포트", "Porta do Gateway", "Порт шлюза", "Puerto del Gateway", "Gateway-Port",
-		"Port de la passerelle", "Port Gateway", "พอร์ตเกตเวย์", "Porta del gateway", "Port bramy",
+		"Port de la passerelle", "Port Gateway", "พอร์ตเกตเวย์", "Porta del gateway", "Port bramy", "منفذ البوابة",
 	))
 
 	if err := fs.Parse(args); err != nil {
@@ -382,7 +382,7 @@ func executeListCmd(args []string, opts globalCLIOptions, deps devicesDeps) int 
 						}
 						return 0
 					}
-					mode := i18n.T16(
+					mode := i18n.T17(
 						"在线模式 (网关实时探测)",
 						"線上模式 (閘道即時偵測)",
 						"Online mode (connected to running gateway)",
@@ -399,6 +399,7 @@ func executeListCmd(args []string, opts globalCLIOptions, deps devicesDeps) int 
 						"โหมดออนไลน์ (เชื่อมต่อกับเกตเวย์ที่ทำงานอยู่)",
 						"Modalità online (connesso al gateway in esecuzione)",
 						"Tryb online (połączono z działającą bramą)",
+						"الوضع المتصل (متصل بالبوابة قيد التشغيل)",
 					)
 					printDeviceTableTo(deps.stdout, rawDevices, mode)
 					return 0
@@ -446,7 +447,7 @@ func executeListCmd(args []string, opts globalCLIOptions, deps devicesDeps) int 
 		return 0
 	}
 
-	mode := i18n.T16(
+	mode := i18n.T17(
 		"离线模式 (直接读取本地凭据)",
 		"離線模式 (直接讀取本機憑證)",
 		"Offline mode (direct read from local credentials)",
@@ -463,6 +464,7 @@ func executeListCmd(args []string, opts globalCLIOptions, deps devicesDeps) int 
 		"โหมดออฟไลน์ (อ่านข้อมูลรับรองจากเครื่องโดยตรง)",
 		"Modalità offline (lettura diretta delle credenziali locali)",
 		"Tryb offline (bezpośredni odczyt lokalnych poświadczeń)",
+		"الوضع غير المتصل (قراءة مباشرة من بيانات الاعتماد المحلية)",
 	)
 	printDeviceTableTo(deps.stdout, rawDevices, mode)
 	return 0
@@ -731,7 +733,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 				return 0
 			}
 			if clearAll {
-				_, _ = fmt.Fprintln(deps.stdout, i18n.T16(
+				_, _ = fmt.Fprintln(deps.stdout, i18n.T17(
 					"✅ [在线网关] 已成功清除所有已配对设备授权。",
 					"✅ [線上閘道] 已成功清除所有已配對裝置授權。",
 					"✅ [Online Gateway] Successfully revoked all paired device authorizations.",
@@ -748,9 +750,10 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 					"✅ [เกตเวย์ออนไลน์] เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ทั้งหมดเรียบร้อยแล้ว",
 					"✅ [Gateway online] Autorizzazioni di tutti i dispositivi associati revocate con successo.",
 					"✅ [Brama online] Cofnięto autoryzacje wszystkich sparowanych urządzeń.",
+					"✅ [البوابة المتصلة] تم إلغاء جميع تفويضات الأجهزة المقترنة بنجاح.",
 				))
 			} else {
-				_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf16(
+				_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf17(
 					"✅ [在线网关] 已成功清除设备 [%s] 的授权。\n",
 					"✅ [線上閘道] 已成功清除裝置 [%s] 的授權。\n",
 					"✅ [Online Gateway] Successfully revoked authorization for device [%s].\n",
@@ -767,6 +770,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 					"✅ [เกตเวย์ออนไลน์] เพิกถอนสิทธิ์อุปกรณ์ [%s] เรียบร้อยแล้ว\n",
 					"✅ [Gateway online] Autorizzazione revocata per il dispositivo [%s].\n",
 					"✅ [Brama online] Cofnięto autoryzację urządzenia [%s].\n",
+					"✅ [البوابة المتصلة] تم إلغاء تفويض الجهاز [%s] بنجاح.\n",
 					deviceID,
 				))
 			}
@@ -853,8 +857,10 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 			}
 			if i18n.IsPl() {
 				_, _ = fmt.Fprintf(deps.stdout, "✅ [Tryb offline] Cofnięto autoryzację (%d %s).\n", 0, i18n.PluralPl(0, "sparowane urządzenie", "sparowane urządzenia", "sparowanych urządzeń"))
+			} else if i18n.IsAr() {
+				_, _ = fmt.Fprintf(deps.stdout, "✅ [الوضع غير المتصل] تم إلغاء تفويضات جميع الأجهزة المقترنة (%s).\n", i18n.PluralAr(0, "0 أجهزة", "جهاز واحد", "جهازان", "0 أجهزة", "0 جهازاً", "0 جهاز"))
 			} else {
-				_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf16(
+				_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf17(
 					"✅ [离线模式] 已清除全部 %d 台已配对设备授权。\n",
 					"✅ [離線模式] 已清除全部 %d 台已配對裝置授權。\n",
 					"✅ [Offline Mode] Revoked authorizations for all %d paired device(s).\n",
@@ -871,6 +877,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 					"✅ [โหมดออฟไลน์] เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ทั้งหมด %d เครื่องเรียบร้อยแล้ว\n",
 					"✅ [Modalità offline] Autorizzazioni revocate per tutti i %d dispositivi associati.\n",
 					"✅ [Tryb offline] Cofnięto autoryzację (%d sparowanych urządzeń).\n",
+					"✅ [الوضع غير المتصل] تم إلغاء تفويضات جميع الأجهزة المقترنة (%d).\n",
 					0,
 				))
 			}
@@ -884,7 +891,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 		if opts.JSON {
 			return emitDevicesError(opts, deps, "clear", cliErrInternalError, fmt.Sprintf("failed to open device credentials store: %v", err), nil)
 		}
-		_, _ = fmt.Fprint(deps.stderr, i18n.Sprintf16(
+		_, _ = fmt.Fprint(deps.stderr, i18n.Sprintf17(
 			"❌ 无法打开设备凭据存储: %v\n",
 			"❌ 無法開啟裝置憑證儲存: %v\n",
 			"❌ Failed to open device credentials store: %v\n",
@@ -901,6 +908,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 			"❌ ไม่สามารถเปิดคลังข้อมูลรับรองอุปกรณ์ได้: %v\n",
 			"❌ Impossibile aprire l'archivio delle credenziali dei dispositivi: %v\n",
 			"❌ Nie udało się otworzyć magazynu poświadczeń urządzeń: %v\n",
+			"❌ فشل فتح مخزن بيانات اعتماد الأجهزة: %v\n",
 			err,
 		))
 		return 1
@@ -924,8 +932,10 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 		}
 		if i18n.IsPl() {
 			_, _ = fmt.Fprintf(deps.stdout, "✅ [Tryb offline] Cofnięto autoryzację (%d %s).\n", count, i18n.PluralPl(count, "sparowane urządzenie", "sparowane urządzenia", "sparowanych urządzeń"))
+		} else if i18n.IsAr() {
+			_, _ = fmt.Fprintf(deps.stdout, "✅ [الوضع غير المتصل] تم إلغاء تفويضات %s.\n", i18n.PluralAr(count, "0 أجهزة مقترنة", "جهاز مقترن واحد", "جهازين مقترنين", fmt.Sprintf("%d أجهزة مقترنة", count), fmt.Sprintf("%d جهازاً مقترناً", count), fmt.Sprintf("%d جهاز مقترن", count)))
 		} else {
-			_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf16(
+			_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf17(
 				"✅ [离线模式] 已清除全部 %d 台已配对设备授权。\n",
 				"✅ [離線模式] 已清除全部 %d 台已配對裝置授權。\n",
 				"✅ [Offline Mode] Revoked authorizations for all %d paired device(s).\n",
@@ -942,6 +952,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 				"✅ [โหมดออฟไลน์] เพิกถอนสิทธิ์อุปกรณ์ที่จับคู่ทั้งหมด %d เครื่องเรียบร้อยแล้ว\n",
 				"✅ [Modalità offline] Autorizzazioni revocate per tutti i %d dispositivi associati.\n",
 				"✅ [Tryb offline] Cofnięto autoryzację (%d sparowanych urządzeń).\n",
+				"✅ [الوضع غير المتصل] تم إلغاء تفويضات جميع الأجهزة المقترنة (%d).\n",
 				count,
 			))
 		}
@@ -953,7 +964,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 			if opts.JSON {
 				return emitDevicesError(opts, deps, "clear", cliErrNotFound, fmt.Sprintf("device %q not found", deviceID), map[string]any{"device_id": deviceID})
 			}
-			_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf16(
+			_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf17(
 				"⚠️  [离线模式] 清除设备失败: %v\n",
 				"⚠️  [離線模式] 清除裝置失敗: %v\n",
 				"⚠️  [Offline Mode] Failed to revoke device: %v\n",
@@ -970,6 +981,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 				"⚠️  [โหมดออฟไลน์] เพิกถอนอุปกรณ์ไม่สำเร็จ: %v\n",
 				"⚠️  [Modalità offline] Revoca del dispositivo non riuscita: %v\n",
 				"⚠️  [Tryb offline] Nie udało się cofnąć autoryzacji urządzenia: %v\n",
+				"⚠️  [الوضع غير المتصل] فشل إلغاء تفويض الجهاز: %v\n",
 				rmErr,
 			))
 			return 1
@@ -989,7 +1001,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 		return 0
 	}
 
-	_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf16(
+	_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf17(
 		"✅ [离线模式] 已成功清除设备 [%s] 的授权。\n",
 		"✅ [離線模式] 已成功清除裝置 [%s] 的授權。\n",
 		"✅ [Offline Mode] Successfully revoked authorization for device [%s].\n",
@@ -1006,6 +1018,7 @@ func executeClearCmd(args []string, opts globalCLIOptions, deps devicesDeps) int
 		"✅ [โหมดออฟไลน์] เพิกถอนสิทธิ์อุปกรณ์ [%s] เรียบร้อยแล้ว\n",
 		"✅ [Modalità offline] Autorizzazione revocata per il dispositivo [%s].\n",
 		"✅ [Tryb offline] Cofnięto autoryzację urządzenia [%s].\n",
+		"✅ [الوضع غير المتصل] تم إلغاء تفويض الجهاز [%s] بنجاح.\n",
 		deviceID,
 	))
 	return 0
@@ -1023,7 +1036,7 @@ func emitDevicesError(opts globalCLIOptions, deps devicesDeps, cmd, code, msg st
 func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string) {
 	_, _ = fmt.Fprintln(out, "========================================================================================================")
 	if len(devices) == 0 {
-		_, _ = fmt.Fprint(out, i18n.Sprintf16(
+		_, _ = fmt.Fprint(out, i18n.Sprintf17(
 			"ℹ️  当前暂无已配对设备 (%s)\n",
 			"ℹ️  目前尚無已配對裝置 (%s)\n",
 			"ℹ️  No paired devices found (%s)\n",
@@ -1040,9 +1053,10 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 			"ℹ️  ไม่พบอุปกรณ์ที่จับคู่ไว้ (%s)\n",
 			"ℹ️  Nessun dispositivo associato trovato (%s)\n",
 			"ℹ️  Nie znaleziono sparowanych urządzeń (%s)\n",
+			"ℹ️  لا توجد أجهزة مقترنة حالياً (%s)\n",
 			mode,
 		))
-		_, _ = fmt.Fprintln(out, i18n.T16(
+		_, _ = fmt.Fprintln(out, i18n.T17(
 			"💡 提示: 执行 mgy pair 可生成配对二维码与扫码链接。",
 			"💡 提示: 執行 mgy pair 可產生配對 QR Code 與掃碼連結。",
 			"💡 Tip: Run 'mgy pair' to generate a pairing QR code and link.",
@@ -1059,6 +1073,7 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 			"💡 เคล็ดลับ: รัน 'mgy pair' เพื่อสร้างคิวอาร์โค้ดและลิงก์จับคู่",
 			"💡 Suggerimento: esegui 'mgy pair' per generare un codice QR e un link di associazione.",
 			"💡 Wskazówka: uruchom 'mgy pair', aby wygenerować kod QR i link parowania.",
+			"💡 تلميح: نفّذ 'mgy pair' لإنشاء رمز QR ورابط للإقران.",
 		))
 		_, _ = fmt.Fprintln(out, "========================================================================================================")
 		return
@@ -1066,8 +1081,10 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 
 	if i18n.IsPl() {
 		_, _ = fmt.Fprintf(out, "📱 Sparowane urządzenia Multigravity (%d %s | %s)\n", len(devices), i18n.PluralPl(len(devices), "urządzenie", "urządzenia", "urządzeń"), mode)
+	} else if i18n.IsAr() {
+		_, _ = fmt.Fprintf(out, "📱 الأجهزة المقترنة في Multigravity (%s | %s)\n", i18n.PluralAr(len(devices), "0 أجهزة", "جهاز واحد", "جهازان", fmt.Sprintf("%d أجهزة", len(devices)), fmt.Sprintf("%d جهازاً", len(devices)), fmt.Sprintf("%d جهاز", len(devices))), mode)
 	} else {
-		_, _ = fmt.Fprint(out, i18n.Sprintf16(
+		_, _ = fmt.Fprint(out, i18n.Sprintf17(
 			"📱 Multigravity 已配对设备列表 (共 %d 台 | %s)\n",
 			"📱 Multigravity 已配對裝置清單 (共 %d 台 | %s)\n",
 			"📱 Multigravity Paired Devices (%d total | %s)\n",
@@ -1084,13 +1101,14 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 			"📱 อุปกรณ์ที่จับคู่กับ Multigravity (ทั้งหมด %d เครื่อง | %s)\n",
 			"📱 Dispositivi associati a Multigravity (%d in totale | %s)\n",
 			"📱 Sparowane urządzenia Multigravity (łącznie: %d | %s)\n",
+			"📱 الأجهزة المقترنة في Multigravity (الإجمالي %d | %s)\n",
 			len(devices), mode,
 		))
 	}
 	_, _ = fmt.Fprintln(out, "========================================================================================================")
 
 	w := tabwriter.NewWriter(out, 0, 0, 3, ' ', 0)
-	_, _ = fmt.Fprintln(w, i18n.T16(
+	_, _ = fmt.Fprintln(w, i18n.T17(
 		"设备 ID\t设备名称\t平台\t首次配对时间\t最后活跃时间\t最后 IP",
 		"裝置 ID\t裝置名稱\t平台\t首次配對時間\t最後活躍時間\t最後 IP",
 		"DEVICE ID\tDEVICE NAME\tPLATFORM\tFIRST PAIRED\tLAST ACTIVE\tLAST IP",
@@ -1107,6 +1125,7 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 		"รหัสอุปกรณ์\tชื่ออุปกรณ์\tแพลตฟอร์ม\tจับคู่ครั้งแรก\tใช้งานล่าสุด\tIP ล่าสุด",
 		"ID DISPOSITIVO\tNOME DISPOSITIVO\tPIATTAFORMA\tPRIMA ASSOCIAZIONE\tULTIMA ATTIVITÀ\tULTIMO IP",
 		"ID URZĄDZENIA\tNAZWA URZĄDZENIA\tPLATFORMA\tPIERWSZE PAROWANIE\tOSTATNIA AKTYWNOŚĆ\tOSTATNIE IP",
+		"معرّف الجهاز\tاسم الجهاز\tالمنصة\tأول إقران\tآخر نشاط\tآخر IP",
 	))
 	_, _ = fmt.Fprintln(w, "-------\t-----------\t--------\t------------\t------------\t-------")
 	for _, dev := range devices {
@@ -1124,17 +1143,17 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 		}
 		name := dev.DeviceName
 		if name == "" {
-			name = i18n.T16(
+			name = i18n.T17(
 				"未知设备", "未知裝置", "Unknown Device", "不明なデバイス", "Bilinmeyen Cihaz",
 				"Thiết bị không xác định", "알 수 없는 기기", "Dispositivo desconhecido", "Неизвестное устройство", "Dispositivo desconocido", "Unbekanntes Gerät",
-				"Appareil inconnu", "Perangkat Tidak Dikenal", "อุปกรณ์ไม่ทราบชื่อ", "Dispositivo sconosciuto", "Nieznane urządzenie",
+				"Appareil inconnu", "Perangkat Tidak Dikenal", "อุปกรณ์ไม่ทราบชื่อ", "Dispositivo sconosciuto", "Nieznane urządzenie", "جهاز غير معروف",
 			)
 		}
 		_, _ = fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", dev.DeviceID, name, dev.Platform, created, lastSeen, lastIP)
 	}
 	_ = w.Flush()
 	_, _ = fmt.Fprintln(out, "========================================================================================================")
-	_, _ = fmt.Fprintln(out, i18n.T16(
+	_, _ = fmt.Fprintln(out, i18n.T17(
 		"💡 提示: 执行 mgy clear all 可清空所有设备授权；执行 mgy pair 可生成新配对二维码。",
 		"💡 提示: 執行 mgy clear all 可清空所有裝置授權；執行 mgy pair 可產生新配對 QR Code。",
 		"💡 Tip: Run 'mgy clear all' to revoke all device credentials; run 'mgy pair' to generate a new QR code.",
@@ -1151,5 +1170,6 @@ func printDeviceTableTo(out io.Writer, devices []auth.PairedDevice, mode string)
 		"💡 เคล็ดลับ: รัน 'mgy clear all' เพื่อเพิกถอนสิทธิ์อุปกรณ์ทั้งหมด หรือรัน 'mgy pair' เพื่อสร้างคิวอาร์โค้ดใหม่",
 		"💡 Suggerimento: esegui 'mgy clear all' per revocare tutte le credenziali dei dispositivi; esegui 'mgy pair' per generare un nuovo codice QR.",
 		"💡 Wskazówka: uruchom 'mgy clear all', aby cofnąć poświadczenia wszystkich urządzeń; uruchom 'mgy pair', aby wygenerować nowy kod QR.",
+		"💡 تلميح: نفّذ 'mgy clear all' لإلغاء جميع تفويضات الأجهزة؛ ونفّذ 'mgy pair' لإنشاء رمز QR جديد.",
 	))
 }

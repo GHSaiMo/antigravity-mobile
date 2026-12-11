@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
 import androidx.compose.material.icons.filled.Alarm
 import androidx.compose.material.icons.filled.AutoAwesome
@@ -877,7 +878,7 @@ fun MessageBubble(
                                 text = { Text("撤回".loc) },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Default.Undo,
+                                        imageVector = Icons.AutoMirrored.Filled.Undo,
                                         contentDescription = "撤回".loc
                                     )
                                 },
@@ -1060,7 +1061,7 @@ fun MessageBubble(
                                 text = { Text("撤回".loc) },
                                 leadingIcon = {
                                     Icon(
-                                        imageVector = Icons.Default.Undo,
+                                        imageVector = Icons.AutoMirrored.Filled.Undo,
                                         contentDescription = "撤回".loc
                                     )
                                 },
@@ -1751,7 +1752,7 @@ private fun formatVoiceClockHHMM(isoRaw: String?): String? {
             val inFmt = java.text.SimpleDateFormat(pat, java.util.Locale.US)
             inFmt.timeZone = java.util.TimeZone.getTimeZone("UTC")
             val date = inFmt.parse(trimmed) ?: return@runCatching
-            val outFmt = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault())
+            val outFmt = java.text.SimpleDateFormat("HH:mm", com.antigravity.mobile.ui.util.L10n.numberLocale())
             return outFmt.format(date)
         }
     }
@@ -2087,7 +2088,7 @@ fun VoicePlanABubble(
             if (onUndo != null) {
                 DropdownMenuItem(
                     text = { Text("撤回至此步骤".loc, color = colors.accentRed) },
-                    leadingIcon = { Icon(Icons.Default.Undo, contentDescription = "撤回至此步骤".loc, tint = colors.accentRed) },
+                    leadingIcon = { Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = "撤回至此步骤".loc, tint = colors.accentRed) },
                     onClick = {
                         showContextMenu = false
                         onUndo()

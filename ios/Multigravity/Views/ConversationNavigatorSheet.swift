@@ -493,7 +493,7 @@ public struct ConversationNavigatorSheet: View {
                                 .fixedSize(horizontal: true, vertical: false)
                         }
                         
-                        Image(systemName: "chevron.right")
+                        Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(Color.secondary.opacity(0.4))
                     }

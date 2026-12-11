@@ -137,6 +137,7 @@ func TestRenderPairingCardHTML(t *testing.T) {
 		{i18n.LangTh, `lang="th"`, "สแกนเพื่อจับคู่ Multigravity"},
 		{i18n.LangIt, `lang="it"`, "Scansiona per associare Multigravity"},
 		{i18n.LangPl, `lang="pl"`, "Zeskanuj, aby sparować Multigravity"},
+		{i18n.LangAr, `lang="ar" dir="rtl"`, "امسح لإقران Multigravity"},
 		{i18n.LangEn, `lang="en"`, "Scan to Pair Multigravity"},
 	}
 
@@ -148,6 +149,9 @@ func TestRenderPairingCardHTML(t *testing.T) {
 		}
 		if !strings.Contains(doc, tc.wantHTML) || !strings.Contains(doc, tc.wantHeading) {
 			t.Fatalf("lang=%s missing expected localized markup", tc.lang)
+		}
+		if tc.lang != i18n.LangAr && strings.Contains(doc, `dir="rtl"`) {
+			t.Fatalf("lang=%s LTR pairing card must not contain dir=\"rtl\"", tc.lang)
 		}
 		if !strings.Contains(doc, `<svg xmlns="http://www.w3.org/2000/svg"`) {
 			t.Fatalf("lang=%s missing embedded vector SVG", tc.lang)

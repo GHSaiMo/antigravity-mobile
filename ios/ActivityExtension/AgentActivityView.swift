@@ -46,25 +46,31 @@ public struct AgentActivityWidget: Widget {
         ActivityConfiguration(for: AgentActivityAttributes.self) { context in
             // Routes .small (CarPlay Dashboard / Apple Watch Smart Stack) vs .medium (iPhone Lock Screen)
             AgentActivityPresentationView(context: context)
+                .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
                 .widgetURL(activityDeepLinkURL(for: context.attributes))
         } dynamicIsland: { context in
-            DynamicIsland {
+            let widgetDirection: LayoutDirection = isWidgetRTLLocale() ? .rightToLeft : .leftToRight
+            return DynamicIsland {
                 // Expanded UI
                 DynamicIslandExpandedRegion(.leading, priority: 1) {
                     AgentExpandedLeadingView(context: context)
+                        .environment(\.layoutDirection, widgetDirection)
                 }
                 
                 DynamicIslandExpandedRegion(.trailing) {
                     expandedTrailingView(context: context)
+                        .environment(\.layoutDirection, widgetDirection)
                 }
                 
                 DynamicIslandExpandedRegion(.bottom) {
                     AgentExpandedBottomView(context: context)
+                        .environment(\.layoutDirection, widgetDirection)
                 }
             } compactLeading: {
                 compactLeadingView(context: context)
             } compactTrailing: {
                 compactTrailingView(context: context)
+                    .environment(\.layoutDirection, widgetDirection)
             } minimal: {
                 minimalView(context: context)
             }
@@ -239,7 +245,9 @@ private struct LiveActivityTimeBadge: View {
                         .foregroundColor(color)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                        .shadow(color: shadowColor ?? .clear, radius: shadowColor == nil ? 0 : 1.2, x: 0, y: shadowColor == nil ? 0 : 0.5),
+                        .shadow(color: shadowColor ?? .clear, radius: shadowColor == nil ? 0 : 1.2, x: 0, y: shadowColor == nil ? 0 : 0.5)
+                        .applyWidgetWesternDigits()
+                        .environment(\.layoutDirection, .leftToRight),
                     alignment: alignment
                 )
         } else {
@@ -249,6 +257,7 @@ private struct LiveActivityTimeBadge: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
                 .shadow(color: shadowColor ?? .clear, radius: shadowColor == nil ? 0 : 1.2, x: 0, y: shadowColor == nil ? 0 : 0.5)
+                .applyWidgetWesternDigits()
         }
     }
 }
@@ -1038,13 +1047,13 @@ private func dynamicActionIcon(for text: String, hasPendingAction: Bool, hasRunn
         return ("bolt.fill", isDark ? Color(red: 0.20, green: 0.78, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
     }
     let lower = text.lowercased()
-    if lower.contains("error") || lower.contains("fail") || lower.contains("hata") || lower.contains("başarısız") || lower.contains("lỗi") || lower.contains("thất bại") || lower.contains("erro") || lower.contains("falh") || lower.contains("ошибк") || lower.contains("сбой") || lower.contains("не удал") || lower.contains("fallo") || lower.contains("fehler") || lower.contains("fehlgeschlagen") || lower.contains("erreur") || lower.contains("échec") || lower.contains("échou") || lower.contains("gagal") || lower.contains("kesalahan") || lower.contains("galat") || lower.contains("fallit") || lower.contains("non riuscit") || lower.contains("błąd") || lower.contains("błęd") || lower.contains("nie powiod") || lower.contains("nie udało") || text.contains("ผิดพลาด") || text.contains("ล้มเหลว") || text.contains("오류") || text.contains("실패") || text.contains("에러") || text.contains("失败") || text.contains("错误") || text.contains("失敗") || text.contains("錯誤") || text.contains("エラー") {
+    if lower.contains("error") || lower.contains("fail") || lower.contains("hata") || lower.contains("başarısız") || lower.contains("lỗi") || lower.contains("thất bại") || lower.contains("erro") || lower.contains("falh") || lower.contains("ошибк") || lower.contains("сбой") || lower.contains("не удал") || lower.contains("fallo") || lower.contains("fehler") || lower.contains("fehlgeschlagen") || lower.contains("erreur") || lower.contains("échec") || lower.contains("échou") || lower.contains("gagal") || lower.contains("kesalahan") || lower.contains("galat") || lower.contains("fallit") || lower.contains("non riuscit") || lower.contains("błąd") || lower.contains("błęd") || lower.contains("nie powiod") || lower.contains("nie udało") || text.contains("خطأ") || text.contains("فشل") || text.contains("تعذر") || text.contains("ผิดพลาด") || text.contains("ล้มเหลว") || text.contains("오류") || text.contains("실패") || text.contains("에러") || text.contains("失败") || text.contains("错误") || text.contains("失敗") || text.contains("錯誤") || text.contains("エラー") {
         return ("xmark.circle.fill", isDark ? Color.red : Color(red: 0.82, green: 0.14, blue: 0.14))
     }
-    if lower.contains("success") || lower.contains("finish") || lower.contains("tamamland") || lower.contains("başarılı") || lower.contains("düzeltildi") || lower.contains("hoàn thành") || lower.contains("thành công") || lower.contains("đã sửa") || lower.contains("concluíd") || lower.contains("sucesso") || lower.contains("corrigid") || lower.contains("finalizad") || lower.contains("готово") || lower.contains("завершен") || lower.contains("завершён") || lower.contains("успешн") || lower.contains("исправлен") || lower.contains("completad") || lower.contains("éxito") || lower.contains("corregid") || lower.contains("erfolgreich") || lower.contains("abgeschlossen") || lower.contains("fertig") || lower.contains("behoben") || lower.contains("terminé") || lower.contains("réussi") || lower.contains("succès") || lower.contains("corrigé") || lower.contains("selesai") || lower.contains("berhasil") || lower.contains("diperbaiki") || lower.contains("completat") || lower.contains("riuscit") || lower.contains("corrett") || lower.contains("ukończon") || lower.contains("zakończon") || lower.contains("gotowe") || lower.contains("naprawion") || lower.contains("sukces") || text.contains("สำเร็จ") || text.contains("เสร็จสิ้น") || text.contains("แก้ไขแล้ว") || text.contains("완료") || text.contains("성공") || text.contains("수정") || text.contains("完成") || text.contains("修复") || text.contains("修復") || text.contains("成功") || text.contains("完了") || text.contains("修正") {
+    if lower.contains("success") || lower.contains("finish") || lower.contains("tamamland") || lower.contains("başarılı") || lower.contains("düzeltildi") || lower.contains("hoàn thành") || lower.contains("thành công") || lower.contains("đã sửa") || lower.contains("concluíd") || lower.contains("sucesso") || lower.contains("corrigid") || lower.contains("finalizad") || lower.contains("готово") || lower.contains("завершен") || lower.contains("завершён") || lower.contains("успешн") || lower.contains("исправлен") || lower.contains("completad") || lower.contains("éxito") || lower.contains("corregid") || lower.contains("erfolgreich") || lower.contains("abgeschlossen") || lower.contains("fertig") || lower.contains("behoben") || lower.contains("terminé") || lower.contains("réussi") || lower.contains("succès") || lower.contains("corrigé") || lower.contains("selesai") || lower.contains("berhasil") || lower.contains("diperbaiki") || lower.contains("completat") || lower.contains("riuscit") || lower.contains("corrett") || lower.contains("ukończon") || lower.contains("zakończon") || lower.contains("gotowe") || lower.contains("naprawion") || lower.contains("sukces") || text.contains("مكتمل") || text.contains("اكتمل") || text.contains("نجح") || text.contains("تم الإصلاح") || text.contains("สำเร็จ") || text.contains("เสร็จสิ้น") || text.contains("แก้ไขแล้ว") || text.contains("완료") || text.contains("성공") || text.contains("수정") || text.contains("完成") || text.contains("修复") || text.contains("修復") || text.contains("成功") || text.contains("完了") || text.contains("修正") {
         return ("checkmark.circle.fill", isDark ? Color(red: 0.25, green: 0.85, blue: 0.45) : Color(red: 0.08, green: 0.55, blue: 0.25))
     }
-    if lower.contains("build") || lower.contains("compile") || lower.contains("git") || lower.contains("derle") || lower.contains("komut") || lower.contains("terminal") || lower.contains("biên dịch") || lower.contains("lệnh") || lower.contains("compil") || lower.contains("comando") || lower.contains("сборк") || lower.contains("компил") || lower.contains("команд") || lower.contains("терминал") || lower.contains("befehl") || lower.contains("commande") || lower.contains("perintah") || lower.contains("kompil") || lower.contains("polecen") || lower.contains("budowan") || text.contains("คำสั่ง") || text.contains("เทอร์มินัล") || text.contains("คอมไพล์") || text.contains("บิลด์") || text.contains("빌드") || text.contains("컴파일") || text.contains("명령") || text.contains("터미널") || text.contains("编译") || text.contains("編譯") || text.contains("终端") || text.contains("終端") || text.contains("命令") || text.contains("指令") || text.contains("ビルド") || text.contains("コマンド") {
+    if lower.contains("build") || lower.contains("compile") || lower.contains("git") || lower.contains("derle") || lower.contains("komut") || lower.contains("terminal") || lower.contains("biên dịch") || lower.contains("lệnh") || lower.contains("compil") || lower.contains("comando") || lower.contains("сборк") || lower.contains("компил") || lower.contains("команд") || lower.contains("терминал") || lower.contains("befehl") || lower.contains("commande") || lower.contains("perintah") || lower.contains("kompil") || lower.contains("polecen") || lower.contains("budowan") || text.contains("بناء") || text.contains("ترجمة برمجية") || text.contains("طرفية") || text.contains("أمر") || text.contains("คำสั่ง") || text.contains("เทอร์มินัล") || text.contains("คอมไพล์") || text.contains("บิลด์") || text.contains("빌드") || text.contains("컴파일") || text.contains("명령") || text.contains("터미널") || text.contains("编译") || text.contains("編譯") || text.contains("终端") || text.contains("終端") || text.contains("命令") || text.contains("指令") || text.contains("ビルド") || text.contains("コマンド") {
         return ("terminal.fill", isDark ? Color(red: 0.35, green: 0.75, blue: 1.0) : Color(red: 0.0, green: 0.44, blue: 0.75))
     }
     return ("sparkles", isDark ? Color(red: 0.42, green: 0.68, blue: 1.0) : Color(red: 0.14, green: 0.35, blue: 0.88))

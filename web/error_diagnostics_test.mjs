@@ -165,7 +165,7 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
   assert.equal(genericGuide.category, "payload_too_large");
   assert.equal(genericGuide.title, "文件或请求体积超出上限");
 
-  // Localized string-only fallbacks for ru/es/de/fr/id/th/it/pl 64MB relay limit & network_unavailable
+  // Localized string-only fallbacks for ru/es/de/fr/id/th/it/pl/ar 64MB relay limit & network_unavailable
   for (const msg of [
     "Файл превышает лимит Relay 64 МБ.",
     "Файл превышает лимит релея 64 МБ.",
@@ -178,6 +178,7 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
     "ไฟล์มีขนาดเกินขีดจำกัด Relay 64 MB",
     "Il file supera il limite Relay di 64 MB.",
     "Plik przekracza limit Relay 64 MB.",
+    "يتجاوز الملف حد Relay البالغ 64 MB.",
   ]) {
     const g = ED.diagnose({ statusCode: 413, rawMessage: msg });
     assert.equal(g.category, "payload_too_large", `Expected payload_too_large for: ${msg}`);
@@ -200,13 +201,15 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
     "Connessione di rete interrotta",
     "Nie można połączyć z Gateway",
     "Połączenie sieciowe zostało przerwane",
+    "تعذر الاتصال بـ Gateway",
+    "انقطع اتصال الشبكة",
   ]) {
     const g = ED.diagnose({ rawMessage: msg });
     assert.equal(g.category, "network_unavailable", `Expected network_unavailable for: ${msg}`);
   }
 });
 
-test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 16 locales", () => {
+test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 17 locales", () => {
   const ED = loadErrorDiagnostics();
 
   for (const status of [502, 504, 522, 524]) {
@@ -241,6 +244,7 @@ test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeout
     "Gateway หมดเวลาตอบกลับหรือการเชื่อมต่อไม่เสถียร",
     "Timeout del Gateway o connessione instabile",
     "Przekroczono limit czasu Gateway lub niestabilne połączenie",
+    "انتهت مهلة Gateway أو الاتصال غير مستقر",
   ];
   for (const sample of localizedSamples) {
     assert.equal(ED.isTimeoutError(sample), true, `Expected timeout match for: ${sample}`);

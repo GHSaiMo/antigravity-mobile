@@ -274,6 +274,7 @@ public struct ExternalPushChannelEditorSheet: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .environment(\.layoutDirection, .leftToRight)
                 } else {
                     TextField(placeholder, text: $draft.url)
                         .font(.system(.subheadline, design: .monospaced))
@@ -281,6 +282,7 @@ public struct ExternalPushChannelEditorSheet: View {
                         .autocorrectionDisabled()
                         .keyboardType(.URL)
                         .multilineTextAlignment(.trailing)
+                        .environment(\.layoutDirection, .leftToRight)
                         .disabled(fieldsDisabled)
                 }
             }

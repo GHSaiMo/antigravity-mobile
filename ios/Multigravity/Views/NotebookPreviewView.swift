@@ -124,6 +124,7 @@ public struct NotebookPreviewView: View {
                             .lineSpacing(2)
                             .padding(.vertical, 4)
                     }
+                    .environment(\.layoutDirection, .leftToRight)
 
                     // Cell outputs
                     if !cell.outputs.isEmpty {
@@ -171,6 +172,7 @@ public struct NotebookPreviewView: View {
                         .foregroundColor(out.outputType == "error" ? .red : .secondary)
                         .lineSpacing(2)
                 }
+                .environment(\.layoutDirection, .leftToRight)
                 .padding(8)
                 .background(Color(uiColor: .tertiarySystemGroupedBackground))
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))

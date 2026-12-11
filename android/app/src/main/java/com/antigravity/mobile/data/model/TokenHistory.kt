@@ -151,6 +151,7 @@ object DisplayCurrencyFormatter {
             com.antigravity.mobile.ui.util.L10n.AppLang.PT_BR -> "BRL"
             com.antigravity.mobile.ui.util.L10n.AppLang.ID -> "IDR"
             com.antigravity.mobile.ui.util.L10n.AppLang.RU -> "RUB"
+            com.antigravity.mobile.ui.util.L10n.AppLang.AR,
             com.antigravity.mobile.ui.util.L10n.AppLang.EN -> "USD"
         }
 

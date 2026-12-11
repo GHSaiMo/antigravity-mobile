@@ -9,6 +9,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.automirrored.outlined.LiveHelp
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ContentCopy
@@ -465,7 +466,7 @@ fun SubagentDetailBottomSheet(
                                 }
                             }
                         ) {
-                            Icon(Icons.Default.Send, contentDescription = "发送".loc, tint = colors.accentBlue)
+                            Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "发送".loc, tint = colors.accentBlue)
                         }
                     }
                     actionNotice?.let { note ->

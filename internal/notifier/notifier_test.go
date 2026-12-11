@@ -263,13 +263,14 @@ func TestNotifier_NotifyFailed(t *testing.T) {
 		t.Errorf("expected Chinese title %q, got %+v", MsgTitleFailed, gotZh)
 	}
 
-	// Explicit Italian & Polish
+	// Explicit Italian, Polish & Arabic
 	for _, tc := range []struct {
 		lang      string
 		wantTitle string
 	}{
 		{i18n.LangIt, "❌ Attività Antigravity non riuscita"},
 		{i18n.LangPl, "❌ Zadanie Antigravity nie powiodło się"},
+		{i18n.LangAr, "❌ فشلت مهمة Antigravity"},
 	} {
 		i18n.SetLang(tc.lang)
 		s := &mockSender{}

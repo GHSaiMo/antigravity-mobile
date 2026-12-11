@@ -632,7 +632,11 @@ fun TokenHistoryShareCardSheet(
                     (size.width * ratio).roundToInt().coerceAtLeast(1),
                     TOKEN_HISTORY_MAX_PIXEL_HEIGHT
                 )
-                scaledLayer.record(density, androidx.compose.ui.unit.LayoutDirection.Ltr, target) {
+                scaledLayer.record(
+                    density,
+                    if (com.antigravity.mobile.ui.util.L10n.isArabic) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+                    target
+                ) {
                     scale(ratio, pivot = Offset.Zero) {
                         drawLayer(layer)
                     }

@@ -1275,7 +1275,7 @@ func TestE2EE_HandleRPCAndWS_PropagateLocaleHeaders(t *testing.T) {
 	}
 }
 
-func TestHandleRPC_PayloadTooLarge_16LangParity(t *testing.T) {
+func TestHandleRPC_PayloadTooLarge_17LangParity(t *testing.T) {
 	key := make([]byte, KeySize)
 	const devID = "dev_payload_l10n"
 	h := &Handler{
@@ -1314,6 +1314,7 @@ func TestHandleRPC_PayloadTooLarge_16LangParity(t *testing.T) {
 		{"th-TH", "จำกัดขนาดไฟล์ละ 64 MB", true},
 		{"it-IT", "limite di 64 MB per file", true},
 		{"pl-PL", "limit 64 MB na plik", true},
+		{"ar-SA", "الحد الأقصى 64 MB لكل ملف", true},
 		{"nl-NL", "64 MB per-file limit", true},
 	}
 	for _, tc := range cases {

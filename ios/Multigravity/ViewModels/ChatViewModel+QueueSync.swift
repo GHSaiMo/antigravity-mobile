@@ -683,6 +683,8 @@ extension ChatViewModel {
                         || lower.contains("scadut")
                         || lower.contains("przekroczono limit czasu")
                         || lower.contains("upłynął limit czasu")
+                        || desc.contains("انتهت مهلة")
+                        || desc.contains("انتهاء المهلة")
                         || desc.contains("送达服务器")
                         || desc.contains("送達伺服器")
                         || desc.contains("サーバーに届き")
@@ -699,6 +701,8 @@ extension ChatViewModel {
                         || lower.contains("raggiunto il server")
                         || lower.contains("dotarła do serwera")
                         || lower.contains("dotarło do serwera")
+                        || desc.contains("وصلت إلى الخادم")
+                        || desc.contains("وصل إلى الخادم")
                 }
                 let attemptSend: () async throws -> Void = {
                     try await self.apiClient.sendMessage(
@@ -1041,6 +1045,8 @@ extension ChatViewModel {
                                        errorLower.contains("scadut") ||
                                        errorLower.contains("przekroczono limit czasu") ||
                                        errorLower.contains("upłynął limit czasu") ||
+                                       errorDesc.contains("انتهت مهلة") ||
+                                       errorDesc.contains("انتهاء المهلة") ||
                                        errorDesc.contains("送达服务器") ||
                                        errorDesc.contains("送達伺服器") ||
                                        errorDesc.contains("サーバーに届き") ||
@@ -1056,7 +1062,9 @@ extension ChatViewModel {
                                        errorDesc.contains("ถึงเซิร์ฟเวอร์แล้ว") ||
                                        errorLower.contains("raggiunto il server") ||
                                        errorLower.contains("dotarła do serwera") ||
-                                       errorLower.contains("dotarło do serwera")
+                                       errorLower.contains("dotarło do serwera") ||
+                                       errorDesc.contains("وصلت إلى الخادم") ||
+                                       errorDesc.contains("وصل إلى الخادم")
             
             if isTimeoutOrDispatched {
                 PendingOptimisticSendStore.shared.markConfirming(cascadeId: cascadeId, messageId: optId)

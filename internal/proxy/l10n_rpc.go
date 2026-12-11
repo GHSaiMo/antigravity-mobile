@@ -950,12 +950,82 @@ func translateRPCTextPl(s string) (string, bool) {
 	return "", false
 }
 
+var l10nRPCExactAr = map[string]string{
+	"Gemini Models":             "نماذج Gemini",
+	"Claude and GPT models":     "نماذج Claude و GPT",
+	"Weekly Limit Remaining":    "الحد الأسبوعي المتبقي",
+	"Five Hour Limit Remaining": "الحد المتبقي لـ 5 ساعات",
+	"Notice":                    "إشعار",
+	"Within each group, models share a weekly limit and a 5-hour limit. Quota is consumed proportionally to the cost of the tokens. Thus, limits will last longer with shorter tasks or using more cost-effective models. The 5-hour limit smooths out aggregate demand to fairly distribute global capacity across all users, while your weekly limit is tied directly to your individual tier.": "ضمن كل مجموعة، تشترك النماذج في حد أسبوعي وحد لـ 5 ساعات. يتم استهلاك الحصة بما يتناسب مع تكلفة Token، لذا تدوم الحدود لفترة أطول مع المهام الأقصر أو النماذج الأكثر كفاءة في التكلفة. يعمل حد الـ 5 ساعات على موازنة الطلب الإجمالي لتوزيع السعة العالمية بعدالة بين جميع المستخدمين، بينما يرتبط حدك الأسبوعي مباشرة بباقتك.",
+}
+
+var arMonths = map[string]string{
+	"January": "يناير", "February": "فبراير", "March": "مارس", "April": "أبريل", "May": "مايو", "June": "يونيو",
+	"July": "يوليو", "August": "أغسطس", "September": "سبتمبر", "October": "أكتوبر", "November": "نوفمبر", "December": "ديسمبر",
+}
+
+func arDuration(s string) string {
+	s = reDurUnit.ReplaceAllStringFunc(s, func(m string) string {
+		sub := reDurUnit.FindStringSubmatch(m)
+		n, _ := strconv.Atoi(sub[1])
+		switch sub[2] {
+		case "day":
+			return i18n.PluralAr(n, "0 يوم", "يوم واحد", "يومين", sub[1]+" أيام", sub[1]+" يوماً", sub[1]+" يوم")
+		case "hour":
+			return i18n.PluralAr(n, "0 ساعة", "ساعة واحدة", "ساعتين", sub[1]+" ساعات", sub[1]+" ساعة", sub[1]+" ساعة")
+		case "minute":
+			return i18n.PluralAr(n, "0 دقيقة", "دقيقة واحدة", "دقيقتين", sub[1]+" دقائق", sub[1]+" دقيقة", sub[1]+" دقيقة")
+		case "second":
+			return i18n.PluralAr(n, "0 ثانية", "ثانية واحدة", "ثانيتين", sub[1]+" ثوانٍ", sub[1]+" ثانية", sub[1]+" ثانية")
+		default:
+			return m
+		}
+	})
+	return strings.NewReplacer(", and ", " و", ", ", " و", " and ", " و").Replace(s)
+}
+
+func arDate(s string) string {
+	if m := reEnDate.FindStringSubmatch(s); m != nil {
+		if mon, ok := arMonths[m[1]]; ok {
+			return m[2] + " " + mon + " " + m[3]
+		}
+	}
+	return s
+}
+
+func translateRPCTextAr(s string) (string, bool) {
+	if v, ok := l10nRPCExactAr[s]; ok {
+		return v, true
+	}
+	if m := reQuotaUsed.FindStringSubmatch(s); m != nil {
+		var usage string
+		if m[1] == "all" {
+			kind := map[string]string{"weekly": "حدك الأسبوعي", "5-hour": "حدك لـ 5 ساعات"}[m[2]]
+			usage = "لقد استنفدت كامل " + kind
+		} else {
+			kind := map[string]string{"weekly": "حدك الأسبوعي", "5-hour": "حدك لـ 5 ساعات"}[m[2]]
+			usage = "لقد استخدمت جزءاً من " + kind
+		}
+		return usage + "؛ سيعاد تعيينه بالكامل خلال " + arDuration(m[3]) + ".", true
+	}
+	if m := reQuotaGroup.FindStringSubmatch(s); m != nil {
+		return "النماذج في هذه المجموعة: " + m[1], true
+	}
+	if m := reModelAvail.FindStringSubmatch(s); m != nil {
+		return m[1] + " متاح الآن في باقتي Pro و Ultra المدفوعتين. اعتباراً من " + arDate(m[2]) + "، لن يتوفر الوصول إلى نماذج الجهات الخارجية في باقتك الحالية.", true
+	}
+	if m := reModelRemove.FindStringSubmatch(s); m != nil {
+		return "ستتم إزالة " + m[1] + " من Antigravity في " + arDate(m[2]) + ".", true
+	}
+	return "", false
+}
+
 func isLocalizedRPCLang(norm string) bool {
-	return norm == i18n.LangZh || norm == i18n.LangZhHant || norm == i18n.LangJa || norm == i18n.LangTr || norm == i18n.LangVi || norm == i18n.LangKo || norm == i18n.LangPtBR || norm == i18n.LangRu || norm == i18n.LangEs || norm == i18n.LangDe || norm == i18n.LangFr || norm == i18n.LangId || norm == i18n.LangTh || norm == i18n.LangIt || norm == i18n.LangPl
+	return norm == i18n.LangZh || norm == i18n.LangZhHant || norm == i18n.LangJa || norm == i18n.LangTr || norm == i18n.LangVi || norm == i18n.LangKo || norm == i18n.LangPtBR || norm == i18n.LangRu || norm == i18n.LangEs || norm == i18n.LangDe || norm == i18n.LangFr || norm == i18n.LangId || norm == i18n.LangTh || norm == i18n.LangIt || norm == i18n.LangPl || norm == i18n.LangAr
 }
 
 // LocalizeRPCResponseForLang translates display strings of an allowlisted unary JSON RPC response
-// for lang ("zh" | "zh-Hant" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "en"). English and unsupported languages pass upstream English through verbatim.
+// for lang ("zh" | "zh-Hant" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar" | "en"). English and unsupported languages pass upstream English through verbatim.
 func LocalizeRPCResponseForLang(path string, body []byte, lang string) []byte {
 	norm := i18n.NormalizeLang(lang)
 	if !isLocalizedRPCLang(norm) || !isL10nRPCPath(path) || len(body) == 0 || len(body) > 1<<20 {
@@ -994,6 +1064,8 @@ func LocalizeRPCResponseForLang(path string, body []byte, lang string) []byte {
 			translated, ok = translateRPCTextIt(string(sub[2]))
 		case i18n.LangPl:
 			translated, ok = translateRPCTextPl(string(sub[2]))
+		case i18n.LangAr:
+			translated, ok = translateRPCTextAr(string(sub[2]))
 		default:
 			translated, ok = translateRPCText(string(sub[2]))
 		}

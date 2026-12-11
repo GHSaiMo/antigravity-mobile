@@ -807,6 +807,7 @@ class PreferencesManager(context: Context) {
             clean == "th" || clean.startsWith("th-") -> "th"
             clean == "it" || clean.startsWith("it-") || clean == "italian" || clean == "italiano" -> "it"
             clean == "pl" || clean.startsWith("pl-") || clean == "polish" || clean == "polski" -> "pl"
+            clean == "ar" || clean.startsWith("ar-") || clean == "ara" || clean == "arabic" || clean == "العربية" -> "ar"
             clean == "zh-hant" || clean.startsWith("zh-hant-") || clean == "zh-tw" || clean == "zh-hk" || clean == "zh-mo" || clean == "hant" || clean == "traditional" -> "zh-Hant"
             clean == "zh" || clean == "zh-cn" || clean.startsWith("zh-hans") || clean == "zh-sg" -> "zh"
             else -> "system"

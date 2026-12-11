@@ -32,6 +32,7 @@
       if (s === "th" || s.indexOf("th-") === 0) return "th";
       if (s === "it" || s.indexOf("it-") === 0) return "it";
       if (s === "pl" || s.indexOf("pl-") === 0) return "pl";
+      if (s === "ar" || s.indexOf("ar-") === 0 || s === "ara" || s === "arabic") return "ar";
       if (s === "en" || s.indexOf("en-") === 0) return "en";
       return null;
     };
@@ -49,6 +50,9 @@
     }
     document.documentElement.setAttribute("lang", lang);
     document.documentElement.setAttribute("data-lang", lang);
+    var dir = lang === "ar" ? "rtl" : "ltr";
+    document.documentElement.dir = dir;
+    document.documentElement.setAttribute("dir", dir);
     var manifestLink = document.querySelector('link[rel="manifest"]');
     if (manifestLink) {
       var manifestMap = {
@@ -67,6 +71,7 @@
         th: "/manifest-th.json",
         it: "/manifest-it.json",
         pl: "/manifest-pl.json",
+        ar: "/manifest-ar.json",
         en: "/manifest-en.json"
       };
       manifestLink.setAttribute("href", manifestMap[lang] || "/manifest-en.json");
@@ -74,7 +79,7 @@
     if (lang !== "zh-CN" && typeof fetch === "function") {
       window.__mgyI18nPreload = window.__mgyI18nPreload || {};
       if (!window.__mgyI18nPreload[lang]) {
-        window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=18", { credentials: "same-origin" })
+        window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=19", { credentials: "same-origin" })
           .then(function (r) { return r && r.ok ? r.json() : null; })
           .catch(function () { return null; });
       }

@@ -748,7 +748,7 @@ private struct QueuedMessageRowView: View {
             HStack(spacing: 6) {
                 if showPerItemSendButton {
                     Button(action: onSendNow) {
-                        Image(systemName: "arrow.right.circle.fill")
+                        Image(systemName: "arrow.right.circle.fill").flipsForRightToLeftLayoutDirection(true)
                             .font(.system(size: 20))
                             .foregroundColor(.accentColor.opacity(isActionDisabled ? 0.4 : 1.0))
                     }
@@ -1045,7 +1045,7 @@ private struct QueuedMessagePreviewSheet: View {
                                 } label: {
                                     HStack(spacing: 3) {
                                         Text(String(localized: "下一条"))
-                                        Image(systemName: "chevron.right")
+                                        Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                     }
                                     .font(.system(size: 12.5, weight: .medium))
                                 }

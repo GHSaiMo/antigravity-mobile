@@ -220,6 +220,14 @@ class DemoGatewayTest {
             assertTrue(plQuotas.contains("Główne (Demo)"))
             assertTrue(plQuotas.contains("Reset limitu"))
             assertTrue(plQuotas.contains("Gotowe"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("ar")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Demo Mode (غير متصل)"))
+            val arQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
+            assertTrue(arQuotas.contains("الرئيسي (تجريبي)"))
+            assertTrue(arQuotas.contains("إعادة تعيين الحصة"))
+            assertTrue(arQuotas.contains("جاهز"))
         } finally {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
             DemoGateway.reset()

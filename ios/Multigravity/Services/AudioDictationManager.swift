@@ -529,6 +529,7 @@ public final class AudioDictationManager {
         case .th: return "ไม่สามารถใช้งานไมโครโฟนได้ กรุณาตรวจสอบสิทธิ์ไมโครโฟนในการตั้งค่าแล้วลองอีกครั้ง"
         case .it: return "Microfono non disponibile. Controlla il permesso del microfono nelle Impostazioni e riprova"
         case .pl: return "Mikrofon jest niedostępny. Sprawdź uprawnienia mikrofonu w Ustawieniach i spróbuj ponownie"
+        case .ar: return "الميكروفون غير متاح. تحقق من إذن الميكروفون في الإعدادات ثم حاول مجددًا"
         case .en: return "Microphone unavailable. Check microphone permission in Settings and try again."
         }
     }
@@ -555,6 +556,7 @@ public final class AudioDictationManager {
             case .th: return "การยืนยันตัวตนอุปกรณ์หมดอายุ กรุณาจับคู่ใหม่ก่อนใช้การพิมพ์ด้วยเสียง"
             case .it: return "Autenticazione del dispositivo scaduta. Ripeti l'abbinamento prima di usare la dettatura vocale"
             case .pl: return "Uwierzytelnienie urządzenia wygasło. Sparuj ponownie przed użyciem dyktowania głosowego"
+            case .ar: return "انتهت صلاحية مصادقة الجهاز. يرجى إعادة الاقتران قبل استخدام الإملاء الصوتي"
             case .en: return "Device authentication expired. Please re-pair before using voice dictation."
             }
         }
@@ -575,6 +577,7 @@ public final class AudioDictationManager {
             case .th: return "เกตเวย์หรือ Antigravity บนคอมพิวเตอร์ไม่พร้อมใช้งาน กรุณาตรวจสอบว่าออนไลน์แล้วลองใหม่"
             case .it: return "Gateway o Antigravity sul computer non disponibile. Verifica che sia online e riprova"
             case .pl: return "Gateway lub Antigravity na komputerze jest niedostępny. Upewnij się, że jest online i spróbuj ponownie"
+            case .ar: return "البوابة أو Antigravity على جهاز الكمبيوتر غير متاح حاليًا. تأكد من اتصاله ثم حاول مجددًا"
             case .en: return "Gateway or Antigravity on your computer is currently unavailable. Confirm it is online and try again."
             }
         }
@@ -614,6 +617,7 @@ public final class AudioDictationManager {
             case .th: return "การเชื่อมต่อพิมพ์ด้วยเสียงขาดหาย กรุณาตรวจสอบเครือข่ายและ Antigravity บนคอมพิวเตอร์แล้วลองใหม่"
             case .it: return "Connessione di dettatura vocale interrotta. Controlla la rete e verifica che Antigravity sia attivo sul computer, poi riprova"
             case .pl: return "Połączenie dyktowania głosowego zostało przerwane. Sprawdź sieć oraz czy Antigravity działa na komputerze, a następnie spróbuj ponownie"
+            case .ar: return "انقطع اتصال الإملاء الصوتي بعد إعادة المحاولة. تحقق من الشبكة وتأكد من تشغيل Antigravity على جهاز الكمبيوتر ثم حاول مجددًا"
             case .en: return "Voice dictation connection dropped after retrying. Check your network and ensure Antigravity is running on your computer."
             }
         }
@@ -743,6 +747,8 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
             return "it-IT"
         case .pl:
             return "pl-PL"
+        case .ar:
+            return "ar-SA"
         case .en:
             return "en-US"
         }

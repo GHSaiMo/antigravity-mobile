@@ -665,7 +665,7 @@ public struct ChatView: View {
         if !isSplitDetail {
             ToolbarItem(placement: .topBarLeading) {
                 Button(action: handleBackButtonTap) {
-                    Image(systemName: "chevron.left")
+                    Image(systemName: "chevron.left").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 16, weight: .semibold))
                 }
             }
@@ -2829,7 +2829,7 @@ struct ContextAuditSheetView: View {
                                                 .monospacedDigit()
                                                 .foregroundColor(.orange)
                                             if item.messageId != nil {
-                                                Image(systemName: "chevron.right")
+                                                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                                     .font(.system(size: 10, weight: .semibold))
                                                     .foregroundColor(.secondary.opacity(0.6))
                                             }

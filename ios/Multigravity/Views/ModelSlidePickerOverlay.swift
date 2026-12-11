@@ -581,7 +581,7 @@ public struct ModelSlidePickerOverlay: View {
                                 .background(Capsule().fill(pctColor.opacity(0.12)))
                         }
                         if row.hasSubmenu {
-                            Image(systemName: "chevron.right")
+                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 10.5, weight: .semibold))
                                 .foregroundColor(rowColor.opacity(isHovered ? 0.95 : 0.65))
                         }

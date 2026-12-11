@@ -77,7 +77,9 @@
     // it
     "tempo scaduto", "scaduto", "raggiunto il server",
     // pl
-    "przekroczono limit czasu", "upłynął limit czasu", "limit czasu", "dotarło do serwera", "dotarła do serwera", "dotarł do serwera"
+    "przekroczono limit czasu", "upłynął limit czasu", "limit czasu", "dotarło do serwera", "dotarła do serwera", "dotarł do serwera",
+    // ar
+    "انتهت المهلة", "انتهت مهلة", "نفدت المهلة", "وصل الأمر إلى الخادم", "وصلت الرسالة إلى الخادم", "وصل الطلب إلى الخادم"
   ];
 
   function isTimeoutMessage(raw) {
@@ -524,7 +526,12 @@
       lower.includes("limit relay 64") ||
       lower.includes("limit 64 mb") ||
       lower.includes("limit 64mb") ||
-      lower.includes("przekracza limit 64");
+      lower.includes("przekracza limit 64") ||
+      lower.includes("حد relay البالغ 64") ||
+      lower.includes("حد relay 64") ||
+      lower.includes("حد 64 mb") ||
+      lower.includes("حد 64mb") ||
+      lower.includes("الحد الأقصى 64");
 
     if (isRelay64Limit) {
       return {
@@ -758,6 +765,11 @@
       lower.includes("połączenie zostało przerwane") ||
       lower.includes("brak połączenia") ||
       lower.includes("tryb offline") ||
+      lower.includes("تعذر الاتصال") ||
+      lower.includes("انقطع اتصال الشبكة") ||
+      lower.includes("خطأ في الشبكة") ||
+      lower.includes("لا يوجد اتصال") ||
+      lower.includes("غير متصل") ||
       isTimeoutMessage(lower)
     ) {
       return {

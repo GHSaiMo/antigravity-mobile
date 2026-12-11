@@ -622,7 +622,7 @@ test("follow-up hardening: synchronous actionSheet onSelect, dialog hostParent, 
   assert.equal(evDragEvil.propagationStopped, true);
 });
 
-test("static security and design guards: zero innerHTML, zero onclick, zero magenta, msgmenu ignore, and 16-locale keys", () => {
+test("static security and design guards: zero innerHTML, zero onclick, zero magenta, msgmenu ignore, and 17-locale keys", () => {
   assert.doesNotMatch(moduleSrc, /\b(?:innerHTML|outerHTML|insertAdjacentHTML)\b/, "text_interactions.js must never use innerHTML/outerHTML/insertAdjacentHTML");
   assert.doesNotMatch(moduleSrc, /<[a-z][^>]*\s(on[a-z]{2,24})\s*=\s*(?:"[^"]*"|'[^']*')/i, "text_interactions.js must not contain inline HTML on*= handlers");
   assert.doesNotMatch(moduleSrc, /\bonclick\s*=/i, "text_interactions.js must not assign inline onclick=");
@@ -646,7 +646,7 @@ test("static security and design guards: zero innerHTML, zero onclick, zero mage
   assert.match(mgyDialogSrc, /typeof item\.onSelect === "function"/, "MgyDialog.actionSheet must invoke synchronous item.onSelect");
   assert.match(mgyDialogSrc, /hostParent\s*=\s*null/, "MgyDialog.actionSheet must support mounting inside dialog[open] hostParent");
 
-  // All 13 non-zh-Hans i18n packs include all new text interaction keys
+  // All 16 non-zh-Hans i18n packs include all new text interaction keys
   const newKeys = [
     "打开链接",
     "在新标签页打开",
@@ -657,7 +657,7 @@ test("static security and design guards: zero innerHTML, zero onclick, zero mage
     "Ctrl/⌘ + 点击直接打开",
     "外部链接操作",
   ];
-  for (const lang of ["zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl"]) {
+  for (const lang of ["zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar"]) {
     const pack = JSON.parse(fs.readFileSync(path.join(__dirname, "i18n", `${lang}.json`), "utf8"));
     for (const k of newKeys) {
       assert.equal(typeof pack.dict[k], "string", `${lang}.json missing key: ${k}`);

@@ -1911,36 +1911,38 @@ fun WorkspaceSearchTab(
                                 .padding(10.dp),
                             verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
+                            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = hit.relativePath.ifBlank { hit.path },
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = colors.accentIndigo,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    Text(
+                                        text = "L${hit.lineNumber}",
+                                        fontSize = 11.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = colors.textMuted
+                                    )
+                                }
                                 Text(
-                                    text = hit.relativePath.ifBlank { hit.path },
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    text = hit.snippet.trim(),
+                                    fontSize = 11.5.sp,
                                     fontFamily = FontFamily.Monospace,
-                                    color = colors.accentIndigo,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    modifier = Modifier.weight(1f)
-                                )
-                                Text(
-                                    text = "L${hit.lineNumber}",
-                                    fontSize = 11.sp,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = colors.textMuted
+                                    color = colors.textPrimary,
+                                    maxLines = 3,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            Text(
-                                text = hit.snippet.trim(),
-                                fontSize = 11.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.textPrimary,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
                         }
                     }
                 }
@@ -1977,15 +1979,17 @@ fun WorkspaceSearchTab(
                                 tint = if (hit.isDirectory) colors.accentOrange else colors.accentIndigo,
                                 modifier = Modifier.size(16.dp)
                             )
-                            Text(
-                                text = hit.relativePath.ifBlank { hit.path },
-                                fontSize = 12.5.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.weight(1f)
-                            )
+                            CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                                Text(
+                                    text = hit.relativePath.ifBlank { hit.path },
+                                    fontSize = 12.5.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
                     }
                 }
@@ -2032,27 +2036,29 @@ fun WorkspaceSearchTab(
                     val targetLine = previewHighlightLine
                     val startIdx = if (targetLine != null && lines.size > 160) (targetLine - 40).coerceAtLeast(0) else 0
                     val endIdx = (startIdx + 240).coerceAtMost(lines.size)
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 380.dp)
-                            .verticalScroll(rememberScrollState())
-                            .horizontalScroll(rememberScrollState()),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        for (i in startIdx until endIdx) {
-                            val lineNo = i + 1
-                            val isHit = targetLine == lineNo
-                            Text(
-                                text = "${lineNo.toString().padStart(4)}  ${lines[i]}",
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = if (isHit) colors.accentOrange else colors.textPrimary,
-                                fontWeight = if (isHit) FontWeight.Bold else FontWeight.Normal,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .background(if (isHit) colors.accentOrange.copy(alpha = 0.16f) else Color.Transparent)
-                            )
+                    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 380.dp)
+                                .verticalScroll(rememberScrollState())
+                                .horizontalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            for (i in startIdx until endIdx) {
+                                val lineNo = i + 1
+                                val isHit = targetLine == lineNo
+                                Text(
+                                    text = "${lineNo.toString().padStart(4)}  ${lines[i]}",
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = if (isHit) colors.accentOrange else colors.textPrimary,
+                                    fontWeight = if (isHit) FontWeight.Bold else FontWeight.Normal,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .background(if (isHit) colors.accentOrange.copy(alpha = 0.16f) else Color.Transparent)
+                                )
+                            }
                         }
                     }
                 }
@@ -2633,6 +2639,7 @@ fun RemoteSshSection(
                                 L10n.AppLang.TH -> "ส่ง"
                                 L10n.AppLang.IT -> "Invia"
                                 L10n.AppLang.PL -> "Wyślij"
+                                L10n.AppLang.AR -> "إرسال"
                                 L10n.AppLang.EN -> "Submit"
                             }
                         )

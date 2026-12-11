@@ -79,6 +79,7 @@
     if (low === "th" || low.startsWith("th-")) return "th";
     if (low === "it" || low.startsWith("it-")) return "it";
     if (low === "pl" || low.startsWith("pl-")) return "pl";
+    if (low === "ar" || low.startsWith("ar-") || low === "ara" || low === "arabic") return "ar";
     return "system";
   }
 

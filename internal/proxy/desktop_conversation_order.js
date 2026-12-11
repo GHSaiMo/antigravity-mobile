@@ -1131,6 +1131,10 @@ const mgyDesktopConversationOrder = ((language) => {
       title: "Kolejność listy rozmów", activity: "Ostatnia aktywność", creation: "Czas utworzenia",
       description: "Synchronizowane między Web i aplikacją mobilną. Istniejąca kolejność folderów jest zachowywana; nowe foldery pojawiają się na górze, chyba że zostaną ręcznie przesunięte.",
     },
+    ar: {
+      title: "ترتيب قائمة المحادثات", activity: "النشاط الأخير", creation: "وقت الإنشاء",
+      description: "متزامن بين الويب والجوال. يُحتفظ بترتيب المجلدات الحالية؛ وتظهر المجلدات الجديدة في الأعلى ما لم تُنقل يدوياً.",
+    },
   };
   const rawLang = String(language || "").trim();
   const lowerLang = rawLang.toLowerCase().replace(/_/g, "-");
@@ -1152,7 +1156,9 @@ const mgyDesktopConversationOrder = ((language) => {
                   ? "it"
                   : (lowerLang === "pl" || lowerLang.startsWith("pl-")
                     ? "pl"
-                    : (translations[lowerLang.split("-")[0]] ? lowerLang.split("-")[0] : "en")))))))));
+                    : (lowerLang === "ar" || lowerLang.startsWith("ar-")
+                      ? "ar"
+                      : (translations[lowerLang.split("-")[0]] ? lowerLang.split("-")[0] : "en"))))))))));
   const labels = translations[normLang] ?? translations.en;
 
   function changeMode(nextMode) {
@@ -1170,7 +1176,9 @@ const mgyDesktopConversationOrder = ((language) => {
 
   function control(createElement) {
     const id = "mgy-desktop-conversation-order";
-    return createElement("div", { className: "flex items-center justify-between gap-4 rounded-lg border border-border p-4" },
+    const rowProps = { className: "flex items-center justify-between gap-4 rounded-lg border border-border p-4" };
+    if (normLang === "ar") rowProps.dir = "rtl";
+    return createElement("div", rowProps,
       createElement("div", null,
         createElement("label", { htmlFor: id, className: "text-sm font-medium" }, labels.title),
         createElement("p", { id: id + "-description", className: "text-sm text-muted-foreground" }, labels.description)

@@ -170,7 +170,7 @@ struct LocalDirectoryBrowserSection: View {
                             Task { await viewModel.load(path: viewModel.parentPath) }
                         } label: {
                             HStack(spacing: 3) {
-                                Image(systemName: "chevron.left")
+                                Image(systemName: "chevron.left").flipsForRightToLeftLayoutDirection(true)
                                     .font(.system(size: 11.5, weight: .semibold))
                                 Text("上一级")
                                     .font(.system(size: 12, weight: .medium))
@@ -193,6 +193,7 @@ struct LocalDirectoryBrowserSection: View {
                         .foregroundColor(.primary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .environment(\.layoutDirection, .leftToRight)
 
                     Spacer(minLength: 4)
 
@@ -282,7 +283,7 @@ struct LocalDirectoryBrowserSection: View {
                                             .clipShape(Capsule())
                                     }
 
-                                    Image(systemName: "chevron.right")
+                                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundColor(Color(uiColor: .tertiaryLabel))
                                 }
@@ -420,6 +421,7 @@ struct CloneGitHubRepoView: View {
                                 .textInputAutocapitalization(.never)
                                 .autocorrectionDisabled()
                                 .font(.system(size: 14, design: .monospaced))
+                                .environment(\.layoutDirection, .leftToRight)
                                 .onChange(of: repoInput) { _, _ in
                                     errorMessage = nil
                                     conflictAlreadyClonedPath = nil
@@ -1000,6 +1002,7 @@ struct AddLocalWorkspaceView: View {
             TextField(manualPlaceholder, text: $manualPathInput)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
+                .environment(\.layoutDirection, .leftToRight)
             Button("取消", role: .cancel) {}
             Button("跳转") {
                 let p = manualPathInput.trimmingCharacters(in: .whitespacesAndNewlines)

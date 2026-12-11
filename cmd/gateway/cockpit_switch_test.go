@@ -157,8 +157,8 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 				t.Fatalf("en message leaked sensitive info: %q", msgEN)
 			}
 
-			var msgID, msgIT, msgPL string
-			for _, lang := range []string{i18n.LangFr, i18n.LangId, "in-ID", i18n.LangTh, i18n.LangIt, "it-IT", i18n.LangPl, "pl-PL"} {
+			var msgID, msgIT, msgPL, msgAR string
+			for _, lang := range []string{i18n.LangFr, i18n.LangId, "in-ID", i18n.LangTh, i18n.LangIt, "it-IT", i18n.LangPl, "pl-PL", i18n.LangAr, "ar-SA"} {
 				status, code, msg := classifyCockpitSwitchError(lang, tc.err)
 				if status != tc.wantStatus || code != tc.wantCode {
 					t.Fatalf("%s classify = (%d, %q), want (%d, %q)", lang, status, code, tc.wantStatus, tc.wantCode)
@@ -187,6 +187,12 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 				case "pl-PL":
 					if msg != msgPL {
 						t.Fatalf("pl-PL message %q did not match pl message %q", msg, msgPL)
+					}
+				case i18n.LangAr:
+					msgAR = msg
+				case "ar-SA":
+					if msg != msgAR {
+						t.Fatalf("ar-SA message %q did not match ar message %q", msg, msgAR)
 					}
 				}
 			}
@@ -396,6 +402,7 @@ func TestStrictProfileCockpitEndpoints(t *testing.T) {
 		{"en-US", "isolated profile mode"},
 		{"it-IT", "profilo isolato"},
 		{"pl-PL", "izolowanego profilu"},
+		{"ar-SA", "الملف الشخصي المعزول"},
 	} {
 		req := newAuthedReq(http.MethodPost, "/api/v1/cockpit/switch", []byte(`{"account_id":"acc-1"}`))
 		req.Header.Set("Accept-Language", langCase.header)

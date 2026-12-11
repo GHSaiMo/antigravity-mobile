@@ -17,16 +17,16 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonPrimitive
 
 /**
- * 全局统一本地化引擎，支持简体中文 / 繁體中文 / 英文 / 日语 / 土耳其语 / 越南语 / 韩语 / 巴西葡萄牙语 / 俄语 / 西班牙语 / 德语 / 法语 / 印尼语 / 泰语 / 意大利语 / 波兰语并跟随系统语言。
+ * 全局统一本地化引擎，支持简体中文 / 繁體中文 / 英文 / 日语 / 土耳其语 / 越南语 / 韩语 / 巴西葡萄牙语 / 俄语 / 西班牙语 / 德语 / 法语 / 印尼语 / 泰语 / 意大利语 / 波兰语 / 阿拉伯语并跟随系统语言。
  * 规则：zh-Hant / zh-TW / zh-HK / zh-MO -> 繁體中文；其余 zh* -> 简体中文；ja* -> 日语；tr* -> 土耳其语；
  * vi* -> 越南语；ko* -> 韩语；pt* -> 巴西葡萄牙语；ru* -> 俄语；es* -> 西班牙语；de* -> 德语；
- * fr* -> 法语；id* / in* -> 印尼语；th* -> 泰语；it* -> 意大利语；pl* -> 波兰语；其余所有语言 -> 英文。
+ * fr* -> 法语；id* / in* -> 印尼语；th* -> 泰语；it* -> 意大利语；pl* -> 波兰语；ar* -> 阿拉伯语；其余所有语言 -> 英文。
  *
  * 翻译字典已与 Kotlin 代码解耦，按语种存放于 `assets/i18n/<lang>.json`，运行时仅按需加载当前生效语种
  * （简体中文零 IO；其余语种懒加载单文件，并预留 `filesDir/i18n/<lang>.json` 本地覆盖层以支持未来按需热更新）。
  */
 object L10n {
-    enum class AppLang { ZH, ZH_HANT, EN, JA, TR, VI, KO, PT_BR, RU, ES, DE, FR, ID, TH, IT, PL }
+    enum class AppLang { ZH, ZH_HANT, EN, JA, TR, VI, KO, PT_BR, RU, ES, DE, FR, ID, TH, IT, PL, AR }
 
     private val TURKISH_LOCALE: Locale = Locale.forLanguageTag("tr")
     private val VIETNAMESE_LOCALE: Locale = Locale.forLanguageTag("vi-VN")
@@ -39,6 +39,7 @@ object L10n {
     private val THAI_LOCALE: Locale = Locale.forLanguageTag("th-TH")
     private val ITALIAN_LOCALE: Locale = Locale.ITALY
     private val POLISH_LOCALE: Locale = Locale.forLanguageTag("pl-PL")
+    private val ARABIC_LOCALE: Locale = Locale.forLanguageTag("ar-u-nu-latn")
 
     @Volatile
     private var appContext: Context? = null
@@ -142,6 +143,7 @@ object L10n {
         AppLang.TH -> "th"
         AppLang.IT -> "it"
         AppLang.PL -> "pl"
+        AppLang.AR -> "ar"
         AppLang.ZH -> null
     }
 
@@ -238,6 +240,7 @@ object L10n {
             clean == "th" || clean.startsWith("th-") -> "th"
             clean == "it" || clean.startsWith("it-") || clean == "italian" || clean == "italiano" -> "it"
             clean == "pl" || clean.startsWith("pl-") || clean == "polish" || clean == "polski" -> "pl"
+            clean == "ar" || clean.startsWith("ar-") || clean == "ara" || clean == "arabic" || clean == "العربية" -> "ar"
             clean in setOf("zh-hant", "zh-tw", "zh-hk", "zh-mo", "hant", "traditional") -> "zh-Hant"
             clean in setOf("zh", "zh-hans", "zh-cn", "zh-sg") -> "zh"
             else -> "system"
@@ -283,6 +286,7 @@ object L10n {
             lang == "th" -> AppLang.TH
             lang == "it" -> AppLang.IT
             lang == "pl" -> AppLang.PL
+            lang == "ar" -> AppLang.AR
             else -> AppLang.EN
         }
     }
@@ -303,6 +307,7 @@ object L10n {
             "th" -> AppLang.TH
             "it" -> AppLang.IT
             "pl" -> AppLang.PL
+            "ar" -> AppLang.AR
             "zh-Hant" -> AppLang.ZH_HANT
             "zh" -> AppLang.ZH
             else -> {
@@ -384,6 +389,14 @@ object L10n {
 
     fun isPl(): Boolean = isPolish
 
+    val isArabic: Boolean
+        get() = currentLang == AppLang.AR
+
+    fun isAr(): Boolean = isArabic
+
+    val isRtl: Boolean
+        get() = currentLang == AppLang.AR
+
     fun uppercaseUi(text: String): String =
         text.uppercase(if (isTurkish) TURKISH_LOCALE else Locale.ROOT)
 
@@ -396,6 +409,7 @@ object L10n {
         AppLang.ID -> INDONESIAN_LOCALE
         AppLang.IT -> ITALIAN_LOCALE
         AppLang.PL -> POLISH_LOCALE
+        AppLang.AR -> ARABIC_LOCALE
         else -> Locale.US
     }
 
@@ -450,7 +464,7 @@ object L10n {
             AppLang.DE -> "Gemini · 5 Std."
             AppLang.ID -> "Gemini · 5 jam"
             AppLang.TH -> "Gemini · 5 ชม."
-            AppLang.IT, AppLang.PL, AppLang.FR, AppLang.ES, AppLang.PT_BR, AppLang.EN -> "Gemini · 5h"
+            AppLang.AR, AppLang.IT, AppLang.PL, AppLang.FR, AppLang.ES, AppLang.PT_BR, AppLang.EN -> "Gemini · 5h"
         }
         "Claude · 5h" -> when (currentLang) {
             AppLang.ZH -> "Claude · 5小时"
@@ -463,7 +477,7 @@ object L10n {
             AppLang.DE -> "Claude · 5 Std."
             AppLang.ID -> "Claude · 5 jam"
             AppLang.TH -> "Claude · 5 ชม."
-            AppLang.IT, AppLang.PL, AppLang.FR, AppLang.ES, AppLang.PT_BR, AppLang.EN -> "Claude · 5h"
+            AppLang.AR, AppLang.IT, AppLang.PL, AppLang.FR, AppLang.ES, AppLang.PT_BR, AppLang.EN -> "Claude · 5h"
         }
         "Gemini · Weekly" -> when (currentLang) {
             AppLang.ZH -> "Gemini · 每周"
@@ -480,6 +494,7 @@ object L10n {
             AppLang.TH -> "Gemini · รายสัปดาห์"
             AppLang.IT -> "Gemini · Settimana"
             AppLang.PL -> "Gemini · Tydzień"
+            AppLang.AR -> "Gemini · أسبوعي"
             AppLang.EN -> "Gemini · Weekly"
         }
         "Claude · Weekly" -> when (currentLang) {
@@ -497,6 +512,7 @@ object L10n {
             AppLang.TH -> "Claude · รายสัปดาห์"
             AppLang.IT -> "Claude · Settimana"
             AppLang.PL -> "Claude · Tydzień"
+            AppLang.AR -> "Claude · أسبوعي"
             AppLang.EN -> "Claude · Weekly"
         }
         "5h" -> when (currentLang) {
@@ -510,7 +526,7 @@ object L10n {
             AppLang.DE -> "5 Std."
             AppLang.ID -> "5 jam"
             AppLang.TH -> "5 ชม."
-            AppLang.IT, AppLang.PL, AppLang.FR, AppLang.ES, AppLang.PT_BR, AppLang.EN -> "5h"
+            AppLang.AR, AppLang.IT, AppLang.PL, AppLang.FR, AppLang.ES, AppLang.PT_BR, AppLang.EN -> "5h"
         }
         else -> raw
     }
@@ -569,6 +585,9 @@ object L10n {
                 AppLang.PL to "d" -> " d"
                 AppLang.PL to "h" -> " godz."
                 AppLang.PL to "m" -> " min"
+                AppLang.AR to "d" -> " ي"
+                AppLang.AR to "h" -> " س"
+                AppLang.AR to "m" -> " د"
                 AppLang.ZH to "d" -> "天"
                 AppLang.ZH to "h" -> "小时"
                 AppLang.ZH to "m" -> "分"
@@ -1739,6 +1758,126 @@ object L10n {
         )
     }
 
+    /**
+     * CLDR 6-form Arabic cardinal plural selector (zero / one / two / few / many / other).
+     * Always formats with Western Arabic digits (`0-9`).
+     */
+    fun arPlural(
+        n: Long,
+        zero: String,
+        one: String,
+        two: String,
+        few: String,
+        many: String,
+        other: String
+    ): String {
+        val absN = kotlin.math.abs(n)
+        val mod100 = absN % 100L
+        return when {
+            absN == 0L -> zero
+            absN == 1L -> one
+            absN == 2L -> two
+            mod100 in 3L..10L -> few
+            mod100 in 11L..99L -> many
+            else -> other
+        }
+    }
+
+    fun arPlural(
+        n: Int,
+        zero: String,
+        one: String,
+        two: String,
+        few: String,
+        many: String,
+        other: String
+    ): String = arPlural(n.toLong(), zero, one, two, few, many, other)
+
+    private fun arPluralCount(
+        n: String,
+        zero: String,
+        one: String,
+        two: String,
+        fewUnit: String,
+        manyUnit: String,
+        otherUnit: String
+    ): String {
+        val v = n.toLongOrNull() ?: 0L
+        return arPlural(v, zero, one, two, "$n $fewUnit", "$n $manyUnit", "$n $otherUnit")
+    }
+
+    private val patternRulesAr: List<PatternRule> by lazy {
+        listOf(
+        // 步骤清单进度胶囊
+        PatternRule(Regex("""^(\d+)/(\d+)\s*步$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} خطوات" },
+        PatternRule(Regex("""^(\d+)\s*失败$""")) { m -> "${m.groupValues[1]} فشل" },
+        PatternRule(Regex("""^(\d+)\s*跳过$""")) { m -> "${m.groupValues[1]} تخطي" },
+        // 时间相对描述
+        PatternRule(Regex("""^(\d+)\s*秒前$""")) { m -> "منذ ${m.groupValues[1]} ث" },
+        PatternRule(Regex("""^(\d+)\s*分钟前$""")) { m -> "منذ ${m.groupValues[1]} د" },
+        PatternRule(Regex("""^(\d+)\s*小时前$""")) { m -> "منذ ${m.groupValues[1]} س" },
+        PatternRule(Regex("""^(\d+)\s*天前$""")) { m -> "منذ ${m.groupValues[1]} ي" },
+
+        // 数量与实体
+        PatternRule(Regex("""^(\d+)\s*个文件待投递 · 选择去向$""")) { m -> "${arPluralCount(m.groupValues[1], "0 ملفات جاهزة", "ملف واحد جاهز", "ملفان جاهزان", "ملفات جاهزة", "ملفاً جاهزاً", "ملف جاهز")} · اختر الوجهة" },
+        PatternRule(Regex("""^(\d+)\s*个文件$""")) { m -> arPluralCount(m.groupValues[1], "0 ملفات", "ملف واحد", "ملفان", "ملفات", "ملفاً", "ملف") },
+        PatternRule(Regex("""^(\d+)\s*个工作区$""")) { m -> arPluralCount(m.groupValues[1], "0 مساحات عمل", "مساحة عمل واحدة", "مساحتا عمل", "مساحات عمل", "مساحة عمل", "مساحة عمل") },
+        PatternRule(Regex("""^(\d+)\s*个子代理运行中$""")) { m -> arPluralCount(m.groupValues[1], "0 وكلاء فرعيين قيد التشغيل", "وكيل فرعي واحد قيد التشغيل", "وكيلان فرعيان قيد التشغيل", "وكلاء فرعيين قيد التشغيل", "وكيلاً فرعياً قيد التشغيل", "وكيل فرعي قيد التشغيل") },
+        PatternRule(Regex("""^(\d+)\s*个子代理$""")) { m -> arPluralCount(m.groupValues[1], "0 وكلاء فرعيين", "وكيل فرعي واحد", "وكيلان فرعيان", "وكلاء فرعيين", "وكيلاً فرعياً", "وكيل فرعي") },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中（(\d+) 个常驻）$""")) { m -> "${arPluralCount(m.groupValues[1], "0 مهام خلفية نشطة", "مهمة خلفية واحدة نشطة", "مهمتان خلفيتان نشطتان", "مهام خلفية نشطة", "مهمة خلفية نشطة", "مهمة خلفية نشطة")} (${arPluralCount(m.groupValues[2], "0 خدمات دائمة", "خدمة دائمة واحدة", "خدمتان دائمتان", "خدمات دائمة", "خدمة دائمة", "خدمة دائمة")})" },
+        PatternRule(Regex("""^(\d+)\s*个后台任务运行中$""")) { m -> arPluralCount(m.groupValues[1], "0 مهام خلفية نشطة", "مهمة خلفية واحدة نشطة", "مهمتان خلفيتان نشطتان", "مهام خلفية نشطة", "مهمة خلفية نشطة", "مهمة خلفية نشطة") },
+        PatternRule(Regex("""^(\d+)\s*个任务正在执行$""")) { m -> arPluralCount(m.groupValues[1], "0 مهام قيد التنفيذ", "مهمة واحدة قيد التنفيذ", "مهمتان قيد التنفيذ", "مهام قيد التنفيذ", "مهمة قيد التنفيذ", "مهمة قيد التنفيذ") },
+        PatternRule(Regex("""^(\d+)\s*个产物$""")) { m -> arPluralCount(m.groupValues[1], "0 مخرجات", "ملف ناتج واحد", "ملفان ناتجان", "مخرجات", "ملفاً ناتجاً", "ملف ناتج") },
+        PatternRule(Regex("""^(\d+)\s*次工具调用$""")) { m -> arPluralCount(m.groupValues[1], "0 استدعاءات أدوات", "استدعاء أداة واحد", "استدعاءا أداة", "استدعاءات أدوات", "استدعاء أداة", "استدعاء أداة") },
+        PatternRule(Regex("""^(\d+)\s*步骤 · (.*)$""")) { m -> "${arPluralCount(m.groupValues[1], "0 خطوات", "خطوة واحدة", "خطوتان", "خطوات", "خطوة", "خطوة")} · ${m.groupValues[2]}" },
+        PatternRule(Regex("""^(\d+)\s*步骤$""")) { m -> arPluralCount(m.groupValues[1], "0 خطوات", "خطوة واحدة", "خطوتان", "خطوات", "خطوة", "خطوة") },
+        PatternRule(Regex("""^(\d+)\s*步$""")) { m -> arPluralCount(m.groupValues[1], "0 خطوات", "خطوة واحدة", "خطوتان", "خطوات", "خطوة", "خطوة") },
+        PatternRule(Regex("""^(\d+)\s*轮$""")) { m -> arPluralCount(m.groupValues[1], "0 جولات", "جولة واحدة", "جولتان", "جولات", "جولة", "جولة") },
+        PatternRule(Regex("""^(\d+)\s*轮采样$""")) { m -> arPluralCount(m.groupValues[1], "0 عينات", "عينة واحدة", "عينتان", "عينات", "عينة", "عينة") },
+        PatternRule(Regex("""^(\d+)\s*款模型$""")) { m -> arPluralCount(m.groupValues[1], "0 نماذج", "نموذج واحد", "نموذجان", "نماذج", "نموذجاً", "نموذج") },
+        PatternRule(Regex("""^峰值\s+(.+)$""")) { m -> "الذروة ${m.groupValues[1]}" },
+        PatternRule(Regex("""^(\d+)\s*活跃日$""")) { m -> arPluralCount(m.groupValues[1], "0 أيام نشطة", "يوم نشط واحد", "يومان نشطان", "أيام نشطة", "يوماً نشطاً", "يوم نشط") },
+        PatternRule(Regex("""^(\d+)\s*会话$""")) { m -> arPluralCount(m.groupValues[1], "0 محادثات", "محادثة واحدة", "محادثتان", "محادثات", "محادثة", "محادثة") },
+        PatternRule(Regex("""^(\d+)\s*参数$""")) { m -> arPluralCount(m.groupValues[1], "0 معاملات", "معامل واحد", "معاملان", "معاملات", "معاملاً", "معامل") },
+        PatternRule(Regex("""^(\d+)\s*处$""")) { m -> arPluralCount(m.groupValues[1], "0 نتائج", "نتيجة واحدة", "نتيجتان", "نتائج", "نتيجة", "نتيجة") },
+        PatternRule(Regex("""^(\d+)/(\d+)\s*活跃$""")) { m -> "${m.groupValues[1]}/${m.groupValues[2]} نشط" },
+        PatternRule(Regex("""^(\d+)\s*待关注$""")) { m -> "${m.groupValues[1]} للمراجعة" },
+
+        // 前缀与后缀
+        PatternRule(Regex("""^#(.*?)\s*看板$""")) { m -> "لوحة #${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*· 上传中$""")) { m -> "${m.groupValues[1].trim()} · جارٍ الرفع" },
+        PatternRule(Regex("""^(.*?)\s*用量明细$""")) { m -> "تفاصيل الاستخدام · ${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*消耗节奏分析$""")) { m -> "تحليل وتيرة الاستهلاك · ${m.groupValues[1].trim()}" },
+        PatternRule(Regex("""^(.*?)\s*\(分支\)$""")) { m -> "${m.groupValues[1].trim()} (Branch)" },
+        PatternRule(Regex("""^Live · 共 (\d+) 条消息$""")) { m -> "Live · ${arPluralCount(m.groupValues[1], "0 رسائل", "رسالة واحدة", "رسالتان", "رسائل", "رسالة", "رسالة")}" },
+        PatternRule(Regex("""^\[包含 (\d+) 张图片\]$""")) { m -> "[تتضمن ${arPluralCount(m.groupValues[1], "0 صور", "صورة واحدة", "صورتين", "صور", "صورة", "صورة")}]" },
+        PatternRule(Regex("""^已重试 (\d+) 次$""")) { m -> "أُعيدت المحاولة ${arPluralCount(m.groupValues[1], "0 مرات", "مرة واحدة", "مرتين", "مرات", "مرة", "مرة")}" },
+        PatternRule(Regex("""^\(已重试 (\d+) 次\)$""")) { m -> "(أُعيدت المحاولة ${arPluralCount(m.groupValues[1], "0 مرات", "مرة واحدة", "مرتين", "مرات", "مرة", "مرة")})" },
+        PatternRule(Regex("""^尝试 (\d+)/(\d+)$""")) { m -> "المحاولة ${m.groupValues[1]}/${m.groupValues[2]}" },
+        PatternRule(Regex("""^第 (\d+) 章节$""")) { m -> "الفصل ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 段$""")) { m -> "الجزء ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 步$""")) { m -> "الخطوة ${m.groupValues[1]}" },
+        PatternRule(Regex("""^第 (\d+) 轮$""")) { m -> "الجولة ${m.groupValues[1]}" },
+        PatternRule(Regex("""^正在执行第 (\d+) 步\.\.\.$""")) { m -> "جارٍ تنفيذ الخطوة ${m.groupValues[1]}..." },
+        PatternRule(Regex("""^正在执行后台任务 \((\d+)\)\.\.\.$""")) { m -> "جارٍ تنفيذ مهام الخلفية (${m.groupValues[1]})..." },
+        PatternRule(Regex("""^正在执行:\s*(.*)$""")) { m -> "جارٍ التنفيذ: ${m.groupValues[1]}" },
+        PatternRule(Regex("""^当前会话任务 \((\d+)\)$""")) { m -> "هذه الجلسة (${m.groupValues[1]})" },
+        PatternRule(Regex("""^其他会话任务 \((\d+)\)$""")) { m -> "جلسات أخرى (${m.groupValues[1]})" },
+        PatternRule(Regex("""^\((\d+) 行\)$""")) { m -> "(${arPluralCount(m.groupValues[1], "0 أسطر", "سطر واحد", "سطران", "أسطر", "سطراً", "سطر")})" },
+        PatternRule(Regex("""^(\d+) 行$""")) { m -> arPluralCount(m.groupValues[1], "0 أسطر", "سطر واحد", "سطران", "أسطر", "سطراً", "سطر") },
+        // 配额消耗节奏分析
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，低于或符合 (.+?)时间匀速基准线 \((.+?)\)。剩余额度充足，无需担心断粮。$""")) { m ->
+            "تم استهلاك ${m.groupValues[1]}، ضمن أو أقل من وتيرة ${m.groupValues[2]} المتوازنة (${m.groupValues[3]}). الرصيد المتبقي كافٍ وآمن."
+        },
+        PatternRule(Regex("""^当前额度已消耗 (.+?)，快于 (.+?)时间匀速基准线 \((.+?)\)。若保持此速率可能在周期结束前提前耗尽。$""")) { m ->
+            "تم استهلاك ${m.groupValues[1]}، أسرع من وتيرة ${m.groupValues[2]} المتوازنة (${m.groupValues[3]}). بهذا المعدل قد ينفد الرصيد قبل موعد إعادة التعيين."
+        },
+        PatternRule(Regex("""^(.+?)匀速应剩 \(游标位\)$""")) { m -> "الرصيد المتوقع المتوازن (${m.groupValues[1]})" },
+        PatternRule(Regex("""^(.+?)匀速应耗基准$""")) { m -> "خط الاستهلاك المتوازن (${m.groupValues[1]})" },
+        PatternRule(Regex("""^正在查看历史快照 v(\d+)$""")) { m -> "عرض اللقطة التاريخية v${m.groupValues[1]}" }
+        )
+    }
+
     internal fun dictEnForTest(): Map<String, String> = loadDictFor(AppLang.EN)
     internal fun dictJaForTest(): Map<String, String> = loadDictFor(AppLang.JA)
     internal fun dictZhHantForTest(): Map<String, String> = loadDictFor(AppLang.ZH_HANT)
@@ -1754,6 +1893,7 @@ object L10n {
     internal fun dictThForTest(): Map<String, String> = loadDictFor(AppLang.TH)
     internal fun dictItForTest(): Map<String, String> = loadDictFor(AppLang.IT)
     internal fun dictPlForTest(): Map<String, String> = loadDictFor(AppLang.PL)
+    internal fun dictArForTest(): Map<String, String> = loadDictFor(AppLang.AR)
 
     private val jsonEntryKeyRegex by lazy { Regex("""^\s*("(?:[^"\\]|\\.)*")\s*:""") }
 
@@ -1787,6 +1927,7 @@ object L10n {
         AppLang.TH -> patternRulesTh.size
         AppLang.IT -> patternRulesIt.size
         AppLang.PL -> patternRulesPl.size
+        AppLang.AR -> patternRulesAr.size
         AppLang.ZH_HANT -> patternRulesZhHant.size
         AppLang.ZH -> 0
     }
@@ -1839,7 +1980,9 @@ object L10n {
         itDict: Map<String, String>? = null,
         itRules: List<PatternRule>? = null,
         plDict: Map<String, String>? = null,
-        plRules: List<PatternRule>? = null
+        plRules: List<PatternRule>? = null,
+        arDict: Map<String, String>? = null,
+        arRules: List<PatternRule>? = null
     ): String {
         if (lang == AppLang.ZH || chinese.isEmpty()) return chinese
 
@@ -1861,6 +2004,7 @@ object L10n {
             AppLang.TH -> lookupIn(chinese, thDict ?: loadDictFor(AppLang.TH), thRules ?: patternRulesTh)?.let { return it }
             AppLang.IT -> lookupIn(chinese, itDict ?: loadDictFor(AppLang.IT), itRules ?: patternRulesIt)?.let { return it }
             AppLang.PL -> lookupIn(chinese, plDict ?: loadDictFor(AppLang.PL), plRules ?: patternRulesPl)?.let { return it }
+            AppLang.AR -> lookupIn(chinese, arDict ?: loadDictFor(AppLang.AR), arRules ?: patternRulesAr)?.let { return it }
             AppLang.EN, AppLang.ZH -> Unit
         }
         // English-first fallback: EN and any untranslated non-Chinese key/pattern fall back to English, never Chinese.
@@ -2247,6 +2391,222 @@ object L10n {
         "%1\$d 项等待 @%2\$s" to "%1\$d czekają na @%2\$s"
     )
 
+    private val arZeroFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "0 مهام خلفية تعمل في مساحات العمل",
+        "共 %d 轮问答步骤" to "0 جولات محادثة",
+        "%d 个工作区" to "0 مساحات عمل",
+        "展开其余 %d 个会话" to "عرض 0 محادثات أخرى",
+        "%d 个会话" to "0 محادثات",
+        "%d 个附件" to "0 مرفقات",
+        "%d 个话题进行中" to "0 مواضيع مفتوحة",
+        "%d 只工蜂" to "0 وكلاء",
+        "%d 条消息" to "0 رسائل",
+        "共 %d 页 · 按需懒加载" to "0 صفحات · تحميل عند الطلب",
+        "需要确认规格 (%d 个问题)" to "يلزم التأكيد (0 أسئلة)",
+        "已配置 %d 个服务" to "0 خوادم مهيأة",
+        "执行遇到错误 (已重试 %d 次)" to "خطأ في التنفيذ (0 محاولات إعادة)",
+        "已完成 %d 项检索与命令操作" to "اكتملت 0 عمليات بحث وأوامر",
+        "投递文本与 %d 个文件到…" to "إرسال نص و0 ملفات إلى…",
+        "投递 %d 个文件到…" to "إرسال 0 ملفات إلى…",
+        "文本与 %d 个文件待投递 · 选择去向" to "نص و0 ملفات جاهزة · اختر الوجهة",
+        "代码回退变更 (%d 个文件)" to "تغييرات التراجع عن الكود (0 ملفات)",
+        "代码块（%d 行），请在 App 中查看" to "كتلة كود (0 أسطر) — اعرضها في التطبيق",
+        "图片轮播（%d 张），请在 App 中查看" to "معرض صور (0 عناصر) — اعرضه في التطبيق",
+        "YAML 配置 / 元数据 (%d 行)" to "إعدادات YAML / البيانات الوصفية (0 أسطر)",
+        "• %d 步" to "• 0 خطوات",
+        "并行启动 %d 个子代理" to "تم تشغيل 0 وكلاء فرعيين بالتوازي",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ تم التفكير وتنفيذ 0 إجراءات",
+        "展开执行日志 (%d 行)" to "عرض سجلات التنفيذ (0 أسطر)",
+        "每 %d 小时" to "كل 0 ساعات",
+        "%d 字" to "0 أحرف",
+        "正在运行的后台任务 (%d)" to "مهام الخلفية النشطة (0)",
+        "%d 个问题" to "0 أسئلة",
+        "推送 %d 个未推送的提交" to "Push لـ 0 Commit محلية",
+        "%d 后台" to "0 في الخلفية",
+        "%d 项卡住" to "0 متوقفة",
+        "%1\$d 项等待 @%2\$s" to "0 بانتظار @%2\$s"
+    )
+
+    private val arOneFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "مهمة خلفية واحدة تعمل في مساحات العمل",
+        "共 %d 轮问答步骤" to "جولة محادثة واحدة",
+        "%d 个工作区" to "مساحة عمل واحدة",
+        "展开其余 %d 个会话" to "عرض محادثة أخرى واحدة",
+        "%d 个会话" to "محادثة واحدة",
+        "%d 个附件" to "مرفق واحد",
+        "%d 个话题进行中" to "موضوع واحد مفتوح",
+        "%d 只工蜂" to "وكيل واحد",
+        "%d 条消息" to "رسالة واحدة",
+        "共 %d 页 · 按需懒加载" to "صفحة واحدة · تحميل عند الطلب",
+        "需要确认规格 (%d 个问题)" to "يلزم التأكيد (سؤال واحد)",
+        "已配置 %d 个服务" to "خادم واحد مهيأ",
+        "执行遇到错误 (已重试 %d 次)" to "خطأ في التنفيذ (أُعيدت المحاولة مرة واحدة)",
+        "已完成 %d 项检索与命令操作" to "اكتملت عملية بحث أو أمر واحدة",
+        "投递文本与 %d 个文件到…" to "إرسال نص وملف واحد إلى…",
+        "投递 %d 个文件到…" to "إرسال ملف واحد إلى…",
+        "文本与 %d 个文件待投递 · 选择去向" to "نص وملف واحد جاهزان · اختر الوجهة",
+        "代码回退变更 (%d 个文件)" to "تغييرات التراجع عن الكود (ملف واحد)",
+        "代码块（%d 行），请在 App 中查看" to "كتلة كود (سطر واحد) — اعرضها في التطبيق",
+        "图片轮播（%d 张），请在 App 中查看" to "معرض صور (عنصر واحد) — اعرضه في التطبيق",
+        "YAML 配置 / 元数据 (%d 行)" to "إعدادات YAML / البيانات الوصفية (سطر واحد)",
+        "• %d 步" to "• خطوة واحدة",
+        "并行启动 %d 个子代理" to "تم تشغيل وكيل فرعي واحد بالتوازي",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ تم التفكير وتنفيذ إجراء واحد",
+        "展开执行日志 (%d 行)" to "عرض سجلات التنفيذ (سطر واحد)",
+        "每 %d 小时" to "كل ساعة",
+        "%d 字" to "حرف واحد",
+        "正在运行的后台任务 (%d)" to "مهمة خلفية نشطة (%d)",
+        "%d 个问题" to "سؤال واحد",
+        "推送 %d 个未推送的提交" to "Push لـ Commit محلي واحد",
+        "%d 后台" to "%d في الخلفية",
+        "%d 项卡住" to "عنصر واحد متوقف",
+        "%1\$d 项等待 @%2\$s" to "عنصر واحد بانتظار @%2\$s"
+    )
+
+    private val arTwoFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "مهمتان خلفيتان تعملان في مساحات العمل",
+        "共 %d 轮问答步骤" to "جولتا محادثة",
+        "%d 个工作区" to "مساحتا عمل",
+        "展开其余 %d 个会话" to "عرض محادثتين أخريين",
+        "%d 个会话" to "محادثتان",
+        "%d 个附件" to "مرفقان",
+        "%d 个话题进行中" to "موضوعان مفتوحان",
+        "%d 只工蜂" to "وكيلان",
+        "%d 条消息" to "رسالتان",
+        "共 %d 页 · 按需懒加载" to "صفحتان · تحميل عند الطلب",
+        "需要确认规格 (%d 个问题)" to "يلزم التأكيد (سؤالان)",
+        "已配置 %d 个服务" to "خادمان مهيآن",
+        "执行遇到错误 (已重试 %d 次)" to "خطأ في التنفيذ (أُعيدت المحاولة مرتين)",
+        "已完成 %d 项检索与命令操作" to "اكتملت عمليتا بحث وأوامر",
+        "投递文本与 %d 个文件到…" to "إرسال نص وملفين إلى…",
+        "投递 %d 个文件到…" to "إرسال ملفين إلى…",
+        "文本与 %d 个文件待投递 · 选择去向" to "نص وملفان جاهزان · اختر الوجهة",
+        "代码回退变更 (%d 个文件)" to "تغييرات التراجع عن الكود (ملفان)",
+        "代码块（%d 行），请在 App 中查看" to "كتلة كود (سطران) — اعرضها في التطبيق",
+        "图片轮播（%d 张），请在 App 中查看" to "معرض صور (عنصران) — اعرضه في التطبيق",
+        "YAML 配置 / 元数据 (%d 行)" to "إعدادات YAML / البيانات الوصفية (سطران)",
+        "• %d 步" to "• خطوتان",
+        "并行启动 %d 个子代理" to "تم تشغيل وكيلين فرعيين بالتوازي",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ تم التفكير وتنفيذ إجراءين",
+        "展开执行日志 (%d 行)" to "عرض سجلات التنفيذ (سطران)",
+        "每 %d 小时" to "كل ساعتين",
+        "%d 字" to "حرفان",
+        "正在运行的后台任务 (%d)" to "مهمتان خلفيتان نشطتان (%d)",
+        "%d 个问题" to "سؤالان",
+        "推送 %d 个未推送的提交" to "Push لـ 2 Commit محليين",
+        "%d 后台" to "%d في الخلفية",
+        "%d 项卡住" to "عنصران متوقفان",
+        "%1\$d 项等待 @%2\$s" to "عنصران بانتظار @%2\$s"
+    )
+
+    private val arFewFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d مهام خلفية تعمل في مساحات العمل",
+        "共 %d 轮问答步骤" to "%d جولات محادثة",
+        "%d 个工作区" to "%d مساحات عمل",
+        "展开其余 %d 个会话" to "عرض %d محادثات أخرى",
+        "%d 个会话" to "%d محادثات",
+        "%d 个附件" to "%d مرفقات",
+        "%d 个话题进行中" to "%d مواضيع مفتوحة",
+        "%d 只工蜂" to "%d وكلاء",
+        "%d 条消息" to "%d رسائل",
+        "共 %d 页 · 按需懒加载" to "%d صفحات · تحميل عند الطلب",
+        "需要确认规格 (%d 个问题)" to "يلزم التأكيد (%d أسئلة)",
+        "已配置 %d 个服务" to "%d خوادم مهيأة",
+        "执行遇到错误 (已重试 %d 次)" to "خطأ في التنفيذ (أُعيدت المحاولة %d مرات)",
+        "已完成 %d 项检索与命令操作" to "اكتملت %d عمليات بحث وأوامر",
+        "投递文本与 %d 个文件到…" to "إرسال نص و%d ملفات إلى…",
+        "投递 %d 个文件到…" to "إرسال %d ملفات إلى…",
+        "文本与 %d 个文件待投递 · 选择去向" to "نص و%d ملفات جاهزة · اختر الوجهة",
+        "代码回退变更 (%d 个文件)" to "تغييرات التراجع عن الكود (%d ملفات)",
+        "代码块（%d 行），请在 App 中查看" to "كتلة كود (%d أسطر) — اعرضها في التطبيق",
+        "图片轮播（%d 张），请在 App 中查看" to "معرض صور (%d عناصر) — اعرضه في التطبيق",
+        "YAML 配置 / 元数据 (%d 行)" to "إعدادات YAML / البيانات الوصفية (%d أسطر)",
+        "• %d 步" to "• %d خطوات",
+        "并行启动 %d 个子代理" to "تم تشغيل %d وكلاء فرعيين بالتوازي",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ تم التفكير وتنفيذ %d إجراءات",
+        "展开执行日志 (%d 行)" to "عرض سجلات التنفيذ (%d أسطر)",
+        "每 %d 小时" to "كل %d ساعات",
+        "%d 字" to "%d أحرف",
+        "正在运行的后台任务 (%d)" to "مهام خلفية نشطة (%d)",
+        "%d 个问题" to "%d أسئلة",
+        "推送 %d 个未推送的提交" to "Push لـ %d Commit محلية",
+        "%d 后台" to "%d في الخلفية",
+        "%d 项卡住" to "%d عناصر متوقفة",
+        "%1\$d 项等待 @%2\$s" to "%1\$d عناصر بانتظار @%2\$s"
+    )
+
+    private val arManyFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d مهمة خلفية تعمل في مساحات العمل",
+        "共 %d 轮问答步骤" to "%d جولة محادثة",
+        "%d 个工作区" to "%d مساحة عمل",
+        "展开其余 %d 个会话" to "عرض %d محادثة أخرى",
+        "%d 个会话" to "%d محادثة",
+        "%d 个附件" to "%d مرفقاً",
+        "%d 个话题进行中" to "%d موضوعاً مفتوحاً",
+        "%d 只工蜂" to "%d وكيلاً",
+        "%d 条消息" to "%d رسالة",
+        "共 %d 页 · 按需懒加载" to "%d صفحة · تحميل عند الطلب",
+        "需要确认规格 (%d 个问题)" to "يلزم التأكيد (%d سؤالاً)",
+        "已配置 %d 个服务" to "%d خادماً مهيأً",
+        "执行遇到错误 (已重试 %d 次)" to "خطأ في التنفيذ (أُعيدت المحاولة %d مرة)",
+        "已完成 %d 项检索与命令操作" to "اكتملت %d عملية بحث وأمر",
+        "投递文本与 %d 个文件到…" to "إرسال نص و%d ملفاً إلى…",
+        "投递 %d 个文件到…" to "إرسال %d ملفاً إلى…",
+        "文本与 %d 个文件待投递 · 选择去向" to "نص و%d ملفاً جاهزة · اختر الوجهة",
+        "代码回退变更 (%d 个文件)" to "تغييرات التراجع عن الكود (%d ملفاً)",
+        "代码块（%d 行），请在 App 中查看" to "كتلة كود (%d سطراً) — اعرضها في التطبيق",
+        "图片轮播（%d 张），请在 App 中查看" to "معرض صور (%d عنصراً) — اعرضه في التطبيق",
+        "YAML 配置 / 元数据 (%d 行)" to "إعدادات YAML / البيانات الوصفية (%d سطراً)",
+        "• %d 步" to "• %d خطوة",
+        "并行启动 %d 个子代理" to "تم تشغيل %d وكيلاً فرعياً بالتوازي",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ تم التفكير وتنفيذ %d إجراءً",
+        "展开执行日志 (%d 行)" to "عرض سجلات التنفيذ (%d سطراً)",
+        "每 %d 小时" to "كل %d ساعة",
+        "%d 字" to "%d حرفاً",
+        "正在运行的后台任务 (%d)" to "مهام خلفية نشطة (%d)",
+        "%d 个问题" to "%d سؤالاً",
+        "推送 %d 个未推送的提交" to "Push لـ %d Commit محلياً",
+        "%d 后台" to "%d في الخلفية",
+        "%d 项卡住" to "%d عنصراً متوقفاً",
+        "%1\$d 项等待 @%2\$s" to "%1\$d عنصراً بانتظار @%2\$s"
+    )
+
+    private val arOtherFormats: Map<String, String> = mapOf(
+        "工作区共有 %d 个后台任务运行中" to "%d مهمة خلفية تعمل في مساحات العمل",
+        "共 %d 轮问答步骤" to "%d جولة محادثة",
+        "%d 个工作区" to "%d مساحة عمل",
+        "展开其余 %d 个会话" to "عرض %d محادثة أخرى",
+        "%d 个会话" to "%d محادثة",
+        "%d 个附件" to "%d مرفق",
+        "%d 个话题进行中" to "%d موضوع مفتوح",
+        "%d 只工蜂" to "%d وكيل",
+        "%d 条消息" to "%d رسالة",
+        "共 %d 页 · 按需懒加载" to "%d صفحة · تحميل عند الطلب",
+        "需要确认规格 (%d 个问题)" to "يلزم التأكيد (%d سؤال)",
+        "已配置 %d 个服务" to "%d خادم مهيأ",
+        "执行遇到错误 (已重试 %d 次)" to "خطأ في التنفيذ (أُعيدت المحاولة %d مرة)",
+        "已完成 %d 项检索与命令操作" to "اكتملت %d عملية بحث وأمر",
+        "投递文本与 %d 个文件到…" to "إرسال نص و%d ملف إلى…",
+        "投递 %d 个文件到…" to "إرسال %d ملف إلى…",
+        "文本与 %d 个文件待投递 · 选择去向" to "نص و%d ملف جاهزة · اختر الوجهة",
+        "代码回退变更 (%d 个文件)" to "تغييرات التراجع عن الكود (%d ملف)",
+        "代码块（%d 行），请在 App 中查看" to "كتلة كود (%d سطر) — اعرضها في التطبيق",
+        "图片轮播（%d 张），请在 App 中查看" to "معرض صور (%d عنصر) — اعرضه في التطبيق",
+        "YAML 配置 / 元数据 (%d 行)" to "إعدادات YAML / البيانات الوصفية (%d سطر)",
+        "• %d 步" to "• %d خطوة",
+        "并行启动 %d 个子代理" to "تم تشغيل %d وكيل فرعي بالتوازي",
+        "⚡ 已思考并执行 %d 项操作" to "⚡ تم التفكير وتنفيذ %d إجراء",
+        "展开执行日志 (%d 行)" to "عرض سجلات التنفيذ (%d سطر)",
+        "每 %d 小时" to "كل %d ساعة",
+        "%d 字" to "%d حرف",
+        "正在运行的后台任务 (%d)" to "مهام خلفية نشطة (%d)",
+        "%d 个问题" to "%d سؤال",
+        "推送 %d 个未推送的提交" to "Push لـ %d Commit محلي",
+        "%d 后台" to "%d في الخلفية",
+        "%d 项卡住" to "%d عنصر متوقف",
+        "%1\$d 项等待 @%2\$s" to "%1\$d عنصر بانتظار @%2\$s"
+    )
+
     fun format(chinese: String, vararg args: Any): String {
         val primaryCount = if (args.isNotEmpty()) (args[0] as? Number)?.toLong() else null
         val isSingular = primaryCount == 1L
@@ -2279,6 +2639,18 @@ object L10n {
                     else -> t(chinese)
                 }
             }
+            primaryCount != null && lang == AppLang.AR -> {
+                val absN = kotlin.math.abs(primaryCount)
+                val mod100 = absN % 100L
+                when {
+                    absN == 0L -> arZeroFormats[chinese] ?: t(chinese)
+                    absN == 1L -> arOneFormats[chinese] ?: t(chinese)
+                    absN == 2L -> arTwoFormats[chinese] ?: t(chinese)
+                    mod100 in 3L..10L -> arFewFormats[chinese] ?: t(chinese)
+                    mod100 in 11L..99L -> arManyFormats[chinese] ?: t(chinese)
+                    else -> arOtherFormats[chinese] ?: t(chinese)
+                }
+            }
             else -> t(chinese)
         }
         return if (args.isNotEmpty()) {
@@ -2298,6 +2670,7 @@ object L10n {
                 AppLang.TH -> THAI_LOCALE
                 AppLang.IT -> ITALIAN_LOCALE
                 AppLang.PL -> POLISH_LOCALE
+                AppLang.AR -> ARABIC_LOCALE
                 AppLang.EN -> Locale.US
             }
             try {

@@ -108,7 +108,7 @@ func (p *Proxy) healStaleSelfUpdateLocked(uiLang string, now time.Time) {
 	p.selfUpdate.state = "failed"
 	p.selfUpdate.stageKind = ""
 	p.selfUpdate.stageMessage = ""
-	p.selfUpdate.lastErr = i18n.T16For(
+	p.selfUpdate.lastErr = i18n.T17For(
 		uiLang,
 		"更新任务长时间无响应已自动终止，请重试",
 		"更新任務長時間無回應已自動終止，請重試",
@@ -126,6 +126,7 @@ func (p *Proxy) healStaleSelfUpdateLocked(uiLang string, now time.Time) {
 		"งานอัปเดตไม่ตอบสนองและถูกรีเซ็ตโดยอัตโนมัติ กรุณาลองอีกครั้ง",
 		"L'attività di aggiornamento ha smesso di rispondere ed è stata reimpostata automaticamente; riprova",
 		"Zadanie aktualizacji przestało odpowiadać i zostało automatycznie zresetowane; spróbuj ponownie",
+		"توقفت مهمة التحديث عن الاستجابة وتمت إعادة تعيينها تلقائياً؛ يرجى إعادة المحاولة",
 	)
 	p.selfUpdate.updatedAt = now
 }
@@ -133,7 +134,7 @@ func (p *Proxy) healStaleSelfUpdateLocked(uiLang string, now time.Time) {
 func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string) string {
 	switch stageKind {
 	case "checking":
-		return i18n.T16For(
+		return i18n.T17For(
 			lang,
 			"正在检查 mgy 最新版本...",
 			"正在檢查 mgy 最新版本...",
@@ -151,9 +152,10 @@ func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string)
 			"กำลังตรวจสอบเวอร์ชันล่าสุดของ mgy...",
 			"Verifica dell'ultima versione di mgy in corso...",
 			"Sprawdzanie najnowszej wersji mgy...",
+			"جارٍ التحقق من أحدث إصدار لـ mgy...",
 		)
 	case "up_to_date":
-		return i18n.T16For(
+		return i18n.T17For(
 			lang,
 			"当前已是最新版本",
 			"目前已是最新版本",
@@ -171,9 +173,10 @@ func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string)
 			"เป็นเวอร์ชันล่าสุดแล้ว",
 			"Già aggiornato all'ultima versione",
 			"Wersja jest już aktualna",
+			"محدّث لآخر إصدار",
 		)
 	case "restarting":
-		return i18n.Sprintf16For(
+		return i18n.Sprintf17For(
 			lang,
 			"已安装 v%s，正在重启网关...",
 			"已安裝 v%s，正在重新啟動閘道...",
@@ -191,10 +194,11 @@ func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string)
 			"ติดตั้ง v%s แล้ว กำลังรีสตาร์ท Gateway...",
 			"v%s installata, riavvio del gateway in corso...",
 			"Zainstalowano v%s, ponowne uruchamianie Gateway...",
+			"تم تثبيت v%s، جارٍ إعادة تشغيل البوابة...",
 			targetVer,
 		)
 	case "completed_manual":
-		return i18n.Sprintf16For(
+		return i18n.Sprintf17For(
 			lang,
 			"已安装 v%s，请重启网关使新版本生效",
 			"已安裝 v%s，請重新啟動閘道以套用新版本",
@@ -212,6 +216,7 @@ func formatSelfUpdateStageMessage(lang, stageKind, rawMessage, targetVer string)
 			"ติดตั้ง v%s แล้ว กรุณารีสตาร์ท Gateway เพื่อเริ่มใช้งาน",
 			"v%s installata; riavvia il gateway per applicare l'aggiornamento",
 			"Zainstalowano v%s; uruchom ponownie Gateway, aby zastosować zmianę",
+			"تم تثبيت v%s؛ يرجى إعادة تشغيل البوابة للتطبيق",
 			targetVer,
 		)
 	default:
@@ -445,7 +450,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 	if config.GetDisableRemoteUpdate() {
 		capInfo.CanUpdate = false
 		installMethod = "policy"
-		capInfo.Reason = i18n.T16For(
+		capInfo.Reason = i18n.T17For(
 			uiLang,
 			"宿主机策略已禁用远程更新",
 			"主機策略已停用遠端更新",
@@ -463,6 +468,7 @@ func (p *Proxy) handleGatewaySelfUpdateStatus(w http.ResponseWriter, r *http.Req
 			"การอัปเดตระยะไกลถูกปิดใช้งานตามนโยบายของโฮสต์",
 			"Aggiornamento remoto disattivato dalla policy dell'host",
 			"Zdalna aktualizacja jest wyłączona przez politykę hosta",
+			"تم تعطيل التحديث عن بُعد بواسطة سياسة المضيف",
 		)
 	}
 
@@ -502,11 +508,11 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		Beta    bool   `json:"beta"`
 	}
 	if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
-		writeRPCError(w, http.StatusBadRequest, i18n.T16For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง", "Corpo della richiesta non valido", "Nieprawidłowa treść żądania"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T17For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง", "Corpo della richiesta non valido", "Nieprawidłowa treść żądania", "نص الطلب غير صالح"))
 		return
 	}
 	if !req.Confirm {
-		writeRPCError(w, http.StatusBadRequest, i18n.T16For(uiLang, "请确认后再执行 mgy 网关更新", "請確認後再執行 mgy 閘道更新", "Please confirm before updating the mgy gateway", "mgy ゲートウェイを更新する前に確認してください", "Lütfen mgy ağ geçidini güncellemeden önce onaylayın", "Vui lòng xác nhận trước khi cập nhật gateway mgy", "mgy 게이트웨이를 업데이트하기 전에 확인해 주세요", "Confirme antes de atualizar o gateway mgy", "Подтвердите перед обновлением шлюза mgy", "Confirma antes de actualizar el Gateway mgy", "Bitte bestätige vor dem Aktualisieren des mgy-Gateways", "Veuillez confirmer avant de mettre à jour la passerelle mgy", "Harap konfirmasi sebelum memperbarui gateway mgy", "กรุณายืนยันก่อนอัปเดต mgy Gateway", "Conferma prima di aggiornare il gateway mgy", "Potwierdź przed aktualizacją Gateway mgy"))
+		writeRPCError(w, http.StatusBadRequest, i18n.T17For(uiLang, "请确认后再执行 mgy 网关更新", "請確認後再執行 mgy 閘道更新", "Please confirm before updating the mgy gateway", "mgy ゲートウェイを更新する前に確認してください", "Lütfen mgy ağ geçidini güncellemeden önce onaylayın", "Vui lòng xác nhận trước khi cập nhật gateway mgy", "mgy 게이트웨이를 업데이트하기 전에 확인해 주세요", "Confirme antes de atualizar o gateway mgy", "Подтвердите перед обновлением шлюза mgy", "Confirma antes de actualizar el Gateway mgy", "Bitte bestätige vor dem Aktualisieren des mgy-Gateways", "Veuillez confirmer avant de mettre à jour la passerelle mgy", "Harap konfirmasi sebelum memperbarui gateway mgy", "กรุณายืนยันก่อนอัปเดต mgy Gateway", "Conferma prima di aggiornare il gateway mgy", "Potwierdź przed aktualizacją Gateway mgy", "يرجى التأكيد قبل تحديث بوابة mgy"))
 		return
 	}
 
@@ -517,7 +523,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 	if !capInfo.CanUpdate {
 		reason := capInfo.Reason
 		if reason == "" {
-			reason = i18n.T16For(
+			reason = i18n.T17For(
 				uiLang,
 				"当前环境不支持远程自动更新，请在电脑端执行 mgy update",
 				"目前環境不支援遠端自動更新，請在電腦端執行 mgy update",
@@ -535,6 +541,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 				"สภาพแวดล้อมนี้ไม่รองรับการอัปเดตอัตโนมัติจากระยะไกล กรุณารัน `mgy update` บนคอมพิวเตอร์ของคุณ",
 				"L'aggiornamento automatico remoto non è supportato in questo ambiente. Esegui `mgy update` sul computer.",
 				"Zdalna automatyczna aktualizacja nie jest obsługiwana w tym środowisku. Uruchom `mgy update` na komputerze.",
+				"التحديث التلقائي عن بُعد غير مدعوم في هذه البيئة. نفّذ `mgy update` على حاسوبك.",
 			)
 		}
 		writeRPCError(w, http.StatusBadRequest, reason)
@@ -552,7 +559,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 			"ok":       true,
 			"accepted": true,
 			"state":    curState,
-			"message": firstNonEmpty(stageMsg, i18n.T16For(
+			"message": firstNonEmpty(stageMsg, i18n.T17For(
 				uiLang,
 				"mgy 网关更新正在进行中",
 				"mgy 閘道更新正在進行中",
@@ -570,6 +577,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 				"กำลังอัปเดต mgy Gateway อยู่แล้ว",
 				"L'aggiornamento del gateway mgy è già in corso",
 				"Aktualizacja Gateway mgy jest już w toku",
+				"تحديث بوابة mgy قيد التقدم بالفعل",
 			)),
 		})
 		return
@@ -709,7 +717,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 		"accepted":    true,
 		"state":       "checking",
 		"restartMode": restartMode,
-		"message": i18n.T16For(
+		"message": i18n.T17For(
 			uiLang,
 			"已开始下载并更新 mgy 网关",
 			"已開始下載並更新 mgy 閘道",
@@ -727,6 +735,7 @@ func (p *Proxy) handleGatewaySelfUpdateApply(w http.ResponseWriter, r *http.Requ
 			"เริ่มดาวน์โหลดและอัปเดต mgy Gateway แล้ว",
 			"Download e aggiornamento del gateway mgy avviati",
 			"Rozpoczęto pobieranie i aktualizację Gateway mgy",
+			"بدأ تنزيل وتحديث بوابة mgy",
 		),
 	})
 }

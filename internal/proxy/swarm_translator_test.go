@@ -65,6 +65,9 @@ func TestSwarmToolActivityFastTranslation(t *testing.T) {
 		{"Reading the board", "pl", true, "Czytanie tablicy", true},
 		{"Waiting for posts", "it", false, "In attesa di nuovi messaggi", true},
 		{"Waiting for posts", "pl", false, "Oczekiwanie na nowe wpisy", true},
+		{"Edit fcm.go", "ar-SA", true, "تعديل fcm.go", true},
+		{"Reading the board", "ar", true, "جارٍ قراءة اللوحة", true},
+		{"Waiting for posts", "ar", false, "بانتظار رسائل جديدة", true},
 		{"Read fcm.go", "nl-NL", true, "", false},
 		{"Running unit tests", "zh-Hans", true, "", false},
 	}
@@ -99,6 +102,8 @@ func TestSwarmTextNeedsTranslation(t *testing.T) {
 		{"ตรวจสอบสิทธิ์ของเกตเวย์", "id", true},
 		{"ตรวจสอบสิทธิ์ของเกตเวย์", "it", true},
 		{"ตรวจสอบสิทธิ์ของเกตเวย์", "pl", true},
+		{"ตรวจสอบสิทธิ์ของเกตเวย์", "ar", true},
+		{"تحقق من أذونات البوابة", "ar", false},
 		{"ตรวจสอบสิทธิ์ของเกตเวย์", "en-US", false},
 	}
 	for _, tc := range cases {

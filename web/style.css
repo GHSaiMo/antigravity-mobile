@@ -19179,6 +19179,368 @@ mark.md-highlight.is-copied {
   }
 }
 
+/* ============================================================================
+ * Arabic RTL Layout Mirroring & Mandatory Bidi Technical Isolation
+ * Strictly scoped to html[dir="rtl"] — zero LTR rule edits, zero LTR regression.
+ * ============================================================================ */
+
+/* 1. Arabic typography, cursive joining preservation, and line-height headroom */
+html[dir="rtl"] {
+  direction: rtl;
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Arabic", "Geeza Pro", "Segoe UI", "Noto Sans Arabic", Tahoma, sans-serif;
+}
+
+html[dir="rtl"] body,
+html[dir="rtl"] .bubble-text,
+html[dir="rtl"] .markdown-body,
+html[dir="rtl"] .md-viewer-markdown {
+  line-height: 1.62;
+  letter-spacing: 0;
+}
+
+html[dir="rtl"] .ios-cell,
+html[dir="rtl"] .ios-cell-button,
+html[dir="rtl"] .conv-card,
+html[dir="rtl"] .chip-pill,
+html[dir="rtl"] .badge,
+html[dir="rtl"] .status-badge,
+html[dir="rtl"] .quota-metric-name,
+html[dir="rtl"] .md-viewer-title,
+html[dir="rtl"] .ios-alert .alert-title,
+html[dir="rtl"] .textfield-wrapper textarea,
+html[dir="rtl"] .composer-expand-body textarea {
+  letter-spacing: 0;
+  line-height: 1.48;
+}
+
+/* 2. Mobile view transitions & desktop split-view sidebar/drawer mirroring */
+html[dir="rtl"] #view-conversations.pushed-left {
+  transform: translateX(28%);
+}
+
+html[dir="rtl"] #view-chat {
+  transform: translateX(-100%);
+  box-shadow: 6px 0 28px rgba(0, 0, 0, 0.45);
+}
+
+html[dir="rtl"] #view-chat.active {
+  transform: translateX(0);
+}
+
+@media (min-width: 900px) {
+  html[dir="rtl"] .ios-navbar .nav-center {
+    left: 164px;
+    right: 356px;
+  }
+
+  html[dir="rtl"] #view-conversations {
+    border-right: none;
+    border-left: 0.5px solid var(--ios-separator-subtle);
+  }
+}
+
+html[dir="rtl"] .conv-card-actions {
+  right: auto;
+  left: 0;
+}
+
+html[dir="rtl"] .conv-branch-child-slot {
+  padding: 0 28px 6px 8px;
+}
+
+html[dir="rtl"] .conv-branch-child-slot::before {
+  left: auto;
+  right: 15.25px;
+  border-left: none;
+  border-right: 1.5px solid #3a3a73;
+  border-bottom-left-radius: 0;
+  border-bottom-right-radius: 6px;
+}
+
+html[dir="rtl"] .conv-branch-child-slot:not(.is-branch-last)::after {
+  left: auto;
+  right: 15.25px;
+}
+
+html[dir="rtl"]:not([data-theme="dark"]) .conv-branch-child-slot::before {
+  border-right-color: #b8b8e6;
+}
+
+/* 3. Message bubbles & swipe time-rail alignment */
+html[dir="rtl"] .message-row.user {
+  padding-left: 0;
+  padding-right: 40px;
+}
+
+html[dir="rtl"] .message-row.agent {
+  padding-right: 0;
+  padding-left: 20px;
+}
+
+html[dir="rtl"] .message-row.user.has-time-stage,
+html[dir="rtl"] .message-row.user:has(> .msg-swipe-stage) {
+  padding-right: 0;
+}
+
+html[dir="rtl"] .message-row.agent.has-time-stage,
+html[dir="rtl"] .message-row.agent:has(> .msg-swipe-stage) {
+  padding-left: 0;
+}
+
+html[dir="rtl"] .message-row.user .msg-swipe-content {
+  padding-left: 0;
+  padding-right: 40px;
+}
+
+html[dir="rtl"] .message-row.agent .msg-swipe-content {
+  padding-right: 0;
+  padding-left: 20px;
+  transform: translate3d(calc(var(--mgy-time-drag, 0px) * 0.655), 0, 0);
+}
+
+html[dir="rtl"] .msg-time-rail {
+  right: auto;
+  left: -6px;
+  align-items: flex-start;
+  padding-left: 0;
+}
+
+/* 4. Blockquotes, callouts, lists, and start-edge accent borders */
+html[dir="rtl"] .ios-blockquote,
+html[dir="rtl"] .markdown-body blockquote,
+html[dir="rtl"] .compact-markdown-body blockquote {
+  border-left: none;
+  border-right: 3px solid var(--ios-secondary-label);
+}
+
+html[dir="rtl"] .ios-alert {
+  border-left: none;
+  border-right: 3.5px solid var(--alert-color, var(--ios-blue));
+}
+
+html[dir="rtl"] .v233-btw-quote {
+  border-left: none;
+  border-right: 3px solid var(--ios-teal);
+}
+
+html[dir="rtl"] .btw-inline-card {
+  text-align: right;
+  border-left: 0.8px solid rgba(99, 102, 241, 0.24);
+  border-right: 3px solid rgba(99, 102, 241, 0.55);
+}
+
+html[dir="rtl"] .queued-items-list.is-merge-group {
+  border-left: none;
+  border-right: 3px solid var(--ios-blue, #6366f1);
+}
+
+html[dir="rtl"] .desktop-thinking-body {
+  margin: 2px 6px 6px 4px;
+  padding-left: 0;
+  padding-right: 10px;
+  border-left: none;
+  border-right: 1.5px solid rgba(128, 128, 128, 0.26);
+}
+
+html[dir="rtl"] .swarm-replay-callout {
+  border-left: none;
+  border-right: 3px solid var(--ios-blue, #0a84ff);
+}
+
+html[dir="rtl"] .roaming-draft-card {
+  border-left: none;
+  border-right: 2.5px solid color-mix(in srgb, var(--ios-yellow, #ffd60a) 75%, transparent);
+}
+
+html[dir="rtl"] .quota-banked-reset-stub {
+  border-left: none;
+  border-right: 1px dashed var(--q-reset-dash, rgba(255, 255, 255, 0.16));
+}
+
+html[dir="rtl"] .ios-list,
+html[dir="rtl"] .markdown-body ul,
+html[dir="rtl"] .markdown-body ol {
+  padding-left: 0;
+  padding-right: 20px;
+}
+
+html[dir="rtl"] .ios-list li.ios-list-sub.level-1 {
+  margin-left: 0;
+  margin-right: 16px;
+}
+
+html[dir="rtl"] .ios-list li.ios-list-sub.level-2 {
+  margin-left: 0;
+  margin-right: 32px;
+}
+
+html[dir="rtl"] .ios-list li.ios-list-sub.level-3 {
+  margin-left: 0;
+  margin-right: 48px;
+}
+
+html[dir="rtl"] .ios-list li.ios-list-sub.level-4 {
+  margin-left: 0;
+  margin-right: 64px;
+}
+
+/* 5. Directional chevrons & navigation icons */
+html[dir="rtl"] .nav-back-btn svg,
+html[dir="rtl"] .settings-chevron,
+html[dir="rtl"] .quota-chevron,
+html[dir="rtl"] .btw-inline-card-arrow,
+html[dir="rtl"] .desktop-step-chevron,
+html[dir="rtl"] .model-picker-overlay .mp-arrow {
+  transform: scaleX(-1);
+}
+
+html[dir="rtl"] .desktop-step-expandable[open] > .desktop-step-summary .desktop-step-chevron {
+  transform: rotate(90deg);
+}
+
+html[dir="rtl"] .conv-ws-folder.is-collapsed .conv-ws-folder-chevron {
+  transform: rotate(90deg);
+}
+
+/* 6. Input bar controls, switches, tabs, badges, and row alignment */
+html[dir="rtl"] .textfield-wrapper.has-expand-btn {
+  padding-right: 14px;
+  padding-left: 38px;
+}
+
+html[dir="rtl"] .btn-expand-input {
+  right: auto;
+  left: 7px;
+}
+
+html[dir="rtl"] input.ios-switch-input::after {
+  left: auto;
+  right: 2px;
+}
+
+html[dir="rtl"] input.ios-switch-input:checked::after {
+  transform: translateX(-18px);
+}
+
+html[dir="rtl"] input.ios-switch-input:checked:active:not(:disabled)::after {
+  transform: translateX(-15px);
+}
+
+html[dir="rtl"] #settings-language-select,
+html[dir="rtl"] #settings-font-size-scale {
+  text-align: left !important;
+}
+
+html[dir="rtl"] .quota-qf-item,
+html[dir="rtl"] .slash-item,
+html[dir="rtl"] .model-picker-overlay .mp-row {
+  text-align: right;
+}
+
+html[dir="rtl"] .slash-item-check {
+  margin-left: 0;
+  margin-right: auto;
+}
+
+html[dir="rtl"] .swarm-board-scroll-bottom-btn {
+  right: auto;
+  left: 16px;
+}
+
+/* 7. MANDATORY BIDI TECHNICAL ISOLATION (Strict LTR for code, diff, terminal,
+ *    paths, URLs, JSON/logs, pairing URIs, /swarm & slash commands, 5h quota bar) */
+html[dir="rtl"] pre,
+html[dir="rtl"] code,
+html[dir="rtl"] .code-block-card,
+html[dir="rtl"] .code-block-header,
+html[dir="rtl"] .code-block-pre,
+html[dir="rtl"] .code-block-pre code,
+html[dir="rtl"] code.inline-code,
+html[dir="rtl"] .markdown-body code,
+html[dir="rtl"] .mermaid-code-wrap,
+html[dir="rtl"] .ipynb-cell-prompt,
+html[dir="rtl"] .ipynb-code-area,
+html[dir="rtl"] .vtb-list code,
+html[dir="rtl"] .p4-host-kv code,
+html[dir="rtl"] .diff-view,
+html[dir="rtl"] .diff-line,
+html[dir="rtl"] .diff-file-head,
+html[dir="rtl"] .diff-path,
+html[dir="rtl"] .diff-count,
+html[dir="rtl"] .changes-file,
+html[dir="rtl"] .changes-file-name,
+html[dir="rtl"] .git-files,
+html[dir="rtl"] .git-file,
+html[dir="rtl"] .git-file-name,
+html[dir="rtl"] .git-file-dir,
+html[dir="rtl"] .git-branch,
+html[dir="rtl"] .git-flag,
+html[dir="rtl"] .git-pr-num,
+html[dir="rtl"] .git-pr-meta,
+html[dir="rtl"] .interaction-diff-box,
+html[dir="rtl"] .desktop-diff-stats,
+html[dir="rtl"] .lp-ws-branch,
+html[dir="rtl"] .p3-terminal-pre,
+html[dir="rtl"] .p3-terminal-input,
+html[dir="rtl"] .desktop-terminal-cmd-row,
+html[dir="rtl"] .desktop-terminal-output,
+html[dir="rtl"] .desktop-step-cmd-inline,
+html[dir="rtl"] .task-item-cmd,
+html[dir="rtl"] .workflow-logs-box,
+html[dir="rtl"] .err-diag-tech,
+html[dir="rtl"] .agent-error-message,
+html[dir="rtl"] .file-link,
+html[dir="rtl"] .markdown-file-link,
+html[dir="rtl"] .btw-md-link,
+html[dir="rtl"] .dir-input,
+html[dir="rtl"] .dir-current-path,
+html[dir="rtl"] .dir-preview-path,
+html[dir="rtl"] .p4-bv-url,
+html[dir="rtl"] .text-link-popover-url,
+html[dir="rtl"] .text-link-popover-scheme,
+html[dir="rtl"] .monospaced,
+html[dir="rtl"] .project-card-subtitle.monospaced,
+html[dir="rtl"] .cell-value.monospaced,
+html[dir="rtl"] .ai-engine-input,
+html[dir="rtl"] .ai-models-item-id,
+html[dir="rtl"] input[type="url"],
+html[dir="rtl"] #input-pairing-code,
+html[dir="rtl"] #push-ch-url,
+html[dir="rtl"] #push-ch-bot-token,
+html[dir="rtl"] #push-ch-icon-url,
+html[dir="rtl"] #push-ch-web-base-url,
+html[dir="rtl"] #settings-ai-base-url,
+html[dir="rtl"] .slash-item-name,
+html[dir="rtl"] .composer-trigger-sym,
+html[dir="rtl"] .swarm-msg-seq,
+html[dir="rtl"] .v233-btw-badge,
+html[dir="rtl"] .tool-step-name,
+html[dir="rtl"] .tool-batch-banner .tool-names,
+html[dir="rtl"] .tool-step-detail,
+html[dir="rtl"] .quota-status-bar,
+html[dir="rtl"] .quota-status-capsule,
+html[dir="rtl"] .quota-progress-track,
+html[dir="rtl"] .metric-mini-track,
+html[dir="rtl"] .audit-progress-bar,
+html[dir="rtl"] .quota-status-percent,
+html[dir="rtl"] .metric-box-value,
+html[dir="rtl"] .weekly-pace-cursor {
+  direction: ltr;
+  unicode-bidi: isolate;
+  text-align: left;
+}
+
+/* Keep diff-gutter right-aligned within LTR diff-view */
+html[dir="rtl"] .diff-gutter {
+  text-align: right;
+}
+
+/* Keep quota-status-capsule chevron pointing toward trailing end in LTR-isolated compact 5h bar */
+html[dir="rtl"] .quota-status-capsule .quota-chevron {
+  transform: none;
+}
+
+
 
 
 

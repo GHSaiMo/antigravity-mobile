@@ -8,22 +8,28 @@ public struct AudioRecordingActivityWidget: Widget {
     public var body: some WidgetConfiguration {
         ActivityConfiguration(for: AudioRecordingActivityAttributes.self) { context in
             AudioRecordingLockScreenView(context: context)
+                .environment(\.layoutDirection, isWidgetRTLLocale() ? .rightToLeft : .leftToRight)
                 .widgetURL(URL(string: "antigravity://cascade/\(context.attributes.cascadeId)"))
         } dynamicIsland: { context in
-            DynamicIsland {
+            let widgetDirection: LayoutDirection = isWidgetRTLLocale() ? .rightToLeft : .leftToRight
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     expandedLeadingView(context: context)
+                        .environment(\.layoutDirection, widgetDirection)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     expandedTrailingView(context: context)
+                        .environment(\.layoutDirection, .leftToRight)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     expandedBottomView(context: context)
+                        .environment(\.layoutDirection, widgetDirection)
                 }
             } compactLeading: {
                 compactLeadingView(context: context)
             } compactTrailing: {
                 compactTrailingView(context: context)
+                    .environment(\.layoutDirection, .leftToRight)
             } minimal: {
                 minimalView(context: context)
             }
@@ -60,7 +66,8 @@ public struct AudioRecordingActivityWidget: Widget {
                     Text(context.state.recordingStartDate, style: .timer)
                         .font(.system(size: 13, weight: .semibold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundColor(.white),
+                        .foregroundColor(.white)
+                        .applyWidgetWesternDigits(),
                     alignment: .trailing
                 )
                 .frame(width: isOverHour ? 62 : 44, alignment: .trailing)
@@ -112,6 +119,7 @@ public struct AudioRecordingActivityWidget: Widget {
                     .font(.system(size: 15, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundColor(Color.white.opacity(0.95))
+                    .applyWidgetWesternDigits()
             }
         }
         .padding(.trailing, 4)
@@ -202,12 +210,15 @@ public struct AudioRecordingLockScreenView: View {
                         .monospacedDigit()
                         .foregroundColor(Color(red: 1.0, green: 0.78, blue: 0.42))
                         .shadow(color: textShadowColor, radius: 1.5, x: 0, y: 0.5)
+                        .environment(\.layoutDirection, .leftToRight)
                 } else {
                     Text(context.state.recordingStartDate, style: .timer)
                         .font(.system(size: 16, weight: .semibold, design: .rounded))
                         .monospacedDigit()
                         .foregroundColor(isLuminanceReduced ? Color.white.opacity(0.82) : Color.white.opacity(0.95))
                         .shadow(color: textShadowColor, radius: 1.5, x: 0, y: 0.5)
+                        .applyWidgetWesternDigits()
+                        .environment(\.layoutDirection, .leftToRight)
                 }
             }
             

@@ -99,6 +99,12 @@
             "state": "translated",
             "value": "Multigravity"
           }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
         }
       }
     },
@@ -196,6 +202,12 @@
           }
         },
         "pl": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity"
+          }
+        },
+        "ar": {
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity"
@@ -301,6 +313,12 @@
             "state": "translated",
             "value": "Multigravity używa aparatu do skanowania kodów QR parowania oraz robienia zdjęć wysyłanych do agenta."
           }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم Multigravity الكاميرا لمسح رموز QR للاقتران والتقاط الصور لإرسالها إلى Agent."
+          }
         }
       }
     },
@@ -401,6 +419,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity używa sieci lokalnej, aby łączyć się bezpośrednio z lokalnym gatewayem na Twoim komputerze i synchronizować rozmowy."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم Multigravity الشبكة المحلية (LAN) للاتصال المباشر بالبوابة المحلية على جهازك ومزامنة المحادثات."
           }
         }
       }
@@ -503,6 +527,12 @@
             "state": "translated",
             "value": "Multigravity używa mikrofonu do wiadomości głosowych oraz rozmów głosowych w czasie rzeczywistym z agentem."
           }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يستخدم Multigravity الميكروفون لتسجيل الرسائل الصوتية والمحادثات الصوتية الفورية مع Agent."
+          }
         }
       }
     },
@@ -603,6 +633,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Multigravity zapisuje wyeksportowane obrazy rozmów i wykresy w bibliotece Zdjęcia."
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يحفظ Multigravity صور المحادثات والرسوم البيانية المُصدَّرة في مكتبة الصور."
           }
         }
       }
@@ -705,6 +741,12 @@
             "state": "translated",
             "value": "Multigravity uzyskuje dostęp do biblioteki Zdjęcia, aby załączać i wysyłać obrazy w rozmowach."
           }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "يصل Multigravity إلى مكتبة الصور حتى تتمكن من إرفاق الصور وإرسالها في المحادثات."
+          }
         }
       }
     },
@@ -805,6 +847,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Nowy czat"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة جديدة"
           }
         }
       }
@@ -907,6 +955,12 @@
             "state": "translated",
             "value": "Nowy czat Workspace"
           }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "محادثة مساحة عمل جديدة"
+          }
         }
       }
     },
@@ -1008,6 +1062,12 @@
             "state": "translated",
             "value": "Skanuj dokument"
           }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "مسح مستند"
+          }
         }
       }
     },
@@ -1108,6 +1168,12 @@
           "stringUnit": {
             "state": "translated",
             "value": "Zrób zdjęcie"
+          }
+        },
+        "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "التقاط صورة"
           }
         }
       }

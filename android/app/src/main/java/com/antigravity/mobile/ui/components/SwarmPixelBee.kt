@@ -658,6 +658,7 @@ internal fun localizedSwarmRole(rawRole: String, lang: L10n.AppLang = L10n.curre
             L10n.AppLang.TH -> "เวิร์กเกอร์"
             L10n.AppLang.IT -> "Agente"
             L10n.AppLang.PL -> "Agent"
+            L10n.AppLang.AR -> "عامل"
         }
     }
     if (trimmed.equals("coordinator", ignoreCase = true)) {
@@ -778,6 +779,11 @@ object SwarmHiveEngine {
                 sec < 60L -> "${sec} s"
                 mins < 60L -> if (remSec > 0L) "${mins} min ${remSec} s" else "${mins} min"
                 else -> if (remMins > 0L) "${hrs} godz. ${remMins} min" else "${hrs} godz."
+            }
+            L10n.AppLang.AR -> when {
+                sec < 60L -> "${sec} ث"
+                mins < 60L -> if (remSec > 0L) "${mins} د ${remSec} ث" else "${mins} د"
+                else -> if (remMins > 0L) "${hrs} س ${remMins} د" else "${hrs} س"
             }
             L10n.AppLang.EN -> when {
                 sec < 60L -> "${sec}s"

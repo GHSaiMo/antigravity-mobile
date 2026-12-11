@@ -48,7 +48,7 @@ func resolveE2EERequestLang(r *http.Request) string {
 
 func relayPayloadTooLargeMessage(r *http.Request) string {
 	lang := resolveE2EERequestLang(r)
-	return i18n.T16For(
+	return i18n.T17For(
 		lang,
 		"当前通过中继连接，单文件上限 64MB（局域网直连最高支持 200MB）",
 		"目前透過中繼連線，單檔案上限 64MB（區域網路直連最高支援 200MB）",
@@ -66,12 +66,13 @@ func relayPayloadTooLargeMessage(r *http.Request) string {
 		"เชื่อมต่อผ่าน Relay: จำกัดขนาดไฟล์ละ 64 MB (สูงสุด 200 MB เมื่อเชื่อมต่อ LAN โดยตรง)",
 		"Connesso tramite Relay: limite di 64 MB per file (fino a 200 MB su LAN diretta).",
 		"Połączono przez Relay: limit 64 MB na plik (do 200 MB w bezpośredniej sieci LAN).",
+		"متصل عبر Relay: الحد الأقصى 64 MB لكل ملف (حتى 200 MB عبر اتصال LAN المباشر).",
 	)
 }
 
 func buildRelayResponseTooLargeBody(r *http.Request) []byte {
 	lang := resolveE2EERequestLang(r)
-	msg := i18n.T16For(
+	msg := i18n.T17For(
 		lang,
 		"文件超过中继 64MB 限制：免费中继带宽由大家共享，为避免大文件占满通道影响消息响应，请切换局域网或 VPN 直连后预览或下载，感谢理解。",
 		"檔案超過中繼 64MB 限制：免費中繼頻寬由大家共享，為避免大檔案佔滿通道影響訊息回應，請切換區域網路或 VPN 直連後預覽或下載，感謝理解。",
@@ -89,6 +90,7 @@ func buildRelayResponseTooLargeBody(r *http.Request) []byte {
 		"ไฟล์มีขนาดเกินขีดจำกัด Relay 64 MB แบนด์วิดท์ Relay ฟรีใช้งานร่วมกัน โปรดสลับไปเชื่อมต่อ LAN หรือ VPN โดยตรงเพื่อดูตัวอย่างหรือดาวน์โหลดไฟล์ขนาดใหญ่",
 		"Il file supera il limite Relay di 64 MB. La banda gratuita del Relay è condivisa tra tutti gli utenti: passa a una connessione diretta LAN o VPN per visualizzare in anteprima o scaricare file di grandi dimensioni.",
 		"Plik przekracza limit 64 MB dla Relay. Darmowe pasmo Relay jest współdzielone — przełącz się na bezpośrednie połączenie LAN lub VPN, aby wyświetlić podgląd lub pobrać duże pliki.",
+		"يتجاوز الملف حد Relay البالغ 64 MB. نطاق Relay المجاني مشترك بين جميع المستخدمين — يرجى التبديل إلى LAN أو اتصال VPN مباشر لمعاينة الملفات الكبيرة أو تنزيلها.",
 	)
 	b, err := json.Marshal(map[string]string{
 		"error":   "relay_response_too_large",
@@ -699,7 +701,7 @@ func isRelayStaticWebPath(method, p string) bool {
 	if method == http.MethodGet || method == http.MethodHead {
 		switch p {
 		case "/", "/index.html", "/desktop", "/pwa", "/style.css", "/sw.js", "/favicon.ico",
-			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/manifest-it.json", "/manifest-pl.json", "/mermaid.min.js",
+			"/manifest.json", "/manifest-en.json", "/manifest-ja.json", "/manifest-zh-hant.json", "/manifest-tr.json", "/manifest-vi.json", "/manifest-ko.json", "/manifest-pt-br.json", "/manifest-ru.json", "/manifest-es.json", "/manifest-de.json", "/manifest-fr.json", "/manifest-id.json", "/manifest-th.json", "/manifest-it.json", "/manifest-pl.json", "/manifest-ar.json", "/mermaid.min.js",
 			"/main.js", "/jetbox.css", "/compiled_tailwind.css", "/prism_bundle.js",
 			"/diff_worker.js", "/audio_processor.js", "/icon.png",
 			"/gateway/desktop-bundle.js":

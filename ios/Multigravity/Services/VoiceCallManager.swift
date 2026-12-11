@@ -9,7 +9,7 @@ import UIKit
 public final class VoiceCallManager {
     public static let shared = VoiceCallManager()
 
-    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl，三端保持一致）。
+    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar，三端保持一致）。
     public static var troubleshootPrompt: String {
         troubleshootPrompt(forLanguage: AppUILanguage.current.rawValue)
     }
@@ -405,6 +405,32 @@ public final class VoiceCallManager {
             - Najpierw podaj główną przyczynę wraz z konkretnymi dowodami (logi lub wyniki poleceń), a następnie kroki naprawy.
             - Bezpieczne poprawki zastosuj od razu; wcześniej uprzedź, jeśli wymagana jest zmiana konfiguracji, restart usługi lub ponowne logowanie.
             - Po naprawie potwierdź, że połączenie głosowe działa prawidłowo.
+            """
+        case .ar:
+            return """
+            [المهمة] شخّص سبب تعذّر اتصال الصوت الفوري (Gemini Live) أو انقطاعه المفاجئ على هذا الكمبيوتر.
+
+            [الأعراض]
+            - تفشل المكالمة الصوتية في الاتصال أو تنقطع فجأة (مثل "Couldn't connect / Try again").
+
+            [خطوات الفحص (بالترتيب)]
+            1. تسجيل الدخول وصلاحيات OAuth:
+               - تحقّق مما إذا كان رمز OAuth الحالي يتضمن جميع النطاقات (scopes) المطلوبة للصوت؛ فقد تفتقر الجلسات القديمة إلى أذونات الصوت.
+               - إذا لزم تجديد التفويض، أغلق Antigravity بالكامل، وأعد تسمية ملف `jetski-standalone-oauth-token` أو انقله، ثم أعد التشغيل وسجّل الدخول مجددًا لتحديث النطاقات.
+            2. الشبكة وجدار الحماية وVPN وبث gRPC:
+               - يتطلب الصوت الفوري اتصال بث ثنائي الاتجاه مستمرًا عبر HTTP/2 / gRPC إلى `*.googleapis.com`.
+               - تحقّق مما إذا كانت الشبكة أو VPN أو جدار الحماية أو الوكيل يقطع أو يعيق اتصالات HTTP/2 / gRPC.
+               - افحص السجلات بحثًا عن أخطاء انتهاء المهلة أو انقطاع البث مثل `context canceled while waiting for connections`.
+            3. ميكروفون النظام:
+               - تأكّد من منح تطبيق سطح المكتب إذن الميكروفون، وأن جهاز الإدخال الافتراضي يعمل وغير محجوز حصريًا لتطبيق آخر.
+            4. ارتباط البوابة المحلية:
+               - افحص مرحل WebSocket `/voice/ws` للبوابة المحلية وسجلات `mgy` بحثًا عن أخطاء المنبع.
+               - إذا أعاد `/voice/ws` الخطأ HTTP 404، فهذا يعني أن Relay الصوت الفوري معطّل في هذه الخلفية (مثل وضع `agy remote-control serve`).
+
+            [متطلبات المخرجات]
+            - اذكر السبب الجذري أولًا مع أدلة ملموسة (السجلات أو مخرجات الأوامر)، ثم خطوات الإصلاح.
+            - طبّق الإصلاحات الآمنة تلقائيًا؛ واشرح قبل تعديل الإعدادات أو إعادة تشغيل الخدمات أو طلب إعادة تسجيل الدخول.
+            - تحقّق من استعادة الاتصال الصوتي بعد الإصلاح.
             """
         case .en:
             return """

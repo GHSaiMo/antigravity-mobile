@@ -650,7 +650,7 @@ func (d *WebhookDispatcher) sendBark(ctx context.Context, ch PushChannel, payloa
 }
 
 func msgTestPushTitleFor(lang string) string {
-	return i18n.T16For(i18n.ResolveLang(lang),
+	return i18n.T17For(i18n.ResolveLang(lang),
 		"✅ Multigravity 外部推送测试",
 		"✅ Multigravity 外部推播測試",
 		"✅ Multigravity Push Channel Test",
@@ -667,11 +667,12 @@ func msgTestPushTitleFor(lang string) string {
 		"✅ ทดสอบช่องทางการแจ้งเตือน Multigravity",
 		"✅ Test canale push Multigravity",
 		"✅ Test kanału powiadomień Multigravity",
+		"✅ اختبار قناة إشعارات Multigravity",
 	)
 }
 
 func msgTestPushBodyFor(lang string) string {
-	return i18n.T16For(i18n.ResolveLang(lang),
+	return i18n.T17For(i18n.ResolveLang(lang),
 		"外部推送渠道连通性验证成功，后续审批、完成与异常提醒将按配置实时送达。",
 		"外部推播渠道連通性驗證成功，後續審批、完成與異常提醒將依設定即時送達。",
 		"External push channel verified. Approval, completion, and alert notifications will be delivered here.",
@@ -688,11 +689,12 @@ func msgTestPushBodyFor(lang string) string {
 		"ยืนยันช่องทางการแจ้งเตือนภายนอกสำเร็จแล้ว การแจ้งเตือนการอนุมัติ เสร็จสิ้น และข้อผิดพลาดจะถูกส่งมาที่นี่",
 		"Canale push esterno verificato. Le notifiche di approvazione, completamento e avviso verranno inviate qui.",
 		"Zewnętrzny kanał powiadomień zweryfikowany. Powiadomienia o zatwierdzeniach, zakończeniu i alertach będą trafiać tutaj.",
+		"تم التحقق من قناة الإشعارات الخارجية. ستصل إشعارات الموافقات والاكتمال والتنبيهات هنا.",
 	)
 }
 
 func msgTestPushRedactedBodyFor(lang string) string {
-	return i18n.T16For(i18n.ResolveLang(lang),
+	return i18n.T17For(i18n.ResolveLang(lang),
 		"推送连通性测试成功（隐私脱敏模式已启用）。",
 		"推播連通性測試成功（已啟用隱私去識別化模式）。",
 		"Push connectivity test succeeded (redacted mode active).",
@@ -709,24 +711,25 @@ func msgTestPushRedactedBodyFor(lang string) string {
 		"ทดสอบการเชื่อมต่อสำเร็จแล้ว (เปิดโหมดปกปิดข้อมูลส่วนตัว)",
 		"Test di connettività push riuscito (modalità privacy attiva).",
 		"Test łączności powiadomień powiódł się (tryb prywatności aktywny).",
+		"نجح اختبار اتصال الإشعارات (وضع الإخفاء نشط).",
 	)
 }
 
 func msgRiskHighLabelFor(lang string) string {
-	return i18n.T16For(i18n.ResolveLang(lang),
+	return i18n.T17For(i18n.ResolveLang(lang),
 		"高危操作", "高風險操作", "High Risk", "高リスク", "Yüksek Risk",
 		"Rủi ro cao", "고위험", "Alto risco", "Высокий риск", "Alto riesgo",
 		"Hohes Risiko", "Haut risque", "Risiko Tinggi", "ความเสี่ยงสูง",
-		"Alto rischio", "Wysokie ryzyko",
+		"Alto rischio", "Wysokie ryzyko", "مخاطر عالية",
 	)
 }
 
 func msgStepsSummaryMarkdownFor(lang string, steps int) string {
-	return i18n.Sprintf16For(i18n.ResolveLang(lang),
+	return i18n.Sprintf17For(i18n.ResolveLang(lang),
 		"累计步骤：**%d**", "累計步驟：**%d**", "Steps: **%d**", "ステップ数: **%d**",
 		"Adımlar: **%d**", "Số bước: **%d**", "총 단계: **%d**", "Etapas: **%d**",
 		"Шагов: **%d**", "Pasos: **%d**", "Schritte: **%d**", "Étapes : **%d**",
-		"Langkah: **%d**", "ขั้นตอน: **%d**", "Passaggi: **%d**", "Kroki: **%d**", steps,
+		"Langkah: **%d**", "ขั้นตอน: **%d**", "Passaggi: **%d**", "Kroki: **%d**", "الخطوات: **%d**", steps,
 	)
 }
 
@@ -735,32 +738,36 @@ func msgCompletedStepsMarkdownFor(lang string, steps int) string {
 	if resolved == i18n.LangPl {
 		return fmt.Sprintf("Ukończono (**%d** %s)", steps, i18n.PluralPl(steps, "krok", "kroki", "kroków"))
 	}
-	return i18n.Sprintf16For(resolved,
+	if resolved == i18n.LangAr {
+		stepText := i18n.PluralAr(steps, "**0** خطوة", "خطوة واحدة", "خطوتين", fmt.Sprintf("**%d** خطوات", steps), fmt.Sprintf("**%d** خطوة", steps), fmt.Sprintf("**%d** خطوة", steps))
+		return fmt.Sprintf("اكتملت خلال %s", stepText)
+	}
+	return i18n.Sprintf17For(resolved,
 		"已完成，共执行 **%d** 步", "已完成，共執行 **%d** 步", "Completed in **%d** steps", "完了（全 **%d** ステップ）",
 		"**%d** adımda tamamlandı", "Hoàn tất sau **%d** bước", "총 **%d**단계 완료", "Concluída em **%d** etapas",
 		"Завершено за **%d** шагов", "Completado en **%d** pasos", "In **%d** Schritten abgeschlossen", "Terminé en **%d** étapes",
-		"Selesai dalam **%d** langkah", "เสร็จสิ้นใน **%d** ขั้นตอน", "Completata in **%d** passaggi", "Ukończono (**%d** kroków)", steps,
+		"Selesai dalam **%d** langkah", "เสร็จสิ้นใน **%d** ขั้นตอน", "Completata in **%d** passaggi", "Ukończono (**%d** kroków)", "اكتملت خلال **%d** خطوات", steps,
 	)
 }
 
 func msgStalledMinutesMarkdownFor(lang string, minutes int) string {
-	return i18n.Sprintf16For(i18n.ResolveLang(lang),
+	return i18n.Sprintf17For(i18n.ResolveLang(lang),
 		"停滞时长：**%d 分钟**", "停滯時長：**%d 分鐘**", "Stalled: **%d min**", "停止時間: **%d 分**",
 		"Takılma süresi: **%d dk**", "Đứng hình: **%d phút**", "정지 시간: **%d분**", "Parada há: **%d min**",
 		"Без прогресса: **%d мин**", "Sin avances: **%d min**", "Stillstand: **%d Min.**", "Bloqué depuis : **%d min**",
-		"Terhenti: **%d menit**", "ค้างมาแล้ว: **%d นาที**", "In stallo: **%d min**", "Brak postępu: **%d min**", minutes,
+		"Terhenti: **%d menit**", "ค้างมาแล้ว: **%d นาที**", "In stallo: **%d min**", "Brak postępu: **%d min**", "متوقفة: **%d دقيقة**", minutes,
 	)
 }
 
 func msgQuotaLevelLabelFor(lang, level string) string {
 	switch strings.ToLower(strings.TrimSpace(level)) {
 	case "critical":
-		return i18n.T16For(i18n.ResolveLang(lang), "紧急低额度", "緊急低額度", "Critical Quota", "クォータ緊急", "Kritik Kota", "Hạn mức nguy cấp", "할당량 긴급", "Cota crítica", "Критическая квота", "Cuota crítica", "Kritisches Kontingent", "Quota critique", "Kuota Kritis", "โควตาวิกฤต", "Quota critica", "Krytyczny limit")
+		return i18n.T17For(i18n.ResolveLang(lang), "紧急低额度", "緊急低額度", "Critical Quota", "クォータ緊急", "Kritik Kota", "Hạn mức nguy cấp", "할당량 긴급", "Cota crítica", "Критическая квота", "Cuota crítica", "Kritisches Kontingent", "Quota critique", "Kuota Kritis", "โควตาวิกฤต", "Quota critica", "Krytyczny limit", "حصة حرجة")
 	case "bonus_reset":
-		return i18n.T16For(i18n.ResolveLang(lang), "额度提前重置", "額度提前重設", "Bonus Quota Reset", "クォータ早期リセット", "Kota Erken Sıfırlandı", "Đặt lại hạn mức sớm", "할당량 조기 초기화", "Renovação antecipada", "Досрочный сброс квоты", "Reinicio anticipado", "Vorzeitiger Reset", "Réinitialisation anticipée", "Reset Kuota Lebih Awal", "รีเซ็ตโควตาล่วงหน้า", "Rinnovo anticipato", "Wcześniejszy reset limitu")
+		return i18n.T17For(i18n.ResolveLang(lang), "额度提前重置", "額度提前重設", "Bonus Quota Reset", "クォータ早期リセット", "Kota Erken Sıfırlandı", "Đặt lại hạn mức sớm", "할당량 조기 초기화", "Renovação antecipada", "Досрочный сброс квоты", "Reinicio anticipado", "Vorzeitiger Reset", "Réinitialisation anticipée", "Reset Kuota Lebih Awal", "รีเซ็ตโควตาล่วงหน้า", "Rinnovo anticipato", "Wcześniejszy reset limitu", "إعادة تعيين حصة إضافية")
 	case "anomaly":
-		return i18n.T16For(i18n.ResolveLang(lang), "额度异常消耗", "額度異常消耗", "Quota Drop Anomaly", "クォータ急減異常", "Anormal Kota Düşüşü", "Hao hụt hạn mức bất thường", "할당량 급감 이상", "Consumo anômalo", "Аномальный расход квоты", "Consumo anómalo", "Ungewöhnlicher Verbrauch", "Consommation anormale", "Anomali Penurunan Kuota", "การใช้โควตาผิดปกติ", "Consumo anomalo", "Nietypowy spadek limitu")
+		return i18n.T17For(i18n.ResolveLang(lang), "额度异常消耗", "額度異常消耗", "Quota Drop Anomaly", "クォータ急減異常", "Anormal Kota Düşüşü", "Hao hụt hạn mức bất thường", "할당량 급감 이상", "Consumo anômalo", "Аномальный расход квоты", "Consumo anómalo", "Ungewöhnlicher Verbrauch", "Consommation anormale", "Anomali Penurunan Kuota", "การใช้โควตาผิดปกติ", "Consumo anomalo", "Nietypowy spadek limitu", "انخفاض مفاجئ في الحصة")
 	default:
-		return i18n.T16For(i18n.ResolveLang(lang), "低额度提醒", "低額度提醒", "Low Quota Warning", "低クォータ警告", "Düşük Kota Uyarısı", "Cảnh báo hạn mức thấp", "할당량 부족 경고", "Alerta de cota baixa", "Предупреждение о квоте", "Aviso de cuota baja", "Niedriges Kontingent", "Alerte quota bas", "Peringatan Kuota Rendah", "เตือนโควตาต่ำ", "Avviso quota bassa", "Ostrzeżenie o niskim limicie")
+		return i18n.T17For(i18n.ResolveLang(lang), "低额度提醒", "低額度提醒", "Low Quota Warning", "低クォータ警告", "Düşük Kota Uyarısı", "Cảnh báo hạn mức thấp", "할당량 부족 경고", "Alerta de cota baixa", "Предупреждение о квоте", "Aviso de cuota baja", "Niedriges Kontingent", "Alerte quota bas", "Peringatan Kuota Rendah", "เตือนโควตาต่ำ", "Avviso quota bassa", "Ostrzeżenie o niskim limicie", "تحذير انخفاض الحصة")
 	}
 }

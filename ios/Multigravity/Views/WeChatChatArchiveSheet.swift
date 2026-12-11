@@ -302,7 +302,7 @@ public struct WeChatChatArchiveSheet: View {
                 dismiss()
                 onDismiss()
             } label: {
-                Image(systemName: "chevron.left")
+                Image(systemName: "chevron.left").flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 18, weight: .medium))
                     .foregroundColor(textPrimary)
                     .frame(width: 36, height: 36)

@@ -48,6 +48,7 @@ public struct DiffViewerSheet: View {
                         .foregroundColor(.secondary)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                        .environment(\.layoutDirection, .leftToRight)
                     
                     Spacer()
                     
@@ -90,6 +91,7 @@ public struct DiffViewerSheet: View {
                         .padding(.vertical, 4)
                         .frame(minWidth: viewportWidth > 0 ? viewportWidth : nil, alignment: .leading)
                     }
+                    .environment(\.layoutDirection, .leftToRight)
                     .onGeometryChange(for: CGFloat.self) { proxy in
                         proxy.size.width.rounded()
                     } action: { newWidth in

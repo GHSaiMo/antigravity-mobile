@@ -407,7 +407,7 @@ struct AutomationDetailView: View {
                                 }
                                 Spacer(minLength: 4)
                                 if ev.conversationId?.isEmpty == false {
-                                    Image(systemName: "chevron.right")
+                                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                         .font(.system(size: 11, weight: .semibold))
                                         .foregroundColor(.secondary.opacity(0.6))
                                         .padding(.top, 4)
@@ -642,7 +642,7 @@ struct AutomationDetailView: View {
                         }
                     }
                     Spacer()
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 11, weight: .semibold))
                         .foregroundColor(.secondary.opacity(0.45))
                 }
@@ -1891,6 +1891,18 @@ enum AutomationCronHelper {
                             default: plWeekday = "Co niedzielę"
                             }
                             base = "\(plWeekday) o \(hm)"
+                        } else if AppUILanguage.current == .ar {
+                            let arWeekday: String
+                            switch weekday {
+                            case 1: arWeekday = "كل اثنين"
+                            case 2: arWeekday = "كل ثلاثاء"
+                            case 3: arWeekday = "كل أربعاء"
+                            case 4: arWeekday = "كل خميس"
+                            case 5: arWeekday = "كل جمعة"
+                            case 6: arWeekday = "كل سبت"
+                            default: arWeekday = "كل أحد"
+                            }
+                            base = "\(arWeekday) الساعة \(hm)"
                         } else {
                             let name = shortWeekdayName(weekday)
                             base = String(localized: "每\(name) \(hm)")

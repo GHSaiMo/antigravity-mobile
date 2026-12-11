@@ -98,6 +98,12 @@
             "state" : "translated",
             "value" : "Zamknij"
           }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "إغلاق"
+          }
         }
       }
     },
@@ -197,6 +203,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Przejdź do Multigravity, aby wybrać rozmowę"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "انتقل إلى Multigravity لاختيار محادثة"
           }
         }
       }
@@ -298,6 +310,12 @@
             "state" : "translated",
             "value" : "Gotowe"
           }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم"
+          }
         }
       }
     },
@@ -397,6 +415,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Zapisano w Multigravity"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تم الحفظ في Multigravity"
           }
         }
       }
@@ -498,6 +522,12 @@
             "state" : "translated",
             "value" : "Nie można zapisać udostępnionej treści"
           }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر حفظ المحتوى المشترك"
+          }
         }
       }
     },
@@ -597,6 +627,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Nie można uzyskać dostępu do współdzielonej przestrzeni"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "تعذر الوصول إلى مساحة التخزين المشتركة"
           }
         }
       }
@@ -698,6 +734,12 @@
             "state" : "translated",
             "value" : "Nie znaleziono treści do udostępnienia"
           }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "لم يتم العثور على محتوى قابل للمشاركة"
+          }
         }
       }
     },
@@ -797,6 +839,12 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Wysyłanie do Multigravity…"
+          }
+        },
+        "ar" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "جارٍ الإرسال إلى Multigravity…"
           }
         }
       }

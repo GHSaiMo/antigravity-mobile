@@ -438,6 +438,7 @@ func TestMergedDispatchLocalizedAttachmentTags(t *testing.T) {
 		{"th", "[1] (รูปภาพ 1, รูปภาพ 2, เอกสาร 1: spec.pdf) Check", "[2] (วิดีโอ 1: clip.mp4) Next"},
 		{"it", "[1] (Immagine 1, Immagine 2, Documento 1: spec.pdf) Check", "[2] (Video 1: clip.mp4) Next"},
 		{"pl", "[1] (Obraz 1, Obraz 2, Dokument 1: spec.pdf) Check", "[2] (Wideo 1: clip.mp4) Next"},
+		{"ar", "[1] (صورة 1، صورة 2، مستند 1: spec.pdf) Check", "[2] (فيديو 1: clip.mp4) Next"},
 		{"en", "[1] (Image1, Image2, Document1: spec.pdf) Check", "[2] (Video1: clip.mp4) Next"},
 	}
 	for _, tc := range cases {

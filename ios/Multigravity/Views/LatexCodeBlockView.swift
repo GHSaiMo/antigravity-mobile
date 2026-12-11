@@ -280,6 +280,7 @@ public struct LatexCodeBlockView: View {
                 .textSelection(.enabled)
                 .padding(10)
         }
+        .environment(\.layoutDirection, .leftToRight)
         .fixedSize(horizontal: false, vertical: true)
     }
 }

@@ -1153,7 +1153,7 @@ private struct WorkflowSwipeableRow<DragHandleGesture: Gesture>: View {
                 Spacer(minLength: 4)
 
                 if !isEditing {
-                    Image(systemName: "chevron.right")
+                    Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                         .font(.system(size: 12, weight: .bold))
                         .foregroundColor(Color(uiColor: .tertiaryLabel))
                 }

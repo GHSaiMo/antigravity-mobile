@@ -260,7 +260,7 @@
     const userText = opts.includeUser && opts.userText ? String(opts.userText).trim().slice(0, 700) : "";
     const modelName = String(opts.modelName || "Antigravity Agent").trim();
     const title = String(opts.title || "").trim();
-    const tsStr = opts.timestamp || new Date().toLocaleString([], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+    const tsStr = opts.timestamp || new Date().toLocaleString(window.I18n?.isAr?.() ? "ar-u-nu-latn" : [], { year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
 
     // Measure pass using offscreen canvas
     const measureCanvas = document.createElement("canvas");

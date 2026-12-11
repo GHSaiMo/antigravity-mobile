@@ -47,6 +47,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1674,7 +1675,7 @@ private fun PptxDocumentViewer(file: File, colors: AppColors) {
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Icon(
-                        imageVector = Icons.Default.OpenInNew,
+                        imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
@@ -2075,34 +2076,36 @@ private fun TextDocumentViewer(file: File, colors: AppColors) {
             CircularProgressIndicator(color = colors.accentIndigo)
         }
     } else {
-        val horizScroll = rememberScrollState()
-        LazyColumn(
-            modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(vertical = 12.dp)
-        ) {
-            itemsIndexed(currentChunks, key = { index, _ -> index }) { _, chunk ->
-                SelectionContainer {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(horizScroll)
-                            .padding(horizontal = 16.dp)
-                    ) {
-                        Text(
-                            text = chunk,
-                            color = colors.textPrimary,
-                            fontSize = 12.5.sp,
-                            fontFamily = FontFamily.Monospace,
-                            lineHeight = 18.sp,
-                            softWrap = false
-                        )
+                    CompositionLocalProvider(androidx.compose.ui.platform.LocalLayoutDirection provides androidx.compose.ui.unit.LayoutDirection.Ltr) {
+                        val horizScroll = rememberScrollState()
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(vertical = 12.dp)
+                        ) {
+                            itemsIndexed(currentChunks, key = { index, _ -> index }) { _, chunk ->
+                                SelectionContainer {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(horizScroll)
+                                            .padding(horizontal = 16.dp)
+                                    ) {
+                                        Text(
+                                            text = chunk,
+                                            color = colors.textPrimary,
+                                            fontSize = 12.5.sp,
+                                            fontFamily = FontFamily.Monospace,
+                                            lineHeight = 18.sp,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                            item(key = "bottom_nav_spacer") {
+                                Spacer(modifier = Modifier.navigationBarsPadding().height(8.dp))
+                            }
+                        }
                     }
-                }
-            }
-            item(key = "bottom_nav_spacer") {
-                Spacer(modifier = Modifier.navigationBarsPadding().height(8.dp))
-            }
-        }
     }
 }
 
@@ -2208,7 +2211,7 @@ private fun OfficeDocumentFallback(
             modifier = Modifier.fillMaxWidth(0.75f)
         ) {
             Icon(
-                imageVector = Icons.Default.OpenInNew,
+                imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                 contentDescription = null,
                 modifier = Modifier.size(16.dp)
             )

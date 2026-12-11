@@ -13,11 +13,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -92,14 +95,16 @@ fun DiffViewerDialog(
                             )
                         }
                         if (file.fileUri.isNotBlank()) {
-                            Text(
-                                text = file.fileUri,
-                                fontSize = 11.sp,
-                                fontFamily = FontFamily.Monospace,
-                                color = colors.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                            CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                                Text(
+                                    text = file.fileUri,
+                                    fontSize = 11.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = colors.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
 
@@ -156,15 +161,17 @@ fun DiffViewerDialog(
                         )
                     }
                 } else {
-                    val horizontalScrollState = rememberScrollState()
-                    LazyColumn(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .horizontalScroll(horizontalScrollState)
-                            .padding(vertical = 4.dp)
-                    ) {
-                        itemsIndexed(processedLines, key = { _, item -> item.id }) { _, item ->
-                            DiffLineRow(item = item)
+                    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
+                        val horizontalScrollState = rememberScrollState()
+                        LazyColumn(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .horizontalScroll(horizontalScrollState)
+                                .padding(vertical = 4.dp)
+                        ) {
+                            itemsIndexed(processedLines, key = { _, item -> item.id }) { _, item ->
+                                DiffLineRow(item = item)
+                            }
                         }
                     }
                 }

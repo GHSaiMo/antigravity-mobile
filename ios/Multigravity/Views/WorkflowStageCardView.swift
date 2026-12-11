@@ -263,7 +263,7 @@ public struct WorkflowStageCardView: View {
 
                                             Spacer()
 
-                                            Image(systemName: "chevron.right")
+                                            Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                                 .font(.system(size: 9, weight: .bold))
                                                 .foregroundColor(Color(uiColor: .tertiaryLabel))
                                         }

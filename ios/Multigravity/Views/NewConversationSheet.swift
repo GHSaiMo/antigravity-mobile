@@ -243,7 +243,7 @@ public struct NewConversationSheet: View {
                 
                 Spacer()
                 
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(Color(uiColor: .tertiaryLabel))
             }
@@ -301,7 +301,7 @@ public struct NewConversationSheet: View {
 
                 Spacer()
 
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(Color(uiColor: .tertiaryLabel))
             }
@@ -386,7 +386,7 @@ public struct NewConversationSheet: View {
                 
                 Spacer()
                 
-                Image(systemName: "chevron.right")
+                Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                     .font(.system(size: 12.5, weight: .semibold))
                     .foregroundColor(Color(uiColor: .tertiaryLabel))
             }

@@ -20,12 +20,23 @@
   const IS_TH = UI_LANG_NORM === "th" || UI_LANG_NORM.startsWith("th-");
   const IS_IT = UI_LANG_NORM === "it" || UI_LANG_NORM.startsWith("it-");
   const IS_PL = UI_LANG_NORM === "pl" || UI_LANG_NORM.startsWith("pl-");
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL;
+  const IS_AR = UI_LANG_NORM === "ar" || UI_LANG_NORM.startsWith("ar-");
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL && !IS_AR;
   const plPlural = (n, one, few, many) => {
     const a = Math.abs(Math.trunc(Number(n) || 0));
     if (a === 1) return one;
     const m10 = a % 10, m100 = a % 100;
     return (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) ? few : many;
+  };
+  const arPlural = (n, zero, one, two, few, many, other) => {
+    const a = Math.abs(Math.trunc(Number(n) || 0));
+    if (a === 0) return zero;
+    if (a === 1) return one;
+    if (a === 2) return two;
+    const m100 = a % 100;
+    if (m100 >= 3 && m100 <= 10) return few;
+    if (m100 >= 11 && m100 <= 99) return many;
+    return other;
   };
 
   const L = IS_EN ? {
@@ -860,6 +871,70 @@
     hookReady: "Hook aktywny",
     hookPending: "Hook nieaktywny",
     peekTip: "Kliknij dwukrotnie, aby przełączyć oryginał / tłumaczenie"
+  } : IS_AR ? {
+    btnLabel: "ترجمة الذكاء الاصطناعي",
+    modalTitle: "مساعد الذكاء الاصطناعي وسجل الترجمة",
+    tabSettings: "الإعدادات والمحرك",
+    tabLogs: "سجل الترجمة",
+    secToggles: "خيارات الترجمة والمساعدة",
+    tTitle: "ترجمة العناوين الجديدة تلقائياً",
+    tTitleSub: "يترجم عناوين المحادثات الإنجليزية الجديدة في الخلفية (تبقى المحادثات السابقة دون تغيير).",
+    tStepPlan: "ترجمة خطة الخطوات مباشرة",
+    tStepPlanSub: "يترجم تلقائياً خطوات قائمة التحقق الإنجليزية داخل عرض المحادثة.",
+    tFocus: "ترجمة الحالة / التركيز مباشرة",
+    tFocusSub: "يترجم نص حالة نشاط الوكيل لحظياً.",
+    tDetail: "ترجمة التفكير وملخصات الأدوات عند الطلب",
+    tDetailSub: "يترجم كتل التفكير عند توسيعها فقط وعناوين مجموعات الأدوات. لا تتم ترجمة مخرجات الأدوات تلقائياً أبداً.",
+    tChapter: "ترجمة عناوين فصول المخطط",
+    tChapterSub: "ينشئ ويترجم عناوين الأقسام في لوحة مخطط المحادثة.",
+    tSwarm: "ترجمة لوحة Swarm",
+    tSwarmSub: "يترجم العناوين والأهداف والخيوط والحالات والمنشورات الإنجليزية في لوحة Swarm على الجوال والويب.",
+    tNextPrompt: "اقتراحات الموجّه التالي",
+    tNextPromptSub: "يعرض اقتراحات متابعة مولّدة بالذكاء الاصطناعي فوق مربع الإدخال بعد انتهاء الدورة.",
+    tRehydrate: "استعادة السياق بعد /compact",
+    tRehydrateSub: "يثبّت Hook محلياً خفيفاً (PreInvocation) يستعيد مرة واحدة الأهداف الأخيرة والملفات المعدّلة والمهام المفتوحة بعد /compact.",
+    tLang: "لغة الترجمة المستهدفة",
+    secEngine: "قنوات الاستدلال (الترجمة والموجّه التالي)",
+    engineTabTranslate: "محرك الترجمة",
+    engineTabNextPrompt: "محرك الموجّه التالي",
+    optInheritTranslate: "اتّباع محرك الترجمة",
+    provider: "المزود",
+    builtinNotice: "ملاحظة: يستدعي Antigravity المدمج نموذجاً خفيفاً عبر GetModelResponse RPC المحلي في language_server ويستهلك قدراً يسيراً من حصة اشتراك Antigravity. إذا أردت الحفاظ على الحصة، اختر محرك استدلال/ترجمة مخصصاً (متوافق مع OpenAI أو Gemini أو Anthropic).",
+    presets: "إعدادات سريعة",
+    baseUrl: "Base URL",
+    apiKey: "مفتاح API",
+    apiKeySaved: "محفوظ: ",
+    apiKeyClear: "مسح المفتاح",
+    modelId: "معرّف النموذج",
+    fetchModels: "جلب النماذج البعيدة",
+    fetching: "جارٍ الجلب...",
+    saveBtn: "حفظ الإعدادات",
+    testBtn: "اختبار الترجمة الآن",
+    testPromptBtn: "اختبار محرك الاقتراحات",
+    testing: "جارٍ الاختبار...",
+    savedOk: "تم الحفظ بنجاح",
+    logsFilterAll: "جميع الوحدات",
+    logsStatusAll: "جميع الحالات",
+    logsStatusErr: "الأخطاء فقط",
+    logsStatusCache: "Cache Hit",
+    logsRefresh: "تحديث",
+    logsClear: "مسح السجل",
+    logsEmpty: "لم يتم تسجيل أي سجلات ترجمة حتى الآن.",
+    logsNote: "يسجل العميل والوحدة المُشغِّلة والمزود/النموذج وزمن الاستجابة وCache Hit والأخطاء ومقتطفات الأصل -> الترجمة (لا يتم تسجيل مفاتيح API أبداً).",
+    pillTranslate: "ترجمة",
+    pillTranslating: "جارٍ الترجمة...",
+    pillOriginal: "الأصل",
+    pillTranslated: "مترجم",
+    close: "إغلاق",
+    langAuto: "النظام / تلقائي",
+    curEnginePrefix: "المحرك النشط: ",
+    targetLangPrefix: "الهدف: ",
+    noTranslationReturned: "لم تُرجع أي ترجمة — انتقل إلى تبويب السجل لعرض التفاصيل.",
+    loadingLogs: "جارٍ تحميل السجل...",
+    logMetaTr: (tr, req, cacheHits) => `${tr}/${req} ${arPlural(tr, "مترجم", "مترجم", "مترجمان", "مترجمة", "مترجماً", "مترجم")}` + (cacheHits ? ` (${cacheHits} Cache Hit)` : ""),
+    hookReady: "Hook جاهز",
+    hookPending: "Hook غير نشط",
+    peekTip: "انقر نقراً مزدوجاً للتبديل بين الأصل / الترجمة"
   } : IS_JA ? {
     btnLabel: "AI 翻訳",
     modalTitle: "AI アシスト・翻訳ログ",
@@ -1926,6 +2001,19 @@
       "Preparing": "Przygotowywanie", "Executing": "Wykonywanie", "Validating": "Walidacja",
       "Building": "Budowanie", "Testing": "Testowanie", "Planning": "Planowanie",
       "Reviewing": "Przeglądanie", "Completed": "Ukończono", "Failed": "Niepowodzenie", "Done": "Gotowe"
+    },
+    "ar": {
+      Reading: "جارٍ قراءة", Read: "تمت قراءة", Editing: "جارٍ تعديل", Edited: "تم تعديل",
+      Writing: "جارٍ كتابة", Wrote: "تمت كتابة", Creating: "جارٍ إنشاء", Created: "تم إنشاء",
+      Deleting: "جارٍ حذف", Deleted: "تم حذف", Viewing: "جارٍ عرض", Viewed: "تم عرض",
+      Listing: "جارٍ سرد", Listed: "تم سرد", Searching: "جارٍ البحث", Searched: "تم البحث",
+      Analyzing: "جارٍ تحليل", Analyzed: "تم تحليل", Checking: "جارٍ فحص", Checked: "تم فحص",
+      "Running command": "جارٍ تشغيل الأمر", "Exploring": "جارٍ الاستكشاف", "Explored": "تم الاستكشاف",
+      "Working": "يعمل", "Thinking": "يفكر", "Compacting": "جارٍ الضغط",
+      "Generating": "جارٍ الإنشاء", "Loading": "جارٍ التحميل", "Waiting": "بانتظار",
+      "Preparing": "جارٍ التحضير", "Executing": "جارٍ التنفيذ", "Validating": "جارٍ التحقق",
+      "Building": "جارٍ البناء", "Testing": "جارٍ الاختبار", "Planning": "جارٍ التخطيط",
+      "Reviewing": "جارٍ المراجعة", "Completed": "مكتمل", "Failed": "فشل", "Done": "تم"
     }
   };
 
@@ -1947,7 +2035,8 @@
     "id": { worked: "Bekerja selama", thought: "Berpikir selama", thinking: "Berpikir", running: "Berjalan", searched: "Mencari", analyzed: "Menganalisis", explored: "Menjelajahi" },
     "th": { worked: "ทำงานแล้ว", thought: "คิดแล้ว", thinking: "กำลังคิด", running: "กำลังรัน", searched: "ค้นหาแล้ว", analyzed: "วิเคราะห์แล้ว", explored: "สำรวจแล้ว" },
     "it": { worked: "Lavoro:", thought: "Riflessione:", thinking: "Riflessione:", running: "Esecuzione:", searched: "Ricerca:", analyzed: "Analisi:", explored: "Esplorazione:" },
-    "pl": { worked: "Praca:", thought: "Myślenie:", thinking: "Myśli:", running: "Wykonywanie:", searched: "Wyszukiwanie:", analyzed: "Analiza:", explored: "Eksploracja:" }
+    "pl": { worked: "Praca:", thought: "Myślenie:", thinking: "Myśli:", running: "Wykonywanie:", searched: "Wyszukiwanie:", analyzed: "Analiza:", explored: "Eksploracja:" },
+    "ar": { worked: "عمل لمدة", thought: "فكّر لمدة", thinking: "يفكر منذ", running: "قيد التشغيل لمدة", searched: "بحث لمدة", analyzed: "حلّل لمدة", explored: "استكشف لمدة" }
   };
 
   const LOCAL_COUNT_NOUN = {
@@ -2011,7 +2100,9 @@
                               ? "th"
                               : (lowerLang === "it" || lowerLang.startsWith("it-")
                                 ? "it"
-                                : (lowerLang === "pl" || lowerLang.startsWith("pl-") ? "pl" : ""))))))))))))));
+                                : (lowerLang === "pl" || lowerLang.startsWith("pl-")
+                                  ? "pl"
+                                  : (lowerLang === "ar" || lowerLang.startsWith("ar-") ? "ar" : "")))))))))))))));
     if (!mapKey) return null;
     const dict = LOCAL_VERB_MAPS[mapKey];
     if (dict[t]) return dict[t];
@@ -2857,6 +2948,17 @@
     engineOff: "Wył.",
     engineUnset: "Nieust.",
     engineBuiltin: "Wbud."
+  } : IS_AR ? {
+    title: "حصة النماذج",
+    titleShort: "الحصة",
+    refresh: "تحديث الحصة",
+    loading: "جارٍ تحميل الحصة...",
+    unavailable: "الحصة غير متاحة",
+    w5h: "5h",
+    wWeek: "أسبوعي",
+    engineOff: "متوقف",
+    engineUnset: "غير مضبوط",
+    engineBuiltin: "مدمج"
   } : IS_JA ? {
     title: "残りクォータ",
     titleShort: "残枠",
@@ -2951,9 +3053,9 @@
     const days = Math.floor(diffSec / 86400);
     const hours = Math.floor((diffSec % 86400) / 3600);
     const mins = Math.floor((diffSec % 3600) / 60);
-    const uDay = (IS_EN || IS_PT_BR || IS_ES || IS_PL) ? "d" : (IS_FR ? "j" : (IS_ID ? "hr" : (IS_TH ? "วัน" : (IS_RU ? "д" : (IS_DE ? "T" : ((IS_TR || IS_IT) ? "g" : (IS_VI ? "ng" : (IS_KO ? "일" : (IS_JA ? "日" : "天")))))))));
-    const uHour = (IS_EN || IS_PT_BR || IS_ES || IS_DE || IS_FR || IS_IT) ? "h" : (IS_ID ? "j" : (IS_TH ? "ชม." : (IS_RU ? "ч" : (IS_TR ? "sa" : ((IS_VI || IS_PL) ? "g" : (IS_KO ? "시간" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时"))))))));
-    const uMin = (IS_EN || IS_DE || IS_PL) ? "m" : ((IS_PT_BR || IS_ES || IS_FR || IS_IT) ? "min" : (IS_ID ? "mnt" : (IS_TH ? "น." : (IS_RU ? "м" : (IS_TR ? "dk" : (IS_VI ? "p" : (IS_KO ? "분" : "分")))))));
+    const uDay = (IS_EN || IS_PT_BR || IS_ES || IS_PL) ? "d" : (IS_AR ? "ي" : (IS_FR ? "j" : (IS_ID ? "hr" : (IS_TH ? "วัน" : (IS_RU ? "д" : (IS_DE ? "T" : ((IS_TR || IS_IT) ? "g" : (IS_VI ? "ng" : (IS_KO ? "일" : (IS_JA ? "日" : "天"))))))))));
+    const uHour = (IS_EN || IS_PT_BR || IS_ES || IS_DE || IS_FR || IS_IT) ? "h" : (IS_AR ? "س" : (IS_ID ? "j" : (IS_TH ? "ชม." : (IS_RU ? "ч" : (IS_TR ? "sa" : ((IS_VI || IS_PL) ? "g" : (IS_KO ? "시간" : (IS_JA ? "時間" : (IS_ZH_HANT ? "時" : "时")))))))));
+    const uMin = (IS_EN || IS_DE || IS_PL) ? "m" : (IS_AR ? "د" : ((IS_PT_BR || IS_ES || IS_FR || IS_IT) ? "min" : (IS_ID ? "mnt" : (IS_TH ? "น." : (IS_RU ? "м" : (IS_TR ? "dk" : (IS_VI ? "p" : (IS_KO ? "분" : "分"))))))));
     if (days > 0) return days + uDay + (hours > 0 ? (hours + uHour) : "");
     if (hours > 0) return hours + uHour + (mins > 0 ? (mins + uMin) : "");
     return mins + uMin;
@@ -3500,7 +3602,7 @@
     btn.id = "mgy-desktop-ai-btn";
     btn.type = "button";
 
-    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_VI ? "Trung tâm Multigravity" : (IS_KO ? "Multigravity 센터" : (IS_PT_BR ? "Central Multigravity" : (IS_RU ? "Центр Multigravity" : (IS_ES ? "Centro Multigravity" : (IS_DE ? "Multigravity-Zentrale" : (IS_FR ? "Centre Multigravity" : (IS_ID ? "Pusat Multigravity" : (IS_TH ? "ศูนย์ควบคุม Multigravity" : (IS_IT ? "Centro Multigravity" : (IS_PL ? "Centrum Multigravity" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心"))))))))))))));
+    const settingsCenterLabel = IS_EN ? "Multigravity Center" : (IS_TR ? "Multigravity Merkezi" : (IS_VI ? "Trung tâm Multigravity" : (IS_KO ? "Multigravity 센터" : (IS_PT_BR ? "Central Multigravity" : (IS_RU ? "Центр Multigravity" : (IS_ES ? "Centro Multigravity" : (IS_DE ? "Multigravity-Zentrale" : (IS_FR ? "Centre Multigravity" : (IS_ID ? "Pusat Multigravity" : (IS_TH ? "ศูนย์ควบคุม Multigravity" : (IS_IT ? "Centro Multigravity" : (IS_PL ? "Centrum Multigravity" : (IS_AR ? "مركز Multigravity" : (IS_JA ? "Multigravity 設定" : (IS_ZH_HANT ? "Multigravity 設定中心" : "Multigravity 设置中心")))))))))))))));
     const leftWrap = document.createElement("span");
     leftWrap.style.cssText = "display:inline-flex;align-items:center;gap:8px;min-width:0;";
     leftWrap.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" style="flex:0 0 auto;opacity:0.78;"><line x1="4" y1="21" x2="4" y2="14"></line><line x1="4" y1="10" x2="4" y2="3"></line><line x1="12" y1="21" x2="12" y2="12"></line><line x1="12" y1="8" x2="12" y2="3"></line><line x1="20" y1="21" x2="20" y2="16"></line><line x1="20" y1="12" x2="20" y2="3"></line><line x1="1" y1="14" x2="7" y2="14"></line><line x1="9" y1="8" x2="15" y2="8"></line><line x1="17" y1="16" x2="23" y2="16"></line></svg>`;
@@ -3652,6 +3754,7 @@
     modal.className = isDarkTheme() ? "dark" : "light";
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-modal", "true");
+    if (IS_AR) modal.setAttribute("dir", "rtl");
 
     const hdr = document.createElement("div");
     hdr.className = "mgy-ai-hdr";
@@ -3813,12 +3916,12 @@
             }
           }
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_IT ? "Sincronizzato" : IS_PL ? "Zsynchronizowano" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_IT ? "Sincronizzato" : IS_PL ? "Zsynchronizowano" : IS_AR ? "تمت المزامنة" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
         } catch (_) {
           sw.setAttribute("aria-checked", prevVal ? "true" : "false");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_FR ? "Échec de l'enregistrement" : IS_ID ? "Gagal menyimpan" : IS_TH ? "บันทึกไม่สำเร็จ" : IS_IT ? "Salvataggio non riuscito" : IS_PL ? "Zapisywanie nie powiodło się" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_FR ? "Échec de l'enregistrement" : IS_ID ? "Gagal menyimpan" : IS_TH ? "บันทึกไม่สำเร็จ" : IS_IT ? "Salvataggio non riuscito" : IS_PL ? "Zapisywanie nie powiodło się" : IS_AR ? "فشل الحفظ" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
           }
         }
       });
@@ -3852,6 +3955,7 @@
       ["th", "ภาษาไทย (th)"],
       ["it", "Italiano (it)"],
       ["pl", "Polski (pl)"],
+      ["ar", "العربية (ar)"],
       ["tr", "Türkçe (tr)"],
       ["en", "English (en)"]
     ].forEach(([val, label]) => {
@@ -3868,12 +3972,12 @@
         state.cache.clear();
         scheduleDomScan();
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_IT ? "Sincronizzato" : IS_PL ? "Zsynchronizowano" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_IT ? "Sincronizzato" : IS_PL ? "Zsynchronizowano" : IS_AR ? "تمت المزامنة" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
         }
       } catch (_) {
         langSel.value = prevLang;
         if (typeof window.__mgyFlashCenterSyncPill === "function") {
-          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_FR ? "Échec de l'enregistrement" : IS_ID ? "Gagal menyimpan" : IS_TH ? "บันทึกไม่สำเร็จ" : IS_IT ? "Salvataggio non riuscito" : IS_PL ? "Zapisywanie nie powiodło się" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
+          window.__mgyFlashCenterSyncPill(IS_EN ? "Save failed" : IS_TR ? "Kaydetme başarısız" : IS_VI ? "Lưu thất bại" : IS_KO ? "저장 실패" : IS_PT_BR ? "Falha ao salvar" : IS_RU ? "Ошибка сохранения" : IS_ES ? "Error al guardar" : IS_DE ? "Speichern fehlgeschlagen" : IS_FR ? "Échec de l'enregistrement" : IS_ID ? "Gagal menyimpan" : IS_TH ? "บันทึกไม่สำเร็จ" : IS_IT ? "Salvataggio non riuscito" : IS_PL ? "Zapisywanie nie powiodło się" : IS_AR ? "فشل الحفظ" : IS_JA ? "保存失敗" : IS_ZH_HANT ? "儲存失敗" : "保存失败", true);
         }
       }
     });
@@ -3916,10 +4020,10 @@
 
       const isNP = state.engineTarget === "next_prompt";
       const baseProviders = state.providers.length ? state.providers : [
-        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_VI ? "API tương thích OpenAI" : (IS_KO ? "OpenAI 호환 API" : (IS_PT_BR ? "API compatível com OpenAI" : (IS_RU ? "OpenAI-совместимый API" : (IS_ES ? "API compatible con OpenAI" : (IS_DE ? "OpenAI-kompatible API" : (IS_FR ? "API compatible OpenAI" : (IS_ID ? "API Kompatibel OpenAI" : (IS_TH ? "API ที่รองรับ OpenAI" : (IS_IT ? "API compatibile OpenAI" : (IS_PL ? "API zgodne z OpenAI" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口")))))))))))))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
+        { id: "openai", name: IS_EN ? "OpenAI-Compatible API" : (IS_TR ? "OpenAI Uyumlu API" : (IS_VI ? "API tương thích OpenAI" : (IS_KO ? "OpenAI 호환 API" : (IS_PT_BR ? "API compatível com OpenAI" : (IS_RU ? "OpenAI-совместимый API" : (IS_ES ? "API compatible con OpenAI" : (IS_DE ? "OpenAI-kompatible API" : (IS_FR ? "API compatible OpenAI" : (IS_ID ? "API Kompatibel OpenAI" : (IS_TH ? "API ที่รองรับ OpenAI" : (IS_IT ? "API compatibile OpenAI" : (IS_PL ? "API zgodne z OpenAI" : (IS_AR ? "واجهة API متوافقة مع OpenAI" : (IS_JA ? "OpenAI 互換 API" : (IS_ZH_HANT ? "OpenAI 相容介面" : "OpenAI 兼容接口"))))))))))))))), defaultBaseUrl: "https://api.openai.com/v1", defaultModel: "gpt-4o-mini", requiresApiKey: true, supportsModelFetch: true, endpointPresets: [
           { id: "deepseek", label: "DeepSeek", baseUrl: "https://api.deepseek.com/v1", defaultModel: "deepseek-chat" }
         ] },
-        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_RU ? "Встроенный Antigravity" : (IS_ES ? "Antigravity integrado" : (IS_DE ? "Antigravity Integriert" : (IS_FR ? "Antigravity intégré" : (IS_ID ? "Antigravity Bawaan" : (IS_TH ? "Antigravity ในตัว" : (IS_IT ? "Antigravity integrato" : (IS_PL ? "Wbudowany Antigravity" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置")))))))))))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
+        { id: "builtin", name: IS_EN ? "Antigravity Built-in" : (IS_TR ? "Antigravity Dahili" : (IS_VI ? "Antigravity tích hợp" : (IS_KO ? "Antigravity 기본 내장" : (IS_PT_BR ? "Antigravity Integrado" : (IS_RU ? "Встроенный Antigravity" : (IS_ES ? "Antigravity integrado" : (IS_DE ? "Antigravity Integriert" : (IS_FR ? "Antigravity intégré" : (IS_ID ? "Antigravity Bawaan" : (IS_TH ? "Antigravity ในตัว" : (IS_IT ? "Antigravity integrato" : (IS_PL ? "Wbudowany Antigravity" : (IS_AR ? "Antigravity المدمج" : (IS_JA ? "Antigravity 内蔵" : (IS_ZH_HANT ? "Antigravity 內建" : "Antigravity 内置"))))))))))))))), defaultModel: "gemini-3.5-flash-lite", requiresApiKey: false, notice: L.builtinNotice }
       ];
       const providers = isNP
         ? [{ id: "inherit", name: L.optInheritTranslate, requiresApiKey: false }].concat(baseProviders)
@@ -4226,7 +4330,7 @@
           if (data.error) {
             remoteModelsWrap.innerHTML = `<span style="color:var(--mgy-red,#f87171);font-size:11.5px;">${escHtml(data.error)}</span>`;
           } else if (!models.length) {
-            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_VI ? "Không có mô hình nào trả về" : (IS_KO ? "반환된 모델 없음" : (IS_PT_BR ? "Nenhum modelo retornado" : (IS_RU ? "Модели не найдены" : (IS_ES ? "No se devolvieron modelos" : (IS_DE ? "Keine Modelle zurückgegeben" : (IS_FR ? "Aucun modèle renvoyé" : (IS_ID ? "Tidak ada model dikembalikan" : (IS_TH ? "ไม่พบโมเดลที่ส่งกลับ" : (IS_IT ? "Nessun modello restituito" : (IS_PL ? "Nie zwrócono żadnych modeli" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型"))))))))))))))}</span>`;
+            remoteModelsWrap.innerHTML = `<span class="mgy-ai-sub" style="margin-top:0;">${IS_EN ? "No models returned" : (IS_TR ? "Model dönmedi" : (IS_VI ? "Không có mô hình nào trả về" : (IS_KO ? "반환된 모델 없음" : (IS_PT_BR ? "Nenhum modelo retornado" : (IS_RU ? "Модели не найдены" : (IS_ES ? "No se devolvieron modelos" : (IS_DE ? "Keine Modelle zurückgegeben" : (IS_FR ? "Aucun modèle renvoyé" : (IS_ID ? "Tidak ada model dikembalikan" : (IS_TH ? "ไม่พบโมเดลที่ส่งกลับ" : (IS_IT ? "Nessun modello restituito" : (IS_PL ? "Nie zwrócono żadnych modeli" : (IS_AR ? "لم يتم إرجاع أي نماذج" : (IS_JA ? "モデルが返されませんでした" : (IS_ZH_HANT ? "未傳回模型" : "未返回模型")))))))))))))))}</span>`;
           } else {
             const shown = models.slice(0, 60);
             const cap = document.createElement("div");
@@ -4234,7 +4338,7 @@
             cap.style.cssText = "margin-top:0;font-size:11px;opacity:0.72;";
             cap.textContent = IS_EN
               ? `Fetched models (${models.length})`
-              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_VI ? `Mô hình đã lấy (${models.length})` : (IS_KO ? `가져온 모델 (${models.length})` : (IS_PT_BR ? `Modelos obtidos (${models.length})` : (IS_RU ? `Загруженные модели (${models.length})` : (IS_ES ? `Modelos obtenidos (${models.length})` : (IS_DE ? `Abgerufene Modelle (${models.length})` : (IS_FR ? `Modèles récupérés (${models.length})` : (IS_ID ? `Model diambil (${models.length})` : (IS_TH ? `ดึงโมเดลแล้ว (${models.length})` : (IS_IT ? `Modelli recuperati (${models.length})` : (IS_PL ? `Pobrane modele (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`))))))))))))));
+              : (IS_TR ? `Alınan modeller (${models.length})` : (IS_VI ? `Mô hình đã lấy (${models.length})` : (IS_KO ? `가져온 모델 (${models.length})` : (IS_PT_BR ? `Modelos obtidos (${models.length})` : (IS_RU ? `Загруженные модели (${models.length})` : (IS_ES ? `Modelos obtenidos (${models.length})` : (IS_DE ? `Abgerufene Modelle (${models.length})` : (IS_FR ? `Modèles récupérés (${models.length})` : (IS_ID ? `Model diambil (${models.length})` : (IS_TH ? `ดึงโมเดลแล้ว (${models.length})` : (IS_IT ? `Modelli recuperati (${models.length})` : (IS_PL ? `Pobrane modele (${models.length})` : (IS_AR ? `النماذج المجلوبة (${models.length})` : (IS_JA ? `取得したモデル (${models.length})` : (IS_ZH_HANT ? `已取得的模型 (${models.length})` : `已获取的模型 (${models.length})`)))))))))))))));
             const listBox = document.createElement("div");
             listBox.className = "mgy-ai-chips";
             listBox.style.cssText = "max-height:132px;overflow-y:auto;padding-top:2px;";
@@ -4330,7 +4434,7 @@
           feedback.style.color = "var(--mgy-green,#22c55e)";
           feedback.textContent = "✓ " + L.savedOk + (effName ? (" (" + effName + ")") : "");
           if (typeof window.__mgyFlashCenterSyncPill === "function") {
-            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_IT ? "Sincronizzato" : IS_PL ? "Zsynchronizowano" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
+            window.__mgyFlashCenterSyncPill(IS_EN ? "Synced" : IS_TR ? "Eşitlendi" : IS_VI ? "Đã đồng bộ" : IS_KO ? "동기화됨" : IS_PT_BR ? "Sincronizado" : IS_RU ? "Синхронизировано" : IS_ES ? "Sincronizado" : IS_DE ? "Synchronisiert" : IS_FR ? "Synchronisé" : IS_ID ? "Tersinkron" : IS_TH ? "ซิงค์แล้ว" : IS_IT ? "Sincronizzato" : IS_PL ? "Zsynchronizowano" : IS_AR ? "تمت المزامنة" : IS_JA ? "同期済み" : IS_ZH_HANT ? "已同步" : "已同步", false);
           }
           if (!isNP) scheduleDomScan();
         } catch (err) {
@@ -4732,6 +4836,18 @@
     cancel: "Anuluj",
     emptyErr: "Wpisz nazwę folderu.",
     failed: "Nie udało się utworzyć folderu."
+  } : IS_AR ? {
+    btn: "مجلد جديد",
+    pickerBtn: "+ مجلد جديد هنا",
+    parentLabel: "المجلد الأب",
+    nameLabel: "اسم المجلد الجديد",
+    namePh: "مثل my-new-project",
+    createAndAdd: "إنشاء وإضافة",
+    createAndSelect: "إنشاء واختيار",
+    creating: "جارٍ الإنشاء...",
+    cancel: "إلغاء",
+    emptyErr: "يرجى إدخال اسم المجلد.",
+    failed: "فشل إنشاء المجلد."
   } : IS_JA ? {
     btn: "新規フォルダ",
     pickerBtn: "+ この場所に新規フォルダを作成",
@@ -4894,6 +5010,7 @@
     const panel = document.createElement("div");
     panel.setAttribute("data-mgy-new-folder-panel", "1");
     panel.setAttribute("data-mgy-ai-ui", "1");
+    if (IS_AR) panel.setAttribute("dir", "rtl");
     panel.style.cssText = "display:none;flex-direction:column;gap:8px;padding:10px 12px;border-top:1px solid rgba(148,163,184,0.2);background:rgba(148,163,184,0.06);font-size:12px;";
     panel.innerHTML = `
       <div style="display:flex;flex-direction:column;gap:4px;">

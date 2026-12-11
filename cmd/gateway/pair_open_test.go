@@ -364,6 +364,14 @@ func TestOutputPairingSessionWithOptions(t *testing.T) {
 			wantOpened:  "Otwarto wyraźny kod QR parowania w przeglądarce",
 			wantCode:    "Kod parowania:",
 		},
+		{
+			name:        "arabic locale writes Arabic RTL offline HTML card and Arabic CLI output",
+			lang:        i18n.LangAr,
+			wantHTML:    `lang="ar" dir="rtl"`,
+			wantHeading: "امسح لإقران Multigravity",
+			wantOpened:  "تم فتح رمز QR عالي الدقة للإقران في المتصفح",
+			wantCode:    "رمز الإقران:",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			origLang := i18n.GetLang()
