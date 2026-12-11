@@ -1560,8 +1560,13 @@ func compactRelativeTimeText(from date: Date, now: Date = Date()) -> String {
     }
     let formatter = RelativeDateTimeFormatter()
     formatter.unitsStyle = .abbreviated
-    if WidgetCountdownLocale.current == .ar {
+    switch WidgetCountdownLocale.current {
+    case .ar:
         formatter.locale = Locale(identifier: "ar-u-nu-latn")
+    case .he:
+        formatter.locale = Locale(identifier: "he-u-nu-latn")
+    default:
+        break
     }
     return formatter.localizedString(for: date, relativeTo: now)
 }
@@ -1580,6 +1585,9 @@ private enum WidgetCountdownLocale {
     case it
     case pl
     case ar
+    case uk
+    case he
+    case ms
     case other
 
     static var current: WidgetCountdownLocale {
@@ -1597,24 +1605,35 @@ private enum WidgetCountdownLocale {
         if primary == "it" || primary.hasPrefix("it-") { return .it }
         if primary == "pl" || primary.hasPrefix("pl-") { return .pl }
         if primary == "ar" || primary.hasPrefix("ar-") { return .ar }
+        if primary == "uk" || primary.hasPrefix("uk-") { return .uk }
+        if primary == "he" || primary.hasPrefix("he-") || primary == "iw" || primary.hasPrefix("iw-") { return .he }
+        if primary == "ms" || primary.hasPrefix("ms-") { return .ms }
         return .other
     }
 }
 
 func isWidgetRTLLocale() -> Bool {
-    WidgetCountdownLocale.current == .ar
+    let loc = WidgetCountdownLocale.current
+    return loc == .ar || loc == .he
 }
 
 func widgetWesternDigitLocale() -> Locale {
-    isWidgetRTLLocale() ? Locale(identifier: "ar-u-nu-latn") : .current
+    switch WidgetCountdownLocale.current {
+    case .ar: return Locale(identifier: "ar-u-nu-latn")
+    case .he: return Locale(identifier: "he-u-nu-latn")
+    default: return .current
+    }
 }
 
 extension View {
     @ViewBuilder
     func applyWidgetWesternDigits() -> some View {
-        if isWidgetRTLLocale() {
+        switch WidgetCountdownLocale.current {
+        case .ar:
             self.environment(\.locale, Locale(identifier: "ar-u-nu-latn"))
-        } else {
+        case .he:
+            self.environment(\.locale, Locale(identifier: "he-u-nu-latn"))
+        default:
             self
         }
     }
@@ -1706,6 +1725,21 @@ func panelShortCountdownText(for bucket: QuotaWidgetBucketSnapshot?, now: Date =
         case .ar:
             if days > 0 { parts.append("\(days)d") }
             if hours > 0 { parts.append("\(hours)h") }
+            if minutes > 0 { parts.append("\(minutes)m") }
+            return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
+        case .uk:
+            if days > 0 { parts.append("\(days)д") }
+            if hours > 0 { parts.append("\(hours)год") }
+            if minutes > 0 { parts.append("\(minutes)хв") }
+            return parts.isEmpty ? "<1хв" : parts.joined(separator: " ")
+        case .he:
+            if days > 0 { parts.append("\(days)d") }
+            if hours > 0 { parts.append("\(hours)h") }
+            if minutes > 0 { parts.append("\(minutes)m") }
+            return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
+        case .ms:
+            if days > 0 { parts.append("\(days)hr") }
+            if hours > 0 { parts.append("\(hours)j") }
             if minutes > 0 { parts.append("\(minutes)m") }
             return parts.isEmpty ? "<1m" : parts.joined(separator: " ")
         case .other:

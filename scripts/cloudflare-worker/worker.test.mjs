@@ -178,23 +178,33 @@ test("buildPortalCandidateOrigins deduplicates and appends dual-domain fallback 
   ]);
   const html = renderDedicatedPortalHTML("a1b2c3d4", origins);
   assert.ok(html.includes("a1b2c3d4.multigravity.app"));
-  // Verify all 17 languages include localized errPkMismatch, in -> id handling, and scoped RTL for ar only
+  // Verify all 20 languages include localized errPkMismatch, in -> id and iw -> he handling, and scoped RTL for ar and he only
   for (const needle of [
     "errPkMismatch:",
     'if (sl === "in" || sl.startsWith("in-")) return "id";',
+    'if (sl === "iw" || sl.startsWith("iw-")) return "he";',
     '<button type="button" data-lang="it">IT</button>',
     '<button type="button" data-lang="pl">PL</button>',
     '<button type="button" data-lang="ar">AR</button>',
+    '<button type="button" data-lang="uk">UK</button>',
+    '<button type="button" data-lang="he">HE</button>',
+    '<button type="button" data-lang="ms">MS</button>',
     'if (nav === "it" || nav.startsWith("it-")) return "it";',
     'if (nav === "pl" || nav.startsWith("pl-")) return "pl";',
     'if (nav === "ar" || nav.startsWith("ar-")) return "ar";',
-    'if (curLang === "ar") {\n      document.documentElement.dir = "rtl";',
+    'if (nav === "uk" || nav.startsWith("uk-")) return "uk";',
+    'if (nav === "he" || nav.startsWith("he-") || nav === "iw" || nav.startsWith("iw-")) return "he";',
+    'if (nav === "ms" || nav.startsWith("ms-")) return "ms";',
+    'if (curLang === "ar" || curLang === "he") {\n      document.documentElement.dir = "rtl";',
     "La clé publique E2EE de la passerelle ne correspond pas",
     "Kunci publik E2EE Gateway tidak cocok",
     "คีย์สาธารณะ E2EE ของ Gateway ไม่ตรงกับลิงก์จับคู่",
     "La chiave pubblica E2EE del Gateway non corrisponde",
     "Klucz publiczny E2EE Gatewaya nie pasuje",
     "المفتاح العام E2EE للبوابة لا يطابق رابط الإقران",
+    "Відкритий ключ E2EE шлюзу не відповідає посиланню сполучення",
+    "המפתח הציבורי E2EE של השער אינו תואם לקישור הצימוד",
+    "Kunci awam E2EE Gateway tidak sepadan dengan pautan padanan",
   ]) {
     assert.ok(html.includes(needle), `dedicated portal HTML missing ${needle}`);
   }

@@ -315,7 +315,7 @@ public struct AIAssistStatusPayload: Codable, Equatable, Sendable {
 
 /// Resolves the device's true preferred OS/app language for adaptive Smart Translation UX:
 /// - English (`en*`): Smart Translation module is hidden.
-/// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`), Thai (`th`), Italian (`it`), Polish (`pl`) & Arabic (`ar`): native localized menu.
+/// - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`), Thai (`th`), Italian (`it`), Polish (`pl`), Arabic (`ar`), Ukrainian (`uk`), Hebrew (`he`) & Malay (`ms`): native localized menu.
 /// - All other non-English languages (e.g. `nl`, `sv`): English menu dynamically naming the user's language.
 public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
     public enum Kind: Equatable, Sendable {
@@ -336,6 +336,9 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
         case italian
         case polish
         case arabic
+        case ukrainian
+        case hebrew
+        case malay
         case otherNonEnglish
     }
 
@@ -403,6 +406,15 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
         if lower == "ar" || lower.hasPrefix("ar-") {
             return DeviceTitleTargetLanguage(kind: .arabic, bcp47Tag: "ar", englishDisplayName: "Arabic")
         }
+        if lower == "uk" || lower.hasPrefix("uk-") {
+            return DeviceTitleTargetLanguage(kind: .ukrainian, bcp47Tag: "uk", englishDisplayName: "Ukrainian")
+        }
+        if lower == "he" || lower.hasPrefix("he-") || lower == "iw" || lower.hasPrefix("iw-") {
+            return DeviceTitleTargetLanguage(kind: .hebrew, bcp47Tag: "he", englishDisplayName: "Hebrew")
+        }
+        if lower == "ms" || lower.hasPrefix("ms-") {
+            return DeviceTitleTargetLanguage(kind: .malay, bcp47Tag: "ms", englishDisplayName: "Malay")
+        }
 
         let baseCode = lower.split(separator: "-").first.map(String.init) ?? lower
         let englishLocale = Locale(identifier: "en")
@@ -414,7 +426,7 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
     }
 }
 
-/// Canonical 17-language UI locale resolver aligned with the cross-platform wire contract:
+/// Canonical 20-language UI locale resolver aligned with the cross-platform wire contract:
 /// - `zh-Hant` / `zh-TW` / `zh-HK` / `zh-MO` -> `.zhHant`
 /// - `zh-Hans` / `zh-CN` / `zh-SG` / bare `zh` -> `.zhHans`
 /// - `ja*` -> `.ja`
@@ -431,6 +443,9 @@ public nonisolated struct DeviceTitleTargetLanguage: Equatable, Sendable {
 /// - `it*` -> `.it`
 /// - `pl*` -> `.pl`
 /// - `ar*` -> `.ar`
+/// - `uk*` -> `.uk`
+/// - `he*` / `iw*` -> `.he`
+/// - `ms*` -> `.ms`
 /// - others -> `.en`
 public enum AppUILanguage: String, Equatable, Sendable {
     case zhHans = "zh-Hans"
@@ -450,6 +465,9 @@ public enum AppUILanguage: String, Equatable, Sendable {
     case it = "it"
     case pl = "pl"
     case ar = "ar"
+    case uk = "uk"
+    case he = "he"
+    case ms = "ms"
 
     public static func resolve(from rawCode: String) -> AppUILanguage {
         let lower = rawCode
@@ -508,6 +526,15 @@ public enum AppUILanguage: String, Equatable, Sendable {
         if lower == "ar" || lower.hasPrefix("ar-") {
             return .ar
         }
+        if lower == "uk" || lower.hasPrefix("uk-") {
+            return .uk
+        }
+        if lower == "he" || lower.hasPrefix("he-") || lower == "iw" || lower.hasPrefix("iw-") {
+            return .he
+        }
+        if lower == "ms" || lower.hasPrefix("ms-") {
+            return .ms
+        }
         return .en
     }
 
@@ -527,13 +554,17 @@ public enum AppUILanguage: String, Equatable, Sendable {
     }
 
     public var isRTL: Bool {
-        self == .ar
+        self == .ar || self == .he
     }
 
-    /// Returns a `Locale` enforcing Western Arabic numerals (`0-9`) when Arabic (`ar`) is active,
-    /// leaving all 16 LTR locales completely unchanged.
+    /// Returns a `Locale` enforcing Western Arabic numerals (`0-9`) when an RTL locale (`ar` / `he`) is active
+    /// while preserving that locale's translations, leaving all 18 LTR locales completely unchanged.
     public static var westernDigitLocale: Locale {
-        current == .ar ? Locale(identifier: "ar-u-nu-latn") : Locale.current
+        switch current {
+        case .ar: return Locale(identifier: "ar-u-nu-latn")
+        case .he: return Locale(identifier: "he-u-nu-latn")
+        default: return Locale.current
+        }
     }
 
     public static func formatPercent(_ value: Double, decimals: Int = 0) -> String {
@@ -1314,6 +1345,7 @@ public final class AIAssistManager {
         var cyrillicCount = 0
         var thaiCount = 0
         var arabicCount = 0
+        var hebrewCount = 0
         var latinCount = 0
         var otherForeignCount = 0
         for scalar in proseOnly.unicodeScalars {
@@ -1330,10 +1362,10 @@ public final class AIAssistManager {
                 thaiCount += 1
             } else if (0x0600...0x06FF).contains(v) || (0x0750...0x077F).contains(v) || (0x08A0...0x08FF).contains(v) {
                 arabicCount += 1
+            } else if (0x0590...0x05FF).contains(v) {
+                hebrewCount += 1
             } else if (0x41...0x5A).contains(v) || (0x61...0x7A).contains(v) {
                 latinCount += 1
-            } else if (0x0590...0x05FF).contains(v) {
-                otherForeignCount += 1
             }
         }
 
@@ -1342,7 +1374,7 @@ public final class AIAssistManager {
             return false
         case .simplifiedChinese, .traditionalChinese:
             // Check Kana and other foreign scripts BEFORE Han ratio so Japanese with Kanji is translated.
-            if kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3 {
+            if kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3 {
                 return true
             }
             if hanCount > 0 && hanCount * 3 >= (hanCount + latinCount) {
@@ -1353,7 +1385,7 @@ public final class AIAssistManager {
             }
             return latinCount >= 4
         case .japanese:
-            if hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3 {
+            if hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3 {
                 return true
             }
             if kanaCount >= 2 && ((kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
@@ -1361,15 +1393,15 @@ public final class AIAssistManager {
             }
             return latinCount >= 4 || hanCount >= 2
         case .korean:
-            if kanaCount >= 2 || hanCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3 {
+            if kanaCount >= 2 || hanCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3 {
                 return true
             }
             if hangulCount >= 2 && (hangulCount * 3 >= (hangulCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
                 return false
             }
             return latinCount >= 4
-        case .russian:
-            if kanaCount >= 2 || hanCount >= 2 || hangulCount >= 2 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3 {
+        case .russian, .ukrainian:
+            if kanaCount >= 2 || hanCount >= 2 || hangulCount >= 2 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3 {
                 return true
             }
             if cyrillicCount >= 2 && (cyrillicCount * 3 >= (cyrillicCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
@@ -1377,7 +1409,7 @@ public final class AIAssistManager {
             }
             return latinCount >= 4
         case .thai:
-            if kanaCount >= 2 || hanCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3 {
+            if kanaCount >= 2 || hanCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3 {
                 return true
             }
             if thaiCount >= 2 && (thaiCount * 3 >= (thaiCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
@@ -1385,15 +1417,23 @@ public final class AIAssistManager {
             }
             return latinCount >= 4
         case .arabic:
-            if kanaCount >= 2 || hanCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || otherForeignCount >= 3 {
+            if kanaCount >= 2 || hanCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3 {
                 return true
             }
             if arabicCount >= 2 && (arabicCount * 3 >= (arabicCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
                 return false
             }
             return latinCount >= 4
-        case .turkish, .vietnamese, .brazilianPortuguese, .spanish, .german, .french, .indonesian, .italian, .polish, .otherNonEnglish:
-            return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3
+        case .hebrew:
+            if kanaCount >= 2 || hanCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3 {
+                return true
+            }
+            if hebrewCount >= 2 && (hebrewCount * 3 >= (hebrewCount + latinCount) || !hasEnglishGlueWords(proseOnly)) {
+                return false
+            }
+            return latinCount >= 4
+        case .turkish, .vietnamese, .brazilianPortuguese, .spanish, .german, .french, .indonesian, .italian, .polish, .malay, .otherNonEnglish:
+            return latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3
         }
     }
 

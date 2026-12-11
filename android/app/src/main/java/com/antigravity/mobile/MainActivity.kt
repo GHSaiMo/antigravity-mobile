@@ -350,7 +350,7 @@ class MainActivity : ComponentActivity() {
             val appLanguage by prefs.appLanguageFlow.collectAsState()
             val currentLangPref by L10n.currentLangFlow.collectAsState()
             val appLang = remember(appLanguage, currentLangPref) { L10n.currentLang }
-            val layoutDirection = if (appLang == L10n.AppLang.AR) LayoutDirection.Rtl else LayoutDirection.Ltr
+            val layoutDirection = if (L10n.isRtl(appLang)) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             AntigravityTheme(themeMode = themeMode) {
                 val navController = rememberNavController()

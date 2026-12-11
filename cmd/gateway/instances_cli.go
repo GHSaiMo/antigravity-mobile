@@ -327,7 +327,7 @@ func collectInstance(profile, active string, deps instancesDeps) cliInstance {
 }
 
 func printInstancesHelp(w io.Writer) {
-	_, _ = fmt.Fprint(w, i18n.T17(
+	_, _ = fmt.Fprint(w, i18n.T20(
 		"用法: mgy instances [--json]\n\n列出本机所有 Multigravity 实例（默认实例、~/.multigravity/profiles 与 ParaGravity 分身），显示各自网关端口、运行状态与绑定的 Antigravity 数据目录。只读本地文件，不联网，不读取令牌。\n",
 		"用法: mgy instances [--json]\n\n列出本機所有 Multigravity 實例（預設實例、~/.multigravity/profiles 與 ParaGravity 分身），顯示各自閘道連接埠、執行狀態與綁定的 Antigravity 資料目錄。僅讀取本機檔案，不連網，不讀取權杖。\n",
 		"Usage: mgy instances [--json]\n\nList every local Multigravity instance (default, ~/.multigravity/profiles, and ParaGravity profiles) with its gateway port, running state, and bound Antigravity data directory. Reads local files only: no network, no tokens.\n",
@@ -345,17 +345,20 @@ func printInstancesHelp(w io.Writer) {
 		"Uso: mgy instances [--json]\n\nElenca tutte le istanze locali di Multigravity (predefinita, ~/.multigravity/profiles e profili ParaGravity) con porta del gateway, stato di esecuzione e directory dati Antigravity associata. Legge solo file locali: nessuna rete, nessun Token.\n",
 		"Użycie: mgy instances [--json]\n\nWyświetla wszystkie lokalne instancje Multigravity (domyślną, ~/.multigravity/profiles oraz profile ParaGravity) wraz z portem bramy, stanem działania i przypisanym katalogiem danych Antigravity. Odczytuje tylko pliki lokalne: bez sieci i bez Tokenów.\n",
 		"الاستخدام: mgy instances [--json]\n\nعرض جميع نسخ Multigravity المحلية (الافتراضية و~/.multigravity/profiles وملفات ParaGravity) مع منفذ البوابة وحالة التشغيل ومجلد بيانات Antigravity المرتبط. يقرأ الملفات المحلية فقط: بلا شبكة وبلا Token.\n",
+		"Використання: mgy instances [--json]\n\nПоказує всі локальні екземпляри Multigravity (типовий, ~/.multigravity/profiles і профілі ParaGravity) з портом шлюзу, станом роботи та прив'язаним каталогом даних Antigravity. Читає лише локальні файли: без мережі та без токенів.\n",
+		"שימוש: mgy instances [--json]\n\nמציג את כל מופעי Multigravity המקומיים (ברירת מחדל, ~/.multigravity/profiles ופרופילי ParaGravity) עם פורט השער, מצב ההפעלה ותיקיית הנתונים המקושרת של Antigravity. קורא קבצים מקומיים בלבד: ללא רשת וללא טוקנים.\n",
+		"Penggunaan: mgy instances [--json]\n\nMenyenaraikan semua tika Multigravity tempatan (lalai, ~/.multigravity/profiles dan profil ParaGravity) berserta port get laluan, status berjalan dan direktori data Antigravity yang dipautkan. Hanya membaca fail tempatan: tiada rangkaian, tiada token.\n",
 	))
 }
 
 func instancesStateLabel(state string) string {
 	switch state {
 	case "running":
-		return i18n.T17("🟢 运行中", "🟢 執行中", "🟢 running", "🟢 稼働中", "🟢 çalışıyor", "🟢 đang chạy", "🟢 실행 중", "🟢 em execução", "🟢 работает", "🟢 activo", "🟢 läuft", "🟢 actif", "🟢 berjalan", "🟢 กำลังทำงาน", "🟢 in esecuzione", "🟢 działa", "🟢 قيد التشغيل")
+		return i18n.T20("🟢 运行中", "🟢 執行中", "🟢 running", "🟢 稼働中", "🟢 çalışıyor", "🟢 đang chạy", "🟢 실행 중", "🟢 em execução", "🟢 работает", "🟢 activo", "🟢 läuft", "🟢 actif", "🟢 berjalan", "🟢 กำลังทำงาน", "🟢 in esecuzione", "🟢 działa", "🟢 قيد التشغيل", "🟢 працює", "🟢 פועל", "🟢 berjalan")
 	case "unresolved":
-		return i18n.T17("🟡 未绑定", "🟡 未綁定", "🟡 unbound", "🟡 未設定", "🟡 bağlı değil", "🟡 chưa gắn", "🟡 미연결", "🟡 não vinculado", "🟡 не привязан", "🟡 sin vincular", "🟡 nicht gebunden", "🟡 non lié", "🟡 belum terhubung", "🟡 ยังไม่ผูก", "🟡 non associato", "🟡 nieprzypisany", "🟡 غير مرتبط")
+		return i18n.T20("🟡 未绑定", "🟡 未綁定", "🟡 unbound", "🟡 未設定", "🟡 bağlı değil", "🟡 chưa gắn", "🟡 미연결", "🟡 não vinculado", "🟡 не привязан", "🟡 sin vincular", "🟡 nicht gebunden", "🟡 non lié", "🟡 belum terhubung", "🟡 ยังไม่ผูก", "🟡 non associato", "🟡 nieprzypisany", "🟡 غير مرتبط", "🟡 не прив'язано", "🟡 לא מקושר", "🟡 tidak dipautkan")
 	default:
-		return i18n.T17("⚪ 未运行", "⚪ 未執行", "⚪ stopped", "⚪ 停止中", "⚪ durdu", "⚪ đã dừng", "⚪ 중지됨", "⚪ parado", "⚪ остановлен", "⚪ detenido", "⚪ gestoppt", "⚪ arrêté", "⚪ berhenti", "⚪ หยุดอยู่", "⚪ fermo", "⚪ zatrzymany", "⚪ متوقف")
+		return i18n.T20("⚪ 未运行", "⚪ 未執行", "⚪ stopped", "⚪ 停止中", "⚪ durdu", "⚪ đã dừng", "⚪ 중지됨", "⚪ parado", "⚪ остановлен", "⚪ detenido", "⚪ gestoppt", "⚪ arrêté", "⚪ berhenti", "⚪ หยุดอยู่", "⚪ fermo", "⚪ zatrzymany", "⚪ متوقف", "⚪ зупинено", "⚪ נעצר", "⚪ dihentikan")
 	}
 }
 
@@ -375,7 +378,7 @@ func instancesPortText(g cliInstanceGateway) string {
 
 func printInstancesHuman(w io.Writer, d cliInstancesData) {
 	_, _ = fmt.Fprintln(w)
-	_, _ = fmt.Fprintln(w, i18n.T17(
+	_, _ = fmt.Fprintln(w, i18n.T20(
 		"🧭 Multigravity (mgy) 本机实例",
 		"🧭 Multigravity (mgy) 本機實例",
 		"🧭 Multigravity (mgy) Local Instances",
@@ -393,6 +396,9 @@ func printInstancesHuman(w io.Writer, d cliInstancesData) {
 		"🧭 Istanze locali Multigravity (mgy)",
 		"🧭 Lokalne instancje Multigravity (mgy)",
 		"🧭 نسخ Multigravity (mgy) المحلية",
+		"🧭 Локальні екземпляри Multigravity (mgy)",
+		"🧭 מופעי Multigravity (mgy) מקומיים",
+		"🧭 Tika Tempatan Multigravity (mgy)",
 	))
 	_, _ = fmt.Fprintln(w, "--------------------------------------------------")
 	for _, inst := range d.Instances {

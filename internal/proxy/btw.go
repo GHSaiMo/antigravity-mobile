@@ -717,9 +717,9 @@ func formatBtwPromptForLang(question, quote, lang string) string {
 	}
 	quoted := strings.Join(lines, "\n")
 	if q == "" {
-		return i18n.T17For(l, "请解释以下内容：\n", "請解釋以下內容：\n", "Please explain the following:\n", "以下の内容を説明してください：\n", "Lütfen aşağıdakini açıklayın:\n", "Vui lòng giải thích nội dung sau:\n", "다음 내용을 설명해 주세요:\n", "Por favor, explique o seguinte:\n", "Пожалуйста, объясните следующее:\n", "Por favor, explica lo siguiente:\n", "Bitte erkläre Folgendes:\n", "Veuillez expliquer ce qui suit :\n", "Tolong jelaskan hal berikut:\n", "โปรดอธิบายเนื้อหาต่อไปนี้:\n", "Spiega quanto segue:\n", "Wyjaśnij poniższą treść:\n", "يرجى شرح ما يلي:\n") + quoted
+		return i18n.T20For(l, "请解释以下内容：\n", "請解釋以下內容：\n", "Please explain the following:\n", "以下の内容を説明してください：\n", "Lütfen aşağıdakini açıklayın:\n", "Vui lòng giải thích nội dung sau:\n", "다음 내용을 설명해 주세요:\n", "Por favor, explique o seguinte:\n", "Пожалуйста, объясните следующее:\n", "Por favor, explica lo siguiente:\n", "Bitte erkläre Folgendes:\n", "Veuillez expliquer ce qui suit :\n", "Tolong jelaskan hal berikut:\n", "โปรดอธิบายเนื้อหาต่อไปนี้:\n", "Spiega quanto segue:\n", "Wyjaśnij poniższą treść:\n", "يرجى شرح ما يلي:\n", "Будь ласка, поясніть наступне:\n", "אנא הסבר את הדברים הבאים:\n", "Sila terangkan perkara berikut:\n") + quoted
 	}
-	return i18n.T17For(l, "关于以下内容：\n", "關於以下內容：\n", "Regarding the following:\n", "以下の内容について：\n", "Aşağıdaki hakkında:\n", "Về nội dung sau:\n", "다음 내용에 대해:\n", "Sobre o seguinte:\n", "По поводу следующего:\n", "Con respecto a lo siguiente:\n", "Zu Folgendem:\n", "À propos de ce qui suit :\n", "Mengenai hal berikut:\n", "เกี่ยวกับเนื้อหาต่อไปนี้:\n", "Riguardo a quanto segue:\n", "W odniesieniu do poniższej treści:\n", "بخصوص ما يلي:\n") + quoted + "\n\n" + q
+	return i18n.T20For(l, "关于以下内容：\n", "關於以下內容：\n", "Regarding the following:\n", "以下の内容について：\n", "Aşağıdaki hakkında:\n", "Về nội dung sau:\n", "다음 내용에 대해:\n", "Sobre o seguinte:\n", "По поводу следующего:\n", "Con respecto a lo siguiente:\n", "Zu Folgendem:\n", "À propos de ce qui suit :\n", "Mengenai hal berikut:\n", "เกี่ยวกับเนื้อหาต่อไปนี้:\n", "Riguardo a quanto segue:\n", "W odniesieniu do poniższej treści:\n", "بخصوص ما يلي:\n", "Щодо наступного:\n", "לגבי הדברים הבאים:\n", "Berkenaan perkara berikut:\n") + quoted + "\n\n" + q
 }
 
 func formatBtwInsertText(cascadeID, title, question, answer string) string {
@@ -1382,7 +1382,7 @@ func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
 	if port > 0 {
 		if rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(r.Context(), sideID, port, token, 1500*time.Millisecond); err == nil && rawResp != nil {
 			if rawResp.Status == "CASCADE_RUN_STATUS_RUNNING" {
-				writeRPCError(w, http.StatusConflict, i18n.T17For(
+				writeRPCError(w, http.StatusConflict, i18n.T20For(
 					i18n.ResolveLang(resolveRequestUILang(r)),
 					"旁路对话正在生成中，请等待完成后再转为独立对话",
 					"旁路對話正在生成中，請等待完成後再轉為獨立對話",
@@ -1401,6 +1401,9 @@ func (p *Proxy) handleBtwPromote(w http.ResponseWriter, r *http.Request) {
 					"Impossibile convertire in conversazione autonoma mentre la domanda a parte è in esecuzione",
 					"Nie można przekształcić w osobną rozmowę, gdy pytanie poboczne nadal działa",
 					"لا يمكن المتابعة كمحادثة جديدة بينما لا يزال السؤال الجانبي قيد التشغيل",
+					"Неможливо продовжити як окрему розмову, поки побічне запитання ще виконується",
+					"לא ניתן להמשיך כשיחה חדשה בזמן ששאלת הצד עדיין רצה",
+					"Tidak dapat diteruskan sebagai perbualan baharu semasa soalan sampingan masih berjalan",
 				))
 				return
 			}
@@ -1880,11 +1883,11 @@ func formatSideQuestionCards(parentID string, entries []BtwSideQuestionEntry, al
 
 func isDefaultSideQuestionTitle(title string) bool {
 	t := strings.TrimSpace(title)
-	return t == "" || t == "旁路提问" || t == "旁路提問" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || t == "Yan soru" || t == "Yan Soru" || t == "Hỏi nhanh nhánh phụ" || t == "사이드 질문" || t == "Pergunta paralela" || strings.EqualFold(t, "Side question") || strings.EqualFold(t, "Боковой вопрос") || strings.EqualFold(t, "Pregunta paralela") || strings.EqualFold(t, "Nebenfrage") || strings.EqualFold(t, "Question annexe") || strings.EqualFold(t, "Pertanyaan sampingan") || t == "คำถามแยก" || strings.EqualFold(t, "Domanda a latere") || strings.EqualFold(t, "Pytanie poboczne") || t == "سؤال جانبي"
+	return t == "" || t == "旁路提问" || t == "旁路提問" || t == "旁路快问" || t == "旁路快問" || t == "サイド質問" || t == "Yan soru" || t == "Yan Soru" || t == "Hỏi nhanh nhánh phụ" || t == "사이드 질문" || t == "Pergunta paralela" || strings.EqualFold(t, "Side question") || strings.EqualFold(t, "Боковой вопрос") || strings.EqualFold(t, "Pregunta paralela") || strings.EqualFold(t, "Nebenfrage") || strings.EqualFold(t, "Question annexe") || strings.EqualFold(t, "Pertanyaan sampingan") || t == "คำถามแยก" || strings.EqualFold(t, "Domanda a latere") || strings.EqualFold(t, "Pytanie poboczne") || t == "سؤال جانبي" || strings.EqualFold(t, "Побічне запитання") || t == "שאלת צד" || strings.EqualFold(t, "Soalan sampingan")
 }
 
 func defaultSideQuestionTitleForLang(lang string) string {
-	return i18n.T17For(i18n.ResolveLang(lang), "旁路提问", "旁路提問", "Side question", "サイド質問", "Yan soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta paralela", "Боковой вопрос", "Pregunta paralela", "Nebenfrage", "Question annexe", "Pertanyaan sampingan", "คำถามแยก", "Domanda a latere", "Pytanie poboczne", "سؤال جانبي")
+	return i18n.T20For(i18n.ResolveLang(lang), "旁路提问", "旁路提問", "Side question", "サイド質問", "Yan soru", "Hỏi nhanh nhánh phụ", "사이드 질문", "Pergunta paralela", "Боковой вопрос", "Pregunta paralela", "Nebenfrage", "Question annexe", "Pertanyaan sampingan", "คำถามแยก", "Domanda a latere", "Pytanie poboczne", "سؤال جانبي", "Побічне запитання", "שאלת צד", "Soalan sampingan")
 }
 func resolveSideQuestionAnchorMessageID(allMessages []CascadeMessageItem, forkStepIndex int) string {
 	if len(allMessages) == 0 {

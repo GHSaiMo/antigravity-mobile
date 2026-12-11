@@ -352,7 +352,7 @@ func PatchMainJS(data []byte) []byte {
 	return data
 }
 
-// LocalizeMainJSForLang applies PatchMainJS and optional static UI localization for lang ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar").
+// LocalizeMainJSForLang applies PatchMainJS and optional static UI localization for lang ("zh" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar" | "uk" | "he" | "ms").
 // English ("en") returns patched native upstream English without text rewriting.
 func LocalizeMainJSForLang(data []byte, lang string) []byte {
 	data = PatchMainJS(data)
@@ -409,6 +409,15 @@ func LocalizeMainJSForLang(data []byte, lang string) []byte {
 	case i18n.LangAr:
 		data = applyL10nPatchesAr(data)
 		return translateStringLiteralsAr(data)
+	case i18n.LangUk:
+		data = applyL10nPatchesUk(data)
+		return translateStringLiteralsUk(data)
+	case i18n.LangHe:
+		data = applyL10nPatchesHe(data)
+		return translateStringLiteralsHe(data)
+	case i18n.LangMs:
+		data = applyL10nPatchesMs(data)
+		return translateStringLiteralsMs(data)
 	default:
 		return data
 	}

@@ -7055,6 +7055,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Azione richiesta"
         case .pl: return "Wymagana akcja"
         case .ar: return "إجراء مطلوب"
+        case .uk: return "Потрібна дія"
+        case .he: return "נדרשת פעולה"
+        case .ms: return "Tindakan diperlukan"
         case .en: return "Action required"
         }
     }
@@ -7077,6 +7080,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Azione"
         case .pl: return "Akcja"
         case .ar: return "إجراء"
+        case .uk: return "Дія"
+        case .he: return "פעולה"
+        case .ms: return "Tindakan"
         case .en: return "Action"
         }
     }
@@ -7099,6 +7105,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Errore"
         case .pl: return "Błąd"
         case .ar: return "خطأ"
+        case .uk: return "Помилка"
+        case .he: return "שגיאה"
+        case .ms: return "Ralat"
         case .en: return "Error"
         }
     }
@@ -7121,6 +7130,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "In corso"
         case .pl: return "W toku"
         case .ar: return "قيد العمل"
+        case .uk: return "Працює"
+        case .he: return "בעבודה"
+        case .ms: return "Sedang bekerja"
         case .en: return "Working"
         }
     }
@@ -7143,6 +7155,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Comando"
         case .pl: return "Polecenie"
         case .ar: return "تنفيذ أمر"
+        case .uk: return "Виконує команду"
+        case .he: return "מריץ פקודה"
+        case .ms: return "Menjalankan arahan"
         case .en: return "Running command"
         }
     }
@@ -7164,6 +7179,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "BOZZA"
         case .pl: return "SZKIC"
         case .ar: return "مسودة"
+        case .uk: return "ЧЕРНЕТКА"
+        case .he: return "טיוטה"
+        case .ms: return "DRAF"
         case .en: return "DRAFT"
         }
     }
@@ -7185,6 +7203,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Ignorato"
         case .pl: return "Zignorowano"
         case .ar: return "مُتجاهَل"
+        case .uk: return "Ігноровано"
+        case .he: return "התעלמת"
+        case .ms: return "Diabaikan"
         case .en: return "Ignored"
         }
     }
@@ -7206,6 +7227,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Fermato"
         case .pl: return "Zatrzymano"
         case .ar: return "متوقف"
+        case .uk: return "Зупинено"
+        case .he: return "נעצר"
+        case .ms: return "Dihentikan"
         case .en: return "Stopped"
         }
     }
@@ -7228,6 +7252,9 @@ fileprivate enum ConversationStatusBadgeStrings {
         case .it: return "Coda \(count)"
         case .pl: return "Kolejka \(count)"
         case .ar: return "انتظار \(count)"
+        case .uk: return "Черга \(count)"
+        case .he: return "תור \(count)"
+        case .ms: return "Barisan \(count)"
         case .en: return "Queue \(count)"
         }
     }
@@ -7252,6 +7279,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .it: return "Approva"
             case .pl: return "Zatwierdź"
             case .ar: return "موافقة"
+            case .uk: return "Схвалити"
+            case .he: return "אישור"
+            case .ms: return "Luluskan"
             case .en: return "Approve"
             }
         case "question":
@@ -7271,6 +7301,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .it: return "Domanda"
             case .pl: return "Pytanie"
             case .ar: return "سؤال"
+            case .uk: return "Питання"
+            case .he: return "שאלה"
+            case .ms: return "Soalan"
             case .en: return "Question"
             }
         case "proceed":
@@ -7291,6 +7324,9 @@ fileprivate enum ConversationStatusBadgeStrings {
             case .it: return short ? "Piano" : "Rivedi piano"
             case .pl: return short ? "Plan" : "Przejrzyj plan"
             case .ar: return short ? "الخطة" : "مراجعة الخطة"
+            case .uk: return short ? "План" : "Огляд плану"
+            case .he: return short ? "תוכנית" : "בדיקת תוכנית"
+            case .ms: return short ? "Pelan" : "Semak Pelan"
             case .en: return "Review Plan"
             }
         default:

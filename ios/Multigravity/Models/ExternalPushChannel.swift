@@ -179,7 +179,7 @@ public nonisolated enum ExternalPushClickMode: String, CaseIterable, Identifiabl
     }
 }
 
-/// 通知语言可选项（留空表示跟随网关默认 + 17 个原生语种）。
+/// 通知语言可选项（留空表示跟随网关默认 + 20 个原生语种）。
 public nonisolated struct ExternalPushLanguageOption: Identifiable, Hashable, Sendable {
     public let code: String
     public let nativeName: String
@@ -195,7 +195,7 @@ public nonisolated struct ExternalPushLanguageOption: Identifiable, Hashable, Se
         ("ko", "한국어"), ("tr", "Türkçe"), ("vi", "Tiếng Việt"), ("pt-BR", "Português"),
         ("ru", "Русский"), ("es", "Español"), ("de", "Deutsch"), ("fr", "Français"),
         ("id", "Bahasa Indonesia"), ("th", "ไทย"), ("it", "Italiano"), ("pl", "Polski"),
-        ("ar", "العربية"),
+        ("ar", "العربية"), ("uk", "Українська"), ("he", "עברית"), ("ms", "Bahasa Melayu"),
     ]
     private static let allowedCodes: Set<String> = Set([""] + rawLangPairs.map(\.0))
 
@@ -213,6 +213,7 @@ public nonisolated struct ExternalPushLanguageOption: Identifiable, Hashable, Se
         if lower == "zh-cn" || lower == "zh-hans" || lower == "zh" { return "zh" }
         if lower == "zh-hant" || lower == "zh-tw" || lower == "zh-hk" || lower == "zh-mo" { return "zh-Hant" }
         if lower == "pt-br" || lower == "pt" { return "pt-BR" }
+        if lower == "iw" || lower.hasPrefix("iw-") { return "he" }
         if allowedCodes.contains(cleaned) { return cleaned }
         return allowedCodes.contains(lower) ? lower : ""
     }

@@ -80,6 +80,9 @@
     if (low === "it" || low.startsWith("it-")) return "it";
     if (low === "pl" || low.startsWith("pl-")) return "pl";
     if (low === "ar" || low.startsWith("ar-") || low === "ara" || low === "arabic") return "ar";
+    if (low === "uk" || low.startsWith("uk-") || low === "ukr" || low === "ukrainian") return "uk";
+    if (low === "he" || low.startsWith("he-") || low === "iw" || low.startsWith("iw-") || low === "heb" || low === "hebrew") return "he";
+    if (low === "ms" || low.startsWith("ms-") || low === "msa" || low === "may" || low === "malay" || low === "zsm" || low.startsWith("zsm-")) return "ms";
     return "system";
   }
 

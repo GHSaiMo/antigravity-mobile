@@ -33,6 +33,9 @@
       if (s === "it" || s.indexOf("it-") === 0) return "it";
       if (s === "pl" || s.indexOf("pl-") === 0) return "pl";
       if (s === "ar" || s.indexOf("ar-") === 0 || s === "ara" || s === "arabic") return "ar";
+      if (s === "uk" || s.indexOf("uk-") === 0 || s === "ukr" || s === "ukrainian") return "uk";
+      if (s === "he" || s.indexOf("he-") === 0 || s === "iw" || s.indexOf("iw-") === 0 || s === "heb" || s === "hebrew") return "he";
+      if (s === "ms" || s.indexOf("ms-") === 0 || s === "msa" || s === "may" || s === "malay" || s === "zsm" || s.indexOf("zsm-") === 0) return "ms";
       if (s === "en" || s.indexOf("en-") === 0) return "en";
       return null;
     };
@@ -50,7 +53,7 @@
     }
     document.documentElement.setAttribute("lang", lang);
     document.documentElement.setAttribute("data-lang", lang);
-    var dir = lang === "ar" ? "rtl" : "ltr";
+    var dir = (lang === "ar" || lang === "he") ? "rtl" : "ltr";
     document.documentElement.dir = dir;
     document.documentElement.setAttribute("dir", dir);
     var manifestLink = document.querySelector('link[rel="manifest"]');
@@ -72,6 +75,9 @@
         it: "/manifest-it.json",
         pl: "/manifest-pl.json",
         ar: "/manifest-ar.json",
+        uk: "/manifest-uk.json",
+        he: "/manifest-he.json",
+        ms: "/manifest-ms.json",
         en: "/manifest-en.json"
       };
       manifestLink.setAttribute("href", manifestMap[lang] || "/manifest-en.json");
@@ -79,7 +85,7 @@
     if (lang !== "zh-CN" && typeof fetch === "function") {
       window.__mgyI18nPreload = window.__mgyI18nPreload || {};
       if (!window.__mgyI18nPreload[lang]) {
-        window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=19", { credentials: "same-origin" })
+        window.__mgyI18nPreload[lang] = fetch("/i18n/" + encodeURIComponent(lang) + ".json?v=20", { credentials: "same-origin" })
           .then(function (r) { return r && r.ok ? r.json() : null; })
           .catch(function () { return null; });
       }

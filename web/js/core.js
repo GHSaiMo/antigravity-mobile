@@ -141,12 +141,12 @@ const sessionStepsLRU = [];
 // Keeps secondary modal/feature JS (~400 KB raw) off the critical boot path while
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
-  cockpit: "/js/cockpit.js?v=63",
+  cockpit: "/js/cockpit.js?v=64",
   phase4: "/js/phase4.js?v=11",
   workflows: "/js/workflows.js?v=4",
-  hub_devices: "/js/shared/hub_devices.js?v=4",
-  share_card: "/js/shared/share_card.js?v=4",
-  git: "/js/git.js?v=16",
+  hub_devices: "/js/shared/hub_devices.js?v=5",
+  share_card: "/js/shared/share_card.js?v=5",
+  git: "/js/git.js?v=17",
   changes: "/js/changes.js?v=4",
   scan: "/js/scan.js?v=3",
   revert_sheet: "/js/shared/revert_sheet.js?v=4",

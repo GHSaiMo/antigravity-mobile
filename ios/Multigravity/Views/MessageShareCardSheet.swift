@@ -660,13 +660,14 @@ struct MessageShareCardSheet: View {
         )
 
         let isRTL = AppSettings.shared.isRTLLanguage
+        let rtlLocale = AppSettings.shared.rtlWesternDigitsLocale
         let renderer = ImageRenderer(
             content: card
                 .environment(\.currentCascadeId, currentCascadeId)
                 .environment(\.shareCardThemeID, theme.preset.storageKey)
                 .environment(\.shareCardUseNord, theme.preset.id == "nord")
                 .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
-                .applyingArabicWesternDigitsLocale(isRTL)
+                .applyingRTLWesternDigitsLocale(rtlLocale)
         )
         renderer.isOpaque = true
         var scale = max(displayScale, 2)

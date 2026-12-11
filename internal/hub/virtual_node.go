@@ -355,11 +355,11 @@ func (s *virtualPushRelaySender) Send(_ context.Context, payload notifier.PushPa
 		Meta:      payload.Meta.Clone(),
 	}
 	if payload.Localize != nil {
-		ev.Localized = make(map[string][2]string, 17)
+		ev.Localized = make(map[string][2]string, 20)
 		for _, lang := range []string{
 			i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr,
 			i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs,
-			i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr,
+			i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs,
 		} {
 			t, b := payload.Localize(lang)
 			ev.Localized[lang] = [2]string{t, b}

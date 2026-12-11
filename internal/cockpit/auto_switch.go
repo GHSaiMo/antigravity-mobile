@@ -535,6 +535,15 @@ func buildAutoSwitchAlert(lang, bucketKey, fromEmail, toEmail string, toRemPct f
 		case i18n.LangAr:
 			return fmt.Sprintf("تم تبديل الحساب تلقائياً · %s", bucketTitle),
 				fmt.Sprintf("انخفضت حصة %s دون الحد المحدد؛ تم التبديل بسلاسة إلى %s عند الخمول (المتبقي %.0f%%).", fromEmail, toEmail, toRemPct)
+		case i18n.LangUk:
+			return fmt.Sprintf("Обліковий запис автоматично перемкнено · %s", bucketTitle),
+				fmt.Sprintf("Квота %s знизилася нижче порога; під час простою виконано перемикання на %s (залишилося %.0f%%).", fromEmail, toEmail, toRemPct)
+		case i18n.LangHe:
+			return fmt.Sprintf("החשבון הוחלף אוטומטית · %s", bucketTitle),
+				fmt.Sprintf("המכסה של %s ירדה מתחת לסף; בוצע מעבר חלק אל %s במצב המתנה (נותרו %.0f%%).", fromEmail, toEmail, toRemPct)
+		case i18n.LangMs:
+			return fmt.Sprintf("Akaun ditukar secara automatik · %s", bucketTitle),
+				fmt.Sprintf("Kuota %s jatuh di bawah ambang; ditukar secara automatik kepada %s semasa melahu (baki %.0f%%).", fromEmail, toEmail, toRemPct)
 		default:
 			return fmt.Sprintf("Switched Account · %s", bucketTitle),
 				fmt.Sprintf("Quota dropped below threshold on %s; switched cleanly to %s (%.0f%% remaining).", fromEmail, toEmail, toRemPct)

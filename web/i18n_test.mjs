@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const i18nSource = fs.readFileSync(path.join(__dirname, "js/i18n.js"), "utf8");
 const i18nDir = path.join(__dirname, "i18n");
-const PACK_LANGS = ["en", "ja", "zh-Hant", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar"];
+const PACK_LANGS = ["en", "ja", "zh-Hant", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms"];
 
 function readPackRaw(lang) {
   return fs.readFileSync(path.join(i18nDir, `${lang}.json`), "utf8");
@@ -119,16 +119,17 @@ function loadI18nInBrowserSandbox({ navigatorLanguages = ["en-US"], savedLang = 
   };
 }
 
-test("web/i18n/{tr,vi,ko,pt-BR,ru,es,de,fr,id,th,it,pl,ar}.json have 100% key parity with en.json and clean placeholders", () => {
+test("web/i18n/{tr,vi,ko,pt-BR,ru,es,de,fr,id,th,it,pl,ar,uk,he,ms}.json have 100% key parity with en.json and clean placeholders", () => {
   const enPack = readPackJson("en");
   const enKeys = Object.keys(enPack.dict);
 
   const CJK_RE = /[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
   const EASTERN_ARABIC_DIGITS_RE = /[\u0660-\u0669\u06f0-\u06f9]/;
-  const FORBIDDEN_RE = /(反代|封号|封號|reverse[\s-]*proxy|ters\s*proxy|proxy\s*ngược|역방향\s*프록시|proxy\s*reverso|обратн(?:ый|ого)\s*прокси|proxy\s*inverso|proxy\s*invers|odwrotne\s*proxy|proks[iy]\s*terbalik|proxy\s*terbalik|รีเวิร์สพร็อกซี|พร็อกซีย้อนกลับ|بروكسي\s*عكسي|وكيل\s*عكسي|حظر\s*الحساب|تجميد\s*الحساب|حظر|hesap\s*ban|banlan|khóa\s*tài\s*khoản|계정\s*정지|계정\s*차단|banimento\s*de\s*conta|блокировк[аиу]\s*аккаунта|бан\s*аккаунта|bloqueo\s*de\s*cuenta|suspensión\s*de\s*cuenta|baneo|kontosperr|account[\s-]*sperr|bannissement\s*de\s*compte|compte\s*banni|suspension\s*de\s*compte|blocage\s*de\s*compte|blocco\s*(?:dell')?account|account\s*bloccato|sospensione\s*(?:dell')?account|blokad[aey]\s*konta|konto\s*zablokowane|zawieszenie\s*konta|banowanie\s*konta|pemblokiran\s*akun|akun\s*diblokir|blokir\s*akun|penangguhan\s*akun|แบนบัญชี|บัญชีถูกแบน|ระงับบัญชี)/i;
+  const RUSSIAN_ONLY_RE = /[ыэёъЫЭЁЪ]/;
+  const FORBIDDEN_RE = /(反代|封号|封號|reverse[\s-]*proxy|ters\s*proxy|proxy\s*ngược|역방향\s*프록시|proxy\s*reverso|обратн(?:ый|ого)\s*прокси|зворотн(?:ій|ього|ім)\s*проксі|פרוקסי\s*הפוך|proksi\s*(?:songsang|terbalik)|proxy\s*inverso|proxy\s*invers|odwrotne\s*proxy|proks[iy]\s*terbalik|proxy\s*terbalik|รีเวิร์สพร็อกซี|พร็อกซีย้อนกลับ|بروكسي\s*عكسي|وكيل\s*عكسي|حظر\s*الحساب|تجميد\s*الحساب|حظر|блокування\s*(?:акаунт|облікового\s*запису)|бан\s*акаунт|חסימת\s*חשבון|השעיית\s*חשבון|נעילת\s*חשבון|הרחקת\s*חשבון|sekatan\s*akaun|akaun\s*(?:disekat|digantung|dibekukan)|penggantungan\s*akaun|hesap\s*ban|banlan|khóa\s*tài\s*khoản|계정\s*정지|계정\s*차단|banimento\s*de\s*conta|блокировк[аиу]\s*аккаунта|бан\s*аккаунта|bloqueo\s*de\s*cuenta|suspensión\s*de\s*cuenta|baneo|kontosperr|account[\s-]*sperr|bannissement\s*de\s*compte|compte\s*banni|suspension\s*de\s*compte|blocage\s*de\s*compte|blocco\s*(?:dell')?account|account\s*bloccato|sospensione\s*(?:dell')?account|blokad[aey]\s*konta|konto\s*zablokowane|zawieszenie\s*konta|banowanie\s*konta|pemblokiran\s*akun|akun\s*diblokir|blokir\s*akun|penangguhan\s*akun|แบนบัญชี|บัญชีถูกแบน|ระงับบัญชี)/i;
   const PLACEHOLDER_RE = /(\{[a-zA-Z0-9_]+\}|%[sdif]|%\d+\$[@sd]|\$\{[^}]+\})/g;
 
-  for (const lang of ["tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar"]) {
+  for (const lang of ["tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms"]) {
     const pack = readPackJson(lang);
     const keys = Object.keys(pack.dict);
     assert.equal(keys.length, enKeys.length, `${lang}.json dict key count must equal en.json`);
@@ -143,17 +144,25 @@ test("web/i18n/{tr,vi,ko,pt-BR,ru,es,de,fr,id,th,it,pl,ar}.json have 100% key pa
       }
       assert.equal(CJK_RE.test(val), false, `CJK leak in ${lang}.json[${key}]: ${val}`);
       assert.equal(FORBIDDEN_RE.test(val), false, `Forbidden phrase in ${lang}.json[${key}]: ${val}`);
-      if (lang === "ar") {
-        assert.equal(EASTERN_ARABIC_DIGITS_RE.test(val), false, `Eastern Arabic digits forbidden in ar.json[${key}]: ${val}`);
+      if (lang === "ar" || lang === "he") {
+        assert.equal(EASTERN_ARABIC_DIGITS_RE.test(val), false, `Eastern Arabic digits forbidden in ${lang}.json[${key}]: ${val}`);
+      }
+      if (lang === "uk") {
+        assert.equal(RUSSIAN_ONLY_RE.test(val), false, `Russian-only letter forbidden in uk.json[${key}]: ${val}`);
       }
       const enPh = (enVal.match(PLACEHOLDER_RE) || []).sort();
       const ph = (val.match(PLACEHOLDER_RE) || []).sort();
       assert.deepEqual(ph, enPh, `Placeholder mismatch in ${lang}.json[${key}]`);
     }
-    if (lang === "ar") {
+    if (lang === "ar" || lang === "he" || lang === "uk" || lang === "ms") {
       for (let i = 0; i < pack.rules.length; i++) {
-        assert.equal(EASTERN_ARABIC_DIGITS_RE.test(pack.rules[i][1]), false, `Eastern Arabic digits forbidden in ar.json rules[${i}]: ${pack.rules[i][1]}`);
-        assert.equal(FORBIDDEN_RE.test(pack.rules[i][1]), false, `Forbidden phrase in ar.json rules[${i}]: ${pack.rules[i][1]}`);
+        if (lang === "ar" || lang === "he") {
+          assert.equal(EASTERN_ARABIC_DIGITS_RE.test(pack.rules[i][1]), false, `Eastern Arabic digits forbidden in ${lang}.json rules[${i}]: ${pack.rules[i][1]}`);
+        }
+        if (lang === "uk") {
+          assert.equal(RUSSIAN_ONLY_RE.test(pack.rules[i][1]), false, `Russian-only letter forbidden in uk.json rules[${i}]: ${pack.rules[i][1]}`);
+        }
+        assert.equal(FORBIDDEN_RE.test(pack.rules[i][1]), false, `Forbidden phrase in ${lang}.json rules[${i}]: ${pack.rules[i][1]}`);
       }
     }
   }
@@ -197,7 +206,7 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
   assert.deepEqual(zhEnv.fetchedUrls, []);
   assert.equal(zhEnv.I18n.t("安全确认"), "安全确认");
 
-  // vi / ko / pt-BR / ru / es / de / fr / id (incl. legacy in-ID) / th / it / pl / ar lazy-load ONLY their active locale pack, set manifests/cookies/dir, and format relative time
+  // vi / ko / pt-BR / ru / es / de / fr / id (incl. legacy in-ID) / th / it / pl / ar / uk / he (incl. legacy iw-IL) / ms lazy-load ONLY their active locale pack, set manifests/cookies/dir, and format relative time
   for (const tc of [
     { nav: ["vi-VN"], lang: "vi", manifest: "/manifest-vi.json", flag: "isVi", dir: "ltr", pickVal: "VI", justNow: "Vừa xong", min5: "5 phút trước", hr2: "2 giờ trước", day3: "3 ngày trước" },
     { nav: ["ko-KR"], lang: "ko", manifest: "/manifest-ko.json", flag: "isKo", dir: "ltr", pickVal: "KO", justNow: "방금", min5: "5분 전", hr2: "2시간 전", day3: "3일 전" },
@@ -212,6 +221,10 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
     { nav: ["it-IT"], lang: "it", manifest: "/manifest-it.json", flag: "isIt", dir: "ltr", pickVal: "IT", justNow: "Poco fa", min5: "5 min fa", hr2: "2 ore fa", day3: "3 giorni fa" },
     { nav: ["pl-PL"], lang: "pl", manifest: "/manifest-pl.json", flag: "isPl", dir: "ltr", pickVal: "PL", justNow: "Przed chwilą", min5: "5 minut temu", hr2: "2 godziny temu", day3: "3 dni temu" },
     { nav: ["ar-SA"], lang: "ar", manifest: "/manifest-ar.json", flag: "isAr", dir: "rtl", pickVal: "AR", justNow: "الآن", min5: "منذ 5 دقائق", hr2: "منذ ساعتين", day3: "منذ 3 أيام" },
+    { nav: ["uk-UA"], lang: "uk", manifest: "/manifest-uk.json", flag: "isUk", dir: "ltr", pickVal: "UK", justNow: "Щойно", min5: "5 хвилин тому", hr2: "2 години тому", day3: "3 дні тому" },
+    { nav: ["he-IL"], lang: "he", manifest: "/manifest-he.json", flag: "isHe", dir: "rtl", pickVal: "HE", justNow: "עכשיו", min5: "לפני 5 דקות", hr2: "לפני שעתיים", day3: "לפני 3 ימים" },
+    { nav: ["iw-IL"], lang: "he", manifest: "/manifest-he.json", flag: "isHe", dir: "rtl", pickVal: "HE", justNow: "עכשיו", min5: "לפני 5 דקות", hr2: "לפני שעתיים", day3: "לפני 3 ימים" },
+    { nav: ["ms-MY"], lang: "ms", manifest: "/manifest-ms.json", flag: "isMs", dir: "ltr", pickVal: "MS", justNow: "Sebentar tadi", min5: "5 min lalu", hr2: "2 jam lalu", day3: "3 hari lalu" },
   ]) {
     const lenv = loadI18nInBrowserSandbox({ navigatorLanguages: tc.nav });
     await lenv.I18n.ready();
@@ -227,7 +240,7 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
     assert.equal(lenv.getManifestHref(), tc.manifest);
     assert.equal(lenv.I18n.isPackLoaded(tc.lang), true);
     assert.equal(lenv.I18n.isPackLoaded("en"), false);
-    assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA", "TR", "VI", "KO", "PT", "RU", "ES", "DE", "FR", "ID", "TH", "IT", "PL", "AR"), tc.pickVal);
+    assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA", "TR", "VI", "KO", "PT", "RU", "ES", "DE", "FR", "ID", "TH", "IT", "PL", "AR", "UK", "HE", "MS"), tc.pickVal);
     assert.equal(lenv.I18n.pick("简", "繁", "EN", "JA"), "EN");
     assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 10_000).toISOString()), tc.justNow);
     assert.equal(lenv.I18n.formatRelativeTime(new Date(now - 5 * 60_000).toISOString()), tc.min5);
@@ -268,17 +281,57 @@ test("lazy loading fetches ONLY the active locale pack and translates dynamic ru
   assert.equal(/[\u0660-\u0669\u06f0-\u06f9]/.test(arOlder), false, `Arabic older relative date must use Western 0-9 digits: ${arOlder}`);
   assert.match(arOlder, /[0-9]/);
 
-  // Verify dir="ltr" strictly for all 16 LTR languages and dir="rtl" strictly for ar on runtime language switch
-  for (const ltrLang of ["zh-CN", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl"]) {
+  // Verify dir="ltr" strictly for all 18 LTR languages and dir="rtl" strictly for ar & he on runtime language switch
+  for (const ltrLang of ["zh-CN", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "uk", "ms"]) {
     await arEnv.I18n.setLanguage(ltrLang);
     assert.equal(arEnv.getDocDir(), "ltr", `${ltrLang} must set documentElement.dir = ltr`);
     assert.equal(arEnv.getDirAttr(), "ltr", `${ltrLang} must set dir="ltr" attribute`);
     assert.equal(arEnv.I18n.isRTL(), false, `${ltrLang} must have isRTL() === false`);
   }
-  await arEnv.I18n.setLanguage("ar");
-  assert.equal(arEnv.getDocDir(), "rtl", "switching back to ar must restore documentElement.dir = rtl");
-  assert.equal(arEnv.getDirAttr(), "rtl", "switching back to ar must restore dir=\"rtl\" attribute");
-  assert.equal(arEnv.I18n.isRTL(), true);
+  for (const rtlLang of ["ar", "he"]) {
+    await arEnv.I18n.setLanguage(rtlLang);
+    assert.equal(arEnv.getDocDir(), "rtl", `switching to ${rtlLang} must set documentElement.dir = rtl`);
+    assert.equal(arEnv.getDirAttr(), "rtl", `switching to ${rtlLang} must set dir="rtl" attribute`);
+    assert.equal(arEnv.I18n.isRTL(), true, `${rtlLang} must have isRTL() === true`);
+  }
+
+  // Ukrainian 3-form Slavic plural & Hebrew dual/plural + Western digits checks
+  const ukEnv = loadI18nInBrowserSandbox({ navigatorLanguages: ["uk-UA"] });
+  await ukEnv.I18n.ready();
+  assert.equal(ukEnv.I18n.ukrainianPlural(1, "one", "few", "many"), "one");
+  assert.equal(ukEnv.I18n.ukrainianPlural(2, "one", "few", "many"), "few");
+  assert.equal(ukEnv.I18n.ukrainianPlural(5, "one", "few", "many"), "many");
+  assert.equal(ukEnv.I18n.ukrainianPlural(11, "one", "few", "many"), "many");
+  assert.equal(ukEnv.I18n.ukrainianPlural(21, "one", "few", "many"), "one");
+  assert.equal(ukEnv.I18n.ukrainianPlural(22, "one", "few", "many"), "few");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 1 * 60_000).toISOString()), "1 хвилину тому");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 2 * 60_000).toISOString()), "2 хвилини тому");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 5 * 60_000).toISOString()), "5 хвилин тому");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 21 * 60_000).toISOString()), "21 хвилину тому");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 1 * 3600_000).toISOString()), "1 годину тому");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 5 * 3600_000).toISOString()), "5 годин тому");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 1 * 86400_000).toISOString()), "1 день тому");
+  assert.equal(ukEnv.I18n.formatRelativeTime(new Date(now - 5 * 86400_000).toISOString()), "5 днів тому");
+
+  const heEnv = loadI18nInBrowserSandbox({ navigatorLanguages: ["he-IL"] });
+  await heEnv.I18n.ready();
+  assert.equal(heEnv.getDocDir(), "rtl");
+  assert.equal(heEnv.getDirAttr(), "rtl");
+  assert.equal(heEnv.I18n.hebrewPlural(1, "one", "two", "other"), "one");
+  assert.equal(heEnv.I18n.hebrewPlural(2, "one", "two", "other"), "two");
+  assert.equal(heEnv.I18n.hebrewPlural(5, "one", "two", "other"), "other");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 1 * 60_000).toISOString()), "לפני דקה");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 2 * 60_000).toISOString()), "לפני שתי דקות");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 5 * 60_000).toISOString()), "לפני 5 דקות");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 1 * 3600_000).toISOString()), "לפני שעה");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 2 * 3600_000).toISOString()), "לפני שעתיים");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 5 * 3600_000).toISOString()), "לפני 5 שעות");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 1 * 86400_000).toISOString()), "לפני יום");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 2 * 86400_000).toISOString()), "לפני יומיים");
+  assert.equal(heEnv.I18n.formatRelativeTime(new Date(now - 3 * 86400_000).toISOString()), "לפני 3 ימים");
+  const heOlder = heEnv.I18n.formatRelativeTime(new Date(now - 20 * 86400_000).toISOString());
+  assert.equal(/[\u0660-\u0669\u06f0-\u06f9]/.test(heOlder), false, `Hebrew older relative date must use Western 0-9 digits: ${heOlder}`);
+  assert.match(heOlder, /[0-9]/);
 
   // Italian singular & Polish 3-form plural relative-time grammar checks (1 / 2-4 excl. 12-14 / 0, 5+)
   const itEnv = loadI18nInBrowserSandbox({ navigatorLanguages: ["it-CH"] });
@@ -316,7 +369,7 @@ test("head preload promise is consumed without duplicate fetch, and setLanguage 
   assert.equal(env.I18n.t("安全确认"), "Güvenlik Onayı");
 });
 
-test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th/it/pl/ar) are valid JSON and sw.js / index.html asset versions match", () => {
+test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th/it/pl/ar/uk/he/ms) are valid JSON and sw.js / index.html asset versions match", () => {
   for (const [file, lang, dir] of [
     ["manifest-tr.json", "tr", undefined],
     ["manifest-vi.json", "vi", undefined],
@@ -331,6 +384,9 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th/it/pl/ar) are valid JSON and s
     ["manifest-it.json", "it", undefined],
     ["manifest-pl.json", "pl", undefined],
     ["manifest-ar.json", "ar", "rtl"],
+    ["manifest-uk.json", "uk", undefined],
+    ["manifest-he.json", "he", "rtl"],
+    ["manifest-ms.json", "ms", undefined],
   ]) {
     const manifest = JSON.parse(fs.readFileSync(path.join(__dirname, file), "utf8"));
     assert.equal(manifest.lang, lang, `${file} lang mismatch`);
@@ -355,6 +411,9 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th/it/pl/ar) are valid JSON and s
   assert.match(html, /<option value="it" data-i18n-skip="1">Italiano<\/option>/);
   assert.match(html, /<option value="pl" data-i18n-skip="1">Polski<\/option>/);
   assert.match(html, /<option value="ar" data-i18n-skip="1">العربية<\/option>/);
+  assert.match(html, /<option value="uk" data-i18n-skip="1">Українська<\/option>/);
+  assert.match(html, /<option value="he" data-i18n-skip="1">עברית<\/option>/);
+  assert.match(html, /<option value="ms" data-i18n-skip="1">Bahasa Melayu<\/option>/);
   // sw.js must NOT eagerly precache duplicate "/" or all 17 locale manifests / /i18n/ packs
   // (active manifest lazy-caches via SWR on first fetch; /i18n/ packs lazy-cache via ?v=...)
   assert.equal(sw.includes('  "/",\n'), false, 'sw.js ASSETS must not duplicate "/" alongside "/index.html"');
@@ -368,7 +427,7 @@ test("manifests (tr/vi/ko/pt-BR/ru/es/de/fr/id/th/it/pl/ar) are valid JSON and s
   }
 });
 
-test("all 16 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .json.gz, and clean labels", async () => {
+test("all 19 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .json.gz, and clean labels", async () => {
   const enPack = readPackJson("en");
   const enKeys = Object.keys(enPack.dict);
 
@@ -455,6 +514,9 @@ test("all 16 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     it: { dur: "durata %s", copy: "Copia ora", copied: "Ora copiata" },
     pl: { dur: "zajęło %s", copy: "Kopiuj czas", copied: "Skopiowano czas" },
     ar: { dur: "استغرق %s", copy: "نسخ الوقت", copied: "تم نسخ الوقت" },
+    uk: { dur: "зайняло %s", copy: "Копіювати час", copied: "Час скопійовано" },
+    he: { dur: "ארך %s", copy: "העתקת זמן", copied: "הזמן הועתק" },
+    ms: { dur: "tempoh %s", copy: "Salin masa", copied: "Masa disalin" },
   };
   for (const [lang, expected] of Object.entries(canonicalSchemeA)) {
     const pack = readPackJson(lang);
@@ -565,6 +627,40 @@ test("all 16 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("仅方案管理员"), "مشرف الخطة فقط");
   assert.equal(I18n.t("蜂巢总控"), "مركز Swarm");
 
+  // Round-6 uk (Ukrainian), he (Hebrew RTL), and ms (Malay) rules, expiry future-tense, archived plural, and MB/GB unit parity
+  await I18n.setLanguage("uk");
+  assert.equal(I18n.t("已归档会话 (3)"), "Архівні чати (3)");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Потрібне уточнення (1 питання)");
+  assert.equal(I18n.t("1 次协作"), "1 взаємодія");
+  assert.equal(I18n.t("1 次协作交流"), "1 взаємодія");
+  assert.equal(I18n.t("12/20 过期"), "До 12/20");
+  assert.equal(I18n.t("20 MB"), "20 МБ");
+  assert.equal(I18n.t("1 GB"), "1 ГБ");
+  assert.equal(I18n.t("仅方案管理员"), "Лише адмін");
+  assert.equal(I18n.t("蜂巢总控"), "Центр Swarm");
+
+  await I18n.setLanguage("he");
+  assert.equal(I18n.t("已归档会话 (3)"), "שיחות בארכיון (3)");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "נדרשת הבהרה (שאלה 1)");
+  assert.equal(I18n.t("1 次协作"), "אינטראקציה 1");
+  assert.equal(I18n.t("1 次协作交流"), "אינטראקציה 1");
+  assert.equal(I18n.t("12/20 过期"), "פג ב-12/20");
+  assert.equal(I18n.t("20 MB"), "20 MB");
+  assert.equal(I18n.t("1 GB"), "1 GB");
+  assert.equal(I18n.t("仅方案管理员"), "מנהל תוכנית בלבד");
+  assert.equal(I18n.t("蜂巢总控"), "מרכז Swarm");
+
+  await I18n.setLanguage("ms");
+  assert.equal(I18n.t("已归档会话 (3)"), "Sembang Diarkibkan (3)");
+  assert.equal(I18n.t("需要确认规格 (1 个问题)"), "Penjelasan diperlukan (1 soalan)");
+  assert.equal(I18n.t("1 次协作"), "1 interaksi");
+  assert.equal(I18n.t("1 次协作交流"), "1 interaksi");
+  assert.equal(I18n.t("12/20 过期"), "Tamat 12/20");
+  assert.equal(I18n.t("20 MB"), "20 MB");
+  assert.equal(I18n.t("1 GB"), "1 GB");
+  assert.equal(I18n.t("仅方案管理员"), "Pentadbir Pelan Sahaja");
+  assert.equal(I18n.t("蜂巢总控"), "Pusat Swarm");
+
   // Post-compact rehydration scope picker keys must resolve inside pack.dict across locales
   await I18n.setLanguage("en");
   assert.equal(I18n.t("生效范围"), "Project Scope");
@@ -673,6 +769,57 @@ test("all 16 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
   assert.equal(I18n.t("来自 MacBook 的草稿更新"), "تحديث مسودة من MacBook");
   assert.equal(I18n.t("直接下载原文件 (25 MB)"), "تنزيل الملف الأصلي (25 MB)");
 
+  await I18n.setLanguage("uk");
+  assert.equal(I18n.t("界面语言"), "Мова");
+  assert.equal(I18n.t("命令运行中"), "Команда");
+  assert.equal(I18n.t("定时"), "Розклад");
+  assert.equal(I18n.t("确认执行 (Proceed)"), "Продовжити");
+  assert.equal(I18n.t("查看与启停"), "Керування");
+  assert.equal(I18n.t("工作区技能"), "Простір");
+  assert.equal(I18n.t("Agent 权限模式"), "Права агента");
+  assert.equal(I18n.t("Token 历史看板"), "Історія токенів");
+  assert.equal(I18n.t("发送测试推送"), "Тестовий push");
+  assert.equal(I18n.t("搜索会话或工作区..."), "Пошук чатів або просторів...");
+  assert.equal(I18n.t("智能自动 (沙箱)"), "Авто (пісочниця)");
+  assert.equal(I18n.t("跟随网关默认"), "Типово (Gateway)");
+  assert.equal(I18n.t("跟随翻译通道"), "Як перекладач");
+  assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Оновлення чернетки з MacBook");
+  assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Завантажити оригінал (25 МБ)");
+
+  await I18n.setLanguage("he");
+  assert.equal(I18n.t("界面语言"), "שפה");
+  assert.equal(I18n.t("命令运行中"), "פקודה פועלת");
+  assert.equal(I18n.t("定时"), "תזמונים");
+  assert.equal(I18n.t("确认执行 (Proceed)"), "המשך");
+  assert.equal(I18n.t("查看与启停"), "ניהול");
+  assert.equal(I18n.t("工作区技能"), "סביבת עבודה");
+  assert.equal(I18n.t("Agent 权限模式"), "מצב הרשאות סוכן");
+  assert.equal(I18n.t("Token 历史看板"), "לוח היסטוריית Token");
+  assert.equal(I18n.t("发送测试推送"), "שליחת התראת בדיקה");
+  assert.equal(I18n.t("搜索会话或工作区..."), "חיפוש שיחות או סביבות עבודה...");
+  assert.equal(I18n.t("智能自动 (沙箱)"), "אוטומטי חכם (ארגז חול)");
+  assert.equal(I18n.t("跟随网关默认"), "ברירת מחדל של Gateway");
+  assert.equal(I18n.t("跟随翻译通道"), "לפי מנוע התרגום");
+  assert.equal(I18n.t("来自 MacBook 的草稿更新"), "עדכון טיוטה מ-MacBook");
+  assert.equal(I18n.t("直接下载原文件 (25 MB)"), "הורדת קובץ מקורי (25 MB)");
+
+  await I18n.setLanguage("ms");
+  assert.equal(I18n.t("界面语言"), "Bahasa");
+  assert.equal(I18n.t("命令运行中"), "Perintah aktif");
+  assert.equal(I18n.t("定时"), "Jadual");
+  assert.equal(I18n.t("确认执行 (Proceed)"), "Teruskan");
+  assert.equal(I18n.t("查看与启停"), "Urus");
+  assert.equal(I18n.t("工作区技能"), "Ruang Kerja");
+  assert.equal(I18n.t("Agent 权限模式"), "Mod Kebenaran Ejen");
+  assert.equal(I18n.t("Token 历史看板"), "Papan Sejarah Token");
+  assert.equal(I18n.t("发送测试推送"), "Hantar Push Ujian");
+  assert.equal(I18n.t("搜索会话或工作区..."), "Cari sembang atau ruang kerja...");
+  assert.equal(I18n.t("智能自动 (沙箱)"), "Auto Pintar (Kotak Pasir)");
+  assert.equal(I18n.t("跟随网关默认"), "Lalai Gateway");
+  assert.equal(I18n.t("跟随翻译通道"), "Ikut Enjin Terjemahan");
+  assert.equal(I18n.t("来自 MacBook 的草稿更新"), "Kemaskini draf daripada MacBook");
+  assert.equal(I18n.t("直接下载原文件 (25 MB)"), "Muat turun fail asal (25 MB)");
+
   // External push mute-app opt-in toggle strings resolve across locales
   await I18n.setLanguage("en");
   assert.equal(I18n.t("外部渠道启用时关闭 App 通知"), "Mute App Push When External Active");
@@ -692,6 +839,9 @@ test("all 16 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
     it: /\b(pillol[ae]|capsul[ae])\b/i,
     pl: /\b(pigułk\w*|pigułek|kapsułk\w*|kapsułek)\b/i,
     ar: /(كبسول|حبة\s*دواء|أقراص)/,
+    uk: /(капсул|таблетк|пігулк)/i,
+    he: /(כמוס|גלול|קפסול|כדורי\s*תרופה)/,
+    ms: /\b(kapsul|pil)\b/i,
   };
   for (const [lang, re] of Object.entries(medicalCalques)) {
     const pack = readPackJson(lang);
@@ -699,7 +849,7 @@ test("all 16 Web i18n JSON packs have zero duplicate keys, 100% parity, synced .
       assert.equal(re.test(v), false, `Medical pill/capsule calque in ${lang}.json[${k}]: ${v}`);
     }
   }
-  const ALL_FORBIDDEN_RE = /(反代|反向代理|封号|封號|reverse[\s-]*proxy|proxy\s*inverso|odwrotne\s*proxy|リバースプロキシ|بروكسي\s*عكسي|وكيل\s*عكسي|حظر\s*الحساب|تجميد\s*الحساب|حظر)/i;
+  const ALL_FORBIDDEN_RE = /(反代|反向代理|封号|封號|reverse[\s-]*proxy|proxy\s*inverso|odwrotne\s*proxy|リバースプロキシ|بروكسي\s*عكسي|وكيل\s*عكسي|حظر\s*الحساب|تجميد\s*الحساب|حظر|зворотн(?:ій|ього|ім)\s*проксі|блокування\s*(?:акаунт|облікового\s*запису)|бан\s*акаунт|פרוקסי\s*הפוך|חסימת\s*חשבון|השעיית\s*חשבון|נעילת\s*חשבון|הרחקת\s*חשבון|proksi\s*(?:songsang|terbalik)|sekatan\s*akaun|akaun\s*(?:disekat|digantung|dibekukan)|penggantungan\s*akaun)/i;
   for (const lang of PACK_LANGS) {
     const pack = readPackJson(lang);
     for (const [k, v] of Object.entries(pack.dict)) {
@@ -805,6 +955,9 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
     ["it", 'Diramato da "API Redesign" · Turno 4', 'Imposta alias per "antigravity-mobile"'],
     ["pl", 'Rozgałęziono z "API Redesign" · Tura 4', 'Ustaw alias dla "antigravity-mobile"'],
     ["ar", 'متفرع من "API Redesign" · الجولة 4', 'تعيين اسم مستعار لـ "antigravity-mobile"'],
+    ["uk", "Відгалужено від «API Redesign» · Хід 4", "Задати примітку для «antigravity-mobile»"],
+    ["he", 'פוצל מ-"API Redesign" · סבב 4', 'הגדרת כינוי עבור "antigravity-mobile"'],
+    ["ms", 'Dicabang daripada "API Redesign" · Giliran 4', 'Tetapkan alias untuk "antigravity-mobile"'],
   ]) {
     await I18n.setLanguage(lang);
     assert.equal(I18n.t("分叉自「API Redesign」第 4 轮"), forkExp, `${lang} fork rule mismatch`);
@@ -904,6 +1057,7 @@ test("fork/alias dynamic rules, context-overflow notice, and .monospaced explici
     'html[dir="rtl"] .quota-banked-reset-stub::before',
     'html[dir="rtl"] #global-tasks-bar',
     'html[dir="rtl"] #settings-search-input',
+    'html[dir="rtl"][lang="he"]',
   ]) {
     assert.ok(rtlTail.includes(requiredSel), `RTL CSS missing mandatory selector: ${requiredSel}`);
   }

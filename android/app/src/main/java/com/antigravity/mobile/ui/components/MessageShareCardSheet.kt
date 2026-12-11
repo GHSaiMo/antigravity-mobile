@@ -216,7 +216,7 @@ fun MessageShareCardSheet(
                 val target = androidx.compose.ui.unit.IntSize((size.width * ratio).roundToInt().coerceAtLeast(1), MAX_PIXEL_HEIGHT)
                 scaledLayer.record(
                     density,
-                    if (com.antigravity.mobile.ui.util.L10n.isArabic) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+                    if (com.antigravity.mobile.ui.util.L10n.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
                     target
                 ) {
                     scale(ratio, pivot = Offset.Zero) {

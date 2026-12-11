@@ -30,14 +30,14 @@ import (
 )
 
 const (
-	TunnelUpgradePath        = "/_mgy_tunnel"
-	RelayVersion             = "1.2.3"
-	HeaderPoolMaxConns       = "X-Mgy-Relay-Pool-Max"
-	defaultMaxConnsPerTunnel = 4
-	relayWSReadBufferSize    = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
-	relayWSWriteBufferSize   = 32 << 10 // pooled via WriteBufferPool so idle conns hold 0 B write buffer
-	relayProxyCopyBufferSize        = 32 << 10 // shared across ReverseProxy instances via httputil.BufferPool
-	maxIPRateEntries                 = 8192 // hard cap on per-IP register rate table entries
+	TunnelUpgradePath                = "/_mgy_tunnel"
+	RelayVersion                     = "1.2.3"
+	HeaderPoolMaxConns               = "X-Mgy-Relay-Pool-Max"
+	defaultMaxConnsPerTunnel         = 4
+	relayWSReadBufferSize            = 16 << 10 // TLS records cap at 16 KiB; avoids 64 KiB idle per-conn bloat
+	relayWSWriteBufferSize           = 32 << 10 // pooled via WriteBufferPool so idle conns hold 0 B write buffer
+	relayProxyCopyBufferSize         = 32 << 10 // shared across ReverseProxy instances via httputil.BufferPool
+	maxIPRateEntries                 = 8192     // hard cap on per-IP register rate table entries
 	ipRateSweepInterval              = 15 * time.Second
 	defaultSIDStatsSweepInterval     = 10 * time.Minute
 	defaultMaxStreamsPerIPPerTunnel  = 32
@@ -76,22 +76,22 @@ func (p *relayBufferPool) Put(b []byte) {
 
 // ServerConfig configures the mgy-relay reverse tunnel server.
 type ServerConfig struct {
-	SigningSecret       string
-	ControlHosts        []string      // hosts that serve /healthz and /_mgy_tunnel (e.g. "relay.jiuge.space")
-	AllowedSuffixes     []string      // allowed tunnel domain suffixes (e.g. ".jiuge.space")
-	ReservedHosts       []string      // domains forbidden from being claimed as user tunnels
+	SigningSecret            string
+	ControlHosts             []string      // hosts that serve /healthz and /_mgy_tunnel (e.g. "relay.jiuge.space")
+	AllowedSuffixes          []string      // allowed tunnel domain suffixes (e.g. ".jiuge.space")
+	ReservedHosts            []string      // domains forbidden from being claimed as user tunnels
 	MaxTunnels               int           // global concurrent tunnel ceiling (default 10000)
 	MaxStreamsPerTunnel      int           // concurrent HTTP/WS streams per tunnel (default 64)
 	MaxStreamsPerIPPerTunnel int           // concurrent HTTP/WS streams per client IP per tunnel (default 32; <0 disables)
 	MaxConnsPerTunnel        int           // max parallel yamux connections per gateway domain (default 4)
-	TokenMaxAge         time.Duration // 0 = no expiry (tokens are long-lived until rotated)
-	TrustedProxyCIDRs   []*net.IPNet  // optional additional proxy/CDN CIDRs trusted to set CF-Connecting-IP
-	Logger              *slog.Logger
+	TokenMaxAge              time.Duration // 0 = no expiry (tokens are long-lived until rotated)
+	TrustedProxyCIDRs        []*net.IPNet  // optional additional proxy/CDN CIDRs trusted to set CF-Connecting-IP
+	Logger                   *slog.Logger
 
 	// Per-SID anti-abuse guards (0 = safe default; < 0 = disabled).
-	MaxRequestBodyBytes           int64   // per-request HTTP body cap (default 80 MiB; WebSocket exempt)
-	PerTunnelRateBytesPerSec      int64   // sustained per-SID bandwidth cap (default 2.5 MB/s = 20 Mbps)
-	PerTunnelBurstBytes           int64   // burst allowance per SID (default 16 MiB)
+	MaxRequestBodyBytes           int64         // per-request HTTP body cap (default 80 MiB; WebSocket exempt)
+	PerTunnelRateBytesPerSec      int64         // sustained per-SID bandwidth cap (default 2.5 MB/s = 20 Mbps)
+	PerTunnelBurstBytes           int64         // burst allowance per SID (default 16 MiB)
 	PerTunnelDailySoftBytes       int64         // rolling 24h bytes triggering automatic soft-throttle (default 2 GiB)
 	PerTunnelDailyHardBytes       int64         // rolling 24h bytes triggering hard 429 cutoff (default 10 GiB)
 	PerTunnelThrottledBytesPerSec int64         // downgraded bandwidth when soft-throttled (default 256 KiB/s)
@@ -1918,6 +1918,9 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   const isIt = nav === "it" || nav.startsWith("it-");
   const isPl = nav === "pl" || nav.startsWith("pl-");
   const isAr = nav === "ar" || nav.startsWith("ar-");
+  const isUk = nav === "uk" || nav.startsWith("uk-");
+  const isHe = nav === "he" || nav.startsWith("he-") || nav === "iw" || nav.startsWith("iw-");
+  const isMs = nav === "ms" || nav.startsWith("ms-");
   const copy = isZh ? {
     searching: "正在自动寻找新节点…",
     searchDesc: "检测到您的电脑可能已切换至更优中继节点，正在无感迁移连接（免重新配对）。",
@@ -2030,6 +2033,27 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     offlineDesc: "لم يتم العثور على عقدة Relay نشطة لهذه البوابة. تأكد من تشغيل mgy على حاسوبك ثم أعد المحاولة.",
     retry: "إعادة المحاولة",
     portal: "فتح الرابط الدائم",
+  } : isUk ? {
+    searching: "Пошук активного вузла Relay…",
+    searchDesc: "Можливо, ваш комп'ютер перейшов на швидший вузол E2EE Relay. Автоматичний перехід без повторного сполучення.",
+    offline: "Шлюз офлайн",
+    offlineDesc: "Активний вузол Relay для цього шлюзу не знайдено. Переконайтеся, що mgy запущено на комп'ютері, і повторіть спробу.",
+    retry: "Повторити",
+    portal: "Відкрити постійний URL",
+  } : isHe ? {
+    searching: "מאתר צומת Relay פעיל…",
+    searchDesc: "ייתכן שהמחשב שלך עבר לצומת E2EE Relay מהיר יותר. מתבצע מעבר אוטומטי ללא צורך בצימוד מחדש.",
+    offline: "השער לא מקוון",
+    offlineDesc: "לא נמצא צומת Relay פעיל עבור שער זה. ודא ש-mgy פועל במחשב שלך ונסה שוב.",
+    retry: "נסה שוב",
+    portal: "פתח כתובת קבועה",
+  } : isMs ? {
+    searching: "Mencari nod Relay aktif…",
+    searchDesc: "Komputer anda mungkin telah bertukar ke nod E2EE Relay yang lebih pantas. Berpindah secara automatik tanpa padanan semula.",
+    offline: "Gateway Luar Talian",
+    offlineDesc: "Tiada nod Relay aktif ditemui untuk gateway ini. Pastikan mgy sedang berjalan di komputer anda dan cuba lagi.",
+    retry: "Cuba Lagi",
+    portal: "Buka URL Kekal",
   } : {
     searching: "Locating active relay node...",
     searchDesc: "Your computer may have switched to a faster E2EE relay node. Migrating automatically without re-pairing.",
@@ -2040,6 +2064,9 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
   };
   if (isAr) {
     document.documentElement.lang = "ar";
+    document.documentElement.dir = "rtl";
+  } else if (isHe) {
+    document.documentElement.lang = "he";
     document.documentElement.dir = "rtl";
   }
   document.getElementById("title").textContent = copy.searching;
@@ -2136,6 +2163,9 @@ func writeOfflineAutoHealHTML(w http.ResponseWriter, sid, currentHost string) {
     document.getElementById("actions").classList.add("hidden");
     if (isAr) {
     document.documentElement.lang = "ar";
+    document.documentElement.dir = "rtl";
+  } else if (isHe) {
+    document.documentElement.lang = "he";
     document.documentElement.dir = "rtl";
   }
   document.getElementById("title").textContent = copy.searching;
@@ -2245,6 +2275,9 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
   const isIt = nav === "it" || nav.startsWith("it-");
   const isPl = nav === "pl" || nav.startsWith("pl-");
   const isAr = nav === "ar" || nav.startsWith("ar-");
+  const isUk = nav === "uk" || nav.startsWith("uk-");
+  const isHe = nav === "he" || nav.startsWith("he-") || nav === "iw" || nav.startsWith("iw-");
+  const isMs = nav === "ms" || nav.startsWith("ms-");
   const copy = isZh ? {
     title: "网关暂未在线",
     desc: "未检测到当前自建中继下的在线网关，请确认电脑上的 mgy 正在运行后重试。",
@@ -2309,9 +2342,24 @@ func writeSelfHostedOfflineHTML(w http.ResponseWriter, currentHost string) {
     title: "البوابة غير متصلة",
     desc: "هذه البوابة المستضافة ذاتياً غير متصلة حالياً. تأكد من تشغيل mgy على حاسوبك ثم أعد المحاولة.",
     retry: "إعادة المحاولة",
+  } : isUk ? {
+    title: "Шлюз офлайн",
+    desc: "Цей власний шлюз (self-hosted) зараз офлайн. Переконайтеся, що mgy запущено на комп'ютері, і повторіть спробу.",
+    retry: "Повторити",
+  } : isHe ? {
+    title: "השער לא מקוון",
+    desc: "שער זה באירוח עצמי אינו מקוון כרגע. ודא ש-mgy פועל במחשב שלך ונסה שוב.",
+    retry: "נסה שוב",
+  } : isMs ? {
+    title: "Gateway Luar Talian",
+    desc: "Gateway hos sendiri ini sedang luar talian. Pastikan mgy sedang berjalan di komputer anda dan cuba lagi.",
+    retry: "Cuba Lagi",
   } : null;
   if (isAr) {
     document.documentElement.lang = "ar";
+    document.documentElement.dir = "rtl";
+  } else if (isHe) {
+    document.documentElement.lang = "he";
     document.documentElement.dir = "rtl";
   }
   if (copy) {

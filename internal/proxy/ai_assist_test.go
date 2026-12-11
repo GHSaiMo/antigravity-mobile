@@ -1137,6 +1137,33 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		t.Fatalf("ar-SA native locale = %q, want ar-SA", got)
 	}
 
+	reqWeightedUk := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
+	reqWeightedUk.Header.Set("Accept-Language", "en-US;q=0.7, uk-UA;q=0.9, zh-CN;q=0.5")
+	if got := resolveRequestUILang(reqWeightedUk); got != i18n.LangUk {
+		t.Fatalf("uk-UA UI lang = %q, want uk", got)
+	}
+	if got := resolveRequestNativeLocale(reqWeightedUk); got != "uk-UA" {
+		t.Fatalf("uk-UA native locale = %q, want uk-UA", got)
+	}
+
+	reqWeightedHe := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
+	reqWeightedHe.Header.Set("Accept-Language", "en-US;q=0.7, iw-IL;q=0.9, zh-CN;q=0.5")
+	if got := resolveRequestUILang(reqWeightedHe); got != i18n.LangHe {
+		t.Fatalf("iw-IL UI lang = %q, want he", got)
+	}
+	if got := resolveRequestNativeLocale(reqWeightedHe); got != "he-IL" {
+		t.Fatalf("iw-IL native locale = %q, want he-IL", got)
+	}
+
+	reqWeightedMs := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
+	reqWeightedMs.Header.Set("Accept-Language", "en-US;q=0.7, ms-MY;q=0.9, zh-CN;q=0.5")
+	if got := resolveRequestUILang(reqWeightedMs); got != i18n.LangMs {
+		t.Fatalf("ms-MY UI lang = %q, want ms", got)
+	}
+	if got := resolveRequestNativeLocale(reqWeightedMs); got != "ms-MY" {
+		t.Fatalf("ms-MY native locale = %q, want ms-MY", got)
+	}
+
 	reqWeightedNl := httptest.NewRequest(http.MethodGet, "/gateway/ai-assist/prefs", nil)
 	reqWeightedNl.Header.Set("Accept-Language", "en-US;q=0.7, nl-NL;q=0.9, zh-CN;q=0.5")
 	if got := resolveRequestUILang(reqWeightedNl); got != i18n.LangEn {
@@ -1232,6 +1259,10 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 		{"it-IT,it;q=0.9,en;q=0.8", "it", "Italian"},
 		{"pl-PL,pl;q=0.9,en;q=0.8", "pl", "Polish"},
 		{"ar-SA,ar;q=0.9,en;q=0.8", "ar", "Arabic"},
+		{"uk-UA,uk;q=0.9,en;q=0.8", "uk", "Ukrainian"},
+		{"he-IL,he;q=0.9,en;q=0.8", "he", "Hebrew"},
+		{"iw-IL,iw;q=0.9,en;q=0.8", "he", "Hebrew"},
+		{"ms-MY,ms;q=0.9,en;q=0.8", "ms", "Malay"},
 		{"en-US,en;q=0.9", "en", "English"},
 		{"nl-NL,nl;q=0.9,en;q=0.8", "nl-NL", "Dutch"},
 	} {
@@ -1365,7 +1396,7 @@ func TestAIAssist_FourLocaleContractAndEnglishSuppression(t *testing.T) {
 	if strings.Contains(frPrompt, "user's language (English)") {
 		t.Fatalf("French next-prompt must NOT force English, got:\n%s", frPrompt)
 	}
-	for _, filler := range []string{"merci", "danke", "gracias", "감사합니다", "aucune suggestion", "없음", "devam et", "tamam", "teşekkürler", "öneri yok", "grazie", "nessun suggerimento", "dziękuję", "brak sugestii", "شكراً", "لا يوجد اقتراح"} {
+	for _, filler := range []string{"merci", "danke", "gracias", "감사합니다", "aucune suggestion", "없음", "devam et", "tamam", "teşekkürler", "öneri yok", "grazie", "nessun suggerimento", "dziękuję", "brak sugestii", "شكراً", "لا يوجد اقتراح", "дякую", "немає пропозицій", "תודה", "אין הצעה", "terima kasih", "tiada cadangan"} {
 		if got := sanitizeNextPromptSuggestion(filler, nextPromptChecklist{}); got != "" {
 			t.Errorf("expected %q filtered by sanitizeNextPromptSuggestion, got %q", filler, got)
 		}

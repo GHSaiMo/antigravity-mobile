@@ -144,7 +144,8 @@ object DisplayCurrencyFormatter {
             com.antigravity.mobile.ui.util.L10n.AppLang.FR,
             com.antigravity.mobile.ui.util.L10n.AppLang.ES,
             com.antigravity.mobile.ui.util.L10n.AppLang.IT,
-            com.antigravity.mobile.ui.util.L10n.AppLang.PL -> "EUR"
+            com.antigravity.mobile.ui.util.L10n.AppLang.PL,
+            com.antigravity.mobile.ui.util.L10n.AppLang.UK -> "EUR"
             com.antigravity.mobile.ui.util.L10n.AppLang.TH -> "THB"
             com.antigravity.mobile.ui.util.L10n.AppLang.VI -> "VND"
             com.antigravity.mobile.ui.util.L10n.AppLang.TR -> "TRY"
@@ -152,6 +153,8 @@ object DisplayCurrencyFormatter {
             com.antigravity.mobile.ui.util.L10n.AppLang.ID -> "IDR"
             com.antigravity.mobile.ui.util.L10n.AppLang.RU -> "RUB"
             com.antigravity.mobile.ui.util.L10n.AppLang.AR,
+            com.antigravity.mobile.ui.util.L10n.AppLang.HE,
+            com.antigravity.mobile.ui.util.L10n.AppLang.MS,
             com.antigravity.mobile.ui.util.L10n.AppLang.EN -> "USD"
         }
 

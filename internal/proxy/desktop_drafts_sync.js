@@ -19,7 +19,11 @@
   const IS_IT = UI_LANG === "it" || UI_LANG.startsWith("it-");
   const IS_PL = UI_LANG === "pl" || UI_LANG.startsWith("pl-");
   const IS_AR = UI_LANG === "ar" || UI_LANG.startsWith("ar-");
-  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL && !IS_AR;
+  const IS_UK = UI_LANG === "uk" || UI_LANG.startsWith("uk-");
+  const IS_HE = UI_LANG === "he" || UI_LANG.startsWith("he-") || UI_LANG === "iw" || UI_LANG.startsWith("iw-");
+  const IS_MS = UI_LANG === "ms" || UI_LANG.startsWith("ms-");
+  const IS_RTL = IS_AR || IS_HE;
+  const IS_EN = !IS_ZH && !IS_ZH_HANT && !IS_JA && !IS_TR && !IS_VI && !IS_KO && !IS_PT_BR && !IS_RU && !IS_ES && !IS_DE && !IS_FR && !IS_ID && !IS_TH && !IS_IT && !IS_PL && !IS_AR && !IS_UK && !IS_HE && !IS_MS;
   const plPlural = (n, one, few, many) => {
     const a = Math.abs(Math.trunc(Number(n) || 0));
     if (a === 1) return one;
@@ -34,6 +38,19 @@
     const m100 = a % 100;
     if (m100 >= 3 && m100 <= 10) return few;
     if (m100 >= 11 && m100 <= 99) return many;
+    return other;
+  };
+  const ukPlural = (n, one, few, many) => {
+    const a = Math.abs(Math.trunc(Number(n) || 0));
+    const m10 = a % 10, m100 = a % 100;
+    if (m10 === 1 && m100 !== 11) return one;
+    if (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14)) return few;
+    return many;
+  };
+  const hePlural = (n, one, two, other) => {
+    const a = Math.abs(Math.trunc(Number(n) || 0));
+    if (a === 1) return one;
+    if (a === 2 && two) return two;
     return other;
   };
 
@@ -555,6 +572,114 @@
     uploadErrTooLarge: "يتجاوز الملف حد حجم البوابة",
     uploadErrStorageFull: "مساحة مرفقات البوابة ممتلئة",
     uploadErrGeneric: (code) => `فشل الرفع (${code})`,
+  } : IS_UK ? {
+    inboxBtn: "Чернетки між пристроями",
+    inboxTitle: "Чернетки між пристроями",
+    inboxEmpty: "Немає синхронізованих чернеток",
+    inboxCount: (n) => `${n}`,
+    refresh: "Оновити",
+    close: "Закрити",
+    resumeBtn: "Завантажити в поле вводу",
+    openConvBtn: "Відкрити чат",
+    deleteBtn: "Видалити",
+    unlinkSession: "Відв'язати віддалену чернетку",
+    resumedPrefix: "Пов'язана чернетка",
+    scopeSession: "Мультичернетка",
+    scopeNew: "Новий чат",
+    scopeConv: "Розмова",
+    attachmentsOnly: "(Лише вкладення)",
+    attachmentsCount: (n) => `${n} ${ukPlural(n, "вкладення", "вкладення", "вкладень")}`,
+    syncedHint: "Синхронізовано між пристроями · Додається автоматично під час надсилання",
+    removeAttTip: "Вилучити вкладення",
+    previewAttTip: "Переглянути повне зображення",
+    conflictTitle: (dev) => `Чернетку оновлено з: ${dev || "іншого пристрою"}`,
+    conflictCleared: (dev) => `Чернетку очищено на: ${dev || "іншому пристрої"}`,
+    useRemoteBtn: "Використати віддалену",
+    keepLocalBtn: "Залишити локальну й перезаписати",
+    mergeBothBtn: "Об'єднати обидві",
+    justNow: "щойно",
+    minsAgo: (m) => `${m} хв тому`,
+    hoursAgo: (h) => `${h} год тому`,
+    daysAgo: (d) => `${d} ${ukPlural(d, "день", "дні", "днів")} тому`,
+    otherDevice: "іншого пристрою",
+    sentCleared: "Чернетку надіслано з іншого пристрою",
+    uploadingAtt: "Синхронізація вкладення...",
+    uploadErrPrefix: "Не вдалося завантажити вкладення",
+    uploadErrTooLarge: "Файл перевищує ліміт розміру шлюзу",
+    uploadErrStorageFull: "Сховище вкладень шлюзу заповнено",
+    uploadErrGeneric: (code) => `Помилка завантаження (${code})`,
+  } : IS_HE ? {
+    inboxBtn: "טיוטות בין מכשירים",
+    inboxTitle: "טיוטות בין מכשירים",
+    inboxEmpty: "אין טיוטות מסונכרנות",
+    inboxCount: (n) => `${n}`,
+    refresh: "רענן",
+    close: "סגור",
+    resumeBtn: "טען לשדה הקלט",
+    openConvBtn: "פתח שיחה",
+    deleteBtn: "מחק",
+    unlinkSession: "נתק טיוטה מרוחקת",
+    resumedPrefix: "טיוטה מקושרת",
+    scopeSession: "ריבוי טיוטות",
+    scopeNew: "שיחה חדשה",
+    scopeConv: "שיחה",
+    attachmentsOnly: "(קבצים מצורפים בלבד)",
+    attachmentsCount: (n) => hePlural(n, "קובץ מצורף אחד", "2 קבצים מצורפים", `${n} קבצים מצורפים`),
+    syncedHint: "מסונכרן בין מכשירים · מצורף אוטומטית בשליחה",
+    removeAttTip: "הסר קובץ מצורף",
+    previewAttTip: "תצוגה מלאה של התמונה",
+    conflictTitle: (dev) => `הטיוטה עודכנה מ-${dev || "מכשיר אחר"}`,
+    conflictCleared: (dev) => `הטיוטה נוקתה ב-${dev || "מכשיר אחר"}`,
+    useRemoteBtn: "השתמש בגרסה המרוחקת",
+    keepLocalBtn: "שמור מקומית ודרוס",
+    mergeBothBtn: "מזג את שתיהן",
+    justNow: "עכשיו",
+    minsAgo: (m) => `לפני ${hePlural(m, "דקה", "2 דקות", `${m} דקות`)}`,
+    hoursAgo: (h) => `לפני ${hePlural(h, "שעה", "שעתיים", `${h} שעות`)}`,
+    daysAgo: (d) => `לפני ${hePlural(d, "יום", "יומיים", `${d} ימים`)}`,
+    otherDevice: "מכשיר אחר",
+    sentCleared: "הטיוטה נשלחה ממכשיר אחר",
+    uploadingAtt: "מסנכרן קובץ מצורף...",
+    uploadErrPrefix: "העלאת הקובץ המצורף נכשלה",
+    uploadErrTooLarge: "הקובץ חורג ממגבלת הגודל של השער",
+    uploadErrStorageFull: "אחסון הקבצים המצורפים בשער מלא",
+    uploadErrGeneric: (code) => `ההעלאה נכשלה (${code})`,
+  } : IS_MS ? {
+    inboxBtn: "Draf Merentas Peranti",
+    inboxTitle: "Draf Merentas Peranti",
+    inboxEmpty: "Tiada draf merentas peranti",
+    inboxCount: (n) => `${n}`,
+    refresh: "Muat semula",
+    close: "Tutup",
+    resumeBtn: "Muatkan ke Kotak Input",
+    openConvBtn: "Buka Sembang",
+    deleteBtn: "Padam",
+    unlinkSession: "Nyahpaut draf jauh",
+    resumedPrefix: "Draf Dipautkan",
+    scopeSession: "Berbilang Draf",
+    scopeNew: "Sembang Baharu",
+    scopeConv: "Perbualan",
+    attachmentsOnly: "(Lampiran sahaja)",
+    attachmentsCount: (n) => `${n} lampiran`,
+    syncedHint: "Disegerakkan merentas peranti · Dilampirkan secara automatik semasa dihantar",
+    removeAttTip: "Buang lampiran",
+    previewAttTip: "Pratonton imej penuh",
+    conflictTitle: (dev) => `Draf dikemas kini daripada ${dev || "peranti lain"}`,
+    conflictCleared: (dev) => `Draf dikosongkan pada ${dev || "peranti lain"}`,
+    useRemoteBtn: "Gunakan Versi Jauh",
+    keepLocalBtn: "Kekalkan Setempat & Tulis Ganti",
+    mergeBothBtn: "Gabungkan Kedua-duanya",
+    justNow: "baru sahaja",
+    minsAgo: (m) => `${m} min lalu`,
+    hoursAgo: (h) => `${h} jam lalu`,
+    daysAgo: (d) => `${d} hari lalu`,
+    otherDevice: "peranti lain",
+    sentCleared: "Draf telah dihantar daripada peranti lain",
+    uploadingAtt: "Menyegerakkan lampiran...",
+    uploadErrPrefix: "Muat naik lampiran gagal",
+    uploadErrTooLarge: "Fail melebihi had saiz gerbang",
+    uploadErrStorageFull: "Storan lampiran gerbang penuh",
+    uploadErrGeneric: (code) => `Muat naik gagal (${code})`,
   } : IS_JA ? {
     inboxBtn: "クロスデバイス下書き",
     inboxTitle: "クロスデバイス下書き",
@@ -1651,7 +1776,7 @@
       el.setAttribute("role", "alert");
       el.setAttribute("data-mgy-ai-ui", "1");
       el.setAttribute("data-mgy-drafts-ui", "1");
-      if (IS_AR) el.setAttribute("dir", "rtl");
+      if (IS_RTL) el.setAttribute("dir", "rtl");
     }
     if (anchor) {
       el.classList.remove("floating");
@@ -3987,7 +4112,7 @@
       pop.id = "mgy-drafts-popover";
       pop.setAttribute("data-mgy-ai-ui", "1");
       pop.setAttribute("data-mgy-drafts-ui", "1");
-      if (IS_AR) pop.setAttribute("dir", "rtl");
+      if (IS_RTL) pop.setAttribute("dir", "rtl");
       document.body.appendChild(pop);
     }
 
@@ -4410,7 +4535,7 @@
       bar.id = "mgy-draft-attachments-bar";
       bar.setAttribute("data-mgy-ai-ui", "1");
       bar.setAttribute("data-mgy-drafts-ui", "1");
-      if (IS_AR) bar.setAttribute("dir", "rtl");
+      if (IS_RTL) bar.setAttribute("dir", "rtl");
       bar.style.flexShrink = "0";
       bar.style.position = "relative";
       bar.style.zIndex = "2";
@@ -4517,7 +4642,7 @@
       bar.id = "mgy-draft-conflict-bar";
       bar.setAttribute("data-mgy-ai-ui", "1");
       bar.setAttribute("data-mgy-drafts-ui", "1");
-      if (IS_AR) bar.setAttribute("dir", "rtl");
+      if (IS_RTL) bar.setAttribute("dir", "rtl");
       // Prevent clicking banner buttons from stealing focus away from composer
       bar.addEventListener("mousedown", (ev) => { ev.preventDefault(); });
     }

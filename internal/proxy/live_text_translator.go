@@ -438,9 +438,13 @@ func liveTextNeedsTranslation(raw, targetLang string) bool {
 		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0
 	case "ru", "uk", "bg", "sr":
 		if cyrillicCount >= 2 {
+			startsLatin := (firstLetter >= 'a' && firstLetter <= 'z') || (firstLetter >= 'A' && firstLetter <= 'Z')
+			if startsLatin && hasCommonEnglishGlueWord(t) && cyrillicCount*3 < (cyrillicCount+latinCount) {
+				return true
+			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || arabicCount > 0 || thaiCount > 0 || hebrewCount > 0
 	case "ar", "fa":
 		if arabicCount >= 2 {
 			startsLatin := (firstLetter >= 'a' && firstLetter <= 'z') || (firstLetter >= 'A' && firstLetter <= 'Z')
@@ -449,7 +453,7 @@ func liveTextNeedsTranslation(raw, targetLang string) bool {
 			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || thaiCount > 0
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || thaiCount > 0 || hebrewCount > 0
 	case "th":
 		if thaiCount >= 2 {
 			startsLatin := (firstLetter >= 'a' && firstLetter <= 'z') || (firstLetter >= 'A' && firstLetter <= 'Z')
@@ -458,16 +462,20 @@ func liveTextNeedsTranslation(raw, targetLang string) bool {
 			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || arabicCount > 0 || hebrewCount > 0
 	case "he", "iw":
 		if hebrewCount >= 2 {
+			startsLatin := (firstLetter >= 'a' && firstLetter <= 'z') || (firstLetter >= 'A' && firstLetter <= 'Z')
+			if startsLatin && hasCommonEnglishGlueWord(t) && hebrewCount*3 < (hebrewCount+latinCount) {
+				return true
+			}
 			return false
 		}
-		return latinCount >= 3 || hanCount >= 2
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || arabicCount > 0 || thaiCount > 0
 	default:
-		// Latin-script non-English languages (pt, es, fr, de, it, nl, vi, id, pl, tr, ...):
+		// Latin-script non-English languages (pt, es, fr, de, it, nl, vi, id, ms, pl, tr, ...):
 		// cache guarantees each unique phrase is evaluated once.
-		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || thaiCount > 0
+		return latinCount >= 3 || hanCount >= 2 || kanaCount > 0 || hangulCount > 0 || cyrillicCount > 0 || arabicCount > 0 || thaiCount > 0 || hebrewCount > 0
 	}
 }
 

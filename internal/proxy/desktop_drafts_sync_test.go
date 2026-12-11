@@ -7,7 +7,7 @@ import (
 )
 
 func TestDesktopDraftsSyncScriptEmbeddingAndSafety(t *testing.T) {
-	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "fr", "id", "in", "th", "it", "pl", "ar", ""} {
+	for _, lang := range []string{"zh", "zh-Hant", "en", "ja", "tr", "vi", "ko", "pt-BR", "ru", "es", "de", "fr", "id", "in", "th", "it", "pl", "ar", "uk", "he", "iw", "ms", ""} {
 		script := desktopDraftsSyncScript(lang)
 		if len(script) < 4000 {
 			t.Fatalf("desktopDraftsSyncScript(%q) unexpectedly short: %d bytes", lang, len(script))
@@ -69,6 +69,12 @@ func TestDesktopDraftsSyncScriptKeyHooks(t *testing.T) {
 		`mergeAttachmentsORSet`,
 		// UI Surfaces (Inbox Popover, Attachments Bar, Conflict Banner)
 		`跨端草稿箱`,
+		`Чернетки між пристроями`,
+		`טיוטות בין מכשירים`,
+		`Draf Merentas Peranti`,
+		`IS_RTL = IS_AR || IS_HE`,
+		`ukPlural`,
+		`hePlural`,
 		`使用远端版本`,
 		`保留当前并覆盖`,
 		`合并两版`,
@@ -81,6 +87,9 @@ func TestDesktopDraftsSyncScriptKeyHooks(t *testing.T) {
 		if !strings.Contains(script, needle) {
 			t.Errorf("desktopDraftsSyncScript missing expected hook/token: %q", needle)
 		}
+	}
+	if strings.Contains(script, "if (IS_AR)") {
+		t.Errorf("desktop_drafts_sync.js must use IS_RTL (ar || he) instead of raw if (IS_AR)")
 	}
 }
 

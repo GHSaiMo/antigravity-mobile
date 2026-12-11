@@ -9,7 +9,7 @@ import UIKit
 public final class VoiceCallManager {
     public static let shared = VoiceCallManager()
 
-    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar，三端保持一致）。
+    /// 语音连接失败后，用户点「一键排查」时发送给智能体的预设提示词（按当前客户端语言选择 zh-Hans / zh-Hant / en / ja / tr / vi / ko / pt-BR / ru / es / de / fr / id / th / it / pl / ar / uk / he / ms，三端保持一致）。
     public static var troubleshootPrompt: String {
         troubleshootPrompt(forLanguage: AppUILanguage.current.rawValue)
     }
@@ -431,6 +431,84 @@ public final class VoiceCallManager {
             - اذكر السبب الجذري أولًا مع أدلة ملموسة (السجلات أو مخرجات الأوامر)، ثم خطوات الإصلاح.
             - طبّق الإصلاحات الآمنة تلقائيًا؛ واشرح قبل تعديل الإعدادات أو إعادة تشغيل الخدمات أو طلب إعادة تسجيل الدخول.
             - تحقّق من استعادة الاتصال الصوتي بعد الإصلاح.
+            """
+        case .uk:
+            return """
+            [Завдання] З’ясуй, чому голосовий зв’язок у реальному часі (Gemini Live) не підключається або раптово переривається на цьому комп’ютері.
+
+            [Симптоми]
+            - Голосовий дзвінок не підключається або раптово переривається (наприклад, «Couldn't connect / Try again»).
+
+            [Порядок перевірки]
+            1. Авторизація та права OAuth:
+               - Перевір, чи містить поточний OAuth-токен усі потрібні scopes для голосу; давніші сесії можуть не мати голосових дозволів.
+               - Якщо потрібна повторна авторизація, повністю закрий Antigravity, перейменуй або перемісти файл `jetski-standalone-oauth-token`, перезапусти застосунок і увійди знову.
+            2. Мережа, брандмауер, VPN і потоковий gRPC:
+               - Голосовий зв’язок у реальному часі потребує постійного двоспрямованого потоку HTTP/2 / gRPC до `*.googleapis.com`.
+               - Перевір, чи не блокують і не обривають з’єднання HTTP/2 / gRPC мережа, VPN, брандмауер або проксі.
+               - Перевір логи на наявність таймаутів або обривів потоку, наприклад `context canceled while waiting for connections`.
+            3. Системний мікрофон:
+               - Переконайся, що настільний застосунок має дозвіл на мікрофон, а типовий пристрій введення працює і не зайнятий монопольно іншою програмою.
+            4. Локальний шлюз:
+               - Перевір WebSocket-маршрут `/voice/ws` локального шлюзу та логи `mgy` на наявність помилок upstream.
+               - Якщо `/voice/ws` повертає HTTP 404, ретрансляція голосу в реальному часі вимкнена на цьому бекенді (наприклад, режим `agy remote-control serve`).
+
+            [Формат відповіді]
+            - Спочатку назви першопричину з конкретними доказами (логи або вивід команд), а потім кроки виправлення.
+            - Безпечні виправлення застосуй одразу; попередь заздалегідь перед зміною конфігурації, перезапуском сервісів чи повторним входом.
+            - Після виправлення підтвердь, що голосове з’єднання відновлено.
+            """
+        case .he:
+            return """
+            [משימה] אבחן מדוע שיחת הקול בזמן אמת (Gemini Live) אינה מתחברת או מתנתקת במפתיע במחשב זה.
+
+            [תסמינים]
+            - שיחת הקול נכשלת בהתחברות או נקטעת בפתאומיות (למשל "Couldn't connect / Try again").
+
+            [שלבי בדיקה (לפי סדר)]
+            1. התחברות והרשאות OAuth:
+               - בדוק אם אסימון ה-OAuth הנוכחי כולל את כל ההרשאות (scopes) הנדרשות לקול; ייתכן שסשנים ישנים חסרים הרשאות קול.
+               - אם נדרש אישור מחדש, סגור את Antigravity לחלוטין, שנה שם או העבר את הקובץ `jetski-standalone-oauth-token`, הפעל מחדש והתחבר שוב לעדכון ההרשאות.
+            2. רשת, חומת אש, VPN וזרם gRPC:
+               - קול בזמן אמת דורש חיבור זרימה דו-כיווני מתמשך ב-HTTP/2 / gRPC אל `*.googleapis.com`.
+               - בדוק אם הרשת, VPN, חומת אש או פרוקסי קוטעים או חוסמים חיבורי HTTP/2 / gRPC.
+               - בדוק בלוגים שגיאות תפוגת זמן או ניתוק זרם כגון `context canceled while waiting for connections`.
+            3. מיקרופון מערכת:
+               - ודא שלאפליקציית המחשב יש הרשאת מיקרופון, ושהתקן הקלט ברירת המחדל פועל ואינו נעול בלעדית על ידי תוכנה אחרת.
+            4. קישור ל-Gateway מקומי:
+               - בדוק את נתיב ה-WebSocket `/voice/ws` של ה-Gateway המקומי ואת לוגי `mgy` לאיתור שגיאות upstream.
+               - אם `/voice/ws` מחזיר HTTP 404, ממסר הקול בזמן אמת מושבת בשרת זה (למשל במצב `agy remote-control serve`).
+
+            [דרישות פלט]
+            - ציין תחילה את סיבת השורש עם ראיות קונקרטיות (לוגים או פלט פקודות), ואז את שלבי התיקון.
+            - יישם תיקונים בטוחים אוטומטית; עדכן מראש לפני שינוי הגדרות, הפעלת שירותים מחדש או התחברות מחדש.
+            - ודא שהחיבור הקולי חזר לפעול לאחר התיקון.
+            """
+        case .ms:
+            return """
+            [Tugas] Diagnosis punca suara masa nyata (Gemini Live) gagal disambungkan atau terputus secara tiba-tiba pada komputer ini.
+
+            [Simptom]
+            - Panggilan suara gagal bersambung atau terputus secara mengejut (contohnya "Couldn't connect / Try again").
+
+            [Langkah Pemeriksaan (Mengikut Urutan)]
+            1. Log Masuk & Skop OAuth:
+               - Semak sama ada token OAuth semasa merangkumi semua skop suara yang diperlukan; sesi terdahulu mungkin kekurangan kebenaran suara.
+               - Jika pengesahan semula diperlukan, tutup Antigravity sepenuhnya, namakan semula atau alihkan fail `jetski-standalone-oauth-token`, kemudian buka semula dan log masuk lagi untuk menyegarkan skop.
+            2. Rangkaian, Tembok Api, VPN & Penstriman gRPC:
+               - Suara masa nyata memerlukan sambungan penstriman dwiarah berterusan HTTP/2 / gRPC ke `*.googleapis.com`.
+               - Semak sama ada rangkaian, VPN, tembok api atau proksi menyekat atau memutuskan sambungan HTTP/2 / gRPC.
+               - Periksa log untuk ralat tamat masa atau gangguan strim seperti `context canceled while waiting for connections`.
+            3. Mikrofon Sistem:
+               - Sahkan aplikasi desktop mempunyai kebenaran mikrofon dan peranti input lalai berfungsi serta tidak dikunci secara eksklusif oleh aplikasi lain.
+            4. Pautan Gateway Tempatan:
+               - Semak geganti WebSocket `/voice/ws` bagi gateway tempatan serta log `mgy` untuk ralat huluan.
+               - Jika `/voice/ws` memulangkan HTTP 404, geganti suara masa nyata dinyahdayakan pada bahagian belakang ini (contohnya mod `agy remote-control serve`).
+
+            [Keperluan Output]
+            - Nyatakan punca utama terlebih dahulu dengan bukti konkrit (log atau output arahan), diikuti langkah pembaikan.
+            - Laksanakan pembaikan selamat secara automatik; maklumkan dahulu sebelum menukar tetapan, memulakan semula perkhidmatan atau meminta log masuk semula.
+            - Sahkan sambungan suara telah pulih selepas pembaikan.
             """
         case .en:
             return """

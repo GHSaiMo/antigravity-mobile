@@ -952,7 +952,7 @@ func emitStopSuccess(opts globalCLIOptions, deps stopDeps, data cliStopData) int
 	}
 	addr := net.JoinHostPort(strings.Trim(strings.TrimSpace(data.Listen.Host), "[]"), strconv.Itoa(data.Listen.Port))
 	if data.AlreadyStopped {
-		_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf17(
+		_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf20(
 			"ℹ️  本地网关当前未运行 (%s)。\n",
 			"ℹ️  本機閘道目前未執行 (%s)。\n",
 			"ℹ️  Local gateway is not running (%s).\n",
@@ -970,11 +970,14 @@ func emitStopSuccess(opts globalCLIOptions, deps stopDeps, data cliStopData) int
 			"ℹ️  Il gateway locale non è in esecuzione (%s).\n",
 			"ℹ️  Lokalna brama nie jest uruchomiona (%s).\n",
 			"ℹ️  البوابة المحلية غير قيد التشغيل (%s).\n",
+			"ℹ️  Локальний шлюз зараз не запущено (%s).\n",
+			"ℹ️  השער המקומי אינו פועל כרגע (%s).\n",
+			"ℹ️  Get laluan tempatan tidak sedang berjalan (%s).\n",
 			addr,
 		))
 		return 0
 	}
-	_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf17(
+	_, _ = fmt.Fprint(deps.stdout, i18n.Sprintf20(
 		"✅ 已优雅停止本地网关 (%s)。\n",
 		"✅ 已優雅停止本機閘道 (%s)。\n",
 		"✅ Stopped local gateway gracefully (%s).\n",
@@ -992,13 +995,16 @@ func emitStopSuccess(opts globalCLIOptions, deps stopDeps, data cliStopData) int
 		"✅ Gateway locale arrestato correttamente (%s).\n",
 		"✅ Lokalna brama została bezpiecznie zatrzymana (%s).\n",
 		"✅ تم إيقاف البوابة المحلية بأمان (%s).\n",
+		"✅ Локальний шлюз коректно зупинено (%s).\n",
+		"✅ השער המקומי נעצר בצורה מסודרת (%s).\n",
+		"✅ Get laluan tempatan berjaya dihentikan dengan teratur (%s).\n",
 		addr,
 	))
 	return 0
 }
 
 func printStopHelp(w io.Writer) {
-	_, _ = fmt.Fprint(w, i18n.T17(
+	_, _ = fmt.Fprint(w, i18n.T20(
 		"用法: mgy stop [--port <端口>] [--timeout <秒>] [--no-service] [--data-dir <目录>] [--json]\n\n通过本机安全控制通道优雅停止运行中的 Multigravity 网关，并在托管于系统后台服务时同步停止服务防止自动拉起。\n",
 		"用法: mgy stop [--port <連接埠>] [--timeout <秒>] [--no-service] [--data-dir <目錄>] [--json]\n\n透過本機安全控制通道優雅停止執行中的 Multigravity 閘道，並在託管於系統背景服務時同步停止服務防止自動拉起。\n",
 		"Usage: mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]\n\nGracefully stop the running local Multigravity gateway via the authenticated loopback control channel, stopping any matching OS background service to prevent auto-respawn.\n",
@@ -1016,5 +1022,8 @@ func printStopHelp(w io.Writer) {
 		"Uso: mgy stop [--port <porta>] [--timeout <secondi>] [--no-service] [--data-dir <dir>] [--json]\n\nArresta correttamente il gateway locale Multigravity tramite il canale di controllo loopback autenticato, arrestando anche il relativo servizio di sistema in background per evitare il riavvio automatico.\n",
 		"Użycie: mgy stop [--port <port>] [--timeout <sekundy>] [--no-service] [--data-dir <katalog>] [--json]\n\nBezpiecznie zatrzymuje działającą lokalną bramę Multigravity przez uwierzytelniony lokalny kanał sterowania oraz zatrzymuje powiązaną usługę w tle systemu, aby zapobiec automatycznemu ponownemu uruchomieniu.\n",
 		"الاستخدام: mgy stop [--port <port>] [--timeout <seconds>] [--no-service] [--data-dir <dir>] [--json]\n\nإيقاف بوابة Multigravity المحلية قيد التشغيل بأمان عبر قناة التحكم المحلية المصادَق عليها، مع إيقاف أي خدمة خلفية مطابقة في النظام لمنع إعادة التشغيل التلقائي.\n",
+		"Використання: mgy stop [--port <порт>] [--timeout <сек>] [--no-service] [--data-dir <каталог>] [--json]\n\nКоректно зупиняє запущений локальний шлюз Multigravity через автентифікований локальний канал керування та зупиняє відповідну фонову службу ОС, щоб запобігти автоматичному перезапуску.\n",
+		"שימוש: mgy stop [--port <פורט>] [--timeout <שניות>] [--no-service] [--data-dir <תיקייה>] [--json]\n\nעוצר בצורה מסודרת את שער Multigravity המקומי הפועל דרך ערוץ הבקרה המקומי המאומת, ועוצר גם את שירות הרקע התואם של מערכת ההפעלה כדי למנוע הפעלה מחדש אוטומטית.\n",
+		"Penggunaan: mgy stop [--port <port>] [--timeout <saat>] [--no-service] [--data-dir <dir>] [--json]\n\nMenghentikan get laluan Multigravity tempatan yang sedang berjalan secara teratur melalui saluran kawalan gelung balik yang disahkan, sambil menghentikan perkhidmatan latar belakang OS yang sepadan untuk mengelakkan mula semula automatik.\n",
 	))
 }

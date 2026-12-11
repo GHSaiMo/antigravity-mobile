@@ -199,7 +199,13 @@ data class NotificationSoundOption(
                     title.contains("zawieszone") ||
                     title.contains("خطأ") || title.contains("فشل") ||
                     title.contains("تعذّر") || title.contains("متوقف") ||
-                    title.contains("عالق")
+                    title.contains("عالق") ||
+                    title.contains("помилка") || title.contains("збій") ||
+                    title.contains("не вдалося") || title.contains("завис") ||
+                    title.contains("שגיאה") || title.contains("שגיאת") || title.contains("נכשל") ||
+                    title.contains("תקוע") ||
+                    title.contains("ralat") || title.contains("tersekat") ||
+                    title.contains("terhenti")
                 ) {
                     return AlertSoundCategory.ERROR
                 }
@@ -233,7 +239,14 @@ data class NotificationSoundOption(
                     title.contains("potwierdzenie") || title.contains("potwierdź") ||
                     title.contains("wysokie ryzyko") || title.contains("kontynuuj") ||
                     title.contains("موافقة") || title.contains("تأكيد") ||
-                    title.contains("مخاطر عالية") || title.contains("متابعة")
+                    title.contains("مخاطر عالية") || title.contains("متابعة") ||
+                    title.contains("схвален") || title.contains("підтверд") ||
+                    title.contains("високий ризик") || title.contains("продовжити") ||
+                    title.contains("אישור") || title.contains("אימות") ||
+                    title.contains("סיכון גבוה") || title.contains("המשך") ||
+                    title.contains("kelulusan") || title.contains("luluskan") ||
+                    title.contains("pengesahan") || title.contains("sahkan") ||
+                    title.contains("teruskan")
                 ) {
                     return AlertSoundCategory.ACTION
                 }

@@ -31,15 +31,15 @@ const (
 // Note: API keys are intentionally omitted from AIAssistPrefs JSON responses so secrets
 // are never echoed back in cleartext; clients inspect HasCustomAPIKey / MaskedAPIKey / SavedKeySlots instead.
 type AIAssistPrefs struct {
-	TitleTranslateEnabled        bool   `json:"titleTranslateEnabled"`
-	TitleTranslateEnabledAt      string `json:"titleTranslateEnabledAt,omitempty"` // RFC3339 timestamp; only conversations created after enabling are auto-translated
-	TitleTranslateLang           string `json:"titleTranslateLang,omitempty"`      // BCP-47 tag (e.g. "zh-Hans", "ja", "pt-BR"), empty = auto
-	TitleTranslateLangName       string `json:"titleTranslateLangName,omitempty"`  // English display name (e.g. "Simplified Chinese", "Portuguese")
-	ChapterTitleTranslateEnabled bool   `json:"chapterTitleTranslateEnabled"`
-	StepPlanTranslateEnabled     bool   `json:"stepPlanTranslateEnabled"`
-	FocusTranslateEnabled        bool   `json:"focusTranslateEnabled"`
-	StepDetailTranslateEnabled   bool   `json:"stepDetailTranslateEnabled"`
-	SwarmTranslateEnabled        bool   `json:"swarmTranslateEnabled"`
+	TitleTranslateEnabled        bool     `json:"titleTranslateEnabled"`
+	TitleTranslateEnabledAt      string   `json:"titleTranslateEnabledAt,omitempty"` // RFC3339 timestamp; only conversations created after enabling are auto-translated
+	TitleTranslateLang           string   `json:"titleTranslateLang,omitempty"`      // BCP-47 tag (e.g. "zh-Hans", "ja", "pt-BR"), empty = auto
+	TitleTranslateLangName       string   `json:"titleTranslateLangName,omitempty"`  // English display name (e.g. "Simplified Chinese", "Portuguese")
+	ChapterTitleTranslateEnabled bool     `json:"chapterTitleTranslateEnabled"`
+	StepPlanTranslateEnabled     bool     `json:"stepPlanTranslateEnabled"`
+	FocusTranslateEnabled        bool     `json:"focusTranslateEnabled"`
+	StepDetailTranslateEnabled   bool     `json:"stepDetailTranslateEnabled"`
+	SwarmTranslateEnabled        bool     `json:"swarmTranslateEnabled"`
 	NextPromptEnabled            bool     `json:"nextPromptEnabled"`
 	PostCompactRehydrateEnabled  bool     `json:"postCompactRehydrateEnabled"`
 	PostCompactRehydrateScope    string   `json:"postCompactRehydrateScope,omitempty"` // ""/"all", "include", "exclude"
@@ -56,14 +56,14 @@ type AIAssistPrefs struct {
 
 // AIAssistPrefsPatch supports partial updates from mobile/web settings clients.
 type AIAssistPrefsPatch struct {
-	TitleTranslateEnabled        *bool   `json:"titleTranslateEnabled,omitempty"`
-	TitleTranslateLang           *string `json:"titleTranslateLang,omitempty"`
-	TitleTranslateLangName       *string `json:"titleTranslateLangName,omitempty"`
-	ChapterTitleTranslateEnabled *bool   `json:"chapterTitleTranslateEnabled,omitempty"`
-	StepPlanTranslateEnabled     *bool   `json:"stepPlanTranslateEnabled,omitempty"`
-	FocusTranslateEnabled        *bool   `json:"focusTranslateEnabled,omitempty"`
-	StepDetailTranslateEnabled   *bool   `json:"stepDetailTranslateEnabled,omitempty"`
-	SwarmTranslateEnabled        *bool   `json:"swarmTranslateEnabled,omitempty"`
+	TitleTranslateEnabled        *bool     `json:"titleTranslateEnabled,omitempty"`
+	TitleTranslateLang           *string   `json:"titleTranslateLang,omitempty"`
+	TitleTranslateLangName       *string   `json:"titleTranslateLangName,omitempty"`
+	ChapterTitleTranslateEnabled *bool     `json:"chapterTitleTranslateEnabled,omitempty"`
+	StepPlanTranslateEnabled     *bool     `json:"stepPlanTranslateEnabled,omitempty"`
+	FocusTranslateEnabled        *bool     `json:"focusTranslateEnabled,omitempty"`
+	StepDetailTranslateEnabled   *bool     `json:"stepDetailTranslateEnabled,omitempty"`
+	SwarmTranslateEnabled        *bool     `json:"swarmTranslateEnabled,omitempty"`
 	NextPromptEnabled            *bool     `json:"nextPromptEnabled,omitempty"`
 	PostCompactRehydrateEnabled  *bool     `json:"postCompactRehydrateEnabled,omitempty"`
 	PostCompactRehydrateScope    *string   `json:"postCompactRehydrateScope,omitempty"`
@@ -976,17 +976,17 @@ func (p *Proxy) HandleAIAssistPrefs(w http.ResponseWriter, r *http.Request) {
 		// Reject oversized fields explicitly instead of silently dropping them.
 		if (patch.CustomBaseURL != nil && len(strings.TrimSpace(*patch.CustomBaseURL)) > 512) ||
 			(patch.NextPromptCustomBaseURL != nil && len(strings.TrimSpace(*patch.NextPromptCustomBaseURL)) > 512) {
-			writeJSONError(w, i18n.T17For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください", "Base URL 512 karakteri aşamaz", "Base URL không được vượt quá 512 ký tự", "Base URL은 512자를 초과할 수 없습니다", "A Base URL não pode exceder 512 caracteres", "Длина Base URL не может превышать 512 символов", "La URL base no puede superar los 512 caracteres", "Die Base-URL darf 512 Zeichen nicht überschreiten", "L'URL de base ne doit pas dépasser 512 caractères", "Base URL tidak boleh melebihi 512 karakter", "Base URL ต้องมีความยาวไม่เกิน 512 ตัวอักษร", "L'URL di base non può superare 512 caratteri", "Base URL nie może przekraczać 512 znaków", "يجب ألا يتجاوز طول Base URL 512 حرفاً"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T20For(uiLang, "Base URL 长度不能超过 512 字符", "Base URL 長度不可超過 512 字元", "Base URL must not exceed 512 characters", "Base URL は 512 文字以内で入力してください", "Base URL 512 karakteri aşamaz", "Base URL không được vượt quá 512 ký tự", "Base URL은 512자를 초과할 수 없습니다", "A Base URL não pode exceder 512 caracteres", "Длина Base URL не может превышать 512 символов", "La URL base no puede superar los 512 caracteres", "Die Base-URL darf 512 Zeichen nicht überschreiten", "L'URL de base ne doit pas dépasser 512 caractères", "Base URL tidak boleh melebihi 512 karakter", "Base URL ต้องมีความยาวไม่เกิน 512 ตัวอักษร", "L'URL di base non può superare 512 caratteri", "Base URL nie może przekraczać 512 znaków", "يجب ألا يتجاوز طول Base URL 512 حرفاً", "Довжина Base URL не може перевищувати 512 символів", "אורך ה-Base URL לא יכול לעלות על 512 תווים", "Base URL tidak boleh melebihi 512 aksara"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomModel != nil && len(strings.TrimSpace(*patch.CustomModel)) > 128) ||
 			(patch.NextPromptCustomModel != nil && len(strings.TrimSpace(*patch.NextPromptCustomModel)) > 128) {
-			writeJSONError(w, i18n.T17For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください", "Model ID 128 karakteri aşamaz", "ID mô hình không được vượt quá 128 ký tự", "모델 ID는 128자를 초과할 수 없습니다", "O ID do modelo não pode exceder 128 caracteres", "Длина ID модели не может превышать 128 символов", "El ID del modelo no puede superar los 128 caracteres", "Die Modell-ID darf 128 Zeichen nicht überschreiten", "L'ID du modèle ne doit pas dépasser 128 caractères", "ID model tidak boleh melebihi 128 karakter", "รหัสโมเดลต้องมีความยาวไม่เกิน 128 ตัวอักษร", "L'ID del modello non può superare 128 caratteri", "ID modelu nie może przekraczać 128 znaków", "يجب ألا يتجاوز طول معرّف النموذج 128 حرفاً"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T20For(uiLang, "模型 ID 长度不能超过 128 字符", "模型 ID 長度不可超過 128 字元", "Model ID must not exceed 128 characters", "モデル ID は 128 文字以内で入力してください", "Model ID 128 karakteri aşamaz", "ID mô hình không được vượt quá 128 ký tự", "모델 ID는 128자를 초과할 수 없습니다", "O ID do modelo não pode exceder 128 caracteres", "Длина ID модели не может превышать 128 символов", "El ID del modelo no puede superar los 128 caracteres", "Die Modell-ID darf 128 Zeichen nicht überschreiten", "L'ID du modèle ne doit pas dépasser 128 caractères", "ID model tidak boleh melebihi 128 karakter", "รหัสโมเดลต้องมีความยาวไม่เกิน 128 ตัวอักษร", "L'ID del modello non può superare 128 caratteri", "ID modelu nie może przekraczać 128 znaków", "يجب ألا يتجاوز طول معرّف النموذج 128 حرفاً", "Довжина ID моделі не може перевищувати 128 символів", "אורך מזהה המודל לא יכול לעלות על 128 תווים", "ID model tidak boleh melebihi 128 aksara"), http.StatusBadRequest)
 			return
 		}
 		if (patch.CustomAPIKey != nil && len(strings.TrimSpace(*patch.CustomAPIKey)) > 2048) ||
 			(patch.NextPromptCustomAPIKey != nil && len(strings.TrimSpace(*patch.NextPromptCustomAPIKey)) > 2048) {
-			writeJSONError(w, i18n.T17For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください", "API Key 2048 karakteri aşamaz", "API Key không được vượt quá 2048 ký tự", "API 키는 2048자를 초과할 수 없습니다", "A chave de API não pode exceder 2048 caracteres", "Длина API-ключа не может превышать 2048 символов", "La clave de API no puede superar los 2048 caracteres", "Der API-Schlüssel darf 2048 Zeichen nicht überschreiten", "La clé API ne doit pas dépasser 2048 caractères", "API Key tidak boleh melebihi 2048 karakter", "API Key ต้องมีความยาวไม่เกิน 2048 ตัวอักษร", "La chiave API non può superare 2048 caratteri", "Klucz API nie może przekraczać 2048 znaków", "يجب ألا يتجاوز طول API Key 2048 حرفاً"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T20For(uiLang, "API Key 长度不能超过 2048 字符", "API Key 長度不可超過 2048 字元", "API Key must not exceed 2048 characters", "API Key は 2048 文字以内で入力してください", "API Key 2048 karakteri aşamaz", "API Key không được vượt quá 2048 ký tự", "API 키는 2048자를 초과할 수 없습니다", "A chave de API não pode exceder 2048 caracteres", "Длина API-ключа не может превышать 2048 символов", "La clave de API no puede superar los 2048 caracteres", "Der API-Schlüssel darf 2048 Zeichen nicht überschreiten", "La clé API ne doit pas dépasser 2048 caractères", "API Key tidak boleh melebihi 2048 karakter", "API Key ต้องมีความยาวไม่เกิน 2048 ตัวอักษร", "La chiave API non può superare 2048 caratteri", "Klucz API nie może przekraczać 2048 znaków", "يجب ألا يتجاوز طول API Key 2048 حرفاً", "Довжина API Key не може перевищувати 2048 символів", "אורך מפתח ה-API לא יכול לעלות על 2048 תווים", "Kunci API tidak boleh melebihi 2048 aksara"), http.StatusBadRequest)
 			return
 		}
 

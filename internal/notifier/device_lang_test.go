@@ -90,6 +90,10 @@ func TestPushDeviceStore_LanguagePersistence(t *testing.T) {
 		{"pl-PL", i18n.LangPl},
 		{"ar-SA", i18n.LangAr},
 		{"ar-EG", i18n.LangAr},
+		{"uk-UA", i18n.LangUk},
+		{"he-IL", i18n.LangHe},
+		{"iw-IL", i18n.LangHe},
+		{"ms-MY", i18n.LangMs},
 	} {
 		if err := reloaded.UpdateLanguage("dev-ja", tc.raw); err != nil {
 			t.Fatalf("UpdateLanguage(%s): %v", tc.raw, err)
@@ -534,6 +538,10 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		{i18n.LangIt, "Approvazione: go test", "Attività completata", "Conferma comando terminale"},
 		{i18n.LangPl, "Zatwierdzenie: go test", "Zadanie ukończone", "Potwierdź polecenie terminala"},
 		{i18n.LangAr, "الموافقة: go test", "اكتملت المهمة", "تأكيد أمر الطرفية"},
+		{i18n.LangUk, "Підтвердження: go test", "Завдання виконано", "Підтвердьте команду термінала"},
+		{i18n.LangHe, "אישור: go test", "המשימה הושלמה", "אישור פקודת מסוף"},
+		{"iw-IL", "אישור: go test", "המשימה הושלמה", "אישור פקודת מסוף"},
+		{i18n.LangMs, "Kelulusan: go test", "Tugas selesai", "Sahkan Perintah Terminal"},
 	} {
 		st := BuildContentStateForLang(details, now, tc.lang)
 		if st.LatestAction != tc.wantAction || hasHanRune(st.LatestAction) {
@@ -593,5 +601,60 @@ func TestRuEsDeNotificationsAndLiveActivity(t *testing.T) {
 		if got := msgBodyCacheMissAlertFor("ar-SA", ac.n, "12K"); !strings.Contains(got, ac.wantMiss) {
 			t.Errorf("ar msgBodyCacheMissAlertFor(%d) = %q, want %q", ac.n, got, ac.wantMiss)
 		}
+	}
+
+	// Verify Ukrainian 3-form plurals (1,21 / 2-4,22-24 / 0,5-20) across step and cache-miss counters.
+	for _, uc := range []struct {
+		n        int
+		wantStep string
+		wantMiss string
+	}{
+		{1, "(1 крок)", "1 промах кешу поспіль"},
+		{2, "(2 кроки)", "2 промахи кешу поспіль"},
+		{4, "(4 кроки)", "4 промахи кешу поспіль"},
+		{5, "(5 кроків)", "5 промахів кешу поспіль"},
+		{11, "(11 кроків)", "11 промахів кешу поспіль"},
+		{21, "(21 крок)", "21 промах кешу поспіль"},
+		{22, "(22 кроки)", "22 промахи кешу поспіль"},
+	} {
+		if got := msgBodyCompletedFor("uk-UA", "Build", uc.n); !strings.Contains(got, uc.wantStep) {
+			t.Errorf("uk msgBodyCompletedFor(%d) = %q, want %q", uc.n, got, uc.wantStep)
+		}
+		if got := msgRedactedCompletedBodyFor("uk-UA", uc.n); !strings.Contains(got, uc.wantStep) {
+			t.Errorf("uk msgRedactedCompletedBodyFor(%d) = %q, want %q", uc.n, got, uc.wantStep)
+		}
+		if got := msgBodyCacheMissAlertFor("uk-UA", uc.n, "12K"); !strings.Contains(got, uc.wantMiss) {
+			t.Errorf("uk msgBodyCacheMissAlertFor(%d) = %q, want %q", uc.n, got, uc.wantMiss)
+		}
+	}
+
+	// Verify Hebrew plurals (1 / 2 / 3+) and iw-IL alias with Western digits.
+	for _, hc := range []struct {
+		n        int
+		wantStep string
+		wantMiss string
+	}{
+		{1, "(שלב אחד)", "החטאת מטמון אחת ברצף"},
+		{2, "(שני שלבים)", "שתי החטאות מטמון ברצף"},
+		{3, "(3 שלבים)", "3 החטאות מטמון ברצף"},
+		{12, "(12 שלבים)", "12 החטאות מטמון ברצף"},
+	} {
+		if got := msgBodyCompletedFor("he-IL", "Build", hc.n); !strings.Contains(got, hc.wantStep) {
+			t.Errorf("he msgBodyCompletedFor(%d) = %q, want %q", hc.n, got, hc.wantStep)
+		}
+		if got := msgRedactedCompletedBodyFor("iw-IL", hc.n); !strings.Contains(got, hc.wantStep) {
+			t.Errorf("iw msgRedactedCompletedBodyFor(%d) = %q, want %q", hc.n, got, hc.wantStep)
+		}
+		if got := msgBodyCacheMissAlertFor("he-IL", hc.n, "12K"); !strings.Contains(got, hc.wantMiss) {
+			t.Errorf("he msgBodyCacheMissAlertFor(%d) = %q, want %q", hc.n, got, hc.wantMiss)
+		}
+	}
+
+	// Verify Malay notifications.
+	if got := msgBodyCompletedFor("ms-MY", "Build", 3); !strings.Contains(got, "(3 langkah)") {
+		t.Errorf("ms msgBodyCompletedFor(3) = %q, want (3 langkah)", got)
+	}
+	if got := msgBodyCacheMissAlertFor("ms-MY", 3, "12K"); !strings.Contains(got, "3 kegagalan cache berturut-turut") {
+		t.Errorf("ms msgBodyCacheMissAlertFor(3) = %q", got)
 	}
 }

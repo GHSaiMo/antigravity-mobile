@@ -197,7 +197,7 @@ data class AIAssistTranslateResponse(
 /**
  * Resolves the user's true device/app language for adaptive Smart Translation UI:
  * - English (`en*`): Smart Translation module is hidden.
- * - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`), Thai (`th`), Italian (`it`), Polish (`pl`), & Arabic (`ar`): native localized menu.
+ * - Chinese (`zh-Hans` / `zh-Hant`), Japanese (`ja`), Turkish (`tr`), Vietnamese (`vi`), Korean (`ko`), Brazilian Portuguese (`pt-BR`), Russian (`ru`), Spanish (`es`), German (`de`), French (`fr`), Indonesian (`id`), Thai (`th`), Italian (`it`), Polish (`pl`), Arabic (`ar`), Ukrainian (`uk`), Hebrew (`he`), & Malay (`ms`): native localized menu.
  * - Other non-English languages (`nl`, `sv`, ...): English UI dynamically naming the language.
  */
 data class DeviceTitleTargetLanguage(
@@ -223,6 +223,9 @@ data class DeviceTitleTargetLanguage(
         ITALIAN,
         POLISH,
         ARABIC,
+        UKRAINIAN,
+        HEBREW,
+        MALAY,
         OTHER_NON_ENGLISH
     }
 
@@ -256,6 +259,12 @@ data class DeviceTitleTargetLanguage(
                     return DeviceTitleTargetLanguage(Kind.POLISH, "pl", "Polish")
                 appPref == "ar" || appPref.startsWith("ar-") || appPref == "ara" || appPref == "arabic" || appPref == "العربية" ->
                     return DeviceTitleTargetLanguage(Kind.ARABIC, "ar", "Arabic")
+                appPref == "uk" || appPref.startsWith("uk-") || appPref == "ukr" || appPref == "ukrainian" || appPref == "українська" ->
+                    return DeviceTitleTargetLanguage(Kind.UKRAINIAN, "uk", "Ukrainian")
+                appPref == "he" || appPref.startsWith("he-") || appPref == "iw" || appPref.startsWith("iw-") || appPref == "heb" || appPref == "hebrew" || appPref == "עברית" ->
+                    return DeviceTitleTargetLanguage(Kind.HEBREW, "he", "Hebrew")
+                appPref == "ms" || appPref.startsWith("ms-") || appPref == "msa" || appPref == "may" || appPref == "zsm" || appPref == "malay" || appPref == "bahasa melayu" ->
+                    return DeviceTitleTargetLanguage(Kind.MALAY, "ms", "Malay")
             }
 
             val locale = Locale.getDefault()
@@ -321,6 +330,15 @@ data class DeviceTitleTargetLanguage(
             }
             if (lang == "ar" || lower == "ar" || lower.startsWith("ar-")) {
                 return DeviceTitleTargetLanguage(Kind.ARABIC, "ar", "Arabic")
+            }
+            if (lang == "uk" || lower == "uk" || lower.startsWith("uk-")) {
+                return DeviceTitleTargetLanguage(Kind.UKRAINIAN, "uk", "Ukrainian")
+            }
+            if (lang == "he" || lang == "iw" || lower == "he" || lower.startsWith("he-") || lower == "iw" || lower.startsWith("iw-")) {
+                return DeviceTitleTargetLanguage(Kind.HEBREW, "he", "Hebrew")
+            }
+            if (lang == "ms" || lower == "ms" || lower.startsWith("ms-")) {
+                return DeviceTitleTargetLanguage(Kind.MALAY, "ms", "Malay")
             }
 
             val display = locale.getDisplayLanguage(Locale.ENGLISH).trim().ifEmpty { rawTag }
@@ -782,6 +800,9 @@ object AIAssistCache {
                 L10n.AppLang.IT -> "Integrato Antigravity"
                 L10n.AppLang.PL -> "Wbudowany Antigravity"
                 L10n.AppLang.AR -> "مدمج في Antigravity"
+                L10n.AppLang.UK -> "Вбудований Antigravity"
+                L10n.AppLang.HE -> "מובנה ב-Antigravity"
+                L10n.AppLang.MS -> "Terbina dalam Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -805,6 +826,9 @@ object AIAssistCache {
                 L10n.AppLang.IT -> "API compatibile con OpenAI"
                 L10n.AppLang.PL -> "API zgodne z OpenAI"
                 L10n.AppLang.AR -> "واجهة API متوافقة مع OpenAI"
+                L10n.AppLang.UK -> "OpenAI-сумісний API"
+                L10n.AppLang.HE -> "API תואם OpenAI"
+                L10n.AppLang.MS -> "API Serasi OpenAI"
                 L10n.AppLang.ZH_HANT -> "OpenAI 相容 API"
                 L10n.AppLang.ZH -> "OpenAI 兼容接口"
             }
@@ -969,6 +993,9 @@ object AIAssistCache {
                     L10n.AppLang.IT -> "API personalizzata"
                     L10n.AppLang.PL -> "Własne API"
                     L10n.AppLang.AR -> "API مخصصة"
+                    L10n.AppLang.UK -> "Власний API"
+                    L10n.AppLang.HE -> "API מותאם אישית"
+                    L10n.AppLang.MS -> "API Tersuai"
                     L10n.AppLang.ZH_HANT -> "自訂 API"
                     L10n.AppLang.ZH -> "自有 API"
                 }
@@ -992,6 +1019,9 @@ object AIAssistCache {
                 L10n.AppLang.IT -> "Integrato Antigravity"
                 L10n.AppLang.PL -> "Wbudowany Antigravity"
                 L10n.AppLang.AR -> "مدمج في Antigravity"
+                L10n.AppLang.UK -> "Вбудований Antigravity"
+                L10n.AppLang.HE -> "מובנה ב-Antigravity"
+                L10n.AppLang.MS -> "Terbina dalam Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -1012,6 +1042,9 @@ object AIAssistCache {
             L10n.AppLang.IT -> "API non configurata"
             L10n.AppLang.PL -> "API nieskonfigurowane"
             L10n.AppLang.AR -> "API غير مهيأة"
+            L10n.AppLang.UK -> "API не налаштовано"
+            L10n.AppLang.HE -> "ה-API לא הוגדר"
+            L10n.AppLang.MS -> "API Belum Dikonfigurasikan"
             L10n.AppLang.ZH_HANT -> "未設定 API"
             L10n.AppLang.ZH -> "未配置 API"
         }
@@ -1036,6 +1069,9 @@ object AIAssistCache {
                 L10n.AppLang.IT -> "Segui traduzione"
                 L10n.AppLang.PL -> "Jak tłumaczenie"
                 L10n.AppLang.AR -> "تبعاً للترجمة"
+                L10n.AppLang.UK -> "Як для перекладу"
+                L10n.AppLang.HE -> "כמו התרגום"
+                L10n.AppLang.MS -> "Ikut Terjemahan"
                 L10n.AppLang.ZH_HANT -> "跟隨翻譯通道"
                 L10n.AppLang.ZH -> "跟随翻译通道"
             }
@@ -1057,6 +1093,9 @@ object AIAssistCache {
                 L10n.AppLang.IT -> "Integrato Antigravity"
                 L10n.AppLang.PL -> "Wbudowany Antigravity"
                 L10n.AppLang.AR -> "مدمج في Antigravity"
+                L10n.AppLang.UK -> "Вбудований Antigravity"
+                L10n.AppLang.HE -> "מובנה ב-Antigravity"
+                L10n.AppLang.MS -> "Terbina dalam Antigravity"
                 L10n.AppLang.ZH_HANT -> "Antigravity 內建"
                 L10n.AppLang.ZH -> "Antigravity 内置"
             }
@@ -1081,6 +1120,9 @@ object AIAssistCache {
                 L10n.AppLang.IT -> "API personalizzata"
                 L10n.AppLang.PL -> "Własne API"
                 L10n.AppLang.AR -> "API مخصصة"
+                L10n.AppLang.UK -> "Власний API"
+                L10n.AppLang.HE -> "API מותאם"
+                L10n.AppLang.MS -> "API Tersuai"
                 L10n.AppLang.ZH_HANT -> "自訂 API"
                 L10n.AppLang.ZH -> "自有 API"
             }
@@ -1101,6 +1143,9 @@ object AIAssistCache {
             L10n.AppLang.IT -> "API non configurata"
             L10n.AppLang.PL -> "API nieskonfigurowane"
             L10n.AppLang.AR -> "API غير مهيأة"
+            L10n.AppLang.UK -> "API не налаштовано"
+            L10n.AppLang.HE -> "ה-API לא הוגדר"
+            L10n.AppLang.MS -> "API Belum Dikonfigurasikan"
             L10n.AppLang.ZH_HANT -> "未設定 API"
             L10n.AppLang.ZH -> "未配置 API"
         }
@@ -1212,6 +1257,7 @@ object AIAssistCache {
         var cyrillicCount = 0
         var thaiCount = 0
         var arabicCount = 0
+        var hebrewCount = 0
         for (ch in t) {
             val v = ch.code
             when {
@@ -1222,7 +1268,7 @@ object AIAssistCache {
                 v in 0x0400..0x04FF -> cyrillicCount++
                 v in 0x0E00..0x0E7F -> thaiCount++
                 v in 0x0600..0x06FF || v in 0x0750..0x077F || v in 0x08A0..0x08FF -> arabicCount++
-                v in 0x0590..0x05FF -> otherForeignCount++
+                v in 0x0590..0x05FF -> hebrewCount++
             }
         }
 
@@ -1230,33 +1276,39 @@ object AIAssistCache {
             DeviceTitleTargetLanguage.Kind.ENGLISH -> false
             DeviceTitleTargetLanguage.Kind.SIMPLIFIED_CHINESE,
             DeviceTitleTargetLanguage.Kind.TRADITIONAL_CHINESE -> {
-                if (kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3) return true
+                if (kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3) return true
                 if (hanCount > 0 && hanCount * 3 >= (hanCount + latinCount)) return false
                 latinCount >= 4
             }
             DeviceTitleTargetLanguage.Kind.JAPANESE -> {
-                if (hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3) return true
+                if (hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3) return true
                 if (kanaCount >= 2 && (kanaCount + hanCount) * 3 >= (kanaCount + hanCount + latinCount)) return false
                 latinCount >= 4 || hanCount >= 2
             }
             DeviceTitleTargetLanguage.Kind.KOREAN -> {
-                if (hanCount >= 2 || kanaCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3) return true
+                if (hanCount >= 2 || kanaCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3) return true
                 if (hangulCount > 0 && hangulCount * 3 >= (hangulCount + latinCount)) return false
                 latinCount >= 4
             }
-            DeviceTitleTargetLanguage.Kind.RUSSIAN -> {
-                if (hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3) return true
+            DeviceTitleTargetLanguage.Kind.RUSSIAN,
+            DeviceTitleTargetLanguage.Kind.UKRAINIAN -> {
+                if (hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3) return true
                 if (cyrillicCount > 0 && cyrillicCount * 3 >= (cyrillicCount + latinCount)) return false
                 latinCount >= 4
             }
             DeviceTitleTargetLanguage.Kind.THAI -> {
-                if (hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3) return true
+                if (hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3) return true
                 if (thaiCount > 0 && thaiCount * 3 >= (thaiCount + latinCount)) return false
                 latinCount >= 4
             }
             DeviceTitleTargetLanguage.Kind.ARABIC -> {
-                if (hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || otherForeignCount >= 3) return true
+                if (hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3) return true
                 if (arabicCount > 0 && arabicCount * 3 >= (arabicCount + latinCount)) return false
+                latinCount >= 4
+            }
+            DeviceTitleTargetLanguage.Kind.HEBREW -> {
+                if (hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3) return true
+                if (hebrewCount > 0 && hebrewCount * 3 >= (hebrewCount + latinCount)) return false
                 latinCount >= 4
             }
             DeviceTitleTargetLanguage.Kind.TURKISH,
@@ -1268,8 +1320,9 @@ object AIAssistCache {
             DeviceTitleTargetLanguage.Kind.INDONESIAN,
             DeviceTitleTargetLanguage.Kind.ITALIAN,
             DeviceTitleTargetLanguage.Kind.POLISH,
+            DeviceTitleTargetLanguage.Kind.MALAY,
             DeviceTitleTargetLanguage.Kind.OTHER_NON_ENGLISH ->
-                latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || otherForeignCount >= 3
+                latinCount >= 4 || hanCount >= 2 || kanaCount >= 2 || hangulCount >= 2 || cyrillicCount >= 3 || thaiCount >= 3 || arabicCount >= 3 || hebrewCount >= 3 || otherForeignCount >= 3
         }
     }
 

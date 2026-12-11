@@ -878,7 +878,7 @@ func TestRelayServer_StrictPerSIDCORSAndOfflineAutoHeal(t *testing.T) {
 		t.Fatalf("expected sibling node origin allowed, got %q", got)
 	}
 	for _, badOrigin := range []string{
-		"https://deadbeef.multigravity.app",     // different SID
+		"https://deadbeef.multigravity.app",       // different SID
 		"https://r-deadbeef.hk1.multigravity.app", // different SID
 		"https://evil.example",
 		"http://825a5a50.multigravity.app", // non-HTTPS
@@ -1763,7 +1763,12 @@ func TestRelayServer_PerClientIPStreamCapPreventsTunnelStarvation(t *testing.T) 
 		LocalAddr:     strings.TrimPrefix(upstream.URL, "http://"),
 		PublicURL:     "https://r-a1b2c3d4.tw2.multigravity.app",
 		Subdomain:     "r-a1b2c3d4.tw2.multigravity.app",
-		OnConnected:   func() { select { case connected <- struct{}{}: default: } },
+		OnConnected: func() {
+			select {
+			case connected <- struct{}{}:
+			default:
+			}
+		},
 	})
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
@@ -1875,8 +1880,8 @@ func TestRelayServer_DefaultStreamCapAndTieredReadTimeout(t *testing.T) {
 	}
 }
 
-func TestRelayOfflineHTML_17LangParity(t *testing.T) {
-	// 1. Official auto-heal offline HTML includes zh-mo, in- -> id, all 17 locales, and scoped RTL for ar only
+func TestRelayOfflineHTML_20LangParity(t *testing.T) {
+	// 1. Official auto-heal offline HTML includes zh-mo, in- -> id, iw- -> he, all 20 locales, and scoped RTL for ar and he only
 	rrOfficial := httptest.NewRecorder()
 	writeOfflineAutoHealHTML(rrOfficial, "a1b2c3d4", "r-a1b2c3d4.tw2.multigravity.app")
 	officialHTML := rrOfficial.Body.String()
@@ -1884,6 +1889,10 @@ func TestRelayOfflineHTML_17LangParity(t *testing.T) {
 		`nav.startsWith("zh-mo")`,
 		`nav === "in" || nav.startsWith("in-")`,
 		`nav === "ar" || nav.startsWith("ar-")`,
+		`nav === "uk" || nav.startsWith("uk-")`,
+		`nav === "he" || nav.startsWith("he-") || nav === "iw" || nav.startsWith("iw-")`,
+		`nav === "ms" || nav.startsWith("ms-")`,
+		`document.documentElement.lang = "he";`,
 		`document.documentElement.dir = "rtl";`,
 		"Recherche d'un nœud Relay actif",
 		"Mencari node Relay aktif",
@@ -1891,6 +1900,9 @@ func TestRelayOfflineHTML_17LangParity(t *testing.T) {
 		"Ricerca di un nodo Relay attivo",
 		"Wyszukiwanie aktywnego węzła Relay",
 		"جارٍ البحث عن عقدة Relay نشطة",
+		"Пошук активного вузла Relay",
+		"מאתר צומת Relay פעיל",
+		"Mencari nod Relay aktif",
 	} {
 		if !strings.Contains(officialHTML, want) {
 			t.Errorf("writeOfflineAutoHealHTML missing %q", want)
@@ -1900,7 +1912,7 @@ func TestRelayOfflineHTML_17LangParity(t *testing.T) {
 		t.Errorf("writeOfflineAutoHealHTML must not hardcode dir=\"rtl\" on initial LTR html tag")
 	}
 
-	// 2. Self-hosted BYO-Relay offline HTML includes all 17 locales + zh-mo + in- -> id + scoped RTL for ar only
+	// 2. Self-hosted BYO-Relay offline HTML includes all 20 locales + zh-mo + in- -> id + iw- -> he + scoped RTL for ar and he only
 	rrSelf := httptest.NewRecorder()
 	writeSelfHostedOfflineHTML(rrSelf, "r-a1b2c3d4.relay.example.com")
 	selfHTML := rrSelf.Body.String()
@@ -1908,6 +1920,10 @@ func TestRelayOfflineHTML_17LangParity(t *testing.T) {
 		`nav.startsWith("zh-mo")`,
 		`nav === "in" || nav.startsWith("in-")`,
 		`nav === "ar" || nav.startsWith("ar-")`,
+		`nav === "uk" || nav.startsWith("uk-")`,
+		`nav === "he" || nav.startsWith("he-") || nav === "iw" || nav.startsWith("iw-")`,
+		`nav === "ms" || nav.startsWith("ms-")`,
+		`document.documentElement.lang = "he";`,
 		`document.documentElement.dir = "rtl";`,
 		"网关暂未在线",
 		"閘道暫未上線",
@@ -1925,6 +1941,9 @@ func TestRelayOfflineHTML_17LangParity(t *testing.T) {
 		"Questo gateway self-hosted è attualmente offline",
 		"Ten własny gateway (self-hosted) jest obecnie offline",
 		"هذه البوابة المستضافة ذاتياً غير متصلة حالياً",
+		"Цей власний шлюз (self-hosted) зараз офлайн",
+		"שער זה באירוח עצמי אינו מקוון כרגע",
+		"Gateway hos sendiri ini sedang luar talian",
 	} {
 		if !strings.Contains(selfHTML, want) {
 			t.Errorf("writeSelfHostedOfflineHTML missing %q", want)

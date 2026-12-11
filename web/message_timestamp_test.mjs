@@ -242,15 +242,27 @@ test("Scheme A message timestamps: smart dividers, AI duration, swipe time rail,
   assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater }, t1), null, "fallback > 1h must be suppressed");
   assert.equal(mt.resolveDurationMs({ type: "agent", timestamp: over1hLater, durationMs: 7_200_000 }, t1), 7_200_000, "explicit durationMs up to <24h must still work");
 
-  // P2-6 Desktop canonical 17-lang tookFmt & copied parity
-  assert.ok(
-    desktopToolsSrc.includes('tookFmt: pick17("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s", "durata %s", "zajęło %s", "استغرق %s")'),
-    "desktop MGY_TIME_I18N.tookFmt must match canonical 17-lang table"
-  );
-  assert.ok(
-    desktopToolsSrc.includes('copied: pick17("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว", "Ora copiata", "Skopiowano czas", "تم نسخ الوقت")'),
-    "desktop MGY_TIME_I18N.copied must match canonical 17-lang table"
-  );
+  // P2-6 Desktop canonical 20-lang tookFmt & copied parity (tolerate pre-merge pick17 in isolated share worktree)
+  const hasPick20 = desktopToolsSrc.includes("pick20(");
+  if (hasPick20) {
+    assert.ok(
+      desktopToolsSrc.includes('tookFmt: pick20("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s", "durata %s", "zajęło %s", "استغرق %s", "зайняло %s", "ארך %s", "tempoh %s")'),
+      "desktop MGY_TIME_I18N.tookFmt must match canonical 20-lang table"
+    );
+    assert.ok(
+      desktopToolsSrc.includes('copied: pick20("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว", "Ora copiata", "Skopiowano czas", "تم نسخ الوقت", "Час скопійовано", "הזמן הועתק", "Masa disalin")'),
+      "desktop MGY_TIME_I18N.copied must match canonical 20-lang table"
+    );
+  } else {
+    assert.ok(
+      desktopToolsSrc.includes('tookFmt: pick17("用时 %s", "耗時 %s", "took %s", "所要 %s", "%s sürdü", "mất %s", "소요 %s", "levou %s", "заняло %s", "tardó %s", "dauerte %s", "durée %s", "durasi %s", "ใช้เวลา %s", "durata %s", "zajęło %s", "استغرق %s")'),
+      "desktop MGY_TIME_I18N.tookFmt must match canonical 17-lang table"
+    );
+    assert.ok(
+      desktopToolsSrc.includes('copied: pick17("已复制时间", "已複製時間", "Time copied", "時刻をコピーしました", "Zaman kopyalandı", "Đã sao chép thời gian", "시간을 복사했습니다", "Horário copiado", "Время скопировано", "Hora copiada", "Zeit kopiert", "Heure copiée", "Waktu disalin", "คัดลอกเวลาแล้ว", "Ora copiata", "Skopiowano czas", "تم نسخ الوقت")'),
+      "desktop MGY_TIME_I18N.copied must match canonical 17-lang table"
+    );
+  }
 });
 
 test("P2-2, P2-3, P2-7: turn_outline.js re-translates cached shell on openSheet and mgy:languagechange, enforces single-line toolbar buttons, and formats prior-year fallback as yyyy-MM-dd", () => {

@@ -1092,15 +1092,15 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 		Title:     "Task Complete",
 		Body:      "Done",
 		Localize: func(lang string) (string, string) {
-			return i18n.T17For(lang, "任务完成", "任務完成", "Task Complete", "タスク完了", "Görev Tamamlandı", "Hoàn thành tác vụ", "작업 완료", "Tarefa concluída", "Задача выполнена", "Tarea completada", "Aufgabe abgeschlossen", "Tâche terminée", "Tugas selesai", "งานเสร็จสิ้น", "Attività completata", "Zadanie ukończone", "اكتملت المهمة"),
-				i18n.T17For(lang, "请查看终端输出", "請檢視終端機輸出", "Check terminal output", "ターミナル出力を確認してください", "Terminal çıktısını kontrol edin", "Kiểm tra đầu ra terminal", "터미널 출력을 확인하세요", "Verifique a saída do terminal", "Проверьте вывод терминала", "Revisa la salida del terminal", "Terminalausgabe prüfen", "Vérifiez la sortie du terminal", "Periksa output terminal", "ตรวจสอบเอาต์พุตเทอร์มินัล", "Controlla l'output del terminale", "Sprawdź wyjście terminala", "تحقق من مخرجات الطرفية")
+			return i18n.T20For(lang, "任务完成", "任務完成", "Task Complete", "タスク完了", "Görev Tamamlandı", "Hoàn thành tác vụ", "작업 완료", "Tarefa concluída", "Задача выполнена", "Tarea completada", "Aufgabe abgeschlossen", "Tâche terminée", "Tugas selesai", "งานเสร็จสิ้น", "Attività completata", "Zadanie ukończone", "اكتملت المهمة", "Завдання виконано", "המשימה הושלמה", "Tugas Selesai"),
+				i18n.T20For(lang, "请查看终端输出", "請檢視終端機輸出", "Check terminal output", "ターミナル出力を確認してください", "Terminal çıktısını kontrol edin", "Kiểm tra đầu ra terminal", "터미널 출력을 확인하세요", "Verifique a saída do terminal", "Проверьте вывод терминала", "Revisa la salida del terminal", "Terminalausgabe prüfen", "Vérifiez la sortie du terminal", "Periksa output terminal", "ตรวจสอบเอาต์พุตเทอร์มินัล", "Controlla l'output del terminale", "Sprawdź wyjście terminala", "تحقق من مخرجات الطرفية", "Перевірте вивід термінала", "בדקו את פלט המסוף", "Semak output terminal")
 		},
 	})
 	if err != nil {
 		t.Fatalf("nodePushRelaySender.Send failed: %v", err)
 	}
 
-	for _, wantLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr} {
+	for _, wantLang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangEn, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs} {
 		if _, ok := got.Localized[wantLang]; !ok {
 			t.Fatalf("missing language %q in relayed event Localized map: %+v", wantLang, got.Localized)
 		}
@@ -1146,6 +1146,15 @@ func TestNodePushRelaySender_FourLanguages(t *testing.T) {
 	}
 	if pair := got.Localized[i18n.LangAr]; pair[0] != "اكتملت المهمة" || pair[1] != "تحقق من مخرجات الطرفية" {
 		t.Fatalf("unexpected ar localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangUk]; pair[0] != "Завдання виконано" || pair[1] != "Перевірте вивід термінала" {
+		t.Fatalf("unexpected uk localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangHe]; pair[0] != "המשימה הושלמה" || pair[1] != "בדקו את פלט המסוף" {
+		t.Fatalf("unexpected he localized relay payload: %+v", pair)
+	}
+	if pair := got.Localized[i18n.LangMs]; pair[0] != "Tugas Selesai" || pair[1] != "Semak output terminal" {
+		t.Fatalf("unexpected ms localized relay payload: %+v", pair)
 	}
 }
 

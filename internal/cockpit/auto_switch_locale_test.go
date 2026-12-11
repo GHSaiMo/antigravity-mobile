@@ -94,6 +94,22 @@ func TestBuildAutoSwitchAlert_FourLocales(t *testing.T) {
 	if containsHanRunes(arTitle) || containsHanRunes(arBody) || !strings.Contains(arTitle, "تم تبديل الحساب تلقائياً") || !strings.Contains(arBody, "b@example.com") {
 		t.Fatalf("unexpected ar localize: %q / %q", arTitle, arBody)
 	}
+	ukTitle, ukBody := alert.Localize("uk-UA")
+	if containsHanRunes(ukTitle) || containsHanRunes(ukBody) || !strings.Contains(ukTitle, "Обліковий запис автоматично перемкнено") || !strings.Contains(ukBody, "b@example.com") {
+		t.Fatalf("unexpected uk localize: %q / %q", ukTitle, ukBody)
+	}
+	heTitle, heBody := alert.Localize("he-IL")
+	if containsHanRunes(heTitle) || containsHanRunes(heBody) || !strings.Contains(heTitle, "החשבון הוחלף אוטומטית") || !strings.Contains(heBody, "b@example.com") {
+		t.Fatalf("unexpected he localize: %q / %q", heTitle, heBody)
+	}
+	iwTitle, iwBody := alert.Localize("iw-IL")
+	if iwTitle != heTitle || iwBody != heBody {
+		t.Fatalf("expected iw-IL to match he-IL: got %q/%q vs %q/%q", iwTitle, iwBody, heTitle, heBody)
+	}
+	msTitle, msBody := alert.Localize("ms-MY")
+	if containsHanRunes(msTitle) || containsHanRunes(msBody) || !strings.Contains(msTitle, "Akaun ditukar secara automatik") || !strings.Contains(msBody, "b@example.com") {
+		t.Fatalf("unexpected ms localize: %q / %q", msTitle, msBody)
+	}
 	for _, other := range []string{"en", "en-US", "nl-NL", "sv-SE"} {
 		t2, b2 := alert.Localize(other)
 		if containsHanRunes(t2) || containsHanRunes(b2) || !strings.Contains(t2, "Switched Account") {

@@ -245,6 +245,79 @@ class DemoGatewayTest {
             assertTrue(arApproval.contains("موافقة وتشغيل"))
             assertTrue(arApproval.contains("تنفيذ ذاكرة JWKS"))
             assertFalse(Regex("""[\u0660-\u0669\u06F0-\u06F9]""").containsMatchIn(arList + arApproval + arQuotas))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("uk")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Демо-режим (офлайн)"))
+            val ukQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
+            assertTrue(ukQuotas.contains("Основний (Демо)"))
+            assertTrue(ukQuotas.contains("Скидання квоти"))
+            assertTrue(ukQuotas.contains("Готово"))
+            val ukList = DemoGateway.handle(
+                "POST",
+                "${DemoGateway.BASE_URL}/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories".toHttpUrl(),
+                "{}"
+            ).body
+            assertTrue(ukList.contains("Ротація подвійних ключів JWT"))
+            assertTrue(ukList.contains("Архітектура скидання векторизованого Hash-Join"))
+            assertTrue(ukList.contains("Кросплатформний аудит резервування E2EE-ретранслятора"))
+            assertFalse(ukList.contains("Migrate JWT key rotation"))
+            val ukApproval = DemoGateway.handle(
+                "GET",
+                "${DemoGateway.BASE_URL}/gateway/cascade/messages?cascadeId=demo-approval-01".toHttpUrl(),
+                null
+            ).body
+            assertTrue(ukApproval.contains("Схвалити та запустити"))
+            assertTrue(ukApproval.contains("Реалізувати кільцевий буфер JWKS"))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("he")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("מצב הדגמה (לא מקוון)"))
+            val heQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
+            assertTrue(heQuotas.contains("ראשי (הדגמה)"))
+            assertTrue(heQuotas.contains("איפוס מכסה"))
+            assertTrue(heQuotas.contains("מוכן"))
+            val heList = DemoGateway.handle(
+                "POST",
+                "${DemoGateway.BASE_URL}/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories".toHttpUrl(),
+                "{}"
+            ).body
+            assertTrue(heList.contains("העברת רוטציית מפתחות JWT"))
+            assertTrue(heList.contains("ארכיטקטורת גלישה ל-Hash-Join"))
+            assertTrue(heList.contains("ביקורת גיבוי ממסר E2EE"))
+            assertFalse(heList.contains("Migrate JWT key rotation"))
+            val heApproval = DemoGateway.handle(
+                "GET",
+                "${DemoGateway.BASE_URL}/gateway/cascade/messages?cascadeId=demo-approval-01".toHttpUrl(),
+                null
+            ).body
+            assertTrue(heApproval.contains("אישור והרצה"))
+            assertTrue(heApproval.contains("יישום מאגר טבעתי"))
+            assertFalse(Regex("""[\u0660-\u0669\u06F0-\u06F9]""").containsMatchIn(heList + heApproval + heQuotas))
+
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("ms")
+            DemoGateway.reset()
+            assertTrue(DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/gateway/status".toHttpUrl(), null).body.contains("Mod Demo (Luar Talian)"))
+            val msQuotas = DemoGateway.handle("GET", "${DemoGateway.BASE_URL}/api/v1/cockpit/quotas".toHttpUrl(), null).body
+            assertTrue(msQuotas.contains("Utama (Demo)"))
+            assertTrue(msQuotas.contains("Set Semula Kuota"))
+            assertTrue(msQuotas.contains("Sedia"))
+            val msList = DemoGateway.handle(
+                "POST",
+                "${DemoGateway.BASE_URL}/api/exa.language_server_pb.LanguageServerService/GetAllCascadeTrajectories".toHttpUrl(),
+                "{}"
+            ).body
+            assertTrue(msList.contains("Migrasi putaran kunci JWT"))
+            assertTrue(msList.contains("Seni bina limpahan Hash-Join"))
+            assertTrue(msList.contains("Audit alih gagal geganti E2EE"))
+            assertFalse(msList.contains("Migrate JWT key rotation"))
+            val msApproval = DemoGateway.handle(
+                "GET",
+                "${DemoGateway.BASE_URL}/gateway/cascade/messages?cascadeId=demo-approval-01".toHttpUrl(),
+                null
+            ).body
+            assertTrue(msApproval.contains("Luluskan & Jalankan"))
+            assertTrue(msApproval.contains("Laksana penimbal gelang JWKS"))
         } finally {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference(prevPref)
             DemoGateway.reset()

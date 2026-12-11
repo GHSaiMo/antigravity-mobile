@@ -261,7 +261,7 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 	if strings.TrimSpace(opts.PNGPath) != "" {
 		resolvedPNG, err := resolvePairingOutputPath(opts.PNGPath, pairQRPNGFilename)
 		if err != nil {
-			fmt.Fprintf(errOut, i18n.T17(
+			fmt.Fprintf(errOut, i18n.T20(
 				"  ⚠️  无法解析 PNG 输出路径: %v\n",
 				"  ⚠️  無法解析 PNG 輸出路徑: %v\n",
 				"  ⚠️  Invalid PNG output path: %v\n",
@@ -279,9 +279,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  ⚠️  Percorso di output PNG non valido: %v\n",
 				"  ⚠️  Nieprawidłowa ścieżka wyjściowa PNG: %v\n",
 				"  ⚠️  مسار إخراج PNG غير صالح: %v\n",
+				"  ⚠️  Недійсний шлях виводу PNG: %v\n",
+				"  ⚠️  נתיב פלט PNG לא תקין: %v\n",
+				"  ⚠️  Laluan output PNG tidak sah: %v\n",
 			), err)
 		} else if pngBytes, err := auth.EncodePairingQRCodePNG(opts.URI, auth.DefaultPairingQRPNGSize); err != nil {
-			fmt.Fprintf(errOut, i18n.T17(
+			fmt.Fprintf(errOut, i18n.T20(
 				"  ⚠️  生成 PNG 二维码失败: %v\n",
 				"  ⚠️  產生 PNG QR Code 失敗: %v\n",
 				"  ⚠️  Failed to generate PNG QR code: %v\n",
@@ -299,9 +302,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  ⚠️  Impossibile generare il codice QR PNG: %v\n",
 				"  ⚠️  Nie udało się wygenerować kodu QR PNG: %v\n",
 				"  ⚠️  فشل إنشاء رمز QR بصيغة PNG: %v\n",
+				"  ⚠️  Не вдалося згенерувати PNG QR-код: %v\n",
+				"  ⚠️  יצירת קוד QR בפורמט PNG נכשלה: %v\n",
+				"  ⚠️  Gagal menjana kod QR PNG: %v\n",
 			), err)
 		} else if err := writePrivateFile(resolvedPNG, pngBytes); err != nil {
-			fmt.Fprintf(errOut, i18n.T17(
+			fmt.Fprintf(errOut, i18n.T20(
 				"  ⚠️  写入 PNG 二维码失败 (%s): %v\n",
 				"  ⚠️  寫入 PNG QR Code 失敗 (%s): %v\n",
 				"  ⚠️  Failed to write PNG QR code (%s): %v\n",
@@ -319,6 +325,9 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  ⚠️  Impossibile salvare il codice QR PNG (%s): %v\n",
 				"  ⚠️  Nie udało się zapisać kodu QR PNG (%s): %v\n",
 				"  ⚠️  فشل كتابة رمز QR بصيغة PNG (%s): %v\n",
+				"  ⚠️  Не вдалося зберегти PNG QR-код (%s): %v\n",
+				"  ⚠️  שמירת קוד ה-QR בפורמט PNG נכשלה (%s): %v\n",
+				"  ⚠️  Gagal menulis kod QR PNG (%s): %v\n",
 			), resolvedPNG, err)
 		} else {
 			savedPNGPath = resolvedPNG
@@ -334,7 +343,7 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 		}
 		htmlPath := filepath.Join(dataDir, pairQRHTMLFilename)
 		if htmlDoc, err := auth.RenderPairingCardHTML(opts.Code, opts.URI, opts.ExpiresAt); err != nil {
-			fmt.Fprintf(errOut, i18n.T17(
+			fmt.Fprintf(errOut, i18n.T20(
 				"  ⚠️  生成本地配对卡片失败: %v\n",
 				"  ⚠️  產生本機配對卡片失敗: %v\n",
 				"  ⚠️  Failed to render local pairing card: %v\n",
@@ -352,9 +361,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  ⚠️  Impossibile generare la scheda di associazione locale: %v\n",
 				"  ⚠️  Nie udało się wygenerować lokalnej karty parowania: %v\n",
 				"  ⚠️  فشل إنشاء بطاقة الإقران المحلية: %v\n",
+				"  ⚠️  Не вдалося створити локальну картку сполучення: %v\n",
+				"  ⚠️  יצירת כרטיס הצימוד המקומי נכשלה: %v\n",
+				"  ⚠️  Gagal menjana kad pemadanan tempatan: %v\n",
 			), err)
 		} else if err := writePrivateFile(htmlPath, []byte(htmlDoc)); err != nil {
-			fmt.Fprintf(errOut, i18n.T17(
+			fmt.Fprintf(errOut, i18n.T20(
 				"  ⚠️  写入本地配对卡片失败 (%s): %v\n",
 				"  ⚠️  寫入本機配對卡片失敗 (%s): %v\n",
 				"  ⚠️  Failed to write local pairing card (%s): %v\n",
@@ -372,6 +384,9 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  ⚠️  Impossibile salvare la scheda di associazione locale (%s): %v\n",
 				"  ⚠️  Nie udało się zapisać lokalnej karty parowania (%s): %v\n",
 				"  ⚠️  فشل كتابة بطاقة الإقران المحلية (%s): %v\n",
+				"  ⚠️  Не вдалося зберегти локальну картку сполучення (%s): %v\n",
+				"  ⚠️  שמירת כרטיס הצימוד המקומי נכשלה (%s): %v\n",
+				"  ⚠️  Gagal menulis kad pemadanan tempatan (%s): %v\n",
 			), htmlPath, err)
 		} else {
 			savedHTMLPath = htmlPath
@@ -380,7 +395,7 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				openFn = openLocalFileInBrowser
 			}
 			if err := openFn(htmlPath); err != nil {
-				fmt.Fprintf(errOut, i18n.T17(
+				fmt.Fprintf(errOut, i18n.T20(
 					"  ⚠️  未能自动打开浏览器 (%v)。可手动打开 %s，或直接复制下方配对 URI 粘贴到手机 App。\n",
 					"  ⚠️  未能自動開啟瀏覽器 (%v)。可手動開啟 %s，或直接複製下方配對 URI 貼上至手機 App。\n",
 					"  ⚠️  Could not open browser automatically (%v). Open %s manually or paste the Pairing URI below in the mobile app.\n",
@@ -398,6 +413,9 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 					"  ⚠️  Impossibile aprire automaticamente il browser (%v). Apri %s manualmente oppure incolla l'URI di associazione qui sotto nell'app mobile.\n",
 					"  ⚠️  Nie udało się automatycznie otworzyć przeglądarki (%v). Otwórz %s ręcznie lub wklej poniższy URI parowania w aplikacji mobilnej.\n",
 					"  ⚠️  تعذّر فتح المتصفح تلقائياً (%v). افتح %s يدوياً أو الصق Pairing URI أدناه في تطبيق الجوال.\n",
+					"  ⚠️  Не вдалося автоматично відкрити браузер (%v). Відкрийте %s вручну або вставте URI сполучення нижче в мобільному застосунку.\n",
+					"  ⚠️  לא ניתן לפתוח את הדפדפן באופן אוטומטי (%v). פתח את %s ידנית או הדבק את ה-Pairing URI למטה באפליקציה הניידת.\n",
+					"  ⚠️  Tidak dapat membuka pelayar secara automatik (%v). Buka %s secara manual atau tampal URI Pemadanan di bawah ke dalam apl mudah alih.\n",
 				), err, htmlPath)
 			} else {
 				openedBrowser = true
@@ -411,7 +429,7 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 	case opts.URIOnly:
 		fmt.Fprintln(out, opts.URI)
 		if openedBrowser && savedHTMLPath != "" {
-			fmt.Fprintf(statusWriter, i18n.T17(
+			fmt.Fprintf(statusWriter, i18n.T20(
 				"  ✅ 已在浏览器打开高清配对二维码: %s\n",
 				"  ✅ 已在瀏覽器開啟高解析度配對 QR Code: %s\n",
 				"  ✅ Opened crisp pairing QR code in browser: %s\n",
@@ -429,10 +447,13 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  ✅ Codice QR di associazione ad alta definizione aperto nel browser: %s\n",
 				"  ✅ Otwarto wyraźny kod QR parowania w przeglądarce: %s\n",
 				"  ✅ تم فتح رمز QR عالي الدقة للإقران في المتصفح: %s\n",
+				"  ✅ Чіткий QR-код сполучення відкрито в браузері: %s\n",
+				"  ✅ קוד ה-QR החד לצימוד נפתח בדפדפן: %s\n",
+				"  ✅ Kod QR pemadanan jelas dibuka dalam pelayar: %s\n",
 			), savedHTMLPath)
 		}
 		if savedPNGPath != "" {
-			fmt.Fprintf(statusWriter, i18n.T17(
+			fmt.Fprintf(statusWriter, i18n.T20(
 				"  🖼️  高清配对二维码 PNG 已保存: %s\n",
 				"  🖼️  高解析度配對 QR Code PNG 已儲存: %s\n",
 				"  🖼️  Crisp pairing QR PNG saved: %s\n",
@@ -450,13 +471,16 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  🖼️  Codice QR di associazione PNG salvato: %s\n",
 				"  🖼️  Zapisano kod QR parowania jako PNG: %s\n",
 				"  🖼️  تم حفظ صورة PNG عالية الدقة لرمز QR للإقران: %s\n",
+				"  🖼️  PNG із QR-кодом сполучення збережено: %s\n",
+				"  🖼️  תמונת ה-PNG של קוד ה-QR לצימוד נשמרה: %s\n",
+				"  🖼️  PNG kod QR pemadanan jelas disimpan: %s\n",
 			), savedPNGPath)
 		}
 
 	case opts.OpenBrowser || strings.TrimSpace(opts.PNGPath) != "":
 		fmt.Fprintln(out)
 		if openedBrowser && savedHTMLPath != "" {
-			fmt.Fprintf(out, i18n.T17(
+			fmt.Fprintf(out, i18n.T20(
 				"  ✅ 已在浏览器打开高清配对二维码 (5分钟内有效): %s\n",
 				"  ✅ 已在瀏覽器開啟高解析度配對 QR Code (5 分鐘內有效): %s\n",
 				"  ✅ Opened crisp pairing QR code in browser (valid for 5 mins): %s\n",
@@ -474,9 +498,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  ✅ Codice QR di associazione aperto nel browser (valido per 5 min): %s\n",
 				"  ✅ Otwarto wyraźny kod QR parowania w przeglądarce (ważny przez 5 min): %s\n",
 				"  ✅ تم فتح رمز QR عالي الدقة للإقران في المتصفح (صالح لمدة 5 دقائق): %s\n",
+				"  ✅ Чіткий QR-код сполучення відкрито в браузері (діє 5 хв): %s\n",
+				"  ✅ קוד ה-QR החד לצימוד נפתח בדפדפן (תקף ל-5 דקות): %s\n",
+				"  ✅ Kod QR pemadanan jelas dibuka dalam pelayar (sah selama 5 minit): %s\n",
 			), savedHTMLPath)
 		} else if savedHTMLPath != "" {
-			fmt.Fprintf(out, i18n.T17(
+			fmt.Fprintf(out, i18n.T20(
 				"  📄 本地高清配对卡片已生成 (5分钟内有效): %s\n",
 				"  📄 本機高解析度配對卡片已產生 (5 分鐘內有效): %s\n",
 				"  📄 Local crisp pairing card generated (valid for 5 mins): %s\n",
@@ -494,10 +521,13 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  📄 Scheda di associazione locale generata (valida per 5 min): %s\n",
 				"  📄 Wygenerowano lokalną kartę parowania (ważna przez 5 min): %s\n",
 				"  📄 تم إنشاء بطاقة إقران محلية عالية الدقة (صالحة لمدة 5 دقائق): %s\n",
+				"  📄 Локальну картку сполучення створено (діє 5 хв): %s\n",
+				"  📄 כרטיס הצימוד המקומי נוצר (תקף ל-5 דקות): %s\n",
+				"  📄 Kad pemadanan tempatan dijana (sah selama 5 minit): %s\n",
 			), savedHTMLPath)
 		}
 		if savedPNGPath != "" {
-			fmt.Fprintf(out, i18n.T17(
+			fmt.Fprintf(out, i18n.T20(
 				"  🖼️  高清配对二维码 PNG 已保存: %s\n",
 				"  🖼️  高解析度配對 QR Code PNG 已儲存: %s\n",
 				"  🖼️  Crisp pairing QR PNG saved: %s\n",
@@ -515,10 +545,13 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  🖼️  Codice QR di associazione PNG salvato: %s\n",
 				"  🖼️  Zapisano kod QR parowania jako PNG: %s\n",
 				"  🖼️  تم حفظ صورة PNG عالية الدقة لرمز QR للإقران: %s\n",
+				"  🖼️  PNG із QR-кодом сполучення збережено: %s\n",
+				"  🖼️  תמונת ה-PNG של קוד ה-QR לצימוד נשמרה: %s\n",
+				"  🖼️  PNG kod QR pemadanan jelas disimpan: %s\n",
 			), savedPNGPath)
 		}
 		if strings.TrimSpace(opts.Code) != "" {
-			fmt.Fprintf(out, i18n.T17(
+			fmt.Fprintf(out, i18n.T20(
 				"  🔑 配对码: %s\n",
 				"  🔑 配對碼: %s\n",
 				"  🔑 Pairing Code: %s\n",
@@ -536,10 +569,13 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  🔑 Codice di associazione: %s\n",
 				"  🔑 Kod parowania: %s\n",
 				"  🔑 رمز الإقران: %s\n",
+				"  🔑 Код сполучення: %s\n",
+				"  🔑 קוד צימוד: %s\n",
+				"  🔑 Kod Pemadanan: %s\n",
 			), opts.Code)
 		}
 		if portalURL != "" {
-			fmt.Fprintf(out, i18n.T17(
+			fmt.Fprintf(out, i18n.T20(
 				"  🌐 专属公网域名: %s (PC/手机浏览器直达，切节点免重配)\n",
 				"  🌐 專屬公網網域: %s (PC/手機瀏覽器直達，切節點免重配)\n",
 				"  🌐 Dedicated Web URL: %s (PC/Mobile browser, survives node switches)\n",
@@ -557,9 +593,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  🌐 URL Web dedicato: %s (browser PC/mobile, persiste al cambio nodo)\n",
 				"  🌐 Dedykowany URL Web: %s (przeglądarka PC/mobilna, działa mimo zmiany węzła)\n",
 				"  🌐 رابط الويب المخصص: %s (متصفح الحاسوب/الجوال، يستمر عبر تبديل العقد)\n",
+				"  🌐 Виділений веб-URL: %s (браузер ПК/телефона, зберігається при зміні вузла)\n",
+				"  🌐 כתובת אינטרנט ייעודית: %s (דפדפן במחשב/בנייד, נשמרת גם בהחלפת צומת)\n",
+				"  🌐 URL Web Khusus: %s (pelayar PC/mudah alih, kekal apabila bertukar nod)\n",
 			), portalURL)
 		}
-		fmt.Fprintf(out, i18n.T17(
+		fmt.Fprintf(out, i18n.T20(
 			"  🔗 配对 URI: %s\n\n",
 			"  🔗 配對 URI: %s\n\n",
 			"  🔗 Pairing URI: %s\n\n",
@@ -577,6 +616,9 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 			"  🔗 URI di associazione: %s\n\n",
 			"  🔗 URI parowania: %s\n\n",
 			"  🔗 Pairing URI: %s\n\n",
+			"  🔗 URI сполучення: %s\n\n",
+			"  🔗 Pairing URI: %s\n\n",
+			"  🔗 URI Pemadanan: %s\n\n",
 		), opts.URI)
 
 	case out == os.Stdout && opts.IsTTY:
@@ -584,7 +626,7 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 
 	case out == os.Stdout && !opts.IsTTY:
 		fmt.Fprintln(out)
-		fmt.Fprint(out, i18n.T17(
+		fmt.Fprint(out, i18n.T20(
 			"  📱 Multigravity 配对会话已生成 (5分钟内有效)\n",
 			"  📱 Multigravity 配對工作階段已產生 (5 分鐘內有效)\n",
 			"  📱 Multigravity pairing session ready (valid for 5 mins)\n",
@@ -602,9 +644,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 			"  📱 Sessione di associazione Multigravity pronta (valida per 5 min)\n",
 			"  📱 Sesja parowania Multigravity gotowa (ważna przez 5 min)\n",
 			"  📱 جلسة إقران Multigravity جاهزة (صالحة لمدة 5 دقائق)\n",
+			"  📱 Сесію сполучення Multigravity створено (діє 5 хв)\n",
+			"  📱 סשן הצימוד של Multigravity מוכן (תקף ל-5 דקות)\n",
+			"  📱 Sesi pemadanan Multigravity sedia (sah selama 5 minit)\n",
 		))
 		if strings.TrimSpace(opts.Code) != "" {
-			fmt.Fprintf(out, i18n.T17(
+			fmt.Fprintf(out, i18n.T20(
 				"  🔑 配对码: %s\n",
 				"  🔑 配對碼: %s\n",
 				"  🔑 Pairing Code: %s\n",
@@ -622,10 +667,13 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  🔑 Codice di associazione: %s\n",
 				"  🔑 Kod parowania: %s\n",
 				"  🔑 رمز الإقران: %s\n",
+				"  🔑 Код сполучення: %s\n",
+				"  🔑 קוד צימוד: %s\n",
+				"  🔑 Kod Pemadanan: %s\n",
 			), opts.Code)
 		}
 		if portalURL != "" {
-			fmt.Fprintf(out, i18n.T17(
+			fmt.Fprintf(out, i18n.T20(
 				"  🌐 专属公网域名: %s\n",
 				"  🌐 專屬公網網域: %s\n",
 				"  🌐 Dedicated Web URL: %s\n",
@@ -643,9 +691,12 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 				"  🌐 URL Web dedicato: %s\n",
 				"  🌐 Dedykowany URL Web: %s\n",
 				"  🌐 رابط الويب المخصص: %s\n",
+				"  🌐 Виділений веб-URL: %s\n",
+				"  🌐 כתובת אינטרנט ייעודית: %s\n",
+				"  🌐 URL Web Khusus: %s\n",
 			), portalURL)
 		}
-		fmt.Fprintf(out, i18n.T17(
+		fmt.Fprintf(out, i18n.T20(
 			"  🔗 配对 URI: %s\n",
 			"  🔗 配對 URI: %s\n",
 			"  🔗 Pairing URI: %s\n",
@@ -663,8 +714,11 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 			"  🔗 URI di associazione: %s\n",
 			"  🔗 URI parowania: %s\n",
 			"  🔗 Pairing URI: %s\n",
+			"  🔗 URI сполучення: %s\n",
+			"  🔗 Pairing URI: %s\n",
+			"  🔗 URI Pemadanan: %s\n",
 		), opts.URI)
-		fmt.Fprint(out, i18n.T17(
+		fmt.Fprint(out, i18n.T20(
 			"  💡 检测到非交互终端，已省略易失真的字符二维码；桌面端请运行 `mgy pair -open` 在浏览器打开高清二维码，或 `mgy pair -png <路径>` 导出 PNG。\n\n",
 			"  💡 偵測到非互動式終端，已省略易失真的字元 QR Code；桌面端請執行 `mgy pair -open` 在瀏覽器開啟高解析度 QR Code，或 `mgy pair -png <路徑>` 匯出 PNG。\n\n",
 			"  💡 Non-interactive terminal detected (omitted ASCII QR to avoid distortion). Run `mgy pair -open` to open a crisp QR in browser or `mgy pair -png <path>` to export PNG.\n\n",
@@ -682,6 +736,9 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 			"  💡 Rilevato terminale non interattivo (codice QR ASCII omesso per evitare distorsioni). Esegui `mgy pair -open` per aprire un QR nitido nel browser o `mgy pair -png <percorso>` per esportare in PNG.\n\n",
 			"  💡 Wykryto terminal nieinteraktywny (pominięto kod QR ASCII, aby uniknąć zniekształceń). Uruchom `mgy pair -open`, aby otworzyć wyraźny kod QR w przeglądarce, lub `mgy pair -png <ścieżka>`, aby wyeksportować PNG.\n\n",
 			"  💡 تم اكتشاف طرفية غير تفاعلية (تم إخفاء رمز QR النصي لتجنب التشوه). نفّذ `mgy pair -open` لفتح رمز QR واضح في المتصفح أو `mgy pair -png <path>` لتصدير PNG.\n\n",
+			"  💡 Виявлено неінтерактивний термінал (ASCII QR-код пропущено, щоб уникнути спотворень). Виконайте `mgy pair -open` для відкриття чіткого QR-коду в браузері або `mgy pair -png <шлях>` для експорту PNG.\n\n",
+			"  💡 זוהה מסוף לא אינטראקטיבי (קוד ה-QR הטקסטואלי הושמט כדי למנוע עיוות). הרץ `mgy pair -open` לפתיחת קוד QR חד בדפדפן או `mgy pair -png <נתיב>` לייצוא PNG.\n\n",
+			"  💡 Terminal bukan interaktif dikesan (QR ASCII dilangkau untuk mengelakkan herotan). Jalankan `mgy pair -open` untuk membuka QR jelas dalam pelayar atau `mgy pair -png <laluan>` untuk mengeksport PNG.\n\n",
 		))
 
 	default:
@@ -696,7 +753,7 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 		copyFn = copyTextToClipboard
 	}
 	if err := copyFn(opts.URI); err != nil {
-		fmt.Fprintf(errOut, i18n.T17(
+		fmt.Fprintf(errOut, i18n.T20(
 			"  ⚠️  未能写入剪贴板: %v（请手动复制上方配对 URI）\n\n",
 			"  ⚠️  無法寫入剪貼簿: %v（請手動複製上方配對 URI）\n\n",
 			"  ⚠️  Could not copy to clipboard: %v (please copy the Pairing URI manually)\n\n",
@@ -714,10 +771,13 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 			"  ⚠️  Impossibile copiare negli appunti: %v (copia manualmente l'URI di associazione qui sopra)\n\n",
 			"  ⚠️  Nie udało się skopiować do schowka: %v (skopiuj powyższy URI parowania ręcznie)\n\n",
 			"  ⚠️  تعذّر النسخ إلى الحافظة: %v (يرجى نسخ Pairing URI يدوياً)\n\n",
+			"  ⚠️  Не вдалося скопіювати в буфер обміну: %v (скопіюйте URI сполучення вище вручну)\n\n",
+			"  ⚠️  ההעתקה ללוח נכשלה: %v (אנא העתק את ה-Pairing URI למעלה ידנית)\n\n",
+			"  ⚠️  Tidak dapat menyalin ke papan keratan: %v (sila salin URI Pemadanan di atas secara manual)\n\n",
 		), err)
 		return
 	}
-	fmt.Fprint(statusWriter, i18n.T17(
+	fmt.Fprint(statusWriter, i18n.T20(
 		"  ✅ 配对链接已复制到剪贴板（5分钟内有效，一次性使用）\n\n",
 		"  ✅ 配對連結已複製到剪貼簿（5 分鐘內有效，一次性使用）\n\n",
 		"  ✅ Pairing URI copied to clipboard (valid for 5 mins, single-use)\n\n",
@@ -735,5 +795,8 @@ func outputPairingSessionWithOptions(out io.Writer, errOut io.Writer, opts pairi
 		"  ✅ URI di associazione copiato negli appunti (valido per 5 min, monouso)\n\n",
 		"  ✅ Skopiowano URI parowania do schowka (ważny przez 5 min, jednorazowy)\n\n",
 		"  ✅ تم نسخ Pairing URI إلى الحافظة (صالح لمدة 5 دقائق، للاستخدام مرة واحدة)\n\n",
+		"  ✅ URI сполучення скопійовано в буфер обміну (діє 5 хв, одноразовий)\n\n",
+		"  ✅ קישור הצימוד (Pairing URI) הועתק ללוח (תקף ל-5 דקות, חד-פעמי)\n\n",
+		"  ✅ URI Pemadanan disalin ke papan keratan (sah selama 5 minit, sekali guna)\n\n",
 	))
 }

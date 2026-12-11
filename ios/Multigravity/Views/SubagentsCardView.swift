@@ -188,6 +188,9 @@ public struct SubagentsCardView: View {
             case .it: return "Browser"
             case .pl: return "Przeglądarka"
             case .ar: return "المتصفح"
+            case .uk: return "Браузер"
+            case .he: return "דפדפן"
+            case .ms: return "Pelayar"
             case .en: return raw
             }
         case "research":
@@ -208,6 +211,9 @@ public struct SubagentsCardView: View {
             case .it: return "Ricerca"
             case .pl: return "Badania"
             case .ar: return "بحث"
+            case .uk: return "Дослідження"
+            case .he: return "מחקר"
+            case .ms: return "Penyelidikan"
             case .en: return raw
             }
         case "self":
@@ -228,6 +234,9 @@ public struct SubagentsCardView: View {
             case .it: return "Generale"
             case .pl: return "Ogólny"
             case .ar: return "عام"
+            case .uk: return "Загальний"
+            case .he: return "כללי"
+            case .ms: return "Umum"
             case .en: return raw
             }
         case "image-generator", "image_generator":
@@ -248,6 +257,9 @@ public struct SubagentsCardView: View {
             case .it: return "Immagine"
             case .pl: return "Obraz"
             case .ar: return "صورة"
+            case .uk: return "Зображення"
+            case .he: return "תמונה"
+            case .ms: return "Imej"
             case .en: return raw
             }
         default: return raw

@@ -642,7 +642,7 @@ fun TokenHistoryShareCardSheet(
                 )
                 scaledLayer.record(
                     density,
-                    if (com.antigravity.mobile.ui.util.L10n.isArabic) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+                    if (com.antigravity.mobile.ui.util.L10n.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
                     target
                 ) {
                     scale(ratio, pivot = Offset.Zero) {

@@ -484,10 +484,18 @@ class ExternalPushChannelTest {
         assertEquals(ExternalPushChannelType.BARK, ExternalPushChannelType.defaultTypeFor(L10n.AppLang.ZH))
         assertEquals(domesticExpected, ExternalPushChannelType.selectableTypes(L10n.AppLang.ZH))
 
-        // All 16 non-zh-Hans locales (including zh-Hant & ar) use the 4 international providers with Telegram default
+        // All 19 non-zh-Hans locales (including zh-Hant, ar, uk, he, ms) use the 4 international providers with Telegram default
         assertTrue(ExternalPushValidator.supportedLanguages.any { it.code == "ar" })
+        assertTrue(ExternalPushValidator.supportedLanguages.any { it.code == "uk" })
+        assertTrue(ExternalPushValidator.supportedLanguages.any { it.code == "he" })
+        assertTrue(ExternalPushValidator.supportedLanguages.any { it.code == "ms" })
         assertEquals("ar", ExternalPushValidator.normalizeChannelLang("ar-SA"))
         assertEquals("ar", ExternalPushValidator.normalizeChannelLang("ar_EG"))
+        assertEquals("uk", ExternalPushValidator.normalizeChannelLang("uk-UA"))
+        assertEquals("he", ExternalPushValidator.normalizeChannelLang("he-IL"))
+        assertEquals("he", ExternalPushValidator.normalizeChannelLang("iw"))
+        assertEquals("he", ExternalPushValidator.normalizeChannelLang("iw-IL"))
+        assertEquals("ms", ExternalPushValidator.normalizeChannelLang("ms-MY"))
         for (lang in L10n.AppLang.entries) {
             if (lang == L10n.AppLang.ZH) continue
             assertEquals("Default type mismatch for $lang", ExternalPushChannelType.TELEGRAM, ExternalPushChannelType.defaultTypeFor(lang))

@@ -43,10 +43,10 @@ type nextPromptEngine struct {
 }
 
 var (
-	reNextPromptAbstain = regexp.MustCompile(`(?i)^(?:no_suggestion|none|n/a|null|empty|skip|\(none\)|无建议|留空|なし|없음|제안 없음|aucune suggestion|keine vorschläge|sin sugerencias|öneri yok|yok|nessun suggerimento|brak sugestii|brak propozycji|لا يوجد اقتراح|بلا اقتراح|لا اقتراحات)$`)
-	reNextPromptFiller  = regexp.MustCompile(`(?i)^(?:继续|继续吧|请继续|好的|好|行|收到|谢谢|感谢|明白|没问题|ok|okay|continue|go ahead|proceed|thanks|thank you|looks good|sounds good|yes|no|done|got it|はい|了解|ありがとう|続けて|続行|네|알겠어요|감사합니다|계속|계속해|진행해|merci|d'accord|continuer|continuez|oui|non|danke|weiter|verstanden|ja|nein|gracias|vale|continuar|sí|entendido|devam|devam et|tamam|olur|anladım|teşekkürler|teşekkür ederim|sağ ol|evet|hayır|grazie|va bene|continua|procedi|capito|sì|perfetto|dziękuję|dzięki|dobrze|kontynuuj|dalej|rozumiem|tak|nie|حسناً|حسنا|تمام|ممتاز|استمر|واصل|تابع|شكراً|شكرا|نعم|لا|فهمت|موافق)\s*[。.!！?？؟]*$`)
-	reNextPromptBullet  = regexp.MustCompile(`^[-*•\d.)]+\s+`)
-	reTaskMdLine        = regexp.MustCompile(`^\s*[-*]\s*\[( |x|X|/)\]\s+(.+?)\s*$`)
+	reNextPromptAbstain   = regexp.MustCompile(`(?i)^(?:no_suggestion|none|n/a|null|empty|skip|\(none\)|无建议|留空|なし|없음|제안 없음|aucune suggestion|keine vorschläge|sin sugerencias|öneri yok|yok|nessun suggerimento|brak sugestii|brak propozycji|لا يوجد اقتراح|بلا اقتراح|لا اقتراحات|немає пропозицій|без пропозицій|אין הצעה|אין הצעות|tiada cadangan)$`)
+	reNextPromptFiller    = regexp.MustCompile(`(?i)^(?:继续|继续吧|请继续|好的|好|行|收到|谢谢|感谢|明白|没问题|ok|okay|continue|go ahead|proceed|thanks|thank you|looks good|sounds good|yes|no|done|got it|はい|了解|ありがとう|続けて|続行|네|알겠어요|감사합니다|계속|계속해|진행해|merci|d'accord|continuer|continuez|oui|non|danke|weiter|verstanden|ja|nein|gracias|vale|continuar|sí|entendido|devam|devam et|tamam|olur|anladım|teşekkürler|teşekkür ederim|sağ ol|evet|hayır|grazie|va bene|continua|procedi|capito|sì|perfetto|dziękuję|dzięki|dobrze|kontynuuj|dalej|rozumiem|tak|nie|حسناً|حسنا|تمام|ممتاز|استمر|واصل|تابع|شكراً|شكرا|نعم|لا|فهمت|موافق|дякую|добре|гаразд|продовжуй|продовжуйте|зрозуміло|так|ні|תודה|בסדר|אוקיי|המשך|תמשיך|הבנתי|כן|לא|מעולה|terima kasih|baik|okey|teruskan|faham|ya|tidak)\s*[。.!！?？؟]*$`)
+	reNextPromptBullet    = regexp.MustCompile(`^[-*•\d.)]+\s+`)
+	reTaskMdLine          = regexp.MustCompile(`^\s*[-*]\s*\[( |x|X|/)\]\s+(.+?)\s*$`)
 	reBGNotifPrefix       = regexp.MustCompile(`(?i)^(?:\[(?:后台任务|cron|scheduled|background|system|notification|timer)\]|<system_message>|<task-notification>)`)
 	rePunctNorm           = regexp.MustCompile(`[\s，。,.!！?？、:;：；"'` + "`" + `()（）\[\]]+`)
 	reNextPromptCodeBlock = regexp.MustCompile("(?s)```.*?```")
@@ -529,7 +529,7 @@ func buildNextPromptInput(cascadeID string, details *TrajectoryDetails) (string,
 	if langLabel != "" {
 		sb.WriteString(fmt.Sprintf("Output language MUST match the user's language (%s) in a concise, natural, direct tone.\n", langLabel))
 	} else {
-		sb.WriteString("Output language MUST match the exact language of the user's messages above (e.g. English, Turkish, French, German, Spanish, Portuguese, Italian, Polish, Arabic — do NOT switch languages) in a concise, natural, direct tone.\n")
+		sb.WriteString("Output language MUST match the exact language of the user's messages above (e.g. English, Turkish, French, German, Spanish, Portuguese, Italian, Polish, Arabic, Ukrainian, Hebrew, Malay — do NOT switch languages) in a concise, natural, direct tone.\n")
 	}
 	sb.WriteString("Strict selection priority:\n")
 	sb.WriteString("1. First priority: the smallest concrete next step the user explicitly asked for in recent goals or remaining pending task items that has NOT been done yet.\n")

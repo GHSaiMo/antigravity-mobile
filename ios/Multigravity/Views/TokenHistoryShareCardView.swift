@@ -389,10 +389,11 @@ public struct TokenHistoryShareCardView: View {
     @MainActor
     public func renderImage(displayScale: CGFloat) -> UIImage? {
         let isRTL = AppSettings.shared.isRTLLanguage
+        let rtlLocale = AppSettings.shared.rtlWesternDigitsLocale
         let renderer = ImageRenderer(
             content: self
                 .environment(\.layoutDirection, isRTL ? .rightToLeft : .leftToRight)
-                .applyingArabicWesternDigitsLocale(isRTL)
+                .applyingRTLWesternDigitsLocale(rtlLocale)
         )
         renderer.isOpaque = true
         var scale = max(displayScale, 2.0)

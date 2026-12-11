@@ -39,7 +39,7 @@
       cockpit: "座舱离线",
     };
     const CLICK_MODES = ["auto", "app", "web", "none"];
-    const ALLOWED_LANGS = new Set(["", "zh", "zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar"]);
+    const ALLOWED_LANGS = new Set(["", "zh", "zh-Hant", "en", "ja", "ko", "tr", "vi", "pt-BR", "ru", "es", "de", "fr", "id", "th", "it", "pl", "ar", "uk", "he", "ms"]);
 
     function tr(key) {
       if (typeof key !== "string") return "";
@@ -134,6 +134,9 @@
       if (lower === "it" || lower.startsWith("it-")) return "it";
       if (lower === "pl" || lower.startsWith("pl-")) return "pl";
       if (lower === "ar" || lower.startsWith("ar-") || lower === "ara" || lower === "arabic") return "ar";
+      if (lower === "uk" || lower.startsWith("uk-") || lower === "ukr" || lower === "ukrainian") return "uk";
+      if (lower === "he" || lower.startsWith("he-") || lower === "iw" || lower.startsWith("iw-") || lower === "heb" || lower === "hebrew") return "he";
+      if (lower === "ms" || lower.startsWith("ms-") || lower === "msa" || lower === "may" || lower === "malay" || lower === "zsm" || lower.startsWith("zsm-")) return "ms";
       if (ALLOWED_LANGS.has(raw)) return raw;
       return ALLOWED_LANGS.has(lower) ? lower : "";
     }

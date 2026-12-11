@@ -461,6 +461,12 @@ public nonisolated enum ErrorDiagnostics {
             lower.contains("antigravity nie działa") ||
             lower.contains("antigravity غير مفتوح") ||
             lower.contains("antigravity لا يعمل") ||
+            lower.contains("antigravity не відкрито") ||
+            lower.contains("antigravity не запущено") ||
+            lower.contains("antigravity לא פתוח") ||
+            lower.contains("antigravity לא פועל") ||
+            lower.contains("antigravity tidak dibuka") ||
+            lower.contains("antigravity tidak berjalan") ||
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege") ||
@@ -494,6 +500,12 @@ public nonisolated enum ErrorDiagnostics {
             lower.contains("niezgodność uprawnień") ||
             lower.contains("عزل الصلاحيات") ||
             lower.contains("عدم تطابق الصلاحيات") ||
+            lower.contains("ізоляція прав") ||
+            lower.contains("невідповідність прав") ||
+            lower.contains("בידוד הרשאות") ||
+            lower.contains("אי-התאמת הרשאות") ||
+            lower.contains("pengasingan keistimewaan") ||
+            lower.contains("ketidakpadanan kebenaran") ||
             lower.contains("等待服务就绪") ||
             lower.contains("等待服務就緒") ||
             lower.contains("servisin hazır olması bekleniyor") ||
@@ -519,19 +531,25 @@ public nonisolated enum ErrorDiagnostics {
             lower.contains("oczekiwanie na gotowość usługi") ||
             lower.contains("بانتظار جاهزية الخدمة") ||
             lower.contains("في انتظار الخدمة") ||
+            lower.contains("очікування готовності сервісу") ||
+            lower.contains("очікування запуску сервісу") ||
+            lower.contains("ממתין למוכנות השירות") ||
+            lower.contains("ממתין לשירות") ||
+            lower.contains("menunggu perkhidmatan sedia") ||
+            lower.contains("menunggu perkhidmatan") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected") {
             let checks: [String]
             let resolvedReason: String
-            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限分離") || lower.contains("権限の分離") || lower.contains("権限隔離") || lower.contains("権限不一致") || lower.contains("権限の不一致") || lower.contains("実行権限が一致していません") || lower.contains("分離実行") || lower.contains("yetki izolasyonu") || lower.contains("cách ly quyền") || lower.contains("권한 격리") || lower.contains("isolamento de privilégio") || lower.contains("privilégio") || lower.contains("изоляция прав") || lower.contains("несовпадение прав") || lower.contains("aislamiento de privilegios") || lower.contains("privilegios") || lower.contains("rechteisolation") || lower.contains("berechtigungsisolation") || lower.contains("isolation des privilèges") || lower.contains("isolation de privilèges") || lower.contains("isolasi hak akses") || lower.contains("isolasi izin") || lower.contains("การแยกสิทธิ์") || lower.contains("สิทธิ์ไม่ตรงกัน") || lower.contains("isolamento dei privilegi") || lower.contains("privilegi non corrispondenti") || lower.contains("izolacja uprawnień") || lower.contains("niezgodność uprawnień") || lower.contains("عزل الصلاحيات") || lower.contains("عدم تطابق الصلاحيات") {
+            if reason == "ls_access_denied" || lower.contains("ls_access_denied") || lower.contains("权限隔离") || lower.contains("權限隔離") || lower.contains("privilege") || lower.contains("権限分離") || lower.contains("権限の分離") || lower.contains("権限隔離") || lower.contains("権限不一致") || lower.contains("権限の不一致") || lower.contains("実行権限が一致していません") || lower.contains("分離実行") || lower.contains("yetki izolasyonu") || lower.contains("cách ly quyền") || lower.contains("권한 격리") || lower.contains("isolamento de privilégio") || lower.contains("privilégio") || lower.contains("изоляция прав") || lower.contains("несовпадение прав") || lower.contains("aislamiento de privilegios") || lower.contains("privilegios") || lower.contains("rechteisolation") || lower.contains("berechtigungsisolation") || lower.contains("isolation des privilèges") || lower.contains("isolation de privilèges") || lower.contains("isolasi hak akses") || lower.contains("isolasi izin") || lower.contains("การแยกสิทธิ์") || lower.contains("สิทธิ์ไม่ตรงกัน") || lower.contains("isolamento dei privilegi") || lower.contains("privilegi non corrispondenti") || lower.contains("izolacja uprawnień") || lower.contains("niezgodność uprawnień") || lower.contains("عزل الصلاحيات") || lower.contains("عدم تطابق الصلاحيات") || lower.contains("ізоляція прав") || lower.contains("невідповідність прав") || lower.contains("בידוד הרשאות") || lower.contains("אי-התאמת הרשאות") || lower.contains("pengasingan keistimewaan") || lower.contains("ketidakpadanan kebenaran") {
                 resolvedReason = "ls_access_denied"
                 checks = [
                     String(localized: "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）"),
                     String(localized: "请用普通权限重启 Antigravity，或以相同权限重新启动 mgy 网关"),
                     String(localized: "重启完成后点击下方「重试」即可恢复")
                 ]
-            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") || lower.contains("servisin hazır olması") || lower.contains("chờ dịch vụ") || lower.contains("서비스 준비 대기") || lower.contains("aguardando o serviço") || lower.contains("aguardando serviço") || lower.contains("ожидание готовности сервиса") || lower.contains("ожидание запуска сервиса") || lower.contains("esperando a que el servicio") || lower.contains("esperando servicio") || lower.contains("warte auf dienst") || lower.contains("dienst startet") || lower.contains("en attente du service") || lower.contains("attente de disponibilité du service") || lower.contains("menunggu layanan siap") || lower.contains("menunggu layanan") || lower.contains("กำลังรอให้บริการพร้อม") || lower.contains("รอบริการพร้อม") || lower.contains("in attesa del servizio") || lower.contains("attesa avvio servizio") || lower.contains("oczekiwanie na usługę") || lower.contains("oczekiwanie na gotowość usługi") || lower.contains("بانتظار جاهزية الخدمة") || lower.contains("في انتظار الخدمة") {
+            } else if reason == "ls_not_ready" || lower.contains("ls_not_ready") || lower.contains("等待服务就绪") || lower.contains("等待服務就緒") || lower.contains("warming up") || lower.contains("waiting for service") || lower.contains("起動処理") || lower.contains("servisin hazır olması") || lower.contains("chờ dịch vụ") || lower.contains("서비스 준비 대기") || lower.contains("aguardando o serviço") || lower.contains("aguardando serviço") || lower.contains("ожидание готовности сервиса") || lower.contains("ожидание запуска сервиса") || lower.contains("esperando a que el servicio") || lower.contains("esperando servicio") || lower.contains("warte auf dienst") || lower.contains("dienst startet") || lower.contains("en attente du service") || lower.contains("attente de disponibilité du service") || lower.contains("menunggu layanan siap") || lower.contains("menunggu layanan") || lower.contains("กำลังรอให้บริการพร้อม") || lower.contains("รอบริการพร้อม") || lower.contains("in attesa del servizio") || lower.contains("attesa avvio servizio") || lower.contains("oczekiwanie na usługę") || lower.contains("oczekiwanie na gotowość usługi") || lower.contains("بانتظار جاهزية الخدمة") || lower.contains("في انتظار الخدمة") || lower.contains("очікування готовності сервісу") || lower.contains("очікування запуску сервісу") || lower.contains("ממתין למוכנות השירות") || lower.contains("ממתין לשירות") || lower.contains("menunggu perkhidmatan sedia") || lower.contains("menunggu perkhidmatan") {
                 resolvedReason = "ls_not_ready"
                 checks = [
                     String(localized: "已检测到电脑端 Antigravity 进程，服务仍在初始化中"),
@@ -852,6 +870,12 @@ public nonisolated enum ErrorDiagnostics {
             lower.contains("przekracza 64 mb") ||
             lower.contains("يتجاوز 64") ||
             lower.contains("حد 64") ||
+            lower.contains("перевищує 64") ||
+            lower.contains("ліміт 64") ||
+            lower.contains("חריגה ממגבלת 64") ||
+            lower.contains("מגבלת 64") ||
+            lower.contains("had 64 mb") ||
+            lower.contains("had 64mb") ||
             lower.contains("64-mb-limit") ||
             lower.contains("64 mb-limit") ||
             lower.contains("64mb-limit") ||
@@ -1048,7 +1072,11 @@ public nonisolated enum ErrorDiagnostics {
             lower.contains("ใบรับรอง") ||
             lower.contains("certificato") ||
             lower.contains("certyfikat") ||
-            lower.contains("شهادة") {
+            lower.contains("شهادة") ||
+            lower.contains("сертифікат") ||
+            lower.contains("תעודת") ||
+            lower.contains("אישור אבטחה") ||
+            lower.contains("sijil") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,
@@ -1132,7 +1160,17 @@ public nonisolated enum ErrorDiagnostics {
             lower.contains("brak połączenia") ||
             lower.contains("انتهت مهلة") ||
             lower.contains("تعذر الاتصال") ||
-            lower.contains("غير متصل") {
+            lower.contains("غير متصل") ||
+            lower.contains("час очікування") ||
+            lower.contains("немає з’єднання") ||
+            lower.contains("не вдалося підключитися") ||
+            lower.contains("פג תוקף הזמן") ||
+            lower.contains("לא ניתן להתחבר") ||
+            lower.contains("לא מקוון") ||
+            lower.contains("tamat masa") ||
+            lower.contains("luar talian") ||
+            lower.contains("tidak dapat menyambung") ||
+            lower.contains("sambungan terputus") {
             return FriendlyErrorGuide(
                 category: .networkUnavailable,
                 severity: .critical,

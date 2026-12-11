@@ -179,6 +179,11 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
     "Il file supera il limite Relay di 64 MB.",
     "Plik przekracza limit Relay 64 MB.",
     "يتجاوز الملف حد Relay البالغ 64 MB.",
+    "Файл перевищує ліміт Relay 64 МБ.",
+    "Файл перевищує ліміт Relay у 64 МБ.",
+    "הקובץ חורג ממגבלת ה-Relay של 64 MB.",
+    "הקובץ חורג ממגבלת 64 MB של ה-Relay.",
+    "Fail melebihi had Relay 64 MB.",
   ]) {
     const g = ED.diagnose({ statusCode: 413, rawMessage: msg });
     assert.equal(g.category, "payload_too_large", `Expected payload_too_large for: ${msg}`);
@@ -203,13 +208,19 @@ test("413 relay_response_too_large shows dedicated shared-bandwidth relay limit 
     "Połączenie sieciowe zostało przerwane",
     "تعذر الاتصال بـ Gateway",
     "انقطع اتصال الشبكة",
+    "Не вдалося підключитися до шлюзу",
+    "Мережеве з’єднання перервано",
+    "לא ניתן להתחבר ל-Gateway",
+    "חיבור הרשת נותק",
+    "Tidak dapat menyambung ke Gateway",
+    "Sambungan rangkaian terputus",
   ]) {
     const g = ED.diagnose({ rawMessage: msg });
     assert.equal(g.category, "network_unavailable", `Expected network_unavailable for: ${msg}`);
   }
 });
 
-test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 17 locales", () => {
+test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeoutError covers all 20 locales", () => {
   const ED = loadErrorDiagnostics();
 
   for (const status of [502, 504, 522, 524]) {
@@ -245,6 +256,12 @@ test("buildHttpError sets structured isTimeout/code on 502/504/524 and isTimeout
     "Timeout del Gateway o connessione instabile",
     "Przekroczono limit czasu Gateway lub niestabilne połączenie",
     "انتهت مهلة Gateway أو الاتصال غير مستقر",
+    "Перевищено час очікування шлюзу або нестабільне з’єднання",
+    "Час очікування шлюзу вичерпано або нестабільне з'єднання",
+    "פג זמן ההמתנה של ה-Gateway או שהחיבור אינו יציב",
+    "תם הזמן לתגובת ה-Gateway או שהחיבור אינו יציב",
+    "Masa menunggu Gateway tamat atau sambungan tidak stabil",
+    "Gateway tamat masa atau pautan tidak stabil",
   ];
   for (const sample of localizedSamples) {
     assert.equal(ED.isTimeoutError(sample), true, `Expected timeout match for: ${sample}`);

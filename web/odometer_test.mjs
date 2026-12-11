@@ -265,6 +265,18 @@ test("MgyCurrency auto mode uses active language currency as primary and USD as 
   assert.equal(/[\u0660-\u0669\u06f0-\u06f9]/.test(arPair.primaryText), false);
   assert.equal(/[\u0660-\u0669\u06f0-\u06f9]/.test(arPair.secondaryText), false);
 
+  // Ukrainian, Hebrew (RTL, Western 0-9 digits), and Malay -> USD primary
+  for (const [flagKey, label] of [["isUk", "uk"], ["isHe", "he"], ["isMs", "ms"]]) {
+    ctx.window.I18n = { [flagKey]: () => true };
+    assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "USD", `${label} auto currency must be USD`);
+    const pair = ctx.window.MgyCurrency.resolveSummaryPair(sampleHistory);
+    assert.equal(pair.activeCode, "USD");
+    assert.equal(pair.primaryText, "$100.00");
+    assert.equal(pair.secondaryText, "ULTRA 8.5x");
+    assert.equal(/[\u0660-\u0669\u06f0-\u06f9]/.test(pair.primaryText), false);
+    assert.equal(/[\u0660-\u0669\u06f0-\u06f9]/.test(pair.secondaryText), false);
+  }
+
   // English -> USD primary
   ctx.window.I18n = {};
   assert.equal(ctx.window.MgyCurrency.effectiveCode("auto"), "USD");

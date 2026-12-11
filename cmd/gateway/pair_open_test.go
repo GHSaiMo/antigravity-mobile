@@ -372,6 +372,30 @@ func TestOutputPairingSessionWithOptions(t *testing.T) {
 			wantOpened:  "تم فتح رمز QR عالي الدقة للإقران في المتصفح",
 			wantCode:    "رمز الإقران:",
 		},
+		{
+			name:        "ukrainian locale writes Ukrainian offline HTML card and Ukrainian CLI output",
+			lang:        i18n.LangUk,
+			wantHTML:    `lang="uk"`,
+			wantHeading: "Відскануйте для сполучення з Multigravity",
+			wantOpened:  "Чіткий QR-код сполучення відкрито в браузері",
+			wantCode:    "Код сполучення:",
+		},
+		{
+			name:        "hebrew locale writes Hebrew RTL offline HTML card and Hebrew CLI output",
+			lang:        i18n.LangHe,
+			wantHTML:    `lang="he" dir="rtl"`,
+			wantHeading: "סרוק לצימוד Multigravity",
+			wantOpened:  "קוד ה-QR החד לצימוד נפתח בדפדפן",
+			wantCode:    "קוד צימוד:",
+		},
+		{
+			name:        "malay locale writes Malay offline HTML card and Malay CLI output",
+			lang:        i18n.LangMs,
+			wantHTML:    `lang="ms"`,
+			wantHeading: "Imbas untuk Padankan Multigravity",
+			wantOpened:  "Kod QR pemadanan jelas dibuka dalam pelayar",
+			wantCode:    "Kod Pemadanan:",
+		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			origLang := i18n.GetLang()

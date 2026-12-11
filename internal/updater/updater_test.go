@@ -291,6 +291,10 @@ func TestInspectSelfUpdateCapabilityForLang_FourLocales(t *testing.T) {
 		{"it-IT", "build di sviluppo", "build temporanea"},
 		{"pl-PL", "kompilację deweloperską", "tymczasowej kompilacji"},
 		{"ar-SA", "بناء تطويري", "بناء مؤقت"},
+		{"uk-UA", "збірку для розробки", "тимчасової збірки"},
+		{"he-IL", "מבניית פיתוח", "מבנייה זמנית"},
+		{"iw-IL", "מבניית פיתוח", "מבנייה זמנית"},
+		{"ms-MY", "binaan pembangunan", "binaan sementara"},
 		{"en", "development build", "temporary build"},
 		{"nl-NL", "development build", "temporary build"},
 	} {

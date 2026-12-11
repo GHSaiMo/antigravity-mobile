@@ -287,7 +287,7 @@ class TextInteractionHelperTest {
         val prevLocale = Locale.getDefault()
         val cjkRegex = Regex("""[\u3040-\u30ff\u3400-\u4dbf\u4e00-\u9fff]""")
         val keys = listOf("打开链接", "复制链接", "复制文字", "已复制代码", "已复制链接", "已复制高亮文本", "已复制文字", "取消")
-        val nonCjkLocales = listOf("ar", "en", "de", "es", "fr", "id", "it", "ko", "pl", "pt-BR", "ru", "th", "tr", "vi")
+        val nonCjkLocales = listOf("ar", "de", "en", "es", "fr", "he", "id", "it", "ko", "ms", "pl", "pt-BR", "ru", "th", "tr", "uk", "vi")
         try {
             L10n.setLanguagePreference("en")
             assertEquals("Open Link", "打开链接".loc)

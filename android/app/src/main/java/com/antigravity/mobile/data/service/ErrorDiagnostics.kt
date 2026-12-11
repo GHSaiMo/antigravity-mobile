@@ -201,7 +201,23 @@ object ErrorDiagnostics {
             lower.contains("انتهاء المهلة") ||
             lower.contains("وصل إلى الخادم") ||
             lower.contains("وصلت إلى الخادم") ||
-            lower.contains("استلمه الخادم")
+            lower.contains("استلمه الخادم") ||
+            lower.contains("тайм-аут") ||
+            lower.contains("перевищено час очікування") ||
+            lower.contains("час очікування вичерпано") ||
+            lower.contains("вичерпано час очікування") ||
+            lower.contains("дійшло до сервера") ||
+            lower.contains("доставлено на сервер") ||
+            lower.contains("פסק זמן") ||
+            lower.contains("פג הזמן הקצוב") ||
+            lower.contains("הזמן הקצוב חלף") ||
+            lower.contains("חלף הזמן הקצוב") ||
+            lower.contains("הגיע לשרת") ||
+            lower.contains("התקבל בשרת") ||
+            lower.contains("tamat masa") ||
+            lower.contains("had masa tamat") ||
+            lower.contains("sampai ke pelayan") ||
+            lower.contains("diterima pelayan")
     }
     private val lenientJson = Json { ignoreUnknownKeys = true; isLenient = true }
 
@@ -592,6 +608,12 @@ object ErrorDiagnostics {
             lower.contains("antigravity nie jest gotowy") ||
             lower.contains("antigravity على الحاسوب غير جاهز") ||
             lower.contains("antigravity غير جاهز") ||
+            lower.contains("antigravity на комп'ютері не готовий") ||
+            lower.contains("antigravity не готовий") ||
+            lower.contains("antigravity במחשב אינו מוכן") ||
+            lower.contains("antigravity לא מוכן") ||
+            lower.contains("antigravity pada komputer belum sedia") ||
+            lower.contains("antigravity belum sedia") ||
             lower.contains("权限隔离") ||
             lower.contains("權限隔離") ||
             lower.contains("privilege mismatch") ||
@@ -627,6 +649,15 @@ object ErrorDiagnostics {
             lower.contains("تعارض الصلاحيات") ||
             lower.contains("صلاحيات المسؤول") ||
             lower.contains("عزل uac") ||
+            lower.contains("невідповідність прав") ||
+            lower.contains("підвищені права") ||
+            lower.contains("ізоляція uac") ||
+            lower.contains("אי-התאמת הרשאות") ||
+            lower.contains("הרשאות מנהל") ||
+            lower.contains("בידוד uac") ||
+            lower.contains("ketidakpadanan keistimewaan") ||
+            lower.contains("keistimewaan pentadbir") ||
+            lower.contains("pengasingan uac") ||
             lower.contains("等待服务就绪") ||
             lower.contains("等待服務就緒") ||
             lower.contains("chờ dịch vụ cục bộ sẵn sàng") ||
@@ -653,6 +684,12 @@ object ErrorDiagnostics {
             lower.contains("usługa lokalna uruchamia się") ||
             lower.contains("بانتظار جاهزية الخدمة المحلية") ||
             lower.contains("جارٍ تهيئة الخدمة المحلية") ||
+            lower.contains("очікування готовності локальної служби") ||
+            lower.contains("локальна служба запускається") ||
+            lower.contains("ממתין לשירות המקומי") ||
+            lower.contains("השירות המקומי מאותחל") ||
+            lower.contains("menunggu perkhidmatan tempatan sedia") ||
+            lower.contains("perkhidmatan tempatan sedang dimulakan") ||
             lower.contains("antigravity upstream not connected") ||
             lower.contains("language_server is not connected") ||
             lower.contains("language_server not connected")
@@ -698,7 +735,16 @@ object ErrorDiagnostics {
                     lower.contains("izolacja uac") ||
                     lower.contains("تعارض الصلاحيات") ||
                     lower.contains("صلاحيات المسؤول") ||
-                    lower.contains("عزل uac") -> {
+                    lower.contains("عزل uac") ||
+                    lower.contains("невідповідність прав") ||
+                    lower.contains("підвищені права") ||
+                    lower.contains("ізоляція uac") ||
+                    lower.contains("אי-התאמת הרשאות") ||
+                    lower.contains("הרשאות מנהל") ||
+                    lower.contains("בידוד uac") ||
+                    lower.contains("ketidakpadanan keistimewaan") ||
+                    lower.contains("keistimewaan pentadbir") ||
+                    lower.contains("pengasingan uac") -> {
                     resolvedReason = "ls_access_denied"
                     listOf(
                         "检测到电脑端 Antigravity 与 mgy 运行权限不一致（如管理员权限启动）".loc,
@@ -733,7 +779,13 @@ object ErrorDiagnostics {
                     lower.contains("oczekiwanie na usługę lokalną") ||
                     lower.contains("usługa lokalna uruchamia się") ||
                     lower.contains("بانتظار جاهزية الخدمة المحلية") ||
-                    lower.contains("جارٍ تهيئة الخدمة المحلية") -> {
+                    lower.contains("جارٍ تهيئة الخدمة المحلية") ||
+                    lower.contains("очікування готовності локальної служби") ||
+                    lower.contains("локальна служба запускається") ||
+                    lower.contains("ממתין לשירות המקומי") ||
+                    lower.contains("השירות המקומי מאותחל") ||
+                    lower.contains("menunggu perkhidmatan tempatan sedia") ||
+                    lower.contains("perkhidmatan tempatan sedang dimulakan") -> {
                     resolvedReason = "ls_not_ready"
                     listOf(
                         "已检测到电脑端 Antigravity 进程，服务仍在初始化中".loc,
@@ -848,6 +900,9 @@ object ErrorDiagnostics {
             (lower.contains("immagine") && (lower.contains("danneggiat") || lower.contains("corrott") || lower.contains("troncat"))) ||
             (lower.contains("obraz") && (lower.contains("uszkodzon") || lower.contains("obcięt") || lower.contains("niekompletn"))) ||
             (lower.contains("الصورة") && (lower.contains("تالفة") || lower.contains("مبتورة") || lower.contains("غير مكتملة"))) ||
+            (lower.contains("зображенн") && (lower.contains("пошкоджен") || lower.contains("обрізан") || lower.contains("неповн"))) ||
+            (lower.contains("תמונה") && (lower.contains("פגומ") || lower.contains("קטוע") || lower.contains("לא שלמ"))) ||
+            (lower.contains("imej") && (lower.contains("rosak") || lower.contains("terpotong") || lower.contains("tidak lengkap"))) ||
             lower.contains("invalid_attachments")
         ) {
             val summaryText = if (cleanRaw.isNotEmpty() && !cleanRaw.startsWith("HTTP ", ignoreCase = true)) {
@@ -947,7 +1002,11 @@ object ErrorDiagnostics {
             lower.contains("wyłączone przez administratora") ||
             lower.contains("معطّل بواسطة المسؤول") ||
             lower.contains("معطل بواسطة المسؤول") ||
-            lower.contains("أوقفه المسؤول")
+            lower.contains("أوقفه المسؤول") ||
+            lower.contains("вимкнено адміністратором") ||
+            lower.contains("מושבת על ידי מנהל המערכת") ||
+            lower.contains("הושבת על ידי המנהל") ||
+            lower.contains("dinyahdayakan oleh pentadbir")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.REQUEST_REJECTED,
@@ -997,7 +1056,14 @@ object ErrorDiagnostics {
                 lower.contains("poza dozwolonymi katalogami") ||
                 lower.contains("الوصول إلى الملف مقيد") ||
                 lower.contains("الوصول إلى الملف مقيّد") ||
-                lower.contains("خارج المجلدات المسموح بها")
+                lower.contains("خارج المجلدات المسموح بها") ||
+                lower.contains("доступ до файлу обмежено") ||
+                lower.contains("поза дозволеними каталогами") ||
+                lower.contains("גישה לקובץ מוגבלת") ||
+                lower.contains("מחוץ לתיקיות המורשות") ||
+                lower.contains("akses fail dihadkan") ||
+                lower.contains("akses fail terhad") ||
+                lower.contains("di luar direktori yang dibenarkan")
             ))
         ) {
             return FriendlyErrorGuide(
@@ -1100,7 +1166,10 @@ object ErrorDiagnostics {
             lower.contains("รีเลย์") ||
             lower.contains("przekaźnik") ||
             lower.contains("الترحيل") ||
-            lower.contains("المُرحّل")
+            lower.contains("المُرحّل") ||
+            lower.contains("ретранслятор") ||
+            lower.contains("ממסר") ||
+            lower.contains("geganti")
         val isRelay64Limit = code == "relay_response_too_large" ||
             lower.contains("relay_response_too_large") ||
             (mentions64MB && mentionsRelay)
@@ -1304,7 +1373,13 @@ object ErrorDiagnostics {
             lower.contains("magazyn poświadczeń") ||
             lower.contains("pęk kluczy") ||
             lower.contains("مخزن بيانات الاعتماد") ||
-            lower.contains("سلسلة المفاتيح")
+            lower.contains("سلسلة المفاتيح") ||
+            lower.contains("сховище облікових даних") ||
+            lower.contains("в'язка ключів") ||
+            lower.contains("מאגר אישורים") ||
+            lower.contains("צרור מפתחות") ||
+            lower.contains("storan kelayakan") ||
+            lower.contains("rantai kunci")
         if (lower.contains("ssl") ||
             lower.contains("tls") ||
             lower.contains("certificate") ||
@@ -1326,6 +1401,12 @@ object ErrorDiagnostics {
             lower.contains("uzgadnianie tls") ||
             lower.contains("مصافحة tls") ||
             lower.contains("مصافحة ssl") ||
+            lower.contains("рукостискання tls") ||
+            lower.contains("рукостискання ssl") ||
+            lower.contains("לחיצת יד tls") ||
+            lower.contains("לחיצת יד ssl") ||
+            lower.contains("jabat tangan tls") ||
+            lower.contains("jabat tangan ssl") ||
             lower.contains("证书") ||
             (lower.contains("憑證") && !isCredentialStoreContext) ||
             lower.contains("証明書") ||
@@ -1340,7 +1421,11 @@ object ErrorDiagnostics {
             lower.contains("ใบรับรอง") ||
             lower.contains("certificato") ||
             lower.contains("certyfikat") ||
-            lower.contains("شهادة")
+            lower.contains("شهادة") ||
+            lower.contains("сертифікат") ||
+            lower.contains("אישור אבטחה") ||
+            lower.contains("תעודת אבטחה") ||
+            lower.contains("sijil")
         ) {
             return FriendlyErrorGuide(
                 category = ErrorCategory.NETWORK_UNAVAILABLE,
@@ -1482,6 +1567,25 @@ object ErrorDiagnostics {
             lower.contains("تعذّر الاتصال") ||
             lower.contains("تعذر الاتصال") ||
             lower.contains("لا يوجد اتصال") ||
+            lower.contains("перевищено час очікування") ||
+            lower.contains("час очікування вичерпано") ||
+            lower.contains("помилка мережі") ||
+            lower.contains("не вдалося підключитися") ||
+            lower.contains("немає з'єднання") ||
+            lower.contains("з'єднання перервано") ||
+            lower.contains("פסק זמן") ||
+            lower.contains("פג הזמן הקצוב") ||
+            lower.contains("חיבור הרשת נקטע") ||
+            lower.contains("שגיאת רשת") ||
+            lower.contains("לא ניתן להתחבר") ||
+            lower.contains("אין חיבור") ||
+            lower.contains("החיבור נותק") ||
+            lower.contains("tamat masa") ||
+            lower.contains("ralat rangkaian") ||
+            lower.contains("tidak dapat menyambung") ||
+            lower.contains("tiada sambungan") ||
+            lower.contains("sambungan terputus") ||
+            lower.contains("sambungan rangkaian terputus") ||
             lower.contains("offline")
         )) {
             return FriendlyErrorGuide(

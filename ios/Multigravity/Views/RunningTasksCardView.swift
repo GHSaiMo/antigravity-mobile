@@ -924,6 +924,30 @@ public struct ChatActivityFloatingHubView: View {
                 return "المهام \(taskCount)"
             }
             return "الوكلاء \(activeSubCount)"
+        case .uk:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Завдання \(taskCount) · Агенти \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Завдання \(taskCount)"
+            }
+            return "Агенти \(activeSubCount)"
+        case .he:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "משימות \(taskCount) · סוכנים \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "משימות \(taskCount)"
+            }
+            return "סוכנים \(activeSubCount)"
+        case .ms:
+            if taskCount > 0 && activeSubCount > 0 {
+                return "Tugas \(taskCount) · Ejen \(activeSubCount)"
+            }
+            if taskCount > 0 {
+                return "Tugas \(taskCount)"
+            }
+            return "Ejen \(activeSubCount)"
         case .en:
             if taskCount > 0 && activeSubCount > 0 {
                 return "Tasks \(taskCount) · Agents \(activeSubCount)"
@@ -2005,6 +2029,9 @@ public enum SubagentTypeLocalizer {
             case .it: return "Browser"
             case .pl: return "Przeglądarka"
             case .ar: return "المتصفح"
+            case .uk: return "Браузер"
+            case .he: return "דפדפן"
+            case .ms: return "Pelayar"
             case .en: return raw
             }
         case "research":
@@ -2025,6 +2052,9 @@ public enum SubagentTypeLocalizer {
             case .it: return "Ricerca"
             case .pl: return "Badania"
             case .ar: return "بحث"
+            case .uk: return "Дослідження"
+            case .he: return "מחקר"
+            case .ms: return "Penyelidikan"
             case .en: return raw
             }
         case "self":
@@ -2045,6 +2075,9 @@ public enum SubagentTypeLocalizer {
             case .it: return "Generale"
             case .pl: return "Ogólny"
             case .ar: return "عام"
+            case .uk: return "Загальний"
+            case .he: return "כללי"
+            case .ms: return "Umum"
             case .en: return raw
             }
         case "image-generator", "image_generator":
@@ -2065,6 +2098,9 @@ public enum SubagentTypeLocalizer {
             case .it: return "Immagine"
             case .pl: return "Obraz"
             case .ar: return "صورة"
+            case .uk: return "Зображення"
+            case .he: return "תמונה"
+            case .ms: return "Imej"
             case .en: return raw
             }
         default:

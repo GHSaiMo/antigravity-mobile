@@ -49,7 +49,7 @@ struct MultigravityApp: App {
             ConversationListView()
                 .tint(.indigo)
                 .environment(\.layoutDirection, settings.isRTLLanguage ? .rightToLeft : .leftToRight)
-                .applyingArabicWesternDigitsLocale(settings.isRTLLanguage)
+                .applyingRTLWesternDigitsLocale(settings.rtlWesternDigitsLocale)
                 .onAppear {
                     settings.applyAppearance()
                     DiagnosticLogStore.shared.markDidBecomeActive()
@@ -164,12 +164,13 @@ struct MultigravityApp: App {
 }
 
 public extension View {
-    /// Forces Western ASCII digits (`0-9`) across all SwiftUI `Text` interpolations when Arabic (`ar`)
-    /// RTL is active, while leaving all 16 LTR locales completely untouched.
+    /// Forces Western ASCII digits (`0-9`) across all SwiftUI `Text` interpolations when an RTL
+    /// locale (`ar` / `he`) is active while preserving that locale's translations, leaving all
+    /// 18 LTR locales completely untouched.
     @ViewBuilder
-    func applyingArabicWesternDigitsLocale(_ isRTL: Bool) -> some View {
-        if isRTL {
-            self.environment(\.locale, Locale(identifier: "ar-u-nu-latn"))
+    func applyingRTLWesternDigitsLocale(_ locale: Locale?) -> some View {
+        if let locale {
+            self.environment(\.locale, locale)
         } else {
             self
         }

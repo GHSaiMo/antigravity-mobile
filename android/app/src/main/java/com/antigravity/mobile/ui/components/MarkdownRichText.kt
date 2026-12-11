@@ -979,7 +979,7 @@ internal fun buildRichTextRenderData(
 
                 when {
                     angleUrl != null -> {
-                        val isolateRtlUrl = com.antigravity.mobile.ui.util.L10n.isArabic && angleUrl.isNotEmpty()
+                        val isolateRtlUrl = com.antigravity.mobile.ui.util.L10n.isRtl && angleUrl.isNotEmpty()
                         if (isolateRtlUrl) append("\u2066")
                         val start = length
                         append(angleUrl)
@@ -1122,7 +1122,7 @@ internal fun buildRichTextRenderData(
                             }
                         }
 
-                        val isolateRtlCode = com.antigravity.mobile.ui.util.L10n.isArabic && displayCode.isNotEmpty()
+                        val isolateRtlCode = com.antigravity.mobile.ui.util.L10n.isRtl && displayCode.isNotEmpty()
                         if (isolateRtlCode) append("\u2066")
                         val codeStart = length
                         append(displayCode)
@@ -2156,7 +2156,7 @@ internal fun buildCompactMarkdownPreview(
                     }
                     inlineCode != null -> {
                         val displayCode = FileIconResolver.strippingWeChatDisplayPrefix(inlineCode)
-                        val isolateRtlCode = com.antigravity.mobile.ui.util.L10n.isArabic && displayCode.isNotEmpty()
+                        val isolateRtlCode = com.antigravity.mobile.ui.util.L10n.isRtl && displayCode.isNotEmpty()
                         if (isolateRtlCode) append("\u2066")
                         val start = length
                         append(displayCode)

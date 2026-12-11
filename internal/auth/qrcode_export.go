@@ -399,6 +399,60 @@ func pairingCardCopyFor(lang string) pairingCardCopy {
 			expiredHint:   "أعد تشغيل mgy pair -open لإنشاء رمز QR جديد",
 			footer:        "مولّد محلياً دون اتصال عبر mgy CLI. رمز إقران لمرة واحدة صالح لمدة 5 دقائق.",
 		}
+	case i18n.LangUk:
+		return pairingCardCopy{
+			htmlLang:      "uk",
+			pageTitle:     "Multigravity · Мобільне сполучення",
+			badge:         "100% локально · Створено офлайн",
+			heading:       "Відскануйте для сполучення з Multigravity",
+			subtitle:      "Відскануйте чіткий QR-код нижче в мобільному застосунку Multigravity або скопіюйте URI сполучення й натисніть «Вставити посилання сполучення» в застосунку.",
+			codeLabel:     "Код сполучення",
+			copyBtn:       "Скопіювати посилання сполучення",
+			copiedBtn:     "Посилання сполучення скопійовано",
+			copyFail:      "Не вдалося скопіювати — скопіюйте URI нижче вручну",
+			portalLabel:   "Виділений веб-URL (браузер ПК / мобільного)",
+			expiresPrefix: "Діє ще ",
+			expiredBadge:  "Прострочено",
+			expiredTitle:  "Термін дії QR-коду сполучення минув",
+			expiredHint:   "Запустіть mgy pair -open знову, щоб згенерувати новий QR-код",
+			footer:        "Створено офлайн локальним CLI mgy. Одноразовий код сполучення дійсний протягом 5 хвилин.",
+		}
+	case i18n.LangHe:
+		return pairingCardCopy{
+			htmlLang:      "he",
+			pageTitle:     "Multigravity · צימוד נייד",
+			badge:         "100% מקומי · נוצר אופליין",
+			heading:       "סרוק לצימוד Multigravity",
+			subtitle:      "סרוק את קוד ה-QR החד למטה באפליקציית Multigravity לנייד, או העתק את כתובת הצימוד והקש על \"הדבק קישור צימוד\" באפליקציה.",
+			codeLabel:     "קוד צימוד",
+			copyBtn:       "העתק קישור צימוד",
+			copiedBtn:     "קישור הצימוד הועתק",
+			copyFail:      "ההעתקה נכשלה — נא להעתיק את ה-URI למטה ידנית",
+			portalLabel:   "כתובת אינטרנט ייעודית (דפדפן מחשב / נייד)",
+			expiresPrefix: "פג תוקף בעוד ",
+			expiredBadge:  "פג תוקף",
+			expiredTitle:  "תוקף קוד ה-QR לצימוד פג",
+			expiredHint:   "הפעל שוב mgy pair -open כדי ליצור קוד QR חדש",
+			footer:        "נוצר אופליין על ידי כלי ה-CLI המקומי mgy. קוד צימוד חד-פעמי בתוקף ל-5 דקות.",
+		}
+	case i18n.LangMs:
+		return pairingCardCopy{
+			htmlLang:      "ms",
+			pageTitle:     "Multigravity · Padanan Mudah Alih",
+			badge:         "100% Tempatan · Dijana Luar Talian",
+			heading:       "Imbas untuk Padankan Multigravity",
+			subtitle:      "Imbas kod QR jelas di bawah dengan apl mudah alih Multigravity, atau salin URI padanan dan ketik \"Tampal pautan padanan\" dalam apl.",
+			codeLabel:     "Kod Padanan",
+			copyBtn:       "Salin Pautan Padanan",
+			copiedBtn:     "Pautan Padanan Disalin",
+			copyFail:      "Gagal menyalin — sila salin URI di bawah secara manual",
+			portalLabel:   "URL Web Khusus (Pelayar PC / Mudah Alih)",
+			expiresPrefix: "Tamat tempoh dalam ",
+			expiredBadge:  "Tamat tempoh",
+			expiredTitle:  "Kod QR Padanan Tamat Tempoh",
+			expiredHint:   "Jalankan mgy pair -open semula untuk menjana kod QR baharu",
+			footer:        "Dijana secara luar talian oleh CLI mgy tempatan. Kod padanan sekali guna sah selama 5 minit.",
+		}
 	default:
 		return pairingCardCopy{
 			htmlLang:      "en",
@@ -465,7 +519,7 @@ func RenderPairingCardHTML(code, uri string, expiresAt time.Time) (string, error
 	}
 
 	htmlDirAttr := ""
-	if c.htmlLang == "ar" {
+	if i18n.IsRTL(c.htmlLang) {
 		htmlDirAttr = ` dir="rtl"`
 	}
 

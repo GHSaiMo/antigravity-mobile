@@ -1,0 +1,17 @@
+<resources>
+    <string name="app_name">Multigravity</string>
+    <string name="pair_title">צימוד מכשיר</string>
+    <string name="conversations_title">שיחות</string>
+    <string name="chat_placeholder">שליחת הוראות ל-Multigravity...</string>
+    <string name="send">שליחה</string>
+    <string name="stop">עצירה</string>
+    <string name="proceed">המשך</string>
+    <string name="approve">אישור</string>
+    <string name="reject">דחייה</string>
+    <string name="channel_task_status">התראות משימות Antigravity</string>
+    <string name="channel_task_status_desc">עדכוני סטטוס בזמן אמת, קריאות כלים והשלמת משימות סוכן</string>
+    <string name="channel_live_activity">התראות Live Activity</string>
+    <string name="channel_live_activity_desc">כרטיסי התקדמות דינמיים במסך הנעילה ובשורת המצב</string>
+    <string name="channel_approval">אישורים ואימותים ידניים</string>
+    <string name="channel_approval_desc">התראות בעדיפות גבוהה הדורשות את אישורך או הסכמתך</string>
+</resources>

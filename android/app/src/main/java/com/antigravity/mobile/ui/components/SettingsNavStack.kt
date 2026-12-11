@@ -51,6 +51,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.IT -> "Approvazioni al desktop"
                 L10n.AppLang.PL -> "Zatwierdzenia przy komputerze"
                 L10n.AppLang.AR -> "موافقات سطح المكتب"
+                L10n.AppLang.UK -> "Підтвердження на ПК"
+                L10n.AppLang.HE -> "אישורים במחשב"
+                L10n.AppLang.MS -> "Kelulusan Desktop"
                 L10n.AppLang.ZH_HANT -> "在席待審核"
                 L10n.AppLang.ZH -> "在席待审批"
             }
@@ -73,6 +76,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.IT -> "Assistente AI"
                 L10n.AppLang.PL -> "Asystent AI"
                 L10n.AppLang.AR -> "مساعد AI"
+                L10n.AppLang.UK -> "AI-помічник"
+                L10n.AppLang.HE -> "עוזר AI"
+                L10n.AppLang.MS -> "Pembantu AI"
                 L10n.AppLang.ZH_HANT -> "智慧輔助"
                 L10n.AppLang.ZH -> "智能辅助"
             }
@@ -92,6 +98,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.IT -> "Motore di traduzione"
                 L10n.AppLang.PL -> "Silnik tłumaczenia"
                 L10n.AppLang.AR -> "محرك الترجمة"
+                L10n.AppLang.UK -> "Рушій перекладу"
+                L10n.AppLang.HE -> "מנוע תרגום"
+                L10n.AppLang.MS -> "Enjin Terjemahan"
                 L10n.AppLang.ZH_HANT -> "翻譯推論通道"
                 L10n.AppLang.ZH -> "翻译推理通道"
             }
@@ -111,6 +120,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.IT -> "Motore suggerimenti"
                 L10n.AppLang.PL -> "Silnik podpowiedzi"
                 L10n.AppLang.AR -> "محرك الاقتراحات"
+                L10n.AppLang.UK -> "Рушій підказок"
+                L10n.AppLang.HE -> "מנוע הצעות"
+                L10n.AppLang.MS -> "Enjin Cadangan"
                 L10n.AppLang.ZH_HANT -> "提示詞建議通道"
                 L10n.AppLang.ZH -> "提示词建议通道"
             }
@@ -130,6 +142,9 @@ internal enum class SettingsSubpage {
                 L10n.AppLang.IT -> "Log di traduzione"
                 L10n.AppLang.PL -> "Logi tłumaczenia"
                 L10n.AppLang.AR -> "سجلات الترجمة"
+                L10n.AppLang.UK -> "Журнали перекладу"
+                L10n.AppLang.HE -> "יומני תרגום"
+                L10n.AppLang.MS -> "Log Terjemahan"
                 L10n.AppLang.ZH_HANT -> "翻譯診斷日誌"
                 L10n.AppLang.ZH -> "翻译诊断日志"
             }

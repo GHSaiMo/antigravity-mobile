@@ -19184,10 +19184,14 @@ mark.md-highlight.is-copied {
  * Strictly scoped to html[dir="rtl"] — zero LTR rule edits, zero LTR regression.
  * ============================================================================ */
 
-/* 1. Arabic typography, cursive joining preservation, and line-height headroom */
+/* 1. Arabic & Hebrew RTL typography, cursive joining preservation, and line-height headroom */
 html[dir="rtl"] {
   direction: rtl;
   font-family: -apple-system, BlinkMacSystemFont, "SF Pro Arabic", "Geeza Pro", "Segoe UI", "Noto Sans Arabic", Tahoma, sans-serif;
+}
+
+html[dir="rtl"][lang="he"] {
+  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Hebrew", "Arial Hebrew", "Segoe UI", "Noto Sans Hebrew", Arial, sans-serif;
 }
 
 html[dir="rtl"] body,

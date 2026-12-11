@@ -2267,6 +2267,9 @@ private struct ChatExpandedComposerOverlay: View {
             case .it: return "Scegli"
             case .pl: return "Wybierz"
             case .ar: return "اختيار"
+            case .uk: return "Вибрати"
+            case .he: return "בחירה"
+            case .ms: return "Pilih"
             case .tr: return "Seç"
             case .en: return "Select"
             }
@@ -2286,6 +2289,9 @@ private struct ChatExpandedComposerOverlay: View {
             case .it: return "Ragiona"
             case .pl: return "Myśl"
             case .ar: return "تفكير"
+            case .uk: return "Думати"
+            case .he: return "חשיבה"
+            case .ms: return "Fikir"
             case .tr: return "Düşün"
             case .en: return "Think"
             }

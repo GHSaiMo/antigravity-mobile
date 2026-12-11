@@ -394,7 +394,7 @@ func classifyHookWarningForLang(lang, scope, sourceDir, filePath string, err err
 	switch {
 	case errors.Is(err, errHookSymlink) || errors.Is(err, os.ErrPermission):
 		w.Code = "symlink_rejected"
-		w.Message = i18n.T17For(
+		w.Message = i18n.T20For(
 			lang,
 			"已拒绝符号链接或受限的 hooks.json 路径",
 			"已拒絕符號連結或受限的 hooks.json 路徑",
@@ -413,10 +413,13 @@ func classifyHookWarningForLang(lang, scope, sourceDir, filePath string, err err
 			"Percorso hooks.json con collegamento simbolico o con restrizioni rifiutato",
 			"Odrzucono ścieżkę hooks.json będącą dowiązaniem symbolicznym lub z ograniczonym dostępem",
 			"تم رفض مسار hooks.json ذي الرابط الرمزي أو المقيّد",
+			"Відхилено символічне посилання або обмежений шлях hooks.json",
+			"נדחה נתיב hooks.json עם קישור סמלי או גישה מוגבלת",
+			"Laluan hooks.json pautan simbolik atau terhad ditolak",
 		)
 	case errors.Is(err, errHookTooLarge):
 		w.Code = "too_large"
-		w.Message = i18n.Sprintf17For(
+		w.Message = i18n.Sprintf20For(
 			lang,
 			"已跳过超过 %d KiB 大小限制的 hooks.json",
 			"已略過超過 %d KiB 大小限制的 hooks.json",
@@ -435,11 +438,14 @@ func classifyHookWarningForLang(lang, scope, sourceDir, filePath string, err err
 			"File hooks.json saltato: supera il limite di %d KiB",
 			"Pominięto plik hooks.json przekraczający limit %d KiB",
 			"تم تخطي hooks.json لتجاوزه الحد البالغ %d KiB",
+			"Пропущено hooks.json, що перевищує ліміт %d КіБ",
+			"דילוג על hooks.json החורג ממגבלת %d KiB",
+			"Melangkau hooks.json yang melebihi had %d KiB",
 			hooksViewerMaxFileBytes/1024,
 		)
 	case errors.Is(err, errHookNotReg):
 		w.Code = "not_regular"
-		w.Message = i18n.T17For(
+		w.Message = i18n.T20For(
 			lang,
 			"已跳过非常规文件的 hooks.json 条目",
 			"已略過非常規檔案的 hooks.json 項目",
@@ -458,13 +464,16 @@ func classifyHookWarningForLang(lang, scope, sourceDir, filePath string, err err
 			"Voce hooks.json saltata perché non è un file regolare",
 			"Pominięto wpis hooks.json, który nie jest zwykłym plikiem",
 			"تم تخطي عنصر hooks.json غير العادي",
+			"Пропущено запис hooks.json, який не є звичайним файлом",
+			"דילוג על רשומת hooks.json שאינה קובץ רגיל",
+			"Melangkau entri hooks.json yang bukan fail biasa",
 		)
 	default:
 		var synErr *json.SyntaxError
 		var typeErr *json.UnmarshalTypeError
 		if errors.As(err, &synErr) || errors.As(err, &typeErr) || strings.Contains(err.Error(), "JSON object") {
 			w.Code = "invalid_json"
-			w.Message = i18n.Sprintf17For(
+			w.Message = i18n.Sprintf20For(
 				lang,
 				"解析 hooks.json 失败: %s",
 				"解析 hooks.json 失敗: %s",
@@ -483,11 +492,14 @@ func classifyHookWarningForLang(lang, scope, sourceDir, filePath string, err err
 				"Impossibile analizzare hooks.json: %s",
 				"Nie udało się przeanalizować hooks.json: %s",
 				"فشل تحليل hooks.json: %s",
+				"Не вдалося розібрати hooks.json: %s",
+				"ניתוח hooks.json נכשל: %s",
+				"Gagal menghuraikan hooks.json: %s",
 				err.Error(),
 			)
 		} else {
 			w.Code = "read_error"
-			w.Message = i18n.T17For(
+			w.Message = i18n.T20For(
 				lang,
 				"读取 hooks.json 失败",
 				"讀取 hooks.json 失敗",
@@ -506,6 +518,9 @@ func classifyHookWarningForLang(lang, scope, sourceDir, filePath string, err err
 				"Impossibile leggere hooks.json",
 				"Nie udało się odczytać hooks.json",
 				"فشل قراءة hooks.json",
+				"Не вдалося прочитати hooks.json",
+				"קריאת hooks.json נכשלה",
+				"Gagal membaca hooks.json",
 			)
 		}
 	}
@@ -615,17 +630,22 @@ func parseHooksFromFileForLang(anchor, filePath, scope, sourceDir, lang string) 
 		}
 
 		out = append(out, HookEntrySummary{
-			Name:       name,
-			Scope:      scope,
-			SourceDir:  sourceDir,
-			PluginName: func() string { if scope == "plugin" { return sourceDir }; return "" }(),
-			FilePath:   filePath,
-			Enabled:    enabled,
-			Managed:    strings.HasPrefix(name, "mgy-"),
-			ReadOnly:   scope == "plugin",
-			FailMode:   failMode,
-			Events:     events,
-			Handlers:   handlers,
+			Name:      name,
+			Scope:     scope,
+			SourceDir: sourceDir,
+			PluginName: func() string {
+				if scope == "plugin" {
+					return sourceDir
+				}
+				return ""
+			}(),
+			FilePath: filePath,
+			Enabled:  enabled,
+			Managed:  strings.HasPrefix(name, "mgy-"),
+			ReadOnly: scope == "plugin",
+			FailMode: failMode,
+			Events:   events,
+			Handlers: handlers,
 		})
 	}
 	return out, nil
@@ -763,11 +783,11 @@ func (p *Proxy) HandleLifecycleHooks(w http.ResponseWriter, r *http.Request) {
 		var req hookToggleRequest
 		dec := json.NewDecoder(io.LimitReader(r.Body, 16*1024))
 		if err := dec.Decode(&req); err != nil {
-			writeJSONError(w, i18n.T17For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง", "Corpo della richiesta non valido", "Nieprawidłowa treść żądania", "نص الطلب غير صالح"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T20For(uiLang, "无效的请求体", "無效的請求內容", "Invalid request body", "リクエストボディが無効です", "Geçersiz istek gövdesi", "Nội dung yêu cầu không hợp lệ", "유효하지 않은 요청 본문입니다", "Corpo da solicitação inválido", "Некорректное тело запроса", "Cuerpo de la solicitud no válido", "Ungültiger Anfragetext", "Corps de requête invalide", "Isi permintaan tidak valid", "เนื้อหาคำขอไม่ถูกต้อง", "Corpo della richiesta non valido", "Nieprawidłowa treść żądania", "نص الطلب غير صالح", "Неприпустиме тіло запиту", "גוף בקשה לא תקין", "Isi permintaan tidak sah"), http.StatusBadRequest)
 			return
 		}
 		if req.Enabled == nil || strings.TrimSpace(req.Name) == "" {
-			writeJSONError(w, i18n.T17For(uiLang, "缺少必填参数 name 和 enabled", "缺少必填參數 name 和 enabled", "name and enabled are required", "name と enabled は必須です", "name ve enabled alanları zorunludur", "Cần cung cấp name và enabled", "name과 enabled는 필수입니다", "name e enabled são obrigatórios", "Обязательны параметры name и enabled", "Se requieren name y enabled", "name und enabled sind erforderlich", "Les champs name et enabled sont requis", "Parameter name dan enabled wajib diisi", "ต้องระบุพารามิเตอร์ name และ enabled", "I parametri name ed enabled sono obbligatori", "Parametry name oraz enabled są wymagane", "الحقلان name وenabled مطلوبان"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T20For(uiLang, "缺少必填参数 name 和 enabled", "缺少必填參數 name 和 enabled", "name and enabled are required", "name と enabled は必須です", "name ve enabled alanları zorunludur", "Cần cung cấp name và enabled", "name과 enabled는 필수입니다", "name e enabled são obrigatórios", "Обязательны параметры name и enabled", "Se requieren name y enabled", "name und enabled sind erforderlich", "Les champs name et enabled sont requis", "Parameter name dan enabled wajib diisi", "ต้องระบุพารามิเตอร์ name และ enabled", "I parametri name ed enabled sono obbligatori", "Parametry name oraz enabled są wymagane", "الحقلان name وenabled مطلوبان", "Обов'язкові параметри name та enabled", "השדות name ו-enabled נדרשים", "Parameter name dan enabled diperlukan"), http.StatusBadRequest)
 			return
 		}
 
@@ -790,36 +810,36 @@ func (p *Proxy) HandleLifecycleHooks(w http.ResponseWriter, r *http.Request) {
 		case "global":
 			gp, err := hooksConfigPath()
 			if err != nil || gp == "" {
-				writeJSONError(w, i18n.T17For(uiLang, "无法解析全局 hooks.json 路径", "無法解析全域 hooks.json 路徑", "Cannot resolve global hooks.json", "グローバル hooks.json のパスを解決できません", "Genel hooks.json yolu çözümlenemedi", "Không thể xác định đường dẫn hooks.json toàn cục", "전역 hooks.json 경로를 확인할 수 없습니다", "Não foi possível resolver o hooks.json global", "Не удалось определить путь к глобальному hooks.json", "No se puede resolver el archivo hooks.json global", "Globale hooks.json konnte nicht ermittelt werden", "Impossible de résoudre le chemin du hooks.json global", "Tidak dapat menentukan jalur hooks.json global", "ไม่สามารถระบุเส้นทาง hooks.json ระดับโกลบอลได้", "Impossibile risolvere il percorso globale di hooks.json", "Nie można ustalić globalnej ścieżki hooks.json", "تعذّر تحديد مسار hooks.json العام"), http.StatusInternalServerError)
+				writeJSONError(w, i18n.T20For(uiLang, "无法解析全局 hooks.json 路径", "無法解析全域 hooks.json 路徑", "Cannot resolve global hooks.json", "グローバル hooks.json のパスを解決できません", "Genel hooks.json yolu çözümlenemedi", "Không thể xác định đường dẫn hooks.json toàn cục", "전역 hooks.json 경로를 확인할 수 없습니다", "Não foi possível resolver o hooks.json global", "Не удалось определить путь к глобальному hooks.json", "No se puede resolver el archivo hooks.json global", "Globale hooks.json konnte nicht ermittelt werden", "Impossible de résoudre le chemin du hooks.json global", "Tidak dapat menentukan jalur hooks.json global", "ไม่สามารถระบุเส้นทาง hooks.json ระดับโกลบอลได้", "Impossibile risolvere il percorso globale di hooks.json", "Nie można ustalić globalnej ścieżki hooks.json", "تعذّر تحديد مسار hooks.json العام", "Не вдалося визначити глобальний шлях hooks.json", "לא ניתן לאתר את הנתיב הגלובלי של hooks.json", "Tidak dapat menentukan laluan hooks.json global"), http.StatusInternalServerError)
 				return
 			}
 			anchor = resolveGlobalHooksAnchor(gp)
 			targetFile = gp
 		case "workspace":
 			if workspacePath == "" {
-				writeJSONError(w, i18n.T17For(uiLang, "工作区作用域需要提供 workspacePath", "工作區作用域需要提供 workspacePath", "workspacePath is required for workspace scope", "ワークスペーススコープには workspacePath が必要です", "Çalışma alanı kapsamı için workspacePath gereklidir", "Phạm vi không gian làm việc yêu cầu workspacePath", "워크스페이스 범위에는 workspacePath가 필요합니다", "workspacePath é obrigatório para o escopo de workspace", "Для области рабочей области требуется workspacePath", "Se requiere workspacePath para el ámbito de espacio de trabajo", "Für den Workspace-Bereich ist workspacePath erforderlich", "workspacePath est requis pour la portée espace de travail", "workspacePath diperlukan untuk cakupan ruang kerja", "ต้องระบุ workspacePath สำหรับขอบเขตเวิร์กสเปซ", "workspacePath è obbligatorio per l'ambito spazio di lavoro", "workspacePath jest wymagany dla zakresu przestrzeni roboczej", "الحقل workspacePath مطلوب لنطاق مساحة العمل"), http.StatusBadRequest)
+				writeJSONError(w, i18n.T20For(uiLang, "工作区作用域需要提供 workspacePath", "工作區作用域需要提供 workspacePath", "workspacePath is required for workspace scope", "ワークスペーススコープには workspacePath が必要です", "Çalışma alanı kapsamı için workspacePath gereklidir", "Phạm vi không gian làm việc yêu cầu workspacePath", "워크스페이스 범위에는 workspacePath가 필요합니다", "workspacePath é obrigatório para o escopo de workspace", "Для области рабочей области требуется workspacePath", "Se requiere workspacePath para el ámbito de espacio de trabajo", "Für den Workspace-Bereich ist workspacePath erforderlich", "workspacePath est requis pour la portée espace de travail", "workspacePath diperlukan untuk cakupan ruang kerja", "ต้องระบุ workspacePath สำหรับขอบเขตเวิร์กสเปซ", "workspacePath è obbligatorio per l'ambito spazio di lavoro", "workspacePath jest wymagany dla zakresu przestrzeni roboczej", "الحقل workspacePath مطلوب لنطاق مساحة العمل", "Для області робочого простору потрібен workspacePath", "נדרש workspacePath עבור תחום סביבת העבודה", "workspacePath diperlukan untuk skop ruang kerja"), http.StatusBadRequest)
 				return
 			}
 			sub := strings.TrimSpace(req.SourceDir)
 			if !isAllowedWorkspaceHookSubdir(sub) {
-				writeJSONError(w, i18n.T17For(uiLang, "无效的 sourceDir", "無效的 sourceDir", "Invalid sourceDir", "無効な sourceDir です", "Geçersiz sourceDir", "sourceDir không hợp lệ", "유효하지 않은 sourceDir입니다", "sourceDir inválido", "Некорректный sourceDir", "sourceDir no válido", "Ungültiges sourceDir", "sourceDir invalide", "sourceDir tidak valid", "sourceDir ไม่ถูกต้อง", "sourceDir non valido", "Nieprawidłowy sourceDir", "قيمة sourceDir غير صالحة"), http.StatusBadRequest)
+				writeJSONError(w, i18n.T20For(uiLang, "无效的 sourceDir", "無效的 sourceDir", "Invalid sourceDir", "無効な sourceDir です", "Geçersiz sourceDir", "sourceDir không hợp lệ", "유효하지 않은 sourceDir입니다", "sourceDir inválido", "Некорректный sourceDir", "sourceDir no válido", "Ungültiges sourceDir", "sourceDir invalide", "sourceDir tidak valid", "sourceDir ไม่ถูกต้อง", "sourceDir non valido", "Nieprawidłowy sourceDir", "قيمة sourceDir غير صالحة", "Неприпустимий sourceDir", "ערך sourceDir לא תקין", "sourceDir tidak sah"), http.StatusBadRequest)
 				return
 			}
 			anchor = workspacePath
 			targetFile = filepath.Join(workspacePath, sub, "hooks.json")
 		default:
-			writeJSONError(w, i18n.T17For(uiLang, "scope 必须为 global 或 workspace", "scope 必須為 global 或 workspace", "scope must be global or workspace", "scope は global または workspace である必要があります", "scope değeri global veya workspace olmalıdır", "scope phải là global hoặc workspace", "scope는 global 또는 workspace여야 합니다", "scope deve ser global ou workspace", "scope должен быть global или workspace", "scope debe ser global o workspace", "scope muss global oder workspace sein", "scope doit être global ou workspace", "scope harus bernilai global atau workspace", "scope ต้องเป็น global หรือ workspace", "scope deve essere global o workspace", "scope musi mieć wartość global lub workspace", "يجب أن يكون scope إما global أو workspace"), http.StatusBadRequest)
+			writeJSONError(w, i18n.T20For(uiLang, "scope 必须为 global 或 workspace", "scope 必須為 global 或 workspace", "scope must be global or workspace", "scope は global または workspace である必要があります", "scope değeri global veya workspace olmalıdır", "scope phải là global hoặc workspace", "scope는 global 또는 workspace여야 합니다", "scope deve ser global ou workspace", "scope должен быть global или workspace", "scope debe ser global o workspace", "scope muss global oder workspace sein", "scope doit être global ou workspace", "scope harus bernilai global atau workspace", "scope ต้องเป็น global หรือ workspace", "scope deve essere global o workspace", "scope musi mieć wartość global lub workspace", "يجب أن يكون scope إما global أو workspace", "scope має бути global або workspace", "הערך scope חייב להיות global או workspace", "scope mestilah global atau workspace"), http.StatusBadRequest)
 			return
 		}
 
 		if err := toggleExistingHookEnabled(anchor, targetFile, req.Name, *req.Enabled); err != nil {
 			switch {
 			case errors.Is(err, os.ErrNotExist):
-				writeJSONError(w, i18n.T17For(uiLang, "未找到对应的 Hook", "找不到對應的 Hook", "Hook not found", "該当する Hook が見つかりません", "Hook bulunamadı", "Không tìm thấy Hook", "해당 Hook을 찾을 수 없습니다", "Hook não encontrado", "Hook не найден", "Hook no encontrado", "Hook nicht gefunden", "Hook introuvable", "Hook tidak ditemukan", "ไม่พบ Hook ที่ระบุ", "Hook non trovato", "Nie znaleziono Hooka", "لم يتم العثور على Hook"), http.StatusNotFound)
+				writeJSONError(w, i18n.T20For(uiLang, "未找到对应的 Hook", "找不到對應的 Hook", "Hook not found", "該当する Hook が見つかりません", "Hook bulunamadı", "Không tìm thấy Hook", "해당 Hook을 찾을 수 없습니다", "Hook não encontrado", "Hook не найден", "Hook no encontrado", "Hook nicht gefunden", "Hook introuvable", "Hook tidak ditemukan", "ไม่พบ Hook ที่ระบุ", "Hook non trovato", "Nie znaleziono Hooka", "لم يتم العثور على Hook", "Hook не знайдено", "ה-Hook לא נמצא", "Hook tidak ditemui"), http.StatusNotFound)
 			case errors.Is(err, errHookTooLarge):
-				writeJSONError(w, i18n.Sprintf17For(uiLang, "hooks.json 超过 %d KiB 大小限制", "hooks.json 超過 %d KiB 大小限制", "hooks.json exceeds %d KiB size limit", "hooks.json が %d KiB のサイズ上限を超えています", "hooks.json %d KiB boyut sınırını aşıyor", "hooks.json vượt quá giới hạn kích thước %d KiB", "hooks.json이 %d KiB 크기 제한을 초과했습니다", "hooks.json excede o limite de %d KiB", "hooks.json превышает лимит размера %d КиБ", "hooks.json supera el límite de tamaño de %d KiB", "hooks.json überschreitet das Limit von %d KiB", "hooks.json dépasse la limite de taille de %d Kio", "hooks.json melebihi batas ukuran %d KiB", "hooks.json มีขนาดเกินขีดจำกัด %d KiB", "hooks.json supera il limite di dimensione di %d KiB", "hooks.json przekracza limit rozmiaru %d KiB", "يتجاوز hooks.json حد الحجم البالغ %d KiB", hooksViewerMaxFileBytes/1024), http.StatusRequestEntityTooLarge)
+				writeJSONError(w, i18n.Sprintf20For(uiLang, "hooks.json 超过 %d KiB 大小限制", "hooks.json 超過 %d KiB 大小限制", "hooks.json exceeds %d KiB size limit", "hooks.json が %d KiB のサイズ上限を超えています", "hooks.json %d KiB boyut sınırını aşıyor", "hooks.json vượt quá giới hạn kích thước %d KiB", "hooks.json이 %d KiB 크기 제한을 초과했습니다", "hooks.json excede o limite de %d KiB", "hooks.json превышает лимит размера %d КиБ", "hooks.json supera el límite de tamaño de %d KiB", "hooks.json überschreitet das Limit von %d KiB", "hooks.json dépasse la limite de taille de %d Kio", "hooks.json melebihi batas ukuran %d KiB", "hooks.json มีขนาดเกินขีดจำกัด %d KiB", "hooks.json supera il limite di dimensione di %d KiB", "hooks.json przekracza limit rozmiaru %d KiB", "يتجاوز hooks.json حد الحجم البالغ %d KiB", "hooks.json перевищує ліміт розміру %d КіБ", "הקובץ hooks.json חורג ממגבלת הגודל של %d KiB", "hooks.json melebihi had saiz %d KiB", hooksViewerMaxFileBytes/1024), http.StatusRequestEntityTooLarge)
 			case errors.Is(err, errHookSymlink), errors.Is(err, os.ErrPermission):
-				writeJSONError(w, i18n.T17For(uiLang, "已拒绝符号链接或受限的 hooks.json 路径", "已拒絕符號連結或受限的 hooks.json 路徑", "Rejected symlinked or restricted hooks.json path", "シンボリックリンクまたは制限された hooks.json パスを拒否しました", "Sembolik bağlantılı veya kısıtlı hooks.json yolu reddedildi", "Đã từ chối đường dẫn hooks.json dạng liên kết tượng trưng hoặc bị hạn chế", "심볼릭 링크이거나 제한된 hooks.json 경로가 거부되었습니다", "Caminho hooks.json com link simbólico ou restrito rejeitado", "Отклонён символьный или ограниченный путь hooks.json", "Se rechazó una ruta de hooks.json con enlace simbólico o restringida", "Symlink- oder eingeschränkter hooks.json-Pfad wurde abgelehnt", "Chemin hooks.json lien symbolique ou restreint rejeté", "Jalur hooks.json symlink atau terbatas ditolak", "ปฏิเสธเส้นทาง hooks.json ที่เป็น symlink หรือถูกจำกัดสิทธิ์", "Percorso hooks.json con collegamento simbolico o con restrizioni rifiutato", "Odrzucono ścieżkę hooks.json będącą dowiązaniem symbolicznym lub z ograniczonym dostępem", "تم رفض مسار hooks.json ذي الرابط الرمزي أو المقيّد"), http.StatusForbidden)
+				writeJSONError(w, i18n.T20For(uiLang, "已拒绝符号链接或受限的 hooks.json 路径", "已拒絕符號連結或受限的 hooks.json 路徑", "Rejected symlinked or restricted hooks.json path", "シンボリックリンクまたは制限された hooks.json パスを拒否しました", "Sembolik bağlantılı veya kısıtlı hooks.json yolu reddedildi", "Đã từ chối đường dẫn hooks.json dạng liên kết tượng trưng hoặc bị hạn chế", "심볼릭 링크이거나 제한된 hooks.json 경로가 거부되었습니다", "Caminho hooks.json com link simbólico ou restrito rejeitado", "Отклонён символьный или ограниченный путь hooks.json", "Se rechazó una ruta de hooks.json con enlace simbólico o restringida", "Symlink- oder eingeschränkter hooks.json-Pfad wurde abgelehnt", "Chemin hooks.json lien symbolique ou restreint rejeté", "Jalur hooks.json symlink atau terbatas ditolak", "ปฏิเสธเส้นทาง hooks.json ที่เป็น symlink หรือถูกจำกัดสิทธิ์", "Percorso hooks.json con collegamento simbolico o con restrizioni rifiutato", "Odrzucono ścieżkę hooks.json będącą dowiązaniem symbolicznym lub z ograniczonym dostępem", "تم رفض مسار hooks.json ذي الرابط الرمزي أو المقيّد", "Відхилено символічне посилання або обмежений шлях hooks.json", "נדחה נתיב hooks.json עם קישור סמלי או גישה מוגבלת", "Laluan hooks.json pautan simbolik atau terhad ditolak"), http.StatusForbidden)
 			default:
 				writeJSONError(w, err.Error(), http.StatusBadRequest)
 			}

@@ -54,6 +54,12 @@ struct AIAssistSettingsView: View {
             return "Inteligentne tłumaczenie"
         case .arabic:
             return "الترجمة الذكية"
+        case .ukrainian:
+            return "Розумний переклад"
+        case .hebrew:
+            return "תרגום חכם"
+        case .malay:
+            return "Terjemahan Pintar"
         default:
             return "Smart Translation"
         }
@@ -93,6 +99,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczenie tytułów"
         case .arabic:
             return "ترجمة عناوين المحادثات"
+        case .ukrainian:
+            return "Переклад заголовків чатів"
+        case .hebrew:
+            return "תרגום כותרות שיחות"
+        case .malay:
+            return "Terjemahan Tajuk Sembang"
         default:
             return "Conversation Title Translation"
         }
@@ -132,6 +144,12 @@ struct AIAssistSettingsView: View {
             return "Automatycznie tłumaczy angielskie tytuły nowych rozmów na język polski"
         case .arabic:
             return "ترجمة العناوين الإنجليزية للمحادثات الجديدة تلقائيًا إلى العربية"
+        case .ukrainian:
+            return "Автоматично перекладає англійські заголовки нових чатів українською"
+        case .hebrew:
+            return "תרגום אוטומטי של כותרות באנגלית בשיחות חדשות לעברית"
+        case .malay:
+            return "Terjemah tajuk bahasa Inggeris sembang baharu ke Bahasa Melayu secara automatik"
         default:
             return "Auto-translate new English titles into \(devLang.englishDisplayName)"
         }
@@ -171,6 +189,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczenie spisu treści"
         case .arabic:
             return "ترجمة فهرس الفصول"
+        case .ukrainian:
+            return "Переклад змісту розділів"
+        case .hebrew:
+            return "תרגום תוכן הפרקים"
+        case .malay:
+            return "Terjemahan Bab Rangka"
         default:
             return "Outline Chapter Translation"
         }
@@ -210,6 +234,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczy angielskie tytuły rozdziałów na polski przy otwarciu spisu treści"
         case .arabic:
             return "ترجمة عناوين الفصول الإنجليزية إلى العربية عند فتح الفهرس"
+        case .ukrainian:
+            return "Перекладає англійські заголовки розділів українською під час відкриття змісту"
+        case .hebrew:
+            return "תרגום כותרות פרקים באנגלית לעברית בעת פתיחת תוכן העניינים"
+        case .malay:
+            return "Terjemah tajuk bab bahasa Inggeris ke Bahasa Melayu semasa membuka rangka"
         default:
             return "Translate English chapter titles into \(devLang.englishDisplayName) when opening the outline"
         }
@@ -249,6 +279,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczenie statusu na żywo"
         case .arabic:
             return "ترجمة الحالة الفورية"
+        case .ukrainian:
+            return "Переклад живого статусу"
+        case .hebrew:
+            return "תרגום סטטוס חי"
+        case .malay:
+            return "Terjemahan Status Langsung"
         default:
             return "Live Status Translation"
         }
@@ -288,6 +324,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczy bieżący status i listę kroków na polski (w tym Dynamic Island)"
         case .arabic:
             return "ترجمة الحالة الفورية وقائمة الخطوات إلى العربية (بما في ذلك Dynamic Island)"
+        case .ukrainian:
+            return "Перекладає живий статус і список кроків українською (включно з Dynamic Island)"
+        case .hebrew:
+            return "תרגום סטטוס העבודה החי ורשימת השלבים לעברית (כולל Dynamic Island)"
+        case .malay:
+            return "Terjemah status kerja langsung dan senarai langkah ke Bahasa Melayu (termasuk Dynamic Island)"
         default:
             return "Translate live working status and step checklists into \(devLang.englishDisplayName) (incl. Live Activity)"
         }
@@ -327,6 +369,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczenie kroków"
         case .arabic:
             return "ترجمة خطوات التنفيذ"
+        case .ukrainian:
+            return "Переклад кроків виконання"
+        case .hebrew:
+            return "תרגום שלבי ביצוע"
+        case .malay:
+            return "Terjemahan Langkah Pelaksanaan"
         default:
             return "Execution Step Translation"
         }
@@ -366,6 +414,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczy angielskie szczegóły na polski po rozwinięciu kroków i rozumowania"
         case .arabic:
             return "ترجمة التفاصيل الإنجليزية إلى العربية عند توسيع الخطوات والتفكير"
+        case .ukrainian:
+            return "Перекладає англійські деталі українською під час розгортання кроків і міркувань"
+        case .hebrew:
+            return "תרגום פרטים באנגלית לעברית בעת הרחבת שלבים ותהליכי חשיבה"
+        case .malay:
+            return "Terjemah butiran bahasa Inggeris ke Bahasa Melayu apabila mengembangkan langkah dan penaakulan"
         default:
             return "Translate English details into \(devLang.englishDisplayName) when expanding steps and thoughts"
         }
@@ -405,6 +459,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczenie tablicy Swarm"
         case .arabic:
             return "ترجمة لوحة Swarm"
+        case .ukrainian:
+            return "Переклад дошки Swarm"
+        case .hebrew:
+            return "תרגום לוח Swarm"
+        case .malay:
+            return "Terjemahan Papan Swarm"
         default:
             return "Swarm Board Translation"
         }
@@ -444,6 +504,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczy tytuły, cele, wątki, statusy i wpisy tablicy Swarm na język polski"
         case .arabic:
             return "ترجمة عناوين Swarm وأهدافها وسلاسلها وحالاتها ومنشورات اللوحة إلى العربية"
+        case .ukrainian:
+            return "Перекладає заголовки, цілі, гілки, статуси та дописи дошки Swarm українською"
+        case .hebrew:
+            return "תרגום כותרות, מטרות, שרשורים, סטטוסים ופוסטים בלוח Swarm לעברית"
+        case .malay:
+            return "Terjemah tajuk, matlamat, bebenang, status dan catatan papan Swarm ke Bahasa Melayu"
         default:
             return "Translate English swarm titles, goals, threads, statuses, and board posts into \(devLang.englishDisplayName)"
         }
@@ -483,6 +549,12 @@ struct AIAssistSettingsView: View {
             return "Tłumaczenie tytułów dotyczy wyłącznie nowych rozmów i nie zmienia istniejących. Pozostałe tłumaczenia są wyświetlane tylko na tym urządzeniu i w Dynamic Island, bez modyfikacji danych na komputerze."
         case .arabic:
             return "تُطبَّق ترجمة العناوين على المحادثات الجديدة فقط دون تعديل المحادثات الحالية. أما الترجمات الأخرى فتظهر على هذا الجهاز وDynamic Island فقط دون تغيير بيانات سطح المكتب."
+        case .ukrainian:
+            return "Переклад заголовків застосовується лише до нових чатів і не змінює наявні. Інші переклади відображаються лише на цьому пристрої та в Dynamic Island без зміни даних на комп’ютері."
+        case .hebrew:
+            return "תרגום הכותרות חל רק על שיחות חדשות מבלי לשנות שיחות קיימות. שאר התרגומים מוצגים רק במכשיר זה וב-Dynamic Island מבלי לשנות את נתוני המחשב."
+        case .malay:
+            return "Terjemahan tajuk hanya mengemas kini sembang baharu tanpa mengubah sembang sedia ada. Terjemahan lain hanya dipaparkan pada peranti ini dan Dynamic Island tanpa mengubah data desktop."
         default:
             return "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
         }

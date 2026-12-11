@@ -97,7 +97,7 @@ func syncDualCLIProxyAfterSwitch(ctx context.Context, cliProxy *proxy.Proxy, cli
 func classifyCockpitSwitchError(uiLang string, err error) (status int, code string, message string) {
 	switch {
 	case errors.Is(err, cockpit.ErrSwitchProfileIsolated):
-		return http.StatusConflict, "COCKPIT_PROFILE_ISOLATED", i18n.T17For(
+		return http.StatusConflict, "COCKPIT_PROFILE_ISOLATED", i18n.T20For(
 			uiLang,
 			"当前处于独立分身模式，不支持远程切号；请直接在该分身的 Antigravity 窗口中登录或切换账号",
 			"目前處於獨立分身模式，不支援遠端切換帳號；請直接在該分身的 Antigravity 視窗中登入或切換帳號",
@@ -116,10 +116,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Il cambio account da remoto è disabilitato in modalità profilo isolato. Accedi o cambia account direttamente nella finestra Antigravity di quel profilo.",
 			"Zdalne przełączanie konta jest wyłączone w trybie izolowanego profilu. Zaloguj się lub przełącz konto bezpośrednio w oknie Antigravity tego profilu.",
 			"تم تعطيل تبديل الحساب في وضع الملف الشخصي المعزول. سجّل الدخول أو بدّل الحساب مباشرة داخل نافذة Antigravity الخاصة بهذا الملف الشخصي.",
+			"Віддалене перемикання облікового запису вимкнено в режимі ізольованого профілю. Увійдіть або перемкніть обліковий запис безпосередньо у вікні Antigravity цього профілю.",
+			"החלפת חשבון מרחוק מושבתת במצב פרופיל מבודד. היכנס או החלף חשבון ישירות בתוך חלון Antigravity של אותו פרופיל.",
+			"Penukaran akaun jarak jauh dinyahdayakan dalam mod profil terasing. Log masuk atau tukar akaun secara terus di dalam tetingkap Antigravity profil tersebut.",
 		)
 
 	case errors.Is(err, cockpit.ErrAntigravityStillRunning):
-		return http.StatusConflict, "DESKTOP_STILL_RUNNING", i18n.T17For(
+		return http.StatusConflict, "DESKTOP_STILL_RUNNING", i18n.T20For(
 			uiLang,
 			"电脑端 Antigravity 进程未能退出，请先在电脑上完全退出 Antigravity（并检查是否以管理员权限运行）后重试",
 			"電腦端 Antigravity 行程未能結束，請先在電腦上完全結束 Antigravity（並檢查是否以系統管理員權限執行）後重試",
@@ -138,10 +141,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Antigravity sul computer non si è chiuso. Esci completamente da Antigravity sul computer (e verifica se è in esecuzione come amministratore) prima di riprovare.",
 			"Antigravity na komputerze nie zamknęło się. Zamknij całkowicie Antigravity na komputerze (i sprawdź, czy nie działa jako administrator), a następnie spróbuj ponownie.",
 			"لم يخرج تطبيق Antigravity على حاسوبك. أغلق Antigravity بالكامل على حاسوبك (وتحقق مما إذا كان يعمل بصلاحيات المسؤول) ثم أعد المحاولة.",
+			"Antigravity на вашому комп'ютері не завершив роботу. Повністю закрийте Antigravity на комп'ютері (і перевірте, чи не запущено його від імені адміністратора), а потім повторіть спробу.",
+			"Antigravity במחשב שלך לא נסגר. צא לחלוטין מ-Antigravity במחשב (ובדוק אם הוא פועל כמנהל מערכת) לפני שתנסה שוב.",
+			"Antigravity pada komputer anda tidak ditutup. Keluar sepenuhnya daripada Antigravity pada komputer anda (dan semak sama ada ia berjalan sebagai Pentadbir) sebelum mencuba lagi.",
 		)
 
 	case errors.Is(err, inspector.ErrDesktopNonInteractiveSession):
-		return http.StatusConflict, "NON_INTERACTIVE_SESSION", i18n.T17For(
+		return http.StatusConflict, "NON_INTERACTIVE_SESSION", i18n.T20For(
 			uiLang,
 			"Windows 后台服务当前处于非交互会话（Session 0），无法自动重启桌面端；请改用 mgy service install -logon-only 或在电脑上手动重启 Antigravity",
 			"Windows 背景服務目前處於非互動工作階段（Session 0），無法自動重啟桌面端；請改用 mgy service install -logon-only 或在電腦上手動重啟 Antigravity",
@@ -160,10 +166,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Il servizio in background di Windows è in esecuzione in una sessione non interattiva (Session 0) e non può riavviare le finestre desktop. Reinstalla con `mgy service install -logon-only` o riavvia Antigravity manualmente sul computer.",
 			"Usługa w tle Windows działa w sesji nieinteraktywnej (Session 0) i nie może ponownie uruchomić okien pulpitu. Zainstaluj ponownie za pomocą `mgy service install -logon-only` lub uruchom ponownie Antigravity ręcznie na komputerze.",
 			"تعمل خدمة Windows في الخلفية ضمن جلسة غير تفاعلية (Session 0) ولا يمكنها إعادة تشغيل نوافذ سطح المكتب. أعد التثبيت باستخدام `mgy service install -logon-only` أو أعد تشغيل Antigravity يدوياً على حاسوبك.",
+			"Фонова служба Windows працює в неінтерактивному сеансі (Session 0) і не може повторно відкрити вікна застосунку. Перевстановіть службу за допомогою `mgy service install -logon-only` або перезапустіть Antigravity на комп'ютері вручну.",
+			"שירות הרקע של Windows פועל בסשן לא אינטראקטיבי (Session 0) ואינו יכול להפעיל מחדש חלונות שולחן עבודה. התקן מחדש באמצעות `mgy service install -logon-only` או הפעל מחדש את Antigravity ידנית במחשב.",
+			"Perkhidmatan latar belakang Windows sedang berjalan dalam sesi bukan interaktif (Session 0) dan tidak dapat melancarkan semula tetingkap desktop. Pasang semula dengan `mgy service install -logon-only` atau mulakan semula Antigravity secara manual pada komputer anda.",
 		)
 
 	case errors.Is(err, inspector.ErrDesktopGUISessionUnavailable):
-		return http.StatusConflict, "GUI_SESSION_UNAVAILABLE", i18n.T17For(
+		return http.StatusConflict, "GUI_SESSION_UNAVAILABLE", i18n.T20For(
 			uiLang,
 			"电脑当前缺少可用的图形桌面会话，无法自动重启 Antigravity；请先登录电脑桌面并手动重新打开 Antigravity",
 			"電腦目前缺少可用的圖形桌面工作階段，無法自動重啟 Antigravity；請先登入電腦桌面並手動重新開啟 Antigravity",
@@ -182,10 +191,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Nessuna sessione desktop grafica attiva disponibile per riavviare Antigravity. Accedi al desktop del computer e riapri Antigravity manualmente.",
 			"Brak aktywnej graficznej sesji pulpitu do ponownego uruchomienia Antigravity. Zaloguj się do pulpitu na komputerze i otwórz Antigravity ręcznie.",
 			"لا توجد جلسة سطح مكتب رسومية نشطة لإعادة تشغيل Antigravity. سجّل الدخول إلى سطح مكتب حاسوبك وأعد فتح Antigravity يدوياً.",
+			"Немає активного графічного сеансу робочого столу для перезапуску Antigravity. Увійдіть у робочий стіл на комп'ютері та відкрийте Antigravity вручну.",
+			"אין סשן שולחן עבודה גרפי פעיל להפעלה מחדש של Antigravity. היכנס לשולחן העבודה במחשב ופתח מחדש את Antigravity ידנית.",
+			"Tiada sesi desktop grafik aktif tersedia untuk melancarkan semula Antigravity. Log masuk ke desktop komputer anda dan buka semula Antigravity secara manual.",
 		)
 
 	case errors.Is(err, inspector.ErrDesktopAppNotFound):
-		return http.StatusConflict, "DESKTOP_APP_NOT_FOUND", i18n.T17For(
+		return http.StatusConflict, "DESKTOP_APP_NOT_FOUND", i18n.T20For(
 			uiLang,
 			"未在标准目录找到 Antigravity 桌面端，无法自动重启（可在 .env 中设置 MGY_DESKTOP_APP_PATH 指定安装路径，或手动重启桌面端）",
 			"未在標準目錄找到 Antigravity 桌面端，無法自動重啟（可在 .env 中設定 MGY_DESKTOP_APP_PATH 指定安裝路徑，或手動重啟桌面端）",
@@ -204,10 +216,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"App desktop Antigravity non trovata nei percorsi di installazione standard (imposta MGY_DESKTOP_APP_PATH in .env o riavvia Antigravity manualmente).",
 			"Nie znaleziono aplikacji desktopowej Antigravity w standardowych ścieżkach instalacji (ustaw MGY_DESKTOP_APP_PATH w .env lub uruchom ponownie Antigravity ręcznie).",
 			"لم يتم العثور على تطبيق سطح المكتب Antigravity في مسارات التثبيت القياسية (اضبط MGY_DESKTOP_APP_PATH في .env أو أعد تشغيل Antigravity يدوياً).",
+			"Настільний застосунок Antigravity не знайдено у стандартних шляхах встановлення (вкажіть MGY_DESKTOP_APP_PATH у .env або перезапустіть Antigravity вручну).",
+			"אפליקציית שולחן העבודה של Antigravity לא נמצאה בנתיבי ההתקנה הסטנדרטיים (הגדר MGY_DESKTOP_APP_PATH בקובץ .env או הפעל מחדש את Antigravity ידנית).",
+			"Apl desktop Antigravity tidak ditemui di laluan pemasangan standard (tetapkan MGY_DESKTOP_APP_PATH dalam .env atau mulakan semula Antigravity secara manual).",
 		)
 
 	case errors.Is(err, inspector.ErrDesktopUnsupportedOS):
-		return http.StatusConflict, "DESKTOP_UNSUPPORTED_OS", i18n.T17For(
+		return http.StatusConflict, "DESKTOP_UNSUPPORTED_OS", i18n.T20For(
 			uiLang,
 			"当前宿主机系统暂不支持自动重启 Antigravity 桌面端，请在电脑上手动重启桌面端",
 			"目前主機系統暫不支援自動重啟 Antigravity 桌面端，請在電腦上手動重啟桌面端",
@@ -226,10 +241,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Il riavvio automatico dell'app desktop non è supportato su questo sistema operativo host. Riavvia Antigravity manualmente sul computer.",
 			"Automatyczne ponowne uruchamianie aplikacji desktopowej nie jest obsługiwane w tym systemie operacyjnym. Uruchom ponownie Antigravity ręcznie na komputerze.",
 			"إعادة التشغيل التلقائي لسطح المكتب غير مدعومة على نظام التشغيل المضيف هذا. يرجى إعادة تشغيل Antigravity يدوياً على حاسوبك.",
+			"Автоматичний перезапуск настільного застосунку не підтримується в цій ОС. Будь ласка, перезапустіть Antigravity на комп'ютері вручну.",
+			"הפעלה מחדש אוטומטית של אפליקציית שולחן העבודה אינה נתמכת במערכת הפעלה זו. אנא הפעל מחדש את Antigravity ידנית במחשב.",
+			"Pelancaran semula desktop automatik tidak disokong pada OS hos ini. Sila mulakan semula Antigravity secara manual pada komputer anda.",
 		)
 
 	case errors.Is(err, cockpit.ErrSwitchVerificationMismatch):
-		return http.StatusConflict, "ACCOUNT_VERIFY_MISMATCH", i18n.T17For(
+		return http.StatusConflict, "ACCOUNT_VERIFY_MISMATCH", i18n.T20For(
 			uiLang,
 			"重启后桌面端仍停留在原账号，请先在电脑上完全退出 Antigravity 及后台进程后再试",
 			"重啟後桌面端仍停留在原帳號，請先在電腦上完全結束 Antigravity 及背景行程後再試",
@@ -248,10 +266,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Dopo il riavvio, Antigravity risulta ancora connesso all'account precedente. Esci completamente da Antigravity e da tutti i suoi processi in background sul computer, poi riprova.",
 			"Po ponownym uruchomieniu Antigravity jest nadal zalogowane na poprzednie konto. Zamknij całkowicie Antigravity oraz wszystkie procesy w tle na komputerze, a następnie spróbuj ponownie.",
 			"بعد إعادة التشغيل، لا يزال Antigravity مسجلاً الدخول بالحساب السابق. أغلق Antigravity وأي عمليات خلفية بالكامل على حاسوبك ثم أعد المحاولة.",
+			"Після перезапуску Antigravity усе ще використовує попередній обліковий запис. Повністю закрийте Antigravity та всі фонові процеси на комп'ютері, а потім повторіть спробу.",
+			"לאחר ההפעלה מחדש, Antigravity עדיין מחובר לחשבון הקודם. צא לחלוטין מ-Antigravity ומכל תהליכי הרקע במחשב שלך, ואז נסה שוב.",
+			"Selepas dilancarkan semula, Antigravity masih log masuk ke akaun sebelumnya. Keluar sepenuhnya daripada Antigravity dan semua proses latar belakang pada komputer anda, kemudian cuba lagi.",
 		)
 
 	case errors.Is(err, cockpit.ErrSwitchKeychainWriteFailed):
-		return http.StatusInternalServerError, "KEYCHAIN_WRITE_FAILED", i18n.T17For(
+		return http.StatusInternalServerError, "KEYCHAIN_WRITE_FAILED", i18n.T20For(
 			uiLang,
 			"写入系统凭据库（Keychain / Windows 凭据管理器）失败，请确认电脑已解锁且网关具备当前用户权限后重试",
 			"寫入系統憑證庫（Keychain / Windows 憑證管理員）失敗，請確認電腦已解鎖且閘道具備目前使用者權限後重試",
@@ -270,10 +291,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Impossibile aggiornare l'archivio credenziali di sistema (Keychain / Gestione credenziali di Windows). Assicurati che il computer sia sbloccato e riprova.",
 			"Nie udało się zaktualizować systemowego magazynu poświadczeń (Keychain / Menedżer poświadczeń Windows). Upewnij się, że komputer jest odblokowany, i spróbuj ponownie.",
 			"فشل تحديث مخزن بيانات اعتماد النظام (Keychain / Windows Credential Manager). تأكد من فتح قفل حاسوبك ثم أعد المحاولة.",
+			"Не вдалося оновити системне сховище облікових даних (Keychain / Диспетчер облікових даних Windows). Переконайтеся, що комп'ютер розблоковано, і повторіть спробу.",
+			"עדכון מאגר אישורי המערכת (Keychain / Windows Credential Manager) נכשל. ודא שהמחשב אינו נעול ונסה שוב.",
+			"Gagal mengemas kini stor kelayakan sistem (Keychain / Windows Credential Manager). Pastikan komputer anda tidak berkunci dan cuba lagi.",
 		)
 
 	case errors.Is(err, cockpit.ErrSwitchOAuthUnavailable):
-		return http.StatusConflict, "OAUTH_UNAVAILABLE", i18n.T17For(
+		return http.StatusConflict, "OAUTH_UNAVAILABLE", i18n.T20For(
 			uiLang,
 			"未找到目标账号的有效登录凭据，请在 Cockpit Tools 中刷新或重新登录该账号后再试",
 			"未找到目標帳號的有效登入憑證，請在 Cockpit Tools 中重新整理或重新登入該帳號後再試",
@@ -292,10 +316,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Credenziali OAuth valide non trovate per l'account di destinazione. Aggiorna o accedi nuovamente all'account in Cockpit Tools, poi riprova.",
 			"Nie znaleziono ważnych poświadczeń OAuth dla docelowego konta. Odśwież konto lub zaloguj się na nie ponownie w Cockpit Tools, a następnie spróbuj ponownie.",
 			"لم يتم العثور على بيانات اعتماد OAuth صالحة للحساب المستهدف. حدّث الحساب أو أعد تسجيل الدخول إليه في Cockpit Tools ثم أعد المحاولة.",
+			"Дійсні облікові дані OAuth для цільового облікового запису не знайдено. Оновіть запис або увійдіть у нього знову в Cockpit Tools і повторіть спробу.",
+			"לא נמצאו אישורי OAuth תקפים עבור חשבון היעד. רענן או היכנס שוב לחשבון ב-Cockpit Tools ונסה שוב.",
+			"Kelayakan OAuth yang sah untuk akaun sasaran tidak ditemui. Segar semula atau log masuk semula ke akaun tersebut dalam Cockpit Tools, kemudian cuba lagi.",
 		)
 
 	case errors.Is(err, cockpit.ErrSwitchCockpitWSUnavailable):
-		return http.StatusConflict, "COCKPIT_WS_UNAVAILABLE", i18n.T17For(
+		return http.StatusConflict, "COCKPIT_WS_UNAVAILABLE", i18n.T20For(
 			uiLang,
 			"无法连接本地 Cockpit Tools 服务，请先在电脑上打开 Cockpit Tools 后重试",
 			"無法連線本機 Cockpit Tools 服務，請先在電腦上開啟 Cockpit Tools 後重試",
@@ -314,10 +341,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Impossibile connettersi al servizio locale Cockpit Tools. Apri Cockpit Tools sul computer e riprova.",
 			"Nie można połączyć się z lokalną usługą Cockpit Tools. Otwórz Cockpit Tools na komputerze i spróbuj ponownie.",
 			"تعذّر الاتصال بخدمة Cockpit Tools المحلية. افتح Cockpit Tools على حاسوبك ثم أعد المحاولة.",
+			"Не вдається підключитися до локальної служби Cockpit Tools. Відкрийте Cockpit Tools на комп'ютері та повторіть спробу.",
+			"לא ניתן להתחבר לשירות המקומי של Cockpit Tools. פתח את Cockpit Tools במחשב שלך ונסה שוב.",
+			"Tidak dapat menyambung ke perkhidmatan Cockpit Tools tempatan. Buka Cockpit Tools pada komputer anda dan cuba lagi.",
 		)
 
 	case err != nil && strings.Contains(strings.ToUpper(err.Error()), "ACCOUNT_NOT_FOUND"):
-		return http.StatusConflict, "ACCOUNT_NOT_FOUND", i18n.T17For(
+		return http.StatusConflict, "ACCOUNT_NOT_FOUND", i18n.T20For(
 			uiLang,
 			"未在 Cockpit Tools 中找到目标账号，请先刷新配额列表后再试",
 			"未在 Cockpit Tools 中找到目標帳號，請先重新整理配額列表後再試",
@@ -336,10 +366,13 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Account di destinazione non trovato in Cockpit Tools. Aggiorna l'elenco delle quote e riprova.",
 			"Nie znaleziono docelowego konta w Cockpit Tools. Odśwież listę limitów i spróbuj ponownie.",
 			"لم يتم العثور على الحساب المستهدف في Cockpit Tools. حدّث قائمة الحصص ثم أعد المحاولة.",
+			"Цільовий обліковий запис не знайдено в Cockpit Tools. Оновіть список квот і спробуйте знову.",
+			"חשבון היעד לא נמצא ב-Cockpit Tools. רענן את רשימת המכסות ונסה שוב.",
+			"Akaun sasaran tidak ditemui dalam Cockpit Tools. Segar semula senarai kuota dan cuba lagi.",
 		)
 
 	default:
-		return http.StatusInternalServerError, "SWITCH_FAILED", i18n.T17For(
+		return http.StatusInternalServerError, "SWITCH_FAILED", i18n.T20For(
 			uiLang,
 			"切换账号失败，请查看电脑端 mgy 网关日志排查原因",
 			"切換帳號失敗，請檢視電腦端 mgy 閘道日誌排查原因",
@@ -358,6 +391,9 @@ func classifyCockpitSwitchError(uiLang string, err error) (status int, code stri
 			"Cambio account non riuscito. Controlla i log del gateway mgy sul computer per i dettagli.",
 			"Nie udało się przełączyć konta. Sprawdź logi bramy mgy na komputerze, aby poznać szczegóły.",
 			"فشل تبديل الحساب. تحقق من سجلات بوابة mgy على حاسوبك لمزيد من التفاصيل.",
+			"Не вдалося перемкнути обліковий запис. Перевірте журнали шлюзу mgy на комп'ютері, щоб дізнатися деталі.",
+			"החלפת החשבון נכשלה. בדוק את יומני השער של mgy במחשב שלך לפרטים נוספים.",
+			"Gagal menukar akaun. Semak log get laluan mgy pada komputer anda untuk butiran lanjut.",
 		)
 	}
 }

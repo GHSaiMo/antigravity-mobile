@@ -2640,6 +2640,9 @@ fun RemoteSshSection(
                                 L10n.AppLang.IT -> "Invia"
                                 L10n.AppLang.PL -> "Wyślij"
                                 L10n.AppLang.AR -> "إرسال"
+                                L10n.AppLang.UK -> "Надіслати"
+                                L10n.AppLang.HE -> "שליחה"
+                                L10n.AppLang.MS -> "Hantar"
                                 L10n.AppLang.EN -> "Submit"
                             }
                         )

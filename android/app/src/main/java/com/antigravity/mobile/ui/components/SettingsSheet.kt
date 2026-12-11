@@ -131,7 +131,7 @@ private fun resolveAppShareUrl(): String {
         L10n.AppLang.ZH -> "https://multigravity.app/zh.html"
         L10n.AppLang.ZH_HANT -> "https://multigravity.app/zh-hant.html"
         L10n.AppLang.JA -> "https://multigravity.app/ja.html"
-        L10n.AppLang.EN, L10n.AppLang.TR, L10n.AppLang.VI, L10n.AppLang.KO, L10n.AppLang.PT_BR, L10n.AppLang.RU, L10n.AppLang.ES, L10n.AppLang.DE, L10n.AppLang.FR, L10n.AppLang.ID, L10n.AppLang.TH, L10n.AppLang.IT, L10n.AppLang.PL, L10n.AppLang.AR -> "https://multigravity.app/"
+        L10n.AppLang.EN, L10n.AppLang.TR, L10n.AppLang.VI, L10n.AppLang.KO, L10n.AppLang.PT_BR, L10n.AppLang.RU, L10n.AppLang.ES, L10n.AppLang.DE, L10n.AppLang.FR, L10n.AppLang.ID, L10n.AppLang.TH, L10n.AppLang.IT, L10n.AppLang.PL, L10n.AppLang.AR, L10n.AppLang.UK, L10n.AppLang.HE, L10n.AppLang.MS -> "https://multigravity.app/"
     }
 }
 
@@ -2159,6 +2159,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "$enabledCount attivi"
                             L10n.AppLang.PL -> "Wł.: $enabledCount"
                             L10n.AppLang.AR -> "$enabledCount مفعّلة"
+                            L10n.AppLang.UK -> "Увімк.: $enabledCount"
+                            L10n.AppLang.HE -> "$enabledCount פעילים"
+                            L10n.AppLang.MS -> "$enabledCount diaktifkan"
                             L10n.AppLang.ZH_HANT -> "已開啟 $enabledCount 項"
                             L10n.AppLang.ZH -> "已开启 $enabledCount 项"
                         }
@@ -2178,6 +2181,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Traduzione titoli"
                             L10n.AppLang.PL -> "Tłumaczenie tytułów"
                             L10n.AppLang.AR -> "ترجمة العناوين"
+                            L10n.AppLang.UK -> "Переклад заголовків"
+                            L10n.AppLang.HE -> "תרגום כותרות"
+                            L10n.AppLang.MS -> "Terjemahan Tajuk"
                             L10n.AppLang.ZH_HANT -> "標題翻譯"
                             L10n.AppLang.ZH -> "标题翻译"
                         }
@@ -2197,6 +2203,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Traduzione struttura"
                             L10n.AppLang.PL -> "Tłumaczenie spisu"
                             L10n.AppLang.AR -> "ترجمة الفهرس"
+                            L10n.AppLang.UK -> "Переклад змісту"
+                            L10n.AppLang.HE -> "תרגום מתווה"
+                            L10n.AppLang.MS -> "Terjemahan Rangka"
                             L10n.AppLang.ZH_HANT -> "大綱翻譯"
                             L10n.AppLang.ZH -> "导轨翻译"
                         }
@@ -2216,6 +2225,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Traduzione stato"
                             L10n.AppLang.PL -> "Tłumaczenie statusu"
                             L10n.AppLang.AR -> "ترجمة الحالة"
+                            L10n.AppLang.UK -> "Переклад статусу"
+                            L10n.AppLang.HE -> "תרגום סטטוס"
+                            L10n.AppLang.MS -> "Terjemahan Status"
                             L10n.AppLang.ZH_HANT -> "狀態翻譯"
                             L10n.AppLang.ZH -> "状态翻译"
                         }
@@ -2235,6 +2247,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Traduzione passaggi"
                             L10n.AppLang.PL -> "Tłumaczenie kroków"
                             L10n.AppLang.AR -> "ترجمة الخطوات"
+                            L10n.AppLang.UK -> "Переклад кроків"
+                            L10n.AppLang.HE -> "תרגום שלבים"
+                            L10n.AppLang.MS -> "Terjemahan Langkah"
                             L10n.AppLang.ZH_HANT -> "步驟翻譯"
                             L10n.AppLang.ZH -> "步骤翻译"
                         }
@@ -2254,6 +2269,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Traduzione Swarm"
                             L10n.AppLang.PL -> "Tłumaczenie Swarm"
                             L10n.AppLang.AR -> "ترجمة Swarm"
+                            L10n.AppLang.UK -> "Переклад Swarm"
+                            L10n.AppLang.HE -> "תרגום Swarm"
+                            L10n.AppLang.MS -> "Terjemahan Swarm"
                             L10n.AppLang.ZH_HANT -> "蜂群翻譯"
                             L10n.AppLang.ZH -> "蜂群翻译"
                         }
@@ -2273,6 +2291,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Suggerimenti prompt"
                             L10n.AppLang.PL -> "Sugestie promptów"
                             L10n.AppLang.AR -> "اقتراحات الأوامر"
+                            L10n.AppLang.UK -> "Підказки промптів"
+                            L10n.AppLang.HE -> "הצעות פרומפטים"
+                            L10n.AppLang.MS -> "Cadangan Prom"
                             L10n.AppLang.ZH_HANT -> "提示詞建議"
                             L10n.AppLang.ZH -> "提示词建议"
                         }
@@ -2292,6 +2313,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Ripristino contesto"
                             L10n.AppLang.PL -> "Przywracanie kontekstu"
                             L10n.AppLang.AR -> "استعادة السياق"
+                            L10n.AppLang.UK -> "Відновлення контексту"
+                            L10n.AppLang.HE -> "שחזור הקשר"
+                            L10n.AppLang.MS -> "Pemulihan Konteks"
                             L10n.AppLang.ZH_HANT -> "壓縮後回填"
                             L10n.AppLang.ZH -> "压缩后回灌"
                         }
@@ -2311,6 +2335,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "API personalizzata"
                             L10n.AppLang.PL -> "Własne API"
                             L10n.AppLang.AR -> "API مخصصة"
+                            L10n.AppLang.UK -> "Власний API"
+                            L10n.AppLang.HE -> "API מותאם"
+                            L10n.AppLang.MS -> "API Tersuai"
                             L10n.AppLang.ZH_HANT -> "自訂 API"
                             L10n.AppLang.ZH -> "自有 API"
                         }
@@ -2341,6 +2368,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Assistente AI"
                             L10n.AppLang.PL -> "Asystent AI"
                             L10n.AppLang.AR -> "مساعد AI"
+                            L10n.AppLang.UK -> "ШІ-помічник"
+                            L10n.AppLang.HE -> "עוזר AI"
+                            L10n.AppLang.MS -> "Pembantu AI"
                             L10n.AppLang.ZH_HANT -> "智慧輔助"
                             L10n.AppLang.ZH -> "智能辅助"
                         },
@@ -2441,6 +2471,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Tutti attivi"
                             L10n.AppLang.PL -> "Wszystkie wł."
                             L10n.AppLang.AR -> "الكل مفعّل"
+                            L10n.AppLang.UK -> "Усі увімк."
+                            L10n.AppLang.HE -> "הכול פעיל"
+                            L10n.AppLang.MS -> "Semua Aktif"
                             L10n.AppLang.ZH_HANT -> "全部開啟"
                             L10n.AppLang.ZH -> "全部开启"
                         }
@@ -2460,6 +2493,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "Tutti spenti"
                             L10n.AppLang.PL -> "Wszystkie wył."
                             L10n.AppLang.AR -> "الكل متوقف"
+                            L10n.AppLang.UK -> "Усі вимк."
+                            L10n.AppLang.HE -> "הכול כבוי"
+                            L10n.AppLang.MS -> "Semua Dinyahaktifkan"
                             L10n.AppLang.ZH_HANT -> "全部關閉"
                             L10n.AppLang.ZH -> "全部关闭"
                         }
@@ -2479,6 +2515,9 @@ private fun MainSettingsContent(
                             L10n.AppLang.IT -> "$count/$total attivi"
                             L10n.AppLang.PL -> "Wł. $count/$total"
                             L10n.AppLang.AR -> "$count/$total مفعّل"
+                            L10n.AppLang.UK -> "Увімк. $count/$total"
+                            L10n.AppLang.HE -> "$count/$total פעילים"
+                            L10n.AppLang.MS -> "$count/$total aktif"
                             L10n.AppLang.ZH_HANT -> "已開 $count/$total"
                             L10n.AppLang.ZH -> "已开 $count/$total"
                         }
@@ -2710,7 +2749,10 @@ private fun MainSettingsContent(
                 PickerMenuOption("th", "ภาษาไทย"),
                 PickerMenuOption("it", "Italiano"),
                 PickerMenuOption("pl", "Polski"),
-                PickerMenuOption("ar", "العربية")
+                PickerMenuOption("ar", "العربية"),
+                PickerMenuOption("uk", "Українська"),
+                PickerMenuOption("he", "עברית"),
+                PickerMenuOption("ms", "Bahasa Melayu")
             )
         }
         val fontScaleOptions = remember(currentLang) {
@@ -3720,7 +3762,10 @@ private fun AppUpdateDialog(
             preferThai = currentLang == L10n.AppLang.TH,
             preferItalian = currentLang == L10n.AppLang.IT,
             preferPolish = currentLang == L10n.AppLang.PL,
-            preferArabic = currentLang == L10n.AppLang.AR
+            preferArabic = currentLang == L10n.AppLang.AR,
+            preferUkrainian = currentLang == L10n.AppLang.UK,
+            preferHebrew = currentLang == L10n.AppLang.HE,
+            preferMalay = currentLang == L10n.AppLang.MS
         )
     }
 
@@ -4378,7 +4423,7 @@ private fun ThemeModeSegmentedRow(
     }
 }
 
-private fun t17Alerts(
+private fun t20Alerts(
     zh: String,
     zhHant: String,
     en: String,
@@ -4395,7 +4440,10 @@ private fun t17Alerts(
     th: String,
     it: String,
     pl: String,
-    ar: String
+    ar: String,
+    uk: String,
+    he: String,
+    ms: String
 ): String = when (L10n.currentLang) {
     L10n.AppLang.EN -> en
     L10n.AppLang.JA -> ja
@@ -4412,11 +4460,14 @@ private fun t17Alerts(
     L10n.AppLang.IT -> it
     L10n.AppLang.PL -> pl
     L10n.AppLang.AR -> ar
+    L10n.AppLang.UK -> uk
+    L10n.AppLang.HE -> he
+    L10n.AppLang.MS -> ms
     L10n.AppLang.ZH_HANT -> zhHant
     L10n.AppLang.ZH -> zh
 }
 
-private fun alertPrefSyncFailedError(): String = t17Alerts(
+private fun alertPrefSyncFailedError(): String = t20Alerts(
     "同步失败，请检查网关连接",
     "同步失敗，請檢查閘道連線",
     "Sync failed. Check gateway connection.",
@@ -4433,10 +4484,13 @@ private fun alertPrefSyncFailedError(): String = t17Alerts(
     "ซิงก์ไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อเกตเวย์",
     "Sincronizzazione non riuscita. Verifica la connessione al gateway.",
     "Synchronizacja nie powiodła się. Sprawdź połączenie z bramką.",
-    "فشلت المزامنة. تحقّق من الاتصال بالبوابة."
+    "فشلت المزامنة. تحقّق من الاتصال بالبوابة.",
+    "Помилка синхронізації. Перевірте підключення до шлюзу.",
+    "הסנכרון נכשל. בדוק את החיבור ל-Gateway.",
+    "Penyegerakan gagal. Semak sambungan get laluan."
 )
 
-private fun alertPrefUnsupportedGatewayError(): String = t17Alerts(
+private fun alertPrefUnsupportedGatewayError(): String = t20Alerts(
     "当前网关版本暂不支持此选项，请升级网关",
     "目前閘道版本暫不支援此選項，請升級閘道",
     "This gateway version does not support this option yet. Please update mgy.",
@@ -4453,10 +4507,13 @@ private fun alertPrefUnsupportedGatewayError(): String = t17Alerts(
     "เกตเวย์เวอร์ชันนี้ยังไม่รองรับตัวเลือกนี้ โปรดอัปเดต mgy",
     "Questa versione del gateway non supporta ancora questa opzione. Aggiorna mgy.",
     "Ta wersja bramki jeszcze nie obsługuje tej opcji. Zaktualizuj mgy.",
-    "إصدار البوابة هذا لا يدعم هذا الخيار بعد. يرجى تحديث mgy."
+    "إصدار البوابة هذا لا يدعم هذا الخيار بعد. يرجى تحديث mgy.",
+    "Поточна версія шлюзу ще не підтримує цю опцію. Оновіть mgy.",
+    "גרסת ה-Gateway הזו עדיין לא תומכת באפשרות זו. אנא עדכן את mgy.",
+    "Versi get laluan ini belum menyokong pilihan ini. Sila kemas kini mgy."
 )
 
-private fun alertPrefUnsupportedDelayError(): String = t17Alerts(
+private fun alertPrefUnsupportedDelayError(): String = t20Alerts(
     "当前网关版本暂不支持延时补推，请升级网关",
     "目前閘道版本暫不支援延時補推，請升級閘道",
     "This gateway version does not support delayed fallback pushes yet. Please update mgy.",
@@ -4473,46 +4530,61 @@ private fun alertPrefUnsupportedDelayError(): String = t17Alerts(
     "เกตเวย์เวอร์ชันนี้ยังไม่รองรับการแจ้งเตือนซ้ำแบบหน่วงเวลา โปรดอัปเดต mgy",
     "Questa versione del gateway non supporta ancora le notifiche ritardate. Aggiorna mgy.",
     "Ta wersja bramki jeszcze nie obsługuje opóźnionych powiadomień. Zaktualizuj mgy.",
-    "إصدار البوابة هذا لا يدعم الإشعارات الاحتياطية المؤجّلة بعد. يرجى تحديث mgy."
+    "إصدار البوابة هذا لا يدعم الإشعارات الاحتياطية المؤجّلة بعد. يرجى تحديث mgy.",
+    "Поточна версія шлюзу ще не підтримує відкладене надсилання. Оновіть mgy.",
+    "גרסת ה-Gateway הזו עדיין לא תומכת בהתראות גיבוי מושהות. אנא עדכן את mgy.",
+    "Versi get laluan ini belum menyokong pemberitahuan sandaran tertunda. Sila kemas kini mgy."
 )
 
-private fun desktopIdleLabel17(seconds: Int): String {
+private fun desktopIdleLabel20(seconds: Int): String {
     if (seconds >= 60 && seconds % 60 == 0) {
         val mins = seconds / 60
-        return t17Alerts(
+        return t20Alerts(
             "$mins 分钟", "$mins 分鐘", "$mins min", "${mins} 分", "$mins dk",
             "$mins phút", "${mins}분", "$mins min", "$mins мин", "$mins min",
             "$mins Min.", "$mins min", "$mins mnt", "$mins นาที",
             "$mins min", "$mins min",
-            L10n.arPlural(mins, "0 دقيقة", "دقيقة واحدة", "دقيقتان", "$mins دقائق", "$mins دقيقة", "$mins دقيقة")
+            L10n.arPlural(mins, "0 دقيقة", "دقيقة واحدة", "دقيقتان", "$mins دقائق", "$mins دقيقة", "$mins دقيقة"),
+            "$mins хв",
+            L10n.hePlural(mins, "דקה אחת", "2 דקות", "$mins דקות"),
+            "$mins min"
         )
     }
-    return t17Alerts(
+    return t20Alerts(
         "$seconds 秒", "$seconds 秒", "${seconds}s", "${seconds} 秒", "$seconds sn",
         "$seconds giây", "${seconds}초", "$seconds s", "$seconds с", "$seconds s",
         "$seconds Sek.", "$seconds s", "$seconds dtk", "$seconds วินาที",
         "$seconds s", "$seconds s",
-        L10n.arPlural(seconds, "0 ثانية", "ثانية واحدة", "ثانيتان", "$seconds ثوانٍ", "$seconds ثانية", "$seconds ثانية")
+        L10n.arPlural(seconds, "0 ثانية", "ثانية واحدة", "ثانيتان", "$seconds ثوانٍ", "$seconds ثانية", "$seconds ثانية"),
+        "$seconds с",
+        L10n.hePlural(seconds, "שנייה אחת", "2 שניות", "$seconds שניות"),
+        "$seconds saat"
     )
 }
 
-private fun desktopApprovalDelaySummary17(seconds: Int): String {
+private fun desktopApprovalDelaySummary20(seconds: Int): String {
     if (seconds >= 60 && seconds % 60 == 0) {
         val mins = seconds / 60
-        return t17Alerts(
+        return t20Alerts(
             "$mins 分钟后补推", "$mins 分鐘後補推", "After $mins min", "${mins}分後に通知", "$mins dk sonra",
             "Bù sau $mins phút", "${mins}분 후 재알림", "Após $mins min", "Через $mins мин", "Tras $mins min",
             "Nach $mins Min.", "Après $mins min", "Susulan $mins mnt", "แจ้งซ้ำหลัง $mins นาที",
             "Dopo $mins min", "Po $mins min",
-            L10n.arPlural(mins, "بعد 0 دقيقة", "بعد دقيقة واحدة", "بعد دقيقتين", "بعد $mins دقائق", "بعد $mins دقيقة", "بعد $mins دقيقة")
+            L10n.arPlural(mins, "بعد 0 دقيقة", "بعد دقيقة واحدة", "بعد دقيقتين", "بعد $mins دقائق", "بعد $mins دقيقة", "بعد $mins دقيقة"),
+            "Через $mins хв",
+            "אחרי ${L10n.hePlural(mins, "דקה אחת", "2 דקות", "$mins דקות")}",
+            "Selepas $mins min"
         )
     }
-    return t17Alerts(
+    return t20Alerts(
         "$seconds 秒后补推", "$seconds 秒後補推", "After ${seconds}s", "${seconds}秒後に通知", "$seconds sn sonra",
         "Bù sau $seconds giây", "${seconds}초 후 재알림", "Após $seconds s", "Через $seconds с", "Tras $seconds s",
         "Nach $seconds Sek.", "Après $seconds s", "Susulan $seconds dtk", "แจ้งซ้ำหลัง $seconds วินาที",
         "Dopo $seconds s", "Po $seconds s",
-        L10n.arPlural(seconds, "بعد 0 ثانية", "بعد ثانية واحدة", "بعد ثانيتين", "بعد $seconds ثوانٍ", "بعد $seconds ثانية", "بعد $seconds ثانية")
+        L10n.arPlural(seconds, "بعد 0 ثانية", "بعد ثانية واحدة", "بعد ثانيتين", "بعد $seconds ثوانٍ", "بعد $seconds ثانية", "بعد $seconds ثانية"),
+        "Через $seconds с",
+        "אחרי ${L10n.hePlural(seconds, "שנייה אחת", "2 שניות", "$seconds שניות")}",
+        "Selepas $seconds saat"
     )
 }
 
@@ -4549,7 +4621,7 @@ private fun NotificationAlertsSubpageContent(
     }
     var showDesktopIdleMenu by remember { mutableStateOf(false) }
 
-    fun t17(
+    fun t20(
         zh: String,
         zhHant: String,
         en: String,
@@ -4566,13 +4638,16 @@ private fun NotificationAlertsSubpageContent(
         th: String,
         it: String,
         pl: String,
-        ar: String
-    ): String = t17Alerts(zh, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl, ar)
+        ar: String,
+        uk: String,
+        he: String,
+        ms: String
+    ): String = t20Alerts(zh, zhHant, en, ja, tr, vi, ko, ptBR, ru, es, de, fr, id, th, it, pl, ar, uk, he, ms)
 
     val taskSectionFooter = if (alertPrefs.desktopActiveMute && alertPrefs.desktopActiveMuteApprovals) {
         if (supportsDelayPicker && alertPrefs.desktopApprovalDelaySeconds > 0) {
-            val summary = desktopApprovalDelaySummary17(alertPrefs.desktopApprovalDelaySeconds)
-            t17(
+            val summary = desktopApprovalDelaySummary20(alertPrefs.desktopApprovalDelaySeconds)
+            t20(
                 "已开启在席待审批延时补推（$summary），Antigravity 在前台时暂缓，超时未批或离席自动补推。",
                 "已開啟在席待審核延時補推（$summary），Antigravity 在前景時暫緩，逾時未審或離席自動補推。",
                 "Delayed approval fallback ($summary) is active: defers while Antigravity is in front and pushes on timeout or when you step away.",
@@ -4589,10 +4664,13 @@ private fun NotificationAlertsSubpageContent(
                 "เปิดการแจ้งเตือนอนุมัติซ้ำแบบหน่วงเวลา ($summary) อยู่ จะชะลอเมื่อ Antigravity อยู่ด้านหน้าและแจ้งเตือนเมื่อครบเวลาหรือลุกออกจากเครื่อง",
                 "Notifica ritardata delle approvazioni attiva ($summary): sospende quando Antigravity è in primo piano e invia allo scadere o se ti allontani.",
                 "Opóźnione powiadomienia o zatwierdzeniach ($summary) aktywne: wstrzymuje, gdy Antigravity jest na pierwszym planie, i wysyła po czasie lub po odejściu.",
-                "الإشعار الاحتياطي المؤجّل للموافقات ($summary) مفعّل: يؤجّل التنبيه أثناء وجود Antigravity في المقدّمة ويرسله عند انتهاء المهلة أو مغادرتك."
+                "الإشعار الاحتياطي المؤجّل للموافقات ($summary) مفعّل: يؤجّل التنبيه أثناء وجود Antigravity في المقدّمة ويرسله عند انتهاء المهلة أو مغادرتك.",
+                "Увімкнено відкладене надсилання схвалень ($summary): чекає, поки Antigravity на передньому плані, і надсилає за таймером або коли ви відходите.",
+                "התראת גיבוי מושהית לאישורים ($summary) פעילה: משהה כש-Antigravity בחזית ושולחת עם תום הזמן או כשאתה מתרחק.",
+                "Pemberitahuan sandaran kelulusan tertunda ($summary) aktif: ditangguhkan semasa Antigravity di hadapan dan dihantar apabila tamat masa atau anda beredar."
             )
         } else {
-            t17(
+            t20(
                 "已开启「待审批也一起静默」，人在电脑前时审批与提问也会暂停推送，锁屏或离席后自动恢复。",
                 "已開啟「待審核也一起靜音」，人在電腦前時審核與提問也會暫停推播，鎖定或離席後自動恢復。",
                 "Approval muting is active: approvals and questions pause while you are at your desk and resume after locking or stepping away.",
@@ -4609,11 +4687,14 @@ private fun NotificationAlertsSubpageContent(
                 "เปิดปิดเสียงคำขออนุมัติอยู่ การแจ้งเตือนคำขอและคำถามจะหยุดชั่วคราวขณะอยู่หน้าคอม และกลับมาเมื่อล็อกจอหรือไม่อยู่",
                 "Silenziamento approvazioni attivo: approvazioni e domande restano in pausa alla scrivania e riprendono al blocco o in assenza.",
                 "Wyciszanie zatwierdzeń aktywne: zatwierdzenia i pytania są wstrzymywane przy biurku i wznawiane po zablokowaniu lub odejściu.",
-                "كتم الموافقات مفعّل: تتوقف إشعارات الموافقات والأسئلة مؤقتاً أثناء وجودك أمام الحاسوب وتُستأنف عند القفل أو المغادرة."
+                "كتم الموافقات مفعّل: تتوقف إشعارات الموافقات والأسئلة مؤقتاً أثناء وجودك أمام الحاسوب وتُستأنف عند القفل أو المغادرة.",
+                "Вимкнення звуку схвалень активне: запити й питання призупиняються за ПК і відновлюються після блокування або відсутності.",
+                "השתקת אישורים פעילה: אישורים ושאלות מושהים כשאתה ליד המחשב וחוזרים לאחר נעילה או התרחקות.",
+                "Redaman kelulusan aktif: kelulusan dan soalan dijeda semasa anda di komputer dan disambung semula apabila dikunci atau anda beredar."
             )
         }
     } else {
-        t17(
+        t20(
             "审批请求与 Agent 提问在通知开启时始终提醒，确保离席不漏批。",
             "審核請求與 Agent 提問在通知開啟時始終提醒，確保離席不漏審。",
             "Approval requests and agent questions always notify while notifications are enabled.",
@@ -4630,7 +4711,10 @@ private fun NotificationAlertsSubpageContent(
             "คำขออนุมัติและคำถามจากเอเจนต์จะแจ้งเตือนเสมอตราบใดที่เปิดการแจ้งเตือนไว้",
             "Le richieste di approvazione e le domande dell'agente inviano sempre notifiche quando sono attive.",
             "Prośby o zatwierdzenie i pytania agenta zawsze wysyłają powiadomienia, gdy są włączone.",
-            "تُرسل طلبات الموافقة وأسئلة الوكيل إشعارات دائماً ما دامت الإشعارات مفعّلة."
+            "تُرسل طلبات الموافقة وأسئلة الوكيل إشعارات دائماً ما دامت الإشعارات مفعّلة.",
+            "Запити на схвалення та питання агента завжди надсилають сповіщення, доки сповіщення увімкнено.",
+            "בקשות אישור ושאלות סוכן תמיד מתריעות כל עוד ההתראות פעילות.",
+            "Permintaan kelulusan dan soalan ejen sentiasa memberi pemberitahuan selagi pemberitahuan diaktifkan."
         )
     }
 
@@ -4643,7 +4727,7 @@ private fun NotificationAlertsSubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            title = t17("任务与会话提醒", "任務與對話提醒", "Tasks & Sessions", "タスクとセッション", "Görevler ve Oturumlar", "Tác vụ & Phiên", "작업 및 세션", "Tarefas e Sessões", "Задачи и чаты", "Tareas y sesiones", "Aufgaben & Chats", "Tâches et sessions", "Tugas & Sesi", "งานและเซสชัน", "Attività e sessioni", "Zadania i sesje", "المهام والجلسات"),
+            title = t20("任务与会话提醒", "任務與對話提醒", "Tasks & Sessions", "タスクとセッション", "Görevler ve Oturumlar", "Tác vụ & Phiên", "작업 및 세션", "Tarefas e Sessões", "Задачи и чаты", "Tareas y sesiones", "Aufgaben & Chats", "Tâches et sessions", "Tugas & Sesi", "งานและเซสชัน", "Attività e sessioni", "Zadania i sesje", "المهام والجلسات", "Завдання та сесії", "משימות והפעלות", "Tugasan & Sesi"),
             footer = taskSectionFooter
         ) {
             Column(
@@ -4654,8 +4738,8 @@ private fun NotificationAlertsSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = t17("任务完成与失败", "任務完成與失敗", "Task Completed & Failed", "タスク完了・失敗", "Görev Tamamlandı / Başarısız", "Hoàn tất & Lỗi tác vụ", "작업 완료 및 실패", "Tarefa Concluída e Falha", "Завершение и сбои задач", "Tareas completadas y fallidas", "Abgeschlossen & Fehlgeschlagen", "Tâche terminée ou échouée", "Tugas Selesai & Gagal", "งานเสร็จสิ้นและล้มเหลว", "Attività completate o fallite", "Ukończone i nieudane zadania", "اكتمال المهام وفشلها"),
-                    subtitle = t17(
+                    title = t20("任务完成与失败", "任務完成與失敗", "Task Completed & Failed", "タスク完了・失敗", "Görev Tamamlandı / Başarısız", "Hoàn tất & Lỗi tác vụ", "작업 완료 및 실패", "Tarefa Concluída e Falha", "Завершение и сбои задач", "Tareas completadas y fallidas", "Abgeschlossen & Fehlgeschlagen", "Tâche terminée ou échouée", "Tugas Selesai & Gagal", "งานเสร็จสิ้นและล้มเหลว", "Attività completate o fallite", "Ukończone i nieudane zadania", "اكتمال المهام وفشلها", "Завершення та збої завдань", "השלמת משימות וכישלונות", "Tugasan Selesai & Gagal"),
+                    subtitle = t20(
                         "任务执行完毕或异常终止时提醒",
                         "任務執行完畢或異常終止時提醒",
                         "Notify when a run finishes or stops with an error",
@@ -4672,7 +4756,10 @@ private fun NotificationAlertsSubpageContent(
                         "แจ้งเตือนเมื่องานเสร็จสิ้นหรือหยุดจากข้อผิดพลาด",
                         "Avvisa al termine di un'esecuzione o in caso di errore",
                         "Powiadom, gdy przebieg zakończy się lub przerwie błędem",
-                        "التنبيه عند انتهاء التشغيل أو توقّفه بسبب خطأ"
+                        "التنبيه عند انتهاء التشغيل أو توقّفه بسبب خطأ",
+                        "Сповіщати про завершення запуску або зупинку через помилку",
+                        "התראה כאשר הרצה מסתיימת או נעצרת עם שגיאה",
+                        "Beritahu apabila tugasan selesai atau terhenti kerana ralat"
                     ),
                     checked = alertPrefs.taskCompletion,
                     enabled = true,
@@ -4687,8 +4774,8 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t17("长任务疑似卡死", "長任務疑似卡住", "Stalled Long Task", "長時間タスクの停止検知", "Takılan Uzun Görev", "Tác vụ dài bị treo", "장시간 작업 지연 감지", "Tarefa Longa Travada", "Зависание долгой задачи", "Tarea larga detenida", "Stockende lange Aufgabe", "Tâche longue bloquée", "Tugas Panjang Macet", "งานยาวดูเหมือนค้าง", "Attività lunga bloccata", "Zawieszone długie zadanie", "توقّف مهمة طويلة"),
-                    subtitle = t17(
+                    title = t20("长任务疑似卡死", "長任務疑似卡住", "Stalled Long Task", "長時間タスクの停止検知", "Takılan Uzun Görev", "Tác vụ dài bị treo", "장시간 작업 지연 감지", "Tarefa Longa Travada", "Зависание долгой задачи", "Tarea larga detenida", "Stockende lange Aufgabe", "Tâche longue bloquée", "Tugas Panjang Macet", "งานยาวดูเหมือนค้าง", "Attività lunga bloccata", "Zawieszone długie zadanie", "توقّف مهمة طويلة", "Зависання довгого завдання", "משימה ארוכה תקועה", "Tugasan Panjang Tersekat"),
+                    subtitle = t20(
                         "连续 $stallMins 分钟无新输出或步骤推进时提醒",
                         "連續 $stallMins 分鐘無新輸出或步驟推進時提醒",
                         "Notify after $stallMins min with no new output or step progress",
@@ -4705,7 +4792,10 @@ private fun NotificationAlertsSubpageContent(
                         "แจ้งเตือนเมื่อไม่มีผลลัพธ์หรือความคืบหน้าใหม่ครบ $stallMins นาที",
                         "Avvisa dopo $stallMins min senza nuovo output o avanzamento",
                         "Powiadom po $stallMins min bez nowego wyjścia ani postępu",
-                        "التنبيه بعد ${L10n.arPlural(stallMins, "0 دقيقة", "دقيقة واحدة", "دقيقتين", "$stallMins دقائق", "$stallMins دقيقة", "$stallMins دقيقة")} دون مخرجات أو تقدّم جديد"
+                        "التنبيه بعد ${L10n.arPlural(stallMins, "0 دقيقة", "دقيقة واحدة", "دقيقتين", "$stallMins دقائق", "$stallMins دقيقة", "$stallMins دقيقة")} دون مخرجات أو تقدّم جديد",
+                        "Сповіщати через $stallMins хв без нового виводу чи прогресу",
+                        "התראה לאחר ${L10n.hePlural(stallMins, "דקה אחת", "2 דקות", "$stallMins דקות")} ללא פלט או התקדמות חדשה",
+                        "Beritahu selepas $stallMins min tanpa output atau kemajuan baharu"
                     ),
                     checked = alertPrefs.taskStall,
                     enabled = true,
@@ -4721,8 +4811,8 @@ private fun NotificationAlertsSubpageContent(
                         modifier = Modifier.padding(start = 16.dp)
                     )
                     CompactSubpageToggleRow(
-                        title = t17("缓存连续未命中", "快取連續未命中", "Repeated Cache Misses", "キャッシュ連続ミス", "Ardışık Önbellek Iskaları", "Trượt bộ đệm liên tiếp", "연속 캐시 미스", "Falhas Repetidas de Cache", "Повторные промахи кэша", "Fallos repetidos de caché", "Wiederholte Cache-Misses", "Défauts de cache répétés", "Cache Miss Berulang", "พลาดแคชต่อเนื่อง", "Mancati hit cache ripetuti", "Powtarzające się braki cache", "إخفاقات متكررة في Cache Hit"),
-                        subtitle = t17(
+                        title = t20("缓存连续未命中", "快取連續未命中", "Repeated Cache Misses", "キャッシュ連続ミス", "Ardışık Önbellek Iskaları", "Trượt bộ đệm liên tiếp", "연속 캐시 미스", "Falhas Repetidas de Cache", "Повторные промахи кэша", "Fallos repetidos de caché", "Wiederholte Cache-Misses", "Défauts de cache répétés", "Cache Miss Berulang", "พลาดแคชต่อเนื่อง", "Mancati hit cache ripetuti", "Powtarzające się braki cache", "إخفاقات متكررة في Cache Hit", "Повторні промахи кешу", "החמצות מטמון חוזרות", "Kegagalan Cache Berulang"),
+                        subtitle = t20(
                             "长任务连续 3 步大上下文未命中缓存时提醒",
                             "長任務連續 3 步大上下文未命中快取時提醒",
                             "Notify after 3 consecutive large-context cache misses",
@@ -4739,7 +4829,10 @@ private fun NotificationAlertsSubpageContent(
                             "แจ้งเตือนเมื่อพลาดแคช 3 ขั้นตอนติดกันในบริบทขนาดใหญ่",
                             "Avvisa dopo 3 mancati hit cache consecutivi su contesti ampi",
                             "Powiadom po 3 kolejnych brakach cache przy dużym kontekście",
-                            "التنبيه بعد 3 إخفاقات متتالية في ذاكرة التخزين المؤقت بسياق كبير"
+                            "التنبيه بعد 3 إخفاقات متتالية في ذاكرة التخزين المؤقت بسياق كبير",
+                            "Сповіщати після 3 промахів кешу поспіль за великого контексту",
+                            "התראה לאחר 3 החמצות מטמון רצופות בהקשר גדול",
+                            "Beritahu selepas 3 kegagalan cache berturut-turut pada konteks besar"
                         ),
                         checked = alertPrefs.cacheMiss,
                         enabled = true,
@@ -4753,9 +4846,9 @@ private fun NotificationAlertsSubpageContent(
         }
 
         SettingsSection(
-            title = t17("额度与配额提醒", "額度與用量提醒", "Quota & Usage Alerts", "クォータと使用量", "Kota ve Kullanım Uyarıları", "Cảnh báo hạn mức & sử dụng", "할당량 및 사용량 알림", "Alertas de Cota e Uso", "Квота и расход", "Alertas de cuota y uso", "Kontingent & Verbrauch", "Alertes quota et usage", "Peringatan Kuota & Pakai", "แจ้งเตือนโควตาและการใช้", "Avvisi quota e utilizzo", "Alerty limitów i użycia", "تنبيهات الحصة والاستخدام"),
+            title = t20("额度与配额提醒", "額度與用量提醒", "Quota & Usage Alerts", "クォータと使用量", "Kota ve Kullanım Uyarıları", "Cảnh báo hạn mức & sử dụng", "할당량 및 사용량 알림", "Alertas de Cota e Uso", "Квота и расход", "Alertas de cuota y uso", "Kontingent & Verbrauch", "Alertes quota et usage", "Peringatan Kuota & Pakai", "แจ้งเตือนโควตาและการใช้", "Avvisi quota e utilizzo", "Alerty limitów i użycia", "تنبيهات الحصة والاستخدام", "Сповіщення про квоту та витрати", "התראות מכסה ושימוש", "Amaran Kuota & Penggunaan"),
             footer = syncError ?: if (!isPaired) {
-                t17(
+                t20(
                     "配对网关后修改的开关将实时同步并生效。",
                     "配對閘道後修改的開關將即時同步並生效。",
                     "Pair with a gateway to sync alert settings live.",
@@ -4772,10 +4865,13 @@ private fun NotificationAlertsSubpageContent(
                     "จับคู่กับเกตเวย์เพื่อซิงก์การตั้งค่าการแจ้งเตือนแบบเรียลไทม์",
                     "Abbina un gateway per sincronizzare gli avvisi in tempo reale.",
                     "Sparuj z bramką, aby synchronizować ustawienia alertów na żywo.",
-                    "اقرن ببوابة لمزامنة إعدادات التنبيهات فورياً."
+                    "اقرن ببوابة لمزامنة إعدادات التنبيهات فورياً.",
+                    "Підключіть шлюз для синхронізації налаштувань сповіщень у реальному часі.",
+                    "צמד ל-Gateway כדי לסנכרן את הגדרות ההתראות בזמן אמת.",
+                    "Gandingkan dengan get laluan untuk menyegerakkan tetapan amaran secara langsung."
                 )
             } else {
-                t17(
+                t20(
                     "开关实时同步至本机网关并跨设备生效。",
                     "開關即時同步至本機閘道並跨裝置生效。",
                     "Toggles sync live to your local gateway across paired devices.",
@@ -4792,7 +4888,10 @@ private fun NotificationAlertsSubpageContent(
                     "สวิตช์จะซิงก์ไปยังเกตเวย์ในเครื่องและมีผลกับทุกอุปกรณ์ที่จับคู่ทันที",
                     "Le opzioni si sincronizzano in tempo reale sul gateway locale e su tutti i dispositivi abbinati.",
                     "Przełączniki synchronizują się na żywo z lokalną bramką na wszystkich sparowanych urządzeniach.",
-                    "تتزامن المفاتيح فورياً مع البوابة المحلية عبر جميع الأجهزة المقترنة."
+                    "تتزامن المفاتيح فورياً مع البوابة المحلية عبر جميع الأجهزة المقترنة.",
+                    "Перемикачі синхронізуються наживо з локальним шлюзом на всіх підключених пристроях.",
+                    "המתגים מסתנכרנים בזמן אמת ל-Gateway המקומי בכל המכשירים המצומדים.",
+                    "Suis disegerakkan secara langsung ke get laluan tempatan merentas semua peranti berganding."
                 )
             }
         ) {
@@ -4804,8 +4903,8 @@ private fun NotificationAlertsSubpageContent(
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
                 CompactSubpageToggleRow(
-                    title = t17("低额度预警", "低額度預警", "Low Quota Warning", "残量低下アラート", "Düşük Kota Uyarısı", "Cảnh báo hạn mức thấp", "할당량 부족 경고", "Aviso de Cota Baixa", "Низкая квота", "Aviso de cuota baja", "Niedriges Kontingent", "Alerte quota bas", "Peringatan Kuota Rendah", "เตือนโควตาใกล้หมด", "Avviso quota bassa", "Ostrzeżenie o niskim limicie", "تحذير انخفاض الحصة"),
-                    subtitle = t17(
+                    title = t20("低额度预警", "低額度預警", "Low Quota Warning", "残量低下アラート", "Düşük Kota Uyarısı", "Cảnh báo hạn mức thấp", "할당량 부족 경고", "Aviso de Cota Baixa", "Низкая квота", "Aviso de cuota baja", "Niedriges Kontingent", "Alerte quota bas", "Peringatan Kuota Rendah", "เตือนโควตาใกล้หมด", "Avviso quota bassa", "Ostrzeżenie o niskim limicie", "تحذير انخفاض الحصة", "Попередження про низьку квоту", "אזהרת מכסה נמוכה", "Amaran Kuota Rendah"),
+                    subtitle = t20(
                         "任一额度池降至 20% 或 5% 以下时提醒",
                         "任一額度池降至 20% 或 5% 以下時提醒",
                         "Notify when any quota bucket drops below 20% or 5%",
@@ -4822,7 +4921,10 @@ private fun NotificationAlertsSubpageContent(
                         "แจ้งเตือนเมื่อโควตากลุ่มใดลดต่ำกว่า 20% หรือ 5%",
                         "Avvisa quando una quota scende sotto il 20% o il 5%",
                         "Powiadom, gdy dowolny limit spadnie poniżej 20% lub 5%",
-                        "التنبيه عند انخفاض أي حصة إلى أقل من 20% أو 5%"
+                        "التنبيه عند انخفاض أي حصة إلى أقل من 20% أو 5%",
+                        "Сповіщати, коли будь-яка квота падає нижче 20% або 5%",
+                        "התראה כשמאגר מכסה כלשהו יורד מתחת ל-20% או 5%",
+                        "Beritahu apabila mana-mana kumpulan kuota jatuh bawah 20% atau 5%"
                     ),
                     checked = alertPrefs.quotaLow,
                     enabled = true,
@@ -4837,8 +4939,8 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t17("额度提前重置提醒", "額度提前重設提醒", "Bonus Quota Reset", "クォータ早期リセット通知", "Erken Kota Yenileme", "Đặt lại hạn mức sớm", "할당량 조기 초기화 알림", "Renovação Antecipada de Cota", "Досрочный сброс квоты", "Reinicio anticipado de cuota", "Vorzeitiger Kontingent-Reset", "Réinitialisation anticipée", "Reset Kuota Lebih Awal", "เตือนรีเซ็ตโควตาก่อนกำหนด", "Ripristino anticipato quota", "Wcześniejszy reset limitu", "إعادة تعيين مبكّرة للحصة"),
-                    subtitle = t17(
+                    title = t20("额度提前重置提醒", "額度提前重設提醒", "Bonus Quota Reset", "クォータ早期リセット通知", "Erken Kota Yenileme", "Đặt lại hạn mức sớm", "할당량 조기 초기화 알림", "Renovação Antecipada de Cota", "Досрочный сброс квоты", "Reinicio anticipado de cuota", "Vorzeitiger Kontingent-Reset", "Réinitialisation anticipée", "Reset Kuota Lebih Awal", "เตือนรีเซ็ตโควตาก่อนกำหนด", "Ripristino anticipato quota", "Wcześniejszy reset limitu", "إعادة تعيين مبكّرة للحصة", "Дострокове оновлення квоти", "איפוס מכסה מוקדם", "Set Semula Kuota Awal"),
+                    subtitle = t20(
                         "检测到官方非周期提前回满额度时提醒",
                         "偵測到官方非週期提前回滿額度時提醒",
                         "Notify when an unexpected early quota refill is detected",
@@ -4855,7 +4957,10 @@ private fun NotificationAlertsSubpageContent(
                         "แจ้งเตือนเมื่อตรวจพบว่าโควตาถูกเติมเต็มก่อนรอบปกติ",
                         "Avvisa se viene rilevata una ricarica anticipata imprevista",
                         "Powiadom po wykryciu nieoczekiwanego wcześniejszego odnowienia limitu",
-                        "التنبيه عند رصد إعادة تعبئة مبكّرة غير متوقّعة للحصة"
+                        "التنبيه عند رصد إعادة تعبئة مبكّرة غير متوقّعة للحصة",
+                        "Сповіщати при виявленні позапланового дострокового поповнення квоти",
+                        "התראה בעת זיהוי מילוי מכסה מוקדם בלתי צפוי",
+                        "Beritahu apabila isian semula kuota awal di luar jangkaan dikesan"
                     ),
                     checked = alertPrefs.quotaBonusReset,
                     enabled = true,
@@ -4870,8 +4975,8 @@ private fun NotificationAlertsSubpageContent(
                     modifier = Modifier.padding(start = 16.dp)
                 )
                 CompactSubpageToggleRow(
-                    title = t17("异常骤降与静默扣额", "異常驟降與靜默扣額", "Rapid Drop & Idle Drain", "急激な減少・アイドル消費", "Ani Düşüş ve Boşta Tüketim", "Giảm đột ngột & Hao ngầm", "급격한 감소 및 유휴 소진", "Queda Rápida e Consumo Ocioso", "Резкое падение и фоновый расход", "Caída rápida y consumo inactivo", "Starker Abfall & Leerlauf-Verbrauch", "Chute brusque et consommation au repos", "Penurunan Drastis & Pemakaian Senyap", "โควตาลดฮวบหรือหายขณะว่าง", "Calo rapido e consumo inattivo", "Nagły spadek i zużycie w spoczynku", "هبوط مفاجئ واستهلاك خامل"),
-                    subtitle = t17(
+                    title = t20("异常骤降与静默扣额", "異常驟降與靜默扣額", "Rapid Drop & Idle Drain", "急激な減少・アイドル消費", "Ani Düşüş ve Boşta Tüketim", "Giảm đột ngột & Hao ngầm", "급격한 감소 및 유휴 소진", "Queda Rápida e Consumo Ocioso", "Резкое падение и фоновый расход", "Caída rápida y consumo inactivo", "Starker Abfall & Leerlauf-Verbrauch", "Chute brusque et consommation au repos", "Penurunan Drastis & Pemakaian Senyap", "โควตาลดฮวบหรือหายขณะว่าง", "Calo rapido e consumo inattivo", "Nagły spadek i zużycie w spoczynku", "هبوط مفاجئ واستهلاك خامل", "Різке падіння та фонова витрата", "ירידה חדה וצריכה במנוחה", "Kejatuhan Mendadak & Penggunaan Melahu"),
+                    subtitle = t20(
                         "短时骤降或无活跃会话却发生扣额时提醒",
                         "短時驟降或無活躍對話卻發生扣額時提醒",
                         "Notify on sudden quota drops or drain while idle",
@@ -4888,7 +4993,10 @@ private fun NotificationAlertsSubpageContent(
                         "แจ้งเตือนเมื่อโควตาลดรวดเร็วหรือถูกหักทั้งที่ไม่มีเซสชันทำงาน",
                         "Avvisa in caso di calo improvviso o consumo senza sessioni attive",
                         "Powiadom o nagłym spadku limitu lub zużyciu bez aktywnych sesji",
-                        "التنبيه عند هبوط الحصة فجأة أو استنزافها دون جلسات نشطة"
+                        "التنبيه عند هبوط الحصة فجأة أو استنزافها دون جلسات نشطة",
+                        "Сповіщати про раптове падіння квоти або витрату в простої",
+                        "התראה על ירידה פתאומית במכסה או צריכה ללא הפעלה פעילה",
+                        "Beritahu apabila kuota jatuh mendadak atau susut tanpa sesi aktif"
                     ),
                     checked = alertPrefs.quotaAnomaly,
                     enabled = true,
@@ -4902,29 +5010,32 @@ private fun NotificationAlertsSubpageContent(
 
         if (showDesktopMuteSection) {
             val currentApprovalSummary = when {
-                !alertPrefs.desktopActiveMuteApprovals -> t17(
+                !alertPrefs.desktopActiveMuteApprovals -> t20(
                     "立即提醒", "立即提醒", "Notify Immediately", "すぐに通知", "Hemen Bildir",
                     "Báo ngay", "즉시 알림", "Notificar Agora", "Сразу", "Al instante",
                     "Sofort melden", "Alerter aussitôt", "Beri Tahu Segera", "แจ้งเตือนทันที",
-                    "Avvisa subito", "Powiadom od razu", "إشعار فوري"
+                    "Avvisa subito", "Powiadom od razu", "إشعار فوري",
+                    "Одразу", "התראה מיידית", "Beritahu Serta-merta"
                 )
-                alertPrefs.desktopApprovalDelaySeconds <= 0 -> t17(
+                alertPrefs.desktopApprovalDelaySeconds <= 0 -> t20(
                     "始终静默", "始終靜音", "Always Mute", "常にミュート", "Her Zaman Sessiz",
                     "Luôn tắt tiếng", "항상 음소거", "Sempre Silenciar", "Всегда тихо", "Siempre silenciar",
                     "Immer stumm", "Toujours muet", "Selalu Senyapkan", "ปิดเสียงเสมอ",
-                    "Sempre silenzioso", "Zawsze wycisz", "كتم دائماً"
+                    "Sempre silenzioso", "Zawsze wycisz", "كتم دائماً",
+                    "Завжди тихо", "השתקה תמידית", "Sentiasa Redam"
                 )
-                else -> desktopApprovalDelaySummary17(alertPrefs.desktopApprovalDelaySeconds)
+                else -> desktopApprovalDelaySummary20(alertPrefs.desktopApprovalDelaySeconds)
             }
             SettingsSection(
-                title = t17(
+                title = t20(
                     "电脑在席静音", "電腦在席靜音", "Mute While at Desktop", "PC在席時のミュート", "Masaüstü Etkin Sessize Alma",
                     "Tắt tiếng khi dùng máy tính", "PC 사용 중 음소거", "Silenciar no Computador", "Тишина за ПК", "Silenciar al usar el PC",
                     "Am Desktop stummschalten", "Silence au bureau", "Senyapkan Saat di Komputer", "ปิดเสียงเมื่ออยู่หน้าคอม",
-                    "Silenzia alla scrivania", "Wycisz przy komputerze", "كتم الإشعارات أمام الحاسوب"
+                    "Silenzia alla scrivania", "Wycisz przy komputerze", "كتم الإشعارات أمام الحاسوب",
+                    "Тиша за комп’ютером", "השתקה ליד המחשב", "Redam Semasa di Desktop"
                 ),
                 footer = syncError ?: when {
-                    isDesktopMuteHostUnsupported -> t17(
+                    isDesktopMuteHostUnsupported -> t20(
                         "当前宿主机不支持桌面活跃检测（如无头 Linux 服务器），开启后将自动保持正常推送。",
                         "目前宿主機不支援桌面活躍偵測（如無頭 Linux 伺服器），開啟後將自動保持正常推播。",
                         "This host does not support desktop activity detection (e.g. headless Linux). Notifications will continue normally.",
@@ -4941,9 +5052,12 @@ private fun NotificationAlertsSubpageContent(
                         "โฮสต์นี้ไม่รองรับการตรวจจับการใช้งานเดสก์ท็อป (เช่น Linux แบบไม่มีหน้าจอ) ระบบจะแจ้งเตือนตามปกติ",
                         "Questo host non supporta il rilevamento dell'attività desktop (es. Linux headless). Le notifiche proseguiranno normalmente.",
                         "Ten host nie obsługuje wykrywania aktywności pulpitu (np. Linux headless). Powiadomienia będą działać normalnie.",
-                        "لا يدعم هذا المضيف رصد نشاط سطح المكتب (مثل Linux دون واجهة). ستستمر الإشعارات كالمعتاد."
+                        "لا يدعم هذا المضيف رصد نشاط سطح المكتب (مثل Linux دون واجهة). ستستمر الإشعارات كالمعتاد.",
+                        "Цей хост не підтримує визначення активності робочого столу (наприклад, headless Linux). Сповіщення працюватимуть як зазвичай.",
+                        "מארח זה אינו תומך בזיהוי פעילות שולחן עבודה (כגון Linux ללא ממשק). ההתראות ימשיכו כרגיל.",
+                        "Hos ini tidak menyokong pengesanan aktiviti desktop (cth. Linux headless). Pemberitahuan akan diteruskan seperti biasa."
                     )
-                    supportsDelayPicker -> t17(
+                    supportsDelayPicker -> t20(
                         "电脑未锁屏且有键鼠操作时自动静默；待审批仅在 Antigravity 位于前台时暂缓，超时未批、切离窗口或锁屏将立即补推。",
                         "電腦未鎖定且有鍵鼠操作時自動靜音；待審核僅在 Antigravity 位於前景時暫緩，逾時未審、切換視窗或鎖定將立即補推。",
                         "Automatically mutes while unlocked with recent input. Approvals defer only when Antigravity is in front and fall back immediately on timeout, window switch, or lock.",
@@ -4960,9 +5074,12 @@ private fun NotificationAlertsSubpageContent(
                         "ปิดเสียงอัตโนมัติเมื่อไม่ได้ล็อกจอและมีการใช้งาน ส่วนคำขออนุมัติจะชะลอเฉพาะเมื่อ Antigravity อยู่ด้านหน้า และแจ้งเตือนทันทีเมื่อครบเวลา สลับหน้าต่าง หรือล็อกจอ",
                         "Silenzia automaticamente quando il computer è sbloccato e attivo. Le approvazioni vengono differite solo con Antigravity in primo piano e inviate subito allo scadere, al cambio finestra o al blocco.",
                         "Automatycznie wycisza przy odblokowanym i aktywnym komputerze. Zatwierdzenia są odraczane tylko, gdy Antigravity jest na pierwszym planie, i wysyłane natychmiast po czasie, zmianie okna lub blokadzie.",
-                        "يكتم الإشعارات تلقائياً عند فتح القفل ووجود نشاط. تُؤجَّل الموافقات فقط أثناء وجود Antigravity في المقدّمة وتُرسَل فوراً عند انتهاء المهلة أو تبديل النافذة أو القفل."
+                        "يكتم الإشعارات تلقائياً عند فتح القفل ووجود نشاط. تُؤجَّل الموافقات فقط أثناء وجود Antigravity في المقدّمة وتُرسَل فوراً عند انتهاء المهلة أو تبديل النافذة أو القفل.",
+                        "Автоматично вимикає звук за активного розблокованого ПК. Схвалення відкладаються лише коли Antigravity на передньому плані й одразу надсилаються за таймером, зміною вікна чи блокуванням.",
+                        "משתיק אוטומטית כשהמחשב פתוח ופעיל. אישורים מושהים רק כש-Antigravity בחזית ונשלחים מיידית עם תום הזמן, מעבר חלון או נעילה.",
+                        "Meredam secara automatik apabila skrin tidak dikunci dan aktif. Kelulusan hanya ditangguhkan semasa Antigravity di hadapan dan dihantar serta-merta apabila tamat masa, bertukar tetingkap atau dikunci."
                     )
-                    else -> t17(
+                    else -> t20(
                         "电脑未锁屏且最近有键鼠操作时自动静默；锁屏或离开超时后自动恢复。",
                         "電腦未鎖定且最近有鍵鼠操作時自動靜音；鎖定或離開逾時後自動恢復。",
                         "Mutes pushes while the desktop is unlocked and recently active; resumes when locked or idle.",
@@ -4979,7 +5096,10 @@ private fun NotificationAlertsSubpageContent(
                         "ปิดเสียงเมื่อคอมไม่ล็อกและมีการใช้งานล่าสุด และกลับมาแจ้งเตือนเมื่อล็อกหรือปล่อยว่าง",
                         "Silenzia le notifiche quando il computer è sbloccato e attivo; riprende al blocco o in inattività.",
                         "Wycisza powiadomienia przy odblokowanym i aktywnym komputerze; wznawia po blokadzie lub bezczynności.",
-                        "يكتم الإشعارات أثناء فتح قفل الحاسوب ونشاطه، ويستأنفها عند القفل أو الخمول."
+                        "يكتم الإشعارات أثناء فتح قفل الحاسوب ونشاطه، ويستأنفها عند القفل أو الخمول.",
+                        "Вимикає сповіщення за активного розблокованого ПК та відновлює їх після блокування чи простою.",
+                        "משתיק התראות כשהמחשב פתוח ופעיל, ומחדש בעת נעילה או חוסר פעילות.",
+                        "Meredam pemberitahuan semasa desktop tidak dikunci dan aktif; bersambung semula apabila dikunci atau melahu."
                     )
                 }
             ) {
@@ -4991,17 +5111,21 @@ private fun NotificationAlertsSubpageContent(
                         .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
                 ) {
                     CompactSubpageToggleRow(
-                        title = t17(
+                        title = t20(
                             "电脑活跃时静默手机推送", "電腦活躍時靜音手機推播", "Mute Push While Desktop Active", "PC作業中はスマホ通知をミュート", "Masaüstü Etkinken Bildirimleri Sessize Al",
                             "Tắt thông báo khi dùng máy tính", "PC 사용 중 모바일 알림 끄기", "Silenciar Push no PC Ativo", "Без уведомлений за ПК", "Silenciar móvil con PC activo",
                             "Handy-Push am Desktop stumm", "Couper les alertes au bureau", "Senyapkan Ponsel Saat PC Aktif", "ปิดแจ้งเตือนมือถือขณะใช้คอม",
-                            "Silenzia notifiche se attivo al PC", "Wycisz push przy aktywnym PC", "كتم إشعارات الهاتف أثناء نشاط الحاسوب"
+                            "Silenzia notifiche se attivo al PC", "Wycisz push przy aktywnym PC", "كتم إشعارات الهاتف أثناء نشاط الحاسوب",
+                            "Без push-сповіщень за ПК", "השתקת התראות כשהמחשב פעיל", "Redam Pemberitahuan Semasa PC Aktif"
                         ),
-                        subtitle = t17(
+                        subtitle = t20(
                             "人在电脑前时暂停手机推送", "人在電腦前時暫停手機推播", "Pause mobile pushes while you are at your computer", "PC の前にいる間はスマホ通知を一時停止", "Bilgisayar başındayken telefon bildirimlerini duraklat",
                             "Tạm dừng thông báo điện thoại khi bạn đang ngồi máy", "컴퓨터 앞에 있을 때 휴대폰 알림을 일시 중지합니다", "Pausar notificações no celular enquanto usa o PC", "Приостанавливать пуши на телефон, пока вы за ПК", "Pausar notificaciones móviles mientras usas el PC",
                             "Mobile Hinweise pausieren, solange du am Computer bist", "Mettre en pause les alertes mobiles au bureau", "Jeda notifikasi ponsel saat Anda di depan komputer", "พักแจ้งเตือนมือถือชั่วคราวขณะใช้งานคอมพิวเตอร์",
-                            "Metti in pausa le notifiche mobili mentre sei al computer", "Wstrzymaj powiadomienia na telefonie podczas pracy na komputerze", "إيقاف إشعارات الهاتف مؤقتاً أثناء وجودك أمام الحاسوب"
+                            "Metti in pausa le notifiche mobili mentre sei al computer", "Wstrzymaj powiadomienia na telefonie podczas pracy na komputerze", "إيقاف إشعارات الهاتف مؤقتاً أثناء وجودك أمام الحاسوب",
+                            "Призупиняти сповіщення на телефон, поки ви за комп’ютером",
+                            "השהיית התראות לנייד בזמן שאתה ליד המחשב",
+                            "Jeda pemberitahuan mudah alih semasa anda di hadapan komputer"
                         ),
                         checked = alertPrefs.desktopActiveMute,
                         enabled = !(isDesktopMuteHostUnsupported && !alertPrefs.desktopActiveMute),
@@ -5029,11 +5153,12 @@ private fun NotificationAlertsSubpageContent(
                                 horizontalArrangement = Arrangement.SpaceBetween
                             ) {
                                 Text(
-                                    text = t17(
+                                    text = t20(
                                         "离开判定时长", "離開判定時長", "Away After", "離席判定時間", "Uzaklaşma Süresi",
                                         "Thời gian tính rời máy", "자리 비움 기준", "Ausente Após", "Считать отошедшим через", "Ausente tras",
                                         "Abwesend nach", "Absent après", "Dianggap Pergi Setelah", "ถือว่าไม่อยู่หลัง",
-                                        "Assente dopo", "Nieobecny po", "اعتباري غائباً بعد"
+                                        "Assente dopo", "Nieobecny po", "اعتباري غائباً بعد",
+                                        "Неактивність через", "לא זמין לאחר", "Dianggap Beredar Selepas"
                                     ),
                                     color = colors.textPrimary,
                                     fontSize = 15.sp,
@@ -5046,7 +5171,7 @@ private fun NotificationAlertsSubpageContent(
                                     horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
                                     Text(
-                                        text = desktopIdleLabel17(effectiveDesktopIdleSeconds),
+                                        text = desktopIdleLabel20(effectiveDesktopIdleSeconds),
                                         color = colors.accentBlue,
                                         fontSize = 14.sp,
                                         fontWeight = FontWeight.Medium,
@@ -5068,7 +5193,7 @@ private fun NotificationAlertsSubpageContent(
                                     DropdownMenuItem(
                                         text = {
                                             Text(
-                                                text = desktopIdleLabel17(sec),
+                                                text = desktopIdleLabel20(sec),
                                                 color = if (sec == effectiveDesktopIdleSeconds) colors.accentBlue else colors.textPrimary,
                                                 fontWeight = if (sec == effectiveDesktopIdleSeconds) FontWeight.SemiBold else FontWeight.Normal
                                             )
@@ -5101,18 +5226,19 @@ private fun NotificationAlertsSubpageContent(
                             ) {
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = t17(
+                                        text = t20(
                                             "在席待审批", "在席待審核", "Approvals While Active", "在席時の承認通知", "Etkin İken Onaylar",
                                             "Phê duyệt khi dùng máy", "자리 있을 때 승인 알림", "Aprovações no Computador", "Одобрения за ПК", "Aprobaciones al estar activo",
                                             "Freigaben am Desktop", "Approbations au bureau", "Persetujuan Saat Aktif", "การอนุมัติขณะอยู่หน้าคอม",
-                                            "Approvazioni al desktop", "Zatwierdzenia przy komputerze", "الموافقات أثناء النشاط"
+                                            "Approvazioni al desktop", "Zatwierdzenia przy komputerze", "الموافقات أثناء النشاط",
+                                            "Схвалення за ПК", "אישורים בזמן פעילות", "Kelulusan Semasa Aktif"
                                         ),
                                         color = colors.textPrimary,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.Medium
                                     )
                                     Text(
-                                        text = t17(
+                                        text = t20(
                                             "仅 Antigravity 在前台时暂缓，切离或锁屏立即提醒",
                                             "僅 Antigravity 在前景時暫緩，切換或鎖定立即提醒",
                                             "Defer only while Antigravity is in front; notify immediately on switch or lock",
@@ -5129,7 +5255,10 @@ private fun NotificationAlertsSubpageContent(
                                             "ชะลอเฉพาะเมื่อ Antigravity อยู่ด้านหน้า หากสลับหน้าต่างหรือล็อกจอจะแจ้งเตือนทันที",
                                             "Differisci solo se Antigravity è in primo piano; avvisa subito al cambio o blocco",
                                             "Odraczaj tylko, gdy Antigravity jest na pierwszym planie; powiadom od razu po zmianie lub blokadzie",
-                                            "يؤجّل التنبيه فقط أثناء وجود Antigravity في المقدّمة ويُشعر فوراً عند التبديل أو القفل"
+                                            "يؤجّل التنبيه فقط أثناء وجود Antigravity في المقدّمة ويُشعر فوراً عند التبديل أو القفل",
+                                            "Відкладати лише поки Antigravity на передньому плані; при зміні вікна чи блокуванні — одразу",
+                                            "משהה רק כש-Antigravity בחזית; מתריע מיידית במעבר חלון או נעילה",
+                                            "Tangguhkan hanya semasa Antigravity di hadapan; beritahu segera apabila bertukar tetingkap atau dikunci"
                                         ),
                                         color = colors.textSecondary,
                                         fontSize = 12.sp,
@@ -5156,13 +5285,14 @@ private fun NotificationAlertsSubpageContent(
                             }
                         } else {
                             CompactSubpageToggleRow(
-                                title = t17(
+                                title = t20(
                                     "待审批也一起静默", "待審核也一起靜音", "Also Mute Approvals", "承認通知もミュート", "Onayları da Sessize Al",
                                     "Tắt tiếng cả phê duyệt", "승인 알림도 함께 음소거", "Silenciar Aprovações Também", "Заглушать и одобрения", "Silenciar también aprobaciones",
                                     "Freigaben ebenfalls stumm", "Couper aussi les approbations", "Senyapkan Persetujuan Juga", "ปิดเสียงคำขออนุมัติด้วย",
-                                    "Silenzia anche le approvazioni", "Wycisz także zatwierdzenia", "كتم الموافقات أيضاً"
+                                    "Silenzia anche le approvazioni", "Wycisz także zatwierdzenia", "كتم الموافقات أيضاً",
+                                    "Також вимикати схвалення", "השתקת אישורים גם כן", "Redam Kelulusan Juga"
                                 ),
-                                subtitle = t17(
+                                subtitle = t20(
                                     "开启后全部静默；关闭则仍会推送待审批提醒",
                                     "開啟後全部靜音；關閉則仍會推播待審核提醒",
                                     "Mute all pushes when on; keep approval alerts when off",
@@ -5179,7 +5309,10 @@ private fun NotificationAlertsSubpageContent(
                                     "เปิดเพื่อปิดเสียงทั้งหมด ปิดเพื่อรับแจ้งเตือนคำขออนุมัติตามปกติ",
                                     "Silenzia tutto se attivo; mantiene gli avvisi di approvazione se spento",
                                     "Wycisza wszystko po włączeniu; zachowuje alerty zatwierdzeń po wyłączeniu",
-                                    "يكتم جميع الإشعارات عند التفعيل ويُبقي تنبيهات الموافقات عند الإيقاف"
+                                    "يكتم جميع الإشعارات عند التفعيل ويُبقي تنبيهات الموافقات عند الإيقاف",
+                                    "Коли увімкнено — тиша для всього; коли вимкнено — схвалення надходять",
+                                    "משתיק הכול כשפעיל; שומר על התראות אישורים כשכבוי",
+                                    "Redam semua pemberitahuan apabila aktif; kekalkan amaran kelulusan apabila dinyahaktifkan"
                                 ),
                                 checked = alertPrefs.desktopActiveMuteApprovals,
                                 enabled = true,
@@ -5195,7 +5328,7 @@ private fun NotificationAlertsSubpageContent(
         }
 
         SettingsSection(
-            title = t17(
+            title = t20(
                 "锁屏与通知摘要隐私",
                 "鎖定畫面與通知摘要隱私",
                 "Lock-Screen & Notification Privacy",
@@ -5212,9 +5345,12 @@ private fun NotificationAlertsSubpageContent(
                 "ความเป็นส่วนตัวหน้าจอล็อกและการแจ้งเตือน",
                 "Privacy blocco schermo e notifiche",
                 "Prywatność ekranu blokady i powiadomień",
-                "خصوصية شاشة القفل والإشعارات"
+                "خصوصية شاشة القفل والإشعارات",
+                "Приватність екрана блокування та сповіщень",
+                "פרטיות מסך הנעילה והתראות",
+                "Privasi Skrin Kunci & Pemberitahuan"
             ),
-            footer = t17(
+            footer = t20(
                 "控制实时任务通知与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
                 "控制即時任務通知與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
                 "Control whether session titles and command snippets are redacted on the lock screen or in all notifications.",
@@ -5231,7 +5367,10 @@ private fun NotificationAlertsSubpageContent(
                 "กำหนดว่าจะซ่อนชื่อเซสชันและตัวอย่างคำสั่งบนหน้าจอล็อกหรือในการแจ้งเตือนทั้งหมดหรือไม่",
                 "Scegli se oscurare i titoli delle sessioni e gli estratti di comandi nella schermata di blocco o in tutte le notifiche.",
                 "Wybierz, czy tytuły sesji i fragmenty poleceń mają być ukrywane na ekranie blokady lub we wszystkich powiadomieniach.",
-                "تحكّم في إخفاء عناوين الجلسات ومقتطفات الأوامر على شاشة القفل أو في جميع الإشعارات."
+                "تحكّم في إخفاء عناوين الجلسات ومقتطفات الأوامر على شاشة القفل أو في جميع الإشعارات.",
+                "Налаштуйте приховування назв сесій і фрагментів команд на екрані блокування або в усіх сповіщеннях.",
+                "שלוט אם כותרות הפעלות וקטעי פקודות יוסתרו במסך הנעילה או בכל ההתראות.",
+                "Kawal sama ada tajuk sesi dan coretan perintah disembunyikan pada skrin kunci atau dalam semua pemberitahuan."
             )
         ) {
             Column(
@@ -5244,8 +5383,8 @@ private fun NotificationAlertsSubpageContent(
                 val privacyOptions = listOf(
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_ALWAYS,
-                        t17("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示", "Özeti Her Zaman Göster", "Luôn hiện tóm tắt", "항상 요약 표시", "Sempre Mostrar Resumo", "Всегда показывать сводку", "Mostrar resumen siempre", "Zusammenfassung immer zeigen", "Toujours afficher le résumé", "Selalu Tampilkan Ringkasan", "แสดงสรุปเสมอ", "Mostra sempre il riepilogo", "Zawsze pokazuj podsumowanie", "إظهار الملخّص دائماً"),
-                        t17(
+                        t20("始终显示摘要", "始終顯示摘要", "Always Show Summary", "常に概要を表示", "Özeti Her Zaman Göster", "Luôn hiện tóm tắt", "항상 요약 표시", "Sempre Mostrar Resumo", "Всегда показывать сводку", "Mostrar resumen siempre", "Zusammenfassung immer zeigen", "Toujours afficher le résumé", "Selalu Tampilkan Ringkasan", "แสดงสรุปเสมอ", "Mostra sempre il riepilogo", "Zawsze pokazuj podsumowanie", "إظهار الملخّص دائماً", "Завжди показувати зведення", "הצג סיכום תמיד", "Sentiasa Papar Ringkasan"),
+                        t20(
                             "锁屏与解锁状态均展示会话标题与步骤摘要",
                             "鎖定與解鎖皆顯示對話標題與步驟摘要",
                             "Show session title and step summary on lock screen",
@@ -5262,13 +5401,16 @@ private fun NotificationAlertsSubpageContent(
                             "แสดงชื่อเซสชันและสรุปขั้นตอนบนหน้าจอล็อก",
                             "Mostra titolo della sessione e riepilogo nella schermata di blocco",
                             "Pokazuj tytuł sesji i podsumowanie kroku na ekranie blokady",
-                            "عرض عنوان الجلسة وملخّص الخطوة على شاشة القفل"
+                            "عرض عنوان الجلسة وملخّص الخطوة على شاشة القفل",
+                            "Показувати назву сесії та зведення кроку на екрані блокування",
+                            "הצגת כותרת הפעלה וסיכום שלב במסך הנעילה",
+                            "Papar tajuk sesi dan ringkasan langkah pada skrin kunci"
                         )
                     ),
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN,
-                        t17("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）", "Kilit Ekranında Gizle (Önerilen)", "Ẩn trên màn hình khóa (Khuyên dùng)", "잠금 화면에서만 숨기기 (권장)", "Ocultar na Tela de Bloqueio (Recomendado)", "Скрывать на экране блокировки (рек.)", "Ocultar en pantalla de bloqueo (rec.)", "Auf Sperrbildschirm ausblenden (empf.)", "Masquer sur écran verrouillé (rec.)", "Sembunyikan di Layar Kunci (Disarankan)", "ซ่อนเฉพาะหน้าจอล็อก (แนะนำ)", "Nascondi su blocco schermo (cons.)", "Ukryj na ekranie blokady (zalec.)", "إخفاء على شاشة القفل (موصى به)"),
-                        t17(
+                        t20("仅锁屏隐藏（推荐）", "僅鎖定畫面隱藏（推薦）", "Hide on Lock Screen (Recommended)", "ロック画面のみ非表示（推奨）", "Kilit Ekranında Gizle (Önerilen)", "Ẩn trên màn hình khóa (Khuyên dùng)", "잠금 화면에서만 숨기기 (권장)", "Ocultar na Tela de Bloqueio (Recomendado)", "Скрывать на экране блокировки (рек.)", "Ocultar en pantalla de bloqueo (rec.)", "Auf Sperrbildschirm ausblenden (empf.)", "Masquer sur écran verrouillé (rec.)", "Sembunyikan di Layar Kunci (Disarankan)", "ซ่อนเฉพาะหน้าจอล็อก (แนะนำ)", "Nascondi su blocco schermo (cons.)", "Ukryj na ekranie blokady (zalec.)", "إخفاء على شاشة القفل (موصى به)", "Приховувати на екрані блокування (рек.)", "הסתר במסך הנעילה (מומלץ)", "Sembunyi pada Skrin Kunci (Disyorkan)"),
+                        t20(
                             "锁屏仅显示通用进度，解锁后展示完整详情",
                             "鎖定畫面僅顯示通用進度，解鎖後顯示完整詳情",
                             "Redact details while locked; reveal after unlocking",
@@ -5285,13 +5427,16 @@ private fun NotificationAlertsSubpageContent(
                             "ซ่อนรายละเอียดขณะล็อกหน้าจอ และแสดงเต็มหลังปลดล็อก",
                             "Oscura i dettagli a schermo bloccato; mostra dopo lo sblocco",
                             "Ukryj szczegóły przy blokadzie; pokaż po odblokowaniu",
-                            "إخفاء التفاصيل أثناء القفل وإظهارها بعد فتح القفل"
+                            "إخفاء التفاصيل أثناء القفل وإظهارها بعد فتح القفل",
+                            "Приховувати деталі під час блокування та показувати після розблокування",
+                            "הסתרת פרטים במצב נעול; חשיפה לאחר ביטול נעילה",
+                            "Sembunyi butiran semasa dikunci; dedahkan selepas dibuka kunci"
                         )
                     ),
                     Triple(
                         PreferencesManager.SUMMARY_VISIBILITY_NEVER,
-                        t17("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示", "Özeti Her Zaman Gizle", "Luôn ẩn tóm tắt", "항상 요약 숨기기", "Sempre Ocultar Resumo", "Всегда скрывать сводку", "Ocultar resumen siempre", "Zusammenfassung immer ausblenden", "Toujours masquer le résumé", "Selalu Sembunyikan Ringkasan", "ซ่อนสรุปเสมอ", "Nascondi sempre il riepilogo", "Zawsze ukrywaj podsumowanie", "إخفاء الملخّص دائماً"),
-                        t17(
+                        t20("始终隐藏摘要", "始終隱藏摘要", "Always Hide Summary", "常に概要を非表示", "Özeti Her Zaman Gizle", "Luôn ẩn tóm tắt", "항상 요약 숨기기", "Sempre Ocultar Resumo", "Всегда скрывать сводку", "Ocultar resumen siempre", "Zusammenfassung immer ausblenden", "Toujours masquer le résumé", "Selalu Sembunyikan Ringkasan", "ซ่อนสรุปเสมอ", "Nascondi sempre il riepilogo", "Zawsze ukrywaj podsumowanie", "إخفاء الملخّص دائماً", "Завжди приховувати зведення", "הסתר סיכום תמיד", "Sentiasa Sembunyi Ringkasan"),
+                        t20(
                             "通知栏始终仅显示「Multigravity」与通用状态",
                             "通知列始終僅顯示「Multigravity」與通用狀態",
                             "Always mask title and snippet in notifications",
@@ -5308,7 +5453,10 @@ private fun NotificationAlertsSubpageContent(
                             "ซ่อนชื่อและข้อความย่อในการแจ้งเตือนเสมอ",
                             "Oscura sempre titoli ed estratti nelle notifiche",
                             "Zawsze ukrywaj tytuły i fragmenty w powiadomieniach",
-                            "إخفاء العنوان والمقتطف دائماً في الإشعارات"
+                            "إخفاء العنوان والمقتطف دائماً في الإشعارات",
+                            "Завжди приховувати назви й фрагменти у сповіщеннях",
+                            "הסתרה תמידית של כותרות וקטעים בהתראות",
+                            "Sentiasa lindungi tajuk dan coretan dalam pemberitahuan"
                         )
                     )
                 )
@@ -5388,13 +5536,14 @@ private fun DesktopApprovalStrategySubpageContent(
             StrategyOption(
                 muteApprovals = false,
                 delaySeconds = null,
-                title = t17Alerts(
+                title = t20Alerts(
                     "立即提醒", "立即提醒", "Notify Immediately", "すぐに通知", "Hemen Bildir",
                     "Báo ngay", "즉시 알림", "Notificar Agora", "Сразу", "Al instante",
                     "Sofort melden", "Alerter aussitôt", "Beri Tahu Segera", "แจ้งเตือนทันที",
-                    "Avvisa subito", "Powiadom od razu", "إشعار فوري"
+                    "Avvisa subito", "Powiadom od razu", "إشعار فوري",
+                    "Одразу", "התראה מיידית", "Beritahu Serta-merta"
                 ),
-                subtitle = t17Alerts(
+                subtitle = t20Alerts(
                     "在电脑前也照常实时推送审批与提问，零延迟",
                     "在電腦前也照常即時推送審核與提問，零延遲",
                     "Always push approvals and agent questions right away, even at your desk",
@@ -5411,7 +5560,10 @@ private fun DesktopApprovalStrategySubpageContent(
                     "ส่งคำขออนุมัติและคำถามทันทีแม้กำลังใช้งานคอมพิวเตอร์อยู่",
                     "Invia sempre subito approvazioni e domande, anche alla scrivania",
                     "Zawsze wysyłaj zatwierdzenia i pytania od razu, nawet przy komputerze",
-                    "إرسال الموافقات وأسئلة الوكيل فوراً دائماً حتى أثناء وجودك أمام الحاسوب"
+                    "إرسال الموافقات وأسئلة الوكيل فوراً دائماً حتى أثناء وجودك أمام الحاسوب",
+                    "Завжди надсилати схвалення й питання одразу, навіть якщо ви за комп’ютером",
+                    "שליחה מיידית תמיד של אישורים ושאלות סוכן, גם כשאתה ליד המחשב",
+                    "Sentiasa hantar kelulusan dan soalan ejen serta-merta walaupun anda di hadapan komputer"
                 )
             )
         )
@@ -5419,8 +5571,8 @@ private fun DesktopApprovalStrategySubpageContent(
             StrategyOption(
                 muteApprovals = true,
                 delaySeconds = 15,
-                title = desktopApprovalDelaySummary17(15),
-                subtitle = t17Alerts(
+                title = desktopApprovalDelaySummary20(15),
+                subtitle = t20Alerts(
                     "适合盯着屏幕快速确认，15 秒未点即通知手机",
                     "適合盯著螢幕快速確認，15 秒未點即通知手機",
                     "Best for quick clicks while watching the screen; notifies mobile after 15s",
@@ -5437,7 +5589,10 @@ private fun DesktopApprovalStrategySubpageContent(
                     "เหมาะกับการกดยืนยันเร็วบนหน้าจอ หากไม่กดภายใน 15 วินาทีจะแจ้งเตือนที่มือถือ",
                     "Ideale per conferme rapide a schermo; avvisa sul telefono dopo 15 s",
                     "Idealne do szybkiego zatwierdzania na ekranie; powiadamia telefon po 15 s",
-                    "مثالي للتأكيد السريع أمام الشاشة؛ يُشعر الهاتف بعد 15 ثانية دون استجابة"
+                    "مثالي للتأكيد السريع أمام الشاشة؛ يُشعر الهاتف بعد 15 ثانية دون استجابة",
+                    "Для швидкого підтвердження на екрані; якщо не натиснути за 15 с — прийде на телефон",
+                    "מתאים לאישור מהיר מול המסך; מתריע לנייד לאחר 15 שניות ללא תגובה",
+                    "Sesuai untuk pengesahan pantas di skrin; beritahu telefon selepas 15 saat"
                 )
             )
         )
@@ -5445,8 +5600,8 @@ private fun DesktopApprovalStrategySubpageContent(
             StrategyOption(
                 muteApprovals = true,
                 delaySeconds = 30,
-                title = desktopApprovalDelaySummary17(30),
-                subtitle = t17Alerts(
+                title = desktopApprovalDelaySummary20(30),
+                subtitle = t20Alerts(
                     "足够读完命令并点击允许，漏看半分钟内兜底提醒",
                     "足夠讀完指令並點擊允許，漏看半分鐘內兜底提醒",
                     "Enough time to review and approve on desktop; catches missed prompts within 30s",
@@ -5463,7 +5618,10 @@ private fun DesktopApprovalStrategySubpageContent(
                     "มีเวลาพออ่านคำสั่งและกดอนุญาต หากพลาดจะแจ้งเตือนสำรองภายใน 30 วินาที",
                     "Tempo sufficiente per leggere e approvare; recupera gli avvisi persi in 30 s",
                     "Wystarczająco czasu na przeczytanie i akceptację; przypomni na telefonie po 30 s",
-                    "وقت كافٍ للمراجعة والموافقة على الحاسوب مع تذكير احتياطي خلال 30 ثانية"
+                    "وقت كافٍ للمراجعة والموافقة على الحاسوب مع تذكير احتياطي خلال 30 ثانية",
+                    "Достатньо часу прочитати й схвалити команду; якщо пропустили — нагадає через 30 с",
+                    "מספיק זמן לקרוא ולאשר במחשב; מתריע בתוך 30 שניות אם פספסת",
+                    "Masa yang cukup untuk menyemak dan meluluskan di desktop; menangkap yang terlepas dalam 30 saat"
                 ),
                 isRecommended = true
             )
@@ -5472,8 +5630,8 @@ private fun DesktopApprovalStrategySubpageContent(
             StrategyOption(
                 muteApprovals = true,
                 delaySeconds = 60,
-                title = desktopApprovalDelaySummary17(60),
-                subtitle = t17Alerts(
+                title = desktopApprovalDelaySummary20(60),
+                subtitle = t20Alerts(
                     "适合细看代码改动或审阅长命令后再审批",
                     "適合細看程式碼改動或審閱長指令後再審核",
                     "Great if you prefer carefully reviewing diffs or long commands before approving",
@@ -5490,7 +5648,10 @@ private fun DesktopApprovalStrategySubpageContent(
                     "เหมาะกับการตรวจดูโค้ดที่แก้หรือคำสั่งยาวๆ อย่างละเอียดก่อนอนุมัติ",
                     "Ottimo se preferisci rivedere con calma Diff o comandi lunghi prima di approvare",
                     "Świetne, gdy wolisz dokładnie sprawdzić Diff lub długie polecenia przed zatwierdzeniem",
-                    "مناسب لمراجعة Diff أو الأوامر الطويلة بعناية قبل الموافقة"
+                    "مناسب لمراجعة Diff أو الأوامر الطويلة بعناية قبل الموافقة",
+                    "Зручно, якщо ви уважно перевіряєте diff або довгі команди перед схваленням",
+                    "מצוין אם אתה מעדיף לבדוק בזהירות diff או פקודות ארוכות לפני אישור",
+                    "Sesuai jika anda lebih suka menyemak diff atau perintah panjang dengan teliti sebelum meluluskan"
                 )
             )
         )
@@ -5498,8 +5659,8 @@ private fun DesktopApprovalStrategySubpageContent(
             StrategyOption(
                 muteApprovals = true,
                 delaySeconds = 120,
-                title = desktopApprovalDelaySummary17(120),
-                subtitle = t17Alerts(
+                title = desktopApprovalDelaySummary20(120),
+                subtitle = t20Alerts(
                     "允许短暂切去查资料，减少短时中断",
                     "允許短暫切換查資料，減少短時中斷",
                     "Reduces short interruptions while still catching unhandled prompts in 2 minutes",
@@ -5516,7 +5677,10 @@ private fun DesktopApprovalStrategySubpageContent(
                     "ลดการรบกวนช่วงสั้นๆ และแจ้งเตือนหากยังไม่จัดการภายใน 2 นาที",
                     "Riduce le brevi interruzioni e avvisa dopo 2 minuti senza risposta",
                     "Ogranicza krótkie rozproszenia i przypomina po 2 minutach bez reakcji",
-                    "يقلّل المقاطعات القصيرة ويُنبّهك خلال دقيقتين إذا لم تُعالَج الطلبات"
+                    "يقلّل المقاطعات القصيرة ويُنبّهك خلال دقيقتين إذا لم تُعالَج الطلبات",
+                    "Менше зайвих відволікань; нагадає на телефон через 2 хвилини без відповіді",
+                    "מפחית הפרעות קצרות ועדיין מתריע בתוך 2 דקות אם לא טופל",
+                    "Mengurangkan gangguan singkat sambil tetap memberi peringatan dalam 2 minit jika belum diurus"
                 )
             )
         )
@@ -5524,8 +5688,8 @@ private fun DesktopApprovalStrategySubpageContent(
             StrategyOption(
                 muteApprovals = true,
                 delaySeconds = 300,
-                title = desktopApprovalDelaySummary17(300),
-                subtitle = t17Alerts(
+                title = desktopApprovalDelaySummary20(300),
+                subtitle = t20Alerts(
                     "深度专注模式，仅在长时间未处理时兜底提醒",
                     "深度專注模式，僅在長時間未處理時兜底提醒",
                     "Deep-focus mode; falls back to mobile only if left pending for 5 minutes",
@@ -5542,7 +5706,10 @@ private fun DesktopApprovalStrategySubpageContent(
                     "โหมดโฟกัสขั้นสุด แจ้งเตือนสำรองเฉพาะเมื่อค้างไว้นานถึง 5 นาที",
                     "Modalità concentrazione profonda: avvisa sul telefono solo dopo 5 minuti di attesa",
                     "Tryb głębokiego skupienia: powiadamia telefon dopiero po 5 minutach oczekiwania",
-                    "وضع التركيز العميق؛ يُشعر الهاتف فقط إذا بقي الطلب معلّقاً لمدة 5 دقائق"
+                    "وضع التركيز العميق؛ يُشعر الهاتف فقط إذا بقي الطلب معلّقاً لمدة 5 دقائق",
+                    "Режим глибокого фокусу; надішле на телефон лише через 5 хвилин очікування",
+                    "מצב ריכוז עמוק; שולח לנייד רק אם ממתין 5 דקות",
+                    "Mod fokus mendalam; menghantar peringatan ke telefon hanya jika tertangguh selama 5 minit"
                 )
             )
         )
@@ -5554,8 +5721,8 @@ private fun DesktopApprovalStrategySubpageContent(
                 StrategyOption(
                     muteApprovals = true,
                     delaySeconds = alertPrefs.desktopApprovalDelaySeconds,
-                    title = desktopApprovalDelaySummary17(alertPrefs.desktopApprovalDelaySeconds),
-                    subtitle = t17Alerts(
+                    title = desktopApprovalDelaySummary20(alertPrefs.desktopApprovalDelaySeconds),
+                    subtitle = t20Alerts(
                         "来自宿主机自定义配置的延时补推间隔",
                         "來自宿主機自訂設定的延時補推間隔",
                         "Custom delayed fallback interval configured on the host gateway",
@@ -5572,7 +5739,10 @@ private fun DesktopApprovalStrategySubpageContent(
                         "ระยะเวลารอแจ้งเตือนซ้ำแบบกำหนดเองจากเกตเวย์โฮสต์",
                         "Intervallo ritardato personalizzato configurato sul gateway host",
                         "Własny czas opóźnienia skonfigurowany w bramce hosta",
-                        "فاصل إشعار احتياطي مخصّص مُعدّ على البوابة المضيفة"
+                        "فاصل إشعار احتياطي مخصّص مُعدّ على البوابة المضيفة",
+                        "Власна затримка надсилання з налаштувань шлюзу хоста",
+                        "מרווח השהיה מותאם אישית שהוגדר ב-Gateway המארח",
+                        "Selang masa tertunda tersuai yang dikonfigurasikan pada get laluan hos"
                     )
                 )
             )
@@ -5581,13 +5751,14 @@ private fun DesktopApprovalStrategySubpageContent(
             StrategyOption(
                 muteApprovals = true,
                 delaySeconds = 0,
-                title = t17Alerts(
+                title = t20Alerts(
                     "始终静默（不补推）", "始終靜音（不補推）", "Always Mute (No Fallback)", "常にミュート（再送なし）", "Her Zaman Sessiz (Yedek Yok)",
                     "Luôn im lặng (Không gửi bù)", "항상 음소거 (지연 재전송 안 함)", "Sempre Silenciar (Sem Reenvio)", "Всегда тихо (без досылки)", "Siempre silenciar (sin reenvío)",
                     "Immer stumm (kein Nachsenden)", "Toujours muet (sans relance)", "Selalu Senyapkan (Tanpa Susulan)", "ปิดเสียงเสมอ (ไม่แจ้งเตือนซ้ำ)",
-                    "Sempre silenzioso (senza ritardo)", "Zawsze wycisz (bez dosłania)", "كتم دائماً (دون إشعار احتياطي)"
+                    "Sempre silenzioso (senza ritardo)", "Zawsze wycisz (bez dosłania)", "كتم دائماً (دون إشعار احتياطي)",
+                    "Завжди тихо (без досилання)", "השתקה תמידית (ללא גיבוי)", "Sentiasa Redam (Tiada Sandaran)"
                 ),
-                subtitle = t17Alerts(
+                subtitle = t20Alerts(
                     "在席期间不补推审批，仅锁屏或离席后恢复提醒",
                     "在席期間不補推審核，僅鎖定或離席後恢復提醒",
                     "Never fall back to mobile while active; resumes only after locking or stepping away",
@@ -5604,17 +5775,21 @@ private fun DesktopApprovalStrategySubpageContent(
                     "ไม่ส่งแจ้งเตือนซ้ำขณะใช้งานคอม จะกลับมาแจ้งเตือนเมื่อล็อกจอหรือไม่อยู่หน้าเครื่อง",
                     "Non invia notifiche mobili mentre sei attivo; riprende solo al blocco o in assenza",
                     "Nie dosyła powiadomień na telefon podczas pracy; wznawia dopiero po blokadzie lub odejściu",
-                    "لا يرسل إشعاراً احتياطياً للهاتف أثناء النشاط، ويستأنف فقط بعد القفل أو المغادرة"
+                    "لا يرسل إشعاراً احتياطياً للهاتف أثناء النشاط، ويستأنف فقط بعد القفل أو المغادرة",
+                    "Не надсилати на телефон під час роботи; відновлюється лише після блокування або відсутності",
+                    "ללא גיבוי לנייד בזמן פעילות; מתחדש רק לאחר נעילה או התרחקות",
+                    "Tiada penghantaran sandaran ke telefon semasa aktif; bersambung semula hanya selepas dikunci atau anda beredar"
                 )
             )
         )
     }
 
-    val recommendedLabel = t17Alerts(
+    val recommendedLabel = t20Alerts(
         "推荐", "推薦", "Recommended", "推奨", "Önerilen",
         "Khuyên dùng", "권장", "Recomendado", "Рек.", "Rec.",
         "Empfohlen", "Recommandé", "Disarankan", "แนะนำ",
-        "Consigliato", "Zalecane", "موصى به"
+        "Consigliato", "Zalecane", "موصى به",
+        "Рек.", "מומלץ", "Disyorkan"
     )
 
     Column(
@@ -5626,13 +5801,14 @@ private fun DesktopApprovalStrategySubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            title = t17Alerts(
+            title = t20Alerts(
                 "延时补推间隔", "延時補推間隔", "Delayed Fallback Interval", "遅延再送の間隔", "Gecikmeli Bildirim Aralığı",
                 "Khoảng trễ gửi bù", "지연 재알림 간격", "Intervalo de Reenvio", "Задержка досылки", "Intervalo de reenvío",
                 "Verzögerung zum Nachsenden", "Délai avant relance", "Jeda Notifikasi Susulan", "ระยะเวลารอแจ้งเตือนซ้ำ",
-                "Intervallo di notifica ritardata", "Opóźnienie powiadomienia zapasowego", "مهلة الإشعار الاحتياطي المؤجّل"
+                "Intervallo di notifica ritardata", "Opóźnienie powiadomienia zapasowego", "مهلة الإشعار الاحتياطي المؤجّل",
+                "Затримка повторного сповіщення", "מרווח התראת גיבוי מושהית", "Selang Pemberitahuan Sandaran Tertunda"
             ),
-            footer = syncError ?: t17Alerts(
+            footer = syncError ?: t20Alerts(
                 "仅在 Antigravity 位于桌面最前台时暂缓推送；若在电脑端完成审批则静默取消，若切离窗口、锁屏或离开电脑则立即补推，绝不漏批。",
                 "僅在 Antigravity 位於桌面最前景時暫緩推送；若在電腦端完成審核則靜默取消，若切換視窗、鎖定或離開電腦則立即補推，絕不漏審。",
                 "Defers only while Antigravity is the frontmost desktop window. Approving on desktop cancels silently; switching windows, locking, or stepping away pushes immediately.",
@@ -5649,7 +5825,10 @@ private fun DesktopApprovalStrategySubpageContent(
                 "ชะลอเฉพาะเมื่อหน้าต่าง Antigravity อยู่ด้านหน้าสุด หากอนุมัติบนคอมจะยกเลิกเงียบๆ และจะแจ้งเตือนมือถือทันทีเมื่อสลับหน้าต่าง ล็อกจอ หรือลุกออกจากเครื่อง",
                 "Sospende solo mentre Antigravity è la finestra desktop in primo piano. L'approvazione sul desktop annulla silenziosamente; cambiare finestra, bloccare o allontanarsi invia subito.",
                 "Odracza tylko, gdy Antigravity jest aktywnym oknem na komputerze. Zatwierdzenie na komputerze anuluje po cichu; zmiana okna, blokada lub odejście wysyła powiadomienie natychmiast.",
-                "يؤجّل التنبيه فقط أثناء كون Antigravity النافذة الأمامية. الموافقة على الحاسوب تلغي الإشعار بصمت؛ وتبديل النافذة أو القفل أو المغادرة يرسله فوراً."
+                "يؤجّل التنبيه فقط أثناء كون Antigravity النافذة الأمامية. الموافقة على الحاسوب تلغي الإشعار بصمت؛ وتبديل النافذة أو القفل أو المغادرة يرسله فوراً.",
+                "Відкладає лише поки Antigravity є активним вікном на комп’ютері. Схвалення на ПК тихо скасовує надсилання; зміна вікна, блокування чи відсутність одразу надсилають сповіщення.",
+                "משהה רק כש-Antigravity הוא החלון הקדמי במחשב. אישור במחשב מבטל בשקט; מעבר חלון, נעילה או התרחקות שולחים התראה מיידית.",
+                "Menangguhkan hanya semasa Antigravity ialah tetingkap desktop paling hadapan. Meluluskan di desktop membatalkan secara senyap; bertukar tetingkap, mengunci atau beredar akan menghantar pemberitahuan serta-merta."
             )
         ) {
             Column(
@@ -6400,6 +6579,9 @@ private fun FilesAndStorageSubpageContent(prefs: PreferencesManager) {
                             L10n.AppLang.IT -> if (cacheRetentionDays == 1) "1 giorno" else "$cacheRetentionDays giorni"
                             L10n.AppLang.PL -> if (cacheRetentionDays == 1) "1 dzień" else "$cacheRetentionDays dni"
                             L10n.AppLang.AR -> L10n.arPlural(cacheRetentionDays, "0 يوم", "يوم واحد", "يومان", "$cacheRetentionDays أيام", "$cacheRetentionDays يوماً", "$cacheRetentionDays يوم")
+                            L10n.AppLang.UK -> L10n.ukPlural(cacheRetentionDays, "день", "дні", "днів")
+                            L10n.AppLang.HE -> L10n.hePlural(cacheRetentionDays, "יום אחד", "יומיים", "$cacheRetentionDays ימים")
+                            L10n.AppLang.MS -> "$cacheRetentionDays hari"
                             L10n.AppLang.EN -> if (cacheRetentionDays == 1) "1 day" else "$cacheRetentionDays days"
                         }
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -6842,6 +7024,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduzione intelligente"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Inteligentne tłumaczenie"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "الترجمة الذكية"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Розумний переклад"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום חכם"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan Pintar"
         else -> "Smart Translation"
     }
     val titleToggleLabel = when (devLang.kind) {
@@ -6861,6 +7046,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduzione titoli chat"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczenie tytułów czatów"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة عناوين المحادثات"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Переклад заголовків чатів"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום כותרות שיחות"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan Tajuk Sembang"
         else -> "Conversation Title Translation"
     }
     val titleToggleSubtitle = when (devLang.kind) {
@@ -6880,6 +7068,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduce automaticamente in italiano i nuovi titoli in inglese"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Automatycznie tłumaczy angielskie tytuły nowych czatów na polski"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة العناوين الإنجليزية للمحادثات الجديدة تلقائياً إلى العربية"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Автопереклад нових англійських заголовків чатів українською"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום אוטומטי לעברית של כותרות באנגלית בשיחות חדשות"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemah automatik tajuk bahasa Inggeris sembang baharu ke Bahasa Melayu"
         else -> "Auto-translate new English titles into ${devLang.englishDisplayName}"
     }
     val chapterToggleLabel = when (devLang.kind) {
@@ -6899,6 +7090,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduzione capitoli struttura"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczenie rozdziałów spisu"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة فصول الفهرس"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Переклад розділів змісту"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום פרקי המתווה"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan Bab Rangka"
         else -> "Outline Chapter Translation"
     }
     val chapterToggleSubtitle = when (devLang.kind) {
@@ -6918,6 +7112,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduce in italiano i titoli dei capitoli in inglese aprendo la struttura"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczy angielskie tytuły rozdziałów na polski po otwarciu spisu"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة عناوين الفصول الإنجليزية إلى العربية عند فتح الفهرس"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Перекладає англійські заголовки розділів українською під час відкриття змісту"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום כותרות פרקים באנגלית לעברית בעת פתיחת המתווה"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemah tajuk bab bahasa Inggeris ke Bahasa Melayu apabila membuka rangka"
         else -> "Translate English chapter titles into ${devLang.englishDisplayName} when opening the outline"
     }
     val liveStatusToggleLabel = when (devLang.kind) {
@@ -6937,6 +7134,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduzione stato in tempo reale"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczenie statusu na żywo"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة الحالة المباشرة"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Переклад живого статусу"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום סטטוס בזמן אמת"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan Status Langsung"
         else -> "Live Status Translation"
     }
     val liveStatusToggleSubtitle = when (devLang.kind) {
@@ -6956,6 +7156,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduce in italiano lo stato attivo e le checklist dei passaggi"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczy bieżący status pracy i listy kroków na polski"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة حالة التنفيذ المباشرة وقوائم الخطوات إلى العربية"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Перекладає поточний статус виконання та списки кроків українською"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום סטטוס עבודה בזמן אמת ורשימות שלבים לעברית"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemah status kerja langsung dan senarai semak langkah ke Bahasa Melayu"
         else -> "Translate live working status and step checklists into ${devLang.englishDisplayName}"
     }
     val stepDetailToggleLabel = when (devLang.kind) {
@@ -6975,6 +7178,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduzione passaggi"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczenie kroków wykonania"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة خطوات التنفيذ"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Переклад кроків виконання"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום שלבי ביצוע"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan Langkah Pelaksanaan"
         else -> "Execution Step Translation"
     }
     val stepDetailToggleSubtitle = when (devLang.kind) {
@@ -6994,6 +7200,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduce in italiano i dettagli in inglese aprendo passaggi e ragionamenti"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczy angielskie szczegóły na polski po rozwinięciu kroków i przemyśleń"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة التفاصيل الإنجليزية إلى العربية عند توسيع الخطوات والأفكار"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Перекладає англійські деталі українською під час розгортання кроків і міркувань"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום פרטים באנגלית לעברית בעת הרחבת שלבים ותהליכי חשיבה"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemah butiran bahasa Inggeris ke Bahasa Melayu apabila mengembangkan langkah dan pemikiran"
         else -> "Translate English details into ${devLang.englishDisplayName} when expanding steps and thoughts"
     }
     val swarmToggleLabel = when (devLang.kind) {
@@ -7013,6 +7222,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduzione bacheca Swarm"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczenie tablicy Swarm"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة لوحة Swarm"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Переклад дошки Swarm"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום לוח Swarm"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan Papan Swarm"
         else -> "Swarm Board Translation"
     }
     val swarmToggleSubtitle = when (devLang.kind) {
@@ -7032,6 +7244,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "Traduce in italiano titoli, obiettivi, thread, stati e post della bacheca Swarm"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczy tytuły, cele, wątki, statusy i wpisy tablicy Swarm na polski"
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "ترجمة عناوين Swarm والأهداف والموضوعات والحالات ومنشورات اللوحة إلى العربية"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Перекладає заголовки, цілі, гілки, статуси та дописи дошки Swarm українською"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום כותרות, יעדים, שרשורים, סטטוסים ופרסומי לוח Swarm לעברית"
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemah tajuk, matlamat, bebenang, status dan hantaran papan Swarm ke Bahasa Melayu"
         else -> "Translate English swarm titles, goals, threads, statuses, and board posts into ${devLang.englishDisplayName}"
     }
     val translationSectionFooter = when (devLang.kind) {
@@ -7051,6 +7266,9 @@ private fun AIAssistSubpageContent(
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ITALIAN -> "La traduzione dei titoli si applica solo alle nuove chat senza modificare quelle esistenti. Le altre traduzioni sono solo per la visualizzazione."
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.POLISH -> "Tłumaczenie tytułów dotyczy tylko nowych czatów bez zmiany istniejących. Pozostałe tłumaczenia służą wyłącznie do wyświetlania."
         com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.ARABIC -> "تُطبَّق ترجمة العناوين على المحادثات الجديدة فقط دون تعديل السابقة. أما الترجمات الأخرى فللعرض فقط."
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.UKRAINIAN -> "Переклад заголовків застосовується лише до нових чатів без зміни наявних. Інші переклади призначені лише для відображення."
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.HEBREW -> "תרגום כותרות חל רק על שיחות חדשות מבלי לשנות קיימות. שאר התרגומים הם לתצוגה בלבד."
+        com.antigravity.mobile.data.service.DeviceTitleTargetLanguage.Kind.MALAY -> "Terjemahan tajuk hanya mengemas kini sembang baharu tanpa mengubah sembang sedia ada. Terjemahan lain hanya untuk paparan."
         else -> "Title translation overwrites new conversations going forward without modifying existing ones. Other translations are display-only."
     }
 
@@ -7082,6 +7300,9 @@ private fun AIAssistSubpageContent(
                         L10n.AppLang.IT -> "Sincronizzazione non riuscita. Verifica la connessione al gateway."
                         L10n.AppLang.PL -> "Synchronizacja nie powiodła się. Sprawdź połączenie z bramką."
                         L10n.AppLang.AR -> "فشلت المزامنة. تحقّق من الاتصال بالبوابة."
+                        L10n.AppLang.UK -> "Помилка синхронізації. Перевірте підключення до шлюзу."
+                        L10n.AppLang.HE -> "הסנכרון נכשל. בדוק את החיבור ל-Gateway."
+                        L10n.AppLang.MS -> "Penyegerakan gagal. Semak sambungan get laluan."
                         L10n.AppLang.ZH_HANT -> "同步失敗，請檢查閘道連線"
                         L10n.AppLang.ZH -> "同步失败，请检查网关连接"
                     }
@@ -7279,6 +7500,9 @@ private fun AIAssistSubpageContent(
                 L10n.AppLang.IT -> "Suggerimenti prompt"
                 L10n.AppLang.PL -> "Sugestie promptów"
                 L10n.AppLang.AR -> "اقتراحات الأوامر"
+                L10n.AppLang.UK -> "Підказки промптів"
+                L10n.AppLang.HE -> "הצעות פרומפטים"
+                L10n.AppLang.MS -> "Cadangan Prom"
                 L10n.AppLang.ZH_HANT -> "提示詞建議"
                 L10n.AppLang.ZH -> "提示词建议"
             },
@@ -7298,6 +7522,9 @@ private fun AIAssistSubpageContent(
                 L10n.AppLang.IT -> "Nascosto automaticamente in presenza di approvazioni, pulsanti Continua o una bozza."
                 L10n.AppLang.PL -> "Ukrywane automatycznie, gdy widoczne są zatwierdzenia, przyciski Kontynuuj lub wersja robocza."
                 L10n.AppLang.AR -> "يُخفى تلقائياً عند وجود بطاقات موافقة أو أزرار المتابعة أو نص مسودة."
+                L10n.AppLang.UK -> "Автоматично приховується за наявності схвалень, кнопок «Продовжити» або набраної чернетки."
+                L10n.AppLang.HE -> "מוסתר אוטומטית כשיש אישורים, כפתורי המשך או טקסט טיוטה."
+                L10n.AppLang.MS -> "Disembunyikan secara automatik apabila terdapat kelulusan, butang Teruskan atau teks draf."
                 L10n.AppLang.ZH_HANT -> "存在審核卡片、Proceed/Continue 按鈕或輸入框已有草稿時自動隱藏，避免打擾。"
                 L10n.AppLang.ZH -> "存在审批卡片、Proceed/Continue 按钮或输入框已有草稿时自动隐藏，避免打扰。"
             }
@@ -7326,6 +7553,9 @@ private fun AIAssistSubpageContent(
                         L10n.AppLang.IT -> "Suggerimenti prossimo prompt"
                         L10n.AppLang.PL -> "Sugestie kolejnego promptu"
                         L10n.AppLang.AR -> "اقتراح الأمر التالي"
+                        L10n.AppLang.UK -> "Підказки наступного кроку"
+                        L10n.AppLang.HE -> "הצעות לפרומפט הבא"
+                        L10n.AppLang.MS -> "Cadangan Prom Seterusnya"
                         L10n.AppLang.ZH_HANT -> "下一步提示詞建議"
                         L10n.AppLang.ZH -> "下一步提示词建议"
                     },
@@ -7345,6 +7575,9 @@ private fun AIAssistSubpageContent(
                         L10n.AppLang.IT -> "Prevede 1 breve suggerimento successivo dopo ogni risposta"
                         L10n.AppLang.PL -> "Przewiduje 1 zwięzłą podpowiedź po każdej odpowiedzi"
                         L10n.AppLang.AR -> "يقترح متابعة واحدة موجزة بعد كل رد"
+                        L10n.AppLang.UK -> "Пропонує 1 стисле продовження після кожної відповіді"
+                        L10n.AppLang.HE -> "חוזה הצעת המשך תמציתית אחת לאחר כל תגובה"
+                        L10n.AppLang.MS -> "Meramalkan 1 cadangan susulan ringkas selepas setiap giliran"
                         L10n.AppLang.ZH_HANT -> "每輪回覆完成後輕量預測 1 條建議膠囊"
                         L10n.AppLang.ZH -> "每轮回复完成后轻量预测 1 条建议胶囊"
                     },
@@ -7379,6 +7612,9 @@ private fun AIAssistSubpageContent(
                 L10n.AppLang.IT -> "Continuità sessioni lunghe"
                 L10n.AppLang.PL -> "Ciągłość długich sesji"
                 L10n.AppLang.AR -> "استمرارية الجلسات الطويلة"
+                L10n.AppLang.UK -> "Безперервність довгих сесій"
+                L10n.AppLang.HE -> "רציפות הפעלות ארוכות"
+                L10n.AppLang.MS -> "Kesinambungan Sesi Panjang"
                 L10n.AppLang.ZH_HANT -> "長對話防失憶"
                 L10n.AppLang.ZH -> "长会话防失忆"
             },
@@ -7398,6 +7634,9 @@ private fun AIAssistSubpageContent(
                 L10n.AppLang.IT -> "Registra un hook locale PreInvocation in ~/.gemini/config/hooks.json. Dopo /compact o la compattazione automatica, reinserisce una volta i turni recenti e i file modificati al turno successivo."
                 L10n.AppLang.PL -> "Rejestruje lokalny hook PreInvocation w ~/.gemini/config/hooks.json. Po /compact lub autokompakcji jednorazowo wstrzykuje ostatnie wypowiedzi i zmodyfikowane pliki w kolejnym kroku."
                 L10n.AppLang.AR -> "يسجّل PreInvocation hook محلياً في ~/.gemini/config/hooks.json. بعد /compact أو الضغط التلقائي، يُعيد حقن أحدث الجولات والملفات المعدّلة مرة واحدة في الجولة التالية."
+                L10n.AppLang.UK -> "Реєструє локальний PreInvocation-хук у ~/.gemini/config/hooks.json. Після /compact або автостиснення одноразово додає останні запити та змінені файли в наступному кроці."
+                L10n.AppLang.HE -> "רושם PreInvocation hook מקומי ב-~/.gemini/config/hooks.json. לאחר /compact או דחיסה אוטומטית, מזריק פעם אחת את הפניות האחרונות והקבצים שנערכו בתור הבא."
+                L10n.AppLang.MS -> "Mendaftarkan cangkuk PreInvocation tempatan dalam ~/.gemini/config/hooks.json. Selepas /compact atau pemadatan automatik, menyuntik semula giliran terkini dan fail yang diubah sekali pada giliran seterusnya."
                 L10n.AppLang.ZH_HANT -> "在本機 ~/.gemini/config/hooks.json 註冊輕量原生 Hook；觸發 /compact 或自動壓縮後，下一次呼叫前自動回填近期需求、變更檔案與未完成項（僅注入一次，不額外消耗模型呼叫）。"
                 L10n.AppLang.ZH -> "在本机 ~/.gemini/config/hooks.json 注册轻量原生 Hook；触发 /compact 或自动压缩后，下一次调用前自动回灌近期需求、改动文件与未完成项（仅注入一次，不额外消耗模型调用）。"
             }
@@ -7426,6 +7665,9 @@ private fun AIAssistSubpageContent(
                         L10n.AppLang.IT -> "Ripristina dopo compattazione"
                         L10n.AppLang.PL -> "Przywracaj po kompakcji"
                         L10n.AppLang.AR -> "استعادة السياق بعد الضغط"
+                        L10n.AppLang.UK -> "Автовідновлення після стиснення"
+                        L10n.AppLang.HE -> "שחזור הקשר לאחר דחיסה"
+                        L10n.AppLang.MS -> "Pulihkan Konteks Selepas Pemadatan"
                         L10n.AppLang.ZH_HANT -> "壓縮後自動回填上下文"
                         L10n.AppLang.ZH -> "压缩后自动回灌上下文"
                     },
@@ -7446,6 +7688,9 @@ private fun AIAssistSubpageContent(
                             L10n.AppLang.IT -> "Hook PreInvocation installato in hooks.json"
                             L10n.AppLang.PL -> "Hook PreInvocation zainstalowany w hooks.json"
                             L10n.AppLang.AR -> "تم تثبيت PreInvocation hook في hooks.json"
+                            L10n.AppLang.UK -> "PreInvocation-хук встановлено у hooks.json"
+                            L10n.AppLang.HE -> "PreInvocation hook מותקן ב-hooks.json"
+                            L10n.AppLang.MS -> "Cangkuk PreInvocation dipasang dalam hooks.json"
                             L10n.AppLang.ZH_HANT -> "已在本機 hooks.json 註冊生效"
                             L10n.AppLang.ZH -> "已在本机 hooks.json 注册生效"
                         }
@@ -7465,6 +7710,9 @@ private fun AIAssistSubpageContent(
                             L10n.AppLang.IT -> "Conserva l'intento recente e i file modificati dopo la compattazione"
                             L10n.AppLang.PL -> "Zachowuje ostatni cel i edytowane pliki po kompakcji"
                             L10n.AppLang.AR -> "يحفظ الهدف الأخير والملفات المعدّلة بعد الضغط"
+                            L10n.AppLang.UK -> "Зберігає останню мету та змінені файли після стиснення"
+                            L10n.AppLang.HE -> "שומר את הכוונה האחרונה והקבצים שנערכו לאחר דחיסה"
+                            L10n.AppLang.MS -> "Mengekalkan tujuan terkini & fail yang disunting selepas pemadatan"
                             L10n.AppLang.ZH_HANT -> "壓縮後保留近期上下文與編輯檔案要點"
                             L10n.AppLang.ZH -> "压缩后保留近期上下文与编辑文件要点"
                         }
@@ -7500,6 +7748,9 @@ private fun AIAssistSubpageContent(
                 L10n.AppLang.IT -> "Canale di inferenza"
                 L10n.AppLang.PL -> "Kanał wnioskowania"
                 L10n.AppLang.AR -> "قناة الاستدلال"
+                L10n.AppLang.UK -> "Канал інференсу"
+                L10n.AppLang.HE -> "ערוץ הסקה"
+                L10n.AppLang.MS -> "Saluran Inferens"
                 L10n.AppLang.ZH_HANT -> "推論通道"
                 L10n.AppLang.ZH -> "推理通道"
             },
@@ -7520,6 +7771,9 @@ private fun AIAssistSubpageContent(
                     L10n.AppLang.IT -> "In uso il tuo motore API personalizzato (${status.modelName.ifBlank { "Personalizzata" }}). Funziona tramite il gateway locale senza consumare quota Antigravity."
                     L10n.AppLang.PL -> "Używany jest własny silnik API (${status.modelName.ifBlank { "Własne" }}). Działa przez lokalną bramkę bez zużywania limitu Antigravity."
                     L10n.AppLang.AR -> "يتم استخدام محرك API المخصّص لديك (${status.modelName.ifBlank { "مخصّص" }}). يعمل عبر البوابة المحلية دون استهلاك حصة Antigravity."
+                    L10n.AppLang.UK -> "Використовується ваш власний API (${status.modelName.ifBlank { "Власний" }}). Працює через локальний шлюз без витрати квоти Antigravity."
+                    L10n.AppLang.HE -> "נעשה שימוש במנוע ה-API המותאם שלך (${status.modelName.ifBlank { "מותאם" }}). פועל דרך ה-Gateway המקומי ללא צריכת מכסת Antigravity."
+                    L10n.AppLang.MS -> "Menggunakan enjin API tersuai anda (${status.modelName.ifBlank { "Tersuai" }}). Dijalankan melalui get laluan tempatan tanpa menggunakan kuota Antigravity."
                     L10n.AppLang.ZH_HANT -> "目前已切換至自訂 API 通道（${status.modelName.ifBlank { "自訂引擎" }}），由本機閘道直連執行，不佔用 Antigravity 額度。"
                     L10n.AppLang.ZH -> "当前已切换至自有 API 通道（${status.modelName.ifBlank { "自定义引擎" }}），由本机网关直连执行，不占用 Antigravity 额度。"
                 }
@@ -7539,6 +7793,9 @@ private fun AIAssistSubpageContent(
                     L10n.AppLang.IT -> "Questa versione di Antigravity non supporta GetModelResponse nativo. Tocca sopra per configurare la tua API key."
                     L10n.AppLang.PL -> "Ta wersja Antigravity nie obsługuje natywnego GetModelResponse. Stuknij powyżej, aby skonfigurować własny klucz API."
                     L10n.AppLang.AR -> "لا يدعم إصدار Antigravity هذا GetModelResponse المدمج. اضغط أعلاه لإعداد مفتاح API الخاص بك."
+                    L10n.AppLang.UK -> "Ця версія Antigravity не підтримує вбудований GetModelResponse. Натисніть вище, щоб налаштувати власний API-ключ."
+                    L10n.AppLang.HE -> "גרסת Antigravity זו אינה תומכת ב-GetModelResponse מובנה. הקש למעלה כדי להגדיר מפתח API משלך."
+                    L10n.AppLang.MS -> "Versi Antigravity ini tidak menyokong GetModelResponse terbina dalam. Ketik di atas untuk mengkonfigurasi kunci API anda sendiri."
                     L10n.AppLang.ZH_HANT -> "目前 Antigravity 版本不支援原生 GetModelResponse，可點進上方切換自訂 API Key。"
                     L10n.AppLang.ZH -> "当前 Antigravity 版本不支持原生 GetModelResponse，可点进上方切换自有 API Key。"
                 }
@@ -7558,6 +7815,9 @@ private fun AIAssistSubpageContent(
                     L10n.AppLang.IT -> "Usa in modo predefinito un motore API compatibile OpenAI (con la tua API key). Sopra puoi anche passare a Gemini, Anthropic o Antigravity integrato."
                     L10n.AppLang.PL -> "Domyślnie używa własnego silnika API zgodnego z OpenAI (wymaga własnego klucza API). Powyżej możesz też przełączyć na Gemini, Anthropic lub wbudowany Antigravity."
                     L10n.AppLang.AR -> "يستخدم افتراضياً محرك API مخصّصاً متوافقاً مع OpenAI (أضف مفتاح API الخاص بك). يمكنك أيضاً التبديل إلى Gemini أو Anthropic أو المدمج في Antigravity أعلاه."
+                    L10n.AppLang.UK -> "Типово використовується власний OpenAI-сумісний API (вкажіть свій API-ключ). Вище також можна перемкнутися на Gemini, Anthropic або вбудований Antigravity."
+                    L10n.AppLang.HE -> "ברירת המחדל היא מנוע API מותאם תואם OpenAI (עם מפתח ה-API שלך). למעלה ניתן לעבור גם ל-Gemini,‏ Anthropic או Antigravity מובנה."
+                    L10n.AppLang.MS -> "Secara lalai menggunakan enjin API tersuai serasi OpenAI (gunakan kunci API anda sendiri). Anda juga boleh bertukar ke Gemini, Anthropic atau Antigravity Terbina Dalam di atas."
                     L10n.AppLang.ZH_HANT -> "預設使用自訂 OpenAI 相容 API 通道（請設定自有 API Key）；也可點進上方切換 Gemini、Anthropic 或 Antigravity 內建通道。"
                     L10n.AppLang.ZH -> "默认使用自定义 OpenAI 兼容 API 通道（请配置自有 API Key）；也可点进上方切换 Gemini、Anthropic 或 Antigravity 内置通道。"
                 }
@@ -7598,6 +7858,9 @@ private fun AIAssistSubpageContent(
                             L10n.AppLang.IT -> "Motore di traduzione"
                             L10n.AppLang.PL -> "Silnik tłumaczenia"
                             L10n.AppLang.AR -> "محرك الترجمة"
+                            L10n.AppLang.UK -> "Рушій перекладу"
+                            L10n.AppLang.HE -> "מנוע תרגום"
+                            L10n.AppLang.MS -> "Enjin Terjemahan"
                             L10n.AppLang.ZH_HANT -> "翻譯推理通道"
                             L10n.AppLang.ZH -> "翻译推理通道"
                         },
@@ -7658,6 +7921,9 @@ private fun AIAssistSubpageContent(
                             L10n.AppLang.IT -> "Motore suggerimenti"
                             L10n.AppLang.PL -> "Silnik podpowiedzi"
                             L10n.AppLang.AR -> "محرك الاقتراحات"
+                            L10n.AppLang.UK -> "Рушій підказок"
+                            L10n.AppLang.HE -> "מנוע הצעות"
+                            L10n.AppLang.MS -> "Enjin Cadangan"
                             L10n.AppLang.ZH_HANT -> "提示詞建議通道"
                             L10n.AppLang.ZH -> "提示词建议通道"
                         },
@@ -7718,6 +7984,9 @@ private fun AIAssistSubpageContent(
                             L10n.AppLang.IT -> "Log di traduzione e diagnostica"
                             L10n.AppLang.PL -> "Logi tłumaczeń i diagnostyki"
                             L10n.AppLang.AR -> "سجلات الترجمة والتشخيص"
+                            L10n.AppLang.UK -> "Логи перекладу й діагностики"
+                            L10n.AppLang.HE -> "יומני תרגום ואבחון"
+                            L10n.AppLang.MS -> "Log Terjemahan & Diagnostik"
                             L10n.AppLang.ZH_HANT -> "翻譯日誌與模組診斷"
                             L10n.AppLang.ZH -> "翻译日志与模块诊断"
                         },
@@ -7801,7 +8070,7 @@ private fun AIAssistEngineSubpageContent(
     val haptic = rememberHaptic()
     val scope = rememberCoroutineScope()
 
-    fun t17(
+    fun t20(
         zh: String,
         zhHant: String,
         en: String,
@@ -7818,7 +8087,10 @@ private fun AIAssistEngineSubpageContent(
         th: String,
         it: String,
         pl: String,
-        ar: String
+        ar: String,
+        uk: String,
+        he: String,
+        ms: String
     ): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
@@ -7835,6 +8107,9 @@ private fun AIAssistEngineSubpageContent(
         L10n.AppLang.IT -> it
         L10n.AppLang.PL -> pl
         L10n.AppLang.AR -> ar
+        L10n.AppLang.UK -> uk
+        L10n.AppLang.HE -> he
+        L10n.AppLang.MS -> ms
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -7847,7 +8122,7 @@ private fun AIAssistEngineSubpageContent(
             listOf(
                 com.antigravity.mobile.data.service.AIAssistProviderSpec(
                     id = "inherit",
-                    name = t17("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従", "Çeviri Kanalını İzle", "Theo kênh dịch", "번역 엔진 따르기", "Seguir Motor de Tradução", "Как движок перевода", "Seguir motor de traducción", "Wie Übersetzungs-Engine", "Suivre le moteur de traduction", "Ikuti Mesin Terjemahan", "ใช้ตามเอ็นจินแปลภาษา", "Segui motore di traduzione", "Jak silnik tłumaczenia", "تبعاً لمحرك الترجمة"),
+                    name = t20("跟随翻译通道", "跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従", "Çeviri Kanalını İzle", "Theo kênh dịch", "번역 엔진 따르기", "Seguir Motor de Tradução", "Как движок перевода", "Seguir motor de traducción", "Wie Übersetzungs-Engine", "Suivre le moteur de traduction", "Ikuti Mesin Terjemahan", "ใช้ตามเอ็นจินแปลภาษา", "Segui motore di traduzione", "Jak silnik tłumaczenia", "تبعاً لمحرك الترجمة", "Як рушій перекладу", "עקוב אחר מנוע התרגום", "Ikut Enjin Terjemahan"),
                     requiresApiKey = false
                 )
             ) + baseProviders
@@ -7968,19 +8243,19 @@ private fun AIAssistEngineSubpageContent(
                     feedbackOk = updated.testOk
                     feedbackLatencyMs = updated.testLatencyMs
                     feedbackMsg = updated.testMessage.ifBlank {
-                        if (updated.testOk) t17("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı", "Kiểm tra kết nối thành công", "연결 테스트 성공", "Conexão verificada", "Соединение проверено", "Conexión verificada", "Verbindung erfolgreich", "Connexion vérifiée", "Koneksi terverifikasi", "ทดสอบการเชื่อมต่อสำเร็จ", "Connessione verificata", "Połączenie zweryfikowane", "تم التحقق من الاتصال")
-                        else t17("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız", "Kiểm tra kết nối thất bại", "연결 테스트 실패", "Falha no teste de conexão", "Ошибка проверки соединения", "Error en la prueba de conexión", "Verbindungstest fehlgeschlagen", "Échec du test de connexion", "Tes koneksi gagal", "ทดสอบการเชื่อมต่อไม่สำเร็จ", "Test di connessione non riuscito", "Test połączenia nie powiódł się", "فشل اختبار الاتصال")
+                        if (updated.testOk) t20("连接测试成功", "連線測試成功", "Connection verified", "接続テストに成功しました", "Bağlantı doğrulandı", "Kiểm tra kết nối thành công", "연결 테스트 성공", "Conexão verificada", "Соединение проверено", "Conexión verificada", "Verbindung erfolgreich", "Connexion vérifiée", "Koneksi terverifikasi", "ทดสอบการเชื่อมต่อสำเร็จ", "Connessione verificata", "Połączenie zweryfikowane", "تم التحقق من الاتصال", "З’єднання перевірено", "החיבור אומת", "Sambungan disahkan")
+                        else t20("连接测试失败", "連線測試失敗", "Connection test failed", "接続テストに失敗しました", "Bağlantı testi başarısız", "Kiểm tra kết nối thất bại", "연결 테스트 실패", "Falha no teste de conexão", "Ошибка проверки соединения", "Error en la prueba de conexión", "Verbindungstest fehlgeschlagen", "Échec du test de connexion", "Tes koneksi gagal", "ทดสอบการเชื่อมต่อไม่สำเร็จ", "Test di connessione non riuscito", "Test połączenia nie powiódł się", "فشل اختبار الاتصال", "Помилка перевірки з’єднання", "בדיקת החיבור נכשלה", "Ujian sambungan gagal")
                     }
                 } else {
                     feedbackOk = true
                     feedbackLatencyMs = 0L
-                    feedbackMsg = t17("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi", "Đã lưu vào Gateway cục bộ", "로컬 게이트웨이에 저장됨", "Salvo no gateway local", "Сохранено на локальном шлюзе", "Guardado en el gateway local", "Im lokalen Gateway gespeichert", "Enregistré sur le gateway local", "Disimpan ke gateway lokal", "บันทึกไปยังเกตเวย์ในเครื่องแล้ว", "Salvato sul gateway locale", "Zapisano w lokalnej bramce", "تم الحفظ على البوابة المحلية")
+                    feedbackMsg = t20("配置已保存到本机网关", "設定已儲存至本機閘道", "Saved to local gateway", "ローカルゲートウェイに保存しました", "Yerel ağ geçidine kaydedildi", "Đã lưu vào Gateway cục bộ", "로컬 게이트웨이에 저장됨", "Salvo no gateway local", "Сохранено на локальном шлюзе", "Guardado en el gateway local", "Im lokalen Gateway gespeichert", "Enregistré sur le gateway local", "Disimpan ke gateway lokal", "บันทึกไปยังเกตเวย์ในเครื่องแล้ว", "Salvato sul gateway locale", "Zapisano w lokalnej bramce", "تم الحفظ على البوابة المحلية", "Збережено на локальному шлюзі", "נשמר ב-Gateway המקומי", "Disimpan ke get laluan tempatan")
                 }
             } else {
                 feedbackOk = false
                 feedbackLatencyMs = 0L
                 feedbackMsg = res?.exceptionOrNull()?.message
-                    ?: t17("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.", "Lưu thất bại. Hãy kiểm tra kết nối Gateway.", "저장 실패. 게이트웨이 연결을 확인해 주세요.", "Falha ao salvar. Verifique a conexão com o gateway.", "Ошибка сохранения. Проверьте подключение к шлюзу.", "Error al guardar. Verifica la conexión con el gateway.", "Speichern fehlgeschlagen. Gateway-Verbindung prüfen.", "Échec de l'enregistrement. Vérifiez la connexion au gateway.", "Gagal menyimpan. Periksa koneksi gateway.", "บันทึกไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อเกตเวย์", "Salvataggio non riuscito. Verifica la connessione al gateway.", "Nie udało się zapisać. Sprawdź połączenie z bramką.", "فشل الحفظ. تحقّق من الاتصال بالبوابة.")
+                    ?: t20("保存失败，请检查网关连接", "儲存失敗，請檢查閘道連線", "Save failed. Check gateway connection.", "保存に失敗しました。ゲートウェイ接続を確認してください。", "Kaydetme başarısız. Ağ geçidi bağlantısını kontrol edin.", "Lưu thất bại. Hãy kiểm tra kết nối Gateway.", "저장 실패. 게이트웨이 연결을 확인해 주세요.", "Falha ao salvar. Verifique a conexão com o gateway.", "Ошибка сохранения. Проверьте подключение к шлюзу.", "Error al guardar. Verifica la conexión con el gateway.", "Speichern fehlgeschlagen. Gateway-Verbindung prüfen.", "Échec de l'enregistrement. Vérifiez la connexion au gateway.", "Gagal menyimpan. Periksa koneksi gateway.", "บันทึกไม่สำเร็จ โปรดตรวจสอบการเชื่อมต่อเกตเวย์", "Salvataggio non riuscito. Verifica la connessione al gateway.", "Nie udało się zapisać. Sprawdź połączenie z bramką.", "فشل الحفظ. تحقّق من الاتصال بالبوابة.", "Помилка збереження. Перевірте підключення до шлюзу.", "השמירה נכשלה. בדוק את החיבור ל-Gateway.", "Gagal menyimpan. Semak sambungan get laluan.")
             }
         }
     }
@@ -8014,7 +8289,7 @@ private fun AIAssistEngineSubpageContent(
                     if (data.error.isNotBlank()) {
                         remoteModelsError = data.error
                     } else if (data.models.isEmpty()) {
-                        remoteModelsError = t17("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした", "Kullanılabilir model döndürülmedi", "Không có mô hình nào được trả về", "사용 가능한 모델이 없어요", "Nenhum modelo retornado", "Модели не найдены", "No se devolvieron modelos", "Keine Modelle erhalten", "Aucun modèle renvoyé", "Tidak ada model yang dikembalikan", "ไม่พบโมเดลที่ใช้งานได้", "Nessun modello restituito", "Nie zwrócono żadnych modeli", "لم تُرجع أي نماذج")
+                        remoteModelsError = t20("未获取到可用模型", "未取得可用模型", "No models returned", "利用可能なモデルが見つかりませんでした", "Kullanılabilir model döndürülmedi", "Không có mô hình nào được trả về", "사용 가능한 모델이 없어요", "Nenhum modelo retornado", "Модели не найдены", "No se devolvieron modelos", "Keine Modelle erhalten", "Aucun modèle renvoyé", "Tidak ada model yang dikembalikan", "ไม่พบโมเดลที่ใช้งานได้", "Nessun modello restituito", "Nie zwrócono żadnych modeli", "لم تُرجع أي نماذج", "Моделі не знайдено", "לא הוחזרו מודלים", "Tiada model dikembalikan")
                     } else if (openPickerOnSuccess) {
                         remoteModelSearch = ""
                         showRemoteModelsDialog = true
@@ -8022,7 +8297,7 @@ private fun AIAssistEngineSubpageContent(
                 }
             } else {
                 remoteModelsError = res?.exceptionOrNull()?.message
-                    ?: t17("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました", "Model listesi alınamadı", "Không thể tải danh sách mô hình", "모델 목록을 불러오지 못했어요", "Falha ao buscar modelos", "Не удалось загрузить модели", "Error al obtener modelos", "Modelle konnten nicht geladen werden", "Échec du chargement des modèles", "Gagal memuat daftar model", "ดึงรายการโมเดลไม่สำเร็จ", "Impossibile caricare i modelli", "Nie udało się pobrać modeli", "تعذّر جلب النماذج")
+                    ?: t20("拉取模型列表失败", "取得模型清單失敗", "Failed to fetch models", "モデル一覧の取得に失敗しました", "Model listesi alınamadı", "Không thể tải danh sách mô hình", "모델 목록을 불러오지 못했어요", "Falha ao buscar modelos", "Не удалось загрузить модели", "Error al obtener modelos", "Modelle konnten nicht geladen werden", "Échec du chargement des modèles", "Gagal memuat daftar model", "ดึงรายการโมเดลไม่สำเร็จ", "Impossibile caricare i modelli", "Nie udało się pobrać modeli", "تعذّر جلب النماذج", "Не вдалося отримати список моделей", "טעינת המודלים נכשלה", "Gagal mendapatkan senarai model")
             }
         }
     }
@@ -8041,8 +8316,8 @@ private fun AIAssistEngineSubpageContent(
         ) {
         // Section 1: Provider protocol selection (draft-only on tap, zero auto-POST)
         SettingsSection(
-            title = t17("服务商协议", "服務商協定", "Provider Protocol", "プロバイダー方式", "Sağlayıcı Protokolü", "Giao thức nhà cung cấp", "공급자 프로토콜", "Protocolo do Provedor", "Протокол провайдера", "Protocolo del proveedor", "Anbieter-Protokoll", "Protocole du fournisseur", "Protokol Penyedia", "โปรโตคอลผู้ให้บริการ", "Protocollo provider", "Protokół dostawcy", "بروتوكول المزوّد"),
-            footer = t17(
+            title = t20("服务商协议", "服務商協定", "Provider Protocol", "プロバイダー方式", "Sağlayıcı Protokolü", "Giao thức nhà cung cấp", "공급자 프로토콜", "Protocolo do Provedor", "Протокол провайдера", "Protocolo del proveedor", "Anbieter-Protokoll", "Protocole du fournisseur", "Protokol Penyedia", "โปรโตคอลผู้ให้บริการ", "Protocollo provider", "Protokół dostawcy", "بروتوكول المزوّد", "Протокол провайдера", "פרוטוקול ספק", "Protokol Pembekal"),
+            footer = t20(
                 "切换服务商仅编辑草稿，不会自动覆盖网关配置；确认后点击下方按钮保存生效。",
                 "切換服務商僅編輯草稿，不會自動覆蓋閘道設定；確認後點擊下方按鈕儲存生效。",
                 "Switching providers only edits your local draft and never auto-saves. Tap Save below to apply.",
@@ -8059,7 +8334,10 @@ private fun AIAssistEngineSubpageContent(
                 "การเปลี่ยนผู้ให้บริการจะแก้เฉพาะฉบับร่างในเครื่องโดยไม่บันทึกอัตโนมัติ แตะบันทึกด้านล่างเพื่อใช้งาน",
                 "Cambiare provider modifica solo la bozza locale senza salvare automaticamente. Tocca Salva sotto per applicare.",
                 "Zmiana dostawcy edytuje tylko lokalną wersję roboczą bez autozapisu. Stuknij Zapisz poniżej, aby zastosować.",
-                "يعدّل تبديل المزوّد المسودة المحلية فقط دون حفظ تلقائي. اضغط «حفظ» أدناه للتطبيق."
+                "يعدّل تبديل المزوّد المسودة المحلية فقط دون حفظ تلقائي. اضغط «حفظ» أدناه للتطبيق.",
+                "Зміна провайдера редагує лише локальну чернетку без автозбереження. Натисніть «Зберегти» нижче, щоб застосувати.",
+                "החלפת ספק עורכת רק את הטיוטה המקומית ללא שמירה אוטומטית. הקש על שמירה למטה להחלה.",
+                "Menukar pembekal hanya menyunting draf tempatan dan tidak disimpan automatik. Ketik Simpan di bawah untuk gunakan."
             )
         ) {
             Column(
@@ -8118,7 +8396,7 @@ private fun AIAssistEngineSubpageContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = t17("当前生效模型", "目前生效模型", "Active Model", "有効なモデル", "Etkin Model", "Mô hình đang dùng", "활성 모델", "Modelo Ativo", "Активная модель", "Modelo activo", "Aktives Modell", "Modèle actif", "Model Aktif", "โมเดลที่ใช้งาน", "Modello attivo", "Aktywny model", "النموذج النشط"),
+                        text = t20("当前生效模型", "目前生效模型", "Active Model", "有効なモデル", "Etkin Model", "Mô hình đang dùng", "활성 모델", "Modelo Ativo", "Активная модель", "Modelo activo", "Aktives Modell", "Modèle actif", "Model Aktif", "โมเดลที่ใช้งาน", "Modello attivo", "Aktywny model", "النموذج النشط", "Активна модель", "מודל פעיל", "Model Aktif"),
                         color = colors.textSecondary,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -8145,7 +8423,7 @@ private fun AIAssistEngineSubpageContent(
         // Amber notice explaining GetModelResponse RPC & minor quota usage when Antigravity Built-in is selected
         if (draftMode == "builtin") {
             val builtinNotice = currentProvider.notice.trim().ifBlank {
-                t17(
+                t20(
                     "说明：Antigravity 内置引擎通过本地 language_server 的 GetModelResponse RPC 调用轻量模型执行翻译/推理，会消耗少量 Antigravity 订阅额度。如果您担心额度或账号风控风险，建议选择 OpenAI 兼容、Gemini 或 Anthropic 等自定义推理/翻译引擎。",
                     "說明：Antigravity 內建引擎透過本機 language_server 的 GetModelResponse RPC 呼叫輕量模型執行翻譯／推論，會消耗少量 Antigravity 訂閱額度。如果您擔心額度或帳號風控風險，建議改選 OpenAI 相容、Gemini 或 Anthropic 等自訂推論／翻譯引擎。",
                     "Note: Antigravity Built-in calls a lightweight model via the local language_server GetModelResponse RPC and consumes a small amount of your Antigravity subscription quota. If you prefer to avoid quota usage or account risk, choose a custom OpenAI-compatible, Gemini, or Anthropic engine instead.",
@@ -8162,7 +8440,10 @@ private fun AIAssistEngineSubpageContent(
                     "หมายเหตุ: เอ็นจินในตัว Antigravity เรียกโมเดลขนาดเล็กผ่าน RPC GetModelResponse ของ language_server ในเครื่อง และใช้โควตาสมาชิก Antigravity เล็กน้อย หากไม่ต้องการใช้โควตา แนะนำให้เลือกเอ็นจินกำหนดเองแบบ OpenAI-compatible, Gemini หรือ Anthropic แทน",
                     "Nota: Antigravity integrato chiama un modello leggero tramite l'RPC locale GetModelResponse di language_server e consuma una piccola parte della quota del tuo abbonamento Antigravity. Se preferisci evitare consumi di quota, scegli un motore personalizzato compatibile con OpenAI, Gemini o Anthropic.",
                     "Uwaga: wbudowany silnik Antigravity wywołuje lekki model przez lokalne RPC GetModelResponse w language_server i zużywa niewielką część limitu subskrypcji Antigravity. Jeśli wolisz uniknąć zużycia limitu, wybierz własny silnik zgodny z OpenAI, Gemini lub Anthropic.",
-                    "ملاحظة: يستدعي محرك Antigravity المدمج نموذجاً خفيفاً عبر GetModelResponse RPC المحلي في language_server ويستهلك قدراً بسيطاً من حصة اشتراك Antigravity. إذا فضّلت تجنّب استهلاك الحصة، اختر محركاً مخصّصاً متوافقاً مع OpenAI أو Gemini أو Anthropic."
+                    "ملاحظة: يستدعي محرك Antigravity المدمج نموذجاً خفيفاً عبر GetModelResponse RPC المحلي في language_server ويستهلك قدراً بسيطاً من حصة اشتراك Antigravity. إذا فضّلت تجنّب استهلاك الحصة، اختر محركاً مخصّصاً متوافقاً مع OpenAI أو Gemini أو Anthropic.",
+                    "Примітка: вбудований рушій Antigravity викликає легку модель через локальний RPC GetModelResponse у language_server і витрачає невелику частину квоти Antigravity. Якщо хочете уникнути витрати квоти, виберіть власний OpenAI-сумісний рушій, Gemini або Anthropic.",
+                    "הערה: מנוע Antigravity המובנה קורא למודל קל דרך GetModelResponse RPC המקומי ב-language_server וצורך חלק קטן ממכסת Antigravity שלך. אם תעדיף להימנע מצריכת מכסה, בחר במנוע מותאם תואם OpenAI,‏ Gemini או Anthropic.",
+                    "Nota: Enjin Terbina Dalam Antigravity memanggil model ringan melalui RPC GetModelResponse tempatan pada language_server dan menggunakan sedikit kuota langganan Antigravity anda. Jika anda mahu mengelakkan penggunaan kuota, pilih enjin tersuai serasi OpenAI, Gemini atau Anthropic."
                 )
             }
             Row(
@@ -8230,9 +8511,9 @@ private fun AIAssistEngineSubpageContent(
                 }
                 Text(
                     text = if (isNextPromptTarget && draftMode == "inherit") {
-                        t17("恢复跟随翻译通道", "恢復跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従する", "Çeviri Motorunu İzle", "Theo công cụ dịch", "번역 엔진 따르기", "Seguir Motor de Tradução", "Использовать движок перевода", "Seguir motor de traducción", "Übersetzungs-Engine folgen", "Suivre le moteur de traduction", "Ikuti Mesin Terjemahan", "ใช้ตามเอ็นจินแปลภาษา", "Segui motore di traduzione", "Użyj silnika tłumaczenia", "تبعاً لمحرك الترجمة")
+                        t20("恢复跟随翻译通道", "恢復跟隨翻譯通道", "Follow Translation Engine", "翻訳エンジンに追従する", "Çeviri Motorunu İzle", "Theo công cụ dịch", "번역 엔진 따르기", "Seguir Motor de Tradução", "Использовать движок перевода", "Seguir motor de traducción", "Übersetzungs-Engine folgen", "Suivre le moteur de traduction", "Ikuti Mesin Terjemahan", "ใช้ตามเอ็นจินแปลภาษา", "Segui motore di traduzione", "Użyj silnika tłumaczenia", "تبعاً لمحرك الترجمة", "Використовувати рушій перекладу", "עקוב אחר מנוע התרגום", "Ikut Enjin Terjemahan")
                     } else {
-                        t17("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する", "Antigravity Dahili Kullan", "Dùng Tích hợp Antigravity", "Antigravity 내장 사용", "Usar Integrado Antigravity", "Встроенный Antigravity", "Usar integrado de Antigravity", "Antigravity integriert nutzen", "Utiliser Antigravity intégré", "Gunakan Bawaan Antigravity", "ใช้ Antigravity ในตัว", "Usa Antigravity integrato", "Użyj wbudowanego Antigravity", "استخدام المدمج في Antigravity")
+                        t20("切换为 Antigravity 内置通道", "切換為 Antigravity 內建通道", "Use Antigravity Built-in", "Antigravity 内蔵を使用する", "Antigravity Dahili Kullan", "Dùng Tích hợp Antigravity", "Antigravity 내장 사용", "Usar Integrado Antigravity", "Встроенный Antigravity", "Usar integrado de Antigravity", "Antigravity integriert nutzen", "Utiliser Antigravity intégré", "Gunakan Bawaan Antigravity", "ใช้ Antigravity ในตัว", "Usa Antigravity integrato", "Użyj wbudowanego Antigravity", "استخدام المدمج في Antigravity", "Вбудований Antigravity", "שימוש ב-Antigravity מובנה", "Guna Antigravity Terbina Dalam")
                     },
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.SemiBold
@@ -8245,7 +8526,7 @@ private fun AIAssistEngineSubpageContent(
             if (currentProvider.endpointPresets.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = t17("常用接口预设", "常用端點預設", "Endpoint Presets", "エンドポイントプリセット", "Uç Nokta Ön Ayarları", "Mẫu điểm cuối", "엔드포인트 프리셋", "Predefinições de Endpoint", "Пресеты эндпоинтов", "Preajustes de endpoint", "Endpoint-Vorlagen", "Préréglages d'endpoint", "Preset Endpoint", "พรีเซ็ตปลายทาง", "Preset endpoint", "Presety endpointów", "إعدادات نقاط النهاية الجاهزة"),
+                        text = t20("常用接口预设", "常用端點預設", "Endpoint Presets", "エンドポイントプリセット", "Uç Nokta Ön Ayarları", "Mẫu điểm cuối", "엔드포인트 프리셋", "Predefinições de Endpoint", "Пресеты эндпоинтов", "Preajustes de endpoint", "Endpoint-Vorlagen", "Préréglages d'endpoint", "Preset Endpoint", "พรีเซ็ตปลายทาง", "Preset endpoint", "Presety endpointów", "إعدادات نقاط النهاية الجاهزة", "Пресети ендпойнтів", "תבניות נקודות קצה", "Pratetap Titik Akhir"),
                         color = colors.textSecondary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
@@ -8304,8 +8585,8 @@ private fun AIAssistEngineSubpageContent(
             }
 
             SettingsSection(
-                title = t17("凭据与接口", "憑證與端點", "Credentials & Endpoint", "認証情報とエンドポイント", "Kimlik Bilgileri ve Uç Nokta", "Thông tin xác thực & Điểm cuối", "자격 증명 및 엔드포인트", "Credenciais e Endpoint", "Учётные данные и эндпоинт", "Credenciales y endpoint", "Zugangsdaten & Endpoint", "Identifiants et endpoint", "Kredensial & Endpoint", "ข้อมูลยืนยันและปลายทาง", "Credenziali ed endpoint", "Dane dostępowe i endpoint", "بيانات الاعتماد ونقطة النهاية"),
-                footer = t17(
+                title = t20("凭据与接口", "憑證與端點", "Credentials & Endpoint", "認証情報とエンドポイント", "Kimlik Bilgileri ve Uç Nokta", "Thông tin xác thực & Điểm cuối", "자격 증명 및 엔드포인트", "Credenciais e Endpoint", "Учётные данные и эндпоинт", "Credenciales y endpoint", "Zugangsdaten & Endpoint", "Identifiants et endpoint", "Kredensial & Endpoint", "ข้อมูลยืนยันและปลายทาง", "Credenziali ed endpoint", "Dane dostępowe i endpoint", "بيانات الاعتماد ونقطة النهاية", "Облікові дані та ендпойнт", "אישורים ונקודת קצה", "Kelayakan & Titik Akhir"),
+                footer = t20(
                     "API Key 仅保存在本机网关配置文件（~/.multigravity/ai_assist_prefs.json，权限 0600），按服务商与域名隔离存储且不回传明文；切换服务商或地址后需重新配置对应凭据。",
                     "API Key 僅儲存在本機閘道設定檔（~/.multigravity/ai_assist_prefs.json，權限 0600），依服務商與網域隔離儲存且不回傳明文；切換服務商或位址後需重新設定對應憑證。",
                     "API keys are stored only in your local gateway file (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolated per provider & host, and never echoed in cleartext.",
@@ -8322,7 +8603,10 @@ private fun AIAssistEngineSubpageContent(
                     "API key จะเก็บไว้เฉพาะในไฟล์เกตเวย์ในเครื่อง (~/.multigravity/ai_assist_prefs.json, chmod 0600) แยกตามผู้ให้บริการและโฮสต์ โดยไม่ส่งคืนเป็นข้อความธรรมดา",
                     "Le API key sono salvate solo nel file locale del gateway (~/.multigravity/ai_assist_prefs.json, chmod 0600), isolate per provider e host, e mai restituite in chiaro.",
                     "Klucze API są zapisywane wyłącznie w lokalnym pliku bramki (~/.multigravity/ai_assist_prefs.json, chmod 0600), osobno dla dostawcy i hosta, i nigdy nie są zwracane jawnym tekstem.",
-                    "تُحفَظ مفاتيح API فقط في ملف البوابة المحلية (~/.multigravity/ai_assist_prefs.json بصلاحيات 0600) معزولةً حسب المزوّد والمضيف ولا تُعاد كنص صريح."
+                    "تُحفَظ مفاتيح API فقط في ملف البوابة المحلية (~/.multigravity/ai_assist_prefs.json بصلاحيات 0600) معزولةً حسب المزوّد والمضيف ولا تُعاد كنص صريح.",
+                    "API-ключі зберігаються лише локально на шлюзі (~/.multigravity/ai_assist_prefs.json, права 0600), ізольовано за провайдером і хостом, і ніколи не повертаються у відкритому вигляді.",
+                    "מפתחות API נשמרים רק בקובץ ה-Gateway המקומי (~/.multigravity/ai_assist_prefs.json, הרשאות 0600), מבודדים לפי ספק ומארח, ואינם מוחזרים לעולם כטקסט גלוי.",
+                    "Kunci API hanya disimpan dalam fail get laluan tempatan (~/.multigravity/ai_assist_prefs.json, chmod 0600), diasingkan mengikut pembekal & hos, dan tidak pernah dipulangkan sebagai teks biasa."
                 )
             ) {
                 Column(
@@ -8357,7 +8641,7 @@ private fun AIAssistEngineSubpageContent(
                             ) {
                                 if (slotSavedMasked != null) {
                                     Text(
-                                        text = t17("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked", "Kayıtlı $slotSavedMasked", "Đã lưu $slotSavedMasked", "저장됨 $slotSavedMasked", "Salva $slotSavedMasked", "Сохранён $slotSavedMasked", "Guardada $slotSavedMasked", "Gespeichert $slotSavedMasked", "Enregistrée $slotSavedMasked", "Tersimpan $slotSavedMasked", "บันทึกแล้ว $slotSavedMasked", "Salvata $slotSavedMasked", "Zapisano $slotSavedMasked", "محفوظ $slotSavedMasked"),
+                                        text = t20("已保存 $slotSavedMasked", "已儲存 $slotSavedMasked", "Saved $slotSavedMasked", "保存済み $slotSavedMasked", "Kayıtlı $slotSavedMasked", "Đã lưu $slotSavedMasked", "저장됨 $slotSavedMasked", "Salva $slotSavedMasked", "Сохранён $slotSavedMasked", "Guardada $slotSavedMasked", "Gespeichert $slotSavedMasked", "Enregistrée $slotSavedMasked", "Tersimpan $slotSavedMasked", "บันทึกแล้ว $slotSavedMasked", "Salvata $slotSavedMasked", "Zapisano $slotSavedMasked", "محفوظ $slotSavedMasked", "Збережено $slotSavedMasked", "נשמר $slotSavedMasked", "Disimpan $slotSavedMasked"),
                                         color = colors.accentGreen,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.Medium,
@@ -8366,7 +8650,7 @@ private fun AIAssistEngineSubpageContent(
                                         modifier = Modifier.weight(1f, fill = false)
                                     )
                                     Text(
-                                        text = t17("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar", "Очистить", "Borrar", "Löschen", "Effacer", "Hapus", "ล้าง", "Cancella", "Wyczyść", "مسح"),
+                                        text = t20("清除", "清除", "Clear", "消去", "Temizle", "Xóa", "지우기", "Limpar", "Очистить", "Borrar", "Löschen", "Effacer", "Hapus", "ล้าง", "Cancella", "Wyczyść", "مسح", "Очистити", "ניקוי", "Kosongkan"),
                                         color = colors.accentRed,
                                         fontSize = 11.5.sp,
                                         fontWeight = FontWeight.SemiBold,
@@ -8398,9 +8682,9 @@ private fun AIAssistEngineSubpageContent(
                                 } else {
                                     Text(
                                         text = if (currentProvider.requiresApiKey) {
-                                            t17("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu sunucu için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salva para este host", "Не сохранён для хоста", "No guardada para este host", "Für Host nicht gespeichert", "Non enregistrée pour cet hôte", "Belum tersimpan di host ini", "ยังไม่บันทึกสำหรับโฮสต์นี้", "Non salvata per l'host", "Nie zapisano dla hosta", "غير محفوظ لهذا المضيف")
+                                            t20("本域未保存", "此網域未儲存", "Not saved for host", "このホストは未保存", "Bu sunucu için kayıtlı değil", "Chưa lưu cho máy chủ này", "이 호스트에 미저장", "Não salva para este host", "Не сохранён для хоста", "No guardada para este host", "Für Host nicht gespeichert", "Non enregistrée pour cet hôte", "Belum tersimpan di host ini", "ยังไม่บันทึกสำหรับโฮสต์นี้", "Non salvata per l'host", "Nie zapisano dla hosta", "غير محفوظ لهذا المضيف", "Не збережено для хоста", "לא נשמר למארח זה", "Tidak disimpan untuk hos ini")
                                         } else {
-                                            t17("可选", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязат.", "Opcional", "Optional", "Optionnel", "Opsional", "ไม่บังคับ", "Opzionale", "Opcjonalne", "اختياري")
+                                            t20("可选", "選填", "Optional", "任意", "İsteğe bağlı", "Tùy chọn", "선택 사항", "Opcional", "Необязат.", "Opcional", "Optional", "Optionnel", "Opsional", "ไม่บังคับ", "Opzionale", "Opcjonalne", "اختياري", "Необов’язково", "אופציונלי", "Pilihan")
                                         },
                                         color = colors.textMuted,
                                         fontSize = 11.5.sp,
@@ -8423,7 +8707,7 @@ private fun AIAssistEngineSubpageContent(
                             Box(modifier = Modifier.weight(1f)) {
                                 if (draftApiKey.isEmpty()) {
                                     val keyHint = when {
-                                        slotSavedMasked != null -> t17(
+                                        slotSavedMasked != null -> t20(
                                             "已保存在本机网关，留空仅在同域名复用",
                                             "已儲存在本機閘道，留空僅於同網域沿用",
                                             "Saved locally; leave blank for same host",
@@ -8440,9 +8724,12 @@ private fun AIAssistEngineSubpageContent(
                                             "บันทึกไว้ในเครื่องแล้ว เว้นว่างไว้เพื่อใช้กับโฮสต์เดิม",
                                             "Salvata in locale; lascia vuoto per lo stesso host",
                                             "Zapisano lokalnie; pozostaw puste dla tego samego hosta",
-                                            "محفوظ محلياً؛ اتركه فارغاً لنفس المضيف"
+                                            "محفوظ محلياً؛ اتركه فارغاً لنفس المضيف",
+                                            "Збережено локально; залиште порожнім для цього хоста",
+                                            "נשמר מקומית; השאר ריק עבור אותו מארח",
+                                            "Disimpan secara tempatan; biarkan kosong untuk hos yang sama"
                                         )
-                                        !currentProvider.requiresApiKey -> t17(
+                                        !currentProvider.requiresApiKey -> t20(
                                             "可选（本地服务通常无需 Key）",
                                             "選填（本機服務通常無需 Key）",
                                             "Optional for local endpoints",
@@ -8459,7 +8746,10 @@ private fun AIAssistEngineSubpageContent(
                                             "ไม่บังคับสำหรับปลายทางในเครื่อง",
                                             "Opzionale per endpoint locali",
                                             "Opcjonalne dla lokalnych endpointów",
-                                            "اختياري لنقاط النهاية المحلية"
+                                            "اختياري لنقاط النهاية المحلية",
+                                            "Необов’язково для локальних ендпойнтів",
+                                            "אופציונלי לנקודות קצה מקומיות",
+                                            "Pilihan untuk titik akhir tempatan"
                                         )
                                         else -> currentProvider.keyPlaceholder.ifBlank { "sk-..." }
                                     }
@@ -8498,7 +8788,7 @@ private fun AIAssistEngineSubpageContent(
                             }
                             Spacer(modifier = Modifier.width(8.dp))
                             Text(
-                                text = if (showKeyPlaintext) t17("隐藏", "隱藏", "Hide", "隠す", "Gizle", "Ẩn", "숨기기", "Ocultar", "Скрыть", "Ocultar", "Verbergen", "Masquer", "Sembunyikan", "ซ่อน", "Nascondi", "Ukryj", "إخفاء") else t17("显示", "顯示", "Show", "表示", "Göster", "Hiện", "표시", "Mostrar", "Показать", "Mostrar", "Zeigen", "Afficher", "Tampilkan", "แสดง", "Mostra", "Pokaż", "إظهار"),
+                                text = if (showKeyPlaintext) t20("隐藏", "隱藏", "Hide", "隠す", "Gizle", "Ẩn", "숨기기", "Ocultar", "Скрыть", "Ocultar", "Verbergen", "Masquer", "Sembunyikan", "ซ่อน", "Nascondi", "Ukryj", "إخفاء", "Сховати", "הסתרה", "Sembunyi") else t20("显示", "顯示", "Show", "表示", "Göster", "Hiện", "표시", "Mostrar", "Показать", "Mostrar", "Zeigen", "Afficher", "Tampilkan", "แสดง", "Mostra", "Pokaż", "إظهار", "Показати", "הצגה", "Papar"),
                                 color = colors.accentBlue,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Medium,
@@ -8568,7 +8858,7 @@ private fun AIAssistEngineSubpageContent(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Text(
-                                text = t17("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID", "Hafif Model ID", "ID mô hình nhẹ", "경량 모델 ID", "ID do Modelo Leve", "ID лёгкой модели", "ID de modelo ligero", "Leichtgewichts-Modell-ID", "ID du modèle léger", "ID Model Ringan", "ID โมเดลขนาดเล็ก", "ID modello leggero", "ID lekkiego modelu", "معرّف النموذج الخفيف"),
+                                text = t20("轻量模型 ID", "輕量模型 ID", "Lightweight Model ID", "軽量モデル ID", "Hafif Model ID", "ID mô hình nhẹ", "경량 모델 ID", "ID do Modelo Leve", "ID лёгкой модели", "ID de modelo ligero", "Leichtgewichts-Modell-ID", "ID du modèle léger", "ID Model Ringan", "ID โมเดลขนาดเล็ก", "ID modello leggero", "ID lekkiego modelu", "معرّف النموذج الخفيف", "ID легкої моделі", "מזהה מודל קל", "ID Model Ringan"),
                                 color = colors.textPrimary,
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.Medium,
@@ -8603,8 +8893,8 @@ private fun AIAssistEngineSubpageContent(
                                     }
                                     Text(
                                         text = when {
-                                            isFetchingModels -> t17("拉取中...", "取得中...", "Fetching...", "取得中...", "Alınıyor...", "Đang tải...", "불러오는 중...", "Buscando...", "Загрузка...", "Obteniendo...", "Lädt...", "Chargement...", "Memuat...", "กำลังดึง...", "Caricamento...", "Pobieranie...", "جارٍ الجلب...")
-                                            hasCachedModelsForSlot -> t17(
+                                            isFetchingModels -> t20("拉取中...", "取得中...", "Fetching...", "取得中...", "Alınıyor...", "Đang tải...", "불러오는 중...", "Buscando...", "Загрузка...", "Obteniendo...", "Lädt...", "Chargement...", "Memuat...", "กำลังดึง...", "Caricamento...", "Pobieranie...", "جارٍ الجلب...", "Завантаження...", "טוען...", "Mendapatkan...")
+                                            hasCachedModelsForSlot -> t20(
                                                 "选择模型 (${remoteModels.size})",
                                                 "選擇模型 (${remoteModels.size})",
                                                 "Pick Model (${remoteModels.size})",
@@ -8621,9 +8911,12 @@ private fun AIAssistEngineSubpageContent(
                                                 "เลือกโมเดล (${remoteModels.size})",
                                                 "Modelli (${remoteModels.size})",
                                                 "Modele (${remoteModels.size})",
-                                                "اختيار نموذج (${remoteModels.size})"
+                                                "اختيار نموذج (${remoteModels.size})",
+                                                "Моделі (${remoteModels.size})",
+                                                "בחירת מודל (${remoteModels.size})",
+                                                "Pilih Model (${remoteModels.size})"
                                             )
-                                            else -> t17("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得", "Modelleri Getir", "Tải mô hình", "모델 불러오기", "Buscar Modelos", "Загрузить модели", "Obtener modelos", "Modelle laden", "Charger modèles", "Muat Model", "ดึงโมเดล", "Carica modelli", "Pobierz modele", "جلب النماذج")
+                                            else -> t20("拉取可用模型", "取得可用模型", "Fetch Models", "モデル一覧を取得", "Modelleri Getir", "Tải mô hình", "모델 불러오기", "Buscar Modelos", "Загрузить модели", "Obtener modelos", "Modelle laden", "Charger modèles", "Muat Model", "ดึงโมเดล", "Carica modelli", "Pobierz modele", "جلب النماذج", "Отримати моделі", "טעינת מודלים", "Dapatkan Model")
                                         },
                                         color = colors.accentIndigo,
                                         fontSize = 12.sp,
@@ -8853,7 +9146,7 @@ private fun AIAssistEngineSubpageContent(
                             .heightIn(min = 46.dp)
                     ) {
                         Text(
-                            text = t17("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ"),
+                            text = t20("仅保存", "僅儲存", "Save", "保存のみ", "Kaydet", "Lưu", "저장", "Salvar", "Сохранить", "Guardar", "Speichern", "Enregistrer", "Simpan", "บันทึก", "Salva", "Zapisz", "حفظ", "Зберегти", "שמירה", "Simpan"),
                             color = colors.textPrimary,
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
@@ -8905,7 +9198,7 @@ private fun AIAssistEngineSubpageContent(
                             Spacer(modifier = Modifier.width(8.dp))
                         }
                         Text(
-                            text = t17("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et", "Lưu & Kiểm tra", "저장 및 테스트", "Salvar e Testar", "Сохранить и тест", "Guardar y probar", "Speichern & Testen", "Enregistrer et tester", "Simpan & Tes", "บันทึกและทดสอบ", "Salva e testa", "Zapisz i testuj", "حفظ واختبار"),
+                            text = t20("保存并测试", "儲存並測試", "Save & Test", "保存してテスト", "Kaydet ve Test Et", "Lưu & Kiểm tra", "저장 및 테스트", "Salvar e Testar", "Сохранить и тест", "Guardar y probar", "Speichern & Testen", "Enregistrer et tester", "Simpan & Tes", "บันทึกและทดสอบ", "Salva e testa", "Zapisz i testuj", "حفظ واختبار", "Зберегти й тест", "שמירה ובדיקה", "Simpan & Uji"),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
@@ -8938,7 +9231,7 @@ private fun AIAssistEngineSubpageContent(
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = t17("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択", "Model Seç", "Chọn mô hình", "모델 선택", "Selecionar Modelo", "Выберите модель", "Seleccionar modelo", "Modell auswählen", "Choisir un modèle", "Pilih Model", "เลือกโมเดล", "Seleziona modello", "Wybierz model", "اختيار نموذج"),
+                        text = t20("选择可用模型", "選擇可用模型", "Select Model", "モデルを選択", "Model Seç", "Chọn mô hình", "모델 선택", "Selecionar Modelo", "Выберите модель", "Seleccionar modelo", "Modell auswählen", "Choisir un modèle", "Pilih Model", "เลือกโมเดล", "Seleziona modello", "Wybierz model", "اختيار نموذج", "Виберіть модель", "בחירת מודל", "Pilih Model"),
                         color = colors.textPrimary,
                         fontSize = 16.sp,
                         fontWeight = FontWeight.SemiBold
@@ -8960,7 +9253,7 @@ private fun AIAssistEngineSubpageContent(
                         } else {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
-                                contentDescription = t17("刷新", "重新整理", "Refresh", "更新", "Yenile", "Làm mới", "새로고침", "Atualizar", "Обновить", "Actualizar", "Aktualisieren", "Actualiser", "Muat ulang", "รีเฟรช", "Aggiorna", "Odśwież", "تحديث"),
+                                contentDescription = t20("刷新", "重新整理", "Refresh", "更新", "Yenile", "Làm mới", "새로고침", "Atualizar", "Обновить", "Actualizar", "Aktualisieren", "Actualiser", "Muat ulang", "รีเฟรช", "Aggiorna", "Odśwież", "تحديث", "Оновити", "רענון", "Segar semula"),
                                 tint = colors.accentBlue,
                                 modifier = Modifier.size(18.dp)
                             )
@@ -8989,7 +9282,7 @@ private fun AIAssistEngineSubpageContent(
                         Box(modifier = Modifier.weight(1f)) {
                             if (remoteModelSearch.isEmpty()) {
                                 Text(
-                                    text = t17("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...", "Model ID ara...", "Tìm ID mô hình...", "모델 ID 검색...", "Buscar ID do modelo...", "Поиск ID модели...", "Buscar ID de modelo...", "Modell-ID suchen...", "Rechercher un ID de modèle...", "Cari ID model...", "ค้นหา ID โมเดล...", "Cerca ID modello...", "Szukaj ID modelu...", "ابحث في معرّف النموذج..."),
+                                    text = t20("搜索模型 ID...", "搜尋模型 ID...", "Search model ID...", "モデル ID を検索...", "Model ID ara...", "Tìm ID mô hình...", "모델 ID 검색...", "Buscar ID do modelo...", "Поиск ID модели...", "Buscar ID de modelo...", "Modell-ID suchen...", "Rechercher un ID de modèle...", "Cari ID model...", "ค้นหา ID โมเดล...", "Cerca ID modello...", "Szukaj ID modelu...", "ابحث في معرّف النموذج...", "Пошук ID моделі...", "חיפוש מזהה מודל...", "Cari ID model..."),
                                     color = colors.textMuted,
                                     fontSize = 13.sp
                                 )
@@ -9013,7 +9306,7 @@ private fun AIAssistEngineSubpageContent(
                     }
                     if (filtered.isEmpty()) {
                         Text(
-                            text = t17("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません", "Eşleşen model yok", "Không có mô hình phù hợp", "일치하는 모델이 없어요", "Nenhum modelo encontrado", "Подходящих моделей нет", "Sin modelos coincidentes", "Keine passenden Modelle", "Aucun modèle correspondant", "Tidak ada model cocok", "ไม่พบโมเดลที่ตรงกัน", "Nessun modello corrispondente", "Brak pasujących modeli", "لا توجد نماذج مطابقة"),
+                            text = t20("无匹配模型", "無符合的模型", "No matching models", "一致するモデルがありません", "Eşleşen model yok", "Không có mô hình phù hợp", "일치하는 모델이 없어요", "Nenhum modelo encontrado", "Подходящих моделей нет", "Sin modelos coincidentes", "Keine passenden Modelle", "Aucun modèle correspondant", "Tidak ada model cocok", "ไม่พบโมเดลที่ตรงกัน", "Nessun modello corrispondente", "Brak pasujących modeli", "لا توجد نماذج مطابقة", "Немає відповідних моделей", "אין מודלים תואמים", "Tiada model yang sepadan"),
                             color = colors.textSecondary,
                             fontSize = 13.sp,
                             modifier = Modifier.padding(vertical = 16.dp)
@@ -9079,7 +9372,7 @@ private fun AIAssistEngineSubpageContent(
             confirmButton = {
                 TextButton(onClick = { showRemoteModelsDialog = false }) {
                     Text(
-                        text = t17("关闭", "關閉", "Close", "閉じる", "Kapat", "Đóng", "닫기", "Fechar", "Закрыть", "Cerrar", "Schließen", "Fermer", "Tutup", "ปิด", "Chiudi", "Zamknij", "إغلاق"),
+                        text = t20("关闭", "關閉", "Close", "閉じる", "Kapat", "Đóng", "닫기", "Fechar", "Закрыть", "Cerrar", "Schließen", "Fermer", "Tutup", "ปิด", "Chiudi", "Zamknij", "إغلاق", "Закрити", "סגירה", "Tutup"),
                         color = colors.accentBlue
                     )
                 }
@@ -9099,7 +9392,7 @@ private fun AIAssistLogsSubpageContent(
     var statusFilter by remember { mutableStateOf("") }
     var errorMsg by remember { mutableStateOf<String?>(null) }
 
-    fun t17(
+    fun t20(
         zh: String,
         zhHant: String,
         en: String,
@@ -9116,7 +9409,10 @@ private fun AIAssistLogsSubpageContent(
         th: String,
         it: String,
         pl: String,
-        ar: String
+        ar: String,
+        uk: String,
+        he: String,
+        ms: String
     ): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
@@ -9133,6 +9429,9 @@ private fun AIAssistLogsSubpageContent(
         L10n.AppLang.IT -> it
         L10n.AppLang.PL -> pl
         L10n.AppLang.AR -> ar
+        L10n.AppLang.UK -> uk
+        L10n.AppLang.HE -> he
+        L10n.AppLang.MS -> ms
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -9147,7 +9446,7 @@ private fun AIAssistLogsSubpageContent(
             if (res != null && res.isSuccess) {
                 logsResponse = res.getOrThrow()
             } else {
-                errorMsg = res?.exceptionOrNull()?.message ?: t17("加载失败", "載入失敗", "Failed to load", "読み込み失敗", "Yüklenemedi", "Tải thất bại", "불러오기 실패", "Falha ao carregar", "Ошибка загрузки", "Error al cargar", "Laden fehlgeschlagen", "Échec du chargement", "Gagal memuat", "โหลดไม่สำเร็จ", "Caricamento non riuscito", "Nie udało się wczytać", "فشل التحميل")
+                errorMsg = res?.exceptionOrNull()?.message ?: t20("加载失败", "載入失敗", "Failed to load", "読み込み失敗", "Yüklenemedi", "Tải thất bại", "불러오기 실패", "Falha ao carregar", "Ошибка загрузки", "Error al cargar", "Laden fehlgeschlagen", "Échec du chargement", "Gagal memuat", "โหลดไม่สำเร็จ", "Caricamento non riuscito", "Nie udało się wczytać", "فشل التحميل", "Помилка завантаження", "הטעינה נכשלה", "Gagal dimuat")
             }
         }
     }
@@ -9168,9 +9467,9 @@ private fun AIAssistLogsSubpageContent(
         ) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 listOf(
-                    "" to t17("全部", "全部", "All", "すべて", "Tümü", "Tất cả", "전체", "Todos", "Все", "Todos", "Alle", "Tous", "Semua", "ทั้งหมด", "Tutti", "Wszystkie", "الكل"),
-                    "error" to t17("仅错误", "僅錯誤", "Errors", "エラー", "Hatalar", "Lỗi", "오류", "Erros", "Ошибки", "Errores", "Fehler", "Erreurs", "Error", "ข้อผิดพลาด", "Errori", "Błędy", "الأخطاء"),
-                    "cache_hit" to t17("缓存命中", "快取命中", "Cache", "キャッシュ", "Önbellek", "Bộ đệm", "캐시", "Cache", "Кэш", "Caché", "Cache", "Cache", "Cache", "แคช", "Cache", "Cache", "الذاكرة المؤقتة")
+                    "" to t20("全部", "全部", "All", "すべて", "Tümü", "Tất cả", "전체", "Todos", "Все", "Todos", "Alle", "Tous", "Semua", "ทั้งหมด", "Tutti", "Wszystkie", "الكل", "Усі", "הכול", "Semua"),
+                    "error" to t20("仅错误", "僅錯誤", "Errors", "エラー", "Hatalar", "Lỗi", "오류", "Erros", "Ошибки", "Errores", "Fehler", "Erreurs", "Error", "ข้อผิดพลาด", "Errori", "Błędy", "الأخطاء", "Помилки", "שגיאות", "Ralat"),
+                    "cache_hit" to t20("缓存命中", "快取命中", "Cache", "キャッシュ", "Önbellek", "Bộ đệm", "캐시", "Cache", "Кэш", "Caché", "Cache", "Cache", "Cache", "แคช", "Cache", "Cache", "الذاكرة المؤقتة", "Кеш", "מטמון", "Cache")
                 ).forEach { (key, label) ->
                     val selected = statusFilter == key
                     Box(
@@ -9192,14 +9491,14 @@ private fun AIAssistLogsSubpageContent(
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = t17("刷新", "重新整理", "Refresh", "更新", "Yenile", "Làm mới", "새로고침", "Atualizar", "Обновить", "Actualizar", "Neu laden", "Actualiser", "Muat ulang", "รีเฟรช", "Aggiorna", "Odśwież", "تحديث"),
+                    text = t20("刷新", "重新整理", "Refresh", "更新", "Yenile", "Làm mới", "새로고침", "Atualizar", "Обновить", "Actualizar", "Neu laden", "Actualiser", "Muat ulang", "รีเฟรช", "Aggiorna", "Odśwież", "تحديث", "Оновити", "רענון", "Segar semula"),
                     color = colors.accentBlue,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.clickable { reload() }.padding(4.dp)
                 )
                 Text(
-                    text = t17("清空", "清空", "Clear", "消去", "Temizle", "Xóa", "비우기", "Limpar", "Очистить", "Limpiar", "Leeren", "Vider", "Bersihkan", "ล้าง", "Svuota", "Wyczyść", "مسح"),
+                    text = t20("清空", "清空", "Clear", "消去", "Temizle", "Xóa", "비우기", "Limpar", "Очистить", "Limpiar", "Leeren", "Vider", "Bersihkan", "ล้าง", "Svuota", "Wyczyść", "مسح", "Очистити", "ניקוי", "Kosongkan"),
                     color = colors.accentRed,
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
@@ -9224,7 +9523,7 @@ private fun AIAssistLogsSubpageContent(
             if (entries.isEmpty()) {
                 Box(modifier = Modifier.fillMaxWidth().padding(28.dp), contentAlignment = Alignment.Center) {
                     Text(
-                        text = t17("暂无翻译日志记录", "暫無翻譯日誌記錄", "No translation logs yet.", "翻訳ログはまだありません。", "Henüz çeviri günlüğü yok.", "Chưa có nhật ký dịch nào.", "아직 번역 로그가 없어요.", "Ainda não há logs de tradução.", "Логов перевода пока нет.", "Aún no hay registros de traducción.", "Noch keine Übersetzungs-Logs.", "Aucun journal de traduction pour l'instant.", "Belum ada log terjemahan.", "ยังไม่มีบันทึกการแปล", "Nessun log di traduzione disponibile.", "Brak logów tłumaczeń.", "لا توجد سجلات ترجمة بعد."),
+                        text = t20("暂无翻译日志记录", "暫無翻譯日誌記錄", "No translation logs yet.", "翻訳ログはまだありません。", "Henüz çeviri günlüğü yok.", "Chưa có nhật ký dịch nào.", "아직 번역 로그가 없어요.", "Ainda não há logs de tradução.", "Логов перевода пока нет.", "Aún no hay registros de traducción.", "Noch keine Übersetzungs-Logs.", "Aucun journal de traduction pour l'instant.", "Belum ada log terjemahan.", "ยังไม่มีบันทึกการแปล", "Nessun log di traduzione disponibile.", "Brak logów tłumaczeń.", "لا توجد سجلات ترجمة بعد.", "Логів перекладу ще немає.", "אין עדיין יומני תרגום.", "Tiada log terjemahan lagi."),
                         color = colors.textSecondary,
                         fontSize = 13.5.sp
                     )
@@ -9307,7 +9606,7 @@ private fun AgentPermissionsSubpageContent(
     val haptic = rememberHaptic()
     var pendingTurboConfirm by remember { mutableStateOf(false) }
 
-    fun t17Perm(
+    fun t20Perm(
         zh: String,
         zhHant: String,
         en: String,
@@ -9324,7 +9623,10 @@ private fun AgentPermissionsSubpageContent(
         th: String,
         it: String,
         pl: String,
-        ar: String
+        ar: String,
+        uk: String,
+        he: String,
+        ms: String
     ): String = when (L10n.currentLang) {
         L10n.AppLang.EN -> en
         L10n.AppLang.JA -> ja
@@ -9341,6 +9643,9 @@ private fun AgentPermissionsSubpageContent(
         L10n.AppLang.IT -> it
         L10n.AppLang.PL -> pl
         L10n.AppLang.AR -> ar
+        L10n.AppLang.UK -> uk
+        L10n.AppLang.HE -> he
+        L10n.AppLang.MS -> ms
         L10n.AppLang.ZH_HANT -> zhHant
         L10n.AppLang.ZH -> zh
     }
@@ -9357,21 +9662,21 @@ private fun AgentPermissionsSubpageContent(
         PermOpt(
             id = "strict",
             title = "请求审批 (沙箱)".loc,
-            subtitle = t17Perm("命令与关键写入前请求审批（沙箱保护）", "指令與關鍵寫入前請求審批（沙盒保護）", "Request review before running commands or key edits (sandboxed)", "コマンド実行や主要な編集の前に承認を求める（サンドボックス保護）", "Komut çalıştırmadan veya önemli düzenlemelerden önce onay iste (sanal alan)", "Yêu cầu duyệt trước khi chạy lệnh hoặc chỉnh sửa quan trọng (Sandbox)", "명령 실행 또는 주요 편집 전 승인 요청 (샌드박스)", "Solicitar revisão antes de executar comandos ou edições principais (sandbox)", "Запрашивать проверку перед командами и важными правками (песочница)", "Solicitar revisión antes de ejecutar comandos o cambios clave (sandbox)", "Vor Befehlen oder wichtigen Änderungen Prüfung anfordern (Sandbox)", "Demander une validation avant les commandes ou modifications clés (bac à sable)", "Minta persetujuan sebelum menjalankan perintah atau edit penting (sandbox)", "ขออนุมัติก่อนรันคำสั่งหรือแก้ไขสำคัญ (แซนด์บ็อกซ์)", "Richiedi revisione prima di eseguire comandi o modifiche chiave (sandbox)", "Wymagaj zatwierdzenia przed poleceniami lub kluczowymi zmianami (sandbox)", "طلب مراجعة قبل تشغيل الأوامر أو التعديلات المهمة (Sandbox)"),
+            subtitle = t20Perm("命令与关键写入前请求审批（沙箱保护）", "指令與關鍵寫入前請求審批（沙盒保護）", "Request review before running commands or key edits (sandboxed)", "コマンド実行や主要な編集の前に承認を求める（サンドボックス保護）", "Komut çalıştırmadan veya önemli düzenlemelerden önce onay iste (sanal alan)", "Yêu cầu duyệt trước khi chạy lệnh hoặc chỉnh sửa quan trọng (Sandbox)", "명령 실행 또는 주요 편집 전 승인 요청 (샌드박스)", "Solicitar revisão antes de executar comandos ou edições principais (sandbox)", "Запрашивать проверку перед командами и важными правками (песочница)", "Solicitar revisión antes de ejecutar comandos o cambios clave (sandbox)", "Vor Befehlen oder wichtigen Änderungen Prüfung anfordern (Sandbox)", "Demander une validation avant les commandes ou modifications clés (bac à sable)", "Minta persetujuan sebelum menjalankan perintah atau edit penting (sandbox)", "ขออนุมัติก่อนรันคำสั่งหรือแก้ไขสำคัญ (แซนด์บ็อกซ์)", "Richiedi revisione prima di eseguire comandi o modifiche chiave (sandbox)", "Wymagaj zatwierdzenia przed poleceniami lub kluczowymi zmianami (sandbox)", "طلب مراجعة قبل تشغيل الأوامر أو التعديلات المهمة (Sandbox)", "Запитувати схвалення перед командами й важливими правками (пісочниця)", "בקשת אישור לפני הרצת פקודות או עריכות מפתח (Sandbox)", "Minta semakan sebelum menjalankan perintah atau suntingan penting (kotak pasir)"),
             icon = Icons.Default.Shield,
             tint = colors.accentBlue
         ),
         PermOpt(
             id = "auto",
             title = "智能自动 (沙箱)".loc,
-            subtitle = t17Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行", "Terminal sanal alanı içinde otomatik ilerle", "Tự động tiến hành trong Sandbox terminal", "터미널 샌드박스 내에서 자동 진행", "Prosseguir automaticamente dentro do sandbox do terminal", "Автоматическое выполнение внутри песочницы терминала", "Avanzar automáticamente dentro del sandbox del terminal", "Automatisch in der Terminal-Sandbox fortfahren", "Avancer automatiquement dans le bac à sable terminal", "Lanjut otomatis di dalam sandbox terminal", "ทำงานอัตโนมัติภายในแซนด์บ็อกซ์ของเทอร์มินัล", "Procedi automaticamente nella sandbox del terminale", "Kontynuuj automatycznie w sandboxie terminala", "المتابعة تلقائياً داخل Sandbox الطرفية"),
+            subtitle = t20Perm("在终端沙箱保护下自动推进", "在終端機沙盒保護下自動推進", "Proceed automatically inside terminal sandbox", "ターミナルサンドボックス内で自動進行", "Terminal sanal alanı içinde otomatik ilerle", "Tự động tiến hành trong Sandbox terminal", "터미널 샌드박스 내에서 자동 진행", "Prosseguir automaticamente dentro do sandbox do terminal", "Автоматическое выполнение внутри песочницы терминала", "Avanzar automáticamente dentro del sandbox del terminal", "Automatisch in der Terminal-Sandbox fortfahren", "Avancer automatiquement dans le bac à sable terminal", "Lanjut otomatis di dalam sandbox terminal", "ทำงานอัตโนมัติภายในแซนด์บ็อกซ์ของเทอร์มินัล", "Procedi automaticamente nella sandbox del terminale", "Kontynuuj automatycznie w sandboxie terminala", "المتابعة تلقائياً داخل Sandbox الطرفية", "Автоматичне виконання всередині пісочниці термінала", "המשך אוטומטי בתוך ה-Sandbox של הטרמינל", "Teruskan secara automatik dalam kotak pasir terminal"),
             icon = Icons.Default.AutoAwesome,
             tint = colors.accentIndigo
         ),
         PermOpt(
             id = "turbo",
             title = "全自动 (无沙箱)".loc,
-            subtitle = t17Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可", "Sanal alanı kapat; komutlara ve dış yazmalara izin ver", "Tắt Sandbox; tự chạy lệnh và ghi ngoài Workspace", "샌드박스 해제; 명령 및 외부 쓰기 자동 허용", "Desativar sandbox; executar comandos e escritas externas automaticamente", "Без песочницы; автозапуск команд и внешняя запись", "Sin sandbox; ejecuta comandos y escrituras externas automáticamente", "Sandbox aus; Befehle & externe Schreibzugriffe automatisch", "Désactiver le bac à sable ; commandes et écritures externes auto", "Nonaktifkan sandbox; jalankan perintah & tulis eksternal otomatis", "ปิดแซนด์บ็อกซ์ รันคำสั่งและเขียนนอกเวิร์กสเปซอัตโนมัติ", "Disattiva sandbox; esegui automaticamente comandi e scritture esterne", "Wyłącz sandbox; automatycznie uruchamiaj polecenia i zapisy zewnętrzne", "تعطيل Sandbox؛ تشغيل الأوامر والكتابة الخارجية تلقائياً"),
+            subtitle = t20Perm("关闭终端沙箱并自动放行命令与跨区写入", "關閉終端機沙盒並自動放行指令與跨區寫入", "Disable sandbox; auto-run commands & external writes", "サンドボックスを無効化し、コマンドと範囲外書込を自動許可", "Sanal alanı kapat; komutlara ve dış yazmalara izin ver", "Tắt Sandbox; tự chạy lệnh và ghi ngoài Workspace", "샌드박스 해제; 명령 및 외부 쓰기 자동 허용", "Desativar sandbox; executar comandos e escritas externas automaticamente", "Без песочницы; автозапуск команд и внешняя запись", "Sin sandbox; ejecuta comandos y escrituras externas automáticamente", "Sandbox aus; Befehle & externe Schreibzugriffe automatisch", "Désactiver le bac à sable ; commandes et écritures externes auto", "Nonaktifkan sandbox; jalankan perintah & tulis eksternal otomatis", "ปิดแซนด์บ็อกซ์ รันคำสั่งและเขียนนอกเวิร์กสเปซอัตโนมัติ", "Disattiva sandbox; esegui automaticamente comandi e scritture esterne", "Wyłącz sandbox; automatycznie uruchamiaj polecenia i zapisy zewnętrzne", "تعطيل Sandbox؛ تشغيل الأوامر والكتابة الخارجية تلقائياً", "Без пісочниці; автозапуск команд і зовнішній запис", "השבתת Sandbox; הרצה אוטומטית של פקודות וכתיבה חיצונית", "Nyahaktifkan kotak pasir; jalankan perintah & tulisan luaran secara automatik"),
             icon = Icons.Default.Bolt,
             tint = colors.accentOrange
         )
@@ -9386,8 +9691,8 @@ private fun AgentPermissionsSubpageContent(
         verticalArrangement = Arrangement.spacedBy(20.dp)
     ) {
         SettingsSection(
-            title = t17Perm("全局默认权限", "全域預設權限", "Global Default Permission", "グローバル既定権限", "Genel Varsayılan İzin", "Quyền mặc định toàn cục", "전역 기본 권한", "Permissão Padrão Global", "Права по умолчанию", "Permiso global predeterminado", "Globale Standardberechtigung", "Permission globale par défaut", "Izin Default Global", "สิทธิ์เริ่มต้นส่วนกลาง", "Permesso globale predefinito", "Domyślne uprawnienia globalne", "الأذونات الافتراضية العامة"),
-            footer = syncError ?: t17Perm(
+            title = t20Perm("全局默认权限", "全域預設權限", "Global Default Permission", "グローバル既定権限", "Genel Varsayılan İzin", "Quyền mặc định toàn cục", "전역 기본 권한", "Permissão Padrão Global", "Права по умолчанию", "Permiso global predeterminado", "Globale Standardberechtigung", "Permission globale par défaut", "Izin Default Global", "สิทธิ์เริ่มต้นส่วนกลาง", "Permesso globale predefinito", "Domyślne uprawnienia globalne", "الأذونات الافتراضية العامة", "Типові глобальні права", "הרשאת ברירת מחדל גלובלית", "Kebenaran Lalai Global"),
+            footer = syncError ?: t20Perm(
                 "同步作用于电脑端所有未单独覆盖权限的会话。进入单个对话后，长按右上角工具按钮可按需单独调整该对话权限。",
                 "同步套用於電腦端所有未單獨覆寫權限的對話。進入單一對話後，長按右上角工具按鈕可依需求單獨調整該對話權限。",
                 "Applies to all desktop conversations without a per-chat override. Long-press the top-right tools button inside any chat to adjust that conversation individually.",
@@ -9404,7 +9709,10 @@ private fun AgentPermissionsSubpageContent(
                 "ใช้กับการสนทนาบนเดสก์ท็อปทั้งหมดที่ไม่ได้ตั้งค่าแยก กดค้างที่ปุ่มเครื่องมือมุมขวาบนในแชทเพื่อปรับสิทธิ์เฉพาะแชทนั้น",
                 "Si applica a tutte le chat desktop senza eccezione individuale. Tieni premuto il pulsante strumenti in alto a destra in una chat per regolarla singolarmente.",
                 "Dotyczy wszystkich czatów na komputerze bez indywidualnych ustawień. Przytrzymaj przycisk narzędzi w prawym górnym rogu czatu, aby zmienić go osobno.",
-                "يُطبَّق على جميع محادثات الحاسوب دون تجاوز فردي. اضغط مطولاً على زر الأدوات في الزاوية العلوية داخل أي محادثة لضبطها على حدة."
+                "يُطبَّق على جميع محادثات الحاسوب دون تجاوز فردي. اضغط مطولاً على زر الأدوات في الزاوية العلوية داخل أي محادثة لضبطها على حدة.",
+                "Застосовується до всіх чатів на комп’ютері без окремого налаштування. Утримуйте кнопку інструментів у верхньому правому куті чату, щоб змінити права окремо.",
+                "חל על כל השיחות במחשב ללא הגדרה פרטנית. לחיצה ארוכה על כפתור הכלים בפינה העליונה בכל שיחה תאפשר התאמה אישית.",
+                "Terpakai kepada semua sembang desktop tanpa tetapan individu. Tekan lama butang alat di penjuru atas kanan dalam mana-mana sembang untuk melarasnya secara berasingan."
             )
         ) {
             Column(

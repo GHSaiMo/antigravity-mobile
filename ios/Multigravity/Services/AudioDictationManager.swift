@@ -530,6 +530,9 @@ public final class AudioDictationManager {
         case .it: return "Microfono non disponibile. Controlla il permesso del microfono nelle Impostazioni e riprova"
         case .pl: return "Mikrofon jest niedostępny. Sprawdź uprawnienia mikrofonu w Ustawieniach i spróbuj ponownie"
         case .ar: return "الميكروفون غير متاح. تحقق من إذن الميكروفون في الإعدادات ثم حاول مجددًا"
+        case .uk: return "Мікрофон недоступний. Перевірте дозвіл мікрофона в Налаштуваннях і спробуйте ще раз"
+        case .he: return "המיקרופון אינו זמין. בדוק את הרשאת המיקרופון בהגדרות ונסה שוב"
+        case .ms: return "Mikrofon tidak tersedia. Semak kebenaran mikrofon dalam Tetapan dan cuba lagi"
         case .en: return "Microphone unavailable. Check microphone permission in Settings and try again."
         }
     }
@@ -557,6 +560,9 @@ public final class AudioDictationManager {
             case .it: return "Autenticazione del dispositivo scaduta. Ripeti l'abbinamento prima di usare la dettatura vocale"
             case .pl: return "Uwierzytelnienie urządzenia wygasło. Sparuj ponownie przed użyciem dyktowania głosowego"
             case .ar: return "انتهت صلاحية مصادقة الجهاز. يرجى إعادة الاقتران قبل استخدام الإملاء الصوتي"
+            case .uk: return "Термін автентифікації пристрою минув. Виконайте повторне парування перед голосовим введенням"
+            case .he: return "אימות המכשיר פג תוקף. בצע צימוד מחדש לפני השימוש בהכתבה קולית"
+            case .ms: return "Pengesahan peranti telah tamat tempoh. Sila padankan semula sebelum menggunakan imlak suara"
             case .en: return "Device authentication expired. Please re-pair before using voice dictation."
             }
         }
@@ -578,6 +584,9 @@ public final class AudioDictationManager {
             case .it: return "Gateway o Antigravity sul computer non disponibile. Verifica che sia online e riprova"
             case .pl: return "Gateway lub Antigravity na komputerze jest niedostępny. Upewnij się, że jest online i spróbuj ponownie"
             case .ar: return "البوابة أو Antigravity على جهاز الكمبيوتر غير متاح حاليًا. تأكد من اتصاله ثم حاول مجددًا"
+            case .uk: return "Шлюз або Antigravity на комп’ютері недоступні. Переконайтеся, що вони в мережі, та спробуйте ще раз"
+            case .he: return "ה-Gateway או Antigravity במחשב אינם זמינים כרגע. ודא שהם מקוונים ונסה שוב"
+            case .ms: return "Gateway atau Antigravity pada komputer tidak tersedia sekarang. Pastikan ia dalam talian dan cuba lagi"
             case .en: return "Gateway or Antigravity on your computer is currently unavailable. Confirm it is online and try again."
             }
         }
@@ -618,6 +627,9 @@ public final class AudioDictationManager {
             case .it: return "Connessione di dettatura vocale interrotta. Controlla la rete e verifica che Antigravity sia attivo sul computer, poi riprova"
             case .pl: return "Połączenie dyktowania głosowego zostało przerwane. Sprawdź sieć oraz czy Antigravity działa na komputerze, a następnie spróbuj ponownie"
             case .ar: return "انقطع اتصال الإملاء الصوتي بعد إعادة المحاولة. تحقق من الشبكة وتأكد من تشغيل Antigravity على جهاز الكمبيوتر ثم حاول مجددًا"
+            case .uk: return "З’єднання голосового введення перервано. Перевірте мережу та роботу Antigravity на комп’ютері й спробуйте ще раз"
+            case .he: return "חיבור ההכתבה הקולית נותק לאחר ניסיון חוזר. בדוק את הרשת וודא ש-Antigravity פועל במחשב"
+            case .ms: return "Sambungan imlak suara terputus selepas cuba semula. Semak rangkaian anda dan pastikan Antigravity sedang berjalan di komputer"
             case .en: return "Voice dictation connection dropped after retrying. Check your network and ensure Antigravity is running on your computer."
             }
         }
@@ -749,6 +761,12 @@ public final class NarrationAudioPlayer: NSObject, AVAudioPlayerDelegate, AVSpee
             return "pl-PL"
         case .ar:
             return "ar-SA"
+        case .uk:
+            return "uk-UA"
+        case .he:
+            return "he-IL"
+        case .ms:
+            return "ms-MY"
         case .en:
             return "en-US"
         }

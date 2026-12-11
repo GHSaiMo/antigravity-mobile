@@ -2849,6 +2849,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.IT -> if (hiddenPendingApprovalCount == 1) "1 approvazione in attesa altrove" else "$hiddenPendingApprovalCount approvazioni in attesa altrove"
                                 L10n.AppLang.PL -> "${L10n.plPlural(hiddenPendingApprovalCount, "zatwierdzenie oczekuje", "zatwierdzenia oczekują", "zatwierdzeń oczekuje")} w innych obszarach"
                                 L10n.AppLang.AR -> "${L10n.arPlural(hiddenPendingApprovalCount, "0 موافقات معلقة", "موافقة واحدة معلقة", "موافقتان معلقتان", "$hiddenPendingApprovalCount موافقات معلقة", "$hiddenPendingApprovalCount موافقة معلقة", "$hiddenPendingApprovalCount موافقة معلقة")} في مساحات عمل أخرى"
+                                L10n.AppLang.UK -> "${L10n.ukPlural(hiddenPendingApprovalCount, "схвалення очікує", "схвалення очікують", "схвалень очікує")} в інших просторах"
+                                L10n.AppLang.HE -> "${L10n.hePlural(hiddenPendingApprovalCount, "אישור אחד ממתין", "2 אישורים ממתינים", "$hiddenPendingApprovalCount אישורים ממתינים")} בסביבות עבודה אחרות"
+                                L10n.AppLang.MS -> "$hiddenPendingApprovalCount kelulusan tertunda di ruang kerja lain"
                                 L10n.AppLang.ZH_HANT -> "其他工作區有 $hiddenPendingApprovalCount 個待審核"
                                 L10n.AppLang.ZH -> "其他工作区有 $hiddenPendingApprovalCount 个待审批"
                             },
@@ -2876,6 +2879,9 @@ private fun ConversationListContent(
                                 L10n.AppLang.IT -> "Mostra ›"
                                 L10n.AppLang.PL -> "Pokaż ›"
                                 L10n.AppLang.AR -> "عرض ›"
+                                L10n.AppLang.UK -> "Переглянути ›"
+                                L10n.AppLang.HE -> "הצג ›"
+                                L10n.AppLang.MS -> "Lihat ›"
                                 L10n.AppLang.ZH_HANT -> "檢視 ›"
                                 L10n.AppLang.ZH -> "查看 ›"
                             },

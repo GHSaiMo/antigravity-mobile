@@ -16,6 +16,9 @@
     <locale android:name="it"/>
     <locale android:name="pl"/>
     <locale android:name="ar"/>
+    <locale android:name="uk"/>
+    <locale android:name="he"/>
+    <locale android:name="ms"/>
     <locale android:name="zh-CN"/>
     <locale android:name="zh-Hans"/>
     <locale android:name="zh-Hant"/>

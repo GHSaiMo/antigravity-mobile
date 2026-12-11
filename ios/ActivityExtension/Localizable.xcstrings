@@ -104,6 +104,24 @@
             "state": "translated",
             "value": "%@ %lld%%"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%%"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%%"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%%"
+          }
         }
       }
     },
@@ -210,6 +228,24 @@
             "state": "translated",
             "value": "%@ %lld%% · "
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · "
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · "
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · "
+          }
         }
       }
     },
@@ -312,6 +348,24 @@
           }
         },
         "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ %lld%% · %@"
+          }
+        },
+        "ms": {
           "stringUnit": {
             "state": "translated",
             "value": "%@ %lld%% · %@"
@@ -578,6 +632,72 @@
               }
             }
           }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдання"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдання"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдань"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдання"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "משימה %lld"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות"
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tugas"
+          }
         }
       }
     },
@@ -839,6 +959,72 @@
                 }
               }
             }
+          }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld фонове завдання виконується · Торкніться для перегляду"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld фонові завдання виконуються · Торкніться для перегляду"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld фонових завдань виконується · Торкніться для перегляду"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld фонових завдань виконується · Торкніться для перегляду"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "משימת רקע %lld פועלת · הקישו לצפייה"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות רקע פועלות · הקישו לצפייה"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות רקע פועלות · הקישו לצפייה"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות רקע פועלות · הקישו לצפייה"
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tugas latar belakang berjalan · Ketik untuk lihat"
           }
         }
       }
@@ -1102,6 +1288,72 @@
               }
             }
           }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдання"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдання"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдань"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld завдання"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "משימה %lld"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld משימות"
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld tugas"
+          }
         }
       }
     },
@@ -1207,6 +1459,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld قيد التشغيل"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld у роботі"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld פעילים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Berjalan"
           }
         }
       }
@@ -1410,6 +1680,72 @@
               }
             }
           }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld дія"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld дії"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld дій"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld дії"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "אישור %lld"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld אישורים"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld אישורים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld אישורים"
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Tindakan"
+          }
         }
       }
     },
@@ -1515,6 +1851,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "%lld قيد التشغيل"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld у роботі"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld פעילים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld Berjalan"
           }
         }
       }
@@ -1628,6 +1982,24 @@
             "state": "translated",
             "value": "+%lld في الانتظار"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld у черзі"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld נוספים בתור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+%lld lagi dalam baris gilir"
+          }
         }
       }
     },
@@ -1733,6 +2105,24 @@
           }
         },
         "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "00:00"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "00:00"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "00:00"
+          }
+        },
+        "ms": {
           "stringUnit": {
             "state": "translated",
             "value": "00:00"
@@ -1843,6 +2233,24 @@
             "state": "translated",
             "value": "0:00:00"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00:00"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00:00"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "0:00:00"
+          }
         }
       }
     },
@@ -1948,6 +2356,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "قيد التشغيل"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виконується"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פועל"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berjalan"
           }
         }
       }
@@ -2058,6 +2484,24 @@
             "state": "translated",
             "value": "Claude"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude"
+          }
         }
       }
     },
@@ -2164,6 +2608,24 @@
             "state": "translated",
             "value": "عرض تجريبي"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Демо"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הדגמה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Demo"
+          }
         }
       }
     },
@@ -2269,6 +2731,24 @@
           }
         },
         "ar": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini"
+          }
+        },
+        "ms": {
           "stringUnit": {
             "state": "translated",
             "value": "Gemini"
@@ -2382,6 +2862,24 @@
             "state": "translated",
             "value": "Multigravity غير مقترن"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity не сполучено"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity לא מוצמד"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Multigravity belum digandingkan"
+          }
         }
       }
     },
@@ -2494,6 +2992,24 @@
             "state": "translated",
             "value": "·"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "·"
+          }
         }
       }
     },
@@ -2600,6 +3116,24 @@
             "state": "translated",
             "value": "جلب أحدث حصص 5 ساعات و7 أيام من بوابة Multigravity المحلية."
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отримати актуальну 5-годинну та 7-денну квоту з локального шлюзу Multigravity."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משיכת מכסות 5 שעות ו-7 ימים העדכניות מ-Multigravity Gateway המקומי."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dapatkan kuota 5j dan 7h terkini daripada get laluan Multigravity setempat anda."
+          }
         }
       }
     },
@@ -2705,6 +3239,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "جلب أحدث المحادثات النشطة وحالة Agent من بوابة Multigravity المحلية."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Отримати актуальні активні чати та статус агента з локального шлюзу Multigravity."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משיכת השיחות הפעילות האחרונות ומצב הסוכן מ-Multigravity Gateway המקומי."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dapatkan sembang aktif dan status Ejen terkini daripada get laluan Multigravity setempat anda."
           }
         }
       }
@@ -2968,6 +3520,72 @@
               }
             }
           }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готово · %lld крок"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готово · %lld кроки"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готово · %lld кроків"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Готово · %lld кроку"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "הושלם · שלב %lld"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "הושלם · %lld שלבים"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "הושלם · %lld שלבים"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "הושלם · %lld שלבים"
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selesai · %lld langkah"
+          }
         }
       }
     },
@@ -3073,6 +3691,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "اكتملت المهمة · اضغط لعرض النتيجة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завдання виконано · Торкніться, щоб переглянути результат"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המשימה הושלמה · הקישו לצפייה בתוצאה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas selesai · Ketik untuk lihat hasil"
           }
         }
       }
@@ -3180,6 +3816,24 @@
             "state": "translated",
             "value": "المهمة قيد التنفيذ · اضغط لعرض التقدم"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Завдання виконується · Торкніться, щоб переглянути прогрес"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "המשימה פועלת · הקישו לצפייה בהתקדמות"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas berjalan · Ketik untuk lihat kemajuan"
+          }
         }
       }
     },
@@ -3285,6 +3939,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "تحسين زمن استعلام فهارس قاعدة البيانات"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оптимізувати затримку індексних запитів БД"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אופטימיזציית זמני שאילתת אינדקס DB"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Optimumkan kependaman pertanyaan indeks DB"
           }
         }
       }
@@ -3392,6 +4064,24 @@
             "state": "translated",
             "value": "إصلاح مهلة Webhook الدفع"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виправити тайм-аут платіжного Webhook"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תקן חריגת זמן של Webhook תשלומים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Baiki tamat masa Webhook pembayaran"
+          }
         }
       }
     },
@@ -3497,6 +4187,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "سريع %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Швидко %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מהיר %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pantas %@"
           }
         }
       }
@@ -3604,6 +4312,24 @@
             "state": "translated",
             "value": "إيقاف"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинити"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan"
+          }
         }
       }
     },
@@ -3709,6 +4435,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "إيقاف المهمة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинити завдання"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצור משימה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hentikan Tugas"
           }
         }
       }
@@ -3816,6 +4560,24 @@
             "state": "translated",
             "value": "سماح"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дозволити"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אשר"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benarkan"
+          }
         }
       }
     },
@@ -3922,6 +4684,24 @@
             "state": "translated",
             "value": "السماح بالتنفيذ"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дозволити дію"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אשר פעולה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Benarkan Tindakan"
+          }
         }
       }
     },
@@ -4027,6 +4807,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "وفير %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Достатньо %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שופע %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mencukupi %@"
           }
         }
       }
@@ -4290,6 +5088,72 @@
               }
             }
           }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld чат"
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld чати"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld чатів"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld чату"
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "שיחה %lld"
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld שיחות"
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld שיחות"
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "%lld שיחות"
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld perbualan"
+          }
         }
       }
     },
@@ -4397,6 +5261,24 @@
             "state": "translated",
             "value": "الآن"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Щойно"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הרגע"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sebentar tadi"
+          }
         }
       }
     },
@@ -4502,6 +5384,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "تحديث المحادثات النشطة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновити активні чати"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רענן צ'אטים פעילים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segar Semula Sembang Aktif"
           }
         }
       }
@@ -4609,6 +5509,24 @@
             "state": "translated",
             "value": "تحديث الحصة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оновити квоту"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "רענן מכסה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Segar Semula Kuota"
+          }
         }
       }
     },
@@ -4714,6 +5632,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "متوازن %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Стабільно %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בקצב %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Stabil %@"
           }
         }
       }
@@ -4977,6 +5913,72 @@
               }
             }
           }
+        },
+        "uk": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ще %lld завдання в черзі..."
+                }
+              },
+              "few": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ще %lld завдання в черзі..."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ще %lld завдань у черзі..."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "Ще %lld завдання в черзі..."
+                }
+              }
+            }
+          }
+        },
+        "he": {
+          "variations": {
+            "plural": {
+              "one": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "עוד משימה %lld בתור..."
+                }
+              },
+              "two": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "עוד %lld משימות בתור..."
+                }
+              },
+              "many": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "עוד %lld משימות בתור..."
+                }
+              },
+              "other": {
+                "stringUnit": {
+                  "state": "translated",
+                  "value": "עוד %lld משימות בתור..."
+                }
+              }
+            }
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld lagi tugas dalam baris gilir..."
+          }
         }
       }
     },
@@ -5082,6 +6084,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "مهمة خلفية"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фонове завдання"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משימת רקע"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas Latar Belakang"
           }
         }
       }
@@ -5189,6 +6209,24 @@
             "state": "translated",
             "value": "مهمة خلفية قيد التشغيل · اضغط للعرض"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Фонове завдання виконується · Торкніться для перегляду"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "משימת רקע פועלת · הקישו לצפייה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tugas latar belakang berjalan · Ketik untuk lihat"
+          }
         }
       }
     },
@@ -5294,6 +6332,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "لإعادة الضبط"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "до скидання"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עד האיפוס"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sehingga set semula"
           }
         }
       }
@@ -5401,6 +6457,24 @@
             "state": "translated",
             "value": "تابع الموافقات المعلقة ومهام Agent الجارية على الشاشة الرئيسية وCarPlay، واضغط للانتقال مباشرة إلى أي محادثة."
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відстежуйте запити на підтвердження та активні завдання агента на початковому екрані й у CarPlay та миттєво переходьте до чату."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עקבו אחר אישורים ממתינים ומשימות סוכן פעילות ממסך הבית ומ-CarPlay, וקפצו ישירות לכל צ'אט."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pantau kelulusan menunggu dan tugas Ejen yang sedang berjalan di Skrin Utama dan CarPlay, serta lompat terus ke mana-mana sembang."
+          }
         }
       }
     },
@@ -5506,6 +6580,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "تابع رصيد حصص 5 ساعات و7 أيام والعد التنازلي لإعادة الضبط والمحادثات النشطة على شاشة القفل والشاشة الرئيسية وiPad وCarPlay."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відстежуйте залишок 5-годинної та 7-денної квоти, таймер скидання й активні чати на екрані блокування, початковому екрані, iPad і CarPlay."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עקבו אחר יתרת מכסות 5 שע׳ ו-7 ימים, ספירה לאחור לאיפוס וצ'אטים פעילים במסך הנעילה, מסך הבית, iPad ו-CarPlay."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jejak baki kuota 5j & 7h, kira detik tetapan semula dan sembang aktif di Skrin Kunci, Skrin Utama, iPad dan CarPlay."
           }
         }
       }
@@ -5613,6 +6705,24 @@
             "state": "translated",
             "value": "تابع رصيد حصص 5 ساعات و7 أيام والعد التنازلي لإعادة الضبط على شاشة القفل والشاشة الرئيسية وCarPlay."
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відстежуйте залишок 5-годинної та 7-денної квоти й таймер скидання на екрані блокування, початковому екрані та в CarPlay."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עקבו אחר יתרת מכסות 5 שע׳ ו-7 ימים וספירה לאחור לאיפוס במסך הנעילה, מסך הבית ו-CarPlay."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Jejak baki kuota 5j dan 7h serta kira detik tetapan semula di Skrin Kunci, Skrin Utama dan CarPlay."
+          }
         }
       }
     },
@@ -5718,6 +6828,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "فشل"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помилка"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נכשל"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gagal"
           }
         }
       }
@@ -5825,6 +6953,24 @@
             "state": "translated",
             "value": "تم تحديث الموافقة — يرجى المراجعة مجددًا"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запит на схвалення змінився — перевірте ще раз"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "האישור השתנה — נא לבדוק שוב"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelulusan berubah — sila semak semula"
+          }
         }
       }
     },
@@ -5930,6 +7076,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "غير مقترن"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Не сполучено"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא מוצמד"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum digandingkan"
           }
         }
       }
@@ -6037,6 +7201,24 @@
             "state": "translated",
             "value": "متوقف"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинено"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נעצר"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dihentikan"
+          }
         }
       }
     },
@@ -6142,6 +7324,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "تم السماح، جارٍ المتابعة..."
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дозволено, продовження..."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אושר, ממשיך..."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Dibenarkan, meneruskan..."
           }
         }
       }
@@ -6249,6 +7449,24 @@
             "state": "translated",
             "value": "تمت المعالجة على جهاز آخر، جارٍ المتابعة..."
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Оброблено на іншому пристрої, продовження..."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "טופל במכשיר אחר, ממשיך..."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Diselesaikan pada peranti lain, meneruskan..."
+          }
         }
       }
     },
@@ -6354,6 +7572,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "مكتمل"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הושלם"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Selesai"
           }
         }
       }
@@ -6461,6 +7697,24 @@
             "state": "translated",
             "value": "جاهز"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Готово"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מוכן"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sedia"
+          }
         }
       }
     },
@@ -6566,6 +7820,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "تم رفض الإجراء"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дію відхилено"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפעולה נדחתה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tindakan ditolak"
           }
         }
       }
@@ -6673,6 +7945,24 @@
             "state": "translated",
             "value": "خطأ"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помилка"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שגיאה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ralat"
+          }
         }
       }
     },
@@ -6778,6 +8068,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "الخطوة %lld"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Крок %lld"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלב %lld"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkah %lld"
           }
         }
       }
@@ -6885,6 +8193,24 @@
             "state": "translated",
             "value": "جارٍ التسجيل"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запис"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מקליט"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merakam"
+          }
         }
       }
     },
@@ -6990,6 +8316,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "جارٍ التسجيل · %@"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запис · %@"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מקליט · %@"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Merakam · %@"
           }
         }
       }
@@ -7097,6 +8441,24 @@
             "state": "translated",
             "value": "موافقة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Схвалення"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ממתין לאישור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kelulusan"
+          }
         }
       }
     },
@@ -7202,6 +8564,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "إجراء"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Дія"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דורש אישור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tindakan"
           }
         }
       }
@@ -7309,6 +8689,24 @@
             "state": "translated",
             "value": "افتح التطبيق للمزامنة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відкрийте застосунок для синхронізації"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פתחו את האפליקציה לסנכרון"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka app untuk selaras"
+          }
         }
       }
     },
@@ -7414,6 +8812,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "انتهى التنفيذ · اضغط لعرض التفاصيل"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виконання завершено · Торкніться для деталей"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ההרצה הסתיימה · הקישו לפרטים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelaksanaan tamat · Ketik untuk lihat butiran"
           }
         }
       }
@@ -7521,6 +8937,24 @@
             "state": "translated",
             "value": "رفض"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відхилити"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דחה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tolak"
+          }
         }
       }
     },
@@ -7626,6 +9060,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "رفض الإجراء"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відхилити дію"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "דחה פעולה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tolak Tindakan"
           }
         }
       }
@@ -7733,6 +9185,24 @@
             "state": "translated",
             "value": "فشل الإجراء، يرجى المحاولة مجددًا"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Помилка дії, повторіть спробу"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הפעולה נכשלה, נסו שוב"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tindakan gagal, sila cuba lagi"
+          }
         }
       }
     },
@@ -7838,6 +9308,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "تلخيص ملاحظات اجتماع البنية الأسبوعي"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Підсумувати нотатки тижневої архітектурної зустрічі"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "סיכום הערות ארכיטקטורה שבועיות"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ringkaskan nota seni bina mingguan"
           }
         }
       }
@@ -7945,6 +9433,24 @@
             "state": "translated",
             "value": "لا توجد محادثات نشطة — اضغط لفتح Multigravity"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Немає активних чатів — торкніться, щоб відкрити Multigravity"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין צ'אטים פעילים — הקישו לפתיחת Multigravity"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada sembang aktif — ketik untuk buka Multigravity"
+          }
         }
       }
     },
@@ -8050,6 +9556,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "لا توجد مهام نشطة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Немає активних завдань"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אין משימות פעילות"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tiada tugas aktif"
           }
         }
       }
@@ -8157,6 +9681,24 @@
             "state": "translated",
             "value": "إجراء مطلوب · افتح التطبيق للمراجعة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Потрібна дія · Відкрийте застосунок для перевірки"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "נדרש אישור · פתחו את האפליקציה לבדיקה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tindakan diperlukan · Buka app untuk semak"
+          }
         }
       }
     },
@@ -8262,6 +9804,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "بلا عنوان"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Без назви"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ללא כותרת"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tanpa Tajuk"
           }
         }
       }
@@ -8369,6 +9929,24 @@
             "state": "translated",
             "value": "غير معروف"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Невідомо"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא ידוע"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tidak diketahui"
+          }
         }
       }
     },
@@ -8474,6 +10052,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "غير مقروء"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Непрочитано"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לא נקרא"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Belum dibaca"
           }
         }
       }
@@ -8581,6 +10177,24 @@
             "state": "translated",
             "value": "مراجعة سجل الإصدار الأسبوعي والترجمة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірити тижневий журнал змін і локалізацію"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדיקת הערות גרסה ותרגומים השבועיים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak nota keluaran mingguan & penyetempatan"
+          }
         }
       }
     },
@@ -8686,6 +10300,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "جارٍ تنفيذ الخطوة %lld"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виконується крок %lld"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מריץ שלב %lld"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menjalankan langkah %lld"
           }
         }
       }
@@ -8793,6 +10425,24 @@
             "state": "translated",
             "value": "المحادثات النشطة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Активні чати"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "צ'אטים פעילים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sembang Aktif"
+          }
         }
       }
     },
@@ -8898,6 +10548,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "اضغط لفتح التطبيق ومزامنة المحادثات النشطة والمهام"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться, щоб відкрити застосунок і синхронізувати активні чати та завдання"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקישו לפתיחת האפליקציה וסנכרון צ'אטים ומשימות פעילים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk buka app dan selaraskan sembang aktif & tugas"
           }
         }
       }
@@ -9005,6 +10673,24 @@
             "state": "translated",
             "value": "اضغط لفتح التطبيق والاقتران بالبوابة المحلية"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться, щоб відкрити застосунок і сполучитися з локальним шлюзом"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקישו לפתיחת האפליקציה וצימוד ל-Gateway המקומי"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk buka app dan gandingkan dengan get laluan setempat"
+          }
         }
       }
     },
@@ -9110,6 +10796,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "اضغط لفتح التطبيق ومزامنة حصة 5h/7d"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться, щоб відкрити застосунок і синхронізувати квоту 5г/7д"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקישו לפתיחת האפליקציה וסנכרון מכסות 5 שע׳/7 ימים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk buka app dan selaraskan kuota 5j/7h"
           }
         }
       }
@@ -9217,6 +10921,24 @@
             "state": "translated",
             "value": "إطلاق تدريجي وتنظيف ذاكرة Redis TTL"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Канарковий реліз і очищення Redis TTL"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פריסת Canary וניקוי Redis TTL"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelancaran kenari & pembersihan TTL Redis"
+          }
         }
       }
     },
@@ -9322,6 +11044,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "النموذج"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Модель"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מודל"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Model"
           }
         }
       }
@@ -9429,6 +11169,24 @@
             "state": "translated",
             "value": "دمج ثلاثي لتعارضات المسودة دون اتصال"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Тристороннє злиття конфліктів офлайн-чернеток"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מיזוג תלת-כיווני של התנגשות טיוטות אופליין"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gabungan konflik 3 hala draf luar talian"
+          }
         }
       }
     },
@@ -9534,6 +11292,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "الخطوة %lld"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Крок %lld"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "שלב %lld"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Langkah %lld"
           }
         }
       }
@@ -9641,6 +11417,24 @@
             "state": "translated",
             "value": "انتظار"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очікування"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ממתין"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menunggu"
+          }
         }
       }
     },
@@ -9746,6 +11540,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "في الانتظار"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очікування"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ממתין"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menunggu"
           }
         }
       }
@@ -9853,6 +11665,24 @@
             "state": "translated",
             "value": "بانتظار المحادثات"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очікування чатів"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ממתין לצ'אטים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menunggu sembang"
+          }
         }
       }
     },
@@ -9958,6 +11788,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "بانتظار المزامنة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Очікування синхронізації"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ממתין לסנכרון"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Menunggu penyelarasan"
           }
         }
       }
@@ -10065,6 +11913,24 @@
             "state": "translated",
             "value": "إيقاف وإرسال"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинити й надіслати"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצור ושלח"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henti & Hantar"
+          }
         }
       }
     },
@@ -10170,6 +12036,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "إيقاف"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Зупинити"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "עצור"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Henti"
           }
         }
       }
@@ -10277,6 +12161,24 @@
             "state": "translated",
             "value": "إضافة أدوات iOS بجميع الأحجام"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Додати повнорозмірні віджети iOS"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הוספת ווידג'טים בגודל מלא ל-iOS"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tambah Widget iOS saiz penuh"
+          }
         }
       }
     },
@@ -10382,6 +12284,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "مراجعة ترحيل فهرس الطلبات دون توقف"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Міграція індексу замовлень без простою"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העברת אינדקס הזמנות ללא השבתה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Migrasi indeks pesanan tanpa masa henti"
           }
         }
       }
@@ -10489,6 +12409,24 @@
             "state": "translated",
             "value": "افتح التطبيق للاقتران"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відкрийте застосунок для сполучення"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פתחו את האפליקציה לצימוד"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka app untuk gandingkan"
+          }
         }
       }
     },
@@ -10594,6 +12532,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "وافق على iPhone"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Схваліть на iPhone"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "אשרו ב-iPhone"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Luluskan pada iPhone"
           }
         }
       }
@@ -10701,6 +12657,24 @@
             "state": "translated",
             "value": "افتح التطبيق لمراجعة التفاصيل الكاملة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Відкрийте застосунок, щоб переглянути деталі"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פתחו את האפליקציה לפרטים המלאים"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Buka app untuk semak butiran penuh"
+          }
         }
       }
     },
@@ -10806,6 +12780,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "اتّباع التطبيق"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Як у застосунку"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "לפי האפליקציה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ikut App"
           }
         }
       }
@@ -10913,6 +12905,24 @@
             "state": "translated",
             "value": "اضغط لفتح Multigravity وبدء محادثة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться, щоб відкрити Multigravity і почати чат"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקישו לפתיחת Multigravity והתחלת צ'אט"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk buka Multigravity dan mulakan sembang"
+          }
         }
       }
     },
@@ -11018,6 +13028,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "اضغط لفتح Multigravity للتصفح أو بدء محادثة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться, щоб відкрити Multigravity для перегляду чи нового чату"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקישו לפתיחת Multigravity לצפייה בהיסטוריה או לצ'אט חדש"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk buka Multigravity untuk semak sejarah atau mulakan sembang"
           }
         }
       }
@@ -11125,6 +13153,24 @@
             "state": "translated",
             "value": "اضغط للمراجعة والتأكيد في التطبيق"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Торкніться, щоб перевірити й підтвердити в застосунку"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הקישו לבדיקה ואישור באפליקציה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ketik untuk semak & sahkan dalam app"
+          }
         }
       }
     },
@@ -11230,6 +13276,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "خطة تخزين SSR المؤقت على الحافة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "План Edge SSR і канаркового кешування"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "תוכנית Edge SSR ומטמון Canary"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pelan SSR pinggir & cache kenari"
           }
         }
       }
@@ -11337,6 +13401,24 @@
             "state": "translated",
             "value": "قيد التشغيل"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виконується"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "פועל"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Berjalan"
+          }
         }
       }
     },
@@ -11442,6 +13524,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "مراجعة في التطبيق"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Перевірити в застосунку"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בדוק באפליקציה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Semak dalam App"
           }
         }
       }
@@ -11549,6 +13649,24 @@
             "state": "translated",
             "value": "اختر حصة النموذج التي تركز عليها هذه الأداة."
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Виберіть модель, квоту якої цей віджет показуватиме першою."
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "בחרו איזו מכסת מודל תוצג בעדיפות בווידג'ט זה."
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pilih kuota model yang menjadi tumpuan Widget ini."
+          }
         }
       }
     },
@@ -11654,6 +13772,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "الحصة كافية"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Квота в нормі"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "מכסה תקינה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Kuota Mencukupi"
           }
         }
       }
@@ -11761,6 +13897,24 @@
             "state": "translated",
             "value": "رفع المرفقات المتدفق والتحقق بـ SHA-256"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Потокове завантаження вкладень і SHA-256"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "העלאת קבצים מצורפים בסטרימינג ואימות SHA-256"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Muat naik lampiran penstriman & SHA-256"
+          }
         }
       }
     },
@@ -11866,6 +14020,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "مراقب الحصة"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Монітор квоти"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ניטור מכסה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pemantau Kuota"
           }
         }
       }
@@ -11973,6 +14145,24 @@
             "state": "translated",
             "value": "إعدادات أداة الحصة"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Налаштування віджета квоти"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "הגדרות ווידג'ט מכסה"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Tetapan Widget Kuota"
+          }
         }
       }
     },
@@ -12078,6 +14268,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Claude · 5h"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · 5 год"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · 5 שע׳"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · 5j"
           }
         }
       }
@@ -12185,6 +14393,24 @@
             "state": "translated",
             "value": "Claude · أسبوعي"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · Тиждень"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · שבועי"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Claude · Mingguan"
+          }
         }
       }
     },
@@ -12291,6 +14517,24 @@
             "state": "translated",
             "value": "Gemini · 5h"
           }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · 5 год"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · 5 שע׳"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · 5j"
+          }
         }
       }
     },
@@ -12396,6 +14640,24 @@
           "stringUnit": {
             "state": "translated",
             "value": "Gemini · أسبوعي"
+          }
+        },
+        "uk": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · Тиждень"
+          }
+        },
+        "he": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · שבועי"
+          }
+        },
+        "ms": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Gemini · Mingguan"
           }
         }
       }

@@ -245,7 +245,7 @@ fun AccountQuotaSheet(
                     )
                     scaledCardLayer.record(
                         density,
-                        if (L10n.isArabic) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
+                        if (L10n.isRtl) androidx.compose.ui.unit.LayoutDirection.Rtl else androidx.compose.ui.unit.LayoutDirection.Ltr,
                         target
                     ) {
                         scale(ratio, pivot = Offset.Zero) {
@@ -522,6 +522,9 @@ fun AccountQuotaSheet(
                                                 L10n.AppLang.IT -> "Auto (min.)"
                                                 L10n.AppLang.PL -> "Auto (min.)"
                                                 L10n.AppLang.AR -> "تلقائي (الأدنى)"
+                                                L10n.AppLang.UK -> "Авто (мін.)"
+                                                L10n.AppLang.HE -> "אוטומטי (נמוך)"
+                                                L10n.AppLang.MS -> "Auto (min.)"
                                                 L10n.AppLang.ZH_HANT -> "自動最緊"
                                                 L10n.AppLang.ZH -> "自动最紧"
                                             },
@@ -1319,15 +1322,15 @@ private fun BankedResetsReadOnlySection(
                                         .background(pillBg)
                                         .padding(horizontal = 6.dp, vertical = 1.5.dp)
                                 ) {
-                                    val pillIsRtlArabic = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl &&
-                                        pill.any { it in '\u0600'..'\u06FF' }
+                                    val pillIsRtlScript = androidx.compose.ui.platform.LocalLayoutDirection.current == LayoutDirection.Rtl &&
+                                        pill.any { it in '\u0590'..'\u05FF' || it in '\u0600'..'\u06FF' }
                                     Text(
-                                        text = if (pillIsRtlArabic) "\u200F$pill" else pill,
+                                        text = if (pillIsRtlScript) "\u200F$pill" else pill,
                                         color = if (idx == 0) colors.textPrimary.copy(alpha = 0.86f) else colors.textSecondary,
                                         fontSize = 10.sp,
                                         lineHeight = 12.sp,
                                         fontWeight = if (idx == 0) FontWeight.SemiBold else FontWeight.Medium,
-                                        style = if (pillIsRtlArabic) {
+                                        style = if (pillIsRtlScript) {
                                             CompactTextStyle.copy(textDirection = androidx.compose.ui.text.style.TextDirection.Rtl)
                                         } else {
                                             CompactTextStyle
@@ -1879,6 +1882,9 @@ private fun WeeklyPaceDetailDialog(
                                     L10n.AppLang.IT -> "Consumo osservato nel ciclo"
                                     L10n.AppLang.PL -> "Zaobserwowane zużycie cyklu"
                                     L10n.AppLang.AR -> "الاستهلاك المرصود في الدورة"
+                                    L10n.AppLang.UK -> "Спостережувані витрати циклу"
+                                    L10n.AppLang.HE -> "שימוש שנצפה במחזור"
+                                    L10n.AppLang.MS -> "Penggunaan kitaran dicerap"
                                     L10n.AppLang.ZH_HANT -> "本週期觀測已耗"
                                     L10n.AppLang.ZH -> "本周期观测已耗"
                                 },
@@ -1904,6 +1910,9 @@ private fun WeeklyPaceDetailDialog(
                                     L10n.AppLang.IT -> "Residuo stimato"
                                     L10n.AppLang.PL -> "Szacowany zapas"
                                     L10n.AppLang.AR -> "المتبقي التقديري"
+                                    L10n.AppLang.UK -> "Орієнтовний залишок"
+                                    L10n.AppLang.HE -> "יתרה משוערת"
+                                    L10n.AppLang.MS -> "Anggaran baki"
                                     L10n.AppLang.ZH_HANT -> "本週期估算約剩"
                                     L10n.AppLang.ZH -> "本周期估算约剩"
                                 },
@@ -1992,6 +2001,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "Monitoraggio"
             L10n.AppLang.PL -> "Monitorowanie"
             L10n.AppLang.AR -> "قيد المراقبة"
+            L10n.AppLang.UK -> "Моніторинг"
+            L10n.AppLang.HE -> "בניטור"
+            L10n.AppLang.MS -> "Memantau"
             L10n.AppLang.ZH_HANT -> "監控中"
             L10n.AppLang.ZH -> "监控中"
         }
@@ -2011,6 +2023,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "In attesa"
             L10n.AppLang.PL -> "Oczekuje"
             L10n.AppLang.AR -> "قيد التحقق"
+            L10n.AppLang.UK -> "Очікування"
+            L10n.AppLang.HE -> "ממתין"
+            L10n.AppLang.MS -> "Menunggu"
             L10n.AppLang.ZH_HANT -> "防抖確認"
             L10n.AppLang.ZH -> "防抖确认"
         }
@@ -2030,6 +2045,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "In pausa"
             L10n.AppLang.PL -> "Wstrzymano"
             L10n.AppLang.AR -> "فترة تهدئة"
+            L10n.AppLang.UK -> "Пауза"
+            L10n.AppLang.HE -> "השהיה"
+            L10n.AppLang.MS -> "Tempoh bertenang"
             L10n.AppLang.ZH_HANT -> "冷卻中"
             L10n.AppLang.ZH -> "冷却中"
         }
@@ -2049,6 +2067,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "Attesa inattività"
             L10n.AppLang.PL -> "Czeka na bezczynność"
             L10n.AppLang.AR -> "بانتظار الخمول"
+            L10n.AppLang.UK -> "Очікує простою"
+            L10n.AppLang.HE -> "ממתין לחוסר פעילות"
+            L10n.AppLang.MS -> "Menunggu melahu"
             L10n.AppLang.ZH_HANT -> "等待閒置"
             L10n.AppLang.ZH -> "等待空闲"
         }
@@ -2068,6 +2089,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "Nessuna riserva"
             L10n.AppLang.PL -> "Brak zapasowego"
             L10n.AppLang.AR -> "لا يوجد بديل"
+            L10n.AppLang.UK -> "Немає резервного"
+            L10n.AppLang.HE -> "אין גיבוי"
+            L10n.AppLang.MS -> "Tiada sandaran"
             L10n.AppLang.ZH_HANT -> "無可用備號"
             L10n.AppLang.ZH -> "无可用备号"
         }
@@ -2087,6 +2111,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "Cambiato"
             L10n.AppLang.PL -> "Przełączono"
             L10n.AppLang.AR -> "تم التبديل"
+            L10n.AppLang.UK -> "Перемкнуто"
+            L10n.AppLang.HE -> "הוחלף"
+            L10n.AppLang.MS -> "Ditukar"
             L10n.AppLang.ZH_HANT -> "已切換"
             L10n.AppLang.ZH -> "已切换"
         }
@@ -2106,6 +2133,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "Errore"
             L10n.AppLang.PL -> "Błąd"
             L10n.AppLang.AR -> "خطأ"
+            L10n.AppLang.UK -> "Помилка"
+            L10n.AppLang.HE -> "שגיאה"
+            L10n.AppLang.MS -> "Ralat"
             L10n.AppLang.ZH_HANT -> "切換異常"
             L10n.AppLang.ZH -> "切换异常"
         }
@@ -2125,6 +2155,9 @@ private fun AutoSwitchCollapsibleCard() {
             L10n.AppLang.IT -> "Disattivo"
             L10n.AppLang.PL -> "Wył."
             L10n.AppLang.AR -> "متوقف"
+            L10n.AppLang.UK -> "Вимк."
+            L10n.AppLang.HE -> "כבוי"
+            L10n.AppLang.MS -> "Mati"
             L10n.AppLang.ZH_HANT -> "已關閉"
             L10n.AppLang.ZH -> "已关闭"
         }
@@ -2169,6 +2202,9 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.IT -> "Cambio automatico per soglia"
                         L10n.AppLang.PL -> "Auto-przełączanie wg progu"
                         L10n.AppLang.AR -> "التبديل التلقائي حسب الحد"
+                        L10n.AppLang.UK -> "Автоперемикання за порогом"
+                        L10n.AppLang.HE -> "החלפה אוטומטית לפי סף"
+                        L10n.AppLang.MS -> "Tukar automatik mengikut ambang"
                         L10n.AppLang.ZH_HANT -> "閾值自動切換帳號"
                         L10n.AppLang.ZH -> "阈值自动切号"
                     },
@@ -2236,6 +2272,9 @@ private fun AutoSwitchCollapsibleCard() {
                             L10n.AppLang.IT -> "Attiva cambio automatico"
                             L10n.AppLang.PL -> "Włącz auto-przełączanie"
                             L10n.AppLang.AR -> "تفعيل التبديل التلقائي"
+                            L10n.AppLang.UK -> "Увімкнути автоперемикання"
+                            L10n.AppLang.HE -> "הפעלת החלפה אוטומטית"
+                            L10n.AppLang.MS -> "Dayakan penukaran automatik"
                             L10n.AppLang.ZH_HANT -> "啟用閾值自動切換"
                             L10n.AppLang.ZH -> "启用阈值自动切换"
                         },
@@ -2272,6 +2311,9 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.IT -> "Quota monitorata"
                         L10n.AppLang.PL -> "Monitorowany limit"
                         L10n.AppLang.AR -> "الحصة المراقَبة"
+                        L10n.AppLang.UK -> "Відстежувана квота"
+                        L10n.AppLang.HE -> "מכסה מנוטרת"
+                        L10n.AppLang.MS -> "Kuota dipantau"
                         L10n.AppLang.ZH_HANT -> "監控額度維度"
                         L10n.AppLang.ZH -> "监控额度维度"
                     },
@@ -2327,6 +2369,9 @@ private fun AutoSwitchCollapsibleCard() {
                         L10n.AppLang.IT -> "Cambia sotto (%)"
                         L10n.AppLang.PL -> "Przełącz poniżej (%)"
                         L10n.AppLang.AR -> "التبديل دون (%)"
+                        L10n.AppLang.UK -> "Перемикати нижче (%)"
+                        L10n.AppLang.HE -> "החלפה מתחת ל-(%)"
+                        L10n.AppLang.MS -> "Tukar di bawah (%)"
                         L10n.AppLang.ZH_HANT -> "剩餘低於閾值時切換"
                         L10n.AppLang.ZH -> "剩余低于阈值时切换"
                     },
@@ -2383,6 +2428,9 @@ private fun AutoSwitchCollapsibleCard() {
                                 L10n.AppLang.IT -> "Attendi inattività"
                                 L10n.AppLang.PL -> "Czekaj na bezczynność"
                                 L10n.AppLang.AR -> "الانتظار حتى الخمول"
+                                L10n.AppLang.UK -> "Чекати простою"
+                                L10n.AppLang.HE -> "המתנה לחוסר פעילות"
+                                L10n.AppLang.MS -> "Tunggu sehingga melahu"
                                 L10n.AppLang.ZH_HANT -> "僅在閒置時切換"
                                 L10n.AppLang.ZH -> "仅在空闲时切换"
                             },
@@ -2406,6 +2454,9 @@ private fun AutoSwitchCollapsibleCard() {
                                 L10n.AppLang.IT -> "Evita di riavviare l'IDE mentre è in corso un'attività"
                                 L10n.AppLang.PL -> "Unika restartu IDE podczas wykonywania zadania"
                                 L10n.AppLang.AR -> "تجنّب إعادة تشغيل IDE أثناء تنفيذ أي مهمة"
+                                L10n.AppLang.UK -> "Уникає перезапуску IDE під час виконання завдання"
+                                L10n.AppLang.HE -> "מונע הפעלה מחדש של ה-IDE בזמן שמשימה רצה"
+                                L10n.AppLang.MS -> "Elakkan mula semula IDE semasa tugasan sedang berjalan"
                                 L10n.AppLang.ZH_HANT -> "避免在任務執行中重新啟動 Antigravity"
                                 L10n.AppLang.ZH -> "避免在任务执行中重启 Antigravity"
                             },

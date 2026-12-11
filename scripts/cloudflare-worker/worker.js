@@ -1440,6 +1440,9 @@ export function renderDedicatedPortalHTML(sid, candidates, nonce = "") {
       <button type="button" data-lang="it">IT</button>
       <button type="button" data-lang="pl">PL</button>
       <button type="button" data-lang="ar">AR</button>
+      <button type="button" data-lang="uk">UK</button>
+      <button type="button" data-lang="he">HE</button>
+      <button type="button" data-lang="ms">MS</button>
       <button type="button" data-lang="tr">TR</button>
       <button type="button" data-lang="zh">简中</button>
       <button type="button" data-lang="zh-Hant">繁中</button>
@@ -1742,6 +1745,51 @@ ${scriptOpenTag}
       offDesc: "لم يتم العثور على نفق Relay E2EE نشط لهذه البوابة. تأكد من تشغيل mgy على حاسوبك ثم أعد المحاولة.",
       retryBtn: "إعادة المحاولة",
     },
+    uk: {
+      loadTitle: "Підключення до вашого шлюзу...",
+      loadDesc: "Пошук активного вузла E2EE Relay із нульовим розголошенням для цього домену.",
+      pairTitle: "Сполучити цей браузер",
+      pairDesc: "Наскрізно зашифрований канал Relay в мережі. Введіть код або посилання сполучення (agy://pair?...) із комп'ютера, щоб відкрити робочий простір.",
+      placeholder: "Код / посилання agy://pair",
+      pairBtn: "Сполучити й відкрити Workbench",
+      pairHint: "Запустіть mgy pair на комп'ютері або згенеруйте код у сполученому мобільному застосунку.",
+      errEmpty: "Введіть дійсний код або посилання сполучення.",
+      errFail: "Не вдалося виконати сполучення. Перевірте, чи не минув термін дії коду.",
+      errPkMismatch: "Відкритий ключ E2EE шлюзу не відповідає посиланню сполучення (перевірка &pk= не пройшла).",
+      offTitle: "Шлюз офлайн",
+      offDesc: "Для цього шлюзу не знайдено активного тунелю E2EE Relay. Переконайтеся, що mgy запущено на комп'ютері, і спробуйте ще раз.",
+      retryBtn: "Повторити підключення",
+    },
+    he: {
+      loadTitle: "מתחבר לשער שלך...",
+      loadDesc: "מאתר את צומת ה-E2EE Relay הפעיל באפס ידיעה עבור דומיין זה.",
+      pairTitle: "צימוד דפדפן זה",
+      pairDesc: "ממסר ה-E2EE המוצפן מקצה לקצה זמין. הזינו את קוד הצימוד או הקישור (agy://pair?...) מהמחשב שלכם כדי לפתוח את סביבת העבודה.",
+      placeholder: "קוד צימוד / קישור agy://pair",
+      pairBtn: "צמד ופתח את Workbench",
+      pairHint: "הפעילו mgy pair במחשב שלכם או צרו קוד מאפליקציית הנייד המוצמדת.",
+      errEmpty: "אנא הזינו קוד או קישור צימוד תקין.",
+      errFail: "הצימוד נכשל. בדקו האם תוקף הקוד פג.",
+      errPkMismatch: "המפתח הציבורי E2EE של השער אינו תואם לקישור הצימוד (אימות &pk= נכשל).",
+      offTitle: "השער לא מקוון",
+      offDesc: "לא נמצאה מנהרת E2EE Relay פעילה עבור שער זה. ודאו ש-mgy פועל במחשב שלכם ונסו שוב.",
+      retryBtn: "נסה להתחבר שוב",
+    },
+    ms: {
+      loadTitle: "Menyambung ke gateway anda...",
+      loadDesc: "Mencari nod Relay E2EE pengetahuan sifar yang aktif untuk domain ini.",
+      pairTitle: "Padankan Pelayar Ini",
+      pairDesc: "Relay disulitkan hujung ke hujung sedang dalam talian. Masukkan kod atau pautan padanan (agy://pair?...) dari komputer anda untuk membuka Workbench.",
+      placeholder: "Kod padanan / pautan agy://pair",
+      pairBtn: "Padankan & Buka Workbench",
+      pairHint: "Jalankan mgy pair di komputer anda atau jana kod dalam apl mudah alih yang telah dipadankan.",
+      errEmpty: "Sila masukkan kod atau pautan padanan yang sah.",
+      errFail: "Padanan gagal. Semak sama ada kod telah tamat tempoh.",
+      errPkMismatch: "Kunci awam E2EE Gateway tidak sepadan dengan pautan padanan (pengesahan &pk= gagal).",
+      offTitle: "Gateway Luar Talian",
+      offDesc: "Tiada terowong Relay E2EE aktif ditemui untuk gateway ini. Pastikan mgy sedang berjalan di komputer anda dan cuba lagi.",
+      retryBtn: "Cuba Sambung Semula",
+    },
   };
 
   function detectLang() {
@@ -1751,6 +1799,7 @@ ${scriptOpenTag}
         if (COPY[saved]) return saved;
         const sl = String(saved).toLowerCase().replace(/_/g, "-");
         if (sl === "in" || sl.startsWith("in-")) return "id";
+        if (sl === "iw" || sl.startsWith("iw-")) return "he";
       }
     } catch (_) {}
     const nav = String(navigator.language || "en").toLowerCase().replace(/_/g, "-");
@@ -1770,6 +1819,9 @@ ${scriptOpenTag}
     if (nav === "it" || nav.startsWith("it-")) return "it";
     if (nav === "pl" || nav.startsWith("pl-")) return "pl";
     if (nav === "ar" || nav.startsWith("ar-")) return "ar";
+    if (nav === "uk" || nav.startsWith("uk-")) return "uk";
+    if (nav === "he" || nav.startsWith("he-") || nav === "iw" || nav.startsWith("iw-")) return "he";
+    if (nav === "ms" || nav.startsWith("ms-")) return "ms";
     return "en";
   }
 
@@ -1778,7 +1830,7 @@ ${scriptOpenTag}
     curLang = COPY[l] ? l : "en";
     const t = COPY[curLang];
     document.documentElement.lang = curLang === "zh" ? "zh-CN" : curLang;
-    if (curLang === "ar") {
+    if (curLang === "ar" || curLang === "he") {
       document.documentElement.dir = "rtl";
     } else if (document.documentElement.dir === "rtl") {
       document.documentElement.removeAttribute("dir");

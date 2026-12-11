@@ -232,6 +232,45 @@ func desktopPairingCopyFor(lang string) desktopPairingCopy {
 			errHttpPrefix: "فشل الإقران (HTTP ",
 			errExpired:    "فشل الإقران. تحقق مما إذا كانت صلاحية الرمز قد انتهت.",
 		}
+	case i18n.LangUk:
+		return desktopPairingCopy{
+			htmlLang:      "uk",
+			pageTitle:     "Multigravity - Сполучення пристрою",
+			heading:       "Сполучити цей пристрій",
+			desc:          `У шлюзі ввімкнено автентифікацію для LAN / віддаленого доступу. Введіть код або посилання сполучення (<code>agy://pair?...&amp;code=...</code>), щоб перейти до настільного робочого простору.`,
+			placeholder:   "Код / посилання сполучення",
+			submit:        "Сполучити й продовжити",
+			hint:          "Код сполучення можна знайти в терміналі, де запущено mgy (під QR-кодом), або згенерувати у вже сполученому мобільному застосунку.",
+			errEmpty:      "Введіть дійсний код або посилання сполучення",
+			errHttpPrefix: "Помилка сполучення (HTTP ",
+			errExpired:    "Помилка сполучення. Перевірте, чи не минув термін дії коду.",
+		}
+	case i18n.LangHe:
+		return desktopPairingCopy{
+			htmlLang:      "he",
+			pageTitle:     "Multigravity - צימוד מכשיר",
+			heading:       "צמד מכשיר זה",
+			desc:          `אימות הגישה המקומית (LAN) / מרחוק בשער מופעל. הזן קוד או קישור צימוד (<code>agy://pair?...&amp;code=...</code>) כדי להמשיך אל סביבת העבודה בשולחן העבודה.`,
+			placeholder:   "קוד / קישור צימוד",
+			submit:        "צמד והמשך",
+			hint:          "ניתן למצוא את קוד הצימוד במסוף שבו פועל mgy (מתחת לקוד ה-QR), או ליצור קוד מאפליקציה ניידת שכבר מצומדת.",
+			errEmpty:      "אנא הזן קוד או קישור צימוד תקף",
+			errHttpPrefix: "הצימוד נכשל (HTTP ",
+			errExpired:    "הצימוד נכשל. בדוק אם פג תוקף הקוד.",
+		}
+	case i18n.LangMs:
+		return desktopPairingCopy{
+			htmlLang:      "ms",
+			pageTitle:     "Multigravity - Pemadanan Peranti",
+			heading:       "Padankan Peranti Ini",
+			desc:          `Pengesahan akses LAN / jarak jauh get laluan didayakan. Masukkan kod atau pautan pemadanan (<code>agy://pair?...&amp;code=...</code>) untuk meneruskan ke Workbench desktop.`,
+			placeholder:   "Kod / pautan pemadanan",
+			submit:        "Padankan & Teruskan",
+			hint:          "Cari kod pemadanan dalam terminal yang menjalankan mgy (di bawah kod QR) atau jana kod daripada apl mudah alih yang telah dipadankan.",
+			errEmpty:      "Sila masukkan kod atau pautan pemadanan yang sah",
+			errHttpPrefix: "Pemadanan gagal (HTTP ",
+			errExpired:    "Pemadanan gagal. Semak sama ada kod telah tamat tempoh.",
+		}
 	default:
 		return desktopPairingCopy{
 			htmlLang:      "en",
@@ -255,7 +294,7 @@ func renderDesktopPairingHTML(lang string) string {
 		curLang = i18n.LangEn
 	}
 	htmlDirAttr := ""
-	if c.htmlLang == "ar" {
+	if i18n.IsRTL(c.htmlLang) {
 		htmlDirAttr = ` dir="rtl"`
 	}
 	return fmt.Sprintf(`<!DOCTYPE html>
@@ -300,6 +339,9 @@ func renderDesktopPairingHTML(lang string) string {
     <button type="button" data-lang="it">Italiano</button>
     <button type="button" data-lang="pl">Polski</button>
     <button type="button" data-lang="ar">العربية</button>
+    <button type="button" data-lang="uk">Українська</button>
+    <button type="button" data-lang="he">עברית</button>
+    <button type="button" data-lang="ms">Bahasa Melayu</button>
     <button type="button" data-lang="ru">Русский</button>
     <button type="button" data-lang="id">Bahasa Indonesia</button>
     <button type="button" data-lang="th">ภาษาไทย</button>
@@ -492,10 +534,25 @@ func renderDesktopRelayShellHTML(lang string) string {
 		loadingDesc = "جارٍ تحميل واجهة سطح المكتب عبر قناة Relay المشفّرة من طرف إلى طرف (E2EE)."
 		retryLabel = "إعادة المحاولة"
 		repairLabel = "إعادة إقران المتصفح"
+	case i18n.LangUk:
+		loadingTitle = "Підключення до Workbench…"
+		loadingDesc = "Завантаження настільного Workbench через наскрізно зашифрований (E2EE) канал ретрансляції."
+		retryLabel = "Повторити"
+		repairLabel = "Повторно сполучити браузер"
+	case i18n.LangHe:
+		loadingTitle = "מתחבר אל Workbench…"
+		loadingDesc = "טוען את סביבת העבודה בשולחן העבודה דרך ערוץ Relay מוצפן מקצה לקצה (E2EE)."
+		retryLabel = "נסה שוב"
+		repairLabel = "צמד את הדפדפן מחדש"
+	case i18n.LangMs:
+		loadingTitle = "Menyambung ke Workbench…"
+		loadingDesc = "Memuatkan Workbench desktop melalui saluran Relay disulitkan hujung ke hujung (E2EE) anda."
+		retryLabel = "Cuba lagi"
+		repairLabel = "Padankan semula pelayar"
 	}
 
 	htmlDirAttr := ""
-	if c.htmlLang == "ar" {
+	if i18n.IsRTL(c.htmlLang) {
 		htmlDirAttr = ` dir="rtl"`
 	}
 
@@ -550,6 +607,9 @@ func renderDesktopRelayShellHTML(lang string) string {
     <button type="button" data-lang="it">Italiano</button>
     <button type="button" data-lang="pl">Polski</button>
     <button type="button" data-lang="ar">العربية</button>
+    <button type="button" data-lang="uk">Українська</button>
+    <button type="button" data-lang="he">עברית</button>
+    <button type="button" data-lang="ms">Bahasa Melayu</button>
     <button type="button" data-lang="ru">Русский</button>
     <button type="button" data-lang="id">Bahasa Indonesia</button>
     <button type="button" data-lang="th">ภาษาไทย</button>

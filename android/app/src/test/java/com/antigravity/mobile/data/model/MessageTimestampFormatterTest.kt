@@ -79,7 +79,10 @@ class MessageTimestampFormatterTest {
                 Triple("th", "ใช้เวลา 12m34s", "คัดลอกเวลา"),
                 Triple("it", "durata 12m34s", "Copia orario"),
                 Triple("pl", "zajęło 12m34s", "Kopiuj czas"),
-                Triple("ar", "استغرق 12m34s", "نسخ الوقت")
+                Triple("ar", "استغرق 12m34s", "نسخ الوقت"),
+                Triple("uk", "зайняло 12m34s", "Копіювати час"),
+                Triple("he", "ארך 12m34s", "העתקת זמן"),
+                Triple("ms", "tempoh 12m34s", "Salin masa")
             )
             for ((lang, expectedDur, expectedCopy) in expected) {
                 L10n.setLanguagePreference(lang)
@@ -103,19 +106,21 @@ class MessageTimestampFormatterTest {
     fun numericDateTimePatternsKeepAsciiDigitsOnNonLatinDigitLocales() {
         val prevLocale = Locale.getDefault()
         try {
-            Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
             val now = ZonedDateTime.of(2026, 12, 6, 16, 30, 0, 0, zone)
             val prev = ZonedDateTime.of(2026, 12, 6, 16, 20, 0, 0, zone)
             val cur = ZonedDateTime.of(2026, 12, 6, 16, 27, 9, 0, zone)
             val priorYear = ZonedDateTime.of(2025, 11, 3, 8, 5, 0, 0, zone)
 
-            assertEquals("16:27", MessageTimestampFormatter.dividerLabel(cur, prev, now))
-            assertEquals("2025-11-03 08:05", MessageTimestampFormatter.dividerLabel(priorYear, null, now))
-            assertEquals("2025-11-03", MessageTimestampFormatter.outlineLabel("2025-11-03T12:05:00Z", now))
-            val rail = MessageTimestampFormatter.railTimeLabel("2026-12-06T08:25:49Z")
-            assertTrue("Expected ASCII HH:mm:ss, got $rail", rail != null && Regex("""^[0-9]{2}:[0-9]{2}:[0-9]{2}$""").matches(rail))
-            val full = MessageTimestampFormatter.fullMenuHeader("2026-12-06T08:25:49Z", isAgent = false, durationMs = null, previousTimestamp = null)
-            assertTrue("Expected ASCII yyyy-MM-dd HH:mm:ss, got $full", full != null && Regex("""^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$""").matches(full))
+            for (tag in listOf("ar-EG-u-nu-arab", "he-IL")) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals("[$tag] dividerLabel", "16:27", MessageTimestampFormatter.dividerLabel(cur, prev, now))
+                assertEquals("[$tag] priorYear dividerLabel", "2025-11-03 08:05", MessageTimestampFormatter.dividerLabel(priorYear, null, now))
+                assertEquals("[$tag] outlineLabel", "2025-11-03", MessageTimestampFormatter.outlineLabel("2025-11-03T12:05:00Z", now))
+                val rail = MessageTimestampFormatter.railTimeLabel("2026-12-06T08:25:49Z")
+                assertTrue("[$tag] Expected ASCII HH:mm:ss, got $rail", rail != null && Regex("""^[0-9]{2}:[0-9]{2}:[0-9]{2}$""").matches(rail))
+                val full = MessageTimestampFormatter.fullMenuHeader("2026-12-06T08:25:49Z", isAgent = false, durationMs = null, previousTimestamp = null)
+                assertTrue("[$tag] Expected ASCII yyyy-MM-dd HH:mm:ss, got $full", full != null && Regex("""^[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}:[0-9]{2}$""").matches(full))
+            }
         } finally {
             Locale.setDefault(prevLocale)
         }

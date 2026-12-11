@@ -103,6 +103,30 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 		t.Fatalf("Accept-Language ar-SA should map to ar, got %q", got)
 	}
 
+	reqUk := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqUk.Header.Set("Accept-Language", "uk-UA,uk;q=0.9,en-US;q=0.5")
+	if got := ResolveDesktopLang(reqUk); got != i18n.LangUk {
+		t.Fatalf("Accept-Language uk-UA should map to uk, got %q", got)
+	}
+
+	reqHe := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqHe.Header.Set("Accept-Language", "he-IL,he;q=0.9,en-US;q=0.5")
+	if got := ResolveDesktopLang(reqHe); got != i18n.LangHe {
+		t.Fatalf("Accept-Language he-IL should map to he, got %q", got)
+	}
+
+	reqIw := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqIw.Header.Set("Accept-Language", "iw-IL,iw;q=0.9,en-US;q=0.5")
+	if got := ResolveDesktopLang(reqIw); got != i18n.LangHe {
+		t.Fatalf("Accept-Language iw-IL should map to he, got %q", got)
+	}
+
+	reqMs := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqMs.Header.Set("Accept-Language", "ms-MY,ms;q=0.9,en-US;q=0.5")
+	if got := ResolveDesktopLang(reqMs); got != i18n.LangMs {
+		t.Fatalf("Accept-Language ms-MY should map to ms, got %q", got)
+	}
+
 	reqNl := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqNl.Header.Set("Accept-Language", "nl-NL,nl;q=0.9")
 	if got := ResolveDesktopLang(reqNl); got != i18n.LangEn {
@@ -151,6 +175,12 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 		{"pl-PL", i18n.LangPl},
 		{"ar-SA", i18n.LangAr},
 		{"ar-EG", i18n.LangAr},
+		{"uk-UA", i18n.LangUk},
+		{"he-IL", i18n.LangHe},
+		{"iw-IL", i18n.LangHe},
+		{"iw", i18n.LangHe},
+		{"ms-MY", i18n.LangMs},
+		{"ms-SG", i18n.LangMs},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.q, nil)
 		if got := ResolveDesktopLang(req); got != tc.want {
@@ -164,6 +194,11 @@ func TestResolveDesktopLangPrecedence(t *testing.T) {
 	reqLegacyInCookie.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "in-ID"})
 	if got := ResolveDesktopLang(reqLegacyInCookie); got != i18n.LangId {
 		t.Fatalf("cookie in-ID should normalize to id, got %q", got)
+	}
+	reqLegacyIwCookie := httptest.NewRequest(http.MethodGet, "/", nil)
+	reqLegacyIwCookie.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "iw-IL"})
+	if got := ResolveDesktopLang(reqLegacyIwCookie); got != i18n.LangHe {
+		t.Fatalf("cookie iw-IL should normalize to he, got %q", got)
 	}
 	reqUnknownCookie := httptest.NewRequest(http.MethodGet, "/", nil)
 	reqUnknownCookie.AddCookie(&http.Cookie{Name: DesktopLangCookieName, Value: "nl-NL"})
@@ -368,7 +403,7 @@ func TestDesktopStaticTurkishHelpers(t *testing.T) {
 		t.Fatalf("TR text interceptor mismatch: %s", inter)
 	}
 	switcher := desktopLangSwitcherJS(i18n.LangTr, i18n.LangTr)
-	for _, want := range []string{`["tr", "Türkçe"]`, `["ru", "Русский"]`, `["es", "Español"]`, `["de", "Deutsch"]`, `["fr", "Français"]`, `["id", "Bahasa Indonesia"]`, `["th", "ภาษาไทย"]`, `["it", "Italiano"]`, `["pl", "Polski"]`, `["ar", "العربية"]`, `"Otomatik"`, `"Dil"`, `Ayarlar`, `Настройки`, `Configuración`, `Einstellungen`, `Paramètres`, `Pengaturan`, `การตั้งค่า`, `Impostazioni`, `Ustawienia`, `الإعدادات`} {
+	for _, want := range []string{`["tr", "Türkçe"]`, `["ru", "Русский"]`, `["es", "Español"]`, `["de", "Deutsch"]`, `["fr", "Français"]`, `["id", "Bahasa Indonesia"]`, `["th", "ภาษาไทย"]`, `["it", "Italiano"]`, `["pl", "Polski"]`, `["ar", "العربية"]`, `["uk", "Українська"]`, `["he", "עברית"]`, `["ms", "Bahasa Melayu"]`, `"Otomatik"`, `"Dil"`, `Ayarlar`, `Настройки`, `Configuración`, `Einstellungen`, `Paramètres`, `Pengaturan`, `การตั้งค่า`, `Impostazioni`, `Ustawienia`, `الإعدادات`, `Налаштування`, `הגדרות`, `Tetapan`} {
 		if !strings.Contains(switcher, want) {
 			t.Fatalf("TR desktop switcher missing %q: %s", want, switcher)
 		}
@@ -391,13 +426,21 @@ func TestDesktopStaticTurkishHelpers(t *testing.T) {
 		{i18n.LangIt, `<html lang="it">`, "Avvio di Multigravity...", `"Modelli Gemini"`, `"Auto"`, `"Lingua"`},
 		{i18n.LangPl, `<html lang="pl">`, "Uruchamianie Multigravity...", `"Modele Gemini"`, `"Auto"`, `"Język"`},
 		{i18n.LangAr, `<html lang="ar" dir="rtl">`, "جارٍ تشغيل Multigravity...", `"نماذج Gemini"`, `"تلقائي"`, `"اللغة"`},
+		{i18n.LangUk, `<html lang="uk">`, "Запуск Multigravity...", `"Моделі Gemini"`, `"Авто"`, `"Мова"`},
+		{i18n.LangHe, `<html lang="he" dir="rtl">`, "מפעיל את Multigravity...", `"מודלי Gemini"`, `"אוטומטי"`, `"שפה"`},
+		{"iw-IL", `<html lang="he" dir="rtl">`, "מפעיל את Multigravity...", `"מודלי Gemini"`, `"אוטומטי"`, `"שפה"`},
+		{i18n.LangMs, `<html lang="ms">`, "Memulakan Multigravity...", `"Model Gemini"`, `"Auto"`, `"Bahasa"`},
 	} {
 		sp := string(desktopConnectingSplashHTML(tc.lang))
 		if !strings.Contains(sp, tc.splashLangTag) || !strings.Contains(sp, tc.splashText) {
 			t.Fatalf("%s splash mismatch: %s", tc.lang, sp)
 		}
-		if tc.lang != i18n.LangAr && strings.Contains(sp, `dir="rtl"`) {
+		isRTL := i18n.IsRTL(tc.lang)
+		if !isRTL && strings.Contains(sp, `dir="rtl"`) {
 			t.Fatalf("%s LTR splash must not contain dir=\"rtl\"", tc.lang)
+		}
+		if isRTL && !strings.Contains(sp, `dir="rtl"`) {
+			t.Fatalf("%s RTL splash must contain dir=\"rtl\"", tc.lang)
 		}
 		in := desktopTextInterceptorJS(tc.lang)
 		if !strings.Contains(in, tc.interPhrase) {
@@ -412,7 +455,7 @@ func TestDesktopStaticTurkishHelpers(t *testing.T) {
 
 func TestDesktopTextInterceptorSafetyAndThemePresetFix(t *testing.T) {
 	// T2-001: No createTextNode hijack, full ancestor closest() guard, no bare programming keywords in DOM interceptor dict
-	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr} {
+	for _, lang := range []string{i18n.LangZh, i18n.LangZhHant, i18n.LangJa, i18n.LangTr, i18n.LangVi, i18n.LangKo, i18n.LangPtBR, i18n.LangRu, i18n.LangEs, i18n.LangDe, i18n.LangFr, i18n.LangId, i18n.LangTh, i18n.LangIt, i18n.LangPl, i18n.LangAr, i18n.LangUk, i18n.LangHe, i18n.LangMs} {
 		js := desktopTextInterceptorJS(lang)
 		if strings.Contains(js, "Document.prototype.createTextNode") {
 			t.Fatalf("desktopTextInterceptorJS(%q) must NOT hijack Document.prototype.createTextNode (T2-001)", lang)
@@ -525,6 +568,9 @@ func TestHandleDesktopBundleAndIndexContracts(t *testing.T) {
 		{i18n.LangIt, false},
 		{i18n.LangPl, false},
 		{i18n.LangAr, false},
+		{i18n.LangUk, false},
+		{i18n.LangHe, false},
+		{i18n.LangMs, false},
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.lang, nil)
 		rec := httptest.NewRecorder()
@@ -594,6 +640,13 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 		`const IS_IT = UI_LANG_NORM === "it"`,
 		`const IS_PL = UI_LANG_NORM === "pl"`,
 		`const IS_AR = UI_LANG_NORM === "ar"`,
+		`const IS_UK = UI_LANG_NORM === "uk"`,
+		`const IS_HE = UI_LANG_NORM === "he"`,
+		`const IS_MS = UI_LANG_NORM === "ms"`,
+		`const IS_RTL = IS_AR || IS_HE;`,
+		`["uk", "Українська (uk)"]`,
+		`["he", "עברית (he)"]`,
+		`["ms", "Bahasa Melayu (ms)"]`,
 		"mgy-ai-builtin-notice",
 		"GetModelResponse",
 		// Cost & storm-prevention contracts (local zero-token templates, 10m backoff, true tail debounce)
@@ -611,5 +664,96 @@ func TestDesktopAIAssistScriptContracts(t *testing.T) {
 	}
 	if strings.Contains(js, "desktop.agent_reply") {
 		t.Fatal("desktop_ai_assist.js must NOT auto-translate final agent reply bubbles (desktop.agent_reply)")
+	}
+	if strings.Contains(js, "if (IS_AR)") {
+		t.Fatal("desktop_ai_assist.js must use IS_RTL (covering both ar and he) instead of raw if (IS_AR)")
+	}
+}
+
+func TestDesktopScripts20LocaleAndRTLContracts(t *testing.T) {
+	// 1. desktop_power_tools.js: 20 locales, exact MGY_TIME_I18N parity, Western digits, and RTL isolation for ar + he
+	pt := desktopPowerToolsScriptRaw
+	for _, want := range []string{
+		`const IS_UK = UI_LANG === "uk"`,
+		`const IS_HE = UI_LANG === "he" || UI_LANG.startsWith("he-") || UI_LANG === "iw" || UI_LANG.startsWith("iw-")`,
+		`const IS_MS = UI_LANG === "ms"`,
+		`const IS_RTL = IS_AR || IS_HE;`,
+		`const ukPlural =`,
+		`const hePlural =`,
+		`const pick20 =`,
+		`toLocaleString(IS_RTL ? "en-US" : undefined)`,
+		`"зайняло %s"`,
+		`"Час скопійовано"`,
+		`"ארך %s"`,
+		`"הזמן הועתק"`,
+		`"tempoh %s"`,
+		`"Masa disalin"`,
+		`<option value="uk"`,
+		`>Українська</option>`,
+		`<option value="he"`,
+		`>עברית</option>`,
+		`<option value="ms"`,
+		`>Bahasa Melayu</option>`,
+	} {
+		if !strings.Contains(pt, want) {
+			t.Fatalf("desktop_power_tools.js missing expected 20-locale/RTL contract %q", want)
+		}
+	}
+	if strings.Contains(pt, "pick17(") || strings.Contains(pt, "const pick = pick17") {
+		t.Fatal("desktop_power_tools.js must not retain legacy pick17 references")
+	}
+	for _, line := range strings.Split(pt, "\n") {
+		if strings.Contains(line, `if (IS_AR)`) && strings.Contains(line, `"rtl"`) {
+			t.Fatalf("desktop_power_tools.js must use IS_RTL for RTL dir assignment, found: %s", strings.TrimSpace(line))
+		}
+	}
+
+	// 2. desktop_conversation_order.js: uk, he (incl. iw), ms + RTL for ar & he only
+	co := desktopConversationOrderJS
+	for _, want := range []string{
+		`uk: {`,
+		`he: {`,
+		`ms: {`,
+		`lowerLang === "iw" || lowerLang.startsWith("iw-")`,
+		`if (normLang === "ar" || normLang === "he") rowProps.dir = "rtl";`,
+	} {
+		if !strings.Contains(co, want) {
+			t.Fatalf("desktop_conversation_order.js missing expected contract %q", want)
+		}
+	}
+
+	// 3. HandleDesktopIndex emits correct html lang & manifest href for uk, he (incl. iw-IL), ms
+	p := &Proxy{}
+	upstream := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html; charset=utf-8")
+		_, _ = w.Write([]byte(`<!doctype html><html lang="en"><head><script src="/main.js"></script></head><body><div id="root"></div></body></html>`))
+	}))
+	defer upstream.Close()
+	p.shortClient = upstream.Client()
+	p.mu.Lock()
+	p.activePort = upstream.Listener.Addr().(*net.TCPAddr).Port
+	p.activeToken = "tok"
+	p.mu.Unlock()
+
+	for _, tc := range []struct {
+		query        string
+		wantHTMLLang string
+		wantManifest string
+	}{
+		{"uk-UA", `<html lang="uk">`, `href="/manifest-uk.json"`},
+		{"he-IL", `<html lang="he">`, `href="/manifest-he.json"`},
+		{"iw-IL", `<html lang="he">`, `href="/manifest-he.json"`},
+		{"ms-MY", `<html lang="ms">`, `href="/manifest-ms.json"`},
+	} {
+		req := httptest.NewRequest(http.MethodGet, "/?lang="+tc.query, nil)
+		rec := httptest.NewRecorder()
+		p.HandleDesktopIndex(rec, req)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("HandleDesktopIndex(%s) status = %d", tc.query, rec.Code)
+		}
+		body := rec.Body.String()
+		if !strings.Contains(body, tc.wantHTMLLang) || !strings.Contains(body, tc.wantManifest) {
+			t.Fatalf("HandleDesktopIndex(%s) missing %s or %s", tc.query, tc.wantHTMLLang, tc.wantManifest)
+		}
 	}
 }

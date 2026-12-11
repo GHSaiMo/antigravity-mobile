@@ -447,6 +447,14 @@ test("getChannelBadges, formatChannelSummary, and formatEnabledCount cover all p
   assert.equal(PC.normalizeChannelLang("pl-PL"), "pl");
   assert.equal(PC.normalizeChannelLang("ar-SA"), "ar");
   assert.equal(PC.normalizeChannelLang("ar"), "ar");
+  assert.equal(PC.normalizeChannelLang("uk-UA"), "uk");
+  assert.equal(PC.normalizeChannelLang("uk"), "uk");
+  assert.equal(PC.normalizeChannelLang("he-IL"), "he");
+  assert.equal(PC.normalizeChannelLang("he"), "he");
+  assert.equal(PC.normalizeChannelLang("iw-IL"), "he");
+  assert.equal(PC.normalizeChannelLang("iw"), "he");
+  assert.equal(PC.normalizeChannelLang("ms-MY"), "ms");
+  assert.equal(PC.normalizeChannelLang("ms"), "ms");
 });
 
 test("buildChannelRowElement is strictly XSS-safe (never uses innerHTML) and isolates env/action controls", () => {
@@ -549,7 +557,10 @@ test("static contract guards: zero innerHTML in push_channels.js, zero magenta h
   }
   assert.ok(indexHtml.includes('data-channel-type="webhook" data-i18n-skip="1">Webhook</button>'));
   assert.ok(indexHtml.includes('<option value="ar" data-i18n-skip="1">العربية</option>'));
-  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=7"></script>');
+  assert.ok(indexHtml.includes('<option value="uk" data-i18n-skip="1">Українська</option>'));
+  assert.ok(indexHtml.includes('<option value="he" data-i18n-skip="1">עברית</option>'));
+  assert.ok(indexHtml.includes('<option value="ms" data-i18n-skip="1">Bahasa Melayu</option>'));
+  const pushScriptIdx = indexHtml.indexOf('<script defer src="/js/push_channels.js?v=8"></script>');
   const initScriptIdx = indexHtml.indexOf('<script defer src="/js/init.js?');
   assert.ok(pushScriptIdx > 0 && initScriptIdx > pushScriptIdx, "push_channels.js must load right before init.js");
 
@@ -807,7 +818,7 @@ test("discord & slack payloads, validation, 4-vs-4 locale create split, cross-lo
   assert.deepEqual(plain(zhPC.getSelectableProviderTypes("telegram")), ["bark", "feishu", "dingtalk", "telegram", "webhook"]);
   assert.deepEqual(plain(zhPC.getSelectableProviderTypes("bark")), ["bark", "feishu", "dingtalk", "webhook"]);
 
-  for (const intlLang of ["zh-Hant", "en", "ja", "ko", "de", "es", "fr", "id", "pt-BR", "ru", "th", "tr", "vi", "it", "pl", "ar"]) {
+  for (const intlLang of ["zh-Hant", "en", "ja", "ko", "de", "es", "fr", "id", "pt-BR", "ru", "th", "tr", "vi", "it", "pl", "ar", "uk", "he", "ms"]) {
     const intlPC = loadPushChannels({ lang: intlLang });
     assert.equal(intlPC.isZhHansLocale(), false, `${intlLang} must not be treated as zh-Hans`);
     assert.equal(intlPC.getDefaultCreateType(), "telegram", `${intlLang} default create type must be telegram`);

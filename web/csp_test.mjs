@@ -164,6 +164,47 @@ test("web/js/boot.js initializes theme, language, manifest href, and i18n preloa
   assert.equal(arManifestAttrs.get("href"), "/manifest-ar.json");
   assert.equal(arFetched.length, 1);
   assert.match(arFetched[0], /^\/i18n\/ar\.json\?v=\d+$/);
+
+  // Hebrew (including legacy iw-IL browser tag), Ukrainian, and Malay boot.js initialization
+  for (const tc of [
+    { saved: "he", nav: ["en-US"], lang: "he", dir: "rtl", manifest: "/manifest-he.json", packRe: /^\/i18n\/he\.json\?v=\d+$/ },
+    { saved: null, nav: ["iw-IL"], lang: "he", dir: "rtl", manifest: "/manifest-he.json", packRe: /^\/i18n\/he\.json\?v=\d+$/ },
+    { saved: "uk", nav: ["en-US"], lang: "uk", dir: "ltr", manifest: "/manifest-uk.json", packRe: /^\/i18n\/uk\.json\?v=\d+$/ },
+    { saved: "ms", nav: ["en-US"], lang: "ms", dir: "ltr", manifest: "/manifest-ms.json", packRe: /^\/i18n\/ms\.json\?v=\d+$/ },
+  ]) {
+    const rAttrs = new Map();
+    const mAttrs = new Map();
+    const tFetched = [];
+    const tCtx = {
+      window: {},
+      localStorage: {
+        getItem: (k) => (k === "antigravity_language" ? tc.saved : null),
+        setItem: () => {},
+      },
+      navigator: { languages: tc.nav, language: tc.nav[0] },
+      document: {
+        documentElement: { setAttribute: (k, v) => rAttrs.set(k, String(v)) },
+        querySelector(sel) {
+          if (sel === 'link[rel="manifest"]') return { setAttribute: (k, v) => mAttrs.set(k, String(v)) };
+          return null;
+        },
+      },
+      fetch(url) {
+        tFetched.push(url);
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ dict: {}, rules: [] }) });
+      },
+      encodeURIComponent,
+    };
+    tCtx.window = tCtx;
+    vm.runInNewContext(bootSrc, tCtx, { filename: "web/js/boot.js" });
+    assert.equal(rAttrs.get("lang"), tc.lang);
+    assert.equal(rAttrs.get("dir"), tc.dir);
+    assert.equal(tCtx.document.documentElement.dir, tc.dir);
+    assert.equal(rAttrs.get("data-lang"), tc.lang);
+    assert.equal(mAttrs.get("href"), tc.manifest);
+    assert.equal(tFetched.length, 1);
+    assert.match(tFetched[0], tc.packRe);
+  }
 });
 
 test("error_diagnostics.js renders zero onclick attributes and dispatches actions via delegated listeners", () => {

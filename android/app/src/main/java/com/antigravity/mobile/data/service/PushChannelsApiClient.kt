@@ -95,6 +95,9 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.IT -> "Bark di riserva"
             L10n.AppLang.PL -> "Bark zapasowy"
             L10n.AppLang.AR -> "Bark احتياطي"
+            L10n.AppLang.UK -> "Резервний Bark"
+            L10n.AppLang.HE -> "Bark גיבוי"
+            L10n.AppLang.MS -> "Sandaran Bark"
             L10n.AppLang.EN -> "Bark Backup"
         }
         channel.id == "demo-feishu-1" && channel.name == "飞书项目群" -> when (lang) {
@@ -114,6 +117,9 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.IT -> "Team Feishu"
             L10n.AppLang.PL -> "Zespół Feishu"
             L10n.AppLang.AR -> "فريق Feishu"
+            L10n.AppLang.UK -> "Команда Feishu"
+            L10n.AppLang.HE -> "צוות Feishu"
+            L10n.AppLang.MS -> "Pasukan Feishu"
             L10n.AppLang.EN -> "Feishu Team"
         }
         channel.id == "env-dingtalk-1" && channel.name == "运维钉钉群" -> when (lang) {
@@ -133,6 +139,9 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.IT -> "Ops DingTalk"
             L10n.AppLang.PL -> "Ops DingTalk"
             L10n.AppLang.AR -> "عمليات DingTalk"
+            L10n.AppLang.UK -> "Черговий DingTalk"
+            L10n.AppLang.HE -> "תפעול DingTalk"
+            L10n.AppLang.MS -> "Operasi DingTalk"
             L10n.AppLang.EN -> "Ops DingTalk"
         }
         channel.id == "demo-telegram-1" && channel.name == "Telegram Bot" -> when (lang) {
@@ -152,6 +161,9 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.IT -> "Bot Telegram"
             L10n.AppLang.PL -> "Bot Telegram"
             L10n.AppLang.AR -> "بوت Telegram"
+            L10n.AppLang.UK -> "Бот Telegram"
+            L10n.AppLang.HE -> "בוט Telegram"
+            L10n.AppLang.MS -> "Bot Telegram"
             L10n.AppLang.EN -> "Telegram Bot"
         }
         channel.id == "demo-discord-1" && channel.name == "Discord Alerts" -> when (lang) {
@@ -171,6 +183,9 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.IT -> "Avvisi Discord"
             L10n.AppLang.PL -> "Alerty Discord"
             L10n.AppLang.AR -> "تنبيهات Discord"
+            L10n.AppLang.UK -> "Сповіщення Discord"
+            L10n.AppLang.HE -> "התראות Discord"
+            L10n.AppLang.MS -> "Amaran Discord"
             L10n.AppLang.EN -> "Discord Alerts"
         }
         channel.id == "env-slack-1" && channel.name == "Ops Slack" -> when (lang) {
@@ -190,6 +205,9 @@ private fun localizeDemoFixtureName(channel: ExternalPushChannel, lang: L10n.App
             L10n.AppLang.IT -> "Ops Slack"
             L10n.AppLang.PL -> "Ops Slack"
             L10n.AppLang.AR -> "عمليات Slack"
+            L10n.AppLang.UK -> "Черговий Slack"
+            L10n.AppLang.HE -> "תפעול Slack"
+            L10n.AppLang.MS -> "Operasi Slack"
             L10n.AppLang.EN -> "Ops Slack"
         }
         else -> return channel

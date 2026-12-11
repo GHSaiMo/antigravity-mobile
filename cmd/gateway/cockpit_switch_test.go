@@ -157,8 +157,8 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 				t.Fatalf("en message leaked sensitive info: %q", msgEN)
 			}
 
-			var msgID, msgIT, msgPL, msgAR string
-			for _, lang := range []string{i18n.LangFr, i18n.LangId, "in-ID", i18n.LangTh, i18n.LangIt, "it-IT", i18n.LangPl, "pl-PL", i18n.LangAr, "ar-SA"} {
+			var msgID, msgIT, msgPL, msgAR, msgUK, msgHE, msgMS string
+			for _, lang := range []string{i18n.LangFr, i18n.LangId, "in-ID", i18n.LangTh, i18n.LangIt, "it-IT", i18n.LangPl, "pl-PL", i18n.LangAr, "ar-SA", i18n.LangUk, "uk-UA", i18n.LangHe, "he-IL", "iw-IL", i18n.LangMs, "ms-MY"} {
 				status, code, msg := classifyCockpitSwitchError(lang, tc.err)
 				if status != tc.wantStatus || code != tc.wantCode {
 					t.Fatalf("%s classify = (%d, %q), want (%d, %q)", lang, status, code, tc.wantStatus, tc.wantCode)
@@ -193,6 +193,24 @@ func TestClassifyCockpitSwitchError(t *testing.T) {
 				case "ar-SA":
 					if msg != msgAR {
 						t.Fatalf("ar-SA message %q did not match ar message %q", msg, msgAR)
+					}
+				case i18n.LangUk:
+					msgUK = msg
+				case "uk-UA":
+					if msg != msgUK {
+						t.Fatalf("uk-UA message %q did not match uk message %q", msg, msgUK)
+					}
+				case i18n.LangHe:
+					msgHE = msg
+				case "he-IL", "iw-IL":
+					if msg != msgHE {
+						t.Fatalf("%s message %q did not match he message %q", lang, msg, msgHE)
+					}
+				case i18n.LangMs:
+					msgMS = msg
+				case "ms-MY":
+					if msg != msgMS {
+						t.Fatalf("ms-MY message %q did not match ms message %q", msg, msgMS)
 					}
 				}
 			}
@@ -403,6 +421,10 @@ func TestStrictProfileCockpitEndpoints(t *testing.T) {
 		{"it-IT", "profilo isolato"},
 		{"pl-PL", "izolowanego profilu"},
 		{"ar-SA", "الملف الشخصي المعزول"},
+		{"uk-UA", "ізольованого профілю"},
+		{"he-IL", "פרופיל מבודד"},
+		{"iw-IL", "פרופיל מבודד"},
+		{"ms-MY", "mod profil terasing"},
 	} {
 		req := newAuthedReq(http.MethodPost, "/api/v1/cockpit/switch", []byte(`{"account_id":"acc-1"}`))
 		req.Header.Set("Accept-Language", langCase.header)

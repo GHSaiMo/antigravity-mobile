@@ -209,7 +209,28 @@ function isSendTimeoutOrDispatchedError(e) {
     m.includes("نفدت المهلة") ||
     m.includes("وصل الأمر إلى الخادم") ||
     m.includes("وصلت الرسالة إلى الخادم") ||
-    m.includes("وصل الطلب إلى الخادم")
+    m.includes("وصل الطلب إلى الخادم") ||
+    m.includes("час очікування") ||
+    m.includes("вийшов час") ||
+    m.includes("дійшла до сервера") ||
+    m.includes("доставлено на сервер") ||
+    m.includes("команда надійшла на сервер") ||
+    m.includes("запит надійшов на сервер") ||
+    m.includes("תם הזמן") ||
+    m.includes("פג הזמן") ||
+    m.includes("פג זמן") ||
+    m.includes("זמן קצוב") ||
+    m.includes("פג תוקף הזמן") ||
+    m.includes("הגיעה לשרת") ||
+    m.includes("הגיע לשרת") ||
+    m.includes("הפקודה הגיעה לשרת") ||
+    m.includes("הבקשה הגיעה לשרת") ||
+    m.includes("tamat masa") ||
+    m.includes("masa tamat") ||
+    m.includes("masa menunggu") ||
+    m.includes("had masa tamat") ||
+    m.includes("sampai ke pelayan") ||
+    m.includes("mencapai pelayan")
   );
 }
 

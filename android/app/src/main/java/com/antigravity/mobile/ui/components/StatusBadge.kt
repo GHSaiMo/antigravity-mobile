@@ -145,6 +145,9 @@ fun StatusBadge(
                 L10n.AppLang.IT -> "Cmd attivo"
                 L10n.AppLang.PL -> "Trwa polec."
                 L10n.AppLang.AR -> "تنفيذ أمر"
+                L10n.AppLang.UK -> "Вик. команди"
+                L10n.AppLang.HE -> "מריץ פקודה"
+                L10n.AppLang.MS -> "Menjalankan"
                 L10n.AppLang.EN -> "Running cmd"
             },
             isTerminal = true

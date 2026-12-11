@@ -1,8 +1,8 @@
 const SW_CACHE_PREFIX = "antigravity-mobile-";
-const CACHE_NAME = "antigravity-mobile-v189";
+const CACHE_NAME = "antigravity-mobile-v190";
 const ASSETS = [
   "/index.html",
-  "/style.css?v=119",
+  "/style.css?v=120",
   "/js/vendor/katex/katex.min.css?v=1",
   "/js/vendor/katex/katex.min.js?v=1",
   "/js/vendor/katex/mhchem.min.js?v=1",
@@ -13,9 +13,9 @@ const ASSETS = [
   "/js/vendor/katex/fonts/KaTeX_AMS-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size1-Regular.woff2",
   "/js/vendor/katex/fonts/KaTeX_Size2-Regular.woff2",
-  "/js/boot.js?v=16",
+  "/js/boot.js?v=17",
   "/js/embed_sandbox.html?v=2",
-  "/js/i18n.js?v=57",
+  "/js/i18n.js?v=58",
   "/js/shared/mgy_dialog.js?v=5",
   "/js/shared/text_interactions.js?v=2",
   "/js/shared/browser_alerts.js?v=5",
@@ -23,36 +23,36 @@ const ASSETS = [
   "/js/shared/turn_outline.js?v=6",
   "/js/shared/revert_sheet.js?v=4",
   "/js/shared/ai_assist_extras.js?v=5",
-  "/js/shared/share_card.js?v=4",
+  "/js/shared/share_card.js?v=5",
   "/js/shared/composer_extras.js?v=1",
   "/js/shared/power_ux.js?v=4",
-  "/js/shared/hub_devices.js?v=4",
-  "/js/shared/ui_prefs_sync.js?v=12",
+  "/js/shared/hub_devices.js?v=5",
+  "/js/shared/ui_prefs_sync.js?v=13",
   "/js/shared/drafts_sync.js?v=6",
   "/js/e2ee.js?v=13",
-  "/js/error_diagnostics.js?v=12",
-  "/js/core.js?v=66",
-  "/js/nav.js?v=85",
+  "/js/error_diagnostics.js?v=13",
+  "/js/core.js?v=67",
+  "/js/nav.js?v=86",
   "/js/wechat_archive.js?v=3",
-  "/js/chat.js?v=82",
-  "/js/actions.js?v=68",
+  "/js/chat.js?v=83",
+  "/js/actions.js?v=69",
   "/js/media.js?v=57",
-  "/js/cockpit.js?v=63",
+  "/js/cockpit.js?v=64",
   "/js/scan.js?v=3",
   "/js/msgmenu.js?v=15",
   "/js/slash.js?v=10",
   "/js/workflows.js?v=4",
   "/js/changes.js?v=4",
-  "/js/git.js?v=16",
+  "/js/git.js?v=17",
   "/js/models.js?v=8",
   "/js/subagents.js?v=8",
-  "/js/swarm.js?v=12",
+  "/js/swarm.js?v=13",
   "/js/egg.js?v=2",
-  "/js/phase3.js?v=34",
+  "/js/phase3.js?v=35",
   "/js/v233.js?v=28",
   "/js/phase4.js?v=11",
-  "/js/push_channels.js?v=7",
-  "/js/init.js?v=92",
+  "/js/push_channels.js?v=8",
+  "/js/init.js?v=93",
   "/favicon.ico?v=4",
   "/icons/favicon-32.png?v=4",
   "/icons/apple-touch-icon.png?v=4",
@@ -583,7 +583,13 @@ self.addEventListener("fetch", (event) => {
                                                                     ? "Tryb offline: nie można połączyć z Gateway"
                                                                     : (navLang.startsWith("ar")
                                                                         ? "غير متصل: تعذر الاتصال بـ Gateway"
-                                                                        : "Offline: unable to connect to gateway")))))))))))))));
+                                                                        : (navLang.startsWith("uk")
+                                                                            ? "Офлайн: не вдається підключитися до Gateway"
+                                                                            : ((navLang === "he" || navLang.startsWith("he-") || navLang === "iw" || navLang.startsWith("iw-"))
+                                                                                ? "אופליין: לא ניתן להתחבר ל-Gateway"
+                                                                                : ((navLang === "ms" || navLang.startsWith("ms-"))
+                                                                                    ? "Luar talian: tidak dapat menyambung ke Gateway"
+                                                                                    : "Offline: unable to connect to gateway"))))))))))))))))));
           return new Response(offlineMsg, {
             status: 503,
             headers: { "Content-Type": "text/html; charset=utf-8" }

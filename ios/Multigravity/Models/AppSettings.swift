@@ -728,10 +728,19 @@ public final class AppSettings {
         if low == "ar" || low.hasPrefix("ar-") {
             return "ar"
         }
+        if low == "uk" || low.hasPrefix("uk-") {
+            return "uk"
+        }
+        if low == "he" || low.hasPrefix("he-") || low == "iw" || low.hasPrefix("iw-") {
+            return "he"
+        }
+        if low == "ms" || low.hasPrefix("ms-") {
+            return "ms"
+        }
         return "system"
     }
 
-    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar"（与 Gateway / Web / Android 对齐）
+    /// 跨端漫游应用语言偏好："system" | "zh-CN" | "zh-Hant" | "en" | "ja" | "tr" | "vi" | "ko" | "pt-BR" | "ru" | "es" | "de" | "fr" | "id" | "th" | "it" | "pl" | "ar" | "uk" | "he" | "ms"（与 Gateway / Web / Android 对齐）
     public var appLanguage: String {
         didSet {
             let normalized = Self.normalizeAppLanguage(appLanguage)
@@ -744,11 +753,23 @@ public final class AppSettings {
         }
     }
 
-    /// Whether the active app UI language is RTL (strictly Arabic `ar` only; all 16 LTR languages return `false`).
+    /// Whether the active app UI language is RTL (Arabic `ar` or Hebrew `he`; all 18 LTR languages return `false`).
     public var isRTLLanguage: Bool {
-        if appLanguage == "ar" { return true }
-        if appLanguage == "system" { return AppUILanguage.current == .ar }
+        if appLanguage == "ar" || appLanguage == "he" { return true }
+        if appLanguage == "system" { return AppUILanguage.current.isRTL }
         return false
+    }
+
+    /// Locale enforcing Western ASCII digits (`0-9`) when an RTL locale (`ar` / `he`) is active
+    /// while preserving that locale's translations; returns `nil` for all 18 LTR languages.
+    public var rtlWesternDigitsLocale: Locale? {
+        if appLanguage == "ar" || (appLanguage == "system" && AppUILanguage.current == .ar) {
+            return Locale(identifier: "ar-u-nu-latn")
+        }
+        if appLanguage == "he" || (appLanguage == "system" && AppUILanguage.current == .he) {
+            return Locale(identifier: "he-u-nu-latn")
+        }
+        return nil
     }
 
     /// 外观主题模式："system"（跟随系统）、"light"（浅色）、"dark"（深色）

@@ -98,6 +98,9 @@ enum LaunchpadCatalog {
         let titleIt: String
         let titlePl: String
         let titleAr: String
+        let titleUk: String
+        let titleHe: String
+        let titleMs: String
         let subZh: String
         let subZhHant: String
         let subEn: String
@@ -115,6 +118,9 @@ enum LaunchpadCatalog {
         let subIt: String
         let subPl: String
         let subAr: String
+        let subUk: String
+        let subHe: String
+        let subMs: String
         let fallbackIcon: String
 
         var localizedTitle: String {
@@ -135,6 +141,9 @@ enum LaunchpadCatalog {
             case .it: return titleIt
             case .pl: return titlePl
             case .ar: return titleAr
+            case .uk: return titleUk
+            case .he: return titleHe
+            case .ms: return titleMs
             case .en: return titleEn
             }
         }
@@ -157,6 +166,9 @@ enum LaunchpadCatalog {
             case .it: return subIt
             case .pl: return subPl
             case .ar: return subAr
+            case .uk: return subUk
+            case .he: return subHe
+            case .ms: return subMs
             case .en: return subEn
             }
         }
@@ -181,6 +193,9 @@ enum LaunchpadCatalog {
                 || titleIt.lowercased().contains(q)
                 || titlePl.lowercased().contains(q)
                 || titleAr.lowercased().contains(q)
+                || titleUk.lowercased().contains(q)
+                || titleHe.lowercased().contains(q)
+                || titleMs.lowercased().contains(q)
                 || subZh.lowercased().contains(q)
                 || subZhHant.lowercased().contains(q)
                 || subEn.lowercased().contains(q)
@@ -198,6 +213,9 @@ enum LaunchpadCatalog {
                 || subIt.lowercased().contains(q)
                 || subPl.lowercased().contains(q)
                 || subAr.lowercased().contains(q)
+                || subUk.lowercased().contains(q)
+                || subHe.lowercased().contains(q)
+                || subMs.lowercased().contains(q)
         }
     }
 
@@ -223,6 +241,9 @@ enum LaunchpadCatalog {
         let titleIt: String
         let titlePl: String
         let titleAr: String
+        let titleUk: String
+        let titleHe: String
+        let titleMs: String
         let subZh: String
         let subZhHant: String
         let subEn: String
@@ -240,6 +261,9 @@ enum LaunchpadCatalog {
         let subIt: String
         let subPl: String
         let subAr: String
+        let subUk: String
+        let subHe: String
+        let subMs: String
         let promptZh: String
         let promptZhHant: String
         let promptEn: String
@@ -257,6 +281,9 @@ enum LaunchpadCatalog {
         let promptIt: String
         let promptPl: String
         let promptAr: String
+        let promptUk: String
+        let promptHe: String
+        let promptMs: String
         let requiresDirtyFiles: Bool
 
         var localizedTitle: String {
@@ -277,6 +304,9 @@ enum LaunchpadCatalog {
             case .it: return titleIt
             case .pl: return titlePl
             case .ar: return titleAr
+            case .uk: return titleUk
+            case .he: return titleHe
+            case .ms: return titleMs
             case .en: return titleEn
             }
         }
@@ -299,6 +329,9 @@ enum LaunchpadCatalog {
             case .it: return subIt
             case .pl: return subPl
             case .ar: return subAr
+            case .uk: return subUk
+            case .he: return subHe
+            case .ms: return subMs
             case .en: return subEn
             }
         }
@@ -321,6 +354,9 @@ enum LaunchpadCatalog {
             case .it: return promptIt
             case .pl: return promptPl
             case .ar: return promptAr
+            case .uk: return promptUk
+            case .he: return promptHe
+            case .ms: return promptMs
             case .en: return promptEn
             }
         }
@@ -344,6 +380,9 @@ enum LaunchpadCatalog {
                 || titleIt.lowercased().contains(q)
                 || titlePl.lowercased().contains(q)
                 || titleAr.lowercased().contains(q)
+                || titleUk.lowercased().contains(q)
+                || titleHe.lowercased().contains(q)
+                || titleMs.lowercased().contains(q)
                 || subZh.lowercased().contains(q)
                 || subZhHant.lowercased().contains(q)
                 || subEn.lowercased().contains(q)
@@ -361,6 +400,9 @@ enum LaunchpadCatalog {
                 || subIt.lowercased().contains(q)
                 || subPl.lowercased().contains(q)
                 || subAr.lowercased().contains(q)
+                || subUk.lowercased().contains(q)
+                || subHe.lowercased().contains(q)
+                || subMs.lowercased().contains(q)
         }
     }
 
@@ -381,12 +423,12 @@ enum LaunchpadCatalog {
             titleVi: "/plan Lập kế hoạch", titleKo: "/plan 구현 계획", titlePtBR: "/plan Planejar",
             titleRu: "/plan План", titleEs: "/plan Planificar", titleDe: "/plan Planen",
             titleFr: "/plan Planifier", titleId: "/plan Rencana", titleTh: "/plan วางแผน",
-            titleIt: "/plan Pianifica", titlePl: "/plan Planuj", titleAr: "/plan خطّط",
+            titleIt: "/plan Pianifica", titlePl: "/plan Planuj", titleAr: "/plan خطّط", titleUk: "/plan План", titleHe: "/plan תכנון", titleMs: "/plan Rancang",
             subZh: "先出步骤与风险，确认再动手", subZhHant: "先列步驟與風險，確認再動手", subEn: "Align steps & risks before editing", subJa: "手順とリスクを固めてから着手", subTr: "Kodlamadan önce adım ve riskleri netleştir",
             subVi: "Thống nhất bước và rủi ro trước khi sửa", subKo: "수정 전 단계와 리스크를 먼저 정리", subPtBR: "Alinhe etapas e riscos antes de editar",
             subRu: "Согласуйте шаги и риски до правки", subEs: "Alinea pasos y riesgos antes de editar", subDe: "Schritte & Risiken vorab klären",
             subFr: "Aligner étapes et risques avant d'éditer", subId: "Selaraskan langkah & risiko sebelum ubah", subTh: "วางขั้นตอนและความเสี่ยงก่อนลงมือแก้",
-            subIt: "Allinea passi e rischi prima di modificare", subPl: "Uzgodnij kroki i ryzyka przed zmianami", subAr: "وافق على الخطوات والمخاطر قبل التعديل",
+            subIt: "Allinea passi e rischi prima di modificare", subPl: "Uzgodnij kroki i ryzyka przed zmianami", subAr: "وافق على الخطوات والمخاطر قبل التعديل", subUk: "Узгодьте кроки й ризики перед змінами", subHe: "יישור שלבים וסיכונים לפני עריכה", subMs: "Selaraskan langkah & risiko sebelum menyunting",
             fallbackIcon: "ballot"
         ),
         CoreSlashSpec(
@@ -395,12 +437,12 @@ enum LaunchpadCatalog {
             titleVi: "/grill-me Hỏi làm rõ", titleKo: "/grill-me 심층 질문", titlePtBR: "/grill-me Aprofundar",
             titleRu: "/grill-me Уточнить", titleEs: "/grill-me Aclarar", titleDe: "/grill-me Klären",
             titleFr: "/grill-me Clarifier", titleId: "/grill-me Klarifikasi", titleTh: "/grill-me ซักถาม",
-            titleIt: "/grill-me Chiarisci", titlePl: "/grill-me Doprecyzuj", titleAr: "/grill-me توضيح",
+            titleIt: "/grill-me Chiarisci", titlePl: "/grill-me Doprecyzuj", titleAr: "/grill-me توضيح", titleUk: "/grill-me Уточнити", titleHe: "/grill-me בירור", titleMs: "/grill-me Jelaskan",
             subZh: "逐轮反向提问，拆清模糊想法", subZhHant: "逐輪反向提問，釐清模糊想法", subEn: "Interactive Q&A to sharpen ideas", subJa: "逆質問で曖昧な要件を明確化", subTr: "Etkileşimli soru-cevapla fikirleri netleştir",
             subVi: "Hỏi đáp nhiều vòng để làm rõ ý tưởng", subKo: "질의응답으로 모호한 아이디어를 구체화", subPtBR: "Perguntas interativas para refinar ideias",
             subRu: "Вопросы и ответы для уточнения идеи", subEs: "Preguntas interactivas para afinar ideas", subDe: "Gezielte Rückfragen zur Schärfung",
             subFr: "Questions ciblées pour affiner vos idées", subId: "Tanya jawab interaktif untuk pertajam ide", subTh: "ถามตอบทีละขั้นให้ไอเดียชัดเจน",
-            subIt: "Domande mirate per chiarire le idee", subPl: "Interaktywne pytania do dopracowania pomysłu", subAr: "أسئلة تفاعلية لتوضيح الأفكار",
+            subIt: "Domande mirate per chiarire le idee", subPl: "Interaktywne pytania do dopracowania pomysłu", subAr: "أسئلة تفاعلية لتوضيح الأفكار", subUk: "Інтерактивні запитання для уточнення ідей", subHe: "שאלות ממוקדות לחידוד רעיונות", subMs: "Soal jawab interaktif untuk menajamkan idea",
             fallbackIcon: "forum"
         ),
         CoreSlashSpec(
@@ -409,12 +451,12 @@ enum LaunchpadCatalog {
             titleVi: "/boost Chuyên sâu", titleKo: "/boost 심층 추론", titlePtBR: "/boost Profundo",
             titleRu: "/boost Глубоко", titleEs: "/boost Profundo", titleDe: "/boost Tief",
             titleFr: "/boost Approfondi", titleId: "/boost Mendalam", titleTh: "/boost เจาะลึก",
-            titleIt: "/boost Profondo", titlePl: "/boost Głęboko", titleAr: "/boost تعمّق",
+            titleIt: "/boost Profondo", titlePl: "/boost Głęboko", titleAr: "/boost تعمّق", titleUk: "/boost Глибоко", titleHe: "/boost עומק", titleMs: "/boost Mendalam",
             subZh: "多视角深度推理与严格验证", subZhHant: "多視角深度推理與嚴格驗證", subEn: "Deep multi-angle reasoning & checks", subJa: "多角的な深い推論と厳格検証", subTr: "Çok açılı derin akıl yürütme ve doğrulama",
             subVi: "Suy luận đa góc nhìn và kiểm chứng kỹ", subKo: "다각도 심층 추론과 엄격한 검증", subPtBR: "Raciocínio profundo e verificação rigorosa",
             subRu: "Глубокий анализ и строгая проверка", subEs: "Razonamiento profundo y validación", subDe: "Tiefes Durchdenken & strenge Prüfung",
             subFr: "Raisonnement multi-angles et vérifications", subId: "Penalaran mendalam & verifikasi ketat", subTh: "คิดวิเคราะห์หลายมุมมองและตรวจสอบเข้มงวด",
-            subIt: "Ragionamento profondo e controlli rigorosi", subPl: "Głęboka analiza i rygorystyczna weryfikacja", subAr: "تفكير معمّق متعدد الزوايا وفحص صارم",
+            subIt: "Ragionamento profondo e controlli rigorosi", subPl: "Głęboka analiza i rygorystyczna weryfikacja", subAr: "تفكير معمّق متعدد الزوايا وفحص صارم", subUk: "Глибокий аналіз і ретельна перевірка", subHe: "חשיבה מעמיקה רב-זוויתית ובדיקות קפדניות", subMs: "Penaakulan pelbagai sudut & semakan ketat",
             fallbackIcon: "bolt"
         ),
         CoreSlashSpec(
@@ -423,12 +465,12 @@ enum LaunchpadCatalog {
             titleVi: "/goal Tự chủ", titleKo: "/goal 자율 달성", titlePtBR: "/goal Autônomo",
             titleRu: "/goal Авто", titleEs: "/goal Autónomo", titleDe: "/goal Auto",
             titleFr: "/goal Autonome", titleId: "/goal Otonom", titleTh: "/goal อัตโนมัติ",
-            titleIt: "/goal Autonomo", titlePl: "/goal Auto", titleAr: "/goal ذاتي",
+            titleIt: "/goal Autonomo", titlePl: "/goal Auto", titleAr: "/goal ذاتي", titleUk: "/goal Авто", titleHe: "/goal אוטונומי", titleMs: "/goal Autonomi",
             subZh: "持续迭代自检，达标才收工", subZhHant: "持續迭代自檢，達標才收工", subEn: "Iterate & self-verify until done", subJa: "目標達成まで自律検証を継続", subTr: "Hedefe ulaşana dek yinele ve kendi doğrula",
             subVi: "Lặp lại và tự kiểm tra đến khi đạt mục tiêu", subKo: "목표 달성까지 반복하고 스스로 검증", subPtBR: "Itere e valide até atingir o objetivo",
             subRu: "Итерации и самопроверка до цели", subEs: "Itera y verifica hasta lograrlo", subDe: "Iterieren & selbst prüfen bis fertig",
             subFr: "Itérer et vérifier jusqu'au résultat", subId: "Iterasi & verifikasi mandiri sampai tuntas", subTh: "ทำซ้ำและตรวจเองจนบรรลุเป้าหมาย",
-            subIt: "Itera e verifica finché è completo", subPl: "Iteruj i weryfikuj aż do celu", subAr: "تكرار وتحقق ذاتي حتى الإنجاز",
+            subIt: "Itera e verifica finché è completo", subPl: "Iteruj i weryfikuj aż do celu", subAr: "تكرار وتحقق ذاتي حتى الإنجاز", subUk: "Ітерації та самоперевірка до мети", subHe: "איטרציות ואימות עצמי עד להשלמה", subMs: "Ulang & sahkan sendiri hingga selesai",
             fallbackIcon: "timer"
         ),
         CoreSlashSpec(
@@ -437,12 +479,12 @@ enum LaunchpadCatalog {
             titleVi: "/teamwork Phối hợp", titleKo: "/teamwork 팀 협업", titlePtBR: "/teamwork Equipe",
             titleRu: "/teamwork Команда", titleEs: "/teamwork Equipo", titleDe: "/teamwork Team",
             titleFr: "/teamwork Équipe", titleId: "/teamwork Tim", titleTh: "/teamwork ทีม",
-            titleIt: "/teamwork Team", titlePl: "/teamwork Zespół", titleAr: "/teamwork فريق",
+            titleIt: "/teamwork Team", titlePl: "/teamwork Zespół", titleAr: "/teamwork فريق", titleUk: "/teamwork Команда", titleHe: "/teamwork צוות", titleMs: "/teamwork Pasukan",
             subZh: "多角色子 Agent 分工推进大任务", subZhHant: "多角色子 Agent 分工推進大任務", subEn: "Coordinate specialist subagents", subJa: "複数エージェントで分担推進", subTr: "Uzman Subagent'ları koordine et",
             subVi: "Phối hợp nhiều Subagent chuyên trách", subKo: "전문화된 서브에이전트로 분업 추진", subPtBR: "Coordene subagentes especialistas",
             subRu: "Координация профильных субагентов", subEs: "Coordina subagentes especialistas", subDe: "Spezialisierte Subagenten koordinieren",
             subFr: "Coordonner des sous-agents spécialisés", subId: "Koordinasikan subagent spesialis", subTh: "แบ่งงานให้ Subagent เฉพาะทางช่วยทำ",
-            subIt: "Coordina subagent specializzati", subPl: "Koordynuj wyspecjalizowanych subagentów", subAr: "تنسيق الوكلاء الفرعيين المتخصصين",
+            subIt: "Coordina subagent specializzati", subPl: "Koordynuj wyspecjalizowanych subagentów", subAr: "تنسيق الوكلاء الفرعيين المتخصصين", subUk: "Координація профільних субагентів", subHe: "תיאום תת-סוכנים מומחים", subMs: "Selaraskan subejen pakar",
             fallbackIcon: "graph_2"
         ),
         CoreSlashSpec(
@@ -451,12 +493,12 @@ enum LaunchpadCatalog {
             titleVi: "/swarm Song song", titleKo: "/swarm 병렬 협업", titlePtBR: "/swarm Enxame",
             titleRu: "/swarm Swarm", titleEs: "/swarm Enjambre", titleDe: "/swarm Schwarm",
             titleFr: "/swarm Swarm", titleId: "/swarm Swarm", titleTh: "/swarm Swarm",
-            titleIt: "/swarm Swarm", titlePl: "/swarm Swarm", titleAr: "/swarm Swarm",
+            titleIt: "/swarm Swarm", titlePl: "/swarm Swarm", titleAr: "/swarm Swarm", titleUk: "/swarm Swarm", titleHe: "/swarm Swarm", titleMs: "/swarm Swarm",
             subZh: "共享消息板多 Agent 协同攻坚", subZhHant: "共享訊息板多 Agent 協同攻堅", subEn: "Shared board for parallel workers", subJa: "共有ボードで並列エージェント実行", subTr: "Ortak panoda paralel Agent iş birliği",
             subVi: "Bảng chung cho nhiều Agent làm song song", subKo: "공유 보드에서 병렬 에이전트 협업", subPtBR: "Painel compartilhado com agentes paralelos",
             subRu: "Общая доска для параллельных агентов", subEs: "Tablero compartido de agentes paralelos", subDe: "Gemeinsames Board für parallele Agenten",
             subFr: "Tableau partagé d'agents en parallèle", subId: "Papan bersama untuk agent paralel", subTh: "บอร์ดร่วมสำหรับหลายเอเจนต์ทำงานขนาน",
-            subIt: "Bacheca condivisa per agenti paralleli", subPl: "Wspólna tablica dla równoległych agentów", subAr: "لوحة مشتركة لوكلاء يعملون بالتوازي",
+            subIt: "Bacheca condivisa per agenti paralleli", subPl: "Wspólna tablica dla równoległych agentów", subAr: "لوحة مشتركة لوكلاء يعملون بالتوازي", subUk: "Спільна дошка для паралельних агентів", subHe: "לוח משותף לעבודה מקבילית של סוכנים", subMs: "Papan bersama untuk ejen selari",
             fallbackIcon: "swarm_bee"
         ),
         CoreSlashSpec(
@@ -465,12 +507,12 @@ enum LaunchpadCatalog {
             titleVi: "/workflow Quy trình", titleKo: "/workflow 워크플로", titlePtBR: "/workflow Fluxo",
             titleRu: "/workflow Поток", titleEs: "/workflow Flujo", titleDe: "/workflow Flow",
             titleFr: "/workflow Flux", titleId: "/workflow Alur", titleTh: "/workflow โฟลว์",
-            titleIt: "/workflow Flusso", titlePl: "/workflow Przepływ", titleAr: "/workflow سير العمل",
+            titleIt: "/workflow Flusso", titlePl: "/workflow Przepływ", titleAr: "/workflow سير العمل", titleUk: "/workflow Потік", titleHe: "/workflow זרימה", titleMs: "/workflow Aliran",
             subZh: "并行或流水线批量执行多阶段任务", subZhHant: "並行或管線批次執行多階段任務", subEn: "Orchestrate staged agent pipelines", subJa: "多段階ワークフローを一括編成", subTr: "Aşamalı Agent akışlarını orkestre et",
             subVi: "Điều phối luồng nhiều giai đoạn song song", subKo: "다단계 에이전트 파이프라인 일괄 조율", subPtBR: "Orquestre pipelines de agentes em etapas",
             subRu: "Оркестрация поэтапных пайплайнов", subEs: "Orquesta pipelines por etapas", subDe: "Mehrstufige Agent-Pipelines steuern",
             subFr: "Orchestrer des pipelines multi-étapes", subId: "Orkestrasi pipeline agent bertahap", subTh: "จัดลำดับไปป์ไลน์หลายขั้นตอนพร้อมกัน",
-            subIt: "Orchestra pipeline multi-fase di agenti", subPl: "Orkiestruj wieloetapowe potoki agentów", subAr: "تنسيق مسارات الوكلاء متعددة المراحل",
+            subIt: "Orchestra pipeline multi-fase di agenti", subPl: "Orkiestruj wieloetapowe potoki agentów", subAr: "تنسيق مسارات الوكلاء متعددة المراحل", subUk: "Оркестрація поетапних пайплайнів", subHe: "תזמור צינורות סוכנים רב-שלביים", subMs: "Orkestrasi talian ejen berperingkat",
             fallbackIcon: "graph_2"
         ),
         CoreSlashSpec(
@@ -479,12 +521,12 @@ enum LaunchpadCatalog {
             titleVi: "/learn Lưu kinh nghiệm", titleKo: "/learn 경험 저장", titlePtBR: "/learn Aprender",
             titleRu: "/learn Опыт", titleEs: "/learn Aprender", titleDe: "/learn Lernen",
             titleFr: "/learn Mémoriser", titleId: "/learn Pelajari", titleTh: "/learn จดจำ",
-            titleIt: "/learn Impara", titlePl: "/learn Zapamiętaj", titleAr: "/learn احفظ",
+            titleIt: "/learn Impara", titlePl: "/learn Zapamiętaj", titleAr: "/learn احفظ", titleUk: "/learn Запам’ятати", titleHe: "/learn למידה", titleMs: "/learn Pelajari",
             subZh: "将踩坑与规范固化，后续自动生效", subZhHant: "將踩坑與規範固化，後續自動生效", subEn: "Save lessons & rules for future chats", subJa: "学びやルールを今後の会話に定着", subTr: "Kural ve dersleri sonraki sohbetlere kaydet",
             subVi: "Lưu quy tắc và bài học cho các phiên sau", subKo: "교훈과 규칙을 저장해 다음 대화에 반영", subPtBR: "Salve lições e regras para futuras conversas",
             subRu: "Сохранить уроки и правила на будущее", subEs: "Guarda reglas y lecciones futuras", subDe: "Erkenntnisse & Regeln dauerhaft sichern",
             subFr: "Retenir règles et leçons pour la suite", subId: "Simpan pelajaran & aturan untuk nanti", subTh: "บันทึกบทเรียนและกติกาไว้ใช้ครั้งถัดไป",
-            subIt: "Salva regole e lezioni per chat future", subPl: "Zapisz wnioski i reguły na przyszłość", subAr: "حفظ الدروس والقواعد للمحادثات القادمة",
+            subIt: "Salva regole e lezioni per chat future", subPl: "Zapisz wnioski i reguły na przyszłość", subAr: "حفظ الدروس والقواعد للمحادثات القادمة", subUk: "Зберегти уроки й правила на майбутнє", subHe: "שמירת לקחים וכללים לשיחות הבאות", subMs: "Simpan pengajaran & peraturan untuk masa depan",
             fallbackIcon: "lightbulb_2"
         ),
         CoreSlashSpec(
@@ -493,12 +535,12 @@ enum LaunchpadCatalog {
             titleVi: "/automation Tự động", titleKo: "/automation 자동화", titlePtBR: "/automation Automação",
             titleRu: "/automation Расписание", titleEs: "/automation Auto", titleDe: "/automation Zeitplan",
             titleFr: "/automation Auto", titleId: "/automation Jadwal", titleTh: "/automation ตั้งเวลา",
-            titleIt: "/automation Auto", titlePl: "/automation Harmonogram", titleAr: "/automation أتمتة",
+            titleIt: "/automation Auto", titlePl: "/automation Harmonogram", titleAr: "/automation أتمتة", titleUk: "/automation Розклад", titleHe: "/automation אוטומציה", titleMs: "/automation Jadual",
             subZh: "创建周期巡检或定时提醒任务", subZhHant: "建立週期巡檢或定時提醒任務", subEn: "Create recurring background schedules", subJa: "定期巡回やリマインドを自動化", subTr: "Yinelenen arka plan görevleri planla",
             subVi: "Tạo tác vụ định kỳ hoặc lời nhắc tự động", subKo: "주기적 점검 및 예약 백그라운드 작업 생성", subPtBR: "Crie agendamentos recorrentes em segundo plano",
             subRu: "Настроить регулярные фоновые задачи", subEs: "Crea tareas programadas en segundo plano", subDe: "Wiederkehrende Hintergrundjobs planen",
             subFr: "Planifier des tâches de fond récurrentes", subId: "Buat jadwal latar belakang berulang", subTh: "สร้างงานตรวจสอบหรือแจ้งเตือนตามเวลา",
-            subIt: "Crea pianificazioni ricorrenti in background", subPl: "Twórz cykliczne harmonogramy w tle", subAr: "إنشاء جداول خلفية متكررة",
+            subIt: "Crea pianificazioni ricorrenti in background", subPl: "Twórz cykliczne harmonogramy w tle", subAr: "إنشاء جداول خلفية متكررة", subUk: "Створити регулярні фонові розклади", subHe: "יצירת תזמוני רקע חוזרים", subMs: "Cipta jadual latar belakang berulang",
             fallbackIcon: "schedule"
         )
     ]
@@ -510,12 +552,12 @@ enum LaunchpadCatalog {
             titleVi: "Kiểm chứng tin", titleKo: "최신 정보 검증", titlePtBR: "Checar Fatos",
             titleRu: "Проверка фактов", titleEs: "Verificar hechos", titleDe: "Faktencheck",
             titleFr: "Vérifier les faits", titleId: "Cek Fakta Web", titleTh: "ตรวจสอบข้อเท็จจริง",
-            titleIt: "Verifica fatti", titlePl: "Weryfikacja faktów", titleAr: "التحقق من الأخبار",
+            titleIt: "Verifica fatti", titlePl: "Weryfikacja faktów", titleAr: "التحقق من الأخبار", titleUk: "Перевірка фактів", titleHe: "אימות עובדות", titleMs: "Semak Fakta Web",
             subZh: "交叉验证最新进展与来源", subZhHant: "交叉驗證最新進展與來源", subEn: "Verify latest updates & sources", subJa: "信頼できる情報源で事実確認", subTr: "Güncel gelişmeleri kaynaklarla doğrula",
             subVi: "Đối chiếu diễn biến mới và nguồn uy tín", subKo: "신뢰할 수 있는 출처로 최신 사실 확인", subPtBR: "Verifique novidades e fontes confiáveis",
             subRu: "Сверить новости по надёжным источникам", subEs: "Verifica noticias y fuentes fiables", subDe: "Aktuelle Fakten & Quellen prüfen",
             subFr: "Recouper actus et sources fiables", subId: "Verifikasi kabar terbaru & sumber tepercaya", subTh: "เช็กความคืบหน้าและแหล่งอ้างอิงน่าเชื่อถือ",
-            subIt: "Verifica aggiornamenti e fonti affidabili", subPl: "Sprawdź najnowsze informacje i źródła", subAr: "التحقق من آخر المستجدات والمصادر",
+            subIt: "Verifica aggiornamenti e fonti affidabili", subPl: "Sprawdź najnowsze informacje i źródła", subAr: "التحقق من آخر المستجدات والمصادر", subUk: "Звірити останні новини та надійні джерела", subHe: "אימות עדכונים אחרונים ומקורות אמינים", subMs: "Sahkan perkembangan terkini & sumber dipercayai",
             promptZh: "请帮我联网核查以下消息的最新进展，并附上权威来源交叉印证：",
             promptZhHant: "請幫我聯網查核以下消息的最新進展，並附上權威來源交叉印證：",
             promptEn: "Please verify the latest updates and cross-check reliable sources for: ",
@@ -533,6 +575,9 @@ enum LaunchpadCatalog {
             promptIt: "Verifica gli ultimi aggiornamenti online e confronta fonti affidabili su: ",
             promptPl: "Sprawdź najnowsze informacje w sieci i porównaj wiarygodne źródła na temat: ",
             promptAr: "يرجى التحقق من آخر التطورات عبر الإنترنت ومقاطعة المصادر الموثوقة حول: ",
+            promptUk: "Перевір останні оновлення в мережі та зістав надійні джерела щодо: ",
+            promptHe: "אנא אמת את העדכונים האחרונים והצלב מקורות אמינים עבור: ",
+            promptMs: "Sila sahkan perkembangan terkini dan semak silang sumber yang dipercayai bagi: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -541,12 +586,12 @@ enum LaunchpadCatalog {
             titleVi: "Soạn & trau chuốt", titleKo: "초안 작성·다듬기", titlePtBR: "Redigir e Polir",
             titleRu: "Текст и редактура", titleEs: "Redactar y pulir", titleDe: "Entwerfen & feilen",
             titleFr: "Rédiger et polir", titleId: "Tulis & Poles", titleTh: "ร่างและเกลาข้อความ",
-            titleIt: "Scrivi e rifinisci", titlePl: "Napisz i dopracuj", titleAr: "صياغة وتحسين",
+            titleIt: "Scrivi e rifinisci", titlePl: "Napisz i dopracuj", titleAr: "صياغة وتحسين", titleUk: "Написати й відшліфувати", titleHe: "כתיבה וליטוש", titleMs: "Tulis & Gilap",
             subZh: "文章 / 公告 / 邮件 / 提纲", subZhHant: "文章 / 公告 / 郵件 / 大綱", subEn: "Articles, notes, emails & outlines", subJa: "記事・お知らせ・メール・構成案", subTr: "Yazı, duyuru, e-posta ve taslaklar",
             subVi: "Bài viết, thông báo, email & dàn ý", subKo: "글, 공지, 이메일 및 개요 작성", subPtBR: "Artigos, notas, e-mails e tópicos",
             subRu: "Статьи, письма, анонсы и планы", subEs: "Artículos, notas, correos y esquemas", subDe: "Artikel, E-Mails, Notizen & Gliederung",
             subFr: "Articles, notes, e-mails et plans", subId: "Artikel, catatan, email & kerangka", subTh: "บทความ ประกาศ อีเมล และโครงร่าง",
-            subIt: "Articoli, note, email e scalette", subPl: "Artykuły, notatki, e-maile i konspekty", subAr: "مقالات وملاحظات ورسائل ومخططات",
+            subIt: "Articoli, note, email e scalette", subPl: "Artykuły, notatki, e-maile i konspekty", subAr: "مقالات وملاحظات ورسائل ومخططات", subUk: "Статті, нотатки, листи й плани", subHe: "מאמרים, הערות, אימיילים וראשי פרקים", subMs: "Artikel, nota, e-mel & rangka",
             promptZh: "帮我起草并润色一段清晰自然的内容，主题是：",
             promptZhHant: "幫我起草並潤飾一段清晰自然的內容，主題是：",
             promptEn: "Help me draft and polish a clear, natural piece about: ",
@@ -564,6 +609,9 @@ enum LaunchpadCatalog {
             promptIt: "Aiutami a scrivere e rifinire un testo chiaro e naturale su: ",
             promptPl: "Pomóż mi napisać i dopracować przejrzysty, naturalny tekst na temat: ",
             promptAr: "ساعدني في صياغة وتحسين نص واضح وطبيعي حول: ",
+            promptUk: "Допоможи написати й відшліфувати чіткий природний текст на тему: ",
+            promptHe: "עזור לי לנסח וללטש טקסט ברור וטבעי בנושא: ",
+            promptMs: "Bantu saya merangka dan menggilap teks yang jelas dan semula jadi tentang: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -572,12 +620,12 @@ enum LaunchpadCatalog {
             titleVi: "So sánh phương án", titleKo: "대안 다각도 비교", titlePtBR: "Comparar Opções",
             titleRu: "Сравнить варианты", titleEs: "Comparar opciones", titleDe: "Optionen vergleichen",
             titleFr: "Comparer options", titleId: "Bandingkan Opsi", titleTh: "เปรียบเทียบทางเลือก",
-            titleIt: "Confronta opzioni", titlePl: "Porównaj opcje", titleAr: "مقارنة الخيارات",
+            titleIt: "Confronta opzioni", titlePl: "Porównaj opcje", titleAr: "مقارنة الخيارات", titleUk: "Порівняти варіанти", titleHe: "השוואת אפשרויות", titleMs: "Bandingkan Pilihan",
             subZh: "权衡利弊、成本与风险", subZhHant: "權衡利弊、成本與風險", subEn: "Weigh pros, cons, cost & risk", subJa: "利点・コスト・リスクを比較整理", subTr: "Artı, eksi, maliyet ve riskleri tart",
             subVi: "Cân nhắc ưu nhược điểm, chi phí và rủi ro", subKo: "장단점, 비용 및 리스크 비교 정리", subPtBR: "Avalie prós, contras, custos e riscos",
             subRu: "Плюсы, минусы, затраты и риски", subEs: "Evalúa pros, contras, costo y riesgo", subDe: "Vor-/Nachteile, Kosten & Risiko abwägen",
             subFr: "Peser pour, contre, coût et risque", subId: "Timbang pro, kontra, biaya & risiko", subTh: "เทียบข้อดี ข้อเสีย ต้นทุน และความเสี่ยง",
-            subIt: "Valuta pro, contro, costi e rischi", subPl: "Porównaj zalety, wady, koszty i ryzyka", subAr: "موازنة المزايا والعيوب والتكلفة والمخاطر",
+            subIt: "Valuta pro, contro, costi e rischi", subPl: "Porównaj zalety, wady, koszty i ryzyka", subAr: "موازنة المزايا والعيوب والتكلفة والمخاطر", subUk: "Зважити плюси, мінуси, вартість і ризики", subHe: "שקלול יתרונות, חסרונות, עלות וסיכון", subMs: "Timbang kelebihan, kekurangan, kos & risiko",
             promptZh: "请从利弊、成本与风险角度对比以下方案，并给出建议：",
             promptZhHant: "請從利弊、成本與風險角度對比以下方案，並給出建議：",
             promptEn: "Please compare these options across pros, cons, cost, and risk, then recommend one: ",
@@ -595,6 +643,9 @@ enum LaunchpadCatalog {
             promptIt: "Confronta queste opzioni per pro, contro, costi e rischi, poi consiglia la migliore: ",
             promptPl: "Porównaj te opcje pod kątem zalet, wad, kosztów i ryzyka, a następnie wskaż najlepszą: ",
             promptAr: "قارن بين هذه الخيارات من حيث المزايا والعيوب والتكلفة والمخاطر، ثم رشّح الأنسب: ",
+            promptUk: "Порівняй ці варіанти за перевагами, недоліками, вартістю та ризиками й порадь найкращий: ",
+            promptHe: "אנא השווה בין האפשרויות האלה לפי יתרונות, חסרונות, עלות וסיכון, והמלץ על אחת: ",
+            promptMs: "Sila bandingkan pilihan ini dari segi kelebihan, kekurangan, kos dan risiko, kemudian cadangkan yang terbaik: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -603,12 +654,12 @@ enum LaunchpadCatalog {
             titleVi: "Tóm tắt chuyên sâu", titleKo: "긴 글 핵심 요약", titlePtBR: "Resumir Texto",
             titleRu: "Суть текста", titleEs: "Resumir texto", titleDe: "Text verdichten",
             titleFr: "Synthétiser", titleId: "Sarikan Teks", titleTh: "สรุปประเด็นสำคัญ",
-            titleIt: "Sintetizza testo", titlePl: "Podsumuj tekst", titleAr: "تلخيص النص",
+            titleIt: "Sintetizza testo", titlePl: "Podsumuj tekst", titleAr: "تلخيص النص", titleUk: "Стиснути текст", titleHe: "סיכום טקסט", titleMs: "Ringkaskan Teks",
             subZh: "抓核心结论与关键数据", subZhHant: "抓核心結論與關鍵數據", subEn: "Extract key takeaways & figures", subJa: "核心結論と重要データを整理", subTr: "Ana sonuçları ve verileri çıkar",
             subVi: "Rút ra kết luận chính và số liệu quan trọng", subKo: "핵심 결론과 주요 데이터 추출", subPtBR: "Extraia conclusões e dados principais",
             subRu: "Главные выводы, цифры и пробелы", subEs: "Extrae conclusiones y datos clave", subDe: "Kernaussagen & Zahlen herausfiltern",
             subFr: "Extraire conclusions et chiffres clés", subId: "Tarik kesimpulan utama & data penting", subTh: "สกัดข้อสรุปและตัวเลขสำคัญ",
-            subIt: "Estrai conclusioni e dati chiave", subPl: "Wyciągnij kluczowe wnioski i dane", subAr: "استخلاص النتائج والأرقام الرئيسية",
+            subIt: "Estrai conclusioni e dati chiave", subPl: "Wyciągnij kluczowe wnioski i dane", subAr: "استخلاص النتائج والأرقام الرئيسية", subUk: "Витягнути ключові висновки й дані", subHe: "חילוץ מסקנות ונתוני מפתח", subMs: "Ekstrak kesimpulan utama & angka penting",
             promptZh: "请帮我精读下面内容，提炼核心结论、关键数据与潜在漏洞：",
             promptZhHant: "請幫我精讀下面內容，提煉核心結論、關鍵數據與潛在漏洞：",
             promptEn: "Please read the following closely and extract key conclusions, data, and blind spots: ",
@@ -626,6 +677,9 @@ enum LaunchpadCatalog {
             promptIt: "Leggi con attenzione il testo seguente ed estrai conclusioni chiave, dati e punti ciechi: ",
             promptPl: "Przeczytaj uważnie poniższy tekst i wyodrębnij kluczowe wnioski, dane oraz luki: ",
             promptAr: "اقرأ النص التالي بعناية واستخلص النتائج الرئيسية والأرقام ونقاط الضعف المحتملة: ",
+            promptUk: "Уважно прочитай наведений текст і виокрем головні висновки, дані та потенційні прогалини: ",
+            promptHe: "קרא בעיון את התוכן הבא וחלץ מסקנות מרכזיות, נתונים ונקודות עיוורות: ",
+            promptMs: "Sila baca kandungan berikut dengan teliti dan ekstrak kesimpulan utama, data serta titik buta: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -634,12 +688,12 @@ enum LaunchpadCatalog {
             titleVi: "Nghiên cứu sâu", titleKo: "주제 심층 리서치", titlePtBR: "Pesquisa Profunda",
             titleRu: "Глубокий разбор", titleEs: "Análisis a fondo", titleDe: "Tiefenrecherche",
             titleFr: "Étude approfondie", titleId: "Riset Mendalam", titleTh: "เจาะลึกหัวข้อ",
-            titleIt: "Approfondimento", titlePl: "Dogłębna analiza", titleAr: "بحث معمّق",
+            titleIt: "Approfondimento", titlePl: "Dogłębna analiza", titleAr: "بحث معمّق", titleUk: "Глибоке дослідження", titleHe: "מחקר מעמיק", titleMs: "Kajian Mendalam",
             subZh: "梳理来龙去脉与现状趋势", subZhHant: "梳理來龍去脈與現況趨勢", subEn: "Map background, status & trends", subJa: "背景・現状・今後の動向を整理", subTr: "Arka plan, mevcut durum ve trendler",
             subVi: "Hệ thống bối cảnh, hiện trạng và xu hướng", subKo: "배경, 현황 및 핵심 트렌드 정리", subPtBR: "Mapeie contexto, cenário atual e tendências",
             subRu: "Контекст, текущее состояние и тренды", subEs: "Contexto, estado actual y tendencias", subDe: "Hintergrund, Stand & Trends ordnen",
             subFr: "Contexte, état actuel et tendances", subId: "Petakan latar belakang, kondisi & tren", subTh: "สรุปที่มา สถานการณ์ปัจจุบัน และแนวโน้ม",
-            subIt: "Contesto, stato attuale e trend", subPl: "Tło, stan obecny i kluczowe trendy", subAr: "الخلفية والوضع الحالي والاتجاهات",
+            subIt: "Contesto, stato attuale e trend", subPl: "Tło, stan obecny i kluczowe trendy", subAr: "الخلفية والوضع الحالي والاتجاهات", subUk: "Контекст, поточний стан і ключові тренди", subHe: "מיפוי רקע, מצב נוכחי ומגמות", subMs: "Petakan latar belakang, status & trend",
             promptZh: "请帮我做一次系统的专题调研，梳理背景、现状与关键趋势：",
             promptZhHant: "請幫我做一次系統化的專題調研，梳理背景、現況與關鍵趨勢：",
             promptEn: "Please run a structured deep dive covering background, current state, and key trends on: ",
@@ -657,6 +711,9 @@ enum LaunchpadCatalog {
             promptIt: "Esegui un approfondimento strutturato su contesto, stato attuale e trend chiave di: ",
             promptPl: "Przeprowadź uporządkowaną analizę tła, obecnego stanu i kluczowych trendów dla: ",
             promptAr: "أجرِ دراسة معمّقة ومنظمة تغطي الخلفية والوضع الحالي والاتجاهات الرئيسية حول: ",
+            promptUk: "Проведи структуроване дослідження контексту, поточного стану й ключових трендів щодо: ",
+            promptHe: "בצע מחקר מעמיק ומובנה הכולל רקע, מצב נוכחי ומגמות מרכזיות בנושא: ",
+            promptMs: "Sila jalankan kajian mendalam berstruktur meliputi latar belakang, status semasa dan trend utama bagi: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -665,12 +722,12 @@ enum LaunchpadCatalog {
             titleVi: "Cụ thể hóa ý tưởng", titleKo: "아이디어 구체화", titlePtBR: "Estruturar Ideias",
             titleRu: "Оформить идею", titleEs: "Dar forma a ideas", titleDe: "Ideen formen",
             titleFr: "Structurer l'idée", titleId: "Bentuk Ide", titleTh: "ต่อยอดไอเดีย",
-            titleIt: "Struttura idea", titlePl: "Rozwiń pomysł", titleAr: "بلورة الأفكار",
+            titleIt: "Struttura idea", titlePl: "Rozwiń pomysł", titleAr: "بلورة الأفكار", titleUk: "Оформити ідею", titleHe: "גיבוש רעיונות", titleMs: "Bentukkan Idea",
             subZh: "把灵感变成可执行清单", subZhHant: "把靈感變成可執行清單", subEn: "Turn sparks into action checklists", subJa: "着想を実行可能な手順へ分解", subTr: "Fikirleri uygulanabilir adımlara böl",
             subVi: "Biến ý tưởng thành danh sách việc cần làm", subKo: "아이디어를 실행 가능한 체크리스트로", subPtBR: "Transforme ideias em checklists práticas",
             subRu: "Превратить идею в план действий", subEs: "Convierte ideas en pasos concretos", subDe: "Aus Ideen konkrete Checklisten bauen",
             subFr: "Transformer une idée en plan d'action", subId: "Ubah ide jadi daftar aksi nyata", subTh: "เปลี่ยนไอเดียเป็นรายการลงมือทำ",
-            subIt: "Trasforma intuizioni in checklist pratiche", subPl: "Zamień pomysł w konkretną listę zadań", subAr: "تحويل الأفكار إلى قائمة مهام عملية",
+            subIt: "Trasforma intuizioni in checklist pratiche", subPl: "Zamień pomysł w konkretną listę zadań", subAr: "تحويل الأفكار إلى قائمة مهام عملية", subUk: "Перетворити ідеї на чіткий чекліст", subHe: "הפיכת רעיונות לרשימת משימות מעשית", subMs: "Tukar cetusan idea kepada senarai tindakan",
             promptZh: "我有一个初步想法，请帮我拆解关键问题并整理成行动清单：",
             promptZhHant: "我有一個初步想法，請幫我拆解關鍵問題並整理成行動清單：",
             promptEn: "I have a rough idea—help me break down the key questions into an actionable checklist: ",
@@ -688,6 +745,9 @@ enum LaunchpadCatalog {
             promptIt: "Ho un'idea iniziale: aiutami a scomporre le domande chiave in una checklist operativa: ",
             promptPl: "Mam wstępny pomysł — pomóż mi rozbić kluczowe kwestie na listę konkretnych kroków: ",
             promptAr: "لدي فكرة أولية — ساعدني في تفكيك الأسئلة المحورية وتحويلها إلى قائمة خطوات عملية: ",
+            promptUk: "У мене є початкова ідея — допоможи розкласти ключові питання на практичний план дій: ",
+            promptHe: "יש לי רעיון ראשוני — עזור לי לפרק את השאלות המרכזיות לרשימת משימות מעשית: ",
+            promptMs: "Saya ada idea awal — bantu saya menghuraikan persoalan utama kepada senarai semak tindakan: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -696,12 +756,12 @@ enum LaunchpadCatalog {
             titleVi: "Dịch tự nhiên", titleKo: "자연스러운 번역", titlePtBR: "Traduzir Texto",
             titleRu: "Перевести текст", titleEs: "Traducir texto", titleDe: "Text übersetzen",
             titleFr: "Traduire le texte", titleId: "Terjemahkan Teks", titleTh: "แปลและเกลาภาษา",
-            titleIt: "Traduci testo", titlePl: "Przetłumacz tekst", titleAr: "ترجمة نص",
+            titleIt: "Traduci testo", titlePl: "Przetłumacz tekst", titleAr: "ترجمة نص", titleUk: "Перекласти текст", titleHe: "תרגום טקסט", titleMs: "Terjemahkan Teks",
             subZh: "保留原意与语境的自然表达", subZhHant: "保留原意與語境的自然表達", subEn: "Idiomatic phrasing with exact nuance", subJa: "ニュアンスを保った自然な表現", subTr: "Anlam ve üslubu koruyan akıcı çeviri",
             subVi: "Diễn đạt tự nhiên, giữ đúng sắc thái", subKo: "뉘앙스와 어조를 살린 자연스러운 번역", subPtBR: "Tradução idiomática preservando nuances",
             subRu: "Живой перевод с сохранением нюансов", subEs: "Traducción natural cuidando el matiz", subDe: "Idiomatisch übersetzen mit feinem Ton",
             subFr: "Traduction naturelle fidèle aux nuances", subId: "Terjemahan luwes dengan nuansa tepat", subTh: "แปลสละสลวย คงความหมายและน้ำเสียง",
-            subIt: "Traduzione naturale fedele alle sfumature", subPl: "Naturalne tłumaczenie z zachowaniem niuansów", subAr: "صياغة طبيعية تحفظ المعنى الدقيق",
+            subIt: "Traduzione naturale fedele alle sfumature", subPl: "Naturalne tłumaczenie z zachowaniem niuansów", subAr: "صياغة طبيعية تحفظ المعنى الدقيق", subUk: "Природна подача зі збереженням нюансів", subHe: "ניסוח טבעי תוך שמירה על הדקויות", subMs: "Terjemahan semula jadi dengan nuansa tepat",
             promptZh: "请将下面内容地道地翻译并润色，保持自然专业语气：",
             promptZhHant: "請將下面內容道地翻譯並潤飾，保持自然專業語氣：",
             promptEn: "Please translate and polish the following naturally while preserving nuance and tone: ",
@@ -719,6 +779,9 @@ enum LaunchpadCatalog {
             promptIt: "Traduci e rifinisci in modo naturale e professionale il testo seguente mantenendo sfumature e tono: ",
             promptPl: "Przetłumacz i wygładź naturalnie poniższy tekst, zachowując niuanse i profesjonalny ton: ",
             promptAr: "يرجى ترجمة النص التالي وتحسينه بأسلوب طبيعي واحترافي مع الحفاظ على المعنى والنبرة: ",
+            promptUk: "Переклади й відшліфуй цей текст природно та професійно, зберігаючи нюанси й тон: ",
+            promptHe: "אנא תרגם ולטש את הטקסט הבא באופן טבעי ומקצועי תוך שמירה על המשמעות והטון: ",
+            promptMs: "Sila terjemah dan gilap teks berikut secara semula jadi dan profesional sambil mengekalkan nuansa dan nada: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -727,12 +790,12 @@ enum LaunchpadCatalog {
             titleVi: "Sắp xếp ghi chú", titleKo: "메모 구조화", titlePtBR: "Organizar Notas",
             titleRu: "Разобрать заметки", titleEs: "Ordenar notas", titleDe: "Notizen ordnen",
             titleFr: "Classer les notes", titleId: "Rapikan Catatan", titleTh: "จัดระเบียบบันทึก",
-            titleIt: "Ordina appunti", titlePl: "Uporządkuj notatki", titleAr: "تنظيم الملاحظات",
+            titleIt: "Ordina appunti", titlePl: "Uporządkuj notatki", titleAr: "تنظيم الملاحظات", titleUk: "Упорядкувати нотатки", titleHe: "ארגון הערות", titleMs: "Susun Nota",
             subZh: "转成结构化纪要与待办", subZhHant: "轉成結構化紀要與待辦", subEn: "Structure minutes, decisions & TODOs", subJa: "議事録・決定事項・TODO化", subTr: "Kararlar ve yapılacaklar listesine çevir",
             subVi: "Chuyển thành biên bản, quyết định & TODO", subKo: "회의록, 결정 사항 및 할 일 목록으로 정리", subPtBR: "Transforme em ata, decisões e tarefas",
             subRu: "Собрать итоги, решения и задачи", subEs: "Estructura actas, decisiones y tareas", subDe: "Protokoll, Beschlüsse & To-dos bilden",
             subFr: "Synthèse structurée, décisions et tâches", subId: "Susun notulen, keputusan & daftar tugas", subTh: "สรุปเป็นบันทึกการประชุมและรายการงาน",
-            subIt: "Verbali strutturati, decisioni e TODO", subPl: "Uporządkowane podsumowanie, decyzje i TODO", subAr: "محاضر منظمة وقرارات ومهام",
+            subIt: "Verbali strutturati, decisioni e TODO", subPl: "Uporządkowane podsumowanie, decyzje i TODO", subAr: "محاضر منظمة وقرارات ومهام", subUk: "Структуровані підсумки, рішення й TODO", subHe: "סיכום מובנה, החלטות ומשימות", subMs: "Susun minit, keputusan & senarai tugas",
             promptZh: "请把以下零散记录整理成结构化纪要，列出结论与下一步待办：",
             promptZhHant: "請把以下零散筆記整理成結構化紀要，列出結論與下一步待辦：",
             promptEn: "Please turn these rough notes into structured minutes with decisions and next actions: ",
@@ -750,6 +813,9 @@ enum LaunchpadCatalog {
             promptIt: "Trasforma questi appunti sparsi in un verbale strutturato con decisioni e prossime azioni: ",
             promptPl: "Zamień te luźne notatki w uporządkowane podsumowanie z decyzjami i dalszymi krokami: ",
             promptAr: "حوّل هذه الملاحظات المبعثرة إلى محضر منظم يتضمن القرارات والخطوات التالية: ",
+            promptUk: "Перетвори ці розрізнені нотатки на структурований підсумок із рішеннями та наступними кроками: ",
+            promptHe: "הפוך את ההערות האלו לסיכום מובנה הכולל החלטות וצעדים הבאים: ",
+            promptMs: "Sila tukarkan nota kasar ini kepada minit berstruktur dengan keputusan dan tindakan seterusnya: ",
             requiresDirtyFiles: false
         )
     ]
@@ -761,12 +827,12 @@ enum LaunchpadCatalog {
             titleVi: "Xem lại Diff", titleKo: "미커밋 변경 검토", titlePtBR: "Revisar Diff",
             titleRu: "Проверить Diff", titleEs: "Revisar Diff", titleDe: "Diff prüfen",
             titleFr: "Vérifier le Diff", titleId: "Tinjau Diff", titleTh: "ตรวจ Diff",
-            titleIt: "Rivedi Diff", titlePl: "Przejrzyj Diff", titleAr: "مراجعة Diff",
+            titleIt: "Rivedi Diff", titlePl: "Przejrzyj Diff", titleAr: "مراجعة Diff", titleUk: "Переглянути Diff", titleHe: "בדיקת Diff", titleMs: "Semak Diff",
             subZh: "检查 git diff 风险与优化", subZhHant: "檢查 git diff 風險與最佳化", subEn: "Inspect git diff risks & fixes", subJa: "git diff のリスクと改善確認", subTr: "git diff risklerini ve iyileştirmeleri incele",
             subVi: "Kiểm tra rủi ro và tối ưu trong git diff", subKo: "git diff 리스크 및 개선점 점검", subPtBR: "Verifique riscos e melhorias no git diff",
             subRu: "Найти риски и улучшения в git diff", subEs: "Revisa riesgos y mejoras en git diff", subDe: "Risiken & Fixes im git diff finden",
             subFr: "Risques et améliorations du git diff", subId: "Cek risiko & perbaikan di git diff", subTh: "ตรวจความเสี่ยงและจุดปรับปรุงใน git diff",
-            subIt: "Controlla rischi e migliorie nel git diff", subPl: "Sprawdź ryzyka i poprawki w git diff", subAr: "فحص مخاطر وتحسينات git diff",
+            subIt: "Controlla rischi e migliorie nel git diff", subPl: "Sprawdź ryzyka i poprawki w git diff", subAr: "فحص مخاطر وتحسينات git diff", subUk: "Знайти ризики й покращення в git diff", subHe: "בדיקת סיכונים ושיפורים ב-git diff", subMs: "Semak risiko & pembaikan dalam git diff",
             promptZh: "请先检查当前未提交的改动，指出潜在风险并给出优化建议",
             promptZhHant: "請先檢查目前未提交的變更，指出潛在風險並給出最佳化建議",
             promptEn: "Please review the current uncommitted changes, highlight potential risks, and suggest improvements",
@@ -784,6 +850,9 @@ enum LaunchpadCatalog {
             promptIt: "Esamina le modifiche non ancora committate, evidenzia potenziali rischi e suggerisci miglioramenti",
             promptPl: "Przejrzyj bieżące niezatwierdzone zmiany, wskaż potencjalne ryzyka i zaproponuj ulepszenia",
             promptAr: "راجع التغييرات غير المُثبَّتة حاليًا، وحدّد المخاطر المحتملة واقترح تحسينات",
+            promptUk: "Перевір поточні незакомічені зміни, вкажи потенційні ризики та запропонуй покращення",
+            promptHe: "סקור את השינויים שטרם בוצע להם commit, ציין סיכונים אפשריים והצע שיפורים",
+            promptMs: "Sila semak perubahan belum commit semasa, serlahkan potensi risiko dan cadangkan penambahbaikan",
             requiresDirtyFiles: true
         ),
         PromptSpec(
@@ -792,12 +861,12 @@ enum LaunchpadCatalog {
             titleVi: "Phân tích kiến trúc", titleKo: "프로젝트 구조 파악", titlePtBR: "Mapear Arquitetura",
             titleRu: "Карта архитектуры", titleEs: "Mapear arquitectura", titleDe: "Architektur kartieren",
             titleFr: "Cartographier", titleId: "Peta Arsitektur", titleTh: "สรุปสถาปัตยกรรม",
-            titleIt: "Mappa architettura", titlePl: "Mapa architektury", titleAr: "خريطة البنية",
+            titleIt: "Mappa architettura", titlePl: "Mapa architektury", titleAr: "خريطة البنية", titleUk: "Карта архітектури", titleHe: "מיפוי ארכיטקטורה", titleMs: "Peta Seni Bina",
             subZh: "快速定位核心模块与入口", subZhHant: "快速定位核心模組與入口", subEn: "Find core modules & entry points", subJa: "主要モジュールと入口を整理", subTr: "Temel modülleri ve giriş noktalarını bul",
             subVi: "Xác định nhanh mô-đun lõi và điểm vào", subKo: "핵심 모듈과 진입점 빠르게 파악", subPtBR: "Identifique módulos centrais e entradas",
             subRu: "Ключевые модули и точки входа", subEs: "Ubica módulos clave y puntos de entrada", subDe: "Kernmodule & Einstiegspunkte finden",
             subFr: "Repérer modules clés et points d'entrée", subId: "Temukan modul inti & titik masuk utama", subTh: "ระบุโมดูลหลักและไฟล์ทางเข้าสำคัญ",
-            subIt: "Individua moduli chiave e punti di ingresso", subPl: "Wskaż kluczowe moduły i punkty wejścia", subAr: "تحديد الوحدات الأساسية ونقاط الدخول",
+            subIt: "Individua moduli chiave e punti di ingresso", subPl: "Wskaż kluczowe moduły i punkty wejścia", subAr: "تحديد الوحدات الأساسية ونقاط الدخول", subUk: "Знайти ключові модулі та точки входу", subHe: "איתור מודולי ליבה ונקודות כניסה", subMs: "Kenal pasti modul teras & titik masuk",
             promptZh: "请先梳理这个工作区的整体架构、核心模块分工与关键入口文件",
             promptZhHant: "請先梳理這個工作區的整體架構、核心模組分工與關鍵入口檔案",
             promptEn: "Please map out the overall architecture, core modules, and key entry points of this workspace",
@@ -815,6 +884,9 @@ enum LaunchpadCatalog {
             promptIt: "Mappa l'architettura complessiva, i moduli principali e i file di ingresso di questo Workspace",
             promptPl: "Przedstaw ogólną architekturę, główne moduły oraz kluczowe pliki wejściowe tego Workspace",
             promptAr: "ارسم خريطة للبنية العامة والوحدات الأساسية وملفات الدخول الرئيسية في مساحة العمل هذه",
+            promptUk: "Окресли загальну архітектуру, ключові модулі та головні точки входу цього робочого простору",
+            promptHe: "מפה את הארכיטקטורה הכללית, מודולי הליבה וקובצי הכניסה המרכזיים בסביבת עבודה זו",
+            promptMs: "Sila petakan seni bina keseluruhan, modul teras dan fail titik masuk utama ruang kerja ini",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -823,12 +895,12 @@ enum LaunchpadCatalog {
             titleVi: "Tìm nguyên nhân Bug", titleKo: "버그 원인 추적", titlePtBR: "Depurar Causa Raiz",
             titleRu: "Найти причину бага", titleEs: "Depurar causa raíz", titleDe: "Ursache debuggen",
             titleFr: "Déboguer la cause", titleId: "Debug Akar Masalah", titleTh: "ไล่หาต้นตอ Bug",
-            titleIt: "Debug causa radice", titlePl: "Znajdź przyczynę błędu", titleAr: "تشخيص السبب الجذري",
+            titleIt: "Debug causa radice", titlePl: "Znajdź przyczynę błędu", titleAr: "تشخيص السبب الجذري", titleUk: "Знайти першопричину", titleHe: "איתור שורש התקלה", titleMs: "Nyahpepijat Punca Utama",
             subZh: "结合代码与日志追查根因", subZhHant: "結合程式碼與日誌追查根因", subEn: "Trace root cause from code & logs", subJa: "コードとログから根本原因特定", subTr: "Kod ve günlüklerden kök nedeni bul",
             subVi: "Truy tìm nguyên nhân gốc từ mã và nhật ký", subKo: "코드와 로그로 근본 원인 추적", subPtBR: "Rastreie a causa raiz em código e logs",
             subRu: "Поиск первопричины в коде и логах", subEs: "Rastrea la causa en código y logs", subDe: "Ursache in Code & Logs verfolgen",
             subFr: "Remonter la cause dans code et logs", subId: "Lacak akar masalah dari kode & log", subTh: "แกะรอยสาเหตุหลักจากโค้ดและล็อก",
-            subIt: "Traccia la causa radice da codice e log", subPl: "Wyśledź przyczynę w kodzie i logach", subAr: "تتبّع السبب الجذري في الكود والسجلات",
+            subIt: "Traccia la causa radice da codice e log", subPl: "Wyśledź przyczynę w kodzie i logach", subAr: "تتبّع السبب الجذري في الكود والسجلات", subUk: "Вистежити першопричину в коді й логах", subHe: "איתור שורש התקלה מהקוד והלוגים", subMs: "Jejak punca utama daripada kod & log",
             promptZh: "请帮我排查并定位以下问题的根因，先分析再给修复方案：",
             promptZhHant: "請幫我排查並定位以下問題的根因，先分析再給修復方案：",
             promptEn: "Please investigate and find the root cause of this issue before proposing a fix: ",
@@ -846,6 +918,9 @@ enum LaunchpadCatalog {
             promptIt: "Indaga e trova la causa principale di questo problema prima di proporre una correzione: ",
             promptPl: "Zbadaj i znajdź pierwotną przyczynę tego problemu, zanim zaproponujesz poprawkę: ",
             promptAr: "ابحث وحدّد السبب الجذري لهذه المشكلة قبل اقتراح الحل: ",
+            promptUk: "Досліди та знайди першопричину цієї проблеми, перш ніж пропонувати виправлення: ",
+            promptHe: "חקור ואתר את סיבת השורש של תקלה זו לפני הצעת תיקון: ",
+            promptMs: "Sila siasat dan kenal pasti punca utama isu ini sebelum mencadangkan pembaikan: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -854,12 +929,12 @@ enum LaunchpadCatalog {
             titleVi: "Tái cấu trúc mã", titleKo: "코드 리팩터링", titlePtBR: "Refatorar Código",
             titleRu: "Рефакторинг кода", titleEs: "Refactorizar código", titleDe: "Code refaktorieren",
             titleFr: "Refactoriser", titleId: "Refaktor Kode", titleTh: "รีแฟกเตอร์โค้ด",
-            titleIt: "Refactoring codice", titlePl: "Refaktoryzacja kodu", titleAr: "إعادة هيكلة الكود",
+            titleIt: "Refactoring codice", titlePl: "Refaktoryzacja kodu", titleAr: "إعادة هيكلة الكود", titleUk: "Рефакторинг коду", titleHe: "ריפקטורינג קוד", titleMs: "Refaktor Kod",
             subZh: "提升可读性、性能与稳定性", subZhHant: "提升可讀性、效能與穩定性", subEn: "Improve clarity, speed & stability", subJa: "可読性・性能・安定性を改善", subTr: "Okunabilirlik, hız ve kararlılığı artır",
             subVi: "Cải thiện độ rõ ràng, hiệu năng và ổn định", subKo: "가독성, 성능 및 안정성 개선", subPtBR: "Melhore clareza, velocidade e estabilidade",
             subRu: "Читаемость, скорость и надёжность", subEs: "Mejora claridad, velocidad y estabilidad", subDe: "Klarheit, Tempo & Stabilität steigern",
             subFr: "Clarté, performances et stabilité", subId: "Tingkatkan kejelasan, kecepatan & stabilitas", subTh: "เพิ่มความอ่านง่าย ความเร็ว และเสถียรภาพ",
-            subIt: "Migliora chiarezza, velocità e stabilità", subPl: "Popraw czytelność, wydajność i stabilność", subAr: "تحسين الوضوح والسرعة والاستقرار",
+            subIt: "Migliora chiarezza, velocità e stabilità", subPl: "Popraw czytelność, wydajność i stabilność", subAr: "تحسين الوضوح والسرعة والاستقرار", subUk: "Покращити читабельність, швидкість і стабільність", subHe: "שיפור בהירות, מהירות ויציבות", subMs: "Tingkatkan kejelasan, kelajuan & kestabilan",
             promptZh: "请分析当前模块可优化的设计点，给出轻量低侵入的重构方案：",
             promptZhHant: "請分析目前模組可最佳化的設計點，給出輕量低侵入的重構方案：",
             promptEn: "Please identify improvements in the current module and propose a low-impact refactor: ",
@@ -877,6 +952,9 @@ enum LaunchpadCatalog {
             promptIt: "Individua i miglioramenti possibili nel modulo corrente e proponi un refactoring a basso impatto: ",
             promptPl: "Wskaż obszary do poprawy w bieżącym module i zaproponuj lekki refaktoring o niskim wpływie: ",
             promptAr: "حدّد نقاط التحسين في الوحدة الحالية واقترح إعادة هيكلة خفيفة ومنخفضة الأثر: ",
+            promptUk: "Визнач точки покращення в поточному модулі та запропонуй легкий рефакторинг із мінімальним впливом: ",
+            promptHe: "זהה נקודות לשיפור במודול הנוכחי והצע ריפקטורינג קל ובעל השפעה נמוכה: ",
+            promptMs: "Sila kenal pasti ruang penambahbaikan dalam modul semasa dan cadangkan refaktor berimpak rendah: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -885,12 +963,12 @@ enum LaunchpadCatalog {
             titleVi: "Thêm Unit Test", titleKo: "단위 테스트 추가", titlePtBR: "Adicionar Testes",
             titleRu: "Добавить тесты", titleEs: "Añadir pruebas", titleDe: "Unit-Tests ergänzen",
             titleFr: "Ajouter des tests", titleId: "Tambah Unit Test", titleTh: "เพิ่ม Unit Test",
-            titleIt: "Aggiungi test", titlePl: "Dodaj testy", titleAr: "إضافة اختبارات",
+            titleIt: "Aggiungi test", titlePl: "Dodaj testy", titleAr: "إضافة اختبارات", titleUk: "Додати тести", titleHe: "הוספת בדיקות", titleMs: "Tambah Ujian Unit",
             subZh: "覆盖核心路径与边界条件", subZhHant: "覆蓋核心路徑與邊界條件", subEn: "Cover core flows & edge cases", subJa: "主要経路と境界ケースを網羅", subTr: "Ana akışları ve uç durumları kapsa",
             subVi: "Bao phủ luồng chính và trường hợp biên", subKo: "핵심 경로와 경계 조건 커버", subPtBR: "Cubra fluxos principais e casos de borda",
             subRu: "Основные сценарии и крайние случаи", subEs: "Cubre flujos clave y casos límite", subDe: "Kernpfade & Grenzfälle abdecken",
             subFr: "Couvrir flux clés et cas limites", subId: "Cakup alur utama & kasus tepi", subTh: "ครอบคลุมเส้นทางหลักและกรณีขอบเขต",
-            subIt: "Copri flussi chiave e casi limite", subPl: "Pokryj główne ścieżki i przypadki brzegowe", subAr: "تغطية المسارات الأساسية والحالات الحدية",
+            subIt: "Copri flussi chiave e casi limite", subPl: "Pokryj główne ścieżki i przypadki brzegowe", subAr: "تغطية المسارات الأساسية والحالات الحدية", subUk: "Покрити основні сценарії та граничні випадки", subHe: "כיסוי זרימות ליבה ומקרי קצה", subMs: "Liputi aliran teras & kes sempadan",
             promptZh: "请为以下模块补充单元测试，重点覆盖异常分支与边界情况：",
             promptZhHant: "請為以下模組補充單元測試，重點覆蓋異常分支與邊界情況：",
             promptEn: "Please add high-value unit tests focusing on edge cases and error paths for: ",
@@ -908,6 +986,9 @@ enum LaunchpadCatalog {
             promptIt: "Aggiungi test unitari mirati ai casi limite e ai percorsi di errore per: ",
             promptPl: "Dodaj wartościowe testy jednostkowe skupione na przypadkach brzegowych i ścieżkach błędów dla: ",
             promptAr: "أضف اختبارات وحدة عالية القيمة تركّز على الحالات الحدية ومسارات الأخطاء لـ: ",
+            promptUk: "Додай якісні юніт-тести з акцентом на граничні випадки та шляхи помилок для: ",
+            promptHe: "הוסף בדיקות יחידה בעלות ערך גבוה המתמקדות במקרי קצה ובנתיבי שגיאה עבור: ",
+            promptMs: "Sila tambah ujian unit bernilai tinggi yang memfokuskan kes sempadan dan laluan ralat bagi: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -916,12 +997,12 @@ enum LaunchpadCatalog {
             titleVi: "Commit gần đây", titleKo: "최근 커밋 요약", titlePtBR: "Commits Recentes",
             titleRu: "Недавние коммиты", titleEs: "Commits recientes", titleDe: "Letzte Commits",
             titleFr: "Commits récents", titleId: "Commit Terbaru", titleTh: "สรุป Commit ล่าสุด",
-            titleIt: "Commit recenti", titlePl: "Ostatnie commity", titleAr: "أحدث Commits",
+            titleIt: "Commit recenti", titlePl: "Ostatnie commity", titleAr: "أحدث Commits", titleUk: "Останні коміти", titleHe: "Commits אחרונים", titleMs: "Commit Terkini",
             subZh: "总结最近变更与影响范围", subZhHant: "總結最近變更與影響範圍", subEn: "Recap recent git log & blast radius", subJa: "最近の変更点と影響範囲を把握", subTr: "Son git log ve etki alanını özetle",
             subVi: "Tóm tắt git log gần đây và phạm vi ảnh hưởng", subKo: "최근 git log와 영향 범위 요약", subPtBR: "Resuma o git log recente e seu impacto",
             subRu: "Обзор git log и зоны влияния", subEs: "Resume el git log reciente y su impacto", subDe: "Aktuelles git log & Auswirkung prüfen",
             subFr: "Résumé du git log et zone d'impact", subId: "Ringkas git log terbaru & dampaknya", subTh: "สรุป git log ล่าสุดและขอบเขตผลกระทบ",
-            subIt: "Riassumi git log recente e impatto", subPl: "Podsumuj ostatni git log i zakres wpływu", subAr: "ملخص git log الحديث ونطاق الأثر",
+            subIt: "Riassumi git log recente e impatto", subPl: "Podsumuj ostatni git log i zakres wpływu", subAr: "ملخص git log الحديث ونطاق الأثر", subUk: "Огляд останнього git log і зони впливу", subHe: "סיכום git log אחרון וטווח ההשפעה", subMs: "Ringkasan git log terkini & skop kesan",
             promptZh: "请结合最近的 git log 梳理近期核心改动，并评估影响范围：",
             promptZhHant: "請結合最近的 git log 梳理近期核心變更，並評估影響範圍：",
             promptEn: "Please summarize recent key commits from git log and assess their impact area: ",
@@ -939,6 +1020,9 @@ enum LaunchpadCatalog {
             promptIt: "Riassumi i commit principali recenti dal git log e valuta l'area di impatto: ",
             promptPl: "Podsumuj kluczowe ostatnie commity z git log i oceń ich obszar wpływu: ",
             promptAr: "لخّص أهم التغييرات الأخيرة من git log وقيّم نطاق تأثيرها: ",
+            promptUk: "Підсумуй останні ключові коміти з git log і оціни зону їхнього впливу: ",
+            promptHe: "סכם את ה-commits המרכזיים האחרונים מ-git log והערך את טווח ההשפעה שלהם: ",
+            promptMs: "Sila rumuskan commit utama terkini daripada git log dan nilaikan skop kesannya: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -947,12 +1031,12 @@ enum LaunchpadCatalog {
             titleVi: "Kiểm tra bảo mật", titleKo: "보안 취약점 점검", titlePtBR: "Auditoria de Segurança",
             titleRu: "Аудит безопасности", titleEs: "Auditoría de seguridad", titleDe: "Sicherheitsprüfung",
             titleFr: "Audit sécurité", titleId: "Audit Keamanan", titleTh: "ตรวจความปลอดภัย",
-            titleIt: "Audit sicurezza", titlePl: "Audyt bezpieczeństwa", titleAr: "تدقيق الأمان",
+            titleIt: "Audit sicurezza", titlePl: "Audyt bezpieczeństwa", titleAr: "تدقيق الأمان", titleUk: "Аудит безпеки", titleHe: "ביקורת אבטחה", titleMs: "Audit Keselamatan",
             subZh: "排查权限、输入与异常兜底", subZhHant: "排查權限、輸入與異常兜底", subEn: "Audit auth, inputs & error handling", subJa: "権限・入力検証・例外処理を確認", subTr: "Yetki, girdi ve hata yönetimini denetle",
             subVi: "Rà soát quyền, đầu vào và xử lý ngoại lệ", subKo: "권한, 입력 검증 및 예외 처리 점검", subPtBR: "Verifique permissões, entradas e erros",
             subRu: "Права доступа, валидация и ошибки", subEs: "Revisa permisos, entradas y errores", subDe: "Auth, Eingaben & Fehlerbehandlung prüfen",
             subFr: "Droits, entrées et gestion d'erreurs", subId: "Audit autentikasi, input & error", subTh: "ตรวจสิทธิ์ อินพุต และการจัดการข้อผิดพลาด",
-            subIt: "Verifica permessi, input e gestione errori", subPl: "Sprawdź uprawnienia, dane wejściowe i błędy", subAr: "فحص المصادقة والمدخلات ومعالجة الأخطاء",
+            subIt: "Verifica permessi, input e gestione errori", subPl: "Sprawdź uprawnienia, dane wejściowe i błędy", subAr: "فحص المصادقة والمدخلات ومعالجة الأخطاء", subUk: "Перевірити права, валідацію й обробку помилок", subHe: "ביקורת הרשאות, קלטים וטיפול בשגיאות", subMs: "Audit pengesahan, input & pengendalian ralat",
             promptZh: "请对当前工作区关键链路做一次轻量安全与健壮性检查：",
             promptZhHant: "請對目前工作區關鍵鏈路做一次輕量安全與強健性檢查：",
             promptEn: "Please perform a lightweight security and resilience audit on the critical paths here: ",
@@ -970,6 +1054,9 @@ enum LaunchpadCatalog {
             promptIt: "Esegui un rapido audit di sicurezza e resilienza sui percorsi critici di questo Workspace: ",
             promptPl: "Przeprowadź lekki audyt bezpieczeństwa i odporności krytycznych ścieżek w tym Workspace: ",
             promptAr: "نفّذ تدقيقًا خفيفًا للأمان والاعتمادية على المسارات الحرجة في مساحة العمل هذه: ",
+            promptUk: "Проведи легкий аудит безпеки й надійності критичних шляхів у цьому робочому просторі: ",
+            promptHe: "בצע ביקורת קלה של אבטחה ועמידות על הנתיבים הקריטיים בסביבת עבודה זו: ",
+            promptMs: "Sila jalankan audit keselamatan dan daya tahan ringan pada laluan kritikal di ruang kerja ini: ",
             requiresDirtyFiles: false
         ),
         PromptSpec(
@@ -978,12 +1065,12 @@ enum LaunchpadCatalog {
             titleVi: "Tạo Changelog", titleKo: "변경 내역 작성", titlePtBR: "Gerar Changelog",
             titleRu: "Составить Changelog", titleEs: "Redactar Changelog", titleDe: "Changelog erstellen",
             titleFr: "Rédiger Changelog", titleId: "Buat Changelog", titleTh: "ร่าง Changelog",
-            titleIt: "Scrivi Changelog", titlePl: "Utwórz Changelog", titleAr: "صياغة Changelog",
+            titleIt: "Scrivi Changelog", titlePl: "Utwórz Changelog", titleAr: "صياغة Changelog", titleUk: "Скласти Changelog", titleHe: "יצירת Changelog", titleMs: "Jana Changelog",
             subZh: "整理发版日志或 PR 描述", subZhHant: "整理發版日誌或 PR 描述", subEn: "Write release notes or PR summary", subJa: "リリースノートや PR 概要を整形", subTr: "Sürüm notu veya PR özeti hazırla",
             subVi: "Viết ghi chú phát hành hoặc tóm tắt PR", subKo: "릴리스 노트 또는 PR 요약 작성", subPtBR: "Escreva notas de versão ou resumo de PR",
             subRu: "Заметки к релизу или описание PR", subEs: "Notas de versión o resumen de PR", subDe: "Release Notes oder PR-Text schreiben",
             subFr: "Notes de version ou résumé de PR", subId: "Susun catatan rilis atau ringkasan PR", subTh: "สรุปบันทึกเวอร์ชันหรือคำอธิบาย PR",
-            subIt: "Note di rilascio o riepilogo PR", subPl: "Opis wydania lub podsumowanie PR", subAr: "ملاحظات الإصدار أو ملخص PR",
+            subIt: "Note di rilascio o riepilogo PR", subPl: "Opis wydania lub podsumowanie PR", subAr: "ملاحظات الإصدار أو ملخص PR", subUk: "Нотатки до релізу або опис PR", subHe: "הערות גרסה או סיכום PR", subMs: "Tulis nota keluaran atau ringkasan PR",
             promptZh: "请基于当前分支近期改动，整理一份简洁清晰的变更说明：",
             promptZhHant: "請基於目前分支近期變更，整理一份簡潔清晰的變更說明：",
             promptEn: "Please draft clear, concise release notes or a PR summary from recent branch changes: ",
@@ -1001,6 +1088,9 @@ enum LaunchpadCatalog {
             promptIt: "Redigi note di rilascio o un riepilogo PR chiaro e conciso dalle modifiche recenti di questo Branch: ",
             promptPl: "Przygotuj przejrzysty opis wydania lub podsumowanie PR na podstawie ostatnich zmian w tej gałęzi: ",
             promptAr: "اكتب ملاحظات إصدار واضحة وموجزة أو ملخص PR من التغييرات الأخيرة في هذا Branch: ",
+            promptUk: "Склади чіткі й лаконічні нотатки до релізу або опис PR за останніми змінами в цій гілці: ",
+            promptHe: "נסח הערות גרסה ברורות ותמציתיות או סיכום PR מהשינויים האחרונים ב-Branch זה: ",
+            promptMs: "Sila draf nota keluaran yang jelas dan ringkas atau ringkasan PR daripada perubahan terkini cabang ini: ",
             requiresDirtyFiles: false
         )
     ]
@@ -1214,7 +1304,7 @@ public struct NewChatLaunchpadView: View {
         self.onOpenWorkflowTemplates = onOpenWorkflowTemplates
     }
 
-    private func t17(
+    private func t20(
         _ zh: String,
         _ zhHant: String,
         _ en: String,
@@ -1231,7 +1321,10 @@ public struct NewChatLaunchpadView: View {
         _ th: String,
         _ it: String,
         _ pl: String,
-        _ ar: String
+        _ ar: String,
+        _ uk: String,
+        _ he: String,
+        _ ms: String
     ) -> String {
         switch AppUILanguage.current {
         case .zhHans: return zh
@@ -1250,6 +1343,9 @@ public struct NewChatLaunchpadView: View {
         case .it: return it
         case .pl: return pl
         case .ar: return ar
+        case .uk: return uk
+        case .he: return he
+        case .ms: return ms
         case .en: return en
         }
     }
@@ -1350,7 +1446,7 @@ public struct NewChatLaunchpadView: View {
             svgKey: "slash_skill",
             tint: LaunchpadCatalog.tintTeal,
             title: "/\(opt.name)",
-            subtitle: sub.isEmpty ? t17("高频常用技能指令", "高頻常用技能指令", "Frequently used skill", "よく使うスキルコマンド", "Sık kullanılan Skill", "Kỹ năng thường dùng", "자주 쓰는 스킬 명령", "Skill usada com frequência", "Частый навык", "Skill frecuente", "Häufiger Skill", "Skill fréquent", "Skill sering dipakai", "Skill ใช้บ่อย", "Skill frequente", "Często używany Skill", "Skill شائع الاستخدام") : sub,
+            subtitle: sub.isEmpty ? t20("高频常用技能指令", "高頻常用技能指令", "Frequently used skill", "よく使うスキルコマンド", "Sık kullanılan Skill", "Kỹ năng thường dùng", "자주 쓰는 스킬 명령", "Skill usada com frequência", "Частый навык", "Skill frecuente", "Häufiger Skill", "Skill fréquent", "Skill sering dipakai", "Skill ใช้บ่อย", "Skill frequente", "Często używany Skill", "Skill شائع الاستخدام", "Популярний Skill", "Skill בשימוש תדיר", "Skill kerap digunakan") : sub,
             action: .selectSlash(opt),
             shortcutItem: LaunchpadShortcutItem(
                 kind: kind,
@@ -1370,7 +1466,7 @@ public struct NewChatLaunchpadView: View {
     ) -> LaunchCard {
         let title: String
         if spec.id == "ws_git_diff" && dirtyCount > 0 {
-            title = t17("审查 \(dirtyCount) 个改动", "審查 \(dirtyCount) 個變更", "Review \(dirtyCount) changes", "変更 \(dirtyCount) 件を確認", "\(dirtyCount) değişikliği incele", "Xem \(dirtyCount) thay đổi", "변경 \(dirtyCount)건 검토", "Revisar \(dirtyCount) alterações", "Проверить \(dirtyCount) изм.", "Revisar \(dirtyCount) cambios", "\(dirtyCount) Änd. prüfen", "Voir \(dirtyCount) modif.", "Tinjau \(dirtyCount) ubahan", "ตรวจ \(dirtyCount) รายการ", "Rivedi \(dirtyCount) mod.", "Przejrzyj \(dirtyCount) zm.", "مراجعة \(dirtyCount) تغييرات")
+            title = t20("审查 \(dirtyCount) 个改动", "審查 \(dirtyCount) 個變更", "Review \(dirtyCount) changes", "変更 \(dirtyCount) 件を確認", "\(dirtyCount) değişikliği incele", "Xem \(dirtyCount) thay đổi", "변경 \(dirtyCount)건 검토", "Revisar \(dirtyCount) alterações", "Проверить \(dirtyCount) изм.", "Revisar \(dirtyCount) cambios", "\(dirtyCount) Änd. prüfen", "Voir \(dirtyCount) modif.", "Tinjau \(dirtyCount) ubahan", "ตรวจ \(dirtyCount) รายการ", "Rivedi \(dirtyCount) mod.", "Przejrzyj \(dirtyCount) zm.", "مراجعة \(dirtyCount) تغييرات", "Огляд \(dirtyCount) змін", "בדיקת \(dirtyCount) שינויים", "Semak \(dirtyCount) perubahan")
         } else {
             title = spec.localizedTitle
         }
@@ -1408,7 +1504,7 @@ public struct NewChatLaunchpadView: View {
                 svgKey: "wf:\(WorkflowTemplateStyle.normalizedIconKey(tpl.icon))",
                 tint: LaunchpadCatalog.workflowTint(tpl.color),
                 title: tpl.title,
-                subtitle: tpl.subtitle.isEmpty ? t17("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon", "Mẫu nhanh tùy chỉnh", "사용자 지정 빠른 템플릿", "Modelo rápido personalizado", "Свой быстрый шаблон", "Plantilla rápida propia", "Eigene Schnellvorlage", "Modèle rapide perso", "Templat cepat kustom", "เทมเพลตด่วนกำหนดเอง", "Modello rapido personalizzato", "Własny szybki szablon", "قالب سريع مخصص") : tpl.subtitle,
+                subtitle: tpl.subtitle.isEmpty ? t20("自定义快捷模板", "自訂快捷範本", "Custom quick template", "カスタムショートカット", "Özel hızlı şablon", "Mẫu nhanh tùy chỉnh", "사용자 지정 빠른 템플릿", "Modelo rápido personalizado", "Свой быстрый шаблон", "Plantilla rápida propia", "Eigene Schnellvorlage", "Modèle rapide perso", "Templat cepat kustom", "เทมเพลตด่วนกำหนดเอง", "Modello rapido personalizzato", "Własny szybki szablon", "قالب سريع مخصص", "Власний швидкий шаблон", "תבנית מהירה מותאמת", "Templat pantas tersuai") : tpl.subtitle,
                 action: .applyWorkflow(tpl.templatePrompt),
                 shortcutItem: item
             )
@@ -1432,7 +1528,7 @@ public struct NewChatLaunchpadView: View {
                 svgKey: item.svgKey ?? "slash_skill",
                 tint: LaunchpadCatalog.tintColor(item.tint ?? "teal"),
                 title: item.title ?? "/\(lower)",
-                subtitle: (item.subtitle ?? "").isEmpty ? t17("自定义斜杠指令", "自訂斜線指令", "Custom slash command", "カスタムコマンド", "Özel eğik çizgi komutu", "Lệnh gạch chéo tùy chỉnh", "사용자 지정 슬래시 명령", "Comando slash personalizado", "Своя слэш-команда", "Comando slash propio", "Eigener Slash-Befehl", "Commande slash perso", "Perintah slash kustom", "คำสั่ง slash กำหนดเอง", "Comando slash personalizzato", "Własne polecenie slash", "أمر Slash مخصص") : (item.subtitle ?? ""),
+                subtitle: (item.subtitle ?? "").isEmpty ? t20("自定义斜杠指令", "自訂斜線指令", "Custom slash command", "カスタムコマンド", "Özel eğik çizgi komutu", "Lệnh gạch chéo tùy chỉnh", "사용자 지정 슬래시 명령", "Comando slash personalizado", "Своя слэш-команда", "Comando slash propio", "Eigener Slash-Befehl", "Commande slash perso", "Perintah slash kustom", "คำสั่ง slash กำหนดเอง", "Comando slash personalizzato", "Własne polecenie slash", "أمر Slash مخصص", "Власна слэш-команда", "פקודת Slash מותאמת", "Arahan slash tersuai") : (item.subtitle ?? ""),
                 action: .selectSlash(fallbackOpt),
                 shortcutItem: item
             )
@@ -1641,13 +1737,13 @@ public struct NewChatLaunchpadView: View {
         if shortcutStore.isPinned(kind: item.kind, ref: item.ref) {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             shortcutStore.unpin(kind: item.kind, ref: item.ref)
-            showToast(t17("已从 2×2 移除", "已從 2×2 移除", "Removed from 2×2", "2×2 から削除しました", "2×2'den kaldırıldı", "Đã xóa khỏi 2×2", "2×2에서 제거됨", "Removido de 2×2", "Убрано из 2×2", "Quitado de 2×2", "Aus 2×2 entfernt", "Retiré de 2×2", "Dihapus dari 2×2", "ลบออกจาก 2×2 แล้ว", "Rimosso da 2×2", "Usunięto z 2×2", "تمت الإزالة من 2×2"))
+            showToast(t20("已从 2×2 移除", "已從 2×2 移除", "Removed from 2×2", "2×2 から削除しました", "2×2'den kaldırıldı", "Đã xóa khỏi 2×2", "2×2에서 제거됨", "Removido de 2×2", "Убрано из 2×2", "Quitado de 2×2", "Aus 2×2 entfernt", "Retiré de 2×2", "Dihapus dari 2×2", "ลบออกจาก 2×2 แล้ว", "Rimosso da 2×2", "Usunięto z 2×2", "تمت الإزالة من 2×2", "Вилучено з 2×2", "הוסר מ-2×2", "Dibuang daripada 2×2"))
             return
         }
         switch shortcutStore.pin(item) {
         case .added(let count):
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-            showToast(t17("已固定到新建页 2×2 (\(count)/4)", "已釘選至新增頁 2×2 (\(count)/4)", "Pinned to 2×2 (\(count)/4)", "2×2 に固定しました (\(count)/4)", "2×2'ye sabitlendi (\(count)/4)", "Đã ghim vào 2×2 (\(count)/4)", "2×2에 고정됨 (\(count)/4)", "Fixado em 2×2 (\(count)/4)", "Закреплено в 2×2 (\(count)/4)", "Fijado en 2×2 (\(count)/4)", "In 2×2 angeheftet (\(count)/4)", "Épinglé dans 2×2 (\(count)/4)", "Disematkan ke 2×2 (\(count)/4)", "ปักหมุดใน 2×2 แล้ว (\(count)/4)", "Fissato in 2×2 (\(count)/4)", "Przypięto do 2×2 (\(count)/4)", "تم التثبيت في 2×2 (\(count)/4)"))
+            showToast(t20("已固定到新建页 2×2 (\(count)/4)", "已釘選至新增頁 2×2 (\(count)/4)", "Pinned to 2×2 (\(count)/4)", "2×2 に固定しました (\(count)/4)", "2×2'ye sabitlendi (\(count)/4)", "Đã ghim vào 2×2 (\(count)/4)", "2×2에 고정됨 (\(count)/4)", "Fixado em 2×2 (\(count)/4)", "Закреплено в 2×2 (\(count)/4)", "Fijado en 2×2 (\(count)/4)", "In 2×2 angeheftet (\(count)/4)", "Épinglé dans 2×2 (\(count)/4)", "Disematkan ke 2×2 (\(count)/4)", "ปักหมุดใน 2×2 แล้ว (\(count)/4)", "Fissato in 2×2 (\(count)/4)", "Przypięto do 2×2 (\(count)/4)", "تم التثبيت في 2×2 (\(count)/4)", "Закріплено в 2×2 (\(count)/4)", "הוצמד ל-2×2 (\(count)/4)", "Disematkan ke 2×2 (\(count)/4)"))
         case .alreadyPinned:
             break
         case .full:
@@ -1673,7 +1769,7 @@ public struct NewChatLaunchpadView: View {
     private var focusQuickLaunchSection: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center) {
-                Text(t17("快捷起手", "快捷起手", "Quick Start", "クイック起動", "Hızlı Başlat", "Bắt đầu nhanh", "빠른 시작", "Início Rápido", "Быстрый старт", "Inicio rápido", "Schnellstart", "Démarrage rapide", "Mulai Cepat", "เริ่มต้นด่วน", "Avvio rapido", "Szybki start", "بدء سريع"))
+                Text(t20("快捷起手", "快捷起手", "Quick Start", "クイック起動", "Hızlı Başlat", "Bắt đầu nhanh", "빠른 시작", "Início Rápido", "Быстрый старт", "Inicio rápido", "Schnellstart", "Démarrage rapide", "Mulai Cepat", "เริ่มต้นด่วน", "Avvio rapido", "Szybki start", "بدء سريع", "Швидкий старт", "התחלה מהירה", "Mula Pantas"))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(.leading, 2)
@@ -1686,7 +1782,7 @@ public struct NewChatLaunchpadView: View {
                         onDismissKeyboard()
                     } label: {
                         HStack(spacing: 4) {
-                            Text(t17("探索与配置", "探索與設定", "Explore & Edit", "探索と設定", "Keşfet ve Düzenle", "Khám phá & Sửa", "탐색 및 설정", "Explorar e Editar", "Обзор и настр.", "Explorar", "Entdecken", "Explorer", "Jelajahi", "สำรวจและตั้งค่า", "Esplora", "Eksploruj", "استكشاف"))
+                            Text(t20("探索与配置", "探索與設定", "Explore & Edit", "探索と設定", "Keşfet ve Düzenle", "Khám phá & Sửa", "탐색 및 설정", "Explorar e Editar", "Обзор и настр.", "Explorar", "Entdecken", "Explorer", "Jelajahi", "สำรวจและตั้งค่า", "Esplora", "Eksploruj", "استكشاف", "Огляд", "גילוי", "Teroka"))
                                 .font(.system(size: 12.5, weight: .medium))
                             Image(systemName: "chevron.right").flipsForRightToLeftLayoutDirection(true)
                                 .font(.system(size: 10, weight: .semibold))
@@ -1736,12 +1832,12 @@ public struct NewChatLaunchpadView: View {
                                 .foregroundColor(.indigo)
                         }
                         VStack(alignment: .leading, spacing: 1.5) {
-                            Text(t17("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定", "2×2 Kısayolları Özelleştir", "Tùy chỉnh lối tắt 2×2", "2×2 단축키 설정", "Personalizar Atalhos 2×2", "Настроить ярлыки 2×2", "Personalizar atajos 2×2", "2×2-Kurzbefehle anpassen", "Personnaliser les raccourcis 2×2", "Atur Pintasan 2×2", "ปรับแต่งทางลัด 2×2", "Personalizza scorciatoie 2×2", "Dostosuj skróty 2×2", "تخصيص اختصارات 2×2"))
+                            Text(t20("自定义 2×2 快捷指令", "自訂 2×2 快捷指令", "Customize 2×2 Shortcuts", "2×2 ショートカット設定", "2×2 Kısayolları Özelleştir", "Tùy chỉnh lối tắt 2×2", "2×2 단축키 설정", "Personalizar Atalhos 2×2", "Настроить ярлыки 2×2", "Personalizar atajos 2×2", "2×2-Kurzbefehle anpassen", "Personnaliser les raccourcis 2×2", "Atur Pintasan 2×2", "ปรับแต่งทางลัด 2×2", "Personalizza scorciatoie 2×2", "Dostosuj skróty 2×2", "تخصيص اختصارات 2×2", "Налаштувати ярлики 2×2", "התאמת קיצורי 2×2", "Sesuaikan Pintasan 2×2"))
                                 .font(.system(size: 13.5, weight: .semibold))
                                 .foregroundColor(.primary)
                             Text(shortcutStore.customized
-                                 ? t17("已固定 \(shortcutStore.items.count)/4 项 · 长按下方卡片亦可一键添加", "已釘選 \(shortcutStore.items.count)/4 項 · 長按下方卡片亦可一鍵加入", "\(shortcutStore.items.count)/4 pinned · Long-press cards below to pin", "\(shortcutStore.items.count)/4 固定済み · 下のカードを長押しで追加", "\(shortcutStore.items.count)/4 sabitli · Kartlara basılı tutup sabitleyin", "Đã ghim \(shortcutStore.items.count)/4 · Nhấn giữ thẻ bên dưới để ghim", "\(shortcutStore.items.count)/4 고정됨 · 아래 카드를 길게 눌러 고정", "\(shortcutStore.items.count)/4 fixados · Segure os cartões abaixo para fixar", "Закреплено \(shortcutStore.items.count)/4 · Удерживайте карточку ниже", "\(shortcutStore.items.count)/4 fijados · Mantén pulsada una tarjeta", "\(shortcutStore.items.count)/4 angeheftet · Karte unten gedrückt halten", "\(shortcutStore.items.count)/4 épinglés · Maintenez une carte ci-dessous", "\(shortcutStore.items.count)/4 disematkan · Tekan lama kartu di bawah", "ปักหมุดแล้ว \(shortcutStore.items.count)/4 · กดค้างที่การ์ดด้านล่างเพื่อปักหมุด", "\(shortcutStore.items.count)/4 fissati · Tieni premuta una scheda sotto", "Przypięto \(shortcutStore.items.count)/4 · Przytrzymaj kartę poniżej", "تم تثبيت \(shortcutStore.items.count)/4 · اضغط مطولًا على البطاقات أدناه للتثبيت")
-                                 : t17("当前为随机推荐 · 长按下方卡片可一键固定", "目前為隨機推薦 · 長按下方卡片可一鍵釘選", "Random discovery · Long-press any card below to pin", "ランダム表示中 · カード長押しで固定可能", "Rastgele öneri · Sabitlemek için karta basılı tutun", "Gợi ý ngẫu nhiên · Nhấn giữ thẻ bên dưới để ghim", "랜덤 추천 중 · 카드를 길게 눌러 고정", "Sugestão aleatória · Segure um cartão abaixo para fixar", "Случайный подбор · Удерживайте карточку для закрепления", "Sugerencias al azar · Mantén pulsada una tarjeta para fijar", "Zufällige Auswahl · Karte unten zum Anheften halten", "Sélection aléatoire · Maintenez une carte pour épingler", "Pilihan acak · Tekan lama kartu untuk menyematkan", "สุ่มแนะนำ · กดค้างที่การ์ดด้านล่างเพื่อปักหมุด", "Scoperta casuale · Tieni premuta una scheda per fissare", "Losowy wybór · Przytrzymaj kartę, aby przypiąć", "اقتراح عشوائي · اضغط مطولًا على أي بطاقة أدناه للتثبيت"))
+                                 ? t20("已固定 \(shortcutStore.items.count)/4 项 · 长按下方卡片亦可一键添加", "已釘選 \(shortcutStore.items.count)/4 項 · 長按下方卡片亦可一鍵加入", "\(shortcutStore.items.count)/4 pinned · Long-press cards below to pin", "\(shortcutStore.items.count)/4 固定済み · 下のカードを長押しで追加", "\(shortcutStore.items.count)/4 sabitli · Kartlara basılı tutup sabitleyin", "Đã ghim \(shortcutStore.items.count)/4 · Nhấn giữ thẻ bên dưới để ghim", "\(shortcutStore.items.count)/4 고정됨 · 아래 카드를 길게 눌러 고정", "\(shortcutStore.items.count)/4 fixados · Segure os cartões abaixo para fixar", "Закреплено \(shortcutStore.items.count)/4 · Удерживайте карточку ниже", "\(shortcutStore.items.count)/4 fijados · Mantén pulsada una tarjeta", "\(shortcutStore.items.count)/4 angeheftet · Karte unten gedrückt halten", "\(shortcutStore.items.count)/4 épinglés · Maintenez une carte ci-dessous", "\(shortcutStore.items.count)/4 disematkan · Tekan lama kartu di bawah", "ปักหมุดแล้ว \(shortcutStore.items.count)/4 · กดค้างที่การ์ดด้านล่างเพื่อปักหมุด", "\(shortcutStore.items.count)/4 fissati · Tieni premuta una scheda sotto", "Przypięto \(shortcutStore.items.count)/4 · Przytrzymaj kartę poniżej", "تم تثبيت \(shortcutStore.items.count)/4 · اضغط مطولًا على البطاقات أدناه للتثبيت", "Закріплено \(shortcutStore.items.count)/4 · Утримуйте картку нижче", "מוצמדים \(shortcutStore.items.count)/4 · לחץ ארוכות על כרטיס למטה להצמדה", "\(shortcutStore.items.count)/4 disematkan · Tekan lama kad di bawah")
+                                 : t20("当前为随机推荐 · 长按下方卡片可一键固定", "目前為隨機推薦 · 長按下方卡片可一鍵釘選", "Random discovery · Long-press any card below to pin", "ランダム表示中 · カード長押しで固定可能", "Rastgele öneri · Sabitlemek için karta basılı tutun", "Gợi ý ngẫu nhiên · Nhấn giữ thẻ bên dưới để ghim", "랜덤 추천 중 · 카드를 길게 눌러 고정", "Sugestão aleatória · Segure um cartão abaixo para fixar", "Случайный подбор · Удерживайте карточку для закрепления", "Sugerencias al azar · Mantén pulsada una tarjeta para fijar", "Zufällige Auswahl · Karte unten zum Anheften halten", "Sélection aléatoire · Maintenez une carte pour épingler", "Pilihan acak · Tekan lama kartu untuk menyematkan", "สุ่มแนะนำ · กดค้างที่การ์ดด้านล่างเพื่อปักหมุด", "Scoperta casuale · Tieni premuta una scheda per fissare", "Losowy wybór · Przytrzymaj kartę, aby przypiąć", "اقتراح عشوائي · اضغط مطولًا على أي بطاقة أدناه للتثبيت", "Випадковий підбір · Утримуйте картку нижче для закріплення", "הצעה אקראית · לחץ ארוכות על כרטיס למטה להצמדה", "Cadangan rawak · Tekan lama mana-mana kad di bawah untuk semat"))
                                 .font(.system(size: 11))
                                 .foregroundColor(.secondary)
                                 .lineLimit(1)
@@ -1772,7 +1868,7 @@ public struct NewChatLaunchpadView: View {
             // 2. 上半 2×2（4 张）：斜杠指令用法探索 + 换一批
             VStack(alignment: .leading, spacing: 10) {
                 HStack(alignment: .center) {
-                    Text(t17("探索斜杠指令", "探索斜線指令", "Discover Slash Commands", "スラッシュコマンド探索", "Slash Komutlarını Keşfet", "Khám phá lệnh gạch chéo", "슬래시 명령 탐색", "Explorar Comandos Slash", "Слэш-команды", "Comandos Slash", "Slash-Befehle entdecken", "Commandes Slash", "Jelajahi Perintah Slash", "สำรวจคำสั่ง Slash", "Comandi Slash", "Polecenia Slash", "أوامر Slash"))
+                    Text(t20("探索斜杠指令", "探索斜線指令", "Discover Slash Commands", "スラッシュコマンド探索", "Slash Komutlarını Keşfet", "Khám phá lệnh gạch chéo", "슬래시 명령 탐색", "Explorar Comandos Slash", "Слэш-команды", "Comandos Slash", "Slash-Befehle entdecken", "Commandes Slash", "Jelajahi Perintah Slash", "สำรวจคำสั่ง Slash", "Comandi Slash", "Polecenia Slash", "أوامر Slash", "Слэш-команди", "פקודות Slash", "Arahan Slash"))
                         .font(.system(size: 12.5, weight: .medium))
                         .foregroundColor(.secondary)
                         .padding(.leading, 2)
@@ -1785,7 +1881,7 @@ public struct NewChatLaunchpadView: View {
                     } label: {
                         HStack(spacing: 4) {
                             LaunchpadSVGIconView(iconKey: "shuffle_refresh", tint: .secondary, size: 12.5)
-                            Text(t17("换一批", "換一批", "Shuffle", "入れ替え", "Karıştır", "Đổi mới", "새로 섞기", "Misturar", "Другие", "Mezclar", "Neu mischen", "Mélanger", "Acak", "สุ่มใหม่", "Mescola", "Losuj", "تبديل"))
+                            Text(t20("换一批", "換一批", "Shuffle", "入れ替え", "Karıştır", "Đổi mới", "새로 섞기", "Misturar", "Другие", "Mezclar", "Neu mischen", "Mélanger", "Acak", "สุ่มใหม่", "Mescola", "Losuj", "تبديل", "Інші", "ערבב", "Rawak"))
                                 .font(.system(size: 12, weight: .medium))
                                 .foregroundColor(.secondary)
                         }
@@ -1812,8 +1908,8 @@ public struct NewChatLaunchpadView: View {
             // 3. 下半 2×2（4 张）：任务表达提示词池（纯对话 vs 代码工作区自动切换）
             VStack(alignment: .leading, spacing: 10) {
                 Text(viewModel.isPureChat
-                     ? t17("纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet Prompt Fikirleri", "Gợi ý Prompt trò chuyện", "채팅 프롬프트 예시", "Ideias de Prompt para Chat", "Идеи для чата", "Ideas para chat", "Chat-Prompt-Ideen", "Idées de prompts chat", "Ide Prompt Obrolan", "ไอเดีย Prompt แชท", "Idee prompt chat", "Pomysły na prompt", "أفكار لمحادثة سريعة")
-                     : t17("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı Prompt Fikirleri", "Gợi ý Prompt không gian mã", "워크스페이스 프롬프트 예시", "Ideias de Prompt para Workspace", "Идеи для проекта", "Ideas para el espacio", "Workspace-Prompt-Ideen", "Idées pour l'espace", "Ide Prompt Workspace", "ไอเดีย Prompt โค้ด", "Idee prompt Workspace", "Pomysły dla Workspace", "أفكار لمساحة العمل"))
+                     ? t20("纯对话任务表达", "純對話任務表達", "Chat Prompt Ideas", "チャット向けプロンプト例", "Sohbet Prompt Fikirleri", "Gợi ý Prompt trò chuyện", "채팅 프롬프트 예시", "Ideias de Prompt para Chat", "Идеи для чата", "Ideas para chat", "Chat-Prompt-Ideen", "Idées de prompts chat", "Ide Prompt Obrolan", "ไอเดีย Prompt แชท", "Idee prompt chat", "Pomysły na prompt", "أفكار لمحادثة سريعة", "Ідеї для чату", "רעיונות לפרומפט צ'אט", "Idea Prom Sembang")
+                     : t20("代码工作区任务表达", "程式碼工作區任務表達", "Workspace Prompt Ideas", "開発ワークスペース向け例", "Çalışma Alanı Prompt Fikirleri", "Gợi ý Prompt không gian mã", "워크스페이스 프롬프트 예시", "Ideias de Prompt para Workspace", "Идеи для проекта", "Ideas para el espacio", "Workspace-Prompt-Ideen", "Idées pour l'espace", "Ide Prompt Workspace", "ไอเดีย Prompt โค้ด", "Idee prompt Workspace", "Pomysły dla Workspace", "أفكار لمساحة العمل", "Ідеї для робочого простору", "רעיונות לסביבת עבודה", "Idea Prom Ruang Kerja"))
                     .font(.system(size: 12.5, weight: .medium))
                     .foregroundColor(.secondary)
                     .padding(.leading, 2)
@@ -1843,7 +1939,7 @@ public struct NewChatLaunchpadView: View {
             HStack(spacing: 4) {
                 Image(systemName: wideScreenExploreMode ? "bolt.fill" : "safari")
                     .font(.system(size: 11, weight: .semibold))
-                Text(wideScreenExploreMode ? t17("快捷 2×2", "快捷 2×2", "Quick 2×2", "2×2", "Hızlı 2×2", "Nhanh 2×2", "빠른 2×2", "Rápido 2×2", "Быстр. 2×2", "Rápido 2×2", "2×2", "Rapide 2×2", "Cepat 2×2", "ด่วน 2×2", "Rapido 2×2", "Szybkie 2×2", "سريع 2×2") : t17("探索与配置", "探索與設定", "Explore", "探索", "Keşfet", "Khám phá", "탐색", "Explorar", "Обзор", "Explorar", "Entdecken", "Explorer", "Jelajahi", "สำรวจ", "Esplora", "Eksploruj", "استكشاف"))
+                Text(wideScreenExploreMode ? t20("快捷 2×2", "快捷 2×2", "Quick 2×2", "2×2", "Hızlı 2×2", "Nhanh 2×2", "빠른 2×2", "Rápido 2×2", "Быстр. 2×2", "Rápido 2×2", "2×2", "Rapide 2×2", "Cepat 2×2", "ด่วน 2×2", "Rapido 2×2", "Szybkie 2×2", "سريع 2×2", "Швидкі 2×2", "מהיר 2×2", "Pantas 2×2") : t20("探索与配置", "探索與設定", "Explore", "探索", "Keşfet", "Khám phá", "탐색", "Explorar", "Обзор", "Explorar", "Entdecken", "Explorer", "Jelajahi", "สำรวจ", "Esplora", "Eksploruj", "استكشاف", "Огляд", "גילוי", "Teroka"))
                     .font(.system(size: 12, weight: .semibold))
             }
             .foregroundColor(.indigo)
@@ -1861,7 +1957,7 @@ public struct NewChatLaunchpadView: View {
                 Image(systemName: "bubble.left.and.bubble.right.fill")
                     .font(.system(size: 13))
                     .foregroundColor(.indigo)
-                Text(t17("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Serbest sohbet · Çalışma alanı bağlı değil", "Trò chuyện thuần · Không gắn dự án", "일반 채팅 · 워크스페이스 미연결", "Chat livre · Sem workspace vinculado", "Обычный чат · Без проекта", "Chat libre · Sin espacio", "Reiner Chat · Kein Workspace", "Chat libre · Sans espace", "Obrolan bebas · Tanpa workspace", "แชททั่วไป · ไม่ผูก Workspace", "Chat libera · Nessun Workspace collegato", "Czysty czat · Bez Workspace", "محادثة حرة · بلا مساحة عمل"))
+                Text(t20("纯对话模式 · 不关联代码工作区", "純對話模式 · 不關聯程式碼工作區", "Pure chat · No workspace linked", "チャット専用 · ワークスペース未連携", "Serbest sohbet · Çalışma alanı bağlı değil", "Trò chuyện thuần · Không gắn dự án", "일반 채팅 · 워크스페이스 미연결", "Chat livre · Sem workspace vinculado", "Обычный чат · Без проекта", "Chat libre · Sin espacio", "Reiner Chat · Kein Workspace", "Chat libre · Sans espace", "Obrolan bebas · Tanpa workspace", "แชททั่วไป · ไม่ผูก Workspace", "Chat libera · Nessun Workspace collegato", "Czysty czat · Bez Workspace", "محادثة حرة · بلا مساحة عمل", "Звичайний чат · Без робочого простору", "צ'אט חופשי · ללא סביבת עבודה", "Sembang bebas · Tanpa ruang kerja"))
                     .font(.system(size: 13))
                     .foregroundColor(.secondary)
                     .lineLimit(1)
@@ -1872,7 +1968,7 @@ public struct NewChatLaunchpadView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onSwitchWorkspace()
                     } label: {
-                        Text(t17("选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Chọn dự án", "워크스페이스", "Workspace", "Проект", "Espacio", "Workspace", "Espace", "Workspace", "เลือกงาน", "Workspace", "Workspace", "مساحة العمل"))
+                        Text(t20("选工作区", "選工作區", "Workspace", "選択", "Alan Seç", "Chọn dự án", "워크스페이스", "Workspace", "Проект", "Espacio", "Workspace", "Espace", "Workspace", "เลือกงาน", "Workspace", "Workspace", "مساحة العمل", "Простір", "סביבת עבודה", "Ruang Kerja"))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.indigo)
                             .padding(.horizontal, 6)
@@ -1908,7 +2004,7 @@ public struct NewChatLaunchpadView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onTapDirtyFiles()
                     } label: {
-                        Text(t17("\(viewModel.uncommittedFileCount) 改动", "\(viewModel.uncommittedFileCount) 變更", "\(viewModel.uncommittedFileCount) dirty", "\(viewModel.uncommittedFileCount) 変更", "\(viewModel.uncommittedFileCount) değişiklik", "\(viewModel.uncommittedFileCount) thay đổi", "\(viewModel.uncommittedFileCount) 변경", "\(viewModel.uncommittedFileCount) alter.", "\(viewModel.uncommittedFileCount) изм.", "\(viewModel.uncommittedFileCount) camb.", "\(viewModel.uncommittedFileCount) Änd.", "\(viewModel.uncommittedFileCount) mod.", "\(viewModel.uncommittedFileCount) ubah", "\(viewModel.uncommittedFileCount) แก้ไข", "\(viewModel.uncommittedFileCount) mod.", "\(viewModel.uncommittedFileCount) zm.", "\(viewModel.uncommittedFileCount) معدّل"))
+                        Text(t20("\(viewModel.uncommittedFileCount) 改动", "\(viewModel.uncommittedFileCount) 變更", "\(viewModel.uncommittedFileCount) dirty", "\(viewModel.uncommittedFileCount) 変更", "\(viewModel.uncommittedFileCount) değişiklik", "\(viewModel.uncommittedFileCount) thay đổi", "\(viewModel.uncommittedFileCount) 변경", "\(viewModel.uncommittedFileCount) alter.", "\(viewModel.uncommittedFileCount) изм.", "\(viewModel.uncommittedFileCount) camb.", "\(viewModel.uncommittedFileCount) Änd.", "\(viewModel.uncommittedFileCount) mod.", "\(viewModel.uncommittedFileCount) ubah", "\(viewModel.uncommittedFileCount) แก้ไข", "\(viewModel.uncommittedFileCount) mod.", "\(viewModel.uncommittedFileCount) zm.", "\(viewModel.uncommittedFileCount) معدّل", "\(viewModel.uncommittedFileCount) змін", "\(viewModel.uncommittedFileCount) שינויים", "\(viewModel.uncommittedFileCount) ubahan"))
                             .font(.system(size: 11, weight: .semibold))
                             .foregroundColor(LaunchpadCatalog.tintAmber)
                             .padding(.horizontal, 6)
@@ -1919,7 +2015,7 @@ public struct NewChatLaunchpadView: View {
                     }
                     .buttonStyle(.plain)
                 } else if viewModel.gitBranch != nil {
-                    Text(t17("干净", "乾淨", "Clean", "クリーン", "Temiz", "Sạch", "깨끗함", "Limpo", "Чисто", "Limpio", "Sauber", "Propre", "Bersih", "เรียบร้อย", "Pulito", "Czysto", "نظيف"))
+                    Text(t20("干净", "乾淨", "Clean", "クリーン", "Temiz", "Sạch", "깨끗함", "Limpo", "Чисто", "Limpio", "Sauber", "Propre", "Bersih", "เรียบร้อย", "Pulito", "Czysto", "نظيف", "Чисто", "נקי", "Bersih"))
                         .font(.system(size: 11))
                         .foregroundColor(.secondary)
                         .fixedSize(horizontal: true, vertical: false)
@@ -1932,7 +2028,7 @@ public struct NewChatLaunchpadView: View {
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                         onSwitchWorkspace()
                     } label: {
-                        Text(t17("切换", "切換", "Switch", "切替", "Değiştir", "Đổi", "전환", "Trocar", "Сменить", "Cambiar", "Wechseln", "Changer", "Ganti", "สลับ", "Cambia", "Zmień", "تبديل"))
+                        Text(t20("切换", "切換", "Switch", "切替", "Değiştir", "Đổi", "전환", "Trocar", "Сменить", "Cambiar", "Wechseln", "Changer", "Ganti", "สลับ", "Cambia", "Zmień", "تبديل", "Змінити", "החלפה", "Tukar"))
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundColor(.indigo)
                             .padding(.horizontal, 6)
@@ -2009,15 +2105,15 @@ public struct NewChatLaunchpadView: View {
                 } label: {
                     Label(
                         isPinnedInCustom
-                            ? t17("从 2×2 快捷指令移除", "從 2×2 快捷指令移除", "Remove from 2×2 Shortcuts", "2×2 から削除", "2×2 Kısayollarından Kaldır", "Xóa khỏi lối tắt 2×2", "2×2 단축키에서 제거", "Remover dos Atalhos 2×2", "Убрать из ярлыков 2×2", "Quitar de atajos 2×2", "Aus 2×2 entfernen", "Retirer des raccourcis 2×2", "Hapus dari Pintasan 2×2", "ลบออกจากทางลัด 2×2", "Rimuovi da scorciatoie 2×2", "Usuń ze skrótów 2×2", "إزالة من اختصارات 2×2")
-                            : t17("固定到新建页 2×2 快捷指令", "釘選至新增頁 2×2 快捷指令", "Pin to 2×2 Quick Launch", "2×2 ショートカットに固定", "2×2 Hızlı Başlat'a Sabitle", "Ghim vào Khởi chạy nhanh 2×2", "2×2 빠른 실행에 고정", "Fixar no Início Rápido 2×2", "Закрепить в 2×2", "Fijar en inicio rápido 2×2", "In 2×2 anheften", "Épingler dans l'accès rapide 2×2", "Sematkan ke Mulai Cepat 2×2", "ปักหมุดในทางลัด 2×2", "Fissa in avvio rapido 2×2", "Przypnij do szybkiego startu 2×2", "تثبيت في اختصارات 2×2"),
+                            ? t20("从 2×2 快捷指令移除", "從 2×2 快捷指令移除", "Remove from 2×2 Shortcuts", "2×2 から削除", "2×2 Kısayollarından Kaldır", "Xóa khỏi lối tắt 2×2", "2×2 단축키에서 제거", "Remover dos Atalhos 2×2", "Убрать из ярлыков 2×2", "Quitar de atajos 2×2", "Aus 2×2 entfernen", "Retirer des raccourcis 2×2", "Hapus dari Pintasan 2×2", "ลบออกจากทางลัด 2×2", "Rimuovi da scorciatoie 2×2", "Usuń ze skrótów 2×2", "إزالة من اختصارات 2×2", "Прибрати з ярликів 2×2", "הסר מקיצורי 2×2", "Buang daripada Pintasan 2×2")
+                            : t20("固定到新建页 2×2 快捷指令", "釘選至新增頁 2×2 快捷指令", "Pin to 2×2 Quick Launch", "2×2 ショートカットに固定", "2×2 Hızlı Başlat'a Sabitle", "Ghim vào Khởi chạy nhanh 2×2", "2×2 빠른 실행에 고정", "Fixar no Início Rápido 2×2", "Закрепить в 2×2", "Fijar en inicio rápido 2×2", "In 2×2 anheften", "Épingler dans l'accès rapide 2×2", "Sematkan ke Mulai Cepat 2×2", "ปักหมุดในทางลัด 2×2", "Fissa in avvio rapido 2×2", "Przypnij do szybkiego startu 2×2", "تثبيت في اختصارات 2×2", "Закріпити в 2×2", "הצמד להפעלה מהירה 2×2", "Semat ke Mula Pantas 2×2"),
                         systemImage: isPinnedInCustom ? "pin.slash" : "pin"
                     )
                 }
                 Button {
                     triggerCard(card)
                 } label: {
-                    Label(t17("立即试用", "立即試用", "Try Now", "今すぐ試す", "Şimdi Dene", "Thử ngay", "지금 사용해 보기", "Testar Agora", "Попробовать", "Probar ahora", "Ausprobieren", "Essayer", "Coba Sekarang", "ลองเลย", "Prova ora", "Wypróbuj", "جرّب الآن"), systemImage: "arrow.up.right.circle")
+                    Label(t20("立即试用", "立即試用", "Try Now", "今すぐ試す", "Şimdi Dene", "Thử ngay", "지금 사용해 보기", "Testar Agora", "Попробовать", "Probar ahora", "Ausprobieren", "Essayer", "Coba Sekarang", "ลองเลย", "Prova ora", "Wypróbuj", "جرّب الآن", "Спробувати", "נסה עכשיו", "Cuba Sekarang"), systemImage: "arrow.up.right.circle")
                 }
             }
         } else {

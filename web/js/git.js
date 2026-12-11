@@ -340,7 +340,13 @@ async function openGitBranchPicker() {
                                                               ? `Bieżący branch: ${cur}\n\nDostępne branche:\n${listText}\n\nWpisz numer lub nazwę brancha, aby przełączyć, albo +nowy-branch, aby utworzyć i przełączyć:`
                                                               : (window.I18n?.isAr?.()
                                                                   ? `الفرع الحالي: ${cur}\n\nالفروع المتاحة:\n${listText}\n\nأدخل رقمًا أو اسم Branch للتبديل، أو +new-branch للإنشاء والتبديل:`
-                                                                  : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`)))))))))))))));
+                                                                  : (window.I18n?.isUk?.()
+                                                                      ? `Поточна гілка: ${cur}\n\nДоступні гілки:\n${listText}\n\nВведіть номер або назву гілки для перемикання, або +нова-гілка для створення й перемикання:`
+                                                                      : (window.I18n?.isHe?.()
+                                                                          ? `ענף נוכחי: ${cur}\n\nענפים זמינים:\n${listText}\n\nהזינו מספר או שם ענף למעבר, או +new-branch ליצירה ומעבר:`
+                                                                          : (window.I18n?.isMs?.()
+                                                                              ? `Cabang semasa: ${cur}\n\nCabang tersedia:\n${listText}\n\nMasukkan nombor atau nama cabang untuk bertukar, atau +cabang-baharu untuk cipta & tukar:`
+                                                                              : `Current branch: ${cur}\n\nAvailable branches:\n${listText}\n\nEnter a number or branch name to switch, or +new-branch to create & switch:`))))))))))))))))));
     const raw = await window.MgyDialog.prompt(branchPrompt, "");
     if (!raw || !raw.trim()) return;
     let trimmed = raw.trim();
