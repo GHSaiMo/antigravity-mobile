@@ -15,11 +15,13 @@ public final class ChatSessionStore {
     struct RetainedSession {
         let viewModel: ChatViewModel
         let scrollHUD: ChatScrollHUDState
+        let useLazyMessagesStack: Bool
     }
 
     private struct Entry {
         let viewModel: ChatViewModel
-        let scrollHUD: ChatScrollHUDState
+        var scrollHUD: ChatScrollHUDState
+        var useLazyMessagesStack: Bool
         var mountCount: Int = 0
         var cleanupTask: Task<Void, Never>? = nil
     }
@@ -36,19 +38,41 @@ public final class ChatSessionStore {
     /// Read-only lookup safe to invoke from `ChatView.init`.
     func peek(sessionKey: String) -> RetainedSession? {
         guard !sessionKey.isEmpty, let entry = entries[sessionKey] else { return nil }
-        return RetainedSession(viewModel: entry.viewModel, scrollHUD: entry.scrollHUD)
+        return RetainedSession(
+            viewModel: entry.viewModel,
+            scrollHUD: entry.scrollHUD,
+            useLazyMessagesStack: entry.useLazyMessagesStack
+        )
+    }
+
+    /// Returns true if `scrollHUD` is still the active mounted HUD for `sessionKey` (not superseded
+    /// by a newly mounted `ChatView` during a split/stack container switch such as iPhone Duo fold/unfold).
+    func isActiveScrollHUD(_ scrollHUD: ChatScrollHUDState, for sessionKey: String) -> Bool {
+        guard !sessionKey.isEmpty, let entry = entries[sessionKey] else { return true }
+        return entry.scrollHUD === scrollHUD
+    }
+
+    func updateUseLazyMessagesStack(_ useLazy: Bool, for sessionKey: String) {
+        guard !sessionKey.isEmpty, var entry = entries[sessionKey] else { return }
+        if entry.useLazyMessagesStack != useLazy {
+            entry.useLazyMessagesStack = useLazy
+            entries[sessionKey] = entry
+        }
     }
 
     func markMounted(
         sessionKey: String,
         viewModel: ChatViewModel,
-        scrollHUD: ChatScrollHUDState
+        scrollHUD: ChatScrollHUDState,
+        useLazyMessagesStack: Bool
     ) {
         guard !sessionKey.isEmpty else { return }
         if var existing = entries[sessionKey],
            ObjectIdentifier(existing.viewModel) == ObjectIdentifier(viewModel) {
             existing.cleanupTask?.cancel()
             existing.cleanupTask = nil
+            existing.scrollHUD = scrollHUD
+            existing.useLazyMessagesStack = useLazyMessagesStack
             existing.mountCount += 1
             entries[sessionKey] = existing
             return
@@ -57,6 +81,7 @@ public final class ChatSessionStore {
         entries[sessionKey] = Entry(
             viewModel: viewModel,
             scrollHUD: scrollHUD,
+            useLazyMessagesStack: useLazyMessagesStack,
             mountCount: 1,
             cleanupTask: nil
         )

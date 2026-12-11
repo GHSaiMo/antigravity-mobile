@@ -383,9 +383,9 @@ extension ChatView {
         }
         .coordinateSpace(name: "ChatScrollViewportSpace")
         .environment(\.chatStickyCollapseTracker, stickyCollapseTracker)
-        // 进场目标为「最底边」或「最新一轮未读 Agent 回复开头（位于列表尾部）」时，首帧默认从底部挂载；
-        // 仅当存在历史书签且无新未读时，取消底部初始锚点交由单一控制器直达书签。
-        .defaultScrollAnchor((entryBookmark == nil || entryIsUnread) ? .bottom : nil, for: .initialOffset)
+        // 仅当进场目标为「最底边」时首帧使用 .bottom 初始锚点；
+        // 存在历史书签或需直达新未读 Agent 回复开头时，取消底部初始锚点，避免 SwiftUI 贴底与单一控制器锚点对齐互相拉扯。
+        .defaultScrollAnchor((entryBookmark == nil && !entryIsUnread) ? .bottom : nil, for: .initialOffset)
         .defaultScrollAnchor(.top, for: .alignment)
         .overlay(alignment: .top) {
             ChatStickyCollapseBarView(
@@ -484,7 +484,8 @@ extension ChatView {
                         if scrollHUD.entryPhase != .anchoringTarget
                             && (isContentFittingIdle
                                 || (scrollHUD.hasUserManuallyScrolledThisVisit
-                                    && (settledDist <= 4 || (settledDist <= 24 && scrollHUD.wasScrollingDownward)))) {
+                                    && scrollHUD.wasScrollingDownward
+                                    && settledDist <= 24)) {
                             scrollHUD.enterFollowingBottom()
                             ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
                         }
@@ -689,6 +690,7 @@ extension ChatView {
                 DispatchQueue.main.async {
                     if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
                         useLazyMessagesStack = true
+                        sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
                         DispatchQueue.main.async {
                             commitEntryAlignmentIfNeeded(proxy: proxy, isPostNetworkRefresh: true)
                         }
@@ -705,6 +707,7 @@ extension ChatView {
                         DispatchQueue.main.async {
                             if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
                                 useLazyMessagesStack = true
+                                sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
                                 DispatchQueue.main.async {
                                     commitEntryAlignmentIfNeeded(proxy: proxy)
                                 }
@@ -721,7 +724,7 @@ extension ChatView {
             .onChange(of: viewModel.isLoadingOlder) { _, loadingOlder in
                 // Do NOT flip VStack -> LazyVStack mid-prepend (swapping container destroys scroll anchor and jumps to top).
                 if !loadingOlder {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
                         scrollHUD.endPrependAnchorLock()
                     }
                 }
@@ -780,6 +783,7 @@ extension ChatView {
                     DispatchQueue.main.async {
                         if needsLazy && !hasInitiallyAligned && !useLazyMessagesStack {
                             useLazyMessagesStack = true
+                            sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
                             DispatchQueue.main.async {
                                 commitEntryAlignmentIfNeeded(proxy: proxy)
                             }
@@ -1487,9 +1491,51 @@ extension ChatView {
     
     func triggerAutoLoadOlderMessages() {
         guard viewModel.hasMore, !viewModel.isLoadingOlder else { return }
-        scrollHUD.beginPrependAnchorLock(duration: 1.4)
         Task {
-            await viewModel.loadOlderMessages()
+            await viewModel.loadOlderMessages(beforeApplyPrepend: {
+                preparePrependAnchorLock()
+            })
+        }
+    }
+
+    private func preparePrependAnchorLock() {
+        guard let sv = scrollHUD.underlyingScrollView,
+              sv.window != nil,
+              sv.bounds.height > 1 else {
+            scrollHUD.beginPrependAnchorLock(duration: 0.45)
+            return
+        }
+        let originY = scrollHUD.bottomPinner?.contentOriginYInScrollView() ?? 0
+        let visibleTopContentY = sv.contentOffset.y + sv.adjustedContentInset.top - originY
+        let rendered = visibleRenderedMessages
+
+        var chosen: (id: String, span: RowVerticalSpan)? = nil
+        for msg in rendered {
+            if useLazyMessagesStack && !scrollHUD.materializedMessageIds.contains(msg.id) {
+                continue
+            }
+            guard let span = scrollHUD.liveRowSpan(for: msg.id) else { continue }
+            if span.maxY > visibleTopContentY + 4 {
+                if let existing = chosen {
+                    if span.minY < existing.span.minY {
+                        chosen = (msg.id, span)
+                    }
+                } else {
+                    chosen = (msg.id, span)
+                }
+            }
+        }
+        if let anchor = chosen {
+            let targetScreenY = anchor.span.minY - visibleTopContentY
+            scrollHUD.beginPrependAnchorLock(
+                anchorMessageId: anchor.id,
+                anchorMinYBefore: anchor.span.minY,
+                targetScreenY: targetScreenY,
+                offsetYBefore: sv.contentOffset.y,
+                duration: 0.45
+            )
+        } else {
+            scrollHUD.beginPrependAnchorLock(offsetYBefore: sv.contentOffset.y, duration: 0.45)
         }
     }
 
@@ -1831,6 +1877,7 @@ extension ChatView {
 
             if !useLazyMessagesStack && ChatView.shouldUseLazyStack(for: viewModel.messages) {
                 useLazyMessagesStack = true
+                sessionStore.updateUseLazyMessagesStack(true, for: sessionKey)
                 try? await Task.sleep(nanoseconds: 55_000_000)
                 guard !Task.isCancelled else { return }
             } else {

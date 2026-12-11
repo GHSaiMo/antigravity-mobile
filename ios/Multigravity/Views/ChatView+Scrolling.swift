@@ -58,6 +58,14 @@ extension ChatView {
         let rendered = visibleRenderedMessages
         guard !rendered.isEmpty else { return .bottom }
 
+        // 容器切换重挂同一活跃会话（如 iPhone Duo 折叠/展开/旋转）时，
+        // 即使 Agent 仍在流式输出，只要用户此前已主动上滑停在历史阅读位置，必须保留实时阅读锚点、绝不强拉回底。
+        if restoredFromSessionStore,
+           let bm = entryBookmark,
+           rendered.contains(where: { $0.id == bm.anchorMessageId }) {
+            return .bookmark(bm)
+        }
+
         let isActivelyRunning = viewModel.isActivelyRunning || (initialStatus?.isRunning == true)
         if isActivelyRunning {
             return .bottom

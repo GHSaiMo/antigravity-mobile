@@ -2293,7 +2293,7 @@ public final class ChatViewModel {
     }
     
     @MainActor
-    public func loadOlderMessages() async {
+    public func loadOlderMessages(beforeApplyPrepend: (@MainActor () -> Void)? = nil) async {
         guard hasMore, !isLoadingOlder, let url = settings.serverURL else { return }
         if messages.contains(where: { extractStepIndex(from: $0) == 0 }) {
             self.hasMore = false
@@ -2323,6 +2323,9 @@ public final class ChatViewModel {
             let existingIds = Set(self.messages.map(\.id))
             let uniqueOlder = result.messages.filter { !existingIds.contains($0.id) }
             let combined = uniqueOlder + self.messages
+            if !uniqueOlder.isEmpty {
+                beforeApplyPrepend?()
+            }
             self.messages = sanitizeMessageOrder(combined)
             
             let hasEarliest = self.messages.contains(where: { self.extractStepIndex(from: $0) == 0 })

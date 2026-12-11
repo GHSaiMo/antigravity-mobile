@@ -12,6 +12,7 @@ public struct ChatView: View {
     @Environment(\.horizontalSizeClass) var horizontalSizeClass
     @State var isInputFocused: Bool = false
     @State var isInputExpanded: Bool = false
+    @State var isEditingInteractionWriteIn: Bool = false
     @State var hasInitiallyAligned = false
     /// 进入子代理等子页面再返回时，保持原滚动位置，不重新对齐到底部。
     @State var preserveScrollOnReturn = false
@@ -141,15 +142,6 @@ public struct ChatView: View {
         let resolvedStore = sessionStore ?? ChatSessionStore.shared
         self.initialConversation = conversation
         self.initialStatus = conversation.status
-        let resolvedBookmark: ChatScrollBookmark? = (!conversation.isDraft && !conversation.id.isEmpty)
-            ? ChatScrollBookmarkStore.shared.bookmark(for: conversation.id)
-            : nil
-        let resolvedIsUnread: Bool = !conversation.isDraft
-            && !isNewConversation
-            && conversation.status != .running
-            && conversation.isUnread
-        _entryBookmark = State(initialValue: resolvedBookmark)
-        _entryIsUnread = State(initialValue: resolvedIsUnread)
         self.sessionStore = resolvedStore
         self.sessionKey = conversation.id
         self.linkMonitor = linkMonitor
@@ -159,18 +151,56 @@ public struct ChatView: View {
 
         if let retained = resolvedStore.peek(sessionKey: conversation.id) {
             // 纯只读 peek：严禁在 ChatView.init 中修改 retained.scrollHUD，
-            // 避免父视图 ConversationListView 重绘触发 init 时破坏当前活跃会话的滚动状态。
+            // 同时为新挂载的 ChatView 分配隔离的 ChatScrollHUDState，避免容器切换（如 iPhone Duo 折叠/展开/旋转）
+            // 时旧视图的 onDisappear / row.onDisappear / dismantleUIView 破坏新视图的滚动状态。
             self.restoredFromSessionStore = true
             self.shouldAutoFocus = false
+            _entryIsUnread = State(initialValue: false)
+            let restoredBookmark: ChatScrollBookmark? = {
+                guard retained.scrollHUD.mode == .userBrowsing else { return nil }
+                if let live = retained.scrollHUD.peekLiveBookmark(
+                    for: retained.viewModel.messages,
+                    useLazyStack: retained.useLazyMessagesStack
+                ) {
+                    return live
+                }
+                if !conversation.isDraft && !conversation.id.isEmpty,
+                   let stored = ChatScrollBookmarkStore.shared.bookmark(for: conversation.id) {
+                    return stored
+                }
+                if let pending = retained.scrollHUD.pendingAnchor {
+                    return ChatScrollBookmark(
+                        anchorMessageId: pending.messageId,
+                        offsetFromTop: pending.offsetFromTop
+                    )
+                }
+                if !retained.scrollHUD.isNearBottom,
+                   let anchorId = retained.scrollHUD.lastAppliedEntryAnchorId {
+                    return ChatScrollBookmark(anchorMessageId: anchorId, offsetFromTop: 8)
+                }
+                return nil
+            }()
+            _entryBookmark = State(initialValue: restoredBookmark)
             _initialKeyboardLatch = State(initialValue: false)
-            _hasMountedScrollSession = State(initialValue: false)
+            let freshHUD = ChatScrollHUDState()
+            freshHUD.prepareForFreshVisit(bookmark: restoredBookmark, preferUnreadReplyStart: false)
+            _hasMountedScrollSession = State(initialValue: true)
             _viewModel = State(initialValue: retained.viewModel)
-            _scrollHUD = State(initialValue: retained.scrollHUD)
+            _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
-            _useLazyMessagesStack = State(initialValue: Self.shouldUseLazyStack(for: retained.viewModel.messages))
+            _useLazyMessagesStack = State(initialValue: retained.useLazyMessagesStack)
             return
         }
 
+        let resolvedBookmark: ChatScrollBookmark? = (!conversation.isDraft && !conversation.id.isEmpty)
+            ? ChatScrollBookmarkStore.shared.bookmark(for: conversation.id)
+            : nil
+        let resolvedIsUnread: Bool = !conversation.isDraft
+            && !isNewConversation
+            && conversation.status != .running
+            && conversation.isUnread
+        _entryBookmark = State(initialValue: resolvedBookmark)
+        _entryIsUnread = State(initialValue: resolvedIsUnread)
         self.restoredFromSessionStore = false
         let initialHUD = ChatScrollHUDState()
         initialHUD.prepareForFreshVisit(bookmark: resolvedBookmark, preferUnreadReplyStart: resolvedIsUnread)
@@ -234,16 +264,19 @@ public struct ChatView: View {
 
     /// 根据实际渲染消息数与正文字符数判定是否启用 LazyVStack：
     /// 折叠态工具批次在 AccordionRevealContainer 下为 O(1) 单行视图，且富文本/表格均已做内存缓存；
-    /// 常规尾窗（15 条）与中短会话保持确定性零估算误差的 VStack，避免普通会话误入 LazyVStack 产生测高漂移，
-    /// 仅超长历史或超大文本会话启用 LazyVStack。
+    /// 常规尾窗（15–30 条，即便包含单条超长回复）保持确定性零估算误差的 VStack，避免少量消息误入 LazyVStack
+    /// 引发按单条巨型气泡外推全表高度（70k–270k pt）及滚回时整表塌陷，仅超长历史或超大文本会话启用 LazyVStack。
     static func shouldUseLazyStack(for messages: [ChatMessage]) -> Bool {
         if messages.count > 60 {
             return true
         }
+        guard messages.count > 30 else {
+            return false
+        }
         var totalChars = 0
         for msg in messages {
             totalChars += msg.content.count
-            if totalChars > 50_000 {
+            if totalChars > 150_000 {
                 return true
             }
         }
@@ -254,7 +287,6 @@ public struct ChatView: View {
         let resolvedStore = sessionStore ?? ChatSessionStore.shared
         self.initialConversation = nil
         self.initialStatus = nil
-        _entryBookmark = State(initialValue: nil)
         _entryIsUnread = State(initialValue: false)
         self.sessionStore = resolvedStore
         self.sessionKey = draftSession.id
@@ -265,14 +297,26 @@ public struct ChatView: View {
         if let retained = resolvedStore.peek(sessionKey: draftSession.id) {
             self.restoredFromSessionStore = true
             self.shouldAutoFocus = false
+            let restoredBookmark: ChatScrollBookmark? = {
+                guard retained.scrollHUD.mode == .userBrowsing else { return nil }
+                return retained.scrollHUD.peekLiveBookmark(
+                    for: retained.viewModel.messages,
+                    useLazyStack: retained.useLazyMessagesStack
+                )
+            }()
+            _entryBookmark = State(initialValue: restoredBookmark)
             _initialKeyboardLatch = State(initialValue: false)
-            _hasMountedScrollSession = State(initialValue: false)
+            let freshHUD = ChatScrollHUDState()
+            freshHUD.prepareForFreshVisit(bookmark: restoredBookmark, preferUnreadReplyStart: false)
+            _hasMountedScrollSession = State(initialValue: true)
             _viewModel = State(initialValue: retained.viewModel)
-            _scrollHUD = State(initialValue: retained.scrollHUD)
+            _scrollHUD = State(initialValue: freshHUD)
             _hasInitiallyAligned = State(initialValue: false)
+            _useLazyMessagesStack = State(initialValue: retained.useLazyMessagesStack)
         } else {
             self.restoredFromSessionStore = false
             self.shouldAutoFocus = true
+            _entryBookmark = State(initialValue: nil)
             _initialKeyboardLatch = State(initialValue: true)
             let initialHUD = ChatScrollHUDState()
             initialHUD.prepareForFreshVisit(bookmark: nil, preferUnreadReplyStart: false)
@@ -326,6 +370,15 @@ public struct ChatView: View {
             && !isInputExpanded
             && !(showVoiceTroubleshootBubble && !voiceCall.isInCall)
             && (!viewModel.runningTasks.isEmpty || viewModel.subagents.contains(where: \.isRunning))
+    }
+
+    var shouldHideInputBarForInteraction: Bool {
+        viewModel.pendingInteraction != nil && isEditingInteractionWriteIn
+    }
+
+    var interactionEditingBottomPadding: CGFloat {
+        guard shouldHideInputBarForInteraction else { return 0 }
+        return isDockedKeyboardVisible ? 4 : max(outerBottomSafeArea, 6)
     }
 
     var floatingActivityHubTopInset: CGFloat {
@@ -386,7 +439,8 @@ public struct ChatView: View {
                         errorBanner
                         floatingCards
                             .readableChatWidth(horizontalSizeClass == .regular)
-                            .layoutPriority(showVoiceTroubleshootBubble && !voiceCall.isInCall ? 1 : 0)
+                            .padding(.bottom, interactionEditingBottomPadding)
+                            .layoutPriority((showVoiceTroubleshootBubble && !voiceCall.isInCall) || shouldHideInputBarForInteraction ? 1 : 0)
                     }
                     
                     if !isInputExpanded {
@@ -439,7 +493,7 @@ public struct ChatView: View {
                             Task { await viewModel.stopSubagent(me) }
                         }
                     )
-                } else {
+                } else if !shouldHideInputBarForInteraction {
                     inputBar
                         .layoutPriority(1)
                         .zIndex(20)
@@ -1150,6 +1204,9 @@ public struct ChatView: View {
             }
             .onChange(of: viewModel.pendingInteraction == nil) { _, noPending in
                 if noPending {
+                    if isEditingInteractionWriteIn {
+                        isEditingInteractionWriteIn = false
+                    }
                     scheduleModelLongPressTipIfNeeded()
                     scheduleFavoriteModelsTipIfNeeded()
                     scheduleToolsPermissionTipIfNeeded()
@@ -1722,13 +1779,18 @@ public struct ChatView: View {
     private func handleViewAppear() {
         DiagnosticLogStore.shared.setCurrentScreen(viewModel.isDraftConversation ? "ChatDraft" : "Chat")
         ensureFreshVisitPrepared()
-        sessionStore.markMounted(sessionKey: sessionKey, viewModel: viewModel, scrollHUD: scrollHUD)
+        sessionStore.markMounted(
+            sessionKey: sessionKey,
+            viewModel: viewModel,
+            scrollHUD: scrollHUD,
+            useLazyMessagesStack: useLazyMessagesStack
+        )
         scrollHUD.viewLifecycleEpoch &+= 1
         if isPoppingBack { isPoppingBack = false }
         if !isViewAppeared { isViewAppeared = true }
         if scrollHUD.pendingPreserveScrollOnReturn {
             scrollHUD.pendingPreserveScrollOnReturn = false
-            if !preserveScrollOnReturn { preserveScrollOnReturn = true }
+            if hasStartedInitialTask && !preserveScrollOnReturn { preserveScrollOnReturn = true }
         }
         if !viewModel.cascadeId.isEmpty {
             PushNotificationManager.shared.clearDeliveredNotifications(for: viewModel.cascadeId)
@@ -2083,8 +2145,11 @@ public struct ChatView: View {
     }
 
     private func handleViewDisappear() {
-        // 离开前再同步采集一次当前阅读锚点（滚动停稳时已实时更新，此处仅在底层 UIScrollView 仍挂载时补采最后瞬间的位置）。
-        captureLiveBookmarkIfNeeded(allowWhenNotSettled: false)
+        let isStillActiveHUD = sessionStore.isActiveScrollHUD(scrollHUD, for: sessionKey)
+        // 离开前再同步采集一次当前阅读锚点（滚动停稳时已实时更新，此处仅在仍为当前活跃 HUD 且底层 UIScrollView 仍挂载时补采）。
+        if isStillActiveHUD {
+            captureLiveBookmarkIfNeeded(allowWhenNotSettled: scrollHUD.hasUserManuallyScrolledThisVisit)
+        }
         if !viewModel.cascadeId.isEmpty && !viewModel.isDraftConversation && !viewModel.isActivelyRunning {
             CacheManager.shared.markConversationAsRead(cascadeId: viewModel.cascadeId)
         }
@@ -2112,7 +2177,7 @@ public struct ChatView: View {
         // Record subpage scroll-preservation in non-observed storage synchronously so rapid subpage
         // round-trips preserve scroll position without mutating SwiftUI `@State` during pop transitions.
         let wasPoppingBack = isPoppingBack
-        let keepScrollOnSubpage = hasInitiallyAligned && !isSplitDetail && !wasPoppingBack
+        let keepScrollOnSubpage = hasInitiallyAligned && !isSplitDetail && !wasPoppingBack && isStillActiveHUD
         let activeHUD = scrollHUD
         activeHUD.pendingPreserveScrollOnReturn = keepScrollOnSubpage
         activeHUD.viewLifecycleEpoch &+= 1
