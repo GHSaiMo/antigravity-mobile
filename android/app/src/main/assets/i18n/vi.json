@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Tiếp tục trong workspace hiện tại",
   "在新建 Git Worktree 中继续": "Tiếp tục trong Git Worktree mới",
   "转为独立对话失败": "Chuyển thành chat riêng thất bại",
-  "转为独立对话失败: %s": "Chuyển thành chat riêng thất bại: %s"
+  "转为独立对话失败: %s": "Chuyển thành chat riêng thất bại: %s",
+  "高危审批": "Kiểm tra",
+  "实况胶囊权限": "Quyền Cập nhật trực tiếp",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Cập nhật trực tiếp đang tắt trong cài đặt hệ thống. Chạm để bật thẻ trạng thái trên thanh trạng thái."
 }

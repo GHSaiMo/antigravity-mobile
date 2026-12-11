@@ -11,23 +11,53 @@ import com.antigravity.mobile.ui.util.loc
 
 object NotificationChannelManager {
     const val CHANNEL_LIVE_ACTIVITY = "antigravity_live_activity"
+    const val CHANNEL_LIVE_UPDATES = "antigravity_live_updates"
     const val CHANNEL_ALERTS = "antigravity_alerts"
+
+    fun liveActivityChannelId(sdkInt: Int = Build.VERSION.SDK_INT): String {
+        return if (sdkInt >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
+            CHANNEL_LIVE_UPDATES
+        } else {
+            CHANNEL_LIVE_ACTIVITY
+        }
+    }
+
+    fun isLiveActivityChannelId(channelId: String?): Boolean {
+        return channelId == CHANNEL_LIVE_ACTIVITY || channelId == CHANNEL_LIVE_UPDATES
+    }
 
     fun createNotificationChannels(context: Context) {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
 
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
 
-        // 1. Live Activity Ongoing Channel (Low importance: silent progress in drawer/lockscreen)
-        val liveChannel = NotificationChannel(
-            CHANNEL_LIVE_ACTIVITY,
-            "任务实时进展".loc,
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "在锁屏与通知栏常驻展示 Agent 任务执行进度与后台指令状态".loc
-            setShowBadge(false)
-            enableLights(false)
-            enableVibration(false)
+        // 1. Live Activity Ongoing Channel:
+        //    - API 36+ (Android 16): silent IMPORTANCE_DEFAULT channel for native Live Updates
+        //      promotion (status-bar capsule/island + lock screen) without sound/vibration buzz.
+        //    - API 26-35: legacy IMPORTANCE_LOW silent ongoing progress channel.
+        val liveChannel = if (Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
+            NotificationChannel(
+                CHANNEL_LIVE_UPDATES,
+                "任务实时进展".loc,
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = "在锁屏与通知栏常驻展示 Agent 任务执行进度与后台指令状态".loc
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                setSound(null, null)
+            }
+        } else {
+            NotificationChannel(
+                CHANNEL_LIVE_ACTIVITY,
+                "任务实时进展".loc,
+                NotificationManager.IMPORTANCE_LOW
+            ).apply {
+                description = "在锁屏与通知栏常驻展示 Agent 任务执行进度与后台指令状态".loc
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+            }
         }
 
         // 2. Legacy High-Priority Alerts Channel (kept as fallback for older gateways)
@@ -49,6 +79,14 @@ object NotificationChannelManager {
 
         notificationManager.createNotificationChannel(liveChannel)
         notificationManager.createNotificationChannel(alertChannel)
+
+        // Remove superseded legacy low-importance channel on API 36+ so System Notification
+        // Settings shows a single clean live-progress channel.
+        if (Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
+            try {
+                notificationManager.deleteNotificationChannel(CHANNEL_LIVE_ACTIVITY)
+            } catch (_: Exception) {}
+        }
     }
 
     /**

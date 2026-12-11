@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Mevcut Çalışma Alanında Devam Et",
   "在新建 Git Worktree 中继续": "Yeni Git Worktree İçinde Devam Et",
   "转为独立对话失败": "Bağımsız sohbete dönüştürülemedi",
-  "转为独立对话失败: %s": "Bağımsız sohbete dönüştürülemedi: %s"
+  "转为独立对话失败: %s": "Bağımsız sohbete dönüştürülemedi: %s",
+  "高危审批": "İncele",
+  "实况胶囊权限": "Canlı Güncelleme İzni",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Sistem ayarlarında Canlı Güncellemeler kapalı. Durum çubuğu göstergesini açmak için dokunun."
 }

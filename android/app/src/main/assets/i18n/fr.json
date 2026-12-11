@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Continuer dans l'espace actuel",
   "在新建 Git Worktree 中继续": "Continuer dans un nouveau Git Worktree",
   "转为独立对话失败": "Échec de la conversion en chat",
-  "转为独立对话失败: %s": "Échec de la conversion en chat : %s"
+  "转为独立对话失败: %s": "Échec de la conversion en chat : %s",
+  "高危审批": "Vérifier",
+  "实况胶囊权限": "Autorisation des mises à jour en direct",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Les mises à jour en direct sont désactivées dans le système. Appuyez pour activer le badge dans la barre d'état."
 }

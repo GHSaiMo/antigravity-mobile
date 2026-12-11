@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Continua nello spazio attuale",
   "在新建 Git Worktree 中继续": "Continua in un nuovo Git Worktree",
   "转为独立对话失败": "Promozione a chat non riuscita",
-  "转为独立对话失败: %s": "Promozione a chat non riuscita: %s"
+  "转为独立对话失败: %s": "Promozione a chat non riuscita: %s",
+  "高危审批": "Verifica",
+  "实况胶囊权限": "Autorizzazione aggiornamenti in tempo reale",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Gli aggiornamenti in tempo reale sono disattivati nelle impostazioni di sistema. Tocca per attivare l'indicatore nella barra di stato."
 }

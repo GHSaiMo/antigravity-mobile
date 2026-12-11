@@ -102,7 +102,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         val channelId = if (isAlertDelivery) {
             NotificationChannelManager.channelIdForCategory(applicationContext, prefs, soundCategory)
         } else {
-            NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
+            NotificationChannelManager.liveActivityChannelId()
         }
 
         val intent = Intent(applicationContext, MainActivity::class.java).apply {

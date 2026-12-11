@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Continuar en el espacio actual",
   "在新建 Git Worktree 中继续": "Continuar en nuevo Git Worktree",
   "转为独立对话失败": "No se pudo convertir en chat",
-  "转为独立对话失败: %s": "No se pudo convertir en chat: %s"
+  "转为独立对话失败: %s": "No se pudo convertir en chat: %s",
+  "高危审批": "Revisar",
+  "实况胶囊权限": "Permiso de actualizaciones en vivo",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Las actualizaciones en vivo están desactivadas en el sistema. Toca para activar el indicador en la barra de estado."
 }

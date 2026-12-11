@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Lanjutkan di Workspace Saat Ini",
   "在新建 Git Worktree 中继续": "Lanjutkan di Git Worktree Baru",
   "转为独立对话失败": "Gagal menjadikan chat mandiri",
-  "转为独立对话失败: %s": "Gagal menjadikan chat mandiri: %s"
+  "转为独立对话失败: %s": "Gagal menjadikan chat mandiri: %s",
+  "高危审批": "Tinjau",
+  "实况胶囊权限": "Izin Live Updates",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live Updates nonaktif di pengaturan sistem. Ketuk untuk mengaktifkan indikator di bilah status."
 }

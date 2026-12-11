@@ -58,7 +58,10 @@ import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.LayoutDirection
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -87,6 +90,7 @@ import com.antigravity.mobile.data.service.AppUpdateParser
 import com.antigravity.mobile.data.service.AppUpdateState
 import com.antigravity.mobile.data.service.ConnectionManager
 import com.antigravity.mobile.data.service.DemoGateway
+import com.antigravity.mobile.data.service.LiveUpdateSupport
 import com.antigravity.mobile.data.service.PushChannelsDispatcher
 import com.antigravity.mobile.data.service.PushChannelsFetchResult
 import com.antigravity.mobile.data.service.DiagnosticHopResult
@@ -1365,12 +1369,27 @@ private fun MainSettingsContent(
 ) {
     val colors = AntigravityTheme.colors
     val localContext = LocalContext.current
-    val isNotificationPermissionGranted = remember {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    fun checkSystemNotificationGranted(): Boolean {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             ContextCompat.checkSelfPermission(localContext, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         } else {
             NotificationManagerCompat.from(localContext).areNotificationsEnabled()
         }
+    }
+    var isNotificationPermissionGranted by remember { mutableStateOf(checkSystemNotificationGranted()) }
+    var canPostPromotedNotifications by remember {
+        mutableStateOf(LiveUpdateSupport.canPostPromotedNotifications(localContext))
+    }
+    DisposableEffect(lifecycleOwner, localContext) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                isNotificationPermissionGranted = checkSystemNotificationGranted()
+                canPostPromotedNotifications = LiveUpdateSupport.canPostPromotedNotifications(localContext)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val coroutineScope = rememberCoroutineScope()
     var enableLiveNotifications by remember { mutableStateOf(prefs.enableLiveNotifications) }
@@ -2636,6 +2655,43 @@ private fun MainSettingsContent(
                         Text(
                             text = "系统通知权限未开启，点击前往系统设置授予权限".loc,
                             color = Color(0xFFF59E0B),
+                            fontSize = 13.sp,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
+                            contentDescription = null,
+                            tint = colors.textMuted,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+
+                if (LiveUpdateSupport.shouldShowPromotionPermissionBanner(
+                        sdkInt = Build.VERSION.SDK_INT,
+                        notificationsGranted = isNotificationPermissionGranted,
+                        liveNotificationsEnabled = enableLiveNotifications,
+                        canPostPromoted = canPostPromotedNotifications
+                    )
+                ) {
+                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { LiveUpdateSupport.openPromotionSettings(localContext) }
+                            .padding(horizontal = 16.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.NotificationsActive,
+                            contentDescription = "实况胶囊权限".loc,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Text(
+                            text = "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示".loc,
+                            color = colors.accentIndigo,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
                         )

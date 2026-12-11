@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Continuar no workspace atual",
   "在新建 Git Worktree 中继续": "Continuar em novo Git Worktree",
   "转为独立对话失败": "Falha ao promover para chat",
-  "转为独立对话失败: %s": "Falha ao promover para chat: %s"
+  "转为独立对话失败: %s": "Falha ao promover para chat: %s",
+  "高危审批": "Revisar",
+  "实况胶囊权限": "Permissão de Atualizações ao Vivo",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "As Atualizações ao Vivo estão desativadas nas configurações do sistema. Toque para ativar o indicador na barra de status."
 }

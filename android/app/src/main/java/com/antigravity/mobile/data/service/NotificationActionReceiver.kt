@@ -1,9 +1,12 @@
 package com.antigravity.mobile.data.service
 
+import android.app.Notification
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.graphics.drawable.Icon
+import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
@@ -451,6 +454,23 @@ class NotificationActionReceiver : BroadcastReceiver() {
             return NotificationCompat.Action.Builder(0, title, pendingIntent)
                 .setAuthenticationRequired(true)
                 .build()
+        }
+
+        /**
+         * Builds a platform [Notification.Action] for Android 16+ [Notification.Builder]
+         * promoted Live Updates, preserving the exact same lock-screen authentication guard
+         * as [buildAuthenticatedAction].
+         */
+        fun buildPlatformAuthenticatedAction(
+            title: CharSequence,
+            pendingIntent: PendingIntent?,
+            requireAuthentication: Boolean = true
+        ): Notification.Action {
+            val builder = Notification.Action.Builder(null as Icon?, title, pendingIntent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                builder.setAuthenticationRequired(requireAuthentication)
+            }
+            return builder.build()
         }
 
         fun buildPendingIntent(

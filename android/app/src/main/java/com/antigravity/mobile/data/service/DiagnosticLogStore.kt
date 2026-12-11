@@ -759,6 +759,7 @@ object DiagnosticLogStore {
             appendLine("| 当前页面 | `$currentScreen` |")
             appendLine("| 网络与路由 | `$netType` · `${sanitize(routeSummary)}` |")
             appendLine("| 电脑端网关 | `$gwStatusText` |")
+            appendLine("| 实况胶囊 (Live Updates) | `${LiveUpdateSupport.formatDiagnosticSummary(context)}` |")
             appendLine()
 
             if (!probeReportMarkdown.isNullOrBlank()) {

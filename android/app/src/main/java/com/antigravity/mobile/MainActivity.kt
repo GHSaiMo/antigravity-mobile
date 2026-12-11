@@ -43,6 +43,8 @@ import com.antigravity.mobile.data.service.DraftSyncManager
 import com.antigravity.mobile.data.service.FcmTokenManager
 import com.antigravity.mobile.data.service.GatewayProfileStore
 import com.antigravity.mobile.data.service.GatewaySwitcher
+import com.antigravity.mobile.data.service.LiveActivityNotificationManager
+import com.antigravity.mobile.data.service.LiveUpdateSupport
 import com.antigravity.mobile.data.service.NotificationActionReceiver
 import com.antigravity.mobile.data.service.PreferencesManager
 import com.antigravity.mobile.data.service.StreamWebSocketClient
@@ -335,6 +337,7 @@ class MainActivity : ComponentActivity() {
                 )
                 pairingViewModel.pairWithInfo(chaosInfo)
             }
+            handleDebugLiveUpdateDemoIntent(intent)
         }
 
         // Files shared from other apps; skipped on recreation so the same intent is not staged twice.
@@ -989,6 +992,58 @@ class MainActivity : ComponentActivity() {
         intent?.let {
             handleDeepLink(it)
             handleShareIntent(it)
+            if (BuildConfig.DEBUG) {
+                handleDebugLiveUpdateDemoIntent(it)
+            }
+        }
+    }
+
+    /** Debug-only emulator verification hook for Android 16 Live Updates (stripped in release builds). */
+    private fun handleDebugLiveUpdateDemoIntent(intent: Intent?) {
+        if (!BuildConfig.DEBUG || intent == null) return
+        val mode = intent.getStringExtra("debug_live_update_demo")?.trim()?.lowercase() ?: return
+        intent.removeExtra("debug_live_update_demo")
+        val prefs = PreferencesManager.shared(applicationContext)
+        val liveMgr = LiveActivityNotificationManager.getOrCreate(applicationContext, prefs, ApiClient.defaultInstance)
+        val demoCascadeId = "debug-live-update-demo"
+        when (mode) {
+            "running" -> liveMgr.startOrUpdateActivity(
+                title = "Multigravity · Android 16 Live Updates",
+                cascadeId = demoCascadeId,
+                status = "RUNNING",
+                stepCount = 3,
+                latestAction = "正在执行第 3 步...",
+                runningTaskCount = 1,
+                hasPendingAction = false
+            )
+            "approval" -> liveMgr.startOrUpdateActivity(
+                title = "Multigravity · Android 16 Live Updates",
+                cascadeId = demoCascadeId,
+                status = "WAITING_APPROVAL",
+                stepCount = 4,
+                latestAction = "运行终端命令: ./gradlew testDirectDebugUnitTest",
+                runningTaskCount = 0,
+                hasPendingAction = true,
+                isHighRiskAction = false,
+                pendingStepIndex = 4
+            )
+            "high_risk" -> liveMgr.startOrUpdateActivity(
+                title = "Multigravity · Android 16 Live Updates",
+                cascadeId = demoCascadeId,
+                status = "WAITING_APPROVAL",
+                stepCount = 5,
+                latestAction = "高危操作，请打开 App 核验后再允许",
+                runningTaskCount = 0,
+                hasPendingAction = true,
+                isHighRiskAction = true,
+                pendingStepIndex = 5
+            )
+            "end" -> liveMgr.endActivity(
+                cascadeId = demoCascadeId,
+                finalStatus = "COMPLETED",
+                title = "Multigravity · Android 16 Live Updates"
+            )
+            "open_promotion_settings" -> LiveUpdateSupport.openPromotionSettings(this)
         }
     }
 

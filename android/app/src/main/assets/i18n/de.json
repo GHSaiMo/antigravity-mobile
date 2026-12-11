@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Im aktuellen Workspace fortfahren",
   "在新建 Git Worktree 中继续": "In neuem Git Worktree fortfahren",
   "转为独立对话失败": "Umwandlung in Chat fehlgeschlagen",
-  "转为独立对话失败: %s": "Umwandlung in Chat fehlgeschlagen: %s"
+  "转为独立对话失败: %s": "Umwandlung in Chat fehlgeschlagen: %s",
+  "高危审批": "Prüfen",
+  "实况胶囊权限": "Berechtigung für Live-Updates",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live-Updates sind in den Systemeinstellungen deaktiviert. Tippen, um die Statusleisten-Anzeige zu aktivieren."
 }

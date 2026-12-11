@@ -224,7 +224,7 @@ class AgentTaskForegroundService : Service() {
     }
 
     private fun buildTransientNotification(): Notification {
-        return NotificationCompat.Builder(applicationContext, NotificationChannelManager.CHANNEL_LIVE_ACTIVITY)
+        return NotificationCompat.Builder(applicationContext, NotificationChannelManager.liveActivityChannelId())
             .setContentTitle("正在同步任务状态".loc)
             .setContentText("正在检查任务执行结果...".loc)
             .setSubText("Antigravity Agent")

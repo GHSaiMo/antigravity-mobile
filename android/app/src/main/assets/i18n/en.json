@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Continue in Current Workspace",
   "在新建 Git Worktree 中继续": "Continue in New Git Worktree",
   "转为独立对话失败": "Failed to promote to chat",
-  "转为独立对话失败: %s": "Failed to promote to chat: %s"
+  "转为独立对话失败: %s": "Failed to promote to chat: %s",
+  "高危审批": "Review",
+  "实况胶囊权限": "Live Updates Permission",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live Updates are off in system settings. Tap to enable status-bar chip display."
 }

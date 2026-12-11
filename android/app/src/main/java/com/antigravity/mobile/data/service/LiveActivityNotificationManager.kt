@@ -47,6 +47,7 @@ class LiveActivityNotificationManager(
     private val handler = Handler(Looper.getMainLooper())
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private val dismissRunnables = ConcurrentHashMap<Int, Runnable>()
+    private val promotionCheckRunnables = ConcurrentHashMap<Int, Runnable>()
 
     // Track active cascade IDs that currently have a running notification
     private val activeStateLock = Any()
@@ -280,7 +281,7 @@ class LiveActivityNotificationManager(
             val activeNotifs = notificationManager.activeNotifications
             for (sbn in activeNotifs) {
                 val isLiveActivityChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                    sbn.notification.channelId == NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
+                    NotificationChannelManager.isLiveActivityChannelId(sbn.notification.channelId)
                 } else {
                     true
                 }
@@ -392,7 +393,10 @@ class LiveActivityNotificationManager(
             NotificationCompat.VISIBILITY_PRIVATE
         }
 
-        val publicOngoing = NotificationCompat.Builder(context, NotificationChannelManager.CHANNEL_LIVE_ACTIVITY)
+        val liveChannelId = NotificationChannelManager.liveActivityChannelId()
+        val accentColor = if (hasPendingAction && isHighRiskAction) 0xFFEF4444.toInt() else 0xFF4F46E5.toInt()
+
+        val publicOngoing = NotificationCompat.Builder(context, liveChannelId)
             .setContentTitle("Multigravity")
             .setContentText(if (hasPendingAction) "需要用户审批".loc else "Agent 任务执行中".loc)
             .setSmallIcon(R.drawable.ic_stat_antigravity)
@@ -405,12 +409,33 @@ class LiveActivityNotificationManager(
             redactedActionText
         }
 
-        val builder = NotificationCompat.Builder(context, NotificationChannelManager.CHANNEL_LIVE_ACTIVITY)
+        if (Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
+            return LiveUpdateSupport.buildPromotedOngoingNotification(
+                context = context,
+                channelId = liveChannelId,
+                displayTitle = displayTitle,
+                displayBody = displayBody,
+                subText = subText,
+                accentColor = accentColor,
+                contentIntent = pendingIntent,
+                visibility = notifVisibility,
+                publicVersion = publicOngoing,
+                status = status,
+                stepCount = stepCount,
+                runningTaskCount = runningTaskCount,
+                hasPendingAction = hasPendingAction,
+                isHighRiskAction = isHighRiskAction,
+                cascadeId = cascadeId,
+                pendingStepIndex = pendingStepIndex
+            )
+        }
+
+        val builder = NotificationCompat.Builder(context, liveChannelId)
             .setContentTitle(displayTitle)
             .setContentText(displayBody)
             .setSubText(subText)
             .setSmallIcon(R.drawable.ic_stat_antigravity)
-            .setColor(if (hasPendingAction && isHighRiskAction) 0xFFEF4444.toInt() else 0xFF4F46E5.toInt())
+            .setColor(accentColor)
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
@@ -608,6 +633,15 @@ class LiveActivityNotificationManager(
         // 1. Update persistent Live Activity progress notification
         try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
+            if (LiveUpdateSupport.isSupported()) {
+                promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
+                val checkTask = Runnable {
+                    promotionCheckRunnables.remove(notifId)
+                    LiveUpdateSupport.inspectPostedPromotionFlag(context, notifId)
+                }
+                promotionCheckRunnables[notifId] = checkTask
+                handler.postDelayed(checkTask, LiveUpdateSupport.PROMOTION_CHECK_DELAY_MS)
+            }
         } catch (_: SecurityException) {
             // Handled on Android 13+ when permission not yet granted
         }
@@ -738,7 +772,7 @@ class LiveActivityNotificationManager(
             else -> 0xFF6B7280.toInt()
         }
 
-        val builder = NotificationCompat.Builder(context, NotificationChannelManager.CHANNEL_LIVE_ACTIVITY)
+        val builder = NotificationCompat.Builder(context, NotificationChannelManager.liveActivityChannelId())
             .setContentTitle(contentTitle)
             .setContentText(redactNotificationSecrets(summary))
             .setSubText("Antigravity Agent")
@@ -751,6 +785,8 @@ class LiveActivityNotificationManager(
             .setProgress(0, 0, false)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+
+        promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
 
         try {
             NotificationManagerCompat.from(context).notify(notifId, builder.build())
@@ -1119,6 +1155,7 @@ class LiveActivityNotificationManager(
             }
             dismissRunnables[notifId]?.let { handler.removeCallbacks(it) }
             dismissRunnables.remove(notifId)
+            promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
             try {
                 notificationManager.cancel(notifId)
             } catch (_: Exception) {}
@@ -1128,6 +1165,7 @@ class LiveActivityNotificationManager(
             for (cid in activeCascadeIds.toList()) {
                 val nid = resolveNotificationId(cid)
                 dismissRunnables[nid]?.let { handler.removeCallbacks(it) }
+                promotionCheckRunnables.remove(nid)?.let { handler.removeCallbacks(it) }
                 try {
                     notificationManager.cancel(nid)
                 } catch (_: Exception) {}
@@ -1143,6 +1181,8 @@ class LiveActivityNotificationManager(
             lastPublishedAtMs.clear()
             consecutivePollFailures.clear()
             dismissRunnables.clear()
+            promotionCheckRunnables.values.forEach { handler.removeCallbacks(it) }
+            promotionCheckRunnables.clear()
             activeCascadeId = null
             isNotificationActive = false
             lastActionNotifiedForCascade = null
@@ -1150,7 +1190,7 @@ class LiveActivityNotificationManager(
                 val activeNotifs = notificationManager.activeNotifications
                 for (sbn in activeNotifs) {
                     val isLiveActivityChannel = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                        sbn.notification.channelId == NotificationChannelManager.CHANNEL_LIVE_ACTIVITY
+                        NotificationChannelManager.isLiveActivityChannelId(sbn.notification.channelId)
                     } else {
                         true
                     }

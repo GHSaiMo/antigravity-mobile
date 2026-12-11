@@ -3178,5 +3178,8 @@
   "在当前工作区继续": "Kontynuuj w bieżącym obszarze",
   "在新建 Git Worktree 中继续": "Kontynuuj w nowym Git Worktree",
   "转为独立对话失败": "Nie udało się przekształcić w czat",
-  "转为独立对话失败: %s": "Nie udało się przekształcić w czat: %s"
+  "转为独立对话失败: %s": "Nie udało się przekształcić w czat: %s",
+  "高危审批": "Sprawdź",
+  "实况胶囊权限": "Uprawnienie Live Updates",
+  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live Updates są wyłączone w ustawieniach systemu. Dotknij, aby włączyć wskaźnik na pasku stanu."
 }
