@@ -282,9 +282,9 @@ nonisolated private func requestActivityCompat<A: ActivityAttributes>(
 }
 
 @available(iOS 16.1, *)
-nonisolated private func updateActivityCompat<A: ActivityAttributes>(
-    _ activity: Activity<A>,
-    state: A.ContentState,
+nonisolated private func updateActivityCompat(
+    _ activity: Activity<AgentActivityAttributes>,
+    state: AgentActivityAttributes.ContentState,
     relevanceScore: Double = 0.0
 ) async {
     if #available(iOS 16.2, *) {
@@ -295,9 +295,38 @@ nonisolated private func updateActivityCompat<A: ActivityAttributes>(
 }
 
 @available(iOS 16.1, *)
-nonisolated private func endActivityCompat<A: ActivityAttributes>(
-    _ activity: Activity<A>,
-    state: A.ContentState? = nil,
+nonisolated private func updateActivityCompat(
+    _ activity: Activity<AudioRecordingActivityAttributes>,
+    state: AudioRecordingActivityAttributes.ContentState,
+    relevanceScore: Double = 0.0
+) async {
+    if #available(iOS 16.2, *) {
+        await activity.update(ActivityContent(state: state, staleDate: nil, relevanceScore: relevanceScore))
+    } else {
+        await activity.update(using: state)
+    }
+}
+
+@available(iOS 16.1, *)
+nonisolated private func endActivityCompat(
+    _ activity: Activity<AgentActivityAttributes>,
+    state: AgentActivityAttributes.ContentState? = nil,
+    dismissalPolicy: ActivityUIDismissalPolicy
+) async {
+    if #available(iOS 16.2, *) {
+        let content = state.map { ActivityContent(state: $0, staleDate: nil) }
+        await activity.end(content, dismissalPolicy: dismissalPolicy)
+    } else if let state {
+        await activity.end(using: state, dismissalPolicy: dismissalPolicy)
+    } else {
+        await activity.end(dismissalPolicy: dismissalPolicy)
+    }
+}
+
+@available(iOS 16.1, *)
+nonisolated private func endActivityCompat(
+    _ activity: Activity<AudioRecordingActivityAttributes>,
+    state: AudioRecordingActivityAttributes.ContentState? = nil,
     dismissalPolicy: ActivityUIDismissalPolicy
 ) async {
     if #available(iOS 16.2, *) {
