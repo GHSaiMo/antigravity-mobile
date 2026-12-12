@@ -280,6 +280,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		}
 		details.QueuedMessages = p.MergeWithManagedQueuedMessages(cascadeID, details.QueuedMessages)
 		details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
+		details.AllMessages = p.AppendPendingImmediateUserMessages(cascadeID, rawResp, rawResp.Trajectory.Steps, details.AllMessages)
 		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 	}
 	details.ContextMeter = applyTrajectoryContextEnrichmentForLang(
@@ -462,6 +463,7 @@ func (p *Proxy) handleCascadeMessages(w http.ResponseWriter, r *http.Request) {
 		QueuedMessages:          details.QueuedMessages,
 		QueueMode:               p.GetQueueMode(cascadeID),
 		ManagedQueueEnabled:     p.GetManagedQueueEnabled(),
+		DeliveryStrategy:        p.GetMessageDeliveryStrategy(),
 		RunningTasks:            details.RunningTasks,
 		Subagents:               details.Subagents,
 		ParentConversation:      details.ParentConversation,

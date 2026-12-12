@@ -2747,6 +2747,10 @@ async function connectStreamWs(cascadeId, opts = {}) {
           currentTrajectories[cascadeId].needsInput = hasAction;
         }
 
+        if (typeof data.deliveryStrategy === "string" && data.deliveryStrategy) {
+          LocalQueueManager.setDeliveryStrategy(data.deliveryStrategy);
+          window.CompactModePrefs?.setMessageDeliveryStrategyLocal?.(data.deliveryStrategy);
+        }
         if (typeof data.managedQueueEnabled === "boolean") {
           LocalQueueManager.setManagedQueueEnabled(data.managedQueueEnabled);
           window.CompactModePrefs?.setManagedQueueEnabledLocal?.(data.managedQueueEnabled);
@@ -2948,6 +2952,10 @@ async function loadChat(cascadeId, isBackgroundPoll = false) {
               : (info.activeModel || info.desktopActiveModel);
             if (alignedModel) {
               syncActiveModel(alignedModel);
+            }
+            if (typeof info.deliveryStrategy === "string" && info.deliveryStrategy) {
+              LocalQueueManager.setDeliveryStrategy(info.deliveryStrategy);
+              window.CompactModePrefs?.setMessageDeliveryStrategyLocal?.(info.deliveryStrategy);
             }
             if (typeof info.managedQueueEnabled === "boolean") {
               LocalQueueManager.setManagedQueueEnabled(info.managedQueueEnabled);
@@ -7707,6 +7715,23 @@ const LocalQueueManager = {
 
   managedQueueEnabled: false,
   queueMode: "merge",
+  deliveryStrategy: "queue",
+
+  getDeliveryStrategy() {
+    return this.deliveryStrategy === "immediate" ? "immediate" : "queue";
+  },
+
+  isImmediateDeliveryStrategy() {
+    return this.deliveryStrategy === "immediate";
+  },
+
+  setDeliveryStrategy(strategy) {
+    const norm = strategy === "immediate" ? "immediate" : "queue";
+    if (this.deliveryStrategy !== norm) {
+      this.deliveryStrategy = norm;
+      this.render();
+    }
+  },
 
   isManagedQueueEnabled() {
     return Boolean(this.managedQueueEnabled);

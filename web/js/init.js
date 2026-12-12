@@ -1264,6 +1264,23 @@ function initApp() {
       const chk = document.getElementById("settings-display-managed-queue");
       if (chk) chk.checked = Boolean(enabled);
     },
+    getMessageDeliveryStrategy() {
+      try {
+        return localStorage.getItem("mgy_message_delivery_strategy") === "immediate" ? "immediate" : "queue";
+      } catch (_) {
+        return "queue";
+      }
+    },
+    setMessageDeliveryStrategyLocal(strategy) {
+      const norm = strategy === "immediate" ? "immediate" : "queue";
+      try { localStorage.setItem("mgy_message_delivery_strategy", norm); } catch (_) {}
+      if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setDeliveryStrategy === "function") {
+        LocalQueueManager.setDeliveryStrategy(norm);
+      }
+      if (typeof window.syncSettingsSummaries === "function") {
+        window.syncSettingsSummaries();
+      }
+    },
     shouldCollapseTools() {
       return !this.showToolDetails();
     },
@@ -1287,6 +1304,9 @@ function initApp() {
   const alwaysCtxCheckbox = document.getElementById("settings-display-always-ctx");
   const launchpadCheckbox = document.getElementById("settings-display-launchpad");
   const managedQueueCheckbox = document.getElementById("settings-display-managed-queue");
+  const managedQueueRow = document.getElementById("settings-managed-queue-row");
+  const deliveryStrategySeg = document.getElementById("settings-delivery-strategy-seg");
+  const deliveryStrategyDesc = document.getElementById("settings-delivery-strategy-desc");
   const paceCursorCheckbox = document.getElementById("settings-display-pace-cursor");
   const pickerQuotaCheckbox = document.getElementById("settings-display-picker-quota");
   const pickerQuotaWindowRow = document.getElementById("settings-picker-quota-window-row");
@@ -1332,6 +1352,8 @@ function initApp() {
     const showAlwaysCtx = window.CompactModePrefs.showAlwaysContextMeter();
     const showLaunchpad = window.CompactModePrefs.shouldShowNewChatLaunchpad();
     const showManagedQueue = window.CompactModePrefs.isManagedQueueEnabled();
+    const deliveryStrategy = window.CompactModePrefs.getMessageDeliveryStrategy();
+    const isImmediateStrategy = deliveryStrategy === "immediate";
     const showPace = window.CompactModePrefs.shouldShowWeeklyPaceCursor();
     const showPickerQuota = window.CompactModePrefs.shouldShowModelPickerQuota();
     const weekly = window.CompactModePrefs.isModelPickerQuotaWeekly();
@@ -1339,6 +1361,21 @@ function initApp() {
     if (alwaysCtxCheckbox) alwaysCtxCheckbox.checked = showAlwaysCtx;
     if (launchpadCheckbox) launchpadCheckbox.checked = showLaunchpad;
     if (managedQueueCheckbox) managedQueueCheckbox.checked = showManagedQueue;
+    if (managedQueueRow) managedQueueRow.classList.toggle("hidden", isImmediateStrategy);
+    if (deliveryStrategyDesc) {
+      const descKey = isImmediateStrategy
+        ? "与桌面端同步：在当前工具调用结束后立即发送，不进入队列"
+        : "与桌面端同步：等当前回复全部完成后再发送";
+      deliveryStrategyDesc.setAttribute("data-i18n", descKey);
+      deliveryStrategyDesc.textContent = tr(descKey);
+    }
+    if (deliveryStrategySeg) {
+      deliveryStrategySeg.querySelectorAll(".settings-seg-btn").forEach((btn) => {
+        const active = btn.getAttribute("data-delivery-strategy") === deliveryStrategy;
+        btn.classList.toggle("active", active);
+        btn.setAttribute("aria-pressed", active ? "true" : "false");
+      });
+    }
     if (paceCursorCheckbox) paceCursorCheckbox.checked = showPace;
     if (pickerQuotaCheckbox) pickerQuotaCheckbox.checked = showPickerQuota;
     syncWorkbenchUI();
@@ -1385,7 +1422,7 @@ function initApp() {
       const anyInputCustomized = window.WorkbenchPrefs.isFloatingComposerEnabled()
         || permChipOn
         || voiceOn
-        || showManagedQueue
+        || (!isImmediateStrategy && showManagedQueue)
         || confirmStopOn;
       inputInteractionSummaryEl.textContent = anyInputCustomized ? tr("自定义") : tr("默认");
     }
@@ -1479,23 +1516,62 @@ function initApp() {
 
   syncCompactUI();
   syncCommunityFeedbackLink();
-  if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
-    LocalQueueManager.setManagedQueueEnabled(window.CompactModePrefs.isManagedQueueEnabled());
+  if (typeof LocalQueueManager !== "undefined") {
+    LocalQueueManager.setManagedQueueEnabled?.(window.CompactModePrefs.isManagedQueueEnabled());
+    LocalQueueManager.setDeliveryStrategy?.(window.CompactModePrefs.getMessageDeliveryStrategy());
   }
   window.refreshQueueModeFromGateway = () => {
     fetch("/gateway/queue-mode", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
-        if (d && typeof d.enabled === "boolean") {
+        if (!d) return;
+        let changed = false;
+        if (typeof d.deliveryStrategy === "string" && d.deliveryStrategy) {
+          window.CompactModePrefs.setMessageDeliveryStrategyLocal(d.deliveryStrategy);
+          changed = true;
+        }
+        if (typeof d.enabled === "boolean") {
           window.CompactModePrefs.setManagedQueueEnabledLocal(d.enabled);
           if (typeof LocalQueueManager !== "undefined" && typeof LocalQueueManager.setManagedQueueEnabled === "function") {
             LocalQueueManager.setManagedQueueEnabled(d.enabled);
           }
-          syncCompactUI();
+          changed = true;
         }
+        if (changed) syncCompactUI();
       })
       .catch(() => {});
   };
+  // Eagerly align with Desktop Antigravity's delivery strategy on startup.
+  window.refreshQueueModeFromGateway();
+
+  deliveryStrategySeg?.addEventListener("click", (e) => {
+    const btn = e.target?.closest?.(".settings-seg-btn[data-delivery-strategy]");
+    if (!btn) return;
+    const next = btn.getAttribute("data-delivery-strategy") === "immediate" ? "immediate" : "queue";
+    const previous = window.CompactModePrefs.getMessageDeliveryStrategy();
+    if (next === previous) return;
+    window.CompactModePrefs.setMessageDeliveryStrategyLocal(next);
+    fetch("/gateway/queue-mode", {
+      method: "PUT",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ deliveryStrategy: next }),
+    })
+      .then((r) => (r.ok ? r.json() : Promise.reject(new Error("HTTP " + r.status))))
+      .then((d) => {
+        if (d && typeof d.deliveryStrategy === "string" && d.deliveryStrategy) {
+          window.CompactModePrefs.setMessageDeliveryStrategyLocal(d.deliveryStrategy);
+        }
+        if (d && typeof d.enabled === "boolean") {
+          window.CompactModePrefs.setManagedQueueEnabledLocal(d.enabled);
+          LocalQueueManager?.setManagedQueueEnabled?.(d.enabled);
+          syncCompactUI();
+        }
+      })
+      .catch(() => {
+        window.CompactModePrefs.setMessageDeliveryStrategyLocal(previous);
+      });
+  });
 
   managedQueueCheckbox?.addEventListener("change", (e) => {
     const enabled = Boolean(e.target.checked);

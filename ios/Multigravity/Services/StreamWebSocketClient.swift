@@ -43,6 +43,7 @@ public nonisolated struct StreamUpdatePayload: Decodable, Sendable {
     public let queuedMessages: [QueuedMessageItem]?
     public let queueMode: String?
     public let managedQueueEnabled: Bool?
+    public let deliveryStrategy: String?
     public let runningTasks: [RunningTaskItem]?
     public let subagents: [SubagentItem]?
     public let parentConversationId: String?

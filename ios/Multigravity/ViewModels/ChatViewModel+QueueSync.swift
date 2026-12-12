@@ -577,6 +577,10 @@ extension ChatViewModel {
         currentTurnHadRemoteApproval = false
         AppReviewManager.shared.cancelScheduledPrompt()
         
+        // Capture whether the conversation was already running or had queued items before sending,
+        // so immediate delivery mode explicitly tags NEXT_INVOCATION (1) matching Antigravity Desktop.
+        let wasBusyOrQueuedBeforeSend = self.isActivelyRunning || !self.queuedMessages.isEmpty
+
         // Queue whenever the agent/background tasks are running OR earlier items are already waiting in queue,
         // preventing a newer message from ever jumping ahead of older queued items!
         if !forceImmediate && self.shouldQueueNewMessage && !self.cascadeId.isEmpty {
@@ -994,11 +998,13 @@ extension ChatViewModel {
                 await self.loadMessages(isBackgroundPoll: true)
                 await self.checkAndRefreshTitle()
             } else {
+                let directDeliveryStrategy: Int? = (forceImmediate || (self.isImmediateDeliveryStrategy && wasBusyOrQueuedBeforeSend)) ? 1 : nil
                 try await apiClient.sendMessage(
                     cascadeId: cascadeId,
                     text: text,
                     model: activeModel,
                     images: hasRPCImages ? rpcImages : nil,
+                    deliveryStrategy: directDeliveryStrategy,
                     cascadeConfigRaw: cascadeConfigRaw,
                     clientMessageId: clientMessageId,
                     attachmentIds: hasRPCAttachments ? attachmentIds : nil,

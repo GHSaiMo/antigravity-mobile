@@ -25,6 +25,13 @@ const (
 	QueueModeSequential    = "sequential"
 	maxManagedQueueRetries = 5
 	maxQueueModeMapEntries = 1000
+
+	MessageDeliveryStrategyQueue     = "queue"
+	MessageDeliveryStrategyImmediate = "immediate"
+
+	upstreamDeliveryStrategyUnspecified    = "MESSAGE_DELIVERY_STRATEGY_UNSPECIFIED"
+	upstreamDeliveryStrategyNextInvocation = "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION"
+	upstreamDeliveryStrategyWhenIdle       = "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE"
 )
 
 type managedQueueEntry struct {
@@ -81,7 +88,285 @@ var (
 	queueModesPersistedSeq   uint64
 	managedQueuePersistSeq   uint64
 	managedQueuePersistedSeq uint64
+
+	desktopDeliveryMu               sync.RWMutex
+	desktopDeliveryCachedPath       string
+	desktopDeliveryCachedModTime    time.Time
+	desktopDeliveryCachedSize       int64
+	desktopDeliveryCachedCheckedAt  time.Time
+	desktopDeliveryCachedStrategy   string
+	desktopDeliveryCachedExplicit   bool
+	desktopDeliveryCachedExists     bool
+	mendelSendImmediatelyKnown      bool
+	mendelSendImmediatelyByDefault  bool
 )
+
+func setMendelSendImmediatelyByDefault(enabled bool) {
+	desktopDeliveryMu.Lock()
+	mendelSendImmediatelyKnown = true
+	mendelSendImmediatelyByDefault = enabled
+	desktopDeliveryMu.Unlock()
+}
+
+func getMendelSendImmediatelyByDefault() (enabled, known bool) {
+	desktopDeliveryMu.RLock()
+	enabled = mendelSendImmediatelyByDefault
+	known = mendelSendImmediatelyKnown
+	desktopDeliveryMu.RUnlock()
+	return enabled, known
+}
+
+// resetDesktopDeliveryStrategyStateForTest clears cached desktop delivery strategy and Mendel flags in tests.
+func resetDesktopDeliveryStrategyStateForTest() {
+	desktopDeliveryMu.Lock()
+	desktopDeliveryCachedPath = ""
+	desktopDeliveryCachedModTime = time.Time{}
+	desktopDeliveryCachedSize = 0
+	desktopDeliveryCachedCheckedAt = time.Time{}
+	desktopDeliveryCachedStrategy = ""
+	desktopDeliveryCachedExplicit = false
+	desktopDeliveryCachedExists = false
+	mendelSendImmediatelyKnown = false
+	mendelSendImmediatelyByDefault = false
+	desktopDeliveryMu.Unlock()
+}
+
+func invalidateDesktopDeliveryStrategyCache() {
+	desktopDeliveryMu.Lock()
+	desktopDeliveryCachedPath = ""
+	desktopDeliveryCachedModTime = time.Time{}
+	desktopDeliveryCachedSize = 0
+	desktopDeliveryCachedCheckedAt = time.Time{}
+	desktopDeliveryMu.Unlock()
+}
+
+// normalizeDesktopDeliveryStrategy converts user/API/upstream strategy strings into canonical
+// "immediate" or "queue".
+func normalizeDesktopDeliveryStrategy(raw string) (string, bool) {
+	switch strings.ToLower(strings.TrimSpace(raw)) {
+	case "immediate", "instant", "send_immediately", "send-immediately", "next_invocation",
+		"message_delivery_strategy_next_invocation", "1":
+		return MessageDeliveryStrategyImmediate, true
+	case "queue", "queued", "when_idle", "when-idle", "message_delivery_strategy_when_idle", "2":
+		return MessageDeliveryStrategyQueue, true
+	default:
+		return "", false
+	}
+}
+
+func normalizeDesktopDeliveryStrategyValue(raw interface{}) (string, bool) {
+	if raw == nil {
+		return "", false
+	}
+	switch v := raw.(type) {
+	case float64:
+		switch int(v) {
+		case 1:
+			return MessageDeliveryStrategyImmediate, true
+		case 2:
+			return MessageDeliveryStrategyQueue, true
+		default:
+			return "", false
+		}
+	case int:
+		switch v {
+		case 1:
+			return MessageDeliveryStrategyImmediate, true
+		case 2:
+			return MessageDeliveryStrategyQueue, true
+		default:
+			return "", false
+		}
+	case int64:
+		switch v {
+		case 1:
+			return MessageDeliveryStrategyImmediate, true
+		case 2:
+			return MessageDeliveryStrategyQueue, true
+		default:
+			return "", false
+		}
+	case string:
+		up := strings.ToUpper(strings.TrimSpace(v))
+		if up == "" || up == "0" || up == upstreamDeliveryStrategyUnspecified {
+			return "", false
+		}
+		return normalizeDesktopDeliveryStrategy(up)
+	default:
+		return "", false
+	}
+}
+
+func upstreamEnumForDesktopDeliveryStrategy(strategy string) string {
+	if strategy == MessageDeliveryStrategyImmediate {
+		return upstreamDeliveryStrategyNextInvocation
+	}
+	return upstreamDeliveryStrategyWhenIdle
+}
+
+// readDesktopQueuedMessageDeliveryStrategyCached reads Antigravity Desktop's persisted
+// userSettings.queuedMessageDeliveryStrategy from ~/.gemini/config/config.json using a
+// stat-validated cache so desktop toggles propagate to mobile streams within one tick.
+func readDesktopQueuedMessageDeliveryStrategyCached() (strategy string, explicit bool) {
+	cfgPath := resolveLocalGeminiConfigPath()
+	if cfgPath == "" {
+		return "", false
+	}
+	now := time.Now()
+	fi, statErr := os.Stat(cfgPath)
+	exists := statErr == nil && fi != nil
+	var modTime time.Time
+	var size int64
+	if exists {
+		modTime = fi.ModTime()
+		size = fi.Size()
+	}
+
+	desktopDeliveryMu.RLock()
+	if desktopDeliveryCachedPath == cfgPath && !desktopDeliveryCachedCheckedAt.IsZero() {
+		if !exists && !desktopDeliveryCachedExists {
+			s, ex := desktopDeliveryCachedStrategy, desktopDeliveryCachedExplicit
+			desktopDeliveryMu.RUnlock()
+			return s, ex
+		}
+		if exists && desktopDeliveryCachedExists &&
+			desktopDeliveryCachedModTime.Equal(modTime) &&
+			desktopDeliveryCachedSize == size {
+			s, ex := desktopDeliveryCachedStrategy, desktopDeliveryCachedExplicit
+			desktopDeliveryMu.RUnlock()
+			return s, ex
+		}
+	}
+	desktopDeliveryMu.RUnlock()
+
+	if !exists {
+		desktopDeliveryMu.Lock()
+		desktopDeliveryCachedPath = cfgPath
+		desktopDeliveryCachedModTime = time.Time{}
+		desktopDeliveryCachedSize = 0
+		desktopDeliveryCachedCheckedAt = now
+		desktopDeliveryCachedStrategy = ""
+		desktopDeliveryCachedExplicit = false
+		desktopDeliveryCachedExists = false
+		desktopDeliveryMu.Unlock()
+		return "", false
+	}
+
+	raw, err := os.ReadFile(cfgPath)
+	if err != nil || len(raw) == 0 {
+		return "", false
+	}
+	var doc struct {
+		UserSettings map[string]interface{} `json:"userSettings"`
+	}
+	if json.Unmarshal(raw, &doc) != nil {
+		return "", false
+	}
+	if doc.UserSettings != nil {
+		strategy, explicit = normalizeDesktopDeliveryStrategyValue(doc.UserSettings["queuedMessageDeliveryStrategy"])
+	}
+
+	desktopDeliveryMu.Lock()
+	desktopDeliveryCachedPath = cfgPath
+	desktopDeliveryCachedModTime = modTime
+	desktopDeliveryCachedSize = size
+	desktopDeliveryCachedCheckedAt = now
+	desktopDeliveryCachedStrategy = strategy
+	desktopDeliveryCachedExplicit = explicit
+	desktopDeliveryCachedExists = true
+	desktopDeliveryMu.Unlock()
+	return strategy, explicit
+}
+
+// GetMessageDeliveryStrategy resolves Antigravity Desktop's effective follow-up delivery strategy
+// ("immediate" or "queue") following Desktop's exact precedence:
+// 1. Explicit ~/.gemini/config/config.json userSettings.queuedMessageDeliveryStrategy
+// 2. Upstream Mendel flag "enable-send-immediately-by-default"
+// 3. Fallback default "queue" (MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE)
+func (p *Proxy) GetMessageDeliveryStrategy() string {
+	if strategy, explicit := readDesktopQueuedMessageDeliveryStrategyCached(); explicit {
+		return strategy
+	}
+	if enabled, known := getMendelSendImmediatelyByDefault(); known {
+		if enabled {
+			return MessageDeliveryStrategyImmediate
+		}
+		return MessageDeliveryStrategyQueue
+	}
+	return MessageDeliveryStrategyQueue
+}
+
+// SetMessageDeliveryStrategy updates Antigravity Desktop's queuedMessageDeliveryStrategy via
+// JetboxWriteState (so Desktop UI updates live without restart) and ensures ~/.gemini/config/config.json
+// persists the canonical enum atomically, then wakes active mobile/web streams.
+func (p *Proxy) SetMessageDeliveryStrategy(ctx context.Context, rawStrategy string) (string, error) {
+	strategy, ok := normalizeDesktopDeliveryStrategy(rawStrategy)
+	if !ok {
+		return "", fmt.Errorf("invalid deliveryStrategy %q (expected immediate or queue)", rawStrategy)
+	}
+	enumVal := upstreamEnumForDesktopDeliveryStrategy(strategy)
+
+	upstreamWrote := false
+	if p != nil {
+		if port, _ := p.ActiveUpstream(); port > 0 {
+			rpcCtx := ctx
+			if rpcCtx == nil {
+				rpcCtx = context.Background()
+			}
+			rpcCtx, cancel := context.WithTimeout(rpcCtx, 2500*time.Millisecond)
+			_, status, err := p.callUpstreamRPC(rpcCtx, "JetboxWriteState", map[string]interface{}{
+				"userConfig": map[string]interface{}{
+					"userSettings": map[string]interface{}{
+						"queuedMessageDeliveryStrategy": enumVal,
+					},
+				},
+			})
+			cancel()
+			if err == nil && status >= 200 && status < 300 {
+				upstreamWrote = true
+			} else if err != nil || status >= 400 {
+				slog.Warn("[Queue] JetboxWriteState for queuedMessageDeliveryStrategy failed; falling back to local config.json", "strategy", strategy, "status", status, "err", err)
+			}
+		}
+	}
+
+	// Ensure local config.json reflects the exact value (even if LS is offline or flushes asynchronously).
+	needLocalWrite := !upstreamWrote
+	if upstreamWrote {
+		invalidateDesktopDeliveryStrategyCache()
+		if cur, explicit := readDesktopQueuedMessageDeliveryStrategyCached(); !explicit || cur != strategy {
+			needLocalWrite = true
+		}
+	}
+	if needLocalWrite {
+		if err := mutateLocalGeminiConfig(true, func(doc map[string]interface{}) (bool, error) {
+			us, _ := doc["userSettings"].(map[string]interface{})
+			if us == nil {
+				us = make(map[string]interface{})
+			}
+			if prev, ok := normalizeDesktopDeliveryStrategyValue(us["queuedMessageDeliveryStrategy"]); ok && prev == strategy {
+				if prevStr, isStr := us["queuedMessageDeliveryStrategy"].(string); isStr && prevStr == enumVal {
+					return false, nil
+				}
+			}
+			us["queuedMessageDeliveryStrategy"] = enumVal
+			doc["userSettings"] = us
+			return true, nil
+		}); err != nil {
+			if !upstreamWrote {
+				return "", err
+			}
+			slog.Warn("[Queue] failed to persist queuedMessageDeliveryStrategy locally after upstream write", "err", err)
+		}
+	}
+
+	invalidateDesktopDeliveryStrategyCache()
+	if p != nil {
+		p.notifyAllStreamTouch()
+		p.notifyEnrichedListChanged()
+	}
+	return strategy, nil
+}
 
 type pendingQueueFileWrite struct {
 	path string
@@ -319,6 +604,7 @@ func (p *Proxy) SetManagedQueueEnabled(enabled bool) bool {
 		if enabled {
 			p.ensureManagedQueueWatcherStarted()
 		}
+		p.notifyAllStreamTouch()
 		p.notifyEnrichedListChanged()
 	}
 	return enabled
@@ -454,17 +740,20 @@ func (p *Proxy) HandleQueueMode(w http.ResponseWriter, r *http.Request) {
 		cid := strings.TrimSpace(r.URL.Query().Get("cascadeId"))
 		enabled := p.GetManagedQueueEnabled()
 		mode := p.GetQueueMode(cid)
+		deliveryStrategy := p.GetMessageDeliveryStrategy()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"enabled":   enabled,
-			"cascadeId": cid,
-			"mode":      mode,
+			"deliveryStrategy": deliveryStrategy,
+			"enabled":          enabled,
+			"cascadeId":        cid,
+			"mode":             mode,
 		})
 	case http.MethodPut, http.MethodPost:
 		var req struct {
-			Enabled   *bool  `json:"enabled,omitempty"`
-			CascadeID string `json:"cascadeId"`
-			Mode      string `json:"mode"`
+			DeliveryStrategy string `json:"deliveryStrategy,omitempty"`
+			Enabled          *bool  `json:"enabled,omitempty"`
+			CascadeID        string `json:"cascadeId"`
+			Mode             string `json:"mode"`
 		}
 		if err := json.NewDecoder(io.LimitReader(r.Body, 16*1024)).Decode(&req); err != nil {
 			writeJSONError(w, "invalid json body", http.StatusBadRequest)
@@ -472,6 +761,13 @@ func (p *Proxy) HandleQueueMode(w http.ResponseWriter, r *http.Request) {
 		}
 		if strings.TrimSpace(req.CascadeID) == "" {
 			req.CascadeID = strings.TrimSpace(r.URL.Query().Get("cascadeId"))
+		}
+		hasDeliveryStrategy := strings.TrimSpace(req.DeliveryStrategy) != ""
+		if hasDeliveryStrategy {
+			if _, err := p.SetMessageDeliveryStrategy(r.Context(), req.DeliveryStrategy); err != nil {
+				writeJSONError(w, err.Error(), http.StatusBadRequest)
+				return
+			}
 		}
 		if req.Enabled != nil {
 			p.SetManagedQueueEnabled(*req.Enabled)
@@ -485,8 +781,8 @@ func (p *Proxy) HandleQueueMode(w http.ResponseWriter, r *http.Request) {
 				writeJSONError(w, err.Error(), http.StatusBadRequest)
 				return
 			}
-		} else if req.Enabled == nil {
-			// Backward-compatible validation when neither enabled nor valid cascadeId+mode supplied.
+		} else if req.Enabled == nil && !hasDeliveryStrategy {
+			// Backward-compatible validation when neither deliveryStrategy, enabled, nor valid cascadeId+mode supplied.
 			var err error
 			mode, err = p.SetQueueMode(cid, req.Mode)
 			if err != nil {
@@ -496,10 +792,11 @@ func (p *Proxy) HandleQueueMode(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(map[string]any{
-			"ok":        true,
-			"enabled":   p.GetManagedQueueEnabled(),
-			"cascadeId": cid,
-			"mode":      mode,
+			"ok":               true,
+			"deliveryStrategy": p.GetMessageDeliveryStrategy(),
+			"enabled":          p.GetManagedQueueEnabled(),
+			"cascadeId":        cid,
+			"mode":             mode,
 		})
 	default:
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)

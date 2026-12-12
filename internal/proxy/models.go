@@ -1128,6 +1128,7 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 	}
 	roles := &orchestratorRoles{}
 	var rawRolesJSON string
+	sendImmediatelyByDefault := false
 	for _, exp := range parsed.ExperimentConfig.Experiments {
 		if exp.Disabled {
 			continue
@@ -1137,8 +1138,11 @@ func (p *Proxy) fetchOrchestratorRoles(ctx context.Context, port int, token stri
 			roles.Enabled = true
 		case "orchestrator-model-roles":
 			rawRolesJSON = strings.TrimSpace(exp.StringVal)
+		case "enable-send-immediately-by-default":
+			sendImmediatelyByDefault = true
 		}
 	}
+	setMendelSendImmediatelyByDefault(sendImmediatelyByDefault)
 	if !roles.Enabled || rawRolesJSON == "" {
 		return nil, nil
 	}

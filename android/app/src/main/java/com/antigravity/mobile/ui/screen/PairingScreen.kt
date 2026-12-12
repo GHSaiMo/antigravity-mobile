@@ -3,6 +3,9 @@ package com.antigravity.mobile.ui.screen
 import com.antigravity.mobile.ui.util.loc
 import android.content.Intent
 import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,6 +20,7 @@ import androidx.compose.material.icons.filled.ArrowCircleDown
 import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.OpenInNew
+import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.QrCodeScanner
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -37,6 +41,11 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import com.antigravity.mobile.R
 import com.antigravity.mobile.data.model.PairingInfo
+import com.antigravity.mobile.data.service.QrBitmapDecoder
+import com.antigravity.mobile.data.service.QrImageDecodeOutcome
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import com.antigravity.mobile.ui.components.EasterEggDialog
 import com.antigravity.mobile.ui.components.OnboardingGuideView
 import com.antigravity.mobile.ui.theme.AntigravityTheme
@@ -193,7 +202,9 @@ fun ManualPairingBottomSheet(
     isPairing: Boolean = false
 ) {
     val colors = AntigravityTheme.colors
+    val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
+    val coroutineScope = rememberCoroutineScope()
     val haptic = rememberHaptic()
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -202,6 +213,42 @@ fun ManualPairingBottomSheet(
     var code by remember { mutableStateOf("") }
     var ssl by remember { mutableStateOf(false) }
     var pasteError by remember { mutableStateOf<String?>(null) }
+    var isDecodingQrPhoto by remember { mutableStateOf(false) }
+
+    val qrPhotoPickerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        isDecodingQrPhoto = true
+        pasteError = null
+        coroutineScope.launch {
+            val outcome = withContext(Dispatchers.Default) {
+                QrBitmapDecoder.decodeUri(context.applicationContext, uri)
+            }
+            isDecodingQrPhoto = false
+            when (outcome) {
+                QrImageDecodeOutcome.UnreadableImage -> {
+                    haptic.light()
+                    pasteError = "无法读取这张图片，请换一张试试".loc
+                }
+                QrImageDecodeOutcome.NoQrCodeFound -> {
+                    haptic.light()
+                    pasteError = "未识别到二维码".loc
+                }
+                is QrImageDecodeOutcome.Detected -> {
+                    val parsed = outcome.payloads.firstNotNullOfOrNull { PairingInfo.parseFromUri(it) }
+                    if (parsed != null) {
+                        haptic.medium()
+                        pasteError = null
+                        onPairInfo(parsed)
+                    } else {
+                        haptic.light()
+                        pasteError = "无法识别配对链接，请扫描正确的 agy://pair 二维码".loc
+                    }
+                }
+            }
+        }
+    }
 
     // Preserve full parsed PairingInfo (including E2EE `pk` and LAN/relay endpoints) when populated from a URI.
     var parsedInfo by remember { mutableStateOf<PairingInfo?>(null) }
@@ -344,6 +391,75 @@ fun ManualPairingBottomSheet(
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold
                             )
+                        }
+                    }
+
+                    // Album QR fallback row (critical when camera permission is denied or device has no camera)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(colors.surfaceVariant)
+                            .border(
+                                width = 1.dp,
+                                color = colors.border,
+                                shape = RoundedCornerShape(12.dp)
+                            )
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PhotoLibrary,
+                            contentDescription = null,
+                            tint = colors.accentIndigo,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "从相册识别二维码".loc,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = colors.textPrimary
+                            )
+                            Text(
+                                text = "选择包含配对二维码的截图或图片".loc,
+                                fontSize = 11.5.sp,
+                                color = colors.textSecondary,
+                                lineHeight = 15.sp
+                            )
+                        }
+                        Button(
+                            onClick = {
+                                qrPhotoPickerLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            },
+                            enabled = !isPairing && !isDecodingQrPhoto,
+                            shape = RoundedCornerShape(999.dp),
+                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = colors.accentIndigo,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.heightIn(min = 34.dp)
+                        ) {
+                            if (isDecodingQrPhoto) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.dp,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            } else {
+                                Text(
+                                    text = "相册".loc,
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
                         }
                     }
 

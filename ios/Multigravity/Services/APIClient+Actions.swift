@@ -133,8 +133,14 @@ extension APIClient {
         )
     }
 
-    public func fetchManagedQueueEnabled(baseURL: URL) async throws -> Bool {
+    public nonisolated struct QueueModeState: Sendable, Equatable {
+        public let deliveryStrategy: String
+        public let enabled: Bool
+    }
+
+    public func fetchQueueModeState(baseURL: URL) async throws -> QueueModeState {
         struct QueueModeStatusResponse: Decodable {
+            let deliveryStrategy: String?
             let enabled: Bool?
         }
         let endpoint = baseURL.appendingPathComponent("gateway/queue-mode")
@@ -145,10 +151,41 @@ extension APIClient {
         guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
             throw APIError.serverError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 500, message: "Failed to fetch queue mode state")
         }
-        if let decoded = try? JSONDecoder().decode(QueueModeStatusResponse.self, from: data), let enabled = decoded.enabled {
-            return enabled
+        if let decoded = try? JSONDecoder().decode(QueueModeStatusResponse.self, from: data) {
+            let strategy = (decoded.deliveryStrategy == "immediate") ? "immediate" : "queue"
+            return QueueModeState(deliveryStrategy: strategy, enabled: decoded.enabled ?? false)
         }
-        return false
+        return QueueModeState(deliveryStrategy: "queue", enabled: false)
+    }
+
+    public func setMessageDeliveryStrategy(_ strategy: String, baseURL: URL) async throws -> QueueModeState {
+        let normalized = (strategy == "immediate") ? "immediate" : "queue"
+        struct DeliveryStrategyRequest: Encodable {
+            let deliveryStrategy: String
+        }
+        struct DeliveryStrategyResponse: Decodable {
+            let deliveryStrategy: String?
+            let enabled: Bool?
+        }
+        let endpoint = baseURL.appendingPathComponent("gateway/queue-mode")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "PUT"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try Self.sharedEncoder.encode(DeliveryStrategyRequest(deliveryStrategy: normalized))
+        request.timeoutInterval = 12.0
+        let (data, response) = try await transport.send(request: request)
+        guard let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else {
+            throw APIError.serverError(statusCode: (response as? HTTPURLResponse)?.statusCode ?? 500, message: "Failed to update message delivery strategy")
+        }
+        if let decoded = try? JSONDecoder().decode(DeliveryStrategyResponse.self, from: data) {
+            let confirmedStrategy = (decoded.deliveryStrategy == "immediate") ? "immediate" : (decoded.deliveryStrategy == "queue" ? "queue" : normalized)
+            return QueueModeState(deliveryStrategy: confirmedStrategy, enabled: decoded.enabled ?? false)
+        }
+        return QueueModeState(deliveryStrategy: normalized, enabled: false)
+    }
+
+    public func fetchManagedQueueEnabled(baseURL: URL) async throws -> Bool {
+        try await fetchQueueModeState(baseURL: baseURL).enabled
     }
 
     public func setManagedQueueEnabled(_ enabled: Bool, baseURL: URL) async throws -> Bool {

@@ -1195,6 +1195,8 @@ fun ChatScreen(
     val useGlassAttachmentPopover by voicePrefs.useGlassAttachmentPopoverFlow.collectAsState()
     val useFloatingComposer by voicePrefs.useFloatingComposerFlow.collectAsState()
     val managedQueueMergeEnabled by voicePrefs.managedQueueMergeEnabledFlow.collectAsState()
+    val messageDeliveryStrategy by voicePrefs.messageDeliveryStrategyFlow.collectAsState()
+    val isImmediateDeliveryStrategy = messageDeliveryStrategy == "immediate"
     var isOverviewHubExpanded by remember(cascadeId) { mutableStateOf(false) }
     DisposableEffect(cascadeId, uiState.cascadeId) {
         val activeId = uiState.cascadeId.ifBlank { cascadeId }
@@ -4975,11 +4977,13 @@ fun ChatScreen(
                                                     ),
                                                 contentAlignment = Alignment.CenterStart
                                             ) {
-                                                val shouldQueueNow = uiState.isRunning
-                                                    || uiState.isAwaitingResponse
-                                                    || uiState.runningTasks.hasBlockingTasks
-                                                    || uiState.subagents.any { it.isRunning }
-                                                    || uiState.queuedMessages.isNotEmpty()
+                                                val shouldQueueNow = !isImmediateDeliveryStrategy && (
+                                                    uiState.isRunning
+                                                        || uiState.isAwaitingResponse
+                                                        || uiState.runningTasks.hasBlockingTasks
+                                                        || uiState.subagents.any { it.isRunning }
+                                                        || uiState.queuedMessages.isNotEmpty()
+                                                    )
                                                 if (inputText.isEmpty()) {
                                                     val placeholderText = when {
                                                         uiState.selectedSlashCommands.any { it.name.equals("btw", ignoreCase = true) } -> "输入旁路提问（不打断主对话）...".loc
@@ -6348,7 +6352,7 @@ fun ChatScreen(
                                 Box(modifier = Modifier.fillMaxSize()) {
                                     if (inputText.isEmpty()) {
                                         Text(
-                                            text = if (overlayActivelyRunning) "向队列添加指令...".loc else "输入较长指令，支持 @ 引用上下文或 / 调用命令...".loc,
+                                            text = if (overlayActivelyRunning && !isImmediateDeliveryStrategy) "向队列添加指令...".loc else "输入较长指令，支持 @ 引用上下文或 / 调用命令...".loc,
                                             color = colors.textMuted,
                                             fontSize = 16.sp,
                                             lineHeight = 24.sp

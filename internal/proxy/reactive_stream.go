@@ -384,8 +384,8 @@ func (h *reactiveAgentStateHub) streamOnce(
 
 		// 1. Update live pending/queued messages cache directly from stream frame.
 		if state.Update.PendingAgentMessagesUpdate != nil || len(state.Update.PendingAgentMessages) > 0 || frames == 1 {
-			items := parseAgentStateQueuedMessages(&state)
-			setLivePendingMessagesCache(cascadeID, items)
+			queuedItems, immItems := parseAgentStatePendingMessages(&state)
+			setLivePendingMessagesCacheWithImmediate(cascadeID, queuedItems, immItems)
 		}
 
 		// 2. Capture live contextWindowUsage tokens and status if pushed by Antigravity 2.32+.
@@ -508,24 +508,32 @@ func (p *Proxy) liveStreamAuxSignature(cascadeID string) string {
 	used, maxTok, _ := p.agentStateHub.LiveContextUsage(cascadeID, 0)
 	pendingCacheMu.RLock()
 	pe, hasPending := pendingCache[cascadeID]
-	var qCount int
-	var firstID, lastID string
+	var qCount, immCount int
+	var firstID, lastID, immLastID string
 	if hasPending && pe != nil {
 		qCount = len(pe.messages)
 		if qCount > 0 {
 			firstID = pe.messages[0].ID
 			lastID = pe.messages[qCount-1].ID
 		}
+		immCount = len(pe.immediateMessages)
+		if immCount > 0 {
+			immLastID = pe.immediateMessages[immCount-1].ID
+		}
 	}
 	pendingCacheMu.RUnlock()
 	mqSig := p.ManagedQueueSignature(cascadeID)
-	if used == 0 && maxTok == 0 && qCount == 0 && mqSig == "" {
-		return ""
-	}
-	return fmt.Sprintf("%d/%d:%d:%s:%s|%s", used, maxTok, qCount, firstID, lastID, mqSig)
+	strategy := p.GetMessageDeliveryStrategy()
+	managedOn := p.GetManagedQueueEnabled()
+	qMode := p.GetQueueMode(cascadeID)
+	return fmt.Sprintf("%d/%d:%d:%s:%s|%d:%s|%s|%s:%t:%s", used, maxTok, qCount, firstID, lastID, immCount, immLastID, mqSig, strategy, managedOn, qMode)
 }
 
 func setLivePendingMessagesCache(cascadeID string, items []QueuedMessageItem) {
+	setLivePendingMessagesCacheWithImmediate(cascadeID, items, nil)
+}
+
+func setLivePendingMessagesCacheWithImmediate(cascadeID string, items []QueuedMessageItem, immediate []QueuedMessageItem) {
 	if cascadeID == "" {
 		return
 	}
@@ -549,8 +557,9 @@ func setLivePendingMessagesCache(cascadeID string, items []QueuedMessageItem) {
 		}
 	}
 	pendingCache[cascadeID] = &pendingMessagesCacheEntry{
-		fetchedAt: now,
-		messages:  items,
+		fetchedAt:         now,
+		messages:          items,
+		immediateMessages: immediate,
 	}
 	pendingCacheMu.Unlock()
 }

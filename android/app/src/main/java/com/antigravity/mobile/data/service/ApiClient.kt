@@ -2179,7 +2179,12 @@ class ApiClient(
         }
     }
 
-    suspend fun fetchManagedQueueEnabled(): Result<Boolean> = withContext(Dispatchers.IO) {
+    data class QueueModeState(
+        val deliveryStrategy: String,
+        val enabled: Boolean
+    )
+
+    suspend fun fetchQueueModeState(): Result<QueueModeState> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/gateway/queue-mode"
         try {
@@ -2187,10 +2192,11 @@ class ApiClient(
             client.newCall(req).await().use { response ->
                 if (response.isSuccessful) {
                     val bodyStr = response.body?.string().orEmpty()
-                    val enabled = runCatching {
-                        json.parseToJsonElement(bodyStr).jsonObject["enabled"]?.jsonPrimitive?.booleanOrNull
-                    }.getOrNull() ?: false
-                    Result.success(enabled)
+                    val obj = runCatching { json.parseToJsonElement(bodyStr).jsonObject }.getOrNull()
+                    val rawStrategy = obj?.get("deliveryStrategy")?.jsonPrimitive?.contentOrNull
+                    val strategy = if (rawStrategy == "immediate") "immediate" else "queue"
+                    val enabled = obj?.get("enabled")?.jsonPrimitive?.booleanOrNull ?: false
+                    Result.success(QueueModeState(deliveryStrategy = strategy, enabled = enabled))
                 } else {
                     Result.failure(RuntimeException("HTTP ${response.code}"))
                 }
@@ -2201,6 +2207,43 @@ class ApiClient(
             Result.failure(e)
         }
     }
+
+    suspend fun setMessageDeliveryStrategy(strategy: String): Result<QueueModeState> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/gateway/queue-mode"
+        val normalized = if (strategy == "immediate") "immediate" else "queue"
+        val payload = buildJsonObject {
+            put("deliveryStrategy", normalized)
+        }
+        try {
+            val req = buildAuthorizedRequest(url)
+                .put(payload.toString().toRequestBody(jsonMediaType))
+                .build()
+            client.newCall(req).await().use { response ->
+                if (response.isSuccessful) {
+                    val bodyStr = response.body?.string().orEmpty()
+                    val obj = runCatching { json.parseToJsonElement(bodyStr).jsonObject }.getOrNull()
+                    val rawStrategy = obj?.get("deliveryStrategy")?.jsonPrimitive?.contentOrNull
+                    val confirmedStrategy = when (rawStrategy) {
+                        "immediate" -> "immediate"
+                        "queue" -> "queue"
+                        else -> normalized
+                    }
+                    val enabled = obj?.get("enabled")?.jsonPrimitive?.booleanOrNull ?: false
+                    Result.success(QueueModeState(deliveryStrategy = confirmedStrategy, enabled = enabled))
+                } else {
+                    Result.failure(RuntimeException("HTTP ${response.code}"))
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    suspend fun fetchManagedQueueEnabled(): Result<Boolean> =
+        fetchQueueModeState().map { it.enabled }
 
     suspend fun setManagedQueueEnabled(enabled: Boolean): Result<Boolean> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
@@ -3543,7 +3586,7 @@ class ApiClient(
             put("token", token)
             put("fcm_token", token)
             put("lang", currentPushLangCode())
-            put("notifications_enabled", prefs.enableLiveNotifications)
+            put("notifications_enabled", prefs.enablePushNotifications)
             put("sound_complete", prefs.notificationCompleteSound)
             put("sound_action", prefs.notificationActionSound)
             put("sound_error", prefs.notificationErrorSound)
@@ -3603,7 +3646,7 @@ class ApiClient(
             put("lang", currentPushLangCode())
             put("show_gateway_label", showGatewayLabel)
             put("gateway_label", gatewayLabel)
-            put("notifications_enabled", prefs.enableLiveNotifications)
+            put("notifications_enabled", prefs.enablePushNotifications)
             put("sound_complete", prefs.notificationCompleteSound)
             put("sound_action", prefs.notificationActionSound)
             put("sound_error", prefs.notificationErrorSound)
@@ -3652,7 +3695,7 @@ class ApiClient(
                     put("token_type", "preferences")
                     put("platform", "android")
                     put("lang", currentPushLangCode())
-                    put("notifications_enabled", prefs.enableLiveNotifications)
+                    put("notifications_enabled", prefs.enablePushNotifications)
                     put("sound_complete", prefs.notificationCompleteSound)
                     put("sound_action", prefs.notificationActionSound)
                     put("sound_error", prefs.notificationErrorSound)
@@ -3690,7 +3733,7 @@ class ApiClient(
             put("token_type", "preferences")
             put("platform", "android")
             put("lang", currentPushLangCode())
-            put("notifications_enabled", prefs.enableLiveNotifications)
+            put("notifications_enabled", prefs.enablePushNotifications)
             put("sound_complete", prefs.notificationCompleteSound)
             put("sound_action", prefs.notificationActionSound)
             put("sound_error", prefs.notificationErrorSound)

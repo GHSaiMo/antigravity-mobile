@@ -399,6 +399,7 @@ data class StreamUpdatePayload(
     val queuedMessages: List<QueuedMessageItem>? = null,
     val queueMode: String? = null,
     val managedQueueEnabled: Boolean? = null,
+    val deliveryStrategy: String? = null,
     val runningTasks: List<RunningTaskItem>? = null,
     val subagents: List<SubagentItem>? = null,
     /** 非空说明该会话本身是子代理。 */

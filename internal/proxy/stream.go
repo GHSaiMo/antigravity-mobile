@@ -62,6 +62,7 @@ type StreamUpdatePayload struct {
 	QueuedMessages          []QueuedMessageItem    `json:"queuedMessages"`
 	QueueMode               string                 `json:"queueMode,omitempty"`
 	ManagedQueueEnabled     bool                   `json:"managedQueueEnabled"`
+	DeliveryStrategy        string                 `json:"deliveryStrategy,omitempty"`
 	RunningTasks            []RunningTaskItem      `json:"runningTasks,omitempty"`
 	Subagents               []SubagentItem         `json:"subagents,omitempty"`
 	HasRunningSubagents     bool                   `json:"hasRunningSubagents,omitempty"`
@@ -116,7 +117,7 @@ func (p *StreamUpdatePayload) FingerprintWithStepLightHashes(stepLightHashes []u
 	if p.PendingInteraction != nil {
 		piKey = fmt.Sprintf("%s:%d:%s", p.PendingInteraction.Type, p.PendingInteraction.StepIndex, p.PendingInteraction.DefaultOptionID)
 	}
-	queuedKey := fmt.Sprintf("%t:%s:%d", p.ManagedQueueEnabled, p.QueueMode, len(p.QueuedMessages))
+	queuedKey := fmt.Sprintf("%s:%t:%s:%d", p.DeliveryStrategy, p.ManagedQueueEnabled, p.QueueMode, len(p.QueuedMessages))
 	if len(p.QueuedMessages) > 0 {
 		var qb strings.Builder
 		qb.WriteString(queuedKey)
@@ -801,6 +802,7 @@ func (p *Proxy) HandleCascadeStream(w http.ResponseWriter, r *http.Request) {
 			QueuedMessages:          details.QueuedMessages,
 			QueueMode:               snap.queueMode,
 			ManagedQueueEnabled:     snap.managedQueueEnabled,
+			DeliveryStrategy:        snap.deliveryStrategy,
 			RunningTasks:            details.RunningTasks,
 			Subagents:               details.Subagents,
 			HasRunningSubagents:     details.HasRunningSubagents,

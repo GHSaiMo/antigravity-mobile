@@ -719,8 +719,15 @@ public final class ChatViewModel {
     public var queuedMessages: [QueuedMessageItem] = []
     public var queueDeliveryMode: String = "merge"
     public var serverManagedQueueEnabled: Bool? = nil
+    public var serverMessageDeliveryStrategy: String? = nil
     public var effectiveManagedQueueEnabled: Bool {
         serverManagedQueueEnabled ?? settings.managedQueueMergeEnabled
+    }
+    public var effectiveMessageDeliveryStrategy: String {
+        serverMessageDeliveryStrategy ?? settings.messageDeliveryStrategy
+    }
+    public var isImmediateDeliveryStrategy: Bool {
+        effectiveMessageDeliveryStrategy == "immediate"
     }
     public var runningTasks: [RunningTaskItem] = []
 
@@ -1063,9 +1070,11 @@ public final class ChatViewModel {
     }
 
     /// Whether a newly submitted user prompt must enter the managed queue rather than jumping ahead
-    /// directly (true while running, awaiting background work, or whenever earlier items are already queued).
+    /// directly (false when Desktop strategy is "immediate"; otherwise true while running, awaiting
+    /// background work, or whenever earlier items are already queued).
     public var shouldQueueNewMessage: Bool {
-        isActivelyRunning || !queuedMessages.isEmpty
+        guard !isImmediateDeliveryStrategy else { return false }
+        return isActivelyRunning || !queuedMessages.isEmpty
     }
     
     /// Whether this conversation on entry has unread messages, error messages, or action messages
@@ -2154,6 +2163,13 @@ public final class ChatViewModel {
             }
             
             self.syncQueuedMessages(serverQueue: result.queuedMessages)
+            if let ds = result.deliveryStrategy, !ds.isEmpty {
+                let norm = (ds == "immediate") ? "immediate" : "queue"
+                self.serverMessageDeliveryStrategy = norm
+                if settings.messageDeliveryStrategy != norm {
+                    settings.messageDeliveryStrategy = norm
+                }
+            }
             if let mqe = result.managedQueueEnabled {
                 self.serverManagedQueueEnabled = mqe
                 if settings.managedQueueMergeEnabled != mqe {

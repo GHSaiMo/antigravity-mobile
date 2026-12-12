@@ -3233,5 +3233,9 @@
   "查看额度": "Kontingent ansehen",
   "请先配对电脑网关": "Zuerst Computer koppeln",
   "粘贴或手动配对": "Link einsetzen oder manuell eingeben",
-  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Kopple dein Computer-Gateway (oder nutze den Demo-Modus), um direkt vom Home-Bildschirm Chats zu starten, Fotos aufzunehmen oder Dokumente zu scannen."
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Kopple dein Computer-Gateway (oder nutze den Demo-Modus), um direkt vom Home-Bildschirm Chats zu starten, Fotos aufzunehmen oder Dokumente zu scannen.",
+  "运行中发送消息": "Nachrichten während Ausführung",
+  "排队等待": "Warteschlange",
+  "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Mit Desktop synchronisiert: Nach dem aktuellen Tool-Aufruf sofort senden, ohne Warteschlange",
+  "与桌面端同步：等当前回复全部完成后再发送": "Mit Desktop synchronisiert: Bis zum Abschluss der aktuellen Antwort warten"
 }

@@ -2,6 +2,7 @@ package proxy
 
 import (
 	"bytes"
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"image"
@@ -9,8 +10,10 @@ import (
 	"image/png"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -508,5 +511,209 @@ func TestManagedQueue_PausedByRevertGuardsDispatchAndPurgesOnDelete(t *testing.T
 	ClearManagedQueueStateForCascade(cid)
 	if sig := p.ManagedQueueSignature(cid); sig != "" {
 		t.Fatalf("expected empty signature after ClearManagedQueueStateForCascade, got %q", sig)
+	}
+}
+
+func TestDesktopMessageDeliveryStrategy_SyncReadWriteAndMendelFallback(t *testing.T) {
+	testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	resetDesktopDeliveryStrategyStateForTest()
+	defer resetDesktopDeliveryStrategyStateForTest()
+	queueCoordMu.Lock()
+	queueCoordLoaded = false
+	queueCoordMu.Unlock()
+
+	p := &Proxy{}
+
+	// 1. No config.json and Mendel flag unset -> fallback default is "queue".
+	if got := p.GetMessageDeliveryStrategy(); got != MessageDeliveryStrategyQueue {
+		t.Fatalf("default deliveryStrategy = %q, want %q", got, MessageDeliveryStrategyQueue)
+	}
+
+	// 2. Mendel flag enable-send-immediately-by-default=true controls unspecified config.
+	setMendelSendImmediatelyByDefault(true)
+	if got := p.GetMessageDeliveryStrategy(); got != MessageDeliveryStrategyImmediate {
+		t.Fatalf("mendel-enabled deliveryStrategy = %q, want %q", got, MessageDeliveryStrategyImmediate)
+	}
+
+	// 3. Explicit Desktop config.json overrides Mendel flag.
+	cfgPath := resolveLocalGeminiConfigPath()
+	if err := os.MkdirAll(filepath.Dir(cfgPath), 0o700); err != nil {
+		t.Fatalf("mkdir config dir: %v", err)
+	}
+	if err := os.WriteFile(cfgPath, []byte(`{"userSettings":{"themeMode":"THEME_MODE_LIGHT","queuedMessageDeliveryStrategy":"MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE"}}`), 0o600); err != nil {
+		t.Fatalf("write config.json: %v", err)
+	}
+	invalidateDesktopDeliveryStrategyCache()
+	if got := p.GetMessageDeliveryStrategy(); got != MessageDeliveryStrategyQueue {
+		t.Fatalf("explicit WHEN_IDLE config deliveryStrategy = %q, want %q", got, MessageDeliveryStrategyQueue)
+	}
+
+	// 4. PUT /gateway/queue-mode with deliveryStrategy="immediate" writes config.json while preserving unrelated keys.
+	putReq := httptest.NewRequest(http.MethodPut, "/gateway/queue-mode", strings.NewReader(`{"deliveryStrategy":"immediate"}`))
+	putRec := httptest.NewRecorder()
+	p.HandleQueueMode(putRec, putReq)
+	if putRec.Code != http.StatusOK {
+		t.Fatalf("PUT /gateway/queue-mode status=%d body=%s", putRec.Code, putRec.Body.String())
+	}
+	var putResp map[string]interface{}
+	if err := json.Unmarshal(putRec.Body.Bytes(), &putResp); err != nil {
+		t.Fatalf("unmarshal put response: %v", err)
+	}
+	if putResp["deliveryStrategy"] != MessageDeliveryStrategyImmediate {
+		t.Fatalf("putResp deliveryStrategy = %v, want immediate", putResp["deliveryStrategy"])
+	}
+	rawCfg, err := os.ReadFile(cfgPath)
+	if err != nil {
+		t.Fatalf("read config.json: %v", err)
+	}
+	var cfgDoc map[string]interface{}
+	if err := json.Unmarshal(rawCfg, &cfgDoc); err != nil {
+		t.Fatalf("unmarshal config.json: %v", err)
+	}
+	us := cfgDoc["userSettings"].(map[string]interface{})
+	if us["themeMode"] != "THEME_MODE_LIGHT" {
+		t.Fatalf("unrelated userSettings overwritten: %+v", us)
+	}
+	if us["queuedMessageDeliveryStrategy"] != upstreamDeliveryStrategyNextInvocation {
+		t.Fatalf("persisted queuedMessageDeliveryStrategy = %v, want %s", us["queuedMessageDeliveryStrategy"], upstreamDeliveryStrategyNextInvocation)
+	}
+
+	// 5. GET /gateway/queue-mode returns synced deliveryStrategy alongside managed queue fields.
+	getReq := httptest.NewRequest(http.MethodGet, "/gateway/queue-mode?cascadeId=cid-sync-1", nil)
+	getRec := httptest.NewRecorder()
+	p.HandleQueueMode(getRec, getReq)
+	if getRec.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/queue-mode status=%d", getRec.Code)
+	}
+	var getResp map[string]interface{}
+	if err := json.Unmarshal(getRec.Body.Bytes(), &getResp); err != nil {
+		t.Fatalf("unmarshal get response: %v", err)
+	}
+	if getResp["deliveryStrategy"] != MessageDeliveryStrategyImmediate {
+		t.Fatalf("getResp deliveryStrategy = %v, want immediate", getResp["deliveryStrategy"])
+	}
+
+	// 6. StreamUpdatePayload.Fingerprint changes when DeliveryStrategy changes.
+	fpQueue := (&StreamUpdatePayload{DeliveryStrategy: MessageDeliveryStrategyQueue}).Fingerprint()
+	fpImm := (&StreamUpdatePayload{DeliveryStrategy: MessageDeliveryStrategyImmediate}).Fingerprint()
+	if fpQueue == fpImm {
+		t.Fatalf("expected Fingerprint to differ between queue and immediate, got identical %q", fpQueue)
+	}
+
+	// 7. Invalid deliveryStrategy returns 400.
+	badReq := httptest.NewRequest(http.MethodPut, "/gateway/queue-mode", strings.NewReader(`{"deliveryStrategy":"bogus"}`))
+	badRec := httptest.NewRecorder()
+	p.HandleQueueMode(badRec, badReq)
+	if badRec.Code != http.StatusBadRequest {
+		t.Fatalf("invalid deliveryStrategy status=%d, want 400", badRec.Code)
+	}
+}
+
+func TestDesktopMessageDeliveryStrategy_CallsUpstreamJetboxWriteState(t *testing.T) {
+	testutil.TempHome(t)
+	t.Setenv("MULTIGRAVITY_DATA_DIR", t.TempDir())
+	resetDesktopDeliveryStrategyStateForTest()
+	defer resetDesktopDeliveryStrategyStateForTest()
+
+	var capturedEnum string
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, "/JetboxWriteState") {
+			var body struct {
+				UserConfig struct {
+					UserSettings struct {
+						QueuedMessageDeliveryStrategy string `json:"queuedMessageDeliveryStrategy"`
+					} `json:"userSettings"`
+				} `json:"userConfig"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&body)
+			capturedEnum = body.UserConfig.UserSettings.QueuedMessageDeliveryStrategy
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte(`{}`))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer srv.Close()
+
+	u, err := url.Parse(srv.URL)
+	if err != nil {
+		t.Fatalf("parse url: %v", err)
+	}
+	port, err := strconv.Atoi(u.Port())
+	if err != nil {
+		t.Fatalf("parse port: %v", err)
+	}
+	p := &Proxy{
+		activePort:  port,
+		activeToken: "tok",
+		shortClient: srv.Client(),
+	}
+
+	got, err := p.SetMessageDeliveryStrategy(context.Background(), "immediate")
+	if err != nil {
+		t.Fatalf("SetMessageDeliveryStrategy: %v", err)
+	}
+	if got != MessageDeliveryStrategyImmediate {
+		t.Fatalf("got=%q, want immediate", got)
+	}
+	if capturedEnum != upstreamDeliveryStrategyNextInvocation {
+		t.Fatalf("JetboxWriteState enum = %q, want %q", capturedEnum, upstreamDeliveryStrategyNextInvocation)
+	}
+}
+
+func TestAppendPendingImmediateUserMessages_DeduplicatesAndSplitsQueue(t *testing.T) {
+	p := &Proxy{}
+	const cid = "cid-pending-imm-test"
+	defer ClearPendingMessagesCache(cid)
+
+	// StreamAgentStateUpdates contains both a WHEN_IDLE queued item and a NEXT_INVOCATION immediate item.
+	state := &upstreamAgentStateUpdate{}
+	state.Update.PendingAgentMessages = []upstreamAgentMessage{
+		{
+			ID:               "msg-q-1",
+			Content:          "queued later",
+			DeliveryStrategy: "MESSAGE_DELIVERY_STRATEGY_WHEN_IDLE",
+			Timestamp:        "2026-12-12T10:00:05Z",
+		},
+		{
+			ID:               "msg-imm-1",
+			Content:          "send right after tool",
+			DeliveryStrategy: "MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION",
+			Timestamp:        "2026-12-12T10:00:06Z",
+		},
+	}
+	queued, imm := parseAgentStatePendingMessages(state)
+	if len(queued) != 1 || queued[0].ID != "msg-q-1" {
+		t.Fatalf("unexpected queued items: %+v", queued)
+	}
+	if len(imm) != 1 || imm[0].ID != "msg-imm-1" {
+		t.Fatalf("unexpected immediate items: %+v", imm)
+	}
+	setLivePendingMessagesCacheWithImmediate(cid, queued, imm)
+
+	baseMsgs := []CascadeMessageItem{
+		{ID: "step-0", Type: "user", Role: "user", Text: "initial prompt", Timestamp: "2026-12-12T10:00:00Z"},
+		{ID: "step-1", Type: "tools", Role: "assistant", Text: "running tool"},
+	}
+	merged := p.AppendPendingImmediateUserMessages(cid, nil, nil, baseMsgs)
+	if len(merged) != 3 {
+		t.Fatalf("expected 3 messages with pending immediate appended, got %d: %+v", len(merged), merged)
+	}
+	if merged[2].ID != "pending-imm-msg-imm-1" || merged[2].Text != "send right after tool" {
+		t.Fatalf("unexpected appended immediate message: %+v", merged[2])
+	}
+
+	// Once absorbed into trajectory messages (later timestamp / matching text), it must not duplicate.
+	absorbed := append(append([]CascadeMessageItem(nil), baseMsgs...), CascadeMessageItem{
+		ID:        "step-2",
+		Type:      "user",
+		Role:      "user",
+		Text:      "send right after tool",
+		Timestamp: "2026-12-12T10:00:07Z",
+	})
+	deduped := p.AppendPendingImmediateUserMessages(cid, nil, nil, absorbed)
+	if len(deduped) != len(absorbed) {
+		t.Fatalf("expected absorbed message not to duplicate, got %d messages", len(deduped))
 	}
 }

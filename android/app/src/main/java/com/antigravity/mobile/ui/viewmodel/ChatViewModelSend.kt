@@ -528,12 +528,14 @@ internal fun ChatViewModel.sendMessage(
     val model = _uiState.value.activeModel
 
     val stateNow = _uiState.value
-    val shouldQueue = stateNow.isRunning
+    val effectiveDeliveryStrategy = prefs?.messageDeliveryStrategy ?: stateNow.deliveryStrategy
+    val isImmediateStrategy = effectiveDeliveryStrategy == "immediate"
+    val isBusyOrQueued = stateNow.isRunning
         || stateNow.isAwaitingResponse
         || stateNow.runningTasks.hasBlockingTasks
         || stateNow.subagents.any { it.isRunning }
         || stateNow.queuedMessages.isNotEmpty()
-    val canQueue = !forceImmediate && shouldQueue && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
+    val canQueue = !forceImmediate && !isImmediateStrategy && isBusyOrQueued && cascadeId.isNotBlank() && !cascadeId.startsWith("local_draft_")
 
     if (canQueue) {
         val trimmed = displayText.trim()
@@ -1054,7 +1056,7 @@ internal fun ChatViewModel.sendMessage(
     )
     ensureRunningFallbackPolling()
 
-    val deliveryStrategy = if (forceImmediate) 1 else null
+    val deliveryStrategy = if (forceImmediate || (isImmediateStrategy && isBusyOrQueued)) 1 else null
 
     viewModelScope.launch {
         val resolvedImages = resolveImagePayloadsForSend(attachments)

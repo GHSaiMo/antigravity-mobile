@@ -45,6 +45,7 @@ type cascadeStreamSnapshot struct {
 	sugSource           string
 	queueMode           string
 	managedQueueEnabled bool
+	deliveryStrategy    string
 	subagentModel       string
 	isCloud             bool
 	fallbackTitle       string
@@ -577,6 +578,7 @@ func (s *cascadeStreamSlot) run() {
 		if len(details.QueuedMessages) > 0 && (fetchedLivePending || len(details.AllMessages) > 0) {
 			details.QueuedMessages = p.FilterQueuedMessagesAgainstTrajectory(cascadeID, details.QueuedMessages, rawResp.Trajectory.Steps, details.AllMessages)
 		}
+		details.AllMessages = p.AppendPendingImmediateUserMessages(cascadeID, rawResp, rawResp.Trajectory.Steps, details.AllMessages)
 		p.TryDispatchManagedQueueAsync(cascadeID, &details)
 		if firstFetch {
 			defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
@@ -639,6 +641,7 @@ func (s *cascadeStreamSlot) run() {
 			sugSource:           sugSource,
 			queueMode:           p.GetQueueMode(cascadeID),
 			managedQueueEnabled: p.GetManagedQueueEnabled(),
+			deliveryStrategy:    p.GetMessageDeliveryStrategy(),
 			subagentModel:       subagentModel,
 			isCloud:             p.IsCloudCascade(cascadeID),
 			fallbackTitle:       s.initialTitle,

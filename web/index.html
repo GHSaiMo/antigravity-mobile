@@ -947,7 +947,19 @@
 
             <div class="quota-section-header" style="margin: 14px 4px 6px;" data-i18n="发送与停止">发送与停止</div>
             <div class="ios-grouped-section compact-subpanel">
-              <label class="ios-cell between compact-subcell-page" for="settings-display-managed-queue" style="cursor: pointer;">
+              <div id="settings-delivery-strategy-row" class="ios-cell compact-subcell-page settings-delivery-strategy-cell">
+                <div class="settings-delivery-strategy-header">
+                  <div class="compact-subtext">
+                    <span class="cell-label" data-i18n="运行中发送消息">运行中发送消息</span>
+                    <span id="settings-delivery-strategy-desc" class="compact-subdesc" data-i18n="与桌面端同步：等当前回复全部完成后再发送">与桌面端同步：等当前回复全部完成后再发送</span>
+                  </div>
+                </div>
+                <div id="settings-delivery-strategy-seg" class="settings-segmented settings-segmented-full" role="radiogroup" aria-label="运行中发送消息">
+                  <button type="button" class="settings-seg-btn" data-delivery-strategy="immediate" aria-pressed="false" data-i18n="立即发送">立即发送</button>
+                  <button type="button" class="settings-seg-btn active" data-delivery-strategy="queue" aria-pressed="true" data-i18n="排队等待">排队等待</button>
+                </div>
+              </div>
+              <label id="settings-managed-queue-row" class="ios-cell between compact-subcell-page" for="settings-display-managed-queue" style="cursor: pointer;">
                 <div class="compact-subtext">
                   <span class="cell-label" data-i18n="队列合并发送">队列合并发送</span>
                   <span class="compact-subdesc" data-i18n="开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列">开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列</span>

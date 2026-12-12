@@ -3233,5 +3233,9 @@
   "查看额度": "Lihat Kuota",
   "请先配对电脑网关": "Sandingkan Komputer Anda Terlebih Dahulu",
   "粘贴或手动配对": "Tempel Tautan atau Input Manual",
-  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Sandingkan gateway komputer (atau coba Mode Demo) untuk memulai obrolan, mengambil foto, atau memindai dokumen langsung dari Layar Utama."
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Sandingkan gateway komputer (atau coba Mode Demo) untuk memulai obrolan, mengambil foto, atau memindai dokumen langsung dari Layar Utama.",
+  "运行中发送消息": "Kirim pesan saat berjalan",
+  "排队等待": "Antrekan",
+  "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Sinkron dengan Desktop: Kirim segera setelah panggilan alat saat ini tanpa antrean",
+  "与桌面端同步：等当前回复全部完成后再发送": "Sinkron dengan Desktop: Antrekan hingga balasan saat ini selesai"
 }

@@ -549,7 +549,10 @@ async function sendMessage(options = null) {
   const hasActiveBgWork = (typeof RunningTasksManager !== "undefined" && Array.isArray(RunningTasksManager.tasks) && RunningTasksManager.tasks.some((t) => !t.isDaemon))
     || (typeof SubagentManager !== "undefined" && Array.isArray(SubagentManager.list) && SubagentManager.list.some((s) => s && s.status === "running"));
   const hasExistingQueue = typeof LocalQueueManager !== "undefined" && Array.isArray(LocalQueueManager.queue) && LocalQueueManager.queue.length > 0;
-  const shouldQueue = forceImmediate ? false : (isRunning || hasActiveBgWork || hasExistingQueue);
+  const isImmediateStrategy = typeof LocalQueueManager !== "undefined"
+    && typeof LocalQueueManager.isImmediateDeliveryStrategy === "function"
+    && LocalQueueManager.isImmediateDeliveryStrategy();
+  const shouldQueue = (forceImmediate || isImmediateStrategy) ? false : (isRunning || hasActiveBgWork || hasExistingQueue);
   const targetConvScope = window.MgyDraftsSync ? window.MgyDraftsSync.scopeForConversation(activeCascadeId) : "";
 
   const imagesToSend = preserveDraft ? [] : [...pendingImages];
@@ -817,6 +820,9 @@ async function sendMessage(options = null) {
       model: activeModel,
       items: items
     };
+    if (forceImmediate || (isImmediateStrategy && (isRunning || hasActiveBgWork || hasExistingQueue))) {
+      payload.deliveryStrategy = 1; // MESSAGE_DELIVERY_STRATEGY_NEXT_INVOCATION
+    }
     if (!preserveDraft && targetConvScope) {
       payload.draftScopeKey = targetConvScope;
     }

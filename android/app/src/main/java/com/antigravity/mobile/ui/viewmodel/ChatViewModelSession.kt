@@ -853,6 +853,11 @@ internal fun ChatViewModel.initSession(
                         queuedMessages = syncQueuedMessages(payload.queuedMessages, mergedMsgs),
                         queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                         managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
+                        deliveryStrategy = payload.deliveryStrategy?.takeIf { it.isNotBlank() }?.let { raw ->
+                            val norm = if (raw == "immediate") "immediate" else "queue"
+                            prefs?.messageDeliveryStrategy = norm
+                            norm
+                        } ?: (prefs?.messageDeliveryStrategy ?: _uiState.value.deliveryStrategy),
                         isRunning = isRunning,
                         isAwaitingResponse = awaiting,
                         canProceed = effectiveCanProceed,
@@ -1329,6 +1334,11 @@ internal fun ChatViewModel.ensureWebSocketObserving() {
                     queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs),
                     queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                     managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
+                    deliveryStrategy = payload.deliveryStrategy?.takeIf { it.isNotBlank() }?.let { raw ->
+                        val norm = if (raw == "immediate") "immediate" else "queue"
+                        prefs?.messageDeliveryStrategy = norm
+                        norm
+                    } ?: (prefs?.messageDeliveryStrategy ?: _uiState.value.deliveryStrategy),
                     isRunning = isRunning,
                     isAwaitingResponse = awaiting,
                     canProceed = effectiveCanProceed,
@@ -1496,6 +1506,11 @@ internal fun ChatViewModel.refresh(onComplete: (() -> Unit)? = null) {
                             queuedMessages = syncQueuedMessages(payload.queuedMessages, msgs),
                     queueDeliveryMode = payload.queueMode?.takeIf { it.isNotBlank() } ?: _uiState.value.queueDeliveryMode,
                     managedQueueEnabled = payload.managedQueueEnabled?.also { prefs?.managedQueueMergeEnabled = it } ?: (prefs?.managedQueueMergeEnabled ?: _uiState.value.managedQueueEnabled),
+                    deliveryStrategy = payload.deliveryStrategy?.takeIf { it.isNotBlank() }?.let { raw ->
+                        val norm = if (raw == "immediate") "immediate" else "queue"
+                        prefs?.messageDeliveryStrategy = norm
+                        norm
+                    } ?: (prefs?.messageDeliveryStrategy ?: _uiState.value.deliveryStrategy),
                             isRunning = isRunning,
                             isAwaitingResponse = awaiting,
                             canProceed = effectiveCanProceed,

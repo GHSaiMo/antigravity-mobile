@@ -2836,6 +2836,7 @@ private fun MainSettingsContent(
         val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
         val enableVoiceModePref by prefs.enableVoiceModeFlow.collectAsState()
         val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
+        val messageDeliveryStrategy by prefs.messageDeliveryStrategyFlow.collectAsState()
         val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
         val currentFontScale by prefs.fontSizeScaleFlow.collectAsState()
 
@@ -2885,14 +2886,16 @@ private fun MainSettingsContent(
             showInputBarPermissionChip,
             enableVoiceModePref,
             managedQueueMergeEnabled,
+            messageDeliveryStrategy,
             confirmBeforeStop,
             currentLang
         ) {
+            val isImmediate = messageDeliveryStrategy == "immediate"
             val anyCustomized = useFloatingComposer ||
                 useGlassAttachmentPopover ||
                 showInputBarPermissionChip ||
                 enableVoiceModePref ||
-                managedQueueMergeEnabled ||
+                (!isImmediate && managedQueueMergeEnabled) ||
                 confirmBeforeStop
             if (anyCustomized) "自定义".loc else "默认".loc
         }
@@ -6382,13 +6385,16 @@ private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
     val showInputBarPermissionChip by prefs.showInputBarPermissionChipFlow.collectAsState()
     val enableVoiceMode by prefs.enableVoiceModeFlow.collectAsState()
     val managedQueueMergeEnabled by prefs.managedQueueMergeEnabledFlow.collectAsState()
+    val messageDeliveryStrategy by prefs.messageDeliveryStrategyFlow.collectAsState()
     val confirmBeforeStop by prefs.confirmBeforeStopFlow.collectAsState()
+    var isSyncingDeliveryStrategy by remember { mutableStateOf(false) }
     val queueScope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
         if (prefs.isPaired() && !prefs.isDemoMode) {
-            ApiClient.defaultInstance?.fetchManagedQueueEnabled()?.onSuccess { enabled ->
-                prefs.managedQueueMergeEnabled = enabled
+            ApiClient.defaultInstance?.fetchQueueModeState()?.onSuccess { qState ->
+                prefs.messageDeliveryStrategy = qState.deliveryStrategy
+                prefs.managedQueueMergeEnabled = qState.enabled
             }
         }
     }
@@ -6468,6 +6474,7 @@ private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
         }
 
         SettingsSection(title = "发送与停止".loc) {
+            val isImmediateStrategy = messageDeliveryStrategy == "immediate"
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -6475,23 +6482,110 @@ private fun InputInteractionSubpageContent(prefs: PreferencesManager) {
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
-                CompactSubpageToggleRow(
-                    title = "队列合并发送".loc,
-                    subtitle = "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列".loc,
-                    checked = managedQueueMergeEnabled,
-                    enabled = true,
-                    onCheckedChange = { enabled ->
-                        haptic.light()
-                        prefs.managedQueueMergeEnabled = enabled
-                        if (prefs.isPaired() && !prefs.isDemoMode) {
-                            queueScope.launch {
-                                ApiClient.defaultInstance?.setManagedQueueEnabled(enabled)?.onSuccess { confirmed ->
-                                    prefs.managedQueueMergeEnabled = confirmed
-                                }
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .alpha(if (isSyncingDeliveryStrategy) 0.65f else 1f)
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                        Text(
+                            text = "运行中发送消息".loc,
+                            color = colors.textPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = if (isImmediateStrategy) {
+                                "与桌面端同步：在当前工具调用结束后立即发送，不进入队列".loc
+                            } else {
+                                "与桌面端同步：等当前回复全部完成后再发送".loc
+                            },
+                            color = colors.textSecondary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 17.sp
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(colors.surfaceVariant)
+                            .padding(2.dp),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        listOf(
+                            "immediate" to "立即发送".loc,
+                            "queue" to "排队等待".loc
+                        ).forEach { (value, label) ->
+                            val selected = messageDeliveryStrategy == value
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (selected) colors.surface else Color.Transparent)
+                                    .clickable(enabled = !isSyncingDeliveryStrategy) {
+                                        if (value == messageDeliveryStrategy) return@clickable
+                                        haptic.light()
+                                        val previous = messageDeliveryStrategy
+                                        prefs.messageDeliveryStrategy = value
+                                        if (prefs.isPaired() && !prefs.isDemoMode) {
+                                            isSyncingDeliveryStrategy = true
+                                            queueScope.launch {
+                                                try {
+                                                    val res = ApiClient.defaultInstance?.setMessageDeliveryStrategy(value)
+                                                    res?.onSuccess { confirmed ->
+                                                        prefs.messageDeliveryStrategy = confirmed.deliveryStrategy
+                                                        prefs.managedQueueMergeEnabled = confirmed.enabled
+                                                    }?.onFailure {
+                                                        prefs.messageDeliveryStrategy = previous
+                                                    }
+                                                } finally {
+                                                    isSyncingDeliveryStrategy = false
+                                                }
+                                            }
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = if (selected) colors.textPrimary else colors.textSecondary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
                     }
-                )
+                }
+                if (!isImmediateStrategy) {
+                    HorizontalDivider(
+                        color = colors.separator.copy(alpha = 0.35f),
+                        thickness = 0.5.dp,
+                        modifier = Modifier.padding(start = 16.dp)
+                    )
+                    CompactSubpageToggleRow(
+                        title = "队列合并发送".loc,
+                        subtitle = "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列".loc,
+                        checked = managedQueueMergeEnabled,
+                        enabled = true,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            prefs.managedQueueMergeEnabled = enabled
+                            if (prefs.isPaired() && !prefs.isDemoMode) {
+                                queueScope.launch {
+                                    ApiClient.defaultInstance?.setManagedQueueEnabled(enabled)?.onSuccess { confirmed ->
+                                        prefs.managedQueueMergeEnabled = confirmed
+                                    }
+                                }
+                            }
+                        }
+                    )
+                }
                 HorizontalDivider(
                     color = colors.separator.copy(alpha = 0.35f),
                     thickness = 0.5.dp,

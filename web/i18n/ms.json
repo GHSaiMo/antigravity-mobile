@@ -3224,7 +3224,11 @@
     "今日语音听写额度已达上限": "Had imlak suara harian telah dicapai",
     "Antigravity 语音听写今日使用量已达到上限，请稍后再试或切换文字输入。": "Imlak suara Antigravity telah mencapai had harian. Sila cuba lagi kemudian atau gunakan input teks.",
     "可暂时改用系统键盘语音输入或文字输入继续对话": "Gunakan imlak papan kekunci sistem atau taip teks untuk meneruskan perbualan",
-    "等待每日听写配额重置后再使用语音听写": "Tunggu kuota imlak harian ditetapkan semula sebelum menggunakannya lagi"
+    "等待每日听写配额重置后再使用语音听写": "Tunggu kuota imlak harian ditetapkan semula sebelum menggunakannya lagi",
+    "运行中发送消息": "Hantar mesej semasa berjalan",
+    "排队等待": "Baris Gilir",
+    "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Disegerak dengan Desktop: Hantar serta-merta selepas panggilan alat semasa tanpa baris gilir",
+    "与桌面端同步：等当前回复全部完成后再发送": "Disegerak dengan Desktop: Baris gilir sehingga balasan semasa selesai"
   },
   "rules": [
     [

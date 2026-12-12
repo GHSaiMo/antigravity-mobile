@@ -2803,3 +2803,31 @@ test("Translation storm prevention: Web negative backoff/in-flight coalescing, S
   assert.equal(sandbox.tryLocalToolLabelTranslate("Generating…", "ja"), "生成中…");
   assert.equal(sandbox.tryLocalToolLabelTranslate("Reading proxy.go", "zh-Hans"), "正在读取 proxy.go");
 });
+
+test("Desktop-synced message delivery strategy: hides merge-queue toggle when immediate and bypasses local queue with NEXT_INVOCATION", () => {
+  const indexHtml = fs.readFileSync(path.join(__dirname, "index.html"), "utf8");
+  const initSrc = fs.readFileSync(path.join(__dirname, "js", "init.js"), "utf8");
+  const chatSrc = fs.readFileSync(path.join(__dirname, "js", "chat.js"), "utf8");
+  const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+
+  // 1. Settings subpage exposes primary Desktop-synced toggle above conditional merge-queue row
+  const strategyIdx = indexHtml.indexOf('id="settings-delivery-strategy-row"');
+  const mergeRowIdx = indexHtml.indexOf('id="settings-managed-queue-row"');
+  assert.ok(strategyIdx > 0 && mergeRowIdx > strategyIdx, "delivery strategy row must precede managed queue row");
+  assert.match(indexHtml, /data-delivery-strategy="immediate"/);
+  assert.match(indexHtml, /data-delivery-strategy="queue"/);
+
+  // 2. init.js syncs deliveryStrategy from /gateway/queue-mode, toggles hidden on managed-queue row, and PUTs changes
+  assert.match(initSrc, /getMessageDeliveryStrategy\(\)/);
+  assert.match(initSrc, /managedQueueRow\.classList\.toggle\("hidden",\s*isImmediateStrategy\)/);
+  assert.match(initSrc, /JSON\.stringify\(\{\s*deliveryStrategy:\s*next\s*\}\)/);
+
+  // 3. chat.js propagates stream & REST deliveryStrategy updates into LocalQueueManager
+  assert.match(chatSrc, /isImmediateDeliveryStrategy\(\)/);
+  assert.match(chatSrc, /LocalQueueManager\.setDeliveryStrategy\(data\.deliveryStrategy\)/);
+  assert.match(chatSrc, /LocalQueueManager\.setDeliveryStrategy\(info\.deliveryStrategy\)/);
+
+  // 4. actions.js skips local queue in immediate mode and sends explicit deliveryStrategy: 1 (NEXT_INVOCATION) when busy
+  assert.match(actionsSrc, /const shouldQueue = \(forceImmediate \|\| isImmediateStrategy\) \? false :/);
+  assert.match(actionsSrc, /if \(forceImmediate \|\| \(isImmediateStrategy && \(isRunning \|\| hasActiveBgWork \|\| hasExistingQueue\)\)\) \{\s*payload\.deliveryStrategy = 1;/);
+});

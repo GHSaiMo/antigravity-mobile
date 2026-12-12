@@ -994,12 +994,19 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 	r.Body = io.NopCloser(bytes.NewReader(bodyBytes))
 
 	forwardBody := bodyBytes
+	touchedDeliveryStrategy := false
 	var stateReq struct {
 		AppState struct {
 			LastSelectedAgentModel string `json:"lastSelectedAgentModel"`
 		} `json:"appState"`
+		UserConfig struct {
+			UserSettings map[string]interface{} `json:"userSettings"`
+		} `json:"userConfig"`
 	}
 	if err := json.Unmarshal(bodyBytes, &stateReq); err == nil {
+		if _, hasDS := stateReq.UserConfig.UserSettings["queuedMessageDeliveryStrategy"]; hasDS {
+			touchedDeliveryStrategy = true
+		}
 		model := strings.TrimSpace(stateReq.AppState.LastSelectedAgentModel)
 		if model != "" {
 			p.ensureLiveModels(r.Context())
@@ -1063,6 +1070,11 @@ func (p *Proxy) handleJetboxWriteState(w http.ResponseWriter, r *http.Request, r
 	fwdReq.ContentLength = int64(len(forwardBody))
 	fwdReq.Header.Set("Content-Length", strconv.Itoa(len(forwardBody)))
 	rp.ServeHTTP(w, fwdReq)
+	if touchedDeliveryStrategy {
+		invalidateDesktopDeliveryStrategyCache()
+		p.notifyAllStreamTouch()
+		p.notifyEnrichedListChanged()
+	}
 }
 
 func (p *Proxy) handleArtifactProxy(w http.ResponseWriter, r *http.Request) {

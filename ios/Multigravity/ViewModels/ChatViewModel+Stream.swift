@@ -709,6 +709,13 @@ extension ChatViewModel {
         }
         
         self.syncQueuedMessages(serverQueue: payload.queuedMessages)
+        if let ds = payload.deliveryStrategy, !ds.isEmpty {
+            let norm = (ds == "immediate") ? "immediate" : "queue"
+            self.serverMessageDeliveryStrategy = norm
+            if settings.messageDeliveryStrategy != norm {
+                settings.messageDeliveryStrategy = norm
+            }
+        }
         if let mqe = payload.managedQueueEnabled {
             self.serverManagedQueueEnabled = mqe
             if settings.managedQueueMergeEnabled != mqe {

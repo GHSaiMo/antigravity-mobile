@@ -165,6 +165,15 @@
             android:name=".data.service.NotificationActionReceiver"
             android:exported="false" />
 
+        <!-- Custom Pairing QR Scanner (live camera + system Photo Picker gallery QR decode) -->
+        <activity
+            android:name=".PairingQrCaptureActivity"
+            android:exported="false"
+            android:screenOrientation="unspecified"
+            android:stateNotNeeded="true"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|uiMode"
+            android:theme="@style/Theme.Antigravity" />
+
         <!-- ZXing Scanner: adaptive orientation for Android 16 large-screen / foldable compliance -->
         <activity
             android:name="com.journeyapps.barcodescanner.CaptureActivity"

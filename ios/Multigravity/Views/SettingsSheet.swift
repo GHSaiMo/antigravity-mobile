@@ -890,7 +890,7 @@ public struct SettingsSheet: View {
                         channel: versionGuard.preferredGatewayChannel
                     )
                     async let fileLimits = try? APIClient.shared.fetchFileTransferLimits(baseURL: gwUrl)
-                    async let managedQueueOn = try? APIClient.shared.fetchManagedQueueEnabled(baseURL: gwUrl)
+                    async let queueModeState = try? APIClient.shared.fetchQueueModeState(baseURL: gwUrl)
                     await settings.syncUIPreferencesFromGateway(baseURL: gwUrl)
                     if let upd = await desktopUpd, desktopUpdateStatus != upd {
                         desktopUpdateStatus = upd
@@ -902,8 +902,13 @@ public struct SettingsSheet: View {
                         maxPreviewMB = lim.maxPreviewMB
                         maxDownloadMB = lim.maxDownloadMB
                     }
-                    if let enabled = await managedQueueOn, settings.managedQueueMergeEnabled != enabled {
-                        settings.managedQueueMergeEnabled = enabled
+                    if let qState = await queueModeState {
+                        if settings.messageDeliveryStrategy != qState.deliveryStrategy {
+                            settings.messageDeliveryStrategy = qState.deliveryStrategy
+                        }
+                        if settings.managedQueueMergeEnabled != qState.enabled {
+                            settings.managedQueueMergeEnabled = qState.enabled
+                        }
                     }
                 }
             }
@@ -1079,11 +1084,12 @@ public struct SettingsSheet: View {
     }
 
     private var inputInteractionSummary: String {
+        let isImmediate = settings.messageDeliveryStrategy == "immediate"
         let anyCustomized = settings.useFloatingComposer
             || settings.useGlassAttachmentPopover
             || settings.showInputBarPermissionChip
             || settings.enableVoiceMode
-            || settings.managedQueueMergeEnabled
+            || (!isImmediate && settings.managedQueueMergeEnabled)
             || settings.confirmBeforeStop
         return anyCustomized ? String(localized: "自定义") : String(localized: "默认")
     }
@@ -2744,6 +2750,44 @@ private struct ChatInterfaceSettingsView: View {
 private struct InputInteractionSettingsView: View {
     @State private var settings = AppSettings.shared
     @State private var isSyncingQueueMerge = false
+    @State private var isSyncingDeliveryStrategy = false
+
+    private var messageDeliveryStrategyBinding: Binding<String> {
+        Binding(
+            get: { settings.messageDeliveryStrategy },
+            set: { newValue in
+                let normalized = (newValue == "immediate") ? "immediate" : "queue"
+                let previous = settings.messageDeliveryStrategy
+                guard normalized != previous else { return }
+                UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                withAnimation(.easeInOut(duration: 0.2)) {
+                    settings.messageDeliveryStrategy = normalized
+                }
+                guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
+                isSyncingDeliveryStrategy = true
+                Task {
+                    defer {
+                        Task { @MainActor in isSyncingDeliveryStrategy = false }
+                    }
+                    do {
+                        let confirmed = try await APIClient.shared.setMessageDeliveryStrategy(normalized, baseURL: gwUrl)
+                        await MainActor.run {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                settings.messageDeliveryStrategy = confirmed.deliveryStrategy
+                                settings.managedQueueMergeEnabled = confirmed.enabled
+                            }
+                        }
+                    } catch {
+                        await MainActor.run {
+                            withAnimation(.easeInOut(duration: 0.2)) {
+                                settings.messageDeliveryStrategy = previous
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    }
 
     private var voiceModeBinding: Binding<Bool> {
         Binding(
@@ -2811,12 +2855,35 @@ private struct InputInteractionSettingsView: View {
             }
 
             Section("发送与停止") {
-                settingsDisplayToggle(
-                    title: "队列合并发送",
-                    subtitle: "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列",
-                    isOn: managedQueueMergeBinding
-                )
-                .disabled(isSyncingQueueMerge)
+                VStack(alignment: .leading, spacing: 8) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text("运行中发送消息")
+                        Text(
+                            settings.messageDeliveryStrategy == "immediate"
+                                ? String(localized: "与桌面端同步：在当前工具调用结束后立即发送，不进入队列")
+                                : String(localized: "与桌面端同步：等当前回复全部完成后再发送")
+                        )
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    }
+                    Picker("运行中发送消息", selection: messageDeliveryStrategyBinding) {
+                        Text("立即发送").tag("immediate")
+                        Text("排队等待").tag("queue")
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .disabled(isSyncingDeliveryStrategy)
+                }
+                .padding(.vertical, 2)
+
+                if settings.messageDeliveryStrategy != "immediate" {
+                    settingsDisplayToggle(
+                        title: "队列合并发送",
+                        subtitle: "开启后支持多条排队消息合并发送与模式切换；关闭保持经典队列",
+                        isOn: managedQueueMergeBinding
+                    )
+                    .disabled(isSyncingQueueMerge)
+                }
 
                 settingsDisplayToggle(
                     title: "点击停止时二次确认",
@@ -2829,9 +2896,13 @@ private struct InputInteractionSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task {
             guard settings.isPaired, !settings.isDemoMode, let gwUrl = settings.gatewayURL else { return }
-            if let enabled = try? await APIClient.shared.fetchManagedQueueEnabled(baseURL: gwUrl),
-               settings.managedQueueMergeEnabled != enabled {
-                settings.managedQueueMergeEnabled = enabled
+            if let qState = try? await APIClient.shared.fetchQueueModeState(baseURL: gwUrl) {
+                if settings.messageDeliveryStrategy != qState.deliveryStrategy {
+                    settings.messageDeliveryStrategy = qState.deliveryStrategy
+                }
+                if settings.managedQueueMergeEnabled != qState.enabled {
+                    settings.managedQueueMergeEnabled = qState.enabled
+                }
             }
         }
     }

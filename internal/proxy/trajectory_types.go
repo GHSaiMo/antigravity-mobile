@@ -542,6 +542,7 @@ type CascadeMessagesResponse struct {
 	QueuedMessages      []QueuedMessageItem    `json:"queuedMessages"`
 	QueueMode           string                 `json:"queueMode,omitempty"`
 	ManagedQueueEnabled bool                   `json:"managedQueueEnabled"`
+	DeliveryStrategy    string                 `json:"deliveryStrategy,omitempty"`
 	RunningTasks       []RunningTaskItem      `json:"runningTasks,omitempty"`
 	Subagents          []SubagentItem         `json:"subagents,omitempty"`
 	HasRunningSubagents bool                  `json:"hasRunningSubagents,omitempty"`

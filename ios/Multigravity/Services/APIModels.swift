@@ -285,6 +285,7 @@ public nonisolated struct PaginatedMessagesResponse: Codable, Sendable {
     public let queuedMessages: [QueuedMessageItem]?
     public let queueMode: String?
     public let managedQueueEnabled: Bool?
+    public let deliveryStrategy: String?
     public let runningTasks: [RunningTaskItem]?
     public let activeModel: String?
     public let activeModelName: String?
@@ -582,6 +583,7 @@ public nonisolated struct FetchMessagesResult: Sendable {
     public let queuedMessages: [QueuedMessageItem]
     public let queueMode: String?
     public let managedQueueEnabled: Bool?
+    public let deliveryStrategy: String?
     public let runningTasks: [RunningTaskItem]
     public let activeModel: String?
     public let activeModelName: String?

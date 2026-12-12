@@ -746,6 +746,21 @@ class PreferencesManager internal constructor(
     private val _managedQueueMergeEnabledFlow = MutableStateFlow(managedQueueMergeEnabled)
     val managedQueueMergeEnabledFlow: StateFlow<Boolean> = _managedQueueMergeEnabledFlow.asStateFlow()
 
+    /** 运行中发送消息策略（与桌面端 queuedMessageDeliveryStrategy 双向同步："immediate" | "queue"） */
+    var messageDeliveryStrategy: String
+        get() = when (prefs.getString(KEY_MESSAGE_DELIVERY_STRATEGY, "queue")) {
+            "immediate" -> "immediate"
+            else -> "queue"
+        }
+        set(value) {
+            val norm = if (value == "immediate") "immediate" else "queue"
+            prefs.edit().putString(KEY_MESSAGE_DELIVERY_STRATEGY, norm).apply()
+            _messageDeliveryStrategyFlow.value = norm
+        }
+
+    private val _messageDeliveryStrategyFlow = MutableStateFlow(messageDeliveryStrategy)
+    val messageDeliveryStrategyFlow: StateFlow<String> = _messageDeliveryStrategyFlow.asStateFlow()
+
     var cockpitEmailMasked: Boolean
         get() = prefs.getBoolean(KEY_COCKPIT_EMAIL_MASKED, false)
         set(value) {
@@ -1101,6 +1116,14 @@ class PreferencesManager internal constructor(
     suspend fun syncUIPreferencesFromGateway() {
         if (!isPaired() || isDemoMode || DemoGateway.isEnabled) return
         val client = ApiClient.defaultInstance ?: return
+        client.fetchQueueModeState().onSuccess { qState ->
+            if (messageDeliveryStrategy != qState.deliveryStrategy) {
+                messageDeliveryStrategy = qState.deliveryStrategy
+            }
+            if (managedQueueMergeEnabled != qState.enabled) {
+                managedQueueMergeEnabled = qState.enabled
+            }
+        }
         client.fetchUIPreferences().onSuccess { remote ->
             if (remote.updatedAtMs == 0L) {
                 client.updateUIPreferences(
@@ -1312,9 +1335,35 @@ class PreferencesManager internal constructor(
         }
     }
 
-    var enableLiveNotifications: Boolean
-        get() = prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
-        set(value) = prefs.edit().putBoolean(KEY_LIVE_NOTIFICATIONS, value).apply()
+    /** 推送通知总开关（FCM 远程推送与审批/完成高优提醒，默认开启；升级时继承旧版 live_notifications） */
+    var enablePushNotifications: Boolean
+        get() = if (prefs.contains(KEY_PUSH_NOTIFICATIONS)) {
+            prefs.getBoolean(KEY_PUSH_NOTIFICATIONS, true)
+        } else {
+            prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
+        }
+        set(value) {
+            prefs.edit().putBoolean(KEY_PUSH_NOTIFICATIONS, value).apply()
+            _enablePushNotificationsFlow.value = value
+        }
+
+    private val _enablePushNotificationsFlow = MutableStateFlow(enablePushNotifications)
+    val enablePushNotificationsFlow: StateFlow<Boolean> = _enablePushNotificationsFlow.asStateFlow()
+
+    /** 实时活动开关（锁屏/通知栏任务进展与 Android 16 实时更新胶囊，默认开启；升级时继承旧版 live_notifications） */
+    var enableLiveActivities: Boolean
+        get() = if (prefs.contains(KEY_LIVE_ACTIVITIES)) {
+            prefs.getBoolean(KEY_LIVE_ACTIVITIES, true)
+        } else {
+            prefs.getBoolean(KEY_LIVE_NOTIFICATIONS, true)
+        }
+        set(value) {
+            prefs.edit().putBoolean(KEY_LIVE_ACTIVITIES, value).apply()
+            _enableLiveActivitiesFlow.value = value
+        }
+
+    private val _enableLiveActivitiesFlow = MutableStateFlow(enableLiveActivities)
+    val enableLiveActivitiesFlow: StateFlow<Boolean> = _enableLiveActivitiesFlow.asStateFlow()
 
     // MARK: - Notification Sounds (通知提示音，与 iOS AppSettings 保持一致)
 
@@ -2530,6 +2579,9 @@ class PreferencesManager internal constructor(
         _useGlassAttachmentPopoverFlow.value = false
         _useFloatingComposerFlow.value = false
         _managedQueueMergeEnabledFlow.value = false
+        _messageDeliveryStrategyFlow.value = "queue"
+        _enablePushNotificationsFlow.value = true
+        _enableLiveActivitiesFlow.value = true
         _notificationCompleteSoundFlow.value = DEFAULT_COMPLETE_SOUND
         _notificationActionSoundFlow.value = DEFAULT_ACTION_SOUND
         _notificationErrorSoundFlow.value = DEFAULT_ERROR_SOUND
@@ -2707,13 +2759,16 @@ class PreferencesManager internal constructor(
         const val KEY_USE_GLASS_ATTACHMENT_POPOVER = "use_glass_attachment_popover"
         const val KEY_USE_FLOATING_COMPOSER = "use_floating_composer"
         const val KEY_MANAGED_QUEUE_MERGE_ENABLED = "managed_queue_merge_enabled"
+        const val KEY_MESSAGE_DELIVERY_STRATEGY = "message_delivery_strategy"
         private const val KEY_FAVORITE_MODEL_1 = "favorite_model_1"
         private const val KEY_FAVORITE_MODEL_2 = "favorite_model_2"
         private const val KEY_DEFAULT_GEMINI_MODEL = "default_gemini_model"
         private const val KEY_DEFAULT_CLAUDE_MODEL = "default_claude_model"
         private const val KEY_DEFAULT_ORCHESTRATOR_MODEL = "default_orchestrator_model"
         private const val KEY_DEFAULT_NEW_SESSION_PROVIDER = "default_new_session_provider"
-        private const val KEY_LIVE_NOTIFICATIONS = "live_notifications"
+        const val KEY_LIVE_NOTIFICATIONS = "live_notifications"
+        const val KEY_PUSH_NOTIFICATIONS = "push_notifications"
+        const val KEY_LIVE_ACTIVITIES = "live_activities"
         const val KEY_NOTIFICATION_COMPLETE_SOUND = "notification_complete_sound"
         const val KEY_NOTIFICATION_ACTION_SOUND = "notification_action_sound"
         const val KEY_NOTIFICATION_ERROR_SOUND = "notification_error_sound"

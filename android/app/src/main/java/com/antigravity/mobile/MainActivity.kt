@@ -65,7 +65,7 @@ import com.antigravity.mobile.ui.util.loc
 import com.antigravity.mobile.ui.viewmodel.ChatViewModel
 import com.antigravity.mobile.ui.viewmodel.ConversationListViewModel
 import com.antigravity.mobile.ui.viewmodel.PairingViewModel
-import com.journeyapps.barcodescanner.ScanContract
+import com.google.zxing.client.android.Intents
 import com.journeyapps.barcodescanner.ScanOptions
 import java.net.URLDecoder
 import java.net.URLEncoder
@@ -158,7 +158,7 @@ class MainActivity : ComponentActivity() {
     private lateinit var cacheManager: CacheManager
     private lateinit var gatewayProfileStore: GatewayProfileStore
 
-    private lateinit var qrScanLauncher: ActivityResultLauncher<ScanOptions>
+    private lateinit var qrScanLauncher: ActivityResultLauncher<Intent>
     private lateinit var cameraPermissionLauncher: ActivityResultLauncher<String>
     private lateinit var notificationPermissionLauncher: ActivityResultLauncher<String>
     private var activeNavController: NavHostController? = null
@@ -253,10 +253,18 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Register ZXing Scanner
-        qrScanLauncher = registerForActivityResult(ScanContract()) { result ->
-            if (result.contents != null) {
-                val scannedContent = result.contents
+        // Register custom QR Scanner (supports live camera, gallery photo QR decode, and manual jump)
+        qrScanLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { activityResult ->
+            if (activityResult.resultCode == PairingQrCaptureActivity.RESULT_OPEN_MANUAL_INPUT) {
+                openManualPairingFallback()
+                return@registerForActivityResult
+            }
+            val scannedContent = if (activityResult.resultCode == RESULT_OK) {
+                activityResult.data?.getStringExtra(Intents.Scan.RESULT)
+            } else {
+                null
+            }
+            if (scannedContent != null) {
                 when (val decision = resolvePairingRouting(PairingEntrySource.IN_APP_QR_SCAN, prefs.isPaired(), scannedContent)) {
                     is PairingRoutingDecision.PairImmediately -> {
                         if (decision.asAdditionalGateway) {
@@ -1314,14 +1322,16 @@ class MainActivity : ComponentActivity() {
 
     private fun launchScanner() {
         val options = ScanOptions().apply {
+            setCaptureActivity(PairingQrCaptureActivity::class.java)
             setDesiredBarcodeFormats(ScanOptions.QR_CODE)
             setPrompt("将镜头对准电脑终端的配对二维码".loc)
             setCameraId(0)
             setBeepEnabled(true)
             setBarcodeImageEnabled(false)
             setOrientationLocked(false)
+            addExtra(Intents.Scan.SCAN_TYPE, Intents.Scan.MIXED_SCAN)
         }
-        qrScanLauncher.launch(options)
+        qrScanLauncher.launch(options.createScanIntent(this))
     }
 
     fun checkNotificationPermission() {

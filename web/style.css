@@ -13267,6 +13267,32 @@ body.font-large .markdown-body code:not(.code-block-pre code) {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16);
 }
 
+.settings-delivery-strategy-cell {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 10px;
+}
+
+.settings-delivery-strategy-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.settings-segmented-full {
+  display: flex;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.settings-segmented-full .settings-seg-btn {
+  flex: 1 1 0;
+  text-align: center;
+  padding: 6px 10px;
+}
+
 a.ios-cell-button {
   display: block;
   width: 100%;

@@ -3224,7 +3224,11 @@
     "今日语音听写额度已达上限": "Đã đạt giới hạn nhập liệu giọng nói hôm nay",
     "Antigravity 语音听写今日使用量已达到上限，请稍后再试或切换文字输入。": "Tính năng nhập giọng nói Antigravity đã đạt giới hạn hôm nay. Vui lòng thử lại sau hoặc nhập văn bản.",
     "可暂时改用系统键盘语音输入或文字输入继续对话": "Bạn có thể tạm dùng nhập giọng nói của bàn phím hệ thống hoặc gõ chữ để tiếp tục",
-    "等待每日听写配额重置后再使用语音听写": "Chờ hạn mức nhập giọng nói hằng ngày đặt lại rồi thử lại"
+    "等待每日听写配额重置后再使用语音听写": "Chờ hạn mức nhập giọng nói hằng ngày đặt lại rồi thử lại",
+    "运行中发送消息": "Gửi tin khi đang chạy",
+    "排队等待": "Xếp hàng đợi",
+    "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Đồng bộ với máy tính: Gửi ngay sau lệnh gọi công cụ hiện tại, không đưa vào hàng đợi",
+    "与桌面端同步：等当前回复全部完成后再发送": "Đồng bộ với máy tính: Xếp hàng đợi đến khi phản hồi hiện tại hoàn tất"
   },
   "rules": [
     [

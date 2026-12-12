@@ -77,6 +77,7 @@
     public <init>(android.content.Context, android.util.AttributeSet, int);
 }
 -keep class com.google.zxing.qrcode.** { *; }
+-keep class com.google.zxing.multi.qrcode.** { *; }
 -dontwarn com.journeyapps.barcodescanner.**
 -dontwarn com.google.zxing.**
 

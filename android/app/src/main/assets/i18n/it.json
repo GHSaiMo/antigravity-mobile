@@ -3233,5 +3233,9 @@
   "查看额度": "Visualizza quota",
   "请先配对电脑网关": "Abbina prima il Gateway del computer",
   "粘贴或手动配对": "Incolla link o inserisci manualmente",
-  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Abbina il Gateway del computer (o prova la Demo Mode) per avviare chat, scattare foto o scansionare documenti direttamente dalla schermata Home."
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Abbina il Gateway del computer (o prova la Demo Mode) per avviare chat, scattare foto o scansionare documenti direttamente dalla schermata Home.",
+  "运行中发送消息": "Messaggi durante l'esecuzione",
+  "排队等待": "In coda",
+  "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Sincronizzato con il desktop: invia subito dopo la chiamata allo strumento corrente, senza coda",
+  "与桌面端同步：等当前回复全部完成后再发送": "Sincronizzato con il desktop: metti in coda fino al termine della risposta corrente"
 }

@@ -117,6 +117,7 @@ data class ChatUiState(
     val queuedMessages: List<QueuedMessageItem> = emptyList(),
     val queueDeliveryMode: String = "merge",
     val managedQueueEnabled: Boolean = false,
+    val deliveryStrategy: String = "queue",
     val isLoading: Boolean = false,
     val isNewConversation: Boolean = false,
     val isRunning: Boolean = false,

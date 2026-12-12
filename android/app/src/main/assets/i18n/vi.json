@@ -3233,5 +3233,9 @@
   "查看额度": "Xem hạn mức",
   "请先配对电脑网关": "Hãy ghép nối máy tính trước",
   "粘贴或手动配对": "Dán liên kết hoặc nhập thủ công",
-  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Ghép nối Gateway máy tính (hoặc thử Chế độ minh họa) để bắt đầu trò chuyện, chụp ảnh hoặc quét tài liệu ngay từ Màn hình chính."
+  "配对电脑网关（或进入演示模式）后，即可从桌面长按图标快速发起对话、拍照或扫描文稿。": "Ghép nối Gateway máy tính (hoặc thử Chế độ minh họa) để bắt đầu trò chuyện, chụp ảnh hoặc quét tài liệu ngay từ Màn hình chính.",
+  "运行中发送消息": "Gửi tin khi đang chạy",
+  "排队等待": "Xếp hàng đợi",
+  "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Đồng bộ với máy tính: Gửi ngay sau lệnh gọi công cụ hiện tại, không đưa vào hàng đợi",
+  "与桌面端同步：等当前回复全部完成后再发送": "Đồng bộ với máy tính: Xếp hàng đợi đến khi phản hồi hiện tại hoàn tất"
 }

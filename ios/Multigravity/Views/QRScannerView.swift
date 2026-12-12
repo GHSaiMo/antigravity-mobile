@@ -1,5 +1,6 @@
 import SwiftUI
 import AVFoundation
+import PhotosUI
 
 public struct QRScannerView: View {
     @Environment(\.dismiss) private var dismiss
@@ -12,6 +13,9 @@ public struct QRScannerView: View {
     @State private var cameraRestricted = false
     @State private var showManualInput = false
     @State private var errorMessage: String? = nil
+    @State private var selectedPhotoItem: PhotosPickerItem? = nil
+    @State private var isDecodingPhoto = false
+    @State private var photoDecodeTask: Task<Void, Never>? = nil
     
     public init(onScanDetected: ((PairingInfo) -> Void)? = nil) {
         self.onScanDetected = onScanDetected
@@ -81,6 +85,26 @@ public struct QRScannerView: View {
                         .padding(.horizontal, 28)
                         .padding(.top, 8)
                         
+                        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                            HStack(spacing: 6) {
+                                Image(systemName: "photo.on.rectangle")
+                                Text("从相册选择")
+                            }
+                            .font(.system(size: 14.5, weight: .semibold))
+                            .foregroundColor(.white)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 12)
+                            .background(Color.white.opacity(0.16))
+                            .cornerRadius(12)
+                            .overlay(
+                                RoundedRectangle(cornerRadius: 12)
+                                    .stroke(Color.white.opacity(0.22), lineWidth: 1)
+                            )
+                        }
+                        .buttonStyle(.plain)
+                        .disabled(isDecodingPhoto)
+                        .padding(.horizontal, 28)
+
                         Button(action: { showManualInput = true }) {
                             HStack(spacing: 6) {
                                 Image(systemName: "keyboard")
@@ -113,13 +137,38 @@ public struct QRScannerView: View {
                     }
                 } else {
                     // Camera live viewfinder
-                    QRCameraRepresentable { code in
+                    QRCameraRepresentable(
+                        isPaused: isDecodingPhoto || errorMessage != nil || showManualInput
+                    ) { code in
                         handleScannedCode(code)
                     }
                     .ignoresSafeArea()
                     
                     // Visual scanning overlay
                     scannerOverlayView
+                }
+
+                if isDecodingPhoto {
+                    Color.black.opacity(0.45)
+                        .ignoresSafeArea()
+                    VStack(spacing: 12) {
+                        ProgressView()
+                            .tint(.white)
+                            .scaleEffect(1.1)
+                        Text("正在识别…")
+                            .font(.system(size: 14, weight: .medium))
+                            .foregroundColor(.white)
+                    }
+                    .padding(.horizontal, 24)
+                    .padding(.vertical, 18)
+                    .background(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .fill(Color.black.opacity(0.72))
+                    )
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 16, style: .continuous)
+                            .stroke(Color.white.opacity(0.16), lineWidth: 1)
+                    )
                 }
             }
             .navigationTitle("扫码配对")
@@ -132,12 +181,24 @@ public struct QRScannerView: View {
                     .foregroundColor(.white)
                 }
                 
-                ToolbarItem(placement: .primaryAction) {
-                    Button(action: { showManualInput = true }) {
-                        Image(systemName: "keyboard")
-                            .foregroundColor(.white)
+                if !permissionDenied && !isCheckingPermission {
+                    ToolbarItem(placement: .primaryAction) {
+                        PhotosPicker(selection: $selectedPhotoItem, matching: .images) {
+                            Image(systemName: "photo.on.rectangle")
+                                .foregroundColor(.white)
+                        }
+                        .disabled(isDecodingPhoto)
+                        .accessibilityLabel(Text("从相册选择"))
                     }
                 }
+            }
+            .onChange(of: selectedPhotoItem) { _, newItem in
+                guard let newItem else { return }
+                handlePickedPhoto(newItem)
+            }
+            .onDisappear {
+                photoDecodeTask?.cancel()
+                photoDecodeTask = nil
             }
             .sheet(isPresented: $showManualInput) {
                 ManualPairingSheet { info in
@@ -233,6 +294,60 @@ public struct QRScannerView: View {
         }
     }
 
+    private func handlePickedPhoto(_ item: PhotosPickerItem) {
+        photoDecodeTask?.cancel()
+        isDecodingPhoto = true
+        photoDecodeTask = Task {
+            defer {
+                isDecodingPhoto = false
+                selectedPhotoItem = nil
+            }
+            let imageData: Data?
+            do {
+                imageData = try await item.loadTransferable(type: Data.self)
+            } catch {
+                imageData = nil
+            }
+            guard !Task.isCancelled else { return }
+            guard let data = imageData, !data.isEmpty else {
+                errorMessage = String(localized: "无法读取这张图片，请换一张试试")
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+                return
+            }
+
+            let outcome = await Task.detached(priority: .userInitiated) {
+                QRImageDecoder.decodeQRCodes(from: data)
+            }.value
+            guard !Task.isCancelled else { return }
+
+            switch outcome {
+            case .unreadableImage:
+                errorMessage = String(localized: "无法读取这张图片，请换一张试试")
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            case .noQRCodeFound:
+                errorMessage = String(localized: "未识别到二维码")
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            case .detected(let payloads):
+                var firstError: PairingError?
+                for payload in payloads {
+                    switch PairingService.shared.parsePairingURI(payload) {
+                    case .success(let info):
+                        UINotificationFeedbackGenerator().notificationOccurred(.success)
+                        dismiss()
+                        onScanDetected?(info)
+                        return
+                    case .failure(let err):
+                        if firstError == nil {
+                            firstError = err
+                        }
+                    }
+                }
+                errorMessage = firstError?.localizedDescription ?? String(localized: "未识别到二维码")
+                UINotificationFeedbackGenerator().notificationOccurred(.error)
+            }
+        }
+    }
+
     private func handlePastedPayloads(_ strings: [String]) {
         let combined = strings.joined(separator: "\n").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !combined.isEmpty,
@@ -260,15 +375,20 @@ public struct QRScannerView: View {
 // MARK: - AVCapture Video Preview Representable
 
 struct QRCameraRepresentable: UIViewControllerRepresentable {
+    var isPaused: Bool = false
     let onCodeDetected: (String) -> Void
     
     func makeUIViewController(context: Context) -> QRScannerViewController {
         let controller = QRScannerViewController()
         controller.onCodeDetected = onCodeDetected
+        controller.setScanningPaused(isPaused)
         return controller
     }
     
-    func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {}
+    func updateUIViewController(_ uiViewController: QRScannerViewController, context: Context) {
+        uiViewController.onCodeDetected = onCodeDetected
+        uiViewController.setScanningPaused(isPaused)
+    }
 }
 
 final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
@@ -279,6 +399,15 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     private var rotationCoordinator: AVCaptureDevice.RotationCoordinator?
     private var rotationObservation: NSKeyValueObservation?
     private var hasDetectedCode = false
+    private var isScanningPaused = false
+
+    func setScanningPaused(_ paused: Bool) {
+        let wasPaused = isScanningPaused
+        isScanningPaused = paused
+        if wasPaused && !paused {
+            hasDetectedCode = false
+        }
+    }
 
     deinit {
         rotationObservation?.invalidate()
@@ -362,7 +491,8 @@ final class QRScannerViewController: UIViewController, AVCaptureMetadataOutputOb
     }
     
     func metadataOutput(_ output: AVCaptureMetadataOutput, didOutput metadataObjects: [AVMetadataObject], from connection: AVCaptureConnection) {
-        guard !hasDetectedCode,
+        guard !isScanningPaused,
+              !hasDetectedCode,
               let first = metadataObjects.first as? AVMetadataMachineReadableCodeObject,
               let stringVal = first.stringValue else {
             return
