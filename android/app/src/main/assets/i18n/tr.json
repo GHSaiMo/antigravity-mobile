@@ -3237,5 +3237,11 @@
   "运行中发送消息": "Çalışırken mesaj gönderme",
   "排队等待": "Kuyruğa Al",
   "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Masaüstüyle senkronize: Mevcut araç çağrısından sonra kuyruğa almadan hemen gönder",
-  "与桌面端同步：等当前回复全部完成后再发送": "Masaüstüyle senkronize: Mevcut yanıt tamamlanana kadar kuyrukta beklet"
+  "与桌面端同步：等当前回复全部完成后再发送": "Masaüstüyle senkronize: Mevcut yanıt tamamlanana kadar kuyrukta beklet",
+  "从相册选择": "Fotoğraflardan Seç",
+  "正在识别…": "Taranıyor…",
+  "未识别到二维码": "QR kod algılanmadı",
+  "无法读取这张图片，请换一张试试": "Bu görsel okunamadı. Lütfen başka bir görsel deneyin.",
+  "从相册识别二维码": "Fotoğraflardan QR Kod Tara",
+  "选择包含配对二维码的截图或图片": "Eşleştirme QR kodunu içeren bir ekran görüntüsü veya görsel seçin"
 }

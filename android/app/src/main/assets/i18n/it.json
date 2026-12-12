@@ -3237,5 +3237,11 @@
   "运行中发送消息": "Messaggi durante l'esecuzione",
   "排队等待": "In coda",
   "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Sincronizzato con il desktop: invia subito dopo la chiamata allo strumento corrente, senza coda",
-  "与桌面端同步：等当前回复全部完成后再发送": "Sincronizzato con il desktop: metti in coda fino al termine della risposta corrente"
+  "与桌面端同步：等当前回复全部完成后再发送": "Sincronizzato con il desktop: metti in coda fino al termine della risposta corrente",
+  "从相册选择": "Scegli da Foto",
+  "正在识别…": "Scansione…",
+  "未识别到二维码": "Nessun codice QR rilevato",
+  "无法读取这张图片，请换一张试试": "Impossibile leggere questa immagine. Provane un'altra.",
+  "从相册识别二维码": "Scansiona QR da Foto",
+  "选择包含配对二维码的截图或图片": "Seleziona uno screenshot o un'immagine con il codice QR di abbinamento"
 }

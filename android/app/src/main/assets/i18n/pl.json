@@ -3237,5 +3237,11 @@
   "运行中发送消息": "Wiadomości podczas pracy",
   "排队等待": "Kolejka",
   "与桌面端同步：在当前工具调用结束后立即发送，不进入队列": "Synchronizacja z pulpitem: wyślij natychmiast po bieżącym wywołaniu narzędzia, bez kolejki",
-  "与桌面端同步：等当前回复全部完成后再发送": "Synchronizacja z pulpitem: kolejkuj do zakończenia bieżącej odpowiedzi"
+  "与桌面端同步：等当前回复全部完成后再发送": "Synchronizacja z pulpitem: kolejkuj do zakończenia bieżącej odpowiedzi",
+  "从相册选择": "Wybierz z galerii",
+  "正在识别…": "Skanowanie…",
+  "未识别到二维码": "Nie wykryto kodu QR",
+  "无法读取这张图片，请换一张试试": "Nie można odczytać tego obrazu. Spróbuj wybrać inny.",
+  "从相册识别二维码": "Skanuj kod QR z galerii",
+  "选择包含配对二维码的截图或图片": "Wybierz zrzut ekranu lub obraz z kodem QR parowania"
 }
