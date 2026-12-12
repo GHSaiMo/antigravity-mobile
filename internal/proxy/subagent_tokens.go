@@ -163,6 +163,25 @@ func isSubagentMarkedRunning(childID string) bool {
 	return time.Since(ts) < subagentRunningTTL
 }
 
+func clearSubagentLinksForCascade(cascadeID string) {
+	cascadeID = strings.TrimSpace(cascadeID)
+	if cascadeID == "" {
+		return
+	}
+	subagentLinksMu.Lock()
+	delete(runningSubagentSet, cascadeID)
+	delete(subagentLinksByParent, cascadeID)
+	for pid, children := range subagentLinksByParent {
+		if _, ok := children[cascadeID]; ok {
+			delete(children, cascadeID)
+			if len(children) == 0 {
+				delete(subagentLinksByParent, pid)
+			}
+		}
+	}
+	subagentLinksMu.Unlock()
+}
+
 func registerTrajectorySubagentLinks(cascadeID, parentID string, subagents []SubagentItem, msgs []CascadeMessageItem) {
 	if parentID != "" && cascadeID != "" {
 		registerSubagentLink(parentID, cascadeID)

@@ -749,7 +749,7 @@ func listSignature(raw []byte) (uint64, bool) {
 	}
 	ids := make([]string, 0, len(env.TrajectorySummaries))
 	for id := range env.TrajectorySummaries {
-		if IsDeletedCascade(id) {
+		if IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
 		ids = append(ids, id)
@@ -789,6 +789,9 @@ func (p *Proxy) checkEventsOnce(ctx context.Context) {
 	idx, err := p.fetchAllTrajectoriesIndex(cctx, port, token)
 	if err != nil || idx == nil {
 		return
+	}
+	if sweptIdx, swept := p.sweepDeletedZombiesFromSnapshot(port, token); swept && sweptIdx != nil {
+		idx = sweptIdx
 	}
 	if sig, ok := idx.computeListSignature(); ok {
 		p.observeListSignature(cctx, sig)

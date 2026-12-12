@@ -490,8 +490,13 @@ func (s *SummaryEnrichmentStore) evictOldestLocked(count int) {
 
 // Invalidate removes a cascade's cached enrichment after an explicit mutation or deletion.
 func (s *SummaryEnrichmentStore) Invalidate(cid string) {
+	_ = s.InvalidateReported(cid)
+}
+
+// InvalidateReported removes a cascade's cached enrichment and reports whether an entry existed.
+func (s *SummaryEnrichmentStore) InvalidateReported(cid string) bool {
 	if cid == "" {
-		return
+		return false
 	}
 	s.ensureLoaded()
 	s.mu.Lock()
@@ -501,7 +506,9 @@ func (s *SummaryEnrichmentStore) Invalidate(cid string) {
 		delete(s.entries, cid)
 		s.version++
 		s.scheduleFlushLocked()
+		return true
 	}
+	return false
 }
 
 // isSummaryExecutorError reports whether Antigravity's summary metadata explicitly records that

@@ -1180,7 +1180,9 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	for id, cs := range parsedEntries {
 		zombieCheck[id] = cs.data
 	}
-	filterDeletedZombieSummariesForDir(zombieCheck, p.resolveAntigravitySubPath("conversations"))
+	if zombies := filterDeletedZombieSummariesForDir(zombieCheck, p.resolveAntigravitySubPath("conversations")); len(zombies) > 0 {
+		p.evictExternallyDeletedCascades(zombies, false)
+	}
 
 	rawStatuses := make(map[string]string, len(zombieCheck))
 	rawModTimes := make(map[string]time.Time, len(zombieCheck))
@@ -1221,7 +1223,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 				subagentRoots[id] = cs.rootID
 			}
 		}
-		if !IsDeletedCascade(id) {
+		if !IsCascadeDeletedOrEvicted(id) {
 			if !cs.archived {
 				rawPreset := cs.permissionPreset
 				if rawPreset == "" {
@@ -1271,7 +1273,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			}
 			visited[next] = true
 			if !subagentIDs[next] {
-				if _, exists := zombieCheck[next]; exists && !IsDeletedCascade(next) {
+				if _, exists := zombieCheck[next]; exists && !IsCascadeDeletedOrEvicted(next) {
 					return next
 				}
 				break
@@ -1279,7 +1281,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 			cur = next
 		}
 		if root := subagentRoots[id]; root != "" && !subagentIDs[root] {
-			if _, exists := zombieCheck[root]; exists && !IsDeletedCascade(root) {
+			if _, exists := zombieCheck[root]; exists && !IsCascadeDeletedOrEvicted(root) {
 				return root
 			}
 		}
@@ -1290,7 +1292,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 	waitingSubagentParents := make(map[string]bool)
 	subagentLatestModTime := make(map[string]time.Time)
 	for id := range subagentIDs {
-		if IsDeletedCascade(id) {
+		if IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
 		cs := parsedEntries[id]
@@ -1450,7 +1452,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 	// Partition entries into O(1) per-ID cache hits vs O(|delta|) dirty entries to enrich.
 	for id := range zombieCheck {
-		if IsDeletedCascade(id) || subagentIDs[id] {
+		if IsCascadeDeletedOrEvicted(id) || subagentIDs[id] {
 			continue
 		}
 		cs := parsedEntries[id]
@@ -1568,7 +1570,7 @@ func (p *Proxy) enrichRawTrajectoriesEntries(
 
 	// Enrich ONLY the dirty/missed entries (O(|delta|) instead of O(N))!
 	for id, s := range summaries {
-		if IsDeletedCascade(id) {
+		if IsCascadeDeletedOrEvicted(id) {
 			delete(summaries, id)
 			continue
 		}
@@ -3021,21 +3023,21 @@ func areAllCloudSandboxHomeURIs(uris []string) bool {
 	return true
 }
 
-func filterDeletedZombieSummaries(summaries map[string]map[string]interface{}) {
-	filterDeletedZombieSummariesForDir(summaries, resolveAntigravitySubPath("conversations"))
+func filterDeletedZombieSummaries(summaries map[string]map[string]interface{}) []string {
+	return filterDeletedZombieSummariesForDir(summaries, resolveAntigravitySubPath("conversations"))
 }
 
-func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interface{}, convDir string) {
+func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interface{}, convDir string) []string {
 	if len(summaries) == 0 {
-		return
+		return nil
 	}
 	if convDir == "" {
-		return
+		return nil
 	}
 	agDir := filepath.Dir(convDir)
 	diskConvIDs, ok := loadCachedDiskConvIDs(convDir)
 	if !ok {
-		return
+		return nil
 	}
 
 	matchedOnDisk := false
@@ -3047,6 +3049,7 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 	}
 
 	now := time.Now()
+	var removed []string
 	for id, s := range summaries {
 		if isCloudSummaryMap(s) {
 			continue
@@ -3089,7 +3092,9 @@ func filterDeletedZombieSummariesForDir(summaries map[string]map[string]interfac
 		}
 
 		delete(summaries, id)
+		removed = append(removed, id)
 	}
+	return removed
 }
 
 // isGrpcWebFramed checks if data matches gRPC-Web / Connect framed streaming format:

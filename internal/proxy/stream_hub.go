@@ -2,9 +2,8 @@ package proxy
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
-	"strings"
 	"sync"
 	"time"
 )
@@ -392,19 +391,33 @@ func (s *cascadeStreamSlot) run() {
 
 		t1 := time.Now()
 		rawResp, err := p.fetchUpstreamTrajectoryWithMaxAgeContext(s.ctx, cascadeID, port, token, maxAge)
-		if firstFetch && (err != nil || (rawResp != nil && len(rawResp.Trajectory.Steps) == 0)) && port > 0 && !strings.Contains(fmt.Sprint(err), errUpstreamTrajectoryTooLarge.Error()) {
-			defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
-				Stage:   "loading_trajectory",
-				Percent: 32,
-			})
-			if loadErr := p.LoadTrajectoryContext(s.ctx, cascadeID, port, token); loadErr == nil {
-				defaultTrajCache.trajCacheMu.Lock()
-				delete(defaultTrajCache.trajCache, cascadeID)
-				defaultTrajCache.trajCacheMu.Unlock()
-				trajFlights.forget(cascadeID)
-				if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(s.ctx, cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
-					rawResp = retryResp
-					err = nil
+		if (firstFetch || errors.Is(err, ErrUpstreamCascadeNotFound)) &&
+			(err != nil || (rawResp != nil && len(rawResp.Trajectory.Steps) == 0)) &&
+			port > 0 &&
+			!errors.Is(err, errUpstreamTrajectoryTooLarge) {
+			if p.IsCloudCascade(cascadeID) {
+				if errors.Is(err, ErrUpstreamCascadeNotFound) {
+					p.maybeEvictNotFoundCascade(cascadeID)
+				}
+			} else {
+				if firstFetch {
+					defaultTrajectoryProgressHub.publish(cascadeID, TrajectoryFetchProgress{
+						Stage:   "loading_trajectory",
+						Percent: 32,
+					})
+				}
+				loadErr := p.LoadTrajectoryContext(s.ctx, cascadeID, port, token)
+				if loadErr == nil {
+					defaultTrajCache.trajCacheMu.Lock()
+					delete(defaultTrajCache.trajCache, cascadeID)
+					defaultTrajCache.trajCacheMu.Unlock()
+					trajFlights.forget(cascadeID)
+					if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(s.ctx, cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
+						rawResp = retryResp
+						err = nil
+					}
+				} else if errors.Is(err, ErrUpstreamCascadeNotFound) && errors.Is(loadErr, ErrUpstreamCascadeNotFound) {
+					p.maybeEvictNotFoundCascade(cascadeID)
 				}
 			}
 		}
@@ -428,7 +441,7 @@ func (s *cascadeStreamSlot) run() {
 				fallbackTitle:    s.initialTitle,
 			})
 			backoff := streamFirstFetchErrBackoff
-			if firstFetchErrCount >= 6 {
+			if errors.Is(err, ErrUpstreamCascadeNotFound) || firstFetchErrCount >= 6 {
 				backoff = streamFirstFetchErrBackoffHeavy
 			} else if firstFetchErrCount >= 3 {
 				backoff = streamFirstFetchErrBackoffMid

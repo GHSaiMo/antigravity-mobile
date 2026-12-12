@@ -11,6 +11,7 @@ import (
 	"math"
 	"net/http"
 	"os"
+	"path/filepath"
 	"sort"
 	"strconv"
 	"strings"
@@ -70,6 +71,92 @@ func (p *Proxy) CancelCascadeStepContext(ctx context.Context, cascadeID string, 
 	drainResponseBody(resp.Body)
 
 	return nil
+}
+
+// ErrUpstreamCascadeNotFound indicates upstream confirmed that a cascade/trajectory no longer exists.
+var ErrUpstreamCascadeNotFound = errors.New("upstream cascade not found")
+
+type upstreamNotFoundError struct {
+	msg string
+}
+
+func (e *upstreamNotFoundError) Error() string { return e.msg }
+func (e *upstreamNotFoundError) Unwrap() error { return ErrUpstreamCascadeNotFound }
+
+// isUpstreamNotFoundResponse reports whether an upstream HTTP error response definitively signals
+// that the requested cascade trajectory does not exist (as opposed to transient 5xx/timeouts or
+// a missing HTTP route returning generic "404 page not found").
+func isUpstreamNotFoundResponse(statusCode int, body []byte) bool {
+	if statusCode < 400 {
+		return false
+	}
+	trimmed := bytes.TrimSpace(body)
+	if len(trimmed) == 0 {
+		return false
+	}
+	if len(trimmed) > 4096 {
+		trimmed = trimmed[:4096]
+	}
+	if trimmed[0] == '{' {
+		var obj struct {
+			Code    string `json:"code"`
+			Message string `json:"message"`
+			Error   string `json:"error"`
+		}
+		if json.Unmarshal(trimmed, &obj) == nil {
+			if strings.EqualFold(strings.TrimSpace(obj.Code), "not_found") {
+				return true
+			}
+			lower := strings.ToLower(obj.Message + " " + obj.Error)
+			if strings.Contains(lower, "cascade not found") ||
+				strings.Contains(lower, "trajectory not found") ||
+				strings.Contains(lower, "conversation not found") ||
+				strings.Contains(lower, "cascade does not exist") ||
+				strings.Contains(lower, "trajectory does not exist") ||
+				strings.Contains(lower, "conversation does not exist") ||
+				strings.Contains(lower, "trajectory has been deleted") ||
+				strings.Contains(lower, "no such file or directory") {
+				return true
+			}
+		}
+	}
+	lower := strings.ToLower(string(trimmed))
+	return strings.Contains(lower, `"not_found"`) ||
+		strings.Contains(lower, "cascade not found") ||
+		strings.Contains(lower, "trajectory not found") ||
+		strings.Contains(lower, "conversation not found") ||
+		strings.Contains(lower, "cascade does not exist") ||
+		strings.Contains(lower, "trajectory does not exist") ||
+		strings.Contains(lower, "conversation does not exist") ||
+		strings.Contains(lower, "trajectory has been deleted") ||
+		strings.Contains(lower, "no such file or directory")
+}
+
+func (p *Proxy) hasLocalConversationDiskFile(cascadeID string) bool {
+	if p == nil || !cascadeIDRe.MatchString(cascadeID) {
+		return false
+	}
+	for _, agDir := range p.antigravityHomeCandidates() {
+		convDir := filepath.Join(agDir, "conversations")
+		for _, ext := range []string{".db", ".pb"} {
+			if fi, err := os.Stat(filepath.Join(convDir, cascadeID+ext)); err == nil && !fi.IsDir() && fi.Size() > 0 {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// maybeEvictNotFoundCascade self-heals stale summaries/badges when upstream confirms a cascade
+// no longer exists (e.g. a transient session created and deleted externally by raft.build).
+func (p *Proxy) maybeEvictNotFoundCascade(cascadeID string) {
+	if p == nil || cascadeID == "" || isCascadeRecentlyMutated(cascadeID) {
+		return
+	}
+	if !p.IsCloudCascade(cascadeID) && p.hasLocalConversationDiskFile(cascadeID) {
+		return
+	}
+	p.evictExternallyDeletedCascades([]string{cascadeID}, true)
 }
 
 func (p *Proxy) fetchUpstreamTrajectory(cascadeID string, port int, token string) (*upstreamTrajectoryResp, error) {
@@ -160,7 +247,8 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 		if ctx != nil && ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if loadErr := p.LoadTrajectoryContext(ctx, cascadeID, port, token); loadErr == nil {
+		loadErr := p.LoadTrajectoryContext(ctx, cascadeID, port, token)
+		if loadErr == nil {
 			tc.trajCacheMu.Lock()
 			delete(tc.trajCache, cascadeID)
 			tc.trajCacheMu.Unlock()
@@ -168,7 +256,11 @@ func (p *Proxy) fetchUpstreamTrajectoryWithContext(ctx context.Context, cascadeI
 			if retryResp, retryErr := p.fetchUpstreamTrajectoryWithMaxAgeContext(ctx, cascadeID, port, token, 0); retryErr == nil && retryResp != nil {
 				return retryResp, nil
 			}
+		} else if errors.Is(err, ErrUpstreamCascadeNotFound) && errors.Is(loadErr, ErrUpstreamCascadeNotFound) {
+			p.maybeEvictNotFoundCascade(cascadeID)
 		}
+	} else if err != nil && p.IsCloudCascade(cascadeID) && errors.Is(err, ErrUpstreamCascadeNotFound) {
+		p.maybeEvictNotFoundCascade(cascadeID)
 	}
 	return resp, err
 }
@@ -298,7 +390,11 @@ func (p *Proxy) LoadTrajectoryContext(ctx context.Context, cascadeID string, por
 
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return fmt.Errorf("upstream LoadTrajectory returned %d: %s", resp.StatusCode, string(b))
+		msg := fmt.Sprintf("upstream LoadTrajectory returned %d: %s", resp.StatusCode, string(b))
+		if isUpstreamNotFoundResponse(resp.StatusCode, b) {
+			return &upstreamNotFoundError{msg: msg}
+		}
+		return errors.New(msg)
 	}
 	drainResponseBody(resp.Body)
 
@@ -1120,7 +1216,11 @@ func (p *Proxy) fetchUpstreamConversationMetadata(
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4096))
-		return nil, fmt.Errorf("GetConversationMetadata returned %d: %s", resp.StatusCode, string(b))
+		msg := fmt.Sprintf("GetConversationMetadata returned %d: %s", resp.StatusCode, string(b))
+		if isUpstreamNotFoundResponse(resp.StatusCode, b) {
+			return nil, &upstreamNotFoundError{msg: msg}
+		}
+		return nil, errors.New(msg)
 	}
 	var out upstreamConversationMetadataResp
 	if err := json.NewDecoder(io.LimitReader(resp.Body, 1024*1024)).Decode(&out); err != nil {
@@ -1328,6 +1428,7 @@ func (p *Proxy) fetchCloudTrajectoryFallback(
 		defaultTrajCache.trajCacheMu.Unlock()
 	}
 
+	ClearExternallyEvictedCascade(cascadeID)
 	return &data, nil
 }
 
@@ -1541,7 +1642,11 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 			p.NoteCloudCascade(cascadeID, "")
 			return p.fetchCloudTrajectoryFallback(ctx, cascadeID, port, token, maxBytes, rawCacheLimit, gen)
 		}
-		return nil, fmt.Errorf("upstream returned %d: %s", resp.StatusCode, string(b))
+		msg := fmt.Sprintf("upstream returned %d: %s", resp.StatusCode, string(b))
+		if isUpstreamNotFoundResponse(resp.StatusCode, b) {
+			return nil, &upstreamNotFoundError{msg: msg}
+		}
+		return nil, errors.New(msg)
 	}
 
 	var reader io.Reader = resp.Body
@@ -1663,6 +1768,7 @@ func (p *Proxy) fetchUpstreamTrajectoryUncached(ctx context.Context, cascadeID s
 		defaultTrajCache.trajCacheMu.Unlock()
 	}
 
+	ClearExternallyEvictedCascade(cascadeID)
 	return &data, nil
 }
 
@@ -1777,7 +1883,11 @@ func (p *Proxy) fetchUpstreamTrajectoryStepsPage(
 
 	if resp.StatusCode != http.StatusOK {
 		b, _ := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
-		return nil, fmt.Errorf("GetCascadeTrajectorySteps(offset=%d) returned %d: %s", stepOffset, resp.StatusCode, string(b))
+		msg := fmt.Sprintf("GetCascadeTrajectorySteps(offset=%d) returned %d: %s", stepOffset, resp.StatusCode, string(b))
+		if isUpstreamNotFoundResponse(resp.StatusCode, b) {
+			return nil, &upstreamNotFoundError{msg: msg}
+		}
+		return nil, errors.New(msg)
 	}
 
 	var reader io.Reader = resp.Body
@@ -2071,7 +2181,9 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 		}
 	}
 
-	filterDeletedZombieSummariesForDir(summaries, p.resolveAntigravitySubPath("conversations"))
+	if zombies := filterDeletedZombieSummariesForDir(summaries, p.resolveAntigravitySubPath("conversations")); len(zombies) > 0 {
+		p.evictExternallyDeletedCascades(zombies, true)
+	}
 
 	rawStatuses := make(map[string]string, len(summaries))
 	rawBusy := make(map[string]bool, len(summaries))
@@ -2080,7 +2192,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	subagentParents := make(map[string]string)
 	subagentRoots := make(map[string]string)
 	for id, s := range summaries {
-		if s == nil || IsDeletedCascade(id) {
+		if s == nil || IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
 		cs := parsedEntries[id]
@@ -2152,7 +2264,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			}
 			visited[next] = true
 			if !subagentIDs[next] {
-				if _, exists := summaries[next]; exists && !IsDeletedCascade(next) {
+				if _, exists := summaries[next]; exists && !IsCascadeDeletedOrEvicted(next) {
 					return next
 				}
 				break
@@ -2160,7 +2272,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 			cur = next
 		}
 		if root := subagentRoots[id]; root != "" && !subagentIDs[root] {
-			if _, exists := summaries[root]; exists && !IsDeletedCascade(root) {
+			if _, exists := summaries[root]; exists && !IsCascadeDeletedOrEvicted(root) {
 				return root
 			}
 		}
@@ -2174,7 +2286,7 @@ func (p *Proxy) FetchWatcherCascadeSnapshot(maxAge time.Duration, now time.Time)
 	// Filter out internal subagent sessions while tracking parents of actively running
 	// OR waiting-with-background-work subagents (e.g. Swarm workers holding E2E/build commands or timers).
 	for id, s := range summaries {
-		if IsDeletedCascade(id) {
+		if IsCascadeDeletedOrEvicted(id) {
 			delete(summaries, id)
 			continue
 		}

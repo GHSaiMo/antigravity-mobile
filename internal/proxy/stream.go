@@ -4,6 +4,7 @@ import (
 	"compress/flate"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -1017,11 +1018,19 @@ func (p *Proxy) HandleCascadeSteps(w http.ResponseWriter, r *http.Request) {
 
 	rawResp, err := p.fetchUpstreamTrajectory(cascadeID, port, token)
 	if err != nil {
+		statusCode := http.StatusBadGateway
+		if errors.Is(err, ErrUpstreamCascadeNotFound) {
+			statusCode = http.StatusNotFound
+		}
 		errBytes, _ := json.Marshal(map[string]string{"error": err.Error()})
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		annotateUpstreamErrorHeader(w.Header(), http.StatusBadGateway, errBytes)
+		if statusCode == http.StatusNotFound {
+			w.Header().Set(HeaderMgyError, ErrCodeUpstreamNotFound)
+		} else {
+			annotateUpstreamErrorHeader(w.Header(), statusCode, errBytes)
+		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(errBytes)))
-		w.WriteHeader(http.StatusBadGateway)
+		w.WriteHeader(statusCode)
 		_, _ = w.Write(errBytes)
 		return
 	}

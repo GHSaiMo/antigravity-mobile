@@ -604,6 +604,7 @@ type reactiveSummariesHub struct {
 	cancel           context.CancelFunc
 	entries          map[string]json.RawMessage
 	entriesByBackend map[string]map[string]json.RawMessage
+	gatOnlyIDs       map[string]struct{}
 	cloudIDs         map[string]string
 	remoteAvailable  map[string]bool
 }
@@ -746,6 +747,7 @@ func (h *reactiveSummariesHub) resetStateLocked() {
 	h.unsupported = false
 	h.entries = nil
 	h.entriesByBackend = nil
+	h.gatOnlyIDs = nil
 	h.cloudIDs = nil
 	h.remoteAvailable = nil
 	if h.readyCh != nil {
@@ -913,25 +915,42 @@ func (h *reactiveSummariesHub) LookupEntry(id string) (json.RawMessage, bool) {
 // DeleteEntry proactively removes a deleted cascade from the cached summaries map so an immediate
 // list refresh cannot resurrect it before the reactive null-tombstone frame arrives.
 func (h *reactiveSummariesHub) DeleteEntry(id string) {
+	_ = h.deleteEntryReported(id)
+}
+
+func (h *reactiveSummariesHub) deleteEntryReported(id string) bool {
 	if id == "" {
-		return
+		return false
 	}
+	removed := false
 	h.mu.Lock()
 	if h.entries != nil {
-		delete(h.entries, id)
+		if _, ok := h.entries[id]; ok {
+			delete(h.entries, id)
+			removed = true
+		}
 	}
 	for _, m := range h.entriesByBackend {
-		delete(m, id)
+		if _, ok := m[id]; ok {
+			delete(m, id)
+			removed = true
+		}
+	}
+	if h.gatOnlyIDs != nil {
+		delete(h.gatOnlyIDs, id)
 	}
 	if h.cloudIDs != nil {
 		delete(h.cloudIDs, id)
 	}
 	h.mu.Unlock()
+	return removed
 }
 
 // PromoteFresherLocalEntries merges strictly fresher GetAllCascadeTrajectories summaries back into
 // the local backend map so LookupSummaryRaw and subsequent snapshots stay up to date when
 // JetboxSubscribeToSummaries lags or misses an external update (e.g. scheduled tasks or /schedule).
+// Entries inserted solely from GetAllCascadeTrajectories (absent from JetboxSubscribeToSummaries)
+// are tracked in gatOnlyIDs so subsequent reconciles prune them once they disappear from GAT.
 func (h *reactiveSummariesHub) PromoteFresherLocalEntries(port int, updates map[string]json.RawMessage) {
 	if port <= 0 || len(updates) == 0 {
 		return
@@ -951,7 +970,7 @@ func (h *reactiveSummariesHub) PromoteFresherLocalEntries(port int, updates map[
 	}
 	changed := false
 	for id, raw := range updates {
-		if id == "" || len(raw) == 0 || IsDeletedCascade(id) {
+		if id == "" || len(raw) == 0 || IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
 		cur, exists := localMap[id]
@@ -959,12 +978,49 @@ func (h *reactiveSummariesHub) PromoteFresherLocalEntries(port int, updates map[
 			cp := make(json.RawMessage, len(raw))
 			copy(cp, raw)
 			localMap[id] = cp
+			if !exists {
+				if h.gatOnlyIDs == nil {
+					h.gatOnlyIDs = make(map[string]struct{})
+				}
+				h.gatOnlyIDs[id] = struct{}{}
+			}
 			changed = true
 		}
 	}
 	if changed {
 		h.rebuildMergedEntriesLocked()
 	}
+}
+
+// PruneMissingGATOnlyEntries removes local entries that were originally injected solely from
+// GetAllCascadeTrajectories (never delivered by JetboxSubscribeToSummaries) once they are no
+// longer present in a fresh GetAllCascadeTrajectories response (e.g. transient sessions created
+// and deleted by external orchestrators like raft.build, or ephemeral /btw branches).
+func (h *reactiveSummariesHub) PruneMissingGATOnlyEntries(port int, liveGAT map[string]json.RawMessage) []string {
+	if port <= 0 {
+		return nil
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.port != port || !h.ready || len(h.gatOnlyIDs) == 0 {
+		return nil
+	}
+	localMap := h.entriesByBackend[backendTypeLocal]
+	var pruned []string
+	for id := range h.gatOnlyIDs {
+		if _, alive := liveGAT[id]; alive {
+			continue
+		}
+		delete(h.gatOnlyIDs, id)
+		if localMap != nil {
+			delete(localMap, id)
+		}
+		pruned = append(pruned, id)
+	}
+	if len(pruned) > 0 {
+		h.rebuildMergedEntriesLocked()
+	}
+	return pruned
 }
 
 func (h *reactiveSummariesHub) Acquire(p *Proxy) (<-chan struct{}, func()) {
@@ -1188,11 +1244,30 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 			burstTimer = nil
 		}
 		var snapCopy map[string]json.RawMessage
+		var prevLocalIDs []string
 		committed := false
 		h.mu.Lock()
 		if h.port == port && h.runGen == gen {
 			if h.entriesByBackend == nil {
 				h.entriesByBackend = make(map[string]map[string]json.RawMessage)
+			}
+			if h.gatOnlyIDs != nil {
+				for id := range staging {
+					delete(h.gatOnlyIDs, id)
+				}
+			}
+			for oldID, oldRaw := range h.entriesByBackend[backendTypeLocal] {
+				if _, kept := staging[oldID]; kept {
+					continue
+				}
+				if h.gatOnlyIDs != nil {
+					if _, isGATOnly := h.gatOnlyIDs[oldID]; isGATOnly && !IsCascadeDeletedOrEvicted(oldID) && isSideQuestionRawSummary(oldID, oldRaw) {
+						staging[oldID] = oldRaw
+						continue
+					}
+					delete(h.gatOnlyIDs, oldID)
+				}
+				prevLocalIDs = append(prevLocalIDs, oldID)
 			}
 			h.entriesByBackend[backendTypeLocal] = staging
 			merged := h.rebuildMergedEntriesLocked()
@@ -1205,8 +1280,23 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		}
 		h.mu.Unlock()
 		if committed {
+			for id := range staging {
+				ClearExternallyEvictedCascade(id)
+			}
+			if len(prevLocalIDs) > 0 {
+				p.purgeExternallyDeletedCascadeCaches(prevLocalIDs)
+			}
 			if len(snapCopy) > 0 {
-				p.applyReactiveSummarySnapshot(port, token, snapCopy)
+				p.applyReactiveSummarySnapshotWithAuth(port, token, snapCopy, true)
+			} else if len(prevLocalIDs) > 0 {
+				if removedAny, observedSig, hasSig := p.removeCascadesFromAllTrajectories(port, token, prevLocalIDs); removedAny {
+					p.invalidateEnrichedListCache()
+					if hasSig {
+						p.observeListSignature(context.Background(), observedSig)
+					} else {
+						p.events.requestCheck()
+					}
+				}
 			}
 			h.broadcast()
 		}
@@ -1236,20 +1326,24 @@ func (h *reactiveSummariesHub) streamSummariesOnce(ctx context.Context, p *Proxy
 		}
 
 		var env struct {
-			Updates map[string]json.RawMessage `json:"updates"`
-			Deletes []string                   `json:"deletes"`
+			Updates    map[string]json.RawMessage `json:"updates"`
+			Deletes    []string                   `json:"deletes"`
+			RemovedIDs []string                   `json:"removedIds"`
+			DeletedIDs []string                   `json:"deletedIds"`
 		}
 		if err := json.Unmarshal(body, &env); err != nil {
 			continue
 		}
-		for _, delID := range env.Deletes {
-			if delID == "" {
-				continue
+		for _, delList := range [][]string{env.Deletes, env.RemovedIDs, env.DeletedIDs} {
+			for _, delID := range delList {
+				if delID == "" {
+					continue
+				}
+				if env.Updates == nil {
+					env.Updates = make(map[string]json.RawMessage)
+				}
+				env.Updates[delID] = json.RawMessage("null")
 			}
-			if env.Updates == nil {
-				env.Updates = make(map[string]json.RawMessage)
-			}
-			env.Updates[delID] = json.RawMessage("null")
 		}
 		frames++
 		if frames == 1 {
@@ -1514,29 +1608,20 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 		h.mu.Unlock()
 		if genMatched && (stagingLen > 0 || len(prevRemoteIDs) > 0) {
 			if len(prevRemoteIDs) > 0 {
-				s := &p.allTrajectories
-				deletedAny := false
-				s.mu.Lock()
-				if s.entries != nil && s.port == port && s.token == token {
-					for _, oldID := range prevRemoteIDs {
-						if _, exists := s.entries[oldID]; exists {
-							delete(s.entries, oldID)
-							deletedAny = true
+				p.purgeExternallyDeletedCascadeCaches(prevRemoteIDs)
+				if deletedAny, observedSig, hasSig := p.removeCascadesFromAllTrajectories(port, token, prevRemoteIDs); deletedAny {
+					p.invalidateEnrichedListCache()
+					if len(mergedSnap) == 0 {
+						if hasSig {
+							p.observeListSignature(context.Background(), observedSig)
+						} else {
+							p.events.requestCheck()
 						}
 					}
-					if deletedAny {
-						s.body = nil
-						s.parsed = buildTrajectoriesIndexFromMap(s.entries)
-						s.gen++
-					}
-				}
-				s.mu.Unlock()
-				if deletedAny {
-					p.invalidateEnrichedListCache()
 				}
 			}
 			if len(mergedSnap) > 0 {
-				p.applyReactiveSummarySnapshot(port, token, mergedSnap)
+				p.applyReactiveSummarySnapshotWithAuth(port, token, mergedSnap, false)
 			}
 			h.broadcast()
 		}
@@ -1568,20 +1653,24 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 		}
 
 		var env struct {
-			Updates map[string]json.RawMessage `json:"updates"`
-			Deletes []string                   `json:"deletes"`
+			Updates    map[string]json.RawMessage `json:"updates"`
+			Deletes    []string                   `json:"deletes"`
+			RemovedIDs []string                   `json:"removedIds"`
+			DeletedIDs []string                   `json:"deletedIds"`
 		}
 		if err := json.Unmarshal(body, &env); err != nil {
 			continue
 		}
-		for _, delID := range env.Deletes {
-			if delID == "" {
-				continue
+		for _, delList := range [][]string{env.Deletes, env.RemovedIDs, env.DeletedIDs} {
+			for _, delID := range delList {
+				if delID == "" {
+					continue
+				}
+				if env.Updates == nil {
+					env.Updates = make(map[string]json.RawMessage)
+				}
+				env.Updates[delID] = json.RawMessage("null")
 			}
-			if env.Updates == nil {
-				env.Updates = make(map[string]json.RawMessage)
-			}
-			env.Updates[delID] = json.RawMessage("null")
 		}
 		frames++
 		if frames == 1 {
@@ -1663,11 +1752,154 @@ func (h *reactiveSummariesHub) streamRemoteSummariesOnce(ctx context.Context, p 
 	}
 }
 
+// isSideQuestionRawSummary reports whether a raw summary JSON belongs to an ephemeral /btw
+// side-question branch (which upstream JetboxSubscribeToSummaries intentionally omits).
+func isSideQuestionRawSummary(id string, raw json.RawMessage) bool {
+	if defaultBtwTracker.isSideQuestion(id) {
+		return true
+	}
+	if len(raw) == 0 {
+		return false
+	}
+	return bytes.Contains(raw, []byte("CORTEX_TRAJECTORY_TYPE_SIDE_QUESTION")) ||
+		bytes.Contains(raw, []byte(`"isSideQuestion":true`)) ||
+		bytes.Contains(raw, []byte(`"isSideQuestion": true`))
+}
+
+// purgeExternallyDeletedCascadeCaches clears all per-cascade derived caches (persisted yellow
+// needsInput enrichment, hot trajectory cache, cached titles, attention dismissals, revert epoch,
+// managed queue state, subagent links, live translations, side-question & draft state) without
+// touching any local conversation files on disk.
+func (p *Proxy) purgeExternallyDeletedCascadeCaches(ids []string) bool {
+	if len(ids) == 0 {
+		return false
+	}
+	hadEnrichment := false
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if defaultSummaryEnrichment.InvalidateReported(id) {
+			hadEnrichment = true
+		}
+		purgeCascadeAuxiliaryCaches(id)
+		ClearTrajectoryCache(id)
+		ClearAttentionDismissed(id, "all")
+		ClearCascadeRevertEpoch(id)
+		ClearManagedQueueStateForCascade(id)
+		clearSubagentLinksForCascade(id)
+		if p != nil {
+			p.liveTextTranslator.PurgeCascade(id)
+			p.notifySideQuestionDeleted(id)
+			p.MarkDraftDeletedForCascade(id)
+		}
+	}
+	rawSummaryParsedMu.Lock()
+	for _, id := range ids {
+		if id != "" {
+			delete(rawSummaryParsedCache, id)
+		}
+	}
+	rawSummaryParsedMu.Unlock()
+	return hadEnrichment
+}
+
+func (p *Proxy) removeCascadesFromAllTrajectories(port int, token string, ids []string) (bool, uint64, bool) {
+	if p == nil || len(ids) == 0 {
+		return false, 0, false
+	}
+	s := &p.allTrajectories
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.entries == nil {
+		return false, 0, false
+	}
+	if port > 0 && (s.port != port || s.token != token) {
+		return false, 0, false
+	}
+	removed := make([]string, 0, len(ids))
+	for _, id := range ids {
+		if id == "" {
+			continue
+		}
+		if _, exists := s.entries[id]; exists {
+			delete(s.entries, id)
+			removed = append(removed, id)
+		}
+	}
+	if len(removed) == 0 {
+		return false, 0, false
+	}
+	s.body = nil
+	if s.parsed != nil {
+		s.parsed = s.parsed.cloneWithDelta(nil, nil, nil, removed)
+	} else {
+		s.parsed = buildTrajectoriesIndexFromMap(s.entries)
+	}
+	s.gen++
+	sig, ok := s.parsed.computeListSignature()
+	return true, sig, ok
+}
+
+// evictExternallyDeletedCascades reconciles gateway state when one or more cascades are confirmed
+// deleted outside Multigravity (e.g. by desktop Antigravity or a third-party orchestrator like
+// raft.build): removes them from summariesHub and allTrajectories, purges persisted enrichment
+// (clearing stale yellow action/unread badges), records a short external-eviction guard against
+// lagging GetAllCascadeTrajectories RAM zombies, and optionally pushes summaries_delta removals.
+func (p *Proxy) evictExternallyDeletedCascades(ids []string, notifyEvents bool) bool {
+	if p == nil || len(ids) == 0 {
+		return false
+	}
+	dedup := make([]string, 0, len(ids))
+	seen := make(map[string]struct{}, len(ids))
+	for _, id := range ids {
+		id = strings.TrimSpace(id)
+		if id == "" {
+			continue
+		}
+		if _, dup := seen[id]; dup {
+			continue
+		}
+		seen[id] = struct{}{}
+		dedup = append(dedup, id)
+	}
+	if len(dedup) == 0 {
+		return false
+	}
+
+	evictedFromHub := false
+	for _, id := range dedup {
+		RecordExternallyEvictedCascade(id)
+		if p.summariesHub.deleteEntryReported(id) {
+			evictedFromHub = true
+		}
+	}
+	hadEnrichment := p.purgeExternallyDeletedCascadeCaches(dedup)
+	removedFromSnap, observedSig, hasSig := p.removeCascadesFromAllTrajectories(0, "", dedup)
+	evictedAny := evictedFromHub || removedFromSnap || hadEnrichment
+
+	if evictedAny {
+		p.invalidateEnrichedListCache()
+		if notifyEvents {
+			if hasSig {
+				p.observeListSignature(context.Background(), observedSig)
+			} else {
+				p.notifyEnrichedListChanged()
+			}
+		}
+	}
+	return evictedAny
+}
+
 // applyReactiveSummarySnapshot atomically refreshes an already-warm p.allTrajectories snapshot
 // after a completed initial JetboxSubscribeToSummaries burst without intermediate partial storms.
 // On cold start (when s.entries is nil or a flight is already merging Jetbox + GetAllCascadeTrajectories),
 // it leaves s untouched so the merged snapshot preserves /btw side-question entries too.
 func (p *Proxy) applyReactiveSummarySnapshot(port int, token string, snapshot map[string]json.RawMessage) {
+	p.applyReactiveSummarySnapshotWithAuth(port, token, snapshot, true)
+}
+
+func (p *Proxy) applyReactiveSummarySnapshotWithAuth(port int, token string, snapshot map[string]json.RawMessage, localAuthoritative bool) {
 	if len(snapshot) == 0 {
 		return
 	}
@@ -1676,21 +1908,33 @@ func (p *Proxy) applyReactiveSummarySnapshot(port int, token string, snapshot ma
 	var (
 		observedSig uint64
 		hasSig      bool
+		droppedIDs  []string
 	)
 	if s.flight == nil && s.entries != nil && s.port == port && s.token == token {
 		merged := snapshot
 		added := false
 		for id, raw := range s.entries {
-			if _, exists := merged[id]; !exists && !IsDeletedCascade(id) {
-				if !added {
-					merged = make(map[string]json.RawMessage, len(snapshot)+4)
-					for k, v := range snapshot {
-						merged[k] = v
-					}
-					added = true
-				}
-				merged[id] = raw
+			if _, exists := merged[id]; exists {
+				continue
 			}
+			if IsCascadeDeletedOrEvicted(id) {
+				droppedIDs = append(droppedIDs, id)
+				continue
+			}
+			if localAuthoritative && !isSideQuestionRawSummary(id, raw) {
+				// Authoritative local Jetbox full-burst snapshot omitted this normal session:
+				// it was deleted externally, so do not resurrect it from stale s.entries.
+				droppedIDs = append(droppedIDs, id)
+				continue
+			}
+			if !added {
+				merged = make(map[string]json.RawMessage, len(snapshot)+4)
+				for k, v := range snapshot {
+					merged[k] = v
+				}
+				added = true
+			}
+			merged[id] = raw
 		}
 		parsed := buildTrajectoriesIndexFromMap(merged)
 		s.entries = merged
@@ -1702,6 +1946,9 @@ func (p *Proxy) applyReactiveSummarySnapshot(port int, token string, snapshot ma
 	}
 	s.mu.Unlock()
 
+	if len(droppedIDs) > 0 {
+		p.purgeExternallyDeletedCascadeCaches(droppedIDs)
+	}
 	p.invalidateEnrichedListCache()
 	if hasSig {
 		p.observeListSignature(context.Background(), observedSig)
@@ -1766,12 +2013,18 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 	}
 	for _, id := range removed {
 		delete(bm, id)
+		if h.gatOnlyIDs != nil {
+			delete(h.gatOnlyIDs, id)
+		}
 		if isCloudBackendType(backend) && h.cloudIDs != nil && h.cloudIDs[id] == backend {
 			delete(h.cloudIDs, id)
 		}
 	}
 	for id, cp := range deltaRaw {
 		bm[id] = cp
+		if h.gatOnlyIDs != nil {
+			delete(h.gatOnlyIDs, id)
+		}
 		if isCloudBackendType(backend) {
 			if h.cloudIDs == nil {
 				h.cloudIDs = make(map[string]string)
@@ -1794,6 +2047,15 @@ func (p *Proxy) applyReactiveSummaryUpdatesForBackendGen(port int, token, backen
 		if stale {
 			return false
 		}
+	}
+	for id := range deltaRaw {
+		ClearExternallyEvictedCascade(id)
+	}
+	if len(removed) > 0 {
+		for _, id := range removed {
+			RecordExternallyEvictedCascade(id)
+		}
+		p.purgeExternallyDeletedCascadeCaches(removed)
 	}
 	if len(deltaRaw) > 0 || len(removed) > 0 {
 		p.invalidateEnrichedListCache()

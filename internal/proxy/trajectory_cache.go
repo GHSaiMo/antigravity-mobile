@@ -151,6 +151,7 @@ type TrajectoryCache struct {
 	syncingDone      chan struct{}
 
 	deletedCascades   map[string]time.Time
+	externallyEvicted map[string]time.Time
 	deletedCascadesMu sync.RWMutex
 
 	// metadataCache caches .metadata.json requestFeedback results (TTL: 10s) to avoid
@@ -179,6 +180,7 @@ func NewTrajectoryCache() *TrajectoryCache {
 		cascadeModels:         make(map[string]string),
 		loadedCascades:        make(map[string]bool),
 		deletedCascades:       make(map[string]time.Time),
+		externallyEvicted:     make(map[string]time.Time),
 		metadataCache:         make(map[string]*metadataCacheEntry),
 		annotationFieldsCache: make(map[string]*annotationFieldsCacheEntry),
 		annotationDirIndex:    make(map[string]*annotationDirIndexEntry),
@@ -315,8 +317,14 @@ func getCachedCascadeScheduled(cascadeID string) (bool, bool) {
 // maxDeletedCascades is the upper bound on in-memory deletion tombstones.
 const maxDeletedCascades = 1024
 
-// RecordDeletedCascade marks a cascade as recently deleted with a TTL.
-func RecordDeletedCascade(cascadeID string) {
+// externallyEvictedCascadeTTL bounds how long a cascade evicted due to an external deletion
+// (e.g. deleted by desktop Antigravity or a third-party orchestrator like raft.build) is
+// suppressed from stale GetAllCascadeTrajectories RAM zombies. Unlike user-initiated mgy deletes
+// (10m hard tombstone), external evictions are cleared immediately if upstream emits a fresh live
+// JetboxSubscribeToSummaries entry or serves a 200 OK trajectory for that ID.
+var externallyEvictedCascadeTTL = 2 * time.Minute
+
+func purgeCascadeAuxiliaryCaches(cascadeID string) {
 	if cascadeID == "" {
 		return
 	}
@@ -347,6 +355,14 @@ func RecordDeletedCascade(cascadeID string) {
 		delete(defaultTrajCache.cascadeConfigs, cascadeID)
 	}
 	defaultTrajCache.cascadeConfigsMu.Unlock()
+}
+
+// RecordDeletedCascade marks a cascade as recently deleted with a TTL.
+func RecordDeletedCascade(cascadeID string) {
+	if cascadeID == "" {
+		return
+	}
+	purgeCascadeAuxiliaryCaches(cascadeID)
 
 	defaultTrajCache.deletedCascadesMu.Lock()
 	defer defaultTrajCache.deletedCascadesMu.Unlock()
@@ -360,6 +376,81 @@ func RecordDeletedCascade(cascadeID string) {
 		}
 	}
 	defaultTrajCache.deletedCascades[cascadeID] = time.Now()
+}
+
+// RecordExternallyEvictedCascade temporarily suppresses a cascade that disappeared or returned
+// confirmed upstream NotFound after an external deletion so stale GetAllCascadeTrajectories RAM
+// zombies cannot re-promote it into summariesHub or client sidebars.
+func RecordExternallyEvictedCascade(cascadeID string) {
+	if cascadeID == "" {
+		return
+	}
+	defaultTrajCache.deletedCascadesMu.Lock()
+	defer defaultTrajCache.deletedCascadesMu.Unlock()
+	if defaultTrajCache.externallyEvicted == nil {
+		defaultTrajCache.externallyEvicted = make(map[string]time.Time)
+	}
+	now := time.Now()
+	ttl := externallyEvictedCascadeTTL
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
+	if len(defaultTrajCache.externallyEvicted) >= maxDeletedCascades {
+		cutoff := now.Add(-ttl)
+		for k, t := range defaultTrajCache.externallyEvicted {
+			if t.Before(cutoff) {
+				delete(defaultTrajCache.externallyEvicted, k)
+			}
+		}
+	}
+	defaultTrajCache.externallyEvicted[cascadeID] = now
+}
+
+// ClearExternallyEvictedCascade clears a short external-eviction guard when upstream confirms
+// the cascade is live again (e.g. a non-null JetboxSubscribeToSummaries update or 200 trajectory).
+func ClearExternallyEvictedCascade(cascadeID string) {
+	if cascadeID == "" {
+		return
+	}
+	defaultTrajCache.deletedCascadesMu.RLock()
+	_, exists := defaultTrajCache.externallyEvicted[cascadeID]
+	defaultTrajCache.deletedCascadesMu.RUnlock()
+	if !exists {
+		return
+	}
+	defaultTrajCache.deletedCascadesMu.Lock()
+	delete(defaultTrajCache.externallyEvicted, cascadeID)
+	defaultTrajCache.deletedCascadesMu.Unlock()
+}
+
+// IsExternallyEvictedCascade reports whether cascadeID is currently under a short external-eviction guard.
+func IsExternallyEvictedCascade(cascadeID string) bool {
+	if cascadeID == "" {
+		return false
+	}
+	defaultTrajCache.deletedCascadesMu.RLock()
+	evictedAt, exists := defaultTrajCache.externallyEvicted[cascadeID]
+	defaultTrajCache.deletedCascadesMu.RUnlock()
+	if !exists {
+		return false
+	}
+	ttl := externallyEvictedCascadeTTL
+	if ttl <= 0 {
+		ttl = 2 * time.Minute
+	}
+	if time.Since(evictedAt) < ttl {
+		return true
+	}
+	defaultTrajCache.deletedCascadesMu.Lock()
+	delete(defaultTrajCache.externallyEvicted, cascadeID)
+	defaultTrajCache.deletedCascadesMu.Unlock()
+	return false
+}
+
+// IsCascadeDeletedOrEvicted reports whether cascadeID should be hidden from conversation lists,
+// summary badges, and watcher alerts due to either an explicit mgy delete or a confirmed external deletion.
+func IsCascadeDeletedOrEvicted(cascadeID string) bool {
+	return IsDeletedCascade(cascadeID) || IsExternallyEvictedCascade(cascadeID)
 }
 
 // RemoveDeletedCascadeTombstone removes a tombstone if deletion failed upstream.

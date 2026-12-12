@@ -455,7 +455,7 @@ func (idx *allTrajectoriesParsed) computeListSignature() (uint64, bool) {
 	var buf [8]byte
 	h := fnv.New64a()
 	for _, id := range idx.sortedIDs {
-		if IsDeletedCascade(id) {
+		if IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
 		_, _ = h.Write([]byte(id))
@@ -825,23 +825,42 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 			var env struct {
 				TrajectorySummaries map[string]json.RawMessage `json:"trajectorySummaries"`
 			}
-			if json.Unmarshal(gatBody, &env) == nil && len(env.TrajectorySummaries) > 0 {
-				var promoted map[string]json.RawMessage
-				for id, raw := range env.TrajectorySummaries {
-					prev, exists := hubEntries[id]
-					if !exists || isCascadeRecentlyMutated(id) || isRawSummaryFresher(raw, prev) {
-						hubEntries[id] = raw
-						if !summaryJSONHasCloudFlag(prev) {
-							if promoted == nil {
-								promoted = make(map[string]json.RawMessage)
+			if json.Unmarshal(gatBody, &env) == nil {
+				if pruned := p.summariesHub.PruneMissingGATOnlyEntries(port, env.TrajectorySummaries); len(pruned) > 0 {
+					for _, pid := range pruned {
+						delete(hubEntries, pid)
+						RecordExternallyEvictedCascade(pid)
+					}
+					p.purgeExternallyDeletedCascadeCaches(pruned)
+					p.invalidateEnrichedListCache()
+				}
+				if len(env.TrajectorySummaries) > 0 {
+					var promoted map[string]json.RawMessage
+					for id, raw := range env.TrajectorySummaries {
+						if IsCascadeDeletedOrEvicted(id) {
+							delete(hubEntries, id)
+							continue
+						}
+						prev, exists := hubEntries[id]
+						if !exists || isCascadeRecentlyMutated(id) || isRawSummaryFresher(raw, prev) {
+							hubEntries[id] = raw
+							if !summaryJSONHasCloudFlag(prev) {
+								if promoted == nil {
+									promoted = make(map[string]json.RawMessage)
+								}
+								promoted[id] = raw
 							}
-							promoted[id] = raw
 						}
 					}
+					if len(promoted) > 0 {
+						p.summariesHub.PromoteFresherLocalEntries(port, promoted)
+					}
 				}
-				if len(promoted) > 0 {
-					p.summariesHub.PromoteFresherLocalEntries(port, promoted)
-				}
+			}
+		}
+		for id := range hubEntries {
+			if IsCascadeDeletedOrEvicted(id) {
+				delete(hubEntries, id)
 			}
 		}
 		return hubEntries, nil, nil
@@ -875,7 +894,7 @@ func (p *Proxy) fetchAllTrajectoriesComplete(ctx context.Context, port int, toke
 					}
 					added := false
 					for id, item := range localSummaries {
-						if _, exists := merged[id]; exists || IsDeletedCascade(id) {
+						if _, exists := merged[id]; exists || IsCascadeDeletedOrEvicted(id) {
 							continue
 						}
 						if b, merr := json.Marshal(item); merr == nil {
@@ -1024,7 +1043,9 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 			}
 		}
 	}
-	filterDeletedZombieSummariesForDir(summariesView, p.resolveAntigravitySubPath("conversations"))
+	if zombies := filterDeletedZombieSummariesForDir(summariesView, p.resolveAntigravitySubPath("conversations")); len(zombies) > 0 {
+		p.evictExternallyDeletedCascades(zombies, true)
+	}
 
 	now := time.Now()
 	// Build parent map for running/waiting subagent and Swarm propagation (including in-memory subagent links).
@@ -1118,7 +1139,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 	runningSubagentParents := make(map[string]bool)
 	waitingSubagentParents := make(map[string]bool)
 	for id, s := range summariesView {
-		if s == nil || IsDeletedCascade(id) {
+		if s == nil || IsCascadeDeletedOrEvicted(id) {
 			continue
 		}
 		if subagentIDs[id] || parentMap[id] != "" || isSubagentTrajectoryMap(s, id) {
@@ -1152,7 +1173,7 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 
 	out := &GatewaySummary{}
 	for id, rawS := range summariesView {
-		if rawS == nil || IsDeletedCascade(id) || subagentIDs[id] {
+		if rawS == nil || IsCascadeDeletedOrEvicted(id) || subagentIDs[id] {
 			continue
 		}
 		cs := parsedEntries[id]
@@ -1300,4 +1321,57 @@ func (p *Proxy) computeGatewaySummary(ctx context.Context, allowFetch bool) *Gat
 	}
 
 	return out
+}
+
+// sweepDeletedZombiesFromSnapshot checks the cached allTrajectories snapshot against the local
+// conversations/ directory using filterDeletedZombieSummariesForDir's safety invariants. When an
+// externally deleted session (e.g. created and deleted by raft.build) ages past deletedZombieGracePeriod
+// while still lingering in upstream RAM, evicting it here updates s.parsed so /gateway/events
+// pushes summaries_delta removals to connected sidebars without waiting for a manual refresh.
+func (p *Proxy) sweepDeletedZombiesFromSnapshot(port int, token string) (*allTrajectoriesParsed, bool) {
+	if p == nil || port == 0 {
+		return nil, false
+	}
+	convDir := p.resolveAntigravitySubPath("conversations")
+	if convDir == "" {
+		return nil, false
+	}
+	if _, ok := loadCachedDiskConvIDs(convDir); !ok {
+		return nil, false
+	}
+
+	s := &p.allTrajectories
+	s.mu.Lock()
+	if s.entries == nil || s.port != port || s.token != token || len(s.entries) == 0 {
+		s.mu.Unlock()
+		return nil, false
+	}
+	rawEntries := make(map[string]json.RawMessage, len(s.entries))
+	for k, v := range s.entries {
+		rawEntries[k] = v
+	}
+	var sigByID map[string]uint64
+	if s.parsed != nil {
+		sigByID = s.parsed.sigByID
+	}
+	s.mu.Unlock()
+
+	parsedEntries := decodeRawSummariesCached(rawEntries, sigByID)
+	if len(parsedEntries) == 0 {
+		return nil, false
+	}
+	view := make(map[string]map[string]interface{}, len(parsedEntries))
+	for id, cs := range parsedEntries {
+		view[id] = cs.data
+	}
+	zombies := filterDeletedZombieSummariesForDir(view, convDir)
+	if len(zombies) == 0 {
+		return nil, false
+	}
+	p.evictExternallyDeletedCascades(zombies, false)
+
+	s.mu.Lock()
+	updated := s.parsed
+	s.mu.Unlock()
+	return updated, updated != nil
 }
