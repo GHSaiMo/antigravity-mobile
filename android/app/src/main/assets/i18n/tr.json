@@ -3148,6 +3148,7 @@
   "状态筛选": "Durum Filtresi",
   "分支标签": "Dal Etiketi",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm, yazı tipi ölçeği ve dili ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin.",
+  "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Görünüm ve yazı tipi ölçeğini ayarlayın; Ana Ekran, Sohbet Görünümü ve Giriş ve Etkileşim seçeneklerini ayrı ayrı özelleştirin.",
   "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Ana ekranda kota çubuğuna uzun basarak Liste Gruplama, Durum Filtresi ve Dal Etiketi seçeneklerini hızla açıp kapatabilirsiniz.",
   "公网中继 24 小时流量已达上限": "Genel röle 24 saatlik trafik sınırına ulaşıldı",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Bu tünel veya çıkış IP'si için son 24 saatte ücretsiz genel röle üzerinden aktarılan veri, kötüye kullanım üst sınırına ulaştı. Düğümleri korumak için trafik geçici olarak sınırlandırıldı.",

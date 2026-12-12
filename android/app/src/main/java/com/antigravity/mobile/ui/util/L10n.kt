@@ -96,6 +96,23 @@ object L10n {
         }
     }
 
+    /** 跟随系统语言切换后在后台 IO 线程预热最新生效语种，避免主线程同步读 asset。 */
+    fun prewarmCurrentLangAsync() {
+        resolvedLangCache = null
+        val ctx = appContext ?: return
+        prewarmScope.launch {
+            if (!overrideDirScanned) {
+                scanOverrideDir(ctx)
+            }
+            val lang = currentLang
+            val code = assetCodeFor(lang) ?: return@launch
+            val hasOverride = code in overrideCodes
+            if (hasOverride || !loadedDicts.containsKey(lang)) {
+                loadDictFor(lang, forceReload = hasOverride)
+            }
+        }
+    }
+
     private fun scanOverrideDir(ctx: Context) {
         val found = runCatching {
             val dir = File(ctx.filesDir, "i18n")
@@ -282,14 +299,15 @@ object L10n {
                         ))
                 if (isHant) AppLang.ZH_HANT else AppLang.ZH
             }
-            lang.startsWith("ja") -> AppLang.JA
-            lang.startsWith("tr") -> AppLang.TR
-            lang.startsWith("vi") -> AppLang.VI
-            lang.startsWith("ko") -> AppLang.KO
-            lang.startsWith("pt") -> AppLang.PT_BR
-            lang.startsWith("ru") -> AppLang.RU
-            lang.startsWith("es") -> AppLang.ES
-            lang.startsWith("de") -> AppLang.DE
+            lang == "en" -> AppLang.EN
+            lang == "ja" -> AppLang.JA
+            lang == "tr" -> AppLang.TR
+            lang == "vi" -> AppLang.VI
+            lang == "ko" -> AppLang.KO
+            lang == "pt" -> AppLang.PT_BR
+            lang == "ru" -> AppLang.RU
+            lang == "es" -> AppLang.ES
+            lang == "de" -> AppLang.DE
             lang == "fr" -> AppLang.FR
             lang == "id" || lang == "in" -> AppLang.ID
             lang == "th" -> AppLang.TH

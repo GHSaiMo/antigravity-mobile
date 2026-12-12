@@ -2897,32 +2897,6 @@ private fun MainSettingsContent(
             if (anyCustomized) "自定义".loc else "默认".loc
         }
 
-        val currentAppLanguage by prefs.appLanguageFlow.collectAsState()
-        val languageOptions = remember(currentLang) {
-            listOf(
-                PickerMenuOption("system", "跟随系统".loc),
-                PickerMenuOption("zh", "简体中文"),
-                PickerMenuOption("zh-Hant", "繁體中文"),
-                PickerMenuOption("en", "English"),
-                PickerMenuOption("ja", "日本語"),
-                PickerMenuOption("tr", "Türkçe"),
-                PickerMenuOption("vi", "Tiếng Việt"),
-                PickerMenuOption("ko", "한국어"),
-                PickerMenuOption("pt-BR", "Português (Brasil)"),
-                PickerMenuOption("ru", "Русский"),
-                PickerMenuOption("es", "Español"),
-                PickerMenuOption("de", "Deutsch"),
-                PickerMenuOption("fr", "Français"),
-                PickerMenuOption("id", "Bahasa Indonesia"),
-                PickerMenuOption("th", "ภาษาไทย"),
-                PickerMenuOption("it", "Italiano"),
-                PickerMenuOption("pl", "Polski"),
-                PickerMenuOption("ar", "العربية"),
-                PickerMenuOption("uk", "Українська"),
-                PickerMenuOption("he", "עברית"),
-                PickerMenuOption("ms", "Bahasa Melayu")
-            )
-        }
         val fontScaleOptions = remember(currentLang) {
             listOf(
                 PickerMenuOption("compact", "紧凑 (90%)".loc),
@@ -2933,7 +2907,7 @@ private fun MainSettingsContent(
         }
         SettingsSection(
             title = "外观与界面".loc,
-            footer = "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。".loc
+            footer = "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -2953,23 +2927,6 @@ private fun MainSettingsContent(
                     selectedId = currentFontScale,
                     options = fontScaleOptions,
                     onSelect = { prefs.fontSizeScale = it }
-                )
-                HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
-                SettingsMenuPickerRow(
-                    label = "语言".loc,
-                    selectedLabel = languageOptions.firstOrNull { it.id == currentAppLanguage }?.label ?: "跟随系统".loc,
-                    selectedId = currentAppLanguage,
-                    options = languageOptions,
-                    onSelect = { selected ->
-                        prefs.appLanguage = selected
-                        NotificationChannelManager.syncSoundChannels(localContext, prefs)
-                        com.antigravity.mobile.data.service.FcmTokenManager.refreshAndSyncIfPaired(
-                            context = localContext,
-                            prefs = prefs,
-                            apiClient = ApiClient.defaultInstance,
-                            force = true
-                        )
-                    }
                 )
                 HorizontalDivider(color = colors.separator.copy(alpha = 0.4f), thickness = 0.5.dp)
                 Row(
@@ -3133,7 +3090,7 @@ private fun MainSettingsContent(
         val cacheRetentionDays by prefs.cacheRetentionDaysFlow.collectAsState()
         val mediaCacheMaxMB by prefs.mediaCacheMaxMBFlow.collectAsState()
         var cacheSizeLabel by remember { mutableStateOf("") }
-        LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB, currentAppLanguage) {
+        LaunchedEffect(localContext, cacheRetentionDays, mediaCacheMaxMB, currentLang) {
             val bytes = withContext(Dispatchers.IO) {
                 com.antigravity.mobile.data.service.CacheManager.shared(localContext).totalLocalCacheBytes()
             }

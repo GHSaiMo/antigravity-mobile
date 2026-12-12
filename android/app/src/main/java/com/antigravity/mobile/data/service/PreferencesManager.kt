@@ -493,9 +493,6 @@ class PreferencesManager internal constructor(
     private val _themeModeFlow = MutableStateFlow(themeMode)
     val themeModeFlow: StateFlow<String> = _themeModeFlow.asStateFlow()
 
-    private val _appLanguageFlow = MutableStateFlow(appLanguage)
-    val appLanguageFlow: StateFlow<String> = _appLanguageFlow.asStateFlow()
-
     private val _gatewayPlatformFlow = MutableStateFlow(gatewayPlatform)
     val gatewayPlatformFlow: StateFlow<String?> = _gatewayPlatformFlow.asStateFlow()
 
@@ -812,9 +809,12 @@ class PreferencesManager internal constructor(
         _gatewayPlatformFlow.value = gatewayPlatform
         hydrateGatewayPlatformFromCacheAsync(currentNamespace())
         _gatewayBaseUrlFlow.value = gatewayBaseUrl
-        val savedLang = normalizeAppLanguage(prefs.getString(KEY_APP_LANGUAGE, "system"))
-        com.antigravity.mobile.ui.util.L10n.setLanguagePreference(savedLang)
-        _appLanguageFlow.value = savedLang
+        // Android always follows the system language (matching iOS); clear any legacy manual
+        // override so upgraded installs immediately track system locale without getting stuck.
+        if (prefs.contains(KEY_APP_LANGUAGE)) {
+            prefs.edit().remove(KEY_APP_LANGUAGE).apply()
+        }
+        com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
     }
 
     private fun inferPlatformFromProjectsJson(projects: String?): String? {
@@ -982,51 +982,6 @@ class PreferencesManager internal constructor(
             }
         }
 
-    private fun normalizeAppLanguage(raw: String?): String {
-        val clean = raw?.trim()?.replace('_', '-')?.lowercase(java.util.Locale.ROOT) ?: return "system"
-        return when {
-            clean.isEmpty() || clean == "system" -> "system"
-            clean == "en" || clean.startsWith("en-") -> "en"
-            clean == "ja" || clean.startsWith("ja-") -> "ja"
-            clean == "tr" || clean.startsWith("tr-") -> "tr"
-            clean == "vi" || clean == "vn" || clean.startsWith("vi-") -> "vi"
-            clean == "ko" || clean == "kr" || clean.startsWith("ko-") -> "ko"
-            clean == "pt" || clean.startsWith("pt-") -> "pt-BR"
-            clean == "ru" || clean.startsWith("ru-") -> "ru"
-            clean == "es" || clean.startsWith("es-") -> "es"
-            clean == "de" || clean.startsWith("de-") -> "de"
-            clean == "fr" || clean.startsWith("fr-") -> "fr"
-            clean == "id" || clean.startsWith("id-") || clean == "in" || clean.startsWith("in-") -> "id"
-            clean == "th" || clean.startsWith("th-") -> "th"
-            clean == "it" || clean.startsWith("it-") || clean == "italian" || clean == "italiano" -> "it"
-            clean == "pl" || clean.startsWith("pl-") || clean == "polish" || clean == "polski" -> "pl"
-            clean == "ar" || clean.startsWith("ar-") || clean == "ara" || clean == "arabic" || clean == "العربية" -> "ar"
-            clean == "uk" || clean.startsWith("uk-") || clean == "ukr" || clean == "ukrainian" || clean == "українська" -> "uk"
-            clean == "he" || clean.startsWith("he-") || clean == "iw" || clean.startsWith("iw-") || clean == "heb" || clean == "hebrew" || clean == "עברית" -> "he"
-            clean == "ms" || clean.startsWith("ms-") || clean == "msa" || clean == "may" || clean == "zsm" || clean == "malay" || clean == "bahasa melayu" -> "ms"
-            clean == "zh-hant" || clean.startsWith("zh-hant-") || clean == "zh-tw" || clean == "zh-hk" || clean == "zh-mo" || clean == "hant" || clean == "traditional" -> "zh-Hant"
-            clean == "zh" || clean == "zh-cn" || clean.startsWith("zh-hans") || clean == "zh-sg" -> "zh"
-            else -> "system"
-        }
-    }
-
-    var appLanguage: String
-        get() = normalizeAppLanguage(prefs.getString(KEY_APP_LANGUAGE, "system"))
-        set(value) {
-            val normalized = normalizeAppLanguage(value)
-            if (normalized == "system") {
-                prefs.edit().remove(KEY_APP_LANGUAGE).apply()
-            } else {
-                prefs.edit().putString(KEY_APP_LANGUAGE, normalized).apply()
-            }
-            // Update L10n BEFORE emitting on _appLanguageFlow so Compose observers always
-            // read the newly selected locale during recomposition.
-            com.antigravity.mobile.ui.util.L10n.setLanguagePreference(normalized)
-            _appLanguageFlow.value = normalized
-            val wireLang = if (normalized == "zh") "zh-CN" else normalized
-            pushRoamingPref { it.updateUIPreferences(appLanguage = wireLang) }
-        }
-
     var themeMode: String
         get() {
             val raw = prefs.getString(KEY_THEME_MODE, "system") ?: "system"
@@ -1148,7 +1103,6 @@ class PreferencesManager internal constructor(
         val client = ApiClient.defaultInstance ?: return
         client.fetchUIPreferences().onSuccess { remote ->
             if (remote.updatedAtMs == 0L) {
-                val wireLang = if (appLanguage == "zh") "zh-CN" else appLanguage
                 client.updateUIPreferences(
                     showToolDetails = showToolDetails,
                     showRunningTasksExpanded = showRunningTasksExpanded,
@@ -1163,7 +1117,6 @@ class PreferencesManager internal constructor(
                     cockpitEmailMasked = cockpitEmailMasked,
                     shareCardSkinId = shareCardSkinId,
                     displayCurrency = displayCurrency,
-                    appLanguage = wireLang,
                     ifUnsetOnly = true
                 ).onSuccess { seeded ->
                     if (seeded.updatedAtMs > 0L) {
@@ -1182,7 +1135,7 @@ class PreferencesManager internal constructor(
         }
     }
 
-    private fun applyRemoteUIPreferences(remote: com.antigravity.mobile.data.model.RoamingUIPreferences) {
+    internal fun applyRemoteUIPreferences(remote: com.antigravity.mobile.data.model.RoamingUIPreferences) {
         isApplyingRemoteUIPrefs = true
         try {
             if (showToolDetails != remote.showToolDetails) showToolDetails = remote.showToolDetails
@@ -1210,12 +1163,8 @@ class PreferencesManager internal constructor(
                     displayCurrency = normCur
                 }
             }
-            if (remote.appLanguage.isNotBlank()) {
-                val normLang = normalizeAppLanguage(remote.appLanguage)
-                if (appLanguage != normLang) {
-                    appLanguage = normLang
-                }
-            }
+            // App language on Android always follows the system locale (matching iOS) and must
+            // never be overridden by cross-client roaming remote.appLanguage.
         } finally {
             isApplyingRemoteUIPrefs = false
         }
@@ -2557,7 +2506,6 @@ class PreferencesManager internal constructor(
         }
         lastRemoteUIPrefsUpdatedAtMs = 0L
         com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
-        _appLanguageFlow.value = "system"
         _themeModeFlow.value = "system"
         _fontSizeScaleFlow.value = "standard"
         _enableVoiceModeFlow.value = false

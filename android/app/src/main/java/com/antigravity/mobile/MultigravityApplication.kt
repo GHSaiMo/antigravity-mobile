@@ -27,6 +27,7 @@ class MultigravityApplication : Application() {
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)
+        L10n.prewarmCurrentLangAsync()
         HomeScreenQuickAction.syncDynamicShortcutsAsync(this)
     }
 

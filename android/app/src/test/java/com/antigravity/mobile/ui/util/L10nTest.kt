@@ -2621,4 +2621,82 @@ class L10nTest {
             L10n.setLanguagePreference("system")
         }
     }
+
+    @Test
+    fun testFollowSystemCoversAll20SupportedLocalesAndFallsBackUnsupportedToEnglish() {
+        val prevLocale = Locale.getDefault()
+        try {
+            L10n.setLanguagePreference("system")
+
+            // All 20 supported languages must map to their native AppLang when system locale matches.
+            val supportedCases = listOf(
+                Locale.forLanguageTag("zh-CN") to L10n.AppLang.ZH,
+                Locale.forLanguageTag("zh-SG") to L10n.AppLang.ZH,
+                Locale.forLanguageTag("zh-Hans-TW") to L10n.AppLang.ZH,
+                Locale.forLanguageTag("zh-TW") to L10n.AppLang.ZH_HANT,
+                Locale.forLanguageTag("zh-HK") to L10n.AppLang.ZH_HANT,
+                Locale.forLanguageTag("zh-MO") to L10n.AppLang.ZH_HANT,
+                Locale.forLanguageTag("zh-Hant-US") to L10n.AppLang.ZH_HANT,
+                Locale.forLanguageTag("en-US") to L10n.AppLang.EN,
+                Locale.forLanguageTag("en-GB") to L10n.AppLang.EN,
+                Locale.forLanguageTag("ja-JP") to L10n.AppLang.JA,
+                Locale.forLanguageTag("tr-TR") to L10n.AppLang.TR,
+                Locale.forLanguageTag("vi-VN") to L10n.AppLang.VI,
+                Locale.forLanguageTag("ko-KR") to L10n.AppLang.KO,
+                Locale.forLanguageTag("pt-BR") to L10n.AppLang.PT_BR,
+                Locale.forLanguageTag("pt-PT") to L10n.AppLang.PT_BR,
+                Locale.forLanguageTag("ru-RU") to L10n.AppLang.RU,
+                Locale.forLanguageTag("es-ES") to L10n.AppLang.ES,
+                Locale.forLanguageTag("de-DE") to L10n.AppLang.DE,
+                Locale.forLanguageTag("fr-FR") to L10n.AppLang.FR,
+                Locale.forLanguageTag("id-ID") to L10n.AppLang.ID,
+                @Suppress("DEPRECATION") Locale("in", "ID") to L10n.AppLang.ID,
+                Locale.forLanguageTag("th-TH") to L10n.AppLang.TH,
+                Locale.forLanguageTag("it-IT") to L10n.AppLang.IT,
+                Locale.forLanguageTag("pl-PL") to L10n.AppLang.PL,
+                Locale.forLanguageTag("ar-SA") to L10n.AppLang.AR,
+                Locale.forLanguageTag("uk-UA") to L10n.AppLang.UK,
+                Locale.forLanguageTag("he-IL") to L10n.AppLang.HE,
+                @Suppress("DEPRECATION") Locale("iw", "IL") to L10n.AppLang.HE,
+                Locale.forLanguageTag("ms-MY") to L10n.AppLang.MS
+            )
+            assertEquals("Test cases must cover all 20 AppLang entries", L10n.AppLang.entries.toSet(), supportedCases.map { it.second }.toSet())
+            for ((locale, expected) in supportedCases) {
+                Locale.setDefault(locale)
+                assertEquals("Locale ${locale.toLanguageTag()} should resolve to $expected", expected, L10n.currentLang)
+            }
+
+            // Any system language outside the 20-language list (including 3-letter codes sharing
+            // 2-letter prefixes like kok-IN / jav, or unsupported RTL languages like fa-IR / ur-PK)
+            // must strictly fall back to English (LTR).
+            val unsupportedTags = listOf(
+                "nl-NL", "sv-SE", "hi-IN", "kok-IN", "jav", "fi-FI", "cs-CZ",
+                "fa-IR", "ur-PK", "bn-BD", "el-GR", "ro-RO", "hu-HU", "fil-PH"
+            )
+            for (tag in unsupportedTags) {
+                Locale.setDefault(Locale.forLanguageTag(tag))
+                assertEquals("Unsupported locale $tag must fall back to EN", L10n.AppLang.EN, L10n.currentLang)
+                assertFalse("Unsupported locale $tag falling back to EN must stay LTR", L10n.isRtl)
+                assertEquals("Settings", "设置".loc)
+            }
+
+            // Updated Appearance & Interface footer (without Language option) must be translated in all 20 locales.
+            val footerKey = "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。"
+            val cjkRegex = Regex("[\\u4E00-\\u9FFF]")
+            for ((locale, expectedLang) in supportedCases.distinctBy { it.second }) {
+                Locale.setDefault(locale)
+                val localized = footerKey.loc
+                assertTrue("Footer translation must be non-blank for $expectedLang", localized.isNotBlank())
+                if (expectedLang != L10n.AppLang.ZH) {
+                    assertNotEquals("Footer must be localized for $expectedLang", footerKey, localized)
+                }
+                if (expectedLang != L10n.AppLang.ZH && expectedLang != L10n.AppLang.ZH_HANT && expectedLang != L10n.AppLang.JA) {
+                    assertFalse("Footer must not leak CJK for $expectedLang -> $localized", cjkRegex.containsMatchIn(localized))
+                }
+            }
+        } finally {
+            Locale.setDefault(prevLocale)
+            L10n.setLanguagePreference("system")
+        }
+    }
 }

@@ -3148,6 +3148,7 @@
   "状态筛选": "Lọc trạng thái",
   "分支标签": "Nhãn nhánh",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ, ngôn ngữ và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác.",
+  "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Điều chỉnh giao diện, cỡ chữ và tùy biến riêng Giao diện trang chủ, Giao diện trò chuyện và Nhập liệu & Tương tác.",
   "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Nhấn giữ thanh hạn mức trên Trang chủ để bật/tắt nhanh Nhóm danh sách, Lọc trạng thái và Nhãn nhánh.",
   "公网中继 24 小时流量已达上限": "Đã đạt giới hạn lưu lượng 24 giờ của relay công cộng",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Dữ liệu truyền qua relay công cộng miễn phí trong 24 giờ qua của tunnel hoặc IP đầu ra này đã chạm ngưỡng chống lạm dụng. Hệ thống tạm giới hạn để bảo vệ nút mạng.",

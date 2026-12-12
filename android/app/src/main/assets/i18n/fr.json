@@ -3148,6 +3148,7 @@
   "状态筛选": "Filtre d'état",
   "分支标签": "Badge de branche",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence, la taille de police et la langue, et personnalisez séparément Vue d'accueil, Vue de chat et Saisie et interaction.",
+  "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajustez l'apparence et la taille de police, et personnalisez séparément Vue d'accueil, Vue chat et Saisie et interaction.",
   "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Appuyez longuement sur la barre de quota sur l'accueil pour activer ou désactiver rapidement Regrouper la liste, Filtre d'état et Badge de branche.",
   "公网中继 24 小时流量已达上限": "Limite de trafic sur 24 heures du relais public atteinte",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Les données transférées via le relais public gratuit au cours des dernières 24 heures pour ce tunnel ou cette IP de sortie ont atteint le plafond anti-abus. Le trafic est temporairement limité pour protéger les nœuds.",

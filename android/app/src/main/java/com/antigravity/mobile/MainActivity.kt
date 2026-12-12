@@ -322,6 +322,12 @@ class MainActivity : ComponentActivity() {
         }
         checkNotificationPermission()
 
+        // Keep localized Android notification channel titles aligned with current system locale
+        // whenever Activity is created or recreated after a system language change.
+        lifecycleScope.launch(Dispatchers.IO) {
+            com.antigravity.mobile.data.service.NotificationChannelManager.syncSoundChannels(applicationContext, prefs)
+        }
+
         // Actively fetch (if GMS + Firebase configured) and re-sync FCM token & device language
         // across all paired gateways on launch so remote pushes and locale switches work seamlessly.
         FcmTokenManager.refreshAndSyncIfPaired(applicationContext, prefs, apiClient)
@@ -359,9 +365,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val themeMode by prefs.themeModeFlow.collectAsState()
-            val appLanguage by prefs.appLanguageFlow.collectAsState()
+            val localeTags = androidx.compose.ui.platform.LocalConfiguration.current.locales.toLanguageTags()
             val currentLangPref by L10n.currentLangFlow.collectAsState()
-            val appLang = remember(appLanguage, currentLangPref) { L10n.currentLang }
+            val appLang = remember(localeTags, currentLangPref) { L10n.currentLang }
             val layoutDirection = if (L10n.isRtl(appLang)) LayoutDirection.Rtl else LayoutDirection.Ltr
             CompositionLocalProvider(LocalLayoutDirection provides layoutDirection) {
             AntigravityTheme(themeMode = themeMode) {
@@ -454,7 +460,7 @@ class MainActivity : ComponentActivity() {
                     }
                 ) {
                     composable("pair") {
-                        androidx.compose.runtime.key(appLanguage) {
+                        androidx.compose.runtime.key(appLang) {
                         PairingScreen(
                             viewModel = pairingViewModel,
                             onLaunchScanner = { launchScannerOrFallback() },
@@ -484,7 +490,7 @@ class MainActivity : ComponentActivity() {
                         androidx.activity.compose.BackHandler(enabled = suppressRootBackAfterChatPop) {
                             // Swallow accidental duplicate Back presses while ChatScreen's popExitTransition settles.
                         }
-                        androidx.compose.runtime.key(appLanguage) {
+                        androidx.compose.runtime.key(appLang) {
                         ConversationListScreen(
                             viewModel = conversationListViewModel,
                             onSelectConversation = { cascadeId, title, isNew, isUnread, status, lastModifiedTime ->
@@ -609,7 +615,7 @@ class MainActivity : ComponentActivity() {
                             if (statusRaw.isNotBlank()) com.antigravity.mobile.data.model.ConversationStatus.valueOf(statusRaw) else null
                         } catch (_: Exception) { null }
 
-                        androidx.compose.runtime.key(appLanguage) {
+                        androidx.compose.runtime.key(appLang) {
                         ChatScreen(
                             cascadeId = cascadeId,
                             initialTitle = title,
@@ -774,7 +780,7 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                androidx.compose.runtime.key(appLanguage) {
+                androidx.compose.runtime.key(appLang) {
                 ShareOverlay(navController)
 
                 chatQuotaSheetTab?.let { initialTab ->

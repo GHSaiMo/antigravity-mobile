@@ -3148,6 +3148,7 @@
   "状态筛选": "Filtro di stato",
   "分支标签": "Badge Branch",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Regola aspetto, dimensione testo e lingua, e personalizza separatamente Schermata Home, Interfaccia chat e Inserimento e interazione.",
+  "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Regola aspetto e dimensione testo e personalizza separatamente Schermata Home, Vista chat e Inserimento e interazione.",
   "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Tieni premuta la barra della quota nella Home per attivare o disattivare rapidamente Raggruppamento elenco, Filtro di stato e Badge Branch.",
   "公网中继 24 小时流量已达上限": "Limite di traffico 24 ore del Relay pubblico raggiunto",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "I dati trasferiti tramite il Relay pubblico gratuito nelle ultime 24 ore per questo tunnel o IP di uscita hanno raggiunto il limite anti-abuso. Il traffico è temporaneamente limitato per proteggere i nodi.",

@@ -3148,6 +3148,7 @@
   "状态筛选": "Filtro de status",
   "分支标签": "Selo de branch",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência, tamanho da fonte e idioma, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação.",
+  "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Ajuste aparência e tamanho da fonte, e personalize separadamente Tela Inicial, Tela de Conversa e Entrada e Interação.",
   "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Mantenha pressionada a barra de cota na tela inicial para alternar rapidamente Agrupar lista, Filtro de status e Selo de branch.",
   "公网中继 24 小时流量已达上限": "Limite de tráfego de 24 horas do relay público atingido",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Os dados transferidos pelo relay público gratuito nas últimas 24 horas para este túnel ou IP de saída atingiram o limite antiabuso. O tráfego foi temporariamente limitado para proteger os nós.",

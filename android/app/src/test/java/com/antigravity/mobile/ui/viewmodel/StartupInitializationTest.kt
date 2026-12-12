@@ -183,19 +183,15 @@ class StartupInitializationTest {
         prefs.weeklyPaceCursorEnabled = false
         prefs.modelPickerQuotaEnabled = false
         prefs.cockpitEmailMasked = true
-        prefs.appLanguage = "tr"
 
         assertFalse(prefs.useFloatingOverviewHubFlow.value)
         assertTrue(prefs.groupConversationsByWorkspaceFlow.value)
         assertTrue(prefs.useFloatingComposerFlow.value)
         assertTrue(prefs.confirmBeforeStopFlow.value)
         assertTrue(prefs.showInputBarPermissionChipFlow.value)
-        assertEquals("tr", prefs.appLanguageFlow.value)
 
         prefs.clear()
 
-        assertEquals("system", prefs.appLanguage)
-        assertEquals("system", prefs.appLanguageFlow.value)
         assertEquals("system", com.antigravity.mobile.ui.util.L10n.getLanguagePreference())
 
         assertFalse(prefs.groupConversationsByWorkspaceFlow.value)
@@ -296,26 +292,50 @@ class StartupInitializationTest {
     }
 
     @Test
-    fun `syncUIPreferencesFromGateway in demo mode never overwrites appLanguage or display toggles`() = runBlocking {
+    fun `syncUIPreferencesFromGateway in demo mode never overwrites display toggles`() = runBlocking {
         val context = FakeAppContext(tempFolder.newFolder("demo-prefs-sync"))
         val prefs = PreferencesManager(context)
         val prevClient = ApiClient.defaultInstance
         try {
             prefs.enterDemoMode()
             ApiClient.defaultInstance = ApiClient(context, prefs)
-            prefs.appLanguage = "tr"
             prefs.showToolDetails = false
             prefs.confirmBeforeStop = true
 
             prefs.syncUIPreferencesFromGateway()
 
-            assertEquals("tr", prefs.appLanguage)
-            assertEquals("tr", prefs.appLanguageFlow.value)
+            assertEquals("system", com.antigravity.mobile.ui.util.L10n.getLanguagePreference())
             assertFalse(prefs.showToolDetails)
             assertTrue(prefs.confirmBeforeStop)
         } finally {
             prefs.exitDemoMode()
             ApiClient.defaultInstance = prevClient
+            com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
+        }
+    }
+
+    @Test
+    fun `legacy app_language override is cleared on init and remote roaming appLanguage is ignored`() {
+        val context = FakeAppContext(tempFolder.newFolder("system-only-lang"))
+        context.standardPrefs.edit()
+            .putString("app_language", "tr")
+            .apply()
+        try {
+            val prefs = PreferencesManager(context)
+            assertFalse("Legacy app_language key must be cleared on startup", context.standardPrefs.contains("app_language"))
+            assertEquals("system", com.antigravity.mobile.ui.util.L10n.getLanguagePreference())
+
+            prefs.applyRemoteUIPreferences(
+                com.antigravity.mobile.data.model.RoamingUIPreferences(
+                    showToolDetails = false,
+                    appLanguage = "ja",
+                    updatedAtMs = 123456789L
+                )
+            )
+            assertFalse(prefs.showToolDetails)
+            assertFalse("Remote appLanguage must never persist app_language override", context.standardPrefs.contains("app_language"))
+            assertEquals("system", com.antigravity.mobile.ui.util.L10n.getLanguagePreference())
+        } finally {
             com.antigravity.mobile.ui.util.L10n.setLanguagePreference("system")
         }
     }

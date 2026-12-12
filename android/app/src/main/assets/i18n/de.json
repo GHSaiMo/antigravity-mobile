@@ -3148,6 +3148,7 @@
   "状态筛选": "Statusfilter",
   "分支标签": "Branch-Badge",
   "调整外观模式、字号缩放与语言，并按首页界面、对话界面与输入交互分别自定义体验。": "Passe Darstellung, Schriftgröße und Sprache an und konfiguriere Start-Ansicht, Chat-Ansicht sowie Eingabe & Interaktion separat.",
+  "调整外观模式与字号缩放，并按首页界面、对话界面与输入交互分别自定义体验。": "Passe Darstellung und Schriftgröße an und konfiguriere Start-Ansicht, Chat-Ansicht sowie Eingabe & Interaktion separat.",
   "在首页长按配额条，也可快速开关「列表分组」「状态筛选」与「分支标签」。": "Halte auf der Startseite den Kontingentbalken gedrückt, um „Liste gruppieren“, „Statusfilter“ und „Branch-Badge“ schnell umzuschalten.",
   "公网中继 24 小时流量已达上限": "24-Stunden-Datenlimit des öffentlichen Relays erreicht",
   "当前隧道或所在出口 IP 在过去 24 小时内通过免费公网中继传输的数据已触及防滥用硬顶，系统已临时限流保护节点。": "Das über das kostenlose öffentliche Relay in den letzten 24 Stunden für diesen Tunnel oder diese Exit-IP übertragene Datenvolumen hat das Missbrauchsschutz-Limit erreicht. Der Verkehr wird vorübergehend zum Schutz der Knoten begrenzt.",
