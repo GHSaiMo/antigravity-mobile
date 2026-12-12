@@ -365,6 +365,7 @@ public final class ChatViewModel {
         backgroundDisconnectTask?.cancel()
         draftSaveTask?.cancel()
         draftRestoreTask?.cancel()
+        postSendSyncTask?.cancel()
         if let box = activeBackgroundTaskBox {
             let pendingId = box.withLock { current -> UIBackgroundTaskIdentifier in
                 let prev = current
@@ -842,6 +843,7 @@ public final class ChatViewModel {
     /// 发送消息后的短暂防误触保护期（防止手指连点两下把刚发出的消息直接点成停止）
     public var isPostSendStopGuarded: Bool = false
     @ObservationIgnored var postSendStopGuardTask: Task<Void, Never>? = nil
+    @ObservationIgnored nonisolated(unsafe) var postSendSyncTask: Task<Void, Never>? = nil
     @ObservationIgnored var mentionSearchTask: Task<Void, Never>? = nil
 
     @MainActor

@@ -155,7 +155,7 @@ final class ChatScrollHUDState {
     @ObservationIgnored var prependAnchorLock: PrependAnchorLock? = nil
     var isPrependAnchorActive: Bool {
         guard let lock = prependAnchorLock else { return false }
-        return Date() < lock.deadline
+        return Date().timeIntervalSinceReferenceDate < lock.deadline.timeIntervalSinceReferenceDate
     }
     func beginPrependAnchorLock(
         anchorMessageId: String? = nil,
@@ -434,6 +434,9 @@ final class ChatScrollHUDState {
     @ObservationIgnored var midScrollBlankHealTask: Task<Void, Never>? = nil
     @ObservationIgnored var turnJumpTask: Task<Void, Never>? = nil
     @ObservationIgnored var keyboardScrollSettleTask: Task<Void, Never>? = nil
+    @ObservationIgnored var pendingScrollToBottomWorkItem: DispatchWorkItem? = nil
+    @ObservationIgnored var pendingScrollToBottomAnimated: Bool = false
+    @ObservationIgnored var pendingScrollToBottomRefreshHUD: Bool = false
     @ObservationIgnored var lastTurnCheckOffsetY: CGFloat = -.greatestFiniteMagnitude
     @ObservationIgnored var lockedTurnIndex: Int? = nil
 
@@ -466,6 +469,10 @@ final class ChatScrollHUDState {
         midScrollBlankHealTask = nil
         turnJumpTask?.cancel()
         turnJumpTask = nil
+        pendingScrollToBottomWorkItem?.cancel()
+        pendingScrollToBottomWorkItem = nil
+        pendingScrollToBottomAnimated = false
+        pendingScrollToBottomRefreshHUD = false
         cancelKeyboardBottomPin()
     }
 
@@ -623,6 +630,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
         private var lastEmittedScrollMetrics: ChatScrollMetrics? = nil
         private var pendingBoundsPinWorkItem: DispatchWorkItem?
         private var pendingBoundsPinAllowsDecrease: Bool = false
+        private var pendingBoundsPinInheritedDuration: Double = 0
         private var displayLink: CADisplayLink?
         private var targetOffsetY: CGFloat = 0
         private var isApplyingOffset = false
@@ -941,6 +949,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             pendingBoundsPinWorkItem?.cancel()
             pendingBoundsPinWorkItem = nil
             pendingBoundsPinAllowsDecrease = false
+            pendingBoundsPinInheritedDuration = 0
         }
 
         func stopAllAnimations() {
@@ -982,15 +991,36 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                   !sv.isDragging else {
                 return
             }
+            // If a coalesced bounds-change pin (e.g. keyboard dismiss on send) is already queued for
+            // this runloop turn, let that single pin read the fresh liveMaxY instead of canceling it
+            // and starting a competing CADisplayLink animation.
+            if pendingBoundsPinWorkItem != nil {
+                return
+            }
             let boundsH = sv.bounds.height
             guard boundsH > 1, sv.contentSize.height > 0 else { return }
             let minY = -sv.adjustedContentInset.top
             let maxY = max(minY, sv.contentSize.height - boundsH + sv.adjustedContentInset.bottom)
             guard maxY > minY + 1 else { return }
             guard maxY > sv.contentOffset.y + 0.5 else { return }
-            cancelPendingBoundsPin()
             targetOffsetY = maxY
             startFollowAnimationIfNeeded()
+        }
+
+        /// 将越界留白收敛或视口变化贴底统一交由单一合批控制器，避免回退至 SwiftUI `proxy.scrollTo` 双向抢滚。
+        func coalesceToBottom(allowDecrease: Bool) {
+            guard let sv = scrollView,
+                  canPin,
+                  hasScrollableContent,
+                  !preserveScrollOnReturn,
+                  !scrollHUD.isUserDragging,
+                  !sv.isTracking,
+                  !sv.isDragging,
+                  sv.bounds.height > 1,
+                  sv.contentSize.height > 0 else {
+                return
+            }
+            scheduleCoalescedBoundsPin(on: sv, allowDecrease: allowDecrease)
         }
 
         private func isBottomReady(for sv: UIScrollView) -> Bool {
@@ -1074,17 +1104,10 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                     }
                 }
                 stopAllAnimations()
+                // Always defer contentOffset mutation out of the bounds KVO / SwiftUI layout transaction
+                // to prevent synchronous `<OnScrollGeometryChange Modifier>` re-entrancy freezes on iOS 26.
                 let inheritedDur = UIView.inheritedAnimationDuration
-                if inheritedDur > 0.001 && !useLazyStack {
-                    // 处于 UIKit 原生键盘动画事务内（非 LazyVStack）：直接写入 contentOffset 继承精确弹簧曲线。
-                    isApplyingOffset = true
-                    scrollHUD.markProgrammaticScroll(duration: inheritedDur)
-                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
-                    isApplyingOffset = false
-                } else {
-                    // 避开 SwiftUI 布局事务内同步改写 contentOffset，改走单次合批锚定，杜绝 `<OnScrollGeometryChange Modifier>` 同帧重入。
-                    scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: false)
-                }
+                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: false, inheritedDuration: inheritedDur)
                 if useLazyStack && !isBottomReady(for: scrollView) {
                     requestThrottledLazyBottomSync()
                 }
@@ -1097,28 +1120,30 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 guard isOverscrolledPastBottom || (scrollHUD.isAutoFollowing && abs(currentY - newMaxY) > 0.5) else { return }
                 stopAllAnimations()
                 let inheritedDur = UIView.inheritedAnimationDuration
-                if inheritedDur > 0.001 && !useLazyStack {
-                    isApplyingOffset = true
-                    scrollHUD.markProgrammaticScroll(duration: inheritedDur)
-                    scrollView.contentOffset = CGPoint(x: scrollView.contentOffset.x, y: newMaxY)
-                    isApplyingOffset = false
-                } else {
-                    scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true)
-                }
+                scheduleCoalescedBoundsPin(on: scrollView, allowDecrease: true, inheritedDuration: inheritedDur)
                 return
             }
         }
 
-        private func scheduleCoalescedBoundsPin(on scrollView: UIScrollView, allowDecrease: Bool) {
+        private func scheduleCoalescedBoundsPin(
+            on scrollView: UIScrollView,
+            allowDecrease: Bool,
+            inheritedDuration: Double = 0
+        ) {
             stopFollowAnimation()
             pendingBoundsPinWorkItem?.cancel()
             pendingBoundsPinAllowsDecrease = pendingBoundsPinAllowsDecrease || allowDecrease
+            if inheritedDuration > pendingBoundsPinInheritedDuration {
+                pendingBoundsPinInheritedDuration = inheritedDuration
+            }
 
             let work = DispatchWorkItem { [weak self, weak scrollView] in
                 guard let self, let sv = scrollView else { return }
                 let canDecrease = self.pendingBoundsPinAllowsDecrease
+                let capturedInheritedDur = self.pendingBoundsPinInheritedDuration
                 self.pendingBoundsPinWorkItem = nil
                 self.pendingBoundsPinAllowsDecrease = false
+                self.pendingBoundsPinInheritedDuration = 0
 
                 guard self.canPin,
                       self.hasScrollableContent,
@@ -1158,6 +1183,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                 if useKeyboardCurve {
                     duration = max(self.scrollHUD.keyboardAnimationDuration, 0.2)
                     curveOptions = self.scrollHUD.keyboardAnimationOptions
+                } else if capturedInheritedDur > 0.001 {
+                    duration = max(capturedInheritedDur, 0.18)
+                    curveOptions = .curveEaseOut
                 } else if isRecentCardToggle {
                     duration = 0.28
                     curveOptions = .curveEaseOut
@@ -1230,7 +1258,9 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
             // - In LazyVStack (scrollTargetLayout often already compensates), NEVER blindly add deltaH;
             //   measure the exact anchor probe shift and compensate ONLY the uncompensated delta.
             if let lock = scrollHUD.prependAnchorLock {
-                if Date() >= lock.deadline {
+                // Compare via timeIntervalSinceReferenceDate instead of `Date.>=` to avoid Xcode 27.2 SDK's
+                // weak-linked `_$s10Foundation4DateV2geoiySbAC_ACtFZ` NULL jump on iOS 27.2.0.
+                if Date().timeIntervalSinceReferenceDate >= lock.deadline.timeIntervalSinceReferenceDate {
                     scrollHUD.endPrependAnchorLock()
                 } else {
                     let deltaH = newSize.height - oldSize.height
@@ -1398,7 +1428,7 @@ struct ChatScrollBottomPinner: UIViewRepresentable {
                     return
                 }
                 self.scrollHUD.endPrependAnchorLock()
-                guard Date() < lock.deadline,
+                guard Date().timeIntervalSinceReferenceDate < lock.deadline.timeIntervalSinceReferenceDate,
                       sv.bounds.height > 1,
                       sv.contentSize.height > 0,
                       let anchorId = lock.anchorMessageId,

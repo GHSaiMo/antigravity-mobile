@@ -993,10 +993,19 @@ extension ChatViewModel {
                     self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optimisticMsg))
                 }
                 
-                // Allow upstream 250ms to register task and update state before first eager sync
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                await self.loadMessages(isBackgroundPoll: true)
-                await self.checkAndRefreshTitle()
+                // RPC is complete: release `isSending` immediately so the input bar / Stop button
+                // never stays locked in a spinner if eager post-send polling or title refresh is slow.
+                let targetCascadeId = newCascadeId
+                self.isSending = false
+                self.postSendSyncTask?.cancel()
+                self.postSendSyncTask = Task { @MainActor [weak self] in
+                    // Allow upstream 250ms to register task and update state before first eager sync
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    guard !Task.isCancelled, let self, self.cascadeId == targetCascadeId else { return }
+                    await self.loadMessages(isBackgroundPoll: true)
+                    guard !Task.isCancelled, self.cascadeId == targetCascadeId else { return }
+                    await self.checkAndRefreshTitle()
+                }
             } else {
                 let directDeliveryStrategy: Int? = (forceImmediate || (self.isImmediateDeliveryStrategy && wasBusyOrQueuedBeforeSend)) ? 1 : nil
                 try await apiClient.sendMessage(
@@ -1023,9 +1032,17 @@ extension ChatViewModel {
                 if self.pendingOptimisticMessageId == optId {
                     self.setMessageDeliveryStatus(.delivered, forKeys: deliveryKeys(for: optimisticMsg))
                 }
-                // Allow upstream 250ms to register task and update state before first eager sync
-                try? await Task.sleep(nanoseconds: 250_000_000)
-                await self.loadMessages(isBackgroundPoll: true)
+                // RPC is complete: release `isSending` immediately so the input bar / Stop button
+                // never stays locked in a spinner if eager post-send polling is slow.
+                let targetCascadeId = cascadeId
+                self.isSending = false
+                self.postSendSyncTask?.cancel()
+                self.postSendSyncTask = Task { @MainActor [weak self] in
+                    // Allow upstream 250ms to register task and update state before first eager sync
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    guard !Task.isCancelled, let self, self.cascadeId == targetCascadeId else { return }
+                    await self.loadMessages(isBackgroundPoll: true)
+                }
             }
             return true
         } catch {

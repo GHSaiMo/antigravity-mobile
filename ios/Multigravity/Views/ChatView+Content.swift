@@ -766,14 +766,7 @@ extension ChatView {
                 scrollHUD.enterFollowingBottom(clearEntrySettle: true)
                 scrollHUD.lockedTurnIndex = nil
                 ChatScrollBookmarkStore.shared.clear(for: viewModel.cascadeId)
-                DispatchQueue.main.async {
-                    if !scrollHUD.isNearBottom {
-                        scrollHUD.isNearBottom = true
-                    }
-                    hideStepperImmediately()
-                    updateCurrentVisibleTurn(viewportHeight: currentViewportHeight)
-                    scrollToBottom(proxy: proxy, animated: true)
-                }
+                scheduleCoalescedScrollToBottom(proxy: proxy, animated: true, refreshHUD: true)
             }
     }
 
@@ -807,15 +800,11 @@ extension ChatView {
                     }
                     return
                 }
-                if !useLazyMessagesStack, let pinner = scrollHUD.bottomPinner {
-                    DispatchQueue.main.async {
-                        pinner.nudgeToBottomSmoothly()
-                    }
+                if !useLazyMessagesStack, scrollHUD.bottomPinner != nil {
+                    scheduleCoalescedScrollToBottom(proxy: proxy, animated: true)
                 } else {
                     let isStreamingAgent = viewModel.messages.last?.isAgent == true && viewModel.isActivelyRunning
-                    DispatchQueue.main.async {
-                        scrollToBottom(proxy: proxy, animated: !isStreamingAgent)
-                    }
+                    scheduleCoalescedScrollToBottom(proxy: proxy, animated: !isStreamingAgent)
                 }
             }
             .onChange(of: isInputFocused) { _, focused in

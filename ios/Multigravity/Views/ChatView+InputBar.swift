@@ -3153,7 +3153,32 @@ private final class DraftAwareUITextView: UITextView {
     var isExpandedMode: Bool = false
     let placeholderLabel = UILabel()
     private var hasFlashedInitialScroll = false
+    private var isTextLayoutDirty: Bool = true
+    private var lastEnsuredLayoutBounds: CGSize = .zero
+    private var lastEnsuredTextLength: Int = -1
+    private var isZeroOffsetResetScheduled: Bool = false
     var onPasteImages: (([UIImage]) -> Void)? = nil
+
+    func markTextLayoutDirty() {
+        isTextLayoutDirty = true
+    }
+
+    private func scheduleZeroOffsetResetIfNeeded() {
+        guard !isZeroOffsetResetScheduled else { return }
+        isZeroOffsetResetScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.isZeroOffsetResetScheduled = false
+            guard !self.alwaysBounceVertical,
+                  abs(self.contentOffset.y) > 0.5,
+                  !self.isTracking,
+                  !self.isDragging,
+                  !self.isDecelerating else {
+                return
+            }
+            self.setContentOffset(.zero, animated: false)
+        }
+    }
 
     override func canPerformAction(_ action: Selector, withSender sender: Any?) -> Bool {
         if action == #selector(UIResponderStandardEditActions.paste(_:)),
@@ -3244,12 +3269,38 @@ private final class DraftAwareUITextView: UITextView {
         } else {
             placeholderH = lineH
         }
-        placeholderLabel.frame = CGRect(x: x, y: y, width: maxW, height: placeholderH)
-        placeholderLabel.isHidden = !((text ?? "").isEmpty)
+        let targetFrame = CGRect(x: x, y: y, width: maxW, height: placeholderH)
+        if placeholderLabel.frame != targetFrame {
+            placeholderLabel.frame = targetFrame
+        }
+        let currentText = text ?? ""
+        let shouldHidePlaceholder = !currentText.isEmpty
+        if placeholderLabel.isHidden != shouldHidePlaceholder {
+            placeholderLabel.isHidden = shouldHidePlaceholder
+        }
 
         if bounds.width > 1 && bounds.height > 1 {
-            layoutManager.ensureLayout(for: textContainer)
-            let overflows = contentSize.height > bounds.height + 1.5
+            let overflows: Bool
+            if currentText.isEmpty {
+                isTextLayoutDirty = false
+                lastEnsuredTextLength = 0
+                lastEnsuredLayoutBounds = bounds.size
+                overflows = false
+            } else {
+                let currentLen = textStorage.length
+                let needsEnsureLayout = isTextLayoutDirty
+                    || markedTextRange != nil
+                    || currentLen != lastEnsuredTextLength
+                    || abs(bounds.width - lastEnsuredLayoutBounds.width) > 0.5
+                    || abs(bounds.height - lastEnsuredLayoutBounds.height) > 0.5
+                if needsEnsureLayout {
+                    layoutManager.ensureLayout(for: textContainer)
+                    isTextLayoutDirty = false
+                    lastEnsuredTextLength = currentLen
+                    lastEnsuredLayoutBounds = bounds.size
+                }
+                overflows = contentSize.height > bounds.height + 1.5
+            }
             let allowBounce = isExpandedMode || overflows
             if alwaysBounceVertical != allowBounce {
                 alwaysBounceVertical = allowBounce
@@ -3258,7 +3309,8 @@ private final class DraftAwareUITextView: UITextView {
                 showsVerticalScrollIndicator = allowBounce
             }
             if !allowBounce && abs(contentOffset.y) > 0.5 && !isTracking && !isDragging && !isDecelerating {
-                setContentOffset(.zero, animated: false)
+                // Never synchronously mutate contentOffset inside layoutSubviews (prevents UIKit/SwiftUI layout re-entrancy on iOS 26).
+                scheduleZeroOffsetResetIfNeeded()
             }
         }
 
@@ -3266,14 +3318,23 @@ private final class DraftAwareUITextView: UITextView {
     }
 
     func updatePlaceholder(text placeholder: String, fontSize: CGFloat) {
+        var needsLayout = false
         if placeholderLabel.text != placeholder {
             placeholderLabel.text = placeholder
+            needsLayout = true
         }
         if placeholderLabel.font?.pointSize != fontSize {
             placeholderLabel.font = .systemFont(ofSize: fontSize)
+            needsLayout = true
         }
-        placeholderLabel.isHidden = !((self.text ?? "").isEmpty)
-        setNeedsLayout()
+        let shouldHide = !((self.text ?? "").isEmpty)
+        if placeholderLabel.isHidden != shouldHide {
+            placeholderLabel.isHidden = shouldHide
+            needsLayout = true
+        }
+        if needsLayout {
+            setNeedsLayout()
+        }
     }
 
     /// 计算给定有限宽度下的真实排版总高度（绝不接受 infinity，亦不修改任何滚动状态）
@@ -3291,9 +3352,19 @@ private final class DraftAwareUITextView: UITextView {
     /// 确保当前光标（含底部内边距和末尾空行）完整滚动进可视区，不会卡在圆角底边之上
     func scrollSelectionToVisibleWithPadding(animated: Bool = false) {
         guard bounds.width > 1, bounds.height > 1 else { return }
+        let currentStr = text ?? ""
+        if currentStr.isEmpty {
+            if !alwaysBounceVertical && abs(contentOffset.y) > 0.5 && !isTracking && !isDragging && !isDecelerating {
+                setContentOffset(.zero, animated: false)
+            }
+            return
+        }
         layoutManager.ensureLayout(for: textContainer)
+        isTextLayoutDirty = false
+        lastEnsuredTextLength = textStorage.length
+        lastEnsuredLayoutBounds = bounds.size
         guard contentSize.height > bounds.height + 1 else { return }
-        let nsLen = ((text ?? "") as NSString).length
+        let nsLen = (currentStr as NSString).length
         if selectedRange.location >= nsLen && selectedRange.length == 0 {
             let maxOffsetY = max(0, contentSize.height - bounds.height)
             if maxOffsetY > 0.5 && contentOffset.y < maxOffsetY - 1 {
@@ -3434,9 +3505,13 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         }
         if uiView.font?.pointSize != fontSize {
             uiView.font = .systemFont(ofSize: fontSize)
+            uiView.markTextLayoutDirty()
+            uiView.setNeedsLayout()
         }
         if uiView.textContainerInset != textContainerInset {
             uiView.textContainerInset = textContainerInset
+            uiView.markTextLayoutDirty()
+            uiView.setNeedsLayout()
         }
         uiView.updatePlaceholder(text: placeholder, fontSize: fontSize)
 
@@ -3452,6 +3527,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         if !isActiveHost {
             if uiView.markedTextRange == nil && uiView.text != text {
                 uiView.text = text
+                uiView.markTextLayoutDirty()
                 uiView.placeholderLabel.isHidden = !text.isEmpty
                 uiView.invalidateIntrinsicContentSize()
                 uiView.setNeedsLayout()
@@ -3463,6 +3539,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             let requestedOffset = pendingCursorUTF16Offset
             let shouldScrollEnd = requestedOffset == nil && (!uiView.isFirstResponder || !context.coordinator.hasObservedUserTyping)
             uiView.text = text
+            uiView.markTextLayoutDirty()
             uiView.placeholderLabel.isHidden = !text.isEmpty
             let nsLen = (text as NSString).length
             if let req = requestedOffset {
@@ -3486,11 +3563,13 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             }
             uiView.invalidateIntrinsicContentSize()
             uiView.setNeedsLayout()
-            DispatchQueue.main.async {
-                if uiView.pendingInitialBottomScroll {
-                    uiView.scrollToDraftBottomIfNeeded()
-                } else {
-                    uiView.scrollSelectionToVisibleWithPadding()
+            if !text.isEmpty || abs(uiView.contentOffset.y) > 0.5 {
+                DispatchQueue.main.async {
+                    if uiView.pendingInitialBottomScroll {
+                        uiView.scrollToDraftBottomIfNeeded()
+                    } else {
+                        uiView.scrollSelectionToVisibleWithPadding()
+                    }
                 }
             }
         } else if let req = pendingCursorUTF16Offset, uiView.markedTextRange == nil {
@@ -3510,6 +3589,7 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
         }
 
         if wasExpanded != isExpanded {
+            uiView.markTextLayoutDirty()
             uiView.invalidateIntrinsicContentSize()
             uiView.setNeedsLayout()
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) {
@@ -3608,7 +3688,11 @@ private struct BracketPlaceholderUITextView: UIViewRepresentable {
             hasObservedUserTyping = true
             if let draftView = textView as? DraftAwareUITextView {
                 draftView.pendingInitialBottomScroll = false
-                draftView.placeholderLabel.isHidden = !((textView.text ?? "").isEmpty)
+                draftView.markTextLayoutDirty()
+                let shouldHide = !((textView.text ?? "").isEmpty)
+                if draftView.placeholderLabel.isHidden != shouldHide {
+                    draftView.placeholderLabel.isHidden = shouldHide
+                }
             }
             let newText = textView.text ?? ""
             let marked = textView.markedTextRange != nil
