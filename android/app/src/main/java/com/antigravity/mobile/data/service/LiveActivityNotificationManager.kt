@@ -63,6 +63,19 @@ class LiveActivityNotificationManager(
     private val consecutivePollFailures = ConcurrentHashMap<String, Int>()
     private val lastPublishedSignatures = ConcurrentHashMap<String, ActivityNotificationSignature>()
     private val lastPublishedAtMs = ConcurrentHashMap<String, Long>()
+    private val latestRenderStates = ConcurrentHashMap<String, ActivityRenderState>()
+
+    private data class ActivityRenderState(
+        val title: String,
+        val status: String,
+        val stepCount: Int,
+        val latestAction: String,
+        val runningTaskCount: Int,
+        val hasPendingAction: Boolean,
+        val isHighRiskAction: Boolean,
+        val pendingStepIndex: Int?,
+        val updatedAtMs: Long
+    )
 
     private data class ActivityNotificationSignature(
         val title: String,
@@ -72,10 +85,12 @@ class LiveActivityNotificationManager(
         val runningTaskCount: Int,
         val hasPendingAction: Boolean,
         val isHighRiskAction: Boolean,
-        val pendingStepIndex: Int?
+        val pendingStepIndex: Int?,
+        val isPromoted: Boolean = false
     )
 
     @Volatile private var activeCascadeId: String? = null
+    @Volatile private var promotedCascadeId: String? = null
     @Volatile private var isNotificationActive: Boolean = false
     @Volatile private var lastActionNotifiedForCascade: String? = null
     @Volatile private var isAppInForeground: Boolean = true
@@ -163,6 +178,89 @@ class LiveActivityNotificationManager(
         return hasSystemNotification(notifId)
     }
 
+    private fun electPromotedCascadeIdLocked(): String? {
+        if (!LiveUpdateSupport.isSupported() || activeCascadeIds.isEmpty()) {
+            promotedCascadeId = null
+            return null
+        }
+        val candidates = activeCascadeIds.map { cid ->
+            val st = latestRenderStates[cid]
+            LiveUpdateSupport.PromotableActivityCandidate(
+                cascadeId = cid,
+                hasPendingAction = st?.hasPendingAction == true,
+                isHighRiskAction = st?.isHighRiskAction == true,
+                updatedAtMs = st?.updatedAtMs ?: activityStartedAtMs[cid] ?: 0L
+            )
+        }
+        val preferred = com.antigravity.mobile.ui.viewmodel.ChatViewModel.activeOpenCascadeId
+            ?.takeIf { activeCascadeIds.contains(it) }
+            ?: activeCascadeId?.takeIf { activeCascadeIds.contains(it) }
+        val elected = LiveUpdateSupport.selectPromotedCascadeId(
+            candidates = candidates,
+            currentPromotedCascadeId = promotedCascadeId,
+            preferredCascadeId = preferred
+        )
+        promotedCascadeId = elected
+        return elected
+    }
+
+    private fun republishCachedActivity(
+        cascadeId: String,
+        state: ActivityRenderState,
+        requestPromoted: Boolean
+    ) {
+        if (!activeCascadeIds.contains(cascadeId)) return
+        val notifId = resolveNotificationId(cascadeId)
+        dismissRunnables[notifId]?.let { handler.removeCallbacks(it) }
+        dismissRunnables.remove(notifId)
+
+        val effectivePromoted = requestPromoted && LiveUpdateSupport.isSupported()
+        val notification = buildOngoingNotification(
+            title = state.title,
+            cascadeId = cascadeId,
+            status = state.status,
+            stepCount = state.stepCount,
+            latestAction = state.latestAction,
+            runningTaskCount = state.runningTaskCount,
+            hasPendingAction = state.hasPendingAction,
+            isHighRiskAction = state.isHighRiskAction,
+            pendingStepIndex = state.pendingStepIndex,
+            requestPromoted = effectivePromoted
+        )
+        lastBuiltNotifications[cascadeId] = notification
+        lastPublishedSignatures[cascadeId] = ActivityNotificationSignature(
+            title = state.title,
+            status = state.status,
+            stepCount = state.stepCount,
+            latestAction = state.latestAction,
+            runningTaskCount = state.runningTaskCount,
+            hasPendingAction = state.hasPendingAction,
+            isHighRiskAction = state.isHighRiskAction,
+            pendingStepIndex = state.pendingStepIndex,
+            isPromoted = effectivePromoted
+        )
+        lastPublishedAtMs[cascadeId] = System.currentTimeMillis()
+        try {
+            NotificationManagerCompat.from(context).notify(notifId, notification)
+            if (effectivePromoted) {
+                schedulePromotionInspection(notifId)
+            } else {
+                promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
+            }
+        } catch (_: SecurityException) {}
+    }
+
+    private fun schedulePromotionInspection(notifId: Int) {
+        if (!LiveUpdateSupport.isSupported()) return
+        promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
+        val checkTask = Runnable {
+            promotionCheckRunnables.remove(notifId)
+            LiveUpdateSupport.inspectPostedPromotionFlag(context, notifId)
+        }
+        promotionCheckRunnables[notifId] = checkTask
+        handler.postDelayed(checkTask, LiveUpdateSupport.PROMOTION_CHECK_DELAY_MS)
+    }
+
     internal fun resolveForegroundBinding(preferredCascadeId: String? = null): ForegroundNotificationBinding? {
         val currentActive = activeCascadeId
         val targetCid = when {
@@ -179,7 +277,8 @@ class LiveActivityNotificationManager(
             stepCount = 1,
             latestAction = "正在执行任务...".loc,
             runningTaskCount = 0,
-            hasPendingAction = false
+            hasPendingAction = false,
+            requestPromoted = LiveUpdateSupport.isSupported() && promotedCascadeId == targetCid
         ).also { lastBuiltNotifications[targetCid] = it }
 
         return ForegroundNotificationBinding(
@@ -242,6 +341,7 @@ class LiveActivityNotificationManager(
         }
         val allowedRunningIds: Set<String>
         val shouldStopService: Boolean
+        var promoteHandoff: Pair<String, ActivityRenderState>? = null
         synchronized(activeStateLock) {
             val allowed = mutableSetOf<String>()
             if (runningCascadeIds != null) {
@@ -267,9 +367,15 @@ class LiveActivityNotificationManager(
             // Clean up internal tracking set atomically under activeStateLock
             val toRemove = activeCascadeIds.filterNot { allowed.contains(it) }
             activeCascadeIds.removeAll(toRemove.toSet())
+            toRemove.forEach { latestRenderStates.remove(it) }
             if (activeCascadeId != null && !allowed.contains(activeCascadeId)) {
                 activeCascadeId = activeCascadeIds.firstOrNull()
                 isNotificationActive = activeCascadeId != null
+            }
+            val prevPromoted = promotedCascadeId
+            val newPromoted = electPromotedCascadeIdLocked()
+            if (newPromoted != null && newPromoted != prevPromoted) {
+                latestRenderStates[newPromoted]?.let { promoteHandoff = newPromoted to it }
             }
             shouldStopService = activeCascadeIds.isEmpty()
         }
@@ -300,6 +406,10 @@ class LiveActivityNotificationManager(
                 }
             }
         } catch (_: Exception) {}
+
+        promoteHandoff?.let { (cid, state) ->
+            republishCachedActivity(cid, state, requestPromoted = true)
+        }
     }
 
     /**
@@ -358,7 +468,8 @@ class LiveActivityNotificationManager(
         runningTaskCount: Int,
         hasPendingAction: Boolean,
         isHighRiskAction: Boolean = false,
-        pendingStepIndex: Int? = null
+        pendingStepIndex: Int? = null,
+        requestPromoted: Boolean = false
     ): Notification {
         val notifId = resolveNotificationId(cascadeId)
         val intent = Intent(context, MainActivity::class.java).apply {
@@ -414,7 +525,7 @@ class LiveActivityNotificationManager(
             redactedActionText
         }
 
-        if (Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
+        if (requestPromoted && Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
             return LiveUpdateSupport.buildPromotedOngoingNotification(
                 context = context,
                 channelId = liveChannelId,
@@ -513,32 +624,34 @@ class LiveActivityNotificationManager(
         if (cascadeId.isBlank() || cascadeId.startsWith("local_draft_") || cascadeId.startsWith("draft_")) {
             return
         }
-        if (prefs?.enableLiveNotifications == false) {
-            cancelActivity()
+        if (prefs?.enableLiveActivities == false) {
+            if (activeCascadeIds.isNotEmpty() || isNotificationActive) {
+                cancelActivity()
+            }
+            val cleanedTitle = title.trim().takeIf {
+                it.isNotBlank() && it != "未命名会话" && it != "未命名会话".loc && it != "会话详情" && it != "会话详情".loc
+            }
+            val resolvedTitle = cleanedTitle ?: cascadeTitles[cascadeId].orEmpty().ifBlank { "Agent 任务执行中".loc }
+            val effectivePendingStepIndex = if (hasPendingAction && pendingStepIndex != null && pendingStepIndex >= 0) {
+                pendingStepIndex
+            } else {
+                null
+            }
+            maybePostOrDismissApprovalAlert(
+                cascadeId = cascadeId,
+                resolvedTitle = resolvedTitle,
+                latestAction = latestAction,
+                runningTaskCount = runningTaskCount,
+                stepCount = stepCount,
+                hasPendingAction = hasPendingAction,
+                isHighRiskAction = isHighRiskAction,
+                effectivePendingStepIndex = effectivePendingStepIndex
+            )
             return
         }
 
         recentlyEndedAtMs.remove(cascadeId)
         consecutivePollFailures.remove(cascadeId)
-
-        val wasAlreadyTracked: Boolean
-        synchronized(activeStateLock) {
-            wasAlreadyTracked = activeCascadeIds.contains(cascadeId)
-            activeCascadeId = cascadeId
-            isNotificationActive = true
-            activeCascadeIds.add(cascadeId)
-            if (!wasAlreadyTracked) {
-                activityStartedAtMs[cascadeId] = System.currentTimeMillis()
-                if (baselineStepCount >= 0) {
-                    activityBaselineSteps[cascadeId] = baselineStepCount
-                }
-            } else {
-                activityStartedAtMs.putIfAbsent(cascadeId, System.currentTimeMillis())
-                if (baselineStepCount >= 0) {
-                    activityBaselineSteps.putIfAbsent(cascadeId, baselineStepCount)
-                }
-            }
-        }
 
         val cleanedTitle = title.trim().takeIf {
             it.isNotBlank() && it != "未命名会话" && it != "未命名会话".loc && it != "会话详情" && it != "会话详情".loc
@@ -568,6 +681,57 @@ class LiveActivityNotificationManager(
         }
 
         val resolvedNotifTitle = cleanedTitle ?: cascadeTitles[cascadeId].orEmpty()
+        val nowMs = System.currentTimeMillis()
+        val renderState = ActivityRenderState(
+            title = resolvedNotifTitle,
+            status = status,
+            stepCount = stepCount,
+            latestAction = latestAction,
+            runningTaskCount = runningTaskCount,
+            hasPendingAction = hasPendingAction,
+            isHighRiskAction = isHighRiskAction,
+            pendingStepIndex = effectivePendingStepIndex,
+            updatedAtMs = nowMs
+        )
+
+        val wasAlreadyTracked: Boolean
+        val isPromoted: Boolean
+        var demoteHandoff: Pair<String, ActivityRenderState>? = null
+        var promoteHandoff: Pair<String, ActivityRenderState>? = null
+        synchronized(activeStateLock) {
+            wasAlreadyTracked = activeCascadeIds.contains(cascadeId)
+            activeCascadeId = cascadeId
+            isNotificationActive = true
+            activeCascadeIds.add(cascadeId)
+            latestRenderStates[cascadeId] = renderState
+            if (!wasAlreadyTracked) {
+                activityStartedAtMs[cascadeId] = nowMs
+                if (baselineStepCount >= 0) {
+                    activityBaselineSteps[cascadeId] = baselineStepCount
+                }
+            } else {
+                activityStartedAtMs.putIfAbsent(cascadeId, nowMs)
+                if (baselineStepCount >= 0) {
+                    activityBaselineSteps.putIfAbsent(cascadeId, baselineStepCount)
+                }
+            }
+            val prevPromoted = promotedCascadeId
+            val newPromoted = electPromotedCascadeIdLocked()
+            isPromoted = LiveUpdateSupport.isSupported() && newPromoted == cascadeId
+            if (prevPromoted != null && prevPromoted != newPromoted && prevPromoted != cascadeId && activeCascadeIds.contains(prevPromoted)) {
+                latestRenderStates[prevPromoted]?.let { demoteHandoff = prevPromoted to it }
+            }
+            if (newPromoted != null && newPromoted != prevPromoted && newPromoted != cascadeId && activeCascadeIds.contains(newPromoted)) {
+                latestRenderStates[newPromoted]?.let { promoteHandoff = newPromoted to it }
+            }
+        }
+
+        // Demote the previous island owner BEFORE promoting the new one so Android never sees
+        // two simultaneous promoted ongoing notifications from this app.
+        demoteHandoff?.let { (oldCid, oldState) ->
+            republishCachedActivity(oldCid, oldState, requestPromoted = false)
+        }
+
         val signature = ActivityNotificationSignature(
             title = resolvedNotifTitle,
             status = status,
@@ -576,11 +740,11 @@ class LiveActivityNotificationManager(
             runningTaskCount = runningTaskCount,
             hasPendingAction = hasPendingAction,
             isHighRiskAction = isHighRiskAction,
-            pendingStepIndex = effectivePendingStepIndex
+            pendingStepIndex = effectivePendingStepIndex,
+            isPromoted = isPromoted
         )
         val prevSignature = lastPublishedSignatures[cascadeId]
         val prevPublishedAt = lastPublishedAtMs[cascadeId] ?: 0L
-        val nowMs = System.currentTimeMillis()
         val isFirstStart = !wasAlreadyTracked || prevSignature == null
         val isApprovalTransition = prevSignature != null && (
             prevSignature.hasPendingAction != hasPendingAction ||
@@ -588,10 +752,12 @@ class LiveActivityNotificationManager(
                 prevSignature.isHighRiskAction != isHighRiskAction
             )
         val isStatusTransition = prevSignature != null && prevSignature.status != status
+        val isPromotionTransition = prevSignature != null && prevSignature.isPromoted != isPromoted
         val isDuplicate = !isFirstStart && prevSignature == signature
         val isThrottled = !isFirstStart &&
             !isApprovalTransition &&
             !isStatusTransition &&
+            !isPromotionTransition &&
             (nowMs - prevPublishedAt) < NOTIFICATION_UPDATE_MIN_INTERVAL_MS
 
         if (isDuplicate || isThrottled) {
@@ -629,7 +795,8 @@ class LiveActivityNotificationManager(
             runningTaskCount = runningTaskCount,
             hasPendingAction = hasPendingAction,
             isHighRiskAction = isHighRiskAction,
-            pendingStepIndex = effectivePendingStepIndex
+            pendingStepIndex = effectivePendingStepIndex,
+            requestPromoted = isPromoted
         )
         lastBuiltNotifications[cascadeId] = notification
         lastPublishedSignatures[cascadeId] = signature
@@ -638,17 +805,19 @@ class LiveActivityNotificationManager(
         // 1. Update persistent Live Activity progress notification
         try {
             NotificationManagerCompat.from(context).notify(notifId, notification)
-            if (LiveUpdateSupport.isSupported()) {
+            if (isPromoted) {
+                schedulePromotionInspection(notifId)
+            } else {
                 promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
-                val checkTask = Runnable {
-                    promotionCheckRunnables.remove(notifId)
-                    LiveUpdateSupport.inspectPostedPromotionFlag(context, notifId)
-                }
-                promotionCheckRunnables[notifId] = checkTask
-                handler.postDelayed(checkTask, LiveUpdateSupport.PROMOTION_CHECK_DELAY_MS)
             }
         } catch (_: SecurityException) {
             // Handled on Android 13+ when permission not yet granted
+        }
+
+        // If this cascade stepped down from a higher urgency tier (e.g. approval resolved) and
+        // another waiting cascade won the single island slot, promote it now that this one is demoted.
+        promoteHandoff?.let { (nextCid, nextState) ->
+            republishCachedActivity(nextCid, nextState, requestPromoted = true)
         }
 
         // 2. Keep active status sync alive in the background via our dataSync Foreground Service
@@ -666,13 +835,37 @@ class LiveActivityNotificationManager(
 
         // 3. If user interaction / approval is required, post a high-priority heads-up alert with sound & vibration
         val resolvedTitle = cleanedTitle ?: cascadeTitles[cascadeId].orEmpty().ifBlank { "Agent 任务执行中".loc }
+        maybePostOrDismissApprovalAlert(
+            cascadeId = cascadeId,
+            resolvedTitle = resolvedTitle,
+            latestAction = latestAction,
+            runningTaskCount = runningTaskCount,
+            stepCount = stepCount,
+            hasPendingAction = hasPendingAction,
+            isHighRiskAction = isHighRiskAction,
+            effectivePendingStepIndex = effectivePendingStepIndex
+        )
+    }
+
+    private fun maybePostOrDismissApprovalAlert(
+        cascadeId: String,
+        resolvedTitle: String,
+        latestAction: String,
+        runningTaskCount: Int,
+        stepCount: Int,
+        hasPendingAction: Boolean,
+        isHighRiskAction: Boolean,
+        effectivePendingStepIndex: Int?
+    ) {
         val actionText = when {
             latestAction.isNotBlank() -> latestAction.loc
             runningTaskCount > 0 -> "正在执行后台任务 ($runningTaskCount)...".loc
             stepCount > 0 -> "正在执行第 $stepCount 步...".loc
             else -> "正在执行...".loc
         }
+        val pushEnabled = (prefs ?: PreferencesManager.shared(context.applicationContext)).enablePushNotifications
         if (hasPendingAction && lastActionNotifiedForCascade != cascadeId) {
+            if (!pushEnabled) return
             lastActionNotifiedForCascade = cascadeId
             val reviewLink = if (effectivePendingStepIndex != null) {
                 "antigravity://cascade/$cascadeId?action=review&step=$effectivePendingStepIndex"
@@ -710,10 +903,13 @@ class LiveActivityNotificationManager(
 
         val hadSystemNotif = hasSystemNotification(notifId)
         val nowMs = System.currentTimeMillis()
+        val wasTracked: Boolean
         val shouldStopService: Boolean
         val shouldAbortDuplicate: Boolean
+        var promoteHandoff: Pair<String, ActivityRenderState>? = null
         synchronized(activeStateLock) {
-            val wasTracked = activeCascadeIds.remove(targetCascadeId)
+            wasTracked = activeCascadeIds.remove(targetCascadeId)
+            latestRenderStates.remove(targetCascadeId)
             val lastEnded = recentlyEndedAtMs[targetCascadeId] ?: 0L
             if (!wasTracked && !hadSystemNotif && (nowMs - lastEnded) < 5_000L) {
                 shouldAbortDuplicate = true
@@ -724,6 +920,11 @@ class LiveActivityNotificationManager(
                 if (activeCascadeId == targetCascadeId) {
                     activeCascadeId = activeCascadeIds.firstOrNull()
                     isNotificationActive = activeCascadeId != null
+                }
+                val prevPromoted = promotedCascadeId
+                val newPromoted = electPromotedCascadeIdLocked()
+                if (newPromoted != null && newPromoted != prevPromoted) {
+                    latestRenderStates[newPromoted]?.let { promoteHandoff = newPromoted to it }
                 }
                 shouldStopService = activeCascadeIds.isEmpty()
             }
@@ -764,69 +965,78 @@ class LiveActivityNotificationManager(
 
         updateCachedConversationStatus(targetCascadeId, finalStatus)
 
-        val summary = LiveActivityStatusHelper.formatEndedSummary(finalStatus)
-        val contentTitle = if (resolvedTitle.isNotBlank()) resolvedTitle else "任务已结束".loc
-        val intent = Intent(context, MainActivity::class.java).apply {
-            action = Intent.ACTION_VIEW
-            data = Uri.parse("antigravity://cascade/$targetCascadeId")
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-        }
-        val pendingIntent = PendingIntent.getActivity(
-            context,
-            notifId,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val accentColor = when (finalStatus) {
-            "COMPLETED" -> 0xFF10B981.toInt()
-            "PROCEED" -> 0xFFF59E0B.toInt()
-            "FAILED" -> 0xFFEF4444.toInt()
-            else -> 0xFF6B7280.toInt()
-        }
-
-        val liveChannelId = NotificationChannelManager.liveActivityChannelId()
-        val privacyMode = prefs?.liveActivitySummaryVisibility
-            ?: PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
-        val hideAllSummary = privacyMode == PreferencesManager.SUMMARY_VISIBILITY_NEVER
-        val endVisibility = if (privacyMode == PreferencesManager.SUMMARY_VISIBILITY_ALWAYS) {
-            NotificationCompat.VISIBILITY_PUBLIC
-        } else {
-            NotificationCompat.VISIBILITY_PRIVATE
-        }
-        val publicEnded = NotificationCompat.Builder(context, liveChannelId)
-            .setContentTitle("Multigravity")
-            .setContentText("任务已结束".loc)
-            .setSmallIcon(R.drawable.ic_stat_antigravity)
-            .build()
-
-        val builder = NotificationCompat.Builder(context, liveChannelId)
-            .setContentTitle(if (hideAllSummary) "Multigravity" else contentTitle)
-            .setContentText(if (hideAllSummary) "任务已结束".loc else redactNotificationSecrets(summary))
-            .setSubText("Antigravity Agent")
-            .setSmallIcon(R.drawable.ic_stat_antigravity)
-            .setColor(accentColor)
-            .setContentIntent(pendingIntent)
-            .setOngoing(false)
-            .setAutoCancel(true)
-            .setVisibility(endVisibility)
-            .apply {
-                if (endVisibility == NotificationCompat.VISIBILITY_PRIVATE) {
-                    setPublicVersion(publicEnded)
-                }
-            }
-            .setProgress(0, 0, false)
-            .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
-
+        val showLiveEndCard = (prefs?.enableLiveActivities != false) || wasTracked || hadSystemNotif
         promotionCheckRunnables.remove(notifId)?.let { handler.removeCallbacks(it) }
 
-        try {
-            NotificationManagerCompat.from(context).notify(notifId, builder.build())
-        } catch (_: SecurityException) {}
+        if (showLiveEndCard) {
+            val summary = LiveActivityStatusHelper.formatEndedSummary(finalStatus)
+            val contentTitle = if (resolvedTitle.isNotBlank()) resolvedTitle else "任务已结束".loc
+            val intent = Intent(context, MainActivity::class.java).apply {
+                action = Intent.ACTION_VIEW
+                data = Uri.parse("antigravity://cascade/$targetCascadeId")
+                flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
+            }
+            val pendingIntent = PendingIntent.getActivity(
+                context,
+                notifId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+
+            val accentColor = when (finalStatus) {
+                "COMPLETED" -> 0xFF10B981.toInt()
+                "PROCEED" -> 0xFFF59E0B.toInt()
+                "FAILED" -> 0xFFEF4444.toInt()
+                else -> 0xFF6B7280.toInt()
+            }
+
+            val liveChannelId = NotificationChannelManager.liveActivityChannelId()
+            val privacyMode = prefs?.liveActivitySummaryVisibility
+                ?: PreferencesManager.SUMMARY_VISIBILITY_LOCK_SCREEN_HIDDEN
+            val hideAllSummary = privacyMode == PreferencesManager.SUMMARY_VISIBILITY_NEVER
+            val endVisibility = if (privacyMode == PreferencesManager.SUMMARY_VISIBILITY_ALWAYS) {
+                NotificationCompat.VISIBILITY_PUBLIC
+            } else {
+                NotificationCompat.VISIBILITY_PRIVATE
+            }
+            val publicEnded = NotificationCompat.Builder(context, liveChannelId)
+                .setContentTitle("Multigravity")
+                .setContentText("任务已结束".loc)
+                .setSmallIcon(R.drawable.ic_stat_antigravity)
+                .build()
+
+            val builder = NotificationCompat.Builder(context, liveChannelId)
+                .setContentTitle(if (hideAllSummary) "Multigravity" else contentTitle)
+                .setContentText(if (hideAllSummary) "任务已结束".loc else redactNotificationSecrets(summary))
+                .setSubText("Antigravity Agent")
+                .setSmallIcon(R.drawable.ic_stat_antigravity)
+                .setColor(accentColor)
+                .setContentIntent(pendingIntent)
+                .setOngoing(false)
+                .setAutoCancel(true)
+                .setVisibility(endVisibility)
+                .apply {
+                    if (endVisibility == NotificationCompat.VISIBILITY_PRIVATE) {
+                        setPublicVersion(publicEnded)
+                    }
+                }
+                .setProgress(0, 0, false)
+                .setOnlyAlertOnce(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+
+            try {
+                NotificationManagerCompat.from(context).notify(notifId, builder.build())
+            } catch (_: SecurityException) {}
+        }
+
+        // Hand off the single status-bar island slot to the next active task once the finished
+        // notification has dropped its ongoing/promoted status.
+        promoteHandoff?.let { (nextCid, nextState) ->
+            republishCachedActivity(nextCid, nextState, requestPromoted = true)
+        }
 
         // Post a persistent completion / approval / failure alert to the active category channel so the user is informed
-        if (prefs?.enableLiveNotifications != false) {
+        if (prefs?.enablePushNotifications != false) {
             LiveActivityStatusHelper.formatCompletionAlert(finalStatus, resolvedTitle)?.let { (alertTitle, alertBody) ->
                 val soundCategory = when (finalStatus.uppercase()) {
                     "PROCEED" -> AlertSoundCategory.ACTION
@@ -848,16 +1058,18 @@ class LiveActivityNotificationManager(
             lastActionNotifiedForCascade = null
         }
 
-        // Auto-dismiss the live progress bar after 4 seconds (parity with iOS Live Activity dismissal)
-        dismissRunnables[notifId]?.let { handler.removeCallbacks(it) }
-        val run = Runnable {
-            try {
-                notificationManager.cancel(notifId)
-            } catch (_: Exception) {}
-            dismissRunnables.remove(notifId)
+        if (showLiveEndCard) {
+            // Auto-dismiss the live progress bar after 4 seconds (parity with iOS Live Activity dismissal)
+            dismissRunnables[notifId]?.let { handler.removeCallbacks(it) }
+            val run = Runnable {
+                try {
+                    notificationManager.cancel(notifId)
+                } catch (_: Exception) {}
+                dismissRunnables.remove(notifId)
+            }
+            dismissRunnables[notifId] = run
+            handler.postDelayed(run, 4000L)
         }
-        dismissRunnables[notifId] = run
-        handler.postDelayed(run, 4000L)
     }
 
     /**
@@ -1033,7 +1245,7 @@ class LiveActivityNotificationManager(
         gatewayId: String? = null
     ) {
         val resolvedPrefs = prefs ?: PreferencesManager.shared(context.applicationContext)
-        if (!resolvedPrefs.enableLiveNotifications) return
+        if (!resolvedPrefs.enablePushNotifications) return
 
         val effectiveGatewayId = resolveAlertGatewayId(gatewayId, deeplink)
         val effectiveStepForDedup = expectedStepIndex?.takeIf { it >= 0 }
@@ -1161,11 +1373,18 @@ class LiveActivityNotificationManager(
     fun cancelActivity(cascadeId: String? = null) {
         if (cascadeId != null) {
             val shouldStopService: Boolean
+            var promoteHandoff: Pair<String, ActivityRenderState>? = null
             synchronized(activeStateLock) {
                 activeCascadeIds.remove(cascadeId)
+                latestRenderStates.remove(cascadeId)
                 if (activeCascadeId == cascadeId) {
                     activeCascadeId = activeCascadeIds.firstOrNull()
                     isNotificationActive = activeCascadeId != null
+                }
+                val prevPromoted = promotedCascadeId
+                val newPromoted = electPromotedCascadeIdLocked()
+                if (newPromoted != null && newPromoted != prevPromoted) {
+                    latestRenderStates[newPromoted]?.let { promoteHandoff = newPromoted to it }
                 }
                 shouldStopService = activeCascadeIds.isEmpty()
             }
@@ -1200,12 +1419,17 @@ class LiveActivityNotificationManager(
             try {
                 notificationManager.cancel(notifId)
             } catch (_: Exception) {}
+            promoteHandoff?.let { (nextCid, nextState) ->
+                republishCachedActivity(nextCid, nextState, requestPromoted = true)
+            }
         } else {
             val idsSnapshot: List<String>
             synchronized(activeStateLock) {
                 idsSnapshot = activeCascadeIds.toList()
                 activeCascadeIds.clear()
+                latestRenderStates.clear()
                 activeCascadeId = null
+                promotedCascadeId = null
                 isNotificationActive = false
                 lastActionNotifiedForCascade = null
             }

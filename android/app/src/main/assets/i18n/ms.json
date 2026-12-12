@@ -406,7 +406,7 @@
   "定时调度": "Jadual",
   "实时上下文": "Konteks Langsung",
   "实时上下文水位": "Penggunaan Konteks Langsung",
-  "实时活动": "Aktiviti Langsung",
+  "实时活动": "Kemas Kini Langsung",
   "实时语音对话": "Mod Suara Masa Nyata",
   "实时语音对话，按住流式听写": "Ketik untuk panggilan suara langsung, tahan untuk imlak penstriman",
   "实时语音对话，长按录制语音消息": "Ketik untuk panggilan suara langsung; tahan untuk merakam mesej suara",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Mesej imej)",
   "（暂无终端日志输出）": "(Tiada output log terminal lagi)",
   "，已推送": ", ditolak",
-  "通知与实时活动": "Pemberitahuan & Aktiviti Langsung",
+  "通知与实时活动": "Pemberitahuan & Kemas Kini Langsung",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Terima pemberitahuan kelulusan, kemajuan tugas dan kemas kini penyelesaian secara masa nyata pada Skrin Kunci dan Pusat Pemberitahuan.",
   "推送通知": "Pemberitahuan Tolak",
   "配对网关后可用": "Tersedia selepas gandingan",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Gagal menukar kepada sembang",
   "转为独立对话失败: %s": "Gagal menukar kepada sembang: %s",
   "高危审批": "Semak",
-  "实况胶囊权限": "Kebenaran Kemas Kini Langsung",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Kemas Kini Langsung dimatikan dalam tetapan sistem. Ketik untuk mengaktifkan penunjuk bar status.",
   "可用": "tersedia",
   "当前覆盖额度已满 100%，暂无需重置": "Semua had diliputi sudah 100% — tiada tetapan semula diperlukan buat masa ini.",
   "仅 Google One 家庭组管理员可核销重置券": "Hanya pengurus pelan keluarga Google One boleh menebus tetapan semula tersimpan.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "Tiada kod QR dikesan",
   "无法读取这张图片，请换一张试试": "Tidak dapat membaca imej ini. Sila cuba imej lain.",
   "从相册识别二维码": "Imbas QR daripada Foto",
-  "选择包含配对二维码的截图或图片": "Pilih tangkapan skrin atau imej yang mengandungi kod QR gandingan"
+  "选择包含配对二维码的截图或图片": "Pilih tangkapan skrin atau imej yang mengandungi kod QR gandingan",
+  "实时活动权限": "Kebenaran Kemas Kini Langsung",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Kemas Kini Langsung dimatikan dalam tetapan sistem. Ketik untuk mengaktifkan.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Terima amaran kelulusan, tugas dan kuota pada skrin kunci, ruang pemberitahuan dan Kemas Kini Langsung dengan kategori serta bunyi tersuai."
 }

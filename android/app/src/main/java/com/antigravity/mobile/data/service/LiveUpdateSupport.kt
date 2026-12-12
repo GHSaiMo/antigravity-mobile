@@ -53,22 +53,22 @@ object LiveUpdateSupport {
     fun isSupported(sdkInt: Int = Build.VERSION.SDK_INT): Boolean = sdkInt >= MIN_LIVE_UPDATE_SDK
 
     /**
-     * Pure gate deciding whether Settings → Notifications should show the conditional
-     * "Enable Live Updates / Island" permission guidance row.
+     * Pure gate deciding whether Settings → Notifications & Live Updates should show the
+     * conditional "Enable Live Updates" system permission guidance row.
      *
      * Remains completely hidden on Android 15 and below, when standard notifications are not yet
-     * granted (avoiding stacked warnings), when live notifications are toggled off, or once
-     * promoted notifications are already allowed.
+     * granted (avoiding stacked warnings), when Live Updates are toggled off, or once promoted
+     * notifications are already allowed.
      */
     fun shouldShowPromotionPermissionBanner(
         sdkInt: Int,
         notificationsGranted: Boolean,
-        liveNotificationsEnabled: Boolean,
+        liveActivitiesEnabled: Boolean,
         canPostPromoted: Boolean
     ): Boolean {
         return sdkInt >= MIN_LIVE_UPDATE_SDK &&
             notificationsGranted &&
-            liveNotificationsEnabled &&
+            liveActivitiesEnabled &&
             !canPostPromoted
     }
 
@@ -154,8 +154,60 @@ object LiveUpdateSupport {
         }
     }
 
+    internal data class PromotableActivityCandidate(
+        val cascadeId: String,
+        val hasPendingAction: Boolean,
+        val isHighRiskAction: Boolean,
+        val updatedAtMs: Long
+    )
+
+    internal fun runningSegmentColor(): Int = COLOR_INDIGO
+
     internal fun approvalSegmentColors(isHighRiskAction: Boolean): Pair<Int, Int> {
         return COLOR_INDIGO to (if (isHighRiskAction) COLOR_RED else COLOR_AMBER)
+    }
+
+    /**
+     * Elects at most ONE active conversation to request Android 16 status-bar island promotion
+     * (`EXTRA_REQUEST_PROMOTED_ONGOING`).
+     *
+     * Posting multiple simultaneous promoted notifications from one app overflows 2-slot OEM
+     * islands (such as Xiaomi HyperOS 3 Super Island) into AOSP's native status-bar Live Update
+     * chip, causing overlapping duplicate pills and hogging side island slots.
+     *
+     * Priority order:
+     * 1. High-risk pending approval (`hasPendingAction && isHighRiskAction`)
+     * 2. Standard pending approval (`hasPendingAction`)
+     * 3. Ongoing task — sticky to [currentPromotedCascadeId] when tied in urgency so concurrently
+     *    ticking tasks never bounce on the status bar; otherwise prefers [preferredCascadeId]
+     *    (active open conversation) and then the most recently updated candidate.
+     */
+    internal fun selectPromotedCascadeId(
+        candidates: Collection<PromotableActivityCandidate>,
+        currentPromotedCascadeId: String?,
+        preferredCascadeId: String?
+    ): String? {
+        if (candidates.isEmpty()) return null
+
+        fun urgencyRank(c: PromotableActivityCandidate): Int = when {
+            c.hasPendingAction && c.isHighRiskAction -> 2
+            c.hasPendingAction -> 1
+            else -> 0
+        }
+
+        val maxUrgency = candidates.maxOf { urgencyRank(it) }
+        val topTier = candidates.filter { urgencyRank(it) == maxUrgency }
+
+        if (!currentPromotedCascadeId.isNullOrBlank()) {
+            topTier.firstOrNull { it.cascadeId == currentPromotedCascadeId }?.let { return it.cascadeId }
+        }
+        if (!preferredCascadeId.isNullOrBlank()) {
+            topTier.firstOrNull { it.cascadeId == preferredCascadeId }?.let { return it.cascadeId }
+        }
+        return topTier.sortedWith(
+            compareByDescending<PromotableActivityCandidate> { it.updatedAtMs }
+                .thenBy { it.cascadeId }
+        ).first().cascadeId
     }
 
     /**
@@ -204,8 +256,12 @@ object LiveUpdateSupport {
                 .addProgressSegment(Notification.ProgressStyle.Segment(25).setColor(pendingColor))
                 .setProgress(75)
         } else {
+            // Per AOSP ProgressStyle contract, providing one explicit Segment styles the
+            // indeterminate bar with our brand Indigo instead of falling back to wallpaper-derived
+            // Material You accent tints (which can wash out on light notification cards).
             Notification.ProgressStyle()
                 .setProgressIndeterminate(true)
+                .addProgressSegment(Notification.ProgressStyle.Segment(100).setColor(runningSegmentColor()))
         }
 
         val promotionExtras = Bundle().apply {

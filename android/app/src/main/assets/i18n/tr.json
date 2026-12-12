@@ -406,7 +406,7 @@
   "定时调度": "Zamanlama",
   "实时上下文": "Canlı Bağlam",
   "实时上下文水位": "Canlı Bağlam Kullanımı",
-  "实时活动": "Canlı Etkinlikler",
+  "实时活动": "Canlı Güncellemeler",
   "实时语音对话": "Gerçek Zamanlı Ses Modu",
   "实时语音对话，按住流式听写": "Canlı sesli arama için dokunun, akışlı dikte için basılı tutun",
   "实时语音对话，长按录制语音消息": "Canlı sesli arama için dokunun; sesli mesaj kaydetmek için basılı tutun",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Görsel mesajı)",
   "（暂无终端日志输出）": "(Henüz terminal günlüğü çıktısı yok)",
   "，已推送": ", push edildi",
-  "通知与实时活动": "Bildirimler ve Canlı Etkinlikler",
+  "通知与实时活动": "Bildirimler ve Canlı Güncellemeler",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Kilit Ekranında ve Bildirim Merkezinde gerçek zamanlı onay uyarıları, görev ilerlemesi ve tamamlanma bildirimleri alın.",
   "推送通知": "Anlık Bildirimler",
   "配对网关后可用": "Eşleştirmeden sonra kullanılabilir",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Bağımsız sohbete dönüştürülemedi",
   "转为独立对话失败: %s": "Bağımsız sohbete dönüştürülemedi: %s",
   "高危审批": "İncele",
-  "实况胶囊权限": "Canlı Güncelleme İzni",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Sistem ayarlarında Canlı Güncellemeler kapalı. Durum çubuğu göstergesini açmak için dokunun.",
   "可用": "kullanılabilir",
   "当前覆盖额度已满 100%，暂无需重置": "Kapsanan tüm limitler zaten %100 — şu an sıfırlama gerekmiyor.",
   "仅 Google One 家庭组管理员可核销重置券": "Yalnızca Google One aile planı yöneticisi yedek sıfırlamaları kullanabilir.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "QR kod algılanmadı",
   "无法读取这张图片，请换一张试试": "Bu görsel okunamadı. Lütfen başka bir görsel deneyin.",
   "从相册识别二维码": "Fotoğraflardan QR Kod Tara",
-  "选择包含配对二维码的截图或图片": "Eşleştirme QR kodunu içeren bir ekran görüntüsü veya görsel seçin"
+  "选择包含配对二维码的截图或图片": "Eşleştirme QR kodunu içeren bir ekran görüntüsü veya görsel seçin",
+  "实时活动权限": "Canlı Güncelleme İzni",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Sistem ayarlarında Canlı Güncellemeler kapalı. Açmak için dokunun.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Kilit ekranında, bildirim panelinde ve Canlı Güncellemeler'de onay, görev ve kota uyarıları alın; uyarı türlerini ve sesleri özelleştirin."
 }

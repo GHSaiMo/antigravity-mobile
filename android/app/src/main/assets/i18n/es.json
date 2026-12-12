@@ -406,7 +406,7 @@
   "定时调度": "Programar",
   "实时上下文": "Contexto en vivo",
   "实时上下文水位": "Uso de contexto en vivo",
-  "实时活动": "Actividades en vivo",
+  "实时活动": "Actualizaciones en vivo",
   "实时语音对话": "Modo de voz en tiempo real",
   "实时语音对话，按住流式听写": "Toca para llamada de voz en vivo; mantén presionado para dictado continuo",
   "实时语音对话，长按录制语音消息": "Toca para llamada de voz en vivo; mantén presionado para grabar nota de voz",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Mensaje con imagen)",
   "（暂无终端日志输出）": "(Aún sin salida de registro de terminal)",
   "，已推送": ", enviado",
-  "通知与实时活动": "Notificaciones y Actividades en vivo",
+  "通知与实时活动": "Notificaciones y actualizaciones en vivo",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Recibe alertas de aprobación, progreso de tareas y avisos de finalización en tiempo real en la pantalla de bloqueo y el centro de notificaciones.",
   "推送通知": "Notificaciones push",
   "配对网关后可用": "Disponible tras vincular",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "No se pudo convertir en chat",
   "转为独立对话失败: %s": "No se pudo convertir en chat: %s",
   "高危审批": "Revisar",
-  "实况胶囊权限": "Permiso de actualizaciones en vivo",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Las actualizaciones en vivo están desactivadas en el sistema. Toca para activar el indicador en la barra de estado.",
   "可用": "disponibles",
   "当前覆盖额度已满 100%，暂无需重置": "Todos los límites cubiertos ya están al 100%; no se necesita reiniciar ahora.",
   "仅 Google One 家庭组管理员可核销重置券": "Solo el administrador del plan familiar de Google One puede canjear los reinicios.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "No se detectó código QR",
   "无法读取这张图片，请换一张试试": "No se puede leer esta imagen. Prueba con otra.",
   "从相册识别二维码": "Escanear QR desde Fotos",
-  "选择包含配对二维码的截图或图片": "Selecciona una captura o imagen con el código QR de vinculación"
+  "选择包含配对二维码的截图或图片": "Selecciona una captura o imagen con el código QR de vinculación",
+  "实时活动权限": "Permiso de actualizaciones en vivo",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Las actualizaciones en vivo están desactivadas en el sistema. Toca para activarlas.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Recibe alertas de aprobación, tareas y cuota en la pantalla de bloqueo, el panel de notificaciones y las actualizaciones en vivo, con categorías y sonidos propios."
 }

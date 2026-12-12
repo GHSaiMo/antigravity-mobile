@@ -406,7 +406,7 @@
   "定时调度": "Planification",
   "实时上下文": "Contexte en direct",
   "实时上下文水位": "Contexte en temps réel",
-  "实时活动": "Activités en direct",
+  "实时活动": "Mises à jour en direct",
   "实时语音对话": "Mode vocal en temps réel",
   "实时语音对话，按住流式听写": "Appuyer pour appel vocal, maintenir pour dictée",
   "实时语音对话，长按录制语音消息": "Appuyer pour appel vocal ; maintenir pour enregistrer",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Message image)",
   "（暂无终端日志输出）": "(Aucune sortie de journal terminal pour l'instant)",
   "，已推送": ", poussé",
-  "通知与实时活动": "Notifications et Activités en direct",
+  "通知与实时活动": "Notifications et mises à jour en direct",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Recevez en temps réel les demandes d'approbation, l'avancement des tâches et les fins d'exécution sur l'écran de verrouillage et les notifications.",
   "推送通知": "Notifications push",
   "配对网关后可用": "Disponible après appairage",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Échec de la conversion en chat",
   "转为独立对话失败: %s": "Échec de la conversion en chat : %s",
   "高危审批": "Vérifier",
-  "实况胶囊权限": "Autorisation des mises à jour en direct",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Les mises à jour en direct sont désactivées dans le système. Appuyez pour activer le badge dans la barre d'état.",
   "可用": "disponibles",
   "当前覆盖额度已满 100%，暂无需重置": "Toutes les limites couvertes sont déjà à 100 % — aucune réinitialisation nécessaire.",
   "仅 Google One 家庭组管理员可核销重置券": "Seul le gestionnaire du forfait familial Google One peut utiliser les réinitialisations.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "Aucun code QR détecté",
   "无法读取这张图片，请换一张试试": "Impossible de lire cette image. Veuillez en essayer une autre.",
   "从相册识别二维码": "Scanner un QR depuis Photos",
-  "选择包含配对二维码的截图或图片": "Sélectionnez une capture ou image contenant le code QR d'appairage"
+  "选择包含配对二维码的截图或图片": "Sélectionnez une capture ou image contenant le code QR d'appairage",
+  "实时活动权限": "Autorisation des mises à jour en direct",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Les mises à jour en direct sont désactivées dans le système. Appuyez pour les activer.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Recevez les alertes d'approbation, de tâches et de quota sur l'écran verrouillé, dans les notifications et via les mises à jour en direct, avec catégories et sons personnalisés."
 }

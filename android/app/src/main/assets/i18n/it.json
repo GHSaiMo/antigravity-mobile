@@ -406,7 +406,7 @@
   "定时调度": "Pianificazione",
   "实时上下文": "Contesto live",
   "实时上下文水位": "Uso contesto in tempo reale",
-  "实时活动": "Live Activity",
+  "实时活动": "Aggiornamenti in tempo reale",
   "实时语音对话": "Modalità voce in tempo reale",
   "实时语音对话，按住流式听写": "Tocca per chiamata vocale live, tieni premuto per dettatura continua",
   "实时语音对话，长按录制语音消息": "Tocca per chiamata vocale live; tieni premuto per registrare un vocale",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Messaggio immagine)",
   "（暂无终端日志输出）": "(Nessun output del terminale al momento)",
   "，已推送": ", inviato",
-  "通知与实时活动": "Notifiche e attività in tempo reale",
+  "通知与实时活动": "Notifiche e aggiornamenti in tempo reale",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Ricevi in tempo reale richieste di approvazione, avanzamento delle attività e avvisi di completamento nella schermata di blocco e nel centro notifiche.",
   "推送通知": "Notifiche push",
   "配对网关后可用": "Disponibile dopo l'associazione",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Promozione a chat non riuscita",
   "转为独立对话失败: %s": "Promozione a chat non riuscita: %s",
   "高危审批": "Verifica",
-  "实况胶囊权限": "Autorizzazione aggiornamenti in tempo reale",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Gli aggiornamenti in tempo reale sono disattivati nelle impostazioni di sistema. Tocca per attivare l'indicatore nella barra di stato.",
   "可用": "disponibili",
   "当前覆盖额度已满 100%，暂无需重置": "Tutti i limiti coperti sono già al 100%: nessun ripristino necessario ora.",
   "仅 Google One 家庭组管理员可核销重置券": "Solo il gestore del piano famiglia Google One può riscattare i ripristini.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "Nessun codice QR rilevato",
   "无法读取这张图片，请换一张试试": "Impossibile leggere questa immagine. Provane un'altra.",
   "从相册识别二维码": "Scansiona QR da Foto",
-  "选择包含配对二维码的截图或图片": "Seleziona uno screenshot o un'immagine con il codice QR di abbinamento"
+  "选择包含配对二维码的截图或图片": "Seleziona uno screenshot o un'immagine con il codice QR di abbinamento",
+  "实时活动权限": "Autorizzazione aggiornamenti in tempo reale",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Gli aggiornamenti in tempo reale sono disattivati nelle impostazioni di sistema. Tocca per attivarli.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Ricevi avvisi di approvazione, attività e quota nella schermata di blocco, nell'area notifiche e negli aggiornamenti in tempo reale, con categorie e suoni personalizzati."
 }

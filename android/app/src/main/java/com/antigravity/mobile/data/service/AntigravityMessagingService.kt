@@ -65,7 +65,7 @@ class AntigravityMessagingService : FirebaseMessagingService() {
         }
 
         val prefs = PreferencesManager.shared(applicationContext)
-        if (!prefs.enableLiveNotifications) return
+        if (!prefs.enablePushNotifications) return
 
         NotificationChannelManager.syncSoundChannels(applicationContext, prefs)
 

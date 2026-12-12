@@ -406,7 +406,7 @@
   "定时调度": "Schedule",
   "实时上下文": "Live Context",
   "实时上下文水位": "Live Context Usage",
-  "实时活动": "Live Activities",
+  "实时活动": "Live Updates",
   "实时语音对话": "Real-Time Voice Mode",
   "实时语音对话，按住流式听写": "Tap for live voice call, hold for streaming dictation",
   "实时语音对话，长按录制语音消息": "Tap for live voice call; hold to record voice message",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Image message)",
   "（暂无终端日志输出）": "(No terminal log output yet)",
   "，已推送": ", pushed",
-  "通知与实时活动": "Notifications & Live Activities",
+  "通知与实时活动": "Notifications & Live Updates",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Receive real-time approval alerts, task progress, and completion updates on the Lock Screen and Notification Center.",
   "推送通知": "Push Notifications",
   "配对网关后可用": "Available after pairing",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Failed to promote to chat",
   "转为独立对话失败: %s": "Failed to promote to chat: %s",
   "高危审批": "Review",
-  "实况胶囊权限": "Live Updates Permission",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live Updates are off in system settings. Tap to enable status-bar chip display.",
   "可用": "available",
   "当前覆盖额度已满 100%，暂无需重置": "All covered limits are already at 100% — no reset needed right now.",
   "仅 Google One 家庭组管理员可核销重置券": "Only your Google One family plan manager can redeem banked resets.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "No QR code detected",
   "无法读取这张图片，请换一张试试": "Unable to read this image. Please try another one.",
   "从相册识别二维码": "Scan QR from Photos",
-  "选择包含配对二维码的截图或图片": "Pick a screenshot or image containing the pairing QR code"
+  "选择包含配对二维码的截图或图片": "Pick a screenshot or image containing the pairing QR code",
+  "实时活动权限": "Live Updates Permission",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Live Updates are off in system settings. Tap to enable.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Receive approval, task, and quota alerts on the Lock Screen, notification shade, and Live Updates, with custom alert types and sounds."
 }

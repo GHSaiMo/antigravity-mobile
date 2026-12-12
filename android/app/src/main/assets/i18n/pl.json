@@ -406,7 +406,7 @@
   "定时调度": "Harmonogram",
   "实时上下文": "Kontekst na żywo",
   "实时上下文水位": "Zużycie kontekstu na żywo",
-  "实时活动": "Live Activity",
+  "实时活动": "Live Updates",
   "实时语音对话": "Tryb głosowy na żywo",
   "实时语音对话，按住流式听写": "Stuknij, aby zadzwonić głosem; przytrzymaj, aby dyktować na żywo",
   "实时语音对话，长按录制语音消息": "Stuknij, aby zadzwonić głosem; przytrzymaj, aby nagrać wiadomość głosową",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Wiadomość graficzna)",
   "（暂无终端日志输出）": "(Brak jeszcze logów terminala)",
   "，已推送": ", wysłano",
-  "通知与实时活动": "Powiadomienia i Live Activity",
+  "通知与实时活动": "Powiadomienia i Live Updates",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Otrzymuj w czasie rzeczywistym powiadomienia o zatwierdzeniach, postępie zadań i ukończeniu na ekranie blokady oraz w centrum powiadomień.",
   "推送通知": "Powiadomienia push",
   "配对网关后可用": "Dostępne po sparowaniu",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Nie udało się przekształcić w czat",
   "转为独立对话失败: %s": "Nie udało się przekształcić w czat: %s",
   "高危审批": "Sprawdź",
-  "实况胶囊权限": "Uprawnienie Live Updates",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live Updates są wyłączone w ustawieniach systemu. Dotknij, aby włączyć wskaźnik na pasku stanu.",
   "可用": "dostępne",
   "当前覆盖额度已满 100%，暂无需重置": "Wszystkie objęte limity wynoszą już 100% — reset nie jest teraz potrzebny.",
   "仅 Google One 家庭组管理员可核销重置券": "Tylko menedżer planu rodzinnego Google One może wykorzystać zapasowe resety.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "Nie wykryto kodu QR",
   "无法读取这张图片，请换一张试试": "Nie można odczytać tego obrazu. Spróbuj wybrać inny.",
   "从相册识别二维码": "Skanuj kod QR z galerii",
-  "选择包含配对二维码的截图或图片": "Wybierz zrzut ekranu lub obraz z kodem QR parowania"
+  "选择包含配对二维码的截图或图片": "Wybierz zrzut ekranu lub obraz z kodem QR parowania",
+  "实时活动权限": "Uprawnienie Live Updates",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Live Updates są wyłączone w ustawieniach systemu. Dotknij, aby włączyć.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Otrzymuj powiadomienia o zatwierdzeniach, zadaniach i limitach na ekranie blokady, w panelu powiadomień i w Live Updates z własnymi kategoriami i dźwiękami."
 }

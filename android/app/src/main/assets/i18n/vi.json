@@ -406,7 +406,7 @@
   "定时调度": "Lên lịch",
   "实时上下文": "Ngữ cảnh trực tiếp",
   "实时上下文水位": "Mức dùng ngữ cảnh trực tiếp",
-  "实时活动": "Live Activity",
+  "实时活动": "Cập nhật trực tiếp",
   "实时语音对话": "Chế độ thoại thời gian thực",
   "实时语音对话，按住流式听写": "Chạm để gọi thoại trực tiếp, nhấn giữ để nhập giọng nói liên tục",
   "实时语音对话，长按录制语音消息": "Chạm để gọi thoại trực tiếp; nhấn giữ để ghi âm tin nhắn thoại",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Tin nhắn hình ảnh)",
   "（暂无终端日志输出）": "(Chưa có nhật ký Terminal)",
   "，已推送": ", đã đẩy",
-  "通知与实时活动": "Thông báo & Live Activities",
+  "通知与实时活动": "Thông báo & Cập nhật trực tiếp",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Nhận cảnh báo phê duyệt, tiến độ tác vụ và cập nhật hoàn thành theo thời gian thực trên Màn hình khóa và Trung tâm thông báo.",
   "推送通知": "Thông báo đẩy",
   "配对网关后可用": "Khả dụng sau khi ghép nối",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Chuyển thành chat riêng thất bại",
   "转为独立对话失败: %s": "Chuyển thành chat riêng thất bại: %s",
   "高危审批": "Kiểm tra",
-  "实况胶囊权限": "Quyền Cập nhật trực tiếp",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Cập nhật trực tiếp đang tắt trong cài đặt hệ thống. Chạm để bật thẻ trạng thái trên thanh trạng thái.",
   "可用": "khả dụng",
   "当前覆盖额度已满 100%，暂无需重置": "Mọi hạn mức được áp dụng đã đạt 100%, hiện chưa cần đặt lại.",
   "仅 Google One 家庭组管理员可核销重置券": "Chỉ người quản lý gói gia đình Google One mới có thể sử dụng lượt đặt lại.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "Không phát hiện thấy mã QR",
   "无法读取这张图片，请换一张试试": "Không thể đọc ảnh này. Vui lòng thử ảnh khác.",
   "从相册识别二维码": "Quét mã QR từ Ảnh",
-  "选择包含配对二维码的截图或图片": "Chọn ảnh chụp màn hình hoặc hình ảnh chứa mã QR ghép nối"
+  "选择包含配对二维码的截图或图片": "Chọn ảnh chụp màn hình hoặc hình ảnh chứa mã QR ghép nối",
+  "实时活动权限": "Quyền Cập nhật trực tiếp",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Cập nhật trực tiếp đang tắt trong cài đặt hệ thống. Chạm để bật.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Nhận cảnh báo phê duyệt, tác vụ và hạn mức trên màn hình khóa, khay thông báo và Cập nhật trực tiếp, với danh mục và âm báo tùy chỉnh."
 }

@@ -48,7 +48,7 @@ class LiveUpdateSupportTest {
             LiveUpdateSupport.shouldShowPromotionPermissionBanner(
                 sdkInt = 35,
                 notificationsGranted = true,
-                liveNotificationsEnabled = true,
+                liveActivitiesEnabled = true,
                 canPostPromoted = false
             )
         )
@@ -57,7 +57,7 @@ class LiveUpdateSupportTest {
             LiveUpdateSupport.shouldShowPromotionPermissionBanner(
                 sdkInt = 36,
                 notificationsGranted = false,
-                liveNotificationsEnabled = true,
+                liveActivitiesEnabled = true,
                 canPostPromoted = false
             )
         )
@@ -66,7 +66,7 @@ class LiveUpdateSupportTest {
             LiveUpdateSupport.shouldShowPromotionPermissionBanner(
                 sdkInt = 36,
                 notificationsGranted = true,
-                liveNotificationsEnabled = false,
+                liveActivitiesEnabled = false,
                 canPostPromoted = false
             )
         )
@@ -75,7 +75,7 @@ class LiveUpdateSupportTest {
             LiveUpdateSupport.shouldShowPromotionPermissionBanner(
                 sdkInt = 36,
                 notificationsGranted = true,
-                liveNotificationsEnabled = true,
+                liveActivitiesEnabled = true,
                 canPostPromoted = true
             )
         )
@@ -84,7 +84,7 @@ class LiveUpdateSupportTest {
             LiveUpdateSupport.shouldShowPromotionPermissionBanner(
                 sdkInt = 36,
                 notificationsGranted = true,
-                liveNotificationsEnabled = true,
+                liveActivitiesEnabled = true,
                 canPostPromoted = false
             )
         )
@@ -178,7 +178,9 @@ class LiveUpdateSupportTest {
     }
 
     @Test
-    fun approvalSegmentColors_useApprovedNonMagentaPalette() {
+    fun segmentColors_useApprovedNonMagentaPalette() {
+        assertEquals(LiveUpdateSupport.COLOR_INDIGO, LiveUpdateSupport.runningSegmentColor())
+
         val (stdBase, stdPending) = LiveUpdateSupport.approvalSegmentColors(isHighRiskAction = false)
         assertEquals(LiveUpdateSupport.COLOR_INDIGO, stdBase)
         assertEquals(LiveUpdateSupport.COLOR_AMBER, stdPending)
@@ -193,5 +195,82 @@ class LiveUpdateSupportTest {
     fun promotionConstants_matchAndroid16PlatformSpecification() {
         assertEquals(36, LiveUpdateSupport.MIN_LIVE_UPDATE_SDK)
         assertEquals("android.requestPromotedOngoing", LiveUpdateSupport.EXTRA_REQUEST_PROMOTED_ONGOING)
+    }
+
+    @Test
+    fun selectPromotedCascadeId_electsSingleStickyIslandAndEscalatesApprovals() {
+        val runningA = LiveUpdateSupport.PromotableActivityCandidate(
+            cascadeId = "c-a",
+            hasPendingAction = false,
+            isHighRiskAction = false,
+            updatedAtMs = 1_000L
+        )
+        val runningB = LiveUpdateSupport.PromotableActivityCandidate(
+            cascadeId = "c-b",
+            hasPendingAction = false,
+            isHighRiskAction = false,
+            updatedAtMs = 2_000L
+        )
+        val runningC = LiveUpdateSupport.PromotableActivityCandidate(
+            cascadeId = "c-c",
+            hasPendingAction = false,
+            isHighRiskAction = false,
+            updatedAtMs = 3_000L
+        )
+
+        // Empty set returns null
+        assertEquals(null, LiveUpdateSupport.selectPromotedCascadeId(emptyList(), null, null))
+
+        // Three concurrent running tasks: keeps existing island owner sticky to avoid flicker
+        assertEquals(
+            "c-a",
+            LiveUpdateSupport.selectPromotedCascadeId(
+                candidates = listOf(runningA, runningB, runningC),
+                currentPromotedCascadeId = "c-a",
+                preferredCascadeId = "c-c"
+            )
+        )
+
+        // When current owner finishes, hands off to actively open preferred conversation
+        assertEquals(
+            "c-b",
+            LiveUpdateSupport.selectPromotedCascadeId(
+                candidates = listOf(runningB, runningC),
+                currentPromotedCascadeId = "c-a",
+                preferredCascadeId = "c-b"
+            )
+        )
+
+        // When no current owner or preferred match, picks most recently updated candidate
+        assertEquals(
+            "c-c",
+            LiveUpdateSupport.selectPromotedCascadeId(
+                candidates = listOf(runningB, runningC),
+                currentPromotedCascadeId = null,
+                preferredCascadeId = null
+            )
+        )
+
+        // Pending approval preempts running task
+        val approvalB = runningB.copy(hasPendingAction = true)
+        assertEquals(
+            "c-b",
+            LiveUpdateSupport.selectPromotedCascadeId(
+                candidates = listOf(runningA, approvalB, runningC),
+                currentPromotedCascadeId = "c-a",
+                preferredCascadeId = "c-a"
+            )
+        )
+
+        // High-risk approval preempts standard approval
+        val highRiskC = runningC.copy(hasPendingAction = true, isHighRiskAction = true)
+        assertEquals(
+            "c-c",
+            LiveUpdateSupport.selectPromotedCascadeId(
+                candidates = listOf(runningA, approvalB, highRiskC),
+                currentPromotedCascadeId = "c-b",
+                preferredCascadeId = "c-b"
+            )
+        )
     }
 }

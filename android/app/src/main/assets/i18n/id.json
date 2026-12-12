@@ -406,7 +406,7 @@
   "定时调度": "Jadwal",
   "实时上下文": "Konteks Langsung",
   "实时上下文水位": "Pemakaian Konteks Langsung",
-  "实时活动": "Live Activities",
+  "实时活动": "Live Updates",
   "实时语音对话": "Mode Suara Real-Time",
   "实时语音对话，按住流式听写": "Ketuk untuk panggilan suara langsung, tahan untuk dikte streaming",
   "实时语音对话，长按录制语音消息": "Ketuk untuk panggilan suara langsung; tahan untuk merekam pesan suara",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Pesan gambar)",
   "（暂无终端日志输出）": "(Belum ada log terminal)",
   "，已推送": ", sudah di-push",
-  "通知与实时活动": "Notifikasi & Live Activities",
+  "通知与实时活动": "Notifikasi & Live Updates",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Terima peringatan persetujuan, progres tugas, dan info penyelesaian secara real-time di Layar Kunci dan Pusat Notifikasi.",
   "推送通知": "Notifikasi Push",
   "配对网关后可用": "Tersedia setelah pemasangan",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Gagal menjadikan chat mandiri",
   "转为独立对话失败: %s": "Gagal menjadikan chat mandiri: %s",
   "高危审批": "Tinjau",
-  "实况胶囊权限": "Izin Live Updates",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live Updates nonaktif di pengaturan sistem. Ketuk untuk mengaktifkan indikator di bilah status.",
   "可用": "tersedia",
   "当前覆盖额度已满 100%，暂无需重置": "Semua batas yang tercakup sudah 100% — belum perlu reset saat ini.",
   "仅 Google One 家庭组管理员可核销重置券": "Hanya pengelola paket keluarga Google One yang dapat menukarkan reset tersimpan.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "Kode QR tidak terdeteksi",
   "无法读取这张图片，请换一张试试": "Tidak dapat membaca gambar ini. Silakan coba gambar lain.",
   "从相册识别二维码": "Pindai QR dari Foto",
-  "选择包含配对二维码的截图或图片": "Pilih tangkapan layar atau gambar yang berisi kode QR pemasangan"
+  "选择包含配对二维码的截图或图片": "Pilih tangkapan layar atau gambar yang berisi kode QR pemasangan",
+  "实时活动权限": "Izin Live Updates",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Live Updates nonaktif di pengaturan sistem. Ketuk untuk mengaktifkan.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Terima peringatan persetujuan, tugas, dan kuota di layar kunci, panel notifikasi, dan Live Updates, dengan kategori serta nada khusus."
 }

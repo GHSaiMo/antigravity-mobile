@@ -38,7 +38,7 @@ object NotificationChannelManager {
         val liveChannel = if (Build.VERSION.SDK_INT >= LiveUpdateSupport.MIN_LIVE_UPDATE_SDK) {
             NotificationChannel(
                 CHANNEL_LIVE_UPDATES,
-                "任务实时进展".loc,
+                "实时活动".loc,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
                 description = "在锁屏与通知栏常驻展示 Agent 任务执行进度与后台指令状态".loc
@@ -50,7 +50,7 @@ object NotificationChannelManager {
         } else {
             NotificationChannel(
                 CHANNEL_LIVE_ACTIVITY,
-                "任务实时进展".loc,
+                "实时活动".loc,
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "在锁屏与通知栏常驻展示 Agent 任务执行进度与后台指令状态".loc

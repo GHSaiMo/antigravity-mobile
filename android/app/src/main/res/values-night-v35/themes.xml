@@ -1,0 +1,7 @@
+<resources>
+    <!-- On Android 15+ (API 35+), edge-to-edge transparent system bars and always-cutout rendering
+         are enforced by the platform; omit deprecated bar color and shortEdges cutout attributes. -->
+    <style name="Theme.Antigravity" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/bg_dark</item>
+    </style>
+</resources>

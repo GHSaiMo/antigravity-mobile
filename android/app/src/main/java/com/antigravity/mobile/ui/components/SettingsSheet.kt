@@ -1426,7 +1426,9 @@ private fun MainSettingsContent(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     val coroutineScope = rememberCoroutineScope()
-    var enableLiveNotifications by remember { mutableStateOf(prefs.enableLiveNotifications) }
+    val haptic = rememberHaptic()
+    val enablePushNotifications by prefs.enablePushNotificationsFlow.collectAsState()
+    val enableLiveActivities by prefs.enableLiveActivitiesFlow.collectAsState()
     val isPaired = prefs.isPaired()
     val deviceId = prefs.deviceId ?: "未知".loc
 
@@ -1614,7 +1616,8 @@ private fun MainSettingsContent(
                     }
                     add(SearchTarget("网络诊断".loc, "network lan custom url probe diagnostics 网络 诊断 地址 局域网") { onOpenNetworkDiagnostics() })
                     add(SearchTarget("文件与存储".loc, "files storage upload transfer cache 文件 存储 缓存 预览 下载") { onOpenFilesAndStorage() })
-                    add(SearchTarget("提醒内容".loc, "notification alert sound 通知 提醒 声音") { onOpenNotificationAlerts() })
+                    add(SearchTarget("提醒内容".loc, "notification alert push live updates live activities sound 通知 提醒 推送 实时活动 声音") { onOpenNotificationAlerts() })
+                    add(SearchTarget("通知提示音".loc, "sound ringtone audio 提示音 声音 铃声") { onOpenNotificationSounds() })
                     val externalPushKeywords = if (L10n.currentLang == L10n.AppLang.ZH) {
                         "bark feishu dingtalk webhook external push 外部推送 飞书 钉钉 推送渠道"
                     } else {
@@ -2530,10 +2533,10 @@ private fun MainSettingsContent(
             }
         }
 
-        // MARK: - 4b. 实时通知
+        // MARK: - 4b. 通知与实时活动
         SettingsSection(
-            title = "实时通知".loc,
-            footer = "在通知栏展示任务实时进展，接收审批、任务及额度预警提醒，并可按需自定义提醒类别。".loc
+            title = "通知与实时活动".loc,
+            footer = "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。".loc
         ) {
             Column(
                 modifier = Modifier
@@ -2542,36 +2545,138 @@ private fun MainSettingsContent(
                     .background(colors.surface)
                     .border(0.5.dp, colors.border, RoundedCornerShape(12.dp))
             ) {
+                // 1. 推送通知（与 iOS 对齐：演示模式提示 / 系统未授权直达系统设置 / 独立开关）
+                when {
+                    isDemoMode -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "推送通知".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                            )
+                            Text(
+                                text = "配对网关后可用".loc,
+                                color = colors.textSecondary,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    !isNotificationPermissionGranted -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable {
+                                    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                                        Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                                            putExtra(Settings.EXTRA_APP_PACKAGE, localContext.packageName)
+                                        }
+                                    } else {
+                                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
+                                            setData(Uri.fromParts("package", localContext.packageName, null))
+                                        }
+                                    }
+                                    localContext.startActivity(intent)
+                                }
+                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "推送通知".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false).padding(end = 8.dp)
+                            )
+                            Text(
+                                text = "前往系统设置开启".loc,
+                                color = colors.accentIndigo,
+                                fontSize = 13.sp,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    else -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "推送通知".loc,
+                                color = colors.textPrimary,
+                                fontSize = 15.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f).padding(end = 12.dp)
+                            )
+                            Switch(
+                                checked = enablePushNotifications,
+                                onCheckedChange = { enabled ->
+                                    haptic.light()
+                                    prefs.enablePushNotifications = enabled
+                                    coroutineScope.launch {
+                                        ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
+                                    }
+                                    if (enabled) {
+                                        com.antigravity.mobile.data.service.FcmTokenManager.refreshAndSyncIfPaired(
+                                            context = localContext,
+                                            prefs = prefs,
+                                            apiClient = ApiClient.defaultInstance,
+                                            force = true
+                                        )
+                                    }
+                                },
+                                colors = SwitchDefaults.colors(
+                                    checkedThumbColor = Color.White,
+                                    checkedTrackColor = colors.accentIndigo
+                                )
+                            )
+                        }
+                    }
+                }
+
+                // 2. 实时活动（独立开关：锁屏/通知栏任务实时进展 + Android 16 实时更新胶囊）
+                HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 10.dp),
+                        .padding(horizontal = 16.dp, vertical = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(text = "实时通知与审批提醒".loc, color = colors.textPrimary, fontSize = 15.sp)
-                        Text(
-                            text = if (enableLiveNotifications) "已开启（含任务常驻与高优弹窗）".loc else "已关闭".loc,
-                            color = colors.textSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
+                    Text(
+                        text = "实时活动".loc,
+                        color = colors.textPrimary,
+                        fontSize = 15.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
                     Switch(
-                        checked = enableLiveNotifications,
-                        onCheckedChange = {
-                            enableLiveNotifications = it
-                            prefs.enableLiveNotifications = it
-                            coroutineScope.launch {
-                                ApiClient.defaultInstance?.syncPushPreferencesToAllGateways(prefs)
-                            }
-                            if (it) {
-                                com.antigravity.mobile.data.service.FcmTokenManager.refreshAndSyncIfPaired(
-                                    context = localContext,
-                                    prefs = prefs,
-                                    apiClient = ApiClient.defaultInstance,
-                                    force = true
-                                )
+                        checked = enableLiveActivities,
+                        onCheckedChange = { enabled ->
+                            haptic.light()
+                            prefs.enableLiveActivities = enabled
+                            if (!enabled) {
+                                com.antigravity.mobile.data.service.LiveActivityNotificationManager
+                                    .sharedInstanceOrNull()
+                                    ?.cancelActivity()
                             }
                         },
                         colors = SwitchDefaults.colors(
@@ -2737,52 +2842,10 @@ private fun MainSettingsContent(
                     }
                 }
 
-                if (!isNotificationPermissionGranted) {
-                    HorizontalDivider(color = colors.border.copy(alpha = 0.5f))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable {
-                                val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
-                                        putExtra(Settings.EXTRA_APP_PACKAGE, localContext.packageName)
-                                    }
-                                } else {
-                                    Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
-                                        setData(Uri.fromParts("package", localContext.packageName, null))
-                                    }
-                                }
-                                localContext.startActivity(intent)
-                            }
-                            .padding(horizontal = 16.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Warning,
-                            contentDescription = "权限警告".loc,
-                            tint = Color(0xFFF59E0B),
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Text(
-                            text = "系统通知权限未开启，点击前往系统设置授予权限".loc,
-                            color = Color(0xFFF59E0B),
-                            fontSize = 13.sp,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.NavigateNext,
-                            contentDescription = null,
-                            tint = colors.textMuted,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                }
-
-                if (LiveUpdateSupport.shouldShowPromotionPermissionBanner(
+                if (!isDemoMode && LiveUpdateSupport.shouldShowPromotionPermissionBanner(
                         sdkInt = Build.VERSION.SDK_INT,
                         notificationsGranted = isNotificationPermissionGranted,
-                        liveNotificationsEnabled = enableLiveNotifications,
+                        liveActivitiesEnabled = enableLiveActivities,
                         canPostPromoted = canPostPromotedNotifications
                     )
                 ) {
@@ -2797,12 +2860,12 @@ private fun MainSettingsContent(
                     ) {
                         Icon(
                             imageVector = Icons.Default.NotificationsActive,
-                            contentDescription = "实况胶囊权限".loc,
+                            contentDescription = "实时活动权限".loc,
                             tint = colors.accentIndigo,
                             modifier = Modifier.size(18.dp)
                         )
                         Text(
-                            text = "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示".loc,
+                            text = "系统「实时活动」未开启，点击前往系统设置开启".loc,
                             color = colors.accentIndigo,
                             fontSize = 13.sp,
                             modifier = Modifier.weight(1f)
@@ -5497,8 +5560,8 @@ private fun NotificationAlertsSubpageContent(
                 "Privasi Skrin Kunci & Pemberitahuan"
             ),
             footer = t20(
-                "控制实时任务通知与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
-                "控制即時任務通知與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
+                "控制实时活动与提醒横幅在锁屏及通知栏中是否隐藏会话标题与命令摘要。",
+                "控制即時動態與提醒橫幅在鎖定畫面及通知列中是否隱藏對話標題與命令摘要。",
                 "Control whether session titles and command snippets are redacted on the lock screen or in all notifications.",
                 "ロック画面や通知でセッション名・コマンド概要を隠すかどうかを設定します。",
                 "Oturum başlıklarının ve komut özetlerinin kilit ekranında veya tüm bildirimlerde gizlenip gizlenmeyeceğini kontrol edin.",

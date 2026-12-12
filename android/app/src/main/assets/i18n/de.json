@@ -406,7 +406,7 @@
   "定时调度": "Zeitplan",
   "实时上下文": "Live-Kontext",
   "实时上下文水位": "Live-Kontextbelegung",
-  "实时活动": "Live-Aktivitäten",
+  "实时活动": "Live-Updates",
   "实时语音对话": "Echtzeit-Sprachmodus",
   "实时语音对话，按住流式听写": "Tippen für Live-Sprachanruf, halten für Live-Diktat",
   "实时语音对话，长按录制语音消息": "Tippen für Live-Sprachanruf; halten für Sprachnachricht",
@@ -1233,7 +1233,7 @@
   "（图片消息）": "(Bildnachricht)",
   "（暂无终端日志输出）": "(Noch keine Terminal-Ausgabe)",
   "，已推送": ", gepusht",
-  "通知与实时活动": "Mitteilungen & Live-Aktivitäten",
+  "通知与实时活动": "Mitteilungen & Live-Updates",
   "在锁屏、通知中心与灵动岛实时接收审批请求、任务进展与完成提醒。": "Erhalte Freigabeanfragen, Fortschritte und Abschlussmeldungen live auf Sperrbildschirm und in der Mitteilungszentrale.",
   "推送通知": "Push-Mitteilungen",
   "配对网关后可用": "Nach Kopplung verfügbar",
@@ -3181,8 +3181,6 @@
   "转为独立对话失败": "Umwandlung in Chat fehlgeschlagen",
   "转为独立对话失败: %s": "Umwandlung in Chat fehlgeschlagen: %s",
   "高危审批": "Prüfen",
-  "实况胶囊权限": "Berechtigung für Live-Updates",
-  "系统「实时通知 / 上岛」未开启，点击前往系统设置开启胶囊展示": "Live-Updates sind in den Systemeinstellungen deaktiviert. Tippen, um die Statusleisten-Anzeige zu aktivieren.",
   "可用": "verfügbar",
   "当前覆盖额度已满 100%，暂无需重置": "Alle abgedeckten Limits sind bereits bei 100 % — derzeit kein Reset nötig.",
   "仅 Google One 家庭组管理员可核销重置券": "Nur der Google One-Familienmanager kann gespeicherte Resets einlösen.",
@@ -3243,5 +3241,8 @@
   "未识别到二维码": "Kein QR-Code erkannt",
   "无法读取这张图片，请换一张试试": "Dieses Bild konnte nicht gelesen werden. Bitte versuche ein anderes.",
   "从相册识别二维码": "QR-Code aus Fotos erkennen",
-  "选择包含配对二维码的截图或图片": "Screenshot oder Bild mit dem Kopplungs-QR-Code auswählen"
+  "选择包含配对二维码的截图或图片": "Screenshot oder Bild mit dem Kopplungs-QR-Code auswählen",
+  "实时活动权限": "Berechtigung für Live-Updates",
+  "系统「实时活动」未开启，点击前往系统设置开启": "Live-Updates sind in den Systemeinstellungen deaktiviert. Tippen, um sie zu aktivieren.",
+  "在锁屏、通知栏与实时活动中接收审批、任务及额度预警提醒，并可自定义提醒类别与提示音。": "Erhalte Freigabe-, Aufgaben- und Kontingenthinweise auf dem Sperrbildschirm, in der Benachrichtigungsleiste und über Live-Updates – mit eigenen Kategorien und Tönen."
 }
