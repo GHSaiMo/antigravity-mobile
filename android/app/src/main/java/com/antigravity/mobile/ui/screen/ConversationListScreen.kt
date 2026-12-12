@@ -4886,16 +4886,20 @@ fun ConversationCard(
                     } else if (hasDraft || conversation.isDraft) {
                         DraftBadge()
                     } else if (conversation.attentionDismissed) {
+                        val neutralBadge = neutralBadgeColors(colors)
                         Text(
                             text = "已忽略".loc,
-                            color = colors.textSecondary,
+                            color = neutralBadge.content,
                             fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            style = ConversationCardCompactTextStyle,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(colors.border.copy(alpha = 0.45f))
-                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                .background(neutralBadge.background)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -4976,16 +4980,20 @@ fun ConversationCard(
                     } else if (hasDraft || conversation.isDraft) {
                         DraftBadge()
                     } else if (conversation.attentionDismissed) {
+                        val neutralBadge = neutralBadgeColors(colors)
                         Text(
                             text = "已忽略".loc,
-                            color = colors.textSecondary,
+                            color = neutralBadge.content,
                             fontSize = 10.sp,
+                            lineHeight = 13.sp,
+                            style = ConversationCardCompactTextStyle,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier
                                 .clip(RoundedCornerShape(5.dp))
-                                .background(colors.border.copy(alpha = 0.45f))
-                                .padding(horizontal = 5.dp, vertical = 1.5.dp)
+                                .background(neutralBadge.background)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
                         )
                     }
                 }
@@ -5140,15 +5148,19 @@ fun ConversationCard(
                         } else if (hasDraft || conversation.isDraft) {
                             DraftBadge()
                         } else if (conversation.attentionDismissed) {
+                            val neutralBadge = neutralBadgeColors(colors)
                             Text(
                                 text = "已忽略".loc,
-                                color = colors.textSecondary,
+                                color = neutralBadge.content,
                                 fontSize = 10.5.sp,
+                                lineHeight = 14.sp,
+                                style = ConversationCardCompactTextStyle,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                softWrap = false,
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(colors.border.copy(alpha = 0.45f))
+                                    .background(neutralBadge.background)
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             )
                         }
@@ -5321,17 +5333,20 @@ fun ConversationCard(
                     horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
                     if (conversation.queuedCount > 0) {
+                        val neutralBadge = neutralBadgeColors(colors)
                         Text(
                             text = "队列 %d".loc(conversation.queuedCount),
-                            color = colors.textSecondary,
+                            color = neutralBadge.content,
                             fontSize = 10.5.sp,
+                            lineHeight = 14.sp,
+                            style = ConversationCardCompactTextStyle,
                             fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
                             softWrap = false,
                             modifier = Modifier
                                 .clip(CircleShape)
-                                .background(colors.border.copy(alpha = 0.42f))
-                                .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                .background(neutralBadge.background)
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
                     if (conversation.isMuted) {

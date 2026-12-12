@@ -21,6 +21,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +30,22 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.antigravity.mobile.data.model.ConversationStatus
 import com.antigravity.mobile.ui.theme.AntigravityTheme
+import com.antigravity.mobile.ui.theme.AppColors
+
+internal data class NeutralBadgeColors(
+    val background: Color,
+    val content: Color
+)
+
+/**
+ * High-contrast neutral capsule/badge palette safe across all themes (including Default Light/Dark,
+ * where [AppColors.border] is already translucent so `border.copy(alpha = 0.42f)` boosts opacity
+ * into a mid-gray slab with near-zero contrast against [AppColors.textSecondary]).
+ */
+internal fun neutralBadgeColors(colors: AppColors): NeutralBadgeColors = NeutralBadgeColors(
+    background = colors.textPrimary.copy(alpha = if (colors.isDark) 0.10f else 0.07f),
+    content = lerp(colors.textSecondary, colors.textPrimary, 0.45f)
+)
 
 private data class BadgeConfig(
     val bg: Color,
@@ -157,11 +174,14 @@ fun StatusBadge(
             fg = colors.accentGreen,
             label = "运行中".loc
         )
-        status.isCancelled -> BadgeConfig(
-            bg = colors.border.copy(alpha = 0.45f),
-            fg = colors.textSecondary,
-            label = "已中止".loc
-        )
+        status.isCancelled -> {
+            val neutral = neutralBadgeColors(colors)
+            BadgeConfig(
+                bg = neutral.background,
+                fg = neutral.content,
+                label = "已中止".loc
+            )
+        }
         else -> BadgeConfig(
             bg = colors.surfaceVariant,
             fg = colors.textMuted,
