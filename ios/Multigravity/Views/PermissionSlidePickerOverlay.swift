@@ -546,6 +546,6 @@ public struct PermissionChipButton: View {
             )
         }
         .accessibilityLabel(String(localized: "当前对话审核模式：\(compactLabel)"))
-        .accessibilityHint(String(localized: "轻点循环切换四种权限，长按上滑快速选择"))
+        .accessibilityHint(String(localized: "轻点循环切换三种权限，长按上滑快速选择"))
     }
 }

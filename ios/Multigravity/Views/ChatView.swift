@@ -742,8 +742,9 @@ public struct ChatView: View {
 
         ToolbarItem(placement: .topBarTrailing) {
             let curSessionMode = viewModel.effectiveConversationPermissionMode
+            let normalizedSessionMode = curSessionMode == "default" ? "strict" : curSessionMode
             let hasSessionOverride = viewModel.isConversationPermissionOverridden
-            let isTurboPermission = curSessionMode == "turbo"
+            let isTurboPermission = normalizedSessionMode == "turbo"
             let runningPermSuffix = viewModel.isRunning ? String(localized: " · 下轮生效") : ""
             let globalCompact = PermissionStateResponse.compactChipLabel(forMode: viewModel.permissionState.effectiveGlobalMode)
             Menu {
@@ -761,29 +762,23 @@ public struct ChatView: View {
                         markChatToolsPermissionTipSeen()
                         Task { await viewModel.updateConversationPermissionMode("strict") }
                     } label: {
-                        Label("严格审批", systemImage: (hasSessionOverride && curSessionMode == "strict") ? "checkmark" : "lock.shield")
-                    }
-                    Button {
-                        markChatToolsPermissionTipSeen()
-                        Task { await viewModel.updateConversationPermissionMode("default") }
-                    } label: {
-                        Label("默认沙箱", systemImage: (hasSessionOverride && curSessionMode == "default") ? "checkmark" : "shield.lefthalf.filled")
+                        Label("请求审批 (沙箱)", systemImage: (hasSessionOverride && normalizedSessionMode == "strict") ? "checkmark" : "lock.shield")
                     }
                     Button {
                         markChatToolsPermissionTipSeen()
                         Task { await viewModel.updateConversationPermissionMode("auto") }
                     } label: {
-                        Label("智能自动 (沙箱)", systemImage: (hasSessionOverride && curSessionMode == "auto") ? "checkmark" : "sparkles")
+                        Label("智能自动 (沙箱)", systemImage: (hasSessionOverride && normalizedSessionMode == "auto") ? "checkmark" : "sparkles")
                     }
                     Button {
                         markChatToolsPermissionTipSeen()
-                        if hasSessionOverride && curSessionMode == "turbo" {
+                        if hasSessionOverride && normalizedSessionMode == "turbo" {
                             Task { await viewModel.updateConversationPermissionMode("turbo") }
                         } else {
                             showAutoPermissionConfirm = true
                         }
                     } label: {
-                        Label("全自动 (无沙箱)", systemImage: (hasSessionOverride && curSessionMode == "turbo") ? "checkmark" : "bolt.shield")
+                        Label("全自动 (无沙箱)", systemImage: (hasSessionOverride && normalizedSessionMode == "turbo") ? "checkmark" : "bolt.shield")
                     }
                 }
                 Divider()
@@ -987,7 +982,8 @@ public struct ChatView: View {
                             globalLabel: state.localizedLabel,
                             cascadeId: viewModel.cascadeId,
                             cascadeMode: viewModel.permissionState.cascadeMode ?? viewModel.permissionState.effectiveMode,
-                            isCascadeOverride: true
+                            isCascadeOverride: true,
+                            consolidatedPresets: state.consolidatedPresets ?? viewModel.permissionState.consolidatedPresets
                         )
                     } else {
                         viewModel.permissionState = state

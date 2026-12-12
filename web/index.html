@@ -403,7 +403,7 @@
 
             <button id="btn-perm-chip" class="chip-pill chip-perm hidden" type="button" title="切换当前会话审核模式">
               <span id="perm-chip-icon" class="perm-chip-icon" aria-hidden="true"></span>
-              <span id="perm-chip-text" class="perm-chip-text">严格审批</span>
+              <span id="perm-chip-text" class="perm-chip-text">请求审批</span>
               <span id="perm-chip-dot" class="perm-chip-dot hidden" aria-hidden="true"></span>
             </button>
 
@@ -660,7 +660,7 @@
             <button id="btn-open-permissions-settings" class="ios-cell-button between settings-nav-row" type="button">
               <span class="cell-label">Agent 权限模式</span>
               <span class="settings-nav-trailing">
-                <span id="settings-permission-summary" class="cell-value">严格审批</span>
+                <span id="settings-permission-summary" class="cell-value">请求审批</span>
                 <svg class="settings-chevron" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"></polyline></svg>
               </span>
             </button>
@@ -1335,13 +1335,13 @@
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path><path d="m9 12 2 2 4-4"></path></svg>
                   </span>
                   <div class="compact-subtext">
-                    <span class="cell-label">严格审批</span>
-                    <span class="compact-subdesc">命令与文件修改前均需确认</span>
+                    <span class="cell-label">请求审批 (沙箱)</span>
+                    <span class="compact-subdesc">沙箱内自动运行命令，敏感操作前询问</span>
                   </div>
                 </div>
                 <span class="perm-option-check" aria-hidden="true">✓</span>
               </button>
-              <button type="button" class="ios-cell-button between perm-option-row" data-global-perm="default">
+              <button type="button" class="ios-cell-button between perm-option-row hidden" data-global-perm="default">
                 <div class="perm-option-leading">
                   <span class="perm-option-icon perm-tint-default" aria-hidden="true">
                     <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"></path></svg>

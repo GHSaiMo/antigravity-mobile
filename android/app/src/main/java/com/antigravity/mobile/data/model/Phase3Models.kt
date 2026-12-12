@@ -162,7 +162,7 @@ data class PermissionStateResponse(
     val ok: Boolean = true,
     val mode: String = "", // "strict" | "default" | "auto" | "turbo"
     val preset: String = "strict", // legacy: "strict" | "sandbox" | "auto"
-    val label: String = "严格审批".loc,
+    val label: String = "请求审批 (沙箱)".loc,
     val isUnlocked: Boolean = false,
     val globalMode: String? = null,
     val globalLabel: String? = null,
@@ -205,25 +205,27 @@ data class PermissionStateResponse(
             else -> "strict"
         }
 
-        fun localizedLabel(mode: String, consolidated: Boolean = false): String {
+        fun localizedLabel(mode: String, consolidated: Boolean = true): String {
             val c = canonicalMode(mode)
             if (consolidated && (c == "strict" || c == "default")) return "请求审批 (沙箱)".loc
             return when (c) {
                 "turbo" -> "全自动 (无沙箱)".loc
                 "auto" -> "智能自动 (沙箱)".loc
                 "default" -> "默认沙箱".loc
-                else -> "严格审批".loc
+                "strict" -> "严格审批".loc
+                else -> "请求审批 (沙箱)".loc
             }
         }
 
-        fun compactLabel(mode: String, consolidated: Boolean = false): String {
+        fun compactLabel(mode: String, consolidated: Boolean = true): String {
             val c = canonicalMode(mode)
             if (consolidated && (c == "strict" || c == "default")) return "请求审批".loc
             return when (c) {
                 "turbo" -> "Turbo"
                 "auto" -> "智能自动".loc
                 "default" -> "默认沙箱".loc
-                else -> "严格审批".loc
+                "strict" -> "严格审批".loc
+                else -> "请求审批".loc
             }
         }
     }

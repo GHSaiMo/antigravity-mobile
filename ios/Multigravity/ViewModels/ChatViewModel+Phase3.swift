@@ -90,7 +90,8 @@ extension ChatViewModel {
             globalLabel: globalL,
             cascadeId: cascadeId,
             cascadeMode: isInherit ? nil : targetMode,
-            isCascadeOverride: !isInherit
+            isCascadeOverride: !isInherit,
+            consolidatedPresets: rollbackState.consolidatedPresets
         )
 
         permissionRequestGen += 1
@@ -134,7 +135,8 @@ extension ChatViewModel {
                     globalLabel: state.localizedLabel,
                     cascadeId: cascadeId,
                     cascadeMode: permissionState.cascadeMode ?? permissionState.effectiveMode,
-                    isCascadeOverride: true
+                    isCascadeOverride: true,
+                    consolidatedPresets: state.consolidatedPresets ?? permissionState.consolidatedPresets
                 )
             } else {
                 permissionState = state

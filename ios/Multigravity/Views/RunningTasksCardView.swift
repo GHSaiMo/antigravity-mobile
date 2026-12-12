@@ -1418,7 +1418,8 @@ public struct ChatActivityFloatingHubView: View {
     }
 
     private var permissionQuickMenu: some View {
-        let isTurbo = effectivePermissionMode == "turbo"
+        let normalizedEffectiveMode = effectivePermissionMode == "default" ? "strict" : effectivePermissionMode
+        let isTurbo = normalizedEffectiveMode == "turbo"
         let globalCompact = PermissionStateResponse.compactChipLabel(forMode: globalPermissionMode)
         return Menu {
             Button {
@@ -1432,22 +1433,17 @@ public struct ChatActivityFloatingHubView: View {
             Button {
                 onSelectPermissionMode("strict")
             } label: {
-                Label("严格审批", systemImage: (isPermissionOverridden && effectivePermissionMode == "strict") ? "checkmark" : "lock.shield")
-            }
-            Button {
-                onSelectPermissionMode("default")
-            } label: {
-                Label("默认沙箱", systemImage: (isPermissionOverridden && effectivePermissionMode == "default") ? "checkmark" : "shield.lefthalf.filled")
+                Label("请求审批 (沙箱)", systemImage: (isPermissionOverridden && normalizedEffectiveMode == "strict") ? "checkmark" : "lock.shield")
             }
             Button {
                 onSelectPermissionMode("auto")
             } label: {
-                Label("智能自动 (沙箱)", systemImage: (isPermissionOverridden && effectivePermissionMode == "auto") ? "checkmark" : "sparkles")
+                Label("智能自动 (沙箱)", systemImage: (isPermissionOverridden && normalizedEffectiveMode == "auto") ? "checkmark" : "sparkles")
             }
             Button {
                 onSelectPermissionMode("turbo")
             } label: {
-                Label("全自动 (无沙箱)", systemImage: (isPermissionOverridden && effectivePermissionMode == "turbo") ? "checkmark" : "bolt.shield")
+                Label("全自动 (无沙箱)", systemImage: (isPermissionOverridden && normalizedEffectiveMode == "turbo") ? "checkmark" : "bolt.shield")
             }
         } label: {
             HStack(spacing: 4) {

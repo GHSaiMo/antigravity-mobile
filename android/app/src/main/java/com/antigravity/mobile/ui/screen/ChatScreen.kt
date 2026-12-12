@@ -2882,16 +2882,15 @@ fun ChatScreen(
                                     viewModel.setConversationPermissionMode("inherit") { msg -> phase3Notice = msg }
                                 }
                             )
+                            val normalizedSessionMode = if (curSessionMode == "default") "strict" else curSessionMode
                             listOf(
-                                "strict" to "严格审批".loc,
-                                "default" to "默认沙箱".loc,
+                                "strict" to "请求审批 (沙箱)".loc,
                                 "auto" to "智能自动 (沙箱)".loc,
                                 "turbo" to "全自动 (无沙箱)".loc
                             ).forEach { (mode, label) ->
-                                val selected = hasSessionOverride && curSessionMode == mode
+                                val selected = hasSessionOverride && normalizedSessionMode == mode
                                 val selectedTint = when (mode) {
                                     "strict" -> colors.accentIndigo
-                                    "default" -> colors.accentBlue
                                     "turbo" -> colors.accentOrange
                                     else -> colors.accentIndigo
                                 }
@@ -2916,7 +2915,7 @@ fun ChatScreen(
                                     onClick = {
                                         showPermissionMenu = false
                                         pendingTurboModeConfirm = false
-                                        if (mode == "turbo" && !(hasSessionOverride && curSessionMode == "turbo")) {
+                                        if (mode == "turbo" && !(hasSessionOverride && normalizedSessionMode == "turbo")) {
                                             pendingTurboModeConfirm = true
                                         } else {
                                             viewModel.setConversationPermissionMode(mode) { msg -> phase3Notice = msg }

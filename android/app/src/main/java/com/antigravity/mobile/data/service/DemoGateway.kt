@@ -1211,8 +1211,11 @@ object DemoGateway {
             })
 
             path == "/gateway/permissions" || path == "/gateway/cascade/permissions" -> jsonOk(buildJsonObject {
-                put("mode", "review")
-                put("effectiveMode", "review")
+                put("ok", true)
+                put("preset", "strict")
+                put("mode", "strict")
+                put("effectiveMode", "strict")
+                put("consolidatedPresets", true)
             })
 
             path == "/gateway/plugins" -> jsonOk(buildJsonObject { put("plugins", buildJsonArray {}) })

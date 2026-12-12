@@ -563,15 +563,14 @@ fun ChatActivityFloatingHub(
                                             onSelectPermissionMode("inherit")
                                         }
                                     )
+                                    val normalizedEffectiveMode = if (effectivePermissionMode == "default") "strict" else effectivePermissionMode
                                     listOf(
-                                        "strict" to "严格审批".loc,
-                                        "default" to "默认沙箱".loc,
+                                        "strict" to "请求审批 (沙箱)".loc,
                                         "auto" to "智能自动 (沙箱)".loc,
                                         "turbo" to "全自动 (无沙箱)".loc
                                     ).forEach { (mode, label) ->
-                                        val selected = isPermissionOverridden && effectivePermissionMode == mode
+                                        val selected = isPermissionOverridden && normalizedEffectiveMode == mode
                                         val selectedTint = when (mode) {
-                                            "default" -> colors.accentBlue
                                             "turbo" -> colors.accentOrange
                                             else -> colors.accentIndigo
                                         }

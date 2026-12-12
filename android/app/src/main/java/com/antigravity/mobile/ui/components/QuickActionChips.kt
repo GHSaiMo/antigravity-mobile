@@ -708,7 +708,7 @@ fun QuickActionChips(
             }
         }
 
-        // 2.1 当前对话权限快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」开启；轻点循环四种权限，长按上滑快捷直选）
+        // 2.1 当前对话权限快捷胶囊（默认关闭，需在「设置 → Agent 权限模式」开启；轻点循环三种权限，长按上滑快捷直选）
         if (showPermissionChip && onSelectPermissionMode != null) {
             ConversationPermissionChip(
                 effectiveMode = effectivePermissionMode,

@@ -391,7 +391,7 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         ok: Bool? = true,
         preset: String = "strict",
         mode: String? = nil,
-        label: String = String(localized: "严格审批"),
+        label: String = String(localized: "请求审批 (沙箱)"),
         isUnlocked: Bool = false,
         globalMode: String? = nil,
         globalLabel: String? = nil,
@@ -423,7 +423,7 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         }
     }
 
-    public static func localizedLabel(forMode mode: String, consolidated: Bool = false) -> String {
+    public static func localizedLabel(forMode mode: String, consolidated: Bool = true) -> String {
         let canonical = canonicalMode(from: mode)
         if consolidated && (canonical == "strict" || canonical == "default") {
             return String(localized: "请求审批 (沙箱)")
@@ -433,11 +433,11 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         case "default": return String(localized: "默认沙箱")
         case "auto": return String(localized: "智能自动 (沙箱)")
         case "turbo": return String(localized: "全自动 (无沙箱)")
-        default: return String(localized: "严格审批")
+        default: return String(localized: "请求审批 (沙箱)")
         }
     }
 
-    public static func compactChipLabel(forMode mode: String, consolidated: Bool = false) -> String {
+    public static func compactChipLabel(forMode mode: String, consolidated: Bool = true) -> String {
         let canonical = canonicalMode(from: mode)
         if consolidated && (canonical == "strict" || canonical == "default") {
             return String(localized: "请求审批")
@@ -447,7 +447,7 @@ public struct PermissionStateResponse: Codable, Hashable, Sendable {
         case "default": return String(localized: "默认沙箱")
         case "auto": return String(localized: "智能自动")
         case "turbo": return "Turbo"
-        default: return String(localized: "严格审批")
+        default: return String(localized: "请求审批")
         }
     }
 

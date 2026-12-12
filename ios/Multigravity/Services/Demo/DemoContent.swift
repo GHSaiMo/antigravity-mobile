@@ -128,7 +128,7 @@ extension DemoGateway {
             )
         ]
         activeAccountId = "acc-ultra"
-        globalPermissionMode = "default"
+        globalPermissionMode = "strict"
         cascadePermissionOverrides = [
             "demo-0017-cmd-approval": "strict",
             "demo-0013-wf-approval": "strict",

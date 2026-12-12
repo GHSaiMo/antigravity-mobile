@@ -371,7 +371,7 @@ final class DemoGateway: @unchecked Sendable {
     var accounts: [QuotaAccount] = []
     var activeAccountId: String = "acc-ultra"
     var activeGlobalModelId: String = "gemini-4-neon-high"
-    var globalPermissionMode: String = "default"
+    var globalPermissionMode: String = "strict"
     var cascadePermissionOverrides: [String: String] = [:]
     var nextIdCounter = 100
     var plugins: [[String: Any]] = []
@@ -397,7 +397,7 @@ final class DemoGateway: @unchecked Sendable {
         accounts = []
         activeAccountId = "acc-ultra"
         activeGlobalModelId = "gemini-4-neon-high"
-        globalPermissionMode = "default"
+        globalPermissionMode = "strict"
         cascadePermissionOverrides = [:]
         nextIdCounter = 100
         plugins = []
@@ -2741,10 +2741,8 @@ final class DemoGateway: @unchecked Sendable {
     private static func normalizePermissionMode(_ raw: String?) -> String? {
         let lower = (raw ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         switch lower {
-        case "strict", "request_review", "agent_permission_preset_request_review":
+        case "strict", "default", "sandbox", "request_review", "agent_permission_preset_request_review", "agent_permission_preset_default":
             return "strict"
-        case "default", "sandbox", "agent_permission_preset_default":
-            return "default"
         case "auto", "smart_auto", "agent_permission_preset_auto":
             return "auto"
         case "turbo", "agent_permission_preset_turbo":
@@ -2766,21 +2764,19 @@ final class DemoGateway: @unchecked Sendable {
 
     private static func localizedPermissionLabel(forMode mode: String) -> String {
         switch mode {
-        case "strict":
-            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay", vi: "Duyệt nghiêm ngặt", ko: "엄격 승인", ptBR: "Revisão Estrita", ru: "Строгий контроль", es: "Revisión estricta", de: "Strenge Prüfung", fr: "Contrôle strict", id: "Tinjauan Ketat", th: "อนุมัติเข้มงวด", it: "Controllo rigoroso", pl: "Ścisła kontrola", ar: "مراجعة صارمة", uk: "Суворий контроль", he: "בדיקה קפדנית", ms: "Semakan Ketat")
-        case "default":
-            return Self.t("默认沙箱", "預設沙箱", "Default Sandbox", "デフォルトサンドボックス", "Varsayılan Sandbox", vi: "Sandbox mặc định", ko: "기본 샌드박스", ptBR: "Sandbox Padrão", ru: "Песочница", es: "Sandbox predeterminado", de: "Standard-Sandbox", fr: "Sandbox par défaut", id: "Sandbox Default", th: "Sandbox เริ่มต้น", it: "Sandbox predefinita", pl: "Domyślny Sandbox", ar: "Sandbox افتراضي", uk: "Типовий Sandbox", he: "Sandbox ברירת מחדל", ms: "Sandbox Lalai")
+        case "strict", "default":
+            return Self.t("请求审批 (沙箱)", "請求審批 (沙盒)", "Request Review (Sandbox)", "承認を求める (サンドボックス)", "Onay İste (Sanal Alan)", vi: "Yêu cầu duyệt (Sandbox)", ko: "검토 요청 (샌드박스)", ptBR: "Solicitar revisão (Sandbox)", ru: "Запрашивать проверку (Песочница)", es: "Solicitar revisión (Sandbox)", de: "Prüfung anfordern (Sandbox)", fr: "Demander validation (Bac à sable)", id: "Minta Tinjauan (Sandbox)", th: "ขออนุมัติ (แซนด์บ็อกซ์)", it: "Richiedi revisione (Sandbox)", pl: "Wymagaj przeglądu (Sandbox)", ar: "طلب المراجعة (بيئة معزولة)", uk: "Запит перевірки (пісочниця)", he: "בקשת אישור (ארגז חול)", ms: "Minta Semakan (Kotak Pasir)")
         case "auto":
             return Self.t("智能自动 (沙箱)", "智慧自動 (沙箱)", "Smart Auto (Sandbox)", "スマート自動 (サンドボックス)", "Akıllı Otomatik (Sandbox)", vi: "Tự động thông minh (Sandbox)", ko: "스마트 자동 (샌드박스)", ptBR: "Auto Inteligente (Sandbox)", ru: "Умный авто (Sandbox)", es: "Auto inteligente (Sandbox)", de: "Smart-Auto (Sandbox)", fr: "Auto intelligent (Sandbox)", id: "Auto Cerdas (Sandbox)", th: "อัตโนมัติอัจฉริยะ (Sandbox)", it: "Auto intelligente (Sandbox)", pl: "Inteligentny Auto (Sandbox)", ar: "تلقائي ذكي (Sandbox)", uk: "Розумне авто (Sandbox)", he: "אוטומטי חכם (Sandbox)", ms: "Auto Pintar (Sandbox)")
         case "turbo":
             return Self.t("全自动 (无沙箱)", "全自動 (無沙箱)", "Turbo (No Sandbox)", "フル自動 (サンドボックスなし)", "Turbo (Sandbox Yok)", vi: "Turbo (Không Sandbox)", ko: "터보 (샌드박스 없음)", ptBR: "Turbo (Sem Sandbox)", ru: "Турбо (без песочницы)", es: "Turbo (sin Sandbox)", de: "Turbo (ohne Sandbox)", fr: "Turbo (sans Sandbox)", id: "Turbo (Tanpa Sandbox)", th: "เทอร์โบ (ไม่มี Sandbox)", it: "Turbo (senza Sandbox)", pl: "Turbo (bez Sandbox)", ar: "Turbo (بدون Sandbox)", uk: "Турбо (без Sandbox)", he: "טורבו (ללא Sandbox)", ms: "Turbo (Tanpa Sandbox)")
         default:
-            return Self.t("严格审批", "嚴格審批", "Strict Review", "厳格承認", "Sıkı Onay", vi: "Duyệt nghiêm ngặt", ko: "엄격 승인", ptBR: "Revisão Estrita", ru: "Строгий контроль", es: "Revisión estricta", de: "Strenge Prüfung", fr: "Contrôle strict", id: "Tinjauan Ketat", th: "อนุมัติเข้มงวด", it: "Controllo rigoroso", pl: "Ścisła kontrola", ar: "مراجعة صارمة", uk: "Суворий контроль", he: "בדיקה קפדנית", ms: "Semakan Ketat")
+            return Self.t("请求审批 (沙箱)", "請求審批 (沙盒)", "Request Review (Sandbox)", "承認を求める (サンドボックス)", "Onay İste (Sanal Alan)", vi: "Yêu cầu duyệt (Sandbox)", ko: "검토 요청 (샌드박스)", ptBR: "Solicitar revisão (Sandbox)", ru: "Запрашивать проверку (Песочница)", es: "Solicitar revisión (Sandbox)", de: "Prüfung anfordern (Sandbox)", fr: "Demander validation (Bac à sable)", id: "Minta Tinjauan (Sandbox)", th: "ขออนุมัติ (แซนด์บ็อกซ์)", it: "Richiedi revisione (Sandbox)", pl: "Wymagaj przeglądu (Sandbox)", ar: "طلب المراجعة (بيئة معزولة)", uk: "Запит перевірки (пісочниця)", he: "בקשת אישור (ארגז חול)", ms: "Minta Semakan (Kotak Pasir)")
         }
     }
 
     private func buildPermissionPayloadLocked(cascadeId: String?) -> [String: Any] {
-        let globalM = Self.normalizePermissionMode(globalPermissionMode) ?? "default"
+        let globalM = Self.normalizePermissionMode(globalPermissionMode) ?? "strict"
         let globalL = Self.localizedPermissionLabel(forMode: globalM)
         let cleanCid = cascadeId?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let overrideMode = cleanCid.isEmpty ? nil : cascadePermissionOverrides[cleanCid]
@@ -2794,7 +2790,8 @@ final class DemoGateway: @unchecked Sendable {
             "label": Self.localizedPermissionLabel(forMode: effectiveMode),
             "isUnlocked": effectiveMode != "strict",
             "globalMode": globalM,
-            "globalLabel": globalL
+            "globalLabel": globalL,
+            "consolidatedPresets": true
         ]
         if !cleanCid.isEmpty {
             payload["cascadeId"] = cleanCid

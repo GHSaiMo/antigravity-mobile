@@ -168870,127 +168870,126 @@
         }
       }
     },
-    "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。": {
-      "extractionState": "manual",
+    "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换三种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Shows a per-conversation permission chip next to the model selector in the input bar. Tap to cycle the 4 modes, or press and slide up to pick directly. Keep it off for a cleaner bar—you can always long-press the top-right tools button."
+            "value": "Shows a per-conversation permission chip next to the model selector in the input bar. Tap to cycle the 3 modes, or press and slide up to pick directly. Keep it off for a cleaner bar—you can always long-press the top-right tools button."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで 4 つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
+            "value": "オンにすると入力欄のモデルチップ横に現在の会話の権限チップを表示します。タップで 3 つの権限を循環切替、長押し上スワイプで直接選択できます。オフでも右上のツールボタン長押しでいつでも変更できます。"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Giriş çubuğundaki Model seçicinin yanında sohbet izin düğmesini gösterir. 4 mod arasında geçiş için dokunun veya doğrudan seçmek için basılı tutup yukarı kaydırın. Kapalıyken çubuk sade kalır; izinleri sağ üstteki araçlar düğmesine basılı tutarak yine değiştirebilirsiniz."
+            "value": "Giriş çubuğundaki Model seçicinin yanında sohbet izin düğmesini gösterir. 3 mod arasında geçiş için dokunun veya doğrudan seçmek için basılı tutup yukarı kaydırın. Kapalıyken çubuk sade kalır; izinleri sağ üstteki araçlar düğmesine basılı tutarak yine değiştirebilirsiniz."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换四种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。"
+            "value": "开启后在聊天底边栏模型胶囊旁显示当前对话权限胶囊，轻点循环切换三种权限，长按上滑可快速直选；关闭时保持底边栏简洁，仍可长按右上角工具按钮修改当前会话权限。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，輕點循環切換四種權限，長按上滑可快速直選；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。"
+            "value": "開啟後在聊天底邊欄模型膠囊旁顯示目前對話權限膠囊，輕點循環切換三種權限，長按上滑可快速直選；關閉時保持底邊欄簡潔，仍可長按右上角工具按鈕修改目前對話權限。"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hiển thị thẻ quyền riêng cho từng cuộc trò chuyện cạnh bộ chọn mô hình ở thanh nhập liệu. Chạm để chuyển vòng 4 chế độ, hoặc nhấn giữ rồi vuốt lên để chọn trực tiếp. Tắt đi để thanh gọn hơn—bạn luôn có thể nhấn giữ nút công cụ ở góc trên bên phải."
+            "value": "Hiển thị thẻ quyền riêng cho từng cuộc trò chuyện cạnh bộ chọn mô hình ở thanh nhập liệu. Chạm để chuyển vòng 3 chế độ, hoặc nhấn giữ rồi vuốt lên để chọn trực tiếp. Tắt đi để thanh gọn hơn—bạn luôn có thể nhấn giữ nút công cụ ở góc trên bên phải."
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "입력창 모델 선택기 옆에 대화별 권한 칩을 표시해요. 탭하면 4가지 모드가 순환하고, 길게 눌러 위로 밀면 바로 선택할 수 있어요. 꺼 두면 바가 더 깔끔해지며, 오른쪽 위 도구 버튼을 길게 눌러 언제든 변경할 수 있어요."
+            "value": "입력창 모델 선택기 옆에 대화별 권한 칩을 표시해요. 탭하면 3가지 모드가 순환하고, 길게 눌러 위로 밀면 바로 선택할 수 있어요. 꺼 두면 바가 더 깔끔해지며, 오른쪽 위 도구 버튼을 길게 눌러 언제든 변경할 수 있어요."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Exibe uma tag de permissão por conversa ao lado do seletor de modelo na barra de entrada. Toque para alternar entre os 4 modos ou pressione e deslize para cima para escolher diretamente. Mantenha desativado para uma barra mais limpa—você sempre pode pressionar e segurar o botão de ferramentas no canto superior direito."
+            "value": "Exibe uma tag de permissão por conversa ao lado do seletor de modelo na barra de entrada. Toque para alternar entre os 3 modos ou pressione e deslize para cima para escolher diretamente. Mantenha desativado para uma barra mais limpa—você sempre pode pressionar e segurar o botão de ferramentas no canto superior direito."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показывает кнопку прав рядом с выбором модели. Нажатие переключает 4 режима, удержание и свайп вверх — прямой выбор. Без неё права всегда доступны по долгому нажатию кнопки инструментов справа сверху."
+            "value": "Показывает кнопку прав рядом с выбором модели. Нажатие переключает 3 режима, удержание и свайп вверх — прямой выбор. Без неё права всегда доступны по долгому нажатию кнопки инструментов справа сверху."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Muestra un indicador de permisos del chat junto al selector de modelo. Toca para alternar los 4 modos o mantén presionado y desliza arriba para elegir directo. Al desactivarlo, la barra queda más limpia y siempre puedes mantener presionado el botón superior derecho de herramientas."
+            "value": "Muestra un indicador de permisos del chat junto al selector de modelo. Toca para alternar los 3 modos o mantén presionado y desliza arriba para elegir directo. Al desactivarlo, la barra queda más limpia y siempre puedes mantener presionado el botón superior derecho de herramientas."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Zeigt einen Berechtigungs-Chip neben dem Modellwähler an. Tippen wechselt die 4 Modi, gedrückt halten und hochwischen wählt direkt. Aus für eine schlankere Leiste – langes Drücken auf den Tool-Button oben rechts bleibt verfügbar."
+            "value": "Zeigt einen Berechtigungs-Chip neben dem Modellwähler an. Tippen wechselt die 3 Modi, gedrückt halten und hochwischen wählt direkt. Aus für eine schlankere Leiste – langes Drücken auf den Tool-Button oben rechts bleibt verfügbar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Affiche un badge d'autorisation par chat à côté du sélecteur de modèle. Touchez pour faire défiler les 4 modes, ou maintenez et glissez vers le haut pour choisir directement. Désactivez-le pour épurer la barre : appuyez longuement sur le bouton d'outils en haut à droite à tout moment."
+            "value": "Affiche un badge d'autorisation par chat à côté du sélecteur de modèle. Touchez pour faire défiler les 3 modes, ou maintenez et glissez vers le haut pour choisir directement. Désactivez-le pour épurer la barre : appuyez longuement sur le bouton d'outils en haut à droite à tout moment."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Menampilkan chip izin percakapan di samping pemilih model pada bilah input. Ketuk untuk berganti 4 mode, atau tekan lama & geser atas untuk pilih langsung. Jika nonaktif, bilah tetap ringkas dan izin tetap bisa diubah dengan menekan lama ikon alat kanan atas."
+            "value": "Menampilkan chip izin percakapan di samping pemilih model pada bilah input. Ketuk untuk berganti 3 mode, atau tekan lama & geser atas untuk pilih langsung. Jika nonaktif, bilah tetap ringkas dan izin tetap bisa diubah dengan menekan lama ikon alat kanan atas."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แสดงปุ่มสิทธิ์ของแชทปัจจุบันข้างตัวเลือกโมเดลในแถบพิมพ์ แตะเพื่อสลับวน 4 โหมด หรือกดค้างแล้วปัดขึ้นเพื่อเลือกทันที หากปิดแถบจะดูสะอาดตาขึ้น และยังกดค้างปุ่มเครื่องมือมุมขวาบนเพื่อเปลี่ยนสิทธิ์ได้เสมอ"
+            "value": "แสดงปุ่มสิทธิ์ของแชทปัจจุบันข้างตัวเลือกโมเดลในแถบพิมพ์ แตะเพื่อสลับวน 3 โหมด หรือกดค้างแล้วปัดขึ้นเพื่อเลือกทันที หากปิดแถบจะดูสะอาดตาขึ้น และยังกดค้างปุ่มเครื่องมือมุมขวาบนเพื่อเปลี่ยนสิทธิ์ได้เสมอ"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Mostra un badge permessi per conversazione accanto al selettore modello. Tocca per scorrere le 4 modalità, oppure tieni premuto e scorri in alto per scegliere subito. Disattivalo per una barra più pulita: puoi sempre tenere premuto il pulsante strumenti in alto a destra."
+            "value": "Mostra un badge permessi per conversazione accanto al selettore modello. Tocca per scorrere le 3 modalità, oppure tieni premuto e scorri in alto per scegliere subito. Disattivalo per una barra più pulita: puoi sempre tenere premuto il pulsante strumenti in alto a destra."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Wyświetla chip uprawnień rozmowy obok wyboru modelu na pasku wpisywania. Stuknij, aby przełączać 4 tryby, lub przytrzymaj i przesuń w górę, aby wybrać bezpośrednio. Wyłącz dla czystszego paska — zawsze możesz przytrzymać przycisk narzędzi w prawym górnym rogu."
+            "value": "Wyświetla chip uprawnień rozmowy obok wyboru modelu na pasku wpisywania. Stuknij, aby przełączać 3 tryby, lub przytrzymaj i przesuń w górę, aby wybrać bezpośrednio. Wyłącz dla czystszego paska — zawsze możesz przytrzymać przycisk narzędzi w prawym górnym rogu."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "يعرض شريحة أذونات لكل محادثة بجانب منتقي النموذج في شريط الإدخال. اضغط للتبديل بين الأوضاع الـ 4، أو اضغط مطوّلًا واسحب للأعلى للاختيار المباشر. أوقفه لإبقاء الشريط أبسط — ويمكنك دائمًا الضغط مطوّلًا على زر الأدوات في الأعلى."
+            "value": "يعرض شريحة أذونات لكل محادثة بجانب منتقي النموذج في شريط الإدخال. اضغط للتبديل بين الأوضاع الـ 3، أو اضغط مطوّلًا واسحب للأعلى للاختيار المباشر. أوقفه لإبقاء الشريط أبسط — ويمكنك دائمًا الضغط مطوّلًا على زر الأدوات في الأعلى."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Показує чіп дозволів чату поруч із вибором моделі на панелі введення. Торкніться, щоб циклічно змінювати 4 режими, або утримуйте й проведіть угору для прямого вибору. Вимкніть для лаконічнішої панелі — ви завжди можете утримувати верхню праву кнопку інструментів."
+            "value": "Показує чіп дозволів чату поруч із вибором моделі на панелі введення. Торкніться, щоб циклічно змінювати 3 режими, або утримуйте й проведіть угору для прямого вибору. Вимкніть для лаконічнішої панелі — ви завжди можете утримувати верхню праву кнопку інструментів."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "מציג תגית הרשאות לשיחה לצד כפתור המודל בסרגל הקלט. הקש למעבר בין 4 המצבים, או לחץ לחיצה ארוכה והחלק למעלה לבחירה ישירה. בכיבוי הסרגל נשאר נקי — תמיד ניתן ללחוץ לחיצה ארוכה על כפתור הכלים בפינה העליונה."
+            "value": "מציג תגית הרשאות לשיחה לצד כפתור המודל בסרגל הקלט. הקש למעבר בין 3 המצבים, או לחץ לחיצה ארוכה והחלק למעלה לבחירה ישירה. בכיבוי הסרגל נשאר נקי — תמיד ניתן ללחוץ לחיצה ארוכה על כפתור הכלים בפינה העליונה."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Memaparkan cip kebenaran bagi setiap perbualan di sebelah pemilih model dalam bar input. Ketik untuk mengitar 4 mod, atau tekan dan leret ke atas untuk memilih secara terus. Matikan untuk bar yang lebih kemas—anda sentiasa boleh menekan lama butang alat di kanan atas."
+            "value": "Memaparkan cip kebenaran bagi setiap perbualan di sebelah pemilih model dalam bar input. Ketik untuk mengitar 3 mod, atau tekan dan leret ke atas untuk memilih secara terus. Matikan untuk bar yang lebih kemas—anda sentiasa boleh menekan lama butang alat di kanan atas."
           }
         }
       }
@@ -330720,127 +330719,126 @@
         }
       }
     },
-    "轻点循环切换四种权限，长按上滑快速选择": {
-      "extractionState": "manual",
+    "轻点循环切换三种权限，长按上滑快速选择": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to cycle the 4 permission modes; press and slide up to pick directly"
+            "value": "Tap to cycle the 3 permission modes; press and slide up to pick directly"
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "タップで 4 つの権限モードを切替、長押し上スワイプで直接選択"
+            "value": "タップで 3 つの権限モードを切替、長押し上スワイプで直接選択"
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "4 izin modu arasında geçiş için dokunun; doğrudan seçmek için basılı tutup yukarı kaydırın"
+            "value": "3 izin modu arasında geçiş için dokunun; doğrudan seçmek için basılı tutup yukarı kaydırın"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点循环切换四种权限，长按上滑快速选择"
+            "value": "轻点循环切换三种权限，长按上滑快速选择"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點循環切換四種權限，長按上滑快速選擇"
+            "value": "輕點循環切換三種權限，長按上滑快速選擇"
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Nhấn để chuyển lần lượt 4 chế độ quyền; nhấn giữ và trượt lên để chọn trực tiếp"
+            "value": "Nhấn để chuyển lần lượt 3 chế độ quyền; nhấn giữ và trượt lên để chọn trực tiếp"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "눌러서 4가지 권한 모드를 순환하거나, 길게 누른 채 위로 밀어 바로 선택하세요"
+            "value": "눌러서 3가지 권한 모드를 순환하거나, 길게 누른 채 위로 밀어 바로 선택하세요"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toque para alternar os 4 modos de permissão; pressione e deslize para cima para escolher direto"
+            "value": "Toque para alternar os 3 modos de permissão; pressione e deslize para cima para escolher direto"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите для переключения 4 режимов прав; удерживайте и смахните вверх для выбора"
+            "value": "Нажмите для переключения 3 режимов прав; удерживайте и смахните вверх для выбора"
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para rotar entre los 4 modos de permiso; mantén y desliza arriba para elegir"
+            "value": "Toca para rotar entre los 3 modos de permiso; mantén y desliza arriba para elegir"
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tippen zum Durchschalten der 4 Berechtigungsmodi; halten und hochwischen für direkte Auswahl"
+            "value": "Tippen zum Durchschalten der 3 Berechtigungsmodi; halten und hochwischen für direkte Auswahl"
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touchez pour alterner les 4 modes de permission ; maintenez et glissez vers le haut pour choisir"
+            "value": "Touchez pour alterner les 3 modes de permission ; maintenez et glissez vers le haut pour choisir"
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketuk untuk berganti 4 mode izin; tekan lama & geser atas untuk pilih langsung"
+            "value": "Ketuk untuk berganti 3 mode izin; tekan lama & geser atas untuk pilih langsung"
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แตะเพื่อวนสลับ 4 โหมดสิทธิ์ กดค้างแล้วปัดขึ้นเพื่อเลือกโดยตรง"
+            "value": "แตะเพื่อวนสลับ 3 โหมดสิทธิ์ กดค้างแล้วปัดขึ้นเพื่อเลือกโดยตรง"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca per scorrere le 4 modalità permessi; tieni premuto e scorri in alto per scegliere subito"
+            "value": "Tocca per scorrere le 3 modalità permessi; tieni premuto e scorri in alto per scegliere subito"
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dotknij, aby przełączać 4 tryby uprawnień; przytrzymaj i przesuń w górę, aby wybrać bezpośrednio"
+            "value": "Dotknij, aby przełączać 3 tryby uprawnień; przytrzymaj i przesuń w górę, aby wybrać bezpośrednio"
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط للتنقل بين أوضاع الصلاحيات الأربعة؛ واضغط مطولاً مع السحب لأعلى للاختيار المباشر"
+            "value": "اضغط للتنقل بين أوضاع الصلاحيات الثلاثة؛ واضغط مطولاً مع السحب لأعلى للاختيار المباشر"
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Торкніться для перемикання між 4 режимами дозволів; натисніть і проведіть угору для швидкого вибору"
+            "value": "Торкніться для перемикання між 3 режимами дозволів; натисніть і проведіть угору для швидкого вибору"
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הקשה למעבר בין 4 מצבי ההרשאה; לחיצה ארוכה והחלקה למעלה לבחירה ישירה"
+            "value": "הקשה למעבר בין 3 מצבי ההרשאה; לחיצה ארוכה והחלקה למעלה לבחירה ישירה"
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketik untuk menukar 4 mod kebenaran secara bergilir; tekan dan leret ke atas untuk memilih terus"
+            "value": "Ketik untuk menukar 3 mod kebenaran secara bergilir; tekan dan leret ke atas untuk memilih terus"
           }
         }
       }
@@ -331219,12 +331217,12 @@
         }
       }
     },
-    "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）、复制会话 ID 或开启旁路提问。": {
+    "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（请求审批 / 智能自动 / 全自动）、复制会话 ID 或开启旁路提问。": {
       "localizations": {
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tap to open the Tools & Tasks board for MCP tools, skills, plugins, schedules, and background tasks; long-press to switch this conversation's permission mode (Strict Approval / Default Sandbox / Smart Auto / Full Auto), copy Session ID, or start a side question."
+            "value": "Tap to open the Tools & Tasks board for MCP tools, skills, plugins, schedules, and background tasks; long-press to switch this conversation's permission mode (Request Review / Smart Auto / Full Auto), copy Session ID, or start a side question."
           }
         },
         "ja": {
@@ -331260,85 +331258,85 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（严格审批 / 默认沙箱 / 智能自动 / 全自动）、复制会话 ID 或开启旁路提问。"
+            "value": "轻点秒开控制看板，随时查看当前 MCP 工具、技能、插件、定时与后台任务；长按可快捷切换当前对话权限模式（请求审批 / 智能自动 / 全自动）、复制会话 ID 或开启旁路提问。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、技能、外掛、定時與背景任務；長按可快速切換目前對話權限模式（嚴格審批 / 預設沙箱 / 智慧自動 / 全自動）、複製會話 ID 或開啟旁路提問。"
+            "value": "輕點秒開控制看板，隨時檢視目前 MCP 工具、技能、外掛、定時與背景任務；長按可快速切換目前對話權限模式（請求審批 / 智慧自動 / 全自動）、複製會話 ID 或開啟旁路提問。"
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Нажмите для панели инструментов и задач (MCP, навыки, плагины, расписания, фон); удерживайте для смены режима прав чата (Строгий / Песочница / Умный авто / Полный авто), копирования ID сессии или побочного вопроса."
+            "value": "Нажмите для панели инструментов и задач (MCP, навыки, плагины, расписания, фон); удерживайте для смены режима прав чата (Запрашивать проверку / Умный авто / Полный авто), копирования ID сессии или побочного вопроса."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Toca para abrir el panel de Herramientas y tareas (MCP, Skills, plugins, horarios y segundo plano); mantén presionado para cambiar el permiso de este chat (Aprobación estricta / Sandbox / Auto inteligente / Auto total), copiar el ID de sesión o hacer una pregunta aparte."
+            "value": "Toca para abrir el panel de Herramientas y tareas (MCP, Skills, plugins, horarios y segundo plano); mantén presionado para cambiar el permiso de este chat (Solicitar revisión / Auto inteligente / Auto total), copiar el ID de sesión o hacer una pregunta aparte."
           }
         },
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tippen öffnet das Tools-&-Aufgaben-Board für MCP-Tools, Skills, Plugins, Zeitpläne und Hintergrundaufgaben; lang drücken wechselt den Berechtigungsmodus dieses Chats (Strenge Freigabe / Standard-Sandbox / Smart Auto / Vollauto), kopiert die Sitzungs-ID oder startet eine Nebenfrage."
+            "value": "Tippen öffnet das Tools-&-Aufgaben-Board für MCP-Tools, Skills, Plugins, Zeitpläne und Hintergrundaufgaben; lang drücken wechselt den Berechtigungsmodus dieses Chats (Prüfung anfordern / Smart Auto / Vollauto), kopiert die Sitzungs-ID oder startet eine Nebenfrage."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Touchez pour ouvrir Outils et tâches (MCP, Skills, plugins, planifications et arrière-plan) ; appui long pour changer les permissions de ce chat (Strict / Sandbox / Auto intelligent / Auto total), copier l'ID de session ou poser une question annexe."
+            "value": "Touchez pour ouvrir Outils et tâches (MCP, Skills, plugins, planifications et arrière-plan) ; appui long pour changer les permissions de ce chat (Demander validation / Auto intelligent / Auto total), copier l'ID de session ou poser une question annexe."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketuk untuk buka papan Alat & Tugas (alat MCP, skills, plugin, jadwal, dan tugas latar belakang); tekan lama untuk ganti mode izin obrolan ini (Persetujuan Ketat / Sandbox Default / Otomatis Cerdas / Otomatis Penuh), salin ID Sesi, atau mulai tanya sampingan."
+            "value": "Ketuk untuk buka papan Alat & Tugas (alat MCP, skills, plugin, jadwal, dan tugas latar belakang); tekan lama untuk ganti mode izin obrolan ini (Minta Tinjauan / Otomatis Cerdas / Otomatis Penuh), salin ID Sesi, atau mulai tanya sampingan."
           }
         },
         "th": {
           "stringUnit": {
             "state": "translated",
-            "value": "แตะเพื่อเปิดบอร์ดเครื่องมือและงานสำหรับดูเครื่องมือ MCP, Skills, ปลั๊กอิน, กำหนดการ และงานเบื้องหลัง กดค้างเพื่อสลับโหมดสิทธิ์ของแชทนี้ (อนุมัติเข้มงวด / Sandbox เริ่มต้น / อัตโนมัติอัจฉริยะ / อัตโนมัติทั้งหมด) คัดลอก ID แชท หรือเริ่มถามแทรก"
+            "value": "แตะเพื่อเปิดบอร์ดเครื่องมือและงานสำหรับดูเครื่องมือ MCP, Skills, ปลั๊กอิน, กำหนดการ และงานเบื้องหลัง กดค้างเพื่อสลับโหมดสิทธิ์ของแชทนี้ (ขออนุมัติ / อัตโนมัติอัจฉริยะ / อัตโนมัติทั้งหมด) คัดลอก ID แชท หรือเริ่มถามแทรก"
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tocca per aprire la bacheca Strumenti e attività (strumenti MCP, Skills, plugin, pianificazioni e attività in background); tieni premuto per cambiare la modalità permessi di questa chat (Approvazione rigorosa / Sandbox predefinita / Auto intelligente / Auto completo), copiare l'ID sessione o fare una domanda a parte."
+            "value": "Tocca per aprire la bacheca Strumenti e attività (strumenti MCP, Skills, plugin, pianificazioni e attività in background); tieni premuto per cambiare la modalità permessi di questa chat (Richiedi revisione / Auto intelligente / Auto completo), copiare l'ID sessione o fare una domanda a parte."
           }
         },
         "pl": {
           "stringUnit": {
             "state": "translated",
-            "value": "Dotknij, aby otworzyć tablicę narzędzi i zadań (MCP, Skills, wtyczki, harmonogramy i zadania w tle); przytrzymaj, aby zmienić tryb uprawnień tego czatu (Ścisłe / Domyślny sandbox / Smart Auto / Pełne auto), skopiować ID sesji lub zadać pytanie poboczne."
+            "value": "Dotknij, aby otworzyć tablicę narzędzi i zadań (MCP, Skills, wtyczki, harmonogramy i zadania w tle); przytrzymaj, aby zmienić tryb uprawnień tego czatu (Wymagaj przeglądu / Smart Auto / Pełne auto), skopiować ID sesji lub zadać pytanie poboczne."
           }
         },
         "ar": {
           "stringUnit": {
             "state": "translated",
-            "value": "اضغط لفتح لوحة الأدوات والمهام لعرض أدوات MCP وSkills والإضافات والمهام المجدولة والخلفية؛ واضغط مطولاً لتبديل وضع صلاحيات هذه المحادثة (موافقة صارمة / العزل الافتراضي / تلقائي ذكي / تلقائي كامل) أو نسخ معرّف الجلسة أو بدء سؤال جانبي."
+            "value": "اضغط لفتح لوحة الأدوات والمهام لعرض أدوات MCP وSkills والإضافات والمهام المجدولة والخلفية؛ واضغط مطولاً لتبديل وضع صلاحيات هذه المحادثة (طلب المراجعة / تلقائي ذكي / تلقائي كامل) أو نسخ معرّف الجلسة أو بدء سؤال جانبي."
           }
         },
         "uk": {
           "stringUnit": {
             "state": "translated",
-            "value": "Торкніться, щоб відкрити панель інструментів і завдань для перегляду MCP, навичок, плагінів, розкладів і фонових завдань; утримуйте, щоб змінити режим дозволів цієї розмови (Суворе схвалення / Типова пісочниця / Розумний авторежим / Повний авторежим), скопіювати ID сесії або поставити побічне запитання."
+            "value": "Торкніться, щоб відкрити панель інструментів і завдань для перегляду MCP, навичок, плагінів, розкладів і фонових завдань; утримуйте, щоб змінити режим дозволів цієї розмови (Запит перевірки / Розумний авторежим / Повний авторежим), скопіювати ID сесії або поставити побічне запитання."
           }
         },
         "he": {
           "stringUnit": {
             "state": "translated",
-            "value": "הקשה פותחת את לוח הכלים והמשימות לצפייה בכלי MCP, מיומנויות, תוספים, תזמונים ומשימות רקע; לחיצה ארוכה מאפשרת להחליף את מצב ההרשאות של שיחה זו (אישור קפדני / ארגז חול ברירת מחדל / אוטומטי חכם / אוטומטי מלא), להעתיק את מזהה הסשן או לפתוח שאלת צד."
+            "value": "הקשה פותחת את לוח הכלים והמשימות לצפייה בכלי MCP, מיומנויות, תוספים, תזמונים ומשימות רקע; לחיצה ארוכה מאפשרת להחליף את מצב ההרשאות של שיחה זו (בקשת אישור / אוטומטי חכם / אוטומטי מלא), להעתיק את מזהה הסשן או לפתוח שאלת צד."
           }
         },
         "ms": {
           "stringUnit": {
             "state": "translated",
-            "value": "Ketik untuk membuka papan pemuka Alat & Tugas bagi alat MCP, kemahiran, pemalam, jadual dan tugas latar belakang; tekan lama untuk menukar mod kebenaran perbualan ini (Kelulusan Ketat / Kotak Pasir Lalai / Auto Pintar / Auto Penuh), salin ID Sesi atau mulakan soalan sampingan."
+            "value": "Ketik untuk membuka papan pemuka Alat & Tugas bagi alat MCP, kemahiran, pemalam, jadual dan tugas latar belakang; tekan lama untuk menukar mod kebenaran perbualan ini (Minta Semakan / Auto Pintar / Auto Penuh), salin ID Sesi atau mulakan soalan sampingan."
           }
         }
       }

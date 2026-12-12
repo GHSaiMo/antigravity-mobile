@@ -101,7 +101,8 @@ internal fun ChatViewModel.setConversationPermissionMode(mode: String, onDone: (
         globalLabel = globalLabel,
         cascadeId = cid,
         cascadeMode = if (isInherit) null else targetMode,
-        isCascadeOverride = !isInherit
+        isCascadeOverride = !isInherit,
+        consolidatedPresets = rollbackState.consolidatedPresets
     )
 
     val gen = ++permissionRequestGen

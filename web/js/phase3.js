@@ -17,8 +17,8 @@
   const tr = (s) => (typeof t === "function" ? t(s) : s);
 
   const Phase3 = {
-    permissionState: { mode: "strict", preset: "strict", label: "严格审批", isUnlocked: false },
-    globalPermissionState: { mode: "strict", preset: "strict", label: "严格审批", isUnlocked: false },
+    permissionState: { mode: "strict", preset: "strict", label: "请求审批 (沙箱)", isUnlocked: false, consolidatedPresets: true },
+    globalPermissionState: { mode: "strict", preset: "strict", label: "请求审批 (沙箱)", isUnlocked: false, consolidatedPresets: true },
     conversationPermissionState: null,
     localDraftPermissionMode: null,
     showInputBarPermissionChip: (() => {
@@ -118,7 +118,12 @@
     },
 
     isConsolidatedPermissions() {
-      return Boolean(this.conversationPermissionState?.consolidatedPresets || this.globalPermissionState?.consolidatedPresets || this.permissionState?.consolidatedPresets);
+      for (const st of [this.conversationPermissionState, this.globalPermissionState, this.permissionState]) {
+        if (st && typeof st.consolidatedPresets === "boolean") {
+          return st.consolidatedPresets;
+        }
+      }
+      return true;
     },
 
     permissionModeLabel(mode) {
@@ -225,6 +230,7 @@
             preset: gMode === "strict" ? "strict" : (gMode === "default" ? "sandbox" : (gMode === "auto" ? "smart_auto" : "auto")),
             label: st.globalLabel || this.permissionModeLabel(gMode),
             isUnlocked: gMode !== "strict",
+            consolidatedPresets: typeof st.consolidatedPresets === "boolean" ? st.consolidatedPresets : this.isConsolidatedPermissions(),
           };
         }
         this.renderPermissionUI();
@@ -342,6 +348,7 @@
             preset: gMode === "strict" ? "strict" : (gMode === "default" ? "sandbox" : (gMode === "auto" ? "smart_auto" : "auto")),
             label: st.globalLabel || this.permissionModeLabel(gMode),
             isUnlocked: gMode !== "strict",
+            consolidatedPresets: typeof st.consolidatedPresets === "boolean" ? st.consolidatedPresets : this.isConsolidatedPermissions(),
           };
         }
         this.renderPermissionUI();
@@ -440,14 +447,15 @@
       // 4. Optional input-bar single-session permission chip (default OFF)
       const chip = document.getElementById("btn-perm-chip");
       if (chip) {
+        const chipMode = consolidated && effectiveMode === "default" ? "strict" : effectiveMode;
         chip.classList.toggle("hidden", !this.showInputBarPermissionChip);
         chip.classList.toggle("is-overridden", isOverridden);
         chip.classList.remove("perm-mode-strict", "perm-mode-default", "perm-mode-auto", "perm-mode-turbo");
-        chip.classList.add(`perm-mode-${effectiveMode}`);
+        chip.classList.add(`perm-mode-${chipMode}`);
         const iconEl = document.getElementById("perm-chip-icon");
-        if (iconEl) iconEl.innerHTML = PERM_CHIP_ICONS[effectiveMode] || PERM_CHIP_ICONS.strict;
+        if (iconEl) iconEl.innerHTML = PERM_CHIP_ICONS[chipMode] || PERM_CHIP_ICONS.strict;
         const textEl = document.getElementById("perm-chip-text");
-        if (textEl) textEl.textContent = this.permissionCompactLabel(effectiveMode);
+        if (textEl) textEl.textContent = this.permissionCompactLabel(chipMode);
         const dotEl = document.getElementById("perm-chip-dot");
         if (dotEl) dotEl.classList.toggle("hidden", !isOverridden);
       }
@@ -480,6 +488,7 @@
       const followTitle = tr("跟随全局默认 (%s)").replace("%s", globalCompact);
       const followSub = tr("同步桌面端全局默认权限");
 
+      const effectiveCur = consolidated && cur === "default" ? "strict" : cur;
       menu.innerHTML = `
         <div class="p3-pop-title">${escapeHtml(tr("当前对话审核模式"))}${runningHint}</div>
         <button type="button" class="p3-pop-item ${!isOverridden ? "active" : ""}" data-conv-perm="">
@@ -490,7 +499,7 @@
         </button>
         <div class="p3-pop-divider"></div>
       ` + presets.map((p) => {
-        const selected = isOverridden && cur === p.id;
+        const selected = isOverridden && effectiveCur === p.id;
         return `
           <button type="button" class="p3-pop-item ${selected ? "active" : ""}" data-conv-perm="${p.id}">
             <div>
