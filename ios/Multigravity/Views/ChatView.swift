@@ -2123,13 +2123,16 @@ public struct ChatView: View {
         let activeHUD = scrollHUD
         let popEpoch = activeHUD.viewLifecycleEpoch
         let popAction = onRequestBack
+        let splitDetail = isSplitDetail
         // Defer the stack pop to the next main RunLoop turn so UIKit responder teardown and
         // SwiftUI's toolbar Button action dispatch never re-enter NavigationStack synchronously.
         DispatchQueue.main.async {
             if let popAction {
                 popAction()
             } else {
-                dismiss()
+                NavigationPopWorkaround.performPop(usesSplitLayout: splitDetail) {
+                    dismiss()
+                }
             }
         }
         // Safety valve: if the pop was unexpectedly blocked/cancelled and this view remained mounted,

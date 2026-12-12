@@ -648,10 +648,25 @@ public struct ConversationListView: View {
             if let viewingId, !viewingId.isEmpty {
                 PushNotificationManager.shared.clearDeliveredNotifications(for: viewingId)
             }
-            // Defer ConversationListView @State / ViewModel mutations onto the next VSync past
-            // `NavigationStack(path: $navigationPath)` pop/push completion to prevent SwiftUI
-            // `NavigationRequestObserver` / `glassEffect()` per-frame re-entrancy faults.
-            navPathCoalescer.schedule {
+            let isPopToRoot = (viewingId == nil || viewingId?.isEmpty == true) && !oldPath.isEmpty
+            // Resolve promoted cascadeId synchronously before ChatSessionStore's 250ms unmount grace evicts it.
+            let returnedCandidate: String? = {
+                guard isPopToRoot, !usesSplitLayout, !viewModel.isGroupedByWorkspace, let popped = oldPath.last else {
+                    return nil
+                }
+                let promotedId = chatSessionStore.peek(sessionKey: popped.id)?.viewModel.cascadeId
+                let candidate = (promotedId?.isEmpty == false ? promotedId : nil) ?? popped.id
+                return candidate.isEmpty ? nil : candidate
+            }()
+            if isPopToRoot && !hasBlockingModalPresented {
+                DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
+            }
+            // Defer ConversationListView @State / ViewModel mutations past `NavigationStack`
+            // pop/push transitions (full ~0.42s settle window on compact pop-to-root, 1 VSync
+            // otherwise) so `List` / `UpdateCoalescingCollectionView` updates never collide with
+            // UIKit's `_UINavigationParallaxTransition` pre-layout pass or `glassEffect()`.
+            let settleDelay: CFTimeInterval = (isPopToRoot && !usesSplitLayout) ? 0.42 : 0
+            navPathCoalescer.schedule(debounce: settleDelay) {
                 guard navigationPath.last?.id == viewingId else { return }
                 if !usesSplitLayout {
                     if !newPath.isEmpty {
@@ -674,15 +689,12 @@ public struct ConversationListView: View {
                 } else if !oldPath.isEmpty {
                     if suppressNextReturnedHighlight {
                         suppressNextReturnedHighlight = false
-                    } else if !usesSplitLayout, !viewModel.isGroupedByWorkspace, let popped = oldPath.last {
-                        let promotedId = chatSessionStore.peek(sessionKey: popped.id)?.viewModel.cascadeId
-                        let candidate = (promotedId?.isEmpty == false ? promotedId : nil) ?? popped.id
-                        if !candidate.isEmpty && lastReturnedConversationID != candidate {
+                    } else if !usesSplitLayout, !viewModel.isGroupedByWorkspace, let candidate = returnedCandidate {
+                        if lastReturnedConversationID != candidate {
                             lastReturnedConversationID = candidate
                         }
                     }
                     if !hasBlockingModalPresented {
-                        DiagnosticLogStore.shared.setCurrentScreen("ConversationList")
                         // 用户看完刚跑完的会话后心满意足返回列表页：顺势承接未过期的爽点窗口
                         AppReviewManager.shared.flushPendingPromptIfReady(delay: 0.9)
                         scheduleHomeDiscoveryTooltipIfNeeded()
@@ -731,7 +743,7 @@ public struct ConversationListView: View {
             conversationDragState.reset()
             if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
             lastReturnedConversationID = nil
-            navigationPath = []
+            clearNavigationPathSafely()
             chatSessionStore.clearAll()
             AIAssistManager.shared.resetForGatewaySwitch()
             versionGuard.resetForGatewaySwitch()
@@ -1251,7 +1263,16 @@ public struct ConversationListView: View {
 
     private func popTopConversationSafely() {
         guard !navigationPath.isEmpty else { return }
-        navigationPath.removeLast()
+        NavigationPopWorkaround.performPop(usesSplitLayout: usesSplitLayout) {
+            navigationPath.removeLast()
+        }
+    }
+
+    private func clearNavigationPathSafely() {
+        guard !navigationPath.isEmpty else { return }
+        NavigationPopWorkaround.performPop(usesSplitLayout: usesSplitLayout) {
+            navigationPath = []
+        }
     }
 
     private func openConversationById(_ targetId: String) {
@@ -1285,7 +1306,10 @@ public struct ConversationListView: View {
         if usesSplitLayout {
             navigationPath = [targetItem]
         } else if let existingIdx = navigationPath.firstIndex(where: { $0.id == trimmedId }) {
-            navigationPath = Array(navigationPath.prefix(through: existingIdx))
+            let trimmed = Array(navigationPath.prefix(through: existingIdx))
+            NavigationPopWorkaround.performPop(usesSplitLayout: usesSplitLayout) {
+                navigationPath = trimmed
+            }
         } else if targetItem.isSideQuestion,
                   let parentId = targetItem.branchParentId,
                   navigationPath.last?.id == parentId {
@@ -2036,7 +2060,8 @@ public struct ConversationListView: View {
                 }
             }
             .onDisappear {
-                chatDisappearCoalescer.schedule {
+                let settleDelay: CFTimeInterval = usesSplitLayout ? 0 : 0.42
+                chatDisappearCoalescer.schedule(debounce: settleDelay) {
                     draftsVersion += 1
                     viewModel.reloadFromCache()
                 }
@@ -2932,7 +2957,7 @@ public struct ConversationListView: View {
                 if lastReturnedConversationID == target.id { lastReturnedConversationID = nil }
                 if navigationPath.last?.id == target.id {
                     suppressNextReturnedHighlight = true
-                    navigationPath = []
+                    clearNavigationPathSafely()
                 }
                 Task {
                     await viewModel.deleteConversation(item: target)
@@ -3086,7 +3111,7 @@ public struct ConversationListView: View {
         chatSessionStore.clearAll()
         if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
         lastReturnedConversationID = nil
-        navigationPath = []
+        clearNavigationPathSafely()
         showSettings = false
         CacheManager.shared.clearCache()
         DocumentCacheManager.shared.clearCache()
@@ -3139,7 +3164,7 @@ public struct ConversationListView: View {
                     dismissAllModals()
                     if !navigationPath.isEmpty { suppressNextReturnedHighlight = true }
                     lastReturnedConversationID = nil
-                    navigationPath = []
+                    clearNavigationPathSafely()
                     chatSessionStore.clearAll()
                 }
                 AppReviewManager.shared.recordActiveDayIfEligible()
@@ -3262,7 +3287,7 @@ public struct ConversationListView: View {
         if normalizedHost == "conversations" || normalizedHost == "home" {
             switchGatewayIfNeeded(gatewayId: gwParam)
             dismissAllModals()
-            navigationPath = []
+            clearNavigationPathSafely()
             return
         }
 
@@ -8226,6 +8251,7 @@ private final class NextFrameCoalescer {
     }
 
     private nonisolated(unsafe) var displayLink: CADisplayLink?
+    private nonisolated(unsafe) var delayWorkItem: DispatchWorkItem?
     private var pendingAction: (() -> Void)?
     private let minInterval: CFTimeInterval
     private var readyAt: CFTimeInterval = 0
@@ -8245,6 +8271,7 @@ private final class NextFrameCoalescer {
     }
 
     deinit {
+        delayWorkItem?.cancel()
         displayLink?.invalidate()
     }
 
@@ -8253,6 +8280,31 @@ private final class NextFrameCoalescer {
         let now = CACurrentMediaTime()
         let nextAllowed = minInterval > 0 ? (lastCommitAt + minInterval) : 0
         readyAt = max(now + debounce, nextAllowed)
+        let remaining = readyAt - now
+        if remaining > 0.12 {
+            // Long settle delays (e.g. ~0.42s navigation pop transition): wait on a cancellable
+            // GCD timer instead of waking CADisplayLink every VSync, then land on one final VSync.
+            displayLink?.invalidate()
+            displayLink = nil
+            delayWorkItem?.cancel()
+            let item = DispatchWorkItem { [weak self] in
+                MainActor.assumeIsolated {
+                    guard let self else { return }
+                    self.delayWorkItem = nil
+                    guard self.pendingAction != nil else { return }
+                    self.armDisplayLinkIfNeeded()
+                }
+            }
+            delayWorkItem = item
+            DispatchQueue.main.asyncAfter(deadline: .now() + remaining, execute: item)
+            return
+        }
+        delayWorkItem?.cancel()
+        delayWorkItem = nil
+        armDisplayLinkIfNeeded()
+    }
+
+    private func armDisplayLinkIfNeeded() {
         guard displayLink == nil else { return }
         let link = CADisplayLink(target: WeakProxy(self), selector: #selector(WeakProxy.handleVSync(_:)))
         link.add(to: .main, forMode: .common)
@@ -8261,6 +8313,8 @@ private final class NextFrameCoalescer {
 
     func cancel() {
         pendingAction = nil
+        delayWorkItem?.cancel()
+        delayWorkItem = nil
         displayLink?.invalidate()
         displayLink = nil
     }

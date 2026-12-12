@@ -2,6 +2,71 @@ import SwiftUI
 import UIKit
 import ObjectiveC.runtime
 
+// MARK: - iPhone Duo / Vertical-Bar Pop Workaround
+
+/// Workaround for an iOS 27.x UIKit `_UINavigationParallaxTransition` layout non-convergence loop
+/// observed on iPhone Duo (`iPhone19,4`) when popping back into a compact `NavigationStack`:
+/// UIKit's Solarium pre-layout (`[toCardView layoutIfNeeded]`) shifts the incoming card off-screen
+/// and back before freezing `safeAreaInsets`, flipping `_verticalBarEligibleEdges` (`10 -> 2 -> 10`)
+/// and spinning `CA::Layer::update_if_needed_` at 100% CPU until Watchdog/user SIGKILL.
+///
+/// Wrapping programmatic pops in SwiftUI's public `Transaction(disablesAnimations = true)` on
+/// iPhone Duo (or any iOS 27.1+ portrait window with an active side vertical bar safe-area inset)
+/// bypasses `_UINavigationParallaxTransition` cleanly without affecting regular iPhones or split mode.
+enum NavigationPopWorkaround {
+    private static let hardwareModelIdentifier: String = {
+        #if targetEnvironment(simulator)
+        if let simModel = ProcessInfo.processInfo.environment["SIMULATOR_MODEL_IDENTIFIER"],
+           !simModel.isEmpty {
+            return simModel
+        }
+        #endif
+        var sysinfo = utsname()
+        uname(&sysinfo)
+        let data = Data(bytes: &sysinfo.machine, count: Int(_SYS_NAMELEN))
+        return String(bytes: data, encoding: .ascii)?
+            .trimmingCharacters(in: .controlCharacters) ?? ""
+    }()
+
+    /// True on iPhone Duo (`iPhone19,4`) hardware or iPhone Duo Simulator.
+    static let isPhoneDuoHardware: Bool = (hardwareModelIdentifier == "iPhone19,4")
+
+    @MainActor
+    private static func hasActivePortraitVerticalBarSafeAreaInset() -> Bool {
+        guard #available(iOS 27.1, *) else { return false }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let activeWindow = scenes
+            .first(where: { $0.activationState == .foregroundActive })?
+            .windows.first(where: \.isKeyWindow)
+            ?? scenes.flatMap(\.windows).first(where: \.isKeyWindow)
+        guard let window = activeWindow else { return false }
+        // In portrait, regular iPhones/iPads have zero horizontal safe-area insets;
+        // iOS 27.1+ vertical side-bar windows (e.g. iPhone Duo outer screen) reserve ~84pt on one side.
+        guard window.bounds.height > window.bounds.width else { return false }
+        return max(window.safeAreaInsets.left, window.safeAreaInsets.right) >= 60
+    }
+
+    @MainActor
+    static func shouldDisableAnimatedPop(usesSplitLayout: Bool) -> Bool {
+        guard !usesSplitLayout else { return false }
+        guard #available(iOS 27.0, *) else { return false }
+        return isPhoneDuoHardware || hasActivePortraitVerticalBarSafeAreaInset()
+    }
+
+    @MainActor
+    static func performPop(usesSplitLayout: Bool, _ action: () -> Void) {
+        if shouldDisableAnimatedPop(usesSplitLayout: usesSplitLayout) {
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                action()
+            }
+        } else {
+            action()
+        }
+    }
+}
+
 // MARK: - Interactive Swipe-Back Support
 
 private var systemEdgePopDelegateKey: UInt8 = 0
