@@ -2831,3 +2831,77 @@ test("Desktop-synced message delivery strategy: hides merge-queue toggle when im
   assert.match(actionsSrc, /const shouldQueue = \(forceImmediate \|\| isImmediateStrategy\) \? false :/);
   assert.match(actionsSrc, /if \(forceImmediate \|\| \(isImmediateStrategy && \(isRunning \|\| hasActiveBgWork \|\| hasExistingQueue\)\)\) \{\s*payload\.deliveryStrategy = 1;/);
 });
+
+test("Cloud conversations availability refresh: TTL retry, disconnected no-lockout, openNewSheet force refresh, and account switch refresh", async () => {
+  const coreSrc = fs.readFileSync(path.join(__dirname, "js", "core.js"), "utf8");
+  const actionsSrc = fs.readFileSync(path.join(__dirname, "js", "actions.js"), "utf8");
+  const cockpitSrc = fs.readFileSync(path.join(__dirname, "js", "cockpit.js"), "utf8");
+
+  // 1. Static guards: openNewSheet refreshes compat in parallel & re-renders on flip; account switch refreshes compat
+  assert.match(actionsSrc, /refreshGatewayCompat\(true\)/);
+  assert.match(cockpitSrc, /refreshGatewayCompat\(true\)/);
+
+  // 2. Execute refreshGatewayCompat directly in VM sandbox to verify TTL, disconnected retry, and force refresh
+  const compatStart = coreSrc.indexOf("let gatewayCompat =");
+  const compatEnd = coreSrc.indexOf("// 网关 JSON 接口（POST）", compatStart);
+  assert.ok(compatStart > 0 && compatEnd > compatStart, "expected gatewayCompat block in core.js");
+
+  let fakeNow = 100000;
+  let statusCalls = 0;
+  const responses = [
+    // Call 1: disconnected startup status -> must NOT lock out retries for 30s
+    { ok: true, json: async () => ({ status: "disconnected", cloud_conversations: false }) },
+    // Call 2: connected, cloud still probing (false) -> enters 30s TTL
+    { ok: true, json: async () => ({ status: "connected", cloud_conversations: false }) },
+    // Call 3: force=true (e.g. openNewSheet) -> bypasses 30s TTL and picks up cloud_conversations=true
+    { ok: true, json: async () => ({ status: "connected", cloud_conversations: true, cloud_backend: "BACKEND_TYPE_REMOTE_AICODE" }) },
+    // Call 4: after 31s TTL expires -> non-forced refresh fetches again
+    { ok: true, json: async () => ({ status: "connected", cloud_conversations: false }) },
+  ];
+
+  const sandbox = {
+    window: {},
+    document: {
+      documentElement: { setAttribute() {} },
+      getElementById: () => null,
+    },
+    Date: { now: () => fakeNow },
+    Promise,
+    Boolean,
+    Array,
+    String,
+    fetch: async (url) => {
+      if (url === "/gateway/bootstrap") return { ok: false, status: 404 };
+      statusCalls++;
+      return responses.shift() || { ok: false, status: 503 };
+    },
+  };
+  vm.createContext(sandbox);
+  vm.runInNewContext(coreSrc.slice(compatStart, compatEnd), sandbox, { filename: "web/js/core.js#compat" });
+
+  // Call 1: disconnected -> should NOT throttle the next call
+  await sandbox.refreshGatewayCompat(false);
+  assert.equal(statusCalls, 1);
+  assert.equal(sandbox.isCloudConversationsAvailable(), false);
+
+  // Call 2: immediately retries because previous status was disconnected
+  await sandbox.refreshGatewayCompat(false);
+  assert.equal(statusCalls, 2);
+  assert.equal(sandbox.isCloudConversationsAvailable(), false);
+
+  // Within 30s TTL, non-forced call is skipped
+  fakeNow += 5000;
+  await sandbox.refreshGatewayCompat(false);
+  assert.equal(statusCalls, 2, "connected status should be throttled within 30s TTL");
+
+  // Force refresh (e.g. openNewSheet) bypasses TTL and picks up cloud_conversations=true
+  await sandbox.refreshGatewayCompat(true);
+  assert.equal(statusCalls, 3);
+  assert.equal(sandbox.isCloudConversationsAvailable(), true);
+
+  // After 31s TTL expires, non-forced refresh works again (previously broken forever)
+  fakeNow += 31000;
+  await sandbox.refreshGatewayCompat(false);
+  assert.equal(statusCalls, 4);
+  assert.equal(sandbox.isCloudConversationsAvailable(), false);
+});

@@ -89,6 +89,7 @@ object GatewaySwitcher {
         com.antigravity.mobile.ui.components.AgentEmbedCache.clear()
         com.antigravity.mobile.ui.components.GitHubPRStatusCache.clear()
         GatewayCompatStore.update(GatewayCompat())
+        store.runtimeApiClient()?.resetCompatRefreshThrottle()
 
         val devToken = prefs.readProfileDeviceToken(target.id)
         val devId = prefs.readProfileDeviceId(target.id)

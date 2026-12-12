@@ -1731,6 +1731,22 @@ async function openNewSheet() {
   // Render existing cached projects or chat card immediately
   renderNewProjectsList(discoveredProjects);
 
+  // Refresh gateway cloud_conversations / compat flag in parallel so the cloud entry
+  // reflects the live upstream backend even if initial bootstrap hit a cold-start probe window.
+  const prevCloudAvail = typeof isCloudConversationsAvailable === "function" && isCloudConversationsAvailable();
+  const prevCloudBackend = (typeof gatewayCompat !== "undefined" && gatewayCompat?.cloudBackend) ? gatewayCompat.cloudBackend : "";
+  if (typeof refreshGatewayCompat === "function") {
+    refreshGatewayCompat(true)
+      .then(() => {
+        const nextCloudAvail = typeof isCloudConversationsAvailable === "function" && isCloudConversationsAvailable();
+        const nextCloudBackend = (typeof gatewayCompat !== "undefined" && gatewayCompat?.cloudBackend) ? gatewayCompat.cloudBackend : "";
+        if ((nextCloudAvail !== prevCloudAvail || nextCloudBackend !== prevCloudBackend) && !sheet.classList.contains("hidden")) {
+          renderNewProjectsList(discoveredProjects);
+        }
+      })
+      .catch(() => {});
+  }
+
   // Fetch discovered upstream projects from gateway
   try {
     const res = await fetch("/gateway/projects");

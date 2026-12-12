@@ -525,3 +525,280 @@ func TestHandleCreateCascadeCloudPayloads(t *testing.T) {
 		t.Fatalf("expected projectEnvConfig.projectId=cloud-proj-42, got %+v", capturedStart[1]["projectEnvConfig"])
 	}
 }
+
+func TestCloudBackendSurvivesZeroFrameIdleEOFAndTransientProbeFailure(t *testing.T) {
+	origBase := reactiveRetryBaseDelay
+	origMax := reactiveRetryMaxDelay
+	origIdle := remoteCloudAvailableIdleDelay
+	reactiveRetryBaseDelay = 20 * time.Millisecond
+	reactiveRetryMaxDelay = 60 * time.Millisecond
+	remoteCloudAvailableIdleDelay = 30 * time.Millisecond
+	t.Cleanup(func() {
+		reactiveRetryBaseDelay = origBase
+		reactiveRetryMaxDelay = origMax
+		remoteCloudAvailableIdleDelay = origIdle
+	})
+
+	var aiCodeProbeCalls int32
+	var enterpriseProbeCalls int32
+	var aiCodeStreamCalls int32
+	closeFirstIdleStream := make(chan struct{})
+	doneCh := make(chan struct{})
+	t.Cleanup(func() { close(doneCh) })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ListProjects"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			switch req.Backend {
+			case backendTypeRemoteAICode:
+				n := atomic.AddInt32(&aiCodeProbeCalls, 1)
+				if n == 1 {
+					// Transient 503 during startup
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = w.Write([]byte(`{"code":"unavailable","message":"starting up"}`))
+					return
+				}
+				if n == 2 {
+					// Warmup failed_precondition right after account switch
+					w.WriteHeader(http.StatusPreconditionFailed)
+					_, _ = w.Write([]byte(`{"code":"failed_precondition","message":"auth warming"}`))
+					return
+				}
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"projectIds":[]}`))
+			case backendTypeRemoteEnterprise:
+				atomic.AddInt32(&enterpriseProbeCalls, 1)
+				w.WriteHeader(http.StatusNotImplemented)
+				_, _ = w.Write([]byte(`{"code":"unimplemented"}`))
+			default:
+				w.WriteHeader(http.StatusNotImplemented)
+				_, _ = w.Write([]byte(`{"code":"unimplemented"}`))
+			}
+
+		case strings.HasSuffix(r.URL.Path, "/JetboxSubscribeToSummaries"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.Unmarshal(readConnectRequestBody(r), &req)
+			flusher, _ := w.(http.Flusher)
+
+			if req.Backend == backendTypeRemoteAICode {
+				n := atomic.AddInt32(&aiCodeStreamCalls, 1)
+				if n == 1 {
+					// Attempt 1: stays open long enough for availTimer (0 frames / 0 cloud convs), then EOF!
+					w.Header().Set("Content-Type", "application/connect+json")
+					w.WriteHeader(http.StatusOK)
+					if flusher != nil {
+						flusher.Flush()
+					}
+					select {
+					case <-closeFirstIdleStream:
+					case <-r.Context().Done():
+					case <-doneCh:
+					}
+					return
+				}
+				if n == 2 {
+					// Attempt 2: transient HTTP 503 on reconnect
+					w.WriteHeader(http.StatusServiceUnavailable)
+					_, _ = w.Write([]byte(`{"code":"unavailable"}`))
+					return
+				}
+				// Attempt 3: succeeds and stays open with a cloud summary
+				w.Header().Set("Content-Type", "application/connect+json")
+				w.WriteHeader(http.StatusOK)
+				payload := []byte(`{"updates":{"cloud-recovered-1":{"summary":"Recovered Cloud","cloud":true,"status":"CASCADE_RUN_STATUS_IDLE"}}}`)
+				_, _ = w.Write(encodeConnectEnvelope(payload))
+				if flusher != nil {
+					flusher.Flush()
+				}
+				select {
+				case <-r.Context().Done():
+				case <-doneCh:
+				}
+				return
+			}
+
+			// Local stream
+			w.Header().Set("Content-Type", "application/connect+json")
+			w.WriteHeader(http.StatusOK)
+			_, _ = w.Write(encodeConnectEnvelope([]byte(`{"updates":{"local-1":{"summary":"Local","status":"CASCADE_RUN_STATUS_IDLE"}}}`)))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-doneCh:
+			}
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	p := &Proxy{
+		shortClient:  srv.Client(),
+		mediumClient: srv.Client(),
+		streamClient: func() *http.Client {
+			cp := *srv.Client()
+			cp.Timeout = 0
+			return &cp
+		}(),
+		activePort:  port,
+		activeToken: "tok",
+	}
+	t.Cleanup(p.Shutdown)
+
+	p.summariesHub.EnsureStarted(p, port)
+
+	// 1. Wait for retried ListProjects probe + idle stream timer to mark cloud available.
+	deadline := time.Now().Add(3 * time.Second)
+	for p.CloudBackend() != backendTypeRemoteAICode {
+		if time.Now().After(deadline) {
+			t.Fatalf("expected CloudBackend=%s after transient probe recovery, got %q (probeCalls=%d, streamCalls=%d)",
+				backendTypeRemoteAICode, p.CloudBackend(), atomic.LoadInt32(&aiCodeProbeCalls), atomic.LoadInt32(&aiCodeStreamCalls))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+
+	// Permanent 501 backend must have stopped after a single probe (no retry spam).
+	if got := atomic.LoadInt32(&enterpriseProbeCalls); got != 1 {
+		t.Fatalf("expected permanent unimplemented backend to probe once, got %d", got)
+	}
+
+	// 2. Drop the 0-frame idle stream with EOF. Cloud availability must survive AND stream must reconnect.
+	close(closeFirstIdleStream)
+
+	deadline = time.Now().Add(3 * time.Second)
+	for {
+		snap, ok := p.summariesHub.SnapshotEntries(port)
+		if ok && snap["cloud-recovered-1"] != nil && atomic.LoadInt32(&aiCodeStreamCalls) >= 3 {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("expected cloud stream to reconnect after 0-frame EOF & 503: cloudBackend=%q streamCalls=%d",
+				p.CloudBackend(), atomic.LoadInt32(&aiCodeStreamCalls))
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if got := p.CloudBackend(); got != backendTypeRemoteAICode {
+		t.Fatalf("expected CloudBackend to remain %s after 0-frame idle EOF + reconnect, got %q", backendTypeRemoteAICode, got)
+	}
+}
+
+func TestCloudBackendDisablesOnPermanentStreamErrorAndBlocksLateTimer(t *testing.T) {
+	origBase := reactiveRetryBaseDelay
+	origIdle := remoteCloudAvailableIdleDelay
+	reactiveRetryBaseDelay = 20 * time.Millisecond
+	remoteCloudAvailableIdleDelay = 40 * time.Millisecond
+	t.Cleanup(func() {
+		reactiveRetryBaseDelay = origBase
+		remoteCloudAvailableIdleDelay = origIdle
+	})
+
+	var streamCalls int32
+	doneCh := make(chan struct{})
+	t.Cleanup(func() { close(doneCh) })
+
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case strings.HasSuffix(r.URL.Path, "/ListProjects"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.NewDecoder(r.Body).Decode(&req)
+			if req.Backend == backendTypeRemoteAICode {
+				w.Header().Set("Content-Type", "application/json")
+				_, _ = w.Write([]byte(`{"projectIds":[]}`))
+				return
+			}
+			w.WriteHeader(http.StatusNotImplemented)
+			_, _ = w.Write([]byte(`{"code":"unimplemented"}`))
+
+		case strings.HasSuffix(r.URL.Path, "/JetboxSubscribeToSummaries"):
+			var req struct {
+				Backend string `json:"backend"`
+			}
+			_ = json.Unmarshal(readConnectRequestBody(r), &req)
+			flusher, _ := w.(http.Flusher)
+			w.Header().Set("Content-Type", "application/connect+json")
+			w.WriteHeader(http.StatusOK)
+			if req.Backend == backendTypeRemoteAICode {
+				atomic.AddInt32(&streamCalls, 1)
+				// Connect EndStream frame (flag=2) with permission_denied
+				errPayload := []byte(`{"error":{"code":"permission_denied","message":"no cloud access"}}`)
+				env := encodeConnectEnvelope(errPayload)
+				env[0] = 2
+				_, _ = w.Write(env)
+				if flusher != nil {
+					flusher.Flush()
+				}
+				return
+			}
+			_, _ = w.Write(encodeConnectEnvelope([]byte(`{"updates":{"local-1":{"summary":"Local","status":"CASCADE_RUN_STATUS_IDLE"}}}`)))
+			if flusher != nil {
+				flusher.Flush()
+			}
+			select {
+			case <-r.Context().Done():
+			case <-doneCh:
+			}
+
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	_, portStr, _ := net.SplitHostPort(srv.Listener.Addr().String())
+	port, _ := strconv.Atoi(portStr)
+
+	p := &Proxy{
+		shortClient:  srv.Client(),
+		mediumClient: srv.Client(),
+		streamClient: func() *http.Client {
+			cp := *srv.Client()
+			cp.Timeout = 0
+			return &cp
+		}(),
+		activePort:  port,
+		activeToken: "tok",
+	}
+	t.Cleanup(p.Shutdown)
+
+	p.summariesHub.EnsureStarted(p, port)
+
+	deadline := time.Now().Add(2 * time.Second)
+	for atomic.LoadInt32(&streamCalls) < 1 {
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for remote stream attempt")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// Give enough time to verify no reconnect loop and late availTimer cannot resurrect cloud.
+	time.Sleep(120 * time.Millisecond)
+
+	if got := atomic.LoadInt32(&streamCalls); got != 1 {
+		t.Fatalf("expected permanent stream error not to retry, got %d stream calls", got)
+	}
+	if got := p.CloudBackend(); got != "" {
+		t.Fatalf("expected CloudBackend empty after permanent permission_denied, got %q", got)
+	}
+
+	// Simulate a late availTimer callback racing with the same runGen — must be ignored.
+	p.summariesHub.mu.Lock()
+	gen := p.summariesHub.runGen
+	p.summariesHub.mu.Unlock()
+	p.summariesHub.setRemoteBackendAvailable(p, port, gen, backendTypeRemoteAICode, true)
+	if got := p.CloudBackend(); got != "" {
+		t.Fatalf("late setRemoteBackendAvailable(true) resurrected permanently unsupported backend: %q", got)
+	}
+}

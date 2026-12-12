@@ -75,32 +75,38 @@ extension APIClient {
         }
     }
 
-    /// 刷新网关的升级自检结果（GET /gateway/status 的 compat 字段）。失败时保持上一次的结果不变。
+    /// 刷新网关的升级自检结果（GET /gateway/status 的 compat / cloud_conversations 字段）。
+    /// 返回 true 表示收到 HTTP 200 且上游已连接（可进入 30s 冷却）；失败或上游未连接时返回 false 以便尽快重试。
     @MainActor
-    public func refreshGatewayCompat(baseURL: URL) async {
+    @discardableResult
+    public func refreshGatewayCompat(baseURL: URL) async -> Bool {
         let reqEpoch = GatewayRuntimeState.shared.epoch
         var request = URLRequest(url: baseURL.appendingPathComponent("gateway/status"))
         request.httpMethod = "GET"
         request.timeoutInterval = 8
         guard let (data, response) = try? await transport.send(request: request),
-              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return }
-        guard GatewayRuntimeState.shared.epoch == reqEpoch else { return }
+              let http = response as? HTTPURLResponse, (200...299).contains(http.statusCode) else { return false }
+        guard GatewayRuntimeState.shared.epoch == reqEpoch else { return false }
         GatewayCompatStore.shared.update(GatewayCompat.fromStatusData(data))
-        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           let activeId = GatewayProfileStore.shared.activeProfileId {
-            let gwId = json["gateway_id"] as? String
-            let gwName = json["gateway_name"] as? String
-            let plat = json["platform"] as? String
-            GatewayProfileStore.shared.backfillGatewayMetadata(
-                profileId: activeId,
-                gatewayId: gwId,
-                gatewayName: gwName,
-                platform: plat
-            )
-            if let plat, !plat.isEmpty, AppSettings.shared.gatewayPlatform != plat {
-                AppSettings.shared.gatewayPlatform = plat
+        var isConnected = false
+        if let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] {
+            isConnected = (json["status"] as? String)?.lowercased() == "connected"
+            if let activeId = GatewayProfileStore.shared.activeProfileId {
+                let gwId = json["gateway_id"] as? String
+                let gwName = json["gateway_name"] as? String
+                let plat = json["platform"] as? String
+                GatewayProfileStore.shared.backfillGatewayMetadata(
+                    profileId: activeId,
+                    gatewayId: gwId,
+                    gatewayName: gwName,
+                    platform: plat
+                )
+                if let plat, !plat.isEmpty, AppSettings.shared.gatewayPlatform != plat {
+                    AppSettings.shared.gatewayPlatform = plat
+                }
             }
         }
+        return isConnected
     }
 
     private struct SlashCommandsRequest: Encodable {

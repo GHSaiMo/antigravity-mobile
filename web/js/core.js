@@ -147,7 +147,7 @@ const sessionStepsLRU = [];
 // Keeps secondary modal/feature JS (~400 KB raw) off the critical boot path while
 // preserving strict script-src 'self' CSP and exact sw.js ?v=N Cache-First parity.
 const LAZY_SCRIPT_URLS = {
-  cockpit: "/js/cockpit.js?v=65",
+  cockpit: "/js/cockpit.js?v=66",
   phase4: "/js/phase4.js?v=12",
   workflows: "/js/workflows.js?v=4",
   hub_devices: "/js/shared/hub_devices.js?v=6",
@@ -1785,6 +1785,8 @@ const GATEWAY_FEATURE = {
 
 let gatewayCompat = { version: "", checked: false, coreOk: true, unavailable: [], cloudConversations: false, cloudBackend: "" };
 let lastCompatRefreshAt = 0;
+const GATEWAY_COMPAT_TTL_MS = 30000;
+let _gatewayCompatInFlight = null;
 
 function parseGatewayCompat(data) {
   const c = data && typeof data === "object" ? data.compat : null;
@@ -1873,28 +1875,55 @@ function fetchGatewayBootstrap(force = false) {
 window.fetchGatewayBootstrap = fetchGatewayBootstrap;
 
 async function refreshGatewayCompat(force = false) {
-  if (!force && lastCompatRefreshAt > 0) return;
-  lastCompatRefreshAt = Date.now();
-  try {
-    if (!force) {
-      const boot = await fetchGatewayBootstrap(false);
-      if (boot && boot.status && typeof boot.status === "object") {
-        gatewayCompat = parseGatewayCompat(boot.status);
-        applyGatewayCompat();
-        return;
+  const now = Date.now();
+  if (!force && lastCompatRefreshAt > 0 && (now - lastCompatRefreshAt) < GATEWAY_COMPAT_TTL_MS) {
+    return gatewayCompat;
+  }
+  if (!force && _gatewayCompatInFlight) {
+    return _gatewayCompatInFlight;
+  }
+  const run = (async () => {
+    try {
+      if (!force) {
+        const boot = await fetchGatewayBootstrap(false);
+        if (boot && boot.status && typeof boot.status === "object") {
+          gatewayCompat = parseGatewayCompat(boot.status);
+          applyGatewayCompat();
+          if (String(boot.status.status || "").toLowerCase() === "connected") {
+            lastCompatRefreshAt = Date.now();
+          } else {
+            lastCompatRefreshAt = 0;
+          }
+          return gatewayCompat;
+        }
+      }
+      const resp = await fetch("/gateway/status", { credentials: "same-origin", cache: "no-store" });
+      if (!resp.ok) {
+        if (!gatewayCompat.checked) lastCompatRefreshAt = 0;
+        return gatewayCompat; // 失败时保持上一次的结果，且不进入 30s 静默冷却
+      }
+      const data = await resp.json();
+      gatewayCompat = parseGatewayCompat(data);
+      applyGatewayCompat();
+      if (String(data?.status || "").toLowerCase() === "connected") {
+        lastCompatRefreshAt = Date.now();
+      } else {
+        lastCompatRefreshAt = 0;
+      }
+      return gatewayCompat;
+    } catch (_) {
+      if (!gatewayCompat.checked) lastCompatRefreshAt = 0;
+      return gatewayCompat;
+    } finally {
+      if (_gatewayCompatInFlight === run) {
+        _gatewayCompatInFlight = null;
       }
     }
-    const resp = await fetch("/gateway/status");
-    if (!resp.ok) {
-      if (!gatewayCompat.checked) lastCompatRefreshAt = 0;
-      return; // 失败时保持上一次的结果
-    }
-    gatewayCompat = parseGatewayCompat(await resp.json());
-    applyGatewayCompat();
-  } catch (_) {
-    if (!gatewayCompat.checked) lastCompatRefreshAt = 0;
-  }
+  })();
+  _gatewayCompatInFlight = run;
+  return run;
 }
+window.refreshGatewayCompat = refreshGatewayCompat;
 
 // 网关 JSON 接口（POST）。失败时抛出带服务端错误文案的 Error。
 async function postGatewayJson(path, body) {

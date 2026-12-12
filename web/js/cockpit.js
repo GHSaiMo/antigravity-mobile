@@ -117,6 +117,8 @@ function scheduleFollowerQuotaFallback() {
   }, 1200);
 }
 
+let _accountSwitchCompatTimer = null;
+
 window.onGatewayAccountSwitched = function onGatewayAccountSwitched(account, opts = {}) {
   const incomingEpoch = Number(account?.epoch || 0) || 0;
   if (incomingEpoch > lastObservedCockpitEpoch) {
@@ -124,6 +126,14 @@ window.onGatewayAccountSwitched = function onGatewayAccountSwitched(account, opt
   }
   if (typeof loadModelCatalog === "function") {
     loadModelCatalog(true);
+  }
+  if (typeof refreshGatewayCompat === "function") {
+    refreshGatewayCompat(true);
+    if (_accountSwitchCompatTimer) clearTimeout(_accountSwitchCompatTimer);
+    _accountSwitchCompatTimer = setTimeout(() => {
+      _accountSwitchCompatTimer = null;
+      refreshGatewayCompat(true);
+    }, 900);
   }
   if (opts.isLeader === false) {
     scheduleFollowerQuotaFallback();

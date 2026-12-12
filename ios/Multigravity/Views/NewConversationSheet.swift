@@ -529,6 +529,12 @@ public struct NewConversationSheet: View {
             return
         }
         
+        // Refresh gateway cloud_conversations / compat flag concurrently so the cloud entry
+        // reflects the live upstream backend even if initial list refresh hit a cold-start window.
+        async let compatRefreshed: Bool = AppSettings.shared.isDemoMode
+            ? false
+            : APIClient.shared.refreshGatewayCompat(baseURL: url)
+
         do {
             let fetched = try await APIClient.shared.fetchProjects(baseURL: url)
             if !fetched.isEmpty {
@@ -547,5 +553,6 @@ public struct NewConversationSheet: View {
             }
             isLoading = false
         }
+        _ = await compatRefreshed
     }
 }

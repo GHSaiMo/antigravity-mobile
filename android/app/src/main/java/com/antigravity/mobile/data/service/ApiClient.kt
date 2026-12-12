@@ -3111,16 +3111,20 @@ class ApiClient(
     @Volatile
     private var lastCompatRefreshAt = 0L
 
+    fun resetCompatRefreshThrottle() {
+        lastCompatRefreshAt = 0L
+    }
+
     /**
-     * 刷新网关的升级自检结果（GET /gateway/status 的 compat 字段）。失败时保持上一次的结果不变。
+     * 刷新网关的升级自检结果（GET /gateway/status 的 compat / cloud_conversations 字段）。
+     * 仅在收到 HTTP 200 且上游已连接时进入 30 秒冷却；失败或上游未连接时不节流以便尽快重试。
      */
     suspend fun refreshGatewayCompat(force: Boolean = false): Result<GatewayCompat> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl?.trim()?.trimEnd('/')
             ?: return@withContext Result.failure(IllegalStateException("网关地址未配置".loc))
-        // 列表会被频繁轮询；自检结果只在 Antigravity 重启/升级时才会变，30 秒内不重复请求
+        // 列表会被频繁轮询；自检结果只在 Antigravity 重启/升级/切号时才会变，30 秒内不重复请求
         val now = System.currentTimeMillis()
         if (!force && now - lastCompatRefreshAt < 30_000L) return@withContext Result.success(GatewayCompatStore.state.value)
-        lastCompatRefreshAt = now
         val reqEpoch = GatewayRuntimeState.epoch
         try {
             val request = buildAuthorizedRequest("$baseUrl/gateway/status").get().build()
@@ -3130,8 +3134,10 @@ class ApiClient(
                 val bodyText = response.body?.string().orEmpty()
                 val compat = GatewayCompat.fromStatusJson(bodyText)
                 GatewayCompatStore.update(compat)
+                var isConnected = false
                 runCatching {
                     val obj = org.json.JSONObject(bodyText)
+                    isConnected = obj.optString("status").equals("connected", ignoreCase = true)
                     val gwId = obj.optString("gateway_id").takeIf { it.isNotBlank() }
                     val gwName = obj.optString("gateway_name").takeIf { it.isNotBlank() }
                     val plat = obj.optString("platform").takeIf { it.isNotBlank() }
@@ -3144,6 +3150,7 @@ class ApiClient(
                         prefs.gatewayPlatform = plat
                     }
                 }
+                lastCompatRefreshAt = if (isConnected) System.currentTimeMillis() else 0L
                 Result.success(compat)
             }
         } catch (ce: CancellationException) {

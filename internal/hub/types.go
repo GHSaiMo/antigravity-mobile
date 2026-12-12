@@ -78,8 +78,10 @@ type NodeStatus struct {
 	LatencyMs    int64                 `json:"latency_ms,omitempty"`
 	LastSeen     time.Time             `json:"last_seen,omitempty"`
 	LastError    string                `json:"last_error,omitempty"`
-	CascadeCount int                   `json:"cascade_count"`
-	Summary      *proxy.GatewaySummary `json:"summary,omitempty"`
+	CascadeCount       int                   `json:"cascade_count"`
+	Summary            *proxy.GatewaySummary `json:"summary,omitempty"`
+	CloudConversations bool                  `json:"cloud_conversations,omitempty"`
+	CloudBackend       string                `json:"cloud_backend,omitempty"`
 }
 
 // DiscoveredNode represents a LAN mgy gateway heard over UDP discovery that has not yet been paired/approved.

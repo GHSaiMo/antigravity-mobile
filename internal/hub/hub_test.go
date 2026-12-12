@@ -2470,3 +2470,106 @@ func TestHubRemoteDeleteCascadeTrajectory_TombstonesHubDraft(t *testing.T) {
 		t.Fatalf("expected Hub draft tombstoned after remote DeleteCascadeTrajectory, got %+v", got.Draft)
 	}
 }
+
+func TestAggregatedStatusPropagatesRemoteCloudConversations(t *testing.T) {
+	tmp := t.TempDir()
+
+	remoteSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gateway/status" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(proxy.GatewayStatus{
+				Status:             "connected",
+				GatewayID:          "m1",
+				GatewayName:        "MacCloud",
+				CloudConversations: true,
+				CloudBackend:       "BACKEND_TYPE_REMOTE_AICODE",
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer remoteSrv.Close()
+
+	remoteNoCloudSrv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gateway/status" {
+			w.Header().Set("Content-Type", "application/json")
+			_ = json.NewEncoder(w).Encode(proxy.GatewayStatus{
+				Status:             "connected",
+				GatewayID:          "m2",
+				GatewayName:        "MacLocalOnly",
+				CloudConversations: false,
+			})
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	defer remoteNoCloudSrv.Close()
+
+	localMux := http.NewServeMux()
+	localMux.HandleFunc("/gateway/status", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(proxy.GatewayStatus{
+			Status:             "connected",
+			GatewayID:          "local",
+			GatewayName:        "Local",
+			CloudConversations: false,
+		})
+	})
+
+	h, err := NewHub(Options{
+		HubID:            "hub-cloud-status",
+		HubName:          "HubCloud",
+		DataDir:          tmp,
+		StaticNodes:      []string{"m1=" + remoteSrv.URL, "m2=" + remoteNoCloudSrv.URL},
+		DisableDiscovery: true,
+		Inspector:        &stubInspector{healthy: true},
+	})
+	if err != nil {
+		t.Fatalf("NewHub: %v", err)
+	}
+	defer h.Stop()
+	handler := withTestHubAuth(h.WrapHandler(localMux))
+
+	// 1. Fresh probe aggregates cloud_conversations=true from remote m1 even when local is false.
+	rec1 := httptest.NewRecorder()
+	handler.ServeHTTP(rec1, httptest.NewRequest(http.MethodGet, "/gateway/status?summary=1", nil))
+	if rec1.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/status?summary=1 = %d %s", rec1.Code, rec1.Body.String())
+	}
+	var st1 proxy.GatewayStatus
+	if err := json.Unmarshal(rec1.Body.Bytes(), &st1); err != nil {
+		t.Fatalf("decode st1: %v", err)
+	}
+	if !st1.CloudConversations || st1.CloudBackend != "BACKEND_TYPE_REMOTE_AICODE" {
+		t.Fatalf("expected aggregated cloud_conversations=true backend=BACKEND_TYPE_REMOTE_AICODE, got %+v", st1)
+	}
+
+	// 2. Immediate follow-up without summary=1 hits the 3s nodeStates fast path and must retain cloud fields.
+	rec2 := httptest.NewRecorder()
+	handler.ServeHTTP(rec2, httptest.NewRequest(http.MethodGet, "/gateway/status", nil))
+	if rec2.Code != http.StatusOK {
+		t.Fatalf("GET /gateway/status = %d %s", rec2.Code, rec2.Body.String())
+	}
+	var st2 proxy.GatewayStatus
+	if err := json.Unmarshal(rec2.Body.Bytes(), &st2); err != nil {
+		t.Fatalf("decode st2: %v", err)
+	}
+	if !st2.CloudConversations || st2.CloudBackend != "BACKEND_TYPE_REMOTE_AICODE" {
+		t.Fatalf("expected cached fast-path cloud_conversations=true backend=BACKEND_TYPE_REMOTE_AICODE, got %+v", st2)
+	}
+
+	// 3. Filtering strictly to non-cloud remote m2 must report cloud_conversations=false (no bleed from m1).
+	h.store.SetActiveFilter("m2")
+	rec3 := httptest.NewRecorder()
+	handler.ServeHTTP(rec3, httptest.NewRequest(http.MethodGet, "/gateway/status", nil))
+	if rec3.Code != http.StatusOK {
+		t.Fatalf("filtered GET /gateway/status = %d %s", rec3.Code, rec3.Body.String())
+	}
+	var st3 proxy.GatewayStatus
+	if err := json.Unmarshal(rec3.Body.Bytes(), &st3); err != nil {
+		t.Fatalf("decode st3: %v", err)
+	}
+	if st3.CloudConversations || st3.CloudBackend != "" {
+		t.Fatalf("expected filtered m2 cloud_conversations=false, got %+v", st3)
+	}
+}

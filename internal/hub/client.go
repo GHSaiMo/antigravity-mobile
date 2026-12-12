@@ -574,6 +574,8 @@ func (h *Hub) probeNode(ctx context.Context, node NodeConfig) NodeStatus {
 	st.LatencyMs = time.Since(start).Milliseconds()
 	st.LastSeen = time.Now()
 	st.Summary = gwStatus.Summary
+	st.CloudConversations = gwStatus.CloudConversations
+	st.CloudBackend = gwStatus.CloudBackend
 	if gwStatus.OS != "" {
 		st.OS = gwStatus.OS
 	}

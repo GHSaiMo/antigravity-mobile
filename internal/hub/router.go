@@ -2261,8 +2261,10 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 							node: node,
 							ok:   true,
 							status: &proxy.GatewayStatus{
-								Status:  statusStr,
-								Summary: st.Summary,
+								Status:             statusStr,
+								Summary:            st.Summary,
+								CloudConversations: st.CloudConversations,
+								CloudBackend:       st.CloudBackend,
 							},
 						}
 						return
@@ -2291,6 +2293,8 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 					st.LSHealthy = strings.EqualFold(gs.Status, "connected")
 					st.LastSeen = time.Now()
 					st.Summary = gs.Summary
+					st.CloudConversations = gs.CloudConversations
+					st.CloudBackend = gs.CloudBackend
 					h.nodeStates[node.ID] = st
 					h.stateMu.Unlock()
 				}
@@ -2319,6 +2323,10 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 		}
 	}
 
+	if !h.includeLocalInAggregation() {
+		out.CloudConversations = false
+		out.CloudBackend = ""
+	}
 	anyConnected := !h.opts.Headless && strings.EqualFold(out.Status, "connected") && h.includeLocalInAggregation()
 	aggSummary := &proxy.GatewaySummary{}
 	hasSummary := false
@@ -2350,6 +2358,12 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 		if out.Upstream == nil && res.status.Upstream != nil {
 			out.Upstream = res.status.Upstream
 		}
+		if strings.EqualFold(res.status.Status, "connected") && (res.status.CloudConversations || res.status.CloudBackend != "") {
+			out.CloudConversations = true
+			if out.CloudBackend == "" || (res.status.CloudBackend == "BACKEND_TYPE_REMOTE_AICODE" && out.CloudBackend != "BACKEND_TYPE_REMOTE_AICODE") {
+				out.CloudBackend = res.status.CloudBackend
+			}
+		}
 	}
 
 	if anyConnected {
@@ -2359,6 +2373,8 @@ func (h *Hub) handleAggregatedStatus(w http.ResponseWriter, r *http.Request, loc
 		out.LaunchState = ""
 	} else {
 		out.Status = "disconnected"
+		out.CloudConversations = false
+		out.CloudBackend = ""
 		if h.opts.Headless {
 			out.CanLaunchUpstream = false
 			out.LaunchTarget = ""

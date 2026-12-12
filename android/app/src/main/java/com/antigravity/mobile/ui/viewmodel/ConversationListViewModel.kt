@@ -2623,9 +2623,14 @@ class ConversationListViewModel(
             kotlinx.coroutines.delay(150L)
             if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
             conversationsListETag = null
+            apiClient.resetCompatRefreshThrottle()
             loadQuotas()
             loadConversations(force = true)
             loadModelCatalog(force = true)
+            apiClient.refreshGatewayCompat(force = true)
+            kotlinx.coroutines.delay(900L)
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch != startEpoch) return@launch
+            apiClient.refreshGatewayCompat(force = true)
         }
     }
 
@@ -2783,6 +2788,9 @@ class ConversationListViewModel(
         _isLoadingProjects.value = true
         _projectsError.value = null
         val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        viewModelScope.launch {
+            apiClient.refreshGatewayCompat(force = true)
+        }
         viewModelScope.launch {
             try {
                 val result = apiClient.fetchProjects()
