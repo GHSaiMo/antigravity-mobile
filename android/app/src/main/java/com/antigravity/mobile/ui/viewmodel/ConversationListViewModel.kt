@@ -2749,6 +2749,21 @@ class ConversationListViewModel(
         }
     }
 
+    suspend fun claimBankedQuotaReset(
+        resetId: String,
+        requestId: String
+    ): Result<CockpitQuotaResponse> {
+        val startEpoch = com.antigravity.mobile.data.model.GatewayRuntimeState.epoch
+        val result = apiClient.claimBankedQuotaReset(resetId, requestId)
+        result.onSuccess { updated ->
+            if (com.antigravity.mobile.data.model.GatewayRuntimeState.epoch == startEpoch) {
+                _quotaData.value = updated
+                viewModelScope.launch { loadModelCatalog(force = true) }
+            }
+        }
+        return result
+    }
+
     fun loadProjects() {
         if (!prefs.isPaired()) {
             if (_projects.value.isEmpty()) {

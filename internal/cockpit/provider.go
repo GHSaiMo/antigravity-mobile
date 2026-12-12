@@ -51,9 +51,10 @@ type QuotaMetric struct {
 	IsStale bool `json:"is_stale,omitempty"`
 }
 
-// BankedQuotaReset represents a read-only banked quota reset card reported by
-// upstream RetrieveUserQuotaSummary. Multigravity intentionally exposes these
-// cards read-only and never invokes ClaimBankedQuotaReset on the user's behalf.
+// BankedQuotaReset represents a banked quota reset entry reported by upstream
+// RetrieveUserQuotaSummary. Claiming is only executed upon explicit user confirmation
+// for the currently active account via POST /api/v1/cockpit/claim-banked-reset;
+// backup accounts remain read-only.
 type BankedQuotaReset struct {
 	ResetID          string   `json:"reset_id"`
 	DisplayLabel     string   `json:"display_label,omitempty"`

@@ -375,6 +375,12 @@ private enum DemoRouter {
             gw.switchAccount(to: target)
             return json(["ok": true])
 
+        case ("POST", "/api/v1/cockpit/claim-banked-reset"):
+            let obj = bodyJSON(body)
+            let resetId = (obj["reset_id"] as? String) ?? (obj["resetId"] as? String) ?? ""
+            let (status, payload) = gw.claimBankedReset(resetId: resetId)
+            return json(payload, status: status)
+
         case ("GET", "/api/v1/cockpit/tokens/history"):
             return rawJSON(gw.tokenHistoryPayload())
 

@@ -119,6 +119,40 @@ extension APIClient {
         }
     }
 
+    // Redeem one banked quota reset for the currently active account
+    public func claimBankedQuotaReset(baseURL: URL, resetId: String, requestId: String) async throws -> CockpitQuotaResponse {
+        let endpoint = baseURL.appendingPathComponent("api/v1/cockpit/claim-banked-reset")
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: [
+            "reset_id": resetId,
+            "request_id": requestId
+        ])
+        request.timeoutInterval = 20
+
+        let (data, response) = try await transport.send(request: request)
+        guard let httpResp = response as? HTTPURLResponse else {
+            throw APIError.networkError("Invalid response type")
+        }
+        guard (200...299).contains(httpResp.statusCode) else {
+            if let upstreamErr = APIError.upstreamUnavailableIfMatched(
+                statusCode: httpResp.statusCode,
+                headers: httpResp.allHeaderFields,
+                data: data
+            ) {
+                throw upstreamErr
+            }
+            let msg = Self.formattedServerErrorMessage(
+                data: data,
+                headers: httpResp.allHeaderFields,
+                statusCode: httpResp.statusCode
+            )
+            throw APIError.serverError(statusCode: httpResp.statusCode, message: msg)
+        }
+        return try JSONDecoder().decode(CockpitQuotaResponse.self, from: data)
+    }
+
     public func fetchTokenHistory(baseURL: URL, force: Bool = false) async throws -> TokenHistoryResponse {
         var comps = URLComponents(url: baseURL.appendingPathComponent("api/v1/cockpit/tokens/history"), resolvingAgainstBaseURL: true)
         if force {

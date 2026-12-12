@@ -2,7 +2,16 @@ package com.antigravity.mobile.ui.components
 
 import com.antigravity.mobile.ui.util.loc
 import android.widget.Toast
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -14,14 +23,18 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -39,8 +52,11 @@ import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.Shadow
 import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
@@ -98,6 +114,7 @@ fun AccountQuotaSheet(
     onLazyRefresh: () -> Unit = {},
     onRefresh: () -> Unit,
     onSwitchAccount: (String) -> Unit,
+    onClaimBankedReset: (suspend (String, String) -> Result<CockpitQuotaResponse>)? = null,
     switchingAccountId: String? = null,
     switchAccountError: String? = null,
     onDismissSwitchError: () -> Unit = {},
@@ -111,6 +128,13 @@ fun AccountQuotaSheet(
     var showTokenHistoryShareSheet by remember { mutableStateOf(false) }
     var selectedHeatmapDate by remember { mutableStateOf<String?>(null) }
     var pendingSwitchAccount by remember { mutableStateOf<CockpitAccountQuota?>(null) }
+    var pendingBankedResetAccount by remember { mutableStateOf<CockpitAccountQuota?>(null) }
+    var pendingBankedReset by remember { mutableStateOf<com.antigravity.mobile.data.model.BankedQuotaReset?>(null) }
+    var pendingBankedResetTotalCount by remember { mutableIntStateOf(0) }
+    var pendingBankedResetRequestId by remember { mutableStateOf("") }
+    var isClaimingBankedReset by remember { mutableStateOf(false) }
+    var bankedResetClaimError by remember { mutableStateOf<String?>(null) }
+    var bankedResetRedeemedMessage by remember { mutableStateOf<String?>(null) }
     var paceDetailTitleAndInfo by remember { mutableStateOf<Triple<String, com.antigravity.mobile.data.model.WeeklyPaceInfo, CockpitQuotaBucket?>?>(null) }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -566,6 +590,46 @@ fun AccountQuotaSheet(
                             }
                         }
 
+                        bankedResetRedeemedMessage?.let { redeemedMsg ->
+                            val okGreen = if (colors.isDark) Color(0xFF4ADE80) else Color(0xFF16A34A)
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(okGreen.copy(alpha = if (colors.isDark) 0.14f else 0.10f))
+                                    .border(0.8.dp, okGreen.copy(alpha = 0.34f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 11.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.CheckCircle,
+                                    contentDescription = null,
+                                    tint = okGreen,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = redeemedMsg,
+                                    color = okGreen,
+                                    fontSize = 12.sp,
+                                    lineHeight = 16.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = { bankedResetRedeemedMessage = null },
+                                    modifier = Modifier.size(22.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = "关闭".loc,
+                                        tint = okGreen,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
+                            }
+                        }
+
                         AccountQuotaCard(
                             account = current,
                             isCurrent = true,
@@ -574,7 +638,17 @@ fun AccountQuotaSheet(
                             selectedQuotaBucket = selectedQuotaBucket,
                             onSelectQuotaBucket = onSelectQuotaBucket,
                             onWeeklyClick = { title, info, b -> paceDetailTitleAndInfo = Triple(title, info, b) },
-                            onSwitch = null
+                            onSwitch = null,
+                            isClaimingBankedReset = isClaimingBankedReset,
+                            onTapUseBankedReset = if (onClaimBankedReset != null) {
+                                { target, totalCount ->
+                                    pendingBankedResetAccount = current
+                                    pendingBankedReset = target
+                                    pendingBankedResetTotalCount = totalCount
+                                    pendingBankedResetRequestId = UUID.randomUUID().toString()
+                                    bankedResetClaimError = null
+                                }
+                            } else null
                         )
                     }
                 }
@@ -902,6 +976,157 @@ fun AccountQuotaSheet(
             onDismiss = { showTokenHistoryShareSheet = false }
         )
     }
+
+    val claimReset = pendingBankedReset
+    val claimAccount = pendingBankedResetAccount
+    if (claimReset != null && claimAccount != null && onClaimBankedReset != null) {
+        val isDark = colors.isDark
+        val tealAccent = if (isDark) Color(0xFF14B8A6) else Color(0xFF0D9488)
+        val amberWarn = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
+        val scopeLabel = claimReset.formattedBuckets ?: "全部额度".loc
+        val remAfter = (pendingBankedResetTotalCount - 1).coerceAtLeast(0)
+        val hasSpare = claimReset.hasQuotaToSpare(claimAccount)
+        val expClause = claimReset.formattedExpireMmDd?.let { "，%s 过期".loc(it) } ?: ""
+        val remText = if (remAfter > 0) "剩余 %d 张".loc(remAfter) else "无剩余重置券".loc
+
+        AlertDialog(
+            onDismissRequest = {
+                if (!isClaimingBankedReset) {
+                    pendingBankedReset = null
+                    pendingBankedResetAccount = null
+                    bankedResetClaimError = null
+                }
+            },
+            title = {
+                Text(
+                    text = "使用 1 张额度重置券？".loc,
+                    color = colors.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "将消耗最早过期的「%1\$s」%2\$s，把 %3\$s 立即恢复至 100%%。核销后%4\$s。".loc(
+                            claimReset.resolvedTitle,
+                            expClause,
+                            scopeLabel,
+                            remText
+                        ),
+                        color = colors.textSecondary,
+                        fontSize = 13.5.sp,
+                        lineHeight = 19.sp
+                    )
+                    if (hasSpare) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(amberWarn.copy(alpha = if (isDark) 0.14f else 0.10f))
+                                .border(0.8.dp, amberWarn.copy(alpha = 0.36f), RoundedCornerShape(9.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Warning,
+                                contentDescription = null,
+                                tint = amberWarn,
+                                modifier = Modifier.padding(top = 1.dp).size(15.dp)
+                            )
+                            Text(
+                                text = "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。".loc,
+                                color = amberWarn,
+                                fontSize = 12.sp,
+                                lineHeight = 16.5.sp,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                    }
+                    bankedResetClaimError?.let { errMsg ->
+                        Text(
+                            text = errMsg,
+                            color = colors.accentRed,
+                            fontSize = 12.sp,
+                            lineHeight = 16.sp,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(colors.accentRed.copy(alpha = 0.10f))
+                                .border(0.8.dp, colors.accentRed.copy(alpha = 0.30f), RoundedCornerShape(9.dp))
+                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        if (isClaimingBankedReset) return@Button
+                        isClaimingBankedReset = true
+                        bankedResetClaimError = null
+                        scope.launch {
+                            try {
+                                val res = onClaimBankedReset(claimReset.resetId, pendingBankedResetRequestId)
+                                res.onSuccess {
+                                    pendingBankedReset = null
+                                    pendingBankedResetAccount = null
+                                    bankedResetClaimError = null
+                                    bankedResetRedeemedMessage = "已核销「%1\$s」，%2\$s 已恢复至 100%%".loc(
+                                        claimReset.resolvedTitle,
+                                        scopeLabel
+                                    )
+                                }.onFailure { err ->
+                                    bankedResetClaimError = err.message
+                                        ?.takeIf { it.isNotBlank() }
+                                        ?: "暂时无法重置额度，请稍后重试。".loc
+                                    onRefresh()
+                                }
+                            } finally {
+                                isClaimingBankedReset = false
+                            }
+                        }
+                    },
+                    enabled = !isClaimingBankedReset,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = tealAccent,
+                        contentColor = Color.White
+                    ),
+                    shape = RoundedCornerShape(9.dp)
+                ) {
+                    if (isClaimingBankedReset) {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                    }
+                    Text(
+                        text = if (isClaimingBankedReset) "重置中...".loc else "确认重置".loc,
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.5.sp
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        if (!isClaimingBankedReset) {
+                            pendingBankedReset = null
+                            pendingBankedResetAccount = null
+                            bankedResetClaimError = null
+                        }
+                    },
+                    enabled = !isClaimingBankedReset
+                ) {
+                    Text("取消".loc, color = colors.textSecondary)
+                }
+            },
+            containerColor = colors.surface
+        )
+    }
 }
 
 private val CompactPlatformTextStyle = PlatformTextStyle(includeFontPadding = false)
@@ -918,7 +1143,9 @@ private fun AccountQuotaCard(
     onWeeklyClick: ((String, com.antigravity.mobile.data.model.WeeklyPaceInfo, CockpitQuotaBucket?) -> Unit)? = null,
     isSwitching: Boolean = false,
     switchEnabled: Boolean = true,
-    onSwitch: (() -> Unit)?
+    onSwitch: (() -> Unit)?,
+    isClaimingBankedReset: Boolean = false,
+    onTapUseBankedReset: ((com.antigravity.mobile.data.model.BankedQuotaReset, Int) -> Unit)? = null
 ) {
     val colors = AntigravityTheme.colors
 
@@ -1077,7 +1304,504 @@ private fun AccountQuotaCard(
         val activeResets = account.activeBankedResets
         if (activeResets.isNotEmpty()) {
             HorizontalDivider(color = colors.separator.copy(alpha = 0.25f), thickness = 0.5.dp)
-            BankedResetsReadOnlySection(resets = activeResets)
+            if (isCurrent && onTapUseBankedReset != null) {
+                BankedResetsVaultSection(
+                    resets = activeResets,
+                    isClaiming = isClaimingBankedReset,
+                    onTapUseReset = onTapUseBankedReset
+                )
+            } else {
+                BankedResetsReadOnlySection(resets = activeResets)
+            }
+        }
+    }
+}
+
+@Composable
+private fun BankedResetsVaultSection(
+    resets: List<com.antigravity.mobile.data.model.BankedQuotaReset>,
+    isClaiming: Boolean,
+    onTapUseReset: (com.antigravity.mobile.data.model.BankedQuotaReset, Int) -> Unit
+) {
+    val colors = AntigravityTheme.colors
+    val isDark = colors.isDark
+    val density = LocalDensity.current.density
+    val totalCount = remember(resets) { resets.sumOf { it.remainingCount.coerceAtLeast(0) } }
+    val nextClaimable = remember(resets) { resets.firstOrNull { it.effectiveClaimable } }
+    val highlightId = nextClaimable?.resetId ?: resets.firstOrNull()?.resetId.orEmpty()
+    val vaultKey = if (nextClaimable != null) "claim:${nextClaimable.resetId}" else "__locked__"
+    val isSoonAccent = nextClaimable?.isExpiringSoon == true
+
+    val accentColor = when {
+        isSoonAccent -> if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
+        else -> if (isDark) Color(0xFF14B8A6) else Color(0xFF0D9488)
+    }
+    val amberWarn = if (isDark) Color(0xFFF59E0B) else Color(0xFFD97706)
+
+    val ineligibleNote = remember(resets, nextClaimable) {
+        if (nextClaimable != null) null
+        else {
+            val first = resets.firstOrNull()
+            when {
+                first?.isUsageBelowThreshold == true -> "当前覆盖额度已满 100%，暂无需重置".loc
+                first?.isPlanManagerOnly == true -> "仅 Google One 家庭组管理员可核销重置券".loc
+                else -> "当前暂不可使用重置券".loc
+            }
+        }
+    }
+
+    var isOpen by remember(vaultKey) { mutableStateOf(false) }
+    var handleSpun by remember(vaultKey) { mutableStateOf(false) }
+    var coinPopped by remember(vaultKey) { mutableStateOf(false) }
+
+    LaunchedEffect(vaultKey, nextClaimable != null) {
+        if (nextClaimable != null) {
+            kotlinx.coroutines.delay(420L)
+            handleSpun = true
+            kotlinx.coroutines.delay(220L)
+            isOpen = true
+            kotlinx.coroutines.delay(280L)
+            coinPopped = true
+        } else {
+            coinPopped = false
+            isOpen = false
+            handleSpun = false
+        }
+    }
+
+    val handleDeg by animateFloatAsState(
+        targetValue = if (handleSpun) -210f else 0f,
+        animationSpec = tween(durationMillis = 520, easing = FastOutSlowInEasing),
+        label = "vaultHandleDeg"
+    )
+    val doorDeg by animateFloatAsState(
+        targetValue = if (isOpen) -112f else 0f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+        label = "vaultDoorDeg"
+    )
+    val stageShiftX by animateFloatAsState(
+        targetValue = if (isOpen) 10f else 0f,
+        animationSpec = spring(dampingRatio = 0.76f, stiffness = Spring.StiffnessLow),
+        label = "vaultStageShiftX"
+    )
+    val coinScale by animateFloatAsState(
+        targetValue = if (coinPopped) 1.08f else 0.54f,
+        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
+        label = "vaultCoinScale"
+    )
+    val coin2Scale by animateFloatAsState(
+        targetValue = if (coinPopped) 0.56f else 0.42f,
+        animationSpec = spring(dampingRatio = 0.70f, stiffness = Spring.StiffnessMediumLow),
+        label = "vaultCoin2Scale"
+    )
+    val glowAlpha by animateFloatAsState(
+        targetValue = if (isOpen) 0.28f else 0f,
+        animationSpec = tween(durationMillis = 480),
+        label = "vaultGlowAlpha"
+    )
+    val infiniteTransition = rememberInfiniteTransition(label = "vaultFloat")
+    val floatOffset by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = -3.2f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "vaultCoinFloat"
+    )
+    val starPulse by infiniteTransition.animateFloat(
+        initialValue = 0.25f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(1700, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse
+        ),
+        label = "vaultStarPulse"
+    )
+
+    val doorFill = if (isDark) Color(0xFF242730) else Color(0xFFECEFF4)
+    val doorStroke = colors.textPrimary.copy(alpha = if (isDark) 0.24f else 0.22f)
+    val insideFill = if (isDark) Color(0xFF12151C) else Color(0xFFD2DAE2)
+    val deepFill = if (isDark) Color(0xFF0C0F16) else Color(0xFFC2CCD7)
+    val plateFill = colors.surface
+    val cardBorder = if (nextClaimable != null) {
+        accentColor.copy(alpha = if (isDark) 0.36f else 0.30f)
+    } else {
+        colors.border
+    }
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(7.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "额度重置保险库".loc,
+                color = colors.textPrimary,
+                fontSize = 12.5.sp,
+                fontWeight = FontWeight.SemiBold,
+                style = CompactTextStyle
+            )
+            Text(
+                text = "优先消耗最早过期".loc,
+                color = colors.textMuted,
+                fontSize = 11.sp,
+                style = CompactTextStyle
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .background(colors.surfaceVariant.copy(alpha = if (isDark) 0.88f else 0.62f))
+                .border(0.8.dp, cardBorder, RoundedCornerShape(12.dp))
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                // Interactive 3D Vault Stage (144x128 dp)
+                Box(
+                    modifier = Modifier
+                        .width(144.dp)
+                        .height(128.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(accentColor.copy(alpha = if (isDark) 0.16f else 0.12f))
+                        .clickable {
+                            val next = !isOpen
+                            isOpen = next
+                            handleSpun = next
+                            coinPopped = next
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(116.dp)
+                            .graphicsLayer { translationX = stageShiftX * density },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        // Vault body, hinges, depth, interior & glow
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val r = size.minDimension * 0.415f
+
+                            // Hinges
+                            val hingeW = 11.dp.toPx()
+                            val hingeH = 14.dp.toPx()
+                            drawRoundRect(
+                                color = doorFill,
+                                topLeft = Offset(cx - r - hingeW * 0.62f, cy - r * 0.46f - hingeH / 2f),
+                                size = Size(hingeW, hingeH),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+                            )
+                            drawRoundRect(
+                                color = doorFill,
+                                topLeft = Offset(cx - r - hingeW * 0.62f, cy + r * 0.46f - hingeH / 2f),
+                                size = Size(hingeW, hingeH),
+                                cornerRadius = androidx.compose.ui.geometry.CornerRadius(3.dp.toPx())
+                            )
+
+                            // Shadow depth + outer frame + chamber interior + glow
+                            drawCircle(color = Color.Black.copy(alpha = if (isDark) 0.45f else 0.14f), radius = r, center = Offset(cx + 3.dp.toPx(), cy + 3.dp.toPx()))
+                            drawCircle(color = doorFill, radius = r, center = Offset(cx, cy))
+                            drawCircle(color = doorStroke, radius = r, center = Offset(cx, cy), style = Stroke(width = 1.4.dp.toPx()))
+                            drawCircle(color = insideFill, radius = r * 0.80f, center = Offset(cx, cy))
+                            drawCircle(color = deepFill, radius = r * 0.60f, center = Offset(cx, cy))
+                            if (glowAlpha > 0.01f) {
+                                drawCircle(color = accentColor.copy(alpha = glowAlpha), radius = r * 0.78f, center = Offset(cx, cy))
+                            }
+                        }
+
+                        // Secondary coin when count > 1
+                        if (totalCount > 1) {
+                            Box(
+                                modifier = Modifier
+                                    .size(50.dp)
+                                    .graphicsLayer {
+                                        scaleX = coin2Scale
+                                        scaleY = coin2Scale
+                                        translationX = (if (coinPopped) 16f else 8f) * density
+                                        translationY = (if (coinPopped) -14f else -8f) * density
+                                        alpha = if (coinPopped) 0.72f else 0.45f
+                                    }
+                                    .clip(CircleShape)
+                                    .background(accentColor.copy(alpha = 0.85f))
+                                    .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape)
+                            )
+                        }
+
+                        // Primary floating 100% coin
+                        Box(
+                            modifier = Modifier
+                                .size(50.dp)
+                                .graphicsLayer {
+                                    scaleX = coinScale
+                                    scaleY = coinScale
+                                    translationY = (if (coinPopped) floatOffset else 3f) * density
+                                    alpha = if (coinPopped) 1f else 0.58f
+                                }
+                                .clip(CircleShape)
+                                .background(accentColor)
+                                .border(2.dp, Color.White.copy(alpha = 0.42f), CircleShape),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(verticalAlignment = Alignment.Bottom) {
+                                Text(
+                                    text = "100",
+                                    color = Color.White,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = CompactTextStyle
+                                )
+                                Text(
+                                    text = "%",
+                                    color = Color.White,
+                                    fontSize = 8.5.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    style = CompactTextStyle,
+                                    modifier = Modifier.padding(bottom = 1.dp)
+                                )
+                            }
+                        }
+
+                        // 3D swinging door layer
+                        Canvas(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .graphicsLayer {
+                                    rotationY = doorDeg
+                                    cameraDistance = 12f * density
+                                    transformOrigin = TransformOrigin(0.09f, 0.5f)
+                                }
+                        ) {
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val r = size.minDimension * 0.415f
+
+                            // 3D door rim shadow + front face
+                            drawCircle(color = colors.textPrimary.copy(alpha = if (isDark) 0.10f else 0.16f), radius = r, center = Offset(cx + 2.dp.toPx(), cy + 1.5.dp.toPx()))
+                            drawCircle(color = doorFill, radius = r, center = Offset(cx, cy))
+                            drawCircle(color = doorStroke, radius = r, center = Offset(cx, cy), style = Stroke(width = 1.4.dp.toPx()))
+
+                            // 8 bolts
+                            val boltR = r * 0.86f
+                            for (i in 0 until 8) {
+                                val rad = Math.toRadians(i * 45.0)
+                                val bx = cx + (kotlin.math.cos(rad) * boltR).toFloat()
+                                val by = cy + (kotlin.math.sin(rad) * boltR).toFloat()
+                                drawCircle(color = colors.textPrimary.copy(alpha = 0.30f), radius = 2.2.dp.toPx(), center = Offset(bx, by))
+                            }
+
+                            // Inner plate + dial ticks + accent meter ring
+                            drawCircle(color = plateFill, radius = r * 0.71f, center = Offset(cx, cy))
+                            drawCircle(color = colors.textPrimary.copy(alpha = 0.14f), radius = r * 0.71f, center = Offset(cx, cy), style = Stroke(width = 1.dp.toPx()))
+                            drawCircle(
+                                color = colors.textPrimary.copy(alpha = 0.32f),
+                                radius = r * 0.62f,
+                                center = Offset(cx, cy),
+                                style = Stroke(
+                                    width = 3.dp.toPx(),
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(1.4.dp.toPx(), 7.8.dp.toPx()), 0f)
+                                )
+                            )
+                            drawCircle(color = accentColor, radius = r * 0.45f, center = Offset(cx, cy), style = Stroke(width = 6.dp.toPx()))
+
+                            // 3-spoke rotating handle wheel
+                            rotate(degrees = handleDeg, pivot = Offset(cx, cy)) {
+                                val spokeLen = r * 0.28f
+                                for (s in 0 until 3) {
+                                    val rad = Math.toRadians(-90.0 + s * 120.0)
+                                    val sx = cx + (kotlin.math.cos(rad) * spokeLen).toFloat()
+                                    val sy = cy + (kotlin.math.sin(rad) * spokeLen).toFloat()
+                                    drawLine(
+                                        color = colors.textPrimary.copy(alpha = 0.82f),
+                                        start = Offset(cx, cy),
+                                        end = Offset(sx, sy),
+                                        strokeWidth = 3.dp.toPx(),
+                                        cap = StrokeCap.Round
+                                    )
+                                }
+                                drawCircle(color = colors.textPrimary.copy(alpha = 0.86f), radius = 4.5.dp.toPx(), center = Offset(cx, cy))
+                            }
+                        }
+
+                        // Twinkling 4-point sparkles when opened
+                        if (coinPopped) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                fun drawSparkle(center: Offset, rad: Float, a: Float) {
+                                    val p = Path().apply {
+                                        moveTo(center.x, center.y - rad)
+                                        lineTo(center.x + rad * 0.28f, center.y - rad * 0.28f)
+                                        lineTo(center.x + rad, center.y)
+                                        lineTo(center.x + rad * 0.28f, center.y + rad * 0.28f)
+                                        lineTo(center.x, center.y + rad)
+                                        lineTo(center.x - rad * 0.28f, center.y + rad * 0.28f)
+                                        lineTo(center.x - rad, center.y)
+                                        lineTo(center.x - rad * 0.28f, center.y - rad * 0.28f)
+                                        close()
+                                    }
+                                    drawPath(p, color = accentColor.copy(alpha = a))
+                                }
+                                drawSparkle(Offset(size.width * 0.86f, size.height * 0.16f), 5.dp.toPx(), starPulse)
+                                drawSparkle(Offset(size.width * 0.92f, size.height * 0.74f), 3.8.dp.toPx(), 1.2f - starPulse)
+                                drawSparkle(Offset(size.width * 0.16f, size.height * 0.84f), 4.2.dp.toPx(), starPulse * 0.9f)
+                            }
+                        }
+                    }
+                }
+
+                // Right column: Big tabular count + primary Use reset button
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.Start
+                ) {
+                    Text(
+                        text = "$totalCount",
+                        color = colors.textPrimary,
+                        fontSize = 38.sp,
+                        lineHeight = 40.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        style = CompactTextStyle.copy(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        text = "可用".loc,
+                        color = colors.textMuted,
+                        fontSize = 12.sp,
+                        style = CompactTextStyle,
+                        modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
+                    )
+                    Button(
+                        onClick = {
+                            nextClaimable?.let { onTapUseReset(it, totalCount) }
+                        },
+                        enabled = nextClaimable != null && !isClaiming,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = accentColor,
+                            contentColor = Color.White,
+                            disabledContainerColor = accentColor.copy(alpha = 0.42f),
+                            disabledContentColor = Color.White.copy(alpha = 0.85f)
+                        ),
+                        shape = RoundedCornerShape(8.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        if (isClaiming) {
+                            CircularProgressIndicator(
+                                color = Color.White,
+                                strokeWidth = 1.8.dp,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
+                        }
+                        Text(
+                            text = if (isClaiming) "重置中...".loc else "使用重置".loc,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            if (ineligibleNote != null) {
+                HorizontalDivider(color = colors.separator.copy(alpha = 0.25f), thickness = 0.5.dp)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Info,
+                        contentDescription = null,
+                        tint = colors.textMuted,
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Text(
+                        text = ineligibleNote,
+                        color = colors.textMuted,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp
+                    )
+                }
+            }
+
+            HorizontalDivider(color = colors.separator.copy(alpha = 0.25f), thickness = 0.5.dp)
+
+            resets.forEachIndexed { idx, card ->
+                if (idx > 0) {
+                    HorizontalDivider(color = colors.separator.copy(alpha = 0.20f), thickness = 0.5.dp)
+                }
+                val isNext = card.resetId == highlightId
+                val longExp = card.formattedExpireMmDd?.let { mmdd ->
+                    if (card.isExpired) "已过期".loc
+                    else "%1\$s 过期（剩 %2\$d 天）".loc(mmdd, card.expireDaysLeft ?: 0)
+                }
+                val descParts = listOfNotNull(card.formattedBuckets, longExp)
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(
+                            if (isNext && coinPopped) accentColor.copy(alpha = 0.05f) else Color.Transparent
+                        )
+                        .padding(horizontal = 11.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = card.resolvedTitle,
+                            color = colors.textPrimary,
+                            fontSize = 12.5.sp,
+                            lineHeight = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (card.remainingCount > 1) {
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "剩 %d 张".loc(card.remainingCount),
+                                color = colors.textPrimary,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                style = CompactTextStyle,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(999.dp))
+                                    .background(colors.textSecondary.copy(alpha = if (isDark) 0.18f else 0.12f))
+                                    .padding(horizontal = 7.dp, vertical = 2.dp)
+                            )
+                        }
+                    }
+                    if (descParts.isNotEmpty()) {
+                        Text(
+                            text = descParts.joinToString(" · "),
+                            color = if (card.isExpiringSoon) amberWarn else colors.textMuted,
+                            fontSize = 11.5.sp,
+                            lineHeight = 15.sp,
+                            fontWeight = if (card.isExpiringSoon) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
         }
     }
 }

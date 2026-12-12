@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Continue in New Git Worktree",
     "已转为独立对话": "Promoted to standalone chat",
     "转为独立对话失败": "Failed to promote to chat",
-    "转换失败": "Promotion failed"
+    "转换失败": "Promotion failed",
+    "{date} 过期（剩 {days} 天）": "Expires {date} ({days}d left)",
+    "当前覆盖额度已满 100%，暂无需重置": "All covered limits are already at 100% — no reset needed right now.",
+    "仅 Google One 家庭组管理员可核销重置券": "Only your Google One family plan manager can redeem banked resets.",
+    "当前暂不可使用重置券": "Banked resets cannot be used right now.",
+    "剩 {count} 张": "{count} left",
+    "额度重置保险库": "Banked Resets",
+    "优先消耗最早过期": "Soonest-expiring used first",
+    "可用": "available",
+    "使用重置": "Use reset",
+    "重置中...": "Resetting...",
+    "，{date} 过期": ", expires {date}",
+    "剩余 {count} 张": "{count} banked resets remaining",
+    "无剩余重置券": "no banked resets remaining",
+    "使用 1 张额度重置券？": "Use 1 banked reset?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "This will restore {scope} back to 100% using your soonest-expiring reset ({label}{exp}). Afterwards: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "You still have at least 20% quota remaining. Unused quota won't carry over.",
+    "确认重置": "Reset usage",
+    "已核销「{label}」，{scope} 已恢复至 100%": "Redeemed {label}! {scope} restored to 100%.",
+    "暂时无法重置额度，请稍后重试。": "Could not reset quota right now. Please try again in a moment."
   },
   "rules": [
     [

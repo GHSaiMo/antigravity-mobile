@@ -5742,7 +5742,8 @@ var (
 	quotaPanelCacheMu  sync.Mutex
 	quotaPanelCached   *quotaPanelCacheEntry
 	quotaPanelInflight *quotaPanelFlight
-	liveQuotaFetcher   = cockpit.FetchLiveQuota
+	liveQuotaFetcher        = cockpit.FetchLiveQuota
+	claimBankedQuotaResetFn = cockpit.ClaimBankedQuotaReset
 )
 
 func cloneQuotaMetric(m *cockpit.QuotaMetric) *cockpit.QuotaMetric {
@@ -6566,6 +6567,81 @@ func buildRouterWithOptions(
 			"account_epoch": epoch,
 		})
 	})
+	rootMux.Handle("POST /api/v1/cockpit/claim-banked-reset", web.GzipHandler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		setJSONDeadline(w)
+		var req struct {
+			ResetID        string `json:"reset_id"`
+			ResetIDCamel   string `json:"resetId"`
+			RequestID      string `json:"request_id"`
+			RequestIDCamel string `json:"requestId"`
+		}
+		if err := json.NewDecoder(io.LimitReader(r.Body, 32*1024)).Decode(&req); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body", "code": "INVALID_REQUEST"})
+			return
+		}
+		resetID := strings.TrimSpace(req.ResetID)
+		if resetID == "" {
+			resetID = strings.TrimSpace(req.ResetIDCamel)
+		}
+		if !cockpit.IsSafeResetID(resetID) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "reset_id is required", "code": "INVALID_RESET_ID"})
+			return
+		}
+		requestID := strings.TrimSpace(req.RequestID)
+		if requestID == "" {
+			requestID = strings.TrimSpace(req.RequestIDCamel)
+		}
+
+		qp := activeQuotaProxy(p, opts.CLIProxy)
+		if qp == nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Antigravity language server is unavailable", "code": "UPSTREAM_UNAVAILABLE"})
+			return
+		}
+		port, token := qp.ActiveUpstream()
+		if port == 0 {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Antigravity language server is unavailable", "code": "UPSTREAM_UNAVAILABLE"})
+			return
+		}
+
+		claimRes, err := claimBankedQuotaResetFn(r.Context(), nil, fmt.Sprintf("https://127.0.0.1:%d", port), token, resetID, requestID)
+		if err != nil {
+			status, code, msg := classifyBankedResetClaimError(err)
+			slog.Warn("[Cockpit] ClaimBankedQuotaReset failed", "code", code, "status", status, "err", err)
+			writeJSON(w, status, map[string]string{"error": msg, "code": code})
+			return
+		}
+
+		cockpit.InvalidateQuotaCache()
+		live, liveEmail, upstreamProbed := fetchLiveQuota(qp, true)
+		if liveEmail == "" && !upstreamProbed {
+			liveEmail, _, _ = qp.GetActiveUserStatus()
+		}
+		if claimRes != nil && claimRes.HasSummary() && live != nil {
+			claimRes.ApplyTo(live)
+			// Refresh in-memory live cache with the authoritative post-claim snapshot
+			// so concurrent GET /api/v1/cockpit/quotas immediately sees 100% limits.
+			liveQuotaCacheMu.Lock()
+			if liveQuotaCached != nil {
+				liveQuotaCached.acc = cloneAccountQuota(live)
+			}
+			liveQuotaCacheMu.Unlock()
+		}
+
+		quotas, err := cockpit.BuildQuotaResponse(live, liveEmail)
+		if err != nil {
+			slog.Warn("[Cockpit] BuildQuotaResponse after claim failed", "err", err)
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to load updated quotas", "code": "QUOTA_RELOAD_FAILED"})
+			return
+		}
+		if liveEmail != "" {
+			p.ObserveLiveAccountEmail(liveEmail)
+		}
+		p.BroadcastQuotaChanged(liveEmail, cockpit.CurrentAccountEpoch(), "banked_reset_claimed")
+		writeJSON(w, http.StatusOK, quotas)
+		if live != nil && quotaAlerter != nil {
+			go quotaAlerter.ObserveSnapshot(quotas, liveEmail)
+		}
+	})))
 	rootMux.HandleFunc("GET /api/v1/cockpit/auto-switch", func(w http.ResponseWriter, r *http.Request) {
 		setJSONDeadline(w)
 		writeJSON(w, http.StatusOK, cockpit.GetAutoSwitchResponse())

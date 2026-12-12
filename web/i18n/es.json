@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Continuar en nuevo Git Worktree",
     "已转为独立对话": "Convertido en chat independiente",
     "转为独立对话失败": "No se pudo convertir en chat",
-    "转换失败": "Error al convertir"
+    "转换失败": "Error al convertir",
+    "{date} 过期（剩 {days} 天）": "Vence el {date} ({days}d restantes)",
+    "当前覆盖额度已满 100%，暂无需重置": "Todos los límites cubiertos ya están al 100%; no se necesita reiniciar ahora.",
+    "仅 Google One 家庭组管理员可核销重置券": "Solo el administrador del plan familiar de Google One puede canjear los reinicios.",
+    "当前暂不可使用重置券": "Los reinicios guardados no se pueden usar en este momento.",
+    "剩 {count} 张": "Quedan {count}",
+    "额度重置保险库": "Bóveda de reinicios",
+    "优先消耗最早过期": "Se usa primero el próximo a vencer",
+    "可用": "disponibles",
+    "使用重置": "Usar reinicio",
+    "重置中...": "Reiniciando...",
+    "，{date} 过期": ", vence el {date}",
+    "剩余 {count} 张": "quedarán {count} reinicios",
+    "无剩余重置券": "no quedarán reinicios",
+    "使用 1 张额度重置券？": "¿Usar 1 reinicio guardado?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "Esto restaurará {scope} al 100% usando el reinicio próximo a vencer ({label}{exp}). Después: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Aún te queda al menos un 20% de cuota. La cuota sin usar no se acumula.",
+    "确认重置": "Confirmar reinicio",
+    "已核销「{label}」，{scope} 已恢复至 100%": "¡Canjeado \"{label}\"! {scope} restaurado al 100%.",
+    "暂时无法重置额度，请稍后重试。": "No se pudo reiniciar la cuota en este momento. Inténtalo de nuevo en unos instantes."
   },
   "rules": [
     [

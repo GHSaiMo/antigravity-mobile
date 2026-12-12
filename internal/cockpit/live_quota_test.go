@@ -1,6 +1,8 @@
 package cockpit
 
 import (
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -497,5 +499,91 @@ func TestFetchLiveQuotaHasAuthTokenOrgAndPlanManagerOnly(t *testing.T) {
 	}
 	if resp.CurrentAccount == nil || resp.CurrentAccount.OrganizationName != "Acme Corp" || resp.CurrentAccount.LicenseType != "WORKSPACE" {
 		t.Fatalf("expected live overlay to propagate org & license, got %+v", resp.CurrentAccount)
+	}
+}
+
+func TestClaimBankedQuotaResetSuccessAndOverlay(t *testing.T) {
+	var gotResetID, gotRequestID, gotToken string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !strings.HasSuffix(r.URL.Path, "/ClaimBankedQuotaReset") {
+			w.WriteHeader(http.StatusNotFound)
+			return
+		}
+		gotToken = r.Header.Get("x-codeium-csrf-token")
+		var body struct {
+			ResetID   string `json:"resetId"`
+			RequestID string `json:"requestId"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			t.Fatalf("decode request: %v", err)
+		}
+		gotResetID = body.ResetID
+		gotRequestID = body.RequestID
+		_, _ = w.Write([]byte(`{
+			"response": {
+				"quotaSummary": {
+					"groups": [
+						{"displayName": "Gemini", "buckets": [
+							{"bucketId": "gemini-5h", "remainingFraction": 1.0, "resetTime": "2030-01-20T05:00:00Z"},
+							{"bucketId": "gemini-weekly", "remainingFraction": 1.0, "resetTime": "2030-01-27T00:00:00Z"}
+						]}
+					],
+					"bankedResets": [
+						{"resetId": "rst-2", "displayLabel": "Ultra Reset", "expireTime": "2030-02-10T00:00:00Z", "claimable": false, "ineligibleReason": "USAGE_BELOW_THRESHOLD", "remainingCount": 1, "bucketIds": ["gemini-5h", "gemini-weekly"]}
+					]
+				}
+			}
+		}`))
+	}))
+	defer srv.Close()
+
+	res, err := ClaimBankedQuotaReset(t.Context(), srv.Client(), srv.URL, "csrf-xyz", "rst-1", "")
+	if err != nil {
+		t.Fatalf("ClaimBankedQuotaReset error: %v", err)
+	}
+	if gotResetID != "rst-1" || gotRequestID == "" || gotToken != "csrf-xyz" {
+		t.Fatalf("unexpected upstream request: resetId=%q requestId=%q token=%q", gotResetID, gotRequestID, gotToken)
+	}
+	if !res.HasSummary() {
+		t.Fatal("expected ClaimBankedQuotaResetResult.HasSummary() == true")
+	}
+
+	gLow := 0.12
+	acc := &AccountQuota{
+		Email:            "u@example.com",
+		SubscriptionTier: "ULTRA",
+		Gemini5h:         makeMetric(&gLow, ""),
+		GeminiWeekly:     makeMetric(&gLow, ""),
+	}
+	res.ApplyTo(acc)
+	if acc.Gemini5h == nil || acc.Gemini5h.RemainingPercent != 100 || acc.GeminiWeekly == nil || acc.GeminiWeekly.RemainingPercent != 100 {
+		t.Fatalf("expected Gemini 5h & weekly restored to 100%%, got 5h=%+v wk=%+v", acc.Gemini5h, acc.GeminiWeekly)
+	}
+	if len(acc.BankedResets) != 1 || acc.BankedResets[0].ResetID != "rst-2" || acc.BankedResets[0].RemainingCount != 1 {
+		t.Fatalf("unexpected post-claim banked resets: %+v", acc.BankedResets)
+	}
+}
+
+func TestClaimBankedQuotaResetValidationAndErrorMapping(t *testing.T) {
+	if _, err := ClaimBankedQuotaReset(t.Context(), nil, "http://127.0.0.1:1", "tok", "  ", ""); err == nil {
+		t.Fatal("expected error for blank reset_id")
+	}
+	if _, err := ClaimBankedQuotaReset(t.Context(), nil, "http://127.0.0.1:1", "tok", "bad id\n", ""); err == nil {
+		t.Fatal("expected error for unsafe reset_id")
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusPreconditionFailed)
+		_, _ = w.Write([]byte(`{"code":"failed_precondition","message":"banked reset is not claimable"}`))
+	}))
+	defer srv.Close()
+
+	_, err := ClaimBankedQuotaReset(t.Context(), srv.Client(), srv.URL, "tok", "rst-1", "req-fixed")
+	var claimErr *BankedResetClaimError
+	if !errors.As(err, &claimErr) {
+		t.Fatalf("expected BankedResetClaimError, got %T: %v", err, err)
+	}
+	if claimErr.Code != "failed_precondition" || claimErr.StatusCode != http.StatusPreconditionFailed {
+		t.Fatalf("unexpected claimErr: %+v", claimErr)
 	}
 }

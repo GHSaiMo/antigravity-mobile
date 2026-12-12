@@ -418,6 +418,9 @@ public struct ConversationListView: View {
                 onSwitch: { id in
                     try await viewModel.switchCockpitAccount(id: id)
                 },
+                onClaimBankedReset: { resetId, requestId in
+                    try await viewModel.claimBankedQuotaReset(resetId: resetId, requestId: requestId)
+                },
                 onRefresh: {
                     try await viewModel.refreshCockpitQuotas(lazy: false)
                 },

@@ -1145,6 +1145,46 @@ class ApiClient(
         }
     }
 
+    /**
+     * Redeem one banked quota reset for the currently active Antigravity account.
+     */
+    suspend fun claimBankedQuotaReset(
+        resetId: String,
+        requestId: String
+    ): Result<CockpitQuotaResponse> = withContext(Dispatchers.IO) {
+        val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
+        val url = "$baseUrl/api/v1/cockpit/claim-banked-reset"
+
+        val body = buildJsonObject {
+            put("reset_id", resetId)
+            put("request_id", requestId)
+        }.toString().toRequestBody(jsonMediaType)
+
+        try {
+            val req = buildAuthorizedRequest(url).post(body).build()
+            clientWithTimeoutSeconds(20L).newCall(req).await().use { response ->
+                val bodyStr = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val parsedMsg = try {
+                        val obj = json.parseToJsonElement(bodyStr).jsonObject
+                        obj["error"]?.jsonPrimitive?.contentOrNull?.takeIf { it.isNotBlank() }
+                    } catch (_: Exception) {
+                        null
+                    }
+                    return@withContext Result.failure(
+                        RuntimeException(parsedMsg ?: "暂时无法重置额度，请稍后重试。".loc)
+                    )
+                }
+                val quotaResp = json.decodeFromString<CockpitQuotaResponse>(bodyStr.ifBlank { "{}" })
+                Result.success(quotaResp)
+            }
+        } catch (ce: CancellationException) {
+            throw ce
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
     suspend fun fetchAutoSwitchConfig(): Result<AutoSwitchResponse> = withContext(Dispatchers.IO) {
         val baseUrl = currentBaseUrl ?: return@withContext Result.failure(IllegalStateException("未配置网关地址".loc))
         val url = "$baseUrl/api/v1/cockpit/auto-switch"

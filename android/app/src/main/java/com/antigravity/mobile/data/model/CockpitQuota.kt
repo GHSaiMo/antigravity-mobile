@@ -301,7 +301,15 @@ data class BankedQuotaReset(
             if (isExpired) return false
             val instant = parseExpireInstant() ?: return false
             val remMs = instant.toEpochMilli() - System.currentTimeMillis()
-            return remMs in 1L..(24L * 3600L * 1000L)
+            return remMs in 1L..(48L * 3600L * 1000L)
+        }
+
+    val expireDaysLeft: Int?
+        get() {
+            val instant = parseExpireInstant() ?: return null
+            val remMs = instant.toEpochMilli() - System.currentTimeMillis()
+            if (remMs <= 0L) return 0
+            return kotlin.math.ceil(remMs.toDouble() / 86_400_000.0).toInt().coerceAtLeast(0)
         }
 
     val formattedExpireMmDd: String?
@@ -309,6 +317,24 @@ data class BankedQuotaReset(
             val instant = parseExpireInstant() ?: return null
             return EXPIRE_MM_DD_FORMATTER.format(instant.atZone(ZoneId.systemDefault()))
         }
+
+    fun hasQuotaToSpare(account: CockpitAccountQuota): Boolean {
+        if (bucketIds.isEmpty()) return false
+        val values = mutableListOf<Double>()
+        for (raw in bucketIds) {
+            val bucket = when (raw.trim().lowercase(Locale.US).replace('_', '-')) {
+                "gemini-5h" -> account.gemini5h
+                "gemini-weekly" -> account.geminiWeekly
+                "3p-5h", "claude-5h" -> account.claude5h
+                "3p-weekly", "claude-weekly" -> account.claudeWeekly
+                else -> null
+            }
+            if (bucket != null) {
+                values.add(bucket.remainingPercent)
+            }
+        }
+        return values.isNotEmpty() && values.all { it >= 20.0 }
+    }
 
     val isUsageBelowThreshold: Boolean
         get() = !effectiveClaimable && !isExpired &&

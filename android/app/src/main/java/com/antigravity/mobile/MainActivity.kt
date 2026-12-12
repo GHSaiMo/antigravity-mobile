@@ -778,6 +778,7 @@ class MainActivity : ComponentActivity() {
                         onLazyRefresh = { conversationListViewModel.refreshQuotas(lazy = true) },
                         onRefresh = { conversationListViewModel.refreshQuotas(lazy = false) },
                         onSwitchAccount = { conversationListViewModel.switchCockpitAccount(it) },
+                        onClaimBankedReset = { resetId, requestId -> conversationListViewModel.claimBankedQuotaReset(resetId, requestId) },
                         switchingAccountId = switchingAccountId,
                         switchAccountError = switchAccountError,
                         onDismissSwitchError = { conversationListViewModel.clearSwitchAccountError() },

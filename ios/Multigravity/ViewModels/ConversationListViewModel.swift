@@ -3854,6 +3854,21 @@ public final class ConversationListViewModel {
         await fetchQuotas(force: true)
         await ModelCatalogStore.shared.refresh(settings: settings, baseURL: url, force: true)
     }
+
+    @MainActor
+    public func claimBankedQuotaReset(resetId: String, requestId: String) async throws -> CockpitQuotaResponse {
+        guard let url = settings.serverURL else {
+            throw APIError.invalidURL
+        }
+        let updated = try await apiClient.claimBankedQuotaReset(baseURL: url, resetId: resetId, requestId: requestId)
+        self.quotaResponse = updated
+        self.lastQuotaFetchTime = Date()
+        publishQuotaToWidget()
+        Task {
+            await ModelCatalogStore.shared.refresh(settings: settings, baseURL: url, force: true)
+        }
+        return updated
+    }
     
     private var isLazyRefreshingQuotas: Bool = false
 

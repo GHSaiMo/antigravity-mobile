@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -567,5 +568,127 @@ func TestCheckCockpitCLIProfileIsolated(t *testing.T) {
 	t.Setenv("MGY_STRICT_DATA_DIR", "1")
 	if blocked, msg := checkCockpitCLIProfileIsolated(nil); !blocked || !strings.Contains(msg, "--antigravity-data-dir") {
 		t.Fatalf("strict data-dir mode must block mgy cockpit, got blocked=%v msg=%q", blocked, msg)
+	}
+}
+
+type staticBankedResetDiscoverer struct {
+	info *inspector.InstanceInfo
+}
+
+func (d *staticBankedResetDiscoverer) Current() *inspector.InstanceInfo     { return d.info }
+func (d *staticBankedResetDiscoverer) Scan() *inspector.InstanceInfo        { return d.info }
+func (d *staticBankedResetDiscoverer) Start()                               {}
+func (d *staticBankedResetDiscoverer) Stop()                                {}
+func (d *staticBankedResetDiscoverer) OnUpdate(func(inspector.InstanceInfo)) {}
+
+func TestClaimBankedResetEndpoint(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("MGY_STRICT_DATA_DIR", "1")
+	t.Setenv("MULTIGRAVITY_DATA_DIR", filepath.Join(home, "mgy"))
+	cockpit.InvalidateQuotaCache()
+	t.Cleanup(cockpit.InvalidateQuotaCache)
+
+	lsSrv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{}`))
+	}))
+	defer lsSrv.Close()
+	lsPort := lsSrv.Listener.Addr().(*net.TCPAddr).Port
+
+	origLiveFetcher := liveQuotaFetcher
+	origClaimFn := claimBankedQuotaResetFn
+	t.Cleanup(func() {
+		liveQuotaFetcher = origLiveFetcher
+		claimBankedQuotaResetFn = origClaimFn
+	})
+
+	liveQuotaFetcher = func(_ *http.Client, _ string, _ string) (*cockpit.AccountQuota, error) {
+		return &cockpit.AccountQuota{
+			ID:               "live:u@example.com",
+			Email:            "u@example.com",
+			Name:             "User",
+			SubscriptionTier: "ULTRA",
+			IsCurrent:        true,
+			Gemini5h:         &cockpit.QuotaMetric{RemainingFraction: 1.0, RemainingPercent: 100},
+			GeminiWeekly:     &cockpit.QuotaMetric{RemainingFraction: 1.0, RemainingPercent: 100},
+			Claude5h:         &cockpit.QuotaMetric{RemainingFraction: 0.8, RemainingPercent: 80},
+			ClaudeWeekly:     &cockpit.QuotaMetric{RemainingFraction: 0.9, RemainingPercent: 90},
+			UpdatedAt:        time.Now().UnixMilli(),
+		}, nil
+	}
+
+	var claimedResetID string
+	claimBankedQuotaResetFn = func(_ context.Context, _ *http.Client, _ string, _ string, resetID, reqID string) (*cockpit.ClaimBankedQuotaResetResult, error) {
+		claimedResetID = resetID
+		if resetID == "not-claimable" {
+			return nil, &cockpit.BankedResetClaimError{StatusCode: http.StatusConflict, Code: "failed_precondition", Message: "not claimable"}
+		}
+		return &cockpit.ClaimBankedQuotaResetResult{RequestID: reqID}, nil
+	}
+
+	authStore, err := auth.NewAuthStore(filepath.Join(home, "auth.json"))
+	if err != nil {
+		t.Fatalf("NewAuthStore: %v", err)
+	}
+	t.Cleanup(authStore.Close)
+	pairedToken := "mgy_test_claim_banked_reset_token_123456"
+	if err := authStore.AddDevice(auth.PairedDevice{
+		DeviceID:   "paired-phone",
+		DeviceName: "iPhone",
+		Platform:   "ios",
+		TokenHash:  auth.HashToken(pairedToken),
+		CreatedAt:  time.Now(),
+	}); err != nil {
+		t.Fatalf("AddDevice: %v", err)
+	}
+	pm := auth.NewPairingManager()
+	authHandler := auth.NewAuthHandler(authStore, pm, "127.0.0.1", 58901, false)
+	t.Cleanup(authHandler.Close)
+
+	insp := &staticBankedResetDiscoverer{
+		info: &inspector.InstanceInfo{Port: lsPort, CSRFToken: "csrf-test", IsHealthy: true},
+	}
+	p := proxy.NewProxy(insp)
+	t.Cleanup(p.Shutdown)
+	router := buildRouter(authStore, authHandler, p, insp, time.Now(), web.Handler(), auth.AuthPolicy{})
+
+	newAuthedPost := func(body string) *http.Request {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/cockpit/claim-banked-reset", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req.RemoteAddr = "127.0.0.1:12345"
+		req.Header.Set("Authorization", "Bearer "+pairedToken)
+		return req
+	}
+
+	// 1. Missing reset_id -> 400
+	rrBad := httptest.NewRecorder()
+	router.ServeHTTP(rrBad, newAuthedPost(`{}`))
+	if rrBad.Code != http.StatusBadRequest {
+		t.Fatalf("missing reset_id status = %d, want 400; body=%s", rrBad.Code, rrBad.Body.String())
+	}
+
+	// 2. Upstream failed_precondition -> 409
+	rrConflict := httptest.NewRecorder()
+	router.ServeHTTP(rrConflict, newAuthedPost(`{"reset_id":"not-claimable"}`))
+	if rrConflict.Code != http.StatusConflict {
+		t.Fatalf("failed_precondition status = %d, want 409; body=%s", rrConflict.Code, rrConflict.Body.String())
+	}
+
+	// 3. Valid claim -> 200 + fresh CockpitQuotaResponse with 100% Gemini
+	rrOK := httptest.NewRecorder()
+	router.ServeHTTP(rrOK, newAuthedPost(`{"reset_id":"rst-1","request_id":"req-123"}`))
+	if rrOK.Code != http.StatusOK {
+		t.Fatalf("valid claim status = %d, want 200; body=%s", rrOK.Code, rrOK.Body.String())
+	}
+	if claimedResetID != "rst-1" {
+		t.Fatalf("claimedResetID = %q, want rst-1", claimedResetID)
+	}
+	var qResp cockpit.CockpitQuotaResponse
+	if err := json.Unmarshal(rrOK.Body.Bytes(), &qResp); err != nil {
+		t.Fatalf("decode quota response: %v", err)
+	}
+	if qResp.CurrentAccount == nil || qResp.CurrentAccount.Gemini5h == nil || qResp.CurrentAccount.Gemini5h.RemainingPercent != 100 {
+		t.Fatalf("expected restored 100%% Gemini5h in response, got %+v", qResp.CurrentAccount)
 	}
 }

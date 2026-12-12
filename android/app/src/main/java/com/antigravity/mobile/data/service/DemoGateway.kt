@@ -132,6 +132,8 @@ object DemoGateway {
     private val projects = mutableListOf<DemoProject>()
     private val conversations = LinkedHashMap<String, DemoConversation>()
     private var activeAccountId: String = "demo-ultra-1"
+    private var demoUltraBankedRemaining: Int = 2
+    private var demoUltraQuotaRestored: Boolean = false
     private var autoSwitchEnabled: Boolean = true
     private var autoSwitchThreshold: Double = 15.0
 
@@ -1012,6 +1014,34 @@ object DemoGateway {
                 jsonOk(synchronized(lock) { buildQuotasJsonLocked() })
             }
 
+            path == "/api/v1/cockpit/claim-banked-reset" -> {
+                val obj = parseBody(requestBody)
+                val resetId = obj?.get("reset_id")?.jsonPrimitive?.contentOrNull
+                    ?: obj?.get("resetId")?.jsonPrimitive?.contentOrNull
+                    ?: ""
+                val ok = synchronized(lock) {
+                    if (activeAccountId == "demo-ultra-1" && resetId == "demo-reset-ultra-all" && demoUltraBankedRemaining > 0 && !demoUltraQuotaRestored) {
+                        demoUltraBankedRemaining -= 1
+                        demoUltraQuotaRestored = true
+                        true
+                    } else {
+                        false
+                    }
+                }
+                if (!ok) {
+                    HttpResponseData(
+                        statusCode = 409,
+                        body = buildJsonObject {
+                            put("error", "This banked reset cannot be redeemed right now.")
+                            put("code", "NOT_CLAIMABLE")
+                        }.toString()
+                    )
+                } else {
+                    notifyListMutated()
+                    jsonOk(synchronized(lock) { buildQuotasJsonLocked() })
+                }
+            }
+
             path == "/api/v1/cockpit/auto-switch" -> {
                 if (method == "POST" || method == "PUT") {
                     val obj = parseBody(requestBody)
@@ -1275,43 +1305,48 @@ object DemoGateway {
             put("subscription_tier", "ULTRA")
             put("is_current", activeAccountId == "demo-ultra-1")
             put("gemini_5h", buildJsonObject {
-                put("remaining_fraction", 0.86)
-                put("remaining_percent", 86.0)
+                put("remaining_fraction", if (demoUltraQuotaRestored) 1.0 else 0.86)
+                put("remaining_percent", if (demoUltraQuotaRestored) 100.0 else 86.0)
                 put("reset_time", isoNowOffset(222))
                 put("reset_friendly", "3h 42m")
             })
             put("gemini_weekly", buildJsonObject {
-                put("remaining_fraction", 0.74)
-                put("remaining_percent", 74.0)
+                put("remaining_fraction", if (demoUltraQuotaRestored) 1.0 else 0.74)
+                put("remaining_percent", if (demoUltraQuotaRestored) 100.0 else 74.0)
                 put("reset_time", isoNowOffset(5775))
                 put("reset_friendly", "4d 0h")
             })
             put("claude_5h", buildJsonObject {
-                put("remaining_fraction", 0.62)
-                put("remaining_percent", 62.0)
+                put("remaining_fraction", if (demoUltraQuotaRestored) 1.0 else 0.62)
+                put("remaining_percent", if (demoUltraQuotaRestored) 100.0 else 62.0)
                 put("reset_time", isoNowOffset(138))
                 put("reset_friendly", "2h 18m")
             })
             put("claude_weekly", buildJsonObject {
-                put("remaining_fraction", 0.81)
-                put("remaining_percent", 81.0)
+                put("remaining_fraction", if (demoUltraQuotaRestored) 1.0 else 0.81)
+                put("remaining_percent", if (demoUltraQuotaRestored) 100.0 else 81.0)
                 put("reset_time", isoNowOffset(6720))
                 put("reset_friendly", "4d 16h")
             })
             put("banked_resets", buildJsonArray {
-                add(buildJsonObject {
-                    put("reset_id", "demo-reset-ultra-all")
-                    put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota", ru = "Сброс квоты", es = "Reinicio de cuota", de = "Kontingent-Reset", fr = "Réinitialisation du quota", id = "Reset Kuota", th = "รีเซ็ตโควตา", it = "Reset quota", pl = "Reset limitu", ar = "إعادة تعيين الحصة", uk = "Скидання квоти", he = "איפוס מכסה", ms = "Set Semula Kuota"))
-                    put("expire_time", isoNowOffset(14L * 24L * 60L))
-                    put("claimable", true)
-                    put("remaining_count", 2)
-                    put("bucket_ids", buildJsonArray {
-                        add(JsonPrimitive("gemini-5h"))
-                        add(JsonPrimitive("gemini-weekly"))
-                        add(JsonPrimitive("3p-5h"))
-                        add(JsonPrimitive("3p-weekly"))
+                if (demoUltraBankedRemaining > 0) {
+                    add(buildJsonObject {
+                        put("reset_id", "demo-reset-ultra-all")
+                        put("display_label", t("额度重置卡", "Quota Reset", "クォータリセット", zhHant = "額度重設卡", tr = "Kota Sıfırlama", vi = "Đặt lại hạn mức", ko = "할당량 초기화", ptBR = "Redefinição de Cota", ru = "Сброс квоты", es = "Reinicio de cuota", de = "Kontingent-Reset", fr = "Réinitialisation du quota", id = "Reset Kuota", th = "รีเซ็ตโควตา", it = "Reset quota", pl = "Reset limitu", ar = "إعادة تعيين الحصة", uk = "Скидання квоти", he = "איפוס מכסה", ms = "Set Semula Kuota"))
+                        put("expire_time", isoNowOffset(14L * 24L * 60L))
+                        put("claimable", !demoUltraQuotaRestored)
+                        if (demoUltraQuotaRestored) {
+                            put("ineligible_reason", "USAGE_BELOW_THRESHOLD")
+                        }
+                        put("remaining_count", demoUltraBankedRemaining)
+                        put("bucket_ids", buildJsonArray {
+                            add(JsonPrimitive("gemini-5h"))
+                            add(JsonPrimitive("gemini-weekly"))
+                            add(JsonPrimitive("3p-5h"))
+                            add(JsonPrimitive("3p-weekly"))
+                        })
                     })
-                })
+                }
             })
             put("updated_at", nowSec)
         }

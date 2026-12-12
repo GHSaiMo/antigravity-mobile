@@ -90,6 +90,14 @@
       "ios": "supported",
       "android": "supported"
     },
+    "/api/v1/cockpit/claim-banked-reset": {
+      "category": "cockpit",
+      "desktop_web": "native_upstream",
+      "web_pwa": "supported",
+      "ios": "supported",
+      "android": "supported",
+      "note": "Antigravity 2.40.0+ Banked Quota Reset Vault redemption bridge (ClaimBankedQuotaReset) across Web PWA, iOS, and Android; Desktop Web redeems via native upstream RPC."
+    },
     "/api/v1/cockpit/quotas": {
       "category": "cockpit",
       "desktop_web": "supported",

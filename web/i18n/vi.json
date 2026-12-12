@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Tiếp tục trong Git Worktree mới",
     "已转为独立对话": "Đã chuyển thành chat riêng",
     "转为独立对话失败": "Chuyển thành chat riêng thất bại",
-    "转换失败": "Chuyển đổi thất bại"
+    "转换失败": "Chuyển đổi thất bại",
+    "{date} 过期（剩 {days} 天）": "Hết hạn {date} (còn {days} ngày)",
+    "当前覆盖额度已满 100%，暂无需重置": "Mọi hạn mức được áp dụng đã đạt 100%, hiện chưa cần đặt lại.",
+    "仅 Google One 家庭组管理员可核销重置券": "Chỉ người quản lý gói gia đình Google One mới có thể sử dụng lượt đặt lại.",
+    "当前暂不可使用重置券": "Hiện không thể sử dụng lượt đặt lại dự trữ.",
+    "剩 {count} 张": "Còn {count}",
+    "额度重置保险库": "Kho đặt lại hạn mức",
+    "优先消耗最早过期": "Dùng lượt sắp hết hạn trước",
+    "可用": "khả dụng",
+    "使用重置": "Dùng đặt lại",
+    "重置中...": "Đang đặt lại...",
+    "，{date} 过期": ", hết hạn {date}",
+    "剩余 {count} 张": "còn {count} lượt đặt lại",
+    "无剩余重置券": "không còn lượt đặt lại nào",
+    "使用 1 张额度重置券？": "Dùng 1 lượt đặt lại dự trữ?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "Thao tác này sẽ dùng lượt sắp hết hạn nhất ({label}{exp}) để khôi phục {scope} về 100%. Sau đó: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Bạn vẫn còn ít nhất 20% hạn mức. Phần chưa dùng sẽ không được cộng dồn.",
+    "确认重置": "Xác nhận đặt lại",
+    "已核销「{label}」，{scope} 已恢复至 100%": "Đã dùng \"{label}\"! {scope} đã khôi phục về 100%.",
+    "暂时无法重置额度，请稍后重试。": "Hiện không thể đặt lại hạn mức. Vui lòng thử lại sau giây lát."
   },
   "rules": [
     [

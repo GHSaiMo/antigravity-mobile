@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Yeni Git Worktree İçinde Devam Et",
     "已转为独立对话": "Bağımsız sohbete dönüştürüldü",
     "转为独立对话失败": "Bağımsız sohbete dönüştürülemedi",
-    "转换失败": "Dönüştürme başarısız"
+    "转换失败": "Dönüştürme başarısız",
+    "{date} 过期（剩 {days} 天）": "{date} son gün ({days}g kaldı)",
+    "当前覆盖额度已满 100%，暂无需重置": "Kapsanan tüm limitler zaten %100 — şu an sıfırlama gerekmiyor.",
+    "仅 Google One 家庭组管理员可核销重置券": "Yalnızca Google One aile planı yöneticisi yedek sıfırlamaları kullanabilir.",
+    "当前暂不可使用重置券": "Yedek sıfırlamalar şu anda kullanılamıyor.",
+    "剩 {count} 张": "{count} kaldı",
+    "额度重置保险库": "Yedek Sıfırlamalar",
+    "优先消耗最早过期": "En yakın süreli önce kullanılır",
+    "可用": "kullanılabilir",
+    "使用重置": "Sıfırlamayı kullan",
+    "重置中...": "Sıfırlanıyor...",
+    "，{date} 过期": ", son tarih {date}",
+    "剩余 {count} 张": "{count} yedek sıfırlama kalacak",
+    "无剩余重置券": "yedek sıfırlama kalmayacak",
+    "使用 1 张额度重置券？": "1 yedek sıfırlama kullanılsın mı?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "En yakın süreli \"{label}\"{exp} kullanılarak {scope} %100 seviyesine getirilecek. Sonrasında: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Hâlâ en az %20 kotanız var. Kullanılmayan kota devredilmez.",
+    "确认重置": "Kullanımı sıfırla",
+    "已核销「{label}」，{scope} 已恢复至 100%": "\"{label}\" kullanıldı! {scope} %100 seviyesine döndü.",
+    "暂时无法重置额度，请稍后重试。": "Kota şu anda sıfırlanamadı. Lütfen biraz sonra tekrar deneyin."
   },
   "rules": [
     [

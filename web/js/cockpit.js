@@ -966,29 +966,149 @@ function analyzeBankedResetBuckets(bucketIds) {
 }
 
 function formatBankedResetExpire(isoStr) {
-  if (!isoStr) return { text: "", expiringSoon: false, expired: false, ms: null };
+  if (!isoStr) return { text: "", longText: "", dateText: "", daysLeft: null, expiringSoon: false, expired: false, ms: null };
   const d = new Date(isoStr);
-  if (isNaN(d.getTime())) return { text: "", expiringSoon: false, expired: false, ms: null };
+  if (isNaN(d.getTime())) return { text: "", longText: "", dateText: "", daysLeft: null, expiringSoon: false, expired: false, ms: null };
   const mm = String(d.getMonth() + 1).padStart(2, "0");
   const dd = String(d.getDate()).padStart(2, "0");
   const mmdd = `${mm}/${dd}`;
   const ms = d.getTime();
   const remMs = ms - Date.now();
   const expired = remMs <= 0;
-  const expiringSoon = !expired && remMs > 0 && remMs <= 24 * 3600 * 1000;
+  const expiringSoon = !expired && remMs > 0 && remMs <= 48 * 3600 * 1000;
+  const daysLeft = expired ? 0 : Math.max(Math.ceil(remMs / 86400000), 0);
+  const tr = (s, params) => (typeof t === "function" ? t(s, params) : s);
   const tpl = expiringSoon ? "{date} 临期" : "{date} 过期";
-  const text = typeof t === "function"
-    ? t(tpl, { date: mmdd })
-    : (expiringSoon ? `${mmdd} 临期` : `${mmdd} 过期`);
-  return { text, expiringSoon, expired, ms };
+  const text = tr(tpl, { date: mmdd });
+  const longText = expired
+    ? tr("已过期")
+    : tr("{date} 过期（剩 {days} 天）", { date: mmdd, days: String(daysLeft) });
+  return { text, longText, dateText: mmdd, daysLeft, expiringSoon, expired, ms };
 }
 
-function renderBankedResetsSection(acc) {
+let bankedResetRedeemedBanner = null;
+let bankedResetClaimInFlight = false;
+let bankedResetVaultUserOverride = null; // { key: string, open: boolean } | null
+let bankedResetAutoOpenTimer = null;
+
+function buildBankedResetVaultSvgHtml(hasMultiple) {
+  const coin2Html = hasMultiple ? `
+    <div class="quota-vault-layer quota-vault-coin2" aria-hidden="true">
+      <svg viewBox="0 0 136 136" aria-hidden="true">
+        <g class="quota-vault-coin-side">
+          <circle cx="69" cy="67" r="30"></circle>
+          <circle cx="70" cy="68" r="30"></circle>
+          <circle cx="71" cy="69" r="30"></circle>
+          <circle cx="72" cy="70" r="30"></circle>
+        </g>
+        <circle class="quota-vault-coin-face" cx="68" cy="66" r="30"></circle>
+        <circle class="quota-vault-coin-reed" cx="68" cy="66" r="28"></circle>
+        <circle class="quota-vault-coin-rim" cx="68" cy="66" r="22.5"></circle>
+      </svg>
+    </div>` : "";
+  const edgesHtml = Array.from({ length: 10 }, () => `<div class="quota-vault-edge"></div>`).join("");
+  return `
+    <svg viewBox="0 0 136 136" aria-hidden="true">
+      <rect class="quota-vault-hinge" x="3" y="38" width="16" height="18" rx="3.5"></rect>
+      <rect class="quota-vault-hinge" x="3" y="80" width="16" height="18" rx="3.5"></rect>
+      <g class="quota-vault-depth">
+        <circle cx="69" cy="67" r="56"></circle>
+        <circle cx="70" cy="68" r="56"></circle>
+        <circle cx="71" cy="69" r="56"></circle>
+        <circle cx="72" cy="70" r="56"></circle>
+        <circle cx="73" cy="71" r="56"></circle>
+        <circle cx="74" cy="72" r="56"></circle>
+      </g>
+      <circle class="quota-vault-frame" cx="68" cy="66" r="56"></circle>
+      <circle class="quota-vault-inside" cx="68" cy="66" r="45"></circle>
+      <circle class="quota-vault-inside-deep" cx="68" cy="66" r="34"></circle>
+      <circle class="quota-vault-glow" cx="68" cy="66" r="44.5"></circle>
+    </svg>
+    ${coin2Html}
+    <div class="quota-vault-layer quota-vault-coin" aria-hidden="true">
+      <div class="quota-vault-layer quota-vault-float">
+        <svg viewBox="0 0 136 136" aria-hidden="true">
+          <g class="quota-vault-coin-side">
+            <circle cx="69" cy="67" r="30"></circle>
+            <circle cx="70" cy="68" r="30"></circle>
+            <circle cx="71" cy="69" r="30"></circle>
+            <circle cx="72" cy="70" r="30"></circle>
+          </g>
+          <circle class="quota-vault-coin-face" cx="68" cy="66" r="30"></circle>
+          <circle class="quota-vault-coin-reed" cx="68" cy="66" r="28"></circle>
+          <circle class="quota-vault-coin-rim" cx="68" cy="66" r="22.5"></circle>
+          <text class="quota-vault-coin-stamp" x="68" y="71.3">100<tspan dx=".6">%</tspan></text>
+          <path class="quota-vault-coin-glint" d="M46.35 53.5 A25 25 0 0 1 55.5 44.35"></path>
+        </svg>
+      </div>
+    </div>
+    <div class="quota-vault-ripple" aria-hidden="true"></div>
+    <div class="quota-vault-door3d" aria-hidden="true">
+      ${edgesHtml}
+      <svg class="quota-vault-face quota-vault-door-back" viewBox="0 0 136 136" aria-hidden="true">
+        <circle class="quota-vault-door-back-circle" cx="68" cy="66" r="56"></circle>
+        <circle class="quota-vault-door-back-ring" cx="68" cy="66" r="43"></circle>
+        <circle class="quota-vault-door-back-ring" cx="68" cy="66" r="15"></circle>
+      </svg>
+      <svg class="quota-vault-face" viewBox="0 0 136 136" aria-hidden="true">
+        <circle class="quota-vault-door" cx="68" cy="66" r="56"></circle>
+        <g class="quota-vault-bolt">
+          <circle cx="68" cy="17.5" r="2.7"></circle>
+          <circle cx="102.3" cy="31.7" r="2.7"></circle>
+          <circle cx="116.5" cy="66" r="2.7"></circle>
+          <circle cx="102.3" cy="100.3" r="2.7"></circle>
+          <circle cx="68" cy="114.5" r="2.7"></circle>
+          <circle cx="33.7" cy="100.3" r="2.7"></circle>
+          <circle cx="19.5" cy="66" r="2.7"></circle>
+          <circle cx="33.7" cy="31.7" r="2.7"></circle>
+        </g>
+        <circle class="quota-vault-plate" cx="68" cy="66" r="40"></circle>
+        <circle class="quota-vault-ticks" cx="68" cy="66" r="35"></circle>
+        <circle class="quota-vault-meter" cx="68" cy="66" r="25"></circle>
+        <g class="quota-vault-handle">
+          <path class="quota-vault-spoke" d="M68 66V50.5M68 66l13.4 7.75M68 66l-13.4 7.75"></path>
+          <circle class="quota-vault-hub" cx="68" cy="66" r="5.5"></circle>
+        </g>
+      </svg>
+    </div>
+    <div class="quota-vault-stars" aria-hidden="true">
+      <span class="quota-vault-star quota-vault-star-1"></span>
+      <span class="quota-vault-star quota-vault-star-2"></span>
+      <span class="quota-vault-star quota-vault-star-3"></span>
+    </div>
+  `;
+}
+
+function hasBankedResetQuotaToSpare(acc, bucketIds) {
+  if (!acc || !Array.isArray(bucketIds) || bucketIds.length === 0) return false;
+  const values = [];
+  for (const raw of bucketIds) {
+    const norm = String(raw || "").trim().toLowerCase().replace(/_/g, "-");
+    let metric = null;
+    if (norm === "gemini-5h") metric = acc.gemini_5h;
+    else if (norm === "gemini-weekly") metric = acc.gemini_weekly;
+    else if (norm === "3p-5h" || norm === "claude-5h") metric = acc.claude_5h;
+    else if (norm === "3p-weekly" || norm === "claude-weekly") metric = acc.claude_weekly;
+    if (metric && typeof metric.remaining_percent === "number") {
+      values.push(metric.remaining_percent);
+    }
+  }
+  return values.length > 0 && values.every((pct) => pct >= 20);
+}
+
+function generateBankedResetRequestId() {
+  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
+    return crypto.randomUUID();
+  }
+  return "mgy-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2, 10);
+}
+
+function normalizeBankedResetItems(acc) {
   const rawList = Array.isArray(acc?.banked_resets)
     ? acc.banked_resets.filter((c) => c && Number(c.remaining_count || 0) > 0)
     : [];
-  if (rawList.length === 0) return "";
-  const tr = (s) => (typeof t === "function" ? t(s) : s);
+  if (rawList.length === 0) return [];
+  const tr = (s, params) => (typeof t === "function" ? t(s, params) : s);
 
   const items = rawList.map((card) => {
     const title = (card.display_label && String(card.display_label).trim())
@@ -1014,6 +1134,8 @@ function renderBankedResetsSection(acc) {
       resetId: String(card.reset_id || ""),
       title,
       count,
+      reason,
+      bucketIds: Array.isArray(card.bucket_ids) ? card.bucket_ids : [],
       exp,
       effectiveClaimable,
       isExpiringSoon,
@@ -1034,7 +1156,101 @@ function renderBankedResetsSection(acc) {
     if (a.scope.sortRank !== b.scope.sortRank) return a.scope.sortRank - b.scope.sortRank;
     return a.resetId.localeCompare(b.resetId);
   });
+  return items;
+}
 
+function renderBankedResetsSection(acc, isCurrent) {
+  const items = normalizeBankedResetItems(acc);
+  if (items.length === 0) return "";
+  const tr = (s, params) => (typeof t === "function" ? t(s, params) : s);
+
+  // Active account: Option C — Official 2.40.0 full 3D Banked Resets Vault card with claim action
+  if (isCurrent) {
+    const totalCount = items.reduce((sum, it) => sum + it.count, 0);
+    const nextClaimable = items.find((it) => it.effectiveClaimable) || null;
+    const highlightId = nextClaimable ? nextClaimable.resetId : items[0].resetId;
+    const vaultKey = nextClaimable ? `claim:${nextClaimable.resetId}` : "__locked__";
+    const reducedMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+    const isInitialOpen = bankedResetVaultUserOverride?.key === vaultKey
+      ? bankedResetVaultUserOverride.open
+      : Boolean(nextClaimable && reducedMotion);
+    const isSoonAccent = Boolean(nextClaimable && nextClaimable.isExpiringSoon);
+
+    let ineligibleNote = "";
+    if (!nextClaimable) {
+      const r0 = items[0].reason || "";
+      if (r0.includes("USAGE_BELOW_THRESHOLD")) {
+        ineligibleNote = tr("当前覆盖额度已满 100%，暂无需重置");
+      } else if (r0.includes("PLAN_MANAGER_ONLY")) {
+        ineligibleNote = tr("仅 Google One 家庭组管理员可核销重置券");
+      } else {
+        ineligibleNote = tr("当前暂不可使用重置券");
+      }
+    }
+
+    const infoSvg = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><line x1="12" y1="16" x2="12" y2="12"></line><line x1="12" y1="8" x2="12.01" y2="8"></line></svg>`;
+    const ineligibleHtml = ineligibleNote
+      ? `<div class="quota-vault-ineligible" role="note">${infoSvg}<span>${escapeHtml(ineligibleNote)}</span></div>`
+      : "";
+
+    const rowsHtml = items.map((item) => {
+      const isNext = item.resetId === highlightId;
+      const scopeLabel = item.scope.pills.join(" · ");
+      const descParts = [];
+      if (scopeLabel) descParts.push(scopeLabel);
+      if (item.exp.longText) descParts.push(item.exp.longText);
+      const countBadge = item.count > 1
+        ? `<span class="quota-vault-row-badge">${escapeHtml(tr("剩 {count} 张", { count: String(item.count) }))}</span>`
+        : "";
+      return `
+        <div class="quota-vault-row">
+          ${isNext ? `<div class="quota-vault-row-flash" aria-hidden="true"></div>` : ""}
+          <div class="quota-vault-row-inner">
+            <div class="quota-vault-row-head">
+              <span class="quota-vault-row-title" title="${escapeHtml(item.title)}">${escapeHtml(item.title)}</span>
+              ${countBadge}
+            </div>
+            <div class="quota-vault-row-desc ${item.isExpiringSoon ? "is-soon" : ""}">${escapeHtml(descParts.join(" · "))}</div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    return `
+      <div class="quota-banked-vault-section" data-vault-key="${escapeHtml(vaultKey)}" data-claimable="${nextClaimable ? "1" : "0"}">
+        <div class="quota-vault-header">
+          <div class="quota-vault-title-wrap">
+            <span class="quota-vault-title">${escapeHtml(tr("额度重置保险库"))}</span>
+            <span class="quota-vault-subtitle">${escapeHtml(tr("优先消耗最早过期"))}</span>
+          </div>
+        </div>
+        <div class="quota-banked-vault-card ${isInitialOpen ? "is-open" : ""} ${isSoonAccent ? "is-soon-accent" : ""}">
+          <div class="quota-vault-hero">
+            <div class="quota-vault-art">
+              <div class="quota-vault-scaler">
+                <button type="button" class="quota-vault-stage" data-action="toggle-vault" aria-pressed="${isInitialOpen ? "true" : "false"}" aria-label="${escapeHtml(tr("额度重置保险库"))}">
+                  ${buildBankedResetVaultSvgHtml(totalCount > 1)}
+                </button>
+              </div>
+            </div>
+            <div class="quota-vault-summary">
+              <div class="quota-vault-count-block">
+                <span class="quota-vault-count">${totalCount}</span>
+                <span class="quota-vault-count-label">${escapeHtml(tr("可用"))}</span>
+              </div>
+              <button type="button" class="quota-vault-use-btn" data-action="claim-banked-reset" ${!nextClaimable || bankedResetClaimInFlight ? "disabled" : ""}>
+                ${escapeHtml(bankedResetClaimInFlight ? tr("重置中...") : tr("使用重置"))}
+              </button>
+            </div>
+          </div>
+          ${ineligibleHtml}
+          <div class="quota-vault-rows">${rowsHtml}</div>
+        </div>
+      </div>
+    `;
+  }
+
+  // Backup accounts: keep compact read-only perforated ticket cards
   const clockSvg = `<svg class="quota-banked-reset-clock" width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="9"></circle><polyline points="12 7 12 12 15 14"></polyline></svg>`;
 
   const rowsHtml = items.map((item) => {
@@ -1066,6 +1282,115 @@ function renderBankedResetsSection(acc) {
   }).join("");
 
   return `<div class="quota-banked-resets">${rowsHtml}</div>`;
+}
+
+function openBankedResetConfirmModal(acc, items) {
+  const nextClaimable = items.find((it) => it.effectiveClaimable);
+  if (!nextClaimable || bankedResetClaimInFlight) return;
+  const tr = (s, params) => (typeof t === "function" ? t(s, params) : s);
+
+  const existing = document.getElementById("banked-reset-confirm-overlay");
+  if (existing) existing.remove();
+
+  const totalCount = items.reduce((sum, it) => sum + it.count, 0);
+  const remAfter = Math.max(0, totalCount - 1);
+  const scopeLabel = nextClaimable.scope.pills.join(" · ") || tr("全部额度");
+  const hasSpare = hasBankedResetQuotaToSpare(acc, nextClaimable.bucketIds);
+  const requestId = generateBankedResetRequestId();
+
+  const expClause = nextClaimable.exp.dateText
+    ? tr("，{date} 过期", { date: nextClaimable.exp.dateText })
+    : "";
+  const remText = remAfter > 0
+    ? tr("剩余 {count} 张", { count: String(remAfter) })
+    : tr("无剩余重置券");
+
+  const overlay = document.createElement("div");
+  overlay.id = "banked-reset-confirm-overlay";
+  overlay.className = "quota-vault-modal-overlay";
+  overlay.setAttribute("role", "dialog");
+  overlay.setAttribute("aria-modal", "true");
+  overlay.innerHTML = `
+    <div class="quota-vault-modal-card">
+      <div class="quota-vault-modal-title">${escapeHtml(tr("使用 1 张额度重置券？"))}</div>
+      <p class="quota-vault-modal-desc">
+        ${escapeHtml(tr("将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。", {
+          label: nextClaimable.title,
+          exp: expClause,
+          scope: scopeLabel,
+          rem: remText,
+        }))}
+      </p>
+      ${hasSpare ? `<div class="quota-vault-modal-warn" role="note">${escapeHtml(tr("当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。"))}</div>` : ""}
+      <div class="quota-vault-modal-error hidden" role="alert"></div>
+      <div class="quota-vault-modal-actions">
+        <button type="button" class="quota-vault-modal-btn secondary" data-modal-cancel>${escapeHtml(tr("取消"))}</button>
+        <button type="button" class="quota-vault-modal-btn primary" data-modal-confirm>${escapeHtml(tr("确认重置"))}</button>
+      </div>
+    </div>
+  `;
+
+  const closeModal = () => {
+    if (bankedResetClaimInFlight) return;
+    overlay.remove();
+  };
+
+  overlay.addEventListener("click", (e) => {
+    if (e.target === overlay) closeModal();
+  });
+  const cancelBtn = overlay.querySelector("[data-modal-cancel]");
+  const confirmBtn = overlay.querySelector("[data-modal-confirm]");
+  const errEl = overlay.querySelector(".quota-vault-modal-error");
+
+  cancelBtn.addEventListener("click", closeModal);
+  confirmBtn.addEventListener("click", async () => {
+    if (bankedResetClaimInFlight) return;
+    bankedResetClaimInFlight = true;
+    cancelBtn.disabled = true;
+    confirmBtn.disabled = true;
+    confirmBtn.textContent = tr("重置中...");
+    errEl.classList.add("hidden");
+    errEl.textContent = "";
+
+    try {
+      const resp = await fetch("/api/v1/cockpit/claim-banked-reset", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          reset_id: nextClaimable.resetId,
+          request_id: requestId,
+        }),
+      });
+      const data = await resp.json().catch(() => ({}));
+      if (!resp.ok || data.error) {
+        throw new Error(data.error || ("HTTP " + resp.status));
+      }
+      bankedResetClaimInFlight = false;
+      bankedResetVaultUserOverride = null;
+      bankedResetRedeemedBanner = tr("已核销「{label}」，{scope} 已恢复至 100%", {
+        label: nextClaimable.title,
+        scope: scopeLabel,
+      });
+      overlay.remove();
+      currentCockpitQuotas = data;
+      window.MgyEventsBus?.broadcastAux?.("quota_snapshot", data);
+      renderQuotaStatusBar(data);
+      renderQuotaSheet(data);
+      if (typeof loadModelCatalog === "function") {
+        loadModelCatalog(true).catch(() => {});
+      }
+    } catch (err) {
+      bankedResetClaimInFlight = false;
+      cancelBtn.disabled = false;
+      confirmBtn.disabled = false;
+      confirmBtn.textContent = tr("确认重置");
+      errEl.textContent = err?.message || tr("暂时无法重置额度，请稍后重试。");
+      errEl.classList.remove("hidden");
+      fetchCockpitQuotas(false).catch(() => {});
+    }
+  });
+
+  document.body.appendChild(overlay);
 }
 
 function buildAccountQuotaCard(acc, isCurrent) {
@@ -1121,8 +1446,46 @@ function buildAccountQuotaCard(acc, isCurrent) {
     <div class="quota-metrics-grid">
       ${metricsHtml}
     </div>
-    ${renderBankedResetsSection(acc)}
+    ${renderBankedResetsSection(acc, isCurrent)}
   `;
+
+  if (isCurrent) {
+    const vaultSection = card.querySelector(".quota-banked-vault-section");
+    if (vaultSection) {
+      const vaultCard = vaultSection.querySelector(".quota-banked-vault-card");
+      const toggleBtn = vaultSection.querySelector('[data-action="toggle-vault"]');
+      const useBtn = vaultSection.querySelector('[data-action="claim-banked-reset"]');
+      const vaultKey = vaultSection.getAttribute("data-vault-key") || "__locked__";
+      const isClaimable = vaultSection.getAttribute("data-claimable") === "1";
+
+      if (toggleBtn && vaultCard) {
+        toggleBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          const nextOpen = !vaultCard.classList.contains("is-open");
+          vaultCard.classList.toggle("is-open", nextOpen);
+          toggleBtn.setAttribute("aria-pressed", nextOpen ? "true" : "false");
+          bankedResetVaultUserOverride = { key: vaultKey, open: nextOpen };
+        });
+      }
+      if (useBtn) {
+        useBtn.addEventListener("click", (e) => {
+          e.stopPropagation();
+          openBankedResetConfirmModal(acc, normalizeBankedResetItems(acc));
+        });
+      }
+      if (isClaimable && vaultCard && (!bankedResetVaultUserOverride || bankedResetVaultUserOverride.key !== vaultKey)) {
+        const reducedMotion = typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+        if (!reducedMotion && !vaultCard.classList.contains("is-open")) {
+          if (bankedResetAutoOpenTimer) clearTimeout(bankedResetAutoOpenTimer);
+          bankedResetAutoOpenTimer = setTimeout(() => {
+            if (!vaultCard.isConnected) return;
+            vaultCard.classList.add("is-open");
+            toggleBtn?.setAttribute("aria-pressed", "true");
+          }, 420);
+        }
+      }
+    }
+  }
 
   if (isCurrent) {
     card.querySelectorAll(".metric-box.is-selectable").forEach((boxEl) => {
@@ -1232,6 +1595,16 @@ function renderQuotaSheet(data) {
   const currentContainer = document.getElementById("quota-current-card");
   if (currentContainer) {
     currentContainer.innerHTML = "";
+    if (bankedResetRedeemedBanner) {
+      const banner = document.createElement("div");
+      banner.className = "quota-vault-success-banner";
+      banner.innerHTML = `<span>${escapeHtml(bankedResetRedeemedBanner)}</span><button type="button" class="quota-vault-banner-close" aria-label="Dismiss">&times;</button>`;
+      banner.querySelector(".quota-vault-banner-close")?.addEventListener("click", () => {
+        bankedResetRedeemedBanner = null;
+        banner.remove();
+      });
+      currentContainer.appendChild(banner);
+    }
     if (data.current_account) {
       currentContainer.appendChild(buildAccountQuotaCard(data.current_account, true));
     }

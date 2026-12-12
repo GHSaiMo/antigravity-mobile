@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Lanjutkan di Git Worktree Baru",
     "已转为独立对话": "Berhasil dijadikan chat mandiri",
     "转为独立对话失败": "Gagal menjadikan chat mandiri",
-    "转换失败": "Konversi gagal"
+    "转换失败": "Konversi gagal",
+    "{date} 过期（剩 {days} 天）": "Kedaluwarsa {date} (sisa {days}h)",
+    "当前覆盖额度已满 100%，暂无需重置": "Semua batas yang tercakup sudah 100% — belum perlu reset saat ini.",
+    "仅 Google One 家庭组管理员可核销重置券": "Hanya pengelola paket keluarga Google One yang dapat menukarkan reset tersimpan.",
+    "当前暂不可使用重置券": "Reset tersimpan tidak dapat digunakan saat ini.",
+    "剩 {count} 张": "Sisa {count}",
+    "额度重置保险库": "Brankas Reset Kuota",
+    "优先消耗最早过期": "Yang paling cepat habis dipakai dulu",
+    "可用": "tersedia",
+    "使用重置": "Gunakan reset",
+    "重置中...": "Mereset...",
+    "，{date} 过期": ", kedaluwarsa {date}",
+    "剩余 {count} 张": "tersisa {count} reset",
+    "无剩余重置券": "tidak ada reset tersisa",
+    "使用 1 张额度重置券？": "Gunakan 1 reset tersimpan?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "Ini akan memulihkan {scope} ke 100% menggunakan reset paling cepat kedaluwarsa ({label}{exp}). Setelahnya: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Anda masih memiliki setidaknya 20% kuota tersisa. Kuota yang tidak terpakai tidak akan terakumulasi.",
+    "确认重置": "Konfirmasi reset",
+    "已核销「{label}」，{scope} 已恢复至 100%": "\"{label}\" berhasil digunakan! {scope} dipulihkan ke 100%.",
+    "暂时无法重置额度，请稍后重试。": "Tidak dapat mereset kuota saat ini. Silakan coba lagi sebentar lagi."
   },
   "rules": [
     [

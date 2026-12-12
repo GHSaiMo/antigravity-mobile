@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "In neuem Git Worktree fortfahren",
     "已转为独立对话": "In eigenständigen Chat umgewandelt",
     "转为独立对话失败": "Umwandlung in Chat fehlgeschlagen",
-    "转换失败": "Umwandlung fehlgeschlagen"
+    "转换失败": "Umwandlung fehlgeschlagen",
+    "{date} 过期（剩 {days} 天）": "Läuft am {date} ab ({days}T übrig)",
+    "当前覆盖额度已满 100%，暂无需重置": "Alle abgedeckten Limits sind bereits bei 100 % — derzeit kein Reset nötig.",
+    "仅 Google One 家庭组管理员可核销重置券": "Nur der Google One-Familienmanager kann gespeicherte Resets einlösen.",
+    "当前暂不可使用重置券": "Gespeicherte Resets können derzeit nicht verwendet werden.",
+    "剩 {count} 张": "{count} übrig",
+    "额度重置保险库": "Reset-Tresor",
+    "优先消耗最早过期": "Bald ablaufende zuerst",
+    "可用": "verfügbar",
+    "使用重置": "Reset nutzen",
+    "重置中...": "Wird zurückgesetzt...",
+    "，{date} 过期": ", läuft am {date} ab",
+    "剩余 {count} 张": "bleiben {count} Resets übrig",
+    "无剩余重置券": "keine Resets mehr übrig",
+    "使用 1 张额度重置券？": "1 gespeicherten Reset verwenden?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "Dadurch wird {scope} mit dem am frühesten ablaufenden Reset ({label}{exp}) auf 100 % zurückgesetzt. Danach: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Du hast noch mindestens 20 % Kontingent übrig. Ungenutztes Kontingent wird nicht übertragen.",
+    "确认重置": "Reset bestätigen",
+    "已核销「{label}」，{scope} 已恢复至 100%": "\"{label}\" eingelöst! {scope} auf 100 % wiederhergestellt.",
+    "暂时无法重置额度，请稍后重试。": "Kontingent konnte derzeit nicht zurückgesetzt werden. Bitte versuche es gleich erneut."
   },
   "rules": [
     [

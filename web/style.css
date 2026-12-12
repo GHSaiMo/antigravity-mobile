@@ -4823,6 +4823,671 @@ html[data-theme="light"].mgy-floating-composer .ios-input-bar {
   text-overflow: ellipsis;
 }
 
+/* ============================================================
+   Option C: Official 2.40.0 Banked Resets 3D Vault Card (Mobile)
+   ============================================================ */
+.quota-vault-success-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding: 8px 11px;
+  border-radius: 10px;
+  font-size: 12px;
+  line-height: 1.35;
+  color: #16a34a;
+  background: rgba(22, 163, 74, 0.11);
+  border: 1px solid rgba(22, 163, 74, 0.32);
+}
+
+body.dark-theme .quota-vault-success-banner,
+html[data-theme="dark"] .quota-vault-success-banner {
+  color: #4ade80;
+  background: rgba(34, 197, 94, 0.14);
+  border-color: rgba(34, 197, 94, 0.34);
+}
+
+.quota-vault-banner-close {
+  background: transparent;
+  border: 0;
+  color: inherit;
+  font-size: 16px;
+  line-height: 1;
+  padding: 2px 4px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.quota-banked-vault-section {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 0.5px solid var(--ios-separator-subtle);
+}
+
+.quota-vault-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 7px;
+}
+
+.quota-vault-title-wrap {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+}
+
+.quota-vault-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+}
+
+.quota-vault-subtitle {
+  font-size: 11px;
+  color: var(--q-reset-meta-fg, #a1a1aa);
+}
+
+.quota-banked-vault-card {
+  --qv-accent: #0d9488;
+  --qv-art: color-mix(in srgb, var(--qv-accent) 12%, var(--q-cell, #f4f4f5));
+  --qv-depth: color-mix(in srgb, var(--ios-label, #111827) 16%, var(--qv-art));
+  --qv-door: color-mix(in srgb, var(--ios-label, #111827) 6%, var(--ios-secondary-bg, #ffffff));
+  --qv-door-edge: color-mix(in srgb, var(--ios-label, #111827) 24%, transparent);
+  --qv-bolt: color-mix(in srgb, var(--ios-label, #111827) 30%, transparent);
+  --qv-plate: var(--ios-secondary-bg, #ffffff);
+  --qv-plate-edge: color-mix(in srgb, var(--ios-label, #111827) 15%, transparent);
+  --qv-tick: color-mix(in srgb, var(--ios-label, #111827) 36%, transparent);
+  --qv-metal: color-mix(in srgb, var(--ios-label, #111827) 80%, var(--ios-secondary-bg, #ffffff));
+  --qv-hinge: color-mix(in srgb, var(--ios-label, #111827) 14%, var(--ios-secondary-bg, #ffffff));
+  --qv-inside: color-mix(in srgb, var(--ios-label, #111827) 22%, var(--qv-art));
+  --qv-inside-deep: color-mix(in srgb, var(--ios-label, #111827) 12%, var(--qv-art));
+  --qv-edge: color-mix(in srgb, var(--ios-label, #111827) 18%, var(--ios-secondary-bg, #ffffff));
+  --qv-back: color-mix(in srgb, var(--ios-label, #111827) 10%, var(--ios-secondary-bg, #ffffff));
+  --qv-coin-side: color-mix(in srgb, var(--qv-accent) 64%, #000000);
+  --qv-coin-rim: color-mix(in srgb, var(--qv-accent) 55%, #ffffff);
+  --qv-coin-reed: color-mix(in srgb, var(--qv-accent) 75%, #000000);
+
+  border-radius: 12px;
+  overflow: hidden;
+  background: var(--q-reset-bg, var(--q-cell, #2c2c2e));
+  border: 0.8px solid var(--q-reset-border, rgba(255, 255, 255, 0.09));
+}
+
+body.dark-theme .quota-banked-vault-card,
+html[data-theme="dark"] .quota-banked-vault-card {
+  --qv-accent: #14b8a6;
+  --qv-art: color-mix(in srgb, var(--qv-accent) 16%, #181a20);
+  --qv-depth: color-mix(in srgb, #0f1115 86%, var(--qv-art));
+  --qv-door: color-mix(in srgb, #f3f4f6 10%, #1c1e24);
+  --qv-door-edge: rgba(243, 244, 246, 0.22);
+  --qv-bolt: rgba(243, 244, 246, 0.3);
+  --qv-plate: #14161b;
+  --qv-plate-edge: rgba(243, 244, 246, 0.14);
+  --qv-tick: rgba(243, 244, 246, 0.34);
+  --qv-metal: rgba(243, 244, 246, 0.84);
+  --qv-hinge: color-mix(in srgb, #f3f4f6 15%, #1c1e24);
+  --qv-inside: color-mix(in srgb, #14161b 92%, var(--qv-accent));
+  --qv-inside-deep: color-mix(in srgb, #14161b 80%, var(--qv-accent));
+  --qv-edge: color-mix(in srgb, #f3f4f6 6%, #14161b);
+  --qv-back: color-mix(in srgb, #f3f4f6 8%, #14161b);
+}
+
+.quota-banked-vault-card.is-soon-accent {
+  --qv-accent: #d97706;
+}
+
+body.dark-theme .quota-banked-vault-card.is-soon-accent,
+html[data-theme="dark"] .quota-banked-vault-card.is-soon-accent {
+  --qv-accent: #f59e0b;
+}
+
+.quota-vault-hero {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 10px;
+}
+
+.quota-vault-art {
+  width: 152px;
+  height: 132px;
+  border-radius: 10px;
+  background: var(--qv-art);
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  flex-shrink: 0;
+}
+
+.quota-vault-scaler {
+  transform: scale(0.86);
+  transform-origin: center center;
+}
+
+.quota-vault-stage {
+  position: relative;
+  width: 136px;
+  height: 136px;
+  cursor: pointer;
+  perspective: 640px;
+  perspective-origin: 12px 66px;
+  background: transparent;
+  border: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+  transition: transform 0.6s cubic-bezier(0.5, 0, 0.3, 1) 0.15s;
+}
+
+.quota-vault-stage svg,
+.quota-vault-layer {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 136px;
+  height: 136px;
+  display: block;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.quota-vault-depth { fill: var(--qv-depth); }
+.quota-vault-frame, .quota-vault-door {
+  fill: var(--qv-door);
+  stroke: var(--qv-door-edge);
+  stroke-width: 1.5;
+}
+.quota-vault-inside {
+  fill: var(--qv-inside);
+  stroke: var(--qv-door-edge);
+  stroke-width: 1;
+}
+.quota-vault-inside-deep { fill: var(--qv-inside-deep); }
+.quota-vault-glow {
+  fill: var(--qv-accent);
+  opacity: 0;
+  transition: opacity 0.3s;
+}
+.quota-vault-bolt { fill: var(--qv-bolt); }
+.quota-vault-plate {
+  fill: var(--qv-plate);
+  stroke: var(--qv-plate-edge);
+  stroke-width: 1;
+}
+.quota-vault-ticks {
+  fill: none;
+  stroke: var(--qv-tick);
+  stroke-width: 4;
+  stroke-dasharray: 1.4 9.596;
+}
+.quota-vault-meter {
+  fill: none;
+  stroke: var(--qv-accent);
+  stroke-width: 8;
+}
+.quota-vault-spoke {
+  fill: none;
+  stroke: var(--qv-metal);
+  stroke-width: 3.5;
+  stroke-linecap: round;
+}
+.quota-vault-hub { fill: var(--qv-metal); }
+.quota-vault-hinge {
+  fill: var(--qv-hinge);
+  stroke: var(--qv-door-edge);
+  stroke-width: 1;
+}
+.quota-vault-door-back-circle {
+  fill: var(--qv-back);
+  stroke: var(--qv-door-edge);
+  stroke-width: 3.5;
+}
+.quota-vault-door-back-ring {
+  fill: none;
+  stroke: var(--qv-door-edge);
+  stroke-width: 3;
+}
+
+.quota-vault-edge {
+  position: absolute;
+  left: 12px;
+  top: 10px;
+  width: 112px;
+  height: 112px;
+  border-radius: 50%;
+  background: var(--qv-edge);
+  pointer-events: none;
+}
+.quota-vault-edge:nth-child(1)  { transform: translateZ(-0.6px); }
+.quota-vault-edge:nth-child(2)  { transform: translateZ(-1.2px); }
+.quota-vault-edge:nth-child(3)  { transform: translateZ(-1.8px); }
+.quota-vault-edge:nth-child(4)  { transform: translateZ(-2.4px); }
+.quota-vault-edge:nth-child(5)  { transform: translateZ(-3px); }
+.quota-vault-edge:nth-child(6)  { transform: translateZ(-3.6px); }
+.quota-vault-edge:nth-child(7)  { transform: translateZ(-4.2px); }
+.quota-vault-edge:nth-child(8)  { transform: translateZ(-4.8px); }
+.quota-vault-edge:nth-child(9)  { transform: translateZ(-5.4px); }
+.quota-vault-edge:nth-child(10) { transform: translateZ(-6px); }
+
+.quota-vault-face {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+.quota-vault-door-back {
+  transform: translateZ(-6.6px) rotateY(180deg);
+}
+.quota-vault-door3d {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 136px;
+  height: 136px;
+  transform-style: preserve-3d;
+  transform-origin: 12px 66px;
+  pointer-events: none;
+  transition: transform 0.7s cubic-bezier(0.5, 0, 0.3, 1) 0.1s;
+}
+.quota-vault-handle {
+  transform-origin: 68px 66px;
+  transition: transform 0.5s ease-in-out 0.7s;
+}
+.quota-vault-coin-side { fill: var(--qv-coin-side); }
+.quota-vault-coin-face { fill: var(--qv-accent); }
+.quota-vault-coin-reed {
+  fill: none;
+  stroke: var(--qv-coin-reed);
+  stroke-width: 2.4;
+  stroke-dasharray: 1.5 3.255;
+}
+.quota-vault-coin-rim {
+  fill: none;
+  stroke: var(--qv-coin-rim);
+  stroke-width: 1.6;
+}
+.quota-vault-coin-stamp {
+  fill: #ffffff;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  text-anchor: middle;
+}
+.quota-vault-coin-stamp tspan { font-size: 9.5px; }
+.quota-vault-coin-glint {
+  fill: none;
+  stroke: #ffffff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  opacity: 0.72;
+}
+.quota-vault-coin, .quota-vault-coin2 {
+  transform-origin: 68px 66px;
+  transition: transform 0.3s ease-in, filter 0.3s;
+}
+.quota-vault-coin {
+  transform: translateY(3px) scale(0.6);
+  filter: brightness(0.5);
+}
+.quota-vault-coin2 {
+  transform: translate(13px, -11px) scale(0.52);
+  filter: brightness(0.4);
+}
+.quota-vault-ripple {
+  position: absolute;
+  left: 38px;
+  top: 36px;
+  width: 60px;
+  height: 60px;
+  border-radius: 50%;
+  border: 2px solid var(--qv-accent);
+  opacity: 0;
+  pointer-events: none;
+}
+.quota-vault-stars {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.25s ease;
+}
+.quota-vault-star {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  background: var(--qv-accent);
+  transform: scale(0);
+  pointer-events: none;
+  clip-path: polygon(50% 0, 63% 37%, 100% 50%, 63% 63%, 50% 100%, 37% 63%, 0 50%, 37% 37%);
+}
+.quota-vault-star-1 { left: 108px; top: 14px; }
+.quota-vault-star-2 { left: 124px; top: 94px; width: 8px; height: 8px; }
+.quota-vault-star-3 { left: 20px; top: 114px; width: 9px; height: 9px; }
+
+.quota-banked-vault-card.is-open .quota-vault-stage {
+  transform: translateX(14px);
+  transition: transform 0.9s cubic-bezier(0.3, 1.2, 0.4, 1) 0.55s;
+}
+.quota-banked-vault-card.is-open .quota-vault-handle {
+  transform: rotate(-210deg);
+  transition: transform 0.6s cubic-bezier(0.5, 0, 0.2, 1);
+}
+.quota-banked-vault-card.is-open .quota-vault-door3d {
+  transform: rotateY(-112deg);
+  transition: transform 1.05s cubic-bezier(0.3, 1.25, 0.4, 1) 0.55s;
+}
+.quota-banked-vault-card.is-open .quota-vault-glow {
+  opacity: 0.3;
+  transition: opacity 0.6s 0.9s;
+}
+.quota-banked-vault-card.is-open .quota-vault-coin {
+  transform: translateY(-1px) scale(1.26);
+  filter: none;
+  transition: transform 0.75s cubic-bezier(0.3, 1.55, 0.5, 1) 1.15s, filter 0.4s 1.15s;
+}
+.quota-banked-vault-card.is-open .quota-vault-coin2 {
+  transform: translate(20px, -17px) scale(0.6);
+  filter: brightness(0.62);
+  transition: transform 0.6s cubic-bezier(0.3, 1.3, 0.5, 1) 1.3s, filter 0.4s 1.3s;
+}
+.quota-banked-vault-card.is-open .quota-vault-float {
+  animation: quota-vault-float 3.4s ease-in-out infinite;
+}
+.quota-banked-vault-card.is-open .quota-vault-ripple {
+  animation: quota-vault-ripple 1s ease-out 1.3s both;
+}
+.quota-banked-vault-card.is-open .quota-vault-stars {
+  opacity: 1;
+  transition: opacity 0.4s ease 1.25s;
+}
+.quota-banked-vault-card.is-open .quota-vault-star-1 {
+  animation: quota-vault-star-1 3.4s ease-in-out infinite;
+}
+.quota-banked-vault-card.is-open .quota-vault-star-2 {
+  animation: quota-vault-star-2 3.4s ease-in-out infinite;
+}
+.quota-banked-vault-card.is-open .quota-vault-star-3 {
+  animation: quota-vault-star-3 3.4s ease-in-out infinite;
+}
+.quota-banked-vault-card.is-open .quota-vault-row-flash {
+  animation: quota-vault-row-flash 1.8s ease-out 1.25s;
+}
+
+@keyframes quota-vault-float {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-2.5px); }
+}
+@keyframes quota-vault-ripple {
+  0% { opacity: 0.7; transform: scale(0.8); }
+  100% { opacity: 0; transform: scale(1.75); }
+}
+@keyframes quota-vault-star-1 {
+  0%, 100% { transform: scale(0) rotate(-20deg); }
+  40% { transform: scale(1) rotate(20deg); }
+  80% { transform: scale(0) rotate(-20deg); }
+}
+@keyframes quota-vault-star-2 {
+  0%, 20%, 100% { transform: scale(0) rotate(-20deg); }
+  60% { transform: scale(1) rotate(20deg); }
+}
+@keyframes quota-vault-star-3 {
+  0%, 35%, 100% { transform: scale(0) rotate(-20deg); }
+  75% { transform: scale(1) rotate(20deg); }
+}
+@keyframes quota-vault-row-flash {
+  0%, 100% { opacity: 0; }
+  25% { opacity: 1; }
+}
+
+.quota-vault-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
+  flex: 1;
+}
+
+.quota-vault-count-block {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  margin-bottom: 12px;
+}
+
+.quota-vault-count {
+  font-size: 40px;
+  font-weight: 600;
+  line-height: 1;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--ios-label);
+}
+
+.quota-vault-count-label {
+  font-size: 12px;
+  margin-top: 3px;
+  color: var(--q-reset-meta-fg, #a1a1aa);
+}
+
+.quota-vault-use-btn {
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #ffffff;
+  background: var(--qv-accent);
+  cursor: pointer;
+  transition: opacity 0.15s, transform 0.1s;
+}
+
+.quota-vault-use-btn:not(:disabled):active {
+  transform: scale(0.97);
+}
+
+.quota-vault-use-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.quota-vault-ineligible {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 11px;
+  border-top: 0.5px solid var(--ios-separator-subtle);
+  font-size: 12px;
+  line-height: 1.35;
+  color: var(--q-reset-meta-fg, #a1a1aa);
+}
+
+.quota-vault-ineligible svg {
+  flex-shrink: 0;
+}
+
+.quota-vault-rows {
+  border-top: 0.5px solid var(--ios-separator-subtle);
+}
+
+.quota-vault-row {
+  position: relative;
+  padding: 8px 11px;
+}
+
+.quota-vault-row + .quota-vault-row {
+  border-top: 0.5px solid var(--ios-separator-subtle);
+}
+
+.quota-vault-row-flash {
+  position: absolute;
+  inset: 0;
+  background: color-mix(in srgb, var(--qv-accent) 12%, transparent);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.quota-vault-row-inner {
+  position: relative;
+  min-width: 0;
+}
+
+.quota-vault-row-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.quota-vault-row-title {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ios-label);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.quota-vault-row-badge {
+  font-size: 10.5px;
+  font-weight: 600;
+  padding: 1.5px 7px;
+  border-radius: 999px;
+  background: var(--q-reset-pill-bg, rgba(148, 163, 184, 0.16));
+  color: var(--ios-label);
+  flex-shrink: 0;
+}
+
+.quota-vault-row-desc {
+  font-size: 11.5px;
+  margin-top: 2px;
+  color: var(--q-reset-meta-fg, #a1a1aa);
+}
+
+.quota-vault-row-desc.is-soon {
+  color: var(--q-reset-soon-fg, #f59e0b);
+  font-weight: 600;
+}
+
+.quota-vault-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(0, 0, 0, 0.54);
+  backdrop-filter: blur(4px);
+}
+
+.quota-vault-modal-card {
+  width: 100%;
+  max-width: 360px;
+  border-radius: 16px;
+  padding: 18px;
+  background: var(--ios-secondary-bg, #1c1c1e);
+  color: var(--ios-label, #ffffff);
+  border: 0.8px solid var(--q-reset-border, rgba(255, 255, 255, 0.12));
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.38);
+}
+
+.quota-vault-modal-title {
+  font-size: 15.5px;
+  font-weight: 650;
+  margin-bottom: 8px;
+}
+
+.quota-vault-modal-desc {
+  font-size: 13px;
+  line-height: 1.5;
+  margin: 0 0 10px;
+  color: var(--q-reset-meta-fg, #a1a1aa);
+}
+
+.quota-vault-modal-warn {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #d97706;
+  background: rgba(217, 119, 6, 0.11);
+  border: 1px solid rgba(217, 119, 6, 0.34);
+}
+
+body.dark-theme .quota-vault-modal-warn,
+html[data-theme="dark"] .quota-vault-modal-warn {
+  color: #fbbf24;
+  background: rgba(245, 158, 11, 0.14);
+  border-color: rgba(245, 158, 11, 0.36);
+}
+
+.quota-vault-modal-error {
+  margin-bottom: 10px;
+  padding: 8px 10px;
+  border-radius: 9px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #ef4444;
+  background: rgba(239, 68, 68, 0.11);
+  border: 1px solid rgba(239, 68, 68, 0.32);
+}
+
+.quota-vault-modal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.quota-vault-modal-btn {
+  padding: 8px 14px;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  border: 0;
+}
+
+.quota-vault-modal-btn.secondary {
+  background: var(--q-reset-pill-bg, rgba(148, 163, 184, 0.18));
+  color: var(--ios-label);
+}
+
+.quota-vault-modal-btn.primary {
+  background: #0d9488;
+  color: #ffffff;
+}
+
+body.dark-theme .quota-vault-modal-btn.primary,
+html[data-theme="dark"] .quota-vault-modal-btn.primary {
+  background: #14b8a6;
+}
+
+.quota-vault-modal-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .quota-banked-vault-card * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+@media (max-width: 360px) {
+  .quota-vault-art {
+    width: 132px;
+    height: 124px;
+  }
+  .quota-vault-scaler {
+    transform: scale(0.76);
+  }
+}
+
 .metric-box {
   background: rgba(0, 0, 0, 0.25);
   border-radius: 10px;

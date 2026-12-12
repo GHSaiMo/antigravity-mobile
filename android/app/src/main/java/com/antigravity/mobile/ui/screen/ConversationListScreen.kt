@@ -1728,6 +1728,7 @@ fun ConversationListScreen(
             onLazyRefresh = { viewModel.refreshQuotas(lazy = true) },
             onRefresh = { viewModel.refreshQuotas(lazy = false) },
             onSwitchAccount = { viewModel.switchCockpitAccount(it) },
+            onClaimBankedReset = { resetId, requestId -> viewModel.claimBankedQuotaReset(resetId, requestId) },
             switchingAccountId = sheetSwitchingAccountId,
             switchAccountError = sheetSwitchAccountError,
             onDismissSwitchError = { viewModel.clearSwitchAccountError() },

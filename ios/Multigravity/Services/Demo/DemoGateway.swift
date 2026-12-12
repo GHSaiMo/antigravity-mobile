@@ -2821,6 +2821,56 @@ final class DemoGateway: @unchecked Sendable {
         }
     }
 
+    func claimBankedReset(resetId: String) -> (status: Int, payload: [String: Any]) {
+        lock.lock()
+        guard let accIdx = accounts.firstIndex(where: { $0.id == activeAccountId }) else {
+            lock.unlock()
+            return (503, ["error": "No active account"])
+        }
+        guard let brIdx = accounts[accIdx].bankedResets.firstIndex(where: { $0.resetId == resetId && $0.remainingCount > 0 && $0.claimable }) else {
+            lock.unlock()
+            return (409, ["error": "This banked reset cannot be redeemed right now.", "code": "NOT_CLAIMABLE"])
+        }
+        let target = accounts[accIdx].bankedResets[brIdx]
+        for raw in target.bucketIds {
+            let norm = raw.lowercased().replacingOccurrences(of: "_", with: "-")
+            switch norm {
+            case "gemini-5h": accounts[accIdx].gemini5h = 100.0
+            case "gemini-weekly": accounts[accIdx].geminiWeekly = 100.0
+            case "3p-5h", "claude-5h": accounts[accIdx].claude5h = 100.0
+            case "3p-weekly", "claude-weekly": accounts[accIdx].claudeWeekly = 100.0
+            default: break
+            }
+        }
+        if target.remainingCount > 1 {
+            accounts[accIdx].bankedResets[brIdx] = DemoBankedReset(
+                resetId: target.resetId,
+                displayLabel: target.displayLabel,
+                expireOffsetDays: target.expireOffsetDays,
+                claimable: false,
+                ineligibleReason: "USAGE_BELOW_THRESHOLD",
+                remainingCount: target.remainingCount - 1,
+                bucketIds: target.bucketIds
+            )
+        } else {
+            accounts[accIdx].bankedResets.remove(at: brIdx)
+        }
+        for i in accounts[accIdx].bankedResets.indices where accounts[accIdx].bankedResets[i].claimable {
+            let r = accounts[accIdx].bankedResets[i]
+            accounts[accIdx].bankedResets[i] = DemoBankedReset(
+                resetId: r.resetId,
+                displayLabel: r.displayLabel,
+                expireOffsetDays: r.expireOffsetDays,
+                claimable: false,
+                ineligibleReason: "USAGE_BELOW_THRESHOLD",
+                remainingCount: r.remainingCount,
+                bucketIds: r.bucketIds
+            )
+        }
+        lock.unlock()
+        return (200, quotasPayload())
+    }
+
     func storeUpload(name: String, data: Data) -> (status: Int, json: [String: Any]) {
         lock.lock()
         defer { lock.unlock() }

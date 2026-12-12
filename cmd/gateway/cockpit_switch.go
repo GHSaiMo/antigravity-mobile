@@ -414,6 +414,32 @@ func checkCockpitCLIProfileIsolated(args []string) (bool, string) {
 	return true, "mgy cockpit manages machine-wide Cockpit Tools configuration and is disabled under strict --antigravity-data-dir isolation; run without --antigravity-data-dir"
 }
 
+// classifyBankedResetClaimError converts a ClaimBankedQuotaReset failure into a clean HTTP status,
+// machine-readable code, and user-safe error message.
+func classifyBankedResetClaimError(err error) (status int, code string, message string) {
+	var claimErr *cockpit.BankedResetClaimError
+	if errors.As(err, &claimErr) {
+		c := strings.ToLower(strings.TrimSpace(claimErr.Code))
+		switch {
+		case c == "invalid_argument" || claimErr.StatusCode == http.StatusBadRequest:
+			return http.StatusBadRequest, "INVALID_ARGUMENT", "Invalid banked reset request."
+		case c == "not_found" || claimErr.StatusCode == http.StatusNotFound:
+			return http.StatusNotFound, "RESET_NOT_FOUND", "Banked reset not found or already redeemed."
+		case c == "permission_denied" || claimErr.StatusCode == http.StatusForbidden:
+			return http.StatusForbidden, "PERMISSION_DENIED", "Only the plan manager can redeem this banked reset."
+		case c == "failed_precondition" || claimErr.StatusCode == http.StatusConflict:
+			return http.StatusConflict, "NOT_CLAIMABLE", "This banked reset cannot be redeemed right now."
+		case c == "unimplemented" || claimErr.StatusCode == http.StatusNotImplemented:
+			return http.StatusNotImplemented, "UNSUPPORTED_UPSTREAM", "Current Antigravity desktop version does not support banked quota resets."
+		case c == "resource_exhausted" || claimErr.StatusCode == http.StatusTooManyRequests:
+			return http.StatusTooManyRequests, "RATE_LIMITED", "Too many reset attempts. Please try again in a moment."
+		default:
+			return http.StatusBadGateway, "CLAIM_FAILED", "Could not reset quota right now. Please try again in a moment."
+		}
+	}
+	return http.StatusBadGateway, "CLAIM_FAILED", "Could not reset quota right now. Please try again in a moment."
+}
+
 func runCockpitCmd(args []string, opts globalCLIOptions) {
 	if blocked, msg := checkCockpitCLIProfileIsolated(args); blocked {
 		if opts.JSON {

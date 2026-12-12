@@ -231,16 +231,66 @@ public struct BankedQuotaReset: Codable, Identifiable, Sendable, Equatable {
     public var isExpiringSoon: Bool {
         guard !isExpired, let d = expireDate else { return false }
         let rem = d.timeIntervalSinceNow
-        return rem > 0 && rem <= 24 * 3600
+        return rem > 0 && rem <= 48 * 3600
+    }
+
+    public var expireDaysLeft: Int? {
+        guard let d = expireDate else { return nil }
+        let rem = d.timeIntervalSinceNow
+        if rem <= 0 { return 0 }
+        return max(Int(ceil(rem / 86400.0)), 0)
+    }
+
+    public var formattedExpireDateOnly: String? {
+        guard let d = expireDate else { return nil }
+        return Self.expireDateFormatter.string(from: d)
     }
 
     public var formattedExpireLabel: String? {
-        guard let d = expireDate else { return nil }
-        let mmdd = Self.expireDateFormatter.string(from: d)
+        guard let mmdd = formattedExpireDateOnly else { return nil }
         if isExpiringSoon {
             return String(localized: "\(mmdd) 临期")
         }
         return String(localized: "\(mmdd) 过期")
+    }
+
+    public var formattedLongExpireLabel: String? {
+        guard let mmdd = formattedExpireDateOnly else { return nil }
+        if isExpired {
+            return String(localized: "已过期")
+        }
+        let days = expireDaysLeft ?? 0
+        return String(localized: "\(mmdd) 过期（剩 \(days) 天）")
+    }
+
+    public var isUsageBelowThreshold: Bool {
+        (ineligibleReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased().contains("USAGE_BELOW_THRESHOLD")
+    }
+
+    public var isPlanManagerOnly: Bool {
+        (ineligibleReason ?? "").trimmingCharacters(in: .whitespacesAndNewlines).uppercased().contains("PLAN_MANAGER_ONLY")
+    }
+
+    public func hasQuotaToSpare(in account: CockpitAccountQuota) -> Bool {
+        guard let ids = bucketIds, !ids.isEmpty else { return false }
+        var values: [Double] = []
+        for raw in ids {
+            let norm = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+                .lowercased()
+                .replacingOccurrences(of: "_", with: "-")
+            let bucket: CockpitQuotaBucket?
+            switch norm {
+            case "gemini-5h": bucket = account.gemini5h
+            case "gemini-weekly": bucket = account.geminiWeekly
+            case "3p-5h", "claude-5h": bucket = account.claude5h
+            case "3p-weekly", "claude-weekly": bucket = account.claudeWeekly
+            default: bucket = nil
+            }
+            if let pct = bucket?.remainingPercent {
+                values.append(pct)
+            }
+        }
+        return !values.isEmpty && values.allSatisfy { $0 >= 20.0 }
     }
 
     public var statusLabel: String {

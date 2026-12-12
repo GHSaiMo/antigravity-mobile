@@ -1,7 +1,9 @@
 package cockpit
 
 import (
+	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -21,6 +23,30 @@ const CockpitInstallHint = "请安装 Cockpit Tools,并在网关里用 mgy cockp
 
 const lsServicePath = "/exa.language_server_pb.LanguageServerService/"
 
+// BankedResetClaimError represents an upstream error returned by
+// LanguageServerService/ClaimBankedQuotaReset.
+type BankedResetClaimError struct {
+	StatusCode int
+	Code       string
+	Message    string
+}
+
+func (e *BankedResetClaimError) Error() string {
+	if e == nil {
+		return ""
+	}
+	if e.Message != "" {
+		if e.Code != "" {
+			return fmt.Sprintf("ClaimBankedQuotaReset (%s): %s", e.Code, e.Message)
+		}
+		return fmt.Sprintf("ClaimBankedQuotaReset (status %d): %s", e.StatusCode, e.Message)
+	}
+	if e.Code != "" {
+		return fmt.Sprintf("ClaimBankedQuotaReset (%s, status %d)", e.Code, e.StatusCode)
+	}
+	return fmt.Sprintf("ClaimBankedQuotaReset status %d", e.StatusCode)
+}
+
 // lsCall POSTs an empty Connect-protocol request to the Antigravity language
 // server and returns the raw body. baseURL is like "https://127.0.0.1:1234".
 func lsCall(client *http.Client, baseURL, token, method string) ([]byte, error) {
@@ -28,10 +54,17 @@ func lsCall(client *http.Client, baseURL, token, method string) ([]byte, error) 
 }
 
 func lsCallWithContext(ctx context.Context, client *http.Client, baseURL, token, method string) ([]byte, error) {
+	return lsCallJSONWithContext(ctx, client, baseURL, token, method, []byte("{}"))
+}
+
+func lsCallJSONWithContext(ctx context.Context, client *http.Client, baseURL, token, method string, payload []byte) ([]byte, error) {
 	if client == nil {
 		client = liveQuotaHTTPClient
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+lsServicePath+method, strings.NewReader("{}"))
+	if len(payload) == 0 {
+		payload = []byte("{}")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, baseURL+lsServicePath+method, bytes.NewReader(payload))
 	if err != nil {
 		return nil, err
 	}
@@ -47,9 +80,255 @@ func lsCallWithContext(ctx context.Context, client *http.Client, baseURL, token,
 	defer resp.Body.Close()
 	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
 	if resp.StatusCode != http.StatusOK {
+		if method == "ClaimBankedQuotaReset" {
+			var cerr struct {
+				Code    string `json:"code"`
+				Message string `json:"message"`
+			}
+			_ = json.Unmarshal(body, &cerr)
+			return nil, &BankedResetClaimError{
+				StatusCode: resp.StatusCode,
+				Code:       strings.TrimSpace(cerr.Code),
+				Message:    strings.TrimSpace(cerr.Message),
+			}
+		}
 		return nil, fmt.Errorf("%s status %d", method, resp.StatusCode)
 	}
 	return body, nil
+}
+
+type liveQuotaSummaryBucket struct {
+	BucketID               string   `json:"bucketId"`
+	BucketIDSnake          string   `json:"bucket_id"`
+	RemainingFraction      *float64 `json:"remainingFraction"`
+	RemainingFractionSnake *float64 `json:"remaining_fraction"`
+	ResetTime              string   `json:"resetTime"`
+	ResetTimeSnake         string   `json:"reset_time"`
+}
+
+func (b liveQuotaSummaryBucket) effectiveBucketID() string {
+	if strings.TrimSpace(b.BucketID) != "" {
+		return b.BucketID
+	}
+	return b.BucketIDSnake
+}
+
+func (b liveQuotaSummaryBucket) effectiveRemainingFraction() *float64 {
+	if b.RemainingFraction != nil {
+		return b.RemainingFraction
+	}
+	return b.RemainingFractionSnake
+}
+
+func (b liveQuotaSummaryBucket) effectiveResetTime() string {
+	if strings.TrimSpace(b.ResetTime) != "" {
+		return b.ResetTime
+	}
+	return b.ResetTimeSnake
+}
+
+type liveQuotaSummaryGroup struct {
+	DisplayName      string                   `json:"displayName"`
+	DisplayNameSnake string                   `json:"display_name"`
+	Description      string                   `json:"description"`
+	Buckets          []liveQuotaSummaryBucket `json:"buckets"`
+}
+
+func (g liveQuotaSummaryGroup) effectiveDisplayName() string {
+	if strings.TrimSpace(g.DisplayName) != "" {
+		return g.DisplayName
+	}
+	return g.DisplayNameSnake
+}
+
+type liveQuotaSummaryPayload struct {
+	Groups            []liveQuotaSummaryGroup   `json:"groups"`
+	Buckets           []liveQuotaSummaryBucket  `json:"buckets"`
+	BankedResets      []quotaSummaryBankedReset `json:"bankedResets"`
+	BankedResetsSnake []quotaSummaryBankedReset `json:"banked_resets"`
+}
+
+func (p *liveQuotaSummaryPayload) effectiveBankedResets() []quotaSummaryBankedReset {
+	if p == nil {
+		return nil
+	}
+	if len(p.BankedResets) > 0 {
+		return p.BankedResets
+	}
+	return p.BankedResetsSnake
+}
+
+func applyLiveQuotaSummary(acc *AccountQuota, summary *liveQuotaSummaryPayload) (hasDedicatedArgonBucket bool, argonMergedInGeminiGroup bool) {
+	if acc == nil || summary == nil {
+		return false, false
+	}
+	acc.BankedResets = normalizeBankedResets(summary.effectiveBankedResets())
+	acc.hasLiveBankedResets = true
+
+	applyBucket := func(b liveQuotaSummaryBucket) (isGemini bool) {
+		bid := b.effectiveBucketID()
+		rem := b.effectiveRemainingFraction()
+		rt := b.effectiveResetTime()
+		switch classifyQuotaBucket(bid, "", "") {
+		case bucketGemini5h:
+			acc.Gemini5h = makeMetric(rem, rt)
+			return true
+		case bucketGeminiWeekly:
+			acc.GeminiWeekly = makeMetric(rem, rt)
+			return true
+		case bucketClaude5h:
+			acc.Claude5h = makeMetric(rem, rt)
+		case bucketClaudeWeekly:
+			acc.ClaudeWeekly = makeMetric(rem, rt)
+		default:
+			if isArgonModelOrBucket(bid) && rem != nil {
+				acc.Gemini4Argon = makeMetric(rem, rt)
+				hasDedicatedArgonBucket = true
+			}
+		}
+		return false
+	}
+
+	for _, g := range summary.Groups {
+		groupHasGemini := false
+		for _, b := range g.Buckets {
+			if applyBucket(b) {
+				groupHasGemini = true
+			}
+		}
+		if groupHasGemini && groupMentionsArgon(g.effectiveDisplayName(), g.Description) {
+			argonMergedInGeminiGroup = true
+		}
+	}
+	if len(summary.Groups) == 0 {
+		for _, b := range summary.Buckets {
+			applyBucket(b)
+		}
+	}
+	return hasDedicatedArgonBucket, argonMergedInGeminiGroup
+}
+
+// ClaimBankedQuotaResetResult holds the parsed response of ClaimBankedQuotaReset.
+type ClaimBankedQuotaResetResult struct {
+	RequestID string
+	summary   *liveQuotaSummaryPayload
+}
+
+// HasSummary reports whether upstream returned an authoritative post-claim QuotaSummary.
+func (r *ClaimBankedQuotaResetResult) HasSummary() bool {
+	return r != nil && r.summary != nil
+}
+
+// ApplyTo overlays the authoritative post-claim quota buckets and banked resets onto acc.
+func (r *ClaimBankedQuotaResetResult) ApplyTo(acc *AccountQuota) {
+	if r == nil || r.summary == nil || acc == nil {
+		return
+	}
+	hasDedicatedArgon, argonMerged := applyLiveQuotaSummary(acc, r.summary)
+	if acc.SubscriptionTier == "FREE" {
+		acc.Claude5h = nil
+		acc.Gemini5h = nil
+	}
+	if isArgonMergedIntoGemini(acc, hasDedicatedArgon, argonMerged) {
+		acc.Gemini4Argon = nil
+	}
+	acc.UpdatedAt = time.Now().UnixMilli()
+}
+
+// IsSafeResetID validates a banked reset identifier before forwarding to language_server.
+func IsSafeResetID(resetID string) bool {
+	s := strings.TrimSpace(resetID)
+	if len(s) == 0 || len(s) > 256 {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < 0x21 || c > 0x7e {
+			return false
+		}
+	}
+	return true
+}
+
+func generateClaimRequestID() string {
+	var b [16]byte
+	if _, err := rand.Read(b[:]); err != nil {
+		return fmt.Sprintf("mgy-claim-%d", time.Now().UnixNano())
+	}
+	b[6] = (b[6] & 0x0f) | 0x40
+	b[8] = (b[8] & 0x3f) | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// ClaimBankedQuotaReset redeems one banked quota reset on the active local
+// Antigravity language server via LanguageServerService/ClaimBankedQuotaReset.
+func ClaimBankedQuotaReset(ctx context.Context, client *http.Client, baseURL, token, resetID, requestID string) (*ClaimBankedQuotaResetResult, error) {
+	cleanResetID := strings.TrimSpace(resetID)
+	if !IsSafeResetID(cleanResetID) {
+		return nil, &BankedResetClaimError{
+			StatusCode: http.StatusBadRequest,
+			Code:       "invalid_argument",
+			Message:    "invalid reset_id",
+		}
+	}
+	cleanReqID := strings.TrimSpace(requestID)
+	if cleanReqID == "" || len(cleanReqID) > 128 {
+		cleanReqID = generateClaimRequestID()
+	}
+	if client == nil {
+		client = claimBankedResetHTTPClient
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	reqCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+
+	payload, err := json.Marshal(struct {
+		ResetID   string `json:"resetId"`
+		RequestID string `json:"requestId"`
+	}{
+		ResetID:   cleanResetID,
+		RequestID: cleanReqID,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	raw, err := lsCallJSONWithContext(reqCtx, client, baseURL, token, "ClaimBankedQuotaReset", payload)
+	if err != nil {
+		return nil, err
+	}
+
+	var parsed struct {
+		Response *struct {
+			QuotaSummary      *liveQuotaSummaryPayload `json:"quotaSummary"`
+			QuotaSummarySnake *liveQuotaSummaryPayload `json:"quota_summary"`
+		} `json:"response"`
+		QuotaSummary      *liveQuotaSummaryPayload `json:"quotaSummary"`
+		QuotaSummarySnake *liveQuotaSummaryPayload `json:"quota_summary"`
+	}
+	_ = json.Unmarshal(raw, &parsed)
+
+	var summary *liveQuotaSummaryPayload
+	if parsed.Response != nil {
+		if parsed.Response.QuotaSummary != nil {
+			summary = parsed.Response.QuotaSummary
+		} else if parsed.Response.QuotaSummarySnake != nil {
+			summary = parsed.Response.QuotaSummarySnake
+		}
+	}
+	if summary == nil {
+		if parsed.QuotaSummary != nil {
+			summary = parsed.QuotaSummary
+		} else if parsed.QuotaSummarySnake != nil {
+			summary = parsed.QuotaSummarySnake
+		}
+	}
+	return &ClaimBankedQuotaResetResult{
+		RequestID: cleanReqID,
+		summary:   summary,
+	}, nil
 }
 
 // FetchLiveQuota reads the current account and its 4 quota buckets directly
@@ -161,47 +440,10 @@ func FetchLiveQuota(client *http.Client, baseURL, token string) (*AccountQuota, 
 	argonMergedInGeminiGroup := false
 	if sumErr == nil {
 		var qs struct {
-			Response struct {
-				Groups []struct {
-					DisplayName string `json:"displayName"`
-					Description string `json:"description"`
-					Buckets     []struct {
-						BucketID          string   `json:"bucketId"`
-						RemainingFraction *float64 `json:"remainingFraction"`
-						ResetTime         string   `json:"resetTime"`
-					} `json:"buckets"`
-				} `json:"groups"`
-				BankedResets []quotaSummaryBankedReset `json:"bankedResets"`
-			} `json:"response"`
+			Response *liveQuotaSummaryPayload `json:"response"`
 		}
-		if json.Unmarshal(sumBody, &qs) == nil {
-			acc.BankedResets = normalizeBankedResets(qs.Response.BankedResets)
-			acc.hasLiveBankedResets = true
-			for _, g := range qs.Response.Groups {
-				groupHasGemini := false
-				for _, b := range g.Buckets {
-					switch classifyQuotaBucket(b.BucketID, "", "") {
-					case bucketGemini5h:
-						groupHasGemini = true
-						acc.Gemini5h = makeMetric(b.RemainingFraction, b.ResetTime)
-					case bucketGeminiWeekly:
-						groupHasGemini = true
-						acc.GeminiWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
-					case bucketClaude5h:
-						acc.Claude5h = makeMetric(b.RemainingFraction, b.ResetTime)
-					case bucketClaudeWeekly:
-						acc.ClaudeWeekly = makeMetric(b.RemainingFraction, b.ResetTime)
-					default:
-						if isArgonModelOrBucket(b.BucketID) && b.RemainingFraction != nil {
-							acc.Gemini4Argon = makeMetric(b.RemainingFraction, b.ResetTime)
-							hasDedicatedArgonBucket = true
-						}
-					}
-				}
-				if groupHasGemini && groupMentionsArgon(g.DisplayName, g.Description) {
-					argonMergedInGeminiGroup = true
-				}
-			}
+		if json.Unmarshal(sumBody, &qs) == nil && qs.Response != nil {
+			hasDedicatedArgonBucket, argonMergedInGeminiGroup = applyLiveQuotaSummary(acc, qs.Response)
 		}
 	}
 	if acc.SubscriptionTier == "FREE" {
@@ -279,6 +521,14 @@ var liveQuotaHTTPClient = &http.Client{
 		MaxIdleConnsPerHost: 5,
 		IdleConnTimeout:     30 * time.Second,
 	},
+}
+
+var claimBankedResetHTTPClient = &http.Client{
+	Timeout: 15 * time.Second,
+	CheckRedirect: func(*http.Request, []*http.Request) error {
+		return http.ErrUseLastResponse
+	},
+	Transport: liveQuotaHTTPClient.Transport,
 }
 
 // LiveQuotaClient returns the shared local-TLS HTTP client for language server quota calls.

@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Continua in un nuovo Git Worktree",
     "已转为独立对话": "Promosso a chat indipendente",
     "转为独立对话失败": "Promozione a chat non riuscita",
-    "转换失败": "Conversione non riuscita"
+    "转换失败": "Conversione non riuscita",
+    "{date} 过期（剩 {days} 天）": "Scade il {date} ({days}g rimasti)",
+    "当前覆盖额度已满 100%，暂无需重置": "Tutti i limiti coperti sono già al 100%: nessun ripristino necessario ora.",
+    "仅 Google One 家庭组管理员可核销重置券": "Solo il gestore del piano famiglia Google One può riscattare i ripristini.",
+    "当前暂不可使用重置券": "I ripristini di riserva non possono essere usati in questo momento.",
+    "剩 {count} 张": "{count} rimasti",
+    "额度重置保险库": "Caveau ripristini",
+    "优先消耗最早过期": "Usati prima quelli in scadenza",
+    "可用": "disponibili",
+    "使用重置": "Usa ripristino",
+    "重置中...": "Ripristino in corso...",
+    "，{date} 过期": ", scade il {date}",
+    "剩余 {count} 张": "resteranno {count} ripristini",
+    "无剩余重置券": "nessun ripristino rimanente",
+    "使用 1 张额度重置券？": "Usare 1 ripristino di riserva?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "Ripristinerà {scope} al 100% usando il ripristino in scadenza ({label}{exp}). Dopo: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Hai ancora almeno il 20% di quota residua. La quota non utilizzata non si accumula.",
+    "确认重置": "Conferma ripristino",
+    "已核销「{label}」，{scope} 已恢复至 100%": "\"{label}\" riscattato! {scope} ripristinato al 100%.",
+    "暂时无法重置额度，请稍后重试。": "Impossibile ripristinare la quota ora. Riprova tra poco."
   },
   "rules": [
     [

@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Kontynuuj w nowym Git Worktree",
     "已转为独立对话": "Przekształcono w osobny czat",
     "转为独立对话失败": "Nie udało się przekształcić w czat",
-    "转换失败": "Konwersja nie powiodła się"
+    "转换失败": "Konwersja nie powiodła się",
+    "{date} 过期（剩 {days} 天）": "Wygasa {date} (pozostało {days}d)",
+    "当前覆盖额度已满 100%，暂无需重置": "Wszystkie objęte limity wynoszą już 100% — reset nie jest teraz potrzebny.",
+    "仅 Google One 家庭组管理员可核销重置券": "Tylko menedżer planu rodzinnego Google One może wykorzystać zapasowe resety.",
+    "当前暂不可使用重置券": "Zapasowe resety nie mogą być teraz użyte.",
+    "剩 {count} 张": "Pozostało {count}",
+    "额度重置保险库": "Skarbiec resetów",
+    "优先消耗最早过期": "Najpierw wygasające najszybciej",
+    "可用": "dostępne",
+    "使用重置": "Użyj resetu",
+    "重置中...": "Resetowanie...",
+    "，{date} 过期": ", wygasa {date}",
+    "剩余 {count} 张": "pozostanie {count} reset(ów)",
+    "无剩余重置券": "brak pozostałych resetów",
+    "使用 1 张额度重置券？": "Użyć 1 zapasowego resetu?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "Przywróci {scope} do 100% używając najszybciej wygasającego resetu ({label}{exp}). Po użyciu: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Masz jeszcze co najmniej 20% limitu. Niewykorzystany limit nie przechodzi dalej.",
+    "确认重置": "Potwierdź reset",
+    "已核销「{label}」，{scope} 已恢复至 100%": "Wykorzystano \"{label}\"! {scope} przywrócono do 100%.",
+    "暂时无法重置额度，请稍后重试。": "Nie można teraz zresetować limitu. Spróbuj ponownie za chwilę."
   },
   "rules": [
     [

@@ -3183,7 +3183,26 @@
     "在新建 Git Worktree 中继续": "Teruskan dalam Git Worktree Baharu",
     "已转为独立对话": "Dinaikkan ke sembang kendiri",
     "转为独立对话失败": "Gagal menaikkan ke sembang",
-    "转换失败": "Kenaikan gagal"
+    "转换失败": "Kenaikan gagal",
+    "{date} 过期（剩 {days} 天）": "Tamat {date} (baki {days}h)",
+    "当前覆盖额度已满 100%，暂无需重置": "Semua had diliputi sudah 100% — tiada tetapan semula diperlukan buat masa ini.",
+    "仅 Google One 家庭组管理员可核销重置券": "Hanya pengurus pelan keluarga Google One boleh menebus tetapan semula tersimpan.",
+    "当前暂不可使用重置券": "Tetapan semula tersimpan tidak dapat digunakan buat masa ini.",
+    "剩 {count} 张": "Baki {count}",
+    "额度重置保险库": "Peti Tetapan Semula",
+    "优先消耗最早过期": "Yang paling hampir tamat digunakan dahulu",
+    "可用": "tersedia",
+    "使用重置": "Guna tetapan semula",
+    "重置中...": "Menetapkan semula...",
+    "，{date} 过期": ", tamat {date}",
+    "剩余 {count} 张": "berbaki {count} tetapan semula",
+    "无剩余重置券": "tiada baki tetapan semula",
+    "使用 1 张额度重置券？": "Gunakan 1 tetapan semula tersimpan?",
+    "将消耗最早过期的「{label}」{exp}，把 {scope} 立即恢复至 100%。核销后{rem}。": "Ini akan memulihkan {scope} kepada 100% menggunakan tetapan semula paling hampir tamat ({label}{exp}). Selepas itu: {rem}.",
+    "当前仍有 ≥20% 剩余额度，核销后未用完的额度不会结转。": "Anda masih mempunyai sekurang-kurangnya 20% kuota berbaki. Kuota tidak digunakan tidak akan dibawa ke hadapan.",
+    "确认重置": "Sahkan tetapan semula",
+    "已核销「{label}」，{scope} 已恢复至 100%": "\"{label}\" ditebus! {scope} dipulihkan kepada 100%.",
+    "暂时无法重置额度，请稍后重试。": "Tidak dapat menetapkan semula kuota sekarang. Sila cuba sebentar lagi."
   },
   "rules": [
     [
